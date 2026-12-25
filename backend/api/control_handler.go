@@ -427,9 +427,9 @@ func mapControlError(err error) *connect.Error {
 		errors.Is(err, observer.ErrFileNotFound),
 		errors.Is(err, orchestration.ErrDeployLogNotFound),
 		errors.Is(err, orchestration.ErrScenarioNotFound):
-		return connect.NewError(connect.CodeNotFound, sanitizeError(err))
+		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, session.ErrAlreadyRunning):
-		return connect.NewError(connect.CodeAlreadyExists, sanitizeError(err))
+		return connect.NewError(connect.CodeAlreadyExists, err)
 	case errors.Is(err, session.ErrNotPaused),
 		errors.Is(err, orchestration.ErrNotDeployable),
 		errors.Is(err, session.ErrHostBusy),
@@ -437,15 +437,15 @@ func mapControlError(err error) *connect.Error {
 		errors.Is(err, session.ErrLinkNotWired),
 		errors.Is(err, session.ErrNotAVMNode),
 		errors.Is(err, orchestration.ErrRunInProgress):
-		return connect.NewError(connect.CodeFailedPrecondition, sanitizeError(err))
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, orchestration.ErrShuttingDown),
 		errors.Is(err, session.ErrVMNotReady),
 		errors.Is(err, session.ErrVMMonitorBusy):
-		return connect.NewError(connect.CodeUnavailable, sanitizeError(err))
+		return connect.NewError(connect.CodeUnavailable, err)
 	case errors.Is(err, management.ErrInvalidScenarioID),
 		errors.Is(err, session.ErrInvalidConditioning),
 		errors.Is(err, orchestration.ErrNothingToDelete):
-		return connect.NewError(connect.CodeInvalidArgument, sanitizeError(err))
+		return connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	return commonError(err)
 }
@@ -474,7 +474,6 @@ func toProtoSummary(s session.Summary) *heraclesv1.Summary {
 	}
 	return &heraclesv1.Summary{
 		Id:               s.ID,
-		NodeCount:        clampInt32(s.NodeCount),
 		LinkCount:        clampInt32(s.LinkCount),
 		Name:             s.Name,
 		Description:      s.Description,

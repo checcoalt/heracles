@@ -63,11 +63,10 @@ func TestDeployFailureRecordRoundTrip(t *testing.T) {
 	if reason, failed, err := readDeployFailure(ctx, dir); reason != "" || failed || err != nil {
 		t.Fatalf("read without a record = %q, %v, %v; want none", reason, failed, err)
 	}
-	when := time.Date(2026, 12, 15, 10, 30, 0, 0, time.FixedZone("CET", 3600))
-	if err := writeDeployFailure(ctx, dir, "first", when); err != nil {
+	if err := writeDeployFailure(ctx, dir, "first"); err != nil {
 		t.Fatalf("writeDeployFailure: %v", err)
 	}
-	if err := writeDeployFailure(ctx, dir, "deploy node \"plc1\": boom", when); err != nil {
+	if err := writeDeployFailure(ctx, dir, "deploy node \"plc1\": boom"); err != nil {
 		t.Fatalf("writeDeployFailure over a record: %v", err)
 	}
 	path := filepath.Join(dir, "var", "deploy-failure.json")
@@ -79,7 +78,7 @@ func TestDeployFailureRecordRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatalf("the record is not JSON: %v\n%s", err, raw)
 	}
-	want := map[string]any{"reason": "deploy node \"plc1\": boom", "time": "2026-12-15T09:30:00Z"}
+	want := map[string]any{"reason": "deploy node \"plc1\": boom"}
 	if len(fields) != len(want) {
 		t.Fatalf("record = %s, want exactly the fields %v", raw, want)
 	}
@@ -116,7 +115,7 @@ func TestWriteDeployFailureNeedsAVarDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "var"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeDeployFailure(t.Context(), dir, "boom", time.Now()); err == nil {
+	if err := writeDeployFailure(t.Context(), dir, "boom"); err == nil {
 		t.Fatal("writeDeployFailure under a var/ that is a file = nil, want an error")
 	}
 	if err := removeDeployFailure(t.Context(), dir); err == nil {

@@ -121,7 +121,7 @@ The snapshot is handed to `fn` while the scenario is still locked, so the orches
 
 ### Recovery
 
-`New` removes the `Create` and `Import` staging directories left in the scenarios root, once, before any operation. The first coordinated access of a scenario in a process runs storage's `RecoverLocal`, which removes staged writes and snapshots a previous run left behind and recovers the version-control area. When an operation's `fn` reports `storage.ErrRecoveryNeeded` (a journaled transaction left half-way), the coordinator replays the scenario's journals at once, still under the lock, and never the first-access sweep, since a snapshot may be in use. If the replay fails, its error is joined to the operation's, and every later access replays first and is refused until the replay succeeds.
+`New` removes the `Create` and `Import` staging directories left in the scenarios root, once, before any operation, and warns of the directories whose name is no scenario id (storage's `RecoverStaging`). The first coordinated access of a scenario in a process runs storage's `RecoverLocal`, which removes staged writes and snapshots a previous run left behind and recovers the version-control area. When an operation's `fn` reports `storage.ErrRecoveryNeeded` (a journaled transaction left half-way), the coordinator replays the scenario's journals at once, still under the lock, and never the first-access sweep, since a snapshot may be in use. If the replay fails, its error is joined to the operation's, and every later access replays first and is refused until the replay succeeds.
 
 ### Watching a scenario's revisions
 

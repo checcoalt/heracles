@@ -45,7 +45,7 @@ func (r *Repository) Import(ctx context.Context, id string, src io.Reader, maxBy
 	if _, err := loadDir(tmp, id); err != nil {
 		return fmt.Errorf("imported scenario %q is invalid: %w", id, err)
 	}
-	if _, err := writeInstance(tmp, false); err != nil {
+	if _, err := writeInstance(tmp); err != nil {
 		return fmt.Errorf("import %q: %w", id, err)
 	}
 	if err := r.sealDir(ctx, tmp, id); err != nil {

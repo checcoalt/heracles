@@ -59,8 +59,8 @@ func TestControlDeployStatusDestroy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if summary := findSummary(list.Msg.GetSummaries(), id); summary == nil || summary.GetNodeCount() != 1 {
-		t.Errorf("List summary of %q = %+v, want node_count 1", id, summary)
+	if summary := findSummary(list.Msg.GetSummaries(), id); summary == nil || len(summary.GetNodeTypes()) != 1 || summary.GetNodeTypes()[0].GetCount() != 1 {
+		t.Errorf("List summary of %q = %+v, want one node", id, summary)
 	}
 
 	destroy(t, srv, id)

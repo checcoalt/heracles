@@ -30,6 +30,7 @@ import (
 	"heracles/backend/config"
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/scenario/storage"
+	"heracles/backend/logging"
 	"heracles/backend/orchestration/sources"
 	"heracles/backend/schema"
 )
@@ -1555,7 +1556,7 @@ func TestList(t *testing.T) {
 	if len(summaries) != 2 || summaries[0].ID != "alpha" || summaries[1].ID != "bravo" {
 		t.Fatalf("List() = %+v, want alpha then bravo", summaries)
 	}
-	if summaries[0].NodeCount != 1 {
+	if types := summaries[0].NodeTypes; len(types) != 1 || types[0].Count != 1 {
 		t.Fatalf("alpha summary counts wrong: %+v", summaries[0])
 	}
 	if summaries[0].Name != "Alpha" || summaries[0].Description != "The alpha scenario." || summaries[0].Icon != "Gauge" {
@@ -1567,31 +1568,108 @@ func TestList(t *testing.T) {
 }
 
 // TestListKeepsAScenarioThatDoesNotLoad checks a scenario that cannot be
-// read is listed with the reason, hides no other one, and still carries the
-// revision its deletion needs.
+// read, a missing type file included, is listed with the reason, hides no
+// other one, and still carries the revision its deletion needs, while a
+// directory whose name is no id has no row.
 func TestListKeepsAScenarioThatDoesNotLoad(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "Bad Name", "id: bad\n")
 	writeScenario(t, root, "no-image", "id: no-image\nnodes:\n  - {name: n}\n")
+	writeScenario(t, root, "no-type", "id: no-type\nnodes:\n  - {name: n, type: ghost}\n")
 	writeScenario(t, root, "ok", "id: ok\nnodes:\n  - {name: n, image: img}\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	list, err := o.List(t.Context())
 	if err != nil || len(list) != 3 {
 		t.Fatalf("List() = %+v, %v; want the three scenarios", list, err)
 	}
-	if s := list[0]; s.ID != "Bad Name" || s.LoadError == "" || s.Phase != "stopped" {
-		t.Errorf("bad name = %+v", s)
-	}
-	if s := list[1]; s.ID != "no-image" || !strings.Contains(s.LoadError, "requires an image") || s.Revision == "" || s.Phase != "stopped" {
+	if s := list[0]; s.ID != "no-image" || !strings.Contains(s.LoadError, "requires an image") || s.Revision == "" || s.Phase != "stopped" {
 		t.Errorf("invalid node = %+v, want the reason and a revision", s)
 	}
-	if s := list[2]; s.LoadError != "" || s.NodeCount != 1 {
+	if s := list[1]; s.ID != "no-type" || s.LoadError == "" || s.Revision == "" {
+		t.Errorf("missing type = %+v, want the reason and a revision", s)
+	}
+	if s := list[2]; s.LoadError != "" || len(s.NodeTypes) != 1 {
 		t.Errorf("ok = %+v", s)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, err := o.List(ctx); !errors.Is(err, context.Canceled) {
 		t.Errorf("List() cut short = %v, want context.Canceled", err)
+	}
+}
+
+// traceHook is a log handler that calls fn with the message of every record,
+// so a test can act at a known point of an operation.
+type traceHook struct {
+	slog.Handler
+	fn func(msg string)
+}
+
+// Enabled accepts every level.
+func (traceHook) Enabled(context.Context, slog.Level) bool { return true }
+
+// Handle passes r's message to fn.
+func (h traceHook) Handle(_ context.Context, r slog.Record) error {
+	h.fn(r.Message)
+	return nil
+}
+
+// TestListWhileAScenarioChanges checks a scenario deleted after the listing
+// began has no row, one whose sources change during the read is read once
+// more, and one that keeps changing is listed with the reason.
+func TestListWhileAScenarioChanges(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// at is the trace message change runs at, for the first times of them.
+		at        string
+		times     int
+		change    func(t *testing.T, dir string, n int)
+		rows      int
+		loadError string
+	}{
+		{name: "deleted", at: "sources locked", times: 1, rows: 0, change: removeScenario},
+		{name: "deleted during the read", at: "load scenario", times: 1, rows: 0, change: removeScenario},
+		{name: "changed once", at: "load scenario", times: 1, rows: 1, change: addSourceFile},
+		{name: "always changing", at: "load scenario", times: 2, rows: 1, change: addSourceFile, loadError: "changed while it was being read"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeScenario(t, root, "demo", "id: demo\nname: Demo\n")
+			o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
+			seen := 0
+			ctx := logging.IntoContext(t.Context(), slog.New(traceHook{slog.DiscardHandler, func(msg string) {
+				if msg == tt.at && seen < tt.times {
+					seen++
+					tt.change(t, filepath.Join(root, "demo"), seen)
+				}
+			}}))
+			list, err := o.List(ctx)
+			if err != nil || len(list) != tt.rows || seen != tt.times {
+				t.Fatalf("List() = %+v, %v after %d changes; want %d rows after %d", list, err, seen, tt.rows, tt.times)
+			}
+			if tt.rows == 0 {
+				return
+			}
+			if s := list[0]; !strings.Contains(s.LoadError, tt.loadError) || (tt.loadError == "") != (s.Name == "Demo" && s.LoadError == "" && s.Revision != "") {
+				t.Errorf("summary = %+v, want load error %q", s, tt.loadError)
+			}
+		})
+	}
+}
+
+// removeScenario deletes the scenario at dir.
+func removeScenario(t *testing.T, dir string, _ int) {
+	t.Helper()
+	if err := os.RemoveAll(dir); err != nil {
+		t.Error(err)
+	}
+}
+
+// addSourceFile adds the n-th new file to the sources of the scenario at dir.
+func addSourceFile(t *testing.T, dir string, n int) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "src", fmt.Sprintf("new-%d", n)), nil, 0o600); err != nil {
+		t.Error(err)
 	}
 }
 

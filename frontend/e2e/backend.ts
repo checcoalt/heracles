@@ -120,7 +120,6 @@ const SCENARIOS = [
     id: 'swat-stage1',
     name: 'SWaT Stage 1',
     description: 'Raw water intake.',
-    nodeCount: 12,
     linkCount: 18,
     phase: 'running',
     updatedAt: '2026-12-15T10:00:00Z',
@@ -129,7 +128,6 @@ const SCENARIOS = [
   {
     id: 'modbus-lab',
     name: 'Modbus lab',
-    nodeCount: 3,
     linkCount: 2,
     phase: 'stopped',
     updatedAt: '2026-12-12T10:00:00Z',
@@ -137,7 +135,6 @@ const SCENARIOS = [
   {
     id: 'dam-testbed',
     name: 'Dam testbed',
-    nodeCount: 36,
     linkCount: 52,
     phase: 'paused',
     updatedAt: '2026-12-13T10:00:00Z',
@@ -145,7 +142,6 @@ const SCENARIOS = [
   {
     id: 'ospf-lab',
     name: 'OSPF routing lab',
-    nodeCount: 3,
     linkCount: 4,
     phase: 'failed',
     failure: 'Router r2 did not start.',

@@ -122,17 +122,6 @@ func (tx *transaction) discard() {
 	}
 }
 
-// writeNewFile writes data to path in one step, staged in tmpDir on the same
-// filesystem; a file already there is fs.ErrExist.
-func writeNewFile(tmpDir, path string, data []byte) error {
-	staged, err := stageFile(tmpDir, filepath.Base(path), data)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(staged) }()
-	return os.Link(staged, path)
-}
-
 // SourceReplacement is a journaled swap of a scenario's src/ with a committed
 // subtree, together with the binding and branch moves that go with it. The
 // caller stages and validates the tree in SrcDir, then Commits.
@@ -164,7 +153,7 @@ func (r *Repository) PreserveIgnored(ctx context.Context, id, dest string, inclu
 		}
 		target := filepath.Join(dest, filepath.FromSlash(e.Path))
 		source := filepath.Join(dir, srcRel, filepath.FromSlash(e.Path))
-		if e.Kind == EntryDir {
+		if e.Stamp.Mode.IsDir() {
 			if err := mkdirIgnored(target, e.Path); err != nil {
 				return err
 			}
@@ -178,11 +167,11 @@ func (r *Repository) PreserveIgnored(ctx context.Context, id, dest string, inclu
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		if e.Kind == EntryFile {
+		if e.Stamp.Mode.IsRegular() {
 			if _, err := linkOrCopy(source, target, e.Stamp); err != nil {
 				return err
 			}
-		} else if e.Kind == EntrySymlink {
+		} else if e.Stamp.Mode.Type() == fs.ModeSymlink {
 			if err := os.Symlink(e.Target, target); err != nil {
 				return err
 			}

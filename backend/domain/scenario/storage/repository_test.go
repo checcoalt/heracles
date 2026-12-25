@@ -27,11 +27,12 @@ func writeScenarioDir(t *testing.T, root, id string) {
 }
 
 // TestIDs checks IDs lists only subdirectories that hold a descriptor, sorted,
-// ignoring stray files and descriptor-less directories.
+// ignoring stray files, descriptor-less directories and names that are no id.
 func TestIDs(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "bravo")
 	writeScenarioDir(t, root, "alpha")
+	writeScenarioDir(t, root, "Bad Name")
 	// A directory without a descriptor must be skipped.
 	if err := os.MkdirAll(filepath.Join(root, "empty"), 0o750); err != nil {
 		t.Fatalf("mkdir empty: %v", err)

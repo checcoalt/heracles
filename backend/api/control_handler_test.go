@@ -649,7 +649,7 @@ func TestListOverWire(t *testing.T) {
 	ctrl := &fakeControl{listFn: func(context.Context) ([]session.Summary, error) {
 		return []session.Summary{
 			{
-				ID: "alpha", NodeCount: 2, LinkCount: 1,
+				ID: "alpha", LinkCount: 1,
 				Name: "Alpha", Description: "The alpha scenario.", Icon: "Gauge",
 				NodeTypes:        []session.NodeTypeCount{{Type: "plant", Category: "field", Count: 2}},
 				GitHubRepository: vcs.RemoteRepository{ID: 7, Owner: "org", Name: "plant"},
@@ -674,7 +674,7 @@ func TestListOverWire(t *testing.T) {
 	if got[2].GetPhase() != "failed" || got[2].GetFailure() != "deploy node \"plc\": image boom" || got[0].GetFailure() != "" {
 		t.Errorf("charlie phase = %q, failure = %q; alpha failure = %q", got[2].GetPhase(), got[2].GetFailure(), got[0].GetFailure())
 	}
-	if got[0].GetId() != "alpha" || got[0].GetNodeCount() != 2 {
+	if got[0].GetId() != "alpha" {
 		t.Errorf("alpha summary = %+v", got[0])
 	}
 	if got[0].GetName() != "Alpha" || got[0].GetDescription() != "The alpha scenario." ||

@@ -94,14 +94,18 @@ func safeUnder(base, limit, rel string) (string, error) {
 	return full, nil
 }
 
-// existingScenarioDir returns id's directory, or an error when the scenario
-// does not exist.
+// existingScenarioDir returns id's directory, or ErrScenarioNotFound when the
+// scenario does not exist.
 func (r *Repository) existingScenarioDir(id string) (string, error) {
 	dir, err := r.Dir(id)
 	if err != nil {
 		return "", err
 	}
-	if _, err := os.Stat(filepath.Join(dir, descriptorRel)); err != nil {
+	_, err = os.Stat(filepath.Join(dir, descriptorRel))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("scenario %q: %w: %w", id, ErrScenarioNotFound, err)
+	}
+	if err != nil {
 		return "", fmt.Errorf("scenario %q: %w", id, err)
 	}
 	return dir, nil

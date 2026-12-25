@@ -144,13 +144,10 @@ Each build and each deploy starts `var/deploy.log` afresh, opened without follow
 A deploy that fails tears its session down and leaves the registry, so nothing in memory says it failed. The orchestrator therefore writes `var/deploy-failure.json` next to the deploy log, before the scenario leaves the registry:
 
 ```json
-{"reason":"deploy node \"plc1\": image not found","time":"2026-12-15T09:30:00Z"}
+{"reason":"deploy node \"plc1\": image not found"}
 ```
 
-| Field | Meaning |
-| :--- | :--- |
-| `reason` | The message of the session's failed event, cut to its first line (the failure itself; what the rollback left behind follows on other lines) and to 240 bytes. |
-| `time` | When the deploy failed, in UTC. |
+`reason` is the message of the session's failed event, cut to its first line (the failure itself; what the rollback left behind follows on other lines) and to 240 bytes.
 
 - **Written** by `runUntilTeardown` when `Session.Run` returns a `session.StartupError` and the run context was not cancelled: a startup cut short by `Destroy` or `Shutdown` is not a failed deploy, and neither is a scenario that came up and failed later. The file is written to a temporary name and renamed, with the deploy log's mode. A record that cannot be written is logged at `WARN`; the deploy's own error has already reached the stream and the log.
 - **Read** by `List` and `Status` for a scenario with no session. A record that cannot be read (corrupt, not a plain file) counts as absent and logs one `WARN` line; it never fails the listing.
@@ -166,7 +163,7 @@ The reason is the text already published as the session's error event and writte
 
 ### Scenario listing and host inventory
 
-`List` reads each scenario under its source lock (`sources.ReadState`). One that does not load (an invalid node, a malformed file, a folder whose name is no id) is listed with the reason in `LoadError` and, when its sources can be read, the revision a deletion needs. To the others it adds to the descriptor's `Summary` what only the orchestrator knows: the revision, the GitHub remote, the phase of the scenario's session (the one `Status` reports), its `Failure` and `UpdatedAt`, the newest modification time among the files of `src/`, taken from the state the revision was computed from. A live session always reports its own phase, and in the `failed` phase `Failure` is the first line of the message it failed with (`Session.Failure`). When the registry holds no session the phase is `stopped`, or `failed` with the recorded reason while [the failed deploy record](#failed-deploy-record) exists. `ListDockerResources` passes on the adapter's inventory, including the home, scenario and node each resource's labels name and whether a volume or a network is in use. `PruneDocker` prunes the whole host, other instances' unused resources included: Docker never prunes a running container, nor a network or volume a container uses, so another instance's running scenario survives it.
+`List` reads each scenario under its source lock (`sources.ReadState`). One deleted since the listing began has no row, and one whose sources change during the read is read once more. One that does not load (an invalid node, a malformed file, a missing type file), or that changes again, is listed with the reason in `LoadError` and, when its sources can be read, the revision a deletion needs. A directory whose name is no id is not a scenario ([storage](domain/scenario/storage.md#create-and-import)). To the others it adds to the descriptor's `Summary` what only the orchestrator knows: the revision, the GitHub remote, the phase of the scenario's session (the one `Status` reports), its `Failure` and `UpdatedAt`, the newest modification time among the files of `src/`, taken from the state the revision was computed from. A live session always reports its own phase, and in the `failed` phase `Failure` is the first line of the message it failed with (`Session.Failure`). When the registry holds no session the phase is `stopped`, or `failed` with the recorded reason while [the failed deploy record](#failed-deploy-record) exists. `ListDockerResources` passes on the adapter's inventory, including the home, scenario and node each resource's labels name and whether a volume or a network is in use. `PruneDocker` prunes the whole host, other instances' unused resources included: Docker never prunes a running container, nor a network or volume a container uses, so another instance's running scenario survives it.
 
 ### Observer runs and configuration
 

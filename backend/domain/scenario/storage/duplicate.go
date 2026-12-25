@@ -56,7 +56,7 @@ func (r *Repository) Duplicate(ctx context.Context, s *Snapshot, id, name string
 	if err := os.WriteFile(filepath.Join(tmp, descriptorRel), out, filePerm); err != nil {
 		return fmt.Errorf("write scenario %q: %w", id, err)
 	}
-	if _, err := writeInstance(tmp, false); err != nil {
+	if _, err := writeInstance(tmp); err != nil {
 		return fmt.Errorf("scenario %q: %w", id, err)
 	}
 	return st.publish(ctx, r, id)

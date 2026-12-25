@@ -350,9 +350,8 @@ class ListResponse(_message.Message):
     def __init__(self, summaries: _Optional[_Iterable[_Union[Summary, _Mapping]]] = ...) -> None: ...
 
 class Summary(_message.Message):
-    __slots__ = ("id", "node_count", "link_count", "name", "description", "icon", "revision", "github_repository", "node_types", "phase", "updated_at", "failure", "load_error")
+    __slots__ = ("id", "link_count", "name", "description", "icon", "revision", "github_repository", "node_types", "phase", "updated_at", "failure", "load_error")
     ID_FIELD_NUMBER: _ClassVar[int]
-    NODE_COUNT_FIELD_NUMBER: _ClassVar[int]
     LINK_COUNT_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
@@ -365,7 +364,6 @@ class Summary(_message.Message):
     FAILURE_FIELD_NUMBER: _ClassVar[int]
     LOAD_ERROR_FIELD_NUMBER: _ClassVar[int]
     id: str
-    node_count: int
     link_count: int
     name: str
     description: str
@@ -377,7 +375,7 @@ class Summary(_message.Message):
     updated_at: _timestamp_pb2.Timestamp
     failure: str
     load_error: str
-    def __init__(self, id: _Optional[str] = ..., node_count: _Optional[int] = ..., link_count: _Optional[int] = ..., name: _Optional[str] = ..., description: _Optional[str] = ..., icon: _Optional[str] = ..., revision: _Optional[str] = ..., github_repository: _Optional[_Union[_vcs_pb2.RemoteRepository, _Mapping]] = ..., node_types: _Optional[_Iterable[_Union[NodeTypeCount, _Mapping]]] = ..., phase: _Optional[str] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failure: _Optional[str] = ..., load_error: _Optional[str] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ..., link_count: _Optional[int] = ..., name: _Optional[str] = ..., description: _Optional[str] = ..., icon: _Optional[str] = ..., revision: _Optional[str] = ..., github_repository: _Optional[_Union[_vcs_pb2.RemoteRepository, _Mapping]] = ..., node_types: _Optional[_Iterable[_Union[NodeTypeCount, _Mapping]]] = ..., phase: _Optional[str] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failure: _Optional[str] = ..., load_error: _Optional[str] = ...) -> None: ...
 
 class NodeTypeCount(_message.Message):
     __slots__ = ("type", "category", "count")

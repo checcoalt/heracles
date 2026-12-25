@@ -221,6 +221,8 @@ fits the frame) and logged at `ERROR` only when the backend is at fault.
 - Every failed request is logged once: `ERROR` for Internal, Unknown, Unavailable and DataLoss,
   `WARN` for a refusal, `DEBUG` when the client went away or polled a scenario that is not running.
   A GitHub refusal is logged by its reason, never by its message.
+- An error reaches the client with the host paths it names: they are what the user needs to fix a
+  file, and whoever reaches the API owns the scenarios.
 - `Status` of a scenario that is not running is an empty snapshot, not an error.
 - `CheckScenario` sends every problem in the order the service returns it, each target kind on
   its `PROBLEM_TARGET_KIND_*` value (an unknown kind as UNSPECIFIED); an unknown scenario is
@@ -240,4 +242,4 @@ fits the frame) and logged at `ERROR` only when the backend is at fault.
 
 T1 and T3 tests live beside the code in `backend/api/*_test.go`. Most drive a handler over a real
 Connect client and an `httptest` server against fakes of the orchestration interfaces: error
-mapping, redaction, the read limit, the request logging, the streams and the WebSockets. The full stack (T4) is exercised by `e2e/`.
+mapping, the read limit, the request logging, the streams and the WebSockets. The full stack (T4) is exercised by `e2e/`.

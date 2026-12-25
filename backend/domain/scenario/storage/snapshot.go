@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -101,19 +102,19 @@ func (r *Repository) CreateSnapshot(ctx context.Context, id string, state Source
 func (s *Snapshot) addEntry(srcDir string, e SourceEntry) error {
 	source := filepath.Join(srcDir, filepath.FromSlash(e.Path))
 	target := filepath.Join(s.SrcDir(), filepath.FromSlash(e.Path))
-	switch e.Kind {
-	case EntryDir:
+	switch e.Stamp.Mode.Type() {
+	case fs.ModeDir:
 		if err := os.Mkdir(target, dirPerm); err != nil {
 			return fmt.Errorf("%s: %w", e.Path, err)
 		}
 		return nil
-	case EntrySymlink:
+	case fs.ModeSymlink:
 		if err := os.Symlink(e.Target, target); err != nil {
 			return fmt.Errorf("%s: %w", e.Path, err)
 		}
 		s.links[e.Path] = e.Target
 		return nil
-	case EntryFile:
+	case 0: // a regular file
 		stamp, err := linkOrCopy(source, target, e.Stamp)
 		if err != nil {
 			return fmt.Errorf("%s: %w", e.Path, err)

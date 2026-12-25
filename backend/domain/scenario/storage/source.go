@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/vcs"
 	"heracles/backend/logging"
 )
@@ -48,21 +49,6 @@ const revisionHexLen = 32
 // being observed, snapshotted, or streamed by an outside writer.
 var ErrSourceUnstable = errors.New("scenario source changed while it was being read")
 
-// EntryKind classifies one entry of a scenario's source tree.
-type EntryKind uint8
-
-// The entry kinds ScanSource reports.
-const (
-	// EntryFile is a regular file.
-	EntryFile EntryKind = iota + 1
-	// EntryDir is a directory.
-	EntryDir
-	// EntrySymlink is a symbolic link; it is never followed.
-	EntrySymlink
-	// EntryOther is anything else (a FIFO, socket, or device).
-	EntryOther
-)
-
 // Stamp is the metadata fingerprint of one source entry: inode, size,
 // modification time and mode. It omits the change time, which snapshot hard
 // links would bump; a directory's stamp is its mode alone.
@@ -83,11 +69,9 @@ type Stamp struct {
 type SourceEntry struct {
 	// Path is relative to src/, slash-separated (e.g. "files/plc/pid.py").
 	Path string
-	// Kind is the entry's type.
-	Kind EntryKind
 	// Stamp is the entry's metadata fingerprint.
 	Stamp Stamp
-	// Target is a symlink's target; empty for every other kind.
+	// Target is a symlink's target; empty for every other type.
 	Target string
 }
 
@@ -118,7 +102,7 @@ func (s SourceState) ModTime() time.Time {
 	var newest int64
 	found := false
 	for _, e := range s.Entries {
-		if e.Kind == EntryFile && (!found || e.Stamp.ModTime > newest) {
+		if e.Stamp.Mode.IsRegular() && (!found || e.Stamp.ModTime > newest) {
 			newest, found = e.Stamp.ModTime, true
 		}
 	}
@@ -130,7 +114,7 @@ func (s SourceState) ModTime() time.Time {
 
 // fingerprint is e's comparable identity apart from its path.
 func (e SourceEntry) fingerprint() string {
-	return fmt.Sprintf("%d\x00%d\x00%d\x00%d\x00%o\x00%s", e.Kind, e.Stamp.Inode, e.Stamp.Size, e.Stamp.ModTime, uint32(e.Stamp.Mode), e.Target)
+	return fmt.Sprintf("%d\x00%d\x00%d\x00%o\x00%s", e.Stamp.Inode, e.Stamp.Size, e.Stamp.ModTime, uint32(e.Stamp.Mode), e.Target)
 }
 
 // Changes returns, sorted, the src/-relative path of every entry that
@@ -186,20 +170,6 @@ func inodeOf(info fs.FileInfo) uint64 {
 	return 0
 }
 
-// kindOf classifies an lstat mode.
-func kindOf(mode fs.FileMode) EntryKind {
-	switch {
-	case mode.IsRegular():
-		return EntryFile
-	case mode.IsDir():
-		return EntryDir
-	case mode&fs.ModeSymlink != 0:
-		return EntrySymlink
-	default:
-		return EntryOther
-	}
-}
-
 // ScanSource lists every entry under scenario id's src/ with its metadata
 // fingerprint, sorted by path, without following symlinks. An entry that
 // vanishes mid-scan is reported as ErrSourceUnstable.
@@ -225,8 +195,8 @@ func (r *Repository) ScanSource(ctx context.Context, id string) ([]SourceEntry, 
 		if err != nil {
 			return err
 		}
-		e := SourceEntry{Path: filepath.ToSlash(rel), Kind: kindOf(info.Mode()), Stamp: stampOf(info)}
-		if e.Kind == EntrySymlink {
+		e := SourceEntry{Path: filepath.ToSlash(rel), Stamp: stampOf(info)}
+		if info.Mode().Type() == fs.ModeSymlink {
 			if e.Target, err = os.Readlink(p); err != nil {
 				return err
 			}
@@ -255,26 +225,18 @@ type instanceFile struct {
 const instanceFormat = 1
 
 // EnsureInstance returns scenario id's persistent instance identity, creating
-// it when missing without overwriting a concurrent one, and replacing a
-// malformed file with a fresh identity.
+// a fresh one when the file is missing or malformed. The caller holds the
+// scenario's lock.
 func (r *Repository) EnsureInstance(ctx context.Context, id string) (string, error) {
 	logging.Trace(ctx, nil, "ensure instance identity", "scenario_id", id)
 	dir, err := r.existingScenarioDir(id)
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, instanceRel)
-	if current, ok := readInstance(path); ok {
+	if current, ok := readInstance(filepath.Join(dir, instanceRel)); ok {
 		return current, nil
 	}
-	// Create exclusively; on a race re-read, and replace only if still malformed.
-	fresh, err := writeInstance(dir, false)
-	if errors.Is(err, fs.ErrExist) {
-		if current, ok := readInstance(path); ok {
-			return current, nil
-		}
-		return writeInstance(dir, true)
-	}
+	fresh, err := writeInstance(dir)
 	if err != nil {
 		return "", fmt.Errorf("scenario %q: %w", id, err)
 	}
@@ -310,10 +272,8 @@ func readInstance(path string) (string, bool) {
 }
 
 // writeInstance writes a fresh random identity to scenarioDir's
-// instance.json and returns it. With replace false the file must not exist
-// yet (fs.ErrExist otherwise); with replace true an existing file is
-// atomically replaced.
-func writeInstance(scenarioDir string, replace bool) (string, error) {
+// instance.json, replacing an existing one, and returns it.
+func writeInstance(scenarioDir string) (string, error) {
 	id, err := randomHex(instanceIDBytes)
 	if err != nil {
 		return "", err
@@ -326,11 +286,7 @@ func writeInstance(scenarioDir string, replace bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(scenarioDir, instanceRel)
-	if replace {
-		return id, writeFileAtomic(tmpDir, path, data)
-	}
-	if err := writeNewFile(tmpDir, path, data); err != nil {
+	if err := writeFileAtomic(tmpDir, filepath.Join(scenarioDir, instanceRel), data); err != nil {
 		return "", fmt.Errorf("write instance id: %w", err)
 	}
 	return id, nil
@@ -381,8 +337,9 @@ func (r *Repository) RecoverTransactions(ctx context.Context, id string, stores 
 }
 
 // RecoverStaging removes the marked staging directories an interrupted
-// Create or Import left in the scenarios root. It runs at startup, before
-// any Create or Import; a missing root is a no-op.
+// Create or Import left in the scenarios root, and warns of each scenario IDs
+// leaves out because its directory's name is no valid id. It runs at startup,
+// before any Create or Import; a missing root is a no-op.
 func (r *Repository) RecoverStaging(ctx context.Context) error {
 	logging.Trace(ctx, nil, "recover staging directories", "root", r.root)
 	entries, err := os.ReadDir(r.root)
@@ -393,9 +350,15 @@ func (r *Repository) RecoverStaging(ctx context.Context) error {
 		return fmt.Errorf("read scenarios root %q: %w", r.root, err)
 	}
 	for _, e := range entries {
+		dir := filepath.Join(r.root, e.Name())
 		if e.IsDir() && r.isOwnedStaging(e.Name()) {
-			if err := os.RemoveAll(filepath.Join(r.root, e.Name())); err != nil {
+			if err := os.RemoveAll(dir); err != nil {
 				return fmt.Errorf("remove staging directory %q: %w", e.Name(), err)
+			}
+		}
+		if e.IsDir() && !scenario.ValidID(e.Name()) {
+			if _, err := os.Stat(filepath.Join(dir, descriptorRel)); err == nil {
+				logging.FromContext(ctx, nil).Warn("ignoring a scenario whose directory name is not a valid id: rename it", "path", dir)
 			}
 		}
 	}

@@ -400,7 +400,7 @@ func (s *Service) ignoreFilter(ctx context.Context, id string, store domainvcs.R
 		matcher = domainvcs.NewIgnoreMatcher(rules)
 	}
 	return func(e storage.SourceEntry) bool {
-		return tracked[e.Path] || !matcher.Match(path.Join(prefix, e.Path), e.Kind == storage.EntryDir)
+		return tracked[e.Path] || !matcher.Match(path.Join(prefix, e.Path), e.Stamp.Mode.IsDir())
 	}, nil
 }
 
@@ -545,7 +545,7 @@ func (s *Service) withTimeout(ctx context.Context) (context.Context, context.Can
 func gitignoreLevels(entries []storage.SourceEntry) [][]storage.SourceEntry {
 	var levels [][]storage.SourceEntry
 	for _, e := range entries {
-		if e.Kind != storage.EntryFile || path.Base(e.Path) != ".gitignore" {
+		if !e.Stamp.Mode.IsRegular() || path.Base(e.Path) != ".gitignore" {
 			continue
 		}
 		depth := strings.Count(e.Path, "/")

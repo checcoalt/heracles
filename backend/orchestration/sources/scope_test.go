@@ -9,7 +9,7 @@ import (
 
 // file is a src/ entry with a distinguishing inode.
 func file(p string, inode uint64) storage.SourceEntry {
-	return storage.SourceEntry{Path: p, Kind: storage.EntryFile, Stamp: storage.Stamp{Inode: inode}}
+	return storage.SourceEntry{Path: p, Stamp: storage.Stamp{Inode: inode}}
 }
 
 // TestScopeOutside checks which observed changes each scope reports as made

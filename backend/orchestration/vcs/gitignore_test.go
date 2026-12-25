@@ -3,6 +3,7 @@ package vcs
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"strings"
 	"testing"
@@ -166,11 +167,11 @@ func TestGitignorePreservesLocalFilesOnBranchSwitchAndRefusesCollisions(t *testi
 // deeper one even when the deeper directory sorts first.
 func TestGitignoreLevelsOrdersByDepth(t *testing.T) {
 	entries := []storage.SourceEntry{
-		{Path: "-tmp/.gitignore", Kind: storage.EntryFile},
-		{Path: ".gitignore", Kind: storage.EntryFile},
-		{Path: "files/a.py", Kind: storage.EntryFile},
-		{Path: "files", Kind: storage.EntryDir},
-		{Path: "a/b/.gitignore", Kind: storage.EntryFile},
+		{Path: "-tmp/.gitignore"},
+		{Path: ".gitignore"},
+		{Path: "files/a.py"},
+		{Path: "files", Stamp: storage.Stamp{Mode: fs.ModeDir}},
+		{Path: "a/b/.gitignore"},
 	}
 	levels := gitignoreLevels(entries)
 	if len(levels) != 3 || len(levels[0]) != 1 || levels[0][0].Path != ".gitignore" ||

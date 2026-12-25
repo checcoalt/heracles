@@ -470,52 +470,51 @@ message ListResponse {
 message Summary {
   // id is the scenario's identifier.
   string id = 1;
-  // node_count is how many nodes the scenario declares.
-  int32 node_count = 2;
   // link_count is how many network cables it declares.
-  int32 link_count = 3;
+  int32 link_count = 2;
   // name is the scenario's human-readable display name; empty means the
   // author omitted it and a client should fall back to id.
-  string name = 4;
+  string name = 3;
   // description is the scenario's human-readable summary; empty means the
   // author omitted it.
-  string description = 5;
+  string description = 4;
   // icon is the icon id the client renders for the scenario (a Lucide name, or
   // "si:" and a brand slug); empty means the client should fall back to its
   // default icon.
-  string icon = 6;
+  string icon = 5;
   // revision is the source revision the summary was read at: the revision a
   // client passes to ManagementService.Delete or UpdateMetadata for it.
-  string revision = 7;
+  string revision = 6;
   // github_repository is the GitHub repository the scenario was imported from
   // or linked to (its base repository); unset for a scenario with no GitHub
   // remote, or whose binding cannot be read (its version-control status says
   // why).
-  RemoteRepository github_repository = 8;
-  // node_types breaks node_count down by the library node type each node
+  RemoteRepository github_repository = 7;
+  // node_types counts the scenario's nodes by the library node type each
   // comes from, one entry per type present in the scenario, ordered
   // most-numerous first (ties alphabetical by type id). Computed at each
   // listing, never stored.
-  repeated NodeTypeCount node_types = 9;
+  repeated NodeTypeCount node_types = 8;
   // phase is the scenario's lifecycle stage, in StatusResponse.phase's
   // vocabulary (starting, running, pausing, paused, stopping, stopped,
   // failed) and read from the same session. A scenario with no session is
   // "stopped", or "failed" while its last deploy is recorded as failed: that
   // record is kept on disk, so it survives a backend restart, and it goes
   // when a new build or deploy of the scenario starts.
-  string phase = 10;
+  string phase = 9;
   // updated_at is when the scenario's sources last changed: the newest
   // modification time among the files of its source tree. Unset when the
   // scenario has no source file to date it by.
-  google.protobuf.Timestamp updated_at = 11;
+  google.protobuf.Timestamp updated_at = 10;
   // failure is why phase is "failed", in one line short enough for a list
   // row: the message the session failed with, or the reason recorded for the
   // last failed deploy. Empty in any other phase.
-  string failure = 12;
+  string failure = 11;
   // load_error is why the scenario could not be read (a deleted node type, a
   // malformed file), in one line; empty for one that loads. The fields its
-  // descriptor fills are then empty, and it can only be deleted.
-  string load_error = 13;
+  // descriptor fills are then empty. It can still be deleted while revision is
+  // set.
+  string load_error = 12;
 }
 
 // NodeTypeCount is how many nodes of one library node type a scenario

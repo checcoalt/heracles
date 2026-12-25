@@ -71,7 +71,6 @@ func (s *Session) SignalDiagnostics(signalID string) (SignalDiagnostics, error) 
 func Summarize(id string, sc *schema.Scenario) Summary {
 	return Summary{
 		ID:          id,
-		NodeCount:   len(sc.Nodes),
 		LinkCount:   len(sc.Links),
 		Name:        sc.Name,
 		Description: sc.Description,

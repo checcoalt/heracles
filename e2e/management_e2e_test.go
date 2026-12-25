@@ -63,7 +63,7 @@ func TestManagementCreateScenarioLifecycle(t *testing.T) {
 	if summary.GetName() != "E2E Lifecycle" || summary.GetDescription() != "created by the e2e suite" || summary.GetIcon() != "flask-conical" {
 		t.Errorf("List summary = %+v, want the metadata CreateScenario was given", summary)
 	}
-	if summary.GetNodeCount() != 0 || summary.GetLinkCount() != 0 {
+	if len(summary.GetNodeTypes()) != 0 || summary.GetLinkCount() != 0 {
 		t.Errorf("List summary for a freshly scaffolded scenario = %+v, want zero nodes and links", summary)
 	}
 
@@ -407,7 +407,7 @@ func TestManagementExportImportRoundTrip(t *testing.T) {
 	}
 	if s := findSummary(list.Msg.GetSummaries(), dstID); s == nil {
 		t.Errorf("List after import: %q not listed (got %d scenarios)", dstID, len(list.Msg.GetSummaries()))
-	} else if s.GetName() != "Export Source" || s.GetDescription() != "round-trip fixture" || s.GetNodeCount() != 1 {
+	} else if s.GetName() != "Export Source" || s.GetDescription() != "round-trip fixture" || len(s.GetNodeTypes()) != 1 || s.GetNodeTypes()[0].GetCount() != 1 {
 		t.Errorf("List after import: summary = %+v, want the exported metadata and one node", s)
 	}
 	topo, err := srv.Management.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: dstID}))

@@ -721,20 +721,20 @@ func mapManagementError(err error, def connect.Code) *connect.Error {
 		errors.Is(err, management.ErrNodeTypeExists),
 		errors.Is(err, management.ErrVMImageExists),
 		errors.Is(err, management.ErrScenarioFileExists):
-		return connect.NewError(connect.CodeAlreadyExists, sanitizeError(err))
+		return connect.NewError(connect.CodeAlreadyExists, err)
 	case errors.Is(err, management.ErrNodeTypeStale):
-		return connect.NewError(connect.CodeAborted, sanitizeError(err))
+		return connect.NewError(connect.CodeAborted, err)
 	case errors.Is(err, management.ErrInvalidScenarioID),
 		errors.Is(err, management.ErrScenarioFileUnsafe),
 		errors.Is(err, management.ErrVMImageHeaderTooLong):
-		return connect.NewError(connect.CodeInvalidArgument, sanitizeError(err))
+		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, sources.ErrTooManyWatchers):
-		return connect.NewError(connect.CodeResourceExhausted, sanitizeError(err))
+		return connect.NewError(connect.CodeResourceExhausted, err)
 	case errors.Is(err, management.ErrScenarioRunning),
 		errors.Is(err, management.ErrScenarioFileNotEmpty),
 		errors.Is(err, management.ErrScenarioFileNotText),
 		errors.Is(err, management.ErrUploadOffset):
-		return connect.NewError(connect.CodeFailedPrecondition, sanitizeError(err))
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, management.ErrNodeTypeNotFound),
 		errors.Is(err, management.ErrVMImageNotFound),
 		errors.Is(err, management.ErrScenarioFileNotFound),
@@ -743,9 +743,9 @@ func mapManagementError(err error, def connect.Code) *connect.Error {
 		errors.Is(err, management.ErrChapterNotFound),
 		errors.Is(err, management.ErrNotInTrash),
 		errors.Is(err, fs.ErrNotExist):
-		return connect.NewError(connect.CodeNotFound, sanitizeError(err))
+		return connect.NewError(connect.CodeNotFound, err)
 	default:
-		return connect.NewError(def, sanitizeError(err))
+		return connect.NewError(def, err)
 	}
 }
 
@@ -766,8 +766,8 @@ var sourceConflictErrors = refusals[heraclesv1.SourceConflictReason]{
 
 // sourceConflictError returns the Connect error for a source-coordination
 // refusal, carrying a SourceConflict detail, or nil for any other error. It is
-// shared with ControlHandler, whose List, Build, and Deploy read sources
-// through the same coordinator.
+// shared with ControlHandler, whose CheckScenario, Build and Deploy read
+// sources through the same coordinator.
 func sourceConflictError(err error) *connect.Error {
 	code, reason, ok := sourceConflictErrors.find(err)
 	if !ok {

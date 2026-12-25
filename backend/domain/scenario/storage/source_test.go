@@ -86,17 +86,17 @@ func TestScanSourceListsEveryEntry(t *testing.T) {
 		t.Fatalf("ScanSource: %v", err)
 	}
 	var got []string
-	kinds := map[string]EntryKind{}
+	types := map[string]fs.FileMode{}
 	for _, e := range entries {
 		got = append(got, e.Path)
-		kinds[e.Path] = e.Kind
+		types[e.Path] = e.Stamp.Mode.Type()
 	}
 	want := []string{"files", "files/alias.py", "files/run.py", "models", "models/tank.txt", "scenario.yaml"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("entries = %v, want %v", got, want)
 	}
-	if kinds["files"] != EntryDir || kinds["files/alias.py"] != EntrySymlink || kinds["files/run.py"] != EntryFile {
-		t.Fatalf("kinds = %v", kinds)
+	if types["files"] != fs.ModeDir || types["files/alias.py"] != fs.ModeSymlink || types["files/run.py"] != 0 {
+		t.Fatalf("types = %v", types)
 	}
 	for _, e := range entries {
 		if e.Path == "files/alias.py" && e.Target != "run.py" {
@@ -127,7 +127,7 @@ func TestSourceStateModTime(t *testing.T) {
 	if got := mustObserve(t, r, "demo").ModTime(); !got.Equal(newest) {
 		t.Fatalf("ModTime = %v, want %v", got, newest)
 	}
-	empty := SourceState{Entries: []SourceEntry{{Path: "files", Kind: EntryDir}}}
+	empty := SourceState{Entries: []SourceEntry{{Path: "files", Stamp: Stamp{Mode: fs.ModeDir}}}}
 	if got := empty.ModTime(); !got.IsZero() {
 		t.Fatalf("ModTime of a tree with no file = %v, want the zero time", got)
 	}
@@ -138,8 +138,8 @@ func TestSourceStateModTime(t *testing.T) {
 func TestScanSourceMissingScenario(t *testing.T) {
 	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
 	_, err := r.ScanSource(t.Context(), "ghost")
-	if !errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrSourceUnstable) {
-		t.Fatalf("ScanSource(ghost) = %v, want a not-exist error", err)
+	if !errors.Is(err, ErrScenarioNotFound) || !errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrSourceUnstable) {
+		t.Fatalf("ScanSource(ghost) = %v, want ErrScenarioNotFound", err)
 	}
 }
 
@@ -215,14 +215,14 @@ func TestRevisionDependsOnEpochAndInstance(t *testing.T) {
 func TestChangesNamesWhatDiffers(t *testing.T) {
 	a := SourceState{
 		Instance: "i",
-		Entries:  []SourceEntry{{Path: "a", Kind: EntryFile, Stamp: Stamp{Inode: 1}}, {Path: "b", Kind: EntryFile}},
+		Entries:  []SourceEntry{{Path: "a", Stamp: Stamp{Inode: 1}}, {Path: "b"}},
 	}
 	if got := a.Changes(a); len(got) != 0 {
 		t.Fatalf("Changes(self) = %v, want none", got)
 	}
 	b := SourceState{
 		Instance: "j",
-		Entries:  []SourceEntry{{Path: "a", Kind: EntryFile, Stamp: Stamp{Inode: 2}}, {Path: "c", Kind: EntryDir}},
+		Entries:  []SourceEntry{{Path: "a", Stamp: Stamp{Inode: 2}}, {Path: "c", Stamp: Stamp{Mode: fs.ModeDir}}},
 	}
 	got := strings.Join(a.Changes(b), ",")
 	want := ",a,b,c"
@@ -408,6 +408,24 @@ func TestRecoverLocalAndStaging(t *testing.T) {
 	}
 	if err := NewRepository(filepath.Join(root, "demo", "src", "scenario.yaml"), "", "").RecoverStaging(t.Context()); err == nil {
 		t.Fatal("expected an error for a root that is not a directory")
+	}
+}
+
+// TestRecoverStagingWarnsOfANameThatIsNoID checks the startup scan warns of
+// each directory holding a descriptor under a name that is no id, and of no
+// other one.
+func TestRecoverStagingWarnsOfANameThatIsNoID(t *testing.T) {
+	root := t.TempDir()
+	writeScenarioDir(t, root, "Bad Name")
+	writeScenarioDir(t, root, "good")
+	mustMkdir(t, filepath.Join(root, "No Descriptor"))
+	var logged bytes.Buffer
+	ctx := logging.IntoContext(t.Context(), slog.New(slog.NewTextHandler(&logged, nil)))
+	if err := NewRepository(root, "", "").RecoverStaging(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if out := logged.String(); strings.Count(out, "\n") != 1 || !strings.Contains(out, "level=WARN") || !strings.Contains(out, "Bad Name") {
+		t.Fatalf("logged %q, want one warning naming %q", out, "Bad Name")
 	}
 }
 

@@ -419,7 +419,7 @@ func (is *ImportStaging) Publish(ctx context.Context, r *Repository, id string, 
 		return fmt.Errorf("import %q: %w", id, err)
 	}
 	// Write identity, binding and remote state, then publish.
-	instance, err := writeInstance(is.st.path, false)
+	instance, err := writeInstance(is.st.path)
 	if err != nil {
 		return fmt.Errorf("import %q: %w", id, err)
 	}
@@ -583,15 +583,16 @@ func (r *Repository) ListWorkingFilesIncluding(ctx context.Context, id string, c
 		if include != nil && !include(e) {
 			continue
 		}
-		switch e.Kind {
-		case EntryDir:
+		switch e.Stamp.Mode.Type() {
+		case fs.ModeDir:
 			continue
-		case EntrySymlink:
+		case fs.ModeSymlink:
 			files = append(files, vcs.WorkingFile{Path: e.Path, Mode: vcs.ModeSymlink})
 			continue
-		case EntryOther:
+		case 0:
+			// A regular file, hashed below.
+		default:
 			return nil, fmt.Errorf("%q is not a regular file: %w", e.Path, vcs.ErrUnsupportedContent)
-		case EntryFile:
 		}
 		f, err := hashedFile(srcDir, e.Path, e.Stamp, cache)
 		if err != nil {

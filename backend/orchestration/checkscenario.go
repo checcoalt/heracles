@@ -2,20 +2,19 @@ package orchestration
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/nodesignals"
 	"heracles/backend/domain/scenario"
+	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/logging"
 	"heracles/backend/orchestration/session"
 	"heracles/backend/schema"
 )
 
 // ErrScenarioNotFound reports a scenario id with no scenario behind it.
-var ErrScenarioNotFound = errors.New("scenario not found")
+var ErrScenarioNotFound = storage.ErrScenarioNotFound
 
 // ScenarioProblem aliases scenario.Problem.
 type ScenarioProblem = scenario.Problem
@@ -72,9 +71,6 @@ func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]Scenario
 		imageProblems, resolveErr = o.vmImageProblems(ctx, srcDir, sc.Nodes)
 		return nil
 	}); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("scenario %q: %w: %w", id, ErrScenarioNotFound, err)
-		}
 		return nil, fmt.Errorf("scenario %q: %w", id, err)
 	}
 	if resolveErr != nil {

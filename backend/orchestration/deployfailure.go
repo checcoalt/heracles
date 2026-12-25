@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 	"unicode/utf8"
 
 	"heracles/backend/logging"
@@ -31,8 +30,6 @@ const (
 type deployFailure struct {
 	// Reason is why, in one line.
 	Reason string `json:"reason"`
-	// Time is when the deploy failed.
-	Time time.Time `json:"time"`
 }
 
 // failureReason cuts msg, a failed session's message, down to the one line
@@ -54,12 +51,12 @@ func failureReason(msg string) string {
 }
 
 // writeDeployFailure records in scenarioDir's var/ that the latest deploy
-// failed at when for reason, replacing any earlier record. It writes a
+// failed for reason, replacing any earlier record. It writes a
 // temporary file and renames it, so a reader never sees half a record.
-func writeDeployFailure(ctx context.Context, scenarioDir, reason string, when time.Time) error {
+func writeDeployFailure(ctx context.Context, scenarioDir, reason string) error {
 	path := filepath.Join(scenarioDir, deployFailureRel)
 	logging.Trace(ctx, nil, "write deploy failure record", "path", path)
-	data, err := json.Marshal(deployFailure{Reason: reason, Time: when.UTC()})
+	data, err := json.Marshal(deployFailure{Reason: reason})
 	if err != nil {
 		return fmt.Errorf("encode deploy failure record: %w", err)
 	}
@@ -128,7 +125,7 @@ func removeDeployFailure(ctx context.Context, scenarioDir string) error {
 // session's message msg. A record that cannot be written is logged and
 // nothing else: the deploy's own error has already been reported.
 func (o *Orchestrator) recordDeployFailure(ctx context.Context, id, dir, msg string) {
-	if err := writeDeployFailure(ctx, dir, failureReason(msg), time.Now()); err != nil {
+	if err := writeDeployFailure(ctx, dir, failureReason(msg)); err != nil {
 		o.logger.Warn("cannot record the failed deploy", "scenario_id", id, "error", err)
 	}
 }

@@ -214,62 +214,78 @@ var _ Control = (*Orchestrator)(nil)
 // the base repository of its GitHub remote, if it has one, the phase of its
 // session ("stopped" without one, or "failed" with the reason while its last
 // deploy is recorded as failed) and when its sources last changed. A
-// scenario that cannot be read is listed with the reason in LoadError.
+// scenario that cannot be read is listed with the reason in LoadError; one
+// deleted meanwhile is left out.
 func (o *Orchestrator) List(ctx context.Context) ([]session.Summary, error) {
 	ids, err := o.sources.Repo().IDs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	summaries := make([]session.Summary, len(ids))
-	for i, id := range ids {
-		summaries[i] = o.summarize(ctx, id)
+	summaries := make([]session.Summary, 0, len(ids))
+	for _, id := range ids {
+		summary, err := o.summarize(ctx, id)
+		if errors.Is(err, ErrScenarioNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		summaries = append(summaries, summary)
 	}
 	// A listing cut short would report every scenario left as unreadable
 	return summaries, ctx.Err()
 }
 
-// summarize builds scenario id's entry of the listing.
-func (o *Orchestrator) summarize(ctx context.Context, id string) session.Summary {
-	repo := o.sources.Repo()
-	unread := func(err error) session.Summary {
-		return session.Summary{ID: id, Phase: session.PhaseStopped.String(), LoadError: failureReason(err.Error())}
-	}
-	dir, err := repo.Dir(id)
+// summarize builds scenario id's entry of the listing, reading once more the
+// sources that change during the read. It fails with ErrScenarioNotFound when
+// the scenario is gone; any other failed read is the entry's LoadError.
+func (o *Orchestrator) summarize(ctx context.Context, id string) (session.Summary, error) {
+	dir, err := o.sources.Repo().Dir(id)
 	if err != nil {
-		return unread(err)
+		return session.Summary{}, err
 	}
+	summary, err := o.readSummary(ctx, id)
+	if errors.Is(err, sources.ErrSourceUnstable) {
+		summary, err = o.readSummary(ctx, id)
+	}
+	if errors.Is(err, ErrScenarioNotFound) {
+		return session.Summary{}, err
+	}
+	if err != nil {
+		summary = session.Summary{ID: id, LoadError: failureReason(err.Error())}
+	}
+	summary.Phase, summary.Failure = o.listedPhase(ctx, id, dir)
+	return summary, nil
+}
+
+// readSummary reads from scenario id's sources the part of its listing entry
+// they give, with the revision it was read at.
+func (o *Orchestrator) readSummary(ctx context.Context, id string) (session.Summary, error) {
 	var summary session.Summary
 	rev, err := o.sources.ReadState(ctx, id, func(st storage.SourceState) error {
 		// Kept out of the read's own error: the revision still lets the
 		// client delete a scenario whose sources do not load
-		if sc, err := repo.Load(ctx, id); err != nil {
-			summary = unread(err)
+		if sc, err := o.sources.Repo().Load(ctx, id); err != nil {
+			summary = session.Summary{ID: id, LoadError: failureReason(err.Error())}
 		} else {
 			summary = session.Summarize(id, sc)
 		}
-		summary.GitHubRepository = o.linkedRemote(ctx, id).Base
+		summary.GitHubRepository = o.linkedRemote(ctx, id, st.Instance).Base
 		summary.UpdatedAt = st.ModTime()
 		return nil
 	})
-	if err != nil {
-		summary = unread(err)
-	}
 	summary.Revision = rev
-	summary.Phase, summary.Failure = o.listedPhase(ctx, id, dir)
-	return summary
+	return summary, err
 }
 
-// linkedRemote returns scenario id's GitHub remote, zero when it has none
-// or when its binding cannot be read: the scenario's version-control status
-// reports that problem, so the listing goes on without it.
-func (o *Orchestrator) linkedRemote(ctx context.Context, id string) storage.Remote {
-	repo := o.sources.Repo()
-	instance, err := repo.EnsureInstance(ctx, id)
+// linkedRemote returns the GitHub remote of scenario id, whose identity is
+// instance, zero when it has none or when its binding cannot be read: the
+// scenario's version-control status reports that problem, so the listing goes
+// on without it.
+func (o *Orchestrator) linkedRemote(ctx context.Context, id, instance string) storage.Remote {
+	binding, err := o.sources.Repo().ReadBinding(ctx, id, instance)
 	if err == nil {
-		var binding storage.Binding
-		if binding, err = repo.ReadBinding(ctx, id, instance); err == nil {
-			return binding.Remote
-		}
+		return binding.Remote
 	}
 	if !errors.Is(err, storage.ErrNotLinked) {
 		logging.FromContext(ctx, o.logger).Debug("listing scenario without its unreadable remote", "scenario_id", id, "error", err)

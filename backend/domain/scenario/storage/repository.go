@@ -45,8 +45,8 @@ func NewRepository(root, nodeTypesDir, customNodeTypesDir string, opts ...Option
 }
 
 // IDs returns the identifiers of every scenario under the root, each immediate
-// subdirectory that holds a descriptor, other than a Create or Import staging
-// directory, sorted for a stable listing.
+// subdirectory with a valid id for a name that holds a descriptor, other than
+// a Create or Import staging directory, sorted for a stable listing.
 func (r *Repository) IDs(ctx context.Context) ([]string, error) {
 	logging.Trace(ctx, nil, "list scenario ids", "root", r.root)
 	entries, err := os.ReadDir(r.root)
@@ -55,8 +55,7 @@ func (r *Repository) IDs(ctx context.Context) ([]string, error) {
 	}
 	var ids []string
 	for _, e := range entries {
-		// Skip files and Create/Import staging directories.
-		if !e.IsDir() || r.isOwnedStaging(e.Name()) {
+		if !e.IsDir() || !scenario.ValidID(e.Name()) || r.isOwnedStaging(e.Name()) {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(r.root, e.Name(), descriptorRel)); err == nil {
@@ -69,6 +68,10 @@ func (r *Repository) IDs(ctx context.Context) ([]string, error) {
 
 // ErrInvalidID is returned when a scenario id fails scenario.ValidID.
 var ErrInvalidID = errors.New("invalid scenario id")
+
+// ErrScenarioNotFound is returned when a scenario's directory or descriptor
+// does not exist.
+var ErrScenarioNotFound = errors.New("scenario not found")
 
 // Dir returns scenario id's absolute directory, or an error for an invalid id.
 func (r *Repository) Dir(id string) (string, error) {
@@ -134,7 +137,7 @@ func (r *Repository) Create(ctx context.Context, id, name, description, icon, te
 	if err := os.WriteFile(filepath.Join(tmp, descriptorRel), out, filePerm); err != nil {
 		return fmt.Errorf("write scenario %q: %w", id, err)
 	}
-	if _, err := writeInstance(tmp, false); err != nil {
+	if _, err := writeInstance(tmp); err != nil {
 		return fmt.Errorf("scenario %q: %w", id, err)
 	}
 	if err := r.sealDir(ctx, tmp, id); err != nil {

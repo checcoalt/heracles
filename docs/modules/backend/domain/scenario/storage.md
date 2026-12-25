@@ -37,7 +37,6 @@ classDiagram
     }
     class SourceEntry {
         +Path
-        +Kind
         +Stamp
         +Target
     }
@@ -166,7 +165,7 @@ flowchart TD
     H -->|invalid| K["discard the staging"]
 ```
 
-A staging directory carries a marker naming itself, so `RecoverStaging` removes only directories Heracles created. An imported archive may hold only `src/` entries: files, directories and symlinks whose target resolves inside `src/`.
+A staging directory carries a marker naming itself, so `RecoverStaging`, which runs at startup, removes only directories Heracles created. The same scan logs one `WARN` for each directory that holds a descriptor under a name that is no valid id: `IDs` leaves it out, since no operation accepts that id, until it is renamed on the host. An imported archive may hold only `src/` entries: files, directories and symlinks whose target resolves inside `src/`.
 
 ### Journaled transactions and recovery
 
@@ -180,7 +179,7 @@ A staging directory carries a marker naming itself, so `RecoverStaging` removes 
 
 - **Configuration**: the package reads no configuration itself. Its callers pass the [`[paths]`](../../../../config-reference.md#paths) directories (`scenarios_dir`, `node_types_dir`, `custom_node_types_dir`), the [`[management]`](../../../../config-reference.md#management) limits (`import_max_bytes`, `max_file_bytes`) and the [`[vcs]`](../../../../config-reference.md#vcs) limits (`subtree_max_files`).
 - **Host resources**: the scenarios root, the trash beside it and the two node-type directories. Sources are written world-readable (`0644`, directories `0750`); `secrets.json` is `0600`.
-- **Logging**: every `Repository` method that does I/O takes a `ctx` first, and so do the I/O methods of `Snapshot`, `SourceReplacement.Commit` and the free function `UnchangedFile`. Each traces at TRACE through the logger that `ctx` carries (`logging.Trace`), with the scenario id and the principal values; the package has no logger of its own.
+- **Logging**: every `Repository` method that does I/O takes a `ctx` first, and so do the I/O methods of `Snapshot`, `SourceReplacement.Commit` and the free function `UnchangedFile`. Each traces at TRACE through the logger that `ctx` carries (`logging.Trace`), with the scenario id and the principal values; the package has no logger of its own. `RecoverStaging` also warns, as above.
 
 ## Invariants and errors
 
@@ -189,8 +188,8 @@ A staging directory carries a marker naming itself, so `RecoverStaging` removes 
 - An export or a commit carries no node's secret in clear unless its caller asks for the stored values.
 - A scenario id must pass `scenario.ValidID`. The file API accepts only paths under `src/files/`, and resolves each one through an `os.Root` on `src/`, so no symlink leads it outside `src/`. Both refusals, a path that leaves `src/files/` lexically and one that `os.Root` finds escaping through a symlink, fail with `ErrUnsafePath`.
 - Import, templates, duplicates and checkouts never place a symlink whose target resolves outside `src/`.
-- `EnsureInstance` creates a missing or malformed `instance.json`; `Instance` only reads it, and reports a missing or malformed identity as none, so a caller that must not write (the editing heartbeat) can use it without the scenario lock.
-- Typed errors: `ErrExists`, `ErrSourceUnstable` (the source changed while it was read), `ErrRecoveryNeeded`, `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrNotText` for a read of a file that is not UTF-8, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`).
+- `EnsureInstance` writes a fresh `instance.json` over a missing or malformed one, under the scenario lock; `Instance` only reads it, and reports a missing or malformed identity as none, so a caller that must not write (the editing heartbeat) can use it without the scenario lock.
+- Typed errors: `ErrExists`, `ErrScenarioNotFound` (the scenario's directory or descriptor does not exist; a missing type file is not one), `ErrSourceUnstable` (the source changed while it was read), `ErrRecoveryNeeded`, `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrNotText` for a read of a file that is not UTF-8, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`).
 
 ## Tests
 

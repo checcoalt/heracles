@@ -135,12 +135,11 @@ type SignalDiagnostics struct {
 // Summary is a light listing entry for one scenario.
 type Summary struct {
 	ID          string
-	NodeCount   int
 	LinkCount   int
 	Name        string
 	Description string
 	Icon        string
-	// NodeTypes breaks NodeCount down by library node type.
+	// NodeTypes counts the nodes by library node type.
 	NodeTypes []NodeTypeCount
 	// Revision is the source revision the summary was read at: what a
 	// client listing scenarios passes to Delete or UpdateMetadata.

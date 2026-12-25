@@ -2328,52 +2328,51 @@ type Summary struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the scenario's identifier.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// node_count is how many nodes the scenario declares.
-	NodeCount int32 `protobuf:"varint,2,opt,name=node_count,json=nodeCount,proto3" json:"node_count,omitempty"`
 	// link_count is how many network cables it declares.
-	LinkCount int32 `protobuf:"varint,3,opt,name=link_count,json=linkCount,proto3" json:"link_count,omitempty"`
+	LinkCount int32 `protobuf:"varint,2,opt,name=link_count,json=linkCount,proto3" json:"link_count,omitempty"`
 	// name is the scenario's human-readable display name; empty means the
 	// author omitted it and a client should fall back to id.
-	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// description is the scenario's human-readable summary; empty means the
 	// author omitted it.
-	Description string `protobuf:"bytes,5,opt,name=description,proto3" json:"description,omitempty"`
+	Description string `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
 	// icon is the icon id the client renders for the scenario (a Lucide name, or
 	// "si:" and a brand slug); empty means the client should fall back to its
 	// default icon.
-	Icon string `protobuf:"bytes,6,opt,name=icon,proto3" json:"icon,omitempty"`
+	Icon string `protobuf:"bytes,5,opt,name=icon,proto3" json:"icon,omitempty"`
 	// revision is the source revision the summary was read at: the revision a
 	// client passes to ManagementService.Delete or UpdateMetadata for it.
-	Revision string `protobuf:"bytes,7,opt,name=revision,proto3" json:"revision,omitempty"`
+	Revision string `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
 	// github_repository is the GitHub repository the scenario was imported from
 	// or linked to (its base repository); unset for a scenario with no GitHub
 	// remote, or whose binding cannot be read (its version-control status says
 	// why).
-	GithubRepository *RemoteRepository `protobuf:"bytes,8,opt,name=github_repository,json=githubRepository,proto3" json:"github_repository,omitempty"`
-	// node_types breaks node_count down by the library node type each node
+	GithubRepository *RemoteRepository `protobuf:"bytes,7,opt,name=github_repository,json=githubRepository,proto3" json:"github_repository,omitempty"`
+	// node_types counts the scenario's nodes by the library node type each
 	// comes from, one entry per type present in the scenario, ordered
 	// most-numerous first (ties alphabetical by type id). Computed at each
 	// listing, never stored.
-	NodeTypes []*NodeTypeCount `protobuf:"bytes,9,rep,name=node_types,json=nodeTypes,proto3" json:"node_types,omitempty"`
+	NodeTypes []*NodeTypeCount `protobuf:"bytes,8,rep,name=node_types,json=nodeTypes,proto3" json:"node_types,omitempty"`
 	// phase is the scenario's lifecycle stage, in StatusResponse.phase's
 	// vocabulary (starting, running, pausing, paused, stopping, stopped,
 	// failed) and read from the same session. A scenario with no session is
 	// "stopped", or "failed" while its last deploy is recorded as failed: that
 	// record is kept on disk, so it survives a backend restart, and it goes
 	// when a new build or deploy of the scenario starts.
-	Phase string `protobuf:"bytes,10,opt,name=phase,proto3" json:"phase,omitempty"`
+	Phase string `protobuf:"bytes,9,opt,name=phase,proto3" json:"phase,omitempty"`
 	// updated_at is when the scenario's sources last changed: the newest
 	// modification time among the files of its source tree. Unset when the
 	// scenario has no source file to date it by.
-	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	// failure is why phase is "failed", in one line short enough for a list
 	// row: the message the session failed with, or the reason recorded for the
 	// last failed deploy. Empty in any other phase.
-	Failure string `protobuf:"bytes,12,opt,name=failure,proto3" json:"failure,omitempty"`
+	Failure string `protobuf:"bytes,11,opt,name=failure,proto3" json:"failure,omitempty"`
 	// load_error is why the scenario could not be read (a deleted node type, a
 	// malformed file), in one line; empty for one that loads. The fields its
-	// descriptor fills are then empty, and it can only be deleted.
-	LoadError     string `protobuf:"bytes,13,opt,name=load_error,json=loadError,proto3" json:"load_error,omitempty"`
+	// descriptor fills are then empty. It can still be deleted while revision is
+	// set.
+	LoadError     string `protobuf:"bytes,12,opt,name=load_error,json=loadError,proto3" json:"load_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2413,13 +2412,6 @@ func (x *Summary) GetId() string {
 		return x.Id
 	}
 	return ""
-}
-
-func (x *Summary) GetNodeCount() int32 {
-	if x != nil {
-		return x.NodeCount
-	}
-	return 0
 }
 
 func (x *Summary) GetLinkCount() int32 {
@@ -5827,27 +5819,25 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\"B\n" +
 	"\fListResponse\x122\n" +
-	"\tsummaries\x18\x01 \x03(\v2\x14.heracles.v1.SummaryR\tsummaries\"\xce\x03\n" +
+	"\tsummaries\x18\x01 \x03(\v2\x14.heracles.v1.SummaryR\tsummaries\"\xaf\x03\n" +
 	"\aSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
-	"node_count\x18\x02 \x01(\x05R\tnodeCount\x12\x1d\n" +
+	"link_count\x18\x02 \x01(\x05R\tlinkCount\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\x12\x12\n" +
+	"\x04icon\x18\x05 \x01(\tR\x04icon\x12\x1a\n" +
+	"\brevision\x18\x06 \x01(\tR\brevision\x12J\n" +
+	"\x11github_repository\x18\a \x01(\v2\x1d.heracles.v1.RemoteRepositoryR\x10githubRepository\x129\n" +
 	"\n" +
-	"link_count\x18\x03 \x01(\x05R\tlinkCount\x12\x12\n" +
-	"\x04name\x18\x04 \x01(\tR\x04name\x12 \n" +
-	"\vdescription\x18\x05 \x01(\tR\vdescription\x12\x12\n" +
-	"\x04icon\x18\x06 \x01(\tR\x04icon\x12\x1a\n" +
-	"\brevision\x18\a \x01(\tR\brevision\x12J\n" +
-	"\x11github_repository\x18\b \x01(\v2\x1d.heracles.v1.RemoteRepositoryR\x10githubRepository\x129\n" +
+	"node_types\x18\b \x03(\v2\x1a.heracles.v1.NodeTypeCountR\tnodeTypes\x12\x14\n" +
+	"\x05phase\x18\t \x01(\tR\x05phase\x129\n" +
 	"\n" +
-	"node_types\x18\t \x03(\v2\x1a.heracles.v1.NodeTypeCountR\tnodeTypes\x12\x14\n" +
-	"\x05phase\x18\n" +
-	" \x01(\tR\x05phase\x129\n" +
+	"updated_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x18\n" +
+	"\afailure\x18\v \x01(\tR\afailure\x12\x1d\n" +
 	"\n" +
-	"updated_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x18\n" +
-	"\afailure\x18\f \x01(\tR\afailure\x12\x1d\n" +
-	"\n" +
-	"load_error\x18\r \x01(\tR\tloadError\"U\n" +
+	"load_error\x18\f \x01(\tR\tloadError\"U\n" +
 	"\rNodeTypeCount\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x1a\n" +
 	"\bcategory\x18\x02 \x01(\tR\bcategory\x12\x14\n" +

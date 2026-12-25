@@ -100,7 +100,7 @@ func TestSummarize(t *testing.T) {
 		Icon:        "Gauge",
 	}
 	want := Summary{
-		ID: "demo", NodeCount: 5, LinkCount: 1,
+		ID: "demo", LinkCount: 1,
 		Name: "Demo", Description: "A demo scenario.", Icon: "Gauge",
 		NodeTypes: []NodeTypeCount{
 			{Type: "plant", Category: "field", Count: 2},
@@ -112,7 +112,7 @@ func TestSummarize(t *testing.T) {
 	if got := Summarize("demo", sc); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Summarize = %+v, want %+v", got, want)
 	}
-	if got := Summarize("bare", &schema.Scenario{}); got.NodeCount != 0 || len(got.NodeTypes) != 0 {
+	if got := Summarize("bare", &schema.Scenario{}); len(got.NodeTypes) != 0 {
 		t.Fatalf("Summarize of an empty scenario = %+v", got)
 	}
 }

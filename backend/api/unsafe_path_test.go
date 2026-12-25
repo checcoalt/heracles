@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"fmt"
-	"io/fs"
 	"strings"
 	"testing"
 
@@ -47,8 +46,7 @@ func TestUnsafeScenarioPathIsInvalidArgument(t *testing.T) {
 
 // TestMalformedScenarioIDIsInvalidArgument checks path traversal, NUL bytes
 // and overly long scenario ids are refused with InvalidArgument across both
-// required and optional scenario_id RPCs, including Status, and never leak host
-// filesystem paths.
+// required and optional scenario_id RPCs, including Status.
 func TestMalformedScenarioIDIsInvalidArgument(t *testing.T) {
 	badIDs := []string{"../etc", "a/b", "a\x00b", "..", strings.Repeat("a", 500)}
 	mgmt := newMgmtClient(t, &fakeManagement{})
@@ -71,16 +69,12 @@ func TestMalformedScenarioIDIsInvalidArgument(t *testing.T) {
 		}
 	}
 
-	// Defense-in-depth mapping of ErrInvalidScenarioID and host-path stripping.
+	// Defense-in-depth mapping of ErrInvalidScenarioID.
 	inv := fmt.Errorf("dir: %w", management.ErrInvalidScenarioID)
 	if got := mapControlError(inv).Code(); got != connect.CodeInvalidArgument {
 		t.Errorf("mapControlError(ErrInvalidScenarioID) = %v, want InvalidArgument", got)
 	}
 	if got := mapManagementReadError(inv).Code(); got != connect.CodeInvalidArgument {
 		t.Errorf("mapManagementReadError(ErrInvalidScenarioID) = %v, want InvalidArgument", got)
-	}
-	leak := fmt.Errorf("scenario %q: %w", "demo", &fs.PathError{Op: "open", Path: "/srv/secret/demo/src/scenario.yaml", Err: fs.ErrNotExist})
-	if msg := mapManagementReadError(leak).Message(); strings.Contains(msg, "/srv/secret") {
-		t.Errorf("mapManagementReadError leaked host path: %q", msg)
 	}
 }
