@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,7 +122,7 @@ func TestPrepareConfig(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "config.toml")
 			// An older file: what it lacks comes from the checkout's
-			if err := os.WriteFile(path, []byte("[logging]\nlevel = \"debug\"\n"), 0o600); err != nil {
+			if err := os.WriteFile(path, []byte("[logging]\nlevel = \"debug\"\n[paths]\nscenarios_dir = \""+dir+"/mine\"\nvm_dir = \""+dir+"/no/parent\"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(c.dotenv), 0o600); err != nil {
@@ -136,6 +137,13 @@ func TestPrepareConfig(t *testing.T) {
 				if !strings.Contains(out.String(), want) {
 					t.Fatalf("output %q lacks %q", out.String(), want)
 				}
+			}
+			// A directory set by hand is made when its parent exists; the checks judge the other
+			if _, err := os.Stat(filepath.Join(dir, "mine")); !c.wantErr && err != nil {
+				t.Fatalf("scenarios_dir was not created: %v", err)
+			}
+			if !c.wantErr && !strings.Contains(out.String(), "[WARN] ") {
+				t.Fatalf("output %q does not warn of the vm_dir that cannot be created", out.String())
 			}
 			if !c.wantErr && os.Getenv("HERACLES_T_PREPARE") != "from-dotenv" {
 				t.Fatal("the .env was not applied")
@@ -177,5 +185,29 @@ func TestResolveConfig(t *testing.T) {
 	}
 	if _, err := os.Stat(got); err != nil {
 		t.Fatalf("the home's config.toml was not created: %v", err)
+	}
+}
+
+// TestCreateStorage checks a missing directory is created when its parent
+// exists, one that is there is left alone, and each failure is returned while
+// the others are still made.
+func TestCreateStorage(t *testing.T) {
+	root := t.TempDir()
+	there, orphan, last := filepath.Join(root, "there"), filepath.Join(root, "no", "parent"), filepath.Join(root, "last")
+	if err := os.Mkdir(there, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err := createStorage(there, orphan, last)
+	if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), orphan) {
+		t.Errorf("createStorage = %v, want the directory without a parent named", err)
+	}
+	if info, err := os.Stat(last); err != nil || !info.IsDir() {
+		t.Errorf("the directory after the failure was not created: %v", err)
+	}
+	if info, err := os.Stat(there); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("an existing directory changed: %v, %v", info, err)
+	}
+	if err := createStorage(there); err != nil {
+		t.Errorf("createStorage(existing) = %v", err)
 	}
 }

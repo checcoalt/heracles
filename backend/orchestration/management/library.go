@@ -96,8 +96,9 @@ type DiskProbe interface {
 // KVMProbe tells whether the host can run vm nodes under KVM (the
 // diagnostics service, through its kvm check).
 type KVMProbe interface {
-	// KVMUsable reports whether a vm node will find a working KVM.
-	KVMUsable(ctx context.Context) bool
+	// KVMUsable reports whether a vm node finds the KVM device, as the last run
+	// of the check found it.
+	KVMUsable() bool
 }
 
 // Management is the surface for authoring and cataloging scenarios. Every

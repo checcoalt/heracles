@@ -9,40 +9,33 @@ import (
 // shape.
 func toProtoDockerInventory(inv orchestration.DockerInventory) *heraclesv1.ListDockerResourcesResponse {
 	out := &heraclesv1.ListDockerResourcesResponse{
-		Containers: make([]*heraclesv1.DockerContainerInfo, len(inv.Containers)),
-		Images:     make([]*heraclesv1.DockerImageInfo, len(inv.Images)),
-		Volumes:    make([]*heraclesv1.DockerVolumeInfo, len(inv.Volumes)),
-		Networks:   make([]*heraclesv1.DockerNetworkInfo, len(inv.Networks)),
-		BuildCache: &heraclesv1.DockerBuildCacheInfo{
-			Records:          clampInt32(inv.BuildCache.Records),
-			SizeBytes:        inv.BuildCache.SizeBytes,
-			ReclaimableBytes: inv.BuildCache.ReclaimableBytes,
-		},
+		BuildCacheRecords: clampInt32(inv.BuildCacheRecords),
+		ContainerSpace:    &heraclesv1.DockerSpace{SizeBytes: inv.ContainerSpace.SizeBytes, ReclaimableBytes: inv.ContainerSpace.ReclaimableBytes},
+		ImageSpace:        &heraclesv1.DockerSpace{SizeBytes: inv.ImageSpace.SizeBytes, ReclaimableBytes: inv.ImageSpace.ReclaimableBytes},
+		VolumeSpace:       &heraclesv1.DockerSpace{SizeBytes: inv.VolumeSpace.SizeBytes, ReclaimableBytes: inv.VolumeSpace.ReclaimableBytes},
+		BuildCacheSpace:   &heraclesv1.DockerSpace{SizeBytes: inv.BuildCacheSpace.SizeBytes, ReclaimableBytes: inv.BuildCacheSpace.ReclaimableBytes},
 	}
-	for i, c := range inv.Containers {
-		out.Containers[i] = &heraclesv1.DockerContainerInfo{
+	for _, c := range inv.Containers {
+		out.Containers = append(out.Containers, &heraclesv1.DockerContainerInfo{
 			Id: c.ID, Name: c.Name, Image: c.Image, State: string(c.State), Status: c.Status,
-			CreatedAt: c.CreatedAt, SizeBytes: c.SizeBytes, IsHeracles: c.IsHeracles,
-			ScenarioId: c.Scenario, Node: c.Node, HomeId: c.Home,
-		}
+			CreatedAt: c.CreatedAt, SizeBytes: c.SizeBytes, IsHeracles: c.Home != "",
+			ScenarioId: c.Scenario, Node: c.Node,
+		})
 	}
-	for i, img := range inv.Images {
-		out.Images[i] = &heraclesv1.DockerImageInfo{
-			Id: img.ID, Repository: img.Repository, Tag: img.Tag, SizeBytes: img.SizeBytes,
+	for _, img := range inv.Images {
+		out.Images = append(out.Images, &heraclesv1.DockerImageInfo{
+			Id: img.ID, Tags: img.Tags, SizeBytes: img.SizeBytes,
 			CreatedAt: img.CreatedAt, InUse: img.InUse, IsHeracles: img.IsHeracles,
-		}
+		})
 	}
-	for i, v := range inv.Volumes {
-		out.Volumes[i] = &heraclesv1.DockerVolumeInfo{
-			Name: v.Name, Driver: v.Driver, SizeBytes: v.SizeBytes, InUse: v.InUse, IsHeracles: v.IsHeracles,
-			ScenarioId: v.Scenario, HomeId: v.Home,
-		}
+	for _, v := range inv.Volumes {
+		out.Volumes = append(out.Volumes, &heraclesv1.DockerVolumeInfo{Name: v.Name, Driver: v.Driver, SizeBytes: v.SizeBytes, InUse: v.InUse})
 	}
-	for i, n := range inv.Networks {
-		out.Networks[i] = &heraclesv1.DockerNetworkInfo{
-			Id: n.ID, Name: n.Name, Driver: n.Driver, Builtin: n.Builtin, IsHeracles: n.IsHeracles,
-			ScenarioId: n.Scenario, InUse: n.InUse, HomeId: n.Home,
-		}
+	for _, n := range inv.Networks {
+		out.Networks = append(out.Networks, &heraclesv1.DockerNetworkInfo{
+			Id: n.ID, Name: n.Name, Driver: n.Driver, Builtin: n.Builtin, IsHeracles: n.Home != "",
+			ScenarioId: n.Scenario, InUse: n.InUse,
+		})
 	}
 	return out
 }

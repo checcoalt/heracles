@@ -77,7 +77,7 @@ type VMImageListing struct {
 	// (paths.vm_dir).
 	Folder string
 	// KVMUsable reports whether this host can run a vm node under KVM, as
-	// the diagnostics' kvm check establishes it.
+	// the last run of the diagnostics' kvm check found it.
 	KVMUsable bool
 }
 
@@ -138,7 +138,7 @@ func (o *Library) ListVMImages(ctx context.Context) (VMImageListing, error) {
 		MaxUploadBytes: lib.maxBytes,
 		TotalBytes:     total,
 		Folder:         lib.dir,
-		KVMUsable:      o.kvm.KVMUsable(ctx),
+		KVMUsable:      o.kvm.KVMUsable(),
 	}, nil
 }
 

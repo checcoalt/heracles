@@ -70,37 +70,33 @@ func TestCapabilitiesRealHost(t *testing.T) {
 	}
 }
 
-// TestEnsureWritable creates a missing directory and leaves no probe file
-// behind, and reports a path that cannot be created or written into.
-func TestEnsureWritable(t *testing.T) {
-	t.Run("creates a nested directory and leaves it empty", func(t *testing.T) {
-		dir := filepath.Join(t.TempDir(), "scenarios", "nested")
-		if err := New().EnsureWritable(t.Context(), dir); err != nil {
-			t.Fatalf("EnsureWritable(%q): %v", dir, err)
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil || len(entries) != 0 {
-			t.Fatalf("ReadDir(%q) = %v, %v; want an empty directory", dir, entries, err)
-		}
-	})
-	t.Run("path under a regular file is an error", func(t *testing.T) {
-		if err := New().EnsureWritable(t.Context(), filepath.Join(writeFixture(t, "f", "x"), "sub")); err == nil {
-			t.Fatal("EnsureWritable under a regular file = nil, want an error")
-		}
-	})
-	t.Run("read-only directory is an error", func(t *testing.T) {
-		if os.Getuid() == 0 {
-			t.Skip("root ignores directory permissions")
-		}
-		dir := t.TempDir()
-		if err := os.Chmod(dir, 0o500); err != nil {
-			t.Fatalf("Chmod(%q): %v", dir, err)
-		}
-		defer func() { _ = os.Chmod(dir, 0o750) }()
-		if err := New().EnsureWritable(t.Context(), dir); err == nil {
-			t.Fatal("EnsureWritable on a read-only directory = nil, want an error")
-		}
-	})
+// TestWritable passes a directory this process can write into and leaves it
+// empty, and reports a missing one without creating it, a file and a
+// read-only directory.
+func TestWritable(t *testing.T) {
+	dir := t.TempDir()
+	if err := New().Writable(t.Context(), dir); err != nil {
+		t.Errorf("Writable(%q) = %v", dir, err)
+	}
+	if err := New().Writable(t.Context(), filepath.Join(dir, "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Writable(missing) = %v, want fs.ErrNotExist", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("the probe left %v, %v; want the directory as it was", entries, err)
+	}
+	if err := New().Writable(t.Context(), writeFixture(t, "f", "x")); err == nil {
+		t.Error("Writable(regular file) = nil, want an error")
+	}
+	if os.Getuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatalf("Chmod(%q): %v", dir, err)
+	}
+	defer func() { _ = os.Chmod(dir, 0o750) }()
+	if err := New().Writable(t.Context(), dir); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("Writable(read-only directory) = %v, want fs.ErrPermission", err)
+	}
 }
 
 // TestDiskUsage reports some free space within the total on a real directory
@@ -254,6 +250,18 @@ func TestModuleAvailable(t *testing.T) {
 				t.Fatalf("ModuleAvailable(%q) = %v, %v; want %v, error %v", tc.module, got, err, tc.want, tc.wantErr)
 			}
 		})
+	}
+}
+
+// TestModuleLoaded tells a loaded module, dash matching underscore, from one
+// that is only available.
+func TestModuleLoaded(t *testing.T) {
+	p, _ := fakeModuleTree(t, map[string]string{"modules.builtin": "kernel/drivers/net/dummy.ko\n"})
+	if err := os.Mkdir(filepath.Join(p.paths.sysModule, "mac80211_hwsim"), 0o750); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+	if !p.ModuleLoaded(t.Context(), "mac80211-hwsim") || p.ModuleLoaded(t.Context(), "dummy") {
+		t.Fatal("ModuleLoaded: want mac80211-hwsim loaded and dummy not")
 	}
 }
 

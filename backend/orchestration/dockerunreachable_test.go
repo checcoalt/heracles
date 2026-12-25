@@ -42,9 +42,9 @@ func unreachableDaemonError(t *testing.T) error {
 		t.Fatalf("docker.New: %v", err)
 	}
 	defer func() { _ = client.Close() }()
-	err = client.Ping(context.Background())
+	_, _, err = client.ServerInfo(context.Background())
 	if !docker.DaemonUnreachable(err) {
-		t.Fatalf("Ping without a daemon = %v, want an unreachable daemon", err)
+		t.Fatalf("ServerInfo without a daemon = %v, want an unreachable daemon", err)
 	}
 	return err
 }

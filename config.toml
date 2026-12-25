@@ -176,19 +176,10 @@ max_terminal_dimension = 1000
 read_buffer_bytes = 65536
 
 [diagnostics]
-wireless_binaries = ["iw", "hostapd", "wpa_supplicant", "modprobe"]
 hwsim_module = "mac80211_hwsim"
-# Kernel modules every wired scenario's links rely on: veth pairs, bridges,
-# macvlans (VRRP, hardware ports), the observer's dummy taps and their
-# clsact/matchall/mirred mirroring, netem conditioning and nftables with
-# conntrack matches.
-network_modules = ["veth", "bridge", "macvlan", "dummy", "sch_netem", "sch_ingress", "cls_matchall", "act_mirred", "nf_tables", "nft_ct"]
-# Kernel modules a CAN scenario relies on: the vcan links and the raw CAN
-# sockets the backend's relay opens.
-can_modules = ["vcan", "can_raw"]
-# The vendor KVM modules, one of which a vm node needs behind /dev/kvm.
-kvm_modules = ["kvm_intel", "kvm_amd"]
 min_free_bytes = 21474836480
+# Each check's budget. One that asks about a device starts a container.
+check_timeout = "15s"
 
 [host_usage]
 sample_window = "500ms"

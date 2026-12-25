@@ -52,7 +52,7 @@ func deployRoutedLab(t *testing.T, nodes []schema.Node, w wiring) *routedLab {
 	}
 	t.Cleanup(func() { _ = cli.Close() })
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -66,7 +66,7 @@ func deployRoutedLab(t *testing.T, nodes []schema.Node, w wiring) *routedLab {
 		if err != nil {
 			t.Fatalf("imagePlan(%s): %v", n.Name, err)
 		}
-		t.Cleanup(func() { _ = cli.RemoveImage(context.Background(), ref, true) })
+		t.Cleanup(func() { _ = cli.RemoveResource(context.Background(), docker.KindImages, ref) })
 	}
 	t.Cleanup(func() {
 		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {

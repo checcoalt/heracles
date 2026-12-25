@@ -3,8 +3,9 @@ package host
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"maps"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,7 +86,7 @@ func TestCPUUsageFromSamples(t *testing.T) {
 		name          string
 		before, after map[int]cpuSample
 		wantAggregate float64
-		wantCores     []CPUCore
+		wantCores     map[int]float64
 		wantErr       bool
 	}{
 		{
@@ -93,28 +94,28 @@ func TestCPUUsageFromSamples(t *testing.T) {
 			before:        map[int]cpuSample{0: {busy: 100, idle: 100}, 1: {busy: 100, idle: 100}},
 			after:         map[int]cpuSample{0: {busy: 150, idle: 150}, 1: {busy: 200, idle: 100}, 2: {busy: 10, idle: 10}},
 			wantAggregate: 75,
-			wantCores:     []CPUCore{{Index: 0, Percent: 50}, {Index: 1, Percent: 100}},
+			wantCores:     map[int]float64{0: 50, 1: 100},
 		},
 		{
-			name:          "decreasing idle counts as no idle time",
-			before:        map[int]cpuSample{0: {busy: 100, idle: 500}},
-			after:         map[int]cpuSample{0: {busy: 200, idle: 490}},
-			wantAggregate: 100,
-			wantCores:     []CPUCore{{Index: 0, Percent: 100}},
+			name:          "core whose idle counter went back is skipped",
+			before:        map[int]cpuSample{0: {busy: 100, idle: 500}, 3: {busy: 0, idle: 0}},
+			after:         map[int]cpuSample{0: {busy: 200, idle: 490}, 3: {busy: 1, idle: 3}},
+			wantAggregate: 25,
+			wantCores:     map[int]float64{3: 25},
 		},
 		{
 			name:          "core whose busy counter went back is skipped",
 			before:        map[int]cpuSample{0: {busy: 1000, idle: 100}, 1: {busy: 100, idle: 100}},
 			after:         map[int]cpuSample{0: {busy: 10, idle: 200}, 1: {busy: 150, idle: 150}},
 			wantAggregate: 50,
-			wantCores:     []CPUCore{{Index: 1, Percent: 50}},
+			wantCores:     map[int]float64{1: 50},
 		},
 		{
 			name:          "window without ticks is zero percent",
 			before:        map[int]cpuSample{0: {busy: 5, idle: 5}},
 			after:         map[int]cpuSample{0: {busy: 5, idle: 5}},
 			wantAggregate: 0,
-			wantCores:     []CPUCore{{Index: 0, Percent: 0}},
+			wantCores:     map[int]float64{0: 0},
 		},
 		{
 			name:    "disjoint samples are an error",
@@ -125,8 +126,8 @@ func TestCPUUsageFromSamples(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			aggregate, cores, err := cpuUsageFromSamples(context.Background(), tc.before, tc.after)
-			if (err != nil) != tc.wantErr || aggregate != tc.wantAggregate || !slices.Equal(cores, tc.wantCores) {
+			aggregate, cores, err := cpuUsageFromSamples(tc.before, tc.after)
+			if (err != nil) != tc.wantErr || aggregate != tc.wantAggregate || !maps.Equal(cores, tc.wantCores) {
 				t.Fatalf("cpuUsageFromSamples = %v, %+v, %v; want %v, %+v, error %v",
 					aggregate, cores, err, tc.wantAggregate, tc.wantCores, tc.wantErr)
 			}
@@ -176,64 +177,41 @@ func TestParseMemUsage(t *testing.T) {
 // TestUsageFixture samples fixture files end to end.
 func TestUsageFixture(t *testing.T) {
 	p := New()
-	p.paths.procStat = writeFixture(t, "stat", "cpu0 100 0 0 100 0 0 0 0\n")
+	p.paths.procStat = writeFixture(t, "stat", "cpu0 100 0 0 100 0 0 0 0\ncpu2 1 0 0 1 0 0 0 0\n")
 	p.paths.procMeminfo = writeFixture(t, "meminfo", "MemTotal: 2 kB\nMemAvailable: 1 kB\n")
-	got, err := p.Usage(context.Background(), time.Millisecond)
-	if err != nil {
-		t.Fatalf("Usage: %v", err)
+	if percent, cores, err := p.CPU(t.Context(), time.Millisecond); err != nil || percent != 0 || !maps.Equal(cores, map[int]float64{0: 0, 2: 0}) {
+		t.Errorf("CPU = %v, %v, %v; want cores 0 and 2 idle", percent, cores, err)
 	}
-	want := Usage{CPUPercent: 0, CPUCores: []CPUCore{{Index: 0}}, MemUsedBytes: 1024, MemTotalBytes: 2048}
-	if got.CPUPercent != want.CPUPercent || !slices.Equal(got.CPUCores, want.CPUCores) ||
-		got.MemUsedBytes != want.MemUsedBytes || got.MemTotalBytes != want.MemTotalBytes {
-		t.Fatalf("Usage = %+v, want %+v", got, want)
+	if used, total, err := p.Memory(t.Context()); err != nil || used != 1024 || total != 2048 {
+		t.Errorf("Memory = %d of %d, %v; want 1024 of 2048", used, total, err)
 	}
 }
 
 // TestUsageRealHost checks the shape of a real sample.
 func TestUsageRealHost(t *testing.T) {
-	got, err := New().Usage(context.Background(), 50*time.Millisecond)
-	if err != nil {
-		t.Fatalf("Usage: %v", err)
+	percent, cores, err := New().CPU(t.Context(), 50*time.Millisecond)
+	if err != nil || len(cores) == 0 || percent < 0 || percent > 100 {
+		t.Errorf("CPU = %v over %d cores, %v; want at least one core and a percentage in [0,100]", percent, len(cores), err)
 	}
-	if len(got.CPUCores) == 0 || got.CPUPercent < 0 || got.CPUPercent > 100 || got.MemTotalBytes == 0 || got.MemUsedBytes > got.MemTotalBytes {
-		t.Fatalf("Usage = %+v, want at least one core, a percentage in [0,100] and used <= total", got)
+	if used, total, err := New().Memory(t.Context()); err != nil || total == 0 || used > total {
+		t.Errorf("Memory = %d of %d, %v; want used within a non-zero total", used, total, err)
 	}
 }
 
-// TestUsageErrors rejects a non-positive window and reports each unreadable
-// file and a cancelled context.
+// TestUsageErrors reports each unreadable file and a cancelled context.
 func TestUsageErrors(t *testing.T) {
-	cancelled, cancel := context.WithCancel(context.Background())
+	p := New()
+	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	cases := []struct {
-		name    string
-		ctx     context.Context
-		window  time.Duration
-		setup   func(t *testing.T, p *Probe)
-		wantErr error
-	}{
-		{name: "zero window", ctx: context.Background(), window: 0},
-		{name: "negative window", ctx: context.Background(), window: -time.Second},
-		{
-			name: "missing /proc/stat", ctx: context.Background(), window: time.Millisecond,
-			setup: func(t *testing.T, p *Probe) { p.paths.procStat = filepath.Join(t.TempDir(), "absent") },
-		},
-		{
-			name: "missing /proc/meminfo", ctx: context.Background(), window: time.Millisecond,
-			setup: func(t *testing.T, p *Probe) { p.paths.procMeminfo = filepath.Join(t.TempDir(), "absent") },
-		},
-		{name: "cancelled context", ctx: cancelled, window: time.Hour, wantErr: context.Canceled},
+	if _, _, err := p.CPU(cancelled, time.Hour); !errors.Is(err, context.Canceled) {
+		t.Errorf("CPU(cancelled) = %v, want context.Canceled", err)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			p := New()
-			if tc.setup != nil {
-				tc.setup(t, p)
-			}
-			_, err := p.Usage(tc.ctx, tc.window)
-			if err == nil || (tc.wantErr != nil && !errors.Is(err, tc.wantErr)) {
-				t.Fatalf("Usage() = %v; want an error matching %v", err, tc.wantErr)
-			}
-		})
+	p.paths.procStat = filepath.Join(t.TempDir(), "absent")
+	p.paths.procMeminfo = p.paths.procStat
+	if _, _, err := p.CPU(t.Context(), time.Millisecond); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("CPU without /proc/stat = %v, want fs.ErrNotExist", err)
+	}
+	if _, _, err := p.Memory(t.Context()); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Memory without /proc/meminfo = %v, want fs.ErrNotExist", err)
 	}
 }

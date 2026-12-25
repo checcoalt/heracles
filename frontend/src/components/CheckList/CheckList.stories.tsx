@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { fn } from 'storybook/test';
 import { CheckList, type CheckItem } from './CheckList';
 
 const ATTENTION: readonly CheckItem[] = [
@@ -13,11 +12,11 @@ const ATTENTION: readonly CheckItem[] = [
   },
   {
     id: 'kvm',
-    label: 'Virtualization (/dev/kvm, /dev/net/tun)',
+    label: 'Virtualization (/dev/kvm)',
     status: 'warning',
-    scope: 'vm nodes',
-    detail: '/dev/kvm not present; vm nodes cannot start.',
-    impact: 'Blocks only scenarios with vm nodes.',
+    scope: 'KVM-accelerated vm nodes',
+    detail: '/dev/kvm: no such file or directory, so a vm node starts only with accel: emulated',
+    impact: 'Blocks only scenarios with KVM-accelerated vm nodes.',
     remedy: '# Enable VT-x or AMD-V in the BIOS, then:\nsudo modprobe kvm_intel',
   },
 ];
@@ -36,7 +35,6 @@ const PASSED: readonly CheckItem[] = [
     id: 'images',
     label: 'Node runtime images',
     status: 'info',
-    scope: 'informational',
     detail: 'node-runner, frr present; qemu-runner absent: built on next deploy',
   },
 ];
@@ -44,7 +42,7 @@ const PASSED: readonly CheckItem[] = [
 const meta = {
   title: 'Data/CheckList',
   component: CheckList,
-  args: { items: ATTENTION, onRerun: fn() },
+  args: { items: ATTENTION },
 } satisfies Meta<typeof CheckList>;
 
 export default meta;
@@ -56,7 +54,7 @@ export const Detailed: Story = {};
 /** Checks that passed, one row each. */
 export const Compact: Story = { args: { items: PASSED, density: 'compact' } };
 
-/** One check running again: its Re-run gives way to a busy note; the others stay usable. */
+/** One check running again: its impact and remedy hide until it answers. */
 export const Checking: Story = {
   args: { items: [{ ...ATTENTION[0], status: 'checking' } as CheckItem, ...ATTENTION.slice(1)] },
 };
@@ -64,9 +62,6 @@ export const Checking: Story = {
 export const CompactChecking: Story = {
   args: { density: 'compact', items: PASSED.map((c, i) => (i === 1 ? { ...c, status: 'checking' } : c)) },
 };
-
-/** Without onRerun the list only reports. */
-export const ReadOnly: Story = { render: (args) => <CheckList items={args.items} /> };
 
 /** A narrow container: the remedy uses the full width; compact rows stack. */
 export const Narrow: Story = {
@@ -89,11 +84,11 @@ export const LongContent: Story = {
       {
         id: 'hardware',
         label: 'Host hardware inventory with a label long enough to wrap onto a second line',
-        status: 'failed',
+        status: 'warning',
         scope: 'hardware nodes',
         detail:
           'Reserved to the host, cannot be attached: eth0 carries the default route, wlp0s20f3 holds the control plane address 192.168.122.1, and /dev/ttyUSB0 is not a character device.',
-        impact: 'Blocks every deploy.',
+        impact: 'Blocks only scenarios with hardware nodes.',
         remedy:
           '# Remove the reserved ports from [hardware.ports] in config.toml, then restart heracles:\nsudo systemctl restart heracles && journalctl -u heracles --since "1 minute ago" --no-pager | grep -i hardware',
       },

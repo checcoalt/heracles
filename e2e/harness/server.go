@@ -26,7 +26,7 @@ import (
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
 )
 
-// readyTimeout bounds how long Start waits for a successful Health call.
+// readyTimeout bounds how long Start waits for the server's first answer.
 const readyTimeout = 30 * time.Second
 
 // stopTimeout bounds a server's graceful stop after SIGTERM: the template's
@@ -139,7 +139,7 @@ func (t originTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // Start builds the binary (once per test binary), launches a backend on a
-// new temporary home, waits until it answers Health, and connects its
+// new temporary home, waits until it answers a call, and connects its
 // clients. A cleanup stops it with SIGTERM, so it tears down whatever is
 // still deployed, fails t unless it exits 0, and logs the backend's output
 // when t failed. The host must pass the
@@ -226,7 +226,8 @@ func (s *Server) launch(t testing.TB, bin, root, configPath string, fromHome boo
 	return exited
 }
 
-// waitReady polls Health until one call succeeds; it fails at once when the
+// waitReady polls GetConfig until one call succeeds, since the port is bound
+// before the server serves; it fails at once when the
 // process exits, such as on a failed preflight, and after readyTimeout.
 func (s *Server) waitReady(exited <-chan struct{}) error {
 	client := heraclesv1connect.NewControlServiceClient(http.DefaultClient, s.BaseURL)
@@ -239,10 +240,10 @@ func (s *Server) waitReady(exited <-chan struct{}) error {
 		case <-exited:
 			return errors.New("process exited before becoming ready")
 		case <-deadline.C:
-			return fmt.Errorf("no successful Health call within %v", readyTimeout)
+			return fmt.Errorf("no answered call within %v", readyTimeout)
 		case <-ticker.C:
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_, err := client.Health(ctx, connect.NewRequest(&heraclesv1.HealthRequest{}))
+			_, err := client.GetConfig(ctx, connect.NewRequest(&heraclesv1.GetConfigRequest{}))
 			cancel()
 			if err == nil {
 				return nil

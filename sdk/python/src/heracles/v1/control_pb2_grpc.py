@@ -125,11 +125,6 @@ class ControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_control__pb2.ListSnapshotsRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_control__pb2.ListSnapshotsResponse.FromString,
                 _registered_method=True)
-        self.Health = channel.unary_unary(
-                '/heracles.v1.ControlService/Health',
-                request_serializer=heracles_dot_v1_dot_control__pb2.HealthRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.HealthResponse.FromString,
-                _registered_method=True)
         self.Metrics = channel.unary_unary(
                 '/heracles.v1.ControlService/Metrics',
                 request_serializer=heracles_dot_v1_dot_control__pb2.MetricsRequest.SerializeToString,
@@ -155,25 +150,10 @@ class ControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_control__pb2.PruneDockerRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_control__pb2.PruneDockerResponse.FromString,
                 _registered_method=True)
-        self.RemoveDockerContainer = channel.unary_unary(
-                '/heracles.v1.ControlService/RemoveDockerContainer',
-                request_serializer=heracles_dot_v1_dot_control__pb2.RemoveDockerContainerRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.RemoveDockerContainerResponse.FromString,
-                _registered_method=True)
-        self.RemoveDockerImage = channel.unary_unary(
-                '/heracles.v1.ControlService/RemoveDockerImage',
-                request_serializer=heracles_dot_v1_dot_control__pb2.RemoveDockerImageRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.RemoveDockerImageResponse.FromString,
-                _registered_method=True)
-        self.RemoveDockerVolume = channel.unary_unary(
-                '/heracles.v1.ControlService/RemoveDockerVolume',
-                request_serializer=heracles_dot_v1_dot_control__pb2.RemoveDockerVolumeRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.RemoveDockerVolumeResponse.FromString,
-                _registered_method=True)
-        self.RemoveDockerNetwork = channel.unary_unary(
-                '/heracles.v1.ControlService/RemoveDockerNetwork',
-                request_serializer=heracles_dot_v1_dot_control__pb2.RemoveDockerNetworkRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.RemoveDockerNetworkResponse.FromString,
+        self.RemoveDockerResource = channel.unary_unary(
+                '/heracles.v1.ControlService/RemoveDockerResource',
+                request_serializer=heracles_dot_v1_dot_control__pb2.RemoveDockerResourceRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_control__pb2.RemoveDockerResourceResponse.FromString,
                 _registered_method=True)
         self.DownloadDeployLog = channel.unary_stream(
                 '/heracles.v1.ControlService/DownloadDeployLog',
@@ -385,14 +365,6 @@ class ControlServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def Health(self, request, context):
-        """Health reports the backend's readiness as a set of named checks (container
-        daemon reachable, scenarios directory readable).
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def Metrics(self, request, context):
         """Metrics reports one node's observed resource usage (CPU, memory, network,
         uptime). It blocks briefly while the daemon samples CPU.
@@ -422,42 +394,29 @@ class ControlServiceServicer:
 
     def ListDockerResources(self, request, context):
         """ListDockerResources lists every host Docker container, image, volume and
-        network, with their sizes, and sums up the build cache.
+        network, with their sizes and the space each kind takes.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def PruneDocker(self, request, context):
-        """PruneDocker removes the unused host resources of one kind.
+        """PruneDocker removes the unused host resources of one kind. It fails with
+        FAILED_PRECONDITION while another prune of the kind runs and, for images,
+        while this instance builds or deploys a scenario, whose images may have no
+        container yet.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def RemoveDockerContainer(self, request, context):
-        """RemoveDockerContainer force-removes one host container by id.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def RemoveDockerImage(self, request, context):
-        """RemoveDockerImage removes one host image by id.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def RemoveDockerVolume(self, request, context):
-        """RemoveDockerVolume removes one host volume by name; one in use is refused.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def RemoveDockerNetwork(self, request, context):
-        """RemoveDockerNetwork removes one host network by id; one in use is refused.
+    def RemoveDockerResource(self, request, context):
+        """RemoveDockerResource removes one host resource, whoever made it; one
+        already gone counts as removed. A container goes in any state, with its
+        anonymous volumes, and an image with all its tags. An image or a volume
+        that a container uses, running or stopped, a network a live container is
+        attached to and the daemon's own networks are refused with
+        FAILED_PRECONDITION.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -617,11 +576,6 @@ def add_ControlServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_control__pb2.ListSnapshotsRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_control__pb2.ListSnapshotsResponse.SerializeToString,
             ),
-            'Health': grpc.unary_unary_rpc_method_handler(
-                    servicer.Health,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.HealthRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.HealthResponse.SerializeToString,
-            ),
             'Metrics': grpc.unary_unary_rpc_method_handler(
                     servicer.Metrics,
                     request_deserializer=heracles_dot_v1_dot_control__pb2.MetricsRequest.FromString,
@@ -647,25 +601,10 @@ def add_ControlServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_control__pb2.PruneDockerRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_control__pb2.PruneDockerResponse.SerializeToString,
             ),
-            'RemoveDockerContainer': grpc.unary_unary_rpc_method_handler(
-                    servicer.RemoveDockerContainer,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.RemoveDockerContainerRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.RemoveDockerContainerResponse.SerializeToString,
-            ),
-            'RemoveDockerImage': grpc.unary_unary_rpc_method_handler(
-                    servicer.RemoveDockerImage,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.RemoveDockerImageRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.RemoveDockerImageResponse.SerializeToString,
-            ),
-            'RemoveDockerVolume': grpc.unary_unary_rpc_method_handler(
-                    servicer.RemoveDockerVolume,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.RemoveDockerVolumeRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.RemoveDockerVolumeResponse.SerializeToString,
-            ),
-            'RemoveDockerNetwork': grpc.unary_unary_rpc_method_handler(
-                    servicer.RemoveDockerNetwork,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.RemoveDockerNetworkRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.RemoveDockerNetworkResponse.SerializeToString,
+            'RemoveDockerResource': grpc.unary_unary_rpc_method_handler(
+                    servicer.RemoveDockerResource,
+                    request_deserializer=heracles_dot_v1_dot_control__pb2.RemoveDockerResourceRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_control__pb2.RemoveDockerResourceResponse.SerializeToString,
             ),
             'DownloadDeployLog': grpc.unary_stream_rpc_method_handler(
                     servicer.DownloadDeployLog,
@@ -1162,33 +1101,6 @@ class ControlService:
             _registered_method=True)
 
     @staticmethod
-    def Health(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.ControlService/Health',
-            heracles_dot_v1_dot_control__pb2.HealthRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.HealthResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
     def Metrics(request,
             target,
             options=(),
@@ -1324,7 +1236,7 @@ class ControlService:
             _registered_method=True)
 
     @staticmethod
-    def RemoveDockerContainer(request,
+    def RemoveDockerResource(request,
             target,
             options=(),
             channel_credentials=None,
@@ -1337,90 +1249,9 @@ class ControlService:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/heracles.v1.ControlService/RemoveDockerContainer',
-            heracles_dot_v1_dot_control__pb2.RemoveDockerContainerRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.RemoveDockerContainerResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def RemoveDockerImage(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.ControlService/RemoveDockerImage',
-            heracles_dot_v1_dot_control__pb2.RemoveDockerImageRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.RemoveDockerImageResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def RemoveDockerVolume(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.ControlService/RemoveDockerVolume',
-            heracles_dot_v1_dot_control__pb2.RemoveDockerVolumeRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.RemoveDockerVolumeResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def RemoveDockerNetwork(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.ControlService/RemoveDockerNetwork',
-            heracles_dot_v1_dot_control__pb2.RemoveDockerNetworkRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.RemoveDockerNetworkResponse.FromString,
+            '/heracles.v1.ControlService/RemoveDockerResource',
+            heracles_dot_v1_dot_control__pb2.RemoveDockerResourceRequest.SerializeToString,
+            heracles_dot_v1_dot_control__pb2.RemoveDockerResourceResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -227,16 +227,6 @@ func (h *ControlHandler) SignalDiagnostics(ctx context.Context, req *connect.Req
 	return connect.NewResponse(toProtoSignalDiagnostics(d)), nil
 }
 
-// Health reports the backend's readiness checks.
-func (h *ControlHandler) Health(ctx context.Context, _ *connect.Request[heraclesv1.HealthRequest]) (*connect.Response[heraclesv1.HealthResponse], error) {
-	checks, err := h.control.Health(ctx)
-	if err != nil {
-		return nil, mapControlError(err)
-	}
-	out := mapSlice(checks, toProtoCheck)
-	return connect.NewResponse(&heraclesv1.HealthResponse{Checks: out}), nil
-}
-
 // RestartNode restarts one node's container in a running scenario.
 func (h *ControlHandler) RestartNode(ctx context.Context, req *connect.Request[heraclesv1.RestartNodeRequest]) (*connect.Response[heraclesv1.RestartNodeResponse], error) {
 	id, node, err := scenarioAndNode(req.Msg.GetScenarioId(), req.Msg.GetNode())
@@ -425,6 +415,8 @@ var controlErrors = refusals[struct{}]{
 	{err: session.ErrLinkNotWired, code: connect.CodeFailedPrecondition},
 	{err: session.ErrNotAVMNode, code: connect.CodeFailedPrecondition},
 	{err: orchestration.ErrRunInProgress, code: connect.CodeFailedPrecondition},
+	{err: session.ErrDockerRefused, code: connect.CodeFailedPrecondition},
+	{err: orchestration.ErrDeployInProgress, code: connect.CodeFailedPrecondition},
 	{err: orchestration.ErrShuttingDown, code: connect.CodeUnavailable},
 	{err: session.ErrVMNotReady, code: connect.CodeUnavailable},
 	{err: session.ErrVMMonitorBusy, code: connect.CodeUnavailable},
@@ -491,11 +483,6 @@ func toProtoMetrics(m session.NodeMetrics) *heraclesv1.NodeMetrics {
 // proto message.
 func toProtoSignalDiagnostics(d session.SignalDiagnostics) *heraclesv1.SignalDiagnosticsResponse {
 	return &heraclesv1.SignalDiagnosticsResponse{Value: d.Value, Seq: d.Seq}
-}
-
-// toProtoCheck maps a Control readiness check onto its proto message.
-func toProtoCheck(c orchestration.Check) *heraclesv1.Check {
-	return &heraclesv1.Check{Id: c.ID, Ok: c.OK, Detail: c.Detail}
 }
 
 // toProtoStatus maps a Control status snapshot onto its proto message.
@@ -613,56 +600,21 @@ func (h *ControlHandler) PruneDocker(ctx context.Context, req *connect.Request[h
 	}), nil
 }
 
-// RemoveDockerContainer force-removes one host container by id.
-func (h *ControlHandler) RemoveDockerContainer(ctx context.Context, req *connect.Request[heraclesv1.RemoveDockerContainerRequest]) (*connect.Response[heraclesv1.RemoveDockerContainerResponse], error) {
+// RemoveDockerResource removes one host resource by id.
+func (h *ControlHandler) RemoveDockerResource(ctx context.Context, req *connect.Request[heraclesv1.RemoveDockerResourceRequest]) (*connect.Response[heraclesv1.RemoveDockerResourceResponse], error) {
+	kind, ok := dockerKinds[req.Msg.GetKind()]
+	if !ok || kind == orchestration.DockerBuildCache {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("no single resource of kind %v can be removed", req.Msg.GetKind()))
+	}
 	id, err := requiredField("id", req.Msg.GetId())
 	if err != nil {
 		return nil, err
 	}
-	if err := h.control.RemoveDockerContainer(ctx, id); err != nil {
+	if err := h.control.RemoveDockerResource(ctx, kind, id); err != nil {
 		return nil, mapControlError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("docker container removed", "id", id)
-	return connect.NewResponse(&heraclesv1.RemoveDockerContainerResponse{}), nil
-}
-
-// RemoveDockerImage removes one host image by id.
-func (h *ControlHandler) RemoveDockerImage(ctx context.Context, req *connect.Request[heraclesv1.RemoveDockerImageRequest]) (*connect.Response[heraclesv1.RemoveDockerImageResponse], error) {
-	id, err := requiredField("id", req.Msg.GetId())
-	if err != nil {
-		return nil, err
-	}
-	if err := h.control.RemoveDockerImage(ctx, id); err != nil {
-		return nil, mapControlError(err)
-	}
-	logging.FromContext(ctx, h.logger).Info("docker image removed", "id", id)
-	return connect.NewResponse(&heraclesv1.RemoveDockerImageResponse{}), nil
-}
-
-// RemoveDockerVolume removes one host volume by name.
-func (h *ControlHandler) RemoveDockerVolume(ctx context.Context, req *connect.Request[heraclesv1.RemoveDockerVolumeRequest]) (*connect.Response[heraclesv1.RemoveDockerVolumeResponse], error) {
-	name, err := requiredField("name", req.Msg.GetName())
-	if err != nil {
-		return nil, err
-	}
-	if err := h.control.RemoveDockerVolume(ctx, name); err != nil {
-		return nil, mapControlError(err)
-	}
-	logging.FromContext(ctx, h.logger).Info("docker volume removed", "name", name)
-	return connect.NewResponse(&heraclesv1.RemoveDockerVolumeResponse{}), nil
-}
-
-// RemoveDockerNetwork removes one host network by id.
-func (h *ControlHandler) RemoveDockerNetwork(ctx context.Context, req *connect.Request[heraclesv1.RemoveDockerNetworkRequest]) (*connect.Response[heraclesv1.RemoveDockerNetworkResponse], error) {
-	id, err := requiredField("id", req.Msg.GetId())
-	if err != nil {
-		return nil, err
-	}
-	if err := h.control.RemoveDockerNetwork(ctx, id); err != nil {
-		return nil, mapControlError(err)
-	}
-	logging.FromContext(ctx, h.logger).Info("docker network removed", "id", id)
-	return connect.NewResponse(&heraclesv1.RemoveDockerNetworkResponse{}), nil
+	logging.FromContext(ctx, h.logger).Info("docker resource removed", "kind", kind, "id", id)
+	return connect.NewResponse(&heraclesv1.RemoveDockerResourceResponse{}), nil
 }
 
 // DownloadDeployLog streams a scenario's deploy log to the client in

@@ -71,8 +71,8 @@ classDiagram
 | `github.proto` | `GitHubService` | The browser session's GitHub authorization through a GitHub App's device flow. Error detail `GitHubError`. |
 | `editing.proto` | `EditingService` | Editing sessions that keep a scenario with unsaved work from being deleted or unlinked elsewhere. Error detail `EditingError`. |
 | `tutorial.proto` | `TutorialService` | The tutorial catalog, the images its chapters cite and its scenario templates. |
-| `diagnostics.proto` | `DiagnosticsService` | The host readiness checks. A `CheckResult` carries `disk` (`DiskFigures`: `used_bytes`, `total_bytes`, `threshold_bytes`) on the `disk_space` check when the filesystem was read, and leaves it unset otherwise. |
-| `hostusage.proto` | `HostUsageService` | Host-wide CPU and memory usage. |
+| `diagnostics.proto` | `DiagnosticsService` | The host readiness checks. A `CheckResult`'s `status` (`CheckStatus`) and `scope` say what the outcome blocks. |
+| `hostusage.proto` | `HostUsageService` | Host-wide CPU and memory usage, and the size, free space and threshold of the disk that holds the scenarios. |
 
 Each message and field carries its own comment in the `.proto` files; the generated bindings repeat them.
 
@@ -134,7 +134,7 @@ A `Node` in a topology carries every value it runs with; `configured` names the 
 
 ### A dependency that cannot be reached
 
-`ListDockerResources` names, for each container, volume and network, the home of the Heracles instance that created it (`home_id`), so a client can tell one instance's resources from another's on the same daemon. `PruneDocker` reaches the whole host, other instances included, but never a running container nor a network or volume in use.
+`ListDockerResources` marks each container and network a Heracles instance made (`is_heracles`) and names its scenario only when it is this instance's, so a client never takes another instance's resource on the same daemon for its own. `PruneDocker` reaches the whole host but keeps the containers and networks of scenarios, stopped nodes included, whichever instance runs them, and refuses the images while this instance builds or deploys a scenario; `RemoveDockerResource` removes one resource of any kind but the build cache.
 
 Every `ControlService` RPC that goes through the Docker daemon (the Docker RPCs, `CheckScenario` when it compiles an OpenPLC project, and the RPCs on a running scenario: pause, resume, logs, metrics, link conditioning, the node and snapshot RPCs), and the `ManagementService` RPCs that compile an OpenPLC project, answer UNAVAILABLE with a `DependencyUnavailable` detail (`dependency` = `DEPENDENCY_DOCKER`) when the backend could not reach the Docker daemon. `Build`, `Deploy` and `Destroy` are streams: they deliver the events of the failure, whose error event names Docker first (a deploy's or a destroy's message starts with "the docker daemon cannot be reached", a build's `error` attribute does), then end with that same UNAVAILABLE and detail; a build, deploy or destroy that fails for any other reason ends its stream without an error. The daemon is unreachable when the socket is missing or refuses the connection, its permissions keep the backend out, or the daemon's host does not answer the connection. An UNAVAILABLE without the detail did not come from this cause: it is a proxy that could not reach the backend, or a backend shutting down. Any other Docker failure keeps its own code.
 

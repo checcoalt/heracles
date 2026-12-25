@@ -27,8 +27,7 @@ if _version_not_supported:
 
 class DiagnosticsServiceStub:
     """DiagnosticsService reports whether the host satisfies the framework's
-    prerequisites. Its methods are read-only probes with no side effects on any
-    scenario.
+    prerequisites. It changes nothing on the host.
     """
 
     def __init__(self, channel):
@@ -42,30 +41,16 @@ class DiagnosticsServiceStub:
                 request_serializer=heracles_dot_v1_dot_diagnostics__pb2.RunAllRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_diagnostics__pb2.DiagnosticsReport.FromString,
                 _registered_method=True)
-        self.RunCheck = channel.unary_unary(
-                '/heracles.v1.DiagnosticsService/RunCheck',
-                request_serializer=heracles_dot_v1_dot_diagnostics__pb2.RunCheckRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_diagnostics__pb2.CheckResult.FromString,
-                _registered_method=True)
 
 
 class DiagnosticsServiceServicer:
     """DiagnosticsService reports whether the host satisfies the framework's
-    prerequisites. Its methods are read-only probes with no side effects on any
-    scenario.
+    prerequisites. It changes nothing on the host.
     """
 
     def RunAll(self, request, context):
-        """RunAll runs every registered check and returns their results in a stable,
-        UI-friendly order.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def RunCheck(self, request, context):
-        """RunCheck re-runs a single check by id, for a per-row refresh. It fails with
-        NotFound when no check carries that id.
+        """RunAll runs every registered check and returns their results in a stable
+        order.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -79,11 +64,6 @@ def add_DiagnosticsServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_diagnostics__pb2.RunAllRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_diagnostics__pb2.DiagnosticsReport.SerializeToString,
             ),
-            'RunCheck': grpc.unary_unary_rpc_method_handler(
-                    servicer.RunCheck,
-                    request_deserializer=heracles_dot_v1_dot_diagnostics__pb2.RunCheckRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_diagnostics__pb2.CheckResult.SerializeToString,
-            ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
             'heracles.v1.DiagnosticsService', rpc_method_handlers)
@@ -94,8 +74,7 @@ def add_DiagnosticsServiceServicer_to_server(servicer, server):
  # This class is part of an EXPERIMENTAL API.
 class DiagnosticsService:
     """DiagnosticsService reports whether the host satisfies the framework's
-    prerequisites. Its methods are read-only probes with no side effects on any
-    scenario.
+    prerequisites. It changes nothing on the host.
     """
 
     @staticmethod
@@ -115,33 +94,6 @@ class DiagnosticsService:
             '/heracles.v1.DiagnosticsService/RunAll',
             heracles_dot_v1_dot_diagnostics__pb2.RunAllRequest.SerializeToString,
             heracles_dot_v1_dot_diagnostics__pb2.DiagnosticsReport.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def RunCheck(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.DiagnosticsService/RunCheck',
-            heracles_dot_v1_dot_diagnostics__pb2.RunCheckRequest.SerializeToString,
-            heracles_dot_v1_dot_diagnostics__pb2.CheckResult.FromString,
             options,
             channel_credentials,
             insecure,

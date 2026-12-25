@@ -2,14 +2,13 @@
 # Runs the Heracles image as the invoking user, with the home bind-mounted at the
 # same path inside and outside the container, the host's network and pid
 # namespaces, the Docker socket and the capabilities the binary's preflight
-# requires. Daemon-side facts (the socket's group, /dev/kvm, mac80211_hwsim) are
+# requires. Daemon-side facts (the socket's group, mac80211_hwsim) are
 # probed with throwaway containers, so the script works through any Docker
 # context, including a daemon in a VM. docs/install.md explains every flag.
 #
 # Usage:
-#   bash scripts/docker-run.sh [--build] [--vms] [--wireless] [--stop]
+#   bash scripts/docker-run.sh [--build] [--wireless] [--stop]
 #     --build     build the image from this checkout first
-#     --vms       pass /dev/kvm and /dev/net/tun through, for vm nodes
 #     --wireless  let the binary load the host kernel's mac80211_hwsim
 #     --stop      stop the container, letting it tear its scenarios down, and remove it
 #
@@ -30,8 +29,6 @@ DEFAULT_IMAGE="heracles:dev"
 IMAGE="${HERACLES_IMAGE:-$DEFAULT_IMAGE}"
 CONTAINER="${HERACLES_CONTAINER:-heracles}"
 DOCKER_SOCKET="/var/run/docker.sock"
-KVM_DEVICE="/dev/kvm"
-TUN_DEVICE="/dev/net/tun"
 MODULES_DIR="/lib/modules"
 MODULES_MOUNT="type=bind,source=${MODULES_DIR},target=${MODULES_DIR},readonly"
 HWSIM_MODULE="mac80211_hwsim"
@@ -46,16 +43,14 @@ START_SECONDS=120
 CAPS=(--cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW --cap-add SYS_ADMIN --cap-add SYS_PTRACE)
 
 BUILD=0
-VMS=0
 WIRELESS=0
 STOP=0
 for arg in "$@"; do
     case "$arg" in
         --build) BUILD=1 ;;
-        --vms) VMS=1 ;;
         --wireless) WIRELESS=1 ;;
         --stop) STOP=1 ;;
-        --help | -h) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help | -h) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown argument: $arg. Use --help for usage." >&2; exit 2 ;;
     esac
 done
@@ -159,14 +154,6 @@ socket_gid() {
         -c "stat -c '%g' '/probe/$(basename "$DOCKER_SOCKET")'" 2>&1
 }
 
-# probe_kvm checks that the daemon's host can pass /dev/kvm and /dev/net/tun through,
-# and prints the group that owns /dev/kvm there, which the server joins to open it.
-probe_kvm() {
-    docker run --rm --network none --entrypoint stat \
-        --device "${KVM_DEVICE}:${KVM_DEVICE}" --device "${TUN_DEVICE}:${TUN_DEVICE}" "$IMAGE" \
-        -c '%g' "$KVM_DEVICE" 2>&1
-}
-
 # probe_hwsim checks, with the same user and capabilities as the server, that
 # the host kernel's module tree has mac80211_hwsim and the wireless binary runs.
 probe_hwsim() {
@@ -223,12 +210,6 @@ args=(
 [[ -d "$MODULES_DIR" ]] && args+=(--mount "$MODULES_MOUNT")
 
 # Probed before the running container is replaced, so a failed probe keeps it.
-if [[ "$VMS" == "1" ]]; then
-    out="$(probe_kvm)" ||
-        fail "Virtual machines" "${KVM_DEVICE} or ${TUN_DEVICE} not available on the daemon's host" "$out"
-    _log_pass "Virtual machines" "${KVM_DEVICE} and ${TUN_DEVICE}"
-    args+=(--device "${KVM_DEVICE}:${KVM_DEVICE}" --device "${TUN_DEVICE}:${TUN_DEVICE}" --group-add "$out")
-fi
 if [[ "$WIRELESS" == "1" ]]; then
     out="$(probe_hwsim)" ||
         fail "Wireless" "${HWSIM_MODULE} not loadable from the daemon's host kernel" "$out"

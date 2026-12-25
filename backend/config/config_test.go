@@ -108,12 +108,9 @@ max_terminal_dimension = 1000
 [display]
 read_buffer_bytes = 65536
 [diagnostics]
-wireless_binaries = ["iw", "hostapd", "wpa_supplicant"]
 hwsim_module = "mac80211_hwsim"
-network_modules = ["veth", "bridge"]
-can_modules = ["vcan"]
-kvm_modules = ["kvm_intel", "kvm_amd"]
 min_free_bytes = 21474836480
+check_timeout = "15s"
 [host_usage]
 sample_window = "500ms"
 [observer]
@@ -164,7 +161,7 @@ func TestParseDecodesEveryValueKind(t *testing.T) {
 		{"int64", cfg.Management.VMImageMaxBytes, int64(4294967296)},
 		{"duration", cfg.API.ReadHeaderTimeout, 5 * time.Second},
 		{"bool left out", cfg.Logging.Color, false},
-		{"string list", cfg.Diagnostics.WirelessBinaries, []string{"iw", "hostapd", "wpa_supplicant"}},
+		{"string list", cfg.VCS.LocalRepositoryRoots, []string{"repositories"}},
 		{"empty list", cfg.Deployment.BindMountAllowlist, []string{}},
 		{"IP address", cfg.Deployment.DNSBlackhole, netip.MustParseAddr("192.0.2.1")},
 	}
@@ -289,10 +286,9 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"zero shell buffer", "read_buffer_bytes = 4096", "read_buffer_bytes = 0", "shell.read_buffer_bytes"},
 		{"zero terminal dimension", "max_terminal_dimension = 1000", "max_terminal_dimension = 0", "shell.max_terminal_dimension"},
 		{"zero display buffer", "read_buffer_bytes = 65536", "read_buffer_bytes = 0", "display.read_buffer_bytes"},
-		{"no wireless binaries", `wireless_binaries = ["iw", "hostapd", "wpa_supplicant"]`, "wireless_binaries = []", "diagnostics.wireless_binaries"},
-		{"no kvm modules", `kvm_modules = ["kvm_intel", "kvm_amd"]`, "kvm_modules = []", "diagnostics.kvm_modules"},
 		{"blank hwsim module", `hwsim_module = "mac80211_hwsim"`, `hwsim_module = ""`, "diagnostics.hwsim_module"},
 		{"zero free bytes", "min_free_bytes = 21474836480", "min_free_bytes = 0", "diagnostics.min_free_bytes"},
+		{"zero check timeout", `check_timeout = "15s"`, `check_timeout = "0s"`, "diagnostics.check_timeout"},
 		{"negative sample window", `sample_window = "500ms"`, `sample_window = "-1s"`, "host_usage.sample_window"},
 		{"zero chunk", "chunk_bytes = 47185920", "chunk_bytes = 0", "observer.chunk_bytes"},
 		{"run budget below a chunk", "chunk_bytes = 47185920", "chunk_bytes = 99999999999", "observer.max_run_bytes"},

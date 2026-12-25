@@ -37,9 +37,6 @@ const (
 	// NamePrefix starts every container and network name:
 	// "heracles-<home>-<scenario>-<node>".
 	NamePrefix = "heracles"
-	// ImageNamespace is the repository namespace of every image Heracles
-	// builds ("heracles/<name>").
-	ImageNamespace = "heracles"
 )
 
 // namePattern is Docker's allowed container-name shape.

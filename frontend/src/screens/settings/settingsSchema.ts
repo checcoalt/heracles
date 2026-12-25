@@ -6,7 +6,8 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'paths.scenarios_dir',
     label: 'Scenarios dir',
-    description: 'Root of every scenario (<id>/{src,dist,var}).',
+    description:
+      'Root of every scenario (<id>/{src,dist,var}). Created at the next start when its parent directory exists. Heracles does not start without it. In Docker, a directory inside the data directory.',
     kind: 'text',
   },
   {
@@ -32,7 +33,8 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'paths.vm_dir',
     label: 'VM images directory',
-    description: 'Library of disk images vm nodes mount.',
+    description:
+      'Library of disk images vm nodes mount. Created at the next start when its parent directory exists; without it no vm node can start. In Docker, a directory inside the data directory.',
     kind: 'text',
   },
   {
@@ -776,13 +778,6 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'diagnostics.wireless_binaries',
-    label: 'Wireless binaries',
-    description: 'Executables a wifi scenario needs on PATH.',
-    kind: 'list',
-    advanced: true,
-  },
-  {
     key: 'diagnostics.hwsim_module',
     label: 'Hwsim module',
     description: 'Kernel module a wifi scenario needs. Required.',
@@ -790,31 +785,17 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'diagnostics.network_modules',
-    label: 'Network modules',
-    description: 'Kernel modules every wired scenario needs.',
-    kind: 'list',
-    advanced: true,
-  },
-  {
-    key: 'diagnostics.can_modules',
-    label: 'CAN modules',
-    description: 'Kernel modules a CAN scenario needs.',
-    kind: 'list',
-    advanced: true,
-  },
-  {
-    key: 'diagnostics.kvm_modules',
-    label: 'KVM modules',
-    description: 'Vendor KVM modules, one of which a vm node needs.',
-    kind: 'list',
-    advanced: true,
-  },
-  {
     key: 'diagnostics.min_free_bytes',
     label: 'Minimum free disk space',
     description: "Free space on the scenarios' filesystem below which the disk_space check warns. Positive.",
     kind: 'bytes',
+  },
+  {
+    key: 'diagnostics.check_timeout',
+    label: 'Check timeout',
+    description: 'Budget of each host check. One that asks about a device starts a container. Positive.',
+    kind: 'duration',
+    advanced: true,
   },
   {
     key: 'host_usage.sample_window',

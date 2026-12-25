@@ -12,7 +12,7 @@ export const KIND_TEXT: Record<DockerKind, { title: string; noun: string; one: s
 
 export const KINDS: readonly DockerKind[] = ['containers', 'images', 'buildCache', 'volumes', 'networks'];
 
-/** A container Docker's prune removes: one that is not running, paused or restarting. */
+/** A container that is not running, paused or restarting. */
 export function isStopped(state: ContainerState): boolean {
   return state === 'exited' || state === 'created' || state === 'dead';
 }
@@ -37,12 +37,12 @@ export function containerStatus(state: ContainerState): Status {
 
 /** Untagged, so an image prune takes it even without -a. */
 export function isDangling(img: HostImage): boolean {
-  return img.repository === '<none>' && img.tag === '<none>';
+  return img.tags.length === 0;
 }
 
-/** `repository:tag`, as lists and messages name an image. */
+/** Every `repository:tag` of an image, as lists and messages name it: a removal takes them all. */
 export function imageLabel(img: HostImage): string {
-  return `${img.repository}:${img.tag}`;
+  return img.tags.join(', ') || 'Untagged';
 }
 
 /** Docker's short id: the digest without `sha256:`, cut to 12 characters. */
@@ -61,71 +61,33 @@ export interface KindSummary {
   prunable: number | null;
 }
 
-/** Sums of a list's sizes, ignoring unknown (-1) ones. */
-function total(sizes: readonly number[]): number {
-  return sizes.reduce((s, n) => s + Math.max(0, n), 0);
-}
-
-/** Every kind's figures, computed from the inventory alone. */
+/** Every kind's figures: the daemon's totals, and how many of the listed resources a prune takes. */
 export function summarize(inv: DockerInventory): Record<DockerKind, KindSummary> {
-  const stopped = inv.containers.filter((c) => isStopped(c.state));
-  const unusedImages = inv.images.filter((i) => !i.inUse);
-  const unusedVolumes = inv.volumes.filter((v) => !v.inUse);
   return {
     containers: {
       count: inv.containers.length,
-      sizeBytes: total(inv.containers.map((c) => c.sizeBytes)),
-      reclaimableBytes: total(stopped.map((c) => c.sizeBytes)),
-      prunable: stopped.length,
+      ...inv.containerSpace,
+      // A prune keeps what a scenario owns, of this Heracles or of another.
+      prunable: inv.containers.filter((c) => isStopped(c.state) && !c.isHeracles).length,
     },
     images: {
       count: inv.images.length,
-      sizeBytes: total(inv.images.map((i) => i.sizeBytes)),
-      reclaimableBytes: total(unusedImages.map((i) => i.sizeBytes)),
-      prunable: unusedImages.length,
+      ...inv.imageSpace,
+      prunable: inv.images.filter((i) => !i.inUse).length,
     },
-    buildCache: {
-      count: inv.buildCache.records,
-      sizeBytes: inv.buildCache.sizeBytes,
-      reclaimableBytes: inv.buildCache.reclaimableBytes,
-      prunable: null,
-    },
+    buildCache: { count: inv.buildCacheRecords, ...inv.buildCacheSpace, prunable: null },
     volumes: {
       count: inv.volumes.length,
-      sizeBytes: total(inv.volumes.map((v) => v.sizeBytes)),
-      reclaimableBytes: total(unusedVolumes.map((v) => v.sizeBytes)),
-      prunable: unusedVolumes.length,
+      ...inv.volumeSpace,
+      prunable: inv.volumes.filter((v) => !v.inUse).length,
     },
     networks: {
       count: inv.networks.length,
       sizeBytes: null,
       reclaimableBytes: null,
-      prunable: inv.networks.filter((n) => !n.builtin && !n.inUse).length,
+      prunable: inv.networks.filter((n) => !n.builtin && !n.inUse && !n.isHeracles).length,
     },
   };
-}
-
-/** The inventory after a prune of `kind`, as the next listing would show it. */
-export function afterPrune(inv: DockerInventory, kind: DockerKind): DockerInventory {
-  switch (kind) {
-    case 'containers':
-      return { ...inv, containers: inv.containers.filter((c) => !isStopped(c.state)) };
-    case 'images':
-      return { ...inv, images: inv.images.filter((i) => i.inUse) };
-    case 'volumes':
-      return { ...inv, volumes: inv.volumes.filter((v) => v.inUse) };
-    case 'networks':
-      return { ...inv, networks: inv.networks.filter((n) => n.builtin || n.inUse) };
-    case 'buildCache':
-      return {
-        ...inv,
-        buildCache: {
-          records: inv.buildCache.records,
-          sizeBytes: inv.buildCache.sizeBytes - inv.buildCache.reclaimableBytes,
-          reclaimableBytes: 0,
-        },
-      };
-  }
 }
 
 /** Who made a resource, for the Owner filter. */
@@ -141,7 +103,7 @@ export function ownedBy(owner: Owner, isHeracles: boolean): boolean {
   return owner === '' || (owner === 'heracles') === isHeracles;
 }
 
-/** The containers of a scenario that is running, which a removal would degrade. */
+/** Whether a container is a node of a scenario that is running, the node itself stopped or not. */
 export function runsFor(c: HostContainer, running: ReadonlySet<string>): boolean {
-  return c.scenarioId !== undefined && running.has(c.scenarioId) && !isStopped(c.state);
+  return c.scenarioId !== undefined && running.has(c.scenarioId);
 }

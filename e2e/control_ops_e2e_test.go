@@ -20,16 +20,16 @@ import (
 )
 
 // TestControlListDockerResourcesIncludesDeployedContainer checks a deployed
-// node's container is listed running, as Heracles' and as this instance's,
-// with a home id, and so is the scenario's network.
+// node's container is listed running, as Heracles' and under its scenario, and
+// so is the scenario's network.
 func TestControlListDockerResourcesIncludesDeployedContainer(t *testing.T) {
 	srv := harness.Start(t)
 	const id = "e2e-ops-docker"
 	createAndDeploy(t, srv, id)
 
 	c := boxContainer(t, srv, id)
-	if !c.GetIsHeracles() || c.GetState() != "running" || c.GetHomeId() != srv.HomeID() {
-		t.Errorf("container = %+v, want is_heracles, running and this home's id", c)
+	if !c.GetIsHeracles() || c.GetState() != "running" {
+		t.Errorf("container = %+v, want is_heracles and running", c)
 	}
 	scenarioNetwork(t, srv, id)
 }
@@ -40,27 +40,34 @@ func scenarioNetwork(t *testing.T, srv *harness.Server, id string) *heraclesv1.D
 	t.Helper()
 	networks := dockerResources(t, srv).GetNetworks()
 	for _, n := range networks {
-		if n.GetHomeId() == srv.HomeID() && n.GetScenarioId() == id {
+		if n.GetScenarioId() == id {
 			return n
 		}
 	}
-	t.Fatalf("ListDockerResources: no network of this home for scenario %q among %d", id, len(networks))
+	t.Fatalf("ListDockerResources: no network of this instance for scenario %q among %d", id, len(networks))
 	return nil
 }
 
-// TestControlPruneDockerLeavesRunningScenarioAlone checks a prune of
-// containers and networks keeps a running scenario's container and network.
-// A prune reaches the whole Docker host, every home's resources included, so
-// it runs only with HERACLES_E2E_HOST_PRUNE=1.
-func TestControlPruneDockerLeavesRunningScenarioAlone(t *testing.T) {
+// TestControlPruneDockerLeavesAScenarioAlone checks a prune of containers and
+// networks keeps the container of a stopped node and the network no live
+// container is attached to, which Docker's own rule would both remove, so the
+// node starts again. A prune reaches the whole Docker host, so the test runs
+// only with HERACLES_E2E_HOST_PRUNE=1.
+func TestControlPruneDockerLeavesAScenarioAlone(t *testing.T) {
 	if os.Getenv("HERACLES_E2E_HOST_PRUNE") != "1" {
 		t.Skip("prunes every stopped container and unused network of the Docker host; set HERACLES_E2E_HOST_PRUNE=1 to run it")
 	}
 	srv := harness.Start(t)
 	const id, node = "e2e-ops-prune", boxNode
 	createAndDeploy(t, srv, id)
+	if _, err := srv.Control.StopNode(context.Background(), connect.NewRequest(&heraclesv1.StopNodeRequest{ScenarioId: id, Node: node})); err != nil {
+		t.Fatalf("StopNode: %v", err)
+	}
 	before := boxContainer(t, srv, id)
 	network := scenarioNetwork(t, srv, id)
+	if network.GetInUse() {
+		t.Errorf("network = %+v, want it unused with its only node stopped", network)
+	}
 
 	for _, kind := range []heraclesv1.DockerResourceKind{
 		heraclesv1.DockerResourceKind_DOCKER_RESOURCE_KIND_CONTAINERS,
@@ -70,14 +77,17 @@ func TestControlPruneDockerLeavesRunningScenarioAlone(t *testing.T) {
 			t.Fatalf("PruneDocker(%v): %v", kind, err)
 		}
 	}
-	if s := status(t, srv, id); s.GetPhase() != "running" || nodeState(s, node) != "running" {
-		t.Errorf("Status after the prune = %+v, want the scenario and node running", s)
-	}
 	if after := boxContainer(t, srv, id); after.GetId() != before.GetId() {
 		t.Errorf("container after the prune = %s, want the same %s", after.GetId(), before.GetId())
 	}
 	if after := scenarioNetwork(t, srv, id); after.GetId() != network.GetId() {
 		t.Errorf("network after the prune = %s, want the same %s", after.GetId(), network.GetId())
+	}
+	if _, err := srv.Control.RestartNode(context.Background(), connect.NewRequest(&heraclesv1.RestartNodeRequest{ScenarioId: id, Node: node})); err != nil {
+		t.Fatalf("RestartNode after the prune: %v", err)
+	}
+	if s := status(t, srv, id); s.GetPhase() != "running" || nodeState(s, node) != "running" {
+		t.Errorf("Status after the restart = %+v, want the scenario and node running", s)
 	}
 }
 

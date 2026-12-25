@@ -79,7 +79,8 @@ func run(args []string, stdout io.Writer) error {
 // binds their servers, reports the GitHub integration and reaps what a
 // crashed previous run left behind. On failure nothing is left open.
 func startControlPlane(ctx context.Context, w io.Writer, cfg *config.AppConfig, configPath string, adapters hostAdapters, streams *streamScope, logger *slog.Logger) (*services, *listening, error) {
-	diag := diagnostics.New(diagnosticsConfig(cfg), adapters.deployer, adapters.probe)
+	diag := diagnostics.New(diagnosticsConfig(cfg), adapters.deployer,
+		deployment.NewDeviceProbe(adapters.deployer, adapters.home, cfg.Deployment.DefaultPidsLimit, cfg.Deployment.CleanupTimeout), adapters.probe)
 	if err := verifyEnvironment(ctx, diag, w); err != nil {
 		return nil, nil, err
 	}

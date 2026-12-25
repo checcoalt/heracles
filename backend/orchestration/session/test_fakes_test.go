@@ -38,7 +38,6 @@ type recordingDeployer struct {
 	unpauseErr     error
 	lifecycle      []string
 	built          []string
-	pingErr        error
 	netnsErr       error
 	removeErr      error
 	stopErr        error
@@ -135,12 +134,6 @@ func (s *fakeShellSession) isClosed() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.closed
-}
-
-func (d *recordingDeployer) Ping(context.Context) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.pingErr
 }
 
 func (d *recordingDeployer) Build(_ context.Context, spec docker.BuildSpec) error {
@@ -397,16 +390,12 @@ func (d *recordingDeployer) HostInventory(context.Context) (docker.HostInventory
 	return docker.HostInventory{}, nil
 }
 
-func (d *recordingDeployer) RemoveVolume(context.Context, string) error {
+func (d *recordingDeployer) RemoveResource(context.Context, docker.ResourceKind, string) error {
 	return nil
 }
 
-func (d *recordingDeployer) Prune(context.Context, string) (docker.PruneResult, error) {
+func (d *recordingDeployer) Prune(context.Context, docker.ResourceKind) (docker.PruneResult, error) {
 	return docker.PruneResult{}, nil
-}
-
-func (d *recordingDeployer) RemoveImage(context.Context, string, bool) error {
-	return nil
 }
 
 func (d *recordingDeployer) snapshot() (deployed []docker.ContainerSpec, removed []string) {

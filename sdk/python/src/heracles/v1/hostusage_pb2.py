@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1bheracles/v1/hostusage.proto\x12\x0bheracles.v1\"\x0f\n\rSampleRequest\"z\n\tHostUsage\x12\x13\n\x0b\x63pu_percent\x18\x01 \x01(\x01\x12\'\n\tcpu_cores\x18\x02 \x03(\x0b\x32\x14.heracles.v1.CPUCore\x12\x16\n\x0emem_used_bytes\x18\x03 \x01(\x04\x12\x17\n\x0fmem_total_bytes\x18\x04 \x01(\x04\")\n\x07\x43PUCore\x12\r\n\x05index\x18\x01 \x01(\x05\x12\x0f\n\x07percent\x18\x02 \x01(\x01\x32P\n\x10HostUsageService\x12<\n\x06Sample\x12\x1a.heracles.v1.SampleRequest\x1a\x16.heracles.v1.HostUsageb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1bheracles/v1/hostusage.proto\x12\x0bheracles.v1\"\x0f\n\rSampleRequest\"\xa0\x01\n\tHostUsage\x12\x13\n\x0b\x63pu_percent\x18\x01 \x01(\x01\x12\'\n\tcpu_cores\x18\x02 \x03(\x0b\x32\x14.heracles.v1.CPUCore\x12\x16\n\x0emem_used_bytes\x18\x03 \x01(\x04\x12\x17\n\x0fmem_total_bytes\x18\x04 \x01(\x04\x12$\n\x04\x64isk\x18\x05 \x01(\x0b\x32\x16.heracles.v1.DiskUsage\")\n\x07\x43PUCore\x12\r\n\x05index\x18\x01 \x01(\x05\x12\x0f\n\x07percent\x18\x02 \x01(\x01\"L\n\tDiskUsage\x12\x13\n\x0btotal_bytes\x18\x01 \x01(\x04\x12\x12\n\nfree_bytes\x18\x02 \x01(\x04\x12\x16\n\x0emin_free_bytes\x18\x03 \x01(\x04\x32P\n\x10HostUsageService\x12<\n\x06Sample\x12\x1a.heracles.v1.SampleRequest\x1a\x16.heracles.v1.HostUsageb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,10 +33,12 @@ if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
   _globals['_SAMPLEREQUEST']._serialized_start=44
   _globals['_SAMPLEREQUEST']._serialized_end=59
-  _globals['_HOSTUSAGE']._serialized_start=61
-  _globals['_HOSTUSAGE']._serialized_end=183
-  _globals['_CPUCORE']._serialized_start=185
-  _globals['_CPUCORE']._serialized_end=226
-  _globals['_HOSTUSAGESERVICE']._serialized_start=228
-  _globals['_HOSTUSAGESERVICE']._serialized_end=308
+  _globals['_HOSTUSAGE']._serialized_start=62
+  _globals['_HOSTUSAGE']._serialized_end=222
+  _globals['_CPUCORE']._serialized_start=224
+  _globals['_CPUCORE']._serialized_end=265
+  _globals['_DISKUSAGE']._serialized_start=267
+  _globals['_DISKUSAGE']._serialized_end=343
+  _globals['_HOSTUSAGESERVICE']._serialized_start=345
+  _globals['_HOSTUSAGESERVICE']._serialized_end=425
 # @@protoc_insertion_point(module_scope)

@@ -114,10 +114,6 @@
               "label": "domain/github"
             },
             {
-              "file": "modules/backend/domain/hostprobe.md",
-              "label": "domain/hostprobe"
-            },
-            {
               "file": "modules/backend/domain/medium.md",
               "label": "domain/medium"
             },

@@ -81,7 +81,7 @@ func deployGooseOpenPLC(t *testing.T) gooseOpenPLCEnv {
 		t.Skipf("docker unavailable: %v", err)
 	}
 	t.Cleanup(func() { _ = cli.Close() })
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -296,7 +296,7 @@ func TestGooseSubscriberStopsUnderTraffic(t *testing.T) {
 	}
 	defer func() { _ = cli.Close() }()
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 

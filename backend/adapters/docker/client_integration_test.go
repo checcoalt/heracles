@@ -27,7 +27,7 @@ func TestDeployLifecycleIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	if err := c.Ping(ctx); err != nil {
+	if _, _, err := c.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon not reachable: %v", err)
 	}
 
@@ -108,7 +108,7 @@ func TestDeviceGroupAddIntegration(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	if err := c.Ping(ctx); err != nil {
+	if _, _, err := c.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon not reachable: %v", err)
 	}
 

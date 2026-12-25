@@ -20,8 +20,10 @@ brief; the approved mockup is layout C of the Docker Manager canvas.
 ## Behavior
 
 - Clean up prunes the chosen kinds one after the other; closing is refused while one runs, a
-  failed kind does not stop the others, and each kind's figures update when its prune ends.
-- Remove asks first; for a live container of a running scenario it warns that the run degrades and
+  failed kind does not stop the others, and the page lists the host again when the run ends. It keeps
+  the containers and networks of every scenario, stopped nodes included, and refuses the images while
+  a scenario is being deployed: that step fails with the reason and can be retried.
+- Remove asks first; for a node of a running scenario it warns that the scenario goes on without it and
   offers the scenario instead. On confirm the row shows "Removing" until the daemon answers; the
   outcome is a toast, and a failed removal keeps its row.
 - A resource that cannot be removed keeps Remove in its row menu, with the reason. It can still be
@@ -29,7 +31,9 @@ brief; the approved mockup is layout C of the Docker Manager canvas.
 - A failed first load says whether Docker or the backend is down, with Retry focused; a failed
   refresh keeps the data and shows a warning banner with the time of the last listing.
 
-## Planned API fields
+## Data
 
-`scenario_id` and `node` on containers, `scenario_id` on volumes and networks, `in_use` on
-networks. Until they exist the page reads the sample inventory.
+`ControlService`: `ListDockerResources`, `PruneDocker` and `RemoveDockerResource`. Sizes are the
+daemon's totals, so a layer that several images share counts once. A container or a network links to
+its scenario only when it belongs to this Heracles; any other one a Heracles made, by another
+instance on the same daemon or by a check of the host, says "Heracles". A network is in use while a live container is attached, as Docker counts it.

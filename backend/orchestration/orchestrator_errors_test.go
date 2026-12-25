@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -149,15 +150,6 @@ func TestListingsFailOnAnUnreadableScenariosRoot(t *testing.T) {
 	}
 	if _, _, err := o.DeleteObservedRuns(ctx, nil, time.Now()); err == nil {
 		t.Error("DeleteObservedRuns by age = nil error, want the listing failure")
-	}
-	checks, err := o.Health(ctx)
-	if err != nil {
-		t.Fatalf("Health = %v", err)
-	}
-	for _, c := range checks {
-		if c.ID == "scenarios" && c.OK {
-			t.Errorf("scenarios check = %+v, want it failed", c)
-		}
 	}
 }
 
@@ -323,66 +315,18 @@ func TestDownloadDeployLogReadsTheLatestLog(t *testing.T) {
 	}
 }
 
-// TestRemoveDockerResource checks each removal reaches the deployer with the
+// TestRemoveDockerResource checks a removal reaches the deployer with the
 // resource named, and returns the deployer's failure.
 func TestRemoveDockerResource(t *testing.T) {
-	boom := errors.New("boom")
-	tests := []struct {
-		name    string
-		dep     *recordingDeployer
-		remove  func(o *Orchestrator) error
-		removed func(d *recordingDeployer) []string
-		wantErr error
-	}{
-		{
-			name:    "a container is force-removed",
-			dep:     &recordingDeployer{},
-			remove:  func(o *Orchestrator) error { return o.RemoveDockerContainer(context.Background(), "c1") },
-			removed: func(d *recordingDeployer) []string { return d.removed },
-		},
-		{
-			name:    "a container removal failure is returned",
-			dep:     &recordingDeployer{removeErr: boom},
-			remove:  func(o *Orchestrator) error { return o.RemoveDockerContainer(context.Background(), "c1") },
-			removed: func(d *recordingDeployer) []string { return d.removed },
-			wantErr: boom,
-		},
-		{
-			name:    "an image is removed",
-			dep:     &recordingDeployer{},
-			remove:  func(o *Orchestrator) error { return o.RemoveDockerImage(context.Background(), "c1") },
-			removed: func(d *recordingDeployer) []string { return d.removedImages },
-		},
-		{
-			name:    "an image removal failure is returned",
-			dep:     &recordingDeployer{removeImageErr: boom},
-			remove:  func(o *Orchestrator) error { return o.RemoveDockerImage(context.Background(), "c1") },
-			removed: func(d *recordingDeployer) []string { return d.removedImages },
-			wantErr: boom,
-		},
-		{
-			name:    "a volume is removed",
-			dep:     &recordingDeployer{},
-			remove:  func(o *Orchestrator) error { return o.RemoveDockerVolume(context.Background(), "c1") },
-			removed: func(d *recordingDeployer) []string { return d.removedVolumes },
-		},
-		{
-			name:    "a network is removed",
-			dep:     &recordingDeployer{},
-			remove:  func(o *Orchestrator) error { return o.RemoveDockerNetwork(context.Background(), "c1") },
-			removed: func(d *recordingDeployer) []string { return d.removedNetworks },
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			o := newTestOrch(t, t.TempDir(), tt.dep, &recordingLinker{})
-			if err := tt.remove(o); !errors.Is(err, tt.wantErr) {
-				t.Fatalf("removal = %v, want %v", err, tt.wantErr)
-			}
-			if got := tt.removed(tt.dep); len(got) != 1 || got[0] != "c1" {
-				t.Fatalf("removed = %v, want [c1]", got)
-			}
-		})
+	for _, want := range []error{nil, errors.New("boom")} {
+		dep := &recordingDeployer{removeResourceErr: want}
+		o := newTestOrch(t, t.TempDir(), dep, &recordingLinker{})
+		if err := o.RemoveDockerResource(context.Background(), DockerVolumes, "data"); !errors.Is(err, want) {
+			t.Fatalf("RemoveDockerResource = %v, want %v", err, want)
+		}
+		if !slices.Equal(dep.removedResources, []string{"volumes data"}) {
+			t.Fatalf("removed = %v, want the volume named", dep.removedResources)
+		}
 	}
 }
 

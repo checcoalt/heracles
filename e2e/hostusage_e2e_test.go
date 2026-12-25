@@ -14,8 +14,8 @@ import (
 )
 
 // TestHostUsageSampleReportsPlausibleValues checks back-to-back Sample
-// calls each return CPU shares in [0, 100], per core too, and memory use
-// within the host's non-zero total.
+// calls each return CPU shares in [0, 100], per core too, and memory and
+// disk use within the host's non-zero totals.
 func TestHostUsageSampleReportsPlausibleValues(t *testing.T) {
 	srv := harness.Start(t)
 	for call := 1; call <= 3; call++ {
@@ -34,6 +34,9 @@ func TestHostUsageSampleReportsPlausibleValues(t *testing.T) {
 		}
 		if u.GetMemTotalBytes() == 0 || u.GetMemUsedBytes() > u.GetMemTotalBytes() {
 			t.Errorf("Sample %d: memory %d of %d bytes, want a non-zero total holding the used", call, u.GetMemUsedBytes(), u.GetMemTotalBytes())
+		}
+		if d := u.GetDisk(); d.GetTotalBytes() == 0 || d.GetFreeBytes() > d.GetTotalBytes() || d.GetMinFreeBytes() == 0 {
+			t.Errorf("Sample %d: disk = %+v, want a non-zero total holding the free space, and the threshold", call, d)
 		}
 	}
 }

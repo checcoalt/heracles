@@ -85,6 +85,10 @@ type Orchestrator struct {
 	// compiler compiles OpenPLC Editor projects, for checks and deploys alike.
 	compiler *deployment.OpenPLCCompiler
 
+	// buildsImages is read-locked by each build and each startup of a deploy,
+	// whose images have no container yet, and locked by a prune of the images.
+	buildsImages sync.RWMutex
+
 	// radioLinks addresses radio interfaces in node namespaces.
 	radioLinks wifi.Links
 
@@ -420,6 +424,8 @@ func (o *outcome) get() error {
 // ctx has ended is dropped.
 func (o *Orchestrator) runBuild(ctx context.Context, id, dir string, sc *schema.Scenario, stream chan<- events.Event, failure *outcome) {
 	defer close(stream)
+	o.buildsImages.RLock()
+	defer o.buildsImages.RUnlock()
 	send := func(e events.Event) {
 		e.Scenario = id
 		select {
@@ -738,6 +744,11 @@ func (o *Orchestrator) sessionConfig(ctx context.Context, id, dir, pkiDir string
 // that failed in dir, closes its run and frees every claim before the
 // registry admits a redeploy of id.
 func (o *Orchestrator) runUntilTeardown(runCtx context.Context, id, dir string, rs *registry.RunningScenario[*session.Session], snap *storage.Snapshot) {
+	o.buildsImages.RLock()
+	go func() {
+		<-rs.Session.StartupDone()
+		o.buildsImages.RUnlock()
+	}()
 	// The session publishes its own failure as an event
 	runErr := rs.Session.Run(runCtx)
 

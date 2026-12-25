@@ -1,6 +1,7 @@
 package hardware
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -383,8 +384,6 @@ func TestPrepareAccepts(t *testing.T) {
 		{name: "wired plan never asks the 802.11 driver", plan: wiredPlan(schema.HardwareModeMacvlan), radio: &fakeRadio{discoverErr: errors.New("no 802.11")}, apiAddress: "127.0.0.1:8080"},
 		{name: "radio the host does not route through", plan: radioPlan(), radio: labRadio(), apiAddress: "127.0.0.1:8080"},
 		{name: "radio carrying no interface yet", plan: radioPlan(), radio: &fakeRadio{discovered: []dot11.Radio{{Phy: "phy1"}}}, apiAddress: "127.0.0.1:8080"},
-		{name: "unset control plane address", plan: wiredPlan(schema.HardwareModeMacvlan), radio: &fakeRadio{}, apiAddress: ""},
-		{name: "malformed control plane address", plan: wiredPlan(schema.HardwareModeMacvlan), radio: &fakeRadio{}, apiAddress: "not-an-address"},
 		{name: "wildcard control plane address", plan: wiredPlan(schema.HardwareModeMacvlan), radio: &fakeRadio{}, apiAddress: "0.0.0.0:8080"},
 	}
 	for _, tc := range cases {
@@ -410,11 +409,14 @@ func TestPrepareRefuses(t *testing.T) {
 		plan    Plan
 		radio   *fakeRadio
 		wantErr string
+		// apiAddress is 10.0.0.5:8080 when empty.
+		apiAddress string
 	}{
 		{name: "port carrying a default route", host: func(h *fakeHost) { h.defaultRoutes = []string{"eth0", "enp3s0"} }, plan: wiredPlan(schema.HardwareModeMacvlan), radio: &fakeRadio{}, wantErr: "default route"},
-		{name: "port the control plane listens on", host: func(h *fakeHost) { h.apiIface = "enp3s0" }, plan: wiredPlan(schema.HardwareModeMacvlan), radio: &fakeRadio{}, wantErr: "control plane listens on"},
+		{name: "port the control plane listens on", host: func(h *fakeHost) { h.apiIface = "enp3s0" }, plan: wiredPlan(schema.HardwareModeMacvlan), radio: &fakeRadio{}, wantErr: "holds the control plane's address"},
 		{name: "port the host does not have", host: func(h *fakeHost) { h.ifaces["enp3s0"] = false }, plan: wiredPlan(schema.HardwareModeMacvlan), radio: &fakeRadio{}, wantErr: "does not have"},
 		{name: "unreadable routing table", host: func(h *fakeHost) { h.routeErr = errors.New("proc unavailable") }, plan: wiredPlan(schema.HardwareModeMacvlan), radio: &fakeRadio{}, wantErr: "default route: proc unavailable"},
+		{name: "control plane address without a port", apiAddress: "10.0.0.5", host: func(*fakeHost) {}, plan: wiredPlan(schema.HardwareModeMacvlan), radio: &fakeRadio{}, wantErr: "control plane's address"},
 		{name: "unresolvable control plane interface", host: func(h *fakeHost) { h.apiIfaceErr = errors.New("netlink unavailable") }, plan: wiredPlan(schema.HardwareModeMacvlan), radio: &fakeRadio{}, wantErr: "control plane's interface"},
 		{name: "unreadable port", host: func(h *fakeHost) { h.ifaceErr = errors.New("sysfs unavailable") }, plan: wiredPlan(schema.HardwareModeMacvlan), radio: &fakeRadio{}, wantErr: "check port"},
 		{name: "radio whose interface carries a default route", host: func(h *fakeHost) { h.defaultRoutes = []string{"wlp2s0"} }, plan: radioPlan(), radio: labRadio(), wantErr: "default route"},
@@ -426,7 +428,7 @@ func TestPrepareRefuses(t *testing.T) {
 			h := healthyHost()
 			tc.host(h)
 			p := &fakePort{}
-			m := NewManager(p, h, tc.radio, tc.plan, "10.0.0.5:8080")
+			m := NewManager(p, h, tc.radio, tc.plan, cmp.Or(tc.apiAddress, "10.0.0.5:8080"))
 			err := m.Prepare(t.Context())
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) || !strings.HasPrefix(err.Error(), "prepare hardware: ") {
 				t.Fatalf("Prepare error = %v, want a prepare error containing %q", err, tc.wantErr)

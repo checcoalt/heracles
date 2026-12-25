@@ -26,7 +26,7 @@ if _version_not_supported:
 
 
 class HostUsageServiceStub:
-    """HostUsageService reports host-wide CPU and memory usage.
+    """HostUsageService reports host-wide CPU, memory and disk usage.
     """
 
     def __init__(self, channel):
@@ -43,11 +43,11 @@ class HostUsageServiceStub:
 
 
 class HostUsageServiceServicer:
-    """HostUsageService reports host-wide CPU and memory usage.
+    """HostUsageService reports host-wide CPU, memory and disk usage.
     """
 
     def Sample(self, request, context):
-        """Sample takes one CPU and memory snapshot. It blocks for the configured
+        """Sample takes one snapshot. It blocks for the configured
         CPU sample window (host_usage.sample_window) between two /proc/stat
         reads; clients poll it.
         """
@@ -72,7 +72,7 @@ def add_HostUsageServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class HostUsageService:
-    """HostUsageService reports host-wide CPU and memory usage.
+    """HostUsageService reports host-wide CPU, memory and disk usage.
     """
 
     @staticmethod

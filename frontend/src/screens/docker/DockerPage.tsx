@@ -19,10 +19,9 @@ import {
 } from '../../components';
 import { formatBytes } from '../../format/bytes';
 import { BoxesIcon, DockerLogo, RefreshIcon, ScenariosIcon, SearchIcon, TrashIcon } from '../../icons';
-import { containerColumns, IMAGE_COLUMNS, networkColumns, volumeColumns } from './columns';
+import { containerColumns, IMAGE_COLUMNS, networkColumns, VOLUME_COLUMNS } from './columns';
 import { BulkRemoveDialog, CleanUpDialog, RemoveResourceDialog, type RemoveTarget } from './dialogs';
 import {
-  afterPrune,
   imageLabel,
   isDangling,
   isStopped,
@@ -30,6 +29,7 @@ import {
   matches,
   ownedBy,
   runsFor,
+  shortDigest,
   summarize,
   type Owner,
 } from './inventory';
@@ -150,7 +150,7 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
     [byId],
   );
 
-  /** Drops a removed resource from the inventory, as the next listing would. */
+  /** Drops a removed resource from the inventory, until the next listing brings the new totals. */
   const drop = (t: RemoveTarget) => {
     setInv((cur) => {
       if (!cur) return cur;
@@ -191,6 +191,7 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
         return next;
       });
     }
+    reload();
     const first = targets[0];
     if (!first) return;
     const { noun } = KIND_TEXT[first.kind];
@@ -268,7 +269,8 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
       rowId: (r: T) => string;
       rowName: (r: T) => string;
       text: (r: T) => readonly (string | undefined)[];
-      isHeracles: (r: T) => boolean;
+      /** Whether a Heracles made it; left out for a kind that records no maker. */
+      isHeracles?: (r: T) => boolean;
       state: (r: T, value: string) => boolean;
       /** The row as a removal target, with why it cannot be removed when it cannot. */
       target: (r: T) => RemoveTarget;
@@ -283,7 +285,7 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
     const shown = rows.filter(
       (r) =>
         matches(q, ...opts.text(r)) &&
-        ownedBy(cur.owner, opts.isHeracles(r)) &&
+        (!opts.isHeracles || ownedBy(cur.owner, opts.isHeracles(r))) &&
         (cur.state === '' || opts.state(r, cur.state)),
     );
     const sf = STATE_FILTER[kind];
@@ -311,14 +313,16 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
           searchPlaceholder={kind === 'containers' ? 'Name, image, id or scenario' : 'Name or id'}
           filters={
             <>
-              <Select
-                label="Owner"
-                options={OWNERS}
-                value={cur.owner}
-                onChange={(e) => {
-                  setF(kind, { owner: e.target.value as Owner });
-                }}
-              />
+              {opts.isHeracles && (
+                <Select
+                  label="Owner"
+                  options={OWNERS}
+                  value={cur.owner}
+                  onChange={(e) => {
+                    setF(kind, { owner: e.target.value as Owner });
+                  }}
+                />
+              )}
               <Select
                 label={sf.label}
                 options={sf.options}
@@ -415,7 +419,6 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
     images: [],
     volumes: [],
     networks: [],
-    buildCache: { records: 0, sizeBytes: 0, reclaimableBytes: 0 },
   };
 
   const containers = panel<HostContainer>('containers', data.containers, containerColumns(scenario), {
@@ -449,7 +452,7 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
   const images = panel<HostImage>('images', data.images, IMAGE_COLUMNS, {
     rowId: (i) => i.id,
     rowName: imageLabel,
-    text: (i) => [imageLabel(i), i.id],
+    text: (i) => [...i.tags, i.id],
     isHeracles: (i) => i.isHeracles,
     state: (i, v) => (v === 'used' ? i.inUse : v === 'dangling' ? isDangling(i) : !i.inUse),
     sort: 'size',
@@ -470,7 +473,7 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
               icon: SearchIcon,
               description: 'Opens the Containers tab, searched for this image',
               onSelect: () => {
-                setF('containers', { ...NO_FILTERS, search: imageLabel(i) });
+                setF('containers', { ...NO_FILTERS, search: i.tags[0] ?? shortDigest(i.id) });
                 setTab('containers');
               },
             },
@@ -478,18 +481,16 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
         : [],
   });
 
-  const volumes = panel<HostVolume>('volumes', data.volumes, volumeColumns(scenario), {
+  const volumes = panel<HostVolume>('volumes', data.volumes, VOLUME_COLUMNS, {
     rowId: (v) => v.name,
     rowName: (v) => v.name,
-    text: (v) => [v.name, v.driver, scenario(v.scenarioId)?.name],
-    isHeracles: (v) => v.isHeracles,
+    text: (v) => [v.name, v.driver],
     state: (v, val) => (val === 'used' ? v.inUse : !v.inUse),
     sort: 'size',
     target: (v) => ({
       kind: 'volumes',
       id: v.name,
       label: v.name,
-      isHeracles: v.isHeracles,
       sizeBytes: v.sizeBytes,
       ...(v.inUse ? { blocked: 'A container uses this volume. Remove that container first.' } : {}),
     }),
@@ -507,8 +508,10 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
       const blocked = n.builtin
         ? "Docker's own network; it cannot be removed."
         : n.inUse
-          ? 'A container is attached to this network. Remove that container first.'
-          : undefined;
+          ? 'A live container is attached to this network. Stop that container first.'
+          : n.scenarioId !== undefined && running.has(n.scenarioId)
+            ? `${scenario(n.scenarioId)?.name ?? n.scenarioId} is running, and its stopped nodes need this network to start again.`
+            : undefined;
       return {
         kind: 'networks',
         id: n.id,
@@ -637,9 +640,7 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
           summary={summary}
           initial={cleanUp}
           prune={prune}
-          onPruned={(kind) => {
-            setInv((cur) => (cur ? afterPrune(cur, kind) : cur));
-          }}
+          onPruned={reload}
         />
       )}
       {bulk && (

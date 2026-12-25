@@ -4,92 +4,78 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 )
 
-// fakeProber is a scripted hostprobe.Prober that records the window it got
-// and fails with ctx.Err() once the context is done.
-type fakeProber struct {
-	usage     Usage
-	err       error
-	gotWindow time.Duration
+// fakeProbe is a scripted Probe; it records the window and the path it got.
+type fakeProbe struct {
+	cores                   map[int]float64
+	cpuErr, memErr, diskErr error
+	gotWindow               time.Duration
+	gotPath                 string
 }
 
-// Usage records sampleWindow and returns the scripted snapshot or error.
-func (f *fakeProber) Usage(ctx context.Context, sampleWindow time.Duration) (Usage, error) {
-	f.gotWindow = sampleWindow
-	if err := ctx.Err(); err != nil {
-		return Usage{}, err
-	}
-	return f.usage, f.err
+// CPU returns 42.5 percent over the scripted cores, or an error.
+func (f *fakeProbe) CPU(ctx context.Context, window time.Duration) (float64, map[int]float64, error) {
+	f.gotWindow = window
+	return 42.5, f.cores, errors.Join(ctx.Err(), f.cpuErr)
 }
 
-// TestSampleReturnsProbeSnapshot checks Sample passes the configured window to
-// the probe and returns its snapshot unchanged, with and without cores.
-func TestSampleReturnsProbeSnapshot(t *testing.T) {
-	tests := []struct {
-		name  string
-		usage Usage
-	}{
-		{"every field and core", Usage{
-			CPUPercent:    42.5,
-			CPUCores:      []CPUCore{{Index: 0, Percent: 10}, {Index: 1, Percent: 90}},
-			MemUsedBytes:  1024,
-			MemTotalBytes: 4096,
-		}},
-		{"no cores", Usage{MemTotalBytes: 100}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			fake := &fakeProber{usage: tc.usage}
-			svc := New(Config{SampleWindow: 250 * time.Millisecond}, fake)
+// Memory returns 1024 of 4096 bytes, or memErr.
+func (f *fakeProbe) Memory(context.Context) (used, total uint64, err error) {
+	return 1024, 4096, f.memErr
+}
 
-			got, err := svc.Sample(context.Background())
-			if err != nil {
-				t.Fatalf("Sample: %v", err)
-			}
-			if fake.gotWindow != 250*time.Millisecond {
-				t.Errorf("probe window = %s, want 250ms", fake.gotWindow)
-			}
-			if !reflect.DeepEqual(got, tc.usage) {
-				t.Errorf("Sample() = %+v, want %+v", got, tc.usage)
-			}
-		})
+// DiskUsage returns 30 free of 100 bytes, or diskErr.
+func (f *fakeProbe) DiskUsage(_ context.Context, path string) (total, free uint64, err error) {
+	f.gotPath = path
+	return 100, 30, f.diskErr
+}
+
+// testConfig is the configuration of every test.
+var testConfig = Config{SampleWindow: 250 * time.Millisecond, ScenariosDir: "/srv/scenarios", MinFreeBytes: 20}
+
+// TestSample checks a snapshot joins the three probes, its cores in number
+// order with their gaps, and leaves out only a disk that cannot be read.
+func TestSample(t *testing.T) {
+	want := Usage{
+		CPUPercent: 42.5, CPUCores: []CPUCore{{Index: 0, Percent: 10}, {Index: 2, Percent: 90}, {Index: 10, Percent: 5}},
+		MemUsedBytes: 1024, MemTotalBytes: 4096, Disk: &Disk{Total: 100, Free: 30, MinFree: 20},
+	}
+	probe := &fakeProbe{cores: map[int]float64{10: 5, 0: 10, 2: 90}}
+	got, err := New(testConfig, probe).Sample(t.Context())
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Sample = %+v, %v; want %+v", got, err, want)
+	}
+	if probe.gotWindow != testConfig.SampleWindow || probe.gotPath != testConfig.ScenariosDir {
+		t.Fatalf("probed %s over %s, want the configured ones", probe.gotPath, probe.gotWindow)
+	}
+
+	probe.diskErr, want.Disk = errors.New("statfs failed"), nil
+	if got, err := New(testConfig, probe).Sample(t.Context()); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Sample without a disk = %+v, %v; want %+v", got, err, want)
 	}
 }
 
-// TestSampleFailures checks a probe failure, including one caused by a
-// cancelled ctx, comes back wrapped with a zero snapshot.
+// TestSampleFailures checks a CPU or memory failure and a cancelled ctx come
+// back wrapped, with a zero snapshot.
 func TestSampleFailures(t *testing.T) {
 	boom := errors.New("boom")
-	cancelled, cancel := context.WithCancel(context.Background())
+	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	tests := []struct {
-		name string
-		ctx  context.Context
-		err  error
-		want error
+	for _, tc := range []struct {
+		name  string
+		ctx   context.Context
+		probe fakeProbe
+		want  error
 	}{
-		{"probe error", context.Background(), boom, boom},
-		{"cancelled ctx", cancelled, nil, context.Canceled},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			fake := &fakeProber{usage: Usage{CPUPercent: 7}, err: tc.err}
-			svc := New(Config{SampleWindow: time.Second}, fake)
-
-			got, err := svc.Sample(tc.ctx)
-			if !errors.Is(err, tc.want) {
-				t.Fatalf("Sample() error = %v, want it to wrap %v", err, tc.want)
-			}
-			if !strings.HasPrefix(err.Error(), "sample host usage: ") {
-				t.Errorf("error = %q, want the prefix %q", err, "sample host usage: ")
-			}
-			if !reflect.DeepEqual(got, Usage{}) {
-				t.Errorf("Sample() = %+v on failure, want the zero snapshot", got)
-			}
-		})
+		{"cpu", t.Context(), fakeProbe{cpuErr: boom}, boom},
+		{"memory", t.Context(), fakeProbe{memErr: boom}, boom},
+		{"cancelled", cancelled, fakeProbe{}, context.Canceled},
+	} {
+		if got, err := New(testConfig, &tc.probe).Sample(tc.ctx); !errors.Is(err, tc.want) || !reflect.DeepEqual(got, Usage{}) {
+			t.Errorf("%s: Sample = %+v, %v; want the zero snapshot and %v", tc.name, got, err, tc.want)
+		}
 	}
 }

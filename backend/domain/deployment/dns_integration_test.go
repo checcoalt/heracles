@@ -36,7 +36,7 @@ func TestDNSNodeServesItsZone(t *testing.T) {
 	defer func() { _ = cli.Close() }()
 
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 

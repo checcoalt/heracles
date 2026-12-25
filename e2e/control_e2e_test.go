@@ -124,24 +124,6 @@ func TestControlMetricsReportsRunningNode(t *testing.T) {
 	}
 }
 
-// TestControlHealthReportsOK checks Health reports every check ok on a host
-// that passed the startup preflight.
-func TestControlHealthReportsOK(t *testing.T) {
-	srv := harness.Start(t)
-	resp, err := srv.Control.Health(context.Background(), connect.NewRequest(&heraclesv1.HealthRequest{}))
-	if err != nil {
-		t.Fatalf("Health: %v", err)
-	}
-	if len(resp.Msg.GetChecks()) == 0 {
-		t.Fatal("Health reported no checks")
-	}
-	for _, c := range resp.Msg.GetChecks() {
-		if !c.GetOk() {
-			t.Errorf("Health check %q not ok: %s", c.GetId(), c.GetDetail())
-		}
-	}
-}
-
 // TestControlNotRunningScenarioIsNotFound checks the operations that need a
 // running scenario answer NotFound for one never deployed.
 func TestControlNotRunningScenarioIsNotFound(t *testing.T) {

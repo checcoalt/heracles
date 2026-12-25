@@ -45,19 +45,13 @@ const (
 	// DiagnosticsServiceRunAllProcedure is the fully-qualified name of the DiagnosticsService's RunAll
 	// RPC.
 	DiagnosticsServiceRunAllProcedure = "/heracles.v1.DiagnosticsService/RunAll"
-	// DiagnosticsServiceRunCheckProcedure is the fully-qualified name of the DiagnosticsService's
-	// RunCheck RPC.
-	DiagnosticsServiceRunCheckProcedure = "/heracles.v1.DiagnosticsService/RunCheck"
 )
 
 // DiagnosticsServiceClient is a client for the heracles.v1.DiagnosticsService service.
 type DiagnosticsServiceClient interface {
-	// RunAll runs every registered check and returns their results in a stable,
-	// UI-friendly order.
+	// RunAll runs every registered check and returns their results in a stable
+	// order.
 	RunAll(context.Context, *connect.Request[v1.RunAllRequest]) (*connect.Response[v1.DiagnosticsReport], error)
-	// RunCheck re-runs a single check by id, for a per-row refresh. It fails with
-	// NotFound when no check carries that id.
-	RunCheck(context.Context, *connect.Request[v1.RunCheckRequest]) (*connect.Response[v1.CheckResult], error)
 }
 
 // NewDiagnosticsServiceClient constructs a client for the heracles.v1.DiagnosticsService service.
@@ -77,19 +71,12 @@ func NewDiagnosticsServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(diagnosticsServiceMethods.ByName("RunAll")),
 			connect.WithClientOptions(opts...),
 		),
-		runCheck: connect.NewClient[v1.RunCheckRequest, v1.CheckResult](
-			httpClient,
-			baseURL+DiagnosticsServiceRunCheckProcedure,
-			connect.WithSchema(diagnosticsServiceMethods.ByName("RunCheck")),
-			connect.WithClientOptions(opts...),
-		),
 	}
 }
 
 // diagnosticsServiceClient implements DiagnosticsServiceClient.
 type diagnosticsServiceClient struct {
-	runAll   *connect.Client[v1.RunAllRequest, v1.DiagnosticsReport]
-	runCheck *connect.Client[v1.RunCheckRequest, v1.CheckResult]
+	runAll *connect.Client[v1.RunAllRequest, v1.DiagnosticsReport]
 }
 
 // RunAll calls heracles.v1.DiagnosticsService.RunAll.
@@ -97,19 +84,11 @@ func (c *diagnosticsServiceClient) RunAll(ctx context.Context, req *connect.Requ
 	return c.runAll.CallUnary(ctx, req)
 }
 
-// RunCheck calls heracles.v1.DiagnosticsService.RunCheck.
-func (c *diagnosticsServiceClient) RunCheck(ctx context.Context, req *connect.Request[v1.RunCheckRequest]) (*connect.Response[v1.CheckResult], error) {
-	return c.runCheck.CallUnary(ctx, req)
-}
-
 // DiagnosticsServiceHandler is an implementation of the heracles.v1.DiagnosticsService service.
 type DiagnosticsServiceHandler interface {
-	// RunAll runs every registered check and returns their results in a stable,
-	// UI-friendly order.
+	// RunAll runs every registered check and returns their results in a stable
+	// order.
 	RunAll(context.Context, *connect.Request[v1.RunAllRequest]) (*connect.Response[v1.DiagnosticsReport], error)
-	// RunCheck re-runs a single check by id, for a per-row refresh. It fails with
-	// NotFound when no check carries that id.
-	RunCheck(context.Context, *connect.Request[v1.RunCheckRequest]) (*connect.Response[v1.CheckResult], error)
 }
 
 // NewDiagnosticsServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -125,18 +104,10 @@ func NewDiagnosticsServiceHandler(svc DiagnosticsServiceHandler, opts ...connect
 		connect.WithSchema(diagnosticsServiceMethods.ByName("RunAll")),
 		connect.WithHandlerOptions(opts...),
 	)
-	diagnosticsServiceRunCheckHandler := connect.NewUnaryHandler(
-		DiagnosticsServiceRunCheckProcedure,
-		svc.RunCheck,
-		connect.WithSchema(diagnosticsServiceMethods.ByName("RunCheck")),
-		connect.WithHandlerOptions(opts...),
-	)
 	return "/heracles.v1.DiagnosticsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DiagnosticsServiceRunAllProcedure:
 			diagnosticsServiceRunAllHandler.ServeHTTP(w, r)
-		case DiagnosticsServiceRunCheckProcedure:
-			diagnosticsServiceRunCheckHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -148,8 +119,4 @@ type UnimplementedDiagnosticsServiceHandler struct{}
 
 func (UnimplementedDiagnosticsServiceHandler) RunAll(context.Context, *connect.Request[v1.RunAllRequest]) (*connect.Response[v1.DiagnosticsReport], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.DiagnosticsService.RunAll is not implemented"))
-}
-
-func (UnimplementedDiagnosticsServiceHandler) RunCheck(context.Context, *connect.Request[v1.RunCheckRequest]) (*connect.Response[v1.CheckResult], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.DiagnosticsService.RunCheck is not implemented"))
 }

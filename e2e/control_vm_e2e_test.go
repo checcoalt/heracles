@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -58,8 +59,8 @@ const (
 )
 
 // deployVMScenario deploys vmScenario: vmNode booting a blank qcow2 disk,
-// linked to a plain node. The guest runs under KVM when the host has it,
-// emulated otherwise; the test skips only without qemu-img to create the
+// linked to a plain node. The guest runs under KVM when the diagnostics found
+// the device, emulated otherwise; the test skips only without qemu-img to create the
 // disk.
 func deployVMScenario(t *testing.T, srv *harness.Server) {
 	t.Helper()
@@ -86,13 +87,16 @@ func deployVMScenario(t *testing.T, srv *harness.Server) {
 	t.Cleanup(func() {
 		_, _ = srv.Management.DeleteVMImage(context.Background(), connect.NewRequest(&heraclesv1.DeleteVMImageRequest{Name: diskName}))
 	})
-	images, err := srv.Management.ListVMImages(ctx, connect.NewRequest(&heraclesv1.ListVMImagesRequest{}))
+	// KVM only where the check found the device: it cannot say before the image is built
+	report, err := srv.Diagnostics.RunAll(ctx, connect.NewRequest(&heraclesv1.RunAllRequest{}))
 	if err != nil {
-		t.Fatalf("ListVMImages: %v", err)
+		t.Fatalf("RunAll: %v", err)
 	}
-	accel := heraclesv1.VmAccel_VM_ACCEL_KVM
-	if !images.Msg.GetKvmUsable() {
-		accel = heraclesv1.VmAccel_VM_ACCEL_EMULATED
+	accel := heraclesv1.VmAccel_VM_ACCEL_EMULATED
+	if slices.ContainsFunc(report.Msg.GetChecks(), func(c *heraclesv1.CheckResult) bool {
+		return c.GetId() == "kvm" && c.GetStatus() == heraclesv1.CheckStatus_CHECK_STATUS_OK
+	}) {
+		accel = heraclesv1.VmAccel_VM_ACCEL_KVM
 	}
 
 	// The library ships no vm type: the node comes from a custom one

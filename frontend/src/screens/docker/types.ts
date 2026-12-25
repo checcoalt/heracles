@@ -13,18 +13,20 @@ export interface HostContainer {
   /** Docker's own words: "Up 2 hours", "Exited (137) 3 days ago". */
   status: string;
   createdAt: string;
+  /** A Heracles made it: this one, or another that shares the daemon. */
   isHeracles: boolean;
   /** What the container wrote over its image, in bytes. */
   sizeBytes: number;
-  /** The scenario and node it runs for, from its Heracles labels (planned API fields). */
+  /** The scenario of this Heracles, and its node, that it runs for. */
   scenarioId?: string;
   node?: string;
 }
 
 export interface HostImage {
   id: string;
-  repository: string;
-  tag: string;
+  /** Its `repository:tag` references; empty when untagged. */
+  tags: readonly string[];
+  /** The layers it shares with other images included. */
   sizeBytes: number;
   createdAt: string;
   isHeracles: boolean;
@@ -37,9 +39,8 @@ export interface HostVolume {
   driver: string;
   /** -1 when the driver does not report it. */
   sizeBytes: number;
+  /** A container, running or stopped, mounts it. */
   inUse: boolean;
-  isHeracles: boolean;
-  scenarioId?: string;
 }
 
 export interface HostNetwork {
@@ -48,15 +49,18 @@ export interface HostNetwork {
   driver: string;
   /** bridge, host and none: never pruned or removed. */
   builtin: boolean;
+  /** A Heracles made it: this one, or another that shares the daemon. */
   isHeracles: boolean;
-  /** A container is attached (planned API field). */
+  /** A live container is attached; a stopped one does not hold its network. */
   inUse: boolean;
+  /** The scenario of this Heracles it belongs to. */
   scenarioId?: string;
 }
 
-export interface BuildCache {
-  records: number;
+/** The disk space one kind takes, as the daemon measures it: a shared layer counts once. */
+export interface DiskSpace {
   sizeBytes: number;
+  /** What its prune would free. */
   reclaimableBytes: number;
 }
 
@@ -66,7 +70,11 @@ export interface DockerInventory {
   images: readonly HostImage[];
   volumes: readonly HostVolume[];
   networks: readonly HostNetwork[];
-  buildCache: BuildCache;
+  buildCacheRecords: number;
+  containerSpace: DiskSpace;
+  imageSpace: DiskSpace;
+  volumeSpace: DiskSpace;
+  buildCacheSpace: DiskSpace;
 }
 
 /** The scenarios the page joins to Heracles' resources, for their name and whether they run. */

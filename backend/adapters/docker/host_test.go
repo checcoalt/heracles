@@ -1,67 +1,109 @@
 package docker
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"testing"
 
-// TestParseRepoTag checks the repository/tag split: untagged, a plain
-// reference, and a port-qualified private registry host whose own colon must
-// not be mistaken for the tag separator.
-func TestParseRepoTag(t *testing.T) {
-	cases := map[string][2]string{
-		"myimage":                     {"myimage", ""},
-		"myimage:latest":              {"myimage", "latest"},
-		"localhost:5000/myimage":      {"localhost:5000/myimage", ""},
-		"localhost:5000/myimage:v1":   {"localhost:5000/myimage", "v1"},
-		"registry.example.com/a/b:v2": {"registry.example.com/a/b", "v2"},
-	}
-	for ref, want := range cases {
-		repo, tag := parseRepoTag(ref)
-		if repo != want[0] || tag != want[1] {
-			t.Errorf("parseRepoTag(%q) = (%q, %q), want (%q, %q)", ref, repo, tag, want[0], want[1])
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
+)
+
+// TestHostContainerName checks the shown name is the first one without its
+// slash, and empty for a container that has none.
+func TestHostContainerName(t *testing.T) {
+	for want, names := range map[string][]string{"one": {"/one", "/two"}, "": nil} {
+		if got := hostContainer(container.Summary{ID: "abc", Names: names}).Name; got != want {
+			t.Errorf("name of %v = %q, want %q", names, got, want)
 		}
 	}
 }
 
-// TestContainerName checks the display name falls back to a short id, and that
-// an id shorter than the short form is not sliced out of range.
-func TestContainerName(t *testing.T) {
-	cases := map[string]struct {
-		id    string
-		names []string
-		want  string
-	}{
-		"named":             {"abc123", []string{"/heracles-plant-plc1"}, "heracles-plant-plc1"},
-		"first name wins":   {"abc123", []string{"/one", "/two"}, "one"},
-		"unnamed long id":   {"0123456789abcdef0123", nil, "0123456789ab"},
-		"unnamed short id":  {"abc", nil, "abc"},
-		"unnamed exact len": {"0123456789ab", nil, "0123456789ab"},
-		"empty id":          {"", nil, ""},
+// TestRemoveResource checks each kind reaches its own daemon call, one
+// already gone counts as removed for every kind, a failure is returned, and
+// the build cache and an unknown kind never reach the daemon.
+func TestRemoveResource(t *testing.T) {
+	ctx := context.Background()
+	for kind, call := range map[ResourceKind]string{
+		KindContainers: "remove:x",
+		KindImages:     "inspect-image image-remove",
+		KindVolumes:    "volume-remove",
+		KindNetworks:   "remove-network",
+	} {
+		for _, tc := range []struct {
+			name           string
+			answer, wanted error
+		}{{"removed", nil, nil}, {"gone", cerrdefs.ErrNotFound, nil}, {"refused", cerrdefs.ErrConflict, cerrdefs.ErrConflict}} {
+			t.Run(string(kind)+" "+tc.name, func(t *testing.T) {
+				answer := func(string) error { return tc.answer }
+				f := &fakeAPI{fail: tc.answer, containerRemove: answer, networkRemove: answer, imageInspect: func(string) error { return nil }}
+				if err := newFakeClient(f).RemoveResource(ctx, kind, "x"); !errors.Is(err, tc.wanted) || f.called() != call {
+					t.Fatalf("RemoveResource = %v, calls %q; want %v, %q", err, f.called(), tc.wanted, call)
+				}
+			})
+		}
 	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			if got := containerName(tc.id, tc.names); got != tc.want {
-				t.Fatalf("containerName(%q, %v) = %q, want %q", tc.id, tc.names, got, tc.want)
+	for _, kind := range []ResourceKind{KindBuildCache, "everything"} {
+		f := &fakeAPI{}
+		if err := newFakeClient(f).RemoveResource(ctx, kind, "x"); err == nil || f.called() != "" {
+			t.Errorf("RemoveResource(%s) = %v, calls %q; want it refused here", kind, err, f.called())
+		}
+	}
+}
+
+// TestRemoveImageForce checks force is given only to detach the tags of an
+// image no container uses, running or stopped, and that the untagged parents
+// always go too.
+func TestRemoveImageForce(t *testing.T) {
+	cases := []struct {
+		name  string
+		tags  []string
+		users []container.Summary
+		want  bool
+	}{
+		{"untagged", nil, nil, false},
+		{"one tag", []string{"a:1"}, []container.Summary{{ImageID: "sha256:i1"}}, false},
+		{"two tags, unused", []string{"a:1", "b:1"}, []container.Summary{{ImageID: "sha256:other"}}, true},
+		{"two tags, a stopped container", []string{"a:1", "b:1"}, []container.Summary{{ImageID: "sha256:i1", State: "exited"}}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeAPI{
+				imageInspect: func(string) error { return nil }, imageTags: tc.tags,
+				containerList: func(opts client.ContainerListOptions) ([]container.Summary, error) {
+					if !opts.All {
+						t.Error("only the running containers were asked for")
+					}
+					return tc.users, nil
+				},
+			}
+			if err := newFakeClient(f).RemoveResource(context.Background(), KindImages, "i1"); err != nil {
+				t.Fatalf("RemoveResource = %v", err)
+			}
+			if want := (client.ImageRemoveOptions{Force: tc.want, PruneChildren: true}); f.imageRemoved.Force != want.Force || !f.imageRemoved.PruneChildren {
+				t.Fatalf("ImageRemove options = %+v, want %+v", f.imageRemoved, want)
 			}
 		})
 	}
 }
 
-// TestDisplayRepoTag checks the shown repository and tag, "<none>" for each
-// missing part.
-func TestDisplayRepoTag(t *testing.T) {
-	cases := map[string]struct {
-		tags      []string
-		repo, tag string
-	}{
-		"untagged":  {nil, "<none>", "<none>"},
-		"tagged":    {[]string{"heracles/frr:latest", "other:x"}, "heracles/frr", "latest"},
-		"no tag":    {[]string{"myimage"}, "myimage", "<none>"},
-		"empty ref": {[]string{""}, "<none>", "<none>"},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			repo, tag := displayRepoTag(tc.tags)
-			if repo != tc.repo || tag != tc.tag {
-				t.Fatalf("displayRepoTag(%v) = (%q, %q), want (%q, %q)", tc.tags, repo, tag, tc.repo, tc.tag)
+// TestRemoveImageUnreadable checks an image gone before its inspect counts
+// as removed, and that a failed inspect or container list removes nothing.
+func TestRemoveImageUnreadable(t *testing.T) {
+	noList := func(client.ContainerListOptions) ([]container.Summary, error) { return nil, errDaemon }
+	for _, tc := range []struct {
+		name    string
+		inspect error
+		want    error
+	}{{"gone", cerrdefs.ErrNotFound, nil}, {"inspect fails", errDaemon, errDaemon}, {"list fails", nil, errDaemon}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeAPI{imageInspect: func(string) error { return tc.inspect }, imageTags: []string{"a:1", "b:1"}, containerList: noList}
+			if err := newFakeClient(f).RemoveResource(context.Background(), KindImages, "i1"); !errors.Is(err, tc.want) {
+				t.Fatalf("RemoveResource = %v, want %v", err, tc.want)
+			}
+			if f.imageRemoved.PruneChildren {
+				t.Fatal("the image was removed")
 			}
 		})
 	}

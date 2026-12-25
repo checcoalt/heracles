@@ -36,7 +36,6 @@ type Layout struct {
 
 // Deployer is the container lifecycle the manager and its callers drive.
 type Deployer interface {
-	Ping(ctx context.Context) error
 	Build(ctx context.Context, spec docker.BuildSpec) error
 	// EnsureImage makes a registry image available locally, pulling it when
 	// missing, or every time when always is set.
@@ -72,29 +71,29 @@ type Deployer interface {
 	// EOF on stdin when the session closes.
 	OpenBridge(ctx context.Context, id, user string, argv []string) (docker.ShellSession, error)
 	HostInventory(ctx context.Context) (docker.HostInventory, error)
-	RemoveImage(ctx context.Context, id string, force bool) error
-	RemoveVolume(ctx context.Context, name string) error
-	// Prune removes the host's unused resources of kind (a docker.ResourceKind).
-	Prune(ctx context.Context, kind string) (docker.PruneResult, error)
+	// RemoveResource removes one of the host's resources by id, whoever made it.
+	RemoveResource(ctx context.Context, kind docker.ResourceKind, id string) error
+	// Prune removes the host's unused resources of kind.
+	Prune(ctx context.Context, kind docker.ResourceKind) (docker.PruneResult, error)
 }
 
-// The host's Docker resources and what a prune reclaimed, as the daemon
-// reports them.
+// The host's Docker resources, as orchestration names them.
 type (
 	// HostInventory is docker.HostInventory.
 	HostInventory = docker.HostInventory
-	// HostContainer is docker.HostContainerInfo.
-	HostContainer = docker.HostContainerInfo
-	// HostImage is docker.HostImageInfo.
-	HostImage = docker.HostImageInfo
-	// HostVolume is docker.HostVolumeInfo.
-	HostVolume = docker.HostVolumeInfo
-	// HostNetwork is docker.HostNetworkInfo.
-	HostNetwork = docker.HostNetworkInfo
-	// BuildCache is docker.BuildCacheInfo.
-	BuildCache = docker.BuildCacheInfo
 	// PruneResult is docker.PruneResult.
 	PruneResult = docker.PruneResult
+	// ResourceKind is docker.ResourceKind.
+	ResourceKind = docker.ResourceKind
+)
+
+// The kinds of host resource, as docker names them.
+const (
+	KindContainers = docker.KindContainers
+	KindImages     = docker.KindImages
+	KindBuildCache = docker.KindBuildCache
+	KindVolumes    = docker.KindVolumes
+	KindNetworks   = docker.KindNetworks
 )
 
 // DaemonUnreachable reports whether err, returned by a Deployer, means the
@@ -102,6 +101,12 @@ type (
 // rather than a request it answered with an error.
 func DaemonUnreachable(err error) bool {
 	return docker.DaemonUnreachable(err)
+}
+
+// DaemonRefused reports whether err, returned by a Deployer, is the Docker
+// daemon refusing a request in the resource's present state (docker.Refused).
+func DaemonRefused(err error) bool {
+	return docker.Refused(err)
 }
 
 // container is one started node: its name and its container id, empty when

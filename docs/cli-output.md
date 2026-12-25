@@ -160,12 +160,12 @@ An error is printed once. A stage's error is its `[FAIL]` line; any other error 
 | Configuration file | `Preparing configuration` | `startup.go` |
 | Configuration | `Loading configuration` | `startup.go` |
 | Host adapters | `Wiring host adapters` (with the nftables probe) | `main.go` |
-| Environment | `Verifying environment`, one `printCheckResult` line per diagnostics check | `preflight.go` |
+| Environment | `Verifying environment`, one `printCheckResult` per diagnostics check | `preflight.go` |
 | Control plane | `Starting control plane` | `main.go` |
 
 After the last stage, `printGitHubIntegration` (`github.go`) prints one `printCheckResult` line: `[INFO]` disabled, `[WARN]` requested but refused, `[OK]` enabled.
 
-`printCheckResult` prints `label - detail` under the tag of the result's status:
+`printCheckResult` prints `label - detail` under the tag of the result's status, then the remedy, when there is one, on continuation lines: a failed check stops the startup, so the terminal is where its remedy is read.
 
 | `diagnostics.Status` | Tag |
 | :--- | :--- |
@@ -174,7 +174,7 @@ After the last stage, `printGitHubIntegration` (`github.go`) prints one `printCh
 | `StatusError` | `[FAIL]` |
 | `StatusInfo`, or an unknown status | `[INFO]` |
 
-`diagnostics.Status` has no skip state, so the Go side never prints `[SKIP]`. `verifyEnvironment` fails startup only when a check of `GroupCore` reports `StatusError`; a warning outside the core group only gates the node kinds that need it.
+`diagnostics.Status` has no skip state, so the Go side never prints `[SKIP]`. `verifyEnvironment` fails startup when a check reports `StatusError`, which means that no scenario could be deployed; a warning leaves the startup going.
 
 A startup that looks like this, without color:
 
@@ -182,8 +182,9 @@ A startup that looks like this, without color:
   > Loading configuration
   [OK]   Configuration loaded from /home/user/.heracles/config.toml
   > Verifying environment
-  [OK]   Docker daemon - reachable
-  [WARN] Wireless binaries - hostapd not found
+  [OK]   Docker daemon - Docker 29.1.3, daemon reachable
+  [WARN] Wireless stack - missing programs: hostapd
+         On Debian or Ubuntu: sudo apt-get install iw hostapd wpasupplicant kmod
   [OK]   Environment verification passed
 ```
 

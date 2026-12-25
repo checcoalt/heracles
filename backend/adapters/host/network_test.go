@@ -1,7 +1,6 @@
 package host
 
 import (
-	"context"
 	"errors"
 	"net"
 	"os"
@@ -13,7 +12,7 @@ import (
 )
 
 // TestSysfsEntryExists reports presence, absence, a refused name and a stat
-// failure, for both the interface and the radio lookups.
+// failure, through the interface lookup.
 func TestSysfsEntryExists(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "eth0"), 0o750); err != nil {
@@ -35,11 +34,9 @@ func TestSysfsEntryExists(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			p := New()
-			p.paths.netDir, p.paths.radioDir = tc.dir, tc.dir
-			for lookup, fn := range map[string]func(context.Context, string) (bool, error){"InterfaceExists": p.InterfaceExists, "RadioExists": p.RadioExists} {
-				if got, err := fn(t.Context(), tc.entry); (err != nil) != tc.wantErr || got != tc.want {
-					t.Errorf("%s(%q) = %v, %v; want %v, error %v", lookup, tc.entry, got, err, tc.want, tc.wantErr)
-				}
+			p.paths.netDir = tc.dir
+			if got, err := p.InterfaceExists(t.Context(), tc.entry); (err != nil) != tc.wantErr || got != tc.want {
+				t.Errorf("InterfaceExists(%q) = %v, %v; want %v, error %v", tc.entry, got, err, tc.want, tc.wantErr)
 			}
 		})
 	}
@@ -61,31 +58,35 @@ func TestInterfaceExistsRealHost(t *testing.T) {
 	}
 }
 
-// TestDeviceExists tells a character device from a regular file and a
-// missing path, and reports a stat failure.
-func TestDeviceExists(t *testing.T) {
+// TestRadioInterface returns the interface a radio carries, empty for a radio
+// with none, and tells an absent radio from one that cannot be read.
+func TestRadioInterface(t *testing.T) {
+	p := New()
+	p.paths.radioDir = t.TempDir()
+	for _, dir := range []string{"phy0/device/net/wlan0", "phy1/device/net", "phy2", "phy3/device"} {
+		if err := os.MkdirAll(filepath.Join(p.paths.radioDir, dir), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(p.paths.radioDir, "phy3/device/net"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
-		name    string
-		path    func(t *testing.T) string
-		want    bool
-		wantErr bool
+		radio, iface string
+		exists       bool
+		wantErr      bool
 	}{
-		{name: "character device is present", path: func(*testing.T) string { return "/dev/null" }, want: true},
-		{name: "regular file is absent", path: func(t *testing.T) string { return writeFixture(t, "ttyFAKE", "x") }},
-		{name: "missing path is absent", path: func(t *testing.T) string { return filepath.Join(t.TempDir(), "absent") }},
-		{
-			name:    "path under a regular file is an error",
-			path:    func(t *testing.T) string { return filepath.Join(writeFixture(t, "f", "x"), "child") },
-			wantErr: true,
-		},
+		{"phy0", "wlan0", true, false},
+		{"phy1", "", true, false},
+		{"phy2", "", true, false},
+		{"phy3", "", false, true},
+		{"phy9", "", false, false},
+		{"../phy0", "", false, true},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			path := tc.path(t)
-			if got, err := New().DeviceExists(t.Context(), path); (err != nil) != tc.wantErr || got != tc.want {
-				t.Fatalf("DeviceExists(%q) = %v, %v; want %v, error %v", path, got, err, tc.want, tc.wantErr)
-			}
-		})
+		if iface, exists, err := p.RadioInterface(t.Context(), tc.radio); iface != tc.iface || exists != tc.exists || (err != nil) != tc.wantErr {
+			t.Errorf("RadioInterface(%q) = %q, %v, %v; want %q, %v, error %v", tc.radio, iface, exists, err, tc.iface, tc.exists, tc.wantErr)
+		}
 	}
 }
 

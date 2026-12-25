@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -59,21 +60,14 @@ type fakeControl struct {
 	checkFn         func(context.Context, string) ([]orchestration.ScenarioProblem, error)
 	shellFn         func(context.Context, string, string) (session.ShellSession, error)
 	displayFn       func(context.Context, string, string) (session.ShellSession, error)
-	healthFn        func(context.Context) ([]orchestration.Check, error)
 	metricsFn       func(context.Context, string, string) (session.NodeMetrics, error)
 	signalDiagFn    func(context.Context, string, string) (session.SignalDiagnostics, error)
 	getConfigFn     func(context.Context) (orchestration.ConfigView, error)
 	putConfigFn     func(context.Context, map[string]string, map[string][]string, []string) error
 	listDockerFn    func(context.Context) (orchestration.DockerInventory, error)
 	pruneFn         func(context.Context, orchestration.DockerResourceKind) (orchestration.PruneResult, error)
-	// removedVolume and removedNetwork are the last volume and network
-	// removal's argument.
-	removedVolume, removedNetwork string
-	// removeDockerErr fails a volume's or a network's removal.
-	removeDockerErr   error
-	removeContainerFn func(context.Context, string) error
-	removeImageFn     func(context.Context, string) error
-	downloadLogFn     func(context.Context, string) (io.ReadCloser, error)
+	removeDockerFn  func(context.Context, orchestration.DockerResourceKind, string) error
+	downloadLogFn   func(context.Context, string) (io.ReadCloser, error)
 	// listRunsFn, listFilesFn, downloadFileFn and deleteRunsFn script the
 	// observer-run methods.
 	listRunsFn     func(context.Context, string, string) ([]orchestration.ObservedRun, error)
@@ -214,13 +208,6 @@ func (f *fakeControl) Display(ctx context.Context, id, node string) (session.She
 	return nil, errors.New("fakeControl.Display not implemented")
 }
 
-func (f *fakeControl) Health(ctx context.Context) ([]orchestration.Check, error) {
-	if f.healthFn != nil {
-		return f.healthFn(ctx)
-	}
-	return nil, nil
-}
-
 func (f *fakeControl) Metrics(ctx context.Context, id, node string) (session.NodeMetrics, error) {
 	if f.metricsFn != nil {
 		return f.metricsFn(ctx, id, node)
@@ -249,26 +236,9 @@ func (f *fakeControl) PruneDocker(ctx context.Context, kind orchestration.Docker
 	return orchestration.PruneResult{}, nil
 }
 
-func (f *fakeControl) RemoveDockerVolume(_ context.Context, name string) error {
-	f.removedVolume = name
-	return f.removeDockerErr
-}
-
-func (f *fakeControl) RemoveDockerNetwork(_ context.Context, id string) error {
-	f.removedNetwork = id
-	return f.removeDockerErr
-}
-
-func (f *fakeControl) RemoveDockerContainer(ctx context.Context, id string) error {
-	if f.removeContainerFn != nil {
-		return f.removeContainerFn(ctx, id)
-	}
-	return nil
-}
-
-func (f *fakeControl) RemoveDockerImage(ctx context.Context, id string) error {
-	if f.removeImageFn != nil {
-		return f.removeImageFn(ctx, id)
+func (f *fakeControl) RemoveDockerResource(ctx context.Context, kind orchestration.DockerResourceKind, id string) error {
+	if f.removeDockerFn != nil {
+		return f.removeDockerFn(ctx, kind, id)
 	}
 	return nil
 }
@@ -386,7 +356,7 @@ func TestControlHandlerPutConfig(t *testing.T) {
 	_, err := client.PutConfig(context.Background(), connect.NewRequest(&heraclesv1.PutConfigRequest{
 		Updates: map[string]string{"logging.level": "debug"},
 		ListUpdates: map[string]*heraclesv1.ConfigList{
-			"diagnostics.wireless_binaries": {Items: []string{"iw", "a,b"}},
+			"hardware.idle_cmd": {Items: []string{"iw", "a,b"}},
 		},
 		Removals: []string{"hardware.ports.old"},
 	}))
@@ -396,7 +366,7 @@ func TestControlHandlerPutConfig(t *testing.T) {
 	if gotUpdates["logging.level"] != "debug" {
 		t.Fatalf("Control.PutConfig received updates = %v, want logging.level=debug", gotUpdates)
 	}
-	if got := gotLists["diagnostics.wireless_binaries"]; len(got) != 2 || got[1] != "a,b" {
+	if got := gotLists["hardware.idle_cmd"]; len(got) != 2 || got[1] != "a,b" {
 		t.Fatalf("Control.PutConfig received lists = %v, want [iw a,b]", gotLists)
 	}
 	if len(gotRemovals) != 1 || gotRemovals[0] != "hardware.ports.old" {
@@ -445,50 +415,46 @@ func TestControlHandlerPutConfigSaveFailureIsInternal(t *testing.T) {
 }
 
 // TestListDockerResourcesOverWire checks the wire response carries every
-// kind of the Control layer's inventory, and that a Control failure is mapped
-// through controlError (Internal, the default for an unrecognised error).
+// kind of the inventory with its totals, and tells a resource of this
+// instance, one of another instance and one that is not Heracles' apart.
 func TestListDockerResourcesOverWire(t *testing.T) {
-	inv := orchestration.DockerInventory{
-		Containers: []orchestration.HostContainer{{ID: "c1", Name: "heracles-h1-demo-plc1", Status: "Up 2 hours", SizeBytes: 64, IsHeracles: true, Home: "h1", Scenario: "demo", Node: "plc1"}, {ID: "c2", Name: "other"}},
-		Images:     []orchestration.HostImage{{ID: "i1", Repository: "heracles/node-runner", Tag: "test", SizeBytes: 2048, InUse: true}},
-		Volumes:    []orchestration.HostVolume{{Name: "v1", Driver: "local", SizeBytes: -1, InUse: true, Home: "h1", Scenario: "demo"}},
-		Networks:   []orchestration.HostNetwork{{ID: "n1", Name: "bridge", Builtin: true}, {ID: "n2", Name: "heracles-h2-demo-net", IsHeracles: true, Home: "h2", Scenario: "demo", InUse: true}},
-		BuildCache: orchestration.BuildCache{Records: 3, SizeBytes: 900, ReclaimableBytes: 600},
+	var inv orchestration.DockerInventory
+	// The element types belong to a layer api may not import
+	if err := json.Unmarshal([]byte(`{
+		"Containers": [
+			{"ID": "c1", "Name": "plc1", "Image": "img", "State": "running", "Status": "Up 2 hours", "CreatedAt": 5, "SizeBytes": 64, "Home": "h1", "Scenario": "demo", "Node": "plc1"},
+			{"ID": "c2", "Home": "h2"}, {"ID": "c3"}],
+		"Images": [{"ID": "i1", "Tags": ["a:1", "b:1"], "SizeBytes": 2048, "CreatedAt": 6, "InUse": true, "IsHeracles": true}],
+		"Volumes": [{"Name": "v1", "Driver": "local", "SizeBytes": -1, "InUse": true}],
+		"Networks": [{"ID": "n1", "Name": "bridge", "Driver": "bridge", "Builtin": true}, {"ID": "n2", "Home": "h1", "Scenario": "demo", "InUse": true}, {"ID": "n3", "Home": "h2"}],
+		"BuildCacheRecords": 3,
+		"ContainerSpace": {"SizeBytes": 1, "ReclaimableBytes": 2}, "ImageSpace": {"SizeBytes": 3, "ReclaimableBytes": 4},
+		"VolumeSpace": {"SizeBytes": 5, "ReclaimableBytes": 6}, "BuildCacheSpace": {"SizeBytes": 7, "ReclaimableBytes": 8}
+	}`), &inv); err != nil {
+		t.Fatal(err)
 	}
-	ctrl := &fakeControl{listDockerFn: func(context.Context) (orchestration.DockerInventory, error) { return inv, nil }}
-	client := newTestClient(t, ctrl)
-
+	want := &heraclesv1.ListDockerResourcesResponse{
+		Containers: []*heraclesv1.DockerContainerInfo{
+			{Id: "c1", Name: "plc1", Image: "img", State: "running", Status: "Up 2 hours", CreatedAt: 5, SizeBytes: 64, IsHeracles: true, ScenarioId: "demo", Node: "plc1"},
+			{Id: "c2", IsHeracles: true}, {Id: "c3"},
+		},
+		Images:  []*heraclesv1.DockerImageInfo{{Id: "i1", Tags: []string{"a:1", "b:1"}, SizeBytes: 2048, CreatedAt: 6, InUse: true, IsHeracles: true}},
+		Volumes: []*heraclesv1.DockerVolumeInfo{{Name: "v1", Driver: "local", SizeBytes: -1, InUse: true}},
+		Networks: []*heraclesv1.DockerNetworkInfo{
+			{Id: "n1", Name: "bridge", Driver: "bridge", Builtin: true},
+			{Id: "n2", IsHeracles: true, ScenarioId: "demo", InUse: true},
+			{Id: "n3", IsHeracles: true},
+		},
+		BuildCacheRecords: 3,
+		ContainerSpace:    &heraclesv1.DockerSpace{SizeBytes: 1, ReclaimableBytes: 2},
+		ImageSpace:        &heraclesv1.DockerSpace{SizeBytes: 3, ReclaimableBytes: 4},
+		VolumeSpace:       &heraclesv1.DockerSpace{SizeBytes: 5, ReclaimableBytes: 6},
+		BuildCacheSpace:   &heraclesv1.DockerSpace{SizeBytes: 7, ReclaimableBytes: 8},
+	}
+	client := newTestClient(t, &fakeControl{listDockerFn: func(context.Context) (orchestration.DockerInventory, error) { return inv, nil }})
 	resp, err := client.ListDockerResources(context.Background(), connect.NewRequest(&heraclesv1.ListDockerResourcesRequest{}))
-	if err != nil {
-		t.Fatalf("ListDockerResources: %v", err)
-	}
-	m := resp.Msg
-	if len(m.Containers) != 2 || m.Containers[0].Id != "c1" || m.Containers[0].SizeBytes != 64 || !m.Containers[0].IsHeracles {
-		t.Fatalf("containers = %+v", m.Containers)
-	}
-	// A labelled resource names its scenario and node; an unlabelled one is empty
-	if c := m.Containers; c[0].GetScenarioId() != "demo" || c[0].GetNode() != "plc1" || c[1].GetScenarioId() != "" || c[1].GetNode() != "" {
-		t.Fatalf("container owners = %+v", c)
-	}
-	// Each resource names its home
-	if c := m.Containers; c[0].GetHomeId() != "h1" || c[1].GetHomeId() != "" {
-		t.Fatalf("container homes = %+v", c)
-	}
-	if v, n := m.Volumes[0], m.Networks[1]; v.GetHomeId() != "h1" || n.GetHomeId() != "h2" {
-		t.Fatalf("volume home = %+v, network home = %+v", v, n)
-	}
-	if len(m.Images) != 1 || m.Images[0].SizeBytes != 2048 || !m.Images[0].InUse {
-		t.Fatalf("images = %+v", m.Images)
-	}
-	if len(m.Volumes) != 1 || m.Volumes[0].Name != "v1" || m.Volumes[0].SizeBytes != -1 || !m.Volumes[0].InUse || m.Volumes[0].GetScenarioId() != "demo" {
-		t.Fatalf("volumes = %+v", m.Volumes)
-	}
-	if n := m.Networks; len(n) != 2 || n[0].Id != "n1" || !n[0].Builtin || n[0].GetScenarioId() != "" || n[0].GetInUse() ||
-		n[1].GetScenarioId() != "demo" || !n[1].GetInUse() || !n[1].GetIsHeracles() {
-		t.Fatalf("networks = %+v", m.Networks)
-	}
-	if b := m.BuildCache; b.GetRecords() != 3 || b.GetSizeBytes() != 900 || b.GetReclaimableBytes() != 600 {
-		t.Fatalf("build cache = %+v", b)
+	if err != nil || !proto.Equal(resp.Msg, want) {
+		t.Fatalf("ListDockerResources = %v, %v; want %v", resp, err, want)
 	}
 }
 
@@ -535,6 +501,18 @@ func TestPruneDockerOverWire(t *testing.T) {
 	}
 }
 
+// TestPruneDockerDuringADeploy checks an image prune refused for a deploy is a
+// failed precondition that says so.
+func TestPruneDockerDuringADeploy(t *testing.T) {
+	client := newTestClient(t, &fakeControl{pruneFn: func(context.Context, orchestration.DockerResourceKind) (orchestration.PruneResult, error) {
+		return orchestration.PruneResult{}, orchestration.ErrDeployInProgress
+	}})
+	_, err := client.PruneDocker(context.Background(), connect.NewRequest(&heraclesv1.PruneDockerRequest{Kind: heraclesv1.DockerResourceKind_DOCKER_RESOURCE_KIND_IMAGES}))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "a scenario is being deployed") {
+		t.Fatalf("PruneDocker = %v, want FailedPrecondition naming the deploy", err)
+	}
+}
+
 // TestPruneDockerError checks a daemon failure is Internal.
 func TestPruneDockerError(t *testing.T) {
 	ctrl := &fakeControl{pruneFn: func(context.Context, orchestration.DockerResourceKind) (orchestration.PruneResult, error) {
@@ -547,81 +525,42 @@ func TestPruneDockerError(t *testing.T) {
 	}
 }
 
-// TestRemoveDockerVolumeAndNetworkOverWire checks the volume's name and the
-// network's id reach Control, and an empty one is refused.
-func TestRemoveDockerVolumeAndNetworkOverWire(t *testing.T) {
-	ctrl := &fakeControl{}
-	client := newTestClient(t, ctrl)
-
-	if _, err := client.RemoveDockerVolume(context.Background(), connect.NewRequest(&heraclesv1.RemoveDockerVolumeRequest{Name: "data"})); err != nil || ctrl.removedVolume != "data" {
-		t.Fatalf("RemoveDockerVolume = %v, removed %q", err, ctrl.removedVolume)
+// TestRemoveDockerResourceOverWire checks every kind but the build cache
+// reaches Control with the id trimmed, a missing id or kind is refused, and
+// what the daemon refuses is a failed precondition, not a fault.
+func TestRemoveDockerResourceOverWire(t *testing.T) {
+	var got string
+	var fail error
+	client := newTestClient(t, &fakeControl{removeDockerFn: func(_ context.Context, kind orchestration.DockerResourceKind, id string) error {
+		got = string(kind) + " " + id
+		return fail
+	}})
+	remove := func(kind heraclesv1.DockerResourceKind, id string) connect.Code {
+		got = ""
+		if _, err := client.RemoveDockerResource(context.Background(), connect.NewRequest(&heraclesv1.RemoveDockerResourceRequest{Kind: kind, Id: id})); err != nil {
+			return connect.CodeOf(err)
+		}
+		return 0
 	}
-	if _, err := client.RemoveDockerNetwork(context.Background(), connect.NewRequest(&heraclesv1.RemoveDockerNetworkRequest{Id: "n1"})); err != nil || ctrl.removedNetwork != "n1" {
-		t.Fatalf("RemoveDockerNetwork = %v, removed %q", err, ctrl.removedNetwork)
+	for wire, kind := range dockerKinds {
+		want, code := string(kind)+" abc", connect.Code(0)
+		if kind == orchestration.DockerBuildCache {
+			want, code = "", connect.CodeInvalidArgument
+		}
+		if c := remove(wire, " abc "); c != code || got != want {
+			t.Errorf("remove %v = %v, reached Control as %q; want %v and %q", wire, c, got, code, want)
+		}
 	}
-	if _, err := client.RemoveDockerVolume(context.Background(), connect.NewRequest(&heraclesv1.RemoveDockerVolumeRequest{})); connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("empty volume name: code = %v, want InvalidArgument", connect.CodeOf(err))
+	const images = heraclesv1.DockerResourceKind_DOCKER_RESOURCE_KIND_IMAGES
+	if c := remove(images, " "); c != connect.CodeInvalidArgument || got != "" {
+		t.Errorf("empty id = %v, reached Control as %q; want InvalidArgument", c, got)
 	}
-	if _, err := client.RemoveDockerNetwork(context.Background(), connect.NewRequest(&heraclesv1.RemoveDockerNetworkRequest{})); connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("empty network id: code = %v, want InvalidArgument", connect.CodeOf(err))
+	if c := remove(heraclesv1.DockerResourceKind_DOCKER_RESOURCE_KIND_UNSPECIFIED, "abc"); c != connect.CodeInvalidArgument {
+		t.Errorf("unspecified kind = %v, want InvalidArgument", c)
 	}
-}
-
-func TestRemoveDockerContainerOverWire(t *testing.T) {
-	var gotID string
-	ctrl := &fakeControl{removeContainerFn: func(_ context.Context, id string) error {
-		gotID = id
-		return nil
-	}}
-	client := newTestClient(t, ctrl)
-
-	_, err := client.RemoveDockerContainer(context.Background(), connect.NewRequest(&heraclesv1.RemoveDockerContainerRequest{Id: "abc123"}))
-	if err != nil {
-		t.Fatalf("RemoveDockerContainer: %v", err)
-	}
-	if gotID != "abc123" {
-		t.Fatalf("id reached Control as %q, want abc123", gotID)
-	}
-}
-
-func TestRemoveDockerContainerError(t *testing.T) {
-	ctrl := &fakeControl{removeContainerFn: func(context.Context, string) error {
-		return errors.New("remove boom")
-	}}
-	client := newTestClient(t, ctrl)
-
-	_, err := client.RemoveDockerContainer(context.Background(), connect.NewRequest(&heraclesv1.RemoveDockerContainerRequest{Id: "abc123"}))
-	if connect.CodeOf(err) != connect.CodeInternal {
-		t.Fatalf("code = %v, want Internal", connect.CodeOf(err))
-	}
-}
-
-func TestRemoveDockerImageOverWire(t *testing.T) {
-	var gotID string
-	ctrl := &fakeControl{removeImageFn: func(_ context.Context, id string) error {
-		gotID = id
-		return nil
-	}}
-	client := newTestClient(t, ctrl)
-
-	_, err := client.RemoveDockerImage(context.Background(), connect.NewRequest(&heraclesv1.RemoveDockerImageRequest{Id: "sha256:abc"}))
-	if err != nil {
-		t.Fatalf("RemoveDockerImage: %v", err)
-	}
-	if gotID != "sha256:abc" {
-		t.Fatalf("id reached Control as %q, want sha256:abc", gotID)
-	}
-}
-
-func TestRemoveDockerImageError(t *testing.T) {
-	ctrl := &fakeControl{removeImageFn: func(context.Context, string) error {
-		return errors.New("remove image boom")
-	}}
-	client := newTestClient(t, ctrl)
-
-	_, err := client.RemoveDockerImage(context.Background(), connect.NewRequest(&heraclesv1.RemoveDockerImageRequest{Id: "sha256:abc"}))
-	if connect.CodeOf(err) != connect.CodeInternal {
-		t.Fatalf("code = %v, want Internal", connect.CodeOf(err))
+	fail = fmt.Errorf("%w: remove image abc: conflict", session.ErrDockerRefused)
+	if c := remove(images, "abc"); c != connect.CodeFailedPrecondition {
+		t.Errorf("refused by the daemon = %v, want FailedPrecondition", c)
 	}
 }
 
@@ -956,31 +895,6 @@ func TestSignalDiagnosticsOverWire(t *testing.T) {
 	_, err = client.SignalDiagnostics(context.Background(), connect.NewRequest(&heraclesv1.SignalDiagnosticsRequest{ScenarioId: "demo", SignalId: "missing"}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("SignalDiagnostics unknown signal: code = %v, want NotFound", connect.CodeOf(err))
-	}
-}
-
-func TestHealthOverWire(t *testing.T) {
-	ctrl := &fakeControl{healthFn: func(context.Context) ([]orchestration.Check, error) {
-		return []orchestration.Check{
-			{ID: "docker", OK: true, Detail: "daemon reachable"},
-			{ID: "scenarios", OK: false, Detail: "missing dir"},
-		}, nil
-	}}
-	client := newTestClient(t, ctrl)
-
-	resp, err := client.Health(context.Background(), connect.NewRequest(&heraclesv1.HealthRequest{}))
-	if err != nil {
-		t.Fatalf("Health() = %v", err)
-	}
-	checks := resp.Msg.GetChecks()
-	if len(checks) != 2 {
-		t.Fatalf("got %d checks, want 2", len(checks))
-	}
-	if checks[0].GetId() != "docker" || !checks[0].GetOk() {
-		t.Errorf("docker check = %+v", checks[0])
-	}
-	if checks[1].GetId() != "scenarios" || checks[1].GetOk() || checks[1].GetDetail() != "missing dir" {
-		t.Errorf("scenarios check = %+v", checks[1])
 	}
 }
 

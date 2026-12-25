@@ -74,7 +74,7 @@ sequenceDiagram
     H->>H: writeConfig: checkout config.toml, test keys patched
     H->>B: exec with -config, or HERACLES_HOME
     loop every 200 ms, up to 30 s
-        H->>B: ControlService.Health
+        H->>B: ControlService.GetConfig
     end
     H-->>T: Server with connected clients
     Note over T,B: test body
@@ -85,7 +85,7 @@ sequenceDiagram
     H->>H: fail t unless exit 0, log output if t failed, remove home
 ```
 
-`harness.Build` starts a prebuilt binary when there is one, a file named like the test binary plus `.backend`; otherwise it compiles one once per test binary, and `harness.Run`, which the suite's `TestMain` calls, removes it afterwards. Each `Start` gets its own home directly under the OS temp directory (a signal socket under it must fit the 108-byte `sun_path`), its own free port on `127.0.0.1` and its own `config.toml`. A process that exits before answering `Health`, such as on a failed preflight, fails the test at once. The cleanup stops the server the way Ctrl-C does, so the backend itself tears down whatever is still deployed; a non-zero exit fails the test.
+`harness.Build` starts a prebuilt binary when there is one, a file named like the test binary plus `.backend`; otherwise it compiles one once per test binary, and `harness.Run`, which the suite's `TestMain` calls, removes it afterwards. Each `Start` gets its own home directly under the OS temp directory (a signal socket under it must fit the 108-byte `sun_path`), its own free port on `127.0.0.1` and its own `config.toml`. A process that exits before answering a call, such as on a failed preflight, fails the test at once. The cleanup stops the server the way Ctrl-C does, so the backend itself tears down whatever is still deployed; a non-zero exit fails the test.
 
 ### The configuration of a test server
 
@@ -109,9 +109,9 @@ Every node of a test comes from a library node type, as the backend requires: pl
 
 | File | Covers |
 | :--- | :--- |
-| `control_e2e_test.go` | Deploy, Status, List and Destroy; Pause and Resume; RestartNode; Metrics; Health; NotFound from Destroy, RemoveNode and ListSnapshots on a scenario not running. |
+| `control_e2e_test.go` | Deploy, Status, List and Destroy; Pause and Resume; RestartNode; Metrics; NotFound from Destroy, RemoveNode and ListSnapshots on a scenario not running. |
 | `control_node_e2e_test.go` | The Events subscription; StopNode; RemoveNode replacing the container; snapshot RPCs refused on a node that is not a vm. |
-| `control_ops_e2e_test.go` | ListDockerResources (this home's container and network, with their home id); PruneDocker (opt-in); Logs; DownloadDeployLog; GetConfig and PutConfig. |
+| `control_ops_e2e_test.go` | ListDockerResources (this instance's container and network, under their scenario); PruneDocker, which keeps a stopped node's container and its network (opt-in); Logs; DownloadDeployLog; GetConfig and PutConfig. |
 | `control_observed_e2e_test.go` | A deploy's observed run: listing, files, download, deletion refused while live and done after Destroy. |
 | `control_check_e2e_test.go` | CheckScenario on a clean scenario and on a one-member CAN bus; Deploy refused for the same problem; NotFound for an unknown scenario. |
 | `control_stimulate_e2e_test.go` | SignalDiagnostics following a plant script. |
@@ -127,7 +127,7 @@ Every node of a test comes from a library node type, as the backend requires: pl
 | `github_e2e_test.go` | GitHub session cookie and CSRF; the origin policy on RPCs and WebSockets; the integration turned off. |
 | `github_remote_e2e_test.go` | Every remote RPC refused without an authorized session, or with the integration off; fast-forwards refusing a local link. |
 | `config_e2e_test.go` | An older home's `config.toml` left as it is at startup, its missing keys taking their defaults; a saved setting. |
-| `diagnostics_e2e_test.go` | RunAll and RunCheck. |
+| `diagnostics_e2e_test.go` | RunAll: every check, and none in error after a startup. |
 | `hostusage_e2e_test.go` | Sample. |
 | `shell_e2e_test.go`, `display_e2e_test.go` | The shell and display WebSockets, including their error paths. |
 | `tutorial_catalog_e2e_test.go` | The tutorial catalog on the wire: a chapter and its embedded template, NotFound for a template no chapter embeds. |
@@ -138,7 +138,7 @@ Not covered here: the GitHub device flow and remote Git operations (they need re
 
 - **Configuration:** the harness rewrites, in the [configuration](../config-reference.md) template, `[paths]` `scenarios_dir`, `custom_node_types_dir`, `vm_dir`; `[api]` `address`, and with `WithGitHub` `allowed_origins` and `cors_origin`; `[management]` `upload_dir`; `[vcs]` `local_repository_roots`; `[wireless]` `work_dir`; `[github]` `enabled`, `client_id`; with `WithTutorials` `[paths]` `tutorials_dir`; and with `WithUnreachableAfter` `[editing]` `unreachable_after`.
 - **Environment variables:** `HERACLES_E2E_HOST_PRUNE=1` enables the prune test; the backend inherits the test's environment.
-- **Host resources:** every server labels its containers and networks `heracles.home=<id>` (the first 8 hex digits of the SHA-256 of its absolute scenarios directory), names them `heracles-<home>-<scenario>-<node>` and owns the nftables table `heracles-<home>`; its startup sweep removes only its own home's leftovers. Each test's home is new, so the suite can run beside a live Heracles on the same host, and the tests look up their containers through their `home_id`. Tests still run one at a time. Containers, veths, namespaces and captures belong to the server and go with its stop. The prune test, when enabled, removes every stopped container and unused network of the Docker host, whatever its home.
+- **Host resources:** every server labels its containers and networks `heracles.home=<id>` (the first 8 hex digits of the SHA-256 of its absolute scenarios directory), names them `heracles-<home>-<scenario>-<node>` and owns the nftables table `heracles-<home>`; its startup sweep removes only its own home's leftovers. Each test's home is new, so the suite can run beside a live Heracles on the same host, and the tests look up their containers through their `scenario_id`, which only this instance's carry. Tests still run one at a time. Containers, veths, namespaces and captures belong to the server and go with its stop. The prune test, when enabled, removes every stopped container and unused network of the Docker host that no scenario owns.
 
 ## Running it
 

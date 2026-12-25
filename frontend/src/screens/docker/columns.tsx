@@ -15,17 +15,19 @@ function Named({ name, sub }: { name: string; sub?: string }) {
   );
 }
 
-/** The scenario a resource belongs to, as a link to its editor, and the node; Other otherwise. */
+/** The scenario a resource belongs to, as a link to its editor, and the node; otherwise who made it. */
 function ScenarioCell({
   scenario,
   id,
   node,
+  isHeracles,
 }: {
   scenario: ScenarioRef | undefined;
   id: string | undefined;
+  isHeracles: boolean;
   node?: string | undefined;
 }) {
-  if (id === undefined) return <Tag label="Other" tone="muted" />;
+  if (id === undefined) return <Tag label={isHeracles ? 'Heracles' : 'Other'} tone="muted" />;
   return (
     <div className="sc-docker-scenario">
       <Link to={`/scenarios/${id}`}>{scenario?.name ?? id}</Link>
@@ -63,7 +65,14 @@ export function containerColumns(scenario: Lookup): readonly Column<HostContaine
       id: 'scenario',
       header: 'Scenario and node',
       priority: 'medium',
-      cell: (c) => <ScenarioCell scenario={scenario(c.scenarioId)} id={c.scenarioId} node={c.node} />,
+      cell: (c) => (
+        <ScenarioCell
+          scenario={scenario(c.scenarioId)}
+          id={c.scenarioId}
+          node={c.node}
+          isHeracles={c.isHeracles}
+        />
+      ),
       sortValue: (c) => scenario(c.scenarioId)?.name ?? '~',
     },
     {
@@ -131,33 +140,24 @@ export const IMAGE_COLUMNS: readonly Column<HostImage>[] = [
   },
 ];
 
-export function volumeColumns(scenario: Lookup): readonly Column<HostVolume>[] {
-  return [
-    { id: 'name', header: 'Volume', cell: (v) => <Named name={v.name} />, sortValue: (v) => v.name },
-    {
-      id: 'scenario',
-      header: 'Scenario',
-      priority: 'medium',
-      cell: (v) => <ScenarioCell scenario={scenario(v.scenarioId)} id={v.scenarioId} />,
-      sortValue: (v) => scenario(v.scenarioId)?.name ?? '~',
-    },
-    {
-      id: 'driver',
-      header: 'Driver',
-      priority: 'low',
-      cell: (v) => <code className="sc-docker-code">{v.driver}</code>,
-      sortValue: (v) => v.driver,
-    },
-    { id: 'use', header: 'Use', cell: (v) => <Use inUse={v.inUse} />, sortValue: (v) => String(!v.inUse) },
-    {
-      id: 'size',
-      header: 'Size',
-      numeric: true,
-      cell: (v) => <Size bytes={v.sizeBytes} />,
-      sortValue: (v) => v.sizeBytes,
-    },
-  ];
-}
+export const VOLUME_COLUMNS: readonly Column<HostVolume>[] = [
+  { id: 'name', header: 'Volume', cell: (v) => <Named name={v.name} />, sortValue: (v) => v.name },
+  {
+    id: 'driver',
+    header: 'Driver',
+    priority: 'low',
+    cell: (v) => <code className="sc-docker-code">{v.driver}</code>,
+    sortValue: (v) => v.driver,
+  },
+  { id: 'use', header: 'Use', cell: (v) => <Use inUse={v.inUse} />, sortValue: (v) => String(!v.inUse) },
+  {
+    id: 'size',
+    header: 'Size',
+    numeric: true,
+    cell: (v) => <Size bytes={v.sizeBytes} />,
+    sortValue: (v) => v.sizeBytes,
+  },
+];
 
 export function networkColumns(scenario: Lookup): readonly Column<HostNetwork>[] {
   return [
@@ -166,7 +166,9 @@ export function networkColumns(scenario: Lookup): readonly Column<HostNetwork>[]
       id: 'scenario',
       header: 'Scenario',
       priority: 'medium',
-      cell: (n) => <ScenarioCell scenario={scenario(n.scenarioId)} id={n.scenarioId} />,
+      cell: (n) => (
+        <ScenarioCell scenario={scenario(n.scenarioId)} id={n.scenarioId} isHeracles={n.isHeracles} />
+      ),
       sortValue: (n) => scenario(n.scenarioId)?.name ?? '~',
     },
     {

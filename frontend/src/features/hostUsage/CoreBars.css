@@ -1,0 +1,47 @@
+/* Per-core bars: one column per core, its height the core's share. */
+.sc-cores {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sc-cores__bars {
+  display: flex;
+  gap: var(--space-half);
+  height: var(--space-6);
+}
+
+.sc-cores__bar {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  outline: var(--size-border-thin) solid var(--border-divider);
+  outline-offset: calc(-1 * var(--size-border-thin));
+}
+
+.sc-cores__fill {
+  width: 100%;
+  border-radius: var(--radius-sm);
+  background: var(--accent-fill);
+}
+
+.sc-cores__caption {
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+@media (forced-colors: active) {
+  .sc-cores__bar {
+    outline: var(--size-border-thin) solid CanvasText;
+  }
+
+  .sc-cores__fill {
+    background: CanvasText;
+  }
+}

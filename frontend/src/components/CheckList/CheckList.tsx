@@ -1,13 +1,4 @@
-import {
-  CheckIcon,
-  FailIcon,
-  InfoIcon,
-  RerunIcon,
-  SpinnerIcon,
-  WarningIcon,
-  type IconComponent,
-} from '../../icons';
-import { Button } from '../Button';
+import { CheckIcon, FailIcon, InfoIcon, SpinnerIcon, WarningIcon, type IconComponent } from '../../icons';
 import { CodeBlock } from '../CodeBlock';
 import { Tag } from '../Tag';
 import './CheckList.css';
@@ -36,8 +27,6 @@ export interface CheckListProps {
    * compact: one row per check, for those that passed.
    */
   density?: 'detailed' | 'compact';
-  /** Runs one check again; each item gets a Re-run button, gone while the item is checking. */
-  onRerun?: (id: string) => void;
   /** Each item's DOM id is this prefix plus its id, so a link can point at one check. */
   idPrefix?: string;
 }
@@ -63,28 +52,9 @@ function Outcome({ status }: { status: CheckStatus }) {
 
 /**
  * Checks and their outcomes: a status icon and word, the label, what was found, who needs it and,
- * in the detailed form, what it blocks and the commands that fix it. Each check can be run again.
+ * in the detailed form, what it blocks and the commands that fix it.
  */
-export function CheckList({ items, density = 'detailed', onRerun, idPrefix }: CheckListProps) {
-  const action = (item: CheckItem) => {
-    if (!onRerun) return null;
-    // While checking, the outcome already says so: the action slot stays empty.
-    if (item.status === 'checking') return null;
-    return (
-      <Button
-        label={density === 'compact' ? `Re-run ${item.label}` : 'Re-run'}
-        aria-label={`Re-run ${item.label}`}
-        variant={density === 'compact' ? 'ghost' : 'secondary'}
-        size="sm"
-        iconOnly={density === 'compact'}
-        icon={RerunIcon}
-        onClick={() => {
-          onRerun(item.id);
-        }}
-      />
-    );
-  };
-
+export function CheckList({ items, density = 'detailed', idPrefix }: CheckListProps) {
   return (
     <ul className={`hs-checklist hs-checklist--${density}`}>
       {items.map((item) => {
@@ -104,7 +74,6 @@ export function CheckList({ items, density = 'detailed', onRerun, idPrefix }: Ch
                 {item.detail}
                 {item.scope && <Tag label={item.scope} tone="muted" />}
               </span>
-              <span className="hs-checklist__action">{action(item)}</span>
             </li>
           );
         }
@@ -130,7 +99,6 @@ export function CheckList({ items, density = 'detailed', onRerun, idPrefix }: Ch
                 <p className="hs-checklist__detail">{item.detail}</p>
                 {item.impact && !checking && <p className="hs-checklist__impact">{item.impact}</p>}
               </div>
-              <div className="hs-checklist__action">{action(item)}</div>
             </div>
             {item.remedy && !checking && (
               <div className="hs-checklist__remedy">

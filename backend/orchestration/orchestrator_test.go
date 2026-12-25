@@ -51,13 +51,15 @@ type recordingDeployer struct {
 	pauseErr   error
 	unpauseErr error
 	built      []string
-	pingErr    error
 	netnsErr   error
 	removeErr  error
 	stopErr    error
 	restartErr error
 	buildErr   error
-	deployErr  error
+	// buildGate, when set, holds every Build until it closes; buildBegan
+	// receives once per Build held.
+	buildGate, buildBegan chan struct{}
+	deployErr             error
 	// files is what CopyFrom serves, by container path.
 	files map[string]string
 	// Exec scripting for the vm readiness probe: return "not ready" (exit 1) until
@@ -77,17 +79,15 @@ type recordingDeployer struct {
 	shellArgv     [][]string
 	// inventory/inventoryErr script HostInventory; pruneResult/pruneErr
 	// script Prune, which records its arguments in pruned.
-	inventory      docker.HostInventory
-	inventoryErr   error
-	pruneResult    docker.PruneResult
-	pruneErr       error
-	pruned         []string
-	removedImages  []string
-	removeImageErr error
-	// removedVolumes and removedNetworks record the volumes and networks
-	// removed by name or id.
-	removedVolumes  []string
-	removedNetworks []string
+	inventory    docker.HostInventory
+	inventoryErr error
+	pruneResult  docker.PruneResult
+	pruneErr     error
+	pruned       []docker.ResourceKind
+	// removedResources records RemoveResource's arguments as "kind id", and
+	// removeResourceErr is its answer.
+	removedResources  []string
+	removeResourceErr error
 	// down, when set, fails every call that reaches the daemon with it,
 	// as a daemon that went away does; set it with setDown.
 	down error
@@ -163,18 +163,13 @@ func (d *recordingDeployer) daemon() error {
 	return d.down
 }
 
-func (d *recordingDeployer) Ping(context.Context) error {
-	if err := d.daemon(); err != nil {
-		return err
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.pingErr
-}
-
 func (d *recordingDeployer) Build(_ context.Context, spec docker.BuildSpec) error {
 	if err := d.daemon(); err != nil {
 		return err
+	}
+	if d.buildGate != nil {
+		d.buildBegan <- struct{}{}
+		<-d.buildGate
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -219,13 +214,10 @@ func (d *recordingDeployer) EnsureNetwork(context.Context, string, map[string]st
 	return "net-id", "172.30.0.0/16", nil
 }
 
-func (d *recordingDeployer) RemoveNetwork(_ context.Context, id string) error {
+func (d *recordingDeployer) RemoveNetwork(context.Context, string) error {
 	if err := d.daemon(); err != nil {
 		return err
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.removedNetworks = append(d.removedNetworks, id)
 	return nil
 }
 
@@ -374,25 +366,18 @@ func (d *recordingDeployer) HostInventory(context.Context) (docker.HostInventory
 	return d.inventory, d.inventoryErr
 }
 
-func (d *recordingDeployer) Prune(_ context.Context, kind string) (docker.PruneResult, error) {
+func (d *recordingDeployer) RemoveResource(_ context.Context, kind docker.ResourceKind, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.removedResources = append(d.removedResources, string(kind)+" "+id)
+	return d.removeResourceErr
+}
+
+func (d *recordingDeployer) Prune(_ context.Context, kind docker.ResourceKind) (docker.PruneResult, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.pruned = append(d.pruned, kind)
 	return d.pruneResult, d.pruneErr
-}
-
-func (d *recordingDeployer) RemoveVolume(_ context.Context, name string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.removedVolumes = append(d.removedVolumes, name)
-	return nil
-}
-
-func (d *recordingDeployer) RemoveImage(_ context.Context, id string, _ bool) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.removedImages = append(d.removedImages, id)
-	return d.removeImageErr
 }
 
 func (d *recordingDeployer) snapshot() (deployed []docker.ContainerSpec, removed []string) {
@@ -1157,38 +1142,6 @@ nodes:
 	}
 }
 
-// TestHealth checks the readiness report: both checks pass against a good root
-// and a reachable daemon, and the docker check fails when the daemon is down.
-func TestHealth(t *testing.T) {
-	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nsignals:\n  - id: s\n")
-
-	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
-	checks, err := o.Health(context.Background())
-	if err != nil {
-		t.Fatalf("Health() = %v", err)
-	}
-	byID := map[string]Check{}
-	for _, c := range checks {
-		byID[c.ID] = c
-	}
-	if d := byID["docker"]; !d.OK {
-		t.Errorf("docker check = %+v, want OK", d)
-	}
-	if s := byID["scenarios"]; !s.OK || s.Detail != "1 available" {
-		t.Errorf("scenarios check = %+v, want OK with 1 available", s)
-	}
-
-	// A down daemon fails the docker check but the call still succeeds.
-	down := newTestOrch(t, root, &recordingDeployer{pingErr: errors.New("no daemon")}, &recordingLinker{})
-	checks, _ = down.Health(context.Background())
-	for _, c := range checks {
-		if c.ID == "docker" && c.OK {
-			t.Errorf("docker check should fail when the daemon is down: %+v", c)
-		}
-	}
-}
-
 // TestIsRunning checks IsRunning reflects the registry's own view: false
 // before a scenario deploys, true while it is registered, false again once it
 // stops -- the boolean management.RunningChecker gives Library.Delete.
@@ -1275,8 +1228,7 @@ func fullTestConfig(root string) *config.AppConfig {
 		Shell:   config.Shell{ReadBufferBytes: 4096, MaxTerminalDimension: 1000},
 		Display: config.Display{ReadBufferBytes: 65536},
 		Diagnostics: config.Diagnostics{
-			WirelessBinaries: []string{"iw"}, HwsimModule: "mac80211_hwsim", MinFreeBytes: 1 << 30,
-			NetworkModules: []string{"veth"}, CANModules: []string{"vcan"}, KVMModules: []string{"kvm_intel"},
+			HwsimModule: "mac80211_hwsim", MinFreeBytes: 1 << 30, CheckTimeout: time.Second,
 		},
 		HostUsage: config.HostUsage{SampleWindow: time.Second},
 		Observer:  config.Observer{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30, SignalSampleInterval: time.Second, MediaQueueRecords: 1024},
@@ -1341,15 +1293,15 @@ func TestPutConfigListUpdates(t *testing.T) {
 	}
 	o := New(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 
-	if err := o.PutConfig(context.Background(), nil, map[string][]string{"diagnostics.wireless_binaries": {"iw", "a,b"}}, nil); err != nil {
+	if err := o.PutConfig(context.Background(), nil, map[string][]string{"hardware.idle_cmd": {"iw", "a,b"}}, nil); err != nil {
 		t.Fatalf("PutConfig: %v", err)
 	}
-	if got := o.savedCfg.Load().Diagnostics.WirelessBinaries; len(got) != 2 || got[1] != "a,b" {
-		t.Fatalf("saved WirelessBinaries = %q, want [iw a,b]", got)
+	if got := o.savedCfg.Load().Hardware.IdleCmd; len(got) != 2 || got[1] != "a,b" {
+		t.Fatalf("saved IdleCmd = %q, want [iw a,b]", got)
 	}
 	if err := o.PutConfig(context.Background(),
-		map[string]string{"diagnostics.wireless_binaries": "iw"},
-		map[string][]string{"diagnostics.wireless_binaries": {"iw"}}, nil); err == nil {
+		map[string]string{"hardware.idle_cmd": "iw"},
+		map[string][]string{"hardware.idle_cmd": {"iw"}}, nil); err == nil {
 		t.Fatal("PutConfig with a path in both maps = nil error, want one")
 	}
 }
@@ -1516,16 +1468,22 @@ func TestPutConfigScenariosDirDoesNotReachLibrary(t *testing.T) {
 	}
 }
 
-// TestListDockerResources checks the daemon's inventory is passed on as it is,
-// and a failure is surfaced rather than presented as an empty host.
+// TestListDockerResources checks a resource names its scenario and node only
+// when this home owns it, since another home may have a scenario of the same
+// id, and a failure is surfaced rather than presented as an empty host.
 func TestListDockerResources(t *testing.T) {
-	dep := &recordingDeployer{inventory: docker.HostInventory{
-		Containers: []docker.HostContainerInfo{{ID: "c1", IsHeracles: true, Home: "other", Scenario: "demo", Node: "plc1"}},
-		BuildCache: docker.BuildCacheInfo{Records: 3},
-	}}
+	dep := &recordingDeployer{}
 	o := newTestOrch(t, t.TempDir(), dep, &recordingLinker{})
-	if got, err := o.ListDockerResources(context.Background()); err != nil || !reflect.DeepEqual(got, dep.inventory) {
-		t.Fatalf("ListDockerResources = %+v, %v; want %+v", got, err, dep.inventory)
+	dep.inventory = docker.HostInventory{
+		Containers: []docker.HostContainerInfo{{ID: "c1", Home: o.home, Scenario: "demo", Node: "plc1"}, {ID: "c2", Home: "other", Scenario: "demo", Node: "plc1"}},
+		Networks:   []docker.HostNetworkInfo{{ID: "n1", Home: o.home, Scenario: "demo"}, {ID: "n2", Home: "other", Scenario: "demo"}},
+	}
+	want := docker.HostInventory{
+		Containers: []docker.HostContainerInfo{{ID: "c1", Home: o.home, Scenario: "demo", Node: "plc1"}, {ID: "c2", Home: "other"}},
+		Networks:   []docker.HostNetworkInfo{{ID: "n1", Home: o.home, Scenario: "demo"}, {ID: "n2", Home: "other"}},
+	}
+	if got, err := o.ListDockerResources(context.Background()); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("ListDockerResources = %+v, %v; want %+v", got, err, want)
 	}
 	dep.inventoryErr = errors.New("daemon unreachable")
 	if _, err := o.ListDockerResources(context.Background()); err == nil {
@@ -1547,13 +1505,68 @@ func TestPruneDocker(t *testing.T) {
 	if _, err := o.PruneDocker(context.Background(), DockerBuildCache); err != nil {
 		t.Fatalf("PruneDocker(build cache) = %v", err)
 	}
-	if !slices.Equal(dep.pruned, []string{"volumes", "build_cache"}) {
+	if !slices.Equal(dep.pruned, []docker.ResourceKind{docker.KindVolumes, docker.KindBuildCache}) {
 		t.Fatalf("pruned = %v, want the volumes then the build cache", dep.pruned)
 	}
 
 	dep.pruneErr = errors.New("prune boom")
 	if got, err := o.PruneDocker(context.Background(), DockerImages); err == nil || got.Deleted != 3 {
 		t.Fatalf("PruneDocker on error = %+v, %v; want the partial result and the error", got, err)
+	}
+}
+
+// TestPruneDockerSparesTheImagesOfADeploy checks an image prune is refused
+// while a scenario is built or deployed, since an image it has built has no
+// container yet; the other kinds go on, and once it ended images go too.
+func TestPruneDockerSparesTheImagesOfADeploy(t *testing.T) {
+	start := map[string]func(o *Orchestrator, id string) (Progress, error){
+		"build": func(o *Orchestrator, id string) (Progress, error) {
+			return o.Build(context.Background(), id, revisionFor(o, id))
+		},
+		"deploy": func(o *Orchestrator, id string) (Progress, error) {
+			return o.Deploy(context.Background(), id, revisionFor(o, id), false)
+		},
+	}
+	for name, begin := range start {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: r1, runtime: network, image: {packages: {apt: [tcpdump]}}, interfaces: [{name: eth1}]}\n")
+			dep := &recordingDeployer{buildGate: make(chan struct{}), buildBegan: make(chan struct{}, 8)}
+			o := newTestOrch(t, root, dep, &recordingLinker{})
+			progress, err := begin(o, "demo")
+			if err != nil {
+				t.Fatalf("%s = %v", name, err)
+			}
+			select {
+			case <-dep.buildBegan:
+			case <-time.After(5 * time.Second):
+				t.Fatal("no image was built")
+			}
+			if _, err := o.PruneDocker(context.Background(), DockerImages); !errors.Is(err, ErrDeployInProgress) {
+				t.Errorf("image prune during a %s = %v, want ErrDeployInProgress", name, err)
+			}
+			if _, err := o.PruneDocker(context.Background(), DockerVolumes); err != nil {
+				t.Errorf("volume prune during a %s = %v", name, err)
+			}
+			close(dep.buildGate)
+			for range progress.Events {
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for err = ErrDeployInProgress; errors.Is(err, ErrDeployInProgress) && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+				_, err = o.PruneDocker(context.Background(), DockerImages)
+			}
+			if err != nil {
+				t.Errorf("image prune after the %s = %v", name, err)
+			}
+			if name == "deploy" {
+				destroyed, err := o.Destroy(context.Background(), "demo")
+				if err != nil {
+					t.Fatalf("Destroy = %v", err)
+				}
+				for range destroyed.Events {
+				}
+			}
+		})
 	}
 }
 

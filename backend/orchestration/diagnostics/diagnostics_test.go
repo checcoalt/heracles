@@ -5,9 +5,10 @@ import (
 	"errors"
 	"io/fs"
 	"math"
-	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 	"unicode"
 
 	"heracles/backend/domain/deployment"
@@ -17,7 +18,6 @@ import (
 
 // fakeDocker is a scripted DockerProbe.
 type fakeDocker struct {
-	pingErr    error
 	version    string
 	options    []string
 	versionErr error
@@ -30,9 +30,6 @@ type fakeDocker struct {
 	inContainer bool
 	mountsErr   error
 }
-
-// Ping returns pingErr.
-func (f *fakeDocker) Ping(context.Context) error { return f.pingErr }
 
 // ServerInfo returns the scripted version, options and error.
 func (f *fakeDocker) ServerInfo(context.Context) (string, []string, error) {
@@ -52,6 +49,41 @@ func (f *fakeDocker) SelfMounts(context.Context) (map[string]string, bool, error
 	return f.mounts, f.inContainer, f.mountsErr
 }
 
+// fakeDevices is a scripted DeviceProbe: bad maps a device to why the daemon
+// cannot give it to a node.
+type fakeDevices struct {
+	bad map[string]error
+	// wait makes every probe last until its context ends.
+	wait bool
+	// probes counts the calls.
+	probes atomic.Int32
+}
+
+// Present answers from bad, for the image vm nodes run.
+func (f *fakeDevices) Present(ctx context.Context, image, path string) error {
+	f.probes.Add(1)
+	if f.wait {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	if image != qemuImage {
+		return errors.New("looked for from " + image)
+	}
+	return f.bad[path]
+}
+
+// Group answers from bad, for the image a serial line is lent to.
+func (f *fakeDevices) Group(ctx context.Context, image, path string) (string, error) {
+	if f.wait {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	if image != runnerImage {
+		return "", errors.New("read from " + image)
+	}
+	return "20", f.bad[path]
+}
+
 // fakeHost is a scripted HostProbe; each *Err field forces its probe to fail.
 type fakeHost struct {
 	effective     uint64
@@ -62,21 +94,17 @@ type fakeHost struct {
 	free          uint64
 	freeErr       error
 	present       map[string]bool
-	modules       map[string]bool
+	missing       map[string]bool
+	loaded        map[string]bool
 	moduleErr     error
 	ifaces        map[string]bool
 	ifaceErr      error
-	radios        map[string]bool
+	radios        map[string]string
 	radioErr      error
-	devices       map[string]bool
-	deviceErr     error
 	defaultRoutes []string
 	routeErr      error
 	addrIface     map[string]string
 	addrErr       error
-	kvmErr        error
-	virt          bool
-	virtErr       error
 	synced        bool
 	clockErr      error
 }
@@ -86,8 +114,8 @@ func (f *fakeHost) Capabilities(context.Context) (effective, permitted uint64, e
 	return f.effective, f.permitted, f.capsErr
 }
 
-// EnsureWritable returns the error scripted for path.
-func (f *fakeHost) EnsureWritable(_ context.Context, path string) error { return f.writableErr[path] }
+// Writable returns the error scripted for path.
+func (f *fakeHost) Writable(_ context.Context, path string) error { return f.writableErr[path] }
 
 // DiskUsage returns the scripted total and free space.
 func (f *fakeHost) DiskUsage(context.Context, string) (total, free uint64, err error) {
@@ -102,12 +130,15 @@ func (f *fakeHost) LookPath(_ context.Context, name string) (string, bool) {
 	return "", false
 }
 
-// ModuleAvailable answers from modules, or fails with moduleErr.
+// ModuleLoaded answers from loaded.
+func (f *fakeHost) ModuleLoaded(_ context.Context, name string) bool { return f.loaded[name] }
+
+// ModuleAvailable finds every module but missing, or fails with moduleErr.
 func (f *fakeHost) ModuleAvailable(_ context.Context, name string) (bool, error) {
 	if f.moduleErr != nil {
 		return false, f.moduleErr
 	}
-	return f.modules[name], nil
+	return !f.missing[name], nil
 }
 
 // InterfaceExists answers from ifaces, or fails with ifaceErr.
@@ -118,28 +149,10 @@ func (f *fakeHost) InterfaceExists(_ context.Context, name string) (bool, error)
 	return f.ifaces[name], nil
 }
 
-// RadioExists answers from radios, or fails with radioErr.
-func (f *fakeHost) RadioExists(_ context.Context, name string) (bool, error) {
-	if f.radioErr != nil {
-		return false, f.radioErr
-	}
-	return f.radios[name], nil
-}
-
-// DeviceExists answers from devices, or fails with deviceErr.
-func (f *fakeHost) DeviceExists(_ context.Context, path string) (bool, error) {
-	if f.deviceErr != nil {
-		return false, f.deviceErr
-	}
-	return f.devices[path], nil
-}
-
-// OpenKVM returns kvmErr.
-func (f *fakeHost) OpenKVM(context.Context, string) error { return f.kvmErr }
-
-// VirtualizationExtensions returns the scripted CPU flag.
-func (f *fakeHost) VirtualizationExtensions(context.Context) (bool, error) {
-	return f.virt, f.virtErr
+// RadioInterface answers from radios, or fails with radioErr.
+func (f *fakeHost) RadioInterface(_ context.Context, name string) (string, bool, error) {
+	iface, ok := f.radios[name]
+	return iface, ok, f.radioErr
 }
 
 // ClockSynchronized returns the scripted clock state.
@@ -166,19 +179,16 @@ const (
 // healthyConfig is a config every check can pass against.
 func healthyConfig() Config {
 	return Config{
-		RunnerImage:      runnerImage,
-		QEMUImage:        qemuImage,
-		FRRImage:         frrImage,
-		OpenPLCImage:     openplcImage,
-		APIAddress:       "0.0.0.0:8080",
-		ScenariosDir:     "/srv/scenarios",
-		VMDir:            "/srv/vm",
-		WirelessBinaries: []string{"iw", "hostapd"},
-		HwsimModule:      "mac80211_hwsim",
-		NetworkModules:   []string{"veth", "sch_netem"},
-		CANModules:       []string{"vcan", "can_raw"},
-		KVMModules:       []string{"kvm_intel", "kvm_amd"},
-		MinFreeBytes:     20 << 30,
+		RunnerImage:  runnerImage,
+		QEMUImage:    qemuImage,
+		FRRImage:     frrImage,
+		OpenPLCImage: openplcImage,
+		APIAddress:   "0.0.0.0:8080",
+		ScenariosDir: "/srv/scenarios",
+		VMDir:        "/srv/vm",
+		HwsimModule:  "mac80211_hwsim",
+		MinFreeBytes: 20 << 30,
+		CheckTimeout: time.Minute,
 	}
 }
 
@@ -197,18 +207,13 @@ const grantedCaps uint64 = 1<<unix.CAP_NET_ADMIN | 1<<unix.CAP_NET_RAW | 1<<unix
 // included.
 func healthyHost() *fakeHost {
 	return &fakeHost{
-		effective: grantedCaps,
-		permitted: grantedCaps | 1<<unix.CAP_SYS_MODULE,
-		present:   map[string]bool{"iw": true, "hostapd": true},
-		modules: map[string]bool{
-			"mac80211_hwsim": true, "veth": true, "sch_netem": true,
-			"vcan": true, "can_raw": true, "kvm_intel": true,
-		},
+		effective:     grantedCaps,
+		permitted:     grantedCaps | 1<<unix.CAP_SYS_MODULE,
+		present:       map[string]bool{"iw": true, "hostapd": true, "wpa_supplicant": true, "modprobe": true},
+		missing:       map[string]bool{},
 		ifaces:        map[string]bool{"enp3s0": true},
-		radios:        map[string]bool{},
-		devices:       map[string]bool{deployment.KVMDevice: true, deployment.TunDevice: true, "/dev/ttyACM0": true},
+		radios:        map[string]string{},
 		defaultRoutes: []string{"eth0"},
-		virt:          true,
 		synced:        true,
 		total:         2 << 40,
 		free:          1 << 40,
@@ -221,6 +226,8 @@ type checkCase struct {
 	cfg    func(*Config)
 	docker func(*fakeDocker)
 	host   func(*fakeHost)
+	// badDevices maps a device to why the daemon cannot give it to a node.
+	badDevices map[string]error
 	// wantStatus is the expected status; wantDetail the substrings the
 	// detail must contain, notInDetail those it must not.
 	wantStatus  Status
@@ -230,6 +237,18 @@ type checkCase struct {
 	// empty one.
 	wantHint string
 	noHint   bool
+}
+
+// runCheck runs the check id alone.
+func runCheck(t *testing.T, s *Service, id string) Result {
+	t.Helper()
+	for _, c := range s.checks {
+		if c.id == id {
+			return c.result(t.Context(), s.cfg.CheckTimeout)
+		}
+	}
+	t.Fatalf("no check %q", id)
+	return Result{}
 }
 
 // runCases runs check id once per case over healthy probes modified by the
@@ -248,10 +267,7 @@ func runCases(t *testing.T, id string, cases []checkCase) {
 			if tc.host != nil {
 				tc.host(h)
 			}
-			r, ok := New(cfg, d, h).RunOne(t.Context(), id)
-			if !ok || r.ID != id {
-				t.Fatalf("RunOne(%q) = %+v, %v; want the check", id, r, ok)
-			}
+			r := runCheck(t, New(cfg, d, &fakeDevices{bad: tc.badDevices}, h), id)
 			if r.Status != tc.wantStatus {
 				t.Errorf("status = %q, want %q (detail %q)", r.Status, tc.wantStatus, r.Detail)
 			}
@@ -281,45 +297,59 @@ func runCases(t *testing.T, id string, cases []checkCase) {
 	}
 }
 
-// TestRunAllReportsEveryCheckInOrder runs all twelve checks on a healthy host
-// and gets them in registration order, each with its label, group, scope and
-// a non-blocking status.
+// TestRunAllReportsEveryCheckInOrder runs every check on a healthy host and
+// gets them in registration order, each with its label, scope and a
+// non-blocking status.
 func TestRunAllReportsEveryCheckInOrder(t *testing.T) {
 	want := []struct {
 		id     string
-		group  Group
 		scope  string
 		status Status
 	}{
-		{"docker", GroupCore, "", StatusOK},
-		{"net_admin", GroupCore, "", StatusOK},
-		{"storage", GroupCore, "", StatusOK},
-		{"disk_space", GroupCore, "", StatusOK},
-		{"home_path", GroupCore, "", StatusOK},
-		{"network_modules", GroupCore, "", StatusOK},
-		{"clock", GroupCore, "", StatusOK},
-		{"kvm", GroupCapabilities, "vm nodes", StatusOK},
-		{"can", GroupCapabilities, "can scenarios", StatusOK},
-		{"wireless", GroupCapabilities, "wifi scenarios", StatusOK},
-		{"hardware", GroupCapabilities, "hardware nodes", StatusInfo},
-		{"images", GroupImages, "informational", StatusInfo},
+		{"docker", "", StatusOK},
+		{"net_admin", "", StatusOK},
+		{"storage", "", StatusOK},
+		{"disk_space", "", StatusOK},
+		{"home_path", "", StatusOK},
+		{"network_modules", "", StatusOK},
+		{"clock", "", StatusOK},
+		{"vm_storage", "vm nodes", StatusOK},
+		{"tun", "vm nodes", StatusOK},
+		{"kvm", "KVM-accelerated vm nodes", StatusOK},
+		{"can", "can scenarios", StatusOK},
+		{"wireless", "wifi scenarios", StatusOK},
+		{"hardware", "hardware nodes", StatusInfo},
+		{"images", "", StatusInfo},
 	}
-	results := New(healthyConfig(), healthyDocker(), healthyHost()).RunAll(t.Context())
+	results := New(healthyConfig(), healthyDocker(), &fakeDevices{}, healthyHost()).RunAll(t.Context())
 	if len(results) != len(want) {
 		t.Fatalf("RunAll returned %d results, want %d", len(results), len(want))
 	}
 	for i, w := range want {
 		r := results[i]
-		if r.ID != w.id || r.Group != w.group || r.Scope != w.scope || r.Status != w.status || r.Label == "" || r.Detail == "" {
-			t.Errorf("results[%d] = %+v, want id %q group %q scope %q status %q with a label and detail", i, r, w.id, w.group, w.scope, w.status)
+		if r.ID != w.id || r.Scope != w.scope || r.Status != w.status || r.Label == "" || r.Detail == "" {
+			t.Errorf("results[%d] = %+v, want id %q scope %q status %q with a label and detail", i, r, w.id, w.scope, w.status)
 		}
 	}
 }
 
-// TestRunOneUnknownIDReportsNotFound returns false for an id no check has.
-func TestRunOneUnknownIDReportsNotFound(t *testing.T) {
-	if r, ok := New(healthyConfig(), healthyDocker(), healthyHost()).RunOne(t.Context(), "nope"); ok {
-		t.Fatalf("RunOne(nope) = %+v, true; want false", r)
+// TestRunAllBoundsEachCheck checks a daemon that accepts a request and never
+// answers costs only its own check's budget: every result comes back, and what
+// it was asked is not verified rather than wrong.
+func TestRunAllBoundsEachCheck(t *testing.T) {
+	cfg := healthyConfig()
+	cfg.CheckTimeout = 20 * time.Millisecond
+	cfg.HardwareDevices = map[string]string{"mcu-a": "/dev/ttyACM0", "mcu-b": "/dev/ttyACM1"}
+	for _, r := range New(cfg, healthyDocker(), &fakeDevices{wait: true}, healthyHost()).RunAll(t.Context()) {
+		if device := r.ID == "kvm" || r.ID == "tun"; device && (r.Status != StatusInfo || !strings.Contains(r.Detail, "not verified: context deadline exceeded")) {
+			t.Errorf("%s = %+v, want it not verified", r.ID, r)
+		}
+		if r.ID == "hardware" && (r.Status != StatusInfo || !strings.Contains(r.Detail, "not verified: mcu-a, mcu-b (")) {
+			t.Errorf("hardware = %+v, want both devices not verified", r)
+		}
+		if r.Status == StatusWarning || r.Status == StatusError {
+			t.Errorf("%s = %+v, want nothing blocked", r.ID, r)
+		}
 	}
 }
 
@@ -330,23 +360,13 @@ func TestCheckDocker(t *testing.T) {
 		{name: "reachable daemon reports its version", wantStatus: StatusOK, wantDetail: []string{"27.3.1"}, noHint: true},
 		{
 			name:       "permission denied asks for the docker group",
-			docker:     func(d *fakeDocker) { d.pingErr = errors.New("Got permission denied while trying to connect") },
-			wantStatus: StatusError, wantDetail: []string{"Permission denied"}, wantHint: "usermod -aG docker",
+			docker:     func(d *fakeDocker) { d.versionErr = errors.New("Got permission denied while trying to connect") },
+			wantStatus: StatusError, wantDetail: []string{"Permission denied"}, wantHint: "restart Heracles",
 		},
 		{
-			name:       "stopped daemon asks to start it",
-			docker:     func(d *fakeDocker) { d.pingErr = errors.New("cannot connect to the Docker daemon") },
-			wantStatus: StatusError, wantDetail: []string{"not reachable"}, wantHint: "systemctl start docker",
-		},
-		{
-			name:       "unreadable daemon info is a warning",
-			docker:     func(d *fakeDocker) { d.version, d.versionErr = "", errors.New("version call failed") },
-			wantStatus: StatusWarning, wantDetail: []string{"could not be read", "version call failed", "rootless"},
-		},
-		{
-			name:       "empty version is reported as unknown",
-			docker:     func(d *fakeDocker) { d.version = "" },
-			wantStatus: StatusOK, wantDetail: []string{"unknown"},
+			name:       "a daemon that does not answer is quoted",
+			docker:     func(d *fakeDocker) { d.versionErr = errors.New("tls: bad certificate") },
+			wantStatus: StatusError, wantDetail: []string{"does not answer: tls: bad certificate"}, wantHint: "systemctl enable --now docker",
 		},
 		{
 			name:       "rootless daemon is an error",
@@ -378,7 +398,7 @@ func TestCheckNetAdmin(t *testing.T) {
 		{
 			name: "nothing granted names all four", host: func(h *fakeHost) { h.effective = 0 },
 			wantStatus: StatusError, wantDetail: []string{"CAP_NET_ADMIN (", "CAP_SYS_PTRACE", "CAP_SYS_ADMIN", "CAP_NET_RAW"},
-			wantHint: "setcap cap_net_admin,cap_net_raw,cap_sys_ptrace,cap_sys_admin+eip",
+			wantHint: "setcap cap_net_admin,cap_net_raw,cap_sys_ptrace,cap_sys_admin+eip ./heracles",
 		},
 		{
 			name: "CAP_NET_ADMIN alone is not enough", host: func(h *fakeHost) { h.effective = 1 << unix.CAP_NET_ADMIN },
@@ -395,16 +415,44 @@ func TestCheckNetAdmin(t *testing.T) {
 	})
 }
 
-// TestCheckStorage passes writable directories and names each one that is
-// not, with its error and a chown remedy.
+// TestCheckStorage tells a missing scenarios directory from one that is not
+// writable, each with its remedy; the VM directory is not its business.
 func TestCheckStorage(t *testing.T) {
 	runCases(t, "storage", []checkCase{
-		{name: "both writable", wantStatus: StatusOK, wantDetail: []string{"/srv/scenarios and /srv/vm"}, noHint: true},
+		{name: "writable, whatever the VM directory", host: func(h *fakeHost) { h.writableErr = map[string]error{"/srv/vm": fs.ErrPermission} }, wantStatus: StatusOK, wantDetail: []string{"/srv/scenarios"}, notInDetail: []string{"/srv/vm"}, noHint: true},
 		{
-			name:       "an unwritable directory is named with its error",
-			host:       func(h *fakeHost) { h.writableErr = map[string]error{"/srv/vm": errors.New("read-only file system")} },
-			wantStatus: StatusError, wantDetail: []string{"/srv/vm (read-only file system)"}, notInDetail: []string{"/srv/scenarios"},
-			wantHint: "chown -R $USER:$USER /srv/scenarios /srv/vm",
+			name: "not writable", host: func(h *fakeHost) { h.writableErr = map[string]error{"/srv/scenarios": fs.ErrPermission} },
+			wantStatus: StatusError, wantDetail: []string{"/srv/scenarios is not writable (permission denied)"}, wantHint: "chown -R $USER:$USER /srv/scenarios",
+		},
+		{
+			name: "missing, never created", host: func(h *fakeHost) { h.writableErr = map[string]error{"/srv/scenarios": fs.ErrNotExist} },
+			wantStatus: StatusError, wantDetail: []string{"/srv/scenarios does not exist"}, wantHint: "mkdir -p /srv/scenarios",
+		},
+	})
+}
+
+// TestCheckVMStorage only warns, about vm nodes: a directory missing, not
+// writable or, in a container, not at the path the daemon sees.
+func TestCheckVMStorage(t *testing.T) {
+	runCases(t, "vm_storage", []checkCase{
+		{name: "usable", wantStatus: StatusOK, wantDetail: []string{"/srv/vm"}, noHint: true},
+		{
+			name: "missing", host: func(h *fakeHost) { h.writableErr = map[string]error{"/srv/vm": fs.ErrNotExist} },
+			wantStatus: StatusWarning, wantDetail: []string{"/srv/vm does not exist"}, wantHint: "mkdir -p /srv/vm",
+		},
+		{
+			name: "not writable", host: func(h *fakeHost) { h.writableErr = map[string]error{"/srv/vm": fs.ErrPermission} },
+			wantStatus: StatusWarning, wantDetail: []string{"/srv/vm is not writable"}, wantHint: "chown",
+		},
+		{
+			name: "mounted elsewhere", docker: func(d *fakeDocker) {
+				d.inContainer, d.mounts = true, map[string]string{"/srv": "/srv", "/srv/vm": "/elsewhere"}
+			},
+			wantStatus: StatusWarning, wantDetail: []string{"/srv/vm is mounted from /elsewhere"}, wantHint: "HERACLES_HOME",
+		},
+		{
+			name: "mounts not inspectable", docker: func(d *fakeDocker) { d.inContainer, d.mountsErr = true, errors.New("denied") },
+			wantStatus: StatusWarning, wantDetail: []string{"denied"},
 		},
 	})
 }
@@ -421,38 +469,6 @@ func TestCheckDiskSpace(t *testing.T) {
 		},
 		{name: "unreadable free space warns", host: func(h *fakeHost) { h.freeErr = errors.New("statfs failed") }, wantStatus: StatusWarning, wantDetail: []string{"statfs failed"}},
 	})
-}
-
-// TestDiskSpaceFigures carries the filesystem's figures on the disk_space
-// check whenever it could be read, above or below the threshold, and on no
-// other check.
-func TestDiskSpaceFigures(t *testing.T) {
-	cases := []struct {
-		name        string
-		total, free uint64
-		freeErr     error
-		want        *DiskFigures
-	}{
-		{name: "above the threshold", total: 100 << 30, free: 30 << 30, want: &DiskFigures{Used: 70 << 30, Total: 100 << 30, Threshold: 20 << 30}},
-		{name: "below the threshold", total: 100 << 30, free: 1 << 30, want: &DiskFigures{Used: 99 << 30, Total: 100 << 30, Threshold: 20 << 30}},
-		{name: "free above total saturates", total: 1 << 30, free: 30 << 30, want: &DiskFigures{Used: 0, Total: 1 << 30, Threshold: 20 << 30}},
-		{name: "unreadable filesystem", freeErr: errors.New("statfs failed")},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			h := healthyHost()
-			h.total, h.free, h.freeErr = tc.total, tc.free, tc.freeErr
-			for _, r := range New(healthyConfig(), healthyDocker(), h).RunAll(t.Context()) {
-				want := tc.want
-				if r.ID != "disk_space" {
-					want = nil
-				}
-				if !reflect.DeepEqual(r.Disk, want) {
-					t.Errorf("check %q: disk figures = %+v, want %+v", r.ID, r.Disk, want)
-				}
-			}
-		})
-	}
 }
 
 // TestFormatBytes renders bytes below 1 KiB as is and larger values in the
@@ -472,7 +488,7 @@ func TestFormatBytes(t *testing.T) {
 	}
 }
 
-// TestCheckHomePath requires, inside a container, that both directories sit
+// TestCheckHomePath requires, inside a container, that the scenarios sit
 // under a mount whose daemon-side source is the same path, choosing the
 // longest covering mount.
 func TestCheckHomePath(t *testing.T) {
@@ -480,7 +496,7 @@ func TestCheckHomePath(t *testing.T) {
 		return func(d *fakeDocker) { d.mounts, d.inContainer = mounts, true }
 	}
 	runCases(t, "home_path", []checkCase{
-		{name: "native host", wantStatus: StatusOK, wantDetail: []string{"Running on the host"}},
+		{name: "native host", wantStatus: StatusOK, wantDetail: []string{"same path"}},
 		{
 			name:       "inspect failure warns",
 			docker:     func(d *fakeDocker) { d.inContainer, d.mountsErr = true, errors.New("denied") },
@@ -496,25 +512,25 @@ func TestCheckHomePath(t *testing.T) {
 		{name: "no covering mount is an error", docker: inContainer(map[string]string{"/other": "/other"}), wantStatus: StatusError, wantDetail: []string{"not on a mount"}},
 		{
 			name:       "longest prefix wins",
-			docker:     inContainer(map[string]string{"/srv": "/srv", "/srv/vm": "/elsewhere"}),
-			wantStatus: StatusError, wantDetail: []string{"/srv/vm is mounted from /elsewhere"}, notInDetail: []string{"scenarios"},
+			docker:     inContainer(map[string]string{"/srv": "/srv", "/srv/scenarios": "/elsewhere"}),
+			wantStatus: StatusError, wantDetail: []string{"/srv/scenarios is mounted from /elsewhere"},
 		},
 		{name: "sibling prefix is not a cover", docker: inContainer(map[string]string{"/sr": "/x", "/srv": "/srv"}), wantStatus: StatusOK},
 	})
 }
 
-// TestCheckNetworkModules makes a module the kernel lacks a core error and a
+// TestCheckNetworkModules makes a module the kernel lacks an error and a
 // module tree it cannot read a warning.
 func TestCheckNetworkModules(t *testing.T) {
 	runCases(t, "network_modules", []checkCase{
-		{name: "all available", wantStatus: StatusOK, wantDetail: []string{"veth, sch_netem available"}},
+		{name: "all available", wantStatus: StatusOK, wantDetail: []string{"veth", "nft_ct available"}},
 		{
-			name: "missing module is an error", host: func(h *fakeHost) { h.modules["sch_netem"] = false },
+			name: "missing module is an error", host: func(h *fakeHost) { h.missing["sch_netem"] = true },
 			wantStatus: StatusError, wantDetail: []string{"sch_netem"}, notInDetail: []string{"veth"}, wantHint: "linux-modules-extra",
 		},
 		{
 			name: "unreadable tree is a warning", host: func(h *fakeHost) { h.moduleErr = errors.New("no module index") },
-			wantStatus: StatusWarning, wantDetail: []string{"no module index"}, wantHint: "/lib/modules",
+			wantStatus: StatusWarning, wantDetail: []string{"no module index"}, wantHint: "-v /lib/modules",
 		},
 	})
 }
@@ -528,112 +544,101 @@ func TestCheckClock(t *testing.T) {
 	})
 }
 
-// TestKVMUsable checks the exported answer follows the kvm check's own
-// judgment of the device and ignores the tun device.
+// TestKVMUsable checks the answer is the last verdict of the kvm check, true
+// before there is one, that it starts no probe of its own, and that a run which
+// could not verify the device changes nothing.
 func TestKVMUsable(t *testing.T) {
-	h := healthyHost()
-	h.devices[deployment.TunDevice] = false
-	if !New(healthyConfig(), healthyDocker(), h).KVMUsable(t.Context()) {
-		t.Fatal("KVMUsable = false on a host whose KVM device works")
+	docker, devices := healthyDocker(), &fakeDevices{bad: map[string]error{deployment.KVMDevice: errors.New("no such file or directory")}}
+	s := New(healthyConfig(), docker, devices, healthyHost())
+	usable := func(when string, want bool) {
+		t.Helper()
+		before := devices.probes.Load()
+		if got := s.KVMUsable(); got != want {
+			t.Errorf("%s: KVMUsable = %v, want %v", when, got, want)
+		}
+		if devices.probes.Load() != before {
+			t.Errorf("%s: KVMUsable started a probe", when)
+		}
 	}
-	h.kvmErr = &fs.PathError{Op: "open", Path: deployment.KVMDevice, Err: unix.ENOENT}
-	if New(healthyConfig(), healthyDocker(), h).KVMUsable(t.Context()) {
-		t.Fatal("KVMUsable = true on a host without the KVM device")
-	}
+	usable("before any check", true)
+	runCheck(t, s, "kvm")
+	usable("missing", false)
+	docker.exists[qemuImage] = false
+	runCheck(t, s, "kvm")
+	usable("missing, then not verified", false)
+	docker.exists[qemuImage], devices.bad = true, nil
+	runCheck(t, s, "kvm")
+	usable("present", true)
 }
 
-// TestCheckKVM passes a usable KVM and tun, and warns with the cause for
-// every way a host can fail vm nodes.
-func TestCheckKVM(t *testing.T) {
-	openFails := func(errno unix.Errno) func(*fakeHost) {
-		return func(h *fakeHost) { h.kvmErr = &fs.PathError{Op: "open", Path: deployment.KVMDevice, Err: errno} }
-	}
-	and := func(first, second func(*fakeHost)) func(*fakeHost) {
-		return func(h *fakeHost) { first(h); second(h) }
-	}
+// TestCheckVMDevices looks for each device from a vm node's image and says what a
+// missing one costs: without tun no vm node starts, without KVM an emulated
+// one still does. A device nothing can look at yet is not verified.
+func TestCheckVMDevices(t *testing.T) {
+	gone := errors.New("no such file or directory")
+	unbuilt := func(d *fakeDocker) { d.exists[qemuImage] = false }
+	unread := func(d *fakeDocker) { d.existsErr = errors.New("daemon error") }
 	runCases(t, "kvm", []checkCase{
-		{name: "opened", wantStatus: StatusOK, wantDetail: []string{"usable", deployment.TunDevice + " present", "qemu-runner"}},
-		{name: "not openable, judged from CPU and module", host: openFails(unix.EACCES), wantStatus: StatusOK, wantDetail: []string{"VT-x/AMD-V", "not opened"}},
-		{name: "absent", host: openFails(unix.ENOENT), wantStatus: StatusWarning, wantDetail: []string{deployment.KVMDevice + " not present"}, wantHint: "docker-run.sh --vms"},
+		{name: "present, which says nothing of a VM", wantStatus: StatusOK, wantDetail: []string{deployment.KVMDevice + " is present"}, notInDetail: []string{"open", "usable"}, noHint: true},
 		{
-			name: "no hypervisor, CPU without virtualization", host: and(openFails(unix.ENODEV), func(h *fakeHost) { h.virt = false }),
-			wantStatus: StatusWarning, wantDetail: []string{"no hypervisor", "nested virtualization"}, wantHint: "nestedVirtualization=true",
+			name: "missing", badDevices: map[string]error{deployment.KVMDevice: gone, deployment.TunDevice: gone},
+			wantStatus: StatusWarning, wantDetail: []string{"no such file", "only with accel: emulated"}, wantHint: "sudo modprobe kvm_intel",
 		},
-		{name: "no hypervisor, CPU capable", host: openFails(unix.ENXIO), wantStatus: StatusWarning, wantDetail: []string{"no KVM module is loaded"}},
+		{name: "no image to look from", docker: unbuilt, wantStatus: StatusInfo, wantDetail: []string{"not verified", qemuImage}, noHint: true},
+		{name: "image unreadable", docker: unread, wantStatus: StatusInfo, wantDetail: []string{"not verified", "daemon error"}, noHint: true},
+	})
+	runCases(t, "tun", []checkCase{
+		{name: "present without KVM", badDevices: map[string]error{deployment.KVMDevice: gone}, wantStatus: StatusOK, noHint: true},
 		{
-			name: "no hypervisor, CPU flags unreadable", host: and(openFails(unix.ENODEV), func(h *fakeHost) { h.virtErr = errors.New("cpuinfo gone") }),
-			wantStatus: StatusWarning, wantDetail: []string{"cpuinfo gone"},
+			name: "missing", badDevices: map[string]error{deployment.TunDevice: gone},
+			wantStatus: StatusWarning, wantDetail: []string{"no vm node can start"}, wantHint: "sudo modprobe tun",
 		},
-		{name: "not openable, CPU without virtualization", host: and(openFails(unix.EPERM), func(h *fakeHost) { h.virt = false }), wantStatus: StatusWarning, wantDetail: []string{"not openable by this process", "device's group", "no VT-x/AMD-V"}},
-		{
-			name: "not openable, CPU flags unreadable", host: and(openFails(unix.EACCES), func(h *fakeHost) { h.virtErr = errors.New("cpuinfo gone") }),
-			wantStatus: StatusWarning, wantDetail: []string{"cpuinfo gone"},
-		},
-		{
-			name: "not openable, no vendor module", host: and(openFails(unix.EACCES), func(h *fakeHost) { h.modules["kvm_intel"] = false }),
-			wantStatus: StatusWarning, wantDetail: []string{"none of kvm_intel, kvm_amd"},
-		},
-		{
-			name: "not openable, vendor modules unreadable", host: and(openFails(unix.EACCES), func(h *fakeHost) { h.moduleErr = errors.New("no module index") }),
-			wantStatus: StatusWarning, wantDetail: []string{"could not check", "no module index"}, notInDetail: []string{"none of"},
-		},
-		{name: "ioctl fails", host: func(h *fakeHost) { h.kvmErr = errors.New("KVM_CREATE_VM: invalid argument") }, wantStatus: StatusWarning, wantDetail: []string{"KVM_CREATE_VM"}},
-		{
-			name: "tun absent", host: func(h *fakeHost) { delete(h.devices, deployment.TunDevice) },
-			wantStatus: StatusWarning, wantDetail: []string{deployment.TunDevice + " not present"}, wantHint: "modprobe tun",
-		},
-		{name: "tun unreadable", host: func(h *fakeHost) { h.deviceErr = errors.New("stat failed") }, wantStatus: StatusWarning, wantDetail: []string{"stat failed"}},
 	})
 }
 
-// TestCheckCAN only warns, naming missing and unreadable modules and the can
-// install profile.
+// TestCheckCAN only warns, naming missing and unreadable modules with the
+// remedy of each.
 func TestCheckCAN(t *testing.T) {
 	runCases(t, "can", []checkCase{
 		{name: "all available", wantStatus: StatusOK, wantDetail: []string{"vcan, can_raw available"}},
-		{name: "missing module warns", host: func(h *fakeHost) { h.modules["can_raw"] = false }, wantStatus: StatusWarning, wantDetail: []string{"not available", "can_raw"}, wantHint: "modprobe vcan can_raw"},
-		{name: "unreadable tree warns", host: func(h *fakeHost) { h.moduleErr = errors.New("no module index") }, wantStatus: StatusWarning, wantDetail: []string{"could not check", "no module index"}},
+		{name: "missing module warns", host: func(h *fakeHost) { h.missing["can_raw"] = true }, wantStatus: StatusWarning, wantDetail: []string{"not available", "can_raw"}, wantHint: "linux-modules-extra"},
+		{name: "unreadable tree warns", host: func(h *fakeHost) { h.moduleErr = errors.New("no module index") }, wantStatus: StatusWarning, wantDetail: []string{"could not check", "no module index"}, wantHint: "-v /lib/modules"},
 	})
 }
 
-// TestCheckWireless warns on a missing hwsim module or binary and on a
-// capability not permitted to the daemons or modprobe, judging the permitted
-// mask rather than the effective one.
+// TestCheckWireless warns on a missing or already loaded hwsim module, a
+// missing program and a module grant not permitted, each with its own remedy
+// only.
 func TestCheckWireless(t *testing.T) {
-	notPermitted := func(bit int) func(*fakeHost) {
-		return func(h *fakeHost) { h.permitted &^= 1 << bit }
-	}
 	runCases(t, "wireless", []checkCase{
-		{name: "everything present", wantStatus: StatusOK, wantDetail: []string{"mac80211_hwsim available; iw, hostapd present"}},
+		{name: "everything present", wantStatus: StatusOK, wantDetail: []string{"mac80211_hwsim available; iw, hostapd, wpa_supplicant, modprobe present"}, noHint: true},
 		{
-			name: "missing module and binary", host: func(h *fakeHost) { h.modules["mac80211_hwsim"] = false; h.present["hostapd"] = false },
-			wantStatus: StatusWarning, wantDetail: []string{"mac80211_hwsim not available", "missing binaries: hostapd"},
-			notInDetail: []string{"iw,"}, wantHint: "mac80211_hwsim",
+			name: "missing module and program", host: func(h *fakeHost) { h.missing["mac80211_hwsim"] = true; h.present["hostapd"] = false },
+			wantStatus: StatusWarning, wantDetail: []string{"not available in the running kernel: mac80211_hwsim", "missing programs: hostapd"},
+			notInDetail: []string{"iw,"}, wantHint: "apt-get install iw hostapd",
 		},
-		{name: "unreadable module", host: func(h *fakeHost) { h.moduleErr = errors.New("index unreadable") }, wantStatus: StatusWarning, wantDetail: []string{"could not check mac80211_hwsim", "index unreadable"}},
+		{name: "unreadable module", host: func(h *fakeHost) { h.moduleErr = errors.New("index unreadable") }, wantStatus: StatusWarning, wantDetail: []string{"could not check: mac80211_hwsim", "index unreadable"}},
 		{
-			name: "CAP_NET_RAW not permitted", host: notPermitted(unix.CAP_NET_RAW),
-			wantStatus: StatusWarning, wantDetail: []string{"hostapd/wpa_supplicant cannot be started", "CAP_NET_RAW"}, wantHint: "setcap cap_net_admin",
-		},
-		{
-			name: "CAP_NET_ADMIN not permitted", host: notPermitted(unix.CAP_NET_ADMIN),
-			wantStatus: StatusWarning, wantDetail: []string{"hostapd/wpa_supplicant cannot be started", "CAP_NET_ADMIN"},
+			name: "a loaded module is refused by the deploy", host: func(h *fakeHost) { h.loaded = map[string]bool{"mac80211_hwsim": true} },
+			wantStatus: StatusWarning, wantDetail: []string{"mac80211_hwsim is loaded"}, wantHint: "sudo modprobe -r mac80211_hwsim",
 		},
 		{
-			name: "CAP_SYS_MODULE not permitted", host: notPermitted(unix.CAP_SYS_MODULE),
-			wantStatus: StatusWarning, wantDetail: []string{"CAP_SYS_MODULE"}, notInDetail: []string{"hostapd/wpa_supplicant"}, wantHint: "docker-run.sh --wireless",
-		},
-		{
-			name: "effective narrower than permitted is enough", host: func(h *fakeHost) { h.effective = 1 << unix.CAP_NET_ADMIN },
-			wantStatus: StatusOK,
+			name: "CAP_SYS_MODULE effective is not asked, permitted is", host: func(h *fakeHost) { h.permitted &^= 1 << unix.CAP_SYS_MODULE },
+			wantStatus: StatusWarning, wantDetail: []string{"CAP_SYS_MODULE"},
+			wantHint: "setcap cap_net_admin,cap_net_raw,cap_sys_ptrace,cap_sys_admin,cap_sys_module+eip ./heracles",
 		},
 		{name: "unreadable capabilities", host: func(h *fakeHost) { h.capsErr = errors.New("proc read failed") }, wantStatus: StatusWarning, wantDetail: []string{"proc read failed"}},
 	})
+	h := healthyHost()
+	h.permitted &^= 1 << unix.CAP_SYS_MODULE
+	if r := runCheck(t, New(healthyConfig(), healthyDocker(), &fakeDevices{}, h), "wireless"); strings.Contains(r.FixHint, "apt-get") {
+		t.Errorf("fix hint = %q, want no package remedy for a missing capability", r.FixHint)
+	}
 }
 
-// TestCheckHardware is informational with nothing declared, refuses a port
-// the host cannot give up, and warns on an absent or unreadable entry or a
-// guard that could not run.
+// TestCheckHardware is informational with nothing declared, and warns about
+// each entry a deploy would refuse, a radio whose interface is the uplink
+// included; a device no container can look at yet is not verified.
 func TestCheckHardware(t *testing.T) {
 	declared := func(c *Config) {
 		c.HardwarePorts = map[string]string{"uplink-a": "enp3s0"}
@@ -642,55 +647,53 @@ func TestCheckHardware(t *testing.T) {
 	declaring := func(port, iface string) func(*Config) {
 		return func(c *Config) { declared(c); c.HardwarePorts[port] = iface }
 	}
-	controlPlaneOn := func(h *fakeHost) { h.addrIface = map[string]string{"192.0.2.10": "enp3s0"} }
+	noRunner := func(d *fakeDocker) { d.exists[runnerImage] = false }
 	runCases(t, "hardware", []checkCase{
 		{name: "nothing declared", wantStatus: StatusInfo, wantDetail: []string{"fully emulated"}, noHint: true},
 		{name: "all present", cfg: declared, wantStatus: StatusOK, wantDetail: []string{"1 port(s) and 1 device(s)"}, noHint: true},
-		{name: "a declared radio resolves", cfg: declaring("lab-radio", "phy1"), host: func(h *fakeHost) { h.radios["phy1"] = true }, wantStatus: StatusOK},
+		{name: "a declared radio resolves", cfg: declaring("lab-radio", "phy1"), host: func(h *fakeHost) { h.radios["phy1"] = "" }, wantStatus: StatusOK},
 		{
-			name: "absent port and device warn", cfg: declared, host: func(h *fakeHost) { h.ifaces["enp3s0"] = false; h.devices["/dev/ttyACM0"] = false },
-			wantStatus: StatusWarning, wantDetail: []string{"not found on this host", "uplink-a (enp3s0)", "mcu-a (/dev/ttyACM0)"}, wantHint: "ip -brief link show",
+			name: "absent port and device", cfg: declared, host: func(h *fakeHost) { h.ifaces["enp3s0"] = false },
+			badDevices: map[string]error{"/dev/ttyACM0": errors.New("no such file or directory")},
+			wantStatus: StatusWarning, wantDetail: []string{"uplink-a (enp3s0) not found on this host", "mcu-a: no such file"}, wantHint: "ip -brief link show",
 		},
 		{
-			name:       "the default-route port is an error that outranks absent entries",
-			cfg:        func(c *Config) { declaring("uplink-b", "eth0")(c); c.HardwareDevices["mcu-b"] = "/dev/ttyACM9" },
-			wantStatus: StatusError, wantDetail: []string{"uplink-b (eth0) carries the default route"}, notInDetail: []string{"mcu-b"}, wantHint: "ip route show default",
+			name: "the default-route port", cfg: declaring("uplink-b", "eth0"), host: func(h *fakeHost) { h.ifaces["eth0"] = true },
+			wantStatus: StatusWarning, wantDetail: []string{"uplink-b (eth0) carries this host's default route"}, wantHint: "ip route show default",
 		},
 		{
-			name:       "the control plane's port is an error",
+			name: "a radio carrying the default route", cfg: declaring("lab-radio", "phy0"), host: func(h *fakeHost) { h.radios["phy0"] = "eth0" },
+			wantStatus: StatusWarning, wantDetail: []string{"lab-radio (phy0) carries this host's default route"},
+		},
+		{
+			name:       "the control plane's port",
 			cfg:        func(c *Config) { declared(c); c.APIAddress = "192.0.2.10:8080" },
-			host:       controlPlaneOn,
-			wantStatus: StatusError, wantDetail: []string{"uplink-a (enp3s0) holds the control plane's address"},
+			host:       func(h *fakeHost) { h.addrIface = map[string]string{"192.0.2.10": "enp3s0"} },
+			wantStatus: StatusWarning, wantDetail: []string{"uplink-a (enp3s0) holds the control plane's address"},
 		},
 		{
-			name:       "a malformed API address protects nothing",
-			cfg:        func(c *Config) { declared(c); c.APIAddress = "192.0.2.10" },
-			host:       controlPlaneOn,
-			wantStatus: StatusOK,
+			name: "an unreadable port is not absence", cfg: declared, host: func(h *fakeHost) { h.ifaceErr = errors.New("sysfs unavailable") },
+			wantStatus: StatusWarning, wantDetail: []string{"could not check uplink-a (enp3s0): sysfs unavailable"}, notInDetail: []string{"not found"},
 		},
 		{
-			name: "unreadable probes are not absence", cfg: declared,
-			host: func(h *fakeHost) {
-				h.ifaceErr = errors.New("sysfs unavailable")
-				h.deviceErr = errors.New("stat failed")
-			},
-			wantStatus: StatusWarning, wantDetail: []string{"could not check", "sysfs unavailable", "stat failed"}, notInDetail: []string{"not found on this host"},
+			name: "an unreadable radio is not absence", cfg: declaring("lab-radio", "phy1"), host: func(h *fakeHost) { h.radioErr = errors.New("ieee80211 unavailable") },
+			wantStatus: StatusWarning, wantDetail: []string{"could not check lab-radio (phy1): ieee80211 unavailable"},
 		},
 		{
-			name: "an unreadable radio probe is not absence", cfg: declaring("lab-radio", "phy1"),
-			host:       func(h *fakeHost) { h.radioErr = errors.New("ieee80211 unavailable") },
-			wantStatus: StatusWarning, wantDetail: []string{"lab-radio (phy1): ieee80211 unavailable"},
+			name: "an unreadable routing table", cfg: declared, host: func(h *fakeHost) { h.routeErr = errors.New("proc unavailable") },
+			wantStatus: StatusWarning, wantDetail: []string{"which ports the host keeps", "proc unavailable"},
 		},
 		{
-			name: "an unreadable routing table is reported", cfg: declaring("uplink-b", "eth0"),
-			host:       func(h *fakeHost) { h.routeErr = errors.New("proc unavailable"); h.ifaces["eth0"] = true },
-			wantStatus: StatusWarning, wantDetail: []string{"default route (proc unavailable)"},
+			name: "devices alone need no routing table", cfg: func(c *Config) { declared(c); c.HardwarePorts = nil }, host: func(h *fakeHost) { h.routeErr = errors.New("proc unavailable") },
+			wantStatus: StatusOK, wantDetail: []string{"0 port(s) and 1 device(s)"},
 		},
 		{
-			name:       "an unresolvable control plane interface is reported",
-			cfg:        func(c *Config) { declared(c); c.APIAddress = "192.0.2.10:8080" },
-			host:       func(h *fakeHost) { h.addrErr = errors.New("unreadable") },
-			wantStatus: StatusWarning, wantDetail: []string{"control plane's interface (unreadable)"},
+			name: "no image to look from", cfg: declared, docker: noRunner,
+			wantStatus: StatusInfo, wantDetail: []string{"not verified: mcu-a (", runnerImage}, noHint: true,
+		},
+		{
+			name: "an unverified device is named beside an absent port", cfg: declared, docker: noRunner, host: func(h *fakeHost) { h.ifaces["enp3s0"] = false },
+			wantStatus: StatusWarning, wantDetail: []string{"uplink-a (enp3s0) not found", "not verified: mcu-a ("},
 		},
 	})
 }
@@ -700,16 +703,15 @@ func TestCheckHardware(t *testing.T) {
 func TestCheckHardwareDetailIsSorted(t *testing.T) {
 	cfg := healthyConfig()
 	cfg.HardwarePorts = map[string]string{"port-c": "ethC", "port-a": "ethA", "port-b": "ethB"}
-	s := New(cfg, healthyDocker(), healthyHost())
+	s := New(cfg, healthyDocker(), &fakeDevices{}, healthyHost())
 	for range 20 {
-		r, _ := s.RunOne(t.Context(), "hardware")
-		if !strings.Contains(r.Detail, "port-a (ethA), port-b (ethB), port-c (ethC)") {
+		if r := runCheck(t, s, "hardware"); !strings.HasPrefix(r.Detail, "port-a (ethA) not found on this host; port-b (ethB)") {
 			t.Fatalf("detail = %q, want the ports in name order", r.Detail)
 		}
 	}
 }
 
-// TestCheckImages is informational on present or absent images and an error
+// TestCheckImages is informational on present or absent images and a warning
 // when an image cannot be inspected.
 func TestCheckImages(t *testing.T) {
 	runCases(t, "images", []checkCase{
@@ -719,6 +721,6 @@ func TestCheckImages(t *testing.T) {
 			name: "mixed", docker: func(d *fakeDocker) { d.exists = map[string]bool{runnerImage: true} },
 			wantStatus: StatusInfo, wantDetail: []string{runnerImage + " present; " + qemuImage + ", " + frrImage + ", " + openplcImage + " absent"},
 		},
-		{name: "inspect error is not absence", docker: func(d *fakeDocker) { d.existsErr = errors.New("daemon error") }, wantStatus: StatusError, wantDetail: []string{"could not check", "daemon error"}},
+		{name: "inspect error is not absence", docker: func(d *fakeDocker) { d.existsErr = errors.New("daemon error") }, wantStatus: StatusWarning, wantDetail: []string{"could not check", "daemon error"}},
 	})
 }

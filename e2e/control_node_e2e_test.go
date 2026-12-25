@@ -18,10 +18,10 @@ import (
 )
 
 // findBox returns this instance's container of scenarioID's boxNode, or
-// nil: another Heracles on the host may run the same scenario id.
-func findBox(srv *harness.Server, containers []*heraclesv1.DockerContainerInfo, scenarioID string) *heraclesv1.DockerContainerInfo {
+// nil: one of another Heracles on the host names no scenario.
+func findBox(containers []*heraclesv1.DockerContainerInfo, scenarioID string) *heraclesv1.DockerContainerInfo {
 	for _, c := range containers {
-		if c.GetHomeId() == srv.HomeID() && c.GetScenarioId() == scenarioID && c.GetNode() == boxNode {
+		if c.GetScenarioId() == scenarioID && c.GetNode() == boxNode {
 			return c
 		}
 	}
@@ -43,9 +43,9 @@ func dockerResources(t *testing.T, srv *harness.Server) *heraclesv1.ListDockerRe
 func boxContainer(t *testing.T, srv *harness.Server, scenarioID string) *heraclesv1.DockerContainerInfo {
 	t.Helper()
 	containers := dockerResources(t, srv).GetContainers()
-	c := findBox(srv, containers, scenarioID)
+	c := findBox(containers, scenarioID)
 	if c == nil {
-		t.Fatalf("ListDockerResources: no container of this home for scenario %q node %q among %d", scenarioID, boxNode, len(containers))
+		t.Fatalf("ListDockerResources: no container of this instance for scenario %q node %q among %d", scenarioID, boxNode, len(containers))
 	}
 	return c
 }

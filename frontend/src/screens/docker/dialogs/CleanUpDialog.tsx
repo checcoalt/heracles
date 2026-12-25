@@ -14,8 +14,8 @@ export interface CleanUpDialogProps {
   initial: readonly DockerKind[];
   /** Prunes one kind; a rejection marks that step failed and the others still run. */
   prune: (kind: DockerKind) => Promise<PruneResult>;
-  /** Called as each kind's prune ends, so the page updates its figures at once. */
-  onPruned: (kind: DockerKind, result: PruneResult) => void;
+  /** Called when the run ends, so the page lists what is left. */
+  onPruned: () => void;
 }
 
 /** One kind's line under its checkbox: how many go, what it frees, and the cost. */
@@ -39,7 +39,6 @@ function describe(kind: DockerKind, s: KindSummary): string {
 
 /** A finished prune, as its step reads it. */
 function doneDetail(kind: DockerKind, r: PruneResult): string {
-  if (kind === 'buildCache') return `${formatBytes(r.reclaimedBytes)} freed`;
   if (kind === 'networks') return `${String(r.deleted)} removed`;
   return `${String(r.deleted)} removed, ${formatBytes(r.reclaimedBytes)} freed`;
 }
@@ -112,12 +111,12 @@ export function CleanUpDialog({ open, onClose, summary, initial, prune, onPruned
         const { result, secs } = await timed(() => prune(kind));
         patch(kind, { state: 'done', detail: doneDetail(kind, result), time: `${String(secs)} s` });
         setFreed((f) => f + result.reclaimedBytes);
-        onPruned(kind, result);
       } catch (e) {
         patch(kind, { state: 'failed', detail: reason(e) });
       }
     }
     setPhase('done');
+    onPruned();
   };
 
   const submit = () => {
@@ -184,7 +183,7 @@ export function CleanUpDialog({ open, onClose, summary, initial, prune, onPruned
         <>
           <p className="sc-docker-text">
             Removes what nothing uses, on the whole host: Heracles&apos; resources and other tools&apos;
-            alike. Running scenarios keep theirs.
+            alike. Running scenarios keep theirs, stopped nodes included.
           </p>
           <ChoiceGroup legend="What to remove" error={error}>
             {KINDS.map((k) => (

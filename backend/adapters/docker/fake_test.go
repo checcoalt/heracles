@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,13 @@ type fakeAPI struct {
 	// last volume prune reached named volumes.
 	pruneFilters   client.Filters
 	volumePruneAll bool
+	// removedVolumes is whether the last ContainerRemove took the container's
+	// anonymous volumes along.
+	removedVolumes bool
+	// imageTags are the tags ImageInspect reports, imageRemoved the last
+	// ImageRemove's options.
+	imageTags      []string
+	imageRemoved   client.ImageRemoveOptions
 	networkInspect func(name string) (client.NetworkInspectResult, error)
 	networkCreate  func(name string) (string, error)
 	// networkLabels are the labels the last NetworkCreate was given.
@@ -91,7 +99,7 @@ func newFakeClient(f *fakeAPI) *Client {
 // ImageInspect answers through imageInspect.
 func (f *fakeAPI) ImageInspect(_ context.Context, ref string, _ ...client.ImageInspectOption) (client.ImageInspectResult, error) {
 	f.record("inspect-image")
-	return client.ImageInspectResult{InspectResponse: image.InspectResponse{ID: "sha256:" + ref}}, f.imageInspect(ref)
+	return client.ImageInspectResult{InspectResponse: image.InspectResponse{ID: "sha256:" + ref, RepoTags: f.imageTags}}, f.imageInspect(ref)
 }
 
 // ImagePull answers through imagePull.
@@ -141,9 +149,13 @@ func (f *fakeAPI) ContainerStart(_ context.Context, id string, _ client.Containe
 	return client.ContainerStartResult{}, f.containerStart(id)
 }
 
-// ContainerRemove answers through containerRemove.
-func (f *fakeAPI) ContainerRemove(_ context.Context, id string, _ client.ContainerRemoveOptions) (client.ContainerRemoveResult, error) {
+// ContainerRemove answers through containerRemove, keeping whether the
+// anonymous volumes went too.
+func (f *fakeAPI) ContainerRemove(_ context.Context, id string, opts client.ContainerRemoveOptions) (client.ContainerRemoveResult, error) {
 	f.record("remove:" + id)
+	f.mu.Lock()
+	f.removedVolumes = opts.RemoveVolumes
+	f.mu.Unlock()
 	return client.ContainerRemoveResult{}, f.containerRemove(id)
 }
 
@@ -272,12 +284,6 @@ func frame(payload string) []byte {
 	return append(hdr, payload...)
 }
 
-// Ping answers with fail.
-func (f *fakeAPI) Ping(context.Context, client.PingOptions) (client.PingResult, error) {
-	f.record("ping")
-	return client.PingResult{}, f.fail
-}
-
 // Info answers version "29.0" with the rootless option, or fail.
 func (f *fakeAPI) Info(context.Context, client.InfoOptions) (client.SystemInfoResult, error) {
 	f.record("info")
@@ -334,12 +340,13 @@ func (f *fakeAPI) ContainerWait(context.Context, string, client.ContainerWaitOpt
 // ImageList answers images or fail.
 func (f *fakeAPI) ImageList(context.Context, client.ImageListOptions) (client.ImageListResult, error) {
 	f.record("image-list")
-	return client.ImageListResult{Items: f.images}, f.fail
+	return client.ImageListResult{Items: slices.Clone(f.images)}, f.fail
 }
 
-// ImageRemove answers with fail.
-func (f *fakeAPI) ImageRemove(context.Context, string, client.ImageRemoveOptions) (client.ImageRemoveResult, error) {
+// ImageRemove answers with fail, keeping its options.
+func (f *fakeAPI) ImageRemove(_ context.Context, _ string, opts client.ImageRemoveOptions) (client.ImageRemoveResult, error) {
 	f.record("image-remove")
+	f.imageRemoved = opts
 	return client.ImageRemoveResult{}, f.fail
 }
 

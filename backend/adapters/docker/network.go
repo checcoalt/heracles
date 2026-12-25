@@ -91,12 +91,9 @@ func firstIPv4Subnet(ipam network.IPAM) string {
 	return ""
 }
 
-// RemoveNetwork removes a network by id; one already gone, or an empty id,
-// is a no-op so a repeated teardown succeeds.
+// RemoveNetwork removes a network by id; one already gone counts as removed,
+// so a repeated teardown succeeds.
 func (c *Client) RemoveNetwork(ctx context.Context, id string) error {
-	if id == "" {
-		return nil
-	}
 	if _, err := c.api.NetworkRemove(ctx, id, client.NetworkRemoveOptions{}); err != nil && !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("remove network %q: %w", id, err)
 	}

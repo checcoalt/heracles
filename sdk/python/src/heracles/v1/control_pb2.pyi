@@ -321,26 +321,6 @@ class LogsRequest(_message.Message):
     tail: int
     def __init__(self, scenario_id: _Optional[str] = ..., node: _Optional[str] = ..., follow: _Optional[bool] = ..., tail: _Optional[int] = ...) -> None: ...
 
-class HealthRequest(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
-
-class HealthResponse(_message.Message):
-    __slots__ = ("checks",)
-    CHECKS_FIELD_NUMBER: _ClassVar[int]
-    checks: _containers.RepeatedCompositeFieldContainer[Check]
-    def __init__(self, checks: _Optional[_Iterable[_Union[Check, _Mapping]]] = ...) -> None: ...
-
-class Check(_message.Message):
-    __slots__ = ("id", "ok", "detail")
-    ID_FIELD_NUMBER: _ClassVar[int]
-    OK_FIELD_NUMBER: _ClassVar[int]
-    DETAIL_FIELD_NUMBER: _ClassVar[int]
-    id: str
-    ok: bool
-    detail: str
-    def __init__(self, id: _Optional[str] = ..., ok: _Optional[bool] = ..., detail: _Optional[str] = ...) -> None: ...
-
 class ListResponse(_message.Message):
     __slots__ = ("summaries",)
     SUMMARIES_FIELD_NUMBER: _ClassVar[int]
@@ -468,69 +448,37 @@ class ListDockerResourcesRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class ListDockerResourcesResponse(_message.Message):
-    __slots__ = ("containers", "images", "volumes", "networks", "build_cache")
+    __slots__ = ("containers", "images", "volumes", "networks", "build_cache_records", "container_space", "image_space", "volume_space", "build_cache_space")
     CONTAINERS_FIELD_NUMBER: _ClassVar[int]
     IMAGES_FIELD_NUMBER: _ClassVar[int]
     VOLUMES_FIELD_NUMBER: _ClassVar[int]
     NETWORKS_FIELD_NUMBER: _ClassVar[int]
-    BUILD_CACHE_FIELD_NUMBER: _ClassVar[int]
+    BUILD_CACHE_RECORDS_FIELD_NUMBER: _ClassVar[int]
+    CONTAINER_SPACE_FIELD_NUMBER: _ClassVar[int]
+    IMAGE_SPACE_FIELD_NUMBER: _ClassVar[int]
+    VOLUME_SPACE_FIELD_NUMBER: _ClassVar[int]
+    BUILD_CACHE_SPACE_FIELD_NUMBER: _ClassVar[int]
     containers: _containers.RepeatedCompositeFieldContainer[DockerContainerInfo]
     images: _containers.RepeatedCompositeFieldContainer[DockerImageInfo]
     volumes: _containers.RepeatedCompositeFieldContainer[DockerVolumeInfo]
     networks: _containers.RepeatedCompositeFieldContainer[DockerNetworkInfo]
-    build_cache: DockerBuildCacheInfo
-    def __init__(self, containers: _Optional[_Iterable[_Union[DockerContainerInfo, _Mapping]]] = ..., images: _Optional[_Iterable[_Union[DockerImageInfo, _Mapping]]] = ..., volumes: _Optional[_Iterable[_Union[DockerVolumeInfo, _Mapping]]] = ..., networks: _Optional[_Iterable[_Union[DockerNetworkInfo, _Mapping]]] = ..., build_cache: _Optional[_Union[DockerBuildCacheInfo, _Mapping]] = ...) -> None: ...
+    build_cache_records: int
+    container_space: DockerSpace
+    image_space: DockerSpace
+    volume_space: DockerSpace
+    build_cache_space: DockerSpace
+    def __init__(self, containers: _Optional[_Iterable[_Union[DockerContainerInfo, _Mapping]]] = ..., images: _Optional[_Iterable[_Union[DockerImageInfo, _Mapping]]] = ..., volumes: _Optional[_Iterable[_Union[DockerVolumeInfo, _Mapping]]] = ..., networks: _Optional[_Iterable[_Union[DockerNetworkInfo, _Mapping]]] = ..., build_cache_records: _Optional[int] = ..., container_space: _Optional[_Union[DockerSpace, _Mapping]] = ..., image_space: _Optional[_Union[DockerSpace, _Mapping]] = ..., volume_space: _Optional[_Union[DockerSpace, _Mapping]] = ..., build_cache_space: _Optional[_Union[DockerSpace, _Mapping]] = ...) -> None: ...
 
-class DockerVolumeInfo(_message.Message):
-    __slots__ = ("name", "driver", "size_bytes", "in_use", "is_heracles", "scenario_id", "home_id")
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    DRIVER_FIELD_NUMBER: _ClassVar[int]
-    SIZE_BYTES_FIELD_NUMBER: _ClassVar[int]
-    IN_USE_FIELD_NUMBER: _ClassVar[int]
-    IS_HERACLES_FIELD_NUMBER: _ClassVar[int]
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    HOME_ID_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    driver: str
-    size_bytes: int
-    in_use: bool
-    is_heracles: bool
-    scenario_id: str
-    home_id: str
-    def __init__(self, name: _Optional[str] = ..., driver: _Optional[str] = ..., size_bytes: _Optional[int] = ..., in_use: _Optional[bool] = ..., is_heracles: _Optional[bool] = ..., scenario_id: _Optional[str] = ..., home_id: _Optional[str] = ...) -> None: ...
-
-class DockerNetworkInfo(_message.Message):
-    __slots__ = ("id", "name", "driver", "builtin", "is_heracles", "scenario_id", "in_use", "home_id")
-    ID_FIELD_NUMBER: _ClassVar[int]
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    DRIVER_FIELD_NUMBER: _ClassVar[int]
-    BUILTIN_FIELD_NUMBER: _ClassVar[int]
-    IS_HERACLES_FIELD_NUMBER: _ClassVar[int]
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    IN_USE_FIELD_NUMBER: _ClassVar[int]
-    HOME_ID_FIELD_NUMBER: _ClassVar[int]
-    id: str
-    name: str
-    driver: str
-    builtin: bool
-    is_heracles: bool
-    scenario_id: str
-    in_use: bool
-    home_id: str
-    def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., driver: _Optional[str] = ..., builtin: _Optional[bool] = ..., is_heracles: _Optional[bool] = ..., scenario_id: _Optional[str] = ..., in_use: _Optional[bool] = ..., home_id: _Optional[str] = ...) -> None: ...
-
-class DockerBuildCacheInfo(_message.Message):
-    __slots__ = ("records", "size_bytes", "reclaimable_bytes")
-    RECORDS_FIELD_NUMBER: _ClassVar[int]
+class DockerSpace(_message.Message):
+    __slots__ = ("size_bytes", "reclaimable_bytes")
     SIZE_BYTES_FIELD_NUMBER: _ClassVar[int]
     RECLAIMABLE_BYTES_FIELD_NUMBER: _ClassVar[int]
-    records: int
     size_bytes: int
     reclaimable_bytes: int
-    def __init__(self, records: _Optional[int] = ..., size_bytes: _Optional[int] = ..., reclaimable_bytes: _Optional[int] = ...) -> None: ...
+    def __init__(self, size_bytes: _Optional[int] = ..., reclaimable_bytes: _Optional[int] = ...) -> None: ...
 
 class DockerContainerInfo(_message.Message):
-    __slots__ = ("id", "name", "image", "state", "status", "created_at", "is_heracles", "size_bytes", "scenario_id", "node", "home_id")
+    __slots__ = ("id", "name", "image", "state", "status", "created_at", "is_heracles", "size_bytes", "scenario_id", "node")
     ID_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     IMAGE_FIELD_NUMBER: _ClassVar[int]
@@ -541,7 +489,6 @@ class DockerContainerInfo(_message.Message):
     SIZE_BYTES_FIELD_NUMBER: _ClassVar[int]
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     NODE_FIELD_NUMBER: _ClassVar[int]
-    HOME_ID_FIELD_NUMBER: _ClassVar[int]
     id: str
     name: str
     image: str
@@ -552,72 +499,59 @@ class DockerContainerInfo(_message.Message):
     size_bytes: int
     scenario_id: str
     node: str
-    home_id: str
-    def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., image: _Optional[str] = ..., state: _Optional[str] = ..., status: _Optional[str] = ..., created_at: _Optional[int] = ..., is_heracles: _Optional[bool] = ..., size_bytes: _Optional[int] = ..., scenario_id: _Optional[str] = ..., node: _Optional[str] = ..., home_id: _Optional[str] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., image: _Optional[str] = ..., state: _Optional[str] = ..., status: _Optional[str] = ..., created_at: _Optional[int] = ..., is_heracles: _Optional[bool] = ..., size_bytes: _Optional[int] = ..., scenario_id: _Optional[str] = ..., node: _Optional[str] = ...) -> None: ...
 
 class DockerImageInfo(_message.Message):
-    __slots__ = ("id", "repository", "tag", "size_bytes", "created_at", "is_heracles", "in_use")
+    __slots__ = ("id", "tags", "size_bytes", "created_at", "is_heracles", "in_use")
     ID_FIELD_NUMBER: _ClassVar[int]
-    REPOSITORY_FIELD_NUMBER: _ClassVar[int]
-    TAG_FIELD_NUMBER: _ClassVar[int]
+    TAGS_FIELD_NUMBER: _ClassVar[int]
     SIZE_BYTES_FIELD_NUMBER: _ClassVar[int]
     CREATED_AT_FIELD_NUMBER: _ClassVar[int]
     IS_HERACLES_FIELD_NUMBER: _ClassVar[int]
     IN_USE_FIELD_NUMBER: _ClassVar[int]
     id: str
-    repository: str
-    tag: str
+    tags: _containers.RepeatedScalarFieldContainer[str]
     size_bytes: int
     created_at: int
     is_heracles: bool
     in_use: bool
-    def __init__(self, id: _Optional[str] = ..., repository: _Optional[str] = ..., tag: _Optional[str] = ..., size_bytes: _Optional[int] = ..., created_at: _Optional[int] = ..., is_heracles: _Optional[bool] = ..., in_use: _Optional[bool] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ..., tags: _Optional[_Iterable[str]] = ..., size_bytes: _Optional[int] = ..., created_at: _Optional[int] = ..., is_heracles: _Optional[bool] = ..., in_use: _Optional[bool] = ...) -> None: ...
+
+class DockerVolumeInfo(_message.Message):
+    __slots__ = ("name", "driver", "size_bytes", "in_use")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    DRIVER_FIELD_NUMBER: _ClassVar[int]
+    SIZE_BYTES_FIELD_NUMBER: _ClassVar[int]
+    IN_USE_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    driver: str
+    size_bytes: int
+    in_use: bool
+    def __init__(self, name: _Optional[str] = ..., driver: _Optional[str] = ..., size_bytes: _Optional[int] = ..., in_use: _Optional[bool] = ...) -> None: ...
+
+class DockerNetworkInfo(_message.Message):
+    __slots__ = ("id", "name", "driver", "builtin", "is_heracles", "scenario_id", "in_use")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    DRIVER_FIELD_NUMBER: _ClassVar[int]
+    BUILTIN_FIELD_NUMBER: _ClassVar[int]
+    IS_HERACLES_FIELD_NUMBER: _ClassVar[int]
+    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
+    IN_USE_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    name: str
+    driver: str
+    builtin: bool
+    is_heracles: bool
+    scenario_id: str
+    in_use: bool
+    def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., driver: _Optional[str] = ..., builtin: _Optional[bool] = ..., is_heracles: _Optional[bool] = ..., scenario_id: _Optional[str] = ..., in_use: _Optional[bool] = ...) -> None: ...
 
 class PruneDockerRequest(_message.Message):
     __slots__ = ("kind",)
     KIND_FIELD_NUMBER: _ClassVar[int]
     kind: DockerResourceKind
     def __init__(self, kind: _Optional[_Union[DockerResourceKind, str]] = ...) -> None: ...
-
-class RemoveDockerContainerRequest(_message.Message):
-    __slots__ = ("id",)
-    ID_FIELD_NUMBER: _ClassVar[int]
-    id: str
-    def __init__(self, id: _Optional[str] = ...) -> None: ...
-
-class RemoveDockerContainerResponse(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
-
-class RemoveDockerImageRequest(_message.Message):
-    __slots__ = ("id",)
-    ID_FIELD_NUMBER: _ClassVar[int]
-    id: str
-    def __init__(self, id: _Optional[str] = ...) -> None: ...
-
-class RemoveDockerImageResponse(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
-
-class RemoveDockerVolumeRequest(_message.Message):
-    __slots__ = ("name",)
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    def __init__(self, name: _Optional[str] = ...) -> None: ...
-
-class RemoveDockerVolumeResponse(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
-
-class RemoveDockerNetworkRequest(_message.Message):
-    __slots__ = ("id",)
-    ID_FIELD_NUMBER: _ClassVar[int]
-    id: str
-    def __init__(self, id: _Optional[str] = ...) -> None: ...
-
-class RemoveDockerNetworkResponse(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
 
 class PruneDockerResponse(_message.Message):
     __slots__ = ("space_reclaimed_bytes", "deleted")
@@ -626,6 +560,18 @@ class PruneDockerResponse(_message.Message):
     space_reclaimed_bytes: int
     deleted: int
     def __init__(self, space_reclaimed_bytes: _Optional[int] = ..., deleted: _Optional[int] = ...) -> None: ...
+
+class RemoveDockerResourceRequest(_message.Message):
+    __slots__ = ("kind", "id")
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    ID_FIELD_NUMBER: _ClassVar[int]
+    kind: DockerResourceKind
+    id: str
+    def __init__(self, kind: _Optional[_Union[DockerResourceKind, str]] = ..., id: _Optional[str] = ...) -> None: ...
+
+class RemoveDockerResourceResponse(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
 class ListObservedRunsRequest(_message.Message):
     __slots__ = ("scenario_id", "run_id")

@@ -65,16 +65,13 @@ var commonErrors = refusals[struct{}]{
 	{err: fs.ErrNotExist, code: connect.CodeNotFound},
 }
 
-// commonError maps an error no service names: the request's own end, one of
-// commonErrors, or Internal.
+// commonError maps an error no service names: one of commonErrors, or what
+// internalError makes of it.
 func commonError(err error) *connect.Error {
-	if cerr := contextError(err); cerr != nil {
-		return cerr
-	}
 	if code, _, ok := commonErrors.find(err); ok {
 		return connect.NewError(code, err)
 	}
-	return connect.NewError(connect.CodeInternal, err)
+	return internalError(err)
 }
 
 // wholeSeconds is d in seconds, rounded up, so a client told to wait that
@@ -83,14 +80,15 @@ func wholeSeconds(d time.Duration) int64 {
 	return int64((d + time.Second - 1) / time.Second)
 }
 
-// contextError maps the request's own cancellation or deadline to its
-// Connect code, or returns nil for any other error.
-func contextError(err error) *connect.Error {
+// internalError maps an error with no meaning of its own on the wire: the
+// request's own cancellation or deadline to its Connect code, anything else to
+// Internal.
+func internalError(err error) *connect.Error {
 	switch {
 	case errors.Is(err, context.Canceled):
 		return connect.NewError(connect.CodeCanceled, err)
 	case errors.Is(err, context.DeadlineExceeded):
 		return connect.NewError(connect.CodeDeadlineExceeded, err)
 	}
-	return nil
+	return connect.NewError(connect.CodeInternal, err)
 }

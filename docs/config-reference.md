@@ -65,11 +65,11 @@ Filesystem locations. All are required except `frontend_dist_dir`.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `scenarios_dir` | `"scenarios"` | Root of every scenario (`<id>/{src,dist,var}`). Its absolute path also gives the instance its home id (see [Several instances on one host](#several-instances-on-one-host)). |
+| `scenarios_dir` | `"scenarios"` | Root of every scenario (`<id>/{src,dist,var}`). Created at startup when missing, if its parent directory exists; Heracles does not start without it. In Docker, it must be under the home, the one directory the container shares with the host. Its absolute path also gives the instance its home id (see [Several instances on one host](#several-instances-on-one-host)). |
 | `node_types_dir` | `"nodes"` | Read-only catalog of built-in node types (`<category>/<id>.yaml`). It must exist. |
 | `custom_node_types_dir` | `"custom-nodes"` | Writable directory of user-authored node types (`<id>.yaml`), listed with the built-in ones. A directory inside `node_types_dir` is refused. An id a built-in type has cannot be used. |
 | `protocol_types_dir` | `"protocols"` | Protocol descriptors (`<id>.yaml`) a node's protocol binding references by id. Read at startup; a missing or invalid one stops the start. |
-| `vm_dir` | `"vm"` | Library of disk images `vm` nodes mount. |
+| `vm_dir` | `"vm"` | Library of disk images `vm` nodes mount. Created at startup like `scenarios_dir`; without it no `vm` node starts, and everything else does. |
 | `frontend_dist_dir` | `"frontend/dist"` | Built frontend served at `/`. Empty serves no site; the API and WebSockets still run. |
 | `tutorials_dir` | `"tutorials"` | Read-only tutorial catalog: chapters and the scenario templates they embed. Loaded at startup. |
 
@@ -277,16 +277,13 @@ All values positive.
 
 ## `[diagnostics]`
 
-Host prerequisites the readiness checks look for. Every list must be non-empty. QEMU has no key: it runs inside the `qemu-runner` image.
+Settings of the host readiness checks.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `wireless_binaries` | `["iw", "hostapd", "wpa_supplicant", "modprobe"]` | Executables a wifi scenario needs on `PATH`. |
 | `hwsim_module` | `"mac80211_hwsim"` | Kernel module a wifi scenario needs. Required. |
-| `network_modules` | `["veth", "bridge", "macvlan", "dummy", "sch_netem", "sch_ingress", "cls_matchall", "act_mirred", "nf_tables", "nft_ct"]` | Kernel modules every wired scenario needs. |
-| `can_modules` | `["vcan", "can_raw"]` | Kernel modules a CAN scenario needs. |
-| `kvm_modules` | `["kvm_intel", "kvm_amd"]` | Vendor KVM modules, one of which a `vm` node needs. |
 | `min_free_bytes` | `21474836480` | Free space on the scenarios' filesystem below which the `disk_space` check warns. Positive. |
+| `check_timeout` | `"15s"` | Budget of each check; one that asks about a device starts a container. Positive. |
 
 ## `[host_usage]`
 

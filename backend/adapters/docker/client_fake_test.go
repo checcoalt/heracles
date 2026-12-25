@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -86,6 +87,52 @@ func TestDeployReportsAFailedRollback(t *testing.T) {
 	_, err := newFakeClient(f).Deploy(context.Background(), ContainerSpec{Name: "n", Image: "img"})
 	if !errors.Is(err, errDaemon) || !errors.Is(err, errRemove) {
 		t.Fatalf("Deploy = %v, want both the start and the rollback failure", err)
+	}
+}
+
+// TestDeployRollbackHasALimit checks a deploy whose deadline passed on a daemon
+// that hangs returns within the stop grace period: the removal of the created
+// container outlives the request, but not for ever.
+func TestDeployRollbackHasALimit(t *testing.T) {
+	release := make(chan struct{})
+	removals := make(chan struct{}, 1)
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/_ping":
+			w.Header().Set("Api-Version", "1.47")
+			return
+		case strings.HasSuffix(r.URL.Path, "/containers/create"):
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"Id":"c1"}`)
+			return
+		case strings.HasSuffix(r.URL.Path, "/json"):
+			_, _ = io.WriteString(w, `{"Id":"sha256:i1"}`)
+			return
+		case r.Method == http.MethodDelete:
+			removals <- struct{}{}
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer daemon.Close()
+	defer close(release)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := clientAt(t, "tcp://"+strings.TrimPrefix(daemon.URL, "http://")).Deploy(ctx, ContainerSpec{Name: "x", Image: "img"})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) || len(removals) != 1 {
+			t.Fatalf("Deploy = %v after %d removals, want the deadline and one removal tried", err, len(removals))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Deploy is still blocked long after its deadline")
 	}
 }
 
@@ -213,17 +260,16 @@ func TestLiveHomes(t *testing.T) {
 	}
 }
 
-// TestPruneEachKind checks each kind calls its own prune over the whole
-// host, widens the image prune to every unused image and the volume prune to
-// named volumes, and maps the result.
+// TestPruneEachKind checks each kind calls its own prune, widens the image
+// prune to every unused image and the volume prune to named volumes, counts
+// what went, and leaves out the containers and networks that carry a home
+// label: a scenario's stopped nodes, and its network before its nodes start.
 func TestPruneEachKind(t *testing.T) {
-	var f *fakeAPI
-	f = &fakeAPI{
+	f := &fakeAPI{
 		containerPrune: func() (client.ContainerPruneResult, error) {
 			return client.ContainerPruneResult{Report: container.PruneReport{ContainersDeleted: []string{"a", "b"}, SpaceReclaimed: 10}}, nil
 		},
 		imagePrune: func() (client.ImagePruneResult, error) {
-			f.images = f.images[:1]
 			return client.ImagePruneResult{Report: image.PruneReport{ImagesDeleted: []image.DeleteResponse{{Untagged: "x:1"}, {Deleted: "x"}, {Deleted: "layer"}}, SpaceReclaimed: 7}}, nil
 		},
 		volumePrune: func() (client.VolumePruneResult, error) {
@@ -233,11 +279,11 @@ func TestPruneEachKind(t *testing.T) {
 			return client.NetworkPruneResult{Report: network.PruneReport{NetworksDeleted: []string{"n1", "n2"}}}, nil
 		},
 		cachePrune: func() (client.BuildCachePruneResult, error) {
-			return client.BuildCachePruneResult{Report: build.CachePruneReport{SpaceReclaimed: 5}}, nil
+			return client.BuildCachePruneResult{Report: build.CachePruneReport{CachesDeleted: []string{"r1", "r2", "r3"}, SpaceReclaimed: 5}}, nil
 		},
 	}
 	// The report's three records are one image: its tag, itself and a layer
-	f.images = []image.Summary{{ID: "used"}, {ID: "unused"}}
+	f.images = []image.Summary{{ID: "used"}, {ID: "x"}}
 	c := newFakeClient(f)
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -248,14 +294,15 @@ func TestPruneEachKind(t *testing.T) {
 		{KindImages, PruneResult{Deleted: 1, SpaceReclaimedBytes: 7}},
 		{KindVolumes, PruneResult{Deleted: 1, SpaceReclaimedBytes: 3}},
 		{KindNetworks, PruneResult{Deleted: 2}},
-		{KindBuildCache, PruneResult{SpaceReclaimedBytes: 5}},
+		{KindBuildCache, PruneResult{Deleted: 3, SpaceReclaimedBytes: 5}},
 	} {
-		got, err := c.Prune(ctx, string(tc.kind))
+		f.pruneFilters = nil
+		got, err := c.Prune(ctx, tc.kind)
 		if err != nil || got != tc.want {
 			t.Fatalf("Prune(%s) = %+v, %v; want %+v", tc.kind, got, err, tc.want)
 		}
-		if len(f.pruneFilters["label"]) > 0 {
-			t.Fatalf("Prune(%s) filtered by owner: %v", tc.kind, f.pruneFilters)
+		if owned := tc.kind == KindContainers || tc.kind == KindNetworks; f.pruneFilters["label!"][HomeLabel] != owned {
+			t.Fatalf("Prune(%s) filters = %v; want the home label left out: %v", tc.kind, f.pruneFilters, owned)
 		}
 		if tc.kind == KindImages && !f.pruneFilters["dangling"]["false"] {
 			t.Fatalf("image prune filters %v, want every unused image (dangling=false)", f.pruneFilters)
@@ -278,7 +325,7 @@ func TestPruneFailures(t *testing.T) {
 	if f.called() != "" {
 		t.Fatalf("a refused prune reached the daemon: %q", f.called())
 	}
-	if _, err := c.Prune(ctx, string(KindNetworks)); !errors.Is(err, errDaemon) {
+	if _, err := c.Prune(ctx, KindNetworks); !errors.Is(err, errDaemon) {
 		t.Fatalf("Prune(networks) = %v, want the daemon failure", err)
 	}
 }
@@ -294,22 +341,32 @@ func TestHostInventory(t *testing.T) {
 				ID: "abc", Names: []string{"/heracles-s-n"}, Labels: map[string]string{ScenarioLabel: "s", NodeLabel: "n", HomeLabel: "h1"}, State: "running", SizeRw: 64,
 				NetworkSettings: &container.NetworkSettingsSummary{Networks: map[string]*network.EndpointSettings{"heracles-s": {NetworkID: "n2"}, "gone": nil}},
 			},
-			{ID: "def", Names: []string{"/other"}, State: "exited"},
-		}},
+			{
+				ID: "def", Names: []string{"/other"}, State: "exited", SizeRw: 5,
+				NetworkSettings: &container.NetworkSettingsSummary{Networks: map[string]*network.EndpointSettings{"idle": {NetworkID: "n3"}}},
+			},
+			{
+				ID: "jkl", Names: []string{"/frozen"}, State: "paused", SizeRw: 11,
+				NetworkSettings: &container.NetworkSettingsSummary{Networks: map[string]*network.EndpointSettings{"held": {NetworkID: "n4"}}},
+			},
+			{ID: "ghi", Names: []string{"/heracles-s-off"}, Labels: map[string]string{ScenarioLabel: "s", HomeLabel: "h1"}, State: "exited", SizeRw: 7},
+		}, TotalSize: 76, Reclaimable: 12},
 		Images: client.ImagesDiskUsage{Items: []image.Summary{
-			{ID: "i1", RepoTags: []string{"heracles/frr:latest"}, Size: 100, Containers: 2},
+			{ID: "i1", RepoTags: []string{"a/b:latest", "b:2"}, Labels: map[string]string{ImageLabel: "true"}, Size: 100, Containers: 2},
 			{ID: "i2", Labels: map[string]string{ImageLabel: "true"}, Containers: -1},
-			{ID: "i3", RepoTags: []string{"alpine:3"}},
-		}},
+			{ID: "i3", RepoTags: []string{"heracles/theirs:3"}},
+		}, TotalSize: 130, Reclaimable: 30},
 		Volumes: client.VolumesDiskUsage{Items: []volume.Volume{
-			{Name: "data", Driver: "local", Labels: map[string]string{ScenarioLabel: "s", HomeLabel: "h1"}, UsageData: &volume.UsageData{Size: 42, RefCount: 1}},
+			{Name: "data", Driver: "local", UsageData: &volume.UsageData{Size: 42, RefCount: 1}},
 			{Name: "remote", Driver: "nfs"},
-		}},
+		}, TotalSize: 42, Reclaimable: 1},
 		BuildCache: client.BuildCacheDiskUsage{TotalSize: 900, Reclaimable: 600, Items: []build.CacheRecord{{ID: "r1"}, {ID: "r2"}}},
 	}
 	nets := []network.Summary{
 		{Network: network.Network{ID: "n1", Name: "bridge", Driver: "bridge"}},
 		{Network: network.Network{ID: "n2", Name: "heracles-s", Driver: "bridge", Labels: map[string]string{NetworkLabel: "scenario", ScenarioLabel: "s", HomeLabel: "h1"}}},
+		{Network: network.Network{ID: "n3", Name: "idle", Driver: "bridge"}},
+		{Network: network.Network{ID: "n4", Name: "held", Driver: "bridge"}},
 	}
 	f := &fakeAPI{
 		diskUsage: func() (client.DiskUsageResult, error) { return usage, nil },
@@ -321,26 +378,27 @@ func TestHostInventory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HostInventory: %v", err)
 	}
-	if c := got.Containers; len(c) != 2 || c[0].Name != "heracles-s-n" || !c[0].IsHeracles || c[0].SizeBytes != 64 || c[0].State != StatusRunning ||
-		c[0].Scenario != "s" || c[0].Node != "n" || c[0].Home != "h1" || c[1].IsHeracles || c[1].Scenario != "" || c[1].Node != "" || c[1].Home != "" {
+	if c := got.Containers; len(c) != 4 || c[0].Name != "heracles-s-n" || c[0].SizeBytes != 64 || c[0].State != StatusRunning ||
+		c[0].Scenario != "s" || c[0].Node != "n" || c[0].Home != "h1" || c[1].Scenario != "" || c[1].Node != "" || c[1].Home != "" {
 		t.Fatalf("containers = %+v", c)
 	}
 	img := got.Images
-	if len(img) != 3 || !img[0].IsHeracles || !img[0].InUse || img[0].Tag != "latest" ||
-		!img[1].IsHeracles || img[1].InUse || img[1].Repository != "<none>" || img[2].IsHeracles {
+	if len(img) != 3 || !img[0].IsHeracles || !img[0].InUse || !slices.Equal(img[0].Tags, []string{"a/b:latest", "b:2"}) ||
+		!img[1].IsHeracles || img[1].InUse || len(img[1].Tags) != 0 || img[2].IsHeracles {
 		t.Fatalf("images = %+v", img)
 	}
-	if v := got.Volumes; len(v) != 2 || v[0].SizeBytes != 42 || !v[0].InUse || v[1].SizeBytes != -1 || v[1].InUse ||
-		v[0].Scenario != "s" || v[0].Home != "h1" || !v[0].IsHeracles || v[1].Scenario != "" || v[1].Home != "" {
+	if v := got.Volumes; len(v) != 2 || v[0].SizeBytes != 42 || !v[0].InUse || v[1].SizeBytes != -1 || v[1].InUse {
 		t.Fatalf("volumes = %+v", v)
 	}
-	// Only the network a container is attached to is in use
-	if n := got.Networks; len(n) != 2 || !n[0].Builtin || n[0].IsHeracles || n[1].Builtin || !n[1].IsHeracles ||
+	// Only the networks a live container, frozen or not, is attached to are in use
+	if n := got.Networks; len(n) != 4 || n[2].InUse || !n[3].InUse || !n[0].Builtin || n[0].Home != "" || n[1].Builtin ||
 		n[0].Scenario != "" || n[0].InUse || n[1].Scenario != "s" || n[1].Home != "h1" || !n[1].InUse {
 		t.Fatalf("networks = %+v", n)
 	}
-	if got.BuildCache != (BuildCacheInfo{Records: 2, SizeBytes: 900, ReclaimableBytes: 600}) {
-		t.Fatalf("build cache = %+v", got.BuildCache)
+	// The totals are the daemon's, except that a scenario's stopped node is kept
+	if got.ContainerSpace != (DiskSpace{76, 5}) || got.ImageSpace != (DiskSpace{130, 30}) || got.VolumeSpace != (DiskSpace{42, 1}) ||
+		got.BuildCacheSpace != (DiskSpace{900, 600}) || got.BuildCacheRecords != 2 {
+		t.Fatalf("totals = %+v", got)
 	}
 
 	f.networkList = func(client.NetworkListOptions) (client.NetworkListResult, error) {
@@ -414,15 +472,12 @@ func TestEnsureNetwork(t *testing.T) {
 	})
 }
 
-// TestRemoveNetworkToleratesGone checks a missing network or empty id is a no-op.
+// TestRemoveNetworkToleratesGone checks a missing network counts as removed.
 func TestRemoveNetworkToleratesGone(t *testing.T) {
 	f := &fakeAPI{networkRemove: func(string) error { return cerrdefs.ErrNotFound }}
 	c := newFakeClient(f)
 	if err := c.RemoveNetwork(context.Background(), "n1"); err != nil {
 		t.Fatalf("RemoveNetwork(gone) = %v", err)
-	}
-	if err := c.RemoveNetwork(context.Background(), ""); err != nil || f.called() != "remove-network" {
-		t.Fatalf("RemoveNetwork(\"\") = %v, calls %q", err, f.called())
 	}
 }
 
@@ -634,7 +689,6 @@ func TestNetnsAndInspect(t *testing.T) {
 func TestSimpleCallsWrapDaemonErrors(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func(*Client) error{
-		"ping": func(c *Client) error { return c.Ping(ctx) },
 		"info": func(c *Client) error {
 			version, options, err := c.ServerInfo(ctx)
 			if err == nil && (version != "29.0" || len(options) != 1 || options[0] != "name=rootless") {
@@ -649,13 +703,11 @@ func TestSimpleCallsWrapDaemonErrors(t *testing.T) {
 			}
 			return err
 		},
-		"stop":          func(c *Client) error { return c.Stop(ctx, "c1") },
-		"restart":       func(c *Client) error { return c.Restart(ctx, "c1") },
-		"pause":         func(c *Client) error { return c.Pause(ctx, "c1") },
-		"unpause":       func(c *Client) error { return c.Unpause(ctx, "c1") },
-		"wait":          func(c *Client) error { _, err := c.Wait(ctx, "c1"); return err },
-		"remove image":  func(c *Client) error { return c.RemoveImage(ctx, "i1", true) },
-		"remove volume": func(c *Client) error { return c.RemoveVolume(ctx, "v1") },
+		"stop":    func(c *Client) error { return c.Stop(ctx, "c1") },
+		"restart": func(c *Client) error { return c.Restart(ctx, "c1") },
+		"pause":   func(c *Client) error { return c.Pause(ctx, "c1") },
+		"unpause": func(c *Client) error { return c.Unpause(ctx, "c1") },
+		"wait":    func(c *Client) error { _, err := c.Wait(ctx, "c1"); return err },
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
@@ -678,6 +730,15 @@ func TestRemoveFailure(t *testing.T) {
 	f.containerRemove = func(string) error { return nil }
 	if err := newFakeClient(f).Remove(context.Background(), "c1"); err != nil {
 		t.Fatalf("Remove = %v", err)
+	}
+}
+
+// TestRemoveTakesAnonymousVolumes checks a container's anonymous volumes go
+// with it: nothing would ever mount them again.
+func TestRemoveTakesAnonymousVolumes(t *testing.T) {
+	f := &fakeAPI{containerRemove: func(string) error { return nil }}
+	if err := newFakeClient(f).Remove(context.Background(), "c1"); err != nil || !f.removedVolumes {
+		t.Fatalf("Remove = %v, volumes removed %v; want them gone", err, f.removedVolumes)
 	}
 }
 
@@ -906,7 +967,7 @@ func TestStats(t *testing.T) {
 
 // TestSelfMounts checks the mounts of the process's own container are mapped
 // by destination, no daemon call is made outside a container, and a failed
-// inspect is reported.
+// inspect or an unreadable table is reported.
 func TestSelfMounts(t *testing.T) {
 	ownTable := "40 36 8:1 /var/lib/docker/containers/" + testContainerID + "/hostname /etc/hostname rw - ext4 /dev/sda1 rw\n"
 	mounted := func(string) (container.InspectResponse, error) {
@@ -925,6 +986,7 @@ func TestSelfMounts(t *testing.T) {
 		"inspect fails": {ownTable, func(string) (container.InspectResponse, error) {
 			return container.InspectResponse{}, errDaemon
 		}, nil, true, true, "inspect"},
+		"unreadable table": {strings.Repeat("x", bufio.MaxScanTokenSize), nil, nil, false, true, ""},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -944,7 +1006,11 @@ func TestSelfMountsReadsOwnTable(t *testing.T) {
 	if err != nil {
 		t.Skipf("no mount table: %v", err)
 	}
-	_, want := containerIDFromMountinfo(bytes.NewReader(table))
+	id, err := containerIDFromMountinfo(bytes.NewReader(table))
+	if err != nil {
+		t.Fatalf("containerIDFromMountinfo: %v", err)
+	}
+	want := id != ""
 	f := &fakeAPI{containerInspect: func(string) (container.InspectResponse, error) { return container.InspectResponse{}, nil }}
 	_, inContainer, err := newFakeClient(f).SelfMounts(context.Background())
 	if err != nil || inContainer != want {

@@ -23,11 +23,6 @@
   letter-spacing: var(--type-h3-tracking);
 }
 
-.sc-diag-h2:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 .sc-diag-count {
   color: var(--text-secondary);
   font-weight: var(--weight-regular);
@@ -58,43 +53,6 @@
   gap: var(--space-3);
 }
 
-/* Per-core bars: one column per core, its height the core's share. */
-.sc-diag-cores {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.sc-diag-cores__bars {
-  display: flex;
-  gap: var(--space-half);
-  height: var(--space-6);
-}
-
-.sc-diag-cores__bar {
-  display: flex;
-  flex: 1 1 0;
-  align-items: flex-end;
-  border-radius: var(--radius-sm);
-  background: var(--bg-sunken);
-  outline: var(--size-border-thin) solid var(--border-divider);
-  outline-offset: calc(-1 * var(--size-border-thin));
-}
-
-.sc-diag-cores__fill {
-  width: 100%;
-  border-radius: var(--radius-sm);
-  background: var(--accent-fill);
-}
-
-.sc-diag-cores__caption {
-  margin: 0;
-  color: var(--text-secondary);
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
-}
-
 /* The placeholders of the first run, before the checks have names. */
 .sc-diag-skeleton {
   display: flex;
@@ -119,24 +77,4 @@
 
 .sc-diag-skeleton > li:last-child {
   border-bottom: 0;
-}
-
-@media (forced-colors: active) {
-  .sc-diag-cores__bar {
-    outline: var(--size-border-thin) solid CanvasText;
-  }
-
-  .sc-diag-cores__fill {
-    background: CanvasText;
-  }
-}
-
-.sc-diag-verdict:focus {
-  outline: none;
-}
-
-.sc-diag-verdict:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-  border-radius: var(--radius-lg);
 }

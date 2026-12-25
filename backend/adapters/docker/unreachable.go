@@ -21,3 +21,11 @@ func DaemonUnreachable(err error) bool {
 func NotFound(err error) bool {
 	return cerrdefs.IsNotFound(err)
 }
+
+// Refused reports whether err, returned by any Client method, means the
+// daemon answered that it will not do what was asked in the resource's present
+// state: an image, volume or network in use, one of its own networks, or a
+// prune while another one runs.
+func Refused(err error) bool {
+	return cerrdefs.IsConflict(err) || cerrdefs.IsPermissionDenied(err)
+}
