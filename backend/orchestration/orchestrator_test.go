@@ -1514,6 +1514,49 @@ func TestPruneDocker(t *testing.T) {
 	}
 }
 
+// TestABuildSaysThatItWaitsForAnImagePrune checks that a build and a deploy
+// begun during a prune of the images say so, and go on when it ends.
+func TestABuildSaysThatItWaitsForAnImagePrune(t *testing.T) {
+	for _, name := range []string{"build", "deploy"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: r1, runtime: network, image: {packages: {apt: [tcpdump]}}, interfaces: [{name: eth1}]}\n")
+			o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
+			o.buildsImages.Lock()
+			var progress Progress
+			var err error
+			if name == "build" {
+				progress, err = o.Build(context.Background(), "demo", revisionFor(o, "demo"))
+			} else {
+				progress, err = o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), false)
+			}
+			if err != nil {
+				t.Fatalf("%s = %v", name, err)
+			}
+			said := false
+			for timeout := time.After(2 * time.Second); !said; {
+				select {
+				case e := <-progress.Events:
+					said = e.Message == "waiting for the clean-up of the images to end"
+				case <-timeout:
+					t.Fatal("no word of the wait while the prune goes on")
+				}
+			}
+			o.buildsImages.Unlock()
+			for range progress.Events {
+			}
+			if name == "deploy" {
+				destroyed, err := o.Destroy(context.Background(), "demo")
+				if err != nil {
+					t.Fatalf("Destroy = %v", err)
+				}
+				for range destroyed.Events {
+				}
+			}
+		})
+	}
+}
+
 // TestPruneDockerSparesTheImagesOfADeploy checks an image prune is refused
 // while a scenario is built or deployed, since an image it has built has no
 // container yet; the other kinds go on, and once it ended images go too.

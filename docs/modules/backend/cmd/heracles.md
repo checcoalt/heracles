@@ -28,7 +28,6 @@ classDiagram
         orch Orchestrator
         library management.Library
         vcs vcs.Service
-        editing editing.Service
         diag diagnostics.Service
         hostUsage hostusage.Service
         modelProxy Handler
@@ -166,7 +165,7 @@ flowchart LR
     end
     subgraph orchestration[orchestration]
         orch[Orchestrator]
-        svcs["management, vcs, editing, diagnostics, hostusage, githubauth, modelproxy"]
+        svcs["management, vcs, diagnostics, hostusage, githubauth, modelproxy"]
     end
     subgraph api[api]
         handlers["Connect and WebSocket handlers"]
