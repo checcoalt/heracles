@@ -39,6 +39,7 @@ import {
   nameProblem,
   namesIn,
   parentOf,
+  ROOT,
   usageSentence,
   visibleRows,
 } from './tree';
@@ -51,9 +52,6 @@ import { LoadFailedNotice } from '../../../features/loading/LoadFailed';
 /** The type a row carries while dragged inside the tree. */
 const DRAG_TYPE = 'application/x-heracles-scenario-file';
 
-/** The default upload limit, as the backend's: 16 MiB. */
-const DEFAULT_LIMIT = 16 * 1024 * 1024;
-
 export interface FilesPanelProps {
   /** The files under src/files, as ListScenarioFiles reports them. */
   files: readonly ScenarioFile[];
@@ -65,19 +63,20 @@ export interface FilesPanelProps {
   onRetry?: () => void;
   /** The scenario is deployed: the editor says when the nodes see an edit. */
   deployed?: boolean;
-  /** The largest file an upload takes, in bytes. */
+  /** The largest file an upload takes, in bytes; without it only the backend refuses one. */
   maxUploadBytes?: number;
   /** Reads the text of a file for the editor (GetScenarioFile); a rejection shows its reason. */
   readFile: (path: string) => Promise<string>;
   /** Writes a file's text (PutScenarioFile). */
   onSave: (path: string, content: string) => Promise<void> | void;
-  /** Uploads files into a folder, replacing those of the same name (UploadScenarioFile). */
-  onUpload: (folder: string, files: readonly File[]) => void;
+  /** Uploads files into a folder, replacing those of the same name; a rejection was told already. */
+  onUpload: (folder: string, files: readonly File[]) => Promise<void> | void;
   onCreateFile: (path: string) => void;
   onCreateFolder: (path: string) => void;
-  /** Renames or moves a file or folder (RenameScenarioFile). */
+  /** Renames or moves a file or folder, which the nodes that name it follow (RenameScenarioFile). */
   onRename: (from: string, to: string) => void;
-  onDelete: (path: string) => void;
+  /** Deletes a file or an empty folder; a rejection was told already. */
+  onDelete: (path: string) => Promise<void> | void;
   /** Undo on the toast after deleting an unused file or an empty folder. */
   onUndoDelete: (path: string) => void;
   /** Enter or a double click on a binary file. */
@@ -143,7 +142,7 @@ export function FilesPanel({
   error,
   onRetry,
   deployed = false,
-  maxUploadBytes = DEFAULT_LIMIT,
+  maxUploadBytes = Infinity,
   readFile,
   onSave,
   onUpload,
@@ -183,14 +182,14 @@ export function FilesPanel({
   // A filter keeps the folders of its matches open; creating opens the folder that gets the entry.
   const open = useMemo(() => {
     if (filtering) return new Set(folderPaths(shown));
-    if (edit?.mode === 'create' && edit.parent) return new Set([...opened, edit.parent]);
+    if (edit?.mode === 'create') return new Set([...opened, edit.parent]);
     return opened;
   }, [filtering, shown, opened, edit]);
   const rows = visibleRows(shown, open);
   const active = rows.some((r) => r.node.path === focused) ? focused : rows[0]?.node.path;
   const currentFolder = (() => {
     const n = focused === undefined ? undefined : findNode(tree, focused);
-    if (!n) return '';
+    if (!n) return ROOT;
     return n.kind === 'folder' ? n.path : parentOf(n.path);
   })();
 
@@ -280,18 +279,20 @@ export function FilesPanel({
     const rowIndex = rows.findIndex((r) => r.node.path === path);
     const neighbor = rows[rowIndex + 1]?.node.path ?? rows[rowIndex - 1]?.node.path;
     pendingFocus.current = neighbor;
-    onDelete(path);
-    toast({
-      tone: 'success',
-      text: `Deleted ${what}`,
-      action: {
-        label: 'Undo',
-        icon: UndoIcon,
-        onClick: () => {
-          onUndoDelete(path);
+    const deleted = () => {
+      toast({
+        tone: 'success',
+        text: `Deleted ${what}`,
+        action: {
+          label: 'Undo',
+          icon: UndoIcon,
+          onClick: () => {
+            onUndoDelete(path);
+          },
         },
-      },
-    });
+      });
+    };
+    void Promise.resolve(onDelete(path)).then(deleted, () => undefined);
   };
 
   const requestDelete = (node: TreeNode) => {
@@ -334,9 +335,11 @@ export function FilesPanel({
   };
 
   const finishUpload = (folder: string, list: readonly File[]) => {
-    onUpload(folder, list);
-    if (folder) toggle(folder, true);
-    toast({ tone: 'success', text: `Uploaded ${count(list.length, 'file')} to ${folderLabel(folder)}` });
+    toggle(folder, true);
+    const uploaded = () => {
+      toast({ tone: 'success', text: `Uploaded ${count(list.length, 'file')} to ${folderLabel(folder)}` });
+    };
+    void Promise.resolve(onUpload(folder, list)).then(uploaded, () => undefined);
   };
 
   const move = (from: string, folder: string) => {
@@ -357,7 +360,7 @@ export function FilesPanel({
     const to = joinPath(folder, name);
     pendingFocus.current = to;
     onRename(from, to);
-    if (folder) toggle(folder, true);
+    toggle(folder, true);
   };
 
   // Drag and drop: every row is a target, a file standing for its folder; the list's empty room is
@@ -412,7 +415,7 @@ export function FilesPanel({
         break;
       case 'ArrowLeft':
         if (isOpen && !filtering) toggle(node.path, false);
-        else if (parentOf(node.path)) focusRow(parentOf(node.path));
+        else if (parentOf(node.path) !== ROOT) focusRow(parentOf(node.path));
         break;
       case 'Enter':
         if (node.kind === 'folder') {
@@ -627,9 +630,9 @@ export function FilesPanel({
 
   return (
     <div
-      className={`sc-files${drop?.folder === '' ? ' is-drop-target' : ''}`}
+      className={`sc-files${drop?.folder === ROOT ? ' is-drop-target' : ''}`}
       onDragOver={(e) => {
-        onDragOver(e, '');
+        onDragOver(e, ROOT);
       }}
       onDragLeave={(e) => {
         // Leaving the panel, not moving between its rows.
@@ -637,7 +640,7 @@ export function FilesPanel({
           setDrop(undefined);
       }}
       onDrop={(e) => {
-        onDrop(e, '');
+        onDrop(e, ROOT);
       }}
     >
       <div className="sc-files__bar">
@@ -736,12 +739,12 @@ export function FilesPanel({
               aria-label="Files in src/files"
               onKeyDown={onTreeKey}
             >
-              {newRow('', 1)}
+              {newRow(ROOT, 1)}
               {shown.map((n) => item(n, 1))}
             </ul>
           )}
           <p className="sc-files__footer" aria-live="polite">
-            {footerText(files, matching, filtering)}
+            {footerText(tree, matching, filtering)}
           </p>
         </>
       )}
@@ -770,11 +773,8 @@ export function FilesPanel({
           )}
         >
           {(confirmDelete.users ?? []).map((u) => (
-            <p key={u.node}>
-              {usageSentence(u)} After deleting, {u.node} will not deploy until you pick another {u.as}.
-            </p>
+            <p key={u.node}>{usageSentence(u)}</p>
           ))}
-          <p>It stays in the scenario&apos;s Git history.</p>
         </Dialog>
       )}
 
@@ -807,9 +807,7 @@ export function FilesPanel({
         >
           <p>
             {folderLabel(pendingUpload.folder)} already has {pendingUpload.conflicts.join(', ')}. The upload
-            replaces {pendingUpload.conflicts.length === 1 ? 'it' : 'them'}; the old{' '}
-            {pendingUpload.conflicts.length === 1 ? 'version stays' : 'versions stay'} in the scenario&apos;s
-            Git history.
+            replaces {pendingUpload.conflicts.length === 1 ? 'it' : 'them'}.
           </p>
         </Dialog>
       )}

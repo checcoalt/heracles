@@ -112,7 +112,7 @@ classDiagram
 | `VMImageUser`, `VMImageUserKind` | One shared node type or scenario whose vm nodes name the image as disk or USB image: kind, id and display name. |
 | `RemovalGuard`, `RunningChecker`, `OpenPLCCompiler`, `DiskProbe`, `KVMProbe` | The collaborators a delete, a signal listing and the VM image listing need, kept behind interfaces so the package does not import their owners (the host adapter's `Probe` is the `DiskProbe`, the [diagnostics](diagnostics.md) service is the `KVMProbe`). |
 
-The exported errors (`ErrScenarioExists`, `ErrNodeTypeNotFound`, `ErrScenarioFileNotFound`, `ErrUploadOffset`, `ErrVMImageExists`, ...) are the sentinels `api` maps to Connect codes with `errors.Is`; several re-export the storage, tutorial (`ErrTemplateNotFound`, `ErrChapterNotFound`) and vmimage ones. `TutorialChapterImages(slug)` returns the images the catalog holds for a chapter. The per-function reference is in the doc comments of `backend/orchestration/management`.
+The exported errors (`ErrScenarioExists`, `ErrNodeTypeNotFound`, `ErrScenarioFileNotFound`, `ErrUploadOffset`, `ErrVMImageExists`, ...) are the sentinels `api` maps to Connect codes with `errors.Is`; several, the file errors among them, re-export the storage, tutorial (`ErrTemplateNotFound`, `ErrChapterNotFound`) and vmimage ones. `TutorialChapterImages(slug)` returns the images the catalog holds for a chapter. The per-function reference is in the doc comments of `backend/orchestration/management`.
 
 ## Data flows
 
@@ -137,7 +137,7 @@ sequenceDiagram
     L-->>API: revision or error
 ```
 
-Every scenario operation is one coordinator call around one repository call. Reads (`GetScenario`, `GetScenarioFile`, `ListScenarioFiles`, `DownloadScenarioFile`) go through `Read`, writes through `Mutate` with a scope naming what they may change (the descriptor, or paths under `src/files/`), `CreateScenario` and an import through `Create`, `Delete` through `Remove`, and `Export` through `Snapshot`, whose archive streams after the lock is released and is deleted when the reader closes; it carries the scenario's secrets only when the caller asks for them. Node-type writes take a lock of their own: a scenario never reads the library, so no scenario operation waits for them. The file operations map the storage file errors to this package's sentinels. A save checks bindings against the protocol library the repository holds, and protocol credentials join the other secrets in the scenario's local metadata, out of `src/`.
+Every scenario operation is one coordinator call around one repository call. Reads (`GetScenario`, `GetScenarioFile`) go through `Read`, `ListScenarioFiles` through `ReadState`, whose entries it filters, `DownloadScenarioFile`, which returns no revision, through `Access`, and writes through `Mutate` with a scope naming what they may change (the descriptor, or paths under `src/files/`; both for `RenameScenarioFile`, since the nodes that name a file follow it), `CreateScenario` and an import through `Create`, `Delete` through `Remove`, and `Export` through `Snapshot`, whose archive streams after the lock is released and is deleted when the reader closes; it carries the scenario's secrets only when the caller asks for them. Node-type writes take a lock of their own: a scenario never reads the library, so no scenario operation waits for them. The paths of the file operations are relative to `src/`, as `scenario.yaml` writes them, and the listing carries `max_file_bytes`, the largest file `PutScenarioFile` takes and `GetScenarioFile` reads. A save checks bindings against the protocol library the repository holds, and protocol credentials join the other secrets in the scenario's local metadata, out of `src/`.
 
 ### Upload sessions
 
@@ -243,7 +243,7 @@ The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: wha
 - An image that cannot be read or judged is one `Unreadable` or `Unknown` entry; the other images are listed normally.
 - At most `max_upload_sessions` sessions are open; a session's staged file is removed on commit, abort or expiry.
 - A failed chunk write is rolled back so the client can retry the same offset; a failed rollback is joined to the returned error.
-- A missing scenario fails with `fs.ErrNotExist`, and a file path leaving `src/files/`, lexically or through a symlink, with `ErrScenarioFileUnsafe`, which `api` reports as an invalid argument.
+- A missing scenario fails with `fs.ErrNotExist`, and a path that names no entry of `src/files/` with `ErrScenarioFileUnsafe`, which `api` reports as an invalid argument.
 - What a caller asked to store and is refused (a definition or an archive that does not validate, an invalid image name, a chunk or a payload over its limit) is `ErrInvalidContent`; a failure of the host carries no sentinel of this package.
 
 ## Tests

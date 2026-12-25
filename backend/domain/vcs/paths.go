@@ -52,15 +52,16 @@ func ValidateScenarioPath(p string) error {
 	if p == RootScenarioPath {
 		return nil
 	}
-	if why := slashPathProblem(p); why != "" {
+	if why := PathProblem(p); why != "" {
 		return fmt.Errorf("path %q: %s: %w", p, why, ErrInvalidScenarioPath)
 	}
 	return nil
 }
 
-// slashPathProblem names what makes p unusable as a clean relative slash
-// path on the supported filesystems, or "" when it is fine.
-func slashPathProblem(p string) string {
+// PathProblem names what makes p unusable as a clean relative slash path on the
+// supported filesystems, or "" when it is fine: the rule of every path a commit
+// takes, and of every file made in a scenario.
+func PathProblem(p string) string {
 	switch {
 	case p == "":
 		return "empty"
@@ -127,8 +128,8 @@ func CheckPortability(entries []TreeEntry, limits SubtreeLimits) error {
 	names := map[string]foldedName{}
 	for _, e := range entries {
 		// Mode, then size budget, then path, then collisions
-		if why := entryModeProblem(e); why != "" {
-			return fail(why)
+		if e.Mode != ModeRegular && e.Mode != ModeExecutable {
+			return fail(NotSource(e.Path))
 		}
 		if e.Size > limits.MaxFileBytes {
 			return overLimit(fmt.Sprintf("%q is %d bytes, over the %d-byte limit", e.Path, e.Size, limits.MaxFileBytes))
@@ -140,7 +141,7 @@ func CheckPortability(entries []TreeEntry, limits SubtreeLimits) error {
 		if len(e.Path) > limits.MaxPathBytes {
 			return overLimit(fmt.Sprintf("%q is longer than %d bytes", e.Path, limits.MaxPathBytes))
 		}
-		if why := slashPathProblem(e.Path); why != "" {
+		if why := PathProblem(e.Path); why != "" {
 			return fail(fmt.Sprintf("%q: %s", e.Path, why))
 		}
 		if err := foldPath(names, e.Path); err != nil {
@@ -150,18 +151,10 @@ func CheckPortability(entries []TreeEntry, limits SubtreeLimits) error {
 	return nil
 }
 
-// entryModeProblem names why e is not a regular or executable file, or "".
-func entryModeProblem(e TreeEntry) string {
-	switch e.Mode {
-	case ModeRegular, ModeExecutable:
-		return ""
-	case ModeSymlink:
-		return fmt.Sprintf("%q is a symbolic link", e.Path)
-	case ModeSubmodule:
-		return fmt.Sprintf("%q is a submodule", e.Path)
-	default:
-		return fmt.Sprintf("%q has an unsupported mode", e.Path)
-	}
+// NotSource is why the entry at path is refused wherever a scenario's sources
+// are read or enter: it is not a file or a directory.
+func NotSource(path string) string {
+	return fmt.Sprintf("%q is a link, a submodule or a special file: a scenario's src/ holds only files and directories", path)
 }
 
 // foldedName is the first spelling seen for a folded name, and whether it

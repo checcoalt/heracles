@@ -168,11 +168,6 @@ class ManagementServiceStub:
                 request_serializer=heracles_dot_v1_dot_management__pb2.ListScenarioFilesRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_management__pb2.ListScenarioFilesResponse.FromString,
                 _registered_method=True)
-        self.UploadScenarioFile = channel.unary_unary(
-                '/heracles.v1.ManagementService/UploadScenarioFile',
-                request_serializer=heracles_dot_v1_dot_management__pb2.UploadScenarioFileRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_management__pb2.UploadScenarioFileResponse.FromString,
-                _registered_method=True)
         self.DeleteScenarioFile = channel.unary_unary(
                 '/heracles.v1.ManagementService/DeleteScenarioFile',
                 request_serializer=heracles_dot_v1_dot_management__pb2.DeleteScenarioFileRequest.SerializeToString,
@@ -444,26 +439,29 @@ class ManagementServiceServicer:
         protocol offers, its per-instance config fields and the form of its signal
         addresses; what a config editor needs to render one widget per field, never
         the codec.
+        The paths of the file calls below are relative to the scenario's src/, as
+        scenario.yaml writes them, and name an entry under src/files/
+        ("files/plc/pid.py"); any other path is INVALID_ARGUMENT.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def GetScenarioFile(self, request, context):
-        """GetScenarioFile reads one text file (a plant or controller script, or a
-        network device's shell script) at a path relative to the scenario's src/
-        directory, which must resolve under src/files/. A file that is not UTF-8
-        is refused (FAILED_PRECONDITION); DownloadScenarioFile gives its bytes.
+        """GetScenarioFile reads one text file to edit it. A file that is not UTF-8, or
+        is larger than PutScenarioFile takes, is refused (FAILED_PRECONDITION);
+        DownloadScenarioFile gives its bytes.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def PutScenarioFile(self, request, context):
-        """PutScenarioFile writes one authored script file's content, creating
-        src/files/ if it does not yet exist. Same path restriction as
-        GetScenarioFile; content past the server's configured size cap is
-        rejected.
+        """PutScenarioFile writes one file whole, text or binary, creating missing
+        parent directories and replacing a file at that path, whose executable bit
+        it keeps; a new file is not executable. A name that Git or a supported
+        filesystem would refuse, and content over management.max_file_bytes, are
+        INVALID_ARGUMENT.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -486,8 +484,8 @@ class ManagementServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def DownloadScenarioFile(self, request, context):
-        """DownloadScenarioFile streams one file's raw bytes from a scenario's
-        src/files/ (path relative to it), in fixed chunks like Export.
+        """DownloadScenarioFile streams the bytes of one file of any size, in fixed
+        chunks like Export; an empty file has none.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -495,45 +493,36 @@ class ManagementServiceServicer:
 
     def ListScenarioFiles(self, request, context):
         """ListScenarioFiles lists every file and directory under a scenario's
-        src/files/ -- the one subtree a scenario's own file-manager UI may
-        browse -- recursively, in a stable order.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def UploadScenarioFile(self, request, context):
-        """UploadScenarioFile stores a file into a scenario's src/files/, creating
-        missing parent directories and overwriting a file at that path. Unlike
-        PutScenarioFile it takes binary content; one message suffices since
-        management.max_file_bytes caps it.
+        src/files/, recursively, sorted by path.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def DeleteScenarioFile(self, request, context):
-        """DeleteScenarioFile removes one file, or one empty directory, from a
-        scenario's src/files/. It refuses to remove a non-empty directory.
+        """DeleteScenarioFile removes one file, or one empty directory. It refuses to
+        remove a directory with entries.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def MakeScenarioDirectory(self, request, context):
-        """MakeScenarioDirectory creates one empty directory under a scenario's
-        src/files/, including any missing parents. It refuses to overwrite a
-        path that already exists.
+        """MakeScenarioDirectory creates one empty directory, including any missing
+        parents. It refuses a path that already exists, and the names PutScenarioFile
+        refuses. Version control does not keep an empty directory: a commit, a
+        clone and a branch switch leave it out.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def RenameScenarioFile(self, request, context):
-        """RenameScenarioFile moves one file or directory under a scenario's
-        src/files/ from old_path to new_path -- a rename in place and a move to
-        another directory are the same operation, distinguished only by whether
-        the parent changes. It refuses to overwrite a path that already exists.
+        """RenameScenarioFile moves one file or directory, within its directory or to
+        another, and updates in the same write every field of the topology that
+        names it or a file under it: those of the nodes and their types, and the
+        pictures of the drawing layer. It refuses a new_path that already exists,
+        and the names PutScenarioFile refuses.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -711,11 +700,6 @@ def add_ManagementServiceServicer_to_server(servicer, server):
                     servicer.ListScenarioFiles,
                     request_deserializer=heracles_dot_v1_dot_management__pb2.ListScenarioFilesRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_management__pb2.ListScenarioFilesResponse.SerializeToString,
-            ),
-            'UploadScenarioFile': grpc.unary_unary_rpc_method_handler(
-                    servicer.UploadScenarioFile,
-                    request_deserializer=heracles_dot_v1_dot_management__pb2.UploadScenarioFileRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_management__pb2.UploadScenarioFileResponse.SerializeToString,
             ),
             'DeleteScenarioFile': grpc.unary_unary_rpc_method_handler(
                     servicer.DeleteScenarioFile,
@@ -1454,33 +1438,6 @@ class ManagementService:
             '/heracles.v1.ManagementService/ListScenarioFiles',
             heracles_dot_v1_dot_management__pb2.ListScenarioFilesRequest.SerializeToString,
             heracles_dot_v1_dot_management__pb2.ListScenarioFilesResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def UploadScenarioFile(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.ManagementService/UploadScenarioFile',
-            heracles_dot_v1_dot_management__pb2.UploadScenarioFileRequest.SerializeToString,
-            heracles_dot_v1_dot_management__pb2.UploadScenarioFileResponse.FromString,
             options,
             channel_credentials,
             insecure,

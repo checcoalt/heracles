@@ -288,6 +288,9 @@ func (s *Service) link(ctx context.Context, id, expectedRevision, path, branch s
 		if err != nil {
 			return err
 		}
+		if err := domainvcs.CheckPortability(rec.committed, s.subtreeLimits()); err != nil {
+			return err
+		}
 		if changes := domainvcs.Compare(rec.files, rec.committed); len(rec.committed) > 0 && len(changes) > 0 {
 			return fmt.Errorf("%w: %s", ErrLinkAmbiguous, describeChanges(changes))
 		}

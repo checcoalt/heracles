@@ -114,19 +114,15 @@ type fakeManagement struct {
 	gotDeleteName   string
 	deleteVMImgErr  error
 
-	scenarioFiles      []orchestration.FileEntry
-	listFilesErr       error
-	gotUploadFilePath  string
-	gotUploadFileBytes []byte
-	readUploadFileSrc  bool // whether UploadScenarioFile drains src before returning
-	uploadFileErr      error
-	gotDeleteFilePath  string
-	deleteFileErr      error
-	gotMkdirPath       string
-	mkdirErr           error
-	gotRenameOldPath   string
-	gotRenameNewPath   string
-	renameFileErr      error
+	scenarioFiles     management.FileListing
+	listFilesErr      error
+	gotDeleteFilePath string
+	deleteFileErr     error
+	gotMkdirPath      string
+	mkdirErr          error
+	gotRenameOldPath  string
+	gotRenameNewPath  string
+	renameFileErr     error
 
 	gotDownloadPath string
 	downloadBody    string
@@ -319,20 +315,20 @@ func (f *fakeManagement) GetScenarioFile(_ context.Context, id, path string) (st
 	return f.getFileContent, f.revision, nil
 }
 
-func (f *fakeManagement) PutScenarioFile(_ context.Context, id, expected, path, content string) (string, error) {
+func (f *fakeManagement) PutScenarioFile(_ context.Context, id, expected, path string, content []byte) (string, error) {
 	f.gotID = id
 	f.gotPutFilePath = path
-	f.gotPutFileContent = content
+	f.gotPutFileContent = string(content)
 	return f.mutated(expected, f.putFileErr)
 }
 
-func (f *fakeManagement) DownloadScenarioFile(_ context.Context, id, path string) (io.ReadCloser, string, error) {
+func (f *fakeManagement) DownloadScenarioFile(_ context.Context, id, path string) (io.ReadCloser, error) {
 	f.gotID = id
 	f.gotDownloadPath = path
 	if f.downloadErr != nil {
-		return nil, "", f.downloadErr
+		return nil, f.downloadErr
 	}
-	return io.NopCloser(strings.NewReader(f.downloadBody)), f.revision, nil
+	return io.NopCloser(strings.NewReader(f.downloadBody)), nil
 }
 
 func (f *fakeManagement) ListNodeSignals(_ context.Context, id, node string) ([]management.NodeSignals, error) {
@@ -357,21 +353,12 @@ func (f *fakeManagement) DeleteVMImage(_ context.Context, name string) error {
 	return f.deleteVMImgErr
 }
 
-func (f *fakeManagement) ListScenarioFiles(_ context.Context, id string) ([]orchestration.FileEntry, string, error) {
+func (f *fakeManagement) ListScenarioFiles(_ context.Context, id string) (management.FileListing, string, error) {
 	f.gotID = id
 	if f.listFilesErr != nil {
-		return nil, "", f.listFilesErr
+		return management.FileListing{}, "", f.listFilesErr
 	}
 	return f.scenarioFiles, f.revision, nil
-}
-
-func (f *fakeManagement) UploadScenarioFile(_ context.Context, id, expected, path string, src io.Reader) (string, error) {
-	f.gotID = id
-	f.gotUploadFilePath = path
-	if f.readUploadFileSrc {
-		f.gotUploadFileBytes, _ = io.ReadAll(src)
-	}
-	return f.mutated(expected, f.uploadFileErr)
 }
 
 func (f *fakeManagement) DeleteScenarioFile(_ context.Context, id, expected, path string) (string, error) {
@@ -1015,7 +1002,7 @@ func TestDownloadScenarioFileStreamsChunks(t *testing.T) {
 
 	stream, err := client.DownloadScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.DownloadScenarioFileRequest{
 		ScenarioId: "demo",
-		Path:       "images/a.png",
+		Path:       "files/a.png",
 	}))
 	if err != nil {
 		t.Fatalf("DownloadScenarioFile: %v", err)
@@ -1035,7 +1022,7 @@ func TestDownloadScenarioFileStreamsChunks(t *testing.T) {
 	if frames < 2 {
 		t.Fatalf("expected multiple frames, got %d", frames)
 	}
-	if mgmt.gotDownloadPath != "images/a.png" {
+	if mgmt.gotDownloadPath != "files/a.png" {
 		t.Fatalf("path = %q", mgmt.gotDownloadPath)
 	}
 }
@@ -1091,9 +1078,9 @@ func TestListNodeSignalsOverWire(t *testing.T) {
 }
 
 func TestDownloadScenarioFileNotFound(t *testing.T) {
-	mgmt := &fakeManagement{downloadErr: fmt.Errorf("scenario file %q: %w", "images/a.png", management.ErrScenarioFileNotFound)}
+	mgmt := &fakeManagement{downloadErr: fmt.Errorf("scenario file %q: %w", "files/a.png", management.ErrScenarioFileNotFound)}
 	client := newMgmtClient(t, mgmt)
-	stream, err := client.DownloadScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.DownloadScenarioFileRequest{ScenarioId: "demo", Path: "images/a.png"}))
+	stream, err := client.DownloadScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.DownloadScenarioFileRequest{ScenarioId: "demo", Path: "files/a.png"}))
 	if err == nil {
 		// The error may surface on first Receive for a server stream.
 		stream.Receive()
@@ -1106,7 +1093,7 @@ func TestDownloadScenarioFileNotFound(t *testing.T) {
 
 func TestDownloadScenarioFileEmptyIDIsInvalid(t *testing.T) {
 	client := newMgmtClient(t, &fakeManagement{})
-	stream, err := client.DownloadScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.DownloadScenarioFileRequest{ScenarioId: "  ", Path: "images/a.png"}))
+	stream, err := client.DownloadScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.DownloadScenarioFileRequest{ScenarioId: "  ", Path: "files/a.png"}))
 	if err == nil {
 		stream.Receive()
 		err = stream.Err()
@@ -1122,7 +1109,7 @@ func TestPutScenarioFile(t *testing.T) {
 	_, err := client.PutScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.PutScenarioFileRequest{
 		ScenarioId: "demo",
 		Path:       "files/a.py",
-		Content:    "print('hi')",
+		Content:    []byte("print('hi')"),
 	}))
 	if err != nil {
 		t.Fatalf("PutScenarioFile: %v", err)
@@ -1133,12 +1120,12 @@ func TestPutScenarioFile(t *testing.T) {
 }
 
 func TestPutScenarioFileInvalid(t *testing.T) {
-	mgmt := &fakeManagement{putFileErr: fmt.Errorf("unsafe script path %q: %w", "../etc/passwd", management.ErrScenarioFileUnsafe)}
+	mgmt := &fakeManagement{putFileErr: fmt.Errorf("unsafe path %q: %w", "../etc/passwd", management.ErrScenarioFileUnsafe)}
 	client := newMgmtClient(t, mgmt)
 	_, err := client.PutScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.PutScenarioFileRequest{
 		ScenarioId: "demo",
 		Path:       "../etc/passwd",
-		Content:    "x",
+		Content:    []byte("x"),
 	}))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("code = %v, want InvalidArgument", connect.CodeOf(err))
@@ -1493,7 +1480,9 @@ func TestDeleteVMImageMissingIsNotFound(t *testing.T) {
 }
 
 func TestListScenarioFiles(t *testing.T) {
-	mgmt := &fakeManagement{scenarioFiles: []orchestration.FileEntry{{Path: "plc", IsDir: true}, {Path: "plc/a.bin", SizeBytes: 3}}}
+	entries := []management.FileEntry{{Path: "files/plc"}, {Path: "files/plc/a.bin"}}
+	entries[0].Stamp.Mode, entries[1].Stamp.Size = fs.ModeDir, 3
+	mgmt := &fakeManagement{scenarioFiles: management.FileListing{Entries: entries, MaxFileBytes: 9}}
 	client := newMgmtClient(t, mgmt)
 	resp, err := client.ListScenarioFiles(context.Background(), connect.NewRequest(&heraclesv1.ListScenarioFilesRequest{ScenarioId: "demo"}))
 	if err != nil {
@@ -1505,53 +1494,8 @@ func TestListScenarioFiles(t *testing.T) {
 	if len(resp.Msg.GetEntries()) != 2 {
 		t.Fatalf("entries = %v", resp.Msg.GetEntries())
 	}
-	if !resp.Msg.GetEntries()[0].GetIsDir() || resp.Msg.GetEntries()[1].GetSizeBytes() != 3 {
+	if !resp.Msg.GetEntries()[0].GetIsDir() || resp.Msg.GetEntries()[1].GetSizeBytes() != 3 || resp.Msg.GetMaxFileBytes() != 9 {
 		t.Fatalf("entries = %v", resp.Msg.GetEntries())
-	}
-}
-
-func TestUploadScenarioFile(t *testing.T) {
-	mgmt := &fakeManagement{readUploadFileSrc: true}
-	client := newMgmtClient(t, mgmt)
-
-	_, err := client.UploadScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.UploadScenarioFileRequest{
-		ScenarioId: "demo",
-		Path:       "files/a.bin",
-		Content:    []byte("hello world"),
-	}))
-	if err != nil {
-		t.Fatalf("UploadScenarioFile: %v", err)
-	}
-	if mgmt.gotID != "demo" || mgmt.gotUploadFilePath != "files/a.bin" {
-		t.Fatalf("gotID = %q, gotUploadFilePath = %q", mgmt.gotID, mgmt.gotUploadFilePath)
-	}
-	if string(mgmt.gotUploadFileBytes) != "hello world" {
-		t.Fatalf("content = %q, want %q", mgmt.gotUploadFileBytes, "hello world")
-	}
-}
-
-func TestUploadScenarioFileEmptyIDIsInvalid(t *testing.T) {
-	client := newMgmtClient(t, &fakeManagement{})
-	_, err := client.UploadScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.UploadScenarioFileRequest{
-		ScenarioId: "  ",
-		Path:       "files/a.bin",
-		Content:    []byte("x"),
-	}))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("code = %v, want InvalidArgument", connect.CodeOf(err))
-	}
-}
-
-func TestUploadScenarioFileRejectsOversized(t *testing.T) {
-	mgmt := &fakeManagement{uploadFileErr: fmt.Errorf("%w: file %q exceeds the byte limit", management.ErrInvalidContent, "files/a.bin")}
-	client := newMgmtClient(t, mgmt)
-	_, err := client.UploadScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.UploadScenarioFileRequest{
-		ScenarioId: "demo",
-		Path:       "files/a.bin",
-		Content:    []byte("x"),
-	}))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("code = %v, want InvalidArgument", connect.CodeOf(err))
 	}
 }
 
@@ -1776,10 +1720,10 @@ func TestTrashOverTheWire(t *testing.T) {
 	}
 }
 
-// TestGetScenarioFileNotText checks a file that is not text is a refusal that
+// TestGetScenarioFileNotEditable checks a file that is not text is a refusal that
 // says what to do, not an internal error.
-func TestGetScenarioFileNotText(t *testing.T) {
-	client := newMgmtClient(t, &fakeManagement{getFileErr: fmt.Errorf("file %q: %w", "files/a.txt", management.ErrScenarioFileNotText)})
+func TestGetScenarioFileNotEditable(t *testing.T) {
+	client := newMgmtClient(t, &fakeManagement{getFileErr: fmt.Errorf("file %q: %w", "files/a.txt", management.ErrScenarioFileNotEditable)})
 	_, err := client.GetScenarioFile(t.Context(), connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: "demo", Path: "files/a.txt"}))
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "download the file instead") {
 		t.Fatalf("GetScenarioFile = %v", err)

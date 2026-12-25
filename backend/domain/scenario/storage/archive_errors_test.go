@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"heracles/backend/domain/scenario"
@@ -70,28 +69,6 @@ func TestImportMkdirTempFails(t *testing.T) {
 	}
 }
 
-// TestExportRejectsEscapingSymlink checks an export refuses a symlink an
-// import would refuse: one pointing outside src/.
-func TestExportRejectsEscapingSymlink(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	srcDir := filepath.Join(root, "demo", "src")
-	if err := os.Symlink(filepath.Join(srcDir, "scenario.yaml"), filepath.Join(srcDir, "link.yaml")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
-
-	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-	rc, err := exportForTest(r, "demo")
-	if err != nil {
-		t.Fatalf("Export: %v", err)
-	}
-	defer func() { _ = rc.Close() }()
-	buf := new(bytes.Buffer)
-	if _, err := buf.ReadFrom(rc); !errors.Is(err, ErrInvalidSource) || !strings.Contains(err.Error(), "absolute path") {
-		t.Fatalf("read = %v, want the absolute-symlink refusal", err)
-	}
-}
-
 // TestExportUnreadableSubdirectory checks an export of a scenario with a src/
 // subdirectory that cannot be listed fails -- at the scan that precedes the
 // snapshot -- rather than silently skipping it.
@@ -141,18 +118,6 @@ func TestExtractFileOpenFails(t *testing.T) {
 	archive := makeArchive(t, map[string]string{descriptorRel: "id: demo\n"})
 	if err := extractArchive(bytes.NewReader(archive), destDir, testMaxBytes, testMaxEntries); err == nil {
 		t.Fatal("expected an error when the target file cannot be created")
-	}
-}
-
-// TestExtractArchiveRejectsUnsupportedEntry checks extractArchive refuses an
-// entry that is not a file, directory or symlink (here: a FIFO).
-func TestExtractArchiveRejectsUnsupportedEntry(t *testing.T) {
-	archive := makeTar(t,
-		tarEntry{name: descriptorRel, body: "id: demo\n", kind: tar.TypeReg},
-		tarEntry{name: srcRel + "/pipe", kind: tar.TypeFifo})
-	err := extractArchive(bytes.NewReader(archive), t.TempDir(), testMaxBytes, testMaxEntries)
-	if err == nil || !strings.Contains(err.Error(), "unsupported archive entry") {
-		t.Fatalf("extractArchive = %v, want an unsupported entry error", err)
 	}
 }
 

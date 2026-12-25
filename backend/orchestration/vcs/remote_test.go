@@ -496,11 +496,58 @@ func TestRemoteContentIsCheckedLikeLocalContent(t *testing.T) {
 	}
 }
 
+// TestALinkInsideTheScenarioIsRefused checks an import, a link and a
+// fast-forward of a scenario whose committed folder holds a link are refused by
+// its name, and change nothing.
+func TestALinkInsideTheScenarioIsRefused(t *testing.T) {
+	ctx := context.Background()
+	refused := func(t *testing.T, err error) {
+		t.Helper()
+		if !errors.Is(err, ErrUnsupportedContent) || !strings.Contains(err.Error(), `"files/lib" is a link`) || !strings.Contains(err.Error(), "only files and directories") {
+			t.Fatalf("err = %v, want ErrUnsupportedContent naming the entry", err)
+		}
+	}
+	const files = "scenarios/plant/src/files"
+	t.Run("import", func(t *testing.T) {
+		r := newRemoteFixture(t)
+		r.seed()
+		r.srv.AddLinks("owner", "repo", "trunk", files)
+		_, err := r.svc.ImportRemoteScenario(ctx, r.auth, RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "alpha"})
+		refused(t, err)
+		if dirs := r.scenarioDirs(); len(dirs) != 0 {
+			t.Fatalf("the refused import left %v", dirs)
+		}
+	})
+	t.Run("link", func(t *testing.T) {
+		r := newRemoteFixture(t)
+		r.seed()
+		r.importPlant("alpha")
+		if err := r.svc.UnlinkScenario(ctx, "alpha", r.status("alpha").Revision); err != nil {
+			t.Fatal(err)
+		}
+		r.srv.AddLinks("owner", "repo", "trunk", files)
+		_, err := r.svc.LinkRemoteScenario(ctx, r.auth, "alpha", r.status("alpha").Revision, RemoteLinkRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant"})
+		refused(t, err)
+	})
+	t.Run("fast-forward", func(t *testing.T) {
+		r := newRemoteFixture(t)
+		r.seed()
+		r.importPlant("alpha")
+		next := r.srv.AddLinks("owner", "repo", "trunk", files)
+		st := r.fetch("alpha")
+		_, err := r.svc.UpdateFromBase(ctx, "alpha", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: st.Current.Hash, ExpectedTarget: next})
+		refused(t, err)
+		if after := r.status("alpha"); after.Revision != st.Revision || after.Current.Hash != st.Current.Hash {
+			t.Fatal("the refused fast-forward changed the scenario")
+		}
+	})
+}
+
 func TestLinksAndSubmodulesOutsideTheScenarioArePreserved(t *testing.T) {
 	ctx := context.Background()
 	r := newRemoteFixture(t)
 	r.seed()
-	r.srv.AddLinks("owner", "repo", "trunk")
+	r.srv.AddLinks("owner", "repo", "trunk", "")
 	// The import fetches and verifies a history holding a gitlink whose
 	// commit no repository here has, and a symbolic link.
 	r.importPlant("alpha")

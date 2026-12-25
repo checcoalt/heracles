@@ -972,7 +972,7 @@ export type ImageAnnotation = Message<"heracles.v1.ImageAnnotation"> & {
   h: number;
 
   /**
-   * path is relative to the scenario's src/files/.
+   * path is relative to the scenario's src/ ("files/panel.png").
    *
    * @generated from field: string path = 6;
    */

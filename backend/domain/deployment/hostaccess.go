@@ -3,7 +3,6 @@ package deployment
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
@@ -60,20 +59,17 @@ func HostProblems(id string, sc *schema.Scenario, cfg ManagerConfig) []scenario.
 func FileProblems(srcDir string, nodes []schema.Node) []scenario.Problem {
 	var out []scenario.Problem
 	for _, n := range nodes {
-		check := func(rel, what string) {
-			if _, _, err := srcFile(srcDir, rel, what); err != nil {
+		n.EachFile(func(use schema.FileUse, rel string) string {
+			// The code is read by nodesignals, the images by vmimage
+			if use != schema.FileSeed && use != schema.FileBind {
+				return rel
+			}
+			if _, _, err := srcFile(srcDir, rel, string(use)); err != nil {
 				out = append(out, nodeProblem(scenario.CodeNodeFileUnusable, n, rel, scenario.SectionContainer, err.Error(),
 					"Add the file to the scenario, or remove it from the node."))
 			}
-		}
-		for _, s := range n.SeedFiles {
-			check(s.Src, "seed file")
-		}
-		for _, b := range n.Binds {
-			if host, _, _ := strings.Cut(b, ":"); !filepath.IsAbs(host) {
-				check(host, "bind")
-			}
-		}
+			return rel
+		})
 	}
 	return out
 }

@@ -65,8 +65,7 @@ func (r *Repository) Duplicate(ctx context.Context, s *Snapshot, id, name string
 // copyTo reproduces the snapshot's source tree under dst, which must not
 // exist. A file in published is
 // written with those bytes instead of its own. Every file must still have
-// the fingerprint the snapshot verified (ErrSourceUnstable), and a symlink
-// must resolve inside src/, as an export requires.
+// the fingerprint the snapshot verified (ErrSourceUnstable).
 func (s *Snapshot) copyTo(dst string, published map[string][]byte) error {
 	srcDir := s.SrcDir()
 	return filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, err error) error {
@@ -79,11 +78,8 @@ func (s *Snapshot) copyTo(dst string, published map[string][]byte) error {
 		}
 		key := filepath.ToSlash(rel)
 		target := filepath.Join(dst, rel)
-		switch {
-		case d.IsDir():
+		if d.IsDir() {
 			return os.Mkdir(target, dirPerm)
-		case d.Type()&fs.ModeSymlink != 0:
-			return s.copyLink(p, key, target)
 		}
 		stamp, ok := s.files[key]
 		if !ok {
@@ -97,22 +93,6 @@ func (s *Snapshot) copyTo(dst string, published map[string][]byte) error {
 		// #nosec G306 G703 -- target is a snapshot path rebased under the staging directory, and a scenario's source is non-secret and kept world-readable.
 		return os.WriteFile(target, data, filePerm)
 	})
-}
-
-// copyLink reproduces the snapshot symlink at p, keyed key, as target, with
-// the link target the snapshot recorded.
-func (s *Snapshot) copyLink(p, key, target string) error {
-	linkname, err := os.Readlink(p)
-	if err != nil {
-		return err
-	}
-	if want, ok := s.links[key]; !ok || linkname != want {
-		return fmt.Errorf("%s: %w", key, ErrSourceUnstable)
-	}
-	if err := symlinkInsideSrc(srcRel+"/"+key, linkname); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidSource, err)
-	}
-	return os.Symlink(linkname, target)
 }
 
 // wrapPath prefixes a non-nil err with the source path it concerns.

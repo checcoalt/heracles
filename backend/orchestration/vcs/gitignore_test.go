@@ -18,7 +18,7 @@ func TestGitignoreFiltersNewFilesButKeepsTrackedChanges(t *testing.T) {
 			f := newFixture(t)
 			prefix := domainvcs.SrcPrefix(scenarioPath)
 			files := map[string]string{
-				".gitignore":                  "*.log\n*.tmp\n__pycache__/\n",
+				".gitignore":                  "*.log\n__pycache__/\n",
 				prefix + "/scenario.yaml":     "id: remote\nnodes: []\n",
 				prefix + "/files/tracked.log": "tracked\n",
 				prefix + "/files/deleted.log": "tracked\n",
@@ -37,9 +37,6 @@ func TestGitignoreFiltersNewFilesButKeepsTrackedChanges(t *testing.T) {
 			writeFile(t, f.src("local", "files/drop.log"), "private local\n")
 			writeFile(t, f.src("local", "files/keep.log"), "included\n")
 			writeFile(t, f.src("local", "__pycache__/large.pyc"), strings.Repeat("x", int(f.cfg.VCS.SubtreeMaxFileBytes)+1))
-			if err := os.Symlink("/does/not/exist", f.src("local", "files/link.tmp")); err != nil {
-				t.Fatal(err)
-			}
 			st := f.status("local")
 			if len(st.Changes) != 3 {
 				t.Fatalf("changes = %+v", st.Changes)
@@ -62,7 +59,7 @@ func TestGitignoreFiltersNewFilesButKeepsTrackedChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, e := range entries {
-				if strings.Contains(e.Path, "drop.log") || strings.Contains(e.Path, "large.pyc") || strings.Contains(e.Path, "link.tmp") || strings.Contains(e.Path, "deleted.log") {
+				if strings.Contains(e.Path, "drop.log") || strings.Contains(e.Path, "large.pyc") || strings.Contains(e.Path, "deleted.log") {
 					t.Fatalf("unexpected committed path %q", e.Path)
 				}
 			}
@@ -110,18 +107,12 @@ func TestGitignorePreservesLocalFilesOnBranchSwitchAndRefusesCollisions(t *testi
 		t.Fatal(err)
 	}
 	writeFile(t, f.src("local", "cache/local.txt"), "keep me\n")
-	if err := os.Symlink("missing", f.src("local", "cache/link")); err != nil {
-		t.Fatal(err)
-	}
 	st = f.status("local")
 	if _, err := f.svc.SwitchBranch(context.Background(), "local", st.Revision, st.Binding.State, "main"); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(f.src("local", "cache/local.txt")); string(data) != "keep me\n" {
 		t.Fatalf("ignored file lost: %q", data)
-	}
-	if link, err := os.Readlink(f.src("local", "cache/link")); err != nil || link != "missing" {
-		t.Fatalf("ignored link lost: %q, %v", link, err)
 	}
 	if data, _ := os.ReadFile(f.src("local", "files/run.py")); string(data) != "v1\n" {
 		t.Fatalf("tracked file not switched: %q", data)

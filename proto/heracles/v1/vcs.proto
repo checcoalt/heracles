@@ -820,7 +820,7 @@ enum VersionControlReason {
   VERSION_CONTROL_REASON_SCENARIO_NOT_IN_TARGET = 21;
   // The branch moved since it was read (ABORTED).
   VERSION_CONTROL_REASON_HEAD_CHANGED = 22;
-  // The subtree holds a symlink, submodule, LFS pointer, or a name the
+  // The subtree holds a link, a submodule or an LFS pointer, or a name the
   // supported filesystems refuse (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT = 23;
   // A file the repository's .gitignore excludes is where the target has

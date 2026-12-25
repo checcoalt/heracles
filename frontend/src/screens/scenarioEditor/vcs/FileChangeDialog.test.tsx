@@ -16,7 +16,7 @@ const PATCH = [
 
 /** Opens the dialog over a reader. */
 function open(load: () => Promise<VcsChange | undefined>) {
-  render(<FileChangeDialog path="plc/plant.py" load={load} onClose={() => undefined} />);
+  render(<FileChangeDialog path="files/plc/plant.py" load={load} onClose={() => undefined} />);
 }
 
 describe('FileChangeDialog', () => {

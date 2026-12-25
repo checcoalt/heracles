@@ -242,13 +242,16 @@ describe('ScenarioEditor with the canvas engine', { timeout: 15_000 }, () => {
   it('places an image of src/files, and shows its picture', async () => {
     const user = userEvent.setup();
     const src = 'data:image/png;base64,AA==';
-    renderFrame({ files: ['plc/main.st', 'docs/panel.png'], pictures: { 'docs/panel.png': src } });
+    renderFrame({
+      files: ['files/plc/main.st', 'files/docs/panel.png'],
+      pictures: { 'files/docs/panel.png': src },
+    });
     await user.click(screen.getByRole('button', { name: 'Draw' }));
     await user.click(screen.getByRole('menuitem', { name: /^Image/, hidden: true }));
     document.querySelector<HTMLElement>('.sc-draw-root')?.focus();
     await user.keyboard('{Enter}');
     expect(printed('drawings')).toContainEqual(
-      expect.objectContaining({ kind: 'image', path: 'docs/panel.png', alt: 'docs/panel.png' }),
+      expect.objectContaining({ kind: 'image', path: 'files/docs/panel.png', alt: 'files/docs/panel.png' }),
     );
     expect(document.querySelector('.sc-draw-image__img')?.getAttribute('src')).toBe(src);
   });

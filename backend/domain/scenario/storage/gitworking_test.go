@@ -40,14 +40,13 @@ func TestStageSubtree(t *testing.T) {
 		"lfs pointer":   {{Path: "big.bin", Mode: vcs.ModeRegular, Hash: "h3", Size: int64(len(blobs["h3"]))}},
 		"size mismatch": {{Path: "x.txt", Mode: vcs.ModeRegular, Hash: "h1", Size: 3}},
 		"missing blob":  {{Path: "x.txt", Mode: vcs.ModeRegular, Hash: "nope", Size: 1}},
-		"symlink":       {{Path: "l", Mode: vcs.ModeSymlink, Hash: "h1", Size: 9}},
 	}
 	for name, entries := range cases {
 		err := StageSubtree(context.Background(), filepath.Join(t.TempDir(), "src"), entries, openBytes(blobs))
 		if err == nil {
 			t.Fatalf("%s: accepted", name)
 		}
-		if (name == "lfs pointer" || name == "symlink") && !errors.Is(err, vcs.ErrUnsupportedContent) {
+		if name == "lfs pointer" && !errors.Is(err, vcs.ErrUnsupportedContent) {
 			t.Fatalf("%s: %v, want ErrUnsupportedContent", name, err)
 		}
 	}
@@ -105,18 +104,6 @@ func TestListWorkingFilesHashesAndCaches(t *testing.T) {
 	rewritten, _ := vcs.HashBlob(strings.NewReader("print('v2')\n"), 12)
 	if err != nil || fresh[0].Hash != rewritten {
 		t.Fatalf("uncached listing = %+v, %v; want %s", fresh, err, rewritten)
-	}
-	// A symlink is listed for the portability check to refuse; the cache
-	// may be nil.
-	if err := os.Symlink("run.py", filepath.Join(srcDir, "files", "alias.py")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
-	files, err = r.ListWorkingFiles(context.Background(), "demo", nil)
-	if err != nil || files[0].Path != "files/alias.py" || files[0].Mode != vcs.ModeSymlink || files[0].Hash != "" {
-		t.Fatalf("symlink listing = %+v, %v", files, err)
-	}
-	if err := vcs.CheckPortability(files, vcs.SubtreeLimits{MaxFiles: 10, MaxFileBytes: 1 << 20, MaxTotalBytes: 1 << 20, MaxPathBytes: 1024}); !errors.Is(err, vcs.ErrUnsupportedContent) {
-		t.Fatalf("symlink passed portability: %v", err)
 	}
 	if _, err := r.ListWorkingFiles(context.Background(), "ghost", nil); err == nil {
 		t.Fatal("missing scenario listed")

@@ -196,7 +196,7 @@ Scenario import and export, and upload sessions. All values positive; `upload_di
 | :--- | :--- | :--- |
 | `import_max_bytes` | `67108864` | Bytes an import may extract from an archive. |
 | `export_chunk_bytes` | `65536` | Size of each chunk of a streamed export. |
-| `max_file_bytes` | `1048576` | Size of one scenario file written through the API. |
+| `max_file_bytes` | `1048576` | Size of one scenario file written through the API, or read as text to be edited; a download has no limit. |
 | `node_code_max_bytes` | `67108864` | Size of the file a node's signals are read from (its script, FMU or OpenPLC program), and of each file read out of an OpenPLC program. |
 | `vm_image_max_bytes` | `17179869184` | Size of one disk image uploaded into the `vm` library. |
 | `upload_dir` | `"var/uploads"` | Where upload sessions stage their bytes, one file each. Moved into the home on first run. |

@@ -102,8 +102,8 @@ type Annotation struct {
 	Sublabel string `yaml:"sublabel,omitempty"`
 	// Text is a free-text note's own content.
 	Text string `yaml:"text,omitempty"`
-	// Path is an image annotation's photo path, relative to the scenario's
-	// src/files/.
+	// Path is an image annotation's picture, relative to the scenario's src/
+	// ("files/panel.png").
 	Path string `yaml:"path,omitempty"`
 	// Alt is an image annotation's text alternative.
 	Alt string `yaml:"alt,omitempty"`

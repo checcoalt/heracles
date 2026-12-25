@@ -55,7 +55,7 @@ def test_rl_controller_seeds_scores_and_persists_the_policy(
         *("--episodes", "1", "--play-seconds", "0", "--state", str(state)),
     )
     assert out.startswith("  [INFO] episode 1 - action 1, reward 0.000, policy ")
-    (upload,) = backend.management.uploads
-    assert upload.path == "attacker/policy.json"
-    assert set(json.loads(upload.content)) == {"strategy"}
+    (write,) = backend.management.writes
+    assert write.path == "files/attacker/policy.json"
+    assert set(json.loads(write.content)) == {"strategy"}
     assert json.loads(state.read_text())["episodes"] == 1

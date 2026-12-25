@@ -169,6 +169,34 @@ describe('useEditorRun', () => {
     expect(destroy).not.toHaveBeenCalled();
   });
 
+  it('neither deploys nor builds a canvas that cannot be saved, and says why', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    const deploy = vi.spyOn(calls, 'deploy');
+    const build = vi.spyOn(calls, 'build');
+    const { result, notify } = setup({ revision: () => Promise.reject(new Error('not saved')) }, calls);
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('stopped');
+    });
+    act(() => {
+      result.current.actions.onBuild();
+    });
+    await waitFor(() => {
+      expect(result.current.tabs.map((t) => [t.kind, t.busy, t.failed])).toEqual([
+        ['deploy', false, true],
+        ['build', false, true],
+      ]);
+    });
+    expect(notify.mock.calls.map(([t]) => t as unknown)).toEqual([
+      { tone: 'danger', text: 'Could not deploy swat.', detail: 'not saved' },
+      { tone: 'danger', text: 'Could not build the images of swat.', detail: 'not saved' },
+    ]);
+    expect(deploy).not.toHaveBeenCalled();
+    expect(build).not.toHaveBeenCalled();
+  });
+
   it('stops, cancelling a deploy, and shows stopping until the teardown ends', async () => {
     const calls = sampleRunCalls(5, NODES);
     const { result } = setup({}, calls);

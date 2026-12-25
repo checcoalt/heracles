@@ -29,9 +29,8 @@ func findScenarioFile(entries []*heraclesv1.ScenarioFileEntry, path string) *her
 
 // TestManagementScenarioFileRoundTrip checks a file written with
 // PutScenarioFile reads back unchanged through GetScenarioFile, and that
-// ListScenarioFiles reports it -- then deletes it via the exact path
-// ListScenarioFiles itself returned, since that is the only path a client
-// that never hard-codes "files/" by convention can be expected to use.
+// ListScenarioFiles reports it under the same path, which a delete then
+// takes.
 func TestManagementScenarioFileRoundTrip(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
@@ -40,7 +39,7 @@ func TestManagementScenarioFileRoundTrip(t *testing.T) {
 	createScenario(t, srv, id)
 
 	if _, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{
-		ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Path: "files/hello.txt", Content: "hello e2e",
+		ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Path: "files/hello.txt", Content: []byte("hello e2e"),
 	})); err != nil {
 		t.Fatalf("PutScenarioFile: %v", err)
 	}
@@ -57,9 +56,9 @@ func TestManagementScenarioFileRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListScenarioFiles: %v", err)
 	}
-	entry := findScenarioFile(list.Msg.GetEntries(), "hello.txt")
+	entry := findScenarioFile(list.Msg.GetEntries(), "files/hello.txt")
 	if entry == nil {
-		t.Fatalf("ListScenarioFiles: no entry for %q, got %+v", "hello.txt", list.Msg.GetEntries())
+		t.Fatalf("ListScenarioFiles: no entry for %q, got %+v", "files/hello.txt", list.Msg.GetEntries())
 	}
 	if entry.GetIsDir() || entry.GetSizeBytes() != int64(len("hello e2e")) {
 		t.Errorf("ListScenarioFiles: entry = %+v, want a %d-byte file", entry, len("hello e2e"))
@@ -75,8 +74,8 @@ func TestManagementScenarioFileRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListScenarioFiles (after delete): %v", err)
 	}
-	if e := findScenarioFile(list.Msg.GetEntries(), "hello.txt"); e != nil {
-		t.Errorf("ListScenarioFiles (after delete): %q still present as %+v", "hello.txt", e)
+	if e := findScenarioFile(list.Msg.GetEntries(), "files/hello.txt"); e != nil {
+		t.Errorf("ListScenarioFiles (after delete): %q still present as %+v", "files/hello.txt", e)
 	}
 }
 
@@ -92,7 +91,7 @@ func TestManagementMakeScenarioDirectoryThenDelete(t *testing.T) {
 	createScenario(t, srv, id)
 
 	if _, err := srv.Management.MakeScenarioDirectory(ctx, connect.NewRequest(&heraclesv1.MakeScenarioDirectoryRequest{
-		ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Path: "subdir",
+		ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Path: "files/subdir",
 	})); err != nil {
 		t.Fatalf("MakeScenarioDirectory: %v", err)
 	}
@@ -101,12 +100,12 @@ func TestManagementMakeScenarioDirectoryThenDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListScenarioFiles: %v", err)
 	}
-	entry := findScenarioFile(list.Msg.GetEntries(), "subdir")
+	entry := findScenarioFile(list.Msg.GetEntries(), "files/subdir")
 	if entry == nil {
-		t.Fatalf("ListScenarioFiles: no entry for %q, got %+v", "subdir", list.Msg.GetEntries())
+		t.Fatalf("ListScenarioFiles: no entry for %q, got %+v", "files/subdir", list.Msg.GetEntries())
 	}
 	if !entry.GetIsDir() {
-		t.Errorf("ListScenarioFiles: entry for %q is not a directory: %+v", "subdir", entry)
+		t.Errorf("ListScenarioFiles: entry for %q is not a directory: %+v", "files/subdir", entry)
 	}
 
 	if _, err := srv.Management.DeleteScenarioFile(ctx, connect.NewRequest(&heraclesv1.DeleteScenarioFileRequest{
@@ -125,41 +124,40 @@ func TestManagementMakeScenarioDirectoryRefusesExistingPath(t *testing.T) {
 
 	createScenario(t, srv, id)
 	if _, err := srv.Management.MakeScenarioDirectory(ctx, connect.NewRequest(&heraclesv1.MakeScenarioDirectoryRequest{
-		ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Path: "dup",
+		ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Path: "files/dup",
 	})); err != nil {
 		t.Fatalf("MakeScenarioDirectory (first): %v", err)
 	}
 
 	_, err := srv.Management.MakeScenarioDirectory(ctx, connect.NewRequest(&heraclesv1.MakeScenarioDirectoryRequest{
-		ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Path: "dup",
+		ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Path: "files/dup",
 	}))
 	requireCode(t, "MakeScenarioDirectory of an existing path", err, connect.CodeAlreadyExists)
 }
 
-// TestManagementUploadScenarioFileLandsInFilesTree checks
-// UploadScenarioFile's binary upload produces a file ListScenarioFiles sees
-// at its full size.
-func TestManagementUploadScenarioFileLandsInFilesTree(t *testing.T) {
+// TestManagementPutScenarioFileTakesBinaryContent checks a file that is not
+// text is listed at its full size.
+func TestManagementPutScenarioFileTakesBinaryContent(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
 	const id = "e2e-files-upload"
 
 	createScenario(t, srv, id)
 
-	content := bytes.Repeat([]byte("e2e-upload-payload "), 100)
-	if _, err := srv.Management.UploadScenarioFile(ctx, connect.NewRequest(&heraclesv1.UploadScenarioFileRequest{
-		ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Path: "uploaded.bin", Content: content,
+	content := bytes.Repeat([]byte("e2e-\xff\x00payload "), 100)
+	if _, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{
+		ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Path: "files/uploaded.bin", Content: content,
 	})); err != nil {
-		t.Fatalf("UploadScenarioFile: %v", err)
+		t.Fatalf("PutScenarioFile: %v", err)
 	}
 
 	list, err := srv.Management.ListScenarioFiles(ctx, connect.NewRequest(&heraclesv1.ListScenarioFilesRequest{ScenarioId: id}))
 	if err != nil {
 		t.Fatalf("ListScenarioFiles: %v", err)
 	}
-	entry := findScenarioFile(list.Msg.GetEntries(), "uploaded.bin")
+	entry := findScenarioFile(list.Msg.GetEntries(), "files/uploaded.bin")
 	if entry == nil {
-		t.Fatalf("ListScenarioFiles: no entry for %q, got %+v", "uploaded.bin", list.Msg.GetEntries())
+		t.Fatalf("ListScenarioFiles: no entry for %q, got %+v", "files/uploaded.bin", list.Msg.GetEntries())
 	}
 	if entry.GetSizeBytes() != int64(len(content)) {
 		t.Errorf("ListScenarioFiles: entry size = %d, want %d", entry.GetSizeBytes(), len(content))

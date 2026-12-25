@@ -19,7 +19,7 @@ export interface EditorRunOptions {
   calls: EditorRunCalls;
   /** The phase and failure read when the editor opened, shown until the next read of the run. */
   initial: { phase: RunPhase; failure?: string };
-  /** The source revision a deploy or build runs: what is on screen, once it is saved. */
+  /** The source revision a deploy or build runs: what is on screen, once it is saved. Rejects when it cannot be. */
   revision: () => Promise<string>;
   /** How many nodes a deploy starts, for its progress. */
   nodeCount: number;
@@ -167,7 +167,7 @@ export function useEditorRun({
   /** Streams records into the Deploy or Build tab until the stream ends; a cut stream marks it failed. */
   const stream = async (
     kind: 'deploy' | 'build',
-    lines: (signal: AbortSignal) => AsyncIterable<LogLine>,
+    lines: (signal: AbortSignal) => AsyncIterable<LogLine> | Promise<AsyncIterable<LogLine>>,
     onLine: (line: LogLine) => void,
     what: string,
   ): Promise<void> => {
@@ -176,7 +176,7 @@ export function useEditorRun({
     streams.current.add(ctl);
     let cut = false;
     try {
-      for await (const line of lines(ctl.signal)) {
+      for await (const line of await lines(ctl.signal)) {
         if (!live.current) return;
         setTab((t) => withLine(t ?? logTab(kind), line));
         onLine(line);
@@ -202,13 +202,14 @@ export function useEditorRun({
     const waiting = {};
     saving.current = waiting;
     void (async () => {
-      const at = await rev();
+      const at = rev();
+      await at.catch(() => undefined);
       // Stop came while the canvas was being saved: nothing was deployed.
       if (saving.current !== waiting) return;
       saving.current = undefined;
       await stream(
         'deploy',
-        (signal) => c.deploy(scenario, at, record, signal),
+        async (signal) => c.deploy(scenario, await at, record, signal),
         (line) => {
           const node = startedNode(line);
           if (node === undefined || started.has(node)) return;
@@ -251,15 +252,12 @@ export function useEditorRun({
   const build = () => {
     const { calls: c, revision: rev } = latest.current;
     setBuildTab(logTab('build'));
-    void (async () => {
-      const at = await rev();
-      await stream(
-        'build',
-        (signal) => c.build(scenario, at, signal),
-        () => undefined,
-        `build the images of ${scenario}`,
-      );
-    })();
+    void stream(
+      'build',
+      async (signal) => c.build(scenario, await rev(), signal),
+      () => undefined,
+      `build the images of ${scenario}`,
+    );
   };
 
   /** Pause or Resume: a unary call, its phase shown until the backend's is read. */

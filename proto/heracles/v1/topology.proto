@@ -301,7 +301,7 @@ message ImageAnnotation {
   double y = 3;
   double w = 4;
   double h = 5;
-  // path is relative to the scenario's src/files/.
+  // path is relative to the scenario's src/ ("files/panel.png").
   string path = 6;
   // alt is the photo's text alternative.
   string alt = 8;

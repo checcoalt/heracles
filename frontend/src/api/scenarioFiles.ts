@@ -1,9 +1,8 @@
 import { Code, ConnectError, type Client } from '@connectrpc/connect';
 import type { ScenarioFile } from '../screens/scenarioEditor/files/types';
-import { controlClient, managementClient } from './client';
+import { managementClient } from './client';
 import { collect } from './download';
 import { ApiError, call, toApiError } from './errors';
-import type { ControlService } from './generated/heracles/v1/control_pb';
 import type { ListScenarioFilesResponse, ManagementService } from './generated/heracles/v1/management_pb';
 import type { SourceRevisions } from './sourceRevisions';
 
@@ -12,6 +11,8 @@ export interface FileListing {
   files: ScenarioFile[];
   /** Every folder, empty ones included: the tree places the rest by the files' paths. */
   folders: string[];
+  /** The largest file a write takes, and the editor opens. */
+  maxFileBytes: number;
   revision: string;
 }
 
@@ -24,13 +25,12 @@ export interface FileText {
 /** The calls of the Files panel on one scenario; every write takes the revision its view read. */
 export interface ScenarioFilesApi {
   list: () => Promise<FileListing>;
-  /** The largest file a write takes, from the backend's configuration; undefined if unknown. */
-  limit: () => Promise<number | undefined>;
   read: (path: string) => Promise<FileText>;
-  save: (path: string, content: string, read: string) => Promise<string>;
-  upload: (path: string, content: Blob, read: string) => Promise<string>;
+  /** Writes a file whole, text or bytes, over one of the same path. */
+  save: (path: string, content: string | Blob, read: string) => Promise<string>;
   remove: (path: string, read: string) => Promise<string>;
   makeFolder: (path: string, read: string) => Promise<string>;
+  /** Moves a file or folder; the nodes that name it follow, on the backend. */
   rename: (from: string, to: string, read: string) => Promise<string>;
   download: (path: string) => Promise<Blob>;
 }
@@ -60,14 +60,6 @@ export function isImagePath(path: string): boolean {
   return IMAGE_NAME.test(path);
 }
 
-/**
- * GetScenarioFile and PutScenarioFile take a path relative to src/, under src/files; the other
- * file calls take it relative to src/files.
- */
-export function srcPath(path: string): string {
-  return `files/${path}`;
-}
-
 /** The listing as the panel reads it: files with their size and kind, and the folders. */
 export function listingFromWire(r: ListScenarioFilesResponse): FileListing {
   return {
@@ -79,6 +71,7 @@ export function listingFromWire(r: ListScenarioFilesResponse): FileListing {
         ...(!isTextPath(e.path) && { binary: true }),
       })),
     folders: r.entries.filter((e) => e.isDir).map((e) => e.path),
+    maxFileBytes: Number(r.maxFileBytes),
     revision: r.revision,
   };
 }
@@ -90,21 +83,17 @@ export function writeError(e: unknown): ApiError {
   return toApiError(e);
 }
 
-/** The clients the file calls use; tests pass stand-ins. */
-export interface FileClients {
-  management: Pick<
-    Client<typeof ManagementService>,
-    | 'listScenarioFiles'
-    | 'getScenarioFile'
-    | 'putScenarioFile'
-    | 'uploadScenarioFile'
-    | 'deleteScenarioFile'
-    | 'makeScenarioDirectory'
-    | 'renameScenarioFile'
-    | 'downloadScenarioFile'
-  >;
-  control: Pick<Client<typeof ControlService>, 'getConfig'>;
-}
+/** The client the file calls use; tests pass a stand-in. */
+export type FileClient = Pick<
+  Client<typeof ManagementService>,
+  | 'listScenarioFiles'
+  | 'getScenarioFile'
+  | 'putScenarioFile'
+  | 'deleteScenarioFile'
+  | 'makeScenarioDirectory'
+  | 'renameScenarioFile'
+  | 'downloadScenarioFile'
+>;
 
 /**
  * The file calls of scenario `scenarioId`. Writes go through `revisions`, shared with the scenario's other
@@ -113,9 +102,8 @@ export interface FileClients {
 export function scenarioFilesApi(
   scenarioId: string,
   revisions: SourceRevisions,
-  clients: FileClients = { management: managementClient, control: controlClient },
+  management: FileClient = managementClient,
 ): ScenarioFilesApi {
-  const { management, control } = clients;
   /** Runs a write at the newest revision of `read`, as an ApiError when it fails. */
   const write = async (read: string, run: (expected: string) => Promise<{ revision: string }>) => {
     try {
@@ -124,28 +112,17 @@ export function scenarioFilesApi(
       throw writeError(e);
     }
   };
-  // The limit is fixed at the backend's boot: read it once.
-  let limit: Promise<number | undefined> | undefined;
   return {
     list: () => call(async () => listingFromWire(await management.listScenarioFiles({ scenarioId }))),
-    limit: () =>
-      (limit ??= control
-        .getConfig({})
-        .then((r) => Number(r.running?.values['management.max_file_bytes']) || undefined)
-        .catch(() => undefined)),
     read: (path) =>
       call(async () => {
-        const { content, revision } = await management.getScenarioFile({ scenarioId, path: srcPath(path) });
+        const { content, revision } = await management.getScenarioFile({ scenarioId, path });
         return { content, revision };
       }),
-    save: (path, content, read) =>
-      write(read, (expectedRevision) =>
-        management.putScenarioFile({ scenarioId, path: srcPath(path), content, expectedRevision }),
-      ),
-    upload: async (path, content, read) => {
-      const bytes = new Uint8Array(await content.arrayBuffer());
+    save: async (path, content, read) => {
+      const bytes = new Uint8Array(await new Blob([content]).arrayBuffer());
       return write(read, (expectedRevision) =>
-        management.uploadScenarioFile({ scenarioId, path, content: bytes, expectedRevision }),
+        management.putScenarioFile({ scenarioId, path, content: bytes, expectedRevision }),
       );
     },
     remove: (path, read) =>
@@ -157,9 +134,12 @@ export function scenarioFilesApi(
         management.makeScenarioDirectory({ scenarioId, path, expectedRevision }),
       ),
     rename: (from, to, read) =>
-      write(read, (expectedRevision) =>
-        management.renameScenarioFile({ scenarioId, oldPath: from, newPath: to, expectedRevision }),
-      ),
+      write(read, async (expectedRevision) => {
+        await management.renameScenarioFile({ scenarioId, oldPath: from, newPath: to, expectedRevision });
+        // Not recorded as this tab's: the nodes may have changed, which the canvas takes from the
+        // scenario's watch, or from the conflict of its next save, as any other client's change.
+        return { revision: expectedRevision };
+      }),
     download: (path) => call(() => collect(management.downloadScenarioFile({ scenarioId, path }))),
   };
 }

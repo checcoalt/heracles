@@ -38,20 +38,16 @@ func TestEveryMutationRequiresRevision(t *testing.T) {
 			return err
 		},
 		"PutScenarioFile": func() error {
-			_, err := o.PutScenarioFile(ctx, "demo", "", "files/a.py", "x")
+			_, err := o.PutScenarioFile(ctx, "demo", "", "files/a.py", []byte("x"))
 			return err
 		},
-		"UploadScenarioFile": func() error {
-			_, err := o.UploadScenarioFile(ctx, "demo", "", "a.bin", strings.NewReader("x"))
-			return err
-		},
-		"DeleteScenarioFile": func() error { _, err := o.DeleteScenarioFile(ctx, "demo", "", "a.bin"); return err },
+		"DeleteScenarioFile": func() error { _, err := o.DeleteScenarioFile(ctx, "demo", "", "files/a.bin"); return err },
 		"MakeScenarioDirectory": func() error {
-			_, err := o.MakeScenarioDirectory(ctx, "demo", "", "dir")
+			_, err := o.MakeScenarioDirectory(ctx, "demo", "", "files/dir")
 			return err
 		},
 		"RenameScenarioFile": func() error {
-			_, err := o.RenameScenarioFile(ctx, "demo", "", "a.bin", "b.bin")
+			_, err := o.RenameScenarioFile(ctx, "demo", "", "files/a.bin", "files/b.bin")
 			return err
 		},
 		"Delete": func() error { err := o.Delete(ctx, "demo", "", ""); return err },
@@ -79,7 +75,7 @@ func TestStaleTabCannotOverwrite(t *testing.T) {
 	if _, err := o.UpdateMetadata(ctx, "demo", seen, "from tab one", ""); err != nil {
 		t.Fatalf("first tab: %v", err)
 	}
-	if _, err := o.PutScenarioFile(ctx, "demo", seen, "files/a.py", "from tab two"); !errors.Is(err, sources.ErrStaleRevision) {
+	if _, err := o.PutScenarioFile(ctx, "demo", seen, "files/a.py", []byte("from tab two")); !errors.Is(err, sources.ErrStaleRevision) {
 		t.Fatalf("stale tab PutScenarioFile = %v, want ErrStaleRevision", err)
 	}
 	if _, err := o.UpdateMetadata(ctx, "demo", seen, "from tab two", ""); !errors.Is(err, sources.ErrStaleRevision) {
@@ -160,7 +156,7 @@ func TestExportIsConsistentDuringWrites(t *testing.T) {
 	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
-	rev, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "files/run.py", "v1")
+	rev, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "files/run.py", []byte("v1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +164,7 @@ func TestExportIsConsistentDuringWrites(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
-	if _, err := o.PutScenarioFile(ctx, "demo", rev, "files/run.py", "v2-changed"); err != nil {
+	if _, err := o.PutScenarioFile(ctx, "demo", rev, "files/run.py", []byte("v2-changed")); err != nil {
 		t.Fatalf("write during export: %v", err)
 	}
 	files := untar(t, rc)
@@ -186,28 +182,26 @@ func TestExportIsConsistentDuringWrites(t *testing.T) {
 	}
 }
 
-// TestDownloadCarriesRevision checks a download is opened at a revision
-// that agrees with a listing, and a missing file maps to this package's
-// sentinel.
-func TestDownloadCarriesRevision(t *testing.T) {
+// TestDownloadScenarioFile checks a download streams the file's bytes, and a
+// missing file is this package's sentinel.
+func TestDownloadScenarioFile(t *testing.T) {
 	scenarios := t.TempDir()
 	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
-	rev, err := o.UploadScenarioFile(ctx, "demo", revisionOf(t, o), "img.png", strings.NewReader("png"))
-	if err != nil {
+	if _, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "files/img.png", []byte("png")); err != nil {
 		t.Fatal(err)
 	}
-	rc, got, err := o.DownloadScenarioFile(ctx, "demo", "img.png")
-	if err != nil || got != rev {
-		t.Fatalf("DownloadScenarioFile = %q, %v; want revision %q", got, err, rev)
+	rc, err := o.DownloadScenarioFile(ctx, "demo", "files/img.png")
+	if err != nil {
+		t.Fatalf("DownloadScenarioFile = %v", err)
 	}
 	data, err := io.ReadAll(rc)
 	_ = rc.Close()
 	if err != nil || string(data) != "png" {
 		t.Fatalf("download = %q, %v", data, err)
 	}
-	if _, _, err := o.DownloadScenarioFile(ctx, "demo", "absent.png"); !errors.Is(err, ErrScenarioFileNotFound) {
+	if _, err := o.DownloadScenarioFile(ctx, "demo", "files/absent.png"); !errors.Is(err, ErrScenarioFileNotFound) {
 		t.Fatalf("missing download = %v, want ErrScenarioFileNotFound", err)
 	}
 }
@@ -360,20 +354,16 @@ func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 		"UpdateNodeType":  func() error { _, err := o.UpdateNodeType(ctx, "my_box", "r1", node); return err },
 		"DeleteNodeType":  func() error { return o.DeleteNodeType(ctx, "my_box", "r1") },
 		"GetScenarioFile": func() error { _, _, err := o.GetScenarioFile(ctx, "demo", "files/x.py"); return err },
-		"PutScenarioFile": func() error { _, err := o.PutScenarioFile(ctx, "demo", "any", "files/x.py", "x"); return err },
+		"PutScenarioFile": func() error { _, err := o.PutScenarioFile(ctx, "demo", "any", "files/x.py", []byte("x")); return err },
 		"ListScenarioFiles": func() error {
 			_, _, err := o.ListScenarioFiles(ctx, "demo")
 			return err
 		},
-		"DownloadScenarioFile": func() error { _, _, err := o.DownloadScenarioFile(ctx, "demo", "x.bin"); return err },
-		"UploadScenarioFile": func() error {
-			_, err := o.UploadScenarioFile(ctx, "demo", "any", "x.bin", strings.NewReader(""))
-			return err
-		},
-		"DeleteScenarioFile":    func() error { _, err := o.DeleteScenarioFile(ctx, "demo", "any", "x.bin"); return err },
-		"MakeScenarioDirectory": func() error { _, err := o.MakeScenarioDirectory(ctx, "demo", "any", "x"); return err },
+		"DownloadScenarioFile":  func() error { _, err := o.DownloadScenarioFile(ctx, "demo", "files/x.bin"); return err },
+		"DeleteScenarioFile":    func() error { _, err := o.DeleteScenarioFile(ctx, "demo", "any", "files/x.bin"); return err },
+		"MakeScenarioDirectory": func() error { _, err := o.MakeScenarioDirectory(ctx, "demo", "any", "files/x"); return err },
 		"RenameScenarioFile": func() error {
-			_, err := o.RenameScenarioFile(ctx, "demo", "any", "x.bin", "y.bin")
+			_, err := o.RenameScenarioFile(ctx, "demo", "any", "files/x.bin", "files/y.bin")
 			return err
 		},
 		"ListVMImages":   func() error { _, err := o.ListVMImages(ctx); return err },

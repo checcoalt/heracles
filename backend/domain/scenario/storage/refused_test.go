@@ -40,27 +40,21 @@ func TestRefusedTellsTheHostFromTheContent(t *testing.T) {
 	}
 }
 
-// TestFileNamesUpToTheFileSystemsLimit checks both write paths take any name
-// the file system does, and blame the caller for one it does not.
+// TestFileNamesUpToTheFileSystemsLimit checks a write takes any name
+// the file system does, and blames the caller for one it does not.
 func TestFileNamesUpToTheFileSystemsLimit(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-	for what, write := range map[string]func(name string) error{
-		"upload": func(name string) error {
-			return r.UploadFile(t.Context(), "demo", name, strings.NewReader("x"), 1)
-		},
-		"write": func(name string) error { return r.WriteFile(t.Context(), "demo", "files/"+name, "x", 1) },
-	} {
-		for _, name := range []string{strings.Repeat("a", 245), strings.Repeat("a", 255)} {
-			if err := write(name); err != nil {
-				t.Errorf("%s of a %d-character name = %v", what, len(name), err)
-			}
+	write := func(name string) error { return r.WriteFile(t.Context(), "demo", "files/"+name, []byte("x"), 1) }
+	for _, name := range []string{strings.Repeat("a", 245), strings.Repeat("a", 255)} {
+		if err := write(name); err != nil {
+			t.Errorf("write of a %d-character name = %v", len(name), err)
 		}
-		for _, name := range []string{strings.Repeat("a", 256), "a\x00b"} {
-			if err := write(name); !errors.Is(err, scenario.ErrInvalidContent) {
-				t.Errorf("%s of %.10q (%d bytes) = %v, want ErrInvalidContent", what, name, len(name), err)
-			}
+	}
+	for _, name := range []string{strings.Repeat("a", 256), "a\x00b"} {
+		if err := write(name); !errors.Is(err, scenario.ErrInvalidContent) {
+			t.Errorf("write of %.10q (%d bytes) = %v, want ErrInvalidContent", name, len(name), err)
 		}
 	}
 }
@@ -78,7 +72,7 @@ func TestMisfittingPathsAreRefusedContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"files/dir", "files/file/below", "files/loop/below"} {
-		if err := r.WriteFile(t.Context(), "demo", rel, "x", 1); !errors.Is(err, scenario.ErrInvalidContent) {
+		if err := r.WriteFile(t.Context(), "demo", rel, []byte("x"), 1); !errors.Is(err, scenario.ErrInvalidContent) {
 			t.Errorf("WriteFile(%q) = %v, want ErrInvalidContent", rel, err)
 		}
 	}

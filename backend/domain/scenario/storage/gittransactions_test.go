@@ -80,9 +80,6 @@ func TestIgnoredFilesSurviveSourceReplacementRecovery(t *testing.T) {
 	r, dir, b := linkedFixture(t)
 	src := filepath.Join(dir, srcRel)
 	writeNested(t, filepath.Join(src, "cache", "local.txt"), "local data\n")
-	if err := os.Symlink("missing", filepath.Join(src, "cache", "link")); err != nil {
-		t.Fatal(err)
-	}
 	sr, err := r.BeginSourceReplacement(t.Context(), "demo", b, nil, testStores)
 	if err != nil {
 		t.Fatal(err)
@@ -103,9 +100,6 @@ func TestIgnoredFilesSurviveSourceReplacementRecovery(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(filepath.Join(src, "cache", "local.txt")); string(data) != "local data\n" {
 		t.Fatalf("ignored file lost in recovery: %q", data)
-	}
-	if target, err := os.Readlink(filepath.Join(src, "cache", "link")); err != nil || target != "missing" {
-		t.Fatalf("ignored symlink lost in recovery: %q, %v", target, err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(src, "scenario.yaml")); !strings.Contains(string(data), "recovered") {
 		t.Fatalf("replacement not recovered: %q", data)

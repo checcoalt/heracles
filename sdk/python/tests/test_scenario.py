@@ -63,12 +63,14 @@ def test_status_of_a_stopped_scenario_is_empty(backend: Backend) -> None:
 def test_put_file_names_the_current_revision(backend: Backend) -> None:
     """A file goes to src/files/ at the scenario's revision; the new one comes back."""
     revision = (
-        heracles.Heracles(backend.target).scenario("demo").put_file("attacker/policy.json", b"{}")
+        heracles.Heracles(backend.target)
+        .scenario("demo")
+        .put_file("files/attacker/policy.json", b"{}")
     )
     assert revision == "rev-8"
-    upload = backend.management.uploads[0]
-    assert (upload.path, upload.content, upload.expected_revision) == (
-        "attacker/policy.json",
+    write = backend.management.writes[0]
+    assert (write.path, write.content, write.expected_revision) == (
+        "files/attacker/policy.json",
         b"{}",
         "rev-7",
     )

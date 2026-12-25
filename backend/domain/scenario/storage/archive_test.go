@@ -347,34 +347,6 @@ func TestImportEnforcesEntryLimit(t *testing.T) {
 	}
 }
 
-// TestExportImportSymlink checks a symlink inside src/ survives an export
-// and an import with its target.
-func TestExportImportSymlink(t *testing.T) {
-	root := t.TempDir()
-	srcDir := filepath.Join(root, "demo", "src")
-	mustMkdir(t, filepath.Join(srcDir, "files"))
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\n")
-	writeFile(t, filepath.Join(srcDir, "files", "real.txt"), "hello")
-	if err := os.Symlink("real.txt", filepath.Join(srcDir, "files", "alias.txt")); err != nil {
-		t.Fatal(err)
-	}
-	repo := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-	rc, err := exportForTest(repo, "demo")
-	if err != nil {
-		t.Fatalf("Export: %v", err)
-	}
-	data, err := io.ReadAll(rc)
-	if err != nil {
-		t.Fatalf("read export: %v", err)
-	}
-	if err := repo.Import(t.Context(), "copy", bytes.NewReader(data), testMaxBytes, testMaxEntries); err != nil {
-		t.Fatalf("Import: %v", err)
-	}
-	if target, err := os.Readlink(filepath.Join(root, "copy", "src", "files", "alias.txt")); err != nil || target != "real.txt" {
-		t.Fatalf("imported symlink = %q, %v", target, err)
-	}
-}
-
 // tarEntry is one entry of an archive built by makeTar.
 type tarEntry struct {
 	name, body, link string
@@ -407,50 +379,4 @@ func makeTar(t *testing.T, entries ...tarEntry) []byte {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
-}
-
-// TestImportSymlinks checks an imported symlink must resolve inside src/,
-// even through another symlink, and that no entry is ever written through a
-// symlink outside the staging directory.
-func TestImportSymlinks(t *testing.T) {
-	descriptor := tarEntry{name: "src/scenario.yaml", body: "id: x\n", kind: tar.TypeReg}
-	dirA := tarEntry{name: "src/a/", kind: tar.TypeDir}
-	// src/a/b resolves to src/, so "a/b/../.." is src/ lexically but the
-	// scenarios root physically.
-	up := tarEntry{name: "src/a/b", link: "..", kind: tar.TypeSymlink}
-	cases := []struct {
-		name    string
-		entries []tarEntry
-		ok      bool
-	}{
-		{"absolute target", []tarEntry{descriptor, {name: "src/files/evil", link: "/etc/passwd", kind: tar.TypeSymlink}}, false},
-		{"lexical escape", []tarEntry{descriptor, {name: "src/files/evil", link: "../../etc/passwd", kind: tar.TypeSymlink}}, false},
-		{"escape through another symlink", []tarEntry{descriptor, dirA, up, {name: "src/c", link: "a/b/../..", kind: tar.TypeSymlink}}, false},
-		{"write through an escaping symlink", []tarEntry{dirA, up, {name: "src/c", link: "a/b/../..", kind: tar.TypeSymlink}, {name: "src/c/pwned", body: "x", kind: tar.TypeReg}, descriptor}, false},
-		{"chain resolving inside src", []tarEntry{descriptor, dirA, up, {name: "src/c", link: "a/b/scenario.yaml", kind: tar.TypeSymlink}}, true},
-		{"symlink over an existing entry", []tarEntry{descriptor, {name: "src/scenario.yaml", link: "x", kind: tar.TypeSymlink}}, false},
-		{"file through a dangling symlink", []tarEntry{descriptor, {name: "src/l", link: "missing/x", kind: tar.TypeSymlink}, {name: "src/l", body: "x", kind: tar.TypeReg}}, false},
-		{"symlink beneath a file", []tarEntry{descriptor, {name: "src/scenario.yaml/x", link: "y", kind: tar.TypeSymlink}}, false},
-		{"dangling inside src", []tarEntry{descriptor, {name: "src/files/later", link: "missing.txt", kind: tar.TypeSymlink}}, true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			root := filepath.Join(t.TempDir(), "scenarios")
-			mustMkdir(t, root)
-			repo := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-			err := repo.Import(t.Context(), "x", bytes.NewReader(makeTar(t, tc.entries...)), testMaxBytes, testMaxEntries)
-			if (err == nil) != tc.ok || (err != nil && !errors.Is(err, scenario.ErrInvalidContent)) {
-				t.Fatalf("Import = %v, want ok %v or ErrInvalidContent", err, tc.ok)
-			}
-			entries, rerr := os.ReadDir(root)
-			if rerr != nil {
-				t.Fatal(rerr)
-			}
-			for _, e := range entries {
-				if e.Name() != "x" {
-					t.Errorf("scenarios root holds %q after the import", e.Name())
-				}
-			}
-		})
-	}
 }

@@ -172,4 +172,82 @@ describe('useAutosave', () => {
     expect(result.current.problem).toBeUndefined();
     expect(result.current.save).toBe('saved');
   });
+
+  it('settles at once with nothing to save, and else saves without waiting', async () => {
+    const write = vi.fn(() => Promise.resolve());
+    const { result, rerender } = renderHook(({ v }) => useAutosave(v, write, noMerge, 100), {
+      initialProps: { v: 1 },
+    });
+    await expect(result.current.settle()).resolves.toBeUndefined();
+    expect(write).not.toHaveBeenCalled();
+    rerender({ v: 2 });
+    await act(async () => {
+      await expect(result.current.settle()).resolves.toBeUndefined();
+    });
+    expect(write).toHaveBeenCalledExactlyOnceWith(2);
+  });
+
+  it('settles with the reason when the save is refused, or a merge still waits for its own', async () => {
+    const write = vi.fn<(v: number) => Promise<void>>(() =>
+      Promise.reject(new ApiError('No image.', 'invalid')),
+    );
+    const { result, rerender } = renderHook(({ v }) => useAutosave(v, write, noMerge, 100), {
+      initialProps: { v: 1 },
+    });
+    rerender({ v: 2 });
+    await act(async () => {
+      await expect(result.current.settle()).resolves.toBe('No image.');
+    });
+    // Settling again does not hide it
+    await act(async () => {
+      await expect(result.current.settle()).resolves.toBe('No image.');
+    });
+    write.mockImplementation(() => Promise.reject(new ApiError('changed', 'conflict')));
+    act(() => {
+      result.current.retry();
+    });
+    await act(async () => {
+      await expect(result.current.settle()).resolves.toMatch(/changed elsewhere/);
+    });
+  });
+
+  it('settles a value corrected after a refusal by saving it, not with the old reason', async () => {
+    const write = vi
+      .fn<(v: number) => Promise<void>>()
+      .mockRejectedValueOnce(new ApiError('No image.', 'invalid'))
+      .mockResolvedValue(undefined);
+    const { result, rerender } = renderHook(({ v }) => useAutosave(v, write, noMerge, 100), {
+      initialProps: { v: 1 },
+    });
+    rerender({ v: 2 });
+    await tick(100);
+    rerender({ v: 3 });
+    let reason: string | undefined = 'not settled';
+    await act(async () => {
+      reason = await result.current.settle();
+    });
+    expect(reason).toBeUndefined();
+    expect(write).toHaveBeenLastCalledWith(3);
+  });
+
+  it('saves a merge drawn while the conflict still reads the other copy', async () => {
+    const write = vi
+      .fn<(v: number) => Promise<void>>()
+      .mockRejectedValueOnce(new ApiError('changed', 'conflict'))
+      .mockResolvedValue(undefined);
+    let read: () => void = () => undefined;
+    const merge = () => new Promise<void>((r) => (read = r));
+    const { result, rerender } = renderHook(({ v }) => useAutosave(v, write, merge, 100), {
+      initialProps: { v: 1 },
+    });
+    rerender({ v: 2 });
+    await tick(100);
+    // Another read brought the merge in, and its delay passes before the conflict's own read ends.
+    rerender({ v: 20 });
+    await tick(100);
+    read();
+    await tick(100);
+    expect(write).toHaveBeenLastCalledWith(20);
+    expect(result.current.save).toBe('saved');
+  });
 });

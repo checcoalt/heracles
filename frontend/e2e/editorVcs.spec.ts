@@ -102,8 +102,8 @@ test('A file Git letter shows its change since the last commit', async ({ page }
     ...LINKED,
     'ManagementService/ListScenarioFiles': {
       entries: [
-        { path: 'plc', isDir: true },
-        { path: 'plc/plant.py', sizeBytes: '21' },
+        { path: 'files/plc', isDir: true },
+        { path: 'files/plc/plant.py', sizeBytes: '21' },
       ],
       revision: 'r1',
     },
@@ -122,7 +122,7 @@ test('A file Git letter shows its change since the last commit', async ({ page }
   const tree = page.getByRole('tree', { name: 'Files in src/files' });
   await tree.getByRole('treeitem', { name: /plc/ }).first().click();
   await page.getByRole('button', { name: 'Modified: show the change since the last commit' }).click();
-  const dialog = page.getByRole('dialog', { name: 'plc/plant.py' });
+  const dialog = page.getByRole('dialog', { name: 'files/plc/plant.py' });
   await expect(dialog.getByText('INFLOW = 0.025')).toBeVisible();
   expect(asked).toEqual({ scenarioId: 'swat-stage1', path: 'files/plc/plant.py' });
 });

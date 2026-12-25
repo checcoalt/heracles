@@ -15,22 +15,15 @@ export interface Vcs {
   panel: Omit<VersionControlPanelProps, 'initial'>;
   /** The header's branch badge; undefined while not linked or not read yet. */
   branch: { name: string; changes: number } | undefined;
-  /** The Git letter of each changed file under src/files, by its Files panel path. */
+  /** The Git letter of each changed file, by its path. */
   gitMarks: ReadonlyMap<string, GitMark>;
   /** Reads the status again, after the editor saved. */
   refresh: () => void;
 }
 
-/** Where src/files sits among the changes' paths, which are relative to src/. */
-const FILES = 'files/';
-
-/**
- * The Git letter of each changed file under src/files, keyed as the Files panel names it. */
+/** The Git letter of each changed file, by its path. */
 export function gitMarksOf(status: VcsStatus | undefined): ReadonlyMap<string, GitMark> {
-  const marks = new Map<string, GitMark>();
-  for (const c of status?.changes ?? [])
-    if (c.path.startsWith(FILES)) marks.set(c.path.slice(FILES.length), c.kind);
-  return marks;
+  return new Map(status?.changes.map((c) => [c.path, c.kind]));
 }
 
 /**

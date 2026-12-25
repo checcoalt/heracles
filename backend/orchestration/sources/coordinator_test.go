@@ -144,7 +144,7 @@ func TestReadAndMutateRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	rev := f.read(t)
 	next, err := f.coord.Mutate(ctx, "demo", rev, Paths("files/run.py"), func() error {
-		return f.repo.WriteFile(t.Context(), "demo", "files/run.py", "print('v2')\n", 1<<20)
+		return f.repo.WriteFile(t.Context(), "demo", "files/run.py", []byte("print('v2')\n"), 1<<20)
 	})
 	if err != nil {
 		t.Fatalf("Mutate: %v", err)
@@ -373,13 +373,13 @@ func TestConcurrentWritersSameRevision(t *testing.T) {
 		_, errs[0] = f.coord.Mutate(ctx, "demo", rev, Paths("files/run.py"), func() error {
 			close(entered)
 			<-release
-			return f.repo.WriteFile(t.Context(), "demo", "files/run.py", "print('first')\n", 1<<20)
+			return f.repo.WriteFile(t.Context(), "demo", "files/run.py", []byte("print('first')\n"), 1<<20)
 		})
 	})
 	<-entered
 	wg.Go(func() {
 		_, errs[1] = f.coord.Mutate(ctx, "demo", rev, Paths("files/run.py"), func() error {
-			return f.repo.WriteFile(t.Context(), "demo", "files/run.py", "print('second')\n", 1<<20)
+			return f.repo.WriteFile(t.Context(), "demo", "files/run.py", []byte("print('second')\n"), 1<<20)
 		})
 	})
 	close(release)
@@ -425,9 +425,11 @@ func TestMutateReportsChangesOutsideScope(t *testing.T) {
 		applied  func(t *testing.T, f *fixture)
 	}{
 		{
-			name:     "a path scope reports an outside edit of the descriptor",
-			scope:    Paths("files/deep/new.py"),
-			write:    func(f *fixture) error { return f.repo.WriteFile(t.Context(), "demo", "files/deep/new.py", "x", 1<<20) },
+			name:  "a path scope reports an outside edit of the descriptor",
+			scope: Paths("files/deep/new.py"),
+			write: func(f *fixture) error {
+				return f.repo.WriteFile(t.Context(), "demo", "files/deep/new.py", []byte("x"), 1<<20)
+			},
 			external: func(t *testing.T, f *fixture) { write(t, f.path("scenario.yaml"), "id: demo\nnodes: []\n") },
 			outside:  "scenario.yaml",
 			applied: func(t *testing.T, f *fixture) {
@@ -469,7 +471,7 @@ func TestMutateInScopeReturnsNewRevision(t *testing.T) {
 	f := newFixture(t)
 	before := f.read(t)
 	rev, err := f.coord.Mutate(context.Background(), "demo", before, Paths("files/deep/new.py"), func() error {
-		return f.repo.WriteFile(t.Context(), "demo", "files/deep/new.py", "x", 1<<20)
+		return f.repo.WriteFile(t.Context(), "demo", "files/deep/new.py", []byte("x"), 1<<20)
 	})
 	if err != nil || rev == before || rev != f.read(t) {
 		t.Fatalf("Mutate = %q, %v; want the new current revision", rev, err)
@@ -1071,5 +1073,81 @@ func TestSlowWaitNamesTheHolder(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("log %q lacks %q", got, want)
 		}
+	}
+}
+
+// TestAccessIgnoresOtherChanges checks a read that checks itself is not refused
+// for a change elsewhere in src/, holds the scenario's lock and returns its own
+// error.
+func TestAccessIgnoresOtherChanges(t *testing.T) {
+	f := newFixture(t)
+	if err := f.coord.Access(t.Context(), "demo", func() error {
+		return os.WriteFile(f.path("files/other.txt"), []byte("x"), 0o600)
+	}); err != nil {
+		t.Fatalf("Access while another file changes = %v", err)
+	}
+	boom := errors.New("boom")
+	if err := f.coord.Access(t.Context(), "demo", func() error {
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(20*time.Millisecond, cancel)
+		if err := f.coord.Access(ctx, "demo", func() error { return nil }); !errors.Is(err, context.Canceled) {
+			t.Errorf("a second Access under the first = %v, want it to wait", err)
+		}
+		return boom
+	}); !errors.Is(err, boom) {
+		t.Fatalf("Access = %v, want fn's error", err)
+	}
+}
+
+// TestASourceWithALinkCanOnlyBeRemoved checks a scenario whose src/ holds a link
+// keeps a revision, which ReadState gives and Remove takes, while every other
+// use of its sources is refused before fn runs.
+func TestASourceWithALinkCanOnlyBeRemoved(t *testing.T) {
+	f := newFixture(t)
+	if err := os.Symlink("run.py", f.path("files/link")); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	var seen storage.SourceState
+	rev, err := f.coord.ReadState(ctx, "demo", func(st storage.SourceState) error {
+		seen = st
+		return nil
+	})
+	if err != nil || rev == "" || !errors.Is(seen.Check(), storage.ErrInvalidSource) {
+		t.Fatalf("ReadState = %q, %v, state %v", rev, err, seen.Check())
+	}
+	unused := func(*storage.Snapshot) error { return never(t)() }
+	for name, call := range map[string]func() (string, error){
+		"Read":       func() (string, error) { return f.coord.Read(ctx, "demo", never(t)) },
+		"ReadAt":     func() (string, error) { return f.coord.ReadAt(ctx, "demo", rev, never(t)) },
+		"Mutate":     func() (string, error) { return f.coord.Mutate(ctx, "demo", rev, All(), never(t)) },
+		"Snapshot":   func() (string, error) { return f.coord.Snapshot(ctx, "demo", unused) },
+		"SnapshotAt": func() (string, error) { return f.coord.SnapshotAt(ctx, "demo", rev, unused) },
+	} {
+		if _, err := call(); !errors.Is(err, storage.ErrInvalidSource) || !strings.Contains(err.Error(), "src/files/link") {
+			t.Errorf("%s = %v, want ErrInvalidSource naming the link", name, err)
+		}
+	}
+	if left := f.snapshots(t); len(left) != 0 {
+		t.Errorf("refused snapshots left %v", left)
+	}
+	if err := f.coord.Remove(ctx, "demo", rev, func() error { return os.RemoveAll(filepath.Join(f.root, "demo")) }); err != nil {
+		t.Fatalf("Remove = %v", err)
+	}
+}
+
+// TestAccessRecoversFirst checks the first access of a process sweeps what a
+// previous one left, though it observes nothing.
+func TestAccessRecoversFirst(t *testing.T) {
+	f := newFixture(t)
+	mkdir(t, f.local("tmp"))
+	write(t, filepath.Join(f.local("tmp"), "left"), "x")
+	if err := f.coord.Access(t.Context(), "demo", func() error {
+		if _, err := os.Stat(f.local("tmp")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the staged leftovers are still there: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("Access = %v", err)
 	}
 }

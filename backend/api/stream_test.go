@@ -9,35 +9,18 @@ import (
 	"connectrpc.com/connect"
 )
 
-// TestSendChunksSlicesTheSource checks the source arrives in size-byte
-// slices, first flagged once.
+// TestSendChunksSlicesTheSource checks the source arrives in size-byte slices,
+// and an empty one in none.
 func TestSendChunksSlicesTheSource(t *testing.T) {
-	var chunks []string
-	var firsts int
-	err := sendChunks(io.NopCloser(strings.NewReader("abcdefg")), 3, func(c []byte, first bool) error {
-		chunks = append(chunks, string(c))
-		if first {
-			firsts++
+	for body, want := range map[string]string{"abcdefg": "abc|def|g|", "": ""} {
+		var got strings.Builder
+		err := sendChunks(io.NopCloser(strings.NewReader(body)), 3, func(c []byte) error {
+			got.WriteString(string(c) + "|")
+			return nil
+		})
+		if err != nil || got.String() != want {
+			t.Fatalf("chunks of %q = %q, %v; want %q", body, got.String(), err, want)
 		}
-		return nil
-	})
-	if err != nil || strings.Join(chunks, "|") != "abc|def|g" || firsts != 1 {
-		t.Fatalf("chunks = %q, firsts %d, err %v", chunks, firsts, err)
-	}
-}
-
-// TestSendChunksSendsOneFrameForAnEmptySource checks an empty file still
-// gets the frame that carries its metadata.
-func TestSendChunksSendsOneFrameForAnEmptySource(t *testing.T) {
-	frames := 0
-	if err := sendChunks(io.NopCloser(strings.NewReader("")), 3, func(c []byte, first bool) error {
-		if !first || len(c) != 0 {
-			t.Fatalf("frame = %q first %v", c, first)
-		}
-		frames++
-		return nil
-	}); err != nil || frames != 1 {
-		t.Fatalf("frames = %d, err %v", frames, err)
 	}
 }
 
@@ -45,12 +28,12 @@ func TestSendChunksSendsOneFrameForAnEmptySource(t *testing.T) {
 // errChunkRead and a send failure comes back untouched.
 func TestSendChunksSeparatesReadAndSendFailures(t *testing.T) {
 	boom := errors.New("disk")
-	err := sendChunks(io.NopCloser(&errReader{err: boom}), 3, func([]byte, bool) error { return nil })
+	err := sendChunks(io.NopCloser(&errReader{err: boom}), 3, func([]byte) error { return nil })
 	if !errors.Is(err, errChunkRead) || !errors.Is(err, boom) {
 		t.Fatalf("read failure = %v", err)
 	}
 	gone := errors.New("client gone")
-	err = sendChunks(io.NopCloser(strings.NewReader("abc")), 3, func([]byte, bool) error { return gone })
+	err = sendChunks(io.NopCloser(strings.NewReader("abc")), 3, func([]byte) error { return gone })
 	if !errors.Is(err, gone) || errors.Is(err, errChunkRead) {
 		t.Fatalf("send failure = %v", err)
 	}

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -39,7 +38,7 @@ func TestListNodeSignals(t *testing.T) {
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 	for name, data := range map[string][]byte{"tank.py": []byte("SENSORS = ('level',)\nACTUATORS = ()\n"), "p.zip": openPLCProgram(t)} {
-		if _, err := o.UploadScenarioFile(ctx, "demo", revisionOf(t, o), name, bytes.NewReader(data)); err != nil {
+		if _, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "files/"+name, data); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -85,7 +84,7 @@ func TestListNodeSignalsCompilesWithoutTheLock(t *testing.T) {
 	writeScenario(t, scenarios, signalsScenario)
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	upload := func(ctx context.Context, content string) error {
-		_, err := o.UploadScenarioFile(ctx, "demo", revisionOf(t, o), "p.zip", strings.NewReader(content))
+		_, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "files/p.zip", []byte(content))
 		return err
 	}
 	if err := upload(t.Context(), "project"); err != nil {
@@ -111,7 +110,7 @@ func TestListNodeSignalsHostFailure(t *testing.T) {
 	scenarios := t.TempDir()
 	writeScenario(t, scenarios, signalsScenario)
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
-	if _, err := o.UploadScenarioFile(t.Context(), "demo", revisionOf(t, o), "p.zip", strings.NewReader("project")); err != nil {
+	if _, err := o.PutScenarioFile(t.Context(), "demo", revisionOf(t, o), "files/p.zip", []byte("project")); err != nil {
 		t.Fatal(err)
 	}
 	for _, host := range []error{errors.New("docker is down"), context.Canceled} {

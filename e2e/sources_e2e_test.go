@@ -74,12 +74,12 @@ func managementRevisionContract(t *testing.T, srv *harness.Server) {
 		t.Fatalf("CreateScenario revision = %q, want the scenario's current one", first)
 	}
 
-	_, err = srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, Path: "files/a.py", Content: "x"}))
+	_, err = srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, Path: "files/a.py", Content: []byte("x")}))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument || sourceConflictReason(t, err) != heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_REVISION_REQUIRED {
 		t.Fatalf("PutScenarioFile without revision = %v, want INVALID_ARGUMENT / REVISION_REQUIRED", err)
 	}
 
-	written, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: first, Path: "files/a.py", Content: "first tab"}))
+	written, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: first, Path: "files/a.py", Content: []byte("first tab")}))
 	if err != nil {
 		t.Fatalf("PutScenarioFile: %v", err)
 	}
@@ -93,7 +93,7 @@ func managementRevisionContract(t *testing.T, srv *harness.Server) {
 		t.Fatalf("ListScenarioFiles = %+v, %v; want revision %q", listing, err, second)
 	}
 
-	_, err = srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: first, Path: "files/a.py", Content: "stale tab"}))
+	_, err = srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: first, Path: "files/a.py", Content: []byte("stale tab")}))
 	if connect.CodeOf(err) != connect.CodeAborted || sourceConflictReason(t, err) != heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_STALE_REVISION {
 		t.Fatalf("stale PutScenarioFile = %v, want ABORTED / STALE_REVISION", err)
 	}

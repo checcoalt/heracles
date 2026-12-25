@@ -89,7 +89,7 @@ The `annotations` list of `scenario.yaml` is the canvas drawing layer. Every kin
 | `dashed` | arrow, zone, shape | A dashed shaft or outline. |
 | `double_headed` | arrow | An arrowhead at both ends. |
 | `geometry`, `filled` | shape | `rectangle`, `ellipse` or `triangle`, and a tinted interior. |
-| `path`, `alt` | image | The photo under `src/files/` and its text alternative. |
+| `path`, `alt` | image | The picture, relative to `src/` like every file `scenario.yaml` names (`files/panel.png`), and its text alternative. |
 | `start_anchor`, `end_anchor` | arrow | `{node: <node name>, side: top \| right \| bottom \| left}`: the end follows that side of the node in the editor. |
 | `locked` | all | The editor must not move or edit the drawing; the backend only stores it. |
 

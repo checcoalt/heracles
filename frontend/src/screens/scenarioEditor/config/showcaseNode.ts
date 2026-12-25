@@ -92,7 +92,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       readyPort: 3389,
     },
     openplc: {
-      program: 'plc/plc1.st',
+      program: 'files/plc/plc1.st',
       step: durationFromMs(100),
       inputs: ['LIT101.level', 'FIT101.flow', 'P101.cmd'],
       outputs: ['MV101.cmd', 'P101.run'],
@@ -104,7 +104,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
         'P101.run': '%QX0.1',
       },
     },
-    plant: { source: { case: 'script', value: 'plc/plant.py' }, step: durationFromMs(50) },
+    plant: { source: { case: 'script', value: 'files/plc/plant.py' }, step: durationFromMs(50) },
     controller: { script: 'ctrl/pid.py', step: durationFromMs(100) },
     proxy: { upstream: 'historian.corp.example', ports: [443, 8443] },
     dns: {

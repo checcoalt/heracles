@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"strings"
 	"testing"
 
 	"heracles/backend/orchestration/events"
@@ -110,20 +108,16 @@ func TestRevisionsRoundTripOverWire(t *testing.T) {
 			r, err := client.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: "demo", ExpectedRevision: "rev-in", Path: "files/a.py"}))
 			return r.Msg.GetRevision(), err
 		},
-		"UploadScenarioFile": func() (string, error) {
-			r, err := client.UploadScenarioFile(ctx, connect.NewRequest(&heraclesv1.UploadScenarioFileRequest{ScenarioId: "demo", ExpectedRevision: "rev-in", Path: "a.bin"}))
-			return r.Msg.GetRevision(), err
-		},
 		"DeleteScenarioFile": func() (string, error) {
-			r, err := client.DeleteScenarioFile(ctx, connect.NewRequest(&heraclesv1.DeleteScenarioFileRequest{ScenarioId: "demo", ExpectedRevision: "rev-in", Path: "a.bin"}))
+			r, err := client.DeleteScenarioFile(ctx, connect.NewRequest(&heraclesv1.DeleteScenarioFileRequest{ScenarioId: "demo", ExpectedRevision: "rev-in", Path: "files/a.bin"}))
 			return r.Msg.GetRevision(), err
 		},
 		"MakeScenarioDirectory": func() (string, error) {
-			r, err := client.MakeScenarioDirectory(ctx, connect.NewRequest(&heraclesv1.MakeScenarioDirectoryRequest{ScenarioId: "demo", ExpectedRevision: "rev-in", Path: "d"}))
+			r, err := client.MakeScenarioDirectory(ctx, connect.NewRequest(&heraclesv1.MakeScenarioDirectoryRequest{ScenarioId: "demo", ExpectedRevision: "rev-in", Path: "files/d"}))
 			return r.Msg.GetRevision(), err
 		},
 		"RenameScenarioFile": func() (string, error) {
-			r, err := client.RenameScenarioFile(ctx, connect.NewRequest(&heraclesv1.RenameScenarioFileRequest{ScenarioId: "demo", ExpectedRevision: "rev-in", OldPath: "a", NewPath: "b"}))
+			r, err := client.RenameScenarioFile(ctx, connect.NewRequest(&heraclesv1.RenameScenarioFileRequest{ScenarioId: "demo", ExpectedRevision: "rev-in", OldPath: "files/a", NewPath: "files/b"}))
 			return r.Msg.GetRevision(), err
 		},
 	}
@@ -137,39 +131,6 @@ func TestRevisionsRoundTripOverWire(t *testing.T) {
 	mgmt.gotExpected = ""
 	if _, err := client.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: "demo", ExpectedRevision: "rev-in"})); err != nil || mgmt.gotExpected != "rev-in" {
 		t.Fatalf("Delete forwarded %q, err %v", mgmt.gotExpected, err)
-	}
-}
-
-// TestDownloadRevisionOnFirstFrameOnly checks the download stream reports
-// its revision on the first frame only, and that an empty file still
-// produces that one frame.
-func TestDownloadRevisionOnFirstFrameOnly(t *testing.T) {
-	for _, body := range []string{"abcdefghijklmnopqrstuvwxyz", ""} {
-		mgmt := &fakeManagement{revision: "rev-out", downloadBody: body}
-		stream, err := newMgmtClient(t, mgmt).DownloadScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.DownloadScenarioFileRequest{ScenarioId: "demo", Path: "a.bin"}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var frames []*heraclesv1.DownloadScenarioFileResponse
-		for stream.Receive() {
-			frames = append(frames, stream.Msg())
-		}
-		if err := stream.Err(); err != nil && !errors.Is(err, io.EOF) {
-			t.Fatalf("stream: %v", err)
-		}
-		if len(frames) == 0 || frames[0].GetRevision() != "rev-out" {
-			t.Fatalf("body %q: frames = %d, first revision %q", body, len(frames), frames[0].GetRevision())
-		}
-		var got strings.Builder
-		for i, f := range frames {
-			if i > 0 && f.GetRevision() != "" {
-				t.Fatalf("frame %d repeats the revision", i)
-			}
-			got.Write(f.GetChunk())
-		}
-		if got.String() != body {
-			t.Fatalf("downloaded %q, want %q", got.String(), body)
-		}
 	}
 }
 

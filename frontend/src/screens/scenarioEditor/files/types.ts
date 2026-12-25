@@ -3,15 +3,16 @@ export type GitMark = 'modified' | 'added' | 'deleted';
 
 /** A node that uses a file, and how: "plant-1 runs it as its plant script". */
 export interface FileUser {
+  /** The node's name, or "the canvas", which shows a picture. */
   node: string;
-  verb: 'runs' | 'reads' | 'loads';
+  verb: 'runs' | 'reads' | 'loads' | 'shows';
   /** What the file is to the node: "plant script", "PLC program". */
   as: string;
 }
 
-/** A file under src/files, as ListScenarioFiles reports it with what uses it. */
+/** A file under src/files, as ListScenarioFiles reports it, with its users (fileUsers) and its Git state. */
 export interface ScenarioFile {
-  /** Relative to src/files, with forward slashes: "plc/plant.py". */
+  /** Relative to src/, as scenario.yaml writes it: "files/plc/plant.py". */
   path: string;
   size: number;
   /** Not text: Enter downloads it instead of opening the editor. */

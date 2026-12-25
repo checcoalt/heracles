@@ -114,7 +114,7 @@ func TestDeployConsumesSnapshotNotLiveSources(t *testing.T) {
 	if _, err := o.Deploy(ctx, "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	if _, err := lib.PutScenarioFile(ctx, "demo", revision(t, lib), "files/conf.txt", "v2"); err != nil {
+	if _, err := lib.PutScenarioFile(ctx, "demo", revision(t, lib), "files/conf.txt", []byte("v2")); err != nil {
 		t.Fatalf("edit while starting: %v", err)
 	}
 	close(dep.release)

@@ -1680,7 +1680,7 @@ type ImageAnnotation struct {
 	Y     float64                `protobuf:"fixed64,3,opt,name=y,proto3" json:"y,omitempty"`
 	W     float64                `protobuf:"fixed64,4,opt,name=w,proto3" json:"w,omitempty"`
 	H     float64                `protobuf:"fixed64,5,opt,name=h,proto3" json:"h,omitempty"`
-	// path is relative to the scenario's src/files/.
+	// path is relative to the scenario's src/ ("files/panel.png").
 	Path string `protobuf:"bytes,6,opt,name=path,proto3" json:"path,omitempty"`
 	// alt is the photo's text alternative.
 	Alt string `protobuf:"bytes,8,opt,name=alt,proto3" json:"alt,omitempty"`

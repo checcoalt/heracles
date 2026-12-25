@@ -12,7 +12,7 @@ import heracles
 
 with heracles.connect("127.0.0.1:8080") as h:
     scenario = h.scenario("plant-demo")
-    scenario.put_file("attacker/policy.json", b'{"strategy": 2}')
+    scenario.put_file("files/attacker/policy.json", b'{"strategy": 2}')
 
     with scenario.episode() as ep:  # deploys; tears down on exit, whatever happens
         level_now = ep.signal("level").value

@@ -90,7 +90,7 @@ export interface NodeConfig {
   resolver: string;
   /** The container and VM parts, edited by the My nodes panels. */
   draft: Draft;
-  /** "historian/config.yaml /etc/historian.yaml": files copied in before start. */
+  /** "files/historian/config.yaml /etc/historian.yaml": files copied in before start. */
   seedFiles: readonly string[];
   usernsMode: string;
   allowNewPrivileges: boolean;

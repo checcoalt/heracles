@@ -15,7 +15,7 @@ import { baseName, folderLabel, joinPath } from './tree';
 import type { BufferState } from './types';
 
 /** What a deletion took, so Undo can put it back: a file's bytes, or an empty folder. */
-type Removed = { kind: 'file'; content: Blob } | { kind: 'folder' } | { kind: 'lost'; reason: string };
+type Removed = Blob | 'folder' | { lost: string };
 
 /** The files before the listing is read: one list, so nothing that follows them starts again. */
 const NO_FILES: FileListing['files'] = [];
@@ -47,17 +47,14 @@ function failureDetail(e: unknown): string {
  * uploads, new files and folders, renames, deletions with Undo and downloads. Every write carries
  * the revision its view read, through the scenario's shared revisions, and the listing is read
  * again after it. The backend cannot restore a deleted file, so a deletion keeps the bytes in this
- * tab first and Undo uploads them again.
+ * tab first and Undo writes them again, as a new file: it is not executable, even if the deleted
+ * one was. A rename waits for `saveCanvas`, which saves the canvas or rejects with why it cannot: the
+ * backend updates only the nodes it has.
  */
-export function useScenarioFiles(api: ScenarioFilesApi): ScenarioFiles {
+export function useScenarioFiles(api: ScenarioFilesApi, saveCanvas: () => Promise<void>): ScenarioFiles {
   const toast = useToast();
-  const load = useCallback(async () => {
-    const [listing, limit] = await Promise.all([api.list(), api.limit()]);
-    return { listing, limit };
-  }, [api]);
-  const resource = useResource(load);
-  const { reload } = resource;
-  const listing: FileListing | undefined = resource.data?.listing;
+  const resource = useResource(api.list);
+  const { reload, data: listing } = resource;
   // Writes read the revision at the moment they run, not when the callbacks were made.
   const revision = useRef('');
   useEffect(() => {
@@ -65,24 +62,26 @@ export function useScenarioFiles(api: ScenarioFilesApi): ScenarioFiles {
   });
   // The text each open file was read or saved at: a save carries its revision.
   const texts = useRef(new Map<string, FileText>());
-  // Each deletion, settled once it is done, with what Undo puts back.
-  const removed = useRef(new Map<string, Promise<Removed>>());
+  // What Undo puts back, by path.
+  const removed = useRef(new Map<string, Removed>());
   const [theirs, setTheirs] = useState<{ path: string; content: string }>();
   const [buffers, setBuffers] = useState<Readonly<Record<string, BufferState>>>({});
 
   /**
    * Runs a write at the listing's revision, says why when it fails, then reads the list again.
-   * Settles with what the write returned, or rejects once the failure is told.
+   * Rejects when it failed.
    */
   const mutate = useCallback(
-    <T>(what: string, run: (read: string) => Promise<T>): Promise<T> => {
-      const done = run(revision.current);
-      done
-        .catch((e: unknown) => {
-          toast({ tone: 'danger', text: `Could not ${what}.`, detail: failureDetail(e) });
-        })
+    (what: string, run: (read: string) => Promise<unknown>): Promise<void> => {
+      return run(revision.current)
+        .then(
+          () => undefined,
+          (e: unknown) => {
+            toast({ tone: 'danger', text: `Could not ${what}.`, detail: failureDetail(e) });
+            throw e;
+          },
+        )
         .finally(reload);
-      return done;
     },
     [reload, toast],
   );
@@ -121,16 +120,21 @@ export function useScenarioFiles(api: ScenarioFilesApi): ScenarioFiles {
   );
 
   /** What Undo needs of an entry about to be deleted: a folder, or a file's bytes when they fit. */
-  const keep = async (path: string, folder: boolean, size?: number, limit?: number): Promise<Removed> => {
-    if (folder) return { kind: 'folder' };
-    if (size !== undefined && limit !== undefined && size > limit)
-      return { kind: 'lost', reason: 'It is larger than an upload may be.' };
+  const keep = async (path: string): Promise<Removed> => {
+    const file = listing?.files.find((f) => f.path === path);
+    if (!file) return 'folder';
+    if (file.size > (listing?.maxFileBytes ?? 0)) return { lost: 'It is larger than an upload may be.' };
     try {
-      return { kind: 'file', content: await api.download(path) };
+      return await api.download(path);
     } catch (e) {
       // It is still deleted, as asked; only Undo is lost.
-      return { kind: 'lost', reason: `Its content could not be kept. ${errorMessage(e)}` };
+      return { lost: `Its content could not be kept. ${errorMessage(e)}` };
     }
+  };
+
+  /** Runs a write nobody waits for: its failure is told, and the panel goes on. */
+  const start = (what: string, run: (read: string) => Promise<unknown>) => {
+    mutate(what, run).catch(() => undefined);
   };
 
   const panel: ScenarioFilesProps = {
@@ -139,7 +143,7 @@ export function useScenarioFiles(api: ScenarioFilesApi): ScenarioFiles {
     loading: resource.status === 'loading',
     ...(resource.status === 'failed' && { error: resource.failure }),
     onRetry: reload,
-    ...(resource.data?.limit !== undefined && { maxUploadBytes: resource.data.limit }),
+    ...(listing && { maxUploadBytes: listing.maxFileBytes }),
     readFile,
     onSave,
     ...(theirs && { theirs }),
@@ -153,48 +157,41 @@ export function useScenarioFiles(api: ScenarioFilesApi): ScenarioFiles {
         return state ? { ...rest, [path]: state } : rest;
       });
     },
-    onUpload: (folder, list) => {
-      void mutate(`upload to ${folderLabel(folder)}`, async (read) => {
+    onUpload: (folder, list) =>
+      mutate(`upload to ${folderLabel(folder)}`, async (read) => {
         // One at a time: the shared revisions line them up anyway, and the first failure stops the rest.
-        for (const file of list) await api.upload(joinPath(folder, file.name), file, read);
-      });
-    },
+        for (const file of list) await api.save(joinPath(folder, file.name), file, read);
+      }),
     onCreateFile: (path) => {
-      void mutate(`create ${path}`, (read) => api.save(path, '', read));
+      start(`create ${path}`, (read) => api.save(path, '', read));
     },
     onCreateFolder: (path) => {
-      void mutate(`create ${path}/`, (read) => api.makeFolder(path, read));
+      start(`create ${path}/`, (read) => api.makeFolder(path, read));
     },
     onRename: (from, to) => {
-      void mutate(`move ${from} to ${to}`, (read) => api.rename(from, to, read));
-    },
-    onDelete: (path) => {
-      const file = listing?.files.find((f) => f.path === path);
-      const limit = resource.data?.limit;
-      const deletion = mutate(`delete ${path}`, async (read): Promise<Removed> => {
-        const back = await keep(path, file === undefined, file?.size, limit);
-        await api.remove(path, read);
-        return back;
+      start(`move ${from} to ${to}`, async (read) => {
+        await saveCanvas();
+        return api.rename(from, to, read);
       });
-      removed.current.set(path, deletion);
-      // The bytes stay in memory only for the toasts still likely on screen.
-      for (const old of [...removed.current.keys()].slice(0, -UNDO_KEPT)) removed.current.delete(old);
     },
+    onDelete: (path) =>
+      mutate(`delete ${path}`, async (read) => {
+        const back = await keep(path);
+        await api.remove(path, read);
+        removed.current.set(path, back);
+        // The bytes stay in memory only for the toasts still likely on screen.
+        for (const old of [...removed.current.keys()].slice(0, -UNDO_KEPT)) removed.current.delete(old);
+      }),
     onUndoDelete: (path) => {
-      const deletion = removed.current.get(path);
+      const back = removed.current.get(path);
+      if (back === undefined) return;
       removed.current.delete(path);
-      // A deletion that failed told why already, and left the file where it was.
-      deletion?.then(
-        (back) => {
-          if (back.kind === 'lost') {
-            toast({ tone: 'danger', text: `Could not restore ${path}.`, detail: back.reason });
-            return;
-          }
-          void mutate(`restore ${path}`, (read) =>
-            back.kind === 'folder' ? api.makeFolder(path, read) : api.upload(path, back.content, read),
-          );
-        },
-        () => undefined,
+      if (back !== 'folder' && !(back instanceof Blob)) {
+        toast({ tone: 'danger', text: `Could not restore ${path}.`, detail: back.lost });
+        return;
+      }
+      start(`restore ${path}`, (read) =>
+        back === 'folder' ? api.makeFolder(path, read) : api.save(path, back, read),
       );
     },
     onDownload: (path) => {

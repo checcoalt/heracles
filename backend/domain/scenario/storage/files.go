@@ -7,35 +7,33 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"syscall"
 	"unicode/utf8"
 
 	"heracles/backend/domain/scenario"
+	"heracles/backend/domain/vcs"
 	"heracles/backend/logging"
 
 	"golang.org/x/sys/unix"
 )
 
 var (
-	// ErrFileNotFound is returned by DeleteFile when the target does not
-	// exist.
+	// ErrFileNotFound reports a path of the file API with nothing there.
 	ErrFileNotFound = errors.New("file not found")
-	// ErrNotText is returned by ReadFile for a file that is not UTF-8 text,
-	// which a client could only read, and then save, altered.
-	ErrNotText = errors.New("not UTF-8 text; download the file instead")
-	// ErrDirNotEmpty is returned by DeleteFile when the target is a
-	// non-empty directory.
+	// ErrNotEditable is returned by ReadFile for a file whose text could not be
+	// saved back as it was read: not UTF-8, or over the limit of a write.
+	ErrNotEditable = errors.New("cannot be edited; download the file instead")
+	// ErrDirNotEmpty is returned by DeleteFile for a directory with entries.
 	ErrDirNotEmpty = errors.New("directory not empty")
-	// ErrFileExists is returned by MakeDirectory when the target path
-	// already exists.
+	// ErrFileExists refuses to make or move an entry onto another.
 	ErrFileExists = errors.New("path already exists")
-	// ErrUnsafePath is returned by the file API for a path that leaves
-	// src/files/, lexically or through a symlink leading out of src/.
-	ErrUnsafePath = errors.New("path leaves the scenario's files")
+	// ErrUnsafePath is returned by the file API for a path that does not name an
+	// entry of src/files/.
+	ErrUnsafePath = errors.New("not a path of the scenario's files")
 )
 
 // pathEscapesText is the message of the error os.Root returns for a path
@@ -71,17 +69,6 @@ func refused(err error) error {
 	return fmt.Errorf("%w: %w", scenario.ErrInvalidContent, err)
 }
 
-// FileEntry is one file or directory under a scenario's src/files/.
-type FileEntry struct {
-	// Path is relative to src/files/, using forward slashes (e.g.
-	// "plc/level_pid.py").
-	Path string
-	// IsDir marks a directory entry; SizeBytes is 0 for one.
-	IsDir bool
-	// SizeBytes is the file's size on disk; meaningless for a directory.
-	SizeBytes int64
-}
-
 // The src/-relative paths of the descriptor and of the directory of its node
 // types, one <type id>.yaml each.
 const (
@@ -93,32 +80,28 @@ const (
 // descriptor stays off limits.
 const FilesDir = "files"
 
-// safeFilesPath resolves rel, relative to src/ (the Plant.Script convention,
-// "files/x.py"), to a path relative to src/, refusing one that leaves
-// src/files/.
-func safeFilesPath(rel string) (string, error) {
-	return safeUnder(".", rel)
+// filesPath returns rel, a path relative to src/ as scenario.yaml writes it
+// ("files/plc/x.py"), cleaned. One that does not name an entry under src/files/
+// is ErrUnsafePath.
+func filesPath(rel string) (string, error) {
+	clean := path.Clean(rel)
+	if !strings.HasPrefix(clean, FilesDir+"/") {
+		return "", fmt.Errorf("%q does not name an entry of %s/: %w", rel, FilesDir, ErrUnsafePath)
+	}
+	return clean, nil
 }
 
-// safeFilesTreePath is safeFilesPath for a rel relative to src/files/ (the
-// ListFiles convention, "plc/x.py").
-func safeFilesTreePath(rel string) (string, error) {
-	return safeUnder(FilesDir, rel)
-}
-
-// safeUnder joins rel to base, a directory of src/, and returns the path
-// relative to src/, refusing an absolute path, a ".." escape, or a result
-// outside src/files/.
-func safeUnder(base, rel string) (string, error) {
-	clean := filepath.Clean(filepath.FromSlash(rel))
-	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) {
-		return "", fmt.Errorf("unsafe path %q: %w", rel, ErrUnsafePath)
+// newFilePath is filesPath for an entry to create, whose name a commit must
+// accept too (vcs.PathProblem).
+func newFilePath(rel string) (string, error) {
+	clean, err := filesPath(rel)
+	if err != nil {
+		return "", err
 	}
-	path := filepath.Join(base, clean)
-	if path != FilesDir && !strings.HasPrefix(path, FilesDir+string(os.PathSeparator)) {
-		return "", fmt.Errorf("path %q must be under %s/: %w", rel, FilesDir, ErrUnsafePath)
+	if why := vcs.PathProblem(clean); why != "" {
+		return "", fmt.Errorf("%w: %q: %s", scenario.ErrInvalidContent, rel, why)
 	}
-	return path, nil
+	return clean, nil
 }
 
 // existingScenarioDir returns id's directory, or ErrScenarioNotFound when the
@@ -150,189 +133,136 @@ func openSrcRoot(dir string) (*os.Root, error) {
 	return scenarioRoot.OpenRoot(srcRel)
 }
 
-// filesTarget resolves a file-API path of scenario id with resolve (one of
-// safeFilesPath, safeFilesTreePath) and opens the scenario's src/ root; it
-// returns the root and the path relative to it. The caller closes the root.
-func (r *Repository) filesTarget(id, rel string, resolve func(rel string) (string, error)) (*os.Root, string, error) {
+// filesRoot opens the src/ of scenario id, which the paths of the file API are
+// relative to. The caller closes it.
+func (r *Repository) filesRoot(id string) (*os.Root, error) {
 	dir, err := r.existingScenarioDir(id)
 	if err != nil {
-		return nil, "", err
-	}
-	path, err := resolve(rel)
-	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	root, err := openSrcRoot(dir)
 	if err != nil {
-		return nil, "", fmt.Errorf("scenario %q: %w", id, err)
+		return nil, fmt.Errorf("scenario %q: %w", id, err)
 	}
-	return root, path, nil
+	return root, nil
 }
 
-// ReadFile returns the content of scenario id's file at rel, relative to
-// src/ and confined to src/files/.
-func (r *Repository) ReadFile(ctx context.Context, id, rel string) (string, error) {
+// filesTarget resolves rel, the path of an entry already there, and opens the
+// root it is relative to (filesRoot).
+func (r *Repository) filesTarget(id, rel string) (*os.Root, string, error) {
+	clean, err := filesPath(rel)
+	if err != nil {
+		return nil, "", err
+	}
+	root, err := r.filesRoot(id)
+	return root, clean, err
+}
+
+// entryError names rel, the entry err was met on: ErrFileNotFound when nothing
+// is there, or err as confined marks it.
+func entryError(rel string, err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%q: %w", rel, ErrFileNotFound)
+	}
+	return fmt.Errorf("%q: %w", rel, confined(err))
+}
+
+// openRegular opens the regular file at rel under root and returns its
+// fingerprint, refusing anything else.
+func openRegular(root *os.Root, rel string) (*os.File, Stamp, error) {
+	// Without blocking: a FIFO would wait for a writer
+	f, err := root.OpenFile(rel, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, Stamp{}, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = errors.New("not a file")
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, Stamp{}, err
+	}
+	return f, stampOf(info), nil
+}
+
+// ReadFile returns the text of scenario id's file at rel. One that is not UTF-8
+// text, or that a write limited to maxBytes could not store back, is
+// ErrNotEditable.
+func (r *Repository) ReadFile(ctx context.Context, id, rel string, maxBytes int64) (string, error) {
 	logging.Trace(ctx, nil, "read scenario file", "scenario_id", id, "path", rel)
-	root, path, err := r.filesTarget(id, rel, safeFilesPath)
+	root, clean, err := r.filesTarget(id, rel)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = root.Close() }()
-	data, err := root.ReadFile(path)
+	f, stamp, err := openRegular(root, clean)
 	if err != nil {
-		return "", fmt.Errorf("read script %q: %w", rel, confined(err))
+		return "", entryError(rel, err)
+	}
+	defer func() { _ = f.Close() }()
+	if stamp.Size > maxBytes {
+		return "", fmt.Errorf("%q is %d bytes, over the %d-byte limit: %w", rel, stamp.Size, maxBytes, ErrNotEditable)
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return "", entryError(rel, err)
 	}
 	if !utf8.Valid(data) {
-		return "", fmt.Errorf("file %q: %w", rel, ErrNotText)
+		return "", fmt.Errorf("%q is not UTF-8: %w", rel, ErrNotEditable)
 	}
 	return string(data), nil
 }
 
-// WriteFile atomically writes content to scenario id's file at rel,
-// relative to src/ and confined to src/files/, creating missing parents;
-// content over maxBytes is rejected.
-func (r *Repository) WriteFile(ctx context.Context, id, rel, content string, maxBytes int64) error {
+// WriteFile atomically writes content to scenario id's file at rel, creating
+// missing parents and replacing a file there; content over maxBytes is refused.
+func (r *Repository) WriteFile(ctx context.Context, id, rel string, content []byte, maxBytes int64) error {
 	logging.Trace(ctx, nil, "write scenario file", "scenario_id", id, "path", rel, "bytes", len(content))
 	if int64(len(content)) > maxBytes {
-		return fmt.Errorf("%w: script %q exceeds the %d-byte limit", scenario.ErrInvalidContent, rel, maxBytes)
-	}
-	dir, err := r.existingScenarioDir(id)
-	if err != nil {
-		return err
-	}
-	path, err := safeFilesPath(rel)
-	if err != nil {
-		return err
-	}
-	return confined(writeSourceFile(dir, path, []byte(content)))
-}
-
-// ListFiles returns every file and directory under a scenario's src/files/,
-// recursively, sorted by path. A scenario with no src/files/ yet returns an
-// empty list, not an error.
-func (r *Repository) ListFiles(ctx context.Context, id string) ([]FileEntry, error) {
-	logging.Trace(ctx, nil, "list scenario files", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
-	if err != nil {
-		return nil, err
-	}
-	base := filepath.Join(dir, srcRel, FilesDir)
-	if _, err := os.Stat(base); err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("stat %s: %w", FilesDir, err)
-	}
-	// Walk the tree, recording each entry's size.
-	var entries []FileEntry
-	walkErr := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if p == base {
-			return nil
-		}
-		rel, err := filepath.Rel(base, p)
-		if err != nil {
-			return err
-		}
-		var size int64
-		if !d.IsDir() {
-			info, err := d.Info()
-			if err != nil {
-				return err
-			}
-			size = info.Size()
-		}
-		entries = append(entries, FileEntry{Path: filepath.ToSlash(rel), IsDir: d.IsDir(), SizeBytes: size})
-		return nil
-	})
-	if walkErr != nil {
-		return nil, fmt.Errorf("list files: %w", walkErr)
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
-	return entries, nil
-}
-
-// UploadFile atomically writes src to src/files/rel, creating parents and
-// overwriting an existing file; an upload over maxBytes is rejected.
-func (r *Repository) UploadFile(ctx context.Context, id, rel string, src io.Reader, maxBytes int64) error {
-	logging.Trace(ctx, nil, "upload scenario file", "scenario_id", id, "path", rel)
-	root, path, err := r.filesTarget(id, rel, safeFilesTreePath)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	// Stage and size-check the payload before touching src/.
-	dir, err := r.Dir(id)
-	if err != nil {
-		return err
-	}
-	tmpDir, err := ensureLocalTmp(dir)
-	if err != nil {
-		return err
-	}
-	tmpName, err := stageReader(tmpDir, src, maxBytes, filePerm)
-	if errors.Is(err, errTooLarge) {
 		return fmt.Errorf("%w: file %q exceeds the %d-byte limit", scenario.ErrInvalidContent, rel, maxBytes)
 	}
+	clean, err := newFilePath(rel)
 	if err != nil {
-		return fmt.Errorf("upload file %q: %w", rel, err)
+		return err
 	}
-	if err := publishStaged(root, tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
-		return fmt.Errorf("upload file %q: %w", rel, confined(err))
+	dir, err := r.existingScenarioDir(id)
+	if err != nil {
+		return err
 	}
-	return nil
+	return confined(writeSourceFile(dir, clean, content))
 }
 
-// DownloadFile opens src/files/rel for streaming; the caller closes it. An
-// in-place rewrite during the stream fails it with ErrSourceUnstable at EOF.
+// DownloadFile opens scenario id's file at rel for streaming; the caller closes
+// it. An in-place rewrite during the stream fails it with ErrSourceUnstable at
+// EOF.
 func (r *Repository) DownloadFile(ctx context.Context, id, rel string) (io.ReadCloser, error) {
 	logging.Trace(ctx, nil, "open scenario file for download", "scenario_id", id, "path", rel)
-	root, path, err := r.filesTarget(id, rel, safeFilesTreePath)
+	root, clean, err := r.filesTarget(id, rel)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	f, err := root.Open(path)
+	f, stamp, err := openRegular(root, clean)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("file %q: %w", rel, ErrFileNotFound)
-		}
-		return nil, fmt.Errorf("download file %q: %w", rel, confined(err))
+		return nil, entryError(rel, err)
 	}
-	info, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return nil, fmt.Errorf("download file %q: %w", rel, err)
-	}
-	if info.IsDir() {
-		_ = f.Close()
-		return nil, fmt.Errorf("%w: path %q is a directory", scenario.ErrInvalidContent, rel)
-	}
-	return &stableReader{f: f, rel: rel, opened: stampOf(info)}, nil
+	return &stableReader{f: f, opened: stamp}, nil
 }
 
 // stableReader streams an opened source file and verifies, at EOF, that the
 // file was not modified in place while it was read.
 type stableReader struct {
 	f      *os.File
-	rel    string
 	opened Stamp
 }
 
-// Read reads from the file; at EOF it re-stats the file and reports
-// ErrSourceUnstable if its fingerprint changed since it was opened.
+// Read reads from the file; at EOF it reports ErrSourceUnstable if the file is
+// no longer the one opened.
 func (s *stableReader) Read(p []byte) (int, error) {
 	n, err := s.f.Read(p)
 	if errors.Is(err, io.EOF) {
-		info, statErr := s.f.Stat()
-		if statErr != nil {
-			return n, fmt.Errorf("download file %q: %w", s.rel, statErr)
-		}
-		if stampOf(info) != s.opened {
-			return n, fmt.Errorf("download file %q: %w", s.rel, ErrSourceUnstable)
+		if err := unchanged(s.f, s.opened); err != nil {
+			return n, fmt.Errorf("download: %w", err)
 		}
 	}
 	return n, err
@@ -343,86 +273,147 @@ func (s *stableReader) Close() error {
 	return s.f.Close()
 }
 
-// DeleteFile removes one file, or one empty directory, from a scenario's
-// src/files/.
+// DeleteFile removes one file, or one empty directory, of scenario id.
 func (r *Repository) DeleteFile(ctx context.Context, id, rel string) error {
 	logging.Trace(ctx, nil, "delete scenario file", "scenario_id", id, "path", rel)
-	root, path, err := r.filesTarget(id, rel, safeFilesTreePath)
+	root, clean, err := r.filesTarget(id, rel)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	if err := root.Remove(path); err != nil {
-		switch {
-		case os.IsNotExist(err):
-			return fmt.Errorf("file %q: %w", rel, ErrFileNotFound)
-		case errors.Is(err, syscall.ENOTEMPTY):
-			return fmt.Errorf("directory %q: %w", rel, ErrDirNotEmpty)
-		default:
-			return fmt.Errorf("delete %q: %w", rel, confined(err))
-		}
+	err = root.Remove(clean)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, syscall.ENOTEMPTY):
+		return fmt.Errorf("%q: %w", rel, ErrDirNotEmpty)
+	default:
+		return entryError(rel, err)
 	}
-	return nil
 }
 
-// MakeDirectory creates one empty directory, and any missing parents, under
-// a scenario's src/files/. It refuses to overwrite a path that already
-// exists.
+// MakeDirectory creates one empty directory of scenario id, and any missing
+// parents; a path that already exists is ErrFileExists.
 func (r *Repository) MakeDirectory(ctx context.Context, id, rel string) error {
 	logging.Trace(ctx, nil, "make scenario directory", "scenario_id", id, "path", rel)
-	root, path, err := r.filesTarget(id, rel, safeFilesTreePath)
+	clean, err := newFilePath(rel)
+	if err != nil {
+		return err
+	}
+	root, err := r.filesRoot(id)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	if _, err := root.Lstat(path); err == nil {
-		return fmt.Errorf("path %q: %w", rel, ErrFileExists)
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("stat %q: %w", rel, confined(err))
+	err = mkdirWithParents(root, clean)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%q: %w", rel, ErrFileExists)
 	}
-	if err := root.MkdirAll(path, dirPerm); err != nil {
+	if err != nil {
 		return fmt.Errorf("create directory %q: %w", rel, confined(err))
 	}
 	return nil
 }
 
-// RenameFile moves a file or directory under src/files/ from oldRel to
-// newRel, creating parents, refusing an existing newRel and a move of a
-// directory into its own subtree.
+// RenameFile moves a file or directory of scenario id from oldRel to newRel,
+// creating parents, and points at it every field of the topology that names it
+// or a file under it (schema.Topology.RenameFile). An occupied newRel and a
+// directory moved into itself are refused. If the topology cannot be written
+// the entry goes back, and so do the bytes of the descriptor and the types.
 func (r *Repository) RenameFile(ctx context.Context, id, oldRel, newRel string) error {
 	logging.Trace(ctx, nil, "rename scenario file", "scenario_id", id, "from", oldRel, "to", newRel)
-	root, oldPath, err := r.filesTarget(id, oldRel, safeFilesTreePath)
+	from, err := filesPath(oldRel)
+	if err != nil {
+		return err
+	}
+	to, err := newFilePath(newRel)
+	if err != nil {
+		return err
+	}
+	dir, err := r.Dir(id)
+	if err != nil {
+		return err
+	}
+	root, err := r.filesRoot(id)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	newPath, err := safeFilesTreePath(newRel)
+	sc, err := r.Load(ctx, id)
 	if err != nil {
 		return err
 	}
-	// Check the source exists, the target is free and not inside the source.
-	oldInfo, err := root.Lstat(oldPath)
+	restore, err := keepTopology(dir)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("file %q: %w", oldRel, ErrFileNotFound)
-		}
-		return fmt.Errorf("stat %q: %w", oldRel, confined(err))
+		return err
 	}
-	if _, err := root.Lstat(newPath); err == nil {
-		return fmt.Errorf("path %q: %w", newRel, ErrFileExists)
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("stat %q: %w", newRel, confined(err))
-	}
-	if oldInfo.IsDir() && (newPath == oldPath || strings.HasPrefix(newPath, oldPath+string(os.PathSeparator))) {
-		return fmt.Errorf("%w: cannot move directory %q into its own subtree %q", scenario.ErrInvalidContent, oldRel, newRel)
-	}
-	undo, err := mkdirParents(root, newPath)
+	moveBack, err := moveEntry(root, from, to)
 	if err != nil {
-		return fmt.Errorf("create parent directory for %q: %w", newRel, confined(err))
+		return err
 	}
-	if err := root.Rename(oldPath, newPath); err != nil {
+	if !sc.RenameFile(from, to) {
+		return nil
+	}
+	if err := r.SaveTopology(ctx, id, sc.Topology); err != nil {
+		return errors.Join(fmt.Errorf("point the nodes at %q: %w", newRel, err), restore(), moveBack())
+	}
+	return nil
+}
+
+// keepTopology reads the descriptor and the type files of the scenario rooted
+// at dir, and returns the way to put back what they hold.
+func keepTopology(dir string) (func() error, error) {
+	src, err := readSource(dir)
+	if err != nil {
+		return nil, err
+	}
+	types, err := readTypeFiles(dir)
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		return errors.Join(writeTypes(dir, types), writeIfChanged(dir, DescriptorFile, src.data))
+	}, nil
+}
+
+// moveEntry moves the entry from, relative to root, to the free path to,
+// creating its missing parents, and returns the way to undo both.
+func moveEntry(root *os.Root, from, to string) (func() error, error) {
+	if _, err := root.Lstat(from); err != nil {
+		return nil, entryError(from, err)
+	}
+	if _, err := root.Lstat(to); err == nil {
+		return nil, fmt.Errorf("%q: %w", to, ErrFileExists)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, entryError(to, err)
+	}
+	if strings.HasPrefix(to, from+"/") {
+		return nil, fmt.Errorf("%w: cannot move directory %q into itself", scenario.ErrInvalidContent, from)
+	}
+	undo, err := mkdirParents(root, to)
+	if err != nil {
+		return nil, fmt.Errorf("create the folder of %q: %w", to, confined(err))
+	}
+	if err := root.Rename(from, to); err != nil {
 		undo()
-		return fmt.Errorf("rename %q to %q: %w", oldRel, newRel, confined(err))
+		return nil, fmt.Errorf("rename %q to %q: %w", from, to, confined(err))
+	}
+	return func() error {
+		defer undo()
+		return root.Rename(to, from)
+	}, nil
+}
+
+// mkdirWithParents creates the directory rel under root and its missing
+// parents, which it removes again if the directory cannot be made.
+func mkdirWithParents(root *os.Root, rel string) error {
+	undo, err := mkdirParents(root, rel)
+	if err != nil {
+		return err
+	}
+	if err := root.Mkdir(rel, dirPerm); err != nil {
+		undo()
+		return err
 	}
 	return nil
 }
@@ -432,7 +423,7 @@ func (r *Repository) RenameFile(ctx context.Context, id, oldRel, newRel string) 
 // fails. A file that replaces an executable one is executable.
 func publishStaged(root *os.Root, tmpName, rel string) error {
 	if old, err := root.Lstat(rel); err == nil && old.Mode().IsRegular() && old.Mode()&0o111 != 0 {
-		// #nosec G302 -- a scenario's source is non-secret; its scripts run in containers.
+		// #nosec G302 G703 -- a scenario's source is non-secret; its scripts run in containers; tmpName is os.CreateTemp's.
 		if err := os.Chmod(tmpName, execPerm); err != nil {
 			return err
 		}

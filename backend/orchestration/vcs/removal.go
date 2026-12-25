@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 
+	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 )
 
@@ -48,7 +49,8 @@ type RemovalReport struct {
 // remote operation -- with the token that confirms exactly this state.
 func (s *Service) InspectRemoval(ctx context.Context, id string) (RemovalReport, error) {
 	var r RemovalReport
-	rev, err := s.sources.Read(ctx, id, func() error {
+	// Whatever src/ holds, since any scenario can be deleted
+	rev, err := s.sources.ReadState(ctx, id, func(storage.SourceState) error {
 		err := s.inspectLinked(ctx, id, &r)
 		if errors.Is(err, ErrNotLinked) {
 			return nil

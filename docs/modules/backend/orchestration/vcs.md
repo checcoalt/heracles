@@ -105,7 +105,7 @@ flowchart TD
     G -- refused --> X
 ```
 
-The long work, replication or download, runs before the scenario lock, in a staging that recovery removes if the process stops. Import and link build the history the same way, from a `historySource`: `localHistory` replicates a local repository, `remoteHistory` fetches from GitHub. An import stages `src/` from the head it returned, so sources and history come from one commit. The head becomes the tracking reference `base/<branch>`, for a local repository too, so the commits made since are the ones no other copy has. A link to a path the branch already holds requires the scenario as a commit records it (`ErrLinkAmbiguous`); a path where a file lies is refused (`ErrInvalidScenarioPath`). Both take the clear secrets of the descriptor out into the store, the only change a link makes to the sources, and a link is allowed while the scenario is deployed: a deploy runs from its own snapshot. An import into an existing id needs an `ImportReplacement` with the reviewed revision and removal token; the previous instance passes `GuardRemoval` and moves to the trash first.
+The long work, replication or download, runs before the scenario lock, in a staging that recovery removes if the process stops. Import and link build the history the same way, from a `historySource`: `localHistory` replicates a local repository, `remoteHistory` fetches from GitHub. An import stages `src/` from the head it returned, so sources and history come from one commit. The head becomes the tracking reference `base/<branch>`, for a local repository too, so the commits made since are the ones no other copy has. A link to a path the branch already holds requires a subtree that passes the portability check and the scenario as a commit records it (`ErrLinkAmbiguous`); a path where a file lies is refused (`ErrInvalidScenarioPath`). Both take the clear secrets of the descriptor out into the store, the only change a link makes to the sources, and a link is allowed while the scenario is deployed: a deploy runs from its own snapshot. An import into an existing id needs an `ImportReplacement` with the reviewed revision and removal token; the previous instance passes `GuardRemoval` and moves to the trash first.
 
 ### What a commit records
 
@@ -175,7 +175,7 @@ flowchart TD
     E -- no --> OK
 ```
 
-`InspectRemoval` computes the token from the sources' content, the binding state, every branch and remote-tracking reference and the remote state. A scenario without Git storage has no token and needs none. Its unpublished count per branch is the commits no remote-tracking reference reaches: those neither GitHub nor the local repository linked has. A deleted or replaced scenario goes to the [trash](../domain/scenario/storage.md#trash) with its history.
+`InspectRemoval` computes the token from the sources' content, the binding state, every branch and remote-tracking reference and the remote state. A scenario without Git storage has no token and needs none. It answers for sources that hold a link or a special file too, so such a scenario can be deleted; the entry itself is not among the uncommitted changes. Its unpublished count per branch is the commits no remote-tracking reference reaches: those neither GitHub nor the local repository linked has. A deleted or replaced scenario goes to the [trash](../domain/scenario/storage.md#trash) with its history.
 
 ### Unlink
 

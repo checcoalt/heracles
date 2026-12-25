@@ -21,8 +21,8 @@ export interface Autosave<T> {
   problem?: SaveProblem;
   /** Saves again now. */
   retry: () => void;
-  /** Resolves once what is on screen is saved, or saving stopped on a problem. */
-  settle: () => Promise<void>;
+  /** Saves what is on screen without waiting for it to rest; resolves to why it is not saved, if it is not. */
+  settle: () => Promise<string | undefined>;
   /** Takes `value` as saved: it is what the backend holds already, so it needs no save. */
   accept: (value: T) => void;
 }
@@ -44,9 +44,8 @@ export function useAutosave<T>(
   const saved = useRef(value);
   const latest = useRef(value);
   const busy = useRef(false);
-  const stopped = useRef(false);
-  // Out of reach: the retry timer saves, not a change.
-  const offline = useRef(false);
+  // Why saving stopped, as `problem` once it is drawn. Out of reach, the retry timer saves, not a change.
+  const stopped = useRef<SaveProblem | undefined>(undefined);
   const conflicts = useRef(0);
   // The save running now, so `settle` can wait for it.
   const running = useRef<Promise<void>>(Promise.resolve());
@@ -57,59 +56,59 @@ export function useAutosave<T>(
     calls.current = { write, merge };
   });
 
-  const flush = useCallback(async function run(): Promise<void> {
-    if (busy.current) return;
-    const next = latest.current;
-    if (next === saved.current) return;
-    const fail = (e: unknown) => {
-      const why = failureOf(e);
-      stopped.current = true;
-      offline.current = why.kind === 'offline';
-      setProblem(why);
-    };
-    busy.current = true;
-    // After a merge the next save is the merged value, which arrives with the next render.
-    let merged = false;
-    setSave('saving');
-    let done: () => void = () => undefined;
-    running.current = new Promise<void>((r) => (done = r));
-    try {
-      await calls.current.write(next);
-      saved.current = next;
-      stopped.current = false;
-      offline.current = false;
-      conflicts.current = 0;
-      setProblem(undefined);
-    } catch (e) {
-      const failure = e instanceof ApiError ? e.failure : 'failed';
-      if (failure === 'conflict' && conflicts.current < MAX_CONFLICTS) {
-        conflicts.current += 1;
-        // Their work comes into the canvas; the merge is the next change to save.
-        try {
-          await calls.current.merge();
-          merged = true;
-        } catch (m) {
-          fail(m);
+  const flush = useCallback(
+    async function run(): Promise<void> {
+      if (busy.current) return;
+      const next = latest.current;
+      if (next === saved.current) return;
+      const fail = (e: unknown) => {
+        stopped.current = failureOf(e);
+        setProblem(stopped.current);
+      };
+      busy.current = true;
+      // After a merge the next save is the merged value, which arrives with the next render.
+      let merged = false;
+      setSave('saving');
+      let done: () => void = () => undefined;
+      running.current = new Promise<void>((r) => (done = r));
+      try {
+        await calls.current.write(next);
+        saved.current = next;
+        stopped.current = undefined;
+        conflicts.current = 0;
+        setProblem(undefined);
+      } catch (e) {
+        const failure = e instanceof ApiError ? e.failure : 'failed';
+        if (failure === 'conflict' && conflicts.current < MAX_CONFLICTS) {
+          conflicts.current += 1;
+          // Their work comes into the canvas; the merge is the next change to save.
+          try {
+            await calls.current.merge();
+            merged = true;
+          } catch (m) {
+            fail(m);
+          }
+        } else {
+          fail(e);
         }
-      } else {
-        fail(e);
+      } finally {
+        busy.current = false;
+        done();
+        setSave(latest.current === saved.current ? 'saved' : 'unsaved');
+        // What changed during the save goes next. After a merge `latest` still holds the value before
+        // it, and saving that would drop the other client's work: the merge is drawn by the next turn.
+        if (merged) window.setTimeout(() => void run(), delayMs);
+        else if (stopped.current?.kind !== 'offline' && latest.current !== next) void run();
       }
-    } finally {
-      busy.current = false;
-      done();
-      setSave(latest.current === saved.current ? 'saved' : 'unsaved');
-      // What changed during the save goes next. Not after a merge: `latest` still holds the value
-      // before it, and saving that would drop the other client's work; the merged value comes with
-      // the next render and is saved from there.
-      if (!merged && !offline.current && latest.current !== next) void run();
-    }
-  }, []);
+    },
+    [delayMs],
+  );
 
   useEffect(() => {
     latest.current = value;
     if (value === saved.current) return;
     setSave((s) => (s === 'saving' ? s : 'unsaved'));
-    if (offline.current) return;
+    if (stopped.current?.kind === 'offline') return;
     const t = window.setTimeout(() => void flush(), delayMs);
     return () => {
       window.clearTimeout(t);
@@ -117,7 +116,7 @@ export function useAutosave<T>(
   }, [value, flush, delayMs]);
 
   const retry = useCallback(() => {
-    stopped.current = false;
+    stopped.current = undefined;
     conflicts.current = 0;
     void flush();
   }, [flush]);
@@ -133,8 +132,14 @@ export function useAutosave<T>(
 
   const settle = useCallback(async () => {
     await running.current;
-    if (!stopped.current && latest.current !== saved.current) await flush();
+    if (latest.current !== saved.current) await flush();
     await running.current;
+    if (stopped.current?.kind === 'offline') return 'The backend is not reachable.';
+    if (stopped.current) return stopped.current.reason;
+    // A merge is saved once it is drawn.
+    return latest.current === saved.current
+      ? undefined
+      : 'The scenario changed elsewhere meanwhile. Try again in a moment.';
   }, [flush]);
 
   return {

@@ -30,9 +30,6 @@ func NewSourceCoordinator(ctx context.Context, cfg *config.AppConfig, stores dom
 	return sources.New(ctx, repo, stores, logger, cfg.Orchestration.SourceLockWarnAfter)
 }
 
-// FileEntry aliases storage.FileEntry.
-type FileEntry = storage.FileEntry
-
 // ValidScenarioID reports whether id is a valid scenario identifier.
 func ValidScenarioID(id string) bool {
 	return scenario.ValidID(id)

@@ -62,13 +62,6 @@ describe('useVcs', () => {
     expect(result.current.panel.pullRequests).toBe(pullRequests);
   });
 
-  it('finds the change of a Files panel path, which is relative to src/files', async () => {
-    const { result } = renderHook(() => useVcs(calls()));
-    await waitFor(() => {
-      expect(result.current.panel.status).toBeDefined();
-    });
-  });
-
   it('has no branch badge for a scenario not linked', async () => {
     const { result } = renderHook(() => useVcs(calls({ ...VIEW, status: NOT_LINKED })));
     await waitFor(() => {
@@ -151,7 +144,7 @@ describe('useVcs', () => {
 });
 
 describe('gitMarksOf', () => {
-  it('marks the changed files under src/files by their Files panel path', () => {
+  it('marks the changed files by their path', () => {
     expect(
       Object.fromEntries(
         gitMarksOf({
@@ -164,7 +157,12 @@ describe('gitMarksOf', () => {
           ],
         }),
       ),
-    ).toEqual({ 'plc/plant.py': 'modified', 'notes/README.md': 'added', 'old.txt': 'deleted' });
+    ).toEqual({
+      'files/plc/plant.py': 'modified',
+      'files/notes/README.md': 'added',
+      'files/old.txt': 'deleted',
+      'scenario.yaml': 'modified',
+    });
   });
 
   it('marks nothing before the status is read', () => {

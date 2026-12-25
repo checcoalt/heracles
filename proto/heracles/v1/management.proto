@@ -160,15 +160,19 @@ service ManagementService {
   // addresses; what a config editor needs to render one widget per field, never
   // the codec.
   rpc ListProtocolTypes(ListProtocolTypesRequest) returns (ListProtocolTypesResponse);
-  // GetScenarioFile reads one text file (a plant or controller script, or a
-  // network device's shell script) at a path relative to the scenario's src/
-  // directory, which must resolve under src/files/. A file that is not UTF-8
-  // is refused (FAILED_PRECONDITION); DownloadScenarioFile gives its bytes.
+  // The paths of the file calls below are relative to the scenario's src/, as
+  // scenario.yaml writes them, and name an entry under src/files/
+  // ("files/plc/pid.py"); any other path is INVALID_ARGUMENT.
+
+  // GetScenarioFile reads one text file to edit it. A file that is not UTF-8, or
+  // is larger than PutScenarioFile takes, is refused (FAILED_PRECONDITION);
+  // DownloadScenarioFile gives its bytes.
   rpc GetScenarioFile(GetScenarioFileRequest) returns (GetScenarioFileResponse);
-  // PutScenarioFile writes one authored script file's content, creating
-  // src/files/ if it does not yet exist. Same path restriction as
-  // GetScenarioFile; content past the server's configured size cap is
-  // rejected.
+  // PutScenarioFile writes one file whole, text or binary, creating missing
+  // parent directories and replacing a file at that path, whose executable bit
+  // it keeps; a new file is not executable. A name that Git or a supported
+  // filesystem would refuse, and content over management.max_file_bytes, are
+  // INVALID_ARGUMENT.
   rpc PutScenarioFile(PutScenarioFileRequest) returns (PutScenarioFileResponse);
   // ListNodeSignals returns the signals the nodes of a scenario, or one of
   // them, declare in their code, read from the scenario's sources at rest: a
@@ -181,29 +185,25 @@ service ManagementService {
   // build the openplc-runner image first. A node the scenario lacks is
   // NOT_FOUND; a Docker daemon the compile cannot reach is UNAVAILABLE.
   rpc ListNodeSignals(ListNodeSignalsRequest) returns (ListNodeSignalsResponse);
-  // DownloadScenarioFile streams one file's raw bytes from a scenario's
-  // src/files/ (path relative to it), in fixed chunks like Export.
+  // DownloadScenarioFile streams the bytes of one file of any size, in fixed
+  // chunks like Export; an empty file has none.
   rpc DownloadScenarioFile(DownloadScenarioFileRequest) returns (stream DownloadScenarioFileResponse);
   // ListScenarioFiles lists every file and directory under a scenario's
-  // src/files/ -- the one subtree a scenario's own file-manager UI may
-  // browse -- recursively, in a stable order.
+  // src/files/, recursively, sorted by path.
   rpc ListScenarioFiles(ListScenarioFilesRequest) returns (ListScenarioFilesResponse);
-  // UploadScenarioFile stores a file into a scenario's src/files/, creating
-  // missing parent directories and overwriting a file at that path. Unlike
-  // PutScenarioFile it takes binary content; one message suffices since
-  // management.max_file_bytes caps it.
-  rpc UploadScenarioFile(UploadScenarioFileRequest) returns (UploadScenarioFileResponse);
-  // DeleteScenarioFile removes one file, or one empty directory, from a
-  // scenario's src/files/. It refuses to remove a non-empty directory.
+  // DeleteScenarioFile removes one file, or one empty directory. It refuses to
+  // remove a directory with entries.
   rpc DeleteScenarioFile(DeleteScenarioFileRequest) returns (DeleteScenarioFileResponse);
-  // MakeScenarioDirectory creates one empty directory under a scenario's
-  // src/files/, including any missing parents. It refuses to overwrite a
-  // path that already exists.
+  // MakeScenarioDirectory creates one empty directory, including any missing
+  // parents. It refuses a path that already exists, and the names PutScenarioFile
+  // refuses. Version control does not keep an empty directory: a commit, a
+  // clone and a branch switch leave it out.
   rpc MakeScenarioDirectory(MakeScenarioDirectoryRequest) returns (MakeScenarioDirectoryResponse);
-  // RenameScenarioFile moves one file or directory under a scenario's
-  // src/files/ from old_path to new_path -- a rename in place and a move to
-  // another directory are the same operation, distinguished only by whether
-  // the parent changes. It refuses to overwrite a path that already exists.
+  // RenameScenarioFile moves one file or directory, within its directory or to
+  // another, and updates in the same write every field of the topology that
+  // names it or a file under it: those of the nodes and their types, and the
+  // pictures of the drawing layer. It refuses a new_path that already exists,
+  // and the names PutScenarioFile refuses.
   rpc RenameScenarioFile(RenameScenarioFileRequest) returns (RenameScenarioFileResponse);
   // ListVMImages returns every disk image in the shared vm/ library (config's
   // [paths] vm_dir): the flat, global directory a vm node's `disk` field
@@ -638,26 +638,24 @@ message FieldOption {
   string label = 2;
 }
 
-// GetScenarioFileRequest names the scenario and the script path (relative to
-// its src/ directory) to read.
+// GetScenarioFileRequest names the file to read.
 message GetScenarioFileRequest {
   string scenario_id = 1;
   string path = 2;
 }
 
-// GetScenarioFileResponse carries a script file's full content as text.
+// GetScenarioFileResponse carries the file's full text.
 message GetScenarioFileResponse {
   string content = 1;
   // revision is the source revision the content belongs to.
   string revision = 2;
 }
 
-// PutScenarioFileRequest names the scenario, the script path (relative to
-// its src/ directory) to write, and the full content to write there.
+// PutScenarioFileRequest names the file to write and carries its full content.
 message PutScenarioFileRequest {
   string scenario_id = 1;
   string path = 2;
-  string content = 3;
+  bytes content = 3;
   // expected_revision is the source revision the client last saw; required.
   string expected_revision = 4;
 }
@@ -668,8 +666,7 @@ message PutScenarioFileResponse {
   string revision = 1;
 }
 
-// DownloadScenarioFileRequest names the scenario and the file path (relative
-// to its src/files/) to stream back.
+// DownloadScenarioFileRequest names the file to stream back.
 message DownloadScenarioFileRequest {
   string scenario_id = 1;
   string path = 2;
@@ -680,9 +677,6 @@ message DownloadScenarioFileRequest {
 // reconstruct the file, the same convention ExportResponse uses.
 message DownloadScenarioFileResponse {
   bytes chunk = 1;
-  // revision is the source revision the file was opened at; set on the
-  // first message only.
-  string revision = 2;
 }
 
 // ListScenarioFilesRequest names the scenario whose src/files/ to list.
@@ -697,41 +691,25 @@ message ListScenarioFilesResponse {
   repeated ScenarioFileEntry entries = 1;
   // revision is the source revision the listing belongs to.
   string revision = 2;
+  // max_file_bytes is the largest file PutScenarioFile takes and
+  // GetScenarioFile reads (management.max_file_bytes).
+  int64 max_file_bytes = 3;
 }
 
 // ScenarioFileEntry is one file or directory under a scenario's src/files/.
 message ScenarioFileEntry {
-  // path is relative to src/files/ (e.g. "plc/level_pid.py").
+  // path is the entry's path, as the file calls take it ("files/plc/pid.py").
   string path = 1;
   // is_dir marks a directory entry; size_bytes is 0 for one.
   bool is_dir = 2;
-  // size_bytes is the file's size on disk; meaningless for a directory.
+  // size_bytes is the file's size on disk.
   int64 size_bytes = 3;
-}
-
-// UploadScenarioFileRequest names the scenario, the target path (relative to
-// src/files/), and carries the file's full content in one message -- content
-// past management.max_file_bytes is rejected.
-message UploadScenarioFileRequest {
-  string scenario_id = 1;
-  string path = 2;
-  bytes content = 3;
-  // expected_revision is the source revision the client last saw; required.
-  string expected_revision = 4;
-}
-
-// UploadScenarioFileResponse is the reply for UploadScenarioFile; the file is
-// then visible through ListScenarioFiles.
-message UploadScenarioFileResponse {
-  // revision is the source revision the write produced.
-  string revision = 1;
 }
 
 // DeleteScenarioFileRequest names the file or empty directory to remove.
 message DeleteScenarioFileRequest {
   // scenario_id is the scenario's identifier.
   string scenario_id = 1;
-  // path is the target's path relative to src/files/.
   string path = 2;
   // expected_revision is the source revision the client last saw; required.
   string expected_revision = 3;
@@ -747,7 +725,6 @@ message DeleteScenarioFileResponse {
 message MakeScenarioDirectoryRequest {
   // scenario_id is the scenario's identifier.
   string scenario_id = 1;
-  // path is the new directory's path relative to src/files/.
   string path = 2;
   // expected_revision is the source revision the client last saw; required.
   string expected_revision = 3;
@@ -759,8 +736,7 @@ message MakeScenarioDirectoryResponse {
   string revision = 1;
 }
 
-// RenameScenarioFileRequest names the file or directory to move, both paths
-// relative to src/files/.
+// RenameScenarioFileRequest names the file or directory to move.
 message RenameScenarioFileRequest {
   // scenario_id is the scenario's identifier.
   string scenario_id = 1;

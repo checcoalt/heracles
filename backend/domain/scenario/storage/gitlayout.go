@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"heracles/backend/domain/vcs"
 	"heracles/backend/logging"
@@ -431,8 +430,8 @@ func (is *ImportStaging) Publish(ctx context.Context, r *Repository, id string, 
 // Discard removes the staging unless it was published.
 func (is *ImportStaging) Discard() { is.st.discard() }
 
-// StageSubtree writes a portability-checked committed subtree listing into
-// dir, streaming each file from open with its recorded mode. It refuses Git
+// StageSubtree writes a committed subtree listing vcs.CheckPortability accepted
+// into dir, streaming each file from open with its recorded mode. It refuses Git
 // LFS pointers and size mismatches, and stops with ctx's error when done.
 func StageSubtree(ctx context.Context, dir string, entries []vcs.TreeEntry, open func(hash string) (io.ReadCloser, int64, error)) error {
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
@@ -441,9 +440,6 @@ func StageSubtree(ctx context.Context, dir string, entries []vcs.TreeEntry, open
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
-		}
-		if e.Mode != vcs.ModeRegular && e.Mode != vcs.ModeExecutable {
-			return fmt.Errorf("%q has mode %s: %w", e.Path, e.Mode, vcs.ErrUnsupportedContent)
 		}
 		target := filepath.Join(dir, filepath.FromSlash(e.Path))
 		if err := os.MkdirAll(filepath.Dir(target), dirPerm); err != nil {
@@ -540,8 +536,7 @@ func (r *Repository) ListWorkingFiles(ctx context.Context, id string, cache *Blo
 
 // ListWorkingFilesIncluding lists and hashes the src/ files accepted by
 // include (nil accepts all), sorted by path, using cache when non-nil.
-// Symlinks carry no hash, special files are an error, directories are
-// omitted; a file changing mid-hash is ErrSourceUnstable.
+// Only regular files are listed; one changing mid-hash is ErrSourceUnstable.
 func (r *Repository) ListWorkingFilesIncluding(ctx context.Context, id string, cache *BlobCache, include func(SourceEntry) bool) ([]vcs.WorkingFile, error) {
 	logging.Trace(ctx, nil, "list working files", "scenario_id", id, "filtered", include != nil)
 	entries, err := r.ScanSource(ctx, id)
@@ -552,26 +547,15 @@ func (r *Repository) ListWorkingFilesIncluding(ctx context.Context, id string, c
 	if err != nil {
 		return nil, err
 	}
-	// Classify each accepted entry and hash the regular files.
+	// Hash each accepted file.
 	srcDir := filepath.Join(dir, srcRel)
 	var files []vcs.WorkingFile
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if include != nil && !include(e) {
+		if !e.Stamp.Mode.IsRegular() || include != nil && !include(e) {
 			continue
-		}
-		switch e.Stamp.Mode.Type() {
-		case fs.ModeDir:
-			continue
-		case fs.ModeSymlink:
-			files = append(files, vcs.WorkingFile{Path: e.Path, Mode: vcs.ModeSymlink})
-			continue
-		case 0:
-			// A regular file, hashed below.
-		default:
-			return nil, fmt.Errorf("%q is not a regular file: %w", e.Path, vcs.ErrUnsupportedContent)
 		}
 		f, err := hashedFile(srcDir, e.Path, e.Stamp, cache)
 		if err != nil {
@@ -629,39 +613,20 @@ func hashWorkingFile(path string, observed Stamp) (string, error) {
 
 // OpenWorkingFile opens one file of scenario id's src/ for reading and
 // returns its fingerprint, for a caller that streams its bytes into a blob
-// and re-checks the fingerprint afterwards (UnchangedFile).
+// and re-checks the fingerprint afterwards (UnchangedFile). The caller listed
+// the file, so one that is gone is ErrSourceUnstable.
 func (r *Repository) OpenWorkingFile(ctx context.Context, id, rel string) (*os.File, Stamp, error) {
 	logging.Trace(ctx, nil, "open working file", "scenario_id", id, "path", rel)
-	dir, err := r.existingScenarioDir(id)
+	root, err := r.filesRoot(id)
 	if err != nil {
 		return nil, Stamp{}, err
 	}
-	clean := filepath.Clean(filepath.FromSlash(rel))
-	if filepath.IsAbs(clean) || clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) {
-		return nil, Stamp{}, fmt.Errorf("unsafe source path %q", rel)
-	}
-	root, err := openSrcRoot(dir)
-	if err != nil {
-		return nil, Stamp{}, fmt.Errorf("open %s: %w", rel, err)
-	}
 	defer func() { _ = root.Close() }()
-	f, err := root.Open(clean)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, Stamp{}, fmt.Errorf("%s: %w", rel, ErrSourceUnstable)
-		}
-		return nil, Stamp{}, fmt.Errorf("open %s: %w", rel, err)
+	f, stamp, err := openRegular(root, rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		err = ErrSourceUnstable
 	}
-	info, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return nil, Stamp{}, fmt.Errorf("stat %s: %w", rel, err)
-	}
-	if !info.Mode().IsRegular() {
-		_ = f.Close()
-		return nil, Stamp{}, fmt.Errorf("%q is not a regular file: %w", rel, vcs.ErrUnsupportedContent)
-	}
-	return f, stampOf(info), nil
+	return f, stamp, wrapPath(rel, err)
 }
 
 // UnchangedFile reports ErrSourceUnstable when the open file f no longer has

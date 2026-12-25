@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -150,9 +149,8 @@ func (r *Repository) Create(ctx context.Context, id, name, description, icon, te
 }
 
 // copySource copies the source tree src into dst, which must not exist. It
-// reads through an os.Root, so nothing outside src is ever reached, and
-// refuses anything but regular files and directories, so a template can
-// never carry a symlink into a scenario.
+// reads through an os.Root, so nothing outside src is ever reached, and refuses
+// what no source may hold (checkEntry).
 func copySource(src, dst string) error {
 	root, err := os.OpenRoot(src)
 	if err != nil {
@@ -163,20 +161,19 @@ func copySource(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(dst, filepath.FromSlash(rel))
-		switch {
-		case e.IsDir():
-			return os.Mkdir(target, dirPerm)
-		case e.Type().IsRegular():
-			data, err := root.ReadFile(rel)
-			if err != nil {
-				return err
-			}
-			// #nosec G306 G703 -- target is a path inside src rebased under the staging directory, and a scenario's source is non-secret and kept world-readable.
-			return os.WriteFile(target, data, filePerm)
-		default:
-			return fmt.Errorf("%q is not a regular file or directory", rel)
+		if err := checkEntry(rel, e.Type()); err != nil {
+			return err
 		}
+		target := filepath.Join(dst, filepath.FromSlash(rel))
+		if e.IsDir() {
+			return os.Mkdir(target, dirPerm)
+		}
+		data, err := root.ReadFile(rel)
+		if err != nil {
+			return err
+		}
+		// #nosec G306 G703 -- target is a path inside src rebased under the staging directory, and a scenario's source is non-secret and kept world-readable.
+		return os.WriteFile(target, data, filePerm)
 	})
 }
 
@@ -288,10 +285,21 @@ func writeSourceFile(scenarioDir, path string, data []byte) error {
 		return fmt.Errorf("write %q: %w", path, err)
 	}
 	if err := publishStaged(root, tmpName, path); err != nil {
+		// #nosec G703 -- tmpName is os.CreateTemp's, in the scenario's own staging directory.
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("write %q: %w", path, err)
 	}
 	return nil
+}
+
+// writeIfChanged is writeSourceFile for a file that may hold data already, which
+// is then left alone.
+func writeIfChanged(scenarioDir, path string, data []byte) error {
+	// #nosec G304 -- path is a fixed name, or a validated type id's, under a scenario's src/.
+	if held, err := os.ReadFile(filepath.Join(scenarioDir, srcRel, path)); err == nil && bytes.Equal(held, data) {
+		return nil
+	}
+	return writeSourceFile(scenarioDir, path, data)
 }
 
 // writeFileAtomic stages data in a new file of mode perm under tmpDir, on
@@ -309,46 +317,26 @@ func writeFileAtomic(tmpDir, path string, data []byte, perm os.FileMode) error {
 }
 
 // stageFile writes data to a new temporary file of mode perm in dir and returns
-// its path.
+// its path; until it is whole its owner alone reads it. The file's name owes
+// nothing to its target's, which may be as long as the file system allows.
 func stageFile(dir string, data []byte, perm os.FileMode) (string, error) {
-	return stageReader(dir, bytes.NewReader(data), int64(len(data)), perm)
-}
-
-// errTooLarge reports staged content over its limit.
-var errTooLarge = errors.New("content exceeds its limit")
-
-// stageReader copies at most maxBytes of src to a new temporary file of mode
-// perm in dir and returns its path; more content is errTooLarge and leaves no
-// file, and until it is whole its owner alone reads it. The file's name owes nothing to its target's, which may be as
-// long as the file system allows.
-func stageReader(dir string, src io.Reader, maxBytes int64, perm os.FileMode) (string, error) {
 	tmp, err := os.CreateTemp(dir, ".tmp-")
 	if err != nil {
 		return "", err
 	}
-	// Copy one byte past the limit to detect oversize content.
-	tmpName := tmp.Name()
-	committed := false
-	defer func() {
-		if !committed {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	n, err := io.Copy(tmp, io.LimitReader(src, maxBytes+1))
+	name := tmp.Name()
+	_, err = tmp.Write(data)
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
 	}
-	switch {
-	case err != nil:
-		return "", err
-	case n > maxBytes:
-		return "", errTooLarge
+	if err == nil {
+		err = os.Chmod(name, perm)
 	}
-	if err := os.Chmod(tmpName, perm); err != nil {
+	if err != nil {
+		_ = os.Remove(name)
 		return "", err
 	}
-	committed = true
-	return tmpName, nil
+	return name, nil
 }
 
 // Load reads and validates scenario id's descriptor and puts back the secrets

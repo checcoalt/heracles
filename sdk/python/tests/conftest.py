@@ -293,18 +293,18 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
 
 
 class FakeManagement(management_pb2_grpc.ManagementServiceServicer):
-    """A ManagementService that records uploaded scenario files."""
+    """A ManagementService that records written scenario files."""
 
     def __init__(self) -> None:
-        """Start with nothing uploaded."""
-        self.uploads: list[mpb.UploadScenarioFileRequest] = []
+        """Start with nothing written."""
+        self.writes: list[mpb.PutScenarioFileRequest] = []
 
-    def UploadScenarioFile(  # noqa: N802
-        self, request: mpb.UploadScenarioFileRequest, context: Ctx
-    ) -> mpb.UploadScenarioFileResponse:
-        """Record the upload and report the revision it produced."""
-        self.uploads.append(request)
-        return mpb.UploadScenarioFileResponse(revision="rev-8")
+    def PutScenarioFile(  # noqa: N802
+        self, request: mpb.PutScenarioFileRequest, context: Ctx
+    ) -> mpb.PutScenarioFileResponse:
+        """Record the write and report the revision it produced."""
+        self.writes.append(request)
+        return mpb.PutScenarioFileResponse(revision="rev-8")
 
     def ListNodeSignals(  # noqa: N802
         self, request: mpb.ListNodeSignalsRequest, context: Ctx
