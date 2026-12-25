@@ -323,8 +323,9 @@ class ManagementServiceServicer:
         refuses, with FAILED_PRECONDITION and a VersionControlError detail, a
         scenario that is deployed in any phase -- starting, running, paused, or
         stopping (DEPLOY_ACTIVE; destroy it first) -- or that is sending a push or
-        a pull request (REMOTE_OPERATION_PENDING). A scenario that does not load can
-        be deleted. VersionControlService.InspectRemoval says what of it exists
+        a pull request (REMOTE_OPERATION_PENDING). The containers its last run left on
+        the host, if any, are removed first, and a failure to refuses the deletion. A
+        scenario that does not load can be deleted. VersionControlService.InspectRemoval says what of it exists
         nowhere else.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)

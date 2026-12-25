@@ -45,9 +45,9 @@ classDiagram
         +PauseAll(ctx, report) error
         +ResumeAll(ctx, report) error
         +Teardown(ctx) error
-        +Namespaces(ctx, nodes) map
         +RunningNamespaces(ctx, nodes) map
         +ContainerID(node) string
+        +Sweep(ctx) error
         +BuildImages(ctx, nodes, report) error
         +WaitVMsReady(ctx, nodes, timeout, interval, report) error
         +ProvisionOpenPLCNodes(ctx, nodes, srcDir, timeout, interval, report) error
@@ -61,7 +61,6 @@ classDiagram
         +HostResolver Resolver
         +ActorConfig Actor
         +Recorder Recorder
-        +DeviceClaims DeviceClaims
     }
     class Layout {
         +map Mounts
@@ -90,11 +89,8 @@ classDiagram
         <<interface>>
         +ApplyScenarioRules(ctx, scenarioID, network, nodes) error
         +Teardown(ctx, scenarioID) error
-        +IsolateBridgePorts(ctx, subnet) error
+        +IsolatePort(ctx, port) error
         +HostVeth(ctx, netns, ip) string
-    }
-    class DeviceClaims {
-        -map held
     }
     class OpenPLCCompiler {
         +Program(ctx, archive) bytes
@@ -105,20 +101,18 @@ classDiagram
     Manager o-- Deployer
     Manager o-- OpenPLCCompiler
     ManagerConfig o-- EgressRules
-    ManagerConfig o-- DeviceClaims
     HostBoundary ..|> EgressRules
 ```
 
 | Type | Role |
 | :--- | :--- |
-| `Manager` | One scenario's deployment: owns its containers (in deployment order), its network, the hostnames pinned for this deploy and the devices it claimed. |
+| `Manager` | One scenario's deployment: owns its containers (in deployment order), its network and the hostnames pinned for this deploy. |
 | `ManagerConfig` | Everything a `Manager` takes from the configuration and from the orchestrator: the home id, framework images, hardware inventory, timeouts, the ports below. |
 | `FrameworkImage` | One framework image: its reference, and for one Heracles builds, the context, Dockerfile and build arguments (`[deployment.build_args.<image>]`) it is built with. |
 | `Layout` | Where one deploy's files live: the scenario source, the spec directory, the vm library, the OPC UA PKI, and the mounts each medium declared per node. |
 | `runtimeProfile` | Per-runtime table (`runtimeProfiles`): the framework image, fixed capabilities, devices and sysctls, and the stage function that writes the runtime's files. |
 | `Deployer` | The container lifecycle port; `adapters/docker.Client` implements it. |
 | `EgressRules`, `HostBoundary` | The host boundary port and its production implementation. |
-| `DeviceClaims` | Host-wide record of which node of which scenario holds each hardware-in-the-loop device. |
 | `OpenPLCCompiler` | Gives the program an openplc node runs out of its archive (`Program`): the archive itself when the Editor compiled it, or the result of compiling an Editor project in a one-shot container of the OpenPLC image. One instance serves every signal listing, check and deploy. It remembers its last 16 results, by project content and image id, refusals included; a compile with no result within `openplc_compile_timeout` is one, and its text names the setting, and looks there before it builds the image or starts a container. Compiles run one at a time, so requests for one project that arrive together compile it once. |
 | `ActorConfig`, `ActorCredentials` | Wiring of `actor` nodes to the observer's model proxy. |
 | `Recorder` | Receives every seeded and staged file, for the experiment observer. |
@@ -129,18 +123,13 @@ classDiagram
 
 ```mermaid
 flowchart TD
-    A["Sweep the scenario's leftover containers of this home"] --> B[Revoke actor tokens, pin egress hostnames]
-    B --> C[Ensure the scenario network]
+    B[Revoke actor tokens, pin egress hostnames] --> C[Ensure the scenario network]
     C --> D[Install the subnet-wide boundary]
     D --> E[Build framework and derived images, pull registry images]
     E --> F[Compile every node's spec, stage its files]
-    F -->|up to 8 at once| G["Start the node, isolate management bridge ports"]
+    F -->|up to 8 at once| G["Start the node, isolate its management port"]
     G -->|all started| H[Write every node's egress grant]
     H --> I[Deployed]
-    D -.->|error| R["Rollback through Teardown"]
-    E -.->|error| R
-    G -.->|error| R
-    H -.->|error| R
 ```
 
 `Deploy` prepares everything before the first container starts: hostnames in egress allowlists are
@@ -148,20 +137,23 @@ resolved once and pinned, so the firewall rule and the node's `/etc/hosts` agree
 or pulled up front, so no download stalls a half-started scenario. The
 framework images are built first, then the images derived from them, then the registry images are
 pulled, two at a time within each group. Every node's spec is compiled in turn (`specFor`), then up
-to 8 containers start at once, and the management bridge is isolated right after each start. After a
-failure no other start begins, and the rollback waits for the ones under way. Once every node has an address, the
-egress rules are written in one batch. Any failure after the network exists rolls back through
-`Teardown`, which outlives the caller's cancellation.
+to 8 containers start at once, each one's port of the management bridge isolated right after its start. After a
+failure no other start begins, the ones under way are cancelled, and `Deploy` returns once they have ended: the caller calls
+`Teardown`, as it does after a run. The egress rules are written last, in one batch. A container that has
+exited by then is no failure: it gets no address, no isolation and no grant, and the others run without it.
+
+`Sweep` removes the containers an earlier run of the scenario left on the host. The caller runs it before
+it looks for the ports the scenario needs, which such a container would still hold.
 
 `Deploy` reports its progress to the caller's `report` function, in order: the network ready with
 its subnet, each image being built (`building`), each line of its build output under the
-image's tag (through `BuildSpec.Output`), `built`, each registry image being pulled, then `node <name> started` after
+image's tag (through `BuildSpec.Output`), `built`, each registry image the daemon lacks being pulled, then `node <name> started` after
 each container starts. Within a group the order is the one things happen in. The session turns these lines into its event stream.
 
-Two functions list, for the check before a deploy, what would fail one here. `HostProblems(id, scenario,
+Two functions list, for the check before a deploy, what would fail one here. `HostProblems(scenario,
 cfg)` covers what does not need the files: an absolute bind outside `bind_mount_allowlist` or on the
 denylist (`bind_refused`), an actor while the model proxy is off (`actor_without_model_proxy`), a
-hardware-in-the-loop device the inventory lacks or another node holds (`hardware_missing`,
+hardware-in-the-loop device the inventory lacks or two nodes use, by its path on the host (`hardware_missing`,
 `hardware_taken`), and a vm whose guest cannot get its network (`vm_network_unusable`): the text is the
 error of `vmInterfaces`, the one rule the vm's spec is compiled by too, but for an unknown resolver,
 which `scenario.DeployProblems` reports for every node. `FileProblems(srcDir, nodes)`
@@ -218,13 +210,13 @@ sequenceDiagram
     M->>M: pin hostnames, specFor(node)
     M->>D: Remove(old id)
     M->>D: Deploy(spec)
-    M->>E: IsolateBridgePorts(subnet)
+    M->>E: IsolatePort(the node's veth)
     M->>E: ApplyScenarioRules(running nodes)
     M-->>S: new id
 ```
 
 A restarted or recreated container gets a new management veth, possibly a new address, so both
-operations re-isolate the bridge and rewrite the egress rules of the whole scenario in one
+operations isolate that port again and rewrite the egress rules of the whole scenario in one
 replacing batch. A node other than the target that does not run (exited, stopped, or removed from
 the daemon) gets no rule, so its old address keeps no grant; its own restart writes it again. A
 running node whose rule cannot be made is still an error, and so is a target that does not come up.
@@ -249,10 +241,9 @@ on a stop. An image left to its own command keeps PID 1, since it may bring its 
 runner, which ends on SIGTERM: started by an init that is not root, it would lose the `NET_RAW` of a GOOSE
 node. A container that `PauseAll` froze is unpaused first, so
 the stop's grace period applies to running processes; a failed unpause counts only if the
-container then survives the removal. If a container cannot be removed it stays owned, and so
-do the boundary, the network and the device claims that confine it; a later `Teardown` retries.
-Only when no container is left are the egress rules removed, the network deleted and the
-devices released.
+container then survives the removal. A stop that fails before a removal that succeeds is a `WARN`. If a container cannot be removed, the error says how many survive,
+and the boundary and the network that confine it stay; the next deploy sweeps it and takes both over.
+Only when no container is left are the egress rules removed and the network deleted.
 
 ### OpenPLC programs
 
@@ -262,6 +253,9 @@ the compiler remembers the same project under the same image. Each program is th
 runtime through the REST API at the container's address: wait for the API, create a framework
 account with a fresh random password, log in, upload. The runtimes build their programs together,
 and all are started once every build has ended.
+
+`WaitVMsReady` waits for the guests of the vm nodes, which boot side by side. A node of either kind whose
+container has exited is left out.
 
 ## Boundaries
 
@@ -304,8 +298,8 @@ flowchart TB
   compile containers, through Docker, each named and labelled with the home id (above); nftables rules and bridge port flags, through
   `EgressRules`; files under the scenario's spec directory (`var/`) and the OPC UA PKI under
   `src/pki` (the CA, and each node's certificate and key in `nodes/`); the devices of `[hardware.devices]`.
-- **Logging.** The package logs at `DEBUG` when it waits again for a container's address and at
-  `WARN` when a one-shot container cannot be removed, through the logger the context carries
+- **Logging.** The package logs at `DEBUG` a node that gets no egress grant because it does not run, and at
+  `WARN` a one-shot container that cannot be removed and a container removed without a clean stop, through the logger the context carries
   (see [logging](../logging.md)). Progress of `Deploy`, `BuildImages`, `WaitVMsReady`,
   `ProvisionOpenPLCNodes`, `PauseAll` and `ResumeAll` goes to the caller's `report` function, which
   may be nil; failures are returned.
@@ -313,7 +307,7 @@ flowchart TB
 
 ### Published host ports
 
-`HostBindings(nodes, addr)` turns the nodes' published ports into the `HostBinding`s a deploy opens: the publish address every node binds to, the host port and the protocol, each with its node (`NodeBinding`). `HostBinding.Overlaps` tells whether two bindings cannot both be bound: the same port and protocol on the same address, or on a wildcard covering the other address (`0.0.0.0` covers every IPv4 address, `::` every address, since Docker binds it dual-stack); an IPv4-mapped address counts as its IPv4 address. `PortClaims` is the instance-wide record of the bindings each running scenario holds: `Claim` records a scenario's bindings in one step, or none and every `PortConflict` when another scenario holds an overlapping one (a scenario never conflicts with itself); `Holder` names the scenario and node holding an overlapping binding; `Release` forgets a scenario's. `PortProbe` is the port orchestration probes the host through (`adapters/host.PortProber`). The orchestration checks, claims and releases; the package does no I/O here.
+`HostBindings(nodes, addr)` turns the nodes' published ports into the `HostBinding`s a deploy opens: the publish address every node binds to, the host port and the protocol, each with its node (`NodeBinding`). `PortProbe` is the port orchestration probes the host through (`adapters/host.PortProber`). `DeviceClaims(nodes, inventory)` lists the devices the nodes use as [claims](medium.md) by their path on the host. The orchestration checks, claims and releases; the package does no I/O here.
 
 ### Names and labels on a shared daemon
 
@@ -336,9 +330,9 @@ The id goes into every name and label the `Manager` creates:
 | Device probe of a deploy | `heracles-<home>-<scenario>-device-probe-<random>` | `heracles.home`, `heracles.scenario` |
 | Device probe of the diagnostics | `heracles-<home>-device-probe-<random>` | `heracles.home` |
 
-The sweep at the start of `Deploy` removes only the containers carrying both this home's and this
+`Sweep` removes only the containers carrying both this home's and this
 scenario's labels, so a deploy never removes another home's scenario of the same id; a `Manager`
-with no home id refuses to deploy, since its sweep would match every home. The Docker bridge of a
+with no home id refuses to sweep, since that would match every home. The Docker bridge of a
 scenario network is named by the daemon after the network id (`br-<id>`), and every veth, bridge,
 tap and vcan interface the media create lives inside a node's network namespace, so no kernel
 interface name depends on the scenario id. The firewall rules live in the home's own nftables table
@@ -357,18 +351,16 @@ and no label.
   FMU and a vm disk must stay under their root, also through symlinks.
 - Every compiled spec (runner, openplc, vm) is mounted read-only at `/heracles/spec.json`; a vm's
   disk and USB image are mounted read-only too, and QEMU keeps the guest's writes in an overlay.
-- A hardware-in-the-loop device is held by one node of one scenario at a time; a device missing
-  from the inventory fails the node.
+- A hardware-in-the-loop device missing from the inventory fails the node.
 - A node with no internet egress resolves through the DNS blackhole, when one is configured; an
   allowlist node also gets
   its pinned names in `/etc/hosts`. An `actor` node's model endpoint and token always point at
   the model proxy, whatever the node authored.
-- A failed `Deploy` leaves nothing it started behind unless removal itself fails, in which case
-  the error says how many containers survive and the boundary stays in place.
+- After a failed `Deploy`, `Teardown` finds everything it started.
 - A vm needs a wired interface with an address, cabled or not, an address on every linked
   interface, a free address in each subnet for its DHCP server, and a gateway on a wired subnet.
-- Errors name the node and wrap the adapter's error; a container that exits before getting an
-  address is reported with its exit code and the tail of its log.
+- Errors name the node and wrap the adapter's error; a container restarted or rebuilt that exits before
+  getting an address is reported with its exit code and the tail of its log.
 
 ## Tests
 
@@ -380,6 +372,4 @@ of one directory), the home in every name and label, the per-home sweep and the 
 manager without a home. The integration tests use their own home id (`itestdeploy`), so their
 sweeps never reach a running instance; `TestTwoHomesShareADaemonIntegration` deploys one scenario id
 from two homes on one daemon and checks the first home's container survives the second deploy.
-`hostports_test.go` covers binding overlap (wildcards of both families, IPv4-mapped addresses,
-protocols, ports), the expansion of the rules with the tcp default, and the claim record (atomic
-refusal, a scenario's own claim, release).
+`hostports_test.go` covers the expansion of the published ports with the tcp default.

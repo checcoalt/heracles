@@ -57,7 +57,7 @@ func TestSeedFileLifecycle(t *testing.T) {
 		SeedFiles: []schema.SeedFile{{Src: "files/notebook.md", Dst: "/home/agent/notebook.md"}},
 	}}
 	layout := Layout{SrcDir: src, SpecDir: t.TempDir()}
-	if err := m.Deploy(ctx, nodes, nil, nil, layout, nil); err != nil {
+	if err := m.Deploy(ctx, nodes, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {

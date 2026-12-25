@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/logging` builds the backend's structured `log/slog` logger and provides the helpers every layer uses to scope it. It is a cross-cutting leaf: it imports only the Go standard library, so any backend package may import it. The composition root (`cmd/heracles`) builds the process-wide root logger from the [`[logging]` section](../../config-reference.md#logging) of `config.toml`. The orchestration layer builds one logger per scenario session, which also writes the scenario's `var/deploy.log`. Adapters, domain, orchestration and the agent tag their lines with a component, read the caller's logger from the context, and log per-function `TRACE` lines. The `cmd/heracles` startup preflight also reuses the package's color codes and terminal check. The package writes to stdout and to the writers its callers hand it, and reads the `NO_COLOR` environment variable.
+`backend/logging` builds the backend's structured `log/slog` logger and provides the helpers every layer uses to scope it. It is a cross-cutting leaf: it imports only the Go standard library, so any backend package may import it. The composition root (`cmd/heracles`) builds the process-wide root logger from the [`[logging]` section](../../config-reference.md#logging) of `config.toml`. The orchestration layer wraps it once per deploy and build, so that what it logs is also that scenario's events. Adapters, domain, orchestration and the agent tag their lines with a component, read the caller's logger from the context, and log per-function `TRACE` lines. The `cmd/heracles` startup preflight also reuses the package's color codes and terminal check. The package writes to stdout and reads the `NO_COLOR` environment variable.
 
 
 ## Data model
@@ -46,7 +46,7 @@ classDiagram
 
 ```mermaid
 flowchart TD
-    A["New(level, format, color, extra...)"] --> B{level known?}
+    A["New(level, format, color)"] --> B{level known?}
     B -- no --> C[use info]
     B -- yes --> D[use level]
     C --> E["handler options - level, source at debug and below, TRACE name"]
@@ -54,17 +54,13 @@ flowchart TD
     E --> F{"color, format not json, NO_COLOR unset?"}
     F -- yes --> G[colorHandler on stdout]
     F -- no --> H["Text or JSON handler on stdout"]
-    G --> I{extra writers?}
-    H --> I
-    I -- yes --> J["slog.MultiHandler: plain Text or JSON on the extra writers + console handler"]
-    I -- no --> K[console handler alone]
-    J --> L[slog.Logger]
-    K --> L
+    G --> L[slog.Logger]
+    H --> L
     L --> M{level was unknown?}
     M -- yes --> N[log a warning naming it]
 ```
 
-`New` is called once at startup for the root logger and once per scenario build or deploy for the session logger. That second call passes `var/deploy.log` as the extra writer. Extra writers never receive ANSI codes. The standard `slog.MultiHandler` sends every record to every destination, so a full disk on the log file does not silence the console, and the reverse. `json` selects the JSON encoding; any other format is text.
+`New` is called once, at startup, for the root logger. The orchestrator wraps it for each deploy and build ([events](orchestration/events.md#logging-a-record-as-an-event)), so that the records from `INFO` up are the scenario's events, whatever the console's level. `json` selects the JSON encoding; any other format is text.
 
 ### Scoping and tracing a call
 
@@ -86,7 +82,7 @@ sequenceDiagram
     end
 ```
 
-An adapter keeps its own default logger, built at startup, and passes it as the fallback. When a session has put its logger on the context, the adapter's lines go to that session's console, `deploy.log` and event stream instead. `Trace` builds the record itself so that the source column names the caller, not `trace.go`. When `TRACE` is off, the call costs a single `Enabled` check, which matters on hot paths such as per-packet code.
+An adapter keeps its own default logger, built at startup, and passes it as the fallback. When a session has put its logger on the context, the adapter's lines go to the console as that session's and, from `INFO` up, to its events instead. `Trace` builds the record itself so that the source column names the caller, not `trace.go`. When `TRACE` is off, the call costs a single `Enabled` check, which matters on hot paths such as per-packet code.
 
 ### Rendering a console line
 
@@ -96,18 +92,18 @@ An adapter keeps its own default logger, built at startup, and passes it as the 
 
 - **Configuration:** the caller passes the [`[logging]`](../../config-reference.md#logging) keys `level`, `format` and `color` to `New`. The package does not read `config.toml` itself, and it does not use `io_snapshot_interval` (that key goes to the node runner).
 - **Environment:** a non-empty `NO_COLOR` disables color in `New` and in `ColorsEnabled`.
-- **Host resources:** writes to the process's stdout and to the caller's extra writers (opening and closing `var/deploy.log` is the orchestration layer's job). `ColorsEnabled` runs `Stat` on the writer it is given.
+- **Host resources:** writes to the process's stdout. `ColorsEnabled` runs `Stat` on the writer it is given.
 - **Level conventions:** which layer logs at which level is set out in the [CLI output conventions](../../cli-output.md).
 
 ## Invariants and errors
 
 - `New` always returns a usable logger. An unknown level becomes `info`, and the logger's first line is a warning naming the level it rejected.
 - `FromContext` never returns nil.
-- Extra writers never receive ANSI codes. With color on, stdout gets color only when `NO_COLOR` is unset and the format is not `json`.
-- A write error on one destination does not stop the others. `slog.Logger` discards the error.
+- With color on, stdout gets color only when `NO_COLOR` is unset and the format is not `json`.
+- `slog.Logger` discards a write error.
 - `ColorsEnabled` returns true only for an `*os.File` on a character device (a terminal, or a device such as `/dev/null`).
 - A second `WithComponent` on the same chain adds a second `component` attribute rather than replacing the first.
 
 ## Tests
 
-T1 tests sit next to the sources (`backend/logging/*_test.go`) and cover every function: level filtering, format and color selection, failing destinations, exact console lines, quoting, the source column and the context lookup order. `TestPaletteMatchesShellHelpers` reads `scripts/utils.sh` and checks that its palette holds the same codes as the `Color*` constants. The package touches no host state beyond stdout, so it has no T2 to T4 tests of its own. Its callers' tests exercise it with real writers.
+T1 tests sit next to the sources (`backend/logging/*_test.go`) and cover every function: level filtering, format and color selection, exact console lines, quoting, the source column and the context lookup order. `TestPaletteMatchesShellHelpers` reads `scripts/utils.sh` and checks that its palette holds the same codes as the `Color*` constants. The package touches no host state beyond stdout, so it has no T2 to T4 tests of its own. Its callers' tests exercise it with real writers.

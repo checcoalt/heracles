@@ -4,7 +4,10 @@ package e2e
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -52,20 +55,57 @@ func TestControlDeployStatusDestroy(t *testing.T) {
 	createAndDeploy(t, srv, id)
 
 	s := status(t, srv, id)
-	if s.GetPhase() != "running" || len(s.GetNodes()) != 1 || nodeState(s, node) != "running" {
+	if s.GetPhase() != heraclesv1.Phase_PHASE_RUNNING || len(s.GetNodes()) != 1 || nodeState(s, node) != "running" {
 		t.Errorf("Status after Deploy = %+v, want phase running with one running node %q", s, node)
+	}
+	if image := s.GetNodes()[0].GetImage(); image == "" {
+		t.Errorf("node %q names no image", node)
 	}
 	list, err := srv.Control.List(context.Background(), connect.NewRequest(&heraclesv1.ListRequest{}))
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if summary := findSummary(list.Msg.GetSummaries(), id); summary == nil || len(summary.GetNodeTypes()) != 1 || summary.GetNodeTypes()[0].GetCount() != 1 {
-		t.Errorf("List summary of %q = %+v, want one node", id, summary)
+	if summary := findSummary(list.Msg.GetSummaries(), id); summary.GetPhase() != s.GetPhase() || len(summary.GetNodeTypes()) != 1 || summary.GetNodeTypes()[0].GetCount() != 1 {
+		t.Errorf("List summary of %q = %+v, want one node and the phase Status gives", id, summary)
 	}
 
 	destroy(t, srv, id)
-	if s := status(t, srv, id); s.GetPhase() != "" || len(s.GetNodes()) != 0 {
-		t.Errorf("Status after Destroy = %+v, want an empty phase and no nodes", s)
+	if s := status(t, srv, id); s.GetPhase() != heraclesv1.Phase_PHASE_STOPPED || len(s.GetNodes()) != 0 {
+		t.Errorf("Status after Destroy = %+v, want it stopped, with no nodes", s)
+	}
+}
+
+// TestAStopDuringTheStartupIsAStop checks a Destroy while an image is being
+// built ends the deploy as stopped: the Docker client reports the call it cut
+// short with an error of its own, which is no failure of the scenario.
+func TestAStopDuringTheStartupIsAStop(t *testing.T) {
+	srv := harness.Start(t)
+	ctx := context.Background()
+	const id = "e2e-control-cut-short"
+	createScenario(t, srv, id)
+	putTopology(t, srv, id, &heraclesv1.Topology{Nodes: []*heraclesv1.Node{{
+		Name:    "slow",
+		Runtime: "image",
+		Image: &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Build{Build: &heraclesv1.ImageBuild{
+			// Never the same step, which the daemon would take from its cache
+			Dockerfile: fmt.Sprintf("FROM alpine:3.20\nRUN sleep 60 # %d\n", time.Now().UnixNano()),
+		}}},
+	}}})
+	events, err := srv.Control.Deploy(ctx, connect.NewRequest(&heraclesv1.DeployRequest{ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = events.Close() }()
+	for building := false; !building; {
+		if !events.Receive() {
+			t.Fatalf("the deploy ended before its build began: %v", events.Err())
+		}
+		building = strings.Contains(events.Msg().GetMessage(), "RUN sleep")
+	}
+
+	destroy(t, srv, id)
+	if s := status(t, srv, id); s.GetPhase() != heraclesv1.Phase_PHASE_STOPPED || s.GetFailure() != "" {
+		t.Errorf("Status after a Destroy during the startup = %+v, want it stopped with no failure", s)
 	}
 }
 
@@ -80,14 +120,14 @@ func TestControlPauseResume(t *testing.T) {
 	if _, err := srv.Control.Pause(ctx, connect.NewRequest(&heraclesv1.PauseRequest{ScenarioId: id})); err != nil {
 		t.Fatalf("Pause: %v", err)
 	}
-	if phase := status(t, srv, id).GetPhase(); phase != "paused" {
-		t.Errorf("phase after Pause = %q, want paused", phase)
+	if phase := status(t, srv, id).GetPhase(); phase != heraclesv1.Phase_PHASE_PAUSED {
+		t.Errorf("phase after Pause = %v, want paused", phase)
 	}
 	if _, err := srv.Control.Resume(ctx, connect.NewRequest(&heraclesv1.ResumeRequest{ScenarioId: id})); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
-	if phase := status(t, srv, id).GetPhase(); phase != "running" {
-		t.Errorf("phase after Resume = %q, want running", phase)
+	if phase := status(t, srv, id).GetPhase(); phase != heraclesv1.Phase_PHASE_RUNNING {
+		t.Errorf("phase after Resume = %v, want running", phase)
 	}
 }
 
@@ -101,7 +141,7 @@ func TestControlRestartNode(t *testing.T) {
 	if _, err := srv.Control.RestartNode(context.Background(), connect.NewRequest(&heraclesv1.RestartNodeRequest{ScenarioId: id, Node: node})); err != nil {
 		t.Fatalf("RestartNode: %v", err)
 	}
-	if s := status(t, srv, id); s.GetPhase() != "running" || nodeState(s, node) != "running" {
+	if s := status(t, srv, id); s.GetPhase() != heraclesv1.Phase_PHASE_RUNNING || nodeState(s, node) != "running" {
 		t.Errorf("Status after RestartNode = %+v, want the scenario and node running", s)
 	}
 }

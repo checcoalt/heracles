@@ -32,11 +32,11 @@ class ControlServiceStub:
     Every method that goes through the host's Docker daemon answers
     UNAVAILABLE with a DependencyUnavailable detail naming DEPENDENCY_DOCKER
     when the backend could not reach the daemon; any other failure keeps its
-    own code. That covers CheckScenario, the operations on a running scenario
-    (Pause, Resume, Logs, Metrics, ConditionLink, the node
-    and snapshot RPCs) and the Docker RPCs. Build, Deploy and Destroy end
-    their stream with that same error, after the events of the failure; any
-    other failure of theirs is an error event on a stream that ends cleanly.
+    own code. That covers CheckScenario, Status and the operations on a running
+    scenario (Pause, Resume, Logs, Metrics, ConditionLink, the node and snapshot
+    RPCs) and the Docker RPCs. Build, Deploy and Destroy end their stream with the
+    error they failed with, whatever it is, after its events: a stream that ends
+    cleanly is an operation that succeeded, or a deploy that was stopped.
     """
 
     def __init__(self, channel):
@@ -158,7 +158,7 @@ class ControlServiceStub:
         self.DownloadDeployLog = channel.unary_stream(
                 '/heracles.v1.ControlService/DownloadDeployLog',
                 request_serializer=heracles_dot_v1_dot_control__pb2.DownloadDeployLogRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.DownloadDeployLogResponse.FromString,
+                response_deserializer=heracles_dot_v1_dot_control__pb2.Event.FromString,
                 _registered_method=True)
         self.ListObservedRuns = channel.unary_unary(
                 '/heracles.v1.ControlService/ListObservedRuns',
@@ -204,11 +204,11 @@ class ControlServiceServicer:
     Every method that goes through the host's Docker daemon answers
     UNAVAILABLE with a DependencyUnavailable detail naming DEPENDENCY_DOCKER
     when the backend could not reach the daemon; any other failure keeps its
-    own code. That covers CheckScenario, the operations on a running scenario
-    (Pause, Resume, Logs, Metrics, ConditionLink, the node
-    and snapshot RPCs) and the Docker RPCs. Build, Deploy and Destroy end
-    their stream with that same error, after the events of the failure; any
-    other failure of theirs is an error event on a stream that ends cleanly.
+    own code. That covers CheckScenario, Status and the operations on a running
+    scenario (Pause, Resume, Logs, Metrics, ConditionLink, the node and snapshot
+    RPCs) and the Docker RPCs. Build, Deploy and Destroy end their stream with the
+    error they failed with, whatever it is, after its events: a stream that ends
+    cleanly is an operation that succeeded, or a deploy that was stopped.
     """
 
     def List(self, request, context):
@@ -219,22 +219,25 @@ class ControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Build(self, request, context):
-        """Build builds every image a scenario's nodes need, without deploying it,
-        and streams progress events; the stream ends once building is done or
-        has failed. Deploy builds the same images itself when they are not
-        current.
+        """Build builds or pulls every image a scenario's nodes need, as its sources are
+        now, without deploying it, and streams its events until it has ended; it is
+        cancelled when the client leaves. Deploy goes through the same images itself,
+        which takes little when they are already built.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def Deploy(self, request, context):
-        """Deploy starts a scenario and streams its progress events; the stream ends
-        once the scenario is fully up or has failed. It runs exactly the source
-        revision the client names (management.proto, "Source revisions"): the
-        revision is checked, and the sources snapshotted, before anything is
-        read, so a scenario changed by another client meanwhile is refused
-        (ABORTED with a SourceConflict detail) instead of deployed unseen.
+        """Deploy starts a scenario and streams its events, from the checks on. The stream
+        ends cleanly once the scenario is fully up, or when a Destroy stopped it before;
+        it ends with the failure once a startup that failed has been undone, and the
+        scenario can then be deployed again. A client that leaves does not stop it. It
+        runs exactly the source revision the client names (management.proto, "Source
+        revisions"): the revision is checked, and the sources snapshotted, before
+        anything is read, so a scenario changed by another client meanwhile is refused
+        (ABORTED with a SourceConflict detail) instead of deployed unseen. A scenario
+        with any of the problems CheckScenario lists fails with FAILED_PRECONDITION.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -262,8 +265,13 @@ class ControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Destroy(self, request, context):
-        """Destroy stops a running scenario and streams its teardown events; the stream
-        ends when teardown is done.
+        """Destroy stops a scenario, running or still starting, and streams the events of
+        its teardown; the stream ends when the scenario can be deployed again, with an
+        error when something was left on the host, such as a container Docker did not
+        remove. The scenario is then "failed" until its next deploy, which first removes
+        the containers left; a radio module or a host interface left is the operator's
+        to clear. A client that leaves does not stop the teardown. NOT_FOUND for a
+        scenario that is not deployed.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -287,15 +295,17 @@ class ControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Status(self, request, context):
-        """Status reports a running scenario's current snapshot.
+        """Status reports a scenario's phase and, while it is deployed, its run and its
+        nodes. NOT_FOUND for a scenario that does not exist.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def Events(self, request, context):
-        """Events streams runtime events for a running scenario; the stream ends when
-        the scenario stops.
+        """Events streams the events of a deployed scenario, from the first of its deploy
+        through what happens while it runs to the end of its teardown, when the stream
+        ends; none is ever left out. NOT_FOUND for a scenario that is not deployed.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -423,9 +433,9 @@ class ControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def DownloadDeployLog(self, request, context):
-        """DownloadDeployLog streams the scenario's var/deploy.log, the log of its
-        latest build or deploy (kept until the next one), in the same chunked
-        shape as ManagementService.Export. NotFound before any build or deploy.
+        """DownloadDeployLog streams the events of the scenario's last deploy, the ones
+        Events gave while it was deployed, kept until the next deploy. NOT_FOUND for a
+        scenario never deployed.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -449,7 +459,7 @@ class ControlServiceServicer:
 
     def DownloadObservedFile(self, request, context):
         """DownloadObservedFile streams one file ListObservedFiles listed, in the
-        same chunked shape as DownloadDeployLog.
+        same chunked shape as ManagementService.Export.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -611,7 +621,7 @@ def add_ControlServiceServicer_to_server(servicer, server):
             'DownloadDeployLog': grpc.unary_stream_rpc_method_handler(
                     servicer.DownloadDeployLog,
                     request_deserializer=heracles_dot_v1_dot_control__pb2.DownloadDeployLogRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.DownloadDeployLogResponse.SerializeToString,
+                    response_serializer=heracles_dot_v1_dot_control__pb2.Event.SerializeToString,
             ),
             'ListObservedRuns': grpc.unary_unary_rpc_method_handler(
                     servicer.ListObservedRuns,
@@ -663,11 +673,11 @@ class ControlService:
     Every method that goes through the host's Docker daemon answers
     UNAVAILABLE with a DependencyUnavailable detail naming DEPENDENCY_DOCKER
     when the backend could not reach the daemon; any other failure keeps its
-    own code. That covers CheckScenario, the operations on a running scenario
-    (Pause, Resume, Logs, Metrics, ConditionLink, the node
-    and snapshot RPCs) and the Docker RPCs. Build, Deploy and Destroy end
-    their stream with that same error, after the events of the failure; any
-    other failure of theirs is an error event on a stream that ends cleanly.
+    own code. That covers CheckScenario, Status and the operations on a running
+    scenario (Pause, Resume, Logs, Metrics, ConditionLink, the node and snapshot
+    RPCs) and the Docker RPCs. Build, Deploy and Destroy end their stream with the
+    error they failed with, whatever it is, after its events: a stream that ends
+    cleanly is an operation that succeeded, or a deploy that was stopped.
     """
 
     @staticmethod
@@ -1280,7 +1290,7 @@ class ControlService:
             target,
             '/heracles.v1.ControlService/DownloadDeployLog',
             heracles_dot_v1_dot_control__pb2.DownloadDeployLogRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.DownloadDeployLogResponse.FromString,
+            heracles_dot_v1_dot_control__pb2.Event.FromString,
             options,
             channel_credentials,
             insecure,

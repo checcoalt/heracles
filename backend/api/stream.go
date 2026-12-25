@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 
@@ -67,23 +66,10 @@ func relay[E, P any](ctx context.Context, events <-chan E, stream streamSender[P
 	}
 }
 
-// errChunkRead marks a failure reading the source of a download, as
-// opposed to a failure sending to the client.
-var errChunkRead = errors.New("read download source")
-
-// downloadError maps a failed download: a read failure through mapRead, a
-// send failure (the client went away) as it is.
-func downloadError(err error, mapRead func(error) *connect.Error) error {
-	if errors.Is(err, errChunkRead) {
-		return mapRead(err)
-	}
-	return err
-}
-
 // sendChunks sends rc through send in slices of size bytes, the last one
-// shorter, none for an empty source; it always closes rc. A read failure wraps
-// errChunkRead, a send failure is returned as it is.
-func sendChunks(rc io.ReadCloser, size int, send func(chunk []byte) error) error {
+// shorter, none for an empty source; it always closes rc. A failure to read is
+// returned as mapRead maps it, one to send (the client went away) as it is.
+func sendChunks(rc io.ReadCloser, size int, mapRead func(error) *connect.Error, send func(chunk []byte) error) error {
 	defer func() { _ = rc.Close() }()
 	buf := make([]byte, size)
 	for {
@@ -104,7 +90,7 @@ func sendChunks(rc io.ReadCloser, size int, send func(chunk []byte) error) error
 			return nil
 		}
 		if readErr != nil {
-			return fmt.Errorf("%w: %w", errChunkRead, readErr)
+			return mapRead(readErr)
 		}
 	}
 }

@@ -4,33 +4,25 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"heracles/backend/domain/medium"
-	"heracles/backend/domain/medium/canbus"
-	"heracles/backend/domain/medium/ethernet"
-	"heracles/backend/domain/medium/hardware"
-	"heracles/backend/domain/medium/signalloop"
-	"heracles/backend/domain/medium/wifi"
-	"heracles/backend/orchestration/events"
 	"heracles/backend/schema"
 )
 
-// Media are driven by type assertion, so a signature drift would silently
-// skip a role: pin every Manager's roles at compile time.
-var (
-	_ medium.Runner     = (*signalloop.Manager)(nil)
-	_ medium.Attacher   = (*canbus.Manager)(nil)
-	_ medium.Teardowner = (*canbus.Manager)(nil)
-	_ medium.Attacher   = (*ethernet.Manager)(nil)
-	_ medium.Teardowner = (*ethernet.Manager)(nil)
-	_ medium.Attacher   = (*hardware.Manager)(nil)
-	_ medium.Teardowner = (*hardware.Manager)(nil)
-	_ medium.Attacher   = (*wifi.Manager)(nil)
-	_ medium.Teardowner = (*wifi.Manager)(nil)
-)
+// wirer is a medium that reaches into the nodes: wifi, the links, the lent
+// hardware and the CAN buses.
+type wirer interface {
+	// Attach wires the nodes in netnsByNode, those running, each to its network
+	// namespace, and reports each resource it wires to report. After a failure the
+	// caller calls Teardown.
+	Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error
+	// Teardown releases what was wired, best-effort, and returns the first error; it
+	// does nothing when nothing was.
+	Teardown(ctx context.Context) error
+}
 
-// mediumEntry is one medium the session drives through the roles its
-// Manager implements (medium.Runner, Attacher, Teardowner).
+// mediumEntry is one medium the session wires the nodes to.
 type mediumEntry struct {
 	// Name names the medium in events and errors.
 	Name string
@@ -38,123 +30,63 @@ type mediumEntry struct {
 	LeftBehind string
 	// AttachMsg is the event announcing the attach; empty announces none.
 	AttachMsg string
-	Manager   any
+	wirer
 }
 
-// runners are the media goroutines that run for the session's whole life;
-// each reports once, when its Run returns. A runner stopping ends the
-// scenario.
-type runners struct {
-	results chan runnerResult
-	pending int
-}
-
-// runnerResult is the outcome of one runner's Run.
-type runnerResult struct {
-	name string
-	err  error
-}
-
-// newRunners returns runners that can hold up to capacity results without
-// blocking any runner.
-func newRunners(capacity int) *runners {
-	return &runners{results: make(chan runnerResult, capacity)}
-}
-
-// start runs, under ctx, every medium of media that is a medium.Runner,
-// announcing each through emit.
-func (r *runners) start(ctx context.Context, media []mediumEntry, emit func(events.EventKind, string)) {
+// attachAll attaches every medium of media, in order, to the nodes' namespaces in
+// netnsByNode, announcing each medium and the resources it wires through emit, at
+// info; it stops at the first failure.
+func attachAll(ctx context.Context, media []mediumEntry, netnsByNode map[string]string, emit func(slog.Level, string)) error {
+	report := func(msg string) { emit(slog.LevelInfo, msg) }
 	for _, m := range media {
-		runner, ok := m.Manager.(medium.Runner)
-		if !ok {
-			continue
-		}
-		emit(events.EventInfo, "starting "+m.Name)
-		r.pending++
-		go func() { r.results <- runnerResult{name: m.Name, err: runner.Run(ctx)} }()
-	}
-}
-
-// stopped collects, without waiting, the failures of the runners that have
-// already stopped, joined.
-func (r *runners) stopped() error {
-	var errs []error
-	for {
-		select {
-		case res := <-r.results:
-			r.pending--
-			if res.err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", res.name, res.err))
-			}
-		default:
-			return errors.Join(errs...)
-		}
-	}
-}
-
-// next blocks until ctx ends or a runner stops. It returns the runner's
-// failure, nil when ctx ended first or the runner returned nil.
-func (r *runners) next(ctx context.Context) error {
-	select {
-	case <-ctx.Done():
-		return nil
-	case res := <-r.results:
-		r.pending--
-		if res.err == nil || ctx.Err() != nil {
-			return nil
-		}
-		return fmt.Errorf("%s stopped: %w", res.name, res.err)
-	}
-}
-
-// wait blocks until every runner has stopped and returns their failures,
-// joined.
-func (r *runners) wait() error {
-	var errs []error
-	for ; r.pending > 0; r.pending-- {
-		if res := <-r.results; res.err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", res.name, res.err))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// attachAll attaches every medium.Attacher of media, in order, to the nodes'
-// namespaces in netnsByNode, announcing each medium and the resources it
-// wires through emit, at info; it stops at the first failure.
-func attachAll(ctx context.Context, media []mediumEntry, netnsByNode map[string]string, emit func(events.EventKind, string)) error {
-	for _, m := range media {
-		att, ok := m.Manager.(medium.Attacher)
-		if !ok {
-			continue
-		}
 		if m.AttachMsg != "" {
-			emit(events.EventInfo, m.AttachMsg)
+			report(m.AttachMsg)
 		}
-		report := func(msg string) { emit(events.EventInfo, msg) }
-		if err := att.Attach(ctx, netnsByNode, report); err != nil {
+		if err := m.Attach(ctx, netnsByNode, report); err != nil {
 			return fmt.Errorf("attach %s: %w", m.Name, err)
 		}
 	}
 	return nil
 }
 
-// teardownMedia tears down every medium.Teardowner of media, best-effort:
-// each failure is a warning through emit and joins the returned error. verb
-// names the step.
-func teardownMedia(ctx context.Context, media []mediumEntry, verb string, emit func(events.EventKind, string)) error {
+// teardownMedia tears down every medium of media, best-effort: each failure is a
+// warning through emit and joins the returned error.
+func teardownMedia(ctx context.Context, media []mediumEntry, emit func(slog.Level, string)) error {
 	var errs []error
 	for _, m := range media {
-		t, ok := m.Manager.(medium.Teardowner)
-		if !ok {
-			continue
-		}
-		if err := t.Teardown(ctx); err != nil {
-			emit(events.EventWarning, fmt.Sprintf("%s %s: %v (%s may be left on the host)", verb, m.Name, err, m.LeftBehind))
-			errs = append(errs, fmt.Errorf("%s %s: %w", verb, m.Name, err))
+		if err := m.Teardown(ctx); err != nil {
+			emit(slog.LevelWarn, fmt.Sprintf("teardown %s: %v (%s may be left on the host)", m.Name, err, m.LeftBehind))
+			errs = append(errs, fmt.Errorf("teardown %s: %w", m.Name, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// signalBus runs the signal bus for the session's whole life.
+type signalBus struct {
+	// ended closes when the bus's run returns, with err set before.
+	ended chan struct{}
+	err   error
+}
+
+// runSignalBus starts run, the signal bus's, under ctx in the background.
+func runSignalBus(ctx context.Context, run func(context.Context) error) *signalBus {
+	b := &signalBus{ended: make(chan struct{})}
+	go func() {
+		defer close(b.ended)
+		b.err = run(ctx)
+	}()
+	return b
+}
+
+// failed returns why the bus stopped, nil while it runs.
+func (b *signalBus) failed() error {
+	select {
+	case <-b.ended:
+		return b.err
+	default:
+		return nil
+	}
 }
 
 // nodeMounts gathers, by node name, the bind mounts the signal bus declares.

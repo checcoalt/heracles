@@ -104,9 +104,9 @@ func newFilePath(rel string) (string, error) {
 	return clean, nil
 }
 
-// existingScenarioDir returns id's directory, or ErrScenarioNotFound when the
+// ExistingDir returns id's directory, or ErrScenarioNotFound when the
 // scenario does not exist.
-func (r *Repository) existingScenarioDir(id string) (string, error) {
+func (r *Repository) ExistingDir(id string) (string, error) {
 	dir, err := r.Dir(id)
 	if err != nil {
 		return "", err
@@ -136,7 +136,7 @@ func openSrcRoot(dir string) (*os.Root, error) {
 // filesRoot opens the src/ of scenario id, which the paths of the file API are
 // relative to. The caller closes it.
 func (r *Repository) filesRoot(id string) (*os.Root, error) {
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +225,7 @@ func (r *Repository) WriteFile(ctx context.Context, id, rel string, content []by
 	if err != nil {
 		return err
 	}
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return err
 	}

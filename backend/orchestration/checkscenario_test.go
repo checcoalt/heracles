@@ -101,7 +101,7 @@ func TestCheckScenarioListsWhatADeployRefuses(t *testing.T) {
 	o.cfg.Paths.VMDir = t.TempDir()
 	o.cfg.Hardware.Ports = map[string]string{"lab": "enp3s0"}
 	o.portProbe = &fakePortProbe{taken: map[string]bool{"127.0.0.1:8086/tcp": true}}
-	o.hostClaims.Take("other", []medium.Claim{
+	o.claims.Take("other", []medium.Claim{
 		{Resource: "port enp3s0", Exclusive: true}, {Resource: "the simulated wifi radios", Exclusive: true},
 	})
 	want := []string{
@@ -126,7 +126,7 @@ func TestCheckScenarioListsWhatADeployRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = o.Deploy(t.Context(), "demo", revisionFor(o, "demo"), false)
+	err = failedDeploy(t, o)
 	if !errors.Is(err, ErrNotDeployable) {
 		t.Fatalf("Deploy = %v, want ErrNotDeployable", err)
 	}
@@ -135,11 +135,11 @@ func TestCheckScenarioListsWhatADeployRefuses(t *testing.T) {
 			t.Errorf("Deploy's error %q lacks the problem %q", err, p.Error())
 		}
 	}
-	if o.registry.IsRunning("demo") || len(dep.built)+len(dep.deployed) != 0 {
-		t.Error("a refused deploy left the scenario registered or touched Docker")
+	if len(dep.built)+len(dep.deployed) != 0 {
+		t.Error("a refused deploy built or started something")
 	}
-	o.releaseClaims("other")
-	if left := o.hostClaims.Conflicts("third", []medium.Claim{{Resource: "port enp3s0", Exclusive: true}}); left != nil {
+	o.claims.Release("other")
+	if left := o.claims.Conflicts("third", []medium.Claim{{Resource: "port enp3s0", Exclusive: true}}); left != nil {
 		t.Errorf("a refused deploy left the port claimed: %+v", left)
 	}
 }
@@ -231,7 +231,7 @@ func TestOpenPLCProgramMissingContext(t *testing.T) {
 	dep := &recordingDeployer{buildErr: &fs.PathError{Op: "lstat", Path: "runners", Err: fs.ErrNotExist}}
 	cfg := testOrchConfig(t.TempDir())
 	cfg.Deployment.OpenPLCContext = "runners"
-	o := New(cfg, "", Adapters{Deployer: dep}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, "", Adapters{Deployer: dep}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	_, err := o.OpenPLCProgram(t.Context(), []byte(openPLCProject(t)))
 	if err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "lstat runners") {
 		t.Fatalf("OpenPLCProgram = %v, want the build's failure without fs.ErrNotExist", err)

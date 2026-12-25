@@ -20,7 +20,7 @@ classDiagram
         +MoveToHost(ctx, MoveSpec) error
         +Bridge(ctx, BridgeSpec) error
         +RemoveInNetns(ctx, IfaceRef) error
-        +IsolateBridgePorts(ctx, subnet) error
+        +IsolatePort(ctx, port) error
         +HostVeth(ctx, netns, ip) string
     }
     class IfaceRef {
@@ -110,7 +110,7 @@ A macvlan is born in the node. A passthrough port is moved whole: it travels und
 
 ### Management bridge
 
-`IsolateBridgePorts` finds the one host bridge holding an IPv4 address in the scenario's management subnet and sets the `isolated` flag on each of its ports, so nodes reach the host but not each other over it; none or several such bridges is an error. The flag dies with the port, so the deployment domain calls it again after every container start. `HostVeth` follows a node's management interface to its veth peer in the host namespace and returns its name, which anchors the node's egress rules against source spoofing.
+`IsolatePort` sets the `isolated` flag on one port of the scenario's management bridge, so the node behind it reaches the host but no other isolated port, by any kind of frame. The flag dies with the port, so the deployment domain sets it after every container start, on that container's port. `HostVeth` follows a node's management interface to its veth peer in the host namespace and returns its name, which names that port and anchors the node's egress rules against source spoofing.
 
 ## Boundaries
 
@@ -128,6 +128,6 @@ A macvlan is born in the node. A passthrough port is moved whole: it travels und
 
 ## Tests
 
-- T1: `spec_test.go`, `conditioning_test.go` and `links_test.go` cover spec validation, the netlink objects conditioning installs, and the pure helpers (temporary names, bridge and address lookups, routes); `client_test.go` checks, without privileges, that every method refuses bad input and that a missing namespace fails or counts as removed.
+- T1: `spec_test.go`, `conditioning_test.go` and `links_test.go` cover spec validation, the netlink objects conditioning installs, and the pure helpers (temporary names, address lookups, routes); `client_test.go` checks, without privileges, that every method refuses bad input and that a missing namespace fails or counts as removed.
 - T4: `client_integration_test.go` (`//go:build integration`, root) runs real links with addresses and routes, nothing left behind by a name already taken, conditioning with traffic and the tap, the uncabled interface (address, MAC, no carrier, nothing left behind, replaced by a cable), joining a bridge again, hardware attachment, two lent ports coming back under each other's names, bridge port isolation, and removal after the namespace path vanished.
 - `client.go` holds only kernel calls; its success paths run only in T4.

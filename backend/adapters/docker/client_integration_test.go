@@ -54,12 +54,13 @@ func TestDeployLifecycleIntegration(t *testing.T) {
 	}
 
 	// The running container must expose a network namespace on the host.
-	ns, err := c.Netns(ctx, id)
+	started, err := c.Inspect(ctx, id)
 	if err != nil {
-		t.Fatalf("Netns() = %v", err)
+		t.Fatalf("Inspect() = %v", err)
 	}
+	ns := started.Netns
 	if !strings.HasPrefix(ns, "/proc/") {
-		t.Fatalf("Netns() = %q, want a /proc/<pid>/ns/net path", ns)
+		t.Fatalf("namespace = %q, want a /proc/<pid>/ns/net path", ns)
 	}
 	if _, err := os.Stat(ns); err != nil {
 		t.Fatalf("namespace path %q does not exist: %v", ns, err)
@@ -69,8 +70,8 @@ func TestDeployLifecycleIntegration(t *testing.T) {
 	if err := c.Pause(ctx, id); err != nil {
 		t.Fatalf("Pause() = %v", err)
 	}
-	if st, err := c.Inspect(ctx, id); err != nil || st.State != StatusPaused {
-		t.Fatalf("Inspect() after Pause = %+v, %v; want paused", st, err)
+	if st, err := c.Inspect(ctx, id); err != nil || st.State != StatusPaused || st.Netns != ns {
+		t.Fatalf("Inspect() after Pause = %+v, %v; want paused, in the same namespace", st, err)
 	}
 	waitCtx, waitCancel := context.WithTimeout(ctx, time.Second)
 	if _, err := c.Wait(waitCtx, id); err == nil {
@@ -80,8 +81,8 @@ func TestDeployLifecycleIntegration(t *testing.T) {
 	if err := c.Unpause(ctx, id); err != nil {
 		t.Fatalf("Unpause() = %v", err)
 	}
-	if after, err := c.Netns(ctx, id); err != nil || after != ns {
-		t.Fatalf("Netns() after a pause = %q, %v; want %q", after, err, ns)
+	if after, err := c.Inspect(ctx, id); err != nil || after.Netns != ns {
+		t.Fatalf("Inspect() after a pause = %+v, %v; want namespace %q", after, err, ns)
 	}
 
 	// A frozen container can be stopped directly; the domain unpauses first anyway

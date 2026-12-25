@@ -173,12 +173,9 @@ describe('ScenariosPage and the backend', () => {
     expect(importLocal).toHaveBeenCalledOnce();
   });
 
-  it('shows the deploy log the backend kept, and saves it as written', async () => {
+  it('shows the deploy log the backend kept, and saves it', async () => {
     const calls = sampleScenarioCalls();
-    const log = {
-      text: 'raw\n',
-      lines: [{ time: '14:00:00.000', level: 'error' as const, message: 'deploy failed' }],
-    };
+    const log = [{ time: '14:00:00.000', level: 'error' as const, message: 'deploy failed' }];
     const deployLog = vi.fn(() => Promise.resolve(log));
     const saveDeployLog = vi.fn();
     await renderPage({ ...calls, deployLog, saveDeployLog });

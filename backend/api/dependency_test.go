@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"testing"
 
 	"heracles/backend/orchestration/events"
@@ -192,7 +194,7 @@ func lifecycleStreams(client heraclesv1connect.ControlServiceClient) map[string]
 // build, deploy or destroy leaves.
 func failedStream(context.Context, string) (<-chan events.Event, error) {
 	ch := make(chan events.Event, 1)
-	ch <- events.Event{Kind: events.EventError, Scenario: "demo", Message: "failed"}
+	ch <- events.Event{Level: slog.LevelError, Message: "failed"}
 	close(ch)
 	return ch, nil
 }
@@ -220,14 +222,27 @@ func TestLifecycleStreamsEndWithAnUnreachableDocker(t *testing.T) {
 	}
 }
 
-// TestLifecycleStreamsEndCleanlyOtherwise checks a build, deploy or destroy
-// that failed for another reason, or succeeded, ends its stream with no
-// error: its events alone say how it went.
-func TestLifecycleStreamsEndCleanlyOtherwise(t *testing.T) {
-	ctrl := &fakeControl{buildFn: failedStream, deployFn: failedStream, destroyFn: failedStream}
-	for name, call := range lifecycleStreams(newTestClient(t, ctrl)) {
-		if events, err := call(); err != nil || events != 1 {
-			t.Errorf("%s: %d events, final error %v; want the failure event and no error", name, events, err)
+// TestLifecycleStreamsEndWithTheFailure checks a build, deploy or destroy that
+// failed ends its stream with the failure, after its events: a refusal with its code,
+// and anything else as Internal, whatever it wraps, since it says nothing about the
+// request; one that succeeded ends cleanly.
+func TestLifecycleStreamsEndWithTheFailure(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want connect.Code
+	}{
+		{nil, 0},
+		{errors.New("exit status 1"), connect.CodeInternal},
+		{fmt.Errorf("%w: node plc has no script", orchestration.ErrNotDeployable), connect.CodeFailedPrecondition},
+		{&fs.PathError{Op: "lstat", Path: "runners", Err: fs.ErrNotExist}, connect.CodeInternal},
+		{context.DeadlineExceeded, connect.CodeInternal},
+	} {
+		ctrl := &fakeControl{buildFn: failedStream, deployFn: failedStream, destroyFn: failedStream, progressErr: c.err}
+		for name, call := range lifecycleStreams(newTestClient(t, ctrl)) {
+			events, err := call()
+			if events != 1 || (err == nil) != (c.want == 0) || err != nil && connect.CodeOf(err) != c.want {
+				t.Errorf("%s ending with %v: %d events, final error %v; want its event and code %v", name, c.err, events, err, c.want)
+			}
 		}
 	}
 }

@@ -48,7 +48,7 @@ describe('useEditorRun', () => {
       expect(result.current.run.phase).toBe('failed');
     });
     expect(result.current.run.failure).toEqual({
-      title: 'The last deploy failed.',
+      title: 'The last run failed.',
       detail: 'Router r2 did not start.',
     });
   });
@@ -121,12 +121,13 @@ describe('useEditorRun', () => {
     });
   });
 
-  it('marks the tab failed on an error event of a stream that ends cleanly', async () => {
+  it('says why a build failed', async () => {
     const calls = sampleRunCalls(0, NODES);
-    calls.build = async function* () {
-      await Promise.resolve();
-      yield { time: '', level: 'error', message: 'image build failed' };
-    };
+    calls.build = () =>
+      failing(
+        [{ time: '', level: 'error', message: 'build failed' }],
+        new ApiError('pull image "x": no such image', 'failed'),
+      );
     const { result, notify } = setup({}, calls);
     act(() => {
       result.current.actions.onBuild();
@@ -134,7 +135,131 @@ describe('useEditorRun', () => {
     await waitFor(() => {
       expect(result.current.tabs[0]).toMatchObject({ id: 'build', kind: 'build', busy: false, failed: true });
     });
+    expect(notify).toHaveBeenCalledWith({
+      tone: 'danger',
+      text: 'Could not build the images of swat.',
+      detail: 'pull image "x": no such image',
+    });
+  });
+
+  it('leaves the reason of a failed deploy to the banner, without a second notice', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    calls.deploy = () => {
+      calls.held.phase = 'failed';
+      calls.held.failure = 'node r2: port taken';
+      return failing(
+        [{ time: '', level: 'error', message: 'startup failed' }],
+        new ApiError('node r2: port taken', 'failed'),
+      );
+    };
+    const { result, notify } = setup({}, calls);
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    await waitFor(() => {
+      expect(result.current.run).toMatchObject({
+        phase: 'failed',
+        failure: { title: 'The last run failed.', detail: 'node r2: port taken' },
+      });
+    });
+    expect(result.current.tabs[0]).toMatchObject({ failed: true, busy: false });
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('says why a deploy was refused before it began, whatever the last run ended with', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    calls.held.phase = 'failed';
+    calls.held.failure = 'an older reason';
+    calls.deploy = () => failing([], new ApiError('revision is stale', 'conflict'));
+    const { result, notify } = setup({}, calls);
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    await waitFor(() => {
+      expect(notify).toHaveBeenCalledWith({
+        tone: 'danger',
+        text: 'Could not deploy swat.',
+        detail: 'revision is stale',
+      });
+    });
+    expect(result.current.run.phase).toBe('failed');
+  });
+
+  it('shows what happens to a running scenario after its deploy, each record once', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    const { result } = setup({}, calls);
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('running');
+    });
+    calls.held.events.push({ time: '', level: 'warn', message: 'node hmi-1 exited' });
+    await waitFor(() => {
+      expect(result.current.tabs[0]?.lines.at(-1)?.message).toBe('node hmi-1 exited');
+    });
+    act(() => {
+      result.current.actions.onStop();
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('stopped');
+    });
+    expect(result.current.tabs[0]?.lines.map((l) => l.message)).toEqual([
+      'deploying nodes',
+      'node plc-1 started',
+      'node hmi-1 started',
+      'node historian started',
+      'node hmi-1 exited',
+      'stopped',
+    ]);
+  });
+
+  it('shows the run of a scenario that was deployed before the editor opened', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    calls.held.phase = 'running';
+    calls.held.events = [{ time: '1', level: 'info', message: 'running' }];
+    const { result } = setup({ initial: { phase: 'running' } }, calls);
+    await waitFor(() => {
+      expect(result.current.tabs[0]).toMatchObject({
+        id: 'deploy',
+        busy: false,
+        lines: [{ message: 'running' }],
+      });
+    });
+  });
+
+  it('takes in the records that arrive together at once, not one by one', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    let reads = 0;
+    calls.held.phase = 'running';
+    // Each update of the tab reads the level of every record it holds
+    calls.held.events = Array.from({ length: 1000 }, (_, i) => ({
+      time: '1',
+      get level() {
+        reads += 1;
+        return 'info' as const;
+      },
+      message: `line ${String(i)}`,
+    }));
+    const { result } = setup({ initial: { phase: 'running' } }, calls);
+    await waitFor(() => {
+      expect(result.current.tabs[0]?.lines).toHaveLength(1000);
+    });
+    expect(reads).toBeLessThan(50_000);
+  });
+
+  it('reads the run as soon as its events end', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    calls.held.phase = 'running';
+    const { result } = setup({ initial: { phase: 'running' } }, calls);
+    await waitFor(() => {
+      expect(result.current.nodes).toHaveLength(3);
+    });
+    calls.held.phase = 'failed';
+    calls.held.failure = 'the signal bus closed';
+    await waitFor(() => {
+      expect(result.current.run.failure?.detail).toBe('the signal bus closed');
+    });
   });
 
   it('drops a deploy stopped while the canvas is being saved, and deploys the next one once', async () => {
@@ -212,7 +337,7 @@ describe('useEditorRun', () => {
     await waitFor(() => {
       expect(result.current.run.phase).toBe('stopped');
     });
-    expect(result.current.tabs[0]?.lines.some((l) => l.message === 'scenario destroyed')).toBe(true);
+    expect(result.current.tabs[0]?.lines.some((l) => l.message === 'stopped')).toBe(true);
   });
 
   it('pauses and resumes, and says when the backend refuses', async () => {

@@ -100,11 +100,16 @@ func (gitOpener) Replicate(ctx context.Context, src, dest, branch string, limits
 
 // fakeRuntime is a settable view of the orchestrator.
 type fakeRuntime struct {
+	// clearErr is what ClearLeftovers answers.
+	clearErr    error
 	running     map[string]bool
 	name, email string
 }
 
 func (f *fakeRuntime) IsRunning(id string) bool { return f.running[id] }
+
+// ClearLeftovers answers clearErr.
+func (f *fakeRuntime) ClearLeftovers(context.Context, string) error { return f.clearErr }
 
 func (f *fakeRuntime) CommitAuthor() (string, string) { return f.name, f.email }
 

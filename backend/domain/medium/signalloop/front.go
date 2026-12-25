@@ -53,6 +53,8 @@ type front struct {
 
 	// capOnce warns once when the connection cap refuses a connection.
 	capOnce sync.Once
+	// longOnce warns once of a request line too long: a node could send any number.
+	longOnce sync.Once
 
 	mu     sync.Mutex
 	conns  map[net.Conn]struct{}
@@ -212,7 +214,9 @@ func (f *front) handle(ctx context.Context, conn net.Conn) {
 	}
 	// Say why the connection ends instead of dropping the request silently
 	if errors.Is(scanner.Err(), bufio.ErrTooLong) {
-		logging.FromContext(ctx, nil).Warn("signal front request line too long", "path", f.path)
+		f.longOnce.Do(func() {
+			logging.FromContext(ctx, nil).Warn("signal front request line too long", "path", f.path)
+		})
 		_, _ = conn.Write([]byte("ERR request line too long\n"))
 	}
 }

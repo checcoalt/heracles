@@ -1,5 +1,5 @@
 import type { LogLine } from '../../components';
-import type { DeployLog, ScenarioSummary } from './types';
+import type { ScenarioSummary } from './types';
 import { pretend } from '../../api/pretend';
 import type { Removal, Risk } from './dialogs/Confirm';
 import type { ImportCalls, RepositoryBrowse, TrashedScenario } from './dialogs/repositories';
@@ -358,10 +358,10 @@ export function sampleScenarioCalls(initial: readonly ScenarioSummary[] = SAMPLE
       set(id, { phase: 'running' });
     },
     /** A failed scenario has a log; the others have none yet. */
-    deployLog: async (id: string): Promise<DeployLog | undefined> => {
+    deployLog: async (id: string): Promise<readonly LogLine[] | undefined> => {
       await pretend(300);
       if (scenarios.find((s) => s.id === id)?.phase !== 'failed') return undefined;
-      return { text: '', lines: SAMPLE_DEPLOY_LOG };
+      return SAMPLE_DEPLOY_LOG;
     },
     saveDeployLog: () => undefined,
     imports: sampleImportCalls((id) => {

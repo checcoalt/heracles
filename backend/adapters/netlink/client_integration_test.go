@@ -615,52 +615,38 @@ func masterOf(t *testing.T, nsPath, name string) int {
 	return l.Attrs().MasterIndex
 }
 
-// TestIsolateBridgePortsIntegration builds two host bridges, each with a
-// gateway address and one dummy port, and checks IsolateBridgePorts flags
-// only the ports of the bridge owning the given subnet, and fails for a
-// subnet no bridge holds. Teardown is deferred, so a failure leaves no
-// interface behind on the host.
-func TestIsolateBridgePortsIntegration(t *testing.T) {
+// TestIsolatePortIntegration builds a host bridge with two dummy ports and checks
+// IsolatePort flags the one it is given, and fails for one that does not exist.
+// Teardown is deferred, so a failure leaves no interface behind on the host.
+func TestIsolatePortIntegration(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("netlink integration test needs root")
 	}
-	type bridge struct{ name, port, addr string }
-	bridges := []bridge{
-		{"hxit-iso-br", "hxit-iso-p", "198.51.100.1/24"},
-		{"hxit-oth-br", "hxit-oth-p", "198.51.101.1/24"},
+	names := []string{"hxit-iso-br", "hxit-iso-p", "hxit-oth-p"}
+	defer func() {
+		for _, name := range names {
+			if l, err := nl.LinkByName(name); err == nil {
+				_ = nl.LinkDel(l)
+			}
+		}
+	}()
+	br := &nl.Bridge{LinkAttrs: nl.LinkAttrs{Name: names[0]}}
+	if err := nl.LinkAdd(br); err != nil {
+		t.Fatalf("add bridge: %v", err)
 	}
-	for _, b := range bridges {
-		defer func() {
-			if l, err := nl.LinkByName(b.port); err == nil {
-				_ = nl.LinkDel(l)
-			}
-			if l, err := nl.LinkByName(b.name); err == nil {
-				_ = nl.LinkDel(l)
-			}
-		}()
-		br := &nl.Bridge{LinkAttrs: nl.LinkAttrs{Name: b.name}}
-		if err := nl.LinkAdd(br); err != nil {
-			t.Fatalf("add bridge %s: %v", b.name, err)
-		}
-		addr, err := nl.ParseAddr(b.addr)
-		if err != nil {
-			t.Fatalf("parse %s: %v", b.addr, err)
-		}
-		if err := nl.AddrAdd(br, addr); err != nil {
-			t.Fatalf("address %s: %v", b.name, err)
-		}
-		port := &nl.Dummy{LinkAttrs: nl.LinkAttrs{Name: b.port}}
+	for _, name := range names[1:] {
+		port := &nl.Dummy{LinkAttrs: nl.LinkAttrs{Name: name}}
 		if err := nl.LinkAdd(port); err != nil {
-			t.Fatalf("add port %s: %v", b.port, err)
+			t.Fatalf("add port %s: %v", name, err)
 		}
 		if err := nl.LinkSetMaster(port, br); err != nil {
-			t.Fatalf("enslave %s: %v", b.port, err)
+			t.Fatalf("enslave %s: %v", name, err)
 		}
 	}
 
 	c := New(1000)
-	if err := c.IsolateBridgePorts(context.Background(), "198.51.100.0/24"); err != nil {
-		t.Fatalf("IsolateBridgePorts: %v", err)
+	if err := c.IsolatePort(context.Background(), "hxit-iso-p"); err != nil {
+		t.Fatalf("IsolatePort: %v", err)
 	}
 	for port, want := range map[string]bool{"hxit-iso-p": true, "hxit-oth-p": false} {
 		l, err := nl.LinkByName(port)
@@ -675,8 +661,8 @@ func TestIsolateBridgePortsIntegration(t *testing.T) {
 			t.Errorf("%s isolated = %v, want %v", port, pi.Isolated, want)
 		}
 	}
-	if err := c.IsolateBridgePorts(context.Background(), "198.51.102.0/24"); err == nil {
-		t.Error("IsolateBridgePorts on a subnet no bridge holds: expected an error")
+	if err := c.IsolatePort(context.Background(), "hxit-no-port"); err == nil {
+		t.Error("IsolatePort on a port that does not exist: expected an error")
 	}
 }
 

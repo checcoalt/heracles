@@ -2,26 +2,33 @@ package vcs
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
+	"heracles/backend/orchestration/sources"
 )
 
-// provenance snapshots scenario id under its lock, as a deploy does, and
-// returns the snapshot's provenance.
-func (f *fixture) provenance(ctx context.Context, id string) (domainvcs.Provenance, error) {
+// provenance snapshots scenario id, as a deploy does, and returns the snapshot's
+// provenance; meanwhile, when given, runs between the two.
+func (f *fixture) provenance(ctx context.Context, id string, meanwhile ...func()) (domainvcs.Provenance, error) {
 	f.t.Helper()
-	var p domainvcs.Provenance
-	_, err := f.coord.Snapshot(ctx, id, func(snap *storage.Snapshot) error {
-		defer snap.Remove(context.Background())
-		var err error
-		p, err = f.svc.SnapshotProvenance(ctx, id, snap)
-		return err
+	var snap *storage.Snapshot
+	revision, err := f.coord.Snapshot(ctx, id, func(s *storage.Snapshot) error {
+		snap = s
+		return nil
 	})
-	return p, err
+	if err != nil {
+		return domainvcs.Provenance{}, err
+	}
+	defer snap.Remove(context.Background())
+	for _, do := range meanwhile {
+		do()
+	}
+	return f.svc.SnapshotProvenance(ctx, id, revision, snap)
 }
 
 // treeOf is the tree id of files given as path to content, a .sh file
@@ -104,6 +111,28 @@ func TestSnapshotProvenanceOfALinkedScenario(t *testing.T) {
 	}
 	if edited.Commit != p.Commit || edited.Clean || edited.Tree == p.Tree {
 		t.Fatalf("provenance after an edit = %+v, before %+v", edited, p)
+	}
+}
+
+// TestSnapshotProvenanceOfSourcesEditedSince checks sources edited after the
+// snapshot are not compared with the commit in its place: the tree is still the
+// snapshot's, and the rest an error.
+func TestSnapshotProvenanceOfSourcesEditedSince(t *testing.T) {
+	f := newFixture(t)
+	path, _ := f.bareSource("lab.git", repoFiles)
+	f.importPlant("plant", path)
+	before, err := f.provenance(t.Context(), "plant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.provenance(t.Context(), "plant", func() {
+		if err := os.Remove(f.src("plant", "files/run.py")); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
+	})
+	if !errors.Is(err, sources.ErrStaleRevision) || p != (domainvcs.Provenance{Tree: before.Tree}) {
+		t.Fatalf("provenance = %+v, %v; want the snapshot's tree %s alone and ErrStaleRevision", p, err, before.Tree)
 	}
 }
 

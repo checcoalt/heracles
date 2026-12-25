@@ -466,6 +466,10 @@ func TestEnsureNetwork(t *testing.T) {
 		if want := map[string]string{NetworkLabel: scenarioNetworkMarker, ScenarioLabel: "demo", HomeLabel: "h1"}; !reflect.DeepEqual(f.networkLabels, want) {
 			t.Fatalf("created network labels = %v, want %v", f.networkLabels, want)
 		}
+		// No packet passes between its containers, from their first moment on
+		if want := map[string]string{"com.docker.network.bridge.enable_icc": "false"}; !reflect.DeepEqual(f.networkOptions, want) {
+			t.Fatalf("created network options = %v, want %v", f.networkOptions, want)
+		}
 		if len(demoLabels) != 2 {
 			t.Fatalf("EnsureNetwork changed the caller's labels: %v", demoLabels)
 		}
@@ -658,29 +662,27 @@ func TestLogsDemuxesAndClosesStream(t *testing.T) {
 	}
 }
 
-// TestNetnsAndInspect checks the namespace path of a running container, the
-// refusal of a stopped one, and the inspected snapshot.
-func TestNetnsAndInspect(t *testing.T) {
+// TestInspect checks what is read of a running container, its image and its
+// namespace path among it, and that one with no process has no namespace.
+func TestInspect(t *testing.T) {
 	pid := 42
 	f := &fakeAPI{containerInspect: func(string) (container.InspectResponse, error) {
 		return container.InspectResponse{
-			State: &container.State{Status: "running", Pid: pid, ExitCode: 0},
+			Config: &container.Config{Image: "heracles/node:1"},
+			State:  &container.State{Status: "running", Pid: pid, ExitCode: 0},
 			NetworkSettings: &container.NetworkSettings{Networks: map[string]*network.EndpointSettings{
 				"n": {IPAddress: netip.MustParseAddr("172.30.0.2")},
 			}},
 		}, nil
 	}}
 	c := newFakeClient(f)
-	if ns, err := c.Netns(context.Background(), "c1"); err != nil || ns != "/proc/42/ns/net" {
-		t.Fatalf("Netns = %q, %v", ns, err)
-	}
 	st, err := c.Inspect(context.Background(), "c1")
-	if err != nil || st.State != StatusRunning || st.IP != "172.30.0.2" {
-		t.Fatalf("Inspect = %+v, %v", st, err)
+	if want := (ContainerState{State: StatusRunning, IP: "172.30.0.2", Image: "heracles/node:1", Netns: "/proc/42/ns/net"}); err != nil || st != want {
+		t.Fatalf("Inspect = %+v, %v; want %+v", st, err, want)
 	}
 	pid = 0
-	if _, err := c.Netns(context.Background(), "c1"); err == nil {
-		t.Fatal("Netns of a stopped container = nil error")
+	if st, err := c.Inspect(context.Background(), "c1"); err != nil || st.Netns != "" {
+		t.Fatalf("Inspect of a container with no process = %+v, %v; want no namespace", st, err)
 	}
 }
 
@@ -1091,7 +1093,6 @@ func TestInspectReportsHealthAndExitCode(t *testing.T) {
 func TestInspectingCallsReportDaemonFailures(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func(*Client) error{
-		"netns":   func(c *Client) error { _, err := c.Netns(ctx, "c1"); return err },
 		"inspect": func(c *Client) error { _, err := c.Inspect(ctx, "c1"); return err },
 		"stats":   func(c *Client) error { _, err := c.Stats(ctx, "c1"); return err },
 	}

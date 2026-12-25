@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"heracles/backend/domain/scenario"
-	"heracles/backend/orchestration/management"
 )
 
 // qcow2Image returns the header of a self-contained qcow2 version 3 disk.
@@ -84,11 +83,11 @@ nodes:
 // vmScenarioYAML with the image files its sound nodes name: a qcow2 disk, a
 // raw stick, a Linux kernel and a qcow2 under the scenario's files, plus a
 // directory where one node expects an image.
-func newVMCheckOrch(t *testing.T) (*Orchestrator, *management.Library, string) {
+func newVMCheckOrch(t *testing.T) (o *Orchestrator, root string) {
 	t.Helper()
-	root := t.TempDir()
+	root = t.TempDir()
 	writeScenario(t, root, "demo", vmScenarioYAML)
-	o, lib := newOrchAndLibrary(t, root, &recordingDeployer{})
+	o, _ = newOrchAndLibrary(t, root, &recordingDeployer{})
 	vmDir := t.TempDir()
 	o.cfg.Paths.VMDir = vmDir
 	writeVMFile(t, filepath.Join(vmDir, "disk.qcow2"), qcow2Image())
@@ -98,7 +97,7 @@ func newVMCheckOrch(t *testing.T) (*Orchestrator, *management.Library, string) {
 	if err := os.Mkdir(filepath.Join(vmDir, "folder"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	return o, lib, root
+	return o, root
 }
 
 // TestCheckScenarioVMImages checks each vm node's disk, kernel and USB
@@ -107,7 +106,7 @@ func newVMCheckOrch(t *testing.T) (*Orchestrator, *management.Library, string) {
 // cannot use that way are each a problem on the node's field, in node
 // order.
 func TestCheckScenarioVMImages(t *testing.T) {
-	o, _, _ := newVMCheckOrch(t)
+	o, _ := newVMCheckOrch(t)
 	problems, err := o.CheckScenario(context.Background(), "demo")
 	if err != nil {
 		t.Fatalf("CheckScenario: %v", err)
@@ -142,7 +141,7 @@ func TestCheckScenarioVMImageUnreadable(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads every file")
 	}
-	o, _, root := newVMCheckOrch(t)
+	o, root := newVMCheckOrch(t)
 	writeScenario(t, root, "demo", `
 nodes:
   - name: locked
@@ -174,7 +173,7 @@ nodes:
 // TestCheckScenarioVMImageError checks a library folder that cannot be looked
 // into fails the check, without passing for a missing scenario.
 func TestCheckScenarioVMImageError(t *testing.T) {
-	o, _, _ := newVMCheckOrch(t)
+	o, _ := newVMCheckOrch(t)
 	o.cfg.Paths.VMDir = filepath.Join(o.cfg.Paths.VMDir, "disk.qcow2")
 	if _, err := o.CheckScenario(context.Background(), "demo"); err == nil || errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("CheckScenario = %v, want the folder's error", err)
@@ -185,12 +184,12 @@ func TestCheckScenarioVMImageError(t *testing.T) {
 // problems CheckScenario lists for the vm nodes' image files, before any
 // container exists.
 func TestDeployRefusesUnusableVMImages(t *testing.T) {
-	o, lib, _ := newVMCheckOrch(t)
+	o, _ := newVMCheckOrch(t)
 	checked, err := o.CheckScenario(context.Background(), "demo")
 	if err != nil {
 		t.Fatalf("CheckScenario: %v", err)
 	}
-	_, err = o.Deploy(context.Background(), "demo", revision(t, lib), false)
+	err = failedDeploy(t, o)
 	if !errors.Is(err, ErrNotDeployable) {
 		t.Fatalf("Deploy = %v, want ErrNotDeployable", err)
 	}
@@ -198,9 +197,6 @@ func TestDeployRefusesUnusableVMImages(t *testing.T) {
 		if !strings.Contains(err.Error(), p.Message) {
 			t.Errorf("Deploy's error %q lacks the problem %q", err, p.Message)
 		}
-	}
-	if o.registry.IsRunning("demo") {
-		t.Fatal("a refused deploy left the scenario registered")
 	}
 }
 

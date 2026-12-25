@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 
 	"heracles/backend/domain/vcs"
 	"heracles/backend/logging"
@@ -126,7 +127,7 @@ func (r Remote) valid() bool {
 // gitDir returns scenario id's local git/ area, without requiring it to
 // exist.
 func (r *Repository) gitDir(id string) (string, error) {
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return "", err
 	}
@@ -137,7 +138,7 @@ func (r *Repository) gitDir(id string) (string, error) {
 // repository, whether or not it exists yet.
 func (r *Repository) GitRepositoryDir(ctx context.Context, id string) (string, error) {
 	logging.Trace(ctx, nil, "resolve git repository dir", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return "", err
 	}
@@ -149,7 +150,7 @@ func (r *Repository) GitRepositoryDir(ctx context.Context, id string) (string, e
 // another instance's.
 func (r *Repository) ReadBinding(ctx context.Context, id, instance string) (Binding, error) {
 	logging.Trace(ctx, nil, "read binding", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return Binding{}, err
 	}
@@ -238,7 +239,7 @@ type LinkStaging struct {
 // scenario that is linked already.
 func (r *Repository) NewLinkStaging(ctx context.Context, id string) (*LinkStaging, error) {
 	logging.Trace(ctx, nil, "create link staging", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return nil, err
 	}
@@ -292,7 +293,7 @@ func (ls *LinkStaging) PackPath() string {
 // replica must already be at RepositoryDir.
 func (ls *LinkStaging) Publish(ctx context.Context, r *Repository, id string, binding Binding, remote RemoteState) (Binding, error) {
 	logging.Trace(ctx, nil, "publish link staging", "scenario_id", id, "branch", binding.SelectedBranch())
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return Binding{}, err
 	}
@@ -349,7 +350,7 @@ func (r *Repository) NewImportStaging(ctx context.Context, id string, replace bo
 	logging.Trace(ctx, nil, "create import staging", "scenario_id", id, "replace", replace)
 	err := r.CheckFree(ctx, id)
 	if replace && (err == nil || errors.Is(err, ErrExists)) {
-		_, err = r.existingScenarioDir(id)
+		_, err = r.ExistingDir(id)
 	}
 	if err != nil {
 		return nil, err
@@ -493,8 +494,9 @@ func stageBlob(target string, e vcs.TreeEntry, open func(hash string) (io.ReadCl
 }
 
 // BlobCache remembers the blob id of working files by fingerprint so an
-// unchanged file is not re-hashed. The caller serializes access.
+// unchanged file is not re-hashed. It is safe for concurrent use.
 type BlobCache struct {
+	mu      sync.Mutex
 	entries map[string]cachedBlob
 }
 
@@ -514,6 +516,8 @@ func (c *BlobCache) lookup(path string, stamp Stamp) (string, bool) {
 	if c == nil {
 		return "", false
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	e, ok := c.entries[path]
 	if !ok || e.stamp != stamp {
 		return "", false
@@ -523,9 +527,12 @@ func (c *BlobCache) lookup(path string, stamp Stamp) (string, bool) {
 
 // remember records hash for path at stamp.
 func (c *BlobCache) remember(path string, stamp Stamp, hash string) {
-	if c != nil {
-		c.entries[path] = cachedBlob{stamp: stamp, hash: hash}
+	if c == nil {
+		return
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.entries[path] = cachedBlob{stamp: stamp, hash: hash}
 }
 
 // ListWorkingFiles lists and hashes the src/ files accepted by

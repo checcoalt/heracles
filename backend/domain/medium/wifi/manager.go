@@ -50,6 +50,8 @@ type Manager struct {
 	driver Driver
 	links  Links
 	plan   Plan
+	// loaded says that Prepare loaded the radios, so Teardown unloads them.
+	loaded bool
 	// ledger holds how to stop every running daemon, tagged with its node.
 	ledger medium.Ledger
 }
@@ -73,12 +75,14 @@ func (w *Manager) Prepare(ctx context.Context) error {
 	if err := w.driver.Load(ctx, len(w.plan.Radios)); err != nil {
 		return fmt.Errorf("prepare wifi: %w", err)
 	}
+	w.loaded = true
 	return nil
 }
 
 // Attach places every planned radio in its node's namespace, taken from
-// netnsByNode, starts its daemon and reports it. The daemons it
-// started before a failure are Teardown's to stop.
+// netnsByNode, starts its daemon and reports it. The radios of a node that is
+// not there stay on the host. The daemons it started before a failure are
+// Teardown's to stop.
 func (w *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error {
 	if !w.Active() {
 		return nil
@@ -88,12 +92,14 @@ func (w *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 		return fmt.Errorf("attach wifi: %w", err)
 	}
 	for _, r := range w.plan.Radios {
-		if err := w.attachOne(ctx, r, byMAC, netnsByNode); err != nil {
+		netnsPath, running := netnsByNode[r.Node]
+		if !running {
+			continue
+		}
+		if err := w.attachOne(ctx, r, byMAC, netnsPath); err != nil {
 			return fmt.Errorf("attach wifi: %w", err)
 		}
-		if report != nil {
-			report(fmt.Sprintf("radio %s:%s started as %s", r.Node, r.Name, r.Radio.Role))
-		}
+		report(fmt.Sprintf("radio %s:%s started as %s", r.Node, r.Name, r.Radio.Role))
 	}
 	return nil
 }
@@ -113,22 +119,22 @@ func (w *Manager) Reapply(ctx context.Context, node, netnsPath string) error {
 	if err != nil {
 		return fmt.Errorf("reapply wifi: %w", err)
 	}
-	netnsByNode := map[string]string{node: netnsPath}
 	for _, r := range radios {
-		if err := w.attachOne(ctx, r, byMAC, netnsByNode); err != nil {
+		if err := w.attachOne(ctx, r, byMAC, netnsPath); err != nil {
 			return fmt.Errorf("reapply wifi: %w", errors.Join(err, w.stopNode(ctx, node)))
 		}
 	}
 	return nil
 }
 
-// Teardown stops every running daemon, then unloads mac80211_hwsim,
-// best-effort, returning the first error. Neither step is cancelled by ctx.
+// Teardown stops every running daemon, then unloads the mac80211_hwsim that
+// Prepare loaded, best-effort, returning the first error. Neither step is
+// cancelled by ctx.
 func (w *Manager) Teardown(ctx context.Context) error {
-	if !w.Active() {
-		return nil
-	}
 	err := w.ledger.ReleaseAll(ctx)
+	if !w.loaded {
+		return err
+	}
 	if unloadErr := w.driver.Unload(context.WithoutCancel(ctx)); unloadErr != nil && err == nil {
 		err = unloadErr
 	}
@@ -154,12 +160,13 @@ func (w *Manager) stopNode(ctx context.Context, node string) error {
 	return w.ledger.ReleaseMatching(ctx, func(tag any) bool { return tag == node })
 }
 
-// attachOne checks r's preconditions, moves its radio into the node, names
-// and addresses it, and starts the daemon of its role, recorded on the ledger.
-func (w *Manager) attachOne(ctx context.Context, r RadioSpec, byMAC map[string]dot11.Radio, netnsByNode map[string]string) error {
-	host, netnsPath, err := w.target(r, byMAC, netnsByNode)
-	if err != nil {
-		return err
+// attachOne moves r's radio, found in byMAC, into its node's namespace at
+// netnsPath, names and addresses it, and starts the daemon of its role, recorded
+// on the ledger. A station starts whether or not its access point is there.
+func (w *Manager) attachOne(ctx context.Context, r RadioSpec, byMAC map[string]dot11.Radio, netnsPath string) error {
+	host, ok := byMAC[r.MAC]
+	if !ok {
+		return fmt.Errorf("no host radio observed for node %q radio %q (mac %s)", r.Node, r.Name, r.MAC)
 	}
 	if err := w.driver.PlaceRadio(ctx, host, netnsPath, r.Name); err != nil {
 		return fmt.Errorf("place node %q radio %q: %w", r.Node, r.Name, err)
@@ -168,24 +175,6 @@ func (w *Manager) attachOne(ctx context.Context, r RadioSpec, byMAC map[string]d
 		return err
 	}
 	return w.start(ctx, r, netnsPath)
-}
-
-// target returns r's host radio and its node's namespace path. It fails,
-// before anything is moved, for a station without an access point in the
-// plan, a radio not found on the host, or a node without a namespace.
-func (w *Manager) target(r RadioSpec, byMAC map[string]dot11.Radio, netnsByNode map[string]string) (dot11.Radio, string, error) {
-	if r.Radio.Role == schema.RadioRoleStation && !w.plan.hasAccessPoint(r.Node, r.Name) {
-		return dot11.Radio{}, "", fmt.Errorf("no access point found for station %q radio %q", r.Node, r.Name)
-	}
-	host, ok := byMAC[r.MAC]
-	if !ok {
-		return dot11.Radio{}, "", fmt.Errorf("no host radio observed for node %q radio %q (mac %s)", r.Node, r.Name, r.MAC)
-	}
-	netnsPath, ok := netnsByNode[r.Node]
-	if !ok {
-		return dot11.Radio{}, "", fmt.Errorf("no namespace for node %q", r.Node)
-	}
-	return host, netnsPath, nil
 }
 
 // address gives r's interface its MAC, address and routes. A mesh radio is

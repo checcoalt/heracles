@@ -178,6 +178,8 @@ var _ VersionControl = (*Service)(nil)
 type Runtime interface {
 	// IsRunning reports whether scenario id is deployed.
 	IsRunning(id string) bool
+	// ClearLeftovers removes what the last run of scenario id left on the host.
+	ClearLeftovers(ctx context.Context, id string) error
 	// CommitAuthor is the commit author the configuration names, as last
 	// saved; "" for what it does not.
 	CommitAuthor() (name, email string)

@@ -3,10 +3,13 @@ package deployment
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -281,12 +284,13 @@ func TestProvisionOpenPLCUnknownNode(t *testing.T) {
 // TestProvisionOpenPLCInspectError checks an Inspect failure is surfaced named
 // by node, rather than being retried against a zero-value state.
 func TestProvisionOpenPLCInspectError(t *testing.T) {
-	f := &fakeDeployer{inspectErr: true}
+	f := &fakeDeployer{}
 	m := testManager(f)
 	node := schema.Node{Name: "plc1", Runtime: schema.RuntimeOpenPLC}
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
+	f.inspectErr = true
 	_, err := m.uploadOpenPLC(context.Background(), node, nil, time.Second, time.Millisecond)
 	if err == nil {
 		t.Fatal("expected an error when the container cannot be inspected")
@@ -300,12 +304,13 @@ func TestProvisionOpenPLCInspectError(t *testing.T) {
 // given an address yet is refused explicitly: the REST API is reached by IP,
 // so an empty one would otherwise produce an obscure dial error.
 func TestProvisionOpenPLCNoAddress(t *testing.T) {
-	f := &fakeDeployer{inspectNoIP: true}
+	f := &fakeDeployer{}
 	m := testManager(f)
 	node := schema.Node{Name: "plc1", Runtime: schema.RuntimeOpenPLC}
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
+	f.inspectNoIP = true
 	_, err := m.uploadOpenPLC(context.Background(), node, nil, time.Second, time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "no IP address") {
 		t.Fatalf("error = %v, want it to report the missing address", err)
@@ -415,4 +420,103 @@ func TestOpenPLCRESTUnreachable(t *testing.T) {
 	if err := c.startPLC(ctx, "t"); err == nil {
 		t.Error("startPLC succeeded against a closed port")
 	}
+}
+
+// TestProvisionOpenPLCLeavesOutANodeThatExited checks a node whose container has
+// exited does not stop the provisioning of the others.
+func TestProvisionOpenPLCLeavesOutANodeThatExited(t *testing.T) {
+	src := openPLCArchive(t, "p.zip", map[string]string{"configuration.cpp": "x"})
+	m := testManager(&fakeDeployer{exited: map[string]bool{"id-plc1": true}})
+	m.containers = []container{{node: "plc1", id: "id-plc1"}}
+	nodes := []schema.Node{{Name: "plc1", Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}}}
+	if err := m.ProvisionOpenPLCNodes(t.Context(), nodes, src, time.Second, time.Millisecond, quiet); err != nil {
+		t.Fatalf("ProvisionOpenPLCNodes = %v, want the node left out", err)
+	}
+}
+
+// TestPoll checks poll returns once its check is done, with the check's failure,
+// at its timeout, or with its caller's cancellation.
+func TestPoll(t *testing.T) {
+	boom := errors.New("boom")
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	calls := 0
+	cases := map[string]struct {
+		ctx   context.Context
+		check func(context.Context) (bool, error)
+		want  error
+	}{
+		"done after a while": {t.Context(), func(context.Context) (bool, error) { calls++; return calls == 3, nil }, nil},
+		"the check fails":    {t.Context(), func(context.Context) (bool, error) { return false, boom }, boom},
+		"never done":         {t.Context(), func(context.Context) (bool, error) { return false, nil }, errTimedOut},
+		"cut short": {t.Context(), func(ctx context.Context) (bool, error) {
+			<-ctx.Done()
+			return false, ctx.Err()
+		}, errTimedOut},
+		"cancelled": {cancelled, func(context.Context) (bool, error) { return false, nil }, context.Canceled},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := poll(tc.ctx, 30*time.Millisecond, time.Millisecond, tc.check); !errors.Is(err, tc.want) {
+				t.Fatalf("poll = %v, want %v", err, tc.want)
+			}
+		})
+	}
+	if calls != 3 {
+		t.Errorf("the check ran %d times, want 3", calls)
+	}
+}
+
+// TestProvisionOpenPLCGoesOnWithoutANodeThatExitsMeanwhile checks a node that exits
+// while its runtime builds the program, or when it is told to start, is left out, and
+// the other node still starts.
+func TestProvisionOpenPLCGoesOnWithoutANodeThatExitsMeanwhile(t *testing.T) {
+	src := openPLCArchive(t, "p.zip", map[string]string{"configuration.cpp": "x"})
+	for _, at := range []string{"/api/compilation-status", "/api/start-plc"} {
+		t.Run(at, func(t *testing.T) {
+			f := &fakeDeployer{exited: map[string]bool{}, ips: map[string]string{"id-a": "127.0.0.2", "id-b": "127.0.0.3"}}
+			stubs := map[string]*openPLCStub{}
+			for id, ip := range f.ips {
+				stub := &openPLCStub{compileStatus: "SUCCESS"}
+				stubs[id] = stub
+				answer := stub.handler(t)
+				serveOpenPLC(t, ip, func(w http.ResponseWriter, r *http.Request) {
+					if id == "id-a" && r.URL.Path == at {
+						f.mu.Lock()
+						f.exited["id-a"] = true
+						f.mu.Unlock()
+						panic(http.ErrAbortHandler)
+					}
+					answer(w, r)
+				})
+			}
+			m := testManager(f)
+			m.containers = []container{{node: "a", id: "id-a"}, {node: "b", id: "id-b"}}
+			var nodes []schema.Node
+			for _, name := range []string{"a", "b"} {
+				nodes = append(nodes, schema.Node{Name: name, Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}})
+			}
+			var said []string
+			if err := m.ProvisionOpenPLCNodes(t.Context(), nodes, src, 2*time.Second, time.Millisecond, func(msg string) { said = append(said, msg) }); err != nil {
+				t.Fatalf("ProvisionOpenPLCNodes = %v, want node a left out", err)
+			}
+			if !slices.Contains(said, `openplc node "b" running`) || slices.Contains(said, `openplc node "a" running`) || !slices.Contains(stubs["id-b"].calls, "start-plc") {
+				t.Errorf("reported %q, node b was asked %v; want b alone running", said, stubs["id-b"].calls)
+			}
+		})
+	}
+}
+
+// serveOpenPLC serves handler as the REST API of a runtime at ip.
+func serveOpenPLC(t *testing.T, ip string, handler http.HandlerFunc) {
+	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort(ip, openplcAPIPort))
+	if err != nil {
+		t.Skipf("no loopback address %s on port %s: %v", ip, openplcAPIPort, err)
+	}
+	srv := httptest.NewUnstartedServer(handler)
+	_ = srv.Listener.Close()
+	srv.Listener = ln
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
 }

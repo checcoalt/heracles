@@ -46,12 +46,11 @@ func TestClientRefusesBeforeTouchingTheKernel(t *testing.T) {
 		"unplugged conditioned": {
 			func() error { return c.CreateUnplugged(ctx, conditionedLink.A) }, "nothing to condition",
 		},
-		"macvlan invalid spec":   {func() error { return c.Macvlan(ctx, MacvlanSpec{}) }, "create macvlan"},
-		"move in invalid spec":   {func() error { return c.MoveToNetns(ctx, MoveSpec{}) }, "into netns"},
-		"move out invalid spec":  {func() error { return c.MoveToHost(ctx, MoveSpec{}) }, "to the host"},
-		"bridge invalid spec":    {func() error { return c.Bridge(ctx, BridgeSpec{}) }, "create bridge"},
-		"remove invalid ref":     {func() error { return c.RemoveInNetns(ctx, IfaceRef{}) }, "remove"},
-		"isolate invalid subnet": {func() error { return c.IsolateBridgePorts(ctx, "10.0.0.0") }, "parse subnet"},
+		"macvlan invalid spec":  {func() error { return c.Macvlan(ctx, MacvlanSpec{}) }, "create macvlan"},
+		"move in invalid spec":  {func() error { return c.MoveToNetns(ctx, MoveSpec{}) }, "into netns"},
+		"move out invalid spec": {func() error { return c.MoveToHost(ctx, MoveSpec{}) }, "to the host"},
+		"bridge invalid spec":   {func() error { return c.Bridge(ctx, BridgeSpec{}) }, "create bridge"},
+		"remove invalid ref":    {func() error { return c.RemoveInNetns(ctx, IfaceRef{}) }, "remove"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

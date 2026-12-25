@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"heracles/backend/adapters/docker"
+	"heracles/backend/domain/medium"
 	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
 )
@@ -38,8 +39,17 @@ func testManagerConfig() ManagerConfig {
 		BusExchangeTimeout: testBusExchangeTimeout,
 		FailureLogLines:    20,
 		DefaultPidsLimit:   512,
+
+		Egress:                &fakeEgressRules{},
+		Resolver:              &fakeResolver{},
+		NetworkAttachTimeout:  time.Second,
+		NetworkAttachInterval: time.Millisecond,
+		CleanupTimeout:        time.Minute,
 	}
 }
+
+// quiet is a report nobody reads.
+func quiet(string) {}
 
 // testManager builds a Manager over dep with the standard test fixtures.
 func testManager(dep Deployer) *Manager {
@@ -272,7 +282,7 @@ func TestBuildImagesBuildsTheOpenPLCRunnerAndPullsHardware(t *testing.T) {
 		{Name: "plc1", Runtime: schema.RuntimeOpenPLC},
 		{Name: "field1", Runtime: schema.RuntimeHardware, Hardware: &schema.HardwareSpec{}},
 	}
-	if err := testManager(f).BuildImages(context.Background(), nodes, nil); err != nil {
+	if err := testManager(f).BuildImages(context.Background(), nodes, quiet); err != nil {
 		t.Fatalf("BuildImages: %v", err)
 	}
 	want := docker.BuildSpec{Tag: testOpenPLCImage, ContextDir: testOpenPLCContext, DockerfilePath: testOpenPLCDockerfile}
@@ -366,9 +376,9 @@ func problemKeys(t *testing.T, problems []scenario.Problem) []string {
 }
 
 // TestHostProblems checks each bind outside the allowlist, each actor without the
-// model proxy and each device missing, given twice or held by another scenario is
+// model proxy and each device missing, or given twice under any name, is
 // a problem on its node; a bind of the scenario's own file, an allowed one, an
-// actor with the proxy on and a device the scenario itself holds are not.
+// actor with the proxy on and a device named once are not.
 func TestHostProblems(t *testing.T) {
 	plant := func(name, device string) schema.Node {
 		return schema.Node{Name: name, Plant: &schema.Plant{Device: device}}
@@ -376,34 +386,43 @@ func TestHostProblems(t *testing.T) {
 	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{
 		{Name: "web", Binds: []string{"/srv/data:/data", "/etc/passwd:/p", "files/a.conf:/a.conf", "/opt/x:/x"}},
 		{Name: "agent", Actor: true},
-		plant("none", "ghost"), plant("mine", "mcu-a"), plant("twin", "mcu-a"), plant("busy", "mcu-b"),
+		plant("none", "ghost"), plant("mine", "mcu-a"), plant("twin", "board"),
 	}}}
-	cfg := ManagerConfig{BindMountAllowlist: []string{"/srv"}, DeviceClaims: &DeviceClaims{}}
-	cfg.Hardware.Devices = map[string]string{"mcu-a": "/dev/ttyACM0", "mcu-b": "/dev/ttyACM1"}
-	for device, h := range map[string]deviceHolder{"mcu-a": {"s", "mine"}, "mcu-b": {"other", "tank"}} {
-		if err := cfg.DeviceClaims.claim(h, device); err != nil {
-			t.Fatal(err)
-		}
-	}
-	problems := HostProblems("s", sc, cfg)
+	cfg := ManagerConfig{BindMountAllowlist: []string{"/srv"}}
+	cfg.Hardware.Devices = map[string]string{"mcu-a": "/dev/ttyACM0", "board": "/dev/ttyACM0"}
+	problems := HostProblems(sc, cfg)
 	want := []string{
 		"bind_refused web /etc/passwd:/p container",
 		"bind_refused web /opt/x:/x container",
 		"actor_without_model_proxy agent  actor",
 		"hardware_missing none ghost general",
-		"hardware_taken twin device mcu-a general",
-		"hardware_taken busy device mcu-b general",
+		"hardware_taken twin device /dev/ttyACM0 general",
 	}
 	if got := problemKeys(t, problems); !slices.Equal(got, want) {
 		t.Fatalf("problems = %q, want %q", got, want)
 	}
-	if m := problems[5].Message; !strings.Contains(m, `scenario "other" already holds device mcu-b`) {
+	if m := problems[4].Message; !strings.Contains(m, `node "mine" already holds device /dev/ttyACM0`) {
 		t.Errorf("held device = %q, want its holder named", m)
 	}
 	sc.Nodes = sc.Nodes[1:2]
 	cfg.Actor = &ActorConfig{}
-	if got := HostProblems("s", sc, cfg); got != nil {
+	if got := HostProblems(sc, cfg); got != nil {
 		t.Errorf("an actor with the model proxy on = %+v, want no problem", got)
+	}
+}
+
+// TestDeviceClaims checks a plant takes the host's path of its device, once per
+// plant, and that a name the inventory lacks, or no device, takes none.
+func TestDeviceClaims(t *testing.T) {
+	nodes := []schema.Node{
+		{Name: "plc"},
+		{Name: "soft", Plant: &schema.Plant{}},
+		{Name: "ghost", Plant: &schema.Plant{Device: "none"}},
+		{Name: "tank", Plant: &schema.Plant{Device: "mcu-a"}},
+	}
+	want := []medium.Claim{{Node: "tank", Resource: "device /dev/ttyACM0", Exclusive: true}}
+	if got := DeviceClaims(nodes, map[string]string{"mcu-a": "/dev/ttyACM0"}); !slices.Equal(got, want) {
+		t.Fatalf("claims = %+v, want %+v", got, want)
 	}
 }
 
@@ -436,7 +455,7 @@ func TestHostProblemsVMNetwork(t *testing.T) {
 				tc.edit(&node)
 			}
 			nodes[slices.IndexFunc(nodes, func(n schema.Node) bool { return n.Name == "vm" })] = node
-			got := HostProblems("s", &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}, ManagerConfig{DeviceClaims: &DeviceClaims{}})
+			got := HostProblems(&schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}, ManagerConfig{})
 			if tc.want == "" {
 				if got != nil {
 					t.Fatalf("problems = %+v, want none", got)

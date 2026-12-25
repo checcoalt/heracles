@@ -1,7 +1,6 @@
 package api
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,7 +34,7 @@ import (
 // fakeControl is a programmable orchestration.Control for handler tests: each
 // method delegates to a function field, defaulting to a benign empty result.
 type fakeControl struct {
-	// gotExpected is the expected revision the last Build or Deploy received.
+	// gotExpected is the expected revision the last Deploy received.
 	gotExpected string
 	// gotRecord is whether the last Deploy was asked to record its run.
 	gotRecord bool
@@ -67,7 +66,7 @@ type fakeControl struct {
 	listDockerFn    func(context.Context) (orchestration.DockerInventory, error)
 	pruneFn         func(context.Context, orchestration.DockerResourceKind) (orchestration.PruneResult, error)
 	removeDockerFn  func(context.Context, orchestration.DockerResourceKind, string) error
-	downloadLogFn   func(context.Context, string) (io.ReadCloser, error)
+	downloadLogFn   func(context.Context, string) ([]events.Event, error)
 	// listRunsFn, listFilesFn, downloadFileFn and deleteRunsFn script the
 	// observer-run methods.
 	listRunsFn     func(context.Context, string, string) ([]orchestration.ObservedRun, error)
@@ -85,8 +84,7 @@ func (f *fakeControl) List(ctx context.Context) ([]session.Summary, error) {
 	return nil, nil
 }
 
-func (f *fakeControl) Build(ctx context.Context, id, expected string) (orchestration.Progress, error) {
-	f.gotExpected = expected
+func (f *fakeControl) Build(ctx context.Context, id string) (orchestration.Progress, error) {
 	if f.buildFn != nil {
 		return f.progress(f.buildFn(ctx, id))
 	}
@@ -243,11 +241,11 @@ func (f *fakeControl) RemoveDockerResource(ctx context.Context, kind orchestrati
 	return nil
 }
 
-func (f *fakeControl) DownloadDeployLog(ctx context.Context, id string) (io.ReadCloser, error) {
+func (f *fakeControl) DownloadDeployLog(ctx context.Context, id string) ([]events.Event, error) {
 	if f.downloadLogFn != nil {
 		return f.downloadLogFn(ctx, id)
 	}
-	return io.NopCloser(strings.NewReader("")), nil
+	return nil, nil
 }
 
 // ListObservedRuns runs listRunsFn, or lists nothing.
@@ -592,11 +590,11 @@ func TestListOverWire(t *testing.T) {
 				Name: "Alpha", Description: "The alpha scenario.", Icon: "Gauge",
 				NodeTypes:        []session.NodeTypeCount{{Type: "plant", Category: "field", Count: 2}},
 				GitHubRepository: vcs.RemoteRepository{ID: 7, Owner: "org", Name: "plant"},
-				Phase:            "running",
+				Phase:            session.PhaseRunning,
 				UpdatedAt:        time.Unix(1700000000, 5).UTC(),
 			},
-			{ID: "bravo", Phase: "stopped"},
-			{ID: "charlie", Phase: "failed", Failure: "deploy node \"plc\": image boom"},
+			{ID: "bravo", Phase: session.PhaseStopped},
+			{ID: "charlie", Phase: session.PhaseFailed, Failure: "deploy node \"plc\": image boom"},
 		}, nil
 	}}
 	client := newTestClient(t, ctrl)
@@ -610,8 +608,8 @@ func TestListOverWire(t *testing.T) {
 		t.Fatalf("got %d summaries, want 3", len(got))
 	}
 	// The reason travels with the failed phase, and with no other
-	if got[2].GetPhase() != "failed" || got[2].GetFailure() != "deploy node \"plc\": image boom" || got[0].GetFailure() != "" {
-		t.Errorf("charlie phase = %q, failure = %q; alpha failure = %q", got[2].GetPhase(), got[2].GetFailure(), got[0].GetFailure())
+	if got[2].GetPhase() != heraclesv1.Phase_PHASE_FAILED || got[2].GetFailure() != "deploy node \"plc\": image boom" || got[0].GetFailure() != "" {
+		t.Errorf("charlie phase = %v, failure = %q; alpha failure = %q", got[2].GetPhase(), got[2].GetFailure(), got[0].GetFailure())
 	}
 	if got[0].GetId() != "alpha" {
 		t.Errorf("alpha summary = %+v", got[0])
@@ -620,12 +618,12 @@ func TestListOverWire(t *testing.T) {
 		got[0].GetIcon() != "Gauge" {
 		t.Errorf("alpha summary metadata = %+v", got[0])
 	}
-	if got[0].GetPhase() != "running" || !got[0].GetUpdatedAt().AsTime().Equal(time.Unix(1700000000, 5)) {
-		t.Errorf("alpha phase = %q, updated_at = %v", got[0].GetPhase(), got[0].GetUpdatedAt())
+	if got[0].GetPhase() != heraclesv1.Phase_PHASE_RUNNING || !got[0].GetUpdatedAt().AsTime().Equal(time.Unix(1700000000, 5)) {
+		t.Errorf("alpha phase = %v, updated_at = %v", got[0].GetPhase(), got[0].GetUpdatedAt())
 	}
 	// An unknown time stays unset on the wire, never the epoch
-	if got[1].GetPhase() != "stopped" || got[1].GetUpdatedAt() != nil {
-		t.Errorf("bravo phase = %q, updated_at = %v", got[1].GetPhase(), got[1].GetUpdatedAt())
+	if got[1].GetPhase() != heraclesv1.Phase_PHASE_STOPPED || got[1].GetUpdatedAt() != nil {
+		t.Errorf("bravo phase = %v, updated_at = %v", got[1].GetPhase(), got[1].GetUpdatedAt())
 	}
 	nt := got[0].GetNodeTypes()
 	if len(nt) != 1 || nt[0].GetType() != "plant" || nt[0].GetCategory() != "field" || nt[0].GetCount() != 2 {
@@ -644,57 +642,42 @@ func TestListOverWire(t *testing.T) {
 }
 
 func TestStatusOverWire(t *testing.T) {
-	ctrl := &fakeControl{statusFn: func(_ context.Context, id string) (session.Status, error) {
+	ctrl := &fakeControl{statusFn: func(context.Context, string) (session.Status, error) {
 		return session.Status{
-			ScenarioID: id,
-			Phase:      "running",
-			Nodes:      []session.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "running", Health: "unhealthy", ExitCode: 0, IP: "172.20.0.5"}},
-			Links: []session.LinkStatus{{
-				A: "plc", B: "hmi",
-			}},
+			Phase: session.PhaseFailed, Failure: "image not found", RunID: "r1",
+			Nodes: []session.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "exited", Health: "unhealthy", ExitCode: 3, IP: "172.20.0.5"}},
 		}, nil
 	}}
-	client := newTestClient(t, ctrl)
-
-	resp, err := client.Status(context.Background(), connect.NewRequest(&heraclesv1.StatusRequest{ScenarioId: "demo"}))
+	resp, err := newTestClient(t, ctrl).Status(context.Background(), connect.NewRequest(&heraclesv1.StatusRequest{ScenarioId: "demo"}))
 	if err != nil {
 		t.Fatalf("Status() = %v", err)
 	}
-	msg := resp.Msg
-	if msg.GetScenarioId() != "demo" || msg.GetPhase() != "running" {
-		t.Errorf("status header = %q/%q", msg.GetScenarioId(), msg.GetPhase())
+	want := &heraclesv1.StatusResponse{
+		Phase: heraclesv1.Phase_PHASE_FAILED, Failure: "image not found", RunId: "r1",
+		Nodes: []*heraclesv1.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "exited", Health: "unhealthy", ExitCode: 3, Ip: "172.20.0.5"}},
 	}
-	if n := msg.GetNodes(); len(n) != 1 || n[0].GetImage() != "openplc:latest" ||
-		n[0].GetState() != "running" || n[0].GetHealth() != "unhealthy" || n[0].GetIp() != "172.20.0.5" {
-		t.Errorf("nodes = %+v", n)
-	}
-	l := msg.GetLinks()
-	if len(l) != 1 || l[0].GetA() != "plc" || l[0].GetB() != "hmi" {
-		t.Errorf("links = %+v", l)
+	if !proto.Equal(resp.Msg, want) {
+		t.Errorf("status = %v, want %v", resp.Msg, want)
 	}
 }
 
-// TestStatusOfNotRunningScenario checks a scenario that is not running
-// reaches the client with an empty phase and why its last deploy failed.
-func TestStatusOfNotRunningScenario(t *testing.T) {
-	ctrl := &fakeControl{statusFn: func(_ context.Context, id string) (session.Status, error) {
-		return session.Status{ScenarioID: id, Failure: "image not found"}, nil
-	}}
-	client := newTestClient(t, ctrl)
-
-	resp, err := client.Status(context.Background(), connect.NewRequest(&heraclesv1.StatusRequest{ScenarioId: "demo"}))
-	if err != nil {
-		t.Fatalf("Status() = %v", err)
+// TestEveryPhaseHasItsWireValue checks no phase reaches the wire unspecified, and
+// that the wire's words are the session's own.
+func TestEveryPhaseHasItsWireValue(t *testing.T) {
+	for p := session.PhaseStarting; p <= session.PhaseFailed; p++ {
+		if got, want := phases[p].String(), "PHASE_"+strings.ToUpper(p.String()); got != want {
+			t.Errorf("phase %v is %s on the wire, want %s", p, got, want)
+		}
 	}
-	if resp.Msg.GetScenarioId() != "demo" || resp.Msg.GetPhase() != "" || resp.Msg.GetFailure() != "image not found" {
-		t.Errorf("status = %+v, want demo, no phase, the failure", resp.Msg)
+	if len(phases) != len(heraclesv1.Phase_name)-1 {
+		t.Errorf("%d phases for the wire's %d values", len(phases), len(heraclesv1.Phase_name)-1)
 	}
 }
 
 func TestDeployStreamsEvents(t *testing.T) {
 	ch := make(chan events.Event, 2)
-	ch <- events.Event{Kind: events.EventInfo, Scenario: "demo", Message: "starting", Time: time.Now()}
-	ch <- events.Event{Kind: events.EventError, Scenario: "demo", Message: "boom", Time: time.Now()}
+	ch <- events.Event{Level: slog.LevelInfo, Message: "starting", Time: time.Now()}
+	ch <- events.Event{Level: slog.LevelError, Message: "boom", Time: time.Now()}
 	close(ch)
 	ctrl := &fakeControl{deployFn: func(context.Context, string) (<-chan events.Event, error) {
 		return ch, nil
@@ -715,18 +698,18 @@ func TestDeployStreamsEvents(t *testing.T) {
 	if len(msgs) != 2 {
 		t.Fatalf("got %d events, want 2", len(msgs))
 	}
-	if msgs[0].GetMessage() != "starting" || msgs[0].GetKind() != heraclesv1.EventKind_EVENT_KIND_INFO {
+	if msgs[0].GetMessage() != "starting" || msgs[0].GetLevel() != heraclesv1.EventLevel_EVENT_LEVEL_INFO {
 		t.Errorf("event 0 = %+v", msgs[0])
 	}
-	if msgs[1].GetKind() != heraclesv1.EventKind_EVENT_KIND_ERROR {
-		t.Errorf("event 1 kind = %v", msgs[1].GetKind())
+	if msgs[1].GetLevel() != heraclesv1.EventLevel_EVENT_LEVEL_ERROR {
+		t.Errorf("event 1 level = %v", msgs[1].GetLevel())
 	}
 }
 
 func TestBuildStreamsEvents(t *testing.T) {
 	ch := make(chan events.Event, 2)
-	ch <- events.Event{Kind: events.EventInfo, Scenario: "demo", Message: "building heracles/node-runner:test", Time: time.Now()}
-	ch <- events.Event{Kind: events.EventInfo, Scenario: "demo", Message: "build complete", Time: time.Now()}
+	ch <- events.Event{Level: slog.LevelInfo, Message: "building heracles/node-runner:test", Time: time.Now()}
+	ch <- events.Event{Level: slog.LevelInfo, Message: "build complete", Time: time.Now()}
 	close(ch)
 	var gotID string
 	ctrl := &fakeControl{buildFn: func(_ context.Context, id string) (<-chan events.Event, error) {
@@ -1153,7 +1136,7 @@ func TestErrorCodesOverWire(t *testing.T) {
 
 func TestDestroyStreamsEvents(t *testing.T) {
 	ch := make(chan events.Event, 1)
-	ch <- events.Event{Kind: events.EventInfo, Scenario: "demo", Message: "stopping", Time: time.Now()}
+	ch <- events.Event{Level: slog.LevelInfo, Message: "stopping", Time: time.Now()}
 	close(ch)
 	ctrl := &fakeControl{destroyFn: func(context.Context, string) (<-chan events.Event, error) {
 		return ch, nil
@@ -1176,7 +1159,7 @@ func TestDestroyStreamsEvents(t *testing.T) {
 
 func TestEventsStreamsEvents(t *testing.T) {
 	ch := make(chan events.Event, 1)
-	ch <- events.Event{Kind: events.EventWarning, Scenario: "demo", Message: "tick", Time: time.Now()}
+	ch <- events.Event{Level: slog.LevelWarn, Message: "tick", Time: time.Now()}
 	close(ch)
 	ctrl := &fakeControl{eventsFn: func(context.Context, string) (<-chan events.Event, error) {
 		return ch, nil
@@ -1192,7 +1175,7 @@ func TestEventsStreamsEvents(t *testing.T) {
 	if err := stream.Err(); err != nil {
 		t.Fatalf("stream error: %v", err)
 	}
-	if len(msgs) != 1 || msgs[0].GetKind() != heraclesv1.EventKind_EVENT_KIND_WARNING {
+	if len(msgs) != 1 || msgs[0].GetLevel() != heraclesv1.EventLevel_EVENT_LEVEL_WARN {
 		t.Fatalf("Events = %+v, want one warning", msgs)
 	}
 }
@@ -1428,66 +1411,25 @@ func (r *blockingReader) Read(p []byte) (int, error) {
 	return 0, io.EOF
 }
 
-// T1: pure translation.
-
-func TestToProtoEventKind(t *testing.T) {
-	cases := map[events.EventKind]heraclesv1.EventKind{
-		events.EventInfo:     heraclesv1.EventKind_EVENT_KIND_INFO,
-		events.EventWarning:  heraclesv1.EventKind_EVENT_KIND_WARNING,
-		events.EventError:    heraclesv1.EventKind_EVENT_KIND_ERROR,
-		events.EventKind(99): heraclesv1.EventKind_EVENT_KIND_UNSPECIFIED,
-	}
-	for in, want := range cases {
-		if got := toProtoEventKind(in); got != want {
-			t.Errorf("toProtoEventKind(%v) = %v, want %v", in, got, want)
+// TestToProtoEvent checks an event's fields reach the wire, its level as the
+// severity it falls in.
+func TestToProtoEvent(t *testing.T) {
+	at := time.Unix(1700000000, 5).UTC()
+	for level, want := range map[slog.Level]heraclesv1.EventLevel{
+		slog.LevelInfo:      heraclesv1.EventLevel_EVENT_LEVEL_INFO,
+		slog.LevelInfo + 2:  heraclesv1.EventLevel_EVENT_LEVEL_INFO,
+		slog.LevelWarn:      heraclesv1.EventLevel_EVENT_LEVEL_WARN,
+		slog.LevelError:     heraclesv1.EventLevel_EVENT_LEVEL_ERROR,
+		slog.LevelError + 4: heraclesv1.EventLevel_EVENT_LEVEL_ERROR,
+	} {
+		got := toProtoEvent(events.Event{Time: at, Level: level, Component: "deployment", Message: "build failed", Attrs: []events.Attr{{Key: "error", Value: "boom"}}})
+		event := &heraclesv1.Event{
+			Time: timestamppb.New(at), Level: want, Component: "deployment", Message: "build failed",
+			Attrs: []*heraclesv1.EventAttr{{Key: "error", Value: "boom"}},
 		}
-	}
-}
-
-// TestToProtoEventCarriesTheStructure checks an event reaches the wire with
-// its level, component and attributes as fields, in order, and its message
-// bare: the attributes are never appended to it.
-func TestToProtoEventCarriesTheStructure(t *testing.T) {
-	at := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
-	attrs := []events.Attr{{Key: "node", Value: "plc1"}, {Key: "error", Value: "exit status 1"}}
-	got := toProtoEvent(events.Event{
-		Kind: events.EventError, Scenario: "s1", Message: "build failed", Time: at,
-		Level: "ERROR", Component: "deployment", Attrs: attrs,
-	})
-	want := &heraclesv1.Event{
-		Kind: heraclesv1.EventKind_EVENT_KIND_ERROR, Scenario: "s1", Message: "build failed", Time: timestamppb.New(at),
-		Level: heraclesv1.EventLevel_EVENT_LEVEL_ERROR, Component: "deployment",
-		Attrs: []*heraclesv1.EventAttr{{Key: "node", Value: "plc1"}, {Key: "error", Value: "exit status 1"}},
-	}
-	if !proto.Equal(got, want) {
-		t.Fatalf("toProtoEvent = %v, want %v", got, want)
-	}
-}
-
-// TestToProtoEventLevel checks every level name an event carries maps to
-// its wire level, a level between two names to the lower one, and an
-// event no log record produced to the unspecified level.
-func TestToProtoEventLevel(t *testing.T) {
-	cases := []struct {
-		level string
-		want  heraclesv1.EventLevel
-	}{
-		{"TRACE", heraclesv1.EventLevel_EVENT_LEVEL_TRACE},
-		{"DEBUG", heraclesv1.EventLevel_EVENT_LEVEL_DEBUG},
-		{"INFO", heraclesv1.EventLevel_EVENT_LEVEL_INFO},
-		{"WARN", heraclesv1.EventLevel_EVENT_LEVEL_WARN},
-		{"ERROR", heraclesv1.EventLevel_EVENT_LEVEL_ERROR},
-		{"INFO+2", heraclesv1.EventLevel_EVENT_LEVEL_INFO},
-		{"ERROR+4", heraclesv1.EventLevel_EVENT_LEVEL_ERROR},
-		{"", heraclesv1.EventLevel_EVENT_LEVEL_UNSPECIFIED},
-		{"NOTICE", heraclesv1.EventLevel_EVENT_LEVEL_UNSPECIFIED},
-	}
-	for _, tc := range cases {
-		t.Run(cmp.Or(tc.level, "none"), func(t *testing.T) {
-			if got := toProtoEvent(events.Event{Level: tc.level}).GetLevel(); got != tc.want {
-				t.Errorf("level %q = %v, want %v", tc.level, got, tc.want)
-			}
-		})
+		if !proto.Equal(got, event) {
+			t.Errorf("event at %v = %v, want %v", level, got, event)
+		}
 	}
 }
 
@@ -1516,32 +1458,32 @@ func TestControlErrorMapping(t *testing.T) {
 	}
 }
 
-func TestDownloadDeployLogStreamsChunks(t *testing.T) {
+// TestDownloadDeployLogStreamsEvents checks the deploy log reaches the client as the
+// events it holds, in order.
+func TestDownloadDeployLogStreamsEvents(t *testing.T) {
 	var gotID string
-	ctrl := &fakeControl{downloadLogFn: func(_ context.Context, id string) (io.ReadCloser, error) {
+	ctrl := &fakeControl{downloadLogFn: func(_ context.Context, id string) ([]events.Event, error) {
 		gotID = id
-		return io.NopCloser(strings.NewReader("deploy log lines")), nil
+		return []events.Event{{Message: "running"}, {Message: "stopped", Level: slog.LevelError}}, nil
 	}}
-	client := newTestClient(t, ctrl)
-
-	stream, err := client.DownloadDeployLog(context.Background(), connect.NewRequest(&heraclesv1.DownloadDeployLogRequest{ScenarioId: "demo"}))
+	stream, err := newTestClient(t, ctrl).DownloadDeployLog(context.Background(), connect.NewRequest(&heraclesv1.DownloadDeployLogRequest{ScenarioId: "demo"}))
 	if err != nil {
 		t.Fatalf("DownloadDeployLog() = %v", err)
 	}
-	var got []byte
+	var got []string
 	for stream.Receive() {
-		got = append(got, stream.Msg().GetChunk()...)
+		got = append(got, stream.Msg().GetMessage()+" "+stream.Msg().GetLevel().String())
 	}
 	if err := stream.Err(); err != nil {
 		t.Fatalf("stream error: %v", err)
 	}
-	if string(got) != "deploy log lines" || gotID != "demo" {
-		t.Fatalf("downloaded %q for %q, want the log of demo", got, gotID)
+	if want := []string{"running EVENT_LEVEL_INFO", "stopped EVENT_LEVEL_ERROR"}; !slices.Equal(got, want) || gotID != "demo" {
+		t.Fatalf("log of %q = %q, want %q", gotID, got, want)
 	}
 }
 
 func TestDownloadDeployLogMissingIsNotFound(t *testing.T) {
-	ctrl := &fakeControl{downloadLogFn: func(context.Context, string) (io.ReadCloser, error) {
+	ctrl := &fakeControl{downloadLogFn: func(context.Context, string) ([]events.Event, error) {
 		return nil, orchestration.ErrDeployLogNotFound
 	}}
 	client := newTestClient(t, ctrl)

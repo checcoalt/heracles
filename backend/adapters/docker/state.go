@@ -32,6 +32,11 @@ type ContainerState struct {
 	ExitCode int
 	// IP is the container's address on its first network, or "" when it has none.
 	IP string
+	// Image is the reference the container was created from.
+	Image string
+	// Netns is the host path of the container's network namespace
+	// (/proc/<pid>/ns/net), or "" when it has no running process, frozen or not.
+	Netns string
 }
 
 // stopSeconds converts a stop grace period into the daemon's whole-second

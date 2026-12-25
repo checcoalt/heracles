@@ -2,6 +2,7 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { REOPEN_MS } from './follow';
+import { Phase } from './generated/heracles/v1/control_pb';
 import { GetScenarioResponseSchema } from './generated/heracles/v1/management_pb';
 import { TopologySchema } from './generated/heracles/v1/topology_pb';
 
@@ -16,7 +17,7 @@ const backend = vi.hoisted(() => ({
 vi.mock('./client', async (real) => ({
   ...(await real<typeof import('./client')>()),
   managementClient: backend,
-  controlClient: { status: () => Promise.resolve({ phase: '', failure: '', nodes: [] }) },
+  controlClient: { status: () => Promise.resolve({ phase: Phase.STOPPED, failure: '', nodes: [] }) },
 }));
 
 const { openScenario } = await import('./topology');

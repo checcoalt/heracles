@@ -1,50 +1,75 @@
 package session
 
 import (
-	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"heracles/backend/adapters/docker"
-	"heracles/backend/domain/medium/signalloop"
 	"heracles/backend/schema"
+
+	cerrdefs "github.com/containerd/errdefs"
 )
 
-// TestStatus checks a status carries the declared nodes and links and the
-// phase, then, once deployed, each container's state, a node whose
-// container is missing or cannot be inspected being gone.
+// statusOf is s's status, which must be readable.
+func statusOf(t *testing.T, s *Session) Status {
+	t.Helper()
+	st, err := s.Status(t.Context())
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	return st
+}
+
+// TestStatus checks a status carries the phase, the run and the declared nodes,
+// then, once deployed, what each container is, a node whose container is missing
+// being gone and one that cannot be inspected an error.
 func TestStatus(t *testing.T) {
 	t.Run("before the deploy", func(t *testing.T) {
-		sc := linkedScenario()
-		s := newTestSession(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
-		want := Status{ScenarioID: "demo", Phase: "starting",
-			Nodes: []NodeStatus{{Name: "plc1", Image: "img"}, {Name: "sim1", Image: "img"}},
-			Links: []LinkStatus{{A: "plc1", B: "sim1"}}}
-		if got := s.Status(t.Context()); !reflect.DeepEqual(got, want) {
+		s := newTestSession(linkedScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{})
+		want := Status{Phase: PhaseStarting, Nodes: []NodeStatus{{Name: "plc1"}, {Name: "sim1"}}}
+		if got := statusOf(t, s); !reflect.DeepEqual(got, want) {
 			t.Fatalf("Status = %+v, want %+v", got, want)
 		}
 	})
 	t.Run("deployed", func(t *testing.T) {
-		s, _ := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
-		st := s.Status(t.Context())
-		if st.Phase != "running" || st.Nodes[0].State != string(docker.StatusRunning) || st.Nodes[0].IP != "172.30.0.2" {
-			t.Fatalf("Status = %+v, want running nodes with their address", st)
+		s, mgr := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
+		s.run = openTestRun(t, t.TempDir())
+		id, _ := mgr.ContainerID("plc1")
+		want := NodeStatus{Name: "plc1", Image: "image of " + id, State: string(docker.StatusRunning), IP: "172.30.0.2"}
+		if st := statusOf(t, s); st.Phase != PhaseRunning || st.RunID != s.run.ID || st.Nodes[0] != want {
+			t.Fatalf("Status = %+v, want running in its run, with %+v", st, want)
+		}
+	})
+	t.Run("container removed", func(t *testing.T) {
+		dep := &recordingDeployer{}
+		s, _ := deployedSession(t, dep, &recordingLinker{})
+		dep.inspectErr = cerrdefs.ErrNotFound
+		if st := statusOf(t, s); st.Nodes[0].State != "gone" || st.Nodes[1].State != "gone" {
+			t.Fatalf("Status nodes = %+v, want gone", st.Nodes)
 		}
 	})
 	t.Run("container not inspectable", func(t *testing.T) {
 		dep := &recordingDeployer{}
 		s, _ := deployedSession(t, dep, &recordingLinker{})
-		dep.inspectErr = errors.New("no such container")
-		if st := s.Status(t.Context()); st.Nodes[0].State != "gone" || st.Nodes[1].State != "gone" {
-			t.Fatalf("Status nodes = %+v, want gone", st.Nodes)
+		dep.inspectErr = errors.New("the daemon does not answer")
+		if _, err := s.Status(t.Context()); !errors.Is(err, dep.inspectErr) {
+			t.Fatalf("Status = %v, want the daemon's failure", err)
 		}
 	})
 	t.Run("node without a container", func(t *testing.T) {
 		s, _ := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
-		s.sc = &schema.Scenario{Topology: schema.Topology{Nodes: append(s.sc.Nodes, schema.Node{Name: "late"})}}
-		if st := s.Status(t.Context()); st.Nodes[2].State != "gone" {
+		s.cfg.Scenario = &schema.Scenario{Topology: schema.Topology{Nodes: append(s.cfg.Scenario.Nodes, schema.Node{Name: "late"})}}
+		if st := statusOf(t, s); st.Nodes[2].State != "gone" {
 			t.Fatalf("Status of a node without a container = %+v, want gone", st.Nodes[2])
+		}
+	})
+	t.Run("failed", func(t *testing.T) {
+		s := newTestSession(exitScenario(), t.TempDir(), &recordingDeployer{deployErr: errors.New("deploy boom")}, &recordingLinker{})
+		_ = runToEnd(t.Context(), s)
+		if st := statusOf(t, s); st.Phase != PhaseFailed || !strings.Contains(st.Failure, "deploy boom") {
+			t.Fatalf("Status = %+v, want failed with the reason", st)
 		}
 	})
 }
@@ -69,9 +94,12 @@ func TestMetrics(t *testing.T) {
 }
 
 // TestSignalDiagnostics checks a declared signal is read from the signal
-// bus and an unknown one is ErrSignalNotFound.
+// bus once the nodes are deployed, and an unknown one is ErrSignalNotFound.
 func TestSignalDiagnostics(t *testing.T) {
-	s := &Session{id: "demo", sigMgr: signalloop.Build(oneSignalScenario(), "", 1)}
+	if _, err := newTestSession(oneSignalScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{}).SignalDiagnostics("s"); !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("SignalDiagnostics before the deploy = %v, want ErrNotRunning", err)
+	}
+	s, _ := runningSession(t, oneSignalScenario(), &recordingDeployer{}, &recordingLinker{})
 	if got, err := s.SignalDiagnostics("s"); err != nil || got != (SignalDiagnostics{}) {
 		t.Fatalf("SignalDiagnostics(s) = %+v, %v; want its initial value", got, err)
 	}
@@ -127,7 +155,7 @@ func TestStatusOfAStoppedSession(t *testing.T) {
 	if err := stop(); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if st := s.Status(context.Background()); st.Phase != "stopped" {
-		t.Fatalf("Status phase = %q, want stopped", st.Phase)
+	if st := statusOf(t, s); st.Phase != PhaseStopped {
+		t.Fatalf("Status phase = %v, want stopped", st.Phase)
 	}
 }

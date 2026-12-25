@@ -174,7 +174,7 @@ var ErrHalfApplied = errors.New("the source replacement is half applied")
 // stores; the new state token is journaled so a replay installs the same.
 func (r *Repository) BeginSourceReplacement(ctx context.Context, id string, target Binding, refs []vcs.RefMove, stores vcs.StoreOpener) (*SourceReplacement, error) {
 	logging.Trace(ctx, nil, "begin source replacement", "scenario_id", id, "branch", target.SelectedBranch(), "ref_moves", len(refs))
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return nil, err
 	}

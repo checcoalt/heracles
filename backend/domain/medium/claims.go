@@ -19,8 +19,8 @@ type Conflict struct {
 	Holder string
 }
 
-// Claims is the process-wide record of the host resources each scenario holds:
-// the simulated radios, real ports and real radios. It does not coordinate
+// Claims is the process-wide record of the host resources each scenario holds: the
+// simulated radios, real ports and radios, devices and published ports. It does not coordinate
 // separate processes. The zero value is ready and safe for concurrent use.
 type Claims struct {
 	mu   sync.Mutex
@@ -48,6 +48,18 @@ func (c *Claims) Conflicts(scenario string, claims []Claim) []Conflict {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.conflicts(scenario, claims)
+}
+
+// Held reports whether any scenario holds resource.
+func (c *Claims) Held(resource string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, held := range c.held {
+		if slices.ContainsFunc(held, func(h Claim) bool { return h.Resource == resource }) {
+			return true
+		}
+	}
+	return false
 }
 
 // conflicts is Conflicts with c.mu held.

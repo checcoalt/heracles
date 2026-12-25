@@ -2,8 +2,11 @@ package dot11
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -85,6 +88,48 @@ func TestClientFailureLeavesNothing(t *testing.T) {
 			entries, err := os.ReadDir(dir)
 			if err != nil || len(entries) != 0 {
 				t.Fatalf("work dir = %v, %v; want empty", entries, err)
+			}
+		})
+	}
+}
+
+// TestLoadUndoesWhatItBegan checks a modprobe that fails or is cut short is followed by
+// the module's removal, which the caller's cancellation does not stop, and that the
+// error is the cancellation's when that is why.
+func TestLoadUndoesWhatItBegan(t *testing.T) {
+	for name, script := range map[string]string{
+		"fails":     `[ "$1" = -r ] || exit 1`,
+		"no module": `exit 1`,
+		"cut short": `[ "$1" = -r ] || { echo loading >"$0.loading"; exec sleep 10; }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			modprobe := filepath.Join(dir, "modprobe")
+			//nolint:gosec // the test runs it
+			if err := os.WriteFile(modprobe, []byte("#!/bin/sh\necho \"$@\" >>\"$0.log\"\n"+script+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			go func() {
+				for ctx.Err() == nil {
+					if _, err := os.Stat(modprobe + ".loading"); err == nil {
+						cancel()
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}()
+			err := NewClient(Options{HwsimModule: "no_such_radio"}).Load(ctx, 2)
+			if err == nil || errors.Is(err, context.Canceled) != (name == "cut short") {
+				t.Errorf("Load = %v", err)
+			}
+			if strings.Contains(fmt.Sprint(err), "left loaded") {
+				t.Errorf("Load = %v, of a module that is not in the kernel", err)
+			}
+			log, readErr := os.ReadFile(modprobe + ".log") // #nosec G304 -- the test's own file
+			if want := "no_such_radio radios=2\n-r no_such_radio\n"; readErr != nil || string(log) != want {
+				t.Errorf("modprobe ran with %q, %v; want %q", log, readErr, want)
 			}
 		})
 	}

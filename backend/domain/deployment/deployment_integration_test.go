@@ -48,7 +48,22 @@ func itestConfig(runnerImage, runnerContext, qemuImage, qemuContext, openplcImag
 		Logging:            LoggingConfig{Level: "info", Format: "text", IOSnapshotIntervalMs: 1000},
 		BusExchangeTimeout: testBusExchangeTimeout,
 		FailureLogLines:    20,
+
+		// No host rules: these tests run without the privileges they take
+		Egress:                &fakeEgressRules{},
+		NetworkAttachTimeout:  15 * time.Second,
+		NetworkAttachInterval: 200 * time.Millisecond,
+		CleanupTimeout:        time.Minute,
 	}
+}
+
+// logsOf is the tail of container id's log, or why it cannot be read.
+func logsOf(ctx context.Context, m *Manager, id string) string {
+	logs, err := readLogs(ctx, m.dep, id, m.cfg.FailureLogLines)
+	if err != nil {
+		return err.Error()
+	}
+	return logs
 }
 
 // runnersDir returns runners/, the openplc-runner image's build context,
@@ -148,7 +163,7 @@ func TestDeployControllerOverRunnerImage(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
 	layout := Layout{Mounts: startedSignalBus(t, []schema.Node{node}), SrcDir: srcDir, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -361,7 +376,7 @@ func TestDeployDemoClosedLoopConverges(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
 	layout := Layout{Mounts: mounts, SrcDir: srcDir, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, nodes, nil, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, nodes, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -423,7 +438,7 @@ func TestDeployBuildsRunnerImageWhenMissing(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(image, runnerDir(t), "", "", ""))
 	layout := Layout{Mounts: startedSignalBus(t, []schema.Node{node}), SrcDir: t.TempDir(), SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy (should build the missing image): %v", err)
 	}
 	defer func() {
@@ -486,7 +501,7 @@ func TestDeployPackageVariantBuildsAndRuns(t *testing.T) {
 	}()
 
 	layout := Layout{Mounts: startedSignalBus(t, []schema.Node{node}), SrcDir: srcDir, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy (should build the package variant): %v", err)
 	}
 	defer func() {
@@ -587,7 +602,7 @@ func TestBootVMReachable(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), qemuItestImage, qemuRunnerDir(t), ""))
 	layout := Layout{SpecDir: t.TempDir(), VMDir: filepath.Dir(disk)}
-	if err := mgr.Deploy(ctx, nodes, links, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -596,12 +611,12 @@ func TestBootVMReachable(t *testing.T) {
 		}
 	}()
 
-	netnsByNode, err := mgr.Namespaces(ctx, []string{vmName, peerName})
+	netnsByNode, err := mgr.RunningNamespaces(ctx, []string{vmName, peerName})
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
 	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, GuestBridges(nodes))
-	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+	if err := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); err != nil {
 		t.Fatalf("wire links: %v", err)
 	}
 	defer func() {
@@ -714,7 +729,7 @@ func TestBridgeConnectsTwoPeersThroughSwitch(t *testing.T) {
 
 	layout := Layout{SpecDir: t.TempDir()}
 	nodes := w.addressed([]schema.Node{swNode, peerA, peerB})
-	if err := mgr.Deploy(ctx, nodes, links, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -723,12 +738,12 @@ func TestBridgeConnectsTwoPeersThroughSwitch(t *testing.T) {
 		}
 	}()
 
-	netnsByNode, err := mgr.Namespaces(ctx, []string{swName, peerAName, peerBName})
+	netnsByNode, err := mgr.RunningNamespaces(ctx, []string{swName, peerAName, peerBName})
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
 	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+	if err := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); err != nil {
 		t.Fatalf("wire links: %v", err)
 	}
 	defer func() {
@@ -799,14 +814,14 @@ func TestRedeployAfterCrashSweepsLeftovers(t *testing.T) {
 	}()
 
 	crashed := NewManager(cli, scenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
-	if err := crashed.Deploy(ctx, []schema.Node{node}, nil, nil, layout, nil); err != nil {
+	if err := crashed.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("first Deploy: %v", err)
 	}
 	// The process "crashes" here: the manager and its in-memory ids are lost,
 	// the container stays on the daemon holding its name.
 
 	fresh := NewManager(cli, scenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
-	if err := fresh.Deploy(ctx, []schema.Node{node}, nil, nil, layout, nil); err != nil {
+	if err := fresh.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("redeploy after crash: %v", err)
 	}
 	if err := fresh.Teardown(ctx); err != nil {
@@ -846,7 +861,7 @@ func TestTwoHomesShareADaemonIntegration(t *testing.T) {
 		cfg := itestConfig(itestImage, runnerDir(t), "", "", "")
 		cfg.Home = home
 		managers[i] = NewManager(cli, scenarioID, cfg)
-		if err := managers[i].Deploy(ctx, []schema.Node{node}, nil, nil, Layout{}, nil); err != nil {
+		if err := managers[i].Deploy(ctx, []schema.Node{node}, nil, nil, Layout{}, quiet); err != nil {
 			t.Fatalf("Deploy from home %s: %v", home, err)
 		}
 	}
@@ -895,7 +910,7 @@ func TestDeployOpenPLCNodeRealImage(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", openplcItestImage))
 	layout := Layout{}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -982,7 +997,7 @@ func TestProvisionOpenPLCRealImageSurfacesCompileFailure(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", openplcItestImage))
 	layout := Layout{}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -1036,7 +1051,7 @@ func TestProvisionOpenPLCRealImageWithRealProgram(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", openplcItestImage))
 	layout := Layout{}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -1096,7 +1111,7 @@ func TestBootOpenPLCReachableThroughLink(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", openplcItestImage))
 	layout := Layout{}
-	if err := mgr.Deploy(ctx, nodes, links, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -1105,12 +1120,12 @@ func TestBootOpenPLCReachableThroughLink(t *testing.T) {
 		}
 	}()
 
-	netnsByNode, err := mgr.Namespaces(ctx, []string{plcName, peerName})
+	netnsByNode, err := mgr.RunningNamespaces(ctx, []string{plcName, peerName})
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
 	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+	if err := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); err != nil {
 		t.Fatalf("wire links: %v", err)
 	}
 	defer func() {
@@ -1217,7 +1232,7 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 
 	layout := Layout{SpecDir: t.TempDir()}
 	nodes := w.addressed([]schema.Node{routerNode, peerA, peerB})
-	if err := mgr.Deploy(ctx, nodes, links, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -1226,12 +1241,12 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 		}
 	}()
 
-	netnsByNode, err := mgr.Namespaces(ctx, []string{routerName, peerAName, peerBName})
+	netnsByNode, err := mgr.RunningNamespaces(ctx, []string{routerName, peerAName, peerBName})
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
 	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+	if err := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); err != nil {
 		t.Fatalf("wire links: %v", err)
 	}
 	defer func() {
@@ -1393,7 +1408,7 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 
 	layout := Layout{SpecDir: t.TempDir()}
 	nodes := w.addressed([]schema.Node{routerA, routerB, peerA, peerC})
-	if err := mgr.Deploy(ctx, nodes, links, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -1402,12 +1417,12 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 		}
 	}()
 
-	netnsByNode, err := mgr.Namespaces(ctx, []string{routerAName, routerBName, peerAName, peerCName})
+	netnsByNode, err := mgr.RunningNamespaces(ctx, []string{routerAName, routerBName, peerAName, peerCName})
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
 	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+	if err := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); err != nil {
 		t.Fatalf("wire links: %v", err)
 	}
 	defer func() {

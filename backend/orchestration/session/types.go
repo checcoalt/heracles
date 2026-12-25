@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"time"
 
 	"heracles/backend/domain/deployment"
@@ -64,25 +63,12 @@ func DockerError(err error) error {
 	return err
 }
 
-// StartupError is the failure Run returns when the scenario never came up:
-// a failed deploy, as opposed to a failure of a scenario that was running.
-type StartupError struct {
-	// Err is the startup failure, joined with the rollback's.
-	Err error
-}
-
-// Error returns the startup failure's own text.
-func (e *StartupError) Error() string { return e.Err.Error() }
-
-// Unwrap returns the startup failure, so errors.Is and As see through.
-func (e *StartupError) Unwrap() error { return e.Err }
-
-// Phase is a session's lifecycle stage.
+// Phase is a scenario's lifecycle stage. One without a session is stopped, or
+// failed while its last run is recorded as failed.
 type Phase int
 
-// PhaseStarting and the other constants in this block are a session's
-// possible lifecycle stages, in the order a session normally moves through
-// them.
+// PhaseStarting and the other constants in this block are the possible lifecycle
+// stages, in the order a session normally moves through them.
 const (
 	PhaseStarting Phase = iota
 	PhaseRunning
@@ -154,12 +140,10 @@ type Summary struct {
 	// GitHubRepository is the base repository of the scenario's GitHub
 	// remote, zero for a scenario without one.
 	GitHubRepository storage.RemoteRepository
-	// Phase is the lifecycle stage of the scenario's session, in
-	// Phase.String's vocabulary; a scenario with no session is "stopped",
-	// or "failed" while its last deploy is recorded as failed.
-	Phase string
-	// Failure is why the scenario is in the "failed" phase, in one line;
-	// empty in any other phase.
+	// Phase is the scenario's lifecycle stage.
+	Phase Phase
+	// Failure is why the scenario is in PhaseFailed, in one line; empty in any
+	// other phase.
 	Failure string
 	// LoadError is why the scenario could not be read, in one line; the
 	// fields its descriptor fills are then empty.
@@ -177,38 +161,28 @@ type NodeTypeCount struct {
 	Count    int
 }
 
-// Status is a snapshot of one scenario; Phase is empty when it is not
-// running.
+// Status is a snapshot of one scenario.
 type Status struct {
-	ScenarioID string
-	Phase      string
-	// Failure is why the scenario is in the "failed" phase or, when it is
-	// not running, why its last deploy failed; set by the orchestrator.
+	Phase Phase
+	// Failure is why the scenario is in PhaseFailed; empty in any other phase.
 	Failure string
-	// RunID is the observer run this execution writes into, set by the
-	// orchestrator, which owns the runs.
+	// RunID is the observer run this execution writes into; empty for a
+	// scenario with no session, one not recorded, or one that has not opened it
+	// yet.
 	RunID string
+	// Nodes are the scenario's nodes; none without a session.
 	Nodes []NodeStatus
-	Links []LinkStatus
 }
 
-// NodeStatus describes one node in a scenario.
+// NodeStatus describes one node in a scenario, as its container is; every field
+// but the name is empty before the nodes are deployed.
 type NodeStatus struct {
-	Name     string
-	Image    string
+	Name string
+	// Image is the reference the container was created from.
+	Image string
+	// State is the container's lifecycle word, or "gone" for a node without one.
 	State    string
 	Health   string
 	ExitCode int
 	IP       string
-}
-
-// LinkStatus describes one network cable in a scenario.
-type LinkStatus struct {
-	A, B string
-}
-
-// LoggingConfig bundles a session's logging setup.
-type LoggingConfig struct {
-	Logger        *slog.Logger
-	DeployLogFile io.Closer
 }

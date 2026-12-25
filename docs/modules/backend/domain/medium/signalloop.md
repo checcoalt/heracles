@@ -6,7 +6,7 @@
 every signal a scenario declares inside the backend and serves them to the nodes over one Unix
 socket, the front, which is the only way a node reads or writes a signal. It also sets the start
 instant from which every simulated node takes its steps. `orchestration/session` builds it, runs
-it as a [`medium`](../medium.md) `Runner`, mounts its socket into the nodes, sets the start, and reads the values
+it for the scenario's whole life, mounts its socket into the nodes, sets the start, and reads the values
 for diagnostics and the observer. On the guest side, the node-runner of `plant` and `controller`
 nodes and the bridge of `openplc` nodes talk to the front. The package imports
 [`schema`](../../schema.md), [`medium`](../medium.md) and [`logging`](../../logging.md), and
@@ -169,7 +169,7 @@ flowchart LR
   `openplc` nodes only. No other runtime gets the mount: `GET` returns the process ground
   truth, which a node such as an attacker workstation must not read around the network.
 - **Logging:** TRACE when the front starts and stops and when the start is set, through the
-  context's logger; WARN on the first connection refused over the cap and on an overlong request
+  context's logger; WARN on the first connection refused over the cap and on the first overlong request
   line. Requests are never logged.
 
 ## Invariants and errors

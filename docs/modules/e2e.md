@@ -110,7 +110,7 @@ Every node of a test comes from a library node type, as the backend requires: pl
 | File | Covers |
 | :--- | :--- |
 | `control_e2e_test.go` | Deploy, Status, List and Destroy; Pause and Resume; RestartNode; Metrics; NotFound from Destroy, RemoveNode and ListSnapshots on a scenario not running. |
-| `control_node_e2e_test.go` | The Events subscription; StopNode; RemoveNode replacing the container; snapshot RPCs refused on a node that is not a vm. |
+| `control_node_e2e_test.go` | The Events stream, from the deploy's first event to the teardown; StopNode; RemoveNode replacing the container; snapshot RPCs refused on a node that is not a vm. |
 | `control_ops_e2e_test.go` | ListDockerResources (this instance's container and network, under their scenario); PruneDocker, which keeps a stopped node's container and its network (opt-in); Logs; DownloadDeployLog; GetConfig and PutConfig. |
 | `control_observed_e2e_test.go` | A deploy's observed run: listing, files, download, deletion refused while live and done after Destroy. |
 | `control_check_e2e_test.go` | CheckScenario on a clean scenario and on a one-member CAN bus; Deploy refused for the same problem; NotFound for an unknown scenario. |

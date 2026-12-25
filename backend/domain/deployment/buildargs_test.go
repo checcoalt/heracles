@@ -117,7 +117,7 @@ func TestBuildImagesPassesOverridesAndRefusesUndeclared(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.Framework[FrameworkFRR] = FrameworkImage{Ref: testFRRImage, ContextDir: dir, BuildArgs: map[string]string{"FRR_VERSION": "frr-2"}}
 	f := &fakeDeployer{}
-	if err := NewManager(f, testScenarioID, cfg).BuildImages(context.Background(), []schema.Node{node}, nil); err != nil {
+	if err := NewManager(f, testScenarioID, cfg).BuildImages(context.Background(), []schema.Node{node}, quiet); err != nil {
 		t.Fatalf("BuildImages: %v", err)
 	}
 	if f.buildSpecs[0].Tag != testFRRImage || !reflect.DeepEqual(f.buildSpecs[0].Args, map[string]string{"FRR_VERSION": "frr-2"}) {
@@ -126,7 +126,7 @@ func TestBuildImagesPassesOverridesAndRefusesUndeclared(t *testing.T) {
 
 	cfg.Framework[FrameworkFRR] = FrameworkImage{Ref: testFRRImage, ContextDir: dir, BuildArgs: map[string]string{"FRR_VERSON": "frr-2"}}
 	f = &fakeDeployer{}
-	err := NewManager(f, testScenarioID, cfg).BuildImages(context.Background(), []schema.Node{node}, nil)
+	err := NewManager(f, testScenarioID, cfg).BuildImages(context.Background(), []schema.Node{node}, quiet)
 	if err == nil || !strings.Contains(err.Error(), "FRR_VERSON") || len(f.built) != 0 {
 		t.Fatalf("BuildImages(undeclared) = %v, built %v; want a refusal before any build", err, f.built)
 	}

@@ -12,6 +12,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -28,11 +29,15 @@ const openplcHTTPTimeout = 30 * time.Second
 
 // readOpenPLCProgram reads an openplc node's program archive rel under srcDir.
 func readOpenPLCProgram(srcDir, rel string) ([]byte, error) {
-	s, err := readScript(srcDir, rel, "openplc")
+	path, err := resolveSrcPath(srcDir, rel, "openplc program")
 	if err != nil {
 		return nil, err
 	}
-	return []byte(s), nil
+	data, err := os.ReadFile(path) // #nosec G304 -- resolveSrcPath confined path to srcDir.
+	if err != nil {
+		return nil, fmt.Errorf("read openplc program %q: %w", rel, err)
+	}
+	return data, nil
 }
 
 // openplcCompilationStatus is the runtime's /api/compilation-status answer.
@@ -63,30 +68,28 @@ func newOpenPLCClient(baseURL string) *openPLCClient {
 // waitReady polls the unauthenticated get-users-info until the API answers
 // (200, or 404 before any account exists) or timeout elapses.
 func (c *openPLCClient) waitReady(ctx context.Context, timeout, interval time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	var lastErr error
-	for time.Now().Before(deadline) {
+	var last error
+	err := poll(ctx, timeout, interval, func(ctx context.Context) (bool, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/get-users-info", nil)
 		if err != nil {
-			return fmt.Errorf("build openplc readiness request: %w", err)
+			return false, fmt.Errorf("build openplc readiness request: %w", err)
 		}
 		resp, err := c.http.Do(req)
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode < http.StatusMultipleChoices || resp.StatusCode == http.StatusNotFound {
-				return nil
+		if err != nil {
+			// A request the timeout cuts short says less than the answer before it
+			if last == nil || ctx.Err() == nil {
+				last = err
 			}
-			lastErr = fmt.Errorf("runtime returned status %d", resp.StatusCode)
-		} else {
-			lastErr = err
+			return false, nil
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(interval):
-		}
+		_ = resp.Body.Close()
+		last = fmt.Errorf("runtime returned status %d", resp.StatusCode)
+		return resp.StatusCode < http.StatusMultipleChoices || resp.StatusCode == http.StatusNotFound, nil
+	})
+	if errors.Is(err, errTimedOut) {
+		return fmt.Errorf("openplc REST API not reachable within %s: %w", timeout, last)
 	}
-	return fmt.Errorf("openplc REST API not reachable within %s: %w", timeout, lastErr)
+	return err
 }
 
 // do sends one request for op, with a bearer token when non-empty, and decodes
@@ -180,37 +183,26 @@ func (c *openPLCClient) compilationStatus(ctx context.Context, token string) (op
 }
 
 // waitForCompile polls the compilation status until SUCCESS, or FAILED
-// with the compiler's logs, within timeout; a request timeout is retried.
+// with the compiler's logs, within timeout; a request timeout is retried, since
+// the API may answer before the runtime finished starting.
 func (c *openPLCClient) waitForCompile(ctx context.Context, token string, timeout, interval time.Duration) error {
-	waitCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	var lastErr error
-	for waitCtx.Err() == nil {
-		st, err := c.compilationStatus(waitCtx, token)
-		if err != nil {
-			var transportErr net.Error
-			if !errors.As(err, &transportErr) || !transportErr.Timeout() {
-				return err
-			}
-			// The API may answer before the runtime finished starting
-			lastErr = err
-		} else {
-			switch st.Status {
-			case "SUCCESS":
-				return nil
-			case "FAILED":
-				return fmt.Errorf("openplc program compilation failed:\n%s", strings.Join(st.Logs, ""))
-			}
+	var last error
+	err := poll(ctx, timeout, interval, func(ctx context.Context) (bool, error) {
+		var transportErr net.Error
+		st, err := c.compilationStatus(ctx, token)
+		switch {
+		case errors.As(err, &transportErr) && transportErr.Timeout():
+			last = err
+			return false, nil
+		case st.Status == "FAILED":
+			return false, fmt.Errorf("openplc program compilation failed:\n%s", strings.Join(st.Logs, ""))
 		}
-		select {
-		case <-waitCtx.Done():
-		case <-time.After(interval):
-		}
+		return st.Status == "SUCCESS", err
+	})
+	if errors.Is(err, errTimedOut) {
+		return fmt.Errorf("openplc program compilation did not finish within %s: %w", timeout, errors.Join(err, last))
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	return fmt.Errorf("openplc program compilation did not finish within %s: %w", timeout, errors.Join(waitCtx.Err(), lastErr))
+	return err
 }
 
 // startPLC starts the runtime's compiled program.

@@ -14,8 +14,8 @@ import (
 
 // Control's lifecycle errors, sentinels the api layer maps to status codes.
 var (
-	// ErrNotDeployable refuses a deploy of a scenario that is not ready to
-	// run (a draft missing images, scripts or links).
+	// ErrNotDeployable ends the deploy of a scenario with any of the problems
+	// CheckScenario lists.
 	ErrNotDeployable = errors.New("scenario is not deployable")
 	// ErrShuttingDown refuses a deploy once the backend's shutdown started.
 	ErrShuttingDown = errors.New("backend is shutting down")
@@ -27,22 +27,20 @@ var (
 type Control interface {
 	// List summarises every scenario available to run.
 	List(ctx context.Context) ([]session.Summary, error)
-	// Build builds every image a scenario's nodes need, without deploying it,
-	// returning a stream of progress events (one per image) that closes once
-	// building is done or has failed. Like Deploy's and Destroy's, its
-	// Progress ends with session.ErrDockerUnreachable when the daemon was not there.
-	Build(ctx context.Context, scenarioID, expectedRevision string) (Progress, error)
+	// Build builds every image a scenario's nodes need, as its sources are now,
+	// without deploying it, until ctx ends.
+	Build(ctx context.Context, scenarioID string) (Progress, error)
 	// Deploy starts a scenario, recording it into an observer run when
-	// record is set or the scenario has an actor node, returning a stream of
-	// progress events that closes once it is fully up or has failed.
+	// record is set or the scenario has an actor node. Its events, from the first
+	// check on, close once it is fully up, or has failed or been stopped and its
+	// startup is undone.
 	Deploy(ctx context.Context, scenarioID, expectedRevision string, record bool) (Progress, error)
 	// CheckScenario returns every problem that keeps a scenario from
-	// deploying, from its descriptor and from the framework images missing
-	// on this host; none means it may deploy. Unknown ids are
-	// ErrScenarioNotFound.
+	// deploying; none means it may deploy. Unknown ids are ErrScenarioNotFound.
 	CheckScenario(ctx context.Context, scenarioID string) ([]ScenarioProblem, error)
-	// Destroy stops a running scenario and releases its host resources,
-	// returning a stream of progress events that closes when teardown is done.
+	// Destroy stops a scenario, running or still starting, and releases its host
+	// resources; its events close when the scenario can be deployed again. The
+	// Progress ends with what was left on the host, if anything.
 	Destroy(ctx context.Context, scenarioID string) (Progress, error)
 	// Pause freezes every node's container in a running scenario in place,
 	// keeping its links, wireless radios and other media.
@@ -50,10 +48,10 @@ type Control interface {
 	// Resume thaws every node's container in a paused scenario, bringing it
 	// back to running.
 	Resume(ctx context.Context, scenarioID string) error
-	// Status reports a scenario's current runtime status.
+	// Status reports a scenario's phase and, while it runs, its nodes and its run.
 	Status(ctx context.Context, scenarioID string) (session.Status, error)
-	// Events streams runtime events for a running scenario; the channel closes
-	// when the scenario stops.
+	// Events streams the events of a scenario that is starting, runs or is
+	// stopping, from the first of its deploy; the channel closes when it has stopped.
 	Events(ctx context.Context, scenarioID string) (<-chan events.Event, error)
 	// Logs streams one node's container logs as plain text.
 	Logs(ctx context.Context, scenarioID, node string, follow bool, tail int) (io.ReadCloser, error)
@@ -90,9 +88,9 @@ type Control interface {
 	PruneDocker(ctx context.Context, kind DockerResourceKind) (PruneResult, error)
 	// RemoveDockerResource removes one host resource of kind by id.
 	RemoveDockerResource(ctx context.Context, kind DockerResourceKind, id string) error
-	// DownloadDeployLog opens a scenario's var/deploy.log: the log of its
-	// latest build or deploy, kept until the next one.
-	DownloadDeployLog(ctx context.Context, scenarioID string) (io.ReadCloser, error)
+	// DownloadDeployLog returns the events of a scenario's last deploy, kept until
+	// the next one.
+	DownloadDeployLog(ctx context.Context, scenarioID string) ([]events.Event, error)
 	// ListObservedRuns lists the observer runs of scenarioID, or of every
 	// scenario when it is empty, newest first; with a runID, only that run.
 	ListObservedRuns(ctx context.Context, scenarioID, runID string) ([]ObservedRun, error)
@@ -119,32 +117,24 @@ type Control interface {
 	PutConfig(ctx context.Context, updates map[string]string, lists map[string][]string, removals []string) error
 }
 
-// Progress is the event stream of a build, a deploy or a destroy, and how
-// the operation ended beyond what its events say.
+// Progress is the event stream of a build, a deploy or a destroy, and how the
+// operation ended.
 type Progress struct {
-	// Events carries the operation's progress and closes once it has
-	// ended; a failure is its last error event.
+	// Events carries the operation's progress and closes once it has ended.
 	Events <-chan events.Event
-	// outcome reports the dependency failure the operation ended with.
+	// outcome returns why the operation failed.
 	outcome func() error
 }
 
 // NewProgress returns the Progress of an operation whose events are events
-// and whose Err is outcome's answer; a nil outcome never fails.
+// and whose failure, once they have closed, outcome returns.
 func NewProgress(events <-chan events.Event, outcome func() error) Progress {
 	return Progress{Events: events, outcome: outcome}
 }
 
-// Err reports, once Events has closed, whether the operation failed because
-// something the backend depends on could not be reached: session.ErrDockerUnreachable
-// over the failure. It is nil for an operation that succeeded and for any
-// other failure, which the error event alone reports.
+// Err returns, once Events has closed, why the operation failed, nil when it
+// succeeded. It wraps session.ErrDockerUnreachable when the Docker daemon could not
+// be reached.
 func (p Progress) Err() error {
-	if p.outcome == nil {
-		return nil
-	}
-	if err := p.outcome(); errors.Is(err, session.ErrDockerUnreachable) {
-		return err
-	}
-	return nil
+	return p.outcome()
 }

@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/adapters/docker"
 	"heracles/backend/adapters/dot11"
 	"heracles/backend/adapters/netlink"
-	"heracles/backend/schema"
+	"heracles/backend/orchestration/session"
 )
 
-// wireDeployer wraps recordingDeployer with a Netns format wifi.Manager's
+// wireDeployer wraps recordingDeployer with a namespace path wifi.Manager's
 // internal pid resolution can parse ("/proc/<pid>/ns/net"): recordingDeployer's
 // own format is a plain opaque string, since no test needed a real pid before
 // the wifi path.
@@ -23,8 +24,11 @@ type wireDeployer struct {
 	*recordingDeployer
 }
 
-func (d *wireDeployer) Netns(context.Context, string) (string, error) {
-	return "/proc/4242/ns/net", nil
+// Inspect reports a running container in the namespace of pid 4242.
+func (d *wireDeployer) Inspect(ctx context.Context, id string) (docker.ContainerState, error) {
+	state, err := d.recordingDeployer.Inspect(ctx, id)
+	state.Netns = "/proc/4242/ns/net"
+	return state, err
 }
 
 // fakeRadio records every call so Prepare/Attach/Teardown's sequencing is
@@ -141,7 +145,7 @@ links:
 func newWirelessTestOrch(t *testing.T, root string, dep *wireDeployer, radio *fakeRadio) *Orchestrator {
 	t.Helper()
 	cfg := testOrchConfig(root)
-	return New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}, Radio: radio, RadioLinks: radio}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	return newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}, Radio: radio, RadioLinks: radio}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 }
 
 // TestDeployWirelessAppliesAndTearsDown checks a scenario with a radio link
@@ -211,8 +215,14 @@ links:
 		t.Fatalf("Deploy(demo) = %v", err)
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
+	waitOrchPhase(t, o, session.PhaseRunning)
 
-	if _, err := o.Deploy(context.Background(), "demo2", revisionFor(o, "demo2"), true); !errors.Is(err, ErrNotDeployable) || !strings.Contains(err.Error(), `scenario "demo" already holds the simulated wifi radios`) {
+	refused, err := o.Deploy(context.Background(), "demo2", revisionFor(o, "demo2"), true)
+	if err != nil {
+		t.Fatalf("Deploy(demo2) = %v", err)
+	}
+	messages(t, refused.Events, 0)
+	if err := refused.Err(); !errors.Is(err, ErrNotDeployable) || !strings.Contains(err.Error(), `scenario "demo" already holds the simulated wifi radios`) {
 		t.Fatalf("Deploy(demo2) = %v, want ErrNotDeployable naming what demo holds", err)
 	}
 }
@@ -228,35 +238,15 @@ func TestDeployWirelessReleasesAfterDestroy(t *testing.T) {
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
+	waitOrchPhase(t, o, session.PhaseRunning)
 	if err := destroy(context.Background(), o); err != nil {
 		t.Fatalf("Destroy() = %v", err)
 	}
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("re-Deploy() after release = %v", err)
 	}
+	waitOrchPhase(t, o, session.PhaseRunning)
 	if err := destroy(context.Background(), o); err != nil {
 		t.Fatalf("second Destroy() = %v", err)
-	}
-}
-
-// TestClaimMediaRefusesAHeldPort checks a passthrough port another scenario
-// holds is refused before anything deploys, until that scenario releases it.
-func TestClaimMediaRefusesAHeldPort(t *testing.T) {
-	o := newWirelessTestOrch(t, t.TempDir(), &wireDeployer{&recordingDeployer{}}, &fakeRadio{})
-	o.cfg.Hardware.Ports = map[string]string{"lab": "enp3s0"}
-	sc := &schema.Scenario{Topology: schema.Topology{
-		Nodes: []schema.Node{{
-			Name: "plc", Hardware: &schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "lab", Mode: schema.HardwareModePassthrough},
-		}},
-	}}
-	if _, _, err := o.claimMedia("a", sc); err != nil {
-		t.Fatalf("claimMedia(a) = %v", err)
-	}
-	if _, _, err := o.claimMedia("b", sc); !errors.Is(err, ErrNotDeployable) || !strings.Contains(err.Error(), `scenario "a" already holds port enp3s0`) {
-		t.Fatalf("claimMedia(b) = %v, want ErrNotDeployable naming what a holds", err)
-	}
-	o.releaseClaims("a")
-	if _, _, err := o.claimMedia("b", sc); err != nil {
-		t.Fatalf("claimMedia(b) after a's release = %v", err)
 	}
 }

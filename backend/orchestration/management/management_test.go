@@ -42,7 +42,7 @@ func testMgmtConfig(scenariosDir, nodeTypesDir, customNodeTypesDir string) *conf
 			NodeTypesDir:       nodeTypesDir,
 			CustomNodeTypesDir: customNodeTypesDir,
 		},
-		Management: config.Management{ImportMaxBytes: 1 << 20, ExportChunkBytes: 4096, MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
+		Management: config.Management{ImportMaxBytes: 1 << 20, DownloadChunkBytes: 4096, MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
 		VCS:        config.VCS{SubtreeMaxFiles: 1000, SubtreeMaxFileBytes: 1 << 20, SubtreeMaxBytes: 1 << 20, SubtreeMaxPathBytes: 1024},
 	}
 }
@@ -117,7 +117,7 @@ type recordingGuard struct {
 }
 
 // GuardRemoval records the call, then refuses it or runs remove.
-func (g *recordingGuard) GuardRemoval(id string, remove func() error) error {
+func (g *recordingGuard) GuardRemoval(_ context.Context, id string, remove func() error) error {
 	g.calls = append(g.calls, id)
 	if g.err != nil {
 		return g.err

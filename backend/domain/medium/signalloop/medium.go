@@ -15,7 +15,7 @@ import (
 const busGuestMount = "/bus"
 
 // Manager is a scenario's Medium A: it owns the signal values and runs the
-// front that serves them. It is a medium.Runner.
+// front that serves them. Run serves them until its context ends.
 type Manager struct {
 	front  *front
 	busDir string

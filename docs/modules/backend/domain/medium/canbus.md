@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/domain/medium/canbus` is the CAN medium. Each `can`-kind bus of a scenario becomes one `vcan` interface per member, inside that member's network namespace, and one relay that carries every frame to the other members at the bus's bitrate, with identifier arbitration and frame-level fault confinement. The package sits in the domain layer. `orchestration/session` builds one `Manager` per scenario, drives it through the [medium](../medium.md) roles `Attacher`, `Runner` and `Teardowner`, and rebuilds a node's buses when the node gets a new namespace; `orchestration/observer` receives the frames as a `Recorder`. The package reaches the kernel only through its `Medium` port, which [adapters/socketcan](../../adapters/socketcan.md) satisfies, builds its relays with `socketcan.NewRelay`, and records what it acquires on a `medium.Ledger`.
+`backend/domain/medium/canbus` is the CAN medium. Each `can`-kind bus of a scenario becomes one `vcan` interface per member, inside that member's network namespace, and one relay that carries every frame to the other members at the bus's bitrate, with identifier arbitration and frame-level fault confinement. The package sits in the domain layer. `orchestration/session` builds one `Manager` per scenario, calls its `Attach` and `Teardown` with those of the other [media](../medium.md), and rebuilds a node's buses when the node gets a new namespace; `orchestration/observer` receives the frames as a `Recorder`. The package reaches the kernel only through its `Medium` port, which [adapters/socketcan](../../adapters/socketcan.md) satisfies, builds its relays with `socketcan.NewRelay`, and records what it acquires on a `medium.Ledger`.
 
 
 ## Data model
@@ -68,7 +68,7 @@ sequenceDiagram
     participant H as Medium
     participant R as Relay
     S->>M: Attach(ctx, netnsByNode, report)
-    loop every bus, every member
+    loop every bus, every member that runs
         M->>H: CreateInterface(netns, vcanN)
         M->>H: OpenSocket(netns, vcanN)
     end
@@ -85,10 +85,8 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    A["next member"] --> B{"namespace known?"}
-    B -- no --> F["close the bus's open sockets"]
-    B -- yes --> C["CreateInterface, then record its removal"]
-    C -- error --> F
+    A["next member"] --> C["CreateInterface, then record its removal"]
+    C -- error --> F["close the bus's open sockets"]
     C --> D["OpenSocket"]
     D -- error --> F
     D --> A
@@ -109,11 +107,11 @@ A relay cannot replace one member's socket, so when a node gets a new namespace 
 
 ## Invariants and errors
 
-- `Attach` needs every member of a bus; `AttachBuses` wires the ones that run. A bus is wired between those members or not at all; after a failed `Attach`, `Teardown` releases the buses wired before it.
+- A bus is wired between its members that run, the ones in `netnsByNode`, or not at all; one with none is left out; after a failed `Attach`, `Teardown` releases the buses wired before it.
 - Resources are released in reverse acquisition order, with the caller's context values but not its cancellation, and best-effort: every release is attempted and the first error is returned.
-- Errors name the bus index and the node: `bus <i>: node "<name>": <cause>`, or `bus <i>: no network namespace for node "<name>"`.
+- Errors name the bus index and the node: `bus <i>: node "<name>": <cause>`.
 - `RemoveNodeBuses` for a node on no bus, and a second `Teardown`, change nothing.
 
 ## Tests
 
-T1 and T2 tests in `canbus_test.go` run the `Manager` with a fake `Medium` and the real `socketcan.Relay`: wiring, the teardown after each failing step, release errors, teardown order and errors, an attached bus carrying a frame, bus selection, rebuild, with a member missing too, and failed rebuild. The T4 test with real `vcan` interfaces is `domain/deployment/canbus_integration_test.go` (`//go:build integration`).
+T1 and T2 tests in `canbus_test.go` run the `Manager` with a fake `Medium` and the real `socketcan.Relay`: wiring, a member that does not run, the teardown after each failing step, release errors, teardown order and errors, an attached bus carrying a frame, bus selection, rebuild, with a member missing too, and failed rebuild. The T4 test with real `vcan` interfaces is `domain/deployment/canbus_integration_test.go` (`//go:build integration`).

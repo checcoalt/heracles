@@ -196,6 +196,9 @@ func newTestManager(host Medium, buses []schema.Bus, rec Recorder) *Manager {
 	return NewManager(host, buses, testBitrate, testQueueFrames, testRestart, rec)
 }
 
+// discard is a report nobody reads.
+func discard(string) {}
+
 // TestAttachCreatesInterfaceAndOpensSocketPerMember creates one interface and
 // one socket per member, numbered by bus, and reports each bus wired.
 func TestAttachCreatesInterfaceAndOpensSocketPerMember(t *testing.T) {
@@ -230,26 +233,13 @@ func TestAttachCreatesInterfaceAndOpensSocketPerMember(t *testing.T) {
 func TestTeardownAfterAFailedAttach(t *testing.T) {
 	cases := []struct {
 		name        string
-		netns       map[string]string
 		fail        func(*fakeMedium)
 		wantErr     string
 		wantRemoved []call
 		wantOpened  int
 	}{
 		{
-			name:    "member without a namespace",
-			netns:   map[string]string{"a": "/ns/a", "b": "/ns/b"},
-			wantErr: `bus 1: no network namespace for node "c"`,
-			wantRemoved: []call{
-				{"remove", "/ns/b", "vcan1"},
-				{"remove", "/ns/b", "vcan0"},
-				{"remove", "/ns/a", "vcan0"},
-			},
-			wantOpened: 3,
-		},
-		{
 			name:    "interface creation fails",
-			netns:   netnsABC,
 			fail:    func(f *fakeMedium) { f.createErrs[key("/ns/c", "vcan1")] = true },
 			wantErr: `bus 1: node "c": create failed`,
 			wantRemoved: []call{
@@ -261,7 +251,6 @@ func TestTeardownAfterAFailedAttach(t *testing.T) {
 		},
 		{
 			name:    "socket open fails",
-			netns:   netnsABC,
 			fail:    func(f *fakeMedium) { f.openErrs[key("/ns/b", "vcan0")] = true },
 			wantErr: `bus 0: node "b": open failed`,
 			wantRemoved: []call{
@@ -274,12 +263,10 @@ func TestTeardownAfterAFailedAttach(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			host := newFakeMedium()
-			if tc.fail != nil {
-				tc.fail(host)
-			}
+			tc.fail(host)
 			mgr := newTestManager(host, twoBuses(), nil)
 
-			err := mgr.Attach(t.Context(), tc.netns, nil)
+			err := mgr.Attach(t.Context(), netnsABC, discard)
 			if err == nil || err.Error() != tc.wantErr {
 				t.Fatalf("Attach error = %v, want %q", err, tc.wantErr)
 			}
@@ -317,7 +304,7 @@ func TestAttachReportsRollbackFailure(t *testing.T) {
 			host.removeErrs[tc.remove] = true
 			mgr := newTestManager(host, twoBuses(), nil)
 
-			err := mgr.Attach(t.Context(), netnsABC, nil)
+			err := mgr.Attach(t.Context(), netnsABC, discard)
 			if !errors.Is(err, errRemove) || !strings.Contains(err.Error(), "create failed") {
 				t.Fatalf("Attach error = %v, want both the create and the remove failure", err)
 			}
@@ -331,7 +318,7 @@ func TestAttachReportsRollbackFailure(t *testing.T) {
 func TestTeardownReleasesInReverseOnce(t *testing.T) {
 	host := newFakeMedium()
 	mgr := newTestManager(host, twoBuses(), nil)
-	if err := mgr.Attach(t.Context(), netnsABC, nil); err != nil {
+	if err := mgr.Attach(t.Context(), netnsABC, discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 
@@ -367,7 +354,7 @@ func TestTeardownReturnsReleaseError(t *testing.T) {
 	host := newFakeMedium()
 	host.removeErrs[key("/ns/b", "vcan1")] = true
 	mgr := newTestManager(host, twoBuses(), nil)
-	if err := mgr.Attach(t.Context(), netnsABC, nil); err != nil {
+	if err := mgr.Attach(t.Context(), netnsABC, discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 
@@ -386,7 +373,7 @@ func TestAttachedBusCarriesFrames(t *testing.T) {
 	rec := newFrameRecorder()
 	buses := []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"a", "b"}}}
 	mgr := newTestManager(host, buses, rec)
-	if err := mgr.Attach(t.Context(), netnsABC, nil); err != nil {
+	if err := mgr.Attach(t.Context(), netnsABC, discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
@@ -433,7 +420,7 @@ func TestRemoveNodeBusesSelectsTheNodesBuses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			host := newFakeMedium()
 			mgr := newTestManager(host, twoBuses(), nil)
-			if err := mgr.Attach(t.Context(), netnsABC, nil); err != nil {
+			if err := mgr.Attach(t.Context(), netnsABC, discard); err != nil {
 				t.Fatalf("Attach: %v", err)
 			}
 			t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
@@ -461,7 +448,7 @@ func TestRemoveNodeBusesKeepsOtherBusesForTeardown(t *testing.T) {
 		{Kind: schema.BusKindCAN, Members: []string{"c", "d"}},
 	}
 	mgr := newTestManager(host, buses, nil)
-	if err := mgr.Attach(t.Context(), netnsABC, nil); err != nil {
+	if err := mgr.Attach(t.Context(), netnsABC, discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	if _, _, err := mgr.RemoveNodeBuses(t.Context(), "a"); err != nil {
@@ -482,7 +469,7 @@ func TestRemoveNodeBusesFailureKeepsItForTeardown(t *testing.T) {
 	host := newFakeMedium()
 	host.removeErrs[key("/ns/a", "vcan0")] = true
 	mgr := newTestManager(host, twoBuses(), nil)
-	if err := mgr.Attach(t.Context(), netnsABC, nil); err != nil {
+	if err := mgr.Attach(t.Context(), netnsABC, discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 
@@ -508,7 +495,7 @@ func TestAttachBusesRewiresBuses(t *testing.T) {
 	rec := newFrameRecorder()
 	buses := []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"a", "b"}}}
 	mgr := newTestManager(host, buses, rec)
-	if err := mgr.Attach(t.Context(), netnsABC, nil); err != nil {
+	if err := mgr.Attach(t.Context(), netnsABC, discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
@@ -528,10 +515,10 @@ func TestAttachBusesRewiresBuses(t *testing.T) {
 	expectFrame(t, rec, "b")
 }
 
-// TestAttachBusesWithAMemberDown rebuilds a bus between its running members,
+// TestAttachWithAMemberDown wires a bus between its running members,
 // naming each sender right though the first member is missing, leaves down a
 // bus with none, and takes the missing member back once it runs again.
-func TestAttachBusesWithAMemberDown(t *testing.T) {
+func TestAttachWithAMemberDown(t *testing.T) {
 	host := newFakeMedium()
 	rec := newFrameRecorder()
 	buses := []schema.Bus{
@@ -541,8 +528,8 @@ func TestAttachBusesWithAMemberDown(t *testing.T) {
 	mgr := newTestManager(host, buses, rec)
 	t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
 
-	if err := mgr.AttachBuses(t.Context(), []int{0, 1}, map[string]string{"b": "/ns/b", "c": "/ns/c"}); err != nil {
-		t.Fatalf("AttachBuses: %v", err)
+	if err := mgr.Attach(t.Context(), map[string]string{"b": "/ns/b", "c": "/ns/c"}, discard); err != nil {
+		t.Fatalf("Attach: %v", err)
 	}
 	if got, want := host.opsFor("create"), []call{{"create", "/ns/b", "vcan0"}, {"create", "/ns/c", "vcan0"}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("wired = %+v, want %+v", got, want)
@@ -568,7 +555,7 @@ func TestAttachBusesFailureReleasesThePartialBus(t *testing.T) {
 	host := newFakeMedium()
 	buses := []schema.Bus{{Kind: schema.BusKindCAN, Members: []string{"a", "b"}}}
 	mgr := newTestManager(host, buses, nil)
-	if err := mgr.Attach(t.Context(), netnsABC, nil); err != nil {
+	if err := mgr.Attach(t.Context(), netnsABC, discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	busIdx, _, err := mgr.RemoveNodeBuses(t.Context(), "a")

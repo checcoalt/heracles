@@ -7,11 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,7 +22,6 @@ import (
 	"heracles/backend/domain/medium/signalloop"
 	"heracles/backend/domain/medium/wifi"
 	"heracles/backend/logging"
-	"heracles/backend/orchestration/events"
 	"heracles/backend/orchestration/observer"
 	"heracles/backend/schema"
 )
@@ -37,25 +34,11 @@ const (
 
 // Session runs one scenario's lifecycle.
 type Session struct {
-	id            string
-	sc            *schema.Scenario
-	socketPath    string
-	srcDir        string
-	pkiDir        string
-	specDir       string
-	vmDir         string
-	deploy        deployment.ManagerConfig
-	readyTimeout  time.Duration
-	readyInterval time.Duration
-	deployer      deployment.Deployer
-	linker        ethernet.Linker
-	wifiMgr       *wifi.Manager
-	hwMgr         *hardware.Manager
-	sigMgr        *signalloop.Manager
-	canMgr        *canbus.Manager
-	bus           *events.EventBus
-	logger        *slog.Logger
-	deployLogFile io.Closer
+	// cfg is the session's configuration; its Scenario is replaced by the prepared
+	// one, under mu.
+	cfg        Config
+	socketPath string
+	specDir    string
 
 	// vmMonitorTimeout bounds how long a QMP operation waits for a vm's
 	// monitor to come up, qmpGreetingTimeout how long a connected bridge
@@ -69,24 +52,37 @@ type Session struct {
 	qmpMu    sync.Mutex
 	qmpTurns map[string]chan struct{}
 
-	// media are the media that exist before the nodes: the signal bus and
-	// wifi.
-	media []mediumEntry
-
-	// ops serialises node operations, pause, resume, link conditioning and
-	// teardown: each reads and rewires shared media state across several
-	// calls.
+	// ops serialises the wiring of the nodes, node operations, pause, resume, link
+	// conditioning and teardown: each reads and rewires shared media state across
+	// several calls.
 	ops sync.Mutex
 
-	// mu guards ph, mgr, ethernetMgr, signals, watchCtx and exitGen.
+	// The media and the observer, made by adopt once the scenario is prepared and
+	// read by nobody before the nodes are deployed. run is the observer run this
+	// execution writes into, nil to observe nothing; captures, logs, signals and
+	// mediaRec record into it.
+	pkiDir      string
+	sigMgr      *signalloop.Manager
+	wifiMgr     *wifi.Manager
+	ethernetMgr *ethernet.Manager
+	hwMgr       *hardware.Manager
+	canMgr      *canbus.Manager
+	media       []mediumEntry
+	run         *observer.Run
+	captures    *observer.Captures
+	logs        *observer.LogFollowers
+	signals     *observer.Sampler
+	mediaRec    *observer.MediaRecorder
+
+	// mu guards ph, failure, leftBehind, mgr, run and the scenario of cfg while the
+	// session starts, signals, watchCtx and exitGen.
 	mu sync.Mutex
 	ph Phase
-	// failure is the message of the transition into PhaseFailed.
-	failure string
-	// failureErr is the error behind failure, set by fail.
-	failureErr  error
-	mgr         *deployment.Manager
-	ethernetMgr *ethernet.Manager
+	// failure is why the session is in PhaseFailed.
+	failure error
+	// leftBehind is what the teardown could not undo.
+	leftBehind error
+	mgr        *deployment.Manager
 	// watchCtx is the session's run context once the nodes are deployed: it
 	// bounds the exit watchers and the node operations. exitGen counts, per
 	// node, the stops the session itself caused; a watcher armed under an
@@ -94,69 +90,46 @@ type Session struct {
 	watchCtx context.Context
 	exitGen  map[string]uint64
 
-	// run is the observer run this execution writes into, nil to observe
-	// nothing; captures, logs, signals and mediaRec record into it.
-	run      *observer.Run
-	captures *observer.Captures
-	logs     *observer.LogFollowers
-	signals  *observer.Sampler
-	mediaRec *observer.MediaRecorder
-	// sources reports the files of srcDir changed since the deploy; nil
-	// checks nothing.
-	sources              SourceChanges
-	signalSampleInterval time.Duration
-	startMargin          time.Duration
-	startTimeout         time.Duration
-	actorWorkspace       string
-	evidenceTimeout      time.Duration
-
-	startupDone     chan struct{}
-	startupDoneOnce sync.Once
+	up chan struct{}
 }
 
 // Config bundles all parameters required to instantiate a Session.
 type Config struct {
-	ID       string
+	ID string
+	// Scenario is the scenario as its descriptor declares it.
 	Scenario *schema.Scenario
-	// Dir is the scenario's directory: var/ (deploy log, specs, bus sockets,
-	// captures) is created under it.
+	// Prepare is the first step of the startup: it completes the scenario, or
+	// refuses to run it, and gives the session what it runs with.
+	Prepare func(ctx context.Context) (Prepared, error)
+	// Dir is the scenario's directory: var/ (specs, bus sockets) is created under
+	// it.
 	Dir string
 	// SrcDir is the source tree the session reads authored files from for its
 	// whole lifetime -- scripts, binds, model files, VM disks, OpenPLC
 	// programs -- a snapshot of src/ taken at deploy.
 	SrcDir string
-	// PKIDir holds the scenario PKI of secured OPC UA bindings.
-	PKIDir string
-	// Sources reports the files of SrcDir rewritten in place since the
-	// deploy; nil checks nothing.
-	Sources     SourceChanges
-	Deployer    deployment.Deployer
-	Linker      ethernet.Linker
-	CANMedium   canbus.Medium
-	WifiMgr     *wifi.Manager
-	HardwareMgr *hardware.Manager
-	Bus         *events.EventBus
+	// Sources reports the files of SrcDir rewritten in place since the deploy.
+	Sources   SourceChanges
+	Deployer  deployment.Deployer
+	Linker    ethernet.Linker
+	CANMedium canbus.Medium
 	// Deployment configures the scenario's deployment manager; the session
 	// adds only its seed recorder.
 	Deployment    deployment.ManagerConfig
 	VMDir         string
 	ReadyTimeout  time.Duration
 	ReadyInterval time.Duration
-	// Run is the observer run this execution writes into, and Capturer the
-	// port its link captures open through; with either nil the session
-	// captures nothing, with Run nil it observes nothing.
-	Run      *observer.Run
+	// Capturer is the port the link captures of a recorded session open through.
 	Capturer capture.Opener
-	// SignalSampleInterval is how often the signals are recorded into Run.
+	// SignalSampleInterval is how often the signals are recorded into the run.
 	SignalSampleInterval time.Duration
-	// MediaQueueRecords bounds the CAN records waiting to be written into
-	// Run.
+	// MediaQueueRecords bounds the CAN records waiting to be written into the run.
 	MediaQueueRecords int
 	// ActorWorkspace is the directory copied out of every actor node into
-	// Run at teardown; empty copies none.
+	// the run at teardown; empty copies none.
 	ActorWorkspace string
 	// EvidenceTimeout bounds the copy of observed files out of the
-	// containers at teardown; non-positive leaves it unbounded.
+	// containers at teardown.
 	EvidenceTimeout time.Duration
 	SignalMaxConns  int
 	// SignalStartMargin is how long after the last node-runner node is
@@ -169,189 +142,241 @@ type Config struct {
 	// CANRestart is how long a bus-off CAN controller waits before it
 	// restarts.
 	CANRestart time.Duration
-	Logging    LoggingConfig
+	// Logger takes everything the session tells; its records are the scenario's
+	// events.
+	Logger *slog.Logger
+}
+
+// Prepared is what a session runs with, once its scenario may run.
+type Prepared struct {
+	// Scenario is the scenario with the signals its nodes' code declares.
+	Scenario *schema.Scenario
+	// PKIDir holds the scenario PKI of secured OPC UA bindings.
+	PKIDir      string
+	WifiMgr     *wifi.Manager
+	HardwareMgr *hardware.Manager
+	// Run is the observer run this execution writes into, nil to observe nothing.
+	Run *observer.Run
 }
 
 // New creates a Session for c's scenario, in PhaseStarting; Run starts it.
 func New(c Config) *Session {
-	s := &Session{
-		id:                   c.ID,
-		sc:                   c.Scenario,
-		socketPath:           filepath.Join(c.Dir, socketRel),
-		srcDir:               c.SrcDir,
-		pkiDir:               c.PKIDir,
-		specDir:              filepath.Join(c.Dir, specDirRel),
-		vmDir:                c.VMDir,
-		deploy:               c.Deployment,
-		readyTimeout:         c.ReadyTimeout,
-		readyInterval:        c.ReadyInterval,
-		vmMonitorTimeout:     vmMonitorWait,
-		qmpGreetingTimeout:   qmpGreetingWait,
-		qmpCallLimit:         qmpCallBound,
-		deployer:             c.Deployer,
-		linker:               c.Linker,
-		wifiMgr:              c.WifiMgr,
-		hwMgr:                c.HardwareMgr,
-		bus:                  c.Bus,
-		logger:               c.Logging.Logger,
-		deployLogFile:        c.Logging.DeployLogFile,
-		ph:                   PhaseStarting,
-		run:                  c.Run,
-		sources:              c.Sources,
-		signalSampleInterval: c.SignalSampleInterval,
-		startMargin:          c.SignalStartMargin,
-		startTimeout:         c.SignalStartTimeout,
-		actorWorkspace:       c.ActorWorkspace,
-		evidenceTimeout:      c.EvidenceTimeout,
-		startupDone:          make(chan struct{}),
+	return &Session{
+		cfg:                c,
+		socketPath:         filepath.Join(c.Dir, socketRel),
+		specDir:            filepath.Join(c.Dir, specDirRel),
+		vmMonitorTimeout:   vmMonitorWait,
+		qmpGreetingTimeout: qmpGreetingWait,
+		qmpCallLimit:       qmpCallBound,
+		up:                 make(chan struct{}),
 	}
+}
+
+// adopt takes what Prepare gave and builds the media and the observer on it.
+func (s *Session) adopt(p Prepared) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.Scenario, s.pkiDir, s.wifiMgr, s.hwMgr, s.run = p.Scenario, p.PKIDir, p.WifiMgr, p.HardwareMgr, p.Run
 
 	// The observer's collectors report their problems as scenario warnings
 	var canRec canbus.Recorder
-	if c.Run != nil {
-		s.mediaRec = observer.NewMediaRecorder(c.Run, c.MediaQueueRecords, s.observerWarning)
+	if s.run != nil {
+		s.mediaRec = observer.NewMediaRecorder(s.run, s.cfg.MediaQueueRecords, s.observerWarning)
 		canRec = s.mediaRec
-		s.logs = observer.NewLogFollowers(logging.IntoContext(context.Background(), s.logger), c.Run, s.openLog, s.observerWarning)
-		if c.Capturer != nil {
-			s.captures = observer.NewCaptures(c.Run, c.Capturer, s.observerWarning)
-		}
+		s.logs = observer.NewLogFollowers(logging.IntoContext(context.Background(), s.cfg.Logger), s.run, s.openLog, s.observerWarning)
+		s.captures = observer.NewCaptures(s.run, s.cfg.Capturer, s.observerWarning)
 	}
 
-	// The media that exist before the nodes; the others follow the deploy
-	s.sigMgr = signalloop.Build(c.Scenario, s.socketPath, c.SignalMaxConns)
-	s.canMgr = canbus.NewManager(c.CANMedium, canBuses(c.Scenario), c.CANDefaultBitrate, c.CANTxQueueFrames, c.CANRestart, canRec)
+	// The media, those that reach into the nodes in attach order
+	sc := s.cfg.Scenario
+	s.sigMgr = signalloop.Build(sc, s.socketPath, s.cfg.SignalMaxConns)
+	s.ethernetMgr = ethernet.NewManager(s.cfg.Linker, sc.Links, sc.Nodes, deployment.GuestBridges(sc.Nodes))
+	s.canMgr = canbus.NewManager(s.cfg.CANMedium, canBuses(sc), s.cfg.CANDefaultBitrate, s.cfg.CANTxQueueFrames, s.cfg.CANRestart, canRec)
 	s.media = []mediumEntry{
-		{Name: "signal bus", Manager: s.sigMgr},
-		{Name: "wifi", LeftBehind: "radios/daemons", AttachMsg: activeMsg(c.WifiMgr.Active(), "applying wifi"), Manager: c.WifiMgr},
+		{Name: "wifi", LeftBehind: "radios/daemons", AttachMsg: activeMsg(s.wifiMgr.Active(), "applying wifi"), wirer: s.wifiMgr},
+		{Name: "links", LeftBehind: "links", wirer: s.ethernetMgr},
+		{Name: "hardware", LeftBehind: "host ports", AttachMsg: activeMsg(s.hwMgr.Active(), "claiming and wiring hardware devices"), wirer: s.hwMgr},
+		{Name: "CAN bus", LeftBehind: "vcan interfaces/relay", wirer: s.canMgr},
 	}
-	return s
 }
 
-// Events returns a subscription to the session's events and its
-// unsubscribe function.
-func (s *Session) Events() (<-chan events.Event, func()) {
-	return s.bus.Subscribe()
+// State returns the current phase of the session and why it failed, nil when it is
+// not in PhaseFailed. The failure is marked with ErrDockerUnreachable when the
+// Docker daemon could not be reached, and is followed by what the teardown left
+// behind.
+func (s *Session) State() (Phase, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ph != PhaseFailed {
+		return s.ph, nil
+	}
+	return s.ph, s.failure
 }
 
-// Phase returns the current phase of the session.
+// Phase returns the phase of State.
 func (s *Session) Phase() Phase {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.ph
+	phase, _ := s.State()
+	return phase
 }
 
-// Failure returns the message the session failed with, the one its error
-// event carries, or "" when it is not in PhaseFailed.
-func (s *Session) Failure() string {
+// Failure returns the failure of State.
+func (s *Session) Failure() error {
+	_, failure := s.State()
+	return failure
+}
+
+// LeftBehind returns what the teardown could not undo, nil when it undid it all or
+// has not ended.
+func (s *Session) LeftBehind() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ph != PhaseFailed {
-		return ""
+	return s.leftBehind
+}
+
+// Recording returns the observer run the session writes into, nil before it is
+// opened and for a session that is not recorded.
+func (s *Session) Recording() *observer.Run {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.run
+}
+
+// Run brings the scenario up, keeps it running until ctx is cancelled or the
+// signal bus stops, then tears it down. It returns why it ended: the cause ctx was
+// cancelled with, also when that cut the startup short, or nil when the scenario
+// broke by itself. The session ends in PhaseStopped, or in PhaseFailed when it
+// broke or left something behind.
+func (s *Session) Run(ctx context.Context) (cause error) {
+	ctx = logging.IntoContext(ctx, s.cfg.Logger)
+	// Cancelled with ctx but without its cause, which the Docker client would return in
+	// place of context.Canceled: a stop would read as a failure
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
+	bus, mgr, err := s.start(runCtx)
+	ran := err == nil
+	if ran {
+		s.transition(PhaseRunning, slog.LevelInfo, "running")
+		close(s.up)
+		err = broken(runCtx, bus)
 	}
-	return s.failure
+
+	// Decided once, as the end begins: a stop asked for from here on changes nothing,
+	// and one that came ended the scenario unless a failure of its own did
+	if err == nil || ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		cause, err = context.Cause(ctx), nil
+	}
+	// Cancelled first: a node operation in flight gives up the lock teardown waits for
+	cancel()
+	left := DockerError(s.teardown(context.WithoutCancel(ctx), mgr, ran))
+	if bus != nil {
+		<-bus.ended
+	}
+	s.finish(err, left)
+	return cause
 }
 
-// FailureErr returns the error the session failed with, marked with
-// ErrDockerUnreachable when the Docker daemon could not be reached and a
-// *StartupError when the scenario never came up, or nil when it is not in
-// PhaseFailed.
-func (s *Session) FailureErr() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ph != PhaseFailed {
+// broken blocks until ctx ends or bus stops. A bus that stopped by itself is the
+// failure that ends the scenario, also when ctx has ended since.
+func broken(ctx context.Context, bus *signalBus) error {
+	select {
+	case <-ctx.Done():
+	case <-bus.ended:
+	}
+	if ctx.Err() != nil && bus.failed() == nil {
 		return nil
 	}
-	return s.failureErr
+	return fmt.Errorf("signal bus stopped: %w", bus.err)
 }
 
-// Run brings the scenario up, keeps it running until ctx is cancelled or a
-// medium it runs stops, then tears it down. It returns the startup failure
-// as a *StartupError, or the medium's and the teardown's failures joined,
-// either under ErrDockerUnreachable when the Docker daemon could not be
-// reached; the session ends in PhaseStopped, or PhaseFailed when anything
-// failed.
-// The event bus closes when Run returns.
-func (s *Session) Run(ctx context.Context) error {
-	ctx = logging.IntoContext(ctx, s.logger)
-	defer s.bus.Close()
-	defer s.closeDeployLog()
-	// Every medium has stopped, and its recordings are written, by then
-	defer s.closeMedia(context.WithoutCancel(ctx))
-
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	run := newRunners(len(s.media) + 1)
-	mgr, media, err := s.start(runCtx, run)
-	if err != nil {
-		cancel()
-		// Marked first, so the failure message names Docker before the step
-		err = DockerError(&StartupError{Err: errors.Join(err, run.wait())})
-		s.fail(err.Error(), err)
-		return fmt.Errorf("scenario %q: %w", s.id, err)
+// finish moves the session to its last phase: failed when it broke because of err
+// or the teardown left something behind.
+func (s *Session) finish(err, left error) {
+	s.mu.Lock()
+	s.leftBehind = left
+	s.mu.Unlock()
+	switch {
+	case err != nil:
+		s.fail(DockerError(errors.Join(err, left)))
+	case left != nil:
+		s.fail(fmt.Errorf("stopped with errors: %w", left))
+	default:
+		s.transition(PhaseStopped, slog.LevelInfo, "stopped")
 	}
-	s.transition(PhaseRunning, events.EventInfo, "running")
-	return s.supervise(ctx, cancel, run, mgr, media)
 }
 
-// start brings the scenario up: the signal bus, the wifi radios and the host
-// hardware check, the nodes, every medium attached to them, then the start
-// instant. It returns the deployment manager and the media to tear down; on
-// failure it rolls back what it brought up and returns the failure joined
-// with the rollback's.
-func (s *Session) start(ctx context.Context, run *runners) (*deployment.Manager, []mediumEntry, error) {
+// start brings the scenario up: its preparation, the signal bus, the wifi radios
+// and the host hardware check, the nodes, every medium attached to them, then the
+// start instant. Whatever it returns is for the caller to end: the signal bus and
+// the deployment manager are nil when it did not get that far.
+func (s *Session) start(ctx context.Context) (bus *signalBus, mgr *deployment.Manager, err error) {
 	if err := signalloop.CheckSocketPath(s.socketPath); err != nil {
 		return nil, nil, err
 	}
+	prepared, err := s.cfg.Prepare(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	s.adopt(prepared)
 	if err := os.MkdirAll(filepath.Dir(s.socketPath), busDirPerm); err != nil {
 		return nil, nil, fmt.Errorf("prepare bus dir: %w", err)
 	}
-	run.start(ctx, s.media, s.Emit)
+	s.Emit(slog.LevelInfo, "starting signal bus")
+	bus = runSignalBus(ctx, s.sigMgr.Run)
 	if err := s.prepareMedia(ctx); err != nil {
-		return nil, nil, err
+		return bus, nil, err
 	}
 
-	mgr := deployment.NewManager(s.deployer, s.id, s.deploymentConfig())
-	if err := s.deployNodes(ctx, mgr, run); err != nil {
-		return nil, nil, s.rollback(ctx, err, s.media, nil)
+	mgr = deployment.NewManager(s.cfg.Deployer, s.cfg.ID, s.deploymentConfig())
+	err = s.bringUp(ctx, mgr)
+	// A bus that has stopped is usually why the nodes did not come up, and is the
+	// failure of a startup that a stop then cut short
+	busErr := bus.failed()
+	if busErr != nil && errors.Is(err, context.Canceled) {
+		return bus, mgr, fmt.Errorf("signal bus stopped: %w", busErr)
 	}
-	media := s.nodeMedia()
-	if err := s.wire(ctx, mgr, media); err != nil {
-		return nil, nil, s.rollback(ctx, fmt.Errorf("wire links: %w", err), media, mgr)
+	if err != nil && busErr != nil {
+		err = fmt.Errorf("%w (the signal bus had already stopped: %w)", err, busErr)
 	}
-	if err := s.awaitNodes(ctx, mgr); err != nil {
-		return nil, nil, s.rollback(ctx, err, media, mgr)
+	return bus, mgr, err
+}
+
+// bringUp deploys the nodes, wires them and waits until they are ready.
+func (s *Session) bringUp(ctx context.Context, mgr *deployment.Manager) error {
+	if err := s.deployNodes(ctx, mgr); err != nil {
+		return fmt.Errorf("deploy nodes: %w", err)
 	}
-	return mgr, media, nil
+	if err := s.wire(ctx, mgr); err != nil {
+		return fmt.Errorf("wire links: %w", err)
+	}
+	return s.awaitNodes(ctx, mgr)
 }
 
 // prepareMedia loads the wifi radios, then checks the host hardware the
-// scenario borrows; a failed check gives the radios back.
+// scenario borrows.
 func (s *Session) prepareMedia(ctx context.Context) error {
 	if s.wifiMgr.Active() {
-		s.Emit(events.EventInfo, "provisioning wifi")
+		s.Emit(slog.LevelInfo, "provisioning wifi")
 	}
 	if err := s.wifiMgr.Prepare(ctx); err != nil {
 		return fmt.Errorf("provision wifi: %w", err)
 	}
 	if s.hwMgr.Active() {
-		s.Emit(events.EventInfo, "checking host hardware")
+		s.Emit(slog.LevelInfo, "checking host hardware")
 	}
 	if err := s.hwMgr.Prepare(ctx); err != nil {
-		return s.rollback(ctx, fmt.Errorf("check host hardware: %w", err), s.media, nil)
+		return fmt.Errorf("check host hardware: %w", err)
 	}
 	return nil
 }
 
 // deployNodes deploys every node through mgr, then follows and watches the
-// containers. A failure carries the errors of the media that had already
-// stopped, usually its cause.
-func (s *Session) deployNodes(ctx context.Context, mgr *deployment.Manager, run *runners) error {
-	s.Emit(events.EventInfo, "deploying nodes")
-	if err := mgr.Deploy(ctx, s.sc.Nodes, s.sc.Links, s.sc.Buses, s.layout(s.sc.Nodes), s.progress); err != nil {
-		if runErr := run.stopped(); runErr != nil {
-			err = fmt.Errorf("%w (a medium had already stopped: %w)", err, runErr)
-		}
-		return fmt.Errorf("deploy nodes: %w", err)
+// containers.
+func (s *Session) deployNodes(ctx context.Context, mgr *deployment.Manager) error {
+	s.Emit(slog.LevelInfo, "deploying nodes")
+	sc := s.cfg.Scenario
+	if err := mgr.Deploy(ctx, sc.Nodes, sc.Links, sc.Buses, s.layout(sc.Nodes), s.progress); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	s.mgr = mgr
@@ -361,48 +386,37 @@ func (s *Session) deployNodes(ctx context.Context, mgr *deployment.Manager, run 
 	return nil
 }
 
-// nodeMedia creates the wired medium over the deployed scenario and returns
-// every medium in attach order: wifi, links, hardware, CAN bus.
-func (s *Session) nodeMedia() []mediumEntry {
-	ethernetMgr := ethernet.NewManager(s.linker, s.sc.Links, s.sc.Nodes, deployment.GuestBridges(s.sc.Nodes))
-	s.mu.Lock()
-	s.ethernetMgr = ethernetMgr
-	s.mu.Unlock()
-	return append(slices.Clone(s.media),
-		mediumEntry{Name: "links", LeftBehind: "links", Manager: ethernetMgr},
-		mediumEntry{Name: "hardware", LeftBehind: "host ports", AttachMsg: activeMsg(s.hwMgr.Active(), "claiming and wiring hardware devices"), Manager: s.hwMgr},
-		s.canEntry(),
-	)
-}
-
-// canEntry is the CAN bus medium.
-func (s *Session) canEntry() mediumEntry {
-	return mediumEntry{Name: "CAN bus", LeftBehind: "vcan interfaces/relay", Manager: s.canMgr}
-}
-
-// wire attaches media to the namespaces of the nodes they reach, then starts
-// observing the wired scenario.
-func (s *Session) wire(ctx context.Context, mgr *deployment.Manager, media []mediumEntry) error {
-	s.Emit(events.EventInfo, "wiring links")
-	netnsByNode, err := resolveNamespaces(ctx, mgr, s.sc)
+// wire attaches the media to the namespaces of the nodes that run, then starts
+// observing the wired scenario. A node that has exited keeps no interface, its
+// neighbours' ones standing without a cable; one that exits meanwhile is
+// disconnected afterwards (containerStopped waits for the lock).
+func (s *Session) wire(ctx context.Context, mgr *deployment.Manager) error {
+	s.ops.Lock()
+	defer s.ops.Unlock()
+	s.Emit(slog.LevelInfo, "wiring links")
+	names := make([]string, len(s.cfg.Scenario.Nodes))
+	for i, n := range s.cfg.Scenario.Nodes {
+		names[i] = n.Name
+	}
+	netnsByNode, err := mgr.RunningNamespaces(ctx, names)
 	if err != nil {
 		return err
 	}
-	if err := attachAll(ctx, media, netnsByNode, s.Emit); err != nil {
+	if err := attachAll(ctx, s.media, netnsByNode, s.Emit); err != nil {
 		return err
 	}
-	_, ethernetMgr := s.deployed()
-	s.startObserving(ctx, ethernetMgr.Links(), netnsByNode)
+	s.startObserving(ctx, s.ethernetMgr.Links(), netnsByNode)
 	return nil
 }
 
 // awaitNodes waits for the vm guests, provisions the OpenPLC nodes, then
 // sets the instant the simulated nodes take their first step at.
 func (s *Session) awaitNodes(ctx context.Context, mgr *deployment.Manager) error {
-	if err := mgr.WaitVMsReady(ctx, s.sc.Nodes, s.readyTimeout, s.readyInterval, s.progress); err != nil {
+	nodes, timeout, interval := s.cfg.Scenario.Nodes, s.cfg.ReadyTimeout, s.cfg.ReadyInterval
+	if err := mgr.WaitVMsReady(ctx, nodes, timeout, interval, s.progress); err != nil {
 		return fmt.Errorf("wait guests: %w", err)
 	}
-	if err := mgr.ProvisionOpenPLCNodes(ctx, s.sc.Nodes, s.srcDir, s.readyTimeout, s.readyInterval, s.progress); err != nil {
+	if err := mgr.ProvisionOpenPLCNodes(ctx, nodes, s.cfg.SrcDir, timeout, interval, s.progress); err != nil {
 		return fmt.Errorf("provision openplc nodes: %w", err)
 	}
 	if err := s.setStart(ctx); err != nil {
@@ -417,22 +431,22 @@ func (s *Session) awaitNodes(ctx context.Context, mgr *deployment.Manager) error
 // named in a warning and joins the instant's grid when it is.
 func (s *Session) setStart(ctx context.Context) error {
 	var nodes []string
-	for _, n := range s.sc.Nodes {
+	for _, n := range s.cfg.Scenario.Nodes {
 		if n.RunsNodeRunner() {
 			nodes = append(nodes, n.Name)
 		}
 	}
 	if len(nodes) > 0 {
-		s.Emit(events.EventInfo, fmt.Sprintf("waiting for %d simulated nodes to be ready", len(nodes)))
+		s.Emit(slog.LevelInfo, fmt.Sprintf("waiting for %d simulated nodes to be ready", len(nodes)))
 	}
-	start, missing, err := s.sigMgr.StartNodes(ctx, nodes, s.startMargin, s.startTimeout)
+	start, missing, err := s.sigMgr.StartNodes(ctx, nodes, s.cfg.SignalStartMargin, s.cfg.SignalStartTimeout)
 	if err != nil {
 		return err
 	}
 	if len(missing) > 0 {
-		s.Emit(events.EventWarning, fmt.Sprintf("simulated nodes not ready within %s: %s (they join the start grid when ready)", s.startTimeout, strings.Join(missing, ", ")))
+		s.Emit(slog.LevelWarn, fmt.Sprintf("simulated nodes not ready within %s: %s (they join the start grid when ready)", s.cfg.SignalStartTimeout, strings.Join(missing, ", ")))
 	}
-	s.Emit(events.EventInfo, "simulated nodes start at "+start.Wall.UTC().Format(time.RFC3339Nano))
+	s.Emit(slog.LevelInfo, "simulated nodes start at "+start.Wall.UTC().Format(time.RFC3339Nano))
 	if s.run != nil {
 		if err := s.run.RecordStart(ctx, start.Monotonic, start.Wall); err != nil {
 			s.observerWarning(err.Error())
@@ -441,68 +455,38 @@ func (s *Session) setStart(ctx context.Context) error {
 	return nil
 }
 
-// supervise waits until ctx is cancelled or a medium it runs stops, then
-// tears the scenario down and moves it to its final phase. It returns the
-// medium's failure joined with the teardown's, marked by DockerError.
-func (s *Session) supervise(ctx context.Context, cancel context.CancelFunc, run *runners, mgr *deployment.Manager, media []mediumEntry) error {
-	stopped := run.next(ctx)
-	// Cancelled first: a node operation in flight gives up the lock teardown waits for
-	cancel()
-	err := DockerError(errors.Join(stopped, s.teardown(context.WithoutCancel(ctx), mgr, media), run.wait()))
-	switch {
-	case stopped != nil:
-		s.fail(stopped.Error(), err)
-	case err != nil:
-		s.fail(fmt.Sprintf("stopped with errors: %v", err), err)
-	default:
-		s.transition(PhaseStopped, events.EventInfo, "stopped")
-		return nil
-	}
-	return fmt.Errorf("scenario %q: %w", s.id, err)
-}
-
-// teardown stops the running scenario under the operation lock: it silences
-// the node exits, stops observing, notes the changed sources, copies the
-// observed files out, then releases media and nodes.
-func (s *Session) teardown(ctx context.Context, mgr *deployment.Manager, media []mediumEntry) error {
+// teardown undoes what start did, however far it got, under the operation lock: it
+// silences the node exits, stops observing and, for a scenario that ran, notes the
+// changed sources and copies the observed files out; then it releases the media and
+// mgr's nodes, if any, and closes the recordings. It returns every failure to
+// release, joined.
+func (s *Session) teardown(ctx context.Context, mgr *deployment.Manager, ran bool) error {
 	s.ops.Lock()
 	defer s.ops.Unlock()
-	s.transition(PhaseStopping, events.EventInfo, "stopping")
+	s.transition(PhaseStopping, slog.LevelInfo, "stopping")
 	s.quietExits()
 	s.stopObserving()
-	s.noteSourceChanges(ctx, "at teardown")
-	s.collectEvidence(ctx, mgr)
-	return s.release(ctx, "teardown", media, mgr)
-}
-
-// rollback undoes a failed startup: it silences the node exits, stops
-// observing, then releases media and, when set, mgr's nodes. It returns
-// cause joined with what could not be undone.
-func (s *Session) rollback(ctx context.Context, cause error, media []mediumEntry, mgr *deployment.Manager) error {
-	s.quietExits()
-	s.stopObserving()
-	return errors.Join(cause, s.release(context.WithoutCancel(ctx), "rollback", media, mgr))
-}
-
-// release tears down media, then mgr's nodes when mgr is set, then ends the
-// log followers once the containers are gone. verb names the step in the
-// warnings and in the returned error, which joins every failure.
-func (s *Session) release(ctx context.Context, verb string, media []mediumEntry, mgr *deployment.Manager) error {
-	err := teardownMedia(ctx, media, verb, s.Emit)
+	if ran {
+		s.noteSourceChanges(ctx, "at teardown")
+		s.collectEvidence(ctx, mgr)
+	}
+	err := teardownMedia(ctx, s.media, s.Emit)
 	if mgr != nil {
 		if nodesErr := mgr.Teardown(ctx); nodesErr != nil {
-			s.Emit(events.EventWarning, fmt.Sprintf("%s nodes: %v (containers may be left on the host)", verb, nodesErr))
-			err = errors.Join(err, fmt.Errorf("%s nodes: %w", verb, nodesErr))
+			s.Emit(slog.LevelWarn, fmt.Sprintf("teardown nodes: %v (containers may be left on the host)", nodesErr))
+			err = errors.Join(err, fmt.Errorf("teardown nodes: %w", nodesErr))
 		}
 	}
+	// The log followers end with the containers, the CAN recordings with the bus
 	s.stopLogs()
+	s.closeMedia(ctx)
 	return err
 }
 
 // deploymentConfig is the deployment manager's configuration, with the run
 // recording the seeded and compiled files.
 func (s *Session) deploymentConfig() deployment.ManagerConfig {
-	cfg := s.deploy
+	cfg := s.cfg.Deployment
 	cfg.Recorder = s.runRecorder()
 	return cfg
 }
@@ -512,26 +496,18 @@ func (s *Session) deploymentConfig() deployment.ManagerConfig {
 func (s *Session) layout(nodes []schema.Node) deployment.Layout {
 	return deployment.Layout{
 		Mounts:  s.nodeMounts(nodes),
-		SrcDir:  s.srcDir,
+		SrcDir:  s.cfg.SrcDir,
 		SpecDir: s.specDir,
-		VMDir:   s.vmDir,
+		VMDir:   s.cfg.VMDir,
 		PKIDir:  s.pkiDir,
 	}
 }
 
-// deployed returns the deployment manager and the wired medium, both nil
-// until the nodes are deployed.
-func (s *Session) deployed() (*deployment.Manager, *ethernet.Manager) {
+// deployed returns the deployment manager, nil until the nodes are deployed.
+func (s *Session) deployed() *deployment.Manager {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.mgr, s.ethernetMgr
-}
-
-// closeDeployLog closes the deploy log file, when the session writes one.
-func (s *Session) closeDeployLog() {
-	if s.deployLogFile != nil {
-		_ = s.deployLogFile.Close()
-	}
+	return s.mgr
 }
 
 // activeMsg is msg when active, empty otherwise.

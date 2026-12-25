@@ -153,11 +153,14 @@ func radioLink() schema.Link {
 func attached(t *testing.T, f *fakeLinker, links []schema.Link, ns map[string]string) *Manager {
 	t.Helper()
 	m := NewManager(f, links, nil, nil)
-	if err := m.Attach(t.Context(), ns, nil); err != nil {
+	if err := m.Attach(t.Context(), ns, discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	return m
 }
+
+// discard is a report nobody reads.
+func discard(string) {}
 
 // TestAttachCreatesAllLinks checks every wired link becomes a created veth
 // pair with its namespaces, addresses, gateway and MACs, reported in order.
@@ -213,7 +216,7 @@ func TestAttachScopesGatewayOfEgressNode(t *testing.T) {
 		{A: schema.Endpoint{Node: "hmi", Iface: "eth1"}, B: schema.Endpoint{Node: "ext-router", Iface: "eth2"}},
 	}
 	m := NewManager(f, links, nodes, nil)
-	if err := m.Attach(t.Context(), netnsFor("c2", "ext-router", "hmi"), nil); err != nil {
+	if err := m.Attach(t.Context(), netnsFor("c2", "ext-router", "hmi"), discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 
@@ -237,7 +240,7 @@ func TestAttachLeavesVMAddressToGuest(t *testing.T) {
 		{Name: "plc", Interfaces: []schema.Interface{{Name: "eth1", Address: "10.0.0.1/24"}}},
 	}
 	m := NewManager(f, links, nodes, map[string]map[string]string{"workstation": {"eth1": "vmbr0"}})
-	if err := m.Attach(t.Context(), netnsFor("workstation", "plc"), nil); err != nil {
+	if err := m.Attach(t.Context(), netnsFor("workstation", "plc"), discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	created := f.created[0]
@@ -283,7 +286,6 @@ func TestAttachConditionsEachDirection(t *testing.T) {
 // and Teardown removes the links wired before it.
 func TestTeardownAfterAFailedAttach(t *testing.T) {
 	longName := []schema.Link{{A: schema.Endpoint{Node: "a", Iface: "this-interface-name-is-far-too-long"}, B: schema.Endpoint{Node: "b", Iface: "eth1"}}}
-	unknownA := []schema.Link{{A: schema.Endpoint{Node: "ghost", Iface: "eth1"}, B: schema.Endpoint{Node: "b", Iface: "eth1"}}}
 	cases := []struct {
 		name        string
 		links       []schema.Link
@@ -292,16 +294,14 @@ func TestTeardownAfterAFailedAttach(t *testing.T) {
 		wantCreated int
 		wantErr     string
 	}{
-		{"unknown A node creates nothing", unknownA, netnsFor("b"), 0, 0, `link 0: no network namespace for node "ghost"`},
-		{"unknown B node leaves the first link", twoLinks(), netnsFor("a", "b"), 0, 1, `link 1: no network namespace for node "c"`},
-		{"invalid interface name creates nothing", longName, netnsFor("a", "b"), 0, 0, "link 0:"},
-		{"create failure leaves the first link", twoLinks(), netnsFor("a", "b", "c"), 2, 1, "link 1: create failed"},
+		{"invalid interface name creates nothing", longName, netnsFor("a", "b"), 0, 0, "link a:this-interface-name-is-far-too-long - b:eth1:"},
+		{"create failure leaves the first link", twoLinks(), netnsFor("a", "b", "c"), 2, 1, "link b:eth2 - c:eth1: create failed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeLinker{failCreate: map[int]bool{tc.failCreate: true}}
 			m := NewManager(f, tc.links, nil, nil)
-			err := m.Attach(t.Context(), tc.ns, nil)
+			err := m.Attach(t.Context(), tc.ns, discard)
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("Attach = %v, want an error containing %q", err, tc.wantErr)
 			}
@@ -310,6 +310,17 @@ func TestTeardownAfterAFailedAttach(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAttachWithANodeDown checks a link to a node that does not run is left out,
+// the running end's interface standing without a cable.
+func TestAttachWithANodeDown(t *testing.T) {
+	f, ns := &fakeLinker{}, netnsFor("a", "b")
+	m := NewManager(f, twoLinks(), spareNodes(), nil)
+	if err := m.Attach(t.Context(), ns, discard); err != nil {
+		t.Fatalf("Attach = %v, want the running nodes wired", err)
+	}
+	f.want(t, "attach", ns, map[string]string{"a:eth1": "cable", "b:eth1": "cable", "b:eth2": "unplugged", "a:eth9": "unplugged"})
 }
 
 // TestTeardownRemovesInReverse checks Teardown removes the links newest
@@ -381,7 +392,7 @@ func TestDetachNodeRemovesOnlyItsLinks(t *testing.T) {
 func TestAttachNodeWiresOnlyMatchingLinks(t *testing.T) {
 	f := &fakeLinker{}
 	m := NewManager(f, threeLinks(), nil, nil)
-	if err := m.AttachNode(t.Context(), "b", netnsFor("a", "b", "c", "d"), nil); err != nil {
+	if err := m.AttachNode(t.Context(), "b", netnsFor("a", "b", "c", "d"), discard); err != nil {
 		t.Fatalf("AttachNode: %v", err)
 	}
 	if len(f.created) != 2 || f.created[0].B.Iface != "eth1" || f.created[1].A.Iface != "eth2" {
@@ -400,7 +411,7 @@ func TestAttachNodeFailureKeepsTheRestOfTheTopology(t *testing.T) {
 	}
 	removedBefore := len(f.removed)
 	f.failCreate = map[int]bool{f.createNum + 2: true}
-	if err := m.AttachNode(t.Context(), "b", ns, nil); err == nil {
+	if err := m.AttachNode(t.Context(), "b", ns, discard); err == nil {
 		t.Fatal("AttachNode: nil error")
 	}
 	if got := len(f.removed) - removedBefore; got != 1 {
@@ -544,7 +555,7 @@ func TestAttachNodeKeepsRuntimeConditioning(t *testing.T) {
 	if _, err := m.Condition(t.Context(), "b", "eth1", now, schema.Conditioning{}, netnsFor("a", "b")); err != nil {
 		t.Fatalf("Condition: %v", err)
 	}
-	if err := m.AttachNode(t.Context(), "b", netnsFor("a", "b"), nil); err != nil {
+	if err := m.AttachNode(t.Context(), "b", netnsFor("a", "b"), discard); err != nil {
 		t.Fatalf("AttachNode: %v", err)
 	}
 	if got := f.created[1].B.Egress; got.CorruptPercent != 5 || !f.created[1].A.Egress.IsZero() {
@@ -684,7 +695,7 @@ func TestTeardownAfterAFailedUnpluggedInterface(t *testing.T) {
 	nodes := append(spareNodes(), schema.Node{Name: "d", Interfaces: []schema.Interface{{Name: "bad0"}}})
 	f, ns := &fakeLinker{failUnplugged: "bad0"}, netnsFor("a", "b", "c", "d")
 	m := NewManager(f, twoLinks(), nodes, nil)
-	err := m.Attach(t.Context(), ns, nil)
+	err := m.Attach(t.Context(), ns, discard)
 	if err == nil || !strings.Contains(err.Error(), "interface d:bad0") {
 		t.Fatalf("Attach = %v, want d:bad0's failure", err)
 	}
@@ -705,7 +716,7 @@ func TestDetachAndReattachKeepsNeighbourInterfaces(t *testing.T) {
 	f, ns := &fakeLinker{}, netnsFor("a", "b", "c")
 	m := NewManager(f, twoLinks(), twoNodes(), nil)
 	ctx := t.Context()
-	if err := m.Attach(ctx, ns, nil); err != nil {
+	if err := m.Attach(ctx, ns, discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	without := func(node string) map[string]string {
@@ -730,12 +741,12 @@ func TestDetachAndReattachKeepsNeighbourInterfaces(t *testing.T) {
 		}
 	}
 	ns["b"] = "/proc/9/ns/net"
-	if err := m.AttachNode(ctx, "b", without("c"), nil); err != nil {
+	if err := m.AttachNode(ctx, "b", without("c"), discard); err != nil {
 		t.Fatalf("AttachNode(b): %v", err)
 	}
 	f.want(t, "b back", ns, map[string]string{"a:eth1": "cable", "b:eth1": "cable", "b:eth2": "unplugged"})
 
-	if err := m.AttachNode(ctx, "c", ns, nil); err != nil {
+	if err := m.AttachNode(ctx, "c", ns, discard); err != nil {
 		t.Fatalf("AttachNode(c): %v", err)
 	}
 	f.want(t, "c back", ns, map[string]string{"a:eth1": "cable", "b:eth1": "cable", "b:eth2": "cable", "c:eth1": "cable"})
@@ -751,11 +762,11 @@ func TestDetachAndReattachKeepsNeighbourInterfaces(t *testing.T) {
 func TestAttachNodeFailureLeavesInterfacesUnplugged(t *testing.T) {
 	f, ns := &fakeLinker{}, netnsFor("a", "b", "c")
 	m := NewManager(f, twoLinks(), twoNodes(), nil)
-	if err := m.Attach(t.Context(), ns, nil); err != nil {
+	if err := m.Attach(t.Context(), ns, discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	f.failCreate = map[int]bool{f.createNum + 1: true}
-	if err := m.AttachNode(t.Context(), "a", ns, nil); err == nil {
+	if err := m.AttachNode(t.Context(), "a", ns, discard); err == nil {
 		t.Fatal("AttachNode: nil error")
 	}
 	f.want(t, "failed rewire", ns, map[string]string{"a:eth1": "unplugged", "b:eth1": "unplugged", "b:eth2": "cable", "c:eth1": "cable"})

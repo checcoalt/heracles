@@ -16,8 +16,9 @@ type EgressRules interface {
 	ApplyScenarioRules(ctx context.Context, scenarioID string, network nftables.ScenarioNetwork, nodes []nftables.NodeEgress) error
 	// Teardown removes every rule of scenarioID, also when none was applied.
 	Teardown(ctx context.Context, scenarioID string) error
-	// IsolateBridgePorts isolates every port of the bridge owning subnetCIDR.
-	IsolateBridgePorts(ctx context.Context, subnetCIDR string) error
+	// IsolatePort isolates the bridge port named port, a container's host-side
+	// veth, from the bridge's other isolated ports.
+	IsolatePort(ctx context.Context, port string) error
 	// HostVeth names the host-side veth of the interface holding ip in the
 	// namespace at netnsPath.
 	HostVeth(ctx context.Context, netnsPath string, ip netip.Addr) (string, error)
@@ -30,9 +31,9 @@ type HostBoundary struct {
 	Ports *netlink.Client
 }
 
-// IsolateBridgePorts delegates to Ports.
-func (b HostBoundary) IsolateBridgePorts(ctx context.Context, subnetCIDR string) error {
-	return b.Ports.IsolateBridgePorts(ctx, subnetCIDR)
+// IsolatePort delegates to Ports.
+func (b HostBoundary) IsolatePort(ctx context.Context, port string) error {
+	return b.Ports.IsolatePort(ctx, port)
 }
 
 // HostVeth delegates to Ports.

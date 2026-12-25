@@ -20,25 +20,28 @@ import "heracles/v1/vcs.proto";
 // Every method that goes through the host's Docker daemon answers
 // UNAVAILABLE with a DependencyUnavailable detail naming DEPENDENCY_DOCKER
 // when the backend could not reach the daemon; any other failure keeps its
-// own code. That covers CheckScenario, the operations on a running scenario
-// (Pause, Resume, Logs, Metrics, ConditionLink, the node
-// and snapshot RPCs) and the Docker RPCs. Build, Deploy and Destroy end
-// their stream with that same error, after the events of the failure; any
-// other failure of theirs is an error event on a stream that ends cleanly.
+// own code. That covers CheckScenario, Status and the operations on a running
+// scenario (Pause, Resume, Logs, Metrics, ConditionLink, the node and snapshot
+// RPCs) and the Docker RPCs. Build, Deploy and Destroy end their stream with the
+// error they failed with, whatever it is, after its events: a stream that ends
+// cleanly is an operation that succeeded, or a deploy that was stopped.
 service ControlService {
   // List summarises every scenario available to run.
   rpc List(ListRequest) returns (ListResponse);
-  // Build builds every image a scenario's nodes need, without deploying it,
-  // and streams progress events; the stream ends once building is done or
-  // has failed. Deploy builds the same images itself when they are not
-  // current.
+  // Build builds or pulls every image a scenario's nodes need, as its sources are
+  // now, without deploying it, and streams its events until it has ended; it is
+  // cancelled when the client leaves. Deploy goes through the same images itself,
+  // which takes little when they are already built.
   rpc Build(BuildRequest) returns (stream Event);
-  // Deploy starts a scenario and streams its progress events; the stream ends
-  // once the scenario is fully up or has failed. It runs exactly the source
-  // revision the client names (management.proto, "Source revisions"): the
-  // revision is checked, and the sources snapshotted, before anything is
-  // read, so a scenario changed by another client meanwhile is refused
-  // (ABORTED with a SourceConflict detail) instead of deployed unseen.
+  // Deploy starts a scenario and streams its events, from the checks on. The stream
+  // ends cleanly once the scenario is fully up, or when a Destroy stopped it before;
+  // it ends with the failure once a startup that failed has been undone, and the
+  // scenario can then be deployed again. A client that leaves does not stop it. It
+  // runs exactly the source revision the client names (management.proto, "Source
+  // revisions"): the revision is checked, and the sources snapshotted, before
+  // anything is read, so a scenario changed by another client meanwhile is refused
+  // (ABORTED with a SourceConflict detail) instead of deployed unseen. A scenario
+  // with any of the problems CheckScenario lists fails with FAILED_PRECONDITION.
   rpc Deploy(DeployRequest) returns (stream Event);
   // CheckScenario returns every problem that keeps a scenario from
   // deploying, all at once, from its current sources: the same Deploy refuses
@@ -56,8 +59,13 @@ service ControlService {
   // unknown scenario answers NOT_FOUND, a Docker daemon the compile cannot
   // reach UNAVAILABLE.
   rpc CheckScenario(CheckScenarioRequest) returns (CheckScenarioResponse);
-  // Destroy stops a running scenario and streams its teardown events; the stream
-  // ends when teardown is done.
+  // Destroy stops a scenario, running or still starting, and streams the events of
+  // its teardown; the stream ends when the scenario can be deployed again, with an
+  // error when something was left on the host, such as a container Docker did not
+  // remove. The scenario is then "failed" until its next deploy, which first removes
+  // the containers left; a radio module or a host interface left is the operator's
+  // to clear. A client that leaves does not stop the teardown. NOT_FOUND for a
+  // scenario that is not deployed.
   rpc Destroy(DestroyRequest) returns (stream Event);
   // Pause stops every node's container in a running scenario without
   // releasing its links, wireless radios, or medium; unlike Destroy it is
@@ -66,10 +74,12 @@ service ControlService {
   // Resume restarts every node's container in a paused scenario, bringing it
   // back to running.
   rpc Resume(ResumeRequest) returns (ResumeResponse);
-  // Status reports a running scenario's current snapshot.
+  // Status reports a scenario's phase and, while it is deployed, its run and its
+  // nodes. NOT_FOUND for a scenario that does not exist.
   rpc Status(StatusRequest) returns (StatusResponse);
-  // Events streams runtime events for a running scenario; the stream ends when
-  // the scenario stops.
+  // Events streams the events of a deployed scenario, from the first of its deploy
+  // through what happens while it runs to the end of its teardown, when the stream
+  // ends; none is ever left out. NOT_FOUND for a scenario that is not deployed.
   rpc Events(EventsRequest) returns (stream Event);
   // Logs streams one node's container logs. With follow set the stream stays
   // open and new lines arrive live; otherwise it ends once the existing logs are
@@ -127,10 +137,10 @@ service ControlService {
   // attached to and the daemon's own networks are refused with
   // FAILED_PRECONDITION.
   rpc RemoveDockerResource(RemoveDockerResourceRequest) returns (RemoveDockerResourceResponse);
-  // DownloadDeployLog streams the scenario's var/deploy.log, the log of its
-  // latest build or deploy (kept until the next one), in the same chunked
-  // shape as ManagementService.Export. NotFound before any build or deploy.
-  rpc DownloadDeployLog(DownloadDeployLogRequest) returns (stream DownloadDeployLogResponse);
+  // DownloadDeployLog streams the events of the scenario's last deploy, the ones
+  // Events gave while it was deployed, kept until the next deploy. NOT_FOUND for a
+  // scenario never deployed.
+  rpc DownloadDeployLog(DownloadDeployLogRequest) returns (stream Event);
   // ListObservedRuns lists the observer runs (one per deploy) recorded for
   // one scenario, or for every scenario when scenario_id is empty, newest
   // first.
@@ -138,7 +148,7 @@ service ControlService {
   // ListObservedFiles lists every file of one observer run.
   rpc ListObservedFiles(ListObservedFilesRequest) returns (ListObservedFilesResponse);
   // DownloadObservedFile streams one file ListObservedFiles listed, in the
-  // same chunked shape as DownloadDeployLog.
+  // same chunked shape as ManagementService.Export.
   rpc DownloadObservedFile(DownloadObservedFileRequest) returns (stream DownloadObservedFileResponse);
   // DownloadObservedRun streams one observer run's whole directory as a
   // gzip-compressed tar archive, in the same chunked shape as
@@ -169,9 +179,6 @@ message ListRequest {}
 message BuildRequest {
   // scenario_id is the scenario's identifier.
   string scenario_id = 1;
-  // expected_revision is the source revision the client means to build;
-  // required. A build of any other revision is refused.
-  string expected_revision = 2;
 }
 
 // DeployRequest names the scenario to start and how.
@@ -448,8 +455,28 @@ message ListResponse {
   repeated Summary summaries = 1;
 }
 
+// Phase is a scenario's lifecycle stage.
+enum Phase {
+  // PHASE_UNSPECIFIED is the zero value; never sent.
+  PHASE_UNSPECIFIED = 0;
+  // PHASE_STARTING is a deploy under way, from its checks on.
+  PHASE_STARTING = 1;
+  PHASE_RUNNING = 2;
+  PHASE_PAUSING = 3;
+  PHASE_PAUSED = 4;
+  // PHASE_STOPPING is a teardown under way, that of a failed or stopped startup
+  // included.
+  PHASE_STOPPING = 5;
+  // PHASE_STOPPED is a scenario that is not deployed.
+  PHASE_STOPPED = 6;
+  // PHASE_FAILED is a scenario whose last run failed: its deploy did, it broke while
+  // it ran, or its teardown left something on the host. It is kept on disk, so it
+  // survives a backend restart, until the next deploy.
+  PHASE_FAILED = 7;
+}
+
 // Summary is a light listing entry for one scenario: enough to show it in a menu
-// without loading its full descriptor. Mirrors orchestration.Summary.
+// without loading its full descriptor. Mirrors session.Summary.
 message Summary {
   // id is the scenario's identifier.
   string id = 1;
@@ -478,20 +505,14 @@ message Summary {
   // most-numerous first (ties alphabetical by type id). Computed at each
   // listing, never stored.
   repeated NodeTypeCount node_types = 8;
-  // phase is the scenario's lifecycle stage, in StatusResponse.phase's
-  // vocabulary (starting, running, pausing, paused, stopping, stopped,
-  // failed) and read from the same session. A scenario with no session is
-  // "stopped", or "failed" while its last deploy is recorded as failed: that
-  // record is kept on disk, so it survives a backend restart, and it goes
-  // when a new build or deploy of the scenario starts.
-  string phase = 9;
+  // phase is the scenario's lifecycle stage, the one Status gives.
+  Phase phase = 9;
   // updated_at is when the scenario's sources last changed: the newest
   // modification time among the files of its source tree. Unset when the
   // scenario has no source file to date it by.
   google.protobuf.Timestamp updated_at = 10;
-  // failure is why phase is "failed", in one line short enough for a list
-  // row: the message the session failed with, or the reason recorded for the
-  // last failed deploy. Empty in any other phase.
+  // failure is why phase is PHASE_FAILED, in one line short enough for a list
+  // row. Empty in any other phase.
   string failure = 11;
   // load_error is why the scenario could not be read (a deleted node type, a
   // malformed file), in one line; empty for one that loads. The fields its
@@ -512,34 +533,29 @@ message NodeTypeCount {
   int32 count = 3;
 }
 
-// StatusResponse wraps a scenario's snapshot. Mirrors orchestration.Status.
+// StatusResponse wraps a scenario's snapshot. Mirrors session.Status.
 message StatusResponse {
-  // scenario_id is the scenario's identifier.
-  string scenario_id = 1;
-  // phase is the scenario's lifecycle stage (starting, running, pausing,
-  // paused, stopping, stopped, failed); empty for a scenario that is not
-  // running.
-  string phase = 2;
-  // nodes is the scenario's nodes.
-  repeated NodeStatus nodes = 3;
-  // links is the scenario's network cables.
-  repeated LinkStatus links = 4;
+  // phase is the scenario's lifecycle stage.
+  Phase phase = 1;
+  // failure is why phase is PHASE_FAILED; one line, as in Summary. Empty in any
+  // other phase.
+  string failure = 2;
   // run_id is the observer run this execution writes into, the directory
-  // name under the scenario's observed/ tree: a timestamp id generated at
-  // Deploy.
-  string run_id = 5;
-  // failure is why phase is "failed" or, while phase is empty, why the last
-  // deploy failed, until a new build or deploy starts; one line, as in
-  // Summary. Empty otherwise.
-  string failure = 6;
+  // name under the scenario's observed/ tree: a timestamp id generated by the
+  // deploy once its checks have passed. Empty before that, for a deploy that is not
+  // recorded and for a scenario that is not deployed.
+  string run_id = 3;
+  // nodes is the scenario's nodes; empty for a scenario that is not deployed.
+  repeated NodeStatus nodes = 4;
 }
 
-// NodeStatus describes one node in a scenario: its declared identity plus its
-// observed runtime condition. Mirrors orchestration.NodeStatus.
+// NodeStatus describes one node in a scenario: its name, and what its container is
+// once the nodes are up. Mirrors session.NodeStatus.
 message NodeStatus {
   // name is the node's scenario-unique name.
   string name = 1;
-  // image is the Docker image the node runs.
+  // image is the image the node's container was created from, such as
+  // "alpine:3.20" or the "heracles/node:<hash>" built for it.
   string image = 2;
   // state is the container's observed lifecycle word ("running", "exited", ...),
   // "gone" when its container is missing, or empty before the nodes are up.
@@ -553,58 +569,34 @@ message NodeStatus {
   string health = 6;
 }
 
-// LinkStatus describes one network cable in a scenario. Mirrors
-// orchestration.LinkStatus.
-message LinkStatus {
-  // a and b are the names of the nodes the cable joins.
-  string a = 1;
-  string b = 2;
-}
-
-// EventKind classifies a runtime event by severity. Mirrors
-// orchestration.EventKind.
-enum EventKind {
-  // EVENT_KIND_UNSPECIFIED is the zero value; it is never sent deliberately.
-  EVENT_KIND_UNSPECIFIED = 0;
-  // EVENT_KIND_INFO is an informational lifecycle message.
-  EVENT_KIND_INFO = 1;
-  // EVENT_KIND_WARNING flags a recoverable problem.
-  EVENT_KIND_WARNING = 2;
-  // EVENT_KIND_ERROR flags a fatal problem that stops the scenario.
-  EVENT_KIND_ERROR = 3;
-}
-
-// EventLevel is the log level a logged event was recorded at.
+// EventLevel is an event's severity.
 enum EventLevel {
-  // EVENT_LEVEL_UNSPECIFIED marks an event no log record produced; its kind
-  // still carries its severity.
+  // EVENT_LEVEL_UNSPECIFIED is the zero value; never sent.
   EVENT_LEVEL_UNSPECIFIED = 0;
-  EVENT_LEVEL_TRACE = 1;
-  EVENT_LEVEL_DEBUG = 2;
-  EVENT_LEVEL_INFO = 3;
-  EVENT_LEVEL_WARN = 4;
-  EVENT_LEVEL_ERROR = 5;
+  // EVENT_LEVEL_INFO is progress.
+  EVENT_LEVEL_INFO = 1;
+  // EVENT_LEVEL_WARN is a problem the scenario goes on with.
+  EVENT_LEVEL_WARN = 2;
+  // EVENT_LEVEL_ERROR is a failure.
+  EVENT_LEVEL_ERROR = 3;
 }
 
-// Event is one entry in a scenario's lifecycle or runtime stream. Mirrors
-// orchestration.Event.
+// Event is one entry in what a build or a scenario tells while it runs. The
+// backend's console level does not change which ones there are. Mirrors
+// events.Event.
 message Event {
-  // kind is the event's severity.
-  EventKind kind = 1;
-  // scenario is the identifier of the scenario the event belongs to.
-  string scenario = 2;
-  // message is the human-readable description, as plain text: it carries
-  // neither the attributes nor terminal color codes.
-  string message = 3;
   // time is when the event occurred.
-  google.protobuf.Timestamp time = 4;
-  // level is the log level the event was logged at.
-  EventLevel level = 5;
+  google.protobuf.Timestamp time = 1;
+  // level is the event's severity.
+  EventLevel level = 2;
   // component is the backend layer that logged the event; empty when none
   // is bound.
-  string component = 6;
+  string component = 3;
+  // message is the human-readable description, as plain text: it carries
+  // neither the attributes nor terminal color codes.
+  string message = 4;
   // attrs are the logged record's attributes, in order, bound ones first.
-  repeated EventAttr attrs = 7;
+  repeated EventAttr attrs = 5;
 }
 
 // EventAttr is one attribute of a logged event, its value rendered as text.
@@ -942,12 +934,6 @@ message DeleteObservedRunsResponse {
 message DownloadDeployLogRequest {
   // scenario_id is the scenario's identifier.
   string scenario_id = 1;
-}
-
-// DownloadDeployLogResponse carries one ordered slice of the log's byte
-// stream. The client concatenates the chunks in arrival order.
-message DownloadDeployLogResponse {
-  bytes chunk = 1;
 }
 
 // GetConfigRequest is the request for GetConfig.

@@ -66,7 +66,6 @@ describe('the documentation in docs/', () => {
     const rendered = screen.getAllByRole('table');
     expect(rendered).toHaveLength(tables.length);
     let checkedProto = false;
-    let checkedMedium = false;
     rendered.forEach((el, idx) => {
       const entry = tables[idx];
       if (!entry) return;
@@ -90,13 +89,8 @@ describe('the documentation in docs/', () => {
           'hs-prose__cell--prose',
         ]);
       }
-      if (entry.slug === 'modules/backend/domain/medium' && entry.block.head.length === 4) {
-        checkedMedium = true;
-        expect(headers.every((h) => h.className === '')).toBe(true);
-      }
     });
     expect(checkedProto).toBe(true);
-    expect(checkedMedium).toBe(true);
   });
 });
 

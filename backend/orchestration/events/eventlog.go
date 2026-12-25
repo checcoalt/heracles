@@ -2,11 +2,11 @@ package events
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
-
-	"heracles/backend/logging"
+	"strings"
 )
 
 // Attribute keys the event carries in fields of its own rather than in Attrs.
@@ -15,11 +15,11 @@ const (
 	componentKey = "component"
 )
 
-// eventHandler is a slog.Handler that publishes every accepted record as an
-// Event, then passes the record on to next.
+// eventHandler is a slog.Handler that publishes every record of level INFO or
+// above as an Event, and passes to next the records next accepts.
 type eventHandler struct {
 	next    slog.Handler
-	publish func(Event)
+	publish func(Event) error
 	// bound are the WithAttrs attributes, flattened under their group.
 	bound []Attr
 	// component is the first component bound outside any group.
@@ -29,22 +29,28 @@ type eventHandler struct {
 }
 
 // NewEventLogger returns a logger that logs through base and also publishes
-// every record base accepts as an Event: the bare message, the level and the
-// EventKind it maps to, the component and the other attributes. The caller's
-// publish sets the scenario.
-func NewEventLogger(base *slog.Logger, publish func(Event)) *slog.Logger {
+// every record of level INFO or above, whatever level base takes, as an Event: the
+// bare message, the level, the component and the other attributes.
+func NewEventLogger(base *slog.Logger, publish func(Event) error) *slog.Logger {
 	return slog.New(&eventHandler{next: base.Handler(), publish: publish})
 }
 
-// Enabled defers to the wrapped handler.
+// Enabled accepts what is published and what the wrapped handler accepts.
 func (h *eventHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	return h.next.Enabled(ctx, level)
+	return level >= slog.LevelInfo || h.next.Enabled(ctx, level)
 }
 
-// Handle publishes r as an event, then returns next's result for it.
+// Handle publishes r as an event and hands it to next, each if it takes its
+// level, and returns the errors of both.
 func (h *eventHandler) Handle(ctx context.Context, r slog.Record) error {
-	h.publish(h.event(r))
-	return h.next.Handle(ctx, r)
+	var published, logged error
+	if r.Level >= slog.LevelInfo {
+		published = h.publish(h.event(r))
+	}
+	if h.next.Enabled(ctx, r.Level) {
+		logged = h.next.Handle(ctx, r)
+	}
+	return errors.Join(published, logged)
 }
 
 // WithAttrs returns a handler that binds attrs, under the current group, on
@@ -83,10 +89,9 @@ func (h *eventHandler) event(r slog.Record) Event {
 		return true
 	})
 	return Event{
-		Kind:      kindFromLevel(r.Level),
-		Message:   r.Message,
+		Message:   validText(r.Message),
 		Time:      r.Time,
-		Level:     logging.LevelName(r.Level),
+		Level:     r.Level,
 		Component: component,
 		Attrs:     attrs,
 	}
@@ -119,8 +124,14 @@ func appendAttr(attrs *[]Attr, group string, a slog.Attr, component string, take
 	case key == componentKey && take:
 		return a.Value.String()
 	}
-	*attrs = append(*attrs, Attr{Key: key, Value: fmt.Sprint(a.Value.Any())})
+	*attrs = append(*attrs, Attr{Key: key, Value: validText(fmt.Sprint(a.Value.Any()))})
 	return component
+}
+
+// validText replaces what is not UTF-8 in s, such as bytes of a program's output,
+// which no stream of events could carry.
+func validText(s string) string {
+	return strings.ToValidUTF8(s, "\uFFFD")
 }
 
 // groupedKey prefixes key with the dot-joined group chain, as slog's text
@@ -130,16 +141,4 @@ func groupedKey(group, key string) string {
 		return key
 	}
 	return group + "." + key
-}
-
-// kindFromLevel maps a log level to the event kind it publishes as.
-func kindFromLevel(level slog.Level) EventKind {
-	switch {
-	case level >= slog.LevelError:
-		return EventError
-	case level >= slog.LevelWarn:
-		return EventWarning
-	default:
-		return EventInfo
-	}
 }

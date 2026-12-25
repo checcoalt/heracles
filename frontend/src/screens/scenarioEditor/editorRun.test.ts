@@ -34,7 +34,7 @@ describe('terminalSummary', () => {
       ),
     ).toBe('Deploy failed at plc-1. Open the terminal for the log.');
     expect(terminalSummary({ phase: 'failed', record: false }, 1)).toBe(
-      'Deploy failed. Open the terminal for the log.',
+      'The last run failed. Open the terminal for the log.',
     );
     expect(terminalSummary({ phase: 'stopping', record: false }, 1)).toBe('Stopping');
     expect(terminalSummary({ phase: 'pausing', record: false }, 1)).toBe('Pausing');

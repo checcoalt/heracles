@@ -190,7 +190,7 @@ func inodeOf(info fs.FileInfo) uint64 {
 // directory is the one entry ".". An entry that vanishes mid-scan is reported as
 // ErrSourceUnstable.
 func (r *Repository) ScanSource(ctx context.Context, id string) ([]SourceEntry, error) {
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +244,7 @@ const instanceFormat = 1
 // scenario's lock.
 func (r *Repository) EnsureInstance(ctx context.Context, id string) (string, error) {
 	logging.Trace(ctx, nil, "ensure instance identity", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return "", err
 	}

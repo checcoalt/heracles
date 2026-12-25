@@ -230,7 +230,7 @@ func (s *Service) publishReplacement(ctx context.Context, id string, staging *st
 		return Binding{}, err
 	}
 	var written Binding
-	err := s.GuardRemoval(id, func() error {
+	err := s.GuardRemoval(ctx, id, func() error {
 		var err error
 		written, err = staging.Publish(ctx, repo, id, binding, s.firstRemoteState(binding))
 		return err

@@ -32,7 +32,7 @@ export function terminalSummary(run: RunState, tabCount: number): string {
     case 'failed':
       return run.failure
         ? `${run.failure.title} Open the terminal for the log.`
-        : 'Deploy failed. Open the terminal for the log.';
+        : 'The last run failed. Open the terminal for the log.';
     case 'stopped':
       return tabCount > 0
         ? `Stopped, ${tabs(tabCount)} from the last run`

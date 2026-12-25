@@ -112,7 +112,7 @@ func drainEvents(t *testing.T, method string, stream *connect.ServerStreamForCli
 	t.Helper()
 	for stream.Receive() {
 		ev := stream.Msg()
-		if ev.GetKind() == heraclesv1.EventKind_EVENT_KIND_ERROR {
+		if ev.GetLevel() == heraclesv1.EventLevel_EVENT_LEVEL_ERROR {
 			t.Fatalf("%s: error event: %s", method, ev.GetMessage())
 		}
 	}

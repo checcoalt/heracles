@@ -3,6 +3,7 @@ package orchestration
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -63,7 +64,7 @@ func runningLinkedDemo(t *testing.T) (*Orchestrator, *recordingDeployer) {
 		dep.setDown(nil)
 		_ = destroy(context.Background(), o)
 	})
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 	return o, dep
 }
 
@@ -146,7 +147,7 @@ func lastError(t *testing.T, stream <-chan events.Event) (message, attr string) 
 			if !ok {
 				return message, attr
 			}
-			if e.Kind != events.EventError {
+			if e.Level != slog.LevelError {
 				continue
 			}
 			message, attr = e.Message, ""
@@ -164,7 +165,7 @@ func lastError(t *testing.T, stream <-chan events.Event) (message, attr string) 
 // TestDeployEndsWithAnUnreachableDaemon checks a deploy the daemon's absence
 // fails ends its Progress with session.ErrDockerUnreachable, and that its error
 // event and the reason List keeps name Docker first; a deploy a daemon that
-// answered fails ends with no error beyond its event.
+// answered fails ends with that daemon's error.
 func TestDeployEndsWithAnUnreachableDaemon(t *testing.T) {
 	unreachable := unreachableDaemonError(t)
 	plain := session.ErrDockerUnreachable.Error() + ": "
@@ -184,11 +185,8 @@ func TestDeployEndsWithAnUnreachableDaemon(t *testing.T) {
 		if got := errors.Is(progress.Err(), session.ErrDockerUnreachable); got != want {
 			t.Errorf("failing with %v: Progress.Err() = %v, want unreachable %v", down, progress.Err(), want)
 		}
-		if !want && progress.Err() != nil {
-			t.Errorf("failing with %v: Progress.Err() = %v, want nil", down, progress.Err())
-		}
-		if want && !errors.Is(progress.Err(), down) {
-			t.Errorf("Progress.Err() = %v, want it over the SDK's error", progress.Err())
+		if !errors.Is(progress.Err(), down) {
+			t.Errorf("Progress.Err() = %v, want it over the daemon's error", progress.Err())
 		}
 		if got := strings.HasPrefix(message, plain); got != want {
 			t.Errorf("failing with %v: error event %q, names Docker first = %v, want %v", down, message, got, want)
@@ -227,7 +225,7 @@ func TestDeployErrIgnoresALaterFailure(t *testing.T) {
 
 // TestBuildEndsWithAnUnreachableDaemon checks a build the daemon's absence
 // fails ends its Progress with session.ErrDockerUnreachable and says so in its error
-// event, and a build a daemon that answered fails does neither.
+// event, and a build a daemon that answered fails with that daemon's error.
 func TestBuildEndsWithAnUnreachableDaemon(t *testing.T) {
 	unreachable := unreachableDaemonError(t)
 	for _, down := range []error{unreachable, errors.New("build boom")} {
@@ -242,7 +240,7 @@ nodes:
     image: {packages: {pip: [numpy]}}
 `)
 		o := newTestOrch(t, root, &recordingDeployer{down: down}, &recordingLinker{})
-		progress, err := o.Build(context.Background(), "demo", revisionFor(o, "demo"))
+		progress, err := o.Build(context.Background(), "demo")
 		if err != nil {
 			t.Fatalf("Build() = %v", err)
 		}
@@ -254,8 +252,8 @@ nodes:
 		if got := errors.Is(progress.Err(), session.ErrDockerUnreachable); got != want {
 			t.Errorf("failing with %v: Progress.Err() = %v, want unreachable %v", down, progress.Err(), want)
 		}
-		if !want && progress.Err() != nil {
-			t.Errorf("failing with %v: Progress.Err() = %v, want nil", down, progress.Err())
+		if !errors.Is(progress.Err(), down) {
+			t.Errorf("Progress.Err() = %v, want it over the daemon's error", progress.Err())
 		}
 		if got := strings.HasPrefix(attr, session.ErrDockerUnreachable.Error()+": "); got != want {
 			t.Errorf("failing with %v: error attribute %q, names Docker first = %v, want %v", down, attr, got, want)
@@ -264,8 +262,8 @@ nodes:
 }
 
 // TestDestroyEndsWithAnUnreachableDaemon checks a teardown that cannot reach
-// the daemon ends its Progress with session.ErrDockerUnreachable, and a teardown a
-// daemon that answered fails, or a clean one, with none.
+// the daemon ends its Progress with session.ErrDockerUnreachable, a teardown a
+// daemon that answered fails with that error, and a clean one with none.
 func TestDestroyEndsWithAnUnreachableDaemon(t *testing.T) {
 	unreachable := unreachableDaemonError(t)
 	for _, down := range []error{unreachable, errors.New("removal in progress"), nil} {
@@ -277,14 +275,11 @@ func TestDestroyEndsWithAnUnreachableDaemon(t *testing.T) {
 		}
 		drainUntilClosed(t, progress.Events)
 		got := progress.Err()
-		if down != nil && docker.DaemonUnreachable(down) {
-			if !errors.Is(got, session.ErrDockerUnreachable) || !errors.Is(got, down) {
-				t.Errorf("Progress.Err() = %v, want session.ErrDockerUnreachable over the SDK's error", got)
-			}
-			continue
+		if !errors.Is(got, down) || down == nil && got != nil {
+			t.Errorf("tearing down with the daemon failing with %v: Progress.Err() = %v, want it", down, got)
 		}
-		if got != nil {
-			t.Errorf("tearing down with the daemon failing with %v: Progress.Err() = %v, want nil", down, got)
+		if marked, want := errors.Is(got, session.ErrDockerUnreachable), docker.DaemonUnreachable(down); marked != want {
+			t.Errorf("Progress.Err() = %v, marked unreachable %v, want %v", got, marked, want)
 		}
 	}
 }
@@ -314,27 +309,6 @@ func TestChecksAndCompilesMarkAnUnreachableDaemon(t *testing.T) {
 			if got, want := errors.Is(err, session.ErrDockerUnreachable), docker.DaemonUnreachable(down); got != want {
 				t.Errorf("%s with the daemon failing with %v: marked unreachable = %v, want %v", name, down, got, want)
 			}
-		}
-	}
-}
-
-// TestProgressErr checks a Progress reports only a dependency failure, and
-// none without an outcome.
-func TestProgressErr(t *testing.T) {
-	marked := errors.Join(session.ErrDockerUnreachable, errors.New("dial unix: no such file"))
-	cases := []struct {
-		name    string
-		outcome func() error
-		want    error
-	}{
-		{"no outcome", nil, nil},
-		{"succeeded", func() error { return nil }, nil},
-		{"another failure", func() error { return errors.New("exit status 1") }, nil},
-		{"unreachable daemon", func() error { return marked }, marked},
-	}
-	for _, c := range cases {
-		if got := NewProgress(nil, c.outcome).Err(); !errors.Is(got, c.want) || (c.want == nil && got != nil) {
-			t.Errorf("%s: Err() = %v, want %v", c.name, got, c.want)
 		}
 	}
 }

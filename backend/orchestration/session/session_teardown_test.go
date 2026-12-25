@@ -33,11 +33,11 @@ func TestTeardownCancelsANodeOperation(t *testing.T) {
 	sc.Nodes = []schema.Node{{Name: "n", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}}
 	s := newTestSession(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 	dep := &blockingRestartDeployer{recordingDeployer: &recordingDeployer{}, entered: make(chan struct{})}
-	s.deployer = dep
+	s.cfg.Deployer = dep
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- s.Run(ctx) }()
+	go func() { done <- runToEnd(ctx, s) }()
 	waitPhase(t, s)
 
 	// A restart hangs in the daemon while the scenario is stopped
@@ -76,9 +76,9 @@ func (d hangingCopyDeployer) CopyFrom(ctx context.Context, _, _ string) (io.Read
 func TestCollectEvidenceIsBounded(t *testing.T) {
 	s, mgr := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
 	s.run = openTestRun(t, t.TempDir())
-	s.sc.Nodes[0].SeedFiles = []schema.SeedFile{{Src: "seed.txt", Dst: "/data/seed.txt"}}
-	s.deployer = hangingCopyDeployer{&recordingDeployer{}}
-	s.evidenceTimeout = 10 * time.Millisecond
+	s.cfg.Scenario.Nodes[0].SeedFiles = []schema.SeedFile{{Src: "seed.txt", Dst: "/data/seed.txt"}}
+	s.cfg.Deployer = hangingCopyDeployer{&recordingDeployer{}}
+	s.cfg.EvidenceTimeout = 10 * time.Millisecond
 
 	done := make(chan struct{})
 	go func() {

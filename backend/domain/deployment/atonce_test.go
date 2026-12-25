@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"sync"
@@ -16,7 +17,7 @@ func TestAtOnceBoundsTheCalls(t *testing.T) {
 		var running, most int
 		var done []int
 		start := time.Now()
-		err := atOnce(t.Context(), 3, 7, func(i int) error {
+		err := atOnce(t.Context(), 3, 7, func(_ context.Context, i int) error {
 			mu.Lock()
 			running++
 			most = max(most, running)
@@ -42,7 +43,7 @@ func TestAtOnceStopsAfterAnError(t *testing.T) {
 		var mu sync.Mutex
 		var ended []int
 		boom := errors.New("boom")
-		err := atOnce(t.Context(), 2, 6, func(i int) error {
+		err := atOnce(t.Context(), 2, 6, func(_ context.Context, i int) error {
 			if i == 0 {
 				return boom
 			}
@@ -61,4 +62,20 @@ func TestAtOnceStopsAfterAnError(t *testing.T) {
 			t.Fatal("a call outlived atOnce")
 		}
 	})
+}
+
+// TestAtOnceEndsTheOthersAtTheFirstError checks a failure reaches the calls under way
+// through their context, so it is not told only when the slowest of them is over.
+func TestAtOnceEndsTheOthersAtTheFirstError(t *testing.T) {
+	boom := errors.New("boom")
+	err := atOnce(t.Context(), 2, 2, func(ctx context.Context, i int) error {
+		if i == 0 {
+			return boom
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("atOnce = %v, want the first error", err)
+	}
 }

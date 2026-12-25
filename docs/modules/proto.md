@@ -25,12 +25,10 @@ classDiagram
         +Export(ExportRequest) ExportResponse
     }
     class Event {
-        EventKind kind
-        string scenario
-        string message
         Timestamp time
         EventLevel level
         string component
+        string message
         EventAttr[] attrs
     }
     class Topology {
@@ -121,9 +119,15 @@ A `Node` in a topology carries every value it runs with; `configured` names the 
 
 `WatchScenario` streams `ScenarioChangedEvent`s: the current `revision`, then the one after each change made through the backend. A client that finds a revision it did not make reads again what it shows. A slow client gets one event with the latest revision, never a closed stream; an unknown or deleted scenario ends the stream with NOT_FOUND. A browser opens six HTTP/1.1 connections per host for all its tabs, so the web client holds this stream and the logs it follows only while its page is visible.
 
-### Lifecycle events
+### A scenario's events
 
-`Build`, `Deploy`, `Destroy` and `Events` all stream the same `Event`. `backend/api` fills it from [events](backend/orchestration/events.md): `kind` is the severity; `message` is plain text, with neither the attributes nor color codes; `level`, `component` and `attrs` carry the structure of the log record the event came from, the attributes in order. A name between two levels maps to the lower one, and an event no log record produced has `EVENT_LEVEL_UNSPECIFIED`. The Python SDK quotes a failed deploy's last event as its message followed by ` key=value` attributes.
+`Build`, `Deploy`, `Destroy`, `Events` and `DownloadDeployLog` all stream the same `Event`. `backend/api` fills it from [events](backend/orchestration/events.md): its `time`, its `level` (`INFO`, `WARN` or `ERROR`), the `component` that told it, a `message` that is plain text, with neither the attributes nor color codes, and its `attrs` in order. A stream never leaves an event out. `Deploy` and `Events` start at the first event of the deploy, so a client that reconnects to `Events` gets the whole run again; `DownloadDeployLog` gives the same list once more after the scenario has stopped. The web client holds `Events` only while its page is visible.
+
+`Build`, `Deploy` and `Destroy` end with the error the operation failed with, after its events, so a stream that ends cleanly needs no reading to know how it went.
+
+### Phase
+
+`Phase` is the lifecycle stage of a scenario, the same in `List` and `Status`. `PHASE_STOPPED` is a scenario that is not deployed, and `PHASE_FAILED` one whose last run failed, with why in `failure`; it lasts until the next deploy. `PHASE_UNSPECIFIED` is never sent.
 
 ### Problems before deploy
 
@@ -141,7 +145,7 @@ An archive to import and a disk image go through a session of unary calls, since
 
 `ListDockerResources` marks each container and network a Heracles instance made (`is_heracles`) and names its scenario only when it is this instance's, so a client never takes another instance's resource on the same daemon for its own. `PruneDocker` reaches the whole host but keeps the containers and networks of scenarios, stopped nodes included, whichever instance runs them, and refuses the images while this instance builds or deploys a scenario; `RemoveDockerResource` removes one resource of any kind but the build cache.
 
-Every `ControlService` RPC that goes through the Docker daemon (the Docker RPCs, `CheckScenario` when it compiles an OpenPLC project, and the RPCs on a running scenario: pause, resume, logs, metrics, link conditioning, the node and snapshot RPCs), and the `ManagementService` RPCs that compile an OpenPLC project, answer UNAVAILABLE with a `DependencyUnavailable` detail (`dependency` = `DEPENDENCY_DOCKER`) when the backend could not reach the Docker daemon. `Build`, `Deploy` and `Destroy` are streams: they deliver the events of the failure, whose error event names Docker first (a deploy's or a destroy's message starts with "the docker daemon cannot be reached", a build's `error` attribute does), then end with that same UNAVAILABLE and detail; a build, deploy or destroy that fails for any other reason ends its stream without an error. The daemon is unreachable when the socket is missing or refuses the connection, its permissions keep the backend out, or the daemon's host does not answer the connection. An UNAVAILABLE without the detail did not come from this cause: it is a proxy that could not reach the backend, or a backend shutting down. Any other Docker failure keeps its own code.
+Every `ControlService` RPC that goes through the Docker daemon (the Docker RPCs, `CheckScenario` when it compiles an OpenPLC project, `Status`, and the RPCs on a running scenario: pause, resume, logs, metrics, link conditioning, the node and snapshot RPCs), and the `ManagementService` RPCs that compile an OpenPLC project, answer UNAVAILABLE with a `DependencyUnavailable` detail (`dependency` = `DEPENDENCY_DOCKER`) when the backend could not reach the Docker daemon. `Build`, `Deploy` and `Destroy` are streams: they deliver the events of the failure, whose error event names Docker first (a deploy's or a destroy's message starts with "the docker daemon cannot be reached", a build's `error` attribute does), then end with that same UNAVAILABLE and detail. The daemon is unreachable when the socket is missing or refuses the connection, its permissions keep the backend out, or the daemon's host does not answer the connection. An UNAVAILABLE without the detail did not come from this cause: it is a proxy that could not reach the backend, or a backend shutting down. Any other Docker failure keeps its own code.
 
 ### VM snapshots
 

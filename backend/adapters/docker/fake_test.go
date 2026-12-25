@@ -55,12 +55,12 @@ type fakeAPI struct {
 	imageRemoved   client.ImageRemoveOptions
 	networkInspect func(name string) (client.NetworkInspectResult, error)
 	networkCreate  func(name string) (string, error)
-	// networkLabels are the labels the last NetworkCreate was given.
-	networkLabels map[string]string
-	networkList   func(opts client.NetworkListOptions) (client.NetworkListResult, error)
-	networkRemove func(id string) error
-	execAttach    func() (net.Conn, error)
-	execInspect   func() (client.ExecInspectResult, error)
+	// networkLabels and networkOptions are what the last NetworkCreate was given.
+	networkLabels, networkOptions map[string]string
+	networkList                   func(opts client.NetworkListOptions) (client.NetworkListResult, error)
+	networkRemove                 func(id string) error
+	execAttach                    func() (net.Conn, error)
+	execInspect                   func() (client.ExecInspectResult, error)
 	// fail makes every call answered by the simple methods below fail.
 	fail error
 	// waitCode is the exit status ContainerWait reports, waitError the
@@ -234,7 +234,7 @@ func (f *fakeAPI) NetworkInspect(_ context.Context, name string, _ client.Networ
 // NetworkCreate answers through networkCreate.
 func (f *fakeAPI) NetworkCreate(_ context.Context, name string, opts client.NetworkCreateOptions) (client.NetworkCreateResult, error) {
 	f.record("create-network")
-	f.networkLabels = opts.Labels
+	f.networkLabels, f.networkOptions = opts.Labels, opts.Options
 	id, err := f.networkCreate(name)
 	return client.NetworkCreateResult{ID: id}, err
 }

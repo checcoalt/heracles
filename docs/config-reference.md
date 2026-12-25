@@ -79,7 +79,6 @@ All values positive.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `event_buffer_size` | `64` | Events a slow subscriber of a scenario's event stream may fall behind before newer events are dropped; the buffered ones are kept. |
 | `teardown_timeout` | `"60s"` | Budget for tearing down every running scenario at exit. |
 | `evidence_timeout` | `"30s"` | Budget for copying a scenario's observed files out of its containers at teardown. |
 | `source_lock_warn_after` | `"5s"` | Wait for a scenario's sources (or the node-type library) after which a `WARN` names the holder. |
@@ -106,7 +105,7 @@ Node containers.
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `runner_image` | `"heracles/node-runner:latest"` | Image of plant and controller nodes. Required. |
-| `runner_context` | `"runners/node-runner"` | Build context of `runner_image`, built when the daemon lacks it. Required. |
+| `runner_context` | `"runners/node-runner"` | Build context of `runner_image`. Required. |
 | `qemu_image` | `"heracles/qemu-runner:latest"` | Image of `vm` nodes. Required. |
 | `qemu_context` | `"runners/qemu-runner"` | Build context of `qemu_image`. Required. |
 | `frr_image` | `"heracles/frr:latest"` | Base image of routing `network` nodes: FRR built without POSIX capabilities. Required. |
@@ -190,12 +189,12 @@ Host-side defaults of the CAN bus medium. A bus's bitrate is authored on the bus
 
 ## `[management]`
 
-Scenario import and export, and upload sessions. All values positive; `upload_dir` required.
+Scenario files, import and export, downloads, and upload sessions. All values positive; `upload_dir` required.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `import_max_bytes` | `67108864` | Size of an archive uploaded to be imported. What it unpacks to has the limits of any scenario, `[vcs]` `subtree_max_*`. |
-| `export_chunk_bytes` | `65536` | Size of each chunk of a streamed export. |
+| `download_chunk_bytes` | `65536` | Size of each chunk of a streamed download: an export, a scenario file, an observed run or one of its files. It is also the longest line of a node's log sent whole. |
 | `max_file_bytes` | `1048576` | Size of one scenario file written through the API, or read as text to be edited; a download has no limit. |
 | `node_code_max_bytes` | `67108864` | Size of the file a node's signals are read from (its script, FMU or OpenPLC program), and of each file read out of an OpenPLC program. |
 | `vm_image_max_bytes` | `17179869184` | Size of one disk image uploaded into the `vm` library. |

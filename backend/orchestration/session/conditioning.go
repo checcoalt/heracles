@@ -3,9 +3,9 @@ package session
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
-	"heracles/backend/orchestration/events"
 	"heracles/backend/orchestration/observer"
 	"heracles/backend/schema"
 )
@@ -22,31 +22,31 @@ func (s *Session) ConditionLink(ctx context.Context, node, iface string, outboun
 	defer cancel()
 	s.ops.Lock()
 	defer s.ops.Unlock()
-	mgr, ethernetMgr := s.deployed()
-	if mgr == nil || ethernetMgr == nil {
-		return fmt.Errorf("scenario %q: %w", s.id, ErrNotRunning)
+	mgr := s.deployed()
+	if mgr == nil {
+		return fmt.Errorf("scenario %q: %w", s.cfg.ID, ErrNotRunning)
 	}
 
 	// Locate the link's two nodes
-	link, ok := ethernetMgr.LinkAt(node, iface)
+	link, ok := s.ethernetMgr.LinkAt(node, iface)
 	if !ok {
-		return fmt.Errorf("scenario %q endpoint %s:%s: %w", s.id, node, iface, ErrLinkNotFound)
+		return fmt.Errorf("scenario %q endpoint %s:%s: %w", s.cfg.ID, node, iface, ErrLinkNotFound)
 	}
 	netns, err := mgr.RunningNamespaces(ctx, []string{link.A.Node, link.B.Node})
 	if err != nil {
-		return fmt.Errorf("scenario %q: condition %s:%s: %w", s.id, node, iface, err)
+		return fmt.Errorf("scenario %q: condition %s:%s: %w", s.cfg.ID, node, iface, err)
 	}
 
 	// Apply the change; the medium keeps the link as it was on failure
-	changed, err := ethernetMgr.Condition(ctx, node, iface, outbound, inbound, netns)
+	changed, err := s.ethernetMgr.Condition(ctx, node, iface, outbound, inbound, netns)
 	if err != nil {
-		return fmt.Errorf("scenario %q: condition %s:%s: %w", s.id, node, iface, err)
+		return fmt.Errorf("scenario %q: condition %s:%s: %w", s.cfg.ID, node, iface, err)
 	}
 	at := time.Now()
 
 	// Follow the taps the change made or removed, and record it
 	s.recapture(ctx, []schema.Link{changed}, netns)
-	s.Emit(events.EventInfo, fmt.Sprintf("link %s:%s: conditioning changed", node, iface))
+	s.Emit(slog.LevelInfo, fmt.Sprintf("link %s:%s: conditioning changed", node, iface))
 	if s.run != nil {
 		change := observer.ConditioningChange{Node: node, Iface: iface, Outbound: observer.LinkConditioning(outbound), Inbound: observer.LinkConditioning(inbound), At: at}
 		if err := s.run.RecordConditioning(ctx, change); err != nil {

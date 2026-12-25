@@ -5,13 +5,12 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"maps"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"heracles/backend/adapters/docker"
+	"heracles/backend/domain/medium"
 	"heracles/backend/logging"
 	"heracles/backend/schema"
 )
@@ -27,61 +26,34 @@ const deviceProbeLogLines = 8
 // never join.
 var errDeviceRootGroup = errors.New("is owned by group 0 (root); give it a dedicated group on the host (for example uucp or dialout)")
 
-// DeviceClaims records, host-wide, which node of which scenario holds each
-// hardware-in-the-loop device, so no two share one. The zero value is ready.
-type DeviceClaims struct {
-	mu   sync.Mutex
-	held map[string]deviceHolder // by device logical name
-}
-
-// deviceHolder is the node holding a device.
-type deviceHolder struct{ scenario, node string }
-
-// claim records device as held by h; one held by another node is an error.
-func (c *DeviceClaims) claim(h deviceHolder, device string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if holder, ok := c.held[device]; ok && holder != h {
-		return fmt.Errorf("device %q is held by node %q of scenario %q", device, holder.node, holder.scenario)
-	}
-	if c.held == nil {
-		c.held = map[string]deviceHolder{}
-	}
-	c.held[device] = h
-	return nil
-}
-
-// holder returns the node holding device; ok is false when none does.
-func (c *DeviceClaims) holder(device string) (h deviceHolder, ok bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	h, ok = c.held[device]
-	return h, ok
-}
-
-// release forgets every device scenario holds.
-func (c *DeviceClaims) release(scenario string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	maps.DeleteFunc(c.held, func(_ string, h deviceHolder) bool { return h.scenario == scenario })
-}
-
-// hilDevice claims the device a hardware-in-the-loop plant names and returns
-// its host path, or "" for a node that names none. A device missing from the
-// inventory, or held by another node or scenario, is an error.
+// hilDevice returns the host path of the device a hardware-in-the-loop plant
+// names, or "" for a node that names none. A device missing from the inventory is
+// an error; HostProblems reports it first.
 func (m *Manager) hilDevice(node schema.Node) (string, error) {
 	if node.Plant == nil || node.Plant.Device == "" {
 		return "", nil
 	}
-	device := node.Plant.Device
-	devPath, ok := m.cfg.Hardware.Devices[device]
+	devPath, ok := m.cfg.Hardware.Devices[node.Plant.Device]
 	if !ok {
-		return "", fmt.Errorf("node %q: device %q is not in this host's [hardware.devices] inventory", node.Name, device)
-	}
-	if err := m.cfg.DeviceClaims.claim(deviceHolder{m.scenarioID, node.Name}, device); err != nil {
-		return "", fmt.Errorf("node %q: %w", node.Name, err)
+		return "", fmt.Errorf("node %q: device %q is not in this host's [hardware.devices] inventory", node.Name, node.Plant.Device)
 	}
 	return devPath, nil
+}
+
+// DeviceClaims returns the host devices the hardware-in-the-loop plants of nodes
+// take, through inventory, which maps their logical names to this host's paths; a
+// name it lacks takes none. Two names of one path are one device.
+func DeviceClaims(nodes []schema.Node, inventory map[string]string) []medium.Claim {
+	var out []medium.Claim
+	for _, n := range nodes {
+		if n.Plant == nil {
+			continue
+		}
+		if path, ok := inventory[n.Plant.Device]; ok {
+			out = append(out, medium.Claim{Node: n.Name, Resource: "device " + path, Exclusive: true})
+		}
+	}
+	return out
 }
 
 // DeviceProbe asks the Docker daemon about a device of its host, through a

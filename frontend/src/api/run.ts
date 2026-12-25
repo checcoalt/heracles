@@ -5,11 +5,11 @@ import type { Snapshot } from '../screens/scenarioEditor/dialogs/snapshots';
 import type { Problem, RunPhase } from '../screens/scenarioEditor/types';
 import { controlClient } from './client';
 import { dockerIsDown } from './docker';
-import { saveBlob } from './download';
+import { drain, saveBlob } from './download';
 import { ApiError, toApiError } from './errors';
 import {
-  EventKind,
   EventLevel,
+  Phase,
   ProblemTargetKind,
   type Event,
   type NodeMetrics,
@@ -18,24 +18,21 @@ import {
   type SnapshotInfo,
 } from './generated/heracles/v1/control_pb';
 
-const PHASES: readonly RunPhase[] = [
-  'starting',
-  'running',
-  'pausing',
-  'paused',
-  'stopping',
-  'stopped',
-  'failed',
-];
+/** The phases of the wire by the words the interface uses; the unspecified one is never sent. */
+export const PHASES: Readonly<Record<Phase, RunPhase>> = {
+  [Phase.UNSPECIFIED]: 'stopped',
+  [Phase.STARTING]: 'starting',
+  [Phase.RUNNING]: 'running',
+  [Phase.PAUSING]: 'pausing',
+  [Phase.PAUSED]: 'paused',
+  [Phase.STOPPING]: 'stopping',
+  [Phase.STOPPED]: 'stopped',
+  [Phase.FAILED]: 'failed',
+};
 
-/** A phase word of the wire; one this client does not know reads as stopped, so Deploy is offered. */
-export function phaseFromWire(phase: string): RunPhase {
-  return PHASES.find((p) => p === phase) ?? 'stopped';
-}
-
-const LEVELS: Partial<Record<EventLevel, LogLevel>> = {
-  [EventLevel.TRACE]: 'trace',
-  [EventLevel.DEBUG]: 'debug',
+/** The severities of the wire as the log views read them; the unspecified one is never sent. */
+const LEVELS: Readonly<Record<EventLevel, LogLevel>> = {
+  [EventLevel.UNSPECIFIED]: 'info',
   [EventLevel.INFO]: 'info',
   [EventLevel.WARN]: 'warn',
   [EventLevel.ERROR]: 'error',
@@ -49,17 +46,11 @@ export function logTime(d: Date): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
 }
 
-/**
- * One event of a build, deploy or teardown stream as a log record. An event no log record produced
- * has no level: its kind gives the severity instead (docs/modules/backend/orchestration/events.md).
- */
+/** One event of a build, a run or the deploy log as a log record. */
 export function lineFromEvent(e: Event): LogLine {
-  const level =
-    LEVELS[e.level] ??
-    (e.kind === EventKind.ERROR ? 'error' : e.kind === EventKind.WARNING ? 'warn' : 'info');
   return {
     time: e.time ? logTime(timestampDate(e.time)) : '',
-    level,
+    level: LEVELS[e.level],
     ...(e.component && { component: e.component }),
     message: e.message,
     attrs: Object.fromEntries(e.attrs.map((a) => [a.key, a.value])),
@@ -128,7 +119,7 @@ export function snapshotFromWire(s: SnapshotInfo): Snapshot {
 export interface NodeState {
   name: string;
   image: string;
-  /** The container's lifecycle word ("running", "exited", "gone"), empty before the nodes are up. */
+  /** The container's lifecycle word ("running", "paused", "exited", "gone"), empty before the nodes are up. */
   state: string;
   exitCode: number;
   ip: string;
@@ -143,7 +134,7 @@ export function nodeStateFromWire(n: NodeStatus): NodeState {
 /** The scenario's run as the backend reports it: its phase, why it failed, and its nodes. */
 export interface ScenarioRun {
   phase: RunPhase;
-  /** Why the last deploy failed, while the phase is "failed". */
+  /** Why the last run failed, while the phase is "failed". */
   failure?: string;
   /** Empty unless the scenario is deployed. */
   nodes: NodeState[];
@@ -161,11 +152,10 @@ const MIB = 1024 * 1024;
 
 /**
  * What the Runtime summary of a deployed node shows: the container's state, its address, image and
- * health, and its usage when sampled. A scenario that is paused shows its nodes paused, whatever
- * the container reports.
+ * health, and its usage when sampled.
  */
-export function runtimeInfo(node: NodeState, paused: boolean, metrics?: NodeMetrics): NodeRuntimeInfo {
-  const word = paused ? 'paused' : node.state || 'starting';
+export function runtimeInfo(node: NodeState, metrics?: NodeMetrics): NodeRuntimeInfo {
+  const word = node.state || 'starting';
   const state =
     word === 'exited'
       ? `Exited with code ${String(node.exitCode)}`
@@ -176,7 +166,9 @@ export function runtimeInfo(node: NodeState, paused: boolean, metrics?: NodeMetr
   if (node.health) facts.push(['Health', node.health]);
   return {
     state,
-    ...(metrics && metrics.uptimeSeconds > 0n && !paused && { since: uptime(Number(metrics.uptimeSeconds)) }),
+    ...(metrics &&
+      metrics.uptimeSeconds > 0n &&
+      word !== 'paused' && { since: uptime(Number(metrics.uptimeSeconds)) }),
     facts,
     ...(metrics && {
       cpuPercent: metrics.cpuPercent,
@@ -221,17 +213,22 @@ async function* lines(stream: AsyncIterable<Event>): AsyncGenerator<LogLine> {
 export interface RunCalls {
   /** The scenario's phase, its failure, and its nodes while deployed. */
   state: (scenario: string) => Promise<ScenarioRun>;
-  /** Builds the images; the records stream in, and Docker down or a conflict throw as ConnectError. */
-  build: (scenario: string, revision: string, signal: AbortSignal) => AsyncIterable<LogLine>;
-  /** Deploys exactly `revision`; the records stream in until the scenario is up or failed. */
+  /** Builds the images of the scenario as it is saved; the records stream in, and a failure throws. */
+  build: (scenario: string, signal: AbortSignal) => AsyncIterable<LogLine>;
+  /**
+   * Deploys exactly `revision`; the records stream in until the scenario is up or was stopped, and
+   * a failure throws once what had started is gone.
+   */
   deploy: (
     scenario: string,
     revision: string,
     record: boolean,
     signal: AbortSignal,
   ) => AsyncIterable<LogLine>;
-  /** Stops the scenario, or cancels its deploy; the teardown records stream in. */
-  destroy: (scenario: string) => AsyncIterable<LogLine>;
+  /** Stops the scenario, or cancels its deploy, and waits; rejects when something was left on the host. */
+  destroy: (scenario: string) => Promise<void>;
+  /** The records of the deployed scenario from its deploy's first, then as they come, until it has stopped. */
+  events: (scenario: string, signal: AbortSignal) => AsyncIterable<LogLine>;
   pause: (scenario: string) => Promise<void>;
   resume: (scenario: string) => Promise<void>;
   /** Every problem that blocks a deploy; empty when it may deploy. */
@@ -254,19 +251,17 @@ export const runApi: RunCalls = {
   state: (scenario) =>
     run(async () => {
       const status = await controlClient.status({ scenarioId: scenario });
-      // Not running: stopped, or failed while the last deploy is remembered as such.
-      const phase = status.phase || (status.failure ? 'failed' : 'stopped');
       return {
-        phase: phaseFromWire(phase),
+        phase: PHASES[status.phase],
         ...(status.failure && { failure: status.failure }),
         nodes: status.nodes.map(nodeStateFromWire),
       };
     }),
-  build: (scenario, revision, signal) =>
-    lines(controlClient.build({ scenarioId: scenario, expectedRevision: revision }, { signal })),
+  build: (scenario, signal) => lines(controlClient.build({ scenarioId: scenario }, { signal })),
   deploy: (scenario, revision, record, signal) =>
     lines(controlClient.deploy({ scenarioId: scenario, expectedRevision: revision, record }, { signal })),
-  destroy: (scenario) => lines(controlClient.destroy({ scenarioId: scenario })),
+  destroy: (scenario) => run(() => drain(controlClient.destroy({ scenarioId: scenario }))),
+  events: (scenario, signal) => lines(controlClient.events({ scenarioId: scenario }, { signal })),
   pause: (scenario) =>
     run(async () => {
       await controlClient.pause({ scenarioId: scenario });

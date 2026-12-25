@@ -3,14 +3,16 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"heracles/backend/domain/medium/hardware"
 	"heracles/backend/domain/medium/wifi"
-	"heracles/backend/orchestration/events"
 	"heracles/backend/schema"
 )
 
@@ -40,15 +42,13 @@ func TestRunUnloadsWifiWhenHardwarePrepareFails(t *testing.T) {
 		Name: "wlan0", Radio: schema.Radio{Role: schema.RadioRoleAP, SSID: "net", FrequencyMHz: 2412}}}}
 	hwPlan := hardware.Plan{Attachments: []hardware.Attachment{{Node: "plc", Port: "enp3s0", Mode: schema.HardwareModeMacvlan}}}
 
-	s := New(Config{
-		ID: "demo", Scenario: oneSignalScenario(), Dir: t.TempDir(), Deployer: &recordingDeployer{}, Linker: &recordingLinker{},
-		WifiMgr:     wifi.NewManager(radio, radio, plan),
-		HardwareMgr: hardware.NewManager(nil, failingHost{}, nil, hwPlan, ""),
-		Bus:         events.NewEventBus(16), Deployment: testDeployment(), SignalMaxConns: 64,
-	})
-	evs, _ := s.Events()
+	sc := oneSignalScenario()
+	c := testSessionConfig(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
+	c.Prepare = ready(Prepared{Scenario: sc, WifiMgr: wifi.NewManager(radio, radio, plan), HardwareMgr: hardware.NewManager(nil, failingHost{}, nil, hwPlan, "")})
+	s := New(c)
+	evs, _ := follow(t, s)
 
-	if err := s.Run(context.Background()); err == nil {
+	if err := runToEnd(context.Background(), s); err == nil {
 		t.Fatal("Run succeeded although the hardware check failed")
 	}
 	waitEvent(t, evs, "provisioning wifi")
@@ -58,27 +58,30 @@ func TestRunUnloadsWifiWhenHardwarePrepareFails(t *testing.T) {
 	}
 }
 
-// failingTeardowner fails every Teardown with err.
-type failingTeardowner struct{ err error }
+// failingWirer attaches nothing and fails every Teardown with err.
+type failingWirer struct{ err error }
+
+// Attach does nothing.
+func (failingWirer) Attach(context.Context, map[string]string, func(string)) error { return nil }
 
 // Teardown fails with f.err.
-func (f failingTeardowner) Teardown(context.Context) error { return f.err }
+func (f failingWirer) Teardown(context.Context) error { return f.err }
 
 // TestTeardownMediaJoinsEveryFailure checks every medium is torn down and
 // each failure reaches the returned error and a warning.
 func TestTeardownMediaJoinsEveryFailure(t *testing.T) {
 	media := []mediumEntry{
-		{Name: "links", LeftBehind: "links", Manager: failingTeardowner{errors.New("links boom")}},
-		{Name: "signal bus", Manager: &fakeRunner{}},
-		{Name: "CAN bus", LeftBehind: "vcan interfaces", Manager: failingTeardowner{errors.New("can boom")}},
+		{Name: "links", LeftBehind: "links", wirer: failingWirer{errors.New("links boom")}},
+		{Name: "wifi", wirer: failingWirer{}},
+		{Name: "CAN bus", LeftBehind: "vcan interfaces", wirer: failingWirer{errors.New("can boom")}},
 	}
 	var warnings []string
-	emit := func(kind events.EventKind, msg string) {
-		if kind == events.EventWarning {
+	emit := func(level slog.Level, msg string) {
+		if level == slog.LevelWarn {
 			warnings = append(warnings, msg)
 		}
 	}
-	err := teardownMedia(t.Context(), media, "teardown", emit)
+	err := teardownMedia(t.Context(), media, emit)
 	if err == nil || !strings.Contains(err.Error(), "teardown links: links boom") || !strings.Contains(err.Error(), "teardown CAN bus: can boom") {
 		t.Fatalf("teardownMedia() = %v, want both failures", err)
 	}
@@ -95,7 +98,7 @@ func TestRunJoinsTheRollbackErrorToTheCause(t *testing.T) {
 	dep := &recordingDeployer{removeErr: errors.New("remove boom")}
 	s := newTestSession(sc, t.TempDir(), dep, &recordingLinker{createErr: errors.New("veth boom")})
 
-	err := s.Run(context.Background())
+	err := runToEnd(context.Background(), s)
 	if err == nil || !strings.Contains(err.Error(), "veth boom") || !strings.Contains(err.Error(), "remove boom") {
 		t.Fatalf("Run() = %v, want the wiring error joined with the rollback's", err)
 	}
@@ -104,53 +107,124 @@ func TestRunJoinsTheRollbackErrorToTheCause(t *testing.T) {
 	}
 }
 
-// TestRunJoinsTheTeardownErrorToAFailedMedium checks media that stop on
-// their own, with a teardown that leaves containers behind, return every
-// error.
-func TestRunJoinsTheTeardownErrorToAFailedMedium(t *testing.T) {
-	dep := &recordingDeployer{removeErr: errors.New("remove boom")}
-	s := newTestSession(exitScenario(), t.TempDir(), dep, &recordingLinker{})
-	s.media = []mediumEntry{
-		{Name: "signal bus", Manager: &fakeRunner{err: errors.New("bus boom")}},
-		{Name: "second bus", Manager: &fakeRunner{err: errors.New("second boom")}},
+// TestRunJoinsTheTeardownErrorToAFailedBus checks a signal bus that stops by
+// itself, with a teardown that leaves containers behind, gives both errors, and what
+// was left behind alone in LeftBehind.
+func TestRunJoinsTheTeardownErrorToAFailedBus(t *testing.T) {
+	dir := t.TempDir()
+	breakSignalBus(t, dir)
+	s := newTestSession(exitScenario(), dir, &recordingDeployer{removeErr: errors.New("remove boom")}, &recordingLinker{})
+	err := runToEnd(context.Background(), s)
+	if err == nil || !strings.Contains(err.Error(), "signal bus stopped") || !strings.Contains(err.Error(), "remove boom") || s.Phase() != PhaseFailed {
+		t.Fatalf("phase %v, failure %v; want the bus's error joined with the teardown's", s.Phase(), err)
 	}
-
-	err := s.Run(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "bus boom") || !strings.Contains(err.Error(), "second boom") || !strings.Contains(err.Error(), "remove boom") {
-		t.Fatalf("Run() = %v, want the medium's error joined with the teardown's", err)
-	}
-	if s.Phase() != PhaseFailed {
-		t.Fatalf("phase = %v, want failed", s.Phase())
+	if left := s.LeftBehind(); left == nil || strings.Contains(left.Error(), "signal bus") {
+		t.Errorf("left behind = %v, want the teardown's error alone", left)
 	}
 }
 
-// TestStartupFailureIsAStartupError checks a failed startup returns a
-// StartupError and keeps its message for Failure, while a medium stopping
-// under a running scenario fails the session without being one.
-func TestStartupFailureIsAStartupError(t *testing.T) {
-	sc := linkedScenario()
-	sc.Signals = oneSignalScenario().Signals
-	s := newTestSession(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{createErr: errors.New("veth boom")})
-	if got := s.Failure(); got != "" {
-		t.Fatalf("Failure() before Run = %q, want none", got)
+// TestAStopDoesNotHideAFailure checks a startup that failed for a reason of its own as a
+// stop came is failed for that reason: the stop did not end it.
+func TestAStopDoesNotHideAFailure(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	s := newTestSession(linkedScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{onCreate: func() { cancel(errors.New("asked to stop")) }, createErr: errors.New("link boom")})
+	if cause := s.Run(ctx); cause != nil || s.Phase() != PhaseFailed || !strings.Contains(fmt.Sprint(s.Failure()), "link boom") {
+		t.Fatalf("Run() = %v, phase %v, failure %v; want it failed by itself", cause, s.Phase(), s.Failure())
 	}
-	err := s.Run(context.Background())
-	var startup *StartupError
-	if !errors.As(err, &startup) || !strings.Contains(startup.Error(), "veth boom") {
-		t.Fatalf("Run() = %v, want a StartupError carrying the wiring error", err)
-	}
-	if got := s.Failure(); !strings.Contains(got, "veth boom") {
-		t.Fatalf("Failure() = %q, want the startup failure", got)
-	}
+}
 
-	running := newTestSession(exitScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{})
-	running.media = []mediumEntry{{Name: "signal bus", Manager: &fakeRunner{err: errors.New("bus boom")}}}
-	err = running.Run(context.Background())
-	if err == nil || errors.As(err, &startup) {
-		t.Fatalf("Run() = %v, want a failure that is not a StartupError", err)
+// TestAStopDoesNotHideAFailedBus checks a startup whose signal bus had stopped is failed
+// for that, also when a stop then cut it short.
+func TestAStopDoesNotHideAFailedBus(t *testing.T) {
+	dir := t.TempDir()
+	breakSignalBus(t, dir)
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	wait := make(chan struct{})
+	dep := afterDeployer{&recordingDeployer{deployErr: context.Canceled}, wait}
+	context.AfterFunc(ctx, func() { close(wait) })
+	if err := runToEnd(ctx, newTestSession(exitScenario(), dir, dep, &recordingLinker{})); err == nil || !strings.Contains(err.Error(), "signal bus stopped") {
+		t.Fatalf("failure = %v, want the bus's", err)
 	}
-	if got := running.Failure(); !strings.Contains(got, "bus boom") {
-		t.Fatalf("Failure() = %q, want the medium's failure", got)
+}
+
+// TestBroken checks a bus that stopped by itself is a failure even when a stop came
+// too, and one the stop ended is not.
+func TestBroken(t *testing.T) {
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	ended := make(chan struct{})
+	close(ended)
+	boom := errors.New("accept boom")
+	for name, c := range map[string]struct {
+		bus  *signalBus
+		want error
+	}{
+		"broke before the stop": {&signalBus{ended: ended, err: boom}, boom},
+		"ended by the stop":     {&signalBus{ended: ended}, nil},
+		"still running":         {&signalBus{ended: make(chan struct{})}, nil},
+	} {
+		for range 20 {
+			if err := broken(stopped, c.bus); !errors.Is(err, c.want) || c.want == nil && err != nil {
+				t.Fatalf("%s: broken() = %v, want %v", name, err, c.want)
+			}
+		}
+	}
+}
+
+// TestAStoppedStartupDidNotFail checks a startup its context cuts short stops with
+// that cause and no failure, unless it leaves something behind.
+func TestAStoppedStartupDidNotFail(t *testing.T) {
+	stop := errors.New("asked to stop")
+	for name, removeErr := range map[string]error{"all undone": nil, "something left": errors.New("remove boom")} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancelCause(context.Background())
+			dep := &recordingDeployer{removeErr: removeErr}
+			s := newTestSession(linkedScenario(), t.TempDir(), dep, &recordingLinker{onCreate: func() { cancel(stop) }, createErr: context.Canceled})
+			if cause := s.Run(ctx); cause != stop { //nolint:errorlint // the very cause comes back
+				t.Fatalf("Run() = %v, want the stop's cause", cause)
+			}
+			want := PhaseStopped
+			if removeErr != nil {
+				want = PhaseFailed
+			}
+			if err := s.Failure(); s.Phase() != want || (err != nil) != (removeErr != nil) || err != nil && strings.Contains(err.Error(), "canceled") {
+				t.Errorf("phase %v, failure %v; want %v", s.Phase(), err, want)
+			}
+		})
+	}
+}
+
+// causeDeployer fails as the Docker client does once its context has ended: with
+// the cause of the cancellation, not with context.Canceled.
+type causeDeployer struct {
+	*recordingDeployer
+	stop func()
+}
+
+func (d causeDeployer) EnsureNetwork(ctx context.Context, _ string, _ map[string]string) (id, subnet string, err error) {
+	d.stop()
+	<-ctx.Done()
+	return "", "", context.Cause(ctx)
+}
+
+// TestAStopReportedByItsCauseIsAStop checks a call that a Stop cut short does not
+// make the scenario failed, whichever error the call returns.
+func TestAStopReportedByItsCauseIsAStop(t *testing.T) {
+	stop := errors.New("asked to stop")
+	ctx, cancel := context.WithCancelCause(context.Background())
+	s := newTestSession(linkedScenario(), t.TempDir(), causeDeployer{&recordingDeployer{}, func() { cancel(stop) }}, &recordingLinker{})
+	if cause := s.Run(ctx); cause != stop || s.Phase() != PhaseStopped { //nolint:errorlint // the very cause comes back
+		t.Fatalf("Run() = %v, phase %v, failure %v; want stopped", cause, s.Phase(), s.Failure())
+	}
+}
+
+// TestACancelledCallWithNoStopIsAFailure checks an error that says cancelled while
+// nobody asked for a stop still ends the scenario as failed.
+func TestACancelledCallWithNoStopIsAFailure(t *testing.T) {
+	s := newTestSession(linkedScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{createErr: context.Canceled})
+	if cause := s.Run(t.Context()); cause != nil || s.Phase() != PhaseFailed || s.Failure() == nil {
+		t.Fatalf("Run() = %v, phase %v, failure %v; want failed with a reason", cause, s.Phase(), s.Failure())
 	}
 }
 
@@ -159,7 +233,8 @@ func TestStartupFailureIsAStartupError(t *testing.T) {
 func TestSocketPathTooLongStartsNothing(t *testing.T) {
 	dep := &recordingDeployer{}
 	dir := filepath.Join(t.TempDir(), strings.Repeat("a", 100))
-	err := newTestSession(&schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "n", Runtime: schema.RuntimeImage}}}}, dir, dep, &recordingLinker{}).Run(t.Context())
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "n", Runtime: schema.RuntimeImage}}}}
+	err := runToEnd(t.Context(), newTestSession(sc, dir, dep, &recordingLinker{}))
 	if err == nil || !strings.Contains(err.Error(), "limit of a Unix socket") {
 		t.Fatalf("Run = %v, want the socket path refused", err)
 	}

@@ -80,19 +80,30 @@ func (m *Manager) tap(bus schema.Bus, members []string) socketcan.Tap {
 	}
 }
 
-// Attach wires every bus with each member's namespace from netnsByNode and
-// reports it; a bus carries frames once wired. The buses wired before a
-// failure are Teardown's to release.
+// Attach wires every bus between its members that are running, those in
+// netnsByNode, and reports it; a bus carries frames once wired, and one with no
+// running member stays down. The buses wired before a failure are Teardown's to
+// release.
 func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error {
 	for i, bus := range m.buses {
-		if err := m.attachOne(ctx, i, bus, bus.Members, netnsByNode); err != nil {
+		members := runningMembers(bus, netnsByNode)
+		if len(members) == 0 {
+			continue
+		}
+		if err := m.attachOne(ctx, i, bus, members, netnsByNode); err != nil {
 			return fmt.Errorf("bus %d: %w", i, err)
 		}
-		if report != nil {
-			report(fmt.Sprintf("CAN bus %s wired: %s", bus.Name, strings.Join(bus.Members, ", ")))
-		}
+		report(fmt.Sprintf("CAN bus %s wired: %s", bus.Name, strings.Join(members, ", ")))
 	}
 	return nil
+}
+
+// runningMembers returns the members of bus in netnsByNode, in their order.
+func runningMembers(bus schema.Bus, netnsByNode map[string]string) []string {
+	return slices.DeleteFunc(slices.Clone(bus.Members), func(node string) bool {
+		_, ok := netnsByNode[node]
+		return !ok
+	})
 }
 
 // attachOne wires bus index between members: a vcan interface and a socket
@@ -120,13 +131,9 @@ func (m *Manager) attachOne(ctx context.Context, index int, bus schema.Bus, memb
 }
 
 // attachMember creates iface in node's namespace, records its removal on the
-// ledger under bus index, and opens a socket on it. It fails when node has no
-// namespace in netnsByNode or the Medium fails.
+// ledger under bus index, and opens a socket on it.
 func (m *Manager) attachMember(ctx context.Context, index int, iface, node string, netnsByNode map[string]string) (socketcan.Conn, error) {
-	netnsPath, ok := netnsByNode[node]
-	if !ok {
-		return nil, fmt.Errorf("no network namespace for node %q", node)
-	}
+	netnsPath := netnsByNode[node]
 	if err := m.host.CreateInterface(ctx, netnsPath, iface); err != nil {
 		return nil, fmt.Errorf("node %q: %w", node, err)
 	}
@@ -174,16 +181,13 @@ func (m *Manager) RemoveNodeBuses(ctx context.Context, node string) (busIdx []in
 }
 
 // AttachBuses rebuilds the buses busIdx (as returned by RemoveNodeBuses)
-// between the members that are running, those in netnsByNode. A bus with no running member stays
-// down; a member left out joins again when its own restart rebuilds the bus.
-// Every bus is tried and the errors are joined.
+// between the members that are running, as Attach does; a member left out joins
+// again when its own restart rebuilds the bus. Every bus is tried and the errors
+// are joined.
 func (m *Manager) AttachBuses(ctx context.Context, busIdx []int, netnsByNode map[string]string) error {
 	var errs []error
 	for _, i := range busIdx {
-		running := slices.DeleteFunc(slices.Clone(m.buses[i].Members), func(node string) bool {
-			_, ok := netnsByNode[node]
-			return !ok
-		})
+		running := runningMembers(m.buses[i], netnsByNode)
 		if len(running) == 0 {
 			continue
 		}

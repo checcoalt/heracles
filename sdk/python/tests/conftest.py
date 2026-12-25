@@ -57,12 +57,16 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         #: The ConditionLink requests received.
         self.conditioned: list[pb.ConditionLinkRequest] = []
         self.running = False
-        #: The phase a deploy leaves the scenario in.
-        self.phase = "running"
-        #: The attributes of the deploy's last event.
-        self.last_attrs: list[pb.EventAttr] = []
-        #: A code Deploy fails with instead of deploying.
+        #: The phase the scenario is in while it is not deployed.
+        self.stopped_phase = pb.PHASE_STOPPED
+        #: A code Deploy is refused with, before its first event.
         self.deploy_error: grpc.StatusCode | None = None
+        #: Why the startup fails after its first event; empty when it does not.
+        self.startup_error = ""
+        #: Whether another client stops the scenario while it starts.
+        self.stopped_while_starting = False
+        #: What a teardown leaves on the host; empty when it leaves nothing.
+        self.left_behind = ""
         self.deployed: list[pb.DeployRequest] = []
         self.destroyed = 0
         self.deletes: list[pb.DeleteObservedRunsRequest] = []
@@ -94,31 +98,42 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         return pb.ListResponse(summaries=[pb.Summary(id="demo", revision="rev-7")])
 
     def Deploy(self, request: pb.DeployRequest, context: Ctx) -> Iterator[pb.Event]:  # noqa: N802
-        """Record the deploy and stream two events, or fail with ``deploy_error``."""
+        """Record the deploy and stream its events, ending as the script says."""
         if self.deploy_error is not None:
             context.abort(self.deploy_error, "deploy refused")
         self._note("Deploy", context)
         self.deployed.append(request)
         self.running = True
         time.sleep(self.deploy_delay)
-        yield pb.Event(message="deploying nodes")
-        yield pb.Event(message=f"scenario {self.phase}", attrs=self.last_attrs)
+        yield pb.Event(message="checking the scenario")
+        if self.startup_error:
+            self.running = False
+            self.stopped_phase = pb.PHASE_FAILED
+            context.abort(grpc.StatusCode.INTERNAL, self.startup_error)
+        if self.stopped_while_starting:
+            self.running = False
+            return
+        yield pb.Event(message="running")
 
     def Status(self, request: pb.StatusRequest, context: Ctx) -> pb.StatusResponse:  # noqa: N802
-        """Report the phase and run id, or NOT_FOUND when the scenario is stopped."""
+        """Report the phase and, while it runs, the run id; NOT_FOUND for another scenario."""
+        if request.scenario_id != "demo":
+            context.abort(grpc.StatusCode.NOT_FOUND, "no such scenario")
         if not self.running:
-            context.abort(grpc.StatusCode.NOT_FOUND, "scenario not running")
-        return pb.StatusResponse(
-            scenario_id=request.scenario_id, phase=self.phase, run_id=self.run_id
-        )
+            return pb.StatusResponse(phase=self.stopped_phase)
+        return pb.StatusResponse(phase=pb.PHASE_RUNNING, run_id=self.run_id)
 
     def Destroy(self, request: pb.DestroyRequest, context: Ctx) -> Iterator[pb.Event]:  # noqa: N802
-        """Stop the scenario, or NOT_FOUND when it is already stopped."""
+        """Stop the scenario, or NOT_FOUND when it is already stopped; it may leave something."""
         if not self.running:
             context.abort(grpc.StatusCode.NOT_FOUND, "scenario not running")
         self._note("Destroy", context)
         self.running = False
         self.destroyed += 1
+        yield pb.Event(message="stopping")
+        if self.left_behind:
+            self.stopped_phase = pb.PHASE_FAILED
+            context.abort(grpc.StatusCode.INTERNAL, self.left_behind)
         yield pb.Event(message="stopped")
 
     def SignalDiagnostics(  # noqa: N802

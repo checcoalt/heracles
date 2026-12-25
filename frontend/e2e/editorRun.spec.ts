@@ -6,7 +6,6 @@ import { standInBackend, streamBody } from './backend';
 
 /** One event of a deploy stream, as protobuf JSON carries it. */
 const event = (message: string, level = 'EVENT_LEVEL_INFO') => ({
-  kind: 'EVENT_KIND_INFO',
   level,
   component: 'orchestration',
   message,
@@ -30,12 +29,8 @@ test('Deploy streams its events into the Deploy tab and the scenario runs', asyn
     'ControlService/Status': {
       fromBody: () =>
         deployed
-          ? {
-              scenarioId: 'modbus-lab',
-              phase: 'running',
-              nodes: [{ name: 'plc-1', state: 'running', ip: '10.0.0.2' }],
-            }
-          : { scenarioId: 'modbus-lab' },
+          ? { phase: 'PHASE_RUNNING', nodes: [{ name: 'plc-1', state: 'running', ip: '10.0.0.2' }] }
+          : { phase: 'PHASE_STOPPED' },
     },
   });
   await page.route('**/heracles.v1.ControlService/Deploy', async (route) => {
@@ -46,9 +41,18 @@ test('Deploy streams its events into the Deploy tab and the scenario runs', asyn
     deployed = true;
     await stream(route, [event('deploying nodes'), event('node plc-1 started')]);
   });
+  // The run's events start again from the first, then go on with what happens after the deploy.
+  await page.route('**/heracles.v1.ControlService/Events', (route) =>
+    stream(route, [
+      event('deploying nodes'),
+      event('node plc-1 started'),
+      event('node plc-1 exited', 'EVENT_LEVEL_WARN'),
+    ]),
+  );
   await page.goto('/scenarios/modbus-lab');
   await page.getByRole('button', { name: /^Deploy/ }).click();
-  await expect(page.getByText('node plc-1 started')).toBeVisible();
+  await expect(page.getByText('node plc-1 started')).toHaveCount(1);
+  await expect(page.getByText('node plc-1 exited')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stop scenario' })).toBeVisible();
   expect(request.expectedRevision).toBe('r1');
 });
@@ -56,7 +60,7 @@ test('Deploy streams its events into the Deploy tab and the scenario runs', asyn
 test('A deploy Docker cannot serve says so', async ({ page }) => {
   await standInBackend(page, {
     'ControlService/CheckScenario': { problems: [] },
-    'ControlService/Status': { scenarioId: 'modbus-lab' },
+    'ControlService/Status': { phase: 'PHASE_STOPPED' },
   });
   await page.route('**/heracles.v1.ControlService/Deploy', (route) =>
     stream(route, [], {
@@ -79,7 +83,7 @@ test('A deploy Docker cannot serve says so', async ({ page }) => {
 test('The problems CheckScenario reports block the deploy', async ({ page }) => {
   let deploys = 0;
   await standInBackend(page, {
-    'ControlService/Status': { scenarioId: 'modbus-lab' },
+    'ControlService/Status': { phase: 'PHASE_STOPPED' },
     'ControlService/CheckScenario': {
       problems: [
         {

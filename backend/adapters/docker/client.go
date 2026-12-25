@@ -336,25 +336,6 @@ func labelFilters(labels map[string]string) client.Filters {
 	return filters
 }
 
-// Netns returns the host path to a running container's network namespace
-// (/proc/<pid>/ns/net); it fails when the container has no running process.
-func (c *Client) Netns(ctx context.Context, id string) (string, error) {
-	info, err := c.api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
-	if err != nil {
-		return "", fmt.Errorf("inspect container %s: %w", id, err)
-	}
-	pid := 0
-	if info.Container.State != nil {
-		pid = info.Container.State.Pid
-	}
-	if pid <= 0 {
-		return "", fmt.Errorf("container %s is not running (pid %d)", id, pid)
-	}
-	ns := netnsPath(pid)
-	logging.Trace(ctx, nil, "resolved container netns", "container_id", id, "pid", pid, "netns", ns)
-	return ns, nil
-}
-
 // Logs returns a container's combined stdout and stderr, staying open for new
 // lines when follow is set; tail limits the backlog (0 means all). The caller
 // closes the reader, which also closes the daemon stream.
@@ -403,21 +384,26 @@ func (r *logReader) Close() error {
 	return r.PipeReader.Close()
 }
 
-// Inspect reports a container's lifecycle word, exit code and IP; a missing
-// field is its zero value.
+// Inspect reports what a container is and does; a missing field is its zero value.
 func (c *Client) Inspect(ctx context.Context, id string) (ContainerState, error) {
 	info, err := c.api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if err != nil {
 		return ContainerState{}, fmt.Errorf("inspect container %s: %w", id, err)
 	}
 	st := ContainerState{IP: firstIP(info.Container.NetworkSettings)}
+	if info.Container.Config != nil {
+		st.Image = info.Container.Config.Image
+	}
 	if info.Container.State != nil {
+		if pid := info.Container.State.Pid; pid > 0 {
+			st.Netns = netnsPath(pid)
+		}
 		st.State = ContainerStatus(info.Container.State.Status)
 		if info.Container.State.Health != nil {
 			st.Health = string(info.Container.State.Health.Status)
 		}
 		st.ExitCode = info.Container.State.ExitCode
 	}
-	logging.Trace(ctx, nil, "inspected container", "container_id", id, "state", string(st.State), "ip", st.IP)
+	logging.Trace(ctx, nil, "inspected container", "container_id", id, "state", string(st.State), "ip", st.IP, "netns", st.Netns)
 	return st, nil
 }

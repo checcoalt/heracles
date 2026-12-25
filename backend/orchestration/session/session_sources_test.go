@@ -45,10 +45,10 @@ func TestRemoveNodeNotesChangedSources(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
 	s.run = openTestRun(t, dir)
-	evs, _ := s.Events()
+	evs, _ := follow(t, s)
 
 	// Nothing changed is nothing to note
-	s.sources = fakeSources{}
+	s.cfg.Sources = fakeSources{}
 	if err := s.RemoveNode(context.Background(), "sim1"); err != nil {
 		t.Fatalf("RemoveNode: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestRemoveNodeNotesChangedSources(t *testing.T) {
 		t.Fatalf("notes with unchanged sources = %v", notes)
 	}
 
-	s.sources = fakeSources{changed: []string{"files/run.py", "scenario.yaml"}}
+	s.cfg.Sources = fakeSources{changed: []string{"files/run.py", "scenario.yaml"}}
 	if err := s.RemoveNode(context.Background(), "sim1"); err != nil {
 		t.Fatalf("RemoveNode: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestRemoveNodeNotesChangedSources(t *testing.T) {
 		t.Fatalf("notes = %v, want [%s]", notes, want)
 	}
 
-	s.sources = fakeSources{err: errors.New("permission denied")}
+	s.cfg.Sources = fakeSources{err: errors.New("permission denied")}
 	if err := s.RemoveNode(context.Background(), "plc1"); err != nil {
 		t.Fatalf("RemoveNode with a failing check: %v", err)
 	}
@@ -79,19 +79,18 @@ func TestRemoveNodeNotesChangedSources(t *testing.T) {
 // files changed in place during the run, binds read live included.
 func TestTeardownNotesChangedSources(t *testing.T) {
 	dir := t.TempDir()
-	s := newTestSession(exitScenario(), dir, &recordingDeployer{}, &recordingLinker{})
-	s.run = openTestRun(t, dir)
-	s.signalSampleInterval = time.Second
-	s.sources = fakeSources{changed: []string{"files/model.fmu"}}
+	run := openTestRun(t, dir)
+	s := recordedSession(exitScenario(), dir, &recordingDeployer{}, run)
+	s.cfg.Sources = fakeSources{changed: []string{"files/model.fmu"}}
 	stop := runSession(t, s)
-	if notes := runNotes(t, dir, s.run); len(notes) != 0 {
+	if notes := runNotes(t, dir, run); len(notes) != 0 {
 		t.Fatalf("notes while running = %v", notes)
 	}
 	if err := stop(); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	want := "sources changed in place since the deploy, at teardown: files/model.fmu"
-	if notes := runNotes(t, dir, s.run); !slices.Equal(notes, []string{want}) {
+	if notes := runNotes(t, dir, run); !slices.Equal(notes, []string{want}) {
 		t.Fatalf("notes = %v, want [%s]", notes, want)
 	}
 }

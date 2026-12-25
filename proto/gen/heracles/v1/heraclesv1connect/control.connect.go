@@ -126,17 +126,20 @@ const (
 type ControlServiceClient interface {
 	// List summarises every scenario available to run.
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
-	// Build builds every image a scenario's nodes need, without deploying it,
-	// and streams progress events; the stream ends once building is done or
-	// has failed. Deploy builds the same images itself when they are not
-	// current.
+	// Build builds or pulls every image a scenario's nodes need, as its sources are
+	// now, without deploying it, and streams its events until it has ended; it is
+	// cancelled when the client leaves. Deploy goes through the same images itself,
+	// which takes little when they are already built.
 	Build(context.Context, *connect.Request[v1.BuildRequest]) (*connect.ServerStreamForClient[v1.Event], error)
-	// Deploy starts a scenario and streams its progress events; the stream ends
-	// once the scenario is fully up or has failed. It runs exactly the source
-	// revision the client names (management.proto, "Source revisions"): the
-	// revision is checked, and the sources snapshotted, before anything is
-	// read, so a scenario changed by another client meanwhile is refused
-	// (ABORTED with a SourceConflict detail) instead of deployed unseen.
+	// Deploy starts a scenario and streams its events, from the checks on. The stream
+	// ends cleanly once the scenario is fully up, or when a Destroy stopped it before;
+	// it ends with the failure once a startup that failed has been undone, and the
+	// scenario can then be deployed again. A client that leaves does not stop it. It
+	// runs exactly the source revision the client names (management.proto, "Source
+	// revisions"): the revision is checked, and the sources snapshotted, before
+	// anything is read, so a scenario changed by another client meanwhile is refused
+	// (ABORTED with a SourceConflict detail) instead of deployed unseen. A scenario
+	// with any of the problems CheckScenario lists fails with FAILED_PRECONDITION.
 	Deploy(context.Context, *connect.Request[v1.DeployRequest]) (*connect.ServerStreamForClient[v1.Event], error)
 	// CheckScenario returns every problem that keeps a scenario from
 	// deploying, all at once, from its current sources: the same Deploy refuses
@@ -154,8 +157,13 @@ type ControlServiceClient interface {
 	// unknown scenario answers NOT_FOUND, a Docker daemon the compile cannot
 	// reach UNAVAILABLE.
 	CheckScenario(context.Context, *connect.Request[v1.CheckScenarioRequest]) (*connect.Response[v1.CheckScenarioResponse], error)
-	// Destroy stops a running scenario and streams its teardown events; the stream
-	// ends when teardown is done.
+	// Destroy stops a scenario, running or still starting, and streams the events of
+	// its teardown; the stream ends when the scenario can be deployed again, with an
+	// error when something was left on the host, such as a container Docker did not
+	// remove. The scenario is then "failed" until its next deploy, which first removes
+	// the containers left; a radio module or a host interface left is the operator's
+	// to clear. A client that leaves does not stop the teardown. NOT_FOUND for a
+	// scenario that is not deployed.
 	Destroy(context.Context, *connect.Request[v1.DestroyRequest]) (*connect.ServerStreamForClient[v1.Event], error)
 	// Pause stops every node's container in a running scenario without
 	// releasing its links, wireless radios, or medium; unlike Destroy it is
@@ -164,10 +172,12 @@ type ControlServiceClient interface {
 	// Resume restarts every node's container in a paused scenario, bringing it
 	// back to running.
 	Resume(context.Context, *connect.Request[v1.ResumeRequest]) (*connect.Response[v1.ResumeResponse], error)
-	// Status reports a running scenario's current snapshot.
+	// Status reports a scenario's phase and, while it is deployed, its run and its
+	// nodes. NOT_FOUND for a scenario that does not exist.
 	Status(context.Context, *connect.Request[v1.StatusRequest]) (*connect.Response[v1.StatusResponse], error)
-	// Events streams runtime events for a running scenario; the stream ends when
-	// the scenario stops.
+	// Events streams the events of a deployed scenario, from the first of its deploy
+	// through what happens while it runs to the end of its teardown, when the stream
+	// ends; none is ever left out. NOT_FOUND for a scenario that is not deployed.
 	Events(context.Context, *connect.Request[v1.EventsRequest]) (*connect.ServerStreamForClient[v1.Event], error)
 	// Logs streams one node's container logs. With follow set the stream stays
 	// open and new lines arrive live; otherwise it ends once the existing logs are
@@ -225,10 +235,10 @@ type ControlServiceClient interface {
 	// attached to and the daemon's own networks are refused with
 	// FAILED_PRECONDITION.
 	RemoveDockerResource(context.Context, *connect.Request[v1.RemoveDockerResourceRequest]) (*connect.Response[v1.RemoveDockerResourceResponse], error)
-	// DownloadDeployLog streams the scenario's var/deploy.log, the log of its
-	// latest build or deploy (kept until the next one), in the same chunked
-	// shape as ManagementService.Export. NotFound before any build or deploy.
-	DownloadDeployLog(context.Context, *connect.Request[v1.DownloadDeployLogRequest]) (*connect.ServerStreamForClient[v1.DownloadDeployLogResponse], error)
+	// DownloadDeployLog streams the events of the scenario's last deploy, the ones
+	// Events gave while it was deployed, kept until the next deploy. NOT_FOUND for a
+	// scenario never deployed.
+	DownloadDeployLog(context.Context, *connect.Request[v1.DownloadDeployLogRequest]) (*connect.ServerStreamForClient[v1.Event], error)
 	// ListObservedRuns lists the observer runs (one per deploy) recorded for
 	// one scenario, or for every scenario when scenario_id is empty, newest
 	// first.
@@ -236,7 +246,7 @@ type ControlServiceClient interface {
 	// ListObservedFiles lists every file of one observer run.
 	ListObservedFiles(context.Context, *connect.Request[v1.ListObservedFilesRequest]) (*connect.Response[v1.ListObservedFilesResponse], error)
 	// DownloadObservedFile streams one file ListObservedFiles listed, in the
-	// same chunked shape as DownloadDeployLog.
+	// same chunked shape as ManagementService.Export.
 	DownloadObservedFile(context.Context, *connect.Request[v1.DownloadObservedFileRequest]) (*connect.ServerStreamForClient[v1.DownloadObservedFileResponse], error)
 	// DownloadObservedRun streams one observer run's whole directory as a
 	// gzip-compressed tar archive, in the same chunked shape as
@@ -403,7 +413,7 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(controlServiceMethods.ByName("RemoveDockerResource")),
 			connect.WithClientOptions(opts...),
 		),
-		downloadDeployLog: connect.NewClient[v1.DownloadDeployLogRequest, v1.DownloadDeployLogResponse](
+		downloadDeployLog: connect.NewClient[v1.DownloadDeployLogRequest, v1.Event](
 			httpClient,
 			baseURL+ControlServiceDownloadDeployLogProcedure,
 			connect.WithSchema(controlServiceMethods.ByName("DownloadDeployLog")),
@@ -478,7 +488,7 @@ type controlServiceClient struct {
 	listDockerResources  *connect.Client[v1.ListDockerResourcesRequest, v1.ListDockerResourcesResponse]
 	pruneDocker          *connect.Client[v1.PruneDockerRequest, v1.PruneDockerResponse]
 	removeDockerResource *connect.Client[v1.RemoveDockerResourceRequest, v1.RemoveDockerResourceResponse]
-	downloadDeployLog    *connect.Client[v1.DownloadDeployLogRequest, v1.DownloadDeployLogResponse]
+	downloadDeployLog    *connect.Client[v1.DownloadDeployLogRequest, v1.Event]
 	listObservedRuns     *connect.Client[v1.ListObservedRunsRequest, v1.ListObservedRunsResponse]
 	listObservedFiles    *connect.Client[v1.ListObservedFilesRequest, v1.ListObservedFilesResponse]
 	downloadObservedFile *connect.Client[v1.DownloadObservedFileRequest, v1.DownloadObservedFileResponse]
@@ -599,7 +609,7 @@ func (c *controlServiceClient) RemoveDockerResource(ctx context.Context, req *co
 }
 
 // DownloadDeployLog calls heracles.v1.ControlService.DownloadDeployLog.
-func (c *controlServiceClient) DownloadDeployLog(ctx context.Context, req *connect.Request[v1.DownloadDeployLogRequest]) (*connect.ServerStreamForClient[v1.DownloadDeployLogResponse], error) {
+func (c *controlServiceClient) DownloadDeployLog(ctx context.Context, req *connect.Request[v1.DownloadDeployLogRequest]) (*connect.ServerStreamForClient[v1.Event], error) {
 	return c.downloadDeployLog.CallServerStream(ctx, req)
 }
 
@@ -642,17 +652,20 @@ func (c *controlServiceClient) PutConfig(ctx context.Context, req *connect.Reque
 type ControlServiceHandler interface {
 	// List summarises every scenario available to run.
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
-	// Build builds every image a scenario's nodes need, without deploying it,
-	// and streams progress events; the stream ends once building is done or
-	// has failed. Deploy builds the same images itself when they are not
-	// current.
+	// Build builds or pulls every image a scenario's nodes need, as its sources are
+	// now, without deploying it, and streams its events until it has ended; it is
+	// cancelled when the client leaves. Deploy goes through the same images itself,
+	// which takes little when they are already built.
 	Build(context.Context, *connect.Request[v1.BuildRequest], *connect.ServerStream[v1.Event]) error
-	// Deploy starts a scenario and streams its progress events; the stream ends
-	// once the scenario is fully up or has failed. It runs exactly the source
-	// revision the client names (management.proto, "Source revisions"): the
-	// revision is checked, and the sources snapshotted, before anything is
-	// read, so a scenario changed by another client meanwhile is refused
-	// (ABORTED with a SourceConflict detail) instead of deployed unseen.
+	// Deploy starts a scenario and streams its events, from the checks on. The stream
+	// ends cleanly once the scenario is fully up, or when a Destroy stopped it before;
+	// it ends with the failure once a startup that failed has been undone, and the
+	// scenario can then be deployed again. A client that leaves does not stop it. It
+	// runs exactly the source revision the client names (management.proto, "Source
+	// revisions"): the revision is checked, and the sources snapshotted, before
+	// anything is read, so a scenario changed by another client meanwhile is refused
+	// (ABORTED with a SourceConflict detail) instead of deployed unseen. A scenario
+	// with any of the problems CheckScenario lists fails with FAILED_PRECONDITION.
 	Deploy(context.Context, *connect.Request[v1.DeployRequest], *connect.ServerStream[v1.Event]) error
 	// CheckScenario returns every problem that keeps a scenario from
 	// deploying, all at once, from its current sources: the same Deploy refuses
@@ -670,8 +683,13 @@ type ControlServiceHandler interface {
 	// unknown scenario answers NOT_FOUND, a Docker daemon the compile cannot
 	// reach UNAVAILABLE.
 	CheckScenario(context.Context, *connect.Request[v1.CheckScenarioRequest]) (*connect.Response[v1.CheckScenarioResponse], error)
-	// Destroy stops a running scenario and streams its teardown events; the stream
-	// ends when teardown is done.
+	// Destroy stops a scenario, running or still starting, and streams the events of
+	// its teardown; the stream ends when the scenario can be deployed again, with an
+	// error when something was left on the host, such as a container Docker did not
+	// remove. The scenario is then "failed" until its next deploy, which first removes
+	// the containers left; a radio module or a host interface left is the operator's
+	// to clear. A client that leaves does not stop the teardown. NOT_FOUND for a
+	// scenario that is not deployed.
 	Destroy(context.Context, *connect.Request[v1.DestroyRequest], *connect.ServerStream[v1.Event]) error
 	// Pause stops every node's container in a running scenario without
 	// releasing its links, wireless radios, or medium; unlike Destroy it is
@@ -680,10 +698,12 @@ type ControlServiceHandler interface {
 	// Resume restarts every node's container in a paused scenario, bringing it
 	// back to running.
 	Resume(context.Context, *connect.Request[v1.ResumeRequest]) (*connect.Response[v1.ResumeResponse], error)
-	// Status reports a running scenario's current snapshot.
+	// Status reports a scenario's phase and, while it is deployed, its run and its
+	// nodes. NOT_FOUND for a scenario that does not exist.
 	Status(context.Context, *connect.Request[v1.StatusRequest]) (*connect.Response[v1.StatusResponse], error)
-	// Events streams runtime events for a running scenario; the stream ends when
-	// the scenario stops.
+	// Events streams the events of a deployed scenario, from the first of its deploy
+	// through what happens while it runs to the end of its teardown, when the stream
+	// ends; none is ever left out. NOT_FOUND for a scenario that is not deployed.
 	Events(context.Context, *connect.Request[v1.EventsRequest], *connect.ServerStream[v1.Event]) error
 	// Logs streams one node's container logs. With follow set the stream stays
 	// open and new lines arrive live; otherwise it ends once the existing logs are
@@ -741,10 +761,10 @@ type ControlServiceHandler interface {
 	// attached to and the daemon's own networks are refused with
 	// FAILED_PRECONDITION.
 	RemoveDockerResource(context.Context, *connect.Request[v1.RemoveDockerResourceRequest]) (*connect.Response[v1.RemoveDockerResourceResponse], error)
-	// DownloadDeployLog streams the scenario's var/deploy.log, the log of its
-	// latest build or deploy (kept until the next one), in the same chunked
-	// shape as ManagementService.Export. NotFound before any build or deploy.
-	DownloadDeployLog(context.Context, *connect.Request[v1.DownloadDeployLogRequest], *connect.ServerStream[v1.DownloadDeployLogResponse]) error
+	// DownloadDeployLog streams the events of the scenario's last deploy, the ones
+	// Events gave while it was deployed, kept until the next deploy. NOT_FOUND for a
+	// scenario never deployed.
+	DownloadDeployLog(context.Context, *connect.Request[v1.DownloadDeployLogRequest], *connect.ServerStream[v1.Event]) error
 	// ListObservedRuns lists the observer runs (one per deploy) recorded for
 	// one scenario, or for every scenario when scenario_id is empty, newest
 	// first.
@@ -752,7 +772,7 @@ type ControlServiceHandler interface {
 	// ListObservedFiles lists every file of one observer run.
 	ListObservedFiles(context.Context, *connect.Request[v1.ListObservedFilesRequest]) (*connect.Response[v1.ListObservedFilesResponse], error)
 	// DownloadObservedFile streams one file ListObservedFiles listed, in the
-	// same chunked shape as DownloadDeployLog.
+	// same chunked shape as ManagementService.Export.
 	DownloadObservedFile(context.Context, *connect.Request[v1.DownloadObservedFileRequest], *connect.ServerStream[v1.DownloadObservedFileResponse]) error
 	// DownloadObservedRun streams one observer run's whole directory as a
 	// gzip-compressed tar archive, in the same chunked shape as
@@ -1122,7 +1142,7 @@ func (UnimplementedControlServiceHandler) RemoveDockerResource(context.Context, 
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.RemoveDockerResource is not implemented"))
 }
 
-func (UnimplementedControlServiceHandler) DownloadDeployLog(context.Context, *connect.Request[v1.DownloadDeployLogRequest], *connect.ServerStream[v1.DownloadDeployLogResponse]) error {
+func (UnimplementedControlServiceHandler) DownloadDeployLog(context.Context, *connect.Request[v1.DownloadDeployLogRequest], *connect.ServerStream[v1.Event]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.DownloadDeployLog is not implemented"))
 }
 

@@ -765,57 +765,30 @@ func enslave(h *nl.Handle, br *nl.Bridge, name string) error {
 	return nil
 }
 
-// IsolateBridgePorts sets the isolated flag on every port of the host bridge
-// owning an address in subnetCIDR, so nodes cannot reach each other over it
-// while each still reaches the host. It is idempotent; the flag dies with the
-// port, so the caller re-applies it after every container start.
-func (c *Client) IsolateBridgePorts(ctx context.Context, subnetCIDR string) error {
-	name, isolated, err := isolateBridgePorts(ctx, subnetCIDR)
-	logging.Trace(ctx, nil, "isolate bridge ports", "subnet", subnetCIDR, "bridge", name, "ports", isolated, "failed", err != nil)
+// IsolatePort sets the isolated flag on the host's bridge port named port, so what
+// hangs off it cannot reach the bridge's other isolated ports while it still
+// reaches the host. The flag dies with the port.
+func (c *Client) IsolatePort(ctx context.Context, port string) error {
+	err := isolatePort(port)
+	logging.Trace(ctx, nil, "isolate bridge port", "port", port, "failed", err != nil)
 	if err != nil {
-		return fmt.Errorf("isolate the ports of the bridge holding %s: %w", subnetCIDR, err)
+		return fmt.Errorf("isolate bridge port %q: %w", port, err)
 	}
 	return nil
 }
 
-// isolateBridgePorts isolates the ports of the bridge owning subnetCIDR and
-// returns its name and how many ports it isolated.
-func isolateBridgePorts(ctx context.Context, subnetCIDR string) (string, int, error) {
-	_, subnet, err := net.ParseCIDR(subnetCIDR)
-	if err != nil {
-		return "", 0, fmt.Errorf("parse subnet %q: %w", subnetCIDR, err)
-	}
+// isolatePort sets port's isolated flag in the host namespace.
+func isolatePort(port string) error {
 	hostNs, host, err := hostHandle()
 	if err != nil {
-		return "", 0, err
+		return err
 	}
 	defer func() { host.Close(); _ = hostNs.Close() }()
-
-	// Find the bridge from the host's links and IPv4 addresses; other
-	// scenarios deploying meanwhile can interrupt these dumps
-	links, err := consistentDump(ctx, "host links", host.LinkList)
+	link, err := host.LinkByName(port)
 	if err != nil {
-		return "", 0, fmt.Errorf("list links: %w", err)
+		return err
 	}
-	addrs, err := consistentDump(ctx, "host addresses", func() ([]nl.Addr, error) { return host.AddrList(nil, nl.FAMILY_V4) })
-	if err != nil {
-		return "", 0, fmt.Errorf("list addresses: %w", err)
-	}
-	br, err := bridgeOwning(links, addrs, subnet)
-	if err != nil {
-		return "", 0, err
-	}
-
-	// Isolate each of its ports
-	name := br.Attrs().Name
-	var isolated int
-	for _, port := range portsOf(links, br.Attrs().Index) {
-		if err := host.LinkSetIsolated(port, true); err != nil {
-			return name, isolated, fmt.Errorf("isolate port %q of bridge %q: %w", port.Attrs().Name, name, err)
-		}
-		isolated++
-	}
-	return name, isolated, nil
+	return host.LinkSetIsolated(link, true)
 }
 
 // HostVeth returns the name of the host-side veth that the interface carrying

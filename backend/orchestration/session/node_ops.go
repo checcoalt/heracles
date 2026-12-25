@@ -4,17 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
+	"log/slog"
 	"slices"
 	"time"
 
 	"heracles/backend/domain/capture"
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/canbus"
-	"heracles/backend/domain/medium/ethernet"
 	"heracles/backend/domain/medium/wifi"
 	"heracles/backend/logging"
-	"heracles/backend/orchestration/events"
 	"heracles/backend/schema"
 )
 
@@ -22,7 +20,7 @@ import (
 // teardown cancels the operation it would otherwise wait for; it carries the
 // session's logger.
 func (s *Session) opContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(logging.IntoContext(ctx, s.logger))
+	ctx, cancel := context.WithCancel(logging.IntoContext(ctx, s.cfg.Logger))
 	s.mu.Lock()
 	run := s.watchCtx
 	s.mu.Unlock()
@@ -46,7 +44,7 @@ func (s *Session) beginChange(ctx context.Context) (func(), error) {
 	s.ops.Lock()
 	if err := ctx.Err(); err != nil {
 		s.ops.Unlock()
-		return nil, fmt.Errorf("scenario %q: %w", s.id, err)
+		return nil, fmt.Errorf("scenario %q: %w", s.cfg.ID, err)
 	}
 	return s.ops.Unlock, nil
 }
@@ -54,9 +52,9 @@ func (s *Session) beginChange(ctx context.Context) (func(), error) {
 // containerID returns node's container id: ErrNotRunning before the deploy,
 // ErrNodeNotFound for a node without a container.
 func (s *Session) containerID(node string) (string, error) {
-	mgr, _ := s.deployed()
+	mgr := s.deployed()
 	if mgr == nil {
-		return "", fmt.Errorf("scenario %q: %w", s.id, ErrNotRunning)
+		return "", fmt.Errorf("scenario %q: %w", s.cfg.ID, ErrNotRunning)
 	}
 	id, ok := mgr.ContainerID(node)
 	if !ok {
@@ -67,7 +65,7 @@ func (s *Session) containerID(node string) (string, error) {
 
 // nodeErr wraps err with the scenario and node it concerns.
 func (s *Session) nodeErr(node string, err error) error {
-	return fmt.Errorf("scenario %q node %q: %w", s.id, node, err)
+	return fmt.Errorf("scenario %q node %q: %w", s.cfg.ID, node, err)
 }
 
 // RestartNode restarts a single node's container. A restarted container gets
@@ -93,9 +91,9 @@ func (s *Session) RestartNode(ctx context.Context, node string) error {
 	}
 
 	s.quietExit(node)
-	started, err := mgr.Restart(ctx, node, s.sc.Nodes)
+	started, err := mgr.Restart(ctx, node, s.cfg.Scenario.Nodes)
 	if err != nil {
-		err = fmt.Errorf("scenario %q: restart node %q: %w", s.id, node, err)
+		err = fmt.Errorf("scenario %q: restart node %q: %w", s.cfg.ID, node, err)
 	}
 	if !started {
 		// It runs on, or stopped for good: its watch tells which
@@ -125,15 +123,15 @@ func (s *Session) RemoveNode(ctx context.Context, node string) error {
 		return err
 	}
 
-	s.Emit(events.EventInfo, "removing "+node)
+	s.Emit(slog.LevelInfo, "removing "+node)
 	// The rebuilt container reads its files from the snapshot again
 	s.noteSourceChanges(ctx, "rebuilding "+node)
 	s.quietExit(node)
-	newID, err := mgr.RedeployNode(ctx, target, s.sc.Nodes, s.sc.Links, s.sc.Buses, s.layout([]schema.Node{target}))
+	newID, err := mgr.RedeployNode(ctx, target, s.cfg.Scenario.Nodes, s.cfg.Scenario.Links, s.cfg.Scenario.Buses, s.layout([]schema.Node{target}))
 	if err != nil {
 		err = DockerError(err)
-		s.Emit(events.EventError, fmt.Sprintf("remove node %q: %v", node, err))
-		err = fmt.Errorf("scenario %q: %w", s.id, err)
+		s.Emit(slog.LevelError, fmt.Sprintf("remove node %q: %v", node, err))
+		err = fmt.Errorf("scenario %q: %w", s.cfg.ID, err)
 	}
 	if newID == "" {
 		return errors.Join(err, s.settleFailedRebuild(ctx, mgr, node, links))
@@ -145,10 +143,10 @@ func (s *Session) RemoveNode(ctx context.Context, node string) error {
 	}
 	if err := s.awaitRebuilt(ctx, mgr, target); err != nil {
 		err = DockerError(err)
-		s.Emit(events.EventError, fmt.Sprintf("remove node %q: %v", node, err))
-		return fmt.Errorf("scenario %q: %w", s.id, err)
+		s.Emit(slog.LevelError, fmt.Sprintf("remove node %q: %v", node, err))
+		return fmt.Errorf("scenario %q: %w", s.cfg.ID, err)
 	}
-	s.Emit(events.EventInfo, "removed and rebuilt "+node)
+	s.Emit(slog.LevelInfo, "removed and rebuilt "+node)
 	return nil
 }
 
@@ -167,13 +165,13 @@ func (s *Session) settleFailedRebuild(ctx context.Context, mgr *deployment.Manag
 // for a vm's guest and provisions an OpenPLC node's program.
 func (s *Session) awaitRebuilt(ctx context.Context, mgr *deployment.Manager, target schema.Node) error {
 	if target.Runtime == schema.RuntimeVM {
-		s.Emit(events.EventInfo, fmt.Sprintf("waiting for guest %q", target.Name))
-		if err := mgr.WaitReady(ctx, target.Name, s.readyTimeout, s.readyInterval); err != nil {
+		s.Emit(slog.LevelInfo, fmt.Sprintf("waiting for guest %q", target.Name))
+		if err := mgr.WaitReady(ctx, target.Name, s.cfg.ReadyTimeout, s.cfg.ReadyInterval); err != nil {
 			return err
 		}
-		s.Emit(events.EventInfo, fmt.Sprintf("guest %q ready", target.Name))
+		s.Emit(slog.LevelInfo, fmt.Sprintf("guest %q ready", target.Name))
 	}
-	return mgr.ProvisionOpenPLCNodes(ctx, []schema.Node{target}, s.srcDir, s.readyTimeout, s.readyInterval, s.progress)
+	return mgr.ProvisionOpenPLCNodes(ctx, []schema.Node{target}, s.cfg.SrcDir, s.cfg.ReadyTimeout, s.cfg.ReadyInterval, s.progress)
 }
 
 // StopNode disconnects a single node's links, then stops its container; its
@@ -197,17 +195,16 @@ func (s *Session) StopNode(ctx context.Context, node string) error {
 	}
 
 	// Disconnect while the original namespace is still there
-	_, ethernetMgr := s.deployed()
 	if err := s.disconnectWired(ctx, node, links); err != nil {
-		err = fmt.Errorf("scenario %q: disconnect node %q: %w", s.id, node, err)
-		return errors.Join(err, s.rewireLinks(ctx, mgr, ethernetMgr, target, links))
+		err = fmt.Errorf("scenario %q: disconnect node %q: %w", s.cfg.ID, node, err)
+		return errors.Join(err, s.rewireLinks(ctx, mgr, target, links))
 	}
 	s.quietExit(node)
-	if err := s.deployer.Stop(ctx, id); err != nil {
+	if err := s.cfg.Deployer.Stop(ctx, id); err != nil {
 		// The container still runs: wire it back and watch it again
-		restoreErr := s.rewireLinks(ctx, mgr, ethernetMgr, target, links)
+		restoreErr := s.rewireLinks(ctx, mgr, target, links)
 		s.watchExit(node, id)
-		return errors.Join(fmt.Errorf("scenario %q: stop node %q: %w", s.id, node, err), restoreErr)
+		return errors.Join(fmt.Errorf("scenario %q: stop node %q: %w", s.cfg.ID, node, err), restoreErr)
 	}
 	return nil
 }
@@ -222,20 +219,20 @@ func (s *Session) rebuildable(node string) (*deployment.Manager, schema.Node, []
 	ph, mgr := s.ph, s.mgr
 	s.mu.Unlock()
 	if ph != PhaseRunning {
-		return nil, schema.Node{}, nil, fmt.Errorf("scenario %q: %w", s.id, ErrNotRunning)
+		return nil, schema.Node{}, nil, fmt.Errorf("scenario %q: %w", s.cfg.ID, ErrNotRunning)
 	}
-	target, ok := schema.FindNode(s.sc.Nodes, node)
+	target, ok := schema.FindNode(s.cfg.Scenario.Nodes, node)
 	if !ok {
 		return nil, schema.Node{}, nil, s.nodeErr(node, ErrNodeNotFound)
 	}
 	if target.HoldsHostHardware() {
 		return nil, schema.Node{}, nil, s.nodeErr(node, ErrHardwareNode)
 	}
-	links := nodeLinks(s.sc.Links, node)
+	links := nodeLinks(s.cfg.Scenario.Links, node)
 	for _, l := range links {
 		for _, peer := range []string{l.A.Node, l.B.Node} {
-			if p, ok := schema.FindNode(s.sc.Nodes, peer); ok && p.Hardware != nil {
-				return nil, schema.Node{}, nil, fmt.Errorf("scenario %q node %q is linked to hardware node %q: %w", s.id, node, peer, ErrHardwareNode)
+			if p, ok := schema.FindNode(s.cfg.Scenario.Nodes, peer); ok && p.Hardware != nil {
+				return nil, schema.Node{}, nil, fmt.Errorf("scenario %q node %q is linked to hardware node %q: %w", s.cfg.ID, node, peer, ErrHardwareNode)
 			}
 		}
 	}
@@ -247,19 +244,18 @@ func (s *Session) rebuildable(node string) (*deployment.Manager, schema.Node, []
 // operation in the events and errors. A medium that fails does not keep the
 // others from being tried; the errors are joined.
 func (s *Session) rewireNode(ctx context.Context, verb string, mgr *deployment.Manager, target schema.Node, links []schema.Link) error {
-	_, ethernetMgr := s.deployed()
 	node := target.Name
 	var errs []error
 	try := func(what string, err error) {
 		if err == nil {
 			return
 		}
-		s.Emit(events.EventError, fmt.Sprintf("%s node %q: %s: %v", verb, node, what, err))
-		errs = append(errs, fmt.Errorf("scenario %q: %s node %q: %s: %w", s.id, verb, node, what, err))
+		s.Emit(slog.LevelError, fmt.Sprintf("%s node %q: %s: %v", verb, node, what, err))
+		errs = append(errs, fmt.Errorf("scenario %q: %s node %q: %s: %w", s.cfg.ID, verb, node, what, err))
 	}
-	try("rewire", s.rewireLinks(ctx, mgr, ethernetMgr, target, links))
+	try("rewire", s.rewireLinks(ctx, mgr, target, links))
 	if slices.ContainsFunc(target.Interfaces, schema.Interface.Wireless) {
-		s.Emit(events.EventInfo, "reapplying wifi for "+node)
+		s.Emit(slog.LevelInfo, "reapplying wifi for "+node)
 		try("reapply wifi", reapplyWifi(ctx, mgr, s.wifiMgr, node))
 	}
 	try("rewire CAN bus", s.rewireCanBuses(ctx, mgr, s.canMgr, node))
@@ -270,20 +266,20 @@ func (s *Session) rewireNode(ctx context.Context, verb string, mgr *deployment.M
 // handed it a fresh namespace, wires the links whose other node runs, and
 // restarts their captures. The other links stay out until that node is
 // restarted, both ends' interfaces without a cable.
-func (s *Session) rewireLinks(ctx context.Context, mgr *deployment.Manager, ethernetMgr *ethernet.Manager, target schema.Node, links []schema.Link) error {
+func (s *Session) rewireLinks(ctx context.Context, mgr *deployment.Manager, target schema.Node, links []schema.Link) error {
 	if len(links) == 0 && !hasWired(target) {
 		return nil
 	}
 	node := target.Name
-	netnsByNode, lookupErr := namespacesAround(ctx, mgr, node, memberNodes(links, nil))
+	netnsByNode, lookupErr := namespacesAround(ctx, mgr, node, linkedNodes(links))
 	if _, ok := netnsByNode[node]; !ok {
-		return errors.Join(lookupErr, ethernetMgr.DetachNode(ctx, node, netnsByNode))
+		return errors.Join(lookupErr, s.ethernetMgr.DetachNode(ctx, node, netnsByNode))
 	}
-	if err := ethernetMgr.AttachNode(ctx, node, netnsByNode, s.progress); err != nil {
+	if err := s.ethernetMgr.AttachNode(ctx, node, netnsByNode, s.progress); err != nil {
 		return errors.Join(lookupErr, err)
 	}
 	// The recreated veths ended their captures on both ends
-	wired := slices.DeleteFunc(ethernetMgr.NodeLinks(node), func(l schema.Link) bool {
+	wired := slices.DeleteFunc(s.ethernetMgr.NodeLinks(node), func(l schema.Link) bool {
 		return netnsByNode[l.A.Node] == "" || netnsByNode[l.B.Node] == ""
 	})
 	s.recapture(ctx, wired, netnsByNode)
@@ -312,7 +308,7 @@ func hasWired(n schema.Node) bool {
 
 // reapplyWifi places node's radios again in its new namespace.
 func reapplyWifi(ctx context.Context, mgr *deployment.Manager, wifiMgr *wifi.Manager, node string) error {
-	netns, err := mgr.Namespaces(ctx, []string{node})
+	netns, err := namespacesAround(ctx, mgr, node, nil)
 	if err != nil {
 		return fmt.Errorf("reapply wifi node %q: %w", node, err)
 	}
@@ -327,7 +323,7 @@ func reapplyWifi(ctx context.Context, mgr *deployment.Manager, wifiMgr *wifi.Man
 func (s *Session) rewireCanBuses(ctx context.Context, mgr *deployment.Manager, canMgr *canbus.Manager, node string) error {
 	busIdx, members, err := canMgr.RemoveNodeBuses(ctx, node)
 	if err != nil {
-		s.Emit(events.EventWarning, fmt.Sprintf("node %q: unwire old CAN bus: %v", node, err))
+		s.Emit(slog.LevelWarn, fmt.Sprintf("node %q: unwire old CAN bus: %v", node, err))
 	}
 	if len(busIdx) == 0 {
 		return nil
@@ -350,13 +346,9 @@ func (s *Session) disconnectWired(ctx context.Context, node string, links []sche
 		}
 		s.captures.StopTargets(capture.Targets(links, names))
 	}
-	mgr, ethernetMgr := s.deployed()
-	if ethernetMgr == nil {
-		return nil
-	}
-	peers := slices.DeleteFunc(memberNodes(links, nil), func(peer string) bool { return peer == node })
-	netnsByNode, err := mgr.RunningNamespaces(ctx, peers)
-	return errors.Join(err, ethernetMgr.DetachNode(ctx, node, netnsByNode))
+	peers := slices.DeleteFunc(linkedNodes(links), func(peer string) bool { return peer == node })
+	netnsByNode, err := s.deployed().RunningNamespaces(ctx, peers)
+	return errors.Join(err, s.ethernetMgr.DetachNode(ctx, node, netnsByNode))
 }
 
 // Pause freezes every container of a running scenario in place. The
@@ -375,15 +367,15 @@ func (s *Session) Pause(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.Emit(events.EventInfo, "pausing")
+	s.Emit(slog.LevelInfo, "pausing")
 
 	if err := mgr.PauseAll(ctx, s.warnPrefixed("pause: ")); err != nil {
-		err = DockerError(fmt.Errorf("scenario %q: pause: %w", s.id, err))
-		s.fail(fmt.Sprintf("paused with errors: %v", err), err)
+		err = DockerError(fmt.Errorf("scenario %q: pause: %w", s.cfg.ID, err))
+		s.fail(fmt.Errorf("paused with errors: %w", err))
 		return err
 	}
 	s.noteInRun(ctx, "scenario paused at "+time.Now().UTC().Format(time.RFC3339Nano))
-	s.transition(PhasePaused, events.EventInfo, "paused")
+	s.transition(PhasePaused, slog.LevelInfo, "paused")
 	return nil
 }
 
@@ -401,15 +393,15 @@ func (s *Session) Resume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.Emit(events.EventInfo, "resuming")
+	s.Emit(slog.LevelInfo, "resuming")
 
 	if err := mgr.ResumeAll(ctx, s.warnPrefixed("resume: ")); err != nil {
-		err = DockerError(fmt.Errorf("scenario %q: resume: %w", s.id, err))
-		s.fail(fmt.Sprintf("resume failed: %v", err), err)
+		err = DockerError(fmt.Errorf("scenario %q: resume: %w", s.cfg.ID, err))
+		s.fail(fmt.Errorf("resume failed: %w", err))
 		return err
 	}
 	s.noteInRun(ctx, "scenario resumed at "+time.Now().UTC().Format(time.RFC3339Nano))
-	s.transition(PhaseRunning, events.EventInfo, "running")
+	s.transition(PhaseRunning, slog.LevelInfo, "running")
 	return nil
 }
 
@@ -419,7 +411,7 @@ func (s *Session) enter(from, to Phase, notIn error) (*deployment.Manager, error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ph != from {
-		return nil, fmt.Errorf("scenario %q: %w", s.id, notIn)
+		return nil, fmt.Errorf("scenario %q: %w", s.cfg.ID, notIn)
 	}
 	s.ph = to
 	return s.mgr, nil
@@ -428,7 +420,7 @@ func (s *Session) enter(from, to Phase, notIn error) (*deployment.Manager, error
 // warnPrefixed returns a reporter emitting each message as a warning,
 // after prefix.
 func (s *Session) warnPrefixed(prefix string) func(string) {
-	return func(msg string) { s.Emit(events.EventWarning, prefix+msg) }
+	return func(msg string) { s.Emit(slog.LevelWarn, prefix+msg) }
 }
 
 // nodeLinks returns the links of links touching node name.
@@ -442,50 +434,14 @@ func nodeLinks(links []schema.Link, name string) []schema.Link {
 	return out
 }
 
-// resolveNamespaces returns the network namespace of every node sc's media
-// reach: those on links or on a CAN bus, which must run, and those that only
-// declare interfaces, a lone radio included, left out when they already exited.
-func resolveNamespaces(ctx context.Context, mgr *deployment.Manager, sc *schema.Scenario) (map[string]string, error) {
-	members := memberNodes(sc.Links, sc.Buses)
-	netnsByNode, err := mgr.Namespaces(ctx, members)
-	if err != nil {
-		return nil, err
-	}
-	var others []string
-	for _, n := range sc.Nodes {
-		if len(n.Interfaces) > 0 && !slices.Contains(members, n.Name) {
-			others = append(others, n.Name)
-		}
-	}
-	unlinked, err := mgr.RunningNamespaces(ctx, others)
-	if err != nil {
-		return nil, err
-	}
-	maps.Copy(netnsByNode, unlinked)
-	return netnsByNode, nil
-}
-
-// memberNodes returns the nodes on links and on the CAN buses of buses, once
-// each, in first-seen order.
-func memberNodes(links []schema.Link, buses []schema.Bus) []string {
+// linkedNodes returns the nodes on links, once each, in first-seen order.
+func linkedNodes(links []schema.Link) []string {
 	var nodes []string
-	seen := make(map[string]bool)
-	add := func(name string) {
-		if !seen[name] {
-			seen[name] = true
-			nodes = append(nodes, name)
-		}
-	}
 	for _, l := range links {
-		add(l.A.Node)
-		add(l.B.Node)
-	}
-	for _, b := range buses {
-		if b.Kind != schema.BusKindCAN {
-			continue
-		}
-		for _, name := range b.Members {
-			add(name)
+		for _, name := range []string{l.A.Node, l.B.Node} {
+			if !slices.Contains(nodes, name) {
+				nodes = append(nodes, name)
+			}
 		}
 	}
 	return nodes

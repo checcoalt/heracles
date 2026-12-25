@@ -16,6 +16,7 @@ import {
   useToast,
   type ActiveFilter,
   type ComboOption,
+  type LogLine,
 } from '../../components';
 import {
   ArchiveIcon,
@@ -41,12 +42,7 @@ import {
 } from '../../features/scenarios/dialogs';
 import { filterScenarios, type ScenarioSort } from './filterScenarios';
 import { ScenarioRow } from './ScenarioRow';
-import type {
-  DeployLog,
-  ScenarioActions,
-  ScenarioPhase,
-  ScenarioSummary,
-} from '../../features/scenarios/types';
+import type { ScenarioActions, ScenarioPhase, ScenarioSummary } from '../../features/scenarios/types';
 import { useOptionalGitHub } from '../../features/github';
 import { joinList, splitList, useQueryFilters } from '../../hooks/useQueryFilters';
 import { useResource } from '../../hooks/useResource';
@@ -121,10 +117,10 @@ export interface ScenariosPageProps {
   /** Stops a scenario and removes its nodes; cancels a deploy that is starting. */
   stop: (id: string) => Promise<void>;
   resume: (id: string) => Promise<void>;
-  /** Reads the log of a scenario's latest build or deploy (DownloadDeployLog). */
-  deployLog: (id: string) => Promise<DeployLog | undefined>;
+  /** Reads the log of a scenario's last deploy (DownloadDeployLog). */
+  deployLog: (id: string) => Promise<readonly LogLine[] | undefined>;
   /** Saves a deploy log as a file. */
-  saveDeployLog: (id: string, log: DeployLog) => void;
+  saveDeployLog: (id: string, log: readonly LogLine[]) => void;
   /** The imports: an archive, a local repository, GitHub, the trash. */
   imports: ImportCalls;
   /** How often the list refreshes, so a phase that changes elsewhere shows; 5 s when left out. */

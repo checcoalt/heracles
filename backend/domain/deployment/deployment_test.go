@@ -3,11 +3,13 @@ package deployment
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -22,6 +24,7 @@ import (
 	"heracles/backend/domain/medium"
 	"heracles/backend/domain/openplc"
 	"heracles/backend/domain/scenario"
+	"heracles/backend/logging"
 	"heracles/backend/schema"
 	"heracles/backend/schema/render"
 
@@ -60,7 +63,6 @@ type fakeDeployer struct {
 	onDeploy  func()
 	buildErr  bool
 	stopErr   bool
-	netnsErr  bool
 	removeErr bool
 	// restartErr makes Restart fail.
 	restartErr bool
@@ -106,9 +108,10 @@ type fakeDeployer struct {
 	copyErr  bool
 	copied   []string
 	// exited and gone hold the ids of containers that stopped and of ones the
-	// daemon no longer knows; exitOnNetns stops that id at its Netns call.
+	// daemon no longer knows.
 	exited, gone map[string]bool
-	exitOnNetns  string
+	// ips is the address of each container that has one of its own.
+	ips map[string]string
 	// imageErr makes ImageID fail.
 	imageErr error
 }
@@ -177,16 +180,6 @@ func (f *fakeDeployer) deployedIDs() []string {
 	}
 	slices.Sort(ids)
 	return ids
-}
-
-func (f *fakeDeployer) Netns(_ context.Context, id string) (string, error) {
-	if id == f.exitOnNetns {
-		f.exited = map[string]bool{id: true}
-	}
-	if f.netnsErr || f.exited[id] {
-		return "", errors.New("netns failed")
-	}
-	return "/proc/ns/" + id, nil
 }
 
 func (f *fakeDeployer) Stop(ctx context.Context, id string) error {
@@ -292,6 +285,8 @@ func (f *fakeDeployer) Logs(_ context.Context, id string, _ bool, _ int) (io.Rea
 }
 
 func (f *fakeDeployer) Inspect(_ context.Context, id string) (docker.ContainerState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.gone[id] {
 		return docker.ContainerState{}, fmt.Errorf("inspect container %s: %w", id, cerrdefs.ErrNotFound)
 	}
@@ -304,16 +299,13 @@ func (f *fakeDeployer) Inspect(_ context.Context, id string) (docker.ContainerSt
 	if f.inspectExit != nil {
 		return docker.ContainerState{State: docker.StatusExited, ExitCode: *f.inspectExit}, nil
 	}
-	if f.inspectNoIP {
-		return docker.ContainerState{State: docker.StatusRunning}, nil
+	running := docker.ContainerState{State: docker.StatusRunning, Netns: "/proc/ns/" + id}
+	f.inspectCalls++
+	if f.inspectNoIP || f.inspectCalls <= f.inspectNoIPCalls {
+		return running, nil
 	}
-	if f.inspectNoIPCalls > 0 {
-		f.inspectCalls++
-		if f.inspectCalls <= f.inspectNoIPCalls {
-			return docker.ContainerState{State: docker.StatusRunning}, nil
-		}
-	}
-	return docker.ContainerState{State: docker.StatusRunning, IP: "10.0.0.1"}, nil
+	running.IP = cmp.Or(f.ips[id], "10.0.0.1")
+	return running, nil
 }
 
 func (f *fakeDeployer) Stats(_ context.Context, _ string) (docker.ContainerMetrics, error) {
@@ -326,7 +318,9 @@ func (f *fakeDeployer) RemoveByLabels(_ context.Context, labels map[string]strin
 }
 
 func (f *fakeDeployer) Exec(_ context.Context, id string, argv []string) (int, string, error) {
+	f.mu.Lock()
 	f.execed = append(f.execed, id)
+	f.mu.Unlock()
 	if f.execFn != nil {
 		return f.execFn(argv)
 	}
@@ -789,7 +783,7 @@ func TestDeployBuildsRunnerImageOnce(t *testing.T) {
 	}
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if len(f.built) != 1 || f.built[0] != testRunnerImage {
@@ -804,9 +798,15 @@ func TestDeployReportsEachStep(t *testing.T) {
 		{Name: "plant", Runtime: schema.RuntimePlant},
 		{Name: "img", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine"}},
 	}
+	var mu sync.Mutex
 	var reported []string
+	report := func(msg string) {
+		mu.Lock()
+		defer mu.Unlock()
+		reported = append(reported, msg)
+	}
 	m := testManager(&fakeDeployer{})
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{SpecDir: t.TempDir()}, func(msg string) { reported = append(reported, msg) }); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{SpecDir: t.TempDir()}, report); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	want := []string{
@@ -830,7 +830,7 @@ func TestDeployReportsEachStep(t *testing.T) {
 func TestDeployImageOnlyBuildsNothing(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if len(f.built) != 0 {
@@ -844,14 +844,11 @@ func TestDeployBuildFailureStops(t *testing.T) {
 	f := &fakeDeployer{buildErr: true}
 	m := testManager(f)
 	node := schema.Node{Name: "plant", Runtime: schema.RuntimePlant}
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, nil); err == nil {
+	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, quiet); err == nil {
 		t.Fatal("Deploy() = nil, want a build error")
 	}
 	if len(f.deployed) != 0 {
 		t.Fatalf("deployed %d nodes despite a build failure, want 0", len(f.deployed))
-	}
-	if len(f.removedNetworks) != 1 {
-		t.Fatalf("removed networks = %v, want the scenario network removed after the failed build", f.removedNetworks)
 	}
 }
 
@@ -964,7 +961,7 @@ func TestCheckReady(t *testing.T) {
 			m := testManager(f)
 			vm, _, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 			nodes := []schema.Node{vm}
-			if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, nil); err != nil {
+			if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 				t.Fatalf("Deploy: %v", err)
 			}
 			ready, err := m.checkReady(context.Background(), "workstation")
@@ -997,7 +994,7 @@ func TestWaitReadySuccess(t *testing.T) {
 	m := testManager(f)
 	vm, _, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 	nodes := []schema.Node{vm}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if err := m.WaitReady(context.Background(), "workstation", time.Second, 10*time.Millisecond); err != nil {
@@ -1012,7 +1009,7 @@ func TestWaitReadyTimesOut(t *testing.T) {
 	m := testManager(f)
 	vm, _, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 	nodes := []schema.Node{vm}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	err := m.WaitReady(context.Background(), "workstation", 30*time.Millisecond, 5*time.Millisecond)
@@ -1031,7 +1028,7 @@ func TestWaitReadyPermanentFailure(t *testing.T) {
 	m := testManager(f)
 	vm, _, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 	nodes := []schema.Node{vm}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	start := time.Now()
@@ -1053,7 +1050,7 @@ func TestWaitReadyDistinguishesCancellationFromTimeout(t *testing.T) {
 	m := testManager(f)
 	vm, _, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 	nodes := []schema.Node{vm}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1081,7 +1078,7 @@ func TestWaitVMsReadySkipsNonVMNodes(t *testing.T) {
 		{Name: "plc1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img1"}, Interfaces: []schema.Interface{{Name: "eth1", Address: "10.10.0.1/24"}}},
 		vm,
 	}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	var reports []string
@@ -1097,8 +1094,8 @@ func TestWaitVMsReadySkipsNonVMNodes(t *testing.T) {
 	}
 }
 
-// TestWaitVMsReadyStopsAtFirstFailure checks a second vm node is never probed
-// once an earlier one fails, in declaration order.
+// TestWaitVMsReadyStopsAtFirstFailure checks a guest whose probe fails for good
+// ends the wait at once.
 func TestWaitVMsReadyStopsAtFirstFailure(t *testing.T) {
 	f := &fakeDeployer{execFn: func(_ []string) (int, string, error) {
 		return 2, "boom", nil // every probe permanently fails
@@ -1108,14 +1105,11 @@ func TestWaitVMsReadyStopsAtFirstFailure(t *testing.T) {
 	b := vmNode("b")
 	b.Interfaces = []schema.Interface{{Name: "eth1", Address: "10.10.0.1/24"}}
 	nodes := []schema.Node{a, b}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	if err := m.WaitVMsReady(context.Background(), nodes, time.Second, 10*time.Millisecond, nil); err == nil {
+	if err := m.WaitVMsReady(context.Background(), nodes, time.Hour, 10*time.Millisecond, quiet); err == nil {
 		t.Fatal("expected the first node's permanent failure to fail WaitVMsReady")
-	}
-	if len(f.execed) != 1 {
-		t.Fatalf("exec called %d times, want exactly 1 (stopped after the first node's failure)", len(f.execed))
 	}
 }
 
@@ -1123,7 +1117,7 @@ func TestWaitVMsReadyStopsAtFirstFailure(t *testing.T) {
 func deployedPair(t *testing.T, f *fakeDeployer) *Manager {
 	t.Helper()
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{SpecDir: t.TempDir(), Mounts: mountsFor("plc1", "sim1")}, nil); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{SpecDir: t.TempDir(), Mounts: mountsFor("plc1", "sim1")}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	return m
@@ -1181,7 +1175,10 @@ func TestPauseAllReportsAndReturnsFirstError(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			inspectErr := tc.f.inspectErr
+			tc.f.inspectErr = false
 			m := deployedPair(t, tc.f)
+			tc.f.inspectErr = inspectErr
 			var reports []string
 			if err := m.PauseAll(context.Background(), func(msg string) { reports = append(reports, msg) }); err == nil {
 				t.Fatal("PauseAll = nil, want the first failure")
@@ -1292,7 +1289,7 @@ func TestProvisionOpenPLCNodesPropagatesReadError(t *testing.T) {
 	nodes := []schema.Node{
 		{Name: "plc1", Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{Program: "missing.zip"}},
 	}
-	if err := m.ProvisionOpenPLCNodes(context.Background(), nodes, t.TempDir(), time.Second, 10*time.Millisecond, nil); err == nil {
+	if err := m.ProvisionOpenPLCNodes(context.Background(), nodes, t.TempDir(), time.Second, 10*time.Millisecond, quiet); err == nil {
 		t.Fatal("expected a missing program file to fail ProvisionOpenPLCNodes")
 	}
 }
@@ -1427,7 +1424,7 @@ func TestDeployBuildsQemuImage(t *testing.T) {
 	m := testManager(f)
 	vm, _, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 	nodes := []schema.Node{vm}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if len(f.built) != 1 || f.built[0] != testQemuImage {
@@ -1619,7 +1616,7 @@ func TestSpecForOpenPLCNodeHostAccess(t *testing.T) {
 func TestDeploySuccess(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{Mounts: mountsFor("plc1", "sim1")}, nil); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{Mounts: mountsFor("plc1", "sim1")}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if len(f.deployed) != 2 {
@@ -1635,43 +1632,12 @@ func TestDeploySuccess(t *testing.T) {
 	}
 }
 
-// TestNamespaces checks each deployed node maps to its container's namespace
-// path, keyed by node name.
-func TestNamespaces(t *testing.T) {
-	f := &fakeDeployer{}
-	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
-		t.Fatalf("Deploy() = %v", err)
-	}
-	ns, err := m.Namespaces(context.Background(), []string{"plc1", "sim1"})
-	if err != nil {
-		t.Fatalf("Namespaces() = %v", err)
-	}
-	if ns["plc1"] != "/proc/ns/id-heracles-testhome-demo-plc1" || ns["sim1"] != "/proc/ns/id-heracles-testhome-demo-sim1" {
-		t.Fatalf("namespaces wrong: %v", ns)
-	}
-
-	// Only the requested subset is resolved: a bus-only node is never touched.
-	sub, err := m.Namespaces(context.Background(), []string{"sim1"})
-	if err != nil {
-		t.Fatalf("Namespaces(subset) = %v", err)
-	}
-	if len(sub) != 1 || sub["sim1"] == "" {
-		t.Fatalf("subset namespaces = %v, want only sim1", sub)
-	}
-
-	// A node this manager did not start is an error, not a silent omission.
-	if _, err := m.Namespaces(context.Background(), []string{"ghost"}); err == nil {
-		t.Fatal("Namespaces(ghost) = nil, want an error")
-	}
-}
-
 // TestContainerID checks a deployed node resolves to its container id, and an
 // unknown node reports not found.
 func TestContainerID(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	id, ok := m.ContainerID("sim1")
@@ -1688,7 +1654,7 @@ func TestContainerID(t *testing.T) {
 func TestContainerIDs(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	got := m.containerIDs()
@@ -1703,51 +1669,39 @@ func TestContainerIDs(t *testing.T) {
 	}
 }
 
-// TestDeployRollback checks a mid-sequence failure tears down what was already
-// started, so a failed Deploy leaves nothing running.
-func TestDeployRollback(t *testing.T) {
+// TestTeardownAfterAFailedDeploy checks a node that cannot start fails the deploy,
+// and that the teardown removes the one that did.
+func TestTeardownAfterAFailedDeploy(t *testing.T) {
 	f := &fakeDeployer{failAt: 2}
 	m := testManager(f)
-	err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil)
+	err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet)
 	if err == nil {
 		t.Fatal("Deploy() = nil, want an error")
 	}
-	if len(f.removed) != 1 || !slices.Equal(f.removed, f.deployedIDs()) {
-		t.Fatalf("rollback removed %v, want the one started, %v", f.removed, f.deployedIDs())
+	if err := m.Teardown(t.Context()); err != nil {
+		t.Fatalf("Teardown() = %v", err)
 	}
-	if len(m.containerIDs()) != 0 {
-		t.Fatalf("ids = %v, want empty after rollback", m.containerIDs())
+	if len(f.removed) != 1 || !slices.Equal(f.removed, f.deployedIDs()) || len(f.removedNetworks) != 1 {
+		t.Fatalf("removed %v and networks %v, want the one started, %v, and the network", f.removed, f.removedNetworks, f.deployedIDs())
 	}
 }
 
-// TestDeploySweepsStaleContainers checks Deploy first removes this scenario's
-// labelled leftovers of this home from the daemon, so containers a crashed
-// previous run left behind never block a redeploy with a name collision,
-// while another home's scenario of the same id is never matched.
-func TestDeploySweepsStaleContainers(t *testing.T) {
+// TestSweep checks it removes this scenario's labelled leftovers of this home from
+// the daemon, never another home's scenario of the same id, and refuses a manager
+// with no home, whose sweep would match every one.
+func TestSweep(t *testing.T) {
 	f := &fakeDeployer{}
-	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
-		t.Fatalf("Deploy() = %v", err)
+	homeless := testManagerConfig()
+	homeless.Home = ""
+	if err := NewManager(f, testScenarioID, homeless).Sweep(t.Context()); !errors.Is(err, errNoHome) {
+		t.Fatalf("Sweep() without a home = %v, want errNoHome", err)
+	}
+	if err := testManager(f).Sweep(t.Context()); err != nil {
+		t.Fatalf("Sweep() = %v", err)
 	}
 	want := map[string]string{docker.ScenarioLabel: testScenarioID, docker.HomeLabel: testHomeID}
 	if len(f.swept) != 1 || !maps.Equal(f.swept[0], want) {
 		t.Fatalf("swept = %v, want [%v]", f.swept, want)
-	}
-}
-
-// TestDeployRefusesNoHome checks a manager without a home id deploys
-// nothing: its sweep would match every home's containers of the scenario.
-func TestDeployRefusesNoHome(t *testing.T) {
-	f := &fakeDeployer{}
-	cfg := testManagerConfig()
-	cfg.Home = ""
-	err := NewManager(f, testScenarioID, cfg).Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil)
-	if !errors.Is(err, errNoHome) {
-		t.Fatalf("Deploy() = %v, want errNoHome", err)
-	}
-	if len(f.swept) != 0 || len(f.deployed) != 0 {
-		t.Fatalf("swept %v, deployed %v; want nothing touched", f.swept, f.deployed)
 	}
 }
 
@@ -1757,7 +1711,7 @@ func TestDeployRefusesNoHome(t *testing.T) {
 func TestNamesAndLabelsCarryTheHome(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	spec := f.specOf(t, sampleNodes[0].Name)
@@ -1803,29 +1757,12 @@ func TestHomeID(t *testing.T) {
 	}
 }
 
-// TestDeployRollbackSurvivesCancelledContext checks the rollback of a failed
-// Deploy still reaches the deployer when the context is cancelled (a Destroy
-// arriving during startup): the started containers must be stopped and
-// removed on a surviving context, not orphaned by cancelled daemon calls.
-func TestDeployRollbackSurvivesCancelledContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	f := &fakeDeployer{failAt: 2, honorCtx: true, onDeploy: cancel}
-	m := testManager(f)
-	if err := m.Deploy(ctx, sampleNodes, nil, nil, Layout{}, nil); err == nil {
-		t.Fatal("Deploy() = nil, want an error")
-	}
-	if want := f.deployedIDs(); len(want) != 1 || !slices.Equal(f.stopped, want) || !slices.Equal(f.removed, want) {
-		t.Fatalf("rollback stopped %v and removed %v, want the one started, %v", f.stopped, f.removed, want)
-	}
-}
-
 // TestTeardownStopsEveryNodeAtOnce checks no node waits for another one's
 // stop grace: each stop returns only once all of them were asked.
 func TestTeardownStopsEveryNodeAtOnce(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	var asked sync.WaitGroup
@@ -1860,101 +1797,21 @@ func (d meetingStopDeployer) Stop(ctx context.Context, _ string) error {
 	}
 }
 
-// TestTeardownReturnsFirstError checks a failing stop is reported but does not
-// stop teardown from attempting every container.
-func TestTeardownReturnsFirstError(t *testing.T) {
+// TestTeardownForgivesASlowStop checks a container whose graceful stop fails but
+// whose removal succeeds leaves nothing behind: a warning, not an error.
+func TestTeardownForgivesASlowStop(t *testing.T) {
+	var logs bytes.Buffer
+	ctx := logging.IntoContext(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
 	f := &fakeDeployer{stopErr: true}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(ctx, sampleNodes[:1], nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
-	if err := m.Teardown(context.Background()); err == nil {
-		t.Fatal("Teardown() = nil, want the stop error")
+	if err := m.Teardown(ctx); err != nil {
+		t.Fatalf("Teardown() = %v, want none: the container is gone", err)
 	}
-	if len(f.removed) != 2 {
-		t.Fatalf("removed %d, want 2 (teardown must attempt all)", len(f.removed))
-	}
-}
-
-// TestNamespacesReportsNodeName checks Namespaces maps each node name to its
-// namespace path, and that a failure names the offending node.
-func TestNamespacesReportsNodeName(t *testing.T) {
-	f := &fakeDeployer{}
-	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
-		t.Fatalf("Deploy() = %v", err)
-	}
-	ns, err := m.Namespaces(context.Background(), []string{"plc1", "sim1"})
-	if err != nil {
-		t.Fatalf("Namespaces() = %v", err)
-	}
-	if ns["plc1"] != "/proc/ns/id-heracles-testhome-demo-plc1" || ns["sim1"] != "/proc/ns/id-heracles-testhome-demo-sim1" {
-		t.Fatalf("namespaces = %v, want each node's netns path", ns)
-	}
-
-	fe := &fakeDeployer{netnsErr: true}
-	me := testManager(fe)
-	if err := me.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
-		t.Fatalf("Deploy() = %v", err)
-	}
-	_, err = me.Namespaces(context.Background(), []string{"plc1", "sim1"})
-	if err == nil || !strings.Contains(err.Error(), "plc1") {
-		t.Fatalf("Namespaces() error = %v, want one naming node plc1", err)
-	}
-}
-
-// TestNamespacesErrorQuotesContainerOutput checks a node whose container is gone
-// reports why: the netns lookup only knows the container is not running, and the
-// reason it died is in its own output, so the error carries the tail of it.
-func TestNamespacesErrorQuotesContainerOutput(t *testing.T) {
-	f := &fakeDeployer{netnsErr: true, logsOut: "  E! invalid config field \"type\"\n"}
-	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
-		t.Fatalf("Deploy() = %v", err)
-	}
-
-	_, err := m.Namespaces(context.Background(), []string{"plc1"})
-	if err == nil {
-		t.Fatal("Namespaces() = nil, want an error")
-	}
-	msg := err.Error()
-	if !strings.Contains(msg, "netns failed") {
-		t.Fatalf("error = %q, want it to keep the underlying netns failure", msg)
-	}
-	if !strings.Contains(msg, `E! invalid config field "type"`) {
-		t.Fatalf("error = %q, want it to quote the container's output", msg)
-	}
-	if strings.HasSuffix(msg, "\n") {
-		t.Fatalf("error = %q, want the quoted output trimmed", msg)
-	}
-}
-
-// TestNamespacesErrorSurvivesUnreadableLogs checks the quoting is garnish only:
-// when the logs cannot be read the original failure is still reported intact,
-// rather than being replaced by a complaint about the logs.
-func TestNamespacesErrorSurvivesUnreadableLogs(t *testing.T) {
-	for name, f := range map[string]*fakeDeployer{
-		"logs fail":  {netnsErr: true, logsErr: true},
-		"logs empty": {netnsErr: true, logsOut: "   \n  "},
-	} {
-		t.Run(name, func(t *testing.T) {
-			m := testManager(f)
-			if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
-				t.Fatalf("Deploy() = %v", err)
-			}
-
-			_, err := m.Namespaces(context.Background(), []string{"plc1"})
-			if err == nil {
-				t.Fatal("Namespaces() = nil, want an error")
-			}
-			msg := err.Error()
-			if !strings.Contains(msg, "netns failed") || !strings.Contains(msg, "plc1") {
-				t.Fatalf("error = %q, want the original netns failure naming plc1", msg)
-			}
-			if strings.Contains(msg, "last container output") {
-				t.Fatalf("error = %q, want no output section when there is nothing to quote", msg)
-			}
-		})
+	if len(f.removed) != 1 || !strings.Contains(logs.String(), "level=WARN") {
+		t.Fatalf("removed %v, logged %q; want the container removed and a warning", f.removed, logs.String())
 	}
 }
 
@@ -1963,7 +1820,7 @@ func TestNamespacesErrorSurvivesUnreadableLogs(t *testing.T) {
 func TestTeardownReturnsRemoveError(t *testing.T) {
 	f := &fakeDeployer{removeErr: true}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if err := m.Teardown(context.Background()); err == nil {
@@ -1980,7 +1837,7 @@ func TestTeardownReturnsRemoveError(t *testing.T) {
 func TestRedeployNode(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 
@@ -2027,7 +1884,7 @@ func TestRedeployNodeSpecFailureLeavesOldContainer(t *testing.T) {
 	node := schema.Node{Name: "plc", Runtime: schema.RuntimeController, Controller: &schema.Controller{Script: "ctrl.py", Step: time.Millisecond}}
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}, nil); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 
@@ -2050,7 +1907,7 @@ func TestRedeployNodeSpecFailureLeavesOldContainer(t *testing.T) {
 func TestRedeployNodeRemoveFailure(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	f.removeErr = true
@@ -2070,7 +1927,7 @@ func TestRedeployNodeRemoveFailure(t *testing.T) {
 func TestRedeployNodeDeployFailure(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	f.failAt = f.calls + 1
@@ -2202,39 +2059,6 @@ func TestSpecForHILPlantRejectsUnmappedDevice(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "mcu-z") {
 		t.Fatalf("error = %v, want it to name the unmapped device", err)
-	}
-}
-
-// TestSpecForHILPlantRejectsDoubleClaim checks two nodes in the same
-// scenario cannot both be granted the same real serial device -- the
-// allowlist controls which devices a scenario may reach at all, but a
-// second node claiming an already-claimed device must still be rejected.
-func TestSpecForHILPlantRejectsDoubleClaim(t *testing.T) {
-	first := schema.Node{
-		Name: "tank", Runtime: schema.RuntimePlant,
-		Plant: &schema.Plant{Device: "mcu-a", Sensors: []string{"level"}, Step: 50 * time.Millisecond},
-	}
-	second := schema.Node{
-		Name: "tank2", Runtime: schema.RuntimePlant,
-		Plant: &schema.Plant{Device: "mcu-a", Sensors: []string{"level"}, Step: 50 * time.Millisecond},
-	}
-
-	m := testManager(hilProbeDeployer())
-	if _, err := m.specFor(t.Context(), first, nil, nil, nil, Layout{SpecDir: t.TempDir()}); err != nil {
-		t.Fatalf("specFor(first): %v", err)
-	}
-	_, err := m.specFor(t.Context(), second, nil, nil, nil, Layout{SpecDir: t.TempDir()})
-	if err == nil {
-		t.Fatal("specFor(second) accepted a device already claimed by another node in this scenario")
-	}
-	if !strings.Contains(err.Error(), "mcu-a") || !strings.Contains(err.Error(), "tank") {
-		t.Fatalf("error = %v, want it to name the device and the node already holding it", err)
-	}
-
-	// Redeploying the same node that already holds the device must not be
-	// rejected as a self-conflict.
-	if _, err := m.specFor(t.Context(), first, nil, nil, nil, Layout{SpecDir: t.TempDir()}); err != nil {
-		t.Fatalf("specFor(first) again (redeploy) = %v, want no self-conflict", err)
 	}
 }
 
@@ -2433,36 +2257,13 @@ func TestTeardownWithoutNetworkSkipsRemoveNetwork(t *testing.T) {
 	}
 }
 
-// TestDeviceClaimsKeepADeviceToOneScenario refuses a second scenario's claim
-// until the first releases it.
-func TestDeviceClaimsKeepADeviceToOneScenario(t *testing.T) {
-	c := &DeviceClaims{}
-	one, two := deviceHolder{"one", "plant"}, deviceHolder{"two", "plant"}
-	if err := c.claim(one, "mcu-a"); err != nil {
-		t.Fatalf("first claim: %v", err)
-	}
-	if err := c.claim(one, "mcu-a"); err != nil {
-		t.Fatalf("a scenario reclaiming its own device: %v", err)
-	}
-	if err := c.claim(two, "mcu-a"); err == nil {
-		t.Fatal("a second scenario claimed a held device")
-	}
-	if err := c.claim(deviceHolder{"one", "other"}, "mcu-a"); err == nil {
-		t.Fatal("another node of the scenario claimed a held device")
-	}
-	c.release("one")
-	if err := c.claim(two, "mcu-a"); err != nil {
-		t.Fatalf("claim after release: %v", err)
-	}
-}
-
 // TestRedeployNodeAfterAConcurrentTeardown removes the new container instead
 // of writing into a slot a concurrent Teardown already cleared.
 func TestRedeployNodeAfterAConcurrentTeardown(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
 	node := schema.Node{Name: "web", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "nginx"}}
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	f.onDeploy = func() { _ = m.Teardown(context.Background()) }
@@ -2496,5 +2297,52 @@ func TestDaemonUnreachable(t *testing.T) {
 func TestDaemonRefused(t *testing.T) {
 	if !DaemonRefused(fmt.Errorf("remove image x: %w", cerrdefs.ErrConflict)) || DaemonRefused(errors.New("boom")) {
 		t.Fatal("DaemonRefused does not follow docker.Refused")
+	}
+}
+
+// bootingGuests is a fakeDeployer whose guests are up boot after their first probe;
+// a probe in a container that exited fails.
+type bootingGuests struct {
+	*fakeDeployer
+	boot   time.Duration
+	probed map[string]time.Time
+}
+
+// Exec answers the readiness probe.
+func (d *bootingGuests) Exec(_ context.Context, id string, _ []string) (int, string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.exited[id] {
+		return 0, "", errors.New("the container is not running")
+	}
+	if d.probed[id].IsZero() {
+		d.probed[id] = time.Now()
+	}
+	if time.Since(d.probed[id]) < d.boot {
+		return notReadyExit, "", nil
+	}
+	return readyExit, "", nil
+}
+
+// TestWaitVMsReadyAwaitsThemTogether checks guests boot side by side, and that a vm whose container exited is left out.
+func TestWaitVMsReadyAwaitsThemTogether(t *testing.T) {
+	const boot = 100 * time.Millisecond
+	f := &bootingGuests{fakeDeployer: &fakeDeployer{}, boot: boot, probed: map[string]time.Time{}}
+	m := testManager(f)
+	nodes := []schema.Node{{Name: "a", Runtime: schema.RuntimeVM}, {Name: "b", Runtime: schema.RuntimeVM}, {Name: "c", Runtime: schema.RuntimeVM}}
+	for _, n := range nodes {
+		m.containers = append(m.containers, container{node: n.Name, id: "id-" + n.Name})
+	}
+	start := time.Now()
+	if err := m.WaitVMsReady(t.Context(), nodes, time.Minute, 5*time.Millisecond, func(string) {}); err != nil {
+		t.Fatalf("WaitVMsReady: %v", err)
+	}
+	if took := time.Since(start); took > 2*boot {
+		t.Errorf("three guests took %s, want about the %s one takes", took, boot)
+	}
+	f.exited = map[string]bool{"id-a": true, "id-b": true, "id-c": true}
+	f.boot = time.Hour
+	if err := m.WaitVMsReady(t.Context(), nodes, time.Minute, 5*time.Millisecond, func(string) {}); err != nil {
+		t.Errorf("WaitVMsReady without a running vm = %v, want nothing to wait for", err)
 	}
 }

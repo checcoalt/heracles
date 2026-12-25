@@ -3,6 +3,7 @@ package orchestration
 import (
 	"context"
 	"errors"
+	"math"
 
 	"heracles/backend/domain/deployment"
 	"heracles/backend/orchestration/session"
@@ -49,6 +50,10 @@ func (o *Orchestrator) ListDockerResources(ctx context.Context) (DockerInventory
 	return inv, nil
 }
 
+// allImages is the whole of Orchestrator.images: more than the builds and startups
+// that can hold it together.
+const allImages = math.MaxInt64
+
 // ErrDeployInProgress refuses an image prune while a scenario is being built or
 // deployed: an image it has just built or pulled has no container yet.
 var ErrDeployInProgress = errors.New("a scenario is being deployed; prune the images when it has started")
@@ -59,10 +64,10 @@ var ErrDeployInProgress = errors.New("a scenario is being deployed; prune the im
 // deploy that begins during their prune waits for its end.
 func (o *Orchestrator) PruneDocker(ctx context.Context, kind DockerResourceKind) (PruneResult, error) {
 	if kind == DockerImages {
-		if !o.buildsImages.TryLock() {
+		if !o.images.TryAcquire(allImages) {
 			return PruneResult{}, ErrDeployInProgress
 		}
-		defer o.buildsImages.Unlock()
+		defer o.images.Release(allImages)
 	}
 	res, err := o.deployer.Prune(ctx, kind)
 	return res, session.DockerError(err)

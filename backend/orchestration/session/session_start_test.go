@@ -3,6 +3,7 @@ package session
 import (
 	"bufio"
 	"context"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"heracles/backend/domain/medium/signalloop"
-	"heracles/backend/orchestration/events"
 	"heracles/backend/orchestration/observer"
 	"heracles/backend/schema"
 )
@@ -93,15 +93,13 @@ func TestSessionStartsOnceEveryNodeIsReady(t *testing.T) {
 	if err != nil {
 		t.Fatalf("observer.Open: %v", err)
 	}
-	s := newTestSession(simulatedScenario(t, dir), dir, &recordingDeployer{}, &recordingLinker{})
-	s.run = run
-	s.signalSampleInterval = time.Second
-	s.startMargin = 2 * time.Second
-	s.startTimeout = time.Minute
-	evs, _ := s.Events()
+	s := recordedSession(simulatedScenario(t, dir), dir, &recordingDeployer{}, run)
+	s.cfg.SignalStartMargin = 2 * time.Second
+	s.cfg.SignalStartTimeout = time.Minute
+	evs, _ := follow(t, s)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- s.Run(ctx) }()
+	go func() { done <- runToEnd(ctx, s) }()
 	defer func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -120,7 +118,7 @@ func TestSessionStartsOnceEveryNodeIsReady(t *testing.T) {
 	after, wallAfter := monotonicNanos(t), time.Now()
 
 	start := parseStart(t, <-answer)
-	margin := s.startMargin.Nanoseconds()
+	margin := s.cfg.SignalStartMargin.Nanoseconds()
 	if start < before+margin || start > after+margin {
 		t.Fatalf("start = %d, want within [%d, %d]", start, before+margin, after+margin)
 	}
@@ -129,7 +127,7 @@ func TestSessionStartsOnceEveryNodeIsReady(t *testing.T) {
 		t.Fatalf("ReadRun: %v", err)
 	}
 	if info.Start == nil || info.Start.Monotonic.Nanoseconds() != start ||
-		info.Start.At.Before(wallBefore.Add(s.startMargin)) || info.Start.At.After(wallAfter.Add(s.startMargin)) {
+		info.Start.At.Before(wallBefore.Add(s.cfg.SignalStartMargin)) || info.Start.At.After(wallAfter.Add(s.cfg.SignalStartMargin)) {
 		t.Fatalf("recorded start = %+v, want %d on the monotonic clock and its wall-clock time", info.Start, start)
 	}
 
@@ -147,14 +145,14 @@ func TestSessionStartsOnceEveryNodeIsReady(t *testing.T) {
 func TestSessionStartsWithoutANodeNotReadyInTime(t *testing.T) {
 	dir := t.TempDir()
 	s := newTestSession(simulatedScenario(t, dir), dir, &recordingDeployer{}, &recordingLinker{})
-	s.startMargin = time.Millisecond
-	s.startTimeout = 50 * time.Millisecond
-	evs, _ := s.Events()
+	s.cfg.SignalStartMargin = time.Millisecond
+	s.cfg.SignalStartTimeout = 50 * time.Millisecond
+	evs, _ := follow(t, s)
 	stop := runSession(t, s)
 
 	e := waitEvent(t, evs, "simulated nodes not ready within 50ms: plc")
-	if e.Kind != events.EventWarning {
-		t.Fatalf("event kind = %v, want a warning", e.Kind)
+	if e.Level != slog.LevelWarn {
+		t.Fatalf("event kind = %v, want a warning", e.Level)
 	}
 	start := waitStart(t, s, "plc")
 	if again := waitStart(t, s, "plc"); again != start {
@@ -179,7 +177,7 @@ func TestDeployStreamCarriesPerNodeProgress(t *testing.T) {
 		},
 	}
 	s := newTestSession(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
-	evs, _ := s.Events()
+	evs, _ := follow(t, s)
 	stop := runSession(t, s)
 	defer func() { _ = stop() }()
 

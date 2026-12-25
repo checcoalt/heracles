@@ -27,7 +27,7 @@ type ManagementHandler struct {
 }
 
 // NewManagementHandler builds a handler over mgmt whose downloads leave in
-// chunkBytes frames (management.export_chunk_bytes); logger is the fallback
+// chunkBytes frames (management.download_chunk_bytes); logger is the fallback
 // of its success lines.
 func NewManagementHandler(mgmt management.Management, chunkBytes int, logger *slog.Logger) *ManagementHandler {
 	return &ManagementHandler{mgmt: mgmt, chunkBytes: chunkBytes, logger: logging.WithComponent(logger, "api")}
@@ -49,9 +49,9 @@ func (h *ManagementHandler) Export(ctx context.Context, req *connect.Request[her
 	if err != nil {
 		return mapManagementError(err)
 	}
-	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte) error {
+	return sendChunks(rc, h.chunkBytes, mapManagementError, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.ExportResponse{Chunk: chunk})
-	}), mapManagementError)
+	})
 }
 
 // BeginUpload opens an upload session for a scenario archive to import or a
@@ -375,9 +375,9 @@ func (h *ManagementHandler) DownloadScenarioFile(ctx context.Context, req *conne
 	if err != nil {
 		return mapManagementError(err)
 	}
-	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte) error {
+	return sendChunks(rc, h.chunkBytes, mapManagementError, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.DownloadScenarioFileResponse{Chunk: chunk})
-	}), mapManagementError)
+	})
 }
 
 // nodeTypeAndRevision reads the id and expected revision a node-type edit

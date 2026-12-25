@@ -95,8 +95,8 @@ func managementRevisionContract(t *testing.T, srv *harness.Server) {
 		t.Fatalf("file after the stale write = %+v, %v; want the first tab's", again, err)
 	}
 
-	// Deploy and Build run only the revision the client saw; both refusals
-	// happen before anything is read, so no image or container is touched.
+	// Deploy runs only the revision the client saw; its refusal happens before
+	// anything is read, so no image or container is touched.
 	for _, rev := range []string{"", first} {
 		want := connect.CodeAborted
 		if rev == "" {
@@ -104,8 +104,6 @@ func managementRevisionContract(t *testing.T, srv *harness.Server) {
 		}
 		err := streamErr(srv.Control.Deploy(ctx, connect.NewRequest(&heraclesv1.DeployRequest{ScenarioId: id, ExpectedRevision: rev, Record: true})))
 		requireCode(t, "Deploy at revision "+strconv.Quote(rev), err, want)
-		err = streamErr(srv.Control.Build(ctx, connect.NewRequest(&heraclesv1.BuildRequest{ScenarioId: id, ExpectedRevision: rev})))
-		requireCode(t, "Build at revision "+strconv.Quote(rev), err, want)
 	}
 
 	list, err := srv.Control.List(ctx, connect.NewRequest(&heraclesv1.ListRequest{}))

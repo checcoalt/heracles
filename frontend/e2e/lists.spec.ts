@@ -63,14 +63,27 @@ test('Scenarios deletes a scenario at the revision the user confirmed', async ({
 
 test('Scenarios shows the deploy log the backend kept, quoted as the console writes it', async ({ page }) => {
   await standInBackend(page);
-  const log =
-    'time=2026-12-16T10:00:00Z level=INFO msg="deploy started" component=orchestration nodes=3\n' +
-    'time=2026-12-16T10:00:02Z level=ERROR msg="node failed" component=deployment out="\\x1b[2J"\n';
+  const log = [
+    {
+      time: '2026-12-16T10:00:00Z',
+      level: 'EVENT_LEVEL_INFO',
+      component: 'orchestration',
+      message: 'deploy started',
+      attrs: [{ key: 'nodes', value: '3' }],
+    },
+    {
+      time: '2026-12-16T10:00:02Z',
+      level: 'EVENT_LEVEL_ERROR',
+      component: 'deployment',
+      message: 'node failed',
+      attrs: [{ key: 'out', value: '\x1b[2J' }],
+    },
+  ];
   await page.route('**/heracles.v1.ControlService/DownloadDeployLog', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/connect+json',
-      body: streamBody([{ chunk: Buffer.from(log).toString('base64') }]),
+      body: streamBody(log),
     });
   });
   await page.goto('/scenarios');

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/domain/medium/hardware` lends real host hardware to a scenario, in the domain layer. A wired port is claimed into a hardware node's network namespace, as a macvlan sub-interface or as the whole port moved, and bridged to that node's emulated links; a real 802.11 radio is moved into the node whose interface declares it and run as an access point. `orchestration` builds a `Plan` and a `Manager` for each deploy, after taking the plan's resources in the host-wide `medium.Claims`; `orchestration/session` calls `Prepare` before the nodes are deployed, then drives the `Manager` through the [medium](../medium.md) roles `Attacher` and `Teardowner`. The package reaches the host only through three ports: `Port` ([adapters/netlink](../../adapters/netlink.md)), `Radio` ([adapters/dot11](../../adapters/dot11.md)) and `Host` ([adapters/host](../../adapters/host.md)). The node's container is only the namespace: all the work happens from the host.
+`backend/domain/medium/hardware` lends real host hardware to a scenario, in the domain layer. A wired port is claimed into a hardware node's network namespace, as a macvlan sub-interface or as the whole port moved, and bridged to that node's emulated links; a real 802.11 radio is moved into the node whose interface declares it and run as an access point. `orchestration` builds a `Plan` and a `Manager` for each deploy, after taking the plan's resources in the host-wide `medium.Claims`; `orchestration/session` calls `Prepare` before the nodes are deployed, then calls its `Attach` and `Teardown` with those of the other [media](../medium.md). The package reaches the host only through three ports: `Port` ([adapters/netlink](../../adapters/netlink.md)), `Radio` ([adapters/dot11](../../adapters/dot11.md)) and `Host` ([adapters/host](../../adapters/host.md)). The node's container is only the namespace: all the work happens from the host.
 
 
 ## Data model
@@ -109,7 +109,7 @@ sequenceDiagram
     M-->>S: on failure, the error; the session calls Teardown
 ```
 
-The guards refuse a resource the host does not have, one carrying a default route, and the interface the control plane's listen address sits on (`Reserved`, the one rule, which the [diagnostics](../../orchestration/diagnostics.md#the-hardware-check) apply too); for a radio the guarded name is the interface its wiphy carries. A guard that cannot read the host fails the stage. The guards query `Host` with the stage's `ctx`, so the host probes trace through the logger it carries. `Attach` re-runs them because the host may have changed since `Prepare`, and reports each attachment once claimed: the host port and its mode, or the host radio and the access point it serves.
+The guards refuse a resource the host does not have, one carrying a default route, and the interface the control plane's listen address sits on (`Reserved`, the one rule, which the [diagnostics](../../orchestration/diagnostics.md#the-hardware-check) apply too); for a radio the guarded name is the interface its wiphy carries. A guard that cannot read the host fails the stage. The guards query `Host` with the stage's `ctx`, so the host probes trace through the logger it carries. `Attach` re-runs them because the host may have changed since `Prepare`, leaves out what belongs to a node that does not run, and reports each attachment once claimed: the host port and its mode, or the host radio and the access point it serves.
 
 ### Teardown
 

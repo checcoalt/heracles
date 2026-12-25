@@ -73,45 +73,6 @@ func gatewayRoutes(index int, gw net.IP, dsts []string) ([]nl.Route, error) {
 	return routes, nil
 }
 
-// bridgeOwning returns the one bridge among links that holds one of addrs
-// inside subnet. None, or more than one, is an error.
-func bridgeOwning(links []nl.Link, addrs []nl.Addr, subnet *net.IPNet) (nl.Link, error) {
-	// Index the links holding an address in the subnet
-	holders := map[int]bool{}
-	for _, a := range addrs {
-		if a.IPNet != nil && subnet.Contains(a.IP) {
-			holders[a.LinkIndex] = true
-		}
-	}
-
-	// Keep the bridges among them
-	var owners []nl.Link
-	for _, link := range links {
-		if _, ok := link.(*nl.Bridge); ok && holders[link.Attrs().Index] {
-			owners = append(owners, link)
-		}
-	}
-	switch len(owners) {
-	case 0:
-		return nil, fmt.Errorf("no host bridge holds an address in %s", subnet)
-	case 1:
-		return owners[0], nil
-	default:
-		return nil, fmt.Errorf("bridges %q and %q both hold an address in %s", owners[0].Attrs().Name, owners[1].Attrs().Name, subnet)
-	}
-}
-
-// portsOf returns the links among links enslaved to the interface at master.
-func portsOf(links []nl.Link, master int) []nl.Link {
-	var ports []nl.Link
-	for _, link := range links {
-		if link.Attrs().MasterIndex == master {
-			ports = append(ports, link)
-		}
-	}
-	return ports
-}
-
 // indexHolding returns the index of the interface that holds ip among addrs.
 func indexHolding(addrs []nl.Addr, ip netip.Addr) (int, error) {
 	want := net.IP(ip.AsSlice())

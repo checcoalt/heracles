@@ -41,7 +41,7 @@ type ControlHandler struct {
 }
 
 // NewControlHandler builds a handler over the given control plane. chunkBytes
-// (management.export_chunk_bytes) is the frame size of every download and
+// (management.download_chunk_bytes) is the frame size of every download and
 // the longest log line sent whole.
 func NewControlHandler(control orchestration.Control, chunkBytes int, logger *slog.Logger) *ControlHandler {
 	return &ControlHandler{control: control, chunkBytes: chunkBytes, logger: logging.WithComponent(logger, "api")}
@@ -60,24 +60,22 @@ func (h *ControlHandler) List(ctx context.Context, _ *connect.Request[heraclesv1
 	return connect.NewResponse(&heraclesv1.ListResponse{Summaries: out}), nil
 }
 
-// Build builds a scenario's node images and forwards its progress events to the
-// client until building is done or the client disconnects; a build the
-// Docker daemon's absence failed ends the stream with that error.
+// Build builds a scenario's node images and forwards its events to the client until
+// building is done, ending the stream with why it failed, or the client disconnects.
 func (h *ControlHandler) Build(ctx context.Context, req *connect.Request[heraclesv1.BuildRequest], stream *connect.ServerStream[heraclesv1.Event]) error {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return err
 	}
-	progress, err := h.control.Build(ctx, id, req.Msg.GetExpectedRevision())
+	progress, err := h.control.Build(ctx, id)
 	if err != nil {
 		return mapControlError(err)
 	}
 	return relayProgress(ctx, progress, stream)
 }
 
-// Deploy starts a scenario and forwards its lifecycle events to the client until
-// its startup ends or the client disconnects; a startup the Docker daemon's
-// absence failed ends the stream with that error.
+// Deploy starts a scenario and forwards its events to the client until its startup
+// ends, ending the stream with why it failed, or the client disconnects.
 func (h *ControlHandler) Deploy(ctx context.Context, req *connect.Request[heraclesv1.DeployRequest], stream *connect.ServerStream[heraclesv1.Event]) error {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -90,9 +88,8 @@ func (h *ControlHandler) Deploy(ctx context.Context, req *connect.Request[heracl
 	return relayProgress(ctx, progress, stream)
 }
 
-// Destroy stops a running scenario and forwards its teardown events to the
-// client; a teardown the Docker daemon's absence failed ends the stream with
-// that error.
+// Destroy stops a scenario, running or starting, and forwards its teardown events to
+// the client, ending the stream with what was left on the host, if anything.
 func (h *ControlHandler) Destroy(ctx context.Context, req *connect.Request[heraclesv1.DestroyRequest], stream *connect.ServerStream[heraclesv1.Event]) error {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -131,8 +128,7 @@ func (h *ControlHandler) Resume(ctx context.Context, req *connect.Request[heracl
 	return connect.NewResponse(&heraclesv1.ResumeResponse{}), nil
 }
 
-// Status reports a scenario's current snapshot; its phase is empty while it
-// is not running.
+// Status reports a scenario's phase and, while it is deployed, its run and nodes.
 func (h *ControlHandler) Status(ctx context.Context, req *connect.Request[heraclesv1.StatusRequest]) (*connect.Response[heraclesv1.StatusResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -145,8 +141,8 @@ func (h *ControlHandler) Status(ctx context.Context, req *connect.Request[heracl
 	return connect.NewResponse(toProtoStatus(st)), nil
 }
 
-// Events streams a running scenario's runtime events until it stops or the
-// client disconnects.
+// Events streams a deployed scenario's events, from the first of its deploy, until
+// it stops or the client disconnects.
 func (h *ControlHandler) Events(ctx context.Context, req *connect.Request[heraclesv1.EventsRequest], stream *connect.ServerStream[heraclesv1.Event]) error {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -385,17 +381,25 @@ func scenarioNodeAndName(rawID, rawNode, rawName string) (id, node, name string,
 	return id, node, name, nil
 }
 
-// relayProgress forwards p's events onto stream until they end, then ends
-// the stream with the dependency failure p ended with, mapped as a unary
-// answer is; any other outcome ends it cleanly, its events having said it.
+// relayProgress forwards p's events onto stream until they end, then ends the stream
+// with the failure p ended with: mapped as a unary answer is when it is one this API
+// names, and Internal for any other, whatever it wraps, since a file that is missing
+// or a wait that is over in the background says nothing about the request.
 func relayProgress(ctx context.Context, p orchestration.Progress, stream streamSender[heraclesv1.Event]) error {
 	if err := relay(ctx, p.Events, stream, toProtoEvent); err != nil {
 		return err
 	}
-	if err := p.Err(); err != nil {
-		return mapControlError(err)
+	err := p.Err()
+	if err == nil {
+		return nil
 	}
-	return nil
+	if cerr := dependencyError(err); cerr != nil {
+		return cerr
+	}
+	if code, _, ok := controlErrors.find(err); ok {
+		return connect.NewError(code, err)
+	}
+	return connect.NewError(connect.CodeInternal, err)
 }
 
 // controlErrors maps the Control sentinels to their Connect code.
@@ -442,6 +446,17 @@ func dependencyError(err error) *connect.Error {
 	return detailedError(connect.CodeUnavailable, err, &heraclesv1.DependencyUnavailable{Dependency: heraclesv1.Dependency_DEPENDENCY_DOCKER})
 }
 
+// phases maps a scenario's lifecycle stage to the wire's.
+var phases = map[session.Phase]heraclesv1.Phase{
+	session.PhaseStarting: heraclesv1.Phase_PHASE_STARTING,
+	session.PhaseRunning:  heraclesv1.Phase_PHASE_RUNNING,
+	session.PhasePausing:  heraclesv1.Phase_PHASE_PAUSING,
+	session.PhasePaused:   heraclesv1.Phase_PHASE_PAUSED,
+	session.PhaseStopping: heraclesv1.Phase_PHASE_STOPPING,
+	session.PhaseStopped:  heraclesv1.Phase_PHASE_STOPPED,
+	session.PhaseFailed:   heraclesv1.Phase_PHASE_FAILED,
+}
+
 // toProtoSummary maps a Control summary onto its proto message.
 func toProtoSummary(s session.Summary) *heraclesv1.Summary {
 	types := mapSlice(s.NodeTypes, func(tc session.NodeTypeCount) *heraclesv1.NodeTypeCount {
@@ -461,7 +476,7 @@ func toProtoSummary(s session.Summary) *heraclesv1.Summary {
 		Revision:         s.Revision,
 		GithubRepository: toProtoRemoteRepository(s.GitHubRepository),
 		NodeTypes:        types,
-		Phase:            s.Phase,
+		Phase:            phases[s.Phase],
 		Failure:          s.Failure,
 		LoadError:        s.LoadError,
 		UpdatedAt:        updatedAt,
@@ -487,32 +502,17 @@ func toProtoSignalDiagnostics(d session.SignalDiagnostics) *heraclesv1.SignalDia
 
 // toProtoStatus maps a Control status snapshot onto its proto message.
 func toProtoStatus(s session.Status) *heraclesv1.StatusResponse {
-	nodes := make([]*heraclesv1.NodeStatus, 0, len(s.Nodes))
-	for _, n := range s.Nodes {
-		nodes = append(nodes, &heraclesv1.NodeStatus{
+	nodes := mapSlice(s.Nodes, func(n session.NodeStatus) *heraclesv1.NodeStatus {
+		return &heraclesv1.NodeStatus{
 			Name:     n.Name,
 			Image:    n.Image,
 			State:    n.State,
 			Health:   n.Health,
 			ExitCode: clampInt32(n.ExitCode),
 			Ip:       n.IP,
-		})
-	}
-	links := make([]*heraclesv1.LinkStatus, 0, len(s.Links))
-	for _, l := range s.Links {
-		links = append(links, &heraclesv1.LinkStatus{
-			A: l.A,
-			B: l.B,
-		})
-	}
-	return &heraclesv1.StatusResponse{
-		ScenarioId: s.ScenarioID,
-		Phase:      s.Phase,
-		RunId:      s.RunID,
-		Failure:    s.Failure,
-		Nodes:      nodes,
-		Links:      links,
-	}
+		}
+	})
+	return &heraclesv1.StatusResponse{Phase: phases[s.Phase], Failure: s.Failure, RunId: s.RunID, Nodes: nodes}
 }
 
 // toProtoEvent maps a Control event onto its proto message: the message
@@ -523,44 +523,23 @@ func toProtoEvent(e events.Event) *heraclesv1.Event {
 		attrs[i] = &heraclesv1.EventAttr{Key: a.Key, Value: a.Value}
 	}
 	return &heraclesv1.Event{
-		Kind:      toProtoEventKind(e.Kind),
-		Scenario:  e.Scenario,
-		Message:   e.Message,
 		Time:      timestamppb.New(e.Time),
 		Level:     toProtoEventLevel(e.Level),
 		Component: e.Component,
+		Message:   e.Message,
 		Attrs:     attrs,
 	}
 }
 
-// eventLevels maps the level names an event carries to the wire's levels.
-var eventLevels = map[string]heraclesv1.EventLevel{
-	"TRACE": heraclesv1.EventLevel_EVENT_LEVEL_TRACE,
-	"DEBUG": heraclesv1.EventLevel_EVENT_LEVEL_DEBUG,
-	"INFO":  heraclesv1.EventLevel_EVENT_LEVEL_INFO,
-	"WARN":  heraclesv1.EventLevel_EVENT_LEVEL_WARN,
-	"ERROR": heraclesv1.EventLevel_EVENT_LEVEL_ERROR,
-}
-
-// toProtoEventLevel maps an event's level name onto its wire level; a level
-// between two names ("INFO+2") maps to the lower one, and an empty or
-// unknown name to the unspecified level.
-func toProtoEventLevel(level string) heraclesv1.EventLevel {
-	name, _, _ := strings.Cut(level, "+")
-	return eventLevels[name]
-}
-
-// toProtoEventKind maps a Control event severity onto its proto enum value.
-func toProtoEventKind(k events.EventKind) heraclesv1.EventKind {
-	switch k {
-	case events.EventInfo:
-		return heraclesv1.EventKind_EVENT_KIND_INFO
-	case events.EventWarning:
-		return heraclesv1.EventKind_EVENT_KIND_WARNING
-	case events.EventError:
-		return heraclesv1.EventKind_EVENT_KIND_ERROR
+// toProtoEventLevel maps an event's level onto the wire's severities.
+func toProtoEventLevel(level slog.Level) heraclesv1.EventLevel {
+	switch {
+	case level >= slog.LevelError:
+		return heraclesv1.EventLevel_EVENT_LEVEL_ERROR
+	case level >= slog.LevelWarn:
+		return heraclesv1.EventLevel_EVENT_LEVEL_WARN
 	default:
-		return heraclesv1.EventKind_EVENT_KIND_UNSPECIFIED
+		return heraclesv1.EventLevel_EVENT_LEVEL_INFO
 	}
 }
 
@@ -617,20 +596,22 @@ func (h *ControlHandler) RemoveDockerResource(ctx context.Context, req *connect.
 	return connect.NewResponse(&heraclesv1.RemoveDockerResourceResponse{}), nil
 }
 
-// DownloadDeployLog streams a scenario's deploy log to the client in
-// fixed-size chunks until it is fully sent or the client disconnects.
-func (h *ControlHandler) DownloadDeployLog(ctx context.Context, req *connect.Request[heraclesv1.DownloadDeployLogRequest], stream *connect.ServerStream[heraclesv1.DownloadDeployLogResponse]) error {
+// DownloadDeployLog streams the events of a scenario's last deploy to the client.
+func (h *ControlHandler) DownloadDeployLog(ctx context.Context, req *connect.Request[heraclesv1.DownloadDeployLogRequest], stream *connect.ServerStream[heraclesv1.Event]) error {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return err
 	}
-	rc, err := h.control.DownloadDeployLog(ctx, id)
+	log, err := h.control.DownloadDeployLog(ctx, id)
 	if err != nil {
 		return mapControlError(err)
 	}
-	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte) error {
-		return stream.Send(&heraclesv1.DownloadDeployLogResponse{Chunk: chunk})
-	}), mapControlError)
+	for _, e := range log {
+		if err := stream.Send(toProtoEvent(e)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ListObservedRuns lists the observer runs of one scenario, or of every
@@ -718,9 +699,9 @@ func (h *ControlHandler) DownloadObservedFile(ctx context.Context, req *connect.
 	if err != nil {
 		return mapControlError(err)
 	}
-	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte) error {
+	return sendChunks(rc, h.chunkBytes, mapControlError, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.DownloadObservedFileResponse{Chunk: chunk})
-	}), mapControlError)
+	})
 }
 
 // DownloadObservedRun streams one observer run's directory to the client as
@@ -734,9 +715,9 @@ func (h *ControlHandler) DownloadObservedRun(ctx context.Context, req *connect.R
 	if err != nil {
 		return mapControlError(err)
 	}
-	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte) error {
+	return sendChunks(rc, h.chunkBytes, mapControlError, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.DownloadObservedRunResponse{Chunk: chunk})
-	}), mapControlError)
+	})
 }
 
 // DeleteObservedRuns deletes the named observer runs, or every run not in

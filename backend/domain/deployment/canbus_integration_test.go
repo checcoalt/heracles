@@ -162,7 +162,7 @@ def scan(io, dt):
 	config.Logging.IOSnapshotIntervalMs = 200
 	mgr := NewManager(cli, testScenarioID, config)
 	layout := Layout{Mounts: startedSignalBus(t, []schema.Node{sensorNode, gatewayNode}), SrcDir: srcDir, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, []schema.Node{sensorNode, gatewayNode}, nil, buses, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{sensorNode, gatewayNode}, nil, buses, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -171,12 +171,12 @@ def scan(io, dt):
 		}
 	}()
 
-	netnsByNode, err := mgr.Namespaces(ctx, []string{sensorName, gatewayName})
+	netnsByNode, err := mgr.RunningNamespaces(ctx, []string{sensorName, gatewayName})
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
 	canMgr := canbus.NewManager(&socketcan.Client{}, buses, 500_000, 64, 100*time.Millisecond, nil)
-	if err := canMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+	if err := canMgr.Attach(t.Context(), netnsByNode, quiet); err != nil {
 		t.Fatalf("attach CAN bus: %v", err)
 	}
 	defer func() {

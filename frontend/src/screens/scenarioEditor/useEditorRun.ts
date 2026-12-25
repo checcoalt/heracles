@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LogLine, ToastInput } from '../../components';
 import { startedNode, type NodeState, type RunCalls, type ScenarioRun } from '../../api/run';
+import { follow } from '../../api/follow';
 import { oneAtATime } from '../../api/oneAtATime';
 import { errorMessage } from '../../format/errorMessage';
+import { isDeployed } from './editorRun';
 import type { EditorActions, ProblemCheck, RunPhase, RunState, TerminalTab } from './types';
 
 /** How often the run is read again while nothing happens here, so another client's changes show. */
@@ -11,7 +13,7 @@ export const RUN_POLL_MS = 5000;
 /** The calls the run takes; the backend's are runApi, stories and tests pass stand-ins. */
 export type EditorRunCalls = Pick<
   RunCalls,
-  'state' | 'build' | 'deploy' | 'destroy' | 'pause' | 'resume' | 'check'
+  'state' | 'build' | 'deploy' | 'destroy' | 'events' | 'pause' | 'resume' | 'check'
 >;
 
 export interface EditorRunOptions {
@@ -19,7 +21,7 @@ export interface EditorRunOptions {
   calls: EditorRunCalls;
   /** The phase and failure read when the editor opened, shown until the next read of the run. */
   initial: { phase: RunPhase; failure?: string };
-  /** The source revision a deploy or build runs: what is on screen, once it is saved. Rejects when it cannot be. */
+  /** Saves what is on screen and gives its source revision, which a deploy runs. Rejects when it cannot be saved. */
   revision: () => Promise<string>;
   /** How many nodes a deploy starts, for its progress. */
   nodeCount: number;
@@ -48,7 +50,7 @@ export interface EditorRun {
 /** The failure of a run the backend remembers, as the banner over the canvas shows it. */
 function failureOf(r: Pick<ScenarioRun, 'phase' | 'failure'>): RunState['failure'] {
   return r.phase === 'failed'
-    ? { title: 'The last deploy failed.', detail: r.failure ?? 'The backend gave no reason.' }
+    ? { title: 'The last run failed.', detail: r.failure ?? 'The backend gave no reason.' }
     : undefined;
 }
 
@@ -58,20 +60,60 @@ function stateOf(r: Pick<ScenarioRun, 'phase' | 'failure'>, record: boolean): Ru
   return { phase: r.phase, record, ...(failure && { failure }) };
 }
 
-/** A log tab with one more line, and failed once a line is an error. */
-function withLine(tab: TerminalTab, line: LogLine): TerminalTab {
-  return { ...tab, lines: [...tab.lines, line], ...(line.level === 'error' && { failed: true }) };
+/** A Deploy or Build tab with these records, failed once one is an error. */
+function logTab(kind: 'deploy' | 'build', busy: boolean, lines: readonly LogLine[] = []): TerminalTab {
+  return {
+    id: kind,
+    label: kind === 'deploy' ? 'Deploy' : 'Build',
+    kind,
+    busy,
+    lines: [...lines],
+    ...(lines.some((l) => l.level === 'error') && { failed: true }),
+  };
 }
 
-/** A fresh Deploy or Build tab, its process running. */
-function logTab(kind: 'deploy' | 'build'): TerminalTab {
-  return { id: kind, label: kind === 'deploy' ? 'Deploy' : 'Build', kind, busy: true, lines: [] };
+/**
+ * The Deploy tab with the records a stream has given so far. Every stream of a run starts from the
+ * run's first record, so one opened again changes nothing until it is past what the tab shows.
+ */
+function replayed(tab: TerminalTab | undefined, got: readonly LogLine[], busy: boolean): TerminalTab {
+  const same = tab?.lines[0]?.time === got[0]?.time;
+  return tab && same && tab.lines.length > got.length ? tab : logTab('deploy', busy, got);
+}
+
+/**
+ * Reads `lines` to their end, adding each to `got`, and hands `got` to `show` once for all those that
+ * arrive together: a run opened again gives thousands at once. After `stopped` it reads and shows no more.
+ */
+async function readLines(
+  lines: AsyncIterable<LogLine>,
+  got: LogLine[],
+  show: (got: readonly LogLine[]) => void,
+  stopped: () => boolean,
+): Promise<void> {
+  let timer: number | undefined;
+  const flush = () => {
+    timer = undefined;
+    if (!stopped()) show(got);
+  };
+  try {
+    for await (const line of lines) {
+      if (stopped()) return;
+      got.push(line);
+      timer ??= window.setTimeout(flush, 0);
+    }
+  } finally {
+    // What waits is shown before the end is told
+    window.clearTimeout(timer);
+    if (timer !== undefined) flush();
+  }
 }
 
 /**
  * The run of the scenario open in the editor, through the backend: Deploy, Build, Pause, Resume,
- * Stop and Cancel, their logs as the Deploy and Build tabs, the problems that block a deploy, and
- * the phase read again every `pollMs`. While an operation of this tab runs, its own phase shows
+ * Stop and Cancel, the run's events as the Deploy tab for as long as it is deployed, whoever
+ * deployed it, and the build's as the Build tab, the problems that block a deploy, and the phase
+ * read again every `pollMs`. While an operation of this tab runs, its own phase shows
  * and the reads wait; when it ends the backend's phase is read at once.
  */
 export function useEditorRun({
@@ -94,6 +136,10 @@ export function useEditorRun({
   const op = useRef<'deploy' | 'stop' | 'pause' | 'resume'>(undefined);
   // The deploy that waits for the canvas to be saved, not sent yet; Stop drops it.
   const saving = useRef<object>(undefined);
+  // Whether a deploy of this tab streams the run's events: the run is not followed meanwhile.
+  const [deploying, setDeploying] = useState(false);
+  // The stream of the run's events that fills the Deploy tab, while one is read.
+  const reading = useRef(Promise.resolve());
   const newestCheck = useRef(0);
   const live = useRef(true);
   const streams = useRef(new Set<AbortController>());
@@ -105,22 +151,28 @@ export function useEditorRun({
     live.current = true;
     const open = streams.current;
     return () => {
-      // A stream of a page that is gone is dropped; Destroy runs to its end on the backend anyway.
+      // A stream of a page that is gone is dropped; a deploy goes on without it.
       live.current = false;
       for (const c of open) c.abort();
     };
   }, []);
 
-  const refresh = useCallback(async () => {
+  /** Reads the run and shows it, unless an operation of this tab owns the phase; gives the phase read. */
+  const readRun = useCallback(async (): Promise<RunPhase | undefined> => {
     try {
       const r = await latest.current.calls.state(scenario);
-      if (!live.current || op.current) return;
+      if (!live.current || op.current) return undefined;
       setRun((cur) => stateOf(r, cur.record));
       setNodes(r.nodes);
+      return r.phase;
     } catch {
       // A read that fails keeps what is shown; the next one tries again.
+      return undefined;
     }
   }, [scenario]);
+  const refresh = useCallback(async () => {
+    await readRun();
+  }, [readRun]);
 
   const runCheck = useMemo(() => oneAtATime(() => calls.check(scenario)), [calls, scenario]);
   const check = useCallback(async () => {
@@ -152,10 +204,35 @@ export function useEditorRun({
     if (saved) void check();
   }, [saved, check]);
 
+  const following = isDeployed(run.phase) && !deploying;
+  useEffect(() => {
+    if (!following) return;
+    const ctl = new AbortController();
+    /** Reads the run's events until it has stopped, then reads how it ended. */
+    const read = async (signal: AbortSignal) => {
+      const show = (got: readonly LogLine[]) => {
+        setDeployTab((t) => replayed(t, got, false));
+      };
+      try {
+        await readLines(latest.current.calls.events(scenario, signal), [], show, () => signal.aborted);
+      } catch {
+        // The run ended before the stream opened, or the backend is away: the next read of the run tells.
+      }
+      if (!signal.aborted) void readRun();
+    };
+    follow((signal) => {
+      reading.current = read(signal);
+      return reading.current;
+    }, ctl.signal);
+    return () => {
+      ctl.abort();
+    };
+  }, [following, scenario, readRun]);
+
   /** Ends an operation of this tab, if it still owns the phase, and reads the backend's. */
   const settle = async (mine: NonNullable<typeof op.current>) => {
     if (op.current === mine) op.current = undefined;
-    await refresh();
+    return readRun();
   };
 
   /** Says that an operation failed, with the backend's reason. */
@@ -164,30 +241,24 @@ export function useEditorRun({
       latest.current.notify({ tone: 'danger', text: `Could not ${what}.`, detail: errorMessage(e) });
   };
 
-  /** Streams records into the Deploy or Build tab until the stream ends; a cut stream marks it failed. */
+  /**
+   * Reads the records of a deploy or a build to the end of the stream, handing each time those read
+   * so far to `show`, and gives whether any came and what cut the stream, if anything did.
+   */
   const stream = async (
-    kind: 'deploy' | 'build',
-    lines: (signal: AbortSignal) => AsyncIterable<LogLine> | Promise<AsyncIterable<LogLine>>,
-    onLine: (line: LogLine) => void,
-    what: string,
-  ): Promise<void> => {
-    const setTab = kind === 'deploy' ? setDeployTab : setBuildTab;
+    lines: (signal: AbortSignal) => Promise<AsyncIterable<LogLine>>,
+    show: (got: readonly LogLine[]) => void,
+  ): Promise<{ begun: boolean; cut?: unknown }> => {
     const ctl = new AbortController();
     streams.current.add(ctl);
-    let cut = false;
+    const got: LogLine[] = [];
     try {
-      for await (const line of await lines(ctl.signal)) {
-        if (!live.current) return;
-        setTab((t) => withLine(t ?? logTab(kind), line));
-        onLine(line);
-      }
+      await readLines(await lines(ctl.signal), got, show, () => !live.current);
+      return { begun: got.length > 0 };
     } catch (e) {
-      cut = true;
-      if (!ctl.signal.aborted) failed(what, e);
+      return { begun: got.length > 0, cut: e };
     } finally {
       streams.current.delete(ctl);
-      if (live.current)
-        setTab((t) => ({ ...(t ?? logTab(kind)), busy: false, ...(cut && { failed: true }) }));
     }
   };
 
@@ -195,10 +266,10 @@ export function useEditorRun({
     if (op.current) return;
     op.current = 'deploy';
     const { calls: c, revision: rev, record } = latest.current;
-    const started = new Set<string>();
     const total = nodeCount;
     setRun((r) => ({ phase: 'starting', progress: { done: 0, total }, record: r.record }));
-    setDeployTab(logTab('deploy'));
+    setDeployTab(logTab('deploy', true));
+    setDeploying(true);
     const waiting = {};
     saving.current = waiting;
     void (async () => {
@@ -207,18 +278,22 @@ export function useEditorRun({
       // Stop came while the canvas was being saved: nothing was deployed.
       if (saving.current !== waiting) return;
       saving.current = undefined;
-      await stream(
-        'deploy',
+      const read = stream(
         async (signal) => c.deploy(scenario, await at, record, signal),
-        (line) => {
-          const node = startedNode(line);
-          if (node === undefined || started.has(node)) return;
-          started.add(node);
-          setRun((r) => (r.phase === 'starting' ? { ...r, progress: { done: started.size, total } } : r));
+        (got) => {
+          setDeployTab((t) => replayed(t, got, true));
+          const done = new Set(got.map(startedNode).filter((n) => n !== undefined)).size;
+          setRun((r) => (r.phase === 'starting' ? { ...r, progress: { done, total } } : r));
         },
-        `deploy ${scenario}`,
       );
-      await settle('deploy');
+      reading.current = read.then(() => undefined);
+      const { begun, cut } = await read;
+      if (!live.current) return;
+      setDeployTab((t) => t && { ...t, busy: false, ...(cut !== undefined && { failed: true }) });
+      const phase = await settle('deploy');
+      setDeploying(false);
+      // The banner says why a deploy that had begun failed.
+      if (cut !== undefined && !(begun && phase === 'failed')) failed(`deploy ${scenario}`, cut);
       // A failed deploy may be about a problem a check names.
       void check();
     })();
@@ -229,35 +304,46 @@ export function useEditorRun({
     if (saving.current) {
       saving.current = undefined;
       setDeployTab(undefined);
+      setDeploying(false);
       setRun((r) => ({ phase: 'stopped', record: r.record }));
       void settle('deploy');
       return;
     }
-    // Destroy also cancels a deploy that is starting: its stream ends with the rollback.
     op.current = 'stop';
     const c = latest.current.calls;
     setRun((r) => ({ phase: 'stopping', record: r.record }));
-    setDeployTab((t) => (t ? { ...t, busy: true } : logTab('deploy')));
     void (async () => {
-      await stream(
-        'deploy',
-        () => c.destroy(scenario),
-        () => undefined,
-        `stop ${scenario}`,
-      );
-      await settle('stop');
+      let cut: unknown;
+      try {
+        await c.destroy(scenario);
+      } catch (e) {
+        cut = e;
+      }
+      // The teardown's records come with the run's others: the tab shows the last before the run ends.
+      await reading.current;
+      const phase = await settle('stop');
+      // The banner says what a teardown left on the host.
+      if (cut !== undefined && phase !== 'failed') failed(`stop ${scenario}`, cut);
     })();
   };
 
   const build = () => {
     const { calls: c, revision: rev } = latest.current;
-    setBuildTab(logTab('build'));
-    void stream(
-      'build',
-      async (signal) => c.build(scenario, await rev(), signal),
-      () => undefined,
-      `build the images of ${scenario}`,
-    );
+    setBuildTab(logTab('build', true));
+    void (async () => {
+      const { cut } = await stream(
+        async (signal) => {
+          // A build takes the sources as they are saved: what is on screen is saved first.
+          await rev();
+          return c.build(scenario, signal);
+        },
+        (got) => {
+          setBuildTab(logTab('build', true, got));
+        },
+      );
+      setBuildTab((t) => t && { ...t, busy: false, ...(cut !== undefined && { failed: true }) });
+      if (cut !== undefined) failed(`build the images of ${scenario}`, cut);
+    })();
   };
 
   /** Pause or Resume: a unary call, its phase shown until the backend's is read. */
@@ -278,7 +364,9 @@ export function useEditorRun({
 
   return {
     run: actorNode === undefined ? run : { ...run, record: true, actorNode },
-    tabs: [deployTab, buildTab].filter((t): t is TerminalTab => t !== undefined),
+    tabs: [deployTab && run.phase === 'stopping' ? { ...deployTab, busy: true } : deployTab, buildTab].filter(
+      (t) => t !== undefined,
+    ),
     actions: {
       onBuild: build,
       onDeploy: deploy,

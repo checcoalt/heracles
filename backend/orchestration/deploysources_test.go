@@ -16,6 +16,7 @@ import (
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/tutorial"
 	"heracles/backend/orchestration/management"
+	"heracles/backend/orchestration/session"
 	"heracles/backend/orchestration/sources"
 )
 
@@ -38,7 +39,7 @@ func newOrchAndLibrary(t *testing.T, root string, dep deployment.Deployer) (*Orc
 	t.Helper()
 	cfg := testOrchConfig(root)
 	coord := testCoordinator(t, cfg)
-	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, coord, slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, coord, slog.New(slog.DiscardHandler))
 	lib := newTestLibrary(t, cfg, o, coord)
 	return o, lib
 }
@@ -71,7 +72,7 @@ var errRunning = errors.New("the scenario is running")
 type runningGuard struct{ o *Orchestrator }
 
 // GuardRemoval runs remove unless scenario id is running.
-func (g runningGuard) GuardRemoval(id string, remove func() error) error {
+func (g runningGuard) GuardRemoval(_ context.Context, id string, remove func() error) error {
 	if g.o.IsRunning(id) {
 		return errRunning
 	}
@@ -182,7 +183,7 @@ func TestDeleteRefusedInEveryDeployPhase(t *testing.T) {
 		t.Fatalf("edit while starting: %v", err)
 	}
 	close(dep.release)
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 	if err := lib.Delete(ctx, "demo", revision(t, lib)); !errors.Is(err, errRunning) {
 		t.Fatalf("Delete while running = %v, want errRunning", err)
 	}
@@ -247,15 +248,14 @@ func TestDeployAndDeleteNeverBothWin(t *testing.T) {
 	}
 }
 
-// TestFailedDeployReleasesLockAndSnapshot checks a deploy refused while
-// still under the scenario's lock (here: not deploy-ready) leaves no
-// snapshot and does not block the next write.
+// TestFailedDeployReleasesLockAndSnapshot checks a deploy refused for what the
+// scenario lacks leaves no snapshot and does not block the next write.
 func TestFailedDeployReleasesLockAndSnapshot(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", "nodes:\n  - name: tank\n    runtime: plant\n    plant: {script: files/x.py, step: 10ms}\n")
 	o, lib := newOrchAndLibrary(t, root, &recordingDeployer{})
 	ctx := context.Background()
-	if _, err := o.Deploy(ctx, "demo", revisionFor(o, "demo"), true); !errors.Is(err, ErrNotDeployable) {
+	if err := failedDeploy(t, o); !errors.Is(err, ErrNotDeployable) {
 		t.Fatalf("Deploy of a scenario that is not deploy-ready = %v, want ErrNotDeployable", err)
 	}
 	done := make(chan error, 1)
@@ -295,10 +295,10 @@ func TestListCarriesRevisions(t *testing.T) {
 	}
 }
 
-// TestDeployAndBuildRunOnlyTheRevisionSeen checks Deploy and Build refuse a
-// missing revision and one another client has superseded, before anything
-// is read, snapshotted, or registered, and run the current one.
-func TestDeployAndBuildRunOnlyTheRevisionSeen(t *testing.T) {
+// TestDeployRunsOnlyTheRevisionSeen checks Deploy refuses a missing revision and
+// one another client has superseded, naming the scenario once, before anything is
+// read, snapshotted, or registered, and runs the current one.
+func TestDeployRunsOnlyTheRevisionSeen(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", "signals:\n  - id: s\n")
 	o, lib := newOrchAndLibrary(t, root, &recordingDeployer{})
@@ -312,11 +312,8 @@ func TestDeployAndBuildRunOnlyTheRevisionSeen(t *testing.T) {
 		if rev == "" {
 			want = sources.ErrRevisionRequired
 		}
-		if _, err := o.Deploy(ctx, "demo", rev, true); !errors.Is(err, want) {
+		if _, err := o.Deploy(ctx, "demo", rev, true); !errors.Is(err, want) || strings.Count(err.Error(), `scenario "demo"`) > 1 {
 			t.Fatalf("Deploy(%q) = %v, want %v", rev, err, want)
-		}
-		if _, err := o.Build(ctx, "demo", rev); !errors.Is(err, want) {
-			t.Fatalf("Build(%q) = %v, want %v", rev, err, want)
 		}
 	}
 	if o.IsRunning("demo") {

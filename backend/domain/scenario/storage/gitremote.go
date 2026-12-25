@@ -42,7 +42,7 @@ type RemoteState struct {
 // remote, or the zero state when none was recorded for exactly them.
 func (r *Repository) ReadRemoteState(ctx context.Context, id, instance string, remote Remote) (RemoteState, error) {
 	logging.Trace(ctx, nil, "read remote state", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return RemoteState{}, err
 	}
@@ -98,7 +98,7 @@ type Incoming struct {
 // NewIncoming creates a download directory for linked scenario id.
 func (r *Repository) NewIncoming(ctx context.Context, id string) (*Incoming, error) {
 	logging.Trace(ctx, nil, "create incoming download", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return nil, err
 	}

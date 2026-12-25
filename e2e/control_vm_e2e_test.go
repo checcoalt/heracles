@@ -35,17 +35,17 @@ func TestControlBuildBuildsCustomImage(t *testing.T) {
 		}}},
 	}}})
 
-	stream, err := srv.Control.Build(context.Background(), connect.NewRequest(&heraclesv1.BuildRequest{ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id)}))
+	stream, err := srv.Control.Build(context.Background(), connect.NewRequest(&heraclesv1.BuildRequest{ScenarioId: id}))
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
 	drainEvents(t, "Build", stream)
-	if phase := status(t, srv, id).GetPhase(); phase != "" {
-		t.Fatalf("phase after Build = %q, want nothing deployed", phase)
+	if phase := status(t, srv, id).GetPhase(); phase != heraclesv1.Phase_PHASE_STOPPED {
+		t.Fatalf("phase after Build = %v, want nothing deployed", phase)
 	}
 
 	deploy(t, srv, id)
-	if s := status(t, srv, id); s.GetPhase() != "running" || nodeState(s, node) != "running" {
+	if s := status(t, srv, id); s.GetPhase() != heraclesv1.Phase_PHASE_RUNNING || nodeState(s, node) != "running" {
 		t.Errorf("Status after Deploy = %+v, want the built node running", s)
 	}
 }
@@ -111,7 +111,7 @@ func deployVMScenario(t *testing.T, srv *harness.Server) {
 			B: &heraclesv1.Endpoint{Node: node, Iface: "eth1"},
 		}},
 	})
-	if s := status(t, srv, scenarioID); s.GetPhase() != "running" || nodeState(s, node) != "running" {
+	if s := status(t, srv, scenarioID); s.GetPhase() != heraclesv1.Phase_PHASE_RUNNING || nodeState(s, node) != "running" {
 		t.Fatalf("Status = %+v, want the vm node running (accel %v)", s, accel)
 	}
 }
@@ -138,7 +138,7 @@ func TestControlSnapshotRestoreSnapshot(t *testing.T) {
 	if _, err := srv.Control.RestoreSnapshot(ctx, connect.NewRequest(&heraclesv1.RestoreSnapshotRequest{ScenarioId: scenarioID, Node: node, Name: "e2e-snap"})); err != nil {
 		t.Fatalf("RestoreSnapshot: %v", err)
 	}
-	if s := status(t, srv, scenarioID); s.GetPhase() != "running" || nodeState(s, node) != "running" {
+	if s := status(t, srv, scenarioID); s.GetPhase() != heraclesv1.Phase_PHASE_RUNNING || nodeState(s, node) != "running" {
 		t.Errorf("Status after RestoreSnapshot = %+v, want the vm node running", s)
 	}
 }

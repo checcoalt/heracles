@@ -84,7 +84,7 @@ func TestLendARealPortReal(t *testing.T) {
 	if err := m.Prepare(t.Context()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
-	if err := m.Attach(t.Context(), ns, nil); err != nil {
+	if err := m.Attach(t.Context(), ns, discard); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	if _, err := net.InterfaceByName(port); err == nil {

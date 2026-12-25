@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import UTC, datetime, timedelta
 
 import grpc
@@ -11,7 +10,6 @@ import pytest
 import heracles
 from conftest import Backend
 from heracles import EpisodeFailedError
-from heracles.v1 import control_pb2 as pb
 
 
 def scenario(backend: Backend) -> heracles.Scenario:
@@ -69,32 +67,42 @@ def test_stopping_an_episode_never_entered_destroys_nothing(backend: Backend) ->
     assert backend.control.running
 
 
-def test_a_deploy_that_does_not_reach_running_fails(backend: Backend) -> None:
-    """A deploy ending in another phase is EpisodeFailedError, and is torn down."""
-    backend.control.phase = "failed"
+def test_a_startup_that_fails_says_why(backend: Backend) -> None:
+    """A deploy the backend undid is EpisodeFailedError with its reason; nothing is left to stop."""
+    backend.control.startup_error = "deploy node plc1: exit status 1"
     with (
-        pytest.raises(EpisodeFailedError, match="is failed: scenario failed"),
+        pytest.raises(EpisodeFailedError, match="failed: deploy node plc1: exit status 1") as err,
         scenario(backend).episode(),
     ):
         pass
+    assert isinstance(err.value.__cause__, heracles.HeraclesError)
+    assert backend.control.destroyed == 0
+    assert scenario(backend).status() == heracles.Status(phase=heracles.Phase.FAILED, run_id="")
+
+
+def test_a_deploy_someone_else_stops_fails(backend: Backend) -> None:
+    """A startup another client stopped ends its stream cleanly, yet the episode has nothing."""
+    backend.control.stopped_while_starting = True
+    with pytest.raises(EpisodeFailedError, match="'demo' is stopped"), scenario(backend).episode():
+        pass
+
+
+def test_a_teardown_that_leaves_something_is_an_error(backend: Backend) -> None:
+    """Leaving the block says what stayed on the host, once."""
+    backend.control.left_behind = "container plc1: removal in progress"
+    ep = scenario(backend).episode()
+    with pytest.raises(heracles.HeraclesError, match="container plc1"), ep:
+        pass
+    ep.stop()
     assert backend.control.destroyed == 1
 
 
-def test_a_failed_deploy_names_the_cause_from_the_event_attributes(backend: Backend) -> None:
-    """The last event's attributes follow its message, a value with a space quoted."""
-    backend.control.phase = "failed"
-    backend.control.last_attrs = [
-        pb.EventAttr(key="node", value="plc1"),
-        pb.EventAttr(key="error", value="exit status 1"),
-    ]
-    with (
-        pytest.raises(
-            EpisodeFailedError,
-            match=re.escape('is failed: scenario failed node=plc1 error="exit status 1"'),
-        ),
-        scenario(backend).episode(),
-    ):
-        pass
+def test_a_failed_teardown_does_not_hide_the_controllers_error(backend: Backend) -> None:
+    """An error inside the block stays the one raised, with the teardown's as a note."""
+    backend.control.left_behind = "container plc1: removal in progress"
+    with pytest.raises(RuntimeError, match="the controller") as err, scenario(backend).episode():
+        raise RuntimeError("the controller's own failure")
+    assert "container plc1" in err.value.__notes__[0]
 
 
 def test_a_refused_deploy_fails(backend: Backend) -> None:
@@ -127,11 +135,11 @@ def test_an_interrupted_deploy_is_torn_down(
 ) -> None:
     """An exception other than an SDK error during the deploy still tears it down."""
 
-    def interrupt(_event: pb.Event) -> str:
-        """Fail like a Ctrl-C arriving while the deploy streams its events."""
+    def interrupt(_scenario: heracles.Scenario) -> heracles.Status:
+        """Fail like a Ctrl-C arriving while the deploy goes on."""
         raise KeyboardInterrupt
 
-    monkeypatch.setattr("heracles.episode._event_text", interrupt)
+    monkeypatch.setattr("heracles.Scenario.status", interrupt)
     with pytest.raises(KeyboardInterrupt), scenario(backend).episode():
         pass
     assert backend.control.destroyed == 1

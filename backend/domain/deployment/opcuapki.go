@@ -48,6 +48,8 @@ const (
 	// opcuaPKIFilePerm is world-readable: the runner opens the key as an
 	// unprivileged user, as it does an FMU; a lab key is no host secret.
 	opcuaPKIFilePerm = 0o644
+	// opcuaCAKeyPerm is the owner's alone: no node ever mounts the CA's key.
+	opcuaCAKeyPerm = 0o600
 	// opcuaClockSkew backdates a new certificate, so a peer whose clock runs
 	// slightly behind still finds it valid.
 	opcuaClockSkew = time.Hour
@@ -79,7 +81,8 @@ type opcuaPKIFiles struct {
 // bindings misses, under srcDir/pki, and returns that directory: the CA once
 // per scenario, then a certificate per node with a secured binding, signed by
 // it, with the node's application URI and name in its subject alternative
-// name. A certificate whose URI or issuer no longer matches is reissued. The
+// name. A certificate whose key is missing, that is not valid at now, or whose
+// URI or issuer no longer matches is reissued. The
 // files live in the scenario's live source, so they stay stable across runs
 // and travel with an export; the orchestrator calls this under the source
 // lock, before the deploy mounts them (Layout.PKIDir).
@@ -111,7 +114,9 @@ func ensureNodePKI(dir, node string, cfg OpcuaPKIConfig, now time.Time) (opcuaPK
 		return opcuaPKIFiles{}, err
 	}
 	uri := scenario.OpcuaApplicationURI(node)
-	if current, err := readCert(files.cert); err == nil && certFits(current, ca, uri) {
+	current, certErr := readCert(files.cert)
+	_, keyErr := readKey(files.key)
+	if certErr == nil && keyErr == nil && certFits(current, ca, uri, now) {
 		return files, nil
 	}
 	if err := issueNodeCert(files, node, uri, ca, caKey, cfg, now); err != nil {
@@ -130,11 +135,11 @@ func nodePKIFiles(dir, node string) opcuaPKIFiles {
 }
 
 // loadOrIssueCA loads the scenario CA, or issues and writes a new one when
-// either of its files is missing or the certificate is not a CA's.
+// either of its files is missing or the certificate is not a CA's valid at now.
 func loadOrIssueCA(certPath, keyPath string, cfg OpcuaPKIConfig, now time.Time) (*x509.Certificate, *rsa.PrivateKey, error) {
 	cert, certErr := readCert(certPath)
 	key, keyErr := readKey(keyPath)
-	if certErr == nil && keyErr == nil && cert.IsCA {
+	if certErr == nil && keyErr == nil && cert.IsCA && validAt(cert, now) {
 		return cert, key, nil
 	}
 	// Only a missing file is reissued; an unreadable one is an error to report.
@@ -158,7 +163,7 @@ func loadOrIssueCA(certPath, keyPath string, cfg OpcuaPKIConfig, now time.Time) 
 	if err != nil {
 		return nil, nil, fmt.Errorf("issue opcua ca: %w", err)
 	}
-	if err := writePKIFiles(certPath, der, keyPath, key); err != nil {
+	if err := writePKIFiles(certPath, der, keyPath, key, opcuaCAKeyPerm); err != nil {
 		return nil, nil, err
 	}
 	cert, err = x509.ParseCertificate(der)
@@ -195,7 +200,7 @@ func issueNodeCert(files opcuaPKIFiles, node, uri string, ca *x509.Certificate, 
 	if err != nil {
 		return fmt.Errorf("issue opcua certificate for %q: %w", node, err)
 	}
-	return writePKIFiles(files.cert, der, files.key, key)
+	return writePKIFiles(files.cert, der, files.key, key, opcuaPKIFilePerm)
 }
 
 // certTemplate returns a certificate template with a random serial, the
@@ -214,10 +219,15 @@ func certTemplate(commonName string, now time.Time, validity time.Duration) (*x5
 	}, nil
 }
 
-// certFits reports whether a node certificate still names uri and was
+// validAt reports whether now falls in cert's validity.
+func validAt(cert *x509.Certificate, now time.Time) bool {
+	return !now.Before(cert.NotBefore) && !now.After(cert.NotAfter)
+}
+
+// certFits reports whether a node certificate is valid at now, names uri and was
 // signed by ca, so it need not be reissued.
-func certFits(cert, ca *x509.Certificate, uri string) bool {
-	if cert.CheckSignatureFrom(ca) != nil {
+func certFits(cert, ca *x509.Certificate, uri string, now time.Time) bool {
+	if !validAt(cert, now) || cert.CheckSignatureFrom(ca) != nil {
 		return false
 	}
 	return slices.ContainsFunc(cert.URIs, func(u *url.URL) bool { return u.String() == uri })
@@ -225,7 +235,7 @@ func certFits(cert, ca *x509.Certificate, uri string) bool {
 
 // readCert reads a DER certificate.
 func readCert(path string) (*x509.Certificate, error) {
-	der, err := os.ReadFile(path) // #nosec G304 -- a PKI file under the framework's spec directory.
+	der, err := os.ReadFile(path) // #nosec G304 -- a fixed name in the scenario's own pki directory.
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +244,7 @@ func readCert(path string) (*x509.Certificate, error) {
 
 // readKey reads a PEM PKCS#8 RSA key.
 func readKey(path string) (*rsa.PrivateKey, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- a PKI file under the framework's spec directory.
+	data, err := os.ReadFile(path) // #nosec G304 -- a fixed name in the scenario's own pki directory.
 	if err != nil {
 		return nil, err
 	}
@@ -253,13 +263,14 @@ func readKey(path string) (*rsa.PrivateKey, error) {
 	return key, nil
 }
 
-// writePKIFiles writes a DER certificate and its PEM PKCS#8 key.
-func writePKIFiles(certPath string, der []byte, keyPath string, key *rsa.PrivateKey) error {
+// writePKIFiles writes a DER certificate and its PEM PKCS#8 key, the key with
+// mode keyPerm.
+func writePKIFiles(certPath string, der []byte, keyPath string, key *rsa.PrivateKey, keyPerm os.FileMode) error {
 	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
 		return fmt.Errorf("encode opcua key: %w", err)
 	}
-	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), opcuaPKIFilePerm); err != nil {
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), keyPerm); err != nil {
 		return fmt.Errorf("write opcua key: %w", err)
 	}
 	if err := os.WriteFile(certPath, der, opcuaPKIFilePerm); err != nil {

@@ -105,7 +105,7 @@ func (o *Library) PutTopology(ctx context.Context, id, expectedRevision string, 
 // refuses it. Nothing on GitHub is touched.
 func (o *Library) Delete(ctx context.Context, id, expectedRevision string) error {
 	return o.sources.Remove(ctx, id, expectedRevision, func() error {
-		return o.guard.GuardRemoval(id, func() error {
+		return o.guard.GuardRemoval(ctx, id, func() error {
 			_, err := o.repo().Delete(ctx, id)
 			return err
 		})

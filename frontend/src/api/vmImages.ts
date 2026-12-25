@@ -12,6 +12,7 @@ import type {
 import { controlClient, managementClient } from './client';
 import { call } from './errors';
 import { uploadFile } from './upload';
+import { PHASES } from './run';
 import { isLive } from './scenarios';
 import {
   VMImageFix,
@@ -100,7 +101,7 @@ export function libraryFromWire(r: ListVMImagesResponse, running: ReadonlySet<st
 async function runningScenarios(): Promise<ReadonlySet<string>> {
   try {
     const { summaries } = await controlClient.list({});
-    return new Set(summaries.filter((s) => isLive(s.phase)).map((s) => s.id));
+    return new Set(summaries.filter((s) => isLive(PHASES[s.phase])).map((s) => s.id));
   } catch {
     // The library still lists without it: only the "running now" mark is lost.
     return new Set();

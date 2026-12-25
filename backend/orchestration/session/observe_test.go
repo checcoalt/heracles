@@ -3,28 +3,16 @@ package session
 import (
 	"archive/tar"
 	"bytes"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"heracles/backend/orchestration/events"
 	"heracles/backend/orchestration/observer"
 	"heracles/backend/schema"
 )
-
-// closeCounter counts its Close calls.
-type closeCounter struct{ n atomic.Int32 }
-
-// Close counts one call.
-func (c *closeCounter) Close() error {
-	c.n.Add(1)
-	return nil
-}
 
 // tarOf is a tar stream holding one file, name, with content.
 func tarOf(t *testing.T, name, content string) []byte {
@@ -46,7 +34,7 @@ func tarOf(t *testing.T, name, content string) []byte {
 // TestObservedSessionRecordsIntoItsRun runs a session built by New into an
 // observer run, and checks the run holds what the session observed: the
 // seeded and compiled files, the container logs, the signal samples and the
-// files copied out at teardown; the deploy log is closed once.
+// files copied out at teardown.
 func TestObservedSessionRecordsIntoItsRun(t *testing.T) {
 	dir := t.TempDir()
 	sc := simulatedScenario(t, dir)
@@ -55,26 +43,13 @@ func TestObservedSessionRecordsIntoItsRun(t *testing.T) {
 	}
 	sc.Nodes[0].SeedFiles = []schema.SeedFile{{Src: "seed.txt", Dst: "/data/seed.txt"}}
 	run := openTestRun(t, dir)
-	bus := events.NewEventBus(256)
-	logger := events.NewEventLogger(slog.New(slog.NewTextHandler(io.Discard, nil)), func(e events.Event) { //nolint:sloglint // the event logger publishes only enabled records, so the base must be enabled
-		e.Scenario = "demo"
-		bus.Publish(e)
-	})
-	deployLog := &closeCounter{}
-	s := New(Config{
-		ID: "demo", Scenario: sc, Dir: dir, SrcDir: filepath.Join(dir, "src"),
-		Deployer: &recordingDeployer{copied: tarOf(t, "seed.txt", "evidence")}, Linker: &recordingLinker{},
-		WifiMgr: noWifi(), HardwareMgr: noHardware(), Bus: bus, Deployment: testDeployment(), VMDir: "vm",
-		ReadyTimeout: time.Second, ReadyInterval: 10 * time.Millisecond,
-		Run: run, Capturer: &openerLog{}, SignalSampleInterval: 5 * time.Millisecond, MediaQueueRecords: 16,
-		EvidenceTimeout: time.Second, SignalMaxConns: 64,
-		SignalStartMargin: time.Millisecond, SignalStartTimeout: 20 * time.Millisecond,
-		Logging: LoggingConfig{Logger: logger, DeployLogFile: deployLog},
-	})
-	evs, _ := s.Events()
+	s := recordedSession(sc, dir, &recordingDeployer{copied: tarOf(t, "seed.txt", "evidence")}, run)
+	s.cfg.SignalSampleInterval = 5 * time.Millisecond
+	s.cfg.SignalStartMargin, s.cfg.SignalStartTimeout = time.Millisecond, 20*time.Millisecond
+	evs, _ := follow(t, s)
 
 	stop := runSession(t, s)
-	<-s.StartupDone()
+	<-s.Up()
 	waitEvent(t, evs, "simulated nodes not ready")
 	time.Sleep(30 * time.Millisecond)
 	if err := stop(); err != nil {
@@ -94,9 +69,6 @@ func TestObservedSessionRecordsIntoItsRun(t *testing.T) {
 			t.Errorf("run has no %s* among %v", prefix, files)
 		}
 	}
-	if got := deployLog.n.Load(); got != 1 {
-		t.Fatalf("deploy log closed %d times, want once", got)
-	}
 }
 
 // TestCollectFilesNotesWhatCannotBeCopied checks a path the observer cannot
@@ -105,8 +77,8 @@ func TestCollectFilesNotesWhatCannotBeCopied(t *testing.T) {
 	dir := t.TempDir()
 	s, mgr := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
 	s.run = openTestRun(t, dir)
-	s.sc.Nodes[0].SeedFiles = []schema.SeedFile{{Src: "seed.txt", Dst: "/data/seed.txt"}}
-	evs, _ := s.Events()
+	s.cfg.Scenario.Nodes[0].SeedFiles = []schema.SeedFile{{Src: "seed.txt", Dst: "/data/seed.txt"}}
+	evs, _ := follow(t, s)
 
 	s.collectFiles(t.Context(), mgr)
 	waitEvent(t, evs, "observer: plc1:/data/seed.txt not copied")
@@ -141,26 +113,15 @@ func TestObservedPaths(t *testing.T) {
 	}
 }
 
-// TestEmitPublishesAtTheKindsLevel checks Emit logs each kind at its own
-// level through the session's logger, which publishes it, and publishes
-// straight to the bus without a logger.
-func TestEmitPublishesAtTheKindsLevel(t *testing.T) {
-	kinds := []events.EventKind{events.EventInfo, events.EventWarning, events.EventError}
-	for _, withLogger := range []bool{true, false} {
-		bus := events.NewEventBus(8)
-		s := &Session{id: "demo", bus: bus}
-		if withLogger {
-			s.logger = events.NewEventLogger(slog.New(slog.NewTextHandler(io.Discard, nil)), func(e events.Event) { //nolint:sloglint // the event logger publishes only enabled records, so the base must be enabled
-				e.Scenario = "demo"
-				bus.Publish(e)
-			})
-		}
-		evs, _ := s.Events()
-		for _, kind := range kinds {
-			s.Emit(kind, "msg")
-			if e := waitEvent(t, evs, "msg"); e.Kind != kind {
-				t.Fatalf("logger %v: event = %+v, want %v", withLogger, e, kind)
-			}
+// TestEmitPublishesAtItsLevel checks Emit logs a message at the level it is given,
+// through the session's logger, which publishes it.
+func TestEmitPublishesAtItsLevel(t *testing.T) {
+	s := newTestSession(oneSignalScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{})
+	evs, _ := follow(t, s)
+	for _, level := range []slog.Level{slog.LevelInfo, slog.LevelWarn, slog.LevelError} {
+		s.Emit(level, "msg")
+		if e := waitEvent(t, evs, "msg"); e.Level != level {
+			t.Fatalf("event = %+v, want %v", e, level)
 		}
 	}
 }

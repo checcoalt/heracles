@@ -71,7 +71,8 @@ func TestDNSNodeServesItsZone(t *testing.T) {
 		consumer,
 	}
 	layout := Layout{SpecDir: t.TempDir()}
-	if err := m.Deploy(ctx, nodes, nil, nil, layout, nil); err != nil {
+	openNetwork(t, m)
+	if err := m.Deploy(ctx, nodes, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -106,12 +107,12 @@ func TestDNSNodeServesItsZone(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	if !strings.Contains(answer, recordAddr) {
-		t.Fatalf("nslookup %s = %q, want %s\ndns logs:\n%s", record, answer, recordAddr, m.lastLogs(ctx, dnsID))
+		t.Fatalf("nslookup %s = %q, want %s\ndns logs:\n%s", record, answer, recordAddr, logsOf(ctx, m, dnsID))
 	}
 	if out := lookup("github.com"); !strings.Contains(out, "NXDOMAIN") {
 		t.Errorf("nslookup github.com = %q, want NXDOMAIN from a closed zone", out)
 	}
-	if logs := m.lastLogs(ctx, dnsID); !strings.Contains(logs, "query[A] "+record) {
+	if logs := logsOf(ctx, m, dnsID); !strings.Contains(logs, "query[A] "+record) {
 		t.Errorf("dns logs = %q, want the consumer's query logged", logs)
 	}
 	_, status, err := cli.Exec(ctx, dnsID, []string{"grep", "^Uid:", "/proc/1/status"})

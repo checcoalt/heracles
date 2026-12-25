@@ -66,9 +66,6 @@ func (p Paths) customTypesOutside() error {
 
 // Orchestration holds settings for running scenarios.
 type Orchestration struct {
-	// EventBufferSize is how many events a slow subscriber of a scenario's
-	// event stream may fall behind before the oldest are dropped.
-	EventBufferSize int `toml:"event_buffer_size"`
 	// TeardownTimeout bounds the teardown of every running scenario at exit.
 	TeardownTimeout time.Duration `toml:"teardown_timeout"`
 	// EvidenceTimeout bounds the copy of a scenario's observed files out of
@@ -79,10 +76,9 @@ type Orchestration struct {
 	SourceLockWarnAfter time.Duration `toml:"source_lock_warn_after"`
 }
 
-// validate checks every buffer and budget is positive.
+// validate checks every budget is positive.
 func (o Orchestration) validate() error {
 	return cmp.Or(
-		positive("orchestration.event_buffer_size", o.EventBufferSize),
 		positive("orchestration.teardown_timeout", o.TeardownTimeout),
 		positive("orchestration.evidence_timeout", o.EvidenceTimeout),
 		positive("orchestration.source_lock_warn_after", o.SourceLockWarnAfter),
@@ -277,8 +273,9 @@ type Management struct {
 	// ImportMaxBytes caps an archive uploaded to be imported; what it unpacks to
 	// has the limits of any scenario (VCS.SubtreeMax*).
 	ImportMaxBytes int64 `toml:"import_max_bytes"`
-	// ExportChunkBytes is the size of each chunk of a streamed export.
-	ExportChunkBytes int `toml:"export_chunk_bytes"`
+	// DownloadChunkBytes is the size of each chunk of a streamed download, and of
+	// the longest line of a node's log sent whole.
+	DownloadChunkBytes int `toml:"download_chunk_bytes"`
 	// MaxFileBytes caps one scenario file written through the API.
 	MaxFileBytes int64 `toml:"max_file_bytes"`
 	// NodeCodeMaxBytes caps the file a node's signals are read from: its script,
@@ -302,7 +299,7 @@ type Management struct {
 func (m Management) validate() error {
 	return cmp.Or(
 		positive("management.import_max_bytes", m.ImportMaxBytes),
-		positive("management.export_chunk_bytes", m.ExportChunkBytes),
+		positive("management.download_chunk_bytes", m.DownloadChunkBytes),
 		positive("management.max_file_bytes", m.MaxFileBytes),
 		positive("management.node_code_max_bytes", m.NodeCodeMaxBytes),
 		positive("management.vm_image_max_bytes", m.VMImageMaxBytes),

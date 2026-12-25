@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from heracles.conditioning import Conditioning
@@ -22,9 +22,26 @@ from heracles.signals import SignalSample
 from heracles.v1 import control_pb2
 
 if TYPE_CHECKING:
-    from heracles.scenario import Scenario, Status
+    from heracles.scenario import Scenario
 
 _log = logging.getLogger(__name__)
+
+
+class Phase(StrEnum):
+    """A scenario's lifecycle stage; each member is also its word, such as ``"running"``."""
+
+    #: A deploy is under way, from its checks on.
+    STARTING = "starting"
+    RUNNING = "running"
+    PAUSING = "pausing"
+    PAUSED = "paused"
+    #: A teardown is under way, that of a startup that failed included.
+    STOPPING = "stopping"
+    #: The scenario is not deployed.
+    STOPPED = "stopped"
+    #: The scenario is not deployed, and its last run failed: its deploy did, it broke
+    #: while it ran, or its teardown left something on the host.
+    FAILED = "failed"
 
 
 @dataclass(frozen=True)
@@ -69,9 +86,9 @@ class Episode:
 
         Raises:
             ScenarioNotFoundError: When the backend lists no such scenario.
-            EpisodeFailedError: When the scenario does not reach the running phase;
-                whatever the deploy left behind is torn down first. A scenario that
-                was already running is left alone.
+            EpisodeFailedError: When the scenario does not reach the running phase,
+                with the backend's reason; it is torn down first. A scenario that was
+                already running is left alone.
         """
         request = control_pb2.DeployRequest(
             scenario_id=self._scenario.id,
@@ -81,7 +98,9 @@ class Episode:
         self._run_id = ""
         self._stopped = False
         try:
-            status, last = self._deploy(request)
+            for _ in self._conn.lifecycle_stream(self._conn.control.Deploy, request):
+                pass
+            status = self._scenario.status()
         except AlreadyRunningError as err:
             # The running scenario belongs to another deploy: leave it alone
             self._stopped = True
@@ -89,22 +108,34 @@ class Episode:
                 f"scenario {self._scenario.id!r} is already running: {err}"
             ) from err
         except HeraclesError as err:
-            self.stop()
-            raise EpisodeFailedError(f"deploy of {self._scenario.id!r} failed: {err}") from err
-        except BaseException:
-            self.stop()
+            failure = EpisodeFailedError(f"deploy of {self._scenario.id!r} failed: {err}")
+            self._stop_after(failure)
+            raise failure from err
+        except BaseException as err:
+            self._stop_after(err)
             raise
-        if status.phase != "running":
-            self.stop()
-            raise EpisodeFailedError(
-                f"scenario {self._scenario.id!r} is {status.phase or 'not running'}: {last}"
+        if status.phase != Phase.RUNNING:
+            failure = EpisodeFailedError(
+                f"scenario {self._scenario.id!r} is {status.phase} right after its deploy"
             )
+            self._stop_after(failure)
+            raise failure
         self._run_id = status.run_id
         return self
 
-    def __exit__(self, *_exc: object) -> None:
-        """Tear the scenario down, whatever happened inside the block."""
-        self.stop()
+    def __exit__(
+        self, _type: type[BaseException] | None, error: BaseException | None, _trace: object
+    ) -> None:
+        """Tear the scenario down, whatever happened inside the block.
+
+        Raises:
+            HeraclesError: As ``stop``. When the block raised, its own exception goes on
+                instead, with the teardown's failure as a note.
+        """
+        if error is None:
+            self.stop()
+        else:
+            self._stop_after(error)
 
     @property
     def run_id(self) -> str:
@@ -118,7 +149,7 @@ class Episode:
 
     def running(self) -> bool:
         """Return whether the scenario is still in the running phase."""
-        return self._scenario.status().phase == "running"
+        return self._scenario.status().phase == Phase.RUNNING
 
     def signal(self, signal_id: str) -> SignalSample:
         """Read one signal of the running scenario's twin now."""
@@ -213,6 +244,11 @@ class Episode:
         """Tear the scenario down now, closing its run; a second call does nothing.
 
         A scenario that already stopped on its own is not an error.
+
+        Raises:
+            HeraclesError: When the teardown left something on the host, such as a
+                container. The scenario's next deploy removes the containers left, and
+                nothing else.
         """
         if self._stopped:
             return
@@ -224,36 +260,9 @@ class Episode:
         except NotFoundError:
             _log.debug("scenario already stopped", extra={"scenario_id": self._scenario.id})
 
-    def _deploy(self, request: control_pb2.DeployRequest) -> tuple[Status, str]:
-        """Run the deploy stream to its end, then read the phase it left.
-
-        Returns:
-            The scenario's status, and the deploy's last event as text.
-        """
-        last = ""
-        for event in self._conn.lifecycle_stream(self._conn.control.Deploy, request):
-            last = _event_text(event)
-        return self._scenario.status(), last
-
-
-def _event_text(event: control_pb2.Event) -> str:
-    """Render an event as its message followed by its attributes as key=value.
-
-    Args:
-        event: The event to render.
-
-    Returns:
-        The message, then each attribute in order; a value that is empty or
-        holds a space, a quote, an equals sign or a non-printable character
-        is quoted.
-    """
-    parts = [event.message]
-    parts.extend(f"{attr.key}={_quote_value(attr.value)}" for attr in event.attrs)
-    return " ".join(parts)
-
-
-def _quote_value(value: str) -> str:
-    """Quote value as a JSON string when a reader could misread it bare."""
-    if value == "" or any(c in ' "=' or not c.isprintable() for c in value):
-        return json.dumps(value)
-    return value
+    def _stop_after(self, error: BaseException) -> None:
+        """Tear the scenario down because of ``error``, noting on it a failure to."""
+        try:
+            self.stop()
+        except HeraclesError as err:
+            error.add_note(f"tearing {self._scenario.id!r} down failed: {err}")

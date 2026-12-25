@@ -69,8 +69,8 @@ func TestActorReachesModelProxyOnly(t *testing.T) {
 	cfg := itestConfig(itestImage, runnerDir(t), "", "", "")
 	cfg.DNSBlackhole = netip.MustParseAddr("192.0.2.1")
 	cfg.Actor = &ActorConfig{ProxyPort: proxyPort, Credentials: &fakeCredentials{}}
-	cfg.Egress = itestBoundary(t)
-	enforced := cfg.Egress != nil
+	var enforced bool
+	cfg.Egress, enforced = itestBoundary(t)
 	m := NewManager(cli, scenarioID, cfg)
 
 	nodes := []schema.Node{{
@@ -81,7 +81,7 @@ func TestActorReachesModelProxyOnly(t *testing.T) {
 		Actor:          true,
 		ModelProviders: testProviders,
 	}}
-	if err := m.Deploy(ctx, nodes, nil, nil, Layout{SpecDir: t.TempDir()}, nil); err != nil {
+	if err := m.Deploy(ctx, nodes, nil, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {

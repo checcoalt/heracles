@@ -158,32 +158,18 @@ func TestListSummaryRevisionAndControlConflicts(t *testing.T) {
 	}
 }
 
-// TestBuildAndDeployForwardTheExpectedRevision checks the revision a client
-// means to build or run reaches the orchestrator unchanged.
-func TestBuildAndDeployForwardTheExpectedRevision(t *testing.T) {
+// TestDeployForwardsTheExpectedRevision checks the revision a client means to run
+// reaches the orchestrator unchanged.
+func TestDeployForwardsTheExpectedRevision(t *testing.T) {
 	ctrl := &fakeControl{}
 	client := newTestClient(t, ctrl)
-	drain := func(s interface {
-		Receive() bool
-		Err() error
-	}) {
-		for s.Receive() {
-		}
-	}
 	deploy, err := client.Deploy(context.Background(), connect.NewRequest(&heraclesv1.DeployRequest{ScenarioId: "demo", ExpectedRevision: "rev-d", Record: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	drain(deploy)
+	for deploy.Receive() {
+	}
 	if ctrl.gotExpected != "rev-d" || !ctrl.gotRecord {
 		t.Fatalf("Deploy forwarded %q, record %v; want rev-d, recording", ctrl.gotExpected, ctrl.gotRecord)
-	}
-	build, err := client.Build(context.Background(), connect.NewRequest(&heraclesv1.BuildRequest{ScenarioId: "demo", ExpectedRevision: "rev-b"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	drain(build)
-	if ctrl.gotExpected != "rev-b" {
-		t.Fatalf("Build forwarded %q", ctrl.gotExpected)
 	}
 }

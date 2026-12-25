@@ -24,22 +24,14 @@ var levels = map[string]slog.Level{
 
 // New builds a logger at level ("trace", "debug", "info", "warn", "error")
 // encoded as format ("json", anything else is text) on stdout, colorized when
-// color is set and NO_COLOR is not. Each extra writer (a scenario's
-// var/deploy.log) gets the same lines in plain text or JSON through its own
-// handler, so a failing destination never starves another. An unknown level
-// falls back to info and logs a warning; call-site source is recorded at debug
-// and trace only.
-func New(level, format string, color bool, extra ...io.Writer) *slog.Logger {
+// color is set and NO_COLOR is not. An unknown level falls back to info and logs a
+// warning; call-site source is recorded at debug and trace only.
+func New(level, format string, color bool) *slog.Logger {
 	lvl, known := levels[level]
 	if !known {
 		lvl = slog.LevelInfo
 	}
-	opts := handlerOptions(lvl)
-	handler := consoleHandler(format, color, opts)
-	if len(extra) > 0 {
-		handler = slog.NewMultiHandler(plainHandler(format, io.MultiWriter(extra...), opts), handler)
-	}
-	logger := slog.New(handler)
+	logger := slog.New(consoleHandler(format, color, handlerOptions(lvl)))
 	if !known {
 		logger.Warn("unrecognized logging level, defaulting to info", "level", level)
 	}

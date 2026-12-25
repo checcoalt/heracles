@@ -191,8 +191,7 @@ func firewallBlock(c *schema.NetworkDeviceConfig) []string {
 	return lines
 }
 
-// forwardAllowLine renders f as one ACCEPT rule. The flag order is
-// fixed so the frontend's script import can parse it back.
+// forwardAllowLine renders f as one ACCEPT rule.
 func forwardAllowLine(f schema.ForwardAllowRule) string {
 	parts := []string{"iptables", "-A", "FORWARD", "-i", shQuote(f.InIface), "-o", shQuote(f.OutIface)}
 	if f.Protocol != "" {

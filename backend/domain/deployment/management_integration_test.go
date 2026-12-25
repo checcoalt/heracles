@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -18,18 +19,30 @@ import (
 	"heracles/backend/schema"
 )
 
-// itestBoundary builds the production EgressRules over the real host, or
-// returns nil when the test does not run as root and cannot program it.
-func itestBoundary(t *testing.T) EgressRules {
+// itestBoundary builds the production EgressRules over the real host, or, when
+// the test does not run as root and cannot program it, rules that do nothing;
+// enforced tells the two apart.
+func itestBoundary(t *testing.T) (rules EgressRules, enforced bool) {
 	t.Helper()
 	if os.Geteuid() != 0 {
-		return nil
+		return &fakeEgressRules{}, false
 	}
-	rules, err := nftables.New(itestHome)
+	client, err := nftables.New(itestHome)
 	if err != nil {
 		t.Fatalf("nftables: %v", err)
 	}
-	return HostBoundary{Client: rules, Ports: netlink.New(1000)}
+	return HostBoundary{Client: client, Ports: netlink.New(1000)}, true
+}
+
+// openNetwork creates the scenario network m would, but one whose containers
+// reach each other, for a test that has no root to wire links with: the deploy
+// adopts it.
+func openNetwork(t *testing.T, m *Manager) {
+	t.Helper()
+	args := []string{"network", "create", "--label", docker.HomeLabel + "=" + itestHome}
+	if out, err := exec.CommandContext(t.Context(), "docker", append(args, m.networkName())...).CombinedOutput(); err != nil {
+		t.Fatalf("docker network create: %v: %s", err, out)
+	}
 }
 
 // TestManagementNetworkIsolatesNodes is a Tier-4 test for the management
@@ -40,10 +53,11 @@ func itestBoundary(t *testing.T) EgressRules {
 //   - "backend reaches every node": the host connects to the server over the
 //     management network. Needs Docker only.
 //   - "nodes do not reach each other": the client cannot connect to the server
-//     on its management address, although its egress is internet. Needs root.
+//     on its management address, although its egress is internet. Needs Docker
+//     only: the network itself lets no packet pass between its containers.
 //   - "isolation survives a restart": after Manager.Restart gives the server a
 //     new management port, the host reaches it again and the client still does
-//     not. Needs root.
+//     not, with the port isolated. Needs root.
 func TestManagementNetworkIsolatesNodes(t *testing.T) {
 	cli, err := docker.New(2 * time.Second)
 	if err != nil {
@@ -63,8 +77,8 @@ func TestManagementNetworkIsolatesNodes(t *testing.T) {
 	}()
 
 	cfg := itestConfig(itestImage, runnerDir(t), "", "", "")
-	cfg.Egress = itestBoundary(t)
-	enforced := cfg.Egress != nil
+	var enforced bool
+	cfg.Egress, enforced = itestBoundary(t)
 	m := NewManager(cli, scenarioID, cfg)
 
 	const port = 8080
@@ -79,7 +93,7 @@ func TestManagementNetworkIsolatesNodes(t *testing.T) {
 			Cmd: []string{"sleep", "300"},
 		},
 	}
-	if err := m.Deploy(ctx, nodes, nil, nil, Layout{SpecDir: t.TempDir()}, nil); err != nil {
+	if err := m.Deploy(ctx, nodes, nil, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -116,12 +130,7 @@ func TestManagementNetworkIsolatesNodes(t *testing.T) {
 
 	t.Run("backend reaches every node", hostReaches)
 
-	t.Run("nodes do not reach each other", func(t *testing.T) {
-		if !enforced {
-			t.Skip("programming the management boundary needs root")
-		}
-		clientDoesNotReach(t)
-	})
+	t.Run("nodes do not reach each other", clientDoesNotReach)
 
 	t.Run("isolation survives a restart", func(t *testing.T) {
 		if !enforced {

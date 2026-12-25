@@ -2,7 +2,6 @@ package deployment
 
 import (
 	"context"
-	"sync"
 
 	"golang.org/x/sync/errgroup"
 )
@@ -16,9 +15,9 @@ const (
 )
 
 // atOnce calls do for each index below n, at most limit together, and returns
-// the first error. After an error, or once ctx ends, no other call begins; it
-// returns when every call that began has ended.
-func atOnce(ctx context.Context, limit, n int, do func(i int) error) error {
+// the first error. After an error, or once ctx ends, no other call begins and the
+// context of the ones under way ends too; it returns when they have ended.
+func atOnce(ctx context.Context, limit, n int, do func(ctx context.Context, i int) error) error {
 	g, failed := errgroup.WithContext(ctx)
 	g.SetLimit(limit)
 	for i := range n {
@@ -26,21 +25,8 @@ func atOnce(ctx context.Context, limit, n int, do func(i int) error) error {
 			if err := failed.Err(); err != nil {
 				return err
 			}
-			return do(i)
+			return do(failed, i)
 		})
 	}
 	return g.Wait()
-}
-
-// oneAtATime returns report made safe for calls from several goroutines; nil
-// reports nothing.
-func oneAtATime(report func(string)) func(string) {
-	var mu sync.Mutex
-	return func(msg string) {
-		if report != nil {
-			mu.Lock()
-			defer mu.Unlock()
-			report(msg)
-		}
-	}
 }

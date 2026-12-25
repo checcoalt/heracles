@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/orchestration/session` runs one deployed scenario from start to teardown. It brings up the scenario's media and nodes in order, keeps the scenario running until it is stopped or a medium fails, and then tears everything down. While the scenario runs, it serves operations on single nodes (restart, rebuild, stop, logs, exec, shell, display, VM snapshots) and on the whole scenario (pause, resume, link conditioning, status and diagnostics). The package sits in the orchestration layer. The orchestrator (`orchestration`) builds one `Session` per running scenario and drives it on behalf of the API. The session calls the domain: [`domain/deployment`](../domain/deployment.md) for the containers, the media managers ([`ethernet`](../domain/medium/ethernet.md), [`wifi`](../domain/medium/wifi.md), [`hardware`](../domain/medium/hardware.md), [`canbus`](../domain/medium/canbus.md), [`signalloop`](../domain/medium/signalloop.md)) for the links, and [`qmp`](../domain/deployment/qmp.md) for VM snapshots. It records what happens into an [observer](observer.md) run and reports progress on an [event bus](events.md).
+`backend/orchestration/session` runs one deployed scenario from start to teardown. It brings up the scenario's media and nodes in order, keeps the scenario running until it is stopped or a medium fails, and then tears everything down. While the scenario runs, it serves operations on single nodes (restart, rebuild, stop, logs, exec, shell, display, VM snapshots) and on the whole scenario (pause, resume, link conditioning, status and diagnostics). The package sits in the orchestration layer. The orchestrator (`orchestration`) builds one `Session` per running scenario and drives it on behalf of the API. The session calls the domain: [`domain/deployment`](../domain/deployment.md) for the containers, the media managers ([`ethernet`](../domain/medium/ethernet.md), [`wifi`](../domain/medium/wifi.md), [`hardware`](../domain/medium/hardware.md), [`canbus`](../domain/medium/canbus.md), [`signalloop`](../domain/medium/signalloop.md)) for the links, and [`qmp`](../domain/deployment/qmp.md) for VM snapshots. It records what happens into an [observer](observer.md) run, and tells it through its logger, whose records are the scenario's [events](events.md).
 
 
 ## Data model
@@ -26,33 +26,39 @@ classDiagram
         +RestoreSnapshot(ctx, node, name)
         +ListSnapshots(ctx, node) SnapshotInfo[]
         +Status(ctx) Status
-        +Events() chan
+        +State() Phase, error
+        +LeftBehind() error
+        +Up() chan
     }
     class mediumEntry {
         +string Name
         +string LeftBehind
         +string AttachMsg
-        +any Manager
+        +wirer
     }
-    class runners {
-        -chan results
-        -int pending
-        +start(ctx, media, emit)
-        +next(ctx) error
-        +wait() error
+    class signalBus {
+        -chan ended
+        -error err
+        +failed() error
     }
     class Config {
         +Scenario
+        +Prepare(ctx) Prepared
         +Deployer
         +Linker
+        +Logger
+    }
+    class Prepared {
+        +Scenario
+        +PKIDir
         +WifiMgr
         +HardwareMgr
         +Run
-        +Logging
     }
     Session *-- mediumEntry
-    Session ..> runners : Run
+    Session ..> signalBus : Run
     Session ..> Config : New
+    Config ..> Prepared : Prepare gives
     Session --> DeploymentManager : mgr
     Session --> EthernetManager : ethernetMgr
     Session --> ObserverRun : run
@@ -61,13 +67,13 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Session` | One scenario's lifecycle, its phase, and the node operations. |
-| `Config` | Everything `New` needs: the scenario, the domain ports and managers, the observer run, the logger and the timing settings. |
-| `Phase` | `starting`, `running`, `pausing`, `paused`, `stopping`, `stopped`, `failed`. `Failure` returns the message of the transition into `failed`, the one the error event carries, and nothing in any other phase; `FailureErr` returns the error behind it. |
-| `StartupError` | The error `Run` returns when the scenario never came up, wrapping the startup failure joined with the rollback's. The orchestrator uses it to tell a failed deploy from a scenario that failed while running. |
+| `Config` | Everything `New` needs: the declared scenario, the step that prepares it, the domain ports, the logger and the timing settings. |
+| `Prepared` | What the preparation gives: the scenario with its nodes' signals, its PKI directory, the managers of its radios and of the hardware it borrows, and its observer run. |
+| `Phase` | `starting`, `running`, `pausing`, `paused`, `stopping`, `stopped`, `failed`. `State` returns the phase and, when it is `failed`, why, the text of the error event; `Phase` and `Failure` return one of the two. `LeftBehind` returns what the teardown could not undo. |
 | `ErrDockerUnreachable`, `ErrDockerRefused`, `DockerError` | The sentinels of an operation that failed because the Docker daemon could not be reached at all, and of one the daemon refused in the resource's present state, and the one helper that puts them over such an error (`deployment.DaemonUnreachable`, `deployment.DaemonRefused`), once; nil and any other error pass unchanged. The orchestrator applies it to what its public methods return. |
-| `mediumEntry` | One medium in attach and teardown order, with the name used in events and errors. Its roles (`medium.Runner`, `Attacher`, `Teardowner`) are found by type assertion. |
-| `runners` | The media that run for the scenario's whole life (the signal bus); the first one to stop ends the scenario. |
-| `Status`, `NodeMetrics`, `SignalDiagnostics`, `Summary` | Snapshots returned to the API. `Summarize` fills a `Summary` from the descriptor; its `Revision`, `GitHubRepository`, `Phase` (the `Phase` string of the scenario's session; without one `stopped`, or `failed` while the orchestrator's record of a failed deploy exists), `Failure` (why the phase is `failed`, in one line) and `UpdatedAt` (when the sources last changed, zero when unknown) are set by the orchestrator, which owns the sources and the live sessions. |
+| `mediumEntry` | One medium in attach and teardown order, with the name used in events and errors and the manager that attaches it and tears it down. |
+| `signalBus` | The signal bus while it runs: the scenario ends when it stops. |
+| `Status`, `NodeMetrics`, `SignalDiagnostics`, `Summary` | Snapshots returned to the API. `Summarize` fills a `Summary` from the descriptor; its `Revision`, `GitHubRepository`, `Phase` (that of the scenario's session; without one `stopped`, or `failed` while its last run is recorded as failed), `Failure` (why the phase is `failed`, in one line) and `UpdatedAt` (when the sources last changed, zero when unknown) are set by the orchestrator, which owns the sources and the live sessions. |
 | `NodeTypeCount` | A `Summary`'s breakdown of its nodes by library node type (with the category of the type's first node, empty for a type without one), most numerous first, ties by name. `Summarize` computes it from the resolved scenario at each listing; it is never stored. |
 
 Two locks protect the state. `mu` guards the phase and the deployment state (`mgr`, `ethernetMgr`, the exit generations) for short reads. `ops` serialises the long operations (node operations, pause, resume, link conditioning and teardown), because each of them rewires shared media state over several calls.
@@ -78,7 +84,8 @@ Two locks protect the state. `mu` guards the phase and the deployment state (`mg
 
 ```mermaid
 flowchart TD
-    A["Run(ctx)"] --> B[start the signal bus runner]
+    A["Run(ctx)"] --> P["Prepare: check the scenario, claim the host, open the run"]
+    P --> B[start the signal bus]
     B --> C[prepare wifi radios, check host hardware]
     C --> D["deploy nodes (deployment.Manager)"]
     D --> E[follow logs, watch container exits]
@@ -87,15 +94,16 @@ flowchart TD
     G --> I[wait for VM guests, provision OpenPLC]
     I --> J[set the simulated nodes' start instant]
     J --> K[phase running, supervise]
-    C -- error --> R[rollback]
+    P -- error or stop --> R[teardown]
+    C -- error --> R
     D -- error --> R
     F -- error --> R
     I -- error --> R
     J -- error --> R
-    R --> X[phase failed]
+    R --> X["phase failed, or stopped when a stop cut the startup short"]
 ```
 
-Each step emits an event, so the GUI shows the deploy's progress. The domain steps report finer progress through a `report` callback, which the session turns into info events: `deployment.Manager.Deploy` reports the network, each image and each started node, and each medium's `Attach` reports every link, uncabled interface, radio, host resource and CAN bus it wires. A failure rolls back what was brought up so far: it silences the exit watchers, stops observing, tears the media down in order, then removes the containers. The returned error joins the cause with everything the rollback could not undo. The start instant is set by the signal bus once every simulated node is ready, or once `[signal] start_timeout` expires; late nodes join the instant's grid when they become ready.
+Each step emits an event, so the interface shows the deploy's progress. The domain steps report finer progress through a `report` callback, which the session turns into `INFO` events: `deployment.Manager.Deploy` reports the network, each image it builds or pulls and each started node, and each medium's `Attach` reports every link, uncabled interface, radio, host resource and CAN bus it wires. `Up` closes when the scenario runs. The media are wired between the nodes that run: one that has exited stays without its interfaces, its exit a warning, and the scenario comes up without it. The guests of the vm nodes are awaited together. The start instant is set by the signal bus once every simulated node is ready, or once `[signal] start_timeout` expires; late nodes join the instant's grid when they become ready.
 
 ### Supervise and teardown
 
@@ -103,21 +111,24 @@ Each step emits an event, so the GUI shows the deploy's progress. The domain ste
 sequenceDiagram
     participant O as orchestrator
     participant S as Session
-    participant R as runners
+    participant R as signalBus
     participant D as deployment.Manager
     O->>S: cancel the Run ctx
-    R-->>S: or a runner stops
+    R-->>S: or the signal bus stops
+    S->>S: decide why the run ends
     S->>S: cancel the run ctx
     S->>S: phase stopping, under ops
     S->>S: stop captures and sampler
     S->>D: copy observed files out
     S->>S: tear media down
     S->>D: remove containers
-    S->>R: wait for every runner
+    S->>R: wait for the signal bus
     S->>S: phase stopped or failed
 ```
 
-`Run` returns when the orchestrator cancels its context or when a runner stops. The run context is cancelled first, so a node operation in flight gives up the `ops` lock that the teardown waits for. Before the containers are removed, the observed files (seed files and, for an `actor` node, its workspace) are copied out within `[orchestration] evidence_timeout`. The session ends `stopped`; it ends `failed` when a runner stopped or any teardown step failed, and `Run` then returns every error joined.
+A run ends when the orchestrator cancels its context, when the signal bus stops or when the startup fails. Why it ended is decided once, as the end begins, by what ended it: a stop asked for while a failed scenario is being torn down, or as a failure of its own ends it, changes neither its failure nor its run's close reason, and a stop that cuts the startup short is a stop, not a failure. `Run` returns the cause its context was cancelled with, nil for a scenario that broke by itself. The run context is cancelled first, so a node operation in flight gives up the `ops` lock that the teardown waits for.
+
+The teardown is the same for a startup that failed, one that was stopped and a scenario that ran. It undoes what was brought up, tries every step and joins the errors; when the scenario had come up, the observed files (seed files and, for an `actor` node, its workspace) are first copied out within `[orchestration] evidence_timeout`. What it could not undo is `LeftBehind`. The session ends `stopped`, or `failed` when it broke or left something behind.
 
 ### Node operations
 
@@ -185,20 +196,20 @@ flowchart LR
     - [`[orchestration]`](../../../config-reference.md#orchestration) `evidence_timeout`;
     - [`[paths]`](../../../config-reference.md#paths) `vm_dir`.
 - **Host resources.** Under the scenario's directory, the session creates `var/bus/signal/` (the signal bus socket) and `var/specs/` (the compiled node specs). Containers, namespaces, links, radios, CAN interfaces and lent ports are created through the domain managers; the session never calls an adapter directly.
-- **Logging.** The session logger, which the orchestrator wraps so that each record is also published as an event, travels in the context of every operation. Progress and problems go out as events through `Emit`.
+- **Logging.** The session's logger, whose records from `INFO` up are the scenario's events, travels in the context of every operation. `Emit` logs progress and problems on it.
 
 ## Invariants and errors
 
 - Long operations never interleave: node operations, pause, resume, link conditioning and teardown hold `ops` for their whole duration.
-- Media are attached in the order wifi, links, hardware, CAN, and torn down in reverse. A teardown or rollback tries every medium and joins all their errors, each named by its medium.
-- A startup failure always rolls back, and its error joins the cause with what the rollback left behind. The phase then becomes `failed`, and `Run` returns the error as a `StartupError`. A failure after the scenario came up (a medium that stops, a teardown, a pause or a resume) also ends in `failed` and is kept for `Failure`, but is not a `StartupError`.
-- A failure the session ends in `failed` with (startup, teardown, pause, resume) is marked by `DockerError` before its message is built, so when the Docker daemon could not be reached the error event and `Failure` start with "the docker daemon cannot be reached" and `FailureErr` is `ErrDockerUnreachable`. A rebuilt node's error event is marked the same way.
+- Media are attached and torn down in the order wifi, links, hardware, CAN. A teardown tries every medium and joins all their errors, each named by its medium.
+- A startup that fails or is stopped is always torn down, and a failure's text is the cause, followed by what the teardown left behind.
+- A failure is marked by `DockerError` before its message is built, so when the Docker daemon could not be reached the error event and `Failure` start with "the docker daemon cannot be reached" and `Failure` is `ErrDockerUnreachable`. A rebuilt node's error event is marked the same way.
 - An exit the session caused (stop, restart, rebuild, teardown) is never reported as a node exit. A pause causes none.
-- The event bus closes when `Run` returns; the deploy log closes after the media recordings are written.
+- `Status` returns an error when Docker cannot tell the containers' states: a node is `gone` only when Docker says it has no container.
 - Operations return `ErrNotRunning`, `ErrNotPaused`, `ErrNodeNotFound`, `ErrHardwareNode`, `ErrNotAVMNode`, `ErrVMNotReady` (a vm monitor that stayed down past 30 s, for the snapshot calls), `ErrVMMonitorBusy` (a monitor held by another client), `ErrSignalNotFound`, `ErrLinkNotFound`, `ErrLinkNotWired` (a link whose cable is out because one of its nodes is down) or `ErrInvalidConditioning`, wrapped with the scenario and the node, for the API to map.
 - A problem in the observer (a capture, a log, a copied file) is a warning and a note in the run, never a scenario failure.
 
 ## Tests
 
-- T1 and T2 next to the sources, against fakes of the deployer, the linker, the CAN medium and a QMP guest (`test_fakes_test.go`): the startup, rollback and teardown (`session_*_test.go`), node operations (`node_ops_test.go`, and `node_lifecycle_test.go` for interfaces and buses with a neighbour down, a client that leaves, and an OpenPLC rebuild), access and snapshots (`access_test.go`), diagnostics (`diagnostics_test.go`) and observation into a real observer run (`observe_test.go`).
+- T1 and T2 next to the sources, against fakes of the deployer, the linker, the CAN medium and a QMP guest (`test_fakes_test.go`): the startup and the teardown (`session_*_test.go`), node operations (`node_ops_test.go`, and `node_lifecycle_test.go` for interfaces and buses with a neighbour down, a client that leaves, and an OpenPLC rebuild), access and snapshots (`access_test.go`), diagnostics (`diagnostics_test.go`) and observation into a real observer run (`observe_test.go`).
 - T3 lives in the `*_integration_test.go` files (`//go:build integration`): they deploy real scenarios on Docker and need a privileged host.
