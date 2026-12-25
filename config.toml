@@ -133,9 +133,9 @@ subtree_max_path_bytes = 1024
 branch_name_max_bytes = 200
 diff_max_bytes = 262144
 diff_max_file_bytes = 1048576
+diff_timeout = "2s"
 operation_timeout = "120s"
 preparation_ttl = "15m"
-preparation_max = 8
 commit_message_max_bytes = 65536
 history_page_size = 50
 

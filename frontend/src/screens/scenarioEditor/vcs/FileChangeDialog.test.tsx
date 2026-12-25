@@ -28,9 +28,12 @@ describe('FileChangeDialog', () => {
     expect(screen.getByText('Modified, +1 -1')).toBeTruthy();
   });
 
-  it('says why there is no text, and when the file is as committed', async () => {
-    open(() => Promise.resolve({ path: 'files/plc/plant.py', kind: 'modified', summary: '3 bytes' }));
-    expect(await screen.findByText(/No text to compare/)).toBeTruthy();
+  it.each([
+    ['binary', /the file is binary/],
+    ['too-large', /Too large to show/],
+  ] as const)('says why a %s change has no text', async (noPatch, text) => {
+    open(() => Promise.resolve({ path: 'files/plc/plant.py', kind: 'modified', summary: '+3 B', noPatch }));
+    expect(await screen.findByText(text)).toBeTruthy();
   });
 
   it('says a file with no change is as committed', async () => {

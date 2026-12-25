@@ -22,22 +22,19 @@ const branchRefPrefix = "refs/heads/"
 type RefMove struct {
 	// Branch is the local branch's short name.
 	Branch string `json:"branch"`
-	// From is the commit the branch must still point at; empty creates it.
+	// From is the commit the branch must still point at.
 	From string `json:"from"`
 	// To is the commit the branch moves to.
 	To string `json:"to"`
 }
 
 // Relation describes how two commits' histories differ: the commits only
-// one of them reaches, each count capped, and a merge base.
+// one of them reaches, and a merge base.
 type Relation struct {
 	// AOnly and BOnly count the commits reachable from A but not from B,
-	// and from B but not from A, up to the cap passed to Relation.
+	// and from B but not from A.
 	AOnly int
 	BOnly int
-	// AOnlyCapped and BOnlyCapped report that a count stopped at the cap.
-	AOnlyCapped bool
-	BOnlyCapped bool
 	// MergeBase is one best common ancestor, or "" when the histories share
 	// no commit.
 	MergeBase string
@@ -171,17 +168,10 @@ func (s *Store) Tips() ([]string, error) {
 
 // ApplyRefMoves moves local branches as moves say, each one a
 // compare-and-set that is idempotent: a branch already at To is accepted, a
-// branch at From is moved (a missing one created, for an empty From),
-// anything else is ErrRefChanged and stops.
+// branch at From is moved, anything else is ErrRefChanged and stops.
 func (s *Store) ApplyRefMoves(moves []RefMove) error {
 	for _, m := range moves {
 		current, err := s.Branch(m.Branch)
-		if m.From == "" && errors.Is(err, ErrRefNotFound) {
-			if err := s.CreateBranch(m.Branch, m.To); err != nil {
-				return err
-			}
-			continue
-		}
 		if err != nil {
 			return err
 		}
@@ -201,9 +191,9 @@ func (s *Store) ApplyRefMoves(moves []RefMove) error {
 }
 
 // Relation compares the histories of commits a and b over the whole commit
-// graph -- never a subtree -- and counts, up to limit each, the commits only
-// one of them reaches, with a merge base.
-func (s *Store) Relation(a, b string, limit int) (Relation, error) {
+// graph -- never a subtree -- and counts the commits only one of them
+// reaches, with a merge base.
+func (s *Store) Relation(a, b string) (Relation, error) {
 	ca, err := s.commitObject(a)
 	if err != nil {
 		return Relation{}, err
@@ -220,9 +210,7 @@ func (s *Store) Relation(a, b string, limit int) (Relation, error) {
 	if err != nil {
 		return Relation{}, err
 	}
-	out := Relation{}
-	out.AOnly, out.AOnlyCapped = countMissing(ancA, ancB, limit)
-	out.BOnly, out.BOnlyCapped = countMissing(ancB, ancA, limit)
+	out := Relation{AOnly: countMissing(ancA, ancB), BOnly: countMissing(ancB, ancA)}
 	bases, err := ca.MergeBase(cb)
 	if err != nil {
 		return Relation{}, fmt.Errorf("merge base of %s and %s: %w", a, b, err)
@@ -235,43 +223,59 @@ func (s *Store) Relation(a, b string, limit int) (Relation, error) {
 	return out, nil
 }
 
-// Unpublished counts, up to limit, the commits reachable from head that no
-// commit of published reaches -- the local work no known remote copy holds
-// -- and reports whether the count stopped at the limit. An empty published
-// counts head's whole history.
-func (s *Store) Unpublished(head string, published []string, limit int) (int, bool, error) {
-	c, err := s.commitObject(head)
+// Unpublished counts, for each of heads, the commits it reaches that no commit
+// of published does: the local work no known remote copy holds. An empty
+// published counts whole histories.
+func (s *Store) Unpublished(heads, published []string) ([]int, error) {
+	known, err := s.reached(published)
 	if err != nil {
-		return 0, false, err
+		return nil, err
 	}
-	mine, err := ancestors(c)
-	if err != nil {
-		return 0, false, err
-	}
-	// Walk the published histories once: a walk stops where an earlier one went
-	known := map[plumbing.Hash]bool{}
-	for _, p := range published {
-		pc, err := s.commitObject(p)
+	counts := make([]int, len(heads))
+	for i, head := range heads {
+		c, err := s.commitObject(head)
 		if err != nil {
-			return 0, false, err
+			return nil, err
 		}
-		iter := object.NewCommitPreorderIter(pc, known, nil)
+		// Stops at the published commits
+		iter := object.NewCommitPreorderIter(c, known, nil)
+		err = iter.ForEach(func(*object.Commit) error {
+			counts[i]++
+			return nil
+		})
+		iter.Close()
+		if err != nil {
+			return nil, walkError(head, err)
+		}
+	}
+	s.trace("counted unpublished commits", "heads", len(heads), "published", len(published), "counts", counts)
+	return counts, nil
+}
+
+// reached returns every commit reachable from those of tips, them included. A
+// walk stops where an earlier one went.
+func (s *Store) reached(tips []string) (map[plumbing.Hash]bool, error) {
+	known := map[plumbing.Hash]bool{}
+	for _, tip := range tips {
+		c, err := s.commitObject(tip)
+		if err != nil {
+			return nil, err
+		}
+		iter := object.NewCommitPreorderIter(c, known, nil)
 		err = iter.ForEach(func(cm *object.Commit) error {
 			known[cm.Hash] = true
 			return nil
 		})
 		iter.Close()
 		if err != nil {
-			return 0, false, walkError(p, err)
+			return nil, walkError(tip, err)
 		}
 	}
-	n, capped := countMissing(mine, known, limit)
-	s.trace("counted unpublished commits", "head", head, "published", len(published), "count", n, "capped", capped)
-	return n, capped, nil
+	return known, nil
 }
 
-// Unique lists, newest first in go-git's pre-order walk, up to limit commits
-// reachable from from and not from exclude ("" excludes nothing), and
+// Unique lists, each commit before its parents, up to limit commits reachable
+// from from and not from exclude ("" excludes nothing), and
 // reports whether more remain.
 func (s *Store) Unique(from, exclude string, limit int) ([]CommitInfo, bool, error) {
 	cf, err := s.commitObject(from)
@@ -331,20 +335,15 @@ func walkError(from string, err error) error {
 	return fmt.Errorf("walk history of %s: %w", from, err)
 }
 
-// countMissing counts the members of from absent from other, stopping at
-// limit.
-func countMissing(from, other map[plumbing.Hash]bool, limit int) (int, bool) {
+// countMissing counts the members of from absent from other.
+func countMissing(from, other map[plumbing.Hash]bool) int {
 	n := 0
 	for h := range from {
-		if other[h] {
-			continue
+		if !other[h] {
+			n++
 		}
-		if n == limit {
-			return n, true
-		}
-		n++
 	}
-	return n, false
+	return n
 }
 
 // remoteRefName validates a remote-tracking reference name relative to

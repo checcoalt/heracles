@@ -13,7 +13,7 @@ steps; the history in its own tab.
 
 - **Where it stands:** a Menu button with the current branch in the code font, then "from main" for
   a work branch. The menu lists the base and work branches with where they live ("base, on GitHub",
-  "2 commits only here"), a tick on the current one, and "New branch from tune-valve". Under it the
+  "on GitHub", "only here", and for the current one "2 commits only here"), a tick on the current one, and "New branch from tune-valve". Under it the
   repository in the code font (only with GitHub), the sync line in words after a dot in its tone
   ("4 changes not in a commit", "1 commit only on this machine", "GitHub has 2 newer commits", "Up
   to date with GitHub"; a problem with GitHub comes first), with Check GitHub beside it, and
@@ -24,14 +24,15 @@ steps; the history in its own tab.
   2. **Publish to GitHub:** Connect GitHub account when signed out; Try again when GitHub is not
      reachable; the warning Banner when both sides changed (Heracles does not merge); Pull N
      commits when GitHub is ahead; the commits to send and Review and push when this branch is
-     ahead; done when up to date. Waiting while changes are not committed; skipped with no GitHub
+     ahead (no list when GitHub has them on another branch); done when up to date. Waiting while changes are not committed; skipped with no GitHub
      repository.
   3. **Propose to main:** Open a pull request once the work branch is published and ahead of main.
      On main itself: "start a branch to propose changes to it" with New branch. Skipped with no
      GitHub repository.
-- **History** tab, with the commit count: a dot (filled in the accent color for a commit only
+- **History** tab, with the commit count when all of them are listed: a dot (filled in the accent color for a commit only
   here), the message, the short hash, the author, the relative time, and a Tag "Only here" (accent)
-  or "On GitHub" (muted).
+  or "On GitHub" (muted): whether a branch on GitHub has the commit.
+- **Unlink from the repository:** a ghost button at the end.
 
 ## Behavior
 
@@ -43,14 +44,24 @@ steps; the history in its own tab.
   Git refuses, two dots, a leading or trailing dot, dash or slash, an existing branch).
 - **Not linked:** the EmptyState "Not under version control" with Link to GitHub (primary; signs in
   first, then links) and Link to a local repository (works offline).
+- **Unlink** (`UnlinkDialog`) asks once: what the scenario keeps, that the linked scenario goes to
+  the trash, and which commits exist only here ("tune-valve: 2 commits", in a warning Banner) or
+  that none does. It is refused, with the reason in place of the button, while a push or a pull
+  request is being sent. It works while the scenario is deployed.
+- **Git storage damaged** (its repository or its binding is missing or cannot be read): the
+  failed-load banner with the reason and Retry, and Unlink under it.
 - **Push** opens the push preview: the destination and every commit it will send, newest first,
   with Cancel and Push N commits.
 - **Commit review** (`CommitReviewDialog`, large): "Commit 4 changes to tune-valve", "Recorded
   locally; Push sends them to GitHub later.", the prepared changes on the left, the unified diff of
   the selected one on the right (`DiffView`: colored added and removed lines, old and new line
-  numbers), the message (required, checked on blur and on Commit; the panel's message carries over
+  numbers) or why there is none ("Too large to show. The commit records the whole file.", "No text
+  to compare: the file is binary."), the author, the message (required, checked on blur and on Commit; the panel's message carries over
   and Cancel gives the edited one back), Cancel and Commit N changes. It commits exactly the
-  prepared changes, by their preparation id. When the scenario changed since, `onCommit` answers
+  prepared changes, by their preparation id: a file edited since stays a change to commit. Your name
+  and Your email are asked, before the message, only while the settings `vcs.author_name` and
+  `vcs.author_email` lack one; Commit saves them there first, for every later commit. When the
+  branch moved or another review replaced this one, `onCommit` answers
   `stale`: "The scenario changed since you reviewed it." with Review again, which prepares anew;
   Commit says "Review the changes again first." until then.
 - **Loading and errors:** a status at once, the skeleton after one second; an error Banner with
@@ -59,11 +70,12 @@ steps; the history in its own tab.
 ## Data
 
 `VcsStatus` mirrors `VersionControlStatus`: the binding (base and work branch), the changes
-(`Change` with kind, old path and patch), the history, and `RemoteStatus` (freshness,
+(`Change` with kind, patch, and why there is none), the branches, the history, and `RemoteStatus` (freshness,
 `RelationKind` with the counts on each side). The callbacks map to the RPCs: `onSwitchBranch` to
 `SwitchBranch`, `onCreateBranch` to `CreateBranch`, `onFetch` to `FetchRemote`, `onPull` to `Pull`,
 `onPush` to `Push` after `PreviewPush`, `pullRequests` to `PreviewGitHubPullRequest` and
 `CreateGitHubPullRequest`, `onPrepareCommit` and `onCommit` to `PrepareCommit` and `Commit`, the
-link dialogs to `LinkRemoteScenario` and `LinkScenario` (with `browse` finding the repository).
+link dialogs to `LinkRemoteScenario` and `LinkScenario` (with `browse` finding the repository),
+`onInspectUnlink` and `onUnlink` to `InspectRemoval` and `UnlinkScenario`.
 `useVcs` wires them to the backend through `scenarioVcsApi` (`src/api/vcs.ts`); `useLocalVcs`
 keeps them in browser state for the stories and tests.

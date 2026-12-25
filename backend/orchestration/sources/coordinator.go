@@ -160,6 +160,32 @@ func (c *Coordinator) read(ctx context.Context, id, expected string, fn func(sto
 	return before.Revision(c.epoch), nil
 }
 
+// Hold runs fn, which reads or writes only what the scenario keeps beside its
+// sources, under scenario id's lock. A source changed meanwhile outside
+// Heracles does not concern fn, whose own outcome is the one returned.
+func (c *Coordinator) Hold(ctx context.Context, id string, fn func() error) error {
+	return c.hold(ctx, id, "", fn)
+}
+
+// HoldAt is Hold for a write its user confirmed at the revision expected
+// (ErrRevisionRequired, ErrStaleRevision).
+func (c *Coordinator) HoldAt(ctx context.Context, id, expected string, fn func() error) error {
+	if expected == "" {
+		return ErrRevisionRequired
+	}
+	return c.hold(ctx, id, expected, fn)
+}
+
+// hold implements Hold and HoldAt; an empty expected accepts any revision.
+func (c *Coordinator) hold(ctx context.Context, id, expected string, fn func() error) error {
+	st, _, release, err := c.begin(ctx, id, "hold", expected)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return c.run(ctx, id, st, fn)
+}
+
 // Mutate runs fn, a write to scenario id's sources, only if expected is the
 // scenario's current revision, and returns the revision fn produced. The
 // check and the write share one critical section, so two writers holding the
@@ -418,21 +444,22 @@ func (c *Coordinator) recoverOnAccess(ctx context.Context, id string, st *state)
 }
 
 // run executes fn, an operation's body, under scenario id's lock. When fn
-// reports storage.ErrRecoveryNeeded its journals are replayed at once, still
-// under the lock (never the first-access sweep: a snapshot may be in use).
-// A failed replay is joined to fn's error and leaves the scenario pending.
+// reports storage.ErrHalfApplied its journals are replayed at once, still
+// under the lock (never the first-access sweep: a snapshot may be in use), and
+// for a caller that went away too, which completes what fn did. A failed replay
+// is ErrRecoveryNeeded and leaves the scenario pending.
 func (c *Coordinator) run(ctx context.Context, id string, st *state, fn func() error) error {
 	err := fn()
-	if !errors.Is(err, storage.ErrRecoveryNeeded) {
+	if !errors.Is(err, storage.ErrHalfApplied) {
 		return err
 	}
 	st.pending = true
-	if rerr := c.repo.RecoverTransactions(ctx, id, c.stores); rerr != nil {
-		return errors.Join(err, fmt.Errorf("recovery failed: %w", rerr))
+	if rerr := c.repo.RecoverTransactions(context.WithoutCancel(ctx), id, c.stores); rerr != nil {
+		return fmt.Errorf("%w: %w", storage.ErrRecoveryNeeded, errors.Join(err, rerr))
 	}
 	st.pending = false
 	logging.FromContext(ctx, c.logger).Warn("half-applied source transaction replayed", "scenario_id", id, "err", err)
-	return err
+	return nil
 }
 
 // unchanged observes scenario id again and fails with ErrSourceUnstable,
@@ -448,8 +475,9 @@ func (c *Coordinator) unchanged(ctx context.Context, id string, st *state, befor
 	return nil
 }
 
-// forget drops what st caches about the scenario's identity, and marks it unobserved, after the scenario was removed or re-created. The
-// caller holds the lock.
+// forget drops what st caches about the scenario's identity, and marks it
+// unobserved, after the scenario was removed or re-created. The caller holds
+// the lock.
 func (st *state) forget() {
 	st.observed = false
 	st.instance = ""

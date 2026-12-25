@@ -3,7 +3,7 @@ import { LoadFailedNotice } from '../../../features/loading/LoadFailed';
 import { useResource } from '../../../hooks/useResource';
 import { useSlow } from '../../../hooks/useSlow';
 import type { VcsChange } from './types';
-import { CHANGE_KIND } from './vcsText';
+import { CHANGE_KIND, noPatchText } from './vcsText';
 
 export interface FileChangeDialogProps {
   /** The file, as the Files panel names it. */
@@ -44,15 +44,7 @@ export function FileChangeDialog({ path, load, onClose }: FileChangeDialogProps)
       )}
       {read.status === 'ready' &&
         (change ? (
-          <DiffView
-            diff={change.patch ?? ''}
-            label={`Changes to ${path}`}
-            emptyText={
-              change.kind === 'deleted'
-                ? 'Deleted.'
-                : 'No text to compare: the file is binary or larger than the diff limit.'
-            }
-          />
+          <DiffView diff={change.patch ?? ''} label={`Changes to ${path}`} emptyText={noPatchText(change)} />
         ) : (
           <p>No change: the file is as the last commit records it.</p>
         ))}

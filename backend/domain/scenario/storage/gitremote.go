@@ -72,9 +72,6 @@ func (r *Repository) WriteRemoteState(ctx context.Context, id, instance string, 
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(gitDir); err != nil {
-		return fmt.Errorf("scenario %q: %w", id, ErrNotLinked)
-	}
 	return writeRemoteStateTo(gitDir, instance, remote, st)
 }
 

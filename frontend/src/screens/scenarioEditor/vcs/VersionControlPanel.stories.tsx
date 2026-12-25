@@ -10,8 +10,10 @@ import {
   NOT_LINKED,
   ON_BASE,
   READY_TO_PUSH,
-  UP_TO_DATE,
+  STORAGE_DAMAGED,
+  SAMPLE_AUTHOR,
   SAMPLE_PULL_REQUESTS,
+  UP_TO_DATE,
 } from './sampleVcs';
 import { sampleRepositoryBrowse } from '../../../features/scenarios/sampleScenarios';
 import type { VcsStatus } from './types';
@@ -63,10 +65,13 @@ const meta = {
       id: 'prep-1',
       branch: AHEAD_WITH_CHANGES.branch,
       changes: AHEAD_WITH_CHANGES.changes,
+      author: SAMPLE_AUTHOR,
     }),
     onCommit: () => 'committed',
     onLinkGitHub: noop,
     onLinkLocal: noop,
+    onInspectUnlink: () => Promise.resolve({ revision: 'r1', onlyHere: [] }),
+    onUnlink: noop,
   },
 } satisfies Meta<typeof VersionControlPanel>;
 
@@ -109,6 +114,19 @@ export const SignedOut: Story = {
 /** No repository yet: link to GitHub (sign-in first) or to a local repository. */
 export const NotLinked: Story = { render: () => <Live status={NOT_LINKED} /> };
 
+/** The Git storage on this machine cannot be read: Retry, or unlink the scenario. */
+export const StorageDamaged: Story = { render: () => <Live status={STORAGE_DAMAGED} /> };
+
+/** Unlink: what stays, where the history goes, and the commits that exist only here. */
+export const Unlink: Story = {
+  render: () => <Live status={AHEAD_WITH_CHANGES} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: 'Unlink from the repository' }),
+    );
+  },
+};
+
 /** The branch menu: base and work branches with where they live, and New branch. */
 export const BranchMenuOpen: Story = {
   render: () => <Live status={AHEAD_WITH_CHANGES} />,
@@ -125,7 +143,26 @@ export const CommitReview: Story = {
   },
 };
 
-/** The scenario changed since the review: nothing is committed, Review again prepares it anew. */
+/** No author in the settings yet: the review asks for it before the message. */
+export const CommitAsksAuthor: Story = {
+  render: () => (
+    <Live
+      status={AHEAD_WITH_CHANGES}
+      initial={{ message: 'Tune the inlet valve model' }}
+      onPrepareCommit={() => ({
+        id: 'prep-1',
+        branch: AHEAD_WITH_CHANGES.branch,
+        changes: AHEAD_WITH_CHANGES.changes,
+        author: { name: '', email: '' },
+      })}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Review and commit' }));
+  },
+};
+
+/** The branch changed since the review: nothing is committed, Review again prepares it anew. */
 export const CommitStale: Story = {
   render: () => (
     <Live status={AHEAD_WITH_CHANGES} stale initial={{ message: 'Tune the inlet valve model' }} />

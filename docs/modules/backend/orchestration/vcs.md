@@ -11,29 +11,40 @@ classDiagram
     class Service {
         -cfg AppConfig
         -logger Logger
-        -running RunningChecker
+        -runtime Runtime
         -sources Coordinator
         -opener Opener
         -repos Repositories
         -preparations map of id to preparation
         -caches map of id to BlobCache
+        -histories map of id to cachedHistory
         -relations map of key to cachedRelation
-        -publishing map of id to publishOp
+        -publishing map of id to bool
         +Status(ctx, id) Status
-        +DiffFile(ctx, id, path) FileDiff
+        +DiffFile(ctx, id, path) Change
         +PrepareCommit(ctx, id, rev, binding, includeSecrets) Preparation
-        +Commit(ctx, id, prepID, message, author) CommitResult
-        +SwitchBranch(ctx, id, rev, binding, name) BranchResult
+        +Commit(ctx, id, prepID, message) CommitInfo
+        +CreateBranch(ctx, id, binding, name) Binding
+        +SwitchBranch(ctx, id, rev, binding, name) BindingResult
         +Push(ctx, auth, id, req) PushResult
         +InspectRemoval(ctx, id) RemovalReport
         +GuardRemoval(ctx, id, token)
+        +UnlinkScenario(ctx, id, rev)
         +SnapshotProvenance(ctx, id, snap) Provenance
     }
     class preparation {
-        -summary Preparation
-        -ready bool
-        -files FileSpec[]
-        -committed CommitResult
+        -id string
+        -binding string
+        -branch string
+        -parent string
+        -tree string
+        -expires Time
+        -committed CommitInfo
+    }
+    class recorded {
+        -files WorkingFile[]
+        -descriptor bytes
+        -committed TreeEntry[]
     }
     class Binding {
         +Instance string
@@ -57,22 +68,23 @@ classDiagram
         +Replicate(ctx, src, dest, branches, limits)
         +Remote(url, token) Remote
     }
-    Service o-- "0..*" preparation
+    Service o-- "0..1 per scenario" preparation
     Service ..> Binding : reads and writes through storage
+    Service ..> recorded : what a commit records
     Service ..> Opener
     Service ..> RemoteAuthorization : remote operations
 ```
 
 | Type | Role |
 | :--- | :--- |
-| `Service` | The only implementation of `VersionControl`. Holds in memory the commit preparations, a blob cache per scenario, the latest history comparison of each kind per scenario, and which scenarios have a push, a pull request creation or a verification on the wire. |
+| `Service` | The only implementation of `VersionControl`. Holds in memory, per scenario, the commit preparation, a blob cache, the last history read and the latest history comparison of each kind, and which scenarios have a push, or a pull request creation on the wire. |
 | `Binding` | `storage.Binding`: where a linked scenario lives in its repository (`Path`, `"."` for the root), its base branch, its selected work branch (none means the base), its GitHub identity, and a `State` token that changes on every write. |
-| `preparation` | A prepared commit: the `Preparation` shown to the client, the files it stands for, and the commit recorded once the branch moved. It lives in memory only, so none survives a restart. |
-| `Status`, `RemoteStatus` | The state at one revision: heads, changes of the sources against the selected head, and what was last fetched from GitHub with its freshness. No network is involved. |
-| `FileDiff` | One source file's change against the selected head at one revision, with its unified diff when textual, or none when the file is as committed. It compares the file as a commit would record it (sealed, for the descriptor) and writes nothing, not even an object. |
-| `RemovalReport` | What a delete or unlink would lose, with a token of that exact state. |
+| `recorded` | The versioned files as a commit records them, beside the ones the head holds. `recordedFiles` is the one place that says it, for the status, `DiffFile`, `PrepareCommit`, the clean check of a switch or a pull, a deploy's provenance and the comparison of a link. |
+| `preparation` | A prepared commit: the branch, its head, the files to record, and the commit once the branch moved. A scenario has one, which a new one replaces. It lives in memory only, so none survives a restart. |
+| `Status`, `RemoteStatus` | The state at one revision: heads, changes of the sources against the selected head, the branches, the selected one's newest commits, and what was last fetched from GitHub with its freshness. No network is involved. |
+| `RemovalReport` | What a delete would lose and an unlink would leave without another copy, with a token of that exact state for a delete. |
 | `RemoteAuthorization` | One browser session's GitHub authorization (`githubauth.Grant`): its context ends with the authorization, and a 401 gets one forced refresh. |
-| `RunningChecker` | The narrow view of the runtime registry that removals and source replacements need. |
+| `Runtime` | The narrow view of the orchestrator: whether a scenario is deployed, for source replacements, and the commit author as last saved in the configuration. |
 
 ## Data flows
 
@@ -93,7 +105,11 @@ flowchart TD
     G -- refused --> X
 ```
 
-The long work, replication or download, runs before the scenario lock, in a staging that recovery removes if the process stops. Import and link build the history the same way, from a `historySource`: `localHistory` replicates a local repository, `remoteHistory` fetches from GitHub. An import stages `src/` from the head it returned, so sources and history come from one commit. A link to a path the branch already holds requires byte-identical sources (`ErrLinkAmbiguous`), and changes none. An import into an existing id needs an `ImportReplacement` with the reviewed revision and removal token; the previous instance passes `GuardRemoval` and moves to the trash first.
+The long work, replication or download, runs before the scenario lock, in a staging that recovery removes if the process stops. Import and link build the history the same way, from a `historySource`: `localHistory` replicates a local repository, `remoteHistory` fetches from GitHub. An import stages `src/` from the head it returned, so sources and history come from one commit. The head becomes the tracking reference `base/<branch>`, for a local repository too, so the commits made since are the ones no other copy has. A link to a path the branch already holds requires the scenario as a commit records it (`ErrLinkAmbiguous`); a path where a file lies is refused (`ErrInvalidScenarioPath`). Both take the clear secrets of the descriptor out into the store, the only change a link makes to the sources, and a link is allowed while the scenario is deployed: a deploy runs from its own snapshot. An import into an existing id needs an `ImportReplacement` with the reviewed revision and removal token; the previous instance passes `GuardRemoval` and moves to the trash first.
+
+### What a commit records
+
+A commit records the versioned files, those the repository's `.gitignore` files admit and those already committed, byte for byte, but for `scenario.yaml`. A commit without secrets holds it sealed, a placeholder for every authored secret, even one the working copy still holds in clear; a commit with secrets holds it with the values the scenario stores. Whoever asks what is left to commit gets the form the branch holds: the descriptor is clean when the committed one equals its sealed or its revealed form (`storage.RecordedDescriptor`), and a password changed after a commit with secrets is a change. `PrepareCommit` records the form it is asked for: without secrets over a branch that holds them, it takes them out of the next commit, not out of the history. A descriptor that does not decode counts as the file it is, so it hides no other change.
 
 ### Prepare and commit
 
@@ -104,25 +120,27 @@ sequenceDiagram
     participant L as sources lock
     participant G as Store
     C->>V: PrepareCommit(id, revision, binding, includeSecrets)
-    V->>V: reserve a slot, at most vcs.preparation_max
     V->>L: ReadAt the client's revision
-    L->>V: list the versioned sources
-    V->>G: write blobs, descriptor as published, replace the subtree, diff
-    V-->>C: Preparation with id, tree and bounded diff
-    C->>V: Commit(id, prepID, message, author)
-    V->>L: ReadAt the preparation's revision
-    L->>V: binding, head and every file's bytes unchanged
-    V->>G: write the commit, note its id, move the branch
-    V-->>C: CommitResult
+    L->>V: recorded files, compared with the head's
+    V->>G: write the missing blobs, scenario.yaml apart
+    V->>G: without the lock, render each change's patch
+    V-->>C: Preparation with id, branch and changes
+    C->>V: Commit(id, prepID, message)
+    V->>L: Hold
+    L->>V: preparation current, binding unchanged
+    V->>G: write scenario.yaml, the tree and the commit, move the branch from the prepared head
+    V-->>C: CommitInfo
 ```
 
-The commit records exactly the bytes the client confirmed: the sources are re-hashed and compared with the files of the preparation. The descriptor is recorded as `storage.PublishedFiles` gives them: with the placeholder for every authored secret, even one the working copy still holds in clear, or, when the preparation asks for them, with the values the scenario stores. A commit with the values leaves the working copy, which holds placeholders, showing the descriptor as changed. The commit is recorded on the preparation the moment the branch moves, so a retry after a lost answer returns it rather than writing a second one. When the store reports an error although it moved the branch, the retry is refused with `ErrHeadChanged`, and the commit is in the history. A precondition that fails drops the preparation; the client prepares again.
+The commit records the files the client reviewed, whatever happens to `src/` meanwhile: a later edit is an uncommitted change. `PrepareCommit` keeps in memory a `scenario.yaml` whose recorded bytes are not those of the file, and `Commit` writes it: a review with secrets that is given up leaves none of them in the Git area, and a commit without secrets writes none there. The patches are rendered from those bytes and the stored objects, within `vcs.diff_max_bytes`, `vcs.diff_max_file_bytes` and `vcs.diff_timeout`: a file that does not fit says so (`too-large`) and hides no other, and the commit does not depend on it.
+
+The author is the configured one, read as last saved: `ErrAuthorRequired` while the name or the email is empty. The commit is recorded on the preparation the moment the branch moves, so a retry after a lost answer returns it rather than writing a second one. When the store reports an error although it moved the branch, the retry is refused with `ErrHeadChanged`, and the commit is in the history. A replaced, expired or unknown preparation is `ErrPreparationExpired`; the client prepares again.
 
 ### Branches and fast-forwards
 
-`CreateBranch` first refuses a name another branch has or clashes with: Git stores branches as paths, so `feature` and `feature/x` exclude each other (`ErrBranchExists`).
+`CreateBranch` starts at the selected head and touches only the Git area, so it needs the binding the client saw and no revision. The new branch starts with the secrets of the one it leaves. A name another branch has or clashes with is refused: Git stores branches as paths, so `feature` and `feature/x` exclude each other (`ErrBranchExists`).
 
-`SwitchBranch`, `CreateBranch` from the base, `Pull` and `UpdateFromBase` replace `src/` with another commit's scenario subtree. Under the scenario lock they check that no deploy runs, that revision and binding are the ones the client saw, and that the sources are clean against the selected head. The subtree is staged, the local files the repository's `.gitignore` excludes are carried over, and the staged scenario must load. Then `storage.SourceReplacement` swaps `src/`, moves the branches and writes the binding as one journaled transaction: once started, it completes, by this call or by the next process's recovery. `Pull` and `UpdateFromBase` read only what was last fetched and move forward only; a divergence is a `DivergedError` with both heads and their merge base.
+`SwitchBranch`, `Pull` and `UpdateFromBase` replace `src/` with another commit's scenario subtree. Under the scenario lock they check that no deploy runs, that revision and binding are the ones the client saw, and that the sources are clean against the selected head. The subtree is staged, the local files the repository's `.gitignore` excludes are carried over (`ErrIgnoredCollision` when the target has one in the same place; an empty folder is not carried, as Git records none), and the staged scenario must be valid. Its clear secrets go to the store of the branch entered, and [each branch has its own](../domain/scenario/storage.md#secrets-out-of-the-source). Then `storage.SourceReplacement` swaps `src/` and the secrets, moves the branches and writes the binding as one journaled transaction: once started, it completes, by this call or by the next process's recovery. `Pull` and `UpdateFromBase` read only what was last fetched and move forward only; a divergence is a `DivergedError` with both heads and their merge base.
 
 ### Push
 
@@ -132,10 +150,10 @@ sequenceDiagram
     participant L as sources lock
     participant H as GitHub
     V->>V: mark the scenario as publishing
-    V->>L: Read: binding and head
+    V->>L: Hold: binding and head
     V->>H: confirm the repository id, push one non-forced update
     H-->>V: published, refused, or unknown
-    V->>L: Read: move the tracking refs of a published push
+    V->>L: Hold: move the tracking refs of a published push
 ```
 
 An outcome that may have reached GitHub is `ErrPushUncertain` and leaves no record, because trying again settles it. `PreviewPush` reads the remote branch: a push that arrived leaves nothing to push, and the preview then moves the tracking references; one that did not is offered again. A second push starts from the remote head its preview showed, so it never overwrites anything. `CreatePullRequest` works the same way: it first looks for an open pull request of the same pair of repositories and branches, and reuses it. A pull request closed or merged after an uncertain creation is seen only on GitHub.
@@ -157,7 +175,11 @@ flowchart TD
     E -- no --> OK
 ```
 
-`InspectRemoval` computes the token from what the removal summary shows: the sources' content, the binding state, every branch and remote-tracking reference and the remote state. A scenario without Git storage has no token and needs none. Its unpublished count per branch is the commits no remote-tracking reference reaches; for a scenario linked to a local repository, which has none, the base head stands for the source. A deleted or replaced scenario goes to the [trash](../domain/scenario/storage.md#trash) with its history; an unlinked one keeps its sources and loses its Git storage for good.
+`InspectRemoval` computes the token from the sources' content, the binding state, every branch and remote-tracking reference and the remote state. A scenario without Git storage has no token and needs none. Its unpublished count per branch is the commits no remote-tracking reference reaches: those neither GitHub nor the local repository linked has. A deleted or replaced scenario goes to the [trash](../domain/scenario/storage.md#trash) with its history.
+
+### Unlink
+
+`UnlinkScenario` needs the current revision and no token, since nothing is lost: the scenario keeps its sources, secrets and runs, and the trash gets it as it was, still linked. It is allowed while the scenario is deployed, and refused only while a push or a pull request is being sent. It opens neither the binding nor the repository, so it also works when they are damaged; a linked scenario whose repository is missing is `ErrRepositoryMissing` for every other operation, one whose binding or repository cannot be read is `ErrRecoveryNeeded`, and `InspectRemoval` reports both as `StorageDamaged`.
 
 ## Boundaries
 
@@ -194,19 +216,20 @@ flowchart LR
     DG -. implemented by .-> GH
 ```
 
-- **Config keys:** every key of [`[vcs]`](../../../config-reference.md#vcs) (repository roots, limits, timeouts, preparation TTL and count, history page size) and, for remote operations, the transfer, pull request and timeout keys of [`[github]`](../../../config-reference.md#github).
-- **Host resources:** the scenario's `src/` and `.heracles/git/` (bare repository, `binding.json`, `remote.json`, `transactions/`), and `.heracles/tmp/` for links and downloads in progress, through storage and the Git adapter; local repositories under `vcs.local_repository_roots`, read only; HTTPS to GitHub through the adapters.
-- **Logging:** the `api` handlers log each request's outcome. The service logs DEBUG for its decisions (a dropped preparation, a reused pull request, a recorded fetch failure), WARN for a record it could not write, and TRACE for its network and source-replacement steps. Lines go to the context's logger, else to the one passed to `New`, tagged `orchestration/vcs`. The stores it opens trace on the same context's logger (see [`logging`](../logging.md)).
+- **Config keys:** every key of [`[vcs]`](../../../config-reference.md#vcs) (repository roots, commit author, limits, timeouts, preparation TTL, history page size) and, for remote operations, the transfer, pull request and timeout keys of [`[github]`](../../../config-reference.md#github).
+- **Host resources:** the scenario's `src/` and `.heracles/git/` (bare repository, `binding.json`, `remote.json`, `branch-secrets.json`, `transactions/`), and `.heracles/tmp/` for links and downloads in progress, through storage and the Git adapter; local repositories under `vcs.local_repository_roots`, read only; HTTPS to GitHub through the adapters.
+- **Logging:** the `api` handlers log each request's outcome. The service logs DEBUG for its decisions (a reused pull request, a recorded fetch failure), WARN for a record it could not write, and TRACE for its network and source-replacement steps. Lines go to the context's logger, else to the one passed to `New`, tagged `orchestration/vcs`. The stores it opens trace on the same context's logger (see [`logging`](../logging.md)).
 
 ## Invariants and errors
 
 - Sources and Git storage are read and written only under the scenario lock, and no lock is held during a network call: an operation re-checks its preconditions under the lock after the network. A push reads immutable objects without it.
 - A remote operation ends with its authorization and confirms the repository's numeric id before fetching or pushing, so a name now held by another repository never receives the scenario's data.
-- A source replacement is all or nothing across `src/`, branches and binding; an interrupted one is completed by recovery.
+- A source replacement is all or nothing across `src/`, secrets, branches and binding; an interrupted one is completed at once, or by recovery.
+- An operation that wrote says so: what touches only the Git area runs under `Coordinator.Hold`, which reports its outcome whatever changed in `src/` meanwhile.
 - At most one push or pull request creation per scenario is on the wire; another one, a change of publication and a removal are refused meanwhile (`ErrRemoteOperationPending`).
-- A linked scenario is never removed without the token of its current state.
+- A linked scenario is never deleted or replaced without the token of its current state.
 - Every refusal is a sentinel in `errors.go` that `api` maps to a structured reason (`ErrBindingChanged`, `ErrDirtySources`, `ErrPushUncertain`, `ErrRemovalStale`, and so on), plus `*RemoteRateLimitedError` and `*DivergedError`. Revision errors of `orchestration/sources` pass through unchanged.
 
 ## Tests
 
-T1 and T2 tests in `backend/orchestration/vcs/`, run with `-race`, against a real `Service` over the real `gitstore` adapter, a `gitstoretest` Git server and a REST double of GitHub: local import, link and commits, branches and `.gitignore`, root-level scenarios, remote import, fetch, fast-forward, push, pull requests, removal, provenance. `errors_test.go` and `remotefailure_test.go` cover the error mappings. The wire boundary is tested in `api`.
+T1 and T2 tests in `backend/orchestration/vcs/`, run with `-race`, against a real `Service` over the real `gitstore` adapter, a `gitstoretest` Git server and a REST double of GitHub: local import, link and commits, branches and `.gitignore`, root-level scenarios, remote import, fetch, fast-forward, push, pull requests, removal, provenance, and what a commit records (`recorded_test.go`). `errors_test.go` and `remotefailure_test.go` cover the error mappings. The wire boundary is tested in `api`.

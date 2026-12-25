@@ -12,15 +12,24 @@ import {
   NOT_LINKED,
   ON_BASE,
   READY_TO_PUSH,
+  STORAGE_DAMAGED,
   UP_TO_DATE,
   SAMPLE_PULL_REQUESTS,
 } from './sampleVcs';
 import { sampleRepositoryBrowse } from '../../../features/scenarios/sampleScenarios';
-import type { CommitResult, VcsStatus } from './types';
+import type { CommitResult, Preparation, VcsStatus } from './types';
 import { VersionControlPanel, type VersionControlPanelProps } from './VersionControlPanel';
 import { branchNameProblem } from './vcsText';
 
 const noop = () => undefined;
+
+/** A commit prepared from `changes`, with the author already in the settings. */
+const prepared = (changes = AHEAD_WITH_CHANGES.changes): Preparation => ({
+  id: 'prep-1',
+  branch: 'tune-valve',
+  changes,
+  author: { name: 'Octo Lab', email: 'octo@example.org' },
+});
 
 function renderPanel(
   status: VcsStatus,
@@ -45,10 +54,12 @@ function renderPanel(
         onPush={noop}
         pullRequests={SAMPLE_PULL_REQUESTS}
         browse={sampleRepositoryBrowse()}
-        onPrepareCommit={() => ({ id: 'prep-1', branch: status.branch, changes: status.changes })}
+        onPrepareCommit={() => prepared(status.changes)}
         onCommit={() => 'committed'}
         onLinkGitHub={noop}
         onLinkLocal={noop}
+        onInspectUnlink={() => Promise.resolve({ revision: 'r1', onlyHere: [] })}
+        onUnlink={noop}
         {...props}
       />,
     ),
@@ -306,7 +317,6 @@ describe('VersionControlPanel commit review', () => {
     const onCommit = vi.fn((): CommitResult => 'committed');
     renderPanel(AHEAD_WITH_CHANGES, {
       onCommit,
-      onPrepareCommit: () => ({ id: 'prep-1', branch: 'tune-valve', changes: AHEAD_WITH_CHANGES.changes }),
     });
     await userEvent.click(screen.getByRole('button', { name: 'Review and commit' }));
     const dialog = screen.getByRole('dialog', { name: 'Commit 4 changes to tune-valve' });
@@ -320,7 +330,7 @@ describe('VersionControlPanel commit review', () => {
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Commit message' }), 'Tune the valve');
     expect(within(dialog).queryByText(/Write a message that says what changed/)).toBeNull();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Commit 4 changes' }));
-    expect(onCommit).toHaveBeenCalledWith('prep-1', 'Tune the valve');
+    expect(onCommit).toHaveBeenCalledWith('prep-1', 'Tune the valve', undefined);
     expect(screen.queryByRole('dialog', { name: 'Commit 4 changes to tune-valve' })).toBeNull();
   });
 
@@ -346,7 +356,7 @@ describe('VersionControlPanel commit review', () => {
     await userEvent.type(dialog.getByRole('textbox', { name: 'Commit message' }), 'Tune');
     await userEvent.click(dialog.getByRole('button', { name: /^Commit \d/ }));
     expect(await dialog.findByText('the disk is full')).toBeTruthy();
-    expect(dialog.getByText('Nothing was committed.')).toBeTruthy();
+    expect(dialog.getByText('Could not commit.')).toBeTruthy();
   });
 
   it('keeps the push open with the reason when it fails', async () => {
@@ -360,9 +370,8 @@ describe('VersionControlPanel commit review', () => {
   it('refuses a stale commit and prepares it again on Review again', async () => {
     let n = 0;
     const onPrepareCommit = vi.fn(() => ({
+      ...prepared(),
       id: `prep-${String(++n)}`,
-      branch: 'tune-valve',
-      changes: AHEAD_WITH_CHANGES.changes,
     }));
     const onCommit = vi.fn((id: string): CommitResult => (id === 'prep-1' ? 'stale' : 'committed'));
     renderPanel(AHEAD_WITH_CHANGES, { onCommit, onPrepareCommit, initial: { message: 'Tune' } });
@@ -377,7 +386,50 @@ describe('VersionControlPanel commit review', () => {
     expect(onPrepareCommit).toHaveBeenCalledTimes(2);
     expect(within(dialog).queryByText('The scenario changed since you reviewed it.')).toBeNull();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Commit 4 changes' }));
-    expect(onCommit).toHaveBeenLastCalledWith('prep-2', 'Tune');
+    expect(onCommit).toHaveBeenLastCalledWith('prep-2', 'Tune', undefined);
+  });
+
+  it('asks for the author the settings lack, before the message, and commits with it', async () => {
+    const onCommit = vi.fn((): CommitResult => 'committed');
+    renderPanel(AHEAD_WITH_CHANGES, {
+      onCommit,
+      onPrepareCommit: () => ({ ...prepared(), author: { name: 'Octo Lab', email: '' } }),
+      initial: { message: 'Tune' },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Review and commit' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const name = dialog.getByRole<HTMLInputElement>('textbox', { name: 'Your name' });
+    const email = dialog.getByRole('textbox', { name: 'Your email' });
+    expect(name.value).toBe('Octo Lab');
+    const message = dialog.getByRole('textbox', { name: 'Commit message' });
+    expect(email.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Commit 4 changes' }));
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(dialog.getByText('Enter the email your commits carry.')).toBeTruthy();
+    await userEvent.type(email, 'octo@example.org');
+    await userEvent.click(dialog.getByRole('button', { name: 'Commit 4 changes' }));
+    expect(onCommit).toHaveBeenCalledWith('prep-1', 'Tune', { name: 'Octo Lab', email: 'octo@example.org' });
+  });
+
+  it('asks for no author when the settings have one', async () => {
+    renderPanel(AHEAD_WITH_CHANGES);
+    await userEvent.click(screen.getByRole('button', { name: 'Review and commit' }));
+    expect(screen.queryByRole('textbox', { name: 'Your name' })).toBeNull();
+  });
+
+  it('says why a change has no text to show', async () => {
+    renderPanel(AHEAD_WITH_CHANGES, {
+      onPrepareCommit: () =>
+        prepared([
+          { path: 'data.csv', kind: 'modified', summary: '+4 B', noPatch: 'too-large' },
+          { path: 'logo.png', kind: 'added', summary: 'new', noPatch: 'binary' },
+        ]),
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Review and commit' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Too large to show. The commit records the whole file.')).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: /logo\.png/ }));
+    expect(dialog.getByText('No text to compare: the file is binary.')).toBeTruthy();
   });
 });
 
@@ -397,9 +449,7 @@ describe('VersionControlPanel push', () => {
 
   it('prepares the commit with the secrets in clear only when asked, and warns in the review', async () => {
     const onPrepareCommit = vi.fn((includeSecrets: boolean) => ({
-      id: 'prep-1',
-      branch: 'tune-valve',
-      changes: AHEAD_WITH_CHANGES.changes,
+      ...prepared(),
       ...(includeSecrets && { includeSecrets }),
     }));
     renderPanel(AHEAD_WITH_CHANGES, { onPrepareCommit, initial: { message: 'Tune' } });
@@ -407,5 +457,68 @@ describe('VersionControlPanel push', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Review and commit' }));
     expect(onPrepareCommit).toHaveBeenCalledWith(true);
     expect(within(screen.getByRole('dialog')).getByText('This commit holds secrets in clear')).toBeTruthy();
+  });
+});
+
+describe('VersionControlPanel unlink', () => {
+  it('names the commits that exist only here, then unlinks at the revision checked', async () => {
+    const onUnlink = vi.fn();
+    renderPanel(AHEAD_WITH_CHANGES, {
+      onInspectUnlink: () => Promise.resolve({ revision: 'r9', onlyHere: ['tune-valve: 2 commits'] }),
+      onUnlink,
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Unlink from the repository?' }));
+    expect(await dialog.findByText('tune-valve: 2 commits')).toBeTruthy();
+    expect(dialog.getByText('These commits exist only here')).toBeTruthy();
+    expect(dialog.getByText(/goes to the trash/)).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Unlink' }));
+    expect(onUnlink).toHaveBeenCalledWith('r9');
+    expect(await screen.findByText('Unlinked. The linked scenario is in the trash.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says that no commit exists only here', async () => {
+    renderPanel(LOCAL_ONLY);
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
+    expect(await screen.findByText('No commit exists only here.')).toBeTruthy();
+  });
+
+  it('does not offer to unlink while a push is being sent, and keeps a refusal in the dialog', async () => {
+    const refusal = 'A push or a pull request is being sent. Wait for it to end, then unlink.';
+    const { unmount } = renderPanel(AHEAD_WITH_CHANGES, {
+      onInspectUnlink: () => Promise.resolve({ revision: 'r9', onlyHere: [], refusal }),
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
+    expect(await screen.findByText(refusal)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Unlink' })).toBeNull();
+    unmount();
+    renderPanel(AHEAD_WITH_CHANGES, { onUnlink: () => Promise.reject(new Error('The sources changed.')) });
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    expect(await screen.findByText('The sources changed.')).toBeTruthy();
+  });
+
+  it('offers to unlink beside Retry when the Git storage is damaged', async () => {
+    const onUnlink = vi.fn();
+    const onRetry = vi.fn();
+    renderPanel(STORAGE_DAMAGED, { onUnlink, onRetry });
+    expect(screen.getByText(STORAGE_DAMAGED.damaged ?? '')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Link to GitHub' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    expect(onUnlink).toHaveBeenCalledWith('r1');
+  });
+});
+
+describe('VersionControlPanel history', () => {
+  it('counts the commits only when all of them are listed', () => {
+    const { unmount } = renderPanel(UP_TO_DATE);
+    expect(screen.getByRole('tab', { name: /^History\s*4$/ })).toBeTruthy();
+    unmount();
+    renderPanel({ ...UP_TO_DATE, historyMore: true });
+    expect(screen.getByRole('tab', { name: /^History$/ })).toBeTruthy();
   });
 });

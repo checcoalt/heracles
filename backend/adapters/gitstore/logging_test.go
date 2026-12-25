@@ -22,7 +22,7 @@ func traceLogger() (*slog.Logger, *bytes.Buffer) {
 
 // TestStoreTracesGoToTheOpeningContextLogger checks that Store operations,
 // which take no context, trace on the logger of the context the store was
-// opened with, for every way of opening one.
+// opened with.
 func TestStoreTracesGoToTheOpeningContextLogger(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "src.git")
 	seed, err := gitstore.Init(t.Context(), src)
@@ -34,28 +34,19 @@ func TestStoreTracesGoToTheOpeningContextLogger(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = seed.Close()
-	cases := map[string]func(ctx context.Context) (*gitstore.Store, error){
-		"Open":       func(ctx context.Context) (*gitstore.Store, error) { return gitstore.Open(ctx, src) },
-		"OpenSource": func(ctx context.Context) (*gitstore.Store, error) { return gitstore.OpenSource(ctx, src) },
+	logger, buf := traceLogger()
+	st, err := gitstore.Open(logging.IntoContext(t.Context(), logger), src)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name, open := range cases {
-		t.Run(name, func(t *testing.T) {
-			logger, buf := traceLogger()
-			st, err := open(logging.IntoContext(t.Context(), logger))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = st.Close() }()
-			if _, err := st.Branch("main"); err != nil {
-				t.Fatal(err)
-			}
-			out := buf.String()
-			for _, want := range []string{`"msg":"read branch"`, `"commit":"` + head + `"`} {
-				if !strings.Contains(out, want) {
-					t.Errorf("trace output lacks %s:\n%s", want, out)
-				}
-			}
-		})
+	defer func() { _ = st.Close() }()
+	if _, err := st.Branch("main"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"msg":"read branch"`, `"commit":"` + head + `"`} {
+		if out := buf.String(); !strings.Contains(out, want) {
+			t.Errorf("trace output lacks %s:\n%s", want, out)
+		}
 	}
 }
 

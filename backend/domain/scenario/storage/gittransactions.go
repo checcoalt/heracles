@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,27 +23,19 @@ const (
 	// swap, the previous one.
 	txSrcRel    = "src"
 	txSrcOldRel = "src.old"
-
-	opReplaceSources = "replace-sources"
-
-	// statePrepared: nothing outside the transaction was touched; roll back.
-	statePrepared = "prepared"
-	// statePublishing: src/ may have changed; roll forward.
-	statePublishing = "publishing"
 )
 
-// journal is a transaction's on-disk record.
+// journal is a transaction's on-disk record, written just before src/ moves:
+// a transaction without one changed nothing outside its directory.
 type journal struct {
-	Format int    `json:"format"`
-	Op     string `json:"op"`
-	State  string `json:"state"`
+	Format int `json:"format"`
 	// Binding is the binding a source replacement installs, state token included.
-	Binding *Binding `json:"binding,omitempty"`
+	Binding *Binding `json:"binding"`
 	// Refs are the idempotent compare-and-set branch moves of a source replacement.
 	Refs []vcs.RefMove `json:"refs,omitempty"`
 }
 
-// transaction is one in-progress journaled mutation.
+// transaction is one source replacement in progress.
 type transaction struct {
 	scenarioDir string
 	path        string
@@ -56,32 +47,6 @@ type transaction struct {
 	// stores opens the scenario's private store for the journaled branch
 	// moves; nil for a transaction that moves none.
 	stores vcs.StoreOpener
-}
-
-// beginTransaction creates a transaction directory for scenario id with j
-// in state prepared.
-func (r *Repository) beginTransaction(id string, j journal) (*transaction, error) {
-	dir, err := r.existingScenarioDir(id)
-	if err != nil {
-		return nil, err
-	}
-	parent := filepath.Join(dir, gitTransactionsRel)
-	if err := os.MkdirAll(parent, dirPerm); err != nil {
-		return nil, fmt.Errorf("prepare transactions of scenario %q: %w", id, err)
-	}
-	path, err := os.MkdirTemp(parent, j.Op+"-")
-	if err != nil {
-		return nil, fmt.Errorf("prepare transaction of scenario %q: %w", id, err)
-	}
-	// Stamp the journal and write it.
-	j.Format = journalFormat
-	j.State = statePrepared
-	tx := &transaction{scenarioDir: dir, path: path, journal: j}
-	if err := tx.writeJournal(); err != nil {
-		tx.discard()
-		return nil, err
-	}
-	return tx, nil
 }
 
 // writeJournal persists the journal atomically within the transaction
@@ -97,20 +62,23 @@ func (tx *transaction) writeJournal() error {
 	return nil
 }
 
-// markPublishing records in the journal that src/ may now change, so a
-// crash from here on rolls forward.
-func (tx *transaction) markPublishing() error {
-	tx.journal.State = statePublishing
-	return tx.writeJournal()
-}
-
-// finish removes the transaction directory once its outcome is in place.
-func (tx *transaction) finish() error {
-	tx.finished = true
-	if err := os.RemoveAll(tx.path); err != nil {
+// finish removes the transaction once its outcome is in place: the journal
+// first, so what cannot be removed after it is never replayed.
+func (tx *transaction) finish(ctx context.Context) error {
+	if err := os.Remove(filepath.Join(tx.path, journalFile)); err != nil {
 		return fmt.Errorf("remove finished transaction: %w", err)
 	}
+	tx.finished = true
+	removeLeftover(ctx, tx.path)
 	return nil
+}
+
+// removeLeftover removes a transaction directory without a journal, which
+// nothing depends on, and warns when it cannot.
+func removeLeftover(ctx context.Context, path string) {
+	if err := os.RemoveAll(path); err != nil {
+		logging.FromContext(ctx, nil).Warn("cannot remove what a source replacement left", "path", path, "error", err)
+	}
 }
 
 // discard removes an unfinished transaction that changed nothing outside
@@ -205,22 +173,32 @@ func mkdirIgnored(dir, rel string) error {
 // ignored local data. No sources, binding, or branch have moved yet.
 var ErrIgnoredCollision = errors.New("the target would overwrite ignored local files")
 
+// ErrHalfApplied is returned by a source replacement that stopped after it
+// started to publish: replaying its journal (RecoverTransactions) completes it.
+var ErrHalfApplied = errors.New("the source replacement is half applied")
+
 // BeginSourceReplacement opens a replacement of scenario id's sources that
 // installs target as the binding and makes the branch moves refs through
 // stores; the new state token is journaled so a replay installs the same.
 func (r *Repository) BeginSourceReplacement(ctx context.Context, id string, target Binding, refs []vcs.RefMove, stores vcs.StoreOpener) (*SourceReplacement, error) {
 	logging.Trace(ctx, nil, "begin source replacement", "scenario_id", id, "branch", target.SelectedBranch(), "ref_moves", len(refs))
-	state, err := randomHex(bindingStateBytes)
+	dir, err := r.existingScenarioDir(id)
 	if err != nil {
 		return nil, err
 	}
-	target.Format = bindingFormat
-	target.State = state
-	tx, err := r.beginTransaction(id, journal{Op: opReplaceSources, Binding: &target, Refs: refs})
+	target, err = newBindingState(target)
 	if err != nil {
 		return nil, err
 	}
-	tx.stores = stores
+	parent := filepath.Join(dir, gitTransactionsRel)
+	if err := os.MkdirAll(parent, dirPerm); err != nil {
+		return nil, fmt.Errorf("prepare source replacement: %w", err)
+	}
+	path, err := os.MkdirTemp(parent, "replace-sources-")
+	if err != nil {
+		return nil, fmt.Errorf("prepare source replacement: %w", err)
+	}
+	tx := &transaction{scenarioDir: dir, path: path, stores: stores, journal: journal{Format: journalFormat, Binding: &target, Refs: refs}}
 	if err := os.Mkdir(filepath.Join(tx.path, txSrcRel), dirPerm); err != nil {
 		tx.discard()
 		return nil, fmt.Errorf("prepare source replacement: %w", err)
@@ -238,13 +216,46 @@ func (sr *SourceReplacement) Binding() Binding {
 	return *sr.tx.journal.Binding
 }
 
+// Seal takes the clear secrets out of the staged descriptor, which must be
+// valid (ErrInvalidSource), and stages the secrets that go with it: those kept
+// for the target's branch, or those of leaving, the branch checked out, while
+// the target has none of its own.
+func (sr *SourceReplacement) Seal(ctx context.Context, r *Repository, id, leaving string) error {
+	tx := sr.tx
+	logging.Trace(ctx, nil, "seal source replacement", "dir", tx.scenarioDir, "leaving", leaving)
+	store, others, err := leaveBranch(tx.scenarioDir, leaving)
+	if err != nil {
+		return err
+	}
+	entering := sr.Binding().SelectedBranch()
+	if own, ok := others[entering]; ok {
+		store = own
+	}
+	delete(others, entering)
+	if err := writeSecretStore(tx.path, store); err != nil {
+		return err
+	}
+	if err := r.sealDir(tx.path, id); err != nil {
+		return err
+	}
+	// Staged also when empty, since both files replace the live ones.
+	if store, err = readSecretStore(tx.path); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(tx.path, gitRel), dirPerm); err != nil {
+		return fmt.Errorf("prepare source replacement: %w", err)
+	}
+	return errors.Join(writeSecrets(tx.path, secretsRel, store), writeSecrets(tx.path, branchSecretsRel, others))
+}
+
 // Commit moves the current src/ aside, makes the branch moves, swaps the
-// staged src/ in and writes the binding. Once src/ is moved aside it only rolls
-// forward: a later error is ErrRecoveryNeeded and recovery completes it.
+// staged src/ and secrets in and writes the binding. Once src/ is moved aside
+// it only rolls forward: a later error is ErrHalfApplied and recovery
+// completes it.
 func (sr *SourceReplacement) Commit(ctx context.Context) error {
 	tx := sr.tx
 	logging.Trace(ctx, nil, "commit source replacement", "dir", tx.scenarioDir)
-	if err := tx.markPublishing(); err != nil {
+	if err := tx.writeJournal(); err != nil {
 		return err
 	}
 	// Move src/ aside; from here on the transaction only rolls forward.
@@ -256,7 +267,7 @@ func (sr *SourceReplacement) Commit(ctx context.Context) error {
 	}
 	tx.published = true
 	if err := completeReplacement(ctx, tx); err != nil {
-		return fmt.Errorf("%w: %w", ErrRecoveryNeeded, err)
+		return fmt.Errorf("%w: %w", ErrHalfApplied, err)
 	}
 	return nil
 }
@@ -268,18 +279,24 @@ func (sr *SourceReplacement) Abort() {
 }
 
 // completeReplacement finishes a source replacement whose old src/ is moved
-// aside: it moves the branches, installs the staged src/ and the binding, and
-// removes the transaction. Every step is idempotent so a replay converges.
+// aside: it moves the branches, installs the staged secrets, src/ and the
+// binding, and removes the transaction. Every step is idempotent so a replay
+// converges.
 func completeReplacement(ctx context.Context, tx *transaction) error {
 	live := filepath.Join(tx.scenarioDir, srcRel)
 	staged := filepath.Join(tx.path, txSrcRel)
-	// Move the branches, install the staged src/, then the binding.
+	// Move the branches, install the secrets, the staged src/, then the binding.
 	if len(tx.journal.Refs) > 0 {
 		if err := vcs.ApplyRefMovesAt(ctx, tx.stores, filepath.Join(tx.scenarioDir, gitRepositoryRel), tx.journal.Refs); err != nil {
 			if errors.Is(err, vcs.ErrRefChanged) || errors.Is(err, vcs.ErrRefNotFound) {
 				return fmt.Errorf("move branches: %w: %w", ErrRecoveryNeeded, err)
 			}
 			return fmt.Errorf("move branches: %w", err)
+		}
+	}
+	for _, rel := range []string{secretsRel, branchSecretsRel} {
+		if err := os.Rename(filepath.Join(tx.path, rel), filepath.Join(tx.scenarioDir, rel)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("install secrets: %w", err)
 		}
 	}
 	if _, err := os.Lstat(staged); err == nil {
@@ -296,24 +313,7 @@ func completeReplacement(ctx context.Context, tx *transaction) error {
 	if err := installBinding(gitDir, *tx.journal.Binding); err != nil {
 		return err
 	}
-	return tx.finish()
-}
-
-// installBinding writes b verbatim as gitDir's binding unless the file
-// already holds exactly it.
-func installBinding(gitDir string, b Binding) error {
-	data, err := json.MarshalIndent(b, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode binding: %w", err)
-	}
-	// #nosec G304 -- a fixed name under the scenario's git area.
-	if current, rerr := os.ReadFile(filepath.Join(gitDir, bindingFile)); rerr == nil && bytes.Equal(current, data) {
-		return nil
-	}
-	if err := writeFileAtomic(gitDir, filepath.Join(gitDir, bindingFile), data, filePerm); err != nil {
-		return fmt.Errorf("write binding: %w", err)
-	}
-	return nil
+	return tx.finish(ctx)
 }
 
 // recoverGit restores scenario dir's version-control area after a crash: it
@@ -349,39 +349,23 @@ func replayTransactions(ctx context.Context, dir string, stores vcs.StoreOpener)
 		// #nosec G304 -- a fixed name under the scenario's own transactions directory.
 		data, err := os.ReadFile(filepath.Join(path, journalFile))
 		if errors.Is(err, fs.ErrNotExist) {
-			// Interrupted before its journal existed: nothing outside it was touched.
-			if err := os.RemoveAll(path); err != nil {
-				return fmt.Errorf("remove transaction %q: %w", e.Name(), err)
-			}
+			// Interrupted before its journal existed, or finished.
+			removeLeftover(ctx, path)
 			continue
 		}
 		if err != nil {
 			return fmt.Errorf("read journal of %q: %w", e.Name(), err)
 		}
 		var j journal
-		if err := json.Unmarshal(data, &j); err != nil || j.Format != journalFormat {
+		if err := json.Unmarshal(data, &j); err != nil || j.Format != journalFormat || j.Binding == nil {
 			return fmt.Errorf("transaction %q has a malformed journal: %w", e.Name(), ErrRecoveryNeeded)
 		}
 		tx := &transaction{scenarioDir: dir, path: path, journal: j, stores: stores}
-		if err := replay(ctx, tx); err != nil {
+		if err := replayReplacement(ctx, tx); err != nil {
 			return fmt.Errorf("transaction %q: %w", e.Name(), err)
 		}
 	}
 	return nil
-}
-
-// replay resolves one journaled transaction.
-func replay(ctx context.Context, tx *transaction) error {
-	switch {
-	case tx.journal.State == statePrepared:
-		return tx.finish()
-	case tx.journal.State != statePublishing:
-		return fmt.Errorf("unknown journal state %q: %w", tx.journal.State, ErrRecoveryNeeded)
-	case tx.journal.Op == opReplaceSources && tx.journal.Binding != nil:
-		return replayReplacement(ctx, tx)
-	default:
-		return fmt.Errorf("unknown journal operation %q: %w", tx.journal.Op, ErrRecoveryNeeded)
-	}
 }
 
 // replayReplacement rolls a source replacement back when the live src/ was
@@ -393,7 +377,7 @@ func replayReplacement(ctx context.Context, tx *transaction) error {
 	_, liveErr := os.Lstat(live)
 	if errors.Is(oldErr, fs.ErrNotExist) && liveErr == nil {
 		// The swap never started.
-		return tx.finish()
+		return tx.finish(ctx)
 	}
 	return completeReplacement(ctx, tx)
 }

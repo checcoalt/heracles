@@ -84,7 +84,7 @@ classDiagram
 | `Binding`, `Remote`, `RemoteState` | A linked scenario's `.heracles/git/binding.json` and `remote.json`: path in the repository, branches, GitHub identity, the last fetch and its outcome. |
 | `LinkStaging`, `ImportStaging`, `Incoming` | Directories assembled outside the lock: the first two are published in one rename, the last holds a download until it is installed. |
 | `SourceReplacement` | A journaled swap of `src/` with a committed tree, together with the binding and branch moves. |
-| `TrashedScenario` | A deleted scenario still in the trash: the entry's name, the id it had and when it was deleted. |
+| `TrashedScenario` | A deleted scenario, or an unlinked one as it was, in the trash: the entry's name, the id it had and when it was deleted. |
 
 A scenario directory holds:
 
@@ -97,7 +97,7 @@ A scenario directory holds:
     tmp/               staged atomic writes
     snapshots/         snapshots for deploys and exports
     git/               repository.git/, binding.json, remote.json,
-                       transactions/
+                       branch-secrets.json, transactions/
 ```
 
 ## Data flows
@@ -117,7 +117,8 @@ sequenceDiagram
     R->>R: write the changed src/nodes/*.yaml
     R->>R: write secrets.json (0600), the secrets on disk included
     R->>R: write src/scenario.yaml (on failure, put secrets.json back)
-    R->>R: write secrets.json without what is not used, remove the unnamed types
+    R->>R: write secrets.json without what is not used
+    R->>R: remove the unnamed types
     C->>R: Load(ctx, id)
     R->>D: read descriptor, FillSecrets from secrets.json
     R->>D: Scenario()
@@ -132,7 +133,9 @@ The built-in catalog holds `<category>/<id>.yaml`, the custom directory the user
 
 ### Secrets out of the source
 
-No write leaves a node's secret in `src/`: `scenario.yaml` carries `schema.RedactedSecret` in its place and `.heracles/secrets.json` the value, keyed by the secret's path in the topology. `SaveTopology`, `SaveMetadata`, `Create`, `Import` and `Duplicate` seal the descriptor.
+No write leaves a node's secret in `src/`: `scenario.yaml` carries `schema.RedactedSecret` in its place and `.heracles/secrets.json` the value, keyed by the secret's path in the topology. `SaveTopology`, `SaveMetadata`, `Create`, `Import`, `Duplicate`, `ImportStaging.Publish`, `SealSource`, which a link to a repository calls, and `SourceReplacement.Seal`, for a switch or a pull, seal the descriptor.
+
+In a linked scenario the store is the one of the branch checked out; `.heracles/git/branch-secrets.json` (`0600`) holds those of the other branches, by name. Replacing the sources puts the store aside for the branch it leaves and installs the one of the branch it enters, or a copy of the first when that branch has none. A new branch starts with a copy too (`KeepBranchSecrets`). The clear values a commit holds go to the store of its branch as it is checked out. A save drops the values its topology does not use, except in a linked scenario, where the commit of the branch can still name them, and an unlink keeps the store of the branch checked out.
 
 A node type is a shared template and its values are public, in the library as in a scenario's `src/nodes/`: a password that is a type's default is exported in clear. Only what a node configures is a secret of the node, sealed and stored.
 
@@ -140,9 +143,9 @@ A provider key marked `export_key: true` is the one secret of a node kept in `sr
 
 `Load` and `LoadSnapshot` put the stored values back before they validate, so a hand-edited store cannot inject what a save refuses. A secret this host does not hold, as in an imported or cloned scenario, stays the placeholder, and `scenario.DeployProblems` keeps the scenario from deploying until it is entered again.
 
-What leaves the host is sealed on the fly, whatever `src/` holds. `ExportSnapshot` and `PublishedFiles`, which a commit preparation records, seal a copy of the descriptor, so a source still holding clear secrets (written by hand, or checked out from a repository that held them) never leaves in clear. When the caller asks for the secrets, they put every stored value back in that copy instead.
+What leaves the host is sealed on the fly, whatever `src/` holds. `ExportSnapshot` and `PublishedFiles`, which a commit preparation records, seal a copy of the descriptor, so a source still holding clear secrets (written by hand) never leaves in clear. When the caller asks for the secrets, they put every stored value back in that copy instead. `RecordedDescriptor` answers what is left to commit: given the descriptor a branch holds, it returns those very bytes while both seal to the same bytes and every value the committed one holds in clear is the stored one; otherwise the sealed one. A comment or a layout that differs is therefore a change.
 
-A descriptor holding clear values, written by hand or checked out from a repository, loads as it is, and the first save moves them to the store.
+A descriptor holding clear values, written by hand, loads as it is, and the first save moves them to the store.
 
 ### Revisions and snapshots
 
@@ -173,17 +176,17 @@ A staging directory carries a marker naming itself, so `RecoverStaging`, which r
 
 ### Journaled transactions and recovery
 
-`SourceReplacement` swaps `src/` with a tree staged from a commit, and writes a journal under `.heracles/git/transactions/<op>-<random>/`, in state `prepared` and then `publishing`. On a process's first access to a scenario, `RecoverLocal` empties `tmp/`, where links are assembled and downloads land, and `snapshots/`, then replays each journal: a `prepared` one is dropped, a `publishing` one is rolled forward. A journal it cannot resolve is `ErrRecoveryNeeded` and stays in place. `RecoverTransactions` replays only the journals, so snapshots in use are left alone.
+`SourceReplacement` swaps `src/` with a tree staged from a commit, staged under `.heracles/git/transactions/replace-sources-<random>/`. Just before `src/` moves aside, it writes there a journal with the binding and the branch moves; a failure after that is `ErrHalfApplied`. The staged secrets move in with `src/`. The journal goes first at the end, so old sources that cannot be removed are logged as a `WARN` and are never replayed. On a process's first access to a scenario, `RecoverLocal` empties `tmp/`, where links are assembled and downloads land, and `snapshots/`, then takes each transaction: one without a journal, or whose `src/` never moved, is dropped, any other is rolled forward. A journal it cannot resolve is `ErrRecoveryNeeded` and stays in place. `RecoverTransactions` replays only the journals, so snapshots in use are left alone.
 
 ### Trash
 
-`Delete` moves a scenario's directory, whole, to `trash/` beside the scenarios root, in one rename: sources, secrets, Git area and recorded runs. The entry's name is the scenario's id, the UTC time and a random suffix, so the trash needs no index. A replacing import deletes the scenario it replaces the same way, and brings it back when the new one cannot be published. `RestoreTrashed` moves an entry back under any free id, with the identity it had; `PurgeTrashed` removes it for good. Nothing empties the trash on its own.
+`Delete` moves a scenario's directory, whole, to `trash/` beside the scenarios root, in one rename: sources, secrets, Git area and recorded runs. The entry's name is the scenario's id, the UTC time and a random suffix, so the trash needs no index. A replacing import deletes the scenario it replaces the same way, and brings it back when the new one cannot be published. `RestoreTrashed` moves an entry back under any free id, with the identity it had; `PurgeTrashed` removes it for good. `Unlink` keeps the scenario and gives the trash a copy of its sources, secrets and identity (an entry of the sources that is no file or directory is hard-linked), then moves the Git area into it: restored, that entry is the linked scenario, without its recorded runs. A process killed before the last move leaves the scenario linked, and an entry without a Git area. Nothing empties the trash on its own.
 
 ## Boundaries
 
 - **Configuration**: the package reads no configuration itself. Its callers pass the [`[paths]`](../../../../config-reference.md#paths) directories (`scenarios_dir`, `node_types_dir`, `custom_node_types_dir`, `protocol_types_dir`), the [`[management]`](../../../../config-reference.md#management) limits (`import_max_bytes`, `max_file_bytes`) and the [`[vcs]`](../../../../config-reference.md#vcs) limits (`subtree_max_files`).
-- **Host resources**: the scenarios root, the trash beside it, the two node-type directories and the protocol descriptors. Sources are written world-readable (`0644`, directories `0750`); `secrets.json` is `0600`.
-- **Logging**: every public `Repository` method that does I/O, except `PublishedFiles`, takes a `ctx` first, and so do `ReadProtocols`, the I/O methods of `Snapshot`, `SourceReplacement.Commit` and the free function `UnchangedFile`. Each traces at TRACE through the logger that `ctx` carries (`logging.Trace`), with the scenario id and the principal values; the package has no logger of its own. `RecoverStaging` also warns, as above.
+- **Host resources**: the scenarios root, the trash beside it, the two node-type directories and the protocol descriptors. Sources are written world-readable (`0644`, directories `0750`); `secrets.json` and `branch-secrets.json` are `0600`.
+- **Logging**: every public `Repository` method that does I/O, except `PublishedFiles` and `RecordedDescriptor`, takes a `ctx` first, and so do `ReadProtocols`, the I/O methods of `Snapshot`, `SourceReplacement.Seal` and `Commit`, and the free function `UnchangedFile`. Each traces at TRACE through the logger that `ctx` carries (`logging.Trace`), with the scenario id and the principal values; the package has no logger of its own. `RecoverStaging` and the end of a source replacement also warn, as above.
 
 ## Invariants and errors
 
@@ -193,7 +196,7 @@ A staging directory carries a marker naming itself, so `RecoverStaging`, which r
 - A scenario id must pass `scenario.ValidID`. The file API accepts only paths under `src/files/`, and resolves each one through an `os.Root` on `src/`, so no symlink leads it outside `src/`. Both refusals, a path that leaves `src/files/` lexically and one that `os.Root` finds escaping through a symlink, fail with `ErrUnsafePath`.
 - Import, templates, duplicates and checkouts never place a symlink whose target resolves outside `src/`.
 - `EnsureInstance` writes a fresh `instance.json` over a missing or malformed one, under the scenario lock.
-- Typed errors: `ErrExists`, `ErrScenarioNotFound` (the scenario's directory or descriptor does not exist; a missing type file is not one), `ErrSourceUnstable` (the source changed while it was read), `ErrInvalidSource` (the source on disk does not decode or validate, with the stored secrets in place, or holds an entry that cannot be copied), `ErrRecoveryNeeded`, `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrNotText` for a read of a file that is not UTF-8, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`). What a caller asked to store and is refused (a topology, a type body or an archive that does not validate, a size over its limit, a path that does not fit the tree) is `scenario.ErrInvalidContent`; a failure of the host keeps its own error.
+- Typed errors: `ErrExists`, `ErrScenarioNotFound` (the scenario's directory or descriptor does not exist; a missing type file is not one), `ErrSourceUnstable` (the source changed while it was read), `ErrInvalidSource` (the source on disk does not decode or validate, with the stored secrets in place, or holds an entry that cannot be copied), `ErrHalfApplied` (a replay completes the source replacement), `ErrRecoveryNeeded` (an operator must, or the Git area is damaged: a binding missing from it, malformed or of another instance), `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrNotText` for a read of a file that is not UTF-8, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`). What a caller asked to store and is refused (a topology, a type body or an archive that does not validate, a size over its limit, a path that does not fit the tree) is `scenario.ErrInvalidContent`; a failure of the host keeps its own error.
 
 ## Tests
 

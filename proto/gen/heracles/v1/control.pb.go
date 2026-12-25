@@ -4891,9 +4891,11 @@ func (*GetConfigRequest) Descriptor() ([]byte, []int) {
 type GetConfigResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// config is the saved configuration: config.toml's current content, as
-	// last written by PutConfig. It takes effect on the next restart.
+	// last written by PutConfig. It takes effect on the next restart, the commit
+	// author at once.
 	Config *AppConfig `protobuf:"bytes,1,opt,name=config,proto3" json:"config,omitempty"`
-	// running is the configuration the running process uses, fixed at boot.
+	// running is the configuration the running process uses: fixed at boot, but
+	// for the commit author, which is the saved one.
 	Running *AppConfig `protobuf:"bytes,2,opt,name=running,proto3" json:"running,omitempty"`
 	// build_args are the build arguments the Dockerfile of each framework image
 	// declares, for the images the saved configuration builds. PutConfig sets an

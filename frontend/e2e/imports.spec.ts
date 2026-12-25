@@ -32,7 +32,7 @@ const REPOSITORY = {
           status: 412,
           error: { code: 'failed_precondition', message: `${path} is not a Git repository.` },
         };
-      return { roots: ['/home/op/labs'], path, head: 'main', branches: [{ name: 'main' }, { name: 'next' }] };
+      return { path, head: 'main', branches: [{ name: 'main' }, { name: 'next' }] };
     },
   },
   'VersionControlService/ListRepositoryScenarios': { paths: ['scenarios/water-plant', 'labs/canbus'] },

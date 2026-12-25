@@ -91,6 +91,9 @@ describe('removalFromWire', () => {
     expect(removalFromWire(create(RemovalReportSchema, { remotePending: true })).refusal).toMatch(
       /is being sent/,
     );
+    expect(
+      removalFromWire(create(RemovalReportSchema, { linked: true, storageDamaged: true })).refusal,
+    ).toMatch(/Unlink it/);
     expect(removalFromWire(create(RemovalReportSchema, { linked: true })).refusal).toBeUndefined();
   });
 });

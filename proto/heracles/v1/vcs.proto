@@ -30,7 +30,7 @@
 //     switch or link changes it even when the sources' content does not,
 //     refused with ABORTED and a VersionControlError BINDING_CHANGED;
 //   - for Commit, the preparation id, which ties the commit to exactly the
-//     content and diff the client confirmed.
+//     content the client confirmed.
 //
 // Every other refusal carries a VersionControlError detail naming its
 // reason, so a client distinguishes dirty sources from a deployed scenario
@@ -47,14 +47,16 @@ service VersionControlService {
   // InspectRepository describes a local repository on the backend's own
   // filesystem -- its branches and HEAD -- resolved against the configured
   // vcs.local_repository_roots; nothing outside them is opened. With an
-  // empty path it returns only the roots and the repositories found under
-  // them. The path is the backend's filesystem, not the browser's: on a
+  // empty path it returns instead the roots and the repositories they hold.
+  // The path is the backend's filesystem, not the browser's: on a
   // Mac that runs the backend in a Linux machine, it is a path inside that
   // machine.
   rpc InspectRepository(InspectRepositoryRequest) returns (InspectRepositoryResponse);
   // ListRepositoryScenarios lists the scenarios committed on one branch of
   // a local repository: "." when src/scenario.yaml lies at the repository
-  // root, and every directory holding one at <dir>/src/scenario.yaml.
+  // root, and every directory holding one at <dir>/src/scenario.yaml, but for
+  // a directory whose name a scenario path may not have and for a scenario
+  // inside another one's src/. Only trees are read, never a file.
   rpc ListRepositoryScenarios(ListRepositoryScenariosRequest) returns (ListRepositoryScenariosResponse);
   // ImportScenario creates a new local scenario from the committed content
   // of a local repository: the subtree at scenario_path on branch becomes
@@ -70,62 +72,65 @@ service VersionControlService {
   // the branch's history is replicated into the scenario's private storage
   // and the scenario is bound to scenario_path on it. A path the branch does
   // not hold makes the scenario a new one to commit; a path it holds must
-  // carry the same sources byte for byte, or the link is refused as
-  // ambiguous (LINK_AMBIGUOUS: import that scenario, or pick another path).
-  // The sources do not change. Requires expected_revision and a scenario that is not deployed.
+  // hold the scenario as a commit would record it, its secrets kept out or in
+  // clear, or the link is refused as ambiguous (LINK_AMBIGUOUS: import that
+  // scenario, or pick another path). The sources stay as they are, except that
+  // a secret still in clear in scenario.yaml is taken out, as a save does.
+  // Requires expected_revision; the scenario may be deployed.
   rpc LinkScenario(LinkScenarioRequest) returns (LinkScenarioResponse);
   // GetStatus reports the binding, the heads of the base and selected
-  // branches, and how the saved sources differ from the selected branch's
-  // tree, at one source revision. An unlinked scenario reports linked false.
+  // branches, how the saved sources differ from the selected branch's tree,
+  // the branches, and the selected one's newest commits, at one source
+  // revision. An unlinked scenario has no binding. scenario.yaml counts as
+  // committed when the branch holds it with its secrets kept out, or in clear
+  // with the values this host stores.
   rpc GetStatus(GetStatusRequest) returns (VersionControlStatus);
   // DiffFile reports how one source file differs from the selected branch's
-  // head, with its unified diff when textual: the file as a commit would
-  // record it (sealed, for the descriptor and node types). It writes
-  // nothing. A file as committed reports no change.
+  // head, with its unified diff: the file as a commit would record it. It
+  // writes nothing. A file as committed reports no change.
   rpc DiffFile(DiffFileRequest) returns (DiffFileResponse);
-  // ListBranches lists the private storage's branches with their roles.
-  rpc ListBranches(ListBranchesRequest) returns (ListBranchesResponse);
-  // GetHistory lists a branch's commits, newest first, bounded by
-  // vcs.history_page_size; an empty branch means the selected one.
-  rpc GetHistory(GetHistoryRequest) returns (GetHistoryResponse);
-  // CreateBranch creates a branch and selects it as the work branch. From
-  // the current head the sources stay as they are, uncommitted changes
-  // included. From the base, when the base's head differs from the current
-  // one, the sources are replaced by the base's tree, which requires them
-  // clean (DIRTY_SOURCES), the scenario not deployed (DEPLOY_ACTIVE), and
-  // current expected_revision and expected_binding. An existing name is
-  // refused (BRANCH_EXISTS); names follow git's reference rules
+  // CreateBranch creates a branch at the selected branch's head and selects
+  // it as the work branch. The sources stay as they are, uncommitted changes
+  // included, and the new branch starts with the passwords of the one it
+  // leaves. Requires expected_binding. An existing name is refused
+  // (BRANCH_EXISTS); names follow git's reference rules
   // (INVALID_BRANCH_NAME).
-  rpc CreateBranch(CreateBranchRequest) returns (BranchResponse);
-  // SwitchBranch selects a branch and replaces the sources with its tree,
-  // under the same preconditions as a creation from the base; the target
-  // must hold the scenario at the bound path (SCENARIO_NOT_IN_TARGET) and
+  rpc CreateBranch(CreateBranchRequest) returns (CreateBranchResponse);
+  // SwitchBranch selects a branch and replaces the sources with its tree. It
+  // requires clean sources (DIRTY_SOURCES), a scenario that is not deployed
+  // (DEPLOY_ACTIVE), and current expected_revision and expected_binding. A
+  // file the repository's .gitignore excludes is carried over, unless the
+  // target has one in its place (IGNORED_FILE_IN_THE_WAY); an empty folder is
+  // not. Each branch keeps its own passwords on this host: the switch puts
+  // aside those of the branch it leaves and brings back those of the target,
+  // which gets a copy of the first while it has none. Passwords the target's
+  // commit holds in clear are taken out of scenario.yaml, as by a save. The
+  // target must hold the scenario at the bound path (SCENARIO_NOT_IN_TARGET) and
   // load as a scenario, or nothing changes. Every switch writes a new
   // binding state, so a view of the previous branch is invalidated even
   // when the two trees are identical. Switching to the base selects no work
   // branch: the base branch itself is then the selected branch commits and
   // pushes go to.
-  rpc SwitchBranch(SwitchBranchRequest) returns (BranchResponse);
+  rpc SwitchBranch(SwitchBranchRequest) returns (SwitchBranchResponse);
   // PrepareCommit stages a commit of the saved sources on the selected
   // branch -- the work branch, or the base branch itself while none is
-  // chosen: it hashes every file's bytes into the private storage, builds the repository tree
-  // with the scenario's src/ subtree replaced and everything else preserved
-  // (the rest of the repository for a scenario at its root included), and
-  // renders a bounded diff against the branch's head. The preparation id
-  // must be presented to Commit within vcs.preparation_ttl; a backend
-  // restart invalidates every preparation. Requires something to commit
+  // chosen: it writes the changed files into the private storage, builds the
+  // repository tree with the scenario's src/ subtree replaced and everything
+  // else preserved (the rest of the repository for a scenario at its root
+  // included), and renders a bounded diff against the branch's head. The
+  // preparation id must be presented to Commit within vcs.preparation_ttl; a
+  // newer preparation of the scenario, or a backend restart, invalidates it.
+  // Requires something to commit
   // (NOTHING_TO_COMMIT). A client saves every editor buffer before calling:
   // the canvas autosave does not cover file editors.
   rpc PrepareCommit(PrepareCommitRequest) returns (Preparation);
-  // Commit records the prepared content with message and author (explicit,
-  // or the configured vcs.author_*; AUTHOR_REQUIRED when neither names
-  // both, AUTHOR_INVALID when one could break the commit header) and
-  // advances the branch it was prepared for. Every precondition of the
-  // preparation must still hold: the revision, the binding, the branch's
-  // head (HEAD_CHANGED), and the sources' actual bytes (PREPARATION_STALE,
-  // caught even for an in-place rewrite that kept size and time). A retry
-  // of a commit whose outcome was lost returns the commit the first call
-  // recorded rather than recording a second one.
+  // Commit records the prepared content with message and the configured
+  // author (vcs.author_name and vcs.author_email as last saved;
+  // AUTHOR_REQUIRED while either is empty) and advances the branch it was
+  // prepared for. The binding (BINDING_CHANGED) and the branch's head
+  // (HEAD_CHANGED) must be as they were prepared; a source edited since is an
+  // uncommitted change. A retry of a commit whose outcome was lost returns the
+  // commit the first call recorded rather than recording a second one.
   rpc Commit(CommitRequest) returns (CommitResponse);
   // InspectRemoteRepository reads a GitHub repository -- identity, fork
   // network, state, the account's role permissions -- and its branches.
@@ -146,8 +151,8 @@ service VersionControlService {
   rpc ImportRemoteScenario(ImportRemoteScenarioRequest) returns (ImportScenarioResponse);
   // LinkRemoteScenario links an existing, unlinked local scenario to a
   // GitHub repository under the rule of LinkScenario: a path the branch does
-  // not hold, or one holding exactly the local sources; anything else is
-  // LINK_AMBIGUOUS and nothing is written. Session and CSRF.
+  // not hold, or one holding the scenario as a commit would record it;
+  // anything else is LINK_AMBIGUOUS and nothing is written. Session and CSRF.
   rpc LinkRemoteScenario(LinkRemoteScenarioRequest) returns (LinkScenarioResponse);
   // SetPublication chooses where the selected branch is pushed: the base
   // repository or an existing fork in its network, verified on GitHub. It
@@ -210,38 +215,39 @@ service VersionControlService {
   rpc CreateGitHubPullRequest(CreateGitHubPullRequestRequest) returns (GitHubPullRequestResult);
   // InspectRemoval reports what deleting or unlinking a scenario would put
   // at risk -- uncommitted changes, local branches with the commits only
-  // this installation holds, the remote state and its reliability, remote
-  // operations being sent -- and the token that confirms exactly this
-  // state to ManagementService.Delete or UnlinkScenario.
+  // this installation holds, remote operations being sent -- and the token
+  // that confirms exactly this state to ManagementService.Delete.
   rpc InspectRemoval(InspectRemovalRequest) returns (RemovalReport);
-  // UnlinkScenario removes a scenario's Git storage for good, keeping its
-  // sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
+  // UnlinkScenario takes a scenario's Git storage away and keeps its sources,
+  // secrets and runs. The scenario as it was goes to the trash, its runs
+  // apart: ManagementService.RestoreFromTrash brings it back linked, with
+  // every branch. Requires expected_revision; the scenario may be deployed,
+  // and its storage damaged. Refused while a push or a pull request is being
+  // sent (REMOTE_OPERATION_PENDING). Nothing on GitHub is touched.
   rpc UnlinkScenario(UnlinkScenarioRequest) returns (UnlinkScenarioResponse);
 }
 
 // InspectRepositoryRequest names a local repository, or nothing.
 message InspectRepositoryRequest {
-  // path is absolute on the backend's filesystem, or relative to a
-  // configured root; empty lists only the roots.
+  // path is absolute on the backend's filesystem; empty lists the roots and
+  // their repositories.
   string path = 1;
 }
 
-// InspectRepositoryResponse describes the roots and, when a path was given,
-// the repository.
+// InspectRepositoryResponse describes the repository, or, when no path was
+// given, the roots.
 message InspectRepositoryResponse {
   // roots are the configured local repository roots, absolute.
   repeated string roots = 1;
-  // repositories are the repositories found directly under the roots.
+  // repositories are the roots that are repositories an import accepts, and
+  // those directly under them.
   repeated string repositories = 2;
   // path is the resolved repository path; empty when none was asked.
   string path = 3;
-  // bare reports a bare layout; false for a checkout whose .git directory
-  // is read without touching its working files.
-  bool bare = 4;
-  // head is the branch HEAD names, or empty.
-  string head = 5;
+  // head is the branch HEAD names; empty when it names none of branches.
+  string head = 4;
   // branches are the local branches.
-  repeated Branch branches = 6;
+  repeated Branch branches = 5;
 }
 
 // Branch is one branch with the commit it points to.
@@ -259,7 +265,7 @@ message ListRepositoryScenariosRequest {
 
 // ListRepositoryScenariosResponse lists the scenario directories found.
 message ListRepositoryScenariosResponse {
-  // paths are repository paths whose src/scenario.yaml is a descriptor,
+  // paths are the repository paths that hold a src/scenario.yaml,
   // e.g. "scenarios/water-plant"; "." is the repository root itself, listed
   // first when src/scenario.yaml lies at the top level.
   repeated string paths = 1;
@@ -299,7 +305,7 @@ message LinkScenarioRequest {
   string scenario_path = 5;
 }
 
-// LinkScenarioResponse is the revision the link was made at and the binding.
+// LinkScenarioResponse is the revision after the link and the binding.
 message LinkScenarioResponse {
   string revision = 1;
   Binding binding = 2;
@@ -323,12 +329,9 @@ message Binding {
   // state is an opaque token every binding write regenerates; mutations
   // present it as expected_binding.
   string state = 4;
-  // source_repository is the local path the history was replicated from,
-  // for display only.
-  string source_repository = 5;
   // remote is the GitHub repository the scenario was imported from or
   // linked to; unset for a scenario linked to a local repository only.
-  RemoteBinding remote = 6;
+  RemoteBinding remote = 5;
 }
 
 // RemoteBinding is a binding's GitHub identity.
@@ -360,11 +363,8 @@ message DiffFileRequest {
 }
 
 message DiffFileResponse {
-  // revision is the source revision the diff was read at.
-  string revision = 1;
-  // change is unset when the file is as committed; its patch holds the
-  // unified diff when textual.
-  Change change = 2;
+  // change is unset when the file is as committed.
+  Change change = 1;
 }
 
 // VersionControlStatus is a scenario's version-control state at one
@@ -372,21 +372,33 @@ message DiffFileResponse {
 message VersionControlStatus {
   // revision is the source revision this status belongs to.
   string revision = 1;
-  // linked is false for a scenario without a binding; the remaining fields
-  // are then unset.
-  bool linked = 2;
-  Binding binding = 3;
+  // binding is unset for an unlinked scenario, and so is all that follows.
+  Binding binding = 2;
   // base is the base branch's head.
-  Commit base = 4;
+  Commit base = 3;
   // current is the selected work branch's head, or base when none is
   // selected.
-  Commit current = 5;
-  // changes are the saved sources' differences from current's tree:
-  // content ids and modes only, never timestamps.
-  repeated Change changes = 6;
+  Commit current = 4;
+  // changes are the saved sources' differences from current's tree, without
+  // their patches: content ids and modes only, never timestamps.
+  repeated Change changes = 5;
   // remote is what this installation last knew of the GitHub remote; unset
   // without one. Reading it never reaches the network.
-  RemoteStatus remote = 7;
+  RemoteStatus remote = 6;
+  // branches are the private storage's branches, by name.
+  repeated LocalBranch branches = 7;
+  // history lists the selected branch's commits, newest first, at most
+  // vcs.history_page_size; history_more reports older ones.
+  repeated Commit history = 8;
+  bool history_more = 9;
+}
+
+// LocalBranch is a branch of a scenario's private storage.
+message LocalBranch {
+  string name = 1;
+  // on_github reports that GitHub had the branch when it was last fetched or
+  // pushed.
+  bool on_github = 2;
 }
 
 // RemoteFreshness says how far the remote state can be trusted.
@@ -420,13 +432,10 @@ message Comparison {
   // known is false when there is nothing to compare with.
   bool known = 1;
   RelationKind kind = 2;
-  // local_only and remote_only count the commits only each side has,
-  // capped at vcs.history_page_size (the *_capped flags).
+  // local_only and remote_only count the commits only each side has.
   int32 local_only = 3;
   int32 remote_only = 4;
-  bool local_capped = 5;
-  bool remote_capped = 6;
-  string merge_base = 7;
+  string merge_base = 5;
 }
 
 // RemoteStatus is the remote state at one revision.
@@ -463,6 +472,9 @@ message Commit {
   google.protobuf.Timestamp authored_at = 5;
   // message is the full commit message.
   string message = 6;
+  // published is set, in a status's history, on a commit that a branch last
+  // seen on GitHub, or in the local repository linked, holds.
+  bool published = 7;
 }
 
 // ChangeKind classifies one path's change.
@@ -492,60 +504,24 @@ message Change {
   FileMode to_mode = 4;
   int64 from_size = 5;
   int64 to_size = 6;
-  // textual reports that Preparation.patch holds a unified diff for this
-  // path; false for binary content, a file over vcs.diff_max_file_bytes,
-  // or once the patch budget ran out.
-  bool textual = 7;
-  // patch is this path's unified diff; set only by DiffFile.
-  string patch = 8;
+  // patch is this path's unified diff, in a preparation or a file's diff.
+  string patch = 7;
+  // no_patch is why there is no patch: "binary" for a side that is not text,
+  // "too-large" for a file over vcs.diff_max_file_bytes and for a diff over
+  // vcs.diff_max_bytes or vcs.diff_timeout, counted over a whole preparation.
+  string no_patch = 8;
 }
 
-// ListBranchesRequest names the scenario.
-message ListBranchesRequest {
-  string scenario_id = 1;
-}
-
-// ListBranchesResponse lists the private storage's branches with the
-// binding's roles.
-message ListBranchesResponse {
-  repeated Branch branches = 1;
-  string base_branch = 2;
-  string work_branch = 3;
-}
-
-// GetHistoryRequest names a scenario and branch.
-message GetHistoryRequest {
-  string scenario_id = 1;
-  // branch is the branch to list; empty means the selected one.
-  string branch = 2;
-  // limit caps the commits returned; zero or above the configured page
-  // size means the page size.
-  int32 limit = 3;
-}
-
-// GetHistoryResponse lists commits newest first.
-message GetHistoryResponse {
-  repeated Commit commits = 1;
-}
-
-// BranchOrigin says where CreateBranch starts.
-enum BranchOrigin {
-  BRANCH_ORIGIN_UNSPECIFIED = 0;
-  // BRANCH_ORIGIN_CURRENT starts at the selected branch's head; the
-  // sources are kept.
-  BRANCH_ORIGIN_CURRENT = 1;
-  // BRANCH_ORIGIN_BASE starts at the base branch's head; the sources are
-  // replaced when that differs from the current head.
-  BRANCH_ORIGIN_BASE = 2;
-}
-
-// CreateBranchRequest names the new branch and its origin.
+// CreateBranchRequest names the new branch.
 message CreateBranchRequest {
   string scenario_id = 1;
-  string expected_revision = 2;
-  string expected_binding = 3;
-  string name = 4;
-  BranchOrigin origin = 5;
+  string expected_binding = 2;
+  string name = 3;
+}
+
+// CreateBranchResponse is the binding, on the new branch.
+message CreateBranchResponse {
+  Binding binding = 1;
 }
 
 // SwitchBranchRequest names the branch to select.
@@ -556,13 +532,12 @@ message SwitchBranchRequest {
   string name = 4;
 }
 
-// BranchResponse is what a branch creation or switch produced.
-message BranchResponse {
+// SwitchBranchResponse is the binding, on the selected branch, and the
+// revision of the sources that replaced the previous ones: a client reloads
+// everything it shows.
+message SwitchBranchResponse {
   string revision = 1;
   Binding binding = 2;
-  // sources_replaced reports that src/ was replaced by the target tree, so
-  // a client must reload everything it shows.
-  bool sources_replaced = 3;
 }
 
 // PrepareCommitRequest names the scenario and the client's preconditions.
@@ -576,43 +551,27 @@ message PrepareCommitRequest {
   bool include_secrets = 4;
 }
 
-// Preparation is a commit ready for confirmation: exactly the content it
-// will record and the diff that content shows against the branch's head.
+// Preparation is a commit ready for confirmation: how the content it will
+// record differs from the branch's head.
 message Preparation {
   // preparation_id is the opaque id Commit must present.
   string preparation_id = 1;
-  // revision is the source revision the preparation holds; the commit
-  // requires it to still be current.
-  string revision = 2;
-  Binding binding = 3;
-  // branch is the selected branch the commit goes to; parent_commit its
-  // head.
-  string branch = 4;
-  string parent_commit = 5;
-  repeated Change changes = 6;
-  // patch is the unified diff of the textual changes, in changes order.
-  string patch = 7;
-  // patch_truncated reports that vcs.diff_max_bytes cut the patch short;
-  // changes is always complete.
-  bool patch_truncated = 8;
-  google.protobuf.Timestamp expires_at = 9;
+  // branch is the selected branch the commit goes to.
+  string branch = 2;
+  // changes is always complete, also when a patch is left out.
+  repeated Change changes = 3;
 }
 
-// CommitRequest confirms a preparation with its message and author.
+// CommitRequest confirms a preparation with its message.
 message CommitRequest {
   string scenario_id = 1;
   string preparation_id = 2;
   string message = 3;
-  // author_name and author_email override the configured author; both or
-  // neither.
-  string author_name = 4;
-  string author_email = 5;
 }
 
-// CommitResponse is the recorded commit and the binding it landed on.
+// CommitResponse is the recorded commit.
 message CommitResponse {
   Commit commit = 1;
-  Binding binding = 2;
 }
 
 // InspectRemoteRepositoryRequest names a GitHub repository.
@@ -816,11 +775,12 @@ enum VersionControlReason {
   VERSION_CONTROL_REASON_LINK_AMBIGUOUS = 3;
   // The binding changed since the client read it (ABORTED).
   VERSION_CONTROL_REASON_BINDING_CHANGED = 4;
-  // The preparation expired, is unknown, or predates a restart
-  // (FAILED_PRECONDITION).
+  // The preparation expired, is unknown, predates a restart, or a newer one
+  // replaced it (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_PREPARATION_EXPIRED = 5;
-  // The sources no longer match the prepared content (ABORTED).
-  VERSION_CONTROL_REASON_PREPARATION_STALE = 6;
+  // The scenario is linked, but its Git repository is missing from its
+  // storage: it can only be unlinked (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_REPOSITORY_MISSING = 6;
   // The sources have uncommitted changes (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_DIRTY_SOURCES = 7;
   // The scenario is deployed in some phase (FAILED_PRECONDITION).
@@ -833,8 +793,8 @@ enum VersionControlReason {
   VERSION_CONTROL_REASON_REPOSITORY_ROOT_DENIED = 10;
   // A configured limit was exceeded (RESOURCE_EXHAUSTED).
   VERSION_CONTROL_REASON_LIMIT_EXCEEDED = 11;
-  // The scenario's version-control area needs manual recovery
-  // (FAILED_PRECONDITION).
+  // The scenario's version-control area is damaged: it needs manual recovery,
+  // or to be unlinked (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_RECOVERY_NEEDED = 12;
   // The operation needs a work branch distinct from the base -- a pull
   // request -- and the base branch itself is selected (FAILED_PRECONDITION).
@@ -843,8 +803,8 @@ enum VersionControlReason {
   VERSION_CONTROL_REASON_NOTHING_TO_COMMIT = 14;
   // The commit message is empty (INVALID_ARGUMENT).
   VERSION_CONTROL_REASON_MESSAGE_REQUIRED = 15;
-  // Neither the request nor the configuration names a complete author
-  // (INVALID_ARGUMENT).
+  // The configuration names no complete commit author
+  // (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_AUTHOR_REQUIRED = 16;
   // The branch exists, or its name clashes with one that does: feature and
   // feature/x exclude each other (ALREADY_EXISTS).
@@ -858,16 +818,16 @@ enum VersionControlReason {
   // The target branch holds no scenario at the bound path
   // (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_SCENARIO_NOT_IN_TARGET = 21;
-  // The work branch moved since the commit was prepared (ABORTED).
+  // The branch moved since it was read (ABORTED).
   VERSION_CONTROL_REASON_HEAD_CHANGED = 22;
   // The subtree holds a symlink, submodule, LFS pointer, or a name the
   // supported filesystems refuse (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT = 23;
-  // The scenario has too many live preparations (RESOURCE_EXHAUSTED).
-  VERSION_CONTROL_REASON_TOO_MANY_PREPARATIONS = 24;
-  // Deleting or unlinking a linked scenario needs the token of an
-  // InspectRemoval of its state (FAILED_PRECONDITION; management.proto
-  // Delete, UnlinkScenario).
+  // A file the repository's .gitignore excludes is where the target has
+  // one: move or delete it (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_IGNORED_FILE_IN_THE_WAY = 24;
+  // Deleting a linked scenario needs the token of an InspectRemoval of its
+  // state (FAILED_PRECONDITION; management.proto Delete).
   VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED = 25;
   // The scenario has no GitHub remote (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_NOT_REMOTE = 26;
@@ -933,9 +893,6 @@ enum VersionControlReason {
   // remote branch did not move; only GitHub's branch protection or rulesets
   // can change that (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_BRANCH_PROTECTED = 58;
-  // The commit author holds a line break, control character, '<' or
-  // '>' (INVALID_ARGUMENT).
-  VERSION_CONTROL_REASON_AUTHOR_INVALID = 59;
 }
 
 // VersionControlError is the error detail a refused version-control
@@ -943,7 +900,7 @@ enum VersionControlReason {
 message VersionControlError {
   VersionControlReason reason = 1;
   // For DIVERGED: the two heads, their merge base (empty when none), and
-  // the commits only each side has (capped).
+  // the commits only each side has.
   string local_commit = 2;
   string remote_commit = 3;
   string merge_base = 4;
@@ -1049,13 +1006,9 @@ message InspectRemovalRequest {
 // RemovalBranch is a local branch in a removal summary.
 message RemovalBranch {
   string name = 1;
-  string head = 2;
-  // unpublished counts the commits no remote-tracking reference and no
-  // base reaches (capped): work only this installation holds.
-  int32 unpublished = 3;
-  bool capped = 4;
-  bool selected = 5;
-  bool base = 6;
+  // unpublished counts the commits that no branch last seen on GitHub, or in
+  // the local repository linked, holds: work only this installation has.
+  int32 unpublished = 2;
 }
 
 // RemovalReport is what a removal would put at risk.
@@ -1066,25 +1019,24 @@ message RemovalReport {
   bool linked = 2;
   repeated Change uncommitted = 3;
   repeated RemovalBranch branches = 4;
-  // remote is unset for a scenario linked to a local repository. An
-  // unknown or stale remote state does not prove that anything is
-  // published.
-  RemoteStatus remote = 5;
+  // storage_damaged reports a linked scenario whose binding or Git repository
+  // is missing or cannot be read: its branches are unknown, and it can only be
+  // unlinked.
+  bool storage_damaged = 5;
   // remote_pending: a push or a pull request being sent
   // refuses the removal.
   bool remote_pending = 6;
-  // token confirms this state to the removal; empty when linked is false.
-  string token = 8;
+  // token confirms this state to a delete or a replacement; empty when
+  // linked is false.
+  string token = 7;
 }
 
-// UnlinkScenarioRequest confirms an unlink.
+// UnlinkScenarioRequest names the scenario and the source revision the client
+// last saw.
 message UnlinkScenarioRequest {
   string scenario_id = 1;
   string expected_revision = 2;
-  string removal_token = 3;
 }
 
-// UnlinkScenarioResponse is an unlink's outcome.
-message UnlinkScenarioResponse {
-  string revision = 1;
-}
+// UnlinkScenarioResponse is empty: the sources and their revision stay.
+message UnlinkScenarioResponse {}

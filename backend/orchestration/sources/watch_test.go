@@ -269,17 +269,17 @@ func TestMutateOutlivesItsCaller(t *testing.T) {
 	w, first := f.watch(t)
 	tx := f.local("git/transactions/replace-sources-x")
 	ctx, cancel := context.WithCancel(t.Context())
-	_, err := f.coord.Mutate(ctx, "demo", first, All(), func() error {
+	rev, err := f.coord.Mutate(ctx, "demo", first, All(), func() error {
 		mkdir(t, filepath.Join(tx, "src"))
-		write(t, filepath.Join(tx, "journal.json"), `{"format":1,"op":"replace-sources","state":"publishing","binding":{"format":1},"refs":[{}]}`)
+		write(t, filepath.Join(tx, "journal.json"), `{"format":1,"binding":{"format":1},"refs":[{}]}`)
 		write(t, filepath.Join(tx, "src", "scenario.yaml"), "id: demo\nnodes: []\n")
 		cancel()
-		return errors.Join(storage.ErrRecoveryNeeded, os.Rename(f.path(""), filepath.Join(tx, "src.old")))
+		return errors.Join(storage.ErrHalfApplied, os.Rename(f.path(""), filepath.Join(tx, "src.old")))
 	})
-	if !errors.Is(err, storage.ErrRecoveryNeeded) || !errors.Is(err, context.Canceled) {
-		t.Fatalf("Mutate = %v, want its replay stopped by the caller's cancellation", err)
+	if err != nil {
+		t.Fatalf("Mutate = %v, want the completed replacement", err)
 	}
-	if got := next(t, w); got == first || got != f.read(t) {
+	if got := next(t, w); got == first || got != rev || got != f.read(t) {
 		t.Fatalf("Next = %s after %s, want the revision of the replaced sources", got, first)
 	}
 }

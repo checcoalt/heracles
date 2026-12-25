@@ -1,9 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { standInBackend } from './backend';
 
-// Passes once ScenarioEditorScreen renders the wired Version control panel (useVcs) in place of
-// SampleVcsPanel, and passes the branch badge from it.
-
 const PATCH =
   'diff --git a/src/files/plc/plant.py b/src/files/plc/plant.py\n--- a/src/files/plc/plant.py\n+++ b/src/files/plc/plant.py\n@@ -1 +1 @@\n-INFLOW = 0.02\n+INFLOW = 0.025\n';
 
@@ -22,7 +19,6 @@ const LINKED = {
   },
   'VersionControlService/GetStatus': {
     revision: 'r1',
-    linked: true,
     binding: {
       scenarioPath: 'scenarios/swat',
       baseBranch: 'main',
@@ -42,19 +38,17 @@ const LINKED = {
       publication: { known: true, kind: 'RELATION_KIND_SAME' },
       base: { known: true, kind: 'RELATION_KIND_AHEAD', localOnly: 1 },
     },
-  },
-  'VersionControlService/ListBranches': {
-    branches: [{ name: 'main' }, { name: 'tune' }],
-    baseBranch: 'main',
-    workBranch: 'tune',
-  },
-  'VersionControlService/GetHistory': {
-    commits: [
+    branches: [
+      { name: 'main', onGithub: true },
+      { name: 'tune', onGithub: true },
+    ],
+    history: [
       {
         hash: 'c2c2c2c2c2',
         message: 'Add the historian',
         authorName: 'Octo',
         authoredAt: '2026-12-15T09:00:00Z',
+        published: true,
       },
     ],
   },
@@ -62,14 +56,19 @@ const LINKED = {
 
 test('The editor shows the branch, and commits the reviewed changes with their diff', async ({ page }) => {
   let committed: unknown;
+  let saved: unknown;
   await standInBackend(page, {
     ...LINKED,
     'VersionControlService/PrepareCommit': {
       preparationId: 'p1',
-      revision: 'r2',
       branch: 'tune',
-      changes: [{ path: 'files/plc/plant.py', kind: 'CHANGE_KIND_MODIFIED', textual: true }],
-      patch: PATCH,
+      changes: [{ path: 'files/plc/plant.py', kind: 'CHANGE_KIND_MODIFIED', patch: PATCH }],
+    },
+    'ControlService/PutConfig': {
+      fromBody: (body) => {
+        saved = body;
+        return {};
+      },
     },
     'VersionControlService/Commit': {
       fromBody: (body) => {
@@ -84,10 +83,16 @@ test('The editor shows the branch, and commits the reviewed changes with their d
   await page.getByRole('button', { name: 'Review and commit' }).click();
   const review = page.getByRole('dialog', { name: 'Commit 1 change to tune' });
   await expect(review.getByText('INFLOW = 0.025')).toBeVisible();
+  // The settings name no author yet: the review asks for it, once.
+  await review.getByRole('textbox', { name: 'Your name' }).fill('Octo');
+  await review.getByRole('textbox', { name: 'Your email' }).fill('octo@example.org');
   await review.getByRole('textbox', { name: 'Commit message' }).fill('Raise the inflow');
   await review.getByRole('button', { name: 'Commit 1 change' }).click();
   // The toast, not its copy in the live region that a screen reader hears.
   await expect(page.locator('.hs-toast__text', { hasText: 'Committed 1 change to tune' })).toBeVisible();
+  expect(saved).toEqual({
+    updates: { 'vcs.author_name': 'Octo', 'vcs.author_email': 'octo@example.org' },
+  });
   expect(committed).toEqual({ scenarioId: 'swat-stage1', preparationId: 'p1', message: 'Raise the inflow' });
 });
 
@@ -106,8 +111,7 @@ test('A file Git letter shows its change since the last commit', async ({ page }
       fromBody: (body) => {
         asked = body;
         return {
-          revision: 'r1',
-          change: { path: 'files/plc/plant.py', kind: 'CHANGE_KIND_MODIFIED', textual: true, patch: PATCH },
+          change: { path: 'files/plc/plant.py', kind: 'CHANGE_KIND_MODIFIED', patch: PATCH },
         };
       },
     },
@@ -160,4 +164,33 @@ test('Version control opens a pull request with the title the preview suggests',
     headSha: 'hs',
     baseSha: 'bs',
   });
+});
+
+test('Unlink names the commits that exist only here, and takes the scenario out of its repository', async ({
+  page,
+}) => {
+  let unlinked: unknown;
+  await standInBackend(page, {
+    ...LINKED,
+    'VersionControlService/InspectRemoval': {
+      revision: 'r1',
+      linked: true,
+      branches: [{ name: 'main' }, { name: 'tune', unpublished: 2 }],
+      token: 'tok-1',
+    },
+    'VersionControlService/UnlinkScenario': {
+      fromBody: (body) => {
+        unlinked = body;
+        return {};
+      },
+    },
+  });
+  await page.goto('/scenarios/swat-stage1');
+  await page.getByRole('button', { name: 'Version control: branch tune, 1 change' }).click();
+  await page.getByRole('button', { name: 'Unlink from the repository' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Unlink from the repository?' });
+  await expect(dialog.getByText('tune: 2 commits')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Unlink' }).click();
+  await expect(page.locator('.hs-toast__text', { hasText: 'Unlinked.' })).toBeVisible();
+  expect(unlinked).toEqual({ scenarioId: 'swat-stage1', expectedRevision: 'r1' });
 });

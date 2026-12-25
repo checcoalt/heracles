@@ -17,7 +17,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -46,8 +46,8 @@ type (
 	Mode = domainvcs.Mode
 	// Ref is domainvcs.Ref.
 	Ref = domainvcs.Ref
-	// Author is domainvcs.Author.
-	Author = domainvcs.Author
+	// SourceInfo is domainvcs.SourceInfo.
+	SourceInfo = domainvcs.SourceInfo
 	// Remote is storage.Remote.
 	Remote = storage.Remote
 	// RemoteRepository is storage.RemoteRepository.
@@ -80,21 +80,16 @@ const (
 )
 
 // RepositoryInfo describes a local repository the user may import from, or
-// only the configured roots when no path was given.
+// what the configured roots hold when no path was given.
 type RepositoryInfo struct {
 	// Roots are the configured local repository roots, absolute.
 	Roots []string
-	// Repositories are the repositories found directly under the roots,
-	// as paths a request may name.
+	// Repositories are the roots that are repositories and those found
+	// directly under them, as paths a request may name.
 	Repositories []string
 	// Path is the resolved repository path; "" when none was asked.
 	Path string
-	// Bare reports a bare layout.
-	Bare bool
-	// Head is the branch HEAD names.
-	Head string
-	// Branches are the local branches.
-	Branches []Ref
+	SourceInfo
 }
 
 // ImportRequest names what ImportScenario brings in.
@@ -124,8 +119,8 @@ type LinkRequest struct {
 	ScenarioPath   string
 }
 
-// LinkResult is what a link or import produced.
-type LinkResult struct {
+// BindingResult is the binding an operation wrote, and the revision after it.
+type BindingResult struct {
 	Revision string
 	Binding  Binding
 }
@@ -144,67 +139,21 @@ type Status struct {
 	Current CommitInfo
 	// Changes are the sources' differences from Current's tree.
 	Changes []Change
+	// Branches are the local branches, by name.
+	Branches []Branch
+	// History lists the selected branch's newest commits; HistoryMore reports
+	// older ones.
+	History     []CommitInfo
+	HistoryMore bool
 	// Remote is the remote state; nil for a scenario without a remote.
 	Remote *RemoteStatus
 }
 
-// BranchList is every local branch with the binding's roles.
-type BranchList struct {
-	Branches   []Ref
-	BaseBranch string
-	WorkBranch string
-}
-
-// BranchOrigin says where a new branch starts.
-type BranchOrigin int
-
-// The origins CreateBranch accepts.
-const (
-	// FromCurrent starts at the head of the selected branch (the work
-	// branch, or the base when none is selected); the sources are kept.
-	FromCurrent BranchOrigin = iota + 1
-	// FromBase starts at the base branch's head; when that differs from
-	// the current tree the sources are replaced.
-	FromBase
-)
-
-// Valid reports whether o is one of the origins.
-func (o BranchOrigin) Valid() bool {
-	return o == FromCurrent || o == FromBase
-}
-
-// BranchResult is what a branch creation or switch produced.
-type BranchResult struct {
-	Revision string
-	Binding  Binding
-	// SourcesReplaced reports that src/ was replaced by the target tree.
-	SourcesReplaced bool
-}
-
-// Preparation is a commit ready for confirmation: exactly the content it
-// will record, with the diff that content shows against the branch.
-type Preparation struct {
-	ID         string
-	ScenarioID string
-	// Revision is the source revision it holds; the commit requires it to
-	// still be current.
-	Revision string
-	Binding  Binding
-	// Branch is the work branch the commit goes to; ParentCommit its head.
-	Branch       string
-	ParentCommit string
-	// Tree is the root tree the commit records.
-	Tree      string
-	Changes   []Change
-	Patch     string
-	Truncated bool
-	ExpiresAt time.Time
-}
-
-// CommitResult is what Commit produced.
-type CommitResult struct {
-	Commit  CommitInfo
-	Binding Binding
+// Branch is a local branch.
+type Branch struct {
+	Name string
+	// OnGitHub reports that GitHub had it when it was last fetched or pushed.
+	OnGitHub bool
 }
 
 // VersionControl is the surface the api layer serves; Service implements
@@ -213,33 +162,35 @@ type VersionControl interface {
 	RemoteVersionControl
 	InspectRepository(ctx context.Context, path string) (RepositoryInfo, error)
 	ListRepositoryScenarios(ctx context.Context, path, branch string) ([]string, error)
-	ImportScenario(ctx context.Context, req ImportRequest) (LinkResult, error)
-	LinkScenario(ctx context.Context, id, expectedRevision string, req LinkRequest) (LinkResult, error)
+	ImportScenario(ctx context.Context, req ImportRequest) (BindingResult, error)
+	LinkScenario(ctx context.Context, id, expectedRevision string, req LinkRequest) (BindingResult, error)
 	Status(ctx context.Context, id string) (Status, error)
-	DiffFile(ctx context.Context, id, path string) (FileDiff, error)
-	ListBranches(ctx context.Context, id string) (BranchList, error)
-	History(ctx context.Context, id, branch string, limit int) ([]CommitInfo, error)
-	CreateBranch(ctx context.Context, id, expectedRevision, expectedBinding, name string, from BranchOrigin) (BranchResult, error)
-	SwitchBranch(ctx context.Context, id, expectedRevision, expectedBinding, name string) (BranchResult, error)
+	DiffFile(ctx context.Context, id, path string) (*Change, error)
+	CreateBranch(ctx context.Context, id, expectedBinding, name string) (Binding, error)
+	SwitchBranch(ctx context.Context, id, expectedRevision, expectedBinding, name string) (BindingResult, error)
 	PrepareCommit(ctx context.Context, id, expectedRevision, expectedBinding string, includeSecrets bool) (Preparation, error)
-	Commit(ctx context.Context, id, prepID, message string, author Author) (CommitResult, error)
+	Commit(ctx context.Context, id, prepID, message string) (CommitInfo, error)
 	InspectRemoval(ctx context.Context, id string) (RemovalReport, error)
-	UnlinkScenario(ctx context.Context, id, expectedRevision, token string) (string, error)
+	UnlinkScenario(ctx context.Context, id, expectedRevision string) error
 }
 
 // Service implements VersionControl.
 var _ VersionControl = (*Service)(nil)
 
-// RunningChecker is the narrow view of the runtime registry.
-type RunningChecker interface {
+// Runtime is the narrow view of the orchestrator.
+type Runtime interface {
+	// IsRunning reports whether scenario id is deployed.
 	IsRunning(id string) bool
+	// CommitAuthor is the commit author the configuration names, as last
+	// saved; "" for what it does not.
+	CommitAuthor() (name, email string)
 }
 
 // Service implements the version-control use cases.
 type Service struct {
 	cfg     *config.AppConfig
 	logger  *slog.Logger
-	running RunningChecker
+	runtime Runtime
 	sources *sources.Coordinator
 	opener  domainvcs.Opener
 	// repos reads GitHub repositories; nil when the GitHub integration is
@@ -247,11 +198,14 @@ type Service struct {
 	repos domaingithub.Repositories
 	now   func() time.Time
 
-	// mu guards preparations, caches, relations, and publishing; it is never
-	// held while a scenario lock is acquired.
-	mu           sync.Mutex
+	// mu guards the maps below, by scenario id; it is never held while a
+	// scenario lock is acquired.
+	mu sync.Mutex
+	// preparations holds each scenario's latest one.
 	preparations map[string]*preparation
 	caches       map[string]*storage.BlobCache
+	// histories caches the last history read.
+	histories map[string]cachedHistory
 	// relations caches the latest history comparison of each kind per
 	// scenario: a status read after every save must not walk the history.
 	relations map[relationKey]cachedRelation
@@ -263,17 +217,18 @@ type Service struct {
 // New builds a Service over the configuration, a logger, the runtime view,
 // the source coordinator, the Git adapter opener and the GitHub repository
 // reader (nil when the GitHub integration is not ready).
-func New(cfg *config.AppConfig, logger *slog.Logger, running RunningChecker, coord *sources.Coordinator, opener domainvcs.Opener, repos domaingithub.Repositories) *Service {
+func New(cfg *config.AppConfig, logger *slog.Logger, runtime Runtime, coord *sources.Coordinator, opener domainvcs.Opener, repos domaingithub.Repositories) *Service {
 	return &Service{
 		cfg:          cfg,
 		logger:       logging.WithComponent(logger, "orchestration/vcs"),
-		running:      running,
+		runtime:      runtime,
 		sources:      coord,
 		opener:       opener,
 		repos:        repos,
 		now:          time.Now,
 		preparations: map[string]*preparation{},
 		caches:       map[string]*storage.BlobCache{},
+		histories:    map[string]cachedHistory{},
 		relations:    map[relationKey]cachedRelation{},
 		publishing:   map[string]bool{},
 	}
@@ -295,10 +250,10 @@ func (s *Service) validateBranch(name string) error {
 	return domainvcs.ValidateBranchName(name, s.cfg.VCS.BranchNameMaxBytes)
 }
 
-// diffOptions are the configured bounds of a rendered diff.
-func (s *Service) diffOptions() domainvcs.DiffOptions {
+// patchLimits are the configured bounds of a rendered diff.
+func (s *Service) patchLimits() domainvcs.PatchLimits {
 	v := s.cfg.VCS
-	return domainvcs.DiffOptions{MaxPatchBytes: v.DiffMaxBytes, MaxFileBytes: v.DiffMaxFileBytes}
+	return domainvcs.PatchLimits{MaxPatchBytes: v.DiffMaxBytes, MaxFileBytes: v.DiffMaxFileBytes, Timeout: v.DiffTimeout}
 }
 
 // cache returns scenario id's blob cache, creating it.
@@ -322,31 +277,23 @@ func (s *Service) openStore(ctx context.Context, id string) (domainvcs.Store, er
 	}
 	store, err := s.opener.Open(ctx, path)
 	if errors.Is(err, domainvcs.ErrNotRepository) {
-		return nil, fmt.Errorf("scenario %q: %w", id, ErrNotLinked)
+		return nil, fmt.Errorf("scenario %q: %w", id, ErrRepositoryMissing)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("scenario %q: open private storage: %w", id, err)
+		return nil, fmt.Errorf("scenario %q: open private storage: %w: %w", id, ErrRecoveryNeeded, err)
 	}
 	return store, nil
 }
 
-// srcPrefix is the repository path of a scenario's src/ tree.
-func srcPrefix(b Binding) string {
-	return domainvcs.SrcPrefix(b.Path)
-}
-
 // ignoreFilter reads ancestor rules from head and rules inside src/ from
 // their working copies, including uncommitted edits and deletions. Only
-// untracked entries can be ignored; tracked paths stay in every comparison.
-func (s *Service) ignoreFilter(ctx context.Context, id string, store domainvcs.Reader, binding Binding, head string) (func(storage.SourceEntry) bool, error) {
+// untracked entries can be ignored; the committed ones, those head holds, stay
+// in every comparison.
+func (s *Service) ignoreFilter(ctx context.Context, id string, store domainvcs.Store, binding Binding, head string, committed []domainvcs.TreeEntry) (func(storage.SourceEntry) bool, error) {
 	logging.Trace(ctx, s.logger, "ignore filter", "scenario_id", id, "head", head)
-	prefix := srcPrefix(binding)
+	prefix := domainvcs.SrcPrefix(binding.Path)
 	v := s.cfg.VCS
 	rules, err := store.IgnoreFiles(head, prefix, v.SubtreeMaxBytes)
-	if err != nil {
-		return nil, repositoryError(err)
-	}
-	committed, err := subtreeOrEmpty(store, head, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -392,20 +339,10 @@ func (s *Service) ignoreFilter(ctx context.Context, id string, store domainvcs.R
 	}, nil
 }
 
-// workingFiles is the versioned view of src/: tracked files and new files
-// admitted by the repository's .gitignore, filtered before reading content.
-func (s *Service) workingFiles(ctx context.Context, id string, store domainvcs.Reader, binding Binding, head string, cache *storage.BlobCache) ([]domainvcs.WorkingFile, error) {
-	include, err := s.ignoreFilter(ctx, id, store, binding, head)
-	if err != nil {
-		return nil, err
-	}
-	return s.repo().ListWorkingFilesIncluding(ctx, id, cache, include)
-}
-
-// checkNotRunning refuses an operation that replaces or binds the sources
-// of a deployed scenario.
+// checkNotRunning refuses an operation that replaces the sources of a deployed
+// scenario.
 func (s *Service) checkNotRunning(id string) error {
-	if s.running.IsRunning(id) {
+	if s.runtime.IsRunning(id) {
 		return fmt.Errorf("scenario %q: %w", id, ErrDeployActive)
 	}
 	return nil
@@ -420,52 +357,34 @@ func checkBinding(b Binding, expected string) error {
 	return nil
 }
 
-// resolveRepositoryPath resolves a user-given local repository path against
-// the configured roots: an absolute path must resolve (symlinks followed)
-// inside a root; a relative path is looked up under each root in order.
-// Nothing outside the roots is ever opened.
-func (s *Service) resolveRepositoryPath(raw string) (string, error) {
+// resolveRepositoryPath resolves a user-given local repository path: an
+// absolute one that, symlinks followed, lies in a configured root. Nothing
+// outside the roots is ever opened.
+func (s *Service) resolveRepositoryPath(path string) (string, error) {
 	roots, err := s.resolvedRoots()
 	if err != nil {
 		return "", err
 	}
-	if len(roots) == 0 {
-		return "", fmt.Errorf("%w: no vcs.local_repository_roots configured", ErrRepositoryRootDenied)
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("%w: %q is not an absolute path", ErrRepositoryRootDenied, path)
 	}
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", fmt.Errorf("%w: a repository path is required", ErrRepositoryRootDenied)
+	resolved, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("repository %q: %w", path, domainvcs.ErrNotRepository)
 	}
-	candidates := []string{raw}
-	if !filepath.IsAbs(raw) {
-		if strings.Contains(raw, "..") {
-			return "", fmt.Errorf("%w: %q", ErrRepositoryRootDenied, raw)
-		}
-		candidates = candidates[:0]
-		for _, root := range roots {
-			candidates = append(candidates, filepath.Join(root, raw))
+	if err != nil {
+		return "", fmt.Errorf("resolve repository path %q: %w", path, err)
+	}
+	for _, root := range roots {
+		if rel, err := filepath.Rel(root, resolved); err == nil && filepath.IsLocal(rel) {
+			return resolved, nil
 		}
 	}
-	for _, candidate := range candidates {
-		resolved, err := filepath.EvalSymlinks(candidate)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return "", fmt.Errorf("resolve repository path %q: %w", raw, err)
-		}
-		for _, root := range roots {
-			if resolved == root || strings.HasPrefix(resolved, root+string(os.PathSeparator)) {
-				return resolved, nil
-			}
-		}
-		return "", fmt.Errorf("%w: %q", ErrRepositoryRootDenied, raw)
-	}
-	return "", fmt.Errorf("repository %q: %w", raw, domainvcs.ErrNotRepository)
+	return "", fmt.Errorf("%w: %q", ErrRepositoryRootDenied, path)
 }
 
-// resolvedRoots returns the configured roots that exist, absolute and with
-// symlinks resolved.
+// resolvedRoots returns the configured roots that exist, absolute, with
+// symlinks resolved, each once.
 func (s *Service) resolvedRoots() ([]string, error) {
 	var roots []string
 	for _, root := range s.cfg.VCS.LocalRepositoryRoots {
@@ -480,30 +399,43 @@ func (s *Service) resolvedRoots() ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolve repository root %q: %w", root, err)
 		}
-		roots = append(roots, resolved)
+		if !slices.Contains(roots, resolved) {
+			roots = append(roots, resolved)
+		}
 	}
 	return roots, nil
 }
 
-// repositoriesUnder lists the repositories found directly under roots.
-func (s *Service) repositoriesUnder(ctx context.Context, roots []string) []string {
-	var out []string
+// repositoriesUnder lists, sorted, the repositories an import accepts among
+// roots and the directories directly under them.
+func (s *Service) repositoriesUnder(ctx context.Context, roots []string) ([]string, error) {
+	candidates := slices.Clone(roots)
 	for _, root := range roots {
 		entries, err := os.ReadDir(root)
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("read repository root: %w", err)
 		}
 		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			if _, err := s.opener.Inspect(ctx, filepath.Join(root, e.Name())); err == nil {
-				out = append(out, filepath.Join(root, e.Name()))
+			if e.IsDir() {
+				candidates = append(candidates, filepath.Join(root, e.Name()))
 			}
 		}
 	}
-	sort.Strings(out)
-	return out
+	slices.Sort(candidates)
+	var out []string
+	for _, path := range slices.Compact(candidates) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		_, err := s.opener.Inspect(ctx, path)
+		switch {
+		case err == nil:
+			out = append(out, path)
+		case !errors.Is(err, domainvcs.ErrNotRepository) && !errors.Is(err, domainvcs.ErrUnsupportedRepository):
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // repositoryError maps an adapter refusal of a source repository.

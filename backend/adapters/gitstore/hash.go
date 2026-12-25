@@ -22,12 +22,12 @@ func HashBlob(r io.Reader, size int64) (string, error) {
 // HashTree returns the root tree id ReplaceSubtree("", "", files) would
 // produce, without storing anything; symlinks are allowed, and no files
 // yields EmptyTreeHash.
-func HashTree(files []FileSpec) (string, error) {
+func HashTree(files []TreeEntry) (string, error) {
 	node, err := buildDirNode(files)
 	if err != nil {
 		return "", err
 	}
-	h, err := node.encode(func(FileSpec, plumbing.Hash) error { return nil }, hashTreeEntries)
+	h, err := node.encode(func(TreeEntry, plumbing.Hash) error { return nil }, hashTreeEntries)
 	if err != nil {
 		return "", err
 	}

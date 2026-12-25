@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,23 +100,8 @@ func TestInspectRemovalReportsWhatIsAtRisk(t *testing.T) {
 	if len(rep.Uncommitted) != 1 || !strings.HasSuffix(rep.Uncommitted[0].Path, "files/draft.py") {
 		t.Fatalf("uncommitted = %+v", rep.Uncommitted)
 	}
-	want := []RemovalBranch{
-		{Name: "side", Head: r.side, Unpublished: 2, Selected: true},
-		{Name: "trunk", Head: r.seed, Base: true},
-		{Name: "work", Head: r.work, Unpublished: 1},
-	}
-	if len(rep.Branches) != len(want) {
-		t.Fatalf("branches = %+v", rep.Branches)
-	}
-	for i := range want {
-		if rep.Branches[i] != want[i] {
-			t.Fatalf("branch %d = %+v, want %+v", i, rep.Branches[i], want[i])
-		}
-	}
-	// The remote state is what this installation last knew of the selected
-	// branch: side was never published, whatever happened to work.
-	if rep.Remote == nil || rep.Remote.BaseHead != r.seed || rep.Remote.PublicationHead != "" {
-		t.Fatalf("remote = %+v", rep.Remote)
+	if want := []RemovalBranch{{"side", 2}, {"trunk", 0}, {"work", 1}}; !slices.Equal(rep.Branches, want) {
+		t.Fatalf("branches = %+v, want %+v", rep.Branches, want)
 	}
 	// The token is a function of the state: the same state, the same token;
 	// a save, a commit, or a fetch, another one.
@@ -142,23 +128,22 @@ func TestInspectRemovalReportsWhatIsAtRisk(t *testing.T) {
 
 // TestInspectRemovalCountsCommitsOnTheBaseBranch checks that commits made
 // on the base branch itself, never pushed, are reported as work only this
-// installation holds, while a local-repository link counts its base as the
-// source's.
+// installation holds, while the imported ones are the source's.
 func TestInspectRemovalCountsCommitsOnTheBaseBranch(t *testing.T) {
 	r := newRemoteFixture(t)
 	r.seed()
 	r.importPlant("alpha")
-	head := r.commitEdit("alpha", "print('on trunk')\n")
+	r.commitEdit("alpha", "print('on trunk')\n")
 	rep := r.inspect("alpha")
-	if len(rep.Branches) != 1 || rep.Branches[0] != (RemovalBranch{Name: "trunk", Head: head, Unpublished: 1, Selected: true, Base: true}) {
+	if !slices.Equal(rep.Branches, []RemovalBranch{{"trunk", 1}}) {
 		t.Fatalf("branches = %+v, want trunk with one unpublished commit", rep.Branches)
 	}
 
 	f := newFixture(t)
-	repoPath, seed := f.bareSource("lab.git", repoFiles)
+	repoPath, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("beta", repoPath)
 	local := f.inspect("beta")
-	if len(local.Branches) != 1 || local.Branches[0] != (RemovalBranch{Name: "main", Head: seed, Selected: true, Base: true}) {
+	if !slices.Equal(local.Branches, []RemovalBranch{{"main", 0}}) {
 		t.Fatalf("local link branches = %+v, want main with nothing unpublished", local.Branches)
 	}
 }
@@ -168,12 +153,17 @@ func TestUnlinkKeepsTheSourcesOnly(t *testing.T) {
 	r := newRemovalFixture(t)
 	pushes := r.srv.Pushes.Load()
 	rep := r.inspect("alpha")
-	if rev, err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision, rep.Token); err != nil || rev == "" {
-		t.Fatalf("UnlinkScenario = %q, %v", rev, err)
+	before := r.status("alpha")
+	r.running.running["alpha"] = true
+	if err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision); err != nil {
+		t.Fatalf("UnlinkScenario of a deployed scenario = %v", err)
+	}
+	if _, ok := r.svc.histories["alpha"]; ok || r.svc.caches["alpha"] != nil {
+		t.Fatal("the service remembers the storage that went")
 	}
 	// The sources stay, the Git storage goes, GitHub is untouched.
-	if st := r.status("alpha"); st.Linked {
-		t.Fatal("the scenario is still linked")
+	if st := r.status("alpha"); st.Linked || st.Revision != rep.Revision {
+		t.Fatalf("status after the unlink = %+v, want it unlinked at %s", st, rep.Revision)
 	}
 	if _, err := os.Stat(filepath.Join(r.root, "alpha", ".heracles", "git")); !os.IsNotExist(err) {
 		t.Fatalf("the Git storage is still there: %v", err)
@@ -183,6 +173,14 @@ func TestUnlinkKeepsTheSourcesOnly(t *testing.T) {
 	}
 	if r.srv.Pushes.Load() != pushes || r.srv.Branch("owner", "repo", "work") != r.pushed || r.gh.creates != 0 {
 		t.Fatal("unlinking touched GitHub")
+	}
+	// The trash brings it back linked, every branch and change with it.
+	if _, err := r.library().RestoreFromTrash(ctx, r.trash()[0].Name, "back"); err != nil {
+		t.Fatalf("RestoreFromTrash: %v", err)
+	}
+	after := r.status("back")
+	if after.Binding != before.Binding || after.Current.Hash != r.side || len(after.Changes) != 1 || !slices.Equal(after.Branches, before.Branches) {
+		t.Fatalf("restored status = %+v, before %+v", after, before)
 	}
 }
 
@@ -229,9 +227,8 @@ func TestDeletedScenarioComesBackWhole(t *testing.T) {
 		after.Remote == nil || after.Remote.BaseHead != r.seed || after.Remote.Base.LocalOnly != 3 {
 		t.Fatalf("restored status = %+v, before %+v", after, before)
 	}
-	history, err := r.svc.History(ctx, "restored", "work", 10)
-	if err != nil || len(history) != 3 || history[0].Hash != r.work || history[1].Hash != r.pushed || history[2].Hash != r.seed {
-		t.Fatalf("restored history of work = %+v, %v", history, err)
+	if h := after.History; len(h) != 4 || h[1].Hash != r.work || h[1].Published || h[2].Hash != r.pushed || !h[2].Published || h[3].Hash != r.seed {
+		t.Fatalf("restored history = %+v", h)
 	}
 	if b, err := os.ReadFile(r.src("restored", "files/draft.py")); err != nil || string(b) != "print('draft 2')\n" {
 		t.Fatalf("restored draft = %q, %v", b, err)
@@ -248,8 +245,10 @@ func TestDeletedScenarioComesBackWhole(t *testing.T) {
 	if trash := r.trash(); len(trash) != 1 || trash[0].Scenario != "plain" {
 		t.Fatalf("trash = %+v", trash)
 	}
-	if _, err := r.svc.UnlinkScenario(ctx, "restored", "x", ""); !errors.Is(err, sources.ErrStaleRevision) {
-		t.Fatalf("UnlinkScenario at a stale revision = %v", err)
+	for revision, want := range map[string]error{"x": sources.ErrStaleRevision, "": sources.ErrRevisionRequired} {
+		if err := r.svc.UnlinkScenario(ctx, "restored", revision); !errors.Is(err, want) {
+			t.Fatalf("UnlinkScenario at revision %q = %v, want %v", revision, err, want)
+		}
 	}
 }
 
@@ -268,26 +267,71 @@ func TestRemovalNeedsNoVerificationOfAnUncertainPush(t *testing.T) {
 	if rep.RemotePending {
 		t.Fatalf("report after an uncertain push = %+v", rep)
 	}
-	if _, err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision, rep.Token); err != nil {
+	if err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision); err != nil {
 		t.Fatalf("UnlinkScenario after an uncertain push = %v", err)
 	}
 }
 
-func TestUnlinkOfARunningScenarioIsRefused(t *testing.T) {
-	r := newRemovalFixture(t)
-	rep := r.inspect("alpha")
-	r.running.running["alpha"] = true
-	if _, err := r.svc.UnlinkScenario(context.Background(), "alpha", rep.Revision, rep.Token); !errors.Is(err, ErrDeployActive) {
-		t.Fatalf("UnlinkScenario of a running scenario = %v", err)
+// TestADamagedStorageCanBeUnlinked checks a scenario whose repository or
+// binding is gone or unreadable is unlinked like any other.
+func TestADamagedStorageCanBeUnlinked(t *testing.T) {
+	for name, damage := range map[string]func(gitDir string) error{
+		"no repository": func(gitDir string) error { return os.RemoveAll(filepath.Join(gitDir, "repository.git")) },
+		"malformed binding": func(gitDir string) error {
+			return os.WriteFile(filepath.Join(gitDir, "binding.json"), []byte("{"), 0o600)
+		},
+		"broken repository": func(gitDir string) error {
+			return os.WriteFile(filepath.Join(gitDir, "repository.git", "config"), []byte("[core\n"), 0o600)
+		},
+		"malformed remote state": func(gitDir string) error {
+			return os.WriteFile(filepath.Join(gitDir, "remote.json"), []byte("{"), 0o600)
+		},
+		"no branch": func(gitDir string) error {
+			repo := filepath.Join(gitDir, "repository.git")
+			return errors.Join(os.RemoveAll(filepath.Join(repo, "refs", "heads")), os.RemoveAll(filepath.Join(repo, "packed-refs")))
+		},
+		"no objects": func(gitDir string) error {
+			objects := filepath.Join(gitDir, "repository.git", "objects")
+			return errors.Join(os.RemoveAll(objects), os.Mkdir(objects, 0o700))
+		},
+		"no binding": func(gitDir string) error { return os.Remove(filepath.Join(gitDir, "binding.json")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			path, _ := f.bareSource("lab.git", repoFiles)
+			rev := f.importPlant("plant", path).Revision
+			if err := damage(filepath.Join(f.root, "plant", ".heracles", "git")); err != nil {
+				t.Fatal(err)
+			}
+			want := ErrRecoveryNeeded
+			switch name {
+			case "no repository":
+				want = ErrRepositoryMissing
+			case "malformed remote state":
+				want = nil // The status of a local link does not read it.
+			}
+			if _, err := f.svc.Status(t.Context(), "plant"); !errors.Is(err, want) {
+				t.Fatalf("Status = %v, want %v", err, want)
+			}
+			if rep := f.inspect("plant"); !rep.Linked || !rep.StorageDamaged || rep.Revision != rev {
+				t.Fatalf("report = %+v", rep)
+			}
+			if err := f.svc.UnlinkScenario(t.Context(), "plant", rev); err != nil {
+				t.Fatalf("UnlinkScenario = %v", err)
+			}
+			if _, err := f.svc.LinkScenario(t.Context(), "plant", rev, LinkRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "scenarios/plant"}); err != nil {
+				t.Fatalf("linking it again = %v", err)
+			}
+		})
 	}
 }
 
 func TestInspectRemovalOfALocalLink(t *testing.T) {
 	f := newFixture(t)
-	path, head := f.bareSource("lab.git", repoFiles)
+	path, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	rep := f.inspect("plant")
-	if !rep.Linked || rep.Remote != nil || rep.RemotePending || len(rep.Branches) != 1 || rep.Branches[0].Head != head {
+	if !rep.Linked || rep.RemotePending || rep.StorageDamaged || len(rep.Branches) != 1 {
 		t.Fatalf("report of a local link = %+v", rep)
 	}
 }
@@ -298,8 +342,8 @@ func TestForgetDropsEveryRecordOfTheScenario(t *testing.T) {
 	f := newFixture(t)
 	s := f.svc
 	s.caches["a"], s.caches["b"] = storage.NewBlobCache(), storage.NewBlobCache()
-	s.preparations["p1"] = &preparation{summary: Preparation{ID: "p1", ScenarioID: "a"}}
-	s.preparations["p2"] = &preparation{summary: Preparation{ID: "p2", ScenarioID: "b"}}
+	s.preparations["a"], s.preparations["b"] = &preparation{}, &preparation{}
+	s.histories["a"], s.histories["b"] = cachedHistory{}, cachedHistory{}
 	s.relations[relationKey{"a", domainvcs.BaseRemote}] = cachedRelation{}
 	s.relations[relationKey{"b", domainvcs.BaseRemote}] = cachedRelation{}
 
@@ -308,8 +352,11 @@ func TestForgetDropsEveryRecordOfTheScenario(t *testing.T) {
 	if _, ok := s.caches["a"]; ok || len(s.caches) != 1 {
 		t.Errorf("caches = %v", s.caches)
 	}
-	if _, ok := s.preparations["p1"]; ok || len(s.preparations) != 1 {
+	if _, ok := s.preparations["a"]; ok || len(s.preparations) != 1 {
 		t.Errorf("preparations = %v", s.preparations)
+	}
+	if _, ok := s.histories["a"]; ok || len(s.histories) != 1 {
+		t.Errorf("histories = %v", s.histories)
 	}
 	if len(s.relations) != 1 {
 		t.Errorf("relations = %v", s.relations)

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"heracles/backend/logging"
 
@@ -26,10 +28,8 @@ type ReplicationLimits struct {
 
 // SourceInfo describes a local source repository.
 type SourceInfo struct {
-	// Bare reports a bare layout; false for a working tree with a .git
-	// directory, whose working files are never read.
-	Bare bool
-	// Head is the branch HEAD points to, or "" when detached.
+	// Head is the branch HEAD points to; "" when detached, or when that branch
+	// has no commit.
 	Head string
 	// Branches are the local branches, sorted by name.
 	Branches []Ref
@@ -39,7 +39,7 @@ type SourceInfo struct {
 // It applies the same layout checks as Replicate, so a repository it
 // describes is one Replicate accepts.
 func Inspect(ctx context.Context, path string) (SourceInfo, error) {
-	src, bare, err := openSource(ctx, path)
+	src, err := openSource(ctx, path)
 	if err != nil {
 		return SourceInfo{}, err
 	}
@@ -52,61 +52,93 @@ func Inspect(ctx context.Context, path string) (SourceInfo, error) {
 	if err != nil {
 		return SourceInfo{}, err
 	}
-	logging.Trace(ctx, nil, "inspected source repository", "path", path, "bare", bare, "head", head, "branches", len(branches))
-	return SourceInfo{Bare: bare, Head: head, Branches: branches}, nil
+	if !slices.ContainsFunc(branches, func(r Ref) bool { return r.Name == head }) {
+		head = ""
+	}
+	logging.Trace(ctx, nil, "inspected source repository", "path", path, "head", head, "branches", len(branches))
+	return SourceInfo{Head: head, Branches: branches}, nil
 }
 
-// OpenSource opens the local repository at path read-only, after the same
-// layout checks Replicate applies, so its committed trees can be listed. The
-// store traces on ctx's logger for its whole life.
-func OpenSource(ctx context.Context, path string) (*Store, error) {
-	src, _, err := openSource(ctx, path)
-	return src, err
+// ListPaths lists the path of every file committed on branch of the local
+// repository at path. It reads trees only, so a repository that lacks a file's
+// content is listed too; Replicate refuses it.
+func ListPaths(ctx context.Context, path, branch string) ([]string, error) {
+	src, err := openSource(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = src.Close() }()
+	head, err := src.Branch(branch)
+	if err != nil {
+		return nil, err
+	}
+	root, err := src.subtree(head, "")
+	if err != nil {
+		return nil, err
+	}
+	walker := object.NewTreeWalker(root, true, nil)
+	defer walker.Close()
+	var paths []string
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		name, entry, err := walker.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, walkError(head, err)
+		}
+		if entry.Mode != filemode.Dir {
+			paths = append(paths, name)
+		}
+	}
+	logging.Trace(ctx, nil, "listed source paths", "path", path, "branch", branch, "paths", len(paths))
+	return paths, nil
 }
 
 // openSource locates and opens a local repository, refusing layouts whose
 // objects could come from somewhere else or be incomplete: a .git file or a
 // commondir (linked worktrees), an alternates file, a symlinked object or
-// reference store, a shallow clone, and a non-SHA-1 object format. Only the
-// repository directory is opened: a working tree's files are never read.
-func openSource(ctx context.Context, path string) (*Store, bool, error) {
-	gitDir, bare, err := locateGitDir(path)
+// reference store, and a shallow clone. go-git refuses the extensions it does
+// not know, an object format among them. Only the repository directory is
+// opened: a working tree's files are never read.
+func openSource(ctx context.Context, path string) (*Store, error) {
+	gitDir, err := locateGitDir(path)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if err := refuseForeignObjects(path, gitDir); err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	repo, err := git.PlainOpen(gitDir)
 	if errors.Is(err, git.ErrRepositoryNotExists) {
-		return nil, false, fmt.Errorf("%q: %w", path, ErrNotRepository)
+		return nil, fmt.Errorf("%q: %w", path, ErrNotRepository)
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("%q: %w: %w", path, ErrUnsupportedRepository, err)
+		return nil, fmt.Errorf("%q: %w: %w", path, ErrUnsupportedRepository, err)
 	}
-	if err := refuseUnsupportedFormat(path, repo); err != nil {
-		return nil, false, err
+	if err := refuseUnsupportedVersion(path, repo); err != nil {
+		return nil, err
 	}
 	store, err := wrap(ctx, repo)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	logging.Trace(ctx, nil, "opened source repository", "path", path, "bare", bare)
-	return store, bare, nil
+	logging.Trace(ctx, nil, "opened source repository", "path", path)
+	return store, nil
 }
 
-// refuseUnsupportedFormat refuses a repository format version above 1 and an
-// object format other than SHA-1, which go-git's typed config ignores.
-func refuseUnsupportedFormat(path string, repo *git.Repository) error {
+// refuseUnsupportedVersion refuses a repository format version above 1, which
+// go-git does not check.
+func refuseUnsupportedVersion(path string, repo *git.Repository) error {
 	cfg, err := repo.Config()
 	if err != nil {
 		return fmt.Errorf("%q: %w: %w", path, ErrUnsupportedRepository, err)
 	}
 	if v := cfg.Raw.Section("core").Option("repositoryformatversion"); v != "" && v != "0" && v != "1" {
 		return fmt.Errorf("%q has repository format version %s: %w", path, v, ErrUnsupportedRepository)
-	}
-	if of := cfg.Raw.Section("extensions").Option("objectformat"); of != "" && of != "sha1" {
-		return fmt.Errorf("%q uses object format %q: %w", path, of, ErrUnsupportedRepository)
 	}
 	return nil
 }
@@ -147,30 +179,30 @@ func refuseForeignObjects(path, gitDir string) error {
 
 // locateGitDir finds the repository directory behind path: path/.git for a
 // working tree, path itself for a bare layout (HEAD, objects/, refs/).
-func locateGitDir(path string) (string, bool, error) {
+func locateGitDir(path string) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return "", false, fmt.Errorf("%q: %w", path, ErrNotRepository)
+			return "", fmt.Errorf("%q: %w", path, ErrNotRepository)
 		}
-		return "", false, fmt.Errorf("inspect %q: %w", path, err)
+		return "", fmt.Errorf("inspect %q: %w", path, err)
 	}
 	if !info.IsDir() {
-		return "", false, fmt.Errorf("%q: %w", path, ErrNotRepository)
+		return "", fmt.Errorf("%q: %w", path, ErrNotRepository)
 	}
 	dotGit := filepath.Join(path, git.GitDirName)
 	switch dotInfo, err := os.Lstat(dotGit); {
 	case err == nil && dotInfo.IsDir():
-		return dotGit, false, nil
+		return dotGit, nil
 	case err == nil:
-		return "", false, fmt.Errorf("%q has a .git entry that is not a directory (a linked worktree or submodule checkout): %w", path, ErrUnsupportedRepository)
+		return "", fmt.Errorf("%q has a .git entry that is not a directory (a linked worktree or submodule checkout): %w", path, ErrUnsupportedRepository)
 	case !errors.Is(err, fs.ErrNotExist):
-		return "", false, fmt.Errorf("inspect %q: %w", path, err)
+		return "", fmt.Errorf("inspect %q: %w", path, err)
 	}
 	if isBareLayout(path) {
-		return path, true, nil
+		return path, nil
 	}
-	return "", false, fmt.Errorf("%q: %w", path, ErrNotRepository)
+	return "", fmt.Errorf("%q: %w", path, ErrNotRepository)
 }
 
 // isBareLayout reports whether dir has the entries every bare repository
@@ -195,7 +227,7 @@ func isBareLayout(dir string) bool {
 // ErrLimitExceeded as soon as limits would be exceeded, and with ctx's error
 // when the context ends.
 func Replicate(ctx context.Context, src, dest, branch string, limits ReplicationLimits) (string, error) {
-	source, _, err := openSource(ctx, src)
+	source, err := openSource(ctx, src)
 	if err != nil {
 		return "", err
 	}
@@ -222,14 +254,11 @@ func Replicate(ctx context.Context, src, dest, branch string, limits Replication
 	// Copy objects first, so the branch never names a partial history
 	c := &copier{ctx: ctx, src: source, dest: target, limits: limits, copied: map[plumbing.Hash]bool{}}
 	tip := plumbing.NewHash(head)
-	if err := c.copyHistory(tip, map[plumbing.Hash]bool{}); err != nil {
+	if err := c.copyHistory(tip); err != nil {
 		return "", err
 	}
 	if err := target.repo.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName(branch), tip)); err != nil {
 		return "", fmt.Errorf("replicate: set branch %q: %w", branch, err)
-	}
-	if err := target.setHead(branch); err != nil {
-		return "", err
 	}
 	ok = true
 	logging.Trace(ctx, nil, "replicated repository", "src", src, "dest", dest, "branch", branch, "objects", c.objects, "bytes", c.bytes)
@@ -265,14 +294,14 @@ type copier struct {
 	bytes   int64
 }
 
-// copyHistory copies every commit reachable from head not yet in seen,
-// each with its complete tree.
-func (c *copier) copyHistory(head plumbing.Hash, seen map[plumbing.Hash]bool) error {
+// copyHistory copies every commit reachable from head, each with its complete
+// tree.
+func (c *copier) copyHistory(head plumbing.Hash) error {
 	commit, err := c.src.repo.CommitObject(head)
 	if err != nil {
 		return c.sourceError(head, err)
 	}
-	iter := object.NewCommitPreorderIter(commit, seen, nil)
+	iter := object.NewCommitPreorderIter(commit, nil, nil)
 	defer iter.Close()
 	return iter.ForEach(func(cm *object.Commit) error {
 		if err := c.ctx.Err(); err != nil {

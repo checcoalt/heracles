@@ -18,12 +18,10 @@ func TestRemovalOverTheWire(t *testing.T) {
 			Revision: "r1", Linked: true, Token: "tok", RemotePending: true,
 			Uncommitted: []vcs.Change{{Path: "files/draft.py", Kind: vcs.ChangeAdded}},
 			Branches: []vcs.RemovalBranch{
-				{Name: "side", Head: "s", Unpublished: 2, Capped: true, Selected: true},
-				{Name: "trunk", Head: "t", Base: true},
+				{Name: "side", Unpublished: 2},
+				{Name: "trunk"},
 			},
-			Remote: &vcs.RemoteStatus{BaseHead: "t", Freshness: vcs.FreshnessStale},
 		},
-		unlinked: "r2",
 	}
 	client := newVCSClient(t, fake)
 
@@ -36,22 +34,17 @@ func TestRemovalOverTheWire(t *testing.T) {
 		len(r.GetUncommitted()) != 1 || r.GetUncommitted()[0].GetKind() != heraclesv1.ChangeKind_CHANGE_KIND_ADDED {
 		t.Fatalf("report = %+v", r)
 	}
-	if b := r.GetBranches(); len(b) != 2 || b[0].GetName() != "side" || b[0].GetUnpublished() != 2 || !b[0].GetCapped() || !b[0].GetSelected() || b[0].GetBase() ||
-		!b[1].GetBase() || b[1].GetUnpublished() != 0 {
+	if b := r.GetBranches(); len(b) != 2 || b[0].GetName() != "side" || b[0].GetUnpublished() != 2 || b[1].GetUnpublished() != 0 {
 		t.Fatalf("branches = %+v", b)
 	}
-	if rs := r.GetRemote(); rs.GetBaseHead() != "t" || rs.GetFreshness() != heraclesv1.RemoteFreshness_REMOTE_FRESHNESS_STALE {
-		t.Fatalf("remote = %+v", rs)
-	}
-	// A local link has no remote section.
-	fake.removal.Remote = nil
-	if rep, err := client.InspectRemoval(ctx, connect.NewRequest(&heraclesv1.InspectRemovalRequest{ScenarioId: "plant"})); err != nil || rep.Msg.GetRemote() != nil {
-		t.Fatalf("report of a local link = %+v, %v", rep, err)
+	fake.removal = vcs.RemovalReport{Linked: true, StorageDamaged: true}
+	if rep, err := client.InspectRemoval(ctx, connect.NewRequest(&heraclesv1.InspectRemovalRequest{ScenarioId: "plant"})); err != nil || !rep.Msg.GetStorageDamaged() {
+		t.Fatalf("report of a damaged storage = %+v, %v", rep, err)
 	}
 
-	unlinked, err := client.UnlinkScenario(ctx, connect.NewRequest(&heraclesv1.UnlinkScenarioRequest{ScenarioId: "plant", ExpectedRevision: "r1", RemovalToken: "tok"}))
-	if err != nil || fake.gotRevision != "r1" || fake.gotRemovalToken != "tok" || unlinked.Msg.GetRevision() != "r2" {
-		t.Fatalf("UnlinkScenario = %+v, %v (revision %q, token %q)", unlinked, err, fake.gotRevision, fake.gotRemovalToken)
+	_, err = client.UnlinkScenario(ctx, connect.NewRequest(&heraclesv1.UnlinkScenarioRequest{ScenarioId: "plant", ExpectedRevision: "r1"}))
+	if err != nil || fake.gotMethod != "UnlinkScenario" || fake.gotRevision != "r1" {
+		t.Fatalf("UnlinkScenario = %v (revision %q)", err, fake.gotRevision)
 	}
 
 	// Ids are checked before anything runs.

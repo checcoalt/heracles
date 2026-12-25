@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/domain/vcs` is the domain's view of a scenario's version control. It declares the Git store contract (`Reader`, `Store`, `Remote`, `StoreOpener`, `Opener`) that the composition root satisfies with [gitstore](../adapters/gitstore.md), re-exports that adapter's plain types, sentinels and hash functions under domain names, and holds the rules that need no repository: branch names, scenario paths inside a repository, portability of a scenario's `src/` subtree, working-tree comparison, commit authors, and remote freshness and history relations. It sits in the domain layer and does no I/O of its own: only `ApplyRefMovesAt` reaches a store, through the opener its caller passes. `orchestration/vcs` drives every user-facing Git operation through it, `domain/scenario/storage` uses its rules and replays branch moves during recovery, the orchestrator obtains each deploy's `Provenance` through `orchestration/vcs`, and `cmd/heracles` adapts `gitstore` to `Opener`. It imports `gitstore` and `golang.org/x/text/unicode/norm`.
+`backend/domain/vcs` is the domain's view of a scenario's version control. It declares the Git store contract (`Store`, `Remote`, `StoreOpener`, `Opener`) that the composition root satisfies with [gitstore](../adapters/gitstore.md), re-exports that adapter's plain types, sentinels and hash functions under domain names, and holds the rules that need no repository: branch names, scenario paths inside a repository, portability of a scenario's `src/` subtree, working-tree comparison, and remote freshness and history relations. It sits in the domain layer and does no I/O of its own: only `ApplyRefMovesAt` reaches a store, through the opener its caller passes. `orchestration/vcs` drives every user-facing Git operation through it, `domain/scenario/storage` uses its rules and replays branch moves during recovery, the orchestrator obtains each deploy's `Provenance` through `orchestration/vcs`, and `cmd/heracles` adapts `gitstore` to `Opener`. It imports `gitstore` and `golang.org/x/text/unicode/norm`.
 
 
 ## Data model
@@ -12,7 +12,7 @@ classDiagram
     class Opener {
         <<interface>>
         +Inspect(ctx, path) SourceInfo
-        +OpenSource(ctx, path) Reader
+        +ListPaths(ctx, path, branch) paths
         +Replicate(ctx, src, dest, branch, limits) head
         +Init(ctx, path) Store
         +Remote(url, token) Remote
@@ -21,22 +21,20 @@ classDiagram
         <<interface>>
         +Open(ctx, path) Store
     }
-    class Reader {
+    class Store {
         <<interface>>
         +Branches() Ref[]
         +Commit(hash) CommitInfo
+        +Log(hash, published, limit) CommitInfo[]
         +ListTree(hash, prefix) TreeEntry[]
         +IgnoreFiles(hash, prefix, maxBytes) IgnoreFile[]
         +OpenBlob(hash) ReadCloser
-    }
-    class Store {
-        <<interface>>
         +WriteBlob(r, size) string
         +ReplaceSubtree(base, prefix, files) string
         +WriteCommit(tree, parents, author, message) string
         +ApplyRefMoves(moves) error
         +SetRemoteRef(name, hash) error
-        +Relation(a, b, limit) Relation
+        +Relation(a, b) Relation
         +InstallPack(path) error
     }
     class Remote {
@@ -51,10 +49,6 @@ classDiagram
         +MaxTotalBytes int64
         +MaxPathBytes int
     }
-    class Author {
-        +Name string
-        +Email string
-    }
     class Provenance {
         +Tree string
         +Commit string
@@ -62,20 +56,17 @@ classDiagram
     }
     Opener --|> StoreOpener
     StoreOpener ..> Store : opens
-    Store --|> Reader
-    Opener ..> Reader : OpenSource
     Opener ..> Remote : Remote
     Remote ..> Store : Push reads
 ```
 
 | Type | Role |
 | :--- | :--- |
-| `Opener`, `StoreOpener` | The factory injected by `cmd/heracles`: open or create a scenario's private bare store, inspect, open or replicate a local repository, reach a remote. `StoreOpener` is the slice recovery needs. |
-| `Reader`, `Store` | A repository read-only (a local source) and a scenario's writable private store. Branches move only by compare-and-set (`UpdateBranch`, `ApplyRefMoves`). |
+| `Opener`, `StoreOpener` | The factory injected by `cmd/heracles`: open or create a scenario's private bare store, inspect, list or replicate a local repository, reach a remote. `StoreOpener` is the slice recovery needs. |
+| `Store` | A scenario's private store. Branches move only by compare-and-set (`UpdateBranch`, `ApplyRefMoves`). |
 | `Remote` | One remote repository reached with one token: list branches, fetch a pack, push one non-forced update. |
-| `TreeEntry`, `WorkingFile`, `Change`, `FileSpec` | A listed file, the same shape read from the working tree, one path's difference, and a blob to place in a tree being built; aliases of the adapter's types. |
+| `TreeEntry`, `WorkingFile`, `Change` | A file of a tree listed or being built, the same shape read from the working tree, and one path's difference; aliases of the adapter's types. |
 | `SubtreeLimits` | The bounds of a scenario subtree being imported, applied or committed. |
-| `Author` | A commit author as a request or the configuration supplies it. |
 | `Freshness`, `RelationKind` | How far a scenario's remote state can be trusted, and how a local head relates to a target (same, ahead, behind, diverged). |
 | `Provenance` | The sources one deploy ran: the tree id of the snapshot's `src/`, the branch head, and whether the two agree. |
 
@@ -107,7 +98,7 @@ flowchart TD
 
 ### Scenario discovery in a repository
 
-`ScenarioPaths` takes a whole-tree listing and returns every directory holding `src/scenario.yaml`: the root first, then the others in listing order. A directory that fails `ValidateScenarioPath` is skipped, and so is a scenario lying inside another one's `src/`, so two linked scenarios never own overlapping sources. `orchestration/vcs` uses it to list the scenarios of a local or remote repository before import.
+`ScenarioPaths` takes the paths of a whole tree and returns every directory holding `src/scenario.yaml`: the root first, then the others in listing order. A directory that fails `ValidateScenarioPath` is skipped, and so is a scenario lying inside another one's `src/`, whose sources overlap: it is not offered, and a request that names it is not refused. `orchestration/vcs` uses it to list the scenarios of a local or remote repository before import.
 
 ### Working-tree status and commit
 
@@ -123,13 +114,14 @@ sequenceDiagram
     V-->>O: added, modified, deleted, sorted
     Note over O: PrepareCommit
     O->>V: CheckPortability(working, limits)
-    O->>S: WriteBlob per file, ReplaceSubtree
+    O->>V: Compare(working, committed)
+    O->>S: WriteBlob per missing file, ReplaceSubtree
+    O->>V: FilePatch per change
     Note over O: Commit
-    O->>V: ResolveAuthor(request, configured)
     O->>S: WriteCommit, UpdateBranch
 ```
 
-`Compare` matches paths: an entry is modified when its blob id or mode differs, and a path present on one side only is added or deleted. `ResolveAuthor` takes the request's author when both fields are set, the configured one when the request names none, and refuses a partial author with `ErrAuthorRequired`; a control character, `<` or `>` in either field is `ErrInvalidAuthor`, since both are written verbatim into the commit header. `ToFileSpecs` turns the working listing into the specs `ReplaceSubtree` and `HashTree` take.
+`Compare` matches paths: an entry is modified when its blob id or mode differs, and a path present on one side only is added or deleted.
 
 ### Remote state
 
@@ -159,7 +151,7 @@ flowchart LR
     vcs -- "types, sentinels, hashes" --> gitstore
 ```
 
-- **Configuration.** The package reads no configuration; callers pass the values. They come from [`[vcs]`](../../../config-reference.md#vcs) (`subtree_max_files`, `subtree_max_file_bytes`, `subtree_max_bytes` and `subtree_max_path_bytes` for `SubtreeLimits`, `branch_name_max_bytes` for `ValidateBranchName`, `author_name` and `author_email` for `ResolveAuthor`) and [`[github]`](../../../config-reference.md#github) (`remote_stale_after` for `RemoteFreshness`).
+- **Configuration.** The package reads no configuration; callers pass the values. They come from [`[vcs]`](../../../config-reference.md#vcs) (`subtree_max_files`, `subtree_max_file_bytes`, `subtree_max_bytes` and `subtree_max_path_bytes` for `SubtreeLimits`, `branch_name_max_bytes` for `ValidateBranchName`) and [`[github]`](../../../config-reference.md#github) (`remote_stale_after` for `RemoteFreshness`).
 - **Host resources.** None directly. `ApplyRefMovesAt` opens a bare repository on disk through the opener it is given.
 - **Logging.** None. The rules are pure, and the store operations behind the interfaces trace in the adapter.
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -295,6 +296,9 @@ func TestOnlyOnePushPerScenarioIsInFlight(t *testing.T) {
 		close(entered)
 		<-release
 	})
+	// The server waits for its requests to end: a failure below must let go.
+	letGo := sync.OnceFunc(func() { close(release) })
+	defer letGo()
 	st := r.status("alpha")
 	req := PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local}
 	done := make(chan error, 1)
@@ -315,10 +319,10 @@ func TestOnlyOnePushPerScenarioIsInFlight(t *testing.T) {
 	if err != nil || !rep.RemotePending {
 		t.Fatalf("removal report during a push = %+v, %v", rep, err)
 	}
-	if _, err := r.svc.UnlinkScenario(context.Background(), "alpha", rep.Revision, rep.Token); !errors.Is(err, ErrRemoteOperationPending) {
+	if err := r.svc.UnlinkScenario(context.Background(), "alpha", rep.Revision); !errors.Is(err, ErrRemoteOperationPending) {
 		t.Fatalf("UnlinkScenario during a push = %v, want ErrRemoteOperationPending", err)
 	}
-	close(release)
+	letGo()
 	if err := <-done; err != nil {
 		t.Fatalf("first Push = %v", err)
 	}

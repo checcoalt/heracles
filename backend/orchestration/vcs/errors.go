@@ -25,15 +25,18 @@ var (
 	// ErrBindingChanged is returned when the binding (branch, path, link)
 	// changed since the caller read it.
 	ErrBindingChanged = errors.New("the scenario's branch or binding changed since it was read")
+	// ErrRepositoryMissing is returned for a linked scenario whose Git
+	// repository is gone from its storage: it can only be unlinked.
+	ErrRepositoryMissing = errors.New("the scenario's Git repository is missing from its storage")
 	// ErrPreparationExpired is returned for a commit preparation that is
-	// unknown, expired, or made by a previous backend run.
+	// unknown, expired, replaced by a newer one, or made by a previous backend
+	// run.
 	ErrPreparationExpired = errors.New("the commit preparation expired or does not exist")
-	// ErrPreparationStale is returned when the sources no longer match the
-	// prepared content, byte for byte.
-	ErrPreparationStale = errors.New("the sources changed after the commit was prepared")
 	// ErrDirtySources is returned when an operation that replaces the
 	// sources finds them different from the current branch's tree.
 	ErrDirtySources = errors.New("the sources have uncommitted changes")
+	// ErrIgnoredCollision is storage.ErrIgnoredCollision.
+	ErrIgnoredCollision = storage.ErrIgnoredCollision
 	// ErrDeployActive is returned when the scenario is registered in the
 	// runtime (starting, running, paused, or stopping).
 	ErrDeployActive = errors.New("the scenario is deployed")
@@ -55,18 +58,13 @@ var (
 	// ErrNothingToCommit is returned when the sources equal the branch's
 	// tree.
 	ErrNothingToCommit = errors.New("the sources equal the branch's last commit; nothing to commit")
-	// ErrBranchOriginRequired is returned for a branch creation naming no
-	// known origin.
-	ErrBranchOriginRequired = errors.New("a branch origin is required")
 	// ErrMessageRequired is returned for an empty commit message.
 	ErrMessageRequired = errors.New("a commit message is required")
-	// ErrAuthorRequired is domainvcs.ErrAuthorRequired.
-	ErrAuthorRequired = domainvcs.ErrAuthorRequired
-	// ErrInvalidAuthor is domainvcs.ErrInvalidAuthor.
-	ErrInvalidAuthor = domainvcs.ErrInvalidAuthor
-	// ErrBranchExists is returned when creating a branch whose name another
-	// one has, or holds as a folder.
-	ErrBranchExists = errors.New("the branch name is taken")
+	// ErrAuthorRequired is returned while the configuration names no complete
+	// commit author.
+	ErrAuthorRequired = errors.New("commits need an author: set vcs.author_name and vcs.author_email")
+	// ErrBranchExists is domainvcs.ErrRefExists.
+	ErrBranchExists = domainvcs.ErrRefExists
 	// ErrBranchNotFound is domainvcs.ErrRefNotFound.
 	ErrBranchNotFound = domainvcs.ErrRefNotFound
 	// ErrInvalidBranchName is domainvcs.ErrInvalidBranchName.
@@ -76,14 +74,11 @@ var (
 	// ErrScenarioNotInTarget is returned when the target branch holds no
 	// scenario at the bound path.
 	ErrScenarioNotInTarget = errors.New("the target branch holds no scenario at the bound path")
-	// ErrHeadChanged is returned when the work branch moved since the
-	// commit was prepared.
-	ErrHeadChanged = errors.New("the branch moved since the commit was prepared")
+	// ErrHeadChanged is returned when the branch moved since the caller read
+	// it.
+	ErrHeadChanged = errors.New("the branch moved since it was read")
 	// ErrUnsupportedContent is domainvcs.ErrUnsupportedContent.
 	ErrUnsupportedContent = domainvcs.ErrUnsupportedContent
-	// ErrTooManyPreparations is returned when a scenario already has the
-	// configured number of live preparations.
-	ErrTooManyPreparations = errors.New("too many pending commit preparations for this scenario")
 	// ErrNotRemote is returned for a remote operation on a scenario not
 	// linked to a GitHub repository.
 	ErrNotRemote = errors.New("the scenario is not linked to a GitHub repository")
@@ -162,7 +157,7 @@ var (
 	// of the scenario is being sent, by what cannot run beside it.
 	ErrRemoteOperationPending = errors.New("a push or a pull request of this scenario is being sent; wait for it to end")
 	// ErrHistoryLossUnacknowledged is returned when a linked scenario would
-	// be deleted or unlinked without the token of an inspection of its
+	// be deleted or replaced without the token of an inspection of its
 	// state: its local Git history would go unseen.
 	ErrHistoryLossUnacknowledged = errors.New("removing this scenario's Git storage requires inspecting and confirming it first")
 	// ErrRemovalStale is returned when the scenario changed since the
@@ -181,7 +176,7 @@ func (e *RemoteRateLimitedError) Error() string {
 }
 
 // DivergedError details a divergence: the two heads, their merge base ("" when
-// none), and the commits only each side has (capped).
+// none), and the commits only each side has.
 type DivergedError struct {
 	Local, Remote, MergeBase string
 	LocalOnly, RemoteOnly    int

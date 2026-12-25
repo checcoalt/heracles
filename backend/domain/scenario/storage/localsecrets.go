@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 
 	"heracles/backend/domain/scenario"
+	"heracles/backend/logging"
 	"heracles/backend/schema"
 )
 
@@ -18,6 +20,10 @@ import (
 // metadata, never exported or versioned. The source carries
 // schema.RedactedSecret in their place.
 const secretsRel = localRel + "/secrets.json"
+
+// branchSecretsRel holds the secrets of a linked scenario's other branches, by
+// branch: secretsRel has those of the one checked out.
+const branchSecretsRel = gitRel + "/branch-secrets.json"
 
 // Protocols returns the descriptors of the protocol library.
 func (r *Repository) Protocols() []schema.ProtocolType {
@@ -33,26 +39,33 @@ type secretStore map[string]string
 // readSecretStore reads the secrets stored for the scenario rooted at dir;
 // a scenario that never stored one has none.
 func readSecretStore(dir string) (secretStore, error) {
-	// #nosec G304 -- dir is a validated scenario directory.
-	data, err := os.ReadFile(filepath.Join(dir, secretsRel))
+	return readSecrets[secretStore](dir, secretsRel)
+}
+
+// readSecrets reads the file of secrets at rel of the scenario rooted at dir,
+// an empty map when there is none.
+func readSecrets[M ~map[string]V, V any](dir, rel string) (M, error) {
+	held := M{}
+	// #nosec G304 -- a fixed name under a validated scenario directory.
+	data, err := os.ReadFile(filepath.Join(dir, rel))
 	if errors.Is(err, fs.ErrNotExist) {
-		return secretStore{}, nil
+		return held, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", secretsRel, err)
+		return nil, fmt.Errorf("read %s: %w", rel, err)
 	}
-	var held secretStore
 	if err := json.Unmarshal(data, &held); err != nil {
-		return nil, fmt.Errorf("decode %s: %w", secretsRel, err)
+		return nil, fmt.Errorf("decode %s: %w", rel, err)
 	}
 	// A file holding null is one without secrets.
-	store := secretStore{}
-	maps.Copy(store, held)
-	return store, nil
+	if held == nil {
+		held = M{}
+	}
+	return held, nil
 }
 
 // writeSecretStore replaces the secrets stored for the scenario rooted at
-// dir, atomically and readable by the owner alone; no secrets removes the file.
+// dir; no secrets removes the file.
 func writeSecretStore(dir string, store secretStore) error {
 	if len(store) == 0 {
 		if err := os.Remove(filepath.Join(dir, secretsRel)); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -60,15 +73,50 @@ func writeSecretStore(dir string, store secretStore) error {
 		}
 		return nil
 	}
-	data, err := json.Marshal(store)
+	return writeSecrets(dir, secretsRel, store)
+}
+
+// writeSecrets writes secrets as the file at rel of the scenario rooted at dir,
+// atomically and readable by the owner alone.
+func writeSecrets(dir, rel string, secrets any) error {
+	data, err := json.Marshal(secrets)
 	if err != nil {
-		return fmt.Errorf("encode %s: %w", secretsRel, err)
+		return fmt.Errorf("encode %s: %w", rel, err)
 	}
 	tmpDir, err := ensureLocalTmp(dir)
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(tmpDir, filepath.Join(dir, secretsRel), data, secretPerm)
+	return writeFileAtomic(tmpDir, filepath.Join(dir, rel), data, secretPerm)
+}
+
+// KeepBranchSecrets puts a copy of scenario id's secrets aside for branch,
+// which is about to be left with its sources in place. The caller holds the
+// scenario lock.
+func (r *Repository) KeepBranchSecrets(ctx context.Context, id, branch string) error {
+	logging.Trace(ctx, nil, "keep branch secrets", "scenario_id", id, "branch", branch)
+	dir, err := r.existingScenarioDir(id)
+	if err != nil {
+		return err
+	}
+	_, others, err := leaveBranch(dir, branch)
+	if err != nil {
+		return err
+	}
+	return writeSecrets(dir, branchSecretsRel, others)
+}
+
+// leaveBranch returns the secrets of the scenario rooted at dir, and those of
+// its branches once it leaves branch, which owns the first.
+func leaveBranch(dir, branch string) (current secretStore, others map[string]secretStore, err error) {
+	if current, err = readSecretStore(dir); err != nil {
+		return nil, nil, err
+	}
+	if others, err = readSecrets[map[string]secretStore](dir, branchSecretsRel); err != nil {
+		return nil, nil, err
+	}
+	others[branch] = current
+	return current, others, nil
 }
 
 // source is a scenario's source as read: its descriptor file and the node
@@ -166,7 +214,8 @@ func (r *Repository) sealDir(dir, id string) error {
 // secrets of both, the new value where they share a path; a descriptor that
 // cannot be written gets the file back as it was read. A process killed in
 // between, or a file that cannot be put back, leaves the old descriptor with
-// the new values of the shared paths.
+// the new values of the shared paths. A linked scenario keeps the values the
+// new descriptor does not use: the commit of its branch can still name them.
 func writeSealed(dir string, descriptor []byte, store secretStore) error {
 	old, err := readSecretStore(dir)
 	if err != nil {
@@ -180,10 +229,21 @@ func writeSealed(dir string, descriptor []byte, store secretStore) error {
 	if err := writeSourceFile(dir, DescriptorFile, descriptor); err != nil {
 		return errors.Join(err, writeSecretStore(dir, old))
 	}
-	if len(both) == len(store) {
+	if _, err := os.Lstat(filepath.Join(dir, gitRel)); err == nil || len(both) == len(store) {
 		return nil
 	}
 	return writeSecretStore(dir, store)
+}
+
+// SealSource takes the clear secrets out of scenario id's descriptor, as a
+// save does. The caller holds the scenario's lock.
+func (r *Repository) SealSource(ctx context.Context, id string) error {
+	logging.Trace(ctx, nil, "seal source", "scenario_id", id)
+	dir, err := r.existingScenarioDir(id)
+	if err != nil {
+		return err
+	}
+	return r.sealDir(dir, id)
 }
 
 // publishedFiles returns the files of the source under root/src, of the
@@ -220,4 +280,43 @@ func (r *Repository) PublishedFiles(id string, includeSecrets bool) (map[string]
 		return nil, err
 	}
 	return r.publishedFiles(dir, dir, id, includeSecrets)
+}
+
+// RecordedDescriptor returns scenario id's descriptor as its branch, whose last
+// commit holds committed, records it: committed itself when that is the same
+// descriptor, its secrets kept out or in clear with the values stored, else the
+// descriptor sealed. One that is not valid is returned as it is.
+func (r *Repository) RecordedDescriptor(id string, committed []byte) ([]byte, error) {
+	dir, err := r.Dir(id)
+	if err != nil {
+		return nil, err
+	}
+	src, err := readSource(dir)
+	if err != nil || bytes.Equal(src.data, committed) {
+		return src.data, err
+	}
+	store, err := readSecretStore(dir)
+	if err != nil {
+		return nil, err
+	}
+	keys := schema.SecretConfigKeysOf(r.protocols)
+	sealed, err := seal(id, src, store, keys)
+	if errors.Is(err, ErrInvalidSource) {
+		return src.data, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The same descriptor once sealed, and every value it holds the one stored
+	held := secretStore{}
+	theirs, err := seal(id, source{data: committed, types: src.types}, held, keys)
+	if err != nil || !bytes.Equal(theirs, sealed) {
+		return sealed, nil //nolint:nilerr // a commit that does not decode is another descriptor
+	}
+	for path, value := range held {
+		if store[path] != value {
+			return sealed, nil
+		}
+	}
+	return committed, nil
 }

@@ -254,7 +254,9 @@ type ControlServiceClient interface {
 	GetConfig(context.Context, *connect.Request[v1.GetConfigRequest]) (*connect.Response[v1.GetConfigResponse], error)
 	// PutConfig edits the backend's configuration and persists it to
 	// config.toml (see PutConfigRequest). The running process keeps the
-	// configuration it booted with: an edit takes effect at the next restart.
+	// configuration it booted with: an edit takes effect at the next restart,
+	// except the commit author (vcs.author_name, vcs.author_email), which the
+	// next commit uses.
 	PutConfig(context.Context, *connect.Request[v1.PutConfigRequest]) (*connect.Response[v1.PutConfigResponse], error)
 }
 
@@ -768,7 +770,9 @@ type ControlServiceHandler interface {
 	GetConfig(context.Context, *connect.Request[v1.GetConfigRequest]) (*connect.Response[v1.GetConfigResponse], error)
 	// PutConfig edits the backend's configuration and persists it to
 	// config.toml (see PutConfigRequest). The running process keeps the
-	// configuration it booted with: an edit takes effect at the next restart.
+	// configuration it booted with: an edit takes effect at the next restart,
+	// except the commit author (vcs.author_name, vcs.author_email), which the
+	// next commit uses.
 	PutConfig(context.Context, *connect.Request[v1.PutConfigRequest]) (*connect.Response[v1.PutConfigResponse], error)
 }
 

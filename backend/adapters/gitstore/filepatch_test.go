@@ -1,63 +1,64 @@
 package gitstore
 
 import (
-	"context"
-	"io"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
-// TestFilePatchMatchesDiffTrees renders each change of a tree diff again
-// from the two contents alone: the text must be the tree diff's, and the
-// same changes must stay without a text.
-func TestFilePatchMatchesDiffTrees(t *testing.T) {
-	s := newStore(t)
-	first := commitFiles(t, s, "", "s", map[string]string{
-		"edit.txt": "line one\nline two\n", "latin.txt": "citt\xe0\n", "gone.txt": "bye\n", "bin.dat": "a\x00b",
-		"big.txt": strings.Repeat("x", 100),
-	})
-	second := commitFiles(t, s, first, "s", map[string]string{
-		"edit.txt": "line one\nline 2\n", "latin.txt": "la citt\xe0\n", "new.txt": "hello\n", "bin.dat": "a\x00c",
-		"big.txt": strings.Repeat("y", 100),
-	})
-	from, _ := s.TreeOf(first)
-	to, _ := s.TreeOf(second)
-	opts := DiffOptions{MaxPatchBytes: 1 << 20, MaxFileBytes: 50}
-	d, err := s.DiffTrees(context.Background(), from, to, "s", opts)
-	if err != nil {
-		t.Fatalf("DiffTrees: %v", err)
+// change is a's change from one content to another; nil is an absent side.
+func change(from, to []byte) Change {
+	c := Change{Path: "a", Kind: ChangeModified, FromSize: int64(len(from)), ToSize: int64(len(to))}
+	if from != nil {
+		c.FromMode, c.FromHash = ModeRegular, strings.Repeat("1", 40)
 	}
-	if !utf8.ValidString(d.Patch) || !strings.Contains(d.Patch, "+la citt\uFFFD") {
-		t.Errorf("patch of a Latin-1 file = %q", d.Patch)
+	if to != nil {
+		c.ToMode, c.ToHash = ModeRegular, strings.Repeat("2", 40)
 	}
-	for _, want := range d.Changes {
-		bare := want
-		bare.Textual, bare.Patch = false, ""
-		got, err := FilePatch(bare, readBlob(t, s, want.FromHash), readBlob(t, s, want.ToHash), opts.MaxFileBytes)
-		if err != nil {
-			t.Fatalf("FilePatch(%s): %v", want.Path, err)
-		}
-		if got.Textual != want.Textual || got.Patch != want.Patch {
-			t.Errorf("%s: got textual %v %q, want %v %q", want.Path, got.Textual, got.Patch, want.Textual, want.Patch)
-		}
-	}
+	return c
 }
 
-// readBlob reads a blob's content; nil for an absent side.
-func readBlob(t *testing.T, s *Store, hash string) []byte {
-	t.Helper()
-	if hash == "" {
-		return nil
+// TestFilePatch checks the patch of an edited, a new, a deleted, an empty and a
+// Latin-1 file, and the reason given for each that has none.
+func TestFilePatch(t *testing.T) {
+	limits := PatchLimits{MaxFileBytes: 50, MaxPatchBytes: 200, Timeout: time.Second}
+	link := change([]byte("x\n"), []byte("target"))
+	link.ToMode = ModeSymlink
+	noTime := limits
+	noTime.Timeout = 0
+	for name, tc := range map[string]struct {
+		c        Change
+		from, to string
+		limits   PatchLimits
+		want     []string
+		noPatch  string
+	}{
+		"edited":           {change([]byte("one\ntwo\n"), []byte("one\n2\n")), "one\ntwo\n", "one\n2\n", limits, []string{"--- a/a", "+++ b/a", " one\n", "-two\n", "+2\n"}, ""},
+		"new":              {change(nil, []byte("hello\n")), "", "hello\n", limits, []string{"new file mode 100644", "+hello\n"}, ""},
+		"new and empty":    {change(nil, []byte{}), "", "", limits, []string{"new file mode 100644"}, ""},
+		"deleted":          {change([]byte("bye\n"), nil), "bye\n", "", limits, []string{"deleted file mode 100644", "-bye\n"}, ""},
+		"Latin-1":          {change([]byte("citt\xe0\n"), []byte("la citt\xe0\n")), "citt\xe0\n", "la citt\xe0\n", limits, []string{"+la citt\uFFFD\n"}, ""},
+		"binary":           {change([]byte("a\x00b"), []byte("a\x00c")), "a\x00b", "a\x00c", limits, nil, PatchBinary},
+		"a link":           {link, "x\n", "target", limits, nil, PatchBinary},
+		"a file too large": {change([]byte(strings.Repeat("x", 51)), []byte("y")), "", "", limits, nil, PatchTooLarge},
+		"a patch too large": {change([]byte(strings.Repeat("x\n", 25)), []byte(strings.Repeat("y\n", 25))),
+			strings.Repeat("x\n", 25), strings.Repeat("y\n", 25), PatchLimits{MaxFileBytes: 50, MaxPatchBytes: 60, Timeout: time.Second}, nil, PatchTooLarge},
+		"no time left": {change([]byte("1"), []byte("2")), "1", "2", noTime, nil, PatchTooLarge},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := FilePatch(tc.c, []byte(tc.from), []byte(tc.to), tc.limits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.NoPatch != tc.noPatch || (got.Patch == "") != (tc.want == nil) || !utf8.ValidString(got.Patch) {
+				t.Fatalf("patch %q, no patch %q; want %q", got.Patch, got.NoPatch, tc.noPatch)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(got.Patch, want) {
+					t.Errorf("patch lacks %q:\n%s", want, got.Patch)
+				}
+			}
+		})
 	}
-	r, _, err := s.OpenBlob(hash)
-	if err != nil {
-		t.Fatalf("OpenBlob: %v", err)
-	}
-	defer func() { _ = r.Close() }()
-	b, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatalf("read blob: %v", err)
-	}
-	return b
 }

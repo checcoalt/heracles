@@ -2452,14 +2452,16 @@ export const GetConfigRequestSchema: GenMessage<GetConfigRequest> = /*@__PURE__*
 export type GetConfigResponse = Message<"heracles.v1.GetConfigResponse"> & {
   /**
    * config is the saved configuration: config.toml's current content, as
-   * last written by PutConfig. It takes effect on the next restart.
+   * last written by PutConfig. It takes effect on the next restart, the commit
+   * author at once.
    *
    * @generated from field: heracles.v1.AppConfig config = 1;
    */
   config?: AppConfig | undefined;
 
   /**
-   * running is the configuration the running process uses, fixed at boot.
+   * running is the configuration the running process uses: fixed at boot, but
+   * for the commit author, which is the saved one.
    *
    * @generated from field: heracles.v1.AppConfig running = 2;
    */
@@ -3223,7 +3225,9 @@ export const ControlService: GenService<{
   /**
    * PutConfig edits the backend's configuration and persists it to
    * config.toml (see PutConfigRequest). The running process keeps the
-   * configuration it booted with: an edit takes effect at the next restart.
+   * configuration it booted with: an edit takes effect at the next restart,
+   * except the commit author (vcs.author_name, vcs.author_email), which the
+   * next commit uses.
    *
    * @generated from rpc heracles.v1.ControlService.PutConfig
    */

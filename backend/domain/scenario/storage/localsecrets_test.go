@@ -121,6 +121,54 @@ func TestSaveTopologyDropsStaleSecrets(t *testing.T) {
 	}
 }
 
+// TestRecordedDescriptor checks which descriptor a branch records for the
+// working one: the committed bytes while they are the same descriptor, sealed
+// or with the stored values, else the sealed one.
+func TestRecordedDescriptor(t *testing.T) {
+	const byHand = "id: demo\n# by hand\nnodes:\n  - {name: n, image: \"alpine:3.20\", env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n"
+	root := t.TempDir()
+	writeClearScenario(t, root)
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
+	if err := r.SealSource(t.Context(), "demo"); err != nil {
+		t.Fatal(err)
+	}
+	sealed := readDescriptorFile(t, root)
+	published, err := r.PublishedFiles("demo", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revealed := string(published[DescriptorFile])
+	for name, tc := range map[string]struct{ committed, want string }{
+		"sealed":                {sealed, sealed},
+		"in clear":              {revealed, revealed},
+		"in clear, by hand":     {byHand, byHand},
+		"another value":         {strings.Replace(revealed, "t0k", "old", 1), sealed},
+		"another field":         {strings.Replace(revealed, "fast", "slow", 1), sealed},
+		"nothing":               {"", sealed},
+		"not a descriptor":      {"nodes: [", sealed},
+		"sealed, with comments": {"# note\n" + sealed, sealed},
+		"one of two values":     {strings.Replace(revealed, "MODE=fast", "MODE=fast\n        - KEY=x", 1), sealed},
+	} {
+		if got, err := r.RecordedDescriptor("demo", []byte(tc.committed)); err != nil || string(got) != tc.want {
+			t.Errorf("%s: recorded %q, %v; want %q", name, got, err, tc.want)
+		}
+	}
+	// A comment of the working file is not in the commit.
+	writeSourceFileForTest(t, root, "scenario.yaml", "# mine\n"+sealed)
+	if got, err := r.RecordedDescriptor("demo", []byte(revealed)); err != nil || string(got) != "# mine\n"+sealed {
+		t.Errorf("a commented descriptor is recorded as %q, %v; want it sealed, as it is", got, err)
+	}
+	writeSourceFileForTest(t, root, "scenario.yaml", "nodes: [")
+	if got, err := r.RecordedDescriptor("demo", []byte(sealed)); err != nil || string(got) != "nodes: [" {
+		t.Errorf("a broken descriptor is recorded as %q, %v; want it as it is", got, err)
+	}
+	writeSourceFileForTest(t, root, "scenario.yaml", clearDescriptor)
+	writeStoreFile(t, root, "{")
+	if _, err := r.RecordedDescriptor("demo", nil); err == nil {
+		t.Error("a corrupt store was ignored")
+	}
+}
+
 // TestSaveTopologyKeepsSecretConfigKeysOut checks a binding config key the
 // protocol library marks secret leaves the source, and another one stays.
 func TestSaveTopologyKeepsSecretConfigKeysOut(t *testing.T) {

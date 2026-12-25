@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { sampleRepositoryBrowse } from '../../../features/scenarios/sampleScenarios';
-import { AHEAD_WITH_CHANGES, SAMPLE_PULL_REQUESTS } from './sampleVcs';
-import type { VcsCommit, VcsStatus } from './types';
+import { AHEAD_WITH_CHANGES, NOT_LINKED, SAMPLE_AUTHOR, SAMPLE_PULL_REQUESTS } from './sampleVcs';
+import type { VcsBranch, VcsCommit, VcsStatus } from './types';
+import { count } from '../../../format/plural';
 import type { VersionControlPanelProps } from './VersionControlPanel';
 
 /** A short hash for a commit made in the browser. */
@@ -31,6 +32,8 @@ export function useLocalVcs(
   | 'onCommit'
   | 'onLinkGitHub'
   | 'onLinkLocal'
+  | 'onInspectUnlink'
+  | 'onUnlink'
   | 'browse'
 > {
   const [status, setStatus] = useState(initial);
@@ -84,6 +87,7 @@ export function useLocalVcs(
       id: `prep-${String(Date.now())}`,
       branch: status.branch,
       changes: [...status.changes],
+      author: SAMPLE_AUTHOR,
     }),
     onCommit: (_id, message) => {
       if (options.stale) return 'stale';
@@ -113,6 +117,16 @@ export function useLocalVcs(
         };
       });
       return 'committed';
+    },
+    onInspectUnlink: () =>
+      Promise.resolve({
+        revision: 'r1',
+        onlyHere: status.branches
+          .filter((b) => b.localOnly > 0)
+          .map((b: VcsBranch) => `${b.name}: ${count(b.localOnly, 'commit')}`),
+      }),
+    onUnlink: () => {
+      setStatus(NOT_LINKED);
     },
     onLinkGitHub: (to) => {
       const linked = { ...AHEAD_WITH_CHANGES, changes: [], history: AHEAD_WITH_CHANGES.history.slice(1) };

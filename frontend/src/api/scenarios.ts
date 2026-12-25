@@ -63,7 +63,7 @@ export function removalFromWire(r: RemovalReport): Removal {
     if (b.unpublished > 0)
       risks.push({
         title: 'Unpublished branch',
-        detail: `${b.name} has ${b.capped ? 'at least ' : ''}${count(b.unpublished, 'commit')} that ${b.unpublished === 1 ? 'is' : 'are'} not published.`,
+        detail: `${b.name} has ${count(b.unpublished, 'commit')} that ${b.unpublished === 1 ? 'is' : 'are'} not published.`,
       });
   if (r.uncommitted.length > 0)
     risks.push({
@@ -74,6 +74,9 @@ export function removalFromWire(r: RemovalReport): Removal {
     risks,
     ...(r.remotePending && {
       refusal: 'A push or a pull request is being sent. Wait for it to end, then delete.',
+    }),
+    ...(r.storageDamaged && {
+      refusal: 'Its Git storage is damaged. Unlink it in Version control, then delete.',
     }),
     token: r.token,
     revision: r.revision,

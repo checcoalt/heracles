@@ -2,15 +2,19 @@ import { create } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { describe, expect, it, vi } from 'vitest';
+import { GetConfigResponseSchema, PutConfigResponseSchema } from './generated/heracles/v1/control_pb';
 import {
   ChangeKind,
   ChangeSchema,
+  CommitResponseSchema,
   CommitSchema,
   GitHubPullRequestPreviewSchema,
-  ListBranchesResponseSchema,
   PreparationSchema,
   RelationKind,
   RemoteFreshness,
+  RemovalReportSchema,
+  SwitchBranchResponseSchema,
+  UnlinkScenarioResponseSchema,
   VersionControlErrorSchema,
   VersionControlReason,
   VersionControlStatusSchema,
@@ -18,26 +22,24 @@ import {
 import { SourceRevisions } from './sourceRevisions';
 import {
   changeFromWire,
-  commitFromWire,
   commitIsStale,
   lineCounts,
-  preparationFromWire,
   pullRequestFromWire,
   scenarioVcsApi,
-  splitPatch,
+  unlinkFromWire,
   vcsFromWire,
+  type AuthorClient,
   type VcsClient,
 } from './vcs';
 
 const AT = new Date('2026-12-15T10:00:00Z');
 const PATCH_A =
   'diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1 +1,2 @@\n-x = 1\n+x = 2\n+y = 3\n';
-const PATCH_C = 'diff --git a/src/c.st b/src/c.st\n--- /dev/null\n+++ b/src/c.st\n@@ -0,0 +1 @@\n+PROGRAM\n';
 
-const commit = (hash: string, message: string) =>
-  create(CommitSchema, { hash, message, authorName: 'Octo', authoredAt: timestampFromDate(AT) });
+const commit = (hash: string, message: string, published = false) =>
+  create(CommitSchema, { hash, message, authorName: 'Octo', authoredAt: timestampFromDate(AT), published });
 
-describe('lineCounts and splitPatch', () => {
+describe('lineCounts', () => {
   it('counts added and removed lines, not the file headers', () => {
     expect(lineCounts(PATCH_A)).toBe('+2 -1');
   });
@@ -46,27 +48,23 @@ describe('lineCounts and splitPatch', () => {
     const patch = '--- a/src/a.sql\n+++ b/src/a.sql\n@@ -1,2 +1,2 @@\n--- old note\n-x\n+++ y\n z\n';
     expect(lineCounts(patch)).toBe('+1 -2');
   });
-
-  it('gives each textual change its own section, in order, and none to a binary one', () => {
-    const parts = splitPatch(PATCH_A + PATCH_C, [{ textual: true }, { textual: false }, { textual: true }]);
-    expect(parts).toEqual([PATCH_A, undefined, PATCH_C]);
-  });
-
-  it('leaves the changes past a truncated patch without a diff', () => {
-    expect(splitPatch(PATCH_A, [{ textual: true }, { textual: true }])).toEqual([PATCH_A, undefined]);
-  });
 });
 
 describe('changeFromWire', () => {
   it('summarizes a change by its patch when there is one, by its kind or size otherwise', () => {
-    const c = create(ChangeSchema, { path: 'a.py', kind: ChangeKind.MODIFIED, fromSize: 10n, toSize: 14n });
-    expect(changeFromWire(c, PATCH_A)).toEqual({
+    const c = { path: 'a.py', kind: ChangeKind.MODIFIED, fromSize: 10n, toSize: 14n };
+    expect(changeFromWire(create(ChangeSchema, { ...c, patch: PATCH_A }))).toEqual({
       path: 'a.py',
       kind: 'modified',
       summary: '+2 -1',
       patch: PATCH_A,
     });
-    expect(changeFromWire(c).summary).toBe('+4 B');
+    expect(changeFromWire(create(ChangeSchema, { ...c, noPatch: 'too-large' }))).toEqual({
+      path: 'a.py',
+      kind: 'modified',
+      summary: '+4 B',
+      noPatch: 'too-large',
+    });
     expect(changeFromWire(create(ChangeSchema, { path: 'n', kind: ChangeKind.ADDED })).summary).toBe('new');
   });
 
@@ -77,26 +75,9 @@ describe('changeFromWire', () => {
   });
 });
 
-describe('commitFromWire', () => {
-  it('keeps the first line of the message and a short id', () => {
-    expect(commitFromWire(commit('0123456789abcdef', 'Tune the valve\n\nLonger text.'), true)).toEqual({
-      hash: '0123456',
-      message: 'Tune the valve',
-      author: 'Octo',
-      at: AT,
-      onGitHub: true,
-    });
-  });
-});
-
 describe('vcsFromWire', () => {
   it('reads an unlinked scenario as not linked, with its revision', () => {
-    const v = vcsFromWire(
-      'lab',
-      create(VersionControlStatusSchema, { revision: 'r1', linked: false }),
-      undefined,
-      [],
-    );
+    const v = vcsFromWire('lab', create(VersionControlStatusSchema, { revision: 'r1' }));
     expect(v.status.linked).toBe(false);
     expect(v.status.scenario).toBe('lab');
     expect(v.revision).toBe('r1');
@@ -105,7 +86,6 @@ describe('vcsFromWire', () => {
   it('maps a work branch on GitHub: unpublished commits, the relation, the preconditions', () => {
     const status = create(VersionControlStatusSchema, {
       revision: 'r7',
-      linked: true,
       binding: {
         baseBranch: 'main',
         workBranch: 'tune',
@@ -121,13 +101,16 @@ describe('vcsFromWire', () => {
         publication: { known: true, kind: RelationKind.AHEAD, localOnly: 1 },
         base: { known: true, kind: RelationKind.AHEAD, localOnly: 2 },
       },
+      branches: [{ name: 'main', onGithub: true }, { name: 'other', onGithub: true }, { name: 'tune' }],
+      // A merge lists a published commit between two that are not.
+      history: [
+        commit('0123456789abcdef', 'Merge the valve\n\nLonger text.'),
+        commit('h1', 'one', true),
+        commit('h2', 'two'),
+      ],
+      historyMore: true,
     });
-    const list = create(ListBranchesResponseSchema, {
-      branches: [{ name: 'main' }, { name: 'tune' }],
-      baseBranch: 'main',
-      workBranch: 'tune',
-    });
-    const v = vcsFromWire('lab', status, list, [commit('h2', 'two'), commit('h1', 'one')]);
+    const v = vcsFromWire('lab', status);
     expect(v).toMatchObject({ revision: 'r7', binding: 'b3', head: 'h2', publicationHead: 'h1' });
     expect(v.status).toMatchObject({
       linked: true,
@@ -144,19 +127,27 @@ describe('vcsFromWire', () => {
       },
     });
     expect(v.status.branches).toEqual([
-      { name: 'main', role: 'base', onGitHub: false, localOnly: 0 },
-      { name: 'tune', role: 'work', onGitHub: true, localOnly: 1 },
+      { name: 'main', role: 'base', onGitHub: true, localOnly: 0 },
+      { name: 'other', role: 'work', onGitHub: true, localOnly: 0 },
+      { name: 'tune', role: 'work', onGitHub: false, localOnly: 1 },
     ]);
-    expect(v.status.history.map((c) => c.onGitHub)).toEqual([false, true]);
+    expect(v.status.history.map((c) => c.onGitHub)).toEqual([false, true, false]);
+    expect(v.status.history[0]).toEqual({
+      hash: '0123456',
+      message: 'Merge the valve',
+      author: 'Octo',
+      at: AT,
+      onGitHub: false,
+    });
+    expect(v.status.historyMore).toBe(true);
     expect(v.status.changes).toEqual([{ path: 'scenario.yaml', kind: 'modified', summary: 'changed' }]);
   });
 
   it('keeps a remote never verified as unknown, and when GitHub failed, the time of the try', () => {
     const base = {
-      linked: true,
       binding: { baseBranch: 'main', remote: { base: { owner: 'o', name: 'r' } } },
     };
-    const never = vcsFromWire('lab', create(VersionControlStatusSchema, base), undefined, []);
+    const never = vcsFromWire('lab', create(VersionControlStatusSchema, base));
     expect(never.status.remote).toMatchObject({ repository: 'o/r', freshness: 'unknown', relation: 'same' });
     expect(never.status.branch).toBe('main');
     const failed = vcsFromWire(
@@ -165,8 +156,6 @@ describe('vcsFromWire', () => {
         ...base,
         remote: { freshness: RemoteFreshness.UNVERIFIABLE, attemptedAt: timestampFromDate(AT) },
       }),
-      undefined,
-      [],
     );
     expect(failed.status.remote).toMatchObject({ freshness: 'unreachable', checkedAt: AT });
   });
@@ -174,39 +163,26 @@ describe('vcsFromWire', () => {
   it('has no remote and marks nothing as on GitHub for a local repository', () => {
     const v = vcsFromWire(
       'lab',
-      create(VersionControlStatusSchema, { linked: true, binding: { baseBranch: 'main' } }),
-      undefined,
-      [commit('h1', 'one')],
+      create(VersionControlStatusSchema, {
+        binding: { baseBranch: 'main' },
+        history: [commit('h1', 'one', true)],
+      }),
     );
     expect(v.status.remote).toBeUndefined();
     expect(v.status.history[0]?.onGitHub).toBe(false);
   });
 });
 
-describe('preparationFromWire', () => {
-  it('gives each change its diff and keeps the revision to adopt', () => {
-    const p = preparationFromWire(
-      create(PreparationSchema, {
-        preparationId: 'p1',
-        revision: 'r8',
-        branch: 'tune',
-        changes: [
-          { path: 'a.py', kind: ChangeKind.MODIFIED, textual: true },
-          { path: 'img.png', kind: ChangeKind.ADDED, textual: false },
-        ],
-        patch: PATCH_A,
-      }),
-    );
-    expect(p).toEqual({
-      id: 'p1',
-      branch: 'tune',
-      revision: 'r8',
-      replaced: false,
-      changes: [
-        { path: 'a.py', kind: 'modified', summary: '+2 -1', patch: PATCH_A },
-        { path: 'img.png', kind: 'added', summary: 'new' },
-      ],
+describe('unlinkFromWire', () => {
+  it('names the branches with commits only here, and why an unlink must wait', () => {
+    const branches = [{ name: 'main' }, { name: 'tune', unpublished: 2 }, { name: 'x', unpublished: 1 }];
+    expect(unlinkFromWire(create(RemovalReportSchema, { revision: 'r1', branches }))).toEqual({
+      revision: 'r1',
+      onlyHere: ['tune: 2 commits', 'x: 1 commit'],
     });
+    const other = unlinkFromWire(create(RemovalReportSchema, { remotePending: true, storageDamaged: true }));
+    expect(other.refusal).toMatch(/being sent/);
+    expect(other.damaged).toBe(true);
   });
 });
 
@@ -275,90 +251,101 @@ function standIn(methods: Partial<VcsClient>): VcsClient {
 }
 
 describe('scenarioVcsApi', () => {
-  it('reads the status, branches and history of a linked scenario together', async () => {
-    const client = standIn({
-      getStatus: vi.fn(() =>
-        Promise.resolve(
-          create(VersionControlStatusSchema, {
-            revision: 'r1',
-            linked: true,
-            binding: { baseBranch: 'main' },
-          }),
-        ),
-      ),
-      listBranches: vi.fn(() =>
-        Promise.resolve(create(ListBranchesResponseSchema, { branches: [{ name: 'main' }] })),
-      ),
-      getHistory: vi.fn(() =>
-        Promise.resolve({
-          $typeName: 'heracles.v1.GetHistoryResponse' as const,
-          commits: [commit('h1', 'one')],
-        }),
-      ),
-    });
-    const v = await scenarioVcsApi('lab', new SourceRevisions(), client).load();
-    expect(v.status.history).toHaveLength(1);
-    expect(client.getHistory).toHaveBeenCalledWith({ scenarioId: 'lab' });
+  /** The view of a linked scenario at r1. */
+  const view = vcsFromWire(
+    'lab',
+    create(VersionControlStatusSchema, { revision: 'r1', binding: { baseBranch: 'main', state: 'b1' } }),
+  );
+  const settings = (values: Record<string, string>): AuthorClient => ({
+    getConfig: vi.fn(() => Promise.resolve(create(GetConfigResponseSchema, { config: { values } }))),
+    putConfig: vi.fn(() => Promise.resolve(create(PutConfigResponseSchema))),
   });
 
-  it('reads only the status of an unlinked scenario', async () => {
-    const client = standIn({
-      getStatus: () => Promise.resolve(create(VersionControlStatusSchema, { revision: 'r1' })),
+  it('shows a scenario whose Git storage is damaged, and rejects any other refusal', async () => {
+    const refused = (reason: VersionControlReason) =>
+      standIn({
+        getStatus: () =>
+          Promise.reject(
+            new ConnectError('refused', Code.FailedPrecondition, undefined, [
+              { desc: VersionControlErrorSchema, value: { reason } },
+            ]),
+          ),
+      });
+    const load = (client: VcsClient) => scenarioVcsApi('lab', new SourceRevisions(), client).load();
+    for (const reason of [VersionControlReason.REPOSITORY_MISSING, VersionControlReason.RECOVERY_NEEDED])
+      expect((await load(refused(reason))).status).toMatchObject({ linked: false, damaged: 'refused' });
+    await expect(load(refused(VersionControlReason.LIMIT_EXCEEDED))).rejects.toMatchObject({
+      failure: 'refused',
     });
-    expect((await scenarioVcsApi('lab', new SourceRevisions(), client).load()).status.linked).toBe(false);
   });
 
-  it('prepares at the newest revision this tab wrote, and records the one it produced', async () => {
+  it('prepares at the newest revision this tab wrote, with the author the settings name', async () => {
     const revisions = new SourceRevisions();
     await revisions.write('r1', () => Promise.resolve('r2'));
     const prepareCommit = vi.fn(() =>
-      Promise.resolve(create(PreparationSchema, { preparationId: 'p1', revision: 'r3', branch: 'main' })),
+      Promise.resolve(
+        create(PreparationSchema, {
+          preparationId: 'p1',
+          branch: 'main',
+          changes: [{ path: 'a.py', kind: ChangeKind.MODIFIED, patch: PATCH_A }],
+        }),
+      ),
     );
-    const api = scenarioVcsApi('lab', revisions, standIn({ prepareCommit }));
-    const view = vcsFromWire(
+    const api = scenarioVcsApi(
       'lab',
-      create(VersionControlStatusSchema, {
-        revision: 'r1',
-        linked: true,
-        binding: { baseBranch: 'main', state: 'b1' },
-      }),
-      undefined,
-      [],
+      revisions,
+      standIn({ prepareCommit }),
+      settings({ 'vcs.author_name': 'Ada', 'vcs.author_email': '  ' }),
     );
-    const p = await api.prepare(view, false);
+    expect(await api.prepare(view, false)).toEqual({
+      id: 'p1',
+      branch: 'main',
+      changes: [{ path: 'a.py', kind: 'modified', summary: '+2 -1', patch: PATCH_A }],
+      author: { name: 'Ada', email: '' },
+    });
     expect(prepareCommit).toHaveBeenCalledWith({
       scenarioId: 'lab',
       expectedRevision: 'r2',
       expectedBinding: 'b1',
       includeSecrets: false,
     });
-    expect(p).toMatchObject({ id: 'p1', revision: 'r3', replaced: false });
-    expect(p.includeSecrets).toBeUndefined();
-    expect(revisions.latest('r1')).toBe('r3');
+    expect(revisions.latest('r1')).toBe('r2');
     const clear = await api.prepare(view, true);
     expect(prepareCommit).toHaveBeenLastCalledWith(expect.objectContaining({ includeSecrets: true }));
     expect(clear.includeSecrets).toBe(true);
   });
 
+  it('saves the author asked for before it commits, and none when there is one', async () => {
+    const order: string[] = [];
+    const config = settings({});
+    vi.mocked(config.putConfig).mockImplementation(() => {
+      order.push('author');
+      return Promise.resolve(create(PutConfigResponseSchema));
+    });
+    const commitCall = vi.fn(() => {
+      order.push('commit');
+      return Promise.resolve(create(CommitResponseSchema));
+    });
+    const api = scenarioVcsApi('lab', new SourceRevisions(), standIn({ commit: commitCall }), config);
+    await api.commit('p1', 'msg', { name: 'Ada', email: 'ada@example.org' });
+    expect(order).toEqual(['author', 'commit']);
+    expect(config.putConfig).toHaveBeenCalledWith({
+      updates: { 'vcs.author_name': 'Ada', 'vcs.author_email': 'ada@example.org' },
+    });
+    await api.commit('p2', 'msg');
+    expect(config.putConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it('unlinks at the revision checked', async () => {
+    const unlinkScenario = vi.fn(() => Promise.resolve(create(UnlinkScenarioResponseSchema)));
+    const api = scenarioVcsApi('lab', new SourceRevisions(), standIn({ unlinkScenario }));
+    await api.unlink('r5');
+    expect(unlinkScenario).toHaveBeenCalledWith({ scenarioId: 'lab', expectedRevision: 'r5' });
+  });
+
   it('reports a branch switch that replaced the sources', async () => {
-    const switchBranch = vi.fn(() =>
-      Promise.resolve({
-        $typeName: 'heracles.v1.BranchResponse' as const,
-        revision: 'r2',
-        sourcesReplaced: true,
-      }),
-    );
+    const switchBranch = vi.fn(() => Promise.resolve(create(SwitchBranchResponseSchema, { revision: 'r2' })));
     const api = scenarioVcsApi('lab', new SourceRevisions(), standIn({ switchBranch }));
-    const view = vcsFromWire(
-      'lab',
-      create(VersionControlStatusSchema, {
-        revision: 'r1',
-        linked: true,
-        binding: { baseBranch: 'main', state: 'b1' },
-      }),
-      undefined,
-      [],
-    );
     await expect(api.switchBranch(view, 'tune')).resolves.toEqual({ revision: 'r2', replaced: true });
     expect(switchBranch).toHaveBeenCalledWith({
       scenarioId: 'lab',

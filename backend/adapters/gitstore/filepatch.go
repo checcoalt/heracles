@@ -3,6 +3,8 @@ package gitstore
 import (
 	"bytes"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -12,26 +14,42 @@ import (
 	dmp "github.com/sergi/go-diff/diffmatchpatch"
 )
 
-// FilePatch fills c's Textual and Patch from the two sides' contents (nil
-// for the side the path is absent from), as DiffTrees does for a tree diff:
-// the same unified format, the same limits. It reads no store, so a file of
-// the working copy can be compared with its committed blob without writing
-// it as an object.
-func FilePatch(c Change, from, to []byte, maxFileBytes int64) (Change, error) {
-	c.Textual, c.Patch = false, ""
-	if !textCandidate(c, maxFileBytes) || isBinary(from) || isBinary(to) {
+// PatchLimits bound one file's patch.
+type PatchLimits struct {
+	// MaxFileBytes is the largest side that gets a patch.
+	MaxFileBytes int64
+	// MaxPatchBytes is the largest patch.
+	MaxPatchBytes int64
+	// Timeout bounds the search for common lines; the part not compared in
+	// time is shown as removed and added whole.
+	Timeout time.Duration
+}
+
+// FilePatch fills c's Patch, or NoPatch, from the two sides' contents, which
+// it does not look at when c's sizes are over limits.
+func FilePatch(c Change, from, to []byte, limits PatchLimits) (Change, error) {
+	c.Patch, c.NoPatch = "", ""
+	switch {
+	case !textMode(c.FromMode), !textMode(c.ToMode):
+		c.NoPatch = PatchBinary
+	case c.FromSize > limits.MaxFileBytes, c.ToSize > limits.MaxFileBytes, limits.Timeout <= 0:
+		c.NoPatch = PatchTooLarge
+	case isBinary(from), isBinary(to):
+		c.NoPatch = PatchBinary
+	}
+	if c.NoPatch != "" {
 		return c, nil
 	}
-	fromFile, err := patchFile(c.Path, c.FromMode, c.FromHash, from != nil)
+	fromFile, err := patchFile(c.Path, c.FromMode, c.FromHash)
 	if err != nil {
 		return c, err
 	}
-	toFile, err := patchFile(c.Path, c.ToMode, c.ToHash, to != nil)
+	toFile, err := patchFile(c.Path, c.ToMode, c.ToHash)
 	if err != nil {
 		return c, err
 	}
 	var chunks []fdiff.Chunk
-	for _, d := range diff.Do(string(from), string(to)) {
+	for _, d := range diff.DoWithTimeout(string(from), string(to), limits.Timeout) {
 		chunks = append(chunks, memChunk{content: d.Text, op: chunkOp(d.Type)})
 	}
 	var buf bytes.Buffer
@@ -39,27 +57,32 @@ func FilePatch(c Change, from, to []byte, maxFileBytes int64) (Change, error) {
 	if err := fdiff.NewUnifiedEncoder(&buf, fdiff.DefaultContextLines).Encode(p); err != nil {
 		return c, fmt.Errorf("render diff of %q: %w", c.Path, err)
 	}
-	c.Textual, c.Patch = true, patchText(buf)
+	// Shown, never applied: bytes that are not UTF-8 are replaced
+	patch := strings.ToValidUTF8(buf.String(), "\uFFFD")
+	if int64(len(patch)) > limits.MaxPatchBytes {
+		c.NoPatch = PatchTooLarge
+		return c, nil
+	}
+	c.Patch = patch
 	return c, nil
+}
+
+// textMode reports whether a side of mode m, zero when absent, may be text.
+func textMode(m Mode) bool {
+	return m == 0 || m == ModeRegular || m == ModeExecutable
 }
 
 // isBinary applies Git's rule, as go-git does: a NUL byte near the start.
 func isBinary(content []byte) bool {
-	if content == nil {
-		return false
-	}
 	bin, err := binary.IsBinary(bytes.NewReader(content))
 	return err == nil && bin
 }
 
 // patchFile is one side of a file patch, or nil (as an interface) when the
-// path is absent from that side. A rename's old side keeps its own path.
-func patchFile(path string, m Mode, hash string, present bool) (fdiff.File, error) {
-	if !present {
-		return nil, nil //nolint:nilnil // an absent side is a nil File for the encoder
-	}
+// path is absent from that side and has no mode.
+func patchFile(path string, m Mode, hash string) (fdiff.File, error) {
 	if m == 0 {
-		m = ModeRegular
+		return nil, nil //nolint:nilnil // an absent side is a nil File for the encoder
 	}
 	mode, err := fromMode(m)
 	if err != nil {

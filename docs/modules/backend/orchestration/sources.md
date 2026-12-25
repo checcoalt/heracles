@@ -18,6 +18,8 @@ classDiagram
         +Mutate(ctx, id, expected, scope, fn) revision
         +Create(ctx, id, fn) revision
         +Remove(ctx, id, expected, fn)
+        +Hold(ctx, id, fn)
+        +HoldAt(ctx, id, expected, fn)
         +Snapshot(ctx, id, fn) revision
         +SnapshotAt(ctx, id, expected, fn) revision
         +Watch(ctx, id) Watcher
@@ -93,7 +95,7 @@ sequenceDiagram
     C->>C: release the lock
 ```
 
-Every operation follows this shape. `Read` and `ReadAt` observe before and after `fn`, fail with `ErrSourceUnstable` on any difference, and return the revision `fn` read at; an error of `fn` is returned as it is, without the second observation. `ReadState` is `Read` whose `fn` also receives the observed `storage.SourceState`, so a caller that needs more than the revision (the scenario listing dates the sources with `SourceState.ModTime`) pays no second scan. `Mutate` compares the two observations through its `Scope`: its own write is expected, anything else comes from a writer outside Heracles, so the write stays applied and the caller is told to reload. It is told the same when the sources cannot be read after its write. `Create` takes the lock without a revision check, because `fn` must itself refuse an existing id. `Remove` checks the revision and drops the cached identity once `fn` has deleted the scenario. No filesystem watcher is involved: each access re-reads the tree's metadata, and no authored file is opened.
+Every operation on the sources follows this shape. `Read` and `ReadAt` observe before and after `fn`, fail with `ErrSourceUnstable` on any difference, and return the revision `fn` read at; an error of `fn` is returned as it is, without the second observation. `ReadState` is `Read` whose `fn` also receives the observed `storage.SourceState`, so a caller that needs more than the revision (the scenario listing dates the sources with `SourceState.ModTime`) pays no second scan. `Mutate` compares the two observations through its `Scope`: its own write is expected, anything else comes from a writer outside Heracles, so the write stays applied and the caller is told to reload. It is told the same when the sources cannot be read after its write. `Hold` and `HoldAt` are for what a scenario keeps beside its sources, its Git area: they observe once, `HoldAt` at an expected revision, and `fn`'s outcome is the operation's, whatever changed in `src/` meanwhile. `Create` takes the lock without a revision check, because `fn` must itself refuse an existing id. `Remove` checks the revision and drops the cached identity once `fn` has deleted the scenario. No filesystem watcher is involved: each access re-reads the tree's metadata, and no authored file is opened.
 
 ### Snapshot for a deploy or an export
 
@@ -115,7 +117,7 @@ The snapshot is handed to `fn` while the scenario is still locked, so the orches
 
 ### Recovery
 
-`New` removes the `Create` and `Import` staging directories left in the scenarios root, once, before any operation, and warns of the directories whose name is no scenario id (storage's `RecoverStaging`). The first coordinated access of a scenario in a process runs storage's `RecoverLocal`, which removes staged writes and snapshots a previous run left behind and recovers the version-control area. When an operation's `fn` reports `storage.ErrRecoveryNeeded` (a journaled transaction left half-way), the coordinator replays the scenario's journals at once, still under the lock, and never the first-access sweep, since a snapshot may be in use. If the replay fails, its error is joined to the operation's, and every later access replays first and is refused until the replay succeeds.
+`New` removes the `Create` and `Import` staging directories left in the scenarios root, once, before any operation, and warns of the directories whose name is no scenario id (storage's `RecoverStaging`). The first coordinated access of a scenario in a process runs storage's `RecoverLocal`, which removes staged writes and snapshots a previous run left behind and recovers the version-control area. When an operation's `fn` reports `storage.ErrHalfApplied` (a journaled transaction stopped half-way), the coordinator replays the scenario's journals at once, still under the lock and also for a caller that went away, and never the first-access sweep, since a snapshot may be in use. The replay completes the transaction, so the operation succeeds. If it fails, the operation fails with `storage.ErrRecoveryNeeded`, and every later access replays first and is refused until the replay succeeds.
 
 ### Watching a scenario's revisions
 

@@ -39,9 +39,9 @@ func TestSetPathScalarKinds(t *testing.T) {
 				t.Fatal("Logging.Color = false, want true")
 			}
 		}},
-		{"int", "vcs.preparation_max", "3", func(t *testing.T, cfg *AppConfig) {
-			if cfg.VCS.PreparationMax != 3 {
-				t.Fatalf("VCS.PreparationMax = %d, want 3", cfg.VCS.PreparationMax)
+		{"int", "vcs.history_page_size", "3", func(t *testing.T, cfg *AppConfig) {
+			if cfg.VCS.HistoryPageSize != 3 {
+				t.Fatalf("VCS.HistoryPageSize = %d, want 3", cfg.VCS.HistoryPageSize)
 			}
 		}},
 		{"int64", "management.import_max_bytes", "1024", func(t *testing.T, cfg *AppConfig) {
@@ -116,7 +116,7 @@ func TestSetPathInvalid(t *testing.T) {
 		{"unknown leaf field", "logging.nope", "x"},
 		{"path into a non-struct scalar", "logging.level.nope", "x"},
 		{"invalid bool", "logging.color", "not-a-bool"},
-		{"invalid int", "vcs.preparation_max", "not-a-number"},
+		{"invalid int", "vcs.history_page_size", "not-a-number"},
 		{"invalid duration", "deployment.stop_timeout", "not-a-duration"},
 		{"map field is not editable", "hardware.ports", "x=y"},
 		{"blank map key", "hardware.ports.", "x"},

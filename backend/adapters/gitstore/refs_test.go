@@ -74,8 +74,7 @@ func TestRemoteRefsAreSeparateFromBranches(t *testing.T) {
 }
 
 // TestApplyRefMovesIsIdempotentCompareAndSet checks that a replayed move is
-// accepted, a missing branch is created, and a branch elsewhere stops the
-// moves with ErrRefChanged.
+// accepted, and a missing branch or one elsewhere stops the moves.
 func TestApplyRefMovesIsIdempotentCompareAndSet(t *testing.T) {
 	s, path := newStoreAt(t)
 	c1 := commitFiles(t, s, "", "s/src", map[string]string{"a": "1"})
@@ -118,24 +117,10 @@ func TestApplyRefMovesIsIdempotentCompareAndSet(t *testing.T) {
 	if err := s.ApplyRefMoves([]RefMove{{Branch: "absent", From: c1, To: c2}}); !errors.Is(err, ErrRefNotFound) {
 		t.Fatalf("ApplyRefMoves(absent) = %v", err)
 	}
-	// An empty From creates the branch, idempotently, and never overwrites
-	// one created elsewhere meanwhile.
-	create := []RefMove{{Branch: "fresh", To: c2}}
-	for range 2 {
-		if err := s.ApplyRefMoves(create); err != nil {
-			t.Fatalf("ApplyRefMoves(create) = %v", err)
-		}
-	}
-	if h, _ := s.Branch("fresh"); h != c2 {
-		t.Fatalf("fresh = %s, want %s", h, c2)
-	}
-	if err := s.ApplyRefMoves([]RefMove{{Branch: "fresh", To: c3}}); !errors.Is(err, ErrRefChanged) {
-		t.Fatalf("ApplyRefMoves(create over another) = %v, want ErrRefChanged", err)
-	}
 }
 
-// TestRelationOverTheWholeGraph checks the one-sided counts, their caps and
-// the merge base of two histories.
+// TestRelationOverTheWholeGraph checks the one-sided counts and the merge
+// base of two histories.
 func TestRelationOverTheWholeGraph(t *testing.T) {
 	s := newStore(t)
 	root := commitFiles(t, s, "", "a/src", map[string]string{"f": "0"})
@@ -154,7 +139,7 @@ func TestRelationOverTheWholeGraph(t *testing.T) {
 		{"diverged", left2, right, 2, 1, root},
 	}
 	for _, c := range cases {
-		rel, err := s.Relation(c.a, c.b, 10)
+		rel, err := s.Relation(c.a, c.b)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -162,17 +147,13 @@ func TestRelationOverTheWholeGraph(t *testing.T) {
 			t.Fatalf("%s: relation = %+v, want %d/%d base %s", c.name, rel, c.aOnly, c.bOnly, c.base)
 		}
 	}
-	capped, err := s.Relation(left2, root, 1)
-	if err != nil || capped.AOnly != 1 || !capped.AOnlyCapped {
-		t.Fatalf("capped relation = %+v, %v", capped, err)
-	}
 	// Two unrelated roots share no base.
 	other := commitFiles(t, s, "", "b/src", map[string]string{"g": "x"})
-	rel, err := s.Relation(other, root, 10)
+	rel, err := s.Relation(other, root)
 	if err != nil || rel.MergeBase != "" || rel.AOnly != 1 || rel.BOnly != 1 {
 		t.Fatalf("unrelated relation = %+v, %v", rel, err)
 	}
-	if _, err := s.Relation("0123456789012345678901234567890123456789", root, 10); !errors.Is(err, ErrObjectNotFound) {
+	if _, err := s.Relation("0123456789012345678901234567890123456789", root); !errors.Is(err, ErrObjectNotFound) {
 		t.Fatalf("Relation(missing) = %v", err)
 	}
 }
@@ -212,22 +193,17 @@ func TestUnpublishedCountsWhatNoKnownCopyReaches(t *testing.T) {
 		name      string
 		published []string
 		want      int
-		capped    bool
 	}{
-		{"nothing known", nil, 3, false},
-		{"one copy", []string{c2}, 1, false},
-		{"several copies", []string{side, c3}, 0, false},
-		{"an unrelated copy", []string{side}, 2, false},
+		{"nothing known", nil, 3},
+		{"one copy", []string{c2}, 1},
+		{"several copies", []string{side, c3}, 0},
+		{"an unrelated copy", []string{side}, 2},
 	} {
-		n, capped, err := s.Unpublished(c3, tc.published, 10)
-		if err != nil || n != tc.want || capped != tc.capped {
-			t.Fatalf("%s: Unpublished = %d, %v, %v; want %d", tc.name, n, capped, err, tc.want)
+		if n, err := s.Unpublished([]string{c3, c1}, tc.published); err != nil || n[0] != tc.want || n[1] != min(tc.want/3, 1) {
+			t.Fatalf("%s: Unpublished = %v, %v; want %d", tc.name, n, err, tc.want)
 		}
 	}
-	if n, capped, err := s.Unpublished(c3, nil, 2); err != nil || n != 2 || !capped {
-		t.Fatalf("capped Unpublished = %d, %v, %v", n, capped, err)
-	}
-	if _, _, err := s.Unpublished(c3, []string{"0123456789012345678901234567890123456789"}, 10); !errors.Is(err, ErrObjectNotFound) {
+	if _, err := s.Unpublished([]string{c3}, []string{"0123456789012345678901234567890123456789"}); !errors.Is(err, ErrObjectNotFound) {
 		t.Fatalf("Unpublished with a missing copy = %v", err)
 	}
 	// Criss-cross histories have two best common ancestors.
@@ -245,10 +221,10 @@ func TestUnpublishedCountsWhatNoKnownCopyReaches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rel, err := s.Relation(mx, my, 10); err != nil || rel.MergeBases != 2 {
+	if rel, err := s.Relation(mx, my); err != nil || rel.MergeBases != 2 {
 		t.Fatalf("Relation of criss-cross merges = %+v, %v; want two merge bases", rel, err)
 	}
-	if rel, err := s.Relation(c3, side, 10); err != nil || rel.MergeBases != 1 || rel.MergeBase != c1 {
+	if rel, err := s.Relation(c3, side); err != nil || rel.MergeBases != 1 || rel.MergeBase != c1 {
 		t.Fatalf("Relation = %+v, %v", rel, err)
 	}
 }
@@ -293,16 +269,16 @@ func TestHistoryWalksReportMissingCommits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	if _, err := s.Relation(c2, c2, 10); !errors.Is(err, ErrIncompleteHistory) {
+	if _, err := s.Relation(c2, c2); !errors.Is(err, ErrIncompleteHistory) {
 		t.Fatalf("Relation = %v, want ErrIncompleteHistory", err)
 	}
-	if _, _, err := s.Unpublished(c2, []string{c2}, 10); !errors.Is(err, ErrIncompleteHistory) {
+	if _, err := s.Unpublished([]string{c2}, nil); !errors.Is(err, ErrIncompleteHistory) {
 		t.Fatalf("Unpublished = %v, want ErrIncompleteHistory", err)
 	}
 	if _, _, err := s.Unique(c2, "", 10); !errors.Is(err, ErrIncompleteHistory) {
 		t.Fatalf("Unique = %v, want ErrIncompleteHistory", err)
 	}
-	if _, err := s.Log(c2, 10); !errors.Is(err, ErrIncompleteHistory) {
+	if _, _, err := s.Log(c2, nil, 10); !errors.Is(err, ErrIncompleteHistory) {
 		t.Fatalf("Log = %v, want ErrIncompleteHistory", err)
 	}
 	other := commitFiles(t, s, "", "", map[string]string{"b": "3"})

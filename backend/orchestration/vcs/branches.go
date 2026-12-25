@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
-	"strings"
 
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
@@ -13,85 +11,47 @@ import (
 	"heracles/backend/orchestration/sources"
 )
 
-// CreateBranch creates branch name and selects it as the work branch. From
-// FromCurrent it starts at the selected head and only the binding changes;
-// from FromBase, when the base head differs from the selected one, the
-// sources are replaced by the base's tree (see replaceSources). It never
-// moves an existing branch.
-func (s *Service) CreateBranch(ctx context.Context, id, expectedRevision, expectedBinding, name string, from BranchOrigin) (BranchResult, error) {
+// CreateBranch creates branch name at the selected head and selects it as the
+// work branch; the sources stay as they are, uncommitted changes included. It
+// requires expectedBinding and returns the binding written. When a write after
+// the creation fails the branch exists and is not selected: a switch selects it.
+func (s *Service) CreateBranch(ctx context.Context, id, expectedBinding, name string) (Binding, error) {
 	if err := s.validateBranch(name); err != nil {
-		return BranchResult{}, err
+		return Binding{}, err
 	}
-	if !from.Valid() {
-		return BranchResult{}, ErrBranchOriginRequired
-	}
-	// Decide under the lock whether the sources must be replaced; the
-	// replacement resolves the base head again in its own critical section.
-	var (
-		replace bool
-		result  BranchResult
-	)
-	rev, err := s.sources.ReadAt(ctx, id, expectedRevision, func() error {
-		binding, store, err := s.bound(ctx, id)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = store.Close() }()
+	var written Binding
+	err := s.withStore(ctx, id, func(binding Binding, store domainvcs.Store) error {
 		if err := checkBinding(binding, expectedBinding); err != nil {
 			return err
 		}
-		base, current, err := heads(store, binding)
+		head, err := store.Branch(binding.SelectedBranch())
 		if err != nil {
 			return err
 		}
-		if err := requireFreeName(store, name); err != nil {
+		if err := store.CreateBranch(name, head); err != nil {
 			return err
 		}
-		if from == FromBase && base.Hash != current.Hash {
-			replace = true
-			return nil
-		}
-		if err := store.CreateBranch(name, current.Hash); err != nil {
+		// The new branch starts with the secrets of the one it leaves.
+		if err := s.repo().KeepBranchSecrets(ctx, id, binding.SelectedBranch()); err != nil {
 			return err
 		}
 		binding.WorkBranch = name
-		written, err := s.repo().WriteBinding(ctx, id, binding)
-		if err != nil {
-			return err
-		}
-		result.Binding = written
-		return nil
+		written, err = s.repo().WriteBinding(ctx, id, binding)
+		return err
 	})
-	if err != nil {
-		return BranchResult{}, err
-	}
-	if !replace {
-		result.Revision = rev
-		return result, nil
-	}
-	return s.replaceSources(ctx, id, expectedRevision, expectedBinding, name, true)
+	return written, err
 }
 
 // SwitchBranch selects branch name, the base meaning no work branch, and
-// replaces the sources with its tree (see replaceSources).
-func (s *Service) SwitchBranch(ctx context.Context, id, expectedRevision, expectedBinding, name string) (BranchResult, error) {
+// replaces the sources with its tree in one critical section. It requires no
+// deploy, a current expectedRevision and expectedBinding, and clean sources.
+func (s *Service) SwitchBranch(ctx context.Context, id, expectedRevision, expectedBinding, name string) (BindingResult, error) {
 	if err := s.validateBranch(name); err != nil {
-		return BranchResult{}, err
+		return BindingResult{}, err
 	}
-	return s.replaceSources(ctx, id, expectedRevision, expectedBinding, name, false)
-}
-
-// replaceSources replaces scenario id's src/ with a branch's subtree and
-// selects the branch in one critical section: without create it switches to
-// name, with create it creates name at the base head. It requires no deploy,
-// a current expectedRevision and expectedBinding, and clean sources.
-func (s *Service) replaceSources(ctx context.Context, id, expectedRevision, expectedBinding, name string, create bool) (BranchResult, error) {
 	ctx, cancel := s.withTimeout(ctx)
 	defer cancel()
-	if err := s.checkNotRunning(id); err != nil {
-		return BranchResult{}, err
-	}
-	var result BranchResult
+	var result BindingResult
 	rev, err := s.sources.Mutate(ctx, id, expectedRevision, sources.All(), func() error {
 		if err := s.checkNotRunning(id); err != nil {
 			return err
@@ -104,63 +64,51 @@ func (s *Service) replaceSources(ctx context.Context, id, expectedRevision, expe
 		if err := checkBinding(binding, expectedBinding); err != nil {
 			return err
 		}
-		target, work := name, name
-		if create {
-			target = binding.BaseBranch
-		} else if name == binding.BaseBranch {
-			work = ""
-		}
-		targetHash, err := store.Branch(target)
+		target, err := store.Branch(name)
 		if err != nil {
 			return err
 		}
-		var moves []domainvcs.RefMove
-		if create {
-			// The new branch is created by the same transaction as the
-			// sources it selects.
-			if err := requireFreeName(store, work); err != nil {
-				return err
-			}
-			moves = append(moves, domainvcs.RefMove{Branch: work, To: targetHash})
-		}
-		_, current, err := heads(store, binding)
+		head, err := store.Branch(binding.SelectedBranch())
 		if err != nil {
 			return err
 		}
-		if err := s.requireClean(ctx, id, store, binding, current.Hash); err != nil {
+		if err := s.requireClean(ctx, id, store, binding, head); err != nil {
 			return err
 		}
 		next := binding
-		next.WorkBranch = work
-		if result.Binding, err = s.swapSources(ctx, id, store, binding, current.Hash, next, targetHash, moves); err != nil {
-			return err
+		if next.WorkBranch = name; name == binding.BaseBranch {
+			next.WorkBranch = ""
 		}
-		result.SourcesReplaced = true
-		return nil
+		result.Binding, err = s.swapSources(ctx, id, store, binding, head, next, target, nil)
+		return err
 	})
 	if err != nil {
-		return BranchResult{}, err
+		return BindingResult{}, err
 	}
 	result.Revision = rev
-	s.dropCache(id)
 	return result, nil
 }
 
 // swapSources replaces id's sources, of binding at commit head, with the
 // scenario subtree of commit target, makes moves and writes next as the
 // binding, as one journaled storage.SourceReplacement. The staged sources must
-// load as a scenario. It returns the binding written. The caller holds the
-// scenario lock.
+// load as a scenario; their clear secrets go to the store of next's branch. It
+// returns the binding written, also with storage.ErrHalfApplied, whose replay
+// writes it. The caller holds the scenario lock.
 func (s *Service) swapSources(ctx context.Context, id string, store domainvcs.Store, binding Binding, head string, next Binding, target string, moves []domainvcs.RefMove) (Binding, error) {
 	logging.Trace(ctx, s.logger, "swap sources", "scenario_id", id, "target", target)
 	repo := s.repo()
 	// The binding being replaced, rather than the target branch, owns the
 	// tracked paths and ignore rules of the current working sources.
-	include, err := s.ignoreFilter(ctx, id, store, binding, head)
+	committed, err := store.ListTree(head, domainvcs.SrcPrefix(binding.Path))
+	if err != nil && !errors.Is(err, domainvcs.ErrPathNotFound) {
+		return Binding{}, err
+	}
+	include, err := s.ignoreFilter(ctx, id, store, binding, head, committed)
 	if err != nil {
 		return Binding{}, err
 	}
-	tree, err := s.scenarioSubtree(store, target, srcPrefix(next))
+	tree, err := s.scenarioSubtree(store, target, domainvcs.SrcPrefix(next.Path))
 	if err != nil {
 		return Binding{}, err
 	}
@@ -175,12 +123,9 @@ func (s *Service) swapSources(ctx context.Context, id string, store domainvcs.St
 		return Binding{}, err
 	}
 	if err := repo.PreserveIgnored(ctx, id, sr.SrcDir(), include); err != nil {
-		if errors.Is(err, storage.ErrIgnoredCollision) {
-			return Binding{}, fmt.Errorf("%w: %w", ErrDirtySources, err)
-		}
 		return Binding{}, err
 	}
-	if _, err := repo.LoadScenarioDir(ctx, filepath.Dir(sr.SrcDir()), id); err != nil {
+	if err := sr.Seal(ctx, repo, id, binding.SelectedBranch()); err != nil {
 		return Binding{}, fmt.Errorf("the scenario of commit %s does not load: %w", target, err)
 	}
 	// The publication point: a call that ran out of time stops here, with
@@ -188,25 +133,5 @@ func (s *Service) swapSources(ctx context.Context, id string, store domainvcs.St
 	if err := ctx.Err(); err != nil {
 		return Binding{}, err
 	}
-	if err := sr.Commit(ctx); err != nil {
-		return Binding{}, err
-	}
-	return sr.Binding(), nil
-}
-
-// requireFreeName refuses a new branch name that a branch already has or
-// clashes with: Git stores branches as paths, so "feature" and "feature/x"
-// cannot both exist. It runs before anything changes, since a journaled
-// transaction that cannot create its branch could never complete.
-func requireFreeName(store domainvcs.Reader, name string) error {
-	refs, err := store.Branches()
-	if err != nil {
-		return repositoryError(err)
-	}
-	for _, r := range refs {
-		if r.Name == name || strings.HasPrefix(name, r.Name+"/") || strings.HasPrefix(r.Name, name+"/") {
-			return fmt.Errorf("%w by branch %q", ErrBranchExists, r.Name)
-		}
-	}
-	return nil
+	return sr.Binding(), sr.Commit(ctx)
 }

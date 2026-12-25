@@ -5,7 +5,7 @@
 // git binary, hook, filter, or transport helper is ever executed.
 //
 // A Store is a bare repository Heracles owns (a scenario's private history)
-// or a source repository opened for reading (OpenSource); nothing in this
+// or a source repository opened for reading; nothing in this
 // package writes to a source. The store is not safe for concurrent writers;
 // the caller serializes access.
 package gitstore
@@ -51,13 +51,16 @@ var (
 	// ErrRefNotFound is returned when a named branch or remote-tracking
 	// reference does not exist.
 	ErrRefNotFound = errors.New("git branch not found")
-	// ErrRefExists is returned when creating a branch that already exists.
-	ErrRefExists = errors.New("git branch already exists")
+	// ErrRefExists is returned when creating a branch whose name another one
+	// has, or holds as a folder.
+	ErrRefExists = errors.New("the branch name is taken")
 	// ErrRefChanged is returned when a compare-and-set update finds the
 	// branch no longer at the expected commit.
 	ErrRefChanged = errors.New("git branch changed concurrently")
 	// ErrPathNotFound is returned when a tree has no entry at a path.
 	ErrPathNotFound = errors.New("path not found in tree")
+	// ErrNotDirectory is returned when a file lies at a path, or on the way.
+	ErrNotDirectory = errors.New("a file is in the place of a directory")
 	// ErrObjectNotFound is returned when a hash names no object.
 	ErrObjectNotFound = errors.New("git object not found")
 	// ErrLimitExceeded is returned when an operation would exceed one of its
@@ -109,16 +112,6 @@ type TreeEntry struct {
 	Size int64
 }
 
-// FileSpec names one blob to place in a tree being built.
-type FileSpec struct {
-	// Path is slash-separated, relative to the subtree being built.
-	Path string
-	// Mode is ModeRegular or ModeExecutable; other modes are refused.
-	Mode Mode
-	// Hash is the hex id of a blob already in the store.
-	Hash string
-}
-
 // Signature identifies a commit's author or committer.
 type Signature struct {
 	// Name is the person's display name.
@@ -137,10 +130,10 @@ type CommitInfo struct {
 	Parents []string
 	// Author wrote the change.
 	Author Signature
-	// Committer recorded the commit.
-	Committer Signature
 	// Message is the full commit message.
 	Message string
+	// Published is set by Log on a commit a published one reaches.
+	Published bool
 }
 
 // Ref is a branch and the commit it points to.
@@ -264,20 +257,24 @@ func (s *Store) Branch(name string) (string, error) {
 }
 
 // CreateBranch points a new branch at commit hash, which must exist. It
-// refuses a name already taken (ErrRefExists) and never moves an existing
-// branch.
+// never moves an existing branch, and refuses a name that is taken or clashes
+// (ErrRefExists): Git stores branches as paths, so "feature" and "feature/x"
+// cannot both exist.
 func (s *Store) CreateBranch(name, hash string) error {
-	refName := plumbing.NewBranchReferenceName(name)
-	if _, err := s.repo.Reference(refName, false); err == nil {
-		return fmt.Errorf("branch %q: %w", name, ErrRefExists)
-	} else if !errors.Is(err, plumbing.ErrReferenceNotFound) {
-		return fmt.Errorf("read branch %q: %w", name, err)
+	refs, err := s.Branches()
+	if err != nil {
+		return err
+	}
+	for _, r := range refs {
+		if r.Name == name || strings.HasPrefix(name, r.Name+"/") || strings.HasPrefix(r.Name, name+"/") {
+			return fmt.Errorf("%w by branch %q", ErrRefExists, r.Name)
+		}
 	}
 	h, err := s.commitHash(hash)
 	if err != nil {
 		return err
 	}
-	if err := s.repo.Storer.SetReference(plumbing.NewHashReference(refName, h)); err != nil {
+	if err := s.repo.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName(name), h)); err != nil {
 		return fmt.Errorf("create branch %q: %w", name, err)
 	}
 	s.trace("created branch", "branch", name, "commit", hash)
@@ -309,15 +306,6 @@ func (s *Store) UpdateBranch(name, oldHash, newHash string) error {
 		return fmt.Errorf("update branch %q: %w", name, err)
 	}
 	s.trace("moved branch", "branch", name, "from", oldHash, "to", newHash)
-	return nil
-}
-
-// setHead makes HEAD a symbolic reference to branch name.
-func (s *Store) setHead(name string) error {
-	ref := plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.NewBranchReferenceName(name))
-	if err := s.repo.Storer.SetReference(ref); err != nil {
-		return fmt.Errorf("set HEAD: %w", err)
-	}
 	return nil
 }
 
@@ -364,34 +352,44 @@ func (s *Store) Contains(head, hash string) (bool, error) {
 	return contained, nil
 }
 
-// Log returns up to limit commits reachable from hash, the commit itself
-// first, in go-git's default pre-order walk (each commit before its parents).
-func (s *Store) Log(hash string, limit int) ([]CommitInfo, error) {
+// Log returns up to limit commits reachable from hash, the newest first by
+// commit time, marks those a commit of published reaches, and reports whether
+// more remain.
+func (s *Store) Log(hash string, published []string, limit int) ([]CommitInfo, bool, error) {
 	h, err := parseHash(hash)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	iter, err := s.repo.Log(&git.LogOptions{From: h})
+	known, err := s.reached(published)
+	if err != nil {
+		return nil, false, err
+	}
+	iter, err := s.repo.Log(&git.LogOptions{From: h, Order: git.LogOrderCommitterTime})
 	if errors.Is(err, plumbing.ErrObjectNotFound) {
-		return nil, fmt.Errorf("commit %s: %w", hash, ErrObjectNotFound)
+		return nil, false, fmt.Errorf("commit %s: %w", hash, ErrObjectNotFound)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("log from %s: %w", hash, err)
+		return nil, false, fmt.Errorf("log from %s: %w", hash, err)
 	}
 	defer iter.Close()
 	var out []CommitInfo
-	for len(out) < limit {
+	more := false
+	for !more {
 		c, err := iter.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return nil, walkError(hash, err)
+			return nil, false, walkError(hash, err)
 		}
-		out = append(out, toCommitInfo(c))
+		if more = len(out) == limit; !more {
+			info := toCommitInfo(c)
+			info.Published = known[c.Hash]
+			out = append(out, info)
+		}
 	}
-	s.trace("read log", "commit", hash, "limit", limit, "count", len(out))
-	return out, nil
+	s.trace("read log", "commit", hash, "limit", limit, "count", len(out), "more", more)
+	return out, more, nil
 }
 
 // TreeOf returns the root tree hash of commit hash.
@@ -626,18 +624,19 @@ func parseHash(hash string) (plumbing.Hash, error) {
 	return plumbing.NewHash(hash), nil
 }
 
-// toCommitInfo flattens a go-git commit.
+// toCommitInfo flattens a go-git commit. Git does not say how its text is
+// encoded: bytes that are not UTF-8 are replaced.
 func toCommitInfo(c *object.Commit) CommitInfo {
 	parents := make([]string, len(c.ParentHashes))
 	for i, p := range c.ParentHashes {
 		parents[i] = p.String()
 	}
+	text := func(s string) string { return strings.ToValidUTF8(s, "\uFFFD") }
 	return CommitInfo{
-		Hash:      c.Hash.String(),
-		Parents:   parents,
-		Author:    Signature{Name: c.Author.Name, Email: c.Author.Email, When: c.Author.When},
-		Committer: Signature{Name: c.Committer.Name, Email: c.Committer.Email, When: c.Committer.When},
-		Message:   c.Message,
+		Hash:    c.Hash.String(),
+		Parents: parents,
+		Author:  Signature{Name: text(c.Author.Name), Email: text(c.Author.Email), When: c.Author.When},
+		Message: text(c.Message),
 	}
 }
 

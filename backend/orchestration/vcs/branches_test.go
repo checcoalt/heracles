@@ -14,44 +14,32 @@ import (
 )
 
 // TestCreateBranchRefusesANameThatClashesWithAFolder checks a branch cannot
-// be named under another one or above it, which Git's storage cannot hold,
-// from either origin, and that the refusal leaves the scenario usable.
+// be named under another one or above it, which Git's storage cannot hold, and
+// that the refusal leaves the scenario usable.
 func TestCreateBranchRefusesANameThatClashesWithAFolder(t *testing.T) {
 	for existing, clash := range map[string]string{"feature": "feature/x", "team/valve": "team"} {
 		t.Run(clash, func(t *testing.T) {
 			f := newFixture(t)
 			path, _ := f.bareSource("lab.git", repoFiles)
 			f.importPlant("plant", path)
-			ctx := t.Context()
-			f.workBranch("plant", existing)
-			// Away from the base, so that a branch from it replaces the sources.
-			writeFile(t, f.src("plant", "files/run.py"), "print('mine')\n")
-			prep, err := f.prepare("plant")
-			if err != nil {
-				t.Fatal(err)
+			st := f.workBranch("plant", existing)
+			_, err := f.svc.CreateBranch(t.Context(), "plant", st.Binding.State, clash)
+			if !errors.Is(err, ErrBranchExists) || !strings.Contains(err.Error(), existing) {
+				t.Fatalf("CreateBranch = %v, want ErrBranchExists naming %q", err, existing)
 			}
-			if _, err := f.svc.Commit(ctx, "plant", prep.ID, "work", author); err != nil {
-				t.Fatal(err)
-			}
-			for _, from := range []BranchOrigin{FromCurrent, FromBase} {
-				st := f.status("plant")
-				_, err := f.svc.CreateBranch(ctx, "plant", st.Revision, st.Binding.State, clash, from)
-				if !errors.Is(err, ErrBranchExists) || !strings.Contains(err.Error(), existing) {
-					t.Fatalf("origin %v: %v, want ErrBranchExists naming %q", from, err, existing)
-				}
-				if after := f.status("plant"); after.Revision != st.Revision || after.Binding.WorkBranch != existing {
-					t.Fatalf("origin %v: the refusal changed the scenario: %+v", from, after)
-				}
+			if after := f.status("plant"); after.Revision != st.Revision || after.Binding != st.Binding {
+				t.Fatalf("the refusal changed the scenario: %+v", after)
 			}
 		})
 	}
 }
 
-func TestCreateBranchFromBaseAndSwitch(t *testing.T) {
+func TestCreateBranchAndSwitch(t *testing.T) {
 	f := newFixture(t)
 	path, head := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	ctx := context.Background()
+	f.workBranch("plant", "from-base")
 	st := f.workBranch("plant", "feature")
 	if st.Binding.WorkBranch != "feature" || st.Current.Hash != head {
 		t.Fatalf("after creating from current = %+v", st)
@@ -59,70 +47,52 @@ func TestCreateBranchFromBaseAndSwitch(t *testing.T) {
 	// Names are validated as references, existing names refused, old
 	// binding tokens refused.
 	for _, name := range []string{"bad name", "a..b", ".hidden"} {
-		if _, err := f.svc.CreateBranch(ctx, "plant", st.Revision, st.Binding.State, name, FromCurrent); !errors.Is(err, ErrInvalidBranchName) {
+		if _, err := f.svc.CreateBranch(ctx, "plant", st.Binding.State, name); !errors.Is(err, ErrInvalidBranchName) {
 			t.Fatalf("%q = %v", name, err)
 		}
 	}
-	if _, err := f.svc.CreateBranch(ctx, "plant", st.Revision, st.Binding.State, "feature", FromCurrent); !errors.Is(err, ErrBranchExists) {
+	if _, err := f.svc.CreateBranch(ctx, "plant", st.Binding.State, "feature"); !errors.Is(err, ErrBranchExists) {
 		t.Fatalf("existing branch = %v", err)
 	}
-	if _, err := f.svc.CreateBranch(ctx, "plant", st.Revision, "stale-token", "x", FromCurrent); !errors.Is(err, ErrBindingChanged) {
-		t.Fatalf("stale binding = %v", err)
-	}
-	if _, err := f.svc.CreateBranch(ctx, "plant", st.Revision, st.Binding.State, "x", BranchOrigin(0)); err == nil {
-		t.Fatal("missing origin accepted")
+	for _, token := range []string{"stale-token", ""} {
+		if _, err := f.svc.CreateBranch(ctx, "plant", token, "x"); !errors.Is(err, ErrBindingChanged) {
+			t.Fatalf("binding %q = %v", token, err)
+		}
 	}
 
 	// Commit on feature so it diverges from base.
 	writeFile(t, f.src("plant", "files/run.py"), "print('feature')\n")
-	prep, err := f.prepare("plant")
-	if err != nil {
-		t.Fatal(err)
-	}
-	committed, err := f.svc.Commit(ctx, "plant", prep.ID, "feature work", author)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// From the current head, local edits are kept.
+	committed := f.commitAll(false)
+	// Local edits are kept, also while the scenario is deployed.
 	writeFile(t, f.src("plant", "files/run.py"), "print('dirty')\n")
-	st = f.status("plant")
-	res, err := f.svc.CreateBranch(ctx, "plant", st.Revision, st.Binding.State, "from-head", FromCurrent)
-	if err != nil || res.SourcesReplaced || res.Binding.WorkBranch != "from-head" {
-		t.Fatalf("create from head = %+v, %v", res, err)
+	f.running.running["plant"] = true
+	binding, err := f.svc.CreateBranch(ctx, "plant", f.status("plant").Binding.State, "from-head")
+	f.running.running["plant"] = false
+	if err != nil || binding.WorkBranch != "from-head" || binding != f.status("plant").Binding {
+		t.Fatalf("create from head = %+v, %v", binding, err)
 	}
 	if data, _ := os.ReadFile(f.src("plant", "files/run.py")); string(data) != "print('dirty')\n" {
 		t.Fatal("creating from the current head touched the sources")
 	}
-	// From the base with dirty sources: refused; nothing changes.
-	st = f.status("plant")
-	if _, err := f.svc.CreateBranch(ctx, "plant", st.Revision, st.Binding.State, "from-base", FromBase); !errors.Is(err, ErrDirtySources) {
-		t.Fatalf("create from base with dirty sources = %v", err)
-	}
-	if list, _ := f.svc.ListBranches(ctx, "plant"); len(list.Branches) != 3 {
-		t.Fatalf("a refused creation left a branch: %+v", list)
-	}
-	// Clean the sources (back to the branch's content), then it works and
-	// replaces src/ with the base tree.
+	// Clean the sources, back to the branch's content; a deployed scenario does
+	// not switch.
 	writeFile(t, f.src("plant", "files/run.py"), "print('feature')\n")
-	st = f.status("plant")
-	if len(st.Changes) != 0 {
-		t.Fatalf("expected clean sources, got %+v", st.Changes)
-	}
+	after := f.status("plant")
 	f.running.running["plant"] = true
-	if _, err := f.svc.CreateBranch(ctx, "plant", st.Revision, st.Binding.State, "from-base", FromBase); !errors.Is(err, ErrDeployActive) {
-		t.Fatalf("replacement while deployed = %v", err)
+	if _, err := f.svc.SwitchBranch(ctx, "plant", after.Revision, after.Binding.State, "from-base"); !errors.Is(err, ErrDeployActive) {
+		t.Fatalf("switch while deployed = %v", err)
 	}
 	f.running.running["plant"] = false
-	res, err = f.svc.CreateBranch(ctx, "plant", st.Revision, st.Binding.State, "from-base", FromBase)
-	if err != nil || !res.SourcesReplaced || res.Binding.WorkBranch != "from-base" || res.Revision == st.Revision {
-		t.Fatalf("create from base = %+v, %v", res, err)
+	res, err := f.svc.SwitchBranch(ctx, "plant", after.Revision, after.Binding.State, "from-base")
+	if err != nil || res.Binding.WorkBranch != "from-base" || res.Revision == after.Revision {
+		t.Fatalf("switch to from-base = %+v, %v", res, err)
 	}
 	if data, _ := os.ReadFile(f.src("plant", "files/run.py")); string(data) != "print('v1')\n" {
 		t.Fatalf("sources not replaced by the base tree: %q", data)
 	}
-	after := f.status("plant")
+	after = f.status("plant")
 	if after.Current.Hash != head || len(after.Changes) != 0 || after.Revision != res.Revision {
-		t.Fatalf("status after replacement = %+v", after)
+		t.Fatalf("status after the switch = %+v", after)
 	}
 
 	// Switch back to feature, then to base, then to a branch with the same
@@ -134,7 +104,7 @@ func TestCreateBranchFromBaseAndSwitch(t *testing.T) {
 	if data, _ := os.ReadFile(f.src("plant", "files/run.py")); string(data) != "print('feature')\n" {
 		t.Fatalf("switch did not install the branch tree: %q", data)
 	}
-	if st := f.status("plant"); st.Current.Hash != committed.Commit.Hash {
+	if st := f.status("plant"); st.Current.Hash != committed.Hash {
 		t.Fatalf("status after switch = %+v", st)
 	}
 	prev := res.Binding.State
@@ -180,13 +150,6 @@ func TestCreateBranchFromBaseAndSwitch(t *testing.T) {
 	if _, err := f.svc.SwitchBranch(ctx, "plant", st.Revision, st.Binding.State, "feature"); !errors.Is(err, ErrDirtySources) {
 		t.Fatalf("switch with dirty sources = %v", err)
 	}
-	// History of a named branch and an invalid one.
-	if log, err := f.svc.History(ctx, "plant", "feature", 1); err != nil || len(log) != 1 {
-		t.Fatalf("history(feature, 1) = %+v, %v", log, err)
-	}
-	if _, err := f.svc.History(ctx, "plant", "bad name", 1); !errors.Is(err, ErrInvalidBranchName) {
-		t.Fatalf("history of an invalid branch = %v", err)
-	}
 }
 
 func TestSwitchResolvesTheTargetUnderTheScenarioLock(t *testing.T) {
@@ -211,7 +174,7 @@ func TestSwitchResolvesTheTargetUnderTheScenarioLock(t *testing.T) {
 		}
 	}
 	res, err := f.svc.SwitchBranch(context.Background(), "plant", st.Revision, st.Binding.State, "main")
-	if err != nil || res.Binding.WorkBranch != "" || !res.SourcesReplaced {
+	if err != nil || res.Binding.WorkBranch != "" {
 		t.Fatalf("SwitchBranch = %+v, %v", res, err)
 	}
 	if resolved == 0 {
@@ -224,7 +187,7 @@ func TestFailedSwitchIsRecoveredBeforeAnyAccess(t *testing.T) {
 	path, head := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
-	f.commitNote("plant")
+	f.commitNote()
 	ctx := context.Background()
 	st := f.status("plant")
 	// An export in progress reads its snapshot outside the lock; neither
@@ -258,9 +221,6 @@ func TestFailedSwitchIsRecoveredBeforeAnyAccess(t *testing.T) {
 	// with the new sources under the old binding.
 	if _, err := f.svc.Status(ctx, "plant"); err == nil {
 		t.Fatal("status served a scenario whose replacement is half-applied")
-	}
-	if _, err := f.svc.ListBranches(ctx, "plant"); err == nil {
-		t.Fatal("branches served a scenario whose replacement is half-applied")
 	}
 	if left := f.transactions("plant"); len(left) != 1 {
 		t.Fatalf("transactions while blocked = %v, want the pending replacement", left)

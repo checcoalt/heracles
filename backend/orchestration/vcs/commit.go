@@ -5,156 +5,123 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
-	"sync"
+	"time"
 
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/logging"
-	"heracles/backend/orchestration/sources"
 )
 
-// preparation is a prepared commit, held in memory only. Service.mu guards
-// summary, files, ready and committed; the slot is reserved before the build,
-// so the configured maximum holds under concurrent requests.
+// Preparation is a commit ready for confirmation: what it changes on Branch,
+// each change with its patch.
+type Preparation struct {
+	ID      string
+	Branch  string
+	Changes []Change
+}
+
+// preparation is a scenario's prepared commit, held in memory only.
 type preparation struct {
-	// mu serializes Commit with its own retries, so a second call for the
-	// same preparation returns the first's outcome instead of a second
-	// commit.
-	mu      sync.Mutex
-	summary Preparation
-	// files are the files the commit stands for, by path, mode and content id.
-	files []domainvcs.FileSpec
-	// ready is set once the preparation is built and can be committed.
-	ready bool
-	// committed is the recorded commit, set the moment the branch moved.
-	committed *CommitResult
+	id string
+	// binding is the state of the binding it was prepared under.
+	binding string
+	branch  string
+	// parent is the branch's head.
+	parent string
+	// recorded is what was reviewed: the commit records exactly it.
+	recorded recorded
+	expires  time.Time
+	// committed is the recorded commit, set once the branch moved; the
+	// scenario lock guards it.
+	committed *CommitInfo
 }
 
 // PrepareCommit stages a commit of scenario id's sources on the selected
-// branch: it writes every file's bytes as blobs, builds the tree, and renders the bounded diff against the head. The
-// returned id is valid for vcs.preparation_ttl. The commit records no clear
-// secret unless includeSecrets asks for the values the scenario stores. It
-// requires expectedRevision and expectedBinding; a running deploy is allowed.
+// branch: it writes the changed files, and renders the changes. The descriptor
+// is written by Commit, so a review given up leaves no secret it showed.
+// It replaces the scenario's previous preparation and is valid for
+// vcs.preparation_ttl. The commit records no clear secret unless
+// includeSecrets asks for the values the scenario stores. It requires
+// expectedRevision and expectedBinding; a running deploy is allowed.
 func (s *Service) PrepareCommit(ctx context.Context, id, expectedRevision, expectedBinding string, includeSecrets bool) (Preparation, error) {
 	ctx, cancel := s.withTimeout(ctx)
 	defer cancel()
-	p, err := s.reserveSlot(id)
+	prepID, err := randomID()
 	if err != nil {
 		return Preparation{}, err
 	}
-	prepID := p.summary.ID
-	built := false
-	defer func() {
-		if !built {
-			s.release(prepID)
-		}
-	}()
-	prep := Preparation{ID: prepID, ScenarioID: id}
-	var files []domainvcs.FileSpec
-	rev, err := s.sources.ReadAt(ctx, id, expectedRevision, func() error {
-		var err error
-		files, err = s.buildPreparation(ctx, id, expectedBinding, includeSecrets, &prep)
+	p := &preparation{id: prepID, binding: expectedBinding, expires: s.now().Add(s.cfg.VCS.PreparationTTL)}
+	var changes []Change
+	if _, err := s.sources.ReadAt(ctx, id, expectedRevision, func() error {
+		changes, err = s.stageCommit(ctx, id, includeSecrets, p)
 		return err
-	})
-	if err != nil {
+	}); err != nil {
 		return Preparation{}, err
 	}
-	// The publication point: a call out of time stops here, its blobs left
-	// unreferenced.
-	if err := ctx.Err(); err != nil {
+	// Rendered from what was read, so without the scenario lock.
+	if err := s.renderPatches(ctx, id, changes, p.recorded.descriptor); err != nil {
 		return Preparation{}, err
 	}
-	prep.Revision = rev
-	prep.ExpiresAt = s.now().Add(s.cfg.VCS.PreparationTTL)
 	s.mu.Lock()
-	p.summary, p.files, p.ready = prep, files, true
+	s.preparations[id] = p
 	s.mu.Unlock()
-	built = true
-	return prep, nil
+	return Preparation{ID: p.id, Branch: p.branch, Changes: changes}, nil
 }
 
-// buildPreparation writes the working files as blobs, the descriptor as published (sealed, or with its
-// secrets when includeSecrets), builds the commit tree and its
-// diff into prep, and returns the working files the preparation stands for.
-// The caller holds the scenario lock.
-func (s *Service) buildPreparation(ctx context.Context, id, expectedBinding string, includeSecrets bool, prep *Preparation) ([]domainvcs.FileSpec, error) {
-	repo := s.repo()
+// stageCommit writes the files the selected head lacks, completes p and returns
+// the changes. The caller holds the scenario lock.
+func (s *Service) stageCommit(ctx context.Context, id string, includeSecrets bool, p *preparation) ([]Change, error) {
 	binding, store, err := s.bound(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = store.Close() }()
-	if err := checkBinding(binding, expectedBinding); err != nil {
+	if err := checkBinding(binding, p.binding); err != nil {
 		return nil, err
 	}
-	// Read the versioned sources against the selected head.
-	branch := binding.SelectedBranch()
-	parent, err := store.Branch(branch)
-	if err != nil {
-		return nil, repositoryError(err)
-	}
-	working, err := s.workingFiles(ctx, id, store, binding, parent, nil)
-	if err != nil {
+	p.branch = binding.SelectedBranch()
+	if p.parent, err = store.Branch(p.branch); err != nil {
 		return nil, err
 	}
-	if err := checkScenarioTree(working, s.subtreeLimits()); err != nil {
+	form := asSealed
+	if includeSecrets {
+		form = asRevealed
+	}
+	if p.recorded, err = s.recordedFiles(ctx, id, store, binding, p.parent, form); err != nil {
 		return nil, err
 	}
-	// Write the blobs and the tree with the scenario subtree replaced.
-	parentTree, err := store.TreeOf(parent)
-	if err != nil {
+	if err := checkScenarioTree(p.recorded.files, s.subtreeLimits()); err != nil {
 		return nil, err
 	}
-	files, err := s.writeBlobs(ctx, repo, store, id, working)
-	if err != nil {
-		return nil, err
-	}
-	published, err := repo.PublishedFiles(id, includeSecrets)
-	if err != nil {
-		return nil, err
-	}
-	recorded, err := publishedSpecs(store, files, published)
-	if err != nil {
-		return nil, err
-	}
-	tree, err := store.ReplaceSubtree(parentTree, srcPrefix(binding), recorded)
-	if err != nil {
-		return nil, err
-	}
-	if tree == parentTree {
+	changes := domainvcs.Compare(p.recorded.files, p.recorded.committed)
+	if len(changes) == 0 {
 		return nil, ErrNothingToCommit
 	}
-	diff, err := store.DiffTrees(ctx, parentTree, tree, srcPrefix(binding), s.diffOptions())
-	if err != nil {
-		return nil, err
-	}
-	prep.Binding, prep.Branch, prep.ParentCommit, prep.Tree = binding, branch, parent, tree
-	prep.Changes, prep.Patch, prep.Truncated = diff.Changes, diff.Patch, diff.Truncated
-	return files, nil
+	return changes, s.writeBlobs(ctx, store, id, p.recorded)
 }
 
-// writeBlobs streams the working files the private storage lacks into it,
-// checking each is still the one that was listed and hashes to the listed id,
-// and returns the specs of the tree to build. It stops with ctx's error
-// before the next file once ctx is done.
-func (s *Service) writeBlobs(ctx context.Context, repo *storage.Repository, store domainvcs.Store, id string, working []domainvcs.WorkingFile) ([]domainvcs.FileSpec, error) {
-	logging.Trace(ctx, s.logger, "write blobs", "scenario_id", id, "files", len(working))
-	specs := make([]domainvcs.FileSpec, 0, len(working))
-	for _, w := range working {
+// writeBlobs streams the recorded files the private storage lacks into it, a
+// descriptor of other bytes than the file's apart, checking each is still the
+// one that was listed. It stops with ctx's error before the next file once ctx
+// is done.
+func (s *Service) writeBlobs(ctx context.Context, store domainvcs.Store, id string, rec recorded) error {
+	logging.Trace(ctx, s.logger, "write blobs", "scenario_id", id, "files", len(rec.files))
+	for _, w := range rec.files {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
-		specs = append(specs, domainvcs.FileSpec{Path: w.Path, Mode: w.Mode, Hash: w.Hash})
+		if w.Path == storage.DescriptorFile && rec.descriptor != nil {
+			continue
+		}
 		if stored, err := store.HasObject(w.Hash); err != nil {
-			return nil, err
+			return err
 		} else if stored {
 			continue
 		}
-		f, stamp, err := repo.OpenWorkingFile(ctx, id, w.Path)
+		f, stamp, err := s.repo().OpenWorkingFile(ctx, id, w.Path)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		hash, err := store.WriteBlob(f, stamp.Size)
 		if err == nil {
@@ -162,174 +129,122 @@ func (s *Service) writeBlobs(ctx context.Context, repo *storage.Repository, stor
 		}
 		_ = f.Close()
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", w.Path, err)
+			return fmt.Errorf("%s: %w", w.Path, err)
 		}
 		if hash != w.Hash {
-			return nil, fmt.Errorf("%s: %w", w.Path, storage.ErrSourceUnstable)
+			return fmt.Errorf("%s: %w", w.Path, storage.ErrSourceUnstable)
 		}
 	}
-	return specs, nil
+	return nil
 }
 
-// publishedSpecs returns files with each file in published recorded as
-// those bytes, written as a blob, instead of the working copy's.
-func publishedSpecs(store domainvcs.Store, files []domainvcs.FileSpec, published map[string][]byte) ([]domainvcs.FileSpec, error) {
-	out := slices.Clone(files)
-	for i, f := range out {
-		data, ok := published[f.Path]
-		if !ok {
-			continue
-		}
-		hash, err := store.WriteBlob(bytes.NewReader(data), int64(len(data)))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", f.Path, err)
-		}
-		out[i].Hash = hash
-	}
-	return out, nil
-}
-
-// reserveSlot forgets the expired preparations and takes a slot for a new one,
-// refused at the configured maximum of live ones of scenario id. All happens
-// under one lock, so concurrent requests cannot exceed the maximum; the caller
-// fills the slot once built, or releases it.
-func (s *Service) reserveSlot(id string) (*preparation, error) {
-	prepID, err := randomID()
+// renderPatches fills the patch of each of changes from the private storage and
+// descriptor, the recorded descriptor's bytes unless nil, within the time and
+// the size a whole diff may take: what does not fit has no patch, and the next
+// one may.
+func (s *Service) renderPatches(ctx context.Context, id string, changes []Change, descriptor []byte) error {
+	store, err := s.openStore(ctx, id)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	now := s.now()
-	v := s.cfg.VCS
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	live := 0
-	for key, p := range s.preparations {
-		if !now.Before(p.summary.ExpiresAt) {
-			delete(s.preparations, key)
-		} else if p.summary.ScenarioID == id && p.committed == nil {
-			live++
+	defer func() { _ = store.Close() }()
+	limits := s.patchLimits()
+	deadline := time.Now().Add(limits.Timeout)
+	for i, c := range changes {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
+		from, err := readText(store, c.FromHash, c.FromSize, limits)
+		if err != nil {
+			return err
+		}
+		to := descriptor
+		if c.Path != storage.DescriptorFile || descriptor == nil {
+			if to, err = readText(store, c.ToHash, c.ToSize, limits); err != nil {
+				return err
+			}
+		}
+		limits.Timeout = time.Until(deadline)
+		if changes[i], err = domainvcs.FilePatch(c, from, to, limits); err != nil {
+			return err
+		}
+		limits.MaxPatchBytes -= int64(len(changes[i].Patch))
 	}
-	if live >= v.PreparationMax {
-		return nil, fmt.Errorf("scenario %q: %w", id, ErrTooManyPreparations)
+	return nil
+}
+
+// readText reads blob hash of the given size; nil for the side a path is absent
+// from, and for one too large to get a patch.
+func readText(store domainvcs.Store, hash string, size int64, limits domainvcs.PatchLimits) ([]byte, error) {
+	if hash == "" || size > limits.MaxFileBytes {
+		return nil, nil
 	}
-	p := &preparation{summary: Preparation{ID: prepID, ScenarioID: id, ExpiresAt: now.Add(v.PreparationTTL)}}
-	s.preparations[prepID] = p
-	return p, nil
+	return readBlob(store, hash)
 }
 
-// release drops a preparation that was not built, or that no precondition
-// can ever make committable again.
-func (s *Service) release(prepID string) {
-	s.mu.Lock()
-	delete(s.preparations, prepID)
-	s.mu.Unlock()
-}
-
-// lookup returns a live, built preparation of scenario id.
-func (s *Service) lookup(id, prepID string) (*preparation, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p, ok := s.preparations[prepID]
-	if !ok || !p.ready || p.summary.ScenarioID != id || !s.now().Before(p.summary.ExpiresAt) {
-		return nil, fmt.Errorf("preparation %q: %w", prepID, ErrPreparationExpired)
-	}
-	return p, nil
-}
-
-// recorded returns the commit p recorded, if any.
-func (s *Service) recorded(p *preparation) (CommitResult, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if p.committed == nil {
-		return CommitResult{}, false
-	}
-	return *p.committed, true
-}
-
-// record notes that p's commit is on the branch.
-func (s *Service) record(p *preparation, result CommitResult) {
-	s.mu.Lock()
-	p.committed = &result
-	s.mu.Unlock()
-}
-
-// Commit records preparation prepID as a commit on its branch with message
-// and author (or the configured one) and advances the branch. Revision,
-// binding, branch head and the sources' bytes must still match the
-// preparation. A retry after a commit that went through returns that commit
-// instead of writing a second one.
-func (s *Service) Commit(ctx context.Context, id, prepID, message string, author Author) (CommitResult, error) {
+// Commit records preparation prepID as a commit on its branch with message and
+// the configured author, and advances the branch, which must be as it was
+// prepared. It records what was reviewed: a later edit of the sources is an
+// uncommitted change. A retry after a commit that went through returns that
+// commit instead of writing a second one.
+func (s *Service) Commit(ctx context.Context, id, prepID, message string) (CommitInfo, error) {
 	message = strings.TrimSpace(message)
-	v := s.cfg.VCS
+	limit := s.cfg.VCS.CommitMessageMaxBytes
 	switch {
 	case message == "":
-		return CommitResult{}, ErrMessageRequired
-	case len(message) > v.CommitMessageMaxBytes:
-		return CommitResult{}, fmt.Errorf("a commit message of %d bytes is over vcs.commit_message_max_bytes (%d): %w", len(message), v.CommitMessageMaxBytes, ErrLimitExceeded)
+		return CommitInfo{}, ErrMessageRequired
+	case len(message) > limit:
+		return CommitInfo{}, fmt.Errorf("a commit message of %d bytes is over vcs.commit_message_max_bytes (%d): %w", len(message), limit, ErrLimitExceeded)
 	}
-	resolved, err := domainvcs.ResolveAuthor(author, Author{Name: v.AuthorName, Email: v.AuthorEmail})
-	if err != nil {
-		return CommitResult{}, err
+	name, email := s.runtime.CommitAuthor()
+	if name == "" || email == "" {
+		return CommitInfo{}, ErrAuthorRequired
 	}
 	ctx, cancel := s.withTimeout(ctx)
 	defer cancel()
-	p, err := s.lookup(id, prepID)
-	if err != nil {
-		return CommitResult{}, err
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if done, ok := s.recorded(p); ok {
-		return done, nil
-	}
-	prep := p.summary
-	sig := domainvcs.Signature{Name: resolved.Name, Email: resolved.Email}
-	_, err = s.sources.ReadAt(ctx, id, prep.Revision, func() error {
-		return s.commitPrepared(ctx, id, p, sig, message)
+	var info CommitInfo
+	err := s.sources.Hold(ctx, id, func() error {
+		s.mu.Lock()
+		p := s.preparations[id]
+		s.mu.Unlock()
+		if p == nil || p.id != prepID || !s.now().Before(p.expires) {
+			return fmt.Errorf("preparation %q: %w", prepID, ErrPreparationExpired)
+		}
+		if p.committed == nil {
+			if err := s.commitPrepared(ctx, id, p, domainvcs.Signature{Name: name, Email: email, When: s.now()}, message); err != nil {
+				return err
+			}
+		}
+		info = *p.committed
+		return nil
 	})
-	// Once the branch moved, that is the outcome, whatever the coordinated read
-	// reported afterwards.
-	if done, ok := s.recorded(p); ok {
-		return done, nil
-	}
-	// A precondition that no longer holds never holds again: drop the
-	// preparation so the client prepares anew.
-	if errors.Is(err, sources.ErrStaleRevision) || errors.Is(err, ErrBindingChanged) || errors.Is(err, ErrHeadChanged) || errors.Is(err, ErrPreparationStale) {
-		logging.FromContext(ctx, s.logger).Debug("commit preparation dropped", "scenario_id", id, "preparation", prepID, "reason", err)
-		s.release(prepID)
-	}
-	return CommitResult{}, err
+	return info, err
 }
 
-// commitPrepared writes p's commit, moves its branch and records it on p. The
-// caller holds the scenario lock and p.mu.
+// commitPrepared writes p's descriptor, tree and commit, moves its branch and
+// records it on p. The caller holds the scenario lock.
 func (s *Service) commitPrepared(ctx context.Context, id string, p *preparation, sig domainvcs.Signature, message string) error {
-	prep := p.summary
 	binding, store, err := s.bound(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = store.Close() }()
-	if binding.State != prep.Binding.State || binding.SelectedBranch() != prep.Branch {
-		return ErrBindingChanged
+	if err := checkBinding(binding, p.binding); err != nil {
+		return err
 	}
-	head, err := store.Branch(prep.Branch)
-	if err != nil {
-		return repositoryError(err)
+	if data := p.recorded.descriptor; data != nil {
+		if _, err := store.WriteBlob(bytes.NewReader(data), int64(len(data))); err != nil {
+			return fmt.Errorf("%s: %w", storage.DescriptorFile, err)
+		}
 	}
-	if head != prep.ParentCommit {
-		return ErrHeadChanged
-	}
-	working, err := s.workingFiles(ctx, id, store, binding, head, nil)
+	tree, err := store.TreeOf(p.parent)
 	if err != nil {
 		return err
 	}
-	if !sameFiles(working, p.files) {
-		return ErrPreparationStale
+	if tree, err = store.ReplaceSubtree(tree, domainvcs.SrcPrefix(binding.Path), p.recorded.files); err != nil {
+		return err
 	}
-	sig.When = s.now()
-	hash, err := store.WriteCommit(prep.Tree, []string{prep.ParentCommit}, sig, message)
+	hash, err := store.WriteCommit(tree, []string{p.parent}, sig, message)
 	if err != nil {
 		return err
 	}
@@ -342,31 +257,12 @@ func (s *Service) commitPrepared(ctx context.Context, id string, p *preparation,
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := store.UpdateBranch(prep.Branch, prep.ParentCommit, hash); err != nil {
+	if err := store.UpdateBranch(p.branch, p.parent, hash); err != nil {
 		if errors.Is(err, domainvcs.ErrRefChanged) {
 			return ErrHeadChanged
 		}
 		return err
 	}
-	s.record(p, CommitResult{Commit: info, Binding: binding})
+	p.committed = &info
 	return nil
-}
-
-// sameFiles reports whether the working listing matches the prepared specs
-// exactly: same paths, modes, and content ids.
-func sameFiles(working []domainvcs.WorkingFile, files []domainvcs.FileSpec) bool {
-	if len(working) != len(files) {
-		return false
-	}
-	byPath := make(map[string]domainvcs.FileSpec, len(files))
-	for _, f := range files {
-		byPath[f.Path] = f
-	}
-	for _, w := range working {
-		f, ok := byPath[w.Path]
-		if !ok || f.Mode != w.Mode || f.Hash != w.Hash {
-			return false
-		}
-	}
-	return true
 }

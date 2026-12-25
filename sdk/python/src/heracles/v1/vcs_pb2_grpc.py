@@ -66,25 +66,15 @@ class VersionControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_vcs__pb2.DiffFileRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_vcs__pb2.DiffFileResponse.FromString,
                 _registered_method=True)
-        self.ListBranches = channel.unary_unary(
-                '/heracles.v1.VersionControlService/ListBranches',
-                request_serializer=heracles_dot_v1_dot_vcs__pb2.ListBranchesRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.ListBranchesResponse.FromString,
-                _registered_method=True)
-        self.GetHistory = channel.unary_unary(
-                '/heracles.v1.VersionControlService/GetHistory',
-                request_serializer=heracles_dot_v1_dot_vcs__pb2.GetHistoryRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.GetHistoryResponse.FromString,
-                _registered_method=True)
         self.CreateBranch = channel.unary_unary(
                 '/heracles.v1.VersionControlService/CreateBranch',
                 request_serializer=heracles_dot_v1_dot_vcs__pb2.CreateBranchRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.BranchResponse.FromString,
+                response_deserializer=heracles_dot_v1_dot_vcs__pb2.CreateBranchResponse.FromString,
                 _registered_method=True)
         self.SwitchBranch = channel.unary_unary(
                 '/heracles.v1.VersionControlService/SwitchBranch',
                 request_serializer=heracles_dot_v1_dot_vcs__pb2.SwitchBranchRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.BranchResponse.FromString,
+                response_deserializer=heracles_dot_v1_dot_vcs__pb2.SwitchBranchResponse.FromString,
                 _registered_method=True)
         self.PrepareCommit = channel.unary_unary(
                 '/heracles.v1.VersionControlService/PrepareCommit',
@@ -177,8 +167,8 @@ class VersionControlServiceServicer:
         """InspectRepository describes a local repository on the backend's own
         filesystem -- its branches and HEAD -- resolved against the configured
         vcs.local_repository_roots; nothing outside them is opened. With an
-        empty path it returns only the roots and the repositories found under
-        them. The path is the backend's filesystem, not the browser's: on a
+        empty path it returns instead the roots and the repositories they hold.
+        The path is the backend's filesystem, not the browser's: on a
         Mac that runs the backend in a Linux machine, it is a path inside that
         machine.
         """
@@ -189,7 +179,9 @@ class VersionControlServiceServicer:
     def ListRepositoryScenarios(self, request, context):
         """ListRepositoryScenarios lists the scenarios committed on one branch of
         a local repository: "." when src/scenario.yaml lies at the repository
-        root, and every directory holding one at <dir>/src/scenario.yaml.
+        root, and every directory holding one at <dir>/src/scenario.yaml, but for
+        a directory whose name a scenario path may not have and for a scenario
+        inside another one's src/. Only trees are read, never a file.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -215,9 +207,11 @@ class VersionControlServiceServicer:
         the branch's history is replicated into the scenario's private storage
         and the scenario is bound to scenario_path on it. A path the branch does
         not hold makes the scenario a new one to commit; a path it holds must
-        carry the same sources byte for byte, or the link is refused as
-        ambiguous (LINK_AMBIGUOUS: import that scenario, or pick another path).
-        The sources do not change. Requires expected_revision and a scenario that is not deployed.
+        hold the scenario as a commit would record it, its secrets kept out or in
+        clear, or the link is refused as ambiguous (LINK_AMBIGUOUS: import that
+        scenario, or pick another path). The sources stay as they are, except that
+        a secret still in clear in scenario.yaml is taken out, as a save does.
+        Requires expected_revision; the scenario may be deployed.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -225,8 +219,11 @@ class VersionControlServiceServicer:
 
     def GetStatus(self, request, context):
         """GetStatus reports the binding, the heads of the base and selected
-        branches, and how the saved sources differ from the selected branch's
-        tree, at one source revision. An unlinked scenario reports linked false.
+        branches, how the saved sources differ from the selected branch's tree,
+        the branches, and the selected one's newest commits, at one source
+        revision. An unlinked scenario has no binding. scenario.yaml counts as
+        committed when the branch holds it with its secrets kept out, or in clear
+        with the values this host stores.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -234,37 +231,19 @@ class VersionControlServiceServicer:
 
     def DiffFile(self, request, context):
         """DiffFile reports how one source file differs from the selected branch's
-        head, with its unified diff when textual: the file as a commit would
-        record it (sealed, for the descriptor and node types). It writes
-        nothing. A file as committed reports no change.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def ListBranches(self, request, context):
-        """ListBranches lists the private storage's branches with their roles.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def GetHistory(self, request, context):
-        """GetHistory lists a branch's commits, newest first, bounded by
-        vcs.history_page_size; an empty branch means the selected one.
+        head, with its unified diff: the file as a commit would record it. It
+        writes nothing. A file as committed reports no change.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def CreateBranch(self, request, context):
-        """CreateBranch creates a branch and selects it as the work branch. From
-        the current head the sources stay as they are, uncommitted changes
-        included. From the base, when the base's head differs from the current
-        one, the sources are replaced by the base's tree, which requires them
-        clean (DIRTY_SOURCES), the scenario not deployed (DEPLOY_ACTIVE), and
-        current expected_revision and expected_binding. An existing name is
-        refused (BRANCH_EXISTS); names follow git's reference rules
+        """CreateBranch creates a branch at the selected branch's head and selects
+        it as the work branch. The sources stay as they are, uncommitted changes
+        included, and the new branch starts with the passwords of the one it
+        leaves. Requires expected_binding. An existing name is refused
+        (BRANCH_EXISTS); names follow git's reference rules
         (INVALID_BRANCH_NAME).
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -272,9 +251,16 @@ class VersionControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def SwitchBranch(self, request, context):
-        """SwitchBranch selects a branch and replaces the sources with its tree,
-        under the same preconditions as a creation from the base; the target
-        must hold the scenario at the bound path (SCENARIO_NOT_IN_TARGET) and
+        """SwitchBranch selects a branch and replaces the sources with its tree. It
+        requires clean sources (DIRTY_SOURCES), a scenario that is not deployed
+        (DEPLOY_ACTIVE), and current expected_revision and expected_binding. A
+        file the repository's .gitignore excludes is carried over, unless the
+        target has one in its place (IGNORED_FILE_IN_THE_WAY); an empty folder is
+        not. Each branch keeps its own passwords on this host: the switch puts
+        aside those of the branch it leaves and brings back those of the target,
+        which gets a copy of the first while it has none. Passwords the target's
+        commit holds in clear are taken out of scenario.yaml, as by a save. The
+        target must hold the scenario at the bound path (SCENARIO_NOT_IN_TARGET) and
         load as a scenario, or nothing changes. Every switch writes a new
         binding state, so a view of the previous branch is invalidated even
         when the two trees are identical. Switching to the base selects no work
@@ -288,12 +274,13 @@ class VersionControlServiceServicer:
     def PrepareCommit(self, request, context):
         """PrepareCommit stages a commit of the saved sources on the selected
         branch -- the work branch, or the base branch itself while none is
-        chosen: it hashes every file's bytes into the private storage, builds the repository tree
-        with the scenario's src/ subtree replaced and everything else preserved
-        (the rest of the repository for a scenario at its root included), and
-        renders a bounded diff against the branch's head. The preparation id
-        must be presented to Commit within vcs.preparation_ttl; a backend
-        restart invalidates every preparation. Requires something to commit
+        chosen: it writes the changed files into the private storage, builds the
+        repository tree with the scenario's src/ subtree replaced and everything
+        else preserved (the rest of the repository for a scenario at its root
+        included), and renders a bounded diff against the branch's head. The
+        preparation id must be presented to Commit within vcs.preparation_ttl; a
+        newer preparation of the scenario, or a backend restart, invalidates it.
+        Requires something to commit
         (NOTHING_TO_COMMIT). A client saves every editor buffer before calling:
         the canvas autosave does not cover file editors.
         """
@@ -302,15 +289,13 @@ class VersionControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Commit(self, request, context):
-        """Commit records the prepared content with message and author (explicit,
-        or the configured vcs.author_*; AUTHOR_REQUIRED when neither names
-        both, AUTHOR_INVALID when one could break the commit header) and
-        advances the branch it was prepared for. Every precondition of the
-        preparation must still hold: the revision, the binding, the branch's
-        head (HEAD_CHANGED), and the sources' actual bytes (PREPARATION_STALE,
-        caught even for an in-place rewrite that kept size and time). A retry
-        of a commit whose outcome was lost returns the commit the first call
-        recorded rather than recording a second one.
+        """Commit records the prepared content with message and the configured
+        author (vcs.author_name and vcs.author_email as last saved;
+        AUTHOR_REQUIRED while either is empty) and advances the branch it was
+        prepared for. The binding (BINDING_CHANGED) and the branch's head
+        (HEAD_CHANGED) must be as they were prepared; a source edited since is an
+        uncommitted change. A retry of a commit whose outcome was lost returns the
+        commit the first call recorded rather than recording a second one.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -351,8 +336,8 @@ class VersionControlServiceServicer:
     def LinkRemoteScenario(self, request, context):
         """LinkRemoteScenario links an existing, unlinked local scenario to a
         GitHub repository under the rule of LinkScenario: a path the branch does
-        not hold, or one holding exactly the local sources; anything else is
-        LINK_AMBIGUOUS and nothing is written. Session and CSRF.
+        not hold, or one holding the scenario as a commit would record it;
+        anything else is LINK_AMBIGUOUS and nothing is written. Session and CSRF.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -460,17 +445,20 @@ class VersionControlServiceServicer:
     def InspectRemoval(self, request, context):
         """InspectRemoval reports what deleting or unlinking a scenario would put
         at risk -- uncommitted changes, local branches with the commits only
-        this installation holds, the remote state and its reliability, remote
-        operations being sent -- and the token that confirms exactly this
-        state to ManagementService.Delete or UnlinkScenario.
+        this installation holds, remote operations being sent -- and the token
+        that confirms exactly this state to ManagementService.Delete.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def UnlinkScenario(self, request, context):
-        """UnlinkScenario removes a scenario's Git storage for good, keeping its
-        sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
+        """UnlinkScenario takes a scenario's Git storage away and keeps its sources,
+        secrets and runs. The scenario as it was goes to the trash, its runs
+        apart: ManagementService.RestoreFromTrash brings it back linked, with
+        every branch. Requires expected_revision; the scenario may be deployed,
+        and its storage damaged. Refused while a push or a pull request is being
+        sent (REMOTE_OPERATION_PENDING). Nothing on GitHub is touched.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -509,25 +497,15 @@ def add_VersionControlServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_vcs__pb2.DiffFileRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_vcs__pb2.DiffFileResponse.SerializeToString,
             ),
-            'ListBranches': grpc.unary_unary_rpc_method_handler(
-                    servicer.ListBranches,
-                    request_deserializer=heracles_dot_v1_dot_vcs__pb2.ListBranchesRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.ListBranchesResponse.SerializeToString,
-            ),
-            'GetHistory': grpc.unary_unary_rpc_method_handler(
-                    servicer.GetHistory,
-                    request_deserializer=heracles_dot_v1_dot_vcs__pb2.GetHistoryRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.GetHistoryResponse.SerializeToString,
-            ),
             'CreateBranch': grpc.unary_unary_rpc_method_handler(
                     servicer.CreateBranch,
                     request_deserializer=heracles_dot_v1_dot_vcs__pb2.CreateBranchRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.BranchResponse.SerializeToString,
+                    response_serializer=heracles_dot_v1_dot_vcs__pb2.CreateBranchResponse.SerializeToString,
             ),
             'SwitchBranch': grpc.unary_unary_rpc_method_handler(
                     servicer.SwitchBranch,
                     request_deserializer=heracles_dot_v1_dot_vcs__pb2.SwitchBranchRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.BranchResponse.SerializeToString,
+                    response_serializer=heracles_dot_v1_dot_vcs__pb2.SwitchBranchResponse.SerializeToString,
             ),
             'PrepareCommit': grpc.unary_unary_rpc_method_handler(
                     servicer.PrepareCommit,
@@ -785,60 +763,6 @@ class VersionControlService:
             _registered_method=True)
 
     @staticmethod
-    def ListBranches(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.VersionControlService/ListBranches',
-            heracles_dot_v1_dot_vcs__pb2.ListBranchesRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.ListBranchesResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def GetHistory(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.VersionControlService/GetHistory',
-            heracles_dot_v1_dot_vcs__pb2.GetHistoryRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.GetHistoryResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
     def CreateBranch(request,
             target,
             options=(),
@@ -854,7 +778,7 @@ class VersionControlService:
             target,
             '/heracles.v1.VersionControlService/CreateBranch',
             heracles_dot_v1_dot_vcs__pb2.CreateBranchRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.BranchResponse.FromString,
+            heracles_dot_v1_dot_vcs__pb2.CreateBranchResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -881,7 +805,7 @@ class VersionControlService:
             target,
             '/heracles.v1.VersionControlService/SwitchBranch',
             heracles_dot_v1_dot_vcs__pb2.SwitchBranchRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.BranchResponse.FromString,
+            heracles_dot_v1_dot_vcs__pb2.SwitchBranchResponse.FromString,
             options,
             channel_credentials,
             insecure,

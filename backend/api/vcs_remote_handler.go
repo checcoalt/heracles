@@ -244,14 +244,18 @@ func toProtoRemoteRepository(r vcs.RemoteRepository) *heraclesv1.RemoteRepositor
 
 // toProtoVCSStatus maps a version-control status.
 func toProtoVCSStatus(st vcs.Status) *heraclesv1.VersionControlStatus {
-	out := &heraclesv1.VersionControlStatus{Revision: st.Revision, Linked: st.Linked}
+	out := &heraclesv1.VersionControlStatus{Revision: st.Revision}
 	if !st.Linked {
 		return out
 	}
 	out.Binding = toProtoBinding(st.Binding)
 	out.Base = toProtoCommit(st.Base)
 	out.Current = toProtoCommit(st.Current)
-	out.Changes = toProtoChanges(st.Changes)
+	out.Changes = mapSlice(st.Changes, toProtoChange)
+	out.Branches = mapSlice(st.Branches, func(b vcs.Branch) *heraclesv1.LocalBranch {
+		return &heraclesv1.LocalBranch{Name: b.Name, OnGithub: b.OnGitHub}
+	})
+	out.History, out.HistoryMore = mapSlice(st.History, toProtoCommit), st.HistoryMore
 	if st.Remote != nil {
 		out.Remote = toProtoRemoteStatus(*st.Remote)
 	}
@@ -291,13 +295,11 @@ var relationToProto = map[vcs.RelationKind]heraclesv1.RelationKind{
 // toProtoComparison maps a comparison.
 func toProtoComparison(c vcs.Comparison) *heraclesv1.Comparison {
 	return &heraclesv1.Comparison{
-		Known:        c.Known,
-		Kind:         relationToProto[c.Kind],
-		LocalOnly:    clampInt32(c.LocalOnly),
-		RemoteOnly:   clampInt32(c.RemoteOnly),
-		LocalCapped:  c.LocalCapped,
-		RemoteCapped: c.RemoteCapped,
-		MergeBase:    c.MergeBase,
+		Known:      c.Known,
+		Kind:       relationToProto[c.Kind],
+		LocalOnly:  clampInt32(c.LocalOnly),
+		RemoteOnly: clampInt32(c.RemoteOnly),
+		MergeBase:  c.MergeBase,
 	}
 }
 

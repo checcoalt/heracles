@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
-import { Banner, Button, Dialog, DiffView, Textarea } from '../../../components';
-import type { CommitResult, Preparation } from './types';
-import { CHANGE_KIND } from './vcsText';
+import { Banner, Button, Dialog, DiffView, Textarea, TextField } from '../../../components';
+import type { CommitAuthor, CommitResult, Preparation } from './types';
+import { CHANGE_KIND, noPatchText } from './vcsText';
 import './VersionControlPanel.css';
 import { count } from '../../../format/plural';
 import { useSubmit } from '../../../hooks/useSubmit';
@@ -13,19 +13,25 @@ export interface CommitReviewDialogProps {
   /** There is a GitHub repository: the note says Push sends the commit later. */
   hasRemote: boolean;
   onCancel: (message: string) => void;
-  /** Records exactly the prepared changes (Commit with the preparation id). */
-  onCommit: (preparationId: string, message: string) => Promise<CommitResult> | CommitResult;
+  /** Records exactly the prepared changes; `author` is the one asked for here, to save first. */
+  onCommit: (
+    preparationId: string,
+    message: string,
+    author?: CommitAuthor,
+  ) => Promise<CommitResult> | CommitResult;
   /** Review again after a stale commit: the screen prepares the commit anew. */
   onReviewAgain: () => void;
   onCommitted: () => void;
 }
 
+const NAME_REQUIRED = 'Enter the name your commits carry.';
+const EMAIL_REQUIRED = 'Enter the email your commits carry.';
 const MESSAGE_REQUIRED = 'Write a message that says what changed, such as "Tune the inlet valve".';
 
 /**
  * The commit review: the prepared changes on the left, the diff of the selected one on the right,
- * the message, and Commit. It commits exactly what it shows; when the scenario changed since the
- * preparation, the commit is refused and Review again prepares it anew.
+ * the author while the settings name none, the message, and Commit. It commits exactly what it
+ * shows; when the branch moved since, the commit is refused and Review again prepares it anew.
  */
 export function CommitReviewDialog({
   preparation,
@@ -39,6 +45,13 @@ export function CommitReviewDialog({
   const fieldId = useId();
   const [message, setMessage] = useState(initialMessage);
   const [error, setError] = useState<string>();
+  const authorId = useId();
+  const [author, setAuthor] = useState(preparation.author);
+  const [checked, setChecked] = useState(false);
+  // Asked while the settings lack it; saved with the first commit, a later review has it.
+  const asksAuthor = !preparation.author.name || !preparation.author.email;
+  const nameError = checked && !author.name.trim() ? NAME_REQUIRED : undefined;
+  const emailError = checked && !author.email.trim() ? EMAIL_REQUIRED : undefined;
   const [selected, setSelected] = useState(preparation.changes[0]?.path);
   const { busy, failure, run } = useSubmit();
   const [staleFor, setStaleFor] = useState<string>();
@@ -48,13 +61,19 @@ export function CommitReviewDialog({
 
   const submit = async () => {
     if (busy || stale) return;
+    const by = { name: author.name.trim(), email: author.email.trim() };
+    if (asksAuthor && !(by.name && by.email)) {
+      setChecked(true);
+      document.getElementById(by.name ? `${authorId}-email` : `${authorId}-name`)?.focus();
+      return;
+    }
     if (!message.trim()) {
       setError(MESSAGE_REQUIRED);
       document.getElementById(fieldId)?.focus();
       return;
     }
     await run(async () => {
-      const result = await onCommit(preparation.id, message.trim());
+      const result = await onCommit(preparation.id, message.trim(), asksAuthor ? by : undefined);
       if (result === 'stale') setStaleFor(preparation.id);
       else onCommitted();
     });
@@ -94,7 +113,7 @@ export function CommitReviewDialog({
         </Banner>
       )}
       {failure && (
-        <Banner tone="danger" live title="Nothing was committed.">
+        <Banner tone="danger" live title="Could not commit.">
           {failure}
         </Banner>
       )}
@@ -139,12 +158,38 @@ export function CommitReviewDialog({
               <DiffView
                 diff={change.patch ?? ''}
                 label={`Changes to ${change.path}`}
-                emptyText="No text to compare: the file is binary."
+                emptyText={noPatchText(change)}
               />
             </>
           )}
         </div>
       </div>
+      {asksAuthor && (
+        <>
+          <p className="sc-vcs__hint">Every commit says who made it. Saved in Settings for the next ones.</p>
+          <TextField
+            id={`${authorId}-name`}
+            label="Your name"
+            autoComplete="name"
+            value={author.name}
+            error={nameError}
+            onChange={(e) => {
+              setAuthor((a) => ({ ...a, name: e.target.value }));
+            }}
+          />
+          <TextField
+            id={`${authorId}-email`}
+            label="Your email"
+            type="email"
+            autoComplete="email"
+            value={author.email}
+            error={emailError}
+            onChange={(e) => {
+              setAuthor((a) => ({ ...a, email: e.target.value }));
+            }}
+          />
+        </>
+      )}
       <Textarea
         id={fieldId}
         label="Commit message"

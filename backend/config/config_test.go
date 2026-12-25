@@ -97,9 +97,9 @@ subtree_max_path_bytes = 1024
 branch_name_max_bytes = 200
 diff_max_bytes = 262144
 diff_max_file_bytes = 1048576
+diff_timeout = "2s"
 operation_timeout = "120s"
 preparation_ttl = "15m"
-preparation_max = 8
 commit_message_max_bytes = 65536
 history_page_size = 50
 [shell]
@@ -277,6 +277,9 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"zero can restart", `restart = "100ms"`, `restart = "0s"`, "can.restart"},
 		{"zero netem limit", "netem_limit = 1000", "netem_limit = 0", "ethernet.netem_limit"},
 		{"netem limit past 32 bits", "netem_limit = 1000", "netem_limit = 4294967296", "ethernet.netem_limit"},
+		{"author name with a line break", `author_name = ""`, `author_name = "A\nB"`, "vcs.author_name"},
+		{"author email in brackets", `author_email = ""`, `author_email = "<a@x>"`, "vcs.author_email"},
+		{"no time for a diff", `diff_timeout = "2s"`, `diff_timeout = "0s"`, "vcs.diff_timeout"},
 		{"blank repository root", `local_repository_roots = ["repositories"]`, `local_repository_roots = [" "]`, "vcs.local_repository_roots"},
 		{"zero vcs import objects", "import_max_objects = 200000", "import_max_objects = 0", "vcs.import_max_objects"},
 		{"negative subtree files", "subtree_max_files = 5000", "subtree_max_files = -1", "vcs.subtree_max_files"},
@@ -422,9 +425,9 @@ func TestParseVCS(t *testing.T) {
 		BranchNameMaxBytes:    200,
 		DiffMaxBytes:          262144,
 		DiffMaxFileBytes:      1048576,
+		DiffTimeout:           2 * time.Second,
 		OperationTimeout:      120 * time.Second,
 		PreparationTTL:        15 * time.Minute,
-		PreparationMax:        8,
 		CommitMessageMaxBytes: 65536,
 		HistoryPageSize:       50,
 	}

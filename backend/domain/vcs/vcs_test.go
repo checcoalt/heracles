@@ -218,7 +218,7 @@ func TestCheckPortabilityAgreesWithHashTree(t *testing.T) {
 		if CheckPortability(entries, limits) != nil {
 			continue
 		}
-		if _, err := HashTree(ToFileSpecs(entries)); err != nil {
+		if _, err := HashTree(entries); err != nil {
 			t.Errorf("%q passes CheckPortability but HashTree fails: %v", p, err)
 		}
 	}
@@ -249,31 +249,31 @@ func TestIsLFSPointer(t *testing.T) {
 // TestScenarioPaths checks the root comes first, invalid and nested
 // scenarios are left out, and the rest keep listing order.
 func TestScenarioPaths(t *testing.T) {
-	entries := []TreeEntry{
-		{Path: "README.md"},
-		{Path: "scenarios/a/src/scenario.yaml"},
-		{Path: "scenarios/a/src/files/x.py"},
-		{Path: "lab/b/src/scenario.yaml"},
-		{Path: "src/scenario.yaml"},
-		{Path: "src/files/run.py"},
-		{Path: "bad:dir/src/scenario.yaml"},
+	files := []string{
+		"README.md",
+		"scenarios/a/src/scenario.yaml",
+		"scenarios/a/src/files/x.py",
+		"lab/b/src/scenario.yaml",
+		"src/scenario.yaml",
+		"src/files/run.py",
+		"bad:dir/src/scenario.yaml",
 	}
 	cases := []struct {
-		name    string
-		entries []TreeEntry
-		want    []string
+		name  string
+		files []string
+		want  []string
 	}{
-		{"root first, invalid left out", entries, []string{".", "scenarios/a", "lab/b"}},
-		{"no root", entries[1:4], []string{"scenarios/a", "lab/b"}},
-		{"descriptor outside src ignored", []TreeEntry{{Path: "src/scenario.yaml"}, {Path: "docs/scenario.yaml"}}, []string{"."}},
-		{"none", []TreeEntry{{Path: "README.md"}}, nil},
-		{"nested in a scenario's src", []TreeEntry{{Path: "a/src/scenario.yaml"}, {Path: "a/src/b/src/scenario.yaml"}}, []string{"a"}},
-		{"nested in the root's src", []TreeEntry{{Path: "src/scenario.yaml"}, {Path: "src/x/src/scenario.yaml"}}, []string{"."}},
-		{"sibling outside src kept", []TreeEntry{{Path: "a/src/scenario.yaml"}, {Path: "a/b/src/scenario.yaml"}}, []string{"a", "a/b"}},
+		{"root first, invalid left out", files, []string{".", "scenarios/a", "lab/b"}},
+		{"no root", files[1:4], []string{"scenarios/a", "lab/b"}},
+		{"descriptor outside src ignored", []string{"src/scenario.yaml", "docs/scenario.yaml"}, []string{"."}},
+		{"none", []string{"README.md"}, nil},
+		{"nested in a scenario's src", []string{"a/src/scenario.yaml", "a/src/b/src/scenario.yaml"}, []string{"a"}},
+		{"nested in the root's src", []string{"src/scenario.yaml", "src/x/src/scenario.yaml"}, []string{"."}},
+		{"sibling outside src kept", []string{"a/src/scenario.yaml", "a/b/src/scenario.yaml"}, []string{"a", "a/b"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := ScenarioPaths(tc.entries); !reflect.DeepEqual(got, tc.want) {
+			if got := ScenarioPaths(tc.files); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("ScenarioPaths = %v, want %v", got, tc.want)
 			}
 		})
@@ -312,52 +312,6 @@ func TestCompare(t *testing.T) {
 	}
 }
 
-// TestToFileSpecs checks each working file becomes a spec with its path,
-// mode and hash, in order.
-func TestToFileSpecs(t *testing.T) {
-	working := []WorkingFile{{Path: "a", Mode: ModeRegular, Hash: "h1", Size: 9}, {Path: "b", Mode: ModeExecutable, Hash: "h2"}}
-	want := []FileSpec{{Path: "a", Mode: ModeRegular, Hash: "h1"}, {Path: "b", Mode: ModeExecutable, Hash: "h2"}}
-	if got := ToFileSpecs(working); !reflect.DeepEqual(got, want) {
-		t.Fatalf("ToFileSpecs = %+v, want %+v", got, want)
-	}
-	if got := ToFileSpecs(nil); len(got) != 0 {
-		t.Fatalf("ToFileSpecs(nil) = %+v", got)
-	}
-}
-
-// TestResolveAuthor checks explicit, configured and missing authors, and
-// that a value able to break the commit header is refused.
-func TestResolveAuthor(t *testing.T) {
-	configured := Author{Name: "Cfg", Email: "cfg@example.org"}
-	cases := []struct {
-		name                 string
-		explicit, configured Author
-		want                 Author
-		err                  error
-	}{
-		{"explicit wins, trimmed", Author{Name: " Me ", Email: "me@example.org "}, configured, Author{Name: "Me", Email: "me@example.org"}, nil},
-		{"explicit without configuration", Author{Name: "Me", Email: "me@example.org"}, Author{}, Author{Name: "Me", Email: "me@example.org"}, nil},
-		{"configured when explicit is empty", Author{}, configured, configured, nil},
-		{"blank explicit is empty", Author{Name: " ", Email: "\t"}, Author{Name: " Cfg ", Email: "cfg@example.org"}, configured, nil},
-		{"explicit name only", Author{Name: "only name"}, configured, Author{}, ErrAuthorRequired},
-		{"explicit email only", Author{Email: "me@example.org"}, configured, Author{}, ErrAuthorRequired},
-		{"partial configured", Author{}, Author{Name: "x"}, Author{}, ErrAuthorRequired},
-		{"nothing", Author{}, Author{}, Author{}, ErrAuthorRequired},
-		{"newline in name", Author{Name: "Me\ncommitter Evil", Email: "me@example.org"}, configured, Author{}, ErrInvalidAuthor},
-		{"bracket in email", Author{Name: "Me", Email: "me@example.org> x"}, configured, Author{}, ErrInvalidAuthor},
-		{"bracket in name", Author{Name: "Me <x", Email: "me@example.org"}, configured, Author{}, ErrInvalidAuthor},
-		{"control character in configured", Author{}, Author{Name: "Cfg\x00", Email: "cfg@example.org"}, Author{}, ErrInvalidAuthor},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := ResolveAuthor(tc.explicit, tc.configured)
-			if !errors.Is(err, tc.err) || got != tc.want {
-				t.Fatalf("ResolveAuthor = %+v, %v; want %+v, %v", got, err, tc.want, tc.err)
-			}
-		})
-	}
-}
-
 // emptyBlob is git's id of the empty blob.
 const emptyBlob = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 
@@ -380,11 +334,11 @@ func TestHashTreeMatchesGit(t *testing.T) {
 	if h, err := HashTree(nil); err != nil || h != gitstore.EmptyTreeHash {
 		t.Fatalf("HashTree(nil) = %q, %v", h, err)
 	}
-	h, err := HashTree([]FileSpec{{Path: "a.txt", Mode: ModeRegular, Hash: emptyBlob}})
+	h, err := HashTree([]TreeEntry{{Path: "a.txt", Mode: ModeRegular, Hash: emptyBlob}})
 	if err != nil || h != "65a457425a679cbe9adf0d2741785d3ceabb44a7" {
 		t.Fatalf("HashTree(a.txt) = %q, %v", h, err)
 	}
-	if _, err := HashTree([]FileSpec{{Path: "../a", Mode: ModeRegular, Hash: emptyBlob}}); err == nil {
+	if _, err := HashTree([]TreeEntry{{Path: "../a", Mode: ModeRegular, Hash: emptyBlob}}); err == nil {
 		t.Fatal("HashTree accepted a dot-dot path")
 	}
 }
@@ -462,17 +416,16 @@ func TestApplyRefMovesAt(t *testing.T) {
 	}
 }
 
-// TestClassify checks every relation kind, capped counts included.
+// TestClassify checks every relation kind.
 func TestClassify(t *testing.T) {
 	cases := map[string]struct {
 		r    Relation
 		want RelationKind
 	}{
-		"same":            {Relation{}, RelationSame},
-		"ahead":           {Relation{AOnly: 2}, RelationAhead},
-		"behind":          {Relation{BOnly: 1}, RelationBehind},
-		"diverged":        {Relation{AOnly: 1, BOnly: 3}, RelationDiverged},
-		"diverged capped": {Relation{AOnly: 5, AOnlyCapped: true, BOnly: 5, BOnlyCapped: true}, RelationDiverged},
+		"same":     {Relation{}, RelationSame},
+		"ahead":    {Relation{AOnly: 2}, RelationAhead},
+		"behind":   {Relation{BOnly: 1}, RelationBehind},
+		"diverged": {Relation{AOnly: 1, BOnly: 3}, RelationDiverged},
 	}
 	for name, tc := range cases {
 		if got := Classify(tc.r); got != tc.want {

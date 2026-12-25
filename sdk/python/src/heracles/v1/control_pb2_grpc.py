@@ -487,7 +487,9 @@ class ControlServiceServicer:
     def PutConfig(self, request, context):
         """PutConfig edits the backend's configuration and persists it to
         config.toml (see PutConfigRequest). The running process keeps the
-        configuration it booted with: an edit takes effect at the next restart.
+        configuration it booted with: an edit takes effect at the next restart,
+        except the commit author (vcs.author_name, vcs.author_email), which the
+        next commit uses.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

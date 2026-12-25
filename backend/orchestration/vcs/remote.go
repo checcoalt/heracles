@@ -36,8 +36,8 @@ type RemoteAuthorization interface {
 type RemoteVersionControl interface {
 	InspectRemoteRepository(ctx context.Context, auth RemoteAuthorization, owner, name string) (RemoteRepositoryInfo, error)
 	ListRemoteScenarios(ctx context.Context, auth RemoteAuthorization, owner, name, branch string) (RemoteScenarioList, error)
-	ImportRemoteScenario(ctx context.Context, auth RemoteAuthorization, req RemoteImportRequest) (LinkResult, error)
-	LinkRemoteScenario(ctx context.Context, auth RemoteAuthorization, id, expectedRevision string, req RemoteLinkRequest) (LinkResult, error)
+	ImportRemoteScenario(ctx context.Context, auth RemoteAuthorization, req RemoteImportRequest) (BindingResult, error)
+	LinkRemoteScenario(ctx context.Context, auth RemoteAuthorization, id, expectedRevision string, req RemoteLinkRequest) (BindingResult, error)
 	SetPublication(ctx context.Context, auth RemoteAuthorization, id, expectedBinding, owner, name string) (Binding, error)
 	FetchRemote(ctx context.Context, auth RemoteAuthorization, id string) (Status, error)
 	PreviewPush(ctx context.Context, auth RemoteAuthorization, id string) (PushPreview, error)
@@ -304,13 +304,13 @@ func (s *Service) ListRemoteScenarios(ctx context.Context, auth RemoteAuthorizat
 	if err != nil {
 		return RemoteScenarioList{}, remoteFailure(ctx, auth, err)
 	}
-	entries := make([]domainvcs.TreeEntry, 0, len(tree.Entries))
+	files := make([]string, 0, len(tree.Entries))
 	for _, e := range tree.Entries {
 		if e.Type == "blob" {
-			entries = append(entries, domainvcs.TreeEntry{Path: e.Path})
+			files = append(files, e.Path)
 		}
 	}
-	return RemoteScenarioList{Paths: domainvcs.ScenarioPaths(entries), Truncated: tree.Truncated}, nil
+	return RemoteScenarioList{Paths: domainvcs.ScenarioPaths(files), Truncated: tree.Truncated}, nil
 }
 
 // remoteIdentity converts a verified GitHub repository.
@@ -359,9 +359,9 @@ func (s *Service) fetchInto(ctx context.Context, auth RemoteAuthorization, base 
 // ImportRemoteScenario creates scenario ScenarioID from Branch of a GitHub
 // repository, fetched into new private storage (see importScenario). A
 // named publication repository must be the base or a fork in its network.
-func (s *Service) ImportRemoteScenario(ctx context.Context, auth RemoteAuthorization, req RemoteImportRequest) (LinkResult, error) {
+func (s *Service) ImportRemoteScenario(ctx context.Context, auth RemoteAuthorization, req RemoteImportRequest) (BindingResult, error) {
 	if err := s.requireRemotes(); err != nil {
-		return LinkResult{}, err
+		return BindingResult{}, err
 	}
 	ctx, cancel := s.remoteContext(ctx, auth)
 	defer cancel()
@@ -378,7 +378,7 @@ func (s *Service) remoteHistory(auth RemoteAuthorization, req RemoteImportReques
 			return history{}, err
 		}
 		store, head, err := s.fetchInto(ctx, auth, remote.Base, req.Branch, dir.RepositoryDir(), dir.PackPath())
-		return history{store: store, head: head, origin: Binding{Remote: remote}}, err
+		return history{store: store, head: head, remote: remote}, err
 	}
 }
 
@@ -407,9 +407,9 @@ func (s *Service) verifyRemote(ctx context.Context, auth RemoteAuthorization, ow
 
 // LinkRemoteScenario links existing scenario id to Branch of a GitHub
 // repository at ScenarioPath (see link).
-func (s *Service) LinkRemoteScenario(ctx context.Context, auth RemoteAuthorization, id, expectedRevision string, req RemoteLinkRequest) (LinkResult, error) {
+func (s *Service) LinkRemoteScenario(ctx context.Context, auth RemoteAuthorization, id, expectedRevision string, req RemoteLinkRequest) (BindingResult, error) {
 	if err := s.requireRemotes(); err != nil {
-		return LinkResult{}, err
+		return BindingResult{}, err
 	}
 	ctx, cancel := s.remoteContext(ctx, auth)
 	defer cancel()
@@ -440,7 +440,7 @@ func (s *Service) SetPublication(ctx context.Context, auth RemoteAuthorization, 
 		return Binding{}, fmt.Errorf("%w: the base repository is no longer the one linked", ErrRemoteMoved)
 	}
 	var written Binding
-	_, err = s.readStore(ctx, id, func(current Binding, store domainvcs.Store) error {
+	err = s.withStore(ctx, id, func(current Binding, store domainvcs.Store) error {
 		if err := checkBinding(current, expectedBinding); err != nil {
 			return err
 		}
@@ -467,7 +467,7 @@ func (s *Service) SetPublication(ctx context.Context, auth RemoteAuthorization, 
 // readRemoteBinding reads scenario id's binding and requires a remote.
 func (s *Service) readRemoteBinding(ctx context.Context, id string) (Binding, error) {
 	var binding Binding
-	_, err := s.readStore(ctx, id, func(b Binding, _ domainvcs.Store) error {
+	err := s.withStore(ctx, id, func(b Binding, _ domainvcs.Store) error {
 		binding = b
 		return nil
 	})

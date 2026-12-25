@@ -23,8 +23,6 @@ type (
 	IgnoreMatcher = gitstore.IgnoreMatcher
 	// TreeEntry is one entry of a committed tree listing.
 	TreeEntry = gitstore.TreeEntry
-	// FileSpec names one blob to place in a tree being built.
-	FileSpec = gitstore.FileSpec
 	// Signature is a commit's author identity and time.
 	Signature = gitstore.Signature
 	// CommitInfo describes one commit.
@@ -35,10 +33,8 @@ type (
 	Change = gitstore.Change
 	// ChangeKind classifies a Change.
 	ChangeKind = gitstore.ChangeKind
-	// Diff is a bounded tree comparison.
-	Diff = gitstore.Diff
-	// DiffOptions bounds a Diff's text.
-	DiffOptions = gitstore.DiffOptions
+	// PatchLimits bound one file's patch.
+	PatchLimits = gitstore.PatchLimits
 	// ReplicationLimits bounds a replication.
 	ReplicationLimits = gitstore.ReplicationLimits
 	// SourceInfo describes a local source repository.
@@ -67,6 +63,9 @@ const (
 	ChangeAdded    = gitstore.ChangeAdded
 	ChangeDeleted  = gitstore.ChangeDeleted
 	ChangeModified = gitstore.ChangeModified
+
+	PatchBinary   = gitstore.PatchBinary
+	PatchTooLarge = gitstore.PatchTooLarge
 )
 
 // Store errors, re-exported from the adapter so callers match on domain
@@ -76,8 +75,10 @@ var (
 	ErrUnsupportedRepository = gitstore.ErrUnsupportedRepository
 	ErrIncompleteHistory     = gitstore.ErrIncompleteHistory
 	ErrRefNotFound           = gitstore.ErrRefNotFound
+	ErrRefExists             = gitstore.ErrRefExists
 	ErrRefChanged            = gitstore.ErrRefChanged
 	ErrPathNotFound          = gitstore.ErrPathNotFound
+	ErrNotDirectory          = gitstore.ErrNotDirectory
 	ErrLimitExceeded         = gitstore.ErrLimitExceeded
 
 	ErrRemoteUnauthorized = gitstore.ErrRemoteUnauthorized
@@ -102,17 +103,10 @@ var (
 	// ErrUnsupportedContent is returned for a subtree a scenario's src/
 	// cannot carry.
 	ErrUnsupportedContent = errors.New("unsupported content in scenario subtree")
-	// ErrAuthorRequired is returned when neither the request nor the
-	// configuration names a complete author.
-	ErrAuthorRequired = errors.New("commit author name and email are required")
-	// ErrInvalidAuthor is returned for an author name or email a commit
-	// header cannot carry.
-	ErrInvalidAuthor = errors.New("invalid commit author")
 )
 
-// Reader is the read-only view of a repository: enough to inspect a local
-// source and to list what a commit holds.
-type Reader interface {
+// Store is a scenario's private Git storage.
+type Store interface {
 	// Close releases the handle.
 	Close() error
 	// Branches lists local branches sorted by name.
@@ -121,11 +115,13 @@ type Reader interface {
 	Branch(name string) (string, error)
 	// Commit describes one commit.
 	Commit(hash string) (CommitInfo, error)
-	// Log lists up to limit commits reachable from hash, newest first.
-	Log(hash string, limit int) ([]CommitInfo, error)
+	// Log lists up to limit commits reachable from hash, newest first, those
+	// a commit of published reaches marked, and reports whether more remain.
+	Log(hash string, published []string, limit int) ([]CommitInfo, bool, error)
 	// TreeOf returns the root tree of a commit.
 	TreeOf(hash string) (string, error)
-	// ListTree lists the subtree at prefix of a commit (ErrPathNotFound).
+	// ListTree lists the subtree at prefix of a commit (ErrPathNotFound,
+	// ErrNotDirectory).
 	ListTree(hash, prefix string) ([]TreeEntry, error)
 	// IgnoreFiles reads committed .gitignore files above prefix, within maxBytes.
 	IgnoreFiles(hash, prefix string, maxBytes int64) ([]IgnoreFile, error)
@@ -133,25 +129,21 @@ type Reader interface {
 	OpenBlob(hash string) (io.ReadCloser, int64, error)
 	// HasObject reports whether hash names an object.
 	HasObject(hash string) (bool, error)
-}
-
-// Store is a scenario's private, writable Git storage.
-type Store interface {
-	Reader
 	// WriteBlob streams size bytes of r into a blob and returns its id.
 	WriteBlob(r io.Reader, size int64) (string, error)
 	// ReplaceSubtree builds the root tree obtained from base by replacing
 	// the subtree at prefix with files, preserving everything else.
-	ReplaceSubtree(base, prefix string, files []FileSpec) (string, error)
+	ReplaceSubtree(base, prefix string, files []TreeEntry) (string, error)
 	// WriteCommit records a commit and returns its id; no branch moves.
 	WriteCommit(tree string, parents []string, author Signature, message string) (string, error)
-	// CreateBranch points a new branch at a commit (ErrRefExists).
+	// CreateBranch points a new branch at a commit; a name that is taken, or
+	// that clashes with one, is ErrRefExists.
 	CreateBranch(name, hash string) error
 	// UpdateBranch moves a branch from oldHash to newHash only if it still
 	// points at oldHash (ErrRefChanged).
 	UpdateBranch(name, oldHash, newHash string) error
-	// DiffTrees compares the subtrees at prefix of two root trees.
-	DiffTrees(ctx context.Context, fromTree, toTree, prefix string, opts DiffOptions) (Diff, error)
+	// ChangedFiles counts the paths that differ between two root trees.
+	ChangedFiles(ctx context.Context, fromTree, toTree string) (int, error)
 	// RemoteRef returns what a remote-tracking reference ("base/main")
 	// points to (ErrRefNotFound).
 	RemoteRef(name string) (string, error)
@@ -168,13 +160,13 @@ type Store interface {
 	// ApplyRefMoves moves branches by idempotent compare-and-set.
 	ApplyRefMoves(moves []RefMove) error
 	// Relation compares two commits' histories over the whole graph.
-	Relation(a, b string, limit int) (Relation, error)
+	Relation(a, b string) (Relation, error)
 	// Unique lists up to limit commits reachable from from and not from
 	// exclude, reporting whether more remain.
 	Unique(from, exclude string, limit int) ([]CommitInfo, bool, error)
-	// Unpublished counts, up to limit, the commits of head no commit of
-	// published reaches.
-	Unpublished(head string, published []string, limit int) (int, bool, error)
+	// Unpublished counts the commits of each head no commit of published
+	// reaches.
+	Unpublished(heads, published []string) ([]int, error)
 	// InstallPack adds a downloaded packfile's objects.
 	InstallPack(path string) error
 	// VerifyComplete checks every object reachable from tips, stopping at
@@ -211,8 +203,9 @@ type Opener interface {
 	StoreOpener
 	// Inspect describes the local repository at path.
 	Inspect(ctx context.Context, path string) (SourceInfo, error)
-	// OpenSource opens the local repository at path read-only.
-	OpenSource(ctx context.Context, path string) (Reader, error)
+	// ListPaths lists the files committed on branch of the local repository
+	// at path.
+	ListPaths(ctx context.Context, path, branch string) ([]string, error)
 	// Replicate copies branch of the local repository at src, with its
 	// complete history, into a new bare store at dest, and returns its head.
 	Replicate(ctx context.Context, src, dest, branch string, limits ReplicationLimits) (string, error)
@@ -233,10 +226,10 @@ func ApplyRefMovesAt(ctx context.Context, stores StoreOpener, path string, moves
 	return store.ApplyRefMoves(moves)
 }
 
-// FilePatch fills a change's unified diff from the two contents (nil for an
-// absent side), within maxFileBytes, without reading a store.
-func FilePatch(c Change, from, to []byte, maxFileBytes int64) (Change, error) {
-	return gitstore.FilePatch(c, from, to, maxFileBytes)
+// FilePatch fills a change's unified diff from the two contents, within
+// limits, without reading a store.
+func FilePatch(c Change, from, to []byte, limits PatchLimits) (Change, error) {
+	return gitstore.FilePatch(c, from, to, limits)
 }
 
 // HashBlob computes the id content of the given size would have as a blob.
@@ -246,7 +239,7 @@ func HashBlob(r io.Reader, size int64) (string, error) {
 
 // HashTree computes the id of the root tree holding files, without storing
 // anything.
-func HashTree(files []FileSpec) (string, error) {
+func HashTree(files []TreeEntry) (string, error) {
 	return gitstore.HashTree(files)
 }
 

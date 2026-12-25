@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+	"strings"
 
 	"heracles/backend/config"
 	"heracles/backend/domain/deployment"
@@ -21,13 +22,23 @@ var ErrConfigSaveFailed = errors.New("config: save failed")
 // arguments of the framework images the saved one builds.
 func (o *Orchestrator) GetConfig(_ context.Context) (ConfigView, error) {
 	saved := o.savedCfg.Load()
-	return ConfigView{Saved: saved, Running: o.cfg, BuildArgs: buildArgsOf(saved)}, nil
+	// The one setting used as saved (CommitAuthor)
+	running := *o.cfg
+	running.VCS.AuthorName, running.VCS.AuthorEmail = saved.VCS.AuthorName, saved.VCS.AuthorEmail
+	return ConfigView{Saved: saved, Running: &running, BuildArgs: buildArgsOf(saved)}, nil
+}
+
+// CommitAuthor returns the commit author, the one setting read as saved: the
+// commit review asks for it and commits at once.
+func (o *Orchestrator) CommitAuthor() (name, email string) {
+	v := o.savedCfg.Load().VCS
+	return strings.TrimSpace(v.AuthorName), strings.TrimSpace(v.AuthorEmail)
 }
 
 // PutConfig applies dotted-path edits (config.SetPath, config.SetListPath)
 // and then entry removals (config.RemovePath) to the saved configuration,
 // validates and persists it; the running one changes only at the next
-// restart. Calls are serialized.
+// restart, the commit author apart. Calls are serialized.
 func (o *Orchestrator) PutConfig(ctx context.Context, updates map[string]string, lists map[string][]string, removals []string) error {
 	o.putConfigMu.Lock()
 	defer o.putConfigMu.Unlock()
@@ -74,7 +85,8 @@ func (o *Orchestrator) PutConfig(ctx context.Context, updates map[string]string,
 type ConfigView struct {
 	// Saved is config.toml's current content.
 	Saved *config.AppConfig
-	// Running is the configuration fixed at boot.
+	// Running is the configuration fixed at boot, with the commit author as
+	// saved.
 	Running *config.AppConfig
 	// BuildArgs has one entry per framework image Saved builds, by table name.
 	BuildArgs []FrameworkBuildArgs

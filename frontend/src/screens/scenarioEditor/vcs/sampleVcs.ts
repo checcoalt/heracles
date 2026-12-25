@@ -1,9 +1,12 @@
 import { pretend } from '../../../api/pretend';
 import type { PullRequestCalls } from './PullRequestDialog';
-import type { VcsChange, VcsCommit, VcsStatus } from './types';
+import type { CommitAuthor, VcsChange, VcsCommit, VcsStatus } from './types';
 
 const MIN = 60_000;
 const ago = (minutes: number) => new Date(Date.now() - minutes * MIN);
+
+/** The author the settings name in the sample. */
+export const SAMPLE_AUTHOR: CommitAuthor = { name: 'Octo Lab', email: 'octo@example.org' };
 
 /** The changes not committed yet in the sample: a modified script, a new program, the topology, a new note. */
 export const SAMPLE_CHANGES: readonly VcsChange[] = [
@@ -62,7 +65,7 @@ export const SAMPLE_CHANGES: readonly VcsChange[] = [
 +    interfaces:
 +      - { name: eth0, network: control }`,
   },
-  { path: 'files/notes/README.md', kind: 'added', summary: 'new' },
+  { path: 'files/notes/README.md', kind: 'added', summary: 'new', noPatch: 'too-large' },
 ];
 
 /** The sample history: one commit made here, three that GitHub has. */
@@ -195,6 +198,12 @@ export const NOT_LINKED: VcsStatus = {
   changes: [],
   history: [],
   aheadOfBase: 0,
+};
+
+/** Linked, but its Git storage on this machine cannot be read. */
+export const STORAGE_DAMAGED: VcsStatus = {
+  ...NOT_LINKED,
+  damaged: "The scenario's Git repository is missing.",
 };
 
 /** A work branch with its changes committed and one commit not on GitHub yet: Push is next. */
