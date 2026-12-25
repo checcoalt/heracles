@@ -177,7 +177,7 @@ describe('nodeTypesApi', () => {
       runtime: 'proxy',
       category: 'attack',
       ui: { label: 'Probe' },
-      seedFiles: [{ src: 'files/a' }],
+      protocols: [{ protocol: 'modbus_tcp', role: 'server' }],
     };
     const type = create(NodeTypeSchema, { id: 'probe', node });
     expect(await nodeTypesApi.adopt(type)).toMatchObject({ id: 'probe', name: 'Probe', revision: 'n1' });
@@ -185,7 +185,10 @@ describe('nodeTypesApi', () => {
     // An edit in My nodes keeps what the form does not show.
     await nodeTypesApi.update({ ...typeFromWire(type), name: 'Probe 2', revision: 'n1' });
     const calls = management.updateNodeType.mock.calls as unknown as [{ node: typeof type.node }][];
-    expect(calls.at(-1)?.[0].node).toMatchObject({ runtime: 'proxy', seedFiles: [{ src: 'files/a' }] });
+    expect(calls.at(-1)?.[0].node).toMatchObject({
+      runtime: 'proxy',
+      protocols: [{ protocol: 'modbus_tcp', role: 'server' }],
+    });
   });
 
   it('reads the file of a type by its id', async () => {
