@@ -421,7 +421,6 @@ var controlErrors = refusals[struct{}]{
 	{err: session.ErrAlreadyRunning, code: connect.CodeAlreadyExists},
 	{err: session.ErrNotPaused, code: connect.CodeFailedPrecondition},
 	{err: orchestration.ErrNotDeployable, code: connect.CodeFailedPrecondition},
-	{err: session.ErrHostBusy, code: connect.CodeFailedPrecondition},
 	{err: session.ErrHardwareNode, code: connect.CodeFailedPrecondition},
 	{err: session.ErrLinkNotWired, code: connect.CodeFailedPrecondition},
 	{err: session.ErrNotAVMNode, code: connect.CodeFailedPrecondition},

@@ -156,6 +156,22 @@
   height: var(--space-3);
 }
 
+/* The node's code does not say its signals: a warning on the node's top end corner. */
+.sc-topo-node__fault {
+  position: absolute;
+  top: calc(-1 * var(--space-2));
+  right: calc(-1 * var(--space-2));
+  z-index: var(--z-raised);
+  display: grid;
+  place-items: center;
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  border-radius: var(--radius-full);
+  background: var(--bg-raised);
+  color: var(--warning-fg);
+  box-shadow: var(--shadow-sm);
+}
+
 .sc-topo-node__text {
   display: flex;
   flex-direction: column;

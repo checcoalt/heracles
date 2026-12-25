@@ -378,7 +378,6 @@ func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 		},
 		"ListVMImages":   func() error { _, err := o.ListVMImages(ctx); return err },
 		"InspectVMImage": func() error { _, err := o.InspectVMImage(ctx, "disk.qcow2", nil); return err },
-		"NodeVMImage":    func() error { _, err := o.NodeVMImage(ctx, "", "disk.qcow2"); return err },
 		"DeleteVMImage":  func() error { return o.DeleteVMImage(ctx, "disk.qcow2") },
 		"BeginUpload":    func() error { _, _, err := o.BeginUpload(ctx, UploadKindVMImage, "disk.qcow2"); return err },
 		"AppendUpload":   func() error { _, err := o.AppendUpload(ctx, "x", 0, nil); return err },

@@ -421,6 +421,14 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
+    key: 'management.node_code_max_bytes',
+    label: 'Max node code size',
+    description:
+      "Size of the file a node's signals are read from (its script, FMU or OpenPLC program), and of each file read out of an OpenPLC program.",
+    kind: 'bytes',
+    advanced: true,
+  },
+  {
     key: 'management.vm_image_max_bytes',
     label: 'VM image max size',
     description: 'Size of one disk image uploaded into the vm library.',

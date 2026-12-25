@@ -3,6 +3,7 @@ package nodesignals
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -51,64 +52,64 @@ type Signal struct {
 	Source    string
 }
 
-// Sources reads what a node's signals are declared in, under the
-// scenario's src/ directory.
-type Sources interface {
-	// ReadFile returns the file at rel, relative to src/, size-capped.
-	ReadFile(ctx context.Context, rel string) ([]byte, error)
-	// OpenPLCVariables lists the located variables of the OpenPLC program
-	// archive at rel, compiling an Editor project first.
-	OpenPLCVariables(ctx context.Context, rel string) ([]openplc.Variable, error)
-}
-
 // Of returns the signals node's code declares, in declaration order: a
 // script plant's SENSORS and ACTUATORS, an FMU plant's output and input
 // variables, a device plant's authored lists, a controller's INPUTS and
 // OUTPUTS, an openplc node's supported program variables (or its authored io
 // map). Lists a scenario file still holds for a script or an FMU are ignored.
-// Read failures pass through: ErrConstantMissing,
-// *ScriptError and ErrNotFMU describe the node's code, anything else the
-// host.
-func Of(ctx context.Context, node schema.Node, src Sources) ([]Signal, error) {
+// An error the node's code is at fault for is the scenario.Problem that says
+// so; any other is the host's.
+func Of(ctx context.Context, node schema.Node, code Code) ([]Signal, error) {
+	all, err := codeSignals(ctx, node, code)
+	if err != nil {
+		return nil, err
+	}
+	var out []Signal
+	for _, s := range all {
+		if s.reason == "" {
+			out = append(out, s.Signal)
+		}
+	}
+	return out, nil
+}
+
+// codeSignals returns what Of does, with the variables of an OpenPLC program
+// the bridge cannot map.
+func codeSignals(ctx context.Context, node schema.Node, code Code) (signals []codeSignal, err error) {
 	switch {
 	case node.Plant != nil:
-		return plantSignals(ctx, *node.Plant, src)
+		signals, err = plantSignals(*node.Plant, code)
 	case node.Controller != nil:
-		c := node.Controller
-		return scriptSignals(ctx, src, c.Script, ControllerInputs, ControllerOutputs)
+		signals, err = scriptSignals(code, node.Controller.Script, ControllerInputs, ControllerOutputs)
 	case node.OpenPLC != nil:
-		all, err := openPLCSignals(ctx, *node.OpenPLC, src)
-		if err != nil {
-			return nil, err
-		}
-		var out []Signal
-		for _, v := range all {
-			if v.reason == "" {
-				out = append(out, v.Signal)
-			}
-		}
-		return out, nil
+		signals, err = openPLCSignals(ctx, *node.OpenPLC, code)
 	}
-	return nil, nil
+	if err == nil {
+		return signals, nil
+	}
+	if problem, ok := codeProblem(node, err); ok {
+		return nil, problem
+	}
+	return nil, fmt.Errorf("node %q: %w", node.Name, err)
 }
 
 // plantSignals returns a plant's sensors (outputs) then actuators (inputs).
-func plantSignals(ctx context.Context, p schema.Plant, src Sources) ([]Signal, error) {
+func plantSignals(p schema.Plant, code Code) ([]codeSignal, error) {
 	switch {
 	case p.Script != "":
-		return scriptSignals(ctx, src, p.Script, PlantActuators, PlantSensors)
+		return scriptSignals(code, p.Script, PlantActuators, PlantSensors)
 	case p.FMU != "":
-		data, err := src.ReadFile(ctx, p.FMU)
+		file := code.files[p.FMU]
+		if file.err != nil {
+			return nil, file.err
+		}
+		vars, err := FMUVariables(file.data, maxDescriptionBytes)
 		if err != nil {
 			return nil, err
 		}
-		vars, err := FMUVariables(data, maxDescriptionBytes)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", p.FMU, err)
-		}
-		var inputs, outputs []Signal
+		var inputs, outputs []codeSignal
 		for _, v := range vars {
-			s := Signal{Name: v.Name, Type: v.Type, Source: p.FMU, Direction: DirectionOutput}
+			s := codeSignal{Signal: Signal{Name: v.Name, Type: v.Type, Source: p.FMU, Direction: DirectionOutput}}
 			if v.Input {
 				s.Direction = DirectionInput
 				inputs = append(inputs, s)
@@ -119,70 +120,63 @@ func plantSignals(ctx context.Context, p schema.Plant, src Sources) ([]Signal, e
 		return slices.Concat(outputs, inputs), nil
 	}
 	// A real device's signals live in its firmware, so they stay authored
-	return authoredSignals(p.Actuators, p.Sensors), nil
+	return listedSignals(p.Actuators, p.Sensors, AuthoredSource), nil
 }
 
 // maxDescriptionBytes caps an FMU's model description once decompressed,
 // as node-runner does.
 const maxDescriptionBytes = 64 << 20
 
-// scriptSignals reads a script's input and output constants; the outputs come
-// first, as a plant lists its sensors first.
-func scriptSignals(ctx context.Context, src Sources, script, inName, outName string) ([]Signal, error) {
-	data, err := src.ReadFile(ctx, script)
+// scriptSignals reads a script's input and output constants.
+func scriptSignals(code Code, script, inName, outName string) ([]codeSignal, error) {
+	file := code.files[script]
+	if file.err != nil {
+		return nil, file.err
+	}
+	consts, err := ScriptConstants(file.data, script, inName, outName)
 	if err != nil {
 		return nil, err
 	}
-	consts, err := ScriptConstants(data, script, inName, outName)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Signal, 0, len(consts[inName])+len(consts[outName]))
-	for _, n := range consts[outName] {
-		out = append(out, Signal{Name: n, Direction: DirectionOutput, Source: script})
-	}
-	for _, n := range consts[inName] {
-		out = append(out, Signal{Name: n, Direction: DirectionInput, Source: script})
-	}
-	return out, nil
+	return listedSignals(consts[inName], consts[outName], script), nil
 }
 
-// authoredSignals returns authored lists as signals, outputs first.
-func authoredSignals(inputs, outputs []string) []Signal {
-	out := make([]Signal, 0, len(inputs)+len(outputs))
+// listedSignals returns the names of two lists as signals read from source, the
+// outputs first, as a plant lists its sensors first.
+func listedSignals(inputs, outputs []string, source string) []codeSignal {
+	out := make([]codeSignal, 0, len(inputs)+len(outputs))
 	for _, n := range outputs {
-		out = append(out, Signal{Name: n, Direction: DirectionOutput, Source: AuthoredSource})
+		out = append(out, codeSignal{Signal: Signal{Name: n, Direction: DirectionOutput, Source: source}})
 	}
 	for _, n := range inputs {
-		out = append(out, Signal{Name: n, Direction: DirectionInput, Source: AuthoredSource})
+		out = append(out, codeSignal{Signal: Signal{Name: n, Direction: DirectionInput, Source: source}})
 	}
 	return out
 }
 
-// plcSignal is an OpenPLC signal with why the bridge cannot map it, empty
-// when it can.
-type plcSignal struct {
+// codeSignal is a signal with why the bridge cannot map it, for an OpenPLC
+// variable; empty when it can.
+type codeSignal struct {
 	Signal
 	reason string
 }
 
-// openPLCSignals returns an openplc node's signals: its io map as
-// authored when it has one, otherwise every located variable of its
-// program, supported or not.
-func openPLCSignals(ctx context.Context, o schema.OpenPLCSource, src Sources) ([]plcSignal, error) {
+// openPLCSignals returns the located variables of an openplc node's program,
+// supported or not, none without a program, or its io map as authored when it
+// has one. The program is read either way, so one that cannot run is found.
+func openPLCSignals(ctx context.Context, o schema.OpenPLCSource, code Code) ([]codeSignal, error) {
+	var vars []openplc.Variable
+	if o.Program != "" {
+		var err error
+		if vars, err = code.openPLCVariables(ctx, o.Program); err != nil {
+			return nil, err
+		}
+	}
 	if len(o.IO) > 0 {
 		return authoredIOSignals(o), nil
 	}
-	if o.Program == "" {
-		return nil, nil
-	}
-	vars, err := src.OpenPLCVariables(ctx, o.Program)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", o.Program, err)
-	}
-	out := make([]plcSignal, len(vars))
+	out := make([]codeSignal, len(vars))
 	for i, v := range vars {
-		out[i] = plcSignal{Signal: Signal{
+		out[i] = codeSignal{Signal: Signal{
 			Name:      PLCSignalName(v.Name),
 			Direction: areaDirection(v.Address),
 			Address:   v.Address,
@@ -214,13 +208,9 @@ func areaDirection(address string) Direction {
 // authoredIOSignals returns an io map's entries in name order: the
 // direction its inputs and outputs lists give, memory for an entry in
 // neither, the address and type split from the authored value.
-func authoredIOSignals(o schema.OpenPLCSource) []plcSignal {
-	keys := make([]string, 0, len(o.IO))
-	for k := range o.IO {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	out := make([]plcSignal, 0, len(keys))
+func authoredIOSignals(o schema.OpenPLCSource) []codeSignal {
+	keys := slices.Sorted(maps.Keys(o.IO))
+	out := make([]codeSignal, 0, len(keys))
 	for _, name := range keys {
 		address, typ, _ := strings.Cut(o.IO[name], ":")
 		dir := DirectionMemory
@@ -230,7 +220,7 @@ func authoredIOSignals(o schema.OpenPLCSource) []plcSignal {
 		case slices.Contains(o.Outputs, name):
 			dir = DirectionOutput
 		}
-		out = append(out, plcSignal{Signal: Signal{Name: name, Direction: dir, Address: address, Type: typ, Source: AuthoredSource}})
+		out = append(out, codeSignal{Signal: Signal{Name: name, Direction: dir, Address: address, Type: typ, Source: AuthoredSource}})
 	}
 	return out
 }

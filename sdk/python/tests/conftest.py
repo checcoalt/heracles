@@ -309,21 +309,24 @@ class FakeManagement(management_pb2_grpc.ManagementServiceServicer):
     def ListNodeSignals(  # noqa: N802
         self, request: mpb.ListNodeSignalsRequest, context: Ctx
     ) -> mpb.ListNodeSignalsResponse:
-        """List an OpenPLC input and an untyped script output for node plc."""
+        """List an OpenPLC input and an untyped script output for node plc, a fault for ctl."""
+        if request.node == "ctl":
+            return mpb.ListNodeSignalsResponse(
+                nodes=[mpb.NodeSignals(node="ctl", error="files/ctl.py does not exist")]
+            )
         if request.node != "plc":
             context.abort(grpc.StatusCode.NOT_FOUND, "node not found")
-        return mpb.ListNodeSignalsResponse(
-            signals=[
-                mpb.NodeSignal(
-                    name="level_in",
-                    direction=mpb.SIGNAL_DIRECTION_INPUT,
-                    address="%ID0",
-                    type="REAL",
-                    source="files/plc/program.st",
-                ),
-                mpb.NodeSignal(name="valve", source="scenario.yaml"),
-            ]
-        )
+        signals = [
+            mpb.NodeSignal(
+                name="level_in",
+                direction=mpb.SIGNAL_DIRECTION_INPUT,
+                address="%ID0",
+                type="REAL",
+                source="files/plc/program.st",
+            ),
+            mpb.NodeSignal(name="valve", source="scenario.yaml"),
+        ]
+        return mpb.ListNodeSignalsResponse(nodes=[mpb.NodeSignals(node="plc", signals=signals)])
 
 
 @dataclass

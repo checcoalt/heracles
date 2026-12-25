@@ -2,14 +2,16 @@ package orchestration
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 
 	"heracles/backend/domain/deployment"
+	"heracles/backend/domain/medium"
 	"heracles/backend/domain/nodesignals"
 	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/logging"
-	"heracles/backend/orchestration/session"
 	"heracles/backend/schema"
 )
 
@@ -33,25 +35,19 @@ const (
 	ProblemTargetUnspecified = scenario.TargetUnspecified
 	ProblemTargetNode        = scenario.TargetNode
 	ProblemTargetBus         = scenario.TargetBus
-	ProblemTargetImage       = scenario.TargetImage
 )
 
-// CheckScenario returns every problem that keeps scenario id from
-// deploying: its nodes' code's (nodesignals.Resolve, which also fills in the
-// signals the descriptor's rules check), the descriptor's
-// (scenario.DeployProblems), its vm nodes' image files' (a disk, kernel or
-// USB image that is missing, unreadable or of the wrong format), each
-// published host port another running scenario or another program holds
-// (hostPortProblems), then each framework image its nodes need that is
-// built from a context and absent here. It reads the current sources and changes nothing. A Docker daemon
-// that cannot be reached, by the image lookup or by an OpenPLC project's
-// compile, fails it with session.ErrDockerUnreachable.
+// CheckScenario returns every problem that keeps scenario id from deploying,
+// as Deploy would refuse it (deployProblems). The sources are read under the
+// scenario's lock and judged after it is released, since an OpenPLC project the
+// check does not remember is compiled first, which may build the openplc-runner
+// image. A Docker daemon the compile cannot reach fails it with
+// session.ErrDockerUnreachable.
 func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]ScenarioProblem, error) {
 	var (
-		sc            *schema.Scenario
-		problems      []ScenarioProblem
-		imageProblems []ScenarioProblem
-		resolveErr    error
+		sc           *schema.Scenario
+		code         nodesignals.Code
+		fileProblems []ScenarioProblem
 	)
 	if _, err := o.sources.Read(ctx, id, func() error {
 		var err error
@@ -62,65 +58,78 @@ func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]Scenario
 		if err != nil {
 			return err
 		}
-		// Kept apart: a file the code needs is not a missing scenario
-		if problems, resolveErr = nodesignals.Resolve(ctx, sc, o.signalSources(srcDir)); resolveErr != nil {
-			return nil
-		}
-		// Read under the same lock: a files/ image is one of the sources
-		imageProblems, resolveErr = o.vmImageProblems(ctx, srcDir, sc.Nodes)
-		return nil
+		code, fileProblems, err = o.readNodeFiles(ctx, srcDir, sc.Nodes)
+		return err
 	}); err != nil {
 		return nil, fmt.Errorf("scenario %q: %w", id, err)
 	}
-	if resolveErr != nil {
-		return nil, fmt.Errorf("scenario %q: %w", id, resolveErr)
-	}
-	problems = append(problems, scenario.DeployProblems(sc, o.sources.Repo().Protocols())...)
-	problems = append(problems, imageProblems...)
-	portProblems, err := o.hostPortProblems(ctx, id, sc.Nodes)
+	problems, err := o.deployProblems(ctx, id, sc, code, fileProblems)
 	if err != nil {
 		return nil, fmt.Errorf("scenario %q: %w", id, err)
-	}
-	problems = append(problems, portProblems...)
-	missing, err := o.missingImages(ctx, sc.Nodes)
-	if err != nil {
-		return nil, fmt.Errorf("scenario %q: %w", id, session.DockerError(err))
-	}
-	for _, ref := range missing {
-		problems = append(problems, scenario.MissingImageProblem(ref))
 	}
 	logging.FromContext(ctx, o.logger).Debug("scenario checked", "scenario_id", id, "problems", len(problems))
 	return problems, nil
 }
 
-// missingImages returns, in key order, the references of the framework
-// images nodes need that Heracles builds from a context and this host
-// lacks. A pulled image is left out: a deploy pulls it itself.
-func (o *Orchestrator) missingImages(ctx context.Context, nodes []schema.Node) ([]string, error) {
-	keys, err := deployment.FrameworkImagesFor(nodes)
+// readNodeFiles reads what the deploy rules need of the files nodes name, some
+// of them under srcDir, a scenario's src/ or a deploy snapshot's: the nodes'
+// code, and the problems of their vm images, seed files and relative binds.
+func (o *Orchestrator) readNodeFiles(ctx context.Context, srcDir string, nodes []schema.Node) (nodesignals.Code, []ScenarioProblem, error) {
+	code, err := nodesignals.ReadCode(ctx, srcDir, nodes, o.cfg.Management.NodeCodeMaxBytes, o.OpenPLCProgram)
+	if err != nil {
+		return nodesignals.Code{}, nil, err
+	}
+	imageProblems, err := o.vmImageProblems(ctx, srcDir, nodes)
+	return code, append(imageProblems, deployment.FileProblems(srcDir, nodes)...), err
+}
+
+// deployProblems returns every problem that keeps sc from deploying as scenario
+// id: its nodes' code's, whose signals it writes into sc (nodesignals.Resolve),
+// the descriptor's (scenario.DeployProblems), those readNodeFiles found, then
+// what this host refuses or other running scenarios hold
+// (deployment.HostProblems, ports and radios, published ports).
+func (o *Orchestrator) deployProblems(ctx context.Context, id string, sc *schema.Scenario, code nodesignals.Code, fileProblems []ScenarioProblem) ([]ScenarioProblem, error) {
+	codeProblems, err := nodesignals.Resolve(ctx, sc, code)
 	if err != nil {
 		return nil, err
 	}
-	built := builtImages(o.cfg)
-	var missing []string
-	for _, key := range keys {
-		img, ok := built[key]
-		if !ok || img.ContextDir == "" {
-			continue
-		}
-		exists, err := o.deployer.ImageExists(ctx, img.Ref)
-		if err != nil {
-			return nil, fmt.Errorf("check image %q: %w", img.Ref, err)
-		}
-		if !exists {
-			missing = append(missing, img.Ref)
-		}
+	media, hardwareProblems, err := o.planMedia(sc)
+	if err != nil {
+		return nil, err
 	}
-	return missing, nil
+	portProblems, err := o.hostPortProblems(ctx, id, sc.Nodes)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(
+		codeProblems,
+		scenario.DeployProblems(sc, o.sources.Repo().Protocols()),
+		fileProblems,
+		deployment.HostProblems(id, sc, o.deploymentConfig()),
+		hardwareProblems,
+		conflictProblems(o.hostClaims.Conflicts(id, media.claims)),
+		portProblems,
+	), nil
 }
 
-// signalSources reads the nodes' code under srcDir, a scenario's src/ or a
-// deploy snapshot's, compiling an OpenPLC Editor project as a deploy does.
-func (o *Orchestrator) signalSources(srcDir string) nodesignals.DirSources {
-	return nodesignals.DirSources{Dir: srcDir, MaxBytes: o.cfg.Management.MaxFileBytes, Compile: o.CompileOpenPLCProject}
+// conflictProblems reports each port or radio another scenario holds.
+func conflictProblems(conflicts []medium.Conflict) []ScenarioProblem {
+	var out []ScenarioProblem
+	for _, c := range conflicts {
+		out = append(out, scenario.HardwareTakenProblem(c.Node, c.Resource, fmt.Sprintf("scenario %q", c.Holder)))
+	}
+	return out
+}
+
+// notDeployable returns the refusal of a deploy with problems, each problem
+// joined under ErrNotDeployable, or nil without any.
+func notDeployable(problems []ScenarioProblem) error {
+	if len(problems) == 0 {
+		return nil
+	}
+	errs := make([]error, len(problems))
+	for i, p := range problems {
+		errs[i] = p
+	}
+	return fmt.Errorf("%w: %w", ErrNotDeployable, errors.Join(errs...))
 }

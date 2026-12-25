@@ -71,12 +71,6 @@ export function startedNode(line: LogLine): string | undefined {
   return /^node (\S+) started$/.exec(line.message)?.[1];
 }
 
-const TARGETS: Partial<Record<ProblemTargetKind, Problem['target']['kind']>> = {
-  [ProblemTargetKind.NODE]: 'node',
-  [ProblemTargetKind.BUS]: 'bus',
-  [ProblemTargetKind.IMAGE]: 'image',
-};
-
 /**
  * The configuration tab of each backend section (tabLabel in config/nodeConfig.ts). A secret's tab
  * comes from its path (secretPlace); a bus has no tab: its problems open the dialog where it starts.
@@ -88,6 +82,7 @@ const SECTIONS: Readonly<Record<string, string>> = {
   plant: 'Plant',
   protocols: 'Protocols',
   container: 'Container',
+  actor: 'AI actor',
 };
 
 /**
@@ -111,7 +106,7 @@ export function problemFromWire(p: ScenarioProblem): Problem {
     p.section === 'secrets' ? secretPlace(p.target?.field ?? '') : { section: SECTIONS[p.section] };
   return {
     code: p.code,
-    target: { kind: (p.target && TARGETS[p.target.kind]) ?? 'scenario', name: p.target?.name ?? '' },
+    target: { kind: p.target?.kind === ProblemTargetKind.BUS ? 'bus' : 'node', name: p.target?.name ?? '' },
     ...(place.section && { section: place.section }),
     ...(place.iface && { iface: place.iface }),
     problem: p.message,

@@ -87,7 +87,7 @@ func (noDisk) KVMUsable(context.Context) bool { return false }
 // noCompiler is an OpenPLCCompiler the removal tests never reach.
 type noCompiler struct{}
 
-func (noCompiler) CompileOpenPLCProject(context.Context, []byte) ([]byte, error) {
+func (noCompiler) OpenPLCProgram(context.Context, []byte) ([]byte, error) {
 	return nil, errors.New("not compiled in removal tests")
 }
 

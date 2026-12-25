@@ -480,7 +480,7 @@ func baseFullNode(name string) schema.Node {
 		NetworkDevice:  fullOrchestrationNetworkDevice(),
 		Env:            []string{"LEVEL=debug"},
 		Binds:          []string{"/srv/data:/data:ro"},
-		PublishedPorts: []string{"8080:80/tcp"},
+		PublishedPorts: []schema.PublishedPort{{HostPort: 8080, ContainerPort: 80, Proto: schema.PortTCP}},
 		Plant: &schema.Plant{
 			Sensors:   []string{"level"},
 			Actuators: []string{"valve"},

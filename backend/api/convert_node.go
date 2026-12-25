@@ -157,7 +157,7 @@ func toProtoNode(n schema.Node) *heraclesv1.Node {
 		Env:            n.Env,
 		Binds:          n.Binds,
 		SeedFiles:      seedFilesToProto(n.SeedFiles),
-		PublishedPorts: n.PublishedPorts,
+		PublishedPorts: schema.PublishedPortRules(n.PublishedPorts),
 		Plant:          toProtoPlant(n.Plant),
 		Controller:     toProtoController(n.Controller),
 		Vm:             toProtoVMSource(n.VM),
@@ -202,6 +202,10 @@ func fromProtoNode(n *heraclesv1.Node) (schema.Node, error) {
 	if err != nil {
 		return schema.Node{}, fmt.Errorf("node %q: %w", n.GetName(), err)
 	}
+	ports, err := schema.ParsePublishedPorts(n.GetPublishedPorts())
+	if err != nil {
+		return schema.Node{}, fmt.Errorf("node %q: %w", n.GetName(), err)
+	}
 	egress, err := fromProtoEgress(n.GetEgress())
 	if err != nil {
 		return schema.Node{}, fmt.Errorf("node %q: %w", n.GetName(), err)
@@ -219,7 +223,7 @@ func fromProtoNode(n *heraclesv1.Node) (schema.Node, error) {
 		Env:            unsetIfEmpty(n.GetEnv()),
 		Binds:          unsetIfEmpty(n.GetBinds()),
 		SeedFiles:      seedFilesFromProto(n.GetSeedFiles()),
-		PublishedPorts: unsetIfEmpty(n.GetPublishedPorts()),
+		PublishedPorts: ports,
 		Plant:          fromProtoPlant(n.GetPlant()),
 		Controller:     fromProtoController(n.GetController()),
 		VM:             vm,

@@ -69,17 +69,15 @@ classDiagram
 
 ```mermaid
 flowchart TD
-    A["node with Hardware"] --> K{"kind ethernet?"}
-    K -- no --> E1["error: unknown hardware kind"]
-    K -- yes --> R["resolve logical port in inventory"]
+    A["node with Hardware"] --> R["resolve logical port in inventory"]
     B["interface with a real radio"] --> R
-    R -- absent --> E2["error: no host port named"]
+    R -- absent --> E2["problem: hardware_missing"]
     R -- found --> X{"resource already claimed and either claim exclusive?"}
-    X -- yes --> E3["error: already claimed by node"]
+    X -- yes --> E3["problem: hardware_taken by node"]
     X -- no --> P["append Attachment"]
 ```
 
-`BuildPlan` walks the nodes in order. A hardware node yields one wired attachment, whose `Links` are the node's interfaces on wired links (wireless links create no veth). Each interface with a real radio yields a radio attachment; the node's gateway goes with it only when it lies in the interface's subnet. The inventory is the allowlist: a logical name it lacks fails, so an imported scenario cannot name hardware the host never offered. Macvlans may share a port; a passthrough port or a radio is held by one node.
+`BuildPlan` walks the nodes in order. A hardware node yields one wired attachment, whose `Links` are the node's interfaces on wired links (wireless links create no veth). Each interface with a real radio yields a radio attachment; the node's gateway goes with it only when it lies in the interface's subnet. The inventory is the allowlist: a logical name it lacks is a problem of its node, so an imported scenario cannot name hardware the host never offered. Macvlans may share a port; a passthrough port or a radio is held by one node. `BuildPlan` returns every problem with the plan, as `scenario.Problem`s: `orchestration` lists them in the check before a deploy, and a deploy with one is refused.
 
 ### Prepare and Attach
 
@@ -126,11 +124,11 @@ The guards refuse a resource the host does not have, one carrying a default rout
 
 - With an empty plan, `Prepare`, `Attach` and `Teardown` do nothing and touch neither the host nor the drivers.
 - No resource is claimed unless the guards pass on the host as it is at `Attach`.
-- `Plan.Claims` marks a passthrough port or a radio exclusive, so one scenario at a time holds it; macvlans of several scenarios share a port. A conflict refuses the deploy before any node exists.
+- `Plan.Claims` marks a passthrough port or a radio exclusive, so one scenario at a time holds it; macvlans of several scenarios share a port. Each claim names its node, which the refusal of a conflict is about; it comes before any node exists.
 - What a failed `Attach` claimed stays on the ledger until `Teardown`, which the session calls.
 - `Teardown` attempts every release, returns the first error, and is a no-op when called again.
 - Errors are prefixed with the stage (`prepare hardware:`, `attach hardware:`) and name the node and the resource.
 
 ## Tests
 
-T1 and T2 tests in `hardware_test.go` drive the `Manager` through recording fakes of the three ports and assert the exact host operations and their order. The T4 test `hardware_integration_test.go` (`//go:build integration`, root) lends a real port in passthrough mode to a namespace bridged to an emulated peer and pings a real device on its segment; it runs only when `HERACLES_HW_PORT`, `HERACLES_HW_PEER_ADDRESS` and `HERACLES_HW_TARGET` are set.
+T1 and T2 tests in `hardware_test.go` cover the plan and its problems, and drive the `Manager` through recording fakes of the three ports and assert the exact host operations and their order. The T4 test `hardware_integration_test.go` (`//go:build integration`, root) lends a real port in passthrough mode to a namespace bridged to an emulated peer and pings a real device on its segment; it runs only when `HERACLES_HW_PORT`, `HERACLES_HW_PEER_ADDRESS` and `HERACLES_HW_TARGET` are set.

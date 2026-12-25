@@ -5,13 +5,13 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"heracles/backend/adapters/dot11"
 	"heracles/backend/adapters/netlink"
-	"heracles/backend/orchestration/session"
 	"heracles/backend/schema"
 )
 
@@ -214,8 +214,8 @@ links:
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
 
-	if _, err := o.Deploy(context.Background(), "demo2", revisionFor(o, "demo2"), true); !errors.Is(err, session.ErrHostBusy) {
-		t.Fatalf("Deploy(demo2) = %v, want session.ErrHostBusy", err)
+	if _, err := o.Deploy(context.Background(), "demo2", revisionFor(o, "demo2"), true); !errors.Is(err, ErrNotDeployable) || !strings.Contains(err.Error(), `scenario "demo" already holds the simulated wifi radios`) {
+		t.Fatalf("Deploy(demo2) = %v, want ErrNotDeployable naming what demo holds", err)
 	}
 }
 
@@ -254,8 +254,8 @@ func TestClaimMediaRefusesAHeldPort(t *testing.T) {
 	if _, _, err := o.claimMedia("a", sc); err != nil {
 		t.Fatalf("claimMedia(a) = %v", err)
 	}
-	if _, _, err := o.claimMedia("b", sc); !errors.Is(err, session.ErrHostBusy) {
-		t.Fatalf("claimMedia(b) = %v, want session.ErrHostBusy", err)
+	if _, _, err := o.claimMedia("b", sc); !errors.Is(err, ErrNotDeployable) || !strings.Contains(err.Error(), `scenario "a" already holds port enp3s0`) {
+		t.Fatalf("claimMedia(b) = %v, want ErrNotDeployable naming what a holds", err)
 	}
 	o.releaseClaims("a")
 	if _, _, err := o.claimMedia("b", sc); err != nil {

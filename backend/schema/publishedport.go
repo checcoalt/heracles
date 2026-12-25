@@ -16,13 +16,46 @@ const (
 	PortUDP PortProto = "udp"
 )
 
-// PublishedPort is one "hostPort:containerPort[/proto]" rule of
-// Node.PublishedPorts, parsed: the host port, the container port and the
-// protocol, tcp when the rule names none (as Docker reads it).
+// PublishedPort is a container port published on the host, written
+// "hostPort:containerPort[/proto]"; the protocol is tcp when the rule names
+// none (as Docker reads it).
 type PublishedPort struct {
 	HostPort      uint16
 	ContainerPort uint16
 	Proto         PortProto
+}
+
+// String returns the rule ParsePublishedPort reads back as p, without the
+// protocol when it is the default.
+func (p PublishedPort) String() string {
+	rule := fmt.Sprintf("%d:%d", p.HostPort, p.ContainerPort)
+	if p.Proto != PortTCP {
+		rule += "/" + string(p.Proto)
+	}
+	return rule
+}
+
+// ParsePublishedPorts parses rules in order, failing on the first malformed
+// one; nil for none.
+func ParsePublishedPorts(rules []string) ([]PublishedPort, error) {
+	var out []PublishedPort
+	for _, rule := range rules {
+		p, err := ParsePublishedPort(rule)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// PublishedPortRules renders ports as their rules; nil for none.
+func PublishedPortRules(ports []PublishedPort) []string {
+	var out []string
+	for _, p := range ports {
+		out = append(out, p.String())
+	}
+	return out
 }
 
 // ParsePublishedPort parses a "hostPort:containerPort[/proto]" rule: both

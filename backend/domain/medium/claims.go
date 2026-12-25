@@ -1,20 +1,22 @@
 package medium
 
 import (
-	"errors"
-	"fmt"
+	"slices"
 	"sync"
 )
 
-// ErrHostBusy is returned by Claims.Take when another scenario holds a
-// resource in a way that excludes the claim.
-var ErrHostBusy = errors.New("host resource in use by another scenario")
-
-// Claim is a scenario's use of one host resource. An exclusive one shares the
-// resource with no other scenario.
+// Claim is the use a scenario makes of one host resource, for Node. An
+// exclusive one shares the resource with no other scenario.
 type Claim struct {
+	Node      string
 	Resource  string
 	Exclusive bool
+}
+
+// Conflict is a claim and the scenario whose hold on the resource excludes it.
+type Conflict struct {
+	Claim
+	Holder string
 }
 
 // Claims is the process-wide record of the host resources each scenario holds:
@@ -25,29 +27,43 @@ type Claims struct {
 	held map[string][]Claim // by scenario id
 }
 
-// Take records claims as everything scenario holds, all or none. It fails with
-// ErrHostBusy when another scenario holds one of the resources and either side
-// is exclusive.
-func (c *Claims) Take(scenario string, claims []Claim) error {
+// Take records claims as everything scenario holds, or, when other scenarios'
+// holds exclude some, records nothing and returns those as Conflicts does.
+func (c *Claims) Take(scenario string, claims []Claim) []Conflict {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for holder, held := range c.held {
-		if holder == scenario {
-			continue
-		}
-		for _, h := range held {
-			for _, cl := range claims {
-				if h.Resource == cl.Resource && (h.Exclusive || cl.Exclusive) {
-					return fmt.Errorf("%w: scenario %q holds %s", ErrHostBusy, holder, cl.Resource)
-				}
-			}
-		}
+	if conflicts := c.conflicts(scenario, claims); len(conflicts) > 0 {
+		return conflicts
 	}
 	if c.held == nil {
 		c.held = map[string][]Claim{}
 	}
 	c.held[scenario] = claims
 	return nil
+}
+
+// Conflicts returns each of claims another scenario's hold excludes: one on the
+// same resource, either side being exclusive.
+func (c *Claims) Conflicts(scenario string, claims []Claim) []Conflict {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.conflicts(scenario, claims)
+}
+
+// conflicts is Conflicts with c.mu held.
+func (c *Claims) conflicts(scenario string, claims []Claim) []Conflict {
+	var out []Conflict
+	for _, claim := range claims {
+		for holder, held := range c.held {
+			if holder != scenario && slices.ContainsFunc(held, func(h Claim) bool {
+				return h.Resource == claim.Resource && (h.Exclusive || claim.Exclusive)
+			}) {
+				out = append(out, Conflict{Claim: claim, Holder: holder})
+				break
+			}
+		}
+	}
+	return out
 }
 
 // Release forgets everything scenario holds; holding nothing is a no-op.

@@ -44,17 +44,9 @@ func seedFiles(srcDir string, node schema.Node) ([]docker.ContainerFile, error) 
 	var files []docker.ContainerFile
 	for _, seed := range node.SeedFiles {
 		src, container := seed.Src, seed.Dst
-		// The same containment check as a relative bind: no walking out of src/
-		hostPath, err := resolveSrcPath(srcDir, src, "seed file")
+		hostPath, info, err := srcFile(srcDir, src, "seed file")
 		if err != nil {
 			return nil, err
-		}
-		info, err := os.Stat(hostPath)
-		if err != nil {
-			return nil, fmt.Errorf("seed file %q: %w", src, err)
-		}
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("seed file %q is not a regular file", src)
 		}
 		// #nosec G304 -- hostPath was confined to the scenario's src/ above.
 		content, err := os.ReadFile(hostPath)

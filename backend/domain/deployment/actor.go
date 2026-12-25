@@ -42,10 +42,6 @@ type ActorCredentials interface {
 	Revoke(scenarioID string)
 }
 
-// errNoModelProxy is the deploy failure of an actor on a backend whose model
-// proxy is disabled.
-var errNoModelProxy = errors.New("node is an actor but the model proxy is disabled (observer.model_proxy.enabled)")
-
 // actorEgress is an actor's derived egress: the model proxy on the host and
 // nothing else. nil when the proxy is disabled, since the deploy then fails
 // on the actor's environment anyway.
@@ -64,7 +60,7 @@ func (m *Manager) actorEgress() *schema.Egress {
 // variables so an actor can never be pointed past the proxy.
 func (m *Manager) actorEnv(node schema.Node, env []string) ([]string, error) {
 	if m.cfg.Actor == nil {
-		return nil, errNoModelProxy
+		return nil, errors.New("an actor needs the model proxy")
 	}
 	gateway, err := m.hostGateway()
 	if err != nil {

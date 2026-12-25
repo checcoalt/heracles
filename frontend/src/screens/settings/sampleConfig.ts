@@ -67,6 +67,7 @@ const SAVED: Record<string, string | string[]> = {
   'management.import_max_bytes': '67108864',
   'management.export_chunk_bytes': '65536',
   'management.max_file_bytes': '1048576',
+  'management.node_code_max_bytes': '67108864',
   'management.vm_image_max_bytes': '17179869184',
   'management.upload_dir': 'var/uploads',
   'management.upload_chunk_bytes': '4194304',

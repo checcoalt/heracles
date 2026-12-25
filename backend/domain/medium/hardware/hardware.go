@@ -15,6 +15,7 @@ import (
 	"heracles/backend/adapters/dot11"
 	"heracles/backend/adapters/netlink"
 	"heracles/backend/domain/medium"
+	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
 )
 
@@ -127,7 +128,7 @@ type Plan struct {
 func (p Plan) Claims() []medium.Claim {
 	out := make([]medium.Claim, 0, len(p.Attachments))
 	for _, a := range p.Attachments {
-		out = append(out, medium.Claim{Resource: a.resource(), Exclusive: a.exclusive()})
+		out = append(out, medium.Claim{Node: a.Node, Resource: a.resource(), Exclusive: a.exclusive()})
 	}
 	return out
 }
@@ -139,58 +140,47 @@ func (p Plan) claimsRadio() bool {
 
 // BuildPlan derives a scenario's hardware plan: one attachment per hardware
 // node's port and per real radio an interface declares, each logical name
-// resolved through inventory. It fails on a name absent from inventory, on an
-// unknown hardware kind, and on a second claim of a resource held whole.
-func BuildPlan(nodes []schema.Node, links []schema.Link, inventory map[string]string) (Plan, error) {
+// resolved through inventory. A name absent from inventory (hardware_missing)
+// and a second claim of a resource held whole (hardware_taken) are the
+// problems, and have no attachment.
+func BuildPlan(nodes []schema.Node, links []schema.Link, inventory map[string]string) (Plan, []scenario.Problem) {
 	b := planBuilder{inventory: inventory, claimedBy: map[string]Attachment{}}
 	for _, n := range nodes {
 		if n.Hardware != nil {
-			if err := b.addWired(n, links); err != nil {
-				return Plan{}, err
-			}
+			b.add(n.Hardware.Port, Attachment{Node: n.Name, Mode: n.Hardware.Mode, Links: nodeIfaces(links, n.Name)})
 		}
 		for _, i := range n.Interfaces {
-			if !i.RealRadio() {
-				continue
-			}
-			if err := b.add(i.Radio.Port, Attachment{Node: n.Name, Radio: radioClaim(n, i, nodes)}); err != nil {
-				return Plan{}, err
+			if i.RealRadio() {
+				b.add(i.Radio.Port, Attachment{Node: n.Name, Radio: radioClaim(n, i, nodes)})
 			}
 		}
 	}
-	return b.plan, nil
+	return b.plan, b.problems
 }
 
-// planBuilder accumulates a Plan, resolving each logical name and refusing a
-// second claim of a host resource held whole.
+// planBuilder accumulates a Plan and the problems that keep a claim out of it.
 type planBuilder struct {
 	inventory map[string]string
 	claimedBy map[string]Attachment
 	plan      Plan
-}
-
-// addWired adds n's hardware port, bridged to n's interfaces on wired links.
-func (b *planBuilder) addWired(n schema.Node, links []schema.Link) error {
-	if n.Hardware.Kind != schema.HardwareKindEthernet {
-		return fmt.Errorf("node %q: unknown hardware kind %q", n.Name, n.Hardware.Kind)
-	}
-	return b.add(n.Hardware.Port, Attachment{Node: n.Name, Mode: n.Hardware.Mode, Links: nodeIfaces(links, n.Name)})
+	problems  []scenario.Problem
 }
 
 // add resolves logical to a host resource and appends a for it. Macvlans may
 // share a port; a passthrough port or a radio is held by one node.
-func (b *planBuilder) add(logical string, a Attachment) error {
+func (b *planBuilder) add(logical string, a Attachment) {
 	port, ok := b.inventory[logical]
 	if !ok {
-		return fmt.Errorf("node %q: no host port named %q in this host's inventory", a.Node, logical)
+		b.problems = append(b.problems, scenario.HardwareMissingProblem(a.Node, logical))
+		return
 	}
 	a.Port = port
 	if other, ok := b.claimedBy[port]; ok && (a.exclusive() || other.exclusive()) {
-		return fmt.Errorf("node %q: host port %q is already claimed by node %q", a.Node, port, other.Node)
+		b.problems = append(b.problems, scenario.HardwareTakenProblem(a.Node, a.resource(), fmt.Sprintf("node %q", other.Node)))
+		return
 	}
 	b.claimedBy[port] = a
 	b.plan.Attachments = append(b.plan.Attachments, a)
-	return nil
 }
 
 // radioClaim returns what n's real-radio interface i becomes in n.

@@ -112,7 +112,7 @@ Nothing reaches the daemon for an invalid spec. A container that fails to seed o
 
 ### Building an image
 
-`Build` packs the build context into an in-memory tar and sends it to the daemon. An inline build is first written into a temporary directory, refusing any file path that would leave it. An on-disk context honours its `.dockerignore`, with a subset of Docker's syntax: a pattern containing a slash is anchored at the context root, a bare pattern matches a path segment at any depth, and `!` negation is not supported. Only regular files are packed; symlinks are skipped. Each line of the daemon's build output is handed to the spec's `Output`, when set, and traced with the image tag; a failed step is returned with the last 15 lines.
+`Build` packs the build context into an in-memory tar and sends it to the daemon. An inline build is first written into a temporary directory, refusing any file path that would leave it. An on-disk context honours its `.dockerignore` by Docker's own rules: a pattern is anchored at the context root and takes everything under a directory it matches, `**` stands for any number of directories, `!` lets back in what an earlier line excludes, the last matching line decides, and the ignore file and the Dockerfile are always sent. Only regular files are packed; symlinks are skipped. Each line of the daemon's build output is handed to the spec's `Output`, when set, and traced with the image tag; a failed step is returned with the last 15 lines.
 
 ### Running commands and shells
 

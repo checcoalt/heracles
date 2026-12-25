@@ -87,9 +87,9 @@ func TestNodeNameIsADockerName(t *testing.T) {
 	}
 }
 
-// TestValidateDeployReadyAcceptsCanopenPair checks a slave and a master
+// TestDeployProblemsAcceptsCanopenPair checks a slave and a master
 // wired to one CAN bus, each on it and the master polling the slave, deploy.
-func TestValidateDeployReadyAcceptsCanopenPair(t *testing.T) {
+func TestDeployProblemsAcceptsCanopenPair(t *testing.T) {
 	sc, err := Parse([]byte(`
 id: s
 nodes:
@@ -107,8 +107,8 @@ buses:
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if err := ValidateDeployReady(sc, libraryProtocolTypes(t)); err != nil {
-		t.Fatalf("ValidateDeployReady = %v, want nil", err)
+	if err := refusal(DeployProblems(sc, libraryProtocolTypes(t))); err != nil {
+		t.Fatalf("DeployProblems = %v, want nil", err)
 	}
 }
 

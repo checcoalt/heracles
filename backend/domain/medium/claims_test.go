@@ -1,7 +1,7 @@
 package medium
 
 import (
-	"errors"
+	"slices"
 	"testing"
 )
 
@@ -34,10 +34,29 @@ func TestClaims(t *testing.T) {
 					c.Release(s.who)
 					continue
 				}
-				if err := c.Take(s.who, s.take); errors.Is(err, ErrHostBusy) != s.refused || (err != nil) != s.refused {
-					t.Fatalf("step %d: %s Take = %v, want refused %v", i, s.who, err, s.refused)
+				if conflicts := c.Take(s.who, s.take); (conflicts != nil) != s.refused {
+					t.Fatalf("step %d: %s Take = %+v, want refused %v", i, s.who, conflicts, s.refused)
 				}
 			}
 		})
+	}
+}
+
+// TestClaimsConflicts checks each claim another scenario's hold excludes comes
+// with that scenario, and neither the asking scenario's own hold nor a shared one
+// does, and that asking holds nothing.
+func TestClaimsConflicts(t *testing.T) {
+	var c Claims
+	whole, shared := Claim{Node: "gw", Resource: "port enp3s0", Exclusive: true}, Claim{Node: "gw", Resource: "port enp4s0"}
+	c.Take("a", []Claim{whole, shared})
+	free := Claim{Resource: "radio phy1", Exclusive: true}
+	if got, want := c.Conflicts("b", []Claim{shared, free, whole}), []Conflict{{whole, "a"}}; !slices.Equal(got, want) {
+		t.Errorf("Conflicts = %+v, want %+v", got, want)
+	}
+	if got := c.Conflicts("a", []Claim{whole}); got != nil {
+		t.Errorf("Conflicts of the holder = %+v, want none", got)
+	}
+	if got := c.Take("c", []Claim{free}); got != nil {
+		t.Errorf("Take after a question = %+v, want the resource free", got)
 	}
 }

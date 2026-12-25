@@ -8,6 +8,7 @@ import { SampleFilesPanel } from './files/SampleFilesPanel';
 import { SampleVcsPanel } from './vcs/SampleVcsPanel';
 import { SampleEditor, type SampleEditorProps } from './SampleEditor';
 import { SAMPLE_CHECK } from './problems/sampleProblems';
+import { SignalsNotice } from './SignalsNotice';
 import type { CanvasModel } from './canvas/useCanvas';
 
 const PANELS = {
@@ -134,6 +135,33 @@ export const Locked: Story = { args: { initial: { view: { locked: true } } } };
 
 /** The backend is not reachable: edits wait in this tab, Deploy and Build need it. */
 export const Offline: Story = { args: { online: false, initial: { libraryOpen: false } } };
+
+/** The nodes' signals are still being read from their code: the canvas is open and says so. */
+export const ReadingSignals: Story = {
+  args: {
+    cornerNotice: (
+      <SignalsNotice
+        signals={{ status: 'loading', failure: '', stale: undefined, reload: () => undefined }}
+      />
+    ),
+  },
+};
+
+/** Their read failed: the reason, and Retry. */
+export const SignalsNotRead: Story = {
+  args: {
+    cornerNotice: (
+      <SignalsNotice
+        signals={{
+          status: 'failed',
+          failure: 'Docker is not reachable: connection refused.',
+          stale: undefined,
+          reload: () => undefined,
+        }}
+      />
+    ),
+  },
+};
 
 /** An expanded editor (1000 px): opening a right-hand panel puts the library away. */
 export const ExpandedWidth: Story = {

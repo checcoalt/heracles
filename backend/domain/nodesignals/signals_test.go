@@ -16,34 +16,6 @@ import (
 	"heracles/backend/schema"
 )
 
-// fakeSources serves files and OpenPLC variables from memory.
-type fakeSources struct {
-	files   map[string]string
-	vars    map[string][]openplc.Variable
-	varsErr error
-	readErr error
-}
-
-// ReadFile returns the file at rel, or fs.ErrNotExist.
-func (f fakeSources) ReadFile(_ context.Context, rel string) ([]byte, error) {
-	if f.readErr != nil {
-		return nil, f.readErr
-	}
-	data, ok := f.files[rel]
-	if !ok {
-		return nil, fmt.Errorf("read %s: %w", rel, fs.ErrNotExist)
-	}
-	return []byte(data), nil
-}
-
-// OpenPLCVariables returns the variables of the program at rel.
-func (f fakeSources) OpenPLCVariables(_ context.Context, rel string) ([]openplc.Variable, error) {
-	if f.varsErr != nil {
-		return nil, f.varsErr
-	}
-	return f.vars[rel], nil
-}
-
 // zipOf returns a zip archive holding files.
 func zipOf(t *testing.T, files map[string]string) string {
 	t.Helper()
@@ -132,6 +104,17 @@ func TestFMUVariablesRefuses(t *testing.T) {
 	}
 }
 
+// problemOf returns the problem err is, zero for no error; it fails the test on
+// any other error.
+func problemOf(t *testing.T, err error) scenario.Problem {
+	t.Helper()
+	var problem scenario.Problem
+	if err != nil && !errors.As(err, &problem) {
+		t.Fatalf("err = %v, want a problem of the node", err)
+	}
+	return problem
+}
+
 // plantNode returns a script plant node with the lists of an old scenario file.
 func plantNode(sensors, actuators []string) schema.Node {
 	return schema.Node{Name: "tank", Runtime: schema.RuntimePlant, Plant: &schema.Plant{Script: "files/tank.py", Sensors: sensors, Actuators: actuators}}
@@ -146,20 +129,20 @@ func TestOfScriptPlant(t *testing.T) {
 		name, script    string
 		sensors, actors []string
 		want            []Signal
-		err             error
+		problem         string // the message; empty for none
 	}{
-		{"constants", declared, nil, nil, want, nil},
-		{"constants and other lists", declared, []string{"level", "temp"}, []string{"inflow"}, want, nil},
-		{"lists alone", "x = 1\n", []string{"level"}, []string{"inflow"}, nil, ErrConstantMissing},
-		{"no constants, no lists", "x = 1\n", nil, nil, nil, ErrConstantMissing},
-		{"one constant and lists", "SENSORS = ('level',)\n", []string{"level"}, []string{"inflow"}, nil, ErrConstantMissing},
+		{"constants", declared, nil, nil, want, ""},
+		{"constants and other lists", declared, []string{"level", "temp"}, []string{"inflow"}, want, ""},
+		{"lists alone", "x = 1\n", []string{"level"}, []string{"inflow"}, nil, "does not declare its signals"},
+		{"no constants, no lists", "x = 1\n", nil, nil, nil, "does not declare its signals"},
+		{"one constant and lists", "SENSORS = ('level',)\n", []string{"level"}, []string{"inflow"}, nil, "does not declare its signals"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			src := fakeSources{files: map[string]string{"files/tank.py": tc.script}}
-			got, err := Of(context.Background(), plantNode(tc.sensors, tc.actors), src)
-			if !errors.Is(err, tc.err) {
-				t.Fatalf("err = %v, want %v", err, tc.err)
+			node := plantNode(tc.sensors, tc.actors)
+			got, err := Of(t.Context(), node, readCode(t, map[string]string{"files/tank.py": tc.script}, asIs, node))
+			if problem := problemOf(t, err); (tc.problem == "") != (problem.Code == "") || !strings.Contains(problem.Message, tc.problem) {
+				t.Fatalf("err = %v, want a problem saying %q", err, tc.problem)
 			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("got %+v, want %+v", got, tc.want)
@@ -171,10 +154,10 @@ func TestOfScriptPlant(t *testing.T) {
 // TestOfOtherRuntimes checks a controller's constants, an FMU plant's
 // variables, a device plant's authored lists, and a node with no signals.
 func TestOfOtherRuntimes(t *testing.T) {
-	src := fakeSources{files: map[string]string{
+	files := map[string]string{
 		"files/plc.py":   "INPUTS = ['level']\nOUTPUTS = ('inflow', 'alarm')\n",
 		"files/tank.fmu": zipOf(t, map[string]string{"modelDescription.xml": fmi3}),
-	}}
+	}
 	cases := []struct {
 		name string
 		node schema.Node
@@ -197,7 +180,7 @@ func TestOfOtherRuntimes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Of(context.Background(), tc.node, src)
+			got, err := Of(t.Context(), tc.node, readCode(t, files, asIs, tc.node))
 			if err != nil {
 				t.Fatalf("Of: %v", err)
 			}
@@ -208,44 +191,81 @@ func TestOfOtherRuntimes(t *testing.T) {
 	}
 }
 
-// TestOfFMUErrors checks an unreadable FMU and a missing file.
-func TestOfFMUErrors(t *testing.T) {
-	src := fakeSources{files: map[string]string{
-		"files/tank.fmu": zipOf(t, map[string]string{"modelDescription.xml": fmi3}),
-		"files/bad.fmu":  "not a zip",
-	}}
-	cases := map[string]struct {
-		plant schema.Plant
-		err   error
-	}{
-		"not an fmu":     {schema.Plant{FMU: "files/bad.fmu"}, ErrNotFMU},
-		"missing file":   {schema.Plant{FMU: "files/none.fmu"}, fs.ErrNotExist},
-		"missing script": {schema.Plant{Script: "files/none.py"}, fs.ErrNotExist},
+// TestOfProblems checks each fault of a node's code is that node's problem,
+// saying what is wrong and what to do: a missing or unreadable file, code that
+// does not say, an archive that is no program and a project that does not
+// compile, with the compiler's text.
+func TestOfProblems(t *testing.T) {
+	files := map[string]string{"files/bad.fmu": "not a zip", "files/dir/x": "", "files/bad.py": "INPUTS = (f'x',)\nOUTPUTS = ()\n", "files/p.zip": "project"}
+	openplcNode := func(program string) schema.Node {
+		return schema.Node{Name: "n", OpenPLC: &schema.OpenPLCSource{Program: program}}
 	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			p := tc.plant
-			if _, err := Of(context.Background(), schema.Node{Plant: &p}, src); !errors.Is(err, tc.err) {
-				t.Fatalf("err = %v, want %v", err, tc.err)
+	fails := func(err error) func(context.Context, []byte) ([]byte, error) {
+		return func(context.Context, []byte) ([]byte, error) { return nil, err }
+	}
+	cases := []struct {
+		name                           string
+		node                           schema.Node
+		program                        func(context.Context, []byte) ([]byte, error)
+		code, section, message, remedy string
+	}{
+		{"missing script", schema.Node{Name: "n", Plant: &schema.Plant{Script: "files/none.py"}}, asIs,
+			scenario.CodeScriptSignalsMissing, scenario.SectionPlant, "files/none.py does not exist", "Add the file"},
+		{"missing fmu", schema.Node{Name: "n", Plant: &schema.Plant{FMU: "files/none.fmu"}}, asIs,
+			scenario.CodeScriptSignalsMissing, scenario.SectionPlant, "files/none.fmu does not exist", "Add the file"},
+		{"a directory", schema.Node{Name: "n", Controller: &schema.Controller{Script: "files/dir"}}, asIs,
+			scenario.CodeScriptSignalsMissing, scenario.SectionGeneral, "files/dir cannot be read", "Replace the file"},
+		{"malformed constant", schema.Node{Name: "n", Controller: &schema.Controller{Script: "files/bad.py"}}, asIs,
+			scenario.CodeScriptSignalsMissing, scenario.SectionGeneral, "files/bad.py:1", "INPUTS = (...)"},
+		{"not an fmu", schema.Node{Name: "n", Plant: &schema.Plant{FMU: "files/bad.fmu"}}, asIs,
+			scenario.CodeScriptSignalsMissing, scenario.SectionPlant, "not a readable FMU", "FMI 2.0"},
+		{"missing program", openplcNode("files/none.zip"), asIs,
+			scenario.CodeOpenPLCProgramUnusable, scenario.SectionGeneral, "files/none.zip does not exist", "Add the file"},
+		{"not a program", openplcNode("files/p.zip"), fails(openplc.ErrNotProgram),
+			scenario.CodeOpenPLCProgramUnusable, scenario.SectionGeneral, "files/p.zip cannot run: neither", "OpenPLC Editor v4.3"},
+		{"a compiled program without variables to read", openplcNode("files/p.zip"), asIs,
+			scenario.CodeOpenPLCProgramUnusable, scenario.SectionGeneral, "files/p.zip cannot run: neither", "OpenPLC Editor v4.3"},
+		{"does not compile", openplcNode("files/p.zip"), fails(fmt.Errorf("%w:\nmain.st:3:7: Unexpected", openplc.ErrCompile)),
+			scenario.CodeOpenPLCProgramUnusable, scenario.SectionGeneral, "does not compile:\nmain.st:3:7: Unexpected", "Fix the project"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Of(t.Context(), tc.node, readCode(t, files, tc.program, tc.node))
+			p := problemOf(t, err)
+			if got != nil || p.Code != tc.code || p.Section != tc.section || p.Target != (scenario.ProblemTarget{Kind: scenario.TargetNode, Name: "n"}) {
+				t.Fatalf("Of = %+v, %+v; want %s on n in %s", got, p, tc.code, tc.section)
+			}
+			if !strings.HasPrefix(p.Message, `Node "n": `) || !strings.Contains(p.Message, tc.message) || !strings.Contains(p.Remedy, tc.remedy) {
+				t.Errorf("texts = %q / %q, want %q / %q", p.Message, p.Remedy, tc.message, tc.remedy)
 			}
 		})
 	}
 }
 
-// plcVars are a program's variables: two supported I/O points, a memory
-// word, and an unsupported input.
-var plcVars = []openplc.Variable{
-	{Name: "LEVEL", Address: "%ID0", Type: "REAL"},
-	{Name: "INFLOW", Address: "%QD0", Type: "REAL"},
-	{Name: "COUNT", Address: "%MD1", Type: "DINT"},
-	{Name: "RAW", Address: "%IB2", Type: "", Reason: "the program does not state the variable's type"},
+// TestHostErrorsAreNoProblem checks a compile the host could not run is an error
+// naming the node, never the node's problem: a missing Docker socket is no
+// missing file of the node, and a cancelled call no fault of its code.
+func TestHostErrorsAreNoProblem(t *testing.T) {
+	node := schema.Node{Name: "plc", OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}}
+	for _, host := range []error{fmt.Errorf("dial unix docker.sock: %w", fs.ErrNotExist), context.Canceled} {
+		code := readCode(t, map[string]string{"files/p.zip": "project"}, func(context.Context, []byte) ([]byte, error) { return nil, host }, node)
+		_, ofErr := Of(t.Context(), node, code)
+		_, resolveErr := Resolve(t.Context(), &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{node}}}, code)
+		for name, err := range map[string]error{"Of": ofErr, "Resolve": resolveErr} {
+			var problem scenario.Problem
+			if errors.As(err, &problem) || !errors.Is(err, host) || !strings.Contains(err.Error(), `node "plc"`) {
+				t.Errorf("%s = %v, want the host's error naming the node", name, err)
+			}
+		}
+	}
 }
 
 // TestOfOpenPLC checks a program's supported variables, lower case, with
-// their direction by area, and a legacy io map read as authored.
+// their direction by area, and an io map read as authored.
 func TestOfOpenPLC(t *testing.T) {
-	src := fakeSources{vars: map[string][]openplc.Variable{"files/p.zip": plcVars}}
-	got, err := Of(context.Background(), schema.Node{OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}}, src)
+	files := map[string]string{"files/p.zip": compiledProgram(t)}
+	node := schema.Node{OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}}
+	got, err := Of(t.Context(), node, readCode(t, files, asIs, node))
 	if err != nil {
 		t.Fatalf("Of: %v", err)
 	}
@@ -257,10 +277,10 @@ func TestOfOpenPLC(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("program: got %+v, want %+v", got, want)
 	}
-	legacy := schema.OpenPLCSource{Program: "files/p.zip", IO: map[string]string{"LIT101.level": "%ID0", "cmd": "%QD0:REAL", "spare": "%MW0"}, Inputs: []string{"LIT101.level"}, Outputs: []string{"cmd"}}
-	got, err = Of(context.Background(), schema.Node{OpenPLC: &legacy}, fakeSources{varsErr: errors.New("never compiled")})
+	node.OpenPLC = &schema.OpenPLCSource{Program: "files/p.zip", IO: map[string]string{"LIT101.level": "%ID0", "cmd": "%QD0:REAL", "spare": "%MW0"}, Inputs: []string{"LIT101.level"}, Outputs: []string{"cmd"}}
+	got, err = Of(t.Context(), node, readCode(t, files, asIs, node))
 	if err != nil {
-		t.Fatalf("Of(legacy): %v", err)
+		t.Fatalf("Of(authored io map): %v", err)
 	}
 	want = []Signal{
 		{Name: "LIT101.level", Direction: DirectionInput, Address: "%ID0", Source: AuthoredSource},
@@ -268,19 +288,24 @@ func TestOfOpenPLC(t *testing.T) {
 		{Name: "spare", Direction: DirectionMemory, Address: "%MW0", Source: AuthoredSource},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("legacy: got %+v, want %+v", got, want)
+		t.Errorf("authored io map: got %+v, want %+v", got, want)
 	}
-	if got, err := Of(context.Background(), schema.Node{OpenPLC: &schema.OpenPLCSource{}}, src); err != nil || got != nil {
+	if _, err := Of(t.Context(), node, readCode(t, nil, asIs, node)); problemOf(t, err).Code != scenario.CodeOpenPLCProgramUnusable {
+		t.Errorf("authored io map without its program: err = %v, want the program's problem", err)
+	}
+	node.OpenPLC = &schema.OpenPLCSource{IO: map[string]string{"cmd": "%QD0:REAL"}, Outputs: []string{"cmd"}}
+	if got, err := Of(t.Context(), node, readCode(t, nil, asIs, node)); err != nil || len(got) != 1 || got[0].Name != "cmd" {
+		t.Errorf("authored io map without a program = %+v, %v; want its entry", got, err)
+	}
+	node.OpenPLC = &schema.OpenPLCSource{}
+	if got, err := Of(t.Context(), node, readCode(t, files, asIs, node)); err != nil || got != nil {
 		t.Errorf("no program: got %v, %v; want nothing", got, err)
-	}
-	if _, err := Of(context.Background(), schema.Node{OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}}, fakeSources{varsErr: openplc.ErrNotProgram}); !errors.Is(err, openplc.ErrNotProgram) {
-		t.Errorf("broken program: err = %v, want ErrNotProgram", err)
 	}
 }
 
 // TestResolve checks a whole scenario: lists filled from the code, the
-// openplc io map and its declared field-bus pins, and one problem per node
-// whose code does not say.
+// openplc io map and its declared field-bus pins, one problem per node whose
+// code does not say, and a plant that declares nothing.
 func TestResolve(t *testing.T) {
 	sc := &schema.Scenario{
 		Topology: schema.Topology{
@@ -295,22 +320,23 @@ func TestResolve(t *testing.T) {
 				{Name: "openplc", OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}, Protocols: []schema.ProtocolBinding{
 					{Protocol: "modbus_tcp", Signals: map[string]string{"count": "hr:0", "ghost": "hr:1"}},
 				}},
-				{Name: "legacy", OpenPLC: &schema.OpenPLCSource{IO: map[string]string{"x": "%ID0"}, Inputs: []string{"x"}}},
+				{Name: "renamed", OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip", IO: map[string]string{"x": "%ID0"}, Inputs: []string{"x"}}},
 				{Name: "web", Runtime: schema.RuntimeImage},
+				{Name: "silent", Plant: &schema.Plant{Script: "files/silent.py"}},
+				{Name: "gone", OpenPLC: &schema.OpenPLCSource{Program: "files/none.zip", IO: map[string]string{"x": "%ID0"}, Inputs: []string{"x"}}},
 			},
 		},
 	}
-	src := fakeSources{
-		files: map[string]string{
-			"files/tank.py":   "SENSORS = ('level',)\nACTUATORS = ('inflow',)\n",
-			"files/plc.py":    "INPUTS = ('level',)\nOUTPUTS = ('inflow',)\n",
-			"files/empty.py":  "def scan(io, dt):\n    pass\n",
-			"files/broken.py": "INPUTS = (f'x',)\nOUTPUTS = ()\n",
-			"files/bad.fmu":   "nope",
-		},
-		vars: map[string][]openplc.Variable{"files/p.zip": plcVars},
+	files := map[string]string{
+		"files/tank.py":   "SENSORS = ('level',)\nACTUATORS = ('inflow',)\n",
+		"files/plc.py":    "INPUTS = ('level',)\nOUTPUTS = ('inflow',)\n",
+		"files/empty.py":  "def scan(io, dt):\n    pass\n",
+		"files/broken.py": "INPUTS = (f'x',)\nOUTPUTS = ()\n",
+		"files/silent.py": "SENSORS = ()\nACTUATORS = ()\n",
+		"files/bad.fmu":   "nope",
+		"files/p.zip":     compiledProgram(t),
 	}
-	problems, err := Resolve(context.Background(), sc, src)
+	problems, err := Resolve(t.Context(), sc, readCode(t, files, asIs, sc.Nodes...))
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -328,8 +354,12 @@ func TestResolve(t *testing.T) {
 	if !reflect.DeepEqual(o.IO, wantIO) || !reflect.DeepEqual(o.Inputs, []string{"level"}) || !reflect.DeepEqual(o.Outputs, []string{"inflow"}) {
 		t.Errorf("openplc = %+v", o)
 	}
-	if l := sc.Nodes[7].OpenPLC; !reflect.DeepEqual(l.IO, map[string]string{"x": "%ID0"}) {
-		t.Errorf("legacy io map changed: %+v", l)
+	if o := sc.Nodes[7].OpenPLC; !reflect.DeepEqual(o.IO, map[string]string{"x": "%ID0"}) || !reflect.DeepEqual(o.Inputs, []string{"x"}) {
+		t.Errorf("authored io map changed: %+v", o)
+	}
+	// What the field bus rules would judge is gone with the code that says it
+	if o := sc.Nodes[10].OpenPLC; o.Inputs != nil {
+		t.Errorf("inputs of an unread program = %q, want none", o.Inputs)
 	}
 	var got []string
 	for _, p := range problems {
@@ -344,35 +374,13 @@ func TestResolve(t *testing.T) {
 		"fmu script_signals_missing plant",
 		"openplc openplc_variable_unsupported signals",
 		"openplc openplc_variable_unsupported protocols",
+		"silent plant_without_io plant",
+		"gone openplc_program_unusable general",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if !strings.Contains(problems[1].Message, "files/broken.py:1") {
 		t.Errorf("parse problem %q does not name the file and line", problems[1].Message)
-	}
-}
-
-// TestResolveMissingFileAndHostError checks a missing script is the node's
-// problem, while a file the host cannot read fails the whole resolve,
-// naming the node.
-func TestResolveMissingFileAndHostError(t *testing.T) {
-	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{plantNode(nil, nil)}}}
-	problems, err := Resolve(context.Background(), sc, fakeSources{})
-	if err != nil || len(problems) != 1 || problems[0].Code != scenario.CodeScriptSignalsMissing || !strings.Contains(problems[0].Message, "does not exist") {
-		t.Fatalf("Resolve(missing script) = %+v, %v; want one script_signals_missing problem", problems, err)
-	}
-	problems, err = Resolve(context.Background(), sc, fakeSources{files: map[string]string{"files/tank.py": "x = 1\n"}})
-	if err != nil || len(problems) != 1 || problems[0].Section != scenario.SectionPlant || !strings.Contains(problems[0].Remedy, "SENSORS = (...)") {
-		t.Fatalf("Resolve(plant without constants) = %+v, %v; want the plant's constants named", problems, err)
-	}
-	denied := errors.New("permission denied")
-	_, err = Resolve(context.Background(), sc, fakeSources{readErr: denied})
-	if !errors.Is(err, denied) || !strings.Contains(err.Error(), `node "tank"`) {
-		t.Fatalf("err = %v, want the read error naming the node", err)
-	}
-	sc = &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "p", OpenPLC: &schema.OpenPLCSource{Program: "x.zip"}}}}}
-	if _, err := Resolve(context.Background(), sc, fakeSources{varsErr: openplc.ErrNotProgram}); !errors.Is(err, openplc.ErrNotProgram) {
-		t.Fatalf("err = %v, want ErrNotProgram", err)
 	}
 }

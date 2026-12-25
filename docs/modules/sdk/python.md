@@ -177,7 +177,7 @@ Every failure the SDK raises is a `HeraclesError`. A gRPC status maps by code al
 | `NOT_FOUND` | `NotFoundError` (an unknown run, file, signal or link endpoint, or a scenario not running) |
 | `ALREADY_EXISTS` | `AlreadyRunningError` |
 | `ABORTED` | `SourceConflictError` (the sources changed since their revision was read) |
-| `FAILED_PRECONDITION` | `FailedPreconditionError` (for example deleting the run in progress) |
+| `FAILED_PRECONDITION` | `FailedPreconditionError` (for example deleting the run in progress); `node_signals` raises it too, with the reason, for a node whose code does not say its signals |
 | `INVALID_ARGUMENT` | `InvalidArgumentError` |
 | `UNAVAILABLE` | `UnavailableError` (the backend is unreachable or shutting down, or, for a snapshot call, a vm still booting or its monitor held by another client: the error a retry loop catches) |
 | `DEADLINE_EXCEEDED` | `DeadlineExceededError` (a call ran past the client's deadline) |
@@ -196,7 +196,7 @@ Every call takes its deadline from the client, set once in `heracles.connect` or
 | `lifecycle_timeout` | `LIFECYCLE_TIMEOUT`, 600 s | Deploy and Destroy (they build images and start nodes), `snapshot` and `restore` (QEMU saves or loads the whole guest state) |
 | none | no deadline | file downloads (`Run.stream`, `read`, `download`, the typed readers) |
 
-`None` for either parameter means no deadline. A call past its deadline raises `DeadlineExceededError`; a deploy past it fails with `EpisodeFailedError` caused by it, and is torn down. Deploy, Destroy and downloads are server streams; closing a `Run.stream` iterator early cancels the download on the backend.
+`None` for either parameter means no deadline. `check` and `node_signals` compile an OpenPLC Editor project the backend does not remember, which may build an image first: give such a scenario a longer `call_timeout`. A call past its deadline raises `DeadlineExceededError`; a deploy past it fails with `EpisodeFailedError` caused by it, and is torn down. Deploy, Destroy and downloads are server streams; closing a `Run.stream` iterator early cancels the download on the backend.
 
 ## Versioning
 

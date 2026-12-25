@@ -130,6 +130,12 @@ def test_node_signals_of_an_unknown_node(backend: Backend) -> None:
         heracles.Heracles(backend.target).scenario("demo").node_signals("ghost")
 
 
+def test_node_signals_of_code_that_does_not_say(backend: Backend) -> None:
+    """A node whose code does not say its signals is FailedPreconditionError with the reason."""
+    with pytest.raises(heracles.FailedPreconditionError, match=r"files/ctl\.py does not exist"):
+        heracles.Heracles(backend.target).scenario("demo").node_signals("ctl")
+
+
 def test_unary_calls_carry_the_call_deadline(backend: Backend) -> None:
     """A unary call reaches the backend with the client's call timeout as its deadline."""
     heracles.Heracles(backend.target).scenarios()

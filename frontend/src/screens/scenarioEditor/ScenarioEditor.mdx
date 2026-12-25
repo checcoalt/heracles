@@ -64,6 +64,14 @@ canvas; Clear canvas stays listed while the canvas is locked, unavailable with t
   drag carries its id as `application/x-heracles-node-type`.
 - **Shortcuts** are left alone while the user types in a field, or when a menu or list has used the
   key.
+- **Signals:** the canvas opens at once and the nodes' signals, read from their code, are drawn over it
+  when they arrive (`withSignals`), so they are no edit: nothing to save, nothing to undo. Until then a
+  note in the bottom start corner says "Reading signals..." with the spinner (`SignalsNotice`); a read
+  that fails leaves the reason and Retry there. They are read again after each save of the canvas or of a
+  file, those shown staying until the new ones come, and with a notice when that fails. One read is open at a
+  time (`oneAtATime`, as for the check of the problems): both can wait for a compile, and saves made
+  meanwhile share the one that follows. A node whose code does not say its signals carries a
+  warning with the reason (see Topology).
 - **Offline:** a warning Banner under the header says the backend is not reachable, how many edits
   wait in this tab, and that Deploy and Build need the backend, which leave the header until it is
   back; the save state reads Not saved.
@@ -106,8 +114,8 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
 - **Link and bus** (`config/LinkDialog`, `config/BusDialog`): conditioning per direction; a bus's
   name, bitrate and members.
 - **Problems** (`problems/`): the header counts the problems `problems` carries; Deploy opens the
-  list instead of starting; each row selects its target and offers Build or Configure at its
-  section.
+  list instead of starting; each row selects its node or bus and offers Configure at its section. An
+  image that is not built yet is no problem: a deploy builds it.
 - **Short dialogs** (`dialogs/`): VM snapshot and restore, download logs, save canvas as SVG, clear
   canvas; Record canvas video shows its time and Stop in the header. Edit details and Export are the
   Scenarios page's dialogs, opened by the screen.

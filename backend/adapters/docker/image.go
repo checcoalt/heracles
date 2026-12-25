@@ -48,7 +48,7 @@ func (c *Client) Build(ctx context.Context, spec BuildSpec) error {
 		defer func() { _ = os.RemoveAll(dir) }()
 		contextDir = dir
 	}
-	buildContext, err := tarDir(contextDir)
+	buildContext, err := tarDir(contextDir, spec.dockerfile())
 	if err != nil {
 		return err
 	}

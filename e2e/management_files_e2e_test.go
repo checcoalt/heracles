@@ -363,9 +363,8 @@ func TestManagementVMImageUploadRefusesOverwrite(t *testing.T) {
 }
 
 // TestManagementListNodeSignalsReadsTheCode checks ListNodeSignals reads a
-// plant's signals from its script's SENSORS and ACTUATORS, refuses a script
-// that declares none with FailedPrecondition, and an unknown node with
-// NotFound.
+// plant's signals from its script's SENSORS and ACTUATORS, answers a script that
+// declares none with that node's error, and an unknown node with NotFound.
 func TestManagementListNodeSignalsReadsTheCode(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
@@ -373,18 +372,22 @@ func TestManagementListNodeSignalsReadsTheCode(t *testing.T) {
 	createScenario(t, srv, id)
 	putTankScript(t, srv, id, strings.Replace(tankPlantScript, "ACTUATORS = ()", `ACTUATORS = ("inflow",)`, 1))
 	putTopology(t, srv, id, tankTopology())
-	signals := func(node string) ([]*heraclesv1.NodeSignal, error) {
+	signals := func(node string) (*heraclesv1.NodeSignals, error) {
 		resp, err := srv.Management.ListNodeSignals(ctx, connect.NewRequest(&heraclesv1.ListNodeSignalsRequest{ScenarioId: id, Node: node}))
 		if err != nil {
 			return nil, err
 		}
-		return resp.Msg.GetSignals(), nil
+		if nodes := resp.Msg.GetNodes(); len(nodes) != 1 || nodes[0].GetNode() != node {
+			t.Fatalf("ListNodeSignals(%s) = %+v, want that node alone", node, nodes)
+		}
+		return resp.Msg.GetNodes()[0], nil
 	}
 
-	got, err := signals("tank")
-	if err != nil {
-		t.Fatalf("ListNodeSignals(tank): %v", err)
+	tank, err := signals("tank")
+	if err != nil || tank.GetError() != "" {
+		t.Fatalf("ListNodeSignals(tank) = %+v, %v", tank, err)
 	}
+	got := tank.GetSignals()
 	want := []struct {
 		name      string
 		direction heraclesv1.SignalDirection
@@ -399,8 +402,9 @@ func TestManagementListNodeSignalsReadsTheCode(t *testing.T) {
 	}
 
 	putTankScript(t, srv, id, strings.Replace(strings.Replace(tankPlantScript, `SENSORS = ("level",)`, "", 1), "ACTUATORS = ()", "", 1))
-	_, err = signals("tank")
-	requireCode(t, "ListNodeSignals of a script without signal constants", err, connect.CodeFailedPrecondition)
+	if tank, err = signals("tank"); err != nil || !strings.Contains(tank.GetError(), "does not declare its signals") {
+		t.Errorf("ListNodeSignals of a script without signal constants = %+v, %v; want the node's error", tank, err)
+	}
 	_, err = signals("no-such-node")
 	requireCode(t, "ListNodeSignals of an unknown node", err, connect.CodeNotFound)
 }

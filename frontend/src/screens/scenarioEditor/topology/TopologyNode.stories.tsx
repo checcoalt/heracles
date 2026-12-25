@@ -66,6 +66,11 @@ export const ManyInterfaces: Story = {
 /** While a link is dragged: eth2 can take it, can0 cannot. */
 export const DragTargets: Story = { args: { targets: { eth2: 'valid', can0: 'invalid', eth1: 'invalid' } } };
 
+/** Its code does not say its signals: a warning gives the reason. */
+export const SignalsNotRead: Story = {
+  args: { node: { ...PLC, signalsError: 'Node "plc-1": files/plc1.zip does not exist.' } },
+};
+
 /** Far zoom: the symbol, the card's icon tile at twice its size, name and state under it. */
 export const Symbol: Story = { args: { zoom: 'symbol' } };
 

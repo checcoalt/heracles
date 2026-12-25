@@ -4,7 +4,7 @@ import { linkKey, type PlacedNode, type SceneBus, type SceneLink } from '../topo
 export { linkKey };
 import { namesOf, withReferences } from '../../../api/references';
 import type { FlowEnd } from '../drawings/types';
-import type { Conditioning, Medium, SignalGroup, TopologyNodeData } from '../topology/types';
+import type { Conditioning, Medium } from '../topology/types';
 import type { CanvasModel } from './model';
 import { NAME, NAME_ERROR } from './names';
 
@@ -36,22 +36,6 @@ export function removeLink(model: CanvasModel, key: string): CanvasModel {
   return { ...model, links: model.links.filter((l) => linkKey(l) !== key) };
 }
 
-/** The node with the peer of each linked signal mapped: to another name, or to none. */
-export function mapPeers(node: TopologyNodeData, to: (peer: string) => string | undefined): TopologyNodeData {
-  const group = (g: SignalGroup): SignalGroup => ({
-    ...g,
-    signals: g.signals.map(({ peer, ...s }) => {
-      const next = peer && to(peer);
-      return next ? { ...s, peer: next } : s;
-    }),
-  });
-  return {
-    ...node,
-    ...(node.inputs && { inputs: group(node.inputs) }),
-    ...(node.outputs && { outputs: group(node.outputs) }),
-  };
-}
-
 /** The model without those nodes, their links, the settings that name them and the flows drawn from or to them. */
 export function removeNodes(model: CanvasModel, names: ReadonlySet<string>): CanvasModel {
   const left = namesOf(model.nodes, new Map([...names].map((n) => [n, undefined])));
@@ -62,10 +46,7 @@ export function removeNodes(model: CanvasModel, names: ReadonlySet<string>): Can
       .filter((n) => !names.has(n.node.name))
       .map((n) => ({
         ...n,
-        node: {
-          ...mapPeers(n.node, (p) => (names.has(p) ? undefined : p)),
-          wire: withReferences(n.node.wire, left),
-        },
+        node: { ...n.node, wire: withReferences(n.node.wire, left) },
       })),
     links: model.links.filter((l) => !gone(l.a) && !gone(l.b)),
     drawings: model.drawings.filter((d) => d.kind !== 'flow' || (!gone(d.from) && !gone(d.to))),

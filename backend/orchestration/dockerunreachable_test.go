@@ -3,7 +3,6 @@ package orchestration
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -292,22 +291,20 @@ func TestDestroyEndsWithAnUnreachableDaemon(t *testing.T) {
 	}
 }
 
-// TestChecksAndCompilesMarkAnUnreachableDaemon checks CheckScenario's image
-// lookup and an OpenPLC project's compile report a daemon that cannot be
-// reached as session.ErrDockerUnreachable, and another failure as itself.
+// TestChecksAndCompilesMarkAnUnreachableDaemon checks an OpenPLC project's
+// compile, alone and in CheckScenario, reports a daemon that cannot be reached as
+// session.ErrDockerUnreachable, and another failure as itself.
 func TestChecksAndCompilesMarkAnUnreachableDaemon(t *testing.T) {
 	unreachable := unreachableDaemonError(t)
 	for _, down := range []error{unreachable, errors.New("no such image")} {
 		root := t.TempDir()
-		writeScenario(t, root, "demo", "id: demo\nsignals:\n  - id: s\nnodes:\n  - name: plc\n    runtime: plant\n    plant: {script: p.py, sensors: [s], actuators: [a], step: 10ms}\n")
-		cfg := testOrchConfig(root)
-		cfg.Deployment.RunnerContext = t.TempDir()
-		dep := &recordingDeployer{down: down}
-		o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+		writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: plc, runtime: openplc, openplc: {program: files/p.zip}}\n")
+		writeSource(t, root, "files/p.zip", openPLCProject(t))
+		o, _ := newOrchAndLibrary(t, root, &recordingDeployer{down: down})
 		calls := map[string]func() error{
 			"CheckScenario": func() error { _, err := o.CheckScenario(context.Background(), "demo"); return err },
-			"CompileOpenPLCProject": func() error {
-				_, err := o.CompileOpenPLCProject(context.Background(), []byte("project"))
+			"OpenPLCProgram": func() error {
+				_, err := o.OpenPLCProgram(context.Background(), []byte(openPLCProject(t)))
 				return err
 			},
 		}

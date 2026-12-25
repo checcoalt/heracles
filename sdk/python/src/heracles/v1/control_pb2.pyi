@@ -17,7 +17,6 @@ class ProblemTargetKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PROBLEM_TARGET_KIND_UNSPECIFIED: _ClassVar[ProblemTargetKind]
     PROBLEM_TARGET_KIND_NODE: _ClassVar[ProblemTargetKind]
     PROBLEM_TARGET_KIND_BUS: _ClassVar[ProblemTargetKind]
-    PROBLEM_TARGET_KIND_IMAGE: _ClassVar[ProblemTargetKind]
 
 class EventKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -51,7 +50,6 @@ class DockerResourceKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
 PROBLEM_TARGET_KIND_UNSPECIFIED: ProblemTargetKind
 PROBLEM_TARGET_KIND_NODE: ProblemTargetKind
 PROBLEM_TARGET_KIND_BUS: ProblemTargetKind
-PROBLEM_TARGET_KIND_IMAGE: ProblemTargetKind
 EVENT_KIND_UNSPECIFIED: EventKind
 EVENT_KIND_INFO: EventKind
 EVENT_KIND_WARNING: EventKind

@@ -280,6 +280,9 @@ type Management struct {
 	ExportChunkBytes int `toml:"export_chunk_bytes"`
 	// MaxFileBytes caps one scenario file written through the API.
 	MaxFileBytes int64 `toml:"max_file_bytes"`
+	// NodeCodeMaxBytes caps the file a node's signals are read from: its script,
+	// FMU or OpenPLC program, and each file read out of that program.
+	NodeCodeMaxBytes int64 `toml:"node_code_max_bytes"`
 	// VMImageMaxBytes caps one disk image uploaded into the vm library.
 	VMImageMaxBytes int64 `toml:"vm_image_max_bytes"`
 	// UploadDir is where upload sessions stage their bytes, one file each.
@@ -299,6 +302,7 @@ func (m Management) validate() error {
 		positive("management.import_max_bytes", m.ImportMaxBytes),
 		positive("management.export_chunk_bytes", m.ExportChunkBytes),
 		positive("management.max_file_bytes", m.MaxFileBytes),
+		positive("management.node_code_max_bytes", m.NodeCodeMaxBytes),
 		positive("management.vm_image_max_bytes", m.VMImageMaxBytes),
 		required("management.upload_dir", m.UploadDir),
 		positive("management.upload_chunk_bytes", m.UploadChunkBytes),

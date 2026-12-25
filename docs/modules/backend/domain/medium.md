@@ -44,10 +44,12 @@ classDiagram
         +Release(ctx) error
     }
     class Claims {
-        +Take(scenario, claims) error
+        +Take(scenario, claims) Conflict[]
+        +Conflicts(scenario, claims) Conflict[]
         +Release(scenario)
     }
     class Claim {
+        +string Node
         +string Resource
         +bool Exclusive
     }
@@ -63,7 +65,7 @@ classDiagram
 | `Mount` | One bind mount: the `Manager`'s host path and the fixed path the guest-side runner expects. |
 | `Resource` | One acquired host resource: the `Release` that undoes it, and an optional `Tag` for selective release. |
 | `Ledger` | The ordered record of a `Manager`'s `Resource`s, safe for concurrent use; the zero value is ready. |
-| `Claims`, `Claim` | The host resources each scenario holds in this process: the simulated radios, real ports, real radios. `Take` records a scenario's claims all or none, and fails with `ErrHostBusy` when another scenario holds one of them and either side is exclusive. Separate backend processes are not coordinated. |
+| `Claims`, `Claim`, `Conflict` | The host resources each scenario holds in this process: the simulated radios, real ports, real radios. A claim conflicts with another scenario's on the same resource when either side is exclusive. `Take` records a scenario's claims, or none and returns every `Conflict`, the claim with the scenario that holds the resource; `Conflicts` returns them without claiming anything, for the check before a deploy. Separate backend processes are not coordinated. |
 
 The roles are satisfied structurally. The media implement them as follows:
 

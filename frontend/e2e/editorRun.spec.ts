@@ -83,10 +83,11 @@ test('The problems CheckScenario reports block the deploy', async ({ page }) => 
     'ControlService/CheckScenario': {
       problems: [
         {
-          code: 'image_missing',
-          target: { kind: 'PROBLEM_TARGET_KIND_IMAGE', name: 'node-runner' },
-          message: 'The node-runner image is not built.',
-          remedy: 'Build the images, then deploy again.',
+          code: 'bus_too_few_members',
+          target: { kind: 'PROBLEM_TARGET_KIND_BUS', name: 'can-a' },
+          section: 'bus',
+          message: 'Bus "can-a" has 1 members; a bus needs at least 2.',
+          remedy: 'Connect at least two nodes to the bus.',
         },
       ],
     },
@@ -97,6 +98,6 @@ test('The problems CheckScenario reports block the deploy', async ({ page }) => 
   });
   await page.goto('/scenarios/modbus-lab');
   await page.getByRole('button', { name: /^Deploy/ }).click();
-  await expect(page.getByText('The node-runner image is not built.')).toBeVisible();
+  await expect(page.getByText('Bus "can-a" has 1 members; a bus needs at least 2.')).toBeVisible();
   expect(deploys).toBe(0);
 });

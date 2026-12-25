@@ -3,9 +3,8 @@ import { ActivityIcon } from '../../../icons';
 import { sampleType } from '../config/sampleConfig';
 import type { LibraryType } from '../types';
 import type { Drawing } from '../drawings/types';
-import { PLANT } from '../topology/sampleTopology';
 import { busTaps } from '../topology/wiring';
-import { busFromType, isBusType, occupiedRects, signalWires, usageByType } from './editorData';
+import { busFromType, isBusType, occupiedRects, usageByType } from './editorData';
 import {
   addBus,
   busNameError,
@@ -87,7 +86,7 @@ describe('links', () => {
     expect(can.every((i) => i.bus === undefined)).toBe(true);
   });
 
-  it('removes nodes with their links, bus taps, signal peers and attached flows', () => {
+  it('removes nodes with their links, bus taps and attached flows', () => {
     const flow = (id: string, node: string): Drawing => ({
       id,
       kind: 'flow',
@@ -98,15 +97,12 @@ describe('links', () => {
     });
     const model = {
       ...SAMPLE_MODEL,
-      nodes: [...SAMPLE_MODEL.nodes, { node: PLANT, x: 0, y: 0 }],
       drawings: [flow('gone', 'plc-1'), flow('kept', 'sw-1')],
     };
     const after = removeNodes(model, new Set(['plc-1']));
     expect(after.links.some((l) => l.a.node === 'plc-1' || l.b.node === 'plc-1')).toBe(false);
     expect(busTaps(after.nodes, 'can-a')).toEqual([{ node: 'ecu-1', iface: 'can0' }]);
     expect(after.drawings.map((d) => d.id)).toEqual(['kept']);
-    expect(signalWires(after)).toEqual([]);
-    expect(after.nodes.at(-1)?.node.inputs?.signals.some((x) => 'peer' in x)).toBe(false);
   });
 
   it('counts buses for bus types and keeps new items off them', () => {

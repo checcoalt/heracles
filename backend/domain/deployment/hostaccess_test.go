@@ -5,11 +5,13 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"heracles/backend/adapters/docker"
+	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
 )
 
@@ -227,7 +229,7 @@ func TestHardwareSpecAppliesHostAccess(t *testing.T) {
 		Name:           "field1",
 		Runtime:        schema.RuntimeHardware,
 		Hardware:       &schema.HardwareSpec{},
-		PublishedPorts: []string{"1502:502"},
+		PublishedPorts: []schema.PublishedPort{{HostPort: 1502, ContainerPort: 502, Proto: schema.PortTCP}},
 		Resources:      &schema.Resources{MemoryMiB: 64},
 	}
 	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{})
@@ -250,7 +252,7 @@ func TestHardwareSpecAppliesHostAccess(t *testing.T) {
 func TestSpecForCarriesPublishAddress(t *testing.T) {
 	m := testManager(&fakeDeployer{})
 	m.cfg.PublishAddress = netip.MustParseAddr("127.0.0.1")
-	node := schema.Node{Name: "field1", Runtime: schema.RuntimeHardware, Hardware: &schema.HardwareSpec{}, PublishedPorts: []string{"1502:502"}}
+	node := schema.Node{Name: "field1", Runtime: schema.RuntimeHardware, Hardware: &schema.HardwareSpec{}, PublishedPorts: []schema.PublishedPort{{HostPort: 1502, ContainerPort: 502, Proto: schema.PortTCP}}}
 	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
@@ -346,5 +348,135 @@ func TestSpecForRelativeBindEmptyFile(t *testing.T) {
 	}
 	if len(spec.Binds) != 1 || !strings.HasSuffix(spec.Binds[0], ":/etc/app.cfg:ro") {
 		t.Fatalf("Binds = %v, want the file mounted read-only", spec.Binds)
+	}
+}
+
+// problemKeys returns "code node field section" of each problem, in order,
+// failing on one without its texts.
+func problemKeys(t *testing.T, problems []scenario.Problem) []string {
+	t.Helper()
+	var out []string
+	for _, p := range problems {
+		out = append(out, strings.Join([]string{p.Code, p.Target.Name, p.Target.Field, p.Section}, " "))
+		if !strings.Contains(p.Message, `"`+p.Target.Name+`"`) || p.Remedy == "" || p.Target.Kind != scenario.TargetNode {
+			t.Errorf("problem %+v lacks its texts or target", p)
+		}
+	}
+	return out
+}
+
+// TestHostProblems checks each bind outside the allowlist, each actor without the
+// model proxy and each device missing, given twice or held by another scenario is
+// a problem on its node; a bind of the scenario's own file, an allowed one, an
+// actor with the proxy on and a device the scenario itself holds are not.
+func TestHostProblems(t *testing.T) {
+	plant := func(name, device string) schema.Node {
+		return schema.Node{Name: name, Plant: &schema.Plant{Device: device}}
+	}
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{
+		{Name: "web", Binds: []string{"/srv/data:/data", "/etc/passwd:/p", "files/a.conf:/a.conf", "/opt/x:/x"}},
+		{Name: "agent", Actor: true},
+		plant("none", "ghost"), plant("mine", "mcu-a"), plant("twin", "mcu-a"), plant("busy", "mcu-b"),
+	}}}
+	cfg := ManagerConfig{BindMountAllowlist: []string{"/srv"}, DeviceClaims: &DeviceClaims{}}
+	cfg.Hardware.Devices = map[string]string{"mcu-a": "/dev/ttyACM0", "mcu-b": "/dev/ttyACM1"}
+	for device, h := range map[string]deviceHolder{"mcu-a": {"s", "mine"}, "mcu-b": {"other", "tank"}} {
+		if err := cfg.DeviceClaims.claim(h, device); err != nil {
+			t.Fatal(err)
+		}
+	}
+	problems := HostProblems("s", sc, cfg)
+	want := []string{
+		"bind_refused web /etc/passwd:/p container",
+		"bind_refused web /opt/x:/x container",
+		"actor_without_model_proxy agent  actor",
+		"hardware_missing none ghost general",
+		"hardware_taken twin device mcu-a general",
+		"hardware_taken busy device mcu-b general",
+	}
+	if got := problemKeys(t, problems); !slices.Equal(got, want) {
+		t.Fatalf("problems = %q, want %q", got, want)
+	}
+	if m := problems[5].Message; !strings.Contains(m, `scenario "other" already holds device mcu-b`) {
+		t.Errorf("held device = %q, want its holder named", m)
+	}
+	sc.Nodes = sc.Nodes[1:2]
+	cfg.Actor = &ActorConfig{}
+	if got := HostProblems("s", sc, cfg); got != nil {
+		t.Errorf("an actor with the model proxy on = %+v, want no problem", got)
+	}
+}
+
+// TestHostProblemsVMNetwork checks every way a vm's spec cannot give its guest a
+// network is the node's problem, in the words the spec fails with.
+func TestHostProblemsVMNetwork(t *testing.T) {
+	second := []wire{{"eth1", "10.0.0.5/24", "peer", "10.0.0.1/24"}, {"eth2", "", "peer2", ""}}
+	sound := second[:1]
+	cases := []struct {
+		name  string
+		wires []wire
+		edit  func(*schema.Node)
+		want  string // empty for a sound network
+	}{
+		{"sound", sound, nil, ""},
+		{"no address", nil, nil, "no wired interface with an address"},
+		{"a second cabled interface without one", second, nil, `interface "eth2" is linked and needs an address`},
+		{"no free address", []wire{{"eth1", "10.0.0.1/30", "peer", "10.0.0.2/30"}}, nil, `interface "eth1"`},
+		{"gateway off its subnets", sound, func(n *schema.Node) { n.Gateway = "10.9.0.1" }, "gateway 10.9.0.1"},
+		{"gateway on a wireless subnet", sound, func(n *schema.Node) {
+			n.Gateway = "10.1.0.1"
+			n.Interfaces = append(n.Interfaces, schema.Interface{Name: "wlan0", Address: "10.1.0.2/24", Radio: &schema.Radio{}})
+		}, "gateway 10.1.0.1"},
+		{"unknown resolver", sound, func(n *schema.Node) { n.Resolver = "ghost" }, "resolver"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			node, nodes, links := vmTopology("vm", tc.wires...)
+			if tc.edit != nil {
+				tc.edit(&node)
+			}
+			nodes[slices.IndexFunc(nodes, func(n schema.Node) bool { return n.Name == "vm" })] = node
+			got := HostProblems("s", &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}, ManagerConfig{DeviceClaims: &DeviceClaims{}})
+			if tc.want == "" {
+				if got != nil {
+					t.Fatalf("problems = %+v, want none", got)
+				}
+				return
+			}
+			if keys := problemKeys(t, got); !slices.Equal(keys, []string{"vm_network_unusable vm  interfaces"}) || !strings.Contains(got[0].Message, tc.want) {
+				t.Errorf("problems = %+v, want one on vm saying %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestFileProblems checks a seed file or a relative bind that is missing, is a
+// directory or leaves the source directory is a problem on its node, without the
+// host's path, and that a file, and an absolute bind, are not.
+func TestFileProblems(t *testing.T) {
+	src := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "files"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "files", "a.conf"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nodes := []schema.Node{{
+		Name:      "web",
+		SeedFiles: []schema.SeedFile{{Src: "files/a.conf", Dst: "/a"}, {Src: "files/gone", Dst: "/b"}, {Src: "files", Dst: "/c"}},
+		Binds:     []string{"files/a.conf:/d", "files/lost:/e", "../out:/f", "/srv/x:/g"},
+	}}
+	problems := FileProblems(src, nodes)
+	want := []string{
+		"node_file_unusable web files/gone container",
+		"node_file_unusable web files container",
+		"node_file_unusable web files/lost container",
+		"node_file_unusable web ../out container",
+	}
+	if got := problemKeys(t, problems); !slices.Equal(got, want) {
+		t.Fatalf("problems = %q, want %q", got, want)
+	}
+	if m := problems[0].Message; m != `Node "web": seed file "files/gone": no such file or directory.` {
+		t.Errorf("message = %q", m)
 	}
 }

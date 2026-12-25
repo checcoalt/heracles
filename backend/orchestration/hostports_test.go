@@ -123,7 +123,7 @@ func TestCheckScenarioProbeCancelled(t *testing.T) {
 	o := newPortOrch(t, &fakePortProbe{failing: map[string]bool{"127.0.0.1:8086/tcp": true}})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := o.hostPortProblems(ctx, "demo", []schema.Node{{Name: "influx", PublishedPorts: []string{"8086:8086"}}}); !errors.Is(err, context.Canceled) {
+	if _, err := o.hostPortProblems(ctx, "demo", []schema.Node{{Name: "influx", PublishedPorts: []schema.PublishedPort{{HostPort: 8086, ContainerPort: 8086, Proto: schema.PortTCP}}}}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("hostPortProblems = %v, want context.Canceled", err)
 	}
 }
@@ -158,7 +158,7 @@ func TestDeployClaimsHostPortsUntilTeardown(t *testing.T) {
 	if h, ok := o.portClaims.Holder(influx); !ok || h.Scenario != "demo" {
 		t.Fatalf("Holder = %+v, %v; want scenario demo", h, ok)
 	}
-	err := o.claimHostPorts("plant", &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "historian", PublishedPorts: []string{"8086:80"}}}}})
+	err := o.claimHostPorts("plant", &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "historian", PublishedPorts: []schema.PublishedPort{{HostPort: 8086, ContainerPort: 80, Proto: schema.PortTCP}}}}}})
 	if !errors.Is(err, ErrNotDeployable) || !strings.Contains(err.Error(), `scenario "demo", node "influx"`) {
 		t.Fatalf("claim of a held port = %v", err)
 	}

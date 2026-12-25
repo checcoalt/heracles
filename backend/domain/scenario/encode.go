@@ -24,7 +24,7 @@ func nodeToRaw(n schema.Node) rawNode {
 		Env:            n.Env,
 		Binds:          n.Binds,
 		SeedFiles:      n.SeedFiles,
-		PublishedPorts: n.PublishedPorts,
+		PublishedPorts: schema.PublishedPortRules(n.PublishedPorts),
 		Plant:          plantToRaw(n.Plant),
 		Controller:     controllerToRaw(n.Controller),
 		VM:             vmSourceToRaw(n.VM),
@@ -48,7 +48,7 @@ func nodeToRaw(n schema.Node) rawNode {
 }
 
 // openPLCToRaw converts an OpenPLC source back to its on-disk shape; nil
-// stays nil. A legacy io map is written back as it was read: it renames the
+// stays nil. An authored io map is written back as it was read: it renames the
 // program's variables to the scenario's signal names, which the program
 // itself cannot hold.
 func openPLCToRaw(o *schema.OpenPLCSource) *rawOpenPLC {
@@ -251,8 +251,7 @@ func imageSourceToRaw(s *schema.ImageSource) *rawImage {
 
 // plantToRaw converts a plant spec back to its on-disk shape; nil stays nil.
 // Only a device plant writes its sensors and actuators: a script or an FMU
-// declares its own, so a legacy list read from the file is never written
-// back.
+// declares its own, so an authored list is never written back.
 func plantToRaw(p *schema.Plant) *rawPlant {
 	if p == nil {
 		return nil
@@ -271,7 +270,7 @@ func plantToRaw(p *schema.Plant) *rawPlant {
 
 // controllerToRaw converts a controller spec back to its on-disk shape; nil
 // stays nil. Its inputs and outputs are the script's INPUTS and OUTPUTS, so
-// a legacy list read from the file is never written back.
+// an authored list is never written back.
 func controllerToRaw(c *schema.Controller) *rawController {
 	if c == nil {
 		return nil

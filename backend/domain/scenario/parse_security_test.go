@@ -1,7 +1,10 @@
 package scenario
 
 import (
+	"slices"
 	"testing"
+
+	"heracles/backend/schema"
 
 	"gopkg.in/yaml.v3"
 )
@@ -34,7 +37,7 @@ nodes:
 			t.Fatalf("Binds[%d] = %q, want %q", i, n.Binds[i], want)
 		}
 	}
-	if len(n.PublishedPorts) != 2 || n.PublishedPorts[0] != "8888:8888" || n.PublishedPorts[1] != "9000:9000/udp" {
+	if got := schema.PublishedPortRules(n.PublishedPorts); !slices.Equal(got, []string{"8888:8888", "9000:9000/udp"}) {
 		t.Fatalf("PublishedPorts = %v, want the parsed ports", n.PublishedPorts)
 	}
 }

@@ -60,6 +60,7 @@ published_port_address = "127.0.0.1"
 import_max_bytes = 67108864
 export_chunk_bytes = 65536
 max_file_bytes = 1048576
+node_code_max_bytes = 67108864
 vm_image_max_bytes = 4294967296
 upload_dir = "var/uploads"
 upload_chunk_bytes = 4194304

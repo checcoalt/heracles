@@ -55,7 +55,7 @@ classDiagram
     }
     class OpenPLCCompiler {
         <<interface>>
-        +CompileOpenPLCProject(ctx, project) bytes
+        +OpenPLCProgram(ctx, archive) bytes
     }
     class DiskProbe {
         <<interface>>
@@ -107,12 +107,12 @@ classDiagram
 | `UploadKind` | What a session's payload becomes on commit: a scenario import or a VM image. |
 | `vmLibrary` | The `vm/` image library: its directory and the largest image it stores. |
 | `VMImageListing` | What `ListVMImages` returns: the images, the library's folder as configured, the size and free space of its filesystem, the upload size limit and whether the host can run vm nodes under KVM. |
-| `VMImage` | One image of the library: file name, size, modification time, its users, what its first bytes say (the embedded [`vmimage.Info`](../domain/vmimage.md): format, roles, problem, fix) and whether it could not be read. |
+| `VMImage` | One image of the library: its name, its users and what the file is (the embedded [`vmimage.File`](../domain/vmimage.md): size, modification time, format, roles, problem, fix, and whether it could not be read). |
 | `VMImageInspection` | What `InspectVMImage` returns for a file not uploaded yet: the `vmimage.Info` of its first bytes, and for its name the problem `BeginUpload` would refuse it with (empty when the name is valid and free) and whether that problem is a taken name. |
 | `VMImageUser`, `VMImageUserKind` | One shared node type or scenario whose vm nodes name the image as disk or USB image: kind, id and display name. |
 | `RemovalGuard`, `RunningChecker`, `OpenPLCCompiler`, `DiskProbe`, `KVMProbe` | The collaborators a delete, a signal listing and the VM image listing need, kept behind interfaces so the package does not import their owners (the host adapter's `Probe` is the `DiskProbe`, the [diagnostics](diagnostics.md) service is the `KVMProbe`). |
 
-The exported errors (`ErrScenarioExists`, `ErrNodeTypeNotFound`, `ErrScenarioFileNotFound`, `ErrUploadOffset`, `ErrVMImageExists`, ...) are the sentinels `api` maps to Connect codes with `errors.Is`; several re-export the storage, tutorial (`ErrTemplateNotFound`, `ErrChapterNotFound`), openplc and deployment ones. `TutorialChapterImages(slug)` returns the images the catalog holds for a chapter. The per-function reference is in the doc comments of `backend/orchestration/management`.
+The exported errors (`ErrScenarioExists`, `ErrNodeTypeNotFound`, `ErrScenarioFileNotFound`, `ErrUploadOffset`, `ErrVMImageExists`, ...) are the sentinels `api` maps to Connect codes with `errors.Is`; several re-export the storage, tutorial (`ErrTemplateNotFound`, `ErrChapterNotFound`) and vmimage ones. `TutorialChapterImages(slug)` returns the images the catalog holds for a chapter. The per-function reference is in the doc comments of `backend/orchestration/management`.
 
 ## Data flows
 
@@ -213,22 +213,9 @@ A node's `id` stays as the client sent it; a node without one is written with it
 
 `ListVMImages` reads the images of `vm_dir` (name, size, modification time), then looks for their users: the shared node types, built-in and custom, whose `vm` block names an image as `disk` or `usb_image`, and the scenarios whose nodes do. A type that cannot be used is left out with a WARN line. Each scenario is loaded once per call, under its source lock, as `ControlService.List` loads it; one that does not load is left out with a WARN line. A name under `files/` is the scenario's own file and matches no library image. An empty library skips the search. The listing also carries the library's folder as `vm_dir` names it, the size and free space of its filesystem, read through the `DiskProbe` (`DiskUsage`, the same call the `disk_space` readiness check makes), `vm_image_max_bytes`, and whether the host can run vm nodes under KVM.
 
-For each image the listing says what the file is. It opens the file through an `os.Root` on `vm_dir`, reads at most its first 64 KiB (`vmimage.HeaderBytes`) and hands them to [`vmimage.Detect`](../domain/vmimage.md), which returns the format, the roles the file can fill, and a problem sentence with its fix when a role is missing. The whole image is never read.
+For each image the listing says what the file is, as [`vmimage.Read`](../domain/vmimage.md) judges it: the format, the roles the file can fill, and a problem sentence with its fix when a role is missing. At most the first 64 KiB of an image are read.
 
-```mermaid
-flowchart TD
-    A[directory entry] --> B{a link?}
-    B -- yes --> C{resolves inside vm_dir?}
-    C -- no --> U1[unreadable: link]
-    C -- yes --> D
-    B -- no --> D{regular file?}
-    D -- no --> U2[unreadable: not a regular file]
-    D -- yes --> F[open under the root, read up to 64 KiB]
-    F -- error --> U3[unreadable: cannot read]
-    F --> G[vmimage.Detect]
-```
-
-A file the backend cannot judge never fails the listing. A link that dangles or leaves `vm_dir`, a pipe or another special file, and a file this process may not open are listed with `Unreadable` set, the format `Unknown` and a sentence saying what to do; an empty file and a header cut short come back from `Detect` as `Unknown` with their own sentence. A directory is still not an image.
+A file the backend cannot judge never fails the listing. A link that dangles or leaves `vm_dir`, a pipe or another special file, and a file this process may not open are listed with `Unreadable` set, the format `Unknown` and a sentence saying what to do; an empty file and a header cut short come back from `Detect` as `Unknown` with their own sentence. A directory is not an image.
 
 The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: the judgment of the `kvm` readiness check on the KVM device, without the tun device. It runs on every listing and is not cached: it opens `/dev/kvm`, checks the API version and creates and drops an empty VM, or reads the CPU flags and the module list when the device cannot be opened.
 
@@ -236,19 +223,15 @@ The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: the
 
 `InspectVMImage(name, header)` gives a client's upload preview the backend's own verdict. `header` is the file's first bytes, at most 64 KiB (`vmimage.HeaderBytes`): more fails with `ErrInvalidContent`. They go to `vmimage.Detect`, so the verdict is the one `ListVMImages` will show once the file is stored. `name` goes through the check `BeginUpload` runs for a vm image target (`checkNew`): a name that is empty, not a bare file name, starting with `.`, over 255 bytes, holding a NUL or already an image's comes back in `NameProblem`, in the words of `BeginUpload`'s error, with `NameTaken` set for the last case, so the preview shows the verdict and the name's problem together. The only I/O is the `Lstat` of that name in the library; nothing is written and no upload session is opened. A library that cannot be looked into is an error.
 
-### The image files of a scenario's vm nodes
-
-`NodeVMImage(srcDir, name)` answers the orchestrator's check before a deploy ([orchestration](../orchestration.md), "Check before deploy"): what is the file a vm node names as `disk` or `usb_image`. A name under `files/` (`deployment.VMFilesPrefix`) is looked up under `srcDir`, the scenario's `src/` or a deploy's snapshot of it; any other name in the library. The file is opened as the listing opens it, through an `os.Root` on that folder, and only its first 64 KiB are read. A name with no file behind it is `ErrVMImageNotFound` (a library folder that does not exist holds no image). A directory, a link or a path that leaves the folder, and a file the server may not read come back `Unreadable` with the listing's sentences, never as an error.
-
 ### Node signals and the protocol library
 
-`ListNodeSignals` loads the scenario under its lock and reads one node's signals (`ListAllSignals`, those of every node from one load, each with its error) from its code at rest with `nodesignals.Of` over the scenario's `src/` (see [nodesignals](../domain/nodesignals.md)), compiling an OpenPLC Editor project through the `OpenPLCCompiler`; a node the scenario lacks is `ErrNodeNotInScenario`, code that does not say (no constants, a malformed literal, an unreadable FMU or program, a legacy list that disagrees) is `ErrNodeSignals` wrapping why. `ProtocolTypes` returns the protocol descriptors the [repository](../domain/scenario/storage.md) was built with, sorted by id.
+`ListNodeSignals` returns, for every node of a scenario or for the one it is given, the signals its code declares or the problem that keeps it from saying (see [nodesignals](../domain/nodesignals.md)). The scenario is loaded and the code read under its lock; an OpenPLC Editor project is compiled through the `OpenPLCCompiler` after the lock is released, so a save never waits for it. A node the scenario lacks is `ErrNodeNotInScenario`, and a failure of the host, such as a Docker daemon the compile cannot reach, fails the call. `ProtocolTypes` returns the protocol descriptors the [repository](../domain/scenario/storage.md) was built with, sorted by id.
 
 ## Boundaries
 
-- `config.toml`: [`[paths]`](../../../config-reference.md#paths) `scenarios_dir`, `node_types_dir`, `custom_node_types_dir` and `vm_dir`; [`[management]`](../../../config-reference.md#management) `import_max_bytes`, `max_file_bytes`, `vm_image_max_bytes`, `upload_dir`, `upload_chunk_bytes`, `upload_ttl` and `max_upload_sessions`; [`[vcs]`](../../../config-reference.md#vcs) `subtree_max_files` (the entry cap of an import).
+- `config.toml`: [`[paths]`](../../../config-reference.md#paths) `scenarios_dir`, `node_types_dir`, `custom_node_types_dir` and `vm_dir`; [`[management]`](../../../config-reference.md#management) `import_max_bytes`, `max_file_bytes`, `node_code_max_bytes`, `vm_image_max_bytes`, `upload_dir`, `upload_chunk_bytes`, `upload_ttl` and `max_upload_sessions`; [`[vcs]`](../../../config-reference.md#vcs) `subtree_max_files` (the entry cap of an import).
 - Host resources: the staged files under `upload_dir` (mode 0600) and the images under `vm_dir` (published by hard link, mode 0644 so the QEMU process in the vm container can read them). The scenario directories are reached only through `storage`.
-- Logging: the package traces its own I/O at TRACE through the context logger, logs at DEBUG an expired upload session, a removed orphan, a cross-filesystem image copy, a VM image it cannot read and a VM image link it does not follow, and at WARN a staged file it cannot remove, a snapshot a duplicate cannot remove and a node type or a scenario the VM image listing cannot use. The api handlers log each request's outcome.
+- Logging: the package traces its own I/O at TRACE through the context logger, logs at DEBUG an expired upload session, a removed orphan and a cross-filesystem image copy, and at WARN a staged file it cannot remove, a snapshot a duplicate cannot remove and a node type or a scenario the VM image listing cannot use. The api handlers log each request's outcome.
 
 ## Invariants and errors
 
@@ -257,7 +240,6 @@ The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: the
 - A duplicate appears only once complete, never overwrites a scenario, and never holds a stored secret of its source.
 - `RenderNodeType` writes nothing.
 - A VM image name is a bare file name of at most 255 bytes, not starting with `.` and with no NUL; a directory under `vm_dir` is never listed or deleted as an image.
-- The listing reads at most `vmimage.HeaderBytes` of an image, only through the `os.Root` of `vm_dir`: a link out of the library is never followed, and a special file is never opened for reading.
 - An image that cannot be read or judged is one `Unreadable` or `Unknown` entry; the other images are listed normally.
 - At most `max_upload_sessions` sessions are open; a session's staged file is removed on commit, abort or expiry.
 - A failed chunk write is rolled back so the client can retry the same offset; a failed rollback is joined to the returned error.
@@ -268,4 +250,4 @@ The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: the
 
 Tier 2 next to the sources, against a real `Library` over temporary directories with a real coordinator and repository and fake collaborators: one file per area (`management_test.go`, `duplicate_test.go` for duplicates and node-type rendering, `uploads_test.go` with an injected clock, `vmimages_test.go` (with the detection of each kind of file a library can hold, and concurrent listings), `protocoltypes_test.go`, `library_test.go`, `secrets_test.go`, `signals_test.go`, `tutorials_test.go`), and `consistency_test.go` for revisions, stale writers, exports during writes and cancelled contexts, and `watch_test.go` for node ids through a save, a rename and a duplicate, and for `WatchScenario` over real writes and a delete. `tutorials_test.go` drives the tutorial surface over a fixture catalog, and loads the repository's `tutorials/` against the real `nodes/` library, requiring at least one chapter, every image a chapter cites served by `TutorialChapterImages` and every template it embeds loadable. The wire boundary is tested in `api`.
 
-`vminspect_test.go` covers `InspectVMImage` (the verdict equals the header's detection, the name's problem is word for word `BeginUpload`'s error, the 64 KiB limit, nothing written) and `NodeVMImage` (library and `files/` names, missing files, a directory, links out of the folder and a file without permission).
+`vminspect_test.go` covers `InspectVMImage` (the verdict equals the header's detection, the name's problem is word for word `BeginUpload`'s error, the 64 KiB limit, nothing written).

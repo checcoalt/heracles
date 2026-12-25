@@ -11,6 +11,7 @@ import {
   StopIcon,
   SettingsIcon,
   TerminalIcon,
+  WarningIcon,
 } from '../../../icons';
 import { edgeCapacity, edgeSlots, visiblePins } from './geometry';
 import { interfaceFacts, mediumLabel, signalFacts } from './interfaceFacts';
@@ -304,6 +305,17 @@ export function TopologyNode({
           </span>
         )}
       </button>
+
+      {node.signalsError && (
+        <span
+          className="sc-topo-node__fault"
+          role="img"
+          aria-label={`Signals not read. ${node.signalsError}`}
+          data-tip={node.signalsError}
+        >
+          <WarningIcon className="hs-icon" aria-hidden />
+        </span>
+      )}
 
       {pins('top')}
       {pins('right')}

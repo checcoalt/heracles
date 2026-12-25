@@ -1,7 +1,6 @@
 package scenario
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"slices"
@@ -20,8 +19,6 @@ const (
 	TargetNode
 	// TargetBus is a bus, fixed in its configuration.
 	TargetBus
-	// TargetImage is a framework image, fixed by building the images.
-	TargetImage
 )
 
 // Configuration sections a problem is fixed in, by the id clients know.
@@ -34,12 +31,12 @@ const (
 	SectionSecrets    = "secrets"
 	SectionBus        = "bus"
 	SectionContainer  = "container"
+	SectionActor      = "actor"
 )
 
 // Problem codes: one stable id per deploy rule.
 const (
 	CodeSecretUnset            = "secret_unset"
-	CodePlantWithoutIO         = "plant_without_io"
 	CodeSignalUndeclared       = "signal_undeclared"
 	CodeInputAlsoProtocolFed   = "input_also_protocol_fed"
 	CodeSignalTwoWriters       = "signal_two_writers"
@@ -48,7 +45,6 @@ const (
 	CodeCanopenNodeNotOnBus    = "canopen_node_not_on_bus"
 	CodeCanopenTargetSelf      = "canopen_target_self"
 	CodeCanopenTargetNotOnBus  = "canopen_target_not_on_bus"
-	CodeImageMissing           = "image_missing"
 	CodeHostPortDuplicate      = "host_port_duplicate"
 	CodeInterfaceNameReserved  = "interface_name_reserved"
 	CodeLinkAddressMismatch    = "link_address_mismatch"
@@ -56,12 +52,23 @@ const (
 	CodeProtocolSettingInvalid = "protocol_setting_invalid"
 	CodeProtocolSettingMissing = "protocol_setting_missing"
 
-	// The host port rule, run by the orchestration, which knows the running
-	// scenarios and probes the host.
-	CodeHostPortTaken = "host_port_taken"
+	// The host rules, run where the host's configuration, the running scenarios
+	// and the host itself are known.
+	CodeHostPortTaken          = "host_port_taken"
+	CodeHardwareMissing        = "hardware_missing"
+	CodeHardwareTaken          = "hardware_taken"
+	CodeBindRefused            = "bind_refused"
+	CodeActorWithoutModelProxy = "actor_without_model_proxy"
+
+	// The rules on what a node's own compile and files need, run by
+	// domain/deployment, which compiles them.
+	CodeVMNetworkUnusable = "vm_network_unusable"
+	CodeNodeFileUnusable  = "node_file_unusable"
 
 	// The node-signal rules, run by domain/nodesignals where the code is read.
+	CodePlantWithoutIO             = "plant_without_io"
 	CodeScriptSignalsMissing       = "script_signals_missing"
+	CodeOpenPLCProgramUnusable     = "openplc_program_unusable"
 	CodeOpenPLCVariableUnsupported = "openplc_variable_unsupported"
 
 	// The vm image rules, run by the orchestration where the files are read.
@@ -98,9 +105,8 @@ var vmImageUses = map[VMImageUse]struct {
 	VMImageInitrd: {noun: "initrd", field: "vm.initrd"},
 }
 
-// ProblemTarget is what a problem is about: its kind, its name (a node, a
-// bus, an image reference; empty for the scenario) and, optionally, the
-// field within it.
+// ProblemTarget is what a problem is about: its kind, the name of that node or
+// bus and, optionally, the field within it.
 type ProblemTarget struct {
 	Kind  TargetKind
 	Name  string
@@ -108,8 +114,9 @@ type ProblemTarget struct {
 }
 
 // Problem is one reason a scenario cannot deploy: the rule's code, its
-// target, the configuration section it is fixed in (empty when none), the
-// problem in one sentence and what to do about it.
+// target, the configuration section it is fixed in, the problem in one
+// sentence (with the compiler's own lines, for a program that does not
+// compile) and what to do about it.
 type Problem struct {
 	Code    string
 	Target  ProblemTarget
@@ -123,11 +130,11 @@ func (p Problem) Error() string {
 	return p.Message + " " + p.Remedy
 }
 
-// DeployProblems runs every deploy rule on sc, its bindings against the
-// descriptors in protocols, and returns all the problems
-// found, in rule order then scenario order; none means sc may deploy, as
-// far as its descriptor goes (framework images and vm image files are
-// checked by the caller).
+// DeployProblems runs every deploy rule of the descriptor on sc, its bindings
+// against the descriptors in protocols, and returns all the problems found, in
+// rule order then scenario order. The nodes' signals are those already in sc;
+// the rules on the nodes' code, the vm image files and the host are the
+// caller's.
 func DeployProblems(sc *schema.Scenario, protocols []schema.ProtocolType) []Problem {
 	var out []Problem
 	out = append(out, secretProblems(sc)...)
@@ -142,28 +149,6 @@ func DeployProblems(sc *schema.Scenario, protocols []schema.ProtocolType) []Prob
 	return out
 }
 
-// ValidateDeployReady checks the constraints that matter only at deploy
-// (DeployProblems) and returns every problem joined, or nil.
-func ValidateDeployReady(sc *schema.Scenario, protocols []schema.ProtocolType) error {
-	problems := DeployProblems(sc, protocols)
-	errs := make([]error, len(problems))
-	for i, p := range problems {
-		errs[i] = p
-	}
-	return errors.Join(errs...)
-}
-
-// MissingImageProblem reports that the framework image ref is not on this
-// host.
-func MissingImageProblem(ref string) Problem {
-	return Problem{
-		Code:    CodeImageMissing,
-		Target:  ProblemTarget{Kind: TargetImage, Name: ref},
-		Message: fmt.Sprintf("Image %q is not built on this host.", ref),
-		Remedy:  "Build the images, then deploy again.",
-	}
-}
-
 // HostPortTakenProblem reports that node's published port binding (as
 // "addr:port/proto") is already bound on this host by holder, which names
 // who holds it (scenario "x", node "y"; or another program on the host).
@@ -174,6 +159,30 @@ func HostPortTakenProblem(node, binding, holder string) Problem {
 		Section: SectionContainer,
 		Message: fmt.Sprintf("Node %q: host port %s is already taken by %s.", node, binding, holder),
 		Remedy:  "Change the node's published port, or stop what holds it.",
+	}
+}
+
+// HardwareMissingProblem reports that this host's inventory has no port, radio
+// or device of the name node asks for.
+func HardwareMissingProblem(node, name string) Problem {
+	return Problem{
+		Code:    CodeHardwareMissing,
+		Target:  ProblemTarget{Kind: TargetNode, Name: node, Field: name},
+		Section: SectionGeneral,
+		Message: fmt.Sprintf("Node %q: this host's hardware inventory has no %q.", node, name),
+		Remedy:  "Choose hardware this host has, or add it to hardware.ports or hardware.devices in the settings and restart Heracles.",
+	}
+}
+
+// HardwareTakenProblem reports that holder (scenario "x", or node "y" of the
+// same scenario) has the port, radio or device of the host node needs.
+func HardwareTakenProblem(node, resource, holder string) Problem {
+	return Problem{
+		Code:    CodeHardwareTaken,
+		Target:  ProblemTarget{Kind: TargetNode, Name: node, Field: resource},
+		Section: SectionGeneral,
+		Message: fmt.Sprintf("Node %q: %s already holds %s.", node, holder, resource),
+		Remedy:  "Stop what holds it, or change the node.",
 	}
 }
 
@@ -215,8 +224,7 @@ func vmImageProblem(code, node, field, message, remedy string) Problem {
 }
 
 // secretProblems reports each secret this host does not hold, one problem
-// per secret, through schema.UnsetSecrets: on its node when it has one, on
-// the scenario otherwise.
+// per secret, on its node, through schema.UnsetSecrets.
 func secretProblems(sc *schema.Scenario) []Problem {
 	var out []Problem
 	for _, n := range sc.Nodes {
@@ -233,10 +241,9 @@ func secretProblems(sc *schema.Scenario) []Problem {
 	return out
 }
 
-// fieldBusProblems checks every plant has a sensor or actuator and every
-// field-bus name is a declared signal with one writer: one node publishing
-// it, and no field-bus input also written by the node's own protocol
-// bindings, since the bus overwrites that input every cycle.
+// fieldBusProblems checks every field-bus name is a declared signal with one
+// writer: one node publishing it, and no field-bus input also written by the
+// node's own protocol bindings, since the bus overwrites that input every cycle.
 func fieldBusProblems(sc *schema.Scenario) []Problem {
 	declared := make(map[string]bool, len(sc.Signals))
 	for _, s := range sc.Signals {
@@ -245,15 +252,6 @@ func fieldBusProblems(sc *schema.Scenario) []Problem {
 	var out []Problem
 	publisher := make(map[string]string)
 	for _, n := range sc.Nodes {
-		if n.Plant != nil && len(n.Plant.Sensors) == 0 && len(n.Plant.Actuators) == 0 {
-			out = append(out, Problem{
-				Code:    CodePlantWithoutIO,
-				Target:  ProblemTarget{Kind: TargetNode, Name: n.Name},
-				Section: SectionPlant,
-				Message: fmt.Sprintf("Node %q: the plant has no sensor and no actuator.", n.Name),
-				Remedy:  "Give the plant at least one sensor or actuator.",
-			})
-		}
 		fed := protocolFed(n)
 		for _, use := range fieldBusUses(n) {
 			for _, id := range use.ids {
@@ -407,12 +405,7 @@ func hostPortProblems(nodes []schema.Node) []Problem {
 	first := make(map[key]string)
 	var out []Problem
 	for _, n := range nodes {
-		for _, rule := range n.PublishedPorts {
-			p, err := schema.ParsePublishedPort(rule)
-			if err != nil {
-				// Refused when the scenario was loaded
-				continue
-			}
+		for _, p := range n.PublishedPorts {
 			k := key{p.HostPort, p.Proto}
 			other, seen := first[k]
 			if !seen {

@@ -70,9 +70,9 @@ func TestLendARealPortReal(t *testing.T) {
 	// Plan and lend the port; the cleanup hands it back before the namespaces go
 	nodes := []schema.Node{wiredNode("dev", "lab-port", schema.HardwareModePassthrough)}
 	links := []schema.Link{{A: schema.Endpoint{Node: "dev", Iface: "eth1"}, B: schema.Endpoint{Node: "peer", Iface: "eth1"}}}
-	plan, err := BuildPlan(nodes, links, map[string]string{"lab-port": port})
-	if err != nil {
-		t.Fatalf("BuildPlan: %v", err)
+	plan, problems := BuildPlan(nodes, links, map[string]string{"lab-port": port})
+	if problems != nil {
+		t.Fatalf("BuildPlan problems = %+v, want none", problems)
 	}
 	m := NewManager(client, host.New(), nil, plan, "")
 	t.Cleanup(func() {

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -55,7 +56,7 @@ func (s BuildSpec) Validate() error {
 
 // dockerfile is the Dockerfile the daemon builds, relative to the context.
 func (s BuildSpec) dockerfile() string {
-	if s.ContextDir != "" && s.DockerfilePath != "" {
+	if s.DockerfilePath != "" {
 		return s.DockerfilePath
 	}
 	return "Dockerfile"
@@ -105,11 +106,15 @@ func writeContextFile(dir, rel, content string) error {
 }
 
 // tarDir packs a build-context directory into an in-memory tar archive,
-// skipping what its .dockerignore excludes and every non-regular file.
-func tarDir(dir string) (*bytes.Buffer, error) {
+// skipping what its .dockerignore excludes and every non-regular file. The
+// ignore file and dockerfile, the Dockerfile's path in dir, are always sent.
+func tarDir(dir, dockerfile string) (*bytes.Buffer, error) {
 	patterns, err := loadIgnore(dir)
 	if err != nil {
 		return nil, err
+	}
+	for _, sent := range []string{ignoreFile, dockerfile} {
+		patterns = append(patterns, ignorePattern{keep: true, segments: strings.Split(path.Clean(sent), "/")})
 	}
 	buf := &bytes.Buffer{}
 	tw := tar.NewWriter(buf)
@@ -123,13 +128,11 @@ func tarDir(dir string) (*bytes.Buffer, error) {
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
-		if isIgnored(rel, patterns) {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
+		ignored := isIgnored(rel, patterns)
+		if d.IsDir() && ignored && !keepsUnder(rel, patterns) {
+			return filepath.SkipDir
 		}
-		if !d.Type().IsRegular() {
+		if ignored || !d.Type().IsRegular() {
 			return nil
 		}
 		return writeTarFile(tw, p, rel, d)
@@ -214,9 +217,17 @@ func buildLines(chunk string) []string {
 	return lines
 }
 
-// loadIgnore reads the context's .dockerignore into a list of patterns,
-// or nil when the file is absent. Blank lines and comments are skipped.
-func loadIgnore(dir string) ([]string, error) {
+// ignorePattern is one line of a .dockerignore: the segments of its path, and
+// whether it lets back in ("!") what an earlier line excludes.
+type ignorePattern struct {
+	keep     bool
+	segments []string
+}
+
+// loadIgnore reads the context's .dockerignore, or nil when the file is absent,
+// by Docker's own rules: blank lines and lines starting with "#" are skipped,
+// and every path is anchored at the context root.
+func loadIgnore(dir string) ([]ignorePattern, error) {
 	// #nosec G304 -- dir is a backend-controlled build-context path, not user input.
 	data, err := os.ReadFile(filepath.Join(dir, ignoreFile))
 	if err != nil {
@@ -225,46 +236,56 @@ func loadIgnore(dir string) ([]string, error) {
 		}
 		return nil, fmt.Errorf("read %s in %q: %w", ignoreFile, dir, err)
 	}
-
-	var patterns []string
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
+	var patterns []ignorePattern
+	for line := range strings.SplitSeq(string(data), "\n") {
+		text := strings.TrimSpace(line)
+		if text == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if _, err := path.Match(strings.TrimSuffix(line, "/"), ""); err != nil {
+		text, keep := strings.CutPrefix(text, "!")
+		text = strings.TrimPrefix(path.Clean(strings.TrimSpace(text)), "/")
+		if _, err := path.Match(text, ""); err != nil {
 			return nil, fmt.Errorf("%s in %q: invalid pattern %q: %w", ignoreFile, dir, line, err)
 		}
-		patterns = append(patterns, line)
+		patterns = append(patterns, ignorePattern{keep: keep, segments: strings.Split(text, "/")})
 	}
 	return patterns, nil
 }
 
-// isIgnored reports whether a context-relative path is excluded by any
-// pattern. A pattern with a slash is anchored to the context root; a bare one
-// matches a path segment at any depth (unlike Docker, which anchors it too).
-// Negation ("!") is not supported.
-func isIgnored(rel string, patterns []string) bool {
-	for _, p := range patterns {
-		if strings.Contains(p, "/") {
-			p = strings.Trim(p, "/")
-
-			if ok, _ := path.Match(p, rel); ok {
-				return true
-			}
-
-			// A directory pattern excludes everything inside it
-			if strings.HasPrefix(rel, p+"/") {
-				return true
-			}
-			continue
-		}
-
-		for _, seg := range strings.Split(rel, "/") {
-			if ok, _ := path.Match(p, seg); ok {
-				return true
-			}
+// isIgnored reports whether a context-relative path is excluded: the last
+// pattern that matches it, or a directory it is in, decides.
+func isIgnored(rel string, patterns []ignorePattern) bool {
+	name := strings.Split(rel, "/")
+	for _, p := range slices.Backward(patterns) {
+		if matchSegments(p.segments, name) {
+			return !p.keep
 		}
 	}
 	return false
+}
+
+// keepsUnder reports whether a pattern lets back in something under the
+// excluded directory rel, so that it must still be walked. Like Docker, it
+// looks for the directory's own path at the start of the pattern.
+func keepsUnder(rel string, patterns []ignorePattern) bool {
+	return slices.ContainsFunc(patterns, func(p ignorePattern) bool {
+		return p.keep && strings.HasPrefix(strings.Join(p.segments, "/")+"/", rel+"/")
+	})
+}
+
+// matchSegments reports whether pattern matches the path name or a directory it
+// is in. "**" stands for any number of segments; every other segment follows
+// path.Match.
+func matchSegments(pattern, name []string) bool {
+	switch {
+	case len(pattern) == 0:
+		return true
+	case len(name) == 0:
+		return false
+	case pattern[0] == "**":
+		return matchSegments(pattern[1:], name) || matchSegments(pattern, name[1:])
+	}
+	// Validated by loadIgnore
+	ok, _ := path.Match(pattern[0], name[0])
+	return ok && matchSegments(pattern[1:], name[1:])
 }

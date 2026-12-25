@@ -1,12 +1,10 @@
 import { create } from '@bufbuild/protobuf';
 import { NodeSchema, Runtime } from '../../../api/generated/heracles/v1/topology_pb';
 import { describe, expect, it } from 'vitest';
-import { signalWires } from '../canvas/editorData';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { renameNode } from '../canvas/rename';
 import { checkNode, summaryRows, tabOfKey, tabsFor } from './nodeConfig';
 import { configFromWire } from '../../../api/nodeConfig';
-import { PLANT } from '../topology/sampleTopology';
 import { busTaps } from '../topology/wiring';
 
 const plc = SAMPLE_MODEL.nodes.find((n) => n.node.type === 'OpenPLC')?.node;
@@ -122,16 +120,10 @@ describe('nodeConfig', () => {
 });
 
 describe('renameNode', () => {
-  it('renames a node in its links, the signals of its peers and the bus taps', () => {
+  it('renames a node in its links and the bus taps', () => {
     const after = renameNode(SAMPLE_MODEL, 'plc-1', 'plc-9');
     expect(after.nodes.some((n) => n.node.name === 'plc-9')).toBe(true);
     expect(after.links.some((l) => l.a.node === 'plc-1' || l.b.node === 'plc-1')).toBe(false);
     expect(busTaps(after.nodes, 'can-a').map((t) => t.node)).toEqual(['plc-9', 'ecu-1']);
-    const withPlant = { ...SAMPLE_MODEL, nodes: [...SAMPLE_MODEL.nodes, { node: PLANT, x: 0, y: 0 }] };
-    expect(signalWires(renameNode(withPlant, 'plc-1', 'plc-9'))).toContainEqual({
-      from: 'plant-1',
-      to: 'plc-9',
-      count: 3,
-    });
   });
 });

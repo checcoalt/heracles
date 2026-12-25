@@ -12,9 +12,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
-	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/vmimage"
 	"heracles/backend/logging"
 	"heracles/backend/schema"
@@ -23,8 +21,8 @@ import (
 var (
 	// ErrVMImageExists is returned when a VM image of that name already exists.
 	ErrVMImageExists = errors.New("vm image already exists")
-	// ErrVMImageNotFound is returned when a named VM image does not exist.
-	ErrVMImageNotFound = errors.New("vm image not found")
+	// ErrVMImageNotFound re-exports vmimage.ErrNotFound: no image has the name.
+	ErrVMImageNotFound = vmimage.ErrNotFound
 )
 
 // VMImage is one disk image of the shared vm/ library (paths.vm_dir), which a
@@ -32,19 +30,12 @@ var (
 type VMImage struct {
 	// Name is the image's file name under VMDir, e.g. "debian12.qcow2".
 	Name string
-	// SizeBytes is the file's size on disk.
-	SizeBytes int64
-	// ModifiedAt is when the file was last modified.
-	ModifiedAt time.Time
 	// UsedBy lists what names the image as a vm disk or usb image: the
 	// shared node types first, then the scenarios, each sorted by id.
 	UsedBy []VMImageUser
-	// Info is what the file's first bytes say: its format, the roles it can
-	// fill and, when one is missing, why and what fixes it.
-	vmimage.Info
-	// Unreadable is set when the file could not be read at all (permissions,
-	// a link that leaves the library, not a regular file); Problem says why.
-	Unreadable bool
+	// File is what the file is: its size, its format, the roles it can fill and,
+	// when one is missing, why and what fixes it.
+	vmimage.File
 }
 
 // VMImageUserKind is the kind of object that uses a disk image.
@@ -113,13 +104,6 @@ type vmLibrary struct {
 	dir      string
 	maxBytes int64
 }
-
-// The problems of an image whose content could not be read.
-const (
-	problemLink       = "It is a link that leads nowhere or out of the library folder: replace it with the image itself."
-	problemNotRegular = "It is not a regular file: replace it with the image itself."
-	problemUnreadable = "Heracles cannot read this file: give the user that runs the server read permission on it."
-)
 
 // ListVMImages returns every disk image in the shared vm/ library with what
 // it is, what it can be used as and the node types and scenarios that use
@@ -262,22 +246,6 @@ func (o *Library) InspectVMImage(ctx context.Context, name string, header []byte
 	return out, nil
 }
 
-// NodeVMImage returns what the file a vm node names as its disk or USB
-// image is, read as a listing reads it: name is looked up under srcDir (a
-// scenario's src/) when it starts with files/, in the shared library
-// otherwise, where its detection is kept between calls. A name with no
-// file behind it is ErrVMImageNotFound; a file that cannot be read comes
-// back Unreadable with the reason, never as an error.
-func (o *Library) NodeVMImage(ctx context.Context, srcDir, name string) (VMImage, error) {
-	if err := ctx.Err(); err != nil {
-		return VMImage{}, err
-	}
-	if strings.HasPrefix(name, deployment.VMFilesPrefix) {
-		return vmLibrary{dir: srcDir}.one(ctx, name)
-	}
-	return o.vmImages().one(ctx, name)
-}
-
 // DeleteVMImage removes a disk image from the shared vm/ library; a node
 // still naming it is refused its next deploy with a missing-image problem.
 func (o *Library) DeleteVMImage(ctx context.Context, name string) error {
@@ -301,118 +269,23 @@ func (l vmLibrary) list(ctx context.Context) ([]VMImage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read vm image library %q: %w", l.dir, err)
 	}
-	// The root confines every open to the library, links included
-	root, err := os.OpenRoot(l.dir)
-	if err != nil {
-		return nil, fmt.Errorf("open vm image library %q: %w", l.dir, err)
-	}
-	defer func() { _ = root.Close() }()
 	images := make([]VMImage, 0, len(entries))
 	for _, e := range entries {
 		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		info, err := e.Info()
+		file, err := vmimage.Read(ctx, l.dir, e.Name())
 		// An image deleted since ReadDir is simply not listed.
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, ErrVMImageNotFound) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("stat vm image %q: %w", e.Name(), err)
+			return nil, err
 		}
-		img := VMImage{Name: e.Name(), SizeBytes: info.Size(), ModifiedAt: info.ModTime()}
-		img.Info, img.Unreadable = l.inspect(ctx, root, e.Name(), info)
-		images = append(images, img)
+		images = append(images, VMImage{Name: e.Name(), File: file})
 	}
 	slices.SortFunc(images, func(a, b VMImage) int { return strings.Compare(a.Name, b.Name) })
 	return images, nil
-}
-
-// inspect returns what the header of the image at name under root says it is;
-// info is the file's own state, a link's when it is one. The second result is
-// true when the file could not be read.
-func (l vmLibrary) inspect(ctx context.Context, root *os.Root, name string, info fs.FileInfo) (vmimage.Info, bool) {
-	// A link is judged by the file it leads to, which must stay in the library
-	if info.Mode()&fs.ModeSymlink != 0 {
-		target, err := root.Stat(name)
-		if err != nil {
-			logging.FromContext(ctx, nil).Debug("vm image link not followed", "name", name, "error", err)
-			return unreadableImage(problemLink), true
-		}
-		info = target
-	}
-	if !info.Mode().IsRegular() {
-		return unreadableImage(problemNotRegular), true
-	}
-	logging.Trace(ctx, nil, "read vm image header", "dir", l.dir, "name", name)
-	header, err := readImageHeader(root, name)
-	if err != nil {
-		logging.FromContext(ctx, nil).Debug("vm image not readable", "name", name, "error", err)
-		return unreadableImage(problemUnreadable), true
-	}
-	return vmimage.Detect(header), false
-}
-
-// one returns what the image at name under the library is, as a listing
-// would say it: ErrVMImageNotFound when nothing has the name, an unreadable
-// image when the file cannot be read or name leads out of the library.
-func (l vmLibrary) one(ctx context.Context, name string) (VMImage, error) {
-	logging.Trace(ctx, nil, "inspect vm image", "dir", l.dir, "name", name)
-	root, err := os.OpenRoot(l.dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return VMImage{}, fmt.Errorf("vm image %q: %w", name, ErrVMImageNotFound)
-	}
-	if err != nil {
-		return VMImage{}, fmt.Errorf("open vm image folder %q: %w", l.dir, err)
-	}
-	defer func() { _ = root.Close() }()
-	img := VMImage{Name: name}
-	info, err := root.Lstat(name)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return VMImage{}, fmt.Errorf("vm image %q: %w", name, ErrVMImageNotFound)
-	case err != nil:
-		// Besides a permission, the root refuses a name that leaves it through a link
-		logging.FromContext(ctx, nil).Debug("vm image not reachable", "name", name, "error", err)
-		problem := problemLink
-		if errors.Is(err, fs.ErrPermission) {
-			problem = problemUnreadable
-		}
-		img.Info, img.Unreadable = unreadableImage(problem), true
-		return img, nil
-	}
-	img.SizeBytes, img.ModifiedAt = info.Size(), info.ModTime()
-	img.Info, img.Unreadable = l.inspect(ctx, root, name, info)
-	return img, nil
-}
-
-// unreadableImage is the detection of a file nobody could read.
-func unreadableImage(problem string) vmimage.Info {
-	return vmimage.Info{Format: vmimage.FormatUnknown, FormatText: "Unreadable", Problem: problem}
-}
-
-// readImageHeader returns the first vmimage.HeaderBytes of image name under
-// root, fewer when the file is shorter. It never blocks on a file swapped
-// for a pipe since the listing.
-func readImageHeader(root *os.Root, name string) ([]byte, error) {
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%q is not a regular file", name)
-	}
-	header := make([]byte, vmimage.HeaderBytes)
-	n, err := io.ReadFull(f, header)
-	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return nil, err
-	}
-	return header[:n], nil
 }
 
 // invalidVMImageName is why a name cannot be an image's.

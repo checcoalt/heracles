@@ -187,14 +187,17 @@ nodes:
     model_providers:
       - {name: local, base_url: "http://localhost:11434/v1", model: qwen3}
 `)
-	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
+	cfg := testOrchConfig(root)
+	cfg.Observer.ModelProxy.Enabled = true
+	cfg.Observer.ModelProxy.Listen = "0.0.0.0:8090"
+	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	progress, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), false)
 	if err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
-	// The deploy fails with the model proxy off: its stream ends, its run stays
 	for range progress.Events {
 	}
+	defer func() { _ = destroy(context.Background(), o) }()
 	runs, err := o.ListObservedRuns(context.Background(), "demo", "")
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("ListObservedRuns() = %+v, %v; want the actor's run", runs, err)

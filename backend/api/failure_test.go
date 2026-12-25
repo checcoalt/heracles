@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"heracles/backend/orchestration"
-	"heracles/backend/orchestration/session"
 
 	"connectrpc.com/connect"
 )
@@ -79,12 +78,10 @@ func TestHandlersMapAnInvalidSourceToFailedPrecondition(t *testing.T) {
 	}
 }
 
-// TestControlRefusalsAreFailedPrecondition checks a scenario that cannot be
-// deployed or a busy wifi medium is the caller's precondition, not a fault.
-func TestControlRefusalsAreFailedPrecondition(t *testing.T) {
-	for _, sentinel := range []error{orchestration.ErrNotDeployable, session.ErrHostBusy} {
-		if got := mapControlError(fmt.Errorf("deploy: %w", sentinel)).Code(); got != connect.CodeFailedPrecondition {
-			t.Errorf("%v = %v, want FailedPrecondition", sentinel, got)
-		}
+// TestNotDeployableIsFailedPrecondition checks a scenario that cannot be
+// deployed is the caller's precondition, not a fault.
+func TestNotDeployableIsFailedPrecondition(t *testing.T) {
+	if got := mapControlError(fmt.Errorf("deploy: %w", orchestration.ErrNotDeployable)).Code(); got != connect.CodeFailedPrecondition {
+		t.Errorf("ErrNotDeployable = %v, want FailedPrecondition", got)
 	}
 }

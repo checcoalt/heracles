@@ -10,7 +10,6 @@ import (
 	"sync"
 
 	"heracles/backend/config"
-	"heracles/backend/domain/nodesignals"
 	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/domain/tutorial"
@@ -35,8 +34,6 @@ var (
 	ErrNodeTypeExists = storage.ErrTypeExists
 	// ErrNodeNotInScenario is returned when a scenario has no node of that name.
 	ErrNodeNotInScenario = errors.New("no such node in the scenario")
-	// ErrNodeSignals wraps why a node's signals cannot be read from its code.
-	ErrNodeSignals = errors.New("the node's signals cannot be read from its code")
 	// ErrNodeTypeNotFound is returned when a node type is not found.
 	ErrNodeTypeNotFound = errors.New("node type not found")
 	// ErrNodeTypeStale re-exports storage.ErrTypeStale: an expected revision
@@ -82,10 +79,11 @@ type RunningChecker interface {
 	IsRunning(id string) bool
 }
 
-// OpenPLCCompiler compiles an OpenPLC Editor project archive into the
-// program archive the OpenPLC runtime runs (deployment.OpenPLCCompiler).
+// OpenPLCCompiler returns the program the OpenPLC runtime runs out of an
+// openplc node's archive, compiling an Editor project
+// (deployment.OpenPLCCompiler).
 type OpenPLCCompiler interface {
-	CompileOpenPLCProject(ctx context.Context, project []byte) ([]byte, error)
+	OpenPLCProgram(ctx context.Context, archive []byte) ([]byte, error)
 }
 
 // DiskProbe reads a filesystem's free space (the host adapter's Probe).
@@ -134,9 +132,7 @@ type Management interface {
 	GetScenarioFile(ctx context.Context, scenarioID, srcPath string) (string, string, error)
 	PutScenarioFile(ctx context.Context, scenarioID, expectedRevision, srcPath, content string) (string, error)
 	DownloadScenarioFile(ctx context.Context, scenarioID, filesPath string) (io.ReadCloser, string, error)
-	ListNodeSignals(ctx context.Context, scenarioID, node string) ([]nodesignals.Signal, error)
-	// ListAllSignals returns the signals of every node that declares some.
-	ListAllSignals(ctx context.Context, scenarioID string) ([]NodeSignals, error)
+	ListNodeSignals(ctx context.Context, scenarioID, node string) ([]NodeSignals, error)
 	ListScenarioFiles(ctx context.Context, scenarioID string) ([]storage.FileEntry, string, error)
 	UploadScenarioFile(ctx context.Context, scenarioID, expectedRevision, filesPath string, src io.Reader) (string, error)
 	DeleteScenarioFile(ctx context.Context, scenarioID, expectedRevision, filesPath string) (string, error)

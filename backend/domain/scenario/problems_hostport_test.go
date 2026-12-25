@@ -8,15 +8,25 @@ import (
 	"heracles/backend/schema"
 )
 
+// published parses published port rules or fails the test.
+func published(t *testing.T, rules ...string) []schema.PublishedPort {
+	t.Helper()
+	ports, err := schema.ParsePublishedPorts(rules)
+	if err != nil {
+		t.Fatalf("ParsePublishedPorts(%q): %v", rules, err)
+	}
+	return ports
+}
+
 // TestHostPortDuplicate reports a host port and protocol published twice,
 // by two nodes or by one, on the later rule; tcp is the default protocol
 // and another protocol or port is no duplicate.
 func TestHostPortDuplicate(t *testing.T) {
 	sc := &schema.Scenario{Topology: schema.Topology{
 		Nodes: []schema.Node{
-			{Name: "influx-a", PublishedPorts: []string{"8086:8086/tcp", "53:53/udp"}},
-			{Name: "influx-b", PublishedPorts: []string{"8086:9000", "53:53/tcp", "8087:8086"}},
-			{Name: "grafana", PublishedPorts: []string{"3000:3000", "3000:3001/tcp"}},
+			{Name: "influx-a", PublishedPorts: published(t, "8086:8086/tcp", "53:53/udp")},
+			{Name: "influx-b", PublishedPorts: published(t, "8086:9000", "53:53/tcp", "8087:8086")},
+			{Name: "grafana", PublishedPorts: published(t, "3000:3000", "3000:3001/tcp")},
 		},
 	}}
 	got := hostPortProblems(sc.Nodes)

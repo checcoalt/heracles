@@ -227,7 +227,7 @@ nodes:
 }
 
 // TestParsePlantWithNoSignalsYet checks a plant with no sensor or actuator
-// parses; only ValidateDeployReady rejects it.
+// parses.
 func TestParsePlantWithNoSignalsYet(t *testing.T) {
 	const y = `
 id: s
@@ -245,34 +245,17 @@ nodes:
 	}
 }
 
-// TestValidateDeployReady checks the deploy-only constraints on parsed scenarios.
-func TestValidateDeployReady(t *testing.T) {
+// TestDeployProblems checks the deploy-only constraints on parsed scenarios.
+func TestDeployProblems(t *testing.T) {
 	t.Run("rejects a secret this host does not hold", func(t *testing.T) {
 		y := "id: s\nnodes:\n  - {name: n, image: img, env: [\"MODE=x\", \"TOKEN=" + schema.RedactedSecret + "\"]}\n"
 		sc, err := Parse([]byte(y))
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		err = ValidateDeployReady(sc, nil)
+		err = refusal(DeployProblems(sc, nil))
 		if err == nil || !strings.Contains(err.Error(), `Node "n": secret Env[TOKEN#0]`) {
-			t.Fatalf("ValidateDeployReady = %v, want an unset-secret error naming the node and the env entry", err)
-		}
-	})
-
-	t.Run("rejects a plant with no sensor and no actuator", func(t *testing.T) {
-		const y = `
-id: s
-nodes:
-  - name: tank
-    runtime: plant
-    plant: {script: x.py, step: 10ms}
-`
-		sc, err := Parse([]byte(y))
-		if err != nil {
-			t.Fatalf("Parse: %v", err)
-		}
-		if err := ValidateDeployReady(sc, nil); err == nil {
-			t.Fatal("expected an error, got nil")
+			t.Fatalf("DeployProblems = %v, want an unset-secret error naming the node and the env entry", err)
 		}
 	})
 
@@ -289,8 +272,8 @@ nodes:
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		if err := ValidateDeployReady(sc, nil); err != nil {
-			t.Fatalf("ValidateDeployReady: %v", err)
+		if err := refusal(DeployProblems(sc, nil)); err != nil {
+			t.Fatalf("DeployProblems: %v", err)
 		}
 	})
 
@@ -312,9 +295,9 @@ nodes:
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			err = ValidateDeployReady(sc, nil)
+			err = refusal(DeployProblems(sc, nil))
 			if err == nil || !strings.Contains(err.Error(), "not a declared signal") {
-				t.Fatalf("ValidateDeployReady = %v, want an undeclared-signal error", err)
+				t.Fatalf("DeployProblems = %v, want an undeclared-signal error", err)
 			}
 		})
 	}
@@ -331,8 +314,8 @@ nodes:
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		if err := ValidateDeployReady(sc, nil); err != nil {
-			t.Fatalf("ValidateDeployReady: %v", err)
+		if err := refusal(DeployProblems(sc, nil)); err != nil {
+			t.Fatalf("DeployProblems: %v", err)
 		}
 	})
 
@@ -348,7 +331,7 @@ buses:
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		if err := ValidateDeployReady(sc, nil); err == nil {
+		if err := refusal(DeployProblems(sc, nil)); err == nil {
 			t.Fatal("expected an error for a one-member bus, got nil")
 		}
 	})
@@ -365,8 +348,8 @@ nodes:
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		if err := ValidateDeployReady(sc, nil); err != nil {
-			t.Fatalf("ValidateDeployReady: %v", err)
+		if err := refusal(DeployProblems(sc, nil)); err != nil {
+			t.Fatalf("DeployProblems: %v", err)
 		}
 	})
 }

@@ -167,14 +167,16 @@ service ManagementService {
   // GetScenarioFile; content past the server's configured size cap is
   // rejected.
   rpc PutScenarioFile(PutScenarioFileRequest) returns (PutScenarioFileResponse);
-  // ListNodeSignals returns the signals a node declares in its code, read
-  // from the scenario's sources at rest: a script's SENSORS and ACTUATORS or
-  // INPUTS and OUTPUTS constants, an FMU's input and output variables, an
-  // OpenPLC program's supported located variables (or a legacy io map). A
-  // node the scenario lacks is NOT_FOUND; code that does not say (no
-  // constants, a malformed literal, an unreadable FMU or program, a legacy
-  // list that disagrees with the code) is FAILED_PRECONDITION. Without a
-  // node it reads every node at once, and such code is that node's error.
+  // ListNodeSignals returns the signals the nodes of a scenario, or one of
+  // them, declare in their code, read from the scenario's sources at rest: a
+  // script's SENSORS and ACTUATORS or INPUTS and OUTPUTS constants, an FMU's
+  // input and output variables, an OpenPLC program's supported located
+  // variables (or the node's authored io map). Code that does not say (a
+  // missing file, no constants, a malformed literal, an unreadable FMU, an
+  // OpenPLC project that does not compile) is that node's error. An OpenPLC
+  // Editor project is compiled, unless its result is remembered, which may
+  // build the openplc-runner image first. A node the scenario lacks is
+  // NOT_FOUND; a Docker daemon the compile cannot reach is UNAVAILABLE.
   rpc ListNodeSignals(ListNodeSignalsRequest) returns (ListNodeSignalsResponse);
   // DownloadScenarioFile streams one file's raw bytes from a scenario's
   // src/files/ (path relative to it), in fixed chunks like Export.
@@ -1003,20 +1005,18 @@ message ListNodeSignalsRequest {
   string node = 2;
 }
 
-// ListNodeSignalsResponse lists the node's signals: for a plant its sensors
-// then its actuators, for a controller its outputs then its inputs, for an
-// openplc node its variables in declaration order.
+// ListNodeSignalsResponse lists the signals of the nodes the request asks for.
 message ListNodeSignalsResponse {
-  // signals are those of the node the request names.
-  repeated NodeSignal signals = 1;
-  // nodes answers a request that names none: the nodes that declare signals,
-  // or whose code does not say, in the scenario's order.
-  repeated NodeSignals nodes = 2;
+  // nodes has one entry per node asked for, in the scenario's order.
+  repeated NodeSignals nodes = 1;
 }
 
 // NodeSignals is the signals of one node of a scenario.
 message NodeSignals {
   string node = 1;
+  // signals are, for a plant, its sensors then its actuators, for a controller
+  // its outputs then its inputs, and for an openplc node its variables in
+  // declaration order; empty for a node that declares none.
   repeated NodeSignal signals = 2;
   // error is why the node's code does not say its signals; empty when it does.
   string error = 3;

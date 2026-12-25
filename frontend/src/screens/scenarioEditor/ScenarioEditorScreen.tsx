@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
 import { Banner, Button, useToast } from '../../components';
 import { DuplicateDialog, EditDetailsDialog, ExportDialog } from '../../features/scenarios/dialogs';
@@ -13,7 +13,9 @@ import type { ShellConnector } from './terminal/types';
 import type { Autosave } from './useAutosave';
 import { useScenarioSync } from './useScenarioSync';
 import { useCanvas, type CanvasModel } from './canvas/useCanvas';
-import type { OpenScenario } from '../../api/topology';
+import { withSignals, type OpenScenario } from '../../api/topology';
+import { oneAtATime } from '../../api/oneAtATime';
+import { SignalsNotice } from './SignalsNotice';
 import type { NodeType } from '../../api/generated/heracles/v1/topology_pb';
 import { errorMessage } from '../../format/errorMessage';
 import type { LibraryType } from './types';
@@ -91,6 +93,13 @@ export function ScenarioEditorScreen({
     }
   };
   const engine = useCanvas(opened.model, scenario.id);
+  // The signals are drawn over the canvas's own model, so when they arrive the user's edits, their
+  // undo steps and the saves are left as they are.
+  const signals = useResource(useMemo(() => oneAtATime(opened.signals), [opened.signals]));
+  const shown = useMemo(
+    () => (signals.data ? withSignals(engine.model, signals.data) : engine.model),
+    [engine.model, signals.data],
+  );
   const filesApi = useMemo(
     () => scenarioFilesApi(scenario.id, opened.revisions),
     [scenario.id, opened.revisions],
@@ -112,11 +121,19 @@ export function ScenarioEditorScreen({
     vcs.refresh();
   });
   const canvasSaved = autosave.save === 'saved';
-  // The Git letters follow what this tab saves: the canvas, or a file.
+  // The Git letters and the signals follow what this tab saves: the canvas, or a file.
   const { refresh: refreshVcs } = vcs;
+  const { reload: rereadSignals } = signals;
+  const { files: listed, loading: listing } = scenarioFiles.panel;
+  // Until a save, the signals read at the opening are those of what is on screen.
+  const savedSinceOpening = useRef(false);
   useEffect(() => {
-    if (canvasSaved) refreshVcs();
-  }, [canvasSaved, scenarioFiles.panel.files, refreshVcs]);
+    if (!canvasSaved) savedSinceOpening.current = true;
+    if (!canvasSaved || listing) return;
+    refreshVcs();
+    if (savedSinceOpening.current) rereadSignals();
+    savedSinceOpening.current = true;
+  }, [canvasSaved, listed, listing, refreshVcs, rereadSignals]);
   // The file whose change is open, from its Git letter in the Files panel.
   const [changeOf, setChangeOf] = useState<string>();
   const readChange = useCallback(() => vcsCalls.diffFile(`files/${changeOf ?? ''}`), [vcsCalls, changeOf]);
@@ -180,6 +197,7 @@ export function ScenarioEditorScreen({
         save={autosave.save}
         online={autosave.problem?.kind !== 'offline'}
         notice={<SaveNotice autosave={autosave} />}
+        cornerNotice={<SignalsNotice signals={signals} />}
         {...(vcs.branch ? { branch: vcs.branch } : {})}
         run={run}
         actions={{ ...editorRun.actions, onRetryConnection: autosave.retry }}
@@ -200,7 +218,7 @@ export function ScenarioEditorScreen({
         connectShell={connectShell}
         onStopNode={ops.onStopNode}
         onStartNode={ops.onStartNode}
-        engine={engine}
+        engine={{ ...engine, model: shown }}
         snapshots={ops.snapshots}
         onDownloadLogs={ops.onDownloadLogs}
         files={scenarioFiles.paths}

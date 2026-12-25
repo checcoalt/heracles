@@ -63,6 +63,9 @@ const (
 // VMImageInfo aliases vmimage.Info: what a vm image's first bytes say.
 type VMImageInfo = vmimage.Info
 
+// VMImageFile aliases vmimage.File: a vm image as it is on disk.
+type VMImageFile = vmimage.File
+
 // VMImageFormat aliases vmimage.Format.
 type VMImageFormat = vmimage.Format
 

@@ -11,6 +11,7 @@ import (
 
 	"heracles/backend/adapters/dot11"
 	"heracles/backend/adapters/netlink"
+	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
 )
 
@@ -285,9 +286,9 @@ func TestBuildPlan(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, err := BuildPlan(tc.nodes, tc.links, inventory)
-			if err != nil {
-				t.Fatalf("BuildPlan: %v", err)
+			plan, problems := BuildPlan(tc.nodes, tc.links, inventory)
+			if problems != nil {
+				t.Fatalf("BuildPlan problems = %+v, want none", problems)
 			}
 			if !reflect.DeepEqual(plan.Attachments, tc.want) {
 				t.Fatalf("Attachments = %+v, want %+v", plan.Attachments, tc.want)
@@ -296,57 +297,50 @@ func TestBuildPlan(t *testing.T) {
 	}
 }
 
-// TestBuildPlanRefuses checks the plans BuildPlan rejects, each with an
-// error naming the reason and no partial plan.
-func TestBuildPlanRefuses(t *testing.T) {
+// TestBuildPlanProblems checks each resource a node cannot have is a problem on
+// that node, all of them at once, while the plan holds the others.
+func TestBuildPlanProblems(t *testing.T) {
 	inventory := map[string]string{"uplink-a": "enp3s0", "uplink-b": "enp3s0"}
+	const macvlan, passthrough = schema.HardwareModeMacvlan, schema.HardwareModePassthrough
 	cases := []struct {
-		name    string
-		nodes   []schema.Node
-		wantErr string
+		name  string
+		nodes []schema.Node
+		want  []scenario.Problem
+		held  int
 	}{
 		{
-			name:    "logical port absent from the inventory",
-			nodes:   []schema.Node{wiredNode("plc-real", "uplink-z", schema.HardwareModeMacvlan)},
-			wantErr: "no host port named",
+			name:  "absent from the inventory",
+			nodes: []schema.Node{wiredNode("plc", "uplink-z", macvlan), apNode("ap", "lab-radio"), wiredNode("ok", "uplink-a", macvlan)},
+			want:  []scenario.Problem{scenario.HardwareMissingProblem("plc", "uplink-z"), scenario.HardwareMissingProblem("ap", "lab-radio")},
+			held:  1,
 		},
 		{
-			name: "unknown hardware kind",
-			nodes: []schema.Node{{
-				Name: "mystery", Runtime: schema.RuntimeHardware,
-				Hardware: &schema.HardwareSpec{Kind: schema.HardwareKind("infiniband"), Port: "uplink-a"},
-			}},
-			wantErr: "unknown hardware kind",
+			name:  "passthrough then macvlan on one port",
+			nodes: []schema.Node{wiredNode("one", "uplink-a", passthrough), wiredNode("two", "uplink-b", macvlan)},
+			want:  []scenario.Problem{scenario.HardwareTakenProblem("two", "port enp3s0", `node "one"`)},
+			held:  1,
 		},
 		{
-			name:    "passthrough then macvlan on one port",
-			nodes:   []schema.Node{wiredNode("one", "uplink-a", schema.HardwareModePassthrough), wiredNode("two", "uplink-b", schema.HardwareModeMacvlan)},
-			wantErr: "already claimed",
+			name:  "macvlan then passthrough on one port",
+			nodes: []schema.Node{wiredNode("one", "uplink-a", macvlan), wiredNode("two", "uplink-b", passthrough)},
+			want:  []scenario.Problem{scenario.HardwareTakenProblem("two", "port enp3s0", `node "one"`)},
+			held:  1,
 		},
 		{
-			name:    "macvlan then passthrough on one port",
-			nodes:   []schema.Node{wiredNode("one", "uplink-a", schema.HardwareModeMacvlan), wiredNode("two", "uplink-b", schema.HardwareModePassthrough)},
-			wantErr: "already claimed",
-		},
-		{
-			name:    "two radios on one wiphy",
-			nodes:   []schema.Node{apNode("one", "uplink-a"), apNode("two", "uplink-b")},
-			wantErr: "already claimed",
-		},
-		{
-			name:    "real radio absent from the inventory",
-			nodes:   []schema.Node{apNode("ap", "lab-radio")},
-			wantErr: "no host port named",
+			name:  "two radios on one wiphy",
+			nodes: []schema.Node{apNode("one", "uplink-a"), apNode("two", "uplink-b")},
+			want:  []scenario.Problem{scenario.HardwareTakenProblem("two", "radio enp3s0", `node "one"`)},
+			held:  1,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, err := BuildPlan(tc.nodes, nil, inventory)
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("BuildPlan error = %v, want one containing %q", err, tc.wantErr)
+			plan, problems := BuildPlan(tc.nodes, nil, inventory)
+			if !reflect.DeepEqual(problems, tc.want) {
+				t.Fatalf("problems = %+v, want %+v", problems, tc.want)
 			}
-			if len(plan.Attachments) != 0 {
-				t.Fatalf("BuildPlan returned a partial plan %+v with its error", plan)
+			if len(plan.Attachments) != tc.held {
+				t.Fatalf("plan = %+v, want %d attachments", plan, tc.held)
 			}
 		})
 	}

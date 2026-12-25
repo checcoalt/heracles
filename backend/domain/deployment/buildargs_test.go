@@ -29,6 +29,8 @@ func TestParseDockerfileArgs(t *testing.T) {
 		{"redeclared in a stage keeps the global default", "ARG A=1\nFROM x\nARG A\n", []DockerfileArg{{Name: "A", Default: "1", HasDefault: true}}},
 		{"default given after a bare declaration", "ARG A\nARG A=2\n", []DockerfileArg{{Name: "A", Default: "2", HasDefault: true}}},
 		{"comment skipped", "# ARG A=1\n", nil},
+		{"comment ending in a backslash", "# see \\\nARG A=1\n", []DockerfileArg{{Name: "A", Default: "1", HasDefault: true}}},
+		{"comment between continued lines", "ARG A=1 \\\n# note\n    B\n", []DockerfileArg{{Name: "A", Default: "1", HasDefault: true}, {Name: "B"}}},
 		{"continuation joined", "ARG A=1 \\\n    B=2\n", []DockerfileArg{{Name: "A", Default: "1", HasDefault: true}, {Name: "B", Default: "2", HasDefault: true}}},
 		{"ARG inside a RUN line ignored", "RUN echo ARG A=1\n", nil},
 	}
@@ -135,9 +137,9 @@ func TestBuildImagesPassesOverridesAndRefusesUndeclared(t *testing.T) {
 func TestOpenPLCCompilerRefusesUndeclaredBuildArg(t *testing.T) {
 	f := &fakeDeployer{}
 	image := FrameworkImage{Ref: testOpenPLCImage, ContextDir: buildContext(t, "ARG UV_IMAGE=uv\n"), BuildArgs: map[string]string{"NOPE": "x"}}
-	_, err := NewOpenPLCCompiler(f, image, time.Second, testOpenPLCProjectMaxBytes, 512, 20).Compile(context.Background(), []byte("project"))
+	_, err := NewOpenPLCCompiler(f, image, time.Second, testOpenPLCProjectMaxBytes, 512, 20).Program(context.Background(), openPLCProject(t, "a"))
 	if err == nil || !strings.Contains(err.Error(), "NOPE") || len(f.built) != 0 || len(f.deployed) != 0 {
-		t.Fatalf("Compile = %v, built %v, deployed %d; want a refusal first", err, f.built, len(f.deployed))
+		t.Fatalf("Program = %v, built %v, deployed %d; want a refusal first", err, f.built, len(f.deployed))
 	}
 }
 

@@ -68,14 +68,14 @@ export interface EditorActions {
 
 /** A problem that blocks the deploy, as the backend's CheckScenario reports it. */
 export interface Problem {
-  /** Stable code, such as "image_missing" or "bus_too_few_members". */
+  /** Stable code, such as "secret_unset" or "bus_too_few_members". */
   code: string;
-  target: { kind: 'node' | 'bus' | 'image' | 'scenario'; name: string };
+  target: { kind: 'node' | 'bus'; name: string };
   /** The configuration section where it is fixed, such as "Plant" or "Interfaces". */
   section?: string;
   /** The interface whose card holds the field, with section "Interfaces". */
   iface?: string;
-  /** What is wrong, in a sentence. */
+  /** What is wrong, in a sentence; the compiler's lines follow for a program that does not compile. */
   problem: string;
   /** What to do about it, in a sentence. */
   remedy: string;

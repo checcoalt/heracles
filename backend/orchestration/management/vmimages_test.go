@@ -139,10 +139,10 @@ func TestListVMImagesDetection(t *testing.T) {
 		{name: "empty.img", format: vmimage.FormatUnknown, text: "Empty file", problem: "is empty"},
 		{name: "cut.qcow2", format: vmimage.FormatUnknown, text: "Truncated qcow2", problem: "cut short"},
 		{name: "stick.img", format: vmimage.FormatRaw, text: "Raw", roles: []vmimage.Role{vmimage.RoleUSB}},
-		{name: "dangling.qcow2", format: vmimage.FormatUnknown, text: "Unreadable", unreadable: true, problem: problemLink},
-		{name: "escape.qcow2", format: vmimage.FormatUnknown, text: "Unreadable", unreadable: true, problem: problemLink},
-		{name: "dirlink", format: vmimage.FormatUnknown, text: "Unreadable", unreadable: true, problem: problemNotRegular},
-		{name: "pipe.img", format: vmimage.FormatUnknown, text: "Unreadable", unreadable: true, problem: problemNotRegular},
+		{name: "dangling.qcow2", format: vmimage.FormatUnknown, text: "Unreadable", unreadable: true, problem: vmimage.ProblemLink},
+		{name: "escape.qcow2", format: vmimage.FormatUnknown, text: "Unreadable", unreadable: true, problem: vmimage.ProblemLink},
+		{name: "dirlink", format: vmimage.FormatUnknown, text: "Unreadable", unreadable: true, problem: vmimage.ProblemNotRegular},
+		{name: "pipe.img", format: vmimage.FormatUnknown, text: "Unreadable", unreadable: true, problem: vmimage.ProblemNotRegular},
 	}
 	images := imagesByName(t, l)
 	if len(images) != len(cases) {
@@ -176,7 +176,7 @@ func TestListVMImagesUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	images := imagesByName(t, l)
-	if got := images["locked.qcow2"]; !got.Unreadable || got.Format != vmimage.FormatUnknown || got.Problem != problemUnreadable {
+	if got := images["locked.qcow2"]; !got.Unreadable || got.Format != vmimage.FormatUnknown || got.Problem != vmimage.ProblemUnreadable {
 		t.Fatalf("locked.qcow2 = %+v, want an unreadable image with the permission remedy", got)
 	}
 	if got := images["open.qcow2"]; got.Unreadable || got.Format != vmimage.FormatQcow2 {
@@ -194,7 +194,7 @@ func TestListVMImagesUnreadable(t *testing.T) {
 // TestProblemsAreOneASCIISentence checks the sentences this package writes
 // follow the rule the detection's own follow.
 func TestProblemsAreOneASCIISentence(t *testing.T) {
-	for _, p := range []string{problemLink, problemNotRegular, problemUnreadable} {
+	for _, p := range []string{vmimage.ProblemLink, vmimage.ProblemNotRegular, vmimage.ProblemUnreadable} {
 		if !strings.HasSuffix(p, ".") || strings.Contains(p, ". ") || strings.ContainsFunc(p, func(r rune) bool { return r < ' ' || r > '~' }) {
 			t.Errorf("problem %q is not one ASCII sentence", p)
 		}

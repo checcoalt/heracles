@@ -50,6 +50,14 @@ func (c *DeviceClaims) claim(h deviceHolder, device string) error {
 	return nil
 }
 
+// holder returns the node holding device; ok is false when none does.
+func (c *DeviceClaims) holder(device string) (h deviceHolder, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	h, ok = c.held[device]
+	return h, ok
+}
+
 // release forgets every device scenario holds.
 func (c *DeviceClaims) release(scenario string) {
 	c.mu.Lock()

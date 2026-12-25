@@ -28,6 +28,15 @@ func keysOf(problems []Problem) []problemKey {
 	return out
 }
 
+// refusal joins problems into the error a deploy is refused with, nil for none.
+func refusal(problems []Problem) error {
+	errs := make([]error, len(problems))
+	for i, p := range problems {
+		errs[i] = p
+	}
+	return errors.Join(errs...)
+}
+
 // parseScenario parses y or fails the test.
 func parseScenario(t *testing.T, y string) *schema.Scenario {
 	t.Helper()
@@ -61,11 +70,6 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 			name: "secret unset",
 			yaml: "id: s\nnodes:\n  - {name: n, image: img, env: [\"TOKEN=" + schema.RedactedSecret + "\"]}\n",
 			want: problemKey{CodeSecretUnset, ProblemTarget{TargetNode, "n", "Env[TOKEN#0]"}, SectionSecrets},
-		},
-		{
-			name: "plant without io",
-			yaml: "id: s\nnodes:\n  - {name: tank, runtime: plant, plant: {script: x.py, step: 10ms}}\n",
-			want: problemKey{CodePlantWithoutIO, ProblemTarget{TargetNode, "tank", ""}, SectionPlant},
 		},
 		{
 			name: "signal undeclared",
@@ -167,14 +171,12 @@ links:
 }
 
 // TestDeployProblemsAllAtOnce checks one scenario breaking several rules
-// gets every problem, in rule order, and that ValidateDeployReady returns
-// them all joined.
+// gets every problem, in rule order.
 func TestDeployProblemsAllAtOnce(t *testing.T) {
 	const y = `
 id: s
 signals: [{id: level}]
 nodes:
-  - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}
   - {name: plc, runtime: controller, controller: {script: c.py, inputs: [flow], step: 10ms}, env: ["API_KEY=` + schema.RedactedSecret + `"], protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}}]}
   - {name: a, runtime: plant, plant: {script: t.py, sensors: [level], step: 10ms}}
   - {name: b, runtime: plant, plant: {script: t.py, sensors: [level], step: 10ms}}
@@ -184,7 +186,6 @@ buses:
 	sc := parseScenario(t, y)
 	want := []problemKey{
 		{CodeSecretUnset, ProblemTarget{TargetNode, "plc", "Env[API_KEY#0]"}, SectionSecrets},
-		{CodePlantWithoutIO, ProblemTarget{TargetNode, "tank", ""}, SectionPlant},
 		{CodeSignalUndeclared, ProblemTarget{TargetNode, "plc", "flow"}, SectionSignals},
 		{CodeSignalTwoWriters, ProblemTarget{TargetNode, "b", "level"}, SectionSignals},
 		{CodeBusTooFewMembers, ProblemTarget{TargetBus, "canbus-01", ""}, SectionBus},
@@ -194,17 +195,10 @@ buses:
 	if got := keysOf(problems); !reflect.DeepEqual(got, want) {
 		t.Fatalf("DeployProblems =\n%+v\nwant\n%+v", got, want)
 	}
-	err := ValidateDeployReady(sc, libraryProtocolTypes(t))
-	for _, p := range problems {
-		var target Problem
-		if !errors.As(err, &target) || !strings.Contains(err.Error(), p.Error()) {
-			t.Errorf("ValidateDeployReady = %v, want it to carry %q", err, p.Error())
-		}
-	}
 }
 
 // TestDeployProblemsNoneOnAReadyScenario checks a deployable scenario has no
-// problem and ValidateDeployReady accepts it.
+// problem.
 func TestDeployProblemsNoneOnAReadyScenario(t *testing.T) {
 	const y = `
 id: s
@@ -219,21 +213,28 @@ buses:
 	if got := DeployProblems(sc, libraryProtocolTypes(t)); len(got) != 0 {
 		t.Fatalf("DeployProblems = %+v, want none", got)
 	}
-	if err := ValidateDeployReady(sc, libraryProtocolTypes(t)); err != nil {
-		t.Fatalf("ValidateDeployReady: %v", err)
-	}
 }
 
-// TestMissingImageProblem checks the image problem targets the image by its
-// reference, with no section, and reads as one line.
-func TestMissingImageProblem(t *testing.T) {
-	p := MissingImageProblem("heracles/node-runner:latest")
-	want := problemKey{CodeImageMissing, ProblemTarget{TargetImage, "heracles/node-runner:latest", ""}, ""}
-	if got := keysOf([]Problem{p}); !reflect.DeepEqual(got[0], want) {
-		t.Fatalf("MissingImageProblem = %+v, want %+v", got[0], want)
+// TestHardwareProblems checks the problems of the host's hardware name the node,
+// the resource and its holder.
+func TestHardwareProblems(t *testing.T) {
+	got := []Problem{
+		HardwareMissingProblem("gw", "uplink-a"),
+		HardwareTakenProblem("ap", "radio phy1", `scenario "other"`),
 	}
-	if p.Remedy != "Build the images, then deploy again." || p.Error() != p.Message+" "+p.Remedy {
-		t.Fatalf("texts = %q / %q", p.Message, p.Remedy)
+	want := []problemKey{
+		{CodeHardwareMissing, ProblemTarget{TargetNode, "gw", "uplink-a"}, SectionGeneral},
+		{CodeHardwareTaken, ProblemTarget{TargetNode, "ap", "radio phy1"}, SectionGeneral},
+	}
+	if !reflect.DeepEqual(keysOf(got), want) {
+		t.Fatalf("problems = %+v, want %+v", keysOf(got), want)
+	}
+	if got[0].Message != `Node "gw": this host's hardware inventory has no "uplink-a".` ||
+		got[1].Message != `Node "ap": scenario "other" already holds radio phy1.` {
+		t.Errorf("messages = %q, %q", got[0].Message, got[1].Message)
+	}
+	if got[1].Error() != got[1].Message+" "+got[1].Remedy || got[0].Remedy == "" || got[1].Remedy == "" {
+		t.Errorf("remedies = %q, %q", got[0].Remedy, got[1].Remedy)
 	}
 }
 

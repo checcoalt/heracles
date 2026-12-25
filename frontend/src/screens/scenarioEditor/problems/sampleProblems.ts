@@ -1,15 +1,16 @@
 import type { ProblemCheck } from '../types';
 
-/** Four problems, one per target kind the editor acts on: for stories and tests. */
+/** Four problems, on nodes and on a bus, one with a compiler's lines: for stories and tests. */
 export const SAMPLE_CHECK: ProblemCheck = {
   status: 'done',
   checkedAt: new Date(2026, 11, 14, 10, 42),
   problems: [
     {
-      code: 'image_missing',
-      target: { kind: 'image', name: 'node-runner' },
-      problem: 'The node-runner image is not built.',
-      remedy: 'Build the images, then deploy again.',
+      code: 'openplc_program_unusable',
+      target: { kind: 'node', name: 'plc-2' },
+      section: 'Overview',
+      problem: 'files/plc2.zip of plc-2 does not compile:\nmain.st:3:7: error: Unexpected `;`',
+      remedy: 'Fix the project in the OpenPLC Editor, then replace the file.',
     },
     {
       code: 'plant_without_io',

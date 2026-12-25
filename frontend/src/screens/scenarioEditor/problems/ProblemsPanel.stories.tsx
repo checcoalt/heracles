@@ -8,7 +8,7 @@ const meta = {
   args: {
     check: SAMPLE_CHECK,
     onSelect: () => undefined,
-    onAction: () => undefined,
+    onConfigure: () => undefined,
     onDeploy: () => undefined,
   },
   decorators: [
@@ -22,7 +22,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Four problems, each with its remedy and one action. */
+/** Four problems, each with its remedy and Configure. */
 export const Problems: Story = {};
 
 /** Deploy was pressed with problems: the banner says so and focus is on the first row. */

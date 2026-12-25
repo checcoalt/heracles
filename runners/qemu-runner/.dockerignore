@@ -6,9 +6,9 @@ target
 tests
 README.md
 .git
-.coverage
-*.pyc
-__pycache__
-.pytest_cache
-.mypy_cache
-.ruff_cache
+**/.coverage
+**/*.pyc
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache

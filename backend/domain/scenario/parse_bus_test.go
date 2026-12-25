@@ -158,12 +158,12 @@ buses:
 			if err != nil {
 				t.Fatalf("Parse refused a half-wired canopen binding: %v", err)
 			}
-			err = ValidateDeployReady(sc, libraryProtocolTypes(t))
+			err = refusal(DeployProblems(sc, libraryProtocolTypes(t)))
 			if err == nil {
-				t.Fatalf("ValidateDeployReady accepted an invalid canopen binding, want an error containing %q", tc.want)
+				t.Fatalf("DeployProblems accepted an invalid canopen binding, want an error containing %q", tc.want)
 			}
 			if !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ValidateDeployReady error = %v, want it to contain %q", err, tc.want)
+				t.Fatalf("DeployProblems error = %v, want it to contain %q", err, tc.want)
 			}
 		})
 	}

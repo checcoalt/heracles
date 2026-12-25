@@ -187,7 +187,7 @@ func (m *Manager) applyHostAccess(ctx context.Context, spec *docker.ContainerSpe
 		}
 		spec.Binds = append(spec.Binds, materialized+":"+containerPath+":ro")
 	}
-	spec.PublishedPorts = append(spec.PublishedPorts, node.PublishedPorts...)
+	spec.PublishedPorts = append(spec.PublishedPorts, schema.PublishedPortRules(node.PublishedPorts)...)
 	spec.PublishAddress = m.cfg.PublishAddress
 	if r := node.Resources; r != nil {
 		if r.CPU > 0 {
@@ -205,7 +205,7 @@ func (m *Manager) applyHostAccess(ctx context.Context, spec *docker.ContainerSpe
 // after node and rel's whole path, escaped so that no two binds share a name,
 // and returns the copy's path.
 func (m *Manager) materializeBind(ctx context.Context, srcDir, specDir, node, rel string) (string, error) {
-	hostPath, err := resolveSrcPath(srcDir, rel, "bind")
+	hostPath, _, err := srcFile(srcDir, rel, "bind")
 	if err != nil {
 		return "", err
 	}

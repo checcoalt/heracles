@@ -1,14 +1,22 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { create } from '@bufbuild/protobuf';
+import { managementClient } from '../../api/client';
 import { ApiError } from '../../api/errors';
+import {
+  ListScenarioFilesResponseSchema,
+  PutScenarioFileResponseSchema,
+} from '../../api/generated/heracles/v1/management_pb';
+import type { DeclaredSignals, OpenScenario } from '../../api/topology';
 import { ToastProvider } from '../../components';
 import { FAILED_TABS, NO_ACTIONS, RUNNING_TABS } from './sampleEditor';
 import { SampleEditor, type SampleEditorProps } from './SampleEditor';
 import { ScenarioEditorScreen, type ScenarioManageCalls } from './ScenarioEditorScreen';
 import { sampleRunCalls } from './sampleRun';
 import { fakeShell } from './terminal/sampleTerminal';
+import { AUTOSAVE_MS } from './useAutosave';
 import { SAMPLE_EDITING, sampleOpened } from './sampleEditor';
 import { sampleScenarioCalls } from '../../features/scenarios/sampleScenarios';
 
@@ -383,11 +391,11 @@ describe('ScenarioEditorScreen', () => {
   const renderScreen = (
     manage: ScenarioManageCalls = sampleScenarioCalls(),
     at = '/scenarios/swat-s1',
-    save?: () => Promise<void>,
+    over: Partial<OpenScenario> = {},
   ) => {
     const opened = {
       ...sampleOpened({ id: 'swat-s1', name: 'Water treatment, stage 1', phase: 'stopped' }),
-      ...(save && { save }),
+      ...over,
     };
     const editor = (
       <ScenarioEditorScreen
@@ -432,7 +440,7 @@ describe('ScenarioEditorScreen', () => {
 
   it('saves the canvas before it leaves for another page', async () => {
     const save = vi.fn(() => Promise.resolve());
-    const { router } = renderScreen(undefined, undefined, save);
+    const { router } = renderScreen(undefined, undefined, { save });
     await editAndLeave(router);
     expect(await screen.findByText('the list')).toBeTruthy();
     expect(save).toHaveBeenCalledOnce();
@@ -440,7 +448,7 @@ describe('ScenarioEditorScreen', () => {
 
   it('asks before it leaves with a change the backend refused', async () => {
     const save = vi.fn(() => Promise.reject(new ApiError('node name taken', 'invalid')));
-    const { router } = renderScreen(undefined, undefined, save);
+    const { router } = renderScreen(undefined, undefined, { save });
     await editAndLeave(router);
     const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
@@ -448,6 +456,186 @@ describe('ScenarioEditorScreen', () => {
     await act(() => router.navigate('/scenarios'));
     await userEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
     expect(await screen.findByText('the list')).toBeTruthy();
+  });
+
+  /** The signals plc-1 declares, by the id the sample canvas gives it. */
+  const plcSignals = (over: Partial<DeclaredSignals> = {}) =>
+    new Map([['plc-1', { list: [{ name: 'LIT999', output: false }], ...over }]]);
+  const plcInputs = () => screen.queryByRole('button', { name: 'Inputs, 1 signals, 0 linked' });
+
+  it('opens on the canvas while the signals are read, says so, and draws them when they arrive', async () => {
+    let arrive: (s: ReadonlyMap<string, DeclaredSignals>) => void = () => undefined;
+    const save = vi.fn(() => Promise.resolve());
+    renderScreen(undefined, undefined, { save, signals: () => new Promise((r) => (arrive = r)) });
+    expect(screen.getByRole('region', { name: 'Topology canvas' })).toBeTruthy();
+    expect(screen.getByText('Reading signals...')).toBeTruthy();
+    expect(plcInputs()).toBeNull();
+    // An edit made meanwhile stays, with its undo step.
+    await userEvent.click(screen.getByRole('button', { name: 'OpenPLC' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add to canvas', hidden: true }));
+    await act(async () => {
+      arrive(plcSignals());
+      await Promise.resolve();
+    });
+    expect(screen.queryByText('Reading signals...')).toBeNull();
+    expect(plcInputs()).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'openplc-1, OpenPLC' })).toBeTruthy();
+    // Undo takes back the edit alone: the signals are no step of the history.
+    await userEvent.click(screen.getByRole('button', { name: 'Undo add of openplc-1' }));
+    expect(screen.queryByRole('group', { name: 'openplc-1, OpenPLC' })).toBeNull();
+    expect(plcInputs()).toBeTruthy();
+  });
+
+  it('saves nothing when the signals arrive on a canvas nobody changed', async () => {
+    vi.useFakeTimers();
+    try {
+      const save = vi.fn(() => Promise.resolve());
+      renderScreen(undefined, undefined, { save, signals: () => Promise.resolve(plcSignals()) });
+      await act(() => vi.advanceTimersByTimeAsync(2 * AUTOSAVE_MS));
+      expect(plcInputs()).toBeTruthy();
+      expect(save).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('marks a node whose code does not say its signals with the reason', async () => {
+    const error = 'Node "plc-1": files/p.zip does not exist.';
+    renderScreen(undefined, undefined, { signals: () => Promise.resolve(plcSignals({ list: [], error })) });
+    const mark = await screen.findByRole('img', { name: `Signals not read. ${error}` });
+    expect(mark.dataset.tip).toBe(error);
+  });
+
+  it('reads the signals again after a save, keeping those shown until the new ones come', async () => {
+    const answers: ((s: ReadonlyMap<string, DeclaredSignals>) => void)[] = [];
+    const error = 'files/p.zip does not exist.';
+    let saved = false;
+    renderScreen(undefined, undefined, {
+      save: () => {
+        saved = true;
+        return Promise.resolve();
+      },
+      signals: () =>
+        saved ? new Promise((r) => answers.push(r)) : Promise.resolve(plcSignals({ list: [], error })),
+    });
+    const mark = { name: `Signals not read. ${error}` };
+    expect(await screen.findByRole('img', mark)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'OpenPLC' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add to canvas', hidden: true }));
+    await waitFor(
+      () => {
+        expect(answers).toHaveLength(1);
+      },
+      { timeout: 4 * AUTOSAVE_MS },
+    );
+    expect(screen.queryByText('Reading signals...')).toBeNull();
+    expect(screen.getByRole('img', mark)).toBeTruthy();
+    await act(async () => {
+      answers[0]?.(plcSignals());
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('img', mark)).toBeNull();
+    expect(plcInputs()).toBeTruthy();
+  });
+
+  it('gives the reason when the signals cannot be read, and reads them again on Retry', async () => {
+    let down = true;
+    const signals = () =>
+      down
+        ? Promise.reject(new ApiError('Docker is not reachable.', 'unreachable'))
+        : Promise.resolve(plcSignals());
+    renderScreen(undefined, undefined, { signals });
+    expect(await screen.findByText('Could not load the signals.')).toBeTruthy();
+    expect(screen.getByText('Docker is not reachable.')).toBeTruthy();
+    down = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(plcInputs()).toBeTruthy();
+    });
+    expect(screen.queryByText('Could not load the signals.')).toBeNull();
+  });
+
+  describe('with the scenario files on the backend', () => {
+    beforeEach(() => {
+      vi.spyOn(managementClient, 'listScenarioFiles').mockImplementation(() =>
+        Promise.resolve(create(ListScenarioFilesResponseSchema, { revision: 'r1' })),
+      );
+      vi.spyOn(managementClient, 'putScenarioFile').mockResolvedValue(
+        create(PutScenarioFileResponseSchema, { revision: 'r2' }),
+      );
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** Creates a file in the Files panel, which saves it, and waits for the listing read after it. */
+    const saveFile = async (name: string) => {
+      const before = vi.mocked(managementClient.listScenarioFiles).mock.calls.length;
+      if (!screen.queryByRole('button', { name: 'New file' }))
+        await userEvent.click(screen.getByRole('button', { name: 'Scenario files' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'New file' }));
+      await userEvent.type(screen.getByRole('textbox', { name: /^Name of the new file/ }), `${name}{Enter}`);
+      await waitFor(() => {
+        expect(vi.mocked(managementClient.listScenarioFiles).mock.calls.length).toBeGreaterThan(before);
+      });
+    };
+    /** Lets the calls already answered reach the screen. */
+    const settled = () => act(() => new Promise((r) => setTimeout(r, 50)));
+
+    it('reads the signals once when it opens, and again after a file is saved', async () => {
+      const signals = vi.fn(() => Promise.resolve(plcSignals()));
+      renderScreen(undefined, undefined, { signals });
+      await settled();
+      expect(managementClient.listScenarioFiles).toHaveBeenCalled();
+      expect(signals).toHaveBeenCalledTimes(1);
+      await saveFile('plc.py');
+      await waitFor(() => {
+        expect(signals).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it('has one read of the signals open at a time, and one more for the saves made meanwhile', async () => {
+      const answers: ((s: ReadonlyMap<string, DeclaredSignals>) => void)[] = [];
+      renderScreen(undefined, undefined, { signals: () => new Promise((r) => answers.push(r)) });
+      await saveFile('a.py');
+      await saveFile('b.py');
+      await settled();
+      expect(answers).toHaveLength(1);
+      answers[0]?.(plcSignals({ list: [] }));
+      await waitFor(() => {
+        expect(answers).toHaveLength(2);
+      });
+      answers[1]?.(plcSignals());
+      await waitFor(() => {
+        expect(plcInputs()).toBeTruthy();
+      });
+      expect(answers).toHaveLength(2);
+    });
+
+    it('keeps the signals shown when a later read fails, and says from when they are', async () => {
+      let down = false;
+      renderScreen(undefined, undefined, {
+        signals: () =>
+          down
+            ? Promise.reject(new ApiError('Docker is not reachable.', 'unreachable'))
+            : Promise.resolve(plcSignals()),
+      });
+      await waitFor(() => {
+        expect(plcInputs()).toBeTruthy();
+      });
+      await settled();
+      down = true;
+      await saveFile('plc.py');
+      expect(
+        await screen.findByText(/^Showing the signals as of .* Docker is not reachable\.$/),
+      ).toBeTruthy();
+      expect(plcInputs()).toBeTruthy();
+      down = false;
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => {
+        expect(screen.queryByText(/^Showing the signals as of/)).toBeNull();
+      });
+    });
   });
 
   it('names the browser tab after the scenario', () => {

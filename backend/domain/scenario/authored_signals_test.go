@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// TestLegacySignalListsAreNeverWrittenBack checks a script plant's and a
-// controller's legacy lists are read but not written back, while a device
-// plant's lists and an openplc node's legacy io map are kept.
-func TestLegacySignalListsAreNeverWrittenBack(t *testing.T) {
+// TestAuthoredSignalLists checks a script plant's and a
+// controller's authored lists are read but not written back, while a device
+// plant's lists and an openplc node's authored io map are kept.
+func TestAuthoredSignalLists(t *testing.T) {
 	const y = `id: s
 signals: [{id: level}, {id: valve}]
 nodes:
@@ -33,7 +33,7 @@ nodes:
 		t.Fatalf("Parse: %v", err)
 	}
 	if got := sc.Nodes[0].Plant.Sensors; len(got) != 1 {
-		t.Fatalf("legacy sensors not read: %q", got)
+		t.Fatalf("authored sensors not read: %q", got)
 	}
 	for i, wantLists := range []bool{false, false, true} {
 		body, err := EncodeType(sc.Nodes[i])
@@ -51,7 +51,7 @@ nodes:
 		t.Fatalf("EncodeType: %v", err)
 	}
 	if !strings.Contains(string(body), "LIT101.level") || !strings.Contains(string(body), "inputs:") {
-		t.Errorf("legacy io map not written back:\n%s", body)
+		t.Errorf("authored io map not written back:\n%s", body)
 	}
 	if sc.Nodes[4].OpenPLC.Step == 0 {
 		t.Error("a step without an io map was not kept")

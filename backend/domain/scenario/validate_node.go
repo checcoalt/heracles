@@ -215,7 +215,7 @@ func (rn rawNode) validateIdentity() (schema.Runtime, error) {
 // files and published ports, none of which a hardware envelope or a bus
 // can use.
 func (rn rawNode) validateHostAccess(node *schema.Node) error {
-	binds, ports := rn.Binds, rn.PublishedPorts
+	binds := rn.Binds
 	for _, b := range binds {
 		if err := validateBind(b); err != nil {
 			return err
@@ -225,10 +225,9 @@ func (rn rawNode) validateHostAccess(node *schema.Node) error {
 	if err != nil {
 		return err
 	}
-	for _, pp := range ports {
-		if err := validatePublishedPort(pp); err != nil {
-			return err
-		}
+	ports, err := schema.ParsePublishedPorts(rn.PublishedPorts)
+	if err != nil {
+		return err
 	}
 	// A hardware envelope and a bus run no payload to use them.
 	if node.Runtime == schema.RuntimeHardware || node.Runtime == schema.RuntimeBus {
@@ -474,7 +473,7 @@ func (rp rawPlant) validate() (schema.Plant, error) {
 	if err != nil {
 		return schema.Plant{}, err
 	}
-	// Signals may be empty while editing; ValidateDeployReady requires them.
+	// Signals may be empty while editing; a deploy requires them (nodesignals.Resolve).
 	step, err := parsePositiveDuration("step", rp.Step)
 	if err != nil {
 		return schema.Plant{}, err
@@ -509,7 +508,7 @@ func (rc rawController) validate() (schema.Controller, error) {
 	return schema.Controller{Script: rc.Script, Inputs: inputs, Outputs: outputs, Step: step}, nil
 }
 
-// validateOpenPLCBinding checks an openplc node with a legacy io map binds
+// validateOpenPLCBinding checks an openplc node with an authored io map binds
 // only its entries. Without one the names are the program's variables,
 // which only the code can tell: domain/nodesignals checks them.
 func validateOpenPLCBinding(b schema.ProtocolBinding, o *schema.OpenPLCSource) error {
@@ -675,13 +674,6 @@ func validateSeedFile(seed schema.SeedFile) (string, error) {
 		return "", fmt.Errorf("seed file %q: dst %q must name a file", src, container)
 	}
 	return cleaned, nil
-}
-
-// validatePublishedPort checks a "hostPort:containerPort[/proto]" rule
-// through schema.ParsePublishedPort, the one reader of its syntax.
-func validatePublishedPort(rule string) error {
-	_, err := schema.ParsePublishedPort(rule)
-	return err
 }
 
 // validatePortText checks port, the textual port of the what entry rule, is

@@ -103,10 +103,10 @@ func TestProtocolFed(t *testing.T) {
 	}
 }
 
-// TestValidateDeployReadyRefusesProtocolFedBusInput checks a value with two
+// TestDeployProblemsRefusesProtocolFedBusInput checks a value with two
 // writers -- the field bus and the node's own binding -- is refused for
 // every input list, and that a published (served) input is fine.
-func TestValidateDeployReadyRefusesProtocolFedBusInput(t *testing.T) {
+func TestDeployProblemsRefusesProtocolFedBusInput(t *testing.T) {
 	const served = `{protocol: modbus_tcp, role: server, config: {port: "502"}, signals: {level: "ir:0"}}`
 	const written = `{protocol: modbus_tcp, role: server, config: {port: "502"}, signals: {setpoint: "hr:0:output"}}`
 	cases := []struct {
@@ -124,21 +124,21 @@ func TestValidateDeployReadyRefusesProtocolFedBusInput(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			err = ValidateDeployReady(sc, libraryProtocolTypes(t))
+			err = refusal(DeployProblems(sc, libraryProtocolTypes(t)))
 			if tc.refused && (err == nil || !strings.Contains(err.Error(), "also written by the node's modbus_tcp binding")) {
-				t.Fatalf("ValidateDeployReady = %v, want the two-writer refusal", err)
+				t.Fatalf("DeployProblems = %v, want the two-writer refusal", err)
 			}
 			if !tc.refused && err != nil {
-				t.Fatalf("ValidateDeployReady: %v", err)
+				t.Fatalf("DeployProblems: %v", err)
 			}
 		})
 	}
 }
 
-// TestValidateDeployReadyRefusesTwoPublishers checks a signal two nodes
+// TestDeployProblemsRefusesTwoPublishers checks a signal two nodes
 // publish -- a sensor and an output, or two sensors -- is refused, while one
 // publisher with several readers is fine.
-func TestValidateDeployReadyRefusesTwoPublishers(t *testing.T) {
+func TestDeployProblemsRefusesTwoPublishers(t *testing.T) {
 	const tank = `{name: tank, runtime: plant, plant: {script: t.py, sensors: [level], actuators: [inflow], step: 10ms}}`
 	cases := []struct {
 		name, other string
@@ -154,12 +154,12 @@ func TestValidateDeployReadyRefusesTwoPublishers(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			err = ValidateDeployReady(sc, nil)
+			err = refusal(DeployProblems(sc, nil))
 			if tc.refused && (err == nil || !strings.Contains(err.Error(), `Signal "level" is published by both node "tank"`)) {
-				t.Fatalf("ValidateDeployReady = %v, want the two-publisher refusal", err)
+				t.Fatalf("DeployProblems = %v, want the two-publisher refusal", err)
 			}
 			if !tc.refused && err != nil {
-				t.Fatalf("ValidateDeployReady: %v", err)
+				t.Fatalf("DeployProblems: %v", err)
 			}
 		})
 	}

@@ -13,47 +13,56 @@ import (
 	"testing"
 )
 
-// TestIsIgnored checks anchored and bare patterns, and directory exclusion.
-func TestIsIgnored(t *testing.T) {
-	patterns := []string{".venv", "*.pyc", "build/cache", "__pycache__", "/dist"}
-	cases := []struct {
-		rel  string
-		want bool
-	}{
-		{".venv", true},                // bare name, top level
-		{".venv/lib/python", true},     // inside an excluded directory
-		{"src/runner/app.pyc", true},   // glob on a segment, any depth
-		{"src/__pycache__/x.so", true}, // bare name at depth
-		{"build/cache", true},          // path pattern, exact
-		{"build/cache/x", true},        // path pattern, prefix
-		{"src/runner/app.py", false},   // a kept source
-		{"pyproject.toml", false},      // a kept file
-		{"build/other", false},         // path pattern must not over-match
-		{"dist", true},                 // leading slash, anchored at the root
-		{"dist/app.tar", true},         // leading slash, prefix
-		{"src/dist", false},            // leading slash, not at depth
+// ignoreRules returns the patterns of a .dockerignore of these lines.
+func ignoreRules(t *testing.T, lines ...string) []ignorePattern {
+	t.Helper()
+	dir := t.TempDir()
+	mustWrite(t, dir, ".dockerignore", strings.Join(lines, "\n"))
+	patterns, err := loadIgnore(dir)
+	if err != nil {
+		t.Fatalf("loadIgnore(%q): %v", lines, err)
 	}
-	for _, c := range cases {
-		if got := isIgnored(c.rel, patterns); got != c.want {
-			t.Errorf("isIgnored(%q) = %v, want %v", c.rel, got, c.want)
-		}
-	}
+	return patterns
 }
 
-// TestLoadIgnore checks comments and blank lines are skipped.
-func TestLoadIgnore(t *testing.T) {
-	dir := t.TempDir()
-	body := "# a comment\n.venv\n\n  target  \n"
-	if err := os.WriteFile(filepath.Join(dir, ".dockerignore"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
+// TestIsIgnored checks Docker's rules: a pattern is anchored at the context
+// root, takes everything under a directory it matches, crosses directories only
+// with "**", and a later one decides over an earlier one.
+func TestIsIgnored(t *testing.T) {
+	cases := []struct {
+		rules []string
+		rel   string
+		want  bool
+	}{
+		{[]string{".venv"}, ".venv", true},
+		{[]string{".venv"}, ".venv/lib/python", true},
+		{[]string{".venv"}, "src/.venv", false},
+		{[]string{"*.pyc"}, "app.pyc", true},
+		{[]string{"*.pyc"}, "src/app.pyc", false},
+		{[]string{"**/*.pyc"}, "app.pyc", true},
+		{[]string{"**/*.pyc"}, "src/runner/app.pyc", true},
+		{[]string{"**/*.pyc"}, "src/app.py", false},
+		{[]string{"**/__pycache__"}, "src/__pycache__/x.so", true},
+		{[]string{"build/cache"}, "build/cache/x", true},
+		{[]string{"build/cache"}, "build/other", false},
+		{[]string{"/dist/"}, "dist/app.tar", true},
+		{[]string{"/dist/"}, "src/dist", false},
+		{[]string{"a/**/z"}, "a/z", true},
+		{[]string{"a/**/z"}, "a/b/c/z", true},
+		{[]string{"a/**"}, "a/b", true},
+		{[]string{"a/**"}, "a", false},
+		{[]string{"**"}, "a", true},
+		{[]string{"# a comment", "", "  target  "}, "target", true},
+		{[]string{"# a comment"}, "# a comment", false},
+		{[]string{"*.pyc", "!keep.pyc"}, "keep.pyc", false},
+		{[]string{"!keep.pyc", "*.pyc"}, "keep.pyc", true},
+		{[]string{"**", "!src"}, "src/app.py", false},
+		{nil, "anything", false},
 	}
-	got, err := loadIgnore(dir)
-	if err != nil {
-		t.Fatalf("loadIgnore: %v", err)
-	}
-	want := []string{".venv", "target"}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("loadIgnore = %v, want %v", got, want)
+	for _, c := range cases {
+		if got := isIgnored(c.rel, ignoreRules(t, c.rules...)); got != c.want {
+			t.Errorf("%q: isIgnored(%q) = %v, want %v", c.rules, c.rel, got, c.want)
+		}
 	}
 }
 
@@ -94,13 +103,13 @@ func TestLoadIgnoreReadError(t *testing.T) {
 // TestTarDirExcludesIgnored checks ignored files and directories stay out of the archive.
 func TestTarDirExcludesIgnored(t *testing.T) {
 	dir := t.TempDir()
-	mustWrite(t, dir, ".dockerignore", "secrets\n*.pyc\n")
+	mustWrite(t, dir, ".dockerignore", "secrets\n**/*.pyc\n")
 	mustWrite(t, dir, "Dockerfile", "FROM scratch\n")
 	mustWrite(t, dir, "src/app.py", "print('hi')\n")
 	mustWrite(t, dir, "src/app.pyc", "compiled\n")
 	mustWrite(t, dir, "secrets/key", "shh\n")
 
-	buf, err := tarDir(dir)
+	buf, err := tarDir(dir, "Dockerfile")
 	if err != nil {
 		t.Fatalf("tarDir: %v", err)
 	}
@@ -113,7 +122,7 @@ func TestTarDirExcludesIgnored(t *testing.T) {
 // reported as a packing failure, not silently packed as empty.
 func TestTarDirMissingContext(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "does-not-exist")
-	if _, err := tarDir(dir); err == nil {
+	if _, err := tarDir(dir, "Dockerfile"); err == nil {
 		t.Fatal("tarDir() on a missing directory = nil error, want an error")
 	}
 }
@@ -129,7 +138,7 @@ func TestTarDirPropagatesLoadIgnoreError(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, ".dockerignore"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tarDir(dir); err == nil {
+	if _, err := tarDir(dir, "Dockerfile"); err == nil {
 		t.Fatal("tarDir() with an unreadable .dockerignore = nil error, want an error")
 	}
 }
@@ -447,17 +456,28 @@ func TestBuildSpecValidate(t *testing.T) {
 	}
 }
 
-// TestIsIgnoredNegationUnsupported pins that a "!" pattern is a literal, not
-// a re-include.
-func TestIsIgnoredNegationUnsupported(t *testing.T) {
-	if isIgnored("keep.pyc", []string{"*.pyc", "!keep.pyc"}) != true {
-		t.Fatal("negation re-included a file; it is documented as unsupported")
+// TestTarDirKeepsWhatIsLetBackIn checks an excluded directory is still walked
+// for what a later pattern lets back in, and that the Dockerfile and the ignore
+// file are sent even when excluded.
+func TestTarDirKeepsWhatIsLetBackIn(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite(t, dir, ".dockerignore", "**\n!src/app\n")
+	mustWrite(t, dir, "images/Dockerfile", "FROM scratch\n")
+	mustWrite(t, dir, "images/notes", "x\n")
+	mustWrite(t, dir, "src/app/main.py", "print('hi')\n")
+	mustWrite(t, dir, "src/other.py", "x\n")
+	buf, err := tarDir(dir, "images/Dockerfile")
+	if err != nil {
+		t.Fatalf("tarDir: %v", err)
 	}
+	names := tarNames(t, buf)
+	assertHas(t, names, ".dockerignore", "images/Dockerfile", "src/app/main.py")
+	assertLacks(t, names, "images/notes", "src/other.py")
 }
 
 // TestBuildSpecDockerfile checks the Dockerfile the daemon is told to build:
 // a context's own by default, the given path inside an on-disk context, and
-// always the materialised one for an inline build.
+// the materialised one for an inline build.
 func TestBuildSpecDockerfile(t *testing.T) {
 	cases := []struct {
 		spec BuildSpec
@@ -465,7 +485,7 @@ func TestBuildSpecDockerfile(t *testing.T) {
 	}{
 		{BuildSpec{ContextDir: "runners/node-runner"}, "Dockerfile"},
 		{BuildSpec{ContextDir: "runners", DockerfilePath: "openplc-runner/Dockerfile"}, "openplc-runner/Dockerfile"},
-		{BuildSpec{Dockerfile: "FROM alpine", DockerfilePath: "ignored/Dockerfile"}, "Dockerfile"},
+		{BuildSpec{Dockerfile: "FROM alpine"}, "Dockerfile"},
 	}
 	for _, c := range cases {
 		if got := c.spec.dockerfile(); got != c.want {

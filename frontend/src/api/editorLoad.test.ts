@@ -2,14 +2,18 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StatusResponseSchema } from './generated/heracles/v1/control_pb';
-import { GetScenarioResponseSchema } from './generated/heracles/v1/management_pb';
+import {
+  GetScenarioResponseSchema,
+  ListNodeSignalsResponseSchema,
+  SignalDirection,
+} from './generated/heracles/v1/management_pb';
 
 // The backend clients, with no List: opening one scenario never reads the others.
 const backend = vi.hoisted(() => ({
   management: {
     getScenario: vi.fn(),
     listNodeTypes: vi.fn(() => Promise.resolve({ types: [] })),
-    listNodeSignals: vi.fn(() => Promise.resolve({ nodes: [] })),
+    listNodeSignals: vi.fn(),
     listProtocolTypes: vi.fn(() => Promise.resolve({ types: [] })),
   },
   control: { status: vi.fn() },
@@ -39,6 +43,49 @@ describe('opening the editor', () => {
     expect(opened?.run.phase).toBe('running');
     expect(opened?.model.nodes.map((n) => n.node.name)).toEqual(['a']);
     expect(await opened?.revision()).toBe('r1');
+  });
+
+  it('opens without its signals, which are read apart: the field bus ones by node id, and why a node has none', async () => {
+    backend.management.getScenario.mockResolvedValue(
+      create(GetScenarioResponseSchema, {
+        scenario: { topology: { nodes: [{ id: 'id-plc', name: 'plc' }, { name: 'tank' }] } },
+      }),
+    );
+    const opened = await editorApi.load('lab');
+    expect(backend.management.listNodeSignals).not.toHaveBeenCalled();
+    backend.management.listNodeSignals.mockResolvedValue(
+      create(ListNodeSignalsResponseSchema, {
+        nodes: [
+          {
+            node: 'plc',
+            signals: [
+              { name: 'level', direction: SignalDirection.INPUT },
+              { name: 'valve', direction: SignalDirection.OUTPUT },
+              { name: 'count', direction: SignalDirection.MEMORY },
+            ],
+          },
+          { node: 'tank', error: 'files/tank.py does not exist' },
+        ],
+      }),
+    );
+    expect(await opened?.signals()).toEqual(
+      new Map([
+        [
+          'id-plc',
+          {
+            list: [
+              { name: 'level', output: false },
+              { name: 'valve', output: true },
+            ],
+          },
+        ],
+        ['tank', { list: [], error: 'files/tank.py does not exist' }],
+      ]),
+    );
+    backend.management.listNodeSignals.mockRejectedValue(
+      new ConnectError('Docker is not reachable', Code.Unavailable),
+    );
+    await expect(opened?.signals()).rejects.toMatchObject({ message: 'Docker is not reachable' });
   });
 
   it('finds no scenario when none has or can have the id, and passes any other failure on', async () => {

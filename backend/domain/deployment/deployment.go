@@ -41,9 +41,6 @@ type Deployer interface {
 	// EnsureImage makes a registry image available locally, pulling it when
 	// missing, or every time when always is set.
 	EnsureImage(ctx context.Context, ref string, always bool) error
-	// ImageExists reports whether ref is present locally; absence is not an
-	// error.
-	ImageExists(ctx context.Context, ref string) (bool, error)
 	// ImageID returns ref's local image id, empty when absent.
 	ImageID(ctx context.Context, ref string) (string, error)
 	Deploy(ctx context.Context, spec docker.ContainerSpec) (string, error)

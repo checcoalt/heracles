@@ -294,14 +294,16 @@ type ManagementServiceClient interface {
 	// GetScenarioFile; content past the server's configured size cap is
 	// rejected.
 	PutScenarioFile(context.Context, *connect.Request[v1.PutScenarioFileRequest]) (*connect.Response[v1.PutScenarioFileResponse], error)
-	// ListNodeSignals returns the signals a node declares in its code, read
-	// from the scenario's sources at rest: a script's SENSORS and ACTUATORS or
-	// INPUTS and OUTPUTS constants, an FMU's input and output variables, an
-	// OpenPLC program's supported located variables (or a legacy io map). A
-	// node the scenario lacks is NOT_FOUND; code that does not say (no
-	// constants, a malformed literal, an unreadable FMU or program, a legacy
-	// list that disagrees with the code) is FAILED_PRECONDITION. Without a
-	// node it reads every node at once, and such code is that node's error.
+	// ListNodeSignals returns the signals the nodes of a scenario, or one of
+	// them, declare in their code, read from the scenario's sources at rest: a
+	// script's SENSORS and ACTUATORS or INPUTS and OUTPUTS constants, an FMU's
+	// input and output variables, an OpenPLC program's supported located
+	// variables (or the node's authored io map). Code that does not say (a
+	// missing file, no constants, a malformed literal, an unreadable FMU, an
+	// OpenPLC project that does not compile) is that node's error. An OpenPLC
+	// Editor project is compiled, unless its result is remembered, which may
+	// build the openplc-runner image first. A node the scenario lacks is
+	// NOT_FOUND; a Docker daemon the compile cannot reach is UNAVAILABLE.
 	ListNodeSignals(context.Context, *connect.Request[v1.ListNodeSignalsRequest]) (*connect.Response[v1.ListNodeSignalsResponse], error)
 	// DownloadScenarioFile streams one file's raw bytes from a scenario's
 	// src/files/ (path relative to it), in fixed chunks like Export.
@@ -909,14 +911,16 @@ type ManagementServiceHandler interface {
 	// GetScenarioFile; content past the server's configured size cap is
 	// rejected.
 	PutScenarioFile(context.Context, *connect.Request[v1.PutScenarioFileRequest]) (*connect.Response[v1.PutScenarioFileResponse], error)
-	// ListNodeSignals returns the signals a node declares in its code, read
-	// from the scenario's sources at rest: a script's SENSORS and ACTUATORS or
-	// INPUTS and OUTPUTS constants, an FMU's input and output variables, an
-	// OpenPLC program's supported located variables (or a legacy io map). A
-	// node the scenario lacks is NOT_FOUND; code that does not say (no
-	// constants, a malformed literal, an unreadable FMU or program, a legacy
-	// list that disagrees with the code) is FAILED_PRECONDITION. Without a
-	// node it reads every node at once, and such code is that node's error.
+	// ListNodeSignals returns the signals the nodes of a scenario, or one of
+	// them, declare in their code, read from the scenario's sources at rest: a
+	// script's SENSORS and ACTUATORS or INPUTS and OUTPUTS constants, an FMU's
+	// input and output variables, an OpenPLC program's supported located
+	// variables (or the node's authored io map). Code that does not say (a
+	// missing file, no constants, a malformed literal, an unreadable FMU, an
+	// OpenPLC project that does not compile) is that node's error. An OpenPLC
+	// Editor project is compiled, unless its result is remembered, which may
+	// build the openplc-runner image first. A node the scenario lacks is
+	// NOT_FOUND; a Docker daemon the compile cannot reach is UNAVAILABLE.
 	ListNodeSignals(context.Context, *connect.Request[v1.ListNodeSignalsRequest]) (*connect.Response[v1.ListNodeSignalsResponse], error)
 	// DownloadScenarioFile streams one file's raw bytes from a scenario's
 	// src/files/ (path relative to it), in fixed chunks like Export.

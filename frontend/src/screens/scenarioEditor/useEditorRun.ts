@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LogLine, ToastInput } from '../../components';
 import { startedNode, type NodeState, type RunCalls, type ScenarioRun } from '../../api/run';
+import { oneAtATime } from '../../api/oneAtATime';
 import { errorMessage } from '../../format/errorMessage';
 import type { EditorActions, ProblemCheck, RunPhase, RunState, TerminalTab } from './types';
 
@@ -93,6 +94,7 @@ export function useEditorRun({
   const op = useRef<'deploy' | 'stop' | 'pause' | 'resume'>(undefined);
   // The deploy that waits for the canvas to be saved, not sent yet; Stop drops it.
   const saving = useRef<object>(undefined);
+  const newestCheck = useRef(0);
   const live = useRef(true);
   const streams = useRef(new Set<AbortController>());
   const latest = useRef({ calls, revision, notify, record: run.record });
@@ -120,15 +122,19 @@ export function useEditorRun({
     }
   }, [scenario]);
 
+  const runCheck = useMemo(() => oneAtATime(() => calls.check(scenario)), [calls, scenario]);
   const check = useCallback(async () => {
+    // An answer with a later check waiting is about sources saved over since: only the newest counts.
+    const mine = ++newestCheck.current;
+    const current = () => live.current && mine === newestCheck.current;
     setProblems((p) => ({ ...p, status: 'checking' }));
     try {
-      const found = await latest.current.calls.check(scenario);
-      if (live.current) setProblems({ status: 'done', problems: found, checkedAt: new Date() });
+      const found = await runCheck();
+      if (current()) setProblems({ status: 'done', problems: found, checkedAt: new Date() });
     } catch {
-      if (live.current) setProblems((p) => ({ ...p, status: 'error' }));
+      if (current()) setProblems((p) => ({ ...p, status: 'error' }));
     }
-  }, [scenario]);
+  }, [runCheck]);
 
   useEffect(() => {
     void refresh();
@@ -253,8 +259,6 @@ export function useEditorRun({
         () => undefined,
         `build the images of ${scenario}`,
       );
-      // Built images clear the problems about them.
-      void check();
     })();
   };
 

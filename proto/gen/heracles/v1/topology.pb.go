@@ -1708,8 +1708,9 @@ type OpenPlcSource struct {
 	// OpenPLC Editor v4.3 project, which the framework compiles, or of a
 	// program the Editor compiled; empty for a PLC programmed later.
 	Program string `protobuf:"bytes,1,opt,name=program,proto3" json:"program,omitempty"`
-	// io, inputs and outputs are a legacy map, kept as written: io names the
-	// located variables (%ID0, %QX0.1) under the scenario's own signal names,
+	// io, inputs and outputs are an authored map that renames the program's
+	// variables: io names the located ones (%ID0, %QX0.1) under the scenario's
+	// own signal names, which Structured Text may not be able to hold,
 	// inputs are pulled into the PLC each step, outputs pushed from it. A node
 	// without them takes its signals from the program: every supported
 	// located variable under its name in lower case, a %I one a field-bus

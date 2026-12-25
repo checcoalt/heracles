@@ -41,9 +41,6 @@ const (
 	ProblemTargetKind_PROBLEM_TARGET_KIND_NODE ProblemTargetKind = 1
 	// PROBLEM_TARGET_KIND_BUS is a bus, fixed in its configuration.
 	ProblemTargetKind_PROBLEM_TARGET_KIND_BUS ProblemTargetKind = 2
-	// PROBLEM_TARGET_KIND_IMAGE is a framework image, fixed by building the
-	// images.
-	ProblemTargetKind_PROBLEM_TARGET_KIND_IMAGE ProblemTargetKind = 3
 )
 
 // Enum value maps for ProblemTargetKind.
@@ -52,13 +49,11 @@ var (
 		0: "PROBLEM_TARGET_KIND_UNSPECIFIED",
 		1: "PROBLEM_TARGET_KIND_NODE",
 		2: "PROBLEM_TARGET_KIND_BUS",
-		3: "PROBLEM_TARGET_KIND_IMAGE",
 	}
 	ProblemTargetKind_value = map[string]int32{
 		"PROBLEM_TARGET_KIND_UNSPECIFIED": 0,
 		"PROBLEM_TARGET_KIND_NODE":        1,
 		"PROBLEM_TARGET_KIND_BUS":         2,
-		"PROBLEM_TARGET_KIND_IMAGE":       3,
 	}
 )
 
@@ -526,10 +521,9 @@ func (x *CheckScenarioRequest) GetScenarioId() string {
 	return ""
 }
 
-// CheckScenarioResponse lists every deploy-blocking problem, in rule order
-// then scenario order, the vm nodes' image files after the descriptor's
-// rules and the missing framework images last; empty when the scenario may
-// deploy.
+// CheckScenarioResponse lists every deploy-blocking problem, in the order of
+// the rules CheckScenario names, then in the scenario's; empty when the scenario
+// may deploy.
 type CheckScenarioResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Problems      []*ScenarioProblem     `protobuf:"bytes,1,rep,name=problems,proto3" json:"problems,omitempty"`
@@ -579,16 +573,17 @@ func (x *CheckScenarioResponse) GetProblems() []*ScenarioProblem {
 // the backend next to each rule.
 type ScenarioProblem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// code is the stable snake_case id of the rule, such as "secret_unset",
-	// "vm_usb_image_unusable" or "image_missing".
+	// code is the stable snake_case id of the rule, such as "secret_unset" or
+	// "vm_usb_image_unusable".
 	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
 	// target is what the problem is about.
 	Target *ProblemTarget `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
 	// section is the configuration section the problem is fixed in: one of
-	// general, interfaces, signals, plant, protocols, secrets, bus; empty
-	// when none.
+	// general, interfaces, signals, plant, protocols, secrets, bus, container,
+	// actor.
 	Section string `protobuf:"bytes,3,opt,name=section,proto3" json:"section,omitempty"`
-	// message states the problem in one sentence, naming its target.
+	// message states the problem in one sentence, naming its target; that of an
+	// OpenPLC project that does not compile goes on with the compiler's lines.
 	Message string `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
 	// remedy says what to do, in one sentence.
 	Remedy        string `protobuf:"bytes,5,opt,name=remedy,proto3" json:"remedy,omitempty"`
@@ -666,12 +661,11 @@ type ProblemTarget struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// kind is the target's kind.
 	Kind ProblemTargetKind `protobuf:"varint,1,opt,name=kind,proto3,enum=heracles.v1.ProblemTargetKind" json:"kind,omitempty"`
-	// name is the node name, bus name or image reference; empty for the
-	// scenario.
+	// name is the node's or the bus's name.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// field optionally narrows the target, such as a secret's path within
-	// its node, a signal id, or "vm.disk", "vm.usb_image" and "vm.initrd"
-	// for a vm node's image files.
+	// its node, a signal id, a host port, bind, file or hardware, or "vm.disk", "vm.usb_image"
+	// and "vm.initrd" for a vm node's image files.
 	Field         string `protobuf:"bytes,3,opt,name=field,proto3" json:"field,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6082,12 +6076,11 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\bBuildArg\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12(\n" +
 	"\rdefault_value\x18\x02 \x01(\tH\x00R\fdefaultValue\x88\x01\x01B\x10\n" +
-	"\x0e_default_value*\x92\x01\n" +
+	"\x0e_default_value*s\n" +
 	"\x11ProblemTargetKind\x12#\n" +
 	"\x1fPROBLEM_TARGET_KIND_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18PROBLEM_TARGET_KIND_NODE\x10\x01\x12\x1b\n" +
-	"\x17PROBLEM_TARGET_KIND_BUS\x10\x02\x12\x1d\n" +
-	"\x19PROBLEM_TARGET_KIND_IMAGE\x10\x03*j\n" +
+	"\x17PROBLEM_TARGET_KIND_BUS\x10\x02*j\n" +
 	"\tEventKind\x12\x1a\n" +
 	"\x16EVENT_KIND_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fEVENT_KIND_INFO\x10\x01\x12\x16\n" +

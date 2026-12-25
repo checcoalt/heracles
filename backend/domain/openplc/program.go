@@ -16,6 +16,10 @@ import (
 // neither an OpenPLC Editor v4.3 project nor a program it compiled.
 var ErrNotProgram = errors.New("neither an OpenPLC Editor v4.3 project nor a program it compiled for the OpenPLC Runtime v4")
 
+// ErrCompile reports an OpenPLC Editor project that does not compile, with the
+// Editor's own messages, or that gave no result in the time a compile has.
+var ErrCompile = errors.New("the OpenPLC project does not compile")
+
 // ArchiveKind is what an openplc node's program archive holds.
 type ArchiveKind int
 

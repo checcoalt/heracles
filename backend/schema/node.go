@@ -142,7 +142,7 @@ type Node struct {
 	Env            []string `secret:"env"`
 	Binds          []string
 	SeedFiles      []SeedFile
-	PublishedPorts []string
+	PublishedPorts []PublishedPort
 	Plant          *Plant
 	Controller     *Controller
 	VM             *VMSource

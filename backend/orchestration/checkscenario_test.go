@@ -1,150 +1,240 @@
 package orchestration
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
-	"os"
+	"io/fs"
+	"log/slog"
+	"net/netip"
 	"path/filepath"
-	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
+	"heracles/backend/domain/medium"
 	"heracles/backend/domain/scenario"
 )
 
-// imageDeployer is a recordingDeployer whose images are present unless
-// named in missing; err makes every ImageExists fail. checked records the
-// references asked about.
-type imageDeployer struct {
+// compileDeployer is a recordingDeployer whose one-shot compile containers end
+// with exit status code, after onWait when set.
+type compileDeployer struct {
 	*recordingDeployer
-	missing map[string]bool
-	err     error
-	checked []string
+	code   int
+	onWait func()
 }
 
-func (d *imageDeployer) ImageExists(_ context.Context, ref string) (bool, error) {
-	d.checked = append(d.checked, ref)
-	if d.err != nil {
-		return false, d.err
+// Wait ends at once with the scripted status.
+func (d *compileDeployer) Wait(context.Context, string) (int, error) {
+	if d.onWait != nil {
+		d.onWait()
 	}
-	return !d.missing[ref], nil
+	return d.code, nil
 }
 
-// newCheckOrch builds an orchestrator over root on dep, with the qemu image
-// pulled from a registry rather than built.
-func newCheckOrch(t *testing.T, root string, dep *imageDeployer) *Orchestrator {
+// writeSource writes one file of scenario "demo"'s src/.
+func writeSource(t *testing.T, root, rel, content string) {
 	t.Helper()
-	o, _ := newOrchAndLibrary(t, root, dep)
-	o.cfg.Deployment.QEMUImage = "registry.example/qemu-runner:1"
-	// The vm node of checkScenarioYAML boots a disk the library holds
-	o.cfg.Paths.VMDir = t.TempDir()
-	writeVMFile(t, filepath.Join(o.cfg.Paths.VMDir, "vyos.qcow2"), qcow2Image())
-	return o
+	writeVMFile(t, filepath.Join(root, "demo", "src", filepath.FromSlash(rel)), []byte(content))
 }
 
-// writeControllerScript writes scenario "demo"'s controller script c.py with
-// the given body.
-func writeControllerScript(t *testing.T, root, body string) {
+// openPLCProject is an OpenPLC Editor project archive.
+func openPLCProject(t *testing.T) string {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(root, "demo", "src", "c.py"), []byte(body), 0o600); err != nil {
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	if _, err := w.Create("project.json"); err != nil {
 		t.Fatal(err)
 	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
 }
 
 // declaredScript is a controller script that declares its signals.
 const declaredScript = "INPUTS = ()\nOUTPUTS = ()\n"
 
-// checkScenarioYAML breaks one descriptor rule (a one-member bus) and needs
-// the runner (a controller) and the qemu image (a vm node).
-const checkScenarioYAML = `
+// problemsOf returns "code target" of each problem CheckScenario lists for
+// scenario "demo", in order.
+func problemsOf(t *testing.T, o *Orchestrator) []string {
+	t.Helper()
+	problems, err := o.CheckScenario(t.Context(), "demo")
+	if err != nil {
+		t.Fatalf("CheckScenario: %v", err)
+	}
+	var out []string
+	for _, p := range problems {
+		out = append(out, p.Code+" "+p.Target.Name)
+		if p.Message == "" || p.Remedy == "" || p.Section == "" {
+			t.Errorf("problem %+v lacks its texts or section", p)
+		}
+	}
+	return out
+}
+
+// brokenYAML breaks one rule of each kind, in the order they are listed.
+const brokenYAML = `
 id: demo
 nodes:
-  - name: plc
-    runtime: controller
-    controller: {script: c.py, step: 10ms}
-  - name: guest
-    runtime: vm
-    vm: {disk: vyos.qcow2, cpu: 1, memory_mib: 1024, firmware: bios}
+  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}}
+  - {name: guest, runtime: vm, vm: {disk: gone.qcow2, cpu: 1, memory_mib: 1024, firmware: bios}}
+  - {name: web, image: img, binds: ["/srv/data:/data", "files/gone:/g"], published_ports: ["8086:8086"]}
+  - {name: agent, image: img, actor: true, model_providers: [{name: local, base_url: "http://localhost:11434/v1", model: m}]}
+  - {name: uplink, runtime: hardware, hardware: {kind: ethernet, port: nosuch, mode: macvlan}}
+  - {name: gateway, runtime: hardware, hardware: {kind: ethernet, port: lab, mode: macvlan}}
+  - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, ssid: s, frequency_mhz: 2412}}]}
 buses:
   - {name: canbus-01, kind: can, members: [plc]}
 `
 
-// TestCheckScenarioDescriptorAndImageProblems checks the descriptor's
-// problems come first, then one image problem per built framework image the
-// host lacks, and that a pulled framework image is never checked.
-func TestCheckScenarioDescriptorAndImageProblems(t *testing.T) {
+// TestCheckScenarioListsWhatADeployRefuses checks one list holds the problems of
+// the nodes' code, the descriptor, the nodes' files, the host's configuration, the
+// hardware and radios another scenario holds and its published ports, and that a
+// deploy is refused with the same list, leaving nothing claimed.
+func TestCheckScenarioListsWhatADeployRefuses(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", checkScenarioYAML)
-	writeControllerScript(t, root, declaredScript)
-	dep := &imageDeployer{recordingDeployer: &recordingDeployer{}, missing: map[string]bool{"heracles/node-runner:test": true}}
-	o := newCheckOrch(t, root, dep)
+	writeScenario(t, root, "demo", brokenYAML)
+	writeSource(t, root, "c.py", "def scan(io, dt):\n    pass\n")
+	dep := &recordingDeployer{}
+	o, _ := newOrchAndLibrary(t, root, dep)
+	o.cfg.Paths.VMDir = t.TempDir()
+	o.cfg.Hardware.Ports = map[string]string{"lab": "enp3s0"}
+	o.portProbe = &fakePortProbe{taken: map[string]bool{"127.0.0.1:8086/tcp": true}}
+	o.hostClaims.Take("other", []medium.Claim{
+		{Resource: "port enp3s0", Exclusive: true}, {Resource: "the simulated wifi radios", Exclusive: true},
+	})
+	want := []string{
+		"script_signals_missing plc",
+		"bus_too_few_members canbus-01",
+		"vm_image_missing guest",
+		"node_file_unusable web",
+		"vm_network_unusable guest",
+		"bind_refused web",
+		"actor_without_model_proxy agent",
+		"hardware_missing uplink",
+		"hardware_taken gateway",
+		"hardware_taken ap",
+		"host_port_taken web",
+	}
+	o.cfg.Deployment.PublishedPortAddress = netip.MustParseAddr("127.0.0.1")
+	if got := problemsOf(t, o); !slices.Equal(got, want) {
+		t.Fatalf("problems = %q, want %q", got, want)
+	}
 
-	problems, err := o.CheckScenario(context.Background(), "demo")
+	problems, err := o.CheckScenario(t.Context(), "demo")
 	if err != nil {
-		t.Fatalf("CheckScenario: %v", err)
+		t.Fatal(err)
 	}
-	var codes []string
+	_, err = o.Deploy(t.Context(), "demo", revisionFor(o, "demo"), false)
+	if !errors.Is(err, ErrNotDeployable) {
+		t.Fatalf("Deploy = %v, want ErrNotDeployable", err)
+	}
 	for _, p := range problems {
-		codes = append(codes, p.Code)
+		if !strings.Contains(err.Error(), p.Error()) {
+			t.Errorf("Deploy's error %q lacks the problem %q", err, p.Error())
+		}
 	}
-	if want := []string{scenario.CodeBusTooFewMembers, scenario.CodeImageMissing}; !reflect.DeepEqual(codes, want) {
-		t.Fatalf("codes = %v, want %v", codes, want)
+	if o.registry.IsRunning("demo") || len(dep.built)+len(dep.deployed) != 0 {
+		t.Error("a refused deploy left the scenario registered or touched Docker")
 	}
-	if got := problems[1].Target; got.Kind != ProblemTargetImage || got.Name != "heracles/node-runner:test" {
-		t.Fatalf("image problem target = %+v, want the runner image", got)
-	}
-	if want := []string{"heracles/node-runner:test"}; !reflect.DeepEqual(dep.checked, want) {
-		t.Fatalf("checked images = %v, want only the built runner", dep.checked)
+	o.releaseClaims("other")
+	if left := o.hostClaims.Conflicts("third", []medium.Claim{{Resource: "port enp3s0", Exclusive: true}}); left != nil {
+		t.Errorf("a refused deploy left the port claimed: %+v", left)
 	}
 }
 
-// TestCheckScenarioReady checks a scenario with no problem and every image
-// present gets an empty list.
+// TestCheckScenarioReady checks a scenario with nothing to fix gets an empty
+// list, without asking Docker anything: images a deploy builds or pulls itself
+// are no problem.
 func TestCheckScenarioReady(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}}\n")
-	writeControllerScript(t, root, declaredScript)
-	o := newCheckOrch(t, root, &imageDeployer{recordingDeployer: &recordingDeployer{}})
-	problems, err := o.CheckScenario(context.Background(), "demo")
-	if err != nil || len(problems) != 0 {
-		t.Fatalf("CheckScenario = %+v, %v, want no problem", problems, err)
+	writeSource(t, root, "c.py", declaredScript)
+	o, _ := newOrchAndLibrary(t, root, &recordingDeployer{down: errors.New("daemon unreachable")})
+	if got := problemsOf(t, o); got != nil {
+		t.Fatalf("problems = %q, want none", got)
 	}
-}
-
-// TestCheckScenarioErrors checks an unknown scenario is ErrScenarioNotFound
-// and an image that cannot be inspected fails the check.
-func TestCheckScenarioErrors(t *testing.T) {
-	root := t.TempDir()
-	writeScenario(t, root, "demo", checkScenarioYAML)
-	writeControllerScript(t, root, declaredScript)
-	boom := errors.New("daemon unreachable")
-	o := newCheckOrch(t, root, &imageDeployer{recordingDeployer: &recordingDeployer{}, err: boom})
-
-	if _, err := o.CheckScenario(context.Background(), "ghost"); !errors.Is(err, ErrScenarioNotFound) {
+	if _, err := o.CheckScenario(t.Context(), "ghost"); !errors.Is(err, ErrScenarioNotFound) {
 		t.Fatalf("CheckScenario(ghost) = %v, want ErrScenarioNotFound", err)
 	}
-	if _, err := o.CheckScenario(context.Background(), "demo"); !errors.Is(err, boom) {
-		t.Fatalf("CheckScenario = %v, want the image check's error", err)
+}
+
+// TestCheckScenarioUnreadPlant checks a plant whose script is missing has that
+// problem alone: the field bus rules do not judge signals nobody could read.
+func TestCheckScenarioUnreadPlant(t *testing.T) {
+	root := t.TempDir()
+	writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: tank, runtime: plant, plant: {script: files/t.py, sensors: [level], step: 10ms}}\n")
+	o, _ := newOrchAndLibrary(t, root, &recordingDeployer{})
+	if got, want := problemsOf(t, o), []string{"script_signals_missing tank"}; !slices.Equal(got, want) {
+		t.Fatalf("problems = %q, want %q", got, want)
 	}
 }
 
-// TestCheckScenarioReadsTheNodesCode checks a script without its signal
-// constants is a problem placed before the descriptor's, a program that
-// cannot be read fails the check without passing for a missing scenario.
-func TestCheckScenarioReadsTheNodesCode(t *testing.T) {
-	root := t.TempDir()
-	writeScenario(t, root, "demo", checkScenarioYAML)
-	writeControllerScript(t, root, "def scan(io, dt):\n    pass\n")
-	o := newCheckOrch(t, root, &imageDeployer{recordingDeployer: &recordingDeployer{}})
-	problems, err := o.CheckScenario(context.Background(), "demo")
-	if err != nil {
-		t.Fatalf("CheckScenario: %v", err)
+// TestCheckScenarioOpenPLCProgram checks a program that is missing, is no program
+// or does not compile, with an authored io map too, is a problem of its node with
+// the compiler's text, beside the scenario's other problems.
+func TestCheckScenarioOpenPLCProgram(t *testing.T) {
+	const y = "id: demo\nnodes:\n  - {name: p, runtime: openplc, openplc: {program: files/p.zip%s}}\nbuses:\n  - {name: can0, kind: can, members: [p]}\n"
+	cases := []struct{ name, io, content, message string }{
+		{"missing", "", "", "files/p.zip does not exist"},
+		{"missing with an io map", `, io: {level: "%ID0"}`, "", "files/p.zip does not exist"},
+		{"not a program", "", "text", "files/p.zip cannot run"},
+		{"does not compile", "", openPLCProject(t), "the OpenPLC project does not compile:\nlog id-heracles-openplc-compile"},
 	}
-	if len(problems) == 0 || problems[0].Code != scenario.CodeScriptSignalsMissing || problems[0].Target.Name != "plc" {
-		t.Fatalf("problems = %+v, want script_signals_missing on plc first", problems)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeScenario(t, root, "demo", strings.Replace(y, "%s", tc.io, 1))
+			if tc.content != "" {
+				writeSource(t, root, "files/p.zip", tc.content)
+			}
+			o, _ := newOrchAndLibrary(t, root, &compileDeployer{recordingDeployer: &recordingDeployer{}, code: 1})
+			problems, err := o.CheckScenario(t.Context(), "demo")
+			if err != nil || len(problems) != 2 || problems[1].Code != scenario.CodeBusTooFewMembers {
+				t.Fatalf("CheckScenario = %+v, %v; want the program's problem and the bus's", problems, err)
+			}
+			if p := problems[0]; p.Code != scenario.CodeOpenPLCProgramUnusable || p.Target.Name != "p" || !strings.Contains(p.Message, tc.message) {
+				t.Errorf("problem = %+v, want one on p saying %q", p, tc.message)
+			}
+		})
 	}
+}
 
-	writeScenario(t, root, "plc", "id: plc\nnodes:\n  - {name: p, runtime: openplc, openplc: {program: files/p.zip}}\n")
-	if _, err := o.CheckScenario(context.Background(), "plc"); err == nil || errors.Is(err, ErrScenarioNotFound) {
-		t.Fatalf("CheckScenario(missing program) = %v, want an error other than ErrScenarioNotFound", err)
+// TestCheckScenarioCompilesWithoutTheLock checks the sources can be written while
+// the check compiles a project, and that a second check compiles nothing.
+func TestCheckScenarioCompilesWithoutTheLock(t *testing.T) {
+	root := t.TempDir()
+	writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: p, runtime: openplc, openplc: {program: files/p.zip}}\n")
+	writeSource(t, root, "files/p.zip", openPLCProject(t))
+	dep := &compileDeployer{recordingDeployer: &recordingDeployer{}, code: 1}
+	o, lib := newOrchAndLibrary(t, root, dep)
+	o.cfg.Deployment.OpenPLCCompileTimeout = 0
+	dep.onWait = func() {
+		if _, err := lib.UpdateMetadata(t.Context(), "demo", revision(t, lib), "saved during the check", ""); err != nil {
+			t.Errorf("a save while the check compiles = %v", err)
+		}
+	}
+	for range 2 {
+		if got, want := problemsOf(t, o), []string{"openplc_program_unusable p"}; !slices.Equal(got, want) {
+			t.Fatalf("problems = %q, want %q", got, want)
+		}
+	}
+	if len(dep.deployed) != 1 {
+		t.Errorf("%d compiles, want the second check to use the remembered result", len(dep.deployed))
+	}
+}
+
+// TestOpenPLCProgramMissingContext checks a build context this host lacks does
+// not read as a missing file, which the API answers as a missing scenario.
+func TestOpenPLCProgramMissingContext(t *testing.T) {
+	dep := &recordingDeployer{buildErr: &fs.PathError{Op: "lstat", Path: "runners", Err: fs.ErrNotExist}}
+	cfg := testOrchConfig(t.TempDir())
+	cfg.Deployment.OpenPLCContext = "runners"
+	o := New(cfg, "", Adapters{Deployer: dep}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	_, err := o.OpenPLCProgram(t.Context(), []byte(openPLCProject(t)))
+	if err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "lstat runners") {
+		t.Fatalf("OpenPLCProgram = %v, want the build's failure without fs.ErrNotExist", err)
 	}
 }

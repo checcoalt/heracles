@@ -189,13 +189,6 @@ func (d *recordingDeployer) EnsureImage(context.Context, string, bool) error {
 	return nil
 }
 
-func (d *recordingDeployer) ImageExists(context.Context, string) (bool, error) {
-	if err := d.daemon(); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
 func (d *recordingDeployer) ImageID(context.Context, string) (string, error) {
 	return "sha256:img", d.daemon()
 }
@@ -528,7 +521,7 @@ func testOrchConfig(scenariosDir string) *config.AppConfig {
 		Paths:         config.Paths{ScenariosDir: scenariosDir},
 		Orchestration: config.Orchestration{EventBufferSize: 8},
 		Deployment:    config.Deployment{RunnerImage: "heracles/node-runner:test", RunnerContext: "runners/node-runner", OpcuaKeyBits: 1024, OpcuaCertificateValidity: time.Hour},
-		Management:    config.Management{MaxFileBytes: 1 << 20},
+		Management:    config.Management{MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
 		Observer:      config.Observer{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30, SignalSampleInterval: 10 * time.Millisecond, MediaQueueRecords: 1024},
 		Ethernet:      config.Ethernet{NetemLimit: 1000},
 		Signal:        config.Signal{MaxConnections: 64},
@@ -1271,7 +1264,7 @@ func fullTestConfig(root string) *config.AppConfig {
 			OpcuaKeyBits: 2048, OpcuaCertificateValidity: time.Hour,
 		},
 		Management: config.Management{
-			ImportMaxBytes: 1 << 20, ExportChunkBytes: 4096, MaxFileBytes: 1 << 20, VMImageMaxBytes: 1 << 30,
+			ImportMaxBytes: 1 << 20, ExportChunkBytes: 4096, MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20, VMImageMaxBytes: 1 << 30,
 			UploadDir: filepath.Join(root, "uploads"), UploadChunkBytes: 1 << 20, UploadTTL: time.Hour, MaxUploadSessions: 8,
 		},
 		Wireless: config.Wireless{

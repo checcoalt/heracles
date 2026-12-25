@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
 import type { LogLine } from '../../components';
 import { sampleRunCalls } from './sampleRun';
+import type { Problem } from './types';
 import { useEditorRun, type EditorRunCalls, type EditorRunOptions } from './useEditorRun';
 
 const NODES = ['plc-1', 'hmi-1', 'historian'];
@@ -214,7 +215,7 @@ describe('useEditorRun', () => {
   it('checks the problems when the sources are saved, and keeps the last ones while checking', async () => {
     const calls = sampleRunCalls(0, NODES);
     calls.held.problems = [
-      { code: 'image_missing', target: { kind: 'image', name: 'node-runner' }, problem: 'p', remedy: 'r' },
+      { code: 'bus_too_few_members', target: { kind: 'bus', name: 'can-a' }, problem: 'p', remedy: 'r' },
     ];
     const check = vi.spyOn(calls, 'check');
     const { result, rerender } = setup({ saved: true }, calls);
@@ -226,12 +227,45 @@ describe('useEditorRun', () => {
     rerender({ saved: true });
     expect(result.current.problems).toMatchObject({
       status: 'checking',
-      problems: [{ code: 'image_missing' }],
+      problems: [{ code: 'bus_too_few_members' }],
     });
     await waitFor(() => {
       expect(result.current.problems.status).toBe('done');
     });
     expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs one check at a time: saves made meanwhile get one more, whose answer counts', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    const answers: ((found: Problem[]) => void)[] = [];
+    calls.check = () => new Promise((r) => answers.push(r));
+    const { result, rerender } = setup({ saved: true }, calls);
+    for (const saved of [false, true, false, true]) rerender({ saved });
+    expect(answers).toHaveLength(1);
+    const problem = (name: string): Problem => ({
+      code: 'openplc_program_unusable',
+      target: { kind: 'node', name },
+      problem: 'p',
+      remedy: 'r',
+    });
+    act(() => {
+      answers[0]?.([problem('old')]);
+    });
+    await waitFor(() => {
+      expect(answers).toHaveLength(2);
+    });
+    // The answer is about sources saved over since: the check still runs.
+    expect(result.current.problems).toMatchObject({ status: 'checking', problems: [] });
+    act(() => {
+      answers[1]?.([problem('new')]);
+    });
+    await waitFor(() => {
+      expect(result.current.problems).toMatchObject({
+        status: 'done',
+        problems: [{ target: { name: 'new' } }],
+      });
+    });
+    expect(answers).toHaveLength(2);
   });
 
   it('reports a check that could not run, and runs it again on retry', async () => {

@@ -138,7 +138,7 @@ A node type is a shared template and its values are public, in the library as in
 
 A provider key marked `export_key: true` is the one secret of a node kept in `src/`. The protocol library says which binding settings are secrets and what a binding may hold, which `SaveTopology` checks with `scenario.CheckBindings`. `ReadProtocols` reads the descriptor of every known protocol once, at startup, where a missing or invalid one is an error; the repository is built with the result and gives it to its callers (`Protocols`).
 
-`Load` and `LoadSnapshot` put the stored values back before they validate, so a hand-edited store cannot inject what a save refuses. A secret this host does not hold, as in an imported or cloned scenario, stays the placeholder, and `scenario.ValidateDeployReady` refuses the deploy until it is entered again.
+`Load` and `LoadSnapshot` put the stored values back before they validate, so a hand-edited store cannot inject what a save refuses. A secret this host does not hold, as in an imported or cloned scenario, stays the placeholder, and `scenario.DeployProblems` keeps the scenario from deploying until it is entered again.
 
 What leaves the host is sealed on the fly, whatever `src/` holds. `ExportSnapshot` and `PublishedFiles`, which a commit preparation records, seal a copy of the descriptor, so a source still holding clear secrets (written before the store, or checked out from a repository that held them) never leaves in clear. When the caller asks for the secrets, they put every stored value back in that copy instead.
 

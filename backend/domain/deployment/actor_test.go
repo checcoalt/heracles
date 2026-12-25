@@ -150,8 +150,8 @@ func TestDeployActorFailures(t *testing.T) {
 		dep := &fakeDeployer{}
 		m := testManager(dep)
 		err := m.Deploy(context.Background(), []schema.Node{actorNode()}, nil, nil, Layout{}, nil)
-		if !errors.Is(err, errNoModelProxy) {
-			t.Fatalf("Deploy() = %v, want errNoModelProxy", err)
+		if err == nil || !strings.Contains(err.Error(), "model proxy") {
+			t.Fatalf("Deploy() = %v, want a refusal naming the model proxy", err)
 		}
 		if len(dep.deployed) != 0 {
 			t.Fatalf("deployed = %v, want none", dep.deployed)

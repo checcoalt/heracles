@@ -284,7 +284,8 @@
   transform: translateX(-50%);
 }
 
-.sc-ed__lock {
+/* A short note over the canvas: an icon and a sentence. */
+.sc-ed__note {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -298,7 +299,7 @@
   line-height: var(--type-body-line);
 }
 
-.sc-ed__lock .hs-icon {
+.sc-ed__note .hs-icon {
   flex: none;
   color: var(--text-secondary);
 }
@@ -310,6 +311,40 @@
 
 .sc-ed__failure {
   width: min(var(--size-dialog-lg), calc(100% - var(--space-8)));
+}
+
+/*
+ * A notice about a read still running, bottom start, above the canvas bar: empty, it takes no
+ * clicks. The width is set because a banner takes its size from its container.
+ */
+.sc-ed__corner {
+  position: absolute;
+  bottom: calc(var(--space-4) * 2 + var(--size-control-lg));
+  left: var(--space-4);
+  z-index: var(--z-raised);
+  width: min(var(--size-dialog-sm), calc(100% - var(--space-8)));
+  pointer-events: none;
+}
+
+.sc-ed__corner > * {
+  pointer-events: auto;
+}
+
+.sc-ed__corner > .sc-ed__note {
+  width: fit-content;
+}
+
+/* A banner's tint lets what is under it show: over the canvas it needs a ground. */
+.sc-ed__corner:has(> .hs-banner) {
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+}
+
+/* The legend has this corner: the notice goes to the top. */
+.sc-ed__canvas:has(.sc-view--bottom-start) .sc-ed__corner {
+  top: var(--space-4);
+  bottom: auto;
 }
 
 /* The activity bar: one button per right-hand panel. */

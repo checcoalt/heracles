@@ -40,7 +40,6 @@ func newOrchAndLibrary(t *testing.T, root string, dep deployment.Deployer) (*Orc
 	coord := testCoordinator(t, cfg)
 	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, coord, slog.New(slog.DiscardHandler))
 	lib := newTestLibrary(t, cfg, o, coord)
-	o.UseVMImages(lib)
 	return o, lib
 }
 
@@ -329,14 +328,14 @@ func TestDeployAndBuildRunOnlyTheRevisionSeen(t *testing.T) {
 	}
 }
 
-// TestCompileOpenPLCProjectRunsTheOpenPLCImage checks a project compiles in
+// TestOpenPLCProgramRunsTheOpenPLCImage checks a project compiles in
 // a one-shot container of the configured openplc-runner image, bounded by the
 // configured compile timeout.
-func TestCompileOpenPLCProjectRunsTheOpenPLCImage(t *testing.T) {
+func TestOpenPLCProgramRunsTheOpenPLCImage(t *testing.T) {
 	dep := &recordingDeployer{}
 	o, _ := newOrchAndLibrary(t, t.TempDir(), dep)
 	o.cfg.Deployment.OpenPLCCompileTimeout = time.Millisecond
-	if _, err := o.CompileOpenPLCProject(context.Background(), []byte("project")); err == nil {
+	if _, err := o.OpenPLCProgram(context.Background(), []byte(openPLCProject(t))); err == nil {
 		t.Fatal("a compile that never ends = nil, want an error")
 	}
 	if len(dep.deployed) != 1 || dep.deployed[0].Image != o.cfg.Deployment.OpenPLCImage || len(dep.removed) != 1 {

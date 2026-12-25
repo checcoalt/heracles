@@ -91,22 +91,6 @@ func (m *Manager) imageNeeds(nodes []schema.Node) (map[string]docker.BuildSpec, 
 	return builds, pulls, framework, nil
 }
 
-// FrameworkImagesFor returns, sorted, the framework images nodes run or
-// build on: the ones BuildImages makes available for them.
-func FrameworkImagesFor(nodes []schema.Node) ([]FrameworkImageKey, error) {
-	keys := make(map[FrameworkImageKey]bool)
-	for _, node := range nodes {
-		p, ok := runtimeProfiles[node.Runtime]
-		if !ok {
-			return nil, fmt.Errorf("node %q: unknown runtime %q", node.Name, node.Runtime)
-		}
-		if key := nodeFramework(node, p); key != "" {
-			keys[key] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(keys)), nil
-}
-
 // nodeFramework names the framework image node needs, or "": its runtime's
 // own image (profile p), else the one its image derives from.
 func nodeFramework(node schema.Node, p runtimeProfile) FrameworkImageKey {

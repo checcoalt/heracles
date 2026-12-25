@@ -41,7 +41,6 @@ import type {
   TerminalTab,
 } from './types';
 import { ProblemsPanel } from './problems/ProblemsPanel';
-import type { ProblemAction } from './problems/problems';
 import { useWidthClass } from './useWidthClass';
 import { savedSingleKeyShortcuts } from '../../hooks/useSingleKeyShortcuts';
 import {
@@ -120,6 +119,8 @@ export interface ScenarioEditorProps {
   online?: boolean;
   /** A notice above the canvas, such as a save that failed; shown while given. */
   notice?: ReactNode;
+  /** A small notice in the canvas's bottom start corner, about a read still running; shown while given. */
+  cornerNotice?: ReactNode;
   /** The canvas: the topology, its history and its view. */
   engine: CanvasApi;
   /**
@@ -227,6 +228,7 @@ export function ScenarioEditor({
   connectShell,
   online = true,
   notice,
+  cornerNotice,
   engine,
   problems,
   onRetryCheck,
@@ -339,11 +341,10 @@ export function ScenarioEditor({
     if (node) engine.select({ nodes: [node.node.name], drawings: [] });
     centerAt(box.x + box.width / 2, box.y + box.height / 2);
   };
-  /** A problem row's action. */
-  const fixProblem = (a: ProblemAction) => {
-    if (a.kind === 'build') actions.onBuild();
-    else if (a.target === 'bus') setOpenBus(a.name);
-    else configure(a.name, a.section, a.iface);
+  /** Opens the configuration a problem is fixed in. */
+  const fixProblem = ({ target, section, iface }: Problem) => {
+    if (target.kind === 'bus') setOpenBus(target.name);
+    else configure(target.name, section, iface);
   };
 
   // The short dialog open now, and the snapshots it shows (undefined while loading).
@@ -876,7 +877,7 @@ export function ScenarioEditor({
 
             {/* What the canvas cannot do now, and why */}
             {locked && run.phase !== 'stopping' && run.phase !== 'failed' && (
-              <p className="sc-ed__lock" role="status">
+              <p className="sc-ed__note sc-ed__lock" role="status">
                 <LockIcon className="hs-icon" aria-hidden />
                 {locked}
               </p>
@@ -892,6 +893,8 @@ export function ScenarioEditor({
                 </Banner>
               </div>
             )}
+
+            <div className="sc-ed__corner">{cornerNotice}</div>
 
             <CanvasBar
               libraryOpen={showLibrary}
@@ -993,7 +996,7 @@ export function ScenarioEditor({
                   check={problems ?? { status: 'done', problems: [] }}
                   deployRefused={deployRefused}
                   onSelect={showTarget}
-                  onAction={fixProblem}
+                  onConfigure={fixProblem}
                   onDeploy={deploy}
                 />
               ) : (

@@ -226,7 +226,7 @@ func TestGooseOpenPLCSurvivesStopAndUploadUnderTraffic(t *testing.T) {
 	const cycles = 3
 	ctx := context.Background()
 	env := deployGooseOpenPLC(t)
-	program, err := env.mgr.openPLCProgram(ctx, env.plc, env.srcDir, func(string) {})
+	program, err := env.mgr.openPLCProgram(ctx, env.plc, env.srcDir)
 	if err != nil {
 		t.Fatalf("compile program: %v", err)
 	}

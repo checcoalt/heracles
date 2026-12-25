@@ -49,19 +49,16 @@ func TestHostBindingString(t *testing.T) {
 	}
 }
 
-// TestHostBindings expands every node's rules on the publish address, with
-// tcp as the default protocol, and refuses a malformed rule.
+// TestHostBindings expands every node's published ports on the publish address,
+// in order.
 func TestHostBindings(t *testing.T) {
 	addr := netip.MustParseAddr("127.0.0.1")
 	nodes := []schema.Node{
-		{Name: "influx", PublishedPorts: []string{"8086:8086/tcp", "8089:8089/udp"}},
+		{Name: "influx", PublishedPorts: []schema.PublishedPort{{HostPort: 8086, ContainerPort: 8086, Proto: schema.PortTCP}, {HostPort: 8089, ContainerPort: 8089, Proto: schema.PortUDP}}},
 		{Name: "plc"},
-		{Name: "grafana", PublishedPorts: []string{"3000:3000"}},
+		{Name: "grafana", PublishedPorts: []schema.PublishedPort{{HostPort: 3000, ContainerPort: 3000, Proto: schema.PortTCP}}},
 	}
-	got, err := HostBindings(nodes, addr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := HostBindings(nodes, addr)
 	want := []NodeBinding{
 		{Node: "influx", HostBinding: bind("127.0.0.1", 8086, schema.PortTCP)},
 		{Node: "influx", HostBinding: bind("127.0.0.1", 8089, schema.PortUDP)},
@@ -74,9 +71,6 @@ func TestHostBindings(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("binding %d = %+v, want %+v", i, got[i], want[i])
 		}
-	}
-	if _, err := HostBindings([]schema.Node{{Name: "bad", PublishedPorts: []string{"8086"}}}, addr); err == nil {
-		t.Error("malformed rule accepted")
 	}
 }
 

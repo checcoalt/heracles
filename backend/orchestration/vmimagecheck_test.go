@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -50,27 +50,35 @@ nodes:
   - name: good
     runtime: vm
     vm: {disk: disk.qcow2, cpu: 1, memory_mib: 512, firmware: bios, usb_image: stick.img}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
   - name: kernel
     runtime: vm
     vm: {disk: bzImage, boot: kernel, cpu: 1, memory_mib: 512, firmware: bios}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
   - name: own
     runtime: vm
     vm: {disk: files/own.qcow2, cpu: 1, memory_mib: 512, firmware: bios}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
   - name: usbdisk
     runtime: vm
     vm: {disk: disk.qcow2, cpu: 1, memory_mib: 512, firmware: bios, usb_image: disk.qcow2}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
   - name: rawdisk
     runtime: vm
     vm: {disk: stick.img, cpu: 1, memory_mib: 512, firmware: bios}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
   - name: diskkernel
     runtime: vm
     vm: {disk: disk.qcow2, boot: kernel, cpu: 1, memory_mib: 512, firmware: bios}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
   - name: gone
     runtime: vm
     vm: {disk: gone.qcow2, cpu: 1, memory_mib: 512, firmware: bios, usb_image: files/gone.img}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
   - name: folder
     runtime: vm
     vm: {disk: folder, cpu: 1, memory_mib: 512, firmware: bios}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
 `
 
 // newVMCheckOrch builds an orchestrator over the scenario demo of
@@ -81,8 +89,7 @@ func newVMCheckOrch(t *testing.T) (*Orchestrator, *management.Library, string) {
 	t.Helper()
 	root := t.TempDir()
 	writeScenario(t, root, "demo", vmScenarioYAML)
-	o, lib := newOrchAndLibrary(t, root, &imageDeployer{recordingDeployer: &recordingDeployer{}})
-	o.cfg.Deployment.QEMUImage = "registry.example/qemu-runner:1"
+	o, lib := newOrchAndLibrary(t, root, &recordingDeployer{})
 	vmDir := t.TempDir()
 	o.cfg.Paths.VMDir = vmDir
 	writeVMFile(t, filepath.Join(vmDir, "disk.qcow2"), qcow2Image())
@@ -143,6 +150,7 @@ nodes:
   - name: locked
     runtime: vm
     vm: {disk: locked.qcow2, cpu: 1, memory_mib: 512, firmware: bios, usb_image: away.img}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
 `)
 	vmDir := o.cfg.Paths.VMDir
 	writeVMFile(t, filepath.Join(vmDir, "locked.qcow2"), qcow2Image())
@@ -158,33 +166,20 @@ nodes:
 	if err != nil || len(problems) != 2 {
 		t.Fatalf("CheckScenario = %+v, %v, want two problems", problems, err)
 	}
-	for i, remedy := range []string{"read permission", "out of the library folder"} {
+	for i, remedy := range []string{"read permission", "out of its folder"} {
 		if problems[i].Code != scenario.CodeVMImageUnreadable || !strings.Contains(problems[i].Remedy, remedy) {
 			t.Errorf("problem %d = %+v, want vm_image_unreadable saying %q", i, problems[i], remedy)
 		}
 	}
 }
 
-// failingVMImages is a NodeVMImages whose every answer is err.
-type failingVMImages struct{ err error }
-
-func (f failingVMImages) NodeVMImage(context.Context, string, string) (management.VMImage, error) {
-	return management.VMImage{}, f.err
-}
-
-// TestCheckScenarioVMImageError checks a failure other than a missing or
-// unreadable file fails the check, and that an orchestrator without a
-// reader skips the rule.
+// TestCheckScenarioVMImageError checks a library folder that cannot be looked
+// into fails the check, without passing for a missing scenario.
 func TestCheckScenarioVMImageError(t *testing.T) {
 	o, _, _ := newVMCheckOrch(t)
-	boom := errors.New("library unavailable")
-	o.UseVMImages(failingVMImages{boom})
-	if _, err := o.CheckScenario(context.Background(), "demo"); !errors.Is(err, boom) || errors.Is(err, ErrScenarioNotFound) {
-		t.Fatalf("CheckScenario = %v, want the reader's error", err)
-	}
-	o.UseVMImages(nil)
-	if problems, err := o.CheckScenario(context.Background(), "demo"); err != nil || len(problems) != 0 {
-		t.Fatalf("CheckScenario without a reader = %+v, %v, want no problem", problems, err)
+	o.cfg.Paths.VMDir = filepath.Join(o.cfg.Paths.VMDir, "disk.qcow2")
+	if _, err := o.CheckScenario(context.Background(), "demo"); err == nil || errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("CheckScenario = %v, want the folder's error", err)
 	}
 }
 
@@ -211,30 +206,6 @@ func TestDeployRefusesUnusableVMImages(t *testing.T) {
 	}
 }
 
-// TestVMImageProblemsOrder checks the rule's problems sit after the
-// descriptor's and before the framework images'.
-func TestVMImageProblemsOrder(t *testing.T) {
-	root := t.TempDir()
-	writeScenario(t, root, "demo", checkScenarioYAML)
-	writeControllerScript(t, root, declaredScript)
-	dep := &imageDeployer{recordingDeployer: &recordingDeployer{}, missing: map[string]bool{"heracles/node-runner:test": true}}
-	o := newCheckOrch(t, root, dep)
-	if err := os.Remove(filepath.Join(o.cfg.Paths.VMDir, "vyos.qcow2")); err != nil {
-		t.Fatal(err)
-	}
-	problems, err := o.CheckScenario(context.Background(), "demo")
-	if err != nil {
-		t.Fatalf("CheckScenario: %v", err)
-	}
-	var codes []string
-	for _, p := range problems {
-		codes = append(codes, p.Code)
-	}
-	if want := []string{scenario.CodeBusTooFewMembers, scenario.CodeVMImageMissing, scenario.CodeImageMissing}; !reflect.DeepEqual(codes, want) {
-		t.Fatalf("codes = %v, want %v", codes, want)
-	}
-}
-
 // TestCheckScenarioVMInitrd checks a kernel boot's initrd is a problem on
 // vm.initrd only when it does not exist or cannot be read: any file is an
 // initrd, a compressed archive and one under the scenario's files included.
@@ -246,18 +217,21 @@ nodes:
   - name: packed
     runtime: vm
     vm: {disk: bzImage, boot: kernel, initrd: initramfs.cpio.gz, cpu: 1, memory_mib: 512, firmware: bios}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
   - name: own
     runtime: vm
     vm: {disk: bzImage, boot: kernel, initrd: files/boot/initrd.img, cpu: 1, memory_mib: 512, firmware: bios}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
   - name: gone
     runtime: vm
     vm: {disk: bzImage, boot: kernel, initrd: files/gone.img, cpu: 1, memory_mib: 512, firmware: bios}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
   - name: folder
     runtime: vm
     vm: {disk: bzImage, boot: kernel, initrd: folder, cpu: 1, memory_mib: 512, firmware: bios}
+    interfaces: [{name: eth1, address: 10.0.0.2/24}]
 `)
-	o, _ := newOrchAndLibrary(t, root, &imageDeployer{recordingDeployer: &recordingDeployer{}})
-	o.cfg.Deployment.QEMUImage = "registry.example/qemu-runner:1"
+	o, _ := newOrchAndLibrary(t, root, &recordingDeployer{})
 	vmDir := t.TempDir()
 	o.cfg.Paths.VMDir = vmDir
 	writeVMFile(t, filepath.Join(vmDir, "bzImage"), linuxImage())

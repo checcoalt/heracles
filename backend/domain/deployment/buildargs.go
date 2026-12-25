@@ -23,8 +23,8 @@ type DockerfileArg struct {
 
 // ParseDockerfileArgs returns the ARGs the Dockerfile read from r declares,
 // in declaration order, each once; the first default given to a name wins.
-// Line continuations are joined and comments skipped; a default holds no
-// quote and no space.
+// Comment lines are skipped, also between the lines of one instruction, and
+// line continuations joined; a default holds no quote and no space.
 func ParseDockerfileArgs(r io.Reader) ([]DockerfileArg, error) {
 	var args []DockerfileArg
 	index := map[string]int{}
@@ -32,6 +32,9 @@ func ParseDockerfileArgs(r io.Reader) ([]DockerfileArg, error) {
 	var logical strings.Builder
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
 		// A trailing backslash continues the instruction on the next line
 		if cont, ok := strings.CutSuffix(line, `\`); ok {
 			logical.WriteString(cont + " ")
@@ -40,9 +43,6 @@ func ParseDockerfileArgs(r io.Reader) ([]DockerfileArg, error) {
 		logical.WriteString(line)
 		instruction := logical.String()
 		logical.Reset()
-		if strings.HasPrefix(instruction, "#") {
-			continue
-		}
 		fields := strings.Fields(instruction)
 		if len(fields) < 2 || !strings.EqualFold(fields[0], "ARG") {
 			continue

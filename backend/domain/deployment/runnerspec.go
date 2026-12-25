@@ -2,6 +2,7 @@ package deployment
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -291,6 +292,24 @@ func resolveSrcPath(srcDir, rel, desc string) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// srcFile returns the path and state of the regular file rel names under srcDir,
+// confined to it as resolveSrcPath does. desc names the field in errors.
+func srcFile(srcDir, rel, desc string) (string, os.FileInfo, error) {
+	path, err := resolveSrcPath(srcDir, rel, desc)
+	if err != nil {
+		return "", nil, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		// Without the host's path, which means nothing to the scenario's author
+		return "", nil, fmt.Errorf("%s %q: %w", desc, rel, errors.Unwrap(err))
+	}
+	if !info.Mode().IsRegular() {
+		return "", nil, fmt.Errorf("%s %q is not a regular file", desc, rel)
+	}
+	return path, info, nil
 }
 
 // requireContainedAfterSymlinks rejects path when it exists and resolves

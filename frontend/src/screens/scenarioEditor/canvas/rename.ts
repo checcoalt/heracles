@@ -1,10 +1,9 @@
 import { namesOf, withReferences } from '../../../api/references';
 import type { TopologyNodeData } from '../topology/types';
 import { alignRadios } from './linking';
-import { mapPeers } from './links';
 import type { CanvasModel } from './model';
 
-/** The model with a node renamed everywhere it is named: links, other nodes' settings, signal peers and flows. */
+/** The model with a node renamed everywhere it is named: links, other nodes' settings and flows. */
 export function renameNode(model: CanvasModel, from: string, to: string): CanvasModel {
   if (from === to) return model;
   const names = namesOf(model.nodes, new Map([[from, to]]));
@@ -14,7 +13,7 @@ export function renameNode(model: CanvasModel, from: string, to: string): Canvas
     nodes: model.nodes.map((n) => ({
       ...n,
       node: {
-        ...mapPeers(n.node, (p) => (p === from ? to : p)),
+        ...n.node,
         name: n.node.name === from ? to : n.node.name,
         wire: withReferences(n.node.wire, names),
       },

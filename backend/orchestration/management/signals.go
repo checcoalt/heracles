@@ -2,77 +2,66 @@ package management
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"heracles/backend/domain/nodesignals"
+	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
 )
 
-// ListNodeSignals returns the signals node of scenario id declares in its
-// code, read from the scenario's sources at rest (nodesignals.Of): no
-// running scenario is needed. A missing node is ErrNodeNotInScenario; code that
-// does not say (no constants, a malformed literal, an unreadable FMU or
-// program, a legacy list that disagrees) is ErrNodeSignals wrapping why.
-func (o *Library) ListNodeSignals(ctx context.Context, id, node string) ([]nodesignals.Signal, error) {
-	var signals []nodesignals.Signal
-	err := o.readNodes(ctx, id, func(nodes []schema.Node, src nodesignals.Sources) error {
-		n, ok := schema.FindNode(nodes, node)
-		if !ok {
-			return fmt.Errorf("scenario %q: %w: %q", id, ErrNodeNotInScenario, node)
-		}
-		var err error
-		if signals, err = nodesignals.Of(ctx, n, src); err != nil {
-			return fmt.Errorf("node %q: %w: %w", node, ErrNodeSignals, err)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return signals, nil
-}
-
-// NodeSignals is the signals one node declares, or why its code does not
-// say.
+// NodeSignals is the signals one node declares in its code, or the problem
+// that keeps its code from saying.
 type NodeSignals struct {
 	Node    string
 	Signals []nodesignals.Signal
-	Err     error
+	Problem string
 }
 
-// ListAllSignals returns the signals of every node of scenario id from one
-// read of it, as ListNodeSignals does for one; a node that declares none is
-// left out.
-func (o *Library) ListAllSignals(ctx context.Context, id string) ([]NodeSignals, error) {
-	var out []NodeSignals
-	err := o.readNodes(ctx, id, func(nodes []schema.Node, src nodesignals.Sources) error {
-		for _, n := range nodes {
-			signals, err := nodesignals.Of(ctx, n, src)
-			if len(signals) > 0 || err != nil {
-				out = append(out, NodeSignals{Node: n.Name, Signals: signals, Err: err})
-			}
-		}
-		return ctx.Err()
-	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// readNodes runs fn over scenario id's nodes and the sources of their code,
-// under the scenario's lock.
-func (o *Library) readNodes(ctx context.Context, id string, fn func([]schema.Node, nodesignals.Sources) error) error {
-	_, err := o.sources.Read(ctx, id, func() error {
+// ListNodeSignals returns, in order, the signals each node of scenario id
+// declares in its code (nodesignals.Of), or those of node alone when it is not
+// empty. The code is read from the sources at rest, under the scenario's lock,
+// so no running scenario is needed; an OpenPLC project is compiled after the
+// lock is released. A node of no such name is ErrNodeNotInScenario, and a
+// failure of the host the error of the whole call.
+func (o *Library) ListNodeSignals(ctx context.Context, id, node string) ([]NodeSignals, error) {
+	var (
+		nodes []schema.Node
+		code  nodesignals.Code
+	)
+	if _, err := o.sources.Read(ctx, id, func() error {
 		sc, err := o.repo().Load(ctx, id)
 		if err != nil {
 			return err
+		}
+		nodes = sc.Nodes
+		if node != "" {
+			n, ok := schema.FindNode(sc.Nodes, node)
+			if !ok {
+				return fmt.Errorf("scenario %q: %w: %q", id, ErrNodeNotInScenario, node)
+			}
+			nodes = []schema.Node{n}
 		}
 		srcDir, err := o.repo().SrcDir(id)
 		if err != nil {
 			return err
 		}
-		return fn(sc.Nodes, nodesignals.DirSources{Dir: srcDir, MaxBytes: o.cfg.Management.MaxFileBytes, Compile: o.compiler.CompileOpenPLCProject})
-	})
-	return err
+		code, err = nodesignals.ReadCode(ctx, srcDir, nodes, o.cfg.Management.NodeCodeMaxBytes, o.compiler.OpenPLCProgram)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	out := make([]NodeSignals, len(nodes))
+	for i, n := range nodes {
+		signals, err := nodesignals.Of(ctx, n, code)
+		var problem scenario.Problem
+		if err != nil && !errors.As(err, &problem) {
+			return nil, err
+		}
+		out[i] = NodeSignals{Node: n.Name, Signals: signals}
+		if err != nil {
+			out[i].Problem = problem.Error()
+		}
+	}
+	return out, nil
 }

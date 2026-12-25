@@ -262,14 +262,20 @@ class ControlServiceServicer:
 
     def CheckScenario(self, request, context):
         """CheckScenario returns every problem that keeps a scenario from
-        deploying, all at once, from its current sources: the descriptor's
-        deploy rules (unset secrets, field-bus signals, bus members, CANopen
-        bindings), each vm node's disk, kernel, USB image or initrd that is
-        missing or unreadable, or of a format the node cannot use that way (an
-        initrd is any file), then each
-        framework image its nodes need that Heracles builds and this host
-        lacks. An empty list means it may deploy. It changes nothing; an
-        unknown scenario answers NOT_FOUND.
+        deploying, all at once, from its current sources: the same Deploy refuses
+        it with. They are the nodes' code (signals it does not declare, an
+        OpenPLC program that is missing, is not one or does not compile), the
+        descriptor's rules (unset secrets, field-bus signals, bus members,
+        binding settings, CANopen, host ports published twice, interface names,
+        link addresses, GOOSE), the nodes' files (a vm's disk, kernel, USB image
+        and initrd, seed files, relative binds), and what this host refuses or
+        another running scenario holds (bind mounts, an actor without the model
+        proxy, a vm's network, hardware ports, radios and devices, published
+        ports). An empty list means it may deploy. It
+        changes no source; checking an OpenPLC Editor project compiles it, unless
+        its result is remembered, and may build the openplc-runner image first. An
+        unknown scenario answers NOT_FOUND, a Docker daemon the compile cannot
+        reach UNAVAILABLE.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

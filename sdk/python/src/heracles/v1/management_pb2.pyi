@@ -717,12 +717,10 @@ class ListNodeSignalsRequest(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ..., node: _Optional[str] = ...) -> None: ...
 
 class ListNodeSignalsResponse(_message.Message):
-    __slots__ = ("signals", "nodes")
-    SIGNALS_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("nodes",)
     NODES_FIELD_NUMBER: _ClassVar[int]
-    signals: _containers.RepeatedCompositeFieldContainer[NodeSignal]
     nodes: _containers.RepeatedCompositeFieldContainer[NodeSignals]
-    def __init__(self, signals: _Optional[_Iterable[_Union[NodeSignal, _Mapping]]] = ..., nodes: _Optional[_Iterable[_Union[NodeSignals, _Mapping]]] = ...) -> None: ...
+    def __init__(self, nodes: _Optional[_Iterable[_Union[NodeSignals, _Mapping]]] = ...) -> None: ...
 
 class NodeSignals(_message.Message):
     __slots__ = ("node", "signals", "error")

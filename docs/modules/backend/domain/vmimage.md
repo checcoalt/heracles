@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/domain/vmimage` tells what a file of the VM image library is from its first bytes: its format, what a `vm` node can use it as, and, when a use is missing, why and what fixes it. It sits in the domain layer and is pure: the caller reads the header and passes the bytes; the package touches no filesystem, imports only the Go standard library, and does not log (see [logging](../logging.md)). [orchestration/management](../orchestration/management.md) is its caller: it reads the first `HeaderBytes` of each image of `vm_dir` for `ListVMImages`, hands the bytes a browser sends to `InspectVMImage` before an upload, and reads the files a scenario's vm nodes name for the check before a deploy; `api` returns the results over the wire.
+`backend/domain/vmimage` tells what a vm image file is from its first bytes: its format, what a `vm` node can use it as, and, when a use is missing, why and what fixes it. It sits in the domain layer. `Detect` judges the bytes and is pure; `Read` judges a file of a folder, reading its header alone; it traces each read and logs at DEBUG why one failed (see [logging](../logging.md)). [orchestration/management](../orchestration/management.md) reads each image of `vm_dir` for `ListVMImages`, and hands the bytes a browser sends to `InspectVMImage` before an upload to `Detect`; [orchestration](../orchestration.md) reads the files a scenario's vm nodes name for the check before a deploy; `api` returns the results over the wire.
 
 The rules follow what `runners/qemu-runner` launches, not what QEMU could open in general: a disk is always opened as `format=qcow2`, a kernel is handed to `-kernel`, and a USB image is attached as `format=raw`. A client that wants the verdict before an upload sends the file's first bytes to `ManagementService.InspectVMImage`, which answers with these rules; no client keeps its own copy.
 
@@ -19,6 +19,12 @@ classDiagram
         +Problem string
         +Fix Fix
     }
+    class File {
+        +SizeBytes int64
+        +ModifiedAt time
+        +Unreadable bool
+    }
+    File *-- Info
     class Format {
         <<enumeration>>
         Unknown
@@ -55,13 +61,35 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Info` | What a header says: the format, its text for a person (`qcow2 v3`), the guest's disk size for a qcow2 (0 otherwise), the roles the file can fill, one sentence on why a role is missing or on what a role it has still needs, and the fix. `Has(role)` tells whether it fills a role; `Remedy(role)` is the sentence for a node that uses it as a role it lacks. |
-| `Format` | The format the bytes show, never the file name. `FormatUnknown` is a file too short to tell; the management library also uses it for a file it could not read. |
+| `File` | An image file on disk: its `Info`, its size and when it was last modified, and `Unreadable` when nobody could read it, with the reason as the `Problem`. |
+| `Format` | The format the bytes show, never the file name. `FormatUnknown` is a file too short to tell, or one that could not be read. |
 | `Role` | A use a `vm` node makes of a file: `RoleDisk` (`disk` with `boot: disk`), `RoleKernel` (`disk` with `boot: kernel`), `RoleUSB` (`usb_image`). A node's `initrd` has no role: any file can be one, so it is never judged here. |
 | `Fix` | The operation that repairs `Problem`: `FixConvert` (to qcow2), `FixFlatten` (a qcow2 that needs a second file), `FixDecompress`. `FixNone` when nothing is wrong or no single command helps. |
 
 `HeaderBytes` (64 KiB) is how much of a file `Detect` needs. The ISO 9660 volume descriptor sits at 32 KiB; every other signature comes before it.
 
 ## Data flows
+
+### Reading a file
+
+`Read(ctx, dir, name)` opens the file through an `os.Root` on the folder `dir`, so neither a path nor a link leaves it, reads at most its first `HeaderBytes` and hands them to `Detect`.
+
+```mermaid
+flowchart TD
+    A[name in dir] --> N{a file has it?}
+    N -- no --> E[ErrNotFound]
+    N -- yes --> B{a link?}
+    B -- yes --> C{resolves inside dir?}
+    C -- no --> U1[unreadable: ProblemLink]
+    C -- yes --> D
+    B -- no --> D{regular file?}
+    D -- no --> U2[unreadable: ProblemNotRegular]
+    D -- yes --> F[read up to 64 KiB]
+    F -- error --> U3[unreadable: ProblemUnreadable]
+    F --> G[Detect]
+```
+
+A folder that does not exist holds no file; any other folder that cannot be opened is an error.
 
 ### Detecting a file
 
@@ -119,10 +147,11 @@ The PVH note is looked for as QEMU does: in the segments of type `PT_NOTE`, by t
 ## Boundaries
 
 - **Configuration:** none. `HeaderBytes` is a constant of the formats, not a tunable.
-- **Host resources:** none. The management library opens the files.
+- **Host resources:** `Read` opens the one file it is asked about, read only. `Detect` and `Remedy` touch nothing.
 
 ## Invariants and errors
 
+- `Read` fails only for a missing file (`ErrNotFound`), a folder it cannot open and an ended context; a file it cannot read comes back `Unreadable`. A special file is never opened for reading.
 - `Detect` never fails and never panics on short input: every length is checked before a read.
 - `Problem` is one ASCII sentence ending in a period, and says what to do; a client can show it as it is.
 - `UsableAs` is empty whenever `Fix` is set.
@@ -133,4 +162,4 @@ The PVH note is looked for as QEMU does: in the segments of type `PT_NOTE`, by t
 
 ## Tests
 
-Tier 1 only, over byte fixtures built in the tests (no binary file is checked in). `detect_test.go` covers every format, each qcow2 refusal, the headers cut at each boundary, a multiboot magic without its checksum or past the search window, and a check that every problem is one ASCII sentence. `kernel_test.go` covers the kernels: Linux images and their protocol version, PVH notes in 32-bit and 64-bit ELFs with 4-byte and 8-byte alignment, notes and program headers past or across the header's end, multiboot headers with and without load addresses in ELFs and flat files, and every prefix of each fixture plus a header of all ones, which must never panic. `remedy_test.go` covers the sentence of each file kind for each role it lacks. The package has no I/O, so tiers 2 to 4 belong to its caller.
+Tier 1 over byte fixtures built in the tests (no binary file is checked in), and tier 2 for `Read` over a temporary folder (`file_test.go`: names, subfolders, links, a directory, a file without permission). `detect_test.go` covers every format, each qcow2 refusal, the headers cut at each boundary, a multiboot magic without its checksum or past the search window, and a check that every problem is one ASCII sentence. `kernel_test.go` covers the kernels: Linux images and their protocol version, PVH notes in 32-bit and 64-bit ELFs with 4-byte and 8-byte alignment, notes and program headers past or across the header's end, multiboot headers with and without load addresses in ELFs and flat files, and every prefix of each fixture plus a header of all ones, which must never panic. `remedy_test.go` covers the sentence of each file kind for each role it lacks.

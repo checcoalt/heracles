@@ -109,6 +109,8 @@ type fakeDeployer struct {
 	// daemon no longer knows; exitOnNetns stops that id at its Netns call.
 	exited, gone map[string]bool
 	exitOnNetns  string
+	// imageErr makes ImageID fail.
+	imageErr error
 }
 
 func (f *fakeDeployer) Ping(context.Context) error { return nil }
@@ -137,10 +139,10 @@ func (f *fakeDeployer) EnsureImage(_ context.Context, ref string, always bool) e
 	return nil
 }
 
-func (f *fakeDeployer) ImageExists(context.Context, string) (bool, error) { return true, nil }
-
-// ImageID returns imageID.
-func (f *fakeDeployer) ImageID(context.Context, string) (string, error) { return f.imageID, nil }
+// ImageID returns imageID, or imageErr when set.
+func (f *fakeDeployer) ImageID(context.Context, string) (string, error) {
+	return f.imageID, f.imageErr
+}
 
 func (f *fakeDeployer) Deploy(_ context.Context, spec docker.ContainerSpec) (string, error) {
 	f.mu.Lock()
@@ -518,7 +520,7 @@ func TestSpecForHostAccess(t *testing.T) {
 		Runtime:        schema.RuntimeImage,
 		Image:          &schema.ImageSource{Ref: "img1"},
 		Binds:          []string{"/opt/plugin:/opt/plugin:ro"},
-		PublishedPorts: []string{"8888:8888"},
+		PublishedPorts: []schema.PublishedPort{{HostPort: 8888, ContainerPort: 8888, Proto: schema.PortTCP}},
 	}
 	cfg := testManagerConfig()
 	cfg.BindMountAllowlist = []string{"/opt/plugin"}
@@ -914,7 +916,7 @@ func TestSpecForVMNode(t *testing.T) {
 // host-access fields the same way specFor's other branches do.
 func TestSpecForVMNodeHostAccess(t *testing.T) {
 	node, nodes, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
-	node.PublishedPorts = []string{"3389:3389"}
+	node.PublishedPorts = []schema.PublishedPort{{HostPort: 3389, ContainerPort: 3389, Proto: schema.PortTCP}}
 	nodes[0] = node
 
 	m := testManager(&fakeDeployer{})
@@ -1358,28 +1360,27 @@ func TestOpenPLCProgramCompilesOnlyAProject(t *testing.T) {
 
 	f := &fakeDeployer{}
 	src := openPLCArchive(t, "compiled.zip", map[string]string{"configuration.cpp": "x"})
-	got, err := testManager(f).openPLCProgram(context.Background(), node("files/compiled.zip"), src, func(string) {})
+	got, err := testManager(f).openPLCProgram(context.Background(), node("files/compiled.zip"), src)
 	if err != nil || len(got) == 0 || len(f.deployed) != 0 {
 		t.Fatalf("compiled program = %d bytes, %v, %d containers; want it as it is, nothing compiled", len(got), err, len(f.deployed))
 	}
 
 	f = &fakeDeployer{waitCode: &zero, copyOut: tarOf(t, "heracles-program.zip", []byte("program"))}
 	src = openPLCArchive(t, "project.zip", map[string]string{"tank/project.json": "{}"})
-	var reports []string
-	got, err = testManager(f).openPLCProgram(context.Background(), node("files/project.zip"), src, func(m string) { reports = append(reports, m) })
-	if err != nil || string(got) != "program" || len(reports) != 1 {
-		t.Fatalf("project = %q, %v, reports %v; want the compiled program", got, err, reports)
+	got, err = testManager(f).openPLCProgram(context.Background(), node("files/project.zip"), src)
+	if err != nil || string(got) != "program" {
+		t.Fatalf("project = %q, %v; want the compiled program", got, err)
 	}
 
 	src = openPLCArchive(t, "old.zip", map[string]string{"Config0.c": "x"})
-	if _, err := testManager(&fakeDeployer{}).openPLCProgram(context.Background(), node("files/old.zip"), src, func(string) {}); !errors.Is(err, openplc.ErrNotProgram) || !strings.Contains(err.Error(), "plc1") {
+	if _, err := testManager(&fakeDeployer{}).openPLCProgram(context.Background(), node("files/old.zip"), src); !errors.Is(err, openplc.ErrNotProgram) || !strings.Contains(err.Error(), "plc1") {
 		t.Fatalf("MatIEC program = %v, want ErrNotOpenPLCProgram naming the node", err)
 	}
 
 	f = &fakeDeployer{waitCode: &one, logsOut: "error: bad"}
 	src = openPLCArchive(t, "project.zip", map[string]string{"project.json": "{}"})
-	if _, err := testManager(f).openPLCProgram(context.Background(), node("files/project.zip"), src, func(string) {}); !errors.Is(err, ErrOpenPLCCompile) {
-		t.Fatalf("failing project = %v, want ErrOpenPLCCompile", err)
+	if _, err := testManager(f).openPLCProgram(context.Background(), node("files/project.zip"), src); !errors.Is(err, openplc.ErrCompile) {
+		t.Fatalf("failing project = %v, want openplc.ErrCompile", err)
 	}
 }
 
@@ -1605,7 +1606,7 @@ func TestSpecForOpenPLCBridgeNodeDefaultStep(t *testing.T) {
 // TestSpecForOpenPLCNodeHostAccess checks an openplc node's authored
 // PublishedPorts still reach the ContainerSpec on top of the fixed image.
 func TestSpecForOpenPLCNodeHostAccess(t *testing.T) {
-	node := schema.Node{Name: "plc1", Runtime: schema.RuntimeOpenPLC, PublishedPorts: []string{"8443:8443"}}
+	node := schema.Node{Name: "plc1", Runtime: schema.RuntimeOpenPLC, PublishedPorts: []schema.PublishedPort{{HostPort: 8443, ContainerPort: 8443, Proto: schema.PortTCP}}}
 	m := testManager(&fakeDeployer{})
 	// Hand it a layout that *does* carry a mount, so "want none" is a real
 	// assertion about the branch rather than a restatement of the input.

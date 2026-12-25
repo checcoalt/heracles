@@ -41,14 +41,20 @@ service ControlService {
   // (ABORTED with a SourceConflict detail) instead of deployed unseen.
   rpc Deploy(DeployRequest) returns (stream Event);
   // CheckScenario returns every problem that keeps a scenario from
-  // deploying, all at once, from its current sources: the descriptor's
-  // deploy rules (unset secrets, field-bus signals, bus members, CANopen
-  // bindings), each vm node's disk, kernel, USB image or initrd that is
-  // missing or unreadable, or of a format the node cannot use that way (an
-  // initrd is any file), then each
-  // framework image its nodes need that Heracles builds and this host
-  // lacks. An empty list means it may deploy. It changes nothing; an
-  // unknown scenario answers NOT_FOUND.
+  // deploying, all at once, from its current sources: the same Deploy refuses
+  // it with. They are the nodes' code (signals it does not declare, an
+  // OpenPLC program that is missing, is not one or does not compile), the
+  // descriptor's rules (unset secrets, field-bus signals, bus members,
+  // binding settings, CANopen, host ports published twice, interface names,
+  // link addresses, GOOSE), the nodes' files (a vm's disk, kernel, USB image
+  // and initrd, seed files, relative binds), and what this host refuses or
+  // another running scenario holds (bind mounts, an actor without the model
+  // proxy, a vm's network, hardware ports, radios and devices, published
+  // ports). An empty list means it may deploy. It
+  // changes no source; checking an OpenPLC Editor project compiles it, unless
+  // its result is remembered, and may build the openplc-runner image first. An
+  // unknown scenario answers NOT_FOUND, a Docker daemon the compile cannot
+  // reach UNAVAILABLE.
   rpc CheckScenario(CheckScenarioRequest) returns (CheckScenarioResponse);
   // Destroy stops a running scenario and streams its teardown events; the stream
   // ends when teardown is done.
@@ -186,10 +192,9 @@ message CheckScenarioRequest {
   string scenario_id = 1;
 }
 
-// CheckScenarioResponse lists every deploy-blocking problem, in rule order
-// then scenario order, the vm nodes' image files after the descriptor's
-// rules and the missing framework images last; empty when the scenario may
-// deploy.
+// CheckScenarioResponse lists every deploy-blocking problem, in the order of
+// the rules CheckScenario names, then in the scenario's; empty when the scenario
+// may deploy.
 message CheckScenarioResponse {
   repeated ScenarioProblem problems = 1;
 }
@@ -198,16 +203,17 @@ message CheckScenarioResponse {
 // its user to the fix by the target's kind alone; the texts are written by
 // the backend next to each rule.
 message ScenarioProblem {
-  // code is the stable snake_case id of the rule, such as "secret_unset",
-  // "vm_usb_image_unusable" or "image_missing".
+  // code is the stable snake_case id of the rule, such as "secret_unset" or
+  // "vm_usb_image_unusable".
   string code = 1;
   // target is what the problem is about.
   ProblemTarget target = 2;
   // section is the configuration section the problem is fixed in: one of
-  // general, interfaces, signals, plant, protocols, secrets, bus; empty
-  // when none.
+  // general, interfaces, signals, plant, protocols, secrets, bus, container,
+  // actor.
   string section = 3;
-  // message states the problem in one sentence, naming its target.
+  // message states the problem in one sentence, naming its target; that of an
+  // OpenPLC project that does not compile goes on with the compiler's lines.
   string message = 4;
   // remedy says what to do, in one sentence.
   string remedy = 5;
@@ -217,12 +223,11 @@ message ScenarioProblem {
 message ProblemTarget {
   // kind is the target's kind.
   ProblemTargetKind kind = 1;
-  // name is the node name, bus name or image reference; empty for the
-  // scenario.
+  // name is the node's or the bus's name.
   string name = 2;
   // field optionally narrows the target, such as a secret's path within
-  // its node, a signal id, or "vm.disk", "vm.usb_image" and "vm.initrd"
-  // for a vm node's image files.
+  // its node, a signal id, a host port, bind, file or hardware, or "vm.disk", "vm.usb_image"
+  // and "vm.initrd" for a vm node's image files.
   string field = 3;
 }
 
@@ -234,9 +239,6 @@ enum ProblemTargetKind {
   PROBLEM_TARGET_KIND_NODE = 1;
   // PROBLEM_TARGET_KIND_BUS is a bus, fixed in its configuration.
   PROBLEM_TARGET_KIND_BUS = 2;
-  // PROBLEM_TARGET_KIND_IMAGE is a framework image, fixed by building the
-  // images.
-  PROBLEM_TARGET_KIND_IMAGE = 3;
 }
 
 // DestroyRequest names the scenario to stop.

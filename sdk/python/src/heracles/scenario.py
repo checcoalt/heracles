@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from heracles.connection import Connection
 from heracles.episode import Episode
-from heracles.errors import NotFoundError, ScenarioNotFoundError
+from heracles.errors import FailedPreconditionError, NotFoundError, ScenarioNotFoundError
 from heracles.run import Pruned, Run, delete_runs, list_runs
 from heracles.v1 import control_pb2, management_pb2
 
@@ -29,17 +29,17 @@ class Status:
 class Problem:
     """One reason the scenario cannot deploy as it stands, from ``Scenario.check``."""
 
-    #: The stable snake_case id of the rule, such as ``secret_unset`` or ``image_missing``.
+    #: The stable snake_case id of the rule, such as ``secret_unset`` or ``host_port_taken``.
     code: str
-    #: ``node``, ``bus``, ``image`` or ``scenario``.
+    #: ``node`` or ``bus``.
     target_kind: str
-    #: The node name, bus name or image reference; empty for the scenario.
+    #: The node's or the bus's name.
     target_name: str
     #: What narrows the target, such as a secret's path or ``vm.disk``; often empty.
     target_field: str
-    #: The configuration section the problem is fixed in; empty when none.
+    #: The configuration section the problem is fixed in.
     section: str
-    #: The problem in one sentence.
+    #: The problem in one sentence, with the compiler's lines for a program that does not compile.
     message: str
     #: What to do, in one sentence.
     remedy: str
@@ -129,10 +129,18 @@ class Scenario:
         return [Problem.from_proto(p) for p in response.problems]
 
     def node_signals(self, node: str) -> list[NodeSignal]:
-        """Return the signals ``node`` declares in its code, read from the sources at rest."""
+        """Return the signals ``node`` declares in its code, read from the sources at rest.
+
+        Raises:
+            NotFoundError: When the scenario has no such node.
+            FailedPreconditionError: When the node's code does not say its signals.
+        """
         request = management_pb2.ListNodeSignalsRequest(scenario_id=self.id, node=node)
         response = self._conn.call(self._conn.management.ListNodeSignals, request)
-        return [NodeSignal.from_proto(s) for s in response.signals]
+        (entry,) = response.nodes
+        if entry.error:
+            raise FailedPreconditionError(entry.error)
+        return [NodeSignal.from_proto(s) for s in entry.signals]
 
     def episode(self, *, record: bool = True) -> Episode:
         """Prepare one deploy, run by entering the returned context manager.

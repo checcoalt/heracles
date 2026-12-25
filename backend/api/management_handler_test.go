@@ -133,8 +133,7 @@ type fakeManagement struct {
 	downloadBody    string
 	downloadErr     error
 	// signals and signalsErr answer ListNodeSignals; gotNode records its node.
-	signals    []orchestration.NodeSignal
-	allSignals []management.NodeSignals
+	signals    []management.NodeSignals
 	signalsErr error
 	gotNode    string
 
@@ -337,14 +336,9 @@ func (f *fakeManagement) DownloadScenarioFile(_ context.Context, id, path string
 	return io.NopCloser(strings.NewReader(f.downloadBody)), f.revision, nil
 }
 
-func (f *fakeManagement) ListNodeSignals(_ context.Context, id, node string) ([]orchestration.NodeSignal, error) {
+func (f *fakeManagement) ListNodeSignals(_ context.Context, id, node string) ([]management.NodeSignals, error) {
 	f.gotID, f.gotNode = id, node
 	return f.signals, f.signalsErr
-}
-
-func (f *fakeManagement) ListAllSignals(_ context.Context, id string) ([]management.NodeSignals, error) {
-	f.gotID = id
-	return f.allSignals, f.signalsErr
 }
 
 func (f *fakeManagement) ListVMImages(_ context.Context) (management.VMImageListing, error) {
@@ -1119,34 +1113,17 @@ func TestDownloadScenarioFileStreamsChunks(t *testing.T) {
 	}
 }
 
-// TestListEveryNodesSignalsOverWire checks a request without a node answers
-// with every node's signals, and with why a node's code does not say.
-func TestListEveryNodesSignalsOverWire(t *testing.T) {
-	mgmt := &fakeManagement{allSignals: []management.NodeSignals{
-		{Node: "tank", Signals: []orchestration.NodeSignal{{Name: "level", Direction: orchestration.SignalDirectionOutput}}},
-		{Node: "ctl", Err: errors.New("files/ctl.py: no INPUTS")},
-	}}
-	client := newMgmtClient(t, mgmt)
-	resp, err := client.ListNodeSignals(context.Background(), connect.NewRequest(&heraclesv1.ListNodeSignalsRequest{ScenarioId: "demo"}))
-	if err != nil {
-		t.Fatalf("ListNodeSignals: %v", err)
-	}
-	nodes := resp.Msg.GetNodes()
-	if len(nodes) != 2 || nodes[0].GetNode() != "tank" || nodes[0].GetSignals()[0].GetName() != "level" || nodes[0].GetError() != "" {
-		t.Fatalf("nodes = %+v", nodes)
-	}
-	if nodes[1].GetNode() != "ctl" || nodes[1].GetError() != "files/ctl.py: no INPUTS" {
-		t.Fatalf("ctl = %+v", nodes[1])
-	}
-}
-
-// TestListNodeSignalsOverWire checks a node's signals reach the client with
-// every field and direction, and each error its code.
+// TestListNodeSignalsOverWire checks each node's signals reach the client with
+// every field and direction, a node whose code does not say with its error, the
+// request's node the service, and each failure its code.
 func TestListNodeSignalsOverWire(t *testing.T) {
-	mgmt := &fakeManagement{signals: []orchestration.NodeSignal{
-		{Name: "level", Direction: orchestration.SignalDirectionInput, Address: "%ID0", Type: "REAL", Source: "files/p.zip"},
-		{Name: "inflow", Direction: orchestration.SignalDirectionOutput, Source: "files/tank.py"},
-		{Name: "count", Direction: orchestration.SignalDirectionMemory, Address: "%MD1", Type: "DINT", Source: "files/p.zip"},
+	mgmt := &fakeManagement{signals: []management.NodeSignals{
+		{Node: "plc", Signals: []orchestration.NodeSignal{
+			{Name: "level", Direction: orchestration.SignalDirectionInput, Address: "%ID0", Type: "REAL", Source: "files/p.zip"},
+			{Name: "inflow", Direction: orchestration.SignalDirectionOutput, Source: "files/tank.py"},
+			{Name: "count", Direction: orchestration.SignalDirectionMemory, Address: "%MD1", Type: "DINT", Source: "files/p.zip"},
+		}},
+		{Node: "ctl", Problem: "files/ctl.py does not declare its signals."},
 	}}
 	client := newMgmtClient(t, mgmt)
 	req := connect.NewRequest(&heraclesv1.ListNodeSignalsRequest{ScenarioId: "demo", Node: "plc"})
@@ -1154,24 +1131,23 @@ func TestListNodeSignalsOverWire(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListNodeSignals: %v", err)
 	}
-	got := resp.Msg.GetSignals()
-	if len(got) != 3 || mgmt.gotID != "demo" || mgmt.gotNode != "plc" {
-		t.Fatalf("signals = %+v for %s/%s", got, mgmt.gotID, mgmt.gotNode)
-	}
-	first := got[0]
-	if first.GetName() != "level" || first.GetDirection() != heraclesv1.SignalDirection_SIGNAL_DIRECTION_INPUT ||
-		first.GetAddress() != "%ID0" || first.GetType() != "REAL" || first.GetSource() != "files/p.zip" {
-		t.Errorf("first signal = %+v", first)
-	}
-	if got[1].GetDirection() != heraclesv1.SignalDirection_SIGNAL_DIRECTION_OUTPUT || got[2].GetDirection() != heraclesv1.SignalDirection_SIGNAL_DIRECTION_MEMORY {
-		t.Errorf("directions = %v, %v", got[1].GetDirection(), got[2].GetDirection())
+	want := &heraclesv1.ListNodeSignalsResponse{Nodes: []*heraclesv1.NodeSignals{
+		{Node: "plc", Signals: []*heraclesv1.NodeSignal{
+			{Name: "level", Direction: heraclesv1.SignalDirection_SIGNAL_DIRECTION_INPUT, Address: "%ID0", Type: "REAL", Source: "files/p.zip"},
+			{Name: "inflow", Direction: heraclesv1.SignalDirection_SIGNAL_DIRECTION_OUTPUT, Source: "files/tank.py"},
+			{Name: "count", Direction: heraclesv1.SignalDirection_SIGNAL_DIRECTION_MEMORY, Address: "%MD1", Type: "DINT", Source: "files/p.zip"},
+		}},
+		{Node: "ctl", Error: "files/ctl.py does not declare its signals."},
+	}}
+	if mgmt.gotID != "demo" || mgmt.gotNode != "plc" || !proto.Equal(resp.Msg, want) {
+		t.Fatalf("ListNodeSignals of %s/%s = %v, want %v", mgmt.gotID, mgmt.gotNode, resp.Msg, want)
 	}
 	cases := []struct {
 		err  error
 		code connect.Code
 	}{
-		{fmt.Errorf("x: %w: %w", management.ErrNodeSignals, fs.ErrNotExist), connect.CodeFailedPrecondition},
-		{fmt.Errorf("x: %w: %w", management.ErrNodeSignals, session.ErrDockerUnreachable), connect.CodeUnavailable},
+		{fmt.Errorf("x: %w", session.ErrDockerUnreachable), connect.CodeUnavailable},
+		{fmt.Errorf("x: %w", context.Canceled), connect.CodeCanceled},
 		{fmt.Errorf("x: %w", management.ErrNodeNotInScenario), connect.CodeNotFound},
 		{fmt.Errorf("x: %w", fs.ErrNotExist), connect.CodeNotFound},
 		{errors.New("disk on fire"), connect.CodeInternal},
@@ -1346,7 +1322,7 @@ func TestDeleteNodeTypeMissingIsNotFound(t *testing.T) {
 func TestListVMImages(t *testing.T) {
 	modified := time.Unix(1700000000, 0)
 	mgmt := &fakeManagement{vmImages: management.VMImageListing{
-		Images: []management.VMImage{{Name: "debian12.qcow2", SizeBytes: 1024, ModifiedAt: modified, UsedBy: []management.VMImageUser{
+		Images: []management.VMImage{{Name: "debian12.qcow2", File: orchestration.VMImageFile{SizeBytes: 1024, ModifiedAt: modified}, UsedBy: []management.VMImageUser{
 			{Kind: management.VMImageUserNodeType, ID: "debian_vm", Name: "Debian VM"},
 			{Kind: management.VMImageUserScenario, ID: "demo", Name: "Demo"},
 		}}},
@@ -1383,14 +1359,14 @@ func TestListVMImages(t *testing.T) {
 func TestListVMImagesDetection(t *testing.T) {
 	mgmt := &fakeManagement{vmImages: management.VMImageListing{
 		Images: []management.VMImage{
-			{Name: "a.qcow2", Info: orchestration.VMImageInfo{
+			{Name: "a.qcow2", File: orchestration.VMImageFile{Info: orchestration.VMImageInfo{
 				Format: orchestration.VMImageFormatQcow2, FormatText: "qcow2 v3", VirtualBytes: math.MaxUint64,
 				UsableAs: []orchestration.VMImageRole{orchestration.VMImageRoleDisk, orchestration.VMImageRoleKernel, orchestration.VMImageRoleUSB},
-			}},
-			{Name: "b.vmdk", Info: orchestration.VMImageInfo{
+			}}},
+			{Name: "b.vmdk", File: orchestration.VMImageFile{Info: orchestration.VMImageInfo{
 				Format: orchestration.VMImageFormatVMDK, FormatText: "VMware disk (vmdk)", Problem: "Convert it.", Fix: orchestration.VMImageFixConvert,
-			}},
-			{Name: "c.img", Unreadable: true, Info: orchestration.VMImageInfo{Format: orchestration.VMImageFormatUnknown, FormatText: "Unreadable", Problem: "Cannot read."}},
+			}}},
+			{Name: "c.img", File: orchestration.VMImageFile{Unreadable: true, Info: orchestration.VMImageInfo{Format: orchestration.VMImageFormatUnknown, FormatText: "Unreadable", Problem: "Cannot read."}}},
 		},
 		TotalBytes: 8192,
 		Folder:     "/srv/heracles/vm",

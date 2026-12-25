@@ -18,6 +18,7 @@ import { libraryFromWire, modelFromWire, modelToWire, withSignals } from './topo
 import { busFromType, nodeFromType } from '../screens/scenarioEditor/canvas/editorData';
 import { copy, paste } from '../screens/scenarioEditor/canvas/clipboard';
 import { removeNodes, setBusBitrate } from '../screens/scenarioEditor/canvas/links';
+import { renameNode } from '../screens/scenarioEditor/canvas/rename';
 import { busTaps } from '../screens/scenarioEditor/topology/wiring';
 
 const icon = () => DEFAULT_ICON;
@@ -498,25 +499,42 @@ describe('modelToWire', () => {
 });
 
 describe('withSignals', () => {
-  it('counts every signal and lists those another node declares the other way, with that peer', () => {
-    const model = modelFromWire(WIRE, icon);
-    const out = withSignals(
-      model,
-      new Map([
-        [
-          'plc-1',
-          [
-            { name: 'LIT101', output: false },
-            { name: 'MV101', output: true },
-            { name: 'SPARE', output: false },
-          ],
+  const model = modelFromWire(WIRE, icon);
+  const read = new Map([
+    [
+      'plc-1',
+      {
+        list: [
+          { name: 'LIT101', output: false },
+          { name: 'MV101', output: true },
+          { name: 'SPARE', output: false },
         ],
-        ['ap-1', [{ name: 'LIT101', output: true }]],
-      ]),
-    );
+      },
+    ],
+    ['ap-1', { list: [{ name: 'LIT101', output: true }] }],
+  ]);
+
+  it('counts every signal and lists those another node declares the other way, with that peer', () => {
+    const out = withSignals(model, read);
     expect(out.nodes[0]?.node.inputs).toEqual({ total: 2, signals: [{ name: 'LIT101', peer: 'ap-1' }] });
     expect(out.nodes[0]?.node.outputs).toEqual({ total: 1, signals: [] });
     expect(out.nodes[1]?.node.outputs).toEqual({ total: 1, signals: [{ name: 'LIT101', peer: 'plc-1' }] });
     expect(out.nodes[1]?.node.inputs).toBeUndefined();
+  });
+
+  it('follows the canvas as it is now: a renamed node, a deleted peer', () => {
+    const renamed = withSignals(renameNode(model, 'plc-1', 'plc-9'), read);
+    expect(renamed.nodes[1]?.node.outputs?.signals).toEqual([{ name: 'LIT101', peer: 'plc-9' }]);
+    const alone = withSignals(removeNodes(model, new Set(['ap-1'])), read);
+    expect(alone.nodes[0]?.node.inputs).toEqual({ total: 2, signals: [] });
+  });
+
+  it('marks a node whose code does not say with the reason, and leaves one nothing was read for', () => {
+    const out = withSignals(model, new Map([['plc-1', { list: [], error: 'files/p.zip does not exist' }]]));
+    expect(out.nodes[0]?.node.signalsError).toBe('files/p.zip does not exist');
+    expect(out.nodes[0]?.node.inputs).toBeUndefined();
+    expect(out.nodes[1]).toBe(model.nodes[1]);
+    // Read again after the fix, over a node that still carries the mark.
+    expect(withSignals(out, read).nodes[0]?.node.signalsError).toBeUndefined();
   });
 });

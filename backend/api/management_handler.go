@@ -460,41 +460,24 @@ var signalDirectionToProto = map[orchestration.SignalDirection]heraclesv1.Signal
 	orchestration.SignalDirectionMemory: heraclesv1.SignalDirection_SIGNAL_DIRECTION_MEMORY,
 }
 
-// ListNodeSignals returns the signals a node declares in its code, or those
-// of every node when the request names none. A node the scenario lacks is
-// NotFound; code that does not say is FailedPrecondition for one node, and
-// that node's error among all.
+// ListNodeSignals returns the signals each node of a scenario, or the one the
+// request names, declares in its code; code that does not say is that node's
+// error. A node the scenario lacks is NotFound.
 func (h *ManagementHandler) ListNodeSignals(ctx context.Context, req *connect.Request[heraclesv1.ListNodeSignalsRequest]) (*connect.Response[heraclesv1.ListNodeSignalsResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
 	}
-	out := &heraclesv1.ListNodeSignalsResponse{}
-	if req.Msg.GetNode() == "" {
-		nodes, err := h.mgmt.ListAllSignals(ctx, id)
-		if err != nil {
-			return nil, mapManagementError(err)
-		}
-		for _, n := range nodes {
-			ns := &heraclesv1.NodeSignals{Node: n.Node, Signals: toProtoNodeSignals(n.Signals)}
-			if n.Err != nil {
-				ns.Error = n.Err.Error()
-			}
-			out.Nodes = append(out.Nodes, ns)
-		}
-		return connect.NewResponse(out), nil
-	}
-	signals, err := h.mgmt.ListNodeSignals(ctx, id, req.Msg.GetNode())
+	nodes, err := h.mgmt.ListNodeSignals(ctx, id, req.Msg.GetNode())
 	if err != nil {
 		return nil, mapManagementError(err)
 	}
-	out.Signals = toProtoNodeSignals(signals)
-	return connect.NewResponse(out), nil
+	return connect.NewResponse(&heraclesv1.ListNodeSignalsResponse{Nodes: mapSlice(nodes, toProtoNodeSignals)}), nil
 }
 
-// toProtoNodeSignals maps a node's signals onto their proto messages.
-func toProtoNodeSignals(signals []orchestration.NodeSignal) []*heraclesv1.NodeSignal {
-	out := mapSlice(signals, func(s orchestration.NodeSignal) *heraclesv1.NodeSignal {
+// toProtoNodeSignals maps a node's signals onto their proto message.
+func toProtoNodeSignals(n management.NodeSignals) *heraclesv1.NodeSignals {
+	return &heraclesv1.NodeSignals{Node: n.Node, Error: n.Problem, Signals: mapSlice(n.Signals, func(s orchestration.NodeSignal) *heraclesv1.NodeSignal {
 		return &heraclesv1.NodeSignal{
 			Name:      s.Name,
 			Direction: signalDirectionToProto[s.Direction],
@@ -502,8 +485,7 @@ func toProtoNodeSignals(signals []orchestration.NodeSignal) []*heraclesv1.NodeSi
 			Type:      s.Type,
 			Source:    s.Source,
 		}
-	})
-	return out
+	})}
 }
 
 // UploadScenarioFile stores one file under a scenario's src/files/. A unary
@@ -637,7 +619,7 @@ func (h *ManagementHandler) InspectVMImage(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, mapManagementError(err)
 	}
-	image := vmImageToProto(management.VMImage{Name: name, Info: verdict.Info})
+	image := vmImageToProto(management.VMImage{Name: name, File: orchestration.VMImageFile{Info: verdict.Info}})
 	// No file is stored yet, so there is no modification time to send
 	image.ModifiedAt = nil
 	return connect.NewResponse(&heraclesv1.InspectVMImageResponse{
@@ -694,7 +676,6 @@ var managementErrors = refusals[struct{}]{
 	{err: management.ErrScenarioFileNotEmpty, code: connect.CodeFailedPrecondition},
 	{err: management.ErrScenarioFileNotText, code: connect.CodeFailedPrecondition},
 	{err: management.ErrUploadOffset, code: connect.CodeFailedPrecondition},
-	{err: management.ErrNodeSignals, code: connect.CodeFailedPrecondition},
 	{err: management.ErrNodeTypeNotFound, code: connect.CodeNotFound},
 	{err: management.ErrVMImageNotFound, code: connect.CodeNotFound},
 	{err: management.ErrScenarioFileNotFound, code: connect.CodeNotFound},

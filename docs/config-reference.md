@@ -115,7 +115,7 @@ Node containers.
 | `openplc_context` | `"runners"` | Build context of `openplc_image`. Required. |
 | `openplc_dockerfile` | `"openplc-runner/Dockerfile"` | Dockerfile of `openplc_image`, a path inside `openplc_context` (no `..`, not absolute). Empty uses the context's own `Dockerfile`. |
 | `openplc_step` | `"100ms"` | How often an `openplc` node's bridge syncs the field bus, unless the node sets its own step. Positive. |
-| `openplc_compile_timeout` | `"120s"` | Budget of one OpenPLC Editor project compile. Positive. |
+| `openplc_compile_timeout` | `"120s"` | Budget of one OpenPLC Editor project compile; one with no result by then is a problem of its node. Positive. |
 | `openplc_project_max_bytes` | `67108864` | Bytes an OpenPLC Editor project archive may unpack to in the compile container. Positive. |
 | `opcua_key_bits` | `2048` | RSA key size of the scenario PKI behind secured OPC UA bindings. From 2048 to 4096. |
 | `opcua_certificate_validity` | `"87600h"` | Validity of a certificate the scenario PKI issues. Positive. |
@@ -197,6 +197,7 @@ Scenario import and export, and upload sessions. All values positive; `upload_di
 | `import_max_bytes` | `67108864` | Bytes an import may extract from an archive. |
 | `export_chunk_bytes` | `65536` | Size of each chunk of a streamed export. |
 | `max_file_bytes` | `1048576` | Size of one scenario file written through the API. |
+| `node_code_max_bytes` | `67108864` | Size of the file a node's signals are read from (its script, FMU or OpenPLC program), and of each file read out of an OpenPLC program. |
 | `vm_image_max_bytes` | `17179869184` | Size of one disk image uploaded into the `vm` library. |
 | `upload_dir` | `"var/uploads"` | Where upload sessions stage their bytes, one file each. Moved into the home on first run. |
 | `upload_chunk_bytes` | `4194304` | Largest slice one `AppendUpload` call may send; `BeginUpload` hands it to the client. |

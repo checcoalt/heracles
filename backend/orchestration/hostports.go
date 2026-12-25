@@ -2,7 +2,6 @@ package orchestration
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"heracles/backend/domain/deployment"
@@ -23,10 +22,7 @@ const otherProgram = "another program on the host"
 // A probe that fails is logged and skipped: the deploy reports the port if
 // Docker cannot bind it.
 func (o *Orchestrator) hostPortProblems(ctx context.Context, id string, nodes []schema.Node) ([]ScenarioProblem, error) {
-	bindings, err := deployment.HostBindings(nodes, o.cfg.Deployment.PublishedPortAddress)
-	if err != nil {
-		return nil, err
-	}
+	bindings := deployment.HostBindings(nodes, o.cfg.Deployment.PublishedPortAddress)
 	var problems []ScenarioProblem
 	probed := make(map[deployment.HostBinding]bool, len(bindings))
 	for _, b := range bindings {
@@ -38,6 +34,7 @@ func (o *Orchestrator) hostPortProblems(ctx context.Context, id string, nodes []
 		}
 		inUse, seen := probed[b.HostBinding]
 		if !seen {
+			var err error
 			if inUse, err = o.portInUse(ctx, b.HostBinding); err != nil {
 				return nil, err
 			}
@@ -72,19 +69,11 @@ func (o *Orchestrator) portInUse(ctx context.Context, b deployment.HostBinding) 
 // when another running scenario holds one: the claim closes the window
 // between two deploys' checks.
 func (o *Orchestrator) claimHostPorts(id string, sc *schema.Scenario) error {
-	bindings, err := deployment.HostBindings(sc.Nodes, o.cfg.Deployment.PublishedPortAddress)
-	if err != nil {
-		return err
+	var problems []ScenarioProblem
+	for _, c := range o.portClaims.Claim(id, deployment.HostBindings(sc.Nodes, o.cfg.Deployment.PublishedPortAddress)) {
+		problems = append(problems, portTakenProblem(c.Binding, c.Holder))
 	}
-	conflicts := o.portClaims.Claim(id, bindings)
-	if len(conflicts) == 0 {
-		return nil
-	}
-	errs := make([]error, len(conflicts))
-	for i, c := range conflicts {
-		errs[i] = portTakenProblem(c.Binding, c.Holder)
-	}
-	return fmt.Errorf("%w: %w", ErrNotDeployable, errors.Join(errs...))
+	return notDeployable(problems)
 }
 
 // portTakenProblem reports b taken by holder, a scenario of this instance.

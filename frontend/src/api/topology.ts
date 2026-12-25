@@ -533,26 +533,31 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
 }
 
 /** A signal a node's code declares, and which way it goes. */
-export interface DeclaredSignal {
+interface DeclaredSignal {
   name: string;
   output: boolean;
 }
 
+/** What a node's code says of its field-bus signals: them, or why it does not say. */
+export interface DeclaredSignals {
+  list: readonly DeclaredSignal[];
+  error?: string;
+}
+
 /**
- * The canvas with each node's inputs and outputs: every one counts, and those another node
- * declares the other way are listed with that node as their peer.
+ * The canvas with the signals of its nodes, by node id: each node's inputs and outputs, where every
+ * one counts and those another node declares the other way are listed with that node as their peer,
+ * or why its code does not say. A node nothing was read for stays as it is.
  */
-export function withSignals(
-  model: CanvasModel,
-  declared: ReadonlyMap<string, readonly DeclaredSignal[]>,
-): CanvasModel {
+export function withSignals(model: CanvasModel, read: ReadonlyMap<string, DeclaredSignals>): CanvasModel {
+  const of = (n: TopologyNodeData) => read.get(n.id ?? n.name);
   // The nodes that write each signal, and those that read it.
   const writers = new Map<string, string[]>();
   const readers = new Map<string, string[]>();
-  for (const [node, list] of declared)
-    for (const sig of list) {
+  for (const { node } of model.nodes)
+    for (const sig of of(node)?.list ?? []) {
       const into = sig.output ? writers : readers;
-      into.set(sig.name, [...(into.get(sig.name) ?? []), node]);
+      into.set(sig.name, [...(into.get(sig.name) ?? []), node.name]);
     }
   const group = (node: string, list: readonly DeclaredSignal[], output: boolean) => {
     const mine = list.filter((x) => x.output === output);
@@ -568,35 +573,43 @@ export function withSignals(
   return {
     ...model,
     nodes: model.nodes.map((p) => {
-      const list = declared.get(p.node.name);
-      if (!list || list.length === 0) return p;
-      const inputs = group(p.node.name, list, false);
-      const outputs = group(p.node.name, list, true);
-      return {
-        ...p,
-        node: { ...p.node, ...(inputs.total > 0 && { inputs }), ...(outputs.total > 0 && { outputs }) },
-      };
+      const declared = of(p.node);
+      if (!declared) return p;
+      const node = { ...p.node };
+      delete node.inputs;
+      delete node.outputs;
+      delete node.signalsError;
+      const inputs = group(node.name, declared.list, false);
+      const outputs = group(node.name, declared.list, true);
+      if (inputs.total > 0) node.inputs = inputs;
+      if (outputs.total > 0) node.outputs = outputs;
+      if (declared.error) node.signalsError = declared.error;
+      return { ...p, node };
     }),
   };
 }
 
-/** Each node's declared signals, read from its code; a node whose code cannot say has none. */
-async function declaredSignals(scenario: string): Promise<Map<string, DeclaredSignal[]>> {
-  try {
-    const { nodes } = await managementClient.listNodeSignals({ scenarioId: scenario });
-    return new Map(
-      nodes.map((n) => [
-        n.node,
-        n.signals.flatMap((x) =>
-          x.direction === SignalDirection.UNSPECIFIED
-            ? []
-            : [{ name: x.name, output: x.direction === SignalDirection.OUTPUT }],
+/** Reads what the code of each node of `topology` says of its signals, by node id. */
+async function declaredSignals(
+  scenario: string,
+  topology: Topology,
+): Promise<ReadonlyMap<string, DeclaredSignals>> {
+  // A node renamed while the call runs is still found: its id stays.
+  const ids = new Map(topology.nodes.map((n) => [n.name, nodeId(n)]));
+  const { nodes } = await managementClient.listNodeSignals({ scenarioId: scenario });
+  return new Map(
+    nodes.map((n) => [
+      ids.get(n.node) ?? n.node,
+      {
+        list: n.signals.flatMap((x) =>
+          x.direction === SignalDirection.INPUT || x.direction === SignalDirection.OUTPUT
+            ? [{ name: x.name, output: x.direction === SignalDirection.OUTPUT }]
+            : [],
         ),
-      ]),
-    );
-  } catch {
-    return new Map();
-  }
+        ...(n.error && { error: n.error }),
+      },
+    ]),
+  );
 }
 
 /** A topology and the source revision it was read at. */
@@ -634,6 +647,8 @@ export interface OpenScenario {
   /** The protocols a node can speak, for the configuration dialog. */
   protocols: ProtocolType[];
   model: CanvasModel;
+  /** Reads the nodes' signals from their code, which can compile a program: apart, so the canvas does not wait. */
+  signals: () => Promise<ReadonlyMap<string, DeclaredSignals>>;
   /** Saves the canvas at the revision it last read or wrote; a newer copy rejects as a conflict. */
   save: (model: CanvasModel) => Promise<void>;
   /** The topology saved elsewhere since the canvas last read or wrote it; undefined when none. */
@@ -653,31 +668,6 @@ export interface OpenScenario {
    * parts that changed. Returns the way to stop.
    */
   watch: (changed: (revision: string, parts: readonly ScenarioSourcePart[]) => void) => () => void;
-}
-
-/**
- * The merged topology as the canvas draws it, keeping what the canvas read apart from the
- * topology: the signals of the nodes it already had.
- */
-function adopted(t: Topology, current: CanvasModel, icon: IconFinder): CanvasModel {
-  const fresh = modelFromWire(t, icon);
-  const nodes = new Map(current.nodes.map((p) => [p.node.id ?? p.node.name, p.node]));
-  return {
-    ...fresh,
-    nodes: fresh.nodes.map((p) => {
-      const was = nodes.get(p.node.id ?? p.node.name);
-      return was
-        ? {
-            ...p,
-            node: {
-              ...p.node,
-              ...(was.inputs && { inputs: was.inputs }),
-              ...(was.outputs && { outputs: was.outputs }),
-            },
-          }
-        : p;
-    }),
-  };
 }
 
 /**
@@ -721,7 +711,7 @@ export async function openScenario(id: string): Promise<OpenScenario> {
       base = theirs;
       revision = at;
       return {
-        model: adopted(merged, model, icon),
+        model: modelFromWire(merged, icon),
         pending: !same(merged, theirs),
         changed,
       };
@@ -754,7 +744,8 @@ export async function openScenario(id: string): Promise<OpenScenario> {
           return libraryFromWire([{ ...type, custom: true }], icon)[0];
         }),
       protocols: protocolTypes.types,
-      model: withSignals(modelFromWire(read.topology, icon), await declaredSignals(id)),
+      model: modelFromWire(read.topology, icon),
+      signals: () => call(() => declaredSignals(id, base)),
       save,
       latest,
       rebase,

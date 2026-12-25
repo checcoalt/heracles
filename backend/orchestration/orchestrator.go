@@ -5,10 +5,12 @@
 package orchestration
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -22,8 +24,6 @@ import (
 	"heracles/backend/domain/medium/ethernet"
 	"heracles/backend/domain/medium/hardware"
 	"heracles/backend/domain/medium/wifi"
-	"heracles/backend/domain/nodesignals"
-	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/logging"
@@ -68,9 +68,6 @@ type Orchestrator struct {
 	// provenance identifies the sources each deploy snapshotted, for its run
 	// to record; nil records none.
 	provenance SourceProvenance
-	// vmImages reads the vm nodes' image files, for the checks before a
-	// deploy; installed by UseVMImages (built over this orchestrator).
-	vmImages NodeVMImages
 	// actors owns the identity tokens actor nodes present to the observer's
 	// model proxy: deploys mint them, teardowns revoke them. nil when the
 	// proxy is disabled.
@@ -341,13 +338,18 @@ func (o *Orchestrator) deploymentConfig() deployment.ManagerConfig {
 	}
 }
 
-// CompileOpenPLCProject compiles an OpenPLC Editor project archive into the
-// program archive the openplc nodes run, in a one-shot container of the
-// openplc-runner image; a Docker daemon that cannot be reached fails it
-// with session.ErrDockerUnreachable.
-func (o *Orchestrator) CompileOpenPLCProject(ctx context.Context, project []byte) ([]byte, error) {
-	archive, err := o.compiler.Compile(ctx, project)
-	return archive, session.DockerError(err)
+// OpenPLCProgram returns the program an openplc node runs out of its archive,
+// compiled when that is an Editor project (deployment.OpenPLCCompiler.Program);
+// a Docker daemon that cannot be reached fails it with
+// session.ErrDockerUnreachable.
+func (o *Orchestrator) OpenPLCProgram(ctx context.Context, archive []byte) ([]byte, error) {
+	program, err := o.compiler.Program(ctx, archive)
+	err = session.DockerError(err)
+	if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, session.ErrDockerUnreachable) {
+		// A build context this host lacks, which must not read as a missing scenario
+		err = errors.New(err.Error())
+	}
+	return program, err
 }
 
 // actorConfig wires actor nodes to the model proxy, or returns nil when the
@@ -501,7 +503,7 @@ func eventsUntil(ctx context.Context, sess *session.Session, done <-chan struct{
 // snapshotted and the session registered under the source lock, so a
 // concurrent Delete either finishes first or finds the scenario running.
 // A Docker daemon that cannot be reached is session.ErrDockerUnreachable: returned
-// when a program's compile (CompileOpenPLCProject) meets it before the
+// when a program's compile (OpenPLCProgram) meets it before the
 // session starts, the Progress's Err when the startup does.
 func (o *Orchestrator) Deploy(ctx context.Context, id, expectedRevision string, record bool) (Progress, error) {
 	if err := ctx.Err(); err != nil {
@@ -613,43 +615,22 @@ func (o *Orchestrator) startSession(ctx context.Context, id, dir, revision strin
 }
 
 // loadDeployable loads the scenario id's snap holds with its nodes' signals
-// read from their code, refusing one that is not ready to run
-// (ErrNotDeployable): a problem of its code, of its descriptor, of a vm
-// node's image files or a published host port already taken.
+// read from their code, refusing with ErrNotDeployable one with any of the
+// problems CheckScenario lists.
 func (o *Orchestrator) loadDeployable(ctx context.Context, id string, snap *storage.Snapshot) (*schema.Scenario, error) {
 	sc, err := o.sources.Repo().LoadSnapshot(ctx, snap)
 	if err != nil {
 		return nil, err
 	}
-	// The nodes' signals come from their code, read from the same snapshot
-	problems, err := nodesignals.Resolve(ctx, sc, o.signalSources(snap.SrcDir()))
+	code, fileProblems, err := o.readNodeFiles(ctx, snap.SrcDir(), sc.Nodes)
 	if err != nil {
 		return nil, err
 	}
-	errs := make([]error, len(problems))
-	for i, p := range problems {
-		errs[i] = p
-	}
-	errs = append(errs, scenario.ValidateDeployReady(sc, o.sources.Repo().Protocols()))
-	// A vm node's files are judged in the same snapshot the deploy mounts
-	imageProblems, err := o.vmImageProblems(ctx, snap.SrcDir(), sc.Nodes)
+	problems, err := o.deployProblems(ctx, id, sc, code, fileProblems)
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range imageProblems {
-		errs = append(errs, p)
-	}
-	portProblems, err := o.hostPortProblems(ctx, id, sc.Nodes)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range portProblems {
-		errs = append(errs, p)
-	}
-	if err := errors.Join(errs...); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNotDeployable, err)
-	}
-	return sc, nil
+	return sc, notDeployable(problems)
 }
 
 // releaseClaims frees the host ports and resources scenario id holds.
@@ -658,27 +639,43 @@ func (o *Orchestrator) releaseClaims(id string) {
 	o.portClaims.Release(id)
 }
 
-// claimMedia builds scenario id's wireless and hardware managers, claiming the
-// host resources both plans take; on failure nothing stays claimed.
-func (o *Orchestrator) claimMedia(id string, sc *schema.Scenario) (*wifi.Manager, *hardware.Manager, error) {
+// mediaPlan is what a scenario's wireless and hardware mediums do, and the host
+// resources they take.
+type mediaPlan struct {
+	wifi     wifi.Plan
+	hardware hardware.Plan
+	claims   []medium.Claim
+}
+
+// planMedia derives sc's mediaPlan, with a problem for each port or radio this
+// host cannot give it.
+func (o *Orchestrator) planMedia(sc *schema.Scenario) (mediaPlan, []ScenarioProblem, error) {
 	wifiPlan, err := wifi.BuildPlan(sc.Nodes, sc.Links)
 	if err != nil {
-		return nil, nil, fmt.Errorf("build wifi plan: %w", err)
+		return mediaPlan{}, nil, fmt.Errorf("build wifi plan: %w", err)
 	}
-	hwPlan, err := hardware.BuildPlan(sc.Nodes, sc.Links, o.cfg.Hardware.Ports)
-	if err != nil {
-		return nil, nil, err
-	}
+	hwPlan, problems := hardware.BuildPlan(sc.Nodes, sc.Links, o.cfg.Hardware.Ports)
 	claims := hwPlan.Claims()
 	if len(wifiPlan.Radios) > 0 {
 		// mac80211_hwsim is one module for the whole host
-		claims = append(claims, medium.Claim{Resource: "the simulated wifi radios", Exclusive: true})
+		claims = append(claims, medium.Claim{Node: wifiPlan.Radios[0].Node, Resource: "the simulated wifi radios", Exclusive: true})
 	}
-	if err := o.hostClaims.Take(id, claims); err != nil {
+	return mediaPlan{wifi: wifiPlan, hardware: hwPlan, claims: claims}, problems, nil
+}
+
+// claimMedia builds scenario id's wireless and hardware managers, claiming the
+// host resources both plans take: the claim closes the window between two
+// deploys' checks. On failure nothing stays claimed.
+func (o *Orchestrator) claimMedia(id string, sc *schema.Scenario) (*wifi.Manager, *hardware.Manager, error) {
+	media, problems, err := o.planMedia(sc)
+	if err := cmp.Or(err, notDeployable(problems)); err != nil {
 		return nil, nil, err
 	}
-	return wifi.NewManager(o.radio, o.radioLinks, wifiPlan),
-		hardware.NewManager(o.port, o.host, o.radio, hwPlan, o.cfg.API.Address), nil
+	if err := notDeployable(conflictProblems(o.hostClaims.Take(id, media.claims))); err != nil {
+		return nil, nil, err
+	}
+	return wifi.NewManager(o.radio, o.radioLinks, media.wifi),
+		hardware.NewManager(o.port, o.host, o.radio, media.hardware, o.cfg.API.Address), nil
 }
 
 // openRun opens scenario id's observer run, noting in it when its sources

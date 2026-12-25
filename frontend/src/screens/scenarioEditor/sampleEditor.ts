@@ -148,6 +148,7 @@ export function sampleOpened(
     library: [...SAMPLE_LIBRARY],
     protocols: [...SAMPLE_PROTOCOLS],
     model: SAMPLE_MODEL,
+    signals: () => Promise.resolve(new Map()),
     save: () => pretend(300),
     latest: () => Promise.resolve(undefined),
     rebase: (model) => ({ model, pending: false, changed: false }),

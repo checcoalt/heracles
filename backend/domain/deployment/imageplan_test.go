@@ -308,27 +308,3 @@ func TestBuildImagesPullsARegistryRunner(t *testing.T) {
 		t.Fatalf("pulled = %v, want %v", f.pulled, want)
 	}
 }
-
-// TestFrameworkImagesFor checks the framework images a scenario needs are
-// its runtimes' own and the bases its node images derive from, each once,
-// sorted, and that an unknown runtime is an error.
-func TestFrameworkImagesFor(t *testing.T) {
-	nodes := []schema.Node{
-		{Name: "plc", Runtime: schema.RuntimeController},
-		{Name: "tank", Runtime: schema.RuntimePlant},
-		{Name: "vm", Runtime: schema.RuntimeVM},
-		{Name: "r1", Runtime: schema.RuntimeNetwork, Image: &schema.ImageSource{Packages: &schema.ImagePackages{Apt: []string{"tcpdump"}}}},
-		{Name: "web", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "nginx:1"}},
-	}
-	got, err := FrameworkImagesFor(nodes)
-	want := []FrameworkImageKey{FrameworkFRR, FrameworkQemu, FrameworkRunner}
-	if err != nil || !slices.Equal(got, want) {
-		t.Fatalf("FrameworkImagesFor = %v, %v, want %v", got, err, want)
-	}
-	if got, err := FrameworkImagesFor(nil); err != nil || len(got) != 0 {
-		t.Fatalf("FrameworkImagesFor(nil) = %v, %v, want none", got, err)
-	}
-	if _, err := FrameworkImagesFor([]schema.Node{{Name: "x", Runtime: "bogus"}}); err == nil {
-		t.Fatal("FrameworkImagesFor accepted an unknown runtime")
-	}
-}

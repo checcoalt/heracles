@@ -3,6 +3,7 @@ package deployment
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"path"
@@ -145,17 +146,9 @@ func compileVMSpec(node schema.Node, nodes []schema.Node, links []schema.Link) (
 	if node.VM == nil {
 		return nil, fmt.Errorf("node %q: runtime vm requires a vm block", node.Name)
 	}
-	var dns string
-	if node.Resolver != "" {
-		addr, _, err := scenario.TargetAddress(node.Resolver, nodes)
-		if err != nil {
-			return nil, fmt.Errorf("node %q: resolver: %w", node.Name, err)
-		}
-		dns = addr
-	}
-	interfaces, err := vmInterfaces(node, nodes, links, dns)
+	interfaces, dns, err := vmInterfaces(node, nodes, links)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("vm node %q: %w", node.Name, err)
 	}
 	// The runner reads every trait explicitly, so defaults are resolved here
 	vm := node.VM.WithDefaults()
@@ -216,17 +209,23 @@ func guestInterfaces(node schema.Node) []schema.Interface {
 }
 
 // vmInterfaces returns the guest interfaces of a vm node, cabled or not, each
-// with an address for dnsmasq that no node of the scenario has. A linked interface without an address, no
-// addressed interface at all, or a gateway on none of their subnets is an
-// error.
-func vmInterfaces(node schema.Node, nodes []schema.Node, links []schema.Link, dns string) ([]vmInterface, error) {
+// with an address for dnsmasq that no node of the scenario has, and the address
+// of the node's resolver, if any. A linked interface without an address, no
+// addressed interface at all, a subnet with no free address, a gateway on none
+// of the subnets or an unknown resolver is an error, which HostProblems reports.
+func vmInterfaces(node schema.Node, nodes []schema.Node, links []schema.Link) (out []vmInterface, dns string, err error) {
+	if node.Resolver != "" {
+		if dns, _, err = scenario.TargetAddress(node.Resolver, nodes); err != nil {
+			return nil, "", fmt.Errorf("resolver: %w", err)
+		}
+	}
 	for _, l := range links {
 		for _, e := range []schema.Endpoint{l.A, l.B} {
 			if e.Node != node.Name {
 				continue
 			}
 			if iface, _ := node.Interface(e.Iface); iface.Address == "" {
-				return nil, fmt.Errorf("vm interface %q needs an address (realised by DHCP)", e.Iface)
+				return nil, "", fmt.Errorf("interface %q is linked and needs an address, which its guest gets by DHCP", e.Iface)
 			}
 		}
 	}
@@ -238,12 +237,11 @@ func vmInterfaces(node schema.Node, nodes []schema.Node, links []schema.Link, dn
 			taken = append(taken, ip)
 		}
 	}
-	var out []vmInterface
 	gatewaySet := false
 	for _, iface := range guestInterfaces(node) {
 		host, err := hostAddress(iface.Address, taken)
 		if err != nil {
-			return nil, fmt.Errorf("interface %q: %w", iface.Name, err)
+			return nil, "", fmt.Errorf("interface %q: %w", iface.Name, err)
 		}
 		vi := vmInterface{
 			Iface:       iface.Name,
@@ -257,12 +255,12 @@ func vmInterfaces(node schema.Node, nodes []schema.Node, links []schema.Link, dn
 		out = append(out, vi)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("vm node %q has no wired interface with an address, so its guest would have no network", node.Name)
+		return nil, "", errors.New("it has no wired interface with an address, so its guest would have no network")
 	}
 	if node.Gateway != "" && !gatewaySet {
-		return nil, fmt.Errorf("vm node %q: gateway %s is on no addressed interface's subnet, so the guest could never be handed it", node.Name, node.Gateway)
+		return nil, "", fmt.Errorf("gateway %s is on no wired interface's subnet, so the guest could never be handed it", node.Gateway)
 	}
-	return out, nil
+	return out, dns, nil
 }
 
 // hostAddress picks the highest free address of the guest's IPv4 subnet for

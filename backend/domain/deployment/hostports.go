@@ -2,7 +2,6 @@ package deployment
 
 import (
 	"context"
-	"fmt"
 	"net/netip"
 	"slices"
 	"sync"
@@ -59,20 +58,15 @@ type NodeBinding struct {
 
 // HostBindings returns every host binding nodes' published ports open on
 // addr (the [deployment] published_port_address every one binds to), in
-// node then rule order. A rule schema.ParsePublishedPort refuses is an
-// error; a loaded scenario has none.
-func HostBindings(nodes []schema.Node, addr netip.Addr) ([]NodeBinding, error) {
+// node then rule order.
+func HostBindings(nodes []schema.Node, addr netip.Addr) []NodeBinding {
 	var out []NodeBinding
 	for _, n := range nodes {
-		for _, rule := range n.PublishedPorts {
-			p, err := schema.ParsePublishedPort(rule)
-			if err != nil {
-				return nil, fmt.Errorf("node %q: %w", n.Name, err)
-			}
+		for _, p := range n.PublishedPorts {
 			out = append(out, NodeBinding{Node: n.Name, HostBinding: HostBinding{Addr: addr, Port: p.HostPort, Proto: p.Proto}})
 		}
 	}
-	return out, nil
+	return out
 }
 
 // PortProbe tells whether a host port is held by any socket on this host,

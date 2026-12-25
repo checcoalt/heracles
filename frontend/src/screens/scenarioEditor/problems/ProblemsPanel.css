@@ -44,13 +44,10 @@
   font: inherit;
   text-align: start;
   overflow-wrap: anywhere;
-}
-
-button.sc-problems__body {
   cursor: pointer;
 }
 
-button.sc-problems__body:hover .sc-problems__msg {
+.sc-problems__body:hover .sc-problems__msg {
   text-decoration: underline;
 }
 
@@ -63,6 +60,9 @@ button.sc-problems__body:hover .sc-problems__msg {
 .sc-problems__msg {
   font-size: var(--type-label-size);
   font-weight: var(--weight-medium);
+
+  /* A compiler's message keeps its lines. */
+  white-space: pre-line;
 }
 
 .sc-problems__fix {

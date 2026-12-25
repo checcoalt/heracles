@@ -79,8 +79,6 @@ func buildServices(ctx context.Context, cfg *config.AppConfig, configPath string
 	if svc.library, err = management.NewLibrary(cfg, logger, svc.orch, coord, svc.vcs, svc.orch, tutorials, probe, diag); err != nil {
 		return nil, fmt.Errorf("management library: %w", err)
 	}
-	// The library reads the vm nodes' image files for the checks before a deploy
-	svc.orch.UseVMImages(svc.library)
 	if cfg.Observer.ModelProxy.Enabled {
 		if svc.modelProxy, err = buildModelProxy(cfg, svc.orch.ActorIdentities(), svc.orch.CurrentRun, logger); err != nil {
 			return nil, fmt.Errorf("build model proxy: %w", err)

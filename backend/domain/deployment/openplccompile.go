@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"heracles/backend/adapters/docker"
+	"heracles/backend/domain/openplc"
 )
 
 // The openplc-runner image's layout the compiler runs against (mirrors
@@ -33,16 +34,12 @@ const (
 	openplcCompileFileMode = 0o644
 )
 
-// ErrOpenPLCCompile reports an OpenPLC Editor project that does not compile;
-// the error carries the Editor's own messages.
-var ErrOpenPLCCompile = errors.New("the OpenPLC project does not compile")
-
 // OpenPLCCompiler compiles an OpenPLC Editor project into the program the
 // OpenPLC runtime runs, with the Editor the openplc-runner image carries: each
 // compile runs in a one-shot container of that image, with no network and no
 // capability, and is removed once its program has been read back. It remembers
 // its last results, so a project compiles again only when it, or the image,
-// changed. Safe for concurrent use.
+// changed. Compiles run one at a time; safe for concurrent use.
 type OpenPLCCompiler struct {
 	dep             Deployer
 	image           FrameworkImage
@@ -50,6 +47,9 @@ type OpenPLCCompiler struct {
 	maxProjectBytes int64
 	pidsLimit       int64
 	logLines        int
+
+	// compiling holds the one compile that may run.
+	compiling chan struct{}
 
 	mu   sync.Mutex
 	last []openplcCompile // oldest first, at most openplcCompilesKept
@@ -71,38 +71,62 @@ type openplcCompile struct {
 // container by pidsLimit, and quoting the last logLines lines of a failed
 // compile.
 func NewOpenPLCCompiler(dep Deployer, image FrameworkImage, timeout time.Duration, maxProjectBytes, pidsLimit int64, logLines int) *OpenPLCCompiler {
-	return &OpenPLCCompiler{dep: dep, image: image, timeout: timeout, maxProjectBytes: maxProjectBytes, pidsLimit: pidsLimit, logLines: logLines}
+	return &OpenPLCCompiler{dep: dep, image: image, timeout: timeout, maxProjectBytes: maxProjectBytes, pidsLimit: pidsLimit, logLines: logLines, compiling: make(chan struct{}, 1)}
 }
 
-// Compile compiles the Editor project archive project and returns the compiled
-// program archive, which the caller must not change. The image is built first
-// when it has a context, so a compile never runs an image older than the
-// framework's sources.
-func (c *OpenPLCCompiler) Compile(ctx context.Context, project []byte) ([]byte, error) {
+// Program returns the program the OpenPLC runtime runs out of archive, an
+// openplc node's program file: archive itself when the Editor compiled it, or
+// the result of compiling it when it is an Editor project. The caller must not
+// change it. It fails with openplc.ErrNotProgram or openplc.ErrCompile when the
+// archive is at fault; any other error is the host's.
+func (c *OpenPLCCompiler) Program(ctx context.Context, archive []byte) ([]byte, error) {
+	kind, err := openplc.ClassifyArchive(archive)
+	if err != nil {
+		return nil, err
+	}
+	if kind == openplc.Compiled {
+		return archive, nil
+	}
+	program, err := c.compile(ctx, archive)
+	if err != nil && !errors.Is(err, openplc.ErrCompile) {
+		return nil, fmt.Errorf("compile openplc project: %w", err)
+	}
+	return program, err
+}
+
+// compile returns the remembered result of project under the image this host
+// has, or compiles it. The image is then built first when it has a context, so
+// a compile never runs an image older than the framework's sources.
+func (c *OpenPLCCompiler) compile(ctx context.Context, project []byte) ([]byte, error) {
+	key := sha256.Sum256(project)
+	if r, ok := c.remembered(ctx, key); ok {
+		return r.program, r.err
+	}
+	select {
+	case c.compiling <- struct{}{}:
+		defer func() { <-c.compiling }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	// The compile this one waited for may have been of the same project
+	if r, ok := c.remembered(ctx, key); ok {
+		return r.program, r.err
+	}
 	if c.image.ContextDir != "" {
 		spec, err := c.image.buildSpec()
 		if err != nil {
-			return nil, fmt.Errorf("compile openplc project: %w", err)
+			return nil, err
 		}
 		if err := c.dep.Build(ctx, spec); err != nil {
-			return nil, fmt.Errorf("compile openplc project: %w", err)
+			return nil, err
 		}
 	}
 	image, err := c.dep.ImageID(ctx, c.image.Ref)
 	if err != nil {
-		return nil, fmt.Errorf("compile openplc project: %w", err)
+		return nil, err
 	}
-	key := sha256.Sum256(project)
-	c.mu.Lock()
-	i := slices.IndexFunc(c.last, func(r openplcCompile) bool { return r.project == key && r.image == image })
-	if i >= 0 {
-		defer c.mu.Unlock()
-		return c.last[i].program, c.last[i].err
-	}
-	c.mu.Unlock()
-
 	program, err := c.run(ctx, project)
-	if err != nil && !errors.Is(err, ErrOpenPLCCompile) {
+	if err != nil && !errors.Is(err, openplc.ErrCompile) {
 		return nil, err
 	}
 	c.mu.Lock()
@@ -110,6 +134,23 @@ func (c *OpenPLCCompiler) Compile(ctx context.Context, project []byte) ([]byte, 
 	c.last = append(c.last, openplcCompile{project: key, image: image, program: program, err: err})
 	c.last = c.last[max(0, len(c.last)-openplcCompilesKept):]
 	return program, err
+}
+
+// remembered returns the result of the project whose hash is key under the image
+// this host has; ok is false when there is none. A failure to ask Docker which
+// image that is comes back as the result.
+func (c *OpenPLCCompiler) remembered(ctx context.Context, key [sha256.Size]byte) (r openplcCompile, ok bool) {
+	image, err := c.dep.ImageID(ctx, c.image.Ref)
+	if err != nil {
+		return openplcCompile{err: err}, true
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := slices.IndexFunc(c.last, func(r openplcCompile) bool { return r.project == key && r.image == image })
+	if i < 0 {
+		return openplcCompile{}, false
+	}
+	return c.last[i], true
 }
 
 // run compiles project in a one-shot container of the image.
@@ -125,22 +166,26 @@ func (c *OpenPLCCompiler) run(ctx context.Context, project []byte) ([]byte, erro
 		PidsLimit:   c.pidsLimit,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("compile openplc project: %w", err)
+		return nil, err
 	}
 	defer removeOneShot(ctx, c.dep, id)
 
 	waitCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	code, err := c.dep.Wait(waitCtx, id)
+	if err != nil && waitCtx.Err() != nil && ctx.Err() == nil {
+		// The project's own fault as far as anyone can tell, so remembered like a refusal
+		return nil, fmt.Errorf("%w: no result within %s; if it only needs longer, raise deployment.openplc_compile_timeout and restart Heracles", openplc.ErrCompile, c.timeout)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("compile openplc project: no result within %s: %w", c.timeout, err)
+		return nil, fmt.Errorf("wait for the compile: %w", err)
 	}
 	if code != 0 {
-		return nil, fmt.Errorf("%w:\n%s", ErrOpenPLCCompile, c.tail(ctx, id))
+		return nil, fmt.Errorf("%w:\n%s", openplc.ErrCompile, c.tail(ctx, id))
 	}
 	rc, err := c.dep.CopyFrom(ctx, id, openplcCompileProgram)
 	if err != nil {
-		return nil, fmt.Errorf("compile openplc project: read the program: %w", err)
+		return nil, fmt.Errorf("read the program: %w", err)
 	}
 	defer func() { _ = rc.Close() }()
 	return singleTarFile(rc)
@@ -162,7 +207,7 @@ func singleTarFile(r io.Reader) ([]byte, error) {
 	for {
 		h, err := tr.Next()
 		if err != nil {
-			return nil, fmt.Errorf("compile openplc project: the program is missing from the container: %w", err)
+			return nil, fmt.Errorf("the program is missing from the container: %w", err)
 		}
 		if h.Typeflag != tar.TypeReg {
 			continue
@@ -170,7 +215,7 @@ func singleTarFile(r io.Reader) ([]byte, error) {
 		var buf bytes.Buffer
 		// #nosec G110 -- the archive is the compile container's own program, bounded by its sources.
 		if _, err := io.Copy(&buf, tr); err != nil {
-			return nil, fmt.Errorf("compile openplc project: read the program: %w", err)
+			return nil, fmt.Errorf("read the program: %w", err)
 		}
 		return buf.Bytes(), nil
 	}

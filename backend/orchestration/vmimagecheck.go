@@ -4,26 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
+	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/vmimage"
-	"heracles/backend/orchestration/management"
 	"heracles/backend/schema"
 )
-
-// NodeVMImages tells what the file a vm node names as its disk, USB image
-// or initrd is (the management library): management.ErrVMImageNotFound when nothing
-// has the name, an unreadable image when the file cannot be read.
-type NodeVMImages interface {
-	NodeVMImage(ctx context.Context, srcDir, name string) (management.VMImage, error)
-}
-
-// UseVMImages installs the reader of the vm nodes' image files, which every
-// later check and deploy judges them through; call it once before serving
-// (its implementation is built over o).
-func (o *Orchestrator) UseVMImages(images NodeVMImages) {
-	o.vmImages = images
-}
 
 // vmImageProblems reports, for each vm node in order, a disk, kernel, USB
 // image or initrd that does not exist or cannot be read, and a disk, kernel
@@ -32,9 +19,6 @@ func (o *Orchestrator) UseVMImages(images NodeVMImages) {
 // image raw. An initrd is any file, so its format is not judged. Files
 // under files/ are read from srcDir. Only each file's header is read.
 func (o *Orchestrator) vmImageProblems(ctx context.Context, srcDir string, nodes []schema.Node) ([]ScenarioProblem, error) {
-	if o.vmImages == nil {
-		return nil, nil
-	}
 	var out []ScenarioProblem
 	for _, n := range nodes {
 		if n.VM == nil {
@@ -76,9 +60,13 @@ type vmImageUse struct {
 // vmImageProblem judges one file of node; ok is false when the file can be
 // used as the node uses it.
 func (o *Orchestrator) vmImageProblem(ctx context.Context, srcDir, node string, u vmImageUse) (ScenarioProblem, bool, error) {
-	img, err := o.vmImages.NodeVMImage(ctx, srcDir, u.name)
+	dir := o.cfg.Paths.VMDir
+	if strings.HasPrefix(u.name, deployment.VMFilesPrefix) {
+		dir = srcDir
+	}
+	img, err := vmimage.Read(ctx, dir, u.name)
 	switch {
-	case errors.Is(err, management.ErrVMImageNotFound):
+	case errors.Is(err, vmimage.ErrNotFound):
 		return scenario.VMImageMissingProblem(node, u.use, u.name), true, nil
 	case err != nil:
 		return ScenarioProblem{}, false, fmt.Errorf("node %q: inspect vm image %q: %w", node, u.name, err)

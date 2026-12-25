@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"heracles/backend/domain/openplc"
 	"heracles/backend/schema"
 )
 
@@ -124,7 +123,7 @@ func (m *Manager) ProvisionOpenPLCNodes(ctx context.Context, nodes []schema.Node
 			continue
 		}
 		report(fmt.Sprintf("provisioning openplc node %q", node.Name))
-		programZip, err := m.openPLCProgram(ctx, node, srcDir, report)
+		programZip, err := m.openPLCProgram(ctx, node, srcDir)
 		if err != nil {
 			return err
 		}
@@ -148,24 +147,16 @@ func (m *Manager) ProvisionOpenPLCNodes(ctx context.Context, nodes []schema.Node
 	return nil
 }
 
-// openPLCProgram reads node's program archive and returns the program the
-// runtime runs: compiled from it when it is an Editor project.
-func (m *Manager) openPLCProgram(ctx context.Context, node schema.Node, srcDir string, report func(string)) ([]byte, error) {
+// openPLCProgram returns the program node's runtime runs, compiled from its
+// archive when that is an Editor project.
+func (m *Manager) openPLCProgram(ctx context.Context, node schema.Node, srcDir string) ([]byte, error) {
 	archive, err := readOpenPLCProgram(srcDir, node.OpenPLC.Program)
 	if err != nil {
 		return nil, err
 	}
-	kind, err := openplc.ClassifyArchive(archive)
+	program, err := m.cfg.OpenPLCCompiler.Program(ctx, archive)
 	if err != nil {
 		return nil, fmt.Errorf("openplc node %q: %s: %w", node.Name, node.OpenPLC.Program, err)
-	}
-	if kind == openplc.Compiled {
-		return archive, nil
-	}
-	report(fmt.Sprintf("compiling the openplc project of node %q", node.Name))
-	program, err := m.cfg.OpenPLCCompiler.Compile(ctx, archive)
-	if err != nil {
-		return nil, fmt.Errorf("openplc node %q: %w", node.Name, err)
 	}
 	return program, nil
 }

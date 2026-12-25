@@ -81,7 +81,7 @@ classDiagram
         <<interface>>
         +Build(ctx, spec) error
         +EnsureImage(ctx, ref, always) error
-        +ImageExists(ctx, ref) bool
+        +ImageID(ctx, ref) string
         +Deploy(ctx, spec) string
         +Inspect(ctx, id) ContainerState
         +Remove(ctx, id) error
@@ -97,7 +97,7 @@ classDiagram
         -map held
     }
     class OpenPLCCompiler {
-        +Compile(ctx, project) bytes
+        +Program(ctx, archive) bytes
     }
     Manager *-- ManagerConfig
     Manager ..> Layout : reads
@@ -119,7 +119,7 @@ classDiagram
 | `Deployer` | The container lifecycle port; `adapters/docker.Client` implements it. |
 | `EgressRules`, `HostBoundary` | The host boundary port and its production implementation. |
 | `DeviceClaims` | Host-wide record of which node of which scenario holds each hardware-in-the-loop device. |
-| `OpenPLCCompiler` | Compiles an OpenPLC Editor project in a one-shot container of the OpenPLC image. One instance serves every scenario and check; it remembers its last 16 results, refusals included, by project content and image id. |
+| `OpenPLCCompiler` | Gives the program an openplc node runs out of its archive (`Program`): the archive itself when the Editor compiled it, or the result of compiling an Editor project in a one-shot container of the OpenPLC image. One instance serves every signal listing, check and deploy. It remembers its last 16 results, by project content and image id, refusals included; a compile with no result within `openplc_compile_timeout` is one, and its text names the setting, and looks there before it builds the image or starts a container. Compiles run one at a time, so requests for one project that arrive together compile it once. |
 | `ActorConfig`, `ActorCredentials` | Wiring of `actor` nodes to the observer's model proxy. |
 | `Recorder` | Receives every seeded and staged file, for the experiment observer. |
 
@@ -158,16 +158,19 @@ its subnet, each image being built (`building`), each line of its build output u
 image's tag (through `BuildSpec.Output`), `built`, each registry image being pulled, then `node <name> started` after
 each container starts. Within a group the order is the one things happen in. The session turns these lines into its event stream.
 
-`FrameworkImagesFor(nodes)` names, sorted and once each, the framework images those nodes need:
-each runtime's own image (`runtimeProfile.framework`) and the image a node's packages layer or
-missing image source builds on (`frameworkBase`), the same set `BuildImages` makes available. It
-does no I/O; `orchestration.CheckScenario` uses it with `Deployer.ImageExists` to report the
-missing images before a deploy.
+Two functions list, for the check before a deploy, what would fail one here. `HostProblems(id, scenario,
+cfg)` covers what does not need the files: an absolute bind outside `bind_mount_allowlist` or on the
+denylist (`bind_refused`), an actor while the model proxy is off (`actor_without_model_proxy`), a
+hardware-in-the-loop device the inventory lacks or another node holds (`hardware_missing`,
+`hardware_taken`), and a vm whose guest cannot get its network (`vm_network_unusable`): the text is the
+error of `vmInterfaces`, the one rule the vm's spec is compiled by too. `FileProblems(srcDir, nodes)`
+covers the seed files and relative binds that are missing or no regular file (`node_file_unusable`),
+through `srcFile`, which the deploy reads them by.
 
 `DaemonUnreachable(err)` passes on the Docker adapter's answer to whether an error of a `Deployer`
 means the daemon could not be reached at all, so the orchestration can tell it from a request the
 daemon refused. `VMFilesPrefix` (`files/`) marks a vm disk, USB image or initrd kept under the scenario's
-`src/files/` rather than in the shared library; the management library resolves a name by it as a
+`src/files/` rather than in the shared library; the check before a deploy resolves a name by it as a
 deploy does. `stageVM` resolves the three names the same way (`diskHostPath`: the vm library, or
 the deploy's source snapshot for a `files/` name, refusing a symlink that leads out of that root)
 and binds each read-only into the qemu-runner container: the disk or kernel at `/vm/<base name>`,
@@ -250,8 +253,8 @@ devices released.
 ### OpenPLC programs
 
 `ProvisionOpenPLCNodes` reads each openplc node's program archive; an Editor project is first
-compiled by `OpenPLCCompiler` in a one-shot container with no network and no capability, unless the
-compiler remembers the same project under the same image. Each program is then handed to its
+compiled by `OpenPLCCompiler.Program` in a one-shot container with no network and no capability, unless
+the compiler remembers the same project under the same image. Each program is then handed to its
 runtime through the REST API at the container's address: wait for the API, create a framework
 account with a fresh random password, log in, upload. The runtimes build their programs together,
 and all are started once every build has ended.
@@ -306,7 +309,7 @@ flowchart TB
 
 ### Published host ports
 
-`HostBindings(nodes, addr)` turns the nodes' published port rules (read by `schema.ParsePublishedPort`) into the `HostBinding`s a deploy opens: the publish address every node binds to, the host port and the protocol, each with its node (`NodeBinding`). `HostBinding.Overlaps` tells whether two bindings cannot both be bound: the same port and protocol on the same address, or on a wildcard covering the other address (`0.0.0.0` covers every IPv4 address, `::` every address, since Docker binds it dual-stack); an IPv4-mapped address counts as its IPv4 address. `PortClaims` is the instance-wide record of the bindings each running scenario holds: `Claim` records a scenario's bindings in one step, or none and every `PortConflict` when another scenario holds an overlapping one (a scenario never conflicts with itself); `Holder` names the scenario and node holding an overlapping binding; `Release` forgets a scenario's. `PortProbe` is the port orchestration probes the host through (`adapters/host.PortProber`). The orchestration checks, claims and releases; the package does no I/O here.
+`HostBindings(nodes, addr)` turns the nodes' published ports into the `HostBinding`s a deploy opens: the publish address every node binds to, the host port and the protocol, each with its node (`NodeBinding`). `HostBinding.Overlaps` tells whether two bindings cannot both be bound: the same port and protocol on the same address, or on a wildcard covering the other address (`0.0.0.0` covers every IPv4 address, `::` every address, since Docker binds it dual-stack); an IPv4-mapped address counts as its IPv4 address. `PortClaims` is the instance-wide record of the bindings each running scenario holds: `Claim` records a scenario's bindings in one step, or none and every `PortConflict` when another scenario holds an overlapping one (a scenario never conflicts with itself); `Holder` names the scenario and node holding an overlapping binding; `Release` forgets a scenario's. `PortProbe` is the port orchestration probes the host through (`adapters/host.PortProber`). The orchestration checks, claims and releases; the package does no I/O here.
 
 ### Names and labels on a shared daemon
 
@@ -357,8 +360,8 @@ and no label.
   the model proxy, whatever the node authored.
 - A failed `Deploy` leaves nothing it started behind unless removal itself fails, in which case
   the error says how many containers survive and the boundary stays in place.
-- A vm needs a wired interface with an address, cabled or not, and an address on every linked
-  interface: the guest takes them by DHCP.
+- A vm needs a wired interface with an address, cabled or not, an address on every linked
+  interface, a free address in each subnet for its DHCP server, and a gateway on a wired subnet.
 - Errors name the node and wrap the adapter's error; a container that exits before getting an
   address is reported with its exit code and the tail of its log.
 

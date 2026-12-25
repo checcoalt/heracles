@@ -53,7 +53,7 @@ func testMgmtConfig(scenariosDir, nodeTypesDir, customNodeTypesDir string) *conf
 			NodeTypesDir:       nodeTypesDir,
 			CustomNodeTypesDir: customNodeTypesDir,
 		},
-		Management: config.Management{ImportMaxBytes: 1 << 20, ExportChunkBytes: 4096, MaxFileBytes: 1 << 20},
+		Management: config.Management{ImportMaxBytes: 1 << 20, ExportChunkBytes: 4096, MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
 		VCS:        config.VCS{SubtreeMaxFiles: 1000},
 	}
 }
@@ -112,12 +112,12 @@ type fakeKVM bool
 // KVMUsable answers f.
 func (f fakeKVM) KVMUsable(context.Context) bool { return bool(f) }
 
-// fakeCompiler is an OpenPLCCompiler answering every project with nothing.
+// fakeCompiler is an OpenPLCCompiler taking every archive for a compiled one.
 type fakeCompiler struct{}
 
-// CompileOpenPLCProject answers an empty program.
-func (*fakeCompiler) CompileOpenPLCProject(context.Context, []byte) ([]byte, error) {
-	return nil, nil
+// OpenPLCProgram answers archive itself.
+func (*fakeCompiler) OpenPLCProgram(_ context.Context, archive []byte) ([]byte, error) {
+	return archive, nil
 }
 
 // recordingGuard is a RemovalGuard that records its calls and answers err.

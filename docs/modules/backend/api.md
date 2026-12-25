@@ -235,10 +235,9 @@ fits the frame) and logged at `ERROR` only when the backend is at fault.
   NotFound. `ListSnapshots` keeps the service's order (newest first), sends each date as a
   `Timestamp`, and maps errors as `Snapshot`: a scenario not running or an unknown node
   NotFound, a node that is not a vm FailedPrecondition.
-- `ListNodeSignals` sends a node's signals, or without a node those of every node that declares some
-  with each one's error, in the service's order, each direction on its
-  `SIGNAL_DIRECTION_*` value; a node the scenario lacks is NotFound, code that does not declare
-  its signals (or declares them in a form the backend cannot read) FailedPrecondition.
+- `ListNodeSignals` sends one entry per node, or the entry of the node the request names, in the
+  service's order, each direction on its `SIGNAL_DIRECTION_*` value; code that does not say its
+  signals is its node's `error`. A node the scenario lacks is NotFound.
 - `ConditionLink` on a link whose cable is out because one of its nodes is down is
   FailedPrecondition; on an endpoint with no wired link, NotFound.
 - A configuration edit that is refused is InvalidArgument; only a failure to save the validated

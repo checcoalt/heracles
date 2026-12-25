@@ -80,6 +80,8 @@ export interface TopologyNodeData {
   interfaces: readonly NodeInterface[];
   inputs?: SignalGroup;
   outputs?: SignalGroup;
+  /** Why the node's code does not say its signals. */
+  signalsError?: string;
   /** The library type id ("openplc"); `type` is its display name. */
   typeId?: string;
   /** The node's id on the backend: it stays when the node is renamed. */

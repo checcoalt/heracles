@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -19,6 +20,24 @@ func TestParsePublishedPort(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("ParsePublishedPort(%q) = %+v, %v; want %+v", rule, got, err, want)
 		}
+	}
+}
+
+// TestPublishedPortRules checks rules parse in order and render back without the
+// default protocol, none as nil, and that one malformed rule refuses them all.
+func TestPublishedPortRules(t *testing.T) {
+	ports, err := ParsePublishedPorts([]string{"8086:80/tcp", "5353:53/udp"})
+	if err != nil {
+		t.Fatalf("ParsePublishedPorts: %v", err)
+	}
+	if got, want := PublishedPortRules(ports), []string{"8086:80", "5353:53/udp"}; !slices.Equal(got, want) {
+		t.Errorf("PublishedPortRules = %q, want %q", got, want)
+	}
+	if ports, err := ParsePublishedPorts(nil); ports != nil || err != nil || PublishedPortRules(ports) != nil {
+		t.Errorf("no rule = %v, %v; want nil both ways", ports, err)
+	}
+	if _, err := ParsePublishedPorts([]string{"8086:80", "8086"}); err == nil {
+		t.Error("a malformed rule was accepted")
 	}
 }
 

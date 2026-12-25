@@ -121,14 +121,14 @@ describe('problemFromWire', () => {
     expect(general.target.kind).toBe('bus');
   });
 
-  it('gives no section for one without a tab, and the scenario for an unset target', () => {
-    const p = problemFromWire(create(ScenarioProblemSchema, { code: 'secret_unset', section: 'secrets' }));
-    expect(p.section).toBeUndefined();
-    expect(p.target).toEqual({ kind: 'scenario', name: '' });
-    const img = problemFromWire(
-      create(ScenarioProblemSchema, { target: { kind: ProblemTargetKind.IMAGE, name: 'node-runner' } }),
-    );
-    expect(img.target).toEqual({ kind: 'image', name: 'node-runner' });
+  it('gives no section for one without a tab, and the AI actor tab for the actor', () => {
+    const at = (code: string, section: string) =>
+      problemFromWire(
+        create(ScenarioProblemSchema, { code, section, target: { kind: ProblemTargetKind.NODE, name: 'n' } }),
+      );
+    expect(at('secret_unset', 'secrets').section).toBeUndefined();
+    expect(at('actor_without_model_proxy', 'actor').section).toBe('AI actor');
+    expect(at('hardware_missing', 'general').target).toEqual({ kind: 'node', name: 'n' });
   });
 
   it('leads an unset secret to the tab, and the interface, that holds its field', () => {
