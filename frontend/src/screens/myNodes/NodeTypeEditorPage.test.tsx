@@ -65,15 +65,19 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     expect(store.snapshot().types.find((t) => t.id === 'weak-ssh-host')?.image?.capAdd).toEqual(['NET_RAW']);
   });
 
-  it('edits ports, mounts and variables as columns, stored as the same strings', async () => {
+  it('edits ports, files and variables as columns, stored as the same strings', async () => {
     const { store } = renderMyNodes('/my-nodes/dvwa?tab=network');
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Host, row 1' }).value).toBe('8080');
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Protocol, row 1' }).value).toBe('tcp');
     await userEvent.click(screen.getByRole('tab', { name: 'Storage' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Add mount' }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Host path, row 1' }), 'data');
-    await userEvent.type(screen.getByRole('textbox', { name: 'Container path, row 1' }), '/srv');
-    await userEvent.type(screen.getByRole('textbox', { name: 'Mode, row 1' }), 'ro');
+    // A type has no scenario to pick a file from: its path is written.
+    await userEvent.click(screen.getByRole('button', { name: 'Add file or folder' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Path, row 1' }), 'files/app.conf');
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Path in the container, row 1' }),
+      '/etc/app.conf',
+    );
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Access, row 1' }), 'Editable copy');
     await userEvent.click(screen.getByRole('tab', { name: 'Execution' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add variable' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Name, row 1' }), 'TZ');
@@ -81,9 +85,26 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findAllByText(/Saved DVWA/);
     const image = store.snapshot().types.find((t) => t.id === 'dvwa')?.image;
-    expect(image?.mounts).toEqual(['data:/srv:ro']);
+    expect(image?.binds).toEqual(['files/app.conf:/etc/app.conf:copy']);
     expect(image?.env).toEqual(['TZ=a=b']);
     expect(image?.ports).toEqual(['8080:80/tcp']);
+  });
+
+  it('takes a path that starts with / as a host folder, which has no copy', async () => {
+    const { store } = renderMyNodes('/my-nodes/dvwa?tab=storage');
+    await userEvent.click(screen.getByRole('button', { name: 'Add file or folder' }));
+    const path = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Path, row 1' });
+    const chosen = (name: string) => screen.getByRole<HTMLSelectElement>('combobox', { name }).value;
+    expect(path().placeholder).toBe('files/app.conf');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Access, row 1' }), 'Editable copy');
+    await userEvent.type(path(), '/srv/data');
+    expect(chosen('Source, row 1')).toBe('host');
+    expect(chosen('Access, row 1')).toBe('');
+    expect(path().placeholder).toBe('/srv/data');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Path in the container, row 1' }), '/data');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findAllByText(/Saved DVWA/);
+    expect(store.snapshot().types.find((t) => t.id === 'dvwa')?.image?.binds).toEqual(['/srv/data:/data']);
   });
 
   it('counts changes, saves them, and keeps them across tabs', async () => {

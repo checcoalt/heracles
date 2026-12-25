@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -327,6 +328,7 @@ func (o *Orchestrator) deploymentConfig() deployment.ManagerConfig {
 		OpenPLCCompiler:       o.compiler,
 		DefaultPidsLimit:      cfg.Deployment.DefaultPidsLimit,
 		BindMountAllowlist:    cfg.Deployment.BindMountAllowlist,
+		OwnDirs:               []string{filepath.Dir(o.configFile.Path), cfg.Paths.ScenariosDir, o.sources.Repo().TrashDir()},
 		Egress:                o.egress,
 		Resolver:              o.resolver,
 		DNSBlackhole:          cfg.Deployment.DNSBlackhole,
@@ -429,6 +431,11 @@ type deploy struct {
 	cleared bool
 }
 
+// pkiDir is the directory of the scenario's OPC UA certificates and keys.
+func (d *deploy) pkiDir() string {
+	return filepath.Join(d.dir, storage.PKIRel)
+}
+
 // Deploy starts scenario id at expectedRevision in the background and
 // streams its events until it runs or its startup has been undone, recording into
 // an observer run when record is set or the scenario has an actor node. The
@@ -510,20 +517,18 @@ func (o *Orchestrator) prepare(ctx context.Context, d *deploy) (session.Prepared
 	var source *observer.Source
 	var sourceErr error
 	if record {
-		// Before the OPC UA certificates are issued into the sources
 		source, sourceErr = o.identifySources(ctx, d)
 	}
 	sc, plan, err := o.admit(ctx, d)
 	if err != nil {
 		return session.Prepared{}, err
 	}
-	pkiDir, err := o.ensureOpcuaPKI(ctx, d.id, sc)
-	if err != nil {
-		return session.Prepared{}, err
+	pki := deployment.OpcuaPKIConfig{KeyBits: o.cfg.Deployment.OpcuaKeyBits, Validity: o.cfg.Deployment.OpcuaCertificateValidity}
+	if err := deployment.EnsureOpcuaPKI(d.pkiDir(), sc.Nodes, pki, time.Now()); err != nil {
+		return session.Prepared{}, fmt.Errorf("opcua pki: %w", err)
 	}
 	p := session.Prepared{
 		Scenario:    sc,
-		PKIDir:      pkiDir,
 		WifiMgr:     wifi.NewManager(o.radio, o.radioLinks, plan.wifi),
 		HardwareMgr: hardware.NewManager(o.port, o.host, o.radio, plan.hardware, o.cfg.API.Address),
 	}
@@ -562,28 +567,6 @@ func (o *Orchestrator) admit(ctx context.Context, d *deploy) (*schema.Scenario, 
 	return &sc, plan, cmp.Or(err, notDeployable(problems))
 }
 
-// ensureOpcuaPKI issues what the scenario PKI behind sc's secured OPC UA
-// bindings misses into scenario id's live src/pki, under its source lock, and
-// returns that directory for the deploy to mount.
-func (o *Orchestrator) ensureOpcuaPKI(ctx context.Context, id string, sc *schema.Scenario) (string, error) {
-	srcDir, err := o.sources.Repo().SrcDir(id)
-	if err != nil {
-		return "", err
-	}
-	cfg := deployment.OpcuaPKIConfig{
-		KeyBits:  o.cfg.Deployment.OpcuaKeyBits,
-		Validity: o.cfg.Deployment.OpcuaCertificateValidity,
-	}
-	var dir string
-	if err := o.sources.Hold(ctx, id, func() (err error) {
-		dir, err = deployment.EnsureOpcuaPKI(srcDir, sc.Nodes, cfg, time.Now())
-		return err
-	}); err != nil {
-		return "", fmt.Errorf("opcua pki: %w", err)
-	}
-	return dir, nil
-}
-
 // openRun opens d's observer run on source, noting in it, when sourceErr says so,
 // that its sources could not be fully identified, which never refuses the deploy.
 func (o *Orchestrator) openRun(ctx context.Context, d *deploy, source *observer.Source, sourceErr error) (*observer.Run, error) {
@@ -613,6 +596,7 @@ func (o *Orchestrator) sessionConfig(d *deploy, logger *slog.Logger) session.Con
 		CANMedium:            o.canMedium,
 		Deployment:           o.deploymentConfig(),
 		VMDir:                cfg.Paths.VMDir,
+		PKIDir:               d.pkiDir(),
 		ReadyTimeout:         cfg.Deployment.ReadinessTimeout,
 		ReadyInterval:        cfg.Deployment.ReadinessInterval,
 		Capturer:             o.capturer,

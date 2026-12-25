@@ -22,6 +22,7 @@ func TestTrashKeepsAScenarioWhole(t *testing.T) {
 	}
 	writeNested(t, filepath.Join(root, id, "src", "files", `odd\name`), "odd")
 	writeNested(t, filepath.Join(root, id, ".heracles", "secrets.json"), "{}")
+	writeNested(t, filepath.Join(root, id, PKIRel, "ca.key.pem"), "key")
 	before := time.Now().Add(-time.Second)
 	name, err := r.Delete(t.Context(), id)
 	if err != nil {
@@ -37,7 +38,7 @@ func TestTrashKeepsAScenarioWhole(t *testing.T) {
 	if err := r.RestoreTrashed(t.Context(), name, "back"); err != nil {
 		t.Fatalf("RestoreTrashed = %v", err)
 	}
-	for _, rel := range []string{"src/scenario.yaml", `src/files/odd\name`, ".heracles/secrets.json"} {
+	for _, rel := range []string{"src/scenario.yaml", `src/files/odd\name`, ".heracles/secrets.json", PKIRel + "/ca.key.pem"} {
 		if _, err := os.Stat(filepath.Join(root, "back", rel)); err != nil {
 			t.Errorf("%s did not come back: %v", rel, err)
 		}

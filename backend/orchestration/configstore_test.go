@@ -176,7 +176,9 @@ func TestDeploymentConfigCarriesTheImages(t *testing.T) {
 		return config.Image{Image: name + ":1", Context: "runners/" + name, Dockerfile: name + "/Dockerfile", BuildArgs: map[string]string{"A": name}}
 	}
 	images := config.Images{Runner: image("runner"), QEMU: image("qemu"), FRR: image("frr"), OpenPLC: image("openplc")}
-	o := &Orchestrator{cfg: &config.AppConfig{Deployment: config.Deployment{Images: images}}}
+	cfg := fullTestConfig(t.TempDir())
+	cfg.Deployment.Images = images
+	o, _ := configOrchestrator(t, cfg)
 	framework := o.deploymentConfig().Framework
 	for _, key := range []deployment.FrameworkImageKey{deployment.FrameworkRunner, deployment.FrameworkQemu, deployment.FrameworkFRR, deployment.FrameworkOpenPLC} {
 		name := string(key)

@@ -4,8 +4,8 @@
 #
 # Mosquitto 2.0 serves only local connections unless configured, so the build
 # writes a mosquitto.conf with a listener on 1883 and no persistence; its
-# authentication is chosen at start. Seeding a plaintext users file
-# ("name:password" per line) at /mosquitto/config/users makes the broker hash
+# authentication is chosen at start. Binding a plaintext users file
+# ("name:password" per line) at /mosquitto/config/users with :copy makes the broker hash
 # it with mosquitto_passwd and refuse anonymous clients; without it, the
 # broker accepts anyone, as many plant brokers do. The image's entrypoint
 # starts as root, chowns /mosquitto and drops to the mosquitto user, which
@@ -28,4 +28,4 @@ security:
 ui:
   icon: Radio
   label: "Mosquitto MQTT broker"
-  description: "Eclipse Mosquitto 2.0 MQTT broker on port 1883 for the scenario's MQTT clients (plain, JSON, Sparkplug B). Anonymous unless a users file (name:password per line) is seeded at /mosquitto/config/users."
+  description: "Eclipse Mosquitto 2.0 MQTT broker on port 1883 for the scenario's MQTT clients (plain, JSON, Sparkplug B). Anonymous unless a users file (name:password per line) is bound with :copy at /mosquitto/config/users."

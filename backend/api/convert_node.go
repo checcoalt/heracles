@@ -20,8 +20,7 @@ func toProtoNode(n schema.Node) *heraclesv1.Node {
 		Script:         n.Script,
 		NetworkDevice:  toProtoNetworkDevice(n.NetworkDevice),
 		Env:            n.Env,
-		Binds:          n.Binds,
-		SeedFiles:      mapSlice(n.SeedFiles, toProtoSeedFile),
+		Binds:          schema.BindEntries(n.Binds),
 		PublishedPorts: schema.PublishedPortRules(n.PublishedPorts),
 		Plant:          toProtoPlant(n.Plant),
 		Controller:     toProtoController(n.Controller),
@@ -46,9 +45,13 @@ func toProtoNode(n schema.Node) *heraclesv1.Node {
 }
 
 // fromProtoNode converts a wire node to its domain form, failing on a malformed
-// published port. Every other rule, enum values included, is scenario
+// bind or published port. Every other rule, enum values included, is scenario
 // validation's.
 func fromProtoNode(n *heraclesv1.Node) (schema.Node, error) {
+	binds, err := schema.ParseBinds(n.GetBinds())
+	if err != nil {
+		return schema.Node{}, err
+	}
 	ports, err := schema.ParsePublishedPorts(n.GetPublishedPorts())
 	if err != nil {
 		return schema.Node{}, err
@@ -64,8 +67,7 @@ func fromProtoNode(n *heraclesv1.Node) (schema.Node, error) {
 		Script:         n.GetScript(),
 		NetworkDevice:  fromProtoNetworkDevice(n.GetNetworkDevice()),
 		Env:            n.GetEnv(),
-		Binds:          n.GetBinds(),
-		SeedFiles:      mapSlice(n.GetSeedFiles(), fromProtoSeedFile),
+		Binds:          binds,
 		PublishedPorts: ports,
 		Plant:          fromProtoPlant(n.GetPlant()),
 		Controller:     fromProtoController(n.GetController()),
@@ -533,14 +535,4 @@ func toProtoProtocolBinding(b schema.ProtocolBinding) *heraclesv1.ProtocolBindin
 // fromProtoProtocolBinding is the inverse of toProtoProtocolBinding.
 func fromProtoProtocolBinding(b *heraclesv1.ProtocolBinding) schema.ProtocolBinding {
 	return schema.ProtocolBinding{Protocol: b.GetProtocol(), Role: b.GetRole(), Config: b.GetConfig(), Signals: b.GetSignals()}
-}
-
-// toProtoSeedFile converts a node's seed file to its wire form.
-func toProtoSeedFile(s schema.SeedFile) *heraclesv1.SeedFile {
-	return &heraclesv1.SeedFile{Src: s.Src, Dst: s.Dst}
-}
-
-// fromProtoSeedFile is the inverse of toProtoSeedFile.
-func fromProtoSeedFile(s *heraclesv1.SeedFile) schema.SeedFile {
-	return schema.SeedFile{Src: s.GetSrc(), Dst: s.GetDst()}
 }

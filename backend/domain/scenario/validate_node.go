@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -200,17 +198,10 @@ func (rn rawNode) validateIdentity() (schema.Runtime, error) {
 	return runtime, nil
 }
 
-// validateHostAccess checks what the node reaches on the host: binds, seed
-// files and published ports, none of which a hardware envelope or a bus
-// can use.
+// validateHostAccess checks the node's binds and published ports, none of
+// which a hardware envelope or a bus can use, nor a vm the binds.
 func (rn rawNode) validateHostAccess(node *schema.Node) error {
-	binds := rn.Binds
-	for _, b := range binds {
-		if err := validateBind(b); err != nil {
-			return err
-		}
-	}
-	seeds, err := validateSeedFiles(node.Runtime, rn.SeedFiles)
+	binds, err := schema.ParseBinds(rn.Binds)
 	if err != nil {
 		return err
 	}
@@ -218,17 +209,19 @@ func (rn rawNode) validateHostAccess(node *schema.Node) error {
 	if err != nil {
 		return err
 	}
-	// A hardware envelope and a bus run no payload to use them.
-	if node.Runtime == schema.RuntimeHardware || node.Runtime == schema.RuntimeBus {
-		what := map[schema.Runtime]string{schema.RuntimeHardware: "its container is an empty envelope", schema.RuntimeBus: "it is a shared medium"}[node.Runtime]
+	if !node.Runtime.RunsInContainer() {
+		what := map[schema.Runtime]string{
+			schema.RuntimeHardware: "its container is an empty envelope", schema.RuntimeBus: "it is a shared medium",
+			schema.RuntimeVM: "its guest does not see the files of its container",
+		}[node.Runtime]
 		switch {
 		case len(binds) > 0:
 			return fmt.Errorf("runtime %s must not set binds; %s", node.Runtime, what)
-		case len(ports) > 0:
+		case len(ports) > 0 && node.Runtime != schema.RuntimeVM:
 			return fmt.Errorf("runtime %s must not set published_ports; %s", node.Runtime, what)
 		}
 	}
-	node.Binds, node.SeedFiles, node.PublishedPorts = binds, seeds, ports
+	node.Binds, node.PublishedPorts = binds, ports
 	return nil
 }
 
@@ -413,8 +406,8 @@ func (rn rawNode) validatePosture(node *schema.Node) error {
 	if node.Security, err = validateSecurity(rn.Security); err != nil {
 		return fmt.Errorf("security: %w", err)
 	}
-	if node.Security != nil && node.Security.ReadonlyRootfs && len(node.SeedFiles) > 0 {
-		return errors.New("seed_files need a writable root filesystem; drop security.readonly_rootfs")
+	if node.Security != nil && node.Security.ReadonlyRootfs && slices.ContainsFunc(node.Binds, func(b schema.Bind) bool { return b.Mode == schema.BindCopy }) {
+		return errors.New("a bind with \":copy\" needs a writable root filesystem; drop security.readonly_rootfs")
 	}
 	// Derived egress: a proxy's upstream, an actor's model proxy.
 	switch {
@@ -578,86 +571,6 @@ func validateDiskName(what, name string) error {
 		}
 	}
 	return nil
-}
-
-// validateBind checks a "hostPath:containerPath[:ro]" bind: an absolute
-// container path without "..", and a host path that is either absolute
-// (gated at deploy by the bind allowlist) or relative to src/ without ".."
-// and then always read-only.
-func validateBind(bind string) error {
-	parts := strings.Split(bind, ":")
-	if len(parts) != 2 && len(parts) != 3 {
-		return fmt.Errorf("bind %q must be \"hostPath:containerPath[:ro]\"", bind)
-	}
-	host, container := parts[0], parts[1]
-	if !strings.HasPrefix(host, "/") && slices.Contains(strings.Split(filepath.ToSlash(host), "/"), "..") {
-		return fmt.Errorf("bind %q: a relative host path must stay under the scenario's src/, without %q", bind, "..")
-	}
-	if !strings.HasPrefix(container, "/") {
-		return fmt.Errorf("bind %q: container path must be absolute", bind)
-	}
-	for _, seg := range strings.Split(container, "/") {
-		if seg == ".." {
-			return fmt.Errorf("bind %q: container path must not contain %q", bind, "..")
-		}
-	}
-	if len(parts) == 3 && parts[2] != "ro" {
-		if !strings.HasPrefix(host, "/") {
-			return fmt.Errorf(
-				"bind %q: a relative (scenario-file) bind is always read-only; drop %q or use an absolute host path for read-write access",
-				bind, ":"+parts[2],
-			)
-		}
-		return fmt.Errorf("bind %q: third segment must be \"ro\"", bind)
-	}
-	return nil
-}
-
-// validateSeedFiles checks a node's seed files: each well formed, no
-// container path given twice, and none on a runtime whose container is not
-// where the node's software runs (a vm's guest, a hardware envelope, a bus).
-func validateSeedFiles(runtime schema.Runtime, raw []rawSeedFile) ([]schema.SeedFile, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	if !runtime.RunsInContainer() {
-		return nil, fmt.Errorf("runtime %q must not set seed_files; its container does not run the node's software", runtime)
-	}
-	seen := make(map[string]bool, len(raw))
-	for _, seed := range raw {
-		container, err := validateSeedFile(seed)
-		if err != nil {
-			return nil, err
-		}
-		if seen[container] {
-			return nil, fmt.Errorf("seed file %q: container path %q is already seeded", seed.Src, container)
-		}
-		seen[container] = true
-	}
-	return raw, nil
-}
-
-// validateSeedFile checks one seed and returns its cleaned container path:
-// Src names a file under the scenario's src/ (relative, never leaving it),
-// Dst is an absolute file path.
-func validateSeedFile(seed schema.SeedFile) (string, error) {
-	src, container := seed.Src, seed.Dst
-	if src == "" || container == "" {
-		return "", fmt.Errorf("seed file %q -> %q: src and dst must both be set", src, container)
-	}
-	// The source stays inside the scenario's own src/.
-	if filepath.IsAbs(src) || slices.Contains(strings.Split(filepath.ToSlash(src), "/"), "..") {
-		return "", fmt.Errorf("seed file %q: src must be a path under the scenario's src/, without \"..\"", src)
-	}
-	// The destination is one absolute file, not the root.
-	if !strings.HasPrefix(container, "/") || slices.Contains(strings.Split(container, "/"), "..") {
-		return "", fmt.Errorf("seed file %q: dst %q must be absolute, without \"..\"", src, container)
-	}
-	cleaned := path.Clean(container)
-	if cleaned == "/" || strings.HasSuffix(container, "/") {
-		return "", fmt.Errorf("seed file %q: dst %q must name a file", src, container)
-	}
-	return cleaned, nil
 }
 
 // validate checks the optional readiness probe: a port, when set, must be a

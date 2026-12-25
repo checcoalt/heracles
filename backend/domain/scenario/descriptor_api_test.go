@@ -43,9 +43,8 @@ nodes:
     url: http://builder.local
   - name: pkgs
     image: {packages: {base: "debian:12", apt: [curl], pip: [requests]}}
-    binds: ["data:/data:ro"]
+    binds: ["data:/data", "notes.txt:/root/notes.txt:copy"]
     published_ports: ["8080:80/tcp"]
-    seed_files: [{src: notes.txt, dst: /root/notes.txt}]
     env: [A=1]
     cmd: [sleep, infinity]
   - name: fw

@@ -14,10 +14,9 @@ function filesOf(node: Node): [path: string, use: Omit<FileUser, 'node'>][] {
     [node.vm?.disk ?? '', { verb: 'loads', as: 'disk image' }],
     [node.vm?.usbImage ?? '', { verb: 'loads', as: 'USB image' }],
     [node.vm?.initrd ?? '', { verb: 'loads', as: 'initial ramdisk' }],
-    ...node.seedFiles.map((s): (typeof files)[number] => [s.src, { verb: 'reads', as: 'seed file' }]),
     ...node.binds.map((b): (typeof files)[number] => [
       b.split(':')[0] ?? '',
-      { verb: 'reads', as: 'bind mount' },
+      { verb: 'reads', as: b.endsWith(':copy') ? 'editable copy' : 'read-only file' },
     ]),
   ];
   return files;

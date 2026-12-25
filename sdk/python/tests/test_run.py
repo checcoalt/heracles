@@ -188,7 +188,7 @@ def test_signals_refuse_a_line_over_the_limit(
 
 
 def test_seeds_map_nodes_to_container_paths(backend: Backend) -> None:
-    """Each seeded file is keyed by node, then by its path inside the container."""
+    """Each copied file is keyed by node, then by its path inside the container."""
     assert fixture_run(backend).seeds() == {
         "attacker": {"/home/agent/policy.json": b'{"strategy": 1}'}
     }

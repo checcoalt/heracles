@@ -65,7 +65,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
     resolver: 'dns-1',
     image: { source: { case: 'ref', value: 'ghcr.io/octo-lab/historian:2.4' } },
     publishedPorts: ['8080:80/tcp'],
-    binds: ['data/:/var/lib/historian'],
+    binds: ['files/historian/config.yaml:/etc/historian.yaml:copy', '/srv/historian:/var/lib/historian:rw'],
     actor: true,
     egress: { mode: 'allowlist', allow: ['pypi.org:443', '10.0.0.0/8:502'] },
     resources: { cpu: 1.5, memoryMib: 512, cpuset: '0-1' },
@@ -79,7 +79,6 @@ export const SHOWCASE_NODE: TopologyNodeData = {
     },
     cmd: ['--config', '/etc/historian.yaml'],
     env: ['LOG_LEVEL=info', 'DB_PASSWORD=***'],
-    seedFiles: [{ src: 'historian/config.yaml', dst: '/etc/historian.yaml' }],
     // A Windows guest: SATA disk and graphical console.
     vm: {
       disk: 'win10-eng.qcow2',

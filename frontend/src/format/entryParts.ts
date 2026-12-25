@@ -19,22 +19,29 @@ export function joinEnv(row: EntryTableRow): string {
   return name === '' && value === '' ? '' : `${name}=${value}`;
 }
 
-/** "data:/srv:ro" gives host data, container /srv and mode ro. */
-export function splitMount(entry: string): EntryTableRow {
-  const parts = entry.split(':');
-  const last = parts.at(-1) ?? '';
-  const hasMode = parts.length >= 3 && (last === 'ro' || last === 'rw');
-  const body = hasMode ? parts.slice(0, -1) : parts;
-  return { host: body[0] ?? '', container: body.slice(1).join(':'), mode: hasMode ? last : '' };
+/**
+ * "files/a:/etc/a:copy" gives source scenario, path files/a, target /etc/a and access copy; an
+ * absolute path is the host's, and the default access, read-only, is empty.
+ */
+export function splitBind(entry: string): EntryTableRow {
+  const [path = '', target = '', ...rest] = entry.split(':');
+  const access = rest.join(':');
+  return {
+    source: path.startsWith('/') ? 'host' : 'scenario',
+    path,
+    target,
+    access: access === 'ro' ? '' : access,
+  };
 }
 
-/** The entry of a mount row: "host:container[:mode]". */
-export function joinMount(row: EntryTableRow): string {
-  const host = row.host ?? '';
-  const container = row.container ?? '';
-  const mode = row.mode ?? '';
-  if (host === '' && container === '' && mode === '') return '';
-  return `${host}:${container}${mode ? `:${mode}` : ''}`;
+/** The entry of a file or folder row: "path:target[:access]", a host path always absolute. */
+export function joinBind(row: EntryTableRow): string {
+  const typed = row.path ?? '';
+  const path = row.source === 'host' && typed !== '' && !typed.startsWith('/') ? `/${typed}` : typed;
+  const target = row.target ?? '';
+  const access = row.access ?? '';
+  if (path === '' && target === '' && access === '') return '';
+  return `${path}:${target}${access ? `:${access}` : ''}`;
 }
 
 /** "8080:80/tcp" gives host 8080, container 80 and protocol tcp. */
@@ -57,28 +64,12 @@ export function joinPort(row: EntryTableRow): string {
   return `${host}:${container}${protocol ? `/${protocol}` : ''}`;
 }
 
-/** "historian/config.yaml /etc/historian.yaml" gives file and path, split at the first space. */
-export function splitSeed(entry: string): EntryTableRow {
-  const m = /^(\S*)\s+([\s\S]*)$/.exec(entry);
-  return m ? { file: m[1] ?? '', path: m[2] ?? '' } : { file: entry, path: '' };
-}
-
-/** The entry of a seed file row: "file path", joined with one space. */
-export function joinSeed(row: EntryTableRow): string {
-  const file = row.file ?? '';
-  const path = row.path ?? '';
-  return file === '' && path === '' ? '' : `${file} ${path}`;
-}
-
 /**
- * The column an entry's message belongs to, so the table shows it on that cell: the protocol or
- * mode when the message is about it, otherwise the first column.
+ * The column an entry's message belongs to, so the table shows it on that cell: the one the
+ * message is about, otherwise the first that is typed.
  */
-export function errorColumn(list: 'env' | 'mounts' | 'ports', message: string): string {
+export function errorColumn(list: 'env' | 'binds' | 'ports', message: string): string {
   if (list === 'ports') return message.includes('tcp or udp') ? 'protocol' : 'host';
-  if (list === 'mounts') {
-    if (message.includes('read-only')) return 'mode';
-    return message.includes('absolute container path') ? 'container' : 'host';
-  }
+  if (list === 'binds') return message.includes('in the container') ? 'target' : 'path';
   return 'name';
 }

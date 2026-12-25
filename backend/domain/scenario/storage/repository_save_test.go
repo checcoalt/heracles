@@ -146,7 +146,7 @@ func TestSaveTopologyRoundTripsEveryNodeField(t *testing.T) {
 			Name:      "telegraf1",
 			Runtime:   schema.RuntimeImage,
 			Image:     &schema.ImageSource{Ref: "telegraf:latest"},
-			Binds:     []string{"files/telegraf.conf:/etc/telegraf/telegraf.conf"},
+			Binds:     []schema.Bind{{Source: "files/telegraf.conf", Path: "/etc/telegraf/telegraf.conf", Mode: schema.BindCopy}},
 			URL:       "http://10.0.0.30:8086",
 			UI:        &schema.NodeUI{Icon: "activity", Label: "Telegraf", Description: "metrics collector"},
 			Resources: &schema.Resources{CPU: 1.5, MemoryMiB: 512, CPUSet: "0-1"},
@@ -179,7 +179,7 @@ func TestSaveTopologyRoundTripsEveryNodeField(t *testing.T) {
 		t.Fatalf("got %d nodes, want 3", len(sc.Nodes))
 	}
 	tg := sc.Nodes[0]
-	if len(tg.Binds) != 1 || tg.Binds[0] != "files/telegraf.conf:/etc/telegraf/telegraf.conf" {
+	if len(tg.Binds) != 1 || tg.Binds[0].String() != "files/telegraf.conf:/etc/telegraf/telegraf.conf:copy" {
 		t.Fatalf("Binds = %v, want the saved relative bind", tg.Binds)
 	}
 	if tg.URL != "http://10.0.0.30:8086" {

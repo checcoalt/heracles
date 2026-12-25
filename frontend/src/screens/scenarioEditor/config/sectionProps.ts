@@ -14,7 +14,7 @@ export interface ConfigContext {
   aps: readonly WifiNetwork[];
   /** The CAN buses, with the nodes on each. */
   buses: readonly { name: string; members: readonly string[] }[];
-  /** Files of src/files, for scripts, programs and seed files. */
+  /** Files of src/files, for scripts, programs and the files a container gets. */
   files: readonly string[];
   /** Nodes that serve DNS, offered as resolvers. */
   dnsNodes: readonly string[];

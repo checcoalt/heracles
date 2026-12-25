@@ -1345,14 +1345,14 @@ links:
 nodes:
   - {name: a, image: img, binds: ["/opt/plugin:opt/plugin"]}
 `, "bind \"/opt/plugin:opt/plugin\": container path must be absolute"},
-		{"bind bad ro suffix", `
+		{"bind writing a scenario file", `
 nodes:
-  - {name: a, image: img, binds: ["/opt/plugin:/opt/plugin:rw"]}
-`, "bind \"/opt/plugin:/opt/plugin:rw\": third segment must be \"ro\""},
+  - {name: a, image: img, binds: ["files/plugin:/opt/plugin:rw"]}
+`, "bind \"files/plugin:/opt/plugin:rw\": a node never writes a scenario file; use \":copy\""},
 		{"bind wrong shape", `
 nodes:
   - {name: a, image: img, binds: ["/opt/plugin"]}
-`, "bind \"/opt/plugin\" must be \"hostPath:containerPath[:ro]\""},
+`, "bind \"/opt/plugin\" must be \"source:containerPath[:mode]\""},
 		{"published port bad shape", `
 nodes:
   - {name: a, image: img, published_ports: ["8080"]}

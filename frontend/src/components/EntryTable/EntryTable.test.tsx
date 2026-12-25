@@ -118,4 +118,39 @@ describe('EntryTable select columns', () => {
       { iface: 'eth0', ids: '' },
     ]);
   });
+
+  it('takes the choices of a cell from its row, as text without any, and sets what depends on it', async () => {
+    const onChange = vi.fn();
+    const letters = (...values: string[]) => values.map((value) => ({ value, label: value }));
+    const columns = [
+      { key: 'kind', label: 'Kind', options: letters('a', 'b'), sets: () => ({ value: '' }) },
+      {
+        key: 'value',
+        label: 'Value',
+        options: (r: EntryTableRow) => (r.kind === 'b' ? undefined : letters('x')),
+      },
+      { key: 'note', label: 'Note', placeholder: (r: EntryTableRow) => `About ${r.kind ?? ''}` },
+    ];
+    render(
+      <EntryTable
+        label="Things"
+        noun="thing"
+        columns={columns}
+        rows={[
+          { kind: 'a', value: 'x', note: 'kept' },
+          { kind: 'b', value: 'free', note: '' },
+        ]}
+        onChange={onChange}
+      />,
+    );
+    expect(screen.getByRole('combobox', { name: 'Value, row 1' })).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Value, row 2' }).value).toBe('free');
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Note, row 2' }).placeholder).toBe(
+      'About b',
+    );
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Kind, row 1' }), 'b');
+    expect(onChange.mock.lastCall?.[0]).toMatchObject([{ kind: 'b', value: '', note: 'kept' }, {}]);
+    await userEvent.click(screen.getByRole('button', { name: 'Add thing' }));
+    expect(onChange.mock.lastCall?.[0]).toMatchObject([{}, {}, { kind: 'a', value: 'x', note: '' }]);
+  });
 });

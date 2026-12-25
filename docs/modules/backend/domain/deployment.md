@@ -115,7 +115,7 @@ classDiagram
 | `EgressRules`, `HostBoundary` | The host boundary port and its production implementation. |
 | `OpenPLCCompiler` | Gives the program an openplc node runs out of its archive (`Program`): the archive itself when the Editor compiled it, or the result of compiling an Editor project in a one-shot container of the OpenPLC image. One instance serves every signal listing, check and deploy. It remembers its last 16 results, by project content and image id, refusals included; a compile with no result within `openplc_compile_timeout` is one, and its text names the setting, and looks there before it builds the image or starts a container. Compiles run one at a time, so requests for one project that arrive together compile it once. |
 | `ActorConfig`, `ActorCredentials` | Wiring of `actor` nodes to the observer's model proxy. |
-| `Recorder` | Receives every seeded and staged file, for the experiment observer. |
+| `Recorder` | Receives every copied and staged file, for the experiment observer. |
 
 ## Data flows
 
@@ -151,14 +151,15 @@ image's tag (through `BuildSpec.Output`), `built`, each registry image the daemo
 each container starts. Within a group the order is the one things happen in. The session turns these lines into its event stream.
 
 Two functions list, for the check before a deploy, what would fail one here. `HostProblems(scenario,
-cfg)` covers what does not need the files: an absolute bind outside `bind_mount_allowlist` or on the
-denylist (`bind_refused`), an actor while the model proxy is off (`actor_without_model_proxy`), a
+cfg)` covers what does not need the files: a bind of a host folder outside `bind_mount_allowlist`, on the
+denylist or overlapping Heracles' own folders (`bind_refused`), an actor while the model proxy is off (`actor_without_model_proxy`), a
 hardware-in-the-loop device the inventory lacks or two nodes use, by its path on the host (`hardware_missing`,
 `hardware_taken`), and a vm whose guest cannot get its network (`vm_network_unusable`): the text is the
 error of `vmInterfaces`, the one rule the vm's spec is compiled by too, but for an unknown resolver,
 which `scenario.DeployProblems` reports for every node. `FileProblems(srcDir, nodes)`
-covers the seed files and relative binds that are missing or no regular file (`node_file_unusable`),
-through `srcFile`, which the deploy reads them by.
+covers what a node names and is missing or no regular file of the scenario (`node_file_unusable`): the
+scenario files of its binds, through `srcFile`, which the deploy reads them by, the model of a `goose_icd`
+binding, and the `trusted` certificates of a secured OPC UA binding.
 
 `DaemonUnreachable(err)` passes on the Docker adapter's answer to whether an error of a `Deployer`
 means the daemon could not be reached at all, and `DaemonRefused(err)` on whether it refused the
@@ -171,6 +172,21 @@ the USB image at `/vm/usb/<base name>`, a kernel boot's initrd at `/vm/initrd/<b
 directory of its own so it may share the kernel's base name. The spec's `initrd` is that mount
 path, which the runner passes to QEMU as `-initrd`.
 
+### The files a node gets
+
+`applyBinds` gives a node its [binds](scenario.md#files-and-folders-of-a-node). A host folder is mounted from
+where it is, read-only unless the bind says `rw`. A scenario file is read from `Layout.SrcDir` at every deploy and
+every rebuild of the node: one to copy goes into `ContainerSpec.Files`, with the file's permission bits and owned
+by the container's user; any other is staged under `Layout.SpecDir`, world-readable, and mounted read-only.
+
+### OPC UA certificates
+
+`EnsureOpcuaPKI(dir, nodes, config, now)` issues what the nodes' secured OPC UA bindings need and `dir` does not
+hold: a CA for the scenario, then a certificate and a key for each such node, signed by it. What is there, still
+valid and paired with its key is kept, so a scenario has the same certificates from one deploy to the next. `opcuaPKIBinds` mounts them
+read-only at `/heracles/pki`: the node's certificate and key, the CA in the trust folder, and beside it the
+certificates the binding's `trusted` list names, which are files of the scenario.
+
 ### Compiling a node's spec
 
 ```mermaid
@@ -178,7 +194,7 @@ flowchart LR
     P[runtimeProfile] --> B["baseSpec: image, command, medium mounts, fixed grants"]
     B --> S["stage: write spec or script, binds, devices"]
     S --> G["join each opened device's group"]
-    G --> N["node settings: binds, ports, limits, seed files, actor env, DNS"]
+    G --> N["node settings: binds, ports, limits, actor env, DNS"]
     N --> X[applySecurity]
 ```
 
@@ -296,14 +312,14 @@ flowchart TB
   and [`[signal]`](../../../config-reference.md#signal) (`exchange_timeout`).
 - **Host resources.** Containers, images, one bridge network per scenario and one-shot probe and
   compile containers, through Docker, each named and labelled with the home id (above); nftables rules and bridge port flags, through
-  `EgressRules`; files under the scenario's spec directory (`var/`) and the OPC UA PKI under
-  `src/pki` (the CA, and each node's certificate and key in `nodes/`); the devices of `[hardware.devices]`.
+  `EgressRules`; files under the scenario's spec directory (`var/`) and, in `Layout.PKIDir`, the OPC UA PKI
+  (the CA, and each node's certificate and key in `nodes/`); the devices of `[hardware.devices]`.
 - **Logging.** The package logs at `DEBUG` a node that gets no egress grant because it does not run, and at
   `WARN` a one-shot container that cannot be removed and a container removed without a clean stop, through the logger the context carries
   (see [logging](../logging.md)). Progress of `Deploy`, `BuildImages`, `WaitVMsReady`,
   `ProvisionOpenPLCNodes`, `PauseAll` and `ResumeAll` goes to the caller's `report` function, which
   may be nil; failures are returned.
-  The `Recorder` receives each seeded and staged file with the `ctx` of the deploy that wrote it.
+  The `Recorder` receives each copied and staged file with the `ctx` of the deploy that wrote it.
 
 ### Published host ports
 
@@ -345,10 +361,16 @@ and no label.
   `allow_new_privileges`, and a process limit; network nodes forward, every other node has
   forwarding pinned off. IPv6 is off in every node: scenario networks are IPv4 only, and the node's
   firewall would not see it.
-- An authored absolute bind must sit under `bind_mount_allowlist` and outside a fixed denylist
+- A bind of a host folder must sit under `bind_mount_allowlist` and outside a fixed denylist
   (`/etc`, `/root`, `/boot`, `/sys`, `/proc`, `/dev`, `/run`, `/var/run`, `/var/lib/docker`, and
-  `/`), both as written and after resolving symlinks; a relative bind, a seed file, a script, an
-  FMU and a vm disk must stay under their root, also through symlinks.
+  `/`), both as written and after resolving symlinks, and one whose links cannot be followed is refused.
+  It may neither be inside nor contain a folder of `OwnDirs` (the home, the scenarios directory, the
+  trash), where a node could write any scenario's sources and read their passwords and keys. A
+  Heracles in a container sees only its home, so there a link elsewhere on the host is not followed:
+  the path is checked as written. A mounted path that does not exist fails the start of its node.
+- A bind's scenario file, a script, an FMU and a vm disk must stay under their root, also through symlinks.
+- The PKI's folders are open to their owner alone (`0700`), and so is the CA's key (`0600`), which no
+  node mounts. A node's key is readable by any user inside its container, where the runner is unprivileged.
 - Every compiled spec (runner, openplc, vm) is mounted read-only at `/heracles/spec.json`; a vm's
   disk and USB image are mounted read-only too, and QEMU keeps the guest's writes in an overlay.
 - A hardware-in-the-loop device missing from the inventory fails the node.

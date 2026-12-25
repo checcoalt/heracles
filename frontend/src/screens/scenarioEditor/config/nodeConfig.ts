@@ -108,7 +108,7 @@ export function tabsFor(cfg: NodeConfig): TabId[] {
 export function tabOfKey(key: string): TabId {
   if (key.startsWith('vm.')) return 'vm';
   if (/^image\.(readonlyRootfs|capAdd|user|pidsLimit|egress|allow|actor)/.test(key)) return 'security';
-  if (key.startsWith('image.') || key.startsWith('seed')) return 'container';
+  if (key.startsWith('image.')) return 'container';
   if (key.startsWith('iface.') || key === 'gateway' || key === 'resolver') return 'interfaces';
   if (key.startsWith('proxy.')) return 'proxy';
   if (key.startsWith('dns.')) return 'dns';

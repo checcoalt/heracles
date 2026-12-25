@@ -54,9 +54,8 @@ export const ListError: Story = {
 /** Long entries stay on one line and scroll inside their box. */
 export const LongEntries: Story = {
   args: {
-    label: 'Mounts',
-    noun: 'mount',
-    hint: 'Host path, then an absolute container path, then ro or rw',
-    initial: ['/srv/heracles/shared/datasets/water-treatment/2026-12/raw:/data/raw:ro'],
+    label: 'Command arguments',
+    noun: 'argument',
+    initial: ['--config=/srv/heracles/shared/datasets/water-treatment/2026-12/raw/collector.toml'],
   },
 };

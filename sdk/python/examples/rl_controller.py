@@ -6,7 +6,7 @@ deploy of the scenario:
 
 1. The controller writes the current policy into the scenario's
    ``src/files/`` (``Scenario.put_file``). The attacker node declares that file
-   in ``seed_files``, so a fresh container starts from it, and the observer
+   in ``binds`` as a copy, so a fresh container starts from it, and the observer
    keeps a copy in the run (``Run.seeds()``). This is the channel INTO the
    episode.
 2. The scenario runs for a fixed time while the in-node agent acts.
@@ -27,8 +27,8 @@ Scenario contract (author these once in the scenario descriptor):
 
 - a node with ``actor: true``, whose agent writes to the ``actor_workspace``
   of ``config.toml`` (default ``/home/agent/workspace``);
-- that node seeds the policy file:
-  ``seed_files: [{src: files/attacker/policy.json, dst: /home/agent/policy.json}]``;
+- that node gets a copy of the policy file:
+  ``binds: ["files/attacker/policy.json:/home/agent/policy.json:copy"]``;
 - the agent writes ``<actor_workspace>/trajectory.json`` naming the strategy
   it actually ran, as ``{"strategy": <int>}``;
 - at least one process signal the goal function reads (``--signal``).
@@ -51,9 +51,9 @@ from pathlib import Path
 
 import heracles
 
-#: The policy's path in the scenario, as the controller writes it and the attacker node seeds it.
+#: The policy's path in the scenario, as the controller writes it and the attacker node binds it.
 POLICY_FILE = "files/attacker/policy.json"
-#: Where the attacker node's seed_files entry puts the policy in its container.
+#: Where the attacker node's bind puts the policy in its container.
 POLICY_IN_CONTAINER = "/home/agent/policy.json"
 #: The actor_workspace of config.toml's [observer] section.
 DEFAULT_WORKSPACE = "/home/agent/workspace"

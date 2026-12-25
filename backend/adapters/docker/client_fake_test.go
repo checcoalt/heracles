@@ -56,11 +56,11 @@ func TestDeployStartsAndUsesLocalImage(t *testing.T) {
 	}
 }
 
-// TestDeployRollsBackOnSeedOrStartFailure checks a container that fails to
-// seed or start is removed.
-func TestDeployRollsBackOnSeedOrStartFailure(t *testing.T) {
+// TestDeployRollsBackOnCopyOrStartFailure checks a container that fails to
+// have its files copied or start is removed.
+func TestDeployRollsBackOnCopyOrStartFailure(t *testing.T) {
 	for name, set := range map[string]func(*fakeAPI){
-		"seed":  func(f *fakeAPI) { f.copyTo = func(string) error { return errDaemon } },
+		"copy":  func(f *fakeAPI) { f.copyTo = func(string) error { return errDaemon } },
 		"start": func(f *fakeAPI) { f.containerStart = func(string) error { return errDaemon } },
 	} {
 		t.Run(name, func(t *testing.T) {

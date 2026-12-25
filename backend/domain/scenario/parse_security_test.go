@@ -9,15 +9,14 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestParseHostAccess checks a node's bind mounts -- an arbitrary absolute
-// host path and a scenario-relative one alike -- and published ports parse
-// into their typed Node fields, independent of runtime.
+// TestParseHostAccess checks a node's binds and published ports parse into their
+// typed fields and are encoded as they are written.
 func TestParseHostAccess(t *testing.T) {
 	const y = `
 nodes:
   - name: plc1
     image: img
-    binds: ["/opt/plugin:/opt/plugin:ro", "/data:/data", "files/telegraf.conf:/etc/telegraf/telegraf.conf"]
+    binds: ["/opt/plugin:/opt/plugin:ro", "/data:/data:rw", "files/telegraf.conf:/etc/telegraf/telegraf.conf:copy"]
     published_ports: ["8888:8888", "9000:9000/udp"]
 `
 	sc, err := Parse([]byte(y))
@@ -25,16 +24,16 @@ nodes:
 		t.Fatalf("Parse: %v", err)
 	}
 	n := sc.Nodes[0]
-	wantBinds := []string{
-		"/opt/plugin:/opt/plugin:ro", "/data:/data", "files/telegraf.conf:/etc/telegraf/telegraf.conf",
+	want := []schema.Bind{
+		{Source: "/opt/plugin", Path: "/opt/plugin", Mode: schema.BindReadOnly},
+		{Source: "/data", Path: "/data", Mode: schema.BindReadWrite},
+		{Source: "files/telegraf.conf", Path: "/etc/telegraf/telegraf.conf", Mode: schema.BindCopy},
 	}
-	if len(n.Binds) != len(wantBinds) {
-		t.Fatalf("Binds = %v, want %v", n.Binds, wantBinds)
+	if !slices.Equal(n.Binds, want) {
+		t.Fatalf("Binds = %v, want %v", n.Binds, want)
 	}
-	for i, want := range wantBinds {
-		if n.Binds[i] != want {
-			t.Fatalf("Binds[%d] = %q, want %q", i, n.Binds[i], want)
-		}
+	if raw := toRawNodes(sc.Nodes)[0].Binds; !slices.Equal(raw, []string{"/opt/plugin:/opt/plugin", "/data:/data:rw", "files/telegraf.conf:/etc/telegraf/telegraf.conf:copy"}) {
+		t.Fatalf("encoded binds = %q", raw)
 	}
 	if got := schema.PublishedPortRules(n.PublishedPorts); !slices.Equal(got, []string{"8888:8888", "9000:9000/udp"}) {
 		t.Fatalf("PublishedPorts = %v, want the parsed ports", n.PublishedPorts)
@@ -107,47 +106,5 @@ nodes:
 `
 	if _, err := Parse([]byte(y)); err == nil {
 		t.Fatal("expected an error for an empty cap_add entry")
-	}
-}
-
-// TestParseBindRelativeMountRejected checks a bind's container path must be
-// absolute for both absolute and scenario-relative host paths.
-func TestParseBindRelativeMountRejected(t *testing.T) {
-	const y = `
-nodes:
-  - name: box
-    image: {ref: "alpine:3.20"}
-    binds: ["files/telegraf.conf:etc/telegraf/telegraf.conf"]
-`
-	if _, err := Parse([]byte(y)); err == nil {
-		t.Fatal("expected an error for a bind with a relative container path")
-	}
-}
-
-// TestParseBindMountTraversalRejected checks a bind's container path cannot
-// contain a ".." traversal segment.
-func TestParseBindMountTraversalRejected(t *testing.T) {
-	const y = `
-nodes:
-  - name: box
-    image: {ref: "alpine:3.20"}
-    binds: ["files/telegraf.conf:/etc/../root/telegraf.conf"]
-`
-	if _, err := Parse([]byte(y)); err == nil {
-		t.Fatal("expected an error for a bind mount path containing ..")
-	}
-}
-
-// TestParseBindRelativeExplicitRWRejected checks a scenario-relative bind
-// marked ":rw" is rejected.
-func TestParseBindRelativeExplicitRWRejected(t *testing.T) {
-	const y = `
-nodes:
-  - name: box
-    image: {ref: "alpine:3.20"}
-    binds: ["files/telegraf.conf:/etc/telegraf/telegraf.conf:rw"]
-`
-	if _, err := Parse([]byte(y)); err == nil {
-		t.Fatal("expected an error for an explicit :rw on a scenario-relative bind")
 	}
 }

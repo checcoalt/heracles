@@ -76,7 +76,7 @@ func (d hangingCopyDeployer) CopyFrom(ctx context.Context, _, _ string) (io.Read
 func TestCollectEvidenceIsBounded(t *testing.T) {
 	s, mgr := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
 	s.run = openTestRun(t, t.TempDir())
-	s.cfg.Scenario.Nodes[0].SeedFiles = []schema.SeedFile{{Src: "seed.txt", Dst: "/data/seed.txt"}}
+	s.cfg.Scenario.Nodes[0].Binds = []schema.Bind{{Source: "seed.txt", Path: "/data/seed.txt", Mode: schema.BindCopy}}
 	s.cfg.Deployer = hangingCopyDeployer{&recordingDeployer{}}
 	s.cfg.EvidenceTimeout = 10 * time.Millisecond
 

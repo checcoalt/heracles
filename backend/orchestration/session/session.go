@@ -61,7 +61,6 @@ type Session struct {
 	// read by nobody before the nodes are deployed. run is the observer run this
 	// execution writes into, nil to observe nothing; captures, logs, signals and
 	// mediaRec record into it.
-	pkiDir      string
 	sigMgr      *signalloop.Manager
 	wifiMgr     *wifi.Manager
 	ethernetMgr *ethernet.Manager
@@ -114,9 +113,11 @@ type Config struct {
 	Linker    ethernet.Linker
 	CANMedium canbus.Medium
 	// Deployment configures the scenario's deployment manager; the session
-	// adds only its seed recorder.
-	Deployment    deployment.ManagerConfig
-	VMDir         string
+	// adds only its recorder.
+	Deployment deployment.ManagerConfig
+	VMDir      string
+	// PKIDir holds the scenario PKI of secured OPC UA bindings.
+	PKIDir        string
 	ReadyTimeout  time.Duration
 	ReadyInterval time.Duration
 	// Capturer is the port the link captures of a recorded session open through.
@@ -150,9 +151,7 @@ type Config struct {
 // Prepared is what a session runs with, once its scenario may run.
 type Prepared struct {
 	// Scenario is the scenario with the signals its nodes' code declares.
-	Scenario *schema.Scenario
-	// PKIDir holds the scenario PKI of secured OPC UA bindings.
-	PKIDir      string
+	Scenario    *schema.Scenario
 	WifiMgr     *wifi.Manager
 	HardwareMgr *hardware.Manager
 	// Run is the observer run this execution writes into, nil to observe nothing.
@@ -176,7 +175,7 @@ func New(c Config) *Session {
 func (s *Session) adopt(p Prepared) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.cfg.Scenario, s.pkiDir, s.wifiMgr, s.hwMgr, s.run = p.Scenario, p.PKIDir, p.WifiMgr, p.HardwareMgr, p.Run
+	s.cfg.Scenario, s.wifiMgr, s.hwMgr, s.run = p.Scenario, p.WifiMgr, p.HardwareMgr, p.Run
 
 	// The observer's collectors report their problems as scenario warnings
 	var canRec canbus.Recorder
@@ -484,7 +483,7 @@ func (s *Session) teardown(ctx context.Context, mgr *deployment.Manager, ran boo
 }
 
 // deploymentConfig is the deployment manager's configuration, with the run
-// recording the seeded and compiled files.
+// recording the copied and compiled files.
 func (s *Session) deploymentConfig() deployment.ManagerConfig {
 	cfg := s.cfg.Deployment
 	cfg.Recorder = s.runRecorder()
@@ -499,7 +498,7 @@ func (s *Session) layout(nodes []schema.Node) deployment.Layout {
 		SrcDir:  s.cfg.SrcDir,
 		SpecDir: s.specDir,
 		VMDir:   s.cfg.VMDir,
-		PKIDir:  s.pkiDir,
+		PKIDir:  s.cfg.PKIDir,
 	}
 }
 

@@ -39,7 +39,7 @@ openplc_step = "100ms"
 openplc_compile_timeout = "120s"
 openplc_project_max_bytes = 67108864
 # The scenario PKI behind secured OPC UA bindings, issued into the scenario's
-# src/pki at deploy and reused afterwards: RSA key size (2048 to 4096, as the
+# .heracles/pki at deploy and reused afterwards: RSA key size (2048 to 4096, as the
 # Basic256Sha256 and Aes profiles require) and certificate validity.
 opcua_key_bits = 2048
 opcua_certificate_validity = "87600h"

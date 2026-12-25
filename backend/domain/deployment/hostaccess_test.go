@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -116,15 +117,14 @@ func TestApplyHostAccessZeroResources(t *testing.T) {
 	}
 }
 
-// TestApplyHostAccessRelativeBind checks a relative authored bind is
-// resolved against the scenario's source directory, read, and materialized
-// into a fresh read-only copy under SpecDir -- unlike an absolute bind,
-// which is passed to the daemon untouched (under a host prefix this test's
-// manager allowlists).
-func TestApplyHostAccessRelativeBind(t *testing.T) {
+// TestApplyBindsModes checks what each mode gives the node: a scenario file is
+// staged under SpecDir and mounted read-only, or copied into the container with
+// its content and permission bits; a host folder is mounted from where it is,
+// read-only unless the bind says rw.
+func TestApplyBindsModes(t *testing.T) {
 	srcDir := t.TempDir()
 	specDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(srcDir, "data"), []byte("hello"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(srcDir, "data"), []byte("hello"), 0o740); err != nil {
 		t.Fatalf("seed data: %v", err)
 	}
 	cfg := testManagerConfig()
@@ -133,27 +133,30 @@ func TestApplyHostAccessRelativeBind(t *testing.T) {
 		Name:    "plc1",
 		Runtime: schema.RuntimeImage,
 		Image:   &schema.ImageSource{Ref: "img1"},
-		Binds:   []string{"data:/data", "/srv/shared/plugin:/plugin:ro"},
+		Binds:   binds("data:/data", "data:/own/data:copy", "/srv/shared/plugin:/plugin", "/srv/shared/out:/out:rw"),
 	}
 	spec, err := NewManager(&fakeDeployer{}, testScenarioID, cfg).specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: specDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
-	if len(spec.Binds) != 2 {
-		t.Fatalf("Binds = %v, want 2 entries", spec.Binds)
+	if len(spec.Binds) != 3 {
+		t.Fatalf("Binds = %v, want 3 entries", spec.Binds)
 	}
 	if !strings.HasSuffix(spec.Binds[0], ":/data:ro") {
-		t.Fatalf("Binds[0] = %q, want the materialized copy mounted read-only at /data", spec.Binds[0])
+		t.Fatalf("Binds[0] = %q, want the staged copy mounted read-only at /data", spec.Binds[0])
 	}
 	hostPath := strings.TrimSuffix(spec.Binds[0], ":/data:ro")
 	if !strings.HasPrefix(hostPath, specDir) {
 		t.Fatalf("Binds[0] host path = %q, want it under specDir %q", hostPath, specDir)
 	}
 	if data, err := os.ReadFile(hostPath); err != nil || string(data) != "hello" {
-		t.Fatalf("materialized data = %q, err = %v, want %q, nil", data, err, "hello")
+		t.Fatalf("staged data = %q, err = %v, want %q, nil", data, err, "hello")
 	}
-	if spec.Binds[1] != "/srv/shared/plugin:/plugin:ro" {
-		t.Fatalf("Binds[1] = %q, want the absolute bind untouched", spec.Binds[1])
+	if want := []string{"/srv/shared/plugin:/plugin:ro", "/srv/shared/out:/out"}; !slices.Equal(spec.Binds[1:], want) {
+		t.Fatalf("host binds = %q, want %q", spec.Binds[1:], want)
+	}
+	if want := []docker.ContainerFile{{Path: "/own/data", Content: []byte("hello"), Mode: 0o740}}; !reflect.DeepEqual(spec.Files, want) {
+		t.Fatalf("Files = %+v, want %+v", spec.Files, want)
 	}
 }
 
@@ -167,7 +170,7 @@ func TestApplyHostAccessRelativeBindWithoutSrcDir(t *testing.T) {
 		Name:    "plc1",
 		Runtime: schema.RuntimeImage,
 		Image:   &schema.ImageSource{Ref: "img1"},
-		Binds:   []string{"data:/data"},
+		Binds:   binds("data:/data"),
 	}
 	_, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{})
 	if err == nil {
@@ -187,7 +190,7 @@ func TestApplyHostAccessRelativeBindRejectsEscape(t *testing.T) {
 		Name:    "plc1",
 		Runtime: schema.RuntimeImage,
 		Image:   &schema.ImageSource{Ref: "img1"},
-		Binds:   []string{"../other-scenario/secret:/x"},
+		Binds:   []schema.Bind{{Source: "../other-scenario/secret", Path: "/x", Mode: schema.BindReadOnly}},
 	}
 	_, err := NewManager(&fakeDeployer{}, testScenarioID, cfg).specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: "/srv/scenarios/demo/src"})
 	if err == nil {
@@ -204,7 +207,7 @@ func TestSpecForBindDeniedByDefault(t *testing.T) {
 		Name:    "plc1",
 		Runtime: schema.RuntimeImage,
 		Image:   &schema.ImageSource{Ref: "img1"},
-		Binds:   []string{"/srv/data:/data"},
+		Binds:   binds("/srv/data:/data"),
 	}
 	_, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{})
 	if err == nil {
@@ -222,7 +225,7 @@ func TestSpecForBindDenylistOverridesAllowlist(t *testing.T) {
 		Name:    "plc1",
 		Runtime: schema.RuntimeImage,
 		Image:   &schema.ImageSource{Ref: "img1"},
-		Binds:   []string{"/var/run/docker.sock:/var/run/docker.sock"},
+		Binds:   binds("/var/run/docker.sock:/var/run/docker.sock"),
 	}
 	_, err := NewManager(&fakeDeployer{}, testScenarioID, cfg).specFor(t.Context(), node, nil, nil, nil, Layout{})
 	if err == nil {
@@ -302,7 +305,7 @@ func TestSpecForRelativeBindReadError(t *testing.T) {
 		Name:    "plc1",
 		Runtime: schema.RuntimeImage,
 		Image:   &schema.ImageSource{Ref: "img1"},
-		Binds:   []string{"absent.cfg:/etc/app.cfg"},
+		Binds:   binds("absent.cfg:/etc/app.cfg"),
 	}
 	_, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: t.TempDir(), SpecDir: t.TempDir()})
 	if err == nil {
@@ -330,7 +333,7 @@ func TestSpecForRelativeBindWriteError(t *testing.T) {
 		Name:    "plc1",
 		Runtime: schema.RuntimeImage,
 		Image:   &schema.ImageSource{Ref: "img1"},
-		Binds:   []string{"app.cfg:/etc/app.cfg"},
+		Binds:   binds("app.cfg:/etc/app.cfg"),
 	}
 	if _, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: specDir}); err == nil {
 		t.Fatal("expected an error when the materialized bind cannot be written")
@@ -350,7 +353,7 @@ func TestSpecForRelativeBindEmptyFile(t *testing.T) {
 		Name:    "plc1",
 		Runtime: schema.RuntimeImage,
 		Image:   &schema.ImageSource{Ref: "img1"},
-		Binds:   []string{"app.cfg:/etc/app.cfg"},
+		Binds:   binds("app.cfg:/etc/app.cfg"),
 	}
 	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()})
 	if err != nil {
@@ -384,7 +387,7 @@ func TestHostProblems(t *testing.T) {
 		return schema.Node{Name: name, Plant: &schema.Plant{Device: device}}
 	}
 	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{
-		{Name: "web", Binds: []string{"/srv/data:/data", "/etc/passwd:/p", "files/a.conf:/a.conf", "/opt/x:/x"}},
+		{Name: "web", Binds: binds("/srv/data:/data", "/etc/passwd:/p", "files/a.conf:/a.conf", "/opt/x:/x")},
 		{Name: "agent", Actor: true},
 		plant("none", "ghost"), plant("mine", "mcu-a"), plant("twin", "board"),
 	}}}
@@ -469,9 +472,9 @@ func TestHostProblemsVMNetwork(t *testing.T) {
 	}
 }
 
-// TestFileProblems checks a seed file or a relative bind that is missing, is a
-// directory or leaves the source directory is a problem on its node, without the
-// host's path, and that a file, and an absolute bind, are not.
+// TestFileProblems checks a scenario file of a bind that is missing, is a folder or
+// leaves the source directory is a problem on its node, without the host's path,
+// and that a file, and a host folder, are not.
 func TestFileProblems(t *testing.T) {
 	src := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(src, "files"), 0o750); err != nil {
@@ -481,9 +484,9 @@ func TestFileProblems(t *testing.T) {
 		t.Fatal(err)
 	}
 	nodes := []schema.Node{{
-		Name:      "web",
-		SeedFiles: []schema.SeedFile{{Src: "files/a.conf", Dst: "/a"}, {Src: "files/gone", Dst: "/b"}, {Src: "files", Dst: "/c"}},
-		Binds:     []string{"files/a.conf:/d", "files/lost:/e", "../out:/f", "/srv/x:/g"},
+		Name: "web",
+		Binds: append(binds("files/a.conf:/a:copy", "files/gone:/b:copy", "files:/c", "files/a.conf:/d", "files/lost:/e", "/srv/x:/g"),
+			schema.Bind{Source: "../out", Path: "/f", Mode: schema.BindReadOnly}),
 	}, {
 		// Their code and images are other checks' to report
 		Name:       "code",
@@ -503,7 +506,35 @@ func TestFileProblems(t *testing.T) {
 	if got := problemKeys(t, problems); !slices.Equal(got, want) {
 		t.Fatalf("problems = %q, want %q", got, want)
 	}
-	if m := problems[0].Message; m != `Node "web": seed file "files/gone": no such file or directory.` {
+	if m := problems[0].Message; m != `Node "web": bind "files/gone": no such file or directory.` {
+		t.Errorf("message = %q", m)
+	}
+}
+
+// TestFileProblemsOfBindings checks a GOOSE model and a trusted OPC UA certificate
+// that are not files of the scenario are problems of their node's protocols; one
+// that is there, and a trusted certificate no secured binding reads, are not.
+func TestFileProblemsOfBindings(t *testing.T) {
+	src := t.TempDir()
+	writeSrcFile(t, src, "files/kepware.der", "x")
+	binding := func(protocol string, config map[string]string) schema.ProtocolBinding {
+		return schema.ProtocolBinding{Protocol: protocol, Role: "x", Config: config}
+	}
+	nodes := []schema.Node{{Name: "ied", Protocols: []schema.ProtocolBinding{
+		binding("goose_icd", map[string]string{"model_config": "files/gone.cfg"}),
+		binding("goose_icd", map[string]string{}),
+		binding("opcua", map[string]string{"trusted": "files/kepware.der, files/lost.pem"}),
+		binding("opcua", map[string]string{"trusted": "files/unread.der", "security_policy": "None"}),
+	}}}
+	problems := FileProblems(src, nodes)
+	want := []string{
+		"node_file_unusable ied files/gone.cfg protocols",
+		"node_file_unusable ied files/lost.pem protocols",
+	}
+	if got := problemKeys(t, problems); !slices.Equal(got, want) {
+		t.Fatalf("problems = %q, want %q", got, want)
+	}
+	if m := problems[1].Message; m != `Node "ied": opcua trusted certificate "files/lost.pem": no such file or directory.` {
 		t.Errorf("message = %q", m)
 	}
 }

@@ -149,10 +149,10 @@ class Scenario:
         return Episode(self, self._conn, record=record)
 
     def put_file(self, path: str, content: bytes) -> str:
-        """Write a file into the scenario's ``src/files/``, e.g. a policy a node seeds.
+        """Write a file into the scenario's ``src/files/``, e.g. a policy a node gets a copy of.
 
         Args:
-            path: Under ``files/``, as a node's ``seed_files`` entry names it,
+            path: Under ``files/``, as a node's ``binds`` entry names it,
                 e.g. ``files/attacker/policy.json``.
             content: The file's bytes, at most ``management.max_file_bytes``.
 

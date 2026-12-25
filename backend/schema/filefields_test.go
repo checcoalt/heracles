@@ -60,14 +60,14 @@ func TestEveryStringFieldIsAFileOrNot(t *testing.T) {
 		}
 	})
 	wantFiles := []string{
-		"Annotation.Path", "Node.Binds", "Node.Controller.Script", "Node.OpenPLC.Program", "Node.Plant.FMU",
-		"Node.Plant.Script", "Node.Script", "Node.SeedFiles.Src", "Node.VM.Disk", "Node.VM.Initrd",
+		"Annotation.Path", "Node.Binds.Source", "Node.Controller.Script", "Node.OpenPLC.Program", "Node.Plant.FMU",
+		"Node.Plant.Script", "Node.Script", "Node.VM.Disk", "Node.VM.Initrd",
 		"Node.VM.USBImage",
 	}
 	wantOthers := []string{
 		"Annotation.Alt", "Annotation.Color", "Annotation.EndAnchor.Node", "Annotation.ID", "Annotation.Label",
 		"Annotation.Protocol", "Annotation.StartAnchor.Node", "Annotation.Sublabel", "Annotation.Text",
-		"Node.Category", "Node.Cmd", "Node.Configured", "Node.Controller.Inputs", "Node.Controller.Outputs",
+		"Node.Binds.Path", "Node.Category", "Node.Cmd", "Node.Configured", "Node.Controller.Inputs", "Node.Controller.Outputs",
 		"Node.DNS.Records", "Node.Egress.Allow", "Node.Env", "Node.Gateway", "Node.Hardware.Port", "Node.ID",
 		"Node.Image.Build.Dockerfile", "Node.Image.Packages.Apt", "Node.Image.Packages.Base",
 		"Node.Image.Packages.Pip", "Node.Image.Ref", "Node.Interfaces.Address", "Node.Interfaces.MAC",
@@ -100,7 +100,7 @@ func TestEveryStringFieldIsAFileOrNot(t *testing.T) {
 		"Node.Plant.Actuators", "Node.Plant.Device", "Node.Plant.Sensors", "Node.Protocols.Config",
 		"Node.Protocols.Protocol", "Node.Protocols.Role", "Node.Protocols.Signals", "Node.Proxy.Upstream",
 		"Node.Resolver", "Node.Resources.CPUSet", "Node.Security.SecurityOpt", "Node.Security.User",
-		"Node.Security.UsernsMode", "Node.SeedFiles.Dst", "Node.Type", "Node.UI.Description", "Node.UI.Icon",
+		"Node.Security.UsernsMode", "Node.Type", "Node.UI.Description", "Node.UI.Icon",
 		"Node.UI.Label", "Node.URL", "Node.VM.CPUModel", "Node.VM.KernelArgs",
 	}
 	if got := slices.Sorted(maps.Keys(files)); !slices.Equal(got, wantFiles) {

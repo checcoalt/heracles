@@ -236,7 +236,7 @@ export const SETTINGS: readonly SettingDef[] = [
     key: 'deployment.bind_mount_allowlist',
     label: 'Bind mount allowlist',
     description:
-      'Host path prefixes an authored bind mount may target. Empty denies every authored bind mount. Each entry absolute and not /.',
+      'Host path prefixes an authored bind mount may target. Empty denies every authored bind mount; the folders of Heracles are always denied. Each entry absolute and not /.',
     kind: 'list',
   },
   {

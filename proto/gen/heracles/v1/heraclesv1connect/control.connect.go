@@ -148,7 +148,8 @@ type ControlServiceClient interface {
 	// descriptor's rules (unset secrets, field-bus signals, bus members,
 	// binding settings, CANopen, host ports published twice, interface names,
 	// link addresses, GOOSE), the nodes' files (a vm's disk, kernel, USB image
-	// and initrd, seed files, relative binds), and what this host refuses or
+	// and initrd, the scenario files of its binds, its bindings' OPC UA trusted
+	// certificates and GOOSE models), and what this host refuses or
 	// another running scenario holds (bind mounts, an actor without the model
 	// proxy, a vm's network, hardware ports, radios and devices, published
 	// ports). An empty list means it may deploy. It
@@ -675,7 +676,8 @@ type ControlServiceHandler interface {
 	// descriptor's rules (unset secrets, field-bus signals, bus members,
 	// binding settings, CANopen, host ports published twice, interface names,
 	// link addresses, GOOSE), the nodes' files (a vm's disk, kernel, USB image
-	// and initrd, seed files, relative binds), and what this host refuses or
+	// and initrd, the scenario files of its binds, its bindings' OPC UA trusted
+	// certificates and GOOSE models), and what this host refuses or
 	// another running scenario holds (bind mounts, an actor without the model
 	// proxy, a vm's network, hardware ports, radios and devices, published
 	// ports). An empty list means it may deploy. It

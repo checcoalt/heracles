@@ -19,6 +19,10 @@
   margin: 0;
 }
 
+.hs-entrytable .hs-field__hint {
+  white-space: pre-line;
+}
+
 .hs-entrytable__table {
   width: 100%;
   border-collapse: collapse;
@@ -68,6 +72,24 @@
 .hs-entrytable__table .hs-control--mono input {
   font-family: var(--type-code-family);
   font-size: var(--type-code-size);
+}
+
+/* A select's text starts where an input's does, and leaves room for its longest choice. */
+.hs-entrytable__table .hs-select {
+  padding: 0;
+}
+
+.hs-entrytable__table .hs-select select {
+  min-height: calc(var(--size-control-sm) - 2 * var(--size-border-thin));
+  padding: 0 calc(var(--size-icon-md) + 2 * var(--space-2)) 0 var(--space-2);
+}
+
+.hs-entrytable__table .hs-select:not(.hs-control--mono) select {
+  font-size: var(--type-label-size);
+}
+
+.hs-entrytable__table .hs-select__chevron {
+  right: var(--space-2);
 }
 
 .hs-entrytable__none {

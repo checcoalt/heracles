@@ -35,7 +35,8 @@ export interface ImageSpec {
   /** For `packages`: the base image and the package list, shown read-only. */
   packages?: { base: string; list: readonly string[] };
   ports: readonly string[];
-  mounts: readonly string[];
+  /** Files and folders the container gets: "files/app.conf:/etc/app.conf:copy", "/srv/data:/data:rw". */
+  binds: readonly string[];
   actor: boolean;
   egress: Egress;
   allow: readonly string[];

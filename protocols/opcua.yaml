@@ -51,8 +51,8 @@ config:
   - key: security_policy
     # Secure by default, as Kepware, Ignition and hardened S7 servers ship:
     # the backend issues the node a certificate from the scenario's CA (in
-    # the scenario's src/pki) and every node trusts that CA. None neither
-    # signs nor encrypts.
+    # the scenario's .heracles/pki) and every node trusts that CA. None
+    # neither signs nor encrypts.
     label: "Security policy"
     kind: enum
     default: Basic256Sha256

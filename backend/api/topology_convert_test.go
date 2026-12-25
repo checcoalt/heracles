@@ -16,6 +16,7 @@ import (
 func TestFromProtoTopologyRefusals(t *testing.T) {
 	for want, wire := range map[string]*heraclesv1.Topology{
 		`node "plc": published port "80"`:      {Nodes: []*heraclesv1.Node{{Name: "plc", PublishedPorts: []string{"80"}}}},
+		`node "plc": bind "/srv"`:              {Nodes: []*heraclesv1.Node{{Name: "plc", Binds: []string{"/srv"}}}},
 		`node type "box": published port "80"`: {Types: []*heraclesv1.NodeType{{Id: "box", Node: &heraclesv1.Node{PublishedPorts: []string{"80"}}}}},
 		"annotation 0: no shape set":           {Annotations: []*heraclesv1.Annotation{{}}},
 	} {
@@ -284,7 +285,7 @@ func baseFullNode(name string) schema.Node {
 		Script:         "files/switch.sh",
 		NetworkDevice:  fullOrchestrationNetworkDevice(),
 		Env:            []string{"LEVEL=debug"},
-		Binds:          []string{"/srv/data:/data:ro"},
+		Binds:          []schema.Bind{{Source: "/srv/data", Path: "/data", Mode: schema.BindReadWrite}, {Source: "files/notebook.md", Path: "/home/agent/notebook.md", Mode: schema.BindCopy}},
 		PublishedPorts: []schema.PublishedPort{{HostPort: 8080, ContainerPort: 80, Proto: schema.PortTCP}},
 		Plant: &schema.Plant{
 			Sensors:   []string{"level"},
@@ -359,9 +360,8 @@ func baseFullNode(name string) schema.Node {
 			{Name: "cloud", BaseURL: "https://api.example.com/v1", Model: "big", APIKey: "k", ExportKey: true, AllowInsecureHTTP: true},
 			{Name: "local", BaseURL: "http://localhost:11434/v1", Model: "small"},
 		},
-		SeedFiles: []schema.SeedFile{{Src: "files/notebook.md", Dst: "/home/agent/notebook.md"}},
-		Proxy:     &schema.ProxyConfig{Upstream: "github.com", Ports: []int{443, 22}},
-		DNS:       &schema.DNSConfig{Records: map[string]string{"github.com": "proxy-github"}},
+		Proxy: &schema.ProxyConfig{Upstream: "github.com", Ports: []int{443, 22}},
+		DNS:   &schema.DNSConfig{Records: map[string]string{"github.com": "proxy-github"}},
 	}
 }
 

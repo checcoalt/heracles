@@ -71,7 +71,7 @@ func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]Scenario
 }
 
 // nodeFiles is what the deploy rules need of the files the nodes name: the nodes'
-// code, and the problems of their vm images, seed files and relative binds.
+// code, and the problems of their other files (vm images and deployment.FileProblems).
 type nodeFiles struct {
 	code     nodesignals.Code
 	problems []ScenarioProblem

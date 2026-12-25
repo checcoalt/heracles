@@ -222,3 +222,19 @@ func TestHardwareNodeRefusesHostAccess(t *testing.T) {
 		})
 	}
 }
+
+// TestVMNodeRefusesBindsAndTakesPorts checks a vm rejects binds in every mode, which
+// its guest would never see, and keeps its published ports.
+func TestVMNodeRefusesBindsAndTakesPorts(t *testing.T) {
+	doc := func(field string) []byte {
+		return []byte("nodes:\n  - {name: n, runtime: vm, vm: {disk: d.qcow2, cpu: 1, memory_mib: 1024, firmware: bios}, " + field + "}\n")
+	}
+	for _, bind := range []string{"files/a:/a", "files/a:/a:copy", "/srv:/data:rw"} {
+		if _, err := Parse(doc(`binds: ["` + bind + `"]`)); err == nil || !strings.Contains(err.Error(), "runtime vm must not set binds") {
+			t.Errorf("Parse with bind %s = %v, want it refused", bind, err)
+		}
+	}
+	if _, err := Parse(doc(`published_ports: ["3389:3389"]`)); err != nil {
+		t.Errorf("Parse with a published port = %v", err)
+	}
+}

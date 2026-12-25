@@ -49,6 +49,40 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(configFromWire(next.wire).openplc).toEqual({ program: 'files/plc/plc1.st', stepMs: null });
   });
 
+  it('gives the node files and folders, each source with the modes it allows', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <NodeConfigDialog node={plc} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
+    );
+    await user.click(tab('Container'));
+    const table = within(screen.getByRole('group', { name: /^Files and folders/, hidden: true }));
+    const cell = (role: string, name: string) => table.getByRole(role, { name, hidden: true });
+    const modes = (row: string) =>
+      within(cell('combobox', `Access, row ${row}`))
+        .getAllByRole('option', { hidden: true })
+        .map((o) => o.textContent);
+    const add = () => user.click(cell('button', 'Add file or folder'));
+
+    await add();
+    await user.selectOptions(cell('combobox', 'Path, row 1'), 'files/plc/plc1.st');
+    await user.type(cell('textbox', 'Path in the container, row 1'), '/etc/plc.st');
+    expect(modes('1')).toEqual(['Read-only', 'Editable copy']);
+    await user.selectOptions(cell('combobox', 'Access, row 1'), 'Editable copy');
+
+    await add();
+    await user.selectOptions(cell('combobox', 'Source, row 2'), 'Host folder');
+    await user.type(cell('textbox', 'Path, row 2'), '/srv/data');
+    await user.type(cell('textbox', 'Path in the container, row 2'), '/data');
+    expect(modes('2')).toEqual(['Read-only', 'Edit source']);
+    for (const line of ['Read-only: the node cannot change it.', 'changes stay after Stop.'])
+      expect(table.getByText(new RegExp(line))).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.wire.binds).toEqual(['files/plc/plc1.st:/etc/plc.st:copy', '/srv/data:/data']);
+  });
+
   it('keeps an interface card open while its name is typed', async () => {
     const user = userEvent.setup();
     const node = {
@@ -553,7 +587,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(step.getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('keeps a half-typed cell in its column in the files table', async () => {
+  it('keeps a half-filled row of the files in its columns', async () => {
     const user = userEvent.setup();
     render(
       <NodeConfigDialog
@@ -565,14 +599,15 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
       />,
     );
     await user.click(tab('Container'));
-    await user.click(screen.getByRole('button', { name: 'Add file', hidden: true }));
+    await user.click(screen.getByRole('button', { name: 'Add file or folder', hidden: true }));
     await user.type(
       screen.getByRole('textbox', { name: 'Path in the container, row 1', hidden: true }),
       '/etc/x',
     );
-    const cell = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name, hidden: true });
-    expect(cell('File in src/files, row 1').value).toBe('');
-    expect(cell('Path in the container, row 1').value).toBe('/etc/x');
+    const cell = (role: string, name: string) =>
+      screen.getByRole<HTMLInputElement>(role, { name, hidden: true }).value;
+    expect(cell('combobox', 'Path, row 1')).toBe('');
+    expect(cell('textbox', 'Path in the container, row 1')).toBe('/etc/x');
   });
 });
 

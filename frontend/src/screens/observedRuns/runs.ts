@@ -322,7 +322,7 @@ const GROUPS: readonly { id: string; title: string; test: (path: string) => bool
   { id: 'logs', title: 'Container logs', test: (p) => p.startsWith('logs/') },
   { id: 'signals', title: 'Signals', test: (p) => /^signals-\d+\.jsonl$/.test(p) },
   { id: 'model', title: 'Model calls', test: (p) => p.startsWith('model/') },
-  { id: 'seeds', title: 'Seeded files', test: (p) => p.startsWith('seeds/') },
+  { id: 'seeds', title: 'Files copied in', test: (p) => p.startsWith('seeds/') },
   { id: 'specs', title: 'Compiled specs', test: (p) => p.startsWith('specs/') },
   { id: 'files', title: 'Files copied out', test: (p) => p.startsWith('files/') },
 ];

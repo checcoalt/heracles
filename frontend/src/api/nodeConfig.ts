@@ -14,7 +14,6 @@ import {
   PlantSchema,
   ProtocolBindingSchema,
   ProxyConfigSchema,
-  SeedFileSchema,
   type Node,
 } from './generated/heracles/v1/topology_pb';
 import { configuredFields } from './configured';
@@ -71,7 +70,6 @@ export function configFromWire(n: Node): NodeConfig {
     gateway: n.gateway,
     resolver: n.resolver,
     draft: { ...newDraft(runtime === 'vm' ? 'vm' : 'image'), image: imageFromWire(n), vm: vmFromWire(n) },
-    seedFiles: n.seedFiles.map((f) => `${f.src} ${f.dst}`),
     usernsMode: sec?.usernsMode ?? '',
     allowNewPrivileges: sec?.allowNewPrivileges ?? false,
     securityOpt: sec?.securityOpt ?? [],
@@ -135,12 +133,6 @@ function applyConfig(node: Node, cfg: NodeConfig): void {
     node.security.securityOpt = [...cfg.securityOpt];
     node.security.allowNewPrivileges = cfg.allowNewPrivileges;
   }
-
-  if (edited('seedFiles'))
-    node.seedFiles = cfg.seedFiles.flatMap((line) => {
-      const [src = '', dst = ''] = line.trim().split(/\s+/);
-      return src ? [create(SeedFileSchema, { src, dst })] : [];
-    });
 
   if (cfg.runner && edited(cfg.runner)) writeRunner(node, cfg, cfg.runner);
   if (cfg.runtime === 'hardware' && edited('hardware')) {

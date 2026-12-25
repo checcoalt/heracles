@@ -22,7 +22,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file heracles/v1/topology.proto.
  */
 export const file_heracles_v1_topology: GenFile = /*@__PURE__*/
-  fileDesc("ChpoZXJhY2xlcy92MS90b3BvbG9neS5wcm90bxILaGVyYWNsZXMudjEigAEKC0ltYWdlU291cmNlEg0KA3JlZhgBIAEoCUgAEigKBWJ1aWxkGAIgASgLMhcuaGVyYWNsZXMudjEuSW1hZ2VCdWlsZEgAEi4KCHBhY2thZ2VzGAMgASgLMhouaGVyYWNsZXMudjEuSW1hZ2VQYWNrYWdlc0gAQggKBnNvdXJjZSIgCgpJbWFnZUJ1aWxkEhIKCmRvY2tlcmZpbGUYASABKAkiNwoNSW1hZ2VQYWNrYWdlcxIMCgRiYXNlGAEgASgJEgsKA2FwdBgCIAMoCRILCgNwaXAYAyADKAkikQEKBVBsYW50EhAKBnNjcmlwdBgBIAEoCUgAEg0KA2ZtdRgCIAEoCUgAEhAKBmRldmljZRgGIAEoCUgAEg8KB3NlbnNvcnMYAyADKAkSEQoJYWN0dWF0b3JzGAQgAygJEicKBHN0ZXAYBSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb25CCAoGc291cmNlIkUKCkNvbnRyb2xsZXISDgoGc2NyaXB0GAEgASgJEicKBHN0ZXAYAiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24ihQIKCFZtU291cmNlEgwKBGRpc2sYASABKAkSCwoDY3B1GAMgASgFEhIKCm1lbW9yeV9taWIYBCABKAUSEAoIZmlybXdhcmUYBSABKAkSCwoDbmljGAYgASgJEhIKCnJlYWR5X3BvcnQYByABKAUSEQoJdXNiX2ltYWdlGAggASgJEgwKBGJvb3QYCSABKAkSEwoLa2VybmVsX2FyZ3MYCiABKAkSEAoIZGlza19idXMYCyABKAkSDwoHZGlzcGxheRgMIAEoCRINCgVhY2NlbBgNIAEoCRIRCgljcHVfbW9kZWwYDiABKAkSDAoEYXJjaBgPIAEoCRIOCgZpbml0cmQYECABKAkixQEKDU9wZW5QbGNTb3VyY2USDwoHcHJvZ3JhbRgBIAEoCRIuCgJpbxgCIAMoCzIiLmhlcmFjbGVzLnYxLk9wZW5QbGNTb3VyY2UuSW9FbnRyeRIOCgZpbnB1dHMYAyADKAkSDwoHb3V0cHV0cxgEIAMoCRInCgRzdGVwGAUgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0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ASgIEg0KBWxhYmVsGAogASgJEg4KBmxvY2tlZBgLIAEoCCLzAgoKQW5ub3RhdGlvbhItCgVhcnJvdxgBIAEoCzIcLmhlcmFjbGVzLnYxLkFycm93QW5ub3RhdGlvbkgAEjMKCGJvdW5kYXJ5GAIgASgLMh8uaGVyYWNsZXMudjEuQm91bmRhcnlBbm5vdGF0aW9uSAASKwoEem9uZRgDIAEoCzIbLmhlcmFjbGVzLnYxLlpvbmVBbm5vdGF0aW9uSAASOgoMc3VibmV0X2xhYmVsGAQgASgLMiIuaGVyYWNsZXMudjEuU3VibmV0TGFiZWxBbm5vdGF0aW9uSAASKwoEdGV4dBgFIAEoCzIbLmhlcmFjbGVzLnYxLlRleHRBbm5vdGF0aW9uSAASLQoFaW1hZ2UYBiABKAsyHC5oZXJhY2xlcy52MS5JbWFnZUFubm90YXRpb25IABIzCgtiYXNpY19zaGFwZRgHIAEoCzIcLmhlcmFjbGVzLnYxLlNoYXBlQW5ub3RhdGlvbkgAQgcKBXNoYXBlIjoKBk5vZGVVSRIMCgRpY29uGAEgASgJEg0KBWxhYmVsGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJItQHCgROb2RlEgwKBG5hbWUYASABKAkSDwoHcnVudGltZRgCIAEoCRIMCgR0eXBlGB0gASgJEhIKCmNvbmZpZ3VyZWQYJyADKAkSJwoFaW1hZ2UYAyABKAsyGC5oZXJhY2xlcy52MS5JbWFnZVNvdXJjZRILCgNjbWQYBCADKAkSCwoDZW52GAUgAygJEiEKBXBsYW50GAYgASgLMhIuaGVyYWNsZXMudjEuUGxhbnQSKwoKY29udHJvbGxlchgHIAEoCzIXLmhlcmFjbGVzLnYxLkNvbnRyb2xsZXISIQoCdm0YCCABKAsyFS5oZXJhY2xlcy52MS5WbVNvdXJjZRIvCglwcm90b2NvbHMYCSADKAsyHC5oZXJhY2xlcy52MS5Qcm90b2NvbEJpbmRpbmcSHwoCdWkYDCABKAsyEy5oZXJhY2xlcy52MS5Ob2RlVUkSEAoIY2F0ZWdvcnkYDSABKAkSDgoGc2NyaXB0GA8gASgJEg0KBWJpbmRzGBAgAygJEhcKD3B1Ymxpc2hlZF9wb3J0cxgSIAMoCRIrCgdvcGVucGxjGBMgASgLMhouaGVyYWNsZXMudjEuT3BlblBsY1NvdXJjZRIpCglyZXNvdXJjZXMYFCABKAsyFi5oZXJhY2xlcy52MS5SZXNvdXJjZXMSCwoDdXJsGBUgASgJEisKCGhhcmR3YXJlGBggASgLMhkuaGVyYWNsZXMudjEuSGFyZHdhcmVTcGVjEjgKDm5ldHdvcmtfZGV2aWNlGBkgASgLMiAuaGVyYWNsZXMudjEuTmV0d29ya0RldmljZUNvbmZpZxIwCghzZWN1cml0eRgbIAEoCzIeLmhlcmFjbGVzLnYxLkNvbnRhaW5lclNlY3VyaXR5EiMKBmVncmVzcxgcIAEoCzITLmhlcmFjbGVzLnYxLkVncmVzcxIQCghyZXNvbHZlchgeIAEoCRInCgVwcm94eRgfIAEoCzIYLmhlcmFjbGVzLnYxLlByb3h5Q29uZmlnEiMKA2RucxggIAEoCzIWLmhlcmFjbGVzLnYxLkRuc0NvbmZpZxINCgVhY3RvchghIAEoCBIpCgpzZWVkX2ZpbGVzGCIgAygLMhUuaGVyYWNsZXMudjEuU2VlZEZpbGUSMwoPbW9kZWxfcHJvdmlkZXJzGCMgAygLMhouaGVyYWNsZXMudjEuTW9kZWxQcm92aWRlchIqCgppbnRlcmZhY2VzGCQgAygLMhYuaGVyYWNsZXMudjEuSW50ZXJmYWNlEg8KB2dhdGV3YXkYJSABKAkSCgoCaWQYJiABKAkiJAoIU2VlZEZpbGUSCwoDc3JjGAEgASgJEgsKA2RzdBgCIAEoCSI4CgxIYXJkd2FyZVNwZWMSDAoEa2luZBgBIAEoCRIMCgRwb3J0GAIgASgJEgwKBG1vZGUYAyABKAkiPAoJUmVzb3VyY2VzEgsKA2NwdRgBIAEoARISCgptZW1vcnlfbWliGAIgASgFEg4KBmNwdXNldBgDIAEoCSLaAQoRQ29udGFpbmVyU2VjdXJpdHkSDAoEdXNlchgBIAEoCRIXCg9yZWFkb25seV9yb290ZnMYAiABKAgSFAoMc2VjdXJpdHlfb3B0GAMgAygJEhcKCnBpZHNfbGltaXQYBCABKANIAIgBARITCgt1c2VybnNfbW9kZRgGIAEoCRIPCgdjYXBfYWRkGAcgAygJEiEKFGFsbG93X25ld19wcml2aWxlZ2VzGAggASgISAGIAQFCDQoLX3BpZHNfbGltaXRCFwoVX2FsbG93X25ld19wcml2aWxlZ2VzIiUKBkVncmVzcxIMCgRtb2RlGAEgASgJEg0KBWFsbG93GAIgAygJIi4KC1Byb3h5Q29uZmlnEhAKCHVwc3RyZWFtGAEgASgJEg0KBXBvcnRzGAIgAygNIoABCg1Nb2RlbFByb3ZpZGVyEgwKBG5hbWUYASABKAkSEAoIYmFzZV91cmwYAiABKAkSDQoFbW9kZWwYAyABKAkSDwoHYXBpX2tleRgEIAEoCRISCgpleHBvcnRfa2V5GAUgASgIEhsKE2FsbG93X2luc2VjdXJlX2h0dHAYBiABKAgicQoJRG5zQ29uZmlnEjQKB3JlY29yZHMYASADKAsyIy5oZXJhY2xlcy52MS5EbnNDb25maWcuUmVjb3Jkc0VudHJ5Gi4KDFJlY29yZHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIs8DChNOZXR3b3JrRGV2aWNlQ29uZmlnEiQKBXZsYW5zGAEgAygLMhUuaGVyYWNsZXMudjEuVmxhblJ1bGUSCwoDc3RwGAIgASgIEigKB21pcnJvcnMYAyADKAsyFy5oZXJhY2xlcy52MS5NaXJyb3JSdWxlEg4KBnJvdXRlchgMIAEoCBImCgZyb3V0ZXMYBCADKAsyFi5oZXJhY2xlcy52MS5Sb3V0ZVJ1bGUSCwoDbmF0GAUgASgJEiMKBGRuYXQYBiADKAsyFS5oZXJhY2xlcy52MS5EbmF0UnVsZRI0Cg1mb3J3YXJkX2FsbG93GAcgAygLMh0uaGVyYWNsZXMudjEuRm9yd2FyZEFsbG93UnVsZRIuCgpyYXRlX2xpbWl0GAggAygLMhouaGVyYWNsZXMudjEuUmF0ZUxpbWl0UnVsZRIQCghmaXJld2FsbBgNIAEoCBIRCglsb2dfZHJvcHMYCSABKAgSIwoDdnBuGAogASgLMhYuaGVyYWNsZXMudjEuVnBuQ29uZmlnEhQKDGN1c3RvbV9saW5lcxgLIAMoCRIrCgdyb3V0aW5nGA4gASgLMhouaGVyYWNsZXMudjEuUm91dGluZ0NvbmZpZyLjAQoNUm91dGluZ0NvbmZpZxIRCglyb3V0ZXJfaWQYASABKAkSJQoEb3NwZhgCIAEoCzIXLmhlcmFjbGVzLnYxLk9zcGZDb25maWcSIwoDYmdwGAMgASgLMhYuaGVyYWNsZXMudjEuQmdwQ29uZmlnEiMKA3JpcBgFIAEoCzIWLmhlcmFjbGVzLnYxLlJpcENvbmZpZxIlCgRpc2lzGAcgASgLMhcuaGVyYWNsZXMudjEuSXNpc0NvbmZpZxInCgR2cnJwGAggAygLMhkuaGVyYWNsZXMudjEuVnJycEluc3RhbmNlIoUBCgxWcnJwSW5zdGFuY2USDQoFaWZhY2UYASABKAkSDAoEdnJpZBgCIAEoDRITCgt2aXJ0dWFsX2lwcxgDIAMoCRIQCghwcmlvcml0eRgEIAEoDRIUCgdwcmVlbXB0GAUgASgISACIAQESDwoHdmVyc2lvbhgGIAEoDUIKCghfcHJlZW1wdCJ3CgpPc3BmQ29uZmlnEi4KCmludGVyZmFjZXMYASADKAsyGi5oZXJhY2xlcy52MS5Pc3BmSW50ZXJmYWNlEiMKBGF1dGgYAiABKAsyFS5oZXJhY2xlcy52MS5Pc3BmQXV0aBIUCgxyZWRpc3RyaWJ1dGUYAyADKAkiXAoNT3NwZkludGVyZmFjZRINCgVpZmFjZRgBIAEoCRIMCgRhcmVhGAIgASgJEgwKBGNvc3QYAyABKA0SDwoHcGFzc2l2ZRgEIAEoCBIPCgduZXR3b3JrGAUgASgJIicKCE9zcGZBdXRoEg4KBmtleV9pZBgBIAEoDRILCgNrZXkYAiABKAkiKQoMUGFzc3dvcmRBdXRoEgwKBG1vZGUYASABKAkSCwoDa2V5GAIgASgJInkKCVJpcENvbmZpZxItCgppbnRlcmZhY2VzGAEgAygLMhkuaGVyYWNsZXMudjEuUmlwSW50ZXJmYWNlEicKBGF1dGgYAiABKAsyGS5oZXJhY2xlcy52MS5QYXNzd29yZEF1dGgSFAoMcmVkaXN0cmlidXRlGAMgAygJIi4KDFJpcEludGVyZmFjZRINCgVpZmFjZRgBIAEoCRIPCgdwYXNzaXZlGAIgASgIIpcBCgpJc2lzQ29uZmlnEgsKA25ldBgBIAEoCRINCgVsZXZlbBgCIAEoCRIuCgppbnRlcmZhY2VzGAMgAygLMhouaGVyYWNsZXMudjEuSXNpc0ludGVyZmFjZRInCgRhdXRoGAQgASgLMhkuaGVyYWNsZXMudjEuUGFzc3dvcmRBdXRoEhQKDHJlZGlzdHJpYnV0ZRgFIAMoCSJQCg1Jc2lzSW50ZXJmYWNlEg0KBWlmYWNlGAEgASgJEg4KBm1ldHJpYxgCIAEoDRIPCgdwYXNzaXZlGAMgASgIEg8KB25ldHdvcmsYBCABKAkibQoJQmdwQ29uZmlnEgsKA2FzbhgBIAEoDRIrCgluZWlnaGJvcnMYAiADKAsyGC5oZXJhY2xlcy52MS5CZ3BOZWlnaGJvchIQCghuZXR3b3JrcxgDIAMoCRIUCgxyZWRpc3RyaWJ1dGUYBCADKAkigwEKC0JncE5laWdoYm9yEg8KB2FkZHJlc3MYASABKAkSEgoKcmVtb3RlX2FzbhgCIAEoDRIQCghwYXNzd29yZBgDIAEoCRITCgtwcmVmaXhlc19pbhgEIAMoCRIUCgxwcmVmaXhlc19vdXQYBSADKAkSEgoKbWF4X3ByZWZpeBgGIAEoDSJmCghWbGFuUnVsZRINCgVpZmFjZRgBIAEoCRIMCgRtb2RlGAIgASgJEhAKCHZsYW5faWRzGAMgAygFEisKCWFkZHJlc3NlcxgEIAMoCzIYLmhlcmFjbGVzLnYxLlZsYW5BZGRyZXNzIi8KC1ZsYW5BZGRyZXNzEg8KB3ZsYW5faWQYASABKAUSDwoHYWRkcmVzcxgCIAEoCSItCglSb3V0ZVJ1bGUSEwoLZGVzdGluYXRpb24YASABKAkSCwoDdmlhGAIgASgJIjwKCERuYXRSdWxlEgwKBHBvcnQYASABKAUSDwoHZGVzdF9pcBgCIAEoCRIRCglkZXN0X3BvcnQYAyABKAUijAEKEEZvcndhcmRBbGxvd1J1bGUSEAoIaW5faWZhY2UYASABKAkSEQoJb3V0X2lmYWNlGAIgASgJEhAKCHByb3RvY29sGAMgASgJEg4KBnNyY19pcBgEIAEoCRIOCgZkc3RfaXAYBSABKAkSEAoIZHN0X3BvcnQYBiABKAUSDwoHc3JjX21hYxgHIAEoCSIsCg1SYXRlTGltaXRSdWxlEg0KBWlmYWNlGAEgASgJEgwKBHJhdGUYAiABKAkiOQoKTWlycm9yUnVsZRIMCgRmcm9tGAEgASgJEgoKAnRvGAIgASgJEhEKCWRpcmVjdGlvbhgDIAEoCSJoCg1XaXJlZ3VhcmRQZWVyEhIKCnB1YmxpY19rZXkYASABKAkSEwoLYWxsb3dlZF9pcHMYAiABKAkSEAoIZW5kcG9pbnQYAyABKAkSHAoUcGVyc2lzdGVudF9rZWVwYWxpdmUYBCABKAUicQoJVnBuQ29uZmlnEhMKC2xpc3Rlbl9wb3J0GAEgASgFEg8KB2FkZHJlc3MYAiABKAkSEwoLcHJpdmF0ZV9rZXkYAyABKAkSKQoFcGVlcnMYBCADKAsyGi5oZXJhY2xlcy52MS5XaXJlZ3VhcmRQZWVyIicKCEVuZHBvaW50EgwKBG5vZGUYASABKAkSDQoFaWZhY2UYAiABKAkiWgoJSW50ZXJmYWNlEgwKBG5hbWUYASABKAkSDwoHYWRkcmVzcxgCIAEoCRILCgNtYWMYAyABKAkSIQoFcmFkaW8YBCABKAsyEi5oZXJhY2xlcy52MS5SYWRpbyLIAQoFUmFkaW8SDAoEcm9sZRgCIAEoCRIMCgRzc2lkGAMgASgJEhUKDWZyZXF1ZW5jeV9taHoYBCABKAESLAoIc2VjdXJpdHkYCiABKAsyGi5oZXJhY2xlcy52MS5SYWRpb1NlY3VyaXR5Eg4KBmJyaWRnZRgLIAEoCRITCgtoaWRkZW5fc3NpZBgMIAEoCBIVCg1tYWNfYWxsb3dsaXN0GA0gAygJEhQKDG1hY19kZW55bGlzdBgOIAMoCRIMCgRwb3J0GA8gASgJInMKDVJhZGlvU2VjdXJpdHkSDAoEbW9kZRgBIAEoCRISCgpwYXNzcGhyYXNlGAIgASgJEgsKA3BtZhgDIAEoCBIzCgplbnRlcnByaXNlGAQgASgLMh8uaGVyYWNsZXMudjEuRW50ZXJwcmlzZVNlY3VyaXR5IsABChJFbnRlcnByaXNlU2VjdXJpdHkSGgoScmFkaXVzX3NlcnZlcl9hZGRyGAEgASgJEhwKFHJhZGl1c19zaGFyZWRfc2VjcmV0GAIgASgJEhIKCmVhcF9tZXRob2QYAyABKAkSEAoIaWRlbnRpdHkYBCABKAkSEAoIcGFzc3dvcmQYBSABKAkSEwoLY2xpZW50X2NlcnQYBiABKAkSEgoKY2xpZW50X2tleRgHIAEoCRIPCgdjYV9jZXJ0GAggASgJIqgBCgRMaW5rEiAKAWEYASABKAsyFS5oZXJhY2xlcy52MS5FbmRwb2ludBIgCgFiGAIgASgLMhUuaGVyYWNsZXMudjEuRW5kcG9pbnQSLQoGYV90b19iGAkgASgLMh0uaGVyYWNsZXMudjEuTGlua0NvbmRpdGlvbmluZxItCgZiX3RvX2EYCiABKAsyHS5oZXJhY2xlcy52MS5MaW5rQ29uZGl0aW9uaW5nIrEBChBMaW5rQ29uZGl0aW9uaW5nEigKBWRlbGF5GAEgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEikKBmppdHRlchgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIUCgxsb3NzX3BlcmNlbnQYAyABKAESFwoPY29ycnVwdF9wZXJjZW50GAQgASgBEhkKEXJhdGVfYml0c19wZXJfc2VjGAUgASgEIhQKBlNpZ25hbBIKCgJpZBgBIAEoCSIZCgZDYW5CdXMSDwoHYml0cmF0ZRgBIAEoBSJUCgNCdXMSDAoEbmFtZRgBIAEoCRIMCgRraW5kGAIgASgJEg8KB21lbWJlcnMYAyADKAkSIAoDY2FuGAUgASgLMhMuaGVyYWNsZXMudjEuQ2FuQnVzIm0KCE5vZGVUeXBlEgoKAmlkGAEgASgJEg4KBmN1c3RvbRgCIAEoCBIfCgRub2RlGAMgASgLMhEuaGVyYWNsZXMudjEuTm9kZRIQCghyZXZpc2lvbhgFIAEoCRISCgpsb2FkX2Vycm9yGAYgASgJImQKCFNjZW5hcmlvEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSDAoEaWNvbhgDIAEoCRInCgh0b3BvbG9neRgEIAEoCzIVLmhlcmFjbGVzLnYxLlRvcG9sb2d5IugDCghUb3BvbG9neRIkCgV0eXBlcxgJIAMoCzIVLmhlcmFjbGVzLnYxLk5vZGVUeXBlEiAKBW5vZGVzGAEgAygLMhEuaGVyYWNsZXMudjEuTm9kZRIgCgVsaW5rcxgCIAMoCzIRLmhlcmFjbGVzLnYxLkxpbmsSJAoHc2lnbmFscxgDIAMoCzITLmhlcmFjbGVzLnYxLlNpZ25hbBIxCgZsYXlvdXQYBCADKAsyIS5oZXJhY2xlcy52MS5Ub3BvbG9neS5MYXlvdXRFbnRyeRIfCgVidXNlcxgFIAMoCzIQLmhlcmFjbGVzLnYxLkJ1cxI4CgpidXNfbGF5b3V0GAggAygLMiQuaGVyYWNsZXMudjEuVG9wb2xvZ3kuQnVzTGF5b3V0RW50cnkSLAoLYW5ub3RhdGlvbnMYBiADKAsyFy5oZXJhY2xlcy52MS5Bbm5vdGF0aW9uGkYKC0xheW91dEVudHJ5EgsKA2tleRgBIAEoCRImCgV2YWx1ZRgCIAEoCzIXLmhlcmFjbGVzLnYxLk5vZGVMYXlvdXQ6AjgBGkgKDkJ1c0xheW91dEVudHJ5EgsKA2tleRgBIAEoCRIlCgV2YWx1ZRgCIAEoCzIWLmhlcmFjbGVzLnYxLkJ1c0xheW91dDoCOAFCmAEKD2NvbS5oZXJhY2xlcy52MUINVG9wb2xvZ3lQcm90b1ABWiloZXJhY2xlcy9wcm90by9nZW4vaGVyYWNsZXMvdjE7aGVyYWNsZXN2MaICA0hYWKoCC0hlcmFjbGVzLlYxygILSGVyYWNsZXNcVjHiAhdIZXJhY2xlc1xWMVxHUEJNZXRhZGF0YeoCDEhlcmFjbGVzOjpWMWIGcHJvdG8z", [file_google_protobuf_duration]);
+  fileDesc("ChpoZXJhY2xlcy92MS90b3BvbG9neS5wcm90bxILaGVyYWNsZXMudjEigAEKC0ltYWdlU291cmNlEg0KA3JlZhgBIAEoCUgAEigKBWJ1aWxkGAIgASgLMhcuaGVyYWNsZXMudjEuSW1hZ2VCdWlsZEgAEi4KCHBhY2thZ2VzGAMgASgLMhouaGVyYWNsZXMudjEuSW1hZ2VQYWNrYWdlc0gAQggKBnNvdXJjZSIgCgpJbWFnZUJ1aWxkEhIKCmRvY2tlcmZpbGUYASABKAkiNwoNSW1hZ2VQYWNrYWdlcxIMCgRiYXNlGAEgASgJEgsKA2FwdBgCIAMoCRILCgNwaXAYAyADKAkikQEKBVBsYW50EhAKBnNjcmlwdBgBIAEoCUgAEg0KA2ZtdRgCIAEoCUgAEhAKBmRldmljZRgGIAEoCUgAEg8KB3NlbnNvcnMYAyADKAkSEQoJYWN0dWF0b3JzGAQgAygJEicKBHN0ZXAYBSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb25CCAoGc291cmNlIkUKCkNvbnRyb2xsZXISDgoGc2NyaXB0GAEgASgJEicKBHN0ZXAYAiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24ihQIKCFZtU291cmNlEgwKBGRpc2sYASABKAkSCwoDY3B1GAMgASgFEhIKCm1lbW9yeV9taWIYBCABKAUSEAoIZmlybXdhcmUYBSABKAkSCwoDbmljGAYgASgJEhIKCnJlYWR5X3BvcnQYByABKAUSEQoJdXNiX2ltYWdlGAggASgJEgwKBGJvb3QYCSABKAkSEwoLa2VybmVsX2FyZ3MYCiABKAkSEAoIZGlza19idXMYCyABKAkSDwoHZGlzcGxheRgMIAEoCRINCgVhY2NlbBgNIAEoCRIRCgljcHVfbW9kZWwYDiABKAkSDAoEYXJjaBgPIAEoCRIOCgZpbml0cmQYECABKAkixQEKDU9wZW5QbGNTb3VyY2USDwoHcHJvZ3JhbRgBIAEoCRIuCgJpbxgCIAMoCzIiLmhlcmFjbGVzLnYxLk9wZW5QbGNTb3VyY2UuSW9FbnRyeRIOCgZpbnB1dHMYAyADKAkSDwoHb3V0cHV0cxgEIAMoCRInCgRzdGVwGAUgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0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ASgIEg0KBWxhYmVsGAogASgJEg4KBmxvY2tlZBgLIAEoCCLzAgoKQW5ub3RhdGlvbhItCgVhcnJvdxgBIAEoCzIcLmhlcmFjbGVzLnYxLkFycm93QW5ub3RhdGlvbkgAEjMKCGJvdW5kYXJ5GAIgASgLMh8uaGVyYWNsZXMudjEuQm91bmRhcnlBbm5vdGF0aW9uSAASKwoEem9uZRgDIAEoCzIbLmhlcmFjbGVzLnYxLlpvbmVBbm5vdGF0aW9uSAASOgoMc3VibmV0X2xhYmVsGAQgASgLMiIuaGVyYWNsZXMudjEuU3VibmV0TGFiZWxBbm5vdGF0aW9uSAASKwoEdGV4dBgFIAEoCzIbLmhlcmFjbGVzLnYxLlRleHRBbm5vdGF0aW9uSAASLQoFaW1hZ2UYBiABKAsyHC5oZXJhY2xlcy52MS5JbWFnZUFubm90YXRpb25IABIzCgtiYXNpY19zaGFwZRgHIAEoCzIcLmhlcmFjbGVzLnYxLlNoYXBlQW5ub3RhdGlvbkgAQgcKBXNoYXBlIjoKBk5vZGVVSRIMCgRpY29uGAEgASgJEg0KBWxhYmVsGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJIqkHCgROb2RlEgwKBG5hbWUYASABKAkSDwoHcnVudGltZRgCIAEoCRIMCgR0eXBlGB0gASgJEhIKCmNvbmZpZ3VyZWQYJyADKAkSJwoFaW1hZ2UYAyABKAsyGC5oZXJhY2xlcy52MS5JbWFnZVNvdXJjZRILCgNjbWQYBCADKAkSCwoDZW52GAUgAygJEiEKBXBsYW50GAYgASgLMhIuaGVyYWNsZXMudjEuUGxhbnQSKwoKY29udHJvbGxlchgHIAEoCzIXLmhlcmFjbGVzLnYxLkNvbnRyb2xsZXISIQoCdm0YCCABKAsyFS5oZXJhY2xlcy52MS5WbVNvdXJjZRIvCglwcm90b2NvbHMYCSADKAsyHC5oZXJhY2xlcy52MS5Qcm90b2NvbEJpbmRpbmcSHwoCdWkYDCABKAsyEy5oZXJhY2xlcy52MS5Ob2RlVUkSEAoIY2F0ZWdvcnkYDSABKAkSDgoGc2NyaXB0GA8gASgJEg0KBWJpbmRzGBAgAygJEhcKD3B1Ymxpc2hlZF9wb3J0cxgSIAMoCRIrCgdvcGVucGxjGBMgASgLMhouaGVyYWNsZXMudjEuT3BlblBsY1NvdXJjZRIpCglyZXNvdXJjZXMYFCABKAsyFi5oZXJhY2xlcy52MS5SZXNvdXJjZXMSCwoDdXJsGBUgASgJEisKCGhhcmR3YXJlGBggASgLMhkuaGVyYWNsZXMudjEuSGFyZHdhcmVTcGVjEjgKDm5ldHdvcmtfZGV2aWNlGBkgASgLMiAuaGVyYWNsZXMudjEuTmV0d29ya0RldmljZUNvbmZpZxIwCghzZWN1cml0eRgbIAEoCzIeLmhlcmFjbGVzLnYxLkNvbnRhaW5lclNlY3VyaXR5EiMKBmVncmVzcxgcIAEoCzITLmhlcmFjbGVzLnYxLkVncmVzcxIQCghyZXNvbHZlchgeIAEoCRInCgVwcm94eRgfIAEoCzIYLmhlcmFjbGVzLnYxLlByb3h5Q29uZmlnEiMKA2RucxggIAEoCzIWLmhlcmFjbGVzLnYxLkRuc0NvbmZpZxINCgVhY3RvchghIAEoCBIzCg9tb2RlbF9wcm92aWRlcnMYIyADKAsyGi5oZXJhY2xlcy52MS5Nb2RlbFByb3ZpZGVyEioKCmludGVyZmFjZXMYJCADKAsyFi5oZXJhY2xlcy52MS5JbnRlcmZhY2USDwoHZ2F0ZXdheRglIAEoCRIKCgJpZBgmIAEoCSI4CgxIYXJkd2FyZVNwZWMSDAoEa2luZBgBIAEoCRIMCgRwb3J0GAIgASgJEgwKBG1vZGUYAyABKAkiPAoJUmVzb3VyY2VzEgsKA2NwdRgBIAEoARISCgptZW1vcnlfbWliGAIgASgFEg4KBmNwdXNldBgDIAEoCSLaAQoRQ29udGFpbmVyU2VjdXJpdHkSDAoEdXNlchgBIAEoCRIXCg9yZWFkb25seV9yb290ZnMYAiABKAgSFAoMc2VjdXJpdHlfb3B0GAMgAygJEhcKCnBpZHNfbGltaXQYBCABKANIAIgBARITCgt1c2VybnNfbW9kZRgGIAEoCRIPCgdjYXBfYWRkGAcgAygJEiEKFGFsbG93X25ld19wcml2aWxlZ2VzGAggASgISAGIAQFCDQoLX3BpZHNfbGltaXRCFwoVX2FsbG93X25ld19wcml2aWxlZ2VzIiUKBkVncmVzcxIMCgRtb2RlGAEgASgJEg0KBWFsbG93GAIgAygJIi4KC1Byb3h5Q29uZmlnEhAKCHVwc3RyZWFtGAEgASgJEg0KBXBvcnRzGAIgAygNIoABCg1Nb2RlbFByb3ZpZGVyEgwKBG5hbWUYASABKAkSEAoIYmFzZV91cmwYAiABKAkSDQoFbW9kZWwYAyABKAkSDwoHYXBpX2tleRgEIAEoCRISCgpleHBvcnRfa2V5GAUgASgIEhsKE2FsbG93X2luc2VjdXJlX2h0dHAYBiABKAgicQoJRG5zQ29uZmlnEjQKB3JlY29yZHMYASADKAsyIy5oZXJhY2xlcy52MS5EbnNDb25maWcuUmVjb3Jkc0VudHJ5Gi4KDFJlY29yZHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIs8DChNOZXR3b3JrRGV2aWNlQ29uZmlnEiQKBXZsYW5zGAEgAygLMhUuaGVyYWNsZXMudjEuVmxhblJ1bGUSCwoDc3RwGAIgASgIEigKB21pcnJvcnMYAyADKAsyFy5oZXJhY2xlcy52MS5NaXJyb3JSdWxlEg4KBnJvdXRlchgMIAEoCBImCgZyb3V0ZXMYBCADKAsyFi5oZXJhY2xlcy52MS5Sb3V0ZVJ1bGUSCwoDbmF0GAUgASgJEiMKBGRuYXQYBiADKAsyFS5oZXJhY2xlcy52MS5EbmF0UnVsZRI0Cg1mb3J3YXJkX2FsbG93GAcgAygLMh0uaGVyYWNsZXMudjEuRm9yd2FyZEFsbG93UnVsZRIuCgpyYXRlX2xpbWl0GAggAygLMhouaGVyYWNsZXMudjEuUmF0ZUxpbWl0UnVsZRIQCghmaXJld2FsbBgNIAEoCBIRCglsb2dfZHJvcHMYCSABKAgSIwoDdnBuGAogASgLMhYuaGVyYWNsZXMudjEuVnBuQ29uZmlnEhQKDGN1c3RvbV9saW5lcxgLIAMoCRIrCgdyb3V0aW5nGA4gASgLMhouaGVyYWNsZXMudjEuUm91dGluZ0NvbmZpZyLjAQoNUm91dGluZ0NvbmZpZxIRCglyb3V0ZXJfaWQYASABKAkSJQoEb3NwZhgCIAEoCzIXLmhlcmFjbGVzLnYxLk9zcGZDb25maWcSIwoDYmdwGAMgASgLMhYuaGVyYWNsZXMudjEuQmdwQ29uZmlnEiMKA3JpcBgFIAEoCzIWLmhlcmFjbGVzLnYxLlJpcENvbmZpZxIlCgRpc2lzGAcgASgLMhcuaGVyYWNsZXMudjEuSXNpc0NvbmZpZxInCgR2cnJwGAggAygLMhkuaGVyYWNsZXMudjEuVnJycEluc3RhbmNlIoUBCgxWcnJwSW5zdGFuY2USDQoFaWZhY2UYASABKAkSDAoEdnJpZBgCIAEoDRITCgt2aXJ0dWFsX2lwcxgDIAMoCRIQCghwcmlvcml0eRgEIAEoDRIUCgdwcmVlbXB0GAUgASgISACIAQESDwoHdmVyc2lvbhgGIAEoDUIKCghfcHJlZW1wdCJ3CgpPc3BmQ29uZmlnEi4KCmludGVyZmFjZXMYASADKAsyGi5oZXJhY2xlcy52MS5Pc3BmSW50ZXJmYWNlEiMKBGF1dGgYAiABKAsyFS5oZXJhY2xlcy52MS5Pc3BmQXV0aBIUCgxyZWRpc3RyaWJ1dGUYAyADKAkiXAoNT3NwZkludGVyZmFjZRINCgVpZmFjZRgBIAEoCRIMCgRhcmVhGAIgASgJEgwKBGNvc3QYAyABKA0SDwoHcGFzc2l2ZRgEIAEoCBIPCgduZXR3b3JrGAUgASgJIicKCE9zcGZBdXRoEg4KBmtleV9pZBgBIAEoDRILCgNrZXkYAiABKAkiKQoMUGFzc3dvcmRBdXRoEgwKBG1vZGUYASABKAkSCwoDa2V5GAIgASgJInkKCVJpcENvbmZpZxItCgppbnRlcmZhY2VzGAEgAygLMhkuaGVyYWNsZXMudjEuUmlwSW50ZXJmYWNlEicKBGF1dGgYAiABKAsyGS5oZXJhY2xlcy52MS5QYXNzd29yZEF1dGgSFAoMcmVkaXN0cmlidXRlGAMgAygJIi4KDFJpcEludGVyZmFjZRINCgVpZmFjZRgBIAEoCRIPCgdwYXNzaXZlGAIgASgIIpcBCgpJc2lzQ29uZmlnEgsKA25ldBgBIAEoCRINCgVsZXZlbBgCIAEoCRIuCgppbnRlcmZhY2VzGAMgAygLMhouaGVyYWNsZXMudjEuSXNpc0ludGVyZmFjZRInCgRhdXRoGAQgASgLMhkuaGVyYWNsZXMudjEuUGFzc3dvcmRBdXRoEhQKDHJlZGlzdHJpYnV0ZRgFIAMoCSJQCg1Jc2lzSW50ZXJmYWNlEg0KBWlmYWNlGAEgASgJEg4KBm1ldHJpYxgCIAEoDRIPCgdwYXNzaXZlGAMgASgIEg8KB25ldHdvcmsYBCABKAkibQoJQmdwQ29uZmlnEgsKA2FzbhgBIAEoDRIrCgluZWlnaGJvcnMYAiADKAsyGC5oZXJhY2xlcy52MS5CZ3BOZWlnaGJvchIQCghuZXR3b3JrcxgDIAMoCRIUCgxyZWRpc3RyaWJ1dGUYBCADKAkigwEKC0JncE5laWdoYm9yEg8KB2FkZHJlc3MYASABKAkSEgoKcmVtb3RlX2FzbhgCIAEoDRIQCghwYXNzd29yZBgDIAEoCRITCgtwcmVmaXhlc19pbhgEIAMoCRIUCgxwcmVmaXhlc19vdXQYBSADKAkSEgoKbWF4X3ByZWZpeBgGIAEoDSJmCghWbGFuUnVsZRINCgVpZmFjZRgBIAEoCRIMCgRtb2RlGAIgASgJEhAKCHZsYW5faWRzGAMgAygFEisKCWFkZHJlc3NlcxgEIAMoCzIYLmhlcmFjbGVzLnYxLlZsYW5BZGRyZXNzIi8KC1ZsYW5BZGRyZXNzEg8KB3ZsYW5faWQYASABKAUSDwoHYWRkcmVzcxgCIAEoCSItCglSb3V0ZVJ1bGUSEwoLZGVzdGluYXRpb24YASABKAkSCwoDdmlhGAIgASgJIjwKCERuYXRSdWxlEgwKBHBvcnQYASABKAUSDwoHZGVzdF9pcBgCIAEoCRIRCglkZXN0X3BvcnQYAyABKAUijAEKEEZvcndhcmRBbGxvd1J1bGUSEAoIaW5faWZhY2UYASABKAkSEQoJb3V0X2lmYWNlGAIgASgJEhAKCHByb3RvY29sGAMgASgJEg4KBnNyY19pcBgEIAEoCRIOCgZkc3RfaXAYBSABKAkSEAoIZHN0X3BvcnQYBiABKAUSDwoHc3JjX21hYxgHIAEoCSIsCg1SYXRlTGltaXRSdWxlEg0KBWlmYWNlGAEgASgJEgwKBHJhdGUYAiABKAkiOQoKTWlycm9yUnVsZRIMCgRmcm9tGAEgASgJEgoKAnRvGAIgASgJEhEKCWRpcmVjdGlvbhgDIAEoCSJoCg1XaXJlZ3VhcmRQZWVyEhIKCnB1YmxpY19rZXkYASABKAkSEwoLYWxsb3dlZF9pcHMYAiABKAkSEAoIZW5kcG9pbnQYAyABKAkSHAoUcGVyc2lzdGVudF9rZWVwYWxpdmUYBCABKAUicQoJVnBuQ29uZmlnEhMKC2xpc3Rlbl9wb3J0GAEgASgFEg8KB2FkZHJlc3MYAiABKAkSEwoLcHJpdmF0ZV9rZXkYAyABKAkSKQoFcGVlcnMYBCADKAsyGi5oZXJhY2xlcy52MS5XaXJlZ3VhcmRQZWVyIicKCEVuZHBvaW50EgwKBG5vZGUYASABKAkSDQoFaWZhY2UYAiABKAkiWgoJSW50ZXJmYWNlEgwKBG5hbWUYASABKAkSDwoHYWRkcmVzcxgCIAEoCRILCgNtYWMYAyABKAkSIQoFcmFkaW8YBCABKAsyEi5oZXJhY2xlcy52MS5SYWRpbyLIAQoFUmFkaW8SDAoEcm9sZRgCIAEoCRIMCgRzc2lkGAMgASgJEhUKDWZyZXF1ZW5jeV9taHoYBCABKAESLAoIc2VjdXJpdHkYCiABKAsyGi5oZXJhY2xlcy52MS5SYWRpb1NlY3VyaXR5Eg4KBmJyaWRnZRgLIAEoCRITCgtoaWRkZW5fc3NpZBgMIAEoCBIVCg1tYWNfYWxsb3dsaXN0GA0gAygJEhQKDG1hY19kZW55bGlzdBgOIAMoCRIMCgRwb3J0GA8gASgJInMKDVJhZGlvU2VjdXJpdHkSDAoEbW9kZRgBIAEoCRISCgpwYXNzcGhyYXNlGAIgASgJEgsKA3BtZhgDIAEoCBIzCgplbnRlcnByaXNlGAQgASgLMh8uaGVyYWNsZXMudjEuRW50ZXJwcmlzZVNlY3VyaXR5IsABChJFbnRlcnByaXNlU2VjdXJpdHkSGgoScmFkaXVzX3NlcnZlcl9hZGRyGAEgASgJEhwKFHJhZGl1c19zaGFyZWRfc2VjcmV0GAIgASgJEhIKCmVhcF9tZXRob2QYAyABKAkSEAoIaWRlbnRpdHkYBCABKAkSEAoIcGFzc3dvcmQYBSABKAkSEwoLY2xpZW50X2NlcnQYBiABKAkSEgoKY2xpZW50X2tleRgHIAEoCRIPCgdjYV9jZXJ0GAggASgJIqgBCgRMaW5rEiAKAWEYASABKAsyFS5oZXJhY2xlcy52MS5FbmRwb2ludBIgCgFiGAIgASgLMhUuaGVyYWNsZXMudjEuRW5kcG9pbnQSLQoGYV90b19iGAkgASgLMh0uaGVyYWNsZXMudjEuTGlua0NvbmRpdGlvbmluZxItCgZiX3RvX2EYCiABKAsyHS5oZXJhY2xlcy52MS5MaW5rQ29uZGl0aW9uaW5nIrEBChBMaW5rQ29uZGl0aW9uaW5nEigKBWRlbGF5GAEgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEikKBmppdHRlchgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIUCgxsb3NzX3BlcmNlbnQYAyABKAESFwoPY29ycnVwdF9wZXJjZW50GAQgASgBEhkKEXJhdGVfYml0c19wZXJfc2VjGAUgASgEIhQKBlNpZ25hbBIKCgJpZBgBIAEoCSIZCgZDYW5CdXMSDwoHYml0cmF0ZRgBIAEoBSJUCgNCdXMSDAoEbmFtZRgBIAEoCRIMCgRraW5kGAIgASgJEg8KB21lbWJlcnMYAyADKAkSIAoDY2FuGAUgASgLMhMuaGVyYWNsZXMudjEuQ2FuQnVzIm0KCE5vZGVUeXBlEgoKAmlkGAEgASgJEg4KBmN1c3RvbRgCIAEoCBIfCgRub2RlGAMgASgLMhEuaGVyYWNsZXMudjEuTm9kZRIQCghyZXZpc2lvbhgFIAEoCRISCgpsb2FkX2Vycm9yGAYgASgJImQKCFNjZW5hcmlvEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSDAoEaWNvbhgDIAEoCRInCgh0b3BvbG9neRgEIAEoCzIVLmhlcmFjbGVzLnYxLlRvcG9sb2d5IugDCghUb3BvbG9neRIkCgV0eXBlcxgJIAMoCzIVLmhlcmFjbGVzLnYxLk5vZGVUeXBlEiAKBW5vZGVzGAEgAygLMhEuaGVyYWNsZXMudjEuTm9kZRIgCgVsaW5rcxgCIAMoCzIRLmhlcmFjbGVzLnYxLkxpbmsSJAoHc2lnbmFscxgDIAMoCzITLmhlcmFjbGVzLnYxLlNpZ25hbBIxCgZsYXlvdXQYBCADKAsyIS5oZXJhY2xlcy52MS5Ub3BvbG9neS5MYXlvdXRFbnRyeRIfCgVidXNlcxgFIAMoCzIQLmhlcmFjbGVzLnYxLkJ1cxI4CgpidXNfbGF5b3V0GAggAygLMiQuaGVyYWNsZXMudjEuVG9wb2xvZ3kuQnVzTGF5b3V0RW50cnkSLAoLYW5ub3RhdGlvbnMYBiADKAsyFy5oZXJhY2xlcy52MS5Bbm5vdGF0aW9uGkYKC0xheW91dEVudHJ5EgsKA2tleRgBIAEoCRImCgV2YWx1ZRgCIAEoCzIXLmhlcmFjbGVzLnYxLk5vZGVMYXlvdXQ6AjgBGkgKDkJ1c0xheW91dEVudHJ5EgsKA2tleRgBIAEoCRIlCgV2YWx1ZRgCIAEoCzIWLmhlcmFjbGVzLnYxLkJ1c0xheW91dDoCOAFCmAEKD2NvbS5oZXJhY2xlcy52MUINVG9wb2xvZ3lQcm90b1ABWiloZXJhY2xlcy9wcm90by9nZW4vaGVyYWNsZXMvdjE7aGVyYWNsZXN2MaICA0hYWKoCC0hlcmFjbGVzLlYxygILSGVyYWNsZXNcVjHiAhdIZXJhY2xlc1xWMVxHUEJNZXRhZGF0YeoCDEhlcmFjbGVzOjpWMWIGcHJvdG8z", [file_google_protobuf_duration]);
 
 /**
  * ImageSource is where a node's container image comes from. Mirrors
@@ -1301,11 +1301,16 @@ export type Node = Message<"heracles.v1.Node"> & {
   script: string;
 
   /**
-   * binds are extra mounts, "hostPath:containerPath[:ro]". An absolute
-   * hostPath is a host path, read-write unless ":ro", allowed only under
-   * deployment.bind_mount_allowlist; a relative one is a file of the
-   * scenario's src/, copied at deploy time and always read-only (":rw" is
-   * rejected).
+   * binds are the files and folders the node gets, each
+   * "source:containerPath[:mode]". A relative source is a file of the
+   * scenario's src/, never a folder; an absolute one is a path of the host,
+   * allowed only under deployment.bind_mount_allowlist. The mode is what the
+   * node may do with it: "ro", the default, only read it; "copy", for a
+   * scenario file alone, change its own copy, owned by the container's user,
+   * which a restart keeps and each deploy makes again from the scenario's file;
+   * "rw", for a host path alone, write the source in place. A vm or hardware
+   * node has none. An entry of another shape, a container path given twice, or
+   * a copy inside a host folder is INVALID_ARGUMENT. Mirrors schema.Node.Binds.
    *
    * @generated from field: repeated string binds = 16;
    */
@@ -1417,14 +1422,6 @@ export type Node = Message<"heracles.v1.Node"> & {
   actor: boolean;
 
   /**
-   * seed_files are files of the scenario's src/ copied into the container's
-   * writable layer before it starts. Mirrors schema.Node.SeedFiles.
-   *
-   * @generated from field: repeated heracles.v1.SeedFile seed_files = 34;
-   */
-  seedFiles: SeedFile[];
-
-  /**
    * model_providers is an actor's provider chain in order of preference:
    * the model proxy forwards to the first and moves to the next after
    * repeated upstream errors. Only valid with actor. Mirrors
@@ -1479,37 +1476,6 @@ export const NodeSchema: GenMessage<Node> = /*@__PURE__*/
   messageDesc(file_heracles_v1_topology, 22);
 
 /**
- * SeedFile is a file of the scenario's src/ copied into a node's writable
- * layer, owned by the container's user: the node may change its copy, a
- * restart keeps the change and a redeploy restores the author's file.
- * Mirrors schema.SeedFile.
- *
- * @generated from message heracles.v1.SeedFile
- */
-export type SeedFile = Message<"heracles.v1.SeedFile"> & {
-  /**
-   * src is the file's path relative to the scenario's src/.
-   *
-   * @generated from field: string src = 1;
-   */
-  src: string;
-
-  /**
-   * dst is the absolute path of the copy inside the container.
-   *
-   * @generated from field: string dst = 2;
-   */
-  dst: string;
-};
-
-/**
- * Describes the message heracles.v1.SeedFile.
- * Use `create(SeedFileSchema)` to create a new message.
- */
-export const SeedFileSchema: GenMessage<SeedFile> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 23);
-
-/**
  * HardwareSpec is a real-hardware attachment. Mirrors schema.HardwareSpec.
  * port is a logical name, never a host interface: the host's own config.toml
  * resolves it, which is what keeps a scenario referring to real hardware
@@ -1550,7 +1516,7 @@ export type HardwareSpec = Message<"heracles.v1.HardwareSpec"> & {
  * Use `create(HardwareSpecSchema)` to create a new message.
  */
 export const HardwareSpecSchema: GenMessage<HardwareSpec> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 24);
+  messageDesc(file_heracles_v1_topology, 23);
 
 /**
  * Resources defines a node's hardware resource constraints (CPU cores and RAM in MiB).
@@ -1587,7 +1553,7 @@ export type Resources = Message<"heracles.v1.Resources"> & {
  * Use `create(ResourcesSchema)` to create a new message.
  */
 export const ResourcesSchema: GenMessage<Resources> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 25);
+  messageDesc(file_heracles_v1_topology, 24);
 
 /**
  * ContainerSecurity tunes a node's container isolation beyond the
@@ -1667,7 +1633,7 @@ export type ContainerSecurity = Message<"heracles.v1.ContainerSecurity"> & {
  * Use `create(ContainerSecuritySchema)` to create a new message.
  */
 export const ContainerSecuritySchema: GenMessage<ContainerSecurity> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 26);
+  messageDesc(file_heracles_v1_topology, 25);
 
 /**
  * Egress authorizes a node to originate new connections outside the
@@ -1701,7 +1667,7 @@ export type Egress = Message<"heracles.v1.Egress"> & {
  * Use `create(EgressSchema)` to create a new message.
  */
 export const EgressSchema: GenMessage<Egress> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 27);
+  messageDesc(file_heracles_v1_topology, 26);
 
 /**
  * ProxyConfig is a proxy node's single upstream service, forwarded
@@ -1730,7 +1696,7 @@ export type ProxyConfig = Message<"heracles.v1.ProxyConfig"> & {
  * Use `create(ProxyConfigSchema)` to create a new message.
  */
 export const ProxyConfigSchema: GenMessage<ProxyConfig> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 28);
+  messageDesc(file_heracles_v1_topology, 27);
 
 /**
  * ModelProvider is one OpenAI-compatible model provider of an actor's
@@ -1790,7 +1756,7 @@ export type ModelProvider = Message<"heracles.v1.ModelProvider"> & {
  * Use `create(ModelProviderSchema)` to create a new message.
  */
 export const ModelProviderSchema: GenMessage<ModelProvider> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 29);
+  messageDesc(file_heracles_v1_topology, 28);
 
 /**
  * DnsConfig is a dns node's zone. Mirrors schema.DNSConfig.
@@ -1813,7 +1779,7 @@ export type DnsConfig = Message<"heracles.v1.DnsConfig"> & {
  * Use `create(DnsConfigSchema)` to create a new message.
  */
 export const DnsConfigSchema: GenMessage<DnsConfig> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 30);
+  messageDesc(file_heracles_v1_topology, 29);
 
 /**
  * NetworkDeviceConfig is a network node's structured
@@ -1920,7 +1886,7 @@ export type NetworkDeviceConfig = Message<"heracles.v1.NetworkDeviceConfig"> & {
  * Use `create(NetworkDeviceConfigSchema)` to create a new message.
  */
 export const NetworkDeviceConfigSchema: GenMessage<NetworkDeviceConfig> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 31);
+  messageDesc(file_heracles_v1_topology, 30);
 
 /**
  * RoutingConfig is a network node's dynamic routing protocols. At least one
@@ -1972,7 +1938,7 @@ export type RoutingConfig = Message<"heracles.v1.RoutingConfig"> & {
  * Use `create(RoutingConfigSchema)` to create a new message.
  */
 export const RoutingConfigSchema: GenMessage<RoutingConfig> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 32);
+  messageDesc(file_heracles_v1_topology, 31);
 
 /**
  * VrrpInstance is one virtual router a node takes part in on one interface.
@@ -2029,7 +1995,7 @@ export type VrrpInstance = Message<"heracles.v1.VrrpInstance"> & {
  * Use `create(VrrpInstanceSchema)` to create a new message.
  */
 export const VrrpInstanceSchema: GenMessage<VrrpInstance> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 33);
+  messageDesc(file_heracles_v1_topology, 32);
 
 /**
  * OspfConfig is OSPF on a node. Mirrors schema.OSPFConfig.
@@ -2060,7 +2026,7 @@ export type OspfConfig = Message<"heracles.v1.OspfConfig"> & {
  * Use `create(OspfConfigSchema)` to create a new message.
  */
 export const OspfConfigSchema: GenMessage<OspfConfig> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 34);
+  messageDesc(file_heracles_v1_topology, 33);
 
 /**
  * OspfInterface enables OSPF on one interface (never eth0 or wg0).
@@ -2106,7 +2072,7 @@ export type OspfInterface = Message<"heracles.v1.OspfInterface"> & {
  * Use `create(OspfInterfaceSchema)` to create a new message.
  */
 export const OspfInterfaceSchema: GenMessage<OspfInterface> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 35);
+  messageDesc(file_heracles_v1_topology, 34);
 
 /**
  * OspfAuth is OSPF's MD5 message-digest key. Mirrors schema.OSPFAuth.
@@ -2130,7 +2096,7 @@ export type OspfAuth = Message<"heracles.v1.OspfAuth"> & {
  * Use `create(OspfAuthSchema)` to create a new message.
  */
 export const OspfAuthSchema: GenMessage<OspfAuth> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 36);
+  messageDesc(file_heracles_v1_topology, 35);
 
 /**
  * PasswordAuth is the password RIP and IS-IS share. Mirrors
@@ -2157,7 +2123,7 @@ export type PasswordAuth = Message<"heracles.v1.PasswordAuth"> & {
  * Use `create(PasswordAuthSchema)` to create a new message.
  */
 export const PasswordAuthSchema: GenMessage<PasswordAuth> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 37);
+  messageDesc(file_heracles_v1_topology, 36);
 
 /**
  * RipConfig is RIPv2 on a node. Mirrors schema.RIPConfig.
@@ -2186,7 +2152,7 @@ export type RipConfig = Message<"heracles.v1.RipConfig"> & {
  * Use `create(RipConfigSchema)` to create a new message.
  */
 export const RipConfigSchema: GenMessage<RipConfig> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 38);
+  messageDesc(file_heracles_v1_topology, 37);
 
 /**
  * RipInterface enables RIP on one interface. Mirrors schema.RIPInterface.
@@ -2210,7 +2176,7 @@ export type RipInterface = Message<"heracles.v1.RipInterface"> & {
  * Use `create(RipInterfaceSchema)` to create a new message.
  */
 export const RipInterfaceSchema: GenMessage<RipInterface> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 39);
+  messageDesc(file_heracles_v1_topology, 38);
 
 /**
  * IsisConfig is IS-IS on a node. Mirrors schema.ISISConfig.
@@ -2255,7 +2221,7 @@ export type IsisConfig = Message<"heracles.v1.IsisConfig"> & {
  * Use `create(IsisConfigSchema)` to create a new message.
  */
 export const IsisConfigSchema: GenMessage<IsisConfig> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 40);
+  messageDesc(file_heracles_v1_topology, 39);
 
 /**
  * IsisInterface enables IS-IS on one interface. Mirrors schema.ISISInterface.
@@ -2293,7 +2259,7 @@ export type IsisInterface = Message<"heracles.v1.IsisInterface"> & {
  * Use `create(IsisInterfaceSchema)` to create a new message.
  */
 export const IsisInterfaceSchema: GenMessage<IsisInterface> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 41);
+  messageDesc(file_heracles_v1_topology, 40);
 
 /**
  * BgpConfig is a node's BGP speaker. Mirrors schema.BGPConfig.
@@ -2329,7 +2295,7 @@ export type BgpConfig = Message<"heracles.v1.BgpConfig"> & {
  * Use `create(BgpConfigSchema)` to create a new message.
  */
 export const BgpConfigSchema: GenMessage<BgpConfig> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 42);
+  messageDesc(file_heracles_v1_topology, 41);
 
 /**
  * BgpNeighbor is one BGP session. The prefix filters match exactly; empty
@@ -2379,7 +2345,7 @@ export type BgpNeighbor = Message<"heracles.v1.BgpNeighbor"> & {
  * Use `create(BgpNeighborSchema)` to create a new message.
  */
 export const BgpNeighborSchema: GenMessage<BgpNeighbor> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 43);
+  messageDesc(file_heracles_v1_topology, 42);
 
 /**
  * VlanRule is one VLAN assignment on a bridge port. Mirrors schema.VlanRule.
@@ -2422,7 +2388,7 @@ export type VlanRule = Message<"heracles.v1.VlanRule"> & {
  * Use `create(VlanRuleSchema)` to create a new message.
  */
 export const VlanRuleSchema: GenMessage<VlanRule> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 44);
+  messageDesc(file_heracles_v1_topology, 43);
 
 /**
  * VlanAddress is one VLAN ID's routed sub-interface address within a
@@ -2447,7 +2413,7 @@ export type VlanAddress = Message<"heracles.v1.VlanAddress"> & {
  * Use `create(VlanAddressSchema)` to create a new message.
  */
 export const VlanAddressSchema: GenMessage<VlanAddress> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 45);
+  messageDesc(file_heracles_v1_topology, 44);
 
 /**
  * RouteRule is a static route to destination (a network CIDR) through the
@@ -2473,7 +2439,7 @@ export type RouteRule = Message<"heracles.v1.RouteRule"> & {
  * Use `create(RouteRuleSchema)` to create a new message.
  */
 export const RouteRuleSchema: GenMessage<RouteRule> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 46);
+  messageDesc(file_heracles_v1_topology, 45);
 
 /**
  * DnatRule is a DNAT/port-forward: inbound port (TCP) redirected to
@@ -2503,7 +2469,7 @@ export type DnatRule = Message<"heracles.v1.DnatRule"> & {
  * Use `create(DnatRuleSchema)` to create a new message.
  */
 export const DnatRuleSchema: GenMessage<DnatRule> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 47);
+  messageDesc(file_heracles_v1_topology, 46);
 
 /**
  * ForwardAllowRule is an explicit FORWARD-chain allow between two interfaces,
@@ -2555,7 +2521,7 @@ export type ForwardAllowRule = Message<"heracles.v1.ForwardAllowRule"> & {
  * Use `create(ForwardAllowRuleSchema)` to create a new message.
  */
 export const ForwardAllowRuleSchema: GenMessage<ForwardAllowRule> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 48);
+  messageDesc(file_heracles_v1_topology, 47);
 
 /**
  * RateLimitRule caps, on iface, sustained ingress bandwidth via a tc policer
@@ -2583,7 +2549,7 @@ export type RateLimitRule = Message<"heracles.v1.RateLimitRule"> & {
  * Use `create(RateLimitRuleSchema)` to create a new message.
  */
 export const RateLimitRuleSchema: GenMessage<RateLimitRule> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 49);
+  messageDesc(file_heracles_v1_topology, 48);
 
 /**
  * MirrorRule is a port-mirroring rule: the traffic of from selected by
@@ -2616,7 +2582,7 @@ export type MirrorRule = Message<"heracles.v1.MirrorRule"> & {
  * Use `create(MirrorRuleSchema)` to create a new message.
  */
 export const MirrorRuleSchema: GenMessage<MirrorRule> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 50);
+  messageDesc(file_heracles_v1_topology, 49);
 
 /**
  * WireguardPeer is one WireGuard peer. Mirrors schema.WireguardPeer.
@@ -2650,7 +2616,7 @@ export type WireguardPeer = Message<"heracles.v1.WireguardPeer"> & {
  * Use `create(WireguardPeerSchema)` to create a new message.
  */
 export const WireguardPeerSchema: GenMessage<WireguardPeer> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 51);
+  messageDesc(file_heracles_v1_topology, 50);
 
 /**
  * VpnConfig is a WireGuard tunnel terminating on a network device's wg0
@@ -2687,7 +2653,7 @@ export type VpnConfig = Message<"heracles.v1.VpnConfig"> & {
  * Use `create(VpnConfigSchema)` to create a new message.
  */
 export const VpnConfigSchema: GenMessage<VpnConfig> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 52);
+  messageDesc(file_heracles_v1_topology, 51);
 
 /**
  * Endpoint is one side of a link: the node it attaches to and the interface
@@ -2715,7 +2681,7 @@ export type Endpoint = Message<"heracles.v1.Endpoint"> & {
  * Use `create(EndpointSchema)` to create a new message.
  */
 export const EndpointSchema: GenMessage<Endpoint> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 53);
+  messageDesc(file_heracles_v1_topology, 52);
 
 /**
  * Interface is one network interface a node declares: a wired one, or a radio
@@ -2762,7 +2728,7 @@ export type Interface = Message<"heracles.v1.Interface"> & {
  * Use `create(InterfaceSchema)` to create a new message.
  */
 export const InterfaceSchema: GenMessage<Interface> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 54);
+  messageDesc(file_heracles_v1_topology, 53);
 
 /**
  * Radio is the 802.11 configuration of a wireless Interface: role, channel
@@ -2852,7 +2818,7 @@ export type Radio = Message<"heracles.v1.Radio"> & {
  * Use `create(RadioSchema)` to create a new message.
  */
 export const RadioSchema: GenMessage<Radio> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 55);
+  messageDesc(file_heracles_v1_topology, 54);
 
 /**
  * RadioSecurity is a wireless link's authored authentication and encryption.
@@ -2899,7 +2865,7 @@ export type RadioSecurity = Message<"heracles.v1.RadioSecurity"> & {
  * Use `create(RadioSecuritySchema)` to create a new message.
  */
 export const RadioSecuritySchema: GenMessage<RadioSecurity> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 56);
+  messageDesc(file_heracles_v1_topology, 55);
 
 /**
  * EnterpriseSecurity is one radio's side of an 802.1X/RADIUS network.
@@ -2981,7 +2947,7 @@ export type EnterpriseSecurity = Message<"heracles.v1.EnterpriseSecurity"> & {
  * Use `create(EnterpriseSecuritySchema)` to create a new message.
  */
 export const EnterpriseSecuritySchema: GenMessage<EnterpriseSecurity> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 57);
+  messageDesc(file_heracles_v1_topology, 56);
 
 /**
  * Link is a network cable joining two nodes. Mirrors schema.Link.
@@ -3018,7 +2984,7 @@ export type Link = Message<"heracles.v1.Link"> & {
  * Use `create(LinkSchema)` to create a new message.
  */
 export const LinkSchema: GenMessage<Link> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 58);
+  messageDesc(file_heracles_v1_topology, 57);
 
 /**
  * LinkConditioning is what one direction of a wired link imposes on its
@@ -3070,7 +3036,7 @@ export type LinkConditioning = Message<"heracles.v1.LinkConditioning"> & {
  * Use `create(LinkConditioningSchema)` to create a new message.
  */
 export const LinkConditioningSchema: GenMessage<LinkConditioning> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 59);
+  messageDesc(file_heracles_v1_topology, 58);
 
 /**
  * Signal is an analog value carried on the field bus. Mirrors schema.Signal.
@@ -3092,7 +3058,7 @@ export type Signal = Message<"heracles.v1.Signal"> & {
  * Use `create(SignalSchema)` to create a new message.
  */
 export const SignalSchema: GenMessage<Signal> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 60);
+  messageDesc(file_heracles_v1_topology, 59);
 
 /**
  * CanBus is a CAN bus's line settings. Mirrors schema.CANBus.
@@ -3113,7 +3079,7 @@ export type CanBus = Message<"heracles.v1.CanBus"> & {
  * Use `create(CanBusSchema)` to create a new message.
  */
 export const CanBusSchema: GenMessage<CanBus> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 61);
+  messageDesc(file_heracles_v1_topology, 60);
 
 /**
  * Bus is a shared medium joining N nodes. Mirrors schema.Bus.
@@ -3157,7 +3123,7 @@ export type Bus = Message<"heracles.v1.Bus"> & {
  * Use `create(BusSchema)` to create a new message.
  */
 export const BusSchema: GenMessage<Bus> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 62);
+  messageDesc(file_heracles_v1_topology, 61);
 
 /**
  * NodeType is one reusable node body, of the shared library or carried by a
@@ -3212,7 +3178,7 @@ export type NodeType = Message<"heracles.v1.NodeType"> & {
  * Use `create(NodeTypeSchema)` to create a new message.
  */
 export const NodeTypeSchema: GenMessage<NodeType> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 63);
+  messageDesc(file_heracles_v1_topology, 62);
 
 /**
  * Scenario is a scenario or a scenario template as its source defines it.
@@ -3248,7 +3214,7 @@ export type Scenario = Message<"heracles.v1.Scenario"> & {
  * Use `create(ScenarioSchema)` to create a new message.
  */
 export const ScenarioSchema: GenMessage<Scenario> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 64);
+  messageDesc(file_heracles_v1_topology, 63);
 
 /**
  * Topology is the editable part of a scenario: its node types, nodes, links,
@@ -3319,5 +3285,5 @@ export type Topology = Message<"heracles.v1.Topology"> & {
  * Use `create(TopologySchema)` to create a new message.
  */
 export const TopologySchema: GenMessage<Topology> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_topology, 65);
+  messageDesc(file_heracles_v1_topology, 64);
 

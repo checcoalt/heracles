@@ -30,7 +30,7 @@ export function imageFromWire(n: Node): ImageSpec {
       packages: { base: src.value.base, list: [...src.value.apt, ...src.value.pip] },
     }),
     ports: n.publishedPorts,
-    mounts: n.binds,
+    binds: n.binds,
     actor: n.actor,
     egress: (n.egress?.mode ?? 'none') as ImageSpec['egress'],
     allow: n.egress?.allow ?? [],
@@ -106,7 +106,7 @@ export function writeImage(n: Node, part: ImageSpec): void {
           : { case: 'ref', value: i.ref },
     });
   if (edited('ports')) n.publishedPorts = [...i.ports];
-  if (edited('mounts')) n.binds = [...i.mounts];
+  if (edited('binds')) n.binds = [...i.binds];
   if (edited('cmd')) n.cmd = [...i.cmd];
   if (edited('env')) n.env = [...i.env];
   n.actor = i.actor;
@@ -159,7 +159,7 @@ export function writeVm(n: Node, part: VmSpec): void {
 
 /**
  * The wire node of an edited type. It starts from the node the backend last sent (`base`), so what
- * the page does not edit (its runtime, protocols, seed files, a package list) is sent back as it was.
+ * the page does not edit (its runtime, protocols, a package list) is sent back as it was.
  */
 export function nodeToWire(t: CustomNodeType, base?: Node): Node {
   const n = base ? clone(NodeSchema, base) : create(NodeSchema, { runtime: t.runtime });

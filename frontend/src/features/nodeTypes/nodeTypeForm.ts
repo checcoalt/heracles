@@ -90,7 +90,7 @@ export function trimImage(i: ImageSpec): ImageSpec {
     ref: i.source === 'ref' ? i.ref.trim() : '',
     dockerfile: i.source === 'dockerfile' ? i.dockerfile : '',
     ports: clean(i.ports),
-    mounts: clean(i.mounts),
+    binds: clean(i.binds),
     allow: i.egress === 'allowlist' && !i.actor ? clean(i.allow) : [],
     egress: i.actor ? 'none' : i.egress,
     capAdd: clean(i.capAdd).map((c) => c.toUpperCase()),
@@ -143,8 +143,6 @@ export function idFromName(name: string): string {
 // The backend's rule for the id of a type.
 export const TYPE_ID = /^[a-z][a-z0-9_-]{0,62}$/;
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
-// hostPath (absolute or relative), absolute containerPath, optional ":ro".
-const MOUNT_RE = /^([^\0:]+):(\/[^\0:]*)(?::ro)?$/;
 const CPUSET_RE = /^\d+(-\d+)?(,\d+(-\d+)?)*$/;
 
 /** Whether `s` is a whole port number in 1-65535. */
@@ -165,11 +163,17 @@ export function portError(spec: string): string | undefined {
   return undefined;
 }
 
-/** Why `mount` is not "hostPath:containerPath[:ro]", or undefined when it is. */
-export function mountError(mount: string): string | undefined {
-  return MOUNT_RE.test(mount.trim())
-    ? undefined
-    : 'Write the host path, a colon, then an absolute container path, as in data:/srv:ro.';
+/** Why `bind` is not "path:containerPath[:mode]", or undefined when it is. */
+export function bindError(bind: string): string | undefined {
+  const [path = '', target = '', ...rest] = bind.trim().split(':');
+  if (path === '') return 'Choose a file, or write the path of a folder.';
+  if (rest.length > 1 || !['', 'ro', 'copy', 'rw'].includes(rest.join('')))
+    return 'A path cannot hold a colon.';
+  // Absolute, not the root, and naming a file when a file goes there
+  const whole = target.startsWith('/') && target !== '/' && !target.split('/').includes('..');
+  if (!whole || (target.endsWith('/') && !path.startsWith('/')))
+    return 'Write the whole path in the container, as in /etc/app.conf.';
+  return undefined;
 }
 
 /** Why `target` is not a resolver (an IPv4 address or a node name), or undefined when it is. */
@@ -221,7 +225,7 @@ export function checkDraft(d: Draft, ctx: CheckContext): Record<string, string> 
   if (i.source === 'dockerfile' && !i.dockerfile.trim())
     e['image.dockerfile'] = 'Write the Dockerfile, or load one from a file.';
   each('image.ports', i.ports, portError);
-  each('image.mounts', i.mounts, mountError);
+  each('image.binds', i.binds, bindError);
   if (!i.actor && i.egress === 'allowlist') {
     if (i.allow.length === 0) e['image.allow'] = 'Add at least one host:port, or choose None.';
     each('image.allow', i.allow, (v) => {
@@ -257,7 +261,7 @@ export function tabOf(key: string, runtime: Runtime): TabId {
     actor: 'network',
     egress: 'network',
     allow: 'network',
-    mounts: 'storage',
+    binds: 'storage',
     cpu: 'resources',
     memoryMib: 'resources',
     cpuset: 'resources',

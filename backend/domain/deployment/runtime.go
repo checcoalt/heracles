@@ -267,20 +267,29 @@ func protocolBinds(node schema.Node, layout Layout) ([]string, error) {
 	return append(binds, pkiBinds...), nil
 }
 
+// gooseIcdModelDesc names a GOOSE model in errors.
+const gooseIcdModelDesc = "goose_icd model config"
+
+// gooseIcdModel returns the scenario file of b's GOOSE model, empty for a binding
+// of another protocol or without one.
+func gooseIcdModel(b schema.ProtocolBinding) string {
+	if b.Protocol != scenario.GooseIcdProtocol {
+		return ""
+	}
+	return b.Config[scenario.GooseIcdConfigModel]
+}
+
 // gooseIcdModelBinds returns the read-only bind of each goose_icd binding's
 // model config at the path compileBindings gave the runner. The file must be
 // world-readable: the runner opens it unprivileged.
 func gooseIcdModelBinds(node schema.Node, srcDir string) ([]string, error) {
 	var binds []string
 	for i, binding := range node.Protocols {
-		if binding.Protocol != scenario.GooseIcdProtocol {
+		model := gooseIcdModel(binding)
+		if model == "" {
 			continue
 		}
-		modelConfig := binding.Config[scenario.GooseIcdConfigModel]
-		if modelConfig == "" {
-			continue
-		}
-		modelHostPath, err := resolveSrcPath(srcDir, modelConfig, "goose_icd model config")
+		modelHostPath, err := resolveSrcPath(srcDir, model, gooseIcdModelDesc)
 		if err != nil {
 			return nil, err
 		}

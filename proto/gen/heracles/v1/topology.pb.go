@@ -2189,11 +2189,16 @@ type Node struct {
 	// (e.g. "files/switch-01.sh"), that a network node runs in place
 	// of cmd. Mutually exclusive with cmd.
 	Script string `protobuf:"bytes,15,opt,name=script,proto3" json:"script,omitempty"`
-	// binds are extra mounts, "hostPath:containerPath[:ro]". An absolute
-	// hostPath is a host path, read-write unless ":ro", allowed only under
-	// deployment.bind_mount_allowlist; a relative one is a file of the
-	// scenario's src/, copied at deploy time and always read-only (":rw" is
-	// rejected).
+	// binds are the files and folders the node gets, each
+	// "source:containerPath[:mode]". A relative source is a file of the
+	// scenario's src/, never a folder; an absolute one is a path of the host,
+	// allowed only under deployment.bind_mount_allowlist. The mode is what the
+	// node may do with it: "ro", the default, only read it; "copy", for a
+	// scenario file alone, change its own copy, owned by the container's user,
+	// which a restart keeps and each deploy makes again from the scenario's file;
+	// "rw", for a host path alone, write the source in place. A vm or hardware
+	// node has none. An entry of another shape, a container path given twice, or
+	// a copy inside a host folder is INVALID_ARGUMENT. Mirrors schema.Node.Binds.
 	Binds []string `protobuf:"bytes,16,rep,name=binds,proto3" json:"binds,omitempty"`
 	// published_ports publish a container port on the deployment host,
 	// "hostPort:containerPort[/proto]" -- an out-of-band operator channel
@@ -2240,9 +2245,6 @@ type Node struct {
 	// token in its environment) and derives its egress, the proxy alone, so
 	// egress stays unset on such a node. Mirrors schema.Node.Actor.
 	Actor bool `protobuf:"varint,33,opt,name=actor,proto3" json:"actor,omitempty"`
-	// seed_files are files of the scenario's src/ copied into the container's
-	// writable layer before it starts. Mirrors schema.Node.SeedFiles.
-	SeedFiles []*SeedFile `protobuf:"bytes,34,rep,name=seed_files,json=seedFiles,proto3" json:"seed_files,omitempty"`
 	// model_providers is an actor's provider chain in order of preference:
 	// the model proxy forwards to the first and moves to the next after
 	// repeated upstream errors. Only valid with actor. Mirrors
@@ -2492,13 +2494,6 @@ func (x *Node) GetActor() bool {
 	return false
 }
 
-func (x *Node) GetSeedFiles() []*SeedFile {
-	if x != nil {
-		return x.SeedFiles
-	}
-	return nil
-}
-
 func (x *Node) GetModelProviders() []*ModelProvider {
 	if x != nil {
 		return x.ModelProviders
@@ -2527,64 +2522,6 @@ func (x *Node) GetId() string {
 	return ""
 }
 
-// SeedFile is a file of the scenario's src/ copied into a node's writable
-// layer, owned by the container's user: the node may change its copy, a
-// restart keeps the change and a redeploy restores the author's file.
-// Mirrors schema.SeedFile.
-type SeedFile struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// src is the file's path relative to the scenario's src/.
-	Src string `protobuf:"bytes,1,opt,name=src,proto3" json:"src,omitempty"`
-	// dst is the absolute path of the copy inside the container.
-	Dst           string `protobuf:"bytes,2,opt,name=dst,proto3" json:"dst,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SeedFile) Reset() {
-	*x = SeedFile{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[23]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SeedFile) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SeedFile) ProtoMessage() {}
-
-func (x *SeedFile) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[23]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SeedFile.ProtoReflect.Descriptor instead.
-func (*SeedFile) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{23}
-}
-
-func (x *SeedFile) GetSrc() string {
-	if x != nil {
-		return x.Src
-	}
-	return ""
-}
-
-func (x *SeedFile) GetDst() string {
-	if x != nil {
-		return x.Dst
-	}
-	return ""
-}
-
 // HardwareSpec is a real-hardware attachment. Mirrors schema.HardwareSpec.
 // port is a logical name, never a host interface: the host's own config.toml
 // resolves it, which is what keeps a scenario referring to real hardware
@@ -2608,7 +2545,7 @@ type HardwareSpec struct {
 
 func (x *HardwareSpec) Reset() {
 	*x = HardwareSpec{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[24]
+	mi := &file_heracles_v1_topology_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2620,7 +2557,7 @@ func (x *HardwareSpec) String() string {
 func (*HardwareSpec) ProtoMessage() {}
 
 func (x *HardwareSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[24]
+	mi := &file_heracles_v1_topology_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2633,7 +2570,7 @@ func (x *HardwareSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HardwareSpec.ProtoReflect.Descriptor instead.
 func (*HardwareSpec) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{24}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *HardwareSpec) GetKind() string {
@@ -2674,7 +2611,7 @@ type Resources struct {
 
 func (x *Resources) Reset() {
 	*x = Resources{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[25]
+	mi := &file_heracles_v1_topology_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2686,7 +2623,7 @@ func (x *Resources) String() string {
 func (*Resources) ProtoMessage() {}
 
 func (x *Resources) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[25]
+	mi := &file_heracles_v1_topology_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2699,7 +2636,7 @@ func (x *Resources) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Resources.ProtoReflect.Descriptor instead.
 func (*Resources) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{25}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Resources) GetCpu() float64 {
@@ -2763,7 +2700,7 @@ type ContainerSecurity struct {
 
 func (x *ContainerSecurity) Reset() {
 	*x = ContainerSecurity{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[26]
+	mi := &file_heracles_v1_topology_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2775,7 +2712,7 @@ func (x *ContainerSecurity) String() string {
 func (*ContainerSecurity) ProtoMessage() {}
 
 func (x *ContainerSecurity) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[26]
+	mi := &file_heracles_v1_topology_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2788,7 +2725,7 @@ func (x *ContainerSecurity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContainerSecurity.ProtoReflect.Descriptor instead.
 func (*ContainerSecurity) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{26}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ContainerSecurity) GetUser() string {
@@ -2859,7 +2796,7 @@ type Egress struct {
 
 func (x *Egress) Reset() {
 	*x = Egress{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[27]
+	mi := &file_heracles_v1_topology_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2871,7 +2808,7 @@ func (x *Egress) String() string {
 func (*Egress) ProtoMessage() {}
 
 func (x *Egress) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[27]
+	mi := &file_heracles_v1_topology_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2884,7 +2821,7 @@ func (x *Egress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Egress.ProtoReflect.Descriptor instead.
 func (*Egress) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{27}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Egress) GetMode() string {
@@ -2915,7 +2852,7 @@ type ProxyConfig struct {
 
 func (x *ProxyConfig) Reset() {
 	*x = ProxyConfig{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[28]
+	mi := &file_heracles_v1_topology_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2927,7 +2864,7 @@ func (x *ProxyConfig) String() string {
 func (*ProxyConfig) ProtoMessage() {}
 
 func (x *ProxyConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[28]
+	mi := &file_heracles_v1_topology_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2940,7 +2877,7 @@ func (x *ProxyConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProxyConfig.ProtoReflect.Descriptor instead.
 func (*ProxyConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{28}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ProxyConfig) GetUpstream() string {
@@ -2982,7 +2919,7 @@ type ModelProvider struct {
 
 func (x *ModelProvider) Reset() {
 	*x = ModelProvider{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[29]
+	mi := &file_heracles_v1_topology_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2994,7 +2931,7 @@ func (x *ModelProvider) String() string {
 func (*ModelProvider) ProtoMessage() {}
 
 func (x *ModelProvider) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[29]
+	mi := &file_heracles_v1_topology_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3007,7 +2944,7 @@ func (x *ModelProvider) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelProvider.ProtoReflect.Descriptor instead.
 func (*ModelProvider) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{29}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ModelProvider) GetName() string {
@@ -3065,7 +3002,7 @@ type DnsConfig struct {
 
 func (x *DnsConfig) Reset() {
 	*x = DnsConfig{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[30]
+	mi := &file_heracles_v1_topology_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3077,7 +3014,7 @@ func (x *DnsConfig) String() string {
 func (*DnsConfig) ProtoMessage() {}
 
 func (x *DnsConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[30]
+	mi := &file_heracles_v1_topology_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3090,7 +3027,7 @@ func (x *DnsConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DnsConfig.ProtoReflect.Descriptor instead.
 func (*DnsConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{30}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *DnsConfig) GetRecords() map[string]string {
@@ -3141,7 +3078,7 @@ type NetworkDeviceConfig struct {
 
 func (x *NetworkDeviceConfig) Reset() {
 	*x = NetworkDeviceConfig{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[31]
+	mi := &file_heracles_v1_topology_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3153,7 +3090,7 @@ func (x *NetworkDeviceConfig) String() string {
 func (*NetworkDeviceConfig) ProtoMessage() {}
 
 func (x *NetworkDeviceConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[31]
+	mi := &file_heracles_v1_topology_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3166,7 +3103,7 @@ func (x *NetworkDeviceConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkDeviceConfig.ProtoReflect.Descriptor instead.
 func (*NetworkDeviceConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{31}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *NetworkDeviceConfig) GetVlans() []*VlanRule {
@@ -3288,7 +3225,7 @@ type RoutingConfig struct {
 
 func (x *RoutingConfig) Reset() {
 	*x = RoutingConfig{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[32]
+	mi := &file_heracles_v1_topology_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3300,7 +3237,7 @@ func (x *RoutingConfig) String() string {
 func (*RoutingConfig) ProtoMessage() {}
 
 func (x *RoutingConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[32]
+	mi := &file_heracles_v1_topology_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3313,7 +3250,7 @@ func (x *RoutingConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingConfig.ProtoReflect.Descriptor instead.
 func (*RoutingConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{32}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RoutingConfig) GetRouterId() string {
@@ -3381,7 +3318,7 @@ type VrrpInstance struct {
 
 func (x *VrrpInstance) Reset() {
 	*x = VrrpInstance{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[33]
+	mi := &file_heracles_v1_topology_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3393,7 +3330,7 @@ func (x *VrrpInstance) String() string {
 func (*VrrpInstance) ProtoMessage() {}
 
 func (x *VrrpInstance) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[33]
+	mi := &file_heracles_v1_topology_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3406,7 +3343,7 @@ func (x *VrrpInstance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VrrpInstance.ProtoReflect.Descriptor instead.
 func (*VrrpInstance) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{33}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *VrrpInstance) GetIface() string {
@@ -3464,7 +3401,7 @@ type OspfConfig struct {
 
 func (x *OspfConfig) Reset() {
 	*x = OspfConfig{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[34]
+	mi := &file_heracles_v1_topology_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3476,7 +3413,7 @@ func (x *OspfConfig) String() string {
 func (*OspfConfig) ProtoMessage() {}
 
 func (x *OspfConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[34]
+	mi := &file_heracles_v1_topology_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3489,7 +3426,7 @@ func (x *OspfConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OspfConfig.ProtoReflect.Descriptor instead.
 func (*OspfConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{34}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *OspfConfig) GetInterfaces() []*OspfInterface {
@@ -3531,7 +3468,7 @@ type OspfInterface struct {
 
 func (x *OspfInterface) Reset() {
 	*x = OspfInterface{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[35]
+	mi := &file_heracles_v1_topology_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3543,7 +3480,7 @@ func (x *OspfInterface) String() string {
 func (*OspfInterface) ProtoMessage() {}
 
 func (x *OspfInterface) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[35]
+	mi := &file_heracles_v1_topology_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3556,7 +3493,7 @@ func (x *OspfInterface) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OspfInterface.ProtoReflect.Descriptor instead.
 func (*OspfInterface) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{35}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *OspfInterface) GetIface() string {
@@ -3605,7 +3542,7 @@ type OspfAuth struct {
 
 func (x *OspfAuth) Reset() {
 	*x = OspfAuth{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[36]
+	mi := &file_heracles_v1_topology_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3617,7 +3554,7 @@ func (x *OspfAuth) String() string {
 func (*OspfAuth) ProtoMessage() {}
 
 func (x *OspfAuth) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[36]
+	mi := &file_heracles_v1_topology_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3630,7 +3567,7 @@ func (x *OspfAuth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OspfAuth.ProtoReflect.Descriptor instead.
 func (*OspfAuth) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{36}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *OspfAuth) GetKeyId() uint32 {
@@ -3660,7 +3597,7 @@ type PasswordAuth struct {
 
 func (x *PasswordAuth) Reset() {
 	*x = PasswordAuth{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[37]
+	mi := &file_heracles_v1_topology_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3672,7 +3609,7 @@ func (x *PasswordAuth) String() string {
 func (*PasswordAuth) ProtoMessage() {}
 
 func (x *PasswordAuth) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[37]
+	mi := &file_heracles_v1_topology_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3685,7 +3622,7 @@ func (x *PasswordAuth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PasswordAuth.ProtoReflect.Descriptor instead.
 func (*PasswordAuth) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{37}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *PasswordAuth) GetMode() string {
@@ -3714,7 +3651,7 @@ type RipConfig struct {
 
 func (x *RipConfig) Reset() {
 	*x = RipConfig{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[38]
+	mi := &file_heracles_v1_topology_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3726,7 +3663,7 @@ func (x *RipConfig) String() string {
 func (*RipConfig) ProtoMessage() {}
 
 func (x *RipConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[38]
+	mi := &file_heracles_v1_topology_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3739,7 +3676,7 @@ func (x *RipConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RipConfig.ProtoReflect.Descriptor instead.
 func (*RipConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{38}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RipConfig) GetInterfaces() []*RipInterface {
@@ -3774,7 +3711,7 @@ type RipInterface struct {
 
 func (x *RipInterface) Reset() {
 	*x = RipInterface{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[39]
+	mi := &file_heracles_v1_topology_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3786,7 +3723,7 @@ func (x *RipInterface) String() string {
 func (*RipInterface) ProtoMessage() {}
 
 func (x *RipInterface) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[39]
+	mi := &file_heracles_v1_topology_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3799,7 +3736,7 @@ func (x *RipInterface) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RipInterface.ProtoReflect.Descriptor instead.
 func (*RipInterface) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{39}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *RipInterface) GetIface() string {
@@ -3833,7 +3770,7 @@ type IsisConfig struct {
 
 func (x *IsisConfig) Reset() {
 	*x = IsisConfig{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[40]
+	mi := &file_heracles_v1_topology_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3845,7 +3782,7 @@ func (x *IsisConfig) String() string {
 func (*IsisConfig) ProtoMessage() {}
 
 func (x *IsisConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[40]
+	mi := &file_heracles_v1_topology_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3858,7 +3795,7 @@ func (x *IsisConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsisConfig.ProtoReflect.Descriptor instead.
 func (*IsisConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{40}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *IsisConfig) GetNet() string {
@@ -3911,7 +3848,7 @@ type IsisInterface struct {
 
 func (x *IsisInterface) Reset() {
 	*x = IsisInterface{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[41]
+	mi := &file_heracles_v1_topology_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3923,7 +3860,7 @@ func (x *IsisInterface) String() string {
 func (*IsisInterface) ProtoMessage() {}
 
 func (x *IsisInterface) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[41]
+	mi := &file_heracles_v1_topology_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3936,7 +3873,7 @@ func (x *IsisInterface) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsisInterface.ProtoReflect.Descriptor instead.
 func (*IsisInterface) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{41}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *IsisInterface) GetIface() string {
@@ -3981,7 +3918,7 @@ type BgpConfig struct {
 
 func (x *BgpConfig) Reset() {
 	*x = BgpConfig{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[42]
+	mi := &file_heracles_v1_topology_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3993,7 +3930,7 @@ func (x *BgpConfig) String() string {
 func (*BgpConfig) ProtoMessage() {}
 
 func (x *BgpConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[42]
+	mi := &file_heracles_v1_topology_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4006,7 +3943,7 @@ func (x *BgpConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BgpConfig.ProtoReflect.Descriptor instead.
 func (*BgpConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{42}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *BgpConfig) GetAsn() uint32 {
@@ -4056,7 +3993,7 @@ type BgpNeighbor struct {
 
 func (x *BgpNeighbor) Reset() {
 	*x = BgpNeighbor{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[43]
+	mi := &file_heracles_v1_topology_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4068,7 +4005,7 @@ func (x *BgpNeighbor) String() string {
 func (*BgpNeighbor) ProtoMessage() {}
 
 func (x *BgpNeighbor) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[43]
+	mi := &file_heracles_v1_topology_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4081,7 +4018,7 @@ func (x *BgpNeighbor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BgpNeighbor.ProtoReflect.Descriptor instead.
 func (*BgpNeighbor) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{43}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *BgpNeighbor) GetAddress() string {
@@ -4145,7 +4082,7 @@ type VlanRule struct {
 
 func (x *VlanRule) Reset() {
 	*x = VlanRule{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[44]
+	mi := &file_heracles_v1_topology_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4157,7 +4094,7 @@ func (x *VlanRule) String() string {
 func (*VlanRule) ProtoMessage() {}
 
 func (x *VlanRule) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[44]
+	mi := &file_heracles_v1_topology_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4170,7 +4107,7 @@ func (x *VlanRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VlanRule.ProtoReflect.Descriptor instead.
 func (*VlanRule) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{44}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *VlanRule) GetIface() string {
@@ -4213,7 +4150,7 @@ type VlanAddress struct {
 
 func (x *VlanAddress) Reset() {
 	*x = VlanAddress{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[45]
+	mi := &file_heracles_v1_topology_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4225,7 +4162,7 @@ func (x *VlanAddress) String() string {
 func (*VlanAddress) ProtoMessage() {}
 
 func (x *VlanAddress) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[45]
+	mi := &file_heracles_v1_topology_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4238,7 +4175,7 @@ func (x *VlanAddress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VlanAddress.ProtoReflect.Descriptor instead.
 func (*VlanAddress) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{45}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *VlanAddress) GetVlanId() int32 {
@@ -4268,7 +4205,7 @@ type RouteRule struct {
 
 func (x *RouteRule) Reset() {
 	*x = RouteRule{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[46]
+	mi := &file_heracles_v1_topology_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4280,7 +4217,7 @@ func (x *RouteRule) String() string {
 func (*RouteRule) ProtoMessage() {}
 
 func (x *RouteRule) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[46]
+	mi := &file_heracles_v1_topology_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4293,7 +4230,7 @@ func (x *RouteRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteRule.ProtoReflect.Descriptor instead.
 func (*RouteRule) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{46}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *RouteRule) GetDestination() string {
@@ -4323,7 +4260,7 @@ type DnatRule struct {
 
 func (x *DnatRule) Reset() {
 	*x = DnatRule{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[47]
+	mi := &file_heracles_v1_topology_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4335,7 +4272,7 @@ func (x *DnatRule) String() string {
 func (*DnatRule) ProtoMessage() {}
 
 func (x *DnatRule) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[47]
+	mi := &file_heracles_v1_topology_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4348,7 +4285,7 @@ func (x *DnatRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DnatRule.ProtoReflect.Descriptor instead.
 func (*DnatRule) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{47}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *DnatRule) GetPort() int32 {
@@ -4391,7 +4328,7 @@ type ForwardAllowRule struct {
 
 func (x *ForwardAllowRule) Reset() {
 	*x = ForwardAllowRule{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[48]
+	mi := &file_heracles_v1_topology_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4403,7 +4340,7 @@ func (x *ForwardAllowRule) String() string {
 func (*ForwardAllowRule) ProtoMessage() {}
 
 func (x *ForwardAllowRule) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[48]
+	mi := &file_heracles_v1_topology_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4416,7 +4353,7 @@ func (x *ForwardAllowRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardAllowRule.ProtoReflect.Descriptor instead.
 func (*ForwardAllowRule) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{48}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ForwardAllowRule) GetInIface() string {
@@ -4483,7 +4420,7 @@ type RateLimitRule struct {
 
 func (x *RateLimitRule) Reset() {
 	*x = RateLimitRule{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[49]
+	mi := &file_heracles_v1_topology_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4495,7 +4432,7 @@ func (x *RateLimitRule) String() string {
 func (*RateLimitRule) ProtoMessage() {}
 
 func (x *RateLimitRule) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[49]
+	mi := &file_heracles_v1_topology_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4508,7 +4445,7 @@ func (x *RateLimitRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RateLimitRule.ProtoReflect.Descriptor instead.
 func (*RateLimitRule) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{49}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *RateLimitRule) GetIface() string {
@@ -4540,7 +4477,7 @@ type MirrorRule struct {
 
 func (x *MirrorRule) Reset() {
 	*x = MirrorRule{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[50]
+	mi := &file_heracles_v1_topology_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4552,7 +4489,7 @@ func (x *MirrorRule) String() string {
 func (*MirrorRule) ProtoMessage() {}
 
 func (x *MirrorRule) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[50]
+	mi := &file_heracles_v1_topology_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4565,7 +4502,7 @@ func (x *MirrorRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MirrorRule.ProtoReflect.Descriptor instead.
 func (*MirrorRule) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{50}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *MirrorRule) GetFrom() string {
@@ -4602,7 +4539,7 @@ type WireguardPeer struct {
 
 func (x *WireguardPeer) Reset() {
 	*x = WireguardPeer{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[51]
+	mi := &file_heracles_v1_topology_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4614,7 +4551,7 @@ func (x *WireguardPeer) String() string {
 func (*WireguardPeer) ProtoMessage() {}
 
 func (x *WireguardPeer) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[51]
+	mi := &file_heracles_v1_topology_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4627,7 +4564,7 @@ func (x *WireguardPeer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WireguardPeer.ProtoReflect.Descriptor instead.
 func (*WireguardPeer) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{51}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *WireguardPeer) GetPublicKey() string {
@@ -4673,7 +4610,7 @@ type VpnConfig struct {
 
 func (x *VpnConfig) Reset() {
 	*x = VpnConfig{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[52]
+	mi := &file_heracles_v1_topology_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4685,7 +4622,7 @@ func (x *VpnConfig) String() string {
 func (*VpnConfig) ProtoMessage() {}
 
 func (x *VpnConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[52]
+	mi := &file_heracles_v1_topology_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4698,7 +4635,7 @@ func (x *VpnConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VpnConfig.ProtoReflect.Descriptor instead.
 func (*VpnConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{52}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *VpnConfig) GetListenPort() int32 {
@@ -4743,7 +4680,7 @@ type Endpoint struct {
 
 func (x *Endpoint) Reset() {
 	*x = Endpoint{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[53]
+	mi := &file_heracles_v1_topology_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4755,7 +4692,7 @@ func (x *Endpoint) String() string {
 func (*Endpoint) ProtoMessage() {}
 
 func (x *Endpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[53]
+	mi := &file_heracles_v1_topology_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4768,7 +4705,7 @@ func (x *Endpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Endpoint.ProtoReflect.Descriptor instead.
 func (*Endpoint) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{53}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *Endpoint) GetNode() string {
@@ -4807,7 +4744,7 @@ type Interface struct {
 
 func (x *Interface) Reset() {
 	*x = Interface{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[54]
+	mi := &file_heracles_v1_topology_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4819,7 +4756,7 @@ func (x *Interface) String() string {
 func (*Interface) ProtoMessage() {}
 
 func (x *Interface) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[54]
+	mi := &file_heracles_v1_topology_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4832,7 +4769,7 @@ func (x *Interface) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Interface.ProtoReflect.Descriptor instead.
 func (*Interface) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{54}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *Interface) GetName() string {
@@ -4905,7 +4842,7 @@ type Radio struct {
 
 func (x *Radio) Reset() {
 	*x = Radio{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[55]
+	mi := &file_heracles_v1_topology_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4917,7 +4854,7 @@ func (x *Radio) String() string {
 func (*Radio) ProtoMessage() {}
 
 func (x *Radio) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[55]
+	mi := &file_heracles_v1_topology_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4930,7 +4867,7 @@ func (x *Radio) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Radio.ProtoReflect.Descriptor instead.
 func (*Radio) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{55}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *Radio) GetRole() string {
@@ -5018,7 +4955,7 @@ type RadioSecurity struct {
 
 func (x *RadioSecurity) Reset() {
 	*x = RadioSecurity{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[56]
+	mi := &file_heracles_v1_topology_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5030,7 +4967,7 @@ func (x *RadioSecurity) String() string {
 func (*RadioSecurity) ProtoMessage() {}
 
 func (x *RadioSecurity) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[56]
+	mi := &file_heracles_v1_topology_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5043,7 +4980,7 @@ func (x *RadioSecurity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RadioSecurity.ProtoReflect.Descriptor instead.
 func (*RadioSecurity) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{56}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *RadioSecurity) GetMode() string {
@@ -5111,7 +5048,7 @@ type EnterpriseSecurity struct {
 
 func (x *EnterpriseSecurity) Reset() {
 	*x = EnterpriseSecurity{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[57]
+	mi := &file_heracles_v1_topology_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5123,7 +5060,7 @@ func (x *EnterpriseSecurity) String() string {
 func (*EnterpriseSecurity) ProtoMessage() {}
 
 func (x *EnterpriseSecurity) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[57]
+	mi := &file_heracles_v1_topology_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5136,7 +5073,7 @@ func (x *EnterpriseSecurity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnterpriseSecurity.ProtoReflect.Descriptor instead.
 func (*EnterpriseSecurity) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{57}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *EnterpriseSecurity) GetRadiusServerAddr() string {
@@ -5210,7 +5147,7 @@ type Link struct {
 
 func (x *Link) Reset() {
 	*x = Link{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[58]
+	mi := &file_heracles_v1_topology_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5222,7 +5159,7 @@ func (x *Link) String() string {
 func (*Link) ProtoMessage() {}
 
 func (x *Link) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[58]
+	mi := &file_heracles_v1_topology_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5235,7 +5172,7 @@ func (x *Link) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Link.ProtoReflect.Descriptor instead.
 func (*Link) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{58}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *Link) GetA() *Endpoint {
@@ -5288,7 +5225,7 @@ type LinkConditioning struct {
 
 func (x *LinkConditioning) Reset() {
 	*x = LinkConditioning{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[59]
+	mi := &file_heracles_v1_topology_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5300,7 +5237,7 @@ func (x *LinkConditioning) String() string {
 func (*LinkConditioning) ProtoMessage() {}
 
 func (x *LinkConditioning) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[59]
+	mi := &file_heracles_v1_topology_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5313,7 +5250,7 @@ func (x *LinkConditioning) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkConditioning.ProtoReflect.Descriptor instead.
 func (*LinkConditioning) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{59}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *LinkConditioning) GetDelay() *durationpb.Duration {
@@ -5363,7 +5300,7 @@ type Signal struct {
 
 func (x *Signal) Reset() {
 	*x = Signal{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[60]
+	mi := &file_heracles_v1_topology_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5375,7 +5312,7 @@ func (x *Signal) String() string {
 func (*Signal) ProtoMessage() {}
 
 func (x *Signal) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[60]
+	mi := &file_heracles_v1_topology_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5388,7 +5325,7 @@ func (x *Signal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Signal.ProtoReflect.Descriptor instead.
 func (*Signal) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{60}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *Signal) GetId() string {
@@ -5409,7 +5346,7 @@ type CanBus struct {
 
 func (x *CanBus) Reset() {
 	*x = CanBus{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[61]
+	mi := &file_heracles_v1_topology_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5421,7 +5358,7 @@ func (x *CanBus) String() string {
 func (*CanBus) ProtoMessage() {}
 
 func (x *CanBus) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[61]
+	mi := &file_heracles_v1_topology_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5434,7 +5371,7 @@ func (x *CanBus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CanBus.ProtoReflect.Descriptor instead.
 func (*CanBus) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{61}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *CanBus) GetBitrate() int32 {
@@ -5463,7 +5400,7 @@ type Bus struct {
 
 func (x *Bus) Reset() {
 	*x = Bus{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[62]
+	mi := &file_heracles_v1_topology_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5475,7 +5412,7 @@ func (x *Bus) String() string {
 func (*Bus) ProtoMessage() {}
 
 func (x *Bus) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[62]
+	mi := &file_heracles_v1_topology_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5488,7 +5425,7 @@ func (x *Bus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Bus.ProtoReflect.Descriptor instead.
 func (*Bus) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{62}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *Bus) GetName() string {
@@ -5544,7 +5481,7 @@ type NodeType struct {
 
 func (x *NodeType) Reset() {
 	*x = NodeType{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[63]
+	mi := &file_heracles_v1_topology_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5556,7 +5493,7 @@ func (x *NodeType) String() string {
 func (*NodeType) ProtoMessage() {}
 
 func (x *NodeType) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[63]
+	mi := &file_heracles_v1_topology_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5569,7 +5506,7 @@ func (x *NodeType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeType.ProtoReflect.Descriptor instead.
 func (*NodeType) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{63}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *NodeType) GetId() string {
@@ -5621,7 +5558,7 @@ type Scenario struct {
 
 func (x *Scenario) Reset() {
 	*x = Scenario{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[64]
+	mi := &file_heracles_v1_topology_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5633,7 +5570,7 @@ func (x *Scenario) String() string {
 func (*Scenario) ProtoMessage() {}
 
 func (x *Scenario) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[64]
+	mi := &file_heracles_v1_topology_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5646,7 +5583,7 @@ func (x *Scenario) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Scenario.ProtoReflect.Descriptor instead.
 func (*Scenario) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{64}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *Scenario) GetName() string {
@@ -5706,7 +5643,7 @@ type Topology struct {
 
 func (x *Topology) Reset() {
 	*x = Topology{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[65]
+	mi := &file_heracles_v1_topology_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5718,7 +5655,7 @@ func (x *Topology) String() string {
 func (*Topology) ProtoMessage() {}
 
 func (x *Topology) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[65]
+	mi := &file_heracles_v1_topology_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5731,7 +5668,7 @@ func (x *Topology) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Topology.ProtoReflect.Descriptor instead.
 func (*Topology) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{65}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *Topology) GetTypes() []*NodeType {
@@ -5976,7 +5913,7 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x06NodeUI\x12\x12\n" +
 	"\x04icon\x18\x01 \x01(\tR\x04icon\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xea\t\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xb4\t\n" +
 	"\x04Node\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aruntime\x18\x02 \x01(\tR\aruntime\x12\x12\n" +
@@ -6008,18 +5945,13 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\bresolver\x18\x1e \x01(\tR\bresolver\x12.\n" +
 	"\x05proxy\x18\x1f \x01(\v2\x18.heracles.v1.ProxyConfigR\x05proxy\x12(\n" +
 	"\x03dns\x18  \x01(\v2\x16.heracles.v1.DnsConfigR\x03dns\x12\x14\n" +
-	"\x05actor\x18! \x01(\bR\x05actor\x124\n" +
-	"\n" +
-	"seed_files\x18\" \x03(\v2\x15.heracles.v1.SeedFileR\tseedFiles\x12C\n" +
+	"\x05actor\x18! \x01(\bR\x05actor\x12C\n" +
 	"\x0fmodel_providers\x18# \x03(\v2\x1a.heracles.v1.ModelProviderR\x0emodelProviders\x126\n" +
 	"\n" +
 	"interfaces\x18$ \x03(\v2\x16.heracles.v1.InterfaceR\n" +
 	"interfaces\x12\x18\n" +
 	"\agateway\x18% \x01(\tR\agateway\x12\x0e\n" +
-	"\x02id\x18& \x01(\tR\x02id\".\n" +
-	"\bSeedFile\x12\x10\n" +
-	"\x03src\x18\x01 \x01(\tR\x03src\x12\x10\n" +
-	"\x03dst\x18\x02 \x01(\tR\x03dst\"J\n" +
+	"\x02id\x18& \x01(\tR\x02id\"J\n" +
 	"\fHardwareSpec\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\tR\x04port\x12\x12\n" +
@@ -6300,7 +6232,7 @@ func file_heracles_v1_topology_proto_rawDescGZIP() []byte {
 	return file_heracles_v1_topology_proto_rawDescData
 }
 
-var file_heracles_v1_topology_proto_msgTypes = make([]protoimpl.MessageInfo, 72)
+var file_heracles_v1_topology_proto_msgTypes = make([]protoimpl.MessageInfo, 71)
 var file_heracles_v1_topology_proto_goTypes = []any{
 	(*ImageSource)(nil),           // 0: heracles.v1.ImageSource
 	(*ImageBuild)(nil),            // 1: heracles.v1.ImageBuild
@@ -6325,66 +6257,65 @@ var file_heracles_v1_topology_proto_goTypes = []any{
 	(*Annotation)(nil),            // 20: heracles.v1.Annotation
 	(*NodeUI)(nil),                // 21: heracles.v1.NodeUI
 	(*Node)(nil),                  // 22: heracles.v1.Node
-	(*SeedFile)(nil),              // 23: heracles.v1.SeedFile
-	(*HardwareSpec)(nil),          // 24: heracles.v1.HardwareSpec
-	(*Resources)(nil),             // 25: heracles.v1.Resources
-	(*ContainerSecurity)(nil),     // 26: heracles.v1.ContainerSecurity
-	(*Egress)(nil),                // 27: heracles.v1.Egress
-	(*ProxyConfig)(nil),           // 28: heracles.v1.ProxyConfig
-	(*ModelProvider)(nil),         // 29: heracles.v1.ModelProvider
-	(*DnsConfig)(nil),             // 30: heracles.v1.DnsConfig
-	(*NetworkDeviceConfig)(nil),   // 31: heracles.v1.NetworkDeviceConfig
-	(*RoutingConfig)(nil),         // 32: heracles.v1.RoutingConfig
-	(*VrrpInstance)(nil),          // 33: heracles.v1.VrrpInstance
-	(*OspfConfig)(nil),            // 34: heracles.v1.OspfConfig
-	(*OspfInterface)(nil),         // 35: heracles.v1.OspfInterface
-	(*OspfAuth)(nil),              // 36: heracles.v1.OspfAuth
-	(*PasswordAuth)(nil),          // 37: heracles.v1.PasswordAuth
-	(*RipConfig)(nil),             // 38: heracles.v1.RipConfig
-	(*RipInterface)(nil),          // 39: heracles.v1.RipInterface
-	(*IsisConfig)(nil),            // 40: heracles.v1.IsisConfig
-	(*IsisInterface)(nil),         // 41: heracles.v1.IsisInterface
-	(*BgpConfig)(nil),             // 42: heracles.v1.BgpConfig
-	(*BgpNeighbor)(nil),           // 43: heracles.v1.BgpNeighbor
-	(*VlanRule)(nil),              // 44: heracles.v1.VlanRule
-	(*VlanAddress)(nil),           // 45: heracles.v1.VlanAddress
-	(*RouteRule)(nil),             // 46: heracles.v1.RouteRule
-	(*DnatRule)(nil),              // 47: heracles.v1.DnatRule
-	(*ForwardAllowRule)(nil),      // 48: heracles.v1.ForwardAllowRule
-	(*RateLimitRule)(nil),         // 49: heracles.v1.RateLimitRule
-	(*MirrorRule)(nil),            // 50: heracles.v1.MirrorRule
-	(*WireguardPeer)(nil),         // 51: heracles.v1.WireguardPeer
-	(*VpnConfig)(nil),             // 52: heracles.v1.VpnConfig
-	(*Endpoint)(nil),              // 53: heracles.v1.Endpoint
-	(*Interface)(nil),             // 54: heracles.v1.Interface
-	(*Radio)(nil),                 // 55: heracles.v1.Radio
-	(*RadioSecurity)(nil),         // 56: heracles.v1.RadioSecurity
-	(*EnterpriseSecurity)(nil),    // 57: heracles.v1.EnterpriseSecurity
-	(*Link)(nil),                  // 58: heracles.v1.Link
-	(*LinkConditioning)(nil),      // 59: heracles.v1.LinkConditioning
-	(*Signal)(nil),                // 60: heracles.v1.Signal
-	(*CanBus)(nil),                // 61: heracles.v1.CanBus
-	(*Bus)(nil),                   // 62: heracles.v1.Bus
-	(*NodeType)(nil),              // 63: heracles.v1.NodeType
-	(*Scenario)(nil),              // 64: heracles.v1.Scenario
-	(*Topology)(nil),              // 65: heracles.v1.Topology
-	nil,                           // 66: heracles.v1.OpenPlcSource.IoEntry
-	nil,                           // 67: heracles.v1.ProtocolBinding.ConfigEntry
-	nil,                           // 68: heracles.v1.ProtocolBinding.SignalsEntry
-	nil,                           // 69: heracles.v1.DnsConfig.RecordsEntry
-	nil,                           // 70: heracles.v1.Topology.LayoutEntry
-	nil,                           // 71: heracles.v1.Topology.BusLayoutEntry
-	(*durationpb.Duration)(nil),   // 72: google.protobuf.Duration
+	(*HardwareSpec)(nil),          // 23: heracles.v1.HardwareSpec
+	(*Resources)(nil),             // 24: heracles.v1.Resources
+	(*ContainerSecurity)(nil),     // 25: heracles.v1.ContainerSecurity
+	(*Egress)(nil),                // 26: heracles.v1.Egress
+	(*ProxyConfig)(nil),           // 27: heracles.v1.ProxyConfig
+	(*ModelProvider)(nil),         // 28: heracles.v1.ModelProvider
+	(*DnsConfig)(nil),             // 29: heracles.v1.DnsConfig
+	(*NetworkDeviceConfig)(nil),   // 30: heracles.v1.NetworkDeviceConfig
+	(*RoutingConfig)(nil),         // 31: heracles.v1.RoutingConfig
+	(*VrrpInstance)(nil),          // 32: heracles.v1.VrrpInstance
+	(*OspfConfig)(nil),            // 33: heracles.v1.OspfConfig
+	(*OspfInterface)(nil),         // 34: heracles.v1.OspfInterface
+	(*OspfAuth)(nil),              // 35: heracles.v1.OspfAuth
+	(*PasswordAuth)(nil),          // 36: heracles.v1.PasswordAuth
+	(*RipConfig)(nil),             // 37: heracles.v1.RipConfig
+	(*RipInterface)(nil),          // 38: heracles.v1.RipInterface
+	(*IsisConfig)(nil),            // 39: heracles.v1.IsisConfig
+	(*IsisInterface)(nil),         // 40: heracles.v1.IsisInterface
+	(*BgpConfig)(nil),             // 41: heracles.v1.BgpConfig
+	(*BgpNeighbor)(nil),           // 42: heracles.v1.BgpNeighbor
+	(*VlanRule)(nil),              // 43: heracles.v1.VlanRule
+	(*VlanAddress)(nil),           // 44: heracles.v1.VlanAddress
+	(*RouteRule)(nil),             // 45: heracles.v1.RouteRule
+	(*DnatRule)(nil),              // 46: heracles.v1.DnatRule
+	(*ForwardAllowRule)(nil),      // 47: heracles.v1.ForwardAllowRule
+	(*RateLimitRule)(nil),         // 48: heracles.v1.RateLimitRule
+	(*MirrorRule)(nil),            // 49: heracles.v1.MirrorRule
+	(*WireguardPeer)(nil),         // 50: heracles.v1.WireguardPeer
+	(*VpnConfig)(nil),             // 51: heracles.v1.VpnConfig
+	(*Endpoint)(nil),              // 52: heracles.v1.Endpoint
+	(*Interface)(nil),             // 53: heracles.v1.Interface
+	(*Radio)(nil),                 // 54: heracles.v1.Radio
+	(*RadioSecurity)(nil),         // 55: heracles.v1.RadioSecurity
+	(*EnterpriseSecurity)(nil),    // 56: heracles.v1.EnterpriseSecurity
+	(*Link)(nil),                  // 57: heracles.v1.Link
+	(*LinkConditioning)(nil),      // 58: heracles.v1.LinkConditioning
+	(*Signal)(nil),                // 59: heracles.v1.Signal
+	(*CanBus)(nil),                // 60: heracles.v1.CanBus
+	(*Bus)(nil),                   // 61: heracles.v1.Bus
+	(*NodeType)(nil),              // 62: heracles.v1.NodeType
+	(*Scenario)(nil),              // 63: heracles.v1.Scenario
+	(*Topology)(nil),              // 64: heracles.v1.Topology
+	nil,                           // 65: heracles.v1.OpenPlcSource.IoEntry
+	nil,                           // 66: heracles.v1.ProtocolBinding.ConfigEntry
+	nil,                           // 67: heracles.v1.ProtocolBinding.SignalsEntry
+	nil,                           // 68: heracles.v1.DnsConfig.RecordsEntry
+	nil,                           // 69: heracles.v1.Topology.LayoutEntry
+	nil,                           // 70: heracles.v1.Topology.BusLayoutEntry
+	(*durationpb.Duration)(nil),   // 71: google.protobuf.Duration
 }
 var file_heracles_v1_topology_proto_depIdxs = []int32{
 	1,  // 0: heracles.v1.ImageSource.build:type_name -> heracles.v1.ImageBuild
 	2,  // 1: heracles.v1.ImageSource.packages:type_name -> heracles.v1.ImagePackages
-	72, // 2: heracles.v1.Plant.step:type_name -> google.protobuf.Duration
-	72, // 3: heracles.v1.Controller.step:type_name -> google.protobuf.Duration
-	66, // 4: heracles.v1.OpenPlcSource.io:type_name -> heracles.v1.OpenPlcSource.IoEntry
-	72, // 5: heracles.v1.OpenPlcSource.step:type_name -> google.protobuf.Duration
-	67, // 6: heracles.v1.ProtocolBinding.config:type_name -> heracles.v1.ProtocolBinding.ConfigEntry
-	68, // 7: heracles.v1.ProtocolBinding.signals:type_name -> heracles.v1.ProtocolBinding.SignalsEntry
+	71, // 2: heracles.v1.Plant.step:type_name -> google.protobuf.Duration
+	71, // 3: heracles.v1.Controller.step:type_name -> google.protobuf.Duration
+	65, // 4: heracles.v1.OpenPlcSource.io:type_name -> heracles.v1.OpenPlcSource.IoEntry
+	71, // 5: heracles.v1.OpenPlcSource.step:type_name -> google.protobuf.Duration
+	66, // 6: heracles.v1.ProtocolBinding.config:type_name -> heracles.v1.ProtocolBinding.ConfigEntry
+	67, // 7: heracles.v1.ProtocolBinding.signals:type_name -> heracles.v1.ProtocolBinding.SignalsEntry
 	8,  // 8: heracles.v1.NodeLayout.interfaces:type_name -> heracles.v1.InterfaceLayout
 	11, // 9: heracles.v1.ArrowAnnotation.bend:type_name -> heracles.v1.AnnotationBend
 	12, // 10: heracles.v1.ArrowAnnotation.start_anchor:type_name -> heracles.v1.AnnotationAnchor
@@ -6404,66 +6335,65 @@ var file_heracles_v1_topology_proto_depIdxs = []int32{
 	7,  // 24: heracles.v1.Node.protocols:type_name -> heracles.v1.ProtocolBinding
 	21, // 25: heracles.v1.Node.ui:type_name -> heracles.v1.NodeUI
 	6,  // 26: heracles.v1.Node.openplc:type_name -> heracles.v1.OpenPlcSource
-	25, // 27: heracles.v1.Node.resources:type_name -> heracles.v1.Resources
-	24, // 28: heracles.v1.Node.hardware:type_name -> heracles.v1.HardwareSpec
-	31, // 29: heracles.v1.Node.network_device:type_name -> heracles.v1.NetworkDeviceConfig
-	26, // 30: heracles.v1.Node.security:type_name -> heracles.v1.ContainerSecurity
-	27, // 31: heracles.v1.Node.egress:type_name -> heracles.v1.Egress
-	28, // 32: heracles.v1.Node.proxy:type_name -> heracles.v1.ProxyConfig
-	30, // 33: heracles.v1.Node.dns:type_name -> heracles.v1.DnsConfig
-	23, // 34: heracles.v1.Node.seed_files:type_name -> heracles.v1.SeedFile
-	29, // 35: heracles.v1.Node.model_providers:type_name -> heracles.v1.ModelProvider
-	54, // 36: heracles.v1.Node.interfaces:type_name -> heracles.v1.Interface
-	69, // 37: heracles.v1.DnsConfig.records:type_name -> heracles.v1.DnsConfig.RecordsEntry
-	44, // 38: heracles.v1.NetworkDeviceConfig.vlans:type_name -> heracles.v1.VlanRule
-	50, // 39: heracles.v1.NetworkDeviceConfig.mirrors:type_name -> heracles.v1.MirrorRule
-	46, // 40: heracles.v1.NetworkDeviceConfig.routes:type_name -> heracles.v1.RouteRule
-	47, // 41: heracles.v1.NetworkDeviceConfig.dnat:type_name -> heracles.v1.DnatRule
-	48, // 42: heracles.v1.NetworkDeviceConfig.forward_allow:type_name -> heracles.v1.ForwardAllowRule
-	49, // 43: heracles.v1.NetworkDeviceConfig.rate_limit:type_name -> heracles.v1.RateLimitRule
-	52, // 44: heracles.v1.NetworkDeviceConfig.vpn:type_name -> heracles.v1.VpnConfig
-	32, // 45: heracles.v1.NetworkDeviceConfig.routing:type_name -> heracles.v1.RoutingConfig
-	34, // 46: heracles.v1.RoutingConfig.ospf:type_name -> heracles.v1.OspfConfig
-	42, // 47: heracles.v1.RoutingConfig.bgp:type_name -> heracles.v1.BgpConfig
-	38, // 48: heracles.v1.RoutingConfig.rip:type_name -> heracles.v1.RipConfig
-	40, // 49: heracles.v1.RoutingConfig.isis:type_name -> heracles.v1.IsisConfig
-	33, // 50: heracles.v1.RoutingConfig.vrrp:type_name -> heracles.v1.VrrpInstance
-	35, // 51: heracles.v1.OspfConfig.interfaces:type_name -> heracles.v1.OspfInterface
-	36, // 52: heracles.v1.OspfConfig.auth:type_name -> heracles.v1.OspfAuth
-	39, // 53: heracles.v1.RipConfig.interfaces:type_name -> heracles.v1.RipInterface
-	37, // 54: heracles.v1.RipConfig.auth:type_name -> heracles.v1.PasswordAuth
-	41, // 55: heracles.v1.IsisConfig.interfaces:type_name -> heracles.v1.IsisInterface
-	37, // 56: heracles.v1.IsisConfig.auth:type_name -> heracles.v1.PasswordAuth
-	43, // 57: heracles.v1.BgpConfig.neighbors:type_name -> heracles.v1.BgpNeighbor
-	45, // 58: heracles.v1.VlanRule.addresses:type_name -> heracles.v1.VlanAddress
-	51, // 59: heracles.v1.VpnConfig.peers:type_name -> heracles.v1.WireguardPeer
-	55, // 60: heracles.v1.Interface.radio:type_name -> heracles.v1.Radio
-	56, // 61: heracles.v1.Radio.security:type_name -> heracles.v1.RadioSecurity
-	57, // 62: heracles.v1.RadioSecurity.enterprise:type_name -> heracles.v1.EnterpriseSecurity
-	53, // 63: heracles.v1.Link.a:type_name -> heracles.v1.Endpoint
-	53, // 64: heracles.v1.Link.b:type_name -> heracles.v1.Endpoint
-	59, // 65: heracles.v1.Link.a_to_b:type_name -> heracles.v1.LinkConditioning
-	59, // 66: heracles.v1.Link.b_to_a:type_name -> heracles.v1.LinkConditioning
-	72, // 67: heracles.v1.LinkConditioning.delay:type_name -> google.protobuf.Duration
-	72, // 68: heracles.v1.LinkConditioning.jitter:type_name -> google.protobuf.Duration
-	61, // 69: heracles.v1.Bus.can:type_name -> heracles.v1.CanBus
-	22, // 70: heracles.v1.NodeType.node:type_name -> heracles.v1.Node
-	65, // 71: heracles.v1.Scenario.topology:type_name -> heracles.v1.Topology
-	63, // 72: heracles.v1.Topology.types:type_name -> heracles.v1.NodeType
-	22, // 73: heracles.v1.Topology.nodes:type_name -> heracles.v1.Node
-	58, // 74: heracles.v1.Topology.links:type_name -> heracles.v1.Link
-	60, // 75: heracles.v1.Topology.signals:type_name -> heracles.v1.Signal
-	70, // 76: heracles.v1.Topology.layout:type_name -> heracles.v1.Topology.LayoutEntry
-	62, // 77: heracles.v1.Topology.buses:type_name -> heracles.v1.Bus
-	71, // 78: heracles.v1.Topology.bus_layout:type_name -> heracles.v1.Topology.BusLayoutEntry
-	20, // 79: heracles.v1.Topology.annotations:type_name -> heracles.v1.Annotation
-	10, // 80: heracles.v1.Topology.LayoutEntry.value:type_name -> heracles.v1.NodeLayout
-	9,  // 81: heracles.v1.Topology.BusLayoutEntry.value:type_name -> heracles.v1.BusLayout
-	82, // [82:82] is the sub-list for method output_type
-	82, // [82:82] is the sub-list for method input_type
-	82, // [82:82] is the sub-list for extension type_name
-	82, // [82:82] is the sub-list for extension extendee
-	0,  // [0:82] is the sub-list for field type_name
+	24, // 27: heracles.v1.Node.resources:type_name -> heracles.v1.Resources
+	23, // 28: heracles.v1.Node.hardware:type_name -> heracles.v1.HardwareSpec
+	30, // 29: heracles.v1.Node.network_device:type_name -> heracles.v1.NetworkDeviceConfig
+	25, // 30: heracles.v1.Node.security:type_name -> heracles.v1.ContainerSecurity
+	26, // 31: heracles.v1.Node.egress:type_name -> heracles.v1.Egress
+	27, // 32: heracles.v1.Node.proxy:type_name -> heracles.v1.ProxyConfig
+	29, // 33: heracles.v1.Node.dns:type_name -> heracles.v1.DnsConfig
+	28, // 34: heracles.v1.Node.model_providers:type_name -> heracles.v1.ModelProvider
+	53, // 35: heracles.v1.Node.interfaces:type_name -> heracles.v1.Interface
+	68, // 36: heracles.v1.DnsConfig.records:type_name -> heracles.v1.DnsConfig.RecordsEntry
+	43, // 37: heracles.v1.NetworkDeviceConfig.vlans:type_name -> heracles.v1.VlanRule
+	49, // 38: heracles.v1.NetworkDeviceConfig.mirrors:type_name -> heracles.v1.MirrorRule
+	45, // 39: heracles.v1.NetworkDeviceConfig.routes:type_name -> heracles.v1.RouteRule
+	46, // 40: heracles.v1.NetworkDeviceConfig.dnat:type_name -> heracles.v1.DnatRule
+	47, // 41: heracles.v1.NetworkDeviceConfig.forward_allow:type_name -> heracles.v1.ForwardAllowRule
+	48, // 42: heracles.v1.NetworkDeviceConfig.rate_limit:type_name -> heracles.v1.RateLimitRule
+	51, // 43: heracles.v1.NetworkDeviceConfig.vpn:type_name -> heracles.v1.VpnConfig
+	31, // 44: heracles.v1.NetworkDeviceConfig.routing:type_name -> heracles.v1.RoutingConfig
+	33, // 45: heracles.v1.RoutingConfig.ospf:type_name -> heracles.v1.OspfConfig
+	41, // 46: heracles.v1.RoutingConfig.bgp:type_name -> heracles.v1.BgpConfig
+	37, // 47: heracles.v1.RoutingConfig.rip:type_name -> heracles.v1.RipConfig
+	39, // 48: heracles.v1.RoutingConfig.isis:type_name -> heracles.v1.IsisConfig
+	32, // 49: heracles.v1.RoutingConfig.vrrp:type_name -> heracles.v1.VrrpInstance
+	34, // 50: heracles.v1.OspfConfig.interfaces:type_name -> heracles.v1.OspfInterface
+	35, // 51: heracles.v1.OspfConfig.auth:type_name -> heracles.v1.OspfAuth
+	38, // 52: heracles.v1.RipConfig.interfaces:type_name -> heracles.v1.RipInterface
+	36, // 53: heracles.v1.RipConfig.auth:type_name -> heracles.v1.PasswordAuth
+	40, // 54: heracles.v1.IsisConfig.interfaces:type_name -> heracles.v1.IsisInterface
+	36, // 55: heracles.v1.IsisConfig.auth:type_name -> heracles.v1.PasswordAuth
+	42, // 56: heracles.v1.BgpConfig.neighbors:type_name -> heracles.v1.BgpNeighbor
+	44, // 57: heracles.v1.VlanRule.addresses:type_name -> heracles.v1.VlanAddress
+	50, // 58: heracles.v1.VpnConfig.peers:type_name -> heracles.v1.WireguardPeer
+	54, // 59: heracles.v1.Interface.radio:type_name -> heracles.v1.Radio
+	55, // 60: heracles.v1.Radio.security:type_name -> heracles.v1.RadioSecurity
+	56, // 61: heracles.v1.RadioSecurity.enterprise:type_name -> heracles.v1.EnterpriseSecurity
+	52, // 62: heracles.v1.Link.a:type_name -> heracles.v1.Endpoint
+	52, // 63: heracles.v1.Link.b:type_name -> heracles.v1.Endpoint
+	58, // 64: heracles.v1.Link.a_to_b:type_name -> heracles.v1.LinkConditioning
+	58, // 65: heracles.v1.Link.b_to_a:type_name -> heracles.v1.LinkConditioning
+	71, // 66: heracles.v1.LinkConditioning.delay:type_name -> google.protobuf.Duration
+	71, // 67: heracles.v1.LinkConditioning.jitter:type_name -> google.protobuf.Duration
+	60, // 68: heracles.v1.Bus.can:type_name -> heracles.v1.CanBus
+	22, // 69: heracles.v1.NodeType.node:type_name -> heracles.v1.Node
+	64, // 70: heracles.v1.Scenario.topology:type_name -> heracles.v1.Topology
+	62, // 71: heracles.v1.Topology.types:type_name -> heracles.v1.NodeType
+	22, // 72: heracles.v1.Topology.nodes:type_name -> heracles.v1.Node
+	57, // 73: heracles.v1.Topology.links:type_name -> heracles.v1.Link
+	59, // 74: heracles.v1.Topology.signals:type_name -> heracles.v1.Signal
+	69, // 75: heracles.v1.Topology.layout:type_name -> heracles.v1.Topology.LayoutEntry
+	61, // 76: heracles.v1.Topology.buses:type_name -> heracles.v1.Bus
+	70, // 77: heracles.v1.Topology.bus_layout:type_name -> heracles.v1.Topology.BusLayoutEntry
+	20, // 78: heracles.v1.Topology.annotations:type_name -> heracles.v1.Annotation
+	10, // 79: heracles.v1.Topology.LayoutEntry.value:type_name -> heracles.v1.NodeLayout
+	9,  // 80: heracles.v1.Topology.BusLayoutEntry.value:type_name -> heracles.v1.BusLayout
+	81, // [81:81] is the sub-list for method output_type
+	81, // [81:81] is the sub-list for method input_type
+	81, // [81:81] is the sub-list for extension type_name
+	81, // [81:81] is the sub-list for extension extendee
+	0,  // [0:81] is the sub-list for field type_name
 }
 
 func init() { file_heracles_v1_topology_proto_init() }
@@ -6492,15 +6422,15 @@ func file_heracles_v1_topology_proto_init() {
 		(*Annotation_Image)(nil),
 		(*Annotation_BasicShape)(nil),
 	}
-	file_heracles_v1_topology_proto_msgTypes[26].OneofWrappers = []any{}
-	file_heracles_v1_topology_proto_msgTypes[33].OneofWrappers = []any{}
+	file_heracles_v1_topology_proto_msgTypes[25].OneofWrappers = []any{}
+	file_heracles_v1_topology_proto_msgTypes[32].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_heracles_v1_topology_proto_rawDesc), len(file_heracles_v1_topology_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   72,
+			NumMessages:   71,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -81,7 +81,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Client` | Wraps the SDK client and the stop grace period (whole seconds, rounded up from the duration given to `New`). Every method logs on the logger its context carries. |
-| `ContainerSpec` | One container to deploy: plain data, every field supplied by the caller. `Validate` checks names, image, user syntax, `hostPath:containerPath` binds and devices, seeded file paths, non-empty list entries, non-negative limits and published ports. |
+| `ContainerSpec` | One container to deploy: plain data, every field supplied by the caller. `Validate` checks names, image, user syntax, `hostPath:containerPath[:ro]` binds, `hostPath:containerPath` devices, copied file paths, non-empty list entries, non-negative limits and published ports. |
 | `ContainerFile` | A file copied into a created container before it starts, owned by the container's user. |
 | `BuildSpec` | One image build: either an on-disk context directory or an inline Dockerfile with extra files, never both, the build arguments passed to the daemon (`Args`, by `ARG` name), and an optional `Output` that receives each line of build output. |
 | `ShellSession` | An open TTY exec: reads give terminal output, writes go to stdin. |
@@ -111,7 +111,7 @@ flowchart TD
     F --> G["return the container id"]
 ```
 
-Nothing reaches the daemon for an invalid spec. A container that fails to seed or start is removed on a context that ignores cancellation, so its name is free for the next deploy; a failed removal is joined to the start error. Published ports bind only to `PublishAddress`.
+Nothing reaches the daemon for an invalid spec. A bind goes to the daemon as a mount: a host path that does not exist fails the create, and the start of a container already made, instead of becoming an empty folder. A container whose files cannot be copied, or that does not start, is removed on a context that ignores cancellation, so its name is free for the next deploy; a failed removal is joined to the start error. Published ports bind only to `PublishAddress`.
 
 ### Building an image
 

@@ -31,22 +31,20 @@ type OpcuaPKIConfig struct {
 	Validity time.Duration
 }
 
-// The scenario PKI's files, relative to the scenario's source directory: the
-// CA certificate and key, and one certificate and key per node in a folder of
-// their own, so no node's name can be a CA file's. Certificates
-// are DER, as OPC UA exchanges them; keys are PEM PKCS#8, named .pem, the
-// extension by which asyncua tells a PEM key.
+// The scenario PKI's files, relative to its directory: the CA certificate and key,
+// and one certificate and key per node in a folder of their own, so no node's name
+// can be a CA file's. Certificates are DER, as OPC UA exchanges them; keys are PEM
+// PKCS#8, named .pem, the extension by which asyncua tells a PEM key.
 const (
-	// OpcuaPKIDir is the PKI's directory under the scenario's src/.
-	OpcuaPKIDir     = "pki"
-	opcuaCACert     = "ca.der"
-	opcuaCAKey      = "ca.key.pem"
-	opcuaNodesDir   = "nodes"
-	opcuaCertExt    = ".der"
-	opcuaKeyExt     = ".key.pem"
-	opcuaPKIDirPerm = 0o755
-	// opcuaPKIFilePerm is world-readable: the runner opens the key as an
-	// unprivileged user, as it does an FMU; a lab key is no host secret.
+	opcuaCACert   = "ca.der"
+	opcuaCAKey    = "ca.key.pem"
+	opcuaNodesDir = "nodes"
+	opcuaCertExt  = ".der"
+	opcuaKeyExt   = ".key.pem"
+	// opcuaPKIDirPerm keeps every other user of the host out of the PKI.
+	opcuaPKIDirPerm = 0o700
+	// opcuaPKIFilePerm is world-readable: a node's key is mounted alone into its
+	// container, where the runner opens it as an unprivileged user.
 	opcuaPKIFilePerm = 0o644
 	// opcuaCAKeyPerm is the owner's alone: no node ever mounts the CA's key.
 	opcuaCAKeyPerm = 0o600
@@ -66,6 +64,9 @@ const (
 	opcuaTrustedPrefix = opcuaTrustMount + "/trusted-"
 )
 
+// opcuaTrustedDesc names a certificate of a binding's "trusted" list in errors.
+const opcuaTrustedDesc = "opcua trusted certificate"
+
 // opcuaSecured reports whether a binding is an OPC UA binding with a
 // security policy, the case that needs the node's certificate.
 func opcuaSecured(b schema.ProtocolBinding) bool {
@@ -77,29 +78,24 @@ type opcuaPKIFiles struct {
 	caCert, cert, key string
 }
 
-// EnsureOpcuaPKI issues whatever the scenario PKI behind its secured OPC UA
-// bindings misses, under srcDir/pki, and returns that directory: the CA once
-// per scenario, then a certificate per node with a secured binding, signed by
-// it, with the node's application URI and name in its subject alternative
-// name. A certificate whose key is missing, that is not valid at now, or whose
-// URI or issuer no longer matches is reissued. The
-// files live in the scenario's live source, so they stay stable across runs
-// and travel with an export; the orchestrator calls this under the source
-// lock, before the deploy mounts them (Layout.PKIDir).
-func EnsureOpcuaPKI(srcDir string, nodes []schema.Node, cfg OpcuaPKIConfig, now time.Time) (string, error) {
-	dir, err := resolveSrcPath(srcDir, OpcuaPKIDir, "opcua pki directory")
-	if err != nil {
-		return "", err
-	}
+// EnsureOpcuaPKI issues into dir whatever the scenario PKI behind the secured
+// OPC UA bindings of nodes misses: the CA once per scenario, then a certificate
+// per node with a secured binding, signed by it, with the node's application URI
+// and name in its subject alternative name. A certificate whose key is missing
+// or another's, that is not valid at now, or whose URI or issuer does not match is
+// reissued. dir is the scenario's own and outlives its deploys, so the certificates
+// stay the same from one to the next; the deploy mounts them from there
+// (Layout.PKIDir).
+func EnsureOpcuaPKI(dir string, nodes []schema.Node, cfg OpcuaPKIConfig, now time.Time) error {
 	for _, node := range nodes {
 		if !slices.ContainsFunc(node.Protocols, opcuaSecured) {
 			continue
 		}
 		if _, err := ensureNodePKI(dir, node.Name, cfg, now); err != nil {
-			return "", fmt.Errorf("node %q: %w", node.Name, err)
+			return fmt.Errorf("node %q: %w", node.Name, err)
 		}
 	}
-	return dir, nil
+	return nil
 }
 
 // ensureNodePKI returns the paths of the CA's certificate and of node's
@@ -108,6 +104,10 @@ func ensureNodePKI(dir, node string, cfg OpcuaPKIConfig, now time.Time) (opcuaPK
 	if err := os.MkdirAll(filepath.Join(dir, opcuaNodesDir), opcuaPKIDirPerm); err != nil {
 		return opcuaPKIFiles{}, fmt.Errorf("create opcua pki directory: %w", err)
 	}
+	// One that was already there, put back by hand, may be open to others
+	if err := os.Chmod(dir, opcuaPKIDirPerm); err != nil {
+		return opcuaPKIFiles{}, fmt.Errorf("close opcua pki directory: %w", err)
+	}
 	files := nodePKIFiles(dir, node)
 	ca, caKey, err := loadOrIssueCA(files.caCert, filepath.Join(dir, opcuaCAKey), cfg, now)
 	if err != nil {
@@ -115,8 +115,8 @@ func ensureNodePKI(dir, node string, cfg OpcuaPKIConfig, now time.Time) (opcuaPK
 	}
 	uri := scenario.OpcuaApplicationURI(node)
 	current, certErr := readCert(files.cert)
-	_, keyErr := readKey(files.key)
-	if certErr == nil && keyErr == nil && certFits(current, ca, uri, now) {
+	key, keyErr := readKey(files.key)
+	if certErr == nil && keyErr == nil && certFits(current, key, ca, uri, now) {
 		return files, nil
 	}
 	if err := issueNodeCert(files, node, uri, ca, caKey, cfg, now); err != nil {
@@ -135,11 +135,12 @@ func nodePKIFiles(dir, node string) opcuaPKIFiles {
 }
 
 // loadOrIssueCA loads the scenario CA, or issues and writes a new one when
-// either of its files is missing or the certificate is not a CA's valid at now.
+// either of its files is missing or the certificate is not a CA's valid at now for
+// that key.
 func loadOrIssueCA(certPath, keyPath string, cfg OpcuaPKIConfig, now time.Time) (*x509.Certificate, *rsa.PrivateKey, error) {
 	cert, certErr := readCert(certPath)
 	key, keyErr := readKey(keyPath)
-	if certErr == nil && keyErr == nil && cert.IsCA && validAt(cert, now) {
+	if certErr == nil && keyErr == nil && cert.IsCA && validAt(cert, now) && key.PublicKey.Equal(cert.PublicKey) {
 		return cert, key, nil
 	}
 	// Only a missing file is reissued; an unreadable one is an error to report.
@@ -224,10 +225,10 @@ func validAt(cert *x509.Certificate, now time.Time) bool {
 	return !now.Before(cert.NotBefore) && !now.After(cert.NotAfter)
 }
 
-// certFits reports whether a node certificate is valid at now, names uri and was
-// signed by ca, so it need not be reissued.
-func certFits(cert, ca *x509.Certificate, uri string, now time.Time) bool {
-	if !validAt(cert, now) || cert.CheckSignatureFrom(ca) != nil {
+// certFits reports whether a node certificate is key's, is valid at now, names uri
+// and was signed by ca, so it need not be reissued.
+func certFits(cert *x509.Certificate, key *rsa.PrivateKey, ca *x509.Certificate, uri string, now time.Time) bool {
+	if !key.PublicKey.Equal(cert.PublicKey) || !validAt(cert, now) || cert.CheckSignatureFrom(ca) != nil {
 		return false
 	}
 	return slices.ContainsFunc(cert.URIs, func(u *url.URL) bool { return u.String() == uri })
@@ -306,7 +307,7 @@ func opcuaPKIBinds(node schema.Node, layout Layout) ([]string, error) {
 			mounted = true
 		}
 		for j, rel := range scenario.OpcuaTrusted(b.Config) {
-			host, err := resolveSrcPath(layout.SrcDir, rel, "opcua trusted certificate")
+			host, err := resolveSrcPath(layout.SrcDir, rel, opcuaTrustedDesc)
 			if err != nil {
 				return nil, err
 			}

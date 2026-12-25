@@ -7,7 +7,7 @@ export const EMPTY_IMAGE: ImageSpec = {
   ref: '',
   dockerfile: '',
   ports: [],
-  mounts: [],
+  binds: [],
   actor: false,
   egress: 'none',
   allow: [],

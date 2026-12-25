@@ -138,7 +138,7 @@ export interface ScenarioEditorProps {
   };
   /** Downloads a node's log: all lines, or the last `tail`. */
   onDownloadLogs?: (node: string, tail: number | undefined) => void;
-  /** The files of src/files, offered for scripts, programs and seed files. */
+  /** The files of src/files, offered for scripts, programs and the files a container gets. */
   files?: readonly string[];
   /** The protocol library, offered by Add protocol with each address format. */
   protocolLibrary?: readonly ProtocolType[];

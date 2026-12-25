@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
 )
 
@@ -66,7 +67,9 @@ type ContainerSpec struct {
 	Init bool
 	// Env passes environment variables as "KEY=value" entries.
 	Env []string
-	// Binds mounts host paths as "hostPath:containerPath" entries.
+	// Binds mounts host paths as "hostPath:containerPath[:ro]" entries, read-write
+	// without ":ro". The daemon refuses to create, and to start again, a container
+	// whose host path does not exist.
 	Binds []string
 	// Files are copied into the container after create and before start,
 	// owned by the container's user.
@@ -144,11 +147,14 @@ func (s ContainerSpec) validateIdentity() error {
 	return nil
 }
 
-// validateMounts checks binds, seeded files and devices.
+// validateMounts checks binds, copied files and devices.
 func (s ContainerSpec) validateMounts() error {
 	for _, b := range s.Binds {
 		if err := s.checkPathPair("bind", b); err != nil {
 			return err
+		}
+		if m := bindMount(b); strings.Contains(m.Target, ":") {
+			return fmt.Errorf("container %q: bind %q must be \"hostPath:containerPath[:ro]\"", s.Name, b)
 		}
 	}
 	for _, f := range s.Files {
@@ -233,6 +239,14 @@ func isValidPort(port string) bool {
 	return err == nil && n > 0
 }
 
+// bindMount returns the mount of one "hostPath:containerPath[:ro]" bind. Docker's
+// own bind syntax would make an empty folder of a host path that does not exist.
+func bindMount(bind string) mount.Mount {
+	source, rest, _ := strings.Cut(bind, ":")
+	target, readOnly := strings.CutSuffix(rest, ":ro")
+	return mount.Mount{Type: mount.TypeBind, Source: source, Target: target, ReadOnly: readOnly}
+}
+
 // toCreateConfig maps a validated spec onto the SDK's container and host configs.
 func toCreateConfig(spec ContainerSpec) (*container.Config, *container.HostConfig) {
 	cfg := &container.Config{
@@ -250,7 +264,6 @@ func toCreateConfig(spec ContainerSpec) (*container.Config, *container.HostConfi
 	}
 
 	host := &container.HostConfig{
-		Binds:          spec.Binds,
 		CapAdd:         spec.CapAdd,
 		CapDrop:        spec.CapDrop,
 		GroupAdd:       spec.GroupAdd,
@@ -266,6 +279,9 @@ func toCreateConfig(spec ContainerSpec) (*container.Config, *container.HostConfi
 			Memory:     spec.MemoryBytes,
 			CpusetCpus: spec.CpusetCpus,
 		},
+	}
+	for _, b := range spec.Binds {
+		host.Mounts = append(host.Mounts, bindMount(b))
 	}
 	if spec.Init {
 		host.Init = &spec.Init

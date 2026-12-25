@@ -33,7 +33,7 @@ func tarOf(t *testing.T, name, content string) []byte {
 
 // TestObservedSessionRecordsIntoItsRun runs a session built by New into an
 // observer run, and checks the run holds what the session observed: the
-// seeded and compiled files, the container logs, the signal samples and the
+// copied and compiled files, the container logs, the signal samples and the
 // files copied out at teardown.
 func TestObservedSessionRecordsIntoItsRun(t *testing.T) {
 	dir := t.TempDir()
@@ -41,7 +41,7 @@ func TestObservedSessionRecordsIntoItsRun(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "src", "seed.txt"), []byte("seed"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sc.Nodes[0].SeedFiles = []schema.SeedFile{{Src: "seed.txt", Dst: "/data/seed.txt"}}
+	sc.Nodes[0].Binds = []schema.Bind{{Source: "seed.txt", Path: "/data/seed.txt", Mode: schema.BindCopy}}
 	run := openTestRun(t, dir)
 	s := recordedSession(sc, dir, &recordingDeployer{copied: tarOf(t, "seed.txt", "evidence")}, run)
 	s.cfg.SignalSampleInterval = 5 * time.Millisecond
@@ -77,7 +77,7 @@ func TestCollectFilesNotesWhatCannotBeCopied(t *testing.T) {
 	dir := t.TempDir()
 	s, mgr := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
 	s.run = openTestRun(t, dir)
-	s.cfg.Scenario.Nodes[0].SeedFiles = []schema.SeedFile{{Src: "seed.txt", Dst: "/data/seed.txt"}}
+	s.cfg.Scenario.Nodes[0].Binds = []schema.Bind{{Source: "seed.txt", Path: "/data/seed.txt", Mode: schema.BindCopy}}
 	evs, _ := follow(t, s)
 
 	s.collectFiles(t.Context(), mgr)
@@ -87,18 +87,19 @@ func TestCollectFilesNotesWhatCannotBeCopied(t *testing.T) {
 	}
 }
 
-// TestObservedPaths checks the paths copied out of a node: its seed files'
-// destinations and, for an actor, the workspace when one is configured.
+// TestObservedPaths checks the paths copied out of a node: its copied files,
+// not its mounts, and, for an actor, the workspace when one is configured.
 func TestObservedPaths(t *testing.T) {
-	seeded := schema.Node{SeedFiles: []schema.SeedFile{{Dst: "/a"}, {Dst: "/b"}}}
-	actor := schema.Node{Actor: true, SeedFiles: []schema.SeedFile{{Dst: "/a"}}}
+	files := []schema.Bind{{Path: "/a", Mode: schema.BindCopy}, {Path: "/ro", Mode: schema.BindReadOnly}, {Source: "/srv", Path: "/rw", Mode: schema.BindReadWrite}, {Path: "/b", Mode: schema.BindCopy}}
+	copying := schema.Node{Binds: files}
+	actor := schema.Node{Actor: true, Binds: files[:1]}
 	cases := []struct {
 		name      string
 		node      schema.Node
 		workspace string
 		want      []string
 	}{
-		{"seed files", seeded, "/workspace", []string{"/a", "/b"}},
+		{"copied files", copying, "/workspace", []string{"/a", "/b"}},
 		{"actor with a workspace", actor, "/workspace", []string{"/a", "/workspace"}},
 		{"actor without a workspace", actor, "", []string{"/a"}},
 		{"nothing to copy", schema.Node{}, "/workspace", nil},

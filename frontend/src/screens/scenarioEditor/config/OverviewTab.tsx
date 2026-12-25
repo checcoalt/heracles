@@ -18,7 +18,7 @@ const UNRESET = new Set(['runtime', 'interfaces']);
 
 /** The fields whose name on the wire does not read as a label. */
 const LABELS: Readonly<Record<string, string>> = {
-  binds: 'Mounts',
+  binds: 'Files and folders',
   cmd: 'Command',
   dns: 'DNS',
   env: 'Environment variables',

@@ -94,7 +94,7 @@ test('The Files panel names the nodes of a used file, and asks before deleting i
   let deletes = 0;
   const used = JSON.parse(JSON.stringify(TOPOLOGY)) as { nodes: { name: string }[] };
   used.nodes = used.nodes.map((n) =>
-    n.name === 'plc-1' ? { ...n, seedFiles: [{ src: 'files/historian.sql', dst: '/init.sql' }] } : n,
+    n.name === 'plc-1' ? { ...n, binds: ['files/historian.sql:/init.sql'] } : n,
   );
   await standInBackend(page, {
     'ManagementService/GetScenario': scenarioAt(used),
@@ -110,7 +110,7 @@ test('The Files panel names the nodes of a used file, and asks before deleting i
   await page.getByRole('treeitem', { name: /^historian\.sql, used by plc-1/ }).focus();
   await page.keyboard.press('Delete');
   const dialog = page.getByRole('dialog', { name: 'Delete historian.sql?' });
-  await expect(dialog.getByText('plc-1 reads it as its seed file.')).toBeVisible();
+  await expect(dialog.getByText('plc-1 reads it as its read-only file.')).toBeVisible();
   expect(deletes).toBe(0);
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByText('Deleted files/historian.sql')).toBeVisible();

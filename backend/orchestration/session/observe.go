@@ -93,7 +93,7 @@ func (s *Session) collectEvidence(ctx context.Context, mgr *deployment.Manager) 
 }
 
 // collectFiles copies, out of every node's container and into the run, the
-// final state of its seed files and, for an actor, its workspace. It runs
+// final state of its copied files and, for an actor, its workspace. It runs
 // in teardown while the containers still exist. A path that cannot be
 // copied is a warning and a note in run.json, never a teardown error.
 func (s *Session) collectFiles(ctx context.Context, mgr *deployment.Manager) {
@@ -124,11 +124,13 @@ func (s *Session) collectPath(ctx context.Context, node, id, p string) error {
 }
 
 // observedPaths is what the observer copies out of node's container: the
-// destination of each seed file and, for an actor, the workspace.
+// container path of each file copied into it and, for an actor, the workspace.
 func observedPaths(n schema.Node, workspace string) []string {
 	var paths []string
-	for _, seed := range n.SeedFiles {
-		paths = append(paths, seed.Dst)
+	for _, b := range n.Binds {
+		if b.Mode == schema.BindCopy {
+			paths = append(paths, b.Path)
+		}
 	}
 	if n.Actor && workspace != "" {
 		paths = append(paths, workspace)
@@ -157,7 +159,7 @@ func (s *Session) stopLogs() {
 	}
 }
 
-// runRecorder is what the deployment tells every seeded and compiled file
+// runRecorder is what the deployment tells every copied and compiled file
 // to: the run's seeds/ and specs/ records, or nothing for a session without
 // a run.
 func (s *Session) runRecorder() deployment.Recorder {
@@ -167,14 +169,14 @@ func (s *Session) runRecorder() deployment.Recorder {
 	return runFiles{s}
 }
 
-// runFiles records seeded and compiled files into the session's run.
+// runFiles records copied and compiled files into the session's run.
 type runFiles struct {
 	s *Session
 }
 
-// SeedFile records one seeded file; a failure is reported, never returned,
+// CopiedFile records one copied file; a failure is reported, never returned,
 // since it must not fail the deploy.
-func (r runFiles) SeedFile(ctx context.Context, node, containerPath string, content []byte) {
+func (r runFiles) CopiedFile(ctx context.Context, node, containerPath string, content []byte) {
 	if err := r.s.run.RecordSeed(ctx, node, containerPath, content); err != nil {
 		r.s.observerFailure(ctx, fmt.Sprintf("%s:%s seed not recorded: %v", node, containerPath, err))
 	}

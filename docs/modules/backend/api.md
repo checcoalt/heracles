@@ -71,10 +71,10 @@ Each handler depends on an interface (`orchestration.Control`, `orchestration.Ma
 `topology_convert.go` files map `schema` types to `heraclesv1` messages and back. A value of a closed
 set in the scenario model (a runtime, a firmware, a radio role) crosses as the string `scenario.yaml`
 writes, and [domain/scenario](domain/scenario.md) refuses an unknown one, so the conversion of a
-topology fails only on what the model cannot hold: a malformed published port or an annotation without
+topology fails only on what the model cannot hold: a malformed bind or published port or an annotation without
 a shape. A `PutTopology` without a `topology` is InvalidArgument; an empty one is saved.
 A node type that cannot be used is listed with a `load_error` and no node; `custom` marks the user's own.
-A node's empty repeated field (cmd, env, binds, published ports, seed files, protocols, interfaces,
+A node's empty repeated field (cmd, env, binds, published ports, protocols, interfaces,
 model providers) arrives as an unset list and an empty `url` as an unset url: the node has none. Whether that is its
 own choice or its type's default is in `configured`.
 

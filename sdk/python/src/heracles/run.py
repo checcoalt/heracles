@@ -294,10 +294,10 @@ class Run:
         )
 
     def seeds(self) -> dict[str, dict[str, bytes]]:
-        """Return what each node was seeded with when its container was created.
+        """Return the files copied into each node before it started (its ``:copy`` binds).
 
         Returns:
-            For each node, each seeded file's container path mapped to its bytes.
+            For each node, each copied file's container path mapped to its bytes.
 
         Raises:
             UnsupportedFormatError: When the run's layout version is not one this SDK reads.
@@ -314,7 +314,7 @@ class Run:
 
         A node's spec (``<node>.json``), its generated network, proxy or DNS
         script (``<node>.sh``, ``<node>.proxy.sh``, ``<node>.dns.sh``), its
-        resolver file and the read-only copies of its relative binds.
+        resolver file and the scenario files it mounts read-only.
 
         Returns:
             Each file's name mapped to its bytes.

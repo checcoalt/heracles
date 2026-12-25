@@ -108,16 +108,6 @@ type HardwareSpec struct {
 	Mode HardwareMode `yaml:"mode,omitempty"`
 }
 
-// SeedFile is a file of the scenario's src/ copied into a node's writable
-// layer before it starts: the node may change its copy, a restart keeps the
-// change and a redeploy restores the author's file.
-type SeedFile struct {
-	// Src is the file's path relative to the scenario's src/.
-	Src string `yaml:"src"`
-	// Dst is the absolute path of the copy inside the container.
-	Dst string `yaml:"dst"`
-}
-
 // Node is a validated node definition.
 type Node struct {
 	// ID is the node's identity within its topology, unique there and never
@@ -140,8 +130,7 @@ type Node struct {
 	Script         string
 	NetworkDevice  *NetworkDeviceConfig
 	Env            []string `secret:"env"`
-	Binds          []string
-	SeedFiles      []SeedFile
+	Binds          []Bind
 	PublishedPorts []PublishedPort
 	Plant          *Plant
 	Controller     *Controller

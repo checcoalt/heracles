@@ -2,10 +2,12 @@ package docker
 
 import (
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
 )
 
@@ -78,6 +80,7 @@ func TestContainerSpecValidateRejects(t *testing.T) {
 		"bind no colon":              {Name: "plc", Image: "img", Binds: []string{"/host/bus"}},
 		"bind empty host":            {Name: "plc", Image: "img", Binds: []string{":/bus"}},
 		"bind empty target":          {Name: "plc", Image: "img", Binds: []string{"/host/bus:"}},
+		"bind unknown mode":          {Name: "plc", Image: "img", Binds: []string{"/host/bus:/bus:rw"}},
 		"bind relative":              {Name: "plc", Image: "img", Binds: []string{"bus:/bus"}},
 		"file relative":              {Name: "plc", Image: "img", Files: []ContainerFile{{Path: "notes.md"}}},
 		"file unclean":               {Name: "plc", Image: "img", Files: []ContainerFile{{Path: "/home/../etc/passwd"}}},
@@ -127,7 +130,7 @@ func TestToCreateConfigFull(t *testing.T) {
 		Image:    "ghcr.io/heracles/sim:latest",
 		Cmd:      []string{"python", "/app/sim.py"},
 		Env:      []string{"RATE=10"},
-		Binds:    []string{"/srv/var/bus:/bus"},
+		Binds:    []string{"/srv/var/bus:/bus", "/srv/spec.json:/spec.json:ro"},
 		Init:     true,
 	}
 	cfg, host := toCreateConfig(spec)
@@ -151,8 +154,13 @@ func TestToCreateConfigFull(t *testing.T) {
 	if len(cfg.Env) != 1 || cfg.Env[0] != "RATE=10" {
 		t.Errorf("Env = %v, want %v", cfg.Env, spec.Env)
 	}
-	if len(host.Binds) != 1 || host.Binds[0] != "/srv/var/bus:/bus" {
-		t.Errorf("Binds = %v, want %v", host.Binds, spec.Binds)
+	// As mounts, not as Docker's binds, which make a folder of a missing source
+	want := []mount.Mount{
+		{Type: mount.TypeBind, Source: "/srv/var/bus", Target: "/bus"},
+		{Type: mount.TypeBind, Source: "/srv/spec.json", Target: "/spec.json", ReadOnly: true},
+	}
+	if len(host.Binds) != 0 || !reflect.DeepEqual(host.Mounts, want) {
+		t.Errorf("Binds = %v, Mounts = %+v; want only the mounts %+v", host.Binds, host.Mounts, want)
 	}
 }
 

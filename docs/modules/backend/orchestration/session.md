@@ -44,13 +44,13 @@ classDiagram
     class Config {
         +Scenario
         +Prepare(ctx) Prepared
+        +PKIDir
         +Deployer
         +Linker
         +Logger
     }
     class Prepared {
         +Scenario
-        +PKIDir
         +WifiMgr
         +HardwareMgr
         +Run
@@ -67,8 +67,8 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Session` | One scenario's lifecycle, its phase, and the node operations. |
-| `Config` | Everything `New` needs: the declared scenario, the step that prepares it, the domain ports, the logger and the timing settings. |
-| `Prepared` | What the preparation gives: the scenario with its nodes' signals, its PKI directory, the managers of its radios and of the hardware it borrows, and its observer run. |
+| `Config` | Everything `New` needs: the declared scenario, the step that prepares it, the domain ports, the directories it reads from, the logger and the timing settings. |
+| `Prepared` | What the preparation gives: the scenario with its nodes' signals, the managers of its radios and of the hardware it borrows, and its observer run. |
 | `Phase` | `starting`, `running`, `pausing`, `paused`, `stopping`, `stopped`, `failed`. `State` returns the phase and, when it is `failed`, why, the text of the error event; `Phase` and `Failure` return one of the two. `LeftBehind` returns what the teardown could not undo. |
 | `ErrDockerUnreachable`, `ErrDockerRefused`, `DockerError` | The sentinels of an operation that failed because the Docker daemon could not be reached at all, and of one the daemon refused in the resource's present state, and the one helper that puts them over such an error (`deployment.DaemonUnreachable`, `deployment.DaemonRefused`), once; nil and any other error pass unchanged. The orchestrator applies it to what its public methods return. |
 | `mediumEntry` | One medium in attach and teardown order, with the name used in events and errors and the manager that attaches it and tears it down. |
@@ -128,7 +128,7 @@ sequenceDiagram
 
 A run ends when the orchestrator cancels its context, when the signal bus stops or when the startup fails. Why it ended is decided once, as the end begins, by what ended it: a stop asked for while a failed scenario is being torn down, or as a failure of its own ends it, changes neither its failure nor its run's close reason, and a stop that cuts the startup short is a stop, not a failure. `Run` returns the cause its context was cancelled with, nil for a scenario that broke by itself. The run context is cancelled first, so a node operation in flight gives up the `ops` lock that the teardown waits for.
 
-The teardown is the same for a startup that failed, one that was stopped and a scenario that ran. It undoes what was brought up, tries every step and joins the errors; when the scenario had come up, the observed files (seed files and, for an `actor` node, its workspace) are first copied out within `[orchestration] evidence_timeout`. What it could not undo is `LeftBehind`. The session ends `stopped`, or `failed` when it broke or left something behind.
+The teardown is the same for a startup that failed, one that was stopped and a scenario that ran. It undoes what was brought up, tries every step and joins the errors; when the scenario had come up, the observed files (the files copied into the nodes and, for an `actor` node, its workspace) are first copied out within `[orchestration] evidence_timeout`. What it could not undo is `LeftBehind`. The session ends `stopped`, or `failed` when it broke or left something behind.
 
 ### Node operations
 

@@ -130,12 +130,12 @@ flowchart TD
 
 ### Check before deploy
 
-`CheckScenario` returns every problem that keeps a scenario from deploying, and `Deploy` refuses it with the same list, joined under `ErrNotDeployable`: both call `deployProblems`, one on the current sources, the other on the deploy's snapshot. What the rules need of the files is read first (`readNodeFiles`): the nodes' code (`nodesignals.ReadCode`), the headers of the vm nodes' image files, and whether their seed files and relative binds are there. The check reads them under the scenario's lock, with the secrets this host holds filled in as a deploy would, and applies the rules after the lock is released, since an OpenPLC Editor project is compiled then, unless the compiler remembers its result: a save never waits for a compile. The list holds, in order:
+`CheckScenario` returns every problem that keeps a scenario from deploying, and `Deploy` refuses it with the same list, joined under `ErrNotDeployable`: both call `deployProblems`, one on the current sources, the other on the deploy's snapshot. What the rules need of the files is read first (`readNodeFiles`): the nodes' code (`nodesignals.ReadCode`), the headers of the vm nodes' image files, and whether the other files they name are there. The check reads them under the scenario's lock, with the secrets this host holds filled in as a deploy would, and applies the rules after the lock is released, since an OpenPLC Editor project is compiled then, unless the compiler remembers its result: a save never waits for a compile. The list holds, in order:
 
 1. the nodes' code's problems, from `nodesignals.Resolve`, which also fills in the signals the next rules check;
 2. the descriptor's, from `scenario.DeployProblems`;
-3. the nodes' files': the vm nodes' images (below), and the seed files and relative binds that are missing (`deployment.FileProblems`);
-4. what a node cannot have on this host, from `deployment.HostProblems`: a bind mount outside the allowlist, an actor while the model proxy is off, a hardware-in-the-loop device missing, a vm whose guest cannot get its network;
+3. the nodes' files': the vm nodes' images (below), and the scenario files of their binds, the GOOSE models and the trusted OPC UA certificates that are missing (`deployment.FileProblems`);
+4. what a node cannot have on this host, from `deployment.HostProblems`: a bind of a host folder outside the allowlist, an actor while the model proxy is off, a hardware-in-the-loop device missing, a vm whose guest cannot get its network;
 5. the hardware's: a port or a real radio the host's inventory lacks or two nodes claim (`hardware.BuildPlan`), and a port, a real radio, a device or the simulated radios another scenario holds;
 6. the published host ports already taken (below).
 
@@ -219,7 +219,7 @@ flowchart LR
 ```
 
 - **Config keys:** it reads, at construction and per deploy, [`[orchestration]`](../../config-reference.md#orchestration) (`evidence_timeout`, `source_lock_warn_after`), [`[deployment]`](../../config-reference.md#deployment), [`[hardware]`](../../config-reference.md#hardware), [`[wireless]`](../../config-reference.md#wireless) (`radio_rename_timeout`, `radio_rename_poll_interval`), [`[signal]`](../../config-reference.md#signal), [`[can]`](../../config-reference.md#can), [`[observer]`](../../config-reference.md#observer), [`[observer.model_proxy]`](../../config-reference.md#observermodel_proxy) (`enabled`, `listen`), and from [`[paths]`](../../config-reference.md#paths) the scenario, node-type and VM directories. `api.address` reaches the hardware manager. The configuration is fixed at boot; `PutConfig` changes only the saved copy.
-- **Host resources:** `var/deploy.log` and `var/failure.json` under each scenario directory, the observer runs under `observed/`, `config.toml` on `PutConfig`, only the keys that differ from the defaults, and, through the injected ports, Docker, the host's network namespaces, radios, CAN interfaces and hardware ports. `CheckScenario` and `Deploy` probe each published host port through the injected `PortProbe`, which binds it and closes it at once.
+- **Host resources:** `var/deploy.log` and `var/failure.json` under each scenario directory, the OPC UA certificates a deploy issues in its `.heracles/pki/`, which leaves the sources and their revision as they are, the observer runs under `observed/`, `config.toml` on `PutConfig`, only the keys that differ from the defaults, and, through the injected ports, Docker, the host's network namespaces, radios, CAN interfaces and hardware ports. `CheckScenario` and `Deploy` probe each published host port through the injected `PortProbe`, which binds it and closes it at once.
 
 ## Invariants and errors
 

@@ -553,7 +553,7 @@ func TestDeployFollowsNodeLogs(t *testing.T) {
 	}
 }
 
-// TestDestroyCollectsNodeFiles checks the run keeps a seed file both as the
+// TestDestroyCollectsNodeFiles checks the run keeps a copied file both as the
 // container got it at deploy (seeds/) and as the node left it at teardown
 // (files/), and records as a note an actor workspace the container does not
 // have.
@@ -563,7 +563,7 @@ func TestDestroyCollectsNodeFiles(t *testing.T) {
 nodes:
   - name: plc
     image: img
-    seed_files: [{src: notes.md, dst: /srv/notes.md}]
+    binds: ["notes.md:/srv/notes.md:copy"]
   - name: agent
     image: img
     actor: true
@@ -592,7 +592,7 @@ nodes:
 	}
 	got, err := os.ReadFile(filepath.Join(runDir, "files", "plc", "srv", "notes.md"))
 	if err != nil || string(got) != "changed by the node" {
-		t.Fatalf("copied seed file = %q, %v", got, err)
+		t.Fatalf("collected file = %q, %v", got, err)
 	}
 	data, err := os.ReadFile(filepath.Join(runDir, "run.json"))
 	if err != nil {
@@ -604,8 +604,8 @@ nodes:
 }
 
 // TestDeployRecordsSpecs checks the run keeps what the deploy compiled for
-// a node under specs/, by its name in var/specs/: here the read-only copy of
-// a relative bind.
+// a node under specs/, by its name in var/specs/: here a scenario file it
+// mounts read-only.
 func TestDeployRecordsSpecs(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
@@ -630,7 +630,7 @@ nodes:
 	runDir := filepath.Join(root, "demo", observer.DirName, id)
 	spec, err := os.ReadFile(filepath.Join(runDir, "specs", "plc%2Ffiles%2Fconf.txt"))
 	if err != nil || string(spec) != "authored" {
-		t.Fatalf("recorded spec = %q, %v; want the materialized bind", spec, err)
+		t.Fatalf("recorded spec = %q, %v; want the staged file", spec, err)
 	}
 }
 
@@ -642,7 +642,7 @@ func TestSeedOverBudgetIsNoted(t *testing.T) {
 nodes:
   - name: plc
     image: img
-    seed_files: [{src: notes.md, dst: /srv/notes.md}]
+    binds: ["notes.md:/srv/notes.md:copy"]
 `)
 	if err := os.WriteFile(filepath.Join(root, "demo", "src", "notes.md"), []byte("larger than the budget"), 0o600); err != nil {
 		t.Fatal(err)
