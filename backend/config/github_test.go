@@ -2,7 +2,6 @@ package config
 
 import (
 	"errors"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -133,25 +132,19 @@ func TestIsLoopbackListenAddress(t *testing.T) {
 	}
 }
 
-// TestGitHubDisabledSectionIsNotValidated checks a configuration without a
-// [github] section, or with a disabled one holding zero values, loads: a
-// home bootstrapped before the integration existed must keep starting.
-func TestGitHubDisabledSectionIsNotValidated(t *testing.T) {
-	cfg, err := Parse([]byte(validBase))
-	if err != nil {
-		t.Fatalf("Parse without [github]: %v", err)
+// TestDisabledGitHubNeedsNoClientID checks a disabled integration goes without
+// the client ID alone: every other value is held to its rule.
+func TestDisabledGitHubNeedsNoClientID(t *testing.T) {
+	if _, err := parse([]byte(validBase + "[github]\nenabled = false\nclient_id = \"\"\n")); err != nil {
+		t.Fatalf("Parse with a disabled integration: %v", err)
 	}
-	if cfg.GitHub.Enabled || len(cfg.API.AllowedOrigins) != 0 {
-		t.Fatalf("defaults = %+v / %v, want disabled and no origins", cfg.GitHub, cfg.API.AllowedOrigins)
-	}
-	if _, err := Parse([]byte(validBase + "[github]\nenabled = false\nmax_sessions = 0\n")); err != nil {
-		t.Fatalf("Parse with a disabled zero-valued [github]: %v", err)
-	}
+	requireRefused(t, validBase+"[github]\nenabled = false\nmax_sessions = -5\n", "github.max_sessions")
+	requireRefused(t, validBase+"[github]\nenabled = false\nclient_id = \"a b\"\n", "github.client_id")
 }
 
 // TestParseGitHub checks an enabled section decodes into its typed values.
 func TestParseGitHub(t *testing.T) {
-	cfg, err := Parse([]byte(validBase + validGitHub))
+	cfg, err := parse([]byte(validBase + validGitHub))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -172,7 +165,7 @@ func TestParseGitHub(t *testing.T) {
 // TestParseGitHubWithoutAppSlug checks the App slug is optional: without it
 // the section still loads and offers no installation page.
 func TestParseGitHubWithoutAppSlug(t *testing.T) {
-	cfg, err := Parse([]byte(validBase + strings.Replace(validGitHub, "app_slug = \"heracles-example\"\n", "", 1)))
+	cfg, err := parse([]byte(validBase + strings.Replace(validGitHub, "heracles-example", "", 1)))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -185,7 +178,7 @@ func TestParseGitHubWithoutAppSlug(t *testing.T) {
 // key it refuses.
 func TestParseInvalidGitHub(t *testing.T) {
 	cases := map[string]struct{ from, to, key string }{
-		"client id missing":    {`client_id = "Iv23liExampleClient1"`, ``, "github.client_id"},
+		"client id missing":    {`client_id = "Iv23liExampleClient1"`, `client_id = ""`, "github.client_id"},
 		"client id spaces":     {`client_id = "Iv23liExampleClient1"`, `client_id = "Iv23 li"`, "github.client_id"},
 		"client id slash":      {`client_id = "Iv23liExampleClient1"`, `client_id = "Iv23li/../x"`, "github.client_id"},
 		"client id too long":   {`client_id = "Iv23liExampleClient1"`, `client_id = "` + strings.Repeat("a", 129) + `"`, "github.client_id"},
@@ -196,27 +189,27 @@ func TestParseInvalidGitHub(t *testing.T) {
 		"max response bytes":   {`max_response_bytes = 65536`, `max_response_bytes = 0`, "github.max_response_bytes"},
 		"retry limit":          {`retry_limit = 3`, `retry_limit = 0`, "github.retry_limit"},
 		"retry backoff":        {`retry_backoff = "2s"`, `retry_backoff = "-1s"`, "github.retry_backoff"},
-		"refresh margin":       {`refresh_margin = "5m"`, ``, "github.refresh_margin"},
-		"idle timeout":         {`session_idle_timeout = "2h"`, ``, "github.session_idle_timeout"},
+		"refresh margin":       {`refresh_margin = "5m"`, `refresh_margin = "0s"`, "github.refresh_margin"},
+		"idle timeout":         {`session_idle_timeout = "2h"`, `session_idle_timeout = "0s"`, "github.session_idle_timeout"},
 		"max lifetime":         {`session_max_lifetime = "12h"`, `session_max_lifetime = "0s"`, "github.session_max_lifetime"},
 		"idle above lifetime":  {`session_idle_timeout = "2h"`, `session_idle_timeout = "13h"`, "github.session_idle_timeout"},
 		"max sessions":         {`max_sessions = 32`, `max_sessions = 0`, "github.max_sessions"},
 		"session poll sub-ms":  {`session_poll_interval = "5s"`, `session_poll_interval = "100us"`, "github.session_poll_interval"},
-		"attempt poll missing": {`attempt_poll_interval = "2s"`, ``, "github.attempt_poll_interval"},
-		"fetch bytes missing":  {`fetch_max_bytes = 268435456`, ``, "github.fetch_max_bytes"},
+		"attempt poll missing": {`attempt_poll_interval = "2s"`, `attempt_poll_interval = "0s"`, "github.attempt_poll_interval"},
+		"fetch bytes missing":  {`fetch_max_bytes = 268435456`, `fetch_max_bytes = 0`, "github.fetch_max_bytes"},
 		"fetch objects":        {`fetch_max_objects = 200000`, `fetch_max_objects = 0`, "github.fetch_max_objects"},
 		"object bytes":         {`object_max_bytes = 67108864`, `object_max_bytes = -1`, "github.object_max_bytes"},
-		"push bytes":           {`push_max_bytes = 268435456`, ``, "github.push_max_bytes"},
+		"push bytes":           {`push_max_bytes = 268435456`, `push_max_bytes = 0`, "github.push_max_bytes"},
 		"listing bytes":        {`listing_max_bytes = 8388608`, `listing_max_bytes = 0`, "github.listing_max_bytes"},
 		"remote timeout":       {`remote_operation_timeout = "300s"`, `remote_operation_timeout = "0s"`, "github.remote_operation_timeout"},
-		"stale after":          {`remote_stale_after = "15m"`, ``, "github.remote_stale_after"},
+		"stale after":          {`remote_stale_after = "15m"`, `remote_stale_after = "0s"`, "github.remote_stale_after"},
 		"message bytes":        {`remote_message_max_bytes = 512`, `remote_message_max_bytes = 0`, "github.remote_message_max_bytes"},
 		"pr response":          {`pull_request_response_max_bytes = 4194304`, `pull_request_response_max_bytes = -1`, "github.pull_request_response_max_bytes"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			section := strings.Replace(validGitHub, c.from+"\n", c.to+"\n", 1)
-			_, err := Parse([]byte(validBase + section))
+			_, err := parse([]byte(validBase + section))
 			if err == nil || !strings.Contains(err.Error(), c.key) {
 				t.Fatalf("Parse error = %v, want one naming %s", err, c.key)
 			}
@@ -224,18 +217,18 @@ func TestParseInvalidGitHub(t *testing.T) {
 	}
 }
 
-// TestAllowedOriginsAreValidatedEvenWhenDisabled checks a malformed origin
-// refuses the configuration with or without the integration.
-func TestAllowedOriginsAreValidatedEvenWhenDisabled(t *testing.T) {
+// TestAllowedOriginsAreValidated checks a malformed origin refuses the
+// configuration.
+func TestAllowedOriginsAreValidated(t *testing.T) {
 	for _, entry := range []string{`"*"`, `"null"`, `"http://localhost:5173/"`, `"localhost:5173"`} {
 		data := strings.Replace(validBase, "shutdown_timeout = \"10s\"\n", "shutdown_timeout = \"10s\"\nallowed_origins = [\"http://127.0.0.1:8080\", "+entry+"]\n", 1)
-		_, err := Parse([]byte(data))
+		_, err := parse([]byte(data))
 		if err == nil || !strings.Contains(err.Error(), "api.allowed_origins[1]") {
 			t.Fatalf("Parse with %s = %v, want an error naming api.allowed_origins[1]", entry, err)
 		}
 	}
 	data := strings.Replace(validBase, "shutdown_timeout = \"10s\"\n", "shutdown_timeout = \"10s\"\nallowed_origins = [\"http://127.0.0.1:8080\", \"http://localhost:5173\"]\n", 1)
-	cfg, err := Parse([]byte(data))
+	cfg, err := parse([]byte(data))
 	if err != nil {
 		t.Fatalf("Parse with valid origins: %v", err)
 	}
@@ -258,10 +251,8 @@ func TestGitHubExposureProblems(t *testing.T) {
 	if problems := GitHubExposureProblems(&AppConfig{API: secureAPI()}); len(problems) != 0 {
 		t.Fatalf("compliant API reported %v", problems)
 	}
-	sameOriginCORS := secureAPI()
-	sameOriginCORS.CORSOrigin = "HTTP://LOCALHOST:5173"
-	if problems := GitHubExposureProblems(&AppConfig{API: sameOriginCORS}); len(problems) != 0 {
-		t.Fatalf("CORS limited to an allowed origin reported %v", problems)
+	if problems := GitHubExposureProblems(&AppConfig{API: API{Address: "[::1]:8080"}}); len(problems) != 0 {
+		t.Fatalf("a loopback address without other origins reported %v", problems)
 	}
 	cases := map[string]struct {
 		edit func(*API)
@@ -270,12 +261,9 @@ func TestGitHubExposureProblems(t *testing.T) {
 		"wildcard bind":     {func(a *API) { a.Address = "0.0.0.0:8080" }, "api.address"},
 		"lan bind":          {func(a *API) { a.Address = "192.168.1.10:8080" }, "api.address"},
 		"name bind":         {func(a *API) { a.Address = "localhost:8080" }, "api.address"},
-		"no origins":        {func(a *API) { a.AllowedOrigins = nil }, "api.allowed_origins is empty"},
-		"lan origin":        {func(a *API) { a.AllowedOrigins = []string{"http://192.168.1.10:8080"} }, "not on a loopback host"},
-		"malformed origin":  {func(a *API) { a.AllowedOrigins = []string{"http://localhost/"} }, "not an exact origin"},
-		"foreign cors":      {func(a *API) { a.CORSOrigin = "https://evil.example" }, "not one of api.allowed_origins"},
-		"malformed cors":    {func(a *API) { a.CORSOrigin = "null" }, "not one of api.allowed_origins"},
-		"subdomain lookout": {func(a *API) { a.AllowedOrigins = []string{"http://localhost.evil.example:5173"} }, "not on a loopback host"},
+		"lan origin":        {func(a *API) { a.AllowedOrigins = []string{"http://192.168.1.10:8080"} }, "not an origin on a loopback host"},
+		"malformed origin":  {func(a *API) { a.AllowedOrigins = []string{"http://localhost/"} }, "not an origin on a loopback host"},
+		"subdomain lookout": {func(a *API) { a.AllowedOrigins = []string{"http://localhost.evil.example:5173"} }, "not an origin on a loopback host"},
 	}
 	for name, c := range cases {
 		api := secureAPI()
@@ -297,23 +285,5 @@ func TestAllowedOriginSet(t *testing.T) {
 	}
 	if strings.Join(hosts, ",") != "localhost:5173,127.0.0.1,[::1]:8080" {
 		t.Fatalf("hosts = %v", hosts)
-	}
-}
-
-// TestRetiredKeysAreIgnored checks a home that still sets keys no longer
-// read loads.
-func TestRetiredKeysAreIgnored(t *testing.T) {
-	text, err := os.ReadFile("../../config.toml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const key = "remote_message_max_bytes = 512\n"
-	older := strings.Replace(string(text), key, key+"pull_request_page_size = 100\npull_request_max_pages = 10\n", 1)
-	older = strings.Replace(older, "[vcs]\n", "[vcs]\nrecovery_dir = \"var/recovery\"\n", 1)
-	if strings.Count(older, "\n") != strings.Count(string(text), "\n")+3 {
-		t.Fatal("the retired keys were not added to the repository config.toml")
-	}
-	if _, err := Parse([]byte(older)); err != nil {
-		t.Fatalf("Parse() = %v", err)
 	}
 }

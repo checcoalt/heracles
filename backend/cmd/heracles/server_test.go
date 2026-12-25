@@ -29,21 +29,18 @@ import (
 )
 
 // TestServerHandlerGuardsRealRoutesWithThePolicy builds the server's handler
-// the way run does, with the policy of a ready GitHub configuration, and
-// checks the policy guards the real routes -- a Connect RPC, the GitHub
-// service, the shell WebSocket -- while same-origin and local clients reach
-// them.
+// the way run does and checks the policy guards the real routes -- a Connect
+// RPC, the GitHub service, the shell WebSocket, the site -- with GitHub on and
+// off, while same-origin and local clients reach them.
 func TestServerHandlerGuardsRealRoutesWithThePolicy(t *testing.T) {
-	cfg := githubConfig()
-	gh, err := newGitHubIntegration(cfg, slog.New(slog.DiscardHandler))
-	githubAuth, policy := gh.auth, gh.policy
-	if err != nil || policy == nil {
-		t.Fatalf("newGitHubIntegration(ready) = %v, %v", policy, err)
-	}
-	t.Cleanup(func() { _ = githubAuth.Shutdown(context.Background()) })
-	handler := testServerHandler(t, cfg, githubAuth, policy)
-
 	const host = "127.0.0.1:8080"
+	ready := githubConfig()
+	gh := newGitHubIntegration(ready, slog.New(slog.DiscardHandler))
+	t.Cleanup(func() { _ = gh.auth.Shutdown(context.Background()) })
+	handlers := map[string]http.Handler{
+		"github on":  testServerHandler(t, ready, gh.auth),
+		"github off": testServerHandler(t, serveConfig(), disabledGitHub(t)),
+	}
 	cases := []struct {
 		name, method, path, host, origin string
 		want                             int
@@ -51,21 +48,28 @@ func TestServerHandlerGuardsRealRoutesWithThePolicy(t *testing.T) {
 		{"hostile origin on control", http.MethodPost, "/heracles.v1.ControlService/List", host, "https://evil.example", http.StatusForbidden},
 		{"hostile origin on github", http.MethodPost, "/heracles.v1.GitHubService/GetSession", host, "https://evil.example", http.StatusForbidden},
 		{"rebinding host", http.MethodPost, "/heracles.v1.ControlService/List", "evil.example:8080", "", http.StatusForbidden},
+		{"rebinding host on the site", http.MethodGet, "/", "evil.example:8080", "", http.StatusForbidden},
+		{"hostile preflight", http.MethodOptions, "/heracles.v1.ControlService/List", host, "https://evil.example", http.StatusForbidden},
 		{"hostile origin on the shell", http.MethodGet, "/ws/scenarios/demo/nodes/plc1/shell", host, "https://evil.example", http.StatusForbidden},
 		{"same origin on control", http.MethodPost, "/heracles.v1.ControlService/List", host, "http://" + host, http.StatusOK},
 		{"local client on control", http.MethodPost, "/heracles.v1.ControlService/List", host, "", http.StatusOK},
 	}
-	for _, c := range cases {
-		req := httptest.NewRequestWithContext(context.Background(), c.method, c.path, strings.NewReader("{}"))
-		req.Host = c.host
-		req.Header.Set("Content-Type", "application/json")
-		if c.origin != "" {
-			req.Header.Set("Origin", c.origin)
-		}
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-		if rec.Code != c.want {
-			t.Fatalf("%s: status %d, want %d (%s)", c.name, rec.Code, c.want, rec.Body.String())
+	for github, handler := range handlers {
+		for _, c := range cases {
+			t.Run(github+"/"+c.name, func(t *testing.T) {
+				ctx := context.WithValue(t.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8080})
+				req := httptest.NewRequestWithContext(ctx, c.method, c.path, strings.NewReader("{}"))
+				req.Host = c.host
+				req.Header.Set("Content-Type", "application/json")
+				if c.origin != "" {
+					req.Header.Set("Origin", c.origin)
+				}
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+				if rec.Code != c.want {
+					t.Fatalf("status %d, want %d (%s)", rec.Code, c.want, rec.Body.String())
+				}
+			})
 		}
 	}
 }
@@ -84,7 +88,6 @@ func TestServeEndsGitHubBeforeDraining(t *testing.T) {
 
 	cfg := githubConfig()
 	cfg.API.Address = addr
-	cfg.API.AllowedOrigins = []string{"http://" + addr}
 	cfg.API.ReadHeaderTimeout = time.Second
 	cfg.API.ShutdownTimeout = 5 * time.Second
 	logger := slog.New(slog.DiscardHandler)
@@ -99,8 +102,7 @@ func TestServeEndsGitHubBeforeDraining(t *testing.T) {
 		return domaingithub.DeviceAuthorization{}, ctx.Err()
 	})
 	githubAuth := githubauth.New(settings, provider, githubauth.SystemClock{}, logger)
-	origins, hosts := cfg.API.AllowedOriginSet()
-	handler := testServerHandler(t, cfg, githubAuth, api.NewOriginPolicy(origins, hosts, logger))
+	handler := testServerHandler(t, cfg, githubAuth)
 
 	ctx, stop := context.WithCancel(logging.IntoContext(context.Background(), logger))
 	defer stop()
@@ -109,7 +111,9 @@ func TestServeEndsGitHubBeforeDraining(t *testing.T) {
 		t.Fatal(err)
 	}
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, cfg, bound, newStreamScope(), githubAuth) }()
+	go func() {
+		served <- serve(ctx, cfg, bound, (&services{github: gitHubIntegration{auth: githubAuth}, stopGrace: time.Second}).Close)
+	}()
 
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -241,8 +245,8 @@ func startScoped(t *testing.T, streams *streamScope, unaryEntered, release chan 
 		t.Fatal(err)
 	}
 	served = make(chan error, 1)
-	go func() { served <- serve(ctx, cfg, bound, streams, disabledGitHub(t)) }()
-	return "http://" + bound.address(), stop, served
+	go func() { served <- serve(ctx, cfg, bound, streams.End) }()
+	return bound.url(), stop, served
 }
 
 // waitServed returns serve's result, failing when it takes longer than
@@ -368,15 +372,15 @@ func TestServeStartsAndShutsDown(t *testing.T) {
 			if c.modelProxy != nil {
 				cfg.Paths.FrontendDistDir = t.TempDir()
 			}
-			githubAuth := disabledGitHub(t)
 			var logs bytes.Buffer
 			ctx, cancel := context.WithCancel(logging.IntoContext(t.Context(), slog.New(slog.NewTextHandler(&logs, nil))))
 			cancel()
-			bound, err := listen(t.Context(), cfg, testServerHandler(t, cfg, githubAuth, nil), c.modelProxy)
+			bound, err := listen(t.Context(), cfg, testServerHandler(t, cfg, disabledGitHub(t)), c.modelProxy)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := serve(ctx, cfg, bound, newStreamScope(), githubAuth); err != nil {
+			defer bound.Close()
+			if err := serve(ctx, cfg, bound, func() {}); err != nil {
 				t.Fatalf("serve() = %v, want nil after graceful shutdown", err)
 			}
 			for _, want := range c.want {
@@ -427,44 +431,73 @@ func TestServeReportsAListenError(t *testing.T) {
 	}
 }
 
-// TestWithCORSDisabledWhenOriginEmpty checks an empty configured origin is a
-// no-op passthrough: no CORS header is set.
-func TestWithCORSDisabledWhenOriginEmpty(t *testing.T) {
-	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	rec := httptest.NewRecorder()
-	withCORS("", inner).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil))
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
-		t.Fatalf("Access-Control-Allow-Origin = %q, want empty", got)
+// TestStopLeavesTheModelProxyToTheScenarios checks a model call in flight does
+// not hold the stop of the API, that the proxy goes on answering after it, for
+// the actors still running, and that Close ends the call.
+func TestStopLeavesTheModelProxyToTheScenarios(t *testing.T) {
+	cfg := serveConfig()
+	cfg.API.ShutdownTimeout = 5 * time.Second
+	cfg.Observer.ModelProxy.Listen = "127.0.0.1:0"
+	calling, ended := make(chan struct{}), make(chan struct{})
+	proxy := http.NewServeMux()
+	proxy.HandleFunc("/quick", func(http.ResponseWriter, *http.Request) {})
+	proxy.HandleFunc("/slow", func(_ http.ResponseWriter, r *http.Request) {
+		close(calling)
+		<-r.Context().Done()
+		close(ended)
+	})
+	ctx, stop := context.WithCancel(logging.IntoContext(t.Context(), slog.New(slog.DiscardHandler)))
+	defer stop()
+	bound, err := listen(ctx, cfg, http.NotFoundHandler(), proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- serve(ctx, cfg, bound, func() {}) }()
+	base := "http://" + bound.listeners[1].Addr().String()
+	get := func(path string) error {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, base+path, http.NoBody)
+		if err != nil {
+			return err
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return err
+		}
+		return resp.Body.Close()
+	}
+	go func() { _ = get("/slow") }()
+	<-calling
+
+	stop()
+	if err := waitServed(t, served, 2*time.Second); err != nil {
+		t.Fatalf("serve = %v, want a clean stop beside a model call", err)
+	}
+	if err := get("/quick"); err != nil {
+		t.Fatalf("model call after the API stopped = %v, want it answered", err)
+	}
+	bound.Close()
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the model call outlived Close")
 	}
 }
 
-// TestWithCORSSetsHeadersAndAnswersPreflight checks a configured origin is
-// echoed back on every response and that OPTIONS preflights are answered
-// directly, without reaching the wrapped handler.
-func TestWithCORSSetsHeadersAndAnswersPreflight(t *testing.T) {
-	called := false
-	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		called = true
-		w.WriteHeader(http.StatusOK)
-	})
-	handler := withCORS("http://localhost:5173", inner)
-
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "/", nil))
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:5173" {
-		t.Fatalf("Access-Control-Allow-Origin = %q, want the configured origin", got)
-	}
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("preflight status = %d, want %d", rec.Code, http.StatusNoContent)
-	}
-	if called {
-		t.Fatal("preflight should not reach the wrapped handler")
-	}
-
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil))
-	if !called {
-		t.Fatal("a POST request should reach the wrapped handler")
+// TestListeningURL checks the address given to a browser: the bound one, and the
+// loopback one of a server bound to every interface.
+func TestListeningURL(t *testing.T) {
+	for address, want := range map[string]string{"127.0.0.1:0": "http://127.0.0.1:", "0.0.0.0:0": "http://127.0.0.1:", ":0": "http://127.0.0.1:"} {
+		cfg := serveConfig()
+		cfg.API.Address = address
+		bound, err := listen(t.Context(), cfg, http.NotFoundHandler(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := bound.url(); !strings.HasPrefix(got, want) || strings.HasSuffix(got, ":0") {
+			t.Errorf("url of %s = %s, want %s<bound port>", address, got, want)
+		}
+		bound.Close()
 	}
 }
 
@@ -517,7 +550,7 @@ func TestAPIServerServesGRPCClients(t *testing.T) {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.DiscardHandler)
-	orch := orchestration.New(cfg, filepath.Join(t.TempDir(), "config.toml"), orchestration.Adapters{}, coord, logger)
+	orch := orchestration.New(cfg, &config.File{}, orchestration.Adapters{}, coord, logger)
 	mux := http.NewServeMux()
 	mux.Handle(heraclesv1connect.NewControlServiceHandler(api.NewControlHandler(orch, 4096, logger)))
 	srv := newAPIServer(cfg, mux)

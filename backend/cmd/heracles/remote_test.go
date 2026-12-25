@@ -149,7 +149,7 @@ func (l *syncLog) String() string {
 // TestRemoteFlowThroughTheServedHandler drives the whole remote flow --
 // device flow, import from GitHub, branch, commit, push, fetch, update from the
 // base branch -- through the exact handler chain the
-// binary serves (exposure policy, session cookie, CSRF), in-process: GitHub
+// binary serves (origin policy, session cookie, CSRF), in-process: GitHub
 // is a gitstoretest server reached through the real Git adapter and the
 // composition root's opener, and a fake repository reader. It is an API
 // integration test, not an end-to-end test of the binary.
@@ -170,7 +170,7 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	addr := web.Listener.Addr().String()
 	origin := "http://" + addr
 	cfg := githubConfig()
-	cfg.API.Address, cfg.API.AllowedOrigins = addr, []string{origin}
+	cfg.API.Address = addr
 	cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir = t.TempDir(), t.TempDir(), t.TempDir()
 	cfg.VCS = config.VCS{ImportMaxBytes: 1 << 30, ImportMaxObjects: 100_000, SubtreeMaxFiles: 500, SubtreeMaxFileBytes: 1 << 20, SubtreeMaxBytes: 1 << 24, SubtreeMaxPathBytes: 1024, BranchNameMaxBytes: 200,
 		DiffMaxBytes: 1 << 20, DiffMaxFileBytes: 1 << 20, DiffTimeout: time.Second, AuthorName: "Tester", AuthorEmail: "tester@example.org", OperationTimeout: 30 * time.Second, PreparationTTL: time.Hour, CommitMessageMaxBytes: 4096, HistoryPageSize: 10}
@@ -183,11 +183,10 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	clock := githubauthtest.NewClock(time.Now())
 	githubAuth := githubauth.New(githubauth.SettingsFrom(cfg), provider, clock, logger)
 	t.Cleanup(func() { _ = githubAuth.Shutdown(context.Background()) })
-	origins, hosts := cfg.API.AllowedOriginSet()
 	opener := gitOpener{http: github.NewGitHTTPClient(github.GitClientOptions{
 		Transport: toTestServer{base: srv.Client().Transport, host: strings.TrimPrefix(srv.BaseURL(), "http://")},
 	})}
-	web.Config.Handler = buildServerHandler(t, cfg, githubAuth, api.NewOriginPolicy(origins, hosts, logger), opener, testRepos{srv: srv})
+	web.Config.Handler = buildServerHandler(t, cfg, githubAuth, opener, testRepos{srv: srv})
 	web.Start()
 	t.Cleanup(web.Close)
 

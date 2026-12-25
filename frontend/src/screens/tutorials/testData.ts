@@ -51,7 +51,6 @@ export const TEST_TEMPLATE: TutorialTemplate = {
   id: 'loop',
   name: 'Closing the Loop',
   description: 'A PLC holds the tank at a setpoint.',
-  icon: 'GlassWater',
   nodes: 2,
   requirements: [],
 };

@@ -110,13 +110,13 @@ type Control interface {
 	DeleteObservedRuns(ctx context.Context, refs []ObservedRunRef, olderThan time.Time) ([]ObservedRunRef, int64, error)
 	// GetConfig returns the backend's saved configuration and the one the
 	// running process uses.
-	GetConfig(ctx context.Context) (ConfigView, error)
+	GetConfig() ConfigView
 	// PutConfig sets the scalar fields in updates and the list fields in
 	// lists (both keyed by dotted path, such as "logging.level"), removes the
 	// map and table entries named by removals, validates the result and saves
-	// it to config.toml. The running process keeps its boot configuration;
-	// the returned one applies at the next restart.
-	PutConfig(ctx context.Context, updates map[string]string, lists map[string][]string, removals []string) error
+	// it to config.toml; it returns what GetConfig then does. The running
+	// process keeps its boot configuration until the next restart.
+	PutConfig(ctx context.Context, updates map[string]string, lists map[string][]string, removals []string) (ConfigView, error)
 }
 
 // Progress is the event stream of a build, a deploy or a destroy, and how

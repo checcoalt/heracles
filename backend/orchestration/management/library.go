@@ -121,8 +121,8 @@ type Management interface {
 	CreateScenario(ctx context.Context, scenarioID, name, description, icon, template string) error
 	DuplicateScenario(ctx context.Context, sourceID, scenarioID, name string) error
 	Template(ctx context.Context, templateID string) (*schema.Scenario, error)
-	Tutorials() []tutorial.Section
-	TutorialChapterImages(slug string) ([]tutorial.Image, error)
+	Tutorials() []TutorialSection
+	TutorialChapter(slug string) (TutorialChapter, error)
 	GetScenario(ctx context.Context, scenarioID string) (*schema.Scenario, string, error)
 	PutTopology(ctx context.Context, scenarioID, expectedRevision string, topology schema.Topology) (string, error)
 	Delete(ctx context.Context, scenarioID, expectedRevision string) error
@@ -175,10 +175,7 @@ var _ Management = (*Library)(nil)
 // catalog whose templates a scenario can be created from, the probe of the
 // disks uploads are staged on and the probe of the host's KVM. It removes the
 // uploads an earlier run left, so one Library at a time serves a home.
-func NewLibrary(cfg *config.AppConfig, logger *slog.Logger, coord *sources.Coordinator, guard RemovalGuard, compiler OpenPLCCompiler, tutorials *tutorial.Catalog, disk DiskProbe, kvm KVMProbe) (*Library, error) {
-	if cfg == nil || logger == nil || coord == nil || guard == nil || compiler == nil || tutorials == nil || disk == nil || kvm == nil {
-		return nil, errors.New("management: NewLibrary needs every collaborator")
-	}
+func NewLibrary(cfg *config.AppConfig, logger *slog.Logger, coord *sources.Coordinator, guard RemovalGuard, compiler OpenPLCCompiler, tutorials *tutorial.Catalog, disk DiskProbe, kvm KVMProbe) *Library {
 	removeLeftoverUploads(logger, cfg.Management.UploadDir, cfg.Paths.VMDir)
 	return &Library{
 		cfg:       cfg,
@@ -190,7 +187,7 @@ func NewLibrary(cfg *config.AppConfig, logger *slog.Logger, coord *sources.Coord
 		kvm:       kvm,
 		uploads:   &uploads{sessions: map[string]*uploadSession{}, limits: cfg.Management},
 		tutorials: tutorials,
-	}, nil
+	}
 }
 
 // repo returns the process's single scenario repository.

@@ -41,10 +41,10 @@ class TutorialServiceStub:
                 request_serializer=heracles_dot_v1_dot_tutorial__pb2.ListTutorialsRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_tutorial__pb2.ListTutorialsResponse.FromString,
                 _registered_method=True)
-        self.GetChapterImages = channel.unary_unary(
-                '/heracles.v1.TutorialService/GetChapterImages',
-                request_serializer=heracles_dot_v1_dot_tutorial__pb2.GetChapterImagesRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_tutorial__pb2.GetChapterImagesResponse.FromString,
+        self.GetChapter = channel.unary_unary(
+                '/heracles.v1.TutorialService/GetChapter',
+                request_serializer=heracles_dot_v1_dot_tutorial__pb2.GetChapterRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_tutorial__pb2.GetChapterResponse.FromString,
                 _registered_method=True)
         self.GetTemplate = channel.unary_unary(
                 '/heracles.v1.TutorialService/GetTemplate',
@@ -59,21 +59,15 @@ class TutorialServiceServicer:
 
     def ListTutorials(self, request, context):
         """ListTutorials returns every section with its chapters, in reading
-        order, each with its Markdown.
+        order, without their text.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def GetChapterImages(self, request, context):
-        """GetChapterImages returns the images one chapter's Markdown cites, all
-        in one answer. The server chooses the files: the plain .svg file names
-        the Markdown cites that sit next to the chapter, read when the call is
-        made. A cited image that is missing or over the size bound is left out,
-        so a client must cope with a reference that has no image. The content
-        is the file as it is on disk, not sanitized: show it through an image
-        element (a blob or data URL), never inline it as markup. An unknown
-        slug is NOT_FOUND.
+    def GetChapter(self, request, context):
+        """GetChapter returns one chapter's Markdown and the images it cites. An
+        unknown slug is NOT_FOUND.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -81,8 +75,7 @@ class TutorialServiceServicer:
 
     def GetTemplate(self, request, context):
         """GetTemplate returns one scenario template, for a chapter to preview what
-        trying it creates; its name, description and icon are the defaults a
-        client proposes. An id no chapter embeds is NOT_FOUND.
+        trying it creates; its name is the one a client proposes. An id no chapter embeds is NOT_FOUND.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -96,10 +89,10 @@ def add_TutorialServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_tutorial__pb2.ListTutorialsRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_tutorial__pb2.ListTutorialsResponse.SerializeToString,
             ),
-            'GetChapterImages': grpc.unary_unary_rpc_method_handler(
-                    servicer.GetChapterImages,
-                    request_deserializer=heracles_dot_v1_dot_tutorial__pb2.GetChapterImagesRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_tutorial__pb2.GetChapterImagesResponse.SerializeToString,
+            'GetChapter': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetChapter,
+                    request_deserializer=heracles_dot_v1_dot_tutorial__pb2.GetChapterRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_tutorial__pb2.GetChapterResponse.SerializeToString,
             ),
             'GetTemplate': grpc.unary_unary_rpc_method_handler(
                     servicer.GetTemplate,
@@ -146,7 +139,7 @@ class TutorialService:
             _registered_method=True)
 
     @staticmethod
-    def GetChapterImages(request,
+    def GetChapter(request,
             target,
             options=(),
             channel_credentials=None,
@@ -159,9 +152,9 @@ class TutorialService:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/heracles.v1.TutorialService/GetChapterImages',
-            heracles_dot_v1_dot_tutorial__pb2.GetChapterImagesRequest.SerializeToString,
-            heracles_dot_v1_dot_tutorial__pb2.GetChapterImagesResponse.FromString,
+            '/heracles.v1.TutorialService/GetChapter',
+            heracles_dot_v1_dot_tutorial__pb2.GetChapterRequest.SerializeToString,
+            heracles_dot_v1_dot_tutorial__pb2.GetChapterResponse.FromString,
             options,
             channel_credentials,
             insecure,

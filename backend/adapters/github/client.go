@@ -201,13 +201,7 @@ type Client struct {
 // New builds a Client. The production transport is a clone of Go's default
 // one with TLS 1.2 as the floor and the proxy decided by
 // opts.UseEnvironmentProxy; the client follows no redirect.
-func New(opts Options) (*Client, error) {
-	if opts.ClientID == "" {
-		return nil, errors.New("github: a client ID is required")
-	}
-	if opts.RequestTimeout <= 0 || min(opts.MaxResponseBytes, opts.ListingMaxBytes, opts.PullRequestMaxBytes, opts.MessageMaxBytes) <= 0 {
-		return nil, errors.New("github: request timeout and response limits must be positive")
-	}
+func New(opts Options) *Client {
 	transport := opts.Transport
 	if transport == nil {
 		transport = newTransport(opts.UseEnvironmentProxy)
@@ -229,7 +223,7 @@ func New(opts Options) (*Client, error) {
 		pullRequestMaxBytes: opts.PullRequestMaxBytes,
 		messageMaxBytes:     opts.MessageMaxBytes,
 		now:                 now,
-	}, nil
+	}
 }
 
 // newTransport returns the production transport: Go's default transport

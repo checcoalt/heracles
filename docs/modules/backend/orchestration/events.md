@@ -27,7 +27,6 @@ classDiagram
         EventInfo
         EventWarning
         EventError
-        +String() string
     }
     class EventBus {
         -bufferSize int

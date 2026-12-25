@@ -18,7 +18,7 @@ export interface SettingDef {
 
 /** A framework image Heracles builds, with the ARGs its Dockerfile declares. */
 export interface ImageBuildArgs {
-  /** The table name under deployment.build_args: frr, openplc, runner, qemu. */
+  /** The table name under deployment.images: frr, openplc, runner, qemu. */
   image: string;
   /** The declared ARGs; `defaultValue` is undefined for one the Dockerfile gives no default. */
   args: readonly { name: string; defaultValue: string | undefined }[];
@@ -28,10 +28,10 @@ export interface ImageBuildArgs {
 
 /**
  * What GetConfig returns: every key in dotted form. Map entries and table entries are
- * keys too: hardware.ports.uplink-a, deployment.build_args.frr.FRR_VERSION (an override).
+ * keys too: hardware.ports.uplink-a, deployment.images.frr.build_args.FRR_VERSION (an override).
  */
 export interface ConfigSnapshot {
-  /** config.toml as last saved; applies at the next restart. */
+  /** config.toml as last saved, over the defaults; applies at the next restart. */
   saved: Readonly<Record<string, ConfigValue>>;
   /** What the running backend uses, fixed at boot. */
   running: Readonly<Record<string, ConfigValue>>;

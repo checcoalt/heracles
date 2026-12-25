@@ -8,7 +8,8 @@ test('Settings shows the saved value, marks it as differing from the running one
   await standInBackend(page, {});
   await page.route('**/heracles.v1.ControlService/PutConfig', async (route) => {
     sent = route.request().postDataJSON();
-    await route.fulfill({ json: {} });
+    const values = { 'deployment.stop_timeout': '20s' };
+    await route.fulfill({ json: { config: { saved: { values }, running: { values: {} } } } });
   });
   await page.goto('/settings/deployment');
   const field = page.getByRole('textbox', { name: 'Stop timeout' });
@@ -17,4 +18,5 @@ test('Settings shows the saved value, marks it as differing from the running one
   await field.blur();
   await page.getByRole('button', { name: /^Save/ }).click();
   await expect.poll(() => sent).toEqual({ updates: { 'deployment.stop_timeout': '20s' } });
+  await expect(field).toHaveValue('20s');
 });

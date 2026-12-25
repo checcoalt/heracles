@@ -278,7 +278,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'CANopen on a CAN Bus',
     description:
       'The PLC reads and drives the tank through a remote I/O module over CANopen, on a simulated CAN bus.',
-    icon: 'CircuitBoard',
     nodes: 3,
     requirements: ['can'],
   },
@@ -286,7 +285,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     id: 'closing-the-loop',
     name: 'Closing the Loop',
     description: 'A PLC holds the tank at a setpoint with a PID controller, wired to it through signals.',
-    icon: 'GlassWater',
     nodes: 2,
     requirements: [],
   },
@@ -295,7 +293,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'Coupled Processes',
     description:
       'Two tanks in cascade, one draining into the other through a metered pipe, held by a cascade controller.',
-    icon: 'Layers',
     nodes: 3,
     requirements: [],
   },
@@ -304,7 +301,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'Dynamic Routing with OSPF',
     description:
       'Three routers in a triangle learn their routes from each other with OSPF, and reroute when a link fails.',
-    icon: 'Waypoints',
     nodes: 5,
     requirements: [],
   },
@@ -313,7 +309,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'EtherNet/IP',
     description:
       'The PLC serves the tank as EtherNet/IP tags, read by an HMI client, with a writable setpoint tag.',
-    icon: 'Cpu',
     nodes: 4,
     requirements: [],
   },
@@ -322,7 +317,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'Firewall, NAT and Rate Limiting',
     description:
       'A firewall with port forwarding, hairpin NAT, a default-deny allowlist that logs what it drops, and a rate limit.',
-    icon: 'Shield',
     nodes: 5,
     requirements: [],
   },
@@ -330,7 +324,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     id: 'first-process',
     name: 'Your First Process',
     description: 'A water tank draining through an open outlet, simulated by a plant node.',
-    icon: 'GlassWater',
     nodes: 1,
     requirements: [],
   },
@@ -339,7 +332,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'Co-simulating an FMU',
     description:
       'The Getting Started tank as an FMI 2.0 co-simulation FMU, held at its setpoint by the same PLC.',
-    icon: 'Box',
     nodes: 2,
     requirements: [],
   },
@@ -348,7 +340,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'Gateway Redundancy with VRRP',
     description:
       'Two routers share virtual gateway addresses with VRRP, so the hosts keep their gateway when one router fails.',
-    icon: 'Router',
     nodes: 6,
     requirements: [],
   },
@@ -357,7 +348,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'IEC 61850 GOOSE',
     description:
       'A protection relay publishes a trip by GOOSE to a breaker, and an IED with a real IEC 61850 model reports it to SCADA over MMS.',
-    icon: 'Zap',
     nodes: 7,
     requirements: [],
   },
@@ -366,7 +356,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'L2 Switching',
     description:
       'Two switches joined by an uplink, an isolated switch and an empty one: plain Linux bridging.',
-    icon: 'Network',
     nodes: 9,
     requirements: [],
   },
@@ -375,7 +364,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'Modbus TCP in Depth',
     description:
       'A PLC serving registers, coils and discrete inputs over Modbus TCP, and taking its setpoint from an operator.',
-    icon: 'Network',
     nodes: 4,
     requirements: [],
   },
@@ -383,7 +371,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     id: 'modelling-a-plant',
     name: 'Modelling a Plant',
     description: 'A heated tank with two state variables, draining and cooling towards the room.',
-    icon: 'Thermometer',
     nodes: 1,
     requirements: [],
   },
@@ -391,7 +378,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     id: 'monitoring-stack',
     name: 'A Monitoring Stack',
     description: 'Telegraf polls the PLC over Modbus TCP into InfluxDB, and Grafana charts the tank.',
-    icon: 'ChartLine',
     nodes: 7,
     requirements: [],
   },
@@ -400,7 +386,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'Names and the Outside World',
     description:
       'A scenario DNS, a proxy to one real service, and an internet gateway, against nodes with no egress of their own.',
-    icon: 'Globe',
     nodes: 6,
     requirements: [],
   },
@@ -408,7 +393,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     id: 'on-the-network',
     name: 'On the Network',
     description: 'The PLC serves the tank over Modbus TCP to an operator HMI on the plant network.',
-    icon: 'Network',
     nodes: 4,
     requirements: [],
   },
@@ -417,7 +401,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'OPC UA',
     description:
       'The PLC publishes the tank as OPC UA nodes, read by an HMI client, with a writable setpoint.',
-    icon: 'Share2',
     nodes: 4,
     requirements: [],
   },
@@ -425,7 +408,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     id: 'openplc-plc',
     name: 'A Real PLC with OpenPLC',
     description: 'The tank held at its setpoint by a Structured Text program on the OpenPLC Runtime.',
-    icon: 'CircuitBoard',
     nodes: 2,
     requirements: ['openplc'],
   },
@@ -434,7 +416,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'Routing',
     description:
       'A router-on-a-stick between two VLANs, and a second router beyond it reached by static routes.',
-    icon: 'Route',
     nodes: 6,
     requirements: [],
   },
@@ -443,7 +424,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'SCADA and HMI',
     description:
       'A FUXA SCADA/HMI polls the PLC over Modbus TCP and shows the tank on an operator screen you draw.',
-    icon: 'MonitorSmartphone',
     nodes: 4,
     requirements: [],
   },
@@ -451,7 +431,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     id: 'site-to-site-vpn',
     name: 'Site-to-Site VPN',
     description: 'Two gateways joining two remote LANs over a WireGuard tunnel.',
-    icon: 'Lock',
     nodes: 4,
     requirements: [],
   },
@@ -459,7 +438,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     id: 'spanning-tree',
     name: 'Spanning Tree',
     description: 'Two switches joined by two links, with spanning tree blocking the loop.',
-    icon: 'Repeat',
     nodes: 4,
     requirements: [],
   },
@@ -467,7 +445,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     id: 'the-block-library',
     name: 'The Block Library',
     description: 'A batch sequence that fills, holds and drains a tank, built from IEC 61131-3 blocks.',
-    icon: 'Workflow',
     nodes: 2,
     requirements: [],
   },
@@ -475,7 +452,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     id: 'vlans-and-mirroring',
     name: 'VLANs and Port Mirroring',
     description: 'Hosts on 802.1Q VLANs of one switch, with a port mirrored to a Wireshark node.',
-    icon: 'Split',
     nodes: 5,
     requirements: [],
   },
@@ -484,7 +460,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'Wi-Fi Access Control',
     description:
       "A hidden network that admits only the tablet's MAC address, and an intruder that knows the passphrase.",
-    icon: 'ShieldCheck',
     nodes: 3,
     requirements: ['wireless'],
   },
@@ -492,7 +467,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     id: 'wifi-basics',
     name: 'Wi-Fi Association',
     description: 'A field tablet joins a WPA2 access point on a simulated 802.11 radio.',
-    icon: 'Wifi',
     nodes: 2,
     requirements: ['wireless'],
   },
@@ -501,7 +475,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'Bridging Wi-Fi to the Wire',
     description:
       'The HMI polls the PLC over Modbus TCP from a wireless tablet, bridged onto the plant switch.',
-    icon: 'Router',
     nodes: 4,
     requirements: ['wireless'],
   },
@@ -510,7 +483,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'Enterprise Wi-Fi',
     description:
       'WPA2-Enterprise with a RADIUS server, two users with their own credentials, and a contractor the server does not know.',
-    icon: 'KeyRound',
     nodes: 5,
     requirements: ['wireless'],
   },
@@ -518,7 +490,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     id: 'wifi-mesh',
     name: 'Mesh Networking',
     description: 'Three remote stations join an 802.11s mesh secured by SAE, with no access point.',
-    icon: 'Share2',
     nodes: 3,
     requirements: ['wireless'],
   },
@@ -527,7 +498,6 @@ export const SAMPLE_TEMPLATES: Readonly<Record<string, TutorialTemplate>> = {
     name: 'Monitor Mode',
     description:
       'A Wireshark node with a radio in monitor mode captures the 802.11 frames of a tablet and its access point.',
-    icon: 'Radar',
     nodes: 3,
     requirements: ['wireless'],
   },

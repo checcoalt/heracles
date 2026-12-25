@@ -159,7 +159,7 @@ Some rules need more than the descriptor, and run where it is known. `orchestrat
 
 ## Invariants and errors
 
-- A `schema.Scenario` returned by `Scenario` or `Parse` satisfies every save-time rule; no other layer validates it again, and `DeployProblems` only adds the deploy-time rules. Two of its nodes may still conflict: only a scenario without problems is deployed.
+- A `schema.Scenario` returned by `Scenario` satisfies every save-time rule; no other layer validates it again, and `DeployProblems` only adds the deploy-time rules. Two of its nodes may still conflict: only a scenario without problems is deployed.
 - Encoding is the inverse of validation: a validated scenario written by `SetTopology` and `Marshal` decodes to the same value.
 - An arrow anchor in a loaded scenario names one of its nodes and a known side.
 - A scenario id is 1 to 48 lowercase letters, digits and hyphens, starting with a letter or a digit (`ValidID`). It is the name of the scenario's directory; `scenario.yaml` does not hold it.

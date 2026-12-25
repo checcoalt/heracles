@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 
@@ -143,7 +144,7 @@ func TestControlGetConfigReflectsHarnessConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetConfig: %v", err)
 	}
-	values := resp.Msg.GetConfig().GetValues()
+	values := resp.Msg.GetConfig().GetSaved().GetValues()
 	if want := strings.TrimPrefix(srv.BaseURL, "http://"); values["api.address"] != want {
 		t.Errorf("api.address = %q, want %q", values["api.address"], want)
 	}
@@ -153,19 +154,25 @@ func TestControlGetConfigReflectsHarnessConfig(t *testing.T) {
 }
 
 // TestControlPutConfigUpdatesAndPersists checks PutConfig saves a scalar
-// edit, which a later GetConfig reports as saved while the running configuration keeps its boot value.
+// edit and answers what a later GetConfig does: saved, while the running
+// configuration keeps its boot value.
 func TestControlPutConfigUpdatesAndPersists(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
 
-	if _, err := srv.Control.PutConfig(ctx, connect.NewRequest(&heraclesv1.PutConfigRequest{Updates: map[string]string{"logging.level": "debug"}})); err != nil {
+	put, err := srv.Control.PutConfig(ctx, connect.NewRequest(&heraclesv1.PutConfigRequest{Updates: map[string]string{"logging.level": "debug"}}))
+	if err != nil {
 		t.Fatalf("PutConfig: %v", err)
 	}
 	got, err := srv.Control.GetConfig(ctx, connect.NewRequest(&heraclesv1.GetConfigRequest{}))
 	if err != nil {
 		t.Fatalf("GetConfig: %v", err)
 	}
-	saved, running := got.Msg.GetConfig().GetValues()["logging.level"], got.Msg.GetRunning().GetValues()["logging.level"]
+	view := got.Msg.GetConfig()
+	if !proto.Equal(put.Msg.GetConfig(), view) {
+		t.Errorf("PutConfig answered %v, GetConfig then %v", put.Msg.GetConfig(), view)
+	}
+	saved, running := view.GetSaved().GetValues()["logging.level"], view.GetRunning().GetValues()["logging.level"]
 	if saved != "debug" || running == "debug" {
 		t.Errorf("GetConfig after PutConfig: saved %q, running %q; want debug saved and the boot value running", saved, running)
 	}

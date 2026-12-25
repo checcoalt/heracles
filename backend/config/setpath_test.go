@@ -14,7 +14,7 @@ import (
 // field it edits.
 func baseSetPathConfig(t *testing.T) *AppConfig {
 	t.Helper()
-	cfg, err := Parse([]byte(validBase))
+	cfg, err := parse([]byte(validBase))
 	if err != nil {
 		t.Fatalf("Parse(validBase): %v", err)
 	}
@@ -84,7 +84,7 @@ func TestSetListPath(t *testing.T) {
 	}
 }
 
-// TestSetListPathInvalid checks SetListPath refuses a non-list field, a blank or malformed item and an unknown path.
+// TestSetListPathInvalid checks SetListPath refuses a non-list field and an unknown path.
 func TestSetListPathInvalid(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -92,7 +92,6 @@ func TestSetListPathInvalid(t *testing.T) {
 		items []string
 	}{
 		{"scalar field", "logging.level", []string{"debug"}},
-		{"empty entry", "hardware.idle_cmd", []string{"iw", " "}},
 		{"unknown field", "logging.nope", []string{"x"}},
 		{"map field", "hardware.ports", []string{"x"}},
 	}
@@ -119,7 +118,6 @@ func TestSetPathInvalid(t *testing.T) {
 		{"invalid int", "vcs.history_page_size", "not-a-number"},
 		{"invalid duration", "deployment.stop_timeout", "not-a-duration"},
 		{"map field is not editable", "hardware.ports", "x=y"},
-		{"blank map key", "hardware.ports.", "x"},
 		{"invalid duration in a section", "host_usage.sample_window", "soon"},
 		{"empty path", "", "x"},
 		{"list field takes a list", "hardware.idle_cmd", "iw"},
@@ -141,7 +139,6 @@ func TestSetPathEditsTheExposureKeys(t *testing.T) {
 	cfg := baseSetPathConfig(t)
 	scalars := map[string]string{
 		"api.address":                       "0.0.0.0:9090",
-		"api.cors_origin":                   "http://lab.example",
 		"deployment.default_pids_limit":     "2048",
 		"deployment.dns_blackhole":          "192.0.2.1",
 		"deployment.published_port_address": "127.0.0.2",
@@ -262,17 +259,17 @@ func TestRemovePathInvalid(t *testing.T) {
 // removed by its dotted path, image table then ARG name.
 func TestSetPathBuildArg(t *testing.T) {
 	next := *baseSetPathConfig(t)
-	if err := SetPath(&next, "deployment.build_args.frr.FRR_VERSION", "frr-10.7.2"); err != nil {
+	if err := SetPath(&next, "deployment.images.frr.build_args.FRR_VERSION", "frr-10.7.2"); err != nil {
 		t.Fatalf("SetPath: %v", err)
 	}
-	if got := next.Deployment.BuildArgs.FRR["FRR_VERSION"]; got != "frr-10.7.2" {
-		t.Fatalf("build_args.frr[FRR_VERSION] = %q, want frr-10.7.2", got)
+	if got := next.Deployment.Images.FRR.BuildArgs["FRR_VERSION"]; got != "frr-10.7.2" {
+		t.Fatalf("images.frr.build_args[FRR_VERSION] = %q, want frr-10.7.2", got)
 	}
-	if err := RemovePath(&next, "deployment.build_args.frr.FRR_VERSION"); err != nil {
+	if err := RemovePath(&next, "deployment.images.frr.build_args.FRR_VERSION"); err != nil {
 		t.Fatalf("RemovePath: %v", err)
 	}
-	if _, ok := next.Deployment.BuildArgs.FRR["FRR_VERSION"]; ok {
-		t.Fatal("build_args.frr[FRR_VERSION] still set after RemovePath")
+	if _, ok := next.Deployment.Images.FRR.BuildArgs["FRR_VERSION"]; ok {
+		t.Fatal("images.frr.build_args[FRR_VERSION] still set after RemovePath")
 	}
 }
 
@@ -280,19 +277,18 @@ func TestSetPathBuildArg(t *testing.T) {
 // configuration, with entries in its maps, is flattened, and that setting each
 // one on an empty configuration gives the same configuration back.
 func TestFlattenIsWhatSetPathTakesBack(t *testing.T) {
-	cfg, err := Load("../../config.toml")
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := canonicalConfig(t)
 	cfg.Hardware.Ports = map[string]string{"uplink.a": "enp3s0"}
 	cfg.Hardware.Devices = map[string]string{"mcu-a": "/dev/ttyACM0"}
 	args := map[string]string{"VERSION": "1"}
-	cfg.Deployment.BuildArgs = BuildArgs{FRR: args, OpenPLC: args, Runner: args, QEMU: args}
+	for _, image := range cfg.Deployment.Images.All() {
+		image.BuildArgs = args
+	}
 
 	values, lists := Flatten(cfg)
 	for path, want := range map[string]string{
 		"deployment.stop_timeout": cfg.Deployment.StopTimeout.String(), "logging.color": strconv.FormatBool(cfg.Logging.Color),
-		"hardware.ports.uplink.a": "enp3s0", "deployment.build_args.frr.VERSION": "1", "observer.model_proxy.listen": cfg.Observer.ModelProxy.Listen,
+		"hardware.ports.uplink.a": "enp3s0", "deployment.images.frr.build_args.VERSION": "1", "observer.model_proxy.listen": cfg.Observer.ModelProxy.Listen,
 	} {
 		if got, ok := values[path]; !ok || got != want {
 			t.Errorf("values[%q] = %q, %v; want %q", path, got, ok, want)
@@ -311,9 +307,5 @@ func TestFlattenIsWhatSetPathTakesBack(t *testing.T) {
 	}
 	if !reflect.DeepEqual(&back, cfg) {
 		t.Errorf("configuration rebuilt from its keys = %+v, want %+v", back, *cfg)
-	}
-	// An address left unset reads as empty, not as netip's "invalid IP"
-	if values, _ := Flatten(&AppConfig{}); values["deployment.dns_blackhole"] != "" {
-		t.Errorf("unset address = %q, want empty", values["deployment.dns_blackhole"])
 	}
 }

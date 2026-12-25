@@ -7,11 +7,7 @@ import {
 } from '../screens/settings/types';
 import { controlClient } from './client';
 import { call, toApiError } from './errors';
-import type {
-  AppConfig,
-  FrameworkImageBuildArgs,
-  GetConfigResponse,
-} from './generated/heracles/v1/control_pb';
+import type { AppConfig, ConfigView, FrameworkImageBuildArgs } from './generated/heracles/v1/control_pb';
 
 /** One AppConfig as the page reads it: scalars and lists under one set of dotted keys. */
 function keysOf(config: AppConfig | undefined): Record<string, ConfigValue> {
@@ -28,9 +24,13 @@ function imageFromWire(i: FrameworkImageBuildArgs): ImageBuildArgs {
   };
 }
 
-/** GetConfig as the page reads it: the saved file, the running copy and the images built. */
-export function snapshotFromWire(r: GetConfigResponse): ConfigSnapshot {
-  return { saved: keysOf(r.config), running: keysOf(r.running), images: r.buildArgs.map(imageFromWire) };
+/** The configuration as the page reads it: the saved keys, the running ones and the images built. */
+export function snapshotFromWire(view: ConfigView | undefined): ConfigSnapshot {
+  return {
+    saved: keysOf(view?.saved),
+    running: keysOf(view?.running),
+    images: view?.buildArgs.map(imageFromWire) ?? [],
+  };
 }
 
 /** The setting a refusal names, when the backend's sentence quotes its dotted key. */
@@ -38,33 +38,30 @@ export function refusedKey(message: string): string | undefined {
   return /\b[a-z_]+(?:\.[\w-]+)+/.exec(message)?.[0];
 }
 
-/** Reads the configuration. */
-async function load(): Promise<ConfigSnapshot> {
-  return call(async () => snapshotFromWire(await controlClient.getConfig({})));
-}
-
 /** The calls of the Settings page, as its props name them. */
 export const settingsApi = {
-  load,
+  /** Reads the configuration. */
+  load: (): Promise<ConfigSnapshot> =>
+    call(async () => snapshotFromWire((await controlClient.getConfig({})).config)),
   /**
-   * Saves an edit and reads the configuration again.
+   * Saves an edit and returns the configuration it leaves.
    * @throws ConfigRejectedError when the backend refuses a value, ApiError otherwise.
    */
   save: async (update: ConfigUpdate): Promise<ConfigSnapshot> => {
     try {
-      await controlClient.putConfig({
+      const { config } = await controlClient.putConfig({
         updates: update.updates,
         listUpdates: Object.fromEntries(
           Object.entries(update.listUpdates).map(([k, items]) => [k, { items }]),
         ),
         removals: update.removals,
       });
+      return snapshotFromWire(config);
     } catch (e) {
       const failure = toApiError(e);
       if (failure.failure === 'invalid')
         throw new ConfigRejectedError(failure.message, refusedKey(failure.message));
       throw failure;
     }
-    return load();
   },
 };

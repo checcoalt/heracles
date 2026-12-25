@@ -1,13 +1,15 @@
 import { create } from '@bufbuild/protobuf';
-import { describe, expect, it } from 'vitest';
-import { GetConfigResponseSchema } from './generated/heracles/v1/control_pb';
-import { refusedKey, snapshotFromWire } from './settings';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { controlClient } from './client';
+import { ConfigViewSchema, PutConfigResponseSchema } from './generated/heracles/v1/control_pb';
+import { refusedKey, settingsApi, snapshotFromWire } from './settings';
 
 describe('snapshotFromWire', () => {
   it('reads scalars and lists under one set of keys, and the ARGs of each image', () => {
     const s = snapshotFromWire(
-      create(GetConfigResponseSchema, {
-        config: {
+      create(ConfigViewSchema, {
+        saved: {
           values: { 'deployment.stop_timeout': '10s', 'hardware.ports.uplink-a': 'enp3s0' },
           lists: { 'deployment.bind_mount_allowlist': { items: ['/srv/data'] } },
         },
@@ -35,6 +37,30 @@ describe('snapshotFromWire', () => {
         },
         { image: 'qemu', args: [], error: 'Dockerfile not found' },
       ],
+    });
+  });
+});
+
+describe('settingsApi.save', () => {
+  const update = { updates: { 'logging.level': 'debug' }, listUpdates: {}, removals: [] };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows what the save answers, without another read that could fail', async () => {
+    vi.spyOn(controlClient, 'putConfig').mockResolvedValue(
+      create(PutConfigResponseSchema, { config: { saved: { values: { 'logging.level': 'debug' } } } }),
+    );
+    const read = vi.spyOn(controlClient, 'getConfig').mockRejectedValue(new Error('gone'));
+    expect((await settingsApi.save(update)).saved).toEqual({ 'logging.level': 'debug' });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('names the setting a refusal quotes', async () => {
+    vi.spyOn(controlClient, 'putConfig').mockRejectedValue(
+      new ConnectError('config: paths.scenarios_dir: no such file', Code.InvalidArgument),
+    );
+    await expect(settingsApi.save(update)).rejects.toMatchObject({
+      name: 'ConfigRejectedError',
+      key: 'paths.scenarios_dir',
     });
   });
 });

@@ -14,17 +14,15 @@ import (
 // NewDisplayHandler returns the WebSocket endpoint that bridges a browser's
 // VNC client to a vm node's guest framebuffer (orchestration.Control.Display).
 // Frames carry no envelope: each binary message is one chunk of the RFB
-// stream in either direction. Only the server's own pages and the configured
-// origins may open it.
-func NewDisplayHandler(control DisplayOpener, api config.API, display config.Display, logger *slog.Logger) (string, http.Handler) {
-	h := &displayHandler{control: control, origins: socketOrigins(api), readBufferBytes: display.ReadBufferBytes, logger: logging.WithComponent(logger, "api")}
+// stream in either direction. OriginPolicy decides which pages may open it.
+func NewDisplayHandler(control DisplayOpener, display config.Display, logger *slog.Logger) (string, http.Handler) {
+	h := &displayHandler{control: control, readBufferBytes: display.ReadBufferBytes, logger: logging.WithComponent(logger, "api")}
 	return "GET /ws/scenarios/{scenario_id}/nodes/{node}/display", h
 }
 
 // displayHandler serves NewDisplayHandler's route.
 type displayHandler struct {
 	control         DisplayOpener
-	origins         []string
 	readBufferBytes int
 	logger          *slog.Logger
 }
@@ -33,7 +31,7 @@ type displayHandler struct {
 // ways until either side ends; the first to end closes the session, which
 // unblocks the other, and both are joined before returning.
 func (h *displayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	conn, scenarioID, node, ok := acceptNodeSocket(w, r, h.origins, h.logger)
+	conn, scenarioID, node, ok := acceptNodeSocket(w, r, h.logger)
 	if !ok {
 		return
 	}

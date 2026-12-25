@@ -50,7 +50,7 @@ func TestManagementRevisionContract(t *testing.T) {
 }
 
 // TestManagementRevisionContractUnderTheOriginPolicy repeats the contract
-// with the GitHub integration active, its provenance policy guarding the
+// with the GitHub integration active and an Origin the policy judges on the
 // whole server, as the same-origin browser traffic of the frontend: the
 // policy must not change a single answer.
 func TestManagementRevisionContractUnderTheOriginPolicy(t *testing.T) {

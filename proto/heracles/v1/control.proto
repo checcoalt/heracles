@@ -154,8 +154,9 @@ service ControlService {
   // GetConfig returns the backend's saved configuration (config.toml) and the
   // one the running process uses.
   rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
-  // PutConfig edits the backend's configuration and persists it to
-  // config.toml (see PutConfigRequest). The running process keeps the
+  // PutConfig edits the backend's configuration and saves in config.toml the
+  // keys that differ from the defaults (see PutConfigRequest). A directory
+  // the next start could not use is INVALID_ARGUMENT. The running process keeps the
   // configuration it booted with: an edit takes effect at the next restart,
   // except the commit author (vcs.author_name, vcs.author_email), which the
   // next commit uses.
@@ -954,16 +955,21 @@ message GetConfigRequest {}
 
 // GetConfigResponse returns the backend configuration.
 message GetConfigResponse {
-  // config is the saved configuration: config.toml's current content, as
-  // last written by PutConfig. It takes effect on the next restart, the commit
-  // author at once.
-  AppConfig config = 1;
+  ConfigView config = 1;
+}
+
+// ConfigView is the backend configuration as saved and as running.
+message ConfigView {
+  // saved is config.toml over the defaults, as read when the process started
+  // or last written by PutConfig. It takes effect on the next restart, the
+  // commit author at once.
+  AppConfig saved = 1;
   // running is the configuration the running process uses: fixed at boot, but
   // for the commit author, which is the saved one.
   AppConfig running = 2;
   // build_args are the build arguments the Dockerfile of each framework image
   // declares, for the images the saved configuration builds. PutConfig sets an
-  // override with an update at "deployment.build_args.<image>.<ARG>" and
+  // override with an update at "deployment.images.<image>.build_args.<ARG>" and
   // clears it with a removal of the same path.
   repeated FrameworkImageBuildArgs build_args = 3;
 }
@@ -980,12 +986,11 @@ message AppConfig {
 // config path of a scalar leaf -- the same spelling as config.toml itself,
 // e.g. "logging.level" or "deployment.stop_timeout" -- to its new value as a
 // string (a TOML duration like "5s" for a duration field, "true"/"false" for
-// a bool). list_updates maps the path of a list field
-// to its new entries, each one whole. A path may appear in only one of the
-// two maps. A map entry is addressed by its key ("hardware.ports.uplink-a");
+// a bool). list_updates maps the path of a list field to its new entries, each
+// one whole. A map entry is addressed by its key ("hardware.ports.uplink-a");
 // setting a missing entry adds it. removals lists map entries to delete
-// ("hardware.devices.mcu-a"), applied after the updates. Every config.toml
-// key is editable.
+// ("hardware.devices.mcu-a"), applied after the updates. Every config.toml key
+// is editable.
 message PutConfigRequest {
   map<string, string> updates = 1;
   map<string, ConfigList> list_updates = 2;
@@ -997,8 +1002,10 @@ message ConfigList {
   repeated string items = 1;
 }
 
-// PutConfigResponse confirms that the edit was saved.
-message PutConfigResponse {}
+// PutConfigResponse returns the configuration as the edit left it.
+message PutConfigResponse {
+  ConfigView config = 1;
+}
 
 // FrameworkImageBuildArgs is one framework image's build arguments.
 message FrameworkImageBuildArgs {

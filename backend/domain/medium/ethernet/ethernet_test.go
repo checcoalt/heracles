@@ -617,8 +617,12 @@ links:
       - {node: h1, iface: eth1}
       - {node: h2, iface: ` + netlink.TapPrefix + `1}
 `
-	if _, err := scenario.Parse([]byte(y)); err == nil {
-		t.Fatalf("scenario.Parse accepted interface %q, inside the adapter's tap range", netlink.TapPrefix+"1")
+	d, err := scenario.DecodeDescriptor([]byte(y), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Scenario(); err == nil {
+		t.Fatalf("the scenario accepted interface %q, inside the adapter's tap range", netlink.TapPrefix+"1")
 	}
 }
 

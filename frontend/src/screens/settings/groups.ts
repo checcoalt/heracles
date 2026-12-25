@@ -75,7 +75,13 @@ export const GROUPS: readonly GroupDef[] = [
     icon: DeployIcon,
     summary: 'Node images, timeouts and limits, and the pinned inputs of the images Heracles builds.',
     parts: ['pins'],
-    sections: [table('deployment')],
+    sections: [
+      table('deployment'),
+      table('deployment.images.runner', 'Node runner image'),
+      table('deployment.images.qemu', 'QEMU image'),
+      table('deployment.images.frr', 'FRR router image'),
+      table('deployment.images.openplc', 'OpenPLC image'),
+    ],
   },
   {
     id: 'media',
@@ -140,7 +146,7 @@ export const GROUPS: readonly GroupDef[] = [
 
 /** The group a dotted key belongs to, for the search results and the save error. */
 export function groupOfKey(key: string): GroupDef | undefined {
-  if (key.startsWith('deployment.build_args.')) return GROUPS.find((g) => g.id === 'deployment');
+  if (key.startsWith('deployment.images.')) return GROUPS.find((g) => g.id === 'deployment');
   if (key.startsWith('hardware.')) return GROUPS.find((g) => g.id === 'hardware');
   return GROUPS.find((g) => g.sections.some((s) => s.settings.some((d) => d.key === key)));
 }

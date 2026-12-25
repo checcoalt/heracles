@@ -1,7 +1,5 @@
 package schema
 
-import "slices"
-
 // RoutingConfig is a network node's dynamic routing: the FRR protocols it runs
 // beside its static Routes, and the VRRP virtual gateways it takes part in.
 type RoutingConfig struct {
@@ -50,14 +48,6 @@ const (
 	RouteSourceISIS      RouteSource = "isis"
 )
 
-// allRouteSources lists every RouteSource value.
-var allRouteSources = []RouteSource{RouteSourceConnected, RouteSourceStatic, RouteSourceOSPF, RouteSourceBGP, RouteSourceRIP, RouteSourceISIS}
-
-// Valid reports whether s is one of the known route sources.
-func (s RouteSource) Valid() bool {
-	return slices.Contains(allRouteSources, s)
-}
-
 // InterfaceNetworkType is how a link-state protocol (OSPF, IS-IS)
 // treats one interface's segment.
 type InterfaceNetworkType string
@@ -67,14 +57,6 @@ const (
 	NetworkBroadcast    InterfaceNetworkType = "broadcast"
 	NetworkPointToPoint InterfaceNetworkType = "point-to-point"
 )
-
-// allInterfaceNetworkTypes lists every InterfaceNetworkType value.
-var allInterfaceNetworkTypes = []InterfaceNetworkType{NetworkBroadcast, NetworkPointToPoint}
-
-// Valid reports whether t is one of the known network types.
-func (t InterfaceNetworkType) Valid() bool {
-	return slices.Contains(allInterfaceNetworkTypes, t)
-}
 
 // OSPFConfig is OSPF on a node: the interfaces it runs on, an optional MD5
 // key shared by all of them, and the routes it redistributes.
@@ -113,14 +95,6 @@ const (
 	PasswordText PasswordAuthMode = "text"
 )
 
-// allPasswordAuthModes lists every PasswordAuthMode value.
-var allPasswordAuthModes = []PasswordAuthMode{PasswordMD5, PasswordText}
-
-// Valid reports whether m is one of the known modes.
-func (m PasswordAuthMode) Valid() bool {
-	return slices.Contains(allPasswordAuthModes, m)
-}
-
 // PasswordAuth is a RIP or IS-IS password shared by the node's interfaces of
 // that protocol.
 type PasswordAuth struct {
@@ -151,14 +125,6 @@ const (
 	ISISLevel2  ISISLevel = "level-2"
 	ISISLevel12 ISISLevel = "level-1-2"
 )
-
-// allISISLevels lists every ISISLevel value.
-var allISISLevels = []ISISLevel{ISISLevel1, ISISLevel2, ISISLevel12}
-
-// Valid reports whether l is one of the known levels.
-func (l ISISLevel) Valid() bool {
-	return slices.Contains(allISISLevels, l)
-}
 
 // ISISConfig is IS-IS on a node.
 type ISISConfig struct {

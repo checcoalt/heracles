@@ -19,10 +19,10 @@ var staticAssetExts = map[string]struct{}{
 	".ttf": {}, ".wasm": {}, ".webmanifest": {}, ".webp": {}, ".woff": {}, ".woff2": {},
 }
 
-// isNonSPARoute reports whether clean URL path targets an RPC namespace or a
-// static asset that should return 404 when absent instead of index.html.
+// isNonSPARoute reports whether clean URL path targets a static asset that
+// should return 404 when absent instead of index.html.
 func isNonSPARoute(clean string) bool {
-	if strings.HasPrefix(clean, "/heracles.") || strings.HasPrefix(clean, "/assets/") || clean == "/assets" {
+	if strings.HasPrefix(clean, "/assets/") {
 		return true
 	}
 	_, ok := staticAssetExts[strings.ToLower(path.Ext(clean))]
@@ -54,7 +54,8 @@ func NewStaticSiteHandler(dir string, logger *slog.Logger) (string, http.Handler
 	fileServer := http.FileServer(spaFileSystem{http.Dir(dir)})
 	return "/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clean := path.Clean("/" + r.URL.Path)
-		if strings.HasPrefix(clean, "/heracles.") {
+		// An RPC the server does not have, or the list of the assets
+		if strings.HasPrefix(clean, "/heracles.") || clean == "/assets" {
 			http.NotFound(w, r)
 			return
 		}

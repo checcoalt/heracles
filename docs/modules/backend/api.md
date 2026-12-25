@@ -5,7 +5,7 @@
 `backend/api` is the backend's network boundary (L4). It serves the Connect services of the
 [`proto`](../proto.md) contract (`ControlService`, `ManagementService`, `TutorialService`,
 `DiagnosticsService`, `HostUsageService`, `VersionControlService` and
-`GitHubService`), the two node WebSockets (shell and display), the built frontend, and the origin policy of the GitHub integration. A handler validates
+`GitHubService`), the two node WebSockets (shell and display), the built frontend, and the origin policy in front of them all. A handler validates
 the request, calls the orchestration service behind it and encodes the answer; it holds no lifecycle
 logic. Its callers are the browser GUI, the Python SDK and any Connect or gRPC client; `cmd/heracles`
 builds the handlers and mounts them on one HTTP server. It calls
@@ -48,7 +48,6 @@ classDiagram
     }
     class nodeSocket {
         ShellOpener / DisplayOpener
-        origins
         ServeHTTP()
     }
     requestLogging ..> ControlHandler : wraps
@@ -60,11 +59,11 @@ classDiagram
 | :--- | :--- |
 | `ControlHandler` | `ControlService`: lifecycle, observation, node actions, VM snapshots, Docker resources, observer runs, configuration. |
 | `ManagementHandler` | `ManagementService`: scenarios (create, duplicate, delete), topology (a node's `id` crosses both ways as it is), the stream of a scenario's saves (`WatchScenario`: the revision after each change; a deletion NotFound), node and protocol types, the YAML preview of a node type, scenario files, chunked import and VM image uploads, the VM image listing (each image's format, usable roles, problem and fix, its users; the library's folder, disk size, free space and KVM answer), export. |
-| `TutorialHandler` | `TutorialService`: the tutorial catalog, the images a chapter's Markdown cites (`GetChapterImages`: the handler passes the slug and copies what the library read; an unknown chapter is NotFound) and its scenario templates. |
+| `TutorialHandler` | `TutorialService`: the tutorial catalog, one chapter's Markdown with the images it cites (`GetChapter`; an unknown chapter is NotFound) and its scenario templates. |
 | `VersionControlHandler`, `GitHubHandler` | Version control and the GitHub session; a remote operation resolves the caller's GitHub authorization from the session cookie and CSRF header. |
 | `DiagnosticsHandler`, `HostUsageHandler` | Host readiness checks and samples of CPU, memory and the scenarios' disk, whose figures stay unset when it could not be read. |
 | `requestLogging` | The interceptor `HandlerOptions` installs: a request logger in the context, one outcome line per failure. |
-| `OriginPolicy` | The provenance policy in force on every route while the GitHub integration is active. |
+| `OriginPolicy` | The provenance policy in force on every route. |
 | shell and display handlers | The node WebSockets (`/ws/scenarios/{scenario_id}/nodes/{node}/shell` and `.../display`). |
 
 Each handler depends on an interface (`orchestration.Control`, `orchestration.Management`,
@@ -190,9 +189,8 @@ Internal.
 ### Node WebSockets
 
 The shell bridges JSON frames (`input`, `resize`, `output`, `error`, `closed`) to a node's
-interactive shell; the display relays raw RFB bytes to a VM's framebuffer. Each accepts pages of the
-server's own host, of `api.cors_origin` and of `api.allowed_origins`, each origin matching only
-itself. The session runs under a context logger tagged with the scenario and node. A session that
+interactive shell; the display relays raw RFB bytes to a VM's framebuffer. `OriginPolicy` decides which
+pages may open them, as for every other request. The session runs under a context logger tagged with the scenario and node. A session that
 cannot open is reported to the client (an `error` frame, or a policy-violation close whose reason
 fits the frame) and logged at `ERROR` only when the backend is at fault.
 
@@ -200,8 +198,8 @@ fits the frame) and logged at `ERROR` only when the backend is at fault.
 
 - **Configuration.** `HandlerOptions` reads `management.upload_chunk_bytes` and
   `management.max_file_bytes`; the download frame size is `management.export_chunk_bytes`
-  ([`[management]`](../../config-reference.md#management)). The node WebSockets read
-  `api.cors_origin` and `api.allowed_origins` ([`[api]`](../../config-reference.md#api)) and the
+  ([`[management]`](../../config-reference.md#management)). `OriginPolicy` takes
+  `api.allowed_origins` ([`[api]`](../../config-reference.md#api)), and the node WebSockets the
   `[shell]` and `[display]` buffer sizes. The static site serves `paths.frontend_dist_dir`
   ([`[paths]`](../../config-reference.md#paths)).
 - **Fixed bounds.** A request message is read up to the largest of 16 MiB,
@@ -211,11 +209,12 @@ fits the frame) and logged at `ERROR` only when the backend is at fault.
   static site reads files under `paths.frontend_dist_dir`, which a browser keeps when they are named
   after their content (`/assets/`) and asks about again at every visit otherwise.
 - **Security.** The API has no authentication, and its reads carry the scenario's secrets: keep
-  `server.address` on loopback or a trusted network. The WebSocket origin check stops a foreign page in
-  the operator's browser, not a client that reaches the port. While the GitHub integration is
-  active, `OriginPolicy` refuses any request whose `Host` or `Origin` is not an allowed origin and
-  any cross-site or same-site request without `Origin`, and `NoStore` marks `GitHubService` answers
-  uncacheable.
+  `api.address` on loopback or a trusted network. `OriginPolicy` stops a foreign page in the operator's
+  browser, not a client that reaches the port. It refuses a request whose `Host` is neither the IP
+  address and port it arrived at (or `localhost`, for a loopback one) nor the host of an allowed
+  origin, as when a page makes its own name resolve to this host; one whose `Origin` is neither; and
+  any cross-site or same-site request without `Origin`, but for a link followed to a page of the site. The address is read from the connection, so it
+  is right for every `api.address`. `NoStore` marks `GitHubService` answers uncacheable.
 
 ## Invariants and errors
 

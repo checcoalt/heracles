@@ -14,10 +14,10 @@ import (
 // diagnosticsConfig maps the configuration onto the diagnostics service's.
 func diagnosticsConfig(cfg *config.AppConfig) diagnostics.Config {
 	return diagnostics.Config{
-		RunnerImage:  cfg.Deployment.RunnerImage,
-		QEMUImage:    cfg.Deployment.QEMUImage,
-		FRRImage:     cfg.Deployment.FRRImage,
-		OpenPLCImage: cfg.Deployment.OpenPLCImage,
+		RunnerImage:  cfg.Deployment.Images.Runner.Image,
+		QEMUImage:    cfg.Deployment.Images.QEMU.Image,
+		FRRImage:     cfg.Deployment.Images.FRR.Image,
+		OpenPLCImage: cfg.Deployment.Images.OpenPLC.Image,
 		APIAddress:   cfg.API.Address,
 		ScenariosDir: cfg.Paths.ScenariosDir,
 		VMDir:        cfg.Paths.VMDir,
@@ -31,8 +31,11 @@ func diagnosticsConfig(cfg *config.AppConfig) diagnostics.Config {
 }
 
 // verifyEnvironment prints every diagnostics result to w and fails when a
-// check reports StatusError: no scenario could be deployed.
-func verifyEnvironment(ctx context.Context, diag *diagnostics.Service, w io.Writer) error {
+// check reports StatusError: no scenario could be deployed. It then runs
+// probeFilter, so a host that cannot filter fails the startup instead of
+// deploying unfiltered: after the checks, which say what a missing privilege
+// needs.
+func verifyEnvironment(ctx context.Context, diag *diagnostics.Service, probeFilter func(context.Context) error, w io.Writer) error {
 	return stage(w, "Verifying environment", func() (string, error) {
 		var failed []string
 		for _, result := range diag.RunAll(ctx) {
@@ -43,6 +46,9 @@ func verifyEnvironment(ctx context.Context, diag *diagnostics.Service, w io.Writ
 		}
 		if len(failed) > 0 {
 			return "", fmt.Errorf("environment verification failed: %s", strings.Join(failed, ", "))
+		}
+		if err := probeFilter(ctx); err != nil {
+			return "", err
 		}
 		return "Environment verification passed", nil
 	})

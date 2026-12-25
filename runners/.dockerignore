@@ -1,5 +1,5 @@
 # The build context of the openplc-runner image (config.toml's
-# deployment.openplc_context) is runners/ as a whole, so it can install
+# deployment.images.openplc.context) is runners/ as a whole, so it can install
 # the node-runner's source and lock. Only those and openplc-runner/ are needed;
 # the other runners and every host-side tooling output stay out.
 qemu-runner

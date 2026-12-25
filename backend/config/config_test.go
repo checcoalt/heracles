@@ -10,8 +10,20 @@ import (
 	"time"
 )
 
-// validBase is a complete, valid configuration without the optional
-// sections; the tests below perturb one line of it at a time.
+// parse decodes data over the shipped hardware, github and model proxy
+// settings, which validBase leaves out, with GitHub off.
+func parse(data []byte) (*AppConfig, error) {
+	shipped, cfg := &AppConfig{}, &AppConfig{}
+	if err := load(filepath.Join("..", "..", "config.toml"), shipped); err != nil {
+		return nil, err
+	}
+	cfg.Hardware, cfg.GitHub, cfg.Observer.ModelProxy = shipped.Hardware, shipped.GitHub, shipped.Observer.ModelProxy
+	cfg.GitHub.Enabled = false
+	return cfg, decode(data, cfg)
+}
+
+// validBase is a valid configuration without the hardware, github and
+// model proxy sections; the tests below perturb one line of it at a time.
 const validBase = `
 [paths]
 scenarios_dir = "scenarios"
@@ -31,15 +43,6 @@ read_header_timeout = "5s"
 shutdown_timeout = "10s"
 idle_timeout = "120s"
 [deployment]
-runner_image = "heracles/node-runner:latest"
-runner_context = "runners/node-runner"
-qemu_image = "heracles/qemu-runner:latest"
-qemu_context = "runners/qemu-runner"
-frr_image = "heracles/frr:latest"
-frr_context = "runners/frr"
-openplc_image = "heracles/openplc-runner:latest"
-openplc_context = "runners"
-openplc_dockerfile = "openplc-runner/Dockerfile"
 openplc_step = "100ms"
 openplc_compile_timeout = "120s"
 openplc_project_max_bytes = 67108864
@@ -56,6 +59,19 @@ default_pids_limit = 512
 bind_mount_allowlist = []
 dns_blackhole = "192.0.2.1"
 published_port_address = "127.0.0.1"
+[deployment.images.runner]
+image = "heracles/node-runner:latest"
+context = "runners/node-runner"
+[deployment.images.qemu]
+image = "heracles/qemu-runner:latest"
+context = "runners/qemu-runner"
+[deployment.images.frr]
+image = "heracles/frr:latest"
+context = "runners/frr"
+[deployment.images.openplc]
+image = "heracles/openplc-runner:latest"
+context = "runners"
+dockerfile = "openplc-runner/Dockerfile"
 [management]
 import_max_bytes = 67108864
 export_chunk_bytes = 65536
@@ -138,7 +154,7 @@ func mutated(t *testing.T, from, to string) string {
 // requireRefused asserts Parse refuses doc with an error naming key.
 func requireRefused(t *testing.T, doc, key string) {
 	t.Helper()
-	if _, err := Parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), key) {
+	if _, err := parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), key) {
 		t.Fatalf("Parse error = %v, want one naming %s", err, key)
 	}
 }
@@ -146,7 +162,7 @@ func requireRefused(t *testing.T, doc, key string) {
 // TestParseDecodesEveryValueKind checks each Go type a key maps to decodes
 // from its TOML form.
 func TestParseDecodesEveryValueKind(t *testing.T) {
-	cfg, err := Parse([]byte(validBase))
+	cfg, err := parse([]byte(validBase))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -172,21 +188,35 @@ func TestParseDecodesEveryValueKind(t *testing.T) {
 	}
 }
 
-// TestParseIgnoresUnmodelledKeys checks a table or a key the backend does not
-// model is ignored, the rest of the document intact.
-func TestParseIgnoresUnmodelledKeys(t *testing.T) {
-	cases := map[string]string{
-		"foreign table":            validBase + "[foreign_tool]\nsetting = 80.0\n",
-		"foreign key in a section": mutated(t, "[diagnostics]\n", "[diagnostics]\nqemu_binary = \"qemu\"\n"),
+// TestUnknownKeysAreRefused checks a key or a table the backend does not model
+// is refused by its full name, every one of them at once, and that a key about
+// an image, wherever it is under [deployment], says where an image is set.
+func TestUnknownKeysAreRefused(t *testing.T) {
+	const images = "[deployment.images.<image>]"
+	cases := map[string]struct {
+		doc  string
+		want []string
+		hint bool
+	}{
+		"foreign table":       {validBase + "[foreign_tool]\nsetting = 80.0\n", []string{"foreign_tool.setting"}, false},
+		"foreign key":         {mutated(t, "[diagnostics]\n", "[diagnostics]\nqemu_binary = \"qemu\"\n"), []string{"diagnostics.qemu_binary"}, false},
+		"deployment typo":     {mutated(t, "[deployment]\n", "[deployment]\nstop_timout = \"5s\"\n"), []string{"deployment.stop_timout"}, false},
+		"image beside others": {mutated(t, "[deployment]\n", "[deployment]\nfrr_image = \"x\"\nfrr_context = \"y\"\n"), []string{"deployment.frr_image", "deployment.frr_context"}, true},
+		"build arguments":     {validBase + "[deployment.build_args.frr]\nFRR_VERSION = \"x\"\n", []string{"deployment.build_args.frr.FRR_VERSION"}, true},
 	}
-	for name, doc := range cases {
+	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			cfg, err := Parse([]byte(doc))
-			if err != nil {
-				t.Fatalf("Parse: %v", err)
+			_, err := parse([]byte(tc.doc))
+			if err == nil {
+				t.Fatal("parse = nil error, want the unknown keys refused")
 			}
-			if cfg.Diagnostics.HwsimModule != "mac80211_hwsim" {
-				t.Fatalf("HwsimModule = %q, want the section intact", cfg.Diagnostics.HwsimModule)
+			for _, key := range tc.want {
+				if !strings.Contains(err.Error(), key) {
+					t.Errorf("parse = %v, want it to name %s", err, key)
+				}
+			}
+			if strings.Contains(err.Error(), images) != tc.hint {
+				t.Errorf("parse = %v, naming %s want %v", err, images, tc.hint)
 			}
 		})
 	}
@@ -194,30 +224,27 @@ func TestParseIgnoresUnmodelledKeys(t *testing.T) {
 
 // TestParseRefusesMalformedTOML checks a document that is not TOML is refused.
 func TestParseRefusesMalformedTOML(t *testing.T) {
-	if _, err := Parse([]byte("paths = = =")); err == nil || !strings.Contains(err.Error(), "parse config") {
+	if _, err := parse([]byte("paths = = =")); err == nil || !strings.Contains(err.Error(), "parse config") {
 		t.Fatalf("Parse = %v, want a parse error", err)
 	}
 }
 
-// TestValidateRefusesNil checks a nil configuration is an error, not a panic.
-func TestValidateRefusesNil(t *testing.T) {
-	if err := Validate(nil); err == nil {
-		t.Fatal("Validate(nil) = nil, want an error")
-	}
-}
-
-// TestLoad checks Load parses the file at path and fails on a missing one.
+// TestLoad checks load reads the file over the given values, and names the
+// file it cannot read or refuses.
 func TestLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte(validBase), 0o600); err != nil {
+	if err := load(path, &AppConfig{}); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("load(missing) = %v, want an error naming the file", err)
+	}
+	if err := os.WriteFile(path, []byte("[logging]\nlevel = \"debug\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := Load(path)
-	if err != nil || cfg.Paths.ScenariosDir != "scenarios" {
-		t.Fatalf("Load = %+v, %v", cfg, err)
+	cfg := canonicalConfig(t)
+	if err := load(path, cfg); err != nil || cfg.Logging.Level != "debug" || cfg.Logging.Format != "text" {
+		t.Fatalf("load = %v, logging %+v; want the level of the file, the format as given", err, cfg.Logging)
 	}
-	if _, err := Load(filepath.Join(t.TempDir(), "absent.toml")); err == nil || !strings.Contains(err.Error(), "read config") {
-		t.Fatalf("Load(absent) = %v, want a read error", err)
+	if err := load(path, &AppConfig{}); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("load(incomplete) = %v, want a refusal naming the file", err)
 	}
 }
 
@@ -240,9 +267,9 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"api address without a port", `address = "127.0.0.1:8080"`, `address = "127.0.0.1"`, "api.address"},
 		{"api address with an empty port", `address = "127.0.0.1:8080"`, `address = "127.0.0.1:"`, "api.address"},
 		{"zero header timeout", `read_header_timeout = "5s"`, `read_header_timeout = "0s"`, "api.read_header_timeout"},
-		{"wildcard cors origin", "idle_timeout = \"120s\"\n", "idle_timeout = \"120s\"\ncors_origin = \"*\"\n", "api.cors_origin"},
-		{"cors origin with a path", "idle_timeout = \"120s\"\n", "idle_timeout = \"120s\"\ncors_origin = \"http://localhost:5173/\"\n", "api.cors_origin"},
-		{"blank runner image", `runner_image = "heracles/node-runner:latest"`, `runner_image = ""`, "deployment.runner_image"},
+		{"spaces as a scenarios dir", `scenarios_dir = "scenarios"`, `scenarios_dir = "   "`, "paths.scenarios_dir"},
+		{"blank runner image", `image = "heracles/node-runner:latest"`, `image = ""`, "deployment.images.runner.image"},
+		{"blank frr context", `context = "runners/frr"`, `context = " "`, "deployment.images.frr.context"},
 		{"zero openplc step", `openplc_step = "100ms"`, `openplc_step = "0s"`, "deployment.openplc_step"},
 		{"opcua key below the profiles", "opcua_key_bits = 2048", "opcua_key_bits = 1024", "deployment.opcua_key_bits"},
 		{"opcua key above the profiles", "opcua_key_bits = 2048", "opcua_key_bits = 8192", "deployment.opcua_key_bits"},
@@ -250,8 +277,8 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"cleanup not above stop", `cleanup_timeout = "15s"`, `cleanup_timeout = "5s"`, "deployment.cleanup_timeout"},
 		{"zero failure log lines", "failure_log_lines = 20", "failure_log_lines = 0", "deployment.failure_log_lines"},
 		{"zero pids limit", "default_pids_limit = 512", "default_pids_limit = 0", "deployment.default_pids_limit"},
-		{"dockerfile outside its context", `openplc_dockerfile = "openplc-runner/Dockerfile"`, `openplc_dockerfile = "../Dockerfile"`, "deployment.openplc_dockerfile"},
-		{"absolute dockerfile", `openplc_dockerfile = "openplc-runner/Dockerfile"`, `openplc_dockerfile = "/etc/Dockerfile"`, "deployment.openplc_dockerfile"},
+		{"dockerfile outside its context", `dockerfile = "openplc-runner/Dockerfile"`, `dockerfile = "../Dockerfile"`, "deployment.images.openplc.dockerfile"},
+		{"absolute dockerfile", `dockerfile = "openplc-runner/Dockerfile"`, `dockerfile = "/etc/Dockerfile"`, "deployment.images.openplc.dockerfile"},
 		{"no published port address", `published_port_address = "127.0.0.1"`, `published_port_address = ""`, "deployment.published_port_address"},
 		{"relative bind allowlist entry", "bind_mount_allowlist = []", `bind_mount_allowlist = ["dev-mounts"]`, "deployment.bind_mount_allowlist"},
 		{"root bind allowlist entry", "bind_mount_allowlist = []", `bind_mount_allowlist = ["/"]`, "deployment.bind_mount_allowlist"},
@@ -319,8 +346,7 @@ func TestParseAcceptsOptionalValues(t *testing.T) {
 		check          func(*AppConfig) bool
 	}{
 		{"no repository roots", `local_repository_roots = ["repositories"]`, "local_repository_roots = []", func(c *AppConfig) bool { return len(c.VCS.LocalRepositoryRoots) == 0 }},
-		{"an exact cors origin", "idle_timeout = \"120s\"\n", "idle_timeout = \"120s\"\ncors_origin = \"http://localhost:5173\"\n", func(c *AppConfig) bool { return c.API.CORSOrigin == "http://localhost:5173" }},
-		{"the context's own dockerfile", `openplc_dockerfile = "openplc-runner/Dockerfile"`, `openplc_dockerfile = ""`, func(c *AppConfig) bool { return c.Deployment.OpenPLCDockerfile == "" }},
+		{"the context's own dockerfile", `dockerfile = "openplc-runner/Dockerfile"`, `dockerfile = ""`, func(c *AppConfig) bool { return c.Deployment.Images.OpenPLC.Dockerfile == "" }},
 		{"an absolute bind allowlist entry", "bind_mount_allowlist = []", `bind_mount_allowlist = ["/srv/heracles"]`, func(c *AppConfig) bool {
 			return reflect.DeepEqual(c.Deployment.BindMountAllowlist, []string{"/srv/heracles"})
 		}},
@@ -328,7 +354,7 @@ func TestParseAcceptsOptionalValues(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, err := Parse([]byte(mutated(t, tc.from, tc.to)))
+			cfg, err := parse([]byte(mutated(t, tc.from, tc.to)))
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
@@ -342,7 +368,7 @@ func TestParseAcceptsOptionalValues(t *testing.T) {
 // TestParseHardwareInventory checks the declared ports and devices reach the
 // typed config under their logical names, and no section means none.
 func TestParseHardwareInventory(t *testing.T) {
-	cfg, err := Parse([]byte(validBase + `
+	cfg, err := parse([]byte(validBase + `
 [hardware]
 image = "alpine:3.20"
 idle_cmd = ["sleep", "infinity"]
@@ -366,7 +392,7 @@ mcu-a = "/dev/ttyACM0"
 	if !reflect.DeepEqual(cfg.Hardware, want) {
 		t.Fatalf("Hardware = %+v, want %+v", cfg.Hardware, want)
 	}
-	empty, err := Parse([]byte(validBase))
+	empty, err := parse([]byte(validBase))
 	if err != nil || len(empty.Hardware.Ports) != 0 || len(empty.Hardware.Devices) != 0 {
 		t.Fatalf("Hardware without a section = %+v, %v; want an empty inventory", empty.Hardware, err)
 	}
@@ -382,10 +408,10 @@ func TestParseHardwareInvalid(t *testing.T) {
 		{"port with no host resource", envelope + "[hardware.ports]\nuplink-a = \"\"\n", "hardware.ports"},
 		{"port with a blank logical name", envelope + "[hardware.ports]\n\"\" = \"enp3s0\"\n", "hardware.ports"},
 		{"port name that is only whitespace", envelope + "[hardware.ports]\n\"  \" = \"enp3s0\"\n", "hardware.ports"},
-		{"ports with no envelope image", "[hardware.ports]\nuplink-a = \"enp3s0\"\n", "hardware.image"},
-		{"ports with no idle command", "[hardware]\nimage = \"alpine:3.20\"\n[hardware.ports]\nuplink-a = \"enp3s0\"\n", "hardware.idle_cmd"},
+		{"no envelope image", "[hardware]\nimage = \"\"\n", "hardware.image"},
+		{"no idle command", "[hardware]\nidle_cmd = []\n", "hardware.idle_cmd"},
 		{"idle command with a blank entry", "[hardware]\nimage = \"alpine:3.20\"\nidle_cmd = [\"sleep\", \"\"]\n[hardware.ports]\nuplink-a = \"enp3s0\"\n", "hardware.idle_cmd"},
-		{"devices with no handshake timeout", "[hardware.devices]\nmcu-a = \"/dev/ttyACM0\"\n", "hardware.handshake_timeout"},
+		{"no handshake timeout", "[hardware]\nhandshake_timeout = \"0s\"\n", "hardware.handshake_timeout"},
 		{"device with no host resource", "[hardware]\nhandshake_timeout = \"5s\"\n[hardware.devices]\nmcu-a = \"\"\n", "hardware.devices"},
 		{"device with a blank logical name", "[hardware]\nhandshake_timeout = \"5s\"\n[hardware.devices]\n\"\" = \"/dev/ttyACM0\"\n", "hardware.devices"},
 		{"relative device path", "[hardware]\nhandshake_timeout = \"5s\"\n[hardware.devices]\nmcu-a = \"dev/ttyACM0\"\n", "hardware.devices"},
@@ -402,7 +428,7 @@ func TestParseHardwareInvalid(t *testing.T) {
 func TestParseHardwareErrorIsDeterministic(t *testing.T) {
 	doc := []byte(validBase + "[hardware]\nimage = \"alpine:3.20\"\nidle_cmd = [\"sleep\"]\n[hardware.ports]\nport-c = \"\"\nport-a = \"\"\nport-b = \"\"\n")
 	for range 20 {
-		if _, err := Parse(doc); err == nil || !strings.Contains(err.Error(), `"port-a"`) {
+		if _, err := parse(doc); err == nil || !strings.Contains(err.Error(), `"port-a"`) {
 			t.Fatalf("Parse error = %v, want it to name port-a", err)
 		}
 	}
@@ -410,7 +436,7 @@ func TestParseHardwareErrorIsDeterministic(t *testing.T) {
 
 // TestParseVCS checks the [vcs] section decodes into its typed limits.
 func TestParseVCS(t *testing.T) {
-	cfg, err := Parse([]byte(validBase))
+	cfg, err := parse([]byte(validBase))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -450,9 +476,9 @@ max_request_bytes = 1024
 `
 
 // TestParseModelProxy checks an enabled proxy decodes, and a disabled one
-// needs no other key.
+// is held to the same rules.
 func TestParseModelProxy(t *testing.T) {
-	cfg, err := Parse([]byte(validBase + validModelProxy))
+	cfg, err := parse([]byte(validBase + validModelProxy))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -460,9 +486,7 @@ func TestParseModelProxy(t *testing.T) {
 	if !reflect.DeepEqual(cfg.Observer.ModelProxy, want) {
 		t.Fatalf("Observer.ModelProxy = %+v, want %+v", cfg.Observer.ModelProxy, want)
 	}
-	if _, err := Parse([]byte(validBase + "\n[observer.model_proxy]\nenabled = false\nlisten = \"\"\n")); err != nil {
-		t.Fatalf("Parse with a disabled proxy: %v", err)
-	}
+	requireRefused(t, validBase+"\n[observer.model_proxy]\nenabled = false\nlisten = \"\"\n", "observer.model_proxy.listen")
 }
 
 // TestParseModelProxyInvalid checks every rule of an enabled proxy.
@@ -526,25 +550,16 @@ func TestAPIAddressAcceptsIPLiterals(t *testing.T) {
 	}
 }
 
-// TestParseBuildArgs checks each image's build arguments reach its own map,
-// and no table means none.
+// TestParseBuildArgs checks an image's build arguments reach its own map, and
+// no table means none.
 func TestParseBuildArgs(t *testing.T) {
-	cfg, err := Parse([]byte(validBase + `
-[deployment.build_args.frr]
-FRR_VERSION = "frr-10.7.1"
-[deployment.build_args.openplc]
-OPENPLC_EDITOR_VERSION = "4.3.2"
-`))
+	cfg, err := parse([]byte(validBase + "\n[deployment.images.frr.build_args]\nFRR_VERSION = \"frr-10.7.1\"\n"))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	want := BuildArgs{FRR: map[string]string{"FRR_VERSION": "frr-10.7.1"}, OpenPLC: map[string]string{"OPENPLC_EDITOR_VERSION": "4.3.2"}}
-	if !reflect.DeepEqual(cfg.Deployment.BuildArgs, want) {
-		t.Fatalf("BuildArgs = %+v, want %+v", cfg.Deployment.BuildArgs, want)
-	}
-	empty, err := Parse([]byte(validBase))
-	if err != nil || !reflect.DeepEqual(empty.Deployment.BuildArgs, BuildArgs{}) {
-		t.Fatalf("BuildArgs without a table = %+v, %v; want none", empty.Deployment.BuildArgs, err)
+	images := cfg.Deployment.Images
+	if want := map[string]string{"FRR_VERSION": "frr-10.7.1"}; !reflect.DeepEqual(images.FRR.BuildArgs, want) || images.OpenPLC.BuildArgs != nil {
+		t.Fatalf("build arguments = %v and %v, want only frr's %v", images.FRR.BuildArgs, images.OpenPLC.BuildArgs, want)
 	}
 }
 
@@ -555,16 +570,16 @@ func TestParseBuildArgsInvalid(t *testing.T) {
 	cases := []struct {
 		name, table, line, key string
 	}{
-		{"lower-case name", "frr", `frr_version = "x"`, "deployment.build_args.frr.frr_version"},
-		{"name starting with a digit", "runner", `1ARG = "x"`, "deployment.build_args.runner.1ARG"},
-		{"name with a dash", "qemu", `"QEMU-VERSION" = "x"`, "deployment.build_args.qemu.QEMU-VERSION"},
-		{"empty value", "openplc", `UV_IMAGE = ""`, "deployment.build_args.openplc.UV_IMAGE"},
-		{"value with a newline", "frr", `FRR_VERSION = "frr-10\nRUN x"`, "deployment.build_args.frr.FRR_VERSION"},
-		{"value with a carriage return", "frr", `FRR_VERSION = "frr-10\r"`, "deployment.build_args.frr.FRR_VERSION"},
+		{"lower-case name", "frr", `frr_version = "x"`, "deployment.images.frr.build_args.frr_version"},
+		{"name starting with a digit", "runner", `1ARG = "x"`, "deployment.images.runner.build_args.1ARG"},
+		{"name with a dash", "qemu", `"QEMU-VERSION" = "x"`, "deployment.images.qemu.build_args.QEMU-VERSION"},
+		{"empty value", "openplc", `UV_IMAGE = ""`, "deployment.images.openplc.build_args.UV_IMAGE"},
+		{"value with a newline", "frr", `FRR_VERSION = "frr-10\nRUN x"`, "deployment.images.frr.build_args.FRR_VERSION"},
+		{"value with a carriage return", "frr", `FRR_VERSION = "frr-10\r"`, "deployment.images.frr.build_args.FRR_VERSION"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			requireRefused(t, validBase+"\n[deployment.build_args."+tc.table+"]\n"+tc.line+"\n", tc.key)
+			requireRefused(t, validBase+"\n[deployment.images."+tc.table+".build_args]\n"+tc.line+"\n", tc.key)
 		})
 	}
 }

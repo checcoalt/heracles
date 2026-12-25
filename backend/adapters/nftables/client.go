@@ -83,13 +83,9 @@ func growBuffers(conn *netlink.Conn) error {
 	return errors.Join(conn.SetReadBuffer(socketBuffer), conn.SetWriteBuffer(socketBuffer))
 }
 
-// New returns a Client for the rules of home (a home id: 1 to 32 lowercase
-// letters and digits), kept in TableName(home); it contacts nothing until
-// its first call.
+// New returns a Client for the rules of home (a deployment.HomeID), kept in
+// TableName(home); it contacts nothing until its first call.
 func New(home string) (*Client, error) {
-	if !homePattern.MatchString(home) {
-		return nil, fmt.Errorf("nftables: home id %q is not 1 to 32 lowercase letters and digits", home)
-	}
 	conn, err := nft.New(nft.WithSockOptions(growBuffers))
 	if err != nil {
 		return nil, fmt.Errorf("nftables: connect: %w", err)
@@ -201,53 +197,33 @@ func (c *Client) Teardown(ctx context.Context, scenarioID string) error {
 	return nil
 }
 
-// Reset drops the client's table in every family, discarding the rules a
-// crashed previous run of this home left behind; it is meant for startup,
-// before any deploy. A table already absent is skipped; it fails on an
-// unreadable ruleset or a rejected batch.
-func (c *Client) Reset(ctx context.Context) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	// Find the families holding the table before queueing any drop
-	var present []nft.TableFamily
-	for _, family := range c.families() {
-		tables, err := c.conn.ListTablesOfFamily(family)
-		if err != nil {
-			return fmt.Errorf("nftables: reset: list tables: %w", err)
-		}
-		if slices.ContainsFunc(tables, func(t *nft.Table) bool { return t.Name == c.table }) {
-			present = append(present, family)
-		}
-	}
-
-	for _, family := range present {
-		c.conn.DelTable(&nft.Table{Family: family, Name: c.table})
-	}
-	if err := c.conn.Flush(); err != nil {
-		return fmt.Errorf("nftables: reset stale rules: %w", err)
-	}
-	logging.Trace(ctx, nil, "stale scenario rules reset", "table", c.table, "tables", len(present))
-	return nil
-}
-
-// DropStale drops every other home's Heracles table that still holds a
-// Heracles rule while live reports that its home owns nothing on the host any
-// more, and returns how many it dropped. Such rules name subnets the daemon may hand to a new network,
-// where they would filter traffic they were never meant for; a table whose
-// home is live, or that holds no Heracles rule, is kept. It fails on an
-// unreadable ruleset or a rejected batch, and then drops nothing.
+// DropStale drops this home's table, with the rules a crashed previous run
+// left in it, and the table of every other home for which live reports false.
+// It is meant for startup, before any deploy: such rules name subnets the
+// daemon may hand to a new network. It returns how many tables of other homes
+// it dropped; on an unreadable ruleset or a rejected batch it fails and drops
+// nothing.
 func (c *Client) DropStale(ctx context.Context, live func(home string) bool) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	var stale []*nft.Table
+	others := 0
 	for _, family := range c.families() {
-		found, err := c.staleTables(family, live)
+		tables, err := c.conn.ListTablesOfFamily(family)
 		if err != nil {
-			return 0, fmt.Errorf("nftables: drop stale tables: %w", err)
+			return 0, fmt.Errorf("nftables: drop stale tables: list tables: %w", err)
 		}
-		stale = append(stale, found...)
+		for _, t := range tables {
+			home, ok := tableHome(t.Name)
+			switch {
+			case !ok || t.Name != c.table && live(home):
+				continue
+			case t.Name != c.table:
+				others++
+			}
+			stale = append(stale, &nft.Table{Family: family, Name: t.Name})
+		}
 	}
 	for _, t := range stale {
 		c.conn.DelTable(t)
@@ -255,59 +231,8 @@ func (c *Client) DropStale(ctx context.Context, live func(home string) bool) (in
 	if err := c.conn.Flush(); err != nil {
 		return 0, fmt.Errorf("nftables: drop stale tables: %w", err)
 	}
-	logging.Trace(ctx, nil, "stale tables of other homes dropped", "tables", len(stale))
-	return len(stale), nil
-}
-
-// staleTables returns family's Heracles tables of other homes that live
-// reports gone and that still hold a Heracles rule.
-func (c *Client) staleTables(family nft.TableFamily, live func(string) bool) ([]*nft.Table, error) {
-	tables, err := c.conn.ListTablesOfFamily(family)
-	if err != nil {
-		return nil, fmt.Errorf("list tables: %w", err)
-	}
-	var candidates []*nft.Table
-	for _, t := range tables {
-		if home, ok := tableHome(t.Name); ok && t.Name != c.table && !live(home) {
-			candidates = append(candidates, t)
-		}
-	}
-	if len(candidates) == 0 {
-		return nil, nil
-	}
-	chains, err := c.conn.ListChainsOfTableFamily(family)
-	if err != nil {
-		return nil, fmt.Errorf("list chains: %w", err)
-	}
-	var stale []*nft.Table
-	for _, t := range candidates {
-		held, err := c.holdsHeraclesRule(t, chains)
-		if err != nil {
-			return nil, err
-		}
-		if held {
-			stale = append(stale, &nft.Table{Family: family, Name: t.Name})
-		}
-	}
-	return stale, nil
-}
-
-// holdsHeraclesRule reports whether any of chains in table t holds a rule
-// tagged by Heracles.
-func (c *Client) holdsHeraclesRule(t *nft.Table, chains []*nft.Chain) (bool, error) {
-	for _, ch := range chains {
-		if ch.Table == nil || ch.Table.Name != t.Name {
-			continue
-		}
-		rules, err := c.conn.GetRules(ch.Table, ch)
-		if err != nil {
-			return false, fmt.Errorf("list rules of %s %s: %w", t.Name, ch.Name, err)
-		}
-		if slices.ContainsFunc(rules, func(r *nft.Rule) bool { return heraclesTagged(r.UserData) }) {
-			return true, nil
-		}
-	}
-	return false, nil
+	logging.Trace(ctx, nil, "stale tables dropped", "tables", len(stale), "of_other_homes", others)
+	return others, nil
 }
 
 // families returns the families of the base chains this host can hold, once

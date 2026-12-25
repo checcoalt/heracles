@@ -866,7 +866,7 @@ func TestTwoHomesShareADaemonIntegration(t *testing.T) {
 
 // openplcItestImage is the tag the integration tests build the openplc-runner
 // image under: the pinned upstream OpenPLC Runtime v4 with the Heracles
-// bridge, built from runners/ (see config.toml's deployment.openplc_image).
+// bridge, built from runners/ (see config.toml's deployment.images.openplc).
 const openplcItestImage = "heracles/openplc-runner:itest"
 
 // TestDeployOpenPLCNodeRealImage is a Tier-4 test: it deploys an openplc node

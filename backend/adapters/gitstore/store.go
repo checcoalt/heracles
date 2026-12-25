@@ -84,7 +84,7 @@ const (
 	ModeSubmodule
 )
 
-// String names the mode the way a diff summary shows it.
+// String names the mode, for the errors that refuse one.
 func (m Mode) String() string {
 	switch m {
 	case ModeRegular:

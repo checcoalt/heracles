@@ -373,7 +373,7 @@ export function scenarioVcsApi(
         return { revision };
       });
       if (!prepared) throw new Error('The backend prepared no commit.');
-      const saved = (await call(() => settings.getConfig({}))).config?.values ?? {};
+      const saved = (await call(() => settings.getConfig({}))).config?.saved?.values ?? {};
       return {
         id: prepared.preparationId,
         branch: prepared.branch,

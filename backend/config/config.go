@@ -1,15 +1,16 @@
 // Package config reads, validates, edits and writes the backend's config.toml
-// as typed structures, and prepares the user data home that holds it.
-// Unmodelled sections and keys are ignored, never rejected.
+// as typed structures, and prepares the user data home that holds it. The
+// home's file holds what the user changed; every other key has the value of
+// the config.toml shipped with Heracles.
 package config
 
 import (
-	"bytes"
 	"cmp"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -55,76 +56,46 @@ type AppConfig struct {
 	Observer Observer `toml:"observer"`
 }
 
-// Load reads and validates the complete backend configuration at path.
-func Load(path string) (*AppConfig, error) {
-	return LoadOver(path, AppConfig{})
-}
-
-// LoadOver reads the configuration at path over defaults: a key the file
-// lacks keeps its default, and the file itself is not touched. The host's
-// ports and devices and the build arguments never have defaults: they are the
-// user's own inventories, which the file alone declares.
-func LoadOver(path string, defaults AppConfig) (*AppConfig, error) {
+// load reads the file at path over cfg, whose keys the file lacks keep their
+// value, and validates the result. A key AppConfig does not model is refused.
+func load(path string, cfg *AppConfig) error {
 	// #nosec G304 -- path is the backend-controlled config.toml, not user input.
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read config %q: %w", path, err)
+		return fmt.Errorf("read config: %w", err)
 	}
-	// The decoder would merge the file's entries into a default map
-	defaults.Hardware.Ports, defaults.Hardware.Devices = nil, nil
-	defaults.Deployment.BuildArgs = BuildArgs{}
-	return parseOver(data, defaults)
-}
-
-// configHeader opens every file Save writes.
-const configHeader = `# Heracles backend configuration. Every key is documented in
-# docs/config-reference.md. This file is rewritten wholesale by the backend
-# (PutConfig) as well as by hand; do not add comments here, they will not
-# survive the next write.
-
-`
-
-// Save validates cfg and atomically replaces the file at path with it, as a
-// complete TOML document, keeping an existing file's mode. A symlink at path
-// keeps its link, its target being replaced; a dangling one is refused.
-func Save(path string, cfg *AppConfig) error {
-	if err := Validate(cfg); err != nil {
-		return err
-	}
-	if _, err := os.Lstat(path); err == nil {
-		if path, err = filepath.EvalSymlinks(path); err != nil {
-			return fmt.Errorf("resolve config: %w", err)
-		}
-	}
-	var buf bytes.Buffer
-	buf.WriteString(configHeader)
-	if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
-		return fmt.Errorf("encode config: %w", err)
-	}
-	mode := newConfigMode
-	if info, err := os.Stat(path); err == nil {
-		mode = info.Mode().Perm()
-	}
-	if err := writeAtomic(path, buf.Bytes(), mode); err != nil {
-		return fmt.Errorf("replace config %q: %w", path, err)
+	if err := decode(data, cfg); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
 }
 
-// Parse unmarshals and validates a complete in-memory configuration.
-func Parse(data []byte) (*AppConfig, error) {
-	return parseOver(data, AppConfig{})
+// decode unmarshals data over cfg and validates the result.
+func decode(data []byte, cfg *AppConfig) error {
+	meta, err := toml.Decode(string(data), cfg)
+	if err != nil {
+		return fmt.Errorf("parse config: %w", err)
+	}
+	if unknown := meta.Undecoded(); len(unknown) > 0 {
+		return unknownKeysError(unknown)
+	}
+	return Validate(cfg)
 }
 
-// parseOver unmarshals data over cfg and validates the result.
-func parseOver(data []byte, cfg AppConfig) (*AppConfig, error) {
-	if err := toml.Unmarshal(data, &cfg); err != nil {
-		return nil, fmt.Errorf("parse config: %w", err)
+// imageKey matches a key of [deployment] that says something about an image.
+var imageKey = regexp.MustCompile(`^deployment\.(build_args|\w+_(image|context|dockerfile)$)`)
+
+// unknownKeysError names every key of a file that sets nothing, and the table
+// that holds the settings of a framework image when one is among them.
+func unknownKeysError(unknown []toml.Key) error {
+	names, hint := make([]string, len(unknown)), ""
+	for i, key := range unknown {
+		names[i] = key.String()
+		if imageKey.MatchString(names[i]) {
+			hint = "; the keys of an image are image, context, dockerfile and build_args, in [deployment.images.<image>] for runner, qemu, frr and openplc"
+		}
 	}
-	if err := Validate(&cfg); err != nil {
-		return nil, err
-	}
-	return &cfg, nil
+	return fmt.Errorf("config: unknown keys: %s%s (docs/config-reference.md lists every key)", strings.Join(names, ", "), hint)
 }
 
 // newConfigMode is the mode of a newly created config.toml.
@@ -171,9 +142,6 @@ func writeAndSync(f *os.File, data []byte, mode os.FileMode) error {
 // Validate checks every section of cfg for required values and well-formed
 // ranges and returns the first problem, naming its key.
 func Validate(cfg *AppConfig) error {
-	if cfg == nil {
-		return errors.New("config: cfg is nil")
-	}
 	return cmp.Or(
 		cfg.Paths.validate(),
 		cfg.Orchestration.validate(),
@@ -199,9 +167,9 @@ func Validate(cfg *AppConfig) error {
 // number is a value positive accepts: a count, a size or a duration.
 type number interface{ ~int | ~int64 }
 
-// required refuses an empty value of key.
+// required refuses a blank value of key.
 func required(key, value string) error {
-	if value == "" {
+	if strings.TrimSpace(value) == "" {
 		return fmt.Errorf("config: %s is required", key)
 	}
 	return nil

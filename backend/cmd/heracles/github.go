@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"heracles/backend/adapters/github"
-	"heracles/backend/api"
 	"heracles/backend/config"
 	domaingithub "heracles/backend/domain/github"
 	"heracles/backend/orchestration/diagnostics"
@@ -15,25 +14,21 @@ import (
 )
 
 // gitHubIntegration is the authorization service and, only when the
-// integration is ready, the GitHub clients and the exposure policy.
+// integration is ready, the GitHub clients.
 type gitHubIntegration struct {
 	auth    *githubauth.Service
-	policy  *api.OriginPolicy
 	repos   domaingithub.Repositories
 	gitHTTP *http.Client
-	// origins are the browser origins the policy admits.
-	origins []string
 }
 
 // newGitHubIntegration builds the authorization service, plus the GitHub
-// clients and exposure policy only when the integration is ready; otherwise
-// the API behaves as without it.
-func newGitHubIntegration(cfg *config.AppConfig, logger *slog.Logger) (gitHubIntegration, error) {
+// clients only when the integration is ready.
+func newGitHubIntegration(cfg *config.AppConfig, logger *slog.Logger) gitHubIntegration {
 	settings := githubauth.SettingsFrom(cfg)
 	if settings.State != githubauth.IntegrationReady {
-		return gitHubIntegration{auth: githubauth.New(settings, nil, githubauth.SystemClock{}, logger)}, nil
+		return gitHubIntegration{auth: githubauth.New(settings, nil, githubauth.SystemClock{}, logger)}
 	}
-	client, err := github.New(github.Options{
+	client := github.New(github.Options{
 		ClientID:            cfg.GitHub.ClientID,
 		RequestTimeout:      cfg.GitHub.RequestTimeout,
 		MaxResponseBytes:    cfg.GitHub.MaxResponseBytes,
@@ -42,34 +37,28 @@ func newGitHubIntegration(cfg *config.AppConfig, logger *slog.Logger) (gitHubInt
 		MessageMaxBytes:     cfg.GitHub.RemoteMessageMaxBytes,
 		UseEnvironmentProxy: cfg.GitHub.UseEnvironmentProxy,
 	})
-	if err != nil {
-		return gitHubIntegration{}, err
-	}
-	origins, hosts := cfg.API.AllowedOriginSet()
 	return gitHubIntegration{
-		auth:    githubauth.New(settings, client, githubauth.SystemClock{}, logger),
-		policy:  api.NewOriginPolicy(origins, hosts, logger),
-		repos:   client,
-		origins: origins,
+		auth:  githubauth.New(settings, client, githubauth.SystemClock{}, logger),
+		repos: client,
 		// GitHub answers a push only after the whole pack, so a Git response
 		// is awaited as long as the remote operation may last.
 		gitHTTP: github.NewGitHTTPClient(github.GitClientOptions{
 			ResponseHeaderTimeout: cfg.GitHub.RemoteOperationTimeout,
 			UseEnvironmentProxy:   cfg.GitHub.UseEnvironmentProxy,
 		}),
-	}, nil
+	}
 }
 
 // printGitHubIntegration reports the integration's state as one startup
 // line in the shared vocabulary: [INFO] disabled, [WARN] requested but
 // refused (with every problem, so the operator can fix the configuration),
-// [OK] enabled with the origins the exposure policy admits.
-func printGitHubIntegration(w io.Writer, integration githubauth.Integration, origins []string) {
+// [OK] enabled.
+func printGitHubIntegration(w io.Writer, integration githubauth.Integration) {
 	r := diagnostics.Result{Label: "GitHub integration"}
 	switch integration.State {
 	case githubauth.IntegrationReady:
 		r.Status = diagnostics.StatusOK
-		r.Detail = "enabled; local exposure policy active for " + strings.Join(origins, ", ")
+		r.Detail = "enabled"
 	case githubauth.IntegrationUnavailable:
 		r.Status = diagnostics.StatusWarning
 		r.Detail = "requested but not enabled, the rest of Heracles runs as usual: " + strings.Join(integration.Problems, "; ")

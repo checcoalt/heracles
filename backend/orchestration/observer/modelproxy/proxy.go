@@ -1,17 +1,16 @@
 // Package modelproxy is the observer's recording reverse proxy for the model
 // calls of actor nodes. An actor calls it with an identity token instead of a
-// provider key; the proxy records the raw request and response bytes in the
-// open observer run of the actor's scenario, then forwards the call to the
-// active provider of the actor's chain with that provider's key and model,
-// moving to the next provider after repeated provider failures. Hub fans the
-// recorded bytes out to live watchers.
+// provider key; the proxy records in the open observer run of the actor's
+// scenario the request body it sends and the response bytes it relays, and
+// forwards the call to the active provider of the actor's chain with that
+// provider's key and model, moving to the next provider after repeated provider
+// failures.
 package modelproxy
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -82,14 +81,8 @@ type Proxy struct {
 
 // New builds a Proxy that authenticates callers against identities, records
 // into the run runOf returns for the caller's scenario and forwards each call
-// to its route's active provider. It fails on a failover threshold or request cap below 1.
-func New(cfg Config, identities *Registry, runOf func(scenario string) *observer.Run, logger *slog.Logger) (*Proxy, error) {
-	if cfg.FailoverErrors < 1 {
-		return nil, errors.New("modelproxy: failover errors must be at least 1")
-	}
-	if cfg.MaxRequestBytes < 1 {
-		return nil, errors.New("modelproxy: max request bytes must be positive")
-	}
+// to its route's active provider.
+func New(cfg Config, identities *Registry, runOf func(scenario string) *observer.Run, logger *slog.Logger) *Proxy {
 	logger = logging.WithComponent(logger, "observer/modelproxy")
 	p := &Proxy{
 		cfg:        cfg,
@@ -106,7 +99,7 @@ func New(cfg Config, identities *Registry, runOf func(scenario string) *observer
 		ErrorHandler:   p.upstreamFailed,
 		ErrorLog:       slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
-	return p, nil
+	return p
 }
 
 // ServeHTTP authenticates the caller, checks the path and the bounds on calls
@@ -130,8 +123,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body = withModel(body, up.Model)
 
-	// Open the record before forwarding, so no byte goes upstream unrecorded
-	ex, err := p.rec.open(ctx, rt.caller, up.Name, r.Method, r.URL.RequestURI())
+	// Recorded before it is forwarded, so no byte goes upstream unrecorded
+	ex, err := p.rec.open(ctx, rt.caller, up.Name, r.Method, r.URL.RequestURI(), body)
 	if err != nil {
 		logging.FromContext(ctx, nil).Error("cannot record model call", "error", err)
 		http.Error(w, "observer cannot record this call", http.StatusInternalServerError)
@@ -139,7 +132,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer p.finish(ctx, ex)
 
-	r.Body = ex.teeRequest(io.NopCloser(bytes.NewReader(body)))
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))
 	c := &call{ex: ex, route: rt, index: index, upstream: up}
 	p.forward.ServeHTTP(w, r.WithContext(context.WithValue(ctx, callKey{}, c)))

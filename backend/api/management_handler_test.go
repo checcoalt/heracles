@@ -66,12 +66,12 @@ type fakeManagement struct {
 	renderYAML                                                     string
 	renderErr                                                      error
 
-	tutorials   []orchestration.TutorialSection
+	tutorials   []management.TutorialSection
 	template    *schema.Scenario
 	templateErr error
-	// chapterImages and chapterImagesErr are TutorialChapterImages's answer.
-	chapterImages    []orchestration.TutorialImage
-	chapterImagesErr error
+	// chapter and chapterErr are TutorialChapter's answer.
+	chapter    management.TutorialChapter
+	chapterErr error
 
 	scenario          schema.Scenario
 	getScenarioErr    error
@@ -168,13 +168,13 @@ func (f *fakeManagement) Template(_ context.Context, id string) (*schema.Scenari
 	return f.template, f.templateErr
 }
 
-func (f *fakeManagement) Tutorials() []orchestration.TutorialSection {
+func (f *fakeManagement) Tutorials() []management.TutorialSection {
 	return f.tutorials
 }
 
-func (f *fakeManagement) TutorialChapterImages(slug string) ([]orchestration.TutorialImage, error) {
+func (f *fakeManagement) TutorialChapter(slug string) (management.TutorialChapter, error) {
 	f.gotID = slug
-	return f.chapterImages, f.chapterImagesErr
+	return f.chapter, f.chapterErr
 }
 
 func (f *fakeManagement) GetScenario(_ context.Context, id string) (*schema.Scenario, string, error) {

@@ -267,7 +267,7 @@ func TestShutdownGivesUpAtItsDeadline(t *testing.T) {
 	writeScenario(t, root, "demo", "nodes:\n  - {name: plc1, image: img}\n")
 	dep := &blockingDeployer{recordingDeployer: &recordingDeployer{}, release: make(chan struct{})}
 	cfg := testOrchConfig(root)
-	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := New(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	progress, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), false)
 	stream := progress.Events
 	if err != nil {

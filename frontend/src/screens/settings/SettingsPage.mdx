@@ -25,8 +25,8 @@ Finds and changes one value: browser preferences, and config.toml through GetCon
 
 ## Data model
 
-GetConfig gives dotted keys. Map entries are keys too: `hardware.ports.<name>`,
-`deployment.build_args.<image>.<ARG>`. Removing an entry is a removal at save. Hardware maps are edited as `name=value` lists and
+GetConfig gives dotted keys, and PutConfig answers with the same view after the edit. Map entries are keys too: `hardware.ports.<name>`,
+`deployment.images.<image>.build_args.<ARG>`. Removing an entry is a removal at save. Hardware maps are edited as `name=value` lists and
 expanded into entry updates and removals when saved.
 
 ## Behavior

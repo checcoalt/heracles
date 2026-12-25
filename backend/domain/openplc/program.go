@@ -57,11 +57,6 @@ type Variable struct {
 	Reason string
 }
 
-// Supported reports whether the bridge can map v into an io map.
-func (v Variable) Supported() bool {
-	return v.Reason == ""
-}
-
 // ClassifyArchive tells a compiled program (configuration.cpp) from an Editor
 // project (project.json), each at the archive root or under one top folder; a
 // compiled program wins when both are present. It fails with ErrNotProgram

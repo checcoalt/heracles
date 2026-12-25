@@ -19,8 +19,8 @@ import (
 const fixtureTutorials = "e2e/testdata/tutorials"
 
 // TestTutorialFixtureCatalogReachesTheWire checks the catalog the backend
-// loaded reaches the wire: the chapter embedding a template, that template's
-// topology, and NotFound for a template no chapter embeds.
+// loaded reaches the wire: a chapter with its text, the topology of a template it
+// embeds, and NotFound for a template no chapter embeds.
 func TestTutorialFixtureCatalogReachesTheWire(t *testing.T) {
 	srv := harness.Start(t, harness.WithTutorials(fixtureTutorials))
 	ctx := context.Background()
@@ -37,8 +37,12 @@ func TestTutorialFixtureCatalogReachesTheWire(t *testing.T) {
 			}
 		}
 	}
-	if chapter == nil || !strings.Contains(chapter.GetMarkdown(), "template: coupled-processes") {
-		t.Fatalf("ListTutorials: no start-fixtures chapter embedding its templates in %v", list.Msg.GetSections())
+	if chapter == nil || chapter.GetMinutes() < 1 {
+		t.Fatalf("ListTutorials: no start-fixtures chapter with its reading time in %v", list.Msg.GetSections())
+	}
+	content, err := srv.Tutorial.GetChapter(ctx, connect.NewRequest(&heraclesv1.GetChapterRequest{Slug: chapter.GetSlug()}))
+	if err != nil || !strings.Contains(content.Msg.GetMarkdown(), "template: coupled-processes") {
+		t.Fatalf("GetChapter = %v, %v; want the text embedding its templates", content, err)
 	}
 
 	tmpl, err := srv.Tutorial.GetTemplate(ctx, connect.NewRequest(&heraclesv1.GetTemplateRequest{TemplateId: "coupled-processes"}))

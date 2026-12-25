@@ -183,10 +183,7 @@ func newPipeClient(t *testing.T, dial func() (net.Conn, error)) *Client {
 	t.Helper()
 	tr := &http.Transport{DialTLSContext: func(context.Context, string, string) (net.Conn, error) { return dial() }}
 	t.Cleanup(tr.CloseIdleConnections)
-	c, err := New(Options{ClientID: testClientID, RequestTimeout: 5 * time.Second, MaxResponseBytes: 4096, ListingMaxBytes: 1, PullRequestMaxBytes: 1 << 20, MessageMaxBytes: 1, Transport: tr})
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := New(Options{ClientID: testClientID, RequestTimeout: 5 * time.Second, MaxResponseBytes: 4096, ListingMaxBytes: 1, PullRequestMaxBytes: 1 << 20, MessageMaxBytes: 1, Transport: tr})
 	return c
 }
 

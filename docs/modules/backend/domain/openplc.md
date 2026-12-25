@@ -19,7 +19,6 @@ classDiagram
         +string Address
         +string Type
         +string Reason
-        +Supported() bool
     }
     class Area {
         <<byte>>
@@ -39,7 +38,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `ArchiveKind` | What an archive holds: `Compiled`, a program the OpenPLC Editor v4.3 compiled (it carries `configuration.cpp`), or `Project`, an Editor project the framework compiles first (it carries `project.json`). |
-| `Variable` | One located variable of a compiled program: its name, its address, its IEC type in upper case (empty when the program does not state it) and `Reason`, why the Heracles bridge cannot map it; `Supported()` is true when `Reason` is empty. |
+| `Variable` | One located variable of a compiled program: its name, its address, its IEC type in upper case (empty when the program does not state it) and `Reason`, why the Heracles bridge cannot map it, empty when it can. |
 | `Area` | The area of a located variable: `I`, `Q` or `M`. Only `AreaOutput` is exported, because callers only need to tell outputs apart. |
 | `ErrNotProgram` | The sentinel every archive failure wraps: not a zip, neither marker file, a file that cannot be read, is too large or is malformed. |
 | `ErrCompile` | An Editor project that does not compile, with the Editor's own messages, or that gave no result in time. |

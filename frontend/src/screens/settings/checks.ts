@@ -8,7 +8,7 @@ export function checkKey(key: string, valueOf: (key: string) => ConfigValue | un
   if (value === undefined) return undefined;
   const def = settingOf(key);
   if (def) return checkSetting(def, value);
-  if (key.startsWith('deployment.build_args.')) return checkOverride(String(value));
+  if (key.startsWith('deployment.images.')) return checkOverride(String(value));
   if (key === 'hardware.ports' || key === 'hardware.devices')
     return checkMap(value as readonly string[], key.endsWith('devices'));
   return undefined;

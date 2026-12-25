@@ -17,20 +17,6 @@ const (
 	EventError
 )
 
-// String renders an EventKind for logs and wire encoding.
-func (k EventKind) String() string {
-	switch k {
-	case EventInfo:
-		return "info"
-	case EventWarning:
-		return "warning"
-	case EventError:
-		return "error"
-	default:
-		return "unknown"
-	}
-}
-
 // Event is one entry in a scenario's lifecycle or runtime stream.
 type Event struct {
 	// Kind is the event's severity.

@@ -56,7 +56,7 @@ func (o Observer) validate() error {
 // ModelProxy configures the OpenAI-compatible reverse proxy actor nodes
 // call instead of a model provider.
 type ModelProxy struct {
-	// Enabled starts the proxy listener; when false the rest is not validated.
+	// Enabled starts the proxy listener.
 	Enabled bool `toml:"enabled"`
 	// Listen is the proxy's "host:port", with a wildcard host so every
 	// scenario gateway reaches it.
@@ -78,12 +78,8 @@ type ModelProxy struct {
 	MaxRequestBytes int64 `toml:"max_request_bytes"`
 }
 
-// validate checks the listen address, the limits and the allowed paths of
-// an enabled proxy.
+// validate checks the listen address, the limits and the allowed paths.
 func (m ModelProxy) validate() error {
-	if !m.Enabled {
-		return nil
-	}
 	if _, err := m.Port(); err != nil {
 		return fmt.Errorf("config: observer.model_proxy.listen: %w", err)
 	}
@@ -97,7 +93,7 @@ func (m ModelProxy) validate() error {
 		return err
 	}
 	if len(m.AllowedPaths) == 0 {
-		return errors.New("config: observer.model_proxy.allowed_paths must name at least one path when the model proxy is enabled")
+		return errors.New("config: observer.model_proxy.allowed_paths must name at least one path")
 	}
 	for _, p := range m.AllowedPaths {
 		if !strings.HasPrefix(p, "/") || path.Clean(p) != p {

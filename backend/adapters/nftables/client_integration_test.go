@@ -118,10 +118,15 @@ func TestApplyReplaceAndTeardownIntegration(t *testing.T) {
 	}
 }
 
-// TestResetIntegration applies two scenarios, then Reset drops the home's
-// table so no scenario's rules survive, and a second Reset over the now-absent
+// liveHomes reports every home but gone as live.
+func liveHomes(gone string) func(string) bool {
+	return func(home string) bool { return home != gone }
+}
+
+// TestDropStaleIntegration applies two scenarios, then DropStale drops the home's
+// table so no scenario's rules survive, and a second one over the now-absent
 // tables is a no-op.
-func TestResetIntegration(t *testing.T) {
+func TestDropStaleIntegration(t *testing.T) {
 	c := integrationClient(t)
 	const a, b = "heracles-it-reset-a", "heracles-it-reset-b"
 	defer func() { _ = c.Teardown(context.Background(), a); _ = c.Teardown(context.Background(), b) }()
@@ -131,41 +136,41 @@ func TestResetIntegration(t *testing.T) {
 			t.Fatalf("ApplyScenarioRules(%s): %v", id, err)
 		}
 	}
-	if err := c.Reset(context.Background()); err != nil {
-		t.Fatalf("Reset: %v", err)
+	if _, err := c.DropStale(context.Background(), liveHomes("")); err != nil {
+		t.Fatalf("DropStale: %v", err)
 	}
 	for _, id := range []string{a, b} {
 		for _, bc := range baseChains {
 			if got := taggedRules(t, c, bc, id); len(got) != 0 {
-				t.Errorf("after Reset, chain %s still holds %d rules of %s", bc.name, len(got), id)
+				t.Errorf("after DropStale, chain %s still holds %d rules of %s", bc.name, len(got), id)
 			}
 		}
 	}
-	if err := c.Reset(context.Background()); err != nil {
-		t.Fatalf("Reset of absent tables: %v", err)
+	if _, err := c.DropStale(context.Background(), liveHomes("")); err != nil {
+		t.Fatalf("DropStale of absent tables: %v", err)
 	}
 }
 
 // TestHomesAreIsolatedIntegration applies the same scenario id from two
-// homes, then checks one home's Reset leaves the other's rules in place and
+// homes, then checks one home's DropStale leaves the other's rules in place and
 // that DropStale removes them once their home is reported gone.
 func TestHomesAreIsolatedIntegration(t *testing.T) {
 	mine, other := integrationClient(t), integrationClientOf(t, "itestother")
 	const id = "heracles-it-homes"
-	defer func() { _ = mine.Reset(context.Background()); _ = other.Reset(context.Background()) }()
+	defer func() { _, _ = mine.DropStale(context.Background(), liveHomes("itestother")) }()
 
 	for _, c := range []*Client{mine, other} {
 		if err := c.ApplyScenarioRules(context.Background(), id, ScenarioNetwork{Subnet: netip.MustParsePrefix("198.51.100.0/24")}, nil); err != nil {
 			t.Fatalf("ApplyScenarioRules(%s): %v", c.table, err)
 		}
 	}
-	if err := mine.Reset(context.Background()); err != nil {
-		t.Fatalf("Reset: %v", err)
+	if _, err := mine.DropStale(context.Background(), liveHomes("")); err != nil {
+		t.Fatalf("DropStale: %v", err)
 	}
 	if got := taggedRules(t, other, forwardChain, id); len(got) == 0 {
-		t.Fatal("one home's Reset removed the other home's rules")
+		t.Fatal("one home's DropStale removed the other home's rules")
 	}
-	if n, err := mine.DropStale(context.Background(), func(home string) bool { return home != "itestother" }); err != nil || n == 0 {
+	if n, err := mine.DropStale(context.Background(), liveHomes("itestother")); err != nil || n == 0 {
 		t.Fatalf("DropStale = %d, %v; want the gone home's tables dropped", n, err)
 	}
 	if got := taggedRules(t, other, forwardChain, id); len(got) != 0 {

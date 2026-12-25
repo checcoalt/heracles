@@ -298,14 +298,9 @@ func (s *Service) Integration() Integration {
 }
 
 // Shutdown ends every session (credentials dropped, workers cancelled) and
-// waits, within ctx, for every worker to return. Calls after the first
-// return at once.
+// waits, within ctx, for every worker to return.
 func (s *Service) Shutdown(ctx context.Context) error {
-	ended, first := s.detachSessions()
-	if !first {
-		return nil
-	}
-	for _, sess := range ended {
+	for _, sess := range s.detachSessions() {
 		sess.mu.Lock()
 		s.endLocked(sess)
 		sess.mu.Unlock()
@@ -318,22 +313,19 @@ func (s *Service) Shutdown(ctx context.Context) error {
 }
 
 // detachSessions marks the service closed and empties its tables,
-// returning the sessions it held; first is false when it was already
-// closed.
-func (s *Service) detachSessions() (ended []*session, first bool) {
+// returning the sessions it held.
+func (s *Service) detachSessions() []*session {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return nil, false
-	}
 	s.closed = true
+	var ended []*session
 	for _, sess := range s.sessions {
 		sess.timer.Stop()
 		ended = append(ended, sess)
 	}
 	s.sessions = map[string]*session{}
 	s.retired = map[string]retiredCookie{}
-	return ended, true
+	return ended
 }
 
 // waitWorkers waits until no attempt or refresh worker runs, or ctx ends;

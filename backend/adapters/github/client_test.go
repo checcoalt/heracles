@@ -85,7 +85,7 @@ func newTestClient(t *testing.T, status int, body string, headers ...string) (*C
 func newTestClientFunc(t *testing.T, respond func(*http.Request) (*http.Response, error)) (*Client, *fakeTransport) {
 	t.Helper()
 	ft := &fakeTransport{respond: respond}
-	c, err := New(Options{
+	c := New(Options{
 		ClientID:            testClientID,
 		RequestTimeout:      time.Second,
 		MaxResponseBytes:    4096,
@@ -95,9 +95,6 @@ func newTestClientFunc(t *testing.T, respond func(*http.Request) (*http.Response
 		Transport:           ft,
 		Now:                 func() time.Time { return time.Unix(1_700_000_000, 0) },
 	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
 	return c, ft
 }
 
@@ -125,21 +122,10 @@ func formOf(t *testing.T, r recorded) url.Values {
 	return v
 }
 
-// TestNewValidatesOptions covers: new validates options.
-func TestNewValidatesOptions(t *testing.T) {
-	if _, err := New(Options{RequestTimeout: time.Second, MaxResponseBytes: 1, ListingMaxBytes: 1, PullRequestMaxBytes: 1, MessageMaxBytes: 1}); err == nil {
-		t.Fatal("missing client ID accepted")
-	}
-	if _, err := New(Options{ClientID: "x", MaxResponseBytes: 1, ListingMaxBytes: 1, PullRequestMaxBytes: 1, MessageMaxBytes: 1}); err == nil {
-		t.Fatal("zero timeout accepted")
-	}
-	if _, err := New(Options{ClientID: "x", RequestTimeout: time.Second}); err == nil {
-		t.Fatal("zero response limit accepted")
-	}
-	c, err := New(Options{ClientID: "x", RequestTimeout: time.Second, MaxResponseBytes: 1, ListingMaxBytes: 1, PullRequestMaxBytes: 1, MessageMaxBytes: 1})
-	if err != nil {
-		t.Fatalf("New with the production transport: %v", err)
-	}
+// TestNewDefaults checks a client without a test's transport and clock gets the
+// production ones.
+func TestNewDefaults(t *testing.T) {
+	c := New(Options{ClientID: "x"})
 	if _, ok := c.http.Transport.(*http.Transport); !ok || c.now == nil {
 		t.Fatalf("production defaults not applied: %T", c.http.Transport)
 	}
@@ -561,10 +547,7 @@ func TestCertificateVerificationIsEnforced(t *testing.T) {
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	srv.StartTLS()
 	defer srv.Close()
-	c, err := New(Options{ClientID: testClientID, RequestTimeout: 5 * time.Second, MaxResponseBytes: 4096, ListingMaxBytes: 1, PullRequestMaxBytes: 1, MessageMaxBytes: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := New(Options{ClientID: testClientID, RequestTimeout: 5 * time.Second, MaxResponseBytes: 4096, ListingMaxBytes: 1, PullRequestMaxBytes: 1, MessageMaxBytes: 1})
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, http.NoBody)
 	if err != nil {
 		t.Fatal(err)

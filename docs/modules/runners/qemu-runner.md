@@ -209,7 +209,7 @@ flowchart LR
 ```
 
 - **Configuration.** The launcher reads no `config.toml` key; its timeouts and limits are
-  constants. The backend's keys that concern it are `qemu_image`, `qemu_context`,
+  constants. The backend's keys that concern it are `images.qemu`,
   `readiness_timeout`, `readiness_interval` and `stop_timeout` in
   [`[deployment]`](../../config-reference.md#deployment).
 - **Inputs from the backend.** The spec at `/heracles/spec.json`, the disk or kernel at

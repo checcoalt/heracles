@@ -74,11 +74,7 @@ func newLibrary(t *testing.T, cfg *config.AppConfig) *Library {
 	if err != nil {
 		t.Fatalf("sources.New: %v", err)
 	}
-	lib, err := NewLibrary(cfg, slog.New(slog.DiscardHandler), coord, &recordingGuard{}, &fakeCompiler{}, &tutorial.Catalog{}, fakeDisk{free: testFreeBytes}, fakeKVM(true))
-	if err != nil {
-		t.Fatalf("NewLibrary: %v", err)
-	}
-	return lib
+	return NewLibrary(cfg, slog.New(slog.DiscardHandler), coord, &recordingGuard{}, &fakeCompiler{}, &tutorial.Catalog{}, fakeDisk{free: testFreeBytes}, fakeKVM(true))
 }
 
 // testFreeBytes is the free space the test libraries' disk probe reports.

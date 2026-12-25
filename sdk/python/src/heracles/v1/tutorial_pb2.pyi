@@ -30,40 +30,39 @@ class TutorialSection(_message.Message):
     def __init__(self, id: _Optional[str] = ..., title: _Optional[str] = ..., description: _Optional[str] = ..., chapters: _Optional[_Iterable[_Union[TutorialChapter, _Mapping]]] = ...) -> None: ...
 
 class TutorialChapter(_message.Message):
-    __slots__ = ("slug", "title", "subtitle", "topics", "markdown")
+    __slots__ = ("slug", "title", "subtitle", "topics", "minutes")
     SLUG_FIELD_NUMBER: _ClassVar[int]
     TITLE_FIELD_NUMBER: _ClassVar[int]
     SUBTITLE_FIELD_NUMBER: _ClassVar[int]
     TOPICS_FIELD_NUMBER: _ClassVar[int]
-    MARKDOWN_FIELD_NUMBER: _ClassVar[int]
+    MINUTES_FIELD_NUMBER: _ClassVar[int]
     slug: str
     title: str
     subtitle: str
     topics: _containers.RepeatedScalarFieldContainer[str]
-    markdown: str
-    def __init__(self, slug: _Optional[str] = ..., title: _Optional[str] = ..., subtitle: _Optional[str] = ..., topics: _Optional[_Iterable[str]] = ..., markdown: _Optional[str] = ...) -> None: ...
+    minutes: int
+    def __init__(self, slug: _Optional[str] = ..., title: _Optional[str] = ..., subtitle: _Optional[str] = ..., topics: _Optional[_Iterable[str]] = ..., minutes: _Optional[int] = ...) -> None: ...
 
-class GetChapterImagesRequest(_message.Message):
+class GetChapterRequest(_message.Message):
     __slots__ = ("slug",)
     SLUG_FIELD_NUMBER: _ClassVar[int]
     slug: str
     def __init__(self, slug: _Optional[str] = ...) -> None: ...
 
-class GetChapterImagesResponse(_message.Message):
-    __slots__ = ("images",)
+class GetChapterResponse(_message.Message):
+    __slots__ = ("markdown", "images")
+    class ImagesEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: bytes
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[bytes] = ...) -> None: ...
+    MARKDOWN_FIELD_NUMBER: _ClassVar[int]
     IMAGES_FIELD_NUMBER: _ClassVar[int]
-    images: _containers.RepeatedCompositeFieldContainer[TutorialImage]
-    def __init__(self, images: _Optional[_Iterable[_Union[TutorialImage, _Mapping]]] = ...) -> None: ...
-
-class TutorialImage(_message.Message):
-    __slots__ = ("name", "media_type", "content")
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    MEDIA_TYPE_FIELD_NUMBER: _ClassVar[int]
-    CONTENT_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    media_type: str
-    content: bytes
-    def __init__(self, name: _Optional[str] = ..., media_type: _Optional[str] = ..., content: _Optional[bytes] = ...) -> None: ...
+    markdown: str
+    images: _containers.ScalarMap[str, bytes]
+    def __init__(self, markdown: _Optional[str] = ..., images: _Optional[_Mapping[str, bytes]] = ...) -> None: ...
 
 class GetTemplateRequest(_message.Message):
     __slots__ = ("template_id",)

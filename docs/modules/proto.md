@@ -69,7 +69,7 @@ classDiagram
 | `topology.proto` | none | The scenario model: `Scenario` (what `GetScenario` and `GetTemplate` return), `Topology`, `Node`, `Link`, `Interface`, `Radio`, `Signal`, `Bus`, the canvas layout and annotations. It mirrors [schema](backend/schema.md) field by field. |
 | `vcs.proto` | `VersionControlService` | A scenario's private Git storage: import, link, unlink, status with the branches and the history, commits, and with a GitHub repository fetch, update of a branch, push and pull requests. Error detail `VersionControlError`. |
 | `github.proto` | `GitHubService` | The browser session's GitHub authorization through a GitHub App's device flow. Error detail `GitHubError`. |
-| `tutorial.proto` | `TutorialService` | The tutorial catalog, the images its chapters cite and its scenario templates. |
+| `tutorial.proto` | `TutorialService` | The tutorial catalog, each chapter with the images it cites, and its scenario templates. |
 | `diagnostics.proto` | `DiagnosticsService` | The host readiness checks. A `CheckResult`'s `status` (`CheckStatus`) and `scope` say what the outcome blocks. |
 | `hostusage.proto` | `HostUsageService` | Host-wide CPU and memory usage, and the size, free space and threshold of the disk that holds the scenarios. |
 
@@ -183,7 +183,7 @@ flowchart TB
 ```
 
 - **Callers:** `backend/api` implements the handlers and translates to `orchestration`; `backend/cmd/heracles` mounts them on one HTTP mux. `frontend/src/api` is the browser's only use of the bindings; `sdk/python` wraps them in typed handles; `e2e` drives the compiled binary through the Go clients.
-- **Configuration:** the contract reads none. `GetConfig` and `PutConfig` carry `config.toml` itself, as dotted keys and their values, and `GetConfig` adds the `ARG`s each framework image's Dockerfile declares, with their defaults; see [Reading and editing at run time](../config-reference.md#reading-and-editing-at-run-time).
+- **Configuration:** the contract reads none. `GetConfig` and `PutConfig` both answer a `ConfigView`: every key as saved and as running, as dotted keys and their values, and the `ARG`s each framework image's Dockerfile declares, with their defaults; see [Reading and editing at run time](../config-reference.md#reading-and-editing-at-run-time).
 - **Host resources:** none.
 - **Secrets:** no message of `GitHubService` or `VersionControlService` carries a GitHub token or device code. The scenario model carries the secrets an author writes (protocol credentials, wireless passphrases and RADIUS secrets, routing keys, WireGuard private keys, a model provider's `api_key`) because the editor is where they are authored; [schema](backend/schema.md) marks them. `GetScenario` returns them with the other fields, and `ExportRequest` and `PrepareCommitRequest` carry them in clear only when their `include_secrets` is set. A `ModelProvider`'s `base_url` must be https or loopback http unless its `allow_insecure_http` (field 6) is set, in which case the key travels in clear.
 

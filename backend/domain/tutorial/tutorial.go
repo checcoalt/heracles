@@ -47,14 +47,18 @@ var scenarioBlockPattern = regexp.MustCompile("(?ms)^[ \t]*```" + scenarioBlockL
 // ErrTemplateNotFound reports a template id the catalog does not know.
 var ErrTemplateNotFound = errors.New("tutorial template not found")
 
+// ErrChapterNotFound reports a chapter slug the catalog does not know.
+var ErrChapterNotFound = errors.New("tutorial chapter not found")
+
+// wordsPerMinute is the reading speed Chapter.Minutes assumes.
+const wordsPerMinute = 200
+
 // Catalog is the loaded tutorials: sections in display order, and where
 // their templates live.
 type Catalog struct {
 	Sections []Section
 	// root is the tutorials directory the catalog was loaded from.
 	root string
-	// logger reports what Load leaves out.
-	logger *slog.Logger
 }
 
 // Section is a named group of chapters.
@@ -65,17 +69,20 @@ type Section struct {
 	Chapters    []Chapter
 }
 
-// Chapter is one guided example: its metadata, its Markdown, the templates
-// its Markdown embeds, in order of appearance, and the images it cites, each once,
-// in order of first appearance.
+// Chapter is one guided example.
 type Chapter struct {
-	Slug      string
-	Title     string
-	Subtitle  string
-	Topics    []string
-	Markdown  string
+	Slug     string
+	Title    string
+	Subtitle string
+	Topics   []string
+	// Minutes is how long the Markdown takes to read, at least one.
+	Minutes  int
+	Markdown string
+	// Templates are the templates the Markdown embeds, in order of appearance.
 	Templates []string
-	Images    []Image
+	// Images are the diagrams the Markdown cites, by file name: SVG as it is on
+	// disk, neither checked nor rewritten.
+	Images map[string][]byte
 }
 
 // rawCatalog mirrors catalog.yaml.
@@ -106,7 +113,7 @@ type scenarioBlock struct {
 
 // Load reads the catalog under dir, with every chapter's Markdown and images. It
 // refuses a catalog whose ids are malformed or repeated, a chapter whose
-// file is missing, a block naming a template that does not exist, and a
+// file or a diagram of it cannot be read, a block naming a template that does not exist, and a
 // template no chapter embeds. It logs a summary of what it loaded on logger,
 // which must not be nil.
 func Load(dir string, logger *slog.Logger) (*Catalog, error) {
@@ -114,7 +121,7 @@ func Load(dir string, logger *slog.Logger) (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	cat := &Catalog{root: dir, logger: logger}
+	cat := &Catalog{root: dir}
 	sectionIDs, slugs := map[string]bool{}, map[string]bool{}
 	for _, rs := range raw.Sections {
 		if err := checkUnique("section id", rs.ID, sectionIDs); err != nil {
@@ -135,6 +142,18 @@ func Load(dir string, logger *slog.Logger) (*Catalog, error) {
 	}
 	logger.Info("tutorials loaded", "dir", dir, "sections", len(cat.Sections), "chapters", chapters)
 	return cat, nil
+}
+
+// Chapter returns the chapter with slug, or ErrChapterNotFound.
+func (c *Catalog) Chapter(slug string) (Chapter, error) {
+	for _, s := range c.Sections {
+		for _, ch := range s.Chapters {
+			if ch.Slug == slug {
+				return ch, nil
+			}
+		}
+	}
+	return Chapter{}, fmt.Errorf("%w: %q", ErrChapterNotFound, slug)
 }
 
 // TemplateDir returns the scenario directory of template id (the one
@@ -195,9 +214,14 @@ func (c *Catalog) loadChapter(sectionID string, rc rawChapter) (Chapter, error) 
 			return Chapter{}, err
 		}
 	}
+	images, err := loadImages(dir, md)
+	if err != nil {
+		return Chapter{}, err
+	}
 	return Chapter{
 		Slug: rc.Slug, Title: rc.Title, Subtitle: rc.Subtitle, Topics: rc.Topics,
-		Markdown: string(md), Templates: templates, Images: loadImages(dir, string(md), c.logger),
+		Minutes:  max(1, (len(bytes.Fields(md))+wordsPerMinute-1)/wordsPerMinute),
+		Markdown: string(md), Templates: templates, Images: images,
 	}, nil
 }
 

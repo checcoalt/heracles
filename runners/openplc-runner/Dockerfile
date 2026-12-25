@@ -1,7 +1,7 @@
 # heracles/openplc-runner: the pinned OpenPLC Runtime v4 with the Heracles bridge
 # plugin and the OpenPLC Editor CLI. Build context: runners/.
 
-# Every pinned input is an ARG; [deployment.build_args.openplc] in config.toml
+# Every pinned input is an ARG; [deployment.images.openplc.build_args] in config.toml
 # overrides any of them.
 
 # The upstream runtime, pinned by digest: it runs only programs of its own toolchain.

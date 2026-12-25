@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -157,7 +159,93 @@ func TestNoStore(t *testing.T) {
 	}
 }
 
-// TestOriginPolicyGuardsWebSockets checks the shell WebSocket handshake goes
+// TestOriginPolicyKnowsItsOwnAddress checks a server without any allowed origin
+// accepts its own address, by its IP literal and as localhost, on whatever port
+// and interface the request arrives, and refuses each kind of foreign request.
+func TestOriginPolicyKnowsItsOwnAddress(t *testing.T) {
+	h := NewOriginPolicy(nil, nil, slog.New(slog.DiscardHandler)).Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	cases := []struct {
+		name, arrived, host, origin, site string
+		want                              int
+	}{
+		{"own address", "127.0.0.1:8081", "127.0.0.1:8081", "http://127.0.0.1:8081", "", http.StatusNoContent},
+		{"own address as localhost", "127.0.0.1:8081", "LocalHost:8081", "http://localhost:8081", "", http.StatusNoContent},
+		{"client that is no browser", "127.0.0.1:8081", "127.0.0.1:8081", "", "", http.StatusNoContent},
+		{"IPv6 loopback", "[::1]:8080", "[::1]:8080", "http://[::1]:8080", "", http.StatusNoContent},
+		{"address of the network", "192.168.1.10:8080", "192.168.1.10:8080", "http://192.168.1.10:8080", "", http.StatusNoContent},
+		{"default port left out", "127.0.0.1:80", "localhost", "http://127.0.0.1", "", http.StatusNoContent},
+		{"default port written", "127.0.0.1:80", "127.0.0.1:80", "", "", http.StatusNoContent},
+		{"name resolved to this address", "127.0.0.1:8081", "evil.example:8081", "http://evil.example:8081", "", http.StatusForbidden},
+		{"name resolved to it, without an origin", "192.168.1.10:8080", "evil.example:8080", "", "", http.StatusForbidden},
+		{"localhost on the network", "192.168.1.10:8080", "localhost:8080", "", "", http.StatusForbidden},
+		{"another address of this host", "127.0.0.1:8081", "192.168.1.10:8081", "", "", http.StatusForbidden},
+		{"another port", "127.0.0.1:8081", "127.0.0.1:8080", "", "", http.StatusForbidden},
+		{"foreign page", "127.0.0.1:8081", "127.0.0.1:8081", "https://evil.example", "", http.StatusForbidden},
+		{"page of another port", "127.0.0.1:8081", "127.0.0.1:8081", "http://127.0.0.1:3000", "", http.StatusForbidden},
+		{"own address over https", "127.0.0.1:8081", "127.0.0.1:8081", "https://127.0.0.1:8081", "", http.StatusForbidden},
+		{"origin without a scheme", "127.0.0.1:8081", "127.0.0.1:8081", "127.0.0.1:8081", "", http.StatusForbidden},
+		{"opaque origin", "127.0.0.1:8081", "127.0.0.1:8081", "null", "", http.StatusForbidden},
+		{"foreign request that names no destination", "127.0.0.1:8081", "127.0.0.1:8081", "", "cross-site", http.StatusForbidden},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.WithValue(t.Context(), http.LocalAddrContextKey, net.TCPAddrFromAddrPort(netip.MustParseAddrPort(c.arrived)))
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/", http.NoBody)
+			req.Host = c.host
+			for name, value := range map[string]string{"Origin": c.origin, "Sec-Fetch-Site": c.site} {
+				if value != "" {
+					req.Header.Set(name, value)
+				}
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != c.want {
+				t.Fatalf("status %d, want %d (%s)", rec.Code, c.want, rec.Body.String())
+			}
+		})
+	}
+}
+
+// TestOriginPolicyOpensALinkFromAnotherSite checks a link followed from another
+// site opens a page of Heracles, and that nothing else a foreign page can send
+// without an Origin does.
+func TestOriginPolicyOpensALinkFromAnotherSite(t *testing.T) {
+	h := testPolicy().Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	cases := []struct {
+		name, method, path, host, mode, dest, origin string
+		want                                         int
+	}{
+		{"link", http.MethodGet, "/scenarios/demo", "127.0.0.1:8080", "navigate", "document", "", http.StatusNoContent},
+		{"link to another name of this host", http.MethodGet, "/", "evil.example:8080", "navigate", "document", "", http.StatusForbidden},
+		{"link to a call", http.MethodGet, "/heracles.v1.ControlService/List", "127.0.0.1:8080", "navigate", "document", "", http.StatusForbidden},
+		{"link to a socket", http.MethodGet, "/ws/scenarios/demo/nodes/plc/shell", "127.0.0.1:8080", "navigate", "document", "", http.StatusForbidden},
+		{"form post", http.MethodPost, "/", "127.0.0.1:8080", "navigate", "document", "", http.StatusForbidden},
+		{"form with its origin", http.MethodGet, "/", "127.0.0.1:8080", "navigate", "document", "https://evil.example", http.StatusForbidden},
+		{"iframe", http.MethodGet, "/", "127.0.0.1:8080", "navigate", "iframe", "", http.StatusForbidden},
+		{"image", http.MethodGet, "/favicon.svg", "127.0.0.1:8080", "no-cors", "image", "", http.StatusForbidden},
+	}
+	for _, c := range cases {
+		for _, site := range []string{"cross-site", "same-site"} {
+			t.Run(c.name+"/"+site, func(t *testing.T) {
+				req := httptest.NewRequestWithContext(t.Context(), c.method, c.path, http.NoBody)
+				req.Host = c.host
+				req.Header.Set("Sec-Fetch-Site", site)
+				req.Header.Set("Sec-Fetch-Mode", c.mode)
+				req.Header.Set("Sec-Fetch-Dest", c.dest)
+				if c.origin != "" {
+					req.Header.Set("Origin", c.origin)
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				if rec.Code != c.want {
+					t.Fatalf("status %d, want %d (%s)", rec.Code, c.want, rec.Body.String())
+				}
+			})
+		}
+	}
+}
+
+// TestOriginPolicyGuardsWebSockets checks the handshake of a node WebSocket goes
 // through the same policy: a browser page on a foreign origin, or a
 // rebinding host, is refused before any shell opens.
 func TestOriginPolicyGuardsWebSockets(t *testing.T) {
@@ -168,10 +256,9 @@ func TestOriginPolicyGuardsWebSockets(t *testing.T) {
 	}}
 	srv := httptest.NewUnstartedServer(nil)
 	addr := srv.Listener.Addr().String()
-	origins, hosts := config.API{AllowedOrigins: []string{"http://" + addr}}.AllowedOriginSet()
 	mux := http.NewServeMux()
-	mux.Handle(NewShellHandler(ctrl, config.API{}, config.Shell{ReadBufferBytes: 4096, MaxTerminalDimension: 1000}, slog.New(slog.DiscardHandler)))
-	srv.Config.Handler = NewOriginPolicy(origins, hosts, slog.New(slog.DiscardHandler)).Wrap(mux)
+	mux.Handle(NewShellHandler(ctrl, config.Shell{ReadBufferBytes: 4096, MaxTerminalDimension: 1000}, slog.New(slog.DiscardHandler)))
+	srv.Config.Handler = NewOriginPolicy([]string{"http://localhost:5174"}, []string{"localhost:5174"}, slog.New(slog.DiscardHandler)).Wrap(mux)
 	srv.Start()
 	defer srv.Close()
 	url := "ws://" + addr + "/ws/scenarios/demo/nodes/plc1/shell"
@@ -201,7 +288,8 @@ func TestOriginPolicyGuardsWebSockets(t *testing.T) {
 		t.Fatal("a refused handshake opened a shell")
 	}
 	for name, opts := range map[string]*websocket.DialOptions{
-		"allowed page origin":      {HTTPHeader: http.Header{"Origin": {"http://" + addr}}},
+		"own page":                 {HTTPHeader: http.Header{"Origin": {"http://" + addr}}},
+		"allowed page":             {Host: "localhost:5174", HTTPHeader: http.Header{"Origin": {"http://localhost:5174"}}},
 		"local non-browser client": nil,
 	} {
 		conn, _, err := dial(opts)

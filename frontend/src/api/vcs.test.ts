@@ -273,7 +273,9 @@ describe('scenarioVcsApi', () => {
     create(VersionControlStatusSchema, { revision: 'r1', binding: { baseBranch: 'main', state: 'b1' } }),
   );
   const settings = (values: Record<string, string>): AuthorClient => ({
-    getConfig: vi.fn(() => Promise.resolve(create(GetConfigResponseSchema, { config: { values } }))),
+    getConfig: vi.fn(() =>
+      Promise.resolve(create(GetConfigResponseSchema, { config: { saved: { values } } })),
+    ),
     putConfig: vi.fn(() => Promise.resolve(create(PutConfigResponseSchema))),
   });
 

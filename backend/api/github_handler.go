@@ -111,7 +111,7 @@ func sessionCookies(h http.Header) []string {
 // setSessionCookie sets the session cookie when value is a new one: host
 // only (no Domain), whole site, HttpOnly, SameSite=Strict, no expiry (it
 // lasts as long as the backend keeps the session), and Secure when the
-// request's origin -- already validated by the exposure policy -- is
+// request's origin -- already validated by the origin policy -- is
 // https.
 func setSessionCookie(dst, request http.Header, value string) {
 	if value == "" {

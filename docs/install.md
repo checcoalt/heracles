@@ -8,7 +8,7 @@ Heracles runs on a Linux kernel: its substrate is Linux networking (network name
 | Started with | `bash scripts/docker-run.sh` | `./heracles` from the checkout |
 | For | running Heracles | running and developing it |
 
-Both use the same data directory, the **home**: `$HERACLES_HOME`, or `~/.heracles` when unset. It holds the scenarios, custom node types, VM disks, the live `config.toml` and `.env`. The [configuration reference](config-reference.md) describes how the home is created and what a missing key takes.
+Both use the same data directory, the **home**: `$HERACLES_HOME`, or `~/.heracles` when unset. It holds the scenarios, custom node types, VM disks, `config.toml`, which holds the settings you changed, and `.env`. The [configuration reference](config-reference.md) describes how the home is created and which defaults apply. One Heracles at a time runs on a home: a second start on it stops at once and says so.
 
 ## Supported platforms
 
@@ -28,7 +28,7 @@ From a checkout of a release tag:
 bash scripts/docker-run.sh
 ```
 
-The script builds the image `heracles:dev` from the checkout the first time, then starts the container `heracles`, waits until the server answers and prints where the GUI is: the `[api] address` of the configuration, `http://127.0.0.1:8080` by default. While a step runs, the last lines of its log show under it. To run a published image instead of building one, name it:
+The script builds the image `heracles:dev` from the checkout the first time, then starts the container `heracles`, waits until the server answers and prints where the GUI is, `http://127.0.0.1:8080` by default (`[api] address`). A server that cannot start, for example because its port is in use, is stopped and its log is printed. While a step runs, the last lines of its log show under it. To run a published image instead of building one, name it:
 
 ```bash
 HERACLES_IMAGE=ghcr.io/checcoalt/heracles:<version> bash scripts/docker-run.sh
@@ -47,7 +47,6 @@ A registry image is pulled when missing. The published image is `linux/amd64`; o
 | `HERACLES_HOME` | `~/.heracles` | The home, created when missing. |
 | `HERACLES_IMAGE` | `heracles:dev` | The image to run. |
 | `HERACLES_CONTAINER` | `heracles` | The container name. Starting replaces a container of that name. |
-| `HERACLES_HEALTH_ADDRESS` | `127.0.0.1:8080` | The address the image's health check connects to; set it when `[api] address` differs. |
 
 `docker logs -f heracles` shows the startup preflight and the log. Stopping, with `--stop` or `docker stop`, gives the binary 90 seconds to tear its running scenarios down before the daemon kills it.
 
@@ -67,7 +66,7 @@ The control plane wires links into node containers and programs the host's packe
 | `--mount /lib/modules`, read-only | The kernel module checks read the host's module tree; with `--wireless`, `modprobe` loads from it. |
 | `--cap-add SYS_MODULE`, entrypoint `heracles-wireless` (`--wireless`) | A copy of the binary whose grant adds `cap_sys_module`, raised into `modprobe` to load and unload `mac80211_hwsim` per wifi scenario. It can load any module, so it is opt-in. |
 | `--tty` | The startup banner and checks are colored only on a terminal, so `docker logs` shows them like the log lines. |
-| `--restart unless-stopped`, `--stop-timeout 90` | Restarts with the daemon; leaves time for the teardown. |
+| `--restart unless-stopped`, `--stop-timeout 90` | Restarts with the daemon, set once the server has answered; leaves time for the teardown. |
 
 The Docker socket is root-equivalent: the container is the trusted control plane, not a sandbox. Do not add `--security-opt no-new-privileges`: it makes the kernel ignore the binary's file capabilities, and the preflight then fails.
 
@@ -77,7 +76,7 @@ On macOS, the image can run on OrbStack's own engine: run the script from the Ma
 
 ## First start
 
-The binary prints a banner and its startup stages ([CLI output conventions](cli-output.md)). On first start it creates the home from the framework's `config.toml`, then checks the host: Docker, the capabilities, the kernel modules, the devices of vm nodes, the wireless stack, free disk space. A check that fails stops the startup, since no scenario could be deployed, and prints its remedy; a warning concerns only the node kinds the check names. The same checks are on the GUI's Diagnostics page ([diagnostics](modules/backend/orchestration/diagnostics.md)).
+The binary prints a banner and its startup stages ([CLI output conventions](cli-output.md)). On first start it creates the home, then checks the host: Docker, the capabilities, the kernel modules, the devices of vm nodes, the wireless stack, free disk space. A check that fails stops the startup, since no scenario could be deployed, and prints its remedy; a warning concerns only the node kinds the check names. The same checks are on the GUI's Diagnostics page ([diagnostics](modules/backend/orchestration/diagnostics.md)).
 
 | Node kind | Host needs |
 | :--- | :--- |
@@ -95,15 +94,15 @@ The first deploy of a scenario builds the node images it needs (`heracles/node-r
 Each home is one instance. Two instances with different homes share a host and a Docker daemon without touching each other's scenarios: every container, network and firewall table carries the home's id, and the startup sweep removes only its own ([configuration reference](config-reference.md#several-instances-on-one-host)). With the image, give each its own home, container name and API address:
 
 ```bash
-HERACLES_HOME=~/lab-b HERACLES_CONTAINER=heracles-b HERACLES_HEALTH_ADDRESS=127.0.0.1:8081 \
-    bash scripts/docker-run.sh
+mkdir -p ~/lab-b && printf '[api]\naddress = "127.0.0.1:8081"\n' > ~/lab-b/config.toml
+HERACLES_HOME=~/lab-b HERACLES_CONTAINER=heracles-b bash scripts/docker-run.sh
 ```
 
-with `address = "127.0.0.1:8081"` under `[api]` in `~/lab-b/config.toml` (start once to create it, edit, then start again). Both share the host network, so their API and model proxy addresses must differ. Two instances must never share one home.
+Both share the host network, so their API and model proxy addresses must differ.
 
 ## Upgrading
 
-Check out the new release tag, then start again: `bash scripts/docker-run.sh --build`, or `HERACLES_IMAGE=ghcr.io/checcoalt/heracles:<new version>`. The old container is stopped first, so its scenarios are torn down. The home's `config.toml` is kept as it is: a key the new version introduced takes its default until you set it. A deploy rebuilds the node images whose build context changed.
+Check out the new release tag, then start again: `bash scripts/docker-run.sh --build`, or `HERACLES_IMAGE=ghcr.io/checcoalt/heracles:<new version>`. The old container is stopped first, so its scenarios are torn down. The home's `config.toml` is kept as it is, and every key it does not set has the default of the new version. A key the new version does not have stops the start, which names it. A deploy rebuilds the node images whose build context changed.
 
 ## Developing from source
 
@@ -135,6 +134,6 @@ sudo setcap cap_net_admin,cap_net_raw,cap_sys_ptrace,cap_sys_admin+eip ./heracle
 
 The working directory is the framework root: the binary reads `config.toml`, `nodes/`, `protocols/`, `tutorials/`, `runners/` and `frontend/dist/` from it. Every build writes a new file without the grant, so apply `setcap` after each one. For wifi scenarios, add `cap_sys_module` to the grant and install `iw`, `hostapd` and `wpa_supplicant`. Running under `sudo` works but is not the intended mode: `sudo` usually switches the home to `/root/.heracles`, and files written in your own home become root's; the binary warns when it runs as root. File capabilities are ignored on a `nosuid` mount and absent on virtiofs (a checkout under `/Users` seen from an OrbStack machine): build on the Linux environment's own filesystem.
 
-For the GUI with live reload, run `npm run dev` in `frontend/` next to the running binary. The development server proxies the API to `[api] address`; its own origin must be in `[api] allowed_origins`.
+For the GUI with live reload, run `npm run dev` in `frontend/` next to the running binary. Its page, `http://127.0.0.1:5174`, reaches the API through the development server, which passes on only the requests of that page and needs no `allowed_origins`. It calls the `[api] address` of the checkout's `config.toml`; when your home sets another address, write the same one there while you develop, and restart `npm run dev`.
 
-The binary's flag (`-config`) and exit codes are on the [cmd/heracles](modules/backend/cmd/heracles.md) page.
+The binary's exit codes are on the [cmd/heracles](modules/backend/cmd/heracles.md) page.

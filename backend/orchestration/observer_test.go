@@ -188,7 +188,7 @@ nodes:
 	cfg := testOrchConfig(root)
 	cfg.Observer.ModelProxy.Enabled = true
 	cfg.Observer.ModelProxy.Listen = "0.0.0.0:8090"
-	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := New(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	progress, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), false)
 	if err != nil {
 		t.Fatalf("Deploy() = %v", err)
@@ -397,7 +397,7 @@ links:
 `)
 	cfg := testOrchConfig(root)
 	opener := &recordingOpener{}
-	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, Capturer: opener}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := New(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, Capturer: opener}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	id := deployedRunID(t, o)
 
 	pcapPath := filepath.Join(root, "demo", observer.DirName, id, "pcap", "a", "eth1-000001.pcap")
@@ -450,7 +450,7 @@ links:
 `)
 	cfg := testOrchConfig(root)
 	opener := &recordingOpener{}
-	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, Capturer: opener}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := New(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, Capturer: opener}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
@@ -575,7 +575,7 @@ nodes:
 	cfg.Observer.ModelProxy.Enabled = true
 	cfg.Observer.ModelProxy.Listen = "0.0.0.0:8090"
 	dep := &recordingDeployer{files: map[string]string{"/srv/notes.md": "changed by the node"}}
-	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := New(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	id := deployedRunID(t, o)
 	waitOrchPhase(t, o, "running")
 
@@ -618,7 +618,7 @@ nodes:
 		t.Fatal(err)
 	}
 	cfg := testOrchConfig(root)
-	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := New(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	id := deployedRunID(t, o)
 	waitOrchPhase(t, o, "running")
 	if err := destroy(context.Background(), o); err != nil {
@@ -646,7 +646,7 @@ nodes:
 	}
 	cfg := testOrchConfig(root)
 	cfg.Observer.MaxRunBytes = 4
-	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := New(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	id := deployedRunID(t, o)
 	waitOrchPhase(t, o, "running")
 	if err := destroy(context.Background(), o); err != nil {

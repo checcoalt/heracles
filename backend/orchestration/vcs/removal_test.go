@@ -65,11 +65,7 @@ func (f *fixture) trash() []storage.TrashedScenario {
 // service as the composition root wires it.
 func (f *fixture) library() *management.Library {
 	f.t.Helper()
-	lib, err := management.NewLibrary(f.cfg, slog.New(slog.DiscardHandler), f.coord, f.svc, noCompiler{}, &tutorial.Catalog{}, noDisk{}, noDisk{})
-	if err != nil {
-		f.t.Fatalf("NewLibrary: %v", err)
-	}
-	return lib
+	return management.NewLibrary(f.cfg, slog.New(slog.DiscardHandler), f.coord, f.svc, noCompiler{}, &tutorial.Catalog{}, noDisk{}, noDisk{})
 }
 
 // noDisk is a management.DiskProbe the removal tests never reach.

@@ -2,29 +2,34 @@
 
 `config.toml` holds every configurable value of the backend: timeouts, polling intervals, image tags, paths and numeric limits. Service code contains no such literals. The [config](modules/backend/config.md) package reads the file into typed structures, validates it, and writes it back.
 
-The file carries no per-key comments: the backend rewrites it whole when a setting is saved, and hand-written comments would not survive. This page documents every key instead. Quality-gate thresholds are not here; they live in `quality.toml` (see [Quality gate](quality.md)).
+There are two such files: the one shipped with Heracles, at the root of the checkout or image, holds the defaults, and the one in the data home holds what its user changed. This page documents every key. Quality-gate thresholds are not here; they live in `quality.toml` (see [Quality gate](quality.md)).
 
-**Conventions.** Durations use Go's syntax (`"500ms"`, `"5s"`, `"1h"`). *Default* is the value in the repository's `config.toml`. *Positive* means greater than zero. A table or key the backend does not model is ignored. A validation error names the key, as `config: <table>.<key> ...`.
+**Conventions.** Durations use Go's syntax (`"500ms"`, `"5s"`, `"1h"`). *Default* is the value in the shipped `config.toml`. *Positive* means greater than zero. *Required* means not blank. A key the backend does not know stops the start with an error that lists every such key of the file. A validation error names the key, as `config: <table>.<key> ...`.
 
 ## How the file is found and loaded
 
 ### Which file
 
-The `heracles` binary takes two flags:
+The data home is `$HERACLES_HOME`, or `~/.heracles` when unset, and the file is `<home>/config.toml`. The shipped `config.toml` is read from the process's working directory, which must be the Heracles checkout (or the container's working directory); relative paths in either file resolve against it too, but for those below.
 
-- `-config <path>` uses that file, with no home;
-- without it, the data home is `$HERACLES_HOME`, or `~/.heracles` when unset, and the file is `<home>/config.toml`.
+### What the file holds
 
-Relative paths in the file resolve against the process's working directory, which the binary assumes is the Heracles checkout (or the container's working directory).
+The file holds only the keys whose value differs from the default. At startup the backend reads the shipped file, then the home's over it:
+
+- A key the file lacks has the default of the running version, so an upgrade brings its new timeouts and image tags to every home that did not change them.
+- A key the file sets replaces the default whole, a list and an empty list included. An invalid value stops the start with an error naming the key.
+- In a home, `paths.scenarios_dir` defaults to `<home>/scenarios`, `paths.custom_node_types_dir` to `<home>/nodes/custom`, `paths.vm_dir` to `<home>/vm` and `management.upload_dir` to `<home>/uploads`; a relative default of `vcs.local_repository_roots` and `wireless.work_dir` is resolved into the home. The built-in node types, protocol descriptors, tutorials and frontend build are the running version's.
+- `[hardware.ports]`, `[hardware.devices]` and `[deployment.images.<image>.build_args]` have no defaults: only the home's file declares them.
+
+Saving a setting writes the file anew with the keys that differ from the defaults, through a temporary file renamed into place: a value put back to its default leaves the file, and so do comments. A file that sets every key works too, and keeps only its differences from the first save on. To go back to a default by hand, stop Heracles and delete the line. A symlinked file keeps its link; a dangling link is refused.
 
 ### First run
 
-When `<home>/config.toml` does not exist, it is created from the checkout's `config.toml` with the home layout resolved into it:
+When `<home>/config.toml` does not exist, the backend creates it without any key, creates the scenarios, custom node types, VM and repository root directories, and copies the shipped `custom-node-examples/`, when present, into the custom node-type directory.
 
-- `paths.scenarios_dir` becomes `<home>/scenarios`, `paths.custom_node_types_dir` `<home>/nodes/custom`, `paths.vm_dir` `<home>/vm`, and `management.upload_dir` `<home>/uploads`;
-- a relative entry of `vcs.local_repository_roots` and a relative `wireless.work_dir` become `<home>/<value>`; absolute ones are kept.
+### One process per home
 
-The scenarios, custom node types, VM and repository root directories are created empty, and the checkout's `custom-node-examples/`, when present, is copied into the custom node-type directory. The built-in node types, protocol descriptors, tutorials and frontend build keep their checkout-relative paths, so they follow the running version.
+A running Heracles holds the home's `heracles.lock` locked. A second start on the same home stops at once, before it reads or changes anything, and names the home. The kernel drops the lock with the process, however it ends, so the file never blocks a start; the user who runs Heracles must own it, as the whole home. While Heracles runs, the file contains the URL it answers at.
 
 ### Several instances on one host
 
@@ -34,30 +39,20 @@ Instances of different homes may share one host and one Docker daemon, for examp
 - their names, `heracles-<id>-<scenario>-<node>` and `heracles-<id>-<scenario>-net`, so two homes may run scenarios of the same id;
 - the nftables table holding its rules, `heracles-<id>` in each family.
 
-At startup an instance removes only its own home's containers, networks and table. Containers and networks without the label, made by an older binary, are kept with one warning that counts them; remove them on the Docker page once no older instance runs. Another home's firewall table is dropped only when that home owns no container or network on the host. Moving a home, or changing `paths.scenarios_dir`, changes the id: the old resources then show on the Docker page as another home's. Two instances must not share one scenarios directory: they would share the id and sweep each other's containers. Nor one `paths.vm_dir` or `management.upload_dir`: each deletes at startup the uploads it finds there, the other's running ones included.
+At startup an instance removes only its own home's containers, networks and table. Another home's firewall table is dropped only when that home owns no container or network on the host. Moving a home, or changing `paths.scenarios_dir`, changes the id: the old resources then show on the Docker page as another home's. Two instances must not share one scenarios directory: they would share the id and sweep each other's containers. Nor one `paths.vm_dir` or `management.upload_dir`: each deletes at startup the uploads it finds there, the other's running ones included.
 
 Host resources that are not named per scenario are not partitioned: a hardware-in-the-loop device or host port, and the `mac80211_hwsim` radios of wireless scenarios, can serve one instance at a time.
 
-### Keys a file lacks
-
-A file may set only some keys. At startup the backend reads the checkout's `config.toml` first, then the chosen file over it:
-
-- A key the file lacks takes the checkout's value; for a home, the one a new home gets, directories resolved into it. A newer version can so add keys without the file changing.
-- A key the file sets replaces the default whole, a list and an empty list included. An invalid value is never replaced: that stays a validation error naming the key.
-- `[hardware.ports]`, `[hardware.devices]` and `[deployment.build_args.<image>]` have no defaults: they are the user's own, and only the chosen file declares them.
-
-The backend changes the file only when a setting is saved. It then writes the whole configuration, defaults included, to a temporary file renamed into place: a table it does not model, such as one an earlier version wrote, goes with that write. A symlinked file keeps its link; a dangling link is refused. When two processes save at the same moment the last one wins, so stop Heracles before editing the file by hand.
-
 ### `.env` file
 
-Next to the chosen `config.toml`, the backend reads an optional `.env` file of `KEY=VALUE` lines (an `export ` prefix and one pair of surrounding quotes are allowed). It is meant for the variables the backend reads from its environment (`DOCKER_HOST`, the proxy variables with `github.use_environment_proxy`, `NO_COLOR`), especially under `sudo`, which resets the environment. A variable already in the environment is not overwritten; blank lines and lines starting with `#` are skipped; a missing file is not an error, a malformed line is.
+Next to the home's `config.toml`, the backend reads an optional `.env` file of `KEY=VALUE` lines (an `export ` prefix and one pair of surrounding quotes are allowed). It is meant for the variables the backend reads from its environment (`DOCKER_HOST`, the proxy variables with `github.use_environment_proxy`, `NO_COLOR`), especially under `sudo`, which resets the environment. A variable already in the environment is not overwritten; blank lines and lines starting with `#` are skipped; a missing file is not an error, a malformed line is.
 
 ### Reading and editing at run time
 
 - `GetConfig` returns the saved configuration and the one the process runs with, fixed at startup but for the commit author, each as dotted keys and their values, and the build arguments the framework images' Dockerfiles declare.
-- `PutConfig` takes scalar edits by dotted path (`logging.level`), list edits and entry removals. A map entry is addressed by the rest of the path (`hardware.ports.uplink-a`, dots included), and added when missing; a removal names a map entry. The result is validated, then saved atomically.
-- Every key is editable this way, including those that decide what the host exposes (`api.address`, `api.cors_origin`, `api.allowed_origins`, `deployment.bind_mount_allowlist`, `deployment.dns_blackhole`, `deployment.published_port_address`, `observer.model_proxy.listen`, `vcs.local_repository_roots`, ...). The API has no authentication: whoever reaches it can widen the host's exposure.
-- An edit changes the file only. Every value is fixed at startup, so it takes effect at the next start. The commit author (`vcs.author_name`, `vcs.author_email`) alone is read as saved: the next commit uses it.
+- `PutConfig` takes scalar edits by dotted path (`logging.level`), list edits and entry removals. A map entry is addressed by the rest of the path (`hardware.ports.uplink-a`, dots included), and added when missing; a removal names a map entry. The result is validated, then saved atomically, and the answer is what `GetConfig` then returns. An edit of `[paths]` is also refused when the next start could not use a directory: a catalog that is missing, or a storage directory that is not writable, or that is missing in a parent that is missing too, as on a disk that is not mounted, or not writable.
+- Every key is editable this way, including those that decide what the host exposes (`api.address`, `api.allowed_origins`, `deployment.bind_mount_allowlist`, `deployment.dns_blackhole`, `deployment.published_port_address`, `observer.model_proxy.listen`, `vcs.local_repository_roots`, ...). The API has no authentication: whoever reaches it can widen the host's exposure.
+- An edit changes the file only. Stop Heracles before editing the file by hand: a save writes the values read at the start and edited since. Every value is fixed at startup, so it takes effect at the next start. The commit author (`vcs.author_name`, `vcs.author_email`) alone is read as saved: the next commit uses it.
 
 ## `[paths]`
 
@@ -94,8 +89,9 @@ The control-plane HTTP server.
 | `read_header_timeout` | `"5s"` | Time a client may take to send its request headers. Positive. |
 | `shutdown_timeout` | `"10s"` | Grace for in-flight requests and streams at shutdown. Positive. |
 | `idle_timeout` | `"120s"` | Idle keep-alive connections are closed after this. Positive. |
-| `cors_origin` | `""` | The one browser origin allowed to call the API cross-origin. Empty disables CORS handling; otherwise an exact origin (below), never `*`. |
-| `allowed_origins` | the local origins of ports 8080 and 5173, on `localhost` and `127.0.0.1` | Exact browser origins of a personal local installation. Effective only while the GitHub integration is enabled: the server then refuses any request whose `Host` or `Origin` is not one of them. Validated whether or not the integration is enabled. |
+| `allowed_origins` | `[]` | Exact browser origins the server accepts besides its own address. Any page served there can do everything the API can, a shell in a node included. |
+
+The server refuses with 403 any request that does not come from a page of its own or from a program on purpose, so that a web page open in the same browser cannot reach the API. The `Host` must be the IP address and port the request arrived at (or `localhost`, for a loopback address) or the host of an allowed origin, and an `Origin`, when there is one, must be that address or an allowed one. A link from another site to a page of Heracles still opens. The address follows `api.address` by itself; add an origin to reach Heracles by a host name, or through a tunnel or proxy on another port.
 
 An **exact origin** is `http` or `https`, a host (a DNS name or an IP literal) and an optional port from 1 to 65535, and nothing else: no path (not even `/`), query, fragment, credentials, wildcard, `null`, IPv6 zone or IPv4-mapped IPv6 address. Scheme and host are compared case-insensitively and a default port is dropped.
 
@@ -105,15 +101,6 @@ Node containers.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `runner_image` | `"heracles/node-runner:latest"` | Image of plant and controller nodes. Required. |
-| `runner_context` | `"runners/node-runner"` | Build context of `runner_image`, built when the daemon lacks it. Required. |
-| `qemu_image` | `"heracles/qemu-runner:latest"` | Image of `vm` nodes. Required. |
-| `qemu_context` | `"runners/qemu-runner"` | Build context of `qemu_image`. Required. |
-| `frr_image` | `"heracles/frr:latest"` | Base image of routing `network` nodes: FRR built without POSIX capabilities. Required. |
-| `frr_context` | `"runners/frr"` | Build context of `frr_image`. Required. |
-| `openplc_image` | `"heracles/openplc-runner:latest"` | Image of `openplc` nodes: OpenPLC Runtime v4 with the Heracles bridge. Always built, never pulled. Required. |
-| `openplc_context` | `"runners"` | Build context of `openplc_image`. Required. |
-| `openplc_dockerfile` | `"openplc-runner/Dockerfile"` | Dockerfile of `openplc_image`, a path inside `openplc_context` (no `..`, not absolute). Empty uses the context's own `Dockerfile`. |
 | `openplc_step` | `"100ms"` | How often an `openplc` node's bridge syncs the field bus, unless the node sets its own step. Positive. |
 | `openplc_compile_timeout` | `"120s"` | Budget of one OpenPLC Editor project compile; one with no result by then is a problem of its node. Positive. |
 | `openplc_project_max_bytes` | `67108864` | Bytes an OpenPLC Editor project archive may unpack to in the compile container. Positive. |
@@ -132,9 +119,27 @@ Node containers.
 | `published_port_address` | `"127.0.0.1"` | Host address published node ports bind to. An IP address. |
 | `pull_always` | `false` | Re-pull every registry image before each build or deploy; `false` uses a local copy when there is one. Images Heracles builds are never pulled. |
 
-### `[deployment.build_args.<image>]`
+### `[deployment.images.<image>]`
 
-Overrides of the build arguments of each framework image Heracles builds, one table per image: `frr` (`frr_image`), `openplc` (`openplc_image`), `runner` (`runner_image`) and `qemu` (`qemu_image`). The pins themselves are the `ARG` defaults of each image's Dockerfile (base images by digest, upstream versions with their commit or checksum). A key here names one of those `ARG`s and replaces its default when the image is built; nothing else. The tables are empty by default.
+The images Heracles builds, one table each. The keys of every table:
+
+| Key | Description |
+| :--- | :--- |
+| `image` | Reference the image is built as and run by. Required. |
+| `context` | Build context, a directory. The image is built from it when the daemon lacks it. Required. |
+| `dockerfile` | Dockerfile, a path inside `context` (no `..`, not absolute). Empty uses the context's own `Dockerfile`. |
+| `build_args` | A table that overrides build arguments of the Dockerfile (below). Empty by default. |
+
+The tables and their defaults:
+
+| Table | `image` | `context` | `dockerfile` | Runs |
+| :--- | :--- | :--- | :--- | :--- |
+| `runner` | `"heracles/node-runner:latest"` | `"runners/node-runner"` | `""` | plant and controller nodes |
+| `qemu` | `"heracles/qemu-runner:latest"` | `"runners/qemu-runner"` | `""` | `vm` nodes |
+| `frr` | `"heracles/frr:latest"` | `"runners/frr"` | `""` | routing `network` nodes, as their base image: FRR built without POSIX capabilities |
+| `openplc` | `"heracles/openplc-runner:latest"` | `"runners"` | `"openplc-runner/Dockerfile"` | `openplc` nodes: OpenPLC Runtime v4 with the Heracles bridge. Always built, never pulled |
+
+The pins of an image are the `ARG` defaults of its Dockerfile (base images by digest, upstream versions with their commit or checksum). A key of `[deployment.images.<image>.build_args]` names one of those `ARG`s and replaces its default when the image is built; nothing else.
 
 | Table | `ARG`s with a pinned default |
 | :--- | :--- |
@@ -143,10 +148,10 @@ Overrides of the build arguments of each framework image Heracles builds, one ta
 | `runner` | `UV_IMAGE`, `DEBIAN_IMAGE`, `PYTHON_RELEASE`, `PYTHON_VERSION`, `PYTHON_SHA256_X86_64`, `PYTHON_SHA256_AARCH64`, `SWIG_VERSION`, `SWIG_SHA256_X86_64`, `SWIG_SHA256_AARCH64`, `CMAKE_VERSION`, `CMAKE_SHA256_X86_64`, `CMAKE_SHA256_AARCH64`, `LIBIEC61850_VERSION`, `LIBIEC61850_COMMIT`, `MBEDTLS_VERSION`, `MBEDTLS_COMMIT` |
 | `qemu` | `DEBIAN_IMAGE`, `PYTHON_RELEASE`, `PYTHON_VERSION`, `PYTHON_SHA256_X86_64`, `PYTHON_SHA256_AARCH64` |
 
-- **Names** match `^[A-Z][A-Z0-9_]*$`; **values** are non-empty and on one line. A name the image's Dockerfile does not declare is refused by `PutConfig` and fails the deploy that builds the image, naming the `ARG`s it does declare.
+- **Names** match `^[A-Z][A-Z0-9_]*$`; **values** are non-empty and on one line. A name the image's Dockerfile does not declare fails the deploy that builds the image, naming the `ARG`s it does declare; Settings marks it.
 - **Reading them.** `GetConfig` lists, per image, every `ARG` its Dockerfile declares with its default; an override is a key like any other.
-- **Bumping a pin.** Set the override, deploy, and run the integration tests of the images it affects. Framework images are rebuilt at every deploy that needs them, and a changed argument invalidates Docker's cache from the first step that uses it, so the new value takes effect at the next deploy. To make it the default for everyone, change the `ARG` in the Dockerfile instead.
-- **Upgrades.** A migration never adds or rewrites entries here: an upgrade's new pins reach a home unless it overrides them.
+- **Bumping a pin.** Set the override, restart Heracles, deploy, and run the integration tests of the images it affects. Framework images are rebuilt at every deploy that needs them, and a changed argument invalidates Docker's cache from the first step that uses it, so the first deploy after the restart builds with the new value. To make it the default for everyone, change the `ARG` in the Dockerfile instead.
+- **Upgrades.** An upgrade's new pins reach a home unless it overrides them.
 
 ## `[wireless]`
 
@@ -154,7 +159,7 @@ Wireless links on `mac80211_hwsim`. All durations and sizes positive.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `work_dir` | `"var/wireless"` | Where the `hostapd` and `wpa_supplicant` daemons' configurations, secrets and logs are written, one subdirectory per radio. Required. Resolved into the home on first run. |
+| `work_dir` | `"var/wireless"` | Where the `hostapd` and `wpa_supplicant` daemons' configurations, secrets and logs are written, one subdirectory per radio. Required. |
 | `daemon_stop_timeout` | `"3s"` | Grace a daemon gets on `SIGTERM` before it is killed. |
 | `radio_rename_timeout` | `"5s"` | Wait for a moved radio's interface to appear in its new network namespace. |
 | `radio_rename_poll_interval` | `"50ms"` | Interval of that check. |
@@ -180,7 +185,7 @@ Host-side defaults of the CAN bus medium. A bus's bitrate is authored on the bus
 | :--- | :--- | :--- |
 | `default_bitrate` | `500000` | Bit rate, in bit/s, of a bus authored without one. From 1 to 1000000. |
 | `tx_queue_frames` | `64` | Frames each bus member may have waiting to transmit; a frame past a full queue is dropped. Positive. |
-| `restart` | `"100ms"` | How long a bus-off controller waits before it restarts, like SocketCAN's `restart-ms`. Positive; an older `restart_ms` in milliseconds is migrated. |
+| `restart` | `"100ms"` | How long a bus-off controller waits before it restarts, like SocketCAN's `restart-ms`. Positive. |
 
 ## `[ethernet]`
 
@@ -199,7 +204,7 @@ Scenario import and export, and upload sessions. All values positive; `upload_di
 | `max_file_bytes` | `1048576` | Size of one scenario file written through the API, or read as text to be edited; a download has no limit. |
 | `node_code_max_bytes` | `67108864` | Size of the file a node's signals are read from (its script, FMU or OpenPLC program), and of each file read out of an OpenPLC program. |
 | `vm_image_max_bytes` | `17179869184` | Size of one disk image uploaded into the `vm` library. |
-| `upload_dir` | `"var/uploads"` | Where an uploaded archive is staged; a disk image is staged beside the `vm` library, in `paths.vm_dir`. Files named `.upload-*` in either are deleted at startup. Moved into the home on first run. |
+| `upload_dir` | `"var/uploads"` | Where an uploaded archive is staged; a disk image is staged beside the `vm` library, in `paths.vm_dir`. Files named `.upload-*` in either are deleted at startup. In a home, `<home>/uploads` by default. |
 | `upload_chunk_bytes` | `4194304` | Largest slice one `AppendUpload` call may send; `BeginUpload` hands it to the client. |
 | `upload_ttl` | `"1h"` | Idle time after which an upload session is deleted with its bytes. |
 | `max_upload_sessions` | `8` | Upload sessions open at once. |
@@ -210,7 +215,7 @@ A scenario's local version control. All limits positive.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `local_repository_roots` | `["repositories"]` | Directories a local Git repository may be imported or linked from; a path outside every root is refused. Empty disables local import and link. No blank entry. Relative entries move into the home on first run. |
+| `local_repository_roots` | `["repositories"]` | Directories a local Git repository may be imported or linked from; a path outside every root is refused. Empty disables local import and link. No blank entry. The default is inside the home. |
 | `author_name`, `author_email` | `""` | Author of every commit, without line breaks, control characters, `<` or `>`. While either is empty no commit is recorded: the commit review asks for it and saves it here. The next commit uses a saved value, without a restart. |
 | `import_max_bytes` | `268435456` | Object bytes replicated from a source repository. |
 | `import_max_objects` | `200000` | Objects replicated from a source repository. |
@@ -229,13 +234,13 @@ A scenario's local version control. All limits positive.
 
 ## `[github]`
 
-The optional GitHub integration: device-flow authorization through a GitHub App, the browser sessions that carry it, and the limits of Git operations and pull requests against GitHub. No credential is configured: user tokens live only in the backend's memory. With `enabled = false` the rest of the section is not validated.
+The optional GitHub integration: device-flow authorization through a GitHub App, the browser sessions that carry it, and the limits of Git operations and pull requests against GitHub. No credential is configured: user tokens live only in the backend's memory.
 
-The integration runs only on a personal local installation: `api.address` must bind a loopback IP literal, `api.allowed_origins` must list loopback origins only, and `api.cors_origin` must be empty or one of them. Otherwise the integration stays unavailable and the rest of Heracles runs. While it is enabled, the frontend's Vite dev server and preview bind loopback only, on their fixed default ports.
+The integration runs only on a personal local installation: `api.address` must bind a loopback IP literal, and `api.allowed_origins` must list loopback origins only. Otherwise the integration stays unavailable and the rest of Heracles runs.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `enabled` | `true` | Turns the integration and the origin policy on. |
+| `enabled` | `true` | Turns the integration on. |
 | `client_id` | the Heracles App's public client ID | Public client ID (not the app ID) of the GitHub App. Required when enabled; at most 128 letters, digits, dots, hyphens or underscores. |
 | `app_slug` | `"heracles-cps"` | The App's URL name (`github.com/apps/<slug>`), used to link its installation page. Empty offers no link. At most 34 lowercase letters, digits or hyphens. |
 | `use_environment_proxy` | `false` | Route requests to GitHub through `HTTPS_PROXY`/`HTTP_PROXY`. |
@@ -293,9 +298,9 @@ The host's inventory of real network ports and devices a scenario may attach by 
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `image` | `"alpine:3.20"` | Image of a hardware node's envelope container, which only owns the network namespace the real port is moved into. Required once a port is declared. |
-| `idle_cmd` | `["sleep", "infinity"]` | Command that keeps the envelope container alive; it must run on `image`. Required, without blank entries, once a port is declared. |
-| `handshake_timeout` | `"5s"` | Wait for a hardware-in-the-loop board to identify itself after its serial line is opened. Positive once a device is declared. |
+| `image` | `"alpine:3.20"` | Image of a hardware node's envelope container, which only owns the network namespace the real port is moved into. Required. |
+| `idle_cmd` | `["sleep", "infinity"]` | Command that keeps the envelope container alive; it must run on `image`. Required, without blank entries. |
+| `handshake_timeout` | `"5s"` | Wait for a hardware-in-the-loop board to identify itself after its serial line is opened. Positive. |
 | `ports` | empty table | Logical port name to host interface or wiphy (`uplink-a = "enp3s0"`). A port absent from it cannot be attached. |
 | `devices` | empty table | Logical device name to absolute host device path (`mcu-a = "/dev/ttyACM0"`), with the same allowlist role. |
 
@@ -326,7 +331,7 @@ The experiment observer, which records a run of a deployed scenario. Always vali
 
 ## `[observer.model_proxy]`
 
-The OpenAI-compatible reverse proxy `actor` nodes call instead of a model provider. It records every exchange into the scenario's open run and forwards it to the active provider of the chain the actor declares in the scenario; this section names no provider. With `enabled = false` the other keys are not validated.
+The OpenAI-compatible reverse proxy `actor` nodes call instead of a model provider. It records every exchange into the scenario's open run and forwards it to the active provider of the chain the actor declares in the scenario; this section names no provider.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |

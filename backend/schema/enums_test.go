@@ -54,37 +54,32 @@ func declaredEnums(t *testing.T) map[string][]string {
 	return enums
 }
 
-// enumValues returns the values of every string enum, keyed by its type; a
+// enumValues returns the values of every string enum with a Valid method,
+// keyed by its type; a
 // node's runtime lists only what a node may declare.
 func enumValues() map[reflect.Type][]string {
 	return map[reflect.Type][]string{
-		reflect.TypeFor[AnchorSide]():           enumStrings(allAnchorSides),
-		reflect.TypeFor[AnnotationKind]():       enumStrings(allAnnotationKinds),
-		reflect.TypeFor[BusKind]():              enumStrings(allBusKinds),
-		reflect.TypeFor[Capability]():           enumStrings(allCapabilities),
-		reflect.TypeFor[EAPMethod]():            enumStrings(allEAPMethods),
-		reflect.TypeFor[EgressMode]():           enumStrings(allEgressModes),
-		reflect.TypeFor[FieldKind]():            enumStrings(allFieldKinds),
-		reflect.TypeFor[Firmware]():             enumStrings(allFirmwares),
-		reflect.TypeFor[ForwardProtocol]():      enumStrings(allForwardProtocols),
-		reflect.TypeFor[HardwareKind]():         enumStrings(allHardwareKinds),
-		reflect.TypeFor[HardwareMode]():         enumStrings(allHardwareModes),
-		reflect.TypeFor[ISISLevel]():            enumStrings(allISISLevels),
-		reflect.TypeFor[InterfaceNetworkType](): enumStrings(allInterfaceNetworkTypes),
-		reflect.TypeFor[MirrorDirection]():      enumStrings(allMirrorDirections),
-		reflect.TypeFor[PasswordAuthMode]():     enumStrings(allPasswordAuthModes),
-		reflect.TypeFor[RadioRole]():            enumStrings(allRadioRoles),
-		reflect.TypeFor[RouteSource]():          enumStrings(allRouteSources),
-		reflect.TypeFor[Runtime]():              enumStrings(NodeRuntimes()),
-		reflect.TypeFor[SecurityMode]():         enumStrings(allSecurityModes),
-		reflect.TypeFor[ShapeGeometry]():        enumStrings(allShapeGeometries),
-		reflect.TypeFor[VMAccel]():              enumStrings(allVMAccels),
-		reflect.TypeFor[VMArch]():               enumStrings(allVMArchs),
-		reflect.TypeFor[VMBoot]():               enumStrings(allVMBoots),
-		reflect.TypeFor[VMDiskBus]():            enumStrings(allVMDiskBuses),
-		reflect.TypeFor[VMDisplay]():            enumStrings(allVMDisplays),
-		reflect.TypeFor[VMNIC]():                enumStrings(allVMNICs),
-		reflect.TypeFor[VlanMode]():             enumStrings(allVlanModes),
+		reflect.TypeFor[AnchorSide]():      enumStrings(allAnchorSides),
+		reflect.TypeFor[AnnotationKind]():  enumStrings(allAnnotationKinds),
+		reflect.TypeFor[BusKind]():         enumStrings(allBusKinds),
+		reflect.TypeFor[Capability]():      enumStrings(allCapabilities),
+		reflect.TypeFor[EgressMode]():      enumStrings(allEgressModes),
+		reflect.TypeFor[FieldKind]():       enumStrings(allFieldKinds),
+		reflect.TypeFor[Firmware]():        enumStrings(allFirmwares),
+		reflect.TypeFor[ForwardProtocol](): enumStrings(allForwardProtocols),
+		reflect.TypeFor[HardwareKind]():    enumStrings(allHardwareKinds),
+		reflect.TypeFor[HardwareMode]():    enumStrings(allHardwareModes),
+		reflect.TypeFor[MirrorDirection](): enumStrings(allMirrorDirections),
+		reflect.TypeFor[RadioRole]():       enumStrings(allRadioRoles),
+		reflect.TypeFor[Runtime]():         enumStrings(NodeRuntimes()),
+		reflect.TypeFor[SecurityMode]():    enumStrings(allSecurityModes),
+		reflect.TypeFor[ShapeGeometry]():   enumStrings(allShapeGeometries),
+		reflect.TypeFor[VMAccel]():         enumStrings(allVMAccels),
+		reflect.TypeFor[VMArch]():          enumStrings(allVMArchs),
+		reflect.TypeFor[VMBoot]():          enumStrings(allVMBoots),
+		reflect.TypeFor[VMDiskBus]():       enumStrings(allVMDiskBuses),
+		reflect.TypeFor[VMDisplay]():       enumStrings(allVMDisplays),
+		reflect.TypeFor[VMNIC]():           enumStrings(allVMNICs),
 	}
 }
 

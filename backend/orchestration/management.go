@@ -10,7 +10,6 @@ import (
 	"heracles/backend/domain/nodesignals"
 	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/scenario/storage"
-	"heracles/backend/domain/tutorial"
 	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/domain/vmimage"
 	"heracles/backend/orchestration/sources"
@@ -40,15 +39,6 @@ func NewSourceCoordinator(ctx context.Context, cfg *config.AppConfig, stores dom
 func ValidScenarioID(id string) bool {
 	return scenario.ValidID(id)
 }
-
-// TutorialSection aliases tutorial.Section.
-type TutorialSection = tutorial.Section
-
-// TutorialChapter aliases tutorial.Chapter.
-type TutorialChapter = tutorial.Chapter
-
-// TutorialImage aliases tutorial.Image.
-type TutorialImage = tutorial.Image
 
 // NodeSignal aliases nodesignals.Signal.
 type NodeSignal = nodesignals.Signal

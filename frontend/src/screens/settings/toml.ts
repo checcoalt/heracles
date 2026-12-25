@@ -25,7 +25,7 @@ export function toToml(saved: Readonly<Record<string, ConfigValue>>): string {
     const value = saved[key];
     if (value === undefined) continue;
     const parts = key.split('.');
-    // Map entries (hardware.ports.<name>, build_args.<image>.<ARG>) keep their last segment as the key.
+    // Map entries (hardware.ports.<name>, images.<image>.build_args.<ARG>) keep their last segment as the key.
     const table = parts.slice(0, -1).map(seg).join('.');
     const lines = tables.get(table) ?? [];
     lines.push(`${seg(parts.at(-1) ?? '')} = ${literal(value)}`);

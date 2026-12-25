@@ -30,8 +30,8 @@ describe('checks', () => {
     ]);
     expect(
       checkKey(
-        'deployment.build_args.frr.FRR_VERSION',
-        from({ 'deployment.build_args.frr.FRR_VERSION': ' ' }),
+        'deployment.images.frr.build_args.FRR_VERSION',
+        from({ 'deployment.images.frr.build_args.FRR_VERSION': ' ' }),
       ),
     ).toMatch(/Enter a value/);
   });
@@ -46,7 +46,7 @@ describe('groups', () => {
         s.key,
       ).toHaveLength(1);
     }
-    expect(groupOfKey('deployment.build_args.frr.FRR_VERSION')?.id).toBe('deployment');
+    expect(groupOfKey('deployment.images.frr.build_args.FRR_VERSION')?.id).toBe('deployment');
     expect(groupOfKey('hardware.ports')?.id).toBe('hardware');
   });
 

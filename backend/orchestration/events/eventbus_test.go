@@ -124,12 +124,3 @@ func TestEventBusClose(t *testing.T) {
 		}
 	}
 }
-
-// TestEventKindString checks every kind's wire name, and the fallback.
-func TestEventKindString(t *testing.T) {
-	for k, want := range map[EventKind]string{EventInfo: "info", EventWarning: "warning", EventError: "error", EventKind(9): "unknown"} {
-		if got := k.String(); got != want {
-			t.Errorf("%d.String() = %q, want %q", k, got, want)
-		}
-	}
-}

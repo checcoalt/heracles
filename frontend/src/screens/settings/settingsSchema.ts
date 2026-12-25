@@ -1,6 +1,29 @@
 // Generated from docs/config-reference.md and config.toml by a one-off script; edit by hand from now on.
 import type { SettingDef } from './types';
 
+/** The settings of one table of deployment.images, whose image `description` says what runs it. */
+function imageSettings(image: string, description: string): SettingDef[] {
+  const table = `deployment.images.${image}`;
+  return [
+    { key: `${table}.image`, label: 'Image', description, kind: 'text' },
+    {
+      key: `${table}.context`,
+      label: 'Build context',
+      description: 'Directory the image is built from when the daemon lacks it. Required.',
+      kind: 'text',
+      advanced: true,
+    },
+    {
+      key: `${table}.dockerfile`,
+      label: 'Dockerfile',
+      description:
+        "Dockerfile of the image, a path inside its build context. Empty uses the context's own Dockerfile.",
+      kind: 'text',
+      advanced: true,
+    },
+  ];
+}
+
 /** Every backend setting the page edits, in the reference's order. */
 export const SETTINGS: readonly SettingDef[] = [
   {
@@ -111,81 +134,22 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'api.cors_origin',
-    label: 'CORS origin',
-    description:
-      'The one browser origin allowed to call the API cross-origin. Empty disables CORS handling; otherwise an exact origin (below), never *.',
-    kind: 'text',
-    advanced: true,
-  },
-  {
     key: 'api.allowed_origins',
     label: 'Allowed origins',
     description:
-      'Exact browser origins of a personal local installation. Effective only while the GitHub integration is enabled: the server then refuses any request whose Host or Origin is not one of them. Validated whether or not the integration is enabled.',
+      'Exact browser origins the server accepts besides its own address, such as a name of this host. A page of an allowed origin can do everything Heracles can. A request with any other Host or Origin is refused.',
     kind: 'list',
   },
-  {
-    key: 'deployment.runner_image',
-    label: 'Runner image',
-    description: 'Image of plant and controller nodes. Required.',
-    kind: 'text',
-  },
-  {
-    key: 'deployment.runner_context',
-    label: 'Runner context',
-    description: 'Build context of runner_image, built when the daemon lacks it. Required.',
-    kind: 'text',
-    advanced: true,
-  },
-  {
-    key: 'deployment.qemu_image',
-    label: 'QEMU image',
-    description: 'Image of vm nodes. Required.',
-    kind: 'text',
-  },
-  {
-    key: 'deployment.qemu_context',
-    label: 'QEMU context',
-    description: 'Build context of qemu_image. Required.',
-    kind: 'text',
-    advanced: true,
-  },
-  {
-    key: 'deployment.frr_image',
-    label: 'FRR image',
-    description: 'Base image of routing network nodes: FRR built without POSIX capabilities. Required.',
-    kind: 'text',
-  },
-  {
-    key: 'deployment.frr_context',
-    label: 'FRR context',
-    description: 'Build context of frr_image. Required.',
-    kind: 'text',
-    advanced: true,
-  },
-  {
-    key: 'deployment.openplc_image',
-    label: 'OpenPLC image',
-    description:
-      'Image of openplc nodes: OpenPLC Runtime v4 with the Heracles bridge. Always built, never pulled. Required.',
-    kind: 'text',
-  },
-  {
-    key: 'deployment.openplc_context',
-    label: 'OpenPLC context',
-    description: 'Build context of openplc_image. Required.',
-    kind: 'text',
-    advanced: true,
-  },
-  {
-    key: 'deployment.openplc_dockerfile',
-    label: 'OpenPLC dockerfile',
-    description:
-      "Dockerfile of openplc_image, a path inside openplc_context (no .., not absolute). Empty uses the context's own Dockerfile.",
-    kind: 'text',
-    advanced: true,
-  },
+  ...imageSettings('runner', 'Image of plant and controller nodes. Required.'),
+  ...imageSettings('qemu', 'Image of vm nodes. Required.'),
+  ...imageSettings(
+    'frr',
+    'Base image of routing network nodes: FRR built without POSIX capabilities. Required.',
+  ),
+  ...imageSettings(
+    'openplc',
+    'Image of openplc nodes: OpenPLC Runtime v4 with the Heracles bridge. Always built, never pulled. Required.',
+  ),
   {
     key: 'deployment.openplc_step',
     label: 'OpenPLC step',

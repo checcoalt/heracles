@@ -27,7 +27,7 @@ export const Shell: Story = {
 export const LongLine: Story = {
   args: {
     variant: 'shell',
-    code: 'sudo setcap cap_net_admin,cap_net_raw,cap_sys_admin,cap_sys_ptrace+ep "$(command -v heracles)" && heracles --config ~/.heracles/config.toml',
+    code: 'sudo setcap cap_net_admin,cap_net_raw,cap_sys_admin,cap_sys_ptrace+ep "$(command -v heracles)" && heracles',
   },
   decorators: [
     (S) => (

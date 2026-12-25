@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/orchestration/observer/modelproxy` records the model calls of `actor` nodes. Heracles ships no attacker or defender agents: an experimenter runs their own agent in an `actor` node, and that agent calls this OpenAI-compatible reverse proxy instead of a model provider. The proxy authenticates the actor by an identity token, writes the raw request and response bytes into the open observer run of the actor's scenario, and forwards the call to the active provider of the chain the actor declares in the scenario, with that provider's key and model. Providers are external to Heracles, one or more per actor, tried in order. The package sits in the orchestration layer. The orchestrator owns its `Registry`, the deployment issues and revokes tokens through it, and the composition root (`cmd/heracles`) serves the `Proxy` on its own listener. The recorded calls are read back as files of the run. It writes through [`observer`](../observer.md) runs and imports [`schema`](../../schema.md) for `ModelProvider` and [`logging`](../../logging.md).
+`backend/orchestration/observer/modelproxy` records the model calls of `actor` nodes. Heracles ships no attacker or defender agents: an experimenter runs their own agent in an `actor` node, and that agent calls this OpenAI-compatible reverse proxy instead of a model provider. The proxy authenticates the actor by an identity token, writes the request it sends and the response bytes it relays into the open observer run of the actor's scenario, and forwards the call to the active provider of the chain the actor declares in the scenario, with that provider's key and model. Providers are external to Heracles, one or more per actor, tried in order. The package sits in the orchestration layer. The orchestrator owns its `Registry`, the deployment issues and revokes tokens through it, and the composition root (`cmd/heracles`) serves the `Proxy` on its own listener. The recorded calls are read back as files of the run. It writes through [`observer`](../observer.md) runs and imports [`schema`](../../schema.md) for `ModelProvider` and [`logging`](../../logging.md).
 
 ## Data model
 
@@ -11,7 +11,6 @@ classDiagram
     class Registry {
         Issue(scenario, node, providers) token
         Revoke(scenario)
-        Resolve(token) Caller
     }
     class route {
         caller Caller
@@ -35,7 +34,6 @@ classDiagram
     class exchange {
         meta record
         broken bool
-        teeRequest(body)
         teeResponse(status, type, body)
         close()
     }
@@ -54,7 +52,7 @@ classDiagram
 | `Proxy` | The `http.Handler` that authenticates, records and forwards. |
 | `exchange` | One call being recorded: its index `record`, its two body files, and whether a record write failed. |
 
-A run stores, under `model/<node>/`, an append-only `exchanges.jsonl` index (one line per finished exchange: id, provider, method, URI, times, status, content type, byte counts, first error) and the raw bodies `<id>.request` and `<id>.response`. Ids start with the UTC start time, so they sort in arrival order. Files are created with mode `0600`, directories `0750`. The bodies are stored as they went upstream and came back; the proxy never parses them beyond setting the model.
+A run stores, under `model/<node>/`, an append-only `exchanges.jsonl` index (one line per finished exchange: id, provider, method, URI, times, status, content type, byte counts, first error) and the bodies `<id>.request` and `<id>.response`. Ids start with the UTC start time, so they sort in arrival order. Files are created with mode `0600`, directories `0750`. The request is stored as it goes upstream, with the provider's model set and so encoded again, before it is sent; the response byte for byte as it comes back.
 
 ## Data flows
 
@@ -76,7 +74,8 @@ sequenceDiagram
     alt no open run, files not creatable
         P-->>A: 500, nothing forwarded
     end
-    P->>U: request with the provider's key and model, teed to the request file
+    P->>P: write the request, model set, to the request file
+    P->>U: request with the provider's key and model
     U-->>P: status and body
     P->>R: count the status toward failover
     P-->>A: body, teed to the response file chunk by chunk

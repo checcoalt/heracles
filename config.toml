@@ -4,10 +4,8 @@
 #  and numeric thresholds. Service code reads these instead of hardcoding
 #  literals.
 #
-#  Every key here is documented in docs/config-reference.md instead of
-#  inline, so this file can be rewritten programmatically (PutConfig)
-#  without losing hand-written comments no TOML library can preserve
-#  through an edit.
+#  These are the defaults. The config.toml of a home (~/.heracles) holds
+#  only the keys its user changed. docs/config-reference.md documents every key.
 #
 #  Quality-gate thresholds live in quality.toml (a separate file, not
 #  modelled by the Go backend).
@@ -35,19 +33,9 @@ address = "127.0.0.1:8080"
 read_header_timeout = "5s"
 shutdown_timeout = "10s"
 idle_timeout = "120s"
-cors_origin = ""
-allowed_origins = ["http://localhost:8080", "http://127.0.0.1:8080", "http://localhost:5173", "http://127.0.0.1:5173"]
+allowed_origins = []
 
 [deployment]
-runner_image = "heracles/node-runner:latest"
-runner_context = "runners/node-runner"
-qemu_image = "heracles/qemu-runner:latest"
-qemu_context = "runners/qemu-runner"
-frr_image = "heracles/frr:latest"
-frr_context = "runners/frr"
-openplc_image = "heracles/openplc-runner:latest"
-openplc_context = "runners"
-openplc_dockerfile = "openplc-runner/Dockerfile"
 openplc_step = "100ms"
 openplc_compile_timeout = "120s"
 openplc_project_max_bytes = 67108864
@@ -69,21 +57,32 @@ dns_blackhole = "192.0.2.1"
 published_port_address = "127.0.0.1"
 pull_always = false
 
-# Overrides of the build arguments of each framework image Heracles builds,
-# one table per image: a key replaces that ARG's pinned default, which lives in
-# the image's Dockerfile and shows in Settings.
-[deployment.build_args.frr]
+# The images Heracles builds, one table each. A build_args table in the home's
+# file, such as [deployment.images.frr.build_args], replaces the default of an
+# ARG of the image's Dockerfile, a pinned input; Settings lists them.
+[deployment.images.runner]
+image = "heracles/node-runner:latest"
+context = "runners/node-runner"
+dockerfile = ""
 
-[deployment.build_args.openplc]
+[deployment.images.qemu]
+image = "heracles/qemu-runner:latest"
+context = "runners/qemu-runner"
+dockerfile = ""
 
-[deployment.build_args.runner]
+[deployment.images.frr]
+image = "heracles/frr:latest"
+context = "runners/frr"
+dockerfile = ""
 
-[deployment.build_args.qemu]
+[deployment.images.openplc]
+image = "heracles/openplc-runner:latest"
+context = "runners"
+dockerfile = "openplc-runner/Dockerfile"
 
 [wireless]
-# Written by the server. A home's config (~/.heracles) gets a relative value
-# resolved under the home, like the vcs repository roots; with -config a
-# relative path is the working directory's.
+# Written by the server. A relative default is resolved under the home, like the
+# vcs repository roots.
 work_dir = "var/wireless"
 daemon_stop_timeout = "3s"
 radio_rename_timeout = "5s"
@@ -185,10 +184,10 @@ image = "alpine:3.20"
 idle_cmd = ["sleep", "infinity"]
 handshake_timeout = "5s"
 
-[hardware.ports]
+# The home's file declares the host's own ports and devices:
+# [hardware.ports]
 # uplink-a = "enp3s0"
-
-[hardware.devices]
+# [hardware.devices]
 # mcu-a = "/dev/ttyACM0"
 
 [logging]

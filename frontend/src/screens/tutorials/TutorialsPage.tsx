@@ -152,8 +152,7 @@ export function TutorialsPage({ load, storage }: TutorialsPageProps) {
 
       {sections?.length === 0 && (
         <EmptyState icon={TutorialsIcon} title="No tutorials installed">
-          The tutorials folder has no chapters. Reinstall Heracles, or check the tutorials path in
-          config.toml.
+          The catalog in the tutorials folder lists no section.
         </EmptyState>
       )}
 
@@ -293,7 +292,7 @@ function SectionList({ sections, all, filtered, progress, openSections, onOpenCh
         ),
         state,
         detail: c.subtitle,
-        ...(c.minutes !== undefined && { time: `${String(c.minutes)} min` }),
+        time: `${String(c.minutes)} min`,
         // Only the chapter in progress offers a way back in; the titles are the way to start.
         ...(isNext &&
           state === 'current' && {

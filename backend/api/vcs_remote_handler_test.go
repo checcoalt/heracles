@@ -126,7 +126,7 @@ func TestRemoteOperationsResolveTheSessionByEffect(t *testing.T) {
 	if _, err := other.vcs.FetchRemote(ctx, withCSRF(other, fetch)); githubReasonOf(t, err) != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_NOT_AUTHORIZED {
 		t.Fatalf("another profile = %v", err)
 	}
-	// A hostile page is refused by the exposure policy before anything.
+	// A hostile page is refused by the origin policy before anything.
 	hostile := s.browser("http://evil.example")
 	if _, err := hostile.vcs.InspectRemoteRepository(ctx, connect.NewRequest(inspect)); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatalf("hostile origin = %v", err)

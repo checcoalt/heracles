@@ -19,31 +19,31 @@ const testClientID = "Iv23liE2ETestClient0"
 // config.toml with the storage directories under home, the listener on a
 // free loopback port, the GitHub integration on or off, and the overrides o
 // asks for; every other key keeps its shipped value. It creates the storage
-// directories and returns the file's path and the listen address.
-func writeConfig(root, home string, o options) (path, address string, err error) {
+// directories and returns the listen address.
+func writeConfig(root, home string, o options) (address string, err error) {
 	data, err := os.ReadFile(filepath.Join(root, "config.toml")) // #nosec G304 -- root is this checkout's own path.
 	if err != nil {
-		return "", "", fmt.Errorf("read template config.toml: %w", err)
+		return "", fmt.Errorf("read template config.toml: %w", err)
 	}
 	for _, dir := range storageDirs(home) {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
-			return "", "", fmt.Errorf("create %s: %w", dir, err)
+			return "", fmt.Errorf("create %s: %w", dir, err)
 		}
 	}
 	port, err := freePort()
 	if err != nil {
-		return "", "", fmt.Errorf("allocate port: %w", err)
+		return "", fmt.Errorf("allocate port: %w", err)
 	}
 	address = "127.0.0.1:" + strconv.Itoa(port)
 	text, err := patchConfig(string(data), home, address, o)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
-	path = filepath.Join(home, "config.toml")
+	path := filepath.Join(home, "config.toml")
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil { // #nosec G703 -- home is this harness's own temp dir.
-		return "", "", fmt.Errorf("write %s: %w", path, err)
+		return "", fmt.Errorf("write %s: %w", path, err)
 	}
-	return path, address, nil
+	return address, nil
 }
 
 // storageDirs are the directories under home a server stores into.
@@ -81,7 +81,7 @@ func patchConfig(template, home, address string, o options) (string, error) {
 	}
 	// GitHub is off unless the test is about it, whatever the template says
 	if o.github {
-		text, err = enableGitHub(text, testClientID, "http://"+address)
+		text, err = enableGitHub(text, testClientID)
 	} else {
 		text, err = setGitHubEnabled(text, false)
 	}
@@ -94,20 +94,13 @@ func patchConfig(template, home, address string, o options) (string, error) {
 	return text, nil
 }
 
-// enableGitHub turns the [github] section on with clientID, allows only
-// origin, and turns CORS off, as the personal local installation requires.
-func enableGitHub(text, clientID, origin string) (string, error) {
+// enableGitHub turns the [github] section on with clientID.
+func enableGitHub(text, clientID string) (string, error) {
 	out, err := setGitHubEnabled(text, true)
 	if err != nil {
 		return "", err
 	}
-	if out, err = replaceTOMLValue(out, "client_id", clientID); err != nil {
-		return "", err
-	}
-	if out, err = replaceTOMLArray(out, "allowed_origins", []string{origin}); err != nil {
-		return "", err
-	}
-	return replaceTOMLValue(out, "cors_origin", "")
+	return replaceTOMLValue(out, "client_id", clientID)
 }
 
 // setGitHubEnabled sets the enabled key that opens the [github] section;
@@ -194,7 +187,7 @@ func (s *Server) RepositoriesDir() string {
 	return filepath.Join(s.home, "repositories")
 }
 
-// ConfigPath is the config.toml the server was started with.
+// ConfigPath is the config.toml of the server's home.
 func (s *Server) ConfigPath() string {
 	return filepath.Join(s.home, "config.toml")
 }

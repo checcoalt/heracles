@@ -221,7 +221,6 @@ export function ImportArchiveDialog({ open, onClose, taken, onImported, calls }:
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string>();
   const [progress, setProgress] = useState<number>();
-  const { data: limit } = useResource(calls.archiveLimit);
   const imp = useImportId(taken);
   const importing = useSubmit();
   // An upload stops when the dialog goes away, so nothing keeps sending in the background.
@@ -265,7 +264,6 @@ export function ImportArchiveDialog({ open, onClose, taken, onImported, calls }:
       <FileDrop
         label="Archive"
         accept={['.tar.gz', '.tgz']}
-        {...(limit === undefined ? {} : { maxBytes: limit })}
         file={file}
         error={fileError}
         {...(progress === undefined ? {} : { progress })}

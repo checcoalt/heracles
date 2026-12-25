@@ -94,7 +94,7 @@ func (t *browserTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	return resp, nil
 }
 
-// authServer is the GitHub service behind the real handler, the exposure
+// authServer is the GitHub service behind the real handler, the origin
 // policy, and a real HTTP server, with a scripted provider and clock.
 type authServer struct {
 	t        *testing.T

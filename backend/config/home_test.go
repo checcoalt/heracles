@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -45,7 +46,7 @@ func TestInHome(t *testing.T) {
 }
 
 // newFrameworkRoot copies the repository's own config.toml (the real
-// template Bootstrap seeds a home from) plus a custom node type example into
+// template Open takes the defaults from) plus a custom node type example into
 // a temp dir, standing in for a real Heracles checkout.
 func newFrameworkRoot(t *testing.T) string {
 	t.Helper()
@@ -67,19 +68,18 @@ func newFrameworkRoot(t *testing.T) string {
 	return root
 }
 
-// TestBootstrapCreatesHomeLayout checks a new home gets its directories, the
-// seeded examples and a config.toml with the home's paths resolved.
-func TestBootstrapCreatesHomeLayout(t *testing.T) {
+// TestOpenCreatesHomeLayout checks a new home gets its directories, the
+// seeded examples, a config.toml without any key and the home's paths.
+func TestOpenCreatesHomeLayout(t *testing.T) {
 	frameworkRoot := newFrameworkRoot(t)
 	home := filepath.Join(t.TempDir(), "heracles-home")
 
-	configPath, _, err := Bootstrap(frameworkRoot, home)
+	file, cfg, err := Open(frameworkRoot, home)
 	if err != nil {
-		t.Fatalf("Bootstrap() error = %v", err)
+		t.Fatalf("Open() error = %v", err)
 	}
-	wantConfigPath := filepath.Join(home, "config.toml")
-	if configPath != wantConfigPath {
-		t.Fatalf("Bootstrap() configPath = %q, want %q", configPath, wantConfigPath)
+	if want := filepath.Join(home, "config.toml"); file.Path != want || body(t, want) != "" {
+		t.Fatalf("Open() path = %q with %q, want %q without any key", file.Path, body(t, want), want)
 	}
 
 	for _, dir := range []string{
@@ -96,10 +96,6 @@ func TestBootstrapCreatesHomeLayout(t *testing.T) {
 		t.Fatalf("expected custom node type example to be seeded: %v", err)
 	}
 
-	cfg, err := Load(configPath)
-	if err != nil {
-		t.Fatalf("Load(bootstrapped config) error = %v", err)
-	}
 	if cfg.Paths.ScenariosDir != filepath.Join(home, "scenarios") {
 		t.Fatalf("Paths.ScenariosDir = %q", cfg.Paths.ScenariosDir)
 	}
@@ -135,9 +131,6 @@ func TestBootstrapCreatesHomeLayout(t *testing.T) {
 	}
 }
 
-// TestCopyFilePreservesMode checks a seeded file keeps the source's
-// permission bits (in particular, the executable bit) instead of always
-// landing at os.Create's default mode.
 // TestCopyFilePreservesMode checks a seeded file keeps its source's mode.
 func TestCopyFilePreservesMode(t *testing.T) {
 	dir := t.TempDir()
@@ -180,56 +173,160 @@ func TestCopyDirRefusesSymlink(t *testing.T) {
 	}
 }
 
-// TestBootstrapLeavesAnExistingHomeAlone checks a home written by an older
-// version, its config.toml lacking keys, is not touched: what it lacks comes
-// from the framework with the home's layout, whatever the working directory.
-func TestBootstrapLeavesAnExistingHomeAlone(t *testing.T) {
-	frameworkRoot := newFrameworkRoot(t)
-	home := filepath.Join(t.TempDir(), "heracles-home")
-	configPath, _, err := Bootstrap(frameworkRoot, home)
-	if err != nil {
-		t.Fatalf("Bootstrap() error = %v", err)
-	}
-	fresh, err := Load(configPath)
+// TestOpenReadsTheChangesOverTheDefaults checks an existing home is not
+// touched and its file wins over the shipped defaults, an empty list included,
+// whatever the working directory; the defaults stay as shipped, and never
+// declare the host's own ports, devices and build arguments.
+func TestOpenReadsTheChangesOverTheDefaults(t *testing.T) {
+	root := newFrameworkRoot(t)
+	shipped := filepath.Join(root, "config.toml")
+	data, err := os.ReadFile(shipped)
 	if err != nil {
 		t.Fatal(err)
 	}
-	older := "[paths]\nscenarios_dir = \"/srv/lab\"\n"
-	if err := os.WriteFile(configPath, []byte(older), 0o600); err != nil {
+	if err := os.WriteFile(shipped, append(data, "\n[hardware.ports]\ntheirs = \"eth9\"\n[deployment.images.frr.build_args]\nFRR_VERSION = \"theirs\"\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	const changes = `
+[paths]
+scenarios_dir = "/srv/lab"
+[deployment.images.runner.build_args]
+PYTHON = "mine"
+[vcs]
+local_repository_roots = []
+[hardware]
+idle_cmd = ["tail"]
+[hardware.ports]
+mine = "eth1"
+`
+	path := filepath.Join(home, "config.toml")
+	if err := os.WriteFile(path, []byte(changes), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(t.TempDir())
 
-	got, defaults, err := Bootstrap(frameworkRoot, home)
-	if err != nil || got != configPath {
-		t.Fatalf("Bootstrap() of the older home = %q, %v", got, err)
-	}
-	cfg, err := LoadOver(got, *defaults)
+	file, cfg, err := Open(root, home)
 	if err != nil {
-		t.Fatalf("LoadOver: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
-	fresh.Paths.ScenariosDir = "/srv/lab"
-	// The inventories it does not declare are nil, those of a saved file empty
-	fresh.Hardware.Ports, fresh.Hardware.Devices, fresh.Deployment.BuildArgs = nil, nil, BuildArgs{}
-	if !reflect.DeepEqual(cfg, fresh) {
-		t.Fatalf("an older home differs from a new one:\n%+v\nwant\n%+v", cfg, fresh)
+	pristine, err := homeDefaults(shipped, home)
+	if err != nil || !reflect.DeepEqual(file.Defaults, pristine) {
+		t.Fatalf("reading the file changed the defaults (%v):\n%+v\nwant\n%+v", err, file.Defaults, pristine)
 	}
-	files, err := filepath.Glob(filepath.Join(home, "config.toml*"))
-	if now, rerr := os.ReadFile(configPath); err != nil || rerr != nil || len(files) != 1 || string(now) != older {
+	want := *pristine
+	want.Paths.ScenariosDir = "/srv/lab"
+	want.Deployment.Images.Runner.BuildArgs = map[string]string{"PYTHON": "mine"}
+	want.VCS.LocalRepositoryRoots = []string{}
+	want.Hardware.IdleCmd, want.Hardware.Ports = []string{"tail"}, map[string]string{"mine": "eth1"}
+	if !reflect.DeepEqual(*cfg, want) {
+		t.Fatalf("Open = %+v\nwant %+v", *cfg, want)
+	}
+	files, err := os.ReadDir(home)
+	if now, rerr := os.ReadFile(path); err != nil || rerr != nil || len(files) != 1 || string(now) != changes {
 		t.Fatalf("the home changed: files %v, config %q (%v, %v)", files, now, err, rerr)
 	}
 }
 
-// TestBootstrapWithoutExamples checks a framework root with no
-// custom-node-examples/ still bootstraps, with an empty custom directory.
-func TestBootstrapWithoutExamples(t *testing.T) {
+// TestAFullCopyOfTheDefaultsKeepsWorking checks a home whose file sets every
+// key loads as written, and that a save leaves in it only what differs.
+func TestAFullCopyOfTheDefaultsKeepsWorking(t *testing.T) {
+	root, home := newFrameworkRoot(t), t.TempDir()
+	full, err := homeDefaults(filepath.Join(root, "config.toml"), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full.Logging.Level = "debug"
+	path := filepath.Join(home, "config.toml")
+	if err := (&File{Path: path, Defaults: &AppConfig{}}).Save(full); err != nil {
+		t.Fatal(err)
+	}
+	file, cfg, err := Open(root, home)
+	if err != nil || cfg.Logging.Level != "debug" {
+		t.Fatalf("Open of a full copy = %+v, %v", cfg, err)
+	}
+	if err := file.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := body(t, path); got != "[logging]\n  level = \"debug\"\n" {
+		t.Fatalf("saved full copy = %q, want the one change", got)
+	}
+}
+
+// TestCheckDirectories checks the directories that would stop the next start are
+// refused by their key, and one to create in its parent is not.
+func TestCheckDirectories(t *testing.T) {
+	dir := t.TempDir()
+	good := Paths{ScenariosDir: dir, NodeTypesDir: dir, CustomNodeTypesDir: dir, ProtocolTypesDir: dir, VMDir: filepath.Join(dir, "new"), TutorialsDir: dir}
+	if err := good.CheckDirectories(); err != nil {
+		t.Fatalf("CheckDirectories = %v, want nil", err)
+	}
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unmounted := filepath.Join(dir, "disk", "scenarios")
+	cases := map[string]func(*Paths){
+		"paths.scenarios_dir":         func(p *Paths) { p.ScenariosDir = unmounted },
+		"paths.custom_node_types_dir": func(p *Paths) { p.CustomNodeTypesDir = file },
+		"paths.vm_dir":                func(p *Paths) { p.VMDir = filepath.Join(file, "vm") },
+		"paths.node_types_dir":        func(p *Paths) { p.NodeTypesDir = filepath.Join(dir, "absent") },
+		"paths.protocol_types_dir":    func(p *Paths) { p.ProtocolTypesDir = file },
+		"paths.tutorials_dir":         func(p *Paths) { p.TutorialsDir = filepath.Join(dir, "absent") },
+	}
+	for key, edit := range cases {
+		t.Run(key, func(t *testing.T) {
+			paths := good
+			edit(&paths)
+			if err := paths.CheckDirectories(); err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("CheckDirectories = %v, want a refusal naming %s", err, key)
+			}
+		})
+	}
+}
+
+// TestCheckDirectoriesRefusesWhatItCannotWrite checks a storage directory this
+// user cannot write into, or create in its parent, and a dangling link are
+// refused by their key, while a catalog is only read.
+func TestCheckDirectoriesRefusesWhatItCannotWrite(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	dir := t.TempDir()
+	locked, link := filepath.Join(dir, "locked"), filepath.Join(dir, "link")
+	if err := os.Mkdir(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "gone"), link); err != nil {
+		t.Fatal(err)
+	}
+	good := Paths{ScenariosDir: dir, NodeTypesDir: locked, CustomNodeTypesDir: dir, ProtocolTypesDir: locked, VMDir: dir, TutorialsDir: locked}
+	if err := good.CheckDirectories(); err != nil {
+		t.Fatalf("CheckDirectories with read-only catalogs = %v, want nil", err)
+	}
+	for name, path := range map[string]string{
+		"a system directory": "/etc", "not writable": locked, "missing in a parent not writable": filepath.Join(locked, "x"), "dangling link": link,
+	} {
+		t.Run(name, func(t *testing.T) {
+			paths := good
+			paths.ScenariosDir = path
+			if err := paths.CheckDirectories(); err == nil || !strings.Contains(err.Error(), "config: paths.scenarios_dir: ") {
+				t.Fatalf("CheckDirectories with %s = %v, want a refusal", path, err)
+			}
+		})
+	}
+}
+
+// TestOpenWithoutExamples checks a framework root with no
+// custom-node-examples/ still opens, with an empty custom directory.
+func TestOpenWithoutExamples(t *testing.T) {
 	root := newFrameworkRoot(t)
 	if err := os.RemoveAll(filepath.Join(root, "custom-node-examples")); err != nil {
 		t.Fatal(err)
 	}
 	home := filepath.Join(t.TempDir(), "home")
-	if _, _, err := Bootstrap(root, home); err != nil {
-		t.Fatalf("Bootstrap: %v", err)
+	if _, _, err := Open(root, home); err != nil {
+		t.Fatalf("Open: %v", err)
 	}
 	entries, err := os.ReadDir(filepath.Join(home, "nodes", "custom"))
 	if err != nil || len(entries) != 0 {
@@ -237,10 +334,10 @@ func TestBootstrapWithoutExamples(t *testing.T) {
 	}
 }
 
-// TestBootstrapFailures checks Bootstrap reports a home it cannot create, a
+// TestOpenFailures checks Open reports a home it cannot create, a
 // framework config it cannot load, and examples it cannot copy, leaving no
 // config.toml behind.
-func TestBootstrapFailures(t *testing.T) {
+func TestOpenFailures(t *testing.T) {
 	cases := map[string]func(t *testing.T) (root, home string){
 		"home under a file": func(t *testing.T) (string, string) {
 			file := filepath.Join(t.TempDir(), "file")
@@ -263,35 +360,35 @@ func TestBootstrapFailures(t *testing.T) {
 	for name, setup := range cases {
 		t.Run(name, func(t *testing.T) {
 			root, home := setup(t)
-			if _, _, err := Bootstrap(root, home); err == nil {
-				t.Fatal("Bootstrap = nil error, want one")
+			if _, _, err := Open(root, home); err == nil {
+				t.Fatal("Open = nil error, want one")
 			}
 			if _, err := os.Stat(filepath.Join(home, "config.toml")); err == nil {
-				t.Fatalf("a failed Bootstrap left a config.toml (%v)", err)
+				t.Fatalf("a failed Open left a config.toml (%v)", err)
 			}
 		})
 	}
 }
 
-// TestBootstrapKeepsTheUsersNodeTypesWhenTheConfigIsGone checks a home whose
+// TestOpenKeepsTheUsersNodeTypesWhenTheConfigIsGone checks a home whose
 // config.toml was deleted is recreated without overwriting a custom node type
 // the user edited under an example's name.
-func TestBootstrapKeepsTheUsersNodeTypesWhenTheConfigIsGone(t *testing.T) {
+func TestOpenKeepsTheUsersNodeTypesWhenTheConfigIsGone(t *testing.T) {
 	root := newFrameworkRoot(t)
 	home := t.TempDir()
-	configPath, _, err := Bootstrap(root, home)
+	file, _, err := Open(root, home)
 	if err != nil {
-		t.Fatalf("Bootstrap: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 	edited := filepath.Join(home, "nodes", "custom", "windows.yaml")
 	if err := os.WriteFile(edited, []byte("runtime: container\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(configPath); err != nil {
+	if err := os.Remove(file.Path); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Bootstrap(root, home); err != nil {
-		t.Fatalf("second Bootstrap: %v", err)
+	if _, _, err := Open(root, home); err != nil {
+		t.Fatalf("second Open: %v", err)
 	}
 	got, err := os.ReadFile(edited)
 	if err != nil {

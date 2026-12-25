@@ -41,7 +41,7 @@ describe('SettingsPage', { timeout: 60_000 }, () => {
     await userEvent.click(screen.getByRole('button', { name: 'Deployment' }));
     expect(router.state.location.pathname).toBe('/settings/deployment');
     expect(field('Stop timeout')).toBeTruthy();
-    expect(screen.getByText('Advanced settings (16)').closest('details')?.open).toBe(false);
+    expect(screen.getByText('Advanced settings (11)').closest('details')?.open).toBe(false);
   });
 
   it('saves a change in one PutConfig and keeps it marked for a restart', async () => {
@@ -130,7 +130,7 @@ describe('SettingsPage', { timeout: 60_000 }, () => {
   it('resets a saved pin through a removal, flags an undeclared override and an unreadable Dockerfile', async () => {
     const backend = sampleBackend({
       ...SAMPLE_CONFIG_PIN_ERROR,
-      saved: { ...SAMPLE_CONFIG_PIN_ERROR.saved, 'deployment.build_args.frr.TYPO': 'x' },
+      saved: { ...SAMPLE_CONFIG_PIN_ERROR.saved, 'deployment.images.frr.build_args.TYPO': 'x' },
     });
     const save = vi.fn(backend.save);
     renderPage({ load: backend.load, save });
@@ -141,7 +141,7 @@ describe('SettingsPage', { timeout: 60_000 }, () => {
     await waitFor(() => {
       expect(save).toHaveBeenCalledOnce();
     });
-    expect(save.mock.calls[0]?.[0].removals).toEqual(['deployment.build_args.runner.UV_IMAGE']);
+    expect(save.mock.calls[0]?.[0].removals).toEqual(['deployment.images.runner.build_args.UV_IMAGE']);
   });
 
   it('asks before leaving with drafts', async () => {

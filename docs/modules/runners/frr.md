@@ -7,7 +7,7 @@
 nothing else: no Heracles code runs inside it. The backend's
 [`domain/deployment`](../backend/domain/deployment.md) builds it from the context named in
 `config.toml` and uses it as the base of every `network` node whose `image.packages` names no
-`base`, passing any override of `[deployment.build_args.frr]` as a build argument. The node's
+`base`, passing any override of `[deployment.images.frr.build_args]` as a build argument. The node's
 script, rendered by [`schema/render`](../backend/schema/render.md), writes the
 FRR configuration and starts the daemons. The image calls nothing in Heracles.
 
@@ -71,9 +71,9 @@ Every input the build downloads by name is an `ARG` with a pinned default:
 | `FRR_VERSION` | `frr-10.7.1` | Upstream git tag cloned. |
 | `FRR_COMMIT` | `f8c0b08dcb0c...` | Commit the tag must resolve to; the build fails otherwise. |
 
-The `Dockerfile` is the source of truth. An entry in `[deployment.build_args.frr]` overrides one
+The `Dockerfile` is the source of truth. An entry in `[deployment.images.frr.build_args]` overrides one
 default when the backend builds the image, so a pin can be tried without editing the
-`Dockerfile`; an entry naming no `ARG` is refused. `GetConfig` reports each `ARG` with
+`Dockerfile`; an entry naming no `ARG` fails the build. `GetConfig` reports each `ARG` with
 its default. Debian's apt
 packages are not pinned: apt checks their signatures, and they follow the base image's release.
 A fix released upstream reaches scenarios only when these values change.
@@ -88,7 +88,7 @@ sequenceDiagram
     participant K as Docker
     participant S as node script
     participant F as FRR daemons
-    D->>K: build heracles/frr from frr_context
+    D->>K: build heracles/frr from its context
     D->>K: build the node's packages layer FROM heracles/frr
     D->>K: create the container, NET_ADMIN and NET_RAW, sysctls
     K->>S: run the rendered network script
@@ -113,9 +113,8 @@ image (`image.packages` without a `base`).
 
 ## Boundaries
 
-- **Configuration:** `frr_image` (the tag, `heracles/frr:latest`), `frr_context` (the build
-  context, `runners/frr`) and the overrides of `[deployment.build_args.frr]` in
-  [`[deployment]`](../../config-reference.md#deployment). The startup diagnostics report whether
+- **Configuration:** `[deployment.images.frr]` (see [`[deployment]`](../../config-reference.md#deployment)):
+  `image` (the tag, `heracles/frr:latest`), `context` (`runners/frr`) and the overrides of `build_args`. The startup diagnostics report whether
   the image is present or will be built on the next deploy.
 - **Upstream sources:** the Debian base from Docker Hub (by digest), Debian's apt repositories, and
   `https://github.com/FRRouting/frr.git` at the pinned tag and commit.
@@ -142,8 +141,8 @@ image (`image.packages` without a `base`).
    FRR's build requirements (the minimum `libyang` in particular) against the base's Debian release.
 2. Find the commit the new tag points to (`git ls-remote https://github.com/FRRouting/frr.git
    'refs/tags/<tag>^{}'`) and, for a new base, its index digest.
-3. To try the new pins, override them in `[deployment.build_args.frr]` of the configuration in use
-   and deploy, or build by hand with `docker build --build-arg FRR_VERSION=... --build-arg
+3. To try the new pins, override them in `[deployment.images.frr.build_args]` of the configuration in use,
+   restart Heracles and deploy, or build by hand with `docker build --build-arg FRR_VERSION=... --build-arg
    FRR_COMMIT=... -t heracles/frr:latest runners/frr`.
 4. To adopt them, change the `ARG` defaults in the `Dockerfile`, then run the integration tests
    below, which build them.

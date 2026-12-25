@@ -17,7 +17,6 @@ import (
 	"heracles/backend/orchestration/diagnostics"
 	"heracles/backend/orchestration/hostusage"
 	"heracles/backend/orchestration/management"
-	"heracles/backend/orchestration/observer"
 	"heracles/backend/orchestration/observer/modelproxy"
 	"heracles/backend/orchestration/vcs"
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
@@ -42,7 +41,7 @@ type services struct {
 // buildServices wires the orchestration services over the host adapters:
 // one source coordinator shared by every surface, so per-scenario work
 // never interleaves.
-func buildServices(ctx context.Context, cfg *config.AppConfig, configPath string, ports orchestration.Adapters, diag *diagnostics.Service, probe hostusage.Probe, logger *slog.Logger) (_ *services, err error) {
+func buildServices(ctx context.Context, cfg *config.AppConfig, file *config.File, ports orchestration.Adapters, diag *diagnostics.Service, probe hostusage.Probe, logger *slog.Logger) (_ *services, err error) {
 	coord, err := orchestration.NewSourceCoordinator(ctx, cfg, gitOpener{}, logger)
 	if err != nil {
 		return nil, fmt.Errorf("source coordinator: %w", err)
@@ -60,10 +59,8 @@ func buildServices(ctx context.Context, cfg *config.AppConfig, configPath string
 			svc.Close()
 		}
 	}()
-	svc.orch = orchestration.New(cfg, configPath, ports, coord, logger)
-	if svc.github, err = newGitHubIntegration(cfg, logger); err != nil {
-		return nil, fmt.Errorf("github integration: %w", err)
-	}
+	svc.orch = orchestration.New(cfg, file, ports, coord, logger)
+	svc.github = newGitHubIntegration(cfg, logger)
 	// Version control guards linked scenarios' removal and records each deploy's source provenance
 	svc.vcs = vcs.New(cfg, logger, svc.orch, coord, gitOpener{http: svc.github.gitHTTP}, svc.github.repos)
 	svc.orch.UseSourceProvenance(svc.vcs)
@@ -71,57 +68,44 @@ func buildServices(ctx context.Context, cfg *config.AppConfig, configPath string
 	if err != nil {
 		return nil, err
 	}
-	if svc.library, err = management.NewLibrary(cfg, logger, coord, svc.vcs, svc.orch, tutorials, probe, diag); err != nil {
-		return nil, fmt.Errorf("management library: %w", err)
-	}
-	if cfg.Observer.ModelProxy.Enabled {
-		if svc.modelProxy, err = buildModelProxy(cfg, svc.orch.ActorIdentities(), svc.orch.CurrentRun, logger); err != nil {
-			return nil, fmt.Errorf("build model proxy: %w", err)
-		}
+	svc.library = management.NewLibrary(cfg, logger, coord, svc.vcs, svc.orch, tutorials, probe, diag)
+	// Each actor brings its own provider chain, bound to its identity token at deploy
+	if identities := svc.orch.ActorIdentities(); identities != nil {
+		mp := cfg.Observer.ModelProxy
+		svc.modelProxy = modelproxy.New(modelproxy.Config{AllowedPaths: mp.AllowedPaths, FailoverErrors: mp.FailoverErrors, MaxRequestBytes: mp.MaxRequestBytes}, identities, svc.orch.CurrentRun, logger)
 	}
 	return svc, nil
 }
 
 // bindControlPlane is the "Starting control plane" stage: it builds the
 // services and binds the servers, and reports the bound API address.
-func bindControlPlane(ctx context.Context, w io.Writer, cfg *config.AppConfig, configPath string, adapters hostAdapters, diag *diagnostics.Service, streams *streamScope, logger *slog.Logger) (*services, *listening, error) {
+func bindControlPlane(ctx context.Context, w io.Writer, cfg *config.AppConfig, file *config.File, adapters hostAdapters, diag *diagnostics.Service, streams *streamScope, logger *slog.Logger) (*services, *listening, error) {
 	var svc *services
 	var bound *listening
 	err := stage(w, "Starting control plane", func() (string, error) {
 		var err error
-		if svc, err = buildServices(ctx, cfg, configPath, adapters.ports(), diag, adapters.probe, logger); err != nil {
+		if svc, err = buildServices(ctx, cfg, file, adapters.ports(), diag, adapters.probe, logger); err != nil {
 			return "", err
 		}
 		if bound, err = listen(ctx, cfg, newServerHandler(cfg, svc, streams, logger), svc.modelProxy); err != nil {
 			svc.Close()
 			return "", err
 		}
-		return "Control plane ready on " + bound.address(), nil
+		return "Control plane ready on " + bound.url(), nil
 	})
 	return svc, bound, err
 }
 
-// Close stops the services' background work: the GitHub sessions and
-// workers, which may not exist yet.
+// Close stops the services' background work: the GitHub sessions and workers.
 func (s *services) Close() {
-	if s.github.auth != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), s.stopGrace)
-		defer cancel()
-		_ = s.github.auth.Shutdown(ctx)
-	}
-}
-
-// buildModelProxy builds the observer's model proxy over the orchestrator's
-// actor identities and open runs. Each actor brings its
-// own provider chain, bound to its identity token at deploy.
-func buildModelProxy(cfg *config.AppConfig, identities *modelproxy.Registry, runOf func(scenario string) *observer.Run, logger *slog.Logger) (*modelproxy.Proxy, error) {
-	mp := cfg.Observer.ModelProxy
-	return modelproxy.New(modelproxy.Config{AllowedPaths: mp.AllowedPaths, FailoverErrors: mp.FailoverErrors, MaxRequestBytes: mp.MaxRequestBytes}, identities, runOf, logger)
+	ctx, cancel := context.WithTimeout(context.Background(), s.stopGrace)
+	defer cancel()
+	_ = s.github.auth.Shutdown(ctx)
 }
 
 // newServerHandler is the server's whole HTTP surface: every Connect
-// service, both node WebSockets and the built frontend on one mux, behind
-// serverHandler's chain. Streams and WebSockets end with streams.
+// service, both node WebSockets and the built frontend on one mux, behind the
+// origin policy, which judges every request. Streams and WebSockets end with streams.
 func newServerHandler(cfg *config.AppConfig, svc *services, streams *streamScope, logger *slog.Logger) http.Handler {
 	chunk := cfg.Management.ExportChunkBytes
 	opts := append(api.HandlerOptions(cfg.Management, logger), connect.WithInterceptors(streams))
@@ -133,12 +117,13 @@ func newServerHandler(cfg *config.AppConfig, svc *services, streams *streamScope
 	mux.Handle(heraclesv1connect.NewHostUsageServiceHandler(api.NewHostUsageHandler(svc.hostUsage), opts...))
 	mux.Handle(heraclesv1connect.NewVersionControlServiceHandler(api.NewVersionControlHandler(svc.vcs, svc.github.auth, logger), opts...))
 	mux.Handle(api.NoStore(heraclesv1connect.NewGitHubServiceHandler(api.NewGitHubHandler(svc.github.auth, logger), opts...)))
-	shellPath, shell := api.NewShellHandler(svc.orch, cfg.API, cfg.Shell, logger)
+	shellPath, shell := api.NewShellHandler(svc.orch, cfg.Shell, logger)
 	mux.Handle(shellPath, streams.Wrap(shell))
-	displayPath, display := api.NewDisplayHandler(svc.orch, cfg.API, cfg.Display, logger)
+	displayPath, display := api.NewDisplayHandler(svc.orch, cfg.Display, logger)
 	mux.Handle(displayPath, streams.Wrap(display))
 	mux.Handle(api.NewStaticSiteHandler(cfg.Paths.FrontendDistDir, logger))
-	return serverHandler(cfg, mux, svc.github.policy)
+	origins, hosts := cfg.API.AllowedOriginSet()
+	return api.NewOriginPolicy(origins, hosts, logger).Wrap(mux)
 }
 
 // staleState reaps the containers and scenario networks a crashed previous
@@ -151,10 +136,9 @@ type staleState interface {
 }
 
 // firewallResetter drops the scenario firewall rules a crashed run of this
-// home left behind, and the tables of homes that own nothing any more.
+// home left behind, and the tables of homes that own nothing on the host.
 // deployment.HostBoundary satisfies it.
 type firewallResetter interface {
-	Reset(ctx context.Context) error
 	DropStale(ctx context.Context, live func(home string) bool) (int, error)
 }
 
@@ -180,17 +164,13 @@ func reconcileStaleState(ctx context.Context, home string, state staleState, fir
 	} else if networks > 0 {
 		logger.Info("removed stale scenario networks left by a previous run", "count", networks, "home", home)
 	}
-	if err := firewall.Reset(ctx); err != nil {
-		logger.Warn("could not reset stale scenario firewall rules", "error", err)
-	}
 	homes, err := state.LiveHomes(ctx)
 	if err != nil {
 		logger.Warn("could not list the other instances' resources; their firewall tables are kept", "error", err)
-		return nil
 	}
-	dropped, err := firewall.DropStale(ctx, func(home string) bool { return homes[home] })
+	dropped, err := firewall.DropStale(ctx, func(home string) bool { return homes == nil || homes[home] })
 	if err != nil {
-		logger.Warn("could not drop the firewall tables of instances that left nothing running", "error", err)
+		logger.Warn("could not drop the stale firewall tables", "error", err)
 	} else if dropped > 0 {
 		logger.Info("dropped the firewall tables of instances that left nothing running", "count", dropped)
 	}

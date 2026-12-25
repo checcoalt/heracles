@@ -30,17 +30,16 @@ type shellMessage struct {
 // NewShellHandler returns the WebSocket endpoint that bridges a browser
 // terminal to a node's interactive shell (orchestration.Control.Shell). It
 // is a plain HTTP handler because browser support for Connect's
-// bidirectional streaming is inconsistent. Only the server's own pages and
-// the configured origins may open it.
-func NewShellHandler(control ShellOpener, api config.API, shell config.Shell, logger *slog.Logger) (string, http.Handler) {
-	h := &shellHandler{control: control, origins: socketOrigins(api), cfg: shell, logger: logging.WithComponent(logger, "api")}
+// bidirectional streaming is inconsistent. OriginPolicy decides which pages may
+// open it.
+func NewShellHandler(control ShellOpener, shell config.Shell, logger *slog.Logger) (string, http.Handler) {
+	h := &shellHandler{control: control, cfg: shell, logger: logging.WithComponent(logger, "api")}
 	return "GET /ws/scenarios/{scenario_id}/nodes/{node}/shell", h
 }
 
 // shellHandler serves NewShellHandler's route.
 type shellHandler struct {
 	control ShellOpener
-	origins []string
 	cfg     config.Shell
 	logger  *slog.Logger
 }
@@ -50,7 +49,7 @@ type shellHandler struct {
 // frames. The input side closes the session and the output side closes the
 // connection, so neither can cut the other's in-flight write short.
 func (h *shellHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	conn, scenarioID, node, ok := acceptNodeSocket(w, r, h.origins, h.logger)
+	conn, scenarioID, node, ok := acceptNodeSocket(w, r, h.logger)
 	if !ok {
 		return
 	}

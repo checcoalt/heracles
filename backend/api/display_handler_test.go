@@ -24,7 +24,7 @@ import (
 func newDisplayTestServer(t *testing.T, ctrl orchestration.Control) string {
 	t.Helper()
 	mux := http.NewServeMux()
-	mux.Handle(NewDisplayHandler(ctrl, config.API{}, config.Display{ReadBufferBytes: 4096}, slog.New(slog.DiscardHandler)))
+	mux.Handle(NewDisplayHandler(ctrl, config.Display{ReadBufferBytes: 4096}, slog.New(slog.DiscardHandler)))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/scenarios/demo/nodes/hmi/display"
