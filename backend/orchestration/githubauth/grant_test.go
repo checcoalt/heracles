@@ -223,46 +223,51 @@ func TestLateRefreshAfterLogoutRestoresNothing(t *testing.T) {
 	}
 }
 
-// TestPlantedSessionCannotCollectAnAuthorization reproduces the fixation the
-// Phase 3 review left open: an attempt started on a session id someone else
-// knows, then planted into the user's browser (cookies are not isolated by
-// port, so any other origin on the loopback host can set one). The planted
-// session's snapshots never show the user code, and the only way to obtain
-// it -- joining the attempt -- rotates the session, so the authorization
-// lands on an id the planter never had.
-func TestPlantedSessionCannotCollectAnAuthorization(t *testing.T) {
+// TestPlantedSessionIsLostToThePlanterOnceJoined checks that whoever put
+// its own session, with an attempt in progress, into the user's browser
+// (cookies ignore ports) reaches nothing once the user joined the attempt:
+// joining rotates the session away from the planted cookie.
+func TestPlantedSessionIsLostToThePlanterOnceJoined(t *testing.T) {
 	f := newFixture(t)
 	f.provider.OnPoll(func(context.Context, string) (domain.Token, error) {
-		return token("ghu_victim", "ghr_victim"), nil
+		return token(githubauthtest.AccessToken, githubauthtest.RefreshToken), nil
 	})
-	attacker := f.newBrowser()
-	started := f.start(attacker)
-	// The victim's browser now carries the attacker's (rotated) cookie.
-	victim := &browser{cookie: attacker.cookie}
-	o := f.open(victim)
-	if o.Snapshot.Attempt == nil || o.Snapshot.Attempt.UserCode != "" || o.Snapshot.Attempt.VerificationURI != "" {
-		t.Fatalf("the planted session shows the code: %+v", o.Snapshot.Attempt)
-	}
-	if att, _, err := f.svc.GetAuthorization(victim.cookies(), started.Attempt.ID); err != nil || att.UserCode != "" {
-		t.Fatalf("GetAuthorization leaks the code: %+v, %v", att, err)
-	}
-	// The victim asks for the code: joining rotates the session.
-	joined := f.start(victim)
-	if joined.Attempt.UserCode != githubauthtest.UserCode || joined.NewCookie == "" || joined.NewCookie == attacker.cookie {
+	planter := f.newBrowser()
+	planted := f.start(planter)
+	// The user's page reads the planted session, then joins with the token
+	// that read gave it, as the interface does.
+	user := &browser{cookie: planter.cookie}
+	f.open(user)
+	joined := f.start(user)
+	if joined.Snapshot.Attempt.ID != planted.Snapshot.Attempt.ID || joined.NewCookie == planter.cookie || joined.CSRFToken == planter.csrf {
 		t.Fatalf("join = %+v", joined)
 	}
 	f.tick(5 * time.Second)
-	f.waitAuthorized(victim)
-	// The planter's id was retired by the rotation: it reaches nothing.
-	if _, err := f.svc.Authorize(attacker.cookies(), attacker.csrf, false); !errors.Is(err, githubauth.ErrSessionRotated) {
-		t.Fatalf("the planter's cookie = %v, want ErrSessionRotated", err)
+	f.waitAuthorized(user)
+	refused := func(want error) {
+		t.Helper()
+		_, authorizeErr := f.svc.Authorize(planter.cookies(), planter.csrf, false)
+		_, startErr := f.svc.StartAuthorization(f.ctx(), planter.cookies(), planter.csrf)
+		_, logoutErr := f.svc.Logout(planter.cookies(), planter.csrf)
+		_, verifyErr := f.svc.VerifyAccount(f.ctx(), planter.cookies(), planter.csrf)
+		for _, err := range []error{authorizeErr, startErr, logoutErr, verifyErr} {
+			if !errors.Is(err, want) {
+				t.Fatalf("the planter's cookie = %v, want %v", err, want)
+			}
+		}
+	}
+	// Within the grace the old cookie is told to repeat, and learns nothing.
+	refused(githubauth.ErrSessionRotated)
+	if o, err := f.svc.OpenSession(planter.cookies()); !errors.Is(err, githubauth.ErrSessionRotated) || o.CSRFToken != "" || o.Snapshot.Status != 0 {
+		t.Fatalf("the planter's cookie within the grace = %+v, %v", o, err)
 	}
 	f.clock.Advance(20 * time.Second)
-	if _, err := f.svc.Authorize(attacker.cookies(), attacker.csrf, false); !errors.Is(err, githubauth.ErrSessionRequired) {
-		t.Fatalf("the planter's cookie after the grace = %v", err)
+	refused(githubauth.ErrSessionRequired)
+	if o := f.open(planter); o.NewCookie == "" || o.Snapshot.Status != githubauth.StatusUnauthenticated || o.Snapshot.Attempt != nil {
+		t.Fatalf("the planter's cookie after the grace opens %+v, want a new empty session", o)
 	}
-	if _, err := f.svc.Authorize(victim.cookies(), victim.csrf, true); err != nil {
-		t.Fatalf("the victim's own session = %v", err)
+	if _, err := f.svc.Authorize(user.cookies(), user.csrf, true); err != nil {
+		t.Fatalf("the user's own session = %v", err)
 	}
 }
 

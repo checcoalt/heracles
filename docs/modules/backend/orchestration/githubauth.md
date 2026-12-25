@@ -17,7 +17,6 @@ classDiagram
         -retired map
         +OpenSession(cookies) Opened
         +StartAuthorization(ctx, cookies, csrf) Started
-        +GetAuthorization(cookies, id) Attempt
         +CancelAuthorization(cookies, csrf, id) Snapshot
         +Logout(cookies, csrf) Snapshot
         +VerifyAccount(ctx, cookies, csrf) Snapshot
@@ -25,16 +24,16 @@ classDiagram
         +Shutdown(ctx) error
     }
     class session {
-        -key string
+        -cookie string
         -csrf string
         -gen uint64
         -lifetimeEnd Time
         -phase phase
+        -attempt attempt
     }
     class phase {
         <<interface>>
         status() AuthStatus
-        lastAttempt() attempt
     }
     class authorizedPhase {
         -creds Credentials
@@ -63,16 +62,16 @@ classDiagram
     phase <|.. authorizingPhase
     phase <|.. authorizedPhase
     phase <|.. reauthPhase
-    authorizingPhase --> attempt
+    session --> attempt
     Grant --> session
 ```
 
 | Type | Role |
 | :--- | :--- |
-| `Service` | Owns every session, the attempt and refresh workers, and the change notifier. |
-| `session` | One browser session: a hashed cookie, a CSRF token, a generation counter and one `phase`. |
-| `phase` | The authorization state as a sum type: unauthenticated, authorizing (an `attempt` runs), authorized (credentials and account), or re-authorization required. |
-| `attempt` | One device-flow attempt. The device code stays in its worker; the user code is returned only by `StartAuthorization`. |
+| `Service` | Owns every session and the attempt and refresh workers. |
+| `session` | One browser session: its cookie, a CSRF token, a generation counter, one `phase` and the last `attempt`. |
+| `phase` | The authorization state as a sum type: unauthenticated, authorizing (the `attempt` runs), authorized (credentials and account), or re-authorization required. |
+| `attempt` | One device-flow attempt, in progress or ended. The device code stays in its worker; the user code is part of every snapshot. |
 | `refreshOp` | The one token refresh in flight for a session, shared by every caller that needs it. |
 | `Grant` | One remote operation's hold on a session's authorization at one generation. |
 | `Snapshot`, `Attempt`, `Account`, `Integration` | The public views the API layer converts. They carry status, public account data and poll intervals, never a token or device code. |
@@ -95,7 +94,7 @@ sequenceDiagram
     W->>P: RequestDeviceCode
     P-->>W: device code, user code
     W->>S: publishCode
-    S-->>API: Started with user code and new cookie
+    S-->>API: Started with the session, its user code and new cookie
     loop every interval until done or expired
         W->>P: PollAccessToken(device code)
     end
@@ -136,18 +135,19 @@ At most one refresh runs per session. Concurrent callers wait for the same outco
 
 ### Session lifecycle
 
-`OpenSession` resumes the session the cookie names or creates a new one. It never adopts a value the client chose. Sessions end on idle timeout, on maximum lifetime (restarted by each rotation), on eviction or on shutdown. When the table is full, the least recently used session that is neither authorizing nor authorized is evicted. Ending a session cancels its context, and with it the session's attempt, refresh and grants.
+`OpenSession` resumes the session the cookie names or creates a new one. It never adopts a value the client chose. Sessions end on idle timeout, on maximum lifetime (restarted by each rotation), on eviction or on shutdown. Each session has one timer, which enforces both limits: it ends the session at its deadline, or re-arms itself when the session was used or renewed since. When the table is full, the least recently used session that is neither authorizing nor authorized is evicted. Ending a session cancels its context, and with it the session's attempt, refresh and grants.
 
 ## Boundaries
 
-- **Configuration:** `SettingsFrom` reads the [`[github]`](../../../config-reference.md#github) section (`enabled`, `app_slug`, `request_timeout`, `retry_limit`, `retry_backoff`, `refresh_margin`, `refresh_retry_limit`, `session_idle_timeout`, `session_max_lifetime`, `max_sessions`, `session_poll_interval`, `attempt_poll_interval`). The integration is ready only when `enabled` is true and [`config`](../config.md)'s `GitHubExposureProblems` reports nothing: a loopback `api.address`, loopback `api.allowed_origins` and a matching `api.cors_origin`. Otherwise every session operation fails with `ErrIntegrationDisabled` or `ErrInsecureConfiguration`, and the provider is never called.
+- **Configuration:** `SettingsFrom` reads the [`[github]`](../../../config-reference.md#github) section (`enabled`, `app_slug`, `request_timeout`, `retry_limit`, `retry_backoff`, `refresh_margin`, `refresh_retry_limit`, `session_idle_timeout`, `session_max_lifetime`, `max_sessions`, `session_poll_interval`, `attempt_poll_interval`). The integration is ready only when `enabled` is true and [`config`](../config.md)'s `GitHubExposureProblems` reports nothing: a loopback `api.address`, loopback `api.allowed_origins` and a matching `api.cors_origin`. Otherwise `OpenSession` reports the integration's state and creates no session, every other session operation fails with `ErrIntegrationDisabled` or `ErrInsecureConfiguration`, and the provider is never called.
 - **Host resources:** none. All state is in memory; the only outside contact is GitHub, through the provider.
 - **Logging:** the service's root context carries its component logger, so the provider calls made by the attempt and refresh workers log through it ([`logging`](../logging.md)). `VerifyAccount` passes the caller's context to the provider. Decisions are logged at DEBUG and lost credentials at WARN. A background attempt logs its outcome at INFO, or at WARN when the device-code request fails. No line carries a token, device code, user code, cookie or CSRF token.
 
 ## Invariants and errors
 
-- Credentials never leave the package. A `Snapshot` shows an attempt without its user code; only the `StartAuthorization` response carries it.
-- The cookie is 256 random bits and is stored only as its SHA-256. The CSRF token is 256 random bits and is compared in constant time. Every state-changing operation requires the CSRF token.
+- Credentials and device codes never leave the package. A `Snapshot` shows the attempt with its user code to whoever holds the session. The origin policy of [`api`](../api.md), in force whenever sessions exist, refuses the calls of other origins' pages.
+- The origin policy does not stop a planted cookie: cookies ignore ports, so a page on another port of the host can put into the browser a session whose attempt someone else started. What protects the user is the rotation: `StartAuthorization` renews the cookie and CSRF token also when it joins an attempt, and the old cookie gets `ErrSessionRotated` for the grace and is unknown afterwards, so the authorization lands on a session the planter cannot reach. The service cannot enforce the join, because every snapshot carries the code: the web interface always calls `StartAuthorization` when its dialog opens, and shows the code only of the attempt that call returned. A code read any other way has no such protection.
+- The cookie is 256 random bits. The CSRF token is 256 random bits and is compared in constant time. Every state-changing operation requires the CSRF token.
 - Lock order: the service lock is taken before a session's lock, and neither is held across a provider call or a wait.
 - A refresh replaces both tokens at once. An uncertain refresh keeps the old pair only up to `refresh_retry_limit` times. A refresh GitHub did not process (rate limited, or never sent) does not count toward that limit.
 - Refusals are sentinel errors (`ErrSessionRequired`, `ErrCSRFInvalid`, `ErrReauthorizationRequired`, `*RateLimitedError`, and others) without provider text; the API layer maps each to a Connect code.

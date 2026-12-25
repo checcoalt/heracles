@@ -69,9 +69,7 @@ describe('GitHub account', () => {
     const refuse = () => Promise.reject(new Error('GitHub did not answer within 10s'));
     render(
       <ToastProvider>
-        <GitHubProvider
-          calls={{ read, start: read, poll: read, cancel: read, logout: refuse, verify: refuse }}
-        >
+        <GitHubProvider calls={{ read, start: read, cancel: read, logout: refuse, verify: refuse }}>
           <GitHubAccountSection />
         </GitHubProvider>
       </ToastProvider>,
@@ -93,7 +91,6 @@ describe('GitHub account', () => {
     const calls: GitHubCalls = {
       read: fail,
       start: fail,
-      poll: fail,
       cancel: fail,
       logout: fail,
       verify: fail,

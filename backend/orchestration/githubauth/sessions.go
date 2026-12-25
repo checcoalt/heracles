@@ -2,10 +2,8 @@ package githubauth
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"sync"
 	"time"
@@ -25,7 +23,7 @@ const (
 // session's own mu when both are needed.
 type session struct {
 	// Guarded by Service.mu.
-	key      string // SHA-256 of the current cookie value
+	cookie   string // current cookie value, its key in Service.sessions
 	lastUsed time.Time
 	// timer calls expire no later than the session's next deadline.
 	timer Timer
@@ -40,11 +38,12 @@ type session struct {
 
 	// Guarded by mu.
 	mu      sync.Mutex
-	alive   bool
 	csrf    string
 	gen     uint64
 	version uint64
 	phase   phase
+	// attempt is the active attempt or the last that ended, nil if none.
+	attempt *attempt
 }
 
 // retiredCookie is a cookie replaced by a rotation, remembered for the
@@ -59,20 +58,14 @@ type retiredCookie struct {
 type phase interface {
 	// status is the public name of the phase.
 	status() AuthStatus
-	// lastAttempt is the attempt the phase remembers: the active one or
-	// the last that ended, nil if none.
-	lastAttempt() *attempt
 }
 
 // unauthenticatedPhase holds no credentials and runs no attempt.
-type unauthenticatedPhase struct {
-	last *attempt
-}
+type unauthenticatedPhase struct{}
 
-// authorizingPhase runs a device-flow attempt; previous is the phase to
+// authorizingPhase runs the session's attempt; previous is the phase to
 // restore if the attempt ends without an authorization.
 type authorizingPhase struct {
-	att      *attempt
 	previous phase
 }
 
@@ -93,7 +86,6 @@ type authorizedPhase struct {
 	// refreshNotBefore is when GitHub's last rate limit allows the next
 	// refresh.
 	refreshNotBefore time.Time
-	last             *attempt
 }
 
 // reauthPhase has lost its credentials; account and reason remain for the
@@ -101,18 +93,12 @@ type authorizedPhase struct {
 type reauthPhase struct {
 	account Account
 	reason  error
-	last    *attempt
 }
 
 func (*unauthenticatedPhase) status() AuthStatus { return StatusUnauthenticated }
 func (*authorizingPhase) status() AuthStatus     { return StatusAuthorizing }
 func (*authorizedPhase) status() AuthStatus      { return StatusAuthorized }
 func (*reauthPhase) status() AuthStatus          { return StatusReauthorizationRequired }
-
-func (p *unauthenticatedPhase) lastAttempt() *attempt { return p.last }
-func (p *authorizingPhase) lastAttempt() *attempt     { return p.att }
-func (p *authorizedPhase) lastAttempt() *attempt      { return p.last }
-func (p *reauthPhase) lastAttempt() *attempt          { return p.last }
 
 // end cancels the authorization's context and its refresh in flight, if
 // any. The caller holds the session's mu.
@@ -123,24 +109,9 @@ func (p *authorizedPhase) end() {
 	p.cancel()
 }
 
-// newCookie returns a fresh session cookie value and its map key.
-func newCookie() (cookie, key string) {
-	cookie = base64.RawURLEncoding.EncodeToString(randomBytes(sessionIDBytes))
-	return cookie, cookieKey(cookie)
-}
-
-// cookieKey is the map key of a cookie value: its SHA-256 in hex, so the
-// raw value is never a map key.
-func cookieKey(cookie string) string {
-	sum := sha256.Sum256([]byte(cookie))
-	return hex.EncodeToString(sum[:])
-}
-
-// wellFormedCookie reports whether v can be a cookie value this service
-// issued: base64url of exactly sessionIDBytes bytes.
-func wellFormedCookie(v string) bool {
-	b, err := base64.RawURLEncoding.DecodeString(v)
-	return err == nil && len(b) == sessionIDBytes
+// newCookie returns a fresh session cookie value.
+func newCookie() string {
+	return base64.RawURLEncoding.EncodeToString(randomBytes(sessionIDBytes))
 }
 
 // newCSRFToken returns a fresh CSRF token.
@@ -155,9 +126,8 @@ func csrfMatches(want, got string) bool {
 }
 
 // OpenSession resumes the session one of cookies names, or creates one. An
-// unknown cookie is replaced, never adopted, and PreviousEnded reports it.
-// When the integration is not ready it returns the integration's state and
-// creates nothing.
+// unknown cookie is replaced, never adopted. When the integration is not
+// ready it returns the integration's state and creates nothing.
 func (s *Service) OpenSession(cookies []string) (Opened, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -174,12 +144,10 @@ func (s *Service) OpenSession(cookies []string) (Opened, error) {
 	case errors.Is(err, ErrSessionRotated):
 		return Opened{}, err
 	default:
-		var cookie string
-		if sess, cookie, err = s.createLocked(s.clock.Now()); err != nil {
+		if sess, err = s.createLocked(s.clock.Now()); err != nil {
 			return Opened{}, err
 		}
-		out.NewCookie = cookie
-		out.PreviousEnded = len(cookies) > 0
+		out.NewCookie = sess.cookie
 	}
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
@@ -220,21 +188,11 @@ func (s *Service) lookupLocked(cookies []string) (*session, error) {
 	now := s.clock.Now()
 	rotated := false
 	for _, c := range cookies {
-		if !wellFormedCookie(c) {
-			continue
-		}
-		key := cookieKey(c)
-		if sess := s.sessions[key]; sess != nil {
-			// A timer that has not fired yet does not keep an expired
-			// session alive.
-			if s.expiredLocked(sess, now) {
-				s.removeLocked(sess)
-				continue
-			}
+		if sess := s.sessions[c]; sess != nil {
 			sess.lastUsed = now
 			return sess, nil
 		}
-		if r, ok := s.retired[key]; ok && now.Sub(r.at) < s.settings.RotationGrace {
+		if r, ok := s.retired[c]; ok && now.Sub(r.at) < s.settings.RotationGrace {
 			rotated = true
 		}
 	}
@@ -253,53 +211,40 @@ func (s *Service) deadlineLocked(sess *session) time.Time {
 	return sess.lifetimeEnd
 }
 
-// expiredLocked reports whether sess passed its deadline. The caller holds
-// s.mu.
-func (s *Service) expiredLocked(sess *session, now time.Time) bool {
-	return !now.Before(s.deadlineLocked(sess))
-}
-
-// createLocked creates a session, making room first: expired sessions go,
-// then the least recently used one that is neither connected nor
-// connecting. The caller holds s.mu.
-func (s *Service) createLocked(now time.Time) (*session, string, error) {
+// createLocked creates a session, evicting from a full table the least
+// recently used one that is neither connected nor connecting. The caller
+// holds s.mu.
+func (s *Service) createLocked(now time.Time) (*session, error) {
 	s.pruneRetiredLocked(now)
-	for _, sess := range s.sessions {
-		if s.expiredLocked(sess, now) {
-			s.removeLocked(sess)
-		}
-	}
 	if len(s.sessions) >= s.settings.MaxSessions {
 		victim := s.evictableLocked()
 		if victim == nil {
-			return nil, "", ErrSessionLimit
+			return nil, ErrSessionLimit
 		}
 		s.removeLocked(victim)
 	}
-	cookie, key := newCookie()
 	ctx, cancel := context.WithCancel(s.ctx)
 	sess := &session{
-		key:         key,
+		cookie:      newCookie(),
 		lastUsed:    now,
 		lifetimeEnd: now.Add(s.settings.SessionMaxLifetime),
 		ctx:         ctx,
 		cancel:      cancel,
-		alive:       true,
 		csrf:        newCSRFToken(),
 		phase:       &unauthenticatedPhase{},
 	}
 	s.bumpLocked(sess)
 	sess.timer = s.clock.AfterFunc(s.deadlineLocked(sess).Sub(now), func() { s.expire(sess) })
-	s.sessions[key] = sess
-	return sess, cookie, nil
+	s.sessions[sess.cookie] = sess
+	return sess, nil
 }
 
 // pruneRetiredLocked forgets the retired cookies whose grace has passed.
 // The caller holds s.mu.
 func (s *Service) pruneRetiredLocked(now time.Time) {
-	for key, r := range s.retired {
+	for cookie, r := range s.retired {
 		if now.Sub(r.at) >= s.settings.RotationGrace {
-			delete(s.retired, key)
+			delete(s.retired, cookie)
 		}
 	}
 }
@@ -328,27 +273,24 @@ func (s *Service) evictableLocked() *session {
 func (s *Service) expire(sess *session) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.sessions[sess.key] != sess {
+	if s.sessions[sess.cookie] != sess {
 		return
 	}
-	now := s.clock.Now()
-	if s.expiredLocked(sess, now) {
-		logging.FromContext(sess.ctx, nil).Debug("browser session expired", "last_used", sess.lastUsed, "lifetime_end", sess.lifetimeEnd)
-		s.removeLocked(sess)
+	if left := s.deadlineLocked(sess).Sub(s.clock.Now()); left > 0 {
+		sess.timer.Reset(left)
 		return
 	}
-	sess.timer.Reset(s.deadlineLocked(sess).Sub(now))
+	logging.FromContext(sess.ctx, nil).Debug("browser session expired", "last_used", sess.lastUsed, "lifetime_end", sess.lifetimeEnd)
+	s.removeLocked(sess)
 }
 
-// removeLocked takes sess out of the tables and ends it. The caller holds
-// s.mu.
+// removeLocked takes a live session out of the tables and ends it. The
+// caller holds s.mu.
 func (s *Service) removeLocked(sess *session) {
-	if s.sessions[sess.key] == sess {
-		delete(s.sessions, sess.key)
-	}
-	for key, r := range s.retired {
+	delete(s.sessions, sess.cookie)
+	for cookie, r := range s.retired {
 		if r.sess == sess {
-			delete(s.retired, key)
+			delete(s.retired, cookie)
 		}
 	}
 	sess.timer.Stop()
@@ -357,19 +299,16 @@ func (s *Service) removeLocked(sess *session) {
 	sess.mu.Unlock()
 }
 
-// endLocked ends sess: no longer alive, credentials dropped, attempt and
-// refresh cancelled with the session's context. The caller holds sess.mu.
+// endLocked ends sess, already out of the tables: credentials dropped,
+// attempt and refresh cancelled with the session's context. The caller holds
+// sess.mu.
 func (s *Service) endLocked(sess *session) {
-	if !sess.alive {
-		return
-	}
 	switch ph := sess.phase.(type) {
 	case *authorizingPhase:
-		ph.att.finish(AttemptCancelled, ErrSessionRequired)
+		sess.attempt.finish(AttemptCancelled, ErrSessionRequired)
 	case *authorizedPhase:
 		ph.end()
 	}
-	sess.alive = false
 	sess.phase = &unauthenticatedPhase{}
 	sess.gen++
 	s.bumpLocked(sess)
@@ -378,16 +317,14 @@ func (s *Service) endLocked(sess *session) {
 
 // rotateLocked gives sess a new cookie and CSRF token, retires the old
 // cookie, and restarts its lifetime. The caller holds s.mu and sess.mu.
-func (s *Service) rotateLocked(sess *session, now time.Time) string {
+func (s *Service) rotateLocked(sess *session, now time.Time) {
 	s.pruneRetiredLocked(now)
-	cookie, key := newCookie()
-	delete(s.sessions, sess.key)
-	s.retired[sess.key] = retiredCookie{sess: sess, at: now}
-	sess.key = key
-	s.sessions[key] = sess
+	delete(s.sessions, sess.cookie)
+	s.retired[sess.cookie] = retiredCookie{sess: sess, at: now}
+	sess.cookie = newCookie()
+	s.sessions[sess.cookie] = sess
 	sess.csrf = newCSRFToken()
 	sess.lifetimeEnd = now.Add(s.settings.SessionMaxLifetime)
-	return cookie
 }
 
 // bumpLocked gives sess's state a new version. The caller holds sess.mu, or sess is not shared yet.
@@ -411,9 +348,8 @@ func (s *Service) snapshotLocked(sess *session) Snapshot {
 		snap.Account = &account
 		snap.ReauthReason = ph.reason
 	}
-	if att := sess.phase.lastAttempt(); att != nil {
-		view := att.publicView()
-		snap.Attempt = &view
+	if sess.attempt != nil {
+		snap.Attempt = sess.attempt.view()
 	}
 	return snap
 }

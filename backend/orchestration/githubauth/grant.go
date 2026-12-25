@@ -36,7 +36,7 @@ func (s *Service) Authorize(cookies []string, csrf string, requireCSRF bool) (*G
 	}
 	defer sess.mu.Unlock()
 	ph, ok := sess.phase.(*authorizedPhase)
-	if !sess.alive || !ok {
+	if !ok {
 		return nil, phaseError(sess)
 	}
 	return &Grant{svc: s, sess: sess, gen: sess.gen, ctx: ph.ctx, account: ph.account, credVer: ph.credVer}, nil
@@ -77,7 +77,7 @@ func (g *Grant) Rejected(ctx context.Context) (string, error) {
 func (g *Grant) Err() error {
 	g.sess.mu.Lock()
 	defer g.sess.mu.Unlock()
-	if _, ok := g.sess.phase.(*authorizedPhase); ok && g.sess.alive && g.sess.gen == g.gen && g.ctx.Err() == nil {
+	if _, ok := g.sess.phase.(*authorizedPhase); ok && g.sess.gen == g.gen && g.ctx.Err() == nil {
 		return nil
 	}
 	return phaseError(g.sess)

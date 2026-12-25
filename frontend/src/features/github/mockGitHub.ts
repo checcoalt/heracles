@@ -63,8 +63,8 @@ export const MOCK_ATTEMPT_POLL_MS = 300;
 const CODE_LIFETIME_MS = 15 * 60_000;
 
 /**
- * In-memory GitHubService calls for stories and tests: the device flow ends as `outcome` says,
- * `userDelayMs` after it started, without any network.
+ * In-memory GitHubService calls for stories and tests, answering with the sessions the backend
+ * sends: the device flow ends as `outcome` says, `userDelayMs` after it started, without any network.
  */
 export function mockGitHubCalls(
   initial: Session,
@@ -72,78 +72,88 @@ export function mockGitHubCalls(
   userDelayMs = 5000,
 ): GitHubCalls {
   let session = initial;
-  let version = 0;
+  let version = 1;
   let startedAt = 0;
+  // The session an attempt started from, restored when it ends without an account.
+  let previous = initial;
   const snap = (): Promise<SessionSnapshot> =>
     Promise.resolve({
       session,
       epoch: 'mock',
-      version: ++version,
+      version,
       pollMs: 60_000,
       attemptPollMs: MOCK_ATTEMPT_POLL_MS,
     });
-  const ended = (
-    attempt: Attempt,
-    change: Partial<Attempt>,
-    status: Session['status'] = 'unauthenticated',
-  ) => {
-    session = { ...session, status, attempt: { ...attempt, ...change } };
+  const change = (next: Session) => {
+    session = next;
+    version += 1;
+  };
+  /** The session with no account in it, as while connecting or after a logout. */
+  const bare = (status: Session['status'], attempt: Attempt | undefined): Session => ({
+    integration: session.integration,
+    status,
+    authorizationsUrl: session.authorizationsUrl,
+    installationUrl: session.installationUrl,
+    ...(attempt && { attempt }),
+  });
+  const end = (attempt: Attempt, result: Partial<Attempt>) => {
+    change({ ...previous, attempt: { ...attempt, ...result } });
+  };
+  /** Ends the attempt once the mocked user acted on GitHub. */
+  const settle = () => {
+    const { status, attempt } = session;
+    if (status !== 'authorizing' || !attempt || Date.now() - startedAt < userDelayMs) return;
+    if (outcome === 'approve') {
+      const now = new Date();
+      change({
+        ...bare('authorized', { ...attempt, status: 'authorized' }),
+        account: { ...SAMPLE_ACCOUNT, verifiedAt: now },
+        authorizedAt: now,
+        sessionExpiresAt: new Date(now.getTime() + 24 * 3_600_000),
+      });
+    } else if (outcome === 'deny' || outcome === 'expire')
+      end(attempt, { status: outcome === 'deny' ? 'denied' : 'expired' });
+    else end(attempt, { status: 'failed', failure: outcome });
   };
   return {
-    read: snap,
+    read: () => {
+      settle();
+      return snap();
+    },
     start: () => {
       if (session.status === 'authorizing') return snap();
+      previous = session;
       startedAt = Date.now();
       const attempt: Attempt = {
-        id: `attempt-${String(version + 1)}`,
+        id: `attempt-${String(version)}`,
         status: 'awaiting',
         userCode: MOCK_CODE,
         verificationUri: VERIFICATION_URI,
         expiresAt: new Date(startedAt + CODE_LIFETIME_MS),
       };
+      // GitHub refuses the code request itself: the attempt ends without a code.
       if (outcome === 'provider-configuration' || outcome === 'rate-limited')
-        ended(attempt, {
+        end(attempt, {
           status: 'failed',
+          userCode: '',
+          verificationUri: '',
+          expiresAt: new Date(0),
           failure: outcome,
           ...(outcome === 'rate-limited' ? { retryAfterSeconds: 300 } : {}),
         });
-      else session = { ...session, status: 'authorizing', attempt };
-      return snap();
-    },
-    poll: () => {
-      const attempt = session.attempt;
-      if (session.status !== 'authorizing' || !attempt || Date.now() - startedAt < userDelayMs) return snap();
-      if (outcome === 'approve') {
-        const now = new Date();
-        session = {
-          ...session,
-          status: 'authorized',
-          account: { ...SAMPLE_ACCOUNT, verifiedAt: now },
-          authorizedAt: now,
-          sessionExpiresAt: new Date(now.getTime() + 24 * 3_600_000),
-          attempt: { ...attempt, status: 'authorized' },
-        };
-      } else if (outcome === 'deny' || outcome === 'expire')
-        ended(attempt, { status: outcome === 'deny' ? 'denied' : 'expired' });
-      else ended(attempt, { status: 'failed', failure: outcome });
+      else change(bare('authorizing', attempt));
       return snap();
     },
     cancel: () => {
-      if (session.status === 'authorizing' && session.attempt)
-        ended(session.attempt, { status: 'cancelled' }, session.account ? 'reauthorize' : 'unauthenticated');
+      if (session.status === 'authorizing' && session.attempt) end(session.attempt, { status: 'cancelled' });
       return snap();
     },
     logout: () => {
-      session = {
-        integration: session.integration,
-        status: 'unauthenticated',
-        authorizationsUrl: session.authorizationsUrl,
-        installationUrl: session.installationUrl,
-      };
+      change(bare('unauthenticated', session.attempt));
       return snap();
     },
     verify: () => {
-      if (session.account) session = { ...session, account: { ...session.account, verifiedAt: new Date() } };
+      if (session.account) change({ ...session, account: { ...session.account, verifiedAt: new Date() } });
       return snap();
     },
   };

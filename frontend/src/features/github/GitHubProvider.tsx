@@ -15,7 +15,7 @@ import { SignInDialog } from './SignInDialog';
 
 export interface GitHubApi {
   session: Session;
-  /** Opens the sign-in dialog and starts a device-flow attempt; `then` runs once connected. */
+  /** Opens the sign-in dialog and starts or joins a device-flow attempt; `then` runs once connected. */
   signIn: (then?: () => void) => void;
   /** Cancels the attempt in progress. */
   cancel: () => void;
@@ -60,56 +60,92 @@ function unreadable(reason: string): Session {
   return { ...UNREAD, integration: { state: 'unavailable', problems: [reason] } };
 }
 
+/** What the last answer left: the newest session, and the reason when the call failed. */
+interface Answer {
+  snapshot?: SessionSnapshot | undefined;
+  failure?: string;
+}
+
+/** How often to read again until the backend answers once and names its own pace. */
+const FIRST_READ_RETRY_MS = 5000;
+
+/**
+ * When to read the session again after an answer: at the pace the backend asks while an account is
+ * connected or an attempt is in progress, and after any failed call. Never otherwise: with nobody
+ * signed in or signing in there is nothing to follow.
+ */
+function nextReadMs({ snapshot, failure }: Answer): number | undefined {
+  const status = snapshot?.session.status;
+  if (status === 'authorizing') return snapshot?.attemptPollMs;
+  if (status === 'authorized' || failure !== undefined) return snapshot?.pollMs ?? FIRST_READ_RETRY_MS;
+  return undefined;
+}
+
 /**
  * Holds the GitHub session of this browser and the sign-in dialog. The session is read when the
- * app starts and again at the pace the backend asks, faster while an attempt is in progress; an
- * answer older than the one held is dropped.
+ * app starts, and again as `nextReadMs` says after every answer, good or bad; an answer older than
+ * the one held is dropped.
  */
 export function GitHubProvider({ calls, initial = UNREAD, children }: GitHubProviderProps) {
-  const [snapshot, setSnapshot] = useState<SessionSnapshot>();
-  const [failure, setFailure] = useState<string>();
+  const [answer, setAnswer] = useState<Answer>({});
   const [open, setOpen] = useState(false);
-  const after = useRef<(() => void) | undefined>(undefined);
-  const held = useRef<SessionSnapshot | undefined>(undefined);
+  // The start call is pending.
+  const [starting, setStarting] = useState(false);
+  // The attempt this page started or joined: the dialog shows no other.
+  const [joined, setJoined] = useState<string>();
+  // The sign-in the dialog is open for, with what waits for the account.
+  const asked = useRef<{ then: (() => void) | undefined } | undefined>(undefined);
+  const last = useRef<Answer>({});
   const toast = useToast();
+
+  /** Keeps an answer; a new object each time, so that it schedules the next read. */
+  const keep = useCallback((next: Answer) => {
+    last.current = next;
+    setAnswer(next);
+  }, []);
 
   const apply = useCallback(
     (next: SessionSnapshot) => {
-      if (!isNewer(next, held.current)) return;
-      const was = held.current?.session.status;
-      held.current = next;
-      setSnapshot(next);
-      setFailure(undefined);
-      // The device flow just ended well: close the dialog and run what waited for the account.
-      if (was === 'authorizing' && next.session.status === 'authorized') {
+      const held = last.current.snapshot;
+      if (!isNewer(next, held)) {
+        keep({ snapshot: held });
+        return;
+      }
+      keep({ snapshot: next });
+      // The account is connected, from here or from another tab: close the dialog and run what
+      // waited for it.
+      if (asked.current && next.session.status === 'authorized') {
+        const { then } = asked.current;
+        asked.current = undefined;
         setOpen(false);
         if (next.session.account)
           toast({ tone: 'success', text: `Connected to GitHub as ${next.session.account.login}.` });
-        after.current?.();
-        after.current = undefined;
+        then?.();
       }
     },
-    [toast],
+    [keep, toast],
   );
 
-  /** Runs a call and applies its session; a failure is reported, and answers false. */
+  /**
+   * Runs a call and applies its session; a failure is reported, and answers false. Reads that keep
+   * failing are reported once.
+   */
   const run = useCallback(
     async (step: () => Promise<SessionSnapshot>) => {
       try {
         apply(await step());
         return true;
       } catch (e) {
-        if (held.current) toast({ tone: 'danger', text: 'GitHub did not answer.', detail: errorMessage(e) });
-        else setFailure(errorMessage(e));
+        const failure = errorMessage(e);
+        const { snapshot, failure: before } = last.current;
+        if (snapshot && (step !== calls.read || before === undefined))
+          toast({ tone: 'danger', text: 'GitHub did not answer.', detail: failure });
+        keep({ snapshot, failure });
         return false;
       }
     },
-    [apply, toast],
+    [calls, apply, keep, toast],
   );
-
-  const status = snapshot?.session.status;
-  const attemptId = snapshot?.session.attempt?.id;
-  const pace = status === 'authorizing' ? snapshot?.attemptPollMs : snapshot?.pollMs;
 
   useEffect(() => {
     // The first read sets state only once the backend answered; the rule cannot see through it.
@@ -117,35 +153,46 @@ export function GitHubProvider({ calls, initial = UNREAD, children }: GitHubProv
   }, [calls, run]);
 
   useEffect(() => {
-    if (pace === undefined) return;
-    // One read per snapshot: each answer schedules the next at the pace it names.
+    const ms = nextReadMs(answer);
+    if (ms === undefined) return;
     const t = window.setTimeout(() => {
-      void run(status === 'authorizing' && attemptId ? () => calls.poll(attemptId) : calls.read);
-    }, pace);
+      void run(calls.read);
+    }, ms);
     return () => {
       window.clearTimeout(t);
     };
-  }, [calls, run, pace, status, attemptId, snapshot]);
+  }, [calls, run, answer]);
 
+  const { snapshot, failure } = answer;
   const session = snapshot?.session ?? (failure ? unreadable(failure) : initial);
 
+  // Always a call, also for an attempt in progress: joining it renews the cookie, so a session that
+  // another local page planted in this browser is lost to that page before its code is shown.
   const start = useCallback(() => {
-    void run(calls.start);
+    setStarting(true);
+    void run(async () => {
+      const next = await calls.start();
+      setJoined(next.session.attempt?.id);
+      return next;
+    }).then(() => {
+      setStarting(false);
+    });
   }, [calls, run]);
 
   const signIn = useCallback(
     (then?: () => void) => {
-      after.current = then;
+      asked.current = { then };
       setOpen(true);
-      if (session.integration.state === 'ready' && session.status !== 'authorizing') start();
+      if (session.integration.state === 'ready') start();
     },
-    [session.integration.state, session.status, start],
+    [session.integration.state, start],
   );
 
   const cancel = useCallback(() => {
-    after.current = undefined;
-    const id = held.current?.session.attempt?.id;
-    if (held.current?.session.status === 'authorizing' && id) void run(() => calls.cancel(id));
+    asked.current = undefined;
+    const held = last.current.snapshot?.session;
+    const id = held?.attempt?.id;
+    if (held?.status === 'authorizing' && id) void run(() => calls.cancel(id));
   }, [calls, run]);
 
   const api = useMemo<GitHubApi>(
@@ -164,7 +211,9 @@ export function GitHubProvider({ calls, initial = UNREAD, children }: GitHubProv
       {children}
       {open && (
         <SignInDialog
-          session={session}
+          integration={session.integration}
+          attempt={session.attempt?.id === joined ? session.attempt : undefined}
+          starting={starting}
           onRetry={start}
           onClose={() => {
             cancel();

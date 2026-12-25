@@ -28,9 +28,10 @@
 //   - Responses are not cacheable (Cache-Control: no-store).
 //
 // Every refusal carries a GitHubError detail naming its reason. Snapshots
-// are ordered by (epoch, state_version): a client applies one only when it
-// is newer than the snapshot it holds, so a late response never restores a
-// superseded state.
+// are ordered by (epoch, state_version): a client drops one only when it is
+// older than the snapshot it holds, so a late response never restores a
+// superseded state. One of the same version is applied: StartAuthorization
+// on an attempt in progress renews session_expires_at and changes no state.
 syntax = "proto3";
 
 package heracles.v1;
@@ -51,12 +52,9 @@ service GitHubService {
   // polls GitHub. Refused with ALREADY_AUTHORIZED when an account is
   // connected.
   rpc StartAuthorization(StartAuthorizationRequest) returns (StartAuthorizationResponse);
-  // GetAuthorization reports the session's attempt with that id: the one in
-  // progress or the last that ended (ATTEMPT_NOT_FOUND otherwise, including
-  // another session's attempt). It never contacts GitHub.
-  rpc GetAuthorization(GetAuthorizationRequest) returns (GetAuthorizationResponse);
   // CancelAuthorization cancels the attempt in progress; for an attempt that
-  // already ended it succeeds and changes nothing. A late answer from
+  // already ended it succeeds and changes nothing, and for one that is not
+  // this session's it fails with ATTEMPT_NOT_FOUND. A late answer from
   // GitHub to the cancelled attempt is discarded.
   rpc CancelAuthorization(CancelAuthorizationRequest) returns (CancelAuthorizationResponse);
   // Logout disconnects the account locally: the backend drops the
@@ -240,8 +238,9 @@ message GitHubSession {
   // When the session ends at the latest; inactivity may end it earlier.
   // The connection lasts only as long as the session.
   google.protobuf.Timestamp session_expires_at = 9;
-  // How often the client should re-read the session (github
-  // session_poll_interval, and attempt_poll_interval while authorizing).
+  // How often the client should re-read the session while an account is
+  // connected (github session_poll_interval), and while an attempt is in
+  // progress (attempt_poll_interval).
   int64 session_poll_interval_ms = 10;
   int64 attempt_poll_interval_ms = 11;
 }
@@ -254,33 +253,17 @@ message GetSessionResponse {
   GitHubSession session = 1;
   // Empty unless the integration is READY.
   string csrf_token = 2;
-  // The request carried a session cookie the backend no longer knows
-  // (expired, evicted, or issued before a restart); a new session was
-  // created.
-  bool previous_session_ended = 3;
 }
 
 // StartAuthorizationRequest takes no fields: the session comes from the
 // cookie, and the CSRF token from the X-Heracles-CSRF header.
 message StartAuthorizationRequest {}
 
-// StartAuthorizationResponse is the attempt and the session's CSRF token,
-// new when the attempt was created.
+// StartAuthorizationResponse is the session, whose attempt was started or
+// joined, and its CSRF token, new in both cases.
 message StartAuthorizationResponse {
   GitHubSession session = 1;
-  GitHubAuthorizationAttempt attempt = 2;
-  string csrf_token = 3;
-}
-
-// GetAuthorizationRequest names an attempt of the session.
-message GetAuthorizationRequest {
-  string attempt_id = 1;
-}
-
-// GetAuthorizationResponse is the attempt and the session.
-message GetAuthorizationResponse {
-  GitHubSession session = 1;
-  GitHubAuthorizationAttempt attempt = 2;
+  string csrf_token = 2;
 }
 
 // CancelAuthorizationRequest names the attempt to cancel.

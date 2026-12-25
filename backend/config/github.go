@@ -47,7 +47,8 @@ type GitHub struct {
 	SessionMaxLifetime time.Duration `toml:"session_max_lifetime"`
 	// MaxSessions caps the browser sessions held at once.
 	MaxSessions int `toml:"max_sessions"`
-	// SessionPollInterval is how often each browser tab re-reads its session.
+	// SessionPollInterval is how often each browser tab re-reads its session
+	// while an account is connected.
 	SessionPollInterval time.Duration `toml:"session_poll_interval"`
 	// AttemptPollInterval is how often a tab re-reads its session while an
 	// authorization attempt is in progress.

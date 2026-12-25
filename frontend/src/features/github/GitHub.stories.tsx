@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { GitHubAccountSection } from './GitHubAccountSection';
 import { SampleGitHubProvider } from './SampleGitHubProvider';
 import { mockSession } from './mockGitHub';
-import { SignInDialog } from './SignInDialog';
+import { SignInDialog, type SignInDialogProps } from './SignInDialog';
 import type { Attempt } from './session';
 
 const attempt = (status: Attempt['status'], extra: Partial<Attempt> = {}): Attempt => ({
@@ -41,14 +41,21 @@ export const AccountIntegrationOff = account('disabled');
 /** Settings, the configuration does not allow GitHub. */
 export const AccountMisconfigured = account('unavailable');
 
-const dialog = (a: Attempt | undefined, base: Parameters<typeof mockSession>[0] = 'authorizing'): Story => ({
+const dialog = (a: Attempt | undefined, props: Partial<SignInDialogProps> = {}): Story => ({
   render: () => (
-    <SignInDialog session={mockSession(base, a ? { attempt: a } : {})} onRetry={noop} onClose={noop} />
+    <SignInDialog
+      integration={{ state: 'ready' }}
+      attempt={a}
+      starting={false}
+      onRetry={noop}
+      onClose={noop}
+      {...props}
+    />
   ),
 });
 
 /** Asking GitHub for a code. */
-export const DialogRequesting = dialog(attempt('requesting'));
+export const DialogRequesting = dialog(undefined, { starting: true });
 /** The code to enter on GitHub. */
 export const DialogCode = dialog(attempt('awaiting'));
 /** GitHub is slow; Heracles keeps trying. */
@@ -56,13 +63,14 @@ export const DialogRetrying = dialog(attempt('awaiting', { retrying: true }));
 /** Checking the authorized account. */
 export const DialogVerifying = dialog(attempt('verifying'));
 /** Denied on GitHub. */
-export const DialogDenied = dialog(attempt('denied'), 'unauthenticated');
+export const DialogDenied = dialog(attempt('denied'));
 /** The code expired. */
-export const DialogExpired = dialog(attempt('expired'), 'unauthenticated');
+export const DialogExpired = dialog(attempt('expired'));
 /** GitHub's rate limit. */
 export const DialogRateLimited = dialog(
   attempt('failed', { failure: 'rate-limited', retryAfterSeconds: 300 }),
-  'unauthenticated',
 );
+/** The attempt is gone, for example after a backend restart. */
+export const DialogIncomplete = dialog(undefined);
 /** The integration is off. */
-export const DialogIntegrationOff = dialog(undefined, 'disabled');
+export const DialogIntegrationOff = dialog(undefined, { integration: { state: 'disabled' } });

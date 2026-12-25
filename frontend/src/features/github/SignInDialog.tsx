@@ -2,12 +2,16 @@ import { useCopied } from '../../hooks/useCopied';
 import { useEffect, useState } from 'react';
 import { Banner, Button, Dialog, InlineCode } from '../../components';
 import { CopyIcon, ExternalIcon, SpinnerIcon } from '../../icons';
-import { attemptActive, failureText, type Attempt, type Session } from './session';
+import { attemptActive, failureText, type Attempt, type Integration } from './session';
 import './github.css';
 import { GitHubUnavailable } from './GitHubUnavailable';
 
 export interface SignInDialogProps {
-  session: Session;
+  integration: Integration;
+  /** The attempt this page started or joined, while the session still holds it. */
+  attempt: Attempt | undefined;
+  /** The call that starts or joins an attempt is pending. */
+  starting: boolean;
   /** Starts a new attempt after one ended. */
   onRetry: () => void;
   /** Closes the dialog; an attempt in progress is cancelled. */
@@ -95,8 +99,15 @@ function CodeStep({ attempt }: { attempt: Attempt }) {
   );
 }
 
-/** What ended the attempt, with its tone. */
-function ended(a: Attempt): { tone: 'warning' | 'danger'; title: string; text: string } {
+/** Why there is no code to show, with its tone: how the attempt ended, or that it is gone. */
+function ended(a: Attempt | undefined): { tone: 'warning' | 'danger'; title: string; text: string } {
+  // An attempt that connected an account, with none connected now, is as good as gone.
+  if (!a || a.status === 'authorized')
+    return {
+      tone: 'warning',
+      title: 'The connection did not complete',
+      text: 'Get a new code to connect the account.',
+    };
   switch (a.status) {
     case 'denied':
       return {
@@ -127,12 +138,11 @@ function ended(a: Attempt): { tone: 'warning' | 'danger'; title: string; text: s
 
 /**
  * GitHub's device flow: Heracles shows a code, the user enters it on github.com, and the dialog
- * follows the attempt until the account is connected or the attempt ends.
+ * follows the attempt until the account is connected or the attempt ends. With no attempt under way
+ * it always offers a new code.
  */
-export function SignInDialog({ session, onRetry, onClose }: SignInDialogProps) {
-  const { integration, attempt } = session;
-  const active = attemptActive(attempt);
-  const canRetry = integration.state === 'ready' && attempt !== undefined && !active;
+export function SignInDialog({ integration, attempt, starting, onRetry, onClose }: SignInDialogProps) {
+  const canRetry = integration.state === 'ready' && !starting && !attemptActive(attempt);
 
   let body;
   if (integration.state === 'disabled') {
@@ -144,14 +154,12 @@ export function SignInDialog({ session, onRetry, onClose }: SignInDialogProps) {
     );
   } else if (integration.state === 'unavailable') {
     body = <GitHubUnavailable problems={integration.problems} />;
-  } else if (!attempt || attempt.status === 'requesting') {
+  } else if (starting || attempt?.status === 'requesting') {
     body = <Waiting>Asking GitHub for a code.</Waiting>;
-  } else if (attempt.status === 'awaiting') {
+  } else if (attempt?.status === 'awaiting') {
     body = <CodeStep attempt={attempt} />;
-  } else if (attempt.status === 'verifying') {
+  } else if (attempt?.status === 'verifying') {
     body = <Waiting>Checking which account you authorized.</Waiting>;
-  } else if (attempt.status === 'authorized') {
-    body = <Waiting>Connected.</Waiting>;
   } else {
     const e = ended(attempt);
     body = (

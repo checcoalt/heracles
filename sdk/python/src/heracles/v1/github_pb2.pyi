@@ -185,42 +185,24 @@ class GetSessionRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class GetSessionResponse(_message.Message):
-    __slots__ = ("session", "csrf_token", "previous_session_ended")
+    __slots__ = ("session", "csrf_token")
     SESSION_FIELD_NUMBER: _ClassVar[int]
     CSRF_TOKEN_FIELD_NUMBER: _ClassVar[int]
-    PREVIOUS_SESSION_ENDED_FIELD_NUMBER: _ClassVar[int]
     session: GitHubSession
     csrf_token: str
-    previous_session_ended: bool
-    def __init__(self, session: _Optional[_Union[GitHubSession, _Mapping]] = ..., csrf_token: _Optional[str] = ..., previous_session_ended: _Optional[bool] = ...) -> None: ...
+    def __init__(self, session: _Optional[_Union[GitHubSession, _Mapping]] = ..., csrf_token: _Optional[str] = ...) -> None: ...
 
 class StartAuthorizationRequest(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
 class StartAuthorizationResponse(_message.Message):
-    __slots__ = ("session", "attempt", "csrf_token")
+    __slots__ = ("session", "csrf_token")
     SESSION_FIELD_NUMBER: _ClassVar[int]
-    ATTEMPT_FIELD_NUMBER: _ClassVar[int]
     CSRF_TOKEN_FIELD_NUMBER: _ClassVar[int]
     session: GitHubSession
-    attempt: GitHubAuthorizationAttempt
     csrf_token: str
-    def __init__(self, session: _Optional[_Union[GitHubSession, _Mapping]] = ..., attempt: _Optional[_Union[GitHubAuthorizationAttempt, _Mapping]] = ..., csrf_token: _Optional[str] = ...) -> None: ...
-
-class GetAuthorizationRequest(_message.Message):
-    __slots__ = ("attempt_id",)
-    ATTEMPT_ID_FIELD_NUMBER: _ClassVar[int]
-    attempt_id: str
-    def __init__(self, attempt_id: _Optional[str] = ...) -> None: ...
-
-class GetAuthorizationResponse(_message.Message):
-    __slots__ = ("session", "attempt")
-    SESSION_FIELD_NUMBER: _ClassVar[int]
-    ATTEMPT_FIELD_NUMBER: _ClassVar[int]
-    session: GitHubSession
-    attempt: GitHubAuthorizationAttempt
-    def __init__(self, session: _Optional[_Union[GitHubSession, _Mapping]] = ..., attempt: _Optional[_Union[GitHubAuthorizationAttempt, _Mapping]] = ...) -> None: ...
+    def __init__(self, session: _Optional[_Union[GitHubSession, _Mapping]] = ..., csrf_token: _Optional[str] = ...) -> None: ...
 
 class CancelAuthorizationRequest(_message.Message):
     __slots__ = ("attempt_id",)

@@ -24,7 +24,7 @@ export interface Account {
 }
 
 export interface Attempt {
-  /** The backend's id of the attempt, which polls and cancellations name. */
+  /** The backend's id of the attempt, which cancellations name. */
   id?: string;
   status: AttemptStatus;
   userCode: string;
@@ -79,7 +79,7 @@ export interface SessionSnapshot {
   epoch: string;
   /** Grows with every change within an epoch. */
   version: number;
-  /** How often to read the session again, and the attempt while one is in progress. */
+  /** How often to read the session again while connected, and while an attempt is in progress. */
   pollMs: number;
   attemptPollMs: number;
 }
@@ -88,10 +88,11 @@ export interface SessionSnapshot {
 export interface GitHubCalls {
   /** Reads the session, creating one when the browser has none (GetSession). */
   read: () => Promise<SessionSnapshot>;
-  /** Starts a device-flow attempt, or returns the one in progress (StartAuthorization). */
+  /**
+   * Starts a device-flow attempt, or joins the one in progress (StartAuthorization); with an account
+   * already connected, only reads the session.
+   */
   start: () => Promise<SessionSnapshot>;
-  /** Reads an attempt in progress (GetAuthorization). */
-  poll: (attemptId: string) => Promise<SessionSnapshot>;
   /** Cancels an attempt (CancelAuthorization). */
   cancel: (attemptId: string) => Promise<SessionSnapshot>;
   /** Forgets the account on this machine (Logout). */

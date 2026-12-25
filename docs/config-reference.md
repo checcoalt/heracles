@@ -247,7 +247,7 @@ The integration runs only on a personal local installation: `api.address` must b
 | `session_idle_timeout` | `"2h"` | Idle time that ends a browser session. At most `session_max_lifetime`. |
 | `session_max_lifetime` | `"12h"` | Lifetime of a browser session. |
 | `max_sessions` | `32` | Browser sessions held at once. |
-| `session_poll_interval` | `"5s"` | How often a browser tab re-reads its session. At least `1ms`. |
+| `session_poll_interval` | `"5s"` | How often a browser tab re-reads its session while an account is connected. At least `1ms`. |
 | `attempt_poll_interval` | `"2s"` | How often it re-reads during an authorization. At least `1ms`. |
 | `fetch_max_bytes` | `268435456` | Bytes one remote Git operation reads from GitHub. |
 | `fetch_max_objects` | `200000` | Objects a received packfile may declare. |

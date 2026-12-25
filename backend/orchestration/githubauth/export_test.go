@@ -10,7 +10,7 @@ import (
 func (s *Service) Peek(cookie string) (Snapshot, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sess := s.sessions[cookieKey(cookie)]
+	sess := s.sessions[cookie]
 	if sess == nil {
 		return Snapshot{}, false
 	}
@@ -46,7 +46,7 @@ func (s *Service) WaitRefreshJoined(ctx context.Context, cookie string, n int) b
 // session cookie names; zero when there is none.
 func (s *Service) refreshJoined(cookie string) int {
 	s.mu.Lock()
-	sess := s.sessions[cookieKey(cookie)]
+	sess := s.sessions[cookie]
 	s.mu.Unlock()
 	if sess == nil {
 		return 0

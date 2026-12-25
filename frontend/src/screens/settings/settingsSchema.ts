@@ -651,7 +651,7 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'github.session_poll_interval',
     label: 'Session poll interval',
-    description: 'How often a browser tab re-reads its session. At least 1ms.',
+    description: 'How often a browser tab re-reads its session while an account is connected. At least 1ms.',
     kind: 'duration',
     advanced: true,
   },

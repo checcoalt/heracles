@@ -1,4 +1,4 @@
-import { Code, ConnectError } from '@connectrpc/connect';
+import { ConnectError } from '@connectrpc/connect';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
 import type {
   Attempt,
@@ -120,12 +120,24 @@ function keepToken(token: string): void {
   csrfToken = token;
 }
 
-/** Reads the session and keeps its CSRF token. */
+/** The pause before repeating a read made while another call was renewing the cookie. */
+const ROTATED_RETRY_MS = 500;
+
+/**
+ * Reads the session and keeps its CSRF token. While another tab's authorization is renewing the
+ * cookie the read is repeated, until the browser holds the new one or the backend forgets the old.
+ */
 async function readSession(): Promise<SessionSnapshot> {
-  const r = await githubClient.getSession({});
-  keepToken(r.csrfToken);
-  if (!r.session) throw new Error('The backend sent no GitHub session.');
-  return sessionFromWire(r.session);
+  for (;;) {
+    try {
+      const r = await githubClient.getSession({});
+      keepToken(r.csrfToken);
+      return snapshotOf(r.session);
+    } catch (e) {
+      if (githubReason(e) !== GitHubErrorReason.SESSION_ROTATED) throw e;
+      await new Promise((resolve) => setTimeout(resolve, ROTATED_RETRY_MS));
+    }
+  }
 }
 
 /** The reason a GitHubError detail names, or UNSPECIFIED. */
@@ -135,21 +147,21 @@ export function githubReason(e: unknown): GitHubErrorReason {
 }
 
 /**
- * Whether a refusal only means the session's token moved under the call: the cookie was rotated
- * moments ago, or the token the client holds is not the session's. Both are cured by reading the
- * session again.
+ * Whether a refusal only means the session moved under the call: it ended (a page with nobody
+ * connected does not keep it alive), its cookie was rotated moments ago, or the token the client
+ * holds is not the session's. All are cured by reading the session again.
  */
 export function sessionMoved(e: unknown): boolean {
-  const reason = githubReason(e);
-  return (
-    (e instanceof ConnectError && e.code === Code.Aborted && reason === GitHubErrorReason.SESSION_ROTATED) ||
-    reason === GitHubErrorReason.CSRF_INVALID
-  );
+  return [
+    GitHubErrorReason.SESSION_REQUIRED,
+    GitHubErrorReason.SESSION_ROTATED,
+    GitHubErrorReason.CSRF_INVALID,
+  ].includes(githubReason(e));
 }
 
 /**
- * Runs a call that needs the browser's GitHub session, with the CSRF header. When the session's
- * token moved under it, reads the session again and repeats the call once. Errors stay raw, so
+ * Runs a call that needs the browser's GitHub session, with the CSRF header. When the session
+ * moved under it, reads the session again and repeats the call once. Errors stay raw, so
  * the caller can read their details.
  */
 export async function withSession<T>(run: (headers: Record<string, string>) => Promise<T>): Promise<T> {
@@ -175,13 +187,17 @@ export const githubApi: GitHubCalls = {
   start: () =>
     call(() =>
       withSession(async (headers) => {
-        const r = await githubClient.startAuthorization({}, { headers });
-        keepToken(r.csrfToken);
-        return snapshotOf(r.session);
+        try {
+          const r = await githubClient.startAuthorization({}, { headers });
+          keepToken(r.csrfToken);
+          return snapshotOf(r.session);
+        } catch (e) {
+          // Another tab connected the account: the session says which.
+          if (githubReason(e) === GitHubErrorReason.ALREADY_AUTHORIZED) return readSession();
+          throw e;
+        }
       }),
     ),
-  poll: (attemptId) =>
-    call(async () => snapshotOf((await githubClient.getAuthorization({ attemptId })).session)),
   cancel: (attemptId) =>
     call(() =>
       withSession(async (headers) =>

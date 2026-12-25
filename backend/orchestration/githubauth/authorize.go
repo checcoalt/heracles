@@ -27,17 +27,9 @@ type attempt struct {
 	cancel context.CancelFunc
 }
 
-// publicView is the attempt as any holder of the session sees it: without
-// the user code and verification URI, which only StartAuthorization returns.
-func (a *attempt) publicView() Attempt {
-	v := a.view()
-	v.UserCode, v.VerificationURI = "", ""
-	return v
-}
-
-// view is the attempt as a StartAuthorization response carries it.
-func (a *attempt) view() Attempt {
-	return Attempt{
+// view is the attempt as the session's snapshots carry it.
+func (a *attempt) view() *Attempt {
+	return &Attempt{
 		ID:              a.id,
 		Status:          a.status,
 		UserCode:        a.userCode,
@@ -67,7 +59,7 @@ func (a *attempt) finish(status AttemptStatus, failure error) {
 // StartAuthorization starts a device-flow attempt for the session, or joins
 // the one in progress, and rotates the session's cookie and CSRF token. It
 // returns once GitHub's user code is known or the attempt ended; a failed
-// code request is reported in the returned Attempt, not as an error. It
+// code request is reported in the snapshot's attempt, not as an error. It
 // needs the CSRF token and refuses when an account is already connected.
 func (s *Service) StartAuthorization(ctx context.Context, cookies []string, csrf string) (Started, error) {
 	sess, att, started, err := s.startOrJoin(cookies, csrf)
@@ -81,7 +73,7 @@ func (s *Service) StartAuthorization(ctx context.Context, cookies []string, csrf
 	}
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
-	started.Snapshot, started.Attempt = s.snapshotLocked(sess), att.view()
+	started.Snapshot = s.snapshotLocked(sess)
 	return started, nil
 }
 
@@ -96,22 +88,20 @@ func (s *Service) startOrJoin(cookies []string, csrf string) (*session, *attempt
 		return nil, nil, Started{}, err
 	}
 	defer sess.mu.Unlock()
-	var att *attempt
-	switch ph := sess.phase.(type) {
+	switch sess.phase.(type) {
 	case *authorizedPhase:
 		return nil, nil, Started{}, ErrAlreadyAuthorized
 	case *authorizingPhase:
-		att = ph.att
 	default:
-		att = s.beginAttemptLocked(sess, ph)
+		s.beginAttemptLocked(sess)
 	}
-	cookie := s.rotateLocked(sess, s.clock.Now())
-	return sess, att, Started{CSRFToken: sess.csrf, NewCookie: cookie}, nil
+	s.rotateLocked(sess, s.clock.Now())
+	return sess, sess.attempt, Started{CSRFToken: sess.csrf, NewCookie: sess.cookie}, nil
 }
 
 // beginAttemptLocked creates an attempt, moves sess to authorizing, and
 // starts the attempt's worker. The caller holds s.mu and sess.mu.
-func (s *Service) beginAttemptLocked(sess *session, previous phase) *attempt {
+func (s *Service) beginAttemptLocked(sess *session) {
 	ctx, cancel := context.WithCancel(sess.ctx)
 	att := &attempt{
 		id:        randomHex(),
@@ -120,28 +110,12 @@ func (s *Service) beginAttemptLocked(sess *session, previous phase) *attempt {
 		cancel:    cancel,
 	}
 	sess.gen++
-	sess.phase = &authorizingPhase{att: att, previous: previous}
+	sess.attempt = att
+	sess.phase = &authorizingPhase{previous: sess.phase}
 	s.bumpLocked(sess)
 	s.wg.Add(1)
 	go s.runAttempt(ctx, sess, att)
 	logging.FromContext(ctx, nil).Debug("github authorization started", "attempt_id", att.id)
-	return att
-}
-
-// GetAuthorization returns the session's attempt named attemptID, in
-// progress or the last that ended, without its user code. It never contacts
-// GitHub.
-func (s *Service) GetAuthorization(cookies []string, attemptID string) (Attempt, Snapshot, error) {
-	sess, err := s.authenticate(cookies, "", false)
-	if err != nil {
-		return Attempt{}, Snapshot{}, err
-	}
-	defer sess.mu.Unlock()
-	att := sess.phase.lastAttempt()
-	if att == nil || att.id != attemptID {
-		return Attempt{}, Snapshot{}, ErrAttemptNotFound
-	}
-	return att.publicView(), s.snapshotLocked(sess), nil
 }
 
 // CancelAuthorization cancels the session's attempt in progress; for an
@@ -153,13 +127,12 @@ func (s *Service) CancelAuthorization(cookies []string, csrf, attemptID string) 
 		return Snapshot{}, err
 	}
 	defer sess.mu.Unlock()
-	att := sess.phase.lastAttempt()
-	if att == nil || att.id != attemptID {
+	if sess.attempt == nil || sess.attempt.id != attemptID {
 		return Snapshot{}, ErrAttemptNotFound
 	}
 	if ph, ok := sess.phase.(*authorizingPhase); ok {
 		s.endAttemptLocked(sess, ph, AttemptCancelled, ErrCancelled)
-		logging.FromContext(sess.ctx, nil).Debug("github authorization cancelled", "attempt_id", att.id)
+		logging.FromContext(sess.ctx, nil).Debug("github authorization cancelled", "attempt_id", attemptID)
 	}
 	return s.snapshotLocked(sess), nil
 }
@@ -167,12 +140,8 @@ func (s *Service) CancelAuthorization(cookies []string, csrf, attemptID string) 
 // endAttemptLocked ends the attempt in progress with an outcome and
 // restores the phase it started from. The caller holds sess.mu.
 func (s *Service) endAttemptLocked(sess *session, ph *authorizingPhase, status AttemptStatus, failure error) {
-	ph.att.finish(status, failure)
-	if prev, ok := ph.previous.(*reauthPhase); ok {
-		sess.phase = &reauthPhase{account: prev.account, reason: prev.reason, last: ph.att}
-	} else {
-		sess.phase = &unauthenticatedPhase{last: ph.att}
-	}
+	sess.attempt.finish(status, failure)
+	sess.phase = ph.previous
 	sess.gen++
 	s.bumpLocked(sess)
 }
@@ -181,7 +150,7 @@ func (s *Service) endAttemptLocked(sess *session, ph *authorizingPhase, status A
 // the attempt it runs. The caller holds sess.mu.
 func currentAttemptLocked(sess *session, att *attempt) (*authorizingPhase, bool) {
 	ph, ok := sess.phase.(*authorizingPhase)
-	if !ok || ph.att != att {
+	if !ok || sess.attempt != att {
 		return nil, false
 	}
 	return ph, true
@@ -388,7 +357,6 @@ func (s *Service) publishAuthorized(ctx context.Context, sess *session, att *att
 		credVer:      1,
 		account:      accountOf(user, now),
 		authorizedAt: now,
-		last:         att,
 	}
 	sess.gen++
 	s.bumpLocked(sess)

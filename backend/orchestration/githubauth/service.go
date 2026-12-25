@@ -205,18 +205,15 @@ type Opened struct {
 	// NewCookie is set when a session was created: the API sends it as the
 	// session cookie.
 	NewCookie string
-	// PreviousEnded reports that the request carried a session cookie the
-	// service no longer knows (expired, evicted, or from before a restart).
-	PreviousEnded bool
 }
 
 // Started is the outcome of StartAuthorization.
 type Started struct {
+	// Snapshot carries the attempt started or joined.
 	Snapshot  Snapshot
-	Attempt   Attempt
 	CSRFToken string
-	// NewCookie is set when the attempt was created: the session's id was
-	// rotated and the API must send the new cookie.
+	// NewCookie is the cookie of the rotated session, whether the attempt
+	// was started or joined: the API must send it.
 	NewCookie string
 }
 

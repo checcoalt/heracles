@@ -717,7 +717,7 @@ func TestIdleSessionExpiryDropsCredentials(t *testing.T) {
 		t.Fatalf("verify on an expired session = %v", err)
 	}
 	o := f.open(b)
-	if o.NewCookie == "" || !o.PreviousEnded || o.Snapshot.Status != githubauth.StatusUnauthenticated {
+	if o.NewCookie == "" || o.Snapshot.Status != githubauth.StatusUnauthenticated {
 		t.Fatalf("reopen after expiry = %+v", o)
 	}
 }
@@ -750,6 +750,31 @@ func TestSessionMaxLifetimeEndsAnActiveSession(t *testing.T) {
 	f.clock.Advance(time.Hour)
 	if _, live := f.svc.Peek(b.cookie); live {
 		t.Fatal("an active session outlived its maximum lifetime")
+	}
+}
+
+// TestRotationRestartsTheLifetime checks that an authorization started late
+// in a session's lifetime gives the session a whole new one.
+func TestRotationRestartsTheLifetime(t *testing.T) {
+	f := newFixture(t)
+	b := f.newBrowser()
+	use := func(hours int) {
+		t.Helper()
+		for i := range hours {
+			f.clock.Advance(time.Hour)
+			if o := f.open(b); o.NewCookie != "" {
+				t.Fatalf("hour %d: the active session was replaced", i+1)
+			}
+		}
+	}
+	use(11)
+	if s := f.start(b); !s.Snapshot.SessionExpiresAt.Equal(start.Add(23 * time.Hour)) {
+		t.Fatalf("lifetime ends at %s, want 12h after the rotation", s.Snapshot.SessionExpiresAt)
+	}
+	use(11)
+	f.clock.Advance(time.Hour)
+	if _, live := f.svc.Peek(b.cookie); live {
+		t.Fatal("the session outlived its renewed lifetime")
 	}
 }
 

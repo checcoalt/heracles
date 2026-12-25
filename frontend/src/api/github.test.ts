@@ -126,7 +126,8 @@ describe('sessionMoved', () => {
   const refusal = (code: Code, reason: GitHubErrorReason) =>
     new ConnectError('refused', code, undefined, [{ desc: GitHubErrorSchema, value: { reason } }]);
 
-  it('retries after a rotated cookie or a stale CSRF token', () => {
+  it('retries after an ended session, a rotated cookie or a stale CSRF token', () => {
+    expect(sessionMoved(refusal(Code.Unauthenticated, GitHubErrorReason.SESSION_REQUIRED))).toBe(true);
     expect(sessionMoved(refusal(Code.Aborted, GitHubErrorReason.SESSION_ROTATED))).toBe(true);
     expect(sessionMoved(refusal(Code.PermissionDenied, GitHubErrorReason.CSRF_INVALID))).toBe(true);
   });

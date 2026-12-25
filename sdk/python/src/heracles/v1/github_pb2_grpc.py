@@ -45,11 +45,6 @@ class GitHubServiceStub:
                 request_serializer=heracles_dot_v1_dot_github__pb2.StartAuthorizationRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_github__pb2.StartAuthorizationResponse.FromString,
                 _registered_method=True)
-        self.GetAuthorization = channel.unary_unary(
-                '/heracles.v1.GitHubService/GetAuthorization',
-                request_serializer=heracles_dot_v1_dot_github__pb2.GetAuthorizationRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_github__pb2.GetAuthorizationResponse.FromString,
-                _registered_method=True)
         self.CancelAuthorization = channel.unary_unary(
                 '/heracles.v1.GitHubService/CancelAuthorization',
                 request_serializer=heracles_dot_v1_dot_github__pb2.CancelAuthorizationRequest.SerializeToString,
@@ -93,18 +88,10 @@ class GitHubServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def GetAuthorization(self, request, context):
-        """GetAuthorization reports the session's attempt with that id: the one in
-        progress or the last that ended (ATTEMPT_NOT_FOUND otherwise, including
-        another session's attempt). It never contacts GitHub.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def CancelAuthorization(self, request, context):
         """CancelAuthorization cancels the attempt in progress; for an attempt that
-        already ended it succeeds and changes nothing. A late answer from
+        already ended it succeeds and changes nothing, and for one that is not
+        this session's it fails with ATTEMPT_NOT_FOUND. A late answer from
         GitHub to the cancelled attempt is discarded.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -142,11 +129,6 @@ def add_GitHubServiceServicer_to_server(servicer, server):
                     servicer.StartAuthorization,
                     request_deserializer=heracles_dot_v1_dot_github__pb2.StartAuthorizationRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_github__pb2.StartAuthorizationResponse.SerializeToString,
-            ),
-            'GetAuthorization': grpc.unary_unary_rpc_method_handler(
-                    servicer.GetAuthorization,
-                    request_deserializer=heracles_dot_v1_dot_github__pb2.GetAuthorizationRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_github__pb2.GetAuthorizationResponse.SerializeToString,
             ),
             'CancelAuthorization': grpc.unary_unary_rpc_method_handler(
                     servicer.CancelAuthorization,
@@ -219,33 +201,6 @@ class GitHubService:
             '/heracles.v1.GitHubService/StartAuthorization',
             heracles_dot_v1_dot_github__pb2.StartAuthorizationRequest.SerializeToString,
             heracles_dot_v1_dot_github__pb2.StartAuthorizationResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def GetAuthorization(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.GitHubService/GetAuthorization',
-            heracles_dot_v1_dot_github__pb2.GetAuthorizationRequest.SerializeToString,
-            heracles_dot_v1_dot_github__pb2.GetAuthorizationResponse.FromString,
             options,
             channel_credentials,
             insecure,

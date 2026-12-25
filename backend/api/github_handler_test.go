@@ -25,6 +25,7 @@ import (
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 )
 
 // Credentials the scripted provider hands out in these tests.
@@ -293,7 +294,7 @@ func TestGitHubSessionsAreIsolatedAndTabsShareThem(t *testing.T) {
 		t.Fatal("two profiles share a session")
 	}
 	tab := a.tab(s)
-	if r := s.open(tab); r.GetCsrfToken() != ra.GetCsrfToken() || r.GetPreviousSessionEnded() {
+	if r := s.open(tab); r.GetCsrfToken() != ra.GetCsrfToken() {
 		t.Fatalf("a second tab got another session: %+v", r)
 	}
 	start, err := a.github.StartAuthorization(context.Background(), withCSRF(a, &heraclesv1.StartAuthorizationRequest{}))
@@ -304,7 +305,7 @@ func TestGitHubSessionsAreIsolatedAndTabsShareThem(t *testing.T) {
 		t.Fatalf("the other profile saw the attempt: %+v", got.GetSession())
 	}
 	// The other tab of the same profile sees it, with the rotated token.
-	if got := s.open(tab); got.GetSession().GetAttempt().GetAttemptId() != start.Msg.GetAttempt().GetAttemptId() || got.GetCsrfToken() != start.Msg.GetCsrfToken() {
+	if got := s.open(tab); got.GetSession().GetAttempt().GetAttemptId() != start.Msg.GetSession().GetAttempt().GetAttemptId() || got.GetCsrfToken() != start.Msg.GetCsrfToken() {
 		t.Fatalf("the second tab did not follow the rotation: %+v", got)
 	}
 }
@@ -317,16 +318,16 @@ func TestGitHubRefusalsCarryCodesAndReasons(t *testing.T) {
 		t.Fatalf("no session = %v %v", code, reason)
 	}
 	s.open(b)
+	_, err = b.github.CancelAuthorization(context.Background(), withCSRF(b, &heraclesv1.CancelAuthorizationRequest{AttemptId: "nope"}))
+	if code, reason, _ := reasonOf(t, err); code != connect.CodeNotFound || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND {
+		t.Fatalf("unknown attempt = %v %v", code, reason)
+	}
 	for name, token := range map[string]string{"missing": "", "wrong": "x"} {
 		b.csrf = token
 		_, err := b.github.Logout(context.Background(), withCSRF(b, &heraclesv1.LogoutRequest{}))
 		if code, reason, _ := reasonOf(t, err); code != connect.CodePermissionDenied || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_CSRF_INVALID {
 			t.Fatalf("%s CSRF = %v %v", name, code, reason)
 		}
-	}
-	_, err = b.github.GetAuthorization(context.Background(), connect.NewRequest(&heraclesv1.GetAuthorizationRequest{AttemptId: "nope"}))
-	if code, reason, _ := reasonOf(t, err); code != connect.CodeNotFound || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND {
-		t.Fatalf("unknown attempt = %v %v", code, reason)
 	}
 	// A cookie the server never issued is replaced, never adopted.
 	forged := strings.Repeat("A", 43)
@@ -351,7 +352,7 @@ func TestGitHubDeviceFlowOverTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartAuthorization: %v", err)
 	}
-	att := start.Msg.GetAttempt()
+	att := start.Msg.GetSession().GetAttempt()
 	if att.GetStatus() != heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_AWAITING_USER || att.GetUserCode() != githubauthtest.UserCode || att.GetVerificationUri() != "https://github.com/login/device" || att.GetExpiresAt() == nil {
 		t.Fatalf("attempt = %+v", att)
 	}
@@ -359,6 +360,11 @@ func TestGitHubDeviceFlowOverTheWire(t *testing.T) {
 		t.Fatal("the session was not rotated")
 	}
 	b.csrf = start.Msg.GetCsrfToken()
+	// Every later read carries the same attempt, code included: a reloaded
+	// page shows it again.
+	if again := s.open(b).GetSession().GetAttempt(); !proto.Equal(again, att) {
+		t.Fatalf("attempt after a reload = %+v, want %+v", again, att)
+	}
 	// A tab's request still carrying the old cookie is told to repeat.
 	resp := s.rawGetSession(http.Header{"Origin": {s.url}, "Cookie": {SessionCookieName + "=" + oldCookie}})
 	if resp.status != http.StatusConflict || len(resp.cookies) != 0 {
@@ -386,9 +392,8 @@ func TestGitHubDeviceFlowOverTheWire(t *testing.T) {
 	if acct.GetId() != githubauthtest.UserID || acct.GetLogin() != githubauthtest.UserLogin || acct.GetProfileUrl() != "https://github.com/octocat" || acct.GetVerifiedAt() == nil || session.GetAuthorizedAt() == nil {
 		t.Fatalf("account = %+v", acct)
 	}
-	got, err := b.github.GetAuthorization(context.Background(), connect.NewRequest(&heraclesv1.GetAuthorizationRequest{AttemptId: att.GetAttemptId()}))
-	if err != nil || got.Msg.GetAttempt().GetStatus() != heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_AUTHORIZED {
-		t.Fatalf("GetAuthorization = %+v, %v", got, err)
+	if ended := session.GetAttempt(); ended.GetAttemptId() != att.GetAttemptId() || ended.GetStatus() != heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_AUTHORIZED {
+		t.Fatalf("attempt after the authorization = %+v", ended)
 	}
 	if _, err := b.github.VerifyAccount(context.Background(), withCSRF(b, &heraclesv1.VerifyAccountRequest{})); err != nil {
 		t.Fatalf("VerifyAccount: %v", err)
@@ -424,7 +429,7 @@ func TestGitHubCancelOverTheWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.csrf = start.Msg.GetCsrfToken()
-	res, err := b.github.CancelAuthorization(context.Background(), withCSRF(b, &heraclesv1.CancelAuthorizationRequest{AttemptId: start.Msg.GetAttempt().GetAttemptId()}))
+	res, err := b.github.CancelAuthorization(context.Background(), withCSRF(b, &heraclesv1.CancelAuthorizationRequest{AttemptId: start.Msg.GetSession().GetAttempt().GetAttemptId()}))
 	if err != nil {
 		t.Fatalf("CancelAuthorization: %v", err)
 	}
@@ -546,7 +551,7 @@ func TestGitHubErrorMapping(t *testing.T) {
 	if !errors.As(githubError(context.Canceled, "new-cookie", http.Header{}), &cerr) || !strings.Contains(cerr.Meta().Get("Set-Cookie"), "new-cookie") {
 		t.Fatal("the rotated cookie was dropped from the refusal")
 	}
-	if toProtoGitHubAttempt(nil) != nil || toProtoGitHubAttempt(&githubauth.Attempt{}) != nil || optionalTimestamp(time.Time{}) != nil {
+	if toProtoGitHubAttempt(nil) != nil || optionalTimestamp(time.Time{}) != nil {
 		t.Fatal("empty values are not left unset")
 	}
 	if integrationStateToProto[0] != heraclesv1.GitHubIntegrationState_GIT_HUB_INTEGRATION_STATE_UNSPECIFIED || authStatusToProto[0] != heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_UNSPECIFIED || attemptStatusToProto[0] != heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_UNSPECIFIED {

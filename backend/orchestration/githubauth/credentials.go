@@ -38,17 +38,14 @@ func (s *Service) Logout(cookies []string, csrf string) (Snapshot, error) {
 	defer sess.mu.Unlock()
 	switch ph := sess.phase.(type) {
 	case *authorizingPhase:
-		ph.att.finish(AttemptCancelled, ErrCancelled)
-		sess.phase = &unauthenticatedPhase{last: ph.att}
+		sess.attempt.finish(AttemptCancelled, ErrCancelled)
 	case *authorizedPhase:
 		ph.end()
-		sess.phase = &unauthenticatedPhase{last: ph.last}
 		logging.FromContext(sess.ctx, nil).Debug("github account disconnected locally", "login", ph.account.Login)
-	case *reauthPhase:
-		sess.phase = &unauthenticatedPhase{last: ph.last}
-	default:
+	case *unauthenticatedPhase:
 		return s.snapshotLocked(sess), nil
 	}
+	sess.phase = &unauthenticatedPhase{}
 	sess.gen++
 	s.bumpLocked(sess)
 	return s.snapshotLocked(sess), nil
@@ -121,7 +118,7 @@ func (s *Service) publishVerified(sess *session, gen uint64, user domain.User) (
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	ph, ok := sess.phase.(*authorizedPhase)
-	if !sess.alive || !ok || sess.gen != gen {
+	if !ok || sess.gen != gen {
 		return s.snapshotLocked(sess), phaseError(sess)
 	}
 	if user.ID != ph.account.ID {
@@ -136,7 +133,7 @@ func (s *Service) publishVerified(sess *session, gen uint64, user domain.User) (
 // phaseError is the error an operation that needed an authorization gets
 // from the session's current phase. The caller holds sess.mu.
 func phaseError(sess *session) error {
-	if !sess.alive {
+	if sess.ctx.Err() != nil {
 		return ErrSessionRequired
 	}
 	switch sess.phase.(type) {
@@ -154,7 +151,7 @@ func phaseError(sess *session) error {
 func (s *Service) requireReauth(sess *session, gen, credVer uint64, reason error) {
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
-	if ph, ok := sess.phase.(*authorizedPhase); ok && sess.alive && sess.gen == gen && ph.credVer == credVer {
+	if ph, ok := sess.phase.(*authorizedPhase); ok && sess.gen == gen && ph.credVer == credVer {
 		s.requireReauthLocked(sess, ph, reason)
 	}
 }
@@ -163,7 +160,7 @@ func (s *Service) requireReauth(sess *session, gen, credVer uint64, reason error
 // re-authorization, abandoning any refresh. The caller holds sess.mu.
 func (s *Service) requireReauthLocked(sess *session, ph *authorizedPhase, reason error) {
 	ph.end()
-	sess.phase = &reauthPhase{account: ph.account, reason: reason, last: ph.last}
+	sess.phase = &reauthPhase{account: ph.account, reason: reason}
 	sess.gen++
 	s.bumpLocked(sess)
 	logging.FromContext(sess.ctx, nil).Warn("github credentials dropped; a new authorization is required", "login", ph.account.Login, "reason", reason)
@@ -177,7 +174,7 @@ func (s *Service) requireReauthLocked(sess *session, ph *authorizedPhase, reason
 func (s *Service) accessToken(ctx context.Context, sess *session, force bool, staleVer uint64) (string, uint64, uint64, error) {
 	sess.mu.Lock()
 	ph, ok := sess.phase.(*authorizedPhase)
-	if !sess.alive || !ok {
+	if !ok {
 		err := phaseError(sess)
 		sess.mu.Unlock()
 		return "", 0, 0, err
@@ -243,7 +240,7 @@ func (s *Service) runRefresh(ctx context.Context, sess *session, op *refreshOp, 
 	defer sess.mu.Unlock()
 	defer close(op.done)
 	ph, ok := sess.phase.(*authorizedPhase)
-	if !sess.alive || !ok || ph.refresh != op || sess.gen != op.gen {
+	if !ok || ph.refresh != op || sess.gen != op.gen {
 		op.err = phaseError(sess)
 		return
 	}

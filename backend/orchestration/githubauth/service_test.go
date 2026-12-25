@@ -189,8 +189,8 @@ func (f *fixture) authorize(b *browser, tok domain.Token) githubauth.Snapshot {
 	f.t.Helper()
 	f.provider.OnPoll(func(context.Context, string) (domain.Token, error) { return tok, nil })
 	s := f.start(b)
-	if s.Attempt.Status != githubauth.AttemptAwaitingUser {
-		f.t.Fatalf("attempt = %+v", s.Attempt)
+	if s.Snapshot.Attempt.Status != githubauth.AttemptAwaitingUser {
+		f.t.Fatalf("attempt = %+v", s.Snapshot.Attempt)
 	}
 	f.tick(5 * time.Second)
 	return f.waitAuthorized(b)
@@ -239,11 +239,10 @@ func TestIntegrationNotReadyCreatesNothing(t *testing.T) {
 		}
 		ctx := f.ctx()
 		_, startErr := f.svc.StartAuthorization(ctx, nil, "")
-		_, _, getErr := f.svc.GetAuthorization(nil, "x")
 		_, cancelErr := f.svc.CancelAuthorization(nil, "", "x")
 		_, logoutErr := f.svc.Logout(nil, "")
 		_, verifyErr := f.svc.VerifyAccount(ctx, nil, "")
-		for _, err := range []error{startErr, getErr, cancelErr, logoutErr, verifyErr} {
+		for _, err := range []error{startErr, cancelErr, logoutErr, verifyErr} {
 			if !errors.Is(err, c.want) {
 				t.Fatalf("state %d: %v, want %v", c.state, err, c.want)
 			}
@@ -260,7 +259,7 @@ func TestSessionsAreCreatedResumedAndIsolated(t *testing.T) {
 	f := newFixture(t, func(s *githubauth.Settings) { s.MaxSessions = 8 })
 	a := &browser{}
 	oa := f.open(a)
-	if oa.NewCookie == "" || oa.CSRFToken == "" || oa.PreviousEnded || oa.Snapshot.Status != githubauth.StatusUnauthenticated || oa.Snapshot.Integration.State != githubauth.IntegrationReady {
+	if oa.NewCookie == "" || oa.CSRFToken == "" || oa.Snapshot.Status != githubauth.StatusUnauthenticated || oa.Snapshot.Integration.State != githubauth.IntegrationReady {
 		t.Fatalf("first open = %+v", oa)
 	}
 	if oa.Snapshot.SessionPollInterval != 5*time.Second || oa.Snapshot.AttemptPollInterval != 2*time.Second || !oa.Snapshot.SessionExpiresAt.Equal(start.Add(12*time.Hour)) {
@@ -268,7 +267,7 @@ func TestSessionsAreCreatedResumedAndIsolated(t *testing.T) {
 	}
 	// A second tab of the same profile resumes the same session.
 	tab := *a
-	if o := f.open(&tab); o.NewCookie != "" || o.CSRFToken != a.csrf || o.PreviousEnded {
+	if o := f.open(&tab); o.NewCookie != "" || o.CSRFToken != a.csrf {
 		t.Fatalf("second tab = %+v", o)
 	}
 	// A separate profile is a separate session.
@@ -280,7 +279,7 @@ func TestSessionsAreCreatedResumedAndIsolated(t *testing.T) {
 	for _, value := range []string{randomCookie(t), "not-a-session-cookie", ""} {
 		forged := &browser{cookie: value}
 		o := f.open(forged)
-		if o.NewCookie == "" || o.NewCookie == value || o.PreviousEnded != (value != "") {
+		if o.NewCookie == "" || o.NewCookie == value {
 			t.Fatalf("cookie %q: %+v", value, o)
 		}
 	}
@@ -308,9 +307,13 @@ func TestDeviceFlowAuthorizesAndRotatesTheSession(t *testing.T) {
 	if s.NewCookie == "" || s.NewCookie == oldCookie || s.CSRFToken == "" || s.CSRFToken == oldCSRF {
 		t.Fatalf("no rotation: %+v", s)
 	}
-	want := githubauth.Attempt{ID: s.Attempt.ID, Status: githubauth.AttemptAwaitingUser, UserCode: githubauthtest.UserCode, VerificationURI: domain.VerificationURI, ExpiresAt: start.Add(15 * time.Minute)}
-	if s.Attempt.ID == "" || !reflect.DeepEqual(s.Attempt, want) || s.Snapshot.Status != githubauth.StatusAuthorizing {
-		t.Fatalf("started = %+v", s)
+	want := githubauth.Attempt{ID: s.Snapshot.Attempt.ID, Status: githubauth.AttemptAwaitingUser, UserCode: githubauthtest.UserCode, VerificationURI: domain.VerificationURI, ExpiresAt: start.Add(15 * time.Minute)}
+	if want.ID == "" || !reflect.DeepEqual(*s.Snapshot.Attempt, want) || s.Snapshot.Status != githubauth.StatusAuthorizing {
+		t.Fatalf("started = %+v (attempt %+v)", s, s.Snapshot.Attempt)
+	}
+	// Reading the session again shows the same attempt, code included.
+	if o := f.open(b); !reflect.DeepEqual(*o.Snapshot.Attempt, want) {
+		t.Fatalf("reopened attempt = %+v, want %+v", o.Snapshot.Attempt, want)
 	}
 	assertNoSecrets(t, s)
 	// A tab's request still carrying the old cookie is told to repeat: it
@@ -342,7 +345,7 @@ func TestDeviceFlowAuthorizesAndRotatesTheSession(t *testing.T) {
 	assertNoSecrets(t, snap)
 	// Once the grace passed, the old cookie is simply unknown.
 	f.clock.Advance(20 * time.Second)
-	if o, err := f.svc.OpenSession([]string{oldCookie}); err != nil || o.NewCookie == "" || !o.PreviousEnded {
+	if o, err := f.svc.OpenSession([]string{oldCookie}); err != nil || o.NewCookie == "" {
 		t.Fatalf("old cookie after the grace = %+v, %v", o, err)
 	}
 	if f.provider.Count(githubauthtest.MethodDeviceCode) != 1 {
@@ -401,11 +404,11 @@ func TestConcurrentStartsShareOneAttempt(t *testing.T) {
 	// without another device code; joining rotates the session again, so
 	// the authorization lands on an id only the joining browser received.
 	again, err := f.svc.StartAuthorization(f.ctx(), []string{winner.NewCookie}, winner.CSRFToken)
-	if err != nil || again.Attempt.ID != winner.Attempt.ID || again.NewCookie == "" || again.NewCookie == winner.NewCookie || again.CSRFToken == winner.CSRFToken {
+	if err != nil || again.Snapshot.Attempt.ID != winner.Snapshot.Attempt.ID || again.NewCookie == "" || again.NewCookie == winner.NewCookie || again.CSRFToken == winner.CSRFToken {
 		t.Fatalf("repeated Start = %+v, %v", again, err)
 	}
-	if again.Attempt.UserCode != githubauthtest.UserCode {
-		t.Fatalf("the joining Start got no code: %+v", again.Attempt)
+	if again.Snapshot.Attempt.UserCode != githubauthtest.UserCode {
+		t.Fatalf("the joining Start got no code: %+v", again.Snapshot.Attempt)
 	}
 	if f.provider.Count(githubauthtest.MethodDeviceCode) != 1 {
 		t.Fatal("the repeated Start requested another device code")
@@ -454,8 +457,8 @@ func TestOperationsRequireSessionAndCSRF(t *testing.T) {
 	if _, err := f.svc.StartAuthorization(ctx, nil, "x"); !errors.Is(err, githubauth.ErrSessionRequired) {
 		t.Fatalf("Start without a cookie = %v", err)
 	}
-	if _, _, err := f.svc.GetAuthorization([]string{randomCookie(t)}, "x"); !errors.Is(err, githubauth.ErrSessionRequired) {
-		t.Fatalf("Get with an unknown cookie = %v", err)
+	if _, err := f.svc.Logout([]string{randomCookie(t)}, "x"); !errors.Is(err, githubauth.ErrSessionRequired) {
+		t.Fatalf("Logout with an unknown cookie = %v", err)
 	}
 	b := f.newBrowser()
 	other := f.newBrowser()
@@ -473,7 +476,7 @@ func TestOperationsRequireSessionAndCSRF(t *testing.T) {
 	if f.provider.Count(githubauthtest.MethodDeviceCode) != 0 {
 		t.Fatal("a refused request reached GitHub")
 	}
-	if _, _, err := f.svc.GetAuthorization(b.cookies(), "unknown"); !errors.Is(err, githubauth.ErrAttemptNotFound) {
+	if _, err := f.svc.CancelAuthorization(b.cookies(), b.csrf, "unknown"); !errors.Is(err, githubauth.ErrAttemptNotFound) {
 		t.Fatalf("unknown attempt = %v", err)
 	}
 	f.authorize(b, token(githubauthtest.AccessToken, githubauthtest.RefreshToken))
@@ -482,22 +485,13 @@ func TestOperationsRequireSessionAndCSRF(t *testing.T) {
 	}
 }
 
-// TestGetAuthorizationOnlyFindsTheSessionsOwnAttempt checks get authorization only finds the sessions own attempt.
-func TestGetAuthorizationOnlyFindsTheSessionsOwnAttempt(t *testing.T) {
+// TestCancelOnlyFindsTheSessionsOwnAttempt checks that a session cannot
+// cancel another one's attempt.
+func TestCancelOnlyFindsTheSessionsOwnAttempt(t *testing.T) {
 	f := newFixture(t)
 	a, b := f.newBrowser(), f.newBrowser()
 	sa := f.start(a)
-	att, snap, err := f.svc.GetAuthorization(a.cookies(), sa.Attempt.ID)
-	if err != nil || att.ID != sa.Attempt.ID || att.Status != sa.Attempt.Status || snap.Status != githubauth.StatusAuthorizing {
-		t.Fatalf("own attempt = %+v %+v, %v", att, snap, err)
-	}
-	if att.UserCode != "" || att.VerificationURI != "" || snap.Attempt.UserCode != "" {
-		t.Fatalf("the user code travels outside StartAuthorization: %+v / %+v", att, snap.Attempt)
-	}
-	if _, _, err := f.svc.GetAuthorization(b.cookies(), sa.Attempt.ID); !errors.Is(err, githubauth.ErrAttemptNotFound) {
-		t.Fatalf("another session's attempt = %v", err)
-	}
-	if _, err := f.svc.CancelAuthorization(b.cookies(), b.csrf, sa.Attempt.ID); !errors.Is(err, githubauth.ErrAttemptNotFound) {
+	if _, err := f.svc.CancelAuthorization(b.cookies(), b.csrf, sa.Snapshot.Attempt.ID); !errors.Is(err, githubauth.ErrAttemptNotFound) {
 		t.Fatalf("cancelling another session's attempt = %v", err)
 	}
 }
@@ -515,7 +509,7 @@ func TestCancelledAttemptDiscardsTheLateResponse(t *testing.T) {
 	s := f.start(b)
 	f.tick(5 * time.Second)
 	f.waitCall(githubauthtest.MethodPoll)
-	snap, err := f.svc.CancelAuthorization(b.cookies(), b.csrf, s.Attempt.ID)
+	snap, err := f.svc.CancelAuthorization(b.cookies(), b.csrf, s.Snapshot.Attempt.ID)
 	if err != nil || snap.Status != githubauth.StatusUnauthenticated || snap.Attempt.Status != githubauth.AttemptCancelled || !errors.Is(snap.Attempt.Failure, githubauth.ErrCancelled) {
 		t.Fatalf("cancel = %+v, %v", snap, err)
 	}
@@ -527,7 +521,7 @@ func TestCancelledAttemptDiscardsTheLateResponse(t *testing.T) {
 		t.Fatalf("the late token was used: %+v, %d identity checks", after, f.provider.Count(githubauthtest.MethodUser))
 	}
 	// Cancelling again succeeds and changes nothing.
-	if again, err := f.svc.CancelAuthorization(b.cookies(), b.csrf, s.Attempt.ID); err != nil || again.Version != cancelled {
+	if again, err := f.svc.CancelAuthorization(b.cookies(), b.csrf, s.Snapshot.Attempt.ID); err != nil || again.Version != cancelled {
 		t.Fatalf("second cancel = %+v, %v", again, err)
 	}
 }
@@ -691,11 +685,11 @@ func TestDeviceCodeFailuresEndTheAttemptWithoutRetry(t *testing.T) {
 			f.provider.OnDeviceCode(func(context.Context) (domain.DeviceAuthorization, error) { return domain.DeviceAuthorization{}, c.err })
 			b := f.newBrowser()
 			s := f.start(b)
-			if s.NewCookie == "" || s.Attempt.Status != githubauth.AttemptFailed || !errors.Is(s.Attempt.Failure, c.want) || s.Snapshot.Status != githubauth.StatusUnauthenticated {
+			if s.NewCookie == "" || s.Snapshot.Attempt.Status != githubauth.AttemptFailed || !errors.Is(s.Snapshot.Attempt.Failure, c.want) || s.Snapshot.Status != githubauth.StatusUnauthenticated {
 				t.Fatalf("Start = %+v", s)
 			}
 			var rl *githubauth.RateLimitedError
-			if errors.As(s.Attempt.Failure, &rl) && rl.RetryAfter != 90*time.Second {
+			if errors.As(s.Snapshot.Attempt.Failure, &rl) && rl.RetryAfter != 90*time.Second {
 				t.Fatalf("retry after = %s", rl.RetryAfter)
 			}
 			f.idle()
@@ -706,8 +700,8 @@ func TestDeviceCodeFailuresEndTheAttemptWithoutRetry(t *testing.T) {
 			f.provider.OnDeviceCode(func(context.Context) (domain.DeviceAuthorization, error) {
 				return githubauthtest.DefaultDeviceAuthorization(), nil
 			})
-			if again := f.start(b); again.Attempt.Status != githubauth.AttemptAwaitingUser || again.Attempt.ID == s.Attempt.ID {
-				t.Fatalf("new attempt = %+v", again.Attempt)
+			if again := f.start(b); again.Snapshot.Attempt.Status != githubauth.AttemptAwaitingUser || again.Snapshot.Attempt.ID == s.Snapshot.Attempt.ID {
+				t.Fatalf("new attempt = %+v", again.Snapshot.Attempt)
 			}
 		})
 	}
@@ -863,11 +857,11 @@ func TestNewLoginWhileAnOldAttemptFinishes(t *testing.T) {
 	if f.waitCall(githubauthtest.MethodPoll) != "device-A" {
 		t.Fatal("the first attempt polled with another code")
 	}
-	if _, err := f.svc.CancelAuthorization(b.cookies(), b.csrf, first.Attempt.ID); err != nil {
+	if _, err := f.svc.CancelAuthorization(b.cookies(), b.csrf, first.Snapshot.Attempt.ID); err != nil {
 		t.Fatal(err)
 	}
 	second := f.start(b)
-	if second.Attempt.ID == first.Attempt.ID || second.NewCookie == "" {
+	if second.Snapshot.Attempt.ID == first.Snapshot.Attempt.ID || second.NewCookie == "" {
 		t.Fatalf("second attempt = %+v", second)
 	}
 	f.tick(5 * time.Second)
@@ -881,7 +875,7 @@ func TestNewLoginWhileAnOldAttemptFinishes(t *testing.T) {
 	close(releaseA)
 	f.idle()
 	after, _ := f.svc.Peek(b.cookie)
-	if after.Attempt.ID != second.Attempt.ID || after.Version != snap.Version || f.provider.Count(githubauthtest.MethodUser) != 1 {
+	if after.Attempt.ID != second.Snapshot.Attempt.ID || after.Version != snap.Version || f.provider.Count(githubauthtest.MethodUser) != 1 {
 		t.Fatalf("the old attempt's late token changed the session: %+v", after)
 	}
 }
@@ -975,10 +969,13 @@ func TestShutdownReportsWorkersThatOutliveItsContext(t *testing.T) {
 		return githubauthtest.DefaultDeviceAuthorization(), nil
 	})
 	b := f.newBrowser()
-	started := make(chan error, 1)
+	started := make(chan *githubauth.Attempt, 1)
 	go func() {
-		_, err := f.svc.StartAuthorization(f.ctx(), b.cookies(), b.csrf)
-		started <- err
+		s, err := f.svc.StartAuthorization(f.ctx(), b.cookies(), b.csrf)
+		if err != nil {
+			t.Errorf("the waiting Start was not released by the shutdown: %v", err)
+		}
+		started <- s.Snapshot.Attempt
 	}()
 	f.waitCall(githubauthtest.MethodDeviceCode)
 	expired, cancel := context.WithCancel(context.Background())
@@ -986,8 +983,8 @@ func TestShutdownReportsWorkersThatOutliveItsContext(t *testing.T) {
 	if err := f.svc.Shutdown(expired); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Shutdown with a stuck worker = %v, want context.Canceled", err)
 	}
-	if err := <-started; err != nil {
-		t.Fatalf("the waiting Start was not released by the shutdown: %v", err)
+	if att := <-started; att == nil || att.Status != githubauth.AttemptCancelled {
+		t.Fatalf("attempt of the Start the shutdown released = %+v, want it cancelled", att)
 	}
 	close(release)
 	f.idle()

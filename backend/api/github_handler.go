@@ -50,9 +50,8 @@ func (h *GitHubHandler) GetSession(_ context.Context, req *connect.Request[herac
 		return nil, githubError(err, "", req.Header())
 	}
 	res := connect.NewResponse(&heraclesv1.GetSessionResponse{
-		Session:              toProtoGitHubSession(opened.Snapshot),
-		CsrfToken:            opened.CSRFToken,
-		PreviousSessionEnded: opened.PreviousEnded,
+		Session:   toProtoGitHubSession(opened.Snapshot),
+		CsrfToken: opened.CSRFToken,
 	})
 	setSessionCookie(res.Header(), req.Header(), opened.NewCookie)
 	return res, nil
@@ -66,24 +65,11 @@ func (h *GitHubHandler) StartAuthorization(ctx context.Context, req *connect.Req
 	}
 	res := connect.NewResponse(&heraclesv1.StartAuthorizationResponse{
 		Session:   toProtoGitHubSession(started.Snapshot),
-		Attempt:   toProtoGitHubAttempt(&started.Attempt),
 		CsrfToken: started.CSRFToken,
 	})
 	setSessionCookie(res.Header(), req.Header(), started.NewCookie)
-	logging.FromContext(ctx, h.logger).Info("github authorization started", "attempt_id", started.Attempt.ID)
+	logging.FromContext(ctx, h.logger).Info("github authorization started", "attempt_id", started.Snapshot.Attempt.ID)
 	return res, nil
-}
-
-// GetAuthorization reports one of the session's attempts.
-func (h *GitHubHandler) GetAuthorization(_ context.Context, req *connect.Request[heraclesv1.GetAuthorizationRequest]) (*connect.Response[heraclesv1.GetAuthorizationResponse], error) {
-	att, snap, err := h.svc.GetAuthorization(sessionCookies(req.Header()), req.Msg.GetAttemptId())
-	if err != nil {
-		return nil, githubError(err, "", req.Header())
-	}
-	return connect.NewResponse(&heraclesv1.GetAuthorizationResponse{
-		Session: toProtoGitHubSession(snap),
-		Attempt: toProtoGitHubAttempt(&att),
-	}), nil
 }
 
 // CancelAuthorization cancels the session's attempt in progress.
@@ -188,16 +174,11 @@ func githubReason(err error) heraclesv1.GitHubErrorReason {
 // handler shares it, so a remote operation's session refusal reads exactly
 // like GitHubService's.
 func gitHubAuthError(err error) *connect.Error {
-	code, _, ok := githubErrors.find(err)
+	code, reason, ok := githubErrors.find(err)
 	if !ok {
 		return nil
 	}
-	return detailedError(code, err, gitHubErrorDetail(err))
-}
-
-// gitHubErrorDetail is err's GitHubError detail.
-func gitHubErrorDetail(err error) *heraclesv1.GitHubError {
-	return &heraclesv1.GitHubError{Reason: githubReason(err), RetryAfterSeconds: retryAfterSeconds(err)}
+	return detailedError(code, err, &heraclesv1.GitHubError{Reason: reason, RetryAfterSeconds: retryAfterSeconds(err)})
 }
 
 // retryAfterSeconds is a rate limit's wait in whole seconds, 0 for any other
@@ -210,14 +191,12 @@ func retryAfterSeconds(err error) int64 {
 	return wholeSeconds(rl.RetryAfter)
 }
 
-// githubError converts a refusal: its code and GitHubError detail, and the
-// new session cookie when the call rotated it before failing.
+// githubError converts a failed call's error, with the new session cookie
+// when the call rotated it before failing.
 func githubError(err error, cookie string, request http.Header) error {
-	cerr := contextError(err)
+	cerr := gitHubAuthError(err)
 	if cerr == nil {
-		if cerr = gitHubAuthError(err); cerr == nil {
-			cerr = detailedError(connect.CodeInternal, err, gitHubErrorDetail(err))
-		}
+		cerr = commonError(err)
 	}
 	setSessionCookie(cerr.Meta(), request, cookie)
 	return cerr
@@ -257,7 +236,7 @@ func toProtoGitHubSession(s githubauth.Snapshot) *heraclesv1.GitHubSession {
 
 // toProtoGitHubAttempt converts an attempt; nil stays nil.
 func toProtoGitHubAttempt(a *githubauth.Attempt) *heraclesv1.GitHubAuthorizationAttempt {
-	if a == nil || a.ID == "" {
+	if a == nil {
 		return nil
 	}
 	return &heraclesv1.GitHubAuthorizationAttempt{
