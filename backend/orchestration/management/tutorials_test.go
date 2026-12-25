@@ -57,9 +57,9 @@ func TestCreateScenarioFromTemplate(t *testing.T) {
 	if err != nil || rev == "" {
 		t.Fatalf("CreateScenario = %q, %v", rev, err)
 	}
-	topo, _, err := lib.GetTopology(ctx, "my-tank")
+	topo, _, err := lib.GetScenario(ctx, "my-tank")
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
 	if len(topo.Nodes) != 1 || topo.Nodes[0].Name != "tank" {
 		t.Errorf("nodes = %+v", topo.Nodes)
@@ -78,7 +78,7 @@ func TestCreateScenarioFromUnknownTemplate(t *testing.T) {
 	if !errors.Is(err, ErrTemplateNotFound) {
 		t.Fatalf("CreateScenario error = %v, want ErrTemplateNotFound", err)
 	}
-	if _, _, err := lib.GetTopology(context.Background(), "my-tank"); err == nil {
+	if _, _, err := lib.GetScenario(context.Background(), "my-tank"); err == nil {
 		t.Error("a scenario was created from an unknown template")
 	}
 }

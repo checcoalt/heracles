@@ -12,10 +12,12 @@ import (
 // by two nodes or by one, on the later rule; tcp is the default protocol
 // and another protocol or port is no duplicate.
 func TestHostPortDuplicate(t *testing.T) {
-	sc := &schema.Scenario{Nodes: []schema.Node{
-		{Name: "influx-a", PublishedPorts: []string{"8086:8086/tcp", "53:53/udp"}},
-		{Name: "influx-b", PublishedPorts: []string{"8086:9000", "53:53/tcp", "8087:8086"}},
-		{Name: "grafana", PublishedPorts: []string{"3000:3000", "3000:3001/tcp"}},
+	sc := &schema.Scenario{Topology: schema.Topology{
+		Nodes: []schema.Node{
+			{Name: "influx-a", PublishedPorts: []string{"8086:8086/tcp", "53:53/udp"}},
+			{Name: "influx-b", PublishedPorts: []string{"8086:9000", "53:53/tcp", "8087:8086"}},
+			{Name: "grafana", PublishedPorts: []string{"3000:3000", "3000:3001/tcp"}},
+		},
 	}}
 	got := hostPortProblems(sc.Nodes)
 	want := []problemKey{

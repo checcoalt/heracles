@@ -1248,8 +1248,17 @@ message NodeType {
   string load_error = 6;
 }
 
-// Topology is a scenario's signals, nodes, links and buses, as the canvas
-// editor authors them.
+// Scenario is a scenario or a scenario template as its source defines it.
+message Scenario {
+  string name = 1;
+  string description = 2;
+  // icon is a Lucide icon name; empty when none was chosen.
+  string icon = 3;
+  Topology topology = 4;
+}
+
+// Topology is the editable part of a scenario: its node types, nodes, links,
+// signals and buses, and the canvas's layout and annotations.
 message Topology {
   // types are the descriptors of the node types the nodes name, held by the
   // scenario itself: a change to the library's type of the same id does not
@@ -1270,9 +1279,4 @@ message Topology {
   map<string, BusLayout> bus_layout = 8;
   // annotations replaces the scenario's canvas drawing layer on save.
   repeated Annotation annotations = 6;
-  // revision is the source revision a GetTopology result belongs to (see
-  // management.proto, "Source revisions"). Output only: PutTopology takes
-  // its expected revision in PutTopologyRequest.expected_revision and
-  // ignores this field.
-  string revision = 7;
 }

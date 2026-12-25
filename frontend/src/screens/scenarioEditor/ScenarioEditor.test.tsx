@@ -372,25 +372,18 @@ describe('ScenarioEditor drawing and view', () => {
 });
 
 describe('ScenarioEditorScreen', () => {
-  const SCENARIO = {
-    id: 'swat-s1',
-    name: 'Water treatment, stage 1',
-    nodeTypes: [],
-    links: 0,
-    revision: 'r1',
-    phase: 'stopped' as const,
-    updatedAt: '2026-12-14T10:00:00Z',
-  };
   /** The screen on the sample canvas, with `manage` as its More menu calls. */
   const renderScreen = (
     manage: ScenarioManageCalls = sampleScenarioCalls(),
     at = '/scenarios/swat-s1',
     save?: () => Promise<void>,
   ) => {
-    const opened = { ...sampleOpened(), ...(save && { save }) };
+    const opened = {
+      ...sampleOpened({ id: 'swat-s1', name: 'Water treatment, stage 1', phase: 'stopped' }),
+      ...(save && { save }),
+    };
     const editor = (
       <ScenarioEditorScreen
-        scenario={SCENARIO}
         opened={opened}
         onReload={() => undefined}
         editing={SAMPLE_EDITING}

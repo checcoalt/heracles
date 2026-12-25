@@ -12,7 +12,7 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { Topology } from "./topology_pb";
+import type { ScenarioSchema } from "./topology_pb";
 import { file_heracles_v1_topology } from "./topology_pb";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -20,7 +20,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file heracles/v1/tutorial.proto.
  */
 export const file_heracles_v1_tutorial: GenFile = /*@__PURE__*/
-  fileDesc("ChpoZXJhY2xlcy92MS90dXRvcmlhbC5wcm90bxILaGVyYWNsZXMudjEiFgoUTGlzdFR1dG9yaWFsc1JlcXVlc3QiRwoVTGlzdFR1dG9yaWFsc1Jlc3BvbnNlEi4KCHNlY3Rpb25zGAEgAygLMhwuaGVyYWNsZXMudjEuVHV0b3JpYWxTZWN0aW9uInEKD1R1dG9yaWFsU2VjdGlvbhIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIuCghjaGFwdGVycxgEIAMoCzIcLmhlcmFjbGVzLnYxLlR1dG9yaWFsQ2hhcHRlciJiCg9UdXRvcmlhbENoYXB0ZXISDAoEc2x1ZxgBIAEoCRINCgV0aXRsZRgCIAEoCRIQCghzdWJ0aXRsZRgDIAEoCRIOCgZ0b3BpY3MYBCADKAkSEAoIbWFya2Rvd24YBSABKAkiJwoXR2V0Q2hhcHRlckltYWdlc1JlcXVlc3QSDAoEc2x1ZxgBIAEoCSJGChhHZXRDaGFwdGVySW1hZ2VzUmVzcG9uc2USKgoGaW1hZ2VzGAEgAygLMhouaGVyYWNsZXMudjEuVHV0b3JpYWxJbWFnZSJCCg1UdXRvcmlhbEltYWdlEgwKBG5hbWUYASABKAkSEgoKbWVkaWFfdHlwZRgCIAEoCRIPCgdjb250ZW50GAMgASgMIikKEkdldFRlbXBsYXRlUmVxdWVzdBITCgt0ZW1wbGF0ZV9pZBgBIAEoCSJvChNHZXRUZW1wbGF0ZVJlc3BvbnNlEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSDAoEaWNvbhgDIAEoCRInCgh0b3BvbG9neRgEIAEoCzIVLmhlcmFjbGVzLnYxLlRvcG9sb2d5MpwCCg9UdXRvcmlhbFNlcnZpY2USVgoNTGlzdFR1dG9yaWFscxIhLmhlcmFjbGVzLnYxLkxpc3RUdXRvcmlhbHNSZXF1ZXN0GiIuaGVyYWNsZXMudjEuTGlzdFR1dG9yaWFsc1Jlc3BvbnNlEl8KEEdldENoYXB0ZXJJbWFnZXMSJC5oZXJhY2xlcy52MS5HZXRDaGFwdGVySW1hZ2VzUmVxdWVzdBolLmhlcmFjbGVzLnYxLkdldENoYXB0ZXJJbWFnZXNSZXNwb25zZRJQCgtHZXRUZW1wbGF0ZRIfLmhlcmFjbGVzLnYxLkdldFRlbXBsYXRlUmVxdWVzdBogLmhlcmFjbGVzLnYxLkdldFRlbXBsYXRlUmVzcG9uc2VCmAEKD2NvbS5oZXJhY2xlcy52MUINVHV0b3JpYWxQcm90b1ABWiloZXJhY2xlcy9wcm90by9nZW4vaGVyYWNsZXMvdjE7aGVyYWNsZXN2MaICA0hYWKoCC0hlcmFjbGVzLlYxygILSGVyYWNsZXNcVjHiAhdIZXJhY2xlc1xWMVxHUEJNZXRhZGF0YeoCDEhlcmFjbGVzOjpWMWIGcHJvdG8z", [file_heracles_v1_topology]);
+  fileDesc("ChpoZXJhY2xlcy92MS90dXRvcmlhbC5wcm90bxILaGVyYWNsZXMudjEiFgoUTGlzdFR1dG9yaWFsc1JlcXVlc3QiRwoVTGlzdFR1dG9yaWFsc1Jlc3BvbnNlEi4KCHNlY3Rpb25zGAEgAygLMhwuaGVyYWNsZXMudjEuVHV0b3JpYWxTZWN0aW9uInEKD1R1dG9yaWFsU2VjdGlvbhIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIuCghjaGFwdGVycxgEIAMoCzIcLmhlcmFjbGVzLnYxLlR1dG9yaWFsQ2hhcHRlciJiCg9UdXRvcmlhbENoYXB0ZXISDAoEc2x1ZxgBIAEoCRINCgV0aXRsZRgCIAEoCRIQCghzdWJ0aXRsZRgDIAEoCRIOCgZ0b3BpY3MYBCADKAkSEAoIbWFya2Rvd24YBSABKAkiJwoXR2V0Q2hhcHRlckltYWdlc1JlcXVlc3QSDAoEc2x1ZxgBIAEoCSJGChhHZXRDaGFwdGVySW1hZ2VzUmVzcG9uc2USKgoGaW1hZ2VzGAEgAygLMhouaGVyYWNsZXMudjEuVHV0b3JpYWxJbWFnZSJCCg1UdXRvcmlhbEltYWdlEgwKBG5hbWUYASABKAkSEgoKbWVkaWFfdHlwZRgCIAEoCRIPCgdjb250ZW50GAMgASgMIikKEkdldFRlbXBsYXRlUmVxdWVzdBITCgt0ZW1wbGF0ZV9pZBgBIAEoCTKRAgoPVHV0b3JpYWxTZXJ2aWNlElYKDUxpc3RUdXRvcmlhbHMSIS5oZXJhY2xlcy52MS5MaXN0VHV0b3JpYWxzUmVxdWVzdBoiLmhlcmFjbGVzLnYxLkxpc3RUdXRvcmlhbHNSZXNwb25zZRJfChBHZXRDaGFwdGVySW1hZ2VzEiQuaGVyYWNsZXMudjEuR2V0Q2hhcHRlckltYWdlc1JlcXVlc3QaJS5oZXJhY2xlcy52MS5HZXRDaGFwdGVySW1hZ2VzUmVzcG9uc2USRQoLR2V0VGVtcGxhdGUSHy5oZXJhY2xlcy52MS5HZXRUZW1wbGF0ZVJlcXVlc3QaFS5oZXJhY2xlcy52MS5TY2VuYXJpb0KYAQoPY29tLmhlcmFjbGVzLnYxQg1UdXRvcmlhbFByb3RvUAFaKWhlcmFjbGVzL3Byb3RvL2dlbi9oZXJhY2xlcy92MTtoZXJhY2xlc3YxogIDSFhYqgILSGVyYWNsZXMuVjHKAgtIZXJhY2xlc1xWMeICF0hlcmFjbGVzXFYxXEdQQk1ldGFkYXRh6gIMSGVyYWNsZXM6OlYxYgZwcm90bzM", [file_heracles_v1_topology]);
 
 /**
  * ListTutorialsRequest is the (empty) request for ListTutorials.
@@ -239,45 +239,6 @@ export const GetTemplateRequestSchema: GenMessage<GetTemplateRequest> = /*@__PUR
   messageDesc(file_heracles_v1_tutorial, 7);
 
 /**
- * GetTemplateResponse is a template as trying it would create it.
- *
- * @generated from message heracles.v1.GetTemplateResponse
- */
-export type GetTemplateResponse = Message<"heracles.v1.GetTemplateResponse"> & {
-  /**
-   * name, description and icon are the template's own metadata, the
-   * defaults a client proposes for the scenario it creates.
-   *
-   * @generated from field: string name = 1;
-   */
-  name: string;
-
-  /**
-   * @generated from field: string description = 2;
-   */
-  description: string;
-
-  /**
-   * @generated from field: string icon = 3;
-   */
-  icon: string;
-
-  /**
-   * topology is the template's topology; its revision is empty.
-   *
-   * @generated from field: heracles.v1.Topology topology = 4;
-   */
-  topology?: Topology | undefined;
-};
-
-/**
- * Describes the message heracles.v1.GetTemplateResponse.
- * Use `create(GetTemplateResponseSchema)` to create a new message.
- */
-export const GetTemplateResponseSchema: GenMessage<GetTemplateResponse> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_tutorial, 8);
-
-/**
  * TutorialService reads the tutorial catalog and its scenario templates.
  *
  * @generated from service heracles.v1.TutorialService
@@ -312,16 +273,16 @@ export const TutorialService: GenService<{
     output: typeof GetChapterImagesResponseSchema;
   },
   /**
-   * GetTemplate returns one scenario template's metadata and topology, for
-   * a chapter to preview what trying it creates. An id no chapter embeds is
-   * NOT_FOUND.
+   * GetTemplate returns one scenario template, for a chapter to preview what
+   * trying it creates; its name, description and icon are the defaults a
+   * client proposes. An id no chapter embeds is NOT_FOUND.
    *
    * @generated from rpc heracles.v1.TutorialService.GetTemplate
    */
   getTemplate: {
     methodKind: "unary";
     input: typeof GetTemplateRequestSchema;
-    output: typeof GetTemplateResponseSchema;
+    output: typeof ScenarioSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_heracles_v1_tutorial, 0);

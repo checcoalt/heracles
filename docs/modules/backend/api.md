@@ -29,7 +29,7 @@ classDiagram
     class ManagementHandler {
         mgmt Management
         chunkBytes int
-        GetTopology / PutTopology
+        GetScenario / PutTopology
         WatchScenario (stream)
         ListNodeTypes / CreateNodeType / RenderNodeType
         Export / BeginUpload / AppendUpload
@@ -106,20 +106,28 @@ sequenceDiagram
 Connect refuses a request message past the read limit with ResourceExhausted before any handler
 runs. The services below log through the context's logger, so their `TRACE`, `DEBUG` and `WARN` lines
 carry the request's `request_id` and `procedure`. A handler maps an error by sentinel, never by its
-text: a source conflict carries a `SourceConflict` detail, a version-control refusal a
-`VersionControlError`, a GitHub refusal a `GitHubError`, an editing refusal an `EditingError`,
-a Docker daemon the backend could not reach Unavailable with a `DependencyUnavailable` detail;
-a client's own cancellation is Canceled, a deadline DeadlineExceeded, a deploy that arrives after
-shutdown began Unavailable, a snapshot call on a vm whose QMP monitor is not up yet
-(`orchestration.ErrVMNotReady`, most often right after a deploy) or held by another client
-(`orchestration.ErrVMMonitorBusy`) Unavailable without a detail, so the caller may retry, a scenario that does not exist NotFound, and an unknown error Internal.
+text, through `serviceError`: the refusals with a detail, then the service's own table of sentinels,
+then the errors every service shares. A source conflict carries a `SourceConflict` detail, a
+version-control refusal a `VersionControlError`, a GitHub refusal a `GitHubError`, an editing refusal
+an `EditingError`, a Docker daemon the backend could not reach Unavailable with a
+`DependencyUnavailable` detail; a client's own cancellation is Canceled, a deadline DeadlineExceeded,
+a deploy that arrives after shutdown began Unavailable, a snapshot call on a vm whose QMP monitor is
+not up yet (`orchestration.ErrVMNotReady`, most often right after a deploy) or held by another client
+(`orchestration.ErrVMMonitorBusy`) Unavailable without a detail, so the caller may retry, an upload
+session or a watcher past its cap ResourceExhausted, a scenario that does not exist NotFound, and an
+error no sentinel names Internal, on a read as on a write.
+A scenario whose source, as it is on disk, does not decode or validate
+(`orchestration.ErrInvalidSource`) is FailedPrecondition, for a read and for a write that starts from
+it. Content a write refuses (`management.ErrInvalidContent`: a topology, a node type or an archive
+that does not validate, a size over its limit, a name or path the file system or the tree cannot
+take) is InvalidArgument; a failure of the host while storing it is Internal.
 A change that succeeds is logged at `INFO` by its handler, with the values it touched, unless the
 running scenario's session already logs it (deploy, destroy, pause, resume, node rebuild, link
 conditioning); a read that succeeds is not logged.
 
 ### Secrets on the wire
 
-`GetTopology` and `GetTemplate` return a scenario's secrets with its other fields, and `PutTopology`
+`GetScenario` and `GetTemplate` return a scenario's secrets with its other fields, and `PutTopology`
 saves what it is sent, so a secret follows the node, interface, provider or binding that holds it
 through any edit. The API has no authentication, and an export with `include_secrets` returns the
 same values: who reaches the API reads them. The GUI never shows a node's passphrases, keys or
@@ -163,24 +171,22 @@ the `node`) its Heracles labels name, empty without them, and for a container, a
 network the `home_id` of its `heracles.home` label: several instances can share one host.
 Every Control RPC maps `orchestration.ErrDockerUnreachable` to Unavailable with a
 `DependencyUnavailable` detail whose `dependency` is `DEPENDENCY_DOCKER` (`dependencyError`,
-called by `mapControlError`, attached as the `SourceConflict` detail is): the Docker RPCs
-(`ListDockerResources`, `PruneDocker`, `RemoveDockerContainer`, `RemoveDockerImage`,
-`RemoveDockerVolume`, `RemoveDockerNetwork`), `CheckScenario`, a `Deploy` refused before it starts,
-and the RPCs on a running scenario (`Pause`, `Resume`, `Logs`, `Metrics`,
-`ConditionLink`, `RestartNode`, `StopNode`, `RemoveNode`, `Snapshot`, `RestoreSnapshot`,
-`ListSnapshots`); the `Build`, `Deploy` and `Destroy` streams end with it (see Streams and
-downloads). `mapManagementError` calls `dependencyError` too, for the Management RPCs that compile
-an OpenPLC project in a container. The node WebSockets (shell, display) carry no Connect detail:
-their `error` frame holds the error's text, which starts with "the docker daemon cannot be
-reached". The detail is what tells
-"the backend is up, its Docker daemon is not" from an Unavailable that carries none: a proxy in
-front of a backend that is down, or a backend shutting down. Every other Docker failure keeps its
-code: Internal for a daemon's refusal, Canceled and DeadlineExceeded for the request's context.
+attached as the `SourceConflict` detail is): the Docker RPCs (`ListDockerResources`, `PruneDocker`,
+`RemoveDockerContainer`, `RemoveDockerImage`, `RemoveDockerVolume`, `RemoveDockerNetwork`),
+`CheckScenario`, a `Deploy` refused before it starts, and the RPCs on a running scenario (`Pause`,
+`Resume`, `Logs`, `Metrics`, `ConditionLink`, `RestartNode`, `StopNode`, `RemoveNode`, `Snapshot`,
+`RestoreSnapshot`, `ListSnapshots`); the `Build`, `Deploy` and `Destroy` streams end with it (see
+Streams and downloads). The Management RPCs that compile an OpenPLC project in a container map it the
+same way. The node WebSockets (shell, display) carry no Connect detail: their `error` frame holds the
+error's text, which starts with "the docker daemon cannot be reached". The detail is what tells "the
+backend is up, its Docker daemon is not" from an Unavailable that carries none: a proxy in front of a
+backend that is down, or a backend shutting down. Every other Docker failure keeps its code: Internal
+for a daemon's refusal, Canceled and DeadlineExceeded for the request's context.
 `InspectVMImage` passes the name and the header to Management and answers with a `VMImage` holding
 the verdict (name, format, format text, virtual size, uses, problem, fix; no size, modification
 time, users or unreadable flag, since no file is stored), next to `name_problem` and `name_taken`.
-A header longer than a verdict reads (`ErrVMImageHeaderTooLong`) is InvalidArgument; a library that
-cannot be looked into is Internal.
+A header longer than a verdict reads is InvalidArgument; a library that cannot be looked into is
+Internal.
 
 ### Node WebSockets
 

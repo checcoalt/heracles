@@ -37,8 +37,10 @@ service ManagementService {
   // archive to import, or a disk image for the shared vm/ library) and
   // returns the session's id and the largest chunk AppendUpload accepts. It
   // checks the target first (a valid id or file name not taken yet), so a
-  // doomed upload fails before any byte is sent. Uploads are a session of
-  // unary calls because a browser cannot send a client-streaming request.
+  // doomed upload fails before any byte is sent. With
+  // management.max_upload_sessions sessions open it is RESOURCE_EXHAUSTED.
+  // Uploads are a session of unary calls because a browser cannot send a
+  // client-streaming request.
   rpc BeginUpload(BeginUploadRequest) returns (BeginUploadResponse);
   // AppendUpload adds the next slice of a session's payload. offset must
   // equal the number of bytes the session already holds, so a retried or
@@ -67,11 +69,14 @@ service ManagementService {
   // Export without include_secrets writes. It appears only once it is
   // complete, and never overwrites an existing scenario (ALREADY_EXISTS).
   rpc DuplicateScenario(DuplicateScenarioRequest) returns (DuplicateScenarioResponse);
-  // GetTopology reads a scenario's current signals, nodes and links, with
-  // the source revision they belong to (Topology.revision).
-  rpc GetTopology(GetTopologyRequest) returns (Topology);
-  // PutTopology validates and replaces a scenario's signals, nodes and links,
-  // leaving its id untouched, provided expected_revision is current. It is
+  // GetScenario reads a scenario's name, description, icon and topology,
+  // secrets included, with the source revision they belong to. An unknown
+  // scenario is NOT_FOUND; one whose source does not decode or validate is
+  // FAILED_PRECONDITION.
+  rpc GetScenario(GetScenarioRequest) returns (GetScenarioResponse);
+  // PutTopology validates and replaces a scenario's topology, leaving its id,
+  // name, description and icon untouched, provided expected_revision is
+  // current. A topology that fails validation is INVALID_ARGUMENT. It is
   // atomic: a scenario that fails validation is left as it was. Validation is
   // the editing contract, not deploy readiness: a draft that Deploy would
   // still refuse is saved.
@@ -362,10 +367,17 @@ message DuplicateScenarioResponse {
   string revision = 1;
 }
 
-// GetTopologyRequest names the scenario whose topology to read.
-message GetTopologyRequest {
+// GetScenarioRequest names the scenario to read.
+message GetScenarioRequest {
   // scenario_id is the scenario's identifier.
   string scenario_id = 1;
+}
+
+// GetScenarioResponse is a scenario as its source stands at revision.
+message GetScenarioResponse {
+  Scenario scenario = 1;
+  // revision is the source revision scenario was read at.
+  string revision = 2;
 }
 
 // PutTopologyRequest names the scenario to update and carries its full
@@ -374,8 +386,7 @@ message GetTopologyRequest {
 message PutTopologyRequest {
   // scenario_id is the scenario's identifier.
   string scenario_id = 1;
-  // topology is the complete set of nodes and links to write, each node
-  // whole.
+  // topology is the complete topology to write, each node whole.
   Topology topology = 2;
   // expected_revision is the source revision the client last saw; required.
   string expected_revision = 3;

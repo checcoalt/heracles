@@ -84,7 +84,8 @@ func UnsetSecrets[T any](v T) []string {
 	return paths
 }
 
-// walk visits every secret reachable from v, an addressable value at path.
+// walk visits every secret reachable from v, an addressable value at path. An
+// embedded struct's fields are its parent's, in the path too.
 func (w secretWalker) walk(v reflect.Value, path string) {
 	switch v.Kind() {
 	case reflect.Pointer:
@@ -105,7 +106,10 @@ func (w secretWalker) walk(v reflect.Value, path string) {
 		}
 	case reflect.Struct:
 		for i := range v.NumField() {
-			if f := v.Type().Field(i); f.IsExported() {
+			switch f := v.Type().Field(i); {
+			case f.Anonymous:
+				w.walk(v.Field(i), path)
+			case f.IsExported():
 				w.walkField(f, v, path+"."+f.Name)
 			}
 		}

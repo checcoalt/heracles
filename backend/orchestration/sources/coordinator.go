@@ -126,7 +126,8 @@ func (c *Coordinator) Repo() *storage.Repository {
 // Read runs fn, a read of scenario id's sources, so that what fn read
 // belongs to exactly the returned revision: the source state is observed
 // before and after fn under the scenario's lock, and a difference (a writer
-// outside Heracles) fails with ErrSourceUnstable instead of returning a mix.
+// outside Heracles) after an fn that succeeded fails with ErrSourceUnstable.
+// fn's own error is returned as it is, without comparing.
 func (c *Coordinator) Read(ctx context.Context, id string, fn func() error) (string, error) {
 	return c.read(ctx, id, "", func(storage.SourceState) error { return fn() })
 }

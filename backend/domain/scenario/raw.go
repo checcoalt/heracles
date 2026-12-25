@@ -12,7 +12,8 @@ import (
 )
 
 // The raw types mirror scenario.yaml field by field as the YAML decoder sees
-// it; validation turns them into the schema types. This file also holds the
+// it, with the same field names and secret tags, so a secret has one path in
+// both; validation turns them into the schema types. This file also holds the
 // decode entry points.
 
 // rawScenario mirrors the on-disk YAML shape before validation.
@@ -79,7 +80,7 @@ type rawNode struct {
 	Cmd            []string              `yaml:"cmd,omitempty"`
 	Script         string                `yaml:"script,omitempty"`
 	NetworkDevice  *rawNetworkDevice     `yaml:"network_device,omitempty"`
-	Env            []string              `yaml:"env,omitempty"`
+	Env            []string              `yaml:"env,omitempty" secret:"env"`
 	Binds          []string              `yaml:"binds,omitempty"`
 	SeedFiles      []rawSeedFile         `yaml:"seed_files,omitempty"`
 	PublishedPorts []string              `yaml:"published_ports,omitempty"`
@@ -163,13 +164,13 @@ type rawOSPFInterface struct {
 // rawOSPFAuth mirrors the OSPF authentication block.
 type rawOSPFAuth struct {
 	KeyID int64  `yaml:"key_id,omitempty"`
-	Key   string `yaml:"key,omitempty"`
+	Key   string `yaml:"key,omitempty" secret:"value"`
 }
 
 // rawPasswordAuth mirrors the password block RIP and IS-IS share.
 type rawPasswordAuth struct {
 	Mode string `yaml:"mode,omitempty"`
-	Key  string `yaml:"key,omitempty"`
+	Key  string `yaml:"key,omitempty" secret:"value"`
 }
 
 // rawRIP mirrors routing.rip.
@@ -208,7 +209,7 @@ type rawBGP struct {
 type rawBGPNeighbor struct {
 	Address     string   `yaml:"address,omitempty"`
 	RemoteASN   int64    `yaml:"remote_asn,omitempty"`
-	Password    string   `yaml:"password,omitempty"`
+	Password    string   `yaml:"password,omitempty" secret:"value"`
 	PrefixesIn  []string `yaml:"prefixes_in,omitempty"`
 	PrefixesOut []string `yaml:"prefixes_out,omitempty"`
 	MaxPrefix   int64    `yaml:"max_prefix,omitempty"`

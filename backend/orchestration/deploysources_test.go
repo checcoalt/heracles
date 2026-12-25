@@ -76,9 +76,9 @@ func (noGuard) GuardRemoval(context.Context, string, string, string) error {
 func revision(t *testing.T, lib *management.Library) string {
 	const id = "demo"
 	t.Helper()
-	_, rev, err := lib.GetTopology(context.Background(), id)
+	_, rev, err := lib.GetScenario(context.Background(), id)
 	if err != nil {
-		t.Fatalf("GetTopology(%q): %v", id, err)
+		t.Fatalf("GetScenario(%q): %v", id, err)
 	}
 	return rev
 }

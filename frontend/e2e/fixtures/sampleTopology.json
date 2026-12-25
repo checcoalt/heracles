@@ -328,7 +328,6 @@
       }
     }
   ],
-  "revision": "r1",
   "busLayout": {
     "can-a": {
       "x": 40,

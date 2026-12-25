@@ -20,9 +20,9 @@ import type {
 import type { LibraryType, NodeRuntime } from '../screens/scenarioEditor/types';
 import type { IconComponent } from '../icons';
 import { DEFAULT_ICON, loadIconCatalog } from '../icons/namedIcon';
-import type { ScenarioSummary } from '../features/scenarios/types';
+import type { ScenarioDetails } from '../features/scenarios/types';
 import { managementClient } from './client';
-import { call } from './errors';
+import { ApiError, call } from './errors';
 import { configuredFields, typesOf } from './configured';
 import {
   ScenarioSourcePart,
@@ -30,7 +30,8 @@ import {
   type ProtocolType,
 } from './generated/heracles/v1/management_pb';
 import { type NodeType } from './generated/heracles/v1/topology_pb';
-import { scenariosApi } from './scenarios';
+import { runApi, type ScenarioRun } from './run';
+import { detailsFromWire } from './scenarios';
 import { ROLES, radioFields, radioToWire } from './radio';
 import { SourceRevisions } from './sourceRevisions';
 import { mergeTopology, nodeId } from './topologyMerge';
@@ -45,6 +46,7 @@ import {
   LinkSchema,
   NodeSchema,
   Runtime,
+  ScenarioSchema,
   TopologySchema,
   type Annotation,
   type Interface,
@@ -597,8 +599,29 @@ async function declaredSignals(scenario: string): Promise<Map<string, DeclaredSi
   }
 }
 
+/** A topology and the source revision it was read at. */
+export interface TopologyAt {
+  topology: Topology;
+  revision: string;
+}
+
+/** Reads a scenario: what it is called, and its topology with the revision it belongs to. */
+async function readScenario(id: string): Promise<TopologyAt & { scenario: ScenarioDetails }> {
+  const { scenario = create(ScenarioSchema), revision } = await managementClient.getScenario({
+    scenarioId: id,
+  });
+  return {
+    scenario: detailsFromWire(id, scenario),
+    topology: scenario.topology ?? create(TopologySchema),
+    revision,
+  };
+}
+
 /** A scenario open in the editor: what it shows, and how its canvas is kept in sync. */
 export interface OpenScenario {
+  scenario: ScenarioDetails;
+  /** The scenario's phase, and why its last deploy failed, when it was opened. */
+  run: Pick<ScenarioRun, 'phase' | 'failure'>;
   /** A new id each time the scenario is opened, so a reopened editor starts from what was read. */
   session: string;
   /** The scenario's source revisions, shared by the canvas and the files panel of this tab. */
@@ -614,7 +637,7 @@ export interface OpenScenario {
   /** Saves the canvas at the revision it last read or wrote; a newer copy rejects as a conflict. */
   save: (model: CanvasModel) => Promise<void>;
   /** The topology saved elsewhere since the canvas last read or wrote it; undefined when none. */
-  latest: () => Promise<Topology | undefined>;
+  latest: () => Promise<TopologyAt | undefined>;
   /**
    * The canvas with a newer topology merged in: what each side changed is kept, mine where both
    * changed the same field. The merge becomes the base of the next save. `pending` says whether
@@ -623,7 +646,7 @@ export interface OpenScenario {
    */
   rebase: (
     model: CanvasModel,
-    theirs: Topology,
+    theirs: TopologyAt,
   ) => { model: CanvasModel; pending: boolean; changed: boolean };
   /**
    * Follows the scenario's saves: `changed` hears each revision this tab did not make, with the
@@ -658,23 +681,24 @@ function adopted(t: Topology, current: CanvasModel, icon: IconFinder): CanvasMod
 }
 
 /**
- * Opens a scenario's canvas: its topology and the node library. The result keeps what it needs to
- * save: the topology last read or written, its revision, and each node's backend body.
+ * Opens a scenario: its canvas and the node library. The result keeps what it needs to save: the
+ * topology last read or written, its revision, and each node's backend body.
  */
-export async function openScenario(scenario: string): Promise<OpenScenario> {
+export async function openScenario(id: string): Promise<OpenScenario> {
   return call(async () => {
-    const [catalog, { types }, topology, protocolTypes] = await Promise.all([
+    const [catalog, { types }, read, run, protocolTypes] = await Promise.all([
       loadIconCatalog(),
       managementClient.listNodeTypes({}),
-      managementClient.getTopology({ scenarioId: scenario }),
+      readScenario(id),
+      runApi.state(id),
       // Without the library the dialog still shows the protocols a node has, by id.
       managementClient.listProtocolTypes({}).catch(() => ({ types: [] })),
     ]);
     const icon: IconFinder = (name) => catalog.findIcon(name) ?? DEFAULT_ICON;
     const library = libraryFromWire(types, icon);
     const revisions = new SourceRevisions();
-    let base = topology;
-    let revision = topology.revision;
+    let base = read.topology;
+    let revision = read.revision;
     const save = (model: CanvasModel) =>
       call(async () => {
         const sent = modelToWire(model, base);
@@ -682,21 +706,21 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
         revision = await revisions.write(
           revision,
           async (expectedRevision) =>
-            (await managementClient.putTopology({ scenarioId: scenario, topology: sent, expectedRevision }))
+            (await managementClient.putTopology({ scenarioId: id, topology: sent, expectedRevision }))
               .revision,
         );
         base = sent;
       });
     const latest = () =>
       call(async () => {
-        const theirs = await managementClient.getTopology({ scenarioId: scenario });
+        const theirs = await readScenario(id);
         return theirs.revision === (await revisions.settled(revision)) ? undefined : theirs;
       });
-    const rebase = (model: CanvasModel, theirs: Topology) => {
+    const rebase = (model: CanvasModel, { topology: theirs, revision: at }: TopologyAt) => {
       const merged = mergeTopology(base, modelToWire(model, base), theirs);
-      const changed = !same({ ...base, revision: theirs.revision }, theirs);
+      const changed = !same(base, theirs);
       base = theirs;
-      revision = theirs.revision;
+      revision = at;
       return {
         model: adopted(merged, model, icon),
         pending: !same(merged, theirs),
@@ -707,10 +731,7 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
       const stop = new AbortController();
       void (async () => {
         try {
-          for await (const e of managementClient.watchScenario(
-            { scenarioId: scenario },
-            { signal: stop.signal },
-          ))
+          for await (const e of managementClient.watchScenario({ scenarioId: id }, { signal: stop.signal }))
             // The event of this tab's own save can arrive before the save's answer: wait for it.
             if (e.revision !== (await revisions.settled(revision))) changed(e.revision, e.parts);
         } catch {
@@ -722,6 +743,8 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
       };
     };
     return {
+      scenario: read.scenario,
+      run,
       session: crypto.randomUUID(),
       revisions,
       revision: () => revisions.settled(revision),
@@ -732,7 +755,7 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
           return libraryFromWire([{ ...type, category: 'custom' }], icon)[0];
         }),
       protocols: protocolTypes.types,
-      model: withSignals(modelFromWire(topology, icon), await declaredSignals(scenario)),
+      model: withSignals(modelFromWire(read.topology, icon), await declaredSignals(id)),
       save,
       latest,
       rebase,
@@ -741,14 +764,12 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
   });
 }
 
-/** What the editor opens with: the scenario as the list shows it, and its canvas. */
-export type EditorLoad = OpenScenario & { scenario: ScenarioSummary };
-
 /** The calls of the scenario editor page. */
 export const editorApi = {
-  /** Opens a scenario; undefined when no scenario has that id. */
-  load: async (id: string): Promise<EditorLoad | undefined> => {
-    const scenario = (await scenariosApi.load()).find((s) => s.id === id);
-    return scenario && { scenario, ...(await openScenario(id)) };
-  },
+  /** Opens a scenario; undefined when no scenario has that id, or none can. */
+  load: (id: string): Promise<OpenScenario | undefined> =>
+    openScenario(id).catch((e: unknown) => {
+      if (e instanceof ApiError && (e.failure === 'not-found' || e.failure === 'invalid')) return undefined;
+      throw e;
+    }),
 };

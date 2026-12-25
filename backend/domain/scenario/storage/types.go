@@ -21,7 +21,7 @@ func typePath(dir, id string) string {
 
 // typeIDs lists the types the source under root/src holds a descriptor of.
 // A file that is no .yaml is not Heracles's and is left alone; one that is but
-// cannot be a descriptor is refused.
+// cannot be a descriptor is ErrInvalidSource.
 func typeIDs(root string) ([]string, error) {
 	entries, err := os.ReadDir(filepath.Join(root, typesRel))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -34,14 +34,15 @@ func typeIDs(root string) ([]string, error) {
 			continue
 		}
 		if !e.Type().IsRegular() || !scenario.ValidID(id) {
-			return nil, fmt.Errorf("%s/%s is not a node type descriptor", typesRel, e.Name())
+			return nil, fmt.Errorf("%w: %s/%s is not a node type descriptor", ErrInvalidSource, typesRel, e.Name())
 		}
 		ids = append(ids, id)
 	}
 	return ids, nil
 }
 
-// readTypes reads the node type descriptors of the source under root/src.
+// readTypes reads the node type descriptors of the source under root/src; one
+// that does not decode is ErrInvalidSource.
 func readTypes(root string) (scenario.Types, error) {
 	ids, err := typeIDs(root)
 	if err != nil {
@@ -53,14 +54,18 @@ func readTypes(root string) (scenario.Types, error) {
 			return nil, err
 		}
 	}
-	return scenario.DecodeTypes(files)
+	types, err := scenario.DecodeTypes(files)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidSource, err)
+	}
+	return types, nil
 }
 
 // writeTypes writes type descriptors in the scenario rooted at dir.
 func writeTypes(dir string, types map[string][]byte) error {
 	for id, data := range types {
 		if !scenario.ValidID(id) {
-			return fmt.Errorf("invalid node type id %q", id)
+			return fmt.Errorf("%w: invalid node type id %q", scenario.ErrInvalidContent, id)
 		}
 		if err := writeSourceFile(dir, typePath(dir, id), data); err != nil {
 			return err

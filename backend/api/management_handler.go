@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io/fs"
 	"log/slog"
 
 	"heracles/backend/orchestration/management"
@@ -49,11 +48,11 @@ func (h *ManagementHandler) Export(ctx context.Context, req *connect.Request[her
 	}
 	rc, err := h.mgmt.Export(ctx, id, req.Msg.GetIncludeSecrets())
 	if err != nil {
-		return mapManagementReadError(err)
+		return mapManagementError(err)
 	}
 	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte, _ bool) error {
 		return stream.Send(&heraclesv1.ExportResponse{Chunk: chunk})
-	}), mapManagementReadError)
+	}), mapManagementError)
 }
 
 // BeginUpload opens an upload session for a scenario archive to import or a
@@ -77,7 +76,7 @@ func (h *ManagementHandler) BeginUpload(ctx context.Context, req *connect.Reques
 	}
 	id, chunkBytes, err := h.mgmt.BeginUpload(ctx, kind, target)
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("upload begun", "upload_id", id, "target", target)
 	return connect.NewResponse(&heraclesv1.BeginUploadResponse{UploadId: id, ChunkBytes: int64(chunkBytes)}), nil
@@ -87,7 +86,7 @@ func (h *ManagementHandler) BeginUpload(ctx context.Context, req *connect.Reques
 func (h *ManagementHandler) AppendUpload(ctx context.Context, req *connect.Request[heraclesv1.AppendUploadRequest]) (*connect.Response[heraclesv1.AppendUploadResponse], error) {
 	received, err := h.mgmt.AppendUpload(ctx, req.Msg.GetUploadId(), req.Msg.GetOffset(), req.Msg.GetChunk())
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	return connect.NewResponse(&heraclesv1.AppendUploadResponse{ReceivedBytes: received}), nil
 }
@@ -95,7 +94,7 @@ func (h *ManagementHandler) AppendUpload(ctx context.Context, req *connect.Reque
 // CommitUpload hands a session's whole payload to its target.
 func (h *ManagementHandler) CommitUpload(ctx context.Context, req *connect.Request[heraclesv1.CommitUploadRequest]) (*connect.Response[heraclesv1.CommitUploadResponse], error) {
 	if err := h.mgmt.CommitUpload(ctx, req.Msg.GetUploadId()); err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("upload committed", "upload_id", req.Msg.GetUploadId())
 	return connect.NewResponse(&heraclesv1.CommitUploadResponse{}), nil
@@ -104,7 +103,7 @@ func (h *ManagementHandler) CommitUpload(ctx context.Context, req *connect.Reque
 // AbortUpload drops a session and deletes the bytes it staged.
 func (h *ManagementHandler) AbortUpload(ctx context.Context, req *connect.Request[heraclesv1.AbortUploadRequest]) (*connect.Response[heraclesv1.AbortUploadResponse], error) {
 	if err := h.mgmt.AbortUpload(ctx, req.Msg.GetUploadId()); err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("upload aborted", "upload_id", req.Msg.GetUploadId())
 	return connect.NewResponse(&heraclesv1.AbortUploadResponse{}), nil
@@ -118,7 +117,7 @@ func (h *ManagementHandler) CreateScenario(ctx context.Context, req *connect.Req
 	}
 	rev, err := h.mgmt.CreateScenario(ctx, id, req.Msg.GetName(), req.Msg.GetDescription(), req.Msg.GetIcon(), req.Msg.GetTemplate())
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario created", "scenario_id", id, "template", req.Msg.GetTemplate(), "revision", rev)
 	return connect.NewResponse(&heraclesv1.CreateScenarioResponse{Revision: rev}), nil
@@ -137,26 +136,23 @@ func (h *ManagementHandler) DuplicateScenario(ctx context.Context, req *connect.
 	}
 	rev, err := h.mgmt.DuplicateScenario(ctx, source, req.Msg.GetExpectedRevision(), id, req.Msg.GetName())
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario duplicated", "scenario_id", id, "source", source, "revision", rev)
 	return connect.NewResponse(&heraclesv1.DuplicateScenarioResponse{Revision: rev}), nil
 }
 
-// GetTopology reads a scenario's topology, its secrets included, and its
-// revision.
-func (h *ManagementHandler) GetTopology(ctx context.Context, req *connect.Request[heraclesv1.GetTopologyRequest]) (*connect.Response[heraclesv1.Topology], error) {
+// GetScenario reads a scenario, its secrets included, and its revision.
+func (h *ManagementHandler) GetScenario(ctx context.Context, req *connect.Request[heraclesv1.GetScenarioRequest]) (*connect.Response[heraclesv1.GetScenarioResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
 	}
-	topo, rev, err := h.mgmt.GetTopology(ctx, id)
+	sc, rev, err := h.mgmt.GetScenario(ctx, id)
 	if err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
-	topology := toProtoTopology(topo)
-	topology.Revision = rev
-	return connect.NewResponse(topology), nil
+	return connect.NewResponse(&heraclesv1.GetScenarioResponse{Scenario: toProtoScenario(sc), Revision: rev}), nil
 }
 
 // PutTopology validates and replaces a scenario's topology, provided the
@@ -172,7 +168,7 @@ func (h *ManagementHandler) PutTopology(ctx context.Context, req *connect.Reques
 	}
 	rev, err := h.mgmt.PutTopology(ctx, id, req.Msg.GetExpectedRevision(), topo)
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("topology saved", "scenario_id", id, "revision", rev)
 	return connect.NewResponse(&heraclesv1.PutTopologyResponse{Revision: rev}), nil
@@ -187,7 +183,7 @@ func (h *ManagementHandler) Delete(ctx context.Context, req *connect.Request[her
 		return nil, err
 	}
 	if err := h.mgmt.Delete(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetRemovalToken(), req.Msg.GetEditingSession()); err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario deleted", "scenario_id", id)
 	return connect.NewResponse(&heraclesv1.DeleteResponse{}), nil
@@ -197,7 +193,7 @@ func (h *ManagementHandler) Delete(ctx context.Context, req *connect.Request[her
 func (h *ManagementHandler) ListTrash(ctx context.Context, _ *connect.Request[heraclesv1.ListTrashRequest]) (*connect.Response[heraclesv1.ListTrashResponse], error) {
 	list, err := h.mgmt.ListTrash(ctx)
 	if err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
 	out := &heraclesv1.ListTrashResponse{}
 	for _, t := range list {
@@ -214,7 +210,7 @@ func (h *ManagementHandler) RestoreFromTrash(ctx context.Context, req *connect.R
 	}
 	revision, err := h.mgmt.RestoreFromTrash(ctx, req.Msg.GetName(), id)
 	if err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario restored", "scenario_id", id, "name", req.Msg.GetName())
 	return connect.NewResponse(&heraclesv1.RestoreFromTrashResponse{Revision: revision}), nil
@@ -223,7 +219,7 @@ func (h *ManagementHandler) RestoreFromTrash(ctx context.Context, req *connect.R
 // PurgeFromTrash removes a deleted scenario for good.
 func (h *ManagementHandler) PurgeFromTrash(ctx context.Context, req *connect.Request[heraclesv1.PurgeFromTrashRequest]) (*connect.Response[heraclesv1.PurgeFromTrashResponse], error) {
 	if err := h.mgmt.PurgeFromTrash(ctx, req.Msg.GetName()); err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario purged", "name", req.Msg.GetName())
 	return connect.NewResponse(&heraclesv1.PurgeFromTrashResponse{}), nil
@@ -238,7 +234,7 @@ func (h *ManagementHandler) UpdateMetadata(ctx context.Context, req *connect.Req
 	}
 	rev, err := h.mgmt.UpdateMetadata(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetDescription(), req.Msg.GetIcon())
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario metadata updated", "scenario_id", id, "revision", rev)
 	return connect.NewResponse(&heraclesv1.UpdateMetadataResponse{Revision: rev}), nil
@@ -248,7 +244,7 @@ func (h *ManagementHandler) UpdateMetadata(ctx context.Context, req *connect.Req
 func (h *ManagementHandler) ListNodeTypes(ctx context.Context, _ *connect.Request[heraclesv1.ListNodeTypesRequest]) (*connect.Response[heraclesv1.ListNodeTypesResponse], error) {
 	types, err := h.mgmt.ListNodeTypes(ctx)
 	if err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
 	out := &heraclesv1.ListNodeTypesResponse{Types: make([]*heraclesv1.NodeType, len(types))}
 	for i, t := range types {
@@ -284,7 +280,7 @@ func (h *ManagementHandler) watchScenario(ctx context.Context, id string, stream
 	case ctx.Err() != nil:
 		return ctx.Err()
 	}
-	return mapManagementReadError(err)
+	return mapManagementError(err)
 }
 
 // sourcePartsToProto lists the source areas in wire enum order.
@@ -320,7 +316,7 @@ func (h *ManagementHandler) CreateNodeType(ctx context.Context, req *connect.Req
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	if err := h.mgmt.CreateNodeType(ctx, id, node); err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("node type created", "id", id)
 	return connect.NewResponse(&heraclesv1.CreateNodeTypeResponse{}), nil
@@ -339,7 +335,7 @@ func (h *ManagementHandler) UpdateNodeType(ctx context.Context, req *connect.Req
 	}
 	rev, err := h.mgmt.UpdateNodeType(ctx, id, expected, node)
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("node type updated", "id", id, "revision", rev)
 	return connect.NewResponse(&heraclesv1.UpdateNodeTypeResponse{Revision: rev}), nil
@@ -358,7 +354,7 @@ func (h *ManagementHandler) RenderNodeType(ctx context.Context, req *connect.Req
 	}
 	yaml, err := h.mgmt.RenderNodeType(ctx, id, node)
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	return connect.NewResponse(&heraclesv1.RenderNodeTypeResponse{Yaml: yaml}), nil
 }
@@ -371,7 +367,7 @@ func (h *ManagementHandler) DeleteNodeType(ctx context.Context, req *connect.Req
 		return nil, err
 	}
 	if err := h.mgmt.DeleteNodeType(ctx, id, expected); err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("node type deleted", "id", id)
 	return connect.NewResponse(&heraclesv1.DeleteNodeTypeResponse{}), nil
@@ -381,7 +377,7 @@ func (h *ManagementHandler) DeleteNodeType(ctx context.Context, req *connect.Req
 func (h *ManagementHandler) ListProtocolTypes(ctx context.Context, _ *connect.Request[heraclesv1.ListProtocolTypesRequest]) (*connect.Response[heraclesv1.ListProtocolTypesResponse], error) {
 	types, err := h.mgmt.ListProtocolTypes(ctx)
 	if err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
 	return connect.NewResponse(&heraclesv1.ListProtocolTypesResponse{Types: mapSlice(types, toProtoProtocolType)}), nil
 }
@@ -394,7 +390,7 @@ func (h *ManagementHandler) GetScenarioFile(ctx context.Context, req *connect.Re
 	}
 	content, rev, err := h.mgmt.GetScenarioFile(ctx, id, req.Msg.GetPath())
 	if err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
 	return connect.NewResponse(&heraclesv1.GetScenarioFileResponse{Content: content, Revision: rev}), nil
 }
@@ -407,7 +403,7 @@ func (h *ManagementHandler) PutScenarioFile(ctx context.Context, req *connect.Re
 	}
 	rev, err := h.mgmt.PutScenarioFile(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetPath(), req.Msg.GetContent())
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario file saved", "scenario_id", id, "path", req.Msg.GetPath(), "revision", rev)
 	return connect.NewResponse(&heraclesv1.PutScenarioFileResponse{Revision: rev}), nil
@@ -424,7 +420,7 @@ func (h *ManagementHandler) DownloadScenarioFile(ctx context.Context, req *conne
 	}
 	rc, rev, err := h.mgmt.DownloadScenarioFile(ctx, id, req.Msg.GetPath())
 	if err != nil {
-		return mapManagementReadError(err)
+		return mapManagementError(err)
 	}
 	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte, first bool) error {
 		msg := &heraclesv1.DownloadScenarioFileResponse{Chunk: chunk}
@@ -432,7 +428,7 @@ func (h *ManagementHandler) DownloadScenarioFile(ctx context.Context, req *conne
 			msg.Revision = rev
 		}
 		return stream.Send(msg)
-	}), mapManagementReadError)
+	}), mapManagementError)
 }
 
 // nodeTypeAndRevision reads the id and expected revision a node-type edit
@@ -457,7 +453,7 @@ func (h *ManagementHandler) ListScenarioFiles(ctx context.Context, req *connect.
 	}
 	entries, rev, err := h.mgmt.ListScenarioFiles(ctx, id)
 	if err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
 	out := &heraclesv1.ListScenarioFilesResponse{Entries: make([]*heraclesv1.ScenarioFileEntry, len(entries)), Revision: rev}
 	for i, e := range entries {
@@ -486,7 +482,7 @@ func (h *ManagementHandler) ListNodeSignals(ctx context.Context, req *connect.Re
 	if req.Msg.GetNode() == "" {
 		nodes, err := h.mgmt.ListAllSignals(ctx, id)
 		if err != nil {
-			return nil, mapManagementReadError(err)
+			return nil, mapManagementError(err)
 		}
 		for _, n := range nodes {
 			ns := &heraclesv1.NodeSignals{Node: n.Node, Signals: toProtoNodeSignals(n.Signals)}
@@ -498,13 +494,8 @@ func (h *ManagementHandler) ListNodeSignals(ctx context.Context, req *connect.Re
 		return connect.NewResponse(out), nil
 	}
 	signals, err := h.mgmt.ListNodeSignals(ctx, id, req.Msg.GetNode())
-	switch {
-	case errors.Is(err, management.ErrNodeSignals):
-		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
-	case errors.Is(err, management.ErrNodeNotInScenario):
-		return nil, connect.NewError(connect.CodeNotFound, err)
-	case err != nil:
-		return nil, mapManagementReadError(err)
+	if err != nil {
+		return nil, mapManagementError(err)
 	}
 	out.Signals = toProtoNodeSignals(signals)
 	return connect.NewResponse(out), nil
@@ -534,7 +525,7 @@ func (h *ManagementHandler) UploadScenarioFile(ctx context.Context, req *connect
 	}
 	rev, err := h.mgmt.UploadScenarioFile(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetPath(), bytes.NewReader(req.Msg.GetContent()))
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario file uploaded", "scenario_id", id, "path", req.Msg.GetPath(), "revision", rev)
 	return connect.NewResponse(&heraclesv1.UploadScenarioFileResponse{Revision: rev}), nil
@@ -549,7 +540,7 @@ func (h *ManagementHandler) DeleteScenarioFile(ctx context.Context, req *connect
 	}
 	rev, err := h.mgmt.DeleteScenarioFile(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetPath())
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario file deleted", "scenario_id", id, "path", req.Msg.GetPath())
 	return connect.NewResponse(&heraclesv1.DeleteScenarioFileResponse{Revision: rev}), nil
@@ -564,7 +555,7 @@ func (h *ManagementHandler) MakeScenarioDirectory(ctx context.Context, req *conn
 	}
 	rev, err := h.mgmt.MakeScenarioDirectory(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetPath())
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario directory created", "scenario_id", id, "path", req.Msg.GetPath(), "revision", rev)
 	return connect.NewResponse(&heraclesv1.MakeScenarioDirectoryResponse{Revision: rev}), nil
@@ -579,7 +570,7 @@ func (h *ManagementHandler) RenameScenarioFile(ctx context.Context, req *connect
 	}
 	rev, err := h.mgmt.RenameScenarioFile(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetOldPath(), req.Msg.GetNewPath())
 	if err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario file renamed", "scenario_id", id, "from", req.Msg.GetOldPath(), "to", req.Msg.GetNewPath(), "revision", rev)
 	return connect.NewResponse(&heraclesv1.RenameScenarioFileResponse{Revision: rev}), nil
@@ -653,7 +644,7 @@ func (h *ManagementHandler) InspectVMImage(ctx context.Context, req *connect.Req
 	name := req.Msg.GetName()
 	verdict, err := h.mgmt.InspectVMImage(ctx, name, req.Msg.GetHeader())
 	if err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
 	image := vmImageToProto(management.VMImage{Name: name, Info: verdict.Info})
 	// No file is stored yet, so there is no modification time to send
@@ -671,7 +662,7 @@ func (h *ManagementHandler) InspectVMImage(ctx context.Context, req *connect.Req
 func (h *ManagementHandler) ListVMImages(ctx context.Context, _ *connect.Request[heraclesv1.ListVMImagesRequest]) (*connect.Response[heraclesv1.ListVMImagesResponse], error) {
 	listing, err := h.mgmt.ListVMImages(ctx)
 	if err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
 	out := &heraclesv1.ListVMImagesResponse{
 		Images:         mapSlice(listing.Images, vmImageToProto),
@@ -691,68 +682,41 @@ func (h *ManagementHandler) DeleteVMImage(ctx context.Context, req *connect.Requ
 		return nil, err
 	}
 	if err := h.mgmt.DeleteVMImage(ctx, name); err != nil {
-		return nil, mapManagementError(err, connect.CodeInvalidArgument)
+		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("vm image deleted", "name", name)
 	return connect.NewResponse(&heraclesv1.DeleteVMImageResponse{}), nil
 }
 
-// mapManagementError maps a Management error to its Connect error by
-// sentinel, so the mapping survives rewording: a source or version-control
-// refusal and an unreachable dependency (an OpenPLC project compiles in a
-// container) with their details, an existing item AlreadyExists, a missing one
-// NotFound, and def (Internal for a read, InvalidArgument for a write of
-// client content) for an error no sentinel names.
-func mapManagementError(err error, def connect.Code) *connect.Error {
-	if conflict := sourceConflictError(err); conflict != nil {
-		return conflict
-	}
-	if vcsErr := versionControlError(err); vcsErr != nil {
-		return vcsErr
-	}
-	if unavailable := dependencyError(err); unavailable != nil {
-		return unavailable
-	}
-	if cerr := contextError(err); cerr != nil {
-		return cerr
-	}
-	switch {
-	case errors.Is(err, management.ErrScenarioExists),
-		errors.Is(err, management.ErrNodeTypeExists),
-		errors.Is(err, management.ErrVMImageExists),
-		errors.Is(err, management.ErrScenarioFileExists):
-		return connect.NewError(connect.CodeAlreadyExists, err)
-	case errors.Is(err, management.ErrNodeTypeStale):
-		return connect.NewError(connect.CodeAborted, err)
-	case errors.Is(err, management.ErrInvalidScenarioID),
-		errors.Is(err, management.ErrScenarioFileUnsafe),
-		errors.Is(err, management.ErrVMImageHeaderTooLong):
-		return connect.NewError(connect.CodeInvalidArgument, err)
-	case errors.Is(err, sources.ErrTooManyWatchers):
-		return connect.NewError(connect.CodeResourceExhausted, err)
-	case errors.Is(err, management.ErrScenarioRunning),
-		errors.Is(err, management.ErrScenarioFileNotEmpty),
-		errors.Is(err, management.ErrScenarioFileNotText),
-		errors.Is(err, management.ErrUploadOffset):
-		return connect.NewError(connect.CodeFailedPrecondition, err)
-	case errors.Is(err, management.ErrNodeTypeNotFound),
-		errors.Is(err, management.ErrVMImageNotFound),
-		errors.Is(err, management.ErrScenarioFileNotFound),
-		errors.Is(err, management.ErrUploadNotFound),
-		errors.Is(err, management.ErrTemplateNotFound),
-		errors.Is(err, management.ErrChapterNotFound),
-		errors.Is(err, management.ErrNotInTrash),
-		errors.Is(err, fs.ErrNotExist):
-		return connect.NewError(connect.CodeNotFound, err)
-	default:
-		return connect.NewError(def, err)
-	}
+// managementErrors maps the Management sentinels to their Connect code.
+var managementErrors = refusals[struct{}]{
+	{err: management.ErrNodeTypeExists, code: connect.CodeAlreadyExists},
+	{err: management.ErrVMImageExists, code: connect.CodeAlreadyExists},
+	{err: management.ErrScenarioFileExists, code: connect.CodeAlreadyExists},
+	{err: management.ErrNodeTypeStale, code: connect.CodeAborted},
+	{err: management.ErrInvalidContent, code: connect.CodeInvalidArgument},
+	{err: management.ErrInvalidScenarioID, code: connect.CodeInvalidArgument},
+	{err: management.ErrScenarioFileUnsafe, code: connect.CodeInvalidArgument},
+	{err: management.ErrTooManyUploads, code: connect.CodeResourceExhausted},
+	{err: sources.ErrTooManyWatchers, code: connect.CodeResourceExhausted},
+	{err: management.ErrScenarioRunning, code: connect.CodeFailedPrecondition},
+	{err: management.ErrScenarioFileNotEmpty, code: connect.CodeFailedPrecondition},
+	{err: management.ErrScenarioFileNotText, code: connect.CodeFailedPrecondition},
+	{err: management.ErrUploadOffset, code: connect.CodeFailedPrecondition},
+	{err: management.ErrNodeSignals, code: connect.CodeFailedPrecondition},
+	{err: management.ErrNodeTypeNotFound, code: connect.CodeNotFound},
+	{err: management.ErrVMImageNotFound, code: connect.CodeNotFound},
+	{err: management.ErrScenarioFileNotFound, code: connect.CodeNotFound},
+	{err: management.ErrUploadNotFound, code: connect.CodeNotFound},
+	{err: management.ErrTemplateNotFound, code: connect.CodeNotFound},
+	{err: management.ErrChapterNotFound, code: connect.CodeNotFound},
+	{err: management.ErrNotInTrash, code: connect.CodeNotFound},
+	{err: management.ErrNodeNotInScenario, code: connect.CodeNotFound},
 }
 
-// mapManagementReadError maps the error of a Management read, Internal for
-// an error no sentinel names.
-func mapManagementReadError(err error) *connect.Error {
-	return mapManagementError(err, connect.CodeInternal)
+// mapManagementError maps a Management error to its Connect error.
+func mapManagementError(err error) *connect.Error {
+	return serviceError(err, managementErrors)
 }
 
 // sourceConflictErrors maps each source-coordination sentinel to its Connect
@@ -765,9 +729,7 @@ var sourceConflictErrors = refusals[heraclesv1.SourceConflictReason]{
 }
 
 // sourceConflictError returns the Connect error for a source-coordination
-// refusal, carrying a SourceConflict detail, or nil for any other error. It is
-// shared with ControlHandler, whose CheckScenario, Build and Deploy read
-// sources through the same coordinator.
+// refusal, carrying a SourceConflict detail, or nil for any other error.
 func sourceConflictError(err error) *connect.Error {
 	code, reason, ok := sourceConflictErrors.find(err)
 	if !ok {

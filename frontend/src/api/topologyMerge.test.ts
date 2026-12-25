@@ -12,7 +12,6 @@ import { mergeTopology } from './topologyMerge';
 import { same } from './same';
 
 const BASE = create(TopologySchema, {
-  revision: 'r1',
   nodes: [
     { name: 'plc-1', runtime: Runtime.OPENPLC, env: ['A=1'], interfaces: [{ name: 'eth0' }] },
     { name: 'hmi-1', runtime: Runtime.IMAGE, interfaces: [{ name: 'eth0' }] },
@@ -29,10 +28,9 @@ const BASE = create(TopologySchema, {
   ],
 });
 
-/** A copy of the base changed by `edit`, at `revision`. */
-function edited(revision: string, edit: (t: Topology) => void): Topology {
+/** A copy of the base changed by `edit`. */
+function edited(edit: (t: Topology) => void): Topology {
   const t = clone(TopologySchema, BASE);
-  t.revision = revision;
   edit(t);
   return t;
 }
@@ -44,24 +42,23 @@ function node(t: Topology, name: string) {
 
 describe('mergeTopology', () => {
   it('keeps changes made to different nodes on each side', () => {
-    const mine = edited('r1', (t) => {
+    const mine = edited((t) => {
       (t.layout['plc-1'] ?? { x: 0 }).x = 40;
     });
-    const theirs = edited('r2', (t) => {
+    const theirs = edited((t) => {
       (t.layout['hmi-1'] ?? { y: 0 }).y = 90;
     });
     const merged = mergeTopology(BASE, mine, theirs);
     expect(merged.layout['plc-1']?.x).toBe(40);
     expect(merged.layout['hmi-1']?.y).toBe(90);
-    expect(merged.revision).toBe('r2');
   });
 
   it('keeps changes to different fields of the same node, and takes mine on the same field', () => {
-    const mine = edited('r1', (t) => {
+    const mine = edited((t) => {
       const n = node(t, 'plc-1');
       if (n) n.env = ['A=2'];
     });
-    const theirs = edited('r2', (t) => {
+    const theirs = edited((t) => {
       const n = node(t, 'plc-1');
       if (n) {
         n.cmd = ['run'];
@@ -74,11 +71,11 @@ describe('mergeTopology', () => {
   });
 
   it('keeps a node one side changed while the other deleted it', () => {
-    const mine = edited('r1', (t) => {
+    const mine = edited((t) => {
       t.nodes = t.nodes.filter((n) => n.name !== 'hmi-1');
       t.links = [];
     });
-    const theirs = edited('r2', (t) => {
+    const theirs = edited((t) => {
       const n = node(t, 'hmi-1');
       if (n) n.env = ['KIOSK=1'];
     });
@@ -89,14 +86,14 @@ describe('mergeTopology', () => {
   });
 
   it('deletes what one side deleted and the other left alone, with the links to it', () => {
-    const mine = edited('r1', (t) => {
+    const mine = edited((t) => {
       t.nodes = t.nodes.filter((n) => n.name !== 'hmi-1');
       delete t.layout['hmi-1'];
     });
     const merged = mergeTopology(
       BASE,
       mine,
-      edited('r2', () => undefined),
+      edited(() => undefined),
     );
     expect(merged.nodes.map((n) => n.name)).toEqual(['plc-1']);
     expect(merged.links).toEqual([]);
@@ -105,10 +102,10 @@ describe('mergeTopology', () => {
 
   it('follows a rename on one side into the other side edits and references', () => {
     // Nodes saved with ids: a rename keeps the id.
-    const withIds = edited('r1', (t) => {
+    const withIds = edited((t) => {
       t.nodes.forEach((n) => Object.assign(n, { id: n.name }));
     });
-    const mine = edited('r1', (t) => {
+    const mine = edited((t) => {
       t.nodes.forEach((n) => Object.assign(n, { id: n.name }));
       const n = node(t, 'plc-1');
       if (n) n.name = 'plc-main';
@@ -118,7 +115,7 @@ describe('mergeTopology', () => {
       const f = t.annotations[0]?.shape;
       if (f?.case === 'arrow' && f.value.startAnchor) f.value.startAnchor.node = 'plc-main';
     });
-    const theirs = edited('r2', (t) => {
+    const theirs = edited((t) => {
       t.nodes.forEach((n) => Object.assign(n, { id: n.name }));
       const n = node(t, 'plc-1');
       if (n) n.env = ['A=9'];
@@ -134,7 +131,7 @@ describe('mergeTopology', () => {
   });
 
   it('leaves the versions it merges as they were', () => {
-    const base = edited('r1', (t) => {
+    const base = edited((t) => {
       for (const n of t.nodes) n.id = `id-${n.name}`;
     });
     const mine = clone(TopologySchema, base);
@@ -147,10 +144,10 @@ describe('mergeTopology', () => {
   });
 
   it('keeps what each side added', () => {
-    const mine = edited('r1', (t) => {
+    const mine = edited((t) => {
       t.nodes.push(create(NodeSchema, { name: 'ids-1' }));
     });
-    const theirs = edited('r2', (t) => {
+    const theirs = edited((t) => {
       t.signals.push({ $typeName: 'heracles.v1.Signal', id: 'LIT101' });
     });
     const merged = mergeTopology(BASE, mine, theirs);
@@ -159,14 +156,14 @@ describe('mergeTopology', () => {
   });
 
   it('gives back theirs when mine did not change anything', () => {
-    const theirs = edited('r2', (t) => {
+    const theirs = edited((t) => {
       (t.layout['hmi-1'] ?? { x: 0 }).x = 1;
     });
     expect(same(mergeTopology(BASE, clone(TopologySchema, BASE), theirs), theirs)).toBe(true);
   });
 
   it('merges concurrent pin placement edits on different interfaces of the same node', () => {
-    const base = edited('r1', (t) => {
+    const base = edited((t) => {
       t.layout['plc-1'] = create(NodeLayoutSchema, {
         x: 0,
         y: 0,
@@ -180,7 +177,6 @@ describe('mergeTopology', () => {
     const mineEth0 = mine.layout['plc-1']?.interfaces[0];
     if (mineEth0) mineEth0.placement = 'left';
     const theirs = clone(TopologySchema, base);
-    theirs.revision = 'r2';
     const theirsEth1 = theirs.layout['plc-1']?.interfaces[1];
     if (theirsEth1) theirsEth1.placement = 'right';
 

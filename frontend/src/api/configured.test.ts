@@ -40,7 +40,7 @@ function node(own: Partial<Node> = {}, configured: string[] = []): Node {
     configured,
   });
 }
-const topology = (n: Node) => create(TopologySchema, { revision: 'r1', types: [LINUX], nodes: [n] });
+const topology = (n: Node) => create(TopologySchema, { types: [LINUX], nodes: [n] });
 
 describe('configuredFields', () => {
   it('names what the node set and what changed, an emptied field included', () => {

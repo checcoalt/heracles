@@ -1493,8 +1493,8 @@ func TestPutConfigScenariosDirDoesNotReachLibrary(t *testing.T) {
 
 	// The scenario written under the boot root must still resolve: Library
 	// has not moved to newRoot.
-	if _, _, err := lib.GetTopology(context.Background(), "demo"); err != nil {
-		t.Fatalf("GetTopology(demo) after PutConfig(paths.scenarios_dir): %v -- Library should still see the boot scenarios_dir", err)
+	if _, _, err := lib.GetScenario(context.Background(), "demo"); err != nil {
+		t.Fatalf("GetScenario(demo) after PutConfig(paths.scenarios_dir): %v -- Library should still see the boot scenarios_dir", err)
 	}
 	if got := o.cfg.Paths.ScenariosDir; got != root {
 		t.Fatalf("cfg.Paths.ScenariosDir after PutConfig = %q, want unchanged %q", got, root)

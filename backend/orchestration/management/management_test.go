@@ -128,9 +128,9 @@ func (g *recordingGuard) GuardRemoval(_ context.Context, id, token, requester st
 func revisionOf(t *testing.T, o *Library) string {
 	const id = "demo"
 	t.Helper()
-	_, rev, err := o.GetTopology(context.Background(), id)
+	_, rev, err := o.GetScenario(context.Background(), id)
 	if err != nil {
-		t.Fatalf("GetTopology(%q): %v", id, err)
+		t.Fatalf("GetScenario(%q): %v", id, err)
 	}
 	return rev
 }
@@ -220,7 +220,7 @@ func TestImportRejectsExisting(t *testing.T) {
 	}
 }
 
-// TestGetPutTopologyRoundTrip checks a GetTopology after a PutTopology reads
+// TestGetPutTopologyRoundTrip checks a GetScenario after a PutTopology reads
 // back every part of the topology at the revision the write returned.
 func TestGetPutTopologyRoundTrip(t *testing.T) {
 	scenarios := t.TempDir()
@@ -236,29 +236,28 @@ func TestGetPutTopologyRoundTrip(t *testing.T) {
 		t.Fatalf("PutTopology: %v", err)
 	}
 
-	topology, gotRev, err := o.GetTopology(context.Background(), "demo")
-
-	gotSignals, gotNodes, gotLinks, gotLayout, gotAnnotations := topology.Signals, topology.Nodes, topology.Links, topology.Layout, topology.Annotations
+	topology, gotRev, err := o.GetScenario(context.Background(), "demo")
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
+	gotSignals, gotNodes, gotLinks, gotLayout, gotAnnotations := topology.Signals, topology.Nodes, topology.Links, topology.Layout, topology.Annotations
 	if gotRev != written {
-		t.Fatalf("GetTopology revision = %q, want PutTopology's %q", gotRev, written)
+		t.Fatalf("GetScenario revision = %q, want PutTopology's %q", gotRev, written)
 	}
 	if len(gotSignals) != 1 || gotSignals[0].ID != "level" {
-		t.Fatalf("GetTopology signals = %+v", gotSignals)
+		t.Fatalf("GetScenario signals = %+v", gotSignals)
 	}
 	if len(gotNodes) != 1 || gotNodes[0].Name != "n1" {
-		t.Fatalf("GetTopology nodes = %+v", gotNodes)
+		t.Fatalf("GetScenario nodes = %+v", gotNodes)
 	}
 	if len(gotLinks) != 0 {
-		t.Fatalf("GetTopology links = %+v, want none", gotLinks)
+		t.Fatalf("GetScenario links = %+v, want none", gotLinks)
 	}
 	if len(gotLayout) != 1 || gotLayout["n1"].X != 5 || gotLayout["n1"].Y != 6 {
-		t.Fatalf("GetTopology layout = %+v", gotLayout)
+		t.Fatalf("GetScenario layout = %+v", gotLayout)
 	}
 	if len(gotAnnotations) != 1 || gotAnnotations[0].ID != "note-1" || gotAnnotations[0].Text != "hello" {
-		t.Fatalf("GetTopology annotations = %+v", gotAnnotations)
+		t.Fatalf("GetScenario annotations = %+v", gotAnnotations)
 	}
 }
 

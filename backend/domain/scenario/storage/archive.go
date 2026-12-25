@@ -25,8 +25,9 @@ var ErrExists = errors.New("scenario already exists")
 
 // Import unpacks an exported archive as a new scenario id with a fresh
 // instance identity, atomically through a validated staging directory. It
-// returns ErrExists when id is taken and refuses archives over maxBytes of
-// content or maxEntries entries.
+// returns ErrExists when id is taken and refuses, as scenario.ErrInvalidContent,
+// an archive over maxBytes of content or maxEntries entries, or whose source
+// is not valid.
 func (r *Repository) Import(ctx context.Context, id string, src io.Reader, maxBytes int64, maxEntries int) error {
 	logging.Trace(ctx, nil, "import scenario archive", "scenario_id", id, "max_bytes", maxBytes, "max_entries", maxEntries)
 	if err := r.CheckImportTarget(ctx, id); err != nil {
@@ -39,11 +40,12 @@ func (r *Repository) Import(ctx context.Context, id string, src io.Reader, maxBy
 	defer st.discard()
 	tmp := st.path
 	// Extract and validate in staging, give it an identity, then publish.
-	if err := extractArchive(src, tmp, maxBytes, maxEntries); err != nil {
-		return err
+	err = extractArchive(src, tmp, maxBytes, maxEntries)
+	if err == nil {
+		_, err = loadDir(tmp, id, nil)
 	}
-	if _, err := loadDir(tmp, id); err != nil {
-		return fmt.Errorf("imported scenario %q is invalid: %w", id, err)
+	if err != nil {
+		return refused(err)
 	}
 	if _, err := writeInstance(tmp); err != nil {
 		return fmt.Errorf("import %q: %w", id, err)
@@ -55,11 +57,12 @@ func (r *Repository) Import(ctx context.Context, id string, src io.Reader, maxBy
 }
 
 // CheckImportTarget returns an error unless id is valid and free
-// (ErrExists), so a caller can refuse an import before receiving the archive.
+// (ErrInvalidID, ErrExists), so a caller can refuse an import before receiving
+// the archive.
 func (r *Repository) CheckImportTarget(ctx context.Context, id string) error {
 	logging.Trace(ctx, nil, "check import target", "scenario_id", id)
 	if !scenario.ValidID(id) {
-		return fmt.Errorf("invalid scenario id %q", id)
+		return fmt.Errorf("%w %q", ErrInvalidID, id)
 	}
 	switch _, err := os.Stat(filepath.Join(r.root, id)); {
 	case err == nil:
@@ -139,7 +142,7 @@ func tarTree(tw *tar.Writer, srcDir string, files map[string]Stamp, links map[st
 				return fmt.Errorf("export: %q: %w", hdr.Name, ErrSourceUnstable)
 			}
 			if err := symlinkInsideSrc(hdr.Name, target); err != nil {
-				return fmt.Errorf("export: %w", err)
+				return fmt.Errorf("export: %w: %w", ErrInvalidSource, err)
 			}
 			hdr.Linkname = target
 			return tw.WriteHeader(hdr)

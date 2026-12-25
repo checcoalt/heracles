@@ -72,7 +72,7 @@ func TestSetTopologyWritesNodeIDs(t *testing.T) {
 		t.Fatalf("Resolve: %v", err)
 	}
 	sc.Nodes[0].Name = "renamed"
-	d.SetTopology(sc.Topology())
+	d.SetTopology(sc.Topology)
 	out, err := d.Marshal()
 	if err != nil {
 		t.Fatal(err)

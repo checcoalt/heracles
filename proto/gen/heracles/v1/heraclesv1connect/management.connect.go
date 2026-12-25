@@ -73,9 +73,9 @@ const (
 	// ManagementServiceDuplicateScenarioProcedure is the fully-qualified name of the
 	// ManagementService's DuplicateScenario RPC.
 	ManagementServiceDuplicateScenarioProcedure = "/heracles.v1.ManagementService/DuplicateScenario"
-	// ManagementServiceGetTopologyProcedure is the fully-qualified name of the ManagementService's
-	// GetTopology RPC.
-	ManagementServiceGetTopologyProcedure = "/heracles.v1.ManagementService/GetTopology"
+	// ManagementServiceGetScenarioProcedure is the fully-qualified name of the ManagementService's
+	// GetScenario RPC.
+	ManagementServiceGetScenarioProcedure = "/heracles.v1.ManagementService/GetScenario"
 	// ManagementServicePutTopologyProcedure is the fully-qualified name of the ManagementService's
 	// PutTopology RPC.
 	ManagementServicePutTopologyProcedure = "/heracles.v1.ManagementService/PutTopology"
@@ -164,8 +164,10 @@ type ManagementServiceClient interface {
 	// archive to import, or a disk image for the shared vm/ library) and
 	// returns the session's id and the largest chunk AppendUpload accepts. It
 	// checks the target first (a valid id or file name not taken yet), so a
-	// doomed upload fails before any byte is sent. Uploads are a session of
-	// unary calls because a browser cannot send a client-streaming request.
+	// doomed upload fails before any byte is sent. With
+	// management.max_upload_sessions sessions open it is RESOURCE_EXHAUSTED.
+	// Uploads are a session of unary calls because a browser cannot send a
+	// client-streaming request.
 	BeginUpload(context.Context, *connect.Request[v1.BeginUploadRequest]) (*connect.Response[v1.BeginUploadResponse], error)
 	// AppendUpload adds the next slice of a session's payload. offset must
 	// equal the number of bytes the session already holds, so a retried or
@@ -194,11 +196,14 @@ type ManagementServiceClient interface {
 	// Export without include_secrets writes. It appears only once it is
 	// complete, and never overwrites an existing scenario (ALREADY_EXISTS).
 	DuplicateScenario(context.Context, *connect.Request[v1.DuplicateScenarioRequest]) (*connect.Response[v1.DuplicateScenarioResponse], error)
-	// GetTopology reads a scenario's current signals, nodes and links, with
-	// the source revision they belong to (Topology.revision).
-	GetTopology(context.Context, *connect.Request[v1.GetTopologyRequest]) (*connect.Response[v1.Topology], error)
-	// PutTopology validates and replaces a scenario's signals, nodes and links,
-	// leaving its id untouched, provided expected_revision is current. It is
+	// GetScenario reads a scenario's name, description, icon and topology,
+	// secrets included, with the source revision they belong to. An unknown
+	// scenario is NOT_FOUND; one whose source does not decode or validate is
+	// FAILED_PRECONDITION.
+	GetScenario(context.Context, *connect.Request[v1.GetScenarioRequest]) (*connect.Response[v1.GetScenarioResponse], error)
+	// PutTopology validates and replaces a scenario's topology, leaving its id,
+	// name, description and icon untouched, provided expected_revision is
+	// current. A topology that fails validation is INVALID_ARGUMENT. It is
 	// atomic: a scenario that fails validation is left as it was. Validation is
 	// the editing contract, not deploy readiness: a draft that Deploy would
 	// still refuse is saved.
@@ -400,10 +405,10 @@ func NewManagementServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithSchema(managementServiceMethods.ByName("DuplicateScenario")),
 			connect.WithClientOptions(opts...),
 		),
-		getTopology: connect.NewClient[v1.GetTopologyRequest, v1.Topology](
+		getScenario: connect.NewClient[v1.GetScenarioRequest, v1.GetScenarioResponse](
 			httpClient,
-			baseURL+ManagementServiceGetTopologyProcedure,
-			connect.WithSchema(managementServiceMethods.ByName("GetTopology")),
+			baseURL+ManagementServiceGetScenarioProcedure,
+			connect.WithSchema(managementServiceMethods.ByName("GetScenario")),
 			connect.WithClientOptions(opts...),
 		),
 		putTopology: connect.NewClient[v1.PutTopologyRequest, v1.PutTopologyResponse](
@@ -568,7 +573,7 @@ type managementServiceClient struct {
 	abortUpload           *connect.Client[v1.AbortUploadRequest, v1.AbortUploadResponse]
 	createScenario        *connect.Client[v1.CreateScenarioRequest, v1.CreateScenarioResponse]
 	duplicateScenario     *connect.Client[v1.DuplicateScenarioRequest, v1.DuplicateScenarioResponse]
-	getTopology           *connect.Client[v1.GetTopologyRequest, v1.Topology]
+	getScenario           *connect.Client[v1.GetScenarioRequest, v1.GetScenarioResponse]
 	putTopology           *connect.Client[v1.PutTopologyRequest, v1.PutTopologyResponse]
 	delete                *connect.Client[v1.DeleteRequest, v1.DeleteResponse]
 	listTrash             *connect.Client[v1.ListTrashRequest, v1.ListTrashResponse]
@@ -631,9 +636,9 @@ func (c *managementServiceClient) DuplicateScenario(ctx context.Context, req *co
 	return c.duplicateScenario.CallUnary(ctx, req)
 }
 
-// GetTopology calls heracles.v1.ManagementService.GetTopology.
-func (c *managementServiceClient) GetTopology(ctx context.Context, req *connect.Request[v1.GetTopologyRequest]) (*connect.Response[v1.Topology], error) {
-	return c.getTopology.CallUnary(ctx, req)
+// GetScenario calls heracles.v1.ManagementService.GetScenario.
+func (c *managementServiceClient) GetScenario(ctx context.Context, req *connect.Request[v1.GetScenarioRequest]) (*connect.Response[v1.GetScenarioResponse], error) {
+	return c.getScenario.CallUnary(ctx, req)
 }
 
 // PutTopology calls heracles.v1.ManagementService.PutTopology.
@@ -772,8 +777,10 @@ type ManagementServiceHandler interface {
 	// archive to import, or a disk image for the shared vm/ library) and
 	// returns the session's id and the largest chunk AppendUpload accepts. It
 	// checks the target first (a valid id or file name not taken yet), so a
-	// doomed upload fails before any byte is sent. Uploads are a session of
-	// unary calls because a browser cannot send a client-streaming request.
+	// doomed upload fails before any byte is sent. With
+	// management.max_upload_sessions sessions open it is RESOURCE_EXHAUSTED.
+	// Uploads are a session of unary calls because a browser cannot send a
+	// client-streaming request.
 	BeginUpload(context.Context, *connect.Request[v1.BeginUploadRequest]) (*connect.Response[v1.BeginUploadResponse], error)
 	// AppendUpload adds the next slice of a session's payload. offset must
 	// equal the number of bytes the session already holds, so a retried or
@@ -802,11 +809,14 @@ type ManagementServiceHandler interface {
 	// Export without include_secrets writes. It appears only once it is
 	// complete, and never overwrites an existing scenario (ALREADY_EXISTS).
 	DuplicateScenario(context.Context, *connect.Request[v1.DuplicateScenarioRequest]) (*connect.Response[v1.DuplicateScenarioResponse], error)
-	// GetTopology reads a scenario's current signals, nodes and links, with
-	// the source revision they belong to (Topology.revision).
-	GetTopology(context.Context, *connect.Request[v1.GetTopologyRequest]) (*connect.Response[v1.Topology], error)
-	// PutTopology validates and replaces a scenario's signals, nodes and links,
-	// leaving its id untouched, provided expected_revision is current. It is
+	// GetScenario reads a scenario's name, description, icon and topology,
+	// secrets included, with the source revision they belong to. An unknown
+	// scenario is NOT_FOUND; one whose source does not decode or validate is
+	// FAILED_PRECONDITION.
+	GetScenario(context.Context, *connect.Request[v1.GetScenarioRequest]) (*connect.Response[v1.GetScenarioResponse], error)
+	// PutTopology validates and replaces a scenario's topology, leaving its id,
+	// name, description and icon untouched, provided expected_revision is
+	// current. A topology that fails validation is INVALID_ARGUMENT. It is
 	// atomic: a scenario that fails validation is left as it was. Validation is
 	// the editing contract, not deploy readiness: a draft that Deploy would
 	// still refuse is saved.
@@ -1004,10 +1014,10 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 		connect.WithSchema(managementServiceMethods.ByName("DuplicateScenario")),
 		connect.WithHandlerOptions(opts...),
 	)
-	managementServiceGetTopologyHandler := connect.NewUnaryHandler(
-		ManagementServiceGetTopologyProcedure,
-		svc.GetTopology,
-		connect.WithSchema(managementServiceMethods.ByName("GetTopology")),
+	managementServiceGetScenarioHandler := connect.NewUnaryHandler(
+		ManagementServiceGetScenarioProcedure,
+		svc.GetScenario,
+		connect.WithSchema(managementServiceMethods.ByName("GetScenario")),
 		connect.WithHandlerOptions(opts...),
 	)
 	managementServicePutTopologyHandler := connect.NewUnaryHandler(
@@ -1176,8 +1186,8 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 			managementServiceCreateScenarioHandler.ServeHTTP(w, r)
 		case ManagementServiceDuplicateScenarioProcedure:
 			managementServiceDuplicateScenarioHandler.ServeHTTP(w, r)
-		case ManagementServiceGetTopologyProcedure:
-			managementServiceGetTopologyHandler.ServeHTTP(w, r)
+		case ManagementServiceGetScenarioProcedure:
+			managementServiceGetScenarioHandler.ServeHTTP(w, r)
 		case ManagementServicePutTopologyProcedure:
 			managementServicePutTopologyHandler.ServeHTTP(w, r)
 		case ManagementServiceDeleteProcedure:
@@ -1265,8 +1275,8 @@ func (UnimplementedManagementServiceHandler) DuplicateScenario(context.Context, 
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.DuplicateScenario is not implemented"))
 }
 
-func (UnimplementedManagementServiceHandler) GetTopology(context.Context, *connect.Request[v1.GetTopologyRequest]) (*connect.Response[v1.Topology], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.GetTopology is not implemented"))
+func (UnimplementedManagementServiceHandler) GetScenario(context.Context, *connect.Request[v1.GetScenarioRequest]) (*connect.Response[v1.GetScenarioResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.GetScenario is not implemented"))
 }
 
 func (UnimplementedManagementServiceHandler) PutTopology(context.Context, *connect.Request[v1.PutTopologyRequest]) (*connect.Response[v1.PutTopologyResponse], error) {

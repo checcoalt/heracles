@@ -329,9 +329,10 @@ export function sampleScenarioCalls(initial: readonly ScenarioSummary[] = SAMPLE
       await pretend(700);
       set(s.id, v);
     },
-    duplicate: async (s: ScenarioSummary, copy: { id: string; name: string }) => {
+    duplicate: async (s: Pick<ScenarioSummary, 'id'>, copy: { id: string; name: string }) => {
       await pretend();
-      scenarios = [fresh(copy.id, copy.name, s), ...scenarios];
+      const from = scenarios.find((x) => x.id === s.id);
+      scenarios = [fresh(copy.id, copy.name, from), ...scenarios];
     },
     inspectRemoval: async (id: string): Promise<Removal> => {
       await pretend(800);

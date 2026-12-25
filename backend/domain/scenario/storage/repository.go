@@ -73,6 +73,10 @@ var ErrInvalidID = errors.New("invalid scenario id")
 // does not exist.
 var ErrScenarioNotFound = errors.New("scenario not found")
 
+// ErrInvalidSource is returned when a scenario's source, as it is on disk,
+// does not decode or validate.
+var ErrInvalidSource = errors.New("source is not valid")
+
 // Dir returns scenario id's absolute directory, or an error for an invalid id.
 func (r *Repository) Dir(id string) (string, error) {
 	if !scenario.ValidID(id) {
@@ -126,8 +130,8 @@ func (r *Repository) Create(ctx context.Context, id, name, description, icon, te
 	}
 
 	// Validate as a load will read it back, then publish with an identity.
-	if _, err := d.Scenario(); err != nil {
-		return fmt.Errorf("scenario %q: %w", id, err)
+	if _, err := validate(id, d); err != nil {
+		return err
 	}
 	out, err := d.Marshal()
 	if err != nil {
@@ -179,11 +183,11 @@ func copySource(src, dst string) error {
 
 // SaveTopology replaces scenario id's topology, keeping its id, name,
 // description and icon, and writes the descriptor atomically once it
-// validates and its bindings fit their protocols (scenario.CheckBindings).
-// Layout entries of absent nodes are dropped. Every secret but a provider key
-// marked export_key goes to the scenario's local metadata, the descriptor
-// holding schema.RedactedSecret in its place. Deploy readiness is not
-// required.
+// validates and its bindings fit their protocols (scenario.CheckBindings), or
+// refuses it with scenario.ErrInvalidContent. Layout entries of absent nodes
+// are dropped. Every secret but a provider key marked export_key goes to the
+// scenario's local metadata, the descriptor holding schema.RedactedSecret in its
+// place. Deploy readiness is not required.
 func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topology) error {
 	logging.Trace(ctx, nil, "save topology", "scenario_id", id, "nodes", len(t.Nodes))
 	dir, err := r.Dir(id)
@@ -200,11 +204,12 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	}
 	// Validated with the real values, written without them.
 	d.SetTopology(t)
-	if _, err := d.Scenario(); err != nil {
-		return fmt.Errorf("topology for scenario %q is invalid: %w", id, err)
+	_, err = d.Scenario()
+	if err == nil {
+		err = scenario.CheckBindings(t.Nodes, protocols)
 	}
-	if err := scenario.CheckBindings(t.Nodes, protocols); err != nil {
-		return fmt.Errorf("topology for scenario %q is invalid: %w", id, err)
+	if err != nil {
+		return fmt.Errorf("topology for scenario %q: %w: %w", id, scenario.ErrInvalidContent, err)
 	}
 	t.Nodes = scenario.OwnFields(t.Nodes)
 	sealed, secrets, err := schema.ExtractSecrets(t, schema.SecretConfigKeysOf(protocols))
@@ -237,12 +242,12 @@ func readDescriptor(dir, id string) (*scenario.Descriptor, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read scenario %q: %w", id, err)
 	}
-	return scenario.DecodeDescriptor(src.data, src.types)
+	return src.decode(id)
 }
 
-// SaveMetadata validates and writes scenario id's description and icon,
-// leaving everything else untouched, atomically. A descriptor still holding
-// clear secrets is sealed on the way.
+// SaveMetadata writes scenario id's description and icon, leaving everything
+// else untouched, atomically, provided its source is valid. A descriptor still
+// holding clear secrets is sealed on the way.
 func (r *Repository) SaveMetadata(ctx context.Context, id, description, icon string) error {
 	logging.Trace(ctx, nil, "save metadata", "scenario_id", id)
 	dir, err := r.Dir(id)
@@ -267,7 +272,7 @@ func (r *Repository) SaveMetadata(ctx context.Context, id, description, icon str
 		return err
 	}
 	if out, err = seal(id, source{data: out, types: d.Types()}, store, keys); err != nil {
-		return fmt.Errorf("metadata for scenario %q is invalid: %w", id, err)
+		return err
 	}
 	return writeSealed(dir, out, store)
 }
@@ -289,7 +294,7 @@ func writeSourceFile(scenarioDir, path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	tmpName, err := stageFile(tmpDir, filepath.Base(path), data)
+	tmpName, err := stageFile(tmpDir, data)
 	if err != nil {
 		return fmt.Errorf("write %q: %w", path, err)
 	}
@@ -303,7 +308,7 @@ func writeSourceFile(scenarioDir, path string, data []byte) error {
 // writeFileAtomic stages data in a new file under tmpDir, on path's
 // filesystem, and renames it onto path, whose directory must exist.
 func writeFileAtomic(tmpDir, path string, data []byte) error {
-	tmpName, err := stageFile(tmpDir, filepath.Base(path), data)
+	tmpName, err := stageFile(tmpDir, data)
 	if err != nil {
 		return fmt.Errorf("write %q: %w", path, err)
 	}
@@ -314,20 +319,21 @@ func writeFileAtomic(tmpDir, path string, data []byte) error {
 	return nil
 }
 
-// stageFile writes data to a new world-readable temporary file in dir,
-// named after base, and returns its path.
-func stageFile(dir, base string, data []byte) (string, error) {
-	return stageReader(dir, base, bytes.NewReader(data), int64(len(data)))
+// stageFile writes data to a new world-readable temporary file in dir and
+// returns its path.
+func stageFile(dir string, data []byte) (string, error) {
+	return stageReader(dir, bytes.NewReader(data), int64(len(data)))
 }
 
 // errTooLarge reports staged content over its limit.
 var errTooLarge = errors.New("content exceeds its limit")
 
 // stageReader copies at most maxBytes of src to a new world-readable
-// temporary file in dir, named after base, and returns its path; more
-// content is errTooLarge and leaves no file.
-func stageReader(dir, base string, src io.Reader, maxBytes int64) (string, error) {
-	tmp, err := os.CreateTemp(dir, ".tmp-"+base+"-")
+// temporary file in dir and returns its path; more content is errTooLarge and
+// leaves no file. The file's name owes nothing to its target's, which may be as
+// long as the file system allows.
+func stageReader(dir string, src io.Reader, maxBytes int64) (string, error) {
+	tmp, err := os.CreateTemp(dir, ".tmp-")
 	if err != nil {
 		return "", err
 	}
@@ -359,7 +365,8 @@ func stageReader(dir, base string, src io.Reader, maxBytes int64) (string, error
 
 // Load reads and validates scenario id's descriptor and puts back the secrets
 // kept out of the source. A secret this host does not hold stays
-// schema.RedactedSecret.
+// schema.RedactedSecret. A source that does not decode, or does not validate
+// with its secrets in place, is ErrInvalidSource.
 func (r *Repository) Load(ctx context.Context, id string) (*schema.Scenario, error) {
 	logging.Trace(ctx, nil, "load scenario", "scenario_id", id)
 	dir, err := r.Dir(id)
@@ -372,15 +379,11 @@ func (r *Repository) Load(ctx context.Context, id string) (*schema.Scenario, err
 // loadWithSecrets loads the source under root/src with the secrets the
 // scenario rooted at dir stores.
 func (r *Repository) loadWithSecrets(root, dir, id string) (*schema.Scenario, error) {
-	src, err := readSource(root)
-	if err != nil {
-		return nil, fmt.Errorf("read scenario %q: %w", id, err)
-	}
 	store, err := readSecretStore(dir)
 	if err != nil {
 		return nil, err
 	}
-	return loadRevealed(id, src, store)
+	return loadDir(root, id, store)
 }
 
 // LoadScenarioDir loads and validates the scenario rooted at dir outside
@@ -388,17 +391,22 @@ func (r *Repository) loadWithSecrets(root, dir, id string) (*schema.Scenario, er
 // exactly as Load would; id attributes errors only.
 func (r *Repository) LoadScenarioDir(ctx context.Context, dir, id string) (*schema.Scenario, error) {
 	logging.Trace(ctx, nil, "load scenario directory", "scenario_id", id, "dir", dir)
-	return loadDir(dir, id)
+	return loadDir(dir, id, nil)
 }
 
-// loadDir decodes and validates the scenario rooted at dir; id attributes
-// errors only.
-func loadDir(dir, id string) (*schema.Scenario, error) {
+// loadDir decodes the scenario rooted at dir, puts store's values in place of
+// its placeholders and validates it; id attributes errors only.
+func loadDir(dir, id string, store secretStore) (*schema.Scenario, error) {
 	d, err := readDescriptor(dir, id)
 	if err != nil {
 		return nil, err
 	}
-	return d.Scenario()
+	filled := d.FillSecrets(store)
+	sc, err := validate(id, d)
+	if err != nil && filled > 0 {
+		return nil, fmt.Errorf("with its stored secrets, %w", err)
+	}
+	return sc, err
 }
 
 // readTypeFile reads the type file at path, id's.
@@ -520,7 +528,8 @@ func typeRevision(data []byte) string {
 
 // CreateType validates body as a node-type definition and writes it verbatim
 // and atomically as <customNodeTypesDir>/<id>.yaml. It returns ErrTypeExists
-// when any library type already has the id.
+// when any library type already has the id, scenario.ErrInvalidContent for a
+// body or an id that is not valid.
 func (r *Repository) CreateType(ctx context.Context, id string, body []byte) error {
 	logging.Trace(ctx, nil, "create node type", "type_id", id)
 	if err := scenario.ValidateTypeBody(id, body); err != nil {
@@ -560,7 +569,7 @@ func (r *Repository) UpdateType(ctx context.Context, id, expectedRevision string
 func (r *Repository) DeleteType(ctx context.Context, id, expectedRevision string) error {
 	logging.Trace(ctx, nil, "delete node type", "type_id", id)
 	if !scenario.ValidTypeID(id) {
-		return fmt.Errorf("invalid node type id %q", id)
+		return fmt.Errorf("%w: invalid node type id %q", scenario.ErrInvalidContent, id)
 	}
 	path, err := r.currentCustomType(id, expectedRevision)
 	if err != nil {

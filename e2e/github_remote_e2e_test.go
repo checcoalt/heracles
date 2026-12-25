@@ -130,7 +130,7 @@ const refusedImportID = "e2e-remote-refused"
 // noRefusedImport checks the refused imports created no scenario.
 func noRefusedImport(t *testing.T, srv *harness.Server) {
 	t.Helper()
-	_, err := srv.Management.GetTopology(context.Background(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: refusedImportID}))
+	_, err := srv.Management.GetScenario(context.Background(), connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: refusedImportID}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("scenario %s after a refused import: %v, want NOT_FOUND", refusedImportID, err)
 	}

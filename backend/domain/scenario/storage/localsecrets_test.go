@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -220,7 +221,7 @@ nodes:
 `)
 	writeStoreFile(t, root, `{"scenario.yaml": {"Nodes[Name=fw].NetworkDevice.VPN.PrivateKey": "k\nEOF\ntouch /pwned"}}`)
 	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if _, err := r.Load(t.Context(), "demo"); err == nil || !strings.Contains(err.Error(), "stored secrets") {
+	if _, err := r.Load(t.Context(), "demo"); !errors.Is(err, ErrInvalidSource) || !strings.Contains(err.Error(), "stored secrets") {
 		t.Fatalf("Load = %v, want the filled key refused", err)
 	}
 }

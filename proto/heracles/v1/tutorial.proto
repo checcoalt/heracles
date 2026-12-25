@@ -25,10 +25,10 @@ service TutorialService {
   // element (a blob or data URL), never inline it as markup. An unknown
   // slug is NOT_FOUND.
   rpc GetChapterImages(GetChapterImagesRequest) returns (GetChapterImagesResponse);
-  // GetTemplate returns one scenario template's metadata and topology, for
-  // a chapter to preview what trying it creates. An id no chapter embeds is
-  // NOT_FOUND.
-  rpc GetTemplate(GetTemplateRequest) returns (GetTemplateResponse);
+  // GetTemplate returns one scenario template, for a chapter to preview what
+  // trying it creates; its name, description and icon are the defaults a
+  // client proposes. An id no chapter embeds is NOT_FOUND.
+  rpc GetTemplate(GetTemplateRequest) returns (Scenario);
 }
 
 // ListTutorialsRequest is the (empty) request for ListTutorials.
@@ -89,15 +89,4 @@ message TutorialImage {
 // GetTemplateRequest names a template.
 message GetTemplateRequest {
   string template_id = 1;
-}
-
-// GetTemplateResponse is a template as trying it would create it.
-message GetTemplateResponse {
-  // name, description and icon are the template's own metadata, the
-  // defaults a client proposes for the scenario it creates.
-  string name = 1;
-  string description = 2;
-  string icon = 3;
-  // topology is the template's topology; its revision is empty.
-  Topology topology = 4;
 }

@@ -361,7 +361,7 @@ func TestCreateTypeInvalid(t *testing.T) {
 
 	longID := strings.Repeat("a", 64)
 	for _, id := range []string{"", "9box", "My_Box", "-ab", "../evil", "a/b", longID} {
-		if err := r.CreateType(t.Context(), id, []byte(minimalTypeBody)); err == nil {
+		if err := r.CreateType(t.Context(), id, []byte(minimalTypeBody)); !errors.Is(err, scenario.ErrInvalidContent) {
 			t.Errorf("CreateType(%q) should reject the id", id)
 		}
 	}
@@ -375,7 +375,7 @@ func TestCreateTypeInvalid(t *testing.T) {
 		"type reference":  "type: kali\n",
 	}
 	for what, body := range badBodies {
-		if err := r.CreateType(t.Context(), "my_box", []byte(body)); err == nil {
+		if err := r.CreateType(t.Context(), "my_box", []byte(body)); !errors.Is(err, scenario.ErrInvalidContent) {
 			t.Errorf("CreateType with %s should be rejected", what)
 		}
 	}

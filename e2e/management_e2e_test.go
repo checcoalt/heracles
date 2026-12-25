@@ -134,7 +134,7 @@ func TestManagementDeleteUnknownScenarioIsNotFound(t *testing.T) {
 }
 
 // TestManagementPutTopologyRoundTrip checks a topology written with
-// PutTopology reads back unchanged through GetTopology, and that the
+// PutTopology reads back unchanged through GetScenario, and that the
 // scenario starts out with an empty one.
 func TestManagementPutTopologyRoundTrip(t *testing.T) {
 	srv := harness.Start(t)
@@ -143,12 +143,12 @@ func TestManagementPutTopologyRoundTrip(t *testing.T) {
 
 	createScenario(t, srv, id)
 
-	empty, err := srv.Management.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: id}))
+	empty, err := srv.Management.GetScenario(ctx, connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: id}))
 	if err != nil {
-		t.Fatalf("GetTopology (freshly scaffolded): %v", err)
+		t.Fatalf("GetScenario (freshly scaffolded): %v", err)
 	}
-	if len(empty.Msg.GetNodes()) != 0 || len(empty.Msg.GetLinks()) != 0 || len(empty.Msg.GetSignals()) != 0 {
-		t.Fatalf("GetTopology (freshly scaffolded) = %+v, want an empty topology", empty.Msg)
+	if len(empty.Msg.GetScenario().GetTopology().GetNodes()) != 0 || len(empty.Msg.GetScenario().GetTopology().GetLinks()) != 0 || len(empty.Msg.GetScenario().GetTopology().GetSignals()) != 0 {
+		t.Fatalf("GetScenario (freshly scaffolded) = %+v, want an empty topology", empty.Msg)
 	}
 
 	want := &heraclesv1.Topology{
@@ -162,21 +162,21 @@ func TestManagementPutTopologyRoundTrip(t *testing.T) {
 		t.Fatalf("PutTopology: %v", err)
 	}
 
-	got, err := srv.Management.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: id}))
+	got, err := srv.Management.GetScenario(ctx, connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: id}))
 	if err != nil {
-		t.Fatalf("GetTopology (after PutTopology): %v", err)
+		t.Fatalf("GetScenario (after PutTopology): %v", err)
 	}
 	// The layout entry above names a node that does not exist in the
 	// topology, so PutTopology is documented to drop it -- asserting that
 	// here doubles as the round-trip check for the (empty) nodes/links.
-	if len(got.Msg.GetNodes()) != 0 || len(got.Msg.GetLinks()) != 0 || len(got.Msg.GetLayout()) != 0 {
-		t.Errorf("GetTopology (after PutTopology) = %+v, want empty nodes/links and the orphan layout entry dropped", got.Msg)
+	if len(got.Msg.GetScenario().GetTopology().GetNodes()) != 0 || len(got.Msg.GetScenario().GetTopology().GetLinks()) != 0 || len(got.Msg.GetScenario().GetTopology().GetLayout()) != 0 {
+		t.Errorf("GetScenario (after PutTopology) = %+v, want empty nodes/links and the orphan layout entry dropped", got.Msg)
 	}
 }
 
 // TestManagementPutTopologyBusesRoundTrip checks a scenario's CAN and serial
 // buses cross the wire and persist: what PutTopology sends, line settings
-// included, GetTopology returns. A one-member bus is accepted, as the canvas
+// included, GetScenario returns. A one-member bus is accepted, as the canvas
 // saves a bus while its members are still being attached.
 func TestManagementPutTopologyBusesRoundTrip(t *testing.T) {
 	srv := harness.Start(t)
@@ -199,11 +199,11 @@ func TestManagementPutTopologyBusesRoundTrip(t *testing.T) {
 		t.Fatalf("PutTopology: %v", err)
 	}
 
-	got, err := srv.Management.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: id}))
+	got, err := srv.Management.GetScenario(ctx, connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: id}))
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
-	buses := got.Msg.GetBuses()
+	buses := got.Msg.GetScenario().GetTopology().GetBuses()
 	if len(buses) != 2 {
 		t.Fatalf("buses = %+v, want the two sent", buses)
 	}
@@ -221,14 +221,14 @@ func TestManagementPutTopologyBusesRoundTrip(t *testing.T) {
 	if _, err := srv.Management.PutTopology(ctx, connect.NewRequest(&heraclesv1.PutTopologyRequest{ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Topology: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("PutTopology with a 2 Mbit/s CAN bus: code = %v, want InvalidArgument", connect.CodeOf(err))
 	}
-	if again, err := srv.Management.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: id})); err != nil || len(again.Msg.GetBuses()) != 2 {
-		t.Fatalf("GetTopology after a refused save = %v, %v, want the two saved buses", again, err)
+	if again, err := srv.Management.GetScenario(ctx, connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: id})); err != nil || len(again.Msg.GetScenario().GetTopology().GetBuses()) != 2 {
+		t.Fatalf("GetScenario after a refused save = %v, %v, want the two saved buses", again, err)
 	}
 }
 
 // TestManagementPutTopologyConditioningRoundTrip checks a wired link's
 // per-direction conditioning crosses the wire and persists: what PutTopology
-// sends, GetTopology returns, the clean direction still unset. A direction
+// sends, GetScenario returns, the clean direction still unset. A direction
 // netem could not take is refused, and the saved conditioning stays.
 func TestManagementPutTopologyConditioningRoundTrip(t *testing.T) {
 	srv := harness.Start(t)
@@ -260,11 +260,11 @@ func TestManagementPutTopologyConditioningRoundTrip(t *testing.T) {
 	}
 
 	// The conditioned direction comes back whole, the clean one unset
-	got, err := srv.Management.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: id}))
+	got, err := srv.Management.GetScenario(ctx, connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: id}))
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
-	links := got.Msg.GetLinks()
+	links := got.Msg.GetScenario().GetTopology().GetLinks()
 	if len(links) != 1 || !proto.Equal(links[0].GetAToB(), want) || links[0].GetBToA() != nil {
 		t.Fatalf("links = %+v, want one link conditioned a to b only", links)
 	}
@@ -274,13 +274,13 @@ func TestManagementPutTopologyConditioningRoundTrip(t *testing.T) {
 	if _, err := srv.Management.PutTopology(ctx, connect.NewRequest(&heraclesv1.PutTopologyRequest{ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Topology: topology(bad)})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("PutTopology with jitter and no delay: code = %v, want InvalidArgument", connect.CodeOf(err))
 	}
-	if again, err := srv.Management.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: id})); err != nil || !proto.Equal(again.Msg.GetLinks()[0].GetAToB(), want) {
-		t.Fatalf("GetTopology after a refused save = %v, %v, want the saved conditioning", again, err)
+	if again, err := srv.Management.GetScenario(ctx, connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: id})); err != nil || !proto.Equal(again.Msg.GetScenario().GetTopology().GetLinks()[0].GetAToB(), want) {
+		t.Fatalf("GetScenario after a refused save = %v, %v, want the saved conditioning", again, err)
 	}
 }
 
 // TestManagementPutTopologyRoutingRoundTrip checks a network node's dynamic
-// routing block (every protocol) survives PutTopology and GetTopology field
+// routing block (every protocol) survives PutTopology and GetScenario field
 // for field, its keys and passwords included, which are absent from a plain export
 // and present in one with secrets. A block failing validation
 // (OSPF on eth0, Docker's management interface) is refused, the saved one
@@ -361,14 +361,14 @@ func TestManagementPutTopologyRoutingRoundTrip(t *testing.T) {
 // savedRouting returns the routing block of scenario id's one node.
 func savedRouting(t *testing.T, srv *harness.Server, id string) *heraclesv1.RoutingConfig {
 	t.Helper()
-	got, err := srv.Management.GetTopology(context.Background(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: id}))
+	got, err := srv.Management.GetScenario(context.Background(), connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: id}))
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
-	if len(got.Msg.GetNodes()) != 1 {
-		t.Fatalf("nodes = %v, want the one router", got.Msg.GetNodes())
+	if len(got.Msg.GetScenario().GetTopology().GetNodes()) != 1 {
+		t.Fatalf("nodes = %v, want the one router", got.Msg.GetScenario().GetTopology().GetNodes())
 	}
-	return got.Msg.GetNodes()[0].GetNetworkDevice().GetRouting()
+	return got.Msg.GetScenario().GetTopology().GetNodes()[0].GetNetworkDevice().GetRouting()
 }
 
 // routingKey is the key and password of every routing protocol in the
@@ -410,11 +410,11 @@ func TestManagementExportImportRoundTrip(t *testing.T) {
 	} else if s.GetName() != "Export Source" || s.GetDescription() != "round-trip fixture" || len(s.GetNodeTypes()) != 1 || s.GetNodeTypes()[0].GetCount() != 1 {
 		t.Errorf("List after import: summary = %+v, want the exported metadata and one node", s)
 	}
-	topo, err := srv.Management.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: dstID}))
+	topo, err := srv.Management.GetScenario(ctx, connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: dstID}))
 	if err != nil {
-		t.Fatalf("GetTopology of the import: %v", err)
+		t.Fatalf("GetScenario of the import: %v", err)
 	}
-	if nodes := topo.Msg.GetNodes(); len(nodes) != 1 || nodes[0].GetName() != "box" || nodes[0].GetImage().GetRef() != "alpine:3.20" {
+	if nodes := topo.Msg.GetScenario().GetTopology().GetNodes(); len(nodes) != 1 || nodes[0].GetName() != "box" || nodes[0].GetImage().GetRef() != "alpine:3.20" {
 		t.Errorf("imported nodes = %+v, want the exported box node", nodes)
 	}
 }

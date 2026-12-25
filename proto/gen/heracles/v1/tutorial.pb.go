@@ -466,78 +466,6 @@ func (x *GetTemplateRequest) GetTemplateId() string {
 	return ""
 }
 
-// GetTemplateResponse is a template as trying it would create it.
-type GetTemplateResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// name, description and icon are the template's own metadata, the
-	// defaults a client proposes for the scenario it creates.
-	Name        string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	Icon        string `protobuf:"bytes,3,opt,name=icon,proto3" json:"icon,omitempty"`
-	// topology is the template's topology; its revision is empty.
-	Topology      *Topology `protobuf:"bytes,4,opt,name=topology,proto3" json:"topology,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetTemplateResponse) Reset() {
-	*x = GetTemplateResponse{}
-	mi := &file_heracles_v1_tutorial_proto_msgTypes[8]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetTemplateResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetTemplateResponse) ProtoMessage() {}
-
-func (x *GetTemplateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_tutorial_proto_msgTypes[8]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetTemplateResponse.ProtoReflect.Descriptor instead.
-func (*GetTemplateResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_tutorial_proto_rawDescGZIP(), []int{8}
-}
-
-func (x *GetTemplateResponse) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *GetTemplateResponse) GetDescription() string {
-	if x != nil {
-		return x.Description
-	}
-	return ""
-}
-
-func (x *GetTemplateResponse) GetIcon() string {
-	if x != nil {
-		return x.Icon
-	}
-	return ""
-}
-
-func (x *GetTemplateResponse) GetTopology() *Topology {
-	if x != nil {
-		return x.Topology
-	}
-	return nil
-}
-
 var File_heracles_v1_tutorial_proto protoreflect.FileDescriptor
 
 const file_heracles_v1_tutorial_proto_rawDesc = "" +
@@ -568,16 +496,11 @@ const file_heracles_v1_tutorial_proto_rawDesc = "" +
 	"\acontent\x18\x03 \x01(\fR\acontent\"5\n" +
 	"\x12GetTemplateRequest\x12\x1f\n" +
 	"\vtemplate_id\x18\x01 \x01(\tR\n" +
-	"templateId\"\x92\x01\n" +
-	"\x13GetTemplateResponse\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x12\n" +
-	"\x04icon\x18\x03 \x01(\tR\x04icon\x121\n" +
-	"\btopology\x18\x04 \x01(\v2\x15.heracles.v1.TopologyR\btopology2\x9c\x02\n" +
+	"templateId2\x91\x02\n" +
 	"\x0fTutorialService\x12V\n" +
 	"\rListTutorials\x12!.heracles.v1.ListTutorialsRequest\x1a\".heracles.v1.ListTutorialsResponse\x12_\n" +
-	"\x10GetChapterImages\x12$.heracles.v1.GetChapterImagesRequest\x1a%.heracles.v1.GetChapterImagesResponse\x12P\n" +
-	"\vGetTemplate\x12\x1f.heracles.v1.GetTemplateRequest\x1a .heracles.v1.GetTemplateResponseB\x98\x01\n" +
+	"\x10GetChapterImages\x12$.heracles.v1.GetChapterImagesRequest\x1a%.heracles.v1.GetChapterImagesResponse\x12E\n" +
+	"\vGetTemplate\x12\x1f.heracles.v1.GetTemplateRequest\x1a\x15.heracles.v1.ScenarioB\x98\x01\n" +
 	"\x0fcom.heracles.v1B\rTutorialProtoP\x01Z)heracles/proto/gen/heracles/v1;heraclesv1\xa2\x02\x03HXX\xaa\x02\vHeracles.V1\xca\x02\vHeracles\\V1\xe2\x02\x17Heracles\\V1\\GPBMetadata\xea\x02\fHeracles::V1b\x06proto3"
 
 var (
@@ -592,7 +515,7 @@ func file_heracles_v1_tutorial_proto_rawDescGZIP() []byte {
 	return file_heracles_v1_tutorial_proto_rawDescData
 }
 
-var file_heracles_v1_tutorial_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_heracles_v1_tutorial_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_heracles_v1_tutorial_proto_goTypes = []any{
 	(*ListTutorialsRequest)(nil),     // 0: heracles.v1.ListTutorialsRequest
 	(*ListTutorialsResponse)(nil),    // 1: heracles.v1.ListTutorialsResponse
@@ -602,25 +525,23 @@ var file_heracles_v1_tutorial_proto_goTypes = []any{
 	(*GetChapterImagesResponse)(nil), // 5: heracles.v1.GetChapterImagesResponse
 	(*TutorialImage)(nil),            // 6: heracles.v1.TutorialImage
 	(*GetTemplateRequest)(nil),       // 7: heracles.v1.GetTemplateRequest
-	(*GetTemplateResponse)(nil),      // 8: heracles.v1.GetTemplateResponse
-	(*Topology)(nil),                 // 9: heracles.v1.Topology
+	(*Scenario)(nil),                 // 8: heracles.v1.Scenario
 }
 var file_heracles_v1_tutorial_proto_depIdxs = []int32{
 	2, // 0: heracles.v1.ListTutorialsResponse.sections:type_name -> heracles.v1.TutorialSection
 	3, // 1: heracles.v1.TutorialSection.chapters:type_name -> heracles.v1.TutorialChapter
 	6, // 2: heracles.v1.GetChapterImagesResponse.images:type_name -> heracles.v1.TutorialImage
-	9, // 3: heracles.v1.GetTemplateResponse.topology:type_name -> heracles.v1.Topology
-	0, // 4: heracles.v1.TutorialService.ListTutorials:input_type -> heracles.v1.ListTutorialsRequest
-	4, // 5: heracles.v1.TutorialService.GetChapterImages:input_type -> heracles.v1.GetChapterImagesRequest
-	7, // 6: heracles.v1.TutorialService.GetTemplate:input_type -> heracles.v1.GetTemplateRequest
-	1, // 7: heracles.v1.TutorialService.ListTutorials:output_type -> heracles.v1.ListTutorialsResponse
-	5, // 8: heracles.v1.TutorialService.GetChapterImages:output_type -> heracles.v1.GetChapterImagesResponse
-	8, // 9: heracles.v1.TutorialService.GetTemplate:output_type -> heracles.v1.GetTemplateResponse
-	7, // [7:10] is the sub-list for method output_type
-	4, // [4:7] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	0, // 3: heracles.v1.TutorialService.ListTutorials:input_type -> heracles.v1.ListTutorialsRequest
+	4, // 4: heracles.v1.TutorialService.GetChapterImages:input_type -> heracles.v1.GetChapterImagesRequest
+	7, // 5: heracles.v1.TutorialService.GetTemplate:input_type -> heracles.v1.GetTemplateRequest
+	1, // 6: heracles.v1.TutorialService.ListTutorials:output_type -> heracles.v1.ListTutorialsResponse
+	5, // 7: heracles.v1.TutorialService.GetChapterImages:output_type -> heracles.v1.GetChapterImagesResponse
+	8, // 8: heracles.v1.TutorialService.GetTemplate:output_type -> heracles.v1.Scenario
+	6, // [6:9] is the sub-list for method output_type
+	3, // [3:6] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_heracles_v1_tutorial_proto_init() }
@@ -635,7 +556,7 @@ func file_heracles_v1_tutorial_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_heracles_v1_tutorial_proto_rawDesc), len(file_heracles_v1_tutorial_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

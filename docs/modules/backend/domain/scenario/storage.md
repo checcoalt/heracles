@@ -118,9 +118,8 @@ sequenceDiagram
     R->>R: write secrets.json (0600)
     R->>R: stage in .heracles/tmp, rename onto src/scenario.yaml
     C->>R: Load(ctx, id)
+    R->>D: read descriptor, FillSecrets from secrets.json
     R->>D: Scenario()
-    R->>R: schema.FillSecrets from secrets.json
-    R->>D: Scenario() again when a value was filled
     R-->>C: schema.Scenario
 ```
 
@@ -134,7 +133,7 @@ A node type is a shared template and its values are public, in the library as in
 
 A provider key marked `export_key: true` is the one secret of a node kept in `src/`. The protocol library comes from `WithProtocols`, set by the composition root, since `storage` does not read it: its descriptors say which binding settings are secrets and what a binding may hold, which `SaveTopology` checks with `scenario.CheckBindings`. When that reader fails, the write fails.
 
-`Load` and `LoadSnapshot` put the stored values back and validate the result again, so a hand-edited store cannot inject what a save refuses. A secret this host does not hold, as in an imported or cloned scenario, stays the placeholder, and `scenario.ValidateDeployReady` refuses the deploy until it is entered again.
+`Load` and `LoadSnapshot` put the stored values back before they validate, so a hand-edited store cannot inject what a save refuses. A secret this host does not hold, as in an imported or cloned scenario, stays the placeholder, and `scenario.ValidateDeployReady` refuses the deploy until it is entered again.
 
 What leaves the host is sealed on the fly, whatever `src/` holds. `ExportSnapshot` and `PublishedFiles`, which a commit preparation records, seal a copy of the descriptor, so a source still holding clear secrets (written before the store, or checked out from a repository that held them) never leaves in clear. When the caller asks for the secrets, they put every stored value back in that copy instead.
 
@@ -189,7 +188,7 @@ A staging directory carries a marker naming itself, so `RecoverStaging`, which r
 - A scenario id must pass `scenario.ValidID`. The file API accepts only paths under `src/files/`, and resolves each one through an `os.Root` on `src/`, so no symlink leads it outside `src/`. Both refusals, a path that leaves `src/files/` lexically and one that `os.Root` finds escaping through a symlink, fail with `ErrUnsafePath`.
 - Import, templates, duplicates and checkouts never place a symlink whose target resolves outside `src/`.
 - `EnsureInstance` writes a fresh `instance.json` over a missing or malformed one, under the scenario lock; `Instance` only reads it, and reports a missing or malformed identity as none, so a caller that must not write (the editing heartbeat) can use it without the scenario lock.
-- Typed errors: `ErrExists`, `ErrScenarioNotFound` (the scenario's directory or descriptor does not exist; a missing type file is not one), `ErrSourceUnstable` (the source changed while it was read), `ErrRecoveryNeeded`, `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrNotText` for a read of a file that is not UTF-8, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`).
+- Typed errors: `ErrExists`, `ErrScenarioNotFound` (the scenario's directory or descriptor does not exist; a missing type file is not one), `ErrSourceUnstable` (the source changed while it was read), `ErrInvalidSource` (the source on disk does not decode or validate, with the stored secrets in place, or holds an entry that cannot be copied), `ErrRecoveryNeeded`, `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrNotText` for a read of a file that is not UTF-8, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`). What a caller asked to store and is refused (a topology, a type body or an archive that does not validate, a size over its limit, a path that does not fit the tree) is `scenario.ErrInvalidContent`; a failure of the host keeps its own error.
 
 ## Tests
 

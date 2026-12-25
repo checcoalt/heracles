@@ -246,9 +246,11 @@ func TestDeployWirelessReleasesAfterDestroy(t *testing.T) {
 func TestClaimMediaRefusesAHeldPort(t *testing.T) {
 	o := newWirelessTestOrch(t, t.TempDir(), &wireDeployer{&recordingDeployer{}}, &fakeRadio{})
 	o.cfg.Hardware.Ports = map[string]string{"lab": "enp3s0"}
-	sc := &schema.Scenario{Nodes: []schema.Node{{
-		Name: "plc", Hardware: &schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "lab", Mode: schema.HardwareModePassthrough},
-	}}}
+	sc := &schema.Scenario{Topology: schema.Topology{
+		Nodes: []schema.Node{{
+			Name: "plc", Hardware: &schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "lab", Mode: schema.HardwareModePassthrough},
+		}},
+	}}
 	if _, _, err := o.claimMedia("a", sc); err != nil {
 		t.Fatalf("claimMedia(a) = %v", err)
 	}

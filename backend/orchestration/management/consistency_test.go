@@ -105,19 +105,17 @@ func TestDraftNotDeployReadyIsSaved(t *testing.T) {
 	writeScenario(t, scenarios, "id: demo\nnodes:\n  - name: tank\n    runtime: plant\n    plant: {script: files/x.py, step: 10ms}\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
-	topology, rev, err := o.GetTopology(ctx, "demo")
-	signals, nodes, links, buses, layout, annotations := topology.Signals, topology.Nodes, topology.Links, topology.Buses, topology.Layout, topology.Annotations
+	topology, rev, err := o.GetScenario(ctx, "demo")
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
-	nodes[0].Plant.Script = "files/y.py"
-	if _, err := o.PutTopology(ctx, "demo", rev, schema.Topology{Signals: signals, Nodes: nodes, Links: links, Buses: buses, Layout: layout, Annotations: annotations}); err != nil {
+	topology.Nodes[0].Plant.Script = "files/y.py"
+	if _, err := o.PutTopology(ctx, "demo", rev, topology.Topology); err != nil {
 		t.Fatalf("PutTopology of a draft: %v", err)
 	}
-	topology, _, err = o.GetTopology(ctx, "demo")
-	got := topology.Nodes
-	if err != nil || got[0].Plant.Script != "files/y.py" {
-		t.Fatalf("draft not saved: %v, %+v", err, got)
+	topology, _, err = o.GetScenario(ctx, "demo")
+	if err != nil || topology.Nodes[0].Plant.Script != "files/y.py" {
+		t.Fatalf("draft not saved: %v, %+v", err, topology)
 	}
 }
 
@@ -129,12 +127,11 @@ func TestPutTopologyPreservesTypeReferences(t *testing.T) {
 	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, type: box, image: {ref: override:1}}\nlayout:\n  a: {x: 3, y: 4}\nannotations:\n  - {id: n1, kind: text, x: 1, y: 2, w: 10, h: 5, text: hi}\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
-	topology, rev, err := o.GetTopology(ctx, "demo")
-	signals, nodes, links, buses, layout, annotations := topology.Signals, topology.Nodes, topology.Links, topology.Buses, topology.Layout, topology.Annotations
+	topology, rev, err := o.GetScenario(ctx, "demo")
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
-	if _, err := o.PutTopology(ctx, "demo", rev, schema.Topology{Signals: signals, Nodes: nodes, Links: links, Buses: buses, Layout: layout, Annotations: annotations}); err != nil {
+	if _, err := o.PutTopology(ctx, "demo", rev, topology.Topology); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(scenarios, "demo", "src", "scenario.yaml"))
@@ -150,8 +147,8 @@ func TestPutTopologyPreservesTypeReferences(t *testing.T) {
 	if strings.Contains(text, "infinity") {
 		t.Fatalf("descriptor inlined the type's own fields:\n%s", text)
 	}
-	if topology, _, err := o.GetTopology(ctx, "demo"); err != nil || topology.Layout["a"].X != 3 || topology.Layout["a"].Y != 4 {
-		t.Fatalf("layout lost: %v, %+v", err, topology.Layout)
+	if topology, _, err := o.GetScenario(ctx, "demo"); err != nil || topology.Layout["a"].X != 3 || topology.Layout["a"].Y != 4 {
+		t.Fatalf("layout lost: %v, %+v", err, topology)
 	}
 }
 
@@ -313,7 +310,7 @@ func TestATypeUpdateLeavesPlacedNodesAlone(t *testing.T) {
 	}
 	writeType(t, scenarios, "my_box", "image: \"debian:12-slim\"\n")
 	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, type: my_box}\n")
-	before, rev, err := o.GetTopology(ctx, "demo")
+	before, rev, err := o.GetScenario(ctx, "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,9 +325,9 @@ func TestATypeUpdateLeavesPlacedNodesAlone(t *testing.T) {
 	if err := o.DeleteNodeType(ctx, "my_box", typeRev); err != nil {
 		t.Fatal(err)
 	}
-	after, now, err := o.GetTopology(ctx, "demo")
+	after, now, err := o.GetScenario(ctx, "demo")
 	if err != nil || now != rev || !reflect.DeepEqual(after, before) {
-		t.Fatalf("GetTopology = %+v at %q, %v; want %+v at %q", after, now, err, before, rev)
+		t.Fatalf("GetScenario = %+v at %q, %v; want %+v at %q", after, now, err, before, rev)
 	}
 }
 
@@ -351,7 +348,7 @@ func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 			return err
 		},
 		"RenderNodeType": func() error { _, err := o.RenderNodeType(ctx, "custom", node); return err },
-		"GetTopology":    func() error { _, _, err := o.GetTopology(ctx, "demo"); return err },
+		"GetScenario":    func() error { _, _, err := o.GetScenario(ctx, "demo"); return err },
 		"PutTopology": func() error {
 			_, err := o.PutTopology(ctx, "demo", "any", schema.Topology{})
 			return err
@@ -405,7 +402,7 @@ func TestMissingScenarioIsNotExist(t *testing.T) {
 	o := newTestMgmt(t, t.TempDir(), t.TempDir(), t.TempDir())
 	ctx := context.Background()
 	calls := map[string]func() error{
-		"GetTopology":    func() error { _, _, err := o.GetTopology(ctx, "ghost"); return err },
+		"GetScenario":    func() error { _, _, err := o.GetScenario(ctx, "ghost"); return err },
 		"Delete":         func() error { err := o.Delete(ctx, "ghost", "any", "", ""); return err },
 		"UpdateMetadata": func() error { _, err := o.UpdateMetadata(ctx, "ghost", "any", "d", "i"); return err },
 	}

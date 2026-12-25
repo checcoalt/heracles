@@ -18,9 +18,9 @@ import (
 // way a client must before any mutation: from what it last read.
 func currentRevision(t testing.TB, srv *harness.Server, id string) string {
 	t.Helper()
-	resp, err := srv.Management.GetTopology(context.Background(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: id}))
+	resp, err := srv.Management.GetScenario(context.Background(), connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: id}))
 	if err != nil {
-		t.Fatalf("GetTopology(%q) for its revision: %v", id, err)
+		t.Fatalf("GetScenario(%q) for its revision: %v", id, err)
 	}
 	return resp.Msg.GetRevision()
 }
@@ -28,7 +28,7 @@ func currentRevision(t testing.TB, srv *harness.Server, id string) string {
 // bestEffortRevision is currentRevision for a cleanup that must not fail
 // the test when the scenario is already gone.
 func bestEffortRevision(srv *harness.Server, id string) string {
-	resp, err := srv.Management.GetTopology(context.Background(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: id}))
+	resp, err := srv.Management.GetScenario(context.Background(), connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: id}))
 	if err != nil {
 		return ""
 	}

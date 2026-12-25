@@ -40,6 +40,12 @@ export interface ScenarioSummary {
   loadError?: string;
 }
 
+/** What a scenario is called and how it is shown. */
+export type ScenarioDetails = Pick<ScenarioSummary, 'id' | 'name' | 'description' | 'icon'>;
+
+/** A scenario as a write names it: its id and the revision last seen. */
+export type ScenarioRef = Pick<ScenarioSummary, 'id' | 'revision'>;
+
 /** What the user can do on one row. */
 export interface ScenarioActions {
   /** Opens the scenario's editor inside the app. */

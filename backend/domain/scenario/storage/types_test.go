@@ -1,11 +1,13 @@
 package storage
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
 )
 
@@ -74,7 +76,7 @@ func TestLoadRefusesABadTypeFile(t *testing.T) {
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), name) {
+			if !errors.Is(err, ErrInvalidSource) || !strings.Contains(err.Error(), name) {
 				t.Fatalf("Load = %v, want an error naming %s", err, name)
 			}
 		})
@@ -88,7 +90,7 @@ func TestSaveTopologyRefusesAnUnsafeTypeID(t *testing.T) {
 	writeScenarioDir(t, root, "demo")
 	r := NewRepository(root, t.TempDir(), t.TempDir())
 	bad := schema.NodeType{ID: "../x", Node: schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "box:1"}}}
-	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Types: []schema.NodeType{bad}, Nodes: []schema.Node{{Name: "a", Type: "../x"}}}); err == nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Types: []schema.NodeType{bad}, Nodes: []schema.Node{{Name: "a", Type: "../x"}}}); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("SaveTopology accepted a type id that leaves src/nodes")
 	}
 	if _, err := os.Stat(filepath.Join(root, "demo", "src", "x.yaml")); !os.IsNotExist(err) {
@@ -115,7 +117,7 @@ func TestATypesPasswordIsNoSecretOfItsNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	topo := sc.Topology()
+	topo := sc.Topology
 	if err := r.SaveTopology(t.Context(), "demo", topo); err != nil {
 		t.Fatal(err)
 	}

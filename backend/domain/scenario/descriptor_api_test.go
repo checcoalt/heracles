@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"errors"
 	"reflect"
 	"regexp"
 	"strings"
@@ -246,7 +247,7 @@ func TestValidateTypeBody(t *testing.T) {
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), c.want) {
+			if !errors.Is(err, ErrInvalidContent) || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("ValidateTypeBody = %v, want %q", err, c.want)
 			}
 		})

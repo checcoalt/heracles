@@ -15,7 +15,7 @@ import {
   TextField,
 } from '../../../components';
 import { CopyIcon, DownloadIcon } from '../../../icons';
-import type { DeployLog, ScenarioSummary } from '../types';
+import type { DeployLog, ScenarioDetails, ScenarioSummary } from '../types';
 import { useResource } from '../../../hooks/useResource';
 import { LoadFailed } from '../../loading/LoadFailed';
 import { RiskList, TypeToConfirm, type Removal } from './Confirm';
@@ -28,7 +28,7 @@ import { NameAndIdFields } from './NameAndIdFields';
 interface RowDialogProps {
   open: boolean;
   onClose: () => void;
-  scenario: ScenarioSummary;
+  scenario: ScenarioDetails;
 }
 
 /** Edit details: description and icon; the id and the name are shown, never edited. */
@@ -211,6 +211,7 @@ export function DeleteDialog({
   onDeleted,
   onRelease,
 }: RowDialogProps & {
+  scenario: ScenarioSummary;
   /** Reads what the delete would lose, with the token that confirms that state. */
   inspect: (id: string) => Promise<Removal>;
   /** Deletes the scenario in the state inspected; a rejection is shown in the dialog. */
@@ -378,6 +379,7 @@ export function LogDrawer({
   load,
   onDownload,
 }: RowDialogProps & {
+  scenario: ScenarioSummary;
   /** Reads a scenario's log of its latest build or deploy; undefined before the first. */
   load: (id: string) => Promise<DeployLog | undefined>;
   /** Saves the log as the backend wrote it. */

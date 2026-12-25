@@ -35,7 +35,7 @@ func TestHandlersMapCancellationToCanceled(t *testing.T) {
 	err := fmt.Errorf("op: %w", context.Canceled)
 	for name, cerr := range map[string]*connect.Error{
 		"control":    mapControlError(err),
-		"management": mapManagementError(err, connect.CodeInternal),
+		"management": mapManagementError(err),
 		"vcs":        mapVCSError(err),
 		"editing":    mapEditingError(err),
 	} {
@@ -52,12 +52,29 @@ func TestHandlersMapAMissingScenarioToNotFound(t *testing.T) {
 	err := fmt.Errorf("scenario %q: %w", "ghost", &fs.PathError{Op: "open", Path: "/srv/scenarios/ghost", Err: fs.ErrNotExist})
 	for name, cerr := range map[string]*connect.Error{
 		"control":    mapControlError(err),
-		"management": mapManagementReadError(err),
+		"management": mapManagementError(err),
 		"vcs":        mapVCSError(err),
 		"editing":    mapEditingError(err),
 	} {
 		if cerr.Code() != connect.CodeNotFound || !strings.Contains(cerr.Message(), "/srv/scenarios/ghost") {
 			t.Errorf("%s = %v, want NotFound with the path", name, cerr)
+		}
+	}
+}
+
+// TestHandlersMapAnInvalidSourceToFailedPrecondition checks every handler's
+// error mapper answers a scenario whose source is not valid with
+// FailedPrecondition, not as a fault of the backend.
+func TestHandlersMapAnInvalidSourceToFailedPrecondition(t *testing.T) {
+	err := fmt.Errorf("scenario %q: %w", "demo", orchestration.ErrInvalidSource)
+	for name, cerr := range map[string]*connect.Error{
+		"control":    mapControlError(err),
+		"management": mapManagementError(err),
+		"vcs":        mapVCSError(err),
+		"editing":    mapEditingError(err),
+	} {
+		if cerr.Code() != connect.CodeFailedPrecondition {
+			t.Errorf("%s = %v, want FailedPrecondition", name, cerr)
 		}
 	}
 }

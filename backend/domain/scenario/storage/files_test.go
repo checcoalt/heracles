@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"heracles/backend/domain/scenario"
 )
 
 // TestReadWriteFileRoundTrip checks WriteFile content reads back through ReadFile.
@@ -63,7 +65,7 @@ func TestWriteFileRejectsOversized(t *testing.T) {
 	writeScenarioDir(t, root, "demo")
 	r := NewRepository(root, t.TempDir(), t.TempDir())
 
-	if err := r.WriteFile(t.Context(), "demo", "files/a.sh", "0123456789", 5); err == nil {
+	if err := r.WriteFile(t.Context(), "demo", "files/a.sh", "0123456789", 5); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error writing content past the byte cap")
 	}
 }
@@ -141,7 +143,7 @@ func TestWriteFileMkdirAllFails(t *testing.T) {
 		t.Fatalf("seed a colliding file: %v", err)
 	}
 
-	if err := r.WriteFile(t.Context(), "demo", "files/a.sh", "x", 1<<20); err == nil {
+	if err := r.WriteFile(t.Context(), "demo", "files/a.sh", "x", 1<<20); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error when src/files/ cannot be created")
 	}
 }
@@ -287,7 +289,7 @@ func TestUploadFileRejectsOversized(t *testing.T) {
 	writeScenarioDir(t, root, "demo")
 	r := NewRepository(root, t.TempDir(), t.TempDir())
 
-	if err := r.UploadFile(t.Context(), "demo", "a.bin", strings.NewReader("0123456789"), 5); err == nil {
+	if err := r.UploadFile(t.Context(), "demo", "a.bin", strings.NewReader("0123456789"), 5); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error uploading content past the byte cap")
 	}
 	if _, err := os.Stat(filepath.Join(root, "demo", "src", "files", "a.bin")); !os.IsNotExist(err) {
@@ -350,7 +352,7 @@ func TestDownloadFileRejectsDirectory(t *testing.T) {
 	if err := r.MakeDirectory(t.Context(), "demo", "images"); err != nil {
 		t.Fatalf("MakeDirectory: %v", err)
 	}
-	if _, err := r.DownloadFile(t.Context(), "demo", "images"); err == nil {
+	if _, err := r.DownloadFile(t.Context(), "demo", "images"); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error downloading a directory")
 	}
 }
@@ -568,7 +570,7 @@ func TestRenameFileRejectsMovingDirectoryIntoItsOwnSubtree(t *testing.T) {
 	if err := r.MakeDirectory(t.Context(), "demo", "plc"); err != nil {
 		t.Fatalf("MakeDirectory: %v", err)
 	}
-	if err := r.RenameFile(t.Context(), "demo", "plc", "plc/nested"); err == nil {
+	if err := r.RenameFile(t.Context(), "demo", "plc", "plc/nested"); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error moving a directory into its own subtree")
 	}
 }

@@ -25,9 +25,6 @@ var (
 	ErrVMImageExists = errors.New("vm image already exists")
 	// ErrVMImageNotFound is returned when a named VM image does not exist.
 	ErrVMImageNotFound = errors.New("vm image not found")
-	// ErrVMImageHeaderTooLong is returned when InspectVMImage is given more
-	// than the vmimage.HeaderBytes a verdict reads.
-	ErrVMImageHeaderTooLong = errors.New("vm image header too long")
 )
 
 // VMImage is one disk image of the shared vm/ library (paths.vm_dir), which a
@@ -250,16 +247,15 @@ func (o *Library) InspectVMImage(ctx context.Context, name string, header []byte
 		return VMImageInspection{}, err
 	}
 	if len(header) > vmimage.HeaderBytes {
-		return VMImageInspection{}, fmt.Errorf("%w: got %d bytes, a verdict reads the first %d", ErrVMImageHeaderTooLong, len(header), vmimage.HeaderBytes)
+		return VMImageInspection{}, fmt.Errorf("%w: vm image header too long: got %d bytes, a verdict reads the first %d", ErrInvalidContent, len(header), vmimage.HeaderBytes)
 	}
 	out := VMImageInspection{Info: vmimage.Detect(header)}
 	err := o.vmImages().checkNew(ctx, name)
-	var invalid invalidVMImageName
 	switch {
 	case err == nil:
 	case errors.Is(err, ErrVMImageExists):
 		out.NameProblem, out.NameTaken = err.Error(), true
-	case errors.As(err, &invalid):
+	case errors.Is(err, ErrInvalidContent):
 		out.NameProblem = err.Error()
 	default:
 		return VMImageInspection{}, err
@@ -426,9 +422,15 @@ type invalidVMImageName string
 // Error returns the reason.
 func (e invalidVMImageName) Error() string { return string(e) }
 
+// Is reports the refusal as an ErrInvalidContent.
+func (invalidVMImageName) Is(target error) bool { return target == ErrInvalidContent }
+
+// maxImageNameBytes is the longest file name Linux takes.
+const maxImageNameBytes = 255
+
 // validateVMImageName rejects any name that could escape the library: it
-// must be a bare file name, and not start with "." (dot files are the
-// library's staged images).
+// must be a bare file name the file system takes, and not start with "." (dot
+// files are the library's staged images).
 func validateVMImageName(name string) error {
 	if name == "" {
 		return invalidVMImageName("vm image name must not be empty")
@@ -438,6 +440,9 @@ func validateVMImageName(name string) error {
 	}
 	if strings.HasPrefix(name, ".") {
 		return invalidVMImageName(fmt.Sprintf("vm image name %q must not start with %q", name, "."))
+	}
+	if len(name) > maxImageNameBytes || strings.ContainsRune(name, 0) {
+		return invalidVMImageName(fmt.Sprintf("vm image name %q must be at most %d bytes and hold no NUL", name, maxImageNameBytes))
 	}
 	return nil
 }
@@ -484,7 +489,7 @@ func (l vmLibrary) storeStaged(ctx context.Context, path, name string) error {
 // written to a hidden temporary file and then linked to its name, so a
 // partial image is never visible; an existing image is ErrVMImageExists.
 func (l vmLibrary) save(ctx context.Context, name string, src io.Reader) error {
-	tmp, err := os.CreateTemp(l.dir, ".tmp-"+name+"-")
+	tmp, err := os.CreateTemp(l.dir, ".tmp-")
 	if err != nil {
 		return fmt.Errorf("stage vm image %q: %w", name, err)
 	}
@@ -500,7 +505,7 @@ func (l vmLibrary) save(ctx context.Context, name string, src io.Reader) error {
 	case copyErr != nil:
 		return fmt.Errorf("stage vm image %q: %w", name, copyErr)
 	case n > l.maxBytes:
-		return fmt.Errorf("vm image %q exceeds the %d byte limit", name, l.maxBytes)
+		return fmt.Errorf("vm image %q: %w: over the %d byte limit", name, ErrInvalidContent, l.maxBytes)
 	case closeErr != nil:
 		return fmt.Errorf("stage vm image %q: %w", name, closeErr)
 	}

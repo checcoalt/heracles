@@ -8,11 +8,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
 	"unicode/utf8"
 
+	"heracles/backend/domain/scenario"
 	"heracles/backend/logging"
 
 	"golang.org/x/sys/unix"
@@ -41,15 +43,32 @@ var (
 const pathEscapesText = "path escapes from parent"
 
 // confined marks err with ErrUnsafePath when an os.Root operation refused a
-// path resolving outside the root; any other error, nil included, passes
-// through unchanged.
+// path resolving outside the root, and as refused does otherwise; nil and a
+// missing file pass through.
 func confined(err error) error {
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	for e := err; e != nil; e = errors.Unwrap(e) {
 		if e.Error() == pathEscapesText {
 			return fmt.Errorf("%w: %w", ErrUnsafePath, err)
 		}
 	}
-	return err
+	return refused(err)
+}
+
+// misfitErrnos are the failures of a path that does not fit the tree it names
+// or the file system; every other errno is the host's.
+var misfitErrnos = []syscall.Errno{syscall.ENOENT, syscall.ENOTDIR, syscall.EISDIR, syscall.EEXIST, syscall.EINVAL, syscall.ENAMETOOLONG, syscall.ELOOP}
+
+// refused marks err, met while storing what a caller sent, with
+// scenario.ErrInvalidContent, unless the host failed.
+func refused(err error) error {
+	var errno syscall.Errno
+	if errors.As(err, &errno) && !slices.Contains(misfitErrnos, errno) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", scenario.ErrInvalidContent, err)
 }
 
 // FileEntry is one file or directory under a scenario's src/files/.
@@ -181,7 +200,7 @@ func (r *Repository) ReadFile(ctx context.Context, id, rel string) (string, erro
 func (r *Repository) WriteFile(ctx context.Context, id, rel, content string, maxBytes int64) error {
 	logging.Trace(ctx, nil, "write scenario file", "scenario_id", id, "path", rel, "bytes", len(content))
 	if int64(len(content)) > maxBytes {
-		return fmt.Errorf("script %q exceeds the %d-byte limit", rel, maxBytes)
+		return fmt.Errorf("%w: script %q exceeds the %d-byte limit", scenario.ErrInvalidContent, rel, maxBytes)
 	}
 	dir, err := r.existingScenarioDir(id)
 	if err != nil {
@@ -259,9 +278,9 @@ func (r *Repository) UploadFile(ctx context.Context, id, rel string, src io.Read
 	if err != nil {
 		return err
 	}
-	tmpName, err := stageReader(tmpDir, filepath.Base(path), src, maxBytes)
+	tmpName, err := stageReader(tmpDir, src, maxBytes)
 	if errors.Is(err, errTooLarge) {
-		return fmt.Errorf("file %q exceeds the %d-byte limit", rel, maxBytes)
+		return fmt.Errorf("%w: file %q exceeds the %d-byte limit", scenario.ErrInvalidContent, rel, maxBytes)
 	}
 	if err != nil {
 		return fmt.Errorf("upload file %q: %w", rel, err)
@@ -296,7 +315,7 @@ func (r *Repository) DownloadFile(ctx context.Context, id, rel string) (io.ReadC
 	}
 	if info.IsDir() {
 		_ = f.Close()
-		return nil, fmt.Errorf("path %q is a directory", rel)
+		return nil, fmt.Errorf("%w: path %q is a directory", scenario.ErrInvalidContent, rel)
 	}
 	return &stableReader{f: f, rel: rel, opened: stampOf(info)}, nil
 }
@@ -401,7 +420,7 @@ func (r *Repository) RenameFile(ctx context.Context, id, oldRel, newRel string) 
 		return fmt.Errorf("stat %q: %w", newRel, confined(err))
 	}
 	if oldInfo.IsDir() && (newPath == oldPath || strings.HasPrefix(newPath, oldPath+string(os.PathSeparator))) {
-		return fmt.Errorf("cannot move directory %q into its own subtree %q", oldRel, newRel)
+		return fmt.Errorf("%w: cannot move directory %q into its own subtree %q", scenario.ErrInvalidContent, oldRel, newRel)
 	}
 	undo, err := mkdirParents(root, newPath)
 	if err != nil {

@@ -34,7 +34,6 @@ const PLC = create(NodeTypeSchema, {
 });
 
 const WIRE = create(TopologySchema, {
-  revision: 'r1',
   types: [PLC],
   signals: [{ id: 'level' }],
   nodes: [
@@ -195,7 +194,6 @@ describe('modelFromWire', () => {
 
   it('avoids duplicate CAN names, ignores stale layout entries, and places buses cleanly for negative coords', () => {
     const wire = create(TopologySchema, {
-      revision: 'r1',
       nodes: [
         { name: 'ecu-1', runtime: Runtime.IMAGE, interfaces: [{ name: 'can0' }] },
         { name: 'vm-1', runtime: Runtime.VM, interfaces: [{ name: 'eth0' }] },
@@ -284,7 +282,7 @@ describe('modelToWire', () => {
   });
 
   it('saves a bus added from the library as a CAN bus with its layout, and no node', () => {
-    const empty = create(TopologySchema, { revision: 'r1' });
+    const empty = create(TopologySchema);
     const model = modelFromWire(empty, icon);
     const added = { ...model, buses: [busFromType('can-bus-1', [120, 400])] };
     const saved = modelToWire(added, empty);
@@ -317,7 +315,7 @@ describe('modelToWire', () => {
     });
     const [type] = libraryFromWire([AP], icon);
     if (!type) throw new Error('no type');
-    const empty = create(TopologySchema, { revision: 'r1' });
+    const empty = create(TopologySchema);
     const model = modelFromWire(empty, icon);
     const added = { ...model, nodes: [nodeFromType(type, 'ap-1', [0, 0])] };
     const saved = modelToWire(added, empty);
@@ -343,7 +341,7 @@ describe('modelToWire', () => {
       name: 'front',
       wire: configured(placed.node.wire, { ...cfg, gateway: '10.0.0.1' }),
     };
-    const empty = create(TopologySchema, { revision: 'r1' });
+    const empty = create(TopologySchema);
     const saved = modelToWire({ ...modelFromWire(empty, icon), nodes: [{ ...placed, node }] }, empty);
     expect(saved.nodes[0]).toMatchObject({
       name: 'front',
@@ -357,7 +355,6 @@ describe('modelToWire', () => {
   it('keeps the secrets of a renamed Wi-Fi interface and a renamed provider', () => {
     const enterprise = { radiusServerAddr: '10.0.0.5:1812', radiusSharedSecret: 'shared' };
     const wire = create(TopologySchema, {
-      revision: 'r1',
       nodes: [
         {
           id: 'x',

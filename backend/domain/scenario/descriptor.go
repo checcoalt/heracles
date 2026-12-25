@@ -84,6 +84,12 @@ func (d *Descriptor) SetTopology(t schema.Topology) {
 	d.raw.Annotations = toRawAnnotations(t.Annotations, t.Nodes)
 }
 
+// FillSecrets replaces each schema.RedactedSecret of the descriptor whose path
+// has a value in secrets, and returns how many it replaced.
+func (d *Descriptor) FillSecrets(secrets map[string]string) int {
+	return schema.FillSecrets(&d.raw, secrets)
+}
+
 // Scenario validates the descriptor and returns the scenario it holds.
 func (d *Descriptor) Scenario() (*schema.Scenario, error) {
 	return d.raw.validate(d.types)
@@ -189,13 +195,16 @@ func nodeID(n schema.Node) string {
 var typeIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 
 // ValidateTypeBody checks id against the authored-type id rule and body
-// with the decode a read applies, so an accepted body always loads.
+// with the decode a read applies, so an accepted body always loads. A refusal
+// is ErrInvalidContent.
 func ValidateTypeBody(id string, body []byte) error {
 	if !ValidTypeID(id) {
-		return fmt.Errorf("invalid node type id %q", id)
+		return fmt.Errorf("%w: invalid node type id %q", ErrInvalidContent, id)
 	}
-	_, err := DecodeType(body, id, "")
-	return err
+	if _, err := DecodeType(body, id, ""); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidContent, err)
+	}
+	return nil
 }
 
 // ValidTypeID reports whether id matches the authored-type id rule.

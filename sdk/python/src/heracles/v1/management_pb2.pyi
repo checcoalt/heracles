@@ -222,11 +222,19 @@ class DuplicateScenarioResponse(_message.Message):
     revision: str
     def __init__(self, revision: _Optional[str] = ...) -> None: ...
 
-class GetTopologyRequest(_message.Message):
+class GetScenarioRequest(_message.Message):
     __slots__ = ("scenario_id",)
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
+
+class GetScenarioResponse(_message.Message):
+    __slots__ = ("scenario", "revision")
+    SCENARIO_FIELD_NUMBER: _ClassVar[int]
+    REVISION_FIELD_NUMBER: _ClassVar[int]
+    scenario: _topology_pb2.Scenario
+    revision: str
+    def __init__(self, scenario: _Optional[_Union[_topology_pb2.Scenario, _Mapping]] = ..., revision: _Optional[str] = ...) -> None: ...
 
 class PutTopologyRequest(_message.Message):
     __slots__ = ("scenario_id", "topology", "expected_revision")

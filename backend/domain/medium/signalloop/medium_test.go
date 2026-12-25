@@ -21,7 +21,7 @@ func testManager(t *testing.T, sc *schema.Scenario) *Manager {
 // TestManagerRead checks Build registers every scenario signal at zero, and
 // Read reports a signal's value with its write count, or ok=false.
 func TestManagerRead(t *testing.T) {
-	m := testManager(t, &schema.Scenario{Signals: []schema.Signal{{ID: "a"}, {ID: "b"}}})
+	m := testManager(t, &schema.Scenario{Topology: schema.Topology{Signals: []schema.Signal{{ID: "a"}, {ID: "b"}}}})
 	m.front.setAll("a=4.5")
 
 	tests := []struct {
@@ -48,7 +48,7 @@ func TestManagerRead(t *testing.T) {
 // TestManagerRunServesTheSignals checks a value written through the running
 // front is what Read returns, and Run returns nil once its context ends.
 func TestManagerRunServesTheSignals(t *testing.T) {
-	m := testManager(t, &schema.Scenario{Signals: []schema.Signal{{ID: "s"}}})
+	m := testManager(t, &schema.Scenario{Topology: schema.Topology{Signals: []schema.Signal{{ID: "s"}}}})
 	ctx, cancel := context.WithCancel(context.Background())
 	runDone := make(chan error, 1)
 	go func() { runDone <- m.Run(ctx) }()

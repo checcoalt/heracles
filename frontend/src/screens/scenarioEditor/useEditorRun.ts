@@ -16,7 +16,7 @@ export type EditorRunCalls = Pick<
 export interface EditorRunOptions {
   scenario: string;
   calls: EditorRunCalls;
-  /** The phase and failure the scenario list read, shown until the first read of the run. */
+  /** The phase and failure read when the editor opened, shown until the next read of the run. */
   initial: { phase: RunPhase; failure?: string };
   /** The source revision a deploy or build runs: what is on screen, once it is saved. */
   revision: () => Promise<string>;

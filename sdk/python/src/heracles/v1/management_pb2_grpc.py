@@ -4,7 +4,6 @@ import grpc
 import warnings
 
 from heracles.v1 import management_pb2 as heracles_dot_v1_dot_management__pb2
-from heracles.v1 import topology_pb2 as heracles_dot_v1_dot_topology__pb2
 
 GRPC_GENERATED_VERSION = '1.81.1'
 GRPC_VERSION = grpc.__version__
@@ -74,10 +73,10 @@ class ManagementServiceStub:
                 request_serializer=heracles_dot_v1_dot_management__pb2.DuplicateScenarioRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_management__pb2.DuplicateScenarioResponse.FromString,
                 _registered_method=True)
-        self.GetTopology = channel.unary_unary(
-                '/heracles.v1.ManagementService/GetTopology',
-                request_serializer=heracles_dot_v1_dot_management__pb2.GetTopologyRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_topology__pb2.Topology.FromString,
+        self.GetScenario = channel.unary_unary(
+                '/heracles.v1.ManagementService/GetScenario',
+                request_serializer=heracles_dot_v1_dot_management__pb2.GetScenarioRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_management__pb2.GetScenarioResponse.FromString,
                 _registered_method=True)
         self.PutTopology = channel.unary_unary(
                 '/heracles.v1.ManagementService/PutTopology',
@@ -228,8 +227,10 @@ class ManagementServiceServicer:
         archive to import, or a disk image for the shared vm/ library) and
         returns the session's id and the largest chunk AppendUpload accepts. It
         checks the target first (a valid id or file name not taken yet), so a
-        doomed upload fails before any byte is sent. Uploads are a session of
-        unary calls because a browser cannot send a client-streaming request.
+        doomed upload fails before any byte is sent. With
+        management.max_upload_sessions sessions open it is RESOURCE_EXHAUSTED.
+        Uploads are a session of unary calls because a browser cannot send a
+        client-streaming request.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -287,17 +288,20 @@ class ManagementServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def GetTopology(self, request, context):
-        """GetTopology reads a scenario's current signals, nodes and links, with
-        the source revision they belong to (Topology.revision).
+    def GetScenario(self, request, context):
+        """GetScenario reads a scenario's name, description, icon and topology,
+        secrets included, with the source revision they belong to. An unknown
+        scenario is NOT_FOUND; one whose source does not decode or validate is
+        FAILED_PRECONDITION.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def PutTopology(self, request, context):
-        """PutTopology validates and replaces a scenario's signals, nodes and links,
-        leaving its id untouched, provided expected_revision is current. It is
+        """PutTopology validates and replaces a scenario's topology, leaving its id,
+        name, description and icon untouched, provided expected_revision is
+        current. A topology that fails validation is INVALID_ARGUMENT. It is
         atomic: a scenario that fails validation is left as it was. Validation is
         the editing contract, not deploy readiness: a draft that Deploy would
         still refuse is saved.
@@ -606,10 +610,10 @@ def add_ManagementServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_management__pb2.DuplicateScenarioRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_management__pb2.DuplicateScenarioResponse.SerializeToString,
             ),
-            'GetTopology': grpc.unary_unary_rpc_method_handler(
-                    servicer.GetTopology,
-                    request_deserializer=heracles_dot_v1_dot_management__pb2.GetTopologyRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_topology__pb2.Topology.SerializeToString,
+            'GetScenario': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetScenario,
+                    request_deserializer=heracles_dot_v1_dot_management__pb2.GetScenarioRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_management__pb2.GetScenarioResponse.SerializeToString,
             ),
             'PutTopology': grpc.unary_unary_rpc_method_handler(
                     servicer.PutTopology,
@@ -941,7 +945,7 @@ class ManagementService:
             _registered_method=True)
 
     @staticmethod
-    def GetTopology(request,
+    def GetScenario(request,
             target,
             options=(),
             channel_credentials=None,
@@ -954,9 +958,9 @@ class ManagementService:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/heracles.v1.ManagementService/GetTopology',
-            heracles_dot_v1_dot_management__pb2.GetTopologyRequest.SerializeToString,
-            heracles_dot_v1_dot_topology__pb2.Topology.FromString,
+            '/heracles.v1.ManagementService/GetScenario',
+            heracles_dot_v1_dot_management__pb2.GetScenarioRequest.SerializeToString,
+            heracles_dot_v1_dot_management__pb2.GetScenarioResponse.FromString,
             options,
             channel_credentials,
             insecure,

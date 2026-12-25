@@ -1214,8 +1214,20 @@ class NodeType(_message.Message):
     load_error: str
     def __init__(self, id: _Optional[str] = ..., category: _Optional[str] = ..., node: _Optional[_Union[Node, _Mapping]] = ..., revision: _Optional[str] = ..., load_error: _Optional[str] = ...) -> None: ...
 
+class Scenario(_message.Message):
+    __slots__ = ("name", "description", "icon", "topology")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    ICON_FIELD_NUMBER: _ClassVar[int]
+    TOPOLOGY_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    description: str
+    icon: str
+    topology: Topology
+    def __init__(self, name: _Optional[str] = ..., description: _Optional[str] = ..., icon: _Optional[str] = ..., topology: _Optional[_Union[Topology, _Mapping]] = ...) -> None: ...
+
 class Topology(_message.Message):
-    __slots__ = ("types", "nodes", "links", "signals", "layout", "buses", "bus_layout", "annotations", "revision")
+    __slots__ = ("types", "nodes", "links", "signals", "layout", "buses", "bus_layout", "annotations")
     class LayoutEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -1238,7 +1250,6 @@ class Topology(_message.Message):
     BUSES_FIELD_NUMBER: _ClassVar[int]
     BUS_LAYOUT_FIELD_NUMBER: _ClassVar[int]
     ANNOTATIONS_FIELD_NUMBER: _ClassVar[int]
-    REVISION_FIELD_NUMBER: _ClassVar[int]
     types: _containers.RepeatedCompositeFieldContainer[NodeType]
     nodes: _containers.RepeatedCompositeFieldContainer[Node]
     links: _containers.RepeatedCompositeFieldContainer[Link]
@@ -1247,5 +1258,4 @@ class Topology(_message.Message):
     buses: _containers.RepeatedCompositeFieldContainer[Bus]
     bus_layout: _containers.MessageMap[str, BusLayout]
     annotations: _containers.RepeatedCompositeFieldContainer[Annotation]
-    revision: str
-    def __init__(self, types: _Optional[_Iterable[_Union[NodeType, _Mapping]]] = ..., nodes: _Optional[_Iterable[_Union[Node, _Mapping]]] = ..., links: _Optional[_Iterable[_Union[Link, _Mapping]]] = ..., signals: _Optional[_Iterable[_Union[Signal, _Mapping]]] = ..., layout: _Optional[_Mapping[str, NodeLayout]] = ..., buses: _Optional[_Iterable[_Union[Bus, _Mapping]]] = ..., bus_layout: _Optional[_Mapping[str, BusLayout]] = ..., annotations: _Optional[_Iterable[_Union[Annotation, _Mapping]]] = ..., revision: _Optional[str] = ...) -> None: ...
+    def __init__(self, types: _Optional[_Iterable[_Union[NodeType, _Mapping]]] = ..., nodes: _Optional[_Iterable[_Union[Node, _Mapping]]] = ..., links: _Optional[_Iterable[_Union[Link, _Mapping]]] = ..., signals: _Optional[_Iterable[_Union[Signal, _Mapping]]] = ..., layout: _Optional[_Mapping[str, NodeLayout]] = ..., buses: _Optional[_Iterable[_Union[Bus, _Mapping]]] = ..., bus_layout: _Optional[_Mapping[str, BusLayout]] = ..., annotations: _Optional[_Iterable[_Union[Annotation, _Mapping]]] = ...) -> None: ...

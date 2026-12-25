@@ -1,7 +1,7 @@
 import { phaseFromWire } from './run';
 import { count } from '../format/plural';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
-import type { DeployLog, ScenarioSummary } from '../features/scenarios/types';
+import type { DeployLog, ScenarioDetails, ScenarioRef, ScenarioSummary } from '../features/scenarios/types';
 import type { Removal, Risk } from '../features/scenarios/dialogs/Confirm';
 import { controlClient, editingClient, managementClient, vcsClient } from './client';
 import { isClean, workFromWire } from './editing';
@@ -12,6 +12,16 @@ import { importsApi } from './imports';
 import type { Summary } from './generated/heracles/v1/control_pb';
 import type { RemovalReport } from './generated/heracles/v1/vcs_pb';
 
+/** What scenario `id` is called and how it is shown; one without a name shows its id. */
+export function detailsFromWire(id: string, s: Omit<ScenarioDetails, 'id'>): ScenarioDetails {
+  return {
+    id,
+    name: s.name || id,
+    ...(s.description && { description: s.description }),
+    ...(s.icon && { icon: s.icon }),
+  };
+}
+
 /**
  * One scenario of the list as the pages read it. The wire names a node type by its id only, so the
  * id stands in for the label until the page joins it with the node type library. A scenario whose
@@ -20,10 +30,7 @@ import type { RemovalReport } from './generated/heracles/v1/vcs_pb';
 export function summaryFromWire(s: Summary): ScenarioSummary {
   const github = s.githubRepository;
   return {
-    id: s.id,
-    name: s.name || s.id,
-    ...(s.description && { description: s.description }),
-    ...(s.icon && { icon: s.icon }),
+    ...detailsFromWire(s.id, s),
     nodeTypes: s.nodeTypes.map((t) => ({
       type: t.type,
       label: t.type,
@@ -93,9 +100,6 @@ async function drain(stream: AsyncIterable<unknown>): Promise<void> {
   while (!step.done) step = await events.next();
 }
 
-/** A scenario as a write names it: its id and the revision the list last saw. */
-type Ref = Pick<ScenarioSummary, 'id' | 'revision'>;
-
 /** The calls of the Scenarios page, as its props name them. */
 export const scenariosApi = {
   /** Lists every scenario with its state. */
@@ -115,14 +119,14 @@ export const scenariosApi = {
    * Saves the description and the icon, and resolves to the revision the write produced; the
    * backend keeps a scenario's name as created.
    */
-  edit: (s: Ref, v: { description: string; icon: string }): Promise<string> =>
+  edit: (s: ScenarioRef, v: { description: string; icon: string }): Promise<string> =>
     call(
       async () =>
         (await managementClient.updateMetadata({ scenarioId: s.id, expectedRevision: s.revision, ...v }))
           .revision,
     ),
   /** Copies a scenario's sources under a new id and name. */
-  duplicate: (s: Ref, copy: { id: string; name: string }): Promise<void> =>
+  duplicate: (s: ScenarioRef, copy: { id: string; name: string }): Promise<void> =>
     call(async () => {
       await managementClient.duplicateScenario({ scenarioId: s.id, expectedRevision: s.revision, ...copy });
     }),
@@ -158,7 +162,7 @@ export const scenariosApi = {
    * the list shows it as failed, with the reason. Only a backend or Docker that cannot be reached
    * rejects.
    */
-  deploy: (s: Ref): Promise<void> =>
+  deploy: (s: ScenarioRef): Promise<void> =>
     call(() => drain(controlClient.deploy({ scenarioId: s.id, expectedRevision: s.revision }))),
   /** Stops a scenario and removes its nodes; also cancels a deploy that is starting. */
   stop: (id: string): Promise<void> => call(() => drain(controlClient.destroy({ scenarioId: id }))),

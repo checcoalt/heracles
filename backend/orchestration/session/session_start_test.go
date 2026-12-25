@@ -171,11 +171,13 @@ func TestSessionStartsWithoutANodeNotReadyInTime(t *testing.T) {
 func TestDeployStreamCarriesPerNodeProgress(t *testing.T) {
 	sc := &schema.Scenario{
 		ID: "demo",
-		Nodes: []schema.Node{
-			{Name: "a", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Interfaces: []schema.Interface{{Name: "eth1"}}},
-			{Name: "b", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Interfaces: []schema.Interface{{Name: "eth1"}}},
+		Topology: schema.Topology{
+			Nodes: []schema.Node{
+				{Name: "a", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Interfaces: []schema.Interface{{Name: "eth1"}}},
+				{Name: "b", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Interfaces: []schema.Interface{{Name: "eth1"}}},
+			},
+			Links: []schema.Link{{A: schema.Endpoint{Node: "a", Iface: "eth1"}, B: schema.Endpoint{Node: "b", Iface: "eth1"}}},
 		},
-		Links: []schema.Link{{A: schema.Endpoint{Node: "a", Iface: "eth1"}, B: schema.Endpoint{Node: "b", Iface: "eth1"}}},
 	}
 	s := newTestSession(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 	evs, _ := s.Events()

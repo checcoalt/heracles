@@ -119,16 +119,12 @@ var editingErrors = refusals[heraclesv1.EditingReason]{
 }
 
 // mapEditingError maps an editing-session error to its Connect error: an
-// editing refusal with its EditingError detail, a source conflict with its
-// detail, a missing scenario NotFound, a cancelled call, or Internal.
+// editing refusal with its EditingError detail, or serviceError's.
 func mapEditingError(err error) *connect.Error {
 	if code, reason, ok := editingErrors.find(err); ok {
 		return detailedError(code, err, &heraclesv1.EditingError{Reason: reason})
 	}
-	if conflict := sourceConflictError(err); conflict != nil {
-		return conflict
-	}
-	return commonError(err)
+	return serviceError(err, nil)
 }
 
 // bufferStateToProto maps buffer states to the wire; bufferStateFromProto is

@@ -80,9 +80,9 @@ func TestRevisionsRoundTripOverWire(t *testing.T) {
 	mgmt := &fakeManagement{revision: "rev-out", getFileContent: "x"}
 	client := newMgmtClient(t, mgmt)
 
-	topo, err := client.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "demo"}))
+	topo, err := client.GetScenario(ctx, connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: "demo"}))
 	if err != nil || topo.Msg.GetRevision() != "rev-out" {
-		t.Fatalf("GetTopology revision = %q, %v", topo.Msg.GetRevision(), err)
+		t.Fatalf("GetScenario revision = %q, %v", topo.Msg.GetRevision(), err)
 	}
 	file, err := client.GetScenarioFile(ctx, connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: "demo", Path: "files/a.py"}))
 	if err != nil || file.Msg.GetRevision() != "rev-out" {

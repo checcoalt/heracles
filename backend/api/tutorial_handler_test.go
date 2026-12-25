@@ -56,8 +56,10 @@ func TestListTutorialsTranslatesTheCatalog(t *testing.T) {
 func TestGetTemplateReturnsMetadataAndTopology(t *testing.T) {
 	mgmt := &fakeManagement{template: &schema.Scenario{
 		ID: "tank", Name: "Draining Tank", Description: "A tank.", Icon: "Gauge",
-		Signals: []schema.Signal{{ID: "level"}},
-		Nodes:   []schema.Node{{Name: "tank", Runtime: schema.RuntimePlant}},
+		Topology: schema.Topology{
+			Signals: []schema.Signal{{ID: "level"}},
+			Nodes:   []schema.Node{{Name: "tank", Runtime: schema.RuntimePlant}},
+		},
 	}}
 	resp, err := newTutorialClient(t, mgmt).GetTemplate(context.Background(), connect.NewRequest(&heraclesv1.GetTemplateRequest{TemplateId: "tank"}))
 	if err != nil {
@@ -71,7 +73,7 @@ func TestGetTemplateReturnsMetadataAndTopology(t *testing.T) {
 		t.Errorf("metadata = %v", got)
 	}
 	if len(got.GetTopology().GetNodes()) != 1 || got.GetTopology().GetNodes()[0].GetName() != "tank" ||
-		len(got.GetTopology().GetSignals()) != 1 || got.GetTopology().GetRevision() != "" {
+		len(got.GetTopology().GetSignals()) != 1 {
 		t.Errorf("topology = %v", got.GetTopology())
 	}
 }

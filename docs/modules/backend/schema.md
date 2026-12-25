@@ -11,11 +11,11 @@
 classDiagram
     class Scenario {
         ID, Name, Description, Icon
+        Topology
         +HasActor() bool
-        +Topology() Topology
     }
     class Topology {
-        Signals, Nodes, Links, Buses
+        Types, Signals, Nodes, Links, Buses
         Layout, BusLayout, Annotations
     }
     class Node {

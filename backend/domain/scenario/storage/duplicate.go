@@ -45,8 +45,8 @@ func (r *Repository) Duplicate(ctx context.Context, s *Snapshot, id, name string
 		return err
 	}
 	d.Rename(id, name)
-	if _, err := d.Scenario(); err != nil {
-		return fmt.Errorf("scenario %q: %w", id, err)
+	if _, err := validate(id, d); err != nil {
+		return err
 	}
 	out, err := d.Marshal()
 	if err != nil {
@@ -110,7 +110,7 @@ func (s *Snapshot) copyLink(p, key, target string) error {
 		return fmt.Errorf("%s: %w", key, ErrSourceUnstable)
 	}
 	if err := symlinkInsideSrc(srcRel+"/"+key, linkname); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrInvalidSource, err)
 	}
 	return os.Symlink(linkname, target)
 }

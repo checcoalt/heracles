@@ -80,8 +80,9 @@ func (o *Library) DuplicateScenario(ctx context.Context, sourceID, expectedRevis
 	return rev, err
 }
 
-// GetTopology reads scenario id's topology with the revision it belongs to.
-func (o *Library) GetTopology(ctx context.Context, id string) (schema.Topology, string, error) {
+// GetScenario reads scenario id, its secrets included, with the revision it
+// belongs to.
+func (o *Library) GetScenario(ctx context.Context, id string) (*schema.Scenario, string, error) {
 	var sc *schema.Scenario
 	rev, err := o.sources.Read(ctx, id, func() error {
 		var err error
@@ -89,9 +90,9 @@ func (o *Library) GetTopology(ctx context.Context, id string) (schema.Topology, 
 		return err
 	})
 	if err != nil {
-		return schema.Topology{}, "", err
+		return nil, "", err
 	}
-	return sc.Topology(), rev, nil
+	return sc, rev, nil
 }
 
 // PutTopology validates and writes scenario id's topology at

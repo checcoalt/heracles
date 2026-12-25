@@ -114,7 +114,7 @@ func TestDuplicateRefusesATakenOrInvalidID(t *testing.T) {
 	if err := duplicateForTest(t, r, "demo", "x"); !errors.Is(err, ErrExists) {
 		t.Fatalf("Duplicate onto itself = %v, want ErrExists", err)
 	}
-	if err := duplicateForTest(t, r, "../evil", "x"); err == nil || !strings.Contains(err.Error(), "invalid scenario id") {
+	if err := duplicateForTest(t, r, "../evil", "x"); !errors.Is(err, ErrInvalidID) || !strings.Contains(err.Error(), "invalid scenario id") {
 		t.Fatalf("Duplicate with an invalid id = %v", err)
 	}
 	entries, err := os.ReadDir(root)

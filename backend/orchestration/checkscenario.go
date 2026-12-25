@@ -16,6 +16,9 @@ import (
 // ErrScenarioNotFound reports a scenario id with no scenario behind it.
 var ErrScenarioNotFound = storage.ErrScenarioNotFound
 
+// ErrInvalidSource reports a scenario whose source does not decode or validate.
+var ErrInvalidSource = storage.ErrInvalidSource
+
 // ScenarioProblem aliases scenario.Problem.
 type ScenarioProblem = scenario.Problem
 

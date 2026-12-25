@@ -8,16 +8,7 @@ type Scenario struct {
 	Name        string
 	Description string
 	Icon        string
-	// Types are the node types its nodes name, sorted by id.
-	Types   []NodeType
-	Signals []Signal
-	Nodes   []Node
-	Links   []Link
-	Buses   []Bus
-	Layout  map[string]NodeLayout
-	// BusLayout maps a bus's name to its canvas-only screen position.
-	BusLayout   map[string]BusLayout
-	Annotations []Annotation
+	Topology
 }
 
 // Topology is the editable part of a scenario: everything but its identity
@@ -39,11 +30,6 @@ type Topology struct {
 // HasActor reports whether any node of sc is an AI actor.
 func (sc *Scenario) HasActor() bool {
 	return slices.ContainsFunc(sc.Nodes, func(n Node) bool { return n.Actor })
-}
-
-// Topology returns sc's editable part.
-func (sc *Scenario) Topology() Topology {
-	return Topology{Types: sc.Types, Signals: sc.Signals, Nodes: sc.Nodes, Links: sc.Links, Buses: sc.Buses, Layout: sc.Layout, BusLayout: sc.BusLayout, Annotations: sc.Annotations}
 }
 
 // Signal is a validated analog signal definition: its scenario-unique id.

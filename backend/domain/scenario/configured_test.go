@@ -69,7 +69,7 @@ func TestConfiguredFieldsReplaceTheDefaults(t *testing.T) {
 				if n.UI == nil || n.UI.Label != "Linux" || n.Category != "endpoints" {
 					t.Fatalf("ui %+v, category %q, want the type's", n.UI, n.Category)
 				}
-				d.SetTopology(sc.Topology())
+				d.SetTopology(sc.Topology)
 				out, err := d.Marshal()
 				if err != nil {
 					t.Fatal(err)

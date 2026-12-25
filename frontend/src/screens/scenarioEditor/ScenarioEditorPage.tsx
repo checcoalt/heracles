@@ -6,13 +6,13 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Button, EmptyState, PageHeader, Skeleton } from '../../components';
 import { ScenariosIcon } from '../../icons';
 import { ScenarioEditorScreen, type ScenarioManageCalls } from './ScenarioEditorScreen';
-import type { EditorLoad } from '../../api/topology';
+import type { OpenScenario } from '../../api/topology';
 import { LoadFailed } from '../../features/loading/LoadFailed';
 import { useResource } from '../../hooks/useResource';
 
 export interface ScenarioEditorPageProps {
   /** Opens a scenario for editing; undefined when no scenario has that id. */
-  load: (id: string) => Promise<EditorLoad | undefined>;
+  load: (id: string) => Promise<OpenScenario | undefined>;
   /** The run and node calls. */
   runCalls: RunCalls;
   /** Opens node shells of a scenario. */
@@ -69,7 +69,6 @@ export function ScenarioEditorPage({ load, runCalls, shells, editing, manage }: 
   return (
     <ScenarioEditorScreen
       key={data.session}
-      scenario={data.scenario}
       opened={data}
       runCalls={runCalls}
       connectShell={shell}

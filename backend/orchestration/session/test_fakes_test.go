@@ -753,8 +753,10 @@ func noHardware() *hardware.Manager {
 func oneSignalScenario() *schema.Scenario {
 	return &schema.Scenario{
 		ID: "demo",
-		Signals: []schema.Signal{
-			{ID: "s"},
+		Topology: schema.Topology{
+			Signals: []schema.Signal{
+				{ID: "s"},
+			},
 		},
 	}
 }

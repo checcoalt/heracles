@@ -66,10 +66,10 @@ type TutorialServiceClient interface {
 	// element (a blob or data URL), never inline it as markup. An unknown
 	// slug is NOT_FOUND.
 	GetChapterImages(context.Context, *connect.Request[v1.GetChapterImagesRequest]) (*connect.Response[v1.GetChapterImagesResponse], error)
-	// GetTemplate returns one scenario template's metadata and topology, for
-	// a chapter to preview what trying it creates. An id no chapter embeds is
-	// NOT_FOUND.
-	GetTemplate(context.Context, *connect.Request[v1.GetTemplateRequest]) (*connect.Response[v1.GetTemplateResponse], error)
+	// GetTemplate returns one scenario template, for a chapter to preview what
+	// trying it creates; its name, description and icon are the defaults a
+	// client proposes. An id no chapter embeds is NOT_FOUND.
+	GetTemplate(context.Context, *connect.Request[v1.GetTemplateRequest]) (*connect.Response[v1.Scenario], error)
 }
 
 // NewTutorialServiceClient constructs a client for the heracles.v1.TutorialService service. By
@@ -95,7 +95,7 @@ func NewTutorialServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(tutorialServiceMethods.ByName("GetChapterImages")),
 			connect.WithClientOptions(opts...),
 		),
-		getTemplate: connect.NewClient[v1.GetTemplateRequest, v1.GetTemplateResponse](
+		getTemplate: connect.NewClient[v1.GetTemplateRequest, v1.Scenario](
 			httpClient,
 			baseURL+TutorialServiceGetTemplateProcedure,
 			connect.WithSchema(tutorialServiceMethods.ByName("GetTemplate")),
@@ -108,7 +108,7 @@ func NewTutorialServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 type tutorialServiceClient struct {
 	listTutorials    *connect.Client[v1.ListTutorialsRequest, v1.ListTutorialsResponse]
 	getChapterImages *connect.Client[v1.GetChapterImagesRequest, v1.GetChapterImagesResponse]
-	getTemplate      *connect.Client[v1.GetTemplateRequest, v1.GetTemplateResponse]
+	getTemplate      *connect.Client[v1.GetTemplateRequest, v1.Scenario]
 }
 
 // ListTutorials calls heracles.v1.TutorialService.ListTutorials.
@@ -122,7 +122,7 @@ func (c *tutorialServiceClient) GetChapterImages(ctx context.Context, req *conne
 }
 
 // GetTemplate calls heracles.v1.TutorialService.GetTemplate.
-func (c *tutorialServiceClient) GetTemplate(ctx context.Context, req *connect.Request[v1.GetTemplateRequest]) (*connect.Response[v1.GetTemplateResponse], error) {
+func (c *tutorialServiceClient) GetTemplate(ctx context.Context, req *connect.Request[v1.GetTemplateRequest]) (*connect.Response[v1.Scenario], error) {
 	return c.getTemplate.CallUnary(ctx, req)
 }
 
@@ -140,10 +140,10 @@ type TutorialServiceHandler interface {
 	// element (a blob or data URL), never inline it as markup. An unknown
 	// slug is NOT_FOUND.
 	GetChapterImages(context.Context, *connect.Request[v1.GetChapterImagesRequest]) (*connect.Response[v1.GetChapterImagesResponse], error)
-	// GetTemplate returns one scenario template's metadata and topology, for
-	// a chapter to preview what trying it creates. An id no chapter embeds is
-	// NOT_FOUND.
-	GetTemplate(context.Context, *connect.Request[v1.GetTemplateRequest]) (*connect.Response[v1.GetTemplateResponse], error)
+	// GetTemplate returns one scenario template, for a chapter to preview what
+	// trying it creates; its name, description and icon are the defaults a
+	// client proposes. An id no chapter embeds is NOT_FOUND.
+	GetTemplate(context.Context, *connect.Request[v1.GetTemplateRequest]) (*connect.Response[v1.Scenario], error)
 }
 
 // NewTutorialServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -196,6 +196,6 @@ func (UnimplementedTutorialServiceHandler) GetChapterImages(context.Context, *co
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.TutorialService.GetChapterImages is not implemented"))
 }
 
-func (UnimplementedTutorialServiceHandler) GetTemplate(context.Context, *connect.Request[v1.GetTemplateRequest]) (*connect.Response[v1.GetTemplateResponse], error) {
+func (UnimplementedTutorialServiceHandler) GetTemplate(context.Context, *connect.Request[v1.GetTemplateRequest]) (*connect.Response[v1.Scenario], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.TutorialService.GetTemplate is not implemented"))
 }

@@ -122,7 +122,7 @@ func (s *Snapshot) addEntry(srcDir string, e SourceEntry) error {
 		s.files[e.Path] = stamp
 		return nil
 	default:
-		return fmt.Errorf("%s is not a regular file, directory, or symlink", e.Path)
+		return fmt.Errorf("%w: %s is not a regular file, directory, or symlink", ErrInvalidSource, e.Path)
 	}
 }
 

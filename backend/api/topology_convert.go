@@ -26,6 +26,11 @@ var runtimeToProto = map[schema.Runtime]heraclesv1.Runtime{
 
 var protoToRuntime = invert(runtimeToProto)
 
+// toProtoScenario converts a scenario, but its id, to the wire message.
+func toProtoScenario(sc *schema.Scenario) *heraclesv1.Scenario {
+	return &heraclesv1.Scenario{Name: sc.Name, Description: sc.Description, Icon: sc.Icon, Topology: toProtoTopology(sc.Topology)}
+}
+
 // toProtoTopology converts a domain topology to the wire message; it never
 // fails.
 func toProtoTopology(topo schema.Topology) *heraclesv1.Topology {
@@ -35,8 +40,8 @@ func toProtoTopology(topo schema.Topology) *heraclesv1.Topology {
 		Nodes:       mapSlice(topo.Nodes, toProtoNode),
 		Links:       mapSlice(topo.Links, toProtoLink),
 		Buses:       mapSlice(topo.Buses, toProtoBus),
-		Layout:      toProtoNodeLayoutMap(topo.Layout),
-		BusLayout:   toProtoBusLayoutMap(topo.BusLayout),
+		Layout:      mapValues(topo.Layout, toProtoNodeLayout),
+		BusLayout:   mapValues(topo.BusLayout, toProtoBusLayout),
 		Annotations: mapSlice(topo.Annotations, toProtoAnnotation),
 	}
 }
@@ -50,8 +55,8 @@ func fromProtoTopology(t *heraclesv1.Topology) (schema.Topology, error) {
 		Nodes:       make([]schema.Node, len(t.GetNodes())),
 		Links:       mapSlice(t.GetLinks(), fromProtoLink),
 		Buses:       make([]schema.Bus, len(t.GetBuses())),
-		Layout:      fromProtoNodeLayoutMap(t.GetLayout()),
-		BusLayout:   fromProtoBusLayoutMap(t.GetBusLayout()),
+		Layout:      mapValues(t.GetLayout(), fromProtoNodeLayout),
+		BusLayout:   mapValues(t.GetBusLayout(), fromProtoBusLayout),
 		Annotations: make([]schema.Annotation, len(t.GetAnnotations())),
 	}
 	var err error
@@ -89,71 +94,30 @@ func toProtoNodeType(t schema.NodeType) *heraclesv1.NodeType {
 	return out
 }
 
-// toProtoBusLayoutMap converts the buses' canvas positions to their wire
-// shape; nil in, nil out.
-func toProtoBusLayoutMap(layout map[string]schema.BusLayout) map[string]*heraclesv1.BusLayout {
-	if layout == nil {
-		return nil
-	}
-	out := make(map[string]*heraclesv1.BusLayout, len(layout))
-	for name, l := range layout {
-		out[name] = &heraclesv1.BusLayout{X: l.X, Y: l.Y}
-	}
-	return out
+// toProtoBusLayout converts a bus's canvas position.
+func toProtoBusLayout(l schema.BusLayout) *heraclesv1.BusLayout {
+	return &heraclesv1.BusLayout{X: l.X, Y: l.Y}
 }
 
-// fromProtoBusLayoutMap is the inverse of toProtoBusLayoutMap; empty in, nil
-// out.
-func fromProtoBusLayoutMap(layout map[string]*heraclesv1.BusLayout) map[string]schema.BusLayout {
-	if len(layout) == 0 {
-		return nil
-	}
-	out := make(map[string]schema.BusLayout, len(layout))
-	for name, l := range layout {
-		out[name] = schema.BusLayout{X: l.GetX(), Y: l.GetY()}
-	}
-	return out
+// fromProtoBusLayout is the inverse of toProtoBusLayout.
+func fromProtoBusLayout(l *heraclesv1.BusLayout) schema.BusLayout {
+	return schema.BusLayout{X: l.GetX(), Y: l.GetY()}
 }
 
-// toProtoNodeLayoutMap converts a canvas layout map to its wire shape; nil in,
-// nil out.
-func toProtoNodeLayoutMap(layout map[string]schema.NodeLayout) map[string]*heraclesv1.NodeLayout {
-	if layout == nil {
-		return nil
-	}
-	out := make(map[string]*heraclesv1.NodeLayout, len(layout))
-	for name, l := range layout {
-		ifaces := mapSlice(l.Interfaces, func(il schema.InterfaceLayout) *heraclesv1.InterfaceLayout {
-			return &heraclesv1.InterfaceLayout{
-				Name:      il.Name,
-				Placement: il.Placement,
-				Bus:       il.Bus,
-			}
-		})
-		out[name] = &heraclesv1.NodeLayout{X: l.X, Y: l.Y, Interfaces: ifaces}
-	}
-	return out
+// toProtoNodeLayout converts a node's canvas position.
+func toProtoNodeLayout(l schema.NodeLayout) *heraclesv1.NodeLayout {
+	ifaces := mapSlice(l.Interfaces, func(il schema.InterfaceLayout) *heraclesv1.InterfaceLayout {
+		return &heraclesv1.InterfaceLayout{Name: il.Name, Placement: il.Placement, Bus: il.Bus}
+	})
+	return &heraclesv1.NodeLayout{X: l.X, Y: l.Y, Interfaces: ifaces}
 }
 
-// fromProtoNodeLayoutMap converts a wire canvas layout map back to its domain
-// shape; an empty map yields nil so an absent `layout` field round-trips to
-// nil rather than an empty, non-nil map.
-func fromProtoNodeLayoutMap(layout map[string]*heraclesv1.NodeLayout) map[string]schema.NodeLayout {
-	if len(layout) == 0 {
-		return nil
-	}
-	out := make(map[string]schema.NodeLayout, len(layout))
-	for name, l := range layout {
-		ifaces := mapSlice(l.GetInterfaces(), func(il *heraclesv1.InterfaceLayout) schema.InterfaceLayout {
-			return schema.InterfaceLayout{
-				Name:      il.GetName(),
-				Placement: il.GetPlacement(),
-				Bus:       il.GetBus(),
-			}
-		})
-		out[name] = schema.NodeLayout{X: l.GetX(), Y: l.GetY(), Interfaces: ifaces}
-	}
-	return out
+// fromProtoNodeLayout is the inverse of toProtoNodeLayout.
+func fromProtoNodeLayout(l *heraclesv1.NodeLayout) schema.NodeLayout {
+	ifaces := mapSlice(l.GetInterfaces(), func(il *heraclesv1.InterfaceLayout) schema.InterfaceLayout {
+		return schema.InterfaceLayout{Name: il.GetName(), Placement: il.GetPlacement(), Bus: il.GetBus()}
+	})
+	return schema.NodeLayout{X: l.GetX(), Y: l.GetY(), Interfaces: ifaces}
 }
 
 // toProtoAnnotationBend converts a line-shaped annotation's optional bend

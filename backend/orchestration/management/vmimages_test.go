@@ -285,6 +285,9 @@ func TestValidateVMImageName(t *testing.T) {
 		{"/abs.qcow2", false},
 		{".hidden", false},
 		{"..", false},
+		{strings.Repeat("a", 255), true},
+		{strings.Repeat("a", 256), false},
+		{"a\x00b", false},
 	}
 	for _, c := range cases {
 		if err := validateVMImageName(c.name); (err == nil) != c.ok {
@@ -395,7 +398,7 @@ func TestStoreStagedVMImageCopiesAcrossFilesystems(t *testing.T) {
 	writeFile(t, staged, "qcow2")
 
 	small := newVMLibrary(t, 2)
-	if err := small.storeStaged(t.Context(), staged, "too-big.qcow2"); err == nil {
+	if err := small.storeStaged(t.Context(), staged, "too-big.qcow2"); !errors.Is(err, ErrInvalidContent) {
 		t.Fatal("storeStaged copied past the cap")
 	}
 	l := newVMLibrary(t, 1024)
@@ -442,7 +445,7 @@ func TestRemoveVMImage(t *testing.T) {
 // before anything is touched.
 func TestRemoveVMImageRejectsInvalidName(t *testing.T) {
 	l := newVMLibrary(t, 1024)
-	if err := l.remove(t.Context(), "../escape.qcow2"); err == nil || errors.Is(err, ErrVMImageNotFound) {
+	if err := l.remove(t.Context(), "../escape.qcow2"); !errors.Is(err, ErrInvalidContent) {
 		t.Fatalf("remove(escaping name) = %v, want a name error", err)
 	}
 }

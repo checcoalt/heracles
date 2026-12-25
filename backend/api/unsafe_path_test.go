@@ -13,11 +13,11 @@ import (
 )
 
 // TestUnsafeScenarioPathIsInvalidArgument checks a file path refused for
-// leaving src/files/ is the caller's InvalidArgument, whatever the
-// handler's default, on every read RPC of a scenario file.
+// leaving src/files/ is the caller's InvalidArgument on every read RPC of a
+// scenario file.
 func TestUnsafeScenarioPathIsInvalidArgument(t *testing.T) {
 	refused := fmt.Errorf("read script %q: %w", "../x", management.ErrScenarioFileUnsafe)
-	if got := mapManagementError(refused, connect.CodeInternal).Code(); got != connect.CodeInvalidArgument {
+	if got := mapManagementError(refused).Code(); got != connect.CodeInvalidArgument {
 		t.Fatalf("mapManagementError = %v, want InvalidArgument", got)
 	}
 	client := newMgmtClient(t, &fakeManagement{getFileErr: refused, downloadErr: refused})
@@ -53,8 +53,8 @@ func TestMalformedScenarioIDIsInvalidArgument(t *testing.T) {
 	ctrl := newTestClient(t, &fakeControl{})
 	ctx := context.Background()
 	for _, bad := range badIDs {
-		if _, err := mgmt.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
-			t.Errorf("GetTopology(%q) = %v, want InvalidArgument", bad, connect.CodeOf(err))
+		if _, err := mgmt.GetScenario(ctx, connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("GetScenario(%q) = %v, want InvalidArgument", bad, connect.CodeOf(err))
 		}
 		if _, err := ctrl.Status(ctx, connect.NewRequest(&heraclesv1.StatusRequest{ScenarioId: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Errorf("Status(%q) = %v, want InvalidArgument", bad, connect.CodeOf(err))
@@ -74,7 +74,7 @@ func TestMalformedScenarioIDIsInvalidArgument(t *testing.T) {
 	if got := mapControlError(inv).Code(); got != connect.CodeInvalidArgument {
 		t.Errorf("mapControlError(ErrInvalidScenarioID) = %v, want InvalidArgument", got)
 	}
-	if got := mapManagementReadError(inv).Code(); got != connect.CodeInvalidArgument {
-		t.Errorf("mapManagementReadError(ErrInvalidScenarioID) = %v, want InvalidArgument", got)
+	if got := mapManagementError(inv).Code(); got != connect.CodeInvalidArgument {
+		t.Errorf("mapManagementError(ErrInvalidScenarioID) = %v, want InvalidArgument", got)
 	}
 }

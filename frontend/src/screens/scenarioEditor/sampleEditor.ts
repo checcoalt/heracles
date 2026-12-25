@@ -14,7 +14,7 @@ import type { EditorActions, LibraryType } from './types';
 import type { HostUsage } from '../../hooks/useHostUsage';
 import { pretend } from '../../api/pretend';
 import type { EditingCalls } from '../../api/editing';
-import type { EditorLoad, OpenScenario } from '../../api/topology';
+import type { OpenScenario } from '../../api/topology';
 import { SAMPLE_SCENARIOS } from '../../features/scenarios/sampleScenarios';
 import type { ScenarioSummary } from '../../features/scenarios/types';
 import { SAMPLE_MODEL } from './canvas/sampleModel';
@@ -127,16 +127,20 @@ export const SAMPLE_HOST = (): Promise<HostUsage> =>
  * for any scenario of the list, saved nowhere.
  */
 export function sampleEditorLoad(scenarios: readonly ScenarioSummary[] = SAMPLE_SCENARIOS) {
-  return (id: string): Promise<EditorLoad | undefined> => {
-    const scenario = scenarios.find((s) => s.id === id);
-    return Promise.resolve(scenario && { scenario, ...sampleOpened(id) });
+  return (id: string): Promise<OpenScenario | undefined> => {
+    const s = scenarios.find((x) => x.id === id);
+    return Promise.resolve(s && sampleOpened(s));
   };
 }
 
 /** A scenario opened on the sample canvas, saved nowhere and changed by nobody else. */
-export function sampleOpened(session = 'sample'): OpenScenario {
+export function sampleOpened(
+  scenario: Pick<ScenarioSummary, 'id' | 'name' | 'phase' | 'failure'>,
+): OpenScenario {
   return {
-    session,
+    scenario,
+    run: scenario,
+    session: scenario.id,
     revisions: new SourceRevisions(),
     revision: () => Promise.resolve('r1'),
     saveType: () => Promise.resolve(undefined),

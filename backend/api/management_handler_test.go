@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/session"
 	"heracles/backend/orchestration/sources"
 
 	"heracles/backend/orchestration"
@@ -68,22 +69,16 @@ type fakeManagement struct {
 	chapterImages    []orchestration.TutorialImage
 	chapterImagesErr error
 
-	topologySignals     []schema.Signal
-	topologyNodes       []schema.Node
-	topologyLinks       []schema.Link
-	topologyBuses       []schema.Bus
-	topologyLayout      map[string]schema.NodeLayout
-	topologyBusLayout   map[string]schema.BusLayout
-	topologyAnnotations []schema.Annotation
-	getTopoErr          error
-	putTopoErr          error
-	gotPutSignals       []schema.Signal
-	gotPutNodes         []schema.Node
-	gotPutLinks         []schema.Link
-	gotPutBuses         []schema.Bus
-	gotPutLayout        map[string]schema.NodeLayout
-	gotPutBusLayout     map[string]schema.BusLayout
-	gotPutAnnotations   []schema.Annotation
+	scenario          schema.Scenario
+	getScenarioErr    error
+	putTopoErr        error
+	gotPutSignals     []schema.Signal
+	gotPutNodes       []schema.Node
+	gotPutLinks       []schema.Link
+	gotPutBuses       []schema.Bus
+	gotPutLayout      map[string]schema.NodeLayout
+	gotPutBusLayout   map[string]schema.BusLayout
+	gotPutAnnotations []schema.Annotation
 
 	deleteErr         error
 	gotRemovalToken   string
@@ -186,15 +181,12 @@ func (f *fakeManagement) TutorialChapterImages(slug string) ([]orchestration.Tut
 	return f.chapterImages, f.chapterImagesErr
 }
 
-func (f *fakeManagement) GetTopology(_ context.Context, id string) (schema.Topology, string, error) {
+func (f *fakeManagement) GetScenario(_ context.Context, id string) (*schema.Scenario, string, error) {
 	f.gotID = id
-	if f.getTopoErr != nil {
-		return schema.Topology{}, "", f.getTopoErr
+	if f.getScenarioErr != nil {
+		return nil, "", f.getScenarioErr
 	}
-	return schema.Topology{
-		Signals: f.topologySignals, Nodes: f.topologyNodes, Links: f.topologyLinks,
-		Buses: f.topologyBuses, Layout: f.topologyLayout, BusLayout: f.topologyBusLayout, Annotations: f.topologyAnnotations,
-	}, f.revision, nil
+	return &f.scenario, f.revision, nil
 }
 
 // recordPut records the topology a put received.
@@ -545,6 +537,7 @@ func TestBeginUploadRefusals(t *testing.T) {
 	}{
 		{"no target", &fakeManagement{}, &heraclesv1.BeginUploadRequest{}, connect.CodeInvalidArgument},
 		{"empty scenario id", &fakeManagement{}, importTarget("  "), connect.CodeInvalidArgument},
+		{"too many sessions", &fakeManagement{beginErr: management.ErrTooManyUploads}, importTarget("demo"), connect.CodeResourceExhausted},
 		{"existing scenario", &fakeManagement{beginErr: management.ErrScenarioExists}, importTarget("demo"), connect.CodeAlreadyExists},
 		{"existing vm image", &fakeManagement{beginErr: management.ErrVMImageExists}, &heraclesv1.BeginUploadRequest{
 			Target: &heraclesv1.BeginUploadRequest_VmImage{VmImage: &heraclesv1.VMImageTarget{Name: "taken.qcow2"}},
@@ -584,7 +577,8 @@ func TestUploadErrorCodes(t *testing.T) {
 	}{
 		{"unknown session", management.ErrUploadNotFound, connect.CodeNotFound},
 		{"offset mismatch", management.ErrUploadOffset, connect.CodeFailedPrecondition},
-		{"other", errors.New("too large"), connect.CodeInvalidArgument},
+		{"over a limit", fmt.Errorf("%w: too large", management.ErrInvalidContent), connect.CodeInvalidArgument},
+		{"full disk", errors.New("no space left on device"), connect.CodeInternal},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -674,43 +668,49 @@ func TestCreateScenarioBlankIDIsInvalid(t *testing.T) {
 	}
 }
 
-func TestGetTopology(t *testing.T) {
-	mgmt := &fakeManagement{
-		topologySignals:   []schema.Signal{{ID: "level"}},
-		topologyNodes:     []schema.Node{{Name: "plc1", Runtime: schema.RuntimeImage}},
-		topologyLinks:     []schema.Link{{A: schema.Endpoint{Node: "plc1", Iface: "eth0"}, B: schema.Endpoint{Node: "plc2", Iface: "eth0"}}},
-		topologyLayout:    map[string]schema.NodeLayout{"plc1": {X: 10, Y: 20}},
-		topologyBusLayout: map[string]schema.BusLayout{"can0": {X: 30, Y: 40}},
-	}
+func TestGetScenario(t *testing.T) {
+	mgmt := &fakeManagement{revision: "r1", scenario: schema.Scenario{
+		ID: "demo", Name: "Demo", Description: "A plant.", Icon: "Gauge",
+		Topology: schema.Topology{
+			Signals:   []schema.Signal{{ID: "level"}},
+			Nodes:     []schema.Node{{Name: "plc1", Runtime: schema.RuntimeImage}},
+			Links:     []schema.Link{{A: schema.Endpoint{Node: "plc1", Iface: "eth0"}, B: schema.Endpoint{Node: "plc2", Iface: "eth0"}}},
+			Layout:    map[string]schema.NodeLayout{"plc1": {X: 10, Y: 20, Interfaces: []schema.InterfaceLayout{{Name: "eth0", Placement: "left", Bus: "can0"}}}},
+			BusLayout: map[string]schema.BusLayout{"can0": {X: 30, Y: 40}},
+		},
+	}}
 	client := newMgmtClient(t, mgmt)
-	resp, err := client.GetTopology(context.Background(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "demo"}))
+	resp, err := client.GetScenario(context.Background(), connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: "demo"}))
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
 	if mgmt.gotID != "demo" {
 		t.Fatalf("gotID = %q, want demo", mgmt.gotID)
 	}
-	if len(resp.Msg.GetSignals()) != 1 || resp.Msg.GetSignals()[0].GetId() != "level" {
-		t.Fatalf("signals = %+v", resp.Msg.GetSignals())
+	sc := resp.Msg.GetScenario()
+	if resp.Msg.GetRevision() != "r1" || sc.GetName() != "Demo" || sc.GetDescription() != "A plant." || sc.GetIcon() != "Gauge" {
+		t.Fatalf("scenario = %+v at %q", sc, resp.Msg.GetRevision())
 	}
-	if len(resp.Msg.GetNodes()) != 1 || resp.Msg.GetNodes()[0].GetName() != "plc1" {
-		t.Fatalf("nodes = %+v", resp.Msg.GetNodes())
+	topology := sc.GetTopology()
+	if len(topology.GetSignals()) != 1 || topology.GetSignals()[0].GetId() != "level" {
+		t.Fatalf("signals = %+v", topology.GetSignals())
 	}
-	if len(resp.Msg.GetLinks()) != 1 {
-		t.Fatalf("links = %+v", resp.Msg.GetLinks())
+	if len(topology.GetNodes()) != 1 || topology.GetNodes()[0].GetName() != "plc1" {
+		t.Fatalf("nodes = %+v", topology.GetNodes())
 	}
-	if layout := resp.Msg.GetLayout(); len(layout) != 1 || layout["plc1"].GetX() != 10 || layout["plc1"].GetY() != 20 {
-		t.Fatalf("layout = %+v", layout)
+	if len(topology.GetLinks()) != 1 {
+		t.Fatalf("links = %+v", topology.GetLinks())
 	}
-	if bl := resp.Msg.GetBusLayout(); len(bl) != 1 || bl["can0"].GetX() != 30 || bl["can0"].GetY() != 40 {
-		t.Fatalf("bus layout = %+v", bl)
+	layouts, err := fromProtoTopology(topology)
+	if err != nil || !reflect.DeepEqual(layouts.Layout, mgmt.scenario.Layout) || !reflect.DeepEqual(layouts.BusLayout, mgmt.scenario.BusLayout) {
+		t.Fatalf("layouts = %+v, %+v, %v", layouts.Layout, layouts.BusLayout, err)
 	}
 }
 
-func TestGetTopologyNotFound(t *testing.T) {
-	mgmt := &fakeManagement{getTopoErr: fmt.Errorf("read scenario: %w", fs.ErrNotExist)}
+func TestGetScenarioNotFound(t *testing.T) {
+	mgmt := &fakeManagement{getScenarioErr: fmt.Errorf("read scenario: %w", fs.ErrNotExist)}
 	client := newMgmtClient(t, mgmt)
-	_, err := client.GetTopology(context.Background(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "demo"}))
+	_, err := client.GetScenario(context.Background(), connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: "demo"}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("code = %v, want NotFound", connect.CodeOf(err))
 	}
@@ -1196,6 +1196,7 @@ func TestListNodeSignalsOverWire(t *testing.T) {
 		code connect.Code
 	}{
 		{fmt.Errorf("x: %w: %w", management.ErrNodeSignals, fs.ErrNotExist), connect.CodeFailedPrecondition},
+		{fmt.Errorf("x: %w: %w", management.ErrNodeSignals, session.ErrDockerUnreachable), connect.CodeUnavailable},
 		{fmt.Errorf("x: %w", management.ErrNodeNotInScenario), connect.CodeNotFound},
 		{fmt.Errorf("x: %w", fs.ErrNotExist), connect.CodeNotFound},
 		{errors.New("disk on fire"), connect.CodeInternal},
@@ -1254,7 +1255,7 @@ func TestPutScenarioFile(t *testing.T) {
 }
 
 func TestPutScenarioFileInvalid(t *testing.T) {
-	mgmt := &fakeManagement{putFileErr: fmt.Errorf("unsafe script path %q", "../etc/passwd")}
+	mgmt := &fakeManagement{putFileErr: fmt.Errorf("unsafe script path %q: %w", "../etc/passwd", management.ErrScenarioFileUnsafe)}
 	client := newMgmtClient(t, mgmt)
 	_, err := client.PutScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.PutScenarioFileRequest{
 		ScenarioId: "demo",
@@ -1299,7 +1300,7 @@ func TestCreateNodeTypeExistingIsConflict(t *testing.T) {
 }
 
 func TestCreateNodeTypeBadBodyIsInvalid(t *testing.T) {
-	mgmt := &fakeManagement{createTypeErr: fmt.Errorf("node type %q: invalid", "my_box")}
+	mgmt := &fakeManagement{createTypeErr: fmt.Errorf("%w: node type %q", management.ErrInvalidContent, "my_box")}
 	client := newMgmtClient(t, mgmt)
 	req := &heraclesv1.CreateNodeTypeRequest{Id: "my_box", Node: refImageNode("x")}
 	_, err := client.CreateNodeType(context.Background(), connect.NewRequest(req))
@@ -1488,7 +1489,7 @@ func TestInspectVMImageErrors(t *testing.T) {
 		err  error
 		want connect.Code
 	}{
-		{fmt.Errorf("%w: got 70000 bytes", management.ErrVMImageHeaderTooLong), connect.CodeInvalidArgument},
+		{fmt.Errorf("%w: got 70000 bytes", management.ErrInvalidContent), connect.CodeInvalidArgument},
 		{errors.New("stat failed"), connect.CodeInternal},
 		{context.Canceled, connect.CodeCanceled},
 	}
@@ -1535,7 +1536,7 @@ func TestDuplicateScenarioErrors(t *testing.T) {
 		{"unknown source", nil, fmt.Errorf("scenario %q: %w", "demo", fs.ErrNotExist), connect.CodeNotFound},
 		{"stale revision", nil, fmt.Errorf("scenario %q: %w", "demo", sources.ErrStaleRevision), connect.CodeAborted},
 		{"missing revision", nil, sources.ErrRevisionRequired, connect.CodeInvalidArgument},
-		{"invalid id", nil, errors.New(`invalid scenario id "a/b"`), connect.CodeInvalidArgument},
+		{"invalid id", nil, fmt.Errorf("%w %q", management.ErrInvalidScenarioID, "a/b"), connect.CodeInvalidArgument},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1577,7 +1578,7 @@ func TestRenderNodeTypeInvalid(t *testing.T) {
 	if _, err := client.RenderNodeType(context.Background(), connect.NewRequest(&heraclesv1.RenderNodeTypeRequest{Node: refImageNode("x")})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("blank id: code = %v, want InvalidArgument", connect.CodeOf(err))
 	}
-	client = newMgmtClient(t, &fakeManagement{renderErr: errors.New(`invalid node type id "Bad"`)})
+	client = newMgmtClient(t, &fakeManagement{renderErr: fmt.Errorf("%w: invalid node type id %q", management.ErrInvalidContent, "Bad")})
 	_, err := client.RenderNodeType(context.Background(), connect.NewRequest(&heraclesv1.RenderNodeTypeRequest{Id: "Bad", Node: refImageNode("x")}))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), `invalid node type id "Bad"`) {
 		t.Fatalf("invalid type = %v, want InvalidArgument with the save's message", err)
@@ -1664,7 +1665,7 @@ func TestUploadScenarioFileEmptyIDIsInvalid(t *testing.T) {
 }
 
 func TestUploadScenarioFileRejectsOversized(t *testing.T) {
-	mgmt := &fakeManagement{uploadFileErr: fmt.Errorf("file %q exceeds the byte limit", "files/a.bin")}
+	mgmt := &fakeManagement{uploadFileErr: fmt.Errorf("%w: file %q exceeds the byte limit", management.ErrInvalidContent, "files/a.bin")}
 	client := newMgmtClient(t, mgmt)
 	_, err := client.UploadScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.UploadScenarioFileRequest{
 		ScenarioId: "demo",
@@ -1746,25 +1747,25 @@ func TestRenameScenarioFileExistingIsConflict(t *testing.T) {
 }
 
 // TestGetPutTopologyBuses checks a scenario's buses cross the wire both
-// ways: GetTopology encodes them, and a PutTopology hands the decoded buses,
+// ways: GetScenario encodes them, and a PutTopology hands the decoded buses,
 // line settings included, to the management layer.
 func TestGetPutTopologyBuses(t *testing.T) {
 	buses := []schema.Bus{
 		{Name: "canbus-01", Kind: schema.BusKindCAN, Members: []string{"a", "b"}, CAN: &schema.CANBus{Bitrate: 250000}},
 		{Name: "canbus-02", Kind: schema.BusKindCAN, Members: []string{"a", "b"}},
 	}
-	mgmt := &fakeManagement{topologyBuses: buses}
+	mgmt := &fakeManagement{scenario: schema.Scenario{Topology: schema.Topology{Buses: buses}}}
 	client := newMgmtClient(t, mgmt)
 
-	resp, err := client.GetTopology(context.Background(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "demo"}))
+	resp, err := client.GetScenario(context.Background(), connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: "demo"}))
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
-	if got := resp.Msg.GetBuses(); len(got) != 2 || got[0].GetCan().GetBitrate() != 250000 || got[1].GetName() != "canbus-02" || got[1].GetCan() != nil {
+	if got := resp.Msg.GetScenario().GetTopology().GetBuses(); len(got) != 2 || got[0].GetCan().GetBitrate() != 250000 || got[1].GetName() != "canbus-02" || got[1].GetCan() != nil {
 		t.Fatalf("buses = %+v", got)
 	}
 
-	put := &heraclesv1.PutTopologyRequest{ScenarioId: "demo", Topology: resp.Msg}
+	put := &heraclesv1.PutTopologyRequest{ScenarioId: "demo", Topology: resp.Msg.GetScenario().GetTopology()}
 	if _, err := client.PutTopology(context.Background(), connect.NewRequest(put)); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
@@ -1774,7 +1775,7 @@ func TestGetPutTopologyBuses(t *testing.T) {
 }
 
 // TestGetPutTopologyAnnotations checks the canvas drawing layer crosses the
-// wire both ways, one case per annotation kind: GetTopology encodes them
+// wire both ways, one case per annotation kind: GetScenario encodes them
 // into the right oneof variant, and a PutTopology hands the decoded
 // annotations to the management layer unchanged.
 func TestGetPutTopologyAnnotations(t *testing.T) {
@@ -1788,14 +1789,14 @@ func TestGetPutTopologyAnnotations(t *testing.T) {
 		{ID: "a6", Kind: schema.AnnotationKindImage, X: 70, Y: 80, W: 120, H: 90, Path: "files/photo.png"},
 		{ID: "a7", Kind: schema.AnnotationKindShape, X: 90, Y: 100, W: 60, H: 40, Color: "orange", Geometry: schema.ShapeGeometryEllipse, Filled: true, Dashed: true, Label: "cell"},
 	}
-	mgmt := &fakeManagement{topologyAnnotations: annotations}
+	mgmt := &fakeManagement{scenario: schema.Scenario{Topology: schema.Topology{Annotations: annotations}}}
 	client := newMgmtClient(t, mgmt)
 
-	resp, err := client.GetTopology(context.Background(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "demo"}))
+	resp, err := client.GetScenario(context.Background(), connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: "demo"}))
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
-	got := resp.Msg.GetAnnotations()
+	got := resp.Msg.GetScenario().GetTopology().GetAnnotations()
 	if len(got) != 7 {
 		t.Fatalf("annotations = %+v, want 7 entries", got)
 	}
@@ -1821,7 +1822,7 @@ func TestGetPutTopologyAnnotations(t *testing.T) {
 		t.Fatalf("shape = %+v", s)
 	}
 
-	put := &heraclesv1.PutTopologyRequest{ScenarioId: "demo", Topology: resp.Msg}
+	put := &heraclesv1.PutTopologyRequest{ScenarioId: "demo", Topology: resp.Msg.GetScenario().GetTopology()}
 	if _, err := client.PutTopology(context.Background(), connect.NewRequest(put)); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}

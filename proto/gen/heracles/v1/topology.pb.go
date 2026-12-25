@@ -6658,8 +6658,78 @@ func (x *NodeType) GetLoadError() string {
 	return ""
 }
 
-// Topology is a scenario's signals, nodes, links and buses, as the canvas
-// editor authors them.
+// Scenario is a scenario or a scenario template as its source defines it.
+type Scenario struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	// icon is a Lucide icon name; empty when none was chosen.
+	Icon          string    `protobuf:"bytes,3,opt,name=icon,proto3" json:"icon,omitempty"`
+	Topology      *Topology `protobuf:"bytes,4,opt,name=topology,proto3" json:"topology,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Scenario) Reset() {
+	*x = Scenario{}
+	mi := &file_heracles_v1_topology_proto_msgTypes[64]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Scenario) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Scenario) ProtoMessage() {}
+
+func (x *Scenario) ProtoReflect() protoreflect.Message {
+	mi := &file_heracles_v1_topology_proto_msgTypes[64]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Scenario.ProtoReflect.Descriptor instead.
+func (*Scenario) Descriptor() ([]byte, []int) {
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{64}
+}
+
+func (x *Scenario) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Scenario) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Scenario) GetIcon() string {
+	if x != nil {
+		return x.Icon
+	}
+	return ""
+}
+
+func (x *Scenario) GetTopology() *Topology {
+	if x != nil {
+		return x.Topology
+	}
+	return nil
+}
+
+// Topology is the editable part of a scenario: its node types, nodes, links,
+// signals and buses, and the canvas's layout and annotations.
 type Topology struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// types are the descriptors of the node types the nodes name, held by the
@@ -6680,19 +6750,14 @@ type Topology struct {
 	// absent from `buses` is dropped on save.
 	BusLayout map[string]*BusLayout `protobuf:"bytes,8,rep,name=bus_layout,json=busLayout,proto3" json:"bus_layout,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// annotations replaces the scenario's canvas drawing layer on save.
-	Annotations []*Annotation `protobuf:"bytes,6,rep,name=annotations,proto3" json:"annotations,omitempty"`
-	// revision is the source revision a GetTopology result belongs to (see
-	// management.proto, "Source revisions"). Output only: PutTopology takes
-	// its expected revision in PutTopologyRequest.expected_revision and
-	// ignores this field.
-	Revision      string `protobuf:"bytes,7,opt,name=revision,proto3" json:"revision,omitempty"`
+	Annotations   []*Annotation `protobuf:"bytes,6,rep,name=annotations,proto3" json:"annotations,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Topology) Reset() {
 	*x = Topology{}
-	mi := &file_heracles_v1_topology_proto_msgTypes[64]
+	mi := &file_heracles_v1_topology_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6704,7 +6769,7 @@ func (x *Topology) String() string {
 func (*Topology) ProtoMessage() {}
 
 func (x *Topology) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_topology_proto_msgTypes[64]
+	mi := &file_heracles_v1_topology_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6717,7 +6782,7 @@ func (x *Topology) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Topology.ProtoReflect.Descriptor instead.
 func (*Topology) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{64}
+	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *Topology) GetTypes() []*NodeType {
@@ -6774,13 +6839,6 @@ func (x *Topology) GetAnnotations() []*Annotation {
 		return x.Annotations
 	}
 	return nil
-}
-
-func (x *Topology) GetRevision() string {
-	if x != nil {
-		return x.Revision
-	}
-	return ""
 }
 
 var File_heracles_v1_topology_proto protoreflect.FileDescriptor
@@ -7260,7 +7318,12 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x04node\x18\x03 \x01(\v2\x11.heracles.v1.NodeR\x04node\x12\x1a\n" +
 	"\brevision\x18\x05 \x01(\tR\brevision\x12\x1d\n" +
 	"\n" +
-	"load_error\x18\x06 \x01(\tR\tloadError\"\xe1\x04\n" +
+	"load_error\x18\x06 \x01(\tR\tloadError\"\x87\x01\n" +
+	"\bScenario\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x12\n" +
+	"\x04icon\x18\x03 \x01(\tR\x04icon\x121\n" +
+	"\btopology\x18\x04 \x01(\v2\x15.heracles.v1.TopologyR\btopology\"\xc5\x04\n" +
 	"\bTopology\x12+\n" +
 	"\x05types\x18\t \x03(\v2\x15.heracles.v1.NodeTypeR\x05types\x12'\n" +
 	"\x05nodes\x18\x01 \x03(\v2\x11.heracles.v1.NodeR\x05nodes\x12'\n" +
@@ -7270,8 +7333,7 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x05buses\x18\x05 \x03(\v2\x10.heracles.v1.BusR\x05buses\x12C\n" +
 	"\n" +
 	"bus_layout\x18\b \x03(\v2$.heracles.v1.Topology.BusLayoutEntryR\tbusLayout\x129\n" +
-	"\vannotations\x18\x06 \x03(\v2\x17.heracles.v1.AnnotationR\vannotations\x12\x1a\n" +
-	"\brevision\x18\a \x01(\tR\brevision\x1aR\n" +
+	"\vannotations\x18\x06 \x03(\v2\x17.heracles.v1.AnnotationR\vannotations\x1aR\n" +
 	"\vLayoutEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05value\x18\x02 \x01(\v2\x17.heracles.v1.NodeLayoutR\x05value:\x028\x01\x1aT\n" +
@@ -7423,7 +7485,7 @@ func file_heracles_v1_topology_proto_rawDescGZIP() []byte {
 }
 
 var file_heracles_v1_topology_proto_enumTypes = make([]protoimpl.EnumInfo, 17)
-var file_heracles_v1_topology_proto_msgTypes = make([]protoimpl.MessageInfo, 71)
+var file_heracles_v1_topology_proto_msgTypes = make([]protoimpl.MessageInfo, 72)
 var file_heracles_v1_topology_proto_goTypes = []any{
 	(Runtime)(0),                  // 0: heracles.v1.Runtime
 	(VmBoot)(0),                   // 1: heracles.v1.VmBoot
@@ -7506,30 +7568,31 @@ var file_heracles_v1_topology_proto_goTypes = []any{
 	(*CanBus)(nil),                // 78: heracles.v1.CanBus
 	(*Bus)(nil),                   // 79: heracles.v1.Bus
 	(*NodeType)(nil),              // 80: heracles.v1.NodeType
-	(*Topology)(nil),              // 81: heracles.v1.Topology
-	nil,                           // 82: heracles.v1.OpenPlcSource.IoEntry
-	nil,                           // 83: heracles.v1.ProtocolBinding.ConfigEntry
-	nil,                           // 84: heracles.v1.ProtocolBinding.SignalsEntry
-	nil,                           // 85: heracles.v1.DnsConfig.RecordsEntry
-	nil,                           // 86: heracles.v1.Topology.LayoutEntry
-	nil,                           // 87: heracles.v1.Topology.BusLayoutEntry
-	(*durationpb.Duration)(nil),   // 88: google.protobuf.Duration
+	(*Scenario)(nil),              // 81: heracles.v1.Scenario
+	(*Topology)(nil),              // 82: heracles.v1.Topology
+	nil,                           // 83: heracles.v1.OpenPlcSource.IoEntry
+	nil,                           // 84: heracles.v1.ProtocolBinding.ConfigEntry
+	nil,                           // 85: heracles.v1.ProtocolBinding.SignalsEntry
+	nil,                           // 86: heracles.v1.DnsConfig.RecordsEntry
+	nil,                           // 87: heracles.v1.Topology.LayoutEntry
+	nil,                           // 88: heracles.v1.Topology.BusLayoutEntry
+	(*durationpb.Duration)(nil),   // 89: google.protobuf.Duration
 }
 var file_heracles_v1_topology_proto_depIdxs = []int32{
 	18, // 0: heracles.v1.ImageSource.build:type_name -> heracles.v1.ImageBuild
 	19, // 1: heracles.v1.ImageSource.packages:type_name -> heracles.v1.ImagePackages
-	88, // 2: heracles.v1.Plant.step:type_name -> google.protobuf.Duration
-	88, // 3: heracles.v1.Controller.step:type_name -> google.protobuf.Duration
+	89, // 2: heracles.v1.Plant.step:type_name -> google.protobuf.Duration
+	89, // 3: heracles.v1.Controller.step:type_name -> google.protobuf.Duration
 	6,  // 4: heracles.v1.VmSource.firmware:type_name -> heracles.v1.Firmware
 	1,  // 5: heracles.v1.VmSource.boot:type_name -> heracles.v1.VmBoot
 	2,  // 6: heracles.v1.VmSource.disk_bus:type_name -> heracles.v1.VmDiskBus
 	3,  // 7: heracles.v1.VmSource.display:type_name -> heracles.v1.VmDisplay
 	4,  // 8: heracles.v1.VmSource.accel:type_name -> heracles.v1.VmAccel
 	5,  // 9: heracles.v1.VmSource.arch:type_name -> heracles.v1.VmArch
-	82, // 10: heracles.v1.OpenPlcSource.io:type_name -> heracles.v1.OpenPlcSource.IoEntry
-	88, // 11: heracles.v1.OpenPlcSource.step:type_name -> google.protobuf.Duration
-	83, // 12: heracles.v1.ProtocolBinding.config:type_name -> heracles.v1.ProtocolBinding.ConfigEntry
-	84, // 13: heracles.v1.ProtocolBinding.signals:type_name -> heracles.v1.ProtocolBinding.SignalsEntry
+	83, // 10: heracles.v1.OpenPlcSource.io:type_name -> heracles.v1.OpenPlcSource.IoEntry
+	89, // 11: heracles.v1.OpenPlcSource.step:type_name -> google.protobuf.Duration
+	84, // 12: heracles.v1.ProtocolBinding.config:type_name -> heracles.v1.ProtocolBinding.ConfigEntry
+	85, // 13: heracles.v1.ProtocolBinding.signals:type_name -> heracles.v1.ProtocolBinding.SignalsEntry
 	25, // 14: heracles.v1.NodeLayout.interfaces:type_name -> heracles.v1.InterfaceLayout
 	7,  // 15: heracles.v1.AnnotationAnchor.side:type_name -> heracles.v1.AnchorSide
 	28, // 16: heracles.v1.ArrowAnnotation.bend:type_name -> heracles.v1.AnnotationBend
@@ -7566,7 +7629,7 @@ var file_heracles_v1_topology_proto_depIdxs = []int32{
 	10, // 47: heracles.v1.HardwareSpec.mode:type_name -> heracles.v1.HardwareMode
 	11, // 48: heracles.v1.ContainerSecurity.cap_add:type_name -> heracles.v1.Capability
 	12, // 49: heracles.v1.Egress.mode:type_name -> heracles.v1.EgressMode
-	85, // 50: heracles.v1.DnsConfig.records:type_name -> heracles.v1.DnsConfig.RecordsEntry
+	86, // 50: heracles.v1.DnsConfig.records:type_name -> heracles.v1.DnsConfig.RecordsEntry
 	61, // 51: heracles.v1.NetworkDeviceConfig.vlans:type_name -> heracles.v1.VlanRule
 	67, // 52: heracles.v1.NetworkDeviceConfig.mirrors:type_name -> heracles.v1.MirrorRule
 	63, // 53: heracles.v1.NetworkDeviceConfig.routes:type_name -> heracles.v1.RouteRule
@@ -7599,26 +7662,27 @@ var file_heracles_v1_topology_proto_depIdxs = []int32{
 	70, // 80: heracles.v1.Link.b:type_name -> heracles.v1.Endpoint
 	76, // 81: heracles.v1.Link.a_to_b:type_name -> heracles.v1.LinkConditioning
 	76, // 82: heracles.v1.Link.b_to_a:type_name -> heracles.v1.LinkConditioning
-	88, // 83: heracles.v1.LinkConditioning.delay:type_name -> google.protobuf.Duration
-	88, // 84: heracles.v1.LinkConditioning.jitter:type_name -> google.protobuf.Duration
+	89, // 83: heracles.v1.LinkConditioning.delay:type_name -> google.protobuf.Duration
+	89, // 84: heracles.v1.LinkConditioning.jitter:type_name -> google.protobuf.Duration
 	16, // 85: heracles.v1.Bus.kind:type_name -> heracles.v1.BusKind
 	78, // 86: heracles.v1.Bus.can:type_name -> heracles.v1.CanBus
 	39, // 87: heracles.v1.NodeType.node:type_name -> heracles.v1.Node
-	80, // 88: heracles.v1.Topology.types:type_name -> heracles.v1.NodeType
-	39, // 89: heracles.v1.Topology.nodes:type_name -> heracles.v1.Node
-	75, // 90: heracles.v1.Topology.links:type_name -> heracles.v1.Link
-	77, // 91: heracles.v1.Topology.signals:type_name -> heracles.v1.Signal
-	86, // 92: heracles.v1.Topology.layout:type_name -> heracles.v1.Topology.LayoutEntry
-	79, // 93: heracles.v1.Topology.buses:type_name -> heracles.v1.Bus
-	87, // 94: heracles.v1.Topology.bus_layout:type_name -> heracles.v1.Topology.BusLayoutEntry
-	37, // 95: heracles.v1.Topology.annotations:type_name -> heracles.v1.Annotation
-	27, // 96: heracles.v1.Topology.LayoutEntry.value:type_name -> heracles.v1.NodeLayout
-	26, // 97: heracles.v1.Topology.BusLayoutEntry.value:type_name -> heracles.v1.BusLayout
-	98, // [98:98] is the sub-list for method output_type
-	98, // [98:98] is the sub-list for method input_type
-	98, // [98:98] is the sub-list for extension type_name
-	98, // [98:98] is the sub-list for extension extendee
-	0,  // [0:98] is the sub-list for field type_name
+	82, // 88: heracles.v1.Scenario.topology:type_name -> heracles.v1.Topology
+	80, // 89: heracles.v1.Topology.types:type_name -> heracles.v1.NodeType
+	39, // 90: heracles.v1.Topology.nodes:type_name -> heracles.v1.Node
+	75, // 91: heracles.v1.Topology.links:type_name -> heracles.v1.Link
+	77, // 92: heracles.v1.Topology.signals:type_name -> heracles.v1.Signal
+	87, // 93: heracles.v1.Topology.layout:type_name -> heracles.v1.Topology.LayoutEntry
+	79, // 94: heracles.v1.Topology.buses:type_name -> heracles.v1.Bus
+	88, // 95: heracles.v1.Topology.bus_layout:type_name -> heracles.v1.Topology.BusLayoutEntry
+	37, // 96: heracles.v1.Topology.annotations:type_name -> heracles.v1.Annotation
+	27, // 97: heracles.v1.Topology.LayoutEntry.value:type_name -> heracles.v1.NodeLayout
+	26, // 98: heracles.v1.Topology.BusLayoutEntry.value:type_name -> heracles.v1.BusLayout
+	99, // [99:99] is the sub-list for method output_type
+	99, // [99:99] is the sub-list for method input_type
+	99, // [99:99] is the sub-list for extension type_name
+	99, // [99:99] is the sub-list for extension extendee
+	0,  // [0:99] is the sub-list for field type_name
 }
 
 func init() { file_heracles_v1_topology_proto_init() }
@@ -7655,7 +7719,7 @@ func file_heracles_v1_topology_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_heracles_v1_topology_proto_rawDesc), len(file_heracles_v1_topology_proto_rawDesc)),
 			NumEnums:      17,
-			NumMessages:   71,
+			NumMessages:   72,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

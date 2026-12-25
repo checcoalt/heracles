@@ -41,15 +41,13 @@ func (h *TutorialHandler) ListTutorials(context.Context, *connect.Request[heracl
 	return connect.NewResponse(&heraclesv1.ListTutorialsResponse{Sections: out}), nil
 }
 
-// GetTemplate returns a template's metadata and topology.
-func (h *TutorialHandler) GetTemplate(ctx context.Context, req *connect.Request[heraclesv1.GetTemplateRequest]) (*connect.Response[heraclesv1.GetTemplateResponse], error) {
+// GetTemplate returns a template.
+func (h *TutorialHandler) GetTemplate(ctx context.Context, req *connect.Request[heraclesv1.GetTemplateRequest]) (*connect.Response[heraclesv1.Scenario], error) {
 	sc, err := h.mgmt.Template(ctx, req.Msg.GetTemplateId())
 	if err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
-	return connect.NewResponse(&heraclesv1.GetTemplateResponse{
-		Name: sc.Name, Description: sc.Description, Icon: sc.Icon, Topology: toProtoTopology(sc.Topology()),
-	}), nil
+	return connect.NewResponse(toProtoScenario(sc)), nil
 }
 
 // GetChapterImages returns the images one chapter's Markdown cites, as the
@@ -57,7 +55,7 @@ func (h *TutorialHandler) GetTemplate(ctx context.Context, req *connect.Request[
 func (h *TutorialHandler) GetChapterImages(_ context.Context, req *connect.Request[heraclesv1.GetChapterImagesRequest]) (*connect.Response[heraclesv1.GetChapterImagesResponse], error) {
 	images, err := h.mgmt.TutorialChapterImages(req.Msg.GetSlug())
 	if err != nil {
-		return nil, mapManagementReadError(err)
+		return nil, mapManagementError(err)
 	}
 	out := make([]*heraclesv1.TutorialImage, len(images))
 	for i, img := range images {

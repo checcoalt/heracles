@@ -118,7 +118,7 @@ func TestSaveTopologyMalformedExistingDescriptor(t *testing.T) {
 	}
 
 	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{}); err == nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{}); !errors.Is(err, ErrInvalidSource) {
 		t.Fatal("expected an error when the existing descriptor is malformed")
 	}
 }
@@ -136,7 +136,7 @@ func TestSaveMetadataMalformedExistingDescriptor(t *testing.T) {
 	}
 
 	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if err := r.SaveMetadata(t.Context(), "demo", "d", "icon"); err == nil {
+	if err := r.SaveMetadata(t.Context(), "demo", "d", "icon"); !errors.Is(err, ErrInvalidSource) {
 		t.Fatal("expected an error when the existing descriptor is malformed")
 	}
 }
@@ -155,7 +155,7 @@ func TestSaveMetadataRejectsPreExistingInvalidTopology(t *testing.T) {
 	}
 
 	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if err := r.SaveMetadata(t.Context(), "demo", "d", "icon"); err == nil {
+	if err := r.SaveMetadata(t.Context(), "demo", "d", "icon"); !errors.Is(err, ErrInvalidSource) {
 		t.Fatal("expected an error when the pre-existing topology on disk is invalid")
 	}
 }

@@ -259,29 +259,31 @@ def scan(io, dt):
 
 	sc = &schema.Scenario{
 		ID: "closed-loop-itest",
-		Signals: []schema.Signal{
-			{ID: "level"},
-			{ID: "inflow"},
-		},
-		Nodes: []schema.Node{
-			{
-				Name:    "plant" + suffix,
-				Runtime: schema.RuntimePlant,
-				Plant: &schema.Plant{
-					Script:    "files/plant.py",
-					Sensors:   []string{"level"},
-					Actuators: []string{"inflow"},
-					Step:      100 * time.Millisecond,
-				},
+		Topology: schema.Topology{
+			Signals: []schema.Signal{
+				{ID: "level"},
+				{ID: "inflow"},
 			},
-			{
-				Name:    "controller" + suffix,
-				Runtime: schema.RuntimeController,
-				Controller: &schema.Controller{
-					Script:  "files/controller.py",
-					Inputs:  []string{"level"},
-					Outputs: []string{"inflow"},
-					Step:    200 * time.Millisecond,
+			Nodes: []schema.Node{
+				{
+					Name:    "plant" + suffix,
+					Runtime: schema.RuntimePlant,
+					Plant: &schema.Plant{
+						Script:    "files/plant.py",
+						Sensors:   []string{"level"},
+						Actuators: []string{"inflow"},
+						Step:      100 * time.Millisecond,
+					},
+				},
+				{
+					Name:    "controller" + suffix,
+					Runtime: schema.RuntimeController,
+					Controller: &schema.Controller{
+						Script:  "files/controller.py",
+						Inputs:  []string{"level"},
+						Outputs: []string{"inflow"},
+						Step:    200 * time.Millisecond,
+					},
 				},
 			},
 		},

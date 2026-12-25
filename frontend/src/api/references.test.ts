@@ -11,7 +11,6 @@ import { mergeTopology } from './topologyMerge';
 /** A dns node, a CAN pair, and a node that names each of them. */
 const base = (): Topology =>
   create(TopologySchema, {
-    revision: 'r1',
     nodes: [
       { id: '1', name: 'ns', dns: { records: { self: 'ns.eth1', 'ecu.lan': 'ecu.eth1', web: '10.0.0.9' } } },
       { id: '2', name: 'ecu', resolver: 'ns' },

@@ -58,7 +58,7 @@ func TestOpenPLCBridgeRealImage(t *testing.T) {
 	socketPath := filepath.Join(busDir, "signalloop.sock")
 	busCtx, busCancel := context.WithCancel(ctx)
 	defer busCancel()
-	sigMgr := signalloop.Build(&schema.Scenario{Signals: []schema.Signal{{ID: "level"}, {ID: "inflow"}, {ID: "level_tenths"}}}, socketPath, 64)
+	sigMgr := signalloop.Build(&schema.Scenario{Topology: schema.Topology{Signals: []schema.Signal{{ID: "level"}, {ID: "inflow"}, {ID: "level_tenths"}}}}, socketPath, 64)
 	go func() { _ = sigMgr.Run(busCtx) }()
 	waitUntil(t, "bus front listening", func() bool {
 		_, err := os.Stat(socketPath)

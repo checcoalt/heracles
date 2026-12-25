@@ -38,9 +38,9 @@ func TestPutTopologyKeepsWhatTheNodeEmptied(t *testing.T) {
 	t.Cleanup(srv.Close)
 	client := heraclesv1connect.NewManagementServiceClient(srv.Client(), srv.URL)
 
-	got, err := client.GetTopology(t.Context(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "demo"}))
+	got, err := client.GetScenario(t.Context(), connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: "demo"}))
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
 	types, err := client.ListNodeTypes(t.Context(), connect.NewRequest(&heraclesv1.ListNodeTypesRequest{}))
 	if err != nil {
@@ -72,11 +72,11 @@ func TestPutTopologyKeepsWhatTheNodeEmptied(t *testing.T) {
 	if !strings.Contains(string(written), "published_ports: []") || strings.Contains(string(written), "env:") {
 		t.Fatalf("scenario.yaml =\n%s\nwant the emptied ports and no default", written)
 	}
-	got, err = client.GetTopology(t.Context(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "demo"}))
+	got, err = client.GetScenario(t.Context(), connect.NewRequest(&heraclesv1.GetScenarioRequest{ScenarioId: "demo"}))
 	if err != nil {
-		t.Fatalf("GetTopology after put: %v", err)
+		t.Fatalf("GetScenario after put: %v", err)
 	}
-	n := got.Msg.GetNodes()[0]
+	n := got.Msg.GetScenario().GetTopology().GetNodes()[0]
 	if !slices.Equal(n.GetCmd(), []string{"sleep", "infinity"}) || !slices.Equal(n.GetEnv(), []string{"A=1"}) ||
 		len(n.GetBinds()) != 1 || len(n.GetPublishedPorts()) != 0 || n.GetUrl() != "http://localhost:3000" {
 		t.Fatalf("node = cmd %v env %v binds %v ports %v url %q, want the type's values without its port",

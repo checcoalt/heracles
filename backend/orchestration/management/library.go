@@ -11,6 +11,7 @@ import (
 
 	"heracles/backend/config"
 	"heracles/backend/domain/nodesignals"
+	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/domain/tutorial"
 	"heracles/backend/orchestration/sources"
@@ -24,6 +25,9 @@ var (
 	// ErrInvalidScenarioID re-exports storage.ErrInvalidID: the scenario id
 	// is empty, too long, or uses disallowed characters.
 	ErrInvalidScenarioID = storage.ErrInvalidID
+	// ErrInvalidContent re-exports scenario.ErrInvalidContent: what the caller
+	// asked to store is refused.
+	ErrInvalidContent = scenario.ErrInvalidContent
 	// ErrScenarioRunning is returned when a scenario is running.
 	ErrScenarioRunning = errors.New("scenario is running")
 	// ErrNodeTypeExists is returned when a node type already exists.
@@ -112,7 +116,7 @@ type Management interface {
 	Template(ctx context.Context, templateID string) (*schema.Scenario, error)
 	Tutorials() []tutorial.Section
 	TutorialChapterImages(slug string) ([]tutorial.Image, error)
-	GetTopology(ctx context.Context, scenarioID string) (schema.Topology, string, error)
+	GetScenario(ctx context.Context, scenarioID string) (*schema.Scenario, string, error)
 	PutTopology(ctx context.Context, scenarioID, expectedRevision string, topology schema.Topology) (string, error)
 	Delete(ctx context.Context, scenarioID, expectedRevision, removalToken, editingSession string) error
 	ListTrash(ctx context.Context) ([]TrashedScenario, error)

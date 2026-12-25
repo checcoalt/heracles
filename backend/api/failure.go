@@ -6,12 +6,15 @@ import (
 	"io/fs"
 	"time"
 
+	"heracles/backend/orchestration"
+	"heracles/backend/orchestration/management"
+
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 )
 
-// refusals maps the sentinels of one service to their Connect code and wire
-// reason.
+// refusals maps the sentinels of one service to their Connect code and, for a
+// refusal answered with a detail, its wire reason.
 type refusals[R any] []struct {
 	err    error
 	code   connect.Code
@@ -38,14 +41,38 @@ func detailedError(code connect.Code, err error, detail proto.Message) *connect.
 	return cerr
 }
 
-// commonError maps an error no service names: the request's own end, a
-// missing scenario NotFound, or Internal.
+// serviceError maps a service's error to its Connect error by sentinel, so
+// the mapping survives rewording: a source conflict, a version-control refusal
+// and an unreachable dependency with their details, then the code sentinels
+// gives, then commonError's.
+func serviceError(err error, sentinels refusals[struct{}]) *connect.Error {
+	for _, detailed := range []func(error) *connect.Error{sourceConflictError, versionControlError, dependencyError} {
+		if cerr := detailed(err); cerr != nil {
+			return cerr
+		}
+	}
+	if code, _, ok := sentinels.find(err); ok {
+		return connect.NewError(code, err)
+	}
+	return commonError(err)
+}
+
+// commonErrors maps the sentinels every service shares to their Connect code: a
+// taken scenario id, a source that is not valid, a missing scenario.
+var commonErrors = refusals[struct{}]{
+	{err: management.ErrScenarioExists, code: connect.CodeAlreadyExists},
+	{err: orchestration.ErrInvalidSource, code: connect.CodeFailedPrecondition},
+	{err: fs.ErrNotExist, code: connect.CodeNotFound},
+}
+
+// commonError maps an error no service names: the request's own end, one of
+// commonErrors, or Internal.
 func commonError(err error) *connect.Error {
 	if cerr := contextError(err); cerr != nil {
 		return cerr
 	}
-	if errors.Is(err, fs.ErrNotExist) {
-		return connect.NewError(connect.CodeNotFound, err)
+	if code, _, ok := commonErrors.find(err); ok {
+		return connect.NewError(code, err)
 	}
 	return connect.NewError(connect.CodeInternal, err)
 }

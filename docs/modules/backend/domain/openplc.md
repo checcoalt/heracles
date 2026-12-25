@@ -113,7 +113,7 @@ flowchart LR
 
 ## Invariants and errors
 
-- Every archive failure wraps `ErrNotProgram`, so callers map it with `errors.Is` (the API turns it into `InvalidArgument`).
+- Every archive failure wraps `ErrNotProgram`; `ListNodeSignals` answers it with FailedPrecondition, as any code whose signals cannot be read.
 - No file is decompressed past `maxFileBytes`; an oversized file is an error, never a truncated read.
 - `ClassifyArchive` and `ProgramVariables` look at the root and one folder down only, and only at regular files.
 - A variable without a type, or whose typed address the bridge cannot hold, is still listed, with `Reason` set: the list never hides a declared variable.

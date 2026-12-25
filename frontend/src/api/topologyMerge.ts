@@ -156,10 +156,7 @@ function normalize(t: Topology): Normal {
   };
 }
 
-/**
- * The merge of `mine` and `theirs` from their common `base`. The result carries theirs' revision:
- * it is what a save of the merge must expect.
- */
+/** The merge of `mine` and `theirs` from their common `base`. */
 export function mergeTopology(base: Topology, mine: Topology, theirs: Topology): Topology {
   const b = normalize(base);
   const m = normalize(mine);
@@ -214,6 +211,5 @@ export function mergeTopology(base: Topology, mine: Topology, theirs: Topology):
     buses,
     busLayout,
     annotations,
-    revision: theirs.revision,
   });
 }

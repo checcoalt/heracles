@@ -30,9 +30,9 @@ func TestDuplicateScenario(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DuplicateScenario: %v", err)
 	}
-	topology, current, err := o.GetTopology(ctx, "copy")
+	topology, current, err := o.GetScenario(ctx, "copy")
 	if err != nil {
-		t.Fatalf("GetTopology(copy): %v", err)
+		t.Fatalf("GetScenario(copy): %v", err)
 	}
 	if current != rev {
 		t.Fatalf("DuplicateScenario returned revision %q, the copy is at %q", rev, current)
@@ -44,9 +44,9 @@ func TestDuplicateScenario(t *testing.T) {
 	if err != nil || sc.ID != "copy" || sc.Name != "The Copy" || sc.Description != "a plant" {
 		t.Fatalf("copy = %+v, %v; want the new id and name over the source's description", sc, err)
 	}
-	source, _, err := o.GetTopology(ctx, "demo")
+	source, _, err := o.GetScenario(ctx, "demo")
 	if err != nil || source.Nodes[0].Env[0] != "TOKEN=t0k" {
-		t.Fatalf("source env = %v, %v; want its secret kept", source.Nodes, err)
+		t.Fatalf("source = %+v, %v; want its secret kept", source, err)
 	}
 	if left, _ := os.ReadDir(filepath.Join(scenarios, "demo", ".heracles", "snapshots")); len(left) != 0 {
 		t.Fatalf("the duplicate left snapshots behind: %v", left)

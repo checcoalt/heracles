@@ -1,10 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { standInBackend, streamBody } from './backend';
-
-const TOPOLOGY = JSON.parse(
-  readFileSync(new URL('./fixtures/sampleTopology.json', import.meta.url), 'utf8'),
-) as object;
+import { scenarioAt, standInBackend, streamBody, TOPOLOGY } from './backend';
 
 // A stopped scenario: a deployed one opens with the canvas read-only.
 
@@ -31,15 +26,13 @@ test('The editor shows the canvas the backend sends and saves an edit at its rev
 });
 
 /** The sample topology with one more node, as another client would have saved it. */
-function withNode(name: string, revision: string): object {
+function withNode(name: string) {
   const t = JSON.parse(JSON.stringify(TOPOLOGY)) as {
-    nodes: object[];
+    nodes: { name: string; [field: string]: string }[];
     layout: Record<string, object>;
-    revision: string;
   };
   t.nodes.push({ id: name, name, runtime: 'RUNTIME_IMAGE', category: 'endpoint' });
   t.layout[name] = { x: 1200, y: 600 };
-  t.revision = revision;
   return t;
 }
 
@@ -48,7 +41,9 @@ test('A save that meets another client save merges both, with no question asked'
   let theirs = false;
   await standInBackend(page, {
     // Once the other client has saved, the backend holds its version.
-    'ManagementService/GetTopology': { fromBody: () => (theirs ? withNode('ids-9', 'r5') : TOPOLOGY) },
+    'ManagementService/GetScenario': {
+      fromBody: () => (theirs ? scenarioAt(withNode('ids-9'), 'r5') : scenarioAt(TOPOLOGY)),
+    },
   });
   await page.route('**/heracles.v1.ManagementService/PutTopology', async (route) => {
     const body = route.request().postDataJSON() as (typeof saves)[number];
@@ -83,7 +78,9 @@ test('A save that meets another client save merges both, with no question asked'
 test('A save made by another client appears in the open canvas', async ({ page }) => {
   let saved = false;
   await standInBackend(page, {
-    'ManagementService/GetTopology': { fromBody: () => (saved ? withNode('hist-2', 'r2') : TOPOLOGY) },
+    'ManagementService/GetScenario': {
+      fromBody: () => (saved ? scenarioAt(withNode('hist-2'), 'r2') : scenarioAt(TOPOLOGY)),
+    },
   });
   // The watch answers once the page asks, after the other client saved.
   await page.route('**/heracles.v1.ManagementService/WatchScenario', async (route) => {
@@ -105,10 +102,12 @@ test('A save made by another client drops the undo steps, so Undo never takes ba
   const saves: { topology?: { nodes?: { name: string }[] } }[] = [];
   let remote = false;
   // The other client saved over this tab's save: plc-1 gone, hist-2 added.
-  const theirs = withNode('hist-2', 'r3') as { nodes: { name: string }[] };
+  const theirs = withNode('hist-2');
   theirs.nodes = theirs.nodes.filter((n) => n.name !== 'plc-1');
   await standInBackend(page, {
-    'ManagementService/GetTopology': { fromBody: () => (remote ? theirs : TOPOLOGY) },
+    'ManagementService/GetScenario': {
+      fromBody: () => (remote ? scenarioAt(theirs, 'r3') : scenarioAt(TOPOLOGY)),
+    },
   });
   await page.route('**/heracles.v1.ManagementService/PutTopology', async (route) => {
     saves.push(route.request().postDataJSON() as (typeof saves)[number]);
@@ -200,7 +199,7 @@ test('A node whose type came with the scenario can add that type to My nodes', a
   shared.types = [{ id: 'field_probe', category: 'debugging', node: probe }];
   // On a node in view: the browser would scroll to one at the edge, which closes the menu.
   shared.nodes = shared.nodes.map((n) => (n.name === 'plc-1' ? { ...n, type: 'field_probe', ...probe } : n));
-  await standInBackend(page, { 'ManagementService/GetTopology': shared });
+  await standInBackend(page, { 'ManagementService/GetScenario': scenarioAt(shared) });
   await page.route('**/heracles.v1.ManagementService/CreateNodeType', async (route) => {
     created.push(route.request().postDataJSON() as (typeof created)[number]);
     await route.fulfill({ json: {} });

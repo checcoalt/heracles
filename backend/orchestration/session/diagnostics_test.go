@@ -42,7 +42,7 @@ func TestStatus(t *testing.T) {
 	})
 	t.Run("node without a container", func(t *testing.T) {
 		s, _ := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
-		s.sc = &schema.Scenario{ID: "demo", Nodes: append(s.sc.Nodes, schema.Node{Name: "late"})}
+		s.sc = &schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: append(s.sc.Nodes, schema.Node{Name: "late"})}}
 		if st := s.Status(t.Context()); st.Nodes[2].State != "gone" {
 			t.Fatalf("Status of a node without a container = %+v, want gone", st.Nodes[2])
 		}
@@ -85,16 +85,18 @@ func TestSignalDiagnostics(t *testing.T) {
 // metadata through.
 func TestSummarize(t *testing.T) {
 	sc := &schema.Scenario{
-		ID:      "demo",
-		Signals: []schema.Signal{{ID: "s1"}, {ID: "s2"}},
-		Nodes: []schema.Node{
-			{Name: "a", Type: "plant", Category: "field", Runtime: schema.RuntimePlant},
-			{Name: "b", Type: "plant", Category: "tools", Runtime: schema.RuntimePlant},
-			{Name: "c", Type: "linux", Category: "endpoints", Runtime: schema.RuntimeImage},
-			{Name: "d", Type: "kali", Category: "attack", Runtime: schema.RuntimeImage},
-			{Name: "e", Type: "plc", Category: "control", Runtime: schema.RuntimeController},
+		ID: "demo",
+		Topology: schema.Topology{
+			Signals: []schema.Signal{{ID: "s1"}, {ID: "s2"}},
+			Nodes: []schema.Node{
+				{Name: "a", Type: "plant", Category: "field", Runtime: schema.RuntimePlant},
+				{Name: "b", Type: "plant", Category: "tools", Runtime: schema.RuntimePlant},
+				{Name: "c", Type: "linux", Category: "endpoints", Runtime: schema.RuntimeImage},
+				{Name: "d", Type: "kali", Category: "attack", Runtime: schema.RuntimeImage},
+				{Name: "e", Type: "plc", Category: "control", Runtime: schema.RuntimeController},
+			},
+			Links: []schema.Link{{A: schema.Endpoint{Node: "a"}, B: schema.Endpoint{Node: "b"}}},
 		},
-		Links:       []schema.Link{{A: schema.Endpoint{Node: "a"}, B: schema.Endpoint{Node: "b"}}},
 		Name:        "Demo",
 		Description: "A demo scenario.",
 		Icon:        "Gauge",

@@ -7,7 +7,6 @@ import (
 
 	"heracles/backend/logging"
 	"heracles/backend/orchestration/githubauth"
-	"heracles/backend/orchestration/management"
 	"heracles/backend/orchestration/vcs"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
@@ -247,23 +246,12 @@ func (h *VersionControlHandler) Commit(ctx context.Context, req *connect.Request
 }
 
 // mapVCSError maps a version-control error to its Connect error: a refusal
-// of the GitHub session with its GitHubError detail, a source conflict, a
-// version-control refusal with its detail, a taken or missing scenario, or
-// Internal.
+// of the GitHub session with its GitHubError detail, or serviceError's.
 func mapVCSError(err error) *connect.Error {
 	if session := gitHubAuthError(err); session != nil {
 		return session
 	}
-	if conflict := sourceConflictError(err); conflict != nil {
-		return conflict
-	}
-	if vcsErr := versionControlError(err); vcsErr != nil {
-		return vcsErr
-	}
-	if errors.Is(err, management.ErrScenarioExists) {
-		return connect.NewError(connect.CodeAlreadyExists, err)
-	}
-	return commonError(err)
+	return serviceError(err, nil)
 }
 
 // versionControlErrors maps each version-control sentinel to its Connect
@@ -325,9 +313,7 @@ var versionControlErrors = refusals[heraclesv1.VersionControlReason]{
 }
 
 // versionControlError returns the Connect error for a version-control
-// refusal, carrying a VersionControlError detail, or nil for any other
-// error. The management handler's Delete shares it for the removal guard's
-// refusals.
+// refusal, carrying a VersionControlError detail, or nil for any other error.
 func versionControlError(err error) *connect.Error {
 	code, reason, ok := versionControlCode(err)
 	if !ok {

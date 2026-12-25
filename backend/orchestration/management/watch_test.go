@@ -22,33 +22,33 @@ func TestNodeIDsThroughTheLibrary(t *testing.T) {
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
-	topology, rev, err := o.GetTopology(ctx, "demo")
+	topology, rev, err := o.GetScenario(ctx, "demo")
 	if err != nil || topology.Nodes[0].ID != "a" {
-		t.Fatalf("GetTopology = %+v, %v; want the legacy node's id to be its name", topology.Nodes, err)
+		t.Fatalf("GetScenario = %+v, %v; want the legacy node's id to be its name", topology, err)
 	}
 	topology.Nodes[0].Name = "renamed"
 	topology.Nodes = append(topology.Nodes, schema.Node{ID: "k7", Name: "fresh", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}})
-	if _, err := o.PutTopology(ctx, "demo", rev, topology); err != nil {
+	if _, err := o.PutTopology(ctx, "demo", rev, topology.Topology); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(scenarios, "demo", "src", "scenario.yaml"))
 	if err != nil || !strings.Contains(string(data), "id: a\n") {
 		t.Fatalf("descriptor = %q, %v; want the defaulted id written", data, err)
 	}
-	topology, rev, err = o.GetTopology(ctx, "demo")
+	topology, rev, err = o.GetScenario(ctx, "demo")
 	if err != nil || topology.Nodes[0].ID != "a" || topology.Nodes[0].Name != "renamed" || topology.Nodes[1].ID != "k7" {
-		t.Fatalf("GetTopology after rename = %+v, %v; want ids a and k7", topology.Nodes, err)
+		t.Fatalf("GetScenario after rename = %+v, %v; want ids a and k7", topology, err)
 	}
 
 	if _, err := o.DuplicateScenario(ctx, "demo", rev, "copy", "Copy"); err != nil {
 		t.Fatalf("DuplicateScenario: %v", err)
 	}
-	if copied, _, err := o.GetTopology(ctx, "copy"); err != nil || copied.Nodes[0].ID != "a" || copied.Nodes[1].ID != "k7" {
-		t.Fatalf("copy nodes = %+v, %v; want the source's ids", copied.Nodes, err)
+	if copied, _, err := o.GetScenario(ctx, "copy"); err != nil || copied.Nodes[0].ID != "a" || copied.Nodes[1].ID != "k7" {
+		t.Fatalf("copy nodes = %+v, %v; want the source's ids", copied, err)
 	}
 
 	topology.Nodes[1].ID = "a"
-	if _, err := o.PutTopology(ctx, "demo", rev, topology); err == nil || !strings.Contains(err.Error(), `duplicate node id "a"`) {
+	if _, err := o.PutTopology(ctx, "demo", rev, topology.Topology); err == nil || !strings.Contains(err.Error(), `duplicate node id "a"`) {
 		t.Fatalf("PutTopology with a repeated id = %v, want it refused naming the id", err)
 	}
 }

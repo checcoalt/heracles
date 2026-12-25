@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
 import { Banner, Button, useToast } from '../../components';
 import { DuplicateDialog, EditDetailsDialog, ExportDialog } from '../../features/scenarios/dialogs';
-import type { ScenarioSummary } from '../../features/scenarios/types';
+import type { ScenarioDetails, ScenarioRef, ScenarioSummary } from '../../features/scenarios/types';
 import { isDeployed } from './editorRun';
 import { ScenarioEditor } from './ScenarioEditor';
 import { useEditorRun } from './useEditorRun';
@@ -34,8 +34,7 @@ import { usePageTitle } from '../../hooks/usePageTitle';
 import { useResource } from '../../hooks/useResource';
 
 export interface ScenarioEditorScreenProps {
-  scenario: ScenarioSummary;
-  /** The scenario as opened: its canvas and library, and how the canvas stays in sync. */
+  /** The scenario as opened: its canvas, library and run, and how the canvas stays in sync. */
   opened: OpenScenario;
   /** The run and node calls: runApi, or sampleRunCalls() in stories and tests. */
   runCalls: RunCalls;
@@ -54,9 +53,9 @@ export interface ScenarioManageCalls {
   /** Lists the scenarios, for the ids a duplicate cannot take. */
   load: () => Promise<readonly ScenarioSummary[]>;
   /** Saves the description and the icon at `s.revision`; resolves to the revision it produced. */
-  edit: (s: ScenarioSummary, v: { description: string; icon: string }) => Promise<unknown>;
+  edit: (s: ScenarioRef, v: { description: string; icon: string }) => Promise<unknown>;
   /** Copies the scenario under a new id and name. */
-  duplicate: (s: ScenarioSummary, copy: { id: string; name: string }) => Promise<void>;
+  duplicate: (s: ScenarioRef, copy: { id: string; name: string }) => Promise<void>;
   /** Downloads the scenario as an archive, with its secrets only when asked. */
   exportArchive: (id: string, includeSecrets: boolean) => Promise<void>;
 }
@@ -67,7 +66,6 @@ export interface ScenarioManageCalls {
  * are merged in as they happen, and a save that meets one merges it instead of refusing.
  */
 export function ScenarioEditorScreen({
-  scenario: initial,
   opened,
   runCalls,
   connectShell,
@@ -80,7 +78,7 @@ export function ScenarioEditorScreen({
   const [search] = useSearchParams();
   const startPanel = search.get('panel') === 'problems' ? 'problems' : undefined;
   const toast = useToast();
-  const [scenario, setScenario] = useState(initial);
+  const [scenario, setScenario] = useState(opened.scenario);
   const [library, setLibrary] = useState<readonly LibraryType[]>(opened.library);
   /** Saves a type that came with the scenario to My nodes, and offers it in the library. */
   const saveType = async (type: NodeType) => {
@@ -94,14 +92,14 @@ export function ScenarioEditorScreen({
   };
   const engine = useCanvas(opened.model, scenario.id);
   const filesApi = useMemo(
-    () => scenarioFilesApi(initial.id, opened.revisions),
-    [initial.id, opened.revisions],
+    () => scenarioFilesApi(scenario.id, opened.revisions),
+    [scenario.id, opened.revisions],
   );
   const scenarioFiles = useScenarioFiles(filesApi);
   const pictures = usePictures(filesApi.download, engine.model.drawings);
   const vcsCalls = useMemo(
-    () => scenarioVcsApi(initial.id, opened.revisions),
-    [initial.id, opened.revisions],
+    () => scenarioVcsApi(scenario.id, opened.revisions),
+    [scenario.id, opened.revisions],
   );
   const vcs = useVcs(vcsCalls, {
     // A branch switch, pull or link that replaced the sources makes everything shown stale.
@@ -127,7 +125,7 @@ export function ScenarioEditorScreen({
     () => ({ canvasSaved, buffers: buffersToWire(scenarioFiles.buffers) }),
     [canvasSaved, scenarioFiles.buffers],
   );
-  useEditingSession(editing, initial.id, work);
+  useEditingSession(editing, scenario.id, work);
   // Moving to another page saves the canvas first, and asks only about what cannot be saved.
   const unsaved = !isClean(work);
   useUnloadWarning(unsaved);
@@ -147,7 +145,7 @@ export function ScenarioEditorScreen({
   const editorRun = useEditorRun({
     scenario: scenario.id,
     calls: runCalls,
-    initial: { phase: initial.phase, ...(initial.failure && { failure: initial.failure }) },
+    initial: opened.run,
     // A deploy or build runs what is on screen: the canvas is saved first.
     revision: async () => {
       await autosave.settle();
@@ -261,7 +259,7 @@ export function ScenarioEditorScreen({
             const details = { description: v.description, icon: v.icon };
             // A write of this tab like a canvas save: the canvas then saves at the revision it made.
             await opened.revisions.write(await opened.revision(), async (expected) => {
-              const made = await manage.edit({ ...scenario, revision: expected }, details);
+              const made = await manage.edit({ id: scenario.id, revision: expected }, details);
               return typeof made === 'string' ? made : expected;
             });
             close();
@@ -315,7 +313,7 @@ function EditorDuplicate({
   onClose,
   onDuplicated,
 }: {
-  scenario: ScenarioSummary;
+  scenario: ScenarioDetails;
   manage: ScenarioManageCalls;
   /** The revision the canvas stands at, which the copy is taken from. */
   revision: () => Promise<string>;
@@ -331,7 +329,7 @@ function EditorDuplicate({
       scenario={scenario}
       taken={taken}
       onDuplicated={async (copy) => {
-        await manage.duplicate({ ...scenario, revision: await revision() }, copy);
+        await manage.duplicate({ id: scenario.id, revision: await revision() }, copy);
         onDuplicated(copy);
       }}
     />

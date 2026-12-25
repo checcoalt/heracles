@@ -11,14 +11,14 @@ import (
 	"heracles/backend/schema"
 )
 
-// nodeNamed returns the node of topo named name.
-func nodeNamed(t *testing.T, topo schema.Topology, name string) schema.Node {
+// nodeNamed returns the node of sc named name.
+func nodeNamed(t *testing.T, sc *schema.Scenario, name string) schema.Node {
 	t.Helper()
-	i := slices.IndexFunc(topo.Nodes, func(n schema.Node) bool { return n.Name == name })
+	i := slices.IndexFunc(sc.Nodes, func(n schema.Node) bool { return n.Name == name })
 	if i < 0 {
-		t.Fatalf("no node %q in %+v", name, topo.Nodes)
+		t.Fatalf("no node %q in %+v", name, sc.Nodes)
 	}
-	return topo.Nodes[i]
+	return sc.Nodes[i]
 }
 
 // TestPutTopologyKeepsSecretsOutOfTheSource checks a topology read and written
@@ -29,19 +29,19 @@ func TestPutTopologyKeepsSecretsOutOfTheSource(t *testing.T) {
 	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, runtime: image, image: {ref: alpine:3.20}, env: [TOKEN=stored, MODE=x]}\n  - {name: b, runtime: image, image: {ref: alpine:3.20}, env: [TOKEN=old]}\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
-	next, rev, err := o.GetTopology(ctx, "demo")
+	next, rev, err := o.GetScenario(ctx, "demo")
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
 
 	next.Nodes[1].Env = []string{"TOKEN=new"}
-	if _, err := o.PutTopology(ctx, "demo", rev, next); err != nil {
+	if _, err := o.PutTopology(ctx, "demo", rev, next.Topology); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
 
-	saved, _, err := o.GetTopology(ctx, "demo")
+	saved, _, err := o.GetScenario(ctx, "demo")
 	if err != nil {
-		t.Fatalf("GetTopology after put: %v", err)
+		t.Fatalf("GetScenario after put: %v", err)
 	}
 	for name, want := range map[string][]string{"a": {"TOKEN=stored", "MODE=x"}, "b": {"TOKEN=new"}} {
 		if got := nodeNamed(t, saved, name).Env; !slices.Equal(got, want) {
@@ -72,12 +72,12 @@ func TestPutTopologyKeepsSecretConfigKeysOutOfTheSource(t *testing.T) {
 	cfg.Paths.ProtocolTypesDir = filepath.Join("..", "..", "..", "protocols")
 	o := newLibrary(t, cfg, dummyRunningChecker{})
 	ctx := context.Background()
-	current, rev, err := o.GetTopology(ctx, "demo")
+	current, rev, err := o.GetScenario(ctx, "demo")
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
 	current.Nodes[0].Protocols = []schema.ProtocolBinding{{Protocol: "mqtt", Role: "broker", Config: map[string]string{"users": "op:cfg-pw", "port": "1883"}}}
-	if _, err := o.PutTopology(ctx, "demo", rev, current); err != nil {
+	if _, err := o.PutTopology(ctx, "demo", rev, current.Topology); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(scenarios, "demo", "src", "scenario.yaml"))
@@ -87,9 +87,9 @@ func TestPutTopologyKeepsSecretConfigKeysOutOfTheSource(t *testing.T) {
 	if strings.Contains(string(data), "cfg-pw") || !strings.Contains(string(data), "1883") {
 		t.Fatalf("descriptor = %s, want the users out and the port in", data)
 	}
-	saved, _, err := o.GetTopology(ctx, "demo")
+	saved, _, err := o.GetScenario(ctx, "demo")
 	if err != nil {
-		t.Fatalf("GetTopology after put: %v", err)
+		t.Fatalf("GetScenario after put: %v", err)
 	}
 	if got := saved.Nodes[0].Protocols[0].Config["users"]; got != "op:cfg-pw" {
 		t.Fatalf("users read back = %q, want op:cfg-pw", got)
@@ -123,21 +123,21 @@ nodes:
 	cfg := testMgmtConfig(scenarios, t.TempDir(), t.TempDir())
 	cfg.Paths.ProtocolTypesDir = filepath.Join("..", "..", "..", "protocols")
 	o := newLibrary(t, cfg, dummyRunningChecker{})
-	topo, rev, err := o.GetTopology(t.Context(), "demo")
+	topo, rev, err := o.GetScenario(t.Context(), "demo")
 	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
+		t.Fatalf("GetScenario: %v", err)
 	}
 	n, agent := &topo.Nodes[0], &topo.Nodes[1]
 	n.Name, n.Interfaces[0].Name = "b", "wlan1"
 	agent.Name, agent.ModelProviders[0].Name = "red", "main"
 	n.Protocols = n.Protocols[1:]
-	if _, err := o.PutTopology(t.Context(), "demo", rev, topo); err != nil {
+	if _, err := o.PutTopology(t.Context(), "demo", rev, topo.Topology); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
 
-	saved, _, err := o.GetTopology(t.Context(), "demo")
+	saved, _, err := o.GetScenario(t.Context(), "demo")
 	if err != nil {
-		t.Fatalf("GetTopology after put: %v", err)
+		t.Fatalf("GetScenario after put: %v", err)
 	}
 	got, actor := nodeNamed(t, saved, "b"), nodeNamed(t, saved, "red")
 	values := []string{got.Env[0], actor.ModelProviders[0].APIKey, got.Interfaces[0].Radio.Security.Passphrase, got.Protocols[0].Config["password"]}

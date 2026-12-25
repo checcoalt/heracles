@@ -102,14 +102,15 @@ func (o *Library) BeginUpload(ctx context.Context, kind UploadKind, target strin
 }
 
 // AppendUpload adds chunk to session id's payload. offset must equal the bytes
-// the session already holds (ErrUploadOffset otherwise), and the payload may
-// not grow past its target's size cap. It returns the payload's new size.
+// the session already holds (ErrUploadOffset otherwise); a chunk over the chunk
+// limit, or past its target's size cap, is ErrInvalidContent. It returns the
+// payload's new size.
 func (o *Library) AppendUpload(ctx context.Context, id string, offset int64, chunk []byte) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
 	if limit := o.uploads.limits.UploadChunkBytes; len(chunk) > limit {
-		return 0, fmt.Errorf("upload chunk of %d bytes exceeds the %d byte limit", len(chunk), limit)
+		return 0, fmt.Errorf("%w: upload chunk of %d bytes exceeds the %d byte limit", ErrInvalidContent, len(chunk), limit)
 	}
 	s, err := o.uploads.get(ctx, id)
 	if err != nil {
@@ -322,7 +323,7 @@ func (s *uploadSession) append(ctx context.Context, offset int64, chunk []byte, 
 		return 0, fmt.Errorf("chunk at offset %d, want %d: %w", offset, s.size, ErrUploadOffset)
 	}
 	if s.size+int64(len(chunk)) > limit {
-		return 0, fmt.Errorf("payload exceeds the %d byte limit", limit)
+		return 0, fmt.Errorf("%w: payload exceeds the %d byte limit", ErrInvalidContent, limit)
 	}
 	logging.Trace(ctx, nil, "stage upload chunk", "path", s.path, "offset", offset, "bytes", len(chunk))
 	if _, err := s.file.Write(chunk); err != nil {

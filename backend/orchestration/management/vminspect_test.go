@@ -43,6 +43,7 @@ func TestInspectVMImage(t *testing.T) {
 		{name: "", header: "raw bytes", format: vmimage.FormatRaw, roles: []vmimage.Role{vmimage.RoleUSB}, nameProblem: "must not be empty"},
 		{name: "sub/disk.qcow2", header: "", format: vmimage.FormatUnknown, nameProblem: "must be a bare file name"},
 		{name: ".hidden", header: "raw bytes", format: vmimage.FormatRaw, roles: []vmimage.Role{vmimage.RoleUSB}, nameProblem: `must not start with "."`},
+		{name: strings.Repeat("a", 256), header: "raw bytes", format: vmimage.FormatRaw, roles: []vmimage.Role{vmimage.RoleUSB}, nameProblem: "at most 255 bytes"},
 	}
 	for _, c := range cases {
 		got, err := o.InspectVMImage(t.Context(), c.name, []byte(c.header))
@@ -74,8 +75,8 @@ func TestInspectVMImageHeaderLimit(t *testing.T) {
 	if got, err := o.InspectVMImage(t.Context(), "big.img", make([]byte, vmimage.HeaderBytes)); err != nil || got.Format != vmimage.FormatRaw {
 		t.Fatalf("InspectVMImage(a full header) = %+v, %v, want a raw image", got, err)
 	}
-	if _, err := o.InspectVMImage(t.Context(), "big.img", make([]byte, vmimage.HeaderBytes+1)); !errors.Is(err, ErrVMImageHeaderTooLong) {
-		t.Fatalf("InspectVMImage(a header one byte too long) = %v, want ErrVMImageHeaderTooLong", err)
+	if _, err := o.InspectVMImage(t.Context(), "big.img", make([]byte, vmimage.HeaderBytes+1)); !errors.Is(err, ErrInvalidContent) {
+		t.Fatalf("InspectVMImage(a header one byte too long) = %v, want ErrInvalidContent", err)
 	}
 }
 

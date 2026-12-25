@@ -16,6 +16,7 @@ classDiagram
         +SetMetadata(description, icon)
         +SetIdentity(id, name, description, icon)
         +SetTopology(topology)
+        +FillSecrets(secrets) int
         +Scenario() Scenario
     }
     class rawScenario {
@@ -137,7 +138,7 @@ Each `Problem` carries a stable `Code`, a `Target` (kind, name, optional field),
 
 ### Node types and the protocol library
 
-`DecodeType` turns a type file into a `schema.NodeType` named by its id: the file may not carry a name or a node `id`, and its node has no id. The node takes the category its library folder gives it when the file names none, so a node placed from it is complete. `ValidateTypeBody` applies the authored-type id rule (`ValidTypeID`) and the same decode, so an accepted body always loads. `EncodeType` writes a node back as a type body, without its id, name and type reference. `DecodeProtocolType(data, id)` decodes one descriptor of the protocol library, rejecting unknown fields, an invalid id and a descriptor that declares an id other than the one its file is named by; `orchestration/management` reads the directory.
+`DecodeType` turns a type file into a `schema.NodeType` named by its id: the file may not carry a name or a node `id`, and its node has no id. The node takes the category its library folder gives it when the file names none, so a node placed from it is complete. `ValidateTypeBody` applies the authored-type id rule (`ValidTypeID`) and the same decode, so an accepted body always loads; its refusals are `ErrInvalidContent`. `EncodeType` writes a node back as a type body, without its id, name and type reference. `DecodeProtocolType(data, id)` decodes one descriptor of the protocol library, rejecting unknown fields, an invalid id and a descriptor that declares an id other than the one its file is named by; `orchestration/management` reads the directory.
 
 ## Boundaries
 
@@ -154,7 +155,7 @@ Each `Problem` carries a stable `Code`, a `Target` (kind, name, optional field),
 - A node id is 1 to 128 characters among letters, digits, `_`, `.` and `-`, not starting with `.` (a client generates it, a UUID or a nanoid fits), unique among the scenario's nodes; a missing one is the node's name. The bound covers every deployable name, whose container hostname Linux limits to 64 bytes. An id is identity only: links, buses, layout, annotations and signal bindings name the node, and deploy never reads the id.
 - Scenario networks are IPv4 only: interface, routing, firewall and VPN addresses, name targets and upstreams refuse IPv6 and an IPv4 address in IPv6 form.
 - Values that land verbatim in generated files are refused at save: interface names the kernel would not accept, non-canonical prefixes, routing secrets that are not one `frr.conf` token, WireGuard values with a line break, SSIDs that could break a daemon config line, MACs outside colon-hex.
-- `schema.RedactedSecret` passes save-time validation in place of a secret (a WEP key, an MQTT or OPC UA user list): it stands for a value the store keeps out of `src/`, validated once filled. A provider `api_key` is accepted in clear without `export_key` too: the store takes it out of `src/` on write.
+- `schema.RedactedSecret` passes save-time validation in place of a secret (a WEP key, an MQTT or OPC UA user list): it stands for a value the store keeps out of `src/`, validated once filled (`FillSecrets`, before `Scenario`). The raw types carry the `secret` tags of the schema's, so a secret has the same path in a descriptor and in a topology. A provider `api_key` is accepted in clear without `export_key` too: the store takes it out of `src/` on write.
 - `DecodeType` refuses a type that sets a name, an id or a provider's `api_key`: a type is a shared template with public values, and a key belongs on each node that uses it.
 - Every failure is an error naming the offending element (node, interface, link index, field); the first failure ends save-time validation. Deploy-time rules collect every problem instead. Errors name a secret's field or position, never its value.
 - A `vm` block names its launch traits (`boot`, `kernel_args`, `disk_bus`, `display`, `accel`, `cpu_model`, `arch`), each optional with its default. A save leaves the defaults out. A kernel boot may name an `initrd`, a file under the same name rules as `disk` (relative, no `..`; `files/` for one of the scenario's own files): validation refuses it with any other boot. It has no "unusable" problem, because any file can be an initrd (`VMImageInitrd`). Validation also refuses `kernel_args` without `boot: kernel`, a `disk_bus` on a kernel boot (it attaches no disk), a kernel command line that is not printable ASCII of at most 2048 bytes, and a `cpu_model` that is not a QEMU model name followed by `+flag`, `-flag` or `key=value` properties, or is `help`: both reach QEMU's command line.

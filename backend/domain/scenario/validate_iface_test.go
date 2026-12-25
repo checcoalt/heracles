@@ -142,7 +142,7 @@ nodes:
 			if err != nil {
 				t.Fatalf("DecodeDescriptor: %v", err)
 			}
-			d.SetTopology(sc.Topology())
+			d.SetTopology(sc.Topology)
 			data, err := d.Marshal()
 			if err != nil {
 				t.Fatalf("Marshal: %v", err)

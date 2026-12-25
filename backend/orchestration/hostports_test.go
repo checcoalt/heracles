@@ -158,7 +158,7 @@ func TestDeployClaimsHostPortsUntilTeardown(t *testing.T) {
 	if h, ok := o.portClaims.Holder(influx); !ok || h.Scenario != "demo" {
 		t.Fatalf("Holder = %+v, %v; want scenario demo", h, ok)
 	}
-	err := o.claimHostPorts("plant", &schema.Scenario{Nodes: []schema.Node{{Name: "historian", PublishedPorts: []string{"8086:80"}}}})
+	err := o.claimHostPorts("plant", &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "historian", PublishedPorts: []string{"8086:80"}}}}})
 	if !errors.Is(err, ErrNotDeployable) || !strings.Contains(err.Error(), `scenario "demo", node "influx"`) {
 		t.Fatalf("claim of a held port = %v", err)
 	}

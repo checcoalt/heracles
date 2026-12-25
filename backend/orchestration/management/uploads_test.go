@@ -214,7 +214,7 @@ func TestAppendUploadRefusesBadChunks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginUpload: %v", err)
 	}
-	if _, err := env.o.AppendUpload(ctx, id, 0, []byte("123456789")); err == nil {
+	if _, err := env.o.AppendUpload(ctx, id, 0, []byte("123456789")); !errors.Is(err, ErrInvalidContent) {
 		t.Fatal("expected a chunk over upload_chunk_bytes to be refused")
 	}
 	if _, err := env.o.AppendUpload(ctx, id, 0, []byte("12345678")); err != nil {
@@ -226,7 +226,7 @@ func TestAppendUploadRefusesBadChunks(t *testing.T) {
 	if _, err := env.o.AppendUpload(ctx, id, 8, []byte("12345678")); err != nil {
 		t.Fatalf("AppendUpload up to the cap: %v", err)
 	}
-	if _, err := env.o.AppendUpload(ctx, id, 16, []byte("x")); err == nil {
+	if _, err := env.o.AppendUpload(ctx, id, 16, []byte("x")); !errors.Is(err, ErrInvalidContent) {
 		t.Fatal("expected a chunk past vm_image_max_bytes to be refused")
 	}
 	if _, err := env.o.AppendUpload(ctx, "nope", 0, []byte("x")); !errors.Is(err, ErrUploadNotFound) {
@@ -271,7 +271,7 @@ func TestFailedCommitEndsSession(t *testing.T) {
 		t.Fatalf("BeginUpload: %v", err)
 	}
 	appendAll(t, env.o, id, []byte("not an archive"), 8)
-	if err := env.o.CommitUpload(ctx, id); err == nil {
+	if err := env.o.CommitUpload(ctx, id); !errors.Is(err, ErrInvalidContent) {
 		t.Fatal("expected a commit of a non-archive to fail")
 	}
 	if files := env.stagedFiles(t); len(files) != 0 {

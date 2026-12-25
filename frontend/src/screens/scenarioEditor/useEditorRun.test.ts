@@ -37,7 +37,7 @@ async function* failing(lines: LogLine[], e: unknown): AsyncGenerator<LogLine> {
 }
 
 describe('useEditorRun', () => {
-  it('shows the phase and failure the list read, then the run the backend reports', async () => {
+  it('shows the phase and failure the editor opened with, then the run the backend reports', async () => {
     const calls = sampleRunCalls(0, NODES);
     calls.held.phase = 'failed';
     calls.held.failure = 'Router r2 did not start.';

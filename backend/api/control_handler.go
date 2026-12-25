@@ -408,46 +408,35 @@ func relayProgress(ctx context.Context, p orchestration.Progress, stream streamS
 	return nil
 }
 
-// mapControlError maps a Control error to its Connect error by sentinel,
-// so the mapping survives rewording: a source refusal and an unreachable
-// dependency with their details; an unrecognised error is Internal.
+// controlErrors maps the Control sentinels to their Connect code.
+var controlErrors = refusals[struct{}]{
+	{err: session.ErrNotRunning, code: connect.CodeNotFound},
+	{err: session.ErrNodeNotFound, code: connect.CodeNotFound},
+	{err: session.ErrSignalNotFound, code: connect.CodeNotFound},
+	{err: session.ErrLinkNotFound, code: connect.CodeNotFound},
+	{err: observer.ErrRunNotFound, code: connect.CodeNotFound},
+	{err: observer.ErrFileNotFound, code: connect.CodeNotFound},
+	{err: orchestration.ErrDeployLogNotFound, code: connect.CodeNotFound},
+	{err: orchestration.ErrScenarioNotFound, code: connect.CodeNotFound},
+	{err: session.ErrAlreadyRunning, code: connect.CodeAlreadyExists},
+	{err: session.ErrNotPaused, code: connect.CodeFailedPrecondition},
+	{err: orchestration.ErrNotDeployable, code: connect.CodeFailedPrecondition},
+	{err: session.ErrHostBusy, code: connect.CodeFailedPrecondition},
+	{err: session.ErrHardwareNode, code: connect.CodeFailedPrecondition},
+	{err: session.ErrLinkNotWired, code: connect.CodeFailedPrecondition},
+	{err: session.ErrNotAVMNode, code: connect.CodeFailedPrecondition},
+	{err: orchestration.ErrRunInProgress, code: connect.CodeFailedPrecondition},
+	{err: orchestration.ErrShuttingDown, code: connect.CodeUnavailable},
+	{err: session.ErrVMNotReady, code: connect.CodeUnavailable},
+	{err: session.ErrVMMonitorBusy, code: connect.CodeUnavailable},
+	{err: management.ErrInvalidScenarioID, code: connect.CodeInvalidArgument},
+	{err: session.ErrInvalidConditioning, code: connect.CodeInvalidArgument},
+	{err: orchestration.ErrNothingToDelete, code: connect.CodeInvalidArgument},
+}
+
+// mapControlError maps a Control error to its Connect error.
 func mapControlError(err error) *connect.Error {
-	if conflict := sourceConflictError(err); conflict != nil {
-		return conflict
-	}
-	if unavailable := dependencyError(err); unavailable != nil {
-		return unavailable
-	}
-	switch {
-	case errors.Is(err, session.ErrNotRunning),
-		errors.Is(err, session.ErrNodeNotFound),
-		errors.Is(err, session.ErrSignalNotFound),
-		errors.Is(err, session.ErrLinkNotFound),
-		errors.Is(err, observer.ErrRunNotFound),
-		errors.Is(err, observer.ErrFileNotFound),
-		errors.Is(err, orchestration.ErrDeployLogNotFound),
-		errors.Is(err, orchestration.ErrScenarioNotFound):
-		return connect.NewError(connect.CodeNotFound, err)
-	case errors.Is(err, session.ErrAlreadyRunning):
-		return connect.NewError(connect.CodeAlreadyExists, err)
-	case errors.Is(err, session.ErrNotPaused),
-		errors.Is(err, orchestration.ErrNotDeployable),
-		errors.Is(err, session.ErrHostBusy),
-		errors.Is(err, session.ErrHardwareNode),
-		errors.Is(err, session.ErrLinkNotWired),
-		errors.Is(err, session.ErrNotAVMNode),
-		errors.Is(err, orchestration.ErrRunInProgress):
-		return connect.NewError(connect.CodeFailedPrecondition, err)
-	case errors.Is(err, orchestration.ErrShuttingDown),
-		errors.Is(err, session.ErrVMNotReady),
-		errors.Is(err, session.ErrVMMonitorBusy):
-		return connect.NewError(connect.CodeUnavailable, err)
-	case errors.Is(err, management.ErrInvalidScenarioID),
-		errors.Is(err, session.ErrInvalidConditioning),
-		errors.Is(err, orchestration.ErrNothingToDelete):
-		return connect.NewError(connect.CodeInvalidArgument, err)
-	}
-	return commonError(err)
+	return serviceError(err, controlErrors)
 }
 
 // dependencyError returns the Connect error for a failure to reach

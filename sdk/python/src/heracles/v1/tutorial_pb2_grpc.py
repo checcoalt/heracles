@@ -3,6 +3,7 @@
 import grpc
 import warnings
 
+from heracles.v1 import topology_pb2 as heracles_dot_v1_dot_topology__pb2
 from heracles.v1 import tutorial_pb2 as heracles_dot_v1_dot_tutorial__pb2
 
 GRPC_GENERATED_VERSION = '1.81.1'
@@ -48,7 +49,7 @@ class TutorialServiceStub:
         self.GetTemplate = channel.unary_unary(
                 '/heracles.v1.TutorialService/GetTemplate',
                 request_serializer=heracles_dot_v1_dot_tutorial__pb2.GetTemplateRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_tutorial__pb2.GetTemplateResponse.FromString,
+                response_deserializer=heracles_dot_v1_dot_topology__pb2.Scenario.FromString,
                 _registered_method=True)
 
 
@@ -79,9 +80,9 @@ class TutorialServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def GetTemplate(self, request, context):
-        """GetTemplate returns one scenario template's metadata and topology, for
-        a chapter to preview what trying it creates. An id no chapter embeds is
-        NOT_FOUND.
+        """GetTemplate returns one scenario template, for a chapter to preview what
+        trying it creates; its name, description and icon are the defaults a
+        client proposes. An id no chapter embeds is NOT_FOUND.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -103,7 +104,7 @@ def add_TutorialServiceServicer_to_server(servicer, server):
             'GetTemplate': grpc.unary_unary_rpc_method_handler(
                     servicer.GetTemplate,
                     request_deserializer=heracles_dot_v1_dot_tutorial__pb2.GetTemplateRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_tutorial__pb2.GetTemplateResponse.SerializeToString,
+                    response_serializer=heracles_dot_v1_dot_topology__pb2.Scenario.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -187,7 +188,7 @@ class TutorialService:
             target,
             '/heracles.v1.TutorialService/GetTemplate',
             heracles_dot_v1_dot_tutorial__pb2.GetTemplateRequest.SerializeToString,
-            heracles_dot_v1_dot_tutorial__pb2.GetTemplateResponse.FromString,
+            heracles_dot_v1_dot_topology__pb2.Scenario.FromString,
             options,
             channel_credentials,
             insecure,

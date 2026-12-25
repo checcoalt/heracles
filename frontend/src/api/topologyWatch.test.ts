@@ -1,12 +1,12 @@
 import { create } from '@bufbuild/protobuf';
 import { describe, expect, it, vi } from 'vitest';
-import { ScenarioSourcePart } from './generated/heracles/v1/management_pb';
+import { GetScenarioResponseSchema, ScenarioSourcePart } from './generated/heracles/v1/management_pb';
 import { TopologySchema } from './generated/heracles/v1/topology_pb';
 
 // The backend client, driven by each test: the order of a save's answer and its watch event.
 const backend = vi.hoisted(() => ({
   putTopology: vi.fn(),
-  getTopology: vi.fn(),
+  getScenario: vi.fn(),
   watchScenario: vi.fn(),
   listNodeTypes: vi.fn(() => Promise.resolve({ types: [] })),
   listNodeSignals: vi.fn(() => Promise.resolve({ nodes: [] })),
@@ -15,6 +15,7 @@ const backend = vi.hoisted(() => ({
 vi.mock('./client', async (real) => ({
   ...(await real<typeof import('./client')>()),
   managementClient: backend,
+  controlClient: { status: () => Promise.resolve({ phase: '', failure: '', nodes: [] }) },
 }));
 
 const { openScenario } = await import('./topology');
@@ -28,7 +29,7 @@ function deferred<T>() {
 
 describe('the scenario watch', () => {
   it('does not report this tab own save when its event arrives before the save answers', async () => {
-    backend.getTopology.mockResolvedValue(create(TopologySchema, { revision: 'r1' }));
+    backend.getScenario.mockResolvedValue(create(GetScenarioResponseSchema, { revision: 'r1' }));
     const answer = deferred<{ revision: string }>();
     backend.putTopology.mockReturnValue(answer.promise);
     const event = deferred<undefined>();
@@ -56,9 +57,14 @@ describe('the scenario watch', () => {
 
 describe('the merge of a newer topology', () => {
   it('says whether it changed the canvas, not only the revision', async () => {
-    const at = (revision: string, names: string[]) =>
-      create(TopologySchema, { revision, nodes: names.map((name) => ({ id: name, name })) });
-    backend.getTopology.mockResolvedValue(at('r1', ['a']));
+    const at = (revision: string, names: string[]) => ({
+      topology: create(TopologySchema, { nodes: names.map((name) => ({ id: name, name })) }),
+      revision,
+    });
+    const { topology, revision } = at('r1', ['a']);
+    backend.getScenario.mockResolvedValue(
+      create(GetScenarioResponseSchema, { scenario: { topology }, revision }),
+    );
     const opened = await openScenario('lab');
     expect(opened.rebase(opened.model, at('r2', ['a'])).changed).toBe(false);
     expect(opened.rebase(opened.model, at('r3', ['a', 'b'])).changed).toBe(true);

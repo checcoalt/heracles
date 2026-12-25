@@ -251,6 +251,18 @@ func mapSlice[T, U any](in []T, convert func(T) U) []U {
 	return out
 }
 
+// mapValues converts every value of in, giving nil for none.
+func mapValues[K comparable, T, U any](in map[K]T, convert func(T) U) map[K]U {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[K]U, len(in))
+	for k, v := range in {
+		out[k] = convert(v)
+	}
+	return out
+}
+
 // unsetIfEmpty maps an empty repeated field to nil: a repeated field has no
 // presence on the wire. Whether the node sets it itself is in Configured.
 func unsetIfEmpty[T any](values []T) []T {

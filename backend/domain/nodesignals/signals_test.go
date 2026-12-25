@@ -283,19 +283,21 @@ func TestOfOpenPLC(t *testing.T) {
 // whose code does not say.
 func TestResolve(t *testing.T) {
 	sc := &schema.Scenario{
-		Signals: []schema.Signal{{ID: "level"}, {ID: "inflow"}, {ID: "raw"}},
-		Nodes: []schema.Node{
-			plantNode(nil, nil),
-			{Name: "plc", Controller: &schema.Controller{Script: "files/plc.py"}},
-			{Name: "nolists", Controller: &schema.Controller{Script: "files/empty.py"}},
-			{Name: "broken", Controller: &schema.Controller{Script: "files/broken.py"}},
-			{Name: "stale", Plant: &schema.Plant{Script: "files/tank.py", Sensors: []string{"other"}}},
-			{Name: "fmu", Plant: &schema.Plant{FMU: "files/bad.fmu"}},
-			{Name: "openplc", OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}, Protocols: []schema.ProtocolBinding{
-				{Protocol: "modbus_tcp", Signals: map[string]string{"count": "hr:0", "ghost": "hr:1"}},
-			}},
-			{Name: "legacy", OpenPLC: &schema.OpenPLCSource{IO: map[string]string{"x": "%ID0"}, Inputs: []string{"x"}}},
-			{Name: "web", Runtime: schema.RuntimeImage},
+		Topology: schema.Topology{
+			Signals: []schema.Signal{{ID: "level"}, {ID: "inflow"}, {ID: "raw"}},
+			Nodes: []schema.Node{
+				plantNode(nil, nil),
+				{Name: "plc", Controller: &schema.Controller{Script: "files/plc.py"}},
+				{Name: "nolists", Controller: &schema.Controller{Script: "files/empty.py"}},
+				{Name: "broken", Controller: &schema.Controller{Script: "files/broken.py"}},
+				{Name: "stale", Plant: &schema.Plant{Script: "files/tank.py", Sensors: []string{"other"}}},
+				{Name: "fmu", Plant: &schema.Plant{FMU: "files/bad.fmu"}},
+				{Name: "openplc", OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}, Protocols: []schema.ProtocolBinding{
+					{Protocol: "modbus_tcp", Signals: map[string]string{"count": "hr:0", "ghost": "hr:1"}},
+				}},
+				{Name: "legacy", OpenPLC: &schema.OpenPLCSource{IO: map[string]string{"x": "%ID0"}, Inputs: []string{"x"}}},
+				{Name: "web", Runtime: schema.RuntimeImage},
+			},
 		},
 	}
 	src := fakeSources{
@@ -355,7 +357,7 @@ func TestResolve(t *testing.T) {
 // problem, while a file the host cannot read fails the whole resolve,
 // naming the node.
 func TestResolveMissingFileAndHostError(t *testing.T) {
-	sc := &schema.Scenario{Nodes: []schema.Node{plantNode(nil, nil)}}
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{plantNode(nil, nil)}}}
 	problems, err := Resolve(context.Background(), sc, fakeSources{})
 	if err != nil || len(problems) != 1 || problems[0].Code != scenario.CodeScriptSignalsMissing || !strings.Contains(problems[0].Message, "does not exist") {
 		t.Fatalf("Resolve(missing script) = %+v, %v; want one script_signals_missing problem", problems, err)
@@ -369,7 +371,7 @@ func TestResolveMissingFileAndHostError(t *testing.T) {
 	if !errors.Is(err, denied) || !strings.Contains(err.Error(), `node "tank"`) {
 		t.Fatalf("err = %v, want the read error naming the node", err)
 	}
-	sc = &schema.Scenario{Nodes: []schema.Node{{Name: "p", OpenPLC: &schema.OpenPLCSource{Program: "x.zip"}}}}
+	sc = &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "p", OpenPLC: &schema.OpenPLCSource{Program: "x.zip"}}}}}
 	if _, err := Resolve(context.Background(), sc, fakeSources{varsErr: openplc.ErrNotProgram}); !errors.Is(err, openplc.ErrNotProgram) {
 		t.Fatalf("err = %v, want ErrNotProgram", err)
 	}

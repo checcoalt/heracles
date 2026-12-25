@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from heracles.v1 import topology_pb2 as heracles_dot_v1_dot_topology__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1aheracles/v1/tutorial.proto\x12\x0bheracles.v1\x1a\x1aheracles/v1/topology.proto\"\x16\n\x14ListTutorialsRequest\"G\n\x15ListTutorialsResponse\x12.\n\x08sections\x18\x01 \x03(\x0b\x32\x1c.heracles.v1.TutorialSection\"q\n\x0fTutorialSection\x12\n\n\x02id\x18\x01 \x01(\t\x12\r\n\x05title\x18\x02 \x01(\t\x12\x13\n\x0b\x64\x65scription\x18\x03 \x01(\t\x12.\n\x08\x63hapters\x18\x04 \x03(\x0b\x32\x1c.heracles.v1.TutorialChapter\"b\n\x0fTutorialChapter\x12\x0c\n\x04slug\x18\x01 \x01(\t\x12\r\n\x05title\x18\x02 \x01(\t\x12\x10\n\x08subtitle\x18\x03 \x01(\t\x12\x0e\n\x06topics\x18\x04 \x03(\t\x12\x10\n\x08markdown\x18\x05 \x01(\t\"\'\n\x17GetChapterImagesRequest\x12\x0c\n\x04slug\x18\x01 \x01(\t\"F\n\x18GetChapterImagesResponse\x12*\n\x06images\x18\x01 \x03(\x0b\x32\x1a.heracles.v1.TutorialImage\"B\n\rTutorialImage\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x12\n\nmedia_type\x18\x02 \x01(\t\x12\x0f\n\x07\x63ontent\x18\x03 \x01(\x0c\")\n\x12GetTemplateRequest\x12\x13\n\x0btemplate_id\x18\x01 \x01(\t\"o\n\x13GetTemplateResponse\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x13\n\x0b\x64\x65scription\x18\x02 \x01(\t\x12\x0c\n\x04icon\x18\x03 \x01(\t\x12\'\n\x08topology\x18\x04 \x01(\x0b\x32\x15.heracles.v1.Topology2\x9c\x02\n\x0fTutorialService\x12V\n\rListTutorials\x12!.heracles.v1.ListTutorialsRequest\x1a\".heracles.v1.ListTutorialsResponse\x12_\n\x10GetChapterImages\x12$.heracles.v1.GetChapterImagesRequest\x1a%.heracles.v1.GetChapterImagesResponse\x12P\n\x0bGetTemplate\x12\x1f.heracles.v1.GetTemplateRequest\x1a .heracles.v1.GetTemplateResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1aheracles/v1/tutorial.proto\x12\x0bheracles.v1\x1a\x1aheracles/v1/topology.proto\"\x16\n\x14ListTutorialsRequest\"G\n\x15ListTutorialsResponse\x12.\n\x08sections\x18\x01 \x03(\x0b\x32\x1c.heracles.v1.TutorialSection\"q\n\x0fTutorialSection\x12\n\n\x02id\x18\x01 \x01(\t\x12\r\n\x05title\x18\x02 \x01(\t\x12\x13\n\x0b\x64\x65scription\x18\x03 \x01(\t\x12.\n\x08\x63hapters\x18\x04 \x03(\x0b\x32\x1c.heracles.v1.TutorialChapter\"b\n\x0fTutorialChapter\x12\x0c\n\x04slug\x18\x01 \x01(\t\x12\r\n\x05title\x18\x02 \x01(\t\x12\x10\n\x08subtitle\x18\x03 \x01(\t\x12\x0e\n\x06topics\x18\x04 \x03(\t\x12\x10\n\x08markdown\x18\x05 \x01(\t\"\'\n\x17GetChapterImagesRequest\x12\x0c\n\x04slug\x18\x01 \x01(\t\"F\n\x18GetChapterImagesResponse\x12*\n\x06images\x18\x01 \x03(\x0b\x32\x1a.heracles.v1.TutorialImage\"B\n\rTutorialImage\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x12\n\nmedia_type\x18\x02 \x01(\t\x12\x0f\n\x07\x63ontent\x18\x03 \x01(\x0c\")\n\x12GetTemplateRequest\x12\x13\n\x0btemplate_id\x18\x01 \x01(\t2\x91\x02\n\x0fTutorialService\x12V\n\rListTutorials\x12!.heracles.v1.ListTutorialsRequest\x1a\".heracles.v1.ListTutorialsResponse\x12_\n\x10GetChapterImages\x12$.heracles.v1.GetChapterImagesRequest\x1a%.heracles.v1.GetChapterImagesResponse\x12\x45\n\x0bGetTemplate\x12\x1f.heracles.v1.GetTemplateRequest\x1a\x15.heracles.v1.Scenariob\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -48,8 +48,6 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_TUTORIALIMAGE']._serialized_end=562
   _globals['_GETTEMPLATEREQUEST']._serialized_start=564
   _globals['_GETTEMPLATEREQUEST']._serialized_end=605
-  _globals['_GETTEMPLATERESPONSE']._serialized_start=607
-  _globals['_GETTEMPLATERESPONSE']._serialized_end=718
-  _globals['_TUTORIALSERVICE']._serialized_start=721
-  _globals['_TUTORIALSERVICE']._serialized_end=1005
+  _globals['_TUTORIALSERVICE']._serialized_start=608
+  _globals['_TUTORIALSERVICE']._serialized_end=881
 # @@protoc_insertion_point(module_scope)

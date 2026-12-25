@@ -137,7 +137,7 @@ sequenceDiagram
     L-->>API: revision or error
 ```
 
-Every scenario operation is one coordinator call around one repository call. Reads (`GetTopology`, `GetScenarioFile`, `ListScenarioFiles`, `DownloadScenarioFile`) go through `Read`, writes through `Mutate` with a scope naming what they may change (the descriptor, or paths under `src/files/`), `CreateScenario` and an import through `Create`, `Delete` through `Remove`, and `Export` through `Snapshot`, whose archive streams after the lock is released and is deleted when the reader closes; it carries the scenario's secrets only when the caller asks for them. Node-type writes take a lock of their own: a scenario never reads the library, so no scenario operation waits for them. The file operations map the storage file errors to this package's sentinels. `ProtocolTypesIn` reads the protocol library; the composition root hands it to the repository (`storage.WithProtocols`), so a save checks bindings against it and protocol credentials join the other secrets in the scenario's local metadata, out of `src/`.
+Every scenario operation is one coordinator call around one repository call. Reads (`GetScenario`, `GetScenarioFile`, `ListScenarioFiles`, `DownloadScenarioFile`) go through `Read`, writes through `Mutate` with a scope naming what they may change (the descriptor, or paths under `src/files/`), `CreateScenario` and an import through `Create`, `Delete` through `Remove`, and `Export` through `Snapshot`, whose archive streams after the lock is released and is deleted when the reader closes; it carries the scenario's secrets only when the caller asks for them. Node-type writes take a lock of their own: a scenario never reads the library, so no scenario operation waits for them. The file operations map the storage file errors to this package's sentinels. `ProtocolTypesIn` reads the protocol library; the composition root hands it to the repository (`storage.WithProtocols`), so a save checks bindings against it and protocol credentials join the other secrets in the scenario's local metadata, out of `src/`.
 
 ### Upload sessions
 
@@ -234,7 +234,7 @@ The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: the
 
 ### Judging a file before its upload
 
-`InspectVMImage(name, header)` gives a client's upload preview the backend's own verdict. `header` is the file's first bytes, at most 64 KiB (`vmimage.HeaderBytes`): more fails with `ErrVMImageHeaderTooLong`. They go to `vmimage.Detect`, so the verdict is the one `ListVMImages` will show once the file is stored. `name` goes through the check `BeginUpload` runs for a vm image target (`checkNew`): a name that is empty, not a bare file name, starting with `.` or already an image's comes back in `NameProblem`, in the words of `BeginUpload`'s error, with `NameTaken` set for the last case, so the preview shows the verdict and the name's problem together. The only I/O is the `Lstat` of that name in the library; nothing is written and no upload session is opened. A library that cannot be looked into is an error.
+`InspectVMImage(name, header)` gives a client's upload preview the backend's own verdict. `header` is the file's first bytes, at most 64 KiB (`vmimage.HeaderBytes`): more fails with `ErrInvalidContent`. They go to `vmimage.Detect`, so the verdict is the one `ListVMImages` will show once the file is stored. `name` goes through the check `BeginUpload` runs for a vm image target (`checkNew`): a name that is empty, not a bare file name, starting with `.`, over 255 bytes, holding a NUL or already an image's comes back in `NameProblem`, in the words of `BeginUpload`'s error, with `NameTaken` set for the last case, so the preview shows the verdict and the name's problem together. The only I/O is the `Lstat` of that name in the library; nothing is written and no upload session is opened. A library that cannot be looked into is an error.
 
 ### The image files of a scenario's vm nodes
 
@@ -256,12 +256,13 @@ The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: the
 - A VM image is never visible under its name until complete, and an existing image is never overwritten.
 - A duplicate appears only once complete, never overwrites a scenario, and never holds a stored secret of its source.
 - `RenderNodeType` writes nothing.
-- A VM image name is a bare file name not starting with `.`; a directory under `vm_dir` is never listed or deleted as an image.
+- A VM image name is a bare file name of at most 255 bytes, not starting with `.` and with no NUL; a directory under `vm_dir` is never listed or deleted as an image.
 - The listing reads at most `vmimage.HeaderBytes` of an image, only through the `os.Root` of `vm_dir`: a link out of the library is never followed, and a special file is never opened for reading.
 - An image that cannot be read or judged is one `Unreadable` or `Unknown` entry; the other images are listed normally.
 - At most `max_upload_sessions` sessions are open; a session's staged file is removed on commit, abort or expiry.
 - A failed chunk write is rolled back so the client can retry the same offset; a failed rollback is joined to the returned error.
 - A missing scenario fails with `fs.ErrNotExist`, and a file path leaving `src/files/`, lexically or through a symlink, with `ErrScenarioFileUnsafe`, which `api` reports as an invalid argument.
+- What a caller asked to store and is refused (a definition or an archive that does not validate, an invalid image name, a chunk or a payload over its limit) is `ErrInvalidContent`; a failure of the host carries no sentinel of this package.
 
 ## Tests
 
