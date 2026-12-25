@@ -112,9 +112,9 @@ describe('nodeConfig', () => {
   });
 
   it('summarizes only what is set', () => {
-    const cfg = { ...configFromWire(plc.wire), openplc: { program: 'plc/plc1.st', stepMs: 100 } };
+    const cfg = { ...configFromWire(plc.wire), openplc: { program: 'files/plc/plc1.st', stepMs: 100 } };
     const rows = summaryRows(plc.interfaces, cfg, () => undefined, []);
-    expect(rows.find((r) => r.tab === 'openplc')?.text).toBe('plc/plc1.st, step 100 ms');
+    expect(rows.find((r) => r.tab === 'openplc')?.text).toBe('files/plc/plc1.st, step 100 ms');
     expect(rows.some((r) => r.tab === 'container')).toBe(false);
   });
 });

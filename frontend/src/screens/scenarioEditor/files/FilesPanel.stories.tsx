@@ -24,7 +24,7 @@ function Live(props: Partial<FilesPanelProps>) {
       maxUploadBytes={SAMPLE_UPLOAD_LIMIT}
       onDownload={noop}
       onShowChange={noop}
-      initial={{ open: ['plc', 'hmi'] }}
+      initial={{ open: ['files/plc', 'files/hmi'] }}
       {...props}
       {...local}
     />

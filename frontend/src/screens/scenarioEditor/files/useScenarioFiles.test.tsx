@@ -8,10 +8,11 @@ import { useScenarioFiles } from './useScenarioFiles';
 
 const LISTING: FileListing = {
   files: [
-    { path: 'plc/plant.py', size: 10 },
-    { path: 'hmi/logo.png', size: 4, binary: true },
+    { path: 'files/plc/plant.py', size: 10 },
+    { path: 'files/hmi/logo.png', size: 4, binary: true },
   ],
-  folders: ['plc', 'hmi', 'empty'],
+  folders: ['files/plc', 'files/hmi', 'files/empty'],
+  maxFileBytes: 2048,
   revision: 'r1',
 };
 
@@ -24,10 +25,8 @@ function standIn(overrides: Partial<Spies> = {}): Spies {
   const next = () => Promise.resolve(`r${String((rev += 1))}`);
   return {
     list: vi.fn(() => Promise.resolve(LISTING)),
-    limit: vi.fn(() => Promise.resolve<number | undefined>(2048)),
     read: vi.fn(() => Promise.resolve({ content: 'x = 1\n', revision: 'r1' })),
     save: vi.fn(next),
-    upload: vi.fn(next),
     remove: vi.fn(next),
     makeFolder: vi.fn(next),
     rename: vi.fn(next),
@@ -38,9 +37,9 @@ function standIn(overrides: Partial<Spies> = {}): Spies {
 
 const wrapper = ({ children }: { children: ReactNode }) => <ToastProvider>{children}</ToastProvider>;
 
-/** The hook on a stand-in, once its first listing has arrived. */
-async function ready(api: ScenarioFilesApi) {
-  const view = renderHook(() => useScenarioFiles(api), { wrapper });
+/** The hook on a stand-in, once its first listing has arrived; the canvas has nothing to save. */
+async function ready(api: ScenarioFilesApi, saveCanvas = () => Promise.resolve()) {
+  const view = renderHook(() => useScenarioFiles(api, saveCanvas), { wrapper });
   await waitFor(() => {
     expect(view.result.current.panel.loading).toBe(false);
   });
@@ -55,7 +54,7 @@ describe('useScenarioFiles listing', () => {
     expect(panel.folders).toEqual(LISTING.folders);
     expect(panel.maxUploadBytes).toBe(2048);
     expect(panel.error).toBeUndefined();
-    expect(paths).toEqual(['plc/plant.py', 'hmi/logo.png']);
+    expect(paths).toEqual(['files/plc/plant.py', 'files/hmi/logo.png']);
   });
 
   it('keeps one empty list while there is no listing, so what follows it does not start again', async () => {
@@ -70,7 +69,7 @@ describe('useScenarioFiles listing', () => {
     const api = standIn({
       list: vi.fn(() => Promise.reject(new ApiError('The backend is down.', 'unreachable'))),
     });
-    const { result } = renderHook(() => useScenarioFiles(api), { wrapper });
+    const { result } = renderHook(() => useScenarioFiles(api, () => Promise.resolve()), { wrapper });
     await waitFor(() => {
       expect(result.current.panel.error).toBe('The backend is down.');
     });
@@ -89,12 +88,12 @@ describe('useScenarioFiles editor', () => {
   it('saves at the revision the text was read at, then at the one the save produced', async () => {
     const api = standIn();
     const { result } = await ready(api);
-    await act(() => result.current.panel.readFile('plc/plant.py'));
-    await act(() => result.current.panel.onSave('plc/plant.py', 'x = 2\n'));
-    await act(() => result.current.panel.onSave('plc/plant.py', 'x = 3\n'));
+    await act(() => result.current.panel.readFile('files/plc/plant.py'));
+    await act(() => result.current.panel.onSave('files/plc/plant.py', 'x = 2\n'));
+    await act(() => result.current.panel.onSave('files/plc/plant.py', 'x = 3\n'));
     expect(api.save.mock.calls).toEqual([
-      ['plc/plant.py', 'x = 2\n', 'r1'],
-      ['plc/plant.py', 'x = 3\n', 'r2'],
+      ['files/plc/plant.py', 'x = 2\n', 'r1'],
+      ['files/plc/plant.py', 'x = 3\n', 'r2'],
     ]);
     // The listing is read again for the new size.
     await waitFor(() => {
@@ -109,9 +108,9 @@ describe('useScenarioFiles editor', () => {
       .mockImplementationOnce(() => Promise.resolve({ content: 'x = 1\n', revision: 'r1' }))
       .mockImplementationOnce(() => Promise.resolve({ content: 'x = 1\n', revision: 'r5' }));
     const { result } = await ready(api);
-    await act(() => result.current.panel.readFile('plc/plant.py'));
-    await act(() => result.current.panel.onSave('plc/plant.py', 'x = 2\n'));
-    expect(api.save).toHaveBeenLastCalledWith('plc/plant.py', 'x = 2\n', 'r5');
+    await act(() => result.current.panel.readFile('files/plc/plant.py'));
+    await act(() => result.current.panel.onSave('files/plc/plant.py', 'x = 2\n'));
+    expect(api.save).toHaveBeenLastCalledWith('files/plc/plant.py', 'x = 2\n', 'r5');
     expect(result.current.panel.theirs).toBeUndefined();
   });
 
@@ -122,19 +121,19 @@ describe('useScenarioFiles editor', () => {
       .mockImplementationOnce(() => Promise.resolve({ content: 'x = 1\n', revision: 'r1' }))
       .mockImplementationOnce(() => Promise.resolve({ content: 'x = 9\n', revision: 'r5' }));
     const { result } = await ready(api);
-    await act(() => result.current.panel.readFile('plc/plant.py'));
+    await act(() => result.current.panel.readFile('files/plc/plant.py'));
     await act(async () => {
-      await expect(result.current.panel.onSave('plc/plant.py', 'x = 2\n')).rejects.toThrow(
-        'plc/plant.py changed elsewhere since you opened it.',
+      await expect(result.current.panel.onSave('files/plc/plant.py', 'x = 2\n')).rejects.toThrow(
+        'files/plc/plant.py changed elsewhere since you opened it.',
       );
     });
-    expect(result.current.panel.theirs).toEqual({ path: 'plc/plant.py', content: 'x = 9\n' });
+    expect(result.current.panel.theirs).toEqual({ path: 'files/plc/plant.py', content: 'x = 9\n' });
     act(() => {
       result.current.panel.onConflictSettled?.();
     });
     expect(result.current.panel.theirs).toBeUndefined();
-    await act(() => result.current.panel.onSave('plc/plant.py', 'x = 2\n'));
-    expect(api.save).toHaveBeenLastCalledWith('plc/plant.py', 'x = 2\n', 'r5');
+    await act(() => result.current.panel.onSave('files/plc/plant.py', 'x = 2\n'));
+    expect(api.save).toHaveBeenLastCalledWith('files/plc/plant.py', 'x = 2\n', 'r5');
     expect(result.current.panel.theirs).toBeUndefined();
   });
 
@@ -150,11 +149,11 @@ describe('useScenarioFiles editor', () => {
   it('collects the unsaved work of the open editors', async () => {
     const { result } = await ready(standIn());
     act(() => {
-      result.current.panel.onBufferChange?.('plc/plant.py', 'dirty');
+      result.current.panel.onBufferChange?.('files/plc/plant.py', 'dirty');
     });
-    expect(result.current.buffers).toEqual({ 'plc/plant.py': 'dirty' });
+    expect(result.current.buffers).toEqual({ 'files/plc/plant.py': 'dirty' });
     act(() => {
-      result.current.panel.onBufferChange?.('plc/plant.py', undefined);
+      result.current.panel.onBufferChange?.('files/plc/plant.py', undefined);
     });
     expect(result.current.buffers).toEqual({});
   });
@@ -167,82 +166,124 @@ describe('useScenarioFiles writes', () => {
     const a = new File(['a'], 'a.st');
     const b = new File(['b'], 'b.st');
     act(() => {
-      result.current.panel.onUpload('plc', [a, b]);
-      result.current.panel.onCreateFile('notes.md');
-      result.current.panel.onCreateFolder('docs');
-      result.current.panel.onRename('plc', 'control');
+      void result.current.panel.onUpload('files/plc', [a, b]);
+      result.current.panel.onCreateFile('files/notes.md');
+      result.current.panel.onCreateFolder('files/docs');
+      result.current.panel.onRename('files/plc', 'files/control');
     });
     await waitFor(() => {
       expect(api.rename).toHaveBeenCalled();
     });
-    expect(api.upload.mock.calls).toEqual([
-      ['plc/a.st', a, 'r1'],
-      ['plc/b.st', b, 'r1'],
-    ]);
-    expect(api.save).toHaveBeenCalledWith('notes.md', '', 'r1');
-    expect(api.makeFolder).toHaveBeenCalledWith('docs', 'r1');
-    expect(api.rename).toHaveBeenCalledWith('plc', 'control', 'r1');
+    expect(api.save).toHaveBeenCalledWith('files/plc/a.st', a, 'r1');
+    expect(api.save).toHaveBeenLastCalledWith('files/plc/b.st', b, 'r1');
+    expect(api.save).toHaveBeenCalledWith('files/notes.md', '', 'r1');
+    expect(api.makeFolder).toHaveBeenCalledWith('files/docs', 'r1');
+    expect(api.rename).toHaveBeenCalledWith('files/plc', 'files/control', 'r1');
   });
 
   it('says why a write failed, telling a stale list apart', async () => {
     const api = standIn({ rename: vi.fn(() => Promise.reject(new StaleRevisionError('changed'))) });
     const { result } = await ready(api);
     act(() => {
-      result.current.panel.onRename('plc', 'control');
+      result.current.panel.onRename('files/plc', 'files/control');
     });
-    expect(await screen.findByText('Could not move plc to control.')).toBeTruthy();
+    expect(await screen.findByText('Could not move files/plc to files/control.')).toBeTruthy();
     expect(
       screen.getByText('The scenario changed elsewhere since the list was read. The list is read again.'),
     ).toBeTruthy();
   });
 
+  it('saves the canvas before a rename, so the nodes that name the file follow', async () => {
+    const api = standIn();
+    let saved: (() => void) | undefined;
+    const { result } = await ready(
+      api,
+      () =>
+        new Promise(
+          (done) =>
+            (saved = () => {
+              done(undefined);
+            }),
+        ),
+    );
+    act(() => {
+      result.current.panel.onRename('files/plc', 'files/control');
+    });
+    expect(api.rename).not.toHaveBeenCalled();
+    saved?.();
+    await waitFor(() => {
+      expect(api.rename).toHaveBeenCalledWith('files/plc', 'files/control', 'r1');
+    });
+  });
+
+  it('does not rename while the canvas cannot be saved, and says why', async () => {
+    const api = standIn();
+    const { result } = await ready(api, () => Promise.reject(new Error('node "plc-1" has no program')));
+    act(() => {
+      result.current.panel.onRename('files/plc', 'files/control');
+    });
+    expect(await screen.findByText('Could not move files/plc to files/control.')).toBeTruthy();
+    expect(screen.getByText('node "plc-1" has no program')).toBeTruthy();
+    expect(api.rename).not.toHaveBeenCalled();
+  });
+
+  it('rejects an upload and a deletion that failed, once it told why', async () => {
+    const stale = () => Promise.reject(new StaleRevisionError('changed'));
+    const api = standIn({ save: vi.fn(stale), remove: vi.fn(stale) });
+    const { result } = await ready(api);
+    await act(async () => {
+      await expect(result.current.panel.onUpload('files', [new File(['a'], 'a.st')])).rejects.toThrow();
+      await expect(result.current.panel.onDelete('files/empty')).rejects.toThrow();
+    });
+    expect(screen.getByText('Could not upload to src/files/.')).toBeTruthy();
+    expect(screen.getByText('Could not delete files/empty.')).toBeTruthy();
+    act(() => {
+      result.current.panel.onUndoDelete('files/empty');
+    });
+    expect(api.makeFolder).not.toHaveBeenCalled();
+  });
+
   it('keeps a deleted file to put it back on Undo, and recreates an empty folder', async () => {
     const api = standIn();
     const { result } = await ready(api);
+    await act(async () => {
+      await result.current.panel.onDelete('files/plc/plant.py');
+      await result.current.panel.onDelete('files/empty');
+    });
+    expect(api.remove).toHaveBeenCalledTimes(2);
+    expect(api.download).toHaveBeenCalledWith('files/plc/plant.py');
     act(() => {
-      result.current.panel.onDelete('plc/plant.py');
-      result.current.panel.onDelete('empty');
+      result.current.panel.onUndoDelete('files/plc/plant.py');
+      result.current.panel.onUndoDelete('files/empty');
     });
     await waitFor(() => {
-      expect(api.remove).toHaveBeenCalledTimes(2);
+      expect(api.makeFolder).toHaveBeenCalledWith('files/empty', 'r1');
     });
-    expect(api.download).toHaveBeenCalledWith('plc/plant.py');
-    act(() => {
-      result.current.panel.onUndoDelete('plc/plant.py');
-      result.current.panel.onUndoDelete('empty');
-    });
-    await waitFor(() => {
-      expect(api.makeFolder).toHaveBeenCalledWith('empty', 'r1');
-    });
-    expect(api.upload).toHaveBeenCalledWith('plc/plant.py', expect.any(Blob), 'r1');
+    expect(api.save).toHaveBeenCalledWith('files/plc/plant.py', expect.any(Blob), 'r1');
   });
 
   it('still deletes a file it could not keep, and Undo then says so', async () => {
     const api = standIn({ download: vi.fn(() => Promise.reject(new ApiError('Gone.', 'failed'))) });
     const { result } = await ready(api);
+    await act(async () => {
+      await result.current.panel.onDelete('files/plc/plant.py');
+    });
+    expect(api.remove).toHaveBeenCalled();
     act(() => {
-      result.current.panel.onDelete('plc/plant.py');
+      result.current.panel.onUndoDelete('files/plc/plant.py');
     });
-    await waitFor(() => {
-      expect(api.remove).toHaveBeenCalled();
-    });
-    act(() => {
-      result.current.panel.onUndoDelete('plc/plant.py');
-    });
-    expect(await screen.findByText('Could not restore plc/plant.py.')).toBeTruthy();
+    expect(await screen.findByText('Could not restore files/plc/plant.py.')).toBeTruthy();
     expect(screen.getByText('Its content could not be kept. Gone.')).toBeTruthy();
-    expect(api.upload).not.toHaveBeenCalled();
+    expect(api.save).not.toHaveBeenCalled();
   });
 
   it('does not keep a file larger than an upload may be', async () => {
-    const api = standIn({ limit: vi.fn(() => Promise.resolve(5)) });
+    const api = standIn({ list: vi.fn(() => Promise.resolve({ ...LISTING, maxFileBytes: 5 })) });
     const { result } = await ready(api);
-    act(() => {
-      result.current.panel.onDelete('plc/plant.py');
+    await act(async () => {
+      await result.current.panel.onDelete('files/plc/plant.py');
     });
-    await waitFor(() => {
-      expect(api.remove).toHaveBeenCalled();
-    });
+    expect(api.remove).toHaveBeenCalled();
     expect(api.download).not.toHaveBeenCalled();
   });
 
@@ -252,8 +293,8 @@ describe('useScenarioFiles writes', () => {
     });
     const { result } = await ready(api);
     act(() => {
-      result.current.panel.onDownload('hmi/logo.png');
+      result.current.panel.onDownload('files/hmi/logo.png');
     });
-    expect(await screen.findByText('Could not download hmi/logo.png.')).toBeTruthy();
+    expect(await screen.findByText('Could not download files/hmi/logo.png.')).toBeTruthy();
   });
 });

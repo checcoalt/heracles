@@ -1,33 +1,33 @@
 import type { ScenarioFile } from './types';
 
-/** The files of the sample scenario: 8 files, 4 used by nodes, 2 changes not committed. */
+/** The files of the sample scenario: 8 files, 4 in use, 2 changes not committed. */
 export const SAMPLE_FILES: readonly ScenarioFile[] = [
   {
-    path: 'plc/plant.py',
+    path: 'files/plc/plant.py',
     size: 2150,
     users: [{ node: 'plant-1', verb: 'runs', as: 'plant script' }],
     git: 'modified',
   },
-  { path: 'plc/plc1.st', size: 6553, users: [{ node: 'plc-1', verb: 'loads', as: 'PLC program' }] },
+  { path: 'files/plc/plc1.st', size: 6553, users: [{ node: 'plc-1', verb: 'loads', as: 'PLC program' }] },
   {
-    path: 'plc/plc2.st',
+    path: 'files/plc/plc2.st',
     size: 6041,
     users: [{ node: 'plc-2', verb: 'loads', as: 'PLC program' }],
     git: 'added',
   },
-  { path: 'hmi/scada.json', size: 12_288, users: [{ node: 'hmi-1', verb: 'reads', as: 'dashboard' }] },
-  { path: 'hmi/logo.png', size: 34_816, binary: true },
-  { path: 'captures/baseline.pcap', size: 2_516_582, binary: true },
-  { path: 'notes/README.md', size: 1228 },
-  { path: 'historian.sql', size: 3072 },
+  { path: 'files/hmi/scada.json', size: 12_288, users: [{ node: 'hmi-1', verb: 'reads', as: 'dashboard' }] },
+  { path: 'files/hmi/logo.png', size: 34_816, binary: true },
+  { path: 'files/captures/baseline.pcap', size: 2_516_582, binary: true },
+  { path: 'files/notes/README.md', size: 1228 },
+  { path: 'files/historian.sql', size: 3072 },
 ];
 
 /** Folders with nothing in them yet, which the listing reports on their own. */
-export const SAMPLE_FOLDERS: readonly string[] = ['firmware'];
+export const SAMPLE_FOLDERS: readonly string[] = ['files/firmware'];
 
 /** The text of the sample's text files, by path. */
 export const SAMPLE_CONTENTS: Readonly<Record<string, string>> = {
-  'plc/plant.py': `"""Plant model of stage 1: the raw water tank and its inlet valve."""
+  'files/plc/plant.py': `"""Plant model of stage 1: the raw water tank and its inlet valve."""
 import math
 
 TANK_AREA_M2 = 1.5  # cross section of the tank
@@ -47,7 +47,7 @@ def lit101(level: float) -> float:
     """The level transmitter reads in millimetres, with a little noise."""
     return round(level * 1000 + math.sin(level * 50), 1)
 `,
-  'plc/plc1.st': `PROGRAM plc1
+  'files/plc/plc1.st': `PROGRAM plc1
   VAR
     LIT101 AT %IW0 : INT;
     MV101 AT %QX0.0 : BOOL;
@@ -59,7 +59,7 @@ def lit101(level: float) -> float:
   END_IF;
 END_PROGRAM
 `,
-  'plc/plc2.st': `PROGRAM plc2
+  'files/plc/plc2.st': `PROGRAM plc2
   VAR
     FIT201 AT %IW0 : INT;
     P101 AT %QX0.0 : BOOL;
@@ -67,7 +67,7 @@ END_PROGRAM
   P101 := FIT201 > 10;
 END_PROGRAM
 `,
-  'hmi/scada.json': `{
+  'files/hmi/scada.json': `{
   "title": "Stage 1",
   "widgets": [
     { "kind": "gauge", "signal": "LIT101", "max": 1200 },
@@ -75,11 +75,11 @@ END_PROGRAM
   ]
 }
 `,
-  'notes/README.md': `# Stage 1 notes
+  'files/notes/README.md': `# Stage 1 notes
 
 The plant script and the two PLC programs model the raw water stage.
 `,
-  'historian.sql': `CREATE TABLE readings (
+  'files/historian.sql': `CREATE TABLE readings (
   at TIMESTAMP NOT NULL,
   tag TEXT NOT NULL,
   value REAL NOT NULL
@@ -87,5 +87,5 @@ The plant script and the two PLC programs model the raw water stage.
 `,
 };
 
-/** The largest upload the sample accepts: 16 MiB. */
-export const SAMPLE_UPLOAD_LIMIT = 16 * 1024 * 1024;
+/** The largest upload the sample accepts: 1 MiB, the backend's default. */
+export const SAMPLE_UPLOAD_LIMIT = 1024 * 1024;

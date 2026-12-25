@@ -39,18 +39,20 @@ var (
 	// ErrNodeTypeStale re-exports storage.ErrTypeStale: an expected revision
 	// that is no longer the type's current one.
 	ErrNodeTypeStale = storage.ErrTypeStale
-	// ErrScenarioFileNotFound is returned when a src/files/ entry is absent.
-	ErrScenarioFileNotFound = errors.New("scenario file not found")
-	// ErrScenarioFileNotText re-exports storage.ErrNotText: the file cannot
-	// be read as text.
-	ErrScenarioFileNotText = storage.ErrNotText
-	// ErrScenarioFileNotEmpty is returned when deleting a non-empty
-	// directory under src/files/.
-	ErrScenarioFileNotEmpty = errors.New("scenario directory not empty")
-	// ErrScenarioFileExists is returned when a src/files/ target exists.
-	ErrScenarioFileExists = errors.New("scenario file already exists")
-	// ErrScenarioFileUnsafe re-exports storage.ErrUnsafePath: a file path
-	// that leaves src/files/, lexically or through a symlink.
+	// ErrScenarioFileNotFound re-exports storage.ErrFileNotFound: nothing is at
+	// a path of src/files/.
+	ErrScenarioFileNotFound = storage.ErrFileNotFound
+	// ErrScenarioFileNotEditable re-exports storage.ErrNotEditable: the file is
+	// not text an editor could save back.
+	ErrScenarioFileNotEditable = storage.ErrNotEditable
+	// ErrScenarioFileNotEmpty re-exports storage.ErrDirNotEmpty: the directory
+	// to delete has entries.
+	ErrScenarioFileNotEmpty = storage.ErrDirNotEmpty
+	// ErrScenarioFileExists re-exports storage.ErrFileExists: the target is
+	// taken.
+	ErrScenarioFileExists = storage.ErrFileExists
+	// ErrScenarioFileUnsafe re-exports storage.ErrUnsafePath: a path that names
+	// no entry of src/files/.
 	ErrScenarioFileUnsafe = storage.ErrUnsafePath
 	// ErrNotInTrash re-exports storage.ErrNotInTrash: no deleted scenario
 	// has the name.
@@ -65,6 +67,17 @@ var (
 
 // TrashedScenario is storage.TrashedScenario.
 type TrashedScenario = storage.TrashedScenario
+
+// FileEntry is storage.SourceEntry.
+type FileEntry = storage.SourceEntry
+
+// FileListing is what a scenario's src/files/ holds.
+type FileListing struct {
+	// Entries are its files and directories, sorted by path.
+	Entries []FileEntry
+	// MaxFileBytes is the largest file a write takes, and an editor reads.
+	MaxFileBytes int64
+}
 
 // RemovalGuard checks, under the scenario lock the caller holds, that a
 // scenario may be removed (orchestration/vcs.Service).
@@ -129,14 +142,13 @@ type Management interface {
 	RenderNodeType(ctx context.Context, id string, node schema.Node) (string, error)
 	DeleteNodeType(ctx context.Context, id, expectedRevision string) error
 	ProtocolTypes() []schema.ProtocolType
-	GetScenarioFile(ctx context.Context, scenarioID, srcPath string) (string, string, error)
-	PutScenarioFile(ctx context.Context, scenarioID, expectedRevision, srcPath, content string) (string, error)
-	DownloadScenarioFile(ctx context.Context, scenarioID, filesPath string) (io.ReadCloser, string, error)
+	GetScenarioFile(ctx context.Context, scenarioID, path string) (string, string, error)
+	PutScenarioFile(ctx context.Context, scenarioID, expectedRevision, path string, content []byte) (string, error)
+	DownloadScenarioFile(ctx context.Context, scenarioID, path string) (io.ReadCloser, error)
 	ListNodeSignals(ctx context.Context, scenarioID, node string) ([]NodeSignals, error)
-	ListScenarioFiles(ctx context.Context, scenarioID string) ([]storage.FileEntry, string, error)
-	UploadScenarioFile(ctx context.Context, scenarioID, expectedRevision, filesPath string, src io.Reader) (string, error)
-	DeleteScenarioFile(ctx context.Context, scenarioID, expectedRevision, filesPath string) (string, error)
-	MakeScenarioDirectory(ctx context.Context, scenarioID, expectedRevision, filesPath string) (string, error)
+	ListScenarioFiles(ctx context.Context, scenarioID string) (FileListing, string, error)
+	DeleteScenarioFile(ctx context.Context, scenarioID, expectedRevision, path string) (string, error)
+	MakeScenarioDirectory(ctx context.Context, scenarioID, expectedRevision, path string) (string, error)
 	RenameScenarioFile(ctx context.Context, scenarioID, expectedRevision, oldPath, newPath string) (string, error)
 	ListVMImages(ctx context.Context) (VMImageListing, error)
 	InspectVMImage(ctx context.Context, name string, header []byte) (VMImageInspection, error)

@@ -485,9 +485,9 @@ class PutScenarioFileRequest(_message.Message):
     EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     path: str
-    content: str
+    content: bytes
     expected_revision: str
-    def __init__(self, scenario_id: _Optional[str] = ..., path: _Optional[str] = ..., content: _Optional[str] = ..., expected_revision: _Optional[str] = ...) -> None: ...
+    def __init__(self, scenario_id: _Optional[str] = ..., path: _Optional[str] = ..., content: _Optional[bytes] = ..., expected_revision: _Optional[str] = ...) -> None: ...
 
 class PutScenarioFileResponse(_message.Message):
     __slots__ = ("revision",)
@@ -504,12 +504,10 @@ class DownloadScenarioFileRequest(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ..., path: _Optional[str] = ...) -> None: ...
 
 class DownloadScenarioFileResponse(_message.Message):
-    __slots__ = ("chunk", "revision")
+    __slots__ = ("chunk",)
     CHUNK_FIELD_NUMBER: _ClassVar[int]
-    REVISION_FIELD_NUMBER: _ClassVar[int]
     chunk: bytes
-    revision: str
-    def __init__(self, chunk: _Optional[bytes] = ..., revision: _Optional[str] = ...) -> None: ...
+    def __init__(self, chunk: _Optional[bytes] = ...) -> None: ...
 
 class ListScenarioFilesRequest(_message.Message):
     __slots__ = ("scenario_id",)
@@ -518,12 +516,14 @@ class ListScenarioFilesRequest(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
 
 class ListScenarioFilesResponse(_message.Message):
-    __slots__ = ("entries", "revision")
+    __slots__ = ("entries", "revision", "max_file_bytes")
     ENTRIES_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
+    MAX_FILE_BYTES_FIELD_NUMBER: _ClassVar[int]
     entries: _containers.RepeatedCompositeFieldContainer[ScenarioFileEntry]
     revision: str
-    def __init__(self, entries: _Optional[_Iterable[_Union[ScenarioFileEntry, _Mapping]]] = ..., revision: _Optional[str] = ...) -> None: ...
+    max_file_bytes: int
+    def __init__(self, entries: _Optional[_Iterable[_Union[ScenarioFileEntry, _Mapping]]] = ..., revision: _Optional[str] = ..., max_file_bytes: _Optional[int] = ...) -> None: ...
 
 class ScenarioFileEntry(_message.Message):
     __slots__ = ("path", "is_dir", "size_bytes")
@@ -534,24 +534,6 @@ class ScenarioFileEntry(_message.Message):
     is_dir: bool
     size_bytes: int
     def __init__(self, path: _Optional[str] = ..., is_dir: _Optional[bool] = ..., size_bytes: _Optional[int] = ...) -> None: ...
-
-class UploadScenarioFileRequest(_message.Message):
-    __slots__ = ("scenario_id", "path", "content", "expected_revision")
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    PATH_FIELD_NUMBER: _ClassVar[int]
-    CONTENT_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    path: str
-    content: bytes
-    expected_revision: str
-    def __init__(self, scenario_id: _Optional[str] = ..., path: _Optional[str] = ..., content: _Optional[bytes] = ..., expected_revision: _Optional[str] = ...) -> None: ...
-
-class UploadScenarioFileResponse(_message.Message):
-    __slots__ = ("revision",)
-    REVISION_FIELD_NUMBER: _ClassVar[int]
-    revision: str
-    def __init__(self, revision: _Optional[str] = ...) -> None: ...
 
 class DeleteScenarioFileRequest(_message.Message):
     __slots__ = ("scenario_id", "path", "expected_revision")

@@ -122,12 +122,24 @@ func (c *Coordinator) Repo() *storage.Repository {
 // outside Heracles) after an fn that succeeded fails with ErrSourceUnstable.
 // fn's own error is returned as it is, without comparing.
 func (c *Coordinator) Read(ctx context.Context, id string, fn func() error) (string, error) {
-	return c.read(ctx, id, "", func(storage.SourceState) error { return fn() })
+	return c.read(ctx, id, "", checked(fn))
+}
+
+// checked returns fn as an operation on the state observed before it, refused
+// when the sources hold what no source may (storage.SourceState.Check).
+func checked(fn func() error) func(storage.SourceState) error {
+	return func(st storage.SourceState) error {
+		if err := st.Check(); err != nil {
+			return err
+		}
+		return fn()
+	}
 }
 
 // ReadState is Read for a caller that also needs the source state the
 // returned revision digests (a listing dating the sources): fn receives it,
-// so no second scan is paid for.
+// so no second scan is paid for, and decides what sources that do not pass its
+// Check are to it.
 func (c *Coordinator) ReadState(ctx context.Context, id string, fn func(storage.SourceState) error) (string, error) {
 	return c.read(ctx, id, "", fn)
 }
@@ -140,7 +152,22 @@ func (c *Coordinator) ReadAt(ctx context.Context, id, expected string, fn func()
 	if expected == "" {
 		return "", ErrRevisionRequired
 	}
-	return c.read(ctx, id, expected, func(storage.SourceState) error { return fn() })
+	return c.read(ctx, id, expected, checked(fn))
+}
+
+// Access runs fn under scenario id's lock, for a read that needs no revision
+// and checks what it reads by itself (a download): the sources are recovered
+// but not observed, so a change to any other file does not refuse it.
+func (c *Coordinator) Access(ctx context.Context, id string, fn func() error) error {
+	st, release, err := c.acquire(ctx, id, "read")
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := c.recoverOnAccess(ctx, id, st); err != nil {
+		return err
+	}
+	return fn()
 }
 
 // read implements Read, ReadState and ReadAt; an empty expected accepts any
@@ -175,7 +202,7 @@ func (c *Coordinator) Mutate(ctx context.Context, id, expected string, scope Sco
 		return "", err
 	}
 	defer release()
-	fnErr := c.run(ctx, id, st, fn)
+	fnErr := c.run(ctx, id, st, func() error { return checked(fn)(before) })
 	// Observed even when fn failed: what it left is published, and the write
 	// of a caller that went away too.
 	after, err := c.observe(context.WithoutCancel(ctx), id, st)
@@ -195,7 +222,8 @@ func (c *Coordinator) Mutate(ctx context.Context, id, expected string, scope Sco
 // Remove runs fn, which deletes scenario id, only if expected is its
 // current revision, then ends the scenario's watchers. fn runs under the
 // scenario's lock, so a check there that the scenario is not running cannot
-// interleave with a deploy.
+// interleave with a deploy. Sources that do not pass their Check are removed
+// like any other.
 func (c *Coordinator) Remove(ctx context.Context, id, expected string, fn func() error) error {
 	if expected == "" {
 		return ErrRevisionRequired

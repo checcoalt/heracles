@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -451,7 +452,7 @@ func TestScenarioFileRoundTrip(t *testing.T) {
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
-	written, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "files/plant.py", "print('hello')\n")
+	written, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "files/plant.py", []byte("print('hello')\n"))
 	if err != nil {
 		t.Fatalf("PutScenarioFile: %v", err)
 	}
@@ -478,12 +479,12 @@ func TestScenarioFileRejectsUnsafePath(t *testing.T) {
 	if _, _, err := o.GetScenarioFile(ctx, "demo", "../../etc/passwd"); err == nil {
 		t.Fatal("expected GetScenarioFile to reject a path escaping src/files/")
 	}
-	if _, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "../../etc/passwd", "x"); err == nil {
+	if _, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "../../etc/passwd", []byte("x")); err == nil {
 		t.Fatal("expected PutScenarioFile to reject a path escaping src/files/")
 	}
 }
 
-// TestScenarioFileManagerRoundTrip checks a directory and an upload are
+// TestScenarioFileManagerRoundTrip checks a directory and a file are
 // listed at the revision of the last write, and a delete removes the file.
 func TestScenarioFileManagerRoundTrip(t *testing.T) {
 	scenarios := t.TempDir()
@@ -491,93 +492,96 @@ func TestScenarioFileManagerRoundTrip(t *testing.T) {
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
-	rev, err := o.MakeScenarioDirectory(ctx, "demo", revisionOf(t, o), "plc")
+	rev, err := o.MakeScenarioDirectory(ctx, "demo", revisionOf(t, o), "files/plc")
 	if err != nil {
 		t.Fatalf("MakeScenarioDirectory: %v", err)
 	}
-	rev, err = o.UploadScenarioFile(ctx, "demo", rev, "plc/program.bin", bytes.NewReader([]byte("binary")))
+	rev, err = o.PutScenarioFile(ctx, "demo", rev, "files/plc/program.bin", []byte("binary"))
 	if err != nil {
-		t.Fatalf("UploadScenarioFile: %v", err)
+		t.Fatalf("PutScenarioFile: %v", err)
 	}
-	entries, listed, err := o.ListScenarioFiles(ctx, "demo")
+	listing, listed, err := o.ListScenarioFiles(ctx, "demo")
 	if err != nil {
 		t.Fatalf("ListScenarioFiles: %v", err)
 	}
-	if len(entries) != 2 || listed != rev {
-		t.Fatalf("ListScenarioFiles = %v at %q, want 2 entries at %q", entries, listed, rev)
+	if len(listing.Entries) != 2 || listed != rev || listing.MaxFileBytes != o.cfg.Management.MaxFileBytes {
+		t.Fatalf("ListScenarioFiles = %+v at %q, want 2 entries at %q and the write limit", listing, listed, rev)
 	}
-	if _, err := o.DeleteScenarioFile(ctx, "demo", rev, "plc/program.bin"); err != nil {
+	if dir, file := listing.Entries[0], listing.Entries[1]; dir.Path != "files/plc" || !dir.Stamp.Mode.IsDir() || file.Path != "files/plc/program.bin" || file.Stamp.Size != 6 {
+		t.Fatalf("ListScenarioFiles = %+v", listing.Entries)
+	}
+	if _, err := o.DeleteScenarioFile(ctx, "demo", rev, "files/plc/program.bin"); err != nil {
 		t.Fatalf("DeleteScenarioFile: %v", err)
 	}
-	entries, _, err = o.ListScenarioFiles(ctx, "demo")
+	listing, _, err = o.ListScenarioFiles(ctx, "demo")
 	if err != nil {
 		t.Fatalf("ListScenarioFiles after delete: %v", err)
 	}
-	if len(entries) != 1 || entries[0].Path != "plc" {
-		t.Fatalf("ListScenarioFiles after delete = %v, want just the empty plc/ dir", entries)
+	if len(listing.Entries) != 1 || listing.Entries[0].Path != "files/plc" {
+		t.Fatalf("ListScenarioFiles after delete = %v, want just the empty plc/ dir", listing.Entries)
 	}
 }
 
-// TestDeleteScenarioFileTranslatesSentinels checks a missing file and a
+// TestDeleteScenarioFileRefusals checks a missing file and a
 // non-empty directory surface as this package's sentinels.
-func TestDeleteScenarioFileTranslatesSentinels(t *testing.T) {
+func TestDeleteScenarioFileRefusals(t *testing.T) {
 	scenarios := t.TempDir()
 	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
-	if _, err := o.DeleteScenarioFile(ctx, "demo", revisionOf(t, o), "absent.bin"); !errors.Is(err, ErrScenarioFileNotFound) {
+	if _, err := o.DeleteScenarioFile(ctx, "demo", revisionOf(t, o), "files/absent.bin"); !errors.Is(err, ErrScenarioFileNotFound) {
 		t.Fatalf("DeleteScenarioFile err = %v, want ErrScenarioFileNotFound", err)
 	}
 
-	rev, err := o.UploadScenarioFile(ctx, "demo", revisionOf(t, o), "dir/a.bin", bytes.NewReader([]byte("x")))
+	rev, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "files/dir/a.bin", []byte("x"))
 	if err != nil {
-		t.Fatalf("UploadScenarioFile: %v", err)
+		t.Fatalf("PutScenarioFile: %v", err)
 	}
-	if _, err := o.DeleteScenarioFile(ctx, "demo", rev, "dir"); !errors.Is(err, ErrScenarioFileNotEmpty) {
+	if _, err := o.DeleteScenarioFile(ctx, "demo", rev, "files/dir"); !errors.Is(err, ErrScenarioFileNotEmpty) {
 		t.Fatalf("DeleteScenarioFile err = %v, want ErrScenarioFileNotEmpty", err)
 	}
 }
 
-// TestMakeScenarioDirectoryTranslatesSentinel checks a second
+// TestMakeScenarioDirectoryRefusesATakenPath checks a second
 // MakeScenarioDirectory at the same path surfaces this package's own
 // ErrScenarioFileExists.
-func TestMakeScenarioDirectoryTranslatesSentinel(t *testing.T) {
+func TestMakeScenarioDirectoryRefusesATakenPath(t *testing.T) {
 	scenarios := t.TempDir()
 	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
-	rev, err := o.MakeScenarioDirectory(ctx, "demo", revisionOf(t, o), "a")
+	rev, err := o.MakeScenarioDirectory(ctx, "demo", revisionOf(t, o), "files/a")
 	if err != nil {
 		t.Fatalf("MakeScenarioDirectory first: %v", err)
 	}
-	if _, err := o.MakeScenarioDirectory(ctx, "demo", rev, "a"); !errors.Is(err, ErrScenarioFileExists) {
+	if _, err := o.MakeScenarioDirectory(ctx, "demo", rev, "files/a"); !errors.Is(err, ErrScenarioFileExists) {
 		t.Fatalf("MakeScenarioDirectory err = %v, want ErrScenarioFileExists", err)
 	}
 }
 
-// TestRenameScenarioFileTranslatesSentinels checks a missing source and a
+// TestRenameScenarioFileRefusals checks a missing source and a
 // taken target surface as this package's sentinels.
-func TestRenameScenarioFileTranslatesSentinels(t *testing.T) {
+func TestRenameScenarioFileRefusals(t *testing.T) {
 	scenarios := t.TempDir()
 	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
-	if _, err := o.RenameScenarioFile(ctx, "demo", revisionOf(t, o), "absent.bin", "b.bin"); !errors.Is(err, ErrScenarioFileNotFound) {
+	if _, err := o.RenameScenarioFile(ctx, "demo", revisionOf(t, o), "files/absent.bin", "files/b.bin"); !errors.Is(err, ErrScenarioFileNotFound) {
 		t.Fatalf("RenameScenarioFile err = %v, want ErrScenarioFileNotFound", err)
 	}
 
-	rev, err := o.UploadScenarioFile(ctx, "demo", revisionOf(t, o), "a.bin", bytes.NewReader([]byte("x")))
+	rev, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "files/a.bin", []byte("x"))
 	if err != nil {
-		t.Fatalf("UploadScenarioFile a: %v", err)
+		t.Fatalf("PutScenarioFile a: %v", err)
 	}
-	rev, err = o.UploadScenarioFile(ctx, "demo", rev, "b.bin", bytes.NewReader([]byte("y")))
+	rev, err = o.PutScenarioFile(ctx, "demo", rev, "files/b.bin", []byte("y"))
 	if err != nil {
-		t.Fatalf("UploadScenarioFile b: %v", err)
+		t.Fatalf("PutScenarioFile b: %v", err)
 	}
-	if _, err := o.RenameScenarioFile(ctx, "demo", rev, "a.bin", "b.bin"); !errors.Is(err, ErrScenarioFileExists) {
+	if _, err := o.RenameScenarioFile(ctx, "demo", rev, "files/a.bin", "files/b.bin"); !errors.Is(err, ErrScenarioFileExists) {
 		t.Fatalf("RenameScenarioFile err = %v, want ErrScenarioFileExists", err)
 	}
 }
@@ -590,66 +594,92 @@ func TestRenameScenarioFileMoves(t *testing.T) {
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
-	rev, err := o.UploadScenarioFile(ctx, "demo", revisionOf(t, o), "a.bin", bytes.NewReader([]byte("x")))
+	rev, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "files/a.bin", []byte("x"))
 	if err != nil {
-		t.Fatalf("UploadScenarioFile: %v", err)
+		t.Fatalf("PutScenarioFile: %v", err)
 	}
-	if _, err := o.RenameScenarioFile(ctx, "demo", rev, "a.bin", "sub/b.bin"); err != nil {
+	if _, err := o.RenameScenarioFile(ctx, "demo", rev, "files/a.bin", "files/sub/b.bin"); err != nil {
 		t.Fatalf("RenameScenarioFile: %v", err)
 	}
-	entries, _, err := o.ListScenarioFiles(ctx, "demo")
+	listing, _, err := o.ListScenarioFiles(ctx, "demo")
 	if err != nil {
 		t.Fatalf("ListScenarioFiles: %v", err)
 	}
 	var found bool
-	for _, e := range entries {
-		if e.Path == "sub/b.bin" {
+	for _, e := range listing.Entries {
+		if e.Path == "files/sub/b.bin" {
 			found = true
 		}
-		if e.Path == "a.bin" {
-			t.Fatalf("old path still listed: %v", entries)
+		if e.Path == "files/a.bin" {
+			t.Fatalf("old path still listed: %v", listing.Entries)
 		}
 	}
 	if !found {
-		t.Fatalf("renamed entry not found: %v", entries)
+		t.Fatalf("renamed entry not found: %v", listing.Entries)
 	}
 }
 
-// TestScenarioFileWritesEnforceMaxBytes checks both file writes refuse
-// content past management.max_file_bytes and leave nothing on disk.
-func TestScenarioFileWritesEnforceMaxBytes(t *testing.T) {
-	cases := map[string]func(o *Library, rev string) error{
-		"PutScenarioFile": func(o *Library, rev string) error {
-			_, err := o.PutScenarioFile(context.Background(), "demo", rev, "files/big.bin", "too long")
-			return err
-		},
-		"UploadScenarioFile": func(o *Library, rev string) error {
-			_, err := o.UploadScenarioFile(context.Background(), "demo", rev, "big.bin", bytes.NewReader([]byte("too long")))
-			return err
-		},
+// TestRenameScenarioFileMovesItsReferences checks the nodes that name a renamed
+// file, itself or through their type, follow it in the same write, whose
+// revision is the scenario's.
+func TestRenameScenarioFileMovesItsReferences(t *testing.T) {
+	scenarios := t.TempDir()
+	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: ctl, type: ctl}\n")
+	types := filepath.Join(scenarios, "demo", "src", "nodes")
+	if err := os.MkdirAll(types, 0o750); err != nil {
+		t.Fatal(err)
 	}
-	for name, write := range cases {
-		t.Run(name, func(t *testing.T) {
-			scenarios := t.TempDir()
-			writeScenario(t, scenarios, "id: demo\nnodes: []\n")
-			o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
-			o.cfg.Management.MaxFileBytes = 4
-			if err := write(o, revisionOf(t, o)); err == nil {
-				t.Fatal("a write past the cap succeeded")
-			}
-			if _, err := os.Stat(filepath.Join(scenarios, "demo", "src", "files", "big.bin")); !os.IsNotExist(err) {
-				t.Fatalf("an oversized file reached disk: stat err = %v", err)
-			}
-		})
+	writeFile(t, filepath.Join(types, "ctl.yaml"), "runtime: controller\ncontroller: {script: files/ctl.py, step: 1s}\n")
+	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
+	rev, err := o.PutScenarioFile(t.Context(), "demo", revisionOf(t, o), "files/ctl.py", []byte("x"))
+	if err != nil {
+		t.Fatalf("PutScenarioFile: %v", err)
+	}
+	if rev, err = o.RenameScenarioFile(t.Context(), "demo", rev, "files/ctl.py", "files/plc/ctl.py"); err != nil {
+		t.Fatalf("RenameScenarioFile: %v", err)
+	}
+	sc, now, err := o.GetScenario(t.Context(), "demo")
+	if err != nil || now != rev || sc.Nodes[0].Controller.Script != "files/plc/ctl.py" {
+		t.Fatalf("after the rename: %+v at %q, %v; want files/plc/ctl.py at %q", sc, now, err, rev)
 	}
 }
 
-// TestScenarioFileReadsRefuseUnsafePaths checks a path leaving src/files/,
-// lexically or through a symlink out of the scenario, is
-// ErrScenarioFileUnsafe on every read of a scenario file.
-func TestScenarioFileReadsRefuseUnsafePaths(t *testing.T) {
+// TestScenarioFilesObeyMaxBytes checks a file past management.max_file_bytes is
+// neither written nor read as text.
+func TestScenarioFilesObeyMaxBytes(t *testing.T) {
 	scenarios := t.TempDir()
 	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
+	o.cfg.Management.MaxFileBytes = 4
+	if _, err := o.PutScenarioFile(t.Context(), "demo", revisionOf(t, o), "files/big.bin", []byte("too long")); !errors.Is(err, ErrInvalidContent) {
+		t.Fatalf("a write past the cap = %v, want ErrInvalidContent", err)
+	}
+	path := filepath.Join(scenarios, "demo", "src", "files", "big.bin")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("an oversized file reached disk: stat err = %v", err)
+	}
+	// One put there by hand is not opened to edit, and still downloads
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "too long")
+	if _, _, err := o.GetScenarioFile(t.Context(), "demo", "files/big.bin"); !errors.Is(err, ErrScenarioFileNotEditable) {
+		t.Fatalf("GetScenarioFile past the cap = %v, want ErrScenarioFileNotEditable", err)
+	}
+	rc, err := o.DownloadScenarioFile(t.Context(), "demo", "files/big.bin")
+	if err != nil {
+		t.Fatalf("DownloadScenarioFile past the cap = %v", err)
+	}
+	_ = rc.Close()
+}
+
+// TestScenarioFileCallsRefuseALink checks a link put by hand in src/ is refused
+// by every file call, and a download does not follow it out of src/.
+func TestScenarioFileCallsRefuseALink(t *testing.T) {
+	scenarios := t.TempDir()
+	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
+	ctx := t.Context()
 	files := filepath.Join(scenarios, "demo", "src", "files")
 	if err := os.MkdirAll(files, 0o750); err != nil {
 		t.Fatal(err)
@@ -659,27 +689,20 @@ func TestScenarioFileReadsRefuseUnsafePaths(t *testing.T) {
 	if err := os.Symlink(secret, filepath.Join(files, "secret.zip")); err != nil {
 		t.Fatal(err)
 	}
-	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
-	ctx := context.Background()
-	reads := map[string]func(path string) error{
-		"GetScenarioFile": func(path string) error {
-			_, _, err := o.GetScenarioFile(ctx, "demo", "files/"+path)
-			return err
-		},
-		"DownloadScenarioFile": func(path string) error {
-			rc, _, err := o.DownloadScenarioFile(ctx, "demo", path)
-			if err == nil {
-				_ = rc.Close()
-			}
-			return err
-		},
+	rev, err := o.sources.ReadState(ctx, "demo", func(storage.SourceState) error { return nil })
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name, read := range reads {
-		for _, path := range []string{"../../escape.zip", "secret.zip"} {
-			if err := read(path); !errors.Is(err, ErrScenarioFileUnsafe) {
-				t.Errorf("%s(%q) = %v, want ErrScenarioFileUnsafe", name, path, err)
-			}
+	_, _, listErr := o.ListScenarioFiles(ctx, "demo")
+	_, _, getErr := o.GetScenarioFile(ctx, "demo", "files/secret.zip")
+	_, putErr := o.PutScenarioFile(ctx, "demo", rev, "files/a.txt", nil)
+	for name, err := range map[string]error{"list": listErr, "get": getErr, "put": putErr} {
+		if !errors.Is(err, storage.ErrInvalidSource) || !strings.Contains(err.Error(), `"src/files/secret.zip"`) {
+			t.Errorf("%s = %v, want ErrInvalidSource naming the link", name, err)
 		}
+	}
+	if _, err := o.DownloadScenarioFile(ctx, "demo", "files/secret.zip"); !errors.Is(err, ErrScenarioFileUnsafe) {
+		t.Errorf("download = %v, want ErrScenarioFileUnsafe", err)
 	}
 }
 

@@ -2814,7 +2814,7 @@ export enum VersionControlReason {
   HEAD_CHANGED = 22,
 
   /**
-   * The subtree holds a symlink, submodule, LFS pointer, or a name the
+   * The subtree holds a link, a submodule or an LFS pointer, or a name the
    * supported filesystems refuse (FAILED_PRECONDITION).
    *
    * @generated from enum value: VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT = 23;

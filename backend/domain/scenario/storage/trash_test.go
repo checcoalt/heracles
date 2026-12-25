@@ -10,7 +10,7 @@ import (
 
 // TestTrashKeepsAScenarioWhole checks a deleted scenario, whatever its id
 // and file names, is listed under its id and comes back with its sources,
-// links, private storage and identity.
+// private storage and identity.
 func TestTrashKeepsAScenarioWhole(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "scenarios")
 	const id = "lab.v2-20260101T000000Z"
@@ -22,9 +22,6 @@ func TestTrashKeepsAScenarioWhole(t *testing.T) {
 	}
 	writeNested(t, filepath.Join(root, id, "src", "files", `odd\name`), "odd")
 	writeNested(t, filepath.Join(root, id, ".heracles", "secrets.json"), "{}")
-	if err := os.Symlink("/etc/hostname", filepath.Join(root, id, "src", "files", "absolute")); err != nil {
-		t.Fatal(err)
-	}
 	before := time.Now().Add(-time.Second)
 	name, err := r.Delete(t.Context(), id)
 	if err != nil {
@@ -44,9 +41,6 @@ func TestTrashKeepsAScenarioWhole(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, "back", rel)); err != nil {
 			t.Errorf("%s did not come back: %v", rel, err)
 		}
-	}
-	if target, err := os.Readlink(filepath.Join(root, "back", "src", "files", "absolute")); err != nil || target != "/etc/hostname" {
-		t.Errorf("link = %q, %v", target, err)
 	}
 	if again, err := r.EnsureInstance(t.Context(), "back"); err != nil || again != instance {
 		t.Errorf("identity = %q, %v; want %q", again, err, instance)

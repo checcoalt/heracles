@@ -299,6 +299,9 @@ func (s *Service) link(ctx context.Context, id, expectedRevision, path, branch s
 	if err != nil {
 		return LinkResult{}, repositoryError(err)
 	}
+	if err := domainvcs.CheckPortability(committed, s.subtreeLimits()); err != nil {
+		return LinkResult{}, err
+	}
 	result := LinkResult{}
 	rev, err := s.sources.ReadAt(ctx, id, expectedRevision, func() error {
 		if err := s.checkNotRunning(id); err != nil {

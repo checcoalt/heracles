@@ -289,7 +289,12 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
               optional
               hint="Copied into the container before it starts."
               columns={[
-                { key: 'file', label: 'File in src/files', placeholder: 'historian/config.yaml', mono: true },
+                {
+                  key: 'file',
+                  label: 'File in src/files',
+                  placeholder: 'files/historian/config.yaml',
+                  mono: true,
+                },
                 {
                   key: 'path',
                   label: 'Path in the container',

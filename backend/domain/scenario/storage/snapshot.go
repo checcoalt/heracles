@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 
 	"heracles/backend/domain/vcs"
@@ -30,9 +28,6 @@ type Snapshot struct {
 	// files is the fingerprint of every regular file in the snapshot, keyed by
 	// its src/-relative slash path, as it was when the snapshot was verified.
 	files map[string]Stamp
-	// links is the target of every symlink in the snapshot, keyed the same
-	// way.
-	links map[string]string
 
 	removeOnce sync.Once
 	removeErr  error
@@ -60,9 +55,13 @@ func (s *Snapshot) remove() error {
 }
 
 // CreateSnapshot builds a snapshot of scenario id from the state the caller
-// just observed, failing with ErrSourceUnstable when an entry no longer
-// matches its fingerprint. The caller must Remove the snapshot.
+// just observed, which must pass its Check, failing with ErrSourceUnstable when
+// an entry no longer matches its fingerprint. The caller must Remove the
+// snapshot.
 func (r *Repository) CreateSnapshot(ctx context.Context, id string, state SourceState) (*Snapshot, error) {
+	if err := state.Check(); err != nil {
+		return nil, fmt.Errorf("scenario %q: %w", id, err)
+	}
 	dir, err := r.existingScenarioDir(id)
 	if err != nil {
 		return nil, err
@@ -76,7 +75,7 @@ func (r *Repository) CreateSnapshot(ctx context.Context, id string, state Source
 	if err != nil {
 		return nil, fmt.Errorf("prepare snapshot of scenario %q: %w", id, err)
 	}
-	snap := &Snapshot{id: id, root: root, files: map[string]Stamp{}, links: map[string]string{}}
+	snap := &Snapshot{id: id, root: root, files: map[string]Stamp{}}
 	ok := false
 	defer func() {
 		if !ok {
@@ -102,28 +101,15 @@ func (r *Repository) CreateSnapshot(ctx context.Context, id string, state Source
 func (s *Snapshot) addEntry(srcDir string, e SourceEntry) error {
 	source := filepath.Join(srcDir, filepath.FromSlash(e.Path))
 	target := filepath.Join(s.SrcDir(), filepath.FromSlash(e.Path))
-	switch e.Stamp.Mode.Type() {
-	case fs.ModeDir:
-		if err := os.Mkdir(target, dirPerm); err != nil {
-			return fmt.Errorf("%s: %w", e.Path, err)
-		}
-		return nil
-	case fs.ModeSymlink:
-		if err := os.Symlink(e.Target, target); err != nil {
-			return fmt.Errorf("%s: %w", e.Path, err)
-		}
-		s.links[e.Path] = e.Target
-		return nil
-	case 0: // a regular file
-		stamp, err := linkOrCopy(source, target, e.Stamp)
-		if err != nil {
-			return fmt.Errorf("%s: %w", e.Path, err)
-		}
-		s.files[e.Path] = stamp
-		return nil
-	default:
-		return fmt.Errorf("%w: %s is not a regular file, directory, or symlink", ErrInvalidSource, e.Path)
+	if e.Stamp.Mode.IsDir() {
+		return wrapPath(e.Path, os.Mkdir(target, dirPerm))
 	}
+	stamp, err := linkOrCopy(source, target, e.Stamp)
+	if err != nil {
+		return wrapPath(e.Path, err)
+	}
+	s.files[e.Path] = stamp
+	return nil
 }
 
 // linkOrCopy hard-links source to target, or copies it where linking
@@ -198,11 +184,11 @@ func unchanged(f *os.File, want Stamp) error {
 	return nil
 }
 
-// WorkingFiles lists every file and symlink of the snapshot's src/ with its
+// WorkingFiles lists every file of the snapshot's src/ with its
 // blob id, sorted by path, hashing actual bytes. A file whose fingerprint
 // changed fails with ErrSourceUnstable; ctx cancellation stops it.
 func (s *Snapshot) WorkingFiles(ctx context.Context) ([]vcs.WorkingFile, error) {
-	files := make([]vcs.WorkingFile, 0, len(s.files)+len(s.links))
+	files := make([]vcs.WorkingFile, 0, len(s.files))
 	for rel, stamp := range s.files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -212,14 +198,6 @@ func (s *Snapshot) WorkingFiles(ctx context.Context) ([]vcs.WorkingFile, error) 
 			return nil, err
 		}
 		files = append(files, f)
-	}
-	// A symlink's blob is its target string.
-	for rel, target := range s.links {
-		hash, err := vcs.HashBlob(strings.NewReader(target), int64(len(target)))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", rel, err)
-		}
-		files = append(files, vcs.WorkingFile{Path: rel, Mode: vcs.ModeSymlink, Hash: hash, Size: int64(len(target))})
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files, nil
@@ -281,7 +259,7 @@ func (r *Repository) ExportSnapshot(ctx context.Context, s *Snapshot, includeSec
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = pw.CloseWithError(writeArchive(pw, s.SrcDir(), s.files, s.links, published))
+		_ = pw.CloseWithError(writeArchive(pw, s.SrcDir(), s.files, published))
 	}()
 	return &snapshotExport{pr: pr, done: done, snap: s}, nil
 }

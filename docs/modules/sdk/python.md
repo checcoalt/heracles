@@ -21,7 +21,7 @@ import heracles
 
 with heracles.connect("127.0.0.1:8080") as h:
     scenario = h.scenario("plant-demo")
-    scenario.put_file("attacker/policy.json", b'{"strategy": 2}')
+    scenario.put_file("files/attacker/policy.json", b'{"strategy": 2}')
 
     for problem in scenario.check():            # what would stop a deploy
         print(problem.target_name, problem.message, problem.remedy)

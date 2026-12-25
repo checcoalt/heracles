@@ -51,8 +51,8 @@ from pathlib import Path
 
 import heracles
 
-#: The policy's path under the scenario's src/files/, as the controller writes it.
-POLICY_FILE = "attacker/policy.json"
+#: The policy's path in the scenario, as the controller writes it and the attacker node seeds it.
+POLICY_FILE = "files/attacker/policy.json"
 #: Where the attacker node's seed_files entry puts the policy in its container.
 POLICY_IN_CONTAINER = "/home/agent/policy.json"
 #: The actor_workspace of config.toml's [observer] section.

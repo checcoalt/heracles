@@ -18,7 +18,7 @@ export function SampleFilesPanel({ deployed = false }: SampleFilesPanelProps) {
       {...local}
       deployed={deployed}
       maxUploadBytes={SAMPLE_UPLOAD_LIMIT}
-      initial={{ open: ['plc'] }}
+      initial={{ open: ['files/plc'] }}
       onDownload={() => undefined}
       onShowChange={() => undefined}
     />

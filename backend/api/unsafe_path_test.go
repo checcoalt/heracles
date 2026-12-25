@@ -16,7 +16,7 @@ import (
 // leaving src/files/ is the caller's InvalidArgument on every read RPC of a
 // scenario file.
 func TestUnsafeScenarioPathIsInvalidArgument(t *testing.T) {
-	refused := fmt.Errorf("read script %q: %w", "../x", management.ErrScenarioFileUnsafe)
+	refused := fmt.Errorf("read %q: %w", "../x", management.ErrScenarioFileUnsafe)
 	if got := mapManagementError(refused).Code(); got != connect.CodeInvalidArgument {
 		t.Fatalf("mapManagementError = %v, want InvalidArgument", got)
 	}

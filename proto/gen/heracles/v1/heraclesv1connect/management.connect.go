@@ -130,9 +130,6 @@ const (
 	// ManagementServiceListScenarioFilesProcedure is the fully-qualified name of the
 	// ManagementService's ListScenarioFiles RPC.
 	ManagementServiceListScenarioFilesProcedure = "/heracles.v1.ManagementService/ListScenarioFiles"
-	// ManagementServiceUploadScenarioFileProcedure is the fully-qualified name of the
-	// ManagementService's UploadScenarioFile RPC.
-	ManagementServiceUploadScenarioFileProcedure = "/heracles.v1.ManagementService/UploadScenarioFile"
 	// ManagementServiceDeleteScenarioFileProcedure is the fully-qualified name of the
 	// ManagementService's DeleteScenarioFile RPC.
 	ManagementServiceDeleteScenarioFileProcedure = "/heracles.v1.ManagementService/DeleteScenarioFile"
@@ -287,15 +284,15 @@ type ManagementServiceClient interface {
 	// addresses; what a config editor needs to render one widget per field, never
 	// the codec.
 	ListProtocolTypes(context.Context, *connect.Request[v1.ListProtocolTypesRequest]) (*connect.Response[v1.ListProtocolTypesResponse], error)
-	// GetScenarioFile reads one text file (a plant or controller script, or a
-	// network device's shell script) at a path relative to the scenario's src/
-	// directory, which must resolve under src/files/. A file that is not UTF-8
-	// is refused (FAILED_PRECONDITION); DownloadScenarioFile gives its bytes.
+	// GetScenarioFile reads one text file to edit it. A file that is not UTF-8, or
+	// is larger than PutScenarioFile takes, is refused (FAILED_PRECONDITION);
+	// DownloadScenarioFile gives its bytes.
 	GetScenarioFile(context.Context, *connect.Request[v1.GetScenarioFileRequest]) (*connect.Response[v1.GetScenarioFileResponse], error)
-	// PutScenarioFile writes one authored script file's content, creating
-	// src/files/ if it does not yet exist. Same path restriction as
-	// GetScenarioFile; content past the server's configured size cap is
-	// rejected.
+	// PutScenarioFile writes one file whole, text or binary, creating missing
+	// parent directories and replacing a file at that path, whose executable bit
+	// it keeps; a new file is not executable. A name that Git or a supported
+	// filesystem would refuse, and content over management.max_file_bytes, are
+	// INVALID_ARGUMENT.
 	PutScenarioFile(context.Context, *connect.Request[v1.PutScenarioFileRequest]) (*connect.Response[v1.PutScenarioFileResponse], error)
 	// ListNodeSignals returns the signals the nodes of a scenario, or one of
 	// them, declare in their code, read from the scenario's sources at rest: a
@@ -308,29 +305,25 @@ type ManagementServiceClient interface {
 	// build the openplc-runner image first. A node the scenario lacks is
 	// NOT_FOUND; a Docker daemon the compile cannot reach is UNAVAILABLE.
 	ListNodeSignals(context.Context, *connect.Request[v1.ListNodeSignalsRequest]) (*connect.Response[v1.ListNodeSignalsResponse], error)
-	// DownloadScenarioFile streams one file's raw bytes from a scenario's
-	// src/files/ (path relative to it), in fixed chunks like Export.
+	// DownloadScenarioFile streams the bytes of one file of any size, in fixed
+	// chunks like Export; an empty file has none.
 	DownloadScenarioFile(context.Context, *connect.Request[v1.DownloadScenarioFileRequest]) (*connect.ServerStreamForClient[v1.DownloadScenarioFileResponse], error)
 	// ListScenarioFiles lists every file and directory under a scenario's
-	// src/files/ -- the one subtree a scenario's own file-manager UI may
-	// browse -- recursively, in a stable order.
+	// src/files/, recursively, sorted by path.
 	ListScenarioFiles(context.Context, *connect.Request[v1.ListScenarioFilesRequest]) (*connect.Response[v1.ListScenarioFilesResponse], error)
-	// UploadScenarioFile stores a file into a scenario's src/files/, creating
-	// missing parent directories and overwriting a file at that path. Unlike
-	// PutScenarioFile it takes binary content; one message suffices since
-	// management.max_file_bytes caps it.
-	UploadScenarioFile(context.Context, *connect.Request[v1.UploadScenarioFileRequest]) (*connect.Response[v1.UploadScenarioFileResponse], error)
-	// DeleteScenarioFile removes one file, or one empty directory, from a
-	// scenario's src/files/. It refuses to remove a non-empty directory.
+	// DeleteScenarioFile removes one file, or one empty directory. It refuses to
+	// remove a directory with entries.
 	DeleteScenarioFile(context.Context, *connect.Request[v1.DeleteScenarioFileRequest]) (*connect.Response[v1.DeleteScenarioFileResponse], error)
-	// MakeScenarioDirectory creates one empty directory under a scenario's
-	// src/files/, including any missing parents. It refuses to overwrite a
-	// path that already exists.
+	// MakeScenarioDirectory creates one empty directory, including any missing
+	// parents. It refuses a path that already exists, and the names PutScenarioFile
+	// refuses. Version control does not keep an empty directory: a commit, a
+	// clone and a branch switch leave it out.
 	MakeScenarioDirectory(context.Context, *connect.Request[v1.MakeScenarioDirectoryRequest]) (*connect.Response[v1.MakeScenarioDirectoryResponse], error)
-	// RenameScenarioFile moves one file or directory under a scenario's
-	// src/files/ from old_path to new_path -- a rename in place and a move to
-	// another directory are the same operation, distinguished only by whether
-	// the parent changes. It refuses to overwrite a path that already exists.
+	// RenameScenarioFile moves one file or directory, within its directory or to
+	// another, and updates in the same write every field of the topology that
+	// names it or a file under it: those of the nodes and their types, and the
+	// pictures of the drawing layer. It refuses a new_path that already exists,
+	// and the names PutScenarioFile refuses.
 	RenameScenarioFile(context.Context, *connect.Request[v1.RenameScenarioFileRequest]) (*connect.Response[v1.RenameScenarioFileResponse], error)
 	// ListVMImages returns every disk image in the shared vm/ library (config's
 	// [paths] vm_dir): the flat, global directory a vm node's `disk` field
@@ -526,12 +519,6 @@ func NewManagementServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithSchema(managementServiceMethods.ByName("ListScenarioFiles")),
 			connect.WithClientOptions(opts...),
 		),
-		uploadScenarioFile: connect.NewClient[v1.UploadScenarioFileRequest, v1.UploadScenarioFileResponse](
-			httpClient,
-			baseURL+ManagementServiceUploadScenarioFileProcedure,
-			connect.WithSchema(managementServiceMethods.ByName("UploadScenarioFile")),
-			connect.WithClientOptions(opts...),
-		),
 		deleteScenarioFile: connect.NewClient[v1.DeleteScenarioFileRequest, v1.DeleteScenarioFileResponse](
 			httpClient,
 			baseURL+ManagementServiceDeleteScenarioFileProcedure,
@@ -599,7 +586,6 @@ type managementServiceClient struct {
 	listNodeSignals       *connect.Client[v1.ListNodeSignalsRequest, v1.ListNodeSignalsResponse]
 	downloadScenarioFile  *connect.Client[v1.DownloadScenarioFileRequest, v1.DownloadScenarioFileResponse]
 	listScenarioFiles     *connect.Client[v1.ListScenarioFilesRequest, v1.ListScenarioFilesResponse]
-	uploadScenarioFile    *connect.Client[v1.UploadScenarioFileRequest, v1.UploadScenarioFileResponse]
 	deleteScenarioFile    *connect.Client[v1.DeleteScenarioFileRequest, v1.DeleteScenarioFileResponse]
 	makeScenarioDirectory *connect.Client[v1.MakeScenarioDirectoryRequest, v1.MakeScenarioDirectoryResponse]
 	renameScenarioFile    *connect.Client[v1.RenameScenarioFileRequest, v1.RenameScenarioFileResponse]
@@ -736,11 +722,6 @@ func (c *managementServiceClient) DownloadScenarioFile(ctx context.Context, req 
 // ListScenarioFiles calls heracles.v1.ManagementService.ListScenarioFiles.
 func (c *managementServiceClient) ListScenarioFiles(ctx context.Context, req *connect.Request[v1.ListScenarioFilesRequest]) (*connect.Response[v1.ListScenarioFilesResponse], error) {
 	return c.listScenarioFiles.CallUnary(ctx, req)
-}
-
-// UploadScenarioFile calls heracles.v1.ManagementService.UploadScenarioFile.
-func (c *managementServiceClient) UploadScenarioFile(ctx context.Context, req *connect.Request[v1.UploadScenarioFileRequest]) (*connect.Response[v1.UploadScenarioFileResponse], error) {
-	return c.uploadScenarioFile.CallUnary(ctx, req)
 }
 
 // DeleteScenarioFile calls heracles.v1.ManagementService.DeleteScenarioFile.
@@ -907,15 +888,15 @@ type ManagementServiceHandler interface {
 	// addresses; what a config editor needs to render one widget per field, never
 	// the codec.
 	ListProtocolTypes(context.Context, *connect.Request[v1.ListProtocolTypesRequest]) (*connect.Response[v1.ListProtocolTypesResponse], error)
-	// GetScenarioFile reads one text file (a plant or controller script, or a
-	// network device's shell script) at a path relative to the scenario's src/
-	// directory, which must resolve under src/files/. A file that is not UTF-8
-	// is refused (FAILED_PRECONDITION); DownloadScenarioFile gives its bytes.
+	// GetScenarioFile reads one text file to edit it. A file that is not UTF-8, or
+	// is larger than PutScenarioFile takes, is refused (FAILED_PRECONDITION);
+	// DownloadScenarioFile gives its bytes.
 	GetScenarioFile(context.Context, *connect.Request[v1.GetScenarioFileRequest]) (*connect.Response[v1.GetScenarioFileResponse], error)
-	// PutScenarioFile writes one authored script file's content, creating
-	// src/files/ if it does not yet exist. Same path restriction as
-	// GetScenarioFile; content past the server's configured size cap is
-	// rejected.
+	// PutScenarioFile writes one file whole, text or binary, creating missing
+	// parent directories and replacing a file at that path, whose executable bit
+	// it keeps; a new file is not executable. A name that Git or a supported
+	// filesystem would refuse, and content over management.max_file_bytes, are
+	// INVALID_ARGUMENT.
 	PutScenarioFile(context.Context, *connect.Request[v1.PutScenarioFileRequest]) (*connect.Response[v1.PutScenarioFileResponse], error)
 	// ListNodeSignals returns the signals the nodes of a scenario, or one of
 	// them, declare in their code, read from the scenario's sources at rest: a
@@ -928,29 +909,25 @@ type ManagementServiceHandler interface {
 	// build the openplc-runner image first. A node the scenario lacks is
 	// NOT_FOUND; a Docker daemon the compile cannot reach is UNAVAILABLE.
 	ListNodeSignals(context.Context, *connect.Request[v1.ListNodeSignalsRequest]) (*connect.Response[v1.ListNodeSignalsResponse], error)
-	// DownloadScenarioFile streams one file's raw bytes from a scenario's
-	// src/files/ (path relative to it), in fixed chunks like Export.
+	// DownloadScenarioFile streams the bytes of one file of any size, in fixed
+	// chunks like Export; an empty file has none.
 	DownloadScenarioFile(context.Context, *connect.Request[v1.DownloadScenarioFileRequest], *connect.ServerStream[v1.DownloadScenarioFileResponse]) error
 	// ListScenarioFiles lists every file and directory under a scenario's
-	// src/files/ -- the one subtree a scenario's own file-manager UI may
-	// browse -- recursively, in a stable order.
+	// src/files/, recursively, sorted by path.
 	ListScenarioFiles(context.Context, *connect.Request[v1.ListScenarioFilesRequest]) (*connect.Response[v1.ListScenarioFilesResponse], error)
-	// UploadScenarioFile stores a file into a scenario's src/files/, creating
-	// missing parent directories and overwriting a file at that path. Unlike
-	// PutScenarioFile it takes binary content; one message suffices since
-	// management.max_file_bytes caps it.
-	UploadScenarioFile(context.Context, *connect.Request[v1.UploadScenarioFileRequest]) (*connect.Response[v1.UploadScenarioFileResponse], error)
-	// DeleteScenarioFile removes one file, or one empty directory, from a
-	// scenario's src/files/. It refuses to remove a non-empty directory.
+	// DeleteScenarioFile removes one file, or one empty directory. It refuses to
+	// remove a directory with entries.
 	DeleteScenarioFile(context.Context, *connect.Request[v1.DeleteScenarioFileRequest]) (*connect.Response[v1.DeleteScenarioFileResponse], error)
-	// MakeScenarioDirectory creates one empty directory under a scenario's
-	// src/files/, including any missing parents. It refuses to overwrite a
-	// path that already exists.
+	// MakeScenarioDirectory creates one empty directory, including any missing
+	// parents. It refuses a path that already exists, and the names PutScenarioFile
+	// refuses. Version control does not keep an empty directory: a commit, a
+	// clone and a branch switch leave it out.
 	MakeScenarioDirectory(context.Context, *connect.Request[v1.MakeScenarioDirectoryRequest]) (*connect.Response[v1.MakeScenarioDirectoryResponse], error)
-	// RenameScenarioFile moves one file or directory under a scenario's
-	// src/files/ from old_path to new_path -- a rename in place and a move to
-	// another directory are the same operation, distinguished only by whether
-	// the parent changes. It refuses to overwrite a path that already exists.
+	// RenameScenarioFile moves one file or directory, within its directory or to
+	// another, and updates in the same write every field of the topology that
+	// names it or a file under it: those of the nodes and their types, and the
+	// pictures of the drawing layer. It refuses a new_path that already exists,
+	// and the names PutScenarioFile refuses.
 	RenameScenarioFile(context.Context, *connect.Request[v1.RenameScenarioFileRequest]) (*connect.Response[v1.RenameScenarioFileResponse], error)
 	// ListVMImages returns every disk image in the shared vm/ library (config's
 	// [paths] vm_dir): the flat, global directory a vm node's `disk` field
@@ -1142,12 +1119,6 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 		connect.WithSchema(managementServiceMethods.ByName("ListScenarioFiles")),
 		connect.WithHandlerOptions(opts...),
 	)
-	managementServiceUploadScenarioFileHandler := connect.NewUnaryHandler(
-		ManagementServiceUploadScenarioFileProcedure,
-		svc.UploadScenarioFile,
-		connect.WithSchema(managementServiceMethods.ByName("UploadScenarioFile")),
-		connect.WithHandlerOptions(opts...),
-	)
 	managementServiceDeleteScenarioFileHandler := connect.NewUnaryHandler(
 		ManagementServiceDeleteScenarioFileProcedure,
 		svc.DeleteScenarioFile,
@@ -1238,8 +1209,6 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 			managementServiceDownloadScenarioFileHandler.ServeHTTP(w, r)
 		case ManagementServiceListScenarioFilesProcedure:
 			managementServiceListScenarioFilesHandler.ServeHTTP(w, r)
-		case ManagementServiceUploadScenarioFileProcedure:
-			managementServiceUploadScenarioFileHandler.ServeHTTP(w, r)
 		case ManagementServiceDeleteScenarioFileProcedure:
 			managementServiceDeleteScenarioFileHandler.ServeHTTP(w, r)
 		case ManagementServiceMakeScenarioDirectoryProcedure:
@@ -1363,10 +1332,6 @@ func (UnimplementedManagementServiceHandler) DownloadScenarioFile(context.Contex
 
 func (UnimplementedManagementServiceHandler) ListScenarioFiles(context.Context, *connect.Request[v1.ListScenarioFilesRequest]) (*connect.Response[v1.ListScenarioFilesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.ListScenarioFiles is not implemented"))
-}
-
-func (UnimplementedManagementServiceHandler) UploadScenarioFile(context.Context, *connect.Request[v1.UploadScenarioFileRequest]) (*connect.Response[v1.UploadScenarioFileResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.UploadScenarioFile is not implemented"))
 }
 
 func (UnimplementedManagementServiceHandler) DeleteScenarioFile(context.Context, *connect.Request[v1.DeleteScenarioFileRequest]) (*connect.Response[v1.DeleteScenarioFileResponse], error) {

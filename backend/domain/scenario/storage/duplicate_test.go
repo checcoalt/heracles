@@ -9,8 +9,7 @@ import (
 )
 
 // duplicateFixture writes scenario demo under root with clear secrets, a
-// second node, a file, an empty directory, a symlink,
-// stored local metadata and runtime state, and returns its repository.
+// second node, a file, an empty directory, stored local metadata and runtime state, and returns its repository.
 func duplicateFixture(t *testing.T, root string) *Repository {
 	t.Helper()
 	writeSourceFileForTest(t, root, "scenario.yaml", "id: demo\nname: Demo\ndescription: a plant\nicon: factory\nnodes:\n"+
@@ -21,9 +20,6 @@ func duplicateFixture(t *testing.T, root string) *Repository {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(rel)), 0o750); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.Symlink("plc/pid.py", filepath.Join(dir, "src", "files", "link.py")); err != nil {
-		t.Fatal(err)
 	}
 	writeStoreFile(t, root, `{"nodes.n.env.OTHER":"st0red"}`)
 	return NewRepository(root, t.TempDir(), t.TempDir(), nil)
@@ -41,7 +37,7 @@ func duplicateForTest(t *testing.T, r *Repository, id, name string) error {
 }
 
 // TestDuplicateCopiesTheSealedSource checks the copy has the new id and
-// name, the source's description, icon, files, directories and symlinks, and a
+// name, the source's description, icon, files and directories, and a
 // sealed descriptor.
 func TestDuplicateCopiesTheSealedSource(t *testing.T) {
 	root := t.TempDir()
@@ -54,9 +50,6 @@ func TestDuplicateCopiesTheSealedSource(t *testing.T) {
 	assertSealed(t, "the copy's descriptor", readSourceFile(t, root, "copy", "scenario.yaml"))
 	if got := readSourceFile(t, root, "copy", "files/plc/pid.py"); got != "print('pid')\n" {
 		t.Fatalf("copied file = %q", got)
-	}
-	if target, err := os.Readlink(filepath.Join(root, "copy", "src", "files", "link.py")); err != nil || target != "plc/pid.py" {
-		t.Fatalf("copied symlink = %q, %v", target, err)
 	}
 	if info, err := os.Stat(filepath.Join(root, "copy", "src", "files", "empty")); err != nil || !info.IsDir() {
 		t.Fatalf("empty directory not copied: %v", err)

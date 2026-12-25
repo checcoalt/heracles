@@ -93,7 +93,7 @@ flowchart TD
     G -- refused --> X
 ```
 
-The long work, replication or download, runs before the scenario lock, in a staging that recovery removes if the process stops. Import and link build the history the same way, from a `historySource`: `localHistory` replicates a local repository, `remoteHistory` fetches from GitHub. An import stages `src/` from the head it returned, so sources and history come from one commit. A link to a path the branch already holds requires byte-identical sources (`ErrLinkAmbiguous`), and changes none. An import into an existing id needs an `ImportReplacement` with the reviewed revision and removal token; the previous instance passes `GuardRemoval` and moves to the trash first.
+The long work, replication or download, runs before the scenario lock, in a staging that recovery removes if the process stops. Import and link build the history the same way, from a `historySource`: `localHistory` replicates a local repository, `remoteHistory` fetches from GitHub. An import stages `src/` from the head it returned, so sources and history come from one commit. A link to a path the branch already holds requires a subtree that passes the portability check and byte-identical sources (`ErrLinkAmbiguous`), and changes none. An import into an existing id needs an `ImportReplacement` with the reviewed revision and removal token; the previous instance passes `GuardRemoval` and moves to the trash first.
 
 ### Prepare and commit
 
@@ -157,7 +157,7 @@ flowchart TD
     E -- no --> OK
 ```
 
-`InspectRemoval` computes the token from what the removal summary shows: the sources' content, the binding state, every branch and remote-tracking reference and the remote state. A scenario without Git storage has no token and needs none. Its unpublished count per branch is the commits no remote-tracking reference reaches; for a scenario linked to a local repository, which has none, the base head stands for the source. A deleted or replaced scenario goes to the [trash](../domain/scenario/storage.md#trash) with its history; an unlinked one keeps its sources and loses its Git storage for good.
+`InspectRemoval` computes the token from what the removal summary shows: the sources' content, the binding state, every branch and remote-tracking reference and the remote state. A scenario without Git storage has no token and needs none. It answers for sources that hold a link or a special file too, so such a scenario can be deleted; the entry itself is not among the uncommitted changes. Its unpublished count per branch is the commits no remote-tracking reference reaches; for a scenario linked to a local repository, which has none, the base head stands for the source. A deleted or replaced scenario goes to the [trash](../domain/scenario/storage.md#trash) with its history; an unlinked one keeps its sources and loses its Git storage for good.
 
 ## Boundaries
 

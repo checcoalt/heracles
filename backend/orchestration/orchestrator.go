@@ -261,7 +261,12 @@ func (o *Orchestrator) readSummary(ctx context.Context, id string) (session.Summ
 	rev, err := o.sources.ReadState(ctx, id, func(st storage.SourceState) error {
 		// Kept out of the read's own error: the revision still lets the
 		// client delete a scenario whose sources do not load
-		if sc, err := o.sources.Repo().Load(ctx, id); err != nil {
+		var sc *schema.Scenario
+		err := st.Check()
+		if err == nil {
+			sc, err = o.sources.Repo().Load(ctx, id)
+		}
+		if err != nil {
 			summary = session.Summary{ID: id, LoadError: failureReason(err.Error())}
 		} else {
 			summary = session.Summarize(id, sc)

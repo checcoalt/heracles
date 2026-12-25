@@ -130,7 +130,7 @@ func tankTopology() *heraclesv1.Topology {
 func putTankScript(t *testing.T, srv *harness.Server, id, content string) {
 	t.Helper()
 	if _, err := srv.Management.PutScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.PutScenarioFileRequest{
-		ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Path: "files/tank.py", Content: content,
+		ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Path: "files/tank.py", Content: []byte(content),
 	})); err != nil {
 		t.Fatalf("PutScenarioFile(files/tank.py): %v", err)
 	}

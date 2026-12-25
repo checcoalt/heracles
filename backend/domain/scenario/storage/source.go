@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -69,10 +70,9 @@ type Stamp struct {
 type SourceEntry struct {
 	// Path is relative to src/, slash-separated (e.g. "files/plc/pid.py").
 	Path string
-	// Stamp is the entry's metadata fingerprint.
+	// Stamp is the entry's metadata fingerprint, its type included
+	// (SourceState.Check).
 	Stamp Stamp
-	// Target is a symlink's target; empty for every other type.
-	Target string
 }
 
 // SourceState is everything a scenario's source revision depends on: the
@@ -114,7 +114,7 @@ func (s SourceState) ModTime() time.Time {
 
 // fingerprint is e's comparable identity apart from its path.
 func (e SourceEntry) fingerprint() string {
-	return fmt.Sprintf("%d\x00%d\x00%d\x00%o\x00%s", e.Stamp.Inode, e.Stamp.Size, e.Stamp.ModTime, uint32(e.Stamp.Mode), e.Target)
+	return fmt.Sprintf("%d\x00%d\x00%d\x00%o", e.Stamp.Inode, e.Stamp.Size, e.Stamp.ModTime, uint32(e.Stamp.Mode))
 }
 
 // Changes returns, sorted, the src/-relative path of every entry that
@@ -147,18 +147,32 @@ func (s SourceState) Changes(next SourceState) []string {
 
 // stampOf fingerprints one lstat result (see Stamp).
 func stampOf(info fs.FileInfo) Stamp {
-	st := Stamp{Mode: info.Mode()}
-	switch {
-	case info.Mode().IsRegular():
-		st.Inode = inodeOf(info)
-		st.Size = info.Size()
-		st.ModTime = info.ModTime().UnixNano()
-	case info.IsDir(), info.Mode()&fs.ModeSymlink != 0:
-		// A directory's entries and a symlink's target carry the rest.
-	default:
-		st.Inode = inodeOf(info)
+	if !info.Mode().IsRegular() {
+		return Stamp{Mode: info.Mode()}
 	}
-	return st
+	return Stamp{Inode: inodeOf(info), Size: info.Size(), ModTime: info.ModTime().UnixNano(), Mode: info.Mode()}
+}
+
+// checkEntry refuses, as ErrInvalidSource, the entry at rel, relative to src/,
+// when mode is neither a regular file's nor a directory's: all a source may
+// hold. vcs.CheckPortability applies the same rule to a Git tree.
+func checkEntry(rel string, mode fs.FileMode) error {
+	if mode.IsRegular() || mode.IsDir() {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", ErrInvalidSource, vcs.NotSource(path.Join(srcRel, rel)))
+}
+
+// Check refuses a source a hand-made change left with an entry no source may
+// hold (checkEntry). Such a source has a revision all the same, so its scenario
+// can be deleted.
+func (s SourceState) Check() error {
+	for _, e := range s.Entries {
+		if err := checkEntry(e.Path, e.Stamp.Mode); err != nil {
+			return fmt.Errorf("%w; remove it from the scenario's folder on the host", err)
+		}
+	}
+	return nil
 }
 
 // inodeOf returns info's inode number, or 0 on a platform whose FileInfo
@@ -171,8 +185,9 @@ func inodeOf(info fs.FileInfo) uint64 {
 }
 
 // ScanSource lists every entry under scenario id's src/ with its metadata
-// fingerprint, sorted by path, without following symlinks. An entry that
-// vanishes mid-scan is reported as ErrSourceUnstable.
+// fingerprint, sorted by path, without following links; a src/ that is no
+// directory is the one entry ".". An entry that vanishes mid-scan is reported as
+// ErrSourceUnstable.
 func (r *Repository) ScanSource(ctx context.Context, id string) ([]SourceEntry, error) {
 	dir, err := r.existingScenarioDir(id)
 	if err != nil {
@@ -184,7 +199,7 @@ func (r *Repository) ScanSource(ctx context.Context, id string) ([]SourceEntry, 
 		if err != nil {
 			return err
 		}
-		if p == srcDir {
+		if p == srcDir && d.IsDir() {
 			return nil
 		}
 		info, err := d.Info()
@@ -195,13 +210,7 @@ func (r *Repository) ScanSource(ctx context.Context, id string) ([]SourceEntry, 
 		if err != nil {
 			return err
 		}
-		e := SourceEntry{Path: filepath.ToSlash(rel), Stamp: stampOf(info)}
-		if info.Mode().Type() == fs.ModeSymlink {
-			if e.Target, err = os.Readlink(p); err != nil {
-				return err
-			}
-		}
-		entries = append(entries, e)
+		entries = append(entries, SourceEntry{Path: filepath.ToSlash(rel), Stamp: stampOf(info)})
 		return nil
 	})
 	if walkErr != nil {

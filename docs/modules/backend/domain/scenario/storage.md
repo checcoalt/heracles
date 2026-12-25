@@ -20,6 +20,12 @@ classDiagram
         +Import(ctx, id, archive, maxBytes, maxEntries)
         +Duplicate(ctx, snapshot, id, name)
         +ScanSource(ctx, id) SourceEntry list
+        +ReadFile(ctx, id, path, maxBytes) text
+        +WriteFile(ctx, id, path, content, maxBytes)
+        +DownloadFile(ctx, id, path) ReadCloser
+        +DeleteFile(ctx, id, path)
+        +MakeDirectory(ctx, id, path)
+        +RenameFile(ctx, id, from, to)
         +CreateSnapshot(ctx, id, state) Snapshot
         +ExportSnapshot(ctx, snapshot, includeSecrets) ReadCloser
         +BeginSourceReplacement(ctx, id, binding, refs, stores)
@@ -39,7 +45,6 @@ classDiagram
     class SourceEntry {
         +Path
         +Stamp
-        +Target
     }
     class Snapshot {
         +SrcDir() string
@@ -124,7 +129,7 @@ sequenceDiagram
     R-->>C: schema.Scenario
 ```
 
-A save is validated exactly as a load will read it back, then written; a refused one leaves every file as it was. Each file is replaced whole, by staging and rename, but the set is not: a save that fails halfway may leave new types beside the old descriptor, or types no node names, which the next save settles. `secrets.json` is written before `scenario.yaml`, with the secrets of both descriptors, and is put back as it was when `scenario.yaml` cannot be written, so the old descriptor keeps its own secrets. A process killed between the two writes, or a store that cannot be put back, leaves the old descriptor beside the secrets of both: a secret whose path both descriptors use, as when its value changes or two nodes swap names, then has the new value, and the old one is lost. Loading reads the scenario's own directory only: `scenario.yaml` and the descriptors of its node types in `src/nodes/`, one `<type id>.yaml` each; a file that is no `.yaml` is ignored, and a `src/nodes` that is a symlink is refused, so no save writes or removes a file through it. A save writes the types whose file would change before `scenario.yaml`, and removes those no node names after it. The node-type library (`ListTypes`, `CreateType`, `UpdateType`, `DeleteType`) serves the editor, which sends the type of each node it places: changing the library leaves every scenario as it is.
+A save is validated exactly as a load will read it back, then written; a refused one leaves every file as it was. Each file is replaced whole, by staging and rename, but the set is not: a save that fails halfway may leave new types beside the old descriptor, or types no node names, which the next save settles. `secrets.json` is written before `scenario.yaml`, with the secrets of both descriptors, and is put back as it was when `scenario.yaml` cannot be written, so the old descriptor keeps its own secrets. A process killed between the two writes, or a store that cannot be put back, leaves the old descriptor beside the secrets of both: a secret whose path both descriptors use, as when its value changes or two nodes swap names, then has the new value, and the old one is lost. Loading reads the scenario's own directory only: `scenario.yaml` and the descriptors of its node types in `src/nodes/`, one `<type id>.yaml` each; a file that is no `.yaml` is ignored, and a `src/nodes` that is no directory is refused. A save writes the types whose file would change before `scenario.yaml`, and removes those no node names after it. The node-type library (`ListTypes`, `CreateType`, `UpdateType`, `DeleteType`) serves the editor, which sends the type of each node it places: changing the library leaves every scenario as it is.
 
 ### The node-type library
 
@@ -146,9 +151,9 @@ A descriptor holding clear values, written by hand or checked out from a reposit
 
 ### Revisions and snapshots
 
-`ScanSource` gives `orchestration/sources` the `SourceState` it digests into a revision; no authored file is opened, so a broken scenario keeps a revision and can still be fixed or removed. `SourceState.Changes` names a changed `src/` entry by its path. `CreateSnapshot` reproduces that state under `.heracles/snapshots/`, hard-linking each file (copying where linking fails) and checking every entry still matches its stamp, so a change between the scan and the snapshot fails with `ErrSourceUnstable`. Heracles writes by rename, so later edits do not reach the snapshot; an outside in-place edit does, and `Snapshot.Changed` reports it from metadata. `LoadSnapshot` loads the snapshot as `Load` loads the live tree, and `ExportSnapshot` streams it as a gzip'd tar, sealed as above, failing the stream if a file changes while it is read.
+`ScanSource` gives `orchestration/sources` the `SourceState` it digests into a revision; no authored file is opened, so a scenario that does not load keeps a revision and can still be fixed or removed. `SourceState.Changes` names a changed `src/` entry by its path. `CreateSnapshot` reproduces that state under `.heracles/snapshots/`, hard-linking each file (copying where linking fails) and checking every entry still matches its stamp, so a change between the scan and the snapshot fails with `ErrSourceUnstable`. Heracles writes by rename, so later edits do not reach the snapshot; an outside in-place edit does, and `Snapshot.Changed` reports it from metadata. `LoadSnapshot` loads the snapshot as `Load` loads the live tree, and `ExportSnapshot` streams it as a gzip'd tar, sealed as above, failing the stream if a file changes while it is read.
 
-`Duplicate` copies a snapshot of another scenario under a new id and name with the bytes an export without secrets publishes (`publishedFiles`, the sealing path of `ExportSnapshot`), so the copy holds the placeholders and no stored value. It copies files instead of linking them, verifies each one against the fingerprint the snapshot recorded (`ErrSourceUnstable`), and keeps only symlinks that resolve inside `src/`. Nothing of the source's `.heracles/` is copied: the copy has a fresh `instance.json`, no secrets, no repository link and no history. It is staged and published like `Create` (below).
+`Duplicate` copies a snapshot of another scenario under a new id and name with the bytes an export without secrets publishes (`publishedFiles`, the sealing path of `ExportSnapshot`), so the copy holds the placeholders and no stored value. It copies files instead of linking them, verifies each one against the fingerprint the snapshot recorded (`ErrSourceUnstable`). Nothing of the source's `.heracles/` is copied: the copy has a fresh `instance.json`, no secrets, no repository link and no history. It is staged and published like `Create` (below).
 
 ### Create and import
 
@@ -157,19 +162,32 @@ flowchart TD
     A["CheckImportTarget: id valid and free"] --> B["newStaging: marked .create- or .import- directory"]
     B --> C{"source"}
     C -->|empty| D["empty src/ and a fresh descriptor"]
-    C -->|template| E["copySource through an os.Root, files and directories only"]
+    C -->|template| E["copySource through an os.Root"]
     C -->|archive| F["extractArchive through an os.Root at src/, bounded in bytes and entries"]
-    F --> G["refuse symlinks that do not resolve inside src/"]
     D --> H["validate as Load would"]
     E --> H
-    G --> H
+    F --> H
     H --> I["write a fresh instance.json"]
     I --> S["seal the descriptor into secrets.json"]
     S --> J["re-check the id, rename into place"]
     H -->|invalid| K["discard the staging"]
 ```
 
-A staging directory carries a marker naming itself, so `RecoverStaging`, which runs at startup, removes only directories Heracles created. The same scan logs one `WARN` for each directory that holds a descriptor under a name that is no valid id: `IDs` leaves it out, since no operation accepts that id, until it is renamed on the host. An imported archive may hold only `src/` entries: files, directories and symlinks whose target resolves inside `src/`.
+A staging directory carries a marker naming itself, so `RecoverStaging`, which runs at startup, removes only directories Heracles created. The same scan logs one `WARN` for each directory that holds a descriptor under a name that is no valid id: `IDs` leaves it out, since no operation accepts that id, until it is renamed on the host. An imported archive may hold only `src/` entries.
+
+### What a source holds
+
+`src/` holds only files and directories. A link, wherever it leads, and a special file (a FIFO, a socket, a device) are refused with one message, `vcs.NotSource`, that names the entry and says what is allowed: `SourceState.Check` applies it to what a scan found, a change made by hand and a `src/` that is itself a link included, `copySource` to a template, `extractArchive` to an archive's entries, and `vcs.CheckPortability` to a Git tree. An ignored entry (`.gitignore`) counts too.
+
+The scan records such an entry, so the scenario keeps a revision: it is listed with the reason, can be deleted, and comes back from the trash as it was. Everything else that observes its sources refuses it with `ErrInvalidSource`, whose message says to remove the entry from the scenario's folder on the host. `DownloadFile` alone runs without the scan: it streams any regular file, follows a link that stays inside `src/` and refuses one that leaves it.
+
+### The files of a scenario
+
+The file methods take a path as `scenario.yaml` writes it, relative to `src/` and under `src/files/` (`files/plc/pid.py`); `filesPath` refuses any other, `files` itself included, with `ErrUnsafePath`. A path that something is created at must also pass `vcs.PathProblem`, the rule of a commit; an entry whose name does not pass it can be read, renamed and deleted. Every operation goes through an `os.Root` on `src/`.
+
+Only a regular file is read (`openRegular`, which opens without blocking, so a FIFO is refused rather than waited for). `ReadFile` returns text that `WriteFile` could store back: a file that is not UTF-8, or is over the limit of a write, is `ErrNotEditable`, and `DownloadFile` streams its bytes. A write keeps the executable bit of the file it replaces; a new file has none. `MakeDirectory`, `RenameFile` and `WriteFile` create the missing parents, and remove them again when they fail.
+
+`RenameFile` moves the entry, then points at its new path every field of the topology that names it or a file under it (`schema.Topology.RenameFile`), through `SaveTopology`. A file nobody names leaves `scenario.yaml` as it is. When the topology cannot be written the entry goes back, and so do the bytes of `scenario.yaml` and of the type files. The scenario must load: one whose nodes cannot be read is refused with `ErrInvalidSource`, before anything moves.
 
 ### Journaled transactions and recovery
 
@@ -190,10 +208,10 @@ A staging directory carries a marker naming itself, so `RecoverStaging`, which r
 - Every single-file write is atomic: staged in `.heracles/tmp/` (or beside the target) and renamed. Replacing the sources goes through a journal.
 - `src/` is the only exported part; `.heracles/` never reaches an export, a commit or a deploy.
 - An export or a commit carries no node's secret in clear unless its caller asks for the stored values.
-- A scenario id must pass `scenario.ValidID`. The file API accepts only paths under `src/files/`, and resolves each one through an `os.Root` on `src/`, so no symlink leads it outside `src/`. Both refusals, a path that leaves `src/files/` lexically and one that `os.Root` finds escaping through a symlink, fail with `ErrUnsafePath`.
-- Import, templates, duplicates and checkouts never place a symlink whose target resolves outside `src/`.
+- A scenario id must pass `scenario.ValidID`. The file API accepts only paths of entries under `src/files/`, and resolves each one through an `os.Root` on `src/`, so a link put there since the last scan does not lead it outside `src/`. Both refusals fail with `ErrUnsafePath`.
+- No operation places a link or a special file in `src/`, except a restore from the trash, which brings a scenario back as it was deleted. Sources that hold one are only listed, deleted and downloaded file by file.
 - `EnsureInstance` writes a fresh `instance.json` over a missing or malformed one, under the scenario lock.
-- Typed errors: `ErrExists`, `ErrScenarioNotFound` (the scenario's directory or descriptor does not exist; a missing type file is not one), `ErrSourceUnstable` (the source changed while it was read), `ErrInvalidSource` (the source on disk does not decode or validate, with the stored secrets in place, or holds an entry that cannot be copied), `ErrRecoveryNeeded`, `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrNotText` for a read of a file that is not UTF-8, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`). What a caller asked to store and is refused (a topology, a type body or an archive that does not validate, a size over its limit, a path that does not fit the tree) is `scenario.ErrInvalidContent`; a failure of the host keeps its own error.
+- Typed errors: `ErrExists`, `ErrScenarioNotFound` (the scenario's directory or descriptor does not exist; a missing type file is not one), `ErrSourceUnstable` (the source changed while it was read), `ErrInvalidSource` (the source on disk does not decode or validate, with the stored secrets in place, or holds a link or a special file), `ErrRecoveryNeeded`, `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrNotEditable` for a read of a file that is not UTF-8 or is over the limit of a write, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`). What a caller asked to store and is refused (a topology, a type body or an archive that does not validate, a size over its limit, a name a commit would refuse, a path that does not fit the tree) is `scenario.ErrInvalidContent`; a failure of the host keeps its own error.
 
 ## Tests
 

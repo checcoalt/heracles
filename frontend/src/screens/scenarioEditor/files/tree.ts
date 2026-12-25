@@ -1,10 +1,12 @@
 import { count } from '../../../format/plural';
-import type { ScenarioFile, TreeNode } from './types';
+import type { FileUser, ScenarioFile, TreeNode } from './types';
 
-/** The folder a path sits in, "" for the top of src/files. */
+/** The path of src/files itself, the top of the tree. */
+export const ROOT = 'files';
+
+/** The folder a path sits in, ROOT at the top. */
 export function parentOf(path: string): string {
-  const i = path.lastIndexOf('/');
-  return i < 0 ? '' : path.slice(0, i);
+  return path.slice(0, path.lastIndexOf('/'));
 }
 
 /** The last part of a path. */
@@ -12,14 +14,14 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
-/** A path inside a folder; the top folder is "". */
+/** A path inside a folder. */
 export function joinPath(folder: string, name: string): string {
-  return folder ? `${folder}/${name}` : name;
+  return `${folder}/${name}`;
 }
 
-/** A folder as the panel writes it, with a trailing slash; the top is "src/files/". */
+/** A folder as the panel writes it: "src/files/plc/". */
 export function folderLabel(folder: string): string {
-  return folder ? `${folder}/` : 'src/files/';
+  return `src/${folder}/`;
 }
 
 /** Folders first, then files, each by name as people sort them. */
@@ -34,7 +36,7 @@ function compareNodes(a: TreeNode, b: TreeNode): number {
  */
 export function buildTree(files: readonly ScenarioFile[], folders: readonly string[] = []): TreeNode[] {
   const root: TreeNode[] = [];
-  const byPath = new Map<string, TreeNode[]>([['', root]]);
+  const byPath = new Map<string, TreeNode[]>([[ROOT, root]]);
   const folder = (path: string): TreeNode[] => {
     const known = byPath.get(path);
     if (known) return known;
@@ -103,7 +105,7 @@ export function findNode(nodes: readonly TreeNode[], path: string): TreeNode | u
 /** The names already taken in a folder. */
 export function namesIn(nodes: readonly TreeNode[], folder: string): string[] {
   const list =
-    folder === ''
+    folder === ROOT
       ? nodes
       : (() => {
           const n = findNode(nodes, folder);
@@ -113,8 +115,9 @@ export function namesIn(nodes: readonly TreeNode[], folder: string): string[] {
 }
 
 /**
- * Why a new name for an entry of `folder` is refused, or undefined when it is fine. `current` is
- * the entry's own name, which it may keep.
+ * Why the panel does not send a new name for an entry of `folder`, or undefined when it does: the
+ * names a commit would refuse are the backend's to refuse. `current` is the entry's own name, which
+ * it may keep.
  */
 export function nameProblem(
   name: string,
@@ -124,16 +127,20 @@ export function nameProblem(
 ): string | undefined {
   const n = name.trim();
   if (!n) return 'Enter a name.';
-  if (n.includes('/') || n.includes('\\'))
-    return 'A name cannot contain a slash. Drag the entry onto a folder to move it.';
-  if (n === '.' || n === '..') return 'Choose a name other than . or ..';
+  if (n.includes('/')) return 'A name cannot contain a slash. Drag the entry onto a folder to move it.';
   if (n !== current && taken.some((t) => t.toLowerCase() === n.toLowerCase()))
     return `${folderLabel(folder)} already has an entry named ${n}.`;
   return undefined;
 }
 
+/** Whether a folder of the tree has nothing in it. */
+export function hasEmptyFolder(nodes: readonly TreeNode[]): boolean {
+  return nodes.some((n) => n.kind === 'folder' && (n.children.length === 0 || hasEmptyFolder(n.children)));
+}
+
 /** The footer line under the tree: counts, or how many match the filter. */
-export function footerText(all: readonly ScenarioFile[], matching: number, filtering: boolean): string {
+export function footerText(tree: readonly TreeNode[], matching: number, filtering: boolean): string {
+  const all = filesIn(tree);
   if (filtering)
     return matching === 0
       ? `No file matches. Esc clears the filter.`
@@ -141,10 +148,12 @@ export function footerText(all: readonly ScenarioFile[], matching: number, filte
   const used = all.filter((f) => (f.users?.length ?? 0) > 0).length;
   const changes = all.filter((f) => f.git).length;
   const committed = changes === 0 ? 'Everything is committed.' : `${count(changes, 'change')} not committed.`;
-  return `${count(all.length, 'file')}, ${String(used)} used by nodes. ${committed}`;
+  const empty = hasEmptyFolder(tree) ? ' Version control does not keep an empty folder.' : '';
+  return `${count(all.length, 'file')}, ${String(used)} in use. ${committed}${empty}`;
 }
 
-/** The sentence that says what a node does with a file: "plant-1 runs it as its plant script." */
-export function usageSentence(u: { node: string; verb: string; as: string }): string {
-  return `${u.node} ${u.verb} it as its ${u.as}.`;
+/** What a file is to a user of it, and what stops working once it is deleted. */
+export function usageSentence(u: FileUser): string {
+  if (u.verb === 'shows') return 'The canvas shows it as a picture, which stays blank after deleting.';
+  return `${u.node} ${u.verb} it as its ${u.as}. After deleting, ${u.node} will not deploy until you pick another ${u.as}.`;
 }

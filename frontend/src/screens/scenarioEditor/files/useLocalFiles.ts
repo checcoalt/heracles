@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { FilesPanelProps } from './FilesPanel';
-import { parentOf } from './tree';
+import { joinPath, parentOf, ROOT } from './tree';
 import type { ScenarioFile } from './types';
 
 /** What a deletion took, so Undo can put it back. */
@@ -62,7 +62,7 @@ export function useLocalFiles(
     },
     onUpload: (folder, list) => {
       const added = list.map((file): ScenarioFile => ({
-        path: folder ? `${folder}/${file.name}` : file.name,
+        path: joinPath(folder, file.name),
         size: file.size,
         binary: !file.type.startsWith('text/'),
         git: 'added',
@@ -95,7 +95,7 @@ export function useLocalFiles(
       setFolders((ds) => {
         const parent = parentOf(path);
         const rest = ds.filter((d) => !under(d, path));
-        return parent && !rest.includes(parent) ? [...rest, parent] : rest;
+        return parent !== ROOT && !rest.includes(parent) ? [...rest, parent] : rest;
       });
     },
     onUndoDelete: (path) => {

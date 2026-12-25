@@ -153,7 +153,7 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 		t.Fatalf("status after the replacement = %+v, %v", status, err)
 	}
 	// An ignored source remains editable but never appears in the VCS view.
-	ignored, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: status.Msg.GetRevision(), Path: "files/private.log", Content: "local output\n"}))
+	ignored, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: status.Msg.GetRevision(), Path: "files/private.log", Content: []byte("local output\n")}))
 	if err != nil {
 		t.Fatalf("write ignored file: %v", err)
 	}
@@ -178,7 +178,7 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 	if connect.CodeOf(err) != connect.CodeAborted || vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_BINDING_CHANGED {
 		t.Fatalf("CreateBranch with the old binding = %v, want ABORTED / BINDING_CHANGED", err)
 	}
-	written, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: created.Msg.GetRevision(), Path: "files/run.py", Content: "print('v2')\n"}))
+	written, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: created.Msg.GetRevision(), Path: "files/run.py", Content: []byte("print('v2')\n")}))
 	if err != nil {
 		t.Fatalf("PutScenarioFile: %v", err)
 	}
@@ -231,7 +231,7 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 	}
 	// An edit on the second branch, then a stale-revision refusal and a
 	// commit.
-	written, err = srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: second.Msg.GetRevision(), Path: "files/two.py", Content: "two\n"}))
+	written, err = srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: second.Msg.GetRevision(), Path: "files/two.py", Content: []byte("two\n")}))
 	if err != nil {
 		t.Fatalf("PutScenarioFile on the second branch: %v", err)
 	}
@@ -245,7 +245,7 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 	}
 	// The sources changed after the preparation: the commit is refused and
 	// the branch does not move.
-	moved, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: prep.Msg.GetRevision(), Path: "files/two.py", Content: "two, edited later\n"}))
+	moved, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: prep.Msg.GetRevision(), Path: "files/two.py", Content: []byte("two, edited later\n")}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 	// Switching with dirty sources is refused; after cleaning, the switch
 	// installs the first branch's tree and a new binding state.
 	status, _ = srv.VersionControl.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: id}))
-	dirtied, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: status.Msg.GetRevision(), Path: "files/two.py", Content: "dirty\n"}))
+	dirtied, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: status.Msg.GetRevision(), Path: "files/two.py", Content: []byte("dirty\n")}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 	if vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_DIRTY_SOURCES {
 		t.Fatalf("SwitchBranch with dirty sources = %v", err)
 	}
-	cleaned, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: dirtied.Msg.GetRevision(), Path: "files/two.py", Content: "two, edited later\n"}))
+	cleaned, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: dirtied.Msg.GetRevision(), Path: "files/two.py", Content: []byte("two, edited later\n")}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 		t.Fatalf("sources after the switch = %+v, %v", file, err)
 	}
 	_, err = srv.Management.GetScenarioFile(ctx, connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: id, Path: "files/two.py"}))
-	if connect.CodeOf(err) != connect.CodeNotFound && connect.CodeOf(err) != connect.CodeInternal {
+	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("two.py survived the switch: %v", err)
 	}
 	branches, err := srv.VersionControl.ListBranches(ctx, connect.NewRequest(&heraclesv1.ListBranchesRequest{ScenarioId: id}))
@@ -340,7 +340,7 @@ func removalFlow(t *testing.T, srv *harness.Server, id string, branches *heracle
 		t.Fatalf("Delete without a removal token = %v", err)
 	}
 	// A save after the inspection makes its token stale.
-	saved, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: report.GetRevision(), Path: "files/draft.py", Content: "draft\n"}))
+	saved, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: report.GetRevision(), Path: "files/draft.py", Content: []byte("draft\n")}))
 	if err != nil {
 		t.Fatalf("PutScenarioFile: %v", err)
 	}

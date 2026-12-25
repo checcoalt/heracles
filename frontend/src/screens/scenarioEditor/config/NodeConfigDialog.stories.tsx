@@ -15,7 +15,7 @@ const CTX = {
     node.interfaces.filter((i) => i.role === 'ap').map((radio) => ({ node: node.name, radio })),
   ),
   buses: [{ name: 'can-a', members: ['plc-1', 'ecu-1'] }],
-  files: ['plc/plc1.st', 'plc/plant.py'],
+  files: ['files/plc/plc1.st', 'files/plc/plant.py'],
   dnsNodes: [],
   protocols: SAMPLE_PROTOCOLS,
 };
@@ -121,7 +121,11 @@ export const Showcase: Story = {
   args: {
     node: SHOWCASE_NODE,
     tabs: ALL_TABS,
-    ctx: { ...CTX, files: ['plc/plc1.st', 'plc/plant.py', 'ctrl/pid.py'], dnsNodes: ['dns-1'] },
+    ctx: {
+      ...CTX,
+      files: ['files/plc/plc1.st', 'files/plc/plant.py', 'files/ctrl/pid.py'],
+      dnsNodes: ['dns-1'],
+    },
   },
   render: (args) => <AllTabs {...args} />,
 };

@@ -490,11 +490,11 @@ func (s *Server) receivePack(w http.ResponseWriter, r *http.Request, repo *git.R
 }
 
 // AddLinks commits on branch of owner/name a symbolic link "link" and a
-// submodule gitlink "lib" at the repository root, beside what the branch
-// holds -- content a scenario never carries but its repository may -- and
-// returns the new commit. The gitlink names a commit the repository does
+// submodule gitlink "lib" in dir, "" for the repository root, beside what the
+// branch holds -- content a scenario never carries but its repository may --
+// and returns the new commit. The gitlink names a commit the repository does
 // not hold, as a submodule's always does.
-func (s *Server) AddLinks(owner, name, branch string) string {
+func (s *Server) AddLinks(owner, name, branch, dir string) string {
 	s.t.Helper()
 	s.mu.Lock()
 	path := s.repos[owner+"/"+name]
@@ -516,11 +516,36 @@ func (s *Server) AddLinks(owner, name, branch string) string {
 	if err != nil {
 		s.t.Fatal(err)
 	}
+	treeHash := s.withLinks(repo, tree, dir)
+	sig := object.Signature{Name: "Remote", Email: "remote@example.org", When: time.Unix(1_650_000_100, 0)}
+	commit := s.encode(repo, &object.Commit{Author: sig, Committer: sig, Message: "links\n", TreeHash: treeHash, ParentHashes: []plumbing.Hash{parent.Hash}})
+	if err := repo.Storer.SetReference(plumbing.NewHashReference(refName, commit)); err != nil {
+		s.t.Fatal(err)
+	}
+	return commit.String()
+}
+
+// withLinks stores tree with AddLinks's two entries in dir, relative to it, and
+// returns its id.
+func (s *Server) withLinks(repo *git.Repository, tree *object.Tree, dir string) plumbing.Hash {
+	entries := append([]object.TreeEntry(nil), tree.Entries...)
+	if dir != "" {
+		first, rest, _ := strings.Cut(dir, "/")
+		sub, err := tree.Tree(first)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		for i := range entries {
+			if entries[i].Name == first {
+				entries[i].Hash = s.withLinks(repo, sub, rest)
+			}
+		}
+		return s.encode(repo, &object.Tree{Entries: entries})
+	}
 	target := s.store(repo, plumbing.BlobObject, func(w io.Writer) error {
 		_, err := w.Write([]byte("README.md"))
 		return err
 	})
-	entries := append([]object.TreeEntry(nil), tree.Entries...)
 	entries = append(entries,
 		object.TreeEntry{Name: "link", Mode: filemode.Symlink, Hash: target},
 		object.TreeEntry{Name: "lib", Mode: filemode.Submodule, Hash: plumbing.NewHash("0123456789abcdef0123456789abcdef01234567")},
@@ -533,13 +558,7 @@ func (s *Server) AddLinks(owner, name, branch string) string {
 		return e.Name
 	}
 	sort.Slice(entries, func(i, j int) bool { return key(entries[i]) < key(entries[j]) })
-	treeHash := s.encode(repo, &object.Tree{Entries: entries})
-	sig := object.Signature{Name: "Remote", Email: "remote@example.org", When: time.Unix(1_650_000_100, 0)}
-	commit := s.encode(repo, &object.Commit{Author: sig, Committer: sig, Message: "links\n", TreeHash: treeHash, ParentHashes: []plumbing.Hash{parent.Hash}})
-	if err := repo.Storer.SetReference(plumbing.NewHashReference(refName, commit)); err != nil {
-		s.t.Fatal(err)
-	}
-	return commit.String()
+	return s.encode(repo, &object.Tree{Entries: entries})
 }
 
 // store writes one object of type t whose content write produces.

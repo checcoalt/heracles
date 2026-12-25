@@ -90,7 +90,7 @@ func TestWatchScenario(t *testing.T) {
 		t.Fatalf("UpdateMetadata: %v", err)
 	}
 	expect(rev)
-	if rev, err = o.PutScenarioFile(ctx, "demo", rev, "files/run.py", "print(1)\n"); err != nil {
+	if rev, err = o.PutScenarioFile(ctx, "demo", rev, "files/run.py", []byte("print(1)\n")); err != nil {
 		t.Fatalf("PutScenarioFile: %v", err)
 	}
 	expect(rev)

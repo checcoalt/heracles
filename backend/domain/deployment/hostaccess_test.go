@@ -465,6 +465,14 @@ func TestFileProblems(t *testing.T) {
 		Name:      "web",
 		SeedFiles: []schema.SeedFile{{Src: "files/a.conf", Dst: "/a"}, {Src: "files/gone", Dst: "/b"}, {Src: "files", Dst: "/c"}},
 		Binds:     []string{"files/a.conf:/d", "files/lost:/e", "../out:/f", "/srv/x:/g"},
+	}, {
+		// Their code and images are other checks' to report
+		Name:       "code",
+		Script:     "files/lost.sh",
+		Plant:      &schema.Plant{Script: "files/lost.py"},
+		Controller: &schema.Controller{Script: "files/lost.py"},
+		OpenPLC:    &schema.OpenPLCSource{Program: "files/lost.zip"},
+		VM:         &schema.VMSource{Disk: "files/lost.qcow2", Initrd: "lost"},
 	}}
 	problems := FileProblems(src, nodes)
 	want := []string{

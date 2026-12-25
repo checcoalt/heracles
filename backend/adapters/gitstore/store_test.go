@@ -474,11 +474,6 @@ func TestHashTreeMatchesTheStoredTree(t *testing.T) {
 	if empty, err := HashTree(nil); err != nil || empty != EmptyTreeHash {
 		t.Fatalf("HashTree(nil) = %q, %v", empty, err)
 	}
-	// A symlink is hashed though a stored tree refuses it.
-	link := []FileSpec{{Path: "l", Mode: ModeSymlink, Hash: blob(t, s, "target")}}
-	if h, err := HashTree(link); err != nil || h == EmptyTreeHash {
-		t.Fatalf("HashTree(symlink) = %q, %v", h, err)
-	}
 	for name, bad := range map[string][]FileSpec{
 		"bad path":   {{Path: "a/../b", Mode: ModeRegular, Hash: specs[0].Hash}},
 		"bad hash":   {{Path: "a", Mode: ModeRegular, Hash: "zz"}},

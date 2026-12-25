@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"heracles/backend/domain/scenario"
+	"heracles/backend/domain/vcs"
 	"heracles/backend/logging"
 )
 
@@ -88,12 +89,12 @@ const execPerm = 0o755
 const dirPerm = 0o750
 
 // writeArchive streams a gzip'd tar of srcDir into w, entries named from
-// "src/", verifying each file and symlink against files and links; a file in
-// published is archived with those bytes instead of its own.
-func writeArchive(w io.Writer, srcDir string, files map[string]Stamp, links map[string]string, published map[string][]byte) error {
+// "src/", verifying each file against files; a file in published is archived
+// with those bytes instead of its own.
+func writeArchive(w io.Writer, srcDir string, files map[string]Stamp, published map[string][]byte) error {
 	gz := gzip.NewWriter(w)
 	tw := tar.NewWriter(gz)
-	if err := tarTree(tw, srcDir, files, links, published); err != nil {
+	if err := tarTree(tw, srcDir, files, published); err != nil {
 		return err
 	}
 	if err := tw.Close(); err != nil {
@@ -102,12 +103,11 @@ func writeArchive(w io.Writer, srcDir string, files map[string]Stamp, links map[
 	return gz.Close()
 }
 
-// tarTree writes every file, directory and symlink under srcDir into tw,
-// named relative to srcDir's parent ("src/scenario.yaml"). A regular file
-// must keep its fingerprint in files, and a symlink its target in links,
-// before and after it is archived (ErrSourceUnstable); a file in published
-// is archived with those bytes instead of its own.
-func tarTree(tw *tar.Writer, srcDir string, files map[string]Stamp, links map[string]string, published map[string][]byte) error {
+// tarTree writes every file and directory under srcDir into tw, named relative
+// to srcDir's parent ("src/scenario.yaml"). A file must keep its fingerprint in
+// files before and after it is archived (ErrSourceUnstable); a file in
+// published is archived with those bytes instead of its own.
+func tarTree(tw *tar.Writer, srcDir string, files map[string]Stamp, published map[string][]byte) error {
 	scenarioDir := filepath.Dir(srcDir)
 	return filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -128,28 +128,11 @@ func tarTree(tw *tar.Writer, srcDir string, files map[string]Stamp, links map[st
 		}
 		hdr.Name = filepath.ToSlash(rel)
 		key := strings.TrimPrefix(hdr.Name, srcRel+"/")
-		switch {
-		case d.IsDir():
+		if d.IsDir() {
 			hdr.Name += "/"
 			return tw.WriteHeader(hdr)
-		case info.Mode()&fs.ModeSymlink != 0:
-			// Archive a symlink only with the target the snapshot recorded.
-			target, err := os.Readlink(p)
-			if err != nil {
-				return err
-			}
-			if want, ok := links[key]; !ok || target != want {
-				return fmt.Errorf("export: %q: %w", hdr.Name, ErrSourceUnstable)
-			}
-			if err := symlinkInsideSrc(hdr.Name, target); err != nil {
-				return fmt.Errorf("export: %w: %w", ErrInvalidSource, err)
-			}
-			hdr.Linkname = target
-			return tw.WriteHeader(hdr)
-		case !info.Mode().IsRegular():
-			return fmt.Errorf("export: %q is not a regular file, directory or symlink", hdr.Name)
 		}
-		// A regular file must keep its fingerprint while it is copied.
+		// A file must keep its fingerprint while it is copied.
 		want, ok := files[key]
 		if !ok || stampOf(info) != want {
 			return fmt.Errorf("export: %q: %w", hdr.Name, ErrSourceUnstable)
@@ -183,10 +166,9 @@ func tarTree(tw *tar.Writer, srcDir string, files map[string]Stamp, links map[st
 }
 
 // extractArchive expands a gzip'd tar stream into destDir's src/, accepting
-// only files, directories and symlinks that resolve inside src/, requiring
-// the descriptor, and stopping past maxBytes of content or maxEntries
-// entries. Every entry is written through an os.Root at src/, so no entry
-// reaches outside it, even through a symlink extracted earlier.
+// only files and directories (vcs.NotSource), requiring the descriptor, and
+// stopping past maxBytes of content or maxEntries entries. Every entry is
+// written through an os.Root at src/, so none reaches outside it.
 func extractArchive(src io.Reader, destDir string, maxBytes int64, maxEntries int) error {
 	gz, err := gzip.NewReader(src)
 	if err != nil {
@@ -203,8 +185,7 @@ func extractArchive(src io.Reader, destDir string, maxBytes int64, maxEntries in
 	}
 	defer func() { _ = root.Close() }()
 
-	// Extract each entry, then check the descriptor arrived and every
-	// symlink resolves inside src/.
+	// Extract each entry, then check the descriptor arrived.
 	x := &extraction{root: root, maxBytes: maxBytes, remaining: maxBytes, maxEntries: maxEntries}
 	tr := tar.NewReader(gz)
 	for {
@@ -222,7 +203,7 @@ func extractArchive(src io.Reader, destDir string, maxBytes int64, maxEntries in
 	if !x.sawDescriptor {
 		return fmt.Errorf("import: archive has no %s", descriptorRel)
 	}
-	return x.checkSymlinks()
+	return nil
 }
 
 // extraction is one archive being extracted: the src/ root entries are
@@ -234,8 +215,6 @@ type extraction struct {
 	maxEntries    int
 	entries       int
 	sawDescriptor bool
-	// symlinks are the src/-relative paths of the extracted symlinks.
-	symlinks []string
 }
 
 // add extracts one archive entry by type, counting it against the entry
@@ -260,10 +239,8 @@ func (x *extraction) add(hdr *tar.Header, content io.Reader) error {
 		return nil
 	case tar.TypeReg:
 		return x.addFile(name, rel, content)
-	case tar.TypeSymlink:
-		return x.addSymlink(name, rel, hdr.Linkname)
 	default:
-		return fmt.Errorf("import: unsupported archive entry %q", hdr.Name)
+		return fmt.Errorf("import: %s", vcs.NotSource(hdr.Name))
 	}
 }
 
@@ -283,42 +260,6 @@ func (x *extraction) addFile(name, rel string, content io.Reader) error {
 	x.remaining -= written
 	if name == filepath.FromSlash(descriptorRel) {
 		x.sawDescriptor = true
-	}
-	return nil
-}
-
-// addSymlink creates rel as a symlink to linkname, which must name a path
-// inside src/.
-func (x *extraction) addSymlink(name, rel, linkname string) error {
-	if err := symlinkInsideSrc(name, linkname); err != nil {
-		return fmt.Errorf("import: %w", err)
-	}
-	if err := x.root.MkdirAll(filepath.Dir(rel), dirPerm); err != nil {
-		return fmt.Errorf("import: %w", err)
-	}
-	if err := x.root.Symlink(linkname, rel); err != nil {
-		return fmt.Errorf("import: %w", err)
-	}
-	x.symlinks = append(x.symlinks, rel)
-	return nil
-}
-
-// checkSymlinks refuses a symlink that, resolved through the other
-// symlinks, leads outside src/; a dangling symlink is accepted.
-func (x *extraction) checkSymlinks() error {
-	if err := symlinksResolveInside(x.root, x.symlinks); err != nil {
-		return fmt.Errorf("import: %w", err)
-	}
-	return nil
-}
-
-// symlinksResolveInside refuses the first of links, paths relative to root,
-// that resolves outside root; a dangling symlink is accepted.
-func symlinksResolveInside(root *os.Root, links []string) error {
-	for _, rel := range links {
-		if _, err := root.Stat(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("symlink %q does not resolve inside %s/: %w", filepath.ToSlash(filepath.Join(srcRel, rel)), srcRel, err)
-		}
 	}
 	return nil
 }
@@ -356,18 +297,6 @@ func safeArchivePath(name string) (string, error) {
 		return "", fmt.Errorf("import: archive entry %q is outside %s/", name, srcRel)
 	}
 	return clean, nil
-}
-
-// symlinkInsideSrc refuses a symlink entry name whose linkname is absolute
-// or resolves outside src/.
-func symlinkInsideSrc(name, linkname string) error {
-	if filepath.IsAbs(linkname) {
-		return fmt.Errorf("symlink %q points to an absolute path", name)
-	}
-	if _, err := safeArchivePath(filepath.Join(filepath.Dir(filepath.FromSlash(name)), filepath.FromSlash(linkname))); err != nil {
-		return fmt.Errorf("symlink %q points outside %s/", name, srcRel)
-	}
-	return nil
 }
 
 // extractFile writes one archive entry to rel under root, refusing it with

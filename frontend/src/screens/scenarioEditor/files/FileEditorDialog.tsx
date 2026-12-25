@@ -26,7 +26,7 @@ export interface FileEditorDialogProps {
   theirs?: string;
   /** The user took their version or kept this one; the screen clears `theirs`. */
   onConflictSettled?: () => void;
-  /** The unsaved work the text holds changed; undefined once clean or closed (UpdateEditingSession). */
+  /** The unsaved work the text holds changed; undefined once clean or closed. */
   onWorkChange?: (state: BufferState | undefined) => void;
 }
 

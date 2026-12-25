@@ -208,15 +208,13 @@ func scenarioVMImages(sc *schema.Scenario) []string {
 // and initrd. A name under files/ is the scenario's own file: it is returned
 // too, and matches no library image.
 func vmImagesOf(n schema.Node) []string {
-	if n.VM == nil {
-		return nil
-	}
 	var images []string
-	for _, name := range []string{n.VM.Disk, n.VM.USBImage, n.VM.Initrd} {
-		if name != "" && !slices.Contains(images, name) {
+	n.EachFile(func(use schema.FileUse, name string) string {
+		if use == schema.FileVMImage && !slices.Contains(images, name) {
 			images = append(images, name)
 		}
-	}
+		return name
+	})
 	return images
 }
 

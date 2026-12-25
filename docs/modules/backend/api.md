@@ -150,8 +150,7 @@ operation ended because the Docker daemon could not be reached, after the events
 Any other failed build, deploy or destroy still ends its stream cleanly, its error event being the
 report. `forwardLogs` sends a node's log line by line, splitting a
 line longer than the frame size. `sendChunks` sends a download (deploy log, observer file, observer run archive, export,
-scenario file) in frames of `management.export_chunk_bytes`, at least one, so an empty file still
-carries its revision; a read failure is mapped like any error, a send failure ends the stream as it
+scenario file) in frames of `management.export_chunk_bytes`, none for an empty file; a read failure is mapped like any error, a send failure ends the stream as it
 is.
 `DownloadObservedRun` identifies the run like `DownloadObservedFile` and streams the gzip-compressed
 tar `orchestration` builds; an unknown scenario or run is NotFound, and a failure while archiving

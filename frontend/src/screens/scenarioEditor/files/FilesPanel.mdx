@@ -20,8 +20,9 @@ state, and opens text files in the file editor.
   letter: M (modified, warning color), A (added, success color), D (deleted, danger color). The word
   is the letter's tooltip and part of its accessible name; a click on the letter calls
   `onShowChange(path)` to open that change in Version control.
-- **Footer:** "8 files, 4 used by nodes. 2 changes not committed."; with a filter, "2 of 8 files
-  match. Esc clears the filter."
+- **Footer:** "8 files, 4 in use. 2 changes not committed.", then "Version control does not
+  keep an empty folder." while there is one; with a filter, "2 of 8 files match. Esc clears the
+  filter."
 
 ## Behavior
 
@@ -34,19 +35,24 @@ state, and opens text files in the file editor.
   selected. Enter applies, Esc cancels. The name is checked on blur and on Enter, never while
   typing: not empty, no slash, not a name the folder already has (any case). The error shows under
   the field. A valid blur applies the name; an unchanged one cancels. New file and New folder use
-  the same field at the top of their folder.
+  the same field at the top of their folder. The backend refuses a name a commit could not hold
+  ("a:b", "aux"), and a toast gives its reason. The nodes that name a renamed or moved file follow
+  it: the backend updates them, and the canvas shows it. The canvas is saved first; while it cannot
+  be, nothing is renamed and a toast says why.
 - **Drag:** a file or folder dragged onto a folder (or onto a file, standing for its folder) moves
   there; moving a folder into itself or onto a name the folder has is refused with a toast. Files
   from the computer show the target folder outlined and the line "Drop to upload 2 files into
-  plc/" above the tree; the panel's empty room stands for `src/files/`.
+  src/files/plc/" above the tree; the panel's empty room stands for `src/files/`.
 - **Delete:** a file a node uses asks first, in a Dialog that names each user and what stops
   working ("plant-1 runs it as its plant script. After deleting, plant-1 will not deploy until you
-  pick another plant script.") and says "It stays in the scenario's Git history.". A file nobody
-  uses, or an empty folder, goes at once with a toast offering Undo. A folder that is not empty is
+  pick another plant script."; "The canvas shows it as a picture, which stays blank after
+  deleting."). A file nobody uses, or an empty folder, goes at once. "Deleted" and
+  its Undo show once the backend answered. Undo writes the file again as a new one, which is not
+  executable even if the deleted one was. A folder that is not empty is
   not deleted: a toast says so and how many entries to move or delete first.
 - **Uploads:** a file past `maxUploadBytes` is refused with a toast naming the file, its size and
-  the limit. An upload over existing names asks to replace them; the old versions stay in the Git
-  history.
+  the limit, the backend's own. An upload over existing names asks to replace them. "Uploaded" shows
+  once every file is stored.
 - **Empty:** "No files yet", what goes in `src/files/`, and Upload files (primary).
 - **Loading and errors:** a status for screen readers at once, the skeleton after one second; an
   error Banner with the cause and Retry.
@@ -63,7 +69,7 @@ calls `onDownload(path)` instead.
 - **Footer:** the caret position ("Ln 12, Col 41") and, while deployed, "Running: plant-1 reads it at
   its next deploy."; Close and Save (primary, also Ctrl+S).
 - **Unsaved edits:** Close, Esc or the header's Close ask, through the Dialog's guard, "Save your
-  changes to plc/plant.py before closing?" with Keep editing, Discard and Save and close. While the
+  changes to files/plc/plant.py before closing?" with Keep editing, Discard and Save and close. While the
   file changed elsewhere, the guard offers Discard only: Reload or Keep editing comes first.
 - **Changed elsewhere:** when `changedElsewhere` names the open file, a warning Banner offers Reload
   (the other version, dropping the edits) and Keep editing (keep them; Save then writes over the
@@ -78,12 +84,15 @@ calls `onDownload(path)` instead.
 
 ## Data
 
-The panel reads `ListScenarioFiles` (paths relative to `src/files/`, sizes), the nodes that use each
-file and their role, and the Git state of each file from version control. Its callbacks map to
-the management API: `onUpload` to `UploadScenarioFile`, `onCreateFile` to `PutScenarioFile` with
-empty text, `onCreateFolder` to `MakeScenarioDirectory`, `onRename` (renames and moves) to
+The panel reads `ListScenarioFiles` (paths as `scenario.yaml` writes them, `files/plc/plant.py`,
+sizes and the write limit), the nodes that use each file and their role, and the pictures shown, from the
+canvas (`fileUsers`), and the Git state of each file from version control. Its callbacks map to
+the management API: `onUpload` to `PutScenarioFile`, `onCreateFile` to it with
+empty content, `onCreateFolder` to `MakeScenarioDirectory`, `onRename` (renames and moves) to
 `RenameScenarioFile`, `onDelete` to `DeleteScenarioFile`, `readFile` and `onSave` to
 `GetScenarioFile` and `PutScenarioFile`, `onDownload` to `DownloadScenarioFile`. `useScenarioFiles`
 wires them for a scenario, every write at the scenario's shared source revision; the backend cannot
-restore a deleted file, so it keeps the bytes in the tab and Undo uploads them again.
+restore a deleted file, so it keeps the bytes in the tab and Undo writes them again.
+A rename is not recorded as this tab's own write, so the canvas reads the nodes it changed from the
+scenario's watch, like a change made by another client.
 `useLocalFiles` keeps the same operations in browser state for the stories and the tests.

@@ -505,7 +505,7 @@ const (
 	VersionControlReason_VERSION_CONTROL_REASON_SCENARIO_NOT_IN_TARGET VersionControlReason = 21
 	// The work branch moved since the commit was prepared (ABORTED).
 	VersionControlReason_VERSION_CONTROL_REASON_HEAD_CHANGED VersionControlReason = 22
-	// The subtree holds a symlink, submodule, LFS pointer, or a name the
+	// The subtree holds a link, a submodule or an LFS pointer, or a name the
 	// supported filesystems refuse (FAILED_PRECONDITION).
 	VersionControlReason_VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT VersionControlReason = 23
 	// The scenario has too many live preparations (RESOURCE_EXHAUSTED).

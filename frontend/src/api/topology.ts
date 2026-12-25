@@ -688,7 +688,9 @@ export async function openScenario(id: string): Promise<OpenScenario> {
     const latest = () =>
       call(async () => {
         const theirs = await readScenario(id);
-        return theirs.revision === (await revisions.settled(revision)) ? undefined : theirs;
+        const mine = await revisions.settled(revision);
+        // A copy this tab has saved over since it was read is old, not new.
+        return revisions.latest(theirs.revision) === mine ? undefined : theirs;
       });
     const rebase = (model: CanvasModel, { topology: theirs, revision: at }: TopologyAt) => {
       const merged = mergeTopology(base, modelToWire(model, base), theirs);

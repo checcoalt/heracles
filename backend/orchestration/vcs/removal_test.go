@@ -315,3 +315,40 @@ func TestForgetDropsEveryRecordOfTheScenario(t *testing.T) {
 		t.Errorf("relations = %v", s.relations)
 	}
 }
+
+// TestAScenarioWithALinkIsDeletedAndRestored checks a linked scenario whose src/
+// holds a symbolic link is reviewed, deleted and restored whole, while its
+// status and a commit are refused.
+func TestAScenarioWithALinkIsDeletedAndRestored(t *testing.T) {
+	ctx := context.Background()
+	r := newRemovalFixture(t)
+	link := r.src("alpha", "files/link")
+	if err := os.Symlink("run.py", link); err != nil {
+		t.Fatal(err)
+	}
+	rep := r.inspect("alpha")
+	_, statusErr := r.svc.Status(ctx, "alpha")
+	_, prepareErr := r.svc.PrepareCommit(ctx, "alpha", rep.Revision, "any", false)
+	for name, err := range map[string]error{"Status": statusErr, "PrepareCommit": prepareErr} {
+		if !errors.Is(err, storage.ErrInvalidSource) {
+			t.Errorf("%s = %v, want ErrInvalidSource", name, err)
+		}
+	}
+	if !rep.Linked || rep.Token == "" || rep.Revision == "" {
+		t.Fatalf("report = %+v", rep)
+	}
+	lib := r.library()
+	if err := lib.Delete(ctx, "alpha", rep.Revision, rep.Token); err != nil {
+		t.Fatalf("Delete = %v", err)
+	}
+	list := r.trash()
+	if len(list) != 1 {
+		t.Fatalf("trash = %+v", list)
+	}
+	if rev, err := lib.RestoreFromTrash(ctx, list[0].Name, "alpha"); err != nil || rev == "" {
+		t.Fatalf("RestoreFromTrash = %q, %v", rev, err)
+	}
+	if target, err := os.Readlink(link); err != nil || target != "run.py" {
+		t.Fatalf("the link after the restore = %q, %v", target, err)
+	}
+}

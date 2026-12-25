@@ -2611,3 +2611,17 @@ func TestPutConfigRefusesAnUndeclaredBuildArg(t *testing.T) {
 		t.Fatalf("PutConfig(unrelated edit beside a stale override) = %v, want it accepted", err)
 	}
 }
+
+// TestListNamesALinkInTheSources checks a scenario whose src/ holds a link is
+// listed with the reason and the revision a deletion needs.
+func TestListNamesALinkInTheSources(t *testing.T) {
+	root := t.TempDir()
+	writeScenario(t, root, "demo", "id: demo\nname: Demo\n")
+	if err := os.Symlink("scenario.yaml", filepath.Join(root, "demo", "src", "link")); err != nil {
+		t.Fatal(err)
+	}
+	list, err := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{}).List(t.Context())
+	if err != nil || len(list) != 1 || list[0].Revision == "" || !strings.Contains(list[0].LoadError, `"src/link" is a link`) {
+		t.Fatalf("List() = %+v, %v; want the link named and a revision", list, err)
+	}
+}

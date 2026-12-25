@@ -5,7 +5,7 @@ const PID_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160"><
 
 /** The images of src/files in the samples, by path, with what they show. */
 export const SAMPLE_PICTURES: Readonly<Record<string, string>> = {
-  'docs/p-and-id.svg': `data:image/svg+xml;utf8,${encodeURIComponent(PID_SVG)}`,
+  'files/docs/p-and-id.svg': `data:image/svg+xml;utf8,${encodeURIComponent(PID_SVG)}`,
 };
 
 /**

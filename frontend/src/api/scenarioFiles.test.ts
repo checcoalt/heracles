@@ -10,7 +10,7 @@ import {
   listingFromWire,
   scenarioFilesApi,
   writeError,
-  type FileClients,
+  type FileClient,
 } from './scenarioFiles';
 import { SourceRevisions } from './sourceRevisions';
 
@@ -19,20 +19,22 @@ describe('listingFromWire', () => {
     const listing = listingFromWire(
       create(ListScenarioFilesResponseSchema, {
         entries: [
-          { path: 'plc', isDir: true },
-          { path: 'plc/plant.py', sizeBytes: 2150n },
-          { path: 'captures/baseline.pcap', sizeBytes: 2_516_582n },
-          { path: 'firmware', isDir: true },
+          { path: 'files/plc', isDir: true },
+          { path: 'files/plc/plant.py', sizeBytes: 2150n },
+          { path: 'files/captures/baseline.pcap', sizeBytes: 2_516_582n },
+          { path: 'files/firmware', isDir: true },
         ],
         revision: 'r7',
+        maxFileBytes: 1024n,
       }),
     );
     expect(listing).toEqual({
       files: [
-        { path: 'plc/plant.py', size: 2150 },
-        { path: 'captures/baseline.pcap', size: 2_516_582, binary: true },
+        { path: 'files/plc/plant.py', size: 2150 },
+        { path: 'files/captures/baseline.pcap', size: 2_516_582, binary: true },
       ],
-      folders: ['plc', 'firmware'],
+      folders: ['files/plc', 'files/firmware'],
+      maxFileBytes: 1024,
       revision: 'r7',
     });
   });
@@ -41,6 +43,7 @@ describe('listingFromWire', () => {
     expect(listingFromWire(create(ListScenarioFilesResponseSchema, { revision: 'r1' }))).toEqual({
       files: [],
       folders: [],
+      maxFileBytes: 0,
       revision: 'r1',
     });
   });
@@ -73,8 +76,8 @@ describe('writeError', () => {
   });
 });
 
-/** Stand-in clients that record each request and answer with the next revision. */
-function clients(overrides: Partial<FileClients['management']> = {}) {
+/** A stand-in client that records each request and answers with the next revision. */
+function client(overrides: Partial<FileClient> = {}) {
   const calls: { method: string; req: unknown }[] = [];
   let rev = 1;
   const write = (method: string) => (req: unknown) => {
@@ -91,95 +94,69 @@ function clients(overrides: Partial<FileClients['management']> = {}) {
       return Promise.resolve({ content: 'x = 1\n', revision: 'r1' });
     }),
     putScenarioFile: vi.fn(write('put')),
-    uploadScenarioFile: vi.fn(write('upload')),
     deleteScenarioFile: vi.fn(write('delete')),
     makeScenarioDirectory: vi.fn(write('mkdir')),
     renameScenarioFile: vi.fn(write('rename')),
-    downloadScenarioFile: vi.fn((req: unknown) => {
-      calls.push({ method: 'download', req });
-      return (async function* chunks() {
+    downloadScenarioFile: vi.fn(() =>
+      (async function* chunks() {
         await Promise.resolve();
         yield { chunk: new Uint8Array([1, 2]) };
         yield { chunk: new Uint8Array([3]) };
-      })();
-    }),
+      })(),
+    ),
     ...overrides,
   };
-  const control = {
-    getConfig: vi.fn(() => Promise.resolve({ running: { values: { 'management.max_file_bytes': '1024' } } })),
-  };
-  return { calls, set: { management, control } as unknown as FileClients, control };
+  return { calls, management: management as unknown as FileClient };
 }
 
 describe('scenarioFilesApi', () => {
-  it('reads and writes text under src/files, and other calls relative to it', async () => {
-    const { calls, set } = clients();
-    const api = scenarioFilesApi('lab', new SourceRevisions(), set);
-    await expect(api.read('plc/plant.py')).resolves.toEqual({ content: 'x = 1\n', revision: 'r1' });
-    await expect(api.save('plc/plant.py', 'y', 'r1')).resolves.toBe('r2');
-    await api.rename('plc', 'control', 'r1');
-    await api.remove('control/plant.py', 'r1');
-    await api.makeFolder('empty', 'r1');
-    await api.upload('hmi/logo.png', new Blob([new Uint8Array([9])]), 'r1');
+  it('sends every path as it is, and text and bytes through one write', async () => {
+    const { calls, management } = client();
+    const api = scenarioFilesApi('lab', new SourceRevisions(), management);
+    await expect(api.read('files/plc/plant.py')).resolves.toEqual({ content: 'x = 1\n', revision: 'r1' });
+    await expect(api.save('files/plc/plant.py', 'y', 'r1')).resolves.toBe('r2');
+    await api.remove('files/plc/plant.py', 'r1');
+    await api.makeFolder('files/empty', 'r1');
+    await api.save('files/hmi/logo.png', new Blob([new Uint8Array([9])]), 'r1');
+    const at = (path: string, expectedRevision: string) => ({ scenarioId: 'lab', path, expectedRevision });
     expect(calls).toEqual([
       { method: 'get', req: { scenarioId: 'lab', path: 'files/plc/plant.py' } },
-      {
-        method: 'put',
-        req: { scenarioId: 'lab', path: 'files/plc/plant.py', content: 'y', expectedRevision: 'r1' },
-      },
+      { method: 'put', req: { ...at('files/plc/plant.py', 'r1'), content: new Uint8Array([121]) } },
       // Each later write carries the revision the one before produced, though its view read r1.
-      {
-        method: 'rename',
-        req: { scenarioId: 'lab', oldPath: 'plc', newPath: 'control', expectedRevision: 'r2' },
-      },
-      { method: 'delete', req: { scenarioId: 'lab', path: 'control/plant.py', expectedRevision: 'r3' } },
-      { method: 'mkdir', req: { scenarioId: 'lab', path: 'empty', expectedRevision: 'r4' } },
-      {
-        method: 'upload',
-        req: {
-          scenarioId: 'lab',
-          path: 'hmi/logo.png',
-          content: new Uint8Array([9]),
-          expectedRevision: 'r5',
-        },
-      },
+      { method: 'delete', req: at('files/plc/plant.py', 'r2') },
+      { method: 'mkdir', req: at('files/empty', 'r3') },
+      { method: 'put', req: { ...at('files/hmi/logo.png', 'r4'), content: new Uint8Array([9]) } },
     ]);
   });
 
+  it('leaves a rename for the canvas to meet as a change made elsewhere', async () => {
+    const { calls, management } = client();
+    const revisions = new SourceRevisions();
+    await scenarioFilesApi('lab', revisions, management).rename('files/plc', 'files/control', 'r1');
+    expect(calls).toEqual([
+      {
+        method: 'rename',
+        req: { scenarioId: 'lab', oldPath: 'files/plc', newPath: 'files/control', expectedRevision: 'r1' },
+      },
+    ]);
+    expect(revisions.latest('r1')).toBe('r1');
+  });
+
   it('downloads a file as one Blob of its chunks', async () => {
-    const { set } = clients();
-    const blob = await scenarioFilesApi('lab', new SourceRevisions(), set).download('cap.pcap');
+    const { management } = client();
+    const blob = await scenarioFilesApi('lab', new SourceRevisions(), management).download('files/cap.pcap');
     expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([1, 2, 3]);
   });
 
   it('rejects a stale write as StaleRevisionError and a failed read as an ApiError', async () => {
-    const { set } = clients({
+    const { management } = client({
       putScenarioFile: vi.fn(() => Promise.reject(new ConnectError('changed', Code.Aborted))),
       getScenarioFile: vi.fn(() => Promise.reject(new ConnectError('no such file', Code.NotFound))),
     });
-    const api = scenarioFilesApi('lab', new SourceRevisions(), set);
-    await expect(api.save('a.py', '', 'r1')).rejects.toBeInstanceOf(StaleRevisionError);
-    const read = api.read('a.py');
+    const api = scenarioFilesApi('lab', new SourceRevisions(), management);
+    await expect(api.save('files/a.py', '', 'r1')).rejects.toBeInstanceOf(StaleRevisionError);
+    const read = api.read('files/a.py');
     await expect(read).rejects.toBeInstanceOf(ApiError);
     await expect(read).rejects.toMatchObject({ failure: 'not-found', message: 'no such file' });
-  });
-
-  it('reads the upload limit once, and none when the configuration does not answer', async () => {
-    const { set, control } = clients();
-    const api = scenarioFilesApi('lab', new SourceRevisions(), set);
-    await expect(api.limit()).resolves.toBe(1024);
-    await expect(api.limit()).resolves.toBe(1024);
-    expect(control.getConfig).toHaveBeenCalledOnce();
-    control.getConfig.mockImplementation(() => Promise.reject(new Error('down')));
-    await expect(scenarioFilesApi('lab', new SourceRevisions(), set).limit()).resolves.toBeUndefined();
-  });
-
-  it('lists the files with the revision', async () => {
-    const { set } = clients();
-    await expect(scenarioFilesApi('lab', new SourceRevisions(), set).list()).resolves.toEqual({
-      files: [],
-      folders: [],
-      revision: 'r1',
-    });
   });
 });

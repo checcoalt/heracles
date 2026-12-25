@@ -155,8 +155,8 @@ class Scenario:
         """Write a file into the scenario's ``src/files/``, e.g. a policy a node seeds.
 
         Args:
-            path: Relative to ``src/files/``; a ``seed_files`` entry names the
-                same file as ``src: files/<path>``.
+            path: Under ``files/``, as a node's ``seed_files`` entry names it,
+                e.g. ``files/attacker/policy.json``.
             content: The file's bytes, at most ``management.max_file_bytes``.
 
         Returns:
@@ -166,12 +166,12 @@ class Scenario:
             ScenarioNotFoundError: When the backend lists no such scenario.
             SourceConflictError: When the sources changed between reading the
                 revision and writing the file.
-            InvalidArgumentError: When the path or the size is refused.
+            InvalidArgumentError: When the path, a name in it or the size is refused.
         """
-        request = management_pb2.UploadScenarioFileRequest(
+        request = management_pb2.PutScenarioFileRequest(
             scenario_id=self.id, path=path, content=content, expected_revision=self.revision()
         )
-        return str(self._conn.call(self._conn.management.UploadScenarioFile, request).revision)
+        return str(self._conn.call(self._conn.management.PutScenarioFile, request).revision)
 
     def runs(self) -> list[Run]:
         """List the scenario's recorded runs, newest first."""

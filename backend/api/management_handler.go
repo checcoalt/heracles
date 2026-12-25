@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -50,7 +49,7 @@ func (h *ManagementHandler) Export(ctx context.Context, req *connect.Request[her
 	if err != nil {
 		return mapManagementError(err)
 	}
-	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte, _ bool) error {
+	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.ExportResponse{Chunk: chunk})
 	}), mapManagementError)
 }
@@ -337,7 +336,7 @@ func (h *ManagementHandler) ListProtocolTypes(_ context.Context, _ *connect.Requ
 	return connect.NewResponse(&heraclesv1.ListProtocolTypesResponse{Types: mapSlice(h.mgmt.ProtocolTypes(), toProtoProtocolType)}), nil
 }
 
-// GetScenarioFile reads one authored script file's content.
+// GetScenarioFile reads one text file of a scenario's src/files/.
 func (h *ManagementHandler) GetScenarioFile(ctx context.Context, req *connect.Request[heraclesv1.GetScenarioFileRequest]) (*connect.Response[heraclesv1.GetScenarioFileResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -350,7 +349,7 @@ func (h *ManagementHandler) GetScenarioFile(ctx context.Context, req *connect.Re
 	return connect.NewResponse(&heraclesv1.GetScenarioFileResponse{Content: content, Revision: rev}), nil
 }
 
-// PutScenarioFile writes one authored script file's content.
+// PutScenarioFile writes one file of a scenario's src/files/.
 func (h *ManagementHandler) PutScenarioFile(ctx context.Context, req *connect.Request[heraclesv1.PutScenarioFileRequest]) (*connect.Response[heraclesv1.PutScenarioFileResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -364,25 +363,19 @@ func (h *ManagementHandler) PutScenarioFile(ctx context.Context, req *connect.Re
 	return connect.NewResponse(&heraclesv1.PutScenarioFileResponse{Revision: rev}), nil
 }
 
-// DownloadScenarioFile streams one file's raw bytes back from a scenario's
-// src/files/ in fixed-size chunks, the binary counterpart to GetScenarioFile
-// -- same chunking loop as Export. The first message carries the source
-// revision the file was opened at; an empty file is still one message.
+// DownloadScenarioFile streams the bytes of one file of a scenario's src/files/
+// in fixed-size chunks, none for an empty file.
 func (h *ManagementHandler) DownloadScenarioFile(ctx context.Context, req *connect.Request[heraclesv1.DownloadScenarioFileRequest], stream *connect.ServerStream[heraclesv1.DownloadScenarioFileResponse]) error {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return err
 	}
-	rc, rev, err := h.mgmt.DownloadScenarioFile(ctx, id, req.Msg.GetPath())
+	rc, err := h.mgmt.DownloadScenarioFile(ctx, id, req.Msg.GetPath())
 	if err != nil {
 		return mapManagementError(err)
 	}
-	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte, first bool) error {
-		msg := &heraclesv1.DownloadScenarioFileResponse{Chunk: chunk}
-		if first {
-			msg.Revision = rev
-		}
-		return stream.Send(msg)
+	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte) error {
+		return stream.Send(&heraclesv1.DownloadScenarioFileResponse{Chunk: chunk})
 	}), mapManagementError)
 }
 
@@ -406,15 +399,17 @@ func (h *ManagementHandler) ListScenarioFiles(ctx context.Context, req *connect.
 	if err != nil {
 		return nil, err
 	}
-	entries, rev, err := h.mgmt.ListScenarioFiles(ctx, id)
+	listing, rev, err := h.mgmt.ListScenarioFiles(ctx, id)
 	if err != nil {
 		return nil, mapManagementError(err)
 	}
-	out := &heraclesv1.ListScenarioFilesResponse{Entries: make([]*heraclesv1.ScenarioFileEntry, len(entries)), Revision: rev}
-	for i, e := range entries {
-		out.Entries[i] = &heraclesv1.ScenarioFileEntry{Path: e.Path, IsDir: e.IsDir, SizeBytes: e.SizeBytes}
-	}
-	return connect.NewResponse(out), nil
+	return connect.NewResponse(&heraclesv1.ListScenarioFilesResponse{
+		Entries: mapSlice(listing.Entries, func(e management.FileEntry) *heraclesv1.ScenarioFileEntry {
+			return &heraclesv1.ScenarioFileEntry{Path: e.Path, IsDir: e.Stamp.Mode.IsDir(), SizeBytes: e.Stamp.Size}
+		}),
+		Revision:     rev,
+		MaxFileBytes: listing.MaxFileBytes,
+	}), nil
 }
 
 // signalDirectionToProto maps a node signal's direction to the wire.
@@ -452,22 +447,6 @@ func toProtoNodeSignals(n management.NodeSignals) *heraclesv1.NodeSignals {
 	})}
 }
 
-// UploadScenarioFile stores one file under a scenario's src/files/. A unary
-// call, not streamed -- see the proto's own note on why a browser client
-// cannot send a streaming request body for this RPC.
-func (h *ManagementHandler) UploadScenarioFile(ctx context.Context, req *connect.Request[heraclesv1.UploadScenarioFileRequest]) (*connect.Response[heraclesv1.UploadScenarioFileResponse], error) {
-	id, err := scenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return nil, err
-	}
-	rev, err := h.mgmt.UploadScenarioFile(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetPath(), bytes.NewReader(req.Msg.GetContent()))
-	if err != nil {
-		return nil, mapManagementError(err)
-	}
-	logging.FromContext(ctx, h.logger).Info("scenario file uploaded", "scenario_id", id, "path", req.Msg.GetPath(), "revision", rev)
-	return connect.NewResponse(&heraclesv1.UploadScenarioFileResponse{Revision: rev}), nil
-}
-
 // DeleteScenarioFile removes one file, or one empty directory, from a
 // scenario's src/files/.
 func (h *ManagementHandler) DeleteScenarioFile(ctx context.Context, req *connect.Request[heraclesv1.DeleteScenarioFileRequest]) (*connect.Response[heraclesv1.DeleteScenarioFileResponse], error) {
@@ -479,12 +458,12 @@ func (h *ManagementHandler) DeleteScenarioFile(ctx context.Context, req *connect
 	if err != nil {
 		return nil, mapManagementError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("scenario file deleted", "scenario_id", id, "path", req.Msg.GetPath())
+	logging.FromContext(ctx, h.logger).Info("scenario file deleted", "scenario_id", id, "path", req.Msg.GetPath(), "revision", rev)
 	return connect.NewResponse(&heraclesv1.DeleteScenarioFileResponse{Revision: rev}), nil
 }
 
-// MakeScenarioDirectory creates one empty directory under a scenario's
-// src/files/.
+// MakeScenarioDirectory creates one empty directory, and its missing parents,
+// under a scenario's src/files/; a path that exists is refused.
 func (h *ManagementHandler) MakeScenarioDirectory(ctx context.Context, req *connect.Request[heraclesv1.MakeScenarioDirectoryRequest]) (*connect.Response[heraclesv1.MakeScenarioDirectoryResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -498,8 +477,8 @@ func (h *ManagementHandler) MakeScenarioDirectory(ctx context.Context, req *conn
 	return connect.NewResponse(&heraclesv1.MakeScenarioDirectoryResponse{Revision: rev}), nil
 }
 
-// RenameScenarioFile moves one file or directory under a scenario's
-// src/files/ from its old path to a new one.
+// RenameScenarioFile moves one file or directory under a scenario's src/files/,
+// and the nodes that name it follow.
 func (h *ManagementHandler) RenameScenarioFile(ctx context.Context, req *connect.Request[heraclesv1.RenameScenarioFileRequest]) (*connect.Response[heraclesv1.RenameScenarioFileResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -637,7 +616,7 @@ var managementErrors = refusals[struct{}]{
 	{err: management.ErrTooManyUploads, code: connect.CodeResourceExhausted},
 	{err: management.ErrScenarioRunning, code: connect.CodeFailedPrecondition},
 	{err: management.ErrScenarioFileNotEmpty, code: connect.CodeFailedPrecondition},
-	{err: management.ErrScenarioFileNotText, code: connect.CodeFailedPrecondition},
+	{err: management.ErrScenarioFileNotEditable, code: connect.CodeFailedPrecondition},
 	{err: management.ErrUploadOffset, code: connect.CodeFailedPrecondition},
 	{err: management.ErrNodeTypeNotFound, code: connect.CodeNotFound},
 	{err: management.ErrVMImageNotFound, code: connect.CodeNotFound},

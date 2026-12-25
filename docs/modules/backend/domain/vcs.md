@@ -103,7 +103,7 @@ flowchart TD
     more -- no --> ok["nil"]
 ```
 
-`orchestration/vcs` runs this check on every subtree it imports, links, switches to or commits, so one rule set covers every direction a scenario's `src/` travels. A component is portable when ext4, APFS and NTFS all accept it: at most 255 bytes, valid UTF-8, no control character or `\:*?"<>|`, no trailing dot or space, no Windows device name. Folding is NFC then lower case, so two names a case- or normalization-insensitive filesystem would merge, or a file and a directory that would, are refused. Only the size and count bounds also wrap `ErrLimitExceeded`.
+`orchestration/vcs` runs this check on every subtree it imports, links, switches to or commits, so one rule set covers every direction a scenario's `src/` travels. An entry that is no file is refused with `NotSource`, the message `domain/scenario/storage` gives for one on disk, and a path with `PathProblem`, which storage also asks before it makes a file, so a name a commit would refuse is refused when it is chosen. A component is portable when ext4, APFS and NTFS all accept it: at most 255 bytes, valid UTF-8, no control character or `\:*?"<>|`, no trailing dot or space, no Windows device name. Folding is NFC then lower case, so two names a case- or normalization-insensitive filesystem would merge, or a file and a directory that would, are refused. Only the size and count bounds also wrap `ErrLimitExceeded`.
 
 ### Scenario discovery in a repository
 

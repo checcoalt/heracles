@@ -11,7 +11,7 @@ const meta = {
   title: 'Screens/Scenario editor/File change',
   component: FileChangeDialog,
   args: {
-    path: 'plc/plant.py',
+    path: 'files/plc/plant.py',
     load: (): Promise<VcsChange | undefined> => Promise.resolve(MODIFIED),
     onClose: noop,
   },
@@ -26,7 +26,7 @@ export const Modified: Story = {};
 /** A binary file changed: no text to compare, and why. */
 export const Binary: Story = {
   args: {
-    path: 'images/plant.png',
+    path: 'files/images/plant.png',
     load: () => Promise.resolve({ path: 'files/images/plant.png', kind: 'modified', summary: '12 KiB' }),
   },
 };

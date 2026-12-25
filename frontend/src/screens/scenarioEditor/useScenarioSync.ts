@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { oneAtATime } from '../../api/oneAtATime';
 import type { OpenScenario } from '../../api/topology';
 import type { CanvasApi, CanvasModel } from './canvas/useCanvas';
 import { useAutosave, type Autosave } from './useAutosave';
@@ -21,14 +22,22 @@ export function useScenarioSync(
   const files = useRef(filesChanged);
   const waiting = useRef(false);
 
-  /** Brings the newest saved copy into the canvas; it is saved again only if this tab added to it. */
-  const pull = useCallback(async () => {
-    const theirs = await opened.latest();
-    if (!theirs) return;
-    const merged = opened.rebase(canvas.current.model, theirs);
-    canvas.current.adopt(merged.model, merged.changed);
-    if (!merged.pending) saver.current?.accept(merged.model);
-  }, [opened]);
+  /**
+   * Brings the newest saved copy into the canvas; it is saved again only if this tab added to it.
+   * One read at a time, so an older answer never lands last.
+   */
+  const pull = useMemo(
+    () =>
+      // eslint-disable-next-line react-hooks/refs -- the refs are read when a copy lands, not here
+      oneAtATime(async () => {
+        const theirs = await opened.latest();
+        if (!theirs) return;
+        const merged = opened.rebase(canvas.current.model, theirs);
+        canvas.current.adopt(merged.model, merged.changed);
+        if (!merged.pending) saver.current?.accept(merged.model);
+      }),
+    [opened],
+  );
 
   // The save after a merge makes the revision this tab's own: the watch may not report the merged one.
   const merge = useCallback(async () => {

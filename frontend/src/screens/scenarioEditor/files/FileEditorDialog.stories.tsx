@@ -5,8 +5,8 @@ import { FileEditorDialog } from './FileEditorDialog';
 import { SAMPLE_CONTENTS, SAMPLE_FILES } from './sampleFiles';
 import type { ScenarioFile } from './types';
 
-const PLANT: ScenarioFile = SAMPLE_FILES.find((f) => f.path === 'plc/plant.py') ?? {
-  path: 'plc/plant.py',
+const PLANT: ScenarioFile = SAMPLE_FILES.find((f) => f.path === 'files/plc/plant.py') ?? {
+  path: 'files/plc/plant.py',
   size: 0,
 };
 const TEXT = SAMPLE_CONTENTS[PLANT.path] ?? '';

@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -70,14 +69,11 @@ func sourceFixture(t *testing.T) (*Repository, string) {
 	return NewRepository(root, t.TempDir(), t.TempDir(), nil), srcDir
 }
 
-// TestScanSourceListsEveryEntry checks the scan reports files, directories,
-// and symlinks with their src/-relative paths, sorted, and leaves the local
-// metadata area out.
+// TestScanSourceListsEveryEntry checks the scan reports files and directories
+// with their src/-relative paths, sorted, and leaves the local metadata area
+// out.
 func TestScanSourceListsEveryEntry(t *testing.T) {
-	r, srcDir := sourceFixture(t)
-	if err := os.Symlink("run.py", filepath.Join(srcDir, "files", "alias.py")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
+	r, _ := sourceFixture(t)
 	if _, err := r.EnsureInstance(t.Context(), "demo"); err != nil {
 		t.Fatalf("EnsureInstance: %v", err)
 	}
@@ -91,22 +87,17 @@ func TestScanSourceListsEveryEntry(t *testing.T) {
 		got = append(got, e.Path)
 		types[e.Path] = e.Stamp.Mode.Type()
 	}
-	want := []string{"files", "files/alias.py", "files/run.py", "models", "models/tank.txt", "scenario.yaml"}
+	want := []string{"files", "files/run.py", "models", "models/tank.txt", "scenario.yaml"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("entries = %v, want %v", got, want)
 	}
-	if types["files"] != fs.ModeDir || types["files/alias.py"] != fs.ModeSymlink || types["files/run.py"] != 0 {
+	if types["files"] != fs.ModeDir || types["files/run.py"] != 0 {
 		t.Fatalf("types = %v", types)
-	}
-	for _, e := range entries {
-		if e.Path == "files/alias.py" && e.Target != "run.py" {
-			t.Fatalf("symlink target = %q, want run.py", e.Target)
-		}
 	}
 }
 
 // TestSourceStateModTime checks the state dates the sources by their newest
-// regular file, ignoring directories and links, and is the zero
+// regular file, ignoring directories, and is the zero
 // time for a tree with no file.
 func TestSourceStateModTime(t *testing.T) {
 	r, srcDir := sourceFixture(t)
@@ -160,7 +151,7 @@ func TestRevisionTracksEverySourceChange(t *testing.T) {
 		change func()
 	}{
 		{"rewrite through Heracles", func() {
-			if err := r.WriteFile(t.Context(), "demo", "files/run.py", "print('v2')\n", testMaxBytes); err != nil {
+			if err := r.WriteFile(t.Context(), "demo", "files/run.py", []byte("print('v2')\n"), testMaxBytes); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -171,7 +162,7 @@ func TestRevisionTracksEverySourceChange(t *testing.T) {
 			}
 		}},
 		{"rename a file", func() {
-			if err := r.RenameFile(t.Context(), "demo", "run.py", "moved.py"); err != nil {
+			if err := r.RenameFile(t.Context(), "demo", "files/run.py", "files/moved.py"); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -303,11 +294,11 @@ func TestRecreatedScenarioGetsNewInstance(t *testing.T) {
 // area, so no temporary file is ever created inside src/.
 func TestWritesStageOutsideSrc(t *testing.T) {
 	r, srcDir := sourceFixture(t)
-	if err := r.WriteFile(t.Context(), "demo", "files/run.py", "print('v2')\n", testMaxBytes); err != nil {
+	if err := r.WriteFile(t.Context(), "demo", "files/run.py", []byte("print('v2')\n"), testMaxBytes); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	if err := r.UploadFile(t.Context(), "demo", "blob.bin", strings.NewReader("data"), testMaxBytes); err != nil {
-		t.Fatalf("UploadFile: %v", err)
+	if err := r.WriteFile(t.Context(), "demo", "files/blob.bin", []byte("data"), testMaxBytes); err != nil {
+		t.Fatalf("WriteFile: %v", err)
 	}
 	for _, e := range mustScan(t, r) {
 		if strings.Contains(e.Path, ".tmp-") {
@@ -408,10 +399,10 @@ func TestSnapshotIsolatedFromLaterWrites(t *testing.T) {
 	}
 	defer func() { _ = snap.Remove(t.Context()) }()
 
-	if err := r.WriteFile(t.Context(), "demo", "files/run.py", "print('v2')\n", testMaxBytes); err != nil {
+	if err := r.WriteFile(t.Context(), "demo", "files/run.py", []byte("print('v2')\n"), testMaxBytes); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.RenameFile(t.Context(), "demo", "run.py", "moved.py"); err != nil {
+	if err := r.RenameFile(t.Context(), "demo", "files/run.py", "files/moved.py"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.SaveMetadata(t.Context(), "demo", "changed", ""); err != nil {
@@ -444,13 +435,9 @@ func TestSnapshotIsolatedFromLaterWrites(t *testing.T) {
 }
 
 // TestSnapshotWorkingFilesListsWhatADeployRuns checks the snapshot listing
-// holds files and symlinks, refuses an in-place rewrite, and
-// stops on cancellation.
+// holds its files, refuses an in-place rewrite, and stops on cancellation.
 func TestSnapshotWorkingFilesListsWhatADeployRuns(t *testing.T) {
 	r, srcDir := sourceFixture(t)
-	if err := os.Symlink("run.py", filepath.Join(srcDir, "files", "alias.py")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
 	snap, err := r.CreateSnapshot(t.Context(), "demo", mustObserve(t, r, "demo"))
 	if err != nil {
 		t.Fatalf("CreateSnapshot: %v", err)
@@ -464,14 +451,13 @@ func TestSnapshotWorkingFilesListsWhatADeployRuns(t *testing.T) {
 	for _, f := range files {
 		got = append(got, f.Path+":"+f.Mode.String())
 	}
-	want := "files/alias.py:symlink,files/run.py:file,models/tank.txt:file,scenario.yaml:file"
+	want := "files/run.py:file,models/tank.txt:file,scenario.yaml:file"
 	if strings.Join(got, ",") != want {
 		t.Fatalf("listing = %v, want %s", got, want)
 	}
-	link, _ := vcs.HashBlob(strings.NewReader("run.py"), 6)
 	script, _ := vcs.HashBlob(strings.NewReader("print('v1')\n"), 12)
 	model, _ := vcs.HashBlob(strings.NewReader("tank"), 4)
-	if files[0].Hash != link || files[1].Hash != script || files[1].Size != 12 || files[2].Hash != model {
+	if files[0].Hash != script || files[0].Size != 12 || files[1].Hash != model {
 		t.Fatalf("listing = %+v", files)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -499,7 +485,7 @@ func TestSnapshotChangedReportsInPlaceRewrites(t *testing.T) {
 	if changed, err := snap.Changed(t.Context()); err != nil || len(changed) != 0 {
 		t.Fatalf("Changed of a fresh snapshot = %v, %v", changed, err)
 	}
-	if err := r.WriteFile(t.Context(), "demo", "files/run.py", "print('v2')\n", testMaxBytes); err != nil {
+	if err := r.WriteFile(t.Context(), "demo", "files/run.py", []byte("print('v2')\n"), testMaxBytes); err != nil {
 		t.Fatal(err)
 	}
 	if changed, err := snap.Changed(t.Context()); err != nil || len(changed) != 0 {
@@ -573,19 +559,9 @@ func TestSnapshotRejectsStateMismatch(t *testing.T) {
 	}
 }
 
-// TestSnapshotRejectsUnsupportedEntries checks a FIFO in src/ and a missing
-// scenario both refuse the snapshot.
-func TestSnapshotRejectsUnsupportedEntries(t *testing.T) {
-	r, srcDir := sourceFixture(t)
-	if err := syscall.Mkfifo(filepath.Join(srcDir, "files", "pipe"), 0o600); err != nil {
-		t.Skipf("mkfifo unavailable: %v", err)
-	}
-	if _, err := r.CreateSnapshot(t.Context(), "demo", mustObserve(t, r, "demo")); err == nil {
-		t.Fatal("expected an error snapshotting a FIFO")
-	}
-	if err := os.Remove(filepath.Join(srcDir, "files", "pipe")); err != nil {
-		t.Fatal(err)
-	}
+// TestSnapshotRefusesAMissingScenario checks there is nothing to snapshot.
+func TestSnapshotRefusesAMissingScenario(t *testing.T) {
+	r, _ := sourceFixture(t)
 	if _, err := r.CreateSnapshot(t.Context(), "ghost", SourceState{}); err == nil {
 		t.Fatal("expected an error snapshotting a missing scenario")
 	}
@@ -679,7 +655,7 @@ func TestExportDetectsInPlaceChange(t *testing.T) {
 // instance identity, staging, or snapshot of the local metadata area.
 func TestExportExcludesLocalMetadata(t *testing.T) {
 	r, _ := sourceFixture(t)
-	if err := r.WriteFile(t.Context(), "demo", "files/run.py", "print('v2')\n", testMaxBytes); err != nil {
+	if err := r.WriteFile(t.Context(), "demo", "files/run.py", []byte("print('v2')\n"), testMaxBytes); err != nil {
 		t.Fatal(err)
 	}
 	rc, err := exportForTest(r, "demo")
@@ -698,7 +674,7 @@ func TestExportExcludesLocalMetadata(t *testing.T) {
 // while it is read, and a clean EOF otherwise.
 func TestDownloadFileDetectsInPlaceChange(t *testing.T) {
 	r, srcDir := sourceFixture(t)
-	rc, err := r.DownloadFile(t.Context(), "demo", "run.py")
+	rc, err := r.DownloadFile(t.Context(), "demo", "files/run.py")
 	if err != nil {
 		t.Fatalf("DownloadFile: %v", err)
 	}
@@ -707,7 +683,7 @@ func TestDownloadFileDetectsInPlaceChange(t *testing.T) {
 	}
 	_ = rc.Close()
 
-	rc, err = r.DownloadFile(t.Context(), "demo", "run.py")
+	rc, err = r.DownloadFile(t.Context(), "demo", "files/run.py")
 	if err != nil {
 		t.Fatalf("DownloadFile: %v", err)
 	}
@@ -790,16 +766,12 @@ func TestFailedPublicationLeavesNoStaging(t *testing.T) {
 	}
 }
 
-// TestFailedWritesLeaveNoDirectories checks an oversized upload or script
-// write to a path under new directories leaves src/ exactly as it was: the
-// size is checked on the staged payload before any parent is created.
-func TestFailedWritesLeaveNoDirectories(t *testing.T) {
+// TestFailedWriteLeavesNoDirectories checks an oversized write to a path under
+// new directories leaves src/ exactly as it was.
+func TestFailedWriteLeavesNoDirectories(t *testing.T) {
 	r, _ := sourceFixture(t)
 	before := mustScan(t, r)
-	if err := r.UploadFile(t.Context(), "demo", "new/deep/big.bin", strings.NewReader("too large"), 3); err == nil {
-		t.Fatal("expected the oversized upload to fail")
-	}
-	if err := r.WriteFile(t.Context(), "demo", "files/other/deep/x.py", "too large", 3); err == nil {
+	if err := r.WriteFile(t.Context(), "demo", "files/new/deep/big.bin", []byte("too large"), 3); err == nil {
 		t.Fatal("expected the oversized write to fail")
 	}
 	after := mustScan(t, r)
@@ -853,7 +825,7 @@ func TestOperationsTraceThroughTheContextLogger(t *testing.T) {
 	if _, err := r.ScanSource(ctx, "demo"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ReadFile(ctx, "demo", "files/run.py"); err != nil {
+	if _, err := r.ReadFile(ctx, "demo", "files/run.py", 1<<20); err != nil {
 		t.Fatal(err)
 	}
 	snap, err := r.CreateSnapshot(ctx, "demo", mustObserve(t, r, "demo"))

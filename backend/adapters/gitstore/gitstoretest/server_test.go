@@ -320,7 +320,7 @@ func TestServerDeleteBranchRemovesItFromTheAdvertisement(t *testing.T) {
 // existing files.
 func TestServerAddLinksCommitsASymlinkAndAGitlink(t *testing.T) {
 	srv, head := seeded(t)
-	linked := srv.AddLinks("owner", "repo", "main")
+	linked := srv.AddLinks("owner", "repo", "main", "")
 	if got := srv.Branch("owner", "repo", "main"); got != linked {
 		t.Fatalf("main = %s, want %s", got, linked)
 	}

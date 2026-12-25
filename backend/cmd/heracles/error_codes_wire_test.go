@@ -34,6 +34,9 @@ func TestErrorCodesOverTheRealStorage(t *testing.T) {
 			}
 		}
 	}
+	if err := os.Mkdir(filepath.Join(cfg.Paths.ScenariosDir, "demo", "src", "files", "dir"), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(testServerHandler(t, cfg, disabledGitHub(t), nil))
 	t.Cleanup(srv.Close)
 	mgmt := heraclesv1connect.NewManagementServiceClient(srv.Client(), srv.URL)
@@ -88,6 +91,31 @@ func TestErrorCodesOverTheRealStorage(t *testing.T) {
 		{"save of an invalid topology", func() error { return putTopology("demo", unnamed) }, connect.CodeInvalidArgument},
 		{"creation of an invalid type", func() error {
 			_, err := mgmt.CreateNodeType(ctx, connect.NewRequest(&heraclesv1.CreateNodeTypeRequest{Id: "box", Node: unnamed}))
+			return err
+		}, connect.CodeInvalidArgument},
+		{"read of a missing file", func() error {
+			_, err := mgmt.GetScenarioFile(ctx, connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: "demo", Path: "files/gone"}))
+			return err
+		}, connect.CodeNotFound},
+		{"download of a missing file", func() error {
+			stream, err := mgmt.DownloadScenarioFile(ctx, connect.NewRequest(&heraclesv1.DownloadScenarioFileRequest{ScenarioId: "demo", Path: "files/gone"}))
+			if err != nil {
+				return err
+			}
+			defer func() { _ = stream.Close() }()
+			stream.Receive()
+			return stream.Err()
+		}, connect.CodeNotFound},
+		{"deletion of a missing file", func() error {
+			_, err := mgmt.DeleteScenarioFile(ctx, connect.NewRequest(&heraclesv1.DeleteScenarioFileRequest{ScenarioId: "demo", ExpectedRevision: revision("demo"), Path: "files/gone"}))
+			return err
+		}, connect.CodeNotFound},
+		{"rename of a missing file", func() error {
+			_, err := mgmt.RenameScenarioFile(ctx, connect.NewRequest(&heraclesv1.RenameScenarioFileRequest{ScenarioId: "demo", ExpectedRevision: revision("demo"), OldPath: "files/gone", NewPath: "files/new"}))
+			return err
+		}, connect.CodeNotFound},
+		{"read of a folder as a file", func() error {
+			_, err := mgmt.GetScenarioFile(ctx, connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: "demo", Path: "files/dir"}))
 			return err
 		}, connect.CodeInvalidArgument},
 		{"file under another file", func() error { return putFile("demo", "files/a.py/b.py") }, connect.CodeInvalidArgument},

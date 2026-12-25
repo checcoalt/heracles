@@ -86,7 +86,7 @@ test('the View menu shows the host and locks the canvas, and an image of the fil
     '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>';
   await standInBackend(page, {
     'ManagementService/ListScenarioFiles': {
-      entries: [{ path: 'docs/panel.svg', size: String(svg.length) }],
+      entries: [{ path: 'files/docs/panel.svg', sizeBytes: String(svg.length) }],
       revision: 'r1',
     },
   });

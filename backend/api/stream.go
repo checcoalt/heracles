@@ -80,20 +80,18 @@ func downloadError(err error, mapRead func(error) *connect.Error) error {
 	return err
 }
 
-// sendChunks sends rc through send in slices of size bytes, at least one
-// even for an empty source, first true on the first; it always closes rc.
-// A read failure wraps errChunkRead, a send failure is returned as it is.
-func sendChunks(rc io.ReadCloser, size int, send func(chunk []byte, first bool) error) error {
+// sendChunks sends rc through send in slices of size bytes, none for an empty
+// source; it always closes rc. A read failure wraps errChunkRead, a send
+// failure is returned as it is.
+func sendChunks(rc io.ReadCloser, size int, send func(chunk []byte) error) error {
 	defer func() { _ = rc.Close() }()
 	buf := make([]byte, size)
-	first := true
 	for {
 		n, readErr := rc.Read(buf)
-		if n > 0 || (first && errors.Is(readErr, io.EOF)) {
-			if err := send(buf[:n], first); err != nil {
+		if n > 0 {
+			if err := send(buf[:n]); err != nil {
 				return err
 			}
-			first = false
 		}
 		if errors.Is(readErr, io.EOF) {
 			return nil

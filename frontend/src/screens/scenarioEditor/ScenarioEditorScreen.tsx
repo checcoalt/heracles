@@ -22,6 +22,7 @@ import { FilesPanel } from './files/FilesPanel';
 import { usePictures } from './files/usePictures';
 import { useScenarioFiles } from './files/useScenarioFiles';
 import { diagnosticsApi } from '../../api/diagnostics';
+import { fileUsers } from '../../api/fileUsers';
 import { scenarioFilesApi } from '../../api/scenarioFiles';
 import { LeaveDialog } from '../../features/leave/LeaveDialog';
 import { useUnloadWarning } from '../../features/leave/useUnloadWarning';
@@ -98,7 +99,23 @@ export function ScenarioEditorScreen({
     () => scenarioFilesApi(scenario.id, opened.revisions),
     [scenario.id, opened.revisions],
   );
-  const scenarioFiles = useScenarioFiles(filesApi);
+  // The canvas's own save, which starts below.
+  const settleCanvas = useRef<() => Promise<string | undefined>>(() => Promise.resolve(undefined));
+  /** Saves the canvas; rejects with the reason when it cannot be. */
+  const saveCanvas = useCallback(async () => {
+    const unsaved = await settleCanvas.current();
+    if (unsaved) throw new Error(`The canvas has to be saved first, and it could not be: ${unsaved}`);
+  }, []);
+  const scenarioFiles = useScenarioFiles(filesApi, saveCanvas);
+  const { nodes, drawings } = engine.model;
+  const users = useMemo(
+    () =>
+      fileUsers(
+        nodes.map((n) => n.node.wire),
+        drawings,
+      ),
+    [nodes, drawings],
+  );
   const pictures = usePictures(filesApi.download, engine.model.drawings);
   const vcsCalls = useMemo(
     () => scenarioVcsApi(scenario.id, opened.revisions),
@@ -130,7 +147,7 @@ export function ScenarioEditorScreen({
   }, [canvasSaved, listed, listing, refreshVcs, rereadSignals]);
   // The file whose change is open, from its Git letter in the Files panel.
   const [changeOf, setChangeOf] = useState<string>();
-  const readChange = useCallback(() => vcsCalls.diffFile(`files/${changeOf ?? ''}`), [vcsCalls, changeOf]);
+  const readChange = useCallback(() => vcsCalls.diffFile(changeOf ?? ''), [vcsCalls, changeOf]);
   // Moving to another page saves the canvas first, and asks only about what cannot be saved.
   const unsavedFiles = Object.keys(scenarioFiles.buffers).length > 0;
   const unsaved = !canvasSaved || unsavedFiles;
@@ -140,6 +157,9 @@ export function ScenarioEditorScreen({
   );
   const leaving = blocker.state === 'blocked';
   const { settle } = autosave;
+  useEffect(() => {
+    settleCanvas.current = settle;
+  }, [settle]);
   useEffect(() => {
     if (leaving) void settle();
   }, [leaving, settle]);
@@ -154,7 +174,7 @@ export function ScenarioEditorScreen({
     initial: opened.run,
     // A deploy or build runs what is on screen: the canvas is saved first.
     revision: async () => {
-      await autosave.settle();
+      await saveCanvas();
       return opened.revision();
     },
     nodeCount: engine.model.nodes.length,
@@ -224,7 +244,7 @@ export function ScenarioEditorScreen({
               {...scenarioFiles.panel}
               files={scenarioFiles.panel.files.map((f) => {
                 const git = vcs.gitMarks.get(f.path);
-                return git ? { ...f, git } : f;
+                return { ...f, users: users.get(f.path) ?? [], ...(git && { git }) };
               })}
               deployed={isDeployed(run.phase)}
               onShowChange={setChangeOf}

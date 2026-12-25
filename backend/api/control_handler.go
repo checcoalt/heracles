@@ -676,7 +676,7 @@ func (h *ControlHandler) DownloadDeployLog(ctx context.Context, req *connect.Req
 	if err != nil {
 		return mapControlError(err)
 	}
-	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte, _ bool) error {
+	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.DownloadDeployLogResponse{Chunk: chunk})
 	}), mapControlError)
 }
@@ -766,7 +766,7 @@ func (h *ControlHandler) DownloadObservedFile(ctx context.Context, req *connect.
 	if err != nil {
 		return mapControlError(err)
 	}
-	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte, _ bool) error {
+	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.DownloadObservedFileResponse{Chunk: chunk})
 	}), mapControlError)
 }
@@ -782,7 +782,7 @@ func (h *ControlHandler) DownloadObservedRun(ctx context.Context, req *connect.R
 	if err != nil {
 		return mapControlError(err)
 	}
-	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte, _ bool) error {
+	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.DownloadObservedRunResponse{Chunk: chunk})
 	}), mapControlError)
 }

@@ -167,15 +167,7 @@ func (r *Repository) PreserveIgnored(ctx context.Context, id, dest string, inclu
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		if e.Stamp.Mode.IsRegular() {
-			if _, err := linkOrCopy(source, target, e.Stamp); err != nil {
-				return err
-			}
-		} else if e.Stamp.Mode.Type() == fs.ModeSymlink {
-			if err := os.Symlink(e.Target, target); err != nil {
-				return err
-			}
-		} else if err := os.Link(source, target); err != nil {
+		if _, err := linkOrCopy(source, target, e.Stamp); err != nil {
 			return err
 		}
 		info, err := os.Lstat(source)

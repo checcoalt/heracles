@@ -61,7 +61,7 @@ func TestCreateFromTemplateCopiesSourceUnderNewIdentity(t *testing.T) {
 	if len(sc.Nodes) != 2 || len(sc.Signals) != 1 {
 		t.Errorf("topology = %d nodes, %d signals", len(sc.Nodes), len(sc.Signals))
 	}
-	got, err := r.ReadFile(t.Context(), "my-tank", "files/tank.py")
+	got, err := r.ReadFile(t.Context(), "my-tank", "files/tank.py", 1<<20)
 	if err != nil || !strings.Contains(got, "initial") {
 		t.Errorf("files/tank.py = %q, %v", got, err)
 	}
@@ -83,7 +83,7 @@ func TestCreateFromTemplateRefusals(t *testing.T) {
 		want string
 	}{
 		{"missing source", t.TempDir(), "from template"},
-		{"symlink", symlinked, "not a regular file or directory"},
+		{"symlink", symlinked, onlyFiles},
 		{"invalid node", writeTemplate(t, strings.Replace(templateDescriptor, "image: busybox", "runtime: absent", 1)), "absent"},
 		{"malformed descriptor", writeTemplate(t, "nodes: ["), "my-tank"},
 	}

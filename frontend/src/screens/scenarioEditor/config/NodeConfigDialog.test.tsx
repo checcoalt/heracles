@@ -15,7 +15,7 @@ if (!plc) throw new Error('the sample has no OpenPLC');
 const CTX = {
   aps: [],
   buses: [{ name: 'can-a', members: ['plc-1', 'ecu-1'] }],
-  files: ['plc/plc1.st'],
+  files: ['files/plc/plc1.st'],
   dnsNodes: [],
   protocols: SAMPLE_PROTOCOLS,
 };
@@ -39,11 +39,14 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.clear(name);
     await user.type(name, 'plc-7');
     await user.click(tab('OpenPLC'));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Program', hidden: true }), 'plc/plc1.st');
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Program', hidden: true }),
+      'files/plc/plc1.st',
+    );
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
     expect(next.name).toBe('plc-7');
-    expect(configFromWire(next.wire).openplc).toEqual({ program: 'plc/plc1.st', stepMs: null });
+    expect(configFromWire(next.wire).openplc).toEqual({ program: 'files/plc/plc1.st', stepMs: null });
   });
 
   it('keeps an interface card open while its name is typed', async () => {
