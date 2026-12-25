@@ -158,6 +158,7 @@ func TestNewStaticSiteHandlerRejectsMissingAssetsAndUnknownRPCs(t *testing.T) {
 		want   int
 	}{
 		{"GET", "/assets/missing.js", 404},
+		{"GET", "/assets/", 404},
 		{"GET", "/missing.css", 404},
 		{"POST", "/heracles.v1.UnknownService/Nope", 404},
 		{"GET", "/heracles.v1.UnknownService/Nope", 404},

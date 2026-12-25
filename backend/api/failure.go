@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"time"
 
 	"heracles/backend/orchestration"
 	"heracles/backend/orchestration/management"
@@ -72,12 +71,6 @@ func commonError(err error) *connect.Error {
 		return connect.NewError(code, err)
 	}
 	return internalError(err)
-}
-
-// wholeSeconds is d in seconds, rounded up, so a client told to wait that
-// long never comes back early.
-func wholeSeconds(d time.Duration) int64 {
-	return int64((d + time.Second - 1) / time.Second)
 }
 
 // internalError maps an error with no meaning of its own on the wire: the

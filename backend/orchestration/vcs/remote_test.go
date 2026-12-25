@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -71,6 +72,13 @@ func (a *fakeAuth) Rejected(context.Context) (string, error) {
 	return a.token, nil
 }
 
+// pull is a pull request GitHub holds: its branches, and whether it was closed.
+type pull struct {
+	PullRequest
+	head, base string
+	closed     bool
+}
+
 // fakeGitHub serves repository metadata for the repositories of a
 // gitstoretest server, their trees, and pull requests between their
 // branches as GitHub's REST API would.
@@ -81,7 +89,7 @@ type fakeGitHub struct {
 	fail  error
 	calls int
 	// pulls are the pull requests GitHub holds, oldest first.
-	pulls []domaingithub.PullRequest
+	pulls []pull
 	// creates counts creation requests; lists counts listings.
 	creates, lists int
 	// listErr fails listings.
@@ -90,11 +98,9 @@ type fakeGitHub struct {
 	// the pull request and then fails with it, as when the answer is lost.
 	createErr  error
 	lostAnswer error
-	// answer alters the pull request a creation answers with (the one kept
-	// is unchanged).
-	answer func(*domaingithub.PullRequest)
-	// onCreate runs, without the lock, at the start of each creation.
-	onCreate func()
+	// onCreate and onList run, without the lock, at the start of each creation
+	// and listing.
+	onCreate, onList func()
 	// requests are the creations received.
 	requests []domaingithub.NewPullRequest
 }
@@ -115,6 +121,9 @@ func (g *fakeGitHub) GetRepository(_ context.Context, token, owner, name string)
 	if g.fail != nil {
 		return domaingithub.Repository{}, g.fail
 	}
+	if _, err := domaingithub.GitURL(owner, name); err != nil {
+		return domaingithub.Repository{}, err
+	}
 	r, ok := g.repos[owner+"/"+name]
 	if !ok {
 		return domaingithub.Repository{}, domaingithub.ErrNotFound
@@ -122,7 +131,7 @@ func (g *fakeGitHub) GetRepository(_ context.Context, token, owner, name string)
 	return r, nil
 }
 
-func (g *fakeGitHub) GetTree(_ context.Context, token, owner, name, branch string, _ int64) (domaingithub.Tree, error) {
+func (g *fakeGitHub) GetTree(_ context.Context, token, owner, name, branch string) (domaingithub.Tree, error) {
 	if token != gitstoretest.AccessValue {
 		return domaingithub.Tree{}, domaingithub.ErrUnauthorized
 	}
@@ -138,12 +147,15 @@ func (g *fakeGitHub) GetTree(_ context.Context, token, owner, name, branch strin
 	}
 	var out domaingithub.Tree
 	for _, e := range entries {
-		out.Entries = append(out.Entries, domaingithub.TreeEntry{Path: e.Path, Type: "blob"})
+		out.Files = append(out.Files, e.Path)
 	}
 	return out, nil
 }
 
-func (g *fakeGitHub) OpenPullRequests(_ context.Context, token, owner, name string, q domaingithub.PullRequestQuery, _ domaingithub.PullRequestLimits) ([]domaingithub.PullRequest, error) {
+func (g *fakeGitHub) OpenPullRequests(_ context.Context, token, owner, _ string, q domaingithub.PullRequestQuery) ([]PullRequest, error) {
+	if hook := g.onList; hook != nil {
+		hook()
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.lists++
@@ -153,37 +165,16 @@ func (g *fakeGitHub) OpenPullRequests(_ context.Context, token, owner, name stri
 	if g.listErr != nil {
 		return nil, g.listErr
 	}
-	var out []domaingithub.PullRequest
-	for i := len(g.pulls) - 1; i >= 0; i-- {
-		pr := g.pulls[i]
-		if pr.State == "open" && pr.Base.Repository.Owner == owner && pr.Base.Repository.Name == name && pr.Base.Branch == q.Base &&
-			pr.Head.Repository.Owner+":"+pr.Head.Branch == q.Head {
-			out = append(out, pr)
+	var out []PullRequest
+	for _, p := range slices.Backward(g.pulls) {
+		if !p.closed && p.base == q.Base && owner+":"+p.head == q.Head {
+			out = append(out, p.PullRequest)
 		}
 	}
 	return out, nil
 }
 
-// headRepository resolves a creation's head the way GitHub does: the base
-// itself, the base owner's repository headRepo, or spec owner's fork of
-// the base.
-func (g *fakeGitHub) headRepository(base domaingithub.Repository, spec, headRepo string) (domaingithub.RepositoryRef, string, bool) {
-	owner, branch, cross := strings.Cut(spec, ":")
-	if !cross {
-		return base.RepositoryRef, spec, true
-	}
-	for _, r := range g.repos {
-		switch {
-		case headRepo != "" && r.Owner == base.Owner && r.Name == headRepo:
-			return r.RepositoryRef, branch, true
-		case headRepo == "" && r.Owner == owner && r.Parent != nil && r.Parent.ID == base.ID:
-			return r.RepositoryRef, branch, true
-		}
-	}
-	return domaingithub.RepositoryRef{}, "", false
-}
-
-func (g *fakeGitHub) CreatePullRequest(_ context.Context, token, owner, name string, req domaingithub.NewPullRequest, _ domaingithub.PullRequestLimits) (domaingithub.PullRequest, error) {
+func (g *fakeGitHub) CreatePullRequest(_ context.Context, token, owner, name string, req domaingithub.NewPullRequest) (PullRequest, error) {
 	if hook := g.onCreate; hook != nil {
 		hook()
 	}
@@ -192,50 +183,30 @@ func (g *fakeGitHub) CreatePullRequest(_ context.Context, token, owner, name str
 	g.creates++
 	g.requests = append(g.requests, req)
 	if token != gitstoretest.AccessValue {
-		return domaingithub.PullRequest{}, domaingithub.ErrUnauthorized
+		return PullRequest{}, domaingithub.ErrUnauthorized
 	}
 	if g.createErr != nil {
-		return domaingithub.PullRequest{}, g.createErr
+		return PullRequest{}, g.createErr
 	}
-	baseRepo, ok := g.repos[owner+"/"+name]
-	if !ok {
-		return domaingithub.PullRequest{}, domaingithub.ErrNotFound
+	repo := g.repos[owner+"/"+name]
+	head, headErr := g.branchHead(repo.RepositoryRef, req.Head)
+	base, baseErr := g.branchHead(repo.RepositoryRef, req.Base)
+	if headErr != nil || baseErr != nil {
+		return PullRequest{}, &domaingithub.ValidationError{Messages: []string{"head or base: invalid"}}
 	}
-	headRef, branch, ok := g.headRepository(baseRepo, req.Head, req.HeadRepo)
-	if !ok {
-		return domaingithub.PullRequest{}, &domaingithub.ValidationError{Messages: []string{"head: invalid"}}
-	}
-	headSHA, err := g.branchHead(headRef, branch)
-	if err != nil {
-		return domaingithub.PullRequest{}, &domaingithub.ValidationError{Messages: []string{"head: invalid"}}
-	}
-	baseSHA, err := g.branchHead(baseRepo.RepositoryRef, req.Base)
-	if err != nil {
-		return domaingithub.PullRequest{}, &domaingithub.ValidationError{Messages: []string{"base: invalid"}}
-	}
-	for _, pr := range g.pulls {
-		if pr.State == "open" && domaingithub.MatchesPullRequestPair(pr, baseRepo.RepositoryRef, headRef, branch, req.Base) {
-			return domaingithub.PullRequest{}, &domaingithub.ValidationError{Messages: []string{"A pull request already exists for " + req.Head + "."}}
+	for _, p := range g.pulls {
+		if !p.closed && p.head == req.Head && p.base == req.Base && p.HeadRepositoryID == repo.ID {
+			return PullRequest{}, &domaingithub.ValidationError{Messages: []string{"A pull request already exists for " + req.Head + "."}}
 		}
 	}
-	if headSHA == baseSHA {
-		return domaingithub.PullRequest{}, &domaingithub.ValidationError{Messages: []string{"No commits between " + req.Base + " and " + req.Head}}
+	if head == base {
+		return PullRequest{}, &domaingithub.ValidationError{Messages: []string{"No commits between " + req.Base + " and " + req.Head}}
 	}
 	number := len(g.pulls) + 1
-	baseRef, headCopy := baseRepo.RepositoryRef, headRef
-	pr := domaingithub.PullRequest{
-		Number: number, State: "open", Title: req.Title, Author: fakeLogin,
-		HTMLURL:   fmt.Sprintf("https://github.com/%s/%s/pull/%d", owner, name, number),
-		Head:      domaingithub.PullRequestRef{Repository: &headCopy, Branch: branch, SHA: headSHA},
-		Base:      domaingithub.PullRequestRef{Repository: &baseRef, Branch: req.Base, SHA: baseSHA},
-		CreatedAt: time.Unix(1_700_000_000+int64(number), 0).UTC(),
-	}
-	g.pulls = append(g.pulls, pr)
+	pr := PullRequest{Number: number, Title: req.Title, HeadRepositoryID: repo.ID, HTMLURL: fmt.Sprintf("https://github.com/%s/%s/pull/%d", owner, name, number)}
+	g.pulls = append(g.pulls, pull{PullRequest: pr, head: req.Head, base: req.Base})
 	if g.lostAnswer != nil {
-		return domaingithub.PullRequest{}, g.lostAnswer
-	}
-	if g.answer != nil {
-		g.answer(&pr)
+		return PullRequest{}, g.lostAnswer
 	}
 	return pr, nil
 }
@@ -251,7 +222,7 @@ func (g *fakeGitHub) branchHead(r domaingithub.RepositoryRef, branch string) (st
 func (g *fakeGitHub) closePull(number int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.pulls[number-1].State = "closed"
+	g.pulls[number-1].closed = true
 }
 
 // remoteFixture is a fixture whose GitHub is a gitstoretest server and a
@@ -263,12 +234,8 @@ type remoteFixture struct {
 	auth *fakeAuth
 }
 
-// base is the base repository's identity.
-var base = domaingithub.Repository{RepositoryRef: domaingithub.RepositoryRef{ID: 100, Owner: "owner", Name: "repo"}, DefaultBranch: "trunk", CanPull: true, CanPush: true}
-
-// fork is a fork of base.
-var fork = domaingithub.Repository{RepositoryRef: domaingithub.RepositoryRef{ID: 200, Owner: "me", Name: "repo"}, DefaultBranch: "trunk", Fork: true,
-	Parent: &domaingithub.RepositoryRef{ID: 100, Owner: "owner", Name: "repo"}, Source: &domaingithub.RepositoryRef{ID: 100, Owner: "owner", Name: "repo"}}
+// base is the repository's identity.
+var base = domaingithub.Repository{RepositoryRef: domaingithub.RepositoryRef{ID: 100, Owner: "owner", Name: "repo"}, DefaultBranch: "trunk"}
 
 // baseFiles is the base repository's first commit: two scenarios and
 // content outside both.
@@ -284,9 +251,8 @@ func newRemoteFixture(t *testing.T) *remoteFixture {
 	f := newFixture(t)
 	f.cfg.GitHub = config.GitHub{
 		FetchMaxBytes: 64 << 20, FetchMaxObjects: 10_000, ObjectMaxBytes: 16 << 20, PushMaxBytes: 64 << 20,
-		ListingMaxBytes: 1 << 20, RemoteOperationTimeout: 30 * time.Second, RemoteStaleAfter: 15 * time.Minute,
-		RemoteMessageMaxBytes: 512, PullRequestResponseMaxBytes: 1 << 20,
-		PullRequestMaxFiles: 100, PullRequestTitleMaxBytes: 256, PullRequestBodyMaxBytes: 4096,
+		RemoteOperationTimeout: 30 * time.Second, RemoteStaleAfter: 15 * time.Minute,
+		RemoteMessageMaxBytes: 512,
 	}
 	srv := gitstoretest.New(t)
 	gh := &fakeGitHub{srv: srv, repos: map[string]domaingithub.Repository{}}
@@ -304,30 +270,25 @@ func TestGitignoreRemoteUpdateAndPush(t *testing.T) {
 		files[p] = content
 	}
 	files[".gitignore"] = "*.log\ncache/\n"
-	r.advance("owner", "trunk", "", files)
+	r.advance("trunk", "", files)
 	r.importPlant("alpha")
 	writeFile(t, r.src("alpha", "cache/local.txt"), "local only\n")
 	writeFile(t, r.src("alpha", "files/output.log"), "private output\n")
-	next := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{
+	r.advance("trunk", "scenarios/plant/src", map[string]string{
 		"scenario.yaml": "nodes: []\n", "files/run.py": "remote update\n",
 	})
 	st := r.fetch("alpha")
 	if len(st.Changes) != 0 {
 		t.Fatalf("ignored files make the scenario dirty: %+v", st.Changes)
 	}
-	res, err := r.svc.UpdateFromBase(context.Background(), "alpha", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: st.Current.Hash, ExpectedTarget: next})
-	if err != nil || !res.SourcesReplaced {
-		t.Fatalf("UpdateFromBase = %+v, %v", res, err)
+	if res, err := r.update("alpha", "trunk"); err != nil || !res.SourcesReplaced {
+		t.Fatalf("UpdateBranch = %+v, %v", res, err)
 	}
 	if data, _ := os.ReadFile(r.src("alpha", "cache/local.txt")); string(data) != "local only\n" {
 		t.Fatalf("update lost ignored content: %q", data)
 	}
-	r.publishTo("alpha", "owner", "repo")
 	head := r.commitEdit("alpha", "local edit\n")
-	st = r.status("alpha")
-	if _, err := r.svc.Push(context.Background(), r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: head, ExpectedRemoteHead: next}); err != nil {
-		t.Fatalf("Push: %v", err)
-	}
+	r.push(head)
 	remote := r.srv.Repo("owner", "repo")
 	defer func() { _ = remote.Close() }()
 	if published, err := remote.Branch("trunk"); err != nil || published != head {
@@ -357,11 +318,11 @@ func (r *remoteFixture) seed() string {
 	return head
 }
 
-// advance commits files under prefix on owner/repo's branch and returns the
+// advance commits files under prefix on branch of owner/repo and returns the
 // new head.
-func (r *remoteFixture) advance(owner, branch, prefix string, files map[string]string) string {
+func (r *remoteFixture) advance(branch, prefix string, files map[string]string) string {
 	r.t.Helper()
-	st := r.srv.Repo(owner, "repo")
+	st := r.srv.Repo("owner", "repo")
 	defer func() { _ = st.Close() }()
 	head, err := st.Branch(branch)
 	if err != nil {
@@ -400,22 +361,26 @@ func (r *remoteFixture) commitEdit(id, content string) string {
 	return res.Hash
 }
 
-// fetch fetches id and fails the test on error.
+// fetch fetches id, fails the test on error, and returns the status after it.
 func (r *remoteFixture) fetch(id string) Status {
 	r.t.Helper()
-	st, err := r.svc.FetchRemote(context.Background(), r.auth, id)
-	if err != nil {
+	if err := r.svc.FetchRemote(context.Background(), r.auth, id); err != nil {
 		r.t.Fatalf("FetchRemote(%s): %v", id, err)
 	}
-	return st
+	return r.status(id)
 }
 
-// publishTo sets owner/name as id's publication repository.
-func (r *remoteFixture) publishTo(id, owner, name string) {
+// tryPush pushes id's selected branch, the user having reviewed commit head.
+func (r *remoteFixture) tryPush(id, head string) error {
 	r.t.Helper()
-	st := r.status(id)
-	if _, err := r.svc.SetPublication(context.Background(), r.auth, id, st.Binding.State, owner, name); err != nil {
-		r.t.Fatalf("SetPublication: %v", err)
+	return r.svc.Push(context.Background(), r.auth, id, r.status(id).Binding.State, head)
+}
+
+// push is tryPush for alpha, and fails the test on error.
+func (r *remoteFixture) push(head string) {
+	r.t.Helper()
+	if err := r.tryPush("alpha", head); err != nil {
+		r.t.Fatalf("Push: %v", err)
 	}
 }
 
@@ -428,21 +393,6 @@ func (r *remoteFixture) scenarioDirs() []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-func TestRemoteOperationsNeedTheIntegration(t *testing.T) {
-	f := newFixture(t)
-	auth := newAuth()
-	ctx := context.Background()
-	if _, err := f.svc.InspectRemoteRepository(ctx, auth, "o", "r"); !errors.Is(err, ErrRemoteUnavailable) {
-		t.Fatalf("Inspect without GitHub = %v", err)
-	}
-	if _, err := f.svc.FetchRemote(ctx, auth, "x"); !errors.Is(err, ErrRemoteUnavailable) {
-		t.Fatalf("Fetch without GitHub = %v", err)
-	}
-	if _, err := f.svc.Push(ctx, auth, "x", PushRequest{}); !errors.Is(err, ErrRemoteUnavailable) {
-		t.Fatalf("Push without GitHub = %v", err)
-	}
 }
 
 func TestRemoteTokenIsRenewedOnceAfterA401(t *testing.T) {
@@ -458,6 +408,21 @@ func TestRemoteTokenIsRenewedOnceAfterA401(t *testing.T) {
 	}
 }
 
+// TestAnEmptyRepositoryHasNoBranches checks a repository without commits is
+// inspected as what it is, and an import from it names the branch.
+func TestAnEmptyRepositoryHasNoBranches(t *testing.T) {
+	r := newRemoteFixture(t)
+	_ = r.srv.Repo("owner", "repo").Close()
+	info, err := r.svc.InspectRemoteRepository(t.Context(), r.auth, "owner", "repo")
+	if err != nil || info.Name != "repo" || len(info.Branches) != 0 {
+		t.Fatalf("InspectRemoteRepository = %+v, %v", info, err)
+	}
+	_, err = r.svc.ImportRemoteScenario(t.Context(), r.auth, RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: ".", ScenarioID: "alpha"})
+	if !errors.Is(err, ErrBranchNotFound) {
+		t.Fatalf("import from an empty repository = %v", err)
+	}
+}
+
 func TestRemoteContentIsCheckedLikeLocalContent(t *testing.T) {
 	ctx := context.Background()
 	unsupported := map[string]map[string]string{
@@ -468,7 +433,7 @@ func TestRemoteContentIsCheckedLikeLocalContent(t *testing.T) {
 		t.Run("import of "+name, func(t *testing.T) {
 			r := newRemoteFixture(t)
 			r.seed()
-			r.advance("owner", "trunk", "scenarios/plant/src", files)
+			r.advance("trunk", "scenarios/plant/src", files)
 			_, err := r.svc.ImportRemoteScenario(ctx, r.auth, RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "alpha"})
 			if !errors.Is(err, ErrUnsupportedContent) {
 				t.Fatalf("import = %v, want ErrUnsupportedContent", err)
@@ -481,12 +446,11 @@ func TestRemoteContentIsCheckedLikeLocalContent(t *testing.T) {
 			r := newRemoteFixture(t)
 			r.seed()
 			r.importPlant("alpha")
-			next := r.advance("owner", "trunk", "scenarios/plant/src", files)
+			r.advance("trunk", "scenarios/plant/src", files)
 			st := r.fetch("alpha")
 			before := dirDigest(t, filepath.Join(r.root, "alpha", "src"))
-			_, err := r.svc.UpdateFromBase(ctx, "alpha", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: st.Current.Hash, ExpectedTarget: next})
-			if !errors.Is(err, ErrUnsupportedContent) {
-				t.Fatalf("UpdateFromBase = %v, want ErrUnsupportedContent", err)
+			if _, err := r.update("alpha", "trunk"); !errors.Is(err, ErrUnsupportedContent) {
+				t.Fatalf("UpdateBranch = %v, want ErrUnsupportedContent", err)
 			}
 			after := r.status("alpha")
 			if after.Revision != st.Revision || after.Current.Hash != st.Current.Hash || dirDigest(t, filepath.Join(r.root, "alpha", "src")) != before {
@@ -533,9 +497,9 @@ func TestALinkInsideTheScenarioIsRefused(t *testing.T) {
 		r := newRemoteFixture(t)
 		r.seed()
 		r.importPlant("alpha")
-		next := r.srv.AddLinks("owner", "repo", "trunk", files)
+		r.srv.AddLinks("owner", "repo", "trunk", files)
 		st := r.fetch("alpha")
-		_, err := r.svc.UpdateFromBase(ctx, "alpha", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: st.Current.Hash, ExpectedTarget: next})
+		_, err := r.update("alpha", "trunk")
 		refused(t, err)
 		if after := r.status("alpha"); after.Revision != st.Revision || after.Current.Hash != st.Current.Hash {
 			t.Fatal("the refused fast-forward changed the scenario")
@@ -544,20 +508,14 @@ func TestALinkInsideTheScenarioIsRefused(t *testing.T) {
 }
 
 func TestLinksAndSubmodulesOutsideTheScenarioArePreserved(t *testing.T) {
-	ctx := context.Background()
 	r := newRemoteFixture(t)
 	r.seed()
 	r.srv.AddLinks("owner", "repo", "trunk", "")
 	// The import fetches and verifies a history holding a gitlink whose
 	// commit no repository here has, and a symbolic link.
 	r.importPlant("alpha")
-	r.publishTo("alpha", "owner", "repo")
 	r.workBranch("alpha", "work")
-	local := r.commitEdit("alpha", "print('mine')\n")
-	st := r.status("alpha")
-	if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local}); err != nil {
-		t.Fatalf("Push of a tree with a gitlink and a symlink: %v", err)
-	}
+	r.push(r.commitEdit("alpha", "print('mine')\n"))
 	store := r.srv.Repo("owner", "repo")
 	defer func() { _ = store.Close() }()
 	entries, err := store.ListTree(r.srv.Branch("owner", "repo", "work"), "")
@@ -572,6 +530,6 @@ func TestLinksAndSubmodulesOutsideTheScenarioArePreserved(t *testing.T) {
 		t.Fatalf("published tree modes = %v", modes)
 	}
 	// A further fetch of a history with them works too.
-	r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"})
+	r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"})
 	r.fetch("alpha")
 }

@@ -24,6 +24,9 @@ report, keep in mind these documented limits, which are design choices rather th
   For example, a node with Internet access may reach the subnet of another scenario.
 - **Privileged control plane.** The control plane manages containers through the host's Docker daemon,
   which gives it administrative control over the host. Scenario nodes have no access to it.
+- **No authentication.** Whoever can open the API's port controls Heracles. It listens only on the
+  loopback address unless you change it. It refuses the requests of other web pages open in your browser,
+  also when a page makes its own name resolve to your machine.
 
-A way for a scenario node, a scenario file or an AI agent to escape these limits, for example by reaching
-the host, the Docker daemon or the control plane, is in scope.
+A way for a scenario node, a scenario file, an AI agent or a web page to escape these limits, for example
+by reaching the host, the Docker daemon or the control plane, is in scope.

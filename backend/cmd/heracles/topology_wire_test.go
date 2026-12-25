@@ -37,7 +37,7 @@ func TestPutTopologyKeepsWhatTheNodeEmptied(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, "scenario.yaml"), []byte("nodes: []\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(testServerHandler(t, cfg, disabledGitHub(t), nil))
+	srv := httptest.NewServer(testServerHandler(t, cfg, disabledGitHub(t)))
 	t.Cleanup(srv.Close)
 	client := heraclesv1connect.NewManagementServiceClient(srv.Client(), srv.URL)
 

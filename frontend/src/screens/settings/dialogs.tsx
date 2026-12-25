@@ -86,10 +86,10 @@ export function TomlDrawer({ open, onClose, toml }: { open: boolean; onClose: ()
       open={open}
       onClose={onClose}
       title="Saved configuration"
-      meta="Rebuilt from the saved values: the comments of config.toml are not shown."
+      meta="Every value as saved, the defaults included: config.toml itself holds only the ones that differ."
       footer={(requestClose) => <Button label="Close" onClick={requestClose} />}
     >
-      <CodeBlock language="toml" code={toml} caption="config.toml" />
+      <CodeBlock language="toml" code={toml} caption="TOML" />
     </Drawer>
   );
 }

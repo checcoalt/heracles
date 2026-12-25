@@ -2,8 +2,6 @@ package vcs
 
 import (
 	"errors"
-	"fmt"
-	"time"
 
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
@@ -90,7 +88,7 @@ var (
 	ErrRemoteUnavailable = errors.New("GitHub is unreachable or failing")
 	// ErrRemoteNotFound is returned when the repository or branch does not
 	// exist or is not visible to the authorized account and app.
-	ErrRemoteNotFound = errors.New("the GitHub repository was not found or is not accessible to this authorization")
+	ErrRemoteNotFound = errors.New("the GitHub repository or branch was not found or is not accessible to this authorization")
 	// ErrRemoteAccessDenied is returned when the authorization may not do
 	// this on the repository (no write access for the account or the GitHub
 	// App's installation).
@@ -98,9 +96,6 @@ var (
 	// ErrRemoteMoved is returned when GitHub answered with a redirect (a
 	// renamed or transferred repository), which is never followed.
 	ErrRemoteMoved = errors.New("the GitHub repository moved; link it under its new name")
-	// ErrRemoteChanged is returned when the remote branch moved since the
-	// client read it; nothing was sent.
-	ErrRemoteChanged = errors.New("the remote branch moved since it was read")
 	// ErrPushRejected is returned when GitHub received a push and refused
 	// it: certain, the remote branch did not move.
 	ErrPushRejected = errors.New("GitHub refused the push")
@@ -108,86 +103,36 @@ var (
 	// branch is protected (branch protection or a ruleset): certain, the
 	// remote branch did not move, and only GitHub's settings can change it.
 	ErrBranchProtected = errors.New("GitHub refused the push: the branch is protected")
-	// ErrPushUncertain is returned when a push failed after its request was
-	// sent in full: it may have been applied. Another push finds out.
-	ErrPushUncertain = errors.New("the push may have reached GitHub; push again to find out")
-	// ErrDiverged is returned when local and remote histories each have
-	// commits the other lacks: a merge is needed, outside Heracles.
-	ErrDiverged = errors.New("the local and remote histories diverged; merge them outside Heracles")
-	// ErrTargetChanged is returned when the remote-tracking commit an update
-	// would apply is not the one the client saw.
-	ErrTargetChanged = errors.New("the remote state changed since it was read")
-	// ErrRemoteNotFetched is returned when an update needs a remote branch
-	// that was never fetched, or that the remote does not have.
-	ErrRemoteNotFetched = errors.New("the remote branch has not been fetched")
-	// ErrPublicationRequired is returned when an operation needs a
-	// publication repository and none is chosen.
-	ErrPublicationRequired = errors.New("choose a publication repository first")
-	// ErrPublicationInvalid is returned for a publication repository that is
-	// neither the base repository nor a fork in its network.
-	ErrPublicationInvalid = errors.New("the publication repository must be the base repository or an existing fork of its network")
-	// ErrNothingToPush is returned when the remote branch already has the
-	// local commit.
-	ErrNothingToPush = errors.New("the remote branch already has every local commit")
-	// ErrRemoteAhead is returned when the remote branch has commits the
-	// local one lacks and none of its own to publish: pull them first.
-	ErrRemoteAhead = errors.New("the remote branch has commits the local branch lacks; pull them first")
-	// ErrHeadNotPublished is returned when a pull request would propose
-	// commits the publication repository does not have: push them first.
-	ErrHeadNotPublished = errors.New("the work branch's commits are not published")
-	// ErrPreviewStale is returned when the branches moved since the pull
-	// request preview the client confirms.
-	ErrPreviewStale = errors.New("the preview is out of date: the branches moved since it was read")
+	// ErrPushUncertain is domainvcs.ErrOutcomeUnknown.
+	ErrPushUncertain = domainvcs.ErrOutcomeUnknown
+	// ErrRemoteAhead is domainvcs.ErrRemoteAhead.
+	ErrRemoteAhead = domainvcs.ErrRemoteAhead
+	// ErrDiverged is returned when the selected branch and the branch of GitHub
+	// an update would apply each have commits the other lacks.
+	ErrDiverged = errors.New("this branch and GitHub's each have commits the other lacks; merge them outside Heracles")
+	// ErrRemoteNotFetched is returned when an update names a branch that GitHub
+	// did not have at the last fetch.
+	ErrRemoteNotFetched = errors.New("GitHub did not have the branch when it was last checked")
+	// ErrHeadNotPublished is returned when a pull request would leave out
+	// commits that GitHub does not have.
+	ErrHeadNotPublished = errors.New("the work branch has commits that are not on GitHub; push them first")
+	// ErrPreviewStale is returned when the work branch, here or on GitHub, is
+	// not at the commit of the preview the client confirms.
+	ErrPreviewStale = errors.New("the preview is out of date: the work branch moved since it was read")
 	// ErrNothingToPropose is returned when the base already holds every
 	// commit of the work branch, or shares no history with it.
-	ErrNothingToPropose = errors.New("there is nothing to propose")
-	// ErrPreviewIncomplete is returned when the preview cannot show the whole
-	// proposal (too many files, several merge bases): creation from
-	// Heracles is refused, the pull request can be opened on GitHub.
-	ErrPreviewIncomplete = errors.New("the preview cannot show the whole proposal")
+	ErrNothingToPropose = errors.New("there is nothing to propose: the base branch has every commit of the work branch, or shares no history with it")
 	// ErrPullRequestUncertain is returned when a creation may or may not have
 	// reached GitHub. Another one reuses the pull request if it is open.
 	ErrPullRequestUncertain = errors.New("the pull request may have reached GitHub; open it again, and it is reused if it did")
 	// ErrPullRequestRejected is returned when GitHub refused the creation.
 	ErrPullRequestRejected = errors.New("GitHub refused the pull request")
-	// ErrPullRequestInvalid is returned for a title or description GitHub
-	// would refuse, or a creation without the preview's commits.
-	ErrPullRequestInvalid = errors.New("the pull request's title or description is not valid")
+	// ErrPullRequestInvalid is returned for a creation without a title.
+	ErrPullRequestInvalid = errors.New("a pull request needs a title")
 	// ErrRemoteOperationPending is returned while a push or a pull request
 	// of the scenario is being sent, by what cannot run beside it.
 	ErrRemoteOperationPending = errors.New("a push or a pull request of this scenario is being sent; wait for it to end")
+	// ErrRemoteRateLimited is returned, with the wait GitHub asks for in the
+	// text, at GitHub's rate limit.
+	ErrRemoteRateLimited = errors.New("GitHub's rate limit was reached")
 )
-
-// RemoteRateLimitedError is a GitHub rate limit with the wait it asks for.
-type RemoteRateLimitedError struct {
-	RetryAfter time.Duration
-}
-
-// Error implements error.
-func (e *RemoteRateLimitedError) Error() string {
-	return fmt.Sprintf("GitHub's rate limit was reached; retry after %s", e.RetryAfter)
-}
-
-// DivergedError details a divergence: the two heads, their merge base ("" when
-// none), and the commits only each side has.
-type DivergedError struct {
-	Local, Remote, MergeBase string
-	LocalOnly, RemoteOnly    int
-}
-
-// Error implements error.
-func (e *DivergedError) Error() string {
-	return fmt.Sprintf("%s: local %s has %d commits the remote %s lacks, which has %d of its own (merge base %q)",
-		ErrDiverged, short(e.Local), e.LocalOnly, short(e.Remote), e.RemoteOnly, short(e.MergeBase))
-}
-
-// Is makes a *DivergedError match ErrDiverged.
-func (e *DivergedError) Is(target error) bool { return target == ErrDiverged }
-
-// short is a commit id's short form for messages.
-func short(hash string) string {
-	if len(hash) > 7 {
-		return hash[:7]
-	}
-	return hash
-}

@@ -25,67 +25,76 @@ func Home() (string, error) {
 	return filepath.Join(userHome, ".heracles"), nil
 }
 
-// Bootstrap ensures home holds a config.toml and returns its path with the
-// defaults of the keys it lacks: frameworkRoot's config.toml with the layout
-// of homeConfig. A new home gets that configuration, its directories and the
-// example custom node types; an existing one is left as it is.
-func Bootstrap(frameworkRoot, home string) (string, *AppConfig, error) {
-	configPath := filepath.Join(home, "config.toml")
-	// #nosec G301 -- node containers, running as other users, read the home's content through bind mounts; config.toml itself is written 0600.
-	if err := os.MkdirAll(home, 0o755); err != nil {
-		return "", nil, fmt.Errorf("create home %q: %w", home, err)
-	}
-	defaults, err := homeConfig(filepath.Join(frameworkRoot, "config.toml"), home)
+// Open prepares home, taken by Lock, and returns its config.toml and the
+// configuration it gives over the shipped defaults (homeDefaults). A new home
+// gets its directories, the example custom node types and a config.toml that
+// changes nothing; an existing one is left as it is.
+func Open(frameworkRoot, home string) (*File, *AppConfig, error) {
+	shipped := filepath.Join(frameworkRoot, "config.toml")
+	defaults, err := homeDefaults(shipped, home)
 	if err != nil {
-		return "", nil, err
+		return nil, nil, err
 	}
-	switch _, err := os.Stat(configPath); {
-	case err == nil:
-		return configPath, defaults, nil
-	case !errors.Is(err, fs.ErrNotExist):
-		return "", nil, fmt.Errorf("stat %q: %w", configPath, err)
+	file := &File{Path: filepath.Join(home, "config.toml"), Defaults: defaults}
+	switch _, err := os.Stat(file.Path); {
+	case errors.Is(err, fs.ErrNotExist):
+		if err := createHome(frameworkRoot, file); err != nil {
+			return nil, nil, err
+		}
+	case err != nil:
+		return nil, nil, fmt.Errorf("stat config: %w", err)
 	}
-	return configPath, defaults, createHome(frameworkRoot, configPath, defaults)
+	// Defaults of its own: decoding writes into their lists
+	cfg, err := homeDefaults(shipped, home)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := load(file.Path, cfg); err != nil {
+		return nil, nil, err
+	}
+	return file, cfg, nil
 }
 
 // createHome creates the home's writable directories, seeds the example
-// custom node types from frameworkRoot and writes cfg to path.
-func createHome(frameworkRoot, path string, cfg *AppConfig) error {
-	dirs := append([]string{cfg.Paths.ScenariosDir, cfg.Paths.CustomNodeTypesDir, cfg.Paths.VMDir}, cfg.VCS.LocalRepositoryRoots...)
+// custom node types from frameworkRoot and writes file without any change.
+func createHome(frameworkRoot string, file *File) error {
+	paths := file.Defaults.Paths
+	dirs := append([]string{paths.ScenariosDir, paths.CustomNodeTypesDir, paths.VMDir}, file.Defaults.VCS.LocalRepositoryRoots...)
 	for _, dir := range dirs {
 		// #nosec G301 -- node containers, running as other users, read the home's content through bind mounts; config.toml itself is written 0600.
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("create %q: %w", dir, err)
+			return fmt.Errorf("create home: %w", err)
 		}
 	}
-	if err := seedCustomNodeTypeExamples(frameworkRoot, cfg.Paths.CustomNodeTypesDir); err != nil {
+	if err := seedCustomNodeTypeExamples(frameworkRoot, paths.CustomNodeTypesDir); err != nil {
 		return err
 	}
-	if err := Save(path, cfg); err != nil {
-		return fmt.Errorf("write %q: %w", path, err)
-	}
-	return nil
+	return file.Save(file.Defaults)
 }
 
-// homeConfig is the configuration a new home gets: the canonical config.toml
-// with scenarios, custom node types, VM images and uploads under home, and a
-// relative repository root or wireless work directory resolved
-// into it. Every other value, read-only framework paths included, is kept.
-func homeConfig(canonical, home string) (*AppConfig, error) {
-	cfg, err := Load(canonical)
-	if err != nil {
-		return nil, fmt.Errorf("load framework config: %w", err)
+// homeDefaults is the configuration of a home whose user changed nothing: the
+// shipped config.toml with scenarios, custom node types, VM images and uploads
+// under home, and a relative repository root or wireless work directory
+// resolved into it. Every other value, read-only framework paths included, is
+// kept. The host's ports and devices and the build arguments have no default:
+// only the home's own file declares them.
+func homeDefaults(shipped, home string) (*AppConfig, error) {
+	cfg := &AppConfig{}
+	if err := load(shipped, cfg); err != nil {
+		return nil, fmt.Errorf("load the shipped configuration: %w", err)
 	}
 	cfg.Paths.ScenariosDir = filepath.Join(home, "scenarios")
 	cfg.Paths.CustomNodeTypesDir = filepath.Join(home, "nodes", "custom")
 	cfg.Paths.VMDir = filepath.Join(home, "vm")
 	cfg.Management.UploadDir = filepath.Join(home, "uploads")
 	for i, root := range cfg.VCS.LocalRepositoryRoots {
-		if !filepath.IsAbs(root) {
-			cfg.VCS.LocalRepositoryRoots[i] = filepath.Join(home, root)
-		}
+		cfg.VCS.LocalRepositoryRoots[i] = inHome(home, root)
 	}
 	cfg.Wireless.WorkDir = inHome(home, cfg.Wireless.WorkDir)
+	cfg.Hardware.Ports, cfg.Hardware.Devices = nil, nil
+	for _, image := range cfg.Deployment.Images.All() {
+		image.BuildArgs = nil
+	}
 	return cfg, nil
 }
 

@@ -7,11 +7,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 
-	"heracles/backend/api"
 	"heracles/backend/config"
 	"heracles/backend/logging"
-	"heracles/backend/orchestration/githubauth"
 )
 
 // listening is the bound servers, ready to serve: the API first, then the
@@ -35,27 +34,37 @@ func listen(ctx context.Context, cfg *config.AppConfig, handler, modelProxy http
 	return &listening{servers: servers, listeners: listeners}, nil
 }
 
-// address is the API's bound address.
-func (l *listening) address() string {
-	return l.listeners[0].Addr().String()
+// url is where a browser on this host reaches the API: its bound address, or
+// the loopback one of a server bound to every interface.
+func (l *listening) url() string {
+	addr := l.listeners[0].Addr().(*net.TCPAddr)
+	ip := addr.IP
+	if ip.IsUnspecified() {
+		ip = net.IPv4(127, 0, 0, 1)
+	}
+	return "http://" + net.JoinHostPort(ip.String(), strconv.Itoa(addr.Port))
 }
 
-// Close releases the listeners of servers that never served.
+// Close stops every server at once, one that never served included. Nothing is
+// left to drain when it runs: the API server has shut down, and the model
+// proxy's callers are gone with their scenarios.
 func (l *listening) Close() {
-	for _, ln := range l.listeners {
-		_ = ln.Close()
+	for i, srv := range l.servers {
+		_ = srv.Close()
+		_ = l.listeners[i].Close()
 	}
 }
 
-// serve runs the bound servers until ctx ends or one fails. Shutdown ends
-// every stream of streams at once, ends the GitHub sessions, then lets
-// unary requests drain within api.shutdown_timeout. It logs on ctx's
-// logger.
-func serve(ctx context.Context, cfg *config.AppConfig, l *listening, streams *streamScope, githubAuth *githubauth.Service) error {
+// serve runs the bound servers until ctx ends or one fails, then calls release,
+// which ends what would hold a request open, and lets the API's unary requests
+// drain within api.shutdown_timeout. The model proxy still answers when it returns, for the
+// actors of the scenarios to tear down; listening.Close ends it. It logs on
+// ctx's logger.
+func serve(ctx context.Context, cfg *config.AppConfig, l *listening, release func()) error {
 	logger := logging.FromContext(ctx, nil)
 	logListeners(logger, cfg, l.listeners)
 
-	// Run every server; the first failure, or the signal, ends them all
+	// Run every server; the first failure, or the signal, ends the wait
 	serveErr := make(chan error, len(l.servers))
 	for i, srv := range l.servers {
 		go func() {
@@ -70,16 +79,12 @@ func serve(ctx context.Context, cfg *config.AppConfig, l *listening, streams *st
 	case <-ctx.Done():
 	}
 
-	// End open streams first, so only unary requests are left to drain
-	streams.End()
+	release()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.API.ShutdownTimeout)
 	defer cancel()
-	errs := []error{failure, githubAuth.Shutdown(shutdownCtx)}
-	for _, srv := range l.servers {
-		errs = append(errs, srv.Shutdown(shutdownCtx))
-	}
+	err := l.servers[0].Shutdown(shutdownCtx)
 	logger.Info("control plane stopped", "cause", context.Cause(ctx))
-	return errors.Join(errs...)
+	return errors.Join(failure, err)
 }
 
 // logListeners logs the bound addresses: the API first, then the model
@@ -128,7 +133,7 @@ func newAPIServer(cfg *config.AppConfig, handler http.Handler) *http.Server {
 }
 
 // newModelProxyServer builds the model proxy's server; its clients are
-// guest actor nodes, so every read is bounded and no CORS applies.
+// guest actor nodes, so every read is bounded.
 func newModelProxyServer(cfg *config.AppConfig, modelProxy http.Handler) *http.Server {
 	mp := cfg.Observer.ModelProxy
 	return &http.Server{
@@ -138,33 +143,4 @@ func newModelProxyServer(cfg *config.AppConfig, modelProxy http.Handler) *http.S
 		ReadTimeout:       mp.ReadTimeout,
 		IdleTimeout:       mp.IdleTimeout,
 	}
-}
-
-// serverHandler is the handler chain: CORS around the mux and, while the
-// GitHub integration is active, the exposure policy outermost, so it judges
-// every request, preflights included.
-func serverHandler(cfg *config.AppConfig, mux http.Handler, policy *api.OriginPolicy) http.Handler {
-	h := withCORS(cfg.API.CORSOrigin, mux)
-	if policy != nil {
-		h = policy.Wrap(h)
-	}
-	return h
-}
-
-// withCORS lets the configured browser origin call the API cross-origin;
-// an empty origin disables it.
-func withCORS(origin string, next http.Handler) http.Handler {
-	if origin == "" {
-		return next
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Connect-Protocol-Version, Connect-Timeout-Ms")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }

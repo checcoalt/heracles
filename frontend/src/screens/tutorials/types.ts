@@ -1,12 +1,12 @@
-/** A chapter as the catalog lists it, before its Markdown is loaded. */
+/** A chapter as the catalog lists it. */
 interface TutorialChapterMeta {
   /** The route segment: /tutorials/<slug>. */
   slug: string;
   title: string;
   subtitle: string;
   topics: readonly string[];
-  /** Minutes to read it, from its word count; unknown until the Markdown is loaded. */
-  minutes?: number;
+  /** Minutes to read it, at least one. */
+  minutes: number;
 }
 
 /** A section of the catalog: its chapters in reading order. */
@@ -45,7 +45,6 @@ export interface TutorialTemplate {
   id: string;
   name: string;
   description: string;
-  icon: string;
   /** How many nodes the scenario has. */
   nodes: number;
   requirements: readonly TemplateRequirement[];

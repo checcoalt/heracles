@@ -10,7 +10,7 @@
 # Two stages: the builder compiles FRR; the runtime carries the installed tree,
 # FRR's license and the shared libraries it links against.
 #
-# Every pinned input is an ARG; [deployment.build_args.frr] in config.toml
+# Every pinned input is an ARG; [deployment.images.frr.build_args] in config.toml
 # overrides any of them.
 
 # The Debian base of both stages, by index digest.

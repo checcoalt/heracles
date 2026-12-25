@@ -41,8 +41,6 @@ var (
 	// ErrSessionLimit means the session table is full of sessions that
 	// cannot be evicted (connected or connecting).
 	ErrSessionLimit = errors.New("too many browser sessions")
-	// ErrAttemptNotFound means the attempt is unknown to this session.
-	ErrAttemptNotFound = errors.New("no such authorization attempt in this session")
 	// ErrAlreadyAuthorized means a GitHub account is already connected.
 	ErrAlreadyAuthorized = errors.New("a GitHub account is already connected; log out first")
 	// ErrNotAuthorized means no GitHub account is connected.
@@ -50,12 +48,6 @@ var (
 	// ErrReauthorizationRequired means the credentials were lost and a new
 	// authorization is needed.
 	ErrReauthorizationRequired = errors.New("the GitHub authorization must be renewed")
-	// ErrCancelled ends an attempt the user cancelled.
-	ErrCancelled = errors.New("the authorization was cancelled")
-	// ErrExpired ends an attempt whose code expired.
-	ErrExpired = errors.New("the authorization code expired")
-	// ErrDenied ends an attempt the user denied on GitHub.
-	ErrDenied = errors.New("the authorization was denied on GitHub")
 	// ErrProviderConfiguration means GitHub refused the app's
 	// configuration: device flow disabled, or client ID rejected.
 	ErrProviderConfiguration = errors.New("GitHub refused the app configuration (device flow disabled or client ID rejected)")
@@ -71,9 +63,6 @@ var (
 	// ErrForbidden is a 403 that is not a rate limit: the credentials are
 	// fine, the request is not allowed.
 	ErrForbidden = errors.New("GitHub refused the request")
-	// ErrIdentityMismatch means GitHub reports a different user than the
-	// connected one; the credentials were dropped.
-	ErrIdentityMismatch = errors.New("the GitHub account does not match the connected one")
 )
 
 // errClosed is reported after Shutdown.
@@ -143,11 +132,6 @@ const (
 	AttemptFailed
 )
 
-// Active reports whether the attempt has not ended yet.
-func (s AttemptStatus) Active() bool {
-	return s == AttemptRequestingCode || s == AttemptAwaitingUser || s == AttemptVerifying
-}
-
 // Attempt is the public view of a device-flow attempt: no device code.
 type Attempt struct {
 	ID              string
@@ -155,8 +139,7 @@ type Attempt struct {
 	UserCode        string
 	VerificationURI string
 	ExpiresAt       time.Time
-	// Failure is the reason of an AttemptFailed outcome (or the outcome's
-	// own error for denied, expired, cancelled).
+	// Failure is the reason of an AttemptFailed outcome.
 	Failure error
 	// Retrying reports a transient failure the polling is retrying.
 	Retrying bool
@@ -164,11 +147,9 @@ type Attempt struct {
 
 // Account is the public identity of the connected GitHub user.
 type Account struct {
-	ID         int64
 	Login      string
 	Name       string
 	ProfileURL string
-	VerifiedAt time.Time
 }
 
 // Snapshot is what a tab sees of its session at one state version.
@@ -182,13 +163,11 @@ type Snapshot struct {
 	Integration Integration
 	Status      AuthStatus
 	// Account is the connected account, or the last one when a new
-	// authorization is required.
+	// authorization is required or in progress.
 	Account *Account
 	// Attempt is the active attempt, or the last one that ended.
 	Attempt      *Attempt
 	AuthorizedAt time.Time
-	// ReauthReason is why a new authorization is required.
-	ReauthReason error
 	// SessionExpiresAt is when the session ends at the latest (its idle
 	// timeout may end it earlier).
 	SessionExpiresAt time.Time
@@ -228,10 +207,8 @@ type Settings struct {
 	// and identity verification.
 	RetryLimit   int
 	RetryBackoff time.Duration
-	// RefreshMargin is how early an access token is refreshed;
-	// RefreshRetryLimit how many uncertain refreshes are tolerated.
-	RefreshMargin     time.Duration
-	RefreshRetryLimit int
+	// RefreshMargin is how early an access token is refreshed.
+	RefreshMargin time.Duration
 	// Session limits.
 	SessionIdleTimeout time.Duration
 	SessionMaxLifetime time.Duration
@@ -255,7 +232,6 @@ func SettingsFrom(cfg *config.AppConfig) Settings {
 		RetryLimit:          g.RetryLimit,
 		RetryBackoff:        g.RetryBackoff,
 		RefreshMargin:       g.RefreshMargin,
-		RefreshRetryLimit:   g.RefreshRetryLimit,
 		SessionIdleTimeout:  g.SessionIdleTimeout,
 		SessionMaxLifetime:  g.SessionMaxLifetime,
 		MaxSessions:         g.MaxSessions,
@@ -322,14 +298,9 @@ func (s *Service) Integration() Integration {
 }
 
 // Shutdown ends every session (credentials dropped, workers cancelled) and
-// waits, within ctx, for every worker to return. Calls after the first
-// return at once.
+// waits, within ctx, for every worker to return.
 func (s *Service) Shutdown(ctx context.Context) error {
-	ended, first := s.detachSessions()
-	if !first {
-		return nil
-	}
-	for _, sess := range ended {
+	for _, sess := range s.detachSessions() {
 		sess.mu.Lock()
 		s.endLocked(sess)
 		sess.mu.Unlock()
@@ -342,22 +313,19 @@ func (s *Service) Shutdown(ctx context.Context) error {
 }
 
 // detachSessions marks the service closed and empties its tables,
-// returning the sessions it held; first is false when it was already
-// closed.
-func (s *Service) detachSessions() (ended []*session, first bool) {
+// returning the sessions it held.
+func (s *Service) detachSessions() []*session {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return nil, false
-	}
 	s.closed = true
+	var ended []*session
 	for _, sess := range s.sessions {
 		sess.timer.Stop()
 		ended = append(ended, sess)
 	}
 	s.sessions = map[string]*session{}
 	s.retired = map[string]retiredCookie{}
-	return ended, true
+	return ended
 }
 
 // waitWorkers waits until no attempt or refresh worker runs, or ctx ends;
@@ -410,16 +378,10 @@ func serviceError(err error) error {
 		return &RateLimitedError{RetryAfter: rl.RetryAfter}
 	case errors.Is(err, domain.ErrDeviceFlowDisabled), errors.Is(err, domain.ErrClientRejected):
 		return ErrProviderConfiguration
-	case errors.Is(err, domain.ErrAccessDenied):
-		return ErrDenied
-	case errors.Is(err, domain.ErrExpiredToken):
-		return ErrExpired
 	case errors.Is(err, domain.ErrForbidden):
 		return ErrForbidden
 	case errors.Is(err, domain.ErrInvalidResponse):
 		return ErrInvalidProviderResponse
-	case errors.Is(err, domain.ErrUnavailable):
-		return ErrProviderUnavailable
 	case errors.As(err, &oauth), errors.Is(err, domain.ErrBadRefreshToken), errors.Is(err, domain.ErrUnauthorized):
 		return ErrProviderRejected
 	default:

@@ -16,31 +16,22 @@ import (
 // remoteStateFormat is the remote.json format.
 const remoteStateFormat = 1
 
-// incomingPackName is the file a downloaded packfile is written to, in an
-// import or link staging and in an Incoming directory alike.
+// incomingPackName is the file a downloaded packfile is written to.
 const incomingPackName = "incoming.pack"
 
-// RemoteState is a scenario instance's metadata about its remote, stored in
-// .heracles/git/remote.json: the last verification and its outcome.
+// RemoteState is when a scenario's branches were last compared with GitHub's,
+// stored in .heracles/git/remote.json.
 type RemoteState struct {
-	Format   int    `json:"format"`
-	Instance string `json:"instance_id"`
-	// BaseID and PublicationID are the remote identity this state was
-	// observed for; a state recorded for another identity is stale and read
-	// as empty.
-	BaseID        int64 `json:"base_id"`
-	PublicationID int64 `json:"publication_id"`
+	Format int `json:"format"`
 	// VerifiedAt is when the last fetch succeeded.
 	VerifiedAt time.Time `json:"verified_at,omitzero"`
-	// AttemptedAt is when the last fetch was attempted; Failure names why it
-	// failed, empty when it succeeded.
-	AttemptedAt time.Time `json:"attempted_at,omitzero"`
-	Failure     string    `json:"failure,omitempty"`
+	// FailedAt is when a later one failed, zero when none did.
+	FailedAt time.Time `json:"failed_at,omitzero"`
 }
 
-// ReadRemoteState returns scenario id's remote state for instance and
-// remote, or the zero state when none was recorded for exactly them.
-func (r *Repository) ReadRemoteState(ctx context.Context, id, instance string, remote Remote) (RemoteState, error) {
+// ReadRemoteState returns scenario id's remote state, or the zero state when
+// none was recorded.
+func (r *Repository) ReadRemoteState(ctx context.Context, id string) (RemoteState, error) {
 	logging.Trace(ctx, nil, "read remote state", "scenario_id", id)
 	dir, err := r.ExistingDir(id)
 	if err != nil {
@@ -58,27 +49,23 @@ func (r *Repository) ReadRemoteState(ctx context.Context, id, instance string, r
 	if err := json.Unmarshal(data, &st); err != nil || st.Format != remoteStateFormat {
 		return RemoteState{}, fmt.Errorf("scenario %q: malformed remote state: %w", id, ErrRecoveryNeeded)
 	}
-	if st.Instance != instance || st.BaseID != remote.Base.ID || st.PublicationID != remote.Publication.ID {
-		return RemoteState{}, nil
-	}
 	return st, nil
 }
 
-// WriteRemoteState atomically replaces scenario id's remote state with st,
-// stamped with instance and remote. The git/ area must exist.
-func (r *Repository) WriteRemoteState(ctx context.Context, id, instance string, remote Remote, st RemoteState) error {
+// WriteRemoteState atomically replaces scenario id's remote state with st. The
+// git/ area must exist.
+func (r *Repository) WriteRemoteState(ctx context.Context, id string, st RemoteState) error {
 	logging.Trace(ctx, nil, "write remote state", "scenario_id", id)
 	gitDir, err := r.gitDir(id)
 	if err != nil {
 		return err
 	}
-	return writeRemoteStateTo(gitDir, instance, remote, st)
+	return writeRemoteStateTo(gitDir, st)
 }
 
-// writeRemoteStateTo writes st, stamped, as gitDir's remote.json.
-func writeRemoteStateTo(gitDir, instance string, remote Remote, st RemoteState) error {
-	st.Format, st.Instance = remoteStateFormat, instance
-	st.BaseID, st.PublicationID = remote.Base.ID, remote.Publication.ID
+// writeRemoteStateTo writes st as gitDir's remote.json.
+func writeRemoteStateTo(gitDir string, st RemoteState) error {
+	st.Format = remoteStateFormat
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode remote state: %w", err)
@@ -89,31 +76,18 @@ func writeRemoteStateTo(gitDir, instance string, remote Remote, st RemoteState) 
 	return nil
 }
 
-// Incoming is a directory in a scenario's local temporary area where one
-// download from a remote lands before it is installed.
-type Incoming struct {
-	path string
-}
-
-// NewIncoming creates a download directory for linked scenario id.
-func (r *Repository) NewIncoming(ctx context.Context, id string) (*Incoming, error) {
-	logging.Trace(ctx, nil, "create incoming download", "scenario_id", id)
+// NewFetchPack creates a directory in scenario id's local temporary area for the
+// download of one fetch, and returns the path of its packfile and what removes
+// both; recovery removes one left behind.
+func (r *Repository) NewFetchPack(ctx context.Context, id string) (pack string, remove func(), err error) {
+	logging.Trace(ctx, nil, "create fetch directory", "scenario_id", id)
 	dir, err := r.ExistingDir(id)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	if _, err := os.Stat(filepath.Join(dir, gitRel)); err != nil {
-		return nil, fmt.Errorf("scenario %q: %w", id, ErrNotLinked)
-	}
-	path, err := newLocalTmpDir(dir, "fetch-")
+	tmp, err := newLocalTmpDir(dir, "fetch-")
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	return &Incoming{path: path}, nil
+	return filepath.Join(tmp, incomingPackName), func() { _ = os.RemoveAll(tmp) }, nil
 }
-
-// PackPath is where the downloaded packfile goes.
-func (in *Incoming) PackPath() string { return filepath.Join(in.path, incomingPackName) }
-
-// Discard removes the download directory.
-func (in *Incoming) Discard() { _ = os.RemoveAll(in.path) }

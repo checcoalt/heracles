@@ -22,33 +22,21 @@ type API struct {
 	ShutdownTimeout time.Duration `toml:"shutdown_timeout"`
 	// IdleTimeout closes a keep-alive connection idle this long.
 	IdleTimeout time.Duration `toml:"idle_timeout"`
-	// CORSOrigin is the one exact browser origin allowed to call the API
-	// cross-origin; empty disables CORS handling.
-	CORSOrigin string `toml:"cors_origin"`
-	// AllowedOrigins are the exact browser origins of a personal local
-	// installation. While the GitHub integration is active, the server
-	// refuses a request whose Host or Origin is not one of them.
+	// AllowedOrigins are the exact browser origins the server accepts besides
+	// its own address: a request with any other Host or Origin is refused.
 	AllowedOrigins []string `toml:"allowed_origins"`
 }
 
-// validate checks the listener and its timeouts, and that every origin,
-// the CORS one included, is an exact origin.
+// validate checks the listener and its timeouts, and that every allowed
+// origin is an exact origin.
 func (a API) validate() error {
-	if err := cmp.Or(
+	return cmp.Or(
 		validateListenAddress(a.Address),
 		positive("api.read_header_timeout", a.ReadHeaderTimeout),
 		positive("api.shutdown_timeout", a.ShutdownTimeout),
 		positive("api.idle_timeout", a.IdleTimeout),
 		validateAllowedOrigins(a.AllowedOrigins),
-	); err != nil {
-		return err
-	}
-	if a.CORSOrigin != "" {
-		if _, err := parseOrigin(a.CORSOrigin); err != nil {
-			return fmt.Errorf("config: api.cors_origin %w", err)
-		}
-	}
-	return nil
+	)
 }
 
 // validateListenAddress checks api.address is host:port with a port number
@@ -73,7 +61,7 @@ func validateListenAddress(addr string) error {
 }
 
 // validateAllowedOrigins checks every api.allowed_origins entry is an exact
-// origin, whether or not the GitHub integration is enabled.
+// origin.
 func validateAllowedOrigins(origins []string) error {
 	for i, raw := range origins {
 		if _, err := parseOrigin(raw); err != nil {

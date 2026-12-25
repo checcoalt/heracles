@@ -17,8 +17,7 @@ tutorials_dir = "tutorials"
 
 [api]
 address = "127.0.0.1:8080"
-cors_origin = "*"
-allowed_origins = ["http://localhost:8080"]
+allowed_origins = ["http://localhost:5174"]
 
 [deployment]
 published_port_address = "127.0.0.1"
@@ -65,16 +64,14 @@ func TestPatchConfigSetsTheTestKeys(t *testing.T) {
 				"[github]\nenabled = false\nclient_id = \"Iv23liRealAppId\"",
 				"[observer.model_proxy]\nenabled = true",
 				`tutorials_dir = "tutorials"`,
-				`cors_origin = "*"`,
 			},
 		},
 		{
-			name: "WithGitHub enables it for the server's own origin only",
+			name: "WithGitHub enables it with a client ID of its own",
 			opts: options{github: true},
 			want: []string{
 				"[github]\nenabled = true\nclient_id = \"" + testClientID + "\"",
-				`allowed_origins = ["http://127.0.0.1:41000"]`,
-				`cors_origin = ""`,
+				`allowed_origins = ["http://localhost:5174"]`,
 			},
 			notWant: []string{"Iv23liRealAppId"},
 		},
@@ -84,7 +81,7 @@ func TestPatchConfigSetsTheTestKeys(t *testing.T) {
 			want: []string{`tutorials_dir = "e2e/testdata/tutorials"`},
 		},
 		{
-			name:    "FromHome's edit runs last",
+			name:    "EditConfig's edit runs last",
 			opts:    options{editConfig: func(text string) string { return strings.ReplaceAll(text, "[wireless]\n", "") }},
 			want:    []string{`vm_dir = "/tmp/heracles-e2e-x/vm"`},
 			notWant: []string{"[wireless]"},
@@ -125,8 +122,6 @@ func TestPatchConfigRefusesAMissingKey(t *testing.T) {
 		{"github without enabled first", strings.Replace(template, "[github]\nenabled = true\n", "[github]\n", 1), "does not open with its enabled key", options{}},
 		{"github enabled without a github section", strings.Replace(template, "[github]\n", "", 1), "no [github] section", options{github: true}},
 		{"github enabled without client_id", strings.Replace(template, "client_id = \"Iv23liRealAppId\"\n", "", 1), `"client_id" not found`, options{github: true}},
-		{"github enabled without allowed_origins", strings.Replace(template, "allowed_origins = [\"http://localhost:8080\"]\n", "", 1), `"allowed_origins" not found`, options{github: true}},
-		{"github enabled without cors_origin", strings.Replace(template, "cors_origin = \"*\"\n", "", 1), `"cors_origin" not found`, options{github: true}},
 		{"tutorials key absent", strings.Replace(template, "tutorials_dir = \"tutorials\"\n", "", 1), `"tutorials_dir" not found`, options{values: [][2]string{{"tutorials_dir", "e2e/testdata/tutorials"}}}},
 	}
 	for _, c := range cases {
@@ -180,16 +175,16 @@ func TestLineValueMatchesOnlyALineStart(t *testing.T) {
 // directories exist under home and the address is the one written.
 func TestWriteConfigPatchesTheCheckoutTemplate(t *testing.T) {
 	home := t.TempDir()
-	path, address, err := writeConfig(RepoRoot(t), home, options{github: true, values: [][2]string{{"tutorials_dir", "e2e/testdata/tutorials"}}})
+	address, err := writeConfig(RepoRoot(t), home, options{github: true, values: [][2]string{{"tutorials_dir", "e2e/testdata/tutorials"}}})
 	if err != nil {
 		t.Fatalf("writeConfig: %v", err)
 	}
-	data, err := os.ReadFile(path) // #nosec G304 -- the file writeConfig just wrote.
+	data, err := os.ReadFile(filepath.Join(home, "config.toml")) // #nosec G304 -- the file writeConfig just wrote.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path != filepath.Join(home, "config.toml") || !strings.Contains(string(data), "\naddress = \""+address+"\"") {
-		t.Errorf("writeConfig = %s, %s; want home/config.toml listening on the returned address", path, address)
+	if !strings.Contains(string(data), "\naddress = \""+address+"\"") {
+		t.Errorf("writeConfig = %s; want the file listening on it", address)
 	}
 	for _, dir := range storageDirs(home) {
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
@@ -201,7 +196,7 @@ func TestWriteConfigPatchesTheCheckoutTemplate(t *testing.T) {
 // TestWriteConfigWithoutTemplate checks a checkout without config.toml is
 // reported, not mistaken for an empty configuration.
 func TestWriteConfigWithoutTemplate(t *testing.T) {
-	if _, _, err := writeConfig(t.TempDir(), t.TempDir(), options{}); err == nil || !strings.Contains(err.Error(), "read template config.toml") {
+	if _, err := writeConfig(t.TempDir(), t.TempDir(), options{}); err == nil || !strings.Contains(err.Error(), "read template config.toml") {
 		t.Errorf("writeConfig without a template = %v, want a read error", err)
 	}
 }
@@ -214,21 +209,21 @@ func TestWriteConfigFailures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "config.toml"), []byte("[paths]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := writeConfig(root, t.TempDir(), options{}); err == nil || !strings.Contains(err.Error(), "not found") {
+	if _, err := writeConfig(root, t.TempDir(), options{}); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Errorf("writeConfig with an incomplete template = %v, want a missing-key error", err)
 	}
 	home := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(home, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := writeConfig(RepoRoot(t), home, options{}); err == nil || !strings.Contains(err.Error(), "create ") {
+	if _, err := writeConfig(RepoRoot(t), home, options{}); err == nil || !strings.Contains(err.Error(), "create ") {
 		t.Errorf("writeConfig with a file as home = %v, want a create error", err)
 	}
 	blocked := t.TempDir()
 	if err := os.Mkdir(filepath.Join(blocked, "config.toml"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := writeConfig(RepoRoot(t), blocked, options{}); err == nil || !strings.Contains(err.Error(), "write ") {
+	if _, err := writeConfig(RepoRoot(t), blocked, options{}); err == nil || !strings.Contains(err.Error(), "write ") {
 		t.Errorf("writeConfig over a directory named config.toml = %v, want a write error", err)
 	}
 }

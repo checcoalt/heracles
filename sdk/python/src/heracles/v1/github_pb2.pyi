@@ -46,20 +46,15 @@ class GitHubErrorReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     GIT_HUB_ERROR_REASON_SESSION_ROTATED: _ClassVar[GitHubErrorReason]
     GIT_HUB_ERROR_REASON_CSRF_INVALID: _ClassVar[GitHubErrorReason]
     GIT_HUB_ERROR_REASON_SESSION_LIMIT: _ClassVar[GitHubErrorReason]
-    GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND: _ClassVar[GitHubErrorReason]
     GIT_HUB_ERROR_REASON_ALREADY_AUTHORIZED: _ClassVar[GitHubErrorReason]
     GIT_HUB_ERROR_REASON_NOT_AUTHORIZED: _ClassVar[GitHubErrorReason]
     GIT_HUB_ERROR_REASON_REAUTHORIZATION_REQUIRED: _ClassVar[GitHubErrorReason]
-    GIT_HUB_ERROR_REASON_CANCELLED: _ClassVar[GitHubErrorReason]
-    GIT_HUB_ERROR_REASON_EXPIRED: _ClassVar[GitHubErrorReason]
-    GIT_HUB_ERROR_REASON_DENIED: _ClassVar[GitHubErrorReason]
     GIT_HUB_ERROR_REASON_PROVIDER_CONFIGURATION: _ClassVar[GitHubErrorReason]
     GIT_HUB_ERROR_REASON_PROVIDER_REJECTED: _ClassVar[GitHubErrorReason]
     GIT_HUB_ERROR_REASON_PROVIDER_UNAVAILABLE: _ClassVar[GitHubErrorReason]
     GIT_HUB_ERROR_REASON_RATE_LIMITED: _ClassVar[GitHubErrorReason]
     GIT_HUB_ERROR_REASON_INVALID_PROVIDER_RESPONSE: _ClassVar[GitHubErrorReason]
     GIT_HUB_ERROR_REASON_FORBIDDEN: _ClassVar[GitHubErrorReason]
-    GIT_HUB_ERROR_REASON_IDENTITY_MISMATCH: _ClassVar[GitHubErrorReason]
 GIT_HUB_INTEGRATION_STATE_UNSPECIFIED: GitHubIntegrationState
 GIT_HUB_INTEGRATION_STATE_DISABLED: GitHubIntegrationState
 GIT_HUB_INTEGRATION_STATE_UNAVAILABLE: GitHubIntegrationState
@@ -85,28 +80,21 @@ GIT_HUB_ERROR_REASON_SESSION_REQUIRED: GitHubErrorReason
 GIT_HUB_ERROR_REASON_SESSION_ROTATED: GitHubErrorReason
 GIT_HUB_ERROR_REASON_CSRF_INVALID: GitHubErrorReason
 GIT_HUB_ERROR_REASON_SESSION_LIMIT: GitHubErrorReason
-GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND: GitHubErrorReason
 GIT_HUB_ERROR_REASON_ALREADY_AUTHORIZED: GitHubErrorReason
 GIT_HUB_ERROR_REASON_NOT_AUTHORIZED: GitHubErrorReason
 GIT_HUB_ERROR_REASON_REAUTHORIZATION_REQUIRED: GitHubErrorReason
-GIT_HUB_ERROR_REASON_CANCELLED: GitHubErrorReason
-GIT_HUB_ERROR_REASON_EXPIRED: GitHubErrorReason
-GIT_HUB_ERROR_REASON_DENIED: GitHubErrorReason
 GIT_HUB_ERROR_REASON_PROVIDER_CONFIGURATION: GitHubErrorReason
 GIT_HUB_ERROR_REASON_PROVIDER_REJECTED: GitHubErrorReason
 GIT_HUB_ERROR_REASON_PROVIDER_UNAVAILABLE: GitHubErrorReason
 GIT_HUB_ERROR_REASON_RATE_LIMITED: GitHubErrorReason
 GIT_HUB_ERROR_REASON_INVALID_PROVIDER_RESPONSE: GitHubErrorReason
 GIT_HUB_ERROR_REASON_FORBIDDEN: GitHubErrorReason
-GIT_HUB_ERROR_REASON_IDENTITY_MISMATCH: GitHubErrorReason
 
 class GitHubError(_message.Message):
-    __slots__ = ("reason", "retry_after_seconds")
+    __slots__ = ("reason",)
     REASON_FIELD_NUMBER: _ClassVar[int]
-    RETRY_AFTER_SECONDS_FIELD_NUMBER: _ClassVar[int]
     reason: GitHubErrorReason
-    retry_after_seconds: int
-    def __init__(self, reason: _Optional[_Union[GitHubErrorReason, str]] = ..., retry_after_seconds: _Optional[int] = ...) -> None: ...
+    def __init__(self, reason: _Optional[_Union[GitHubErrorReason, str]] = ...) -> None: ...
 
 class GitHubIntegration(_message.Message):
     __slots__ = ("state", "problems", "authorizations_url", "installation_url")
@@ -121,18 +109,14 @@ class GitHubIntegration(_message.Message):
     def __init__(self, state: _Optional[_Union[GitHubIntegrationState, str]] = ..., problems: _Optional[_Iterable[str]] = ..., authorizations_url: _Optional[str] = ..., installation_url: _Optional[str] = ...) -> None: ...
 
 class GitHubAccount(_message.Message):
-    __slots__ = ("id", "login", "name", "profile_url", "verified_at")
-    ID_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("login", "name", "profile_url")
     LOGIN_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     PROFILE_URL_FIELD_NUMBER: _ClassVar[int]
-    VERIFIED_AT_FIELD_NUMBER: _ClassVar[int]
-    id: int
     login: str
     name: str
     profile_url: str
-    verified_at: _timestamp_pb2.Timestamp
-    def __init__(self, id: _Optional[int] = ..., login: _Optional[str] = ..., name: _Optional[str] = ..., profile_url: _Optional[str] = ..., verified_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    def __init__(self, login: _Optional[str] = ..., name: _Optional[str] = ..., profile_url: _Optional[str] = ...) -> None: ...
 
 class GitHubAuthorizationAttempt(_message.Message):
     __slots__ = ("attempt_id", "status", "user_code", "verification_uri", "expires_at", "failure", "retrying", "retry_after_seconds")
@@ -155,7 +139,7 @@ class GitHubAuthorizationAttempt(_message.Message):
     def __init__(self, attempt_id: _Optional[str] = ..., status: _Optional[_Union[GitHubAttemptStatus, str]] = ..., user_code: _Optional[str] = ..., verification_uri: _Optional[str] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failure: _Optional[_Union[GitHubErrorReason, str]] = ..., retrying: _Optional[bool] = ..., retry_after_seconds: _Optional[int] = ...) -> None: ...
 
 class GitHubSession(_message.Message):
-    __slots__ = ("epoch", "state_version", "integration", "status", "account", "attempt", "authorized_at", "reauthorization_reason", "session_expires_at", "session_poll_interval_ms", "attempt_poll_interval_ms")
+    __slots__ = ("epoch", "state_version", "integration", "status", "account", "attempt", "authorized_at", "session_expires_at", "session_poll_interval_ms", "attempt_poll_interval_ms")
     EPOCH_FIELD_NUMBER: _ClassVar[int]
     STATE_VERSION_FIELD_NUMBER: _ClassVar[int]
     INTEGRATION_FIELD_NUMBER: _ClassVar[int]
@@ -163,7 +147,6 @@ class GitHubSession(_message.Message):
     ACCOUNT_FIELD_NUMBER: _ClassVar[int]
     ATTEMPT_FIELD_NUMBER: _ClassVar[int]
     AUTHORIZED_AT_FIELD_NUMBER: _ClassVar[int]
-    REAUTHORIZATION_REASON_FIELD_NUMBER: _ClassVar[int]
     SESSION_EXPIRES_AT_FIELD_NUMBER: _ClassVar[int]
     SESSION_POLL_INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
     ATTEMPT_POLL_INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
@@ -174,11 +157,10 @@ class GitHubSession(_message.Message):
     account: GitHubAccount
     attempt: GitHubAuthorizationAttempt
     authorized_at: _timestamp_pb2.Timestamp
-    reauthorization_reason: GitHubErrorReason
     session_expires_at: _timestamp_pb2.Timestamp
     session_poll_interval_ms: int
     attempt_poll_interval_ms: int
-    def __init__(self, epoch: _Optional[str] = ..., state_version: _Optional[int] = ..., integration: _Optional[_Union[GitHubIntegration, _Mapping]] = ..., status: _Optional[_Union[GitHubAuthStatus, str]] = ..., account: _Optional[_Union[GitHubAccount, _Mapping]] = ..., attempt: _Optional[_Union[GitHubAuthorizationAttempt, _Mapping]] = ..., authorized_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., reauthorization_reason: _Optional[_Union[GitHubErrorReason, str]] = ..., session_expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., session_poll_interval_ms: _Optional[int] = ..., attempt_poll_interval_ms: _Optional[int] = ...) -> None: ...
+    def __init__(self, epoch: _Optional[str] = ..., state_version: _Optional[int] = ..., integration: _Optional[_Union[GitHubIntegration, _Mapping]] = ..., status: _Optional[_Union[GitHubAuthStatus, str]] = ..., account: _Optional[_Union[GitHubAccount, _Mapping]] = ..., attempt: _Optional[_Union[GitHubAuthorizationAttempt, _Mapping]] = ..., authorized_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., session_expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., session_poll_interval_ms: _Optional[int] = ..., attempt_poll_interval_ms: _Optional[int] = ...) -> None: ...
 
 class GetSessionRequest(_message.Message):
     __slots__ = ()
@@ -205,10 +187,8 @@ class StartAuthorizationResponse(_message.Message):
     def __init__(self, session: _Optional[_Union[GitHubSession, _Mapping]] = ..., csrf_token: _Optional[str] = ...) -> None: ...
 
 class CancelAuthorizationRequest(_message.Message):
-    __slots__ = ("attempt_id",)
-    ATTEMPT_ID_FIELD_NUMBER: _ClassVar[int]
-    attempt_id: str
-    def __init__(self, attempt_id: _Optional[str] = ...) -> None: ...
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
 class CancelAuthorizationResponse(_message.Message):
     __slots__ = ("session",)
@@ -221,16 +201,6 @@ class LogoutRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class LogoutResponse(_message.Message):
-    __slots__ = ("session",)
-    SESSION_FIELD_NUMBER: _ClassVar[int]
-    session: GitHubSession
-    def __init__(self, session: _Optional[_Union[GitHubSession, _Mapping]] = ...) -> None: ...
-
-class VerifyAccountRequest(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
-
-class VerifyAccountResponse(_message.Message):
     __slots__ = ("session",)
     SESSION_FIELD_NUMBER: _ClassVar[int]
     session: GitHubSession

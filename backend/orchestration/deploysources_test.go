@@ -39,7 +39,7 @@ func newOrchAndLibrary(t *testing.T, root string, dep deployment.Deployer) (*Orc
 	t.Helper()
 	cfg := testOrchConfig(root)
 	coord := testCoordinator(t, cfg)
-	o := newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, coord, slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, coord, slog.New(slog.DiscardHandler))
 	lib := newTestLibrary(t, cfg, o, coord)
 	return o, lib
 }
@@ -48,11 +48,7 @@ func newOrchAndLibrary(t *testing.T, root string, dep deployment.Deployer) (*Orc
 // next to o, with no Git storage to guard.
 func newTestLibrary(t *testing.T, cfg *config.AppConfig, o *Orchestrator, coord *sources.Coordinator) *management.Library {
 	t.Helper()
-	lib, err := management.NewLibrary(cfg, slog.New(slog.DiscardHandler), coord, runningGuard{o}, o, &tutorial.Catalog{}, noDisk{}, noDisk{})
-	if err != nil {
-		t.Fatalf("NewLibrary: %v", err)
-	}
-	return lib
+	return management.NewLibrary(cfg, slog.New(slog.DiscardHandler), coord, runningGuard{o}, o, &tutorial.Catalog{}, noDisk{}, noDisk{})
 }
 
 // noDisk is a management.DiskProbe these tests never reach.
@@ -341,7 +337,7 @@ func TestOpenPLCProgramRunsTheOpenPLCImage(t *testing.T) {
 	if _, err := o.OpenPLCProgram(context.Background(), []byte(openPLCProject(t))); err == nil {
 		t.Fatal("a compile that never ends = nil, want an error")
 	}
-	if len(dep.deployed) != 1 || dep.deployed[0].Image != o.cfg.Deployment.OpenPLCImage || len(dep.removed) != 1 {
+	if len(dep.deployed) != 1 || dep.deployed[0].Image != o.cfg.Deployment.Images.OpenPLC.Image || len(dep.removed) != 1 {
 		t.Fatalf("deployed %+v, removed %v; want one openplc-runner container, removed", dep.deployed, dep.removed)
 	}
 }

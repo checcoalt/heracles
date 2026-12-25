@@ -19,7 +19,7 @@ classDiagram
         +Events(ctx, id) Event stream
         +ListObservedRuns(ctx, id, run) ObservedRun[]
         +DownloadDeployLog(ctx, id) Event[]
-        +PutConfig(ctx, updates, lists, removals) error
+        +PutConfig(ctx, updates, lists, removals) ConfigView, error
     }
     class Orchestrator {
         -cfg AppConfig
@@ -67,11 +67,11 @@ classDiagram
 | `Orchestrator` | Implements `Control`. Owns the registry, the claims on what a scenario takes whole on the host (published ports, simulated radios, real ports and radios, hardware-in-the-loop devices) and, when the model proxy is enabled, the actor identity registry. |
 | `Adapters` | The host ports the composition root injects; a nil port disables what needs it. |
 | `SourceProvenance` | Identifies the sources a deploy snapshotted (tree, commit, clean). The version-control service installs it with `UseSourceProvenance` before the first deploy. |
-| `ConfigView`, `FrameworkBuildArgs` | The saved configuration (what `PutConfig` wrote) next to the running one (fixed at boot, with the commit author as saved, which `CommitAuthor` gives to `orchestration/vcs`), and the build arguments of each framework image, resolved against their Dockerfiles. `PutConfig` refuses a new override naming no `ARG` of a readable Dockerfile. |
+| `ConfigView`, `FrameworkBuildArgs` | The saved configuration (as read at boot, or as `PutConfig` last wrote it) next to the running one (fixed at boot, with the commit author as saved, which `CommitAuthor` gives to `orchestration/vcs`), and the build arguments each framework image's Dockerfile declares. `PutConfig` answers the same view, and refuses an edit of `[paths]` that would stop the next start. An override naming no `ARG` is refused by the build. |
 | `ObservedRun`, `ObservedRunRef` | An observer run as listed, with whether a running scenario still writes it; and the scenario and run id that name one. |
 | `DockerInventory`, `PruneResult`, `DockerResourceKind` | The host's Docker resources, a prune's outcome and the kinds of resource, as the deployment domain names them. `ListDockerResources` clears the scenario and the node of a resource of another home, whose ids may repeat this one's. `PruneDocker` refuses the images with `ErrDeployInProgress` while this instance builds a scenario or a deploy's startup runs, since an image just built or pulled has no container yet; a build or a startup that begins during a prune of the images waits for its end, or for its own stop. |
 
-A type or an error of `management`, `sources`, `session`, `events` or `observer` keeps its own name: `api` imports the package that owns it. `NodeSignal`, `TutorialChapter` and the other aliases name the domain's types, so `api` never imports the domain.
+A type or an error of `management`, `sources`, `session`, `events` or `observer` keeps its own name: `api` imports the package that owns it. `NodeSignal` and the other aliases name the domain's types, so `api` never imports the domain.
 
 ## Data flows
 
@@ -219,7 +219,7 @@ flowchart LR
 ```
 
 - **Config keys:** it reads, at construction and per deploy, [`[orchestration]`](../../config-reference.md#orchestration) (`evidence_timeout`, `source_lock_warn_after`), [`[deployment]`](../../config-reference.md#deployment), [`[hardware]`](../../config-reference.md#hardware), [`[wireless]`](../../config-reference.md#wireless) (`radio_rename_timeout`, `radio_rename_poll_interval`), [`[signal]`](../../config-reference.md#signal), [`[can]`](../../config-reference.md#can), [`[observer]`](../../config-reference.md#observer), [`[observer.model_proxy]`](../../config-reference.md#observermodel_proxy) (`enabled`, `listen`), and from [`[paths]`](../../config-reference.md#paths) the scenario, node-type and VM directories. `api.address` reaches the hardware manager. The configuration is fixed at boot; `PutConfig` changes only the saved copy.
-- **Host resources:** `var/deploy.log` and `var/failure.json` under each scenario directory, the observer runs under `observed/`, `config.toml` on `PutConfig`, and, through the injected ports, Docker, the host's network namespaces, radios, CAN interfaces and hardware ports. `CheckScenario` and `Deploy` probe each published host port through the injected `PortProbe`, which binds it and closes it at once.
+- **Host resources:** `var/deploy.log` and `var/failure.json` under each scenario directory, the observer runs under `observed/`, `config.toml` on `PutConfig`, only the keys that differ from the defaults, and, through the injected ports, Docker, the host's network namespaces, radios, CAN interfaces and hardware ports. `CheckScenario` and `Deploy` probe each published host port through the injected `PortProbe`, which binds it and closes it at once.
 
 ## Invariants and errors
 

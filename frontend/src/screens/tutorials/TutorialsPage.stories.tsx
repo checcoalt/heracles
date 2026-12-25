@@ -3,7 +3,6 @@ import { MemoryRouter } from 'react-router-dom';
 import { PROGRESS_KEY } from './progress';
 import { TEST_SECTIONS, blockedStorage, memoryStorage } from './testData';
 import { TutorialsPage } from './TutorialsPage';
-import type { TutorialSectionMeta } from './types';
 import { sampleTutorialCalls } from './sampleContent';
 
 /** Progress as a returning reader left it: two chapters done, the third opened. */
@@ -14,11 +13,6 @@ const RETURNING = {
     'closing-the-loop': { opened: 5 },
   },
 };
-
-/** A chapter without its reading time, as before its Markdown is loaded. */
-function withoutMinutes(c: TutorialSectionMeta['chapters'][number]) {
-  return { slug: c.slug, title: c.title, subtitle: c.subtitle, topics: c.topics };
-}
 
 const meta = {
   title: 'Screens/Tutorials/TutorialsPage',
@@ -69,17 +63,10 @@ export const AllDone: Story = {
   },
 };
 
-/** A long chapter title wraps; a chapter with no reading time shows none. */
+/** A long chapter title wraps. */
 export const LongContent: Story = {
   args: {
-    load: () =>
-      Promise.resolve(
-        TEST_SECTIONS.map((s) => ({
-          ...s,
-          // The second chapter of the first section has no reading time yet.
-          chapters: s.chapters.map((c) => (c.slug === 'first' ? withoutMinutes(c) : c)),
-        })),
-      ),
+    load: () => Promise.resolve(TEST_SECTIONS),
     storage: memoryStorage({
       [PROGRESS_KEY]: JSON.stringify({ chapters: {}, openSections: ['basics', 'wireless'] }),
     }),

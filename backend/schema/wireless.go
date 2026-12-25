@@ -73,14 +73,6 @@ const (
 	EAPMethodTTLSMSCHAPv2 EAPMethod = "ttls-mschapv2"
 )
 
-// allEAPMethods lists every EAPMethod value.
-var allEAPMethods = []EAPMethod{EAPMethodTLS, EAPMethodPEAPMSCHAPv2, EAPMethodTTLSMSCHAPv2}
-
-// Valid reports whether m is one of the known EAP methods.
-func (m EAPMethod) Valid() bool {
-	return slices.Contains(allEAPMethods, m)
-}
-
 // SecurityMode is the authentication and encryption scheme of a wifi network.
 type SecurityMode string
 

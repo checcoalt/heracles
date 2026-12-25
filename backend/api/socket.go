@@ -8,15 +8,9 @@ import (
 
 	"heracles/backend/orchestration/session"
 
-	"heracles/backend/config"
-
 	"connectrpc.com/connect"
 	"github.com/coder/websocket"
 )
-
-// globSpecial are the characters coder/websocket's path.Match would read as
-// a pattern in an origin ("[::1]" is a character class otherwise).
-var globSpecial = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`, `]`, `\]`)
 
 // ShellOpener opens a node's interactive shell; orchestration.Control
 // satisfies it.
@@ -27,20 +21,6 @@ type ShellOpener interface {
 // DisplayOpener opens a vm node's display; orchestration.Control satisfies it.
 type DisplayOpener interface {
 	Display(ctx context.Context, scenarioID, node string) (session.ShellSession, error)
-}
-
-// socketOrigins returns the cross-origin pages allowed to open a node
-// WebSocket besides the server's own: the CORS origin and every allowed
-// origin, escaped so each matches only itself. Same-host pages always pass.
-func socketOrigins(a config.API) []string {
-	origins, _ := a.AllowedOriginSet()
-	if a.CORSOrigin != "" {
-		origins = append(origins, a.CORSOrigin)
-	}
-	for i, o := range origins {
-		origins[i] = globSpecial.Replace(o)
-	}
-	return origins
 }
 
 // logSocketFailure logs a node WebSocket whose session (endpoint "shell"
@@ -67,15 +47,14 @@ func closeReason(err error) string {
 	return strings.ToValidUTF8(text[:maxCloseReason], "")
 }
 
-// acceptNodeSocket upgrades a request for one node's WebSocket, refusing a
-// page whose origin is neither the server's own nor one of origins, and
-// returns the connection with the scenario and node the path names. ok is
+// acceptNodeSocket upgrades a request for one node's WebSocket, whose origin
+// OriginPolicy has already judged, and returns the connection with the scenario and node the path names. ok is
 // false when the upgrade failed or the path lacked an id; the connection is
 // then already answered.
-func acceptNodeSocket(w http.ResponseWriter, r *http.Request, origins []string, logger *slog.Logger) (conn *websocket.Conn, scenarioID, node string, ok bool) {
+func acceptNodeSocket(w http.ResponseWriter, r *http.Request, logger *slog.Logger) (conn *websocket.Conn, scenarioID, node string, ok bool) {
 	scenarioID = strings.TrimSpace(r.PathValue("scenario_id"))
 	node = strings.TrimSpace(r.PathValue("node"))
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: origins})
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		logger.Warn("refused node websocket", "path", r.URL.Path, "error", err)
 		return nil, "", "", false

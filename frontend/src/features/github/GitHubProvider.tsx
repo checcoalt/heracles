@@ -21,8 +21,6 @@ export interface GitHubApi {
   cancel: () => void;
   /** Forgets the credentials on this machine; the authorization stays on GitHub. True when it did. */
   disconnect: () => Promise<boolean>;
-  /** Asks GitHub to confirm the account again; true when it did. */
-  verify: () => Promise<boolean>;
 }
 
 const Ctx = createContext<GitHubApi | null>(null);
@@ -139,7 +137,7 @@ export function GitHubProvider({ calls, initial = UNREAD, children }: GitHubProv
         const failure = errorMessage(e);
         const { snapshot, failure: before } = last.current;
         if (snapshot && (step !== calls.read || before === undefined))
-          toast({ tone: 'danger', text: 'GitHub did not answer.', detail: failure });
+          toast({ tone: 'danger', text: 'The GitHub account did not update.', detail: failure });
         keep({ snapshot, failure });
         return false;
       }
@@ -166,6 +164,11 @@ export function GitHubProvider({ calls, initial = UNREAD, children }: GitHubProv
   const { snapshot, failure } = answer;
   const session = snapshot?.session ?? (failure ? unreadable(failure) : initial);
 
+  const cancel = useCallback(() => {
+    asked.current = undefined;
+    if (last.current.snapshot?.session.status === 'authorizing') void run(calls.cancel);
+  }, [calls, run]);
+
   // Always a call, also for an attempt in progress: joining it renews the cookie, so a session that
   // another local page planted in this browser is lost to that page before its code is shown.
   const start = useCallback(() => {
@@ -176,8 +179,10 @@ export function GitHubProvider({ calls, initial = UNREAD, children }: GitHubProv
       return next;
     }).then(() => {
       setStarting(false);
+      // The dialog was closed before the attempt was known: it ends too.
+      if (!asked.current) cancel();
     });
-  }, [calls, run]);
+  }, [calls, run, cancel]);
 
   const signIn = useCallback(
     (then?: () => void) => {
@@ -188,20 +193,12 @@ export function GitHubProvider({ calls, initial = UNREAD, children }: GitHubProv
     [session.integration.state, start],
   );
 
-  const cancel = useCallback(() => {
-    asked.current = undefined;
-    const held = last.current.snapshot?.session;
-    const id = held?.attempt?.id;
-    if (held?.status === 'authorizing' && id) void run(() => calls.cancel(id));
-  }, [calls, run]);
-
   const api = useMemo<GitHubApi>(
     () => ({
       session,
       signIn,
       cancel,
       disconnect: () => run(calls.logout),
-      verify: () => run(calls.verify),
     }),
     [session, signIn, cancel, run, calls],
   );

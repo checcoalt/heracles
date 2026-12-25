@@ -20,6 +20,9 @@ const IMAGE_LABEL: Record<string, string> = {
   qemu: 'QEMU',
 };
 
+/** The keys of an image's build arguments, up to the ARG. */
+const buildArgsOf = (image: string) => `deployment.images.${image}.build_args.`;
+
 interface PinRow {
   name: string;
   /** Whether the Dockerfile declares the ARG: an override of one it does not is an error. */
@@ -31,7 +34,7 @@ interface PinRow {
 /** The table of one image's ARGs: the Dockerfile default and an override field. */
 function PinTable({ image }: { image: ImageBuildArgs }) {
   const { value, set, touch, error, snapshot, drafts } = useSettings();
-  const prefix = `deployment.build_args.${image.image}.`;
+  const prefix = buildArgsOf(image.image);
   const declared = new Set(image.args.map((a) => a.name));
   const extra = entryIds(snapshot.saved, drafts, prefix).filter((n) => !declared.has(n));
   const rows: PinRow[] = [
@@ -128,12 +131,13 @@ export function ImagePins() {
       </h3>
       <p className="sc-settings__note">
         Each image&apos;s Dockerfile pins its base images and upstream versions. An override replaces one
-        default at the next build; clear it to go back to the Dockerfile.
+        default: save it, restart Heracles, then deploy, which rebuilds the image. Clear it to go back to the
+        Dockerfile.
       </p>
       <Accordion
         sections={snapshot.images.map((img) => {
           const overrides = img.args.filter((a) => {
-            const v = value(`deployment.build_args.${img.image}.${a.name}`);
+            const v = value(buildArgsOf(img.image) + a.name);
             return typeof v === 'string' && v !== '';
           }).length;
           return {

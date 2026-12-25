@@ -63,10 +63,7 @@ func startProxy(t *testing.T, cfg Config, budget int64, providers []schema.Model
 		t.Fatalf("Issue: %v", err)
 	}
 	run := openTestRun(t, budget)
-	p, err := New(cfg, reg, fakeRuns{testCaller.Scenario: run}.of, slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	p := New(cfg, reg, fakeRuns{testCaller.Scenario: run}.of, slog.New(slog.DiscardHandler))
 	srv := httptest.NewServer(p)
 	t.Cleanup(srv.Close)
 	return proxyFixture{proxy: srv, root: run.Dir, token: token, reg: reg, run: run}
@@ -99,19 +96,6 @@ func (f proxyFixture) post(t *testing.T, path, token, body string) *http.Respons
 		t.Fatalf("post: %v", err)
 	}
 	return resp
-}
-
-// TestNewRejectsBadConfig checks New refuses an unusable failover
-// threshold or request cap.
-func TestNewRejectsBadConfig(t *testing.T) {
-	for _, cfg := range []Config{
-		{FailoverErrors: 0, MaxRequestBytes: 1},
-		{FailoverErrors: 1, MaxRequestBytes: 0},
-	} {
-		if _, err := New(cfg, NewRegistry(), fakeRuns{}.of, slog.New(slog.DiscardHandler)); err == nil {
-			t.Errorf("New(%+v) succeeded, want an error", cfg)
-		}
-	}
 }
 
 // TestProxyRejectsUnknownToken checks a call without a minted token never
@@ -708,10 +692,7 @@ func TestProxyBoundsConcurrentCalls(t *testing.T) {
 				tokens[i] = token
 			}
 			run := openTestRun(t, 1<<30)
-			p, err := New(testConfig, reg, fakeRuns{testCaller.Scenario: run}.of, slog.New(slog.DiscardHandler))
-			if err != nil {
-				t.Fatal(err)
-			}
+			p := New(testConfig, reg, fakeRuns{testCaller.Scenario: run}.of, slog.New(slog.DiscardHandler))
 			srv := httptest.NewServer(p)
 			t.Cleanup(srv.Close)
 			f := proxyFixture{proxy: srv}

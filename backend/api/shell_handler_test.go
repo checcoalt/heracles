@@ -81,7 +81,7 @@ func (s *fakeShellSession) writtenInput() []byte {
 func newShellTestServer(t *testing.T, ctrl orchestration.Control) string {
 	t.Helper()
 	mux := http.NewServeMux()
-	mux.Handle(NewShellHandler(ctrl, config.API{}, config.Shell{ReadBufferBytes: 4096, MaxTerminalDimension: 1000}, slog.New(slog.DiscardHandler)))
+	mux.Handle(NewShellHandler(ctrl, config.Shell{ReadBufferBytes: 4096, MaxTerminalDimension: 1000}, slog.New(slog.DiscardHandler)))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/scenarios/demo/nodes/plc1/shell"

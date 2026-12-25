@@ -4,6 +4,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  CancelAuthorizationResponseSchema,
   GetSessionResponseSchema,
   GitHubAccountSchema,
   GitHubAttemptStatus,
@@ -22,7 +23,12 @@ import { GitHubProvider, useGitHub } from './GitHubProvider';
 
 // The backend client, answering with the messages of the contract: the provider runs over the
 // app's own calls, not over their stand-in.
-const backend = vi.hoisted(() => ({ getSession: vi.fn(), startAuthorization: vi.fn(), logout: vi.fn() }));
+const backend = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  startAuthorization: vi.fn(),
+  cancelAuthorization: vi.fn(),
+  logout: vi.fn(),
+}));
 vi.mock('../../api/client', async (real) => ({
   ...(await real<typeof import('../../api/client')>()),
   githubClient: backend,
@@ -73,7 +79,7 @@ const authorizing = () => answer(AUTHORIZING, attempt());
 const started = () =>
   create(StartAuthorizationResponseSchema, { session: session(AUTHORIZING, attempt()), csrfToken: 'csrf-2' });
 const connected = () =>
-  answer(AUTHORIZED, { account: { id: 1n, login: 'octo', profileUrl: 'https://github.com/octo' } });
+  answer(AUTHORIZED, { account: { login: 'octo', profileUrl: 'https://github.com/octo' } });
 
 function refusal(code: Code, reason: GitHubErrorReason) {
   return new ConnectError('refused', code, undefined, [{ desc: GitHubErrorSchema, value: { reason } }]);
@@ -155,6 +161,39 @@ describe('GitHub session over the wire', () => {
     expect(screen.getByText('WDJB-MJHT')).toBeTruthy();
   });
 
+  it('shows the code once GitHub issued it', async () => {
+    backend.getSession.mockResolvedValueOnce(answer(UNAUTHENTICATED));
+    await open();
+    const { attempt: asked } = attempt('a1', GitHubAttemptStatus.REQUESTING_CODE);
+    backend.startAuthorization.mockResolvedValue(
+      create(StartAuthorizationResponseSchema, {
+        session: session(AUTHORIZING, { attempt: { ...asked, userCode: '' } }),
+        csrfToken: 'csrf-2',
+      }),
+    );
+    await press('Connect GitHub account');
+    expect(screen.getByText('Asking GitHub for a code.')).toBeTruthy();
+    backend.getSession.mockResolvedValue(authorizing());
+    await elapse(ATTEMPT_POLL_MS);
+    expect(screen.getByText('WDJB-MJHT')).toBeTruthy();
+  });
+
+  it('cancels an attempt whose dialog was closed before the start answered', async () => {
+    backend.getSession.mockResolvedValue(answer(UNAUTHENTICATED));
+    await open();
+    let start: (r: unknown) => void = () => undefined;
+    backend.startAuthorization.mockReturnValue(new Promise((resolve) => (start = resolve)));
+    backend.cancelAuthorization.mockResolvedValue(
+      create(CancelAuthorizationResponseSchema, { session: session(UNAUTHENTICATED) }),
+    );
+    await press('Connect GitHub account');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(backend.cancelAuthorization).not.toHaveBeenCalled();
+    start(started());
+    await elapse(0);
+    expect(backend.cancelAuthorization).toHaveBeenCalledTimes(1);
+  });
+
   it('never shows the code of an attempt it did not join', async () => {
     backend.getSession.mockResolvedValueOnce(answer(UNAUTHENTICATED));
     await open();
@@ -180,7 +219,7 @@ describe('GitHub session over the wire', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(then).toHaveBeenCalledTimes(1);
       expect(screen.getByText('Connected to GitHub as octo.')).toBeTruthy();
-      expect(screen.queryByText('GitHub did not answer.')).toBeNull();
+      expect(screen.queryByText('The GitHub account did not update.')).toBeNull();
     },
   );
 
@@ -208,7 +247,7 @@ describe('GitHub session over the wire', () => {
     backend.getSession.mockRejectedValueOnce(new Error('down')).mockRejectedValueOnce(new Error('down'));
     await elapse(ATTEMPT_POLL_MS);
     await elapse(ATTEMPT_POLL_MS);
-    expect(screen.getAllByText('GitHub did not answer.')).toHaveLength(1);
+    expect(screen.getAllByText('The GitHub account did not update.')).toHaveLength(1);
     backend.getSession.mockResolvedValue(connected());
     await elapse(ATTEMPT_POLL_MS);
     expect(screen.getByRole('link', { name: /^octo/ })).toBeTruthy();

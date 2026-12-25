@@ -4,8 +4,9 @@ import { Pane } from '../../../components';
 import { SampleGitHubProvider, mockSession } from '../../../features/github';
 import {
   AHEAD_WITH_CHANGES,
+  BASE_MOVED,
   BEHIND,
-  DIVERGED_UNREACHABLE,
+  DIVERGED_CHECK_FAILED,
   LOCAL_ONLY,
   NOT_LINKED,
   ON_BASE,
@@ -57,7 +58,7 @@ const meta = {
     onSwitchBranch: noop,
     onCreateBranch: noop,
     onFetch: noop,
-    onPull: noop,
+    onUpdate: noop,
     onPush: noop,
     pullRequests: SAMPLE_PULL_REQUESTS,
     browse: sampleRepositoryBrowse(),
@@ -88,10 +89,13 @@ export const ReadyToPush: Story = { render: () => <Live status={READY_TO_PUSH} /
 export const Behind: Story = { render: () => <Live status={BEHIND} /> };
 
 /** Both sides have new commits and GitHub did not answer: the problem leads the sync line. */
-export const DivergedNotReachable: Story = { render: () => <Live status={DIVERGED_UNREACHABLE} /> };
+export const DivergedCheckFailed: Story = { render: () => <Live status={DIVERGED_CHECK_FAILED} /> };
 
 /** Step 3 to do: committed and pushed, ahead of main; Open a pull request. */
 export const UpToDate: Story = { render: () => <Live status={UP_TO_DATE} /> };
+
+/** Nothing to propose yet, and main moved on GitHub: step 3 brings its commits in. */
+export const BaseMoved: Story = { render: () => <Live status={BASE_MOVED} /> };
 
 /** On main and up to date: proposing starts with a new branch. */
 export const OnBase: Story = { render: () => <Live status={ON_BASE} /> };

@@ -37,7 +37,8 @@ interface SourceFieldsProps {
 
 /**
  * The repository, branch and scenario of an import or a link: Find reads the repository, the
- * branch lists its scenarios, and the scenario is picked from them, or typed for a link.
+ * branch lists its scenarios, and the scenario is picked from them, or typed for a link and when
+ * GitHub cut the list.
  */
 function SourceFields({ mode, repository, problem, inspect, scenarios, onChange }: SourceFieldsProps) {
   const [text, setText] = useState('');
@@ -74,7 +75,7 @@ function SourceFields({ mode, repository, problem, inspect, scenarios, onChange 
       if (mine !== asked.current) return;
       setPaths(p);
       setScenarioPath(p.paths[0] ?? (mode === 'link' ? '.' : ''));
-      if (p.paths.length === 0 && mode === 'import')
+      if (p.paths.length === 0 && mode === 'import' && !p.truncated)
         setListError(`No scenario on ${b}: no folder holds src/scenario.yaml. Check the branch.`);
     } catch (e) {
       if (mine === asked.current) setListError(errorMessage(e));
@@ -91,6 +92,10 @@ function SourceFields({ mode, repository, problem, inspect, scenarios, onChange 
     try {
       const r = await inspect(text.trim());
       if (mine !== asked.current) return;
+      if (r.branches.length === 0) {
+        setError('The repository has no branches yet. Push a first commit to it.');
+        return;
+      }
       setFound(r);
       setBranch(r.start);
       if (r.start) await list(r.key, r.start);
@@ -102,6 +107,11 @@ function SourceFields({ mode, repository, problem, inspect, scenarios, onChange 
   };
 
   const listed = paths?.paths ?? [];
+  let folderHint = `${branch} holds no scenario: the folder becomes a new one.`;
+  if (listed.length > 0)
+    folderHint = `On ${branch}: ${listed.join(', ')}. Another folder becomes a new scenario.`;
+  if (paths?.truncated)
+    folderHint = `${branch} has more files than GitHub lists${listed.length > 0 ? `; found: ${listed.join(', ')}` : ''}. Type the folder of the scenario.`;
   return (
     <>
       <FieldGroup
@@ -147,18 +157,14 @@ function SourceFields({ mode, repository, problem, inspect, scenarios, onChange 
               void list(found.key, e.target.value);
             }}
           />
-          {mode === 'import' ? (
+          {mode === 'import' && !paths?.truncated ? (
             <Select
               label="Scenario"
               mono
               options={listed.map((p) => ({ value: p, label: p === '.' ? '. (the repository root)' : p }))}
               value={scenarioPath}
               error={listError}
-              {...(paths
-                ? {
-                    hint: `${String(listed.length)} on ${branch}${paths.truncated ? ', the list is cut' : ''}.`,
-                  }
-                : {})}
+              {...(paths && { hint: `${String(listed.length)} on ${branch}.` })}
               onChange={(e) => {
                 setScenarioPath(e.target.value);
               }}
@@ -169,11 +175,7 @@ function SourceFields({ mode, repository, problem, inspect, scenarios, onChange 
               mono
               value={scenarioPath}
               error={listError}
-              hint={
-                listed.length > 0
-                  ? `On ${branch}: ${listed.join(', ')}. Another folder becomes a new scenario.`
-                  : `${branch} holds no scenario: the folder becomes a new one.`
-              }
+              hint={folderHint}
               onChange={(e) => {
                 setScenarioPath(e.target.value);
               }}

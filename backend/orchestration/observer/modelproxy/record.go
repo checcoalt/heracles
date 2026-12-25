@@ -66,8 +66,8 @@ type recorder struct {
 	indexMu sync.Mutex
 }
 
-// exchange is one request/response pair being recorded. Its body tees run on
-// the transport's goroutines, so every field below mu is guarded by it.
+// exchange is one request/response pair being recorded. Its response tee runs
+// on the transport's goroutines, so every field below mu is guarded by it.
 type exchange struct {
 	rec *recorder
 	run *observer.Run
@@ -75,20 +75,22 @@ type exchange struct {
 
 	mu       sync.Mutex
 	meta     record
-	reqFile  *os.File
 	respFile *os.File
 	// broken is set once a write to the record failed.
 	broken bool
 }
 
 // open starts recording one exchange of c with provider: it finds the open
-// run of c's scenario, creates c's directory and the request body file there,
-// and stamps the exchange's id. It fails when the scenario has no open run or
-// the files cannot be created.
-func (r *recorder) open(ctx context.Context, c Caller, provider, method, uri string) (*exchange, error) {
+// run of c's scenario and writes body, the request to send, into c's directory
+// there, within the run's budget. It fails, leaving no file, when the scenario
+// has no open run or the body cannot be recorded.
+func (r *recorder) open(ctx context.Context, c Caller, provider, method, uri string, body []byte) (*exchange, error) {
 	run := r.runOf(c.Scenario)
 	if run == nil {
 		return nil, fmt.Errorf("modelproxy: scenario %q has no open observer run", c.Scenario)
+	}
+	if !run.Reserve(int64(len(body))) {
+		return nil, observer.ErrTruncated
 	}
 	dir := filepath.Join(run.Dir, modelDir, c.Node)
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
@@ -96,21 +98,20 @@ func (r *recorder) open(ctx context.Context, c Caller, provider, method, uri str
 	}
 	started := r.now().UTC()
 	id := fmt.Sprintf("%s-%06d", started.Format(idTimeLayout), r.seq.Add(1))
-	reqFile, err := createBodyFile(dir, id+requestSuffix)
+	file, err := createBodyFile(dir, id+requestSuffix)
 	if err != nil {
 		return nil, err
 	}
-	ex := &exchange{rec: r, run: run, dir: dir, reqFile: reqFile, meta: record{
-		ID: id, Scenario: c.Scenario, Node: c.Node, Provider: provider, Method: method, URI: uri, Started: started,
+	_, err = file.Write(body)
+	if err := errors.Join(err, file.Close()); err != nil {
+		_ = os.Remove(file.Name())
+		return nil, fmt.Errorf("modelproxy: record request: %w", err)
+	}
+	ex := &exchange{rec: r, run: run, dir: dir, meta: record{
+		ID: id, Scenario: c.Scenario, Node: c.Node, Provider: provider, Method: method, URI: uri, Started: started, RequestBytes: int64(len(body)),
 	}}
 	logging.Trace(ctx, nil, "model call record opened", "run", run.ID, "id", ex.meta.ID, "provider", provider, "uri", uri)
 	return ex, nil
-}
-
-// teeRequest wraps the request body so every byte forwarded upstream is
-// first written to the request file.
-func (e *exchange) teeRequest(body io.ReadCloser) io.ReadCloser {
-	return &teeBody{src: body, ex: e, file: e.reqFile, count: &e.meta.RequestBytes}
 }
 
 // teeResponse records the upstream status and content type, creates the
@@ -130,7 +131,7 @@ func (e *exchange) teeResponse(ctx context.Context, status int, contentType stri
 	e.meta.ResponseContentType = contentType
 	e.mu.Unlock()
 	logging.Trace(ctx, nil, "model call response recording", "id", e.meta.ID, "status", status)
-	return &teeBody{src: body, ex: e, file: f, count: &e.meta.ResponseBytes}, nil
+	return &teeBody{src: body, ex: e, file: f}, nil
 }
 
 // fail keeps err as the exchange's error unless an earlier one is recorded.
@@ -160,13 +161,13 @@ func (e *exchange) recordBroken() bool {
 	return e.broken
 }
 
-// close closes the body files and appends the exchange's record to the node's
+// close closes the response file and appends the exchange's record to the node's
 // index. A body read arriving after close fails on the closed file instead of
 // relaying unrecorded bytes.
 func (e *exchange) close(ctx context.Context) error {
 	e.mu.Lock()
 	e.meta.Finished = e.rec.now().UTC()
-	errs := []error{e.reqFile.Close()}
+	var errs []error
 	if e.respFile != nil {
 		errs = append(errs, e.respFile.Close())
 	}
@@ -209,13 +210,12 @@ func createBodyFile(dir, name string) (*os.File, error) {
 	return f, nil
 }
 
-// teeBody copies every byte read from src into one body file of its
+// teeBody copies every byte read from src into the response file of its
 // exchange, and keeps src's first non-EOF error as the exchange's error.
 type teeBody struct {
-	src   io.ReadCloser
-	ex    *exchange
-	file  *os.File
-	count *int64
+	src  io.ReadCloser
+	ex   *exchange
+	file *os.File
 }
 
 // Read reads from src and records what it read. Bytes it cannot record are
@@ -248,7 +248,7 @@ func (t *teeBody) record(data []byte) error {
 		t.ex.breakLocked(err)
 		return err
 	}
-	*t.count += int64(len(data))
+	t.ex.meta.ResponseBytes += int64(len(data))
 	return nil
 }
 

@@ -48,8 +48,8 @@ func forwardLogs(ctx context.Context, rc io.ReadCloser, maxLine int, stream stre
 }
 
 // relay sends every event of events onto stream, converted by conv, until
-// the channel closes (the source ended) or the client's context is
-// cancelled.
+// the channel closes, because the source ended, or ctx does, which closes the
+// channel too and is then the error.
 func relay[E, P any](ctx context.Context, events <-chan E, stream streamSender[P], conv func(E) *P) error {
 	for {
 		select {
@@ -57,7 +57,7 @@ func relay[E, P any](ctx context.Context, events <-chan E, stream streamSender[P
 			return ctx.Err()
 		case e, ok := <-events:
 			if !ok {
-				return nil
+				return ctx.Err()
 			}
 			if err := stream.Send(conv(e)); err != nil {
 				return err

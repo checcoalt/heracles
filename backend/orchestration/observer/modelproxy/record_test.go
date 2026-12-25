@@ -91,15 +91,12 @@ func readBody(t *testing.T, root string, c Caller, name string) string {
 // bodies byte for byte and one index line with its metadata.
 func TestExchangeRecordsBodiesAndIndex(t *testing.T) {
 	rec, root := newTestRecorder(t)
-	ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/chat/completions?x=1")
+	ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/chat/completions?x=1", []byte(`{"model":"m"}`))
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
 
-	// Drain both tees as the transport would
-	if _, err := io.ReadAll(ex.teeRequest(io.NopCloser(strings.NewReader(`{"model":"m"}`)))); err != nil {
-		t.Fatalf("read request: %v", err)
-	}
+	// Drain the tee as the server would
 	resp, err := ex.teeResponse(t.Context(), 200, "text/event-stream", io.NopCloser(strings.NewReader("data: hi\n\n")))
 	if err != nil {
 		t.Fatalf("teeResponse: %v", err)
@@ -139,7 +136,7 @@ func TestExchangeRecordsBodiesAndIndex(t *testing.T) {
 // arrived records status 0, no response file, and the failure.
 func TestExchangeWithoutResponse(t *testing.T) {
 	rec, root := newTestRecorder(t)
-	ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/chat/completions")
+	ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/chat/completions", nil)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -177,22 +174,26 @@ var errBroken = errors.New("connection reset")
 // exchange's error while the bytes read before it are still kept.
 func TestTeeKeepsTransportError(t *testing.T) {
 	rec, root := newTestRecorder(t)
-	ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/chat/completions")
+	ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/chat/completions", nil)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if _, err := io.ReadAll(ex.teeRequest(io.NopCloser(&failingReader{}))); !errors.Is(err, errBroken) {
+	resp, err := ex.teeResponse(t.Context(), 200, "", io.NopCloser(&failingReader{}))
+	if err != nil {
+		t.Fatalf("teeResponse: %v", err)
+	}
+	if _, err := io.ReadAll(resp); !errors.Is(err, errBroken) {
 		t.Fatalf("read error = %v, want %v", err, errBroken)
 	}
 	if err := ex.close(t.Context()); err != nil {
 		t.Fatalf("close: %v", err)
 	}
 	got := readIndex(t, root, testCaller)[0]
-	if got.Error != errBroken.Error() || got.RequestBytes != int64(len("partial")) {
+	if got.Error != errBroken.Error() || got.ResponseBytes != int64(len("partial")) {
 		t.Fatalf("record = %+v", got)
 	}
-	if body := readBody(t, root, testCaller, got.ID+requestSuffix); body != "partial" {
-		t.Fatalf("request body = %q", body)
+	if body := readBody(t, root, testCaller, got.ID+responseSuffix); body != "partial" {
+		t.Fatalf("response body = %q", body)
 	}
 }
 
@@ -211,11 +212,14 @@ func TestTeeNeverReturnsUnrecordedBytes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := newRecorderOn(openTestRun(t, tc.budget))
-			ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/chat/completions")
+			ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/chat/completions", nil)
 			if err != nil {
 				t.Fatalf("open: %v", err)
 			}
-			body := ex.teeRequest(io.NopCloser(strings.NewReader("0123456789")))
+			body, err := ex.teeResponse(t.Context(), 200, "", io.NopCloser(strings.NewReader("0123456789")))
+			if err != nil {
+				t.Fatalf("teeResponse: %v", err)
+			}
 			if tc.closeFirst {
 				_ = ex.close(t.Context())
 			}
@@ -248,15 +252,17 @@ func TestRecorderOpenErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		runs fakeRuns
+		body string
 		want string
 	}{
+		{name: "body past the run budget", runs: fakeRuns{testCaller.Scenario: openTestRun(t, 1)}, body: "{}", want: observer.ErrTruncated.Error()},
 		{name: "no open run", runs: fakeRuns{}, want: "no open observer run"},
 		{name: "run directory is a file", runs: fakeRuns{testCaller.Scenario: {Dir: blocker}}, want: "create record dir"},
 		{name: "caller directory is read-only", runs: fakeRuns{testCaller.Scenario: {Dir: readOnly}}, want: "create body file"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &recorder{runOf: tc.runs.of, now: time.Now}
-			if _, err := rec.open(t.Context(), testCaller, "p", "POST", "/"); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := rec.open(t.Context(), testCaller, "p", "POST", "/", []byte(tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("open = %v, want %q", err, tc.want)
 			}
 		})
@@ -267,7 +273,7 @@ func TestRecorderOpenErrors(t *testing.T) {
 // created fails teeResponse and marks the record broken.
 func TestTeeResponseBreaksTheRecord(t *testing.T) {
 	rec, root := newTestRecorder(t)
-	ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/")
+	ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/", nil)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -302,7 +308,7 @@ func TestCloseReportsAnIndexItCannotWrite(t *testing.T) {
 			run := openTestRun(t, tc.budget)
 			rec := newRecorderOn(run)
 			rec.now = func() time.Time { return tc.now }
-			ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/")
+			ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/", nil)
 			if err != nil {
 				t.Fatalf("open: %v", err)
 			}
@@ -326,12 +332,11 @@ func TestConcurrentExchangesKeepIndexLinesWhole(t *testing.T) {
 	var wg sync.WaitGroup
 	for range n {
 		wg.Go(func() {
-			ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/chat/completions")
+			ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/chat/completions", nil)
 			if err != nil {
 				t.Errorf("open: %v", err)
 				return
 			}
-			_, _ = io.ReadAll(ex.teeRequest(io.NopCloser(strings.NewReader("{}"))))
 			if err := ex.close(t.Context()); err != nil {
 				t.Errorf("close: %v", err)
 			}

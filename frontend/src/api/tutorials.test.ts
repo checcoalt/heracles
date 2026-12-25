@@ -1,19 +1,12 @@
 import { create } from '@bufbuild/protobuf';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { tutorialClient } from './client';
 import { TopologySchema } from './generated/heracles/v1/topology_pb';
-import { ListTutorialsResponseSchema } from './generated/heracles/v1/tutorial_pb';
-import { catalogFromWire, readingMinutes, requirementsOf } from './tutorials';
-
-describe('readingMinutes', () => {
-  it('rounds up at 200 words a minute, and never says zero', () => {
-    expect(readingMinutes('')).toBe(1);
-    expect(readingMinutes('word '.repeat(200))).toBe(1);
-    expect(readingMinutes('word '.repeat(201))).toBe(2);
-  });
-});
+import { GetChapterResponseSchema, ListTutorialsResponseSchema } from './generated/heracles/v1/tutorial_pb';
+import { catalogFromWire, requirementsOf, tutorialsApi } from './tutorials';
 
 describe('catalogFromWire', () => {
-  it('lists sections and chapters with their reading time, without the text', () => {
+  it('lists sections and chapters with their reading time', () => {
     const catalog = catalogFromWire(
       create(ListTutorialsResponseSchema, {
         sections: [
@@ -27,7 +20,7 @@ describe('catalogFromWire', () => {
                 title: 'A Tour',
                 subtitle: 'What is where',
                 topics: ['basics'],
-                markdown: 'a b c',
+                minutes: 3,
               },
             ],
           },
@@ -40,10 +33,27 @@ describe('catalogFromWire', () => {
         title: 'Getting Started',
         description: 'First steps.',
         chapters: [
-          { slug: 'tour', title: 'A Tour', subtitle: 'What is where', topics: ['basics'], minutes: 1 },
+          { slug: 'tour', title: 'A Tour', subtitle: 'What is where', topics: ['basics'], minutes: 3 },
         ],
       },
     ]);
+  });
+});
+
+describe('tutorialsApi.loadChapter', () => {
+  it('reads the text and decodes each diagram, by the name the text cites', async () => {
+    const read = vi.spyOn(tutorialClient, 'getChapter').mockResolvedValue(
+      create(GetChapterResponseSchema, {
+        markdown: '![Tank](tank.svg)',
+        images: { 'tank.svg': new TextEncoder().encode('<svg/>') },
+      }),
+    );
+    expect(await tutorialsApi.loadChapter('tour')).toEqual({
+      markdown: '![Tank](tank.svg)',
+      images: { 'tank.svg': '<svg/>' },
+    });
+    expect(read).toHaveBeenCalledWith({ slug: 'tour' });
+    read.mockRestore();
   });
 });
 

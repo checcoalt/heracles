@@ -98,7 +98,7 @@ func TestRemoteImportOfAScenarioAtTheRepositoryRoot(t *testing.T) {
 
 	// The local id names the destination directory, not the repository.
 	res := r.importRoot("genesis")
-	if res.Binding.Path != domainvcs.RootScenarioPath || res.Binding.BaseBranch != "trunk" || res.Binding.WorkBranch != "" || res.Binding.Remote.Base.ID != 100 {
+	if res.Binding.Path != domainvcs.RootScenarioPath || res.Binding.BaseBranch != "trunk" || res.Binding.WorkBranch != "" || res.Binding.Remote.ID != 100 {
 		t.Fatalf("binding = %+v", res.Binding)
 	}
 	if _, err := os.Stat(filepath.Join(r.root, "genesis", "src", "scenario.yaml")); err != nil {
@@ -117,7 +117,7 @@ func TestRemoteImportOfAScenarioAtTheRepositoryRoot(t *testing.T) {
 		}
 	}
 	st := r.status("genesis")
-	if !st.Linked || st.Current.Hash != head || st.Base.Hash != head || len(st.Changes) != 0 || st.Remote == nil || st.Remote.BaseHead != head {
+	if !st.Linked || st.Current.Hash != head || st.Base.Hash != head || len(st.Changes) != 0 || st.Remote == nil || *st.Remote.Base != (Comparison{}) {
 		t.Fatalf("status after the import = %+v (remote %+v)", st, st.Remote)
 	}
 	// The import pushed nothing and created nothing on GitHub.
@@ -157,14 +157,14 @@ func TestRemoteImportOfAScenarioAtTheRepositoryRoot(t *testing.T) {
 	}
 
 	// An update from the base of a root scenario replaces src/ only.
-	next := r.advance("owner", "trunk", "src", map[string]string{"scenario.yaml": rootFiles["src/scenario.yaml"], "files/run.py": "print('v2')\n"})
+	next := r.advance("trunk", "src", map[string]string{"scenario.yaml": rootFiles["src/scenario.yaml"], "files/run.py": "print('v2')\n"})
 	fetched := r.fetch("genesis")
-	if fetched.Remote.BaseHead != next || fetched.Remote.Base.Kind != RelationBehind {
+	if *fetched.Remote.Base != (Comparison{RemoteOnly: 1}) {
 		t.Fatalf("remote after the base advanced = %+v", fetched.Remote)
 	}
-	up, err := r.svc.UpdateFromBase(ctx, "genesis", UpdateRequest{ExpectedRevision: fetched.Revision, ExpectedBinding: fetched.Binding.State, ExpectedHead: head, ExpectedTarget: next})
-	if err != nil || up.Outcome != UpdateFastForwarded || !up.SourcesReplaced {
-		t.Fatalf("UpdateFromBase = %+v, %v", up, err)
+	up, err := r.update("genesis", "trunk")
+	if err != nil || !up.SourcesReplaced {
+		t.Fatalf("UpdateBranch = %+v, %v", up, err)
 	}
 	if data, _ := os.ReadFile(r.src("genesis", "files/run.py")); string(data) != "print('v2')\n" {
 		t.Fatalf("run.py after the update = %q", data)

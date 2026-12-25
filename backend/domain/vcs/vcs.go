@@ -47,8 +47,6 @@ type (
 	TransferLimits = gitstore.TransferLimits
 	// FetchReport is what a remote fetch downloaded.
 	FetchReport = gitstore.FetchReport
-	// RefUpdate is the one branch update a push sends.
-	RefUpdate = gitstore.RefUpdate
 	// PushRejectedError is a push the remote received and refused.
 	PushRejectedError = gitstore.PushRejectedError
 )
@@ -87,8 +85,7 @@ var (
 	ErrRemoteMoved        = gitstore.ErrRemoteMoved
 	ErrRemoteUnavailable  = gitstore.ErrRemoteUnavailable
 	ErrRemoteProtocol     = gitstore.ErrRemoteProtocol
-	ErrRemoteChanged      = gitstore.ErrRemoteChanged
-	ErrNotFastForward     = gitstore.ErrNotFastForward
+	ErrRemoteAhead        = gitstore.ErrRemoteAhead
 	ErrOutcomeUnknown     = gitstore.ErrOutcomeUnknown
 )
 
@@ -129,6 +126,9 @@ type Store interface {
 	OpenBlob(hash string) (io.ReadCloser, int64, error)
 	// HasObject reports whether hash names an object.
 	HasObject(hash string) (bool, error)
+	// Contains reports whether commit head reaches commit hash; false for a
+	// hash the store does not hold.
+	Contains(head, hash string) (bool, error)
 	// WriteBlob streams size bytes of r into a blob and returns its id.
 	WriteBlob(r io.Reader, size int64) (string, error)
 	// ReplaceSubtree builds the root tree obtained from base by replacing
@@ -144,17 +144,17 @@ type Store interface {
 	UpdateBranch(name, oldHash, newHash string) error
 	// ChangedFiles counts the paths that differ between two root trees.
 	ChangedFiles(ctx context.Context, fromTree, toTree string) (int, error)
-	// RemoteRef returns what a remote-tracking reference ("base/main")
+	// RemoteRef returns what a remote-tracking reference ("origin/main")
 	// points to (ErrRefNotFound).
 	RemoteRef(name string) (string, error)
 	// SetRemoteRef records a remote branch's observed commit.
 	SetRemoteRef(name, hash string) error
-	// RemoveRemoteRefs drops the remote-tracking reference name and every
-	// one under name/, never a sibling sharing its prefix.
-	RemoveRemoteRefs(name string) error
+	// RemoveRemoteRef drops a remote-tracking reference, or does nothing when
+	// there is none.
+	RemoveRemoteRef(name string) error
 	// Tips lists the commits of every branch and remote-tracking reference.
 	Tips() ([]string, error)
-	// RemoteRefs maps every remote-tracking reference ("base/main") to its
+	// RemoteRefs maps every remote-tracking reference ("origin/main") to its
 	// commit.
 	RemoteRefs() (map[string]string, error)
 	// ApplyRefMoves moves branches by idempotent compare-and-set.
@@ -178,15 +178,13 @@ type Store interface {
 type Remote interface {
 	// Branches lists the branches a fetch would see.
 	Branches(ctx context.Context, limits TransferLimits) ([]Ref, error)
-	// PushBranches lists the branches through the receive-pack
-	// advertisement, which only a credential that may write receives.
-	PushBranches(ctx context.Context, limits TransferLimits) ([]Ref, error)
 	// Fetch downloads into the packfile dest what branches need beyond
 	// haves, within limits.
 	Fetch(ctx context.Context, branches, haves []string, dest string, limits TransferLimits) (FetchReport, error)
-	// Push publishes update non-forced from store's objects; store must
-	// come from the same Opener as the Remote.
-	Push(ctx context.Context, store Store, update RefUpdate, limits TransferLimits) error
+	// Push moves branch to commit, non-forced, from store's objects; store
+	// must come from the same Opener as the Remote. A branch that is there
+	// already is a success, one with commits that commit lacks ErrRemoteAhead.
+	Push(ctx context.Context, store Store, branch, commit string, limits TransferLimits) error
 }
 
 // StoreOpener opens a scenario's private store.

@@ -230,7 +230,7 @@ flowchart LR
   [`[logging]`](../../config-reference.md#logging) `level`, `format` and `io_snapshot_interval`,
   [`[signal]`](../../config-reference.md#signal) `exchange_timeout`, and
   [`[hardware]`](../../config-reference.md#hardware) `handshake_timeout`. The image is
-  [`[deployment]`](../../config-reference.md#deployment) `runner_image`, built from `runner_context`.
+  [`[deployment]`](../../config-reference.md#deployment) `images.runner`.
 - **Host resources:** the spec file `/heracles/spec.json`, the bus socket `/bus/signalloop.sock`, an
   FMU at `/heracles/plant.fmu`, the serial board at `/dev/heracles-hil`, the OPC UA PKI under
   `/heracles/pki`, the node's network interfaces and, for `canopen`, its SocketCAN interface. GOOSE

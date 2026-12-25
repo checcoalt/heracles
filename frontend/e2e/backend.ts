@@ -191,8 +191,7 @@ const TUTORIALS = {
           title: 'A Tour of Heracles',
           subtitle: 'What is where',
           topics: ['basics'],
-          markdown:
-            '## Goal\n\nSee the pages.\n\n![Diagram of process, control](tour.svg)\n\n## Steps\n\nOpen Scenarios.\n',
+          minutes: 1,
         },
       ],
     },
@@ -302,18 +301,30 @@ const ANSWERS: Record<string, Stub> = {
   },
   'ControlService/GetConfig': {
     config: {
-      values: { 'deployment.stop_timeout': '10s', 'deployment.pull_always': 'true', 'logging.level': 'info' },
-    },
-    running: {
-      values: { 'deployment.stop_timeout': '5s', 'deployment.pull_always': 'true', 'logging.level': 'info' },
+      saved: {
+        values: {
+          'deployment.stop_timeout': '10s',
+          'deployment.pull_always': 'true',
+          'logging.level': 'info',
+        },
+      },
+      running: {
+        values: {
+          'deployment.stop_timeout': '5s',
+          'deployment.pull_always': 'true',
+          'logging.level': 'info',
+        },
+      },
     },
   },
   'ManagementService/InspectVMImage': {
     image: { format: 'VM_IMAGE_FORMAT_QCOW2', formatText: 'qcow2 v3', usableAs: ['VM_IMAGE_ROLE_DISK'] },
   },
   'TutorialService/ListTutorials': TUTORIALS,
-  'TutorialService/GetChapterImages': {
-    images: [{ name: 'tour.svg', mediaType: 'image/svg+xml', content: TOUR_SVG }],
+  'TutorialService/GetChapter': {
+    markdown:
+      '## Goal\n\nSee the pages.\n\n![Diagram of process, control](tour.svg)\n\n## Steps\n\nOpen Scenarios.\n',
+    images: { 'tour.svg': TOUR_SVG },
   },
   'ManagementService/ListVMImages': VM_LIBRARY,
   'ManagementService/DeleteVMImage': {},

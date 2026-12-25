@@ -64,7 +64,8 @@ export interface VersionControlPanelProps {
   onCreateBranch: (name: string) => Promise<void> | void;
   /** Reads GitHub again (FetchRemote). */
   onFetch: () => Promise<void> | void;
-  onPull: () => Promise<void> | void;
+  /** Brings in a branch of GitHub as last read: the current one's copy, or the base (UpdateBranch). */
+  onUpdate: (source: string) => Promise<void> | void;
   /** Sends the commits the push preview listed (Push). */
   onPush: () => Promise<void> | void;
   /** Previews and opens a pull request of the work branch into its base. */
@@ -107,7 +108,7 @@ export function VersionControlPanel({
   onSwitchBranch,
   onCreateBranch,
   onFetch,
-  onPull,
+  onUpdate,
   onPush,
   pullRequests,
   onPrepareCommit,
@@ -124,6 +125,8 @@ export function VersionControlPanel({
   const signedIn = github?.session.status === 'authorized';
   const slow = useSlow(loading);
   const [message, setMessage] = useState(initial.message ?? '');
+  // Why the check of GitHub made from here failed.
+  const [checkFailure, setCheckFailure] = useState<string>();
   const [refusal, setRefusal] = useState<string>();
   const [newBranch, setNewBranch] = useState(false);
   const [branchName, setBranchName] = useState('');
@@ -267,6 +270,8 @@ export function VersionControlPanel({
   const { remote, changes } = status;
   const pending = changes.length;
   const unpushed = status.history.filter((c) => !c.onGitHub);
+  // The history is a page: a push can send more commits than it lists.
+  const older = (remote?.ahead ?? 0) - unpushed.length;
   const switchTo = (name: string) => {
     if (pending > 0) {
       setRefusal(
@@ -299,7 +304,16 @@ export function VersionControlPanel({
     if (await attempt(() => onCreateBranch(name), `Could not create ${name}.`))
       toast({ tone: 'success', text: `Created ${name} from ${from}` });
   };
-  const fetch = () => void attempt(onFetch, 'Could not check GitHub.');
+  const fetch = () =>
+    void attempt(async () => {
+      setCheckFailure(undefined);
+      try {
+        await onFetch();
+      } catch (e) {
+        setCheckFailure(errorMessage(e));
+        throw e;
+      }
+    }, 'Could not check GitHub.');
 
   const branchEntries: MenuEntry[] = [
     { kind: 'group', label: 'Branches' },
@@ -325,16 +339,15 @@ export function VersionControlPanel({
   ];
 
   const onBase = status.branch === status.base;
-  const unreachable = remote?.freshness === 'unreachable';
-  const published = remote?.relation === 'same' && !unreachable;
-
+  const checkFailed = remote?.freshness === 'failed';
+  const published = remote?.relation === 'same';
   const unchecked = remote?.freshness === 'unknown';
 
   /** Where the branch stands, in words, with a tone for the dot before it. */
   const sync = ((): { text: string; tone: 'ok' | 'todo' | 'problem' } => {
-    if (remote && unreachable)
+    if (checkFailed)
       return {
-        text: `GitHub not reachable, as of ${remote.checkedAt ? clock(remote.checkedAt) : 'the last try'}`,
+        text: `The last check of GitHub failed${remote.checkedAt ? `, ${clock(remote.checkedAt)}` : ''}`,
         tone: 'problem',
       };
     if (remote?.relation === 'diverged')
@@ -435,13 +448,6 @@ export function VersionControlPanel({
           />
         ),
       };
-    if (unreachable)
-      return {
-        ...base,
-        state: 'current',
-        detail: 'GitHub is not reachable; your commits stay here until it is.',
-        actions: <Button label="Try again" icon={RefreshIcon} onClick={fetch} />,
-      };
     if (unchecked)
       return {
         ...base,
@@ -471,7 +477,7 @@ export function VersionControlPanel({
             label={`Pull ${count(remote.behind, 'commit')}`}
             icon={PullIcon}
             variant="primary"
-            onClick={() => void attempt(onPull, 'Could not pull.')}
+            onClick={() => void attempt(() => onUpdate(status.branch), 'Could not pull.')}
           />
         ),
       };
@@ -491,6 +497,7 @@ export function VersionControlPanel({
                 ))}
               </ul>
             )}
+            {unpushed.length > 0 && older > 0 && <p className="sc-vcs__none">and {older} older</p>}
             <div>
               <Button
                 label="Review and push"
@@ -504,7 +511,7 @@ export function VersionControlPanel({
           </div>
         ),
       };
-    return { ...base, state: 'done', time: 'up to date' };
+    return { ...base, state: 'done', time: checkFailed ? 'nothing to send' : 'up to date' };
   })();
 
   /** Step 3: ask to merge the work branch into its base, on GitHub. */
@@ -532,6 +539,21 @@ export function VersionControlPanel({
         ...base,
         state: 'pending',
         detail: `Once published, ask to merge ${status.branch} into ${status.base}.`,
+      };
+    if (status.aheadOfBase === 0 && status.behindBase > 0)
+      return {
+        ...base,
+        state: 'current',
+        time: `${count(status.behindBase, 'commit')} to get`,
+        detail: `${status.base} has moved on GitHub: work from its latest version.`,
+        actions: (
+          <Button
+            label={`Update from ${status.base}`}
+            icon={PullIcon}
+            variant="primary"
+            onClick={() => void attempt(() => onUpdate(status.base), `Could not update from ${status.base}.`)}
+          />
+        ),
       };
     if (status.aheadOfBase === 0) return { ...base, state: 'done', time: `nothing new for ${status.base}` };
     return {
@@ -598,15 +620,17 @@ export function VersionControlPanel({
             <span className="sc-vcs__state-dot" aria-hidden />
             {sync.text}
           </p>
-          {remote && signedIn && !unreachable && (
+          {remote && signedIn && (
             <Button label="Check GitHub" icon={RefreshIcon} variant="ghost" size="sm" onClick={fetch} />
           )}
         </div>
-        {remote?.checkedAt && !unreachable && (
-          <p className="sc-vcs__checked">
-            <RelativeTime value={remote.checkedAt} label="Checked" />
-          </p>
-        )}
+        {checkFailed
+          ? checkFailure && <p className="sc-vcs__checked">{checkFailure}</p>
+          : remote?.checkedAt && (
+              <p className="sc-vcs__checked">
+                <RelativeTime value={remote.checkedAt} label="Checked" />
+              </p>
+            )}
       </div>
 
       <Tabs
@@ -718,6 +742,7 @@ export function VersionControlPanel({
           repository={remote.repository}
           branch={status.branch}
           commits={unpushed}
+          older={older}
           onCancel={() => {
             setPushing(false);
           }}
@@ -725,7 +750,7 @@ export function VersionControlPanel({
             await onPush();
             toast({
               tone: 'success',
-              text: `Pushed ${unpushed.length > 0 ? count(unpushed.length, 'commit') : status.branch} to ${remote.repository}`,
+              text: `Pushed ${unpushed.length > 0 ? count(remote.ahead, 'commit') : status.branch} to ${remote.repository}`,
             });
             setPushing(false);
           }}

@@ -45,8 +45,6 @@ const FAILURE: Partial<Record<GitHubErrorReason, Failure>> = {
   [GitHubErrorReason.INVALID_PROVIDER_RESPONSE]: 'provider-unavailable',
   [GitHubErrorReason.RATE_LIMITED]: 'rate-limited',
   [GitHubErrorReason.PROVIDER_CONFIGURATION]: 'provider-configuration',
-  [GitHubErrorReason.IDENTITY_MISMATCH]: 'identity-mismatch',
-  [GitHubErrorReason.REAUTHORIZATION_REQUIRED]: 'credentials-lost',
 };
 
 /** The poll pace when the backend names none, so a client never spins. */
@@ -84,7 +82,6 @@ function integrationFromWire(s: GitHubSession): Integration {
  */
 export function sessionFromWire(s: GitHubSession): SessionSnapshot {
   const attempt = s.attempt && attemptFromWire(s.attempt);
-  const reason = FAILURE[s.reauthorizationReason];
   const session: Session = {
     integration: integrationFromWire(s),
     status: STATUS[s.status] ?? 'unauthenticated',
@@ -95,12 +92,10 @@ export function sessionFromWire(s: GitHubSession): SessionSnapshot {
         login: s.account.login,
         name: s.account.name || s.account.login,
         profileUrl: s.account.profileUrl,
-        verifiedAt: s.account.verifiedAt ? timestampDate(s.account.verifiedAt) : new Date(0),
       },
     }),
     ...(attempt && { attempt }),
     ...(s.authorizedAt && { authorizedAt: timestampDate(s.authorizedAt) }),
-    ...(reason && { reauthorizeReason: reason }),
     ...(s.sessionExpiresAt && { sessionExpiresAt: timestampDate(s.sessionExpiresAt) }),
   };
   return {
@@ -198,18 +193,14 @@ export const githubApi: GitHubCalls = {
         }
       }),
     ),
-  cancel: (attemptId) =>
+  cancel: () =>
     call(() =>
       withSession(async (headers) =>
-        snapshotOf((await githubClient.cancelAuthorization({ attemptId }, { headers })).session),
+        snapshotOf((await githubClient.cancelAuthorization({}, { headers })).session),
       ),
     ),
   logout: () =>
     call(() =>
       withSession(async (headers) => snapshotOf((await githubClient.logout({}, { headers })).session)),
-    ),
-  verify: () =>
-    call(() =>
-      withSession(async (headers) => snapshotOf((await githubClient.verifyAccount({}, { headers })).session)),
     ),
 };

@@ -16,8 +16,10 @@ import (
 // only after everything was downloaded.
 type TransferLimits struct {
 	// MaxBytes caps every response byte the operation reads, the reference
-	// advertisement included; for a push it caps the packfile sent.
+	// advertisement included.
 	MaxBytes int64
+	// MaxPushBytes caps the packfile a push sends.
+	MaxPushBytes int64
 	// MaxObjects caps the objects a received packfile may declare.
 	MaxObjects int64
 	// MaxObjectBytes caps one object of a received packfile -- its

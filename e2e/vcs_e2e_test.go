@@ -78,7 +78,7 @@ func TestVersionControlLocalFlow(t *testing.T) {
 }
 
 // TestVersionControlLocalFlowUnderTheOriginPolicy repeats the local flow
-// with the GitHub integration active, its provenance policy guarding the
+// with the GitHub integration active and an Origin the policy judges on the
 // whole server, as the same-origin browser traffic of the frontend: the
 // policy must not change a single answer.
 func TestVersionControlLocalFlowUnderTheOriginPolicy(t *testing.T) {

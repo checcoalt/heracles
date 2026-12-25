@@ -54,39 +54,30 @@ func buildContext(t *testing.T, dockerfile string) string {
 	return dir
 }
 
-// TestResolveBuildArgs checks each ARG gets its effective value, overrides
+// TestDeclaredArgs checks each ARG gets its effective value, overrides
 // are marked, and an override the Dockerfile lacks is listed last.
-func TestResolveBuildArgs(t *testing.T) {
+func TestDeclaredArgs(t *testing.T) {
 	img := FrameworkImage{
 		Ref:        "heracles/frr:test",
 		ContextDir: buildContext(t, "ARG B=2\nARG A=1\nARG C\nFROM scratch\n"),
 		BuildArgs:  map[string]string{"A": "9", "Z": "x", "Y": "y"},
 	}
-	got, err := img.ResolveBuildArgs()
+	got, err := img.DeclaredArgs()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []BuildArg{
-		{Name: "B", Value: "2", Default: "2", HasDefault: true, Declared: true},
-		{Name: "A", Value: "9", Default: "1", HasDefault: true, Overridden: true, Declared: true},
-		{Name: "C", Declared: true},
-		{Name: "Y", Value: "y", Overridden: true},
-		{Name: "Z", Value: "x", Overridden: true},
-	}
+	want := []DockerfileArg{{Name: "B", Default: "2", HasDefault: true}, {Name: "A", Default: "1", HasDefault: true}, {Name: "C"}}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("ResolveBuildArgs = %+v, want %+v", got, want)
+		t.Fatalf("DeclaredArgs = %+v, want %+v", got, want)
 	}
 }
 
-// TestResolveBuildArgsWithoutContextOrDockerfile checks a pulled image has
-// no build arguments and an unreadable Dockerfile is an error.
-func TestResolveBuildArgsWithoutContextOrDockerfile(t *testing.T) {
-	if got, err := (FrameworkImage{Ref: "alpine"}).ResolveBuildArgs(); got != nil || err != nil {
-		t.Fatalf("ResolveBuildArgs(no context) = %v, %v; want none", got, err)
-	}
+// TestDeclaredArgsOfAMissingDockerfile checks an unreadable Dockerfile is an
+// error naming it.
+func TestDeclaredArgsOfAMissingDockerfile(t *testing.T) {
 	missing := FrameworkImage{Ref: "x", ContextDir: t.TempDir(), Dockerfile: "sub/Dockerfile"}
-	if _, err := missing.ResolveBuildArgs(); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "sub/Dockerfile") {
-		t.Fatalf("ResolveBuildArgs(missing) = %v, want not-exist naming the Dockerfile", err)
+	if _, err := missing.DeclaredArgs(); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "sub/Dockerfile") {
+		t.Fatalf("DeclaredArgs(missing) = %v, want not-exist naming the Dockerfile", err)
 	}
 }
 
@@ -94,15 +85,15 @@ func TestResolveBuildArgsWithoutContextOrDockerfile(t *testing.T) {
 // message naming it and the declared ARGs, and no override reads nothing.
 func TestCheckBuildArgs(t *testing.T) {
 	dir := buildContext(t, "ARG FRR_VERSION=1\nARG FRR_COMMIT=c\n")
-	if err := (FrameworkImage{Ref: "r", ContextDir: dir, BuildArgs: map[string]string{"FRR_VERSION": "2"}}).CheckBuildArgs(); err != nil {
-		t.Fatalf("CheckBuildArgs(declared) = %v", err)
+	if err := (FrameworkImage{Ref: "r", ContextDir: dir, BuildArgs: map[string]string{"FRR_VERSION": "2"}}).checkBuildArgs(); err != nil {
+		t.Fatalf("checkBuildArgs(declared) = %v", err)
 	}
-	err := FrameworkImage{Ref: "r", ContextDir: dir, BuildArgs: map[string]string{"FRR_VERSON": "2"}}.CheckBuildArgs()
+	err := FrameworkImage{Ref: "r", ContextDir: dir, BuildArgs: map[string]string{"FRR_VERSON": "2"}}.checkBuildArgs()
 	if err == nil || !strings.Contains(err.Error(), "FRR_VERSON") || !strings.Contains(err.Error(), "FRR_VERSION, FRR_COMMIT") {
-		t.Fatalf("CheckBuildArgs(undeclared) = %v, want an error naming it and the declared ARGs", err)
+		t.Fatalf("checkBuildArgs(undeclared) = %v, want an error naming it and the declared ARGs", err)
 	}
-	if err := (FrameworkImage{Ref: "r", ContextDir: "/nonexistent"}).CheckBuildArgs(); err != nil {
-		t.Fatalf("CheckBuildArgs(no overrides) = %v, want nil without reading", err)
+	if err := (FrameworkImage{Ref: "r", ContextDir: "/nonexistent"}).checkBuildArgs(); err != nil {
+		t.Fatalf("checkBuildArgs(no overrides) = %v, want nil without reading", err)
 	}
 }
 
@@ -146,7 +137,7 @@ func TestOpenPLCCompilerRefusesUndeclaredBuildArg(t *testing.T) {
 // repoRoot is the repository root, three levels above this package.
 var repoRoot = filepath.Join("..", "..", "..")
 
-// buildArgImages names each [deployment.build_args.<image>] table and the
+// buildArgImages names each [deployment.images.<image>] table and the
 // image's build context and Dockerfile.
 var buildArgImages = []struct{ table, context, dockerfile string }{
 	{"frr", "runners/frr", ""},
@@ -155,7 +146,7 @@ var buildArgImages = []struct{ table, context, dockerfile string }{
 	{"qemu", "runners/qemu-runner", ""},
 }
 
-// documentedArgs returns the ARG names the build_args table of
+// documentedArgs returns the ARG names the table of build arguments in
 // docs/config-reference.md lists for each image.
 func documentedArgs(t *testing.T) map[string][]string {
 	t.Helper()
@@ -163,9 +154,9 @@ func documentedArgs(t *testing.T) map[string][]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, section, ok := strings.Cut(string(data), "### `[deployment.build_args.<image>]`")
+	_, section, ok := strings.Cut(string(data), "### `[deployment.images.<image>]`")
 	if !ok {
-		t.Fatal("docs/config-reference.md has no build_args section")
+		t.Fatal("docs/config-reference.md has no section on the images")
 	}
 	section, _, _ = strings.Cut(section, "\n#")
 	row := regexp.MustCompile("^\\| `([a-z]+)` \\| (.*) \\|$")
@@ -191,7 +182,7 @@ func TestDocumentedBuildArgsMatchTheDockerfiles(t *testing.T) {
 	documented := documentedArgs(t)
 	for _, image := range buildArgImages {
 		t.Run(image.table, func(t *testing.T) {
-			args, err := FrameworkImage{Ref: image.table, ContextDir: filepath.Join(repoRoot, image.context), Dockerfile: image.dockerfile}.ResolveBuildArgs()
+			args, err := FrameworkImage{Ref: image.table, ContextDir: filepath.Join(repoRoot, image.context), Dockerfile: image.dockerfile}.DeclaredArgs()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -245,7 +236,7 @@ func TestBuildScriptDefaultsMatchTheDockerfiles(t *testing.T) {
 		t.Fatal("build.sh declares no NAME=${NAME:-default} fallbacks")
 	}
 	for _, dockerfile := range []string{"node-runner/Dockerfile", "openplc-runner/Dockerfile"} {
-		args, err := FrameworkImage{Ref: dockerfile, ContextDir: filepath.Join(repoRoot, "runners"), Dockerfile: dockerfile}.ResolveBuildArgs()
+		args, err := FrameworkImage{Ref: dockerfile, ContextDir: filepath.Join(repoRoot, "runners"), Dockerfile: dockerfile}.DeclaredArgs()
 		if err != nil {
 			t.Fatal(err)
 		}

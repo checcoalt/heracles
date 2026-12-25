@@ -30,7 +30,7 @@ The full log is saved as \`var/deploy.log\` in the scenario folder.
 ### Change the build inputs
 
 \`\`\`toml
-[deployment.build_args.node-runner]
+[deployment.images.runner.build_args]
 SWIG_VERSION = "4.5.1"
 \`\`\`
 

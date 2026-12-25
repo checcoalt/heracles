@@ -25,4 +25,4 @@ OpenPLC image reader), `mosquitto` (the MQTT broker role) and `pyiec61850`
 
 `docker build -t heracles/node-runner runners/node-runner` builds the image on
 free-threaded CPython 3.14t. The backend builds it on demand from
-`[deployment] runner_image` and `runner_context` in `config.toml`.
+`[deployment.images.runner]` in `config.toml`.

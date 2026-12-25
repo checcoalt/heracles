@@ -230,8 +230,8 @@ func TestCheckScenarioCompilesWithoutTheLock(t *testing.T) {
 func TestOpenPLCProgramMissingContext(t *testing.T) {
 	dep := &recordingDeployer{buildErr: &fs.PathError{Op: "lstat", Path: "runners", Err: fs.ErrNotExist}}
 	cfg := testOrchConfig(t.TempDir())
-	cfg.Deployment.OpenPLCContext = "runners"
-	o := newOrch(cfg, "", Adapters{Deployer: dep}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	cfg.Deployment.Images.OpenPLC.Context = "runners"
+	o := newOrch(cfg, nil, Adapters{Deployer: dep}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	_, err := o.OpenPLCProgram(t.Context(), []byte(openPLCProject(t)))
 	if err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "lstat runners") {
 		t.Fatalf("OpenPLCProgram = %v, want the build's failure without fs.ErrNotExist", err)

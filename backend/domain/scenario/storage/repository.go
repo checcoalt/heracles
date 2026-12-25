@@ -397,7 +397,8 @@ func loadWithSecrets(dir, id string) (*schema.Scenario, error) {
 
 // LoadScenarioDir loads and validates the scenario rooted at dir outside
 // the scenarios root -- a staging directory or a tutorial template --
-// exactly as Load would; id attributes errors only.
+// as Load does, but for the secrets, which it does not look for; id attributes
+// errors only.
 func (r *Repository) LoadScenarioDir(ctx context.Context, dir, id string) (*schema.Scenario, error) {
 	logging.Trace(ctx, nil, "load scenario directory", "scenario_id", id, "dir", dir)
 	return loadDir(dir, id, nil)

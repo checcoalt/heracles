@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 )
 
@@ -12,8 +13,7 @@ import (
 // request to GitHub, and the browser sessions that carry an authorization.
 // No credential is configured here.
 type GitHub struct {
-	// Enabled turns the integration and the local exposure policy on; when
-	// false the rest is not validated.
+	// Enabled turns the integration on.
 	Enabled bool `toml:"enabled"`
 	// ClientID is the GitHub App's public client ID (not its app ID).
 	ClientID string `toml:"client_id"`
@@ -36,9 +36,6 @@ type GitHub struct {
 	// RefreshMargin is how long before its expiry an access token is
 	// refreshed ahead of use.
 	RefreshMargin time.Duration `toml:"refresh_margin"`
-	// RefreshRetryLimit is how many consecutive refreshes with an uncertain
-	// outcome a session tolerates before it requires a new authorization.
-	RefreshRetryLimit int `toml:"refresh_retry_limit"`
 	// SessionIdleTimeout ends a browser session that sees no request for
 	// this long.
 	SessionIdleTimeout time.Duration `toml:"session_idle_timeout"`
@@ -72,34 +69,24 @@ type GitHub struct {
 	RemoteMessageMaxBytes int64 `toml:"remote_message_max_bytes"`
 	// PullRequestResponseMaxBytes caps one pull request response read.
 	PullRequestResponseMaxBytes int64 `toml:"pull_request_response_max_bytes"`
-	// PullRequestMaxFiles caps the files a pull request opened here may change.
-	PullRequestMaxFiles int `toml:"pull_request_max_files"`
-	// PullRequestTitleMaxBytes and PullRequestBodyMaxBytes cap a new pull
-	// request's title and description.
-	PullRequestTitleMaxBytes int `toml:"pull_request_title_max_bytes"`
-	PullRequestBodyMaxBytes  int `toml:"pull_request_body_max_bytes"`
 }
 
-// maxClientIDLength bounds a GitHub client ID.
-const maxClientIDLength = 128
+// clientIDPattern is the form of a GitHub client ID.
+var clientIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
-// maxAppSlugLength bounds a GitHub App slug, as GitHub does.
-const maxAppSlugLength = 34
+// appSlugPattern is the form of a GitHub App slug, bounded as GitHub does;
+// empty offers no installation link.
+var appSlugPattern = regexp.MustCompile(`^[a-z0-9-]{0,34}$`)
 
-// validate checks an enabled integration's client ID, App slug and limits.
-// The API's exposure is checked separately, by GitHubExposureProblems.
+// validate checks the client ID, which only an enabled integration needs, the
+// App slug and the limits. The API's exposure is checked separately, by
+// GitHubExposureProblems.
 func (g GitHub) validate() error {
-	if !g.Enabled {
-		return nil
+	if (g.Enabled || g.ClientID != "") && !clientIDPattern.MatchString(g.ClientID) {
+		return errors.New("config: github.client_id must be 1 to 128 letters, digits, dots, hyphens, or underscores; only github.enabled = false goes without it")
 	}
-	if g.ClientID == "" {
-		return errors.New("config: github.client_id is required when github.enabled is true")
-	}
-	if len(g.ClientID) > maxClientIDLength || !validClientID(g.ClientID) {
-		return fmt.Errorf("config: github.client_id must be at most %d letters, digits, dots, hyphens, or underscores", maxClientIDLength)
-	}
-	if len(g.AppSlug) > maxAppSlugLength || !validAppSlug(g.AppSlug) {
-		return fmt.Errorf("config: github.app_slug must be at most %d lowercase letters, digits, or hyphens", maxAppSlugLength)
+	if !appSlugPattern.MatchString(g.AppSlug) {
+		return errors.New("config: github.app_slug must be at most 34 lowercase letters, digits, or hyphens")
 	}
 	if err := cmp.Or(
 		positive("github.request_timeout", g.RequestTimeout),
@@ -107,7 +94,6 @@ func (g GitHub) validate() error {
 		positive("github.retry_limit", g.RetryLimit),
 		positive("github.retry_backoff", g.RetryBackoff),
 		positive("github.refresh_margin", g.RefreshMargin),
-		positive("github.refresh_retry_limit", g.RefreshRetryLimit),
 		positive("github.session_idle_timeout", g.SessionIdleTimeout),
 		positive("github.session_max_lifetime", g.SessionMaxLifetime),
 		positive("github.max_sessions", g.MaxSessions),
@@ -120,9 +106,6 @@ func (g GitHub) validate() error {
 		positive("github.remote_stale_after", g.RemoteStaleAfter),
 		positive("github.remote_message_max_bytes", g.RemoteMessageMaxBytes),
 		positive("github.pull_request_response_max_bytes", g.PullRequestResponseMaxBytes),
-		positive("github.pull_request_max_files", g.PullRequestMaxFiles),
-		positive("github.pull_request_title_max_bytes", g.PullRequestTitleMaxBytes),
-		positive("github.pull_request_body_max_bytes", g.PullRequestBodyMaxBytes),
 	); err != nil {
 		return err
 	}
@@ -136,57 +119,19 @@ func (g GitHub) validate() error {
 	)
 }
 
-// validClientID reports whether id holds only letters, digits, dots,
-// hyphens, and underscores.
-func validClientID(id string) bool {
-	for _, r := range id {
-		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '.' && r != '-' && r != '_' {
-			return false
-		}
-	}
-	return true
-}
-
 // GitHubExposureProblems lists what keeps cfg's API exposure outside the
 // personal local installation the GitHub integration requires: a loopback
-// listener, at least one allowed origin, every allowed origin on a loopback
-// host, and CORS off or limited to one of them. Empty means the integration
-// may run; github.enabled is not looked at.
+// listener and every allowed origin on a loopback host. Empty means the
+// integration may run; github.enabled is not looked at.
 func GitHubExposureProblems(cfg *AppConfig) []string {
 	var problems []string
 	if !isLoopbackListenAddress(cfg.API.Address) {
 		problems = append(problems, fmt.Sprintf("api.address %q must bind a loopback IP literal (127.0.0.1 or [::1]): any other bind is reachable from other hosts", cfg.API.Address))
 	}
-	if len(cfg.API.AllowedOrigins) == 0 {
-		problems = append(problems, "api.allowed_origins is empty: list the exact browser origins of this installation, e.g. \"http://127.0.0.1:8080\"")
-	}
-	allowed := map[string]bool{}
 	for _, raw := range cfg.API.AllowedOrigins {
-		o, err := parseOrigin(raw)
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("api.allowed_origins entry %q is not an exact origin", raw))
-			continue
-		}
-		if !o.IsLoopback() {
-			problems = append(problems, fmt.Sprintf("api.allowed_origins entry %q is not on a loopback host (localhost, 127.0.0.1, [::1])", raw))
-		}
-		allowed[o.String()] = true
-	}
-	if cors := cfg.API.CORSOrigin; cors != "" {
-		if o, err := parseOrigin(cors); err != nil || !allowed[o.String()] {
-			problems = append(problems, fmt.Sprintf("api.cors_origin %q is not one of api.allowed_origins", cors))
+		if o, err := parseOrigin(raw); err != nil || !o.IsLoopback() {
+			problems = append(problems, fmt.Sprintf("api.allowed_origins entry %q is not an origin on a loopback host (localhost, 127.0.0.1, [::1])", raw))
 		}
 	}
 	return problems
-}
-
-// validAppSlug reports whether slug holds only lowercase letters, digits,
-// and hyphens; the empty slug is valid.
-func validAppSlug(slug string) bool {
-	for _, r := range slug {
-		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
-			return false
-		}
-	}
-	return true
 }

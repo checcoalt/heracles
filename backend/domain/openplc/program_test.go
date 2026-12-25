@@ -207,14 +207,3 @@ func TestClassifyArchiveRefuses(t *testing.T) {
 		})
 	}
 }
-
-// TestVariableSupported checks a variable is supported exactly when it has
-// no reason.
-func TestVariableSupported(t *testing.T) {
-	if !(Variable{Name: "LEVEL"}).Supported() {
-		t.Fatal("a variable without a reason is unsupported")
-	}
-	if (Variable{Name: "LEVEL", Reason: "no type"}).Supported() {
-		t.Fatal("a variable with a reason is supported")
-	}
-}

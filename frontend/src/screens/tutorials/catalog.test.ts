@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  countDone,
-  flattenCatalog,
-  freeScenario,
-  nextChapter,
-  readingMinutes,
-  readingState,
-  templateId,
-} from './catalog';
+import { countDone, flattenCatalog, freeScenario, nextChapter, readingState, templateId } from './catalog';
 import { allTopics, filterChapters } from './filterChapters';
 import { TEST_SECTIONS } from './testData';
 
@@ -23,11 +15,6 @@ describe('catalog', () => {
     expect(flat[2]?.next?.slug).toBe('wifi');
     expect(flat[3]?.prev?.slug).toBe('loop');
     expect(flat[0]?.prev).toBeUndefined();
-  });
-
-  it('estimates at least one minute', () => {
-    expect(readingMinutes('one two')).toBe(1);
-    expect(readingMinutes('w '.repeat(900))).toBe(5);
   });
 
   it('reads the template a scenario block names', () => {

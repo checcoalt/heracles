@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,89 +67,45 @@ func ParseDockerfileArgs(r io.Reader) ([]DockerfileArg, error) {
 	return args, nil
 }
 
-// BuildArg is one build argument of a framework image: its Dockerfile
-// default, the configured override, and the value the image is built with.
-type BuildArg struct {
-	Name string
-	// Value is the override when set, else the default.
-	Value      string
-	Default    string
-	HasDefault bool
-	Overridden bool
-	// Declared is false for an override the Dockerfile declares no ARG for.
-	Declared bool
-}
-
 // dockerfilePath is the Dockerfile img is built from.
 func (img FrameworkImage) dockerfilePath() string {
 	return filepath.Join(img.ContextDir, cmp.Or(img.Dockerfile, "Dockerfile"))
 }
 
-// ResolveBuildArgs reads img's Dockerfile and returns every ARG it declares,
-// in declaration order, then every override it does not declare, by name.
-// An image without a build context has none.
-func (img FrameworkImage) ResolveBuildArgs() ([]BuildArg, error) {
-	if img.ContextDir == "" {
-		return nil, nil
-	}
+// DeclaredArgs reads img's Dockerfile and returns the ARGs it declares, in
+// declaration order.
+func (img FrameworkImage) DeclaredArgs() ([]DockerfileArg, error) {
 	f, err := os.Open(img.dockerfilePath())
 	if err != nil {
 		return nil, fmt.Errorf("build arguments of %s: %w", img.Ref, err)
 	}
 	defer func() { _ = f.Close() }()
-	declared, err := ParseDockerfileArgs(f)
+	args, err := ParseDockerfileArgs(f)
 	if err != nil {
 		return nil, fmt.Errorf("build arguments of %s: %w", img.Ref, err)
 	}
-	return resolveBuildArgs(declared, img.BuildArgs), nil
+	return args, nil
 }
 
-// resolveBuildArgs merges the Dockerfile's declared ARGs with overrides.
-func resolveBuildArgs(declared []DockerfileArg, overrides map[string]string) []BuildArg {
-	out := make([]BuildArg, 0, len(declared)+len(overrides))
-	known := map[string]bool{}
-	for _, d := range declared {
-		known[d.Name] = true
-		arg := BuildArg{Name: d.Name, Value: d.Default, Default: d.Default, HasDefault: d.HasDefault, Declared: true}
-		if v, ok := overrides[d.Name]; ok {
-			arg.Value, arg.Overridden = v, true
-		}
-		out = append(out, arg)
-	}
-	var extra []string
-	for name := range overrides {
-		if !known[name] {
-			extra = append(extra, name)
-		}
-	}
-	slices.Sort(extra)
-	for _, name := range extra {
-		out = append(out, BuildArg{Name: name, Value: overrides[name], Overridden: true})
-	}
-	return out
-}
-
-// CheckBuildArgs reports an override img's Dockerfile declares no ARG for,
+// checkBuildArgs reports the overrides img's Dockerfile declares no ARG for,
 // naming the ARGs it does declare. An image without overrides is not read.
-func (img FrameworkImage) CheckBuildArgs() error {
+func (img FrameworkImage) checkBuildArgs() error {
 	if len(img.BuildArgs) == 0 {
 		return nil
 	}
-	args, err := img.ResolveBuildArgs()
+	args, err := img.DeclaredArgs()
 	if err != nil {
 		return err
 	}
-	var declared, unknown []string
-	for _, a := range args {
-		if a.Declared {
-			declared = append(declared, a.Name)
-		} else {
-			unknown = append(unknown, a.Name)
-		}
+	unknown := maps.Clone(img.BuildArgs)
+	declared := make([]string, len(args))
+	for i, a := range args {
+		declared[i] = a.Name
+		delete(unknown, a.Name)
 	}
 	if len(unknown) > 0 {
 		return fmt.Errorf("build arguments %s of %s are not ARGs of %s, which declares %s",
-			strings.Join(unknown, ", "), img.Ref, img.dockerfilePath(), strings.Join(declared, ", "))
+			strings.Join(slices.Sorted(maps.Keys(unknown)), ", "), img.Ref, img.dockerfilePath(), strings.Join(declared, ", "))
 	}
 	return nil
 }
@@ -156,7 +113,7 @@ func (img FrameworkImage) CheckBuildArgs() error {
 // buildSpec is the spec that builds img from its context, after checking
 // every override names an ARG of its Dockerfile.
 func (img FrameworkImage) buildSpec() (docker.BuildSpec, error) {
-	if err := img.CheckBuildArgs(); err != nil {
+	if err := img.checkBuildArgs(); err != nil {
 		return docker.BuildSpec{}, err
 	}
 	return docker.BuildSpec{Tag: img.Ref, ContextDir: img.ContextDir, DockerfilePath: img.Dockerfile, Args: img.BuildArgs}, nil

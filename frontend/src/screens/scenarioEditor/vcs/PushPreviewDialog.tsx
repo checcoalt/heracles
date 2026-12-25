@@ -10,15 +10,24 @@ export interface PushPreviewDialogProps {
   branch: string;
   /** The commits GitHub lacks, newest first; none when it has them all on another branch. */
   commits: readonly VcsCommit[];
+  /** How many more it sends, older than those. */
+  older: number;
   onCancel: () => void;
   /** Sends them (Push); the dialog closes when it resolves. */
   onPush: () => Promise<void> | void;
 }
 
 /** What a push will send, before it sends it: the destination and every commit, newest first. */
-export function PushPreviewDialog({ repository, branch, commits, onCancel, onPush }: PushPreviewDialogProps) {
+export function PushPreviewDialog({
+  repository,
+  branch,
+  commits,
+  older,
+  onCancel,
+  onPush,
+}: PushPreviewDialogProps) {
   const { busy, failure, run } = useSubmit();
-  const label = `Push ${commits.length > 0 ? count(commits.length, 'commit') : branch}`;
+  const label = `Push ${commits.length > 0 ? count(commits.length + older, 'commit') : branch}`;
   return (
     <Dialog
       open
@@ -34,7 +43,7 @@ export function PushPreviewDialog({ repository, branch, commits, onCancel, onPus
       )}
     >
       {failure && (
-        <Banner tone="danger" live title="Nothing was pushed.">
+        <Banner tone="danger" live title="The push did not complete.">
           {failure}
         </Banner>
       )}
@@ -56,6 +65,7 @@ export function PushPreviewDialog({ repository, branch, commits, onCancel, onPus
           </li>
         ))}
       </ul>
+      {commits.length > 0 && older > 0 && <p className="sc-vcs__none">and {older} older</p>}
     </Dialog>
   );
 }

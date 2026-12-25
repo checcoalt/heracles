@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/netip"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,7 +40,7 @@ func SetPath(cfg *AppConfig, path string, value string) error {
 }
 
 // SetListPath sets the list at dotted path on cfg to items, each taken whole;
-// empty items clears the list, a blank item is refused.
+// no items clears the list.
 func SetListPath(cfg *AppConfig, path string, items []string) error {
 	t, err := walk(cfg, path)
 	if err != nil {
@@ -51,12 +50,8 @@ func SetListPath(cfg *AppConfig, path string, items []string) error {
 	if t.entry || !ok {
 		return fmt.Errorf("path %q: field of type %s is not a list", path, t.field.Type())
 	}
-	for _, item := range items {
-		if strings.TrimSpace(item) == "" {
-			return fmt.Errorf("path %q: empty list entry", path)
-		}
-	}
-	*list = slices.Clone(items)
+	// Never nil, which would not be written: an empty list is a value
+	*list = append([]string{}, items...)
 	return nil
 }
 
@@ -101,9 +96,7 @@ func flatten(v reflect.Value, prefix string, values map[string]string, lists map
 				values[path+"."+key] = value
 			}
 		case netip.Addr:
-			// Unlike String, empty for an unset address
-			text, _ := leaf.MarshalText()
-			values[path] = string(text)
+			values[path] = leaf.String()
 		default:
 			if v.Field(i).Kind() == reflect.Struct {
 				flatten(v.Field(i), path+".", values, lists)
@@ -140,16 +133,9 @@ func walk(cfg *AppConfig, path string) (target, error) {
 		}
 		// A map: the rest of the path is one key, which may itself hold dots.
 		if field.Kind() == reflect.Map {
-			key := strings.Join(parts[i+1:], ".")
-			if strings.TrimSpace(key) == "" {
-				return target{}, fmt.Errorf("path %q: blank map key", path)
-			}
-			return target{field: field, key: key, entry: true}, nil
+			return target{field: field, key: strings.Join(parts[i+1:], "."), entry: true}, nil
 		}
 		v = field
-		if v.Kind() != reflect.Struct {
-			return target{}, fmt.Errorf("path %q: %q does not address an editable field", path, strings.Join(parts[:i+1], "."))
-		}
 	}
 }
 

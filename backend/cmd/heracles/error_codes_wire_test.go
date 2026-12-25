@@ -37,7 +37,7 @@ func TestErrorCodesOverTheRealStorage(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(cfg.Paths.ScenariosDir, "demo", "src", "files", "dir"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(testServerHandler(t, cfg, disabledGitHub(t), nil))
+	srv := httptest.NewServer(testServerHandler(t, cfg, disabledGitHub(t)))
 	t.Cleanup(srv.Close)
 	mgmt := heraclesv1connect.NewManagementServiceClient(srv.Client(), srv.URL)
 	control := heraclesv1connect.NewControlServiceClient(srv.Client(), srv.URL)

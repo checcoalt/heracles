@@ -17,9 +17,8 @@
 //     heracles_session cookie names or creates one (never adopting a value
 //     the client chose), and returns the session's CSRF token.
 //   - Every other RPC needs a live session cookie (SESSION_REQUIRED).
-//   - StartAuthorization, CancelAuthorization, Logout, and VerifyAccount
-//     also need the CSRF token in the X-Heracles-CSRF header
-//     (CSRF_INVALID).
+//   - StartAuthorization, CancelAuthorization, and Logout also need the CSRF
+//     token in the X-Heracles-CSRF header (CSRF_INVALID).
 //   - StartAuthorization rotates the session: it sets a new cookie and
 //     returns a new CSRF token. A request still carrying the old cookie in
 //     the following moments is refused with SESSION_ROTATED (ABORTED)
@@ -125,8 +124,8 @@ const (
 	GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZING GitHubAuthStatus = 2
 	// An account is connected.
 	GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZED GitHubAuthStatus = 3
-	// The credentials were lost; a new authorization is needed. account is
-	// the last connected one, reauthorization_reason why.
+	// The credentials were lost, for example revoked on GitHub; a new
+	// authorization is needed. account is the last connected one.
 	GitHubAuthStatus_GIT_HUB_AUTH_STATUS_REAUTHORIZATION_REQUIRED GitHubAuthStatus = 4
 )
 
@@ -268,20 +267,12 @@ const (
 	GitHubErrorReason_GIT_HUB_ERROR_REASON_CSRF_INVALID GitHubErrorReason = 5
 	// Too many sessions that cannot be evicted (RESOURCE_EXHAUSTED).
 	GitHubErrorReason_GIT_HUB_ERROR_REASON_SESSION_LIMIT GitHubErrorReason = 6
-	// No such attempt in this session (NOT_FOUND).
-	GitHubErrorReason_GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND GitHubErrorReason = 7
 	// An account is already connected (FAILED_PRECONDITION).
 	GitHubErrorReason_GIT_HUB_ERROR_REASON_ALREADY_AUTHORIZED GitHubErrorReason = 8
 	// No account is connected (FAILED_PRECONDITION).
 	GitHubErrorReason_GIT_HUB_ERROR_REASON_NOT_AUTHORIZED GitHubErrorReason = 9
 	// The credentials were lost; authorize again (FAILED_PRECONDITION).
 	GitHubErrorReason_GIT_HUB_ERROR_REASON_REAUTHORIZATION_REQUIRED GitHubErrorReason = 10
-	// The attempt was cancelled (CANCELED).
-	GitHubErrorReason_GIT_HUB_ERROR_REASON_CANCELLED GitHubErrorReason = 11
-	// The code expired (DEADLINE_EXCEEDED).
-	GitHubErrorReason_GIT_HUB_ERROR_REASON_EXPIRED GitHubErrorReason = 12
-	// The user denied the authorization (PERMISSION_DENIED).
-	GitHubErrorReason_GIT_HUB_ERROR_REASON_DENIED GitHubErrorReason = 13
 	// GitHub refused the app's configuration: device flow disabled or
 	// client ID rejected (FAILED_PRECONDITION).
 	GitHubErrorReason_GIT_HUB_ERROR_REASON_PROVIDER_CONFIGURATION GitHubErrorReason = 14
@@ -289,16 +280,13 @@ const (
 	GitHubErrorReason_GIT_HUB_ERROR_REASON_PROVIDER_REJECTED GitHubErrorReason = 15
 	// GitHub is unreachable or failing; retry later (UNAVAILABLE).
 	GitHubErrorReason_GIT_HUB_ERROR_REASON_PROVIDER_UNAVAILABLE GitHubErrorReason = 16
-	// GitHub's rate limit; retry_after_seconds says when (RESOURCE_EXHAUSTED).
+	// GitHub's rate limit; the message says how long to wait (RESOURCE_EXHAUSTED).
 	GitHubErrorReason_GIT_HUB_ERROR_REASON_RATE_LIMITED GitHubErrorReason = 17
 	// GitHub answered outside the protocol (UNAVAILABLE).
 	GitHubErrorReason_GIT_HUB_ERROR_REASON_INVALID_PROVIDER_RESPONSE GitHubErrorReason = 18
 	// GitHub refused the request without it being a rate limit
 	// (PERMISSION_DENIED); the credentials are not considered expired.
 	GitHubErrorReason_GIT_HUB_ERROR_REASON_FORBIDDEN GitHubErrorReason = 19
-	// GitHub reports another user than the connected one; the credentials
-	// were dropped (FAILED_PRECONDITION).
-	GitHubErrorReason_GIT_HUB_ERROR_REASON_IDENTITY_MISMATCH GitHubErrorReason = 20
 )
 
 // Enum value maps for GitHubErrorReason.
@@ -311,20 +299,15 @@ var (
 		4:  "GIT_HUB_ERROR_REASON_SESSION_ROTATED",
 		5:  "GIT_HUB_ERROR_REASON_CSRF_INVALID",
 		6:  "GIT_HUB_ERROR_REASON_SESSION_LIMIT",
-		7:  "GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND",
 		8:  "GIT_HUB_ERROR_REASON_ALREADY_AUTHORIZED",
 		9:  "GIT_HUB_ERROR_REASON_NOT_AUTHORIZED",
 		10: "GIT_HUB_ERROR_REASON_REAUTHORIZATION_REQUIRED",
-		11: "GIT_HUB_ERROR_REASON_CANCELLED",
-		12: "GIT_HUB_ERROR_REASON_EXPIRED",
-		13: "GIT_HUB_ERROR_REASON_DENIED",
 		14: "GIT_HUB_ERROR_REASON_PROVIDER_CONFIGURATION",
 		15: "GIT_HUB_ERROR_REASON_PROVIDER_REJECTED",
 		16: "GIT_HUB_ERROR_REASON_PROVIDER_UNAVAILABLE",
 		17: "GIT_HUB_ERROR_REASON_RATE_LIMITED",
 		18: "GIT_HUB_ERROR_REASON_INVALID_PROVIDER_RESPONSE",
 		19: "GIT_HUB_ERROR_REASON_FORBIDDEN",
-		20: "GIT_HUB_ERROR_REASON_IDENTITY_MISMATCH",
 	}
 	GitHubErrorReason_value = map[string]int32{
 		"GIT_HUB_ERROR_REASON_UNSPECIFIED":               0,
@@ -334,20 +317,15 @@ var (
 		"GIT_HUB_ERROR_REASON_SESSION_ROTATED":           4,
 		"GIT_HUB_ERROR_REASON_CSRF_INVALID":              5,
 		"GIT_HUB_ERROR_REASON_SESSION_LIMIT":             6,
-		"GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND":         7,
 		"GIT_HUB_ERROR_REASON_ALREADY_AUTHORIZED":        8,
 		"GIT_HUB_ERROR_REASON_NOT_AUTHORIZED":            9,
 		"GIT_HUB_ERROR_REASON_REAUTHORIZATION_REQUIRED":  10,
-		"GIT_HUB_ERROR_REASON_CANCELLED":                 11,
-		"GIT_HUB_ERROR_REASON_EXPIRED":                   12,
-		"GIT_HUB_ERROR_REASON_DENIED":                    13,
 		"GIT_HUB_ERROR_REASON_PROVIDER_CONFIGURATION":    14,
 		"GIT_HUB_ERROR_REASON_PROVIDER_REJECTED":         15,
 		"GIT_HUB_ERROR_REASON_PROVIDER_UNAVAILABLE":      16,
 		"GIT_HUB_ERROR_REASON_RATE_LIMITED":              17,
 		"GIT_HUB_ERROR_REASON_INVALID_PROVIDER_RESPONSE": 18,
 		"GIT_HUB_ERROR_REASON_FORBIDDEN":                 19,
-		"GIT_HUB_ERROR_REASON_IDENTITY_MISMATCH":         20,
 	}
 )
 
@@ -380,12 +358,10 @@ func (GitHubErrorReason) EnumDescriptor() ([]byte, []int) {
 
 // GitHubError is the error detail every refused GitHubService call carries.
 type GitHubError struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	Reason GitHubErrorReason      `protobuf:"varint,1,opt,name=reason,proto3,enum=heracles.v1.GitHubErrorReason" json:"reason,omitempty"`
-	// For RATE_LIMITED: seconds to wait before retrying.
-	RetryAfterSeconds int64 `protobuf:"varint,2,opt,name=retry_after_seconds,json=retryAfterSeconds,proto3" json:"retry_after_seconds,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Reason        GitHubErrorReason      `protobuf:"varint,1,opt,name=reason,proto3,enum=heracles.v1.GitHubErrorReason" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GitHubError) Reset() {
@@ -423,13 +399,6 @@ func (x *GitHubError) GetReason() GitHubErrorReason {
 		return x.Reason
 	}
 	return GitHubErrorReason_GIT_HUB_ERROR_REASON_UNSPECIFIED
-}
-
-func (x *GitHubError) GetRetryAfterSeconds() int64 {
-	if x != nil {
-		return x.RetryAfterSeconds
-	}
-	return 0
 }
 
 // GitHubIntegration is the integration's state.
@@ -508,18 +477,15 @@ func (x *GitHubIntegration) GetInstallationUrl() string {
 	return ""
 }
 
-// GitHubAccount is the public identity of the connected user: its stable
-// id and what a UI shows. It says nothing about repository access, which
-// depends on the app's installation and the user's permissions.
+// GitHubAccount is the public identity of the connected user. It says nothing
+// about repository access, which depends on the app's installation and the
+// user's permissions.
 type GitHubAccount struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Id    int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	Login string                 `protobuf:"bytes,2,opt,name=login,proto3" json:"login,omitempty"`
-	Name  string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Login string                 `protobuf:"bytes,1,opt,name=login,proto3" json:"login,omitempty"`
+	Name  string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// https://github.com/<login>.
-	ProfileUrl string `protobuf:"bytes,4,opt,name=profile_url,json=profileUrl,proto3" json:"profile_url,omitempty"`
-	// When GitHub last confirmed the identity.
-	VerifiedAt    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=verified_at,json=verifiedAt,proto3" json:"verified_at,omitempty"`
+	ProfileUrl    string `protobuf:"bytes,3,opt,name=profile_url,json=profileUrl,proto3" json:"profile_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -554,13 +520,6 @@ func (*GitHubAccount) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_github_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *GitHubAccount) GetId() int64 {
-	if x != nil {
-		return x.Id
-	}
-	return 0
-}
-
 func (x *GitHubAccount) GetLogin() string {
 	if x != nil {
 		return x.Login
@@ -582,13 +541,6 @@ func (x *GitHubAccount) GetProfileUrl() string {
 	return ""
 }
 
-func (x *GitHubAccount) GetVerifiedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.VerifiedAt
-	}
-	return nil
-}
-
 // GitHubAuthorizationAttempt is a device-flow attempt. It never carries the
 // device code.
 type GitHubAuthorizationAttempt struct {
@@ -602,7 +554,7 @@ type GitHubAuthorizationAttempt struct {
 	VerificationUri string `protobuf:"bytes,4,opt,name=verification_uri,json=verificationUri,proto3" json:"verification_uri,omitempty"`
 	// When the code expires.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	// Why a FAILED (or DENIED, EXPIRED, CANCELLED) attempt ended.
+	// Why a FAILED attempt ended.
 	Failure GitHubErrorReason `protobuf:"varint,6,opt,name=failure,proto3,enum=heracles.v1.GitHubErrorReason" json:"failure,omitempty"`
 	// A transient failure (network, GitHub error, rate limit) is being
 	// retried while the attempt stays active.
@@ -709,21 +661,20 @@ type GitHubSession struct {
 	Integration  *GitHubIntegration `protobuf:"bytes,3,opt,name=integration,proto3" json:"integration,omitempty"`
 	// The fields below are set only when the integration is READY.
 	Status GitHubAuthStatus `protobuf:"varint,4,opt,name=status,proto3,enum=heracles.v1.GitHubAuthStatus" json:"status,omitempty"`
-	// The connected account, or the last one when REAUTHORIZATION_REQUIRED.
+	// The connected account, or the last one when REAUTHORIZATION_REQUIRED or
+	// while it is being authorized again.
 	Account *GitHubAccount `protobuf:"bytes,5,opt,name=account,proto3" json:"account,omitempty"`
-	// The attempt in progress, or the last that ended.
+	// The attempt in progress, or the last that ended; none after a logout.
 	Attempt      *GitHubAuthorizationAttempt `protobuf:"bytes,6,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	AuthorizedAt *timestamppb.Timestamp      `protobuf:"bytes,7,opt,name=authorized_at,json=authorizedAt,proto3" json:"authorized_at,omitempty"`
-	// Why a new authorization is required.
-	ReauthorizationReason GitHubErrorReason `protobuf:"varint,8,opt,name=reauthorization_reason,json=reauthorizationReason,proto3,enum=heracles.v1.GitHubErrorReason" json:"reauthorization_reason,omitempty"`
 	// When the session ends at the latest; inactivity may end it earlier.
 	// The connection lasts only as long as the session.
-	SessionExpiresAt *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=session_expires_at,json=sessionExpiresAt,proto3" json:"session_expires_at,omitempty"`
+	SessionExpiresAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=session_expires_at,json=sessionExpiresAt,proto3" json:"session_expires_at,omitempty"`
 	// How often the client should re-read the session while an account is
 	// connected (github session_poll_interval), and while an attempt is in
 	// progress (attempt_poll_interval).
-	SessionPollIntervalMs int64 `protobuf:"varint,10,opt,name=session_poll_interval_ms,json=sessionPollIntervalMs,proto3" json:"session_poll_interval_ms,omitempty"`
-	AttemptPollIntervalMs int64 `protobuf:"varint,11,opt,name=attempt_poll_interval_ms,json=attemptPollIntervalMs,proto3" json:"attempt_poll_interval_ms,omitempty"`
+	SessionPollIntervalMs int64 `protobuf:"varint,9,opt,name=session_poll_interval_ms,json=sessionPollIntervalMs,proto3" json:"session_poll_interval_ms,omitempty"`
+	AttemptPollIntervalMs int64 `protobuf:"varint,10,opt,name=attempt_poll_interval_ms,json=attemptPollIntervalMs,proto3" json:"attempt_poll_interval_ms,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -805,13 +756,6 @@ func (x *GitHubSession) GetAuthorizedAt() *timestamppb.Timestamp {
 		return x.AuthorizedAt
 	}
 	return nil
-}
-
-func (x *GitHubSession) GetReauthorizationReason() GitHubErrorReason {
-	if x != nil {
-		return x.ReauthorizationReason
-	}
-	return GitHubErrorReason_GIT_HUB_ERROR_REASON_UNSPECIFIED
 }
 
 func (x *GitHubSession) GetSessionExpiresAt() *timestamppb.Timestamp {
@@ -1018,10 +962,9 @@ func (x *StartAuthorizationResponse) GetCsrfToken() string {
 	return ""
 }
 
-// CancelAuthorizationRequest names the attempt to cancel.
+// CancelAuthorizationRequest takes no fields.
 type CancelAuthorizationRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	AttemptId     string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1054,13 +997,6 @@ func (x *CancelAuthorizationRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CancelAuthorizationRequest.ProtoReflect.Descriptor instead.
 func (*CancelAuthorizationRequest) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_github_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *CancelAuthorizationRequest) GetAttemptId() string {
-	if x != nil {
-		return x.AttemptId
-	}
-	return ""
 }
 
 // CancelAuthorizationResponse is the session after the cancellation.
@@ -1190,109 +1126,23 @@ func (x *LogoutResponse) GetSession() *GitHubSession {
 	return nil
 }
 
-// VerifyAccountRequest takes no fields.
-type VerifyAccountRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *VerifyAccountRequest) Reset() {
-	*x = VerifyAccountRequest{}
-	mi := &file_heracles_v1_github_proto_msgTypes[13]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *VerifyAccountRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*VerifyAccountRequest) ProtoMessage() {}
-
-func (x *VerifyAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_github_proto_msgTypes[13]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use VerifyAccountRequest.ProtoReflect.Descriptor instead.
-func (*VerifyAccountRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_github_proto_rawDescGZIP(), []int{13}
-}
-
-// VerifyAccountResponse is the session with the re-verified account.
-type VerifyAccountResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Session       *GitHubSession         `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *VerifyAccountResponse) Reset() {
-	*x = VerifyAccountResponse{}
-	mi := &file_heracles_v1_github_proto_msgTypes[14]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *VerifyAccountResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*VerifyAccountResponse) ProtoMessage() {}
-
-func (x *VerifyAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_github_proto_msgTypes[14]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use VerifyAccountResponse.ProtoReflect.Descriptor instead.
-func (*VerifyAccountResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_github_proto_rawDescGZIP(), []int{14}
-}
-
-func (x *VerifyAccountResponse) GetSession() *GitHubSession {
-	if x != nil {
-		return x.Session
-	}
-	return nil
-}
-
 var File_heracles_v1_github_proto protoreflect.FileDescriptor
 
 const file_heracles_v1_github_proto_rawDesc = "" +
 	"\n" +
-	"\x18heracles/v1/github.proto\x12\vheracles.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"u\n" +
+	"\x18heracles/v1/github.proto\x12\vheracles.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"E\n" +
 	"\vGitHubError\x126\n" +
-	"\x06reason\x18\x01 \x01(\x0e2\x1e.heracles.v1.GitHubErrorReasonR\x06reason\x12.\n" +
-	"\x13retry_after_seconds\x18\x02 \x01(\x03R\x11retryAfterSeconds\"\xc4\x01\n" +
+	"\x06reason\x18\x01 \x01(\x0e2\x1e.heracles.v1.GitHubErrorReasonR\x06reason\"\xc4\x01\n" +
 	"\x11GitHubIntegration\x129\n" +
 	"\x05state\x18\x01 \x01(\x0e2#.heracles.v1.GitHubIntegrationStateR\x05state\x12\x1a\n" +
 	"\bproblems\x18\x02 \x03(\tR\bproblems\x12-\n" +
 	"\x12authorizations_url\x18\x03 \x01(\tR\x11authorizationsUrl\x12)\n" +
-	"\x10installation_url\x18\x04 \x01(\tR\x0finstallationUrl\"\xa7\x01\n" +
-	"\rGitHubAccount\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x14\n" +
-	"\x05login\x18\x02 \x01(\tR\x05login\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1f\n" +
-	"\vprofile_url\x18\x04 \x01(\tR\n" +
-	"profileUrl\x12;\n" +
-	"\vverified_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"verifiedAt\"\xfe\x02\n" +
+	"\x10installation_url\x18\x04 \x01(\tR\x0finstallationUrl\"Z\n" +
+	"\rGitHubAccount\x12\x14\n" +
+	"\x05login\x18\x01 \x01(\tR\x05login\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
+	"\vprofile_url\x18\x03 \x01(\tR\n" +
+	"profileUrl\"\xfe\x02\n" +
 	"\x1aGitHubAuthorizationAttempt\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x128\n" +
@@ -1303,7 +1153,7 @@ const file_heracles_v1_github_proto_rawDesc = "" +
 	"expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x128\n" +
 	"\afailure\x18\x06 \x01(\x0e2\x1e.heracles.v1.GitHubErrorReasonR\afailure\x12\x1a\n" +
 	"\bretrying\x18\a \x01(\bR\bretrying\x12.\n" +
-	"\x13retry_after_seconds\x18\b \x01(\x03R\x11retryAfterSeconds\"\x90\x05\n" +
+	"\x13retry_after_seconds\x18\b \x01(\x03R\x11retryAfterSeconds\"\xb9\x04\n" +
 	"\rGitHubSession\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\tR\x05epoch\x12#\n" +
 	"\rstate_version\x18\x02 \x01(\x04R\fstateVersion\x12@\n" +
@@ -1311,12 +1161,11 @@ const file_heracles_v1_github_proto_rawDesc = "" +
 	"\x06status\x18\x04 \x01(\x0e2\x1d.heracles.v1.GitHubAuthStatusR\x06status\x124\n" +
 	"\aaccount\x18\x05 \x01(\v2\x1a.heracles.v1.GitHubAccountR\aaccount\x12A\n" +
 	"\aattempt\x18\x06 \x01(\v2'.heracles.v1.GitHubAuthorizationAttemptR\aattempt\x12?\n" +
-	"\rauthorized_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\fauthorizedAt\x12U\n" +
-	"\x16reauthorization_reason\x18\b \x01(\x0e2\x1e.heracles.v1.GitHubErrorReasonR\x15reauthorizationReason\x12H\n" +
-	"\x12session_expires_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x10sessionExpiresAt\x127\n" +
-	"\x18session_poll_interval_ms\x18\n" +
-	" \x01(\x03R\x15sessionPollIntervalMs\x127\n" +
-	"\x18attempt_poll_interval_ms\x18\v \x01(\x03R\x15attemptPollIntervalMs\"\x13\n" +
+	"\rauthorized_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\fauthorizedAt\x12H\n" +
+	"\x12session_expires_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x10sessionExpiresAt\x127\n" +
+	"\x18session_poll_interval_ms\x18\t \x01(\x03R\x15sessionPollIntervalMs\x127\n" +
+	"\x18attempt_poll_interval_ms\x18\n" +
+	" \x01(\x03R\x15attemptPollIntervalMs\"\x13\n" +
 	"\x11GetSessionRequest\"i\n" +
 	"\x12GetSessionResponse\x124\n" +
 	"\asession\x18\x01 \x01(\v2\x1a.heracles.v1.GitHubSessionR\asession\x12\x1d\n" +
@@ -1326,17 +1175,12 @@ const file_heracles_v1_github_proto_rawDesc = "" +
 	"\x1aStartAuthorizationResponse\x124\n" +
 	"\asession\x18\x01 \x01(\v2\x1a.heracles.v1.GitHubSessionR\asession\x12\x1d\n" +
 	"\n" +
-	"csrf_token\x18\x02 \x01(\tR\tcsrfToken\";\n" +
-	"\x1aCancelAuthorizationRequest\x12\x1d\n" +
-	"\n" +
-	"attempt_id\x18\x01 \x01(\tR\tattemptId\"S\n" +
+	"csrf_token\x18\x02 \x01(\tR\tcsrfToken\"\x1c\n" +
+	"\x1aCancelAuthorizationRequest\"S\n" +
 	"\x1bCancelAuthorizationResponse\x124\n" +
 	"\asession\x18\x01 \x01(\v2\x1a.heracles.v1.GitHubSessionR\asession\"\x0f\n" +
 	"\rLogoutRequest\"F\n" +
 	"\x0eLogoutResponse\x124\n" +
-	"\asession\x18\x01 \x01(\v2\x1a.heracles.v1.GitHubSessionR\asession\"\x16\n" +
-	"\x14VerifyAccountRequest\"M\n" +
-	"\x15VerifyAccountResponse\x124\n" +
 	"\asession\x18\x01 \x01(\v2\x1a.heracles.v1.GitHubSessionR\asession*\xbb\x01\n" +
 	"\x16GitHubIntegrationState\x12)\n" +
 	"%GIT_HUB_INTEGRATION_STATE_UNSPECIFIED\x10\x00\x12&\n" +
@@ -1358,7 +1202,7 @@ const file_heracles_v1_github_proto_rawDesc = "" +
 	"\x1dGIT_HUB_ATTEMPT_STATUS_DENIED\x10\x05\x12\"\n" +
 	"\x1eGIT_HUB_ATTEMPT_STATUS_EXPIRED\x10\x06\x12$\n" +
 	" GIT_HUB_ATTEMPT_STATUS_CANCELLED\x10\a\x12!\n" +
-	"\x1dGIT_HUB_ATTEMPT_STATUS_FAILED\x10\b*\x90\a\n" +
+	"\x1dGIT_HUB_ATTEMPT_STATUS_FAILED\x10\b*\xd1\x05\n" +
 	"\x11GitHubErrorReason\x12$\n" +
 	" GIT_HUB_ERROR_REASON_UNSPECIFIED\x10\x00\x12-\n" +
 	")GIT_HUB_ERROR_REASON_INTEGRATION_DISABLED\x10\x01\x12/\n" +
@@ -1366,29 +1210,23 @@ const file_heracles_v1_github_proto_rawDesc = "" +
 	"%GIT_HUB_ERROR_REASON_SESSION_REQUIRED\x10\x03\x12(\n" +
 	"$GIT_HUB_ERROR_REASON_SESSION_ROTATED\x10\x04\x12%\n" +
 	"!GIT_HUB_ERROR_REASON_CSRF_INVALID\x10\x05\x12&\n" +
-	"\"GIT_HUB_ERROR_REASON_SESSION_LIMIT\x10\x06\x12*\n" +
-	"&GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND\x10\a\x12+\n" +
+	"\"GIT_HUB_ERROR_REASON_SESSION_LIMIT\x10\x06\x12+\n" +
 	"'GIT_HUB_ERROR_REASON_ALREADY_AUTHORIZED\x10\b\x12'\n" +
 	"#GIT_HUB_ERROR_REASON_NOT_AUTHORIZED\x10\t\x121\n" +
 	"-GIT_HUB_ERROR_REASON_REAUTHORIZATION_REQUIRED\x10\n" +
-	"\x12\"\n" +
-	"\x1eGIT_HUB_ERROR_REASON_CANCELLED\x10\v\x12 \n" +
-	"\x1cGIT_HUB_ERROR_REASON_EXPIRED\x10\f\x12\x1f\n" +
-	"\x1bGIT_HUB_ERROR_REASON_DENIED\x10\r\x12/\n" +
+	"\x12/\n" +
 	"+GIT_HUB_ERROR_REASON_PROVIDER_CONFIGURATION\x10\x0e\x12*\n" +
 	"&GIT_HUB_ERROR_REASON_PROVIDER_REJECTED\x10\x0f\x12-\n" +
 	")GIT_HUB_ERROR_REASON_PROVIDER_UNAVAILABLE\x10\x10\x12%\n" +
 	"!GIT_HUB_ERROR_REASON_RATE_LIMITED\x10\x11\x122\n" +
 	".GIT_HUB_ERROR_REASON_INVALID_PROVIDER_RESPONSE\x10\x12\x12\"\n" +
-	"\x1eGIT_HUB_ERROR_REASON_FORBIDDEN\x10\x13\x12*\n" +
-	"&GIT_HUB_ERROR_REASON_IDENTITY_MISMATCH\x10\x142\xca\x03\n" +
+	"\x1eGIT_HUB_ERROR_REASON_FORBIDDEN\x10\x132\xf2\x02\n" +
 	"\rGitHubService\x12M\n" +
 	"\n" +
 	"GetSession\x12\x1e.heracles.v1.GetSessionRequest\x1a\x1f.heracles.v1.GetSessionResponse\x12e\n" +
 	"\x12StartAuthorization\x12&.heracles.v1.StartAuthorizationRequest\x1a'.heracles.v1.StartAuthorizationResponse\x12h\n" +
 	"\x13CancelAuthorization\x12'.heracles.v1.CancelAuthorizationRequest\x1a(.heracles.v1.CancelAuthorizationResponse\x12A\n" +
-	"\x06Logout\x12\x1a.heracles.v1.LogoutRequest\x1a\x1b.heracles.v1.LogoutResponse\x12V\n" +
-	"\rVerifyAccount\x12!.heracles.v1.VerifyAccountRequest\x1a\".heracles.v1.VerifyAccountResponseB\x96\x01\n" +
+	"\x06Logout\x12\x1a.heracles.v1.LogoutRequest\x1a\x1b.heracles.v1.LogoutResponseB\x96\x01\n" +
 	"\x0fcom.heracles.v1B\vGithubProtoP\x01Z)heracles/proto/gen/heracles/v1;heraclesv1\xa2\x02\x03HXX\xaa\x02\vHeracles.V1\xca\x02\vHeracles\\V1\xe2\x02\x17Heracles\\V1\\GPBMetadata\xea\x02\fHeracles::V1b\x06proto3"
 
 var (
@@ -1404,7 +1242,7 @@ func file_heracles_v1_github_proto_rawDescGZIP() []byte {
 }
 
 var file_heracles_v1_github_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_heracles_v1_github_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_heracles_v1_github_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_heracles_v1_github_proto_goTypes = []any{
 	(GitHubIntegrationState)(0),         // 0: heracles.v1.GitHubIntegrationState
 	(GitHubAuthStatus)(0),               // 1: heracles.v1.GitHubAuthStatus
@@ -1423,44 +1261,37 @@ var file_heracles_v1_github_proto_goTypes = []any{
 	(*CancelAuthorizationResponse)(nil), // 14: heracles.v1.CancelAuthorizationResponse
 	(*LogoutRequest)(nil),               // 15: heracles.v1.LogoutRequest
 	(*LogoutResponse)(nil),              // 16: heracles.v1.LogoutResponse
-	(*VerifyAccountRequest)(nil),        // 17: heracles.v1.VerifyAccountRequest
-	(*VerifyAccountResponse)(nil),       // 18: heracles.v1.VerifyAccountResponse
-	(*timestamppb.Timestamp)(nil),       // 19: google.protobuf.Timestamp
+	(*timestamppb.Timestamp)(nil),       // 17: google.protobuf.Timestamp
 }
 var file_heracles_v1_github_proto_depIdxs = []int32{
 	3,  // 0: heracles.v1.GitHubError.reason:type_name -> heracles.v1.GitHubErrorReason
 	0,  // 1: heracles.v1.GitHubIntegration.state:type_name -> heracles.v1.GitHubIntegrationState
-	19, // 2: heracles.v1.GitHubAccount.verified_at:type_name -> google.protobuf.Timestamp
-	2,  // 3: heracles.v1.GitHubAuthorizationAttempt.status:type_name -> heracles.v1.GitHubAttemptStatus
-	19, // 4: heracles.v1.GitHubAuthorizationAttempt.expires_at:type_name -> google.protobuf.Timestamp
-	3,  // 5: heracles.v1.GitHubAuthorizationAttempt.failure:type_name -> heracles.v1.GitHubErrorReason
-	5,  // 6: heracles.v1.GitHubSession.integration:type_name -> heracles.v1.GitHubIntegration
-	1,  // 7: heracles.v1.GitHubSession.status:type_name -> heracles.v1.GitHubAuthStatus
-	6,  // 8: heracles.v1.GitHubSession.account:type_name -> heracles.v1.GitHubAccount
-	7,  // 9: heracles.v1.GitHubSession.attempt:type_name -> heracles.v1.GitHubAuthorizationAttempt
-	19, // 10: heracles.v1.GitHubSession.authorized_at:type_name -> google.protobuf.Timestamp
-	3,  // 11: heracles.v1.GitHubSession.reauthorization_reason:type_name -> heracles.v1.GitHubErrorReason
-	19, // 12: heracles.v1.GitHubSession.session_expires_at:type_name -> google.protobuf.Timestamp
-	8,  // 13: heracles.v1.GetSessionResponse.session:type_name -> heracles.v1.GitHubSession
-	8,  // 14: heracles.v1.StartAuthorizationResponse.session:type_name -> heracles.v1.GitHubSession
-	8,  // 15: heracles.v1.CancelAuthorizationResponse.session:type_name -> heracles.v1.GitHubSession
-	8,  // 16: heracles.v1.LogoutResponse.session:type_name -> heracles.v1.GitHubSession
-	8,  // 17: heracles.v1.VerifyAccountResponse.session:type_name -> heracles.v1.GitHubSession
-	9,  // 18: heracles.v1.GitHubService.GetSession:input_type -> heracles.v1.GetSessionRequest
-	11, // 19: heracles.v1.GitHubService.StartAuthorization:input_type -> heracles.v1.StartAuthorizationRequest
-	13, // 20: heracles.v1.GitHubService.CancelAuthorization:input_type -> heracles.v1.CancelAuthorizationRequest
-	15, // 21: heracles.v1.GitHubService.Logout:input_type -> heracles.v1.LogoutRequest
-	17, // 22: heracles.v1.GitHubService.VerifyAccount:input_type -> heracles.v1.VerifyAccountRequest
-	10, // 23: heracles.v1.GitHubService.GetSession:output_type -> heracles.v1.GetSessionResponse
-	12, // 24: heracles.v1.GitHubService.StartAuthorization:output_type -> heracles.v1.StartAuthorizationResponse
-	14, // 25: heracles.v1.GitHubService.CancelAuthorization:output_type -> heracles.v1.CancelAuthorizationResponse
-	16, // 26: heracles.v1.GitHubService.Logout:output_type -> heracles.v1.LogoutResponse
-	18, // 27: heracles.v1.GitHubService.VerifyAccount:output_type -> heracles.v1.VerifyAccountResponse
-	23, // [23:28] is the sub-list for method output_type
-	18, // [18:23] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	2,  // 2: heracles.v1.GitHubAuthorizationAttempt.status:type_name -> heracles.v1.GitHubAttemptStatus
+	17, // 3: heracles.v1.GitHubAuthorizationAttempt.expires_at:type_name -> google.protobuf.Timestamp
+	3,  // 4: heracles.v1.GitHubAuthorizationAttempt.failure:type_name -> heracles.v1.GitHubErrorReason
+	5,  // 5: heracles.v1.GitHubSession.integration:type_name -> heracles.v1.GitHubIntegration
+	1,  // 6: heracles.v1.GitHubSession.status:type_name -> heracles.v1.GitHubAuthStatus
+	6,  // 7: heracles.v1.GitHubSession.account:type_name -> heracles.v1.GitHubAccount
+	7,  // 8: heracles.v1.GitHubSession.attempt:type_name -> heracles.v1.GitHubAuthorizationAttempt
+	17, // 9: heracles.v1.GitHubSession.authorized_at:type_name -> google.protobuf.Timestamp
+	17, // 10: heracles.v1.GitHubSession.session_expires_at:type_name -> google.protobuf.Timestamp
+	8,  // 11: heracles.v1.GetSessionResponse.session:type_name -> heracles.v1.GitHubSession
+	8,  // 12: heracles.v1.StartAuthorizationResponse.session:type_name -> heracles.v1.GitHubSession
+	8,  // 13: heracles.v1.CancelAuthorizationResponse.session:type_name -> heracles.v1.GitHubSession
+	8,  // 14: heracles.v1.LogoutResponse.session:type_name -> heracles.v1.GitHubSession
+	9,  // 15: heracles.v1.GitHubService.GetSession:input_type -> heracles.v1.GetSessionRequest
+	11, // 16: heracles.v1.GitHubService.StartAuthorization:input_type -> heracles.v1.StartAuthorizationRequest
+	13, // 17: heracles.v1.GitHubService.CancelAuthorization:input_type -> heracles.v1.CancelAuthorizationRequest
+	15, // 18: heracles.v1.GitHubService.Logout:input_type -> heracles.v1.LogoutRequest
+	10, // 19: heracles.v1.GitHubService.GetSession:output_type -> heracles.v1.GetSessionResponse
+	12, // 20: heracles.v1.GitHubService.StartAuthorization:output_type -> heracles.v1.StartAuthorizationResponse
+	14, // 21: heracles.v1.GitHubService.CancelAuthorization:output_type -> heracles.v1.CancelAuthorizationResponse
+	16, // 22: heracles.v1.GitHubService.Logout:output_type -> heracles.v1.LogoutResponse
+	19, // [19:23] is the sub-list for method output_type
+	15, // [15:19] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_heracles_v1_github_proto_init() }
@@ -1474,7 +1305,7 @@ func file_heracles_v1_github_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_heracles_v1_github_proto_rawDesc), len(file_heracles_v1_github_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   15,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

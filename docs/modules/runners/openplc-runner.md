@@ -242,8 +242,7 @@ flowchart TB
 ```
 
 - **Configuration.** The image reads no `config.toml` key itself. The backend builds it from
-  `deployment.openplc_image`, `openplc_context` and `openplc_dockerfile`, and passes
-  `openplc_step` into each node's spec; see [`[deployment]`](../../config-reference.md#deployment).
+  `[deployment.images.openplc]` and passes `openplc_step` into each node's spec; see [`[deployment]`](../../config-reference.md#deployment).
 - **Contract with the backend.** The spec path (`/heracles/spec.json`), the REST API's port
   (8443), the bridge venv's interpreter (`/workdir/venvs/heracles_bridge/bin/python`) and the
   Editor's path (`/opt/openplc-editor/open-plc-editor`) are fixed in the image and mirrored by
@@ -274,7 +273,7 @@ flowchart TB
 Every pin of the `Dockerfile` is an `ARG` with the pinned default (`OPENPLC_RUNTIME`, `UV_IMAGE`,
 `DEBIAN_IMAGE`, `OPENPLC_EDITOR_VERSION`, `OPENPLC_EDITOR_SHA256`, and `LIBIEC61850_VERSION`,
 `LIBIEC61850_COMMIT`, `MBEDTLS_VERSION`, `MBEDTLS_COMMIT`, which `build.sh` reads from its
-environment). An entry in `[deployment.build_args.openplc]` (see
+environment). An entry in `[deployment.images.openplc.build_args]` (see
 [`[deployment]`](../../config-reference.md#deployment)) overrides one of them when the backend builds
 the image. `backend/domain/deployment/buildargs_test.go` checks `build.sh`'s own fallbacks against the
 `Dockerfile`.

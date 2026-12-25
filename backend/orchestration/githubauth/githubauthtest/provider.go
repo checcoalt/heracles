@@ -23,7 +23,6 @@ const (
 	UserCode     = "ABCD-1234"
 	AccessToken  = "ghu_access_0001"  // #nosec G101 -- a test fixture, not a real credential.
 	RefreshToken = "ghr_refresh_0001" // #nosec G101 -- a test fixture, not a real credential.
-	UserID       = 4242
 	UserLogin    = "octocat"
 )
 
@@ -39,7 +38,7 @@ func DefaultDeviceAuthorization() domain.DeviceAuthorization {
 
 // DefaultUser is what AuthenticatedUser returns by default.
 func DefaultUser() domain.User {
-	return domain.User{ID: UserID, Login: UserLogin, Name: "The Octocat", ProfileURL: "https://github.com/" + UserLogin}
+	return domain.User{Login: UserLogin, Name: "The Octocat", ProfileURL: "https://github.com/" + UserLogin}
 }
 
 // Provider is a domain/github.Provider whose every call runs the script the
@@ -161,8 +160,8 @@ func (p *Provider) AuthenticatedUser(ctx context.Context, accessToken string) (d
 type (
 	// Token is a scripted token pair.
 	Token = domain.Token
-	// User is a scripted identity.
-	User = domain.User
+	// DeviceAuthorization is a scripted device code.
+	DeviceAuthorization = domain.DeviceAuthorization
 	// RateLimitError is a scripted rate limit.
 	RateLimitError = domain.RateLimitError
 )

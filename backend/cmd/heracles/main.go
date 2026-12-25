@@ -1,13 +1,12 @@
 // Command heracles is the backend's composition root: it loads config.toml,
 // builds the host adapters, verifies the environment, wires the
 // orchestration services and serves the API until SIGINT or SIGTERM, then
-// tears down every running scenario.
+// tears down every running scenario. One process at a time serves a home.
 package main
 
 import (
 	"context"
 	"errors"
-	"flag"
 	"io"
 	"log/slog"
 	"net"
@@ -34,28 +33,30 @@ func main() {
 	os.Exit(finish(os.Stdout, run(os.Args[1:], os.Stdout)))
 }
 
-// run walks the startup stages, serves until interrupted, and tears down
-// the running scenarios; -h prints usage and returns nil.
+// run walks the startup stages, serves until interrupted, and stops in the
+// order of who calls whom: the API, the running scenarios, then the model proxy
+// their actors call. -h prints usage and returns nil.
 func run(args []string, stdout io.Writer) error {
-	opts, err := parseFlags(args, stdout)
-	if errors.Is(err, flag.ErrHelp) {
-		return nil
-	}
-	if err != nil {
+	if help, err := checkArgs(args, stdout); help || err != nil {
 		return err
 	}
 	printBanner(stdout)
 	warnIfRoot(stdout, os.Geteuid())
-	cfg, configPath, err := prepareConfig(stdout, opts)
+	lock, file, cfg, err := prepareConfig(stdout)
 	if err != nil {
 		return err
 	}
+	defer lock.Close()
 	rootLogger := logging.New(cfg.Logging.Level, cfg.Logging.Format, cfg.Logging.Color)
 	// Work no request drives logs on cmd's logger, carried by ctx
 	ctx := logging.IntoContext(context.Background(), logging.WithComponent(rootLogger, "cmd/heracles"))
 
-	adapters, err := wireHostAdapters(ctx, stdout, cfg)
-	if err != nil {
+	var adapters hostAdapters
+	if err := stage(stdout, "Wiring host adapters", func() (string, error) {
+		var err error
+		adapters, err = buildAdapters(cfg)
+		return "Host adapters ready (Docker, netlink, nftables, dot11, socketcan, packet capture)", err
+	}); err != nil {
 		return err
 	}
 	defer adapters.Close()
@@ -63,13 +64,20 @@ func run(args []string, stdout io.Writer) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	streams := newStreamScope()
-	svc, bound, err := startControlPlane(ctx, stdout, cfg, configPath, adapters, streams, rootLogger)
+	svc, bound, err := startControlPlane(ctx, stdout, cfg, file, adapters, streams, rootLogger)
 	if err != nil {
 		return err
 	}
-	defer svc.Close()
+	defer bound.Close()
+	if err := lock.Announce(bound.url()); err != nil {
+		return err
+	}
 
-	serveErr := serve(ctx, cfg, bound, streams, svc.github.auth)
+	// Streams never end by themselves, and a call may wait for GitHub's answer
+	serveErr := serve(ctx, cfg, bound, func() {
+		streams.End()
+		svc.Close()
+	})
 	// A second signal during teardown terminates the process at once
 	stop()
 	return errors.Join(serveErr, shutdownScenarios(ctx, cfg, svc.orch))
@@ -78,24 +86,24 @@ func run(args []string, stdout io.Writer) error {
 // startControlPlane verifies the environment, builds the services and
 // binds their servers, reports the GitHub integration and reaps what a
 // crashed previous run left behind. On failure nothing is left open.
-func startControlPlane(ctx context.Context, w io.Writer, cfg *config.AppConfig, configPath string, adapters hostAdapters, streams *streamScope, logger *slog.Logger) (*services, *listening, error) {
+func startControlPlane(ctx context.Context, w io.Writer, cfg *config.AppConfig, file *config.File, adapters hostAdapters, streams *streamScope, logger *slog.Logger) (*services, *listening, error) {
 	diag := diagnostics.New(diagnosticsConfig(cfg), adapters.deployer,
 		deployment.NewDeviceProbe(adapters.deployer, adapters.home, cfg.Deployment.DefaultPidsLimit, cfg.Deployment.CleanupTimeout), adapters.probe)
-	if err := verifyEnvironment(ctx, diag, w); err != nil {
+	if err := verifyEnvironment(ctx, diag, adapters.egress.Probe, w); err != nil {
 		return nil, nil, err
 	}
-	svc, bound, err := bindControlPlane(ctx, w, cfg, configPath, adapters, diag, streams, logger)
+	svc, bound, err := bindControlPlane(ctx, w, cfg, file, adapters, diag, streams, logger)
 	if err != nil {
 		return nil, nil, err
 	}
-	printGitHubIntegration(w, svc.github.auth.Integration(), svc.github.origins)
+	printGitHubIntegration(w, svc.github.auth.Integration())
 	if err := reconcileStaleState(ctx, adapters.home, adapters.deployer, adapters.egress); err != nil {
 		bound.Close()
 		svc.Close()
 		return nil, nil, err
 	}
 	if err := adapters.radio.Reset(ctx); err != nil {
-		logger.Warn("could not remove the wifi files a previous run left", "error", err)
+		logging.FromContext(ctx, nil).Warn("could not remove the wifi files a previous run left", "error", err)
 	}
 	return svc, bound, nil
 }
@@ -120,24 +128,6 @@ type hostAdapters struct {
 	egress deployment.HostBoundary
 	// capture opens the observer's link captures inside node namespaces.
 	capture packetcap.Client
-}
-
-// wireHostAdapters builds the host adapters and probes netfilter access, so
-// a host that cannot filter fails startup instead of deploying unfiltered.
-func wireHostAdapters(ctx context.Context, w io.Writer, cfg *config.AppConfig) (hostAdapters, error) {
-	var adapters hostAdapters
-	err := stage(w, "Wiring host adapters", func() (string, error) {
-		var err error
-		if adapters, err = buildAdapters(cfg); err != nil {
-			return "", err
-		}
-		if err := adapters.egress.Probe(ctx); err != nil {
-			adapters.Close()
-			return "", err
-		}
-		return "Host adapters ready (Docker, netlink, nftables, dot11, socketcan, packet capture)", nil
-	})
-	return adapters, err
 }
 
 // buildAdapters constructs the host adapters; the one netlink client serves

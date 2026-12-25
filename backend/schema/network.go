@@ -129,14 +129,6 @@ const (
 	VlanModeTrunk VlanMode = "trunk"
 )
 
-// allVlanModes lists every VlanMode value.
-var allVlanModes = []VlanMode{VlanModeAccess, VlanModeTrunk}
-
-// Valid reports whether m is one of the known VLAN modes.
-func (m VlanMode) Valid() bool {
-	return slices.Contains(allVlanModes, m)
-}
-
 // VlanRule is one VLAN assignment on a bridge port.
 type VlanRule struct {
 	Iface   string   `yaml:"iface,omitempty"`

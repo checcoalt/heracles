@@ -81,16 +81,6 @@ func (r *Registry) Revoke(scenario string) {
 	}
 }
 
-// Resolve returns the caller token was issued for, and false for an unknown
-// or revoked token.
-func (r *Registry) Resolve(token string) (Caller, bool) {
-	rt, ok := r.routeOf(token)
-	if !ok {
-		return Caller{}, false
-	}
-	return rt.caller, true
-}
-
 // routeOf returns the route token was issued for, and false for an unknown
 // or revoked token.
 func (r *Registry) routeOf(token string) (*route, bool) {

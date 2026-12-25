@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/domain/vcs` is the domain's view of a scenario's version control. It declares the Git store contract (`Store`, `Remote`, `StoreOpener`, `Opener`) that the composition root satisfies with [gitstore](../adapters/gitstore.md), re-exports that adapter's plain types, sentinels and hash functions under domain names, and holds the rules that need no repository: branch names, scenario paths inside a repository, portability of a scenario's `src/` subtree, working-tree comparison, and remote freshness and history relations. It sits in the domain layer and does no I/O of its own: only `ApplyRefMovesAt` reaches a store, through the opener its caller passes. `orchestration/vcs` drives every user-facing Git operation through it, `domain/scenario/storage` uses its rules and replays branch moves during recovery, the orchestrator obtains each deploy's `Provenance` through `orchestration/vcs`, and `cmd/heracles` adapts `gitstore` to `Opener`. It imports `gitstore` and `golang.org/x/text/unicode/norm`.
+`backend/domain/vcs` is the domain's view of a scenario's version control. It declares the Git store contract (`Store`, `Remote`, `StoreOpener`, `Opener`) that the composition root satisfies with [gitstore](../adapters/gitstore.md), re-exports that adapter's plain types, sentinels and hash functions under domain names, and holds the rules that need no repository: branch names, scenario paths inside a repository, portability of a scenario's `src/` subtree, working-tree comparison, and remote freshness. It sits in the domain layer and does no I/O of its own: only `ApplyRefMovesAt` reaches a store, through the opener its caller passes. `orchestration/vcs` drives every user-facing Git operation through it, `domain/scenario/storage` uses its rules and replays branch moves during recovery, the orchestrator obtains each deploy's `Provenance` through `orchestration/vcs`, and `cmd/heracles` adapts `gitstore` to `Opener`. It imports `gitstore` and `golang.org/x/text/unicode/norm`.
 
 
 ## Data model
@@ -35,13 +35,14 @@ classDiagram
         +ApplyRefMoves(moves) error
         +SetRemoteRef(name, hash) error
         +Relation(a, b) Relation
+        +Contains(head, hash) bool
         +InstallPack(path) error
     }
     class Remote {
         <<interface>>
         +Branches(ctx, limits) Ref[]
         +Fetch(ctx, branches, haves, dest, limits) FetchReport
-        +Push(ctx, store, update, limits) error
+        +Push(ctx, store, branch, commit, limits) error
     }
     class SubtreeLimits {
         +MaxFiles int
@@ -67,10 +68,10 @@ classDiagram
 | `Remote` | One remote repository reached with one token: list branches, fetch a pack, push one non-forced update. |
 | `TreeEntry`, `WorkingFile`, `Change` | A file of a tree listed or being built, the same shape read from the working tree, and one path's difference; aliases of the adapter's types. |
 | `SubtreeLimits` | The bounds of a scenario subtree being imported, applied or committed. |
-| `Freshness`, `RelationKind` | How far a scenario's remote state can be trusted, and how a local head relates to a target (same, ahead, behind, diverged). |
+| `Freshness` | How far a scenario's remote state can be trusted. |
 | `Provenance` | The sources one deploy ran: the tree id of the snapshot's `src/`, the branch head, and whether the two agree. |
 
-`RootScenarioPath` (`.`) names a scenario whose `src/` sits at the repository root; `SrcPrefix` resolves its `src/` against it. `BaseRemote` and `PublicationRemote` are the two remote-tracking namespaces, and `RemoteRefName` builds a name inside them.
+`RootScenarioPath` (`.`) names a scenario whose `src/` sits at the repository root; `SrcPrefix` resolves its `src/` against it. `RemoteRefName` names the remote-tracking reference, `origin/<branch>`, that records where a branch was in the linked repository when last seen.
 
 ## Data flows
 
@@ -125,7 +126,7 @@ sequenceDiagram
 
 ### Remote state
 
-`RemoteFreshness` classifies a scenario's remote state from when it was last verified: `Unverifiable` when the last attempt failed, `Unknown` when it was never verified, `Stale` past the threshold, else `Current`. `Classify` reads a `Relation` computed with the local head first: no commits on either side is `Same`, only local commits `Ahead`, only target commits `Behind` (a fast-forward), both `Diverged`.
+`RemoteFreshness` classifies a scenario's remote state from when it was last verified: `Unverifiable` when a later attempt failed, `Unknown` when it was never verified, `Stale` past the threshold, else `Current`.
 
 ### Recovery of branch moves
 

@@ -108,7 +108,7 @@ classDiagram
 | :--- | :--- |
 | `Manager` | One scenario's deployment: owns its containers (in deployment order), its network and the hostnames pinned for this deploy. |
 | `ManagerConfig` | Everything a `Manager` takes from the configuration and from the orchestrator: the home id, framework images, hardware inventory, timeouts, the ports below. |
-| `FrameworkImage` | One framework image: its reference, and for one Heracles builds, the context, Dockerfile and build arguments (`[deployment.build_args.<image>]`) it is built with. |
+| `FrameworkImage` | One framework image: its reference, and for one Heracles builds, the context, Dockerfile and build arguments (`[deployment.images.<image>]`) it is built with. |
 | `Layout` | Where one deploy's files live: the scenario source, the spec directory, the vm library, the OPC UA PKI, and the mounts each medium declared per node. |
 | `runtimeProfile` | Per-runtime table (`runtimeProfiles`): the framework image, fixed capabilities, devices and sysctls, and the stage function that writes the runtime's files. |
 | `Deployer` | The container lifecycle port; `adapters/docker.Client` implements it. |
@@ -286,7 +286,7 @@ flowchart TB
 ```
 
 - **Configuration.** The package reads no file. The orchestrator fills `ManagerConfig` from
-  [`[deployment]`](../../../config-reference.md#deployment) (images, build contexts and `build_args`,
+  [`[deployment]`](../../../config-reference.md#deployment) (`images`,
   `failure_log_lines`, `openplc_step`, `openplc_compile_timeout`, `openplc_project_max_bytes`,
   `default_pids_limit`, `bind_mount_allowlist`, `dns_blackhole`, `published_port_address`,
   `pull_always`, `network_attach_timeout`, `network_attach_interval`, `cleanup_timeout`, and

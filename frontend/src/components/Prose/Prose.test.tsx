@@ -249,7 +249,7 @@ describe('tableColumns', () => {
       '| :--- | :--- | :--- |',
       '| `read_timeout` | `"5s"` | Time a client may take to send request headers before timing out. |',
       '| `idle_timeout` | `"120s"` | Idle keep-alive connections are closed after this duration elapses. |',
-      '| `cors_origin` | `""` | The single browser origin allowed to call the API cross-origin. |',
+      '| `shutdown_timeout` | `"10s"` | Grace for in-flight requests and streams at shutdown. |',
       '| `allowed_origins` | the local origins of ports 8080 and 5173, on `localhost` and `127.0.0.1` | Exact browser origins of a personal local installation when GitHub is enabled. |',
     ].join('\n');
     const [table] = parseMarkdown(md).blocks;

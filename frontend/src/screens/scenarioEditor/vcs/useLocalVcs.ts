@@ -14,7 +14,7 @@ function fakeHash(): string {
 
 /**
  * The Version control panel's data and callbacks kept in this browser tab, for stories and tests:
- * branches, commits, fetch, pull, push and links change local state only. `stale` makes every commit fail as if the scenario changed since the review.
+ * branches, commits, fetch, updates, push and links change local state only. `stale` makes every commit fail as if the scenario changed since the review.
  */
 export function useLocalVcs(
   initial: VcsStatus,
@@ -25,7 +25,7 @@ export function useLocalVcs(
   | 'onSwitchBranch'
   | 'onCreateBranch'
   | 'onFetch'
-  | 'onPull'
+  | 'onUpdate'
   | 'onPush'
   | 'pullRequests'
   | 'onPrepareCommit'
@@ -56,18 +56,22 @@ export function useLocalVcs(
         return r ? { ...s, remote: { ...r, freshness: 'current', checkedAt: new Date() } } : s;
       });
     },
-    onPull: () => {
+    onUpdate: (source) => {
       setStatus((s) => {
         const r = remoteOf(s);
         if (!r) return s;
-        const pulled: VcsCommit[] = Array.from({ length: r.behind }, (_, i) => ({
+        const own = source === s.branch;
+        const got: VcsCommit[] = Array.from({ length: own ? r.behind : s.behindBase }, (_, i) => ({
           hash: fakeHash(),
           message: `Commit ${String(i + 1)} from GitHub`,
           author: 'Octo Lab',
           at: new Date(),
           onGitHub: true,
         }));
-        return { ...s, history: [...pulled, ...s.history], remote: { ...r, relation: 'same', behind: 0 } };
+        const updated = { ...s, history: [...got, ...s.history] };
+        return own
+          ? { ...updated, remote: { ...r, relation: 'same', behind: 0 } }
+          : { ...updated, behindBase: 0 };
       });
     },
     onPush: () => {

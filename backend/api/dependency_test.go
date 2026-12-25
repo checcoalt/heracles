@@ -247,6 +247,22 @@ func TestLifecycleStreamsEndWithTheFailure(t *testing.T) {
 	}
 }
 
+// TestAStreamCutShortIsNotASuccess checks a deploy's stream that its context ended, as
+// the backend's stop does while the scenario still starts, ends with that, never
+// cleanly, though its events have closed too.
+func TestAStreamCutShortIsNotASuccess(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	closed := make(chan events.Event)
+	close(closed)
+	for range 50 {
+		p := orchestration.NewProgress(closed, func() error { return nil })
+		if err := relayProgress(ctx, p, nil); !errors.Is(err, context.Canceled) {
+			t.Fatalf("relayProgress = %v, want the context's end", err)
+		}
+	}
+}
+
 // TestDeployRefusedBeforeStartingKeepsItsCode checks a deploy that never
 // started answers an unreachable daemon with the detail, and a backend
 // shutting down with a bare Unavailable.

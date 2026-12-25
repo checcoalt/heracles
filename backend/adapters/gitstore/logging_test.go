@@ -53,14 +53,14 @@ func TestStoreTracesGoToTheOpeningContextLogger(t *testing.T) {
 // TestRemoteTracesGoToTheContextLoggerWithoutTheToken checks that a push
 // traces on the logger its context carries and never writes the token.
 func TestRemoteTracesGoToTheContextLoggerWithoutTheToken(t *testing.T) {
-	srv, local, base, next := pushSetup(t)
+	srv, local, _, next := pushSetup(t)
 	logger, buf := traceLogger()
 	ctx := logging.IntoContext(context.Background(), logger)
-	if err := remote(srv, gitstoretest.AccessValue).Push(ctx, local, gitstore.RefUpdate{Branch: "main", Old: base, New: next}, generous); err != nil {
+	if err := remote(srv, gitstoretest.AccessValue).Push(ctx, local, "main", next, generous); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()
-	if !strings.Contains(out, `"msg":"pushed branch"`) || !strings.Contains(out, `"failed":false`) {
+	if !strings.Contains(out, `"msg":"pushed branch"`) || !strings.Contains(out, `"error":null`) {
 		t.Errorf("push trace missing:\n%s", out)
 	}
 	if strings.Contains(out, gitstoretest.AccessValue) {

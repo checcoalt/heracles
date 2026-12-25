@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -145,7 +144,7 @@ links:
 func newWirelessTestOrch(t *testing.T, root string, dep *wireDeployer, radio *fakeRadio) *Orchestrator {
 	t.Helper()
 	cfg := testOrchConfig(root)
-	return newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}, Radio: radio, RadioLinks: radio}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	return newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}, Radio: radio, RadioLinks: radio}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 }
 
 // TestDeployWirelessAppliesAndTearsDown checks a scenario with a radio link

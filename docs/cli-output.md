@@ -157,10 +157,9 @@ An error is printed once. A stage's error is its `[FAIL]` line; any other error 
 
 | Stage | Opening message | Where |
 | :--- | :--- | :--- |
-| Configuration file | `Preparing configuration` | `startup.go` |
-| Configuration | `Loading configuration` | `startup.go` |
-| Host adapters | `Wiring host adapters` (with the nftables probe) | `main.go` |
-| Environment | `Verifying environment`, one `printCheckResult` per diagnostics check | `preflight.go` |
+| Configuration | `Loading configuration` (with the lock of the home) | `startup.go` |
+| Host adapters | `Wiring host adapters` | `main.go` |
+| Environment | `Verifying environment`, one `printCheckResult` per diagnostics check, then the nftables probe | `preflight.go` |
 | Control plane | `Starting control plane` | `main.go` |
 
 After the last stage, `printGitHubIntegration` (`github.go`) prints one `printCheckResult` line: `[INFO]` disabled, `[WARN]` requested but refused, `[OK]` enabled.

@@ -88,27 +88,32 @@ func (fakeHostProbe) DefaultRouteInterfaces(context.Context) ([]string, error) {
 }
 
 // TestVerifyEnvironment checks every check is printed under its tag, and
-// that a check in error fails the stage, naming it and printing its remedy.
+// that a check in error fails the stage, naming it and printing its remedy,
+// before the firewall is probed; a failed probe fails it after the checks.
 func TestVerifyEnvironment(t *testing.T) {
 	cases := []struct {
 		name     string
 		docker   fakeDockerProbe
+		probeErr error
+		probed   bool
 		wantErr  string
 		wantLine string
 	}{
-		{name: "healthy host", wantLine: "  [OK]   Docker daemon - "},
+		{name: "healthy host", probed: true, wantLine: "  [OK]   Docker daemon - "},
+		{name: "firewall unreadable", probeErr: errors.New("read the ruleset"), probed: true, wantErr: "read the ruleset", wantLine: "  [FAIL] read the ruleset\n"},
 		{name: "docker unreachable", docker: fakeDockerProbe{infoErr: errors.New("connection refused")}, wantErr: "environment verification failed: Docker daemon", wantLine: "  [FAIL] Docker daemon - The Docker daemon does not answer: connection refused\n         sudo systemctl enable --now docker\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			diag := diagnostics.New(diagnostics.Config{ScenariosDir: "/scenarios", VMDir: "/vm", CheckTimeout: time.Minute}, c.docker, fakeDeviceProbe{}, fakeHostProbe{})
 			var out bytes.Buffer
-			err := verifyEnvironment(t.Context(), diag, &out)
+			probed := false
+			err := verifyEnvironment(t.Context(), diag, func(context.Context) error { probed = true; return c.probeErr }, &out)
 			if c.wantErr == "" && err != nil || c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)) {
 				t.Fatalf("verifyEnvironment = %v, want error %q", err, c.wantErr)
 			}
-			if !strings.Contains(out.String(), c.wantLine) {
-				t.Fatalf("output %q lacks %q", out.String(), c.wantLine)
+			if !strings.Contains(out.String(), c.wantLine) || probed != c.probed {
+				t.Fatalf("firewall probed %v, output %q; want %v and %q", probed, out.String(), c.probed, c.wantLine)
 			}
 		})
 	}
@@ -134,8 +139,9 @@ func TestWarnIfRoot(t *testing.T) {
 // configuration key.
 func TestDiagnosticsConfig(t *testing.T) {
 	cfg := &config.AppConfig{}
-	cfg.Deployment.RunnerImage, cfg.Deployment.QEMUImage = "runner:1", "qemu:1"
-	cfg.Deployment.FRRImage, cfg.Deployment.OpenPLCImage = "frr:1", "openplc:1"
+	for name, image := range cfg.Deployment.Images.All() {
+		image.Image = name + ":1"
+	}
 	cfg.API.Address = "127.0.0.1:8080"
 	cfg.Paths.ScenariosDir, cfg.Paths.VMDir = "/s", "/vm"
 	cfg.Diagnostics.HwsimModule = "mac80211_hwsim"

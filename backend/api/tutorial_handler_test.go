@@ -1,16 +1,15 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"heracles/backend/orchestration/management"
 
-	"heracles/backend/orchestration"
 	"heracles/backend/schema"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
@@ -29,9 +28,9 @@ func newTutorialClient(t *testing.T, mgmt management.Management) heraclesv1conne
 }
 
 func TestListTutorialsTranslatesTheCatalog(t *testing.T) {
-	mgmt := &fakeManagement{tutorials: []orchestration.TutorialSection{
-		{ID: "basics", Title: "Basics", Description: "First steps.", Chapters: []orchestration.TutorialChapter{
-			{Slug: "intro", Title: "Intro", Subtitle: "What it is", Topics: []string{"Concepts"}, Markdown: "## Overview\n", Templates: []string{"tank"}},
+	mgmt := &fakeManagement{tutorials: []management.TutorialSection{
+		{ID: "basics", Title: "Basics", Description: "First steps.", Chapters: []management.TutorialChapter{
+			{Slug: "intro", Title: "Intro", Subtitle: "What it is", Topics: []string{"Concepts"}, Minutes: 3, Markdown: "## Overview\n", Templates: []string{"tank"}},
 		}},
 		{ID: "empty", Title: "Empty"},
 	}}
@@ -45,7 +44,7 @@ func TestListTutorialsTranslatesTheCatalog(t *testing.T) {
 	}
 	ch := sections[0].GetChapters()[0]
 	if ch.GetSlug() != "intro" || ch.GetTitle() != "Intro" || ch.GetSubtitle() != "What it is" ||
-		len(ch.GetTopics()) != 1 || ch.GetMarkdown() != "## Overview\n" {
+		len(ch.GetTopics()) != 1 || ch.GetMinutes() != 3 {
 		t.Errorf("chapter = %v", ch)
 	}
 	if len(sections[1].GetChapters()) != 0 {
@@ -78,50 +77,22 @@ func TestGetTemplateReturnsMetadataAndTopology(t *testing.T) {
 	}
 }
 
-func TestGetChapterImagesTranslatesTheImages(t *testing.T) {
-	mgmt := &fakeManagement{chapterImages: []orchestration.TutorialImage{
-		{Name: "a.svg", MediaType: "image/svg+xml", Content: []byte("<svg>a</svg>")},
-		{Name: "b.svg", MediaType: "image/svg+xml", Content: []byte{0x00, 0xff}},
-	}}
-	resp, err := newTutorialClient(t, mgmt).GetChapterImages(context.Background(), connect.NewRequest(&heraclesv1.GetChapterImagesRequest{Slug: "intro"}))
+func TestGetChapterReturnsTheTextAndItsImages(t *testing.T) {
+	mgmt := &fakeManagement{chapter: management.TutorialChapter{Slug: "intro", Markdown: "## Overview\n", Images: map[string][]byte{"a.svg": []byte("<svg>a</svg>"), "b.svg": {0x00, 0xff}}}}
+	resp, err := newTutorialClient(t, mgmt).GetChapter(context.Background(), connect.NewRequest(&heraclesv1.GetChapterRequest{Slug: "intro"}))
 	if err != nil {
-		t.Fatalf("GetChapterImages: %v", err)
+		t.Fatalf("GetChapter: %v", err)
 	}
-	if mgmt.gotID != "intro" {
-		t.Errorf("slug = %q", mgmt.gotID)
-	}
-	images := resp.Msg.GetImages()
-	if len(images) != 2 {
-		t.Fatalf("images = %v", images)
-	}
-	if images[0].GetName() != "a.svg" || images[0].GetMediaType() != "image/svg+xml" || string(images[0].GetContent()) != "<svg>a</svg>" {
-		t.Errorf("first image = %v", images[0])
-	}
-	if images[1].GetName() != "b.svg" || !bytes.Equal(images[1].GetContent(), []byte{0x00, 0xff}) {
-		t.Errorf("second image = %v", images[1])
+	if mgmt.gotID != "intro" || resp.Msg.GetMarkdown() != "## Overview\n" || !reflect.DeepEqual(resp.Msg.GetImages(), mgmt.chapter.Images) {
+		t.Errorf("chapter %q = %v, want the text and both images as they are", mgmt.gotID, resp.Msg)
 	}
 }
 
-func TestGetChapterImagesWithoutImagesIsEmpty(t *testing.T) {
-	resp, err := newTutorialClient(t, &fakeManagement{}).GetChapterImages(context.Background(), connect.NewRequest(&heraclesv1.GetChapterImagesRequest{Slug: "intro"}))
-	if err != nil || len(resp.Msg.GetImages()) != 0 {
-		t.Fatalf("GetChapterImages = %v, %v; want no images", resp, err)
-	}
-}
-
-func TestGetChapterImagesUnknownChapterIsNotFound(t *testing.T) {
-	mgmt := &fakeManagement{chapterImagesErr: fmt.Errorf("%w: %q", management.ErrChapterNotFound, "absent")}
-	_, err := newTutorialClient(t, mgmt).GetChapterImages(context.Background(), connect.NewRequest(&heraclesv1.GetChapterImagesRequest{Slug: "absent"}))
+func TestGetChapterUnknownIsNotFound(t *testing.T) {
+	mgmt := &fakeManagement{chapterErr: fmt.Errorf("%w: %q", management.ErrChapterNotFound, "absent")}
+	_, err := newTutorialClient(t, mgmt).GetChapter(context.Background(), connect.NewRequest(&heraclesv1.GetChapterRequest{Slug: "absent"}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("code = %v, want NotFound", connect.CodeOf(err))
-	}
-}
-
-func TestGetChapterImagesReadFailureIsInternal(t *testing.T) {
-	mgmt := &fakeManagement{chapterImagesErr: fmt.Errorf("tutorial: chapter %q: permission denied", "intro")}
-	_, err := newTutorialClient(t, mgmt).GetChapterImages(context.Background(), connect.NewRequest(&heraclesv1.GetChapterImagesRequest{Slug: "intro"}))
-	if connect.CodeOf(err) != connect.CodeInternal {
-		t.Fatalf("code = %v, want Internal", connect.CodeOf(err))
 	}
 }
 

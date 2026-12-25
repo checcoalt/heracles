@@ -4,13 +4,17 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Paths are the filesystem locations the backend operates on.
@@ -50,6 +54,47 @@ func (p Paths) validate() error {
 	)
 }
 
+// CheckDirectories refuses a directory the next start could not use: a
+// read-only catalog that is missing, or a storage directory this process cannot
+// write into. A missing one is created at the start, so its parent must be
+// there, or its disk is probably not mounted, and writable.
+func (p Paths) CheckDirectories() error {
+	return cmp.Or(
+		directory("paths.node_types_dir", p.NodeTypesDir),
+		directory("paths.protocol_types_dir", p.ProtocolTypesDir),
+		directory("paths.tutorials_dir", p.TutorialsDir),
+		storage("paths.scenarios_dir", p.ScenariosDir),
+		storage("paths.custom_node_types_dir", p.CustomNodeTypesDir),
+		storage("paths.vm_dir", p.VMDir),
+	)
+}
+
+// directory refuses a value of key that is not a directory.
+func directory(key, path string) error {
+	switch info, err := os.Stat(path); {
+	case err != nil:
+		return fmt.Errorf("config: %s: %w", key, err)
+	case !info.IsDir():
+		return fmt.Errorf("config: %s: %s is not a directory", key, path)
+	}
+	return nil
+}
+
+// storage refuses a value of key that is neither a writable directory nor one
+// to create in a writable parent; a dangling link is neither.
+func storage(key, path string) error {
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		path = filepath.Dir(path)
+	}
+	if err := directory(key, path); err != nil {
+		return err
+	}
+	if err := unix.Access(path, unix.W_OK|unix.X_OK); err != nil {
+		return fmt.Errorf("config: %s: %s is not writable: %w", key, path, err)
+	}
+	return nil
+}
+
 // customTypesOutside refuses a CustomNodeTypesDir that is NodeTypesDir or
 // inside it. A relative path is read from the working directory.
 func (p Paths) customTypesOutside() error {
@@ -87,28 +132,8 @@ func (o Orchestration) validate() error {
 
 // Deployment holds settings for deploying a scenario's node containers.
 type Deployment struct {
-	// RunnerImage is the image of plant and controller nodes: the node runner.
-	RunnerImage string `toml:"runner_image"`
-	// RunnerContext is the directory RunnerImage is built from when the
-	// daemon lacks it.
-	RunnerContext string `toml:"runner_context"`
-	// QEMUImage is the image of every vm node: the QEMU launcher.
-	QEMUImage string `toml:"qemu_image"`
-	// QEMUContext is the directory QEMUImage is built from when missing.
-	QEMUContext string `toml:"qemu_context"`
-	// FRRImage is the base image of routing network nodes: FRR built without
-	// POSIX capabilities.
-	FRRImage string `toml:"frr_image"`
-	// FRRContext is the directory FRRImage is built from when missing.
-	FRRContext string `toml:"frr_context"`
-	// OpenPLCImage is the image of every openplc node: OpenPLC Runtime v4
-	// with the Heracles bridge plugin. Always built, never pulled.
-	OpenPLCImage string `toml:"openplc_image"`
-	// OpenPLCContext is the build context of OpenPLCImage.
-	OpenPLCContext string `toml:"openplc_context"`
-	// OpenPLCDockerfile is OpenPLCImage's Dockerfile relative to
-	// OpenPLCContext; empty means the context's own Dockerfile.
-	OpenPLCDockerfile string `toml:"openplc_dockerfile"`
+	// Images are the images Heracles builds the nodes from.
+	Images Images `toml:"images"`
 	// OpenPLCStep is how often an openplc node's bridge syncs the field bus,
 	// unless the node sets its own step.
 	OpenPLCStep time.Duration `toml:"openplc_step"`
@@ -154,47 +179,62 @@ type Deployment struct {
 	// PullAlways re-pulls every registry image before each build or deploy;
 	// false uses a local copy when there is one.
 	PullAlways bool `toml:"pull_always"`
-	// BuildArgs override the ARG defaults, the pinned upstream inputs, of the
-	// Dockerfile of each framework image Heracles builds.
-	BuildArgs BuildArgs `toml:"build_args"`
 }
 
-// BuildArgs maps, per framework image, a Dockerfile ARG name to the value
-// that replaces its default ([deployment.build_args.<image>]). An ARG left
-// out keeps the Dockerfile's default.
-type BuildArgs struct {
-	// FRR are the build arguments of FRRImage.
-	FRR map[string]string `toml:"frr"`
-	// OpenPLC are the build arguments of OpenPLCImage.
-	OpenPLC map[string]string `toml:"openplc"`
-	// Runner are the build arguments of RunnerImage.
-	Runner map[string]string `toml:"runner"`
-	// QEMU are the build arguments of QEMUImage.
-	QEMU map[string]string `toml:"qemu"`
+// Images are the framework images, one [deployment.images.<image>] table each.
+type Images struct {
+	// Runner runs plant and controller nodes.
+	Runner Image `toml:"runner"`
+	// QEMU runs every vm node.
+	QEMU Image `toml:"qemu"`
+	// FRR is the base of routing network nodes.
+	FRR Image `toml:"frr"`
+	// OpenPLC runs every openplc node.
+	OpenPLC Image `toml:"openplc"`
+}
+
+// All returns every image by the name of its table.
+func (i *Images) All() map[string]*Image {
+	return map[string]*Image{"runner": &i.Runner, "qemu": &i.QEMU, "frr": &i.FRR, "openplc": &i.OpenPLC}
+}
+
+// Image is one image Heracles builds when the daemon lacks it.
+type Image struct {
+	// Image is the reference the image is built as and run by.
+	Image string `toml:"image"`
+	// Context is the directory it is built from.
+	Context string `toml:"context"`
+	// Dockerfile is its Dockerfile, relative to Context; empty means the
+	// context's own.
+	Dockerfile string `toml:"dockerfile"`
+	// BuildArgs map an ARG of the Dockerfile, a pinned upstream input, to the
+	// value that replaces its default.
+	BuildArgs map[string]string `toml:"build_args"`
 }
 
 // buildArgName is a Dockerfile ARG name as the framework's Dockerfiles spell
 // it.
 var buildArgName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
-// validate checks every ARG name is upper-case and every value is a
-// non-empty single line.
-func (b BuildArgs) validate() error {
-	for _, image := range []struct {
-		name string
-		args map[string]string
-	}{{"frr", b.FRR}, {"openplc", b.OpenPLC}, {"runner", b.Runner}, {"qemu", b.QEMU}} {
-		for _, arg := range slices.Sorted(maps.Keys(image.args)) {
-			key := "deployment.build_args." + image.name + "." + arg
-			value := image.args[arg]
-			switch {
-			case !buildArgName.MatchString(arg):
-				return fmt.Errorf("config: %s: the name must match %s", key, buildArgName)
-			case value == "":
-				return fmt.Errorf("config: %s must not be empty", key)
-			case strings.ContainsAny(value, "\r\n"):
-				return fmt.Errorf("config: %s must be a single line", key)
-			}
+// validate checks the image and its context are named, the Dockerfile is inside
+// the context, every ARG name is upper-case and every value is a non-empty
+// single line. table is the image's table.
+func (i Image) validate(table string) error {
+	if err := cmp.Or(required(table+".image", i.Image), required(table+".context", i.Context)); err != nil {
+		return err
+	}
+	if i.Dockerfile != "" && !filepath.IsLocal(i.Dockerfile) {
+		return fmt.Errorf("config: %s.dockerfile %q must be a path inside the context", table, i.Dockerfile)
+	}
+	for _, arg := range slices.Sorted(maps.Keys(i.BuildArgs)) {
+		key := table + ".build_args." + arg
+		switch value := i.BuildArgs[arg]; {
+		case !buildArgName.MatchString(arg):
+			return fmt.Errorf("config: %s: the name must match %s", key, buildArgName)
+		case strings.TrimSpace(value) == "":
+			return required(key, value)
+		case strings.ContainsAny(value, "\r\n"):
+			return fmt.Errorf("config: %s must be a single line", key)
 		}
 	}
 	return nil
@@ -207,19 +247,17 @@ const (
 	opcuaMaxKeyBits = 4096
 )
 
-// validate checks every image and build context is named, every timing and
+// validate checks every image, that every timing and
 // limit is positive, the OPC UA key size fits its profiles, and the
 // addresses and paths are well formed.
 func (d Deployment) validate() error {
+	images := d.Images.All()
+	for _, name := range slices.Sorted(maps.Keys(images)) {
+		if err := images[name].validate("deployment.images." + name); err != nil {
+			return err
+		}
+	}
 	if err := cmp.Or(
-		required("deployment.runner_image", d.RunnerImage),
-		required("deployment.runner_context", d.RunnerContext),
-		required("deployment.qemu_image", d.QEMUImage),
-		required("deployment.qemu_context", d.QEMUContext),
-		required("deployment.frr_image", d.FRRImage),
-		required("deployment.frr_context", d.FRRContext),
-		required("deployment.openplc_image", d.OpenPLCImage),
-		required("deployment.openplc_context", d.OpenPLCContext),
 		positive("deployment.openplc_step", d.OpenPLCStep),
 		positive("deployment.openplc_compile_timeout", d.OpenPLCCompileTimeout),
 		positive("deployment.openplc_project_max_bytes", d.OpenPLCProjectMaxBytes),
@@ -241,9 +279,6 @@ func (d Deployment) validate() error {
 	if d.CleanupTimeout <= d.StopTimeout {
 		return errors.New("config: deployment.cleanup_timeout must exceed deployment.stop_timeout")
 	}
-	if f := d.OpenPLCDockerfile; f != "" && !filepath.IsLocal(f) {
-		return fmt.Errorf("config: deployment.openplc_dockerfile %q must be a path inside deployment.openplc_context", f)
-	}
 	if !d.PublishedPortAddress.IsValid() {
 		return errors.New("config: deployment.published_port_address must be an IP address")
 	}
@@ -255,9 +290,6 @@ func (d Deployment) validate() error {
 		if filepath.Clean(p) == "/" {
 			return fmt.Errorf("config: deployment.bind_mount_allowlist entry %q would allow every host path, defeating the allowlist", p)
 		}
-	}
-	if err := d.BuildArgs.validate(); err != nil {
-		return err
 	}
 	if !d.DNSBlackhole.Is4() {
 		return errors.New("config: deployment.dns_blackhole must be an IPv4 address")
@@ -330,25 +362,19 @@ type Hardware struct {
 	HandshakeTimeout time.Duration `toml:"handshake_timeout"`
 }
 
-// validate checks both inventories, the envelope container once a port is
-// declared, and the handshake timeout once a device is.
+// validate checks the envelope container, the handshake timeout and both
+// inventories.
 func (h Hardware) validate() error {
-	if len(h.Ports) > 0 {
-		if h.Image == "" {
-			return errors.New("config: hardware.image is required when hardware.ports declares a port")
-		}
-		if len(h.IdleCmd) == 0 {
-			return errors.New("config: hardware.idle_cmd is required when hardware.ports declares a port")
-		}
-		if slices.Contains(h.IdleCmd, "") {
-			return errors.New("config: hardware.idle_cmd must not contain a blank entry")
-		}
-	}
-	if err := cmp.Or(validateInventory("ports", h.Ports), validateInventory("devices", h.Devices)); err != nil {
+	if err := cmp.Or(
+		required("hardware.image", h.Image),
+		positive("hardware.handshake_timeout", h.HandshakeTimeout),
+		validateInventory("ports", h.Ports),
+		validateInventory("devices", h.Devices),
+	); err != nil {
 		return err
 	}
-	if len(h.Devices) > 0 && h.HandshakeTimeout <= 0 {
-		return errors.New("config: hardware.handshake_timeout must be positive when hardware.devices declares a device")
+	if len(h.IdleCmd) == 0 || slices.Contains(h.IdleCmd, "") {
+		return errors.New("config: hardware.idle_cmd must name a command, without a blank entry")
 	}
 	// A device is opened by absolute path inside a node's container
 	for _, name := range slices.Sorted(maps.Keys(h.Devices)) {

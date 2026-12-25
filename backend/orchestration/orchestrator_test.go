@@ -29,7 +29,6 @@ import (
 	"heracles/backend/adapters/nftables"
 	"heracles/backend/adapters/socketcan"
 	"heracles/backend/config"
-	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/logging"
 	"heracles/backend/orchestration/sources"
@@ -494,9 +493,14 @@ func (l *recordingLinker) snapshot() (created, removed []netlink.LinkSpec) {
 	return append([]netlink.LinkSpec(nil), l.created...), append([]netlink.LinkSpec(nil), l.removed...)
 }
 
+// testConfigFile is the config.toml of a test's root, for tests that save none.
+func testConfigFile(root string) *config.File {
+	return &config.File{Path: filepath.Join(root, "config.toml"), Defaults: &config.AppConfig{}}
+}
+
 // newOrch is New with a harmless stand-in for each host port a leaves out, and a
 // provenance that identifies nothing.
-func newOrch(cfg *config.AppConfig, configPath string, a Adapters, coord *sources.Coordinator, logger *slog.Logger) *Orchestrator {
+func newOrch(cfg *config.AppConfig, file *config.File, a Adapters, coord *sources.Coordinator, logger *slog.Logger) *Orchestrator {
 	a.Egress, a.Resolver = openBoundary{}, net.DefaultResolver
 	if a.PortProbe == nil {
 		a.PortProbe = &fakePortProbe{}
@@ -504,7 +508,7 @@ func newOrch(cfg *config.AppConfig, configPath string, a Adapters, coord *source
 	if a.Capturer == nil {
 		a.Capturer = &recordingOpener{}
 	}
-	o := New(cfg, configPath, a, coord, logger)
+	o := New(cfg, file, a, coord, logger)
 	o.UseSourceProvenance(&fakeProvenance{})
 	return o
 }
@@ -532,7 +536,7 @@ func (openBoundary) HostVeth(context.Context, string, netip.Addr) (string, error
 func newTestOrch(t *testing.T, root string, dep *recordingDeployer, lnk *recordingLinker) *Orchestrator {
 	t.Helper()
 	cfg := testOrchConfig(root)
-	return newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: lnk}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	return newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: lnk}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 }
 
 // testOrchConfig is the minimal configuration the orchestrator tests run on.
@@ -541,7 +545,7 @@ func testOrchConfig(scenariosDir string) *config.AppConfig {
 		Paths:         config.Paths{ScenariosDir: scenariosDir},
 		Orchestration: config.Orchestration{EvidenceTimeout: time.Second, SourceLockWarnAfter: time.Minute},
 		Deployment: config.Deployment{
-			RunnerImage: "heracles/node-runner:test", RunnerContext: "runners/node-runner", OpcuaKeyBits: 1024, OpcuaCertificateValidity: time.Hour,
+			Images: config.Images{Runner: config.Image{Image: "heracles/node-runner:test", Context: "runners/node-runner"}}, OpcuaKeyBits: 1024, OpcuaCertificateValidity: time.Hour,
 			PublishedPortAddress: netip.MustParseAddr("127.0.0.1"), NetworkAttachTimeout: time.Second, NetworkAttachInterval: time.Millisecond,
 			CleanupTimeout: time.Minute, FailureLogLines: 20, ReadinessTimeout: time.Second, ReadinessInterval: time.Millisecond,
 		},
@@ -863,7 +867,7 @@ buses:
 `)
 	can := &recordingCanMedium{}
 	cfg := testOrchConfig(root)
-	o := newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, CANMedium: can}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, CANMedium: can}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy() = %v", err)
@@ -914,7 +918,7 @@ nodes:
 	}
 	dep := &recordingDeployer{}
 	cfg := testOrchConfig("scenarios")
-	o := newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy() = %v", err)
@@ -1202,25 +1206,6 @@ func TestIsRunning(t *testing.T) {
 	}
 }
 
-// TestGetConfig checks GetConfig reports the configuration the
-// Orchestrator was constructed with as the running configuration, and (before
-// any edit) as the saved one too.
-func TestGetConfig(t *testing.T) {
-	root := t.TempDir()
-	cfg := &config.AppConfig{Paths: config.Paths{ScenariosDir: root}}
-	o := newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
-	got, err := o.GetConfig(context.Background())
-	if err != nil {
-		t.Fatalf("GetConfig: %v", err)
-	}
-	if !reflect.DeepEqual(got.Running, cfg) {
-		t.Fatalf("GetConfig reported a running config other than the one Orchestrator was built with")
-	}
-	if got.Saved.Paths.ScenariosDir != root {
-		t.Fatalf("GetConfig saved ScenariosDir = %q, want %q", got.Saved.Paths.ScenariosDir, root)
-	}
-}
-
 // fullTestConfig returns a complete configuration that passes config.Validate,
 // rooted at root -- unlike newTestOrch's minimal literal, PutConfig's tests
 // need one, since PutConfig validates and persists the *whole* struct on
@@ -1238,10 +1223,13 @@ func fullTestConfig(root string) *config.AppConfig {
 		Orchestration: config.Orchestration{TeardownTimeout: time.Second, EvidenceTimeout: time.Second, SourceLockWarnAfter: time.Second},
 		API:           config.API{Address: "127.0.0.1:0", ReadHeaderTimeout: time.Second, ShutdownTimeout: time.Second, IdleTimeout: time.Minute},
 		Deployment: config.Deployment{
-			RunnerImage: "heracles/node-runner:test", RunnerContext: "runners/node-runner",
-			QEMUImage: "heracles/qemu-runner:test", QEMUContext: "runners/qemu-runner",
-			FRRImage: "heracles/frr:test", FRRContext: "runners/frr",
-			OpenPLCImage: "openplc:test", OpenPLCContext: "runners", OpenPLCStep: time.Second, OpenPLCCompileTimeout: time.Second, OpenPLCProjectMaxBytes: 1 << 20, StopTimeout: time.Second, CleanupTimeout: 2 * time.Second, ReadinessTimeout: time.Second,
+			Images: config.Images{
+				Runner:  config.Image{Image: "heracles/node-runner:test", Context: "runners/node-runner"},
+				QEMU:    config.Image{Image: "heracles/qemu-runner:test", Context: "runners/qemu-runner"},
+				FRR:     config.Image{Image: "heracles/frr:test", Context: "runners/frr"},
+				OpenPLC: config.Image{Image: "openplc:test", Context: "runners"},
+			},
+			OpenPLCStep: time.Second, OpenPLCCompileTimeout: time.Second, OpenPLCProjectMaxBytes: 1 << 20, StopTimeout: time.Second, CleanupTimeout: 2 * time.Second, ReadinessTimeout: time.Second,
 			ReadinessInterval: time.Second, NetworkAttachTimeout: time.Second, NetworkAttachInterval: time.Second, FailureLogLines: 20, DefaultPidsLimit: 512,
 			DNSBlackhole: netip.MustParseAddr("192.0.2.1"), PublishedPortAddress: netip.MustParseAddr("127.0.0.1"),
 			OpcuaKeyBits: 2048, OpcuaCertificateValidity: time.Hour,
@@ -1261,7 +1249,20 @@ func fullTestConfig(root string) *config.AppConfig {
 			HwsimModule: "mac80211_hwsim", MinFreeBytes: 1 << 30, CheckTimeout: time.Second,
 		},
 		HostUsage: config.HostUsage{SampleWindow: time.Second},
-		Observer:  config.Observer{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30, SignalSampleInterval: time.Second, MediaQueueRecords: 1024},
+		Hardware:  config.Hardware{Image: "alpine:3.20", IdleCmd: []string{"sleep", "infinity"}, HandshakeTimeout: time.Second},
+		Observer: config.Observer{
+			ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30, SignalSampleInterval: time.Second, MediaQueueRecords: 1024,
+			ModelProxy: config.ModelProxy{
+				Listen: ":8090", ReadHeaderTimeout: time.Second, ReadTimeout: time.Second, IdleTimeout: time.Second,
+				AllowedPaths: []string{"/models"}, FailoverErrors: 1, MaxRequestBytes: 1 << 20,
+			},
+		},
+		GitHub: config.GitHub{
+			RequestTimeout: time.Second, MaxResponseBytes: 1, RetryLimit: 1, RetryBackoff: time.Second, RefreshMargin: time.Second,
+			SessionIdleTimeout: time.Second, SessionMaxLifetime: time.Second, MaxSessions: 1, SessionPollInterval: time.Second, AttemptPollInterval: time.Second,
+			FetchMaxBytes: 1, FetchMaxObjects: 1, ObjectMaxBytes: 1, PushMaxBytes: 1, ListingMaxBytes: 1, RemoteOperationTimeout: time.Second,
+			RemoteStaleAfter: time.Second, RemoteMessageMaxBytes: 1, PullRequestResponseMaxBytes: 1,
+		},
 
 		Signal:   config.Signal{MaxConnections: 64, ExchangeTimeout: 5 * time.Second, StartMargin: time.Second, StartTimeout: time.Minute},
 		CAN:      config.CAN{DefaultBitrate: 500_000, TxQueueFrames: 64, Restart: 100 * time.Millisecond},
@@ -1272,251 +1273,6 @@ func fullTestConfig(root string) *config.AppConfig {
 			SubtreeMaxBytes: 1 << 24, SubtreeMaxPathBytes: 1024, BranchNameMaxBytes: 200, DiffMaxBytes: 1 << 16, DiffMaxFileBytes: 1 << 16, DiffTimeout: time.Second, OperationTimeout: time.Second,
 			PreparationTTL: time.Minute, CommitMessageMaxBytes: 4096, HistoryPageSize: 10,
 		},
-	}
-}
-
-// TestPutConfigPersistsAndUpdatesSavedConfig checks an edit is written to
-// config.toml and echoed back by a subsequent GetConfig -- the "what did I just save" half of the contract.
-func TestPutConfigPersistsAndUpdatesSavedConfig(t *testing.T) {
-	root := t.TempDir()
-	configPath := filepath.Join(root, "config.toml")
-	cfg := fullTestConfig(root)
-	if err := config.Save(configPath, cfg); err != nil {
-		t.Fatalf("seed config: %v", err)
-	}
-	o := newOrch(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
-
-	if err := o.PutConfig(context.Background(), map[string]string{"logging.level": "debug"}, nil, nil); err != nil {
-		t.Fatalf("PutConfig: %v", err)
-	}
-
-	got, err := o.GetConfig(context.Background())
-	if err != nil {
-		t.Fatalf("GetConfig: %v", err)
-	}
-	if got.Saved.Logging.Level != "debug" {
-		t.Fatalf("GetConfig after PutConfig: saved Logging.Level = %q, want debug", got.Saved.Logging.Level)
-	}
-	if got.Running.Logging.Level != "info" {
-		t.Fatalf("GetConfig after PutConfig: running Logging.Level = %q, want the boot value info", got.Running.Logging.Level)
-	}
-
-	onDisk, err := config.Load(configPath)
-	if err != nil {
-		t.Fatalf("Load(configPath) after PutConfig: %v", err)
-	}
-	if onDisk.Logging.Level != "debug" {
-		t.Fatalf("config.toml after PutConfig: Logging.Level = %q, want debug", onDisk.Logging.Level)
-	}
-}
-
-// TestTheCommitAuthorIsUsedAsSaved checks the author, alone among the settings,
-// is read as saved, by the commits and as the running value.
-func TestTheCommitAuthorIsUsedAsSaved(t *testing.T) {
-	root := t.TempDir()
-	configPath := filepath.Join(root, "config.toml")
-	cfg := fullTestConfig(root)
-	o := newOrch(cfg, configPath, Adapters{}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
-	if name, email := o.CommitAuthor(); name != "" || email != "" {
-		t.Fatalf("CommitAuthor = %q, %q before any is saved", name, email)
-	}
-	updates := map[string]string{"vcs.author_name": " Ada ", "vcs.author_email": "ada@example.org", "vcs.history_page_size": "7"}
-	if err := o.PutConfig(t.Context(), updates, nil, nil); err != nil {
-		t.Fatalf("PutConfig: %v", err)
-	}
-	if name, email := o.CommitAuthor(); name != "Ada" || email != "ada@example.org" {
-		t.Fatalf("CommitAuthor = %q, %q; want the saved author, trimmed", name, email)
-	}
-	view, err := o.GetConfig(t.Context())
-	if err != nil || view.Running.VCS.AuthorEmail != "ada@example.org" || view.Running.VCS.HistoryPageSize != 10 || cfg.VCS.AuthorEmail != "" {
-		t.Fatalf("running = %+v, %v; want the author alone as saved", view.Running.VCS, err)
-	}
-}
-
-// TestPutConfigListUpdates checks a list edit lands entry by entry (a comma
-// inside an entry does not split it) and a path given both as a value and as
-// a list is refused.
-func TestPutConfigListUpdates(t *testing.T) {
-	root := t.TempDir()
-	configPath := filepath.Join(root, "config.toml")
-	cfg := fullTestConfig(root)
-	if err := config.Save(configPath, cfg); err != nil {
-		t.Fatalf("seed config: %v", err)
-	}
-	o := newOrch(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
-
-	if err := o.PutConfig(context.Background(), nil, map[string][]string{"hardware.idle_cmd": {"iw", "a,b"}}, nil); err != nil {
-		t.Fatalf("PutConfig: %v", err)
-	}
-	if got := o.savedCfg.Load().Hardware.IdleCmd; len(got) != 2 || got[1] != "a,b" {
-		t.Fatalf("saved IdleCmd = %q, want [iw a,b]", got)
-	}
-	if err := o.PutConfig(context.Background(),
-		map[string]string{"hardware.idle_cmd": "iw"},
-		map[string][]string{"hardware.idle_cmd": {"iw"}}, nil); err == nil {
-		t.Fatal("PutConfig with a path in both maps = nil error, want one")
-	}
-}
-
-// TestPutConfigRemovals checks a removal lands after the updates, so one
-// call can add a map entry and drop another, and an unknown entry is refused.
-func TestPutConfigRemovals(t *testing.T) {
-	root := t.TempDir()
-	configPath := filepath.Join(root, "config.toml")
-	cfg := fullTestConfig(root)
-	cfg.Hardware.Devices = map[string]string{"mcu-a": "/dev/ttyACM0"}
-	cfg.Hardware.HandshakeTimeout = time.Second
-	if err := config.Save(configPath, cfg); err != nil {
-		t.Fatalf("seed config: %v", err)
-	}
-	o := newOrch(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
-
-	if err := o.PutConfig(context.Background(), map[string]string{"hardware.devices.mcu-b": "/dev/ttyACM1"}, nil, []string{"hardware.devices.mcu-a"}); err != nil {
-		t.Fatalf("PutConfig: %v", err)
-	}
-	if got := o.savedCfg.Load().Hardware.Devices; len(got) != 1 || got["mcu-b"] != "/dev/ttyACM1" {
-		t.Fatalf("saved Devices = %v, want only mcu-b", got)
-	}
-	if err := o.PutConfig(context.Background(), nil, nil, []string{"hardware.devices.missing"}); err == nil {
-		t.Fatal("PutConfig removing an unknown entry = nil error, want one")
-	}
-}
-
-// TestPutConfigNeverChangesLiveBehaviour checks nothing is hot-applied: an
-// edit leaves the configuration the orchestrator runs with unchanged until a
-// restart, here a fresh Orchestrator built from the saved file.
-func TestPutConfigNeverChangesLiveBehaviour(t *testing.T) {
-	root := t.TempDir()
-	configPath := filepath.Join(root, "config.toml")
-	cfg := fullTestConfig(root)
-	if err := config.Save(configPath, cfg); err != nil {
-		t.Fatalf("seed config: %v", err)
-	}
-	o := newOrch(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
-
-	if err := o.PutConfig(context.Background(), map[string]string{"logging.level": "debug"}, nil, nil); err != nil {
-		t.Fatalf("PutConfig: %v", err)
-	}
-	if got := o.cfg.Logging.Level; got != "info" {
-		t.Fatalf("cfg.Logging.Level = %q after PutConfig, want unchanged %q -- nothing should be hot-applied", got, "info")
-	}
-
-	// A fresh Orchestrator over the saved file stands in for a restart.
-	restarted, err := config.Load(configPath)
-	if err != nil {
-		t.Fatalf("Load(configPath) after PutConfig: %v", err)
-	}
-	o2 := newOrch(restarted, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, restarted), slog.New(slog.DiscardHandler))
-	if got := o2.cfg.Logging.Level; got != "debug" {
-		t.Fatalf("cfg.Logging.Level after a restart = %q, want debug", got)
-	}
-}
-
-// TestPutConfigInvalidUpdateIsRejected checks an update that would fail
-// config.Validate is rejected before anything is written to disk or swapped
-// live, and that the file on disk is untouched.
-func TestPutConfigInvalidUpdateIsRejected(t *testing.T) {
-	root := t.TempDir()
-	configPath := filepath.Join(root, "config.toml")
-	cfg := fullTestConfig(root)
-	if err := config.Save(configPath, cfg); err != nil {
-		t.Fatalf("seed config: %v", err)
-	}
-	before, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatalf("read seeded config: %v", err)
-	}
-	o := newOrch(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
-
-	if err := o.PutConfig(context.Background(), map[string]string{"logging.level": "not-a-level"}, nil, nil); err == nil {
-		t.Fatal("PutConfig with an invalid value = nil error, want one")
-	}
-
-	after, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatalf("read config after rejected PutConfig: %v", err)
-	}
-	if string(before) != string(after) {
-		t.Fatal("PutConfig with an invalid update modified config.toml on disk")
-	}
-	got, err := o.GetConfig(context.Background())
-	if err != nil {
-		t.Fatalf("GetConfig: %v", err)
-	}
-	if got.Saved.Logging.Level != cfg.Logging.Level {
-		t.Fatalf("GetConfig after a rejected PutConfig: Logging.Level = %q, want unchanged %q", got.Saved.Logging.Level, cfg.Logging.Level)
-	}
-}
-
-// TestPutConfigSaveFailureWrapsErrConfigSaveFailed checks a genuine
-// host-level fault persisting config.toml (here, a config directory that
-// no longer exists) is reported through ErrConfigSaveFailed, distinct from
-// a caller-mistake rejection (SetPath/Validate) -- so the api layer can
-// tell them apart and report the right transport status code.
-func TestPutConfigSaveFailureWrapsErrConfigSaveFailed(t *testing.T) {
-	root := t.TempDir()
-	configPath := filepath.Join(root, "config.toml")
-	cfg := fullTestConfig(root)
-	if err := config.Save(configPath, cfg); err != nil {
-		t.Fatalf("seed config: %v", err)
-	}
-	o := newOrch(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
-
-	// Remove the directory config.Save needs to create its temp file in, so
-	// the edit itself is valid but persisting it fails at the I/O step.
-	if err := os.RemoveAll(root); err != nil {
-		t.Fatalf("remove config dir: %v", err)
-	}
-
-	err := o.PutConfig(context.Background(), map[string]string{"logging.level": "debug"}, nil, nil)
-	if err == nil {
-		t.Fatal("PutConfig with an unwritable config dir = nil error, want one")
-	}
-	if !errors.Is(err, ErrConfigSaveFailed) {
-		t.Fatalf("PutConfig error = %v, want errors.Is(err, ErrConfigSaveFailed)", err)
-	}
-}
-
-// TestPutConfigUnknownPathIsRejected checks a dotted path SetPath cannot
-// resolve is reported as an error rather than silently ignored.
-func TestPutConfigUnknownPathIsRejected(t *testing.T) {
-	root := t.TempDir()
-	configPath := filepath.Join(root, "config.toml")
-	cfg := fullTestConfig(root)
-	o := newOrch(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
-
-	if err := o.PutConfig(context.Background(), map[string]string{"logging.nope": "x"}, nil, nil); err == nil {
-		t.Fatal("PutConfig with an unknown path = nil error, want one")
-	}
-}
-
-// TestPutConfigScenariosDirDoesNotReachLibrary checks a paths.scenarios_dir
-// edit leaves the Library resolving scenarios under the boot root until a
-// restart.
-func TestPutConfigScenariosDirDoesNotReachLibrary(t *testing.T) {
-	root := t.TempDir()
-	configPath := filepath.Join(root, "config.toml")
-	cfg := fullTestConfig(root)
-	if err := config.Save(configPath, cfg); err != nil {
-		t.Fatalf("seed config: %v", err)
-	}
-	coord := testCoordinator(t, cfg)
-	o := newOrch(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, coord, slog.New(slog.DiscardHandler))
-	lib := newTestLibrary(t, cfg, o, coord)
-
-	writeScenario(t, root, "demo", "signals: []\nnodes: []\n")
-	newRoot := t.TempDir()
-	if err := o.PutConfig(context.Background(), map[string]string{"paths.scenarios_dir": newRoot}, nil, nil); err != nil {
-		t.Fatalf("PutConfig: %v", err)
-	}
-
-	// The scenario written under the boot root must still resolve: Library
-	// has not moved to newRoot.
-	if _, _, err := lib.GetScenario(context.Background(), "demo"); err != nil {
-		t.Fatalf("GetScenario(demo) after PutConfig(paths.scenarios_dir): %v -- Library should still see the boot scenarios_dir", err)
-	}
-	if got := o.cfg.Paths.ScenariosDir; got != root {
-		t.Fatalf("cfg.Paths.ScenariosDir after PutConfig = %q, want unchanged %q", got, root)
 	}
 }
 
@@ -1862,7 +1618,7 @@ func TestListCarriesPhaseAndUpdatedAt(t *testing.T) {
 }
 
 // TestListCarriesTheGitHubRemote checks a scenario linked to GitHub is listed
-// with its base repository, while an unlinked one, and one whose binding
+// with its repository, while an unlinked one, and one whose binding
 // cannot be read, are listed without one rather than failing the listing.
 func TestListCarriesTheGitHubRemote(t *testing.T) {
 	root := t.TempDir()
@@ -1870,7 +1626,7 @@ func TestListCarriesTheGitHubRemote(t *testing.T) {
 		writeScenario(t, root, id, "name: "+id+"\n")
 	}
 	repo := storage.NewRepository(root, "", "", nil)
-	link := func(id string, remote storage.Remote) {
+	link := func(id string, remote storage.RemoteRepository) {
 		instance, err := repo.EnsureInstance(t.Context(), id)
 		if err != nil {
 			t.Fatal(err)
@@ -1883,8 +1639,8 @@ func TestListCarriesTheGitHubRemote(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	link("linked", storage.Remote{Provider: storage.RemoteProvider, Base: storage.RemoteRepository{ID: 7, Owner: "org", Name: "plant"}})
-	link("local", storage.Remote{})
+	link("linked", storage.RemoteRepository{ID: 7, Owner: "org", Name: "plant"})
+	link("local", storage.RemoteRepository{})
 	if err := os.MkdirAll(filepath.Join(root, "broken", ".heracles", "git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -2584,128 +2340,6 @@ func drainUntilClosed(t *testing.T, stream <-chan events.Event) {
 		case <-deadline:
 			t.Fatal("the abandoned stream never closed")
 		}
-	}
-}
-
-// TestDeploymentConfigCarriesBuildArgs checks each framework image built from
-// a context gets its own [deployment.build_args] table.
-func TestDeploymentConfigCarriesBuildArgs(t *testing.T) {
-	args := config.BuildArgs{
-		FRR:     map[string]string{"FRR_VERSION": "frr"},
-		OpenPLC: map[string]string{"UV_IMAGE": "uv"},
-		Runner:  map[string]string{"R": "runner"},
-		QEMU:    map[string]string{"Q": "qemu"},
-	}
-	o := &Orchestrator{cfg: &config.AppConfig{Deployment: config.Deployment{BuildArgs: args}}}
-	framework := o.deploymentConfig().Framework
-	for key, want := range map[deployment.FrameworkImageKey]map[string]string{
-		deployment.FrameworkFRR:     args.FRR,
-		deployment.FrameworkOpenPLC: args.OpenPLC,
-		deployment.FrameworkRunner:  args.Runner,
-		deployment.FrameworkQemu:    args.QEMU,
-	} {
-		if got := framework[key].BuildArgs; !reflect.DeepEqual(got, want) {
-			t.Errorf("%s build args = %v, want %v", key, got, want)
-		}
-	}
-}
-
-// buildArgsOrchestrator is an orchestrator over a saved full configuration
-// whose FRR image builds from a context with the given Dockerfile.
-func buildArgsOrchestrator(t *testing.T, dockerfile string) (*Orchestrator, string) {
-	t.Helper()
-	root := t.TempDir()
-	configPath := filepath.Join(root, "config.toml")
-	cfg := fullTestConfig(root)
-	cfg.Deployment.FRRContext = filepath.Join(root, "frr")
-	if err := os.MkdirAll(cfg.Deployment.FRRContext, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(cfg.Deployment.FRRContext, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := config.Save(configPath, cfg); err != nil {
-		t.Fatalf("seed config: %v", err)
-	}
-	return newOrch(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler)), configPath
-}
-
-// frrBuildArgs returns the frr entry of the build arguments GetConfig reports.
-func frrBuildArgs(t *testing.T, o *Orchestrator) FrameworkBuildArgs {
-	t.Helper()
-	view, err := o.GetConfig(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, img := range view.BuildArgs {
-		if img.Image == "frr" {
-			return img
-		}
-	}
-	t.Fatalf("no frr build arguments in %+v", view.BuildArgs)
-	return FrameworkBuildArgs{}
-}
-
-// TestBuildArgOverrideLifecycle checks GetConfig resolves an image's ARGs
-// against its Dockerfile, PutConfig sets an override the Dockerfile declares
-// and reports it as such, a removal clears it, and every built image is
-// listed, an unreadable Dockerfile with its error.
-func TestBuildArgOverrideLifecycle(t *testing.T) {
-	o, configPath := buildArgsOrchestrator(t, "ARG FRR_VERSION=frr-1\nFROM scratch\n")
-	view, err := o.GetConfig(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []BuildArg{{Name: "FRR_VERSION", Value: "frr-1", Default: "frr-1", HasDefault: true, Declared: true}}
-	if got := frrBuildArgs(t, o); got.Err != nil || !reflect.DeepEqual(got.Args, want) {
-		t.Fatalf("saved frr build args = %+v, want %+v", got, want)
-	}
-	images := map[string]bool{}
-	for _, img := range view.BuildArgs {
-		images[img.Image] = img.Image == "frr" || img.Err != nil
-	}
-	if len(images) != 4 || !images["frr"] || !images["qemu"] || !images["runner"] || !images["openplc"] {
-		t.Fatalf("build args = %+v, want the four built images, the missing Dockerfiles with an error", view.BuildArgs)
-	}
-
-	if err := o.PutConfig(context.Background(), map[string]string{"deployment.build_args.frr.FRR_VERSION": "frr-2"}, nil, nil); err != nil {
-		t.Fatalf("PutConfig(declared override): %v", err)
-	}
-	want[0].Value, want[0].Overridden = "frr-2", true
-	if got := frrBuildArgs(t, o); !reflect.DeepEqual(got.Args, want) {
-		t.Fatalf("frr build args after the override = %+v, want %+v", got.Args, want)
-	}
-	if onDisk, err := config.Load(configPath); err != nil || onDisk.Deployment.BuildArgs.FRR["FRR_VERSION"] != "frr-2" {
-		t.Fatalf("config.toml after the override: %v, %v", onDisk, err)
-	}
-
-	if err := o.PutConfig(context.Background(), nil, nil, []string{"deployment.build_args.frr.FRR_VERSION"}); err != nil {
-		t.Fatalf("PutConfig(removal): %v", err)
-	}
-	if got := frrBuildArgs(t, o); got.Args[0].Overridden || got.Args[0].Value != "frr-1" {
-		t.Fatalf("frr build args after the removal = %+v, want the default back", got.Args)
-	}
-}
-
-// TestPutConfigRefusesAnUndeclaredBuildArg checks an override naming no ARG
-// of a readable Dockerfile is refused naming it, while one for an image whose
-// Dockerfile cannot be read is left to the deploy, and an undeclared override
-// saved earlier blocks no other edit.
-func TestPutConfigRefusesAnUndeclaredBuildArg(t *testing.T) {
-	o, _ := buildArgsOrchestrator(t, "ARG FRR_VERSION=frr-1\n")
-	err := o.PutConfig(context.Background(), map[string]string{"deployment.build_args.frr.FRR_VERSON": "frr-2"}, nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "deployment.build_args.frr") || !strings.Contains(err.Error(), "FRR_VERSON") {
-		t.Fatalf("PutConfig(undeclared) = %v, want a refusal naming the table and the ARG", err)
-	}
-	if err := o.PutConfig(context.Background(), map[string]string{"deployment.build_args.qemu.ANY": "x"}, nil, nil); err != nil {
-		t.Fatalf("PutConfig(unreadable Dockerfile) = %v, want it accepted", err)
-	}
-	// An undeclared override already saved does not block unrelated edits
-	stale := *o.savedCfg.Load()
-	stale.Deployment.BuildArgs.FRR = map[string]string{"OLD_ARG": "x"}
-	o.savedCfg.Store(&stale)
-	if err := o.PutConfig(context.Background(), map[string]string{"logging.level": "debug"}, nil, nil); err != nil {
-		t.Fatalf("PutConfig(unrelated edit beside a stale override) = %v, want it accepted", err)
 	}
 }
 

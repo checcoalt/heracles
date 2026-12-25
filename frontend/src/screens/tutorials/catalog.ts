@@ -6,9 +6,6 @@ import type {
   TutorialSectionMeta,
 } from './types';
 
-/** Reading speed for the time estimate: technical prose with commands, slower than plain text. */
-const WORDS_PER_MINUTE = 180;
-
 /** The chapters of every section in reading order, each with its place and its neighbours. */
 export function flattenCatalog(sections: readonly TutorialSectionMeta[]): CatalogChapter[] {
   const flat = sections.flatMap((s) =>
@@ -21,12 +18,6 @@ export function flattenCatalog(sections: readonly TutorialSectionMeta[]): Catalo
     })),
   );
   return flat.map((c, i) => ({ ...c, prev: flat[i - 1], next: flat[i + 1] }));
-}
-
-/** Minutes to read a chapter's Markdown, at least one; code and diagrams count as words. */
-export function readingMinutes(markdown: string): number {
-  const words = markdown.split(/\s+/).filter(Boolean).length;
-  return Math.max(1, Math.round(words / WORDS_PER_MINUTE));
 }
 
 /** The template a ```heracles-scenario block names, if any. */

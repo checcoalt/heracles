@@ -49,20 +49,12 @@ func sessionCalls(scenario string) []remoteCall {
 			_, err := vc.ListRemoteScenarios(ctx, withCSRF(&heraclesv1.ListRemoteScenariosRequest{Owner: "lab", Name: "plant", Branch: "trunk"}, csrf))
 			return err
 		}},
-		{"PreviewPush", false, func(ctx context.Context, vc heraclesv1connect.VersionControlServiceClient, csrf string) error {
-			_, err := vc.PreviewPush(ctx, withCSRF(&heraclesv1.PreviewPushRequest{ScenarioId: scenario}, csrf))
-			return err
-		}},
 		{"ImportRemoteScenario", true, func(ctx context.Context, vc heraclesv1connect.VersionControlServiceClient, csrf string) error {
 			_, err := vc.ImportRemoteScenario(ctx, withCSRF(&heraclesv1.ImportRemoteScenarioRequest{Owner: "lab", Name: "plant", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioId: refusedImportID}, csrf))
 			return err
 		}},
 		{"LinkRemoteScenario", true, func(ctx context.Context, vc heraclesv1connect.VersionControlServiceClient, csrf string) error {
 			_, err := vc.LinkRemoteScenario(ctx, withCSRF(&heraclesv1.LinkRemoteScenarioRequest{ScenarioId: scenario, Owner: "lab", Name: "plant", Branch: "trunk", ScenarioPath: "scenarios/plant"}, csrf))
-			return err
-		}},
-		{"SetPublication", true, func(ctx context.Context, vc heraclesv1connect.VersionControlServiceClient, csrf string) error {
-			_, err := vc.SetPublication(ctx, withCSRF(&heraclesv1.SetPublicationRequest{ScenarioId: scenario, Owner: "lab", Name: "plant"}, csrf))
 			return err
 		}},
 		{"FetchRemote", true, func(ctx context.Context, vc heraclesv1connect.VersionControlServiceClient, csrf string) error {
@@ -78,7 +70,7 @@ func sessionCalls(scenario string) []remoteCall {
 			return err
 		}},
 		{"CreateGitHubPullRequest", true, func(ctx context.Context, vc heraclesv1connect.VersionControlServiceClient, csrf string) error {
-			_, err := vc.CreateGitHubPullRequest(ctx, withCSRF(&heraclesv1.CreateGitHubPullRequestRequest{ScenarioId: scenario, Title: "t", HeadSha: "h", BaseSha: "b"}, csrf))
+			_, err := vc.CreateGitHubPullRequest(ctx, withCSRF(&heraclesv1.CreateGitHubPullRequestRequest{ScenarioId: scenario, Title: "t", HeadSha: "h"}, csrf))
 			return err
 		}},
 	}
@@ -101,22 +93,17 @@ func importLocal(t *testing.T, srv *harness.Server, id string) *heraclesv1.Versi
 	return status.Msg
 }
 
-// fastForwardsRefuseALocalLink checks that Pull and UpdateFromBase, which
-// need no session, refuse a scenario linked to a local repository and
-// change nothing.
-func fastForwardsRefuseALocalLink(t *testing.T, srv *harness.Server, vc heraclesv1connect.VersionControlServiceClient, id string, status *heraclesv1.VersionControlStatus) {
+// updateRefusesALocalLink checks that UpdateBranch, which needs no session,
+// refuses a scenario linked to a local repository and changes nothing.
+func updateRefusesALocalLink(t *testing.T, srv *harness.Server, vc heraclesv1connect.VersionControlServiceClient, id string, status *heraclesv1.VersionControlStatus) {
 	t.Helper()
 	ctx := context.Background()
 	if status.GetRemote() != nil || status.GetBinding().GetRemote() != nil {
 		t.Fatalf("a local link reports a remote: %+v", status)
 	}
-	pull := &heraclesv1.PullRequest{ScenarioId: id, ExpectedRevision: status.GetRevision(), ExpectedBinding: status.GetBinding().GetState(), ExpectedHead: status.GetCurrent().GetHash()}
-	if _, err := vc.Pull(ctx, connect.NewRequest(pull)); connect.CodeOf(err) != connect.CodeFailedPrecondition || vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_NOT_REMOTE {
-		t.Fatalf("Pull on a local link = %v, want FAILED_PRECONDITION / NOT_REMOTE", err)
-	}
-	update := &heraclesv1.UpdateFromBaseRequest{ScenarioId: id, ExpectedRevision: status.GetRevision(), ExpectedBinding: status.GetBinding().GetState(), ExpectedHead: status.GetCurrent().GetHash()}
-	if _, err := vc.UpdateFromBase(ctx, connect.NewRequest(update)); vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_NOT_REMOTE {
-		t.Fatalf("UpdateFromBase on a local link = %v, want NOT_REMOTE", err)
+	update := &heraclesv1.UpdateBranchRequest{ScenarioId: id, ExpectedRevision: status.GetRevision(), ExpectedBinding: status.GetBinding().GetState(), SourceBranch: "main"}
+	if _, err := vc.UpdateBranch(ctx, connect.NewRequest(update)); connect.CodeOf(err) != connect.CodeFailedPrecondition || vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_NOT_REMOTE {
+		t.Fatalf("UpdateBranch on a local link = %v, want FAILED_PRECONDITION / NOT_REMOTE", err)
 	}
 	after, err := srv.VersionControl.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: id}))
 	if err != nil || after.Msg.GetRevision() != status.GetRevision() || after.Msg.GetCurrent().GetHash() != status.GetCurrent().GetHash() || after.Msg.GetBinding().GetState() != status.GetBinding().GetState() {
@@ -138,8 +125,8 @@ func noRefusedImport(t *testing.T, srv *harness.Server) {
 
 // TestGitHubRemoteDisabledAgainstTheBinary checks the integration turned
 // off: every remote RPC that needs GitHub is refused as
-// INTEGRATION_DISABLED before anything runs, the fast-forwards (which need
-// no GitHub) refuse a local link as NOT_REMOTE, and local version control is
+// INTEGRATION_DISABLED before anything runs, UpdateBranch (which needs no
+// GitHub) refuses a local link as NOT_REMOTE, and local version control is
 // unaffected.
 func TestGitHubRemoteDisabledAgainstTheBinary(t *testing.T) {
 	srv := harness.Start(t)
@@ -153,14 +140,14 @@ func TestGitHubRemoteDisabledAgainstTheBinary(t *testing.T) {
 		}
 	}
 	noRefusedImport(t, srv)
-	fastForwardsRefuseALocalLink(t, srv, srv.VersionControl, id, status)
+	updateRefusesALocalLink(t, srv, srv.VersionControl, id, status)
 }
 
 // TestGitHubRemoteSessionContractAgainstTheBinary checks, with the
 // integration enabled and no GitHub authorization, that every remote RPC is
 // refused with its reason and without effect: no session cookie, a write
 // without the CSRF token, a session not connected; plus the provenance
-// policy on a remote RPC and the fast-forwards on a local link.
+// policy on a remote RPC and UpdateBranch on a local link.
 func TestGitHubRemoteSessionContractAgainstTheBinary(t *testing.T) {
 	srv := harness.Start(t, harness.WithGitHub())
 	const id = "e2e-remote-session"
@@ -209,5 +196,5 @@ func TestGitHubRemoteSessionContractAgainstTheBinary(t *testing.T) {
 		t.Fatalf("FetchRemote from a hostile origin = %d, want 403", resp.status)
 	}
 
-	fastForwardsRefuseALocalLink(t, srv, vc, id, status)
+	updateRefusesALocalLink(t, srv, vc, id, status)
 }

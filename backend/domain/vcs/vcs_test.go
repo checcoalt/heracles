@@ -416,33 +416,10 @@ func TestApplyRefMovesAt(t *testing.T) {
 	}
 }
 
-// TestClassify checks every relation kind.
-func TestClassify(t *testing.T) {
-	cases := map[string]struct {
-		r    Relation
-		want RelationKind
-	}{
-		"same":     {Relation{}, RelationSame},
-		"ahead":    {Relation{AOnly: 2}, RelationAhead},
-		"behind":   {Relation{BOnly: 1}, RelationBehind},
-		"diverged": {Relation{AOnly: 1, BOnly: 3}, RelationDiverged},
-	}
-	for name, tc := range cases {
-		if got := Classify(tc.r); got != tc.want {
-			t.Errorf("%s: Classify(%+v) = %v, want %v", name, tc.r, got, tc.want)
-		}
-	}
-}
-
-// TestRemoteRefName checks the remote-tracking name is remote/branch.
+// TestRemoteRefName checks a slash in the branch stays in the name.
 func TestRemoteRefName(t *testing.T) {
-	for _, tc := range []struct{ remote, branch, want string }{
-		{PublicationRemote, "feature/x", "publication/feature/x"},
-		{BaseRemote, "main", "base/main"},
-	} {
-		if got := RemoteRefName(tc.remote, tc.branch); got != tc.want {
-			t.Errorf("RemoteRefName(%q, %q) = %q, want %q", tc.remote, tc.branch, got, tc.want)
-		}
+	if got := RemoteRefName("feature/x"); got != "origin/feature/x" {
+		t.Errorf("RemoteRefName = %q", got)
 	}
 }
 
@@ -453,16 +430,16 @@ func TestRemoteFreshness(t *testing.T) {
 	cases := []struct {
 		name     string
 		verified time.Time
-		failed   bool
+		failed   time.Time
 		want     Freshness
 	}{
-		{"never verified", time.Time{}, false, FreshnessUnknown},
-		{"never verified, attempt failed", time.Time{}, true, FreshnessUnverifiable},
-		{"recent", now.Add(-time.Minute), false, FreshnessCurrent},
-		{"exactly at the threshold", now.Add(-staleAfter), false, FreshnessCurrent},
-		{"just past the threshold", now.Add(-staleAfter - time.Nanosecond), false, FreshnessStale},
-		{"old", now.Add(-time.Hour), false, FreshnessStale},
-		{"recent, last attempt failed", now.Add(-time.Minute), true, FreshnessUnverifiable},
+		{"never verified", time.Time{}, time.Time{}, FreshnessUnknown},
+		{"never verified, attempt failed", time.Time{}, now, FreshnessUnverifiable},
+		{"recent", now.Add(-time.Minute), time.Time{}, FreshnessCurrent},
+		{"exactly at the threshold", now.Add(-staleAfter), time.Time{}, FreshnessCurrent},
+		{"just past the threshold", now.Add(-staleAfter - time.Nanosecond), time.Time{}, FreshnessStale},
+		{"old", now.Add(-time.Hour), time.Time{}, FreshnessStale},
+		{"recent, last attempt failed", now.Add(-time.Minute), now, FreshnessUnverifiable},
 	}
 	for _, tc := range cases {
 		if got := RemoteFreshness(tc.verified, tc.failed, now, staleAfter); got != tc.want {

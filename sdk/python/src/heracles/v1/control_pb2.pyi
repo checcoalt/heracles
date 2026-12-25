@@ -736,14 +736,20 @@ class GetConfigRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class GetConfigResponse(_message.Message):
-    __slots__ = ("config", "running", "build_args")
+    __slots__ = ("config",)
     CONFIG_FIELD_NUMBER: _ClassVar[int]
+    config: ConfigView
+    def __init__(self, config: _Optional[_Union[ConfigView, _Mapping]] = ...) -> None: ...
+
+class ConfigView(_message.Message):
+    __slots__ = ("saved", "running", "build_args")
+    SAVED_FIELD_NUMBER: _ClassVar[int]
     RUNNING_FIELD_NUMBER: _ClassVar[int]
     BUILD_ARGS_FIELD_NUMBER: _ClassVar[int]
-    config: AppConfig
+    saved: AppConfig
     running: AppConfig
     build_args: _containers.RepeatedCompositeFieldContainer[FrameworkImageBuildArgs]
-    def __init__(self, config: _Optional[_Union[AppConfig, _Mapping]] = ..., running: _Optional[_Union[AppConfig, _Mapping]] = ..., build_args: _Optional[_Iterable[_Union[FrameworkImageBuildArgs, _Mapping]]] = ...) -> None: ...
+    def __init__(self, saved: _Optional[_Union[AppConfig, _Mapping]] = ..., running: _Optional[_Union[AppConfig, _Mapping]] = ..., build_args: _Optional[_Iterable[_Union[FrameworkImageBuildArgs, _Mapping]]] = ...) -> None: ...
 
 class AppConfig(_message.Message):
     __slots__ = ("values", "lists")
@@ -798,8 +804,10 @@ class ConfigList(_message.Message):
     def __init__(self, items: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class PutConfigResponse(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
+    __slots__ = ("config",)
+    CONFIG_FIELD_NUMBER: _ClassVar[int]
+    config: ConfigView
+    def __init__(self, config: _Optional[_Union[ConfigView, _Mapping]] = ...) -> None: ...
 
 class FrameworkImageBuildArgs(_message.Message):
     __slots__ = ("image", "args", "error")

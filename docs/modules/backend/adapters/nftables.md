@@ -17,7 +17,6 @@ classDiagram
         +Probe(ctx) error
         +ApplyScenarioRules(ctx, scenarioID, network, nodes) error
         +Teardown(ctx, scenarioID) error
-        +Reset(ctx) error
         +DropStale(ctx, live) int, error
     }
     class ScenarioNetwork {
@@ -114,13 +113,13 @@ sequenceDiagram
 
 ### Teardown and reset
 
-`Teardown` lists every chain, queues a delete for each rule tagged with the scenario, and always flushes what it queued, even when one chain could not be read; it returns the joined errors. A scenario with no rules is a no-op. `Reset` runs at startup, before any deploy: it lists the tables of each family and drops its own home's table wherever it exists, discarding whatever a crashed previous run of this home left behind; the next apply recreates the tables. Another home's table is never reset: it belongs to another instance on the same host.
+`Teardown` lists every chain, queues a delete for each rule tagged with the scenario, and always flushes what it queued, even when one chain could not be read; it returns the joined errors. A scenario with no rules is a no-op.
 
 ### Several instances on one host
 
 Each Heracles instance (one per home, see `deployment.HomeID`) keeps its rules in its own `heracles-<home>` tables. A netfilter hook runs every base chain registered on it, table by table, and a drop in any of them is final, so two homes' rules never interfere: each one's rules match only its own scenario subnets and bridges, which the daemon never hands to two live networks at once. Within a table, rules are still found by their `heracles:<scenario id>` comment, so two homes may both run a scenario named `demo`.
 
-A table whose home is gone (the home was deleted or moved) is a hazard: its subnets may be handed to a new network, which its drops would then filter. `DropStale` runs at startup after the instance's own sweep: for each family, it drops every Heracles table of another home that `live` reports gone and that still holds a rule tagged `heracles:`. `cmd/heracles` passes the homes `docker.Client.LiveHomes` lists as `live`: a home is live while it owns any labelled container or scenario network, and every deploy creates the network before it installs any rule. An empty table, or one whose home is live, is kept. A table that another instance starts filling between the listing and the drop would lose its rules until that instance's next apply; the window is a few milliseconds at one instance's startup.
+A table whose home is gone (the home was deleted or moved) is a hazard: its subnets may be handed to a new network, which its drops would then filter. `DropStale` runs at startup after the instance's own sweep, before any deploy: in each family it drops this home's table, with whatever a crashed previous run left in it, and every Heracles table of another home that `live` reports gone. The next apply creates the tables it needs. `cmd/heracles` passes the homes `docker.Client.LiveHomes` lists as `live`: a home is live while it owns any labelled container or scenario network, and every deploy creates the network before it installs any rule. A table whose home is live is kept. A table that another instance starts filling between the listing and the drop would lose its rules until that instance's next apply; the window is a few milliseconds at one instance's startup.
 
 ### Probe
 
@@ -129,7 +128,7 @@ A table whose home is gone (the home was deleted or moved) is a hazard: its subn
 ## Boundaries
 
 - **Configuration:** none; the package reads no `config.toml` key (see [configuration reference](../../../config-reference.md)).
-- **Host resources:** the netfilter tables `ip heracles-<home>`, `ip6 heracles-<home>` and `bridge heracles-<home>` and their base chains. They need `CAP_NET_ADMIN`. Teardown leaves the tables and chains in place, empty; `Reset` removes them; another instance's `DropStale` removes them once their home owns nothing on the host and they still hold a rule.
+- **Host resources:** the netfilter tables `ip heracles-<home>`, `ip6 heracles-<home>` and `bridge heracles-<home>` and their base chains. They need `CAP_NET_ADMIN`. Teardown leaves the tables and chains in place, empty; `DropStale` removes them at the next start, or at another instance's once their home owns nothing on the host.
 - **Collaborators:** `domain/deployment` supplies the network, the nodes' addresses and their veths (resolved by the netlink adapter), and parses allowlist entries with `ParseDestination`.
 
 ## Invariants and errors
@@ -145,5 +144,5 @@ A table whose home is gone (the home was deleted or moved) is a hazard: its subn
 ## Tests
 
 - T1 (`rules_test.go`): every expression builder, `ParseDestination`, grant validation, the exact rule lists per chain, and the comment tag.
-- T2 (`client_test.go`, with the in-memory kernel of `fakekernel_test.go` behind `nft.WithTestDial`): probe, apply, replace, teardown, reset (only the own table goes) and `DropStale` (gone homes' tables with Heracles rules go; live, empty, foreign-tagged and non-Heracles tables stay), including read failures and rejected batches, without root; `tableHome` and `New`'s home validation.
-- T4 (`client_integration_test.go`, `egress_integration_test.go`, `-tags integration`, root): the rules in a real kernel, and real packets through a bridge: a granted node gets out, an ungranted one does not, a forged source is dropped; two homes' tables with the same scenario id survive each other's `Reset`, and `DropStale` removes a gone home's. The tests use their own home ids (`itest`, `itestother`), so they never touch a running instance's table.
+- T2 (`client_test.go`, with the in-memory kernel of `fakekernel_test.go` behind `nft.WithTestDial`): probe, apply, replace, teardown and `DropStale` (the own table and gone homes' go; live homes' and non-Heracles tables stay), including read failures and rejected batches, without root; `tableHome`.
+- T4 (`client_integration_test.go`, `egress_integration_test.go`, `-tags integration`, root): the rules in a real kernel, and real packets through a bridge: a granted node gets out, an ungranted one does not, a forged source is dropped; two live homes' tables with the same scenario id survive each other's `DropStale`, which removes a gone home's. The tests use their own home ids (`itest`, `itestother`), so they never touch a running instance's table.

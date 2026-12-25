@@ -62,7 +62,7 @@ func orchOver(t *testing.T, root, yaml string, dep deployment.Deployer) *Orchest
 	t.Helper()
 	writeScenario(t, root, "demo", yaml)
 	cfg := testOrchConfig(root)
-	o := newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	shutdownAtCleanup(t, o)
 	return o
 }
@@ -395,7 +395,7 @@ func TestABuildWhoseClientLeavesIsCancelled(t *testing.T) {
 	dep := &waitingBuild{&recordingDeployer{}, make(chan struct{}, 8)}
 	cfg := testOrchConfig(root)
 	var logs syncBuffer
-	o := newOrch(cfg, "", Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.NewTextHandler(&logs, nil)))
+	o := newOrch(cfg, nil, Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.NewTextHandler(&logs, nil)))
 	ctx, cancel := context.WithCancel(t.Context())
 	progress, err := o.Build(ctx, "demo")
 	if err != nil {

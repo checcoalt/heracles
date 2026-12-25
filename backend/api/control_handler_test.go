@@ -61,12 +61,13 @@ type fakeControl struct {
 	displayFn       func(context.Context, string, string) (session.ShellSession, error)
 	metricsFn       func(context.Context, string, string) (session.NodeMetrics, error)
 	signalDiagFn    func(context.Context, string, string) (session.SignalDiagnostics, error)
-	getConfigFn     func(context.Context) (orchestration.ConfigView, error)
-	putConfigFn     func(context.Context, map[string]string, map[string][]string, []string) error
-	listDockerFn    func(context.Context) (orchestration.DockerInventory, error)
-	pruneFn         func(context.Context, orchestration.DockerResourceKind) (orchestration.PruneResult, error)
-	removeDockerFn  func(context.Context, orchestration.DockerResourceKind, string) error
-	downloadLogFn   func(context.Context, string) ([]events.Event, error)
+	// configView is GetConfig's answer, and PutConfig's unless putConfigFn fails
+	configView     orchestration.ConfigView
+	putConfigFn    func(context.Context, map[string]string, map[string][]string, []string) error
+	listDockerFn   func(context.Context) (orchestration.DockerInventory, error)
+	pruneFn        func(context.Context, orchestration.DockerResourceKind) (orchestration.PruneResult, error)
+	removeDockerFn func(context.Context, orchestration.DockerResourceKind, string) error
+	downloadLogFn  func(context.Context, string) ([]events.Event, error)
 	// listRunsFn, listFilesFn, downloadFileFn and deleteRunsFn script the
 	// observer-run methods.
 	listRunsFn     func(context.Context, string, string) ([]orchestration.ObservedRun, error)
@@ -288,50 +289,51 @@ func (f *fakeControl) DeleteObservedRuns(ctx context.Context, refs []orchestrati
 	return nil, 0, nil
 }
 
-func (f *fakeControl) GetConfig(ctx context.Context) (orchestration.ConfigView, error) {
-	if f.getConfigFn != nil {
-		return f.getConfigFn(ctx)
+func (f *fakeControl) GetConfig() orchestration.ConfigView {
+	if f.configView.Saved == nil {
+		return orchestration.ConfigView{Saved: &config.AppConfig{}, Running: &config.AppConfig{}}
 	}
-	return orchestration.ConfigView{Saved: &config.AppConfig{}, Running: &config.AppConfig{}}, nil
+	return f.configView
 }
 
-func (f *fakeControl) PutConfig(ctx context.Context, updates map[string]string, lists map[string][]string, removals []string) error {
+func (f *fakeControl) PutConfig(ctx context.Context, updates map[string]string, lists map[string][]string, removals []string) (orchestration.ConfigView, error) {
 	if f.putConfigFn != nil {
-		return f.putConfigFn(ctx, updates, lists, removals)
+		if err := f.putConfigFn(ctx, updates, lists, removals); err != nil {
+			return orchestration.ConfigView{}, err
+		}
 	}
-	return nil
+	return f.GetConfig(), nil
 }
 
-func TestControlHandlerGetConfig(t *testing.T) {
+// TestControlHandlerConfigView checks GetConfig and PutConfig answer the same
+// view: the saved keys, a list apart from the scalars, the running ones and the
+// build arguments.
+func TestControlHandlerConfigView(t *testing.T) {
 	saved := &config.AppConfig{
 		Paths: config.Paths{ScenariosDir: "test_scenarios"},
 		API:   config.API{Address: "0.0.0.0:9090", AllowedOrigins: []string{"http://a", "http://b"}},
 	}
-	running := &config.AppConfig{
-		Paths: config.Paths{ScenariosDir: "boot_scenarios"},
-	}
-	ctrl := &fakeControl{
-		getConfigFn: func(context.Context) (orchestration.ConfigView, error) {
-			return orchestration.ConfigView{Saved: saved, Running: running, BuildArgs: []orchestration.FrameworkBuildArgs{{Image: "frr"}}}, nil
-		},
-	}
-	client := newTestClient(t, ctrl)
+	running := &config.AppConfig{Paths: config.Paths{ScenariosDir: "boot_scenarios"}}
+	client := newTestClient(t, &fakeControl{configView: orchestration.ConfigView{Saved: saved, Running: running, BuildArgs: []orchestration.FrameworkBuildArgs{{Image: "frr"}}}})
 
-	res, err := client.GetConfig(context.Background(), connect.NewRequest(&heraclesv1.GetConfigRequest{}))
+	got, err := client.GetConfig(context.Background(), connect.NewRequest(&heraclesv1.GetConfigRequest{}))
 	if err != nil {
 		t.Fatalf("GetConfig: %v", err)
 	}
-	savedKeys, runningValues := res.Msg.GetConfig(), res.Msg.GetRunning().GetValues()
-	if savedKeys.GetValues()["paths.scenarios_dir"] != "test_scenarios" || runningValues["paths.scenarios_dir"] != "boot_scenarios" {
-		t.Fatalf("scenarios_dir = %q saved, %q running", savedKeys.GetValues()["paths.scenarios_dir"], runningValues["paths.scenarios_dir"])
+	view := got.Msg.GetConfig()
+	keys := view.GetSaved()
+	if keys.GetValues()["paths.scenarios_dir"] != "test_scenarios" || view.GetRunning().GetValues()["paths.scenarios_dir"] != "boot_scenarios" {
+		t.Fatalf("view = %v, want both scenarios directories", view)
 	}
-	// The listener is reported like every other key, so Settings can edit it,
-	// and a list apart from the scalars.
-	if savedKeys.GetValues()["api.address"] != "0.0.0.0:9090" || !slices.Equal(savedKeys.GetLists()["api.allowed_origins"].GetItems(), []string{"http://a", "http://b"}) {
-		t.Fatalf("saved = %v", savedKeys)
+	if keys.GetValues()["api.address"] != "0.0.0.0:9090" || !slices.Equal(keys.GetLists()["api.allowed_origins"].GetItems(), []string{"http://a", "http://b"}) {
+		t.Fatalf("saved = %v", keys)
 	}
-	if args := res.Msg.GetBuildArgs(); len(args) != 1 || args[0].GetImage() != "frr" {
+	if args := view.GetBuildArgs(); len(args) != 1 || args[0].GetImage() != "frr" {
 		t.Fatalf("build args = %v", args)
+	}
+	put, err := client.PutConfig(context.Background(), connect.NewRequest(&heraclesv1.PutConfigRequest{}))
+	if err != nil || !proto.Equal(put.Msg.GetConfig(), view) {
+		t.Fatalf("PutConfig = %v, %v; want what GetConfig answers", put, err)
 	}
 }
 
@@ -632,7 +634,7 @@ func TestListOverWire(t *testing.T) {
 	if len(got[1].GetNodeTypes()) != 0 {
 		t.Errorf("bravo node types = %+v, want none", got[1].GetNodeTypes())
 	}
-	if r := got[0].GetGithubRepository(); r.GetId() != 7 || r.GetOwner() != "org" || r.GetName() != "plant" {
+	if r := got[0].GetGithubRepository(); r.GetOwner() != "org" || r.GetName() != "plant" {
 		t.Errorf("alpha GitHub repository = %+v", r)
 	}
 	// A scenario without a GitHub remote carries none on the wire.

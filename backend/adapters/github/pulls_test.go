@@ -15,38 +15,28 @@ import (
 	"time"
 )
 
-// prLimits are generous limits for the tests.
-var prLimits = PullRequestLimits{MaxBytes: 1 << 20, MaxMessageBytes: 200}
-
-// prBody renders one open pull request object of base lab/plant, head branch work.
-func prBody(number int, headOwner string, headID int64, headSHA string) string {
+// prBody renders one pull request object of lab/plant.
+func prBody(number int, headOwner string, headID int64) string {
 	headRepo := "null"
 	if headOwner != "" {
 		headRepo = fmt.Sprintf(`{"id": %d, "name": "plant", "owner": {"login": %q}}`, headID, headOwner)
 	}
-	return fmt.Sprintf(`{"number": %d, "state": "open", "draft": false, "title": "Tune the PID — ünïcode",
- "html_url": "https://github.com/lab/plant/pull/%d", "created_at": "2026-10-06T10:00:00Z",
- "user": {"login": "ada"},
- "head": {"ref": %q, "sha": %q, "repo": %s},
- "base": {"ref": "trunk", "sha": "%s", "repo": {"id": 7, "name": "plant", "owner": {"login": "lab"}}}}`,
-		number, number, "work", headSHA, headRepo, strings.Repeat("b", 40))
+	return fmt.Sprintf(`{"number": %d, "title": "Tune the PID \u2014 \u00fcn\u00efcode",
+ "html_url": "https://github.com/lab/plant/pull/%d", "head": {"ref": "work", "repo": %s}}`, number, number, headRepo)
 }
 
 // TestOpenPullRequestsAsksForTheOpenOnesOfThePair checks the one request
 // sent and the pull requests read, one of a deleted fork included.
 func TestOpenPullRequestsAsksForTheOpenOnesOfThePair(t *testing.T) {
-	sha := strings.Repeat("a", 40)
-	cl, ft := newTestClient(t, http.StatusOK, "["+prBody(3, "me", 9, sha)+","+prBody(1, "", 0, sha)+"]")
-	prs, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{Head: "me:work", Base: "trunk"}, prLimits)
+	cl, ft := newTestClient(t, http.StatusOK, "["+prBody(3, "me", 9)+","+prBody(1, "", 0)+"]")
+	prs, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{Head: "me:work", Base: "trunk"})
 	if err != nil || len(prs) != 2 {
 		t.Fatalf("OpenPullRequests = %+v, %v", prs, err)
 	}
-	if pr := prs[0]; pr.Number != 3 || pr.State != "open" || pr.HTMLURL != "https://github.com/lab/plant/pull/3" ||
-		pr.Author != "ada" || pr.Head.Repository == nil || pr.Head.Repository.ID != 9 || pr.Head.Branch != "work" ||
-		pr.Head.SHA != sha || pr.Base.Repository.ID != 7 || pr.Base.Branch != "trunk" || pr.Title != "Tune the PID \u2014 \u00fcn\u00efcode" {
-		t.Fatalf("pull request = %+v", pr)
+	if prs[0] != (PullRequest{Number: 3, Title: "Tune the PID \u2014 \u00fcn\u00efcode", HTMLURL: "https://github.com/lab/plant/pull/3", HeadRepositoryID: 9}) {
+		t.Fatalf("pull request = %+v", prs[0])
 	}
-	if prs[1].Head.Repository != nil {
+	if prs[1].HeadRepositoryID != 0 {
 		t.Fatalf("a pull request whose fork was deleted names a head repository: %+v", prs[1])
 	}
 	reqs := ft.seen()
@@ -58,46 +48,40 @@ func TestOpenPullRequestsAsksForTheOpenOnesOfThePair(t *testing.T) {
 		q.Query().Get("head") != "me:work" || q.Query().Get("base") != "trunk" {
 		t.Fatalf("request = %s", reqs[0].url)
 	}
-	if _, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "x/y", PullRequestQuery{}, prLimits); !errors.Is(err, ErrInvalidRepositoryName) {
+	if _, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "x/y", PullRequestQuery{}); !errors.Is(err, ErrInvalidRepositoryName) {
 		t.Fatalf("invalid repository = %v", err)
 	}
 }
 
 // TestPullRequestResponsesAreValidated covers: pull request responses are validated.
 func TestPullRequestResponsesAreValidated(t *testing.T) {
-	sha := strings.Repeat("a", 40)
-	good := prBody(4, "me", 9, sha)
+	good := prBody(4, "me", 9)
 	cases := map[string]string{
 		"page of another number":   strings.Replace(good, "/pull/4", "/pull/5", 1),
 		"page of another repo":     strings.Replace(good, "github.com/lab/plant", "github.com/evil/plant", 1),
 		"page off GitHub":          strings.Replace(good, "https://github.com/lab", "https://evil.example/lab", 1),
-		"base of another repo":     strings.Replace(good, `"owner": {"login": "lab"}`, `"owner": {"login": "else"}`, 1),
-		"short head commit":        strings.Replace(good, sha, "abc", 1),
-		"unknown state":            strings.Replace(good, `"state": "open"`, `"state": "merged"`, 1),
 		"no number":                strings.Replace(good, `"number": 4,`, ``, 1),
-		"base without repository":  strings.Replace(good, `"repo": {"id": 7, "name": "plant", "owner": {"login": "lab"}}`, `"repo": null`, 1),
 		"repository without an id": strings.Replace(good, `{"id": 9,`, `{"id": 0,`, 1),
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
 			cl, _ := newTestClient(t, http.StatusOK, "["+body+"]")
-			if _, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{Head: "me:work", Base: "trunk"}, prLimits); !errors.Is(err, ErrInvalidResponse) {
+			if _, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{Head: "me:work", Base: "trunk"}); !errors.Is(err, ErrInvalidResponse) {
 				t.Fatalf("err = %v, want ErrInvalidResponse", err)
 			}
 		})
 	}
 	cl, _ := newTestClient(t, http.StatusOK, "{")
-	if _, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{}, prLimits); !errors.Is(err, ErrInvalidResponse) {
+	if _, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{}); !errors.Is(err, ErrInvalidResponse) {
 		t.Fatalf("not JSON = %v", err)
 	}
 }
 
 // TestCreatePullRequestSendsThePairAndReadsTheAnswer covers: create pull request sends the pair and reads the answer.
 func TestCreatePullRequestSendsThePairAndReadsTheAnswer(t *testing.T) {
-	sha := strings.Repeat("a", 40)
-	cl, ft := newTestClient(t, http.StatusCreated, prBody(8, "me", 9, sha))
-	pr, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Body: "B", Head: "me:work", HeadRepo: "plant", Base: "trunk"}, prLimits)
-	if err != nil || pr.Number != 8 || pr.Head.SHA != sha {
+	cl, ft := newTestClient(t, http.StatusCreated, prBody(8, "me", 9))
+	pr, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Body: "B", Head: "work", Base: "trunk"})
+	if err != nil || pr.Number != 8 {
 		t.Fatalf("CreatePullRequest = %+v, %v", pr, err)
 	}
 	reqs := ft.seen()
@@ -108,15 +92,8 @@ func TestCreatePullRequestSendsThePairAndReadsTheAnswer(t *testing.T) {
 	if err := json.Unmarshal([]byte(reqs[0].body), &sent); err != nil {
 		t.Fatal(err)
 	}
-	if sent["title"] != "T" || sent["body"] != "B" || sent["head"] != "me:work" || sent["head_repo"] != "plant" || sent["base"] != "trunk" {
+	if sent["title"] != "T" || sent["body"] != "B" || sent["head"] != "work" || sent["base"] != "trunk" {
 		t.Fatalf("payload = %v", sent)
-	}
-	cl, ft = newTestClient(t, http.StatusCreated, prBody(9, "lab", 7, sha))
-	if _, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Head: "work", Base: "trunk"}, prLimits); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(ft.seen()[0].body, "head_repo") {
-		t.Fatal("head_repo sent for a same-repository pull request")
 	}
 }
 
@@ -166,7 +143,7 @@ func TestCreatePullRequestRefusals(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			cl, _ := newTestClient(t, c.status, c.body, c.header...)
-			_, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Head: "me:work", Base: "trunk"}, prLimits)
+			_, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Head: "me:work", Base: "trunk"})
 			if !c.check(err) {
 				t.Fatalf("err = %v", err)
 			}
@@ -174,21 +151,17 @@ func TestCreatePullRequestRefusals(t *testing.T) {
 		})
 	}
 	cl, ft := newTestClient(t, http.StatusCreated, "{}")
-	if _, err := cl.CreatePullRequest(context.Background(), testAccessToken, "-lab", "plant", NewPullRequest{}, prLimits); !errors.Is(err, ErrInvalidRepositoryName) {
+	if _, err := cl.CreatePullRequest(context.Background(), testAccessToken, "-lab", "plant", NewPullRequest{}); !errors.Is(err, ErrInvalidRepositoryName) {
 		t.Fatalf("invalid repository = %v", err)
-	}
-	if _, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{}, PullRequestLimits{}); err == nil {
-		t.Fatal("zero limits accepted")
 	}
 	if n := len(ft.seen()); n != 0 {
 		t.Fatalf("%d requests sent for refused calls", n)
 	}
 	// A 422 larger than the response limit keeps no reason
-	small := prLimits
-	small.MaxBytes = 8
 	cl, _ = newTestClient(t, http.StatusUnprocessableEntity, `{"message": "Validation Failed"}`)
+	cl.pullRequestMaxBytes = 8
 	var v *ValidationError
-	if _, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Head: "me:work", Base: "trunk"}, small); !errors.As(err, &v) || len(v.Messages) != 0 {
+	if _, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Head: "me:work", Base: "trunk"}); !errors.As(err, &v) || len(v.Messages) != 0 {
 		t.Fatalf("oversized 422 = %v", err)
 	}
 }
@@ -196,20 +169,30 @@ func TestCreatePullRequestRefusals(t *testing.T) {
 // TestPullRequestTitleIsPrintable drops control and bidi characters from a
 // title.
 func TestPullRequestTitleIsPrintable(t *testing.T) {
-	body := strings.Replace(prBody(4, "me", 9, strings.Repeat("a", 40)), "Tune the PID", `Tune\u202e the\u0007 PID`, 1)
+	body := strings.Replace(prBody(4, "me", 9), "Tune the PID", `Tune\u202e the\u0007 PID`, 1)
 	cl, _ := newTestClient(t, http.StatusOK, "["+body+"]")
-	list, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{}, prLimits)
-	if err != nil || list[0].Title != "Tune the PID — ünïcode" {
+	list, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{})
+	if err != nil || list[0].Title != "Tune the PID \u2014 \u00fcn\u00efcode" {
 		t.Fatalf("listing = %+v, %v", list, err)
 	}
 }
 
+// newPipeClient builds a Client over a real HTTP transport whose every
+// connection to GitHub comes from dial: no network is ever reached.
+func newPipeClient(t *testing.T, dial func() (net.Conn, error)) *Client {
+	t.Helper()
+	tr := &http.Transport{DialTLSContext: func(context.Context, string, string) (net.Conn, error) { return dial() }}
+	t.Cleanup(tr.CloseIdleConnections)
+	c := New(Options{ClientID: testClientID, RequestTimeout: 5 * time.Second, MaxResponseBytes: 4096, ListingMaxBytes: 1, PullRequestMaxBytes: 1 << 20, MessageMaxBytes: 1, Transport: tr})
+	return c
+}
+
 // TestCreatePullRequestSeparatesCertainFromUncertainFailures covers: create pull request separates certain from uncertain failures.
 func TestCreatePullRequestSeparatesCertainFromUncertainFailures(t *testing.T) {
-	// Never connected: certain, and said to be not sent.
+	// Never connected: certain.
 	refused := newPipeClient(t, func() (net.Conn, error) { return nil, errors.New("dial tcp: connection refused") })
-	_, err := refused.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Head: "me:work", Base: "trunk"}, prLimits)
-	if !errors.Is(err, ErrNotSent) || errors.Is(err, ErrOutcomeUnknown) {
+	_, err := refused.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Head: "me:work", Base: "trunk"})
+	if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatalf("refused connection = %v, want a certain failure", err)
 	}
 	// GitHub read the whole request, then nothing came back before the
@@ -234,7 +217,7 @@ func TestCreatePullRequestSeparatesCertainFromUncertainFailures(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	_, err = hang.CreatePullRequest(ctx, testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Head: "me:work", Base: "trunk"}, prLimits)
+	_, err = hang.CreatePullRequest(ctx, testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Head: "me:work", Base: "trunk"})
 	if !errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatalf("timeout after sending = %v, want ErrOutcomeUnknown", err)
 	}

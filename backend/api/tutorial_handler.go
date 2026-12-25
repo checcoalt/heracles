@@ -25,7 +25,8 @@ func NewTutorialHandler(mgmt management.Management) *TutorialHandler {
 // TutorialHandler implements the generated Connect server interface.
 var _ heraclesv1connect.TutorialServiceHandler = (*TutorialHandler)(nil)
 
-// ListTutorials returns every section with its chapters, in reading order.
+// ListTutorials returns every section with its chapters, in reading order,
+// without their text.
 func (h *TutorialHandler) ListTutorials(context.Context, *connect.Request[heraclesv1.ListTutorialsRequest]) (*connect.Response[heraclesv1.ListTutorialsResponse], error) {
 	sections := h.mgmt.Tutorials()
 	out := make([]*heraclesv1.TutorialSection, len(sections))
@@ -33,7 +34,7 @@ func (h *TutorialHandler) ListTutorials(context.Context, *connect.Request[heracl
 		chapters := make([]*heraclesv1.TutorialChapter, len(s.Chapters))
 		for j, c := range s.Chapters {
 			chapters[j] = &heraclesv1.TutorialChapter{
-				Slug: c.Slug, Title: c.Title, Subtitle: c.Subtitle, Topics: c.Topics, Markdown: c.Markdown,
+				Slug: c.Slug, Title: c.Title, Subtitle: c.Subtitle, Topics: c.Topics, Minutes: int32(c.Minutes), // #nosec G115 -- the minutes of a text file
 			}
 		}
 		out[i] = &heraclesv1.TutorialSection{Id: s.ID, Title: s.Title, Description: s.Description, Chapters: chapters}
@@ -50,16 +51,11 @@ func (h *TutorialHandler) GetTemplate(ctx context.Context, req *connect.Request[
 	return connect.NewResponse(toProtoScenario(sc)), nil
 }
 
-// GetChapterImages returns the images one chapter's Markdown cites, as the
-// library read them; the client names only the chapter.
-func (h *TutorialHandler) GetChapterImages(_ context.Context, req *connect.Request[heraclesv1.GetChapterImagesRequest]) (*connect.Response[heraclesv1.GetChapterImagesResponse], error) {
-	images, err := h.mgmt.TutorialChapterImages(req.Msg.GetSlug())
+// GetChapter returns one chapter's Markdown and the diagrams it cites.
+func (h *TutorialHandler) GetChapter(_ context.Context, req *connect.Request[heraclesv1.GetChapterRequest]) (*connect.Response[heraclesv1.GetChapterResponse], error) {
+	chapter, err := h.mgmt.TutorialChapter(req.Msg.GetSlug())
 	if err != nil {
 		return nil, mapManagementError(err)
 	}
-	out := make([]*heraclesv1.TutorialImage, len(images))
-	for i, img := range images {
-		out[i] = &heraclesv1.TutorialImage{Name: img.Name, MediaType: img.MediaType, Content: img.Content}
-	}
-	return connect.NewResponse(&heraclesv1.GetChapterImagesResponse{Images: out}), nil
+	return connect.NewResponse(&heraclesv1.GetChapterResponse{Markdown: chapter.Markdown, Images: chapter.Images}), nil
 }

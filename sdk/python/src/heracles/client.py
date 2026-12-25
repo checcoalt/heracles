@@ -18,7 +18,9 @@ class Heracles:
 
     Args:
         target: The backend's API address as ``host:port`` (its
-            ``api.address``), reached over plain-text HTTP/2.
+            ``api.address``), reached over plain-text HTTP/2. The backend
+            answers to its own IP address; the origin of any other name
+            goes in its ``api.allowed_origins``.
         call_timeout: Seconds a unary call may take; None for no deadline.
         lifecycle_timeout: Seconds a Deploy, Destroy, VM snapshot or restore may
             take; None for no deadline. File downloads have no deadline.

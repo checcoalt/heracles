@@ -141,7 +141,7 @@ func TestLinkStagingPublishAndRecovery(t *testing.T) {
 		t.Fatal("published a staging without a repository")
 	}
 	st.Discard()
-	if _, err := os.Stat(st.path); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(string(st.GitArea)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("Discard left the staging")
 	}
 	// An interrupted link: the recovery removes its staging, download included,
@@ -155,7 +155,7 @@ func TestLinkStagingPublishAndRecovery(t *testing.T) {
 	if err := other.RecoverLocal(t.Context(), "demo", testStores); err != nil {
 		t.Fatalf("RecoverLocal: %v", err)
 	}
-	if _, err := os.Stat(left.path); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(string(left.GitArea)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("the link staging survived recovery")
 	}
 	// Two links at once: the second to publish finds the first's area.
@@ -213,7 +213,7 @@ func TestImportStaging(t *testing.T) {
 		return is
 	}
 	is := stage("fresh", "nodes: []\n", true)
-	remote := Remote{Provider: RemoteProvider, Base: RemoteRepository{ID: 5, Owner: "org", Name: "s"}}
+	remote := RemoteRepository{ID: 5, Owner: "org", Name: "s"}
 	published, err := is.Publish(t.Context(), r, "fresh", Binding{Path: "scenarios/fresh", BaseBranch: "main", Remote: remote}, RemoteState{VerifiedAt: time.Unix(1_700_000_000, 0).UTC()})
 	if err != nil {
 		t.Fatalf("Publish: %v", err)
@@ -226,10 +226,10 @@ func TestImportStaging(t *testing.T) {
 	if err != nil || b.Path != "scenarios/fresh" || b.Remote != remote || b.Instance != instance || b != published {
 		t.Fatalf("binding after import = %+v, %v", b, err)
 	}
-	if st, err := r.ReadRemoteState(t.Context(), "fresh", instance, remote); err != nil || st.VerifiedAt.IsZero() {
+	if st, err := r.ReadRemoteState(t.Context(), "fresh"); err != nil || st.VerifiedAt.IsZero() {
 		t.Fatalf("remote state after import = %+v, %v", st, err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "fresh", localTmpRel, incomingPackName)); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(root, "fresh", gitRel, incomingPackName)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the downloaded pack was published with the scenario: %v", err)
 	}
 	if _, err := r.NewImportStaging(t.Context(), "fresh", false); !errors.Is(err, ErrExists) {
@@ -254,7 +254,7 @@ func TestImportStaging(t *testing.T) {
 	}
 	norepo.Discard()
 	partial := stage("partial", "nodes: []\n", true)
-	if _, err := partial.Publish(t.Context(), r, "partial", Binding{Path: "s/p", BaseBranch: "main", Remote: Remote{Base: RemoteRepository{ID: 1}}}, RemoteState{}); err == nil {
+	if _, err := partial.Publish(t.Context(), r, "partial", Binding{Path: "s/p", BaseBranch: "main", Remote: RemoteRepository{ID: 1}}, RemoteState{}); err == nil {
 		t.Fatal("import with an incomplete remote accepted")
 	}
 	partial.Discard()
@@ -473,17 +473,5 @@ func TestUnlinkReportsOtherFailures(t *testing.T) {
 	defer chmodRestore(t, filepath.Join(dir, localRel), 0o600)()
 	if err := r.Unlink(t.Context(), "demo"); errors.Is(err, ErrNotLinked) || !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("Unlink = %v, want the permission error", err)
-	}
-}
-
-// TestImportStagingDir checks the staging's directory holds its src/.
-func TestImportStagingDir(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
-	is, err := r.NewImportStaging(t.Context(), "demo", false)
-	if err != nil {
-		t.Fatalf("NewImportStaging: %v", err)
-	}
-	if filepath.Dir(is.SrcDir()) != is.Dir() {
-		t.Fatalf("SrcDir %q is not under Dir %q", is.SrcDir(), is.Dir())
 	}
 }

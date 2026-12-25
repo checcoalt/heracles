@@ -355,16 +355,6 @@ type rawRadio struct {
 	MACDenylist  []string          `yaml:"mac_denylist,omitempty"`
 }
 
-// Parse decodes and validates a descriptor whose nodes name no type; unknown
-// fields are refused.
-func Parse(data []byte) (*schema.Scenario, error) {
-	d, err := DecodeDescriptor(data, nil)
-	if err != nil {
-		return nil, err
-	}
-	return d.Scenario()
-}
-
 // decodeScenario decodes a descriptor into its raw shape, rejecting unknown
 // fields.
 func decodeScenario(data []byte) (rawScenario, error) {

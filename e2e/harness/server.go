@@ -80,21 +80,15 @@ type Option func(*options)
 type options struct {
 	github     bool
 	browser    bool
-	home       bool
 	editConfig func(text string) string
 	// values are the config.toml keys to set, each with its value.
 	values [][2]string
 }
 
-// FromHome starts the backend as an operator does: no -config flag, and
-// HERACLES_HOME naming the test's home, whose config.toml the binary finds
-// and leaves as it is. edit, when not nil, rewrites the generated config.toml's
-// text first, to stand for a home written by an earlier version.
-func FromHome(edit func(text string) string) Option {
-	return func(o *options) {
-		o.home = true
-		o.editConfig = edit
-	}
+// EditConfig rewrites the text of the home's config.toml before the start, to
+// stand for one its user wrote.
+func EditConfig(edit func(text string) string) Option {
+	return func(o *options) { o.editConfig = edit }
 }
 
 // WithTutorials points paths.tutorials_dir at dir, a directory of the
@@ -104,8 +98,7 @@ func WithTutorials(dir string) Option {
 	return func(o *options) { o.values = append(o.values, [2]string{"tutorials_dir", dir}) }
 }
 
-// WithGitHub enables the GitHub integration with the server's own origin as
-// the one allowed origin. No GitHub traffic happens unless a test starts an
+// WithGitHub enables the GitHub integration. No GitHub traffic happens unless a test starts an
 // authorization.
 func WithGitHub() Option {
 	return func(o *options) { o.github = true }
@@ -146,13 +139,13 @@ func Start(t testing.TB, opts ...Option) *Server {
 	root := RepoRoot(t)
 	bin := Build(t, root)
 	home := newHome(t)
-	configPath, address, err := writeConfig(root, home, o)
+	address, err := writeConfig(root, home, o)
 	if err != nil {
 		t.Fatalf("harness: write config: %v", err)
 	}
 
 	srv := &Server{BaseURL: "http://" + address, home: home, output: &syncBuffer{}}
-	exited := srv.launch(t, bin, root, configPath, o.home)
+	exited := srv.launch(t, bin, root)
 	if err := srv.waitReady(exited); err != nil {
 		t.Fatalf("harness: backend did not become ready: %v", err)
 	}
@@ -173,22 +166,15 @@ func newHome(t testing.TB) string {
 	return home
 }
 
-// launch starts bin, with -config configPath or, fromHome, with
-// HERACLES_HOME, and registers its stop. The returned channel closes when
-// the process exits.
-func (s *Server) launch(t testing.TB, bin, root, configPath string, fromHome bool) <-chan struct{} {
+// launch starts bin with HERACLES_HOME naming the server's home, and registers
+// its stop. The returned channel closes when the process exits.
+func (s *Server) launch(t testing.TB, bin, root string) <-chan struct{} {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	args := []string{"-config", configPath}
-	if fromHome {
-		args = nil
-	}
 	// #nosec G204 -- bin is the binary this harness built.
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := exec.CommandContext(ctx, bin)
 	cmd.Dir = root
-	if fromHome {
-		cmd.Env = append(os.Environ(), "HERACLES_HOME="+s.home)
-	}
+	cmd.Env = append(os.Environ(), "HERACLES_HOME="+s.home)
 	cmd.Stdout = s.output
 	cmd.Stderr = s.output
 	// A cancelled server stops gracefully, as on Ctrl-C, and is killed late

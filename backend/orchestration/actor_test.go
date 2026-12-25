@@ -3,7 +3,8 @@ package orchestration
 import (
 	"context"
 	"log/slog"
-	"path/filepath"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +29,7 @@ nodes:
 	cfg.Observer.ModelProxy.Enabled = true
 	cfg.Observer.ModelProxy.Listen = "0.0.0.0:8090"
 	dep := &recordingDeployer{}
-	o := newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	identities := o.ActorIdentities()
 	if identities == nil {
 		t.Fatal("ActorIdentities() = nil with the model proxy enabled")
@@ -38,8 +39,17 @@ nodes:
 		t.Fatalf("Deploy() = %v", err)
 	}
 	token := waitForActorToken(t, dep)
-	if got, ok := identities.Resolve(token); !ok || got != (modelproxy.Caller{Scenario: "demo", Node: "attacker"}) {
-		t.Fatalf("Resolve(token) = %+v, %v; want demo/attacker", got, ok)
+	proxy := modelproxy.New(modelproxy.Config{}, identities, nil, slog.New(slog.DiscardHandler))
+	// The proxy admits a known token before it looks at the path, which none may reach here
+	known := func() bool {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", http.NoBody)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		proxy.ServeHTTP(rec, req)
+		return rec.Code != http.StatusUnauthorized
+	}
+	if !known() {
+		t.Fatal("the model proxy refuses the token the actor was deployed with")
 	}
 
 	if err := destroy(context.Background(), o); err != nil {
@@ -47,12 +57,12 @@ nodes:
 	}
 	deadline := time.After(2 * time.Second)
 	for {
-		if _, ok := identities.Resolve(token); !ok {
+		if !known() {
 			return
 		}
 		select {
 		case <-deadline:
-			t.Fatal("the actor's token still resolves after Destroy")
+			t.Fatal("the actor's token is still admitted after Destroy")
 		case <-time.After(time.Millisecond):
 		}
 	}

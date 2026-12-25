@@ -98,39 +98,31 @@ func TestTemplate(t *testing.T) {
 	}
 }
 
-// TestTutorials checks the catalog's sections, each chapter with its
-// Markdown.
+// TestTutorials checks the catalog's sections with their chapters.
 func TestTutorials(t *testing.T) {
 	lib := newTutorialsLibrary(t)
 	s := lib.Tutorials()
-	if len(s) != 1 || s[0].ID != "basics" || len(s[0].Chapters) != 1 {
+	if len(s) != 1 || s[0].ID != "basics" || len(s[0].Chapters) != 1 || s[0].Chapters[0].Slug != "first-process" {
 		t.Fatalf("Tutorials = %+v", s)
-	}
-	if md := s[0].Chapters[0].Markdown; !strings.HasPrefix(md, "## Steps") {
-		t.Errorf("chapter Markdown = %q", md)
 	}
 }
 
-// TestTutorialChapterImages checks a chapter's cited image is read from the
-// catalog's directory, and an unknown slug is ErrChapterNotFound.
-func TestTutorialChapterImages(t *testing.T) {
+// TestTutorialChapter checks a chapter comes with its text and its cited image,
+// and an unknown slug is ErrChapterNotFound.
+func TestTutorialChapter(t *testing.T) {
 	lib := newTutorialsLibrary(t)
-	images, err := lib.TutorialChapterImages("first-process")
-	if err != nil {
-		t.Fatalf("TutorialChapterImages: %v", err)
+	ch, err := lib.TutorialChapter("first-process")
+	if err != nil || !strings.HasPrefix(ch.Markdown, "## Steps") || string(ch.Images["tank.svg"]) != "<svg/>" {
+		t.Errorf("TutorialChapter = %+v, %v; want the text and the image", ch, err)
 	}
-	if len(images) != 1 || images[0].Name != "tank.svg" || images[0].MediaType != "image/svg+xml" || string(images[0].Content) != "<svg/>" {
-		t.Errorf("images = %+v", images)
-	}
-	if _, err := lib.TutorialChapterImages("absent"); !errors.Is(err, ErrChapterNotFound) {
-		t.Errorf("TutorialChapterImages(absent) error = %v, want ErrChapterNotFound", err)
+	if _, err := lib.TutorialChapter("absent"); !errors.Is(err, ErrChapterNotFound) {
+		t.Errorf("TutorialChapter(absent) error = %v, want ErrChapterNotFound", err)
 	}
 }
 
 // TestShippedCatalogLoads loads the repository's own tutorial catalog and
-// requires at least one chapter, every image a chapter cites to be served,
-// and every template a chapter embeds to load against the real node-type
-// library, so the shipped catalog never breaks the backend's startup.
+// requires at least one chapter, and every template a chapter embeds to load:
+// tutorial.Load checks all the rest.
 func TestShippedCatalogLoads(t *testing.T) {
 	cat, err := tutorial.Load(filepath.Join(repoRoot, "tutorials"), slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -142,9 +134,6 @@ func TestShippedCatalogLoads(t *testing.T) {
 	for _, s := range cat.Sections {
 		for _, ch := range s.Chapters {
 			chapters++
-			if images, err := lib.TutorialChapterImages(ch.Slug); err != nil || len(images) != len(ch.Images) {
-				t.Errorf("chapter %q serves %d of the %d images it cites (%v)", ch.Slug, len(images), len(ch.Images), err)
-			}
 			for _, id := range ch.Templates {
 				if _, err := lib.Template(context.Background(), id); err != nil {
 					t.Errorf("chapter %q, template %q: %v", ch.Slug, id, err)

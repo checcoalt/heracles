@@ -233,7 +233,7 @@ export function sampleRepositoryBrowse(): RepositoryBrowse {
     inspectGitHub: async (owner, name) => {
       await pretend(400);
       missing(name);
-      return { owner, name, defaultBranch: 'main', branches: ['main', 'experiment-2'], canPush: true };
+      return { owner, name, defaultBranch: 'main', branches: ['main', 'experiment-2'] };
     },
     gitHubScenarios: async (_owner, name) => {
       await pretend(200);
@@ -269,7 +269,6 @@ export function sampleImportCalls(added: (id: string) => void = () => undefined)
   };
   let trash = TRASH;
   return {
-    archiveLimit: () => Promise.resolve(64 * 1024 * 1024),
     importArchive: async (_file, id, progress) => {
       for (let p = 0; p <= 1; p += 0.25) {
         progress(p);

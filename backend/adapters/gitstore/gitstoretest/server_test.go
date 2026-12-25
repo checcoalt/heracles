@@ -13,7 +13,7 @@ import (
 	"heracles/backend/adapters/gitstore/gitstoretest"
 )
 
-var limits = gitstore.TransferLimits{MaxBytes: 64 << 20, MaxObjects: 10_000, MaxObjectBytes: 16 << 20, MaxMessageBytes: 512}
+var limits = gitstore.TransferLimits{MaxBytes: 64 << 20, MaxPushBytes: 64 << 20, MaxObjects: 10_000, MaxObjectBytes: 16 << 20, MaxMessageBytes: 512}
 
 // seeded is a server with owner/repo holding branch main at a commit of
 // one regular and one executable file; it returns the commit.
@@ -159,11 +159,10 @@ func pushable(t *testing.T, srv *gitstoretest.Server, head string) (*gitstore.St
 func TestServerAppliesPushesWithCompareAndSet(t *testing.T) {
 	srv, head := seeded(t)
 	dest, next := pushable(t, srv, head)
-	update := gitstore.RefUpdate{Branch: "main", Old: head, New: next}
 
 	srv.RejectWith("protected branch")
 	var refused *gitstore.PushRejectedError
-	if err := remote(srv).Push(context.Background(), dest, update, limits); !errors.As(err, &refused) || refused.Reason != "protected branch" {
+	if err := remote(srv).Push(context.Background(), dest, "main", next, limits); !errors.As(err, &refused) || refused.Reason != "protected branch" {
 		t.Fatalf("rejected push: %v", err)
 	}
 	srv.RejectWith("")
@@ -177,14 +176,14 @@ func TestServerAppliesPushesWithCompareAndSet(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := remote(srv).Push(context.Background(), dest, update, limits); !errors.As(err, &refused) || refused.Reason != "failed to lock" {
+	if err := remote(srv).Push(context.Background(), dest, "main", next, limits); !errors.As(err, &refused) || refused.Reason != "failed to lock" {
 		t.Fatalf("moved during the push: %v", err)
 	}
 	srv.BeforeApply(nil)
 
 	srv2, head2 := seeded(t)
 	dest2, next2 := pushable(t, srv2, head2)
-	if err := remote(srv2).Push(context.Background(), dest2, gitstore.RefUpdate{Branch: "main", Old: head2, New: next2}, limits); err != nil {
+	if err := remote(srv2).Push(context.Background(), dest2, "main", next2, limits); err != nil {
 		t.Fatal(err)
 	}
 	if got := srv2.Branch("owner", "repo", "main"); got != next2 {
@@ -211,7 +210,7 @@ func TestServerHangsBeforeOrAfterApplying(t *testing.T) {
 			srv.HangBeforeApply(true)
 			srv.BeforeApply(cancel)
 		}
-		err := remote(srv).Push(ctx, dest, gitstore.RefUpdate{Branch: "main", Old: head, New: next}, limits)
+		err := remote(srv).Push(ctx, dest, "main", next, limits)
 		cancel()
 		if !errors.Is(err, gitstore.ErrOutcomeUnknown) {
 			t.Fatalf("after %v: %v", after, err)
@@ -241,7 +240,7 @@ func TestServerAfterApplyRunsOnceTheReferenceMoved(t *testing.T) {
 		observed <- srv.Branch("owner", "repo", "main")
 		cancel()
 	})
-	err := remote(srv).Push(ctx, dest, gitstore.RefUpdate{Branch: "main", Old: head, New: next}, limits)
+	err := remote(srv).Push(ctx, dest, "main", next, limits)
 	if !errors.Is(err, gitstore.ErrOutcomeUnknown) {
 		t.Fatalf("Push cut after the apply = %v, want ErrOutcomeUnknown", err)
 	}
@@ -287,7 +286,7 @@ func TestServerSilentReportAppliesThePushWithoutAnswering(t *testing.T) {
 	srv, head := seeded(t)
 	dest, next := pushable(t, srv, head)
 	srv.SetSilentReport(true)
-	err := remote(srv).Push(context.Background(), dest, gitstore.RefUpdate{Branch: "main", Old: head, New: next}, limits)
+	err := remote(srv).Push(context.Background(), dest, "main", next, limits)
 	if !errors.Is(err, gitstore.ErrOutcomeUnknown) {
 		t.Fatalf("Push without a report = %v, want ErrOutcomeUnknown", err)
 	}

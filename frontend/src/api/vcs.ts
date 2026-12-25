@@ -21,17 +21,14 @@ import { count } from '../format/plural';
 import { withSession } from './github';
 import {
   ChangeKind,
-  GitHubPullRequestOutcome,
-  RelationKind,
   RemoteFreshness,
   VersionControlReason,
   VersionControlErrorSchema,
+  type Binding,
   type Change,
   type Commit,
   type GitHubPullRequestPreview,
-  type GitHubPullRequestSide,
   type Preparation as WirePreparation,
-  type RemoteRepository,
   type RemovalReport,
   type VersionControlService,
   type VersionControlStatus,
@@ -47,15 +44,15 @@ const KIND: Partial<Record<ChangeKind, UiChangeKind>> = {
 const FRESHNESS: Partial<Record<RemoteFreshness, Freshness>> = {
   [RemoteFreshness.CURRENT]: 'current',
   [RemoteFreshness.STALE]: 'stale',
-  [RemoteFreshness.UNVERIFIABLE]: 'unreachable',
+  [RemoteFreshness.UNVERIFIABLE]: 'failed',
 };
 
-const RELATION: Partial<Record<RelationKind, Relation>> = {
-  [RelationKind.SAME]: 'same',
-  [RelationKind.AHEAD]: 'ahead',
-  [RelationKind.BEHIND]: 'behind',
-  [RelationKind.DIVERGED]: 'diverged',
-};
+/** How a branch with `ahead` commits GitHub's lacks, and `behind` it lacks, compares with it. */
+function relationOf(ahead: number, behind: number): Relation {
+  if (ahead > 0 && behind > 0) return 'diverged';
+  if (behind > 0) return 'behind';
+  return ahead > 0 ? 'ahead' : 'same';
+}
 
 /** How many hex digits of a commit id the panel shows. */
 const SHORT_HASH = 7;
@@ -105,9 +102,9 @@ function commitFromWire(c: Commit, onGitHub: boolean): VcsCommit {
   };
 }
 
-/** "owner/name". */
-function repoName(r: RemoteRepository | undefined): string {
-  return r ? `${r.owner}/${r.name}` : '';
+/** "owner/name" of the GitHub repository a scenario is linked to. */
+function repoName(b: Binding | undefined): string {
+  return b?.remote ? `${b.remote.owner}/${b.remote.name}` : '';
 }
 
 /** The panel's view of a scenario without a repository to show, at `revision`. */
@@ -122,30 +119,28 @@ function notLinked(scenario: string, revision: string): VcsView {
       changes: [],
       history: [],
       aheadOfBase: 0,
+      behindBase: 0,
     },
     revision,
     binding: '',
     head: '',
-    publicationHead: '',
   };
 }
 
 /**
- * The panel's view of a scenario's version control. A commit no branch of GitHub has is marked
- * "only here"; a remote never verified keeps the freshness "unknown", which the panel says.
+ * The panel's view of a scenario's version control. A branch GitHub does not have is ahead by what
+ * the base branch there lacks; a remote never verified keeps the freshness "unknown", which the
+ * panel says.
  */
 export function vcsFromWire(scenario: string, s: VersionControlStatus): VcsView {
   const b = s.binding;
   if (!b) return notLinked(scenario, s.revision);
   const branch = b.workBranch || b.baseBranch;
   const r = s.remote;
-  const github = b.remote;
-  const pub = r?.publication;
-  const known = pub?.known === true;
-  // Never compared: the base's comparison stands in, as the history came from there.
-  const unpublished = !github ? 0 : known ? pub.localOnly : r?.base?.known ? r.base.localOnly : 0;
+  const ahead = (r?.branch ?? r?.base)?.localOnly ?? 0;
+  const behind = r?.branch?.remoteOnly ?? 0;
   const freshness = FRESHNESS[r?.freshness ?? RemoteFreshness.UNSPECIFIED] ?? 'unknown';
-  const checked = freshness === 'unreachable' ? r?.attemptedAt : r?.verifiedAt;
+  const checked = freshness === 'failed' ? r?.failedAt : r?.verifiedAt;
   const status: VcsStatus = {
     linked: true,
     scenario,
@@ -155,20 +150,21 @@ export function vcsFromWire(scenario: string, s: VersionControlStatus): VcsView 
       name: x.name,
       role: x.name === b.baseBranch ? 'base' : 'work',
       onGitHub: x.onGithub,
-      localOnly: x.name === branch && github ? unpublished : 0,
+      localOnly: x.name === branch ? ahead : 0,
     })),
     changes: s.changes.map(changeFromWire),
-    history: s.history.map((c) => commitFromWire(c, github !== undefined && c.published)),
+    history: s.history.map((c) => commitFromWire(c, b.remote !== undefined && c.published)),
     ...(s.historyMore && { historyMore: true }),
-    aheadOfBase: r?.base?.known ? r.base.localOnly : 0,
-    ...(github && {
+    aheadOfBase: r?.base?.localOnly ?? 0,
+    behindBase: r?.base?.remoteOnly ?? 0,
+    ...(b.remote && {
       remote: {
-        repository: repoName(github.publication ?? github.base),
+        repository: repoName(b),
         freshness,
         ...(checked && { checkedAt: timestampDate(checked) }),
-        relation: known ? (RELATION[pub.kind] ?? 'same') : 'same',
-        ahead: known ? pub.localOnly : 0,
-        behind: known ? pub.remoteOnly : 0,
+        relation: relationOf(ahead, behind),
+        ahead,
+        behind,
       },
     }),
   };
@@ -177,7 +173,6 @@ export function vcsFromWire(scenario: string, s: VersionControlStatus): VcsView 
     revision: s.revision,
     binding: b.state,
     head: s.current?.hash ?? '',
-    publicationHead: r?.publicationHead ?? '',
   };
 }
 
@@ -195,26 +190,20 @@ export function unlinkFromWire(r: RemovalReport): UnlinkCheck {
   };
 }
 
-/** "owner/name:branch" of one side of a pull request. */
-function side(s: GitHubPullRequestSide | undefined): string {
-  return s ? `${repoName(s.repository)}:${s.branch}` : '';
-}
-
 /** What a pull request would propose, as its dialog shows it. */
 export function pullRequestFromWire(p: GitHubPullRequestPreview): PullRequestPreview {
-  const blocked =
-    p.blocked === VersionControlReason.UNSPECIFIED ? '' : p.blockedMessage || 'GitHub refuses it now.';
+  const repository = repoName(p.binding);
   return {
     account: p.account,
-    head: side(p.head),
-    base: side(p.base),
+    head: `${repository}:${p.binding?.workBranch ?? ''}`,
+    base: `${repository}:${p.binding?.baseBranch ?? ''}`,
     commits: p.commits,
     files: p.files,
-    ...(blocked && { blocked }),
+    ...(p.blocked && { blocked: p.blocked }),
     ...(p.open && { open: { number: p.open.number, url: p.open.url, title: p.open.title } }),
     title: p.suggestedTitle,
     body: p.suggestedBody,
-    confirm: { binding: p.bindingState, headSha: p.head?.sha ?? '', baseSha: p.base?.sha ?? '' },
+    confirm: { binding: p.binding?.state ?? '', headSha: p.headSha },
   };
 }
 
@@ -243,8 +232,7 @@ export type VcsClient = Pick<
   | 'switchBranch'
   | 'createBranch'
   | 'fetchRemote'
-  | 'pull'
-  | 'previewPush'
+  | 'updateBranch'
   | 'push'
   | 'prepareCommit'
   | 'commit'
@@ -277,7 +265,7 @@ export function repositoryBrowse(client: VcsClient = vcsClient): RepositoryBrows
     inspectLocal: (path) =>
       call(async () => {
         const r = await client.inspectRepository({ path });
-        return { path: r.path, head: r.head, branches: r.branches.map((b) => b.name) };
+        return { path: r.path, head: r.head, branches: r.branches };
       }),
     localScenarios: (path, branch) =>
       call(async () => ({
@@ -288,14 +276,7 @@ export function repositoryBrowse(client: VcsClient = vcsClient): RepositoryBrows
       call(() =>
         withSession(async (headers) => {
           const r = await client.inspectRemoteRepository({ owner, name }, { headers });
-          const repo = r.repository;
-          return {
-            owner: repo?.identity?.owner ?? owner,
-            name: repo?.identity?.name ?? name,
-            defaultBranch: repo?.defaultBranch ?? '',
-            branches: r.branches.map((b) => b.name),
-            canPush: repo?.canPush === true,
-          };
+          return { owner: r.owner, name: r.name, defaultBranch: r.defaultBranch, branches: r.branches };
         }),
       ),
     gitHubScenarios: (owner, name, branch) =>
@@ -368,32 +349,15 @@ export function scenarioVcsApi(
           await client.fetchRemote(head, { headers });
         }),
       ),
-    pull: (view) =>
+    update: (view, sourceBranch) =>
       write(view, (expectedRevision) =>
-        client.pull({
-          ...head,
-          expectedRevision,
-          expectedBinding: view.binding,
-          expectedHead: view.head,
-          expectedTarget: view.publicationHead,
-        }),
+        client.updateBranch({ ...head, expectedRevision, expectedBinding: view.binding, sourceBranch }),
       ),
     push: (view) =>
       call(() =>
         withSession(async (headers) => {
-          // The push sends exactly what a fresh preview shows, or nothing.
-          const preview = await client.previewPush(head, { headers });
-          if (preview.blocked !== VersionControlReason.UNSPECIFIED)
-            throw new Error(preview.blockedMessage || 'GitHub refuses this push now.');
-          await client.push(
-            {
-              ...head,
-              expectedBinding: view.binding,
-              expectedLocalHead: preview.localHead,
-              expectedRemoteHead: preview.remoteHead,
-            },
-            { headers },
-          );
+          // The commit the user reviewed: one made since is refused, not sent.
+          await client.push({ ...head, expectedBinding: view.binding, expectedHead: view.head }, { headers });
         }),
       ),
     prepare: async (view, includeSecrets) => {
@@ -409,7 +373,7 @@ export function scenarioVcsApi(
         return { revision };
       });
       if (!prepared) throw new Error('The backend prepared no commit.');
-      const saved = (await call(() => settings.getConfig({}))).config?.values ?? {};
+      const saved = (await call(() => settings.getConfig({}))).config?.saved?.values ?? {};
       return {
         id: prepared.preparationId,
         branch: prepared.branch,
@@ -476,7 +440,6 @@ export function scenarioVcsApi(
               ...head,
               expectedBinding: confirm.binding,
               headSha: confirm.headSha,
-              baseSha: confirm.baseSha,
               title: text.title,
               body: text.body,
             },
@@ -486,7 +449,7 @@ export function scenarioVcsApi(
           return {
             number: r.pullRequest.number,
             url: r.pullRequest.url,
-            reused: r.outcome === GitHubPullRequestOutcome.REUSED,
+            reused: r.reused,
           };
         }),
       ),

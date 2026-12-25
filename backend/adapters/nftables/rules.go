@@ -212,13 +212,6 @@ func taggedWith(udata []byte, scenarioID string) bool {
 	return ok && comment == tagPrefix+scenarioID
 }
 
-// heraclesTagged reports whether a rule's userdata carries a Heracles
-// comment, of any scenario.
-func heraclesTagged(udata []byte) bool {
-	comment, ok := ruleComment(udata)
-	return ok && strings.HasPrefix(comment, tagPrefix)
-}
-
 // ruleComment returns the comment a rule's userdata carries; ok is false
 // without one. It walks the TLVs itself, since userdata.Get panics on
 // malformed userdata another tool may have written.

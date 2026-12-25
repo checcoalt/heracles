@@ -80,9 +80,6 @@ type state struct {
 	// pending records a journaled transaction left half-way whose replay has
 	// not succeeded yet: every access replays it first.
 	pending bool
-	// instance is the scenario's instance identity once read; empty until
-	// then and after the scenario is removed or re-created.
-	instance string
 	// holder names the operation holding lock and since when; guarded by
 	// the Coordinator's mu, so a waiter can read them.
 	holder string
@@ -270,7 +267,7 @@ func (c *Coordinator) Remove(ctx context.Context, id, expected string, fn func()
 	if err := c.run(ctx, id, st, fn); err != nil {
 		return err
 	}
-	st.forget()
+	st.observed = false
 	c.removeWatchers(id)
 	return nil
 }
@@ -286,7 +283,7 @@ func (c *Coordinator) Create(ctx context.Context, id string, fn func() error) er
 	if err := fn(); err != nil {
 		return err
 	}
-	st.forget()
+	st.observed = false
 	return nil
 }
 
@@ -444,12 +441,11 @@ func (c *Coordinator) observe(ctx context.Context, id string, st *state) (storag
 	if err != nil {
 		return storage.SourceState{}, err
 	}
-	if st.instance == "" {
-		if st.instance, err = c.repo.EnsureInstance(ctx, id); err != nil {
-			return storage.SourceState{}, err
-		}
+	instance, err := c.repo.EnsureInstance(ctx, id)
+	if err != nil {
+		return storage.SourceState{}, err
 	}
-	observed := storage.SourceState{Instance: st.instance, Entries: entries, Damage: damage}
+	observed := storage.SourceState{Instance: instance, Entries: entries, Damage: damage}
 	c.publish(id, observed)
 	return observed, nil
 }
@@ -503,12 +499,4 @@ func (c *Coordinator) unchanged(ctx context.Context, id string, st *state, befor
 		return fmt.Errorf("scenario %q: %w: %s", id, ErrSourceUnstable, strings.Join(changes, ", "))
 	}
 	return nil
-}
-
-// forget drops what st caches about the scenario's identity, and marks it
-// unobserved, after the scenario was removed or re-created. The caller holds
-// the lock.
-func (st *state) forget() {
-	st.observed = false
-	st.instance = ""
 }

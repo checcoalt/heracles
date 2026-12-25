@@ -16,7 +16,7 @@ import {
   type ProseDocument,
 } from '../../components';
 import { CheckIcon, TutorialsIcon } from '../../icons';
-import { flattenCatalog, readingMinutes, readingState, templateId } from './catalog';
+import { flattenCatalog, readingState, templateId } from './catalog';
 import { ChapterDiagram } from './ChapterDiagram';
 import { useTutorialProgress, type ProgressStorage } from './progress';
 import { TryItCard } from './TryItCard';
@@ -45,8 +45,8 @@ export interface TutorialChapterPageProps {
   slug?: string;
   /** Loads the catalog (TutorialService.ListTutorials). */
   loadCatalog: () => Promise<TutorialSectionMeta[]>;
-  /** One chapter's Markdown and the diagrams it cites (GetChapterImages). */
-  loadChapter: (sectionId: string, slug: string) => Promise<ChapterContent>;
+  /** One chapter's Markdown and the diagrams it cites (TutorialService.GetChapter). */
+  loadChapter: (slug: string) => Promise<ChapterContent>;
   /** What a Try it card shows of a template (TutorialService.GetTemplate). */
   loadTemplate: (id: string) => Promise<TutorialTemplate>;
   /** Creates a scenario from a template (CreateScenario with a template); rejects with the reason. */
@@ -94,7 +94,7 @@ function Chapter({
   const load = useCallback(async (): Promise<Loaded | undefined> => {
     const chapter = flattenCatalog(await loadCatalog()).find((c) => c.slug === slug);
     if (!chapter) return undefined;
-    const content = await loadChapter(chapter.sectionId, slug);
+    const content = await loadChapter(slug);
     return { chapter, content, doc: parseMarkdown(inlineDiagrams(content.markdown)) };
   }, [slug, loadCatalog, loadChapter]);
   const state = useResource(load);
@@ -166,7 +166,7 @@ function Chapter({
       <Breadcrumb trail={crumbs} current={chapter.title} />
       <PageHeader
         title={chapter.title}
-        summary={`${chapter.sectionTitle}, chapter ${String(chapter.number)} of ${String(chapter.ofTotal)}. ${String(readingMinutes(content.markdown))} min read.`}
+        summary={`${chapter.sectionTitle}, chapter ${String(chapter.number)} of ${String(chapter.ofTotal)}. ${String(chapter.minutes)} min read.`}
         actions={done ? <Tag label="Done" tone="success" icon={CheckIcon} /> : undefined}
       />
       <p className="sc-tut-subtitle">{chapter.subtitle}</p>

@@ -62,7 +62,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Coordinator` | One per process. Holds a lock per scenario and the random epoch mixed into every revision. |
-| `state` | One scenario's record: its lock, the operation holding it, whether its local area was recovered in this process, whether a transaction replay is pending, and a cache of the instance identity. A record is dropped once no operation holds or waits for it, unless the scenario was observed (and not removed since) or has a pending replay, so only scenarios that exist keep one. |
+| `state` | One scenario's record: its lock, the operation holding it, whether its local area was recovered in this process, and whether a transaction replay is pending. A record is dropped once no operation holds or waits for it, unless the scenario was observed (and not removed since) or has a pending replay, so only scenarios that exist keep one. |
 | `Scope` | What a mutation may change: `Paths(...)` (the paths with their ancestors and descendants), `Descriptor()` (`scenario.yaml` and `nodes/`), `All()` (anything). |
 | `Watcher` | One client following one scenario's revisions. It holds the revision observed last, so a slow reader never blocks a writer and never falls behind: it skips to the latest. |
 | `storage.SourceState` | Defined by storage: the instance identity and the `lstat` fingerprint of every `src/` entry. `Revision(epoch)` digests it into the opaque revision string; `Changes` names what differs between two observations. |

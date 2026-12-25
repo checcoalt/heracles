@@ -1,5 +1,5 @@
 # Real OpenPLC Runtime v4 (Autonomy-Logic/openplc-runtime) with the Heracles
-# bridge, from the framework-built image (deployment.openplc_image in
+# bridge, from the framework-built image (deployment.images.openplc in
 # config.toml, runners/openplc-runner/) -- no `image` here, it is forbidden for
 # runtime: openplc, same as vm.
 #

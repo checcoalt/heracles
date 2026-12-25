@@ -11,9 +11,9 @@ import (
 // chain is the provider chain every test token is issued with.
 var chain = []schema.ModelProvider{{Name: "p", BaseURL: "http://localhost:11434/v1", Model: "m"}}
 
-// TestRegistryIssueResolve checks a minted token resolves to its caller,
+// TestRegistryIssue checks a minted token resolves to its caller,
 // two mints never collide, and an unknown token resolves to nothing.
-func TestRegistryIssueResolve(t *testing.T) {
+func TestRegistryIssuerouteOf(t *testing.T) {
 	reg := NewRegistry()
 	attacker := Caller{Scenario: "plant", Node: "attacker"}
 	defender := Caller{Scenario: "plant", Node: "defender"}
@@ -32,17 +32,17 @@ func TestRegistryIssueResolve(t *testing.T) {
 	if len(t1) != 2*tokenBytes {
 		t.Fatalf("token length = %d, want %d hex chars", len(t1), 2*tokenBytes)
 	}
-	if got, ok := reg.Resolve(t1); !ok || got != attacker {
-		t.Fatalf("Resolve(t1) = %+v, %v; want %+v", got, ok, attacker)
+	if got, ok := reg.routeOf(t1); !ok || got.caller != attacker {
+		t.Fatalf("routeOf(t1) = %+v, %v; want %+v", got, ok, attacker)
 	}
-	if got, ok := reg.Resolve(t2); !ok || got != defender {
-		t.Fatalf("Resolve(t2) = %+v, %v; want %+v", got, ok, defender)
+	if got, ok := reg.routeOf(t2); !ok || got.caller != defender {
+		t.Fatalf("routeOf(t2) = %+v, %v; want %+v", got, ok, defender)
 	}
-	if _, ok := reg.Resolve("not-a-token"); ok {
-		t.Fatal("Resolve accepted an unknown token")
+	if _, ok := reg.routeOf("not-a-token"); ok {
+		t.Fatal("routeOf accepted an unknown token")
 	}
-	if _, ok := reg.Resolve(""); ok {
-		t.Fatal("Resolve accepted an empty token")
+	if _, ok := reg.routeOf(""); ok {
+		t.Fatal("routeOf accepted an empty token")
 	}
 }
 
@@ -58,10 +58,10 @@ func TestRegistryReissueReplacesToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
-	if _, ok := reg.Resolve(old); ok {
+	if _, ok := reg.routeOf(old); ok {
 		t.Fatal("the replaced token still resolves")
 	}
-	if _, ok := reg.Resolve(fresh); !ok {
+	if _, ok := reg.routeOf(fresh); !ok {
 		t.Fatal("the fresh token does not resolve")
 	}
 }
@@ -75,10 +75,10 @@ func TestRegistryRevoke(t *testing.T) {
 
 	reg.Revoke("missing")
 	reg.Revoke("plant")
-	if _, ok := reg.Resolve(gone); ok {
+	if _, ok := reg.routeOf(gone); ok {
 		t.Fatal("a revoked scenario's token still resolves")
 	}
-	if _, ok := reg.Resolve(kept); !ok {
+	if _, ok := reg.routeOf(kept); !ok {
 		t.Fatal("another scenario's token was revoked")
 	}
 
@@ -87,7 +87,7 @@ func TestRegistryRevoke(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Issue after revoke: %v", err)
 	}
-	if _, ok := reg.Resolve(again); !ok {
+	if _, ok := reg.routeOf(again); !ok {
 		t.Fatal("a token issued after revoke does not resolve")
 	}
 }

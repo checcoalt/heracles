@@ -8,126 +8,46 @@ import (
 	"heracles/backend/logging"
 )
 
-// refreshOp is the one refresh in flight for a session. Its result fields
-// are written before done is closed and read only after.
+// refreshOp is the one refresh in flight for an authorization. What it brought
+// is in the session once done is closed.
 type refreshOp struct {
-	done   chan struct{}
-	cancel context.CancelFunc
-	// gen and credVer are the session generation and credential version
-	// the refresh started from.
-	gen     uint64
-	credVer uint64
+	done chan struct{}
+	// err is why the credentials were not replaced though the authorization
+	// holds; written before done is closed and read only after.
+	err error
 	// joined counts the callers waiting on this refresh, the one that
 	// started it included. Guarded by the session's mu.
 	joined int
-
-	token  string
-	outVer uint64
-	err    error
 }
 
 // Logout disconnects the account locally: credentials dropped, any attempt
-// cancelled, any refresh abandoned. The session stays, unauthenticated; the
-// authorization is not revoked on GitHub. It needs the CSRF token and
-// succeeds when nothing is connected.
+// cancelled and forgotten, any refresh abandoned. The session stays,
+// unauthenticated; the authorization is not revoked on GitHub. It needs the CSRF
+// token and succeeds when nothing is connected.
 func (s *Service) Logout(cookies []string, csrf string) (Snapshot, error) {
 	sess, err := s.authenticate(cookies, csrf, true)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	defer sess.mu.Unlock()
+	if ph, ok := sess.phase.(*authorizedPhase); ok {
+		logging.FromContext(sess.ctx, nil).Debug("github account disconnected", "login", ph.account.Login)
+	}
+	s.disconnectLocked(sess)
+	return s.snapshotLocked(sess), nil
+}
+
+// disconnectLocked drops whatever sess holds of GitHub, its last attempt
+// included. The caller holds sess.mu.
+func (s *Service) disconnectLocked(sess *session) {
 	switch ph := sess.phase.(type) {
 	case *authorizingPhase:
-		sess.attempt.finish(AttemptCancelled, ErrCancelled)
+		sess.attempt.finish(AttemptCancelled, nil)
 	case *authorizedPhase:
-		ph.end()
-		logging.FromContext(sess.ctx, nil).Debug("github account disconnected locally", "login", ph.account.Login)
-	case *unauthenticatedPhase:
-		return s.snapshotLocked(sess), nil
+		ph.cancel()
 	}
-	sess.phase = &unauthenticatedPhase{}
-	sess.gen++
+	sess.phase, sess.attempt = &unauthenticatedPhase{}, nil
 	s.bumpLocked(sess)
-	return s.snapshotLocked(sess), nil
-}
-
-// VerifyAccount re-reads from GitHub the user the session's credentials
-// belong to, refreshing them first when they are about to expire. A 401 is
-// retried once after a forced refresh; a second one requires a new
-// authorization, and so does a different user id. Other failures leave the
-// session as it is. It needs the CSRF token.
-func (s *Service) VerifyAccount(ctx context.Context, cookies []string, csrf string) (Snapshot, error) {
-	sess, err := s.authenticate(cookies, csrf, true)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	sess.mu.Unlock()
-	// The calls to GitHub end with the request or with the session.
-	callerCtx := ctx
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	defer context.AfterFunc(sess.ctx, cancel)()
-	token, gen, credVer, err := s.accessToken(ctx, sess, false, 0)
-	if err != nil {
-		return s.verifyFailure(callerCtx, sess, err)
-	}
-	user, err := s.provider.AuthenticatedUser(ctx, token)
-	// A 401: one forced refresh and one more try.
-	if errors.Is(err, domain.ErrUnauthorized) {
-		if token, gen, credVer, err = s.accessToken(ctx, sess, true, credVer); err != nil {
-			return s.verifyFailure(callerCtx, sess, err)
-		}
-		user, err = s.provider.AuthenticatedUser(ctx, token)
-		if errors.Is(err, domain.ErrUnauthorized) {
-			s.requireReauth(sess, gen, credVer, ErrReauthorizationRequired)
-			return s.snapshot(sess), ErrReauthorizationRequired
-		}
-	}
-	if err != nil {
-		return s.verifyFailure(callerCtx, sess, serviceError(err))
-	}
-	return s.publishVerified(sess, gen, user)
-}
-
-// verifyFailure is what a failed VerifyAccount step reports: the caller's
-// own cancellation as it is, the end of the session as its phase's error,
-// and anything else as err.
-func (s *Service) verifyFailure(callerCtx context.Context, sess *session, err error) (Snapshot, error) {
-	if ctxErr := callerCtx.Err(); ctxErr != nil {
-		return s.snapshot(sess), ctxErr
-	}
-	sess.mu.Lock()
-	defer sess.mu.Unlock()
-	if sess.ctx.Err() != nil {
-		return s.snapshotLocked(sess), phaseError(sess)
-	}
-	return s.snapshotLocked(sess), err
-}
-
-// snapshot reads sess's public state.
-func (s *Service) snapshot(sess *session) Snapshot {
-	sess.mu.Lock()
-	defer sess.mu.Unlock()
-	return s.snapshotLocked(sess)
-}
-
-// publishVerified records the verified user if the authorization it was
-// read with is still the session's; a different user id drops the
-// credentials.
-func (s *Service) publishVerified(sess *session, gen uint64, user domain.User) (Snapshot, error) {
-	sess.mu.Lock()
-	defer sess.mu.Unlock()
-	ph, ok := sess.phase.(*authorizedPhase)
-	if !ok || sess.gen != gen {
-		return s.snapshotLocked(sess), phaseError(sess)
-	}
-	if user.ID != ph.account.ID {
-		s.requireReauthLocked(sess, ph, ErrIdentityMismatch)
-		return s.snapshotLocked(sess), ErrIdentityMismatch
-	}
-	ph.account = accountOf(user, s.clock.Now())
-	s.bumpLocked(sess)
-	return s.snapshotLocked(sess), nil
 }
 
 // phaseError is the error an operation that needed an authorization gets
@@ -146,132 +66,108 @@ func phaseError(sess *session) error {
 	}
 }
 
-// requireReauth drops sess's credentials if they are still those of gen
-// and credVer.
-func (s *Service) requireReauth(sess *session, gen, credVer uint64, reason error) {
+// requireReauth drops the credentials of authorization ph if sess still holds
+// them at version credVer.
+func (s *Service) requireReauth(sess *session, ph *authorizedPhase, credVer uint64) {
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
-	if ph, ok := sess.phase.(*authorizedPhase); ok && sess.gen == gen && ph.credVer == credVer {
-		s.requireReauthLocked(sess, ph, reason)
+	if sess.holds(ph) && ph.credVer == credVer {
+		s.requireReauthLocked(sess, ph)
 	}
 }
 
 // requireReauthLocked replaces an authorized phase with a required
 // re-authorization, abandoning any refresh. The caller holds sess.mu.
-func (s *Service) requireReauthLocked(sess *session, ph *authorizedPhase, reason error) {
-	ph.end()
-	sess.phase = &reauthPhase{account: ph.account, reason: reason}
-	sess.gen++
+func (s *Service) requireReauthLocked(sess *session, ph *authorizedPhase) {
+	ph.cancel()
+	sess.phase = &reauthPhase{account: ph.account}
 	s.bumpLocked(sess)
-	logging.FromContext(sess.ctx, nil).Warn("github credentials dropped; a new authorization is required", "login", ph.account.Login, "reason", reason)
+	logging.FromContext(sess.ctx, nil).Warn("github credentials dropped; a new authorization is required", "login", ph.account.Login)
 }
 
-// accessToken returns a usable access token with the generation and
-// credential version it belongs to, refreshing first when the token expires
-// within the margin, or when force is set and the credentials are still
-// those of staleVer. At most one refresh runs per session; during a rate
-// limit none is sent.
-func (s *Service) accessToken(ctx context.Context, sess *session, force bool, staleVer uint64) (string, uint64, uint64, error) {
+// accessToken returns a usable access token of authorization ph and its
+// credential version. It refreshes first when the token expires within the
+// margin, or when GitHub refused the version refused (0 for none) and it is
+// still the current one.
+func (s *Service) accessToken(ctx context.Context, sess *session, ph *authorizedPhase, refused uint64) (string, uint64, error) {
 	sess.mu.Lock()
-	ph, ok := sess.phase.(*authorizedPhase)
-	if !ok {
-		err := phaseError(sess)
-		sess.mu.Unlock()
-		return "", 0, 0, err
+	defer sess.mu.Unlock()
+	if !sess.holds(ph) {
+		return "", 0, phaseError(sess)
 	}
-	now := s.clock.Now()
-	usable := !force && !ph.creds.AccessExpired(now)
-	refreshable := ph.creds.CanRefresh(now)
-	deferred := now.Before(ph.refreshNotBefore)
-	switch {
-	case force && ph.credVer != staleVer, !force && !ph.creds.NeedsRefresh(now, s.settings.RefreshMargin):
-		// No refresh needed, or another call already replaced the
-		// rejected credentials.
-	case !refreshable && !usable:
-		s.requireReauthLocked(sess, ph, ErrReauthorizationRequired)
-		sess.mu.Unlock()
-		return "", 0, 0, ErrReauthorizationRequired
-	case refreshable && !deferred:
-		return s.awaitRefresh(ctx, sess, ph)
-	case deferred && !usable:
-		wait := ph.refreshNotBefore.Sub(now)
-		sess.mu.Unlock()
-		return "", 0, 0, &RateLimitedError{RetryAfter: wait}
+	if ph.credVer == refused || ph.creds.NeedsRefresh(s.clock.Now(), s.settings.RefreshMargin) {
+		err := s.refreshLocked(ctx, sess, ph)
+		switch {
+		case !sess.holds(ph):
+			return "", 0, phaseError(sess)
+		case ctx.Err() != nil:
+			return "", 0, ctx.Err()
+		case err != nil && (ph.credVer == refused || ph.creds.AccessExpired(s.clock.Now())):
+			if errors.Is(err, ErrReauthorizationRequired) {
+				s.requireReauthLocked(sess, ph)
+			}
+			return "", 0, err
+		}
+		// An early refresh that failed leaves the token good while it lasts.
 	}
-	// Current, or expiring soon but not refreshable yet: use it while it
-	// lasts.
-	token, gen, ver := ph.creds.AccessToken, sess.gen, ph.credVer
-	sess.mu.Unlock()
-	return token, gen, ver, nil
+	return ph.creds.AccessToken, ph.credVer, nil
 }
 
-// awaitRefresh joins the refresh in flight, starting it if there is none,
-// and waits for its outcome as long as ctx allows. The caller holds sess.mu,
-// which awaitRefresh releases.
-func (s *Service) awaitRefresh(ctx context.Context, sess *session, ph *authorizedPhase) (string, uint64, uint64, error) {
-	op := ph.refresh
-	if op == nil {
-		refreshCtx, cancel := context.WithCancel(sess.ctx)
-		op = &refreshOp{done: make(chan struct{}), cancel: cancel, gen: sess.gen, credVer: ph.credVer}
-		ph.refresh = op
+// refreshLocked refreshes the credentials of ph, whose session is sess: it joins
+// the refresh in flight, or starts one, and waits for its outcome as long as ctx
+// and the authorization allow. None is sent during a rate limit
+// (*RateLimitedError) or without a refresh token (ErrReauthorizationRequired).
+// The caller holds sess.mu, which is released during the wait.
+func (s *Service) refreshLocked(ctx context.Context, sess *session, ph *authorizedPhase) error {
+	now := s.clock.Now()
+	switch {
+	case ph.refresh != nil:
+	case !ph.creds.CanRefresh(now):
+		return ErrReauthorizationRequired
+	case now.Before(ph.refreshNotBefore):
+		return &RateLimitedError{RetryAfter: ph.refreshNotBefore.Sub(now)}
+	default:
+		ph.refresh = &refreshOp{done: make(chan struct{})}
 		s.wg.Add(1)
-		go s.runRefresh(refreshCtx, sess, op, ph.creds.RefreshToken)
+		go s.runRefresh(sess, ph, ph.refresh, ph.creds.RefreshToken)
 	}
+	op := ph.refresh
 	op.joined++
 	sess.mu.Unlock()
+	defer sess.mu.Lock()
 	select {
 	case <-op.done:
-		return op.token, op.gen, op.outVer, op.err
+		return op.err
+	case <-ph.ctx.Done():
+		return nil
 	case <-ctx.Done():
-		return "", 0, 0, ctx.Err()
+		return ctx.Err()
 	}
 }
 
-// runRefresh is a refresh's worker. Success replaces both tokens; a
-// rejection or a malformed answer requires a new authorization; a request
-// GitHub provably did not process keeps the old pair; any other transient
-// failure keeps it too, up to the configured number of such failures. A
-// result for an authorization that changed meanwhile is discarded.
-func (s *Service) runRefresh(ctx context.Context, sess *session, op *refreshOp, refreshToken string) {
+// runRefresh is a refresh's worker. Success replaces both tokens; a rejection or
+// a malformed answer requires a new authorization; a transient failure keeps the
+// pair, which GitHub rejects at the next refresh if it had consumed it. A result
+// for an authorization that ended meanwhile is discarded.
+func (s *Service) runRefresh(sess *session, ph *authorizedPhase, op *refreshOp, refreshToken string) {
 	defer s.wg.Done()
-	defer op.cancel()
-	tok, err := s.provider.RefreshAccessToken(ctx, refreshToken)
+	tok, err := s.provider.RefreshAccessToken(ph.ctx, refreshToken)
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	defer close(op.done)
-	ph, ok := sess.phase.(*authorizedPhase)
-	if !ok || ph.refresh != op || sess.gen != op.gen {
-		op.err = phaseError(sess)
+	if !sess.holds(ph) {
 		return
 	}
 	ph.refresh = nil
-	log := logging.FromContext(ctx, nil)
 	switch {
 	case err == nil:
 		ph.creds = domain.NewCredentials(s.clock.Now(), tok)
 		ph.credVer++
-		ph.uncertain = 0
-		op.token, op.gen, op.outVer = ph.creds.AccessToken, sess.gen, ph.credVer
-	case ctx.Err() != nil:
-		// A cancellation is never a verdict on the credentials.
-		op.err = ErrProviderUnavailable
-	case domain.NotProcessed(err):
-		// Rate limited or never sent: the old pair is intact.
+	case domain.Transient(err):
 		ph.refreshNotBefore = s.clock.Now().Add(domain.RetryWait(err, 0))
 		op.err = serviceError(err)
-		log.Debug("github token refresh not processed; credentials kept", "login", ph.account.Login, "not_before", ph.refreshNotBefore, "error", op.err)
-	case domain.Transient(err):
-		// Outcome unknown: keep the old pair for a bounded number of tries.
-		ph.uncertain++
-		if ph.uncertain > s.settings.RefreshRetryLimit {
-			s.requireReauthLocked(sess, ph, ErrReauthorizationRequired)
-			op.err = ErrReauthorizationRequired
-			return
-		}
-		op.err = serviceError(err)
-		log.Debug("github token refresh failed; credentials kept", "login", ph.account.Login, "uncertain", ph.uncertain, "error", op.err)
+		logging.FromContext(ph.ctx, nil).Debug("github token refresh failed; credentials kept", "login", ph.account.Login, "not_before", ph.refreshNotBefore, "error", op.err)
 	default:
-		s.requireReauthLocked(sess, ph, ErrReauthorizationRequired)
-		op.err = ErrReauthorizationRequired
+		s.requireReauthLocked(sess, ph)
 	}
 }

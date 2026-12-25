@@ -94,7 +94,7 @@ func (t *browserTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	return resp, nil
 }
 
-// authServer is the GitHub service behind the real handler, the exposure
+// authServer is the GitHub service behind the real handler, the origin
 // policy, and a real HTTP server, with a scripted provider and clock.
 type authServer struct {
 	t        *testing.T
@@ -123,7 +123,7 @@ func newAuthServerWith(t *testing.T, state githubauth.IntegrationState, svc vcs.
 	logger := slog.New(slog.NewTextHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	s.svc = githubauth.New(githubauth.Settings{
 		State: state, Problems: problems, RetryLimit: 2, RetryBackoff: 2 * time.Second, RefreshMargin: 5 * time.Minute,
-		RefreshRetryLimit: 1, SessionIdleTimeout: 2 * time.Hour, SessionMaxLifetime: 12 * time.Hour, MaxSessions: 8,
+		SessionIdleTimeout: 2 * time.Hour, SessionMaxLifetime: 12 * time.Hour, MaxSessions: 8,
 		SessionPollInterval: 5 * time.Second, AttemptPollInterval: 2 * time.Second, RotationGrace: 20 * time.Second,
 		InstallationURL: "https://github.com/apps/heracles-example/installations/new",
 	}, s.provider, s.clock, logger)
@@ -201,6 +201,20 @@ func (s *authServer) open(b *apiBrowser) *heraclesv1.GetSessionResponse {
 	return res.Msg
 }
 
+// code reads b's session until GitHub answered its request for a code.
+func (s *authServer) code(b *apiBrowser) *heraclesv1.GitHubAuthorizationAttempt {
+	s.t.Helper()
+	for range 10_000 {
+		att := s.open(b).GetSession().GetAttempt()
+		if att.GetStatus() != heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_REQUESTING_CODE {
+			return att
+		}
+		time.Sleep(time.Millisecond)
+	}
+	s.t.Fatal("GitHub never answered the request for a code")
+	return nil
+}
+
 // withCSRF builds a request carrying b's CSRF token.
 func withCSRF[T any](b *apiBrowser, msg *T) *connect.Request[T] {
 	req := connect.NewRequest(msg)
@@ -209,7 +223,7 @@ func withCSRF[T any](b *apiBrowser, msg *T) *connect.Request[T] {
 }
 
 // reasonOf extracts the GitHubError detail of err.
-func reasonOf(t *testing.T, err error) (connect.Code, heraclesv1.GitHubErrorReason, int64) {
+func reasonOf(t *testing.T, err error) (connect.Code, heraclesv1.GitHubErrorReason) {
 	t.Helper()
 	var cerr *connect.Error
 	if !errors.As(err, &cerr) {
@@ -221,10 +235,10 @@ func reasonOf(t *testing.T, err error) (connect.Code, heraclesv1.GitHubErrorReas
 			continue
 		}
 		if ge, ok := v.(*heraclesv1.GitHubError); ok {
-			return cerr.Code(), ge.GetReason(), ge.GetRetryAfterSeconds()
+			return cerr.Code(), ge.GetReason()
 		}
 	}
-	return cerr.Code(), heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_UNSPECIFIED, 0
+	return cerr.Code(), heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_UNSPECIFIED
 }
 
 // rawResponse is what a raw request exposes to a test: status, headers, and
@@ -314,18 +328,14 @@ func TestGitHubRefusalsCarryCodesAndReasons(t *testing.T) {
 	s := newAuthServer(t, githubauth.IntegrationReady)
 	b := s.browser(s.url)
 	_, err := b.github.StartAuthorization(context.Background(), connect.NewRequest(&heraclesv1.StartAuthorizationRequest{}))
-	if code, reason, _ := reasonOf(t, err); code != connect.CodeUnauthenticated || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_SESSION_REQUIRED {
+	if code, reason := reasonOf(t, err); code != connect.CodeUnauthenticated || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_SESSION_REQUIRED {
 		t.Fatalf("no session = %v %v", code, reason)
 	}
 	s.open(b)
-	_, err = b.github.CancelAuthorization(context.Background(), withCSRF(b, &heraclesv1.CancelAuthorizationRequest{AttemptId: "nope"}))
-	if code, reason, _ := reasonOf(t, err); code != connect.CodeNotFound || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND {
-		t.Fatalf("unknown attempt = %v %v", code, reason)
-	}
 	for name, token := range map[string]string{"missing": "", "wrong": "x"} {
 		b.csrf = token
 		_, err := b.github.Logout(context.Background(), withCSRF(b, &heraclesv1.LogoutRequest{}))
-		if code, reason, _ := reasonOf(t, err); code != connect.CodePermissionDenied || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_CSRF_INVALID {
+		if code, reason := reasonOf(t, err); code != connect.CodePermissionDenied || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_CSRF_INVALID {
 			t.Fatalf("%s CSRF = %v %v", name, code, reason)
 		}
 	}
@@ -352,14 +362,18 @@ func TestGitHubDeviceFlowOverTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartAuthorization: %v", err)
 	}
-	att := start.Msg.GetSession().GetAttempt()
+	if got := start.Msg.GetSession().GetAttempt(); got.GetAttemptId() == "" {
+		t.Fatalf("started attempt = %+v", got)
+	}
+	newCSRF := start.Msg.GetCsrfToken()
+	b.csrf = newCSRF
+	att := s.code(b)
 	if att.GetStatus() != heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_AWAITING_USER || att.GetUserCode() != githubauthtest.UserCode || att.GetVerificationUri() != "https://github.com/login/device" || att.GetExpiresAt() == nil {
 		t.Fatalf("attempt = %+v", att)
 	}
-	if s.cookie(b) == oldCookie || start.Msg.GetCsrfToken() == oldCSRF || start.Msg.GetSession().GetStateVersion() <= opened.GetSession().GetStateVersion() {
+	if s.cookie(b) == oldCookie || newCSRF == oldCSRF || start.Msg.GetSession().GetStateVersion() <= opened.GetSession().GetStateVersion() {
 		t.Fatal("the session was not rotated")
 	}
-	b.csrf = start.Msg.GetCsrfToken()
 	// Every later read carries the same attempt, code included: a reloaded
 	// page shows it again.
 	if again := s.open(b).GetSession().GetAttempt(); !proto.Equal(again, att) {
@@ -389,22 +403,15 @@ func TestGitHubDeviceFlowOverTheWire(t *testing.T) {
 		}
 	}
 	acct := session.GetAccount()
-	if acct.GetId() != githubauthtest.UserID || acct.GetLogin() != githubauthtest.UserLogin || acct.GetProfileUrl() != "https://github.com/octocat" || acct.GetVerifiedAt() == nil || session.GetAuthorizedAt() == nil {
+	if acct.GetLogin() != githubauthtest.UserLogin || acct.GetProfileUrl() != "https://github.com/octocat" || session.GetAuthorizedAt() == nil {
 		t.Fatalf("account = %+v", acct)
 	}
 	if ended := session.GetAttempt(); ended.GetAttemptId() != att.GetAttemptId() || ended.GetStatus() != heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_AUTHORIZED {
 		t.Fatalf("attempt after the authorization = %+v", ended)
 	}
-	if _, err := b.github.VerifyAccount(context.Background(), withCSRF(b, &heraclesv1.VerifyAccountRequest{})); err != nil {
-		t.Fatalf("VerifyAccount: %v", err)
-	}
 	out, err := b.github.Logout(context.Background(), withCSRF(b, &heraclesv1.LogoutRequest{}))
 	if err != nil || out.Msg.GetSession().GetStatus() != heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_UNAUTHENTICATED || out.Msg.GetSession().GetAccount() != nil {
 		t.Fatalf("Logout = %+v, %v", out, err)
-	}
-	_, err = b.github.VerifyAccount(context.Background(), withCSRF(b, &heraclesv1.VerifyAccountRequest{}))
-	if code, reason, _ := reasonOf(t, err); code != connect.CodeFailedPrecondition || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_NOT_AUTHORIZED {
-		t.Fatalf("verify after logout = %v %v", code, reason)
 	}
 	// Nothing that crossed the wire, and nothing logged, carries a
 	// credential; no request put one in a URL.
@@ -429,19 +436,22 @@ func TestGitHubCancelOverTheWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.csrf = start.Msg.GetCsrfToken()
-	res, err := b.github.CancelAuthorization(context.Background(), withCSRF(b, &heraclesv1.CancelAuthorizationRequest{AttemptId: start.Msg.GetSession().GetAttempt().GetAttemptId()}))
+	res, err := b.github.CancelAuthorization(context.Background(), withCSRF(b, &heraclesv1.CancelAuthorizationRequest{}))
 	if err != nil {
 		t.Fatalf("CancelAuthorization: %v", err)
 	}
-	if att := res.Msg.GetSession().GetAttempt(); att.GetStatus() != heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_CANCELLED || att.GetFailure() != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_CANCELLED {
+	if att := res.Msg.GetSession().GetAttempt(); att.GetStatus() != heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_CANCELLED || att.GetFailure() != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_UNSPECIFIED {
 		t.Fatalf("cancelled attempt = %+v", att)
+	}
+	if n := strings.Count(s.logs.String(), "github authorization cancelled"); n != 1 {
+		t.Fatalf("the cancellation is logged %d times:\n%s", n, s.logs.String())
 	}
 }
 
 func TestGitHubRateLimitDetail(t *testing.T) {
 	s := newAuthServer(t, githubauth.IntegrationReady)
-	s.provider.OnPoll(func(context.Context, string) (githubauthtest.Token, error) {
-		return githubauthtest.Token{AccessToken: wireAccessToken}, nil
+	s.provider.OnDeviceCode(func(context.Context) (githubauthtest.DeviceAuthorization, error) {
+		return githubauthtest.DeviceAuthorization{}, &githubauthtest.RateLimitError{RetryAfter: 42*time.Second + 400*time.Millisecond}
 	})
 	b := s.browser(s.url)
 	s.open(b)
@@ -450,25 +460,12 @@ func TestGitHubRateLimitDetail(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.csrf = start.Msg.GetCsrfToken()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if !s.clock.WaitForWaiters(ctx, 1) {
-		t.Fatal("no worker")
+	if att := s.code(b); att.GetStatus() != heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_FAILED || att.GetFailure() != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_RATE_LIMITED || att.GetRetryAfterSeconds() != 43 {
+		t.Fatalf("attempt = %+v", att)
 	}
-	s.clock.Advance(5 * time.Second)
-	for s.open(b).GetSession().GetStatus() != heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZED {
-		select {
-		case <-time.After(time.Millisecond):
-		case <-ctx.Done():
-			t.Fatal("never authorized")
-		}
-	}
-	s.provider.OnUser(func(context.Context, string) (githubauthtest.User, error) {
-		return githubauthtest.User{}, &githubauthtest.RateLimitError{RetryAfter: 42*time.Second + 400*time.Millisecond}
-	})
-	_, err = b.github.VerifyAccount(context.Background(), withCSRF(b, &heraclesv1.VerifyAccountRequest{}))
-	if code, reason, wait := reasonOf(t, err); code != connect.CodeResourceExhausted || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_RATE_LIMITED || wait != 43 {
-		t.Fatalf("rate limit = %v %v %d", code, reason, wait)
+	refusal := githubError(&githubauth.RateLimitedError{RetryAfter: 1500 * time.Millisecond})
+	if code, reason := reasonOf(t, refusal); code != connect.CodeResourceExhausted || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_RATE_LIMITED {
+		t.Fatalf("refusal = %v %v", code, reason)
 	}
 }
 
@@ -494,7 +491,7 @@ func TestGitHubIntegrationNotReadyOverTheWire(t *testing.T) {
 			t.Fatalf("problems = %v", got.GetSession().GetIntegration().GetProblems())
 		}
 		_, err := b.github.StartAuthorization(context.Background(), withCSRF(b, &heraclesv1.StartAuthorizationRequest{}))
-		if code, reason, _ := reasonOf(t, err); code != connect.CodeFailedPrecondition || reason != want.reason {
+		if code, reason := reasonOf(t, err); code != connect.CodeFailedPrecondition || reason != want.reason {
 			t.Fatalf("state %v: Start = %v %v", state, code, reason)
 		}
 	}
@@ -535,21 +532,16 @@ func TestOriginPolicyGuardsPrivilegedAPIs(t *testing.T) {
 
 func TestGitHubErrorMapping(t *testing.T) {
 	for _, c := range githubErrors {
-		err := githubError(fmt.Errorf("wrapped: %w", c.err), "", http.Header{})
-		if code, reason, _ := reasonOf(t, err); code != c.code || reason != c.reason {
+		err := githubError(fmt.Errorf("wrapped: %w", c.err))
+		if code, reason := reasonOf(t, err); code != c.code || reason != c.reason {
 			t.Fatalf("%v = %v %v, want %v %v", c.err, code, reason, c.code, c.reason)
 		}
 	}
 	for err, want := range map[error]connect.Code{context.Canceled: connect.CodeCanceled, context.DeadlineExceeded: connect.CodeDeadlineExceeded, errors.New("other"): connect.CodeInternal} {
 		var cerr *connect.Error
-		if !errors.As(githubError(err, "", http.Header{}), &cerr) || cerr.Code() != want {
+		if !errors.As(githubError(err), &cerr) || cerr.Code() != want {
 			t.Fatalf("%v = %v, want %v", err, cerr, want)
 		}
-	}
-	// A refusal after a rotation still hands the browser the new cookie.
-	var cerr *connect.Error
-	if !errors.As(githubError(context.Canceled, "new-cookie", http.Header{}), &cerr) || !strings.Contains(cerr.Meta().Get("Set-Cookie"), "new-cookie") {
-		t.Fatal("the rotated cookie was dropped from the refusal")
 	}
 	if toProtoGitHubAttempt(nil) != nil || optionalTimestamp(time.Time{}) != nil {
 		t.Fatal("empty values are not left unset")

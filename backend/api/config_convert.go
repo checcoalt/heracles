@@ -6,6 +6,11 @@ import (
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 )
 
+// toProtoConfigView maps the saved and the running configuration.
+func toProtoConfigView(view orchestration.ConfigView) *heraclesv1.ConfigView {
+	return &heraclesv1.ConfigView{Saved: toProtoConfig(view.Saved), Running: toProtoConfig(view.Running), BuildArgs: toProtoBuildArgs(view.BuildArgs)}
+}
+
 // toProtoConfig maps every key of cfg under its dotted path.
 func toProtoConfig(cfg *config.AppConfig) *heraclesv1.AppConfig {
 	values, lists := config.Flatten(cfg)
@@ -26,9 +31,6 @@ func toProtoBuildArgs(images []orchestration.FrameworkBuildArgs) []*heraclesv1.F
 			msg.Error = img.Err.Error()
 		}
 		for _, a := range img.Args {
-			if !a.Declared {
-				continue
-			}
 			arg := &heraclesv1.BuildArg{Name: a.Name}
 			if a.HasDefault {
 				arg.DefaultValue = &a.Default

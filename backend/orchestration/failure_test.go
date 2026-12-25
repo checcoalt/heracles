@@ -317,7 +317,7 @@ func TestListIgnoresAnUnreadableRecord(t *testing.T) {
 	var logs bytes.Buffer
 	cfg := testOrchConfig(root)
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	o := newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), logger)
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), logger)
 
 	if phase, failure := listed(t, o); phase != session.PhaseStopped || failure != "" {
 		t.Fatalf("with a corrupt record: phase %q, failure %q; want stopped", phase, failure)
@@ -340,7 +340,7 @@ func TestUnwritableRecordDoesNotMaskTheDeployError(t *testing.T) {
 	var logs syncBuffer
 	cfg := testOrchConfig(root)
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	o := newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), logger)
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), logger)
 	shutdownAtCleanup(t, o)
 
 	progress, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), false)
@@ -410,7 +410,7 @@ func TestInterruptedStartupLeavesNoRecord(t *testing.T) {
 	writeScenario(t, root, "demo", failureScenario)
 	dep := &stallingDeployer{recordingDeployer: &recordingDeployer{}, entered: make(chan struct{}, 1)}
 	cfg := testOrchConfig(root)
-	o := newOrch(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	shutdownAtCleanup(t, o)
 	ctx := context.Background()
 	if _, err := o.Deploy(ctx, "demo", revisionFor(o, "demo"), false); err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -17,7 +18,6 @@ import (
 
 	"heracles/backend/adapters/docker"
 	"heracles/backend/adapters/host"
-	"heracles/backend/api"
 	"heracles/backend/config"
 	domaingithub "heracles/backend/domain/github"
 	"heracles/backend/domain/tutorial"
@@ -27,22 +27,20 @@ import (
 	"heracles/backend/orchestration/githubauth"
 	"heracles/backend/orchestration/hostusage"
 	"heracles/backend/orchestration/management"
-	"heracles/backend/orchestration/observer"
-	"heracles/backend/orchestration/observer/modelproxy"
 	"heracles/backend/orchestration/vcs"
 )
 
 // testServerHandler builds the server's handler as run does, over an
-// orchestrator with no host adapters (no scenario is ever deployed), the
-// given GitHub service and policy.
-func testServerHandler(t *testing.T, cfg *config.AppConfig, githubAuth *githubauth.Service, policy *api.OriginPolicy) http.Handler {
+// orchestrator with no host adapters (no scenario is ever deployed) and the
+// given GitHub service.
+func testServerHandler(t *testing.T, cfg *config.AppConfig, githubAuth *githubauth.Service) http.Handler {
 	t.Helper()
-	return buildServerHandler(t, cfg, githubAuth, policy, gitOpener{}, nil)
+	return buildServerHandler(t, cfg, githubAuth, gitOpener{}, nil)
 }
 
 // buildServerHandler is testServerHandler with the version control's Git
 // opener and GitHub repository reader chosen by the test.
-func buildServerHandler(t *testing.T, cfg *config.AppConfig, githubAuth *githubauth.Service, policy *api.OriginPolicy, opener gitOpener, repos domaingithub.Repositories) http.Handler {
+func buildServerHandler(t *testing.T, cfg *config.AppConfig, githubAuth *githubauth.Service, opener gitOpener, repos domaingithub.Repositories) http.Handler {
 	t.Helper()
 	logger := slog.New(slog.DiscardHandler)
 	if cfg.Paths.ScenariosDir == "" {
@@ -52,20 +50,17 @@ func buildServerHandler(t *testing.T, cfg *config.AppConfig, githubAuth *githuba
 	if err != nil {
 		t.Fatalf("NewSourceCoordinator: %v", err)
 	}
-	orch := orchestration.New(cfg, filepath.Join(t.TempDir(), "config.toml"), orchestration.Adapters{}, coord, logger)
+	orch := orchestration.New(cfg, &config.File{}, orchestration.Adapters{}, coord, logger)
 	vcsService := vcs.New(cfg, logger, orch, coord, opener, repos)
 	diag := diagnostics.New(diagnostics.Config{}, nil, nil, host.New())
-	lib, err := management.NewLibrary(cfg, logger, coord, vcsService, orch, &tutorial.Catalog{}, host.New(), diag)
-	if err != nil {
-		t.Fatalf("NewLibrary: %v", err)
-	}
+	lib := management.NewLibrary(cfg, logger, coord, vcsService, orch, &tutorial.Catalog{}, host.New(), diag)
 	svc := &services{
 		orch:      orch,
 		library:   lib,
 		vcs:       vcsService,
 		diag:      diag,
 		hostUsage: hostusage.New(hostusage.Config{SampleWindow: time.Second}, nil),
-		github:    gitHubIntegration{auth: githubAuth, policy: policy},
+		github:    gitHubIntegration{auth: githubAuth},
 	}
 	return newServerHandler(cfg, svc, newStreamScope(), logger)
 }
@@ -84,16 +79,17 @@ func servicesConfig(t *testing.T) *config.AppConfig {
 }
 
 // TestBuildServices checks the services are wired with the optional
-// surfaces off by default, and that an enabled surface that cannot be
-// built fails startup with its name.
+// surfaces off by default, and that a missing catalog or library fails
+// startup with its name.
 func TestBuildServices(t *testing.T) {
 	cases := []struct {
-		name    string
-		mutate  func(*config.AppConfig)
-		wantErr string
+		name      string
+		mutate    func(*config.AppConfig)
+		wantProxy bool
+		wantErr   string
 	}{
 		{name: "defaults", mutate: func(*config.AppConfig) {}},
-		{name: "unusable model proxy", mutate: func(c *config.AppConfig) { c.Observer.ModelProxy.Enabled = true }, wantErr: "build model proxy"},
+		{name: "model proxy", mutate: func(c *config.AppConfig) { c.Observer.ModelProxy.Enabled = true }, wantProxy: true},
 		{name: "no tutorial catalog", mutate: func(c *config.AppConfig) {
 			c.Paths.TutorialsDir = t.TempDir()
 		}, wantErr: "tutorial"},
@@ -106,7 +102,7 @@ func TestBuildServices(t *testing.T) {
 			cfg := servicesConfig(t)
 			c.mutate(cfg)
 			ctx := logging.IntoContext(t.Context(), slog.New(slog.DiscardHandler))
-			svc, err := buildServices(ctx, cfg, filepath.Join(t.TempDir(), "config.toml"), orchestration.Adapters{}, diagnostics.New(diagnostics.Config{}, nil, nil, nil), host.New(), slog.New(slog.DiscardHandler))
+			svc, err := buildServices(ctx, cfg, &config.File{}, orchestration.Adapters{}, diagnostics.New(diagnostics.Config{}, nil, nil, nil), host.New(), slog.New(slog.DiscardHandler))
 			if c.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
 					t.Fatalf("buildServices = %v, want an error naming %q", err, c.wantErr)
@@ -121,8 +117,8 @@ func TestBuildServices(t *testing.T) {
 			if svc.orch == nil || svc.library == nil || svc.vcs == nil || svc.hostUsage == nil {
 				t.Fatalf("buildServices left a service nil: %+v", svc)
 			}
-			if svc.modelProxy != nil || svc.github.auth.Integration().State != githubauth.IntegrationDisabled {
-				t.Fatalf("an optional surface is on by default: model proxy %v, github %v", svc.modelProxy, svc.github.auth.Integration().State)
+			if (svc.modelProxy != nil) != c.wantProxy || svc.github.auth.Integration().State != githubauth.IntegrationDisabled {
+				t.Fatalf("an optional surface is not as configured: model proxy %v, github %v", svc.modelProxy, svc.github.auth.Integration().State)
 			}
 		})
 	}
@@ -137,27 +133,13 @@ func TestServerHandlerServesTheStaticSite(t *testing.T) {
 	}
 	cfg := serveConfig()
 	cfg.Paths.FrontendDistDir = dir
-	rec := httptest.NewRecorder()
-	testServerHandler(t, cfg, disabledGitHub(t), nil).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "site") {
-		t.Fatalf("GET / = %d %q, want the index page", rec.Code, rec.Body.String())
-	}
-}
-
-// TestBuildModelProxy checks the proxy is built from [observer.model_proxy]
-// alone, and refused when its failover settings are unusable.
-func TestBuildModelProxy(t *testing.T) {
-	cfg := &config.AppConfig{}
-	cfg.Observer.ModelProxy = config.ModelProxy{AllowedPaths: []string{"/chat/completions"}, FailoverErrors: 3, MaxRequestBytes: 1024}
-	logger := slog.New(slog.DiscardHandler)
-	runOf := func(string) *observer.Run { return nil }
-
-	if _, err := buildModelProxy(cfg, modelproxy.NewRegistry(), runOf, logger); err != nil {
-		t.Fatalf("buildModelProxy: %v", err)
-	}
-	cfg.Observer.ModelProxy.FailoverErrors = 0
-	if _, err := buildModelProxy(cfg, modelproxy.NewRegistry(), runOf, logger); err == nil {
-		t.Fatal("buildModelProxy accepted a zero failover threshold")
+	srv := httptest.NewServer(testServerHandler(t, cfg, disabledGitHub(t)))
+	defer srv.Close()
+	resp := getOnceListening(srv.URL)
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "site") {
+		t.Fatalf("GET / = %d %q (%v), want the index page", resp.StatusCode, body, err)
 	}
 }
 
@@ -239,19 +221,13 @@ func ids(resources []fakeResource) string {
 	return strings.Join(out, ",")
 }
 
-// fakeFirewall records Reset and DropStale, with the homes DropStale's live
-// function reported live among probeHomes, and returns their errors.
+// fakeFirewall records DropStale, with the homes its live function reported
+// live among probeHomes, and returns its error.
 type fakeFirewall struct {
-	reset, dropped    bool
-	resetErr, dropErr error
-	dropCount         int
-	probeHomes, live  []string
-}
-
-// Reset records the call.
-func (f *fakeFirewall) Reset(context.Context) error {
-	f.reset = true
-	return f.resetErr
+	dropped          bool
+	dropErr          error
+	dropCount        int
+	probeHomes, live []string
 }
 
 // DropStale records the call and which of probeHomes live reports live.
@@ -287,7 +263,7 @@ func twoHomes() fakeStaleState {
 }
 
 // TestReconcileStaleStateSweepsOnlyItsHome checks the sweep removes this
-// home's containers and networks alone, keeps another home's, resets its own firewall table,
+// home's containers and networks alone, keeps another home's,
 // and lets DropStale drop the tables of homes that own nothing any more.
 func TestReconcileStaleStateSweepsOnlyItsHome(t *testing.T) {
 	var logs bytes.Buffer
@@ -302,9 +278,6 @@ func TestReconcileStaleStateSweepsOnlyItsHome(t *testing.T) {
 	}
 	if got := ids(state.networks); got != "other-net" {
 		t.Errorf("networks left = %q, want another home's", got)
-	}
-	if !fw.reset || !fw.dropped {
-		t.Fatalf("firewall reset %v, stale tables dropped %v; want both", fw.reset, fw.dropped)
 	}
 	// Its own home is swept, so only the other home stays live
 	if got := strings.Join(fw.live, ","); got != otherHome {
@@ -341,19 +314,19 @@ func TestReconcileStaleState(t *testing.T) {
 		fw        fakeFirewall
 		wantErr   bool
 		wantCalls string
-		wantReset bool
 		wantDrop  bool
+		wantLive  string
 		wantLogs  []string
 	}{
 		{
 			name:      "sweeps everything of its home",
 			state:     mine(),
-			wantCalls: "containers,networks,homes", wantReset: true, wantDrop: true,
+			wantCalls: "containers,networks,homes", wantDrop: true,
 			wantLogs: []string{"removed stale containers left by a previous run", "count=2", "removed stale scenario networks left by a previous run", "count=1"},
 		},
 		{
 			name:      "nothing left behind logs nothing",
-			wantCalls: "containers,networks,homes", wantReset: true, wantDrop: true,
+			wantCalls: "containers,networks,homes", wantDrop: true,
 		},
 		{
 			name:      "container sweep failure aborts",
@@ -364,15 +337,15 @@ func TestReconcileStaleState(t *testing.T) {
 		{
 			name:      "network and firewall failures only warn",
 			state:     fakeStaleState{networks: mine().networks, networkErr: errors.New("network busy")},
-			fw:        fakeFirewall{resetErr: errors.New("nft down"), dropErr: errors.New("nft refused")},
-			wantCalls: "containers,networks,homes", wantReset: true, wantDrop: true,
-			wantLogs: []string{"could not remove every stale scenario network", "removed=1", "could not reset stale scenario firewall rules", "nft down",
-				"could not drop the firewall tables", "nft refused"},
+			fw:        fakeFirewall{dropErr: errors.New("nft refused")},
+			wantCalls: "containers,networks,homes", wantDrop: true,
+			wantLogs: []string{"could not remove every stale scenario network", "removed=1", "could not drop the stale firewall tables", "nft refused"},
 		},
 		{
 			name:      "unknown homes keep the other tables",
 			state:     fakeStaleState{homesErr: errors.New("list failed")},
-			wantCalls: "containers,networks,homes", wantReset: true,
+			fw:        fakeFirewall{probeHomes: []string{otherHome}},
+			wantCalls: "containers,networks,homes", wantDrop: true, wantLive: otherHome,
 			wantLogs: []string{"could not list the other instances' resources", "list failed"},
 		},
 	}
@@ -384,8 +357,8 @@ func TestReconcileStaleState(t *testing.T) {
 			if (err != nil) != c.wantErr {
 				t.Fatalf("reconcileStaleState = %v, want error %v", err, c.wantErr)
 			}
-			if got := strings.Join(c.state.calls, ","); got != c.wantCalls || c.fw.reset != c.wantReset || c.fw.dropped != c.wantDrop {
-				t.Fatalf("sweeps = %q, firewall reset %v, drop %v; want %q, %v, %v", got, c.fw.reset, c.fw.dropped, c.wantCalls, c.wantReset, c.wantDrop)
+			if got := strings.Join(c.state.calls, ","); got != c.wantCalls || c.fw.dropped != c.wantDrop || strings.Join(c.fw.live, ",") != c.wantLive {
+				t.Fatalf("sweeps = %q, firewall drop %v with %q live; want %q, %v, %q", got, c.fw.dropped, c.fw.live, c.wantCalls, c.wantDrop, c.wantLive)
 			}
 			for _, want := range c.wantLogs {
 				if !strings.Contains(logs.String(), want) {
@@ -408,7 +381,7 @@ func TestShutdownScenariosWithNothingRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	orch := orchestration.New(cfg, filepath.Join(t.TempDir(), "config.toml"), orchestration.Adapters{}, coord, slog.New(slog.DiscardHandler))
+	orch := orchestration.New(cfg, &config.File{}, orchestration.Adapters{}, coord, slog.New(slog.DiscardHandler))
 	signalled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := shutdownScenarios(signalled, cfg, orch); err != nil {
@@ -424,7 +397,7 @@ func readyServices(t *testing.T) *services {
 	gh := githubConfig()
 	cfg.API, cfg.GitHub = gh.API, gh.GitHub
 	cfg.API.ShutdownTimeout = time.Second
-	svc, err := buildServices(t.Context(), cfg, filepath.Join(t.TempDir(), "config.toml"), orchestration.Adapters{}, diagnostics.New(diagnostics.Config{}, nil, nil, nil), host.New(), slog.New(slog.DiscardHandler))
+	svc, err := buildServices(t.Context(), cfg, &config.File{}, orchestration.Adapters{}, diagnostics.New(diagnostics.Config{}, nil, nil, nil), host.New(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("buildServices = %v", err)
 	}
@@ -461,7 +434,7 @@ func TestBindControlPlane(t *testing.T) {
 		name, address, want string
 		wantErr             bool
 	}{
-		{name: "ephemeral port", address: "127.0.0.1:0", want: "  [OK]   Control plane ready on 127.0.0.1:"},
+		{name: "ephemeral port", address: "127.0.0.1:0", want: "  [OK]   Control plane ready on http://127.0.0.1:"},
 		{name: "address in use", address: taken.Addr().String(), want: "  [FAIL] listen on " + taken.Addr().String(), wantErr: true},
 	}
 	for _, c := range cases {
@@ -469,7 +442,7 @@ func TestBindControlPlane(t *testing.T) {
 			cfg := servicesConfig(t)
 			cfg.API.Address = c.address
 			var out bytes.Buffer
-			svc, bound, err := bindControlPlane(t.Context(), &out, cfg, filepath.Join(t.TempDir(), "config.toml"), hostAdapters{}, diagnostics.New(diagnostics.Config{}, nil, nil, nil), newStreamScope(), slog.New(slog.DiscardHandler))
+			svc, bound, err := bindControlPlane(t.Context(), &out, cfg, &config.File{}, hostAdapters{}, diagnostics.New(diagnostics.Config{}, nil, nil, nil), newStreamScope(), slog.New(slog.DiscardHandler))
 			if c.wantErr != (err != nil) || !strings.Contains(out.String(), c.want) || strings.Count(out.String(), "\n") != 2 {
 				t.Fatalf("bindControlPlane = %v, output %q; want error %v and %q", err, out.String(), c.wantErr, c.want)
 			}
@@ -478,8 +451,8 @@ func TestBindControlPlane(t *testing.T) {
 			}
 			defer svc.Close()
 			defer bound.Close()
-			if strings.HasSuffix(bound.address(), ":0") || !strings.Contains(out.String(), bound.address()) {
-				t.Fatalf("ready line %q does not name the bound address %s", out.String(), bound.address())
+			if strings.HasSuffix(bound.url(), ":0") || !strings.Contains(out.String(), bound.url()) {
+				t.Fatalf("ready line %q does not name the bound address %s", out.String(), bound.url())
 			}
 		})
 	}

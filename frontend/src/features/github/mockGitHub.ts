@@ -15,7 +15,6 @@ export const SAMPLE_ACCOUNT: Account = {
   login: 'octo-lab',
   name: 'Octo Lab',
   profileUrl: 'https://github.com/octo-lab',
-  verifiedAt: new Date(Date.now() - 12 * 60_000),
 };
 
 const URLS = {
@@ -50,8 +49,7 @@ export function mockSession(
       sessionExpiresAt: new Date(Date.now() + 22 * 3_600_000),
       ...extra,
     };
-  if (status === 'reauthorize')
-    return { ...base, account: SAMPLE_ACCOUNT, reauthorizeReason: 'credentials-lost', ...extra };
+  if (status === 'reauthorize') return { ...base, account: SAMPLE_ACCOUNT, ...extra };
   return { ...base, ...extra };
 }
 
@@ -89,7 +87,7 @@ export function mockGitHubCalls(
     version += 1;
   };
   /** The session with no account in it, as while connecting or after a logout. */
-  const bare = (status: Session['status'], attempt: Attempt | undefined): Session => ({
+  const bare = (status: Session['status'], attempt?: Attempt): Session => ({
     integration: session.integration,
     status,
     authorizationsUrl: session.authorizationsUrl,
@@ -99,15 +97,36 @@ export function mockGitHubCalls(
   const end = (attempt: Attempt, result: Partial<Attempt>) => {
     change({ ...previous, attempt: { ...attempt, ...result } });
   };
-  /** Ends the attempt once the mocked user acted on GitHub. */
+  /** Answers the request for a code, and ends the attempt once the mocked user acted on GitHub. */
   const settle = () => {
     const { status, attempt } = session;
-    if (status !== 'authorizing' || !attempt || Date.now() - startedAt < userDelayMs) return;
+    if (status !== 'authorizing' || !attempt) return;
+    if (attempt.status === 'requesting') {
+      // GitHub refuses the code request itself: the attempt ends without a code.
+      if (outcome === 'provider-configuration' || outcome === 'rate-limited')
+        end(attempt, {
+          status: 'failed',
+          failure: outcome,
+          ...(outcome === 'rate-limited' ? { retryAfterSeconds: 300 } : {}),
+        });
+      else
+        change({
+          ...session,
+          attempt: {
+            ...attempt,
+            status: 'awaiting',
+            userCode: MOCK_CODE,
+            expiresAt: new Date(startedAt + CODE_LIFETIME_MS),
+          },
+        });
+      return;
+    }
+    if (Date.now() - startedAt < userDelayMs) return;
     if (outcome === 'approve') {
       const now = new Date();
       change({
         ...bare('authorized', { ...attempt, status: 'authorized' }),
-        account: { ...SAMPLE_ACCOUNT, verifiedAt: now },
+        account: SAMPLE_ACCOUNT,
         authorizedAt: now,
         sessionExpiresAt: new Date(now.getTime() + 24 * 3_600_000),
       });
@@ -124,24 +143,17 @@ export function mockGitHubCalls(
       if (session.status === 'authorizing') return snap();
       previous = session;
       startedAt = Date.now();
-      const attempt: Attempt = {
-        id: `attempt-${String(version)}`,
-        status: 'awaiting',
-        userCode: MOCK_CODE,
-        verificationUri: VERIFICATION_URI,
-        expiresAt: new Date(startedAt + CODE_LIFETIME_MS),
-      };
-      // GitHub refuses the code request itself: the attempt ends without a code.
-      if (outcome === 'provider-configuration' || outcome === 'rate-limited')
-        end(attempt, {
-          status: 'failed',
+      change({
+        ...previous,
+        status: 'authorizing',
+        attempt: {
+          id: `attempt-${String(version)}`,
+          status: 'requesting',
           userCode: '',
-          verificationUri: '',
+          verificationUri: VERIFICATION_URI,
           expiresAt: new Date(0),
-          failure: outcome,
-          ...(outcome === 'rate-limited' ? { retryAfterSeconds: 300 } : {}),
-        });
-      else change(bare('authorizing', attempt));
+        },
+      });
       return snap();
     },
     cancel: () => {
@@ -149,11 +161,7 @@ export function mockGitHubCalls(
       return snap();
     },
     logout: () => {
-      change(bare('unauthenticated', session.attempt));
-      return snap();
-    },
-    verify: () => {
-      if (session.account) change({ ...session, account: { ...session.account, verifiedAt: new Date() } });
+      change(bare('unauthenticated'));
       return snap();
     },
   };

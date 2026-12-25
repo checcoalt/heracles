@@ -41,15 +41,12 @@ type fakeVersionControl struct {
 
 	remoteInfo vcs.RemoteRepositoryInfo
 	remoteList vcs.RemoteScenarioList
-	preview    vcs.PushPreview
-	push       vcs.PushResult
 	update     vcs.UpdateResult
 
 	gotMethod, gotToken string
 	gotRemoteImport     vcs.RemoteImportRequest
 	gotRemoteLink       vcs.RemoteLinkRequest
-	gotPush             vcs.PushRequest
-	gotUpdate           vcs.UpdateRequest
+	gotHead, gotSource  string
 
 	prPreview vcs.PullRequestPreview
 	prResult  vcs.PullRequestResult
@@ -141,37 +138,20 @@ func (f *fakeVersionControl) LinkRemoteScenario(ctx context.Context, auth vcs.Re
 	return f.link, f.err
 }
 
-func (f *fakeVersionControl) SetPublication(ctx context.Context, auth vcs.RemoteAuthorization, id, expectedBinding, owner, name string) (vcs.Binding, error) {
-	f.remoteCall(ctx, "SetPublication", id, auth)
-	f.gotBinding, f.gotName = expectedBinding, owner+"/"+name
-	return f.link.Binding, f.err
-}
-
-func (f *fakeVersionControl) FetchRemote(ctx context.Context, auth vcs.RemoteAuthorization, id string) (vcs.Status, error) {
+func (f *fakeVersionControl) FetchRemote(ctx context.Context, auth vcs.RemoteAuthorization, id string) error {
 	f.remoteCall(ctx, "FetchRemote", id, auth)
-	return f.status, f.err
+	return f.err
 }
 
-func (f *fakeVersionControl) PreviewPush(ctx context.Context, auth vcs.RemoteAuthorization, id string) (vcs.PushPreview, error) {
-	f.remoteCall(ctx, "PreviewPush", id, auth)
-	return f.preview, f.err
-}
-
-func (f *fakeVersionControl) Push(ctx context.Context, auth vcs.RemoteAuthorization, id string, req vcs.PushRequest) (vcs.PushResult, error) {
+func (f *fakeVersionControl) Push(ctx context.Context, auth vcs.RemoteAuthorization, id, expectedBinding, expectedHead string) error {
 	f.remoteCall(ctx, "Push", id, auth)
-	f.gotPush = req
-	return f.push, f.err
+	f.gotBinding, f.gotHead = expectedBinding, expectedHead
+	return f.err
 }
 
-func (f *fakeVersionControl) Pull(ctx context.Context, id string, req vcs.UpdateRequest) (vcs.UpdateResult, error) {
-	f.remoteCall(ctx, "Pull", id, nil)
-	f.gotUpdate = req
-	return f.update, f.err
-}
-
-func (f *fakeVersionControl) UpdateFromBase(ctx context.Context, id string, req vcs.UpdateRequest) (vcs.UpdateResult, error) {
-	f.remoteCall(ctx, "UpdateFromBase", id, nil)
-	f.gotUpdate = req
+func (f *fakeVersionControl) UpdateBranch(ctx context.Context, id, expectedRevision, expectedBinding, source string) (vcs.UpdateResult, error) {
+	f.remoteCall(ctx, "UpdateBranch", id, nil)
+	f.gotRevision, f.gotBinding, f.gotSource = expectedRevision, expectedBinding, source
 	return f.update, f.err
 }
 
@@ -251,7 +231,7 @@ func TestVersionControlRoundTrips(t *testing.T) {
 	client := newVCSClient(t, svc)
 
 	info, err := client.InspectRepository(ctx, connect.NewRequest(&heraclesv1.InspectRepositoryRequest{Path: "lab.git"}))
-	if err != nil || svc.gotPath != "lab.git" || info.Msg.GetHead() != "main" || len(info.Msg.GetBranches()) != 1 || info.Msg.GetBranches()[0].GetCommit() != "abc" || info.Msg.GetRoots()[0] != "/repos" {
+	if err != nil || svc.gotPath != "lab.git" || info.Msg.GetHead() != "main" || len(info.Msg.GetBranches()) != 1 || info.Msg.GetBranches()[0] != "main" || info.Msg.GetRoots()[0] != "/repos" {
 		t.Fatalf("InspectRepository = %+v, %v", info, err)
 	}
 	paths, err := client.ListRepositoryScenarios(ctx, connect.NewRequest(&heraclesv1.ListRepositoryScenariosRequest{Path: "lab.git", Branch: "main"}))

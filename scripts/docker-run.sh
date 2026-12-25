@@ -16,8 +16,6 @@
 #   HERACLES_IMAGE      the image (default heracles:dev, built from this checkout
 #                       when missing); a registry image is pulled when missing
 #   HERACLES_CONTAINER  the container name (default heracles)
-#   HERACLES_HEALTH_ADDRESS  the API address the health check probes, when
-#                       [api] address is not 127.0.0.1:8080
 
 set -euo pipefail
 
@@ -33,8 +31,9 @@ MODULES_DIR="/lib/modules"
 MODULES_MOUNT="type=bind,source=${MODULES_DIR},target=${MODULES_DIR},readonly"
 HWSIM_MODULE="mac80211_hwsim"
 WIRELESS_ENTRYPOINT="/usr/local/bin/heracles-wireless"
-# Room for [api] shutdown_timeout plus [orchestration] teardown_timeout (10 s and
-# 60 s by default) before the daemon kills the process.
+# Room for [api] shutdown_timeout, for the GitHub sessions and again for the calls
+# in flight, plus [orchestration] teardown_timeout (10 s and 60 s by default),
+# before the daemon kills the process.
 STOP_SECONDS=90
 # How long a started server may take to answer its health check.
 START_SECONDS=120
@@ -50,7 +49,7 @@ for arg in "$@"; do
         --build) BUILD=1 ;;
         --wireless) WIRELESS=1 ;;
         --stop) STOP=1 ;;
-        --help | -h) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help | -h) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown argument: $arg. Use --help for usage." >&2; exit 2 ;;
     esac
 done
@@ -74,7 +73,7 @@ container_state() {
 }
 
 # with_logs runs a command while the container's log is printed, from its last
-# <tail> lines on ("all" for the whole log).
+# <tail> lines on ("all" for the whole log), to its end once the container stopped.
 #   with_logs <tail> <command...>
 with_logs() {
     local rc=0 logs
@@ -82,7 +81,8 @@ with_logs() {
     logs=$!
     shift
     "$@" || rc=$?
-    kill "$logs" 2>/dev/null || true
+    [[ "$(docker inspect --type container --format '{{.State.Running}}' "$CONTAINER" 2>/dev/null)" != "true" ]] ||
+        kill "$logs" 2>/dev/null || true
     wait "$logs" 2>/dev/null || true
     return "$rc"
 }
@@ -102,24 +102,27 @@ replace_container() {
     _log_pass "Container ${CONTAINER}" "stopped and removed"
 }
 
-# wait_ready waits until the server answers; it fails when the server exits or
-# START_SECONDS pass.
+# wait_ready waits until the server answers. When the server exits, or after
+# START_SECONDS, it stops the container and fails.
 wait_ready() {
     local deadline=$((SECONDS + START_SECONDS))
     while ((SECONDS < deadline)); do
         case "$(container_state)" in
             healthy | running) return 0 ;;
             starting | created) sleep 0.5 ;;
-            *) return 1 ;;
+            *) break ;;
         esac
     done
+    docker stop -t "$STOP_SECONDS" "$CONTAINER" >/dev/null
     return 1
 }
 
 # start_container starts the image with the given docker run arguments and waits
-# for the server, printing its log.
+# for the server, printing its log. Only a server that answered once restarts by
+# itself: one that cannot start would do so for ever.
 start_container() {
-    docker run "$@" "$IMAGE" >/dev/null && with_logs all wait_ready
+    docker run "$@" "$IMAGE" >/dev/null && with_logs all wait_ready &&
+        docker update --restart unless-stopped "$CONTAINER" >/dev/null
 }
 
 # build_image builds the image from this checkout.
@@ -197,14 +200,13 @@ _log_pass "Docker socket" "${DOCKER_SOCKET}, group ${SOCKET_GID}"
 
 # A terminal, so that docker logs shows the startup in color like the log lines.
 args=(
-    --detach --tty --name "$CONTAINER" --restart unless-stopped --stop-timeout "$STOP_SECONDS"
+    --detach --tty --name "$CONTAINER" --stop-timeout "$STOP_SECONDS"
     --user "$(id -u):$(id -g)" --group-add "$SOCKET_GID"
     --network host --pid host
     "${CAPS[@]}"
     -v "${DOCKER_SOCKET}:${DOCKER_SOCKET}"
     -e "HERACLES_HOME=${HOME_DIR}" -v "${HOME_DIR}:${HOME_DIR}"
 )
-[[ -n "${HERACLES_HEALTH_ADDRESS:-}" ]] && args+=(-e "HERACLES_HEALTH_ADDRESS=${HERACLES_HEALTH_ADDRESS}")
 # The host's module tree, read-only, for the kernel module checks; --mount never
 # creates a missing source as -v would.
 [[ -d "$MODULES_DIR" ]] && args+=(--mount "$MODULES_MOUNT")
@@ -221,10 +223,9 @@ fi
 replace_container
 _log_step "Starting ${CONTAINER}"
 _run_quiet start_container "${args[@]}" ||
-    fail "Container ${CONTAINER}" "the server does not answer" \
-        "With an [api] address other than 127.0.0.1:8080, set HERACLES_HEALTH_ADDRESS to it.
-The container is kept: docker logs ${CONTAINER}, or bash scripts/docker-run.sh --stop to remove it."
-_log_pass "Container ${CONTAINER}" "ready, API and GUI on the [api] address (default http://127.0.0.1:8080)"
+    fail "Container ${CONTAINER}" "the server did not start, its log above says why; the container is stopped"
+# The server writes the address it answers at in the file it holds locked.
+_log_pass "Container ${CONTAINER}" "ready, API and GUI on $(cat "${HOME_DIR}/heracles.lock")"
 _log_info "Data directory: ${HOME_DIR}"
 _log_info "Logs: docker logs -f ${CONTAINER}"
 _log_info "Stop: bash scripts/docker-run.sh --stop"

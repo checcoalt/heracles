@@ -85,16 +85,16 @@ func newTestClient(t *testing.T, status int, body string, headers ...string) (*C
 func newTestClientFunc(t *testing.T, respond func(*http.Request) (*http.Response, error)) (*Client, *fakeTransport) {
 	t.Helper()
 	ft := &fakeTransport{respond: respond}
-	c, err := New(Options{
-		ClientID:         testClientID,
-		RequestTimeout:   time.Second,
-		MaxResponseBytes: 4096,
-		Transport:        ft,
-		Now:              func() time.Time { return time.Unix(1_700_000_000, 0) },
+	c := New(Options{
+		ClientID:            testClientID,
+		RequestTimeout:      time.Second,
+		MaxResponseBytes:    4096,
+		ListingMaxBytes:     1 << 20,
+		PullRequestMaxBytes: 1 << 20,
+		MessageMaxBytes:     200,
+		Transport:           ft,
+		Now:                 func() time.Time { return time.Unix(1_700_000_000, 0) },
 	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
 	return c, ft
 }
 
@@ -122,21 +122,10 @@ func formOf(t *testing.T, r recorded) url.Values {
 	return v
 }
 
-// TestNewValidatesOptions covers: new validates options.
-func TestNewValidatesOptions(t *testing.T) {
-	if _, err := New(Options{RequestTimeout: time.Second, MaxResponseBytes: 1}); err == nil {
-		t.Fatal("missing client ID accepted")
-	}
-	if _, err := New(Options{ClientID: "x", MaxResponseBytes: 1}); err == nil {
-		t.Fatal("zero timeout accepted")
-	}
-	if _, err := New(Options{ClientID: "x", RequestTimeout: time.Second}); err == nil {
-		t.Fatal("zero response limit accepted")
-	}
-	c, err := New(Options{ClientID: "x", RequestTimeout: time.Second, MaxResponseBytes: 1})
-	if err != nil {
-		t.Fatalf("New with the production transport: %v", err)
-	}
+// TestNewDefaults checks a client without a test's transport and clock gets the
+// production ones.
+func TestNewDefaults(t *testing.T) {
+	c := New(Options{ClientID: "x"})
 	if _, ok := c.http.Transport.(*http.Transport); !ok || c.now == nil {
 		t.Fatalf("production defaults not applied: %T", c.http.Transport)
 	}
@@ -174,7 +163,7 @@ func TestRequestDeviceCodeDefaultsAndRefusals(t *testing.T) {
 	for name, body := range map[string]string{"absent": ok(""), "zero": ok(`,"interval":0`)} {
 		c, _ := newTestClient(t, 200, body)
 		da, err := c.RequestDeviceCode(context.Background())
-		if err != nil || da.Interval != DefaultPollInterval {
+		if err != nil || da.Interval != defaultPollInterval {
 			t.Fatalf("interval %s = %v, %v; want the protocol default", name, da.Interval, err)
 		}
 	}
@@ -329,7 +318,7 @@ func TestAuthenticatedUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AuthenticatedUser: %v", err)
 	}
-	if u != (User{ID: 583231, Login: "octocat", Name: "The Octocat", ProfileURL: "https://github.com/octocat"}) {
+	if u != (User{Login: "octocat", Name: "The Octocat", ProfileURL: "https://github.com/octocat"}) {
 		t.Fatalf("user = %+v (the profile URL must come from the login, not the response)", u)
 	}
 	r := ft.seen()[0]
@@ -349,13 +338,9 @@ func TestAuthenticatedUser(t *testing.T) {
 		t.Fatalf("null name = %+v, %v", u, err)
 	}
 	for name, body := range map[string]string{
-		"not json":       `[`,
-		"no id":          `{"login":"octocat"}`,
-		"zero id":        `{"id":0,"login":"octocat"}`,
-		"no login":       `{"id":1}`,
-		"bad login":      `{"id":1,"login":"octo cat"}`,
-		"dash end":       `{"id":1,"login":"octocat-"}`,
-		"underscore end": `{"id":1,"login":"octocat_"}`,
+		"not json":  `[`,
+		"no login":  `{"name":"The Octocat"}`,
+		"bad login": `{"login":"octo cat"}`,
 	} {
 		c, _ := newTestClient(t, 200, body)
 		if _, err := c.AuthenticatedUser(context.Background(), testAccessToken); !errors.Is(err, ErrInvalidResponse) {
@@ -384,7 +369,7 @@ func TestAuthenticatedUserStatuses(t *testing.T) {
 		"429 bare":          {429, `{}`, nil, waitIs(defaultRateLimitWait)},
 		"500":               {500, `oops`, nil, func(e error) bool { return errors.Is(e, ErrUnavailable) }},
 		"503":               {503, ``, nil, func(e error) bool { return errors.Is(e, ErrUnavailable) }},
-		"404":               {404, `{}`, nil, func(e error) bool { return errors.Is(e, ErrInvalidResponse) }},
+		"404":               {404, `{}`, nil, func(e error) bool { return errors.Is(e, ErrNotFound) }},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -562,10 +547,7 @@ func TestCertificateVerificationIsEnforced(t *testing.T) {
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	srv.StartTLS()
 	defer srv.Close()
-	c, err := New(Options{ClientID: testClientID, RequestTimeout: 5 * time.Second, MaxResponseBytes: 4096})
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := New(Options{ClientID: testClientID, RequestTimeout: 5 * time.Second, MaxResponseBytes: 4096, ListingMaxBytes: 1, PullRequestMaxBytes: 1, MessageMaxBytes: 1})
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, http.NoBody)
 	if err != nil {
 		t.Fatal(err)

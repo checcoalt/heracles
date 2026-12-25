@@ -25,51 +25,47 @@ _sym_db = _symbol_database.Default()
 from google.protobuf import timestamp_pb2 as google_dot_protobuf_dot_timestamp__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x18heracles/v1/github.proto\x12\x0bheracles.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"Z\n\x0bGitHubError\x12.\n\x06reason\x18\x01 \x01(\x0e\x32\x1e.heracles.v1.GitHubErrorReason\x12\x1b\n\x13retry_after_seconds\x18\x02 \x01(\x03\"\x8f\x01\n\x11GitHubIntegration\x12\x32\n\x05state\x18\x01 \x01(\x0e\x32#.heracles.v1.GitHubIntegrationState\x12\x10\n\x08problems\x18\x02 \x03(\t\x12\x1a\n\x12\x61uthorizations_url\x18\x03 \x01(\t\x12\x18\n\x10installation_url\x18\x04 \x01(\t\"~\n\rGitHubAccount\x12\n\n\x02id\x18\x01 \x01(\x03\x12\r\n\x05login\x18\x02 \x01(\t\x12\x0c\n\x04name\x18\x03 \x01(\t\x12\x13\n\x0bprofile_url\x18\x04 \x01(\t\x12/\n\x0bverified_at\x18\x05 \x01(\x0b\x32\x1a.google.protobuf.Timestamp\"\x9f\x02\n\x1aGitHubAuthorizationAttempt\x12\x12\n\nattempt_id\x18\x01 \x01(\t\x12\x30\n\x06status\x18\x02 \x01(\x0e\x32 .heracles.v1.GitHubAttemptStatus\x12\x11\n\tuser_code\x18\x03 \x01(\t\x12\x18\n\x10verification_uri\x18\x04 \x01(\t\x12.\n\nexpires_at\x18\x05 \x01(\x0b\x32\x1a.google.protobuf.Timestamp\x12/\n\x07\x66\x61ilure\x18\x06 \x01(\x0e\x32\x1e.heracles.v1.GitHubErrorReason\x12\x10\n\x08retrying\x18\x07 \x01(\x08\x12\x1b\n\x13retry_after_seconds\x18\x08 \x01(\x03\"\xef\x03\n\rGitHubSession\x12\r\n\x05\x65poch\x18\x01 \x01(\t\x12\x15\n\rstate_version\x18\x02 \x01(\x04\x12\x33\n\x0bintegration\x18\x03 \x01(\x0b\x32\x1e.heracles.v1.GitHubIntegration\x12-\n\x06status\x18\x04 \x01(\x0e\x32\x1d.heracles.v1.GitHubAuthStatus\x12+\n\x07\x61\x63\x63ount\x18\x05 \x01(\x0b\x32\x1a.heracles.v1.GitHubAccount\x12\x38\n\x07\x61ttempt\x18\x06 \x01(\x0b\x32\'.heracles.v1.GitHubAuthorizationAttempt\x12\x31\n\rauthorized_at\x18\x07 \x01(\x0b\x32\x1a.google.protobuf.Timestamp\x12>\n\x16reauthorization_reason\x18\x08 \x01(\x0e\x32\x1e.heracles.v1.GitHubErrorReason\x12\x36\n\x12session_expires_at\x18\t \x01(\x0b\x32\x1a.google.protobuf.Timestamp\x12 \n\x18session_poll_interval_ms\x18\n \x01(\x03\x12 \n\x18\x61ttempt_poll_interval_ms\x18\x0b \x01(\x03\"\x13\n\x11GetSessionRequest\"U\n\x12GetSessionResponse\x12+\n\x07session\x18\x01 \x01(\x0b\x32\x1a.heracles.v1.GitHubSession\x12\x12\n\ncsrf_token\x18\x02 \x01(\t\"\x1b\n\x19StartAuthorizationRequest\"]\n\x1aStartAuthorizationResponse\x12+\n\x07session\x18\x01 \x01(\x0b\x32\x1a.heracles.v1.GitHubSession\x12\x12\n\ncsrf_token\x18\x02 \x01(\t\"0\n\x1a\x43\x61ncelAuthorizationRequest\x12\x12\n\nattempt_id\x18\x01 \x01(\t\"J\n\x1b\x43\x61ncelAuthorizationResponse\x12+\n\x07session\x18\x01 \x01(\x0b\x32\x1a.heracles.v1.GitHubSession\"\x0f\n\rLogoutRequest\"=\n\x0eLogoutResponse\x12+\n\x07session\x18\x01 \x01(\x0b\x32\x1a.heracles.v1.GitHubSession\"\x16\n\x14VerifyAccountRequest\"D\n\x15VerifyAccountResponse\x12+\n\x07session\x18\x01 \x01(\x0b\x32\x1a.heracles.v1.GitHubSession*\xbb\x01\n\x16GitHubIntegrationState\x12)\n%GIT_HUB_INTEGRATION_STATE_UNSPECIFIED\x10\x00\x12&\n\"GIT_HUB_INTEGRATION_STATE_DISABLED\x10\x01\x12)\n%GIT_HUB_INTEGRATION_STATE_UNAVAILABLE\x10\x02\x12#\n\x1fGIT_HUB_INTEGRATION_STATE_READY\x10\x03*\xdb\x01\n\x10GitHubAuthStatus\x12#\n\x1fGIT_HUB_AUTH_STATUS_UNSPECIFIED\x10\x00\x12\'\n#GIT_HUB_AUTH_STATUS_UNAUTHENTICATED\x10\x01\x12#\n\x1fGIT_HUB_AUTH_STATUS_AUTHORIZING\x10\x02\x12\"\n\x1eGIT_HUB_AUTH_STATUS_AUTHORIZED\x10\x03\x12\x30\n,GIT_HUB_AUTH_STATUS_REAUTHORIZATION_REQUIRED\x10\x04*\xf0\x02\n\x13GitHubAttemptStatus\x12&\n\"GIT_HUB_ATTEMPT_STATUS_UNSPECIFIED\x10\x00\x12*\n&GIT_HUB_ATTEMPT_STATUS_REQUESTING_CODE\x10\x01\x12(\n$GIT_HUB_ATTEMPT_STATUS_AWAITING_USER\x10\x02\x12$\n GIT_HUB_ATTEMPT_STATUS_VERIFYING\x10\x03\x12%\n!GIT_HUB_ATTEMPT_STATUS_AUTHORIZED\x10\x04\x12!\n\x1dGIT_HUB_ATTEMPT_STATUS_DENIED\x10\x05\x12\"\n\x1eGIT_HUB_ATTEMPT_STATUS_EXPIRED\x10\x06\x12$\n GIT_HUB_ATTEMPT_STATUS_CANCELLED\x10\x07\x12!\n\x1dGIT_HUB_ATTEMPT_STATUS_FAILED\x10\x08*\x90\x07\n\x11GitHubErrorReason\x12$\n GIT_HUB_ERROR_REASON_UNSPECIFIED\x10\x00\x12-\n)GIT_HUB_ERROR_REASON_INTEGRATION_DISABLED\x10\x01\x12/\n+GIT_HUB_ERROR_REASON_INSECURE_CONFIGURATION\x10\x02\x12)\n%GIT_HUB_ERROR_REASON_SESSION_REQUIRED\x10\x03\x12(\n$GIT_HUB_ERROR_REASON_SESSION_ROTATED\x10\x04\x12%\n!GIT_HUB_ERROR_REASON_CSRF_INVALID\x10\x05\x12&\n\"GIT_HUB_ERROR_REASON_SESSION_LIMIT\x10\x06\x12*\n&GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND\x10\x07\x12+\n\'GIT_HUB_ERROR_REASON_ALREADY_AUTHORIZED\x10\x08\x12\'\n#GIT_HUB_ERROR_REASON_NOT_AUTHORIZED\x10\t\x12\x31\n-GIT_HUB_ERROR_REASON_REAUTHORIZATION_REQUIRED\x10\n\x12\"\n\x1eGIT_HUB_ERROR_REASON_CANCELLED\x10\x0b\x12 \n\x1cGIT_HUB_ERROR_REASON_EXPIRED\x10\x0c\x12\x1f\n\x1bGIT_HUB_ERROR_REASON_DENIED\x10\r\x12/\n+GIT_HUB_ERROR_REASON_PROVIDER_CONFIGURATION\x10\x0e\x12*\n&GIT_HUB_ERROR_REASON_PROVIDER_REJECTED\x10\x0f\x12-\n)GIT_HUB_ERROR_REASON_PROVIDER_UNAVAILABLE\x10\x10\x12%\n!GIT_HUB_ERROR_REASON_RATE_LIMITED\x10\x11\x12\x32\n.GIT_HUB_ERROR_REASON_INVALID_PROVIDER_RESPONSE\x10\x12\x12\"\n\x1eGIT_HUB_ERROR_REASON_FORBIDDEN\x10\x13\x12*\n&GIT_HUB_ERROR_REASON_IDENTITY_MISMATCH\x10\x14\x32\xca\x03\n\rGitHubService\x12M\n\nGetSession\x12\x1e.heracles.v1.GetSessionRequest\x1a\x1f.heracles.v1.GetSessionResponse\x12\x65\n\x12StartAuthorization\x12&.heracles.v1.StartAuthorizationRequest\x1a\'.heracles.v1.StartAuthorizationResponse\x12h\n\x13\x43\x61ncelAuthorization\x12\'.heracles.v1.CancelAuthorizationRequest\x1a(.heracles.v1.CancelAuthorizationResponse\x12\x41\n\x06Logout\x12\x1a.heracles.v1.LogoutRequest\x1a\x1b.heracles.v1.LogoutResponse\x12V\n\rVerifyAccount\x12!.heracles.v1.VerifyAccountRequest\x1a\".heracles.v1.VerifyAccountResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x18heracles/v1/github.proto\x12\x0bheracles.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"=\n\x0bGitHubError\x12.\n\x06reason\x18\x01 \x01(\x0e\x32\x1e.heracles.v1.GitHubErrorReason\"\x8f\x01\n\x11GitHubIntegration\x12\x32\n\x05state\x18\x01 \x01(\x0e\x32#.heracles.v1.GitHubIntegrationState\x12\x10\n\x08problems\x18\x02 \x03(\t\x12\x1a\n\x12\x61uthorizations_url\x18\x03 \x01(\t\x12\x18\n\x10installation_url\x18\x04 \x01(\t\"A\n\rGitHubAccount\x12\r\n\x05login\x18\x01 \x01(\t\x12\x0c\n\x04name\x18\x02 \x01(\t\x12\x13\n\x0bprofile_url\x18\x03 \x01(\t\"\x9f\x02\n\x1aGitHubAuthorizationAttempt\x12\x12\n\nattempt_id\x18\x01 \x01(\t\x12\x30\n\x06status\x18\x02 \x01(\x0e\x32 .heracles.v1.GitHubAttemptStatus\x12\x11\n\tuser_code\x18\x03 \x01(\t\x12\x18\n\x10verification_uri\x18\x04 \x01(\t\x12.\n\nexpires_at\x18\x05 \x01(\x0b\x32\x1a.google.protobuf.Timestamp\x12/\n\x07\x66\x61ilure\x18\x06 \x01(\x0e\x32\x1e.heracles.v1.GitHubErrorReason\x12\x10\n\x08retrying\x18\x07 \x01(\x08\x12\x1b\n\x13retry_after_seconds\x18\x08 \x01(\x03\"\xaf\x03\n\rGitHubSession\x12\r\n\x05\x65poch\x18\x01 \x01(\t\x12\x15\n\rstate_version\x18\x02 \x01(\x04\x12\x33\n\x0bintegration\x18\x03 \x01(\x0b\x32\x1e.heracles.v1.GitHubIntegration\x12-\n\x06status\x18\x04 \x01(\x0e\x32\x1d.heracles.v1.GitHubAuthStatus\x12+\n\x07\x61\x63\x63ount\x18\x05 \x01(\x0b\x32\x1a.heracles.v1.GitHubAccount\x12\x38\n\x07\x61ttempt\x18\x06 \x01(\x0b\x32\'.heracles.v1.GitHubAuthorizationAttempt\x12\x31\n\rauthorized_at\x18\x07 \x01(\x0b\x32\x1a.google.protobuf.Timestamp\x12\x36\n\x12session_expires_at\x18\x08 \x01(\x0b\x32\x1a.google.protobuf.Timestamp\x12 \n\x18session_poll_interval_ms\x18\t \x01(\x03\x12 \n\x18\x61ttempt_poll_interval_ms\x18\n \x01(\x03\"\x13\n\x11GetSessionRequest\"U\n\x12GetSessionResponse\x12+\n\x07session\x18\x01 \x01(\x0b\x32\x1a.heracles.v1.GitHubSession\x12\x12\n\ncsrf_token\x18\x02 \x01(\t\"\x1b\n\x19StartAuthorizationRequest\"]\n\x1aStartAuthorizationResponse\x12+\n\x07session\x18\x01 \x01(\x0b\x32\x1a.heracles.v1.GitHubSession\x12\x12\n\ncsrf_token\x18\x02 \x01(\t\"\x1c\n\x1a\x43\x61ncelAuthorizationRequest\"J\n\x1b\x43\x61ncelAuthorizationResponse\x12+\n\x07session\x18\x01 \x01(\x0b\x32\x1a.heracles.v1.GitHubSession\"\x0f\n\rLogoutRequest\"=\n\x0eLogoutResponse\x12+\n\x07session\x18\x01 \x01(\x0b\x32\x1a.heracles.v1.GitHubSession*\xbb\x01\n\x16GitHubIntegrationState\x12)\n%GIT_HUB_INTEGRATION_STATE_UNSPECIFIED\x10\x00\x12&\n\"GIT_HUB_INTEGRATION_STATE_DISABLED\x10\x01\x12)\n%GIT_HUB_INTEGRATION_STATE_UNAVAILABLE\x10\x02\x12#\n\x1fGIT_HUB_INTEGRATION_STATE_READY\x10\x03*\xdb\x01\n\x10GitHubAuthStatus\x12#\n\x1fGIT_HUB_AUTH_STATUS_UNSPECIFIED\x10\x00\x12\'\n#GIT_HUB_AUTH_STATUS_UNAUTHENTICATED\x10\x01\x12#\n\x1fGIT_HUB_AUTH_STATUS_AUTHORIZING\x10\x02\x12\"\n\x1eGIT_HUB_AUTH_STATUS_AUTHORIZED\x10\x03\x12\x30\n,GIT_HUB_AUTH_STATUS_REAUTHORIZATION_REQUIRED\x10\x04*\xf0\x02\n\x13GitHubAttemptStatus\x12&\n\"GIT_HUB_ATTEMPT_STATUS_UNSPECIFIED\x10\x00\x12*\n&GIT_HUB_ATTEMPT_STATUS_REQUESTING_CODE\x10\x01\x12(\n$GIT_HUB_ATTEMPT_STATUS_AWAITING_USER\x10\x02\x12$\n GIT_HUB_ATTEMPT_STATUS_VERIFYING\x10\x03\x12%\n!GIT_HUB_ATTEMPT_STATUS_AUTHORIZED\x10\x04\x12!\n\x1dGIT_HUB_ATTEMPT_STATUS_DENIED\x10\x05\x12\"\n\x1eGIT_HUB_ATTEMPT_STATUS_EXPIRED\x10\x06\x12$\n GIT_HUB_ATTEMPT_STATUS_CANCELLED\x10\x07\x12!\n\x1dGIT_HUB_ATTEMPT_STATUS_FAILED\x10\x08*\xd1\x05\n\x11GitHubErrorReason\x12$\n GIT_HUB_ERROR_REASON_UNSPECIFIED\x10\x00\x12-\n)GIT_HUB_ERROR_REASON_INTEGRATION_DISABLED\x10\x01\x12/\n+GIT_HUB_ERROR_REASON_INSECURE_CONFIGURATION\x10\x02\x12)\n%GIT_HUB_ERROR_REASON_SESSION_REQUIRED\x10\x03\x12(\n$GIT_HUB_ERROR_REASON_SESSION_ROTATED\x10\x04\x12%\n!GIT_HUB_ERROR_REASON_CSRF_INVALID\x10\x05\x12&\n\"GIT_HUB_ERROR_REASON_SESSION_LIMIT\x10\x06\x12+\n\'GIT_HUB_ERROR_REASON_ALREADY_AUTHORIZED\x10\x08\x12\'\n#GIT_HUB_ERROR_REASON_NOT_AUTHORIZED\x10\t\x12\x31\n-GIT_HUB_ERROR_REASON_REAUTHORIZATION_REQUIRED\x10\n\x12/\n+GIT_HUB_ERROR_REASON_PROVIDER_CONFIGURATION\x10\x0e\x12*\n&GIT_HUB_ERROR_REASON_PROVIDER_REJECTED\x10\x0f\x12-\n)GIT_HUB_ERROR_REASON_PROVIDER_UNAVAILABLE\x10\x10\x12%\n!GIT_HUB_ERROR_REASON_RATE_LIMITED\x10\x11\x12\x32\n.GIT_HUB_ERROR_REASON_INVALID_PROVIDER_RESPONSE\x10\x12\x12\"\n\x1eGIT_HUB_ERROR_REASON_FORBIDDEN\x10\x13\x32\xf2\x02\n\rGitHubService\x12M\n\nGetSession\x12\x1e.heracles.v1.GetSessionRequest\x1a\x1f.heracles.v1.GetSessionResponse\x12\x65\n\x12StartAuthorization\x12&.heracles.v1.StartAuthorizationRequest\x1a\'.heracles.v1.StartAuthorizationResponse\x12h\n\x13\x43\x61ncelAuthorization\x12\'.heracles.v1.CancelAuthorizationRequest\x1a(.heracles.v1.CancelAuthorizationResponse\x12\x41\n\x06Logout\x12\x1a.heracles.v1.LogoutRequest\x1a\x1b.heracles.v1.LogoutResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'heracles.v1.github_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_GITHUBINTEGRATIONSTATE']._serialized_start=1761
-  _globals['_GITHUBINTEGRATIONSTATE']._serialized_end=1948
-  _globals['_GITHUBAUTHSTATUS']._serialized_start=1951
-  _globals['_GITHUBAUTHSTATUS']._serialized_end=2170
-  _globals['_GITHUBATTEMPTSTATUS']._serialized_start=2173
-  _globals['_GITHUBATTEMPTSTATUS']._serialized_end=2541
-  _globals['_GITHUBERRORREASON']._serialized_start=2544
-  _globals['_GITHUBERRORREASON']._serialized_end=3456
+  _globals['_GITHUBINTEGRATIONSTATE']._serialized_start=1493
+  _globals['_GITHUBINTEGRATIONSTATE']._serialized_end=1680
+  _globals['_GITHUBAUTHSTATUS']._serialized_start=1683
+  _globals['_GITHUBAUTHSTATUS']._serialized_end=1902
+  _globals['_GITHUBATTEMPTSTATUS']._serialized_start=1905
+  _globals['_GITHUBATTEMPTSTATUS']._serialized_end=2273
+  _globals['_GITHUBERRORREASON']._serialized_start=2276
+  _globals['_GITHUBERRORREASON']._serialized_end=2997
   _globals['_GITHUBERROR']._serialized_start=74
-  _globals['_GITHUBERROR']._serialized_end=164
-  _globals['_GITHUBINTEGRATION']._serialized_start=167
-  _globals['_GITHUBINTEGRATION']._serialized_end=310
-  _globals['_GITHUBACCOUNT']._serialized_start=312
-  _globals['_GITHUBACCOUNT']._serialized_end=438
-  _globals['_GITHUBAUTHORIZATIONATTEMPT']._serialized_start=441
-  _globals['_GITHUBAUTHORIZATIONATTEMPT']._serialized_end=728
-  _globals['_GITHUBSESSION']._serialized_start=731
-  _globals['_GITHUBSESSION']._serialized_end=1226
-  _globals['_GETSESSIONREQUEST']._serialized_start=1228
-  _globals['_GETSESSIONREQUEST']._serialized_end=1247
-  _globals['_GETSESSIONRESPONSE']._serialized_start=1249
-  _globals['_GETSESSIONRESPONSE']._serialized_end=1334
-  _globals['_STARTAUTHORIZATIONREQUEST']._serialized_start=1336
-  _globals['_STARTAUTHORIZATIONREQUEST']._serialized_end=1363
-  _globals['_STARTAUTHORIZATIONRESPONSE']._serialized_start=1365
-  _globals['_STARTAUTHORIZATIONRESPONSE']._serialized_end=1458
-  _globals['_CANCELAUTHORIZATIONREQUEST']._serialized_start=1460
-  _globals['_CANCELAUTHORIZATIONREQUEST']._serialized_end=1508
-  _globals['_CANCELAUTHORIZATIONRESPONSE']._serialized_start=1510
-  _globals['_CANCELAUTHORIZATIONRESPONSE']._serialized_end=1584
-  _globals['_LOGOUTREQUEST']._serialized_start=1586
-  _globals['_LOGOUTREQUEST']._serialized_end=1601
-  _globals['_LOGOUTRESPONSE']._serialized_start=1603
-  _globals['_LOGOUTRESPONSE']._serialized_end=1664
-  _globals['_VERIFYACCOUNTREQUEST']._serialized_start=1666
-  _globals['_VERIFYACCOUNTREQUEST']._serialized_end=1688
-  _globals['_VERIFYACCOUNTRESPONSE']._serialized_start=1690
-  _globals['_VERIFYACCOUNTRESPONSE']._serialized_end=1758
-  _globals['_GITHUBSERVICE']._serialized_start=3459
-  _globals['_GITHUBSERVICE']._serialized_end=3917
+  _globals['_GITHUBERROR']._serialized_end=135
+  _globals['_GITHUBINTEGRATION']._serialized_start=138
+  _globals['_GITHUBINTEGRATION']._serialized_end=281
+  _globals['_GITHUBACCOUNT']._serialized_start=283
+  _globals['_GITHUBACCOUNT']._serialized_end=348
+  _globals['_GITHUBAUTHORIZATIONATTEMPT']._serialized_start=351
+  _globals['_GITHUBAUTHORIZATIONATTEMPT']._serialized_end=638
+  _globals['_GITHUBSESSION']._serialized_start=641
+  _globals['_GITHUBSESSION']._serialized_end=1072
+  _globals['_GETSESSIONREQUEST']._serialized_start=1074
+  _globals['_GETSESSIONREQUEST']._serialized_end=1093
+  _globals['_GETSESSIONRESPONSE']._serialized_start=1095
+  _globals['_GETSESSIONRESPONSE']._serialized_end=1180
+  _globals['_STARTAUTHORIZATIONREQUEST']._serialized_start=1182
+  _globals['_STARTAUTHORIZATIONREQUEST']._serialized_end=1209
+  _globals['_STARTAUTHORIZATIONRESPONSE']._serialized_start=1211
+  _globals['_STARTAUTHORIZATIONRESPONSE']._serialized_end=1304
+  _globals['_CANCELAUTHORIZATIONREQUEST']._serialized_start=1306
+  _globals['_CANCELAUTHORIZATIONREQUEST']._serialized_end=1334
+  _globals['_CANCELAUTHORIZATIONRESPONSE']._serialized_start=1336
+  _globals['_CANCELAUTHORIZATIONRESPONSE']._serialized_end=1410
+  _globals['_LOGOUTREQUEST']._serialized_start=1412
+  _globals['_LOGOUTREQUEST']._serialized_end=1427
+  _globals['_LOGOUTRESPONSE']._serialized_start=1429
+  _globals['_LOGOUTRESPONSE']._serialized_end=1490
+  _globals['_GITHUBSERVICE']._serialized_start=3000
+  _globals['_GITHUBSERVICE']._serialized_end=3370
 # @@protoc_insertion_point(module_scope)

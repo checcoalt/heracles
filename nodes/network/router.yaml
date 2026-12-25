@@ -18,7 +18,7 @@
 # iface "eth0" -- reserved for Docker's own management interface.
 #
 # image: packages without a base -- builds on the framework FRR image
-# (runners/frr/Dockerfile, deployment.frr_image in config.toml). A static route
+# (runners/frr/Dockerfile, deployment.images.frr in config.toml). A static route
 # authored from the Device tab is installed by FRR's staticd, which this image
 # carries built to run with only NET_ADMIN/NET_RAW; validation requires this
 # image for any node with routes, so the preset starts on it.

@@ -74,13 +74,20 @@ sequenceDiagram
         S->>D: probe container for mac80211_hwsim
     end
     S->>D: docker stop within 90 s, then docker rm
-    S->>D: docker run with user, groups, namespaces, caps, mounts
+    S->>D: docker run with user, groups, namespaces, caps, mounts, no restart policy
     D->>C: start heracles or heracles-wireless
     C->>D: preflight, sweep of this home, serve
     S->>D: follow the log until the health check passes, for up to 120 s
+    alt the server answers
+        S->>D: docker update --restart unless-stopped
+        S->>S: print the URL in the home's heracles.lock
+    else it exits or does not answer
+        S->>D: docker stop
+        S->>S: print its log, exit 1
+    end
 ```
 
-Every fact the daemon resolves is read daemon-side, through a throwaway container of the same image, so the script works through any Docker context, including a daemon in a VM. The probes run before the old container is removed, so a failed probe leaves a running instance alone. Stopping goes through `docker stop`, so the binary receives SIGTERM and tears its scenarios down within the stop timeout. [Installing and running](../install.md#what-the-container-is-given-and-why) explains each flag.
+Every fact the daemon resolves is read daemon-side, through a throwaway container of the same image, so the script works through any Docker context, including a daemon in a VM. The probes run before the old container is removed, so a failed probe leaves a running instance alone. A server that cannot start, such as with its port in use, is stopped rather than restarted for ever, and its log says why. Stopping goes through `docker stop`, so the binary receives SIGTERM and tears its scenarios down within the stop timeout. [Installing and running](../install.md#what-the-container-is-given-and-why) explains each flag.
 
 ### Release
 
@@ -103,7 +110,7 @@ On a push to `main` that changes `docs/`, the documentation renderer (`frontend/
 
 ## Boundaries
 
-- **Configuration.** The image reads nothing at build time. At run time the binary reads `config.toml` from the home; the health check connects to `HERACLES_HEALTH_ADDRESS`, which must match `[api] address`. The build arguments of the node images are `[deployment.build_args.<image>]`.
+- **Configuration.** The image reads nothing at build time. At run time the binary reads `config.toml` from the home; the health check connects to the URL the running binary writes in the home's `heracles.lock`, which follows `[api] address`. The node images are `[deployment.images.<image>]`.
 - **Host resources.** `docker-run.sh` uses the Docker socket, the host's network and pid namespaces, `/lib/modules` read-only, and the home, created when missing.
 - **Pins.** Base images by digest in `ARG`s; actions by commit SHA; the frontend's npm packages by its lockfile. Dependabot proposes the updates.
 - **Permissions.** Each job declares its own: `contents: read` by default, `packages: write` for the image, `contents: write` for the release, `pages: write` and `id-token: write` only for the Pages deployment. Both workflows run only in the `checcoalt/heracles` repository.

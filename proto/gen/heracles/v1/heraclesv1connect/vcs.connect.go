@@ -6,9 +6,9 @@
 // filesystem or fetched from GitHub. This service lets a client import a
 // scenario, link a local one, see how the saved sources differ from the
 // selected branch, prepare and record commits, create or switch branches,
-// and, with a GitHub remote, fetch, fast-forward from the publication or
-// base repository, push, and open a pull request. Local operations work
-// offline. There is no merge, rebase, force push, or reset of any kind.
+// and, for a scenario of a GitHub repository, fetch from it, fast-forward to
+// what was fetched, push to it, and open a pull request in it. Local operations
+// work offline. There is no merge, rebase, force push, or reset of any kind.
 //
 // Remote operations (InspectRemoteRepository through Push, and
 // the pull request methods) run under the GitHub authorization of the
@@ -18,8 +18,8 @@
 // carries a GitHubError detail (SESSION_REQUIRED, CSRF_INVALID,
 // NOT_AUTHORIZED, REAUTHORIZATION_REQUIRED, INTEGRATION_DISABLED, ...);
 // every other refusal a VersionControlError. No token ever crosses this
-// contract. Pull and UpdateFromBase apply remote branches already fetched:
-// they use no credential and need no session.
+// contract. UpdateBranch applies a branch already fetched: it uses no
+// credential and needs no session.
 //
 // Three preconditions guard the mutations, each with its own refusal:
 //
@@ -113,24 +113,15 @@ const (
 	// VersionControlServiceLinkRemoteScenarioProcedure is the fully-qualified name of the
 	// VersionControlService's LinkRemoteScenario RPC.
 	VersionControlServiceLinkRemoteScenarioProcedure = "/heracles.v1.VersionControlService/LinkRemoteScenario"
-	// VersionControlServiceSetPublicationProcedure is the fully-qualified name of the
-	// VersionControlService's SetPublication RPC.
-	VersionControlServiceSetPublicationProcedure = "/heracles.v1.VersionControlService/SetPublication"
 	// VersionControlServiceFetchRemoteProcedure is the fully-qualified name of the
 	// VersionControlService's FetchRemote RPC.
 	VersionControlServiceFetchRemoteProcedure = "/heracles.v1.VersionControlService/FetchRemote"
-	// VersionControlServicePreviewPushProcedure is the fully-qualified name of the
-	// VersionControlService's PreviewPush RPC.
-	VersionControlServicePreviewPushProcedure = "/heracles.v1.VersionControlService/PreviewPush"
 	// VersionControlServicePushProcedure is the fully-qualified name of the VersionControlService's
 	// Push RPC.
 	VersionControlServicePushProcedure = "/heracles.v1.VersionControlService/Push"
-	// VersionControlServicePullProcedure is the fully-qualified name of the VersionControlService's
-	// Pull RPC.
-	VersionControlServicePullProcedure = "/heracles.v1.VersionControlService/Pull"
-	// VersionControlServiceUpdateFromBaseProcedure is the fully-qualified name of the
-	// VersionControlService's UpdateFromBase RPC.
-	VersionControlServiceUpdateFromBaseProcedure = "/heracles.v1.VersionControlService/UpdateFromBase"
+	// VersionControlServiceUpdateBranchProcedure is the fully-qualified name of the
+	// VersionControlService's UpdateBranch RPC.
+	VersionControlServiceUpdateBranchProcedure = "/heracles.v1.VersionControlService/UpdateBranch"
 	// VersionControlServicePreviewGitHubPullRequestProcedure is the fully-qualified name of the
 	// VersionControlService's PreviewGitHubPullRequest RPC.
 	VersionControlServicePreviewGitHubPullRequestProcedure = "/heracles.v1.VersionControlService/PreviewGitHubPullRequest"
@@ -235,10 +226,9 @@ type VersionControlServiceClient interface {
 	// uncommitted change. A retry of a commit whose outcome was lost returns the
 	// commit the first call recorded rather than recording a second one.
 	Commit(context.Context, *connect.Request[v1.CommitRequest]) (*connect.Response[v1.CommitResponse], error)
-	// InspectRemoteRepository reads a GitHub repository -- identity, fork
-	// network, state, the account's role permissions -- and its branches.
-	// Session required; no CSRF (a read).
-	InspectRemoteRepository(context.Context, *connect.Request[v1.InspectRemoteRepositoryRequest]) (*connect.Response[v1.RemoteRepositoryInfo], error)
+	// InspectRemoteRepository reads a GitHub repository's default branch and
+	// branches. Session required; no CSRF (a read).
+	InspectRemoteRepository(context.Context, *connect.Request[v1.InspectRemoteRepositoryRequest]) (*connect.Response[v1.InspectRemoteRepositoryResponse], error)
 	// ListRemoteScenarios lists the scenarios committed on a branch of a
 	// GitHub repository from its tree listing; nothing is downloaded.
 	// Session required; no CSRF.
@@ -248,73 +238,51 @@ type VersionControlServiceClient interface {
 	// into the new scenario's private storage and the subtree at
 	// scenario_path becomes its src/. The scenario appears only once sources,
 	// storage, binding, and identity are in place; a failure, a cancellation,
-	// or the end of the authorization leaves nothing. A publication
-	// repository, when named, must be the base or an existing fork in its
-	// network (PUBLICATION_INVALID); none is ever created. Session and CSRF.
+	// or the end of the authorization leaves nothing. A taken id is replaced
+	// only with replacement. Session and CSRF.
 	ImportRemoteScenario(context.Context, *connect.Request[v1.ImportRemoteScenarioRequest]) (*connect.Response[v1.ImportScenarioResponse], error)
 	// LinkRemoteScenario links an existing, unlinked local scenario to a
 	// GitHub repository under the rule of LinkScenario: a path the branch does
 	// not hold, or one holding the scenario as a commit would record it;
-	// anything else is LINK_AMBIGUOUS and nothing is written. Session and CSRF.
+	// anything else is LINK_AMBIGUOUS and nothing is written. The scenario may
+	// be deployed. Session and CSRF.
 	LinkRemoteScenario(context.Context, *connect.Request[v1.LinkRemoteScenarioRequest]) (*connect.Response[v1.LinkScenarioResponse], error)
-	// SetPublication chooses where the selected branch is pushed: the base
-	// repository or an existing fork in its network, verified on GitHub. It
-	// writes a new binding state and forgets the previous publication's
-	// remote state; refused while a push or a pull request is being
-	// sent (REMOTE_OPERATION_PENDING).
-	// Session and CSRF.
-	SetPublication(context.Context, *connect.Request[v1.SetPublicationRequest]) (*connect.Response[v1.SetPublicationResponse], error)
-	// FetchRemote updates the remote-tracking references and objects (base
-	// branch from the base repository; the selected branch from the
-	// publication repository, once one is chosen) without touching the
-	// sources, the selected branch, or any local branch, and records when the
-	// remote was verified -- or when and why verifying failed. Session and
+	// FetchRemote reads what GitHub has of every local branch, into the private
+	// storage only: the sources and the local branches stay. The status then
+	// compares them, and says when the check succeeded or that it failed. A fetch
+	// the client cancels, or that the end of the authorization cuts, is no
+	// failed check. Session and CSRF.
+	FetchRemote(context.Context, *connect.Request[v1.FetchRemoteRequest]) (*connect.Response[v1.FetchRemoteResponse], error)
+	// Push publishes the selected branch -- the work branch, or the base branch
+	// while none is chosen -- at the commit the user reviewed (HEAD_CHANGED when
+	// the branch moved since), non-forced. A commit GitHub already has is a
+	// success. Refused with nothing changed: REMOTE_AHEAD when GitHub's branch has
+	// commits the local one lacks, REMOTE_ACCESS_DENIED without write access,
+	// PUSH_REJECTED and BRANCH_PROTECTED when GitHub refused it. PUSH_UNCERTAIN is
+	// one that failed after being sent: pushing again settles it. Session and
 	// CSRF.
-	FetchRemote(context.Context, *connect.Request[v1.FetchRemoteRequest]) (*connect.Response[v1.VersionControlStatus], error)
-	// PreviewPush reads what a push of the selected branch -- the work
-	// branch, or the base branch itself while none is chosen -- would do
-	// without sending anything: destination, branch, remote head (through the
-	// receive-pack advertisement, which GitHub only answers to an
-	// authorization that may write: REMOTE_ACCESS_DENIED otherwise), the local
-	// commits to publish, the repository paths they change, and which of
-	// those lie outside the scenario. Session required; no CSRF.
-	PreviewPush(context.Context, *connect.Request[v1.PreviewPushRequest]) (*connect.Response[v1.PushPreview], error)
-	// Push publishes the selected branch's head non-forced, from the remote
-	// head the preview showed: REMOTE_CHANGED when the remote moved since
-	// (nothing sent), PUSH_REJECTED when GitHub refused it (certain),
-	// BRANCH_PROTECTED when it refused it because the branch is protected
-	// (certain too), PUSH_UNCERTAIN when it failed after being sent (it may
-	// have been applied: the next PreviewPush reads whether it was). Never a deletion, never a commit made here, never
-	// a merge, rebase, or reset. Session and CSRF.
 	Push(context.Context, *connect.Request[v1.PushRequest]) (*connect.Response[v1.PushResponse], error)
-	// Pull fast-forwards the selected branch to the publication repository's
-	// copy of it as last fetched. Requires the remote-tracking commit the client
-	// saw (TARGET_CHANGED), the head it saw (HEAD_CHANGED), a current revision
-	// and binding, clean sources, and no deploy. Same commit: nothing changes;
-	// remote behind the head: nothing is rewound; divergence: DIVERGED with
-	// both heads and their merge base. Sources, branch, and binding move as one
-	// journaled transaction. No session: no credential is used.
-	Pull(context.Context, *connect.Request[v1.PullRequest]) (*connect.Response[v1.UpdateResponse], error)
-	// UpdateFromBase fast-forwards the selected branch, and the local base
-	// branch, to the base repository's base branch as last fetched, under the
-	// same rules as Pull.
-	UpdateFromBase(context.Context, *connect.Request[v1.UpdateFromBaseRequest]) (*connect.Response[v1.UpdateResponse], error)
-	// PreviewGitHubPullRequest reads what a pull request from the work branch
-	// of the publication repository to the base branch of the base repository
-	// would propose, creating nothing: both repositories re-verified by id,
-	// the branches' commits observed on GitHub, the pair's open pull
-	// request, and -- once the work is published and fetched --
-	// the proposal's commits and its changes across the whole repository,
-	// computed with the pull request's merge-base semantics. A proposal that
-	// cannot be created from here carries the reason in blocked. Session
-	// required; no CSRF (a read).
+	// UpdateBranch fast-forwards the selected branch to a branch of GitHub as last
+	// fetched (REMOTE_NOT_FETCHED when it is not there): its own copy, or the base
+	// branch. With nothing new nothing changes; when each side has commits the
+	// other lacks it is DIVERGED. A move replaces the sources, as SwitchBranch
+	// does: it requires clean sources (DIRTY_SOURCES), a scenario that is not
+	// deployed (DEPLOY_ACTIVE) and one that loads, and takes the passwords in
+	// clear out of scenario.yaml. Requires current expected_revision and
+	// expected_binding. No session: no credential is used.
+	UpdateBranch(context.Context, *connect.Request[v1.UpdateBranchRequest]) (*connect.Response[v1.UpdateBranchResponse], error)
+	// PreviewGitHubPullRequest reads what a pull request from the work branch to
+	// the base branch would propose, creating nothing: the pair's open pull
+	// request or, without one, the commits and files a new one would hold against
+	// the base branch as last fetched, or why it cannot be created. The base
+	// branch selected is NO_WORK_BRANCH. Session required; no CSRF (a read).
 	PreviewGitHubPullRequest(context.Context, *connect.Request[v1.PreviewGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestPreview], error)
 	// CreateGitHubPullRequest opens the pull request a preview showed, with
-	// the title and description the user confirmed. The branches are re-read
-	// first (PREVIEW_STALE when they moved), an open pull request of the pair
-	// is reused instead of duplicated, and a creation whose outcome is unknown
-	// is PULL_REQUEST_UNCERTAIN: another one reuses what it left. Never retried
-	// by the backend. Session and CSRF.
+	// the title and description the user confirmed. The work branch must still be
+	// at the commit previewed, here and on GitHub (PREVIEW_STALE); the base branch
+	// may have moved. One already open for the pair is returned instead, and a
+	// creation whose outcome is unknown is PULL_REQUEST_UNCERTAIN: another one
+	// settles it. Session and CSRF.
 	CreateGitHubPullRequest(context.Context, *connect.Request[v1.CreateGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestResult], error)
 	// InspectRemoval reports what deleting or unlinking a scenario would put
 	// at risk -- uncommitted changes, local branches with the commits only
@@ -402,7 +370,7 @@ func NewVersionControlServiceClient(httpClient connect.HTTPClient, baseURL strin
 			connect.WithSchema(versionControlServiceMethods.ByName("Commit")),
 			connect.WithClientOptions(opts...),
 		),
-		inspectRemoteRepository: connect.NewClient[v1.InspectRemoteRepositoryRequest, v1.RemoteRepositoryInfo](
+		inspectRemoteRepository: connect.NewClient[v1.InspectRemoteRepositoryRequest, v1.InspectRemoteRepositoryResponse](
 			httpClient,
 			baseURL+VersionControlServiceInspectRemoteRepositoryProcedure,
 			connect.WithSchema(versionControlServiceMethods.ByName("InspectRemoteRepository")),
@@ -426,22 +394,10 @@ func NewVersionControlServiceClient(httpClient connect.HTTPClient, baseURL strin
 			connect.WithSchema(versionControlServiceMethods.ByName("LinkRemoteScenario")),
 			connect.WithClientOptions(opts...),
 		),
-		setPublication: connect.NewClient[v1.SetPublicationRequest, v1.SetPublicationResponse](
-			httpClient,
-			baseURL+VersionControlServiceSetPublicationProcedure,
-			connect.WithSchema(versionControlServiceMethods.ByName("SetPublication")),
-			connect.WithClientOptions(opts...),
-		),
-		fetchRemote: connect.NewClient[v1.FetchRemoteRequest, v1.VersionControlStatus](
+		fetchRemote: connect.NewClient[v1.FetchRemoteRequest, v1.FetchRemoteResponse](
 			httpClient,
 			baseURL+VersionControlServiceFetchRemoteProcedure,
 			connect.WithSchema(versionControlServiceMethods.ByName("FetchRemote")),
-			connect.WithClientOptions(opts...),
-		),
-		previewPush: connect.NewClient[v1.PreviewPushRequest, v1.PushPreview](
-			httpClient,
-			baseURL+VersionControlServicePreviewPushProcedure,
-			connect.WithSchema(versionControlServiceMethods.ByName("PreviewPush")),
 			connect.WithClientOptions(opts...),
 		),
 		push: connect.NewClient[v1.PushRequest, v1.PushResponse](
@@ -450,16 +406,10 @@ func NewVersionControlServiceClient(httpClient connect.HTTPClient, baseURL strin
 			connect.WithSchema(versionControlServiceMethods.ByName("Push")),
 			connect.WithClientOptions(opts...),
 		),
-		pull: connect.NewClient[v1.PullRequest, v1.UpdateResponse](
+		updateBranch: connect.NewClient[v1.UpdateBranchRequest, v1.UpdateBranchResponse](
 			httpClient,
-			baseURL+VersionControlServicePullProcedure,
-			connect.WithSchema(versionControlServiceMethods.ByName("Pull")),
-			connect.WithClientOptions(opts...),
-		),
-		updateFromBase: connect.NewClient[v1.UpdateFromBaseRequest, v1.UpdateResponse](
-			httpClient,
-			baseURL+VersionControlServiceUpdateFromBaseProcedure,
-			connect.WithSchema(versionControlServiceMethods.ByName("UpdateFromBase")),
+			baseURL+VersionControlServiceUpdateBranchProcedure,
+			connect.WithSchema(versionControlServiceMethods.ByName("UpdateBranch")),
 			connect.WithClientOptions(opts...),
 		),
 		previewGitHubPullRequest: connect.NewClient[v1.PreviewGitHubPullRequestRequest, v1.GitHubPullRequestPreview](
@@ -501,16 +451,13 @@ type versionControlServiceClient struct {
 	switchBranch             *connect.Client[v1.SwitchBranchRequest, v1.SwitchBranchResponse]
 	prepareCommit            *connect.Client[v1.PrepareCommitRequest, v1.Preparation]
 	commit                   *connect.Client[v1.CommitRequest, v1.CommitResponse]
-	inspectRemoteRepository  *connect.Client[v1.InspectRemoteRepositoryRequest, v1.RemoteRepositoryInfo]
+	inspectRemoteRepository  *connect.Client[v1.InspectRemoteRepositoryRequest, v1.InspectRemoteRepositoryResponse]
 	listRemoteScenarios      *connect.Client[v1.ListRemoteScenariosRequest, v1.ListRemoteScenariosResponse]
 	importRemoteScenario     *connect.Client[v1.ImportRemoteScenarioRequest, v1.ImportScenarioResponse]
 	linkRemoteScenario       *connect.Client[v1.LinkRemoteScenarioRequest, v1.LinkScenarioResponse]
-	setPublication           *connect.Client[v1.SetPublicationRequest, v1.SetPublicationResponse]
-	fetchRemote              *connect.Client[v1.FetchRemoteRequest, v1.VersionControlStatus]
-	previewPush              *connect.Client[v1.PreviewPushRequest, v1.PushPreview]
+	fetchRemote              *connect.Client[v1.FetchRemoteRequest, v1.FetchRemoteResponse]
 	push                     *connect.Client[v1.PushRequest, v1.PushResponse]
-	pull                     *connect.Client[v1.PullRequest, v1.UpdateResponse]
-	updateFromBase           *connect.Client[v1.UpdateFromBaseRequest, v1.UpdateResponse]
+	updateBranch             *connect.Client[v1.UpdateBranchRequest, v1.UpdateBranchResponse]
 	previewGitHubPullRequest *connect.Client[v1.PreviewGitHubPullRequestRequest, v1.GitHubPullRequestPreview]
 	createGitHubPullRequest  *connect.Client[v1.CreateGitHubPullRequestRequest, v1.GitHubPullRequestResult]
 	inspectRemoval           *connect.Client[v1.InspectRemovalRequest, v1.RemovalReport]
@@ -568,7 +515,7 @@ func (c *versionControlServiceClient) Commit(ctx context.Context, req *connect.R
 }
 
 // InspectRemoteRepository calls heracles.v1.VersionControlService.InspectRemoteRepository.
-func (c *versionControlServiceClient) InspectRemoteRepository(ctx context.Context, req *connect.Request[v1.InspectRemoteRepositoryRequest]) (*connect.Response[v1.RemoteRepositoryInfo], error) {
+func (c *versionControlServiceClient) InspectRemoteRepository(ctx context.Context, req *connect.Request[v1.InspectRemoteRepositoryRequest]) (*connect.Response[v1.InspectRemoteRepositoryResponse], error) {
 	return c.inspectRemoteRepository.CallUnary(ctx, req)
 }
 
@@ -587,19 +534,9 @@ func (c *versionControlServiceClient) LinkRemoteScenario(ctx context.Context, re
 	return c.linkRemoteScenario.CallUnary(ctx, req)
 }
 
-// SetPublication calls heracles.v1.VersionControlService.SetPublication.
-func (c *versionControlServiceClient) SetPublication(ctx context.Context, req *connect.Request[v1.SetPublicationRequest]) (*connect.Response[v1.SetPublicationResponse], error) {
-	return c.setPublication.CallUnary(ctx, req)
-}
-
 // FetchRemote calls heracles.v1.VersionControlService.FetchRemote.
-func (c *versionControlServiceClient) FetchRemote(ctx context.Context, req *connect.Request[v1.FetchRemoteRequest]) (*connect.Response[v1.VersionControlStatus], error) {
+func (c *versionControlServiceClient) FetchRemote(ctx context.Context, req *connect.Request[v1.FetchRemoteRequest]) (*connect.Response[v1.FetchRemoteResponse], error) {
 	return c.fetchRemote.CallUnary(ctx, req)
-}
-
-// PreviewPush calls heracles.v1.VersionControlService.PreviewPush.
-func (c *versionControlServiceClient) PreviewPush(ctx context.Context, req *connect.Request[v1.PreviewPushRequest]) (*connect.Response[v1.PushPreview], error) {
-	return c.previewPush.CallUnary(ctx, req)
 }
 
 // Push calls heracles.v1.VersionControlService.Push.
@@ -607,14 +544,9 @@ func (c *versionControlServiceClient) Push(ctx context.Context, req *connect.Req
 	return c.push.CallUnary(ctx, req)
 }
 
-// Pull calls heracles.v1.VersionControlService.Pull.
-func (c *versionControlServiceClient) Pull(ctx context.Context, req *connect.Request[v1.PullRequest]) (*connect.Response[v1.UpdateResponse], error) {
-	return c.pull.CallUnary(ctx, req)
-}
-
-// UpdateFromBase calls heracles.v1.VersionControlService.UpdateFromBase.
-func (c *versionControlServiceClient) UpdateFromBase(ctx context.Context, req *connect.Request[v1.UpdateFromBaseRequest]) (*connect.Response[v1.UpdateResponse], error) {
-	return c.updateFromBase.CallUnary(ctx, req)
+// UpdateBranch calls heracles.v1.VersionControlService.UpdateBranch.
+func (c *versionControlServiceClient) UpdateBranch(ctx context.Context, req *connect.Request[v1.UpdateBranchRequest]) (*connect.Response[v1.UpdateBranchResponse], error) {
+	return c.updateBranch.CallUnary(ctx, req)
 }
 
 // PreviewGitHubPullRequest calls heracles.v1.VersionControlService.PreviewGitHubPullRequest.
@@ -728,10 +660,9 @@ type VersionControlServiceHandler interface {
 	// uncommitted change. A retry of a commit whose outcome was lost returns the
 	// commit the first call recorded rather than recording a second one.
 	Commit(context.Context, *connect.Request[v1.CommitRequest]) (*connect.Response[v1.CommitResponse], error)
-	// InspectRemoteRepository reads a GitHub repository -- identity, fork
-	// network, state, the account's role permissions -- and its branches.
-	// Session required; no CSRF (a read).
-	InspectRemoteRepository(context.Context, *connect.Request[v1.InspectRemoteRepositoryRequest]) (*connect.Response[v1.RemoteRepositoryInfo], error)
+	// InspectRemoteRepository reads a GitHub repository's default branch and
+	// branches. Session required; no CSRF (a read).
+	InspectRemoteRepository(context.Context, *connect.Request[v1.InspectRemoteRepositoryRequest]) (*connect.Response[v1.InspectRemoteRepositoryResponse], error)
 	// ListRemoteScenarios lists the scenarios committed on a branch of a
 	// GitHub repository from its tree listing; nothing is downloaded.
 	// Session required; no CSRF.
@@ -741,73 +672,51 @@ type VersionControlServiceHandler interface {
 	// into the new scenario's private storage and the subtree at
 	// scenario_path becomes its src/. The scenario appears only once sources,
 	// storage, binding, and identity are in place; a failure, a cancellation,
-	// or the end of the authorization leaves nothing. A publication
-	// repository, when named, must be the base or an existing fork in its
-	// network (PUBLICATION_INVALID); none is ever created. Session and CSRF.
+	// or the end of the authorization leaves nothing. A taken id is replaced
+	// only with replacement. Session and CSRF.
 	ImportRemoteScenario(context.Context, *connect.Request[v1.ImportRemoteScenarioRequest]) (*connect.Response[v1.ImportScenarioResponse], error)
 	// LinkRemoteScenario links an existing, unlinked local scenario to a
 	// GitHub repository under the rule of LinkScenario: a path the branch does
 	// not hold, or one holding the scenario as a commit would record it;
-	// anything else is LINK_AMBIGUOUS and nothing is written. Session and CSRF.
+	// anything else is LINK_AMBIGUOUS and nothing is written. The scenario may
+	// be deployed. Session and CSRF.
 	LinkRemoteScenario(context.Context, *connect.Request[v1.LinkRemoteScenarioRequest]) (*connect.Response[v1.LinkScenarioResponse], error)
-	// SetPublication chooses where the selected branch is pushed: the base
-	// repository or an existing fork in its network, verified on GitHub. It
-	// writes a new binding state and forgets the previous publication's
-	// remote state; refused while a push or a pull request is being
-	// sent (REMOTE_OPERATION_PENDING).
-	// Session and CSRF.
-	SetPublication(context.Context, *connect.Request[v1.SetPublicationRequest]) (*connect.Response[v1.SetPublicationResponse], error)
-	// FetchRemote updates the remote-tracking references and objects (base
-	// branch from the base repository; the selected branch from the
-	// publication repository, once one is chosen) without touching the
-	// sources, the selected branch, or any local branch, and records when the
-	// remote was verified -- or when and why verifying failed. Session and
+	// FetchRemote reads what GitHub has of every local branch, into the private
+	// storage only: the sources and the local branches stay. The status then
+	// compares them, and says when the check succeeded or that it failed. A fetch
+	// the client cancels, or that the end of the authorization cuts, is no
+	// failed check. Session and CSRF.
+	FetchRemote(context.Context, *connect.Request[v1.FetchRemoteRequest]) (*connect.Response[v1.FetchRemoteResponse], error)
+	// Push publishes the selected branch -- the work branch, or the base branch
+	// while none is chosen -- at the commit the user reviewed (HEAD_CHANGED when
+	// the branch moved since), non-forced. A commit GitHub already has is a
+	// success. Refused with nothing changed: REMOTE_AHEAD when GitHub's branch has
+	// commits the local one lacks, REMOTE_ACCESS_DENIED without write access,
+	// PUSH_REJECTED and BRANCH_PROTECTED when GitHub refused it. PUSH_UNCERTAIN is
+	// one that failed after being sent: pushing again settles it. Session and
 	// CSRF.
-	FetchRemote(context.Context, *connect.Request[v1.FetchRemoteRequest]) (*connect.Response[v1.VersionControlStatus], error)
-	// PreviewPush reads what a push of the selected branch -- the work
-	// branch, or the base branch itself while none is chosen -- would do
-	// without sending anything: destination, branch, remote head (through the
-	// receive-pack advertisement, which GitHub only answers to an
-	// authorization that may write: REMOTE_ACCESS_DENIED otherwise), the local
-	// commits to publish, the repository paths they change, and which of
-	// those lie outside the scenario. Session required; no CSRF.
-	PreviewPush(context.Context, *connect.Request[v1.PreviewPushRequest]) (*connect.Response[v1.PushPreview], error)
-	// Push publishes the selected branch's head non-forced, from the remote
-	// head the preview showed: REMOTE_CHANGED when the remote moved since
-	// (nothing sent), PUSH_REJECTED when GitHub refused it (certain),
-	// BRANCH_PROTECTED when it refused it because the branch is protected
-	// (certain too), PUSH_UNCERTAIN when it failed after being sent (it may
-	// have been applied: the next PreviewPush reads whether it was). Never a deletion, never a commit made here, never
-	// a merge, rebase, or reset. Session and CSRF.
 	Push(context.Context, *connect.Request[v1.PushRequest]) (*connect.Response[v1.PushResponse], error)
-	// Pull fast-forwards the selected branch to the publication repository's
-	// copy of it as last fetched. Requires the remote-tracking commit the client
-	// saw (TARGET_CHANGED), the head it saw (HEAD_CHANGED), a current revision
-	// and binding, clean sources, and no deploy. Same commit: nothing changes;
-	// remote behind the head: nothing is rewound; divergence: DIVERGED with
-	// both heads and their merge base. Sources, branch, and binding move as one
-	// journaled transaction. No session: no credential is used.
-	Pull(context.Context, *connect.Request[v1.PullRequest]) (*connect.Response[v1.UpdateResponse], error)
-	// UpdateFromBase fast-forwards the selected branch, and the local base
-	// branch, to the base repository's base branch as last fetched, under the
-	// same rules as Pull.
-	UpdateFromBase(context.Context, *connect.Request[v1.UpdateFromBaseRequest]) (*connect.Response[v1.UpdateResponse], error)
-	// PreviewGitHubPullRequest reads what a pull request from the work branch
-	// of the publication repository to the base branch of the base repository
-	// would propose, creating nothing: both repositories re-verified by id,
-	// the branches' commits observed on GitHub, the pair's open pull
-	// request, and -- once the work is published and fetched --
-	// the proposal's commits and its changes across the whole repository,
-	// computed with the pull request's merge-base semantics. A proposal that
-	// cannot be created from here carries the reason in blocked. Session
-	// required; no CSRF (a read).
+	// UpdateBranch fast-forwards the selected branch to a branch of GitHub as last
+	// fetched (REMOTE_NOT_FETCHED when it is not there): its own copy, or the base
+	// branch. With nothing new nothing changes; when each side has commits the
+	// other lacks it is DIVERGED. A move replaces the sources, as SwitchBranch
+	// does: it requires clean sources (DIRTY_SOURCES), a scenario that is not
+	// deployed (DEPLOY_ACTIVE) and one that loads, and takes the passwords in
+	// clear out of scenario.yaml. Requires current expected_revision and
+	// expected_binding. No session: no credential is used.
+	UpdateBranch(context.Context, *connect.Request[v1.UpdateBranchRequest]) (*connect.Response[v1.UpdateBranchResponse], error)
+	// PreviewGitHubPullRequest reads what a pull request from the work branch to
+	// the base branch would propose, creating nothing: the pair's open pull
+	// request or, without one, the commits and files a new one would hold against
+	// the base branch as last fetched, or why it cannot be created. The base
+	// branch selected is NO_WORK_BRANCH. Session required; no CSRF (a read).
 	PreviewGitHubPullRequest(context.Context, *connect.Request[v1.PreviewGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestPreview], error)
 	// CreateGitHubPullRequest opens the pull request a preview showed, with
-	// the title and description the user confirmed. The branches are re-read
-	// first (PREVIEW_STALE when they moved), an open pull request of the pair
-	// is reused instead of duplicated, and a creation whose outcome is unknown
-	// is PULL_REQUEST_UNCERTAIN: another one reuses what it left. Never retried
-	// by the backend. Session and CSRF.
+	// the title and description the user confirmed. The work branch must still be
+	// at the commit previewed, here and on GitHub (PREVIEW_STALE); the base branch
+	// may have moved. One already open for the pair is returned instead, and a
+	// creation whose outcome is unknown is PULL_REQUEST_UNCERTAIN: another one
+	// settles it. Session and CSRF.
 	CreateGitHubPullRequest(context.Context, *connect.Request[v1.CreateGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestResult], error)
 	// InspectRemoval reports what deleting or unlinking a scenario would put
 	// at risk -- uncommitted changes, local branches with the commits only
@@ -915,22 +824,10 @@ func NewVersionControlServiceHandler(svc VersionControlServiceHandler, opts ...c
 		connect.WithSchema(versionControlServiceMethods.ByName("LinkRemoteScenario")),
 		connect.WithHandlerOptions(opts...),
 	)
-	versionControlServiceSetPublicationHandler := connect.NewUnaryHandler(
-		VersionControlServiceSetPublicationProcedure,
-		svc.SetPublication,
-		connect.WithSchema(versionControlServiceMethods.ByName("SetPublication")),
-		connect.WithHandlerOptions(opts...),
-	)
 	versionControlServiceFetchRemoteHandler := connect.NewUnaryHandler(
 		VersionControlServiceFetchRemoteProcedure,
 		svc.FetchRemote,
 		connect.WithSchema(versionControlServiceMethods.ByName("FetchRemote")),
-		connect.WithHandlerOptions(opts...),
-	)
-	versionControlServicePreviewPushHandler := connect.NewUnaryHandler(
-		VersionControlServicePreviewPushProcedure,
-		svc.PreviewPush,
-		connect.WithSchema(versionControlServiceMethods.ByName("PreviewPush")),
 		connect.WithHandlerOptions(opts...),
 	)
 	versionControlServicePushHandler := connect.NewUnaryHandler(
@@ -939,16 +836,10 @@ func NewVersionControlServiceHandler(svc VersionControlServiceHandler, opts ...c
 		connect.WithSchema(versionControlServiceMethods.ByName("Push")),
 		connect.WithHandlerOptions(opts...),
 	)
-	versionControlServicePullHandler := connect.NewUnaryHandler(
-		VersionControlServicePullProcedure,
-		svc.Pull,
-		connect.WithSchema(versionControlServiceMethods.ByName("Pull")),
-		connect.WithHandlerOptions(opts...),
-	)
-	versionControlServiceUpdateFromBaseHandler := connect.NewUnaryHandler(
-		VersionControlServiceUpdateFromBaseProcedure,
-		svc.UpdateFromBase,
-		connect.WithSchema(versionControlServiceMethods.ByName("UpdateFromBase")),
+	versionControlServiceUpdateBranchHandler := connect.NewUnaryHandler(
+		VersionControlServiceUpdateBranchProcedure,
+		svc.UpdateBranch,
+		connect.WithSchema(versionControlServiceMethods.ByName("UpdateBranch")),
 		connect.WithHandlerOptions(opts...),
 	)
 	versionControlServicePreviewGitHubPullRequestHandler := connect.NewUnaryHandler(
@@ -1005,18 +896,12 @@ func NewVersionControlServiceHandler(svc VersionControlServiceHandler, opts ...c
 			versionControlServiceImportRemoteScenarioHandler.ServeHTTP(w, r)
 		case VersionControlServiceLinkRemoteScenarioProcedure:
 			versionControlServiceLinkRemoteScenarioHandler.ServeHTTP(w, r)
-		case VersionControlServiceSetPublicationProcedure:
-			versionControlServiceSetPublicationHandler.ServeHTTP(w, r)
 		case VersionControlServiceFetchRemoteProcedure:
 			versionControlServiceFetchRemoteHandler.ServeHTTP(w, r)
-		case VersionControlServicePreviewPushProcedure:
-			versionControlServicePreviewPushHandler.ServeHTTP(w, r)
 		case VersionControlServicePushProcedure:
 			versionControlServicePushHandler.ServeHTTP(w, r)
-		case VersionControlServicePullProcedure:
-			versionControlServicePullHandler.ServeHTTP(w, r)
-		case VersionControlServiceUpdateFromBaseProcedure:
-			versionControlServiceUpdateFromBaseHandler.ServeHTTP(w, r)
+		case VersionControlServiceUpdateBranchProcedure:
+			versionControlServiceUpdateBranchHandler.ServeHTTP(w, r)
 		case VersionControlServicePreviewGitHubPullRequestProcedure:
 			versionControlServicePreviewGitHubPullRequestHandler.ServeHTTP(w, r)
 		case VersionControlServiceCreateGitHubPullRequestProcedure:
@@ -1074,7 +959,7 @@ func (UnimplementedVersionControlServiceHandler) Commit(context.Context, *connec
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.Commit is not implemented"))
 }
 
-func (UnimplementedVersionControlServiceHandler) InspectRemoteRepository(context.Context, *connect.Request[v1.InspectRemoteRepositoryRequest]) (*connect.Response[v1.RemoteRepositoryInfo], error) {
+func (UnimplementedVersionControlServiceHandler) InspectRemoteRepository(context.Context, *connect.Request[v1.InspectRemoteRepositoryRequest]) (*connect.Response[v1.InspectRemoteRepositoryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.InspectRemoteRepository is not implemented"))
 }
 
@@ -1090,28 +975,16 @@ func (UnimplementedVersionControlServiceHandler) LinkRemoteScenario(context.Cont
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.LinkRemoteScenario is not implemented"))
 }
 
-func (UnimplementedVersionControlServiceHandler) SetPublication(context.Context, *connect.Request[v1.SetPublicationRequest]) (*connect.Response[v1.SetPublicationResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.SetPublication is not implemented"))
-}
-
-func (UnimplementedVersionControlServiceHandler) FetchRemote(context.Context, *connect.Request[v1.FetchRemoteRequest]) (*connect.Response[v1.VersionControlStatus], error) {
+func (UnimplementedVersionControlServiceHandler) FetchRemote(context.Context, *connect.Request[v1.FetchRemoteRequest]) (*connect.Response[v1.FetchRemoteResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.FetchRemote is not implemented"))
-}
-
-func (UnimplementedVersionControlServiceHandler) PreviewPush(context.Context, *connect.Request[v1.PreviewPushRequest]) (*connect.Response[v1.PushPreview], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.PreviewPush is not implemented"))
 }
 
 func (UnimplementedVersionControlServiceHandler) Push(context.Context, *connect.Request[v1.PushRequest]) (*connect.Response[v1.PushResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.Push is not implemented"))
 }
 
-func (UnimplementedVersionControlServiceHandler) Pull(context.Context, *connect.Request[v1.PullRequest]) (*connect.Response[v1.UpdateResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.Pull is not implemented"))
-}
-
-func (UnimplementedVersionControlServiceHandler) UpdateFromBase(context.Context, *connect.Request[v1.UpdateFromBaseRequest]) (*connect.Response[v1.UpdateResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.UpdateFromBase is not implemented"))
+func (UnimplementedVersionControlServiceHandler) UpdateBranch(context.Context, *connect.Request[v1.UpdateBranchRequest]) (*connect.Response[v1.UpdateBranchResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.UpdateBranch is not implemented"))
 }
 
 func (UnimplementedVersionControlServiceHandler) PreviewGitHubPullRequest(context.Context, *connect.Request[v1.PreviewGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestPreview], error) {

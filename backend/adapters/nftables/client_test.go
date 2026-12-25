@@ -14,7 +14,6 @@ import (
 
 	nft "github.com/google/nftables"
 	"github.com/google/nftables/expr"
-	"github.com/google/nftables/userdata"
 	"golang.org/x/sys/unix"
 )
 
@@ -79,15 +78,6 @@ func TestNewContactsNothing(t *testing.T) {
 	}
 	if c.conn == nil || c.bridgeFilter || c.table != "heracles-ab12cd34" {
 		t.Fatalf("New = %+v, want a connection on table heracles-ab12cd34 and no bridge filtering before Probe", c)
-	}
-}
-
-// TestNewRefusesInvalidHome refuses a home id a table name cannot carry.
-func TestNewRefusesInvalidHome(t *testing.T) {
-	for _, home := range []string{"", "AB12", "a-b", "a b", strings.Repeat("a", 33)} {
-		if _, err := New(home); err == nil {
-			t.Errorf("New(%q) = nil error, want a refusal", home)
-		}
 	}
 }
 
@@ -312,64 +302,16 @@ func TestTeardown(t *testing.T) {
 	}
 }
 
-// TestReset drops the client's table in every family that has one, keeps
-// other homes' tables, skips absent tables, and drops nothing
-// when the ruleset cannot be read.
-func TestReset(t *testing.T) {
-	t.Run("drops only its own table", func(t *testing.T) {
-		k := newFakeKernel()
-		k.seed(forwardChain, mustTag(t, "s1"))
-		k.seed(input6Chain, mustTag(t, "s1"))
-		k.seedIn(TableName("other"), forwardChain, mustTag(t, "s1"))
-		k.tables[fakeTable{byte(nft.TableFamilyIPv4), "docker"}] = true
-		if err := k.client(t, true).Reset(quietCtx()); err != nil {
-			t.Fatalf("Reset: %v", err)
-		}
-		want := map[fakeTable]bool{
-			{byte(nft.TableFamilyIPv4), "docker"}:           true,
-			{byte(nft.TableFamilyIPv4), TableName("other")}: true,
-		}
-		if !reflect.DeepEqual(k.tables, want) {
-			t.Fatalf("tables after Reset = %v, want %v", k.tables, want)
-		}
-	})
-	t.Run("absent tables are a no-op", func(t *testing.T) {
-		k := newFakeKernel()
-		if err := k.client(t, true).Reset(quietCtx()); err != nil {
-			t.Fatalf("Reset: %v", err)
-		}
-	})
-	t.Run("unreadable ruleset drops nothing", func(t *testing.T) {
-		k := newFakeKernel()
-		k.seed(forwardChain, mustTag(t, "s1"))
-		k.fail[unix.NFT_MSG_GETTABLE] = unix.EIO
-		if err := k.client(t, true).Reset(quietCtx()); err == nil {
-			t.Fatal("Reset = nil, want an error")
-		}
-		if len(k.tables) != 1 {
-			t.Fatalf("tables = %v, want the heracles table kept", k.tables)
-		}
-	})
-	t.Run("rejected batch", func(t *testing.T) {
-		k := newFakeKernel()
-		k.seed(forwardChain)
-		k.fail[unix.NFT_MSG_DELTABLE] = unix.EBUSY
-		if err := k.client(t, true).Reset(quietCtx()); err == nil {
-			t.Fatal("Reset = nil, want an error")
-		}
-	})
-}
-
-// TestDropStale drops the tables of gone homes that still hold a Heracles rule, and keeps its own table, live homes'
-// tables, empty or foreign-tagged ones and non-Heracles tables.
+// TestDropStale drops the client's own table without asking whether its home is
+// live, with those of gone homes, empty or not, in every family, and keeps
+// live homes' tables and those Heracles does not name.
 func TestDropStale(t *testing.T) {
 	k := newFakeKernel()
 	k.seed(forwardChain, mustTag(t, "s1"))
 	k.seedIn(TableName("gone"), forwardChain, mustTag(t, "s1"))
 	k.seedIn(TableName("gone"), input6Chain, mustTag(t, "s1"))
-	k.seedIn(TableName("live"), forwardChain, mustTag(t, "s1"))
 	k.seedIn(TableName("empty"), forwardChain)
-	k.seedIn(TableName("other"), forwardChain, userdata.AppendString(nil, userdata.TypeComment, "not heracles"))
+	k.seedIn(TableName("live"), forwardChain, mustTag(t, "s1"))
 	k.seedIn("docker", forwardChain, mustTag(t, "s1"))
 	var asked []string
 	live := func(home string) bool {
@@ -377,18 +319,12 @@ func TestDropStale(t *testing.T) {
 		return home == "live"
 	}
 	n, err := k.client(t, true).DropStale(quietCtx(), live)
-	if err != nil {
-		t.Fatalf("DropStale: %v", err)
-	}
-	if n != 2 {
-		t.Fatalf("DropStale dropped %d tables, want 2 (gone in two families)", n)
+	if err != nil || n != 3 {
+		t.Fatalf("DropStale = %d, %v; want 3 tables of other homes (gone in two families, empty)", n, err)
 	}
 	want := map[fakeTable]bool{
-		{byte(nft.TableFamilyIPv4), testTable}:          true,
-		{byte(nft.TableFamilyIPv4), TableName("live")}:  true,
-		{byte(nft.TableFamilyIPv4), TableName("empty")}: true,
-		{byte(nft.TableFamilyIPv4), TableName("other")}: true,
-		{byte(nft.TableFamilyIPv4), "docker"}:           true,
+		{byte(nft.TableFamilyIPv4), TableName("live")}: true,
+		{byte(nft.TableFamilyIPv4), "docker"}:          true,
 	}
 	if !reflect.DeepEqual(k.tables, want) {
 		t.Fatalf("tables after DropStale = %v, want %v", k.tables, want)
@@ -402,7 +338,7 @@ func TestDropStale(t *testing.T) {
 // reports a rejected batch.
 func TestDropStaleFailures(t *testing.T) {
 	gone := func(string) bool { return false }
-	for _, msg := range []uint16{unix.NFT_MSG_GETTABLE, unix.NFT_MSG_GETCHAIN, unix.NFT_MSG_GETRULE, unix.NFT_MSG_DELTABLE} {
+	for _, msg := range []uint16{unix.NFT_MSG_GETTABLE, unix.NFT_MSG_DELTABLE} {
 		k := newFakeKernel()
 		k.seedIn(TableName("gone"), forwardChain, mustTag(t, "old"))
 		k.fail[msg] = unix.EIO

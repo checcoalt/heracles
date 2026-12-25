@@ -7,8 +7,13 @@ import (
 	"heracles/backend/schema"
 )
 
-// Template loads tutorial template id as CreateScenario would copy it, with the
-// node types it carries. Templates are read-only, so no scenario lock is taken.
+// TutorialSection aliases tutorial.Section.
+type TutorialSection = tutorial.Section
+
+// TutorialChapter aliases tutorial.Chapter.
+type TutorialChapter = tutorial.Chapter
+
+// Template loads tutorial template id with the node types it carries. Templates are read-only, so no scenario lock is taken.
 func (o *Library) Template(ctx context.Context, id string) (*schema.Scenario, error) {
 	dir, err := o.tutorials.TemplateDir(id)
 	if err != nil {
@@ -18,12 +23,11 @@ func (o *Library) Template(ctx context.Context, id string) (*schema.Scenario, er
 }
 
 // Tutorials returns the tutorial catalog's sections in display order.
-func (o *Library) Tutorials() []tutorial.Section {
+func (o *Library) Tutorials() []TutorialSection {
 	return o.tutorials.Sections
 }
 
-// TutorialChapterImages returns the images the Markdown of the chapter with
-// slug cites; an unknown slug is ErrChapterNotFound.
-func (o *Library) TutorialChapterImages(slug string) ([]tutorial.Image, error) {
-	return o.tutorials.ChapterImages(slug)
+// TutorialChapter returns the chapter with slug, or ErrChapterNotFound.
+func (o *Library) TutorialChapter(slug string) (TutorialChapter, error) {
+	return o.tutorials.Chapter(slug)
 }

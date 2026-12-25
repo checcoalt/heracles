@@ -91,11 +91,11 @@ RUN setcap cap_net_admin,cap_net_raw,cap_sys_ptrace,cap_sys_admin+eip /usr/local
 # replaces this default user with the invoking one.
 USER 65532:65532
 
-# The API listens on config.toml's [api] address, 127.0.0.1:8080 by default, in
-# the host's network namespace; set HERACLES_HEALTH_ADDRESS when it differs.
-ENV HERACLES_HEALTH_ADDRESS=127.0.0.1:8080
+# The API listens on config.toml's [api] address in the host's network namespace.
+# The binary writes the URL it answers at in the home's heracles.lock, which the
+# check connects to.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["bash", "-c", "exec 3<>\"/dev/tcp/${HERACLES_HEALTH_ADDRESS%:*}/${HERACLES_HEALTH_ADDRESS##*:}\""]
+    CMD ["bash", "-c", "read -r url < \"$HERACLES_HOME/heracles.lock\" && address=${url#http://} && host=${address%:*} && host=${host#[} && exec 3<>\"/dev/tcp/${host%]}/${address##*:}\""]
 
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/heracles"]

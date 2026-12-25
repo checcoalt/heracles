@@ -49,7 +49,7 @@ func (s *authServer) authorize(b *apiBrowser) {
 // githubReasonOf is reasonOf's reason alone.
 func githubReasonOf(t *testing.T, err error) heraclesv1.GitHubErrorReason {
 	t.Helper()
-	_, reason, _ := reasonOf(t, err)
+	_, reason := reasonOf(t, err)
 	return reason
 }
 
@@ -58,7 +58,7 @@ func TestRemoteOperationsResolveTheSessionByEffect(t *testing.T) {
 	s := newAuthServerWith(t, githubauth.IntegrationReady, fake)
 	ctx := context.Background()
 	fetch := &heraclesv1.FetchRemoteRequest{ScenarioId: "plant"}
-	preview := &heraclesv1.PreviewPushRequest{ScenarioId: "plant"}
+	inspect := &heraclesv1.InspectRemoteRepositoryRequest{Owner: "lab", Name: "plant"}
 
 	// No cookie at all.
 	anonymous := s.browser(s.url)
@@ -74,8 +74,8 @@ func TestRemoteOperationsResolveTheSessionByEffect(t *testing.T) {
 	if _, err := b.vcs.FetchRemote(ctx, withCSRF(b, fetch)); githubReasonOf(t, err) != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_NOT_AUTHORIZED {
 		t.Fatalf("FetchRemote unauthenticated = %v", err)
 	}
-	if _, err := b.vcs.PreviewPush(ctx, connect.NewRequest(preview)); githubReasonOf(t, err) != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_NOT_AUTHORIZED {
-		t.Fatalf("PreviewPush unauthenticated = %v", err)
+	if _, err := b.vcs.InspectRemoteRepository(ctx, connect.NewRequest(inspect)); githubReasonOf(t, err) != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_NOT_AUTHORIZED {
+		t.Fatalf("InspectRemoteRepository unauthenticated = %v", err)
 	}
 	if fake.gotMethod != "" {
 		t.Fatalf("the service ran %s without an authorization", fake.gotMethod)
@@ -84,8 +84,8 @@ func TestRemoteOperationsResolveTheSessionByEffect(t *testing.T) {
 	s.authorize(b)
 	// A read needs the session alone; the service receives the session's
 	// own authorization, never anything from the request body.
-	if _, err := b.vcs.PreviewPush(ctx, connect.NewRequest(preview)); err != nil || fake.gotMethod != "PreviewPush" || fake.gotToken != wireAccessToken {
-		t.Fatalf("PreviewPush authorized = %v (method %q, token %q)", err, fake.gotMethod, fake.gotToken)
+	if _, err := b.vcs.InspectRemoteRepository(ctx, connect.NewRequest(inspect)); err != nil || fake.gotMethod != "InspectRemoteRepository" || fake.gotToken != wireAccessToken {
+		t.Fatalf("InspectRemoteRepository authorized = %v (method %q, token %q)", err, fake.gotMethod, fake.gotToken)
 	}
 	writes := map[string]func(*connect.Request[heraclesv1.FetchRemoteRequest]) error{
 		"FetchRemote": func(r *connect.Request[heraclesv1.FetchRemoteRequest]) error {
@@ -115,10 +115,6 @@ func TestRemoteOperationsResolveTheSessionByEffect(t *testing.T) {
 			_, err := b.vcs.LinkRemoteScenario(ctx, connect.NewRequest(&heraclesv1.LinkRemoteScenarioRequest{ScenarioId: "x"}))
 			return err
 		},
-		func() error {
-			_, err := b.vcs.SetPublication(ctx, connect.NewRequest(&heraclesv1.SetPublicationRequest{ScenarioId: "x"}))
-			return err
-		},
 	} {
 		if err := write(); githubReasonOf(t, err) != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_CSRF_INVALID {
 			t.Fatalf("a remote write without CSRF = %v", err)
@@ -130,15 +126,14 @@ func TestRemoteOperationsResolveTheSessionByEffect(t *testing.T) {
 	if _, err := other.vcs.FetchRemote(ctx, withCSRF(other, fetch)); githubReasonOf(t, err) != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_NOT_AUTHORIZED {
 		t.Fatalf("another profile = %v", err)
 	}
-	// A hostile page is refused by the exposure policy before anything.
+	// A hostile page is refused by the origin policy before anything.
 	hostile := s.browser("http://evil.example")
-	if _, err := hostile.vcs.PreviewPush(ctx, connect.NewRequest(preview)); connect.CodeOf(err) != connect.CodePermissionDenied {
+	if _, err := hostile.vcs.InspectRemoteRepository(ctx, connect.NewRequest(inspect)); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatalf("hostile origin = %v", err)
 	}
-	// Pull and UpdateFromBase use no credential and need no session.
-	fake.update = vcs.UpdateResult{BindingResult: vcs.BindingResult{Revision: "r2", Binding: binding}, Outcome: vcs.UpdateUnchanged}
-	if _, err := anonymous.vcs.Pull(ctx, connect.NewRequest(&heraclesv1.PullRequest{ScenarioId: "plant"})); err != nil || fake.gotMethod != "Pull" {
-		t.Fatalf("Pull without a session = %v", err)
+	// UpdateBranch uses no credential and needs no session.
+	if _, err := anonymous.vcs.UpdateBranch(ctx, connect.NewRequest(&heraclesv1.UpdateBranchRequest{ScenarioId: "plant"})); err != nil || fake.gotMethod != "UpdateBranch" {
+		t.Fatalf("UpdateBranch without a session = %v", err)
 	}
 	// After a logout the session's authorization is gone.
 	if _, err := b.github.Logout(ctx, withCSRF(b, &heraclesv1.LogoutRequest{})); err != nil {
@@ -158,7 +153,7 @@ func TestRemoteOperationsWithTheIntegrationDisabled(t *testing.T) {
 	fake := &fakeVersionControl{}
 	client := newVCSClient(t, fake)
 	_, err := client.FetchRemote(context.Background(), connect.NewRequest(&heraclesv1.FetchRemoteRequest{ScenarioId: "plant"}))
-	if code, reason, _ := reasonOf(t, err); code != connect.CodeFailedPrecondition || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_INTEGRATION_DISABLED {
+	if code, reason := reasonOf(t, err); code != connect.CodeFailedPrecondition || reason != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_INTEGRATION_DISABLED {
 		t.Fatalf("FetchRemote disabled = %v %v", code, reason)
 	}
 	if fake.gotMethod != "" {
@@ -168,17 +163,13 @@ func TestRemoteOperationsWithTheIntegrationDisabled(t *testing.T) {
 
 func TestRemoteRoundTripsOverTheWire(t *testing.T) {
 	ctx := context.Background()
-	remote := vcs.Remote{Provider: "github.com", Base: vcs.RemoteRepository{ID: 100, Owner: "owner", Name: "repo"}, Publication: vcs.RemoteRepository{ID: 200, Owner: "me", Name: "repo"}}
 	b := binding
-	b.Remote = remote
+	b.Remote = vcs.RemoteRepository{ID: 100, Owner: "owner", Name: "repo"}
 	fake := &fakeVersionControl{
 		status: vcs.Status{Revision: "r1", Linked: true, Binding: b, Base: commit, Current: commit, Remote: &vcs.RemoteStatus{
-			BaseHead: "abc", PublicationHead: "def", VerifiedAt: when, AttemptedAt: when, Failure: "unavailable",
-			Freshness:   vcs.FreshnessUnverifiable,
-			Base:        vcs.Comparison{Known: true, Kind: vcs.RelationBehind, RemoteOnly: 2, MergeBase: "abc"},
-			Publication: vcs.Comparison{Known: true, Kind: vcs.RelationAhead, LocalOnly: 1},
+			VerifiedAt: when, FailedAt: when.Add(time.Hour), Freshness: vcs.FreshnessUnverifiable, Base: &vcs.Comparison{LocalOnly: 1, RemoteOnly: 2},
 		}},
-		update: vcs.UpdateResult{BindingResult: vcs.BindingResult{Revision: "r2", Binding: b}, SourcesReplaced: true, Outcome: vcs.UpdateFastForwarded, BaseAdvanced: true},
+		update: vcs.UpdateResult{Revision: "r2", SourcesReplaced: true},
 	}
 	client := newVCSClient(t, fake)
 	st, err := client.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: "plant"}))
@@ -186,28 +177,17 @@ func TestRemoteRoundTripsOverTheWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	rs := st.Msg.GetRemote()
-	if st.Msg.GetBinding().GetRemote().GetPublication().GetId() != 200 || rs.GetFreshness() != heraclesv1.RemoteFreshness_REMOTE_FRESHNESS_UNVERIFIABLE ||
-		rs.GetBase().GetKind() != heraclesv1.RelationKind_RELATION_KIND_BEHIND || rs.GetBase().GetRemoteOnly() != 2 || rs.GetPublication().GetLocalOnly() != 1 ||
-		rs.GetVerifiedAt() == nil || rs.GetFailure() != "unavailable" {
+	if r := st.Msg.GetBinding().GetRemote(); r.GetOwner() != "owner" || r.GetName() != "repo" || rs.GetFreshness() != heraclesv1.RemoteFreshness_REMOTE_FRESHNESS_UNVERIFIABLE ||
+		rs.GetBase().GetLocalOnly() != 1 || rs.GetBase().GetRemoteOnly() != 2 || rs.GetBranch() != nil ||
+		!rs.GetVerifiedAt().AsTime().Equal(when) || !rs.GetFailedAt().AsTime().Equal(when.Add(time.Hour)) {
 		t.Fatalf("remote status = %+v", rs)
 	}
-	req := &heraclesv1.UpdateFromBaseRequest{ScenarioId: "plant", ExpectedRevision: "r1", ExpectedBinding: "tok", ExpectedHead: "abc", ExpectedTarget: "def"}
-	res, err := client.UpdateFromBase(ctx, connect.NewRequest(req))
-	if err != nil || res.Msg.GetOutcome() != heraclesv1.UpdateOutcome_UPDATE_OUTCOME_FAST_FORWARDED || !res.Msg.GetBaseAdvanced() || !res.Msg.GetSourcesReplaced() {
-		t.Fatalf("UpdateFromBase = %+v, %v", res, err)
+	res, err := client.UpdateBranch(ctx, connect.NewRequest(&heraclesv1.UpdateBranchRequest{ScenarioId: "plant", ExpectedRevision: "r1", ExpectedBinding: "tok", SourceBranch: "main"}))
+	if err != nil || res.Msg.GetRevision() != "r2" || !res.Msg.GetSourcesReplaced() || fake.gotRevision != "r1" || fake.gotBinding != "tok" || fake.gotSource != "main" {
+		t.Fatalf("UpdateBranch = %+v, %v", res, err)
 	}
-	if fake.gotUpdate != (vcs.UpdateRequest{ExpectedRevision: "r1", ExpectedBinding: "tok", ExpectedHead: "abc", ExpectedTarget: "def"}) {
-		t.Fatalf("request = %+v", fake.gotUpdate)
-	}
-	for outcome, want := range map[vcs.UpdateOutcome]heraclesv1.UpdateOutcome{vcs.UpdateUnchanged: heraclesv1.UpdateOutcome_UPDATE_OUTCOME_UNCHANGED, vcs.UpdateAlreadyAhead: heraclesv1.UpdateOutcome_UPDATE_OUTCOME_ALREADY_AHEAD, 0: heraclesv1.UpdateOutcome_UPDATE_OUTCOME_UNSPECIFIED} {
-		fake.update.Outcome = outcome
-		res, err := client.Pull(ctx, connect.NewRequest(&heraclesv1.PullRequest{ScenarioId: "plant"}))
-		if err != nil || res.Msg.GetOutcome() != want {
-			t.Fatalf("Pull outcome %v = %+v, %v", outcome, res, err)
-		}
-	}
-	if out := toProtoPushResult(vcs.PushResult{Commit: "abc", Status: fake.status}); out.GetStatus().GetRemote() == nil || out.GetCommit() != "abc" || out.GetOutcome() != heraclesv1.PushOutcome_PUSH_OUTCOME_PUBLISHED {
-		t.Fatalf("push result = %+v", out)
+	if _, err := client.UpdateBranch(ctx, connect.NewRequest(&heraclesv1.UpdateBranchRequest{ScenarioId: " "})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("UpdateBranch with a blank id = %v", err)
 	}
 }
 
@@ -224,70 +204,31 @@ func TestRemoteRefusalsCarryReasonsAndDetails(t *testing.T) {
 		{vcs.ErrRemoteNotFound, connect.CodeNotFound, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_NOT_FOUND},
 		{vcs.ErrRemoteAccessDenied, connect.CodePermissionDenied, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED},
 		{vcs.ErrRemoteMoved, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_MOVED},
-		{vcs.ErrRemoteChanged, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_CHANGED},
 		{vcs.ErrPushRejected, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUSH_REJECTED},
 		{vcs.ErrPushUncertain, connect.CodeUnavailable, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUSH_UNCERTAIN},
 		{vcs.ErrRemoteOperationPending, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING},
-		{vcs.ErrTargetChanged, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_TARGET_CHANGED},
 		{vcs.ErrRemoteNotFetched, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED},
-		{vcs.ErrPublicationRequired, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUBLICATION_REQUIRED},
-		{vcs.ErrPublicationInvalid, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUBLICATION_INVALID},
-		{vcs.ErrNothingToPush, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_NOTHING_TO_PUSH},
 		{vcs.ErrRemoteAhead, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_AHEAD},
-		{&vcs.RemoteRateLimitedError{RetryAfter: 1500 * time.Millisecond}, connect.CodeResourceExhausted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED},
+		{vcs.ErrDiverged, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_DIVERGED},
+		{vcs.ErrRemoteRateLimited, connect.CodeResourceExhausted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED},
 	}
 	for _, c := range cases {
 		fake := &fakeVersionControl{err: fmt.Errorf("scenario %q: %w", "plant", c.err)}
-		_, err := newVCSClient(t, fake).UpdateFromBase(ctx, connect.NewRequest(&heraclesv1.UpdateFromBaseRequest{ScenarioId: "plant"}))
+		_, err := newVCSClient(t, fake).UpdateBranch(ctx, connect.NewRequest(&heraclesv1.UpdateBranchRequest{ScenarioId: "plant"}))
 		if connect.CodeOf(err) != c.code || vcsReason(t, err) != c.reason {
 			t.Fatalf("%v: %v / %v, want %v / %v", c.err, connect.CodeOf(err), vcsReason(t, err), c.code, c.reason)
 		}
 	}
-	diverged := &vcs.DivergedError{Local: "aaa", Remote: "bbb", MergeBase: "ccc", LocalOnly: 2, RemoteOnly: 3}
-	_, err := newVCSClient(t, &fakeVersionControl{err: diverged}).Pull(ctx, connect.NewRequest(&heraclesv1.PullRequest{ScenarioId: "plant"}))
-	detail := vcsDetail(t, err)
-	if detail.GetReason() != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_DIVERGED || detail.GetLocalCommit() != "aaa" || detail.GetRemoteCommit() != "bbb" || detail.GetMergeBase() != "ccc" || detail.GetLocalOnly() != 2 || detail.GetRemoteOnly() != 3 {
-		t.Fatalf("divergence detail = %+v", detail)
+	if versionControlError(errors.New("other")) != nil {
+		t.Fatal("an unrelated error became a refusal")
 	}
-	_, err = newVCSClient(t, &fakeVersionControl{err: &vcs.RemoteRateLimitedError{RetryAfter: 1500 * time.Millisecond}}).Pull(ctx, connect.NewRequest(&heraclesv1.PullRequest{ScenarioId: "plant"}))
-	if vcsDetail(t, err).GetRetryAfterSeconds() != 2 {
-		t.Fatalf("rate limit detail = %+v", vcsDetail(t, err))
-	}
-	if versionControlReason(errors.New("other")) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_UNSPECIFIED {
-		t.Fatal("an unrelated error got a reason")
-	}
-}
-
-// vcsDetail extracts the whole VersionControlError detail of err.
-func vcsDetail(t *testing.T, err error) *heraclesv1.VersionControlError {
-	t.Helper()
-	var cerr *connect.Error
-	if !errors.As(err, &cerr) {
-		t.Fatalf("not a Connect error: %v", err)
-	}
-	for _, d := range cerr.Details() {
-		if v, derr := d.Value(); derr == nil {
-			if ve, ok := v.(*heraclesv1.VersionControlError); ok {
-				return ve
-			}
-		}
-	}
-	t.Fatalf("no VersionControlError detail in %v", err)
-	return nil
 }
 
 func TestRemoteReadsAndWritesCarryTheirArguments(t *testing.T) {
 	fake := &fakeVersionControl{status: vcs.Status{Revision: "r1"}}
-	repo := &fake.remoteInfo.Repository
-	repo.ID, repo.Owner, repo.Name = 7, "lab", "plant"
-	repo.Private, repo.Fork, repo.DefaultBranch, repo.CanPull, repo.CanPush, repo.HTMLURL = true, true, "trunk", true, false, "https://github.com/lab/plant"
-	parent := repo.RepositoryRef
-	parent.ID, parent.Owner = 5, "org"
-	repo.Parent, repo.Source = &parent, &parent
-	fake.remoteInfo.Branches = []vcs.Ref{{Name: "trunk", Hash: "abc"}, {Name: "dev", Hash: "def"}}
+	fake.remoteInfo = vcs.RemoteRepositoryInfo{Owner: "Lab", Name: "plant", DefaultBranch: "trunk", Branches: []vcs.Ref{{Name: "trunk", Hash: "abc"}, {Name: "dev", Hash: "def"}}}
 	fake.remoteList = vcs.RemoteScenarioList{Paths: []string{"scenarios/plant", "scenarios/grid"}, Truncated: true}
 	fake.link = vcs.BindingResult{Revision: "r2", Binding: binding}
-	fake.push = vcs.PushResult{Commit: "abc"}
 	s := newAuthServerWith(t, githubauth.IntegrationReady, fake)
 	ctx := context.Background()
 	b := s.browser(s.url)
@@ -299,38 +240,19 @@ func TestRemoteReadsAndWritesCarryTheirArguments(t *testing.T) {
 	if err != nil || fake.gotMethod != "InspectRemoteRepository" || fake.gotToken != wireAccessToken {
 		t.Fatalf("InspectRemoteRepository = %v (method %q)", err, fake.gotMethod)
 	}
-	r := info.Msg.GetRepository()
-	if r.GetIdentity().GetId() != 7 || r.GetIdentity().GetOwner() != "lab" || !r.GetPrivate() || !r.GetFork() || r.GetDefaultBranch() != "trunk" ||
-		!r.GetCanPull() || r.GetCanPush() || r.GetParent().GetId() != 5 || r.GetSource().GetOwner() != "org" || r.GetHtmlUrl() != "https://github.com/lab/plant" ||
-		len(info.Msg.GetBranches()) != 2 || info.Msg.GetBranches()[1].GetName() != "dev" {
-		t.Fatalf("repository info = %+v", info.Msg)
+	if m := info.Msg; m.GetOwner() != "Lab" || m.GetName() != "plant" || m.GetDefaultBranch() != "trunk" || strings.Join(m.GetBranches(), ",") != "trunk,dev" {
+		t.Fatalf("repository = %+v", m)
 	}
 	list, err := b.vcs.ListRemoteScenarios(ctx, connect.NewRequest(&heraclesv1.ListRemoteScenariosRequest{Owner: "lab", Name: "plant", Branch: "dev"}))
 	if err != nil || fake.gotBranch != "dev" || !list.Msg.GetTruncated() || len(list.Msg.GetPaths()) != 2 {
 		t.Fatalf("ListRemoteScenarios = %+v, %v", list, err)
 	}
-	// A push preview crosses the wire whole: the branch (the base itself
-	// here), the two heads and the blocking reason.
-	fake.preview = vcs.PushPreview{
-		Destination: vcs.RemoteRepository{ID: 200, Owner: "me", Name: "repo"}, Branch: "main", RemoteHead: "def", LocalHead: "abc",
-		Blocked: vcs.ErrRemoteAhead,
-	}
-	p, err := b.vcs.PreviewPush(ctx, connect.NewRequest(&heraclesv1.PreviewPushRequest{ScenarioId: "plant"}))
-	if err != nil {
-		t.Fatalf("PreviewPush: %v", err)
-	}
-	m := p.Msg
-	if m.GetDestination().GetId() != 200 || m.GetBranch() != "main" || m.GetRemoteHead() != "def" || m.GetLocalHead() != "abc" ||
-		m.GetBlocked() != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_AHEAD || m.GetBlockedMessage() == "" {
-		t.Fatalf("push preview on the wire = %+v", m)
-	}
-
 	// Writes carry their arguments through, with the CSRF token.
 	imported, err := b.vcs.ImportRemoteScenario(ctx, withCSRF(b, &heraclesv1.ImportRemoteScenarioRequest{
-		Owner: "lab", Name: "plant", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioId: "plant", PublicationOwner: "me", PublicationName: "plant",
+		Owner: "lab", Name: "plant", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioId: "plant",
 	}))
 	if err != nil || imported.Msg.GetRevision() != "r2" ||
-		fake.gotRemoteImport != (vcs.RemoteImportRequest{Owner: "lab", Name: "plant", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "plant", PublicationOwner: "me", PublicationName: "plant"}) {
+		fake.gotRemoteImport != (vcs.RemoteImportRequest{Owner: "lab", Name: "plant", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "plant"}) {
 		t.Fatalf("ImportRemoteScenario = %+v, %v (got %+v)", imported, err, fake.gotRemoteImport)
 	}
 	confirmed, err := b.vcs.ImportRemoteScenario(ctx, withCSRF(b, &heraclesv1.ImportRemoteScenarioRequest{
@@ -347,8 +269,7 @@ func TestRemoteReadsAndWritesCarryTheirArguments(t *testing.T) {
 		fake.gotRemoteLink != (vcs.RemoteLinkRequest{Owner: "lab", Name: "plant", Branch: "trunk", ScenarioPath: "scenarios/plant"}) {
 		t.Fatalf("LinkRemoteScenario = %+v, %v (got %+v)", linked, err, fake.gotRemoteLink)
 	}
-	published, err := b.vcs.SetPublication(ctx, withCSRF(b, &heraclesv1.SetPublicationRequest{ScenarioId: "plant", ExpectedBinding: "tok", Owner: "me", Name: "plant"}))
-	if err != nil || published.Msg.GetBinding().GetState() != binding.State || fake.gotBinding != "tok" || fake.gotName != "me/plant" {
-		t.Fatalf("SetPublication = %+v, %v", published, err)
+	if _, err := b.vcs.Push(ctx, withCSRF(b, &heraclesv1.PushRequest{ScenarioId: "plant", ExpectedBinding: "tok", ExpectedHead: "abc"})); err != nil || fake.gotMethod != "Push" || fake.gotBinding != "tok" || fake.gotHead != "abc" {
+		t.Fatalf("Push = %v (binding %q, head %q)", err, fake.gotBinding, fake.gotHead)
 	}
 }

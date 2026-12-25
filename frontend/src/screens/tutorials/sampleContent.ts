@@ -14,20 +14,16 @@ const SVG = import.meta.glob<string>('../../../../tutorials/chapters/*/*.svg', {
   import: 'default',
 });
 
-/** The glob key of a chapter file: ../../../../tutorials/chapters/<section>/<name>. */
-function key(sectionId: string, name: string): string {
-  return `../../../../tutorials/chapters/${sectionId}/${name}`;
-}
-
 /** Loads a chapter's Markdown and the diagrams it references; rejects for an unknown chapter. */
-export async function loadSampleChapter(sectionId: string, slug: string): Promise<ChapterContent> {
-  const md = MARKDOWN[key(sectionId, `${slug}.md`)];
-  if (!md) throw new Error(`The chapter ${slug} is not in the tutorials folder.`);
+export async function loadSampleChapter(slug: string): Promise<ChapterContent> {
+  const path = Object.keys(MARKDOWN).find((k) => k.endsWith(`/${slug}.md`));
+  const md = path && MARKDOWN[path];
+  if (!path || !md) throw new Error(`The chapter ${slug} is not in the tutorials folder.`);
   const markdown = await md();
   const images: Record<string, string> = {};
   for (const m of markdown.matchAll(/!\[[^\]]*\]\(([\w.-]+\.svg)\)/g)) {
     const file = m[1] ?? '';
-    const svg = SVG[key(sectionId, file)];
+    const svg = SVG[path.replace(`${slug}.md`, file)];
     if (svg) images[file] = await svg();
   }
   return { markdown, images };

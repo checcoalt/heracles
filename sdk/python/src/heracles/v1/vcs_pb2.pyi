@@ -18,14 +18,6 @@ class RemoteFreshness(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     REMOTE_FRESHNESS_STALE: _ClassVar[RemoteFreshness]
     REMOTE_FRESHNESS_UNVERIFIABLE: _ClassVar[RemoteFreshness]
 
-class RelationKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    RELATION_KIND_UNSPECIFIED: _ClassVar[RelationKind]
-    RELATION_KIND_SAME: _ClassVar[RelationKind]
-    RELATION_KIND_AHEAD: _ClassVar[RelationKind]
-    RELATION_KIND_BEHIND: _ClassVar[RelationKind]
-    RELATION_KIND_DIVERGED: _ClassVar[RelationKind]
-
 class ChangeKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     CHANGE_KIND_UNSPECIFIED: _ClassVar[ChangeKind]
@@ -40,18 +32,6 @@ class FileMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     FILE_MODE_EXECUTABLE: _ClassVar[FileMode]
     FILE_MODE_SYMLINK: _ClassVar[FileMode]
     FILE_MODE_SUBMODULE: _ClassVar[FileMode]
-
-class PushOutcome(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    PUSH_OUTCOME_UNSPECIFIED: _ClassVar[PushOutcome]
-    PUSH_OUTCOME_PUBLISHED: _ClassVar[PushOutcome]
-
-class UpdateOutcome(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    UPDATE_OUTCOME_UNSPECIFIED: _ClassVar[UpdateOutcome]
-    UPDATE_OUTCOME_UNCHANGED: _ClassVar[UpdateOutcome]
-    UPDATE_OUTCOME_ALREADY_AHEAD: _ClassVar[UpdateOutcome]
-    UPDATE_OUTCOME_FAST_FORWARDED: _ClassVar[UpdateOutcome]
 
 class VersionControlReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -86,49 +66,23 @@ class VersionControlReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     VERSION_CONTROL_REASON_REMOTE_NOT_FOUND: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOTE_MOVED: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_REMOTE_CHANGED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PUSH_REJECTED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PUSH_UNCERTAIN: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_DIVERGED: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_TARGET_CHANGED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_PUBLICATION_REQUIRED: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_PUBLICATION_INVALID: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_NOTHING_TO_PUSH: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOTE_AHEAD: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_HEAD_NOT_PUBLISHED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PREVIEW_STALE: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PULL_REQUEST_INVALID: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_BRANCH_PROTECTED: _ClassVar[VersionControlReason]
-
-class GitHubPullRequestState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    GIT_HUB_PULL_REQUEST_STATE_UNSPECIFIED: _ClassVar[GitHubPullRequestState]
-    GIT_HUB_PULL_REQUEST_STATE_OPEN: _ClassVar[GitHubPullRequestState]
-    GIT_HUB_PULL_REQUEST_STATE_CLOSED: _ClassVar[GitHubPullRequestState]
-    GIT_HUB_PULL_REQUEST_STATE_MERGED: _ClassVar[GitHubPullRequestState]
-
-class GitHubPullRequestOutcome(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED: _ClassVar[GitHubPullRequestOutcome]
-    GIT_HUB_PULL_REQUEST_OUTCOME_CREATED: _ClassVar[GitHubPullRequestOutcome]
-    GIT_HUB_PULL_REQUEST_OUTCOME_REUSED: _ClassVar[GitHubPullRequestOutcome]
 REMOTE_FRESHNESS_UNSPECIFIED: RemoteFreshness
 REMOTE_FRESHNESS_UNKNOWN: RemoteFreshness
 REMOTE_FRESHNESS_CURRENT: RemoteFreshness
 REMOTE_FRESHNESS_STALE: RemoteFreshness
 REMOTE_FRESHNESS_UNVERIFIABLE: RemoteFreshness
-RELATION_KIND_UNSPECIFIED: RelationKind
-RELATION_KIND_SAME: RelationKind
-RELATION_KIND_AHEAD: RelationKind
-RELATION_KIND_BEHIND: RelationKind
-RELATION_KIND_DIVERGED: RelationKind
 CHANGE_KIND_UNSPECIFIED: ChangeKind
 CHANGE_KIND_ADDED: ChangeKind
 CHANGE_KIND_DELETED: ChangeKind
@@ -138,12 +92,6 @@ FILE_MODE_REGULAR: FileMode
 FILE_MODE_EXECUTABLE: FileMode
 FILE_MODE_SYMLINK: FileMode
 FILE_MODE_SUBMODULE: FileMode
-PUSH_OUTCOME_UNSPECIFIED: PushOutcome
-PUSH_OUTCOME_PUBLISHED: PushOutcome
-UPDATE_OUTCOME_UNSPECIFIED: UpdateOutcome
-UPDATE_OUTCOME_UNCHANGED: UpdateOutcome
-UPDATE_OUTCOME_ALREADY_AHEAD: UpdateOutcome
-UPDATE_OUTCOME_FAST_FORWARDED: UpdateOutcome
 VERSION_CONTROL_REASON_UNSPECIFIED: VersionControlReason
 VERSION_CONTROL_REASON_NOT_LINKED: VersionControlReason
 VERSION_CONTROL_REASON_ALREADY_LINKED: VersionControlReason
@@ -175,33 +123,18 @@ VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_NOT_FOUND: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_MOVED: VersionControlReason
-VERSION_CONTROL_REASON_REMOTE_CHANGED: VersionControlReason
 VERSION_CONTROL_REASON_PUSH_REJECTED: VersionControlReason
 VERSION_CONTROL_REASON_PUSH_UNCERTAIN: VersionControlReason
 VERSION_CONTROL_REASON_DIVERGED: VersionControlReason
-VERSION_CONTROL_REASON_TARGET_CHANGED: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED: VersionControlReason
-VERSION_CONTROL_REASON_PUBLICATION_REQUIRED: VersionControlReason
-VERSION_CONTROL_REASON_PUBLICATION_INVALID: VersionControlReason
-VERSION_CONTROL_REASON_NOTHING_TO_PUSH: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_AHEAD: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED: VersionControlReason
-VERSION_CONTROL_REASON_HEAD_NOT_PUBLISHED: VersionControlReason
 VERSION_CONTROL_REASON_PREVIEW_STALE: VersionControlReason
-VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE: VersionControlReason
-VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE: VersionControlReason
 VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN: VersionControlReason
 VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED: VersionControlReason
 VERSION_CONTROL_REASON_PULL_REQUEST_INVALID: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING: VersionControlReason
 VERSION_CONTROL_REASON_BRANCH_PROTECTED: VersionControlReason
-GIT_HUB_PULL_REQUEST_STATE_UNSPECIFIED: GitHubPullRequestState
-GIT_HUB_PULL_REQUEST_STATE_OPEN: GitHubPullRequestState
-GIT_HUB_PULL_REQUEST_STATE_CLOSED: GitHubPullRequestState
-GIT_HUB_PULL_REQUEST_STATE_MERGED: GitHubPullRequestState
-GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED: GitHubPullRequestOutcome
-GIT_HUB_PULL_REQUEST_OUTCOME_CREATED: GitHubPullRequestOutcome
-GIT_HUB_PULL_REQUEST_OUTCOME_REUSED: GitHubPullRequestOutcome
 
 class InspectRepositoryRequest(_message.Message):
     __slots__ = ("path",)
@@ -220,16 +153,8 @@ class InspectRepositoryResponse(_message.Message):
     repositories: _containers.RepeatedScalarFieldContainer[str]
     path: str
     head: str
-    branches: _containers.RepeatedCompositeFieldContainer[Branch]
-    def __init__(self, roots: _Optional[_Iterable[str]] = ..., repositories: _Optional[_Iterable[str]] = ..., path: _Optional[str] = ..., head: _Optional[str] = ..., branches: _Optional[_Iterable[_Union[Branch, _Mapping]]] = ...) -> None: ...
-
-class Branch(_message.Message):
-    __slots__ = ("name", "commit")
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    COMMIT_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    commit: str
-    def __init__(self, name: _Optional[str] = ..., commit: _Optional[str] = ...) -> None: ...
+    branches: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, roots: _Optional[_Iterable[str]] = ..., repositories: _Optional[_Iterable[str]] = ..., path: _Optional[str] = ..., head: _Optional[str] = ..., branches: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class ListRepositoryScenariosRequest(_message.Message):
     __slots__ = ("path", "branch")
@@ -300,26 +225,16 @@ class Binding(_message.Message):
     base_branch: str
     work_branch: str
     state: str
-    remote: RemoteBinding
-    def __init__(self, scenario_path: _Optional[str] = ..., base_branch: _Optional[str] = ..., work_branch: _Optional[str] = ..., state: _Optional[str] = ..., remote: _Optional[_Union[RemoteBinding, _Mapping]] = ...) -> None: ...
-
-class RemoteBinding(_message.Message):
-    __slots__ = ("base", "publication")
-    BASE_FIELD_NUMBER: _ClassVar[int]
-    PUBLICATION_FIELD_NUMBER: _ClassVar[int]
-    base: RemoteRepository
-    publication: RemoteRepository
-    def __init__(self, base: _Optional[_Union[RemoteRepository, _Mapping]] = ..., publication: _Optional[_Union[RemoteRepository, _Mapping]] = ...) -> None: ...
+    remote: RemoteRepository
+    def __init__(self, scenario_path: _Optional[str] = ..., base_branch: _Optional[str] = ..., work_branch: _Optional[str] = ..., state: _Optional[str] = ..., remote: _Optional[_Union[RemoteRepository, _Mapping]] = ...) -> None: ...
 
 class RemoteRepository(_message.Message):
-    __slots__ = ("id", "owner", "name")
-    ID_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("owner", "name")
     OWNER_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
-    id: int
     owner: str
     name: str
-    def __init__(self, id: _Optional[int] = ..., owner: _Optional[str] = ..., name: _Optional[str] = ...) -> None: ...
+    def __init__(self, owner: _Optional[str] = ..., name: _Optional[str] = ...) -> None: ...
 
 class GetStatusRequest(_message.Message):
     __slots__ = ("scenario_id",)
@@ -372,38 +287,26 @@ class LocalBranch(_message.Message):
     def __init__(self, name: _Optional[str] = ..., on_github: _Optional[bool] = ...) -> None: ...
 
 class Comparison(_message.Message):
-    __slots__ = ("known", "kind", "local_only", "remote_only", "merge_base")
-    KNOWN_FIELD_NUMBER: _ClassVar[int]
-    KIND_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("local_only", "remote_only")
     LOCAL_ONLY_FIELD_NUMBER: _ClassVar[int]
     REMOTE_ONLY_FIELD_NUMBER: _ClassVar[int]
-    MERGE_BASE_FIELD_NUMBER: _ClassVar[int]
-    known: bool
-    kind: RelationKind
     local_only: int
     remote_only: int
-    merge_base: str
-    def __init__(self, known: _Optional[bool] = ..., kind: _Optional[_Union[RelationKind, str]] = ..., local_only: _Optional[int] = ..., remote_only: _Optional[int] = ..., merge_base: _Optional[str] = ...) -> None: ...
+    def __init__(self, local_only: _Optional[int] = ..., remote_only: _Optional[int] = ...) -> None: ...
 
 class RemoteStatus(_message.Message):
-    __slots__ = ("base_head", "publication_head", "verified_at", "attempted_at", "failure", "freshness", "base", "publication")
-    BASE_HEAD_FIELD_NUMBER: _ClassVar[int]
-    PUBLICATION_HEAD_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("verified_at", "failed_at", "freshness", "base", "branch")
     VERIFIED_AT_FIELD_NUMBER: _ClassVar[int]
-    ATTEMPTED_AT_FIELD_NUMBER: _ClassVar[int]
-    FAILURE_FIELD_NUMBER: _ClassVar[int]
+    FAILED_AT_FIELD_NUMBER: _ClassVar[int]
     FRESHNESS_FIELD_NUMBER: _ClassVar[int]
     BASE_FIELD_NUMBER: _ClassVar[int]
-    PUBLICATION_FIELD_NUMBER: _ClassVar[int]
-    base_head: str
-    publication_head: str
+    BRANCH_FIELD_NUMBER: _ClassVar[int]
     verified_at: _timestamp_pb2.Timestamp
-    attempted_at: _timestamp_pb2.Timestamp
-    failure: str
+    failed_at: _timestamp_pb2.Timestamp
     freshness: RemoteFreshness
     base: Comparison
-    publication: Comparison
-    def __init__(self, base_head: _Optional[str] = ..., publication_head: _Optional[str] = ..., verified_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., attempted_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failure: _Optional[str] = ..., freshness: _Optional[_Union[RemoteFreshness, str]] = ..., base: _Optional[_Union[Comparison, _Mapping]] = ..., publication: _Optional[_Union[Comparison, _Mapping]] = ...) -> None: ...
+    branch: Comparison
+    def __init__(self, verified_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., freshness: _Optional[_Union[RemoteFreshness, str]] = ..., base: _Optional[_Union[Comparison, _Mapping]] = ..., branch: _Optional[_Union[Comparison, _Mapping]] = ...) -> None: ...
 
 class Commit(_message.Message):
     __slots__ = ("hash", "parents", "author_name", "author_email", "authored_at", "message", "published")
@@ -525,39 +428,17 @@ class InspectRemoteRepositoryRequest(_message.Message):
     name: str
     def __init__(self, owner: _Optional[str] = ..., name: _Optional[str] = ...) -> None: ...
 
-class GitHubRepository(_message.Message):
-    __slots__ = ("identity", "private", "archived", "disabled", "default_branch", "fork", "parent", "source", "can_pull", "can_push", "html_url")
-    IDENTITY_FIELD_NUMBER: _ClassVar[int]
-    PRIVATE_FIELD_NUMBER: _ClassVar[int]
-    ARCHIVED_FIELD_NUMBER: _ClassVar[int]
-    DISABLED_FIELD_NUMBER: _ClassVar[int]
+class InspectRemoteRepositoryResponse(_message.Message):
+    __slots__ = ("owner", "name", "default_branch", "branches")
+    OWNER_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
     DEFAULT_BRANCH_FIELD_NUMBER: _ClassVar[int]
-    FORK_FIELD_NUMBER: _ClassVar[int]
-    PARENT_FIELD_NUMBER: _ClassVar[int]
-    SOURCE_FIELD_NUMBER: _ClassVar[int]
-    CAN_PULL_FIELD_NUMBER: _ClassVar[int]
-    CAN_PUSH_FIELD_NUMBER: _ClassVar[int]
-    HTML_URL_FIELD_NUMBER: _ClassVar[int]
-    identity: RemoteRepository
-    private: bool
-    archived: bool
-    disabled: bool
-    default_branch: str
-    fork: bool
-    parent: RemoteRepository
-    source: RemoteRepository
-    can_pull: bool
-    can_push: bool
-    html_url: str
-    def __init__(self, identity: _Optional[_Union[RemoteRepository, _Mapping]] = ..., private: _Optional[bool] = ..., archived: _Optional[bool] = ..., disabled: _Optional[bool] = ..., default_branch: _Optional[str] = ..., fork: _Optional[bool] = ..., parent: _Optional[_Union[RemoteRepository, _Mapping]] = ..., source: _Optional[_Union[RemoteRepository, _Mapping]] = ..., can_pull: _Optional[bool] = ..., can_push: _Optional[bool] = ..., html_url: _Optional[str] = ...) -> None: ...
-
-class RemoteRepositoryInfo(_message.Message):
-    __slots__ = ("repository", "branches")
-    REPOSITORY_FIELD_NUMBER: _ClassVar[int]
     BRANCHES_FIELD_NUMBER: _ClassVar[int]
-    repository: GitHubRepository
-    branches: _containers.RepeatedCompositeFieldContainer[Branch]
-    def __init__(self, repository: _Optional[_Union[GitHubRepository, _Mapping]] = ..., branches: _Optional[_Iterable[_Union[Branch, _Mapping]]] = ...) -> None: ...
+    owner: str
+    name: str
+    default_branch: str
+    branches: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, owner: _Optional[str] = ..., name: _Optional[str] = ..., default_branch: _Optional[str] = ..., branches: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class ListRemoteScenariosRequest(_message.Message):
     __slots__ = ("owner", "name", "branch")
@@ -578,24 +459,20 @@ class ListRemoteScenariosResponse(_message.Message):
     def __init__(self, paths: _Optional[_Iterable[str]] = ..., truncated: _Optional[bool] = ...) -> None: ...
 
 class ImportRemoteScenarioRequest(_message.Message):
-    __slots__ = ("owner", "name", "branch", "scenario_path", "scenario_id", "publication_owner", "publication_name", "replacement")
+    __slots__ = ("owner", "name", "branch", "scenario_path", "scenario_id", "replacement")
     OWNER_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     BRANCH_FIELD_NUMBER: _ClassVar[int]
     SCENARIO_PATH_FIELD_NUMBER: _ClassVar[int]
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    PUBLICATION_OWNER_FIELD_NUMBER: _ClassVar[int]
-    PUBLICATION_NAME_FIELD_NUMBER: _ClassVar[int]
     REPLACEMENT_FIELD_NUMBER: _ClassVar[int]
     owner: str
     name: str
     branch: str
     scenario_path: str
     scenario_id: str
-    publication_owner: str
-    publication_name: str
     replacement: ImportReplacement
-    def __init__(self, owner: _Optional[str] = ..., name: _Optional[str] = ..., branch: _Optional[str] = ..., scenario_path: _Optional[str] = ..., scenario_id: _Optional[str] = ..., publication_owner: _Optional[str] = ..., publication_name: _Optional[str] = ..., replacement: _Optional[_Union[ImportReplacement, _Mapping]] = ...) -> None: ...
+    def __init__(self, owner: _Optional[str] = ..., name: _Optional[str] = ..., branch: _Optional[str] = ..., scenario_path: _Optional[str] = ..., scenario_id: _Optional[str] = ..., replacement: _Optional[_Union[ImportReplacement, _Mapping]] = ...) -> None: ...
 
 class ImportReplacement(_message.Message):
     __slots__ = ("expected_revision",)
@@ -619,133 +496,55 @@ class LinkRemoteScenarioRequest(_message.Message):
     scenario_path: str
     def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., owner: _Optional[str] = ..., name: _Optional[str] = ..., branch: _Optional[str] = ..., scenario_path: _Optional[str] = ...) -> None: ...
 
-class SetPublicationRequest(_message.Message):
-    __slots__ = ("scenario_id", "expected_binding", "owner", "name")
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_BINDING_FIELD_NUMBER: _ClassVar[int]
-    OWNER_FIELD_NUMBER: _ClassVar[int]
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    expected_binding: str
-    owner: str
-    name: str
-    def __init__(self, scenario_id: _Optional[str] = ..., expected_binding: _Optional[str] = ..., owner: _Optional[str] = ..., name: _Optional[str] = ...) -> None: ...
-
-class SetPublicationResponse(_message.Message):
-    __slots__ = ("binding",)
-    BINDING_FIELD_NUMBER: _ClassVar[int]
-    binding: Binding
-    def __init__(self, binding: _Optional[_Union[Binding, _Mapping]] = ...) -> None: ...
-
 class FetchRemoteRequest(_message.Message):
     __slots__ = ("scenario_id",)
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
 
-class PreviewPushRequest(_message.Message):
-    __slots__ = ("scenario_id",)
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
-
-class PushPreview(_message.Message):
-    __slots__ = ("destination", "branch", "remote_head", "local_head", "blocked", "blocked_message")
-    DESTINATION_FIELD_NUMBER: _ClassVar[int]
-    BRANCH_FIELD_NUMBER: _ClassVar[int]
-    REMOTE_HEAD_FIELD_NUMBER: _ClassVar[int]
-    LOCAL_HEAD_FIELD_NUMBER: _ClassVar[int]
-    BLOCKED_FIELD_NUMBER: _ClassVar[int]
-    BLOCKED_MESSAGE_FIELD_NUMBER: _ClassVar[int]
-    destination: RemoteRepository
-    branch: str
-    remote_head: str
-    local_head: str
-    blocked: VersionControlReason
-    blocked_message: str
-    def __init__(self, destination: _Optional[_Union[RemoteRepository, _Mapping]] = ..., branch: _Optional[str] = ..., remote_head: _Optional[str] = ..., local_head: _Optional[str] = ..., blocked: _Optional[_Union[VersionControlReason, str]] = ..., blocked_message: _Optional[str] = ...) -> None: ...
+class FetchRemoteResponse(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
 class PushRequest(_message.Message):
-    __slots__ = ("scenario_id", "expected_binding", "expected_local_head", "expected_remote_head")
+    __slots__ = ("scenario_id", "expected_binding", "expected_head")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_BINDING_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_LOCAL_HEAD_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_REMOTE_HEAD_FIELD_NUMBER: _ClassVar[int]
+    EXPECTED_HEAD_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     expected_binding: str
-    expected_local_head: str
-    expected_remote_head: str
-    def __init__(self, scenario_id: _Optional[str] = ..., expected_binding: _Optional[str] = ..., expected_local_head: _Optional[str] = ..., expected_remote_head: _Optional[str] = ...) -> None: ...
+    expected_head: str
+    def __init__(self, scenario_id: _Optional[str] = ..., expected_binding: _Optional[str] = ..., expected_head: _Optional[str] = ...) -> None: ...
 
 class PushResponse(_message.Message):
-    __slots__ = ("outcome", "commit", "status")
-    OUTCOME_FIELD_NUMBER: _ClassVar[int]
-    COMMIT_FIELD_NUMBER: _ClassVar[int]
-    STATUS_FIELD_NUMBER: _ClassVar[int]
-    outcome: PushOutcome
-    commit: str
-    status: VersionControlStatus
-    def __init__(self, outcome: _Optional[_Union[PushOutcome, str]] = ..., commit: _Optional[str] = ..., status: _Optional[_Union[VersionControlStatus, _Mapping]] = ...) -> None: ...
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
-class PullRequest(_message.Message):
-    __slots__ = ("scenario_id", "expected_revision", "expected_binding", "expected_head", "expected_target")
+class UpdateBranchRequest(_message.Message):
+    __slots__ = ("scenario_id", "expected_revision", "expected_binding", "source_branch")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_BINDING_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_HEAD_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_TARGET_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_BRANCH_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     expected_revision: str
     expected_binding: str
-    expected_head: str
-    expected_target: str
-    def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., expected_binding: _Optional[str] = ..., expected_head: _Optional[str] = ..., expected_target: _Optional[str] = ...) -> None: ...
+    source_branch: str
+    def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., expected_binding: _Optional[str] = ..., source_branch: _Optional[str] = ...) -> None: ...
 
-class UpdateFromBaseRequest(_message.Message):
-    __slots__ = ("scenario_id", "expected_revision", "expected_binding", "expected_head", "expected_target")
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_BINDING_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_HEAD_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_TARGET_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    expected_revision: str
-    expected_binding: str
-    expected_head: str
-    expected_target: str
-    def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., expected_binding: _Optional[str] = ..., expected_head: _Optional[str] = ..., expected_target: _Optional[str] = ...) -> None: ...
-
-class UpdateResponse(_message.Message):
-    __slots__ = ("revision", "binding", "sources_replaced", "outcome", "base_advanced")
+class UpdateBranchResponse(_message.Message):
+    __slots__ = ("revision", "sources_replaced")
     REVISION_FIELD_NUMBER: _ClassVar[int]
-    BINDING_FIELD_NUMBER: _ClassVar[int]
     SOURCES_REPLACED_FIELD_NUMBER: _ClassVar[int]
-    OUTCOME_FIELD_NUMBER: _ClassVar[int]
-    BASE_ADVANCED_FIELD_NUMBER: _ClassVar[int]
     revision: str
-    binding: Binding
     sources_replaced: bool
-    outcome: UpdateOutcome
-    base_advanced: bool
-    def __init__(self, revision: _Optional[str] = ..., binding: _Optional[_Union[Binding, _Mapping]] = ..., sources_replaced: _Optional[bool] = ..., outcome: _Optional[_Union[UpdateOutcome, str]] = ..., base_advanced: _Optional[bool] = ...) -> None: ...
+    def __init__(self, revision: _Optional[str] = ..., sources_replaced: _Optional[bool] = ...) -> None: ...
 
 class VersionControlError(_message.Message):
-    __slots__ = ("reason", "local_commit", "remote_commit", "merge_base", "local_only", "remote_only", "retry_after_seconds")
+    __slots__ = ("reason",)
     REASON_FIELD_NUMBER: _ClassVar[int]
-    LOCAL_COMMIT_FIELD_NUMBER: _ClassVar[int]
-    REMOTE_COMMIT_FIELD_NUMBER: _ClassVar[int]
-    MERGE_BASE_FIELD_NUMBER: _ClassVar[int]
-    LOCAL_ONLY_FIELD_NUMBER: _ClassVar[int]
-    REMOTE_ONLY_FIELD_NUMBER: _ClassVar[int]
-    RETRY_AFTER_SECONDS_FIELD_NUMBER: _ClassVar[int]
     reason: VersionControlReason
-    local_commit: str
-    remote_commit: str
-    merge_base: str
-    local_only: int
-    remote_only: int
-    retry_after_seconds: int
-    def __init__(self, reason: _Optional[_Union[VersionControlReason, str]] = ..., local_commit: _Optional[str] = ..., remote_commit: _Optional[str] = ..., merge_base: _Optional[str] = ..., local_only: _Optional[int] = ..., remote_only: _Optional[int] = ..., retry_after_seconds: _Optional[int] = ...) -> None: ...
+    def __init__(self, reason: _Optional[_Union[VersionControlReason, str]] = ...) -> None: ...
 
 class PreviewGitHubPullRequestRequest(_message.Message):
     __slots__ = ("scenario_id",)
@@ -753,89 +552,59 @@ class PreviewGitHubPullRequestRequest(_message.Message):
     scenario_id: str
     def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
 
-class GitHubPullRequestSide(_message.Message):
-    __slots__ = ("repository", "branch", "sha")
-    REPOSITORY_FIELD_NUMBER: _ClassVar[int]
-    BRANCH_FIELD_NUMBER: _ClassVar[int]
-    SHA_FIELD_NUMBER: _ClassVar[int]
-    repository: RemoteRepository
-    branch: str
-    sha: str
-    def __init__(self, repository: _Optional[_Union[RemoteRepository, _Mapping]] = ..., branch: _Optional[str] = ..., sha: _Optional[str] = ...) -> None: ...
-
 class GitHubPullRequest(_message.Message):
-    __slots__ = ("number", "state", "draft", "title", "url", "author", "head_sha", "base_sha", "created_at")
+    __slots__ = ("number", "title", "url")
     NUMBER_FIELD_NUMBER: _ClassVar[int]
-    STATE_FIELD_NUMBER: _ClassVar[int]
-    DRAFT_FIELD_NUMBER: _ClassVar[int]
     TITLE_FIELD_NUMBER: _ClassVar[int]
     URL_FIELD_NUMBER: _ClassVar[int]
-    AUTHOR_FIELD_NUMBER: _ClassVar[int]
-    HEAD_SHA_FIELD_NUMBER: _ClassVar[int]
-    BASE_SHA_FIELD_NUMBER: _ClassVar[int]
-    CREATED_AT_FIELD_NUMBER: _ClassVar[int]
     number: int
-    state: GitHubPullRequestState
-    draft: bool
     title: str
     url: str
-    author: str
-    head_sha: str
-    base_sha: str
-    created_at: _timestamp_pb2.Timestamp
-    def __init__(self, number: _Optional[int] = ..., state: _Optional[_Union[GitHubPullRequestState, str]] = ..., draft: _Optional[bool] = ..., title: _Optional[str] = ..., url: _Optional[str] = ..., author: _Optional[str] = ..., head_sha: _Optional[str] = ..., base_sha: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    def __init__(self, number: _Optional[int] = ..., title: _Optional[str] = ..., url: _Optional[str] = ...) -> None: ...
 
 class GitHubPullRequestPreview(_message.Message):
-    __slots__ = ("account", "head", "base", "commits", "files", "open", "blocked", "blocked_message", "suggested_title", "suggested_body", "binding_state")
+    __slots__ = ("account", "binding", "head_sha", "open", "blocked", "commits", "files", "suggested_title", "suggested_body")
     ACCOUNT_FIELD_NUMBER: _ClassVar[int]
-    HEAD_FIELD_NUMBER: _ClassVar[int]
-    BASE_FIELD_NUMBER: _ClassVar[int]
-    COMMITS_FIELD_NUMBER: _ClassVar[int]
-    FILES_FIELD_NUMBER: _ClassVar[int]
+    BINDING_FIELD_NUMBER: _ClassVar[int]
+    HEAD_SHA_FIELD_NUMBER: _ClassVar[int]
     OPEN_FIELD_NUMBER: _ClassVar[int]
     BLOCKED_FIELD_NUMBER: _ClassVar[int]
-    BLOCKED_MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    COMMITS_FIELD_NUMBER: _ClassVar[int]
+    FILES_FIELD_NUMBER: _ClassVar[int]
     SUGGESTED_TITLE_FIELD_NUMBER: _ClassVar[int]
     SUGGESTED_BODY_FIELD_NUMBER: _ClassVar[int]
-    BINDING_STATE_FIELD_NUMBER: _ClassVar[int]
     account: str
-    head: GitHubPullRequestSide
-    base: GitHubPullRequestSide
+    binding: Binding
+    head_sha: str
+    open: GitHubPullRequest
+    blocked: str
     commits: int
     files: int
-    open: GitHubPullRequest
-    blocked: VersionControlReason
-    blocked_message: str
     suggested_title: str
     suggested_body: str
-    binding_state: str
-    def __init__(self, account: _Optional[str] = ..., head: _Optional[_Union[GitHubPullRequestSide, _Mapping]] = ..., base: _Optional[_Union[GitHubPullRequestSide, _Mapping]] = ..., commits: _Optional[int] = ..., files: _Optional[int] = ..., open: _Optional[_Union[GitHubPullRequest, _Mapping]] = ..., blocked: _Optional[_Union[VersionControlReason, str]] = ..., blocked_message: _Optional[str] = ..., suggested_title: _Optional[str] = ..., suggested_body: _Optional[str] = ..., binding_state: _Optional[str] = ...) -> None: ...
+    def __init__(self, account: _Optional[str] = ..., binding: _Optional[_Union[Binding, _Mapping]] = ..., head_sha: _Optional[str] = ..., open: _Optional[_Union[GitHubPullRequest, _Mapping]] = ..., blocked: _Optional[str] = ..., commits: _Optional[int] = ..., files: _Optional[int] = ..., suggested_title: _Optional[str] = ..., suggested_body: _Optional[str] = ...) -> None: ...
 
 class CreateGitHubPullRequestRequest(_message.Message):
-    __slots__ = ("scenario_id", "expected_binding", "head_sha", "base_sha", "title", "body")
+    __slots__ = ("scenario_id", "expected_binding", "head_sha", "title", "body")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_BINDING_FIELD_NUMBER: _ClassVar[int]
     HEAD_SHA_FIELD_NUMBER: _ClassVar[int]
-    BASE_SHA_FIELD_NUMBER: _ClassVar[int]
     TITLE_FIELD_NUMBER: _ClassVar[int]
     BODY_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     expected_binding: str
     head_sha: str
-    base_sha: str
     title: str
     body: str
-    def __init__(self, scenario_id: _Optional[str] = ..., expected_binding: _Optional[str] = ..., head_sha: _Optional[str] = ..., base_sha: _Optional[str] = ..., title: _Optional[str] = ..., body: _Optional[str] = ...) -> None: ...
+    def __init__(self, scenario_id: _Optional[str] = ..., expected_binding: _Optional[str] = ..., head_sha: _Optional[str] = ..., title: _Optional[str] = ..., body: _Optional[str] = ...) -> None: ...
 
 class GitHubPullRequestResult(_message.Message):
-    __slots__ = ("outcome", "pull_request", "head_moved")
-    OUTCOME_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("pull_request", "reused")
     PULL_REQUEST_FIELD_NUMBER: _ClassVar[int]
-    HEAD_MOVED_FIELD_NUMBER: _ClassVar[int]
-    outcome: GitHubPullRequestOutcome
+    REUSED_FIELD_NUMBER: _ClassVar[int]
     pull_request: GitHubPullRequest
-    head_moved: bool
-    def __init__(self, outcome: _Optional[_Union[GitHubPullRequestOutcome, str]] = ..., pull_request: _Optional[_Union[GitHubPullRequest, _Mapping]] = ..., head_moved: _Optional[bool] = ...) -> None: ...
+    reused: bool
+    def __init__(self, pull_request: _Optional[_Union[GitHubPullRequest, _Mapping]] = ..., reused: _Optional[bool] = ...) -> None: ...
 
 class InspectRemovalRequest(_message.Message):
     __slots__ = ("scenario_id",)

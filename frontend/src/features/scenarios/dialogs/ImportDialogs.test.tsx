@@ -20,7 +20,6 @@ function spied(): ImportCalls {
     ...calls,
     importLocal: vi.fn(() => Promise.resolve()),
     importGitHub: vi.fn(() => Promise.resolve()),
-    archiveLimit: () => Promise.resolve(1024),
     importArchive: vi.fn(() => Promise.resolve(['src/._a'])),
     restore: vi.fn(() => Promise.resolve()),
   };
@@ -210,6 +209,50 @@ describe('ImportGitHubDialog', () => {
     );
   });
 
+  /** Finds octo/big, read by `browse`, in the import dialog. */
+  const findIn = async (browse: Partial<ImportCalls['browse']>) => {
+    const calls = spied();
+    calls.browse = { ...calls.browse, ...browse };
+    wrap(
+      <ImportGitHubDialog
+        open
+        onClose={vi.fn()}
+        taken={taken}
+        onImported={vi.fn()}
+        calls={calls}
+        inspect={vi.fn()}
+        signedIn
+      />,
+    );
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Repository' }), 'octo/big');
+    await userEvent.click(dialog.getByRole('button', { name: 'Find scenarios' }));
+    return { calls, dialog };
+  };
+
+  it('takes the folder typed when GitHub cut the list', async () => {
+    const { calls, dialog } = await findIn({
+      gitHubScenarios: () => Promise.resolve({ paths: [], truncated: true }),
+    });
+    const folder = await dialog.findByRole('textbox', { name: 'Scenario folder' }, { timeout: 3000 });
+    expect(dialog.queryByText(/No scenario on/)).toBeNull();
+    await userEvent.type(folder, 'plants/water');
+    await userEvent.click(dialog.getByRole('button', { name: 'Import' }));
+    expect(calls.importGitHub).toHaveBeenCalledWith(
+      { owner: 'octo', name: 'big', branch: 'main', scenarioPath: 'plants/water' },
+      'water',
+      undefined,
+    );
+  });
+
+  it('says a repository without commits has no branches', async () => {
+    const { dialog } = await findIn({
+      inspectGitHub: (owner, name) => Promise.resolve({ owner, name, defaultBranch: 'main', branches: [] }),
+    });
+    expect(await dialog.findByText(/has no branches yet/)).toBeTruthy();
+    expect(dialog.queryByRole('combobox', { name: 'Branch' })).toBeNull();
+  });
+
   it('says what is missing when no scenario is chosen', async () => {
     const calls = spied();
     wrap(
@@ -257,15 +300,6 @@ describe('ImportArchiveDialog', () => {
     expect(within(dialog).getByText('swat-stage1 is already a scenario. Choose another id.')).toBeTruthy();
     expect(within(dialog).queryByRole('radio', { name: /Replace/ })).toBeNull();
     expect(calls.importArchive).not.toHaveBeenCalled();
-  });
-
-  it('refuses an archive larger than the backend takes', async () => {
-    const calls = spied();
-    wrap(<ImportArchiveDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
-    const dialog = within(screen.getByRole('dialog'));
-    await dialog.findByText(/up to 1.0 KiB/);
-    await userEvent.upload(dialog.getByLabelText('Archive'), new File(['x'.repeat(2048)], 'big.tar.gz'));
-    expect(dialog.getByText(/the limit is 1.0 KiB/)).toBeTruthy();
   });
 
   it('uploads the archive under the id suggested by its name', async () => {

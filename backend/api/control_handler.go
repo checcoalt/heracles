@@ -748,16 +748,8 @@ func (h *ControlHandler) DeleteObservedRuns(ctx context.Context, req *connect.Re
 }
 
 // GetConfig returns the backend's saved configuration and the running one.
-func (h *ControlHandler) GetConfig(ctx context.Context, _ *connect.Request[heraclesv1.GetConfigRequest]) (*connect.Response[heraclesv1.GetConfigResponse], error) {
-	view, err := h.control.GetConfig(ctx)
-	if err != nil {
-		return nil, mapControlError(err)
-	}
-	return connect.NewResponse(&heraclesv1.GetConfigResponse{
-		Config:    toProtoConfig(view.Saved),
-		Running:   toProtoConfig(view.Running),
-		BuildArgs: toProtoBuildArgs(view.BuildArgs),
-	}), nil
+func (h *ControlHandler) GetConfig(context.Context, *connect.Request[heraclesv1.GetConfigRequest]) (*connect.Response[heraclesv1.GetConfigResponse], error) {
+	return connect.NewResponse(&heraclesv1.GetConfigResponse{Config: toProtoConfigView(h.control.GetConfig())}), nil
 }
 
 // PutConfig edits the backend's configuration. A refused edit (unknown path,
@@ -768,7 +760,7 @@ func (h *ControlHandler) PutConfig(ctx context.Context, req *connect.Request[her
 	for path, l := range req.Msg.GetListUpdates() {
 		lists[path] = l.GetItems()
 	}
-	err := h.control.PutConfig(ctx, req.Msg.GetUpdates(), lists, req.Msg.GetRemovals())
+	view, err := h.control.PutConfig(ctx, req.Msg.GetUpdates(), lists, req.Msg.GetRemovals())
 	if errors.Is(err, orchestration.ErrConfigSaveFailed) {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -776,5 +768,5 @@ func (h *ControlHandler) PutConfig(ctx context.Context, req *connect.Request[her
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	logging.FromContext(ctx, h.logger).Info("config updated", "keys", slices.Sorted(maps.Keys(req.Msg.GetUpdates())), "list_keys", slices.Sorted(maps.Keys(lists)), "removals", req.Msg.GetRemovals())
-	return connect.NewResponse(&heraclesv1.PutConfigResponse{}), nil
+	return connect.NewResponse(&heraclesv1.PutConfigResponse{Config: toProtoConfigView(view)}), nil
 }

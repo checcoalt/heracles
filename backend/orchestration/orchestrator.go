@@ -91,16 +91,15 @@ type Orchestrator struct {
 	radioLinks wifi.Links
 
 	putConfigMu sync.Mutex
-	configPath  string
+	configFile  *config.File
 
 	// lifecycle orders registrations against Shutdown: a deploy registers
 	// under its read lock, Shutdown sets closed under its write lock.
 	lifecycle sync.RWMutex
 	closed    bool
 
-	// savedCfg is what PutConfig has written to config.toml, starting equal
-	// to cfg at boot; only GetConfig (the Settings UI) reads it. A restart is
-	// what makes savedCfg become cfg.
+	// savedCfg is the configuration as read at boot, equal to cfg, or last
+	// written by PutConfig. A restart is what makes savedCfg become cfg.
 	savedCfg atomic.Pointer[config.AppConfig]
 }
 
@@ -119,14 +118,14 @@ type Adapters struct {
 	PortProbe  deployment.PortProbe
 }
 
-// New builds an orchestrator over the frozen configuration (saved at
-// configPath), the host adapters, and the process's source coordinator.
-func New(cfg *config.AppConfig, configPath string, a Adapters, coord *sources.Coordinator, logger *slog.Logger) *Orchestrator {
+// New builds an orchestrator over the frozen configuration (saved in
+// configFile), the host adapters, and the process's source coordinator.
+func New(cfg *config.AppConfig, configFile *config.File, a Adapters, coord *sources.Coordinator, logger *slog.Logger) *Orchestrator {
 	o := &Orchestrator{
 		sources:    coord,
 		cfg:        cfg,
 		home:       deployment.HomeID(cfg.Paths.ScenariosDir),
-		configPath: configPath,
+		configFile: configFile,
 		deployer:   a.Deployer,
 		linker:     a.Linker,
 		port:       a.Port,
@@ -203,8 +202,8 @@ var _ Control = (*Orchestrator)(nil)
 // List summarises every scenario available to run by reading the scenarios
 // root. Each summary carries the source revision it was read at, the
 // revision a client deleting or re-describing that scenario must present,
-// the base repository of its GitHub remote, if it has one, its phase (its
-// session's, or endedPhase without one) and when its sources last changed. A
+// the GitHub repository it is linked to, if any, its phase (its session's, or
+// endedPhase without one) and when its sources last changed. A
 // scenario that cannot be read is listed with the reason in LoadError; one
 // deleted meanwhile is left out.
 func (o *Orchestrator) List(ctx context.Context) ([]session.Summary, error) {
@@ -272,7 +271,7 @@ func (o *Orchestrator) readSummary(ctx context.Context, id string) (session.Summ
 		} else {
 			summary = session.Summarize(id, sc)
 		}
-		summary.GitHubRepository = o.linkedRemote(ctx, id, st.Instance).Base
+		summary.GitHubRepository = o.linkedRemote(ctx, id, st.Instance)
 		summary.UpdatedAt = st.ModTime()
 		return nil
 	})
@@ -280,11 +279,11 @@ func (o *Orchestrator) readSummary(ctx context.Context, id string) (session.Summ
 	return summary, err
 }
 
-// linkedRemote returns the GitHub remote of scenario id, whose identity is
+// linkedRemote returns the GitHub repository of scenario id, whose identity is
 // instance, zero when it has none or when its binding cannot be read: the
 // scenario's version-control status reports that problem, so the listing goes
 // on without it.
-func (o *Orchestrator) linkedRemote(ctx context.Context, id, instance string) storage.Remote {
+func (o *Orchestrator) linkedRemote(ctx context.Context, id, instance string) storage.RemoteRepository {
 	binding, err := o.sources.Repo().ReadBinding(ctx, id, instance)
 	if err == nil {
 		return binding.Remote
@@ -292,19 +291,17 @@ func (o *Orchestrator) linkedRemote(ctx context.Context, id, instance string) st
 	if !errors.Is(err, storage.ErrNotLinked) {
 		logging.FromContext(ctx, o.logger).Debug("listing scenario without its unreadable remote", "scenario_id", id, "error", err)
 	}
-	return storage.Remote{}
+	return storage.RemoteRepository{}
 }
 
 // builtImages maps cfg onto the framework images Heracles builds from a
-// context, each with its [deployment.build_args] overrides.
+// context, by the name of their [deployment.images] table.
 func builtImages(cfg *config.AppConfig) map[deployment.FrameworkImageKey]deployment.FrameworkImage {
-	d := cfg.Deployment
-	return map[deployment.FrameworkImageKey]deployment.FrameworkImage{
-		deployment.FrameworkRunner:  {Ref: d.RunnerImage, ContextDir: d.RunnerContext, BuildArgs: d.BuildArgs.Runner},
-		deployment.FrameworkQemu:    {Ref: d.QEMUImage, ContextDir: d.QEMUContext, BuildArgs: d.BuildArgs.QEMU},
-		deployment.FrameworkFRR:     {Ref: d.FRRImage, ContextDir: d.FRRContext, BuildArgs: d.BuildArgs.FRR},
-		deployment.FrameworkOpenPLC: {Ref: d.OpenPLCImage, ContextDir: d.OpenPLCContext, Dockerfile: d.OpenPLCDockerfile, BuildArgs: d.BuildArgs.OpenPLC},
+	built := map[deployment.FrameworkImageKey]deployment.FrameworkImage{}
+	for name, i := range cfg.Deployment.Images.All() {
+		built[deployment.FrameworkImageKey(name)] = deployment.FrameworkImage{Ref: i.Image, ContextDir: i.Context, Dockerfile: i.Dockerfile, BuildArgs: i.BuildArgs}
 	}
+	return built
 }
 
 // deploymentConfig maps the configuration onto a deployment manager's.

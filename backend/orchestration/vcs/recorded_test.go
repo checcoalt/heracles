@@ -71,11 +71,11 @@ func (f *fixture) commitAll(includeSecrets bool) CommitInfo {
 	return res
 }
 
-// switchTo switches plant to branch.
-func (f *fixture) switchTo(branch string) {
+// switchTo switches scenario id to branch.
+func (f *fixture) switchTo(id, branch string) {
 	f.t.Helper()
-	st := f.status("plant")
-	if _, err := f.svc.SwitchBranch(f.t.Context(), "plant", st.Revision, st.Binding.State, branch); err != nil {
+	st := f.status(id)
+	if _, err := f.svc.SwitchBranch(f.t.Context(), id, st.Revision, st.Binding.State, branch); err != nil {
 		f.t.Fatalf("SwitchBranch(%s): %v", branch, err)
 	}
 }
@@ -95,7 +95,7 @@ func TestAPasswordBelongsToItsBranch(t *testing.T) {
 	}
 	f.savePassword("feature-pw")
 
-	f.switchTo("main")
+	f.switchTo("plant", "main")
 	if got := f.password(); got != "PASSWORD=main-pw" {
 		t.Fatalf("env back on main = %q", got)
 	}
@@ -106,7 +106,7 @@ func TestAPasswordBelongsToItsBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.commitAll(false)
-	f.switchTo("feature")
+	f.switchTo("plant", "feature")
 	if got := f.password(); got != "PASSWORD=feature-pw" {
 		t.Fatalf("env back on feature = %q", got)
 	}
@@ -135,7 +135,7 @@ func TestAPasswordRemovedBeforeABranchIsKeptForTheBranchLeft(t *testing.T) {
 	f.savePassword("")
 	f.workBranch("plant", "feature")
 	f.commitAll(false)
-	f.switchTo("main")
+	f.switchTo("plant", "main")
 	if got := f.password(); got != "PASSWORD=main-pw" {
 		t.Fatalf("env back on main = %q", got)
 	}
@@ -150,7 +150,7 @@ func TestASwitchSealsWhatTheBranchHoldsInClear(t *testing.T) {
 	f.workBranch("plant", "feature")
 	f.savePassword("feature-pw")
 	f.commitAll(false)
-	f.switchTo("main")
+	f.switchTo("plant", "main")
 	data, err := os.ReadFile(f.src("plant", "scenario.yaml"))
 	if err != nil || strings.Contains(string(data), "s3cret") {
 		t.Fatalf("descriptor on main = %q, %v; want it sealed", data, err)
@@ -158,24 +158,24 @@ func TestASwitchSealsWhatTheBranchHoldsInClear(t *testing.T) {
 	if st := f.status("plant"); f.password() != "PASSWORD=s3cret" || len(st.Changes) != 0 {
 		t.Fatalf("main has %q and changes %+v", f.password(), st.Changes)
 	}
-	f.switchTo("feature")
+	f.switchTo("plant", "feature")
 	if got := f.password(); got != "PASSWORD=feature-pw" {
 		t.Fatalf("env back on feature = %q", got)
 	}
 }
 
-// TestAPullSealsWhatItBrings checks a pull of a descriptor with a password in
-// clear stores the password, and the next pull of a sealed one keeps it.
-func TestAPullSealsWhatItBrings(t *testing.T) {
+// TestAnUpdateSealsWhatItBrings checks an update to a descriptor with a password
+// in clear stores the password, and the next one to a sealed one keeps it.
+func TestAnUpdateSealsWhatItBrings(t *testing.T) {
 	r := newRemoteFixture(t)
 	r.seed()
 	r.importPlant("plant")
 	bring := func(yaml string) {
 		t.Helper()
-		next := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": yaml})
-		st := r.fetch("plant")
-		if _, err := r.svc.UpdateFromBase(t.Context(), "plant", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: st.Current.Hash, ExpectedTarget: next}); err != nil {
-			t.Fatalf("UpdateFromBase: %v", err)
+		r.advance("trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": yaml})
+		r.fetch("plant")
+		if _, err := r.update("plant", "trunk"); err != nil {
+			t.Fatalf("UpdateBranch: %v", err)
 		}
 		data, err := os.ReadFile(r.src("plant", "scenario.yaml"))
 		if err != nil || strings.Contains(string(data), "s3cret") {
@@ -274,8 +274,8 @@ func TestASwitchSucceedsWhenTheOldSourcesCannotBeRemoved(t *testing.T) {
 			_ = os.Chmod(dir, 0o700) // #nosec G302 -- so the test's directory can go
 		}
 	})
-	f.switchTo("main")
-	f.switchTo("feature")
+	f.switchTo("plant", "main")
+	f.switchTo("plant", "feature")
 	want := f.status("plant").Binding
 	coord, err := sources.New(t.Context(), f.repo, gitOpener{}, discardLogger, time.Hour)
 	if err != nil {
@@ -334,7 +334,7 @@ func TestACommitWithSecretsLeavesTheScenarioClean(t *testing.T) {
 		t.Fatalf("changes after another password = %+v, want the descriptor", st.Changes)
 	}
 	f.savePassword("s3cret")
-	f.switchTo("main")
+	f.switchTo("plant", "main")
 }
 
 // TestStatusOfABrokenDescriptor checks a descriptor that does not decode is a

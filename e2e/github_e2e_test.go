@@ -195,8 +195,7 @@ func TestGitHubSessionAndExposureAgainstTheBinary(t *testing.T) {
 
 // TestGitHubDisabledAgainstTheBinary checks the integration turned off:
 // GetSession reports it disabled without a CSRF token, an authorization is
-// refused, and no provenance policy runs, so a privileged RPC with any
-// Origin still works.
+// refused, and the origin policy still refuses a foreign page.
 func TestGitHubDisabledAgainstTheBinary(t *testing.T) {
 	srv := harness.Start(t)
 
@@ -215,11 +214,8 @@ func TestGitHubDisabledAgainstTheBinary(t *testing.T) {
 		t.Fatalf("StartAuthorization = %v %v", code, reason)
 	}
 
-	// No provenance policy: a hostile Origin reaches List as before, since
-	// the control plane is unauthenticated and restricted at the network
-	// layer, not by this policy, when GitHub is off.
 	resp := rawPost(t, srv.BaseURL+"/heracles.v1.ControlService/List", "", map[string]string{"Origin": "https://anywhere.example"})
-	if resp.status != http.StatusOK {
-		t.Fatalf("List with the integration off = %d, want 200 (policy must be inactive)", resp.status)
+	if resp.status != http.StatusForbidden {
+		t.Fatalf("List from a foreign page with the integration off = %d, want 403", resp.status)
 	}
 }

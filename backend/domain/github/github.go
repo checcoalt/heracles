@@ -1,8 +1,8 @@
 // Package github is the domain's view of GitHub: the Provider and
 // Repositories ports adapters/github implements, the types and errors that
 // cross them, and the pure rules above them -- credential expiry, device-flow
-// polling, pull-request pairing, fork-network publication and which failures
-// leave an outcome unknown. It performs no I/O and keeps no state.
+// polling and which failures leave an outcome unknown. It performs no I/O and
+// keeps no state.
 package github
 
 import (
@@ -35,16 +35,10 @@ type (
 	RepositoryRef = github.RepositoryRef
 	// Tree is a branch's recursive tree listing.
 	Tree = github.Tree
-	// TreeEntry is one path of a tree listing.
-	TreeEntry = github.TreeEntry
 	// PullRequest is a validated pull request.
 	PullRequest = github.PullRequest
-	// PullRequestRef is one side of a pull request.
-	PullRequestRef = github.PullRequestRef
 	// PullRequestQuery selects the pull requests of one head/base pair.
 	PullRequestQuery = github.PullRequestQuery
-	// PullRequestLimits bound the pull request calls.
-	PullRequestLimits = github.PullRequestLimits
 	// NewPullRequest is a creation request.
 	NewPullRequest = github.NewPullRequest
 	// ValidationError is GitHub's 422 refusal.
@@ -57,8 +51,6 @@ const (
 	VerificationURI = github.VerificationURI
 	// AuthorizationsURL is where a user revokes a GitHub App's authorization.
 	AuthorizationsURL = github.AuthorizationsURL
-	// DefaultPollInterval is the polling interval when none is known.
-	DefaultPollInterval = github.DefaultPollInterval
 )
 
 // Provider errors, re-exported so callers match on domain names.
@@ -72,13 +64,11 @@ var (
 	ErrUnauthorized         = github.ErrUnauthorized
 	ErrForbidden            = github.ErrForbidden
 	ErrUnavailable          = github.ErrUnavailable
-	ErrNotSent              = github.ErrNotSent
 	ErrInvalidResponse      = github.ErrInvalidResponse
 
 	ErrNotFound              = github.ErrNotFound
 	ErrMoved                 = github.ErrMoved
 	ErrInvalidRepositoryName = github.ErrInvalidRepositoryName
-	ErrInvalidBranchName     = github.ErrInvalidBranchName
 	ErrGitHostRefused        = github.ErrGitHostRefused
 	ErrOutcomeUnknown        = github.ErrOutcomeUnknown
 )
@@ -100,51 +90,24 @@ type Provider interface {
 // Repositories reads GitHub repositories with a user's access token. Every
 // method is one request, like Provider's.
 type Repositories interface {
-	// GetRepository reads a repository's identity, fork network, state, and
-	// the user's role permissions.
+	// GetRepository reads a repository's identity and default branch.
 	GetRepository(ctx context.Context, accessToken, owner, name string) (Repository, error)
-	// GetTree lists a branch's tree recursively, reading at most maxBytes.
-	GetTree(ctx context.Context, accessToken, owner, name, branch string, maxBytes int64) (Tree, error)
+	// GetTree lists the files of a branch's tree.
+	GetTree(ctx context.Context, accessToken, owner, name, branch string) (Tree, error)
 	// OpenPullRequests lists the open pull requests of repository owner/name
 	// that q selects.
-	OpenPullRequests(ctx context.Context, accessToken, owner, name string, q PullRequestQuery, limits PullRequestLimits) ([]PullRequest, error)
+	OpenPullRequests(ctx context.Context, accessToken, owner, name string, q PullRequestQuery) ([]PullRequest, error)
 	// CreatePullRequest opens a pull request in repository owner/name; a
 	// failure after the request reached GitHub is ErrOutcomeUnknown.
-	CreatePullRequest(ctx context.Context, accessToken, owner, name string, req NewPullRequest, limits PullRequestLimits) (PullRequest, error)
-}
-
-// PullRequestHead names the head of a pull request from branch of head into
-// base as GitHub expects it: the bare branch within one repository,
-// "owner:branch" across repositories, plus headRepo when both share an owner.
-func PullRequestHead(base, head RepositoryRef, branch string) (spec, headRepo string) {
-	if head.ID == base.ID {
-		return branch, ""
-	}
-	spec = head.Owner + ":" + branch
-	if head.Owner == base.Owner {
-		headRepo = head.Name
-	}
-	return spec, headRepo
-}
-
-// MatchesPullRequestPair reports whether pr joins exactly branch of head to
-// baseBranch of base, comparing repositories by numeric id.
-func MatchesPullRequestPair(pr PullRequest, base, head RepositoryRef, branch, baseBranch string) bool {
-	return pr.Base.Repository != nil && pr.Base.Repository.ID == base.ID && pr.Base.Branch == baseBranch &&
-		pr.Head.Repository != nil && pr.Head.Repository.ID == head.ID && pr.Head.Branch == branch
+	CreatePullRequest(ctx context.Context, accessToken, owner, name string, req NewPullRequest) (PullRequest, error)
 }
 
 // ProtectedBranchRefusal reports whether reason, the text a Git server
-// attached to a refused reference update, is GitHub's protected-branch
-// refusal (branch protection or a ruleset).
+// attached to a refused reference update, is the refusal of GitHub's branch
+// protection or of a repository ruleset.
 func ProtectedBranchRefusal(reason string) bool {
-	return strings.Contains(strings.ToLower(reason), "protected branch")
-}
-
-// ValidateRepositoryName checks an owner and repository name as GitHub
-// accepts them; it fails with ErrInvalidRepositoryName.
-func ValidateRepositoryName(owner, name string) error {
-	return github.ValidateRepositoryName(owner, name)
+	reason = strings.ToLower(reason)
+	return strings.Contains(reason, "protected branch") || strings.Contains(reason, "repository rule")
 }
 
 // InstallationURL is the page where a repository owner installs the GitHub
@@ -157,24 +120,6 @@ func InstallationURL(slug string) string {
 // ErrInvalidRepositoryName.
 func GitURL(owner, name string) (string, error) {
 	return github.GitURL(owner, name)
-}
-
-// networkRoot is the id of the repository at the root of r's fork network:
-// r itself unless it is a fork.
-func networkRoot(r Repository) int64 {
-	if r.Fork && r.Source != nil {
-		return r.Source.ID
-	}
-	return r.ID
-}
-
-// CanPublishFor reports whether publication may receive branches meant for
-// base: it is base itself, or a fork in base's fork network.
-func CanPublishFor(base, publication Repository) bool {
-	if publication.ID == base.ID {
-		return true
-	}
-	return publication.Fork && networkRoot(publication) == networkRoot(base)
 }
 
 // Credentials are a token pair with absolute expiries. A zero expiry means
@@ -222,7 +167,7 @@ func (c Credentials) CanRefresh(now time.Time) bool {
 // GitHub named when that is longer.
 func NextPollInterval(current time.Duration, slowDown *SlowDownError) time.Duration {
 	next := current + github.SlowDownIncrement
-	if slowDown != nil && slowDown.Interval > next {
+	if slowDown.Interval > next {
 		return slowDown.Interval
 	}
 	return next
@@ -233,13 +178,6 @@ func NextPollInterval(current time.Duration, slowDown *SlowDownError) time.Durat
 // limit. A transient error never means a credential is invalid.
 func Transient(err error) bool {
 	return errors.Is(err, ErrUnavailable) || errors.Is(err, github.ErrRateLimited)
-}
-
-// NotProcessed reports whether err proves GitHub did not process the
-// request: a rate limit refused it, or it was never sent. Such a failure
-// consumed nothing, a refresh token included.
-func NotProcessed(err error) bool {
-	return errors.Is(err, github.ErrRateLimited) || errors.Is(err, ErrNotSent)
 }
 
 // RetryWait is how long to wait after a transient err: the longer of
