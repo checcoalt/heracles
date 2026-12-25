@@ -231,9 +231,26 @@ func TestOpenPLCProgramMissingContext(t *testing.T) {
 	dep := &recordingDeployer{buildErr: &fs.PathError{Op: "lstat", Path: "runners", Err: fs.ErrNotExist}}
 	cfg := testOrchConfig(t.TempDir())
 	cfg.Deployment.Images.OpenPLC.Context = "runners"
-	o := newOrch(cfg, nil, Adapters{Deployer: dep}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(cfg.Paths.ScenariosDir), Adapters{Deployer: dep}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	_, err := o.OpenPLCProgram(t.Context(), []byte(openPLCProject(t)))
 	if err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "lstat runners") {
 		t.Fatalf("OpenPLCProgram = %v, want the build's failure without fs.ErrNotExist", err)
+	}
+}
+
+// TestCheckScenarioRefusesABindOfHeraclesOwnFolders checks a bind of the home, of a
+// scenarios directory kept elsewhere and of the trash beside it are refused, though
+// the allowlist permits them.
+func TestCheckScenarioRefusesABindOfHeraclesOwnFolders(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "scenarios")
+	o, _ := newOrchAndLibrary(t, root, &recordingDeployer{})
+	home := t.TempDir()
+	o.configFile.Path = filepath.Join(home, "config.toml")
+	o.cfg.Deployment.BindMountAllowlist = []string{filepath.Dir(root), home}
+	for _, path := range []string{home, filepath.Join(root, "other", "src"), filepath.Join(filepath.Dir(root), "trash")} {
+		writeScenario(t, root, "demo", "nodes:\n  - {name: web, image: img, binds: [\""+path+":/x:rw\"]}\n")
+		if got := problemsOf(t, o); !slices.Equal(got, []string{"bind_refused web"}) {
+			t.Errorf("bind of %s: problems = %q, want it refused", path, got)
+		}
 	}
 }

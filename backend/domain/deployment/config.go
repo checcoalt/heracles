@@ -79,6 +79,9 @@ type ManagerConfig struct {
 	// BindMountAllowlist lists the host path prefixes an authored absolute
 	// bind may target; empty denies every one.
 	BindMountAllowlist []string
+	// OwnDirs are the folders where Heracles keeps the scenarios, their passwords
+	// and keys: no bind may reach into one, nor contain one.
+	OwnDirs []string
 	// Egress programs the scenario's host boundary.
 	Egress EgressRules
 	// Resolver pins the hostnames egress allowlists name.
@@ -92,7 +95,7 @@ type ManagerConfig struct {
 	PullAlways bool
 	// Actor wires actor nodes to the model proxy; nil fails an actor node.
 	Actor *ActorConfig
-	// Recorder receives the seeded and staged files; nil records nothing.
+	// Recorder receives the copied and staged files; nil records nothing.
 	Recorder Recorder
 	// NetworkAttachTimeout and NetworkAttachInterval bound the wait for a
 	// started container's address.

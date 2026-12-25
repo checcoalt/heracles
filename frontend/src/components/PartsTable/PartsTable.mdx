@@ -8,7 +8,7 @@ import * as Stories from './PartsTable.stories';
 In code: `PartsTable` with the EntryTable props (`label`, `noun`, `columns`, `hint`, `optional`,
 `readOnlyReason`) plus `values` (the stored strings), `onChange`, `split`, `join`,
 `errors` (one per entry), `errorColumn` and `onBlurEntry`. Split and join helpers for ports,
-mounts, environment variables and seed files are in `format/entryParts.ts`.
+files and folders, and environment variables are in `format/entryParts.ts`.
 
 A list stored as one string per entry ("8080:80/tcp") but edited as table rows, one column per
 part. The stored strings and the checks that read them stay as they are.
@@ -19,7 +19,7 @@ An EntryTable: same legend, hint, headings, bare cells, Remove per row and Add.
 
 ## Behavior
 
-- **Typing:** the rows keep what the user typed. A half-typed part ("r" on its way to "ro") stays in
+- **Typing:** the rows keep what the user typed. A half-typed part (a host port with no container port yet) stays in
   its column; the joined string is stored on every key.
 - **Outside changes:** when the strings change from elsewhere (Discard, a reload), the rows are
   split again from them.

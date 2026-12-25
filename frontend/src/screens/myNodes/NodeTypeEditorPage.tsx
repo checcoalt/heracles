@@ -66,7 +66,7 @@ function where(key: string, runtime: Runtime): string {
     ref: 'image',
     dockerfile: 'Dockerfile',
     ports: 'published port',
-    mounts: 'mount',
+    binds: 'file or folder',
     allow: 'allowed destination',
     cpu: 'CPU cores',
     cpuset: 'pinned cores',

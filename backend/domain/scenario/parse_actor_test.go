@@ -102,79 +102,16 @@ nodes:
 	}
 }
 
-// TestParseSeedFiles checks a node's seed files survive parse and encode.
-func TestParseSeedFiles(t *testing.T) {
-	const y = `
-nodes:
-  - name: agent
-    image: img
-    seed_files:
-      - {src: files/notebook.md, dst: /home/agent/notebook.md}
-`
-	sc, err := Parse([]byte(y))
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
+// TestParseCopiesNeedWritableRootfs checks a copied file is refused beside a
+// read-only root filesystem, where no copy can be made, and a mounted one is not.
+func TestParseCopiesNeedWritableRootfs(t *testing.T) {
+	node := func(mode string) []byte {
+		return []byte("nodes:\n  - {name: agent, image: img, binds: [\"files/n.md:/n.md" + mode + "\"], security: {readonly_rootfs: true}}\n")
 	}
-	want := []schema.SeedFile{{Src: "files/notebook.md", Dst: "/home/agent/notebook.md"}}
-	if !reflect.DeepEqual(sc.Nodes[0].SeedFiles, want) {
-		t.Fatalf("SeedFiles = %v, want %v", sc.Nodes[0].SeedFiles, want)
+	if _, err := Parse(node(":copy")); err == nil || !strings.Contains(err.Error(), "readonly_rootfs") {
+		t.Fatalf("Parse of a copy = %v, want an error naming readonly_rootfs", err)
 	}
-	wantRaw := []rawSeedFile{{Src: "files/notebook.md", Dst: "/home/agent/notebook.md"}}
-	if raw := toRawNodes(sc.Nodes); raw[0].SeedFiles == nil || !reflect.DeepEqual(raw[0].SeedFiles, wantRaw) {
-		t.Fatalf("encoded SeedFiles = %v, want %v", raw[0].SeedFiles, wantRaw)
-	}
-}
-
-// TestValidateSeedFiles checks every rejection path of validateSeedFiles and
-// that a well-formed list passes unchanged.
-func TestValidateSeedFiles(t *testing.T) {
-	ok := []rawSeedFile{{Src: "files/a.md", Dst: "/home/agent/a.md"}, {Src: "b.yaml", Dst: "/etc/b.yaml"}}
-	want := []schema.SeedFile{{Src: "files/a.md", Dst: "/home/agent/a.md"}, {Src: "b.yaml", Dst: "/etc/b.yaml"}}
-	if got, err := validateSeedFiles(schema.RuntimeImage, ok); err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("validateSeedFiles(ok) = %v, %v", got, err)
-	}
-	if got, err := validateSeedFiles(schema.RuntimeImage, nil); err != nil || got != nil {
-		t.Fatalf("validateSeedFiles(nil) = %v, %v, want nil, nil", got, err)
-	}
-
-	cases := map[string]struct {
-		runtime schema.Runtime
-		seeds   []rawSeedFile
-	}{
-		"empty source":          {schema.RuntimeImage, []rawSeedFile{{Src: "", Dst: "/a.md"}}},
-		"empty destination":     {schema.RuntimeImage, []rawSeedFile{{Src: "a.md", Dst: ""}}},
-		"absolute source":       {schema.RuntimeImage, []rawSeedFile{{Src: "/etc/passwd", Dst: "/a"}}},
-		"source leaves src":     {schema.RuntimeImage, []rawSeedFile{{Src: "../a.md", Dst: "/a.md"}}},
-		"relative destination":  {schema.RuntimeImage, []rawSeedFile{{Src: "a.md", Dst: "home/a.md"}}},
-		"destination dot-dot":   {schema.RuntimeImage, []rawSeedFile{{Src: "a.md", Dst: "/home/../a.md"}}},
-		"destination root":      {schema.RuntimeImage, []rawSeedFile{{Src: "a.md", Dst: "/"}}},
-		"destination directory": {schema.RuntimeImage, []rawSeedFile{{Src: "a.md", Dst: "/home/"}}},
-		"duplicate destination": {schema.RuntimeImage, []rawSeedFile{{Src: "a.md", Dst: "/x/a.md"}, {Src: "b.md", Dst: "/x//a.md"}}},
-		"vm runtime":            {schema.RuntimeVM, ok},
-		"hardware runtime":      {schema.RuntimeHardware, ok},
-		"bus runtime":           {schema.RuntimeBus, ok},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			if _, err := validateSeedFiles(tc.runtime, tc.seeds); err == nil {
-				t.Fatalf("validateSeedFiles(%s, %v) succeeded, want an error", tc.runtime, tc.seeds)
-			}
-		})
-	}
-}
-
-// TestParseSeedFilesNeedWritableRootfs checks seed files are refused beside a
-// read-only root filesystem, where the daemon could not copy them.
-func TestParseSeedFilesNeedWritableRootfs(t *testing.T) {
-	const y = `
-nodes:
-  - name: agent
-    image: img
-    seed_files: [{src: n.md, dst: /n.md}]
-    security:
-      readonly_rootfs: true
-`
-	if _, err := Parse([]byte(y)); err == nil || !strings.Contains(err.Error(), "seed_files") {
-		t.Fatalf("Parse = %v, want an error naming seed_files", err)
+	if _, err := Parse(node("")); err != nil {
+		t.Fatalf("Parse of a read-only bind = %v", err)
 	}
 }

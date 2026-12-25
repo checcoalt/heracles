@@ -116,7 +116,7 @@ Node containers.
 | `network_attach_interval` | `"200ms"` | Interval between address probes. Positive. |
 | `failure_log_lines` | `20` | Trailing log lines of a container that died at deploy attached to the deploy error. Positive. |
 | `default_pids_limit` | `512` | Process limit of a container whose node sets no `pids_limit`. Positive. |
-| `bind_mount_allowlist` | `[]` | Host path prefixes an authored bind mount may target. Empty denies every authored bind mount. Each entry absolute and not `/`. |
+| `bind_mount_allowlist` | `[]` | Host path prefixes an authored bind mount may target. Empty denies every authored bind mount; the folders of Heracles are always denied. Each entry absolute and not `/`. |
 | `dns_blackhole` | `"192.0.2.1"` | DNS upstream of nodes without internet egress: an IPv4 address that routes nowhere (a TEST-NET address), never loopback. |
 | `published_port_address` | `"127.0.0.1"` | Host address published node ports bind to. An IP address. |
 | `pull_always` | `false` | Re-pull every registry image before each build or deploy; `false` uses a local copy when there is one. Images Heracles builds are never pulled. |

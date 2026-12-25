@@ -3,7 +3,7 @@
 #
 # The base image declares /etc/suricata and /var/lib/suricata as volumes, which
 # discard build changes: config, rules and logs live under /opt/suricata instead.
-# A rules file seeded at /opt/suricata/etc/rules/local.rules loads with ET Open.
+# A rules file bound at /opt/suricata/etc/rules/local.rules loads with ET Open.
 # Suricata runs as root without dropping to its user, so the tree is root's.
 #
 # It listens on CAPTURE_IFACE, eth1 unless the node sets another. Alerts go to
@@ -44,4 +44,4 @@ security:
 ui:
   icon: ShieldAlert
   label: "Suricata"
-  description: "Suricata 8.0 IDS with the ET Open rules fetched at build, listening on CAPTURE_IFACE (default eth1). Extra rules seeded at /opt/suricata/etc/rules/local.rules; alerts in /opt/suricata/log/eve.json."
+  description: "Suricata 8.0 IDS with the ET Open rules fetched at build, listening on CAPTURE_IFACE (default eth1). Extra rules bound at /opt/suricata/etc/rules/local.rules; alerts in /opt/suricata/log/eve.json."

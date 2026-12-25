@@ -112,6 +112,7 @@ Every node of a test comes from a library node type, as the backend requires: pl
 | `control_node_e2e_test.go` | The Events stream, from the deploy's first event to the teardown; StopNode; RemoveNode replacing the container; snapshot RPCs refused on a node that is not a vm. |
 | `control_ops_e2e_test.go` | ListDockerResources (this instance's container and network, under their scenario); PruneDocker, which keeps a stopped node's container and its network (opt-in); Logs; DownloadDeployLog; GetConfig and PutConfig. |
 | `control_observed_e2e_test.go` | A deploy's observed run: listing, files, download, deletion refused while live and done after Destroy. |
+| `control_binds_e2e_test.go` | A scenario file and a host folder in each mode of a bind, through a restart, a new container and a new deploy; a missing host folder failing the restart and the deploy; the OPC UA keys of a deploy, kept outside the sources, serving a secured session. |
 | `control_check_e2e_test.go` | CheckScenario on a clean scenario and on a one-member CAN bus; Deploy refused for the same problem; NotFound for an unknown scenario. |
 | `control_stimulate_e2e_test.go` | SignalDiagnostics following a plant script. |
 | `control_conditioning_e2e_test.go` | A 100% loss direction at deploy: a's capture holds what it sent, b's nothing; ConditionLink lifts it and the run records the change. |

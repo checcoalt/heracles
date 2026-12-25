@@ -395,7 +395,7 @@ func TestABuildWhoseClientLeavesIsCancelled(t *testing.T) {
 	dep := &waitingBuild{&recordingDeployer{}, make(chan struct{}, 8)}
 	cfg := testOrchConfig(root)
 	var logs syncBuffer
-	o := newOrch(cfg, nil, Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.NewTextHandler(&logs, nil)))
+	o := newOrch(cfg, testConfigFile(cfg.Paths.ScenariosDir), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.NewTextHandler(&logs, nil)))
 	ctx, cancel := context.WithCancel(t.Context())
 	progress, err := o.Build(ctx, "demo")
 	if err != nil {

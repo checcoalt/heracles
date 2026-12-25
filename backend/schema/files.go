@@ -12,9 +12,7 @@ type FileUse string
 const (
 	// FileCode is a script, an FMU or an OpenPLC program.
 	FileCode FileUse = "code"
-	// FileSeed is the source of a seed file.
-	FileSeed FileUse = "seed file"
-	// FileBind is the host side of a relative bind.
+	// FileBind is the source of a bind of a scenario file.
 	FileBind FileUse = "bind"
 	// FileVMImage is a disk, a USB image or an initrd; one outside files/ is an
 	// image of the shared vm library.
@@ -50,16 +48,9 @@ func (n *Node) EachFile(visit func(use FileUse, path string) string) {
 		field(FileVMImage, &n.VM.USBImage)
 		field(FileVMImage, &n.VM.Initrd)
 	}
-	for i := range n.SeedFiles {
-		field(FileSeed, &n.SeedFiles[i].Src)
-	}
-	for i, bind := range n.Binds {
-		host, _, _ := strings.Cut(bind, ":")
-		if path.IsAbs(host) {
-			continue
-		}
-		if to := visit(FileBind, host); to != host {
-			n.Binds[i] = to + bind[len(host):]
+	for i := range n.Binds {
+		if !n.Binds[i].FromHost() {
+			field(FileBind, &n.Binds[i].Source)
 		}
 	}
 }

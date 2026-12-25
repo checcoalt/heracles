@@ -8,7 +8,6 @@ const PATH = 'files/x';
 /** The string fields of a node that name a file. */
 const FILES = `
   plant.script plant.fmu controller.script vm.disk vm.usbImage vm.initrd script binds openplc.program
-  seedFiles.src
 `;
 
 /** Every other one. */
@@ -40,7 +39,7 @@ const NOT_FILES = `
   networkDevice.routing.isis.auth.key networkDevice.routing.isis.redistribute
   networkDevice.routing.vrrp.iface networkDevice.routing.vrrp.virtualIps security.user
   security.securityOpt security.usernsMode security.capAdd egress.mode egress.allow resolver
-  proxy.upstream seedFiles.dst modelProviders.name modelProviders.baseUrl modelProviders.model
+  proxy.upstream modelProviders.name modelProviders.baseUrl modelProviders.model
   modelProviders.apiKey interfaces.name interfaces.address interfaces.mac interfaces.radio.role
   interfaces.radio.ssid interfaces.radio.security.mode interfaces.radio.security.passphrase
   interfaces.radio.security.enterprise.radiusServerAddr
@@ -80,8 +79,7 @@ describe('fileUsers', () => {
       }),
       create(NodeSchema, {
         name: 'web',
-        seedFiles: [{ src: 'files/seed.conf', dst: '/etc/seed.conf' }],
-        binds: ['files/web.conf:/etc/web.conf:ro'],
+        binds: ['files/web.conf:/etc/web.conf', 'files/own.conf:/etc/own.conf:copy'],
       }),
     ];
     const uses = [...fileUsers(nodes, [])].map(
@@ -96,15 +94,15 @@ describe('fileUsers', () => {
       'files/disk.qcow2: vm loads disk image',
       'files/stick.img: vm loads USB image',
       'files/initrd: vm loads initial ramdisk',
-      'files/seed.conf: web reads seed file',
-      'files/web.conf: web reads bind mount',
+      'files/web.conf: web reads read-only file',
+      'files/own.conf: web reads editable copy',
     ]);
   });
 
   it('lists every node of a file once, and nothing outside src/files', () => {
     const users = fileUsers(
       [
-        create(NodeSchema, { name: 'a', seedFiles: [{ src: 'files/x', dst: '/x' }], binds: ['files/x:/y'] }),
+        create(NodeSchema, { name: 'a', binds: ['files/x:/x:copy', 'files/x:/y'] }),
         create(NodeSchema, { name: 'b', binds: ['files/x:/x', '/host/data:/data'] }),
         create(NodeSchema, { name: 'vm', vm: { disk: 'library.qcow2' } }),
         create(NodeSchema, { name: 'dev', plant: { source: { case: 'device', value: 'dev0' } } }),

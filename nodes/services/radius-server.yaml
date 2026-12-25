@@ -61,8 +61,8 @@ cmd:
     if [ ! -f "$CERTS_DIR/server.pem" ]; then
       ( cd "$CERTS_DIR" && sh ./bootstrap )
     fi
-    # Seeded identities may be owner-only root files. FreeRADIUS drops to
-    # freerad before reading EAP material, so handle both seeded and generated PKI.
+    # A certificate bound with :copy may be an owner-only root file. FreeRADIUS drops
+    # to freerad before reading EAP material, so handle both copied and generated PKI.
     chown -R freerad:freerad "$CERTS_DIR"
     # Debian's eap module points at the ssl-cert snakeoil pair, absent from
     # an image installed without recommends; use the bootstrapped pair.

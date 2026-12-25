@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// ContainerFile is one file seeded into a container before it starts.
+// ContainerFile is one file copied into a container before it starts.
 type ContainerFile struct {
 	// Path is the file's absolute, clean path inside the container.
 	Path string

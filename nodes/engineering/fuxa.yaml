@@ -17,9 +17,9 @@
 #
 # FUXA keeps its project only in _appdata/project.fuxap.db and cannot load an
 # export at startup, so import-project.js does: a project export (.fuxap)
-# seeded at /etc/fuxa/project.fuxap is loaded through FUXA's own project
+# bound at /etc/fuxa/project.fuxap is loaded through FUXA's own project
 # module while no database exists yet. A restart keeps the operator's edits;
-# a redeploy starts again from the seeded export. Without a seed, FUXA starts
+# a redeploy starts again from the scenario's export. Without one, FUXA starts
 # with an empty project.
 # FUXA's MQTT driver settles its connect promise only on "connect" or
 # "error": a connection that times out ends with "close" alone, the device
@@ -60,5 +60,5 @@ published_ports:
 ui:
   icon: MonitorSmartphone
   label: "FUXA SCADA/HMI"
-  description: "FUXA (frangoteam/fuxa): open-source web-based SCADA/HMI, UI on port 1881, built with its OPC UA, Modbus and EtherNet/IP drivers. FUXA is itself the protocol client: device connections to other nodes are configured from its web UI, or seeded as a project export at /etc/fuxa/project.fuxap."
+  description: "FUXA (frangoteam/fuxa): open-source web-based SCADA/HMI, UI on port 1881, built with its OPC UA, Modbus and EtherNet/IP drivers. FUXA is itself the protocol client: device connections to other nodes are configured from its web UI, or bound as a project export at /etc/fuxa/project.fuxap."
 url: http://localhost:1881

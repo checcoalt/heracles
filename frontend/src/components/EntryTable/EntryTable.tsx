@@ -8,20 +8,30 @@ export interface EntryTableColumn {
   key: string;
   /** The column heading, also the start of each cell's name: "Target". */
   label: string;
-  /** Shown in an empty cell: "10.0.1.10". */
-  placeholder?: string;
+  /** Shown in an empty cell: "10.0.1.10"; a function gives that of each row. */
+  placeholder?: string | ((row: EntryTableRow) => string);
   /** Code font, for addresses, names and ports. */
   mono?: boolean;
   /** A CSS width for the column, such as "40%"; the others share the rest. */
   width?: string;
   /**
    * A closed set of values: the cell is a select. An empty value shows as the first option, which
-   * should then say what empty means ("Any").
+   * should then say what empty means ("Any"). A function gives the set of each row, or none for a
+   * cell that is typed.
    */
-  options?: readonly { value: string; label: string }[];
+  options?: EntryTableOptions | ((row: EntryTableRow) => EntryTableOptions | undefined);
+  /** The other cells of `row` that `value`, just entered in this column, sets: those that depend on it. */
+  sets?: (value: string, row: EntryTableRow) => EntryTableRow;
 }
 
+type EntryTableOptions = readonly { value: string; label: string }[];
+
 export type EntryTableRow = Readonly<Record<string, string>>;
+
+/** The choices of a column's cell in `row`, undefined for a typed cell. */
+function optionsOf(column: EntryTableColumn, row: EntryTableRow): EntryTableOptions | undefined {
+  return typeof column.options === 'function' ? column.options(row) : column.options;
+}
 
 export interface EntryTableProps {
   /** The table's name: "DNS records". */
@@ -33,7 +43,7 @@ export interface EntryTableProps {
   onChange: (rows: EntryTableRow[]) => void;
   /** Called when a cell loses focus, with its row index and column key: the form checks it then. */
   onBlurCell?: (row: number, key: string) => void;
-  /** The format, under the label: "A name, then the address it resolves to". */
+  /** The format, under the rows: "A name, then the address it resolves to"; a line break starts another line. */
   hint?: string;
   optional?: boolean;
   /** Per row, per column key: the message for that cell; undefined where it is fine. */
@@ -73,9 +83,10 @@ export function EntryTable({
   };
   // A new row: empty text, and each select at its first option.
   const empty = (): EntryTableRow =>
-    Object.fromEntries(columns.map((c) => [c.key, c.options?.[0]?.value ?? '']));
+    Object.fromEntries(columns.map((c) => [c.key, optionsOf(c, {})?.[0]?.value ?? '']));
   const set = (index: number, key: string, value: string) => {
-    onChange(rows.map((r, i) => (i === index ? { ...r, [key]: value } : r)));
+    const sets = columns.find((c) => c.key === key)?.sets;
+    onChange(rows.map((r, i) => (i === index ? { ...r, ...sets?.(value, r), [key]: value } : r)));
   };
   const add = () => {
     onChange([...rows, empty()]);
@@ -128,12 +139,13 @@ export function EntryTable({
               <tr key={i}>
                 {columns.map((c) => {
                   const message = errors[i]?.[c.key];
+                  const options = optionsOf(c, r);
                   return (
                     <td key={c.key}>
                       <div
                         className={[
                           'hs-control',
-                          c.options && 'hs-select',
+                          options && 'hs-select',
                           c.mono && 'hs-control--mono',
                           message && 'is-invalid',
                           readOnly && 'is-readonly',
@@ -141,7 +153,7 @@ export function EntryTable({
                           .filter(Boolean)
                           .join(' ')}
                       >
-                        {c.options ? (
+                        {options ? (
                           <>
                             <select
                               value={r[c.key] ?? ''}
@@ -155,10 +167,10 @@ export function EntryTable({
                               onBlur={() => onBlurCell?.(i, c.key)}
                             >
                               {/* A value that is not an option, such as one typed before, stays visible. */}
-                              {!c.options.some((o) => o.value === (r[c.key] ?? '')) && (
+                              {!options.some((o) => o.value === (r[c.key] ?? '')) && (
                                 <option value={r[c.key] ?? ''}>{r[c.key] ?? ''}</option>
                               )}
-                              {c.options.map((o) => (
+                              {options.map((o) => (
                                 <option key={o.value} value={o.value}>
                                   {o.label}
                                 </option>
@@ -170,7 +182,9 @@ export function EntryTable({
                           <input
                             value={r[c.key] ?? ''}
                             aria-label={`${c.label}, row ${String(i + 1)}`}
-                            placeholder={c.placeholder}
+                            placeholder={
+                              typeof c.placeholder === 'function' ? c.placeholder(r) : c.placeholder
+                            }
                             readOnly={readOnly}
                             spellCheck={false}
                             autoComplete="off"

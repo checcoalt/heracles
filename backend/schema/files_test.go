@@ -15,8 +15,7 @@ func everyFile() Node {
 		Controller: &Controller{Script: "files/dir/ctl.py"},
 		OpenPLC:    &OpenPLCSource{Program: "files/dir/plc.zip"},
 		VM:         &VMSource{Disk: "files/dir/disk.qcow2", USBImage: "stick.img", Initrd: "files/dir/initrd"},
-		SeedFiles:  []SeedFile{{Src: "files/dir/seed.conf", Dst: "/etc/seed.conf"}},
-		Binds:      []string{"/host:/data", "files/dir/web.conf:/etc/web.conf:ro"},
+		Binds:      []Bind{{"/host", "/data", BindReadWrite}, {"files/dir/web.conf", "/etc/web.conf", BindReadOnly}, {"files/dir/own.conf", "/etc/own.conf", BindCopy}},
 	}
 }
 
@@ -32,7 +31,7 @@ func TestEachFileVisitsEveryField(t *testing.T) {
 	want := []string{
 		"code files/dir/start.sh", "code files/dir/plant.py", "code files/dir/tank.fmu", "code files/dir/ctl.py", "code files/dir/plc.zip",
 		"vm image files/dir/disk.qcow2", "vm image stick.img", "vm image files/dir/initrd",
-		"seed file files/dir/seed.conf", "bind files/dir/web.conf",
+		"bind files/dir/web.conf", "bind files/dir/own.conf",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("visited %q, want %q", got, want)
@@ -40,7 +39,7 @@ func TestEachFileVisitsEveryField(t *testing.T) {
 	if !reflect.DeepEqual(n, everyFile()) {
 		t.Fatalf("a visit that keeps every path changed the node: %+v", n)
 	}
-	empty := Node{Plant: &Plant{Device: "/dev/x"}, Binds: []string{"/host:/data"}}
+	empty := Node{Plant: &Plant{Device: "/dev/x"}, Binds: []Bind{{"/host", "/data", BindReadOnly}}}
 	empty.EachFile(func(use FileUse, path string) string {
 		t.Errorf("visited %s %q of a node that names no file", use, path)
 		return path
@@ -67,8 +66,7 @@ func TestRenameFileFollowsEveryReference(t *testing.T) {
 		Controller: &Controller{Script: "files/new/place/ctl.py"},
 		OpenPLC:    &OpenPLCSource{Program: "files/new/place/plc.zip"},
 		VM:         &VMSource{Disk: "files/new/place/disk.qcow2", USBImage: "stick.img", Initrd: "files/new/place/initrd"},
-		SeedFiles:  []SeedFile{{Src: "files/new/place/seed.conf", Dst: "/etc/seed.conf"}},
-		Binds:      []string{"/host:/data", "files/new/place/web.conf:/etc/web.conf:ro"},
+		Binds:      []Bind{{"/host", "/data", BindReadWrite}, {"files/new/place/web.conf", "/etc/web.conf", BindReadOnly}, {"files/new/place/own.conf", "/etc/own.conf", BindCopy}},
 	}
 	want := &Topology{
 		Nodes:       []Node{moved, {Script: "files/directory/other.sh"}},

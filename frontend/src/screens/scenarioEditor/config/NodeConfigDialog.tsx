@@ -15,7 +15,7 @@ import {
   useFormValidator,
 } from '../../../components';
 import { panelOf, type PanelProps } from '../../../features/nodeTypes/editorTabs';
-import { errorColumn, joinPort, joinSeed, splitPort, splitSeed } from '../../../format/entryParts';
+import { errorColumn, joinPort, splitPort } from '../../../format/entryParts';
 import { checkDraft, type Draft } from '../../../features/nodeTypes/nodeTypeForm';
 import type { NodeInterface, TopologyNodeData } from '../topology/types';
 import type { Problem } from '../types';
@@ -224,6 +224,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     isNew: false,
     onNameChange: () => undefined,
     onIdChange: () => undefined,
+    files: ctx.files,
   };
 
   // The VM panels branch on the draft's runtime: give them a VM draft whatever the node.
@@ -283,32 +284,6 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
               panelOf('image', panel)
             )}
             {panelOf('execution', panel)}
-            <PartsTable
-              label="Files"
-              noun="file"
-              optional
-              hint="Copied into the container before it starts."
-              columns={[
-                {
-                  key: 'file',
-                  label: 'File in src/files',
-                  placeholder: 'files/historian/config.yaml',
-                  mono: true,
-                },
-                {
-                  key: 'path',
-                  label: 'Path in the container',
-                  placeholder: '/etc/historian.yaml',
-                  mono: true,
-                },
-              ]}
-              values={cfg.seedFiles}
-              onChange={(seedFiles) => {
-                setCfg((c) => ({ ...c, seedFiles }));
-              }}
-              split={splitSeed}
-              join={joinSeed}
-            />
             {panelOf('storage', panel)}
             <PartsTable
               label="Published ports"

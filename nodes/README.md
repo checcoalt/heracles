@@ -68,7 +68,7 @@ shows with the built-in types of that category; one without a category shows und
 | `debugging/` | Instrumentation probes. |
 
 Image references are pinned to exact tags (a digest for Kali, which has none), so a
-seeded configuration keeps meeting the version it was written for.
+configuration file bound into a node keeps meeting the version it was written for.
 
 ## The user's own types
 

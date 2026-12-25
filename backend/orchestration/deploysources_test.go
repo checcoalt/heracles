@@ -352,11 +352,11 @@ nodes:
         signals: {s: "ns=2;s=S"}
 `
 
-// TestDeployIssuesTheOpcuaPKIIntoTheLiveSource checks a deploy with a
-// secured OPC UA binding issues the scenario PKI into the live src/pki,
-// where the next deploy finds it again, and mounts it from there rather than
-// from the deploy's snapshot.
-func TestDeployIssuesTheOpcuaPKIIntoTheLiveSource(t *testing.T) {
+// TestDeployKeepsTheOpcuaPKIOutOfTheSources checks a deploy with a secured OPC UA
+// binding issues the scenario PKI into .heracles/pki and mounts it from there, that
+// the sources and their revision stay as they were, and that the next deploy finds
+// the same keys.
+func TestDeployKeepsTheOpcuaPKIOutOfTheSources(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", opcuaScenario)
 	script := filepath.Join(root, "demo", "src", "files", "c.py")
@@ -369,10 +369,11 @@ func TestDeployIssuesTheOpcuaPKIIntoTheLiveSource(t *testing.T) {
 	dep := &recordingDeployer{}
 	o, _ := newOrchAndLibrary(t, root, dep)
 	ctx := context.Background()
-	if _, err := o.Deploy(ctx, "demo", revisionFor(o, "demo"), true); err != nil {
+	revision := revisionFor(o, "demo")
+	if _, err := o.Deploy(ctx, "demo", revision, true); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	pki := filepath.Join(root, "demo", "src", deployment.OpcuaPKIDir)
+	pki := filepath.Join(root, "demo", ".heracles", "pki")
 	var certBind string
 	deadline := time.After(2 * time.Second)
 	for certBind == "" {
@@ -391,17 +392,35 @@ func TestDeployIssuesTheOpcuaPKIIntoTheLiveSource(t *testing.T) {
 		}
 	}
 	if want := filepath.Join(pki, "nodes", "plc1.der"); certBind != want {
-		t.Fatalf("certificate mounted from %s, want the live %s", certBind, want)
+		t.Fatalf("certificate mounted from %s, want %s", certBind, want)
 	}
-	for _, f := range []string{"ca.der", "ca.key.pem", "nodes/plc1.der", "nodes/plc1.key.pem"} {
-		if _, err := os.Stat(filepath.Join(pki, f)); err != nil {
-			t.Fatalf("live pki lacks %s: %v", f, err)
+	keys := func() string {
+		t.Helper()
+		var all strings.Builder
+		for _, f := range []string{"ca.der", "ca.key.pem", "nodes/plc1.der", "nodes/plc1.key.pem"} {
+			data, err := os.ReadFile(filepath.Join(pki, f))
+			if err != nil {
+				t.Fatalf("the PKI lacks %s: %v", f, err)
+			}
+			all.Write(data)
 		}
+		return all.String()
 	}
+	issued := keys()
 	if err := destroy(ctx, o); err != nil {
 		t.Fatalf("Destroy: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(pki, "nodes", "plc1.der")); err != nil {
-		t.Fatalf("pki gone after the run: %v", err)
+	if got := revisionFor(o, "demo"); got != revision {
+		t.Fatalf("revision after the deploy = %s, want %s: the deploy changed the sources", got, revision)
+	}
+	if _, err := o.Deploy(ctx, "demo", revision, true); err != nil {
+		t.Fatalf("second Deploy: %v", err)
+	}
+	waitOrchPhase(t, o, session.PhaseRunning)
+	if keys() != issued {
+		t.Fatal("the second deploy issued other keys")
+	}
+	if err := destroy(ctx, o); err != nil {
+		t.Fatalf("second Destroy: %v", err)
 	}
 }

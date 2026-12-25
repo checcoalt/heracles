@@ -407,11 +407,16 @@ message Node {
   // (e.g. "files/switch-01.sh"), that a network node runs in place
   // of cmd. Mutually exclusive with cmd.
   string script = 15;
-  // binds are extra mounts, "hostPath:containerPath[:ro]". An absolute
-  // hostPath is a host path, read-write unless ":ro", allowed only under
-  // deployment.bind_mount_allowlist; a relative one is a file of the
-  // scenario's src/, copied at deploy time and always read-only (":rw" is
-  // rejected).
+  // binds are the files and folders the node gets, each
+  // "source:containerPath[:mode]". A relative source is a file of the
+  // scenario's src/, never a folder; an absolute one is a path of the host,
+  // allowed only under deployment.bind_mount_allowlist. The mode is what the
+  // node may do with it: "ro", the default, only read it; "copy", for a
+  // scenario file alone, change its own copy, owned by the container's user,
+  // which a restart keeps and each deploy makes again from the scenario's file;
+  // "rw", for a host path alone, write the source in place. A vm or hardware
+  // node has none. An entry of another shape, a container path given twice, or
+  // a copy inside a host folder is INVALID_ARGUMENT. Mirrors schema.Node.Binds.
   repeated string binds = 16;
   // published_ports publish a container port on the deployment host,
   // "hostPort:containerPort[/proto]" -- an out-of-band operator channel
@@ -458,9 +463,6 @@ message Node {
   // token in its environment) and derives its egress, the proxy alone, so
   // egress stays unset on such a node. Mirrors schema.Node.Actor.
   bool actor = 33;
-  // seed_files are files of the scenario's src/ copied into the container's
-  // writable layer before it starts. Mirrors schema.Node.SeedFiles.
-  repeated SeedFile seed_files = 34;
   // model_providers is an actor's provider chain in order of preference:
   // the model proxy forwards to the first and moves to the next after
   // repeated upstream errors. Only valid with actor. Mirrors
@@ -487,17 +489,6 @@ message Node {
   // its id. A node type's body has none: NodeType.node leaves it empty, and
   // CreateNodeType and UpdateNodeType ignore it.
   string id = 38;
-}
-
-// SeedFile is a file of the scenario's src/ copied into a node's writable
-// layer, owned by the container's user: the node may change its copy, a
-// restart keeps the change and a redeploy restores the author's file.
-// Mirrors schema.SeedFile.
-message SeedFile {
-  // src is the file's path relative to the scenario's src/.
-  string src = 1;
-  // dst is the absolute path of the copy inside the container.
-  string dst = 2;
 }
 
 // HardwareSpec is a real-hardware attachment. Mirrors schema.HardwareSpec.

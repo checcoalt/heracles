@@ -222,7 +222,7 @@ func (m *Manager) startNodes(ctx context.Context, nodes []schema.Node, links []s
 		m.mu.Lock()
 		m.containers[i].id = id
 		m.mu.Unlock()
-		m.recordSeeds(ctx, name, specs[i].Files)
+		m.recordCopies(ctx, name, specs[i].Files)
 		if err := m.isolate(ctx, id); err != nil {
 			return fmt.Errorf("node %q: %w", name, err)
 		}
@@ -720,7 +720,7 @@ func (m *Manager) redeploy(ctx context.Context, node schema.Node, allNodes []sch
 	if err != nil {
 		return "", err
 	}
-	m.recordSeeds(ctx, node.Name, spec.Files)
+	m.recordCopies(ctx, node.Name, spec.Files)
 	if err := m.isolate(ctx, newID); err != nil {
 		return newID, err
 	}

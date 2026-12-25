@@ -340,7 +340,7 @@ var testStores vcs.StoreOpener = gitStores{}
 
 // TestUnlinkKeepsTheScenarioAndTrashesACopy checks an unlink leaves the
 // sources, the secrets, the identity and the runs, and that the trash gives the
-// scenario back linked, without its runs.
+// scenario back linked, without its runs and its OPC UA keys.
 func TestUnlinkKeepsTheScenarioAndTrashesACopy(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "scenarios")
 	writeClearScenario(t, root)
@@ -371,6 +371,7 @@ func TestUnlinkKeepsTheScenarioAndTrashesACopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeNested(t, filepath.Join(dir, "var", "runs", "r1", "log"), "run")
+	writeNested(t, filepath.Join(dir, PKIRel, "ca.key.pem"), "key")
 	if err := syscall.Mkfifo(filepath.Join(dir, srcRel, "files", "pipe"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -425,13 +426,20 @@ func TestUnlinkKeepsTheScenarioAndTrashesACopy(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "back", "var")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the restored scenario has runs: %v", err)
 	}
+	// The keys stay with the scenario; the copy issues its own
+	if _, err := os.Stat(filepath.Join(root, "back", PKIRel)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the restored scenario has the OPC UA keys: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, PKIRel, "ca.key.pem")); err != nil {
+		t.Fatalf("the unlinked scenario lost its OPC UA keys: %v", err)
+	}
 }
 
 // TestAFailedUnlinkChangesNothing checks a scenario that cannot be copied or
 // moved to the trash stays linked, and the trash as it was.
 func TestAFailedUnlinkChangesNothing(t *testing.T) {
 	r, dir, b := linkedFixture(t)
-	trash := r.trashDir()
+	trash := r.TrashDir()
 	writeFile(t, trash, "a file in the way")
 	if err := r.Unlink(t.Context(), "demo"); err == nil {
 		t.Fatal("Unlink without a trash succeeded")

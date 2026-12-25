@@ -341,10 +341,10 @@ func TestManagementPutTopologyRoutingRoundTrip(t *testing.T) {
 		t.Fatalf("routing after round trip = %v, want %v", got, routing)
 	}
 
-	if !archiveHoldsKey(t, export(t, srv, id, true)) {
+	if !archiveHolds(t, export(t, srv, id, true), routingKey) {
 		t.Error("an export with secrets lacks the stored keys")
 	}
-	if archiveHoldsKey(t, export(t, srv, id, false)) {
+	if archiveHolds(t, export(t, srv, id, false), routingKey) {
 		t.Error("an export without secrets holds a key in clear")
 	}
 
@@ -437,9 +437,8 @@ func export(t *testing.T, srv *harness.Server, id string, withSecrets bool) []by
 	return archive
 }
 
-// archiveHoldsKey reports whether any file of a .tar.gz archive contains
-// routingKey in clear.
-func archiveHoldsKey(t *testing.T, archive []byte) bool {
+// archiveHolds reports whether any file of a .tar.gz archive contains text.
+func archiveHolds(t *testing.T, archive []byte, text string) bool {
 	t.Helper()
 	gz, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
@@ -461,7 +460,7 @@ func archiveHoldsKey(t *testing.T, archive []byte) bool {
 		if err != nil {
 			t.Fatalf("read %s from the archive: %v", hdr.Name, err)
 		}
-		if bytes.Contains(data, []byte(routingKey)) {
+		if bytes.Contains(data, []byte(text)) {
 			return true
 		}
 	}

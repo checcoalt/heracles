@@ -3,10 +3,8 @@ package deployment
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"heracles/backend/adapters/docker"
 	"heracles/backend/domain/medium"
@@ -126,16 +124,14 @@ func (m *Manager) applyStage(ctx context.Context, spec *docker.ContainerSpec, p 
 	return nil
 }
 
-// applyNodeSettings adds node's authored host access, seed files, actor
-// wiring and name resolution to spec.
+// applyNodeSettings adds node's binds, host access, actor wiring and name
+// resolution to spec.
 func (m *Manager) applyNodeSettings(ctx context.Context, spec *docker.ContainerSpec, node schema.Node, nodes []schema.Node, layout Layout) error {
-	if err := m.applyHostAccess(ctx, spec, node, layout.SrcDir, layout.SpecDir); err != nil {
+	if err := m.applyBinds(ctx, spec, node, layout.SrcDir, layout.SpecDir); err != nil {
 		return err
 	}
+	m.applyHostAccess(spec, node)
 	var err error
-	if spec.Files, err = seedFiles(layout.SrcDir, node); err != nil {
-		return err
-	}
 	if node.Actor {
 		if spec.Env, err = m.actorEnv(node, spec.Env); err != nil {
 			return err
@@ -166,27 +162,8 @@ func mountBinds(mounts []medium.Mount) []string {
 	return binds
 }
 
-// applyHostAccess adds node's authored binds, published ports and resource
-// limits to spec. An absolute bind is checked against the allowlist and
-// mounted as written; a relative one names a file under srcDir, which is
-// copied under specDir and mounted read-only.
-func (m *Manager) applyHostAccess(ctx context.Context, spec *docker.ContainerSpec, node schema.Node, srcDir, specDir string) error {
-	for _, b := range node.Binds {
-		host, rest, _ := strings.Cut(b, ":")
-		if filepath.IsAbs(host) {
-			if err := validateAuthoredBind(b, m.cfg.BindMountAllowlist); err != nil {
-				return err
-			}
-			spec.Binds = append(spec.Binds, b)
-			continue
-		}
-		containerPath, _, _ := strings.Cut(rest, ":")
-		materialized, err := m.materializeBind(ctx, srcDir, specDir, node.Name, host)
-		if err != nil {
-			return err
-		}
-		spec.Binds = append(spec.Binds, materialized+":"+containerPath+":ro")
-	}
+// applyHostAccess adds node's published ports and resource limits to spec.
+func (m *Manager) applyHostAccess(spec *docker.ContainerSpec, node schema.Node) {
 	spec.PublishedPorts = append(spec.PublishedPorts, schema.PublishedPortRules(node.PublishedPorts)...)
 	spec.PublishAddress = m.cfg.PublishAddress
 	if r := node.Resources; r != nil {
@@ -198,22 +175,6 @@ func (m *Manager) applyHostAccess(ctx context.Context, spec *docker.ContainerSpe
 		}
 		spec.CpusetCpus = r.CPUSet
 	}
-	return nil
-}
-
-// materializeBind copies the file rel names under srcDir to specDir, named
-// after node and rel's whole path, escaped so that no two binds share a name,
-// and returns the copy's path.
-func (m *Manager) materializeBind(ctx context.Context, srcDir, specDir, node, rel string) (string, error) {
-	hostPath, _, err := srcFile(srcDir, rel, "bind")
-	if err != nil {
-		return "", err
-	}
-	content, err := os.ReadFile(hostPath) // #nosec G304 -- resolveSrcPath confined hostPath to srcDir.
-	if err != nil {
-		return "", fmt.Errorf("read bind %q: %w", rel, err)
-	}
-	return m.writeArtifact(ctx, specDir, url.PathEscape(node+"/"+rel), content, specFilePerm)
 }
 
 // writeArtifact writes data to filename under specDir with perm, creating

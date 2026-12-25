@@ -140,7 +140,7 @@ A declared port is judged by the rule the deploy applies, `hardware.Reserved`: t
 
 ### The home path check
 
-When the backend runs in a container, every node bind source under the scenarios directory is resolved by the Docker daemon on the host. The check finds the longest mount destination covering the directory and requires its daemon-side source to be the same path. `vm_storage` applies the same rule to the VM image library, as a warning. A named volume, or a bind mounted at another target, would make the daemon create empty directories in place of the real files.
+When the backend runs in a container, every node bind source under the scenarios directory is resolved by the Docker daemon on the host. The check finds the longest mount destination covering the directory and requires its daemon-side source to be the same path. `vm_storage` applies the same rule to the VM image library, as a warning. A named volume, or a bind mounted at another target, would leave the daemon without the real files, and no node that mounts one would start.
 
 ## Boundaries
 

@@ -22,11 +22,11 @@ import { UploadIcon } from '../../icons';
 import { ALL_CAPABILITIES, shortHint } from './capabilities';
 import {
   errorColumn,
+  joinBind,
   joinEnv,
-  joinMount,
   joinPort,
+  splitBind,
   splitEnv,
-  splitMount,
   splitPort,
 } from '../../format/entryParts';
 import { functionOptions, type Draft, type TabId } from './nodeTypeForm';
@@ -50,6 +50,8 @@ export interface PanelProps {
   /** Called when the name changes on a new type and the id was not edited yet. */
   onNameChange: (name: string) => void;
   onIdChange: (id: string) => void;
+  /** The scenario's files, to pick from; none for a type, whose scenarios each have their own. */
+  files?: readonly string[];
 }
 
 /** A field wrapper the error summary can find and focus by key. */
@@ -60,7 +62,7 @@ function At({ k, children }: { k: string; children: ReactNode }) {
 /** What an image list shown as a table needs: its parts, and how an entry splits and joins. */
 interface ImagePartsProps {
   p: PanelProps;
-  list: 'env' | 'mounts' | 'ports';
+  list: 'env' | 'binds' | 'ports';
   label: string;
   noun: string;
   hint: string;
@@ -383,22 +385,67 @@ function ImageNetwork(p: PanelProps) {
   );
 }
 
-/** Mounts from the host or the scenario. */
+/** What each access lets the node do, a line each. */
+const BIND_HINT = [
+  'Read-only: the node cannot change it.',
+  "Editable copy: the node changes its own copy; each deploy starts from the scenario's file.",
+  'Edit source: the node writes the folder on this computer; changes stay after Stop.',
+].join('\n');
+
+/** The columns of the files and folders; a scenario file is picked from `files` when there are any to know. */
+function bindColumns(files: readonly string[] | undefined): readonly EntryTableColumn[] {
+  const choices = files && [
+    { value: '', label: 'Choose a file' },
+    ...files.map((f) => ({ value: f, label: f })),
+  ];
+  return [
+    {
+      key: 'source',
+      label: 'Source',
+      width: '20%',
+      options: [
+        { value: 'scenario', label: 'Scenario file' },
+        { value: 'host', label: 'Host folder' },
+      ],
+      sets: () => ({ path: '', access: '' }),
+    },
+    {
+      key: 'path',
+      label: 'Path',
+      placeholder: (row) => (row.source === 'host' ? '/srv/data' : 'files/app.conf'),
+      mono: true,
+      options: (row) => (row.source === 'host' ? undefined : choices),
+      // Only a host path is absolute, and it has no copy
+      sets: (value, row) =>
+        value.startsWith('/') && row.source !== 'host' ? { source: 'host', access: '' } : {},
+    },
+    { key: 'target', label: 'Path in the container', placeholder: '/etc/app.conf', mono: true },
+    {
+      key: 'access',
+      label: 'Access',
+      width: '20%',
+      options: (row) => [
+        { value: '', label: 'Read-only' },
+        row.source === 'host'
+          ? { value: 'rw', label: 'Edit source' }
+          : { value: 'copy', label: 'Editable copy' },
+      ],
+    },
+  ];
+}
+
+/** The scenario files and host folders the container gets. */
 function Storage(p: PanelProps) {
   return (
     <ImageParts
       p={p}
-      list="mounts"
-      label="Mounts"
-      noun="mount"
-      hint="A relative host path is a file of the scenario, always read-only. ro makes a host path read-only too."
-      columns={[
-        { key: 'host', label: 'Host path', placeholder: 'data', mono: true },
-        { key: 'container', label: 'Container path', placeholder: '/srv/data', mono: true },
-        { key: 'mode', label: 'Mode', placeholder: 'ro', mono: true, width: '18%' },
-      ]}
-      split={splitMount}
-      join={joinMount}
+      list="binds"
+      label="Files and folders"
+      noun="file or folder"
+      hint={BIND_HINT}
+      columns={bindColumns(p.files)}
+      split={splitBind}
+      join={joinBind}
     />
   );
 }
@@ -495,7 +542,7 @@ function Security(p: PanelProps) {
     <>
       <Checkbox
         label="Read-only root filesystem"
-        description="Writes go only to mounts and temporary folders."
+        description="Writes go only to the folders it may edit and to temporary ones."
         checked={i.readonlyRootfs}
         onChange={(e) => {
           setImage(p, { readonlyRootfs: e.target.checked });

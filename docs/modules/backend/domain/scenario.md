@@ -68,7 +68,33 @@ flowchart TD
     I --> J["schema.Scenario"]
 ```
 
-A node in `scenario.yaml` names its type in `type:` and holds only the fields it configures. Any other field has the default of the type, whose descriptor the scenario carries in `src/nodes/<type>.yaml`. The rule is one: a key present in the node is the node's, whole and even when it is empty (`env: []` is no variable, `resources: null` no limit); an absent key is the type's. Nothing is merged inside a field. `ui` and `category` belong to the type and a node may not set them. A node without a type has no defaults and sets everything itself; one naming a type the scenario has no descriptor of does not load. `schema.Node` is the whole node, and `Configured` lists the keys it set. The whole node passes its rules in a fixed order: identity (a Docker-safe name, a known runtime), host access (binds, seed files, published ports), command and image, the block its runtime requires, protocol bindings, interfaces and gateway, and posture (resources, security, egress, actor, resolver). `cmd`, `env` and `security.user` apply to every image alike, over what its Dockerfile sets. A node's `id` is checked after its rules: a node without one takes its name, then the id must match the id rule and be unique among the nodes (`duplicate node id "x"` otherwise). Links are checked against the validated nodes: each end names an interface its node declares, on two different nodes. An interface with no link is fine: it belongs to the node, and deploys without a cable. Whether the two ends fit each other is a deploy rule (below).
+A node in `scenario.yaml` names its type in `type:` and holds only the fields it configures. Any other field has the default of the type, whose descriptor the scenario carries in `src/nodes/<type>.yaml`. The rule is one: a key present in the node is the node's, whole and even when it is empty (`env: []` is no variable, `resources: null` no limit); an absent key is the type's. Nothing is merged inside a field. `ui` and `category` belong to the type and a node may not set them. A node without a type has no defaults and sets everything itself; one naming a type the scenario has no descriptor of does not load. `schema.Node` is the whole node, and `Configured` lists the keys it set. The whole node passes its rules in a fixed order: identity (a Docker-safe name, a known runtime), host access (binds, published ports), command and image, the block its runtime requires, protocol bindings, interfaces and gateway, and posture (resources, security, egress, actor, resolver). `cmd`, `env` and `security.user` apply to every image alike, over what its Dockerfile sets. A node's `id` is checked after its rules: a node without one takes its name, then the id must match the id rule and be unique among the nodes (`duplicate node id "x"` otherwise). Links are checked against the validated nodes: each end names an interface its node declares, on two different nodes. An interface with no link is fine: it belongs to the node, and deploys without a cable. Whether the two ends fit each other is a deploy rule (below).
+
+### Files and folders of a node
+
+`binds` lists the files and folders a node gets, each `source:containerPath[:mode]`. A relative source is a file of
+the scenario (`files/app.conf`), an absolute one a path on the host, which `[deployment] bind_mount_allowlist` must
+allow. The mode says what the node may do with it:
+
+| Mode | Source | What the node gets |
+| :--- | :--- | :--- |
+| none, or `:ro` | a scenario file or a host folder | The source, read-only. |
+| `:copy` | a scenario file | Its own copy, made before it starts: it may change it, a restart keeps the changes, and each deploy starts again from the scenario's file. |
+| `:rw` | a host folder | The source itself: what the node writes stays on the host after the scenario stops. |
+
+```yaml
+binds:
+  - files/telegraf.conf:/etc/telegraf/telegraf.conf
+  - files/notebook.md:/home/agent/notebook.md:copy
+  - /srv/captures:/captures:rw
+```
+
+`schema.ParseBinds` is the one parser. It refuses `:rw` on a scenario file and `:copy` on a host folder, a path with
+`..`, a container path that is relative, the root, or taken by another bind of the node, a copy placed inside a host
+folder of the node, which it would be written into, and, for a scenario file, a container path that ends with `/`. A `:copy` needs a writable root filesystem, so it is refused beside
+`security.readonly_rootfs`. A `vm` has no binds, since its guest does not see the files of its container; neither has a
+`hardware` node. A source is a single file of the scenario, never one of its folders: like a file that is
+missing, a folder is a problem of the deploy.
 
 ### Save: write a topology back
 
@@ -135,7 +161,7 @@ Each `Problem` carries a stable `Code`, a `Target` (kind, name, optional field),
 | `name_target_unresolved` | the node | `interfaces` for a resolver, `dns` for a record | `resolver`, or the record's name |
 | `goose_without_raw_socket` | the node | `container` | `security.cap_add` |
 | `vm_network_unusable` | the node | `interfaces` | |
-| `node_file_unusable` | the node | `container` | the seed file or relative bind, a path under `src/` |
+| `node_file_unusable` | the node | `container` for a bind, `protocols` for a GOOSE model or a trusted OPC UA certificate | the file, a path under `src/` |
 | `bind_refused` | the node | `container` | the bind |
 | `actor_without_model_proxy` | the node | `actor` | |
 | `hardware_missing` | the node | `general` | the port, radio or device name the inventory lacks |

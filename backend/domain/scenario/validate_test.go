@@ -585,17 +585,6 @@ func TestRawContainerSecurityValidate(t *testing.T) {
 	}
 }
 
-// TestValidateBindRefusesEscapingHostPath checks a relative host path may
-// not leave src/.
-func TestValidateBindRefusesEscapingHostPath(t *testing.T) {
-	if err := validateBind("files/conf.ini:/etc/app.ini"); err != nil {
-		t.Fatalf("relative bind refused: %v", err)
-	}
-	if err := validateBind("../../etc/shadow:/etc/shadow"); err == nil {
-		t.Fatal("escaping relative bind accepted")
-	}
-}
-
 // TestVPNAccepts checks the forms wg-quick takes that a scenario may author:
 // several allowed networks and bare addresses, a name or an address as
 // endpoint.

@@ -14,12 +14,12 @@ import (
 	"heracles/backend/schema"
 )
 
-// TestSeedFileLifecycle is a Tier-4 test for seed files through the real
-// docker client: a scenario file is seeded into a container whose process
+// TestCopiedFileLifecycle is a Tier-4 test for a ":copy" bind through the real
+// docker client: a scenario file is copied into a container whose process
 // runs as an unprivileged user, who can rewrite it; a restart (same
 // container) keeps the change, and a redeploy (new container) brings back the
 // author's file. Needs Docker only; it skips when Docker is unavailable.
-func TestSeedFileLifecycle(t *testing.T) {
+func TestCopiedFileLifecycle(t *testing.T) {
 	cli, err := docker.New(2 * time.Second)
 	if err != nil {
 		t.Skipf("docker unavailable: %v", err)
@@ -30,7 +30,7 @@ func TestSeedFileLifecycle(t *testing.T) {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
-	scenarioID := fmt.Sprintf("seed%d", time.Now().UnixNano())
+	scenarioID := fmt.Sprintf("copy%d", time.Now().UnixNano())
 	defer func() {
 		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {
 			t.Errorf("final sweep: %v", err)
@@ -49,12 +49,12 @@ func TestSeedFileLifecycle(t *testing.T) {
 
 	m := NewManager(cli, scenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
 	nodes := []schema.Node{{
-		Name:      "agent",
-		Runtime:   schema.RuntimeImage,
-		Image:     &schema.ImageSource{Ref: "alpine:3.20"},
-		Cmd:       []string{"sleep", "300"},
-		Security:  &schema.ContainerSecurity{User: "1000:1000"},
-		SeedFiles: []schema.SeedFile{{Src: "files/notebook.md", Dst: "/home/agent/notebook.md"}},
+		Name:     "agent",
+		Runtime:  schema.RuntimeImage,
+		Image:    &schema.ImageSource{Ref: "alpine:3.20"},
+		Cmd:      []string{"sleep", "300"},
+		Security: &schema.ContainerSecurity{User: "1000:1000"},
+		Binds:    binds("files/notebook.md:/home/agent/notebook.md:copy"),
 	}}
 	layout := Layout{SrcDir: src, SpecDir: t.TempDir()}
 	if err := m.Deploy(ctx, nodes, nil, nil, layout, quiet); err != nil {
@@ -78,7 +78,7 @@ func TestSeedFileLifecycle(t *testing.T) {
 	}
 
 	if got := read(t); got != authored {
-		t.Fatalf("seeded notebook = %q, want %q", got, authored)
+		t.Fatalf("copied notebook = %q, want %q", got, authored)
 	}
 
 	// The unprivileged process can write its own copy

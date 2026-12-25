@@ -306,6 +306,9 @@ func srcFile(srcDir, rel, desc string) (string, os.FileInfo, error) {
 		// Without the host's path, which means nothing to the scenario's author
 		return "", nil, fmt.Errorf("%s %q: %w", desc, rel, errors.Unwrap(err))
 	}
+	if info.IsDir() {
+		return "", nil, fmt.Errorf("%s %q is a folder: name one of its files", desc, rel)
+	}
 	if !info.Mode().IsRegular() {
 		return "", nil, fmt.Errorf("%s %q is not a regular file", desc, rel)
 	}

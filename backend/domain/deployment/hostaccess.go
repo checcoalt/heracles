@@ -2,7 +2,6 @@ package deployment
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
@@ -17,11 +16,11 @@ func HostProblems(sc *schema.Scenario, cfg ManagerConfig) []scenario.Problem {
 	devices := map[string]string{} // the node of sc each device path goes to
 	for _, n := range sc.Nodes {
 		for _, b := range n.Binds {
-			if !filepath.IsAbs(b) {
+			if !b.FromHost() {
 				continue
 			}
-			if err := validateAuthoredBind(b, cfg.BindMountAllowlist); err != nil {
-				out = append(out, nodeProblem(scenario.CodeBindRefused, n, b, scenario.SectionContainer, err.Error(),
+			if err := validateHostBind(b, cfg); err != nil {
+				out = append(out, nodeProblem(scenario.CodeBindRefused, n, b.String(), scenario.SectionContainer, err.Error(),
 					"Remove the bind, or mount a path this host allows."))
 			}
 		}
@@ -52,22 +51,33 @@ func HostProblems(sc *schema.Scenario, cfg ManagerConfig) []scenario.Problem {
 	return out
 }
 
-// FileProblems reports each seed file and relative bind of nodes that is not a
-// file under srcDir, the scenario's source directory.
+// FileProblems reports what nodes name and is not a file under srcDir, the
+// scenario's source directory: the scenario files of their binds, and the GOOSE
+// models and trusted OPC UA certificates of their protocol bindings.
 func FileProblems(srcDir string, nodes []schema.Node) []scenario.Problem {
 	var out []scenario.Problem
 	for _, n := range nodes {
-		n.EachFile(func(use schema.FileUse, rel string) string {
-			// The code is read by nodesignals, the images by vmimage
-			if use != schema.FileSeed && use != schema.FileBind {
-				return rel
-			}
-			if _, _, err := srcFile(srcDir, rel, string(use)); err != nil {
-				out = append(out, nodeProblem(scenario.CodeNodeFileUnusable, n, rel, scenario.SectionContainer, err.Error(),
+		check := func(rel, desc, section string) {
+			if _, _, err := srcFile(srcDir, rel, desc); err != nil {
+				out = append(out, nodeProblem(scenario.CodeNodeFileUnusable, n, rel, section, err.Error(),
 					"Add the file to the scenario, or remove it from the node."))
 			}
-			return rel
-		})
+		}
+		for _, b := range n.Binds {
+			if !b.FromHost() {
+				check(b.Source, "bind", scenario.SectionContainer)
+			}
+		}
+		for _, b := range n.Protocols {
+			if model := gooseIcdModel(b); model != "" {
+				check(model, gooseIcdModelDesc, scenario.SectionProtocols)
+			}
+			if opcuaSecured(b) {
+				for _, rel := range scenario.OpcuaTrusted(b.Config) {
+					check(rel, opcuaTrustedDesc, scenario.SectionProtocols)
+				}
+			}
+		}
 	}
 	return out
 }

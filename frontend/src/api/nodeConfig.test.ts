@@ -31,7 +31,7 @@ const NODES: Record<string, Node> = {
         signals: { LIT101: 'hr:0:input:auto:1' },
       },
     ],
-    seedFiles: [{ src: 'files/plc.conf', dst: '/etc/plc.conf' }],
+    binds: ['files/plc.conf:/etc/plc.conf:copy', '/srv/data:/data:rw'],
     env: ['MODE=demo'],
   }),
   plant: create(NodeSchema, {

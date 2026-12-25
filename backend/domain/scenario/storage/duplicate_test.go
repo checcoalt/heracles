@@ -16,7 +16,7 @@ func duplicateFixture(t *testing.T, root string) *Repository {
 		"  - {name: n, image: \"alpine:3.20\", env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n  - {name: r, image: \"alpine:3.20\"}\n")
 	writeSourceFileForTest(t, root, "files/plc/pid.py", "print('pid')\n")
 	dir := filepath.Join(root, "demo")
-	for _, rel := range []string{"src/files/empty", "dist", "var/observed", ".heracles/git"} {
+	for _, rel := range []string{"src/files/empty", "dist", "var/observed", ".heracles/git", PKIRel + "/nodes"} {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(rel)), 0o750); err != nil {
 			t.Fatal(err)
 		}
@@ -67,14 +67,14 @@ func TestDuplicateCopiesTheSource(t *testing.T) {
 }
 
 // TestDuplicateIsIndependentOfItsSource checks the copy shares no file
-// with the source and takes neither its repository nor its runtime state.
+// with the source and takes neither its repository, its OPC UA keys nor its runtime state.
 func TestDuplicateIsIndependentOfItsSource(t *testing.T) {
 	root := t.TempDir()
 	r := duplicateFixture(t, root)
 	if err := duplicateForTest(t, r, "copy", ""); err != nil {
 		t.Fatalf("Duplicate: %v", err)
 	}
-	for _, rel := range []string{"dist", "var", ".heracles/git", snapshotsRel} {
+	for _, rel := range []string{"dist", "var", ".heracles/git", PKIRel, snapshotsRel} {
 		if _, err := os.Stat(filepath.Join(root, "copy", filepath.FromSlash(rel))); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("the copy has %s: %v", rel, err)
 		}

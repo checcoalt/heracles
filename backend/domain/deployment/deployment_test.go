@@ -506,7 +506,7 @@ func TestSpecForHostAccess(t *testing.T) {
 		Name:           "custom1",
 		Runtime:        schema.RuntimeImage,
 		Image:          &schema.ImageSource{Ref: "img1"},
-		Binds:          []string{"/opt/plugin:/opt/plugin:ro"},
+		Binds:          binds("/opt/plugin:/opt/plugin"),
 		PublishedPorts: []schema.PublishedPort{{HostPort: 8888, ContainerPort: 8888, Proto: schema.PortTCP}},
 	}
 	cfg := testManagerConfig()
@@ -544,7 +544,7 @@ func TestSpecForImageNodeConfig(t *testing.T) {
 		Name:    "telegraf1",
 		Runtime: schema.RuntimeImage,
 		Image:   &schema.ImageSource{Ref: "telegraf:latest"},
-		Binds:   []string{"files/telegraf.conf:/etc/telegraf/telegraf.conf"},
+		Binds:   binds("files/telegraf.conf:/etc/telegraf/telegraf.conf"),
 	}
 	m := testManager(&fakeDeployer{})
 	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{Mounts: mountsFor("telegraf1"), SrcDir: srcDir, SpecDir: specDir})
@@ -1374,9 +1374,9 @@ func TestOpenPLCProgramCompilesOnlyAProject(t *testing.T) {
 	}
 }
 
-// TestMaterializedBindsNeverShareAFile checks binds whose nodes and paths
+// TestStagedBindsNeverShareAFile checks binds whose nodes and paths
 // differ only in where a "/" or a "_" falls each keep their own content.
-func TestMaterializedBindsNeverShareAFile(t *testing.T) {
+func TestStagedBindsNeverShareAFile(t *testing.T) {
 	src, spec := t.TempDir(), t.TempDir()
 	m := testManager(&fakeDeployer{})
 	seen := map[string]string{}
@@ -1388,9 +1388,14 @@ func TestMaterializedBindsNeverShareAFile(t *testing.T) {
 		if err := os.WriteFile(file, []byte(b[1]), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		host, err := m.materializeBind(t.Context(), src, spec, b[0], b[1])
-		if err != nil || filepath.Dir(host) != spec || seen[host] != "" {
-			t.Fatalf("%v copied to %s, %v; already used by %q", b, host, err, seen[host])
+		var built docker.ContainerSpec
+		err := m.applyBinds(t.Context(), &built, schema.Node{Name: b[0], Binds: binds(b[1] + ":/x")}, src, spec)
+		if err != nil || len(built.Binds) != 1 {
+			t.Fatalf("%v: binds = %v, %v", b, built.Binds, err)
+		}
+		host := strings.TrimSuffix(built.Binds[0], ":/x:ro")
+		if filepath.Dir(host) != spec || seen[host] != "" {
+			t.Fatalf("%v staged at %s, already used by %q", b, host, seen[host])
 		}
 		seen[host] = b[0] + ":" + b[1]
 	}

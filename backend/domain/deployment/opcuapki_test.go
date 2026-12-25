@@ -25,7 +25,7 @@ var testPKIConfig = OpcuaPKIConfig{KeyBits: 1024, Validity: 24 * time.Hour}
 func TestEnsureOpcuaPKIIssuesACAAndANodeCertificate(t *testing.T) {
 	src := t.TempDir()
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
-	files, err := ensureNodePKI(filepath.Join(src, OpcuaPKIDir), "plc", testPKIConfig, now)
+	files, err := ensureNodePKI(src, "plc", testPKIConfig, now)
 	if err != nil {
 		t.Fatalf("ensureOpcuaPKI: %v", err)
 	}
@@ -59,8 +59,8 @@ func TestEnsureOpcuaPKIIssuesACAAndANodeCertificate(t *testing.T) {
 	if _, err := readKey(files.key); err != nil {
 		t.Fatalf("read node key: %v", err)
 	}
-	if filepath.Dir(files.cert) != filepath.Join(src, OpcuaPKIDir, opcuaNodesDir) {
-		t.Fatalf("certificate at %s, want under src/pki/nodes", files.cert)
+	if filepath.Dir(files.cert) != filepath.Join(src, opcuaNodesDir) {
+		t.Fatalf("certificate at %s, want under nodes/", files.cert)
 	}
 }
 
@@ -68,18 +68,18 @@ func TestEnsureOpcuaPKIIssuesACAAndANodeCertificate(t *testing.T) {
 // the node's certificate byte for byte, and a second node shares the CA.
 func TestEnsureOpcuaPKIReusesWhatExists(t *testing.T) {
 	src := t.TempDir()
-	first, err := ensureNodePKI(filepath.Join(src, OpcuaPKIDir), "plc", testPKIConfig, time.Now())
+	first, err := ensureNodePKI(src, "plc", testPKIConfig, time.Now())
 	if err != nil {
 		t.Fatalf("ensureOpcuaPKI: %v", err)
 	}
 	before := readAll(t, first.caCert, first.cert, first.key)
-	if _, err := ensureNodePKI(filepath.Join(src, OpcuaPKIDir), "plc", testPKIConfig, time.Now()); err != nil {
+	if _, err := ensureNodePKI(src, "plc", testPKIConfig, time.Now()); err != nil {
 		t.Fatalf("ensureOpcuaPKI again: %v", err)
 	}
 	if after := readAll(t, first.caCert, first.cert, first.key); !bytes.Equal(before, after) {
 		t.Fatal("a second deploy reissued the PKI")
 	}
-	hmi, err := ensureNodePKI(filepath.Join(src, OpcuaPKIDir), "hmi", testPKIConfig, time.Now())
+	hmi, err := ensureNodePKI(src, "hmi", testPKIConfig, time.Now())
 	if err != nil {
 		t.Fatalf("ensureOpcuaPKI hmi: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestEnsureOpcuaPKIReusesWhatExists(t *testing.T) {
 // TestEnsureOpcuaPKIKeepsTheCAFromANodeOfItsName checks a node named "ca" gets
 // its own certificate, and a CA such a node once overwrote is issued again.
 func TestEnsureOpcuaPKIKeepsTheCAFromANodeOfItsName(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), OpcuaPKIDir)
+	dir := t.TempDir()
 	files, err := ensureNodePKI(dir, "ca", testPKIConfig, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -128,16 +128,16 @@ func TestEnsureOpcuaPKIKeepsTheCAFromANodeOfItsName(t *testing.T) {
 // longer chains to the CA (the CA was replaced) is issued again.
 func TestEnsureOpcuaPKIReissuesUnderANewCA(t *testing.T) {
 	src := t.TempDir()
-	files, err := ensureNodePKI(filepath.Join(src, OpcuaPKIDir), "plc", testPKIConfig, time.Now())
+	files, err := ensureNodePKI(src, "plc", testPKIConfig, time.Now())
 	if err != nil {
 		t.Fatalf("ensureOpcuaPKI: %v", err)
 	}
-	for _, f := range []string{files.caCert, filepath.Join(src, OpcuaPKIDir, opcuaCAKey)} {
+	for _, f := range []string{files.caCert, filepath.Join(src, opcuaCAKey)} {
 		if err := os.Remove(f); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := ensureNodePKI(filepath.Join(src, OpcuaPKIDir), "plc", testPKIConfig, time.Now()); err != nil {
+	if _, err := ensureNodePKI(src, "plc", testPKIConfig, time.Now()); err != nil {
 		t.Fatalf("ensureOpcuaPKI: %v", err)
 	}
 	ca, _ := readCert(files.caCert)
@@ -151,7 +151,7 @@ func TestEnsureOpcuaPKIReissuesUnderANewCA(t *testing.T) {
 // one whose key is missing are issued again, the CA's with what it signed, and
 // that the CA's key is for its owner alone.
 func TestEnsureOpcuaPKIReissuesWhatCannotServe(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), OpcuaPKIDir)
+	dir := t.TempDir()
 	issued := time.Now().Add(-48 * time.Hour)
 	files, err := ensureNodePKI(dir, "plc", testPKIConfig, issued)
 	if err != nil {
@@ -183,13 +183,13 @@ func TestEnsureOpcuaPKIReissuesWhatCannotServe(t *testing.T) {
 // never silently replaced, which would orphan every issued certificate.
 func TestEnsureOpcuaPKIRejectsACorruptCA(t *testing.T) {
 	src := t.TempDir()
-	if _, err := ensureNodePKI(filepath.Join(src, OpcuaPKIDir), "plc", testPKIConfig, time.Now()); err != nil {
+	if _, err := ensureNodePKI(src, "plc", testPKIConfig, time.Now()); err != nil {
 		t.Fatalf("ensureOpcuaPKI: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(src, OpcuaPKIDir, opcuaCAKey), []byte("garbage"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(src, opcuaCAKey), []byte("garbage"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ensureNodePKI(filepath.Join(src, OpcuaPKIDir), "plc", testPKIConfig, time.Now()); err == nil || !strings.Contains(err.Error(), "opcua ca") {
+	if _, err := ensureNodePKI(src, "plc", testPKIConfig, time.Now()); err == nil || !strings.Contains(err.Error(), "opcua ca") {
 		t.Fatalf("ensureOpcuaPKI error = %v, want the corrupt CA reported", err)
 	}
 }
@@ -200,7 +200,8 @@ func TestEnsureOpcuaPKIRejectsACorruptCA(t *testing.T) {
 // a node whose PKI EnsureOpcuaPKI never issued fails.
 func TestOpcuaPKIBindsMountsTheNodePKIAndTrustedCertificates(t *testing.T) {
 	src := t.TempDir()
-	pki, err := EnsureOpcuaPKI(src, []schema.Node{{Name: "plc", Protocols: []schema.ProtocolBinding{{Protocol: "opcua", Role: "server"}}}}, testPKIConfig, time.Now())
+	pki := t.TempDir()
+	err := EnsureOpcuaPKI(pki, []schema.Node{{Name: "plc", Protocols: []schema.ProtocolBinding{{Protocol: "opcua", Role: "server"}}}}, testPKIConfig, time.Now())
 	if err != nil {
 		t.Fatalf("EnsureOpcuaPKI: %v", err)
 	}
@@ -278,17 +279,16 @@ func readAll(t *testing.T, paths ...string) []byte {
 
 // TestEnsureOpcuaPKIIssuesOnlyForSecuredNodes checks the deploy-time entry
 // point: a node with a secured binding gets its certificate, one with only
-// None bindings or none at all gets nothing, and a symlinked pki/ leading out
-// of the source is refused.
+// None bindings or none at all gets nothing, and no other user of the host can
+// reach a file of the PKI.
 func TestEnsureOpcuaPKIIssuesOnlyForSecuredNodes(t *testing.T) {
-	src := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "pki")
 	nodes := []schema.Node{
 		{Name: "plc", Protocols: []schema.ProtocolBinding{{Protocol: "opcua", Role: "server"}}},
 		{Name: "hmi", Protocols: []schema.ProtocolBinding{{Protocol: "opcua", Role: "client", Config: map[string]string{"security_policy": "None"}}}},
 		{Name: "pump", Protocols: []schema.ProtocolBinding{{Protocol: "modbus_tcp", Role: "server"}}},
 	}
-	dir, err := EnsureOpcuaPKI(src, nodes, testPKIConfig, time.Now())
-	if err != nil {
+	if err := EnsureOpcuaPKI(dir, nodes, testPKIConfig, time.Now()); err != nil {
 		t.Fatalf("EnsureOpcuaPKI: %v", err)
 	}
 	entries, err := os.ReadDir(filepath.Join(dir, opcuaNodesDir))
@@ -302,27 +302,22 @@ func TestEnsureOpcuaPKIIssuesOnlyForSecuredNodes(t *testing.T) {
 	if want := []string{"plc.der", "plc.key.pem"}; !slices.Equal(names, want) {
 		t.Fatalf("node certificates = %v, want %v", names, want)
 	}
-	outside := t.TempDir()
-	linked := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(linked, OpcuaPKIDir)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := EnsureOpcuaPKI(linked, nodes, testPKIConfig, time.Now()); err == nil {
-		t.Fatal("a pki/ symlinked out of the source was written")
+	// The runner opens its key unprivileged, so the folder is what keeps others out
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("pki folder = %v, %v; want it for its owner alone", info.Mode(), err)
 	}
 }
 
 // TestEnsureOpcuaPKIFailures checks the PKI fails, with its cause, when its
-// directory cannot be created, a key cannot be generated, or the source
-// directory would be escaped.
+// directory cannot be created or a key cannot be generated.
 func TestEnsureOpcuaPKIFailures(t *testing.T) {
 	secured := []schema.Node{{Name: "plc", Protocols: []schema.ProtocolBinding{{Protocol: "opcua", Role: "server"}}}}
-	blocked := t.TempDir()
-	if err := os.WriteFile(filepath.Join(blocked, OpcuaPKIDir), nil, 0o644); err != nil {
+	blocked := filepath.Join(t.TempDir(), "pki")
+	if err := os.WriteFile(blocked, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		name, src string
+		name, dir string
 		cfg       OpcuaPKIConfig
 		wantErr   string
 	}{
@@ -331,7 +326,7 @@ func TestEnsureOpcuaPKIFailures(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := EnsureOpcuaPKI(tc.src, secured, tc.cfg, time.Now())
+			err := EnsureOpcuaPKI(tc.dir, secured, tc.cfg, time.Now())
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("EnsureOpcuaPKI = %v, want an error containing %q", err, tc.wantErr)
 			}
@@ -342,7 +337,7 @@ func TestEnsureOpcuaPKIFailures(t *testing.T) {
 // TestEnsureOpcuaPKIRejectsAKeyOfAnotherKind checks a CA key that is not an
 // RSA PKCS#8 key is reported, never replaced.
 func TestEnsureOpcuaPKIRejectsAKeyOfAnotherKind(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), OpcuaPKIDir)
+	dir := t.TempDir()
 	if _, err := ensureNodePKI(dir, "plc", testPKIConfig, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -359,5 +354,39 @@ func TestEnsureOpcuaPKIRejectsAKeyOfAnotherKind(t *testing.T) {
 				t.Fatalf("ensureNodePKI = %v, want the CA key reported", err)
 			}
 		})
+	}
+}
+
+// TestEnsureOpcuaPKIReissuesAKeyThatIsNotItsCertificates checks the CA and a node
+// each get a new pair when the key beside the certificate is another's, and that a
+// folder others could enter is closed to them.
+func TestEnsureOpcuaPKIReissuesAKeyThatIsNotItsCertificates(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil { // #nosec G302 -- the open folder is the case.
+		t.Fatal(err)
+	}
+	files, err := ensureNodePKI(dir, "plc", testPKIConfig, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("pki folder = %v, %v; want it for its owner alone", info.Mode(), err)
+	}
+	other, err := ensureNodePKI(t.TempDir(), "plc", testPKIConfig, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for certPath, keyPath := range map[string]string{files.cert: files.key, files.caCert: filepath.Join(dir, opcuaCAKey)} {
+		if err := os.WriteFile(keyPath, readAll(t, other.key), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ensureNodePKI(dir, "plc", testPKIConfig, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		cert, certErr := readCert(certPath)
+		key, keyErr := readKey(keyPath)
+		if certErr != nil || keyErr != nil || !key.PublicKey.Equal(cert.PublicKey) {
+			t.Errorf("%s has a key that is not its own (%v, %v)", filepath.Base(certPath), certErr, keyErr)
+		}
 	}
 }

@@ -58,7 +58,10 @@ const LONG: CustomNodeType = {
     ref: 'registry.internal.example.org/plant/controllers/modicon-m580-redundant:2026.12.1-rc3',
     // A stored name the capability list no longer has: still listed, and can be removed.
     capAdd: ['NET_RAW', 'LEGACY_VENDOR_CAP'],
-    mounts: ['/srv/heracles/shared/datasets/water-treatment/2026-12/raw:/data/raw:ro', 'config:/etc/plc'],
+    binds: [
+      '/srv/heracles/shared/datasets/water-treatment/2026-12/raw:/data/raw',
+      'files/plc.conf:/etc/plc.conf:copy',
+    ],
     env: ['TZ=UTC', 'MODBUS_UNIT_IDS=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20', 'LOG_LEVEL=debug'],
   },
   revision: '1',
@@ -121,8 +124,8 @@ export const SecurityUnknownCapability: Story = {
 };
 /** Ports as Host, Container and Protocol columns. */
 export const NetworkPorts: Story = { args: { at: '/my-nodes/dvwa?tab=network' } };
-/** A mount and a variable as columns, from stored strings. */
-export const StorageMounts: Story = {
+/** A host folder and a scenario file, each with the access its source allows. */
+export const StorageFiles: Story = {
   args: { at: `/my-nodes/${LONG.id}?tab=storage`, types: [...SAMPLE_NODE_TYPES, LONG] },
 };
 export const ExecutionEnvironment: Story = {

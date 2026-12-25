@@ -95,8 +95,8 @@ func (c *Client) selfMounts(ctx context.Context, mountinfo io.Reader) (map[strin
 }
 
 // Deploy validates spec, ensures its image (pulling only one the daemon
-// lacks), creates, seeds and starts the container and returns its id; a
-// container that fails to seed or start is removed.
+// lacks), creates the container, copies its files into it, starts it and returns
+// its id; a container that fails on the way is removed.
 func (c *Client) Deploy(ctx context.Context, spec ContainerSpec) (string, error) {
 	if err := spec.Validate(); err != nil {
 		return "", err
@@ -114,7 +114,7 @@ func (c *Client) Deploy(ctx context.Context, spec ContainerSpec) (string, error)
 	if err != nil {
 		return "", fmt.Errorf("create container %q: %w", spec.Name, err)
 	}
-	if err := c.seedAndStart(ctx, created.ID, spec.Files); err != nil {
+	if err := c.copyAndStart(ctx, created.ID, spec.Files); err != nil {
 		// A container left behind holds the name the next deploy needs
 		if rerr := c.rollback(ctx, created.ID); rerr != nil {
 			err = errors.Join(err, fmt.Errorf("roll back: %w", rerr))
@@ -125,10 +125,10 @@ func (c *Client) Deploy(ctx context.Context, spec ContainerSpec) (string, error)
 	return created.ID, nil
 }
 
-// seedAndStart copies the declared files into a created container, then starts it.
-func (c *Client) seedAndStart(ctx context.Context, id string, files []ContainerFile) error {
+// copyAndStart copies the declared files into a created container, then starts it.
+func (c *Client) copyAndStart(ctx context.Context, id string, files []ContainerFile) error {
 	if err := c.copyFiles(ctx, id, files); err != nil {
-		return fmt.Errorf("seed files: %w", err)
+		return fmt.Errorf("copy files: %w", err)
 	}
 	if _, err := c.api.ContainerStart(ctx, id, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("start: %w", err)
@@ -162,7 +162,7 @@ func (c *Client) copyFiles(ctx context.Context, id string, files []ContainerFile
 	}); err != nil {
 		return err
 	}
-	logging.Trace(ctx, nil, "seeded container files", "container_id", id, "files", len(files))
+	logging.Trace(ctx, nil, "copied files into container", "container_id", id, "files", len(files))
 	return nil
 }
 

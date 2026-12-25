@@ -12,6 +12,6 @@ describe('network rule tables', () => {
 
   it('offer the directions of a mirror as the backend names them', () => {
     const direction = MIRRORS.find((c) => c.key === 'direction');
-    expect(direction?.options?.map((o) => o.value)).toEqual(['both', 'ingress', 'egress']);
+    expect(direction?.options).toMatchObject([{ value: 'both' }, { value: 'ingress' }, { value: 'egress' }]);
   });
 });

@@ -21,7 +21,7 @@ func TestParseRefusesWithReason(t *testing.T) {
 	cases := []struct {
 		name, yaml, want string
 	}{
-		{"seed file without src", "nodes:\n  - {name: a, image: img, seed_files: [{src: '', dst: /x}]}\n", "src and dst must both be set"},
+		{"unknown field seed_files", "nodes:\n  - {name: a, image: img, seed_files: [{src: a, dst: /x}]}\n", "seed_files"},
 		{"unknown egress mode", "nodes:\n  - {name: a, image: img, egress: {mode: bogus}}\n", "egress mode"},
 		{"resolver on hardware", "nodes:\n  - {name: a, runtime: hardware, hardware: {kind: ethernet, port: p}, resolver: 1.1.1.1}\n", "must not set a resolver"},
 		{"image on a bus runtime", "nodes:\n  - {name: b, runtime: bus, image: img}\n", "shared medium"},

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bindError,
   changedFields,
   checkDraft,
   fromDraft,
   idFromName,
-  mountError,
   newDraft,
   portError,
   resolverError,
@@ -32,11 +32,13 @@ describe('field checks', () => {
     expect(portError('80')).toMatch(/host port/);
     expect(portError('0:80')).toMatch(/host port/);
   });
-  it('mounts: absolute container path; a scenario path is read-only', () => {
-    expect(mountError('/srv:/data:ro')).toBeUndefined();
-    expect(mountError('data:/data')).toBeUndefined();
-    expect(mountError('/srv:/data:rw')).toMatch(/:ro/);
-    expect(mountError('data:relative')).toMatch(/absolute/);
+  it('files and folders: a source, an absolute path in the container and a mode', () => {
+    for (const ok of ['/srv:/data', '/srv:/data:rw', 'files/a:/etc/a', 'files/a:/etc/a:copy'])
+      expect(bindError(ok)).toBeUndefined();
+    expect(bindError(':/data')).toMatch(/Choose a file/);
+    for (const bad of ['files/a:', 'files/a:etc/a', 'files/a:/', '/srv:/data/../x', 'files/a:/etc/'])
+      expect(bindError(bad)).toMatch(/in the container/);
+    expect(bindError('/srv/a:b:/data')).toMatch(/colon/);
   });
   it('allowed destinations: a host or an IPv4 subnet, then one port', () => {
     const allow = (dest: string) => {

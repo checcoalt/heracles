@@ -73,7 +73,7 @@ func TestCollectFilesExtractsUnderTheContainerPath(t *testing.T) {
 		t.Fatalf("climbing entry = %q, want it under the copied path's parent", got)
 	}
 
-	// A seed file inside the workspace is copied again: same path, overwritten
+	// A copied file inside the workspace is copied again: same path, overwritten
 	if err := r.CollectFiles(t.Context(), "attacker", "/home/agent/workspace/notebook.md", tarOf(t, [2]string{"notebook.md", "# final\n"})); err != nil {
 		t.Fatalf("CollectFiles of the single file: %v", err)
 	}

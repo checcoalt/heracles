@@ -375,7 +375,7 @@ class NodeUI(_message.Message):
     def __init__(self, icon: _Optional[str] = ..., label: _Optional[str] = ..., description: _Optional[str] = ...) -> None: ...
 
 class Node(_message.Message):
-    __slots__ = ("name", "runtime", "type", "configured", "image", "cmd", "env", "plant", "controller", "vm", "protocols", "ui", "category", "script", "binds", "published_ports", "openplc", "resources", "url", "hardware", "network_device", "security", "egress", "resolver", "proxy", "dns", "actor", "seed_files", "model_providers", "interfaces", "gateway", "id")
+    __slots__ = ("name", "runtime", "type", "configured", "image", "cmd", "env", "plant", "controller", "vm", "protocols", "ui", "category", "script", "binds", "published_ports", "openplc", "resources", "url", "hardware", "network_device", "security", "egress", "resolver", "proxy", "dns", "actor", "model_providers", "interfaces", "gateway", "id")
     NAME_FIELD_NUMBER: _ClassVar[int]
     RUNTIME_FIELD_NUMBER: _ClassVar[int]
     TYPE_FIELD_NUMBER: _ClassVar[int]
@@ -403,7 +403,6 @@ class Node(_message.Message):
     PROXY_FIELD_NUMBER: _ClassVar[int]
     DNS_FIELD_NUMBER: _ClassVar[int]
     ACTOR_FIELD_NUMBER: _ClassVar[int]
-    SEED_FILES_FIELD_NUMBER: _ClassVar[int]
     MODEL_PROVIDERS_FIELD_NUMBER: _ClassVar[int]
     INTERFACES_FIELD_NUMBER: _ClassVar[int]
     GATEWAY_FIELD_NUMBER: _ClassVar[int]
@@ -435,20 +434,11 @@ class Node(_message.Message):
     proxy: ProxyConfig
     dns: DnsConfig
     actor: bool
-    seed_files: _containers.RepeatedCompositeFieldContainer[SeedFile]
     model_providers: _containers.RepeatedCompositeFieldContainer[ModelProvider]
     interfaces: _containers.RepeatedCompositeFieldContainer[Interface]
     gateway: str
     id: str
-    def __init__(self, name: _Optional[str] = ..., runtime: _Optional[str] = ..., type: _Optional[str] = ..., configured: _Optional[_Iterable[str]] = ..., image: _Optional[_Union[ImageSource, _Mapping]] = ..., cmd: _Optional[_Iterable[str]] = ..., env: _Optional[_Iterable[str]] = ..., plant: _Optional[_Union[Plant, _Mapping]] = ..., controller: _Optional[_Union[Controller, _Mapping]] = ..., vm: _Optional[_Union[VmSource, _Mapping]] = ..., protocols: _Optional[_Iterable[_Union[ProtocolBinding, _Mapping]]] = ..., ui: _Optional[_Union[NodeUI, _Mapping]] = ..., category: _Optional[str] = ..., script: _Optional[str] = ..., binds: _Optional[_Iterable[str]] = ..., published_ports: _Optional[_Iterable[str]] = ..., openplc: _Optional[_Union[OpenPlcSource, _Mapping]] = ..., resources: _Optional[_Union[Resources, _Mapping]] = ..., url: _Optional[str] = ..., hardware: _Optional[_Union[HardwareSpec, _Mapping]] = ..., network_device: _Optional[_Union[NetworkDeviceConfig, _Mapping]] = ..., security: _Optional[_Union[ContainerSecurity, _Mapping]] = ..., egress: _Optional[_Union[Egress, _Mapping]] = ..., resolver: _Optional[str] = ..., proxy: _Optional[_Union[ProxyConfig, _Mapping]] = ..., dns: _Optional[_Union[DnsConfig, _Mapping]] = ..., actor: _Optional[bool] = ..., seed_files: _Optional[_Iterable[_Union[SeedFile, _Mapping]]] = ..., model_providers: _Optional[_Iterable[_Union[ModelProvider, _Mapping]]] = ..., interfaces: _Optional[_Iterable[_Union[Interface, _Mapping]]] = ..., gateway: _Optional[str] = ..., id: _Optional[str] = ...) -> None: ...
-
-class SeedFile(_message.Message):
-    __slots__ = ("src", "dst")
-    SRC_FIELD_NUMBER: _ClassVar[int]
-    DST_FIELD_NUMBER: _ClassVar[int]
-    src: str
-    dst: str
-    def __init__(self, src: _Optional[str] = ..., dst: _Optional[str] = ...) -> None: ...
+    def __init__(self, name: _Optional[str] = ..., runtime: _Optional[str] = ..., type: _Optional[str] = ..., configured: _Optional[_Iterable[str]] = ..., image: _Optional[_Union[ImageSource, _Mapping]] = ..., cmd: _Optional[_Iterable[str]] = ..., env: _Optional[_Iterable[str]] = ..., plant: _Optional[_Union[Plant, _Mapping]] = ..., controller: _Optional[_Union[Controller, _Mapping]] = ..., vm: _Optional[_Union[VmSource, _Mapping]] = ..., protocols: _Optional[_Iterable[_Union[ProtocolBinding, _Mapping]]] = ..., ui: _Optional[_Union[NodeUI, _Mapping]] = ..., category: _Optional[str] = ..., script: _Optional[str] = ..., binds: _Optional[_Iterable[str]] = ..., published_ports: _Optional[_Iterable[str]] = ..., openplc: _Optional[_Union[OpenPlcSource, _Mapping]] = ..., resources: _Optional[_Union[Resources, _Mapping]] = ..., url: _Optional[str] = ..., hardware: _Optional[_Union[HardwareSpec, _Mapping]] = ..., network_device: _Optional[_Union[NetworkDeviceConfig, _Mapping]] = ..., security: _Optional[_Union[ContainerSecurity, _Mapping]] = ..., egress: _Optional[_Union[Egress, _Mapping]] = ..., resolver: _Optional[str] = ..., proxy: _Optional[_Union[ProxyConfig, _Mapping]] = ..., dns: _Optional[_Union[DnsConfig, _Mapping]] = ..., actor: _Optional[bool] = ..., model_providers: _Optional[_Iterable[_Union[ModelProvider, _Mapping]]] = ..., interfaces: _Optional[_Iterable[_Union[Interface, _Mapping]]] = ..., gateway: _Optional[str] = ..., id: _Optional[str] = ...) -> None: ...
 
 class HardwareSpec(_message.Message):
     __slots__ = ("kind", "port", "mode")

@@ -52,9 +52,9 @@ func parseTrashName(name string) (TrashedScenario, bool) {
 	return TrashedScenario{Name: name, Scenario: m[1], DeletedAt: at}, err == nil
 }
 
-// trashDir is the trash: beside the scenarios root, so that a move there is
+// TrashDir is the trash: beside the scenarios root, so that a move there is
 // one rename.
-func (r *Repository) trashDir() string {
+func (r *Repository) TrashDir() string {
 	return filepath.Join(filepath.Dir(r.root), "trash")
 }
 
@@ -76,7 +76,7 @@ func (r *Repository) Delete(ctx context.Context, id string) (string, error) {
 // moveToTrash renames dir, scenario id's or a copy of it, into the trash and
 // returns the entry's path.
 func (r *Repository) moveToTrash(dir, id string) (string, error) {
-	trash := r.trashDir()
+	trash := r.TrashDir()
 	suffix, err := randomHex(4)
 	if err != nil {
 		return "", err
@@ -149,7 +149,7 @@ func copyWithoutRuns(ctx context.Context, dir, dst string) error {
 // ListTrash lists the deleted scenarios, newest first.
 func (r *Repository) ListTrash(ctx context.Context) ([]TrashedScenario, error) {
 	logging.Trace(ctx, nil, "list trash")
-	entries, err := os.ReadDir(r.trashDir())
+	entries, err := os.ReadDir(r.TrashDir())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("read trash: %w", err)
 	}
@@ -178,7 +178,7 @@ func (r *Repository) RestoreTrashed(ctx context.Context, name, id string) error 
 // purge leaves behind goes at the next start (RecoverStaging).
 func (r *Repository) PurgeTrashed(ctx context.Context, name string) error {
 	logging.Trace(ctx, nil, "purge scenario from trash", "name", name)
-	doomed := filepath.Join(r.trashDir(), purgedPrefix+name)
+	doomed := filepath.Join(r.TrashDir(), purgedPrefix+name)
 	if err := r.takeFromTrash(name, doomed); err != nil {
 		return err
 	}
@@ -194,7 +194,7 @@ func (r *Repository) takeFromTrash(name, target string) error {
 	if _, ok := parseTrashName(name); !ok {
 		return fmt.Errorf("%q: %w", name, ErrNotInTrash)
 	}
-	err := os.Rename(filepath.Join(r.trashDir(), name), target)
+	err := os.Rename(filepath.Join(r.TrashDir(), name), target)
 	if errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%q: %w", name, ErrNotInTrash)
 	}

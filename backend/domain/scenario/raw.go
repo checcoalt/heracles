@@ -59,7 +59,6 @@ type (
 	rawUI                 = schema.NodeUI
 	rawImageBuild         = schema.ImageBuild
 	rawImagePackages      = schema.ImagePackages
-	rawSeedFile           = schema.SeedFile
 	rawProtocolBinding    = schema.ProtocolBinding
 	rawCANBus             = schema.CANBus
 	rawRadioSecurity      = schema.RadioSecurity
@@ -81,7 +80,6 @@ type rawNode struct {
 	NetworkDevice  *rawNetworkDevice     `yaml:"network_device,omitempty"`
 	Env            []string              `yaml:"env,omitempty" secret:"env"`
 	Binds          []string              `yaml:"binds,omitempty"`
-	SeedFiles      []rawSeedFile         `yaml:"seed_files,omitempty"`
 	PublishedPorts []string              `yaml:"published_ports,omitempty"`
 	Plant          *rawPlant             `yaml:"plant,omitempty"`
 	Controller     *rawController        `yaml:"controller,omitempty"`

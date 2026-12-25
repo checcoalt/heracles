@@ -28,6 +28,9 @@ const (
 	instanceRel  = localRel + "/instance.json"
 	localTmpRel  = localRel + "/tmp"
 	snapshotsRel = localRel + "/snapshots"
+	// PKIRel holds the keys and certificates a deploy issues for the scenario's
+	// secured OPC UA bindings. A copy of the scenario is given none: it issues its own.
+	PKIRel = localRel + "/pki"
 )
 
 // stagingPrefix names the directories of the scenarios root a new scenario is
@@ -346,7 +349,7 @@ func (r *Repository) RecoverTransactions(ctx context.Context, id string, stores 
 func (r *Repository) RecoverStaging(ctx context.Context) error {
 	logging.Trace(ctx, nil, "recover staging directories", "root", r.root)
 	log := logging.FromContext(ctx, nil)
-	for dir, prefix := range map[string]string{r.root: stagingPrefix, r.trashDir(): purgedPrefix} {
+	for dir, prefix := range map[string]string{r.root: stagingPrefix, r.TrashDir(): purgedPrefix} {
 		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("read %q: %w", dir, err)

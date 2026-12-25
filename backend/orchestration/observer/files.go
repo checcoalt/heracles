@@ -22,7 +22,7 @@ const tarBlock = 512
 // files/<node>/<the path inside the container>.
 const filesDir = "files"
 
-// seedsDir holds what each container was seeded with when it was created:
+// seedsDir holds the files copied into each container before it started:
 // seeds/<node>/<the path inside the container>.
 const seedsDir = "seeds"
 
@@ -30,17 +30,17 @@ const seedsDir = "seeds"
 // specs/<file>.
 const specsDir = "specs"
 
-// RecordSeed records content, the exact bytes seeded into node's container at
-// containerPath, under seeds/<node>/ at the same path. The first seeding of a
+// RecordSeed records content, the exact bytes copied into node's container at
+// containerPath, under seeds/<node>/ at the same path. The first copy to a
 // path wins; a later one of different bytes is noted in run.json. The content
 // counts against the run's budget; past it the result is ErrTruncated. ctx
 // carries the logger.
 func (r *Run) RecordSeed(ctx context.Context, node, containerPath string, content []byte) error {
 	target, ok := entryTarget(filepath.Join(r.Dir, seedsDir, node), containerPath)
 	if !ok {
-		return fmt.Errorf("observer: seed path %q of %s names no file", containerPath, node)
+		return fmt.Errorf("observer: copied path %q of %s names no file", containerPath, node)
 	}
-	return r.recordFirst(ctx, target, content, fmt.Sprintf("seed %s:%s changed when the node was recreated; seeds/ keeps the first", node, containerPath))
+	return r.recordFirst(ctx, target, content, fmt.Sprintf("copied file %s:%s changed when the node was recreated; seeds/ keeps the first", node, containerPath))
 }
 
 // RecordSpec records content, a file the deploy compiled for a node, under

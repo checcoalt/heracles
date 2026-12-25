@@ -101,6 +101,7 @@ A scenario directory holds:
   .heracles/
     instance.json      the instance identity
     secrets.json       secrets kept out of src/, by path, mode 0600
+    pki/               OPC UA certificates and keys a deploy issued (PKIRel)
     tmp/               staged atomic writes
     snapshots/         snapshots for deploys and exports
     git/               repository.git/, binding.json, remote.json,
@@ -181,7 +182,7 @@ flowchart TD
 
 `Create`, `Duplicate` and `Import` differ only in what fills the staging directory; `assemble` does the rest, so a scenario appears whole or not at all, and every way in accepts the same content: a source that `Scenario()` validates. What only blocks a deploy, such as a wrong setting in a protocol binding, is accepted and listed by `scenario.DeployProblems`.
 
-`copyTree` copies files instead of linking them, with their permissions, verifies each one against its fingerprint (`ErrSourceUnstable`) and stops with its context. A copy of a template and a duplicate have a new name and keep the description and icon. A duplicate stays on the host, so it keeps the stored secrets too, which it reads from the snapshot; it has no repository link, no history and no runtime state.
+`copyTree` copies files instead of linking them, with their permissions, verifies each one against its fingerprint (`ErrSourceUnstable`) and stops with its context. A copy of a template and a duplicate have a new name and keep the description and icon. A duplicate stays on the host, so it keeps the stored secrets too, which it reads from the snapshot; it has no repository link, no history and no runtime state. It has no OPC UA keys either: it is another scenario, whose nodes the devices that trust the first one must not take for its own, so its first deploy issues its own.
 
 `Import` refuses an archive that is corrupted (the gzip checksum is read to its end), holds an entry outside `src/`, a link or a special file, has no `src/scenario.yaml` or exceeds its limits. A file is executable when its entry is. It leaves out the `._` files macOS adds to an archive, and returns their names.
 
@@ -207,7 +208,7 @@ Only a regular file is read (`openRegular`, which opens without blocking, so a F
 
 ### Trash
 
-`Delete` moves a scenario's directory, whole, to `trash/` beside the scenarios root, in one rename: sources, secrets, Git area and recorded runs. The entry's name is the scenario's id, the UTC time and a random suffix, so the trash needs no index. A replacing import deletes the scenario it replaces the same way, and brings it back when the new one cannot be published. `RestoreTrashed` moves an entry back under any free id, with the identity it had. `PurgeTrashed` removes it for good: it first renames the entry to a name that is no entry's (`.purged-`), so of a restore and a purge of one entry only the first succeeds, and one half removed is neither listed nor restored; `RecoverStaging` removes what a failed or interrupted purge left. `Unlink` keeps the scenario and gives the trash a copy of its sources, secrets and identity (an entry of the sources that is no file or directory is hard-linked), then moves the Git area into it: restored, that entry is the linked scenario, without its recorded runs. A process killed before the last move leaves the scenario linked, and an entry without a Git area. Nothing empties the trash on its own.
+`Delete` moves a scenario's directory, whole, to `trash/` beside the scenarios root, in one rename: sources, secrets, OPC UA keys, Git area and recorded runs. The entry's name is the scenario's id, the UTC time and a random suffix, so the trash needs no index. A replacing import deletes the scenario it replaces the same way, and brings it back when the new one cannot be published. `RestoreTrashed` moves an entry back under any free id, with the identity it had. `PurgeTrashed` removes it for good: it first renames the entry to a name that is no entry's (`.purged-`), so of a restore and a purge of one entry only the first succeeds, and one half removed is neither listed nor restored; `RecoverStaging` removes what a failed or interrupted purge left. `Unlink` keeps the scenario and gives the trash a copy of its sources, secrets and identity (an entry of the sources that is no file or directory is hard-linked), then moves the Git area into it: restored, that entry is the linked scenario, without its recorded runs and with OPC UA keys of its own, since the ones issued stay with the scenario. A process killed before the last move leaves the scenario linked, and an entry without a Git area. Nothing empties the trash on its own.
 
 ## Boundaries
 
@@ -218,7 +219,7 @@ Only a regular file is read (`openRegular`, which opens without blocking, so a F
 ## Invariants and errors
 
 - Every single-file write is atomic: staged in `.heracles/tmp/` (or beside the target) and renamed. Replacing the sources goes through a journal.
-- `src/` is the only exported part; `.heracles/` never reaches an export, a commit or a deploy.
+- `src/` is the only exported part; `.heracles/` never reaches an export or a commit.
 - An export or a commit carries no node's secret in clear unless its caller asks for the stored values.
 - A scenario id must pass `scenario.ValidID`: 1 to 48 lowercase letters, digits and hyphens, starting with a letter or a digit. The file API accepts only paths of entries under `src/files/`, and resolves each one through an `os.Root` on `src/`, so a link put there since the last scan does not lead it outside `src/`. Both refusals fail with `ErrUnsafePath`.
 - No operation places a link or a special file in `src/`, except a restore from the trash, which brings a scenario back as it was deleted. Sources that hold one are only listed, deleted and downloaded file by file.

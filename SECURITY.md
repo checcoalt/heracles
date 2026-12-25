@@ -22,6 +22,10 @@ report, keep in mind these documented limits, which are design choices rather th
   software, including AI agents, on a dedicated host or virtual machine.
 - **No isolation between scenarios.** Scenarios running on the same host are not isolated from each other.
   For example, a node with Internet access may reach the subnet of another scenario.
+- **Host folders.** A scenario reaches the folders of the host under `deployment.bind_mount_allowlist`, which is
+  empty by default, and never those of Heracles itself. A node writes one of them only where its bind says `:rw`.
+  Links are followed before the check, but a Heracles that runs in a container sees only its home: list only folders
+  whose links you trust.
 - **Privileged control plane.** The control plane manages containers through the host's Docker daemon,
   which gives it administrative control over the host. Scenario nodes have no access to it.
 - **No authentication.** Whoever can open the API's port controls Heracles. It listens only on the

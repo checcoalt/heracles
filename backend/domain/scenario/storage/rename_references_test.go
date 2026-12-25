@@ -17,7 +17,7 @@ func referencesFixture(t *testing.T) (*Repository, string) {
 	root := t.TempDir()
 	src := filepath.Join(root, "demo", "src")
 	writeNested(t, filepath.Join(src, "scenario.yaml"), `nodes:
-  - {name: a, image: "box:1", env: ["TOKEN=t0k"], seed_files: [{src: files/plc/run.sh, dst: /run.sh}]}
+  - {name: a, image: "box:1", env: ["TOKEN=t0k"], binds: ["files/plc/run.sh:/run.sh:copy"]}
   - {name: b, type: box}
 annotations:
   - {id: p, kind: image, path: files/plc/panel.png}
@@ -39,10 +39,10 @@ func TestRenameFileUpdatesWhatNamesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := sc.Nodes[0].SeedFiles[0].Src; got != "files/unit/plc/run.sh" {
-		t.Errorf("the node's seed file = %q", got)
+	if got := sc.Nodes[0].Binds[0].String(); got != "files/unit/plc/run.sh:/run.sh:copy" {
+		t.Errorf("the node's bind = %q", got)
 	}
-	if got := sc.Types[0].Node.Binds[0]; got != "files/unit/plc/run.sh:/run.sh:ro" {
+	if got := sc.Types[0].Node.Binds[0].String(); got != "files/unit/plc/run.sh:/run.sh" {
 		t.Errorf("the type's bind = %q", got)
 	}
 	if b := sc.Nodes[1]; len(b.Binds) != 1 || b.Binds[0] != sc.Types[0].Node.Binds[0] || len(b.Configured) != 0 {
