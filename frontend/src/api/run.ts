@@ -23,7 +23,6 @@ export const PHASES: Readonly<Record<Phase, RunPhase>> = {
   [Phase.UNSPECIFIED]: 'stopped',
   [Phase.STARTING]: 'starting',
   [Phase.RUNNING]: 'running',
-  [Phase.PAUSING]: 'pausing',
   [Phase.PAUSED]: 'paused',
   [Phase.STOPPING]: 'stopping',
   [Phase.STOPPED]: 'stopped',
@@ -236,6 +235,8 @@ export interface RunCalls {
   stopNode: (scenario: string, node: string) => Promise<void>;
   /** Starts a stopped node again: RestartNode restarts its container. */
   startNode: (scenario: string, node: string) => Promise<void>;
+  /** Starts a node again from its image, without what it wrote. */
+  resetNode: (scenario: string, node: string) => Promise<void>;
   listSnapshots: (scenario: string, node: string) => Promise<Snapshot[]>;
   takeSnapshot: (scenario: string, node: string, name: string) => Promise<void>;
   restoreSnapshot: (scenario: string, node: string, name: string) => Promise<void>;
@@ -281,6 +282,10 @@ export const runApi: RunCalls = {
   startNode: (scenario, node) =>
     run(async () => {
       await controlClient.restartNode({ scenarioId: scenario, node });
+    }),
+  resetNode: (scenario, node) =>
+    run(async () => {
+      await controlClient.resetNode({ scenarioId: scenario, node });
     }),
   listSnapshots: (scenario, node) =>
     run(async () =>

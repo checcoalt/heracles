@@ -56,10 +56,14 @@ func (f *fakeRadio) Unload(context.Context) error {
 	return nil
 }
 
-func (f *fakeRadio) DiscoverRadios(context.Context) ([]dot11.Radio, error) {
-	return []dot11.Radio{
-		{Phy: "phy0", MAC: "02:00:00:00:00:00"},
-		{Phy: "phy1", MAC: "02:00:00:00:01:00"},
+// DiscoverRadios returns no real radio.
+func (f *fakeRadio) DiscoverRadios(context.Context) ([]dot11.Radio, error) { return nil, nil }
+
+// FindRadios returns the two simulated radios.
+func (f *fakeRadio) FindRadios(context.Context, []string) (map[string]dot11.Radio, error) {
+	return map[string]dot11.Radio{
+		"02:00:00:00:00:00": {Phy: "phy0", MAC: "02:00:00:00:00:00"},
+		"02:00:00:00:01:00": {Phy: "phy1", MAC: "02:00:00:00:01:00"},
 	}, nil
 }
 

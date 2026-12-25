@@ -16,11 +16,17 @@ import (
 var (
 	ErrNotRunning     = errors.New("scenario is not running")
 	ErrAlreadyRunning = errors.New("scenario is already running")
-	ErrNotPaused      = errors.New("scenario is not paused")
 	ErrNodeNotFound   = errors.New("node not found in scenario")
-	ErrHardwareNode   = errors.New("node attaches real host hardware; remove is not supported for hardware nodes")
 	ErrNotAVMNode     = errors.New("node has no guest framebuffer; display is only supported for vm nodes")
 	ErrSignalNotFound = errors.New("signal not found in scenario")
+	// ErrWrongPhase reports an operation asked for in a phase that does not allow it.
+	ErrWrongPhase = errors.New("refused in this phase")
+	// ErrHardwareNode reports an operation on a node that holds a port or a radio of the
+	// host, which only a deploy can give it.
+	ErrHardwareNode = errors.New("it holds real host hardware, which only a deploy can attach")
+	// ErrNoContainer reports the start of a node whose reset failed after its container
+	// was removed.
+	ErrNoContainer = errors.New("it has no container: reset the node to make one")
 	// ErrLinkNotFound reports an endpoint that terminates no wired link.
 	ErrLinkNotFound = ethernet.ErrNoWiredLink
 	// ErrLinkNotWired reports a wired link whose cable is out because one of
@@ -72,7 +78,6 @@ type Phase int
 const (
 	PhaseStarting Phase = iota
 	PhaseRunning
-	PhasePausing
 	PhasePaused
 	PhaseStopping
 	PhaseStopped
@@ -86,8 +91,6 @@ func (p Phase) String() string {
 		return "starting"
 	case PhaseRunning:
 		return "running"
-	case PhasePausing:
-		return "pausing"
 	case PhasePaused:
 		return "paused"
 	case PhaseStopping:

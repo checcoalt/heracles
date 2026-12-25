@@ -30,6 +30,8 @@ const base: ObservedRun = {
   sizeBytes: 100,
   formatVersion: 2,
   nodeExits: [],
+  nodeActions: [],
+  pauses: [],
   conditioningChanges: [],
   actors: [],
 };
@@ -57,6 +59,18 @@ describe('flags and problems', () => {
     };
     expect(flagsOf(run).map((f) => f.label)).toEqual(['Truncated', '1 node exit', '2 notes', '1 actor']);
     expect(hasProblems(run)).toBe(true);
+  });
+
+  it('sees no problem in what the operator did: pauses, node stops, starts and resets', () => {
+    const run: ObservedRun = {
+      ...ended,
+      pauses: [{ start: ended.started, end: ended.started }],
+      nodeActions: [{ node: 'a', action: 'reset', start: ended.started, end: ended.started }],
+    };
+    expect(hasProblems(run)).toBe(false);
+    expect(flagsOf(run).map((f) => f.label)).toEqual(['1 pause']);
+    const undone = { start: ended.started, end: ended.started, error: 'freezer busy' };
+    expect(flagsOf({ ...ended, pauses: [undone] })).toEqual([]);
   });
 
   it('sees no problem in a clean ended run, nor in its actors', () => {
@@ -139,7 +153,41 @@ describe('timelineOf', () => {
       'Run closed',
     ]);
     expect(events[2]?.detail).toBe('plc1:eth0 outbound delay 50 ms, loss 2 percent; inbound clean');
-    expect(events.every((e) => !('sortAt' in e))).toBe(true);
+  });
+
+  it('tells the pauses and what was done to single nodes, a failure with its reason', () => {
+    const events = timelineOf({
+      ...ended,
+      pauses: [
+        { start: '2026-12-13T11:00:00Z', end: '2026-12-13T11:02:00Z' },
+        { start: '2026-12-13T11:30:00Z', end: '2026-12-13T11:30:01Z', error: 'node "hmi": freezer busy' },
+        { start: '2026-12-13T13:00:00Z' },
+      ],
+      nodeActions: [
+        { node: 'plc1', action: 'stop', start: '2026-12-13T10:30:00Z', end: '2026-12-13T10:30:02Z' },
+        { node: 'plc1', action: 'start', start: '2026-12-13T10:31:00Z', end: '2026-12-13T10:31:02Z' },
+        { node: 'hmi', action: 'reset', start: '2026-12-13T12:00:00Z', end: '2026-12-13T12:00:09Z' },
+        {
+          node: 'hmi',
+          action: 'stop',
+          start: '2026-12-13T12:30:00Z',
+          end: '2026-12-13T12:30:15Z',
+          error: 'the docker daemon cannot be reached',
+        },
+        { node: 'hmi', action: 'start', start: '2026-12-13T13:30:00Z' },
+      ],
+    });
+    expect(events.slice(1, -1).map((e) => [e.title, e.detail])).toEqual([
+      ['Node stopped', 'plc1'],
+      ['Node started again', 'plc1'],
+      ['Paused', 'Every node was frozen from here on'],
+      ['Resumed', 'Every node runs again'],
+      ['Pause failed', 'Some nodes were frozen until it was undone: node "hmi": freezer busy'],
+      ['Node reset', 'hmi, from its image'],
+      ['Node stop failed', 'hmi: the docker daemon cannot be reached'],
+      ['Paused', 'Every node was frozen from here on'],
+      ['Node started again', 'hmi, with no end recorded'],
+    ]);
   });
 
   it('ends a recording run with now and a cut-short one with unknown', () => {
@@ -163,12 +211,14 @@ describe('fileGroups', () => {
       { path: 'pcap/a/eth0-000001.pcap', sizeBytes: 4 },
       { path: 'pcap/a/eth0-000002.pcap', sizeBytes: 5 },
       { path: 'signals-000001.jsonl', sizeBytes: 6 },
+      { path: 'resets/hmi/1/etc/hosts', sizeBytes: 7 },
     ]);
     expect(groups.map((g) => [g.title, g.files.length, g.bytes])).toEqual([
       ['Run record', 1, 3],
       ['Packet captures', 2, 9],
       ['Container logs', 1, 2],
       ['Signals', 1, 6],
+      ['Files copied out before a reset', 1, 7],
       ['Other files', 1, 1],
     ]);
   });

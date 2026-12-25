@@ -68,9 +68,9 @@ const (
 	ControlServiceRestartNodeProcedure = "/heracles.v1.ControlService/RestartNode"
 	// ControlServiceStopNodeProcedure is the fully-qualified name of the ControlService's StopNode RPC.
 	ControlServiceStopNodeProcedure = "/heracles.v1.ControlService/StopNode"
-	// ControlServiceRemoveNodeProcedure is the fully-qualified name of the ControlService's RemoveNode
+	// ControlServiceResetNodeProcedure is the fully-qualified name of the ControlService's ResetNode
 	// RPC.
-	ControlServiceRemoveNodeProcedure = "/heracles.v1.ControlService/RemoveNode"
+	ControlServiceResetNodeProcedure = "/heracles.v1.ControlService/ResetNode"
 	// ControlServiceSnapshotProcedure is the fully-qualified name of the ControlService's Snapshot RPC.
 	ControlServiceSnapshotProcedure = "/heracles.v1.ControlService/Snapshot"
 	// ControlServiceRestoreSnapshotProcedure is the fully-qualified name of the ControlService's
@@ -166,12 +166,18 @@ type ControlServiceClient interface {
 	// to clear. A client that leaves does not stop the teardown. NOT_FOUND for a
 	// scenario that is not deployed.
 	Destroy(context.Context, *connect.Request[v1.DestroyRequest]) (*connect.ServerStreamForClient[v1.Event], error)
-	// Pause stops every node's container in a running scenario without
-	// releasing its links, wireless radios, or medium; unlike Destroy it is
-	// reversible with Resume.
+	// Pause freezes every node of a running scenario, all at once and in place: its
+	// processes keep their memory and its links, radios and buses stay as they are.
+	// When a node cannot be frozen the others are thawed, the scenario runs on and the
+	// error names every node that failed; the scenario is paused only when a node stays
+	// frozen because it cannot be thawed either. A node whose container has ended is
+	// left out. In any phase but running it answers FAILED_PRECONDITION naming the
+	// phase.
 	Pause(context.Context, *connect.Request[v1.PauseRequest]) (*connect.Response[v1.PauseResponse], error)
-	// Resume restarts every node's container in a paused scenario, bringing it
-	// back to running.
+	// Resume thaws every node of a paused scenario, all at once, bringing it back to
+	// running. When a node cannot be thawed the scenario stays paused, the error names
+	// every such node, and Resume can be called again. In any phase but paused it
+	// answers FAILED_PRECONDITION naming the phase.
 	Resume(context.Context, *connect.Request[v1.ResumeRequest]) (*connect.Response[v1.ResumeResponse], error)
 	// Status reports a scenario's phase and, while it is deployed, its run and its
 	// nodes. NOT_FOUND for a scenario that does not exist.
@@ -184,21 +190,30 @@ type ControlServiceClient interface {
 	// open and new lines arrive live; otherwise it ends once the existing logs are
 	// sent. The client cancels the call to stop following.
 	Logs(context.Context, *connect.Request[v1.LogsRequest]) (*connect.ServerStreamForClient[v1.LogLine], error)
-	// RestartNode restarts one node's container without touching the rest of the
-	// scenario.
+	// RestartNode starts one node's container again, stopping it first if it runs: the
+	// node keeps the files it wrote, except a vm, whose disk starts again from its image.
+	// It ends once the node is on its links, radios and buses again and, for a vm node,
+	// once its guest is up. A node that cannot be isolated on the management network is
+	// stopped, with the error; a fault of another node is a warning of the scenario.
+	//
+	// This, StopNode and ResetNode need the scenario to be running (FAILED_PRECONDITION
+	// naming the phase otherwise) and refuse a node that holds a port or a radio of the
+	// host (FAILED_PRECONDITION). A client that leaves does not stop them. Each is in the
+	// scenario's events and, with its times, in the observer run.
 	RestartNode(context.Context, *connect.Request[v1.RestartNodeRequest]) (*connect.Response[v1.RestartNodeResponse], error)
-	// StopNode stops one node's container without removing it (it can be
-	// restarted); the scenario keeps running.
+	// StopNode stops one node's container; the scenario keeps running. The node is off
+	// its links, radios and buses until RestartNode or ResetNode: its neighbours keep
+	// their interfaces, with no cable, and a CAN bus goes on between the others.
 	StopNode(context.Context, *connect.Request[v1.StopNodeRequest]) (*connect.Response[v1.StopNodeResponse], error)
-	// RemoveNode stops, removes, and rebuilds one node's container in place,
-	// re-wiring only the links that touch it; every other node keeps running
-	// untouched. Unlike RestartNode/StopNode it requires the scenario to be
-	// currently running. Progress and any error are also published on the
-	// scenario's own event stream, the same as Pause/Resume.
-	RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error)
+	// ResetNode starts one node again from its image, as the deploy did, while the others
+	// go on: the files the scenario copies into it are made again and what the node wrote
+	// is erased. A recorded run keeps the files of the container that is replaced under
+	// resets/. It ends once the node is on its media again and, for a vm node, its guest
+	// is up or, for an OpenPLC node, its program runs.
+	ResetNode(context.Context, *connect.Request[v1.ResetNodeRequest]) (*connect.Response[v1.ResetNodeResponse], error)
 	// Snapshot saves a vm node's full running guest state (RAM and device
 	// state) under name, via QEMU's QMP-driven savevm -- an episode reset far
-	// cheaper than RemoveNode's full container rebuild. RestoreSnapshot later
+	// cheaper than ResetNode's new container. RestoreSnapshot later
 	// brings the guest straight back to it.
 	Snapshot(context.Context, *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error)
 	// RestoreSnapshot loads a vm node's snapshot previously written by
@@ -206,8 +221,9 @@ type ControlServiceClient interface {
 	RestoreSnapshot(context.Context, *connect.Request[v1.RestoreSnapshotRequest]) (*connect.Response[v1.RestoreSnapshotResponse], error)
 	// ListSnapshots lists a running vm node's snapshots, newest first, as
 	// QEMU reports them (query-block). The disks run on a temporary overlay,
-	// so the snapshots live only as long as the node's QEMU process: a node
-	// restart or a redeploy starts with none. Errors map as Snapshot's.
+	// so the snapshots live only as long as the node's QEMU process: a node that is
+	// started again or reset, and a redeploy, starts with none. Errors map as
+	// Snapshot's.
 	ListSnapshots(context.Context, *connect.Request[v1.ListSnapshotsRequest]) (*connect.Response[v1.ListSnapshotsResponse], error)
 	// Metrics reports one node's observed resource usage (CPU, memory, network,
 	// uptime). It blocks briefly while the daemon samples CPU.
@@ -355,10 +371,10 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(controlServiceMethods.ByName("StopNode")),
 			connect.WithClientOptions(opts...),
 		),
-		removeNode: connect.NewClient[v1.RemoveNodeRequest, v1.RemoveNodeResponse](
+		resetNode: connect.NewClient[v1.ResetNodeRequest, v1.ResetNodeResponse](
 			httpClient,
-			baseURL+ControlServiceRemoveNodeProcedure,
-			connect.WithSchema(controlServiceMethods.ByName("RemoveNode")),
+			baseURL+ControlServiceResetNodeProcedure,
+			connect.WithSchema(controlServiceMethods.ByName("ResetNode")),
 			connect.WithClientOptions(opts...),
 		),
 		snapshot: connect.NewClient[v1.SnapshotRequest, v1.SnapshotResponse](
@@ -480,7 +496,7 @@ type controlServiceClient struct {
 	logs                 *connect.Client[v1.LogsRequest, v1.LogLine]
 	restartNode          *connect.Client[v1.RestartNodeRequest, v1.RestartNodeResponse]
 	stopNode             *connect.Client[v1.StopNodeRequest, v1.StopNodeResponse]
-	removeNode           *connect.Client[v1.RemoveNodeRequest, v1.RemoveNodeResponse]
+	resetNode            *connect.Client[v1.ResetNodeRequest, v1.ResetNodeResponse]
 	snapshot             *connect.Client[v1.SnapshotRequest, v1.SnapshotResponse]
 	restoreSnapshot      *connect.Client[v1.RestoreSnapshotRequest, v1.RestoreSnapshotResponse]
 	listSnapshots        *connect.Client[v1.ListSnapshotsRequest, v1.ListSnapshotsResponse]
@@ -560,9 +576,9 @@ func (c *controlServiceClient) StopNode(ctx context.Context, req *connect.Reques
 	return c.stopNode.CallUnary(ctx, req)
 }
 
-// RemoveNode calls heracles.v1.ControlService.RemoveNode.
-func (c *controlServiceClient) RemoveNode(ctx context.Context, req *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error) {
-	return c.removeNode.CallUnary(ctx, req)
+// ResetNode calls heracles.v1.ControlService.ResetNode.
+func (c *controlServiceClient) ResetNode(ctx context.Context, req *connect.Request[v1.ResetNodeRequest]) (*connect.Response[v1.ResetNodeResponse], error) {
+	return c.resetNode.CallUnary(ctx, req)
 }
 
 // Snapshot calls heracles.v1.ControlService.Snapshot.
@@ -694,12 +710,18 @@ type ControlServiceHandler interface {
 	// to clear. A client that leaves does not stop the teardown. NOT_FOUND for a
 	// scenario that is not deployed.
 	Destroy(context.Context, *connect.Request[v1.DestroyRequest], *connect.ServerStream[v1.Event]) error
-	// Pause stops every node's container in a running scenario without
-	// releasing its links, wireless radios, or medium; unlike Destroy it is
-	// reversible with Resume.
+	// Pause freezes every node of a running scenario, all at once and in place: its
+	// processes keep their memory and its links, radios and buses stay as they are.
+	// When a node cannot be frozen the others are thawed, the scenario runs on and the
+	// error names every node that failed; the scenario is paused only when a node stays
+	// frozen because it cannot be thawed either. A node whose container has ended is
+	// left out. In any phase but running it answers FAILED_PRECONDITION naming the
+	// phase.
 	Pause(context.Context, *connect.Request[v1.PauseRequest]) (*connect.Response[v1.PauseResponse], error)
-	// Resume restarts every node's container in a paused scenario, bringing it
-	// back to running.
+	// Resume thaws every node of a paused scenario, all at once, bringing it back to
+	// running. When a node cannot be thawed the scenario stays paused, the error names
+	// every such node, and Resume can be called again. In any phase but paused it
+	// answers FAILED_PRECONDITION naming the phase.
 	Resume(context.Context, *connect.Request[v1.ResumeRequest]) (*connect.Response[v1.ResumeResponse], error)
 	// Status reports a scenario's phase and, while it is deployed, its run and its
 	// nodes. NOT_FOUND for a scenario that does not exist.
@@ -712,21 +734,30 @@ type ControlServiceHandler interface {
 	// open and new lines arrive live; otherwise it ends once the existing logs are
 	// sent. The client cancels the call to stop following.
 	Logs(context.Context, *connect.Request[v1.LogsRequest], *connect.ServerStream[v1.LogLine]) error
-	// RestartNode restarts one node's container without touching the rest of the
-	// scenario.
+	// RestartNode starts one node's container again, stopping it first if it runs: the
+	// node keeps the files it wrote, except a vm, whose disk starts again from its image.
+	// It ends once the node is on its links, radios and buses again and, for a vm node,
+	// once its guest is up. A node that cannot be isolated on the management network is
+	// stopped, with the error; a fault of another node is a warning of the scenario.
+	//
+	// This, StopNode and ResetNode need the scenario to be running (FAILED_PRECONDITION
+	// naming the phase otherwise) and refuse a node that holds a port or a radio of the
+	// host (FAILED_PRECONDITION). A client that leaves does not stop them. Each is in the
+	// scenario's events and, with its times, in the observer run.
 	RestartNode(context.Context, *connect.Request[v1.RestartNodeRequest]) (*connect.Response[v1.RestartNodeResponse], error)
-	// StopNode stops one node's container without removing it (it can be
-	// restarted); the scenario keeps running.
+	// StopNode stops one node's container; the scenario keeps running. The node is off
+	// its links, radios and buses until RestartNode or ResetNode: its neighbours keep
+	// their interfaces, with no cable, and a CAN bus goes on between the others.
 	StopNode(context.Context, *connect.Request[v1.StopNodeRequest]) (*connect.Response[v1.StopNodeResponse], error)
-	// RemoveNode stops, removes, and rebuilds one node's container in place,
-	// re-wiring only the links that touch it; every other node keeps running
-	// untouched. Unlike RestartNode/StopNode it requires the scenario to be
-	// currently running. Progress and any error are also published on the
-	// scenario's own event stream, the same as Pause/Resume.
-	RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error)
+	// ResetNode starts one node again from its image, as the deploy did, while the others
+	// go on: the files the scenario copies into it are made again and what the node wrote
+	// is erased. A recorded run keeps the files of the container that is replaced under
+	// resets/. It ends once the node is on its media again and, for a vm node, its guest
+	// is up or, for an OpenPLC node, its program runs.
+	ResetNode(context.Context, *connect.Request[v1.ResetNodeRequest]) (*connect.Response[v1.ResetNodeResponse], error)
 	// Snapshot saves a vm node's full running guest state (RAM and device
 	// state) under name, via QEMU's QMP-driven savevm -- an episode reset far
-	// cheaper than RemoveNode's full container rebuild. RestoreSnapshot later
+	// cheaper than ResetNode's new container. RestoreSnapshot later
 	// brings the guest straight back to it.
 	Snapshot(context.Context, *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error)
 	// RestoreSnapshot loads a vm node's snapshot previously written by
@@ -734,8 +765,9 @@ type ControlServiceHandler interface {
 	RestoreSnapshot(context.Context, *connect.Request[v1.RestoreSnapshotRequest]) (*connect.Response[v1.RestoreSnapshotResponse], error)
 	// ListSnapshots lists a running vm node's snapshots, newest first, as
 	// QEMU reports them (query-block). The disks run on a temporary overlay,
-	// so the snapshots live only as long as the node's QEMU process: a node
-	// restart or a redeploy starts with none. Errors map as Snapshot's.
+	// so the snapshots live only as long as the node's QEMU process: a node that is
+	// started again or reset, and a redeploy, starts with none. Errors map as
+	// Snapshot's.
 	ListSnapshots(context.Context, *connect.Request[v1.ListSnapshotsRequest]) (*connect.Response[v1.ListSnapshotsResponse], error)
 	// Metrics reports one node's observed resource usage (CPU, memory, network,
 	// uptime). It blocks briefly while the daemon samples CPU.
@@ -879,10 +911,10 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 		connect.WithSchema(controlServiceMethods.ByName("StopNode")),
 		connect.WithHandlerOptions(opts...),
 	)
-	controlServiceRemoveNodeHandler := connect.NewUnaryHandler(
-		ControlServiceRemoveNodeProcedure,
-		svc.RemoveNode,
-		connect.WithSchema(controlServiceMethods.ByName("RemoveNode")),
+	controlServiceResetNodeHandler := connect.NewUnaryHandler(
+		ControlServiceResetNodeProcedure,
+		svc.ResetNode,
+		connect.WithSchema(controlServiceMethods.ByName("ResetNode")),
 		connect.WithHandlerOptions(opts...),
 	)
 	controlServiceSnapshotHandler := connect.NewUnaryHandler(
@@ -1013,8 +1045,8 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 			controlServiceRestartNodeHandler.ServeHTTP(w, r)
 		case ControlServiceStopNodeProcedure:
 			controlServiceStopNodeHandler.ServeHTTP(w, r)
-		case ControlServiceRemoveNodeProcedure:
-			controlServiceRemoveNodeHandler.ServeHTTP(w, r)
+		case ControlServiceResetNodeProcedure:
+			controlServiceResetNodeHandler.ServeHTTP(w, r)
 		case ControlServiceSnapshotProcedure:
 			controlServiceSnapshotHandler.ServeHTTP(w, r)
 		case ControlServiceRestoreSnapshotProcedure:
@@ -1106,8 +1138,8 @@ func (UnimplementedControlServiceHandler) StopNode(context.Context, *connect.Req
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.StopNode is not implemented"))
 }
 
-func (UnimplementedControlServiceHandler) RemoveNode(context.Context, *connect.Request[v1.RemoveNodeRequest]) (*connect.Response[v1.RemoveNodeResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.RemoveNode is not implemented"))
+func (UnimplementedControlServiceHandler) ResetNode(context.Context, *connect.Request[v1.ResetNodeRequest]) (*connect.Response[v1.ResetNodeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.ResetNode is not implemented"))
 }
 
 func (UnimplementedControlServiceHandler) Snapshot(context.Context, *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error) {

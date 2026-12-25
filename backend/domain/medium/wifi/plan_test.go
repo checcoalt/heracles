@@ -158,15 +158,3 @@ func TestBuildPlanAddressesTheRadios(t *testing.T) {
 		})
 	}
 }
-
-// TestPlanRadiosOf checks radiosOf returns only the node's radios, in order.
-func TestPlanRadiosOf(t *testing.T) {
-	plan := Plan{Radios: []RadioSpec{{Node: "a", Name: "wlan0"}, {Node: "b", Name: "wlan0"}, {Node: "a", Name: "wlan1"}}}
-	want := []RadioSpec{{Node: "a", Name: "wlan0"}, {Node: "a", Name: "wlan1"}}
-	if got := plan.radiosOf("a"); !reflect.DeepEqual(got, want) {
-		t.Fatalf("radiosOf(a) = %+v, want %+v", got, want)
-	}
-	if got := plan.radiosOf("missing"); got != nil {
-		t.Fatalf("radiosOf(missing) = %+v, want nil", got)
-	}
-}

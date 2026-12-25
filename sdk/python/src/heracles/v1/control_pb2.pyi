@@ -23,7 +23,6 @@ class Phase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PHASE_UNSPECIFIED: _ClassVar[Phase]
     PHASE_STARTING: _ClassVar[Phase]
     PHASE_RUNNING: _ClassVar[Phase]
-    PHASE_PAUSING: _ClassVar[Phase]
     PHASE_PAUSED: _ClassVar[Phase]
     PHASE_STOPPING: _ClassVar[Phase]
     PHASE_STOPPED: _ClassVar[Phase]
@@ -55,7 +54,6 @@ PROBLEM_TARGET_KIND_BUS: ProblemTargetKind
 PHASE_UNSPECIFIED: Phase
 PHASE_STARTING: Phase
 PHASE_RUNNING: Phase
-PHASE_PAUSING: Phase
 PHASE_PAUSED: Phase
 PHASE_STOPPING: Phase
 PHASE_STOPPED: Phase
@@ -209,7 +207,7 @@ class ConditionLinkResponse(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
-class RemoveNodeRequest(_message.Message):
+class ResetNodeRequest(_message.Message):
     __slots__ = ("scenario_id", "node")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     NODE_FIELD_NUMBER: _ClassVar[int]
@@ -217,7 +215,7 @@ class RemoveNodeRequest(_message.Message):
     node: str
     def __init__(self, scenario_id: _Optional[str] = ..., node: _Optional[str] = ...) -> None: ...
 
-class RemoveNodeResponse(_message.Message):
+class ResetNodeResponse(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
@@ -574,7 +572,7 @@ class ListObservedRunsResponse(_message.Message):
     def __init__(self, runs: _Optional[_Iterable[_Union[ObservedRun, _Mapping]]] = ...) -> None: ...
 
 class ObservedRun(_message.Message):
-    __slots__ = ("scenario_id", "run_id", "revision", "started", "closed", "close_reason", "in_progress", "truncated", "notes", "size_bytes", "format_version", "node_exits", "conditioning_changes", "source", "start")
+    __slots__ = ("scenario_id", "run_id", "revision", "started", "closed", "close_reason", "in_progress", "truncated", "notes", "size_bytes", "format_version", "node_exits", "conditioning_changes", "source", "start", "node_actions", "pauses")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     RUN_ID_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
@@ -590,6 +588,8 @@ class ObservedRun(_message.Message):
     CONDITIONING_CHANGES_FIELD_NUMBER: _ClassVar[int]
     SOURCE_FIELD_NUMBER: _ClassVar[int]
     START_FIELD_NUMBER: _ClassVar[int]
+    NODE_ACTIONS_FIELD_NUMBER: _ClassVar[int]
+    PAUSES_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     run_id: str
     revision: str
@@ -605,7 +605,9 @@ class ObservedRun(_message.Message):
     conditioning_changes: _containers.RepeatedCompositeFieldContainer[ConditioningChange]
     source: ObservedSource
     start: ObservedStart
-    def __init__(self, scenario_id: _Optional[str] = ..., run_id: _Optional[str] = ..., revision: _Optional[str] = ..., started: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., closed: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., close_reason: _Optional[str] = ..., in_progress: _Optional[bool] = ..., truncated: _Optional[bool] = ..., notes: _Optional[_Iterable[str]] = ..., size_bytes: _Optional[int] = ..., format_version: _Optional[int] = ..., node_exits: _Optional[_Iterable[_Union[NodeExit, _Mapping]]] = ..., conditioning_changes: _Optional[_Iterable[_Union[ConditioningChange, _Mapping]]] = ..., source: _Optional[_Union[ObservedSource, _Mapping]] = ..., start: _Optional[_Union[ObservedStart, _Mapping]] = ...) -> None: ...
+    node_actions: _containers.RepeatedCompositeFieldContainer[NodeAction]
+    pauses: _containers.RepeatedCompositeFieldContainer[PauseInterval]
+    def __init__(self, scenario_id: _Optional[str] = ..., run_id: _Optional[str] = ..., revision: _Optional[str] = ..., started: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., closed: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., close_reason: _Optional[str] = ..., in_progress: _Optional[bool] = ..., truncated: _Optional[bool] = ..., notes: _Optional[_Iterable[str]] = ..., size_bytes: _Optional[int] = ..., format_version: _Optional[int] = ..., node_exits: _Optional[_Iterable[_Union[NodeExit, _Mapping]]] = ..., conditioning_changes: _Optional[_Iterable[_Union[ConditioningChange, _Mapping]]] = ..., source: _Optional[_Union[ObservedSource, _Mapping]] = ..., start: _Optional[_Union[ObservedStart, _Mapping]] = ..., node_actions: _Optional[_Iterable[_Union[NodeAction, _Mapping]]] = ..., pauses: _Optional[_Iterable[_Union[PauseInterval, _Mapping]]] = ...) -> None: ...
 
 class ObservedStart(_message.Message):
     __slots__ = ("monotonic_ns", "at")
@@ -648,6 +650,30 @@ class NodeExit(_message.Message):
     exit_code: int
     at: _timestamp_pb2.Timestamp
     def __init__(self, node: _Optional[str] = ..., exit_code: _Optional[int] = ..., at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class NodeAction(_message.Message):
+    __slots__ = ("node", "action", "start", "end", "error")
+    NODE_FIELD_NUMBER: _ClassVar[int]
+    ACTION_FIELD_NUMBER: _ClassVar[int]
+    START_FIELD_NUMBER: _ClassVar[int]
+    END_FIELD_NUMBER: _ClassVar[int]
+    ERROR_FIELD_NUMBER: _ClassVar[int]
+    node: str
+    action: str
+    start: _timestamp_pb2.Timestamp
+    end: _timestamp_pb2.Timestamp
+    error: str
+    def __init__(self, node: _Optional[str] = ..., action: _Optional[str] = ..., start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., error: _Optional[str] = ...) -> None: ...
+
+class PauseInterval(_message.Message):
+    __slots__ = ("start", "end", "error")
+    START_FIELD_NUMBER: _ClassVar[int]
+    END_FIELD_NUMBER: _ClassVar[int]
+    ERROR_FIELD_NUMBER: _ClassVar[int]
+    start: _timestamp_pb2.Timestamp
+    end: _timestamp_pb2.Timestamp
+    error: str
+    def __init__(self, start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., error: _Optional[str] = ...) -> None: ...
 
 class ListObservedFilesRequest(_message.Message):
     __slots__ = ("scenario_id", "run_id")

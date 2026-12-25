@@ -3,7 +3,7 @@ import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { describe, expect, it } from 'vitest';
 import { Phase, SummarySchema } from './generated/heracles/v1/control_pb';
 import { RemovalReportSchema } from './generated/heracles/v1/vcs_pb';
-import { isLive, removalFromWire, summaryFromWire } from './scenarios';
+import { removalFromWire, summaryFromWire } from './scenarios';
 
 describe('summaryFromWire', () => {
   it('maps a failed scenario with its mix, its repository and when it changed', () => {
@@ -50,15 +50,6 @@ describe('summaryFromWire', () => {
   it('says why a scenario cannot be read', () => {
     const loadError = 'node "n": unknown type "gone"';
     expect(summaryFromWire(create(SummarySchema, { id: 'x', loadError })).loadError).toBe(loadError);
-  });
-});
-
-describe('isLive', () => {
-  it('counts every phase that still holds containers, paused included', () => {
-    for (const phase of ['starting', 'running', 'pausing', 'paused', 'stopping'] as const)
-      expect(isLive(phase)).toBe(true);
-    expect(isLive('stopped')).toBe(false);
-    expect(isLive('failed')).toBe(false);
   });
 });
 

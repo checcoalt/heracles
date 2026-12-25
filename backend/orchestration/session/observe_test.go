@@ -80,7 +80,7 @@ func TestCollectFilesNotesWhatCannotBeCopied(t *testing.T) {
 	s.cfg.Scenario.Nodes[0].Binds = []schema.Bind{{Source: "seed.txt", Path: "/data/seed.txt", Mode: schema.BindCopy}}
 	evs, _ := follow(t, s)
 
-	s.collectFiles(t.Context(), mgr)
+	s.collectEvidence(t.Context(), mgr)
 	waitEvent(t, evs, "observer: plc1:/data/seed.txt not copied")
 	if notes := runNotes(t, dir, s.run); len(notes) != 1 || !strings.Contains(notes[0], "plc1:/data/seed.txt not copied") {
 		t.Fatalf("notes = %v, want the copy failure", notes)

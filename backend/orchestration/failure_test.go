@@ -430,10 +430,9 @@ func TestInterruptedStartupLeavesNoRecord(t *testing.T) {
 	}
 }
 
-// TestListCarriesALiveSessionsFailure checks a session that failed while
-// still registered is listed with its reason, and that the failure of a
-// scenario that had come up is not remembered once it is destroyed.
-func TestListCarriesALiveSessionsFailure(t *testing.T) {
+// TestFailedPauseDoesNotFailTheScenario checks a scenario whose pause failed is listed
+// as running, and as stopped once it is destroyed.
+func TestFailedPauseDoesNotFailTheScenario(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", failureScenario)
 	dep := &recordingDeployer{}
@@ -454,9 +453,8 @@ func TestListCarriesALiveSessionsFailure(t *testing.T) {
 	if err := o.Pause(ctx, "demo"); err == nil {
 		t.Fatal("Pause() = nil, want an error")
 	}
-	phase, failure := listed(t, o)
-	if phase != session.PhaseFailed || !strings.Contains(failure, "daemon unreachable") || strings.Contains(failure, "\n") {
-		t.Fatalf("after the failed pause: phase %q, failure %q; want failed with the reason", phase, failure)
+	if phase, failure := listed(t, o); phase != session.PhaseRunning || failure != "" {
+		t.Fatalf("after the failed pause: phase %q, failure %q; want running", phase, failure)
 	}
 
 	if err := destroy(ctx, o); err != nil {

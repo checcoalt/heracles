@@ -62,7 +62,7 @@ func TestConditioningLifecycleIntegration(t *testing.T) {
 		{Name: "scada", Interfaces: []schema.Interface{{Name: "eth1", Address: "10.99.0.2/24"}}},
 	}
 	m := NewManager(netlink.New(500), []schema.Link{link}, nodes, nil)
-	if err := m.Attach(t.Context(), netnsByNode, discard); err != nil {
+	if err := faultErr(m.Attach(t.Context(), netnsByNode, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	defer func() { _ = m.Teardown(context.WithoutCancel(t.Context())) }()
@@ -137,7 +137,7 @@ func TestInterfaceOutlivesItsCableIntegration(t *testing.T) {
 		}
 	}
 
-	if err := m.Attach(t.Context(), ns, discard); err != nil {
+	if err := faultErr(m.Attach(t.Context(), ns, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	defer func() { _ = m.Teardown(context.WithoutCancel(t.Context())) }()
@@ -147,14 +147,14 @@ func TestInterfaceOutlivesItsCableIntegration(t *testing.T) {
 	if err := netns.DeleteNamed("heracles-life-scada"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.DetachNode(t.Context(), "scada", map[string]string{"rtu": ns["rtu"]}); err != nil {
+	if err := faultErr(nil, m.DetachNode(t.Context(), "scada", map[string]string{"rtu": ns["rtu"]})); err != nil {
 		t.Fatalf("DetachNode: %v", err)
 	}
 	check("detach", false)
 
 	ns["scada"] = fresh("scada")
-	if err := m.AttachNode(t.Context(), "scada", ns, discard); err != nil {
-		t.Fatalf("AttachNode: %v", err)
+	if err := faultErr(m.Attach(t.Context(), ns, discard)); err != nil {
+		t.Fatalf("second Attach: %v", err)
 	}
 	check("reattach", true)
 	assertAddress(t, ns["scada"], "eth1", "10.99.0.2/24")

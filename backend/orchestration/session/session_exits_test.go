@@ -140,7 +140,7 @@ func TestTeardownStopsAreNotNodeExits(t *testing.T) {
 	noEvent(t, evs)
 }
 
-// TestPauseIsNotANodeExitAndResumeRearms checks pausing (which stops every
+// TestPauseIsNotANodeExitAndResumeRearms checks pausing (which freezes every
 // container) raises no node exit, and a container that dies after the resume
 // is still reported.
 func TestPauseIsNotANodeExitAndResumeRearms(t *testing.T) {
@@ -165,8 +165,8 @@ func TestPauseIsNotANodeExitAndResumeRearms(t *testing.T) {
 }
 
 // TestNodeOperationsAreNotNodeExits checks the stops behind StopNode,
-// RestartNode and RemoveNode raise no node exit, and that the restarted and
-// the rebuilt containers are watched again.
+// RestartNode and ResetNode raise no node exit, and that the restarted and
+// the reset containers are watched again.
 func TestNodeOperationsAreNotNodeExits(t *testing.T) {
 	dep := &recordingDeployer{}
 	s, mgr := deployedSession(t, dep, &recordingLinker{})
@@ -184,12 +184,12 @@ func TestNodeOperationsAreNotNodeExits(t *testing.T) {
 	dep.exit(simID, 4)
 	waitEvent(t, evs, `node "sim1" exited with code 4`)
 
-	if err := s.RemoveNode(context.Background(), "sim1"); err != nil {
-		t.Fatalf("RemoveNode: %v", err)
+	if err := s.ResetNode(context.Background(), "sim1"); err != nil {
+		t.Fatalf("ResetNode: %v", err)
 	}
 	noEvent(t, evs)
-	rebuilt, _ := mgr.ContainerID("sim1")
-	dep.exit(rebuilt, 5)
+	replaced, _ := mgr.ContainerID("sim1")
+	dep.exit(replaced, 5)
 	waitEvent(t, evs, `node "sim1" exited with code 5`)
 
 	if err := s.StopNode(context.Background(), "plc1"); err != nil {

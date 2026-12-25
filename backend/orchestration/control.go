@@ -42,11 +42,11 @@ type Control interface {
 	// resources; its events close when the scenario can be deployed again. The
 	// Progress ends with what was left on the host, if anything.
 	Destroy(ctx context.Context, scenarioID string) (Progress, error)
-	// Pause freezes every node's container in a running scenario in place,
-	// keeping its links, wireless radios and other media.
+	// Pause freezes every node of a running scenario in place, keeping its links,
+	// wireless radios and other media; when one cannot be frozen, none stays frozen.
 	Pause(ctx context.Context, scenarioID string) error
-	// Resume thaws every node's container in a paused scenario, bringing it
-	// back to running.
+	// Resume thaws every node of a paused scenario, bringing it back to running; when
+	// one cannot be thawed the scenario stays paused.
 	Resume(ctx context.Context, scenarioID string) error
 	// Status reports a scenario's phase and, while it runs, its nodes and its run.
 	Status(ctx context.Context, scenarioID string) (session.Status, error)
@@ -55,12 +55,14 @@ type Control interface {
 	Events(ctx context.Context, scenarioID string) (<-chan events.Event, error)
 	// Logs streams one node's container logs as plain text.
 	Logs(ctx context.Context, scenarioID, node string, follow bool, tail int) (io.ReadCloser, error)
-	// RestartNode restarts one node's container without touching the rest of the scenario.
+	// RestartNode starts one node's container again, after a stop if it runs, and puts
+	// the node back on its links, radios and buses.
 	RestartNode(ctx context.Context, scenarioID, node string) error
-	// StopNode stops one node's container without removing it (it can be restarted).
+	// StopNode stops one node's container and takes the node off its links, radios and
+	// buses; RestartNode starts it again.
 	StopNode(ctx context.Context, scenarioID, node string) error
-	// RemoveNode stops, removes, and rebuilds one node's container in place.
-	RemoveNode(ctx context.Context, scenarioID, node string) error
+	// ResetNode starts one node again from its image, erasing what it wrote.
+	ResetNode(ctx context.Context, scenarioID, node string) error
 	// ConditionLink changes, on a running scenario's wired link ending at
 	// node's iface, what the frames leaving (outbound) and arriving at
 	// (inbound) that endpoint are subjected to, until teardown; a zero value
@@ -72,7 +74,7 @@ type Control interface {
 	// Snapshot, replacing its current running state with it.
 	RestoreSnapshot(ctx context.Context, scenarioID, node, name string) error
 	// ListSnapshots lists a vm node's snapshots, newest first. They live in
-	// the node's temporary disk overlay, so a node restart drops them.
+	// the node's temporary disk overlay, so they end when the node stops.
 	ListSnapshots(ctx context.Context, scenarioID, node string) ([]session.SnapshotInfo, error)
 	// Shell opens an interactive shell inside a node's container.
 	Shell(ctx context.Context, scenarioID, node string) (session.ShellSession, error)

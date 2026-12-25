@@ -22,8 +22,8 @@ import (
 //
 // Docker isolates one bridge network from another, so the stand-in lives on
 // the proxy's own scenario network; its address is only known once it runs,
-// so the proxy is first deployed against a placeholder and then redeployed
-// against the real address -- which also exercises RedeployNode re-staging a
+// so the proxy is first deployed against a placeholder and then reset
+// against the real address -- which also exercises Reset re-staging a
 // proxy's script.
 //
 // Needs Docker and network access to build the proxy image (alpine + socat),
@@ -89,8 +89,8 @@ func TestProxyForwardsToUpstream(t *testing.T) {
 
 	gateway.Proxy = &schema.ProxyConfig{Upstream: containerIP(ctx, t, cli, m, "service"), Ports: []int{80}}
 	nodes[1] = gateway
-	if _, err := m.RedeployNode(ctx, gateway, nodes, nil, nil, layout); err != nil {
-		t.Fatalf("RedeployNode gateway: %v", err)
+	if _, _, err := m.Reset(ctx, gateway, nodes, nil, nil, layout); err != nil {
+		t.Fatalf("Reset gateway: %v", err)
 	}
 	gatewayIP := containerIP(ctx, t, cli, m, "gateway")
 	consumerID, _ := m.ContainerID("consumer")

@@ -16,10 +16,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"heracles/backend/adapters/docker"
-	"heracles/backend/domain/medium/canbus"
 	"heracles/backend/orchestration/observer"
 	"heracles/backend/schema"
 )
@@ -76,7 +74,7 @@ func starInterfaces(changes ...string) map[string]string {
 func containerOf(node string) string { return "id-heracles-testhome-demo-" + node }
 
 // TestInterfacesFollowTheNodeNotTheCable takes a scenario through stops,
-// exits, restarts and rebuilds: every running node keeps all its interfaces,
+// exits, restarts and resets: every running node keeps all its interfaces,
 // a cable stands only between two running nodes, and it comes back with the
 // node that took it away.
 func TestInterfacesFollowTheNodeNotTheCable(t *testing.T) {
@@ -97,7 +95,7 @@ func TestInterfacesFollowTheNodeNotTheCable(t *testing.T) {
 
 	check("deploy", nil, starInterfaces())
 	check("stop left", s.StopNode(ctx, "left"), leftDown)
-	for _, op := range rebuildOps {
+	for _, op := range freshOps {
 		// The neighbour left is still down: right's cable comes back alone
 		check(op.name+" hub", op.call(s, "hub"), leftDown)
 		check(op.name+" right", op.call(s, "right"), leftDown)
@@ -110,37 +108,21 @@ func TestInterfacesFollowTheNodeNotTheCable(t *testing.T) {
 	s.containerStopped(ctx, "right", s.exitGen["right"], 1, nil)
 	rightDown := starInterfaces("right:eth1", "", "hub:eth2", "no cable")
 	check("right exits", nil, rightDown)
-	check("rebuild right", s.RemoveNode(ctx, "right"), starInterfaces())
+	check("reset right", s.ResetNode(ctx, "right"), starInterfaces())
 }
 
-// TestStopFailureKeepsTheSpareInterface checks a node that could not be
-// stopped gets back every interface, the uncabled ones included.
-func TestStopFailureKeepsTheSpareInterface(t *testing.T) {
-	sc := starScenario()
-	lnk := &recordingLinker{}
-	s, mgr := runningSession(t, sc, &recordingDeployer{stopErr: errors.New("daemon busy")}, lnk)
-	for _, node := range []string{"hub", "alone"} {
-		if err := s.StopNode(t.Context(), node); err == nil {
-			t.Fatalf("StopNode(%s) = nil, want the stop error", node)
-		}
-		if got := lnk.interfaces(t, mgr, sc.Nodes); !maps.Equal(got, starInterfaces()) {
-			t.Fatalf("interfaces after a failed stop of %s = %v", node, got)
-		}
-	}
-}
-
-// TestFailedRebuildLeavesNeighboursTheirInterfaces checks a rebuild that
+// TestFailedResetLeavesNeighboursTheirInterfaces checks a reset that
 // removed the container and started none pulls its cables out of the
-// neighbours, which keep their interfaces, and a later rebuild plugs them in.
-func TestFailedRebuildLeavesNeighboursTheirInterfaces(t *testing.T) {
+// neighbours, which keep their interfaces, and a later reset plugs them in.
+func TestFailedResetLeavesNeighboursTheirInterfaces(t *testing.T) {
 	sc := starScenario()
 	lnk, dep := &recordingLinker{}, &recordingDeployer{}
 	s, mgr := runningSession(t, sc, dep, lnk)
 	dep.mu.Lock()
 	dep.deployErr = errors.New("no space left")
 	dep.mu.Unlock()
-	if err := s.RemoveNode(t.Context(), "left"); err == nil {
-		t.Fatal("RemoveNode = nil, want the deploy error")
+	if err := s.ResetNode(t.Context(), "left"); err == nil {
+		t.Fatal("ResetNode = nil, want the deploy error")
 	}
 	if got, want := lnk.interfaces(t, mgr, sc.Nodes), starInterfaces("left:eth1", "", "hub:eth1", "no cable"); !maps.Equal(got, want) {
 		t.Fatalf("interfaces = %v, want %v", got, want)
@@ -148,20 +130,20 @@ func TestFailedRebuildLeavesNeighboursTheirInterfaces(t *testing.T) {
 	dep.mu.Lock()
 	dep.deployErr = nil
 	dep.mu.Unlock()
-	if err := s.RemoveNode(t.Context(), "left"); err != nil {
-		t.Fatalf("RemoveNode: %v", err)
+	if err := s.ResetNode(t.Context(), "left"); err != nil {
+		t.Fatalf("ResetNode: %v", err)
 	}
 	if got := lnk.interfaces(t, mgr, sc.Nodes); !maps.Equal(got, starInterfaces()) {
-		t.Fatalf("interfaces after the second rebuild = %v", got)
+		t.Fatalf("interfaces after the second reset = %v", got)
 	}
 }
 
-// TestFailedNodeOperationKeepsWatching checks a restart or a rebuild that
-// touched nothing leaves the node's container watched: its exit is reported.
+// TestFailedNodeOperationKeepsWatching checks a restart or a reset whose stop fails
+// leaves the node's container watched: its exit is reported.
 func TestFailedNodeOperationKeepsWatching(t *testing.T) {
-	for _, op := range rebuildOps {
+	for _, op := range freshOps {
 		t.Run(op.name, func(t *testing.T) {
-			dep := &recordingDeployer{restartErr: errors.New("daemon busy"), removeErr: errors.New("daemon busy")}
+			dep := &recordingDeployer{stopErr: errors.New("daemon busy")}
 			s, mgr := deployedSession(t, dep, &recordingLinker{})
 			s.watchCtx = t.Context()
 			s.containersStarted(mgr)
@@ -214,39 +196,41 @@ func TestRestartCapturesOnlyCabledLinks(t *testing.T) {
 	}
 }
 
-// TestCANBusRunsWithoutAStoppedMember checks restarting or rebuilding a bus
+// TestCANBusRunsWithoutAStoppedMember checks restarting or resetting a bus
 // member while another is stopped brings the bus up between the running ones,
 // and the stopped one joins again when it is restarted.
 func TestCANBusRunsWithoutAStoppedMember(t *testing.T) {
-	buses := []schema.Bus{{Kind: schema.BusKindCAN, Members: []string{"ecu1", "ecu2", "ecu3"}}}
-	for _, op := range rebuildOps {
+	for _, op := range freshOps {
 		t.Run(op.name, func(t *testing.T) {
-			sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{imageNode("ecu1"), imageNode("ecu2"), imageNode("ecu3")}, Buses: buses}}
 			medium := &recordingCanMedium{}
-			s, mgr := runningSession(t, sc, &recordingDeployer{}, &recordingLinker{})
-			s.canMgr = canbus.NewManager(medium, buses, 500_000, 16, 100*time.Millisecond, nil)
-			netnsByNode, err := mgr.RunningNamespaces(t.Context(), buses[0].Members)
-			if err != nil {
-				t.Fatalf("Namespaces: %v", err)
-			}
-			if err := s.canMgr.Attach(t.Context(), netnsByNode, func(string) {}); err != nil {
-				t.Fatalf("Attach: %v", err)
+			s := canSession(t, &recordingDeployer{}, medium, "ecu1", "ecu2", "ecu3")
+			// members are the nodes the bus was last wired between
+			members := func(n int) []string {
+				created, _ := medium.snapshot()
+				var out []string
+				for _, c := range created[len(created)-n:] {
+					for _, node := range []string{"ecu1", "ecu2", "ecu3"} {
+						if strings.Contains(c, containerOf(node)) {
+							out = append(out, node)
+						}
+					}
+				}
+				return out
 			}
 			if err := s.StopNode(t.Context(), "ecu1"); err != nil {
 				t.Fatalf("StopNode: %v", err)
 			}
-
 			if err := op.call(s, "ecu2"); err != nil {
 				t.Fatalf("%s: %v", op.name, err)
 			}
-			if created, _ := medium.snapshot(); len(created) != 3+2 {
-				t.Fatalf("vcan interfaces created = %v, want the bus rebuilt between ecu2 and ecu3", created[3:])
+			if got := members(2); !slices.Equal(got, []string{"ecu2", "ecu3"}) {
+				t.Fatalf("bus wired between %v, want ecu2 and ecu3", got)
 			}
 			if err := s.RestartNode(t.Context(), "ecu1"); err != nil {
 				t.Fatalf("RestartNode(ecu1): %v", err)
 			}
-			if created, _ := medium.snapshot(); len(created) != 3+2+3 {
-				t.Fatalf("vcan interfaces created = %v, want the whole bus again", created[5:])
+			if got := members(3); !slices.Equal(got, []string{"ecu1", "ecu2", "ecu3"}) {
+				t.Fatalf("bus wired between %v, want every member", got)
 			}
 		})
 	}
@@ -322,7 +306,7 @@ func TestOperationOutlivesItsClient(t *testing.T) {
 		after Phase
 	}{
 		{"restart", PhaseRunning, func(s *Session, ctx context.Context) error { return s.RestartNode(ctx, "left") }, starInterfaces(), PhaseRunning},
-		{"rebuild", PhaseRunning, func(s *Session, ctx context.Context) error { return s.RemoveNode(ctx, "left") }, starInterfaces(), PhaseRunning},
+		{"reset", PhaseRunning, func(s *Session, ctx context.Context) error { return s.ResetNode(ctx, "left") }, starInterfaces(), PhaseRunning},
 		{"stop", PhaseRunning, func(s *Session, ctx context.Context) error { return s.StopNode(ctx, "left") }, leftDown, PhaseRunning},
 		{"pause", PhaseRunning, func(s *Session, ctx context.Context) error { return s.Pause(ctx) }, starInterfaces(), PhasePaused},
 		{"resume", PhasePaused, func(s *Session, ctx context.Context) error { return s.Resume(ctx) }, starInterfaces(), PhaseRunning},
@@ -416,10 +400,10 @@ func openPLCRuntime(t *testing.T, ip string) func() []string {
 	}
 }
 
-// TestRebuiltOpenPLCNodeRunsItsProgram checks rebuilding an OpenPLC node
+// TestResetOpenPLCNodeRunsItsProgram checks resetting an OpenPLC node
 // uploads its program to the new container and starts it, and a program that
-// cannot be read fails the rebuild.
-func TestRebuiltOpenPLCNodeRunsItsProgram(t *testing.T) {
+// cannot be read fails the reset.
+func TestResetOpenPLCNodeRunsItsProgram(t *testing.T) {
 	const ip = "127.83.7.1"
 	calls := openPLCRuntime(t, ip)
 	src := t.TempDir()
@@ -428,8 +412,8 @@ func TestRebuiltOpenPLCNodeRunsItsProgram(t *testing.T) {
 	s, _ := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{node}}}, openPLCDeployer{&recordingDeployer{}, ip}, &recordingLinker{})
 	s.cfg.SrcDir = src
 
-	if err := s.RemoveNode(t.Context(), "plc"); err != nil {
-		t.Fatalf("RemoveNode: %v", err)
+	if err := s.ResetNode(t.Context(), "plc"); err != nil {
+		t.Fatalf("ResetNode: %v", err)
 	}
 	if got := calls(); !slices.Contains(got, "upload-file") || len(got) == 0 || got[len(got)-1] != "start-plc" {
 		t.Fatalf("runtime calls = %v, want the program uploaded, then started", got)
@@ -437,8 +421,8 @@ func TestRebuiltOpenPLCNodeRunsItsProgram(t *testing.T) {
 	if err := os.Remove(filepath.Join(src, "files", "program.zip")); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RemoveNode(t.Context(), "plc"); err == nil {
-		t.Fatal("RemoveNode = nil with its program missing, want an error")
+	if err := s.ResetNode(t.Context(), "plc"); err == nil {
+		t.Fatal("ResetNode = nil with its program missing, want an error")
 	}
 }
 

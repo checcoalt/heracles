@@ -212,6 +212,16 @@ def test_pause_and_resume(backend: Backend) -> None:
             ep.resume()
 
 
+def test_reset_node(backend: Backend) -> None:
+    """A node of a running episode is reset by name; an unknown one is refused."""
+    with scenario(backend).episode() as ep:
+        ep.reset_node("plc1")
+        assert backend.control.reset == ["plc1"]
+        assert backend.control.deadlines["ResetNode"] > heracles.CALL_TIMEOUT
+        with pytest.raises(heracles.NotFoundError):
+            ep.reset_node("ghost")
+
+
 def test_pause_after_stop_is_not_found(backend: Backend) -> None:
     """A scenario that no longer runs cannot be paused."""
     with scenario(backend).episode() as ep:

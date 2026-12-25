@@ -17,7 +17,7 @@ the approved mockup is layout A with the run page.
 - UsageBar: space by scenario; a legend entry filters the table to that scenario.
 - FilterBar: search (scenario, run id, commit) with Scenario, Outcome and Started filters.
 - Table, newest first: Started (a link to the run page, the run id under it), Scenario (a link to
-  the editor), Outcome (a Tag plus flags: truncated, node exits, notes, actors), Duration, Source,
+  the editor), Outcome (a Tag plus flags: truncated, node exits, pauses, notes, actors), Duration, Source,
   Size. Selecting rows offers Delete.
 - The row menu: Open run, Download run (tar.gz), Copy run id, Open the scenario, Delete run.
 
@@ -25,8 +25,8 @@ the approved mockup is layout A with the run page.
 
 - Route `/observed-runs/:scenario/:run`, with a Breadcrumb back to the list; the tab is in `?tab=`.
 - PageHeader with Delete, Copy run id and Download run; the outcome Tags under it.
-- Overview: banners for recording, cut short and truncated; Facts; the Timeline; what was not
-  collected; the SDK snippet and the run's folder on the backend machine.
+- Overview: banners for recording, cut short and truncated; Facts; the Timeline; the notes
+  (what was not collected, and faults that took a node off a medium); the SDK snippet and the run's folder on the backend machine.
 - Files: an Accordion per kind of data with each file's size and Download.
 - Model calls, only for a run with actor nodes: a SegmentedControl per actor over a Table of its
   calls (time, provider, status, duration, bytes). The bodies download, never render.

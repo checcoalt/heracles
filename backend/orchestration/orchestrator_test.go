@@ -44,10 +44,11 @@ type recordingDeployer struct {
 	removed   []string
 	restarted []string
 	stopped   []string
-	// paused and unpaused record Pause and Unpause; pauseErr and
-	// unpauseErr make them fail.
+	// paused and unpaused record Pause and Unpause, frozen what is paused now;
+	// pauseErr and unpauseErr make them fail.
 	paused     []string
 	unpaused   []string
+	frozen     []string
 	pauseErr   error
 	unpauseErr error
 	built      []string
@@ -350,7 +351,13 @@ func (d *recordingDeployer) Inspect(_ context.Context, id string) (docker.Contai
 	if err := d.daemon(); err != nil {
 		return docker.ContainerState{}, err
 	}
-	return docker.ContainerState{State: docker.StatusRunning, IP: "172.20.0.5", Image: "img", Netns: "/proc/ns/" + id}, nil
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	state := docker.StatusRunning
+	if slices.Contains(d.frozen, id) {
+		state = docker.StatusPaused
+	}
+	return docker.ContainerState{State: state, IP: "172.20.0.5", Image: "img", Netns: "/proc/ns/" + id}, nil
 }
 
 func (d *recordingDeployer) Stats(_ context.Context, _ string) (docker.ContainerMetrics, error) {
@@ -404,6 +411,7 @@ func (d *recordingDeployer) Pause(_ context.Context, id string) error {
 		return d.pauseErr
 	}
 	d.paused = append(d.paused, id)
+	d.frozen = append(d.frozen, id)
 	return nil
 }
 
@@ -418,6 +426,7 @@ func (d *recordingDeployer) Unpause(_ context.Context, id string) error {
 		return d.unpauseErr
 	}
 	d.unpaused = append(d.unpaused, id)
+	d.frozen = slices.DeleteFunc(d.frozen, func(f string) bool { return f == id })
 	return nil
 }
 
@@ -1855,8 +1864,6 @@ nodes:
 	}
 }
 
-// TestNodeActions checks RestartNode and StopNode act on the right container,
-// reject an unknown node, and report session.ErrNotRunning for a scenario that is not up.
 // TestShell checks a running scenario's node opens a real interactive shell
 // through the orchestrator: the resolved shell path reaches OpenShell,
 // writes/resizes reach the session, and output produced by the session
@@ -1995,6 +2002,8 @@ nodes:
 	}
 }
 
+// TestNodeActions checks RestartNode and StopNode act on the right container,
+// reject an unknown node, and report session.ErrNotRunning for a scenario that is not up.
 func TestNodeActions(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
@@ -2042,7 +2051,7 @@ nodes:
 	if len(restarted) != 1 || restarted[0] != "id-"+demoContainer(o, "plc1") {
 		t.Errorf("restarted = %v, want [plc1's container]", restarted)
 	}
-	if len(stopped) != 1 || stopped[0] != "id-"+demoContainer(o, "plc1") {
+	if len(stopped) != 2 || stopped[0] != "id-"+demoContainer(o, "plc1") || stopped[1] != stopped[0] {
 		t.Errorf("stopped = %v, want [plc1's container]", stopped)
 	}
 
@@ -2089,8 +2098,8 @@ func waitOrchPhase(t *testing.T, o *Orchestrator, phase session.Phase) {
 
 // TestPauseResume checks Pause freezes every node's container while leaving
 // the scenario deployed, and Resume thaws them, taking the scenario back to
-// running, with no container stopped or restarted; it also checks the
-// not-running/not-paused guard errors.
+// running, with no container stopped or restarted; it also checks the errors of a
+// scenario that is not deployed and of one in the wrong phase.
 func TestPauseResume(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
@@ -2118,8 +2127,8 @@ nodes:
 	waitOrchPhase(t, o, session.PhaseRunning)
 
 	// Resume rejects a scenario that is running, not paused.
-	if err := o.Resume(context.Background(), "demo"); !errors.Is(err, session.ErrNotPaused) {
-		t.Errorf("Resume while running = %v, want session.ErrNotPaused", err)
+	if err := o.Resume(context.Background(), "demo"); !errors.Is(err, session.ErrWrongPhase) {
+		t.Errorf("Resume while running = %v, want session.ErrWrongPhase", err)
 	}
 
 	if err := o.Pause(context.Background(), "demo"); err != nil {
@@ -2131,8 +2140,8 @@ nodes:
 	}
 
 	// Pause rejects a scenario that is already paused.
-	if err := o.Pause(context.Background(), "demo"); !errors.Is(err, session.ErrNotRunning) {
-		t.Errorf("Pause while paused = %v, want session.ErrNotRunning", err)
+	if err := o.Pause(context.Background(), "demo"); !errors.Is(err, session.ErrWrongPhase) {
+		t.Errorf("Pause while paused = %v, want session.ErrWrongPhase", err)
 	}
 
 	if err := o.Resume(context.Background(), "demo"); err != nil {
@@ -2147,10 +2156,10 @@ nodes:
 	}
 }
 
-// TestPauseResumeFailure checks a container that fails to pause leaves
-// the scenario phaseFailed rather than reporting a clean pause/resume, and
-// that the error propagates to the caller.
-func TestPauseResumeFailure(t *testing.T) {
+// TestPauseAndResumeFailures checks a pause that fails leaves the scenario running and a
+// resume that fails leaves it paused, both with the error, and that each works once the
+// daemon does.
+func TestPauseAndResumeFailures(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
 signals:
@@ -2166,52 +2175,39 @@ nodes:
 	defer func() { _ = destroy(context.Background(), o) }()
 	waitOrchPhase(t, o, session.PhaseRunning)
 
-	dep.mu.Lock()
-	dep.pauseErr = errors.New("daemon unreachable")
-	dep.mu.Unlock()
-	if err := o.Pause(context.Background(), "demo"); err == nil {
-		t.Fatal("Pause() = nil, want an error")
+	broken := errors.New("freezer busy")
+	setErrors := func(pause, unpause error) {
+		dep.mu.Lock()
+		defer dep.mu.Unlock()
+		dep.pauseErr, dep.unpauseErr = pause, unpause
 	}
-	waitOrchPhase(t, o, session.PhaseFailed)
+	steps := []struct {
+		name           string
+		pause, unpause error
+		call           func(context.Context, string) error
+		want           error
+		phase          session.Phase
+	}{
+		{"failed pause", broken, nil, o.Pause, broken, session.PhaseRunning},
+		{"pause", nil, nil, o.Pause, nil, session.PhasePaused},
+		{"failed resume", nil, broken, o.Resume, broken, session.PhasePaused},
+		{"resume", nil, nil, o.Resume, nil, session.PhaseRunning},
+	}
+	for _, step := range steps {
+		setErrors(step.pause, step.unpause)
+		if err := step.call(t.Context(), "demo"); !errors.Is(err, step.want) {
+			t.Fatalf("%s = %v, want %v", step.name, err, step.want)
+		}
+		if st, err := o.Status(t.Context(), "demo"); err != nil || st.Phase != step.phase {
+			t.Fatalf("phase after the %s = %v (%v), want %v", step.name, st.Phase, err, step.phase)
+		}
+	}
 }
 
-// TestResumeFailure checks a Resume that fails to thaw a node's container
-// drives the scenario to "failed", the symmetric branch to
-// TestPauseResumeFailure, instead of leaving it stuck in "starting".
-func TestResumeFailure(t *testing.T) {
-	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-signals:
-  - id: s
-nodes:
-  - {name: plc1, image: img}
-`)
-	dep := &recordingDeployer{}
-	o := newTestOrch(t, root, dep, &recordingLinker{})
-	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
-		t.Fatalf("Deploy() = %v", err)
-	}
-	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, session.PhaseRunning)
-
-	if err := o.Pause(context.Background(), "demo"); err != nil {
-		t.Fatalf("Pause() = %v", err)
-	}
-	waitOrchPhase(t, o, session.PhasePaused)
-
-	dep.mu.Lock()
-	dep.unpauseErr = errors.New("daemon unreachable")
-	dep.mu.Unlock()
-	if err := o.Resume(context.Background(), "demo"); err == nil {
-		t.Fatal("Resume() = nil, want an error")
-	}
-	waitOrchPhase(t, o, session.PhaseFailed)
-}
-
-// TestRemoveNode checks a running scenario's node can be rebuilt in place
+// TestResetNode checks a running scenario's node can be reset
 // through the orchestrator, and that it is rejected before the scenario is
 // deployed.
-func TestRemoveNode(t *testing.T) {
+func TestResetNode(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
 signals:
@@ -2229,8 +2225,8 @@ links:
 	dep := &recordingDeployer{}
 	o := newTestOrch(t, root, dep, &recordingLinker{})
 
-	if err := o.RemoveNode(context.Background(), "demo", "sim1"); !errors.Is(err, session.ErrNotRunning) {
-		t.Errorf("RemoveNode before deploy = %v, want session.ErrNotRunning", err)
+	if err := o.ResetNode(context.Background(), "demo", "sim1"); !errors.Is(err, session.ErrNotRunning) {
+		t.Errorf("ResetNode before deploy = %v, want session.ErrNotRunning", err)
 	}
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
@@ -2239,8 +2235,8 @@ links:
 	defer func() { _ = destroy(context.Background(), o) }()
 	waitOrchPhase(t, o, session.PhaseRunning)
 
-	if err := o.RemoveNode(context.Background(), "demo", "sim1"); err != nil {
-		t.Fatalf("RemoveNode() = %v", err)
+	if err := o.ResetNode(context.Background(), "demo", "sim1"); err != nil {
+		t.Fatalf("ResetNode() = %v", err)
 	}
 	_, removed := dep.snapshot()
 	if len(removed) != 1 || removed[0] != "id-"+demoContainer(o, "sim1") {

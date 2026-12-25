@@ -64,6 +64,7 @@ classDiagram
         +condition_link(node, iface, outbound, inbound)
         +pause()
         +resume()
+        +reset_node(node)
         +snapshot(node, name)
         +restore(node, name)
         +snapshots(node) list
@@ -90,6 +91,8 @@ classDiagram
         +closed
         +format_version
         +node_exits
+        +node_actions
+        +pauses
         +conditioning_changes
     }
     class SignalSeries {
@@ -113,13 +116,14 @@ classDiagram
 | :--- | :--- |
 | `Heracles` | One connection; hands out scenario handles; lists and prunes every scenario's runs. `control` and `management` are the raw generated stubs. |
 | `Scenario` | A handle on one scenario id; reads nothing until asked. |
-| `Status`, `Phase` | A scenario's lifecycle phase, one of seven (`starting`, `running`, `pausing`, `paused`, `stopping`, `stopped`, `failed`) that compare equal to their words, and the run it writes, empty when it is not deployed or does not record. |
+| `Status`, `Phase` | A scenario's lifecycle phase, one of six (`starting`, `running`, `paused`, `stopping`, `stopped`, `failed`) that compare equal to their words, and the run it writes, empty when it is not deployed or does not record. |
 | `Problem` | One reason the scenario cannot deploy, from `Scenario.check`: rule code, target kind, name and field, section, message, remedy. |
 | `NodeSignal` | One signal a node's code declares, from `Scenario.node_signals`: name, direction (`input`, `output`, `memory`), address, type, source file. |
 | `Snapshot` | One saved state of a running vm node, from `Episode.snapshots`: name, time taken, size. |
 | `Episode` | One deploy, as a context manager: entry deploys and waits for the running phase, exit tears down. |
 | `Run` | One recorded run, read lazily: each file comes from the backend when asked for. |
 | `RunInfo`, `Source`, `Start`, `NodeExit` | The run's metadata: the revision and sources it deployed, the instant the simulated nodes took their first step, the nodes that stopped on their own. |
+| `NodeAction`, `Pause` | A stop, a start or a reset made on one node during a run, with its interval and, when it failed, why; an interval in which the nodes were frozen, with no end when the run ended in it, and with an error when it failed and was undone. |
 | `Conditioning`, `ConditioningChange` | One direction of a wired link's delay, jitter, loss, corruption and rate; a change recorded during a run. |
 | `SignalSample`, `SignalSeries` | A live or recorded signal value; every recorded sample of a run. |
 | `FileInfo`, `Pruned` | One file of a run; what a deletion of runs removed. |
@@ -144,7 +148,11 @@ Entering an episode deploys the scenario at the revision it reads first, so a de
 
 `condition_link` changes a running wired link seen from one endpoint (`outbound` leaves `node`'s `iface`, `inbound` arrives at it) until teardown, and the run records each change in `RunInfo.conditioning_changes`. Losses and jitter are random and unseeded, so their effect is measured over repeated runs.
 
-`pause()` and `resume()` freeze and thaw every node of the running scenario. `snapshot(node, name)` saves a vm node's whole state and `restore(node, name)` returns the node to it, for a reset inside one deploy without a redeploy. A snapshot lives in QEMU's temporary overlay, so it vanishes when the node stops: it does not survive a teardown. A name must be one word, must not start with a quote, and must not be all digits (QEMU would read it as a snapshot id); a name already taken is overwritten. Right after a deploy the vm may still be booting: the backend waits up to 30 s for QEMU's monitor, then the snapshot calls (`snapshot`, `restore`, `snapshots`) raise `UnavailableError`, and a retry once the vm has booted succeeds.
+`pause()` and `resume()` freeze and thaw every node of the running scenario, and the run records the interval in `RunInfo.pauses`: an analysis leaves out what was recorded within it, also within one whose `error` says that it was undone, when only some nodes were frozen. When a node cannot be frozen `pause()` raises and the scenario runs on; when one cannot be thawed `resume()` raises and the scenario stays paused, so it can be called again.
+
+`reset_node(node)` starts one node again from its image while the others go on, for a reset inside one deploy: the files the scenario copies into the node are made again and what the node wrote is erased. It returns once the node is up, a vm's guest or an OpenPLC program included. The run keeps the files of the container it replaced under `resets/<node>/<n>/`, and lists the reset in `RunInfo.node_actions`.
+
+`snapshot(node, name)` saves a vm node's whole state and `restore(node, name)` returns the node to it, for a reset inside one deploy without a redeploy. A snapshot lives in QEMU's temporary overlay, so it vanishes when the node stops: it does not survive a teardown. A name must be one word, must not start with a quote, and must not be all digits (QEMU would read it as a snapshot id); a name already taken is overwritten. Right after a deploy the vm may still be booting: the backend waits up to 30 s for QEMU's monitor, then the snapshot calls (`snapshot`, `restore`, `snapshots`) raise `UnavailableError`, and a retry once the vm has booted succeeds.
 
 ### Reading a run
 
@@ -174,10 +182,10 @@ Every failure the SDK raises is a `HeraclesError`. A gRPC status maps by code al
 
 | Code | Class |
 | :--- | :--- |
-| `NOT_FOUND` | `NotFoundError` (an unknown run, file, signal, link endpoint or scenario, or one that is not running where the call needs it to be) |
+| `NOT_FOUND` | `NotFoundError` (an unknown run, file, signal, link endpoint or scenario, or a scenario that is not deployed) |
 | `ALREADY_EXISTS` | `AlreadyRunningError` |
 | `ABORTED` | `SourceConflictError` (the sources changed since their revision was read) |
-| `FAILED_PRECONDITION` | `FailedPreconditionError` (for example deleting the run in progress); `node_signals` raises it too, with the reason, for a node whose code does not say its signals |
+| `FAILED_PRECONDITION` | `FailedPreconditionError` (for example deleting the run in progress, or an operation the scenario's phase does not allow); `node_signals` raises it too, with the reason, for a node whose code does not say its signals |
 | `INVALID_ARGUMENT` | `InvalidArgumentError` |
 | `UNAVAILABLE` | `UnavailableError` (the backend is unreachable or shutting down, or, for a snapshot call, a vm still booting or its monitor held by another client: the error a retry loop catches) |
 | `DEADLINE_EXCEEDED` | `DeadlineExceededError` (a call ran past the client's deadline) |
@@ -193,7 +201,7 @@ Every call takes its deadline from the client, set once in `heracles.connect` or
 | Parameter | Default | Calls |
 | :--- | :--- | :--- |
 | `call_timeout` | `CALL_TIMEOUT`, 30 s | every unary call: listings, status, signals, conditioning, pause, resume, uploads, deletions, `check`, `node_signals`, `snapshots` |
-| `lifecycle_timeout` | `LIFECYCLE_TIMEOUT`, 600 s | Deploy and Destroy (they build images and start nodes), `snapshot` and `restore` (QEMU saves or loads the whole guest state) |
+| `lifecycle_timeout` | `LIFECYCLE_TIMEOUT`, 600 s | Deploy and Destroy (they build images and start nodes), `reset_node` (it waits for the node to be up), `snapshot` and `restore` (QEMU saves or loads the whole guest state) |
 | none | no deadline | file downloads (`Run.stream`, `read`, `download`, the typed readers) |
 
 `None` for either parameter means no deadline. `check` and `node_signals` compile an OpenPLC Editor project the backend does not remember, which may build an image first: give such a scenario a longer `call_timeout`. A call past its deadline raises `DeadlineExceededError`; a deploy past it fails with `EpisodeFailedError` caused by it, and is torn down. Deploy, Destroy and downloads are server streams; closing a `Run.stream` iterator early cancels the download on the backend.

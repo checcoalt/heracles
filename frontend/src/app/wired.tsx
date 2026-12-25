@@ -4,7 +4,8 @@ import { observedRunsApi } from '../api/observedRuns';
 import { nodeTypesApi } from '../api/nodeTypes';
 import { vmImagesApi } from '../api/vmImages';
 import { VmImageChoices } from '../features/nodeTypes/vmImageChoices';
-import { isLive, scenariosApi } from '../api/scenarios';
+import { scenariosApi } from '../api/scenarios';
+import { isDeployed } from '../features/scenarios/phase';
 import { tutorialsApi } from '../api/tutorials';
 import { useResource } from '../hooks/useResource';
 import { DockerPage } from '../screens/docker/DockerPage';
@@ -21,7 +22,7 @@ function useScenarioRefs(): readonly { id: string; name: string; running: boolea
   const { data } = useResource(scenariosApi.load);
   return useMemo(
     // "Running" here means its containers are alive: removing one of them would break the scenario.
-    () => (data ?? []).map((s) => ({ id: s.id, name: s.name, running: isLive(s.phase) })),
+    () => (data ?? []).map((s) => ({ id: s.id, name: s.name, running: isDeployed(s.phase) })),
     [data],
   );
 }

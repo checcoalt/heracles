@@ -925,5 +925,9 @@ func deleteInNetns(ref IfaceRef) error {
 	if err != nil {
 		return fmt.Errorf("find %q in %q: %w", ref.Iface, ref.Netns, err)
 	}
-	return h.LinkDel(link)
+	// The kernel removes the other end of a cable whose node has just ended
+	if err := h.LinkDel(link); !errors.Is(err, unix.ENODEV) {
+		return err
+	}
+	return nil
 }

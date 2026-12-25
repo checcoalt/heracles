@@ -97,8 +97,8 @@ func TestNodeBindsInEachMode(t *testing.T) {
 	waitLog("copy lines 3")
 
 	// A new container has a log of its own, with its first count
-	if _, err := srv.Control.RemoveNode(ctx, connect.NewRequest(&heraclesv1.RemoveNodeRequest{ScenarioId: id, Node: boxNode})); err != nil {
-		t.Fatalf("RemoveNode: %v", err)
+	if _, err := srv.Control.ResetNode(ctx, connect.NewRequest(&heraclesv1.ResetNodeRequest{ScenarioId: id, Node: boxNode})); err != nil {
+		t.Fatalf("ResetNode: %v", err)
 	}
 	waitLog("copy lines 2")
 	destroy(t, srv, id)

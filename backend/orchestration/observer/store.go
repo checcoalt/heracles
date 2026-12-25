@@ -46,10 +46,15 @@ type RunInfo struct {
 	CloseReason CloseReason
 	// Truncated marks a run that hit its byte budget.
 	Truncated bool
-	// Notes are what the observer could not collect, one line each.
+	// Notes are what the observer could not collect, and the faults that took a node off
+	// a medium or its egress, one line each.
 	Notes []string
 	// NodeExits are the containers that stopped on their own, in order.
 	NodeExits []NodeExit
+	// NodeActions are the operator's operations on single nodes, in order.
+	NodeActions []NodeAction
+	// Pauses are the intervals the nodes were frozen in, in order.
+	Pauses []Pause
 	// ConditioningChanges are the links' conditioning changes, in order.
 	ConditioningChanges []ConditioningChange
 	// SizeBytes is the total size of the run's regular files.
@@ -132,7 +137,7 @@ func (rec record) info(id string, size int64) RunInfo {
 	info := RunInfo{
 		Scenario: rec.Scenario, ID: id, FormatVersion: rec.FormatVersion,
 		Revision: rec.Revision, Source: rec.Source, Started: rec.Started, Start: rec.Start,
-		Truncated: rec.Truncated, Notes: rec.Notes, NodeExits: rec.NodeExits,
+		Truncated: rec.Truncated, Notes: rec.Notes, NodeExits: rec.NodeExits, NodeActions: rec.NodeActions, Pauses: rec.Pauses,
 		ConditioningChanges: rec.ConditioningChanges, SizeBytes: size,
 	}
 	if rec.Closed != nil {

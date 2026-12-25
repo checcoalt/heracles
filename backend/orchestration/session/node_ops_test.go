@@ -12,21 +12,20 @@ import (
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/canbus"
 	"heracles/backend/domain/medium/ethernet"
-	"heracles/backend/domain/medium/signalloop"
 	"heracles/backend/domain/medium/wifi"
 	"heracles/backend/schema"
 )
 
-// nodeOp is one of the operations that rebuild or stop a single node.
+// nodeOp is one of the operations that reset or stop a single node.
 type nodeOp struct {
 	name string
 	call func(*Session, string) error
 }
 
-// rebuildOps are the operations that hand a node a fresh namespace.
-var rebuildOps = []nodeOp{
+// freshOps are the operations that hand a node a fresh namespace.
+var freshOps = []nodeOp{
 	{"restart", func(s *Session, n string) error { return s.RestartNode(context.Background(), n) }},
-	{"remove", func(s *Session, n string) error { return s.RemoveNode(context.Background(), n) }},
+	{"reset", func(s *Session, n string) error { return s.ResetNode(context.Background(), n) }},
 }
 
 // linkedScenario is two image nodes, plc1 and sim1, joined by one link.
@@ -45,26 +44,23 @@ func linkedScenario() *schema.Scenario {
 // on dep, with sc's links wired through lnk.
 func runningSession(t *testing.T, sc *schema.Scenario, dep deployment.Deployer, lnk *recordingLinker) (*Session, *deployment.Manager) {
 	t.Helper()
+	return runningWith(t, testSessionConfig(sc, t.TempDir(), dep, lnk), Prepared{Scenario: sc, WifiMgr: noWifi(), HardwareMgr: noHardware()})
+}
+
+// runningWith is a hand-built running session over c and what its preparation
+// gave: p's nodes deployed and attached to every medium.
+func runningWith(t *testing.T, c Config, p Prepared) (*Session, *deployment.Manager) {
+	t.Helper()
 	specDir := t.TempDir()
-	mgr := newDeploymentManagerForTest(t, dep, sc.Nodes, sc.Links, specDir)
-	ethernetMgr := ethernet.NewManager(lnk, sc.Links, sc.Nodes, deployment.GuestBridges(sc.Nodes))
-	var names []string
-	for _, n := range sc.Nodes {
-		names = append(names, n.Name)
-	}
-	netnsByNode, err := mgr.RunningNamespaces(t.Context(), names)
-	if err != nil {
-		t.Fatalf("RunningNamespaces: %v", err)
-	}
-	if err := ethernetMgr.Attach(t.Context(), netnsByNode, func(string) {}); err != nil {
-		t.Fatalf("Attach: %v", err)
-	}
-	c := testSessionConfig(sc, t.TempDir(), dep, lnk)
+	mgr := newDeploymentManagerForTest(t, c.Deployment, c.Deployer, p.Scenario.Nodes, p.Scenario.Links, specDir)
 	c.ReadyInterval = time.Millisecond
 	s := New(c)
 	s.specDir = specDir
-	s.ph, s.mgr, s.ethernetMgr = PhaseRunning, mgr, ethernetMgr
-	s.wifiMgr, s.canMgr, s.sigMgr = noWifi(), noCanBus(), signalloop.Build(sc, specDir, 1)
+	s.adopt(p)
+	s.ph, s.mgr = PhaseRunning, mgr
+	if faults := s.attachNodes(t.Context(), mgr); len(faults) != 0 {
+		t.Fatalf("attach: %+v", faults)
+	}
 	s.vmMonitorTimeout = time.Second
 	s.qmpGreetingTimeout = time.Second
 	s.qmpCallLimit = 10 * time.Second
@@ -78,11 +74,11 @@ func deployedSession(t *testing.T, dep *recordingDeployer, lnk *recordingLinker)
 	return runningSession(t, sc, dep, lnk)
 }
 
-// TestRebuildingANodeRewiresItsLinks checks restarting or rebuilding a node
+// TestFreshNodeRewiresItsLinks checks restarting or resetting a node
 // drops its link and wires it again in the node's new namespace, leaving the
 // neighbour's container alone.
-func TestRebuildingANodeRewiresItsLinks(t *testing.T) {
-	for _, op := range rebuildOps {
+func TestFreshNodeRewiresItsLinks(t *testing.T) {
+	for _, op := range freshOps {
 		t.Run(op.name, func(t *testing.T) {
 			dep, lnk := &recordingDeployer{}, &recordingLinker{}
 			s, mgr := deployedSession(t, dep, lnk)
@@ -104,7 +100,7 @@ func TestRebuildingANodeRewiresItsLinks(t *testing.T) {
 }
 
 // TestRestartNodeRestartsTheSameContainer checks a restart keeps the
-// container and wires it in its new namespace, and a rebuild replaces it.
+// container and wires it in its new namespace, and a reset replaces it.
 func TestRestartNodeRestartsTheSameContainer(t *testing.T) {
 	dep, lnk := &recordingDeployer{}, &recordingLinker{}
 	s, mgr := deployedSession(t, dep, lnk)
@@ -117,15 +113,15 @@ func TestRestartNodeRestartsTheSameContainer(t *testing.T) {
 	if created, _ := lnk.snapshot(); created[0].B.Netns == created[1].B.Netns {
 		t.Fatalf("rewired link reused sim1's old namespace %q", created[1].B.Netns)
 	}
-	if err := s.RemoveNode(context.Background(), "sim1"); err != nil {
-		t.Fatalf("RemoveNode: %v", err)
+	if err := s.ResetNode(context.Background(), "sim1"); err != nil {
+		t.Fatalf("ResetNode: %v", err)
 	}
 	deployed, removed := dep.snapshot()
 	if !slices.Equal(removed, []string{"id-heracles-testhome-demo-sim1"}) || len(deployed) != 3 {
 		t.Fatalf("removed = %v, deployed %d, want sim1's container replaced", removed, len(deployed))
 	}
 	if _, ok := mgr.ContainerID("sim1"); !ok {
-		t.Fatal("sim1 has no container after the rebuild")
+		t.Fatal("sim1 has no container after the reset")
 	}
 }
 
@@ -143,18 +139,17 @@ func TestNodeOperationsRefuse(t *testing.T) {
 	hardwareLink := schema.Link{A: schema.Endpoint{Node: "plc1", Iface: "eth1"}, B: schema.Endpoint{Node: "plc-real", Iface: "eth1"}}
 	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{hardwareNode, radioNode, linkedToHardware}, Links: []schema.Link{hardwareLink}}}
 
-	ops := append(slices.Clone(rebuildOps), nodeOp{"stop", func(s *Session, n string) error { return s.StopNode(context.Background(), n) }})
+	ops := append(slices.Clone(freshOps), nodeOp{"stop", func(s *Session, n string) error { return s.StopNode(context.Background(), n) }})
 	cases := []struct {
 		name  string
 		node  string
 		phase Phase
 		want  error
 	}{
-		{"scenario not running", "plc1", PhasePaused, ErrNotRunning},
+		{"scenario not running", "plc1", PhasePaused, ErrWrongPhase},
 		{"unknown node", "ghost", PhaseRunning, ErrNodeNotFound},
 		{"hardware node", "plc-real", PhaseRunning, ErrHardwareNode},
 		{"node with a real radio", "maint-router", PhaseRunning, ErrHardwareNode},
-		{"node linked to a hardware node", "plc1", PhaseRunning, ErrHardwareNode},
 	}
 	for _, op := range ops {
 		for _, tc := range cases {
@@ -171,31 +166,28 @@ func TestNodeOperationsRefuse(t *testing.T) {
 	}
 }
 
-// TestRebuildingANodeReappliesItsWifi checks a restarted or rebuilt station
-// gets its radio and daemon back, and the access point is left alone.
-func TestRebuildingANodeReappliesItsWifi(t *testing.T) {
-	nodes := []schema.Node{
-		{Name: "ap1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"},
-			Interfaces: []schema.Interface{{Name: "wlan0", Radio: &schema.Radio{Role: schema.RadioRoleAP, SSID: "net", FrequencyMHz: 2412}}}},
-		{Name: "sta1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"},
-			Interfaces: []schema.Interface{{Name: "wlan0", Radio: &schema.Radio{Role: schema.RadioRoleStation, SSID: "net", FrequencyMHz: 2412}}}},
+// wifiSession is a running session over ap1, an access point, sta1, its station,
+// and their radios.
+func wifiSession(t *testing.T, dep deployment.Deployer) (*Session, *fakeRadio) {
+	t.Helper()
+	radioIface := func(role schema.RadioRole) schema.Interface {
+		return schema.Interface{Name: "wlan0", Radio: &schema.Radio{Role: role, SSID: "net", FrequencyMHz: 2412}}
 	}
-	links := []schema.Link{{A: schema.Endpoint{Node: "ap1", Iface: "wlan0"}, B: schema.Endpoint{Node: "sta1", Iface: "wlan0"}, Wireless: true}}
-	for _, op := range rebuildOps {
-		t.Run(op.name, func(t *testing.T) {
-			plan := wifi.BuildPlan(nodes)
-			radio := &fakeRadio{}
-			s, _ := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}, &recordingDeployer{}, &recordingLinker{})
-			s.wifiMgr = wifi.NewManager(radio, radio, plan)
-			netnsByNode, err := s.mgr.RunningNamespaces(t.Context(), []string{"ap1", "sta1"})
-			if err != nil {
-				t.Fatalf("RunningNamespaces: %v", err)
-			}
-			if err := s.wifiMgr.Attach(t.Context(), netnsByNode, func(string) {}); err != nil {
-				t.Fatalf("Attach: %v", err)
-			}
-			radio.moved, radio.startedAPs, radio.startedSta = nil, nil, nil
+	nodes := []schema.Node{imageNode("ap1", radioIface(schema.RadioRoleAP)), imageNode("sta1", radioIface(schema.RadioRoleStation))}
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: []schema.Link{{A: schema.Endpoint{Node: "ap1", Iface: "wlan0"}, B: schema.Endpoint{Node: "sta1", Iface: "wlan0"}, Wireless: true}}}}
+	radio := &fakeRadio{}
+	s, _ := runningWith(t, testSessionConfig(sc, t.TempDir(), dep, &recordingLinker{}),
+		Prepared{Scenario: sc, WifiMgr: wifi.NewManager(radio, radio, wifi.BuildPlan(nodes)), HardwareMgr: noHardware()})
+	radio.moved, radio.startedAPs, radio.startedSta = nil, nil, nil
+	return s, radio
+}
 
+// TestFreshNodeRestoresItsRadio checks a restarted or reset station
+// gets its radio and daemon back, and the access point is left alone.
+func TestFreshNodeRestoresItsRadio(t *testing.T) {
+	for _, op := range freshOps {
+		t.Run(op.name, func(t *testing.T) {
+			s, radio := wifiSession(t, &recordingDeployer{})
 			if err := op.call(s, "sta1"); err != nil {
 				t.Fatalf("%s: %v", op.name, err)
 			}
@@ -207,42 +199,163 @@ func TestRebuildingANodeReappliesItsWifi(t *testing.T) {
 	}
 }
 
-// TestRebuildingANodeRewiresItsCANBus checks a restarted or rebuilt bus
-// member gets the whole bus rebuilt, its peer's interface included.
-func TestRebuildingANodeRewiresItsCANBus(t *testing.T) {
-	nodes := []schema.Node{
-		{Name: "ecu1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},
-		{Name: "ecu2", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},
+// canSession is a running session over nodes joined by one CAN bus through medium.
+func canSession(t *testing.T, dep deployment.Deployer, medium canbus.Medium, nodes ...string) *Session {
+	t.Helper()
+	sc := &schema.Scenario{Topology: schema.Topology{Buses: []schema.Bus{{Name: "can", Kind: schema.BusKindCAN, Members: nodes}}}}
+	for _, n := range nodes {
+		sc.Nodes = append(sc.Nodes, imageNode(n))
 	}
-	buses := []schema.Bus{{Kind: schema.BusKindCAN, Members: []string{"ecu1", "ecu2"}}}
-	for _, op := range rebuildOps {
-		t.Run(op.name, func(t *testing.T) {
-			canMedium := &recordingCanMedium{}
-			s, mgr := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Buses: buses}}, &recordingDeployer{}, &recordingLinker{})
-			s.canMgr = canbus.NewManager(canMedium, buses, 500_000, 16, 100*time.Millisecond, nil)
-			netnsByNode, err := mgr.RunningNamespaces(t.Context(), []string{"ecu1", "ecu2"})
-			if err != nil {
-				t.Fatalf("Namespaces: %v", err)
+	c := testSessionConfig(sc, t.TempDir(), dep, &recordingLinker{})
+	c.CANMedium, c.CANDefaultBitrate, c.CANTxQueueFrames, c.CANRestart = medium, 500_000, 16, 100*time.Millisecond
+	s, _ := runningWith(t, c, Prepared{Scenario: sc, WifiMgr: noWifi(), HardwareMgr: noHardware()})
+	return s
+}
+
+// TestStoppedNodeIsOffItsRadioAndItsBus checks a node that is stopped, and one that
+// exits by itself, leaves the air and its CAN bus, which goes on between the
+// members that run.
+func TestStoppedNodeIsOffItsRadioAndItsBus(t *testing.T) {
+	ways := map[string]func(t *testing.T, s *Session, dep *recordingDeployer, node string){
+		"stop": func(t *testing.T, s *Session, _ *recordingDeployer, node string) {
+			if err := s.StopNode(t.Context(), node); err != nil {
+				t.Fatalf("StopNode: %v", err)
 			}
-			if err := s.canMgr.Attach(t.Context(), netnsByNode, func(string) {}); err != nil {
-				t.Fatalf("Attach: %v", err)
+		},
+		"exit": func(t *testing.T, s *Session, dep *recordingDeployer, node string) {
+			dep.exit(containerOf(node), 1)
+			s.containerStopped(t.Context(), node, s.exitGen[node], 1, nil)
+		},
+	}
+	for name, end := range ways {
+		t.Run(name, func(t *testing.T) {
+			dep := &recordingDeployer{}
+			s, radio := wifiSession(t, dep)
+			end(t, s, dep, "ap1")
+			if _, _, _, _, _, stopped := radio.snapshot(); !slices.Equal(stopped, []string{"ap1"}) {
+				t.Fatalf("daemons stopped = %v, want ap1's", stopped)
 			}
 
-			if err := op.call(s, "ecu1"); err != nil {
-				t.Fatalf("%s: %v", op.name, err)
+			dep, medium := &recordingDeployer{}, &recordingCanMedium{}
+			s = canSession(t, dep, medium, "ecu1", "ecu2", "ecu3")
+			end(t, s, dep, "ecu1")
+			created, removed := medium.snapshot()
+			if len(removed) != 3 || len(created) != 3+2 {
+				t.Fatalf("vcan removed/created = %d/%d, want the bus rebuilt between ecu2 and ecu3", len(removed), len(created))
 			}
-			created, removed := canMedium.snapshot()
-			if len(removed) != 2 || len(created) != 4 {
-				t.Fatalf("vcan removed/created = %d/%d, want 2/4: the whole bus is rebuilt", len(removed), len(created))
+			for _, c := range created[3:] {
+				if strings.Contains(c, containerOf("ecu1")) {
+					t.Fatalf("bus rebuilt with %s, want ecu1 off it", c)
+				}
 			}
 		})
 	}
 }
 
-// TestRebuildingANodeReportsARewireFailure checks a node whose links cannot
+// TestNodeReleasesEveryMediumBeforeItsRadioReturns checks a node on a radio and on a
+// CAN bus gives both back before its radio is looked for: an open socket of the
+// relay would keep the radio in the namespace of the container that ended.
+func TestNodeReleasesEveryMediumBeforeItsRadioReturns(t *testing.T) {
+	node := imageNode("gw", schema.Interface{Name: "wlan0", Radio: &schema.Radio{Role: schema.RadioRoleAP, SSID: "net", FrequencyMHz: 2412}})
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{node, imageNode("ecu")}, Buses: []schema.Bus{{Name: "can", Kind: schema.BusKindCAN, Members: []string{"gw", "ecu"}}}}}
+	medium := &recordingCanMedium{}
+	radio := &fakeRadio{}
+	var held int
+	radio.onFind = func() { _, removed := medium.snapshot(); held = 2 - len(removed) }
+	c := testSessionConfig(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
+	c.CANMedium, c.CANDefaultBitrate, c.CANTxQueueFrames, c.CANRestart = medium, 500_000, 16, 100*time.Millisecond
+	s, _ := runningWith(t, c, Prepared{Scenario: sc, WifiMgr: wifi.NewManager(radio, radio, wifi.BuildPlan(sc.Nodes)), HardwareMgr: noHardware()})
+	if err := s.RestartNode(t.Context(), "gw"); err != nil {
+		t.Fatalf("RestartNode: %v", err)
+	}
+	if held != 0 {
+		t.Fatalf("%d interfaces of the CAN bus still held when the radio was looked for", held)
+	}
+}
+
+// TestFreshNodeRewiresItsCANBus checks a restarted or reset bus
+// member is on its bus again, with its peer.
+func TestFreshNodeRewiresItsCANBus(t *testing.T) {
+	for _, op := range freshOps {
+		t.Run(op.name, func(t *testing.T) {
+			medium := &recordingCanMedium{}
+			s := canSession(t, &recordingDeployer{}, medium, "ecu1", "ecu2")
+			if err := op.call(s, "ecu1"); err != nil {
+				t.Fatalf("%s: %v", op.name, err)
+			}
+			created, _ := medium.snapshot()
+			last := created[len(created)-2:]
+			if !strings.Contains(last[0], containerOf("ecu1")) || !strings.Contains(last[1], containerOf("ecu2")) {
+				t.Fatalf("bus rebuilt between %v, want both members", last)
+			}
+		})
+	}
+}
+
+// unconfined is a host boundary that cannot isolate a port once broken is set.
+type unconfined struct {
+	openBoundary
+	broken *bool
+}
+
+// IsolatePort fails once broken is set.
+func (u unconfined) IsolatePort(context.Context, string) error {
+	if *u.broken {
+		return errors.New("bridge refused")
+	}
+	return nil
+}
+
+// TestNodeThatCannotBeIsolatedIsStopped checks a node whose management port cannot
+// be isolated again does not go on running without its boundary.
+func TestNodeThatCannotBeIsolatedIsStopped(t *testing.T) {
+	for _, op := range freshOps {
+		t.Run(op.name, func(t *testing.T) {
+			dep, broken := &recordingDeployer{}, false
+			c := testSessionConfig(linkedScenario(), t.TempDir(), dep, &recordingLinker{})
+			c.Deployment.Egress = unconfined{broken: &broken}
+			s, mgr := runningWith(t, c, Prepared{Scenario: c.Scenario, WifiMgr: noWifi(), HardwareMgr: noHardware()})
+			broken = true
+			if err := op.call(s, "sim1"); err == nil || !strings.Contains(err.Error(), "bridge refused") {
+				t.Fatalf("%s = %v, want the isolation error", op.name, err)
+			}
+			if running, _ := mgr.RunningNamespaces(t.Context(), []string{"sim1"}); len(running) != 0 {
+				t.Fatalf("sim1 runs without its boundary")
+			}
+		})
+	}
+}
+
+// TestNeighbourOfAHardwareNode checks a node cabled to one that lends a host port can
+// be stopped, restarted and reset, and that the port's end of the cable joins
+// the bridge that carries the port again.
+func TestNeighbourOfAHardwareNode(t *testing.T) {
+	lender := schema.Node{Name: "real", Runtime: schema.RuntimeHardware, Interfaces: []schema.Interface{{Name: "eth1", Address: "10.0.0.2/24"}},
+		Hardware: &schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "uplink-a", Mode: schema.HardwareModeMacvlan}}
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{imageNode("plc", schema.Interface{Name: "eth1", Address: "10.0.0.1/24"}), lender}, Links: []schema.Link{wiredLink("plc:eth1", "real:eth1")}}}
+	lnk := &recordingLinker{}
+	s, mgr := runningSession(t, sc, &recordingDeployer{}, lnk)
+	if err := s.StopNode(t.Context(), "plc"); err != nil {
+		t.Fatalf("StopNode: %v", err)
+	}
+	for _, op := range freshOps {
+		if err := op.call(s, "plc"); err != nil {
+			t.Fatalf("%s: %v", op.name, err)
+		}
+	}
+	if got := lnk.interfaces(t, mgr, sc.Nodes); got["plc:eth1"] != "cable" || got["real:eth1"] != "cable" {
+		t.Fatalf("interfaces = %v, want the cable back", got)
+	}
+	created, _ := lnk.snapshot()
+	if end := created[len(created)-1].B; end.Bridge != "hwbr0" {
+		t.Fatalf("the hardware node's end joins bridge %q, want hwbr0", end.Bridge)
+	}
+}
+
+// TestFreshNodeReportsARewireFailure checks a node whose links cannot
 // be wired again keeps its new container and reports the failure.
-func TestRebuildingANodeReportsARewireFailure(t *testing.T) {
-	for _, op := range rebuildOps {
+func TestFreshNodeReportsARewireFailure(t *testing.T) {
+	for _, op := range freshOps {
 		t.Run(op.name, func(t *testing.T) {
 			lnk := &recordingLinker{}
 			s, mgr := deployedSession(t, &recordingDeployer{}, lnk)
@@ -254,7 +367,7 @@ func TestRebuildingANodeReportsARewireFailure(t *testing.T) {
 			if err := op.call(s, "sim1"); err == nil {
 				t.Fatalf("%s = nil, want the rewiring error", op.name)
 			}
-			waitEvent(t, evs, `node "sim1": rewire`)
+			waitEvent(t, evs, `node "sim1": attach links`)
 			if _, ok := mgr.ContainerID("sim1"); !ok {
 				t.Fatal("sim1 lost its container, want the container step kept")
 			}
@@ -262,42 +375,56 @@ func TestRebuildingANodeReportsARewireFailure(t *testing.T) {
 	}
 }
 
-// TestRestartNodeFailureKeepsTheLinks checks a failed restart leaves the
-// still-good links in place.
-func TestRestartNodeFailureKeepsTheLinks(t *testing.T) {
-	dep, lnk := &recordingDeployer{restartErr: errors.New("daemon unreachable")}, &recordingLinker{}
-	s, _ := deployedSession(t, dep, lnk)
-	if err := s.RestartNode(context.Background(), "sim1"); err == nil {
-		t.Fatal("RestartNode = nil, want the restart error")
+// TestRestartNodeFailureLeavesTheNodeOff checks a container that does not start again
+// leaves its node stopped and off its links, and that a later start wires it back.
+func TestRestartNodeFailureLeavesTheNodeOff(t *testing.T) {
+	dep, lnk := &recordingDeployer{restartErr: errors.New("daemon busy")}, &recordingLinker{}
+	sc := starScenario()
+	s, mgr := runningSession(t, sc, dep, lnk)
+	if err := s.RestartNode(t.Context(), "left"); !errors.Is(err, dep.restartErr) {
+		t.Fatalf("RestartNode = %v, want the restart error", err)
 	}
-	if _, removed := lnk.snapshot(); len(removed) != 0 {
-		t.Fatalf("removed links = %v, want none", removed)
+	if got, want := lnk.interfaces(t, mgr, sc.Nodes), starInterfaces("left:eth1", "", "hub:eth1", "no cable"); !maps.Equal(got, want) {
+		t.Fatalf("interfaces = %v, want %v", got, want)
+	}
+	dep.restartErr = nil
+	if err := s.RestartNode(t.Context(), "left"); err != nil {
+		t.Fatalf("second RestartNode: %v", err)
+	}
+	if got := lnk.interfaces(t, mgr, sc.Nodes); !maps.Equal(got, starInterfaces()) {
+		t.Fatalf("interfaces after the second start = %v", got)
 	}
 }
 
-// TestRemoveNodeRedeployFailure checks a failed rebuild leaves the node
+// TestResetNodeFailure checks a failed reset leaves the node
 // without a container and its neighbour untouched.
-func TestRemoveNodeRedeployFailure(t *testing.T) {
+func TestResetNodeFailure(t *testing.T) {
 	dep := &recordingDeployer{}
 	s, mgr := deployedSession(t, dep, &recordingLinker{})
 	dep.mu.Lock()
 	dep.deployErr = errors.New("daemon unreachable")
 	dep.mu.Unlock()
 
-	if err := s.RemoveNode(context.Background(), "sim1"); err == nil {
-		t.Fatal("RemoveNode = nil, want the deploy error")
+	if err := s.ResetNode(context.Background(), "sim1"); err == nil {
+		t.Fatal("ResetNode = nil, want the deploy error")
 	}
 	if _, ok := mgr.ContainerID("sim1"); ok {
-		t.Fatal("sim1 has a container after a failed rebuild")
+		t.Fatal("sim1 has a container after a failed reset")
 	}
 	if _, ok := mgr.ContainerID("plc1"); !ok {
 		t.Fatal("plc1 lost its container")
 	}
+	if err := s.RestartNode(t.Context(), "sim1"); !errors.Is(err, ErrNoContainer) {
+		t.Fatalf("RestartNode of a node without a container = %v, want ErrNoContainer", err)
+	}
+	if err := s.StopNode(t.Context(), "sim1"); err != nil {
+		t.Fatalf("StopNode of a node without a container = %v, want nothing to stop", err)
+	}
 }
 
-// TestRemoveNodeWaitsForAVMGuest checks a rebuilt vm node is probed until
-// its guest is ready, and a guest that never is fails the rebuild.
-func TestRemoveNodeWaitsForAVMGuest(t *testing.T) {
+// TestStartingAVMNodeWaitsForItsGuest checks a restarted and a reset vm node are probed
+// until the guest is ready, and a guest that never is fails the operation.
+func TestStartingAVMNodeWaitsForItsGuest(t *testing.T) {
 	cases := []struct {
 		name       string
 		readyAfter int
@@ -307,55 +434,29 @@ func TestRemoveNodeWaitsForAVMGuest(t *testing.T) {
 		{"guest ready on the second probe", 2, time.Second, false},
 		{"guest never ready", 1 << 30, 20 * time.Millisecond, true},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			dep := &recordingDeployer{execReadyAfter: tc.readyAfter}
-			nodes, links := vmNodeAndLink("workstation")
-			nodes = append(nodes, schema.Node{Name: "plc", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}})
-			s, _ := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}, dep, &recordingLinker{})
-			s.cfg.ReadyTimeout = tc.timeout
+	for _, op := range freshOps {
+		for _, tc := range cases {
+			t.Run(op.name+"/"+tc.name, func(t *testing.T) {
+				dep := &recordingDeployer{execReadyAfter: tc.readyAfter}
+				nodes, links := vmNodeAndLink("workstation")
+				nodes = append(nodes, imageNode("plc", schema.Interface{Name: "eth1", Address: "10.10.0.6/24"}))
+				s, _ := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}, dep, &recordingLinker{})
+				s.cfg.ReadyTimeout = tc.timeout
 
-			err := s.RemoveNode(context.Background(), "workstation")
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("RemoveNode = %v, want error %v", err, tc.wantErr)
-			}
-			if dep.execCalls < 1 {
-				t.Fatal("the rebuilt guest was never probed")
-			}
-		})
+				err := op.call(s, "workstation")
+				if (err != nil) != tc.wantErr {
+					t.Fatalf("%s = %v, want error %v", op.name, err, tc.wantErr)
+				}
+				if dep.execCalls < 1 {
+					t.Fatal("the guest was never probed")
+				}
+			})
+		}
 	}
 }
 
-// TestRemoveNodeNeedsNoOldNamespace checks a node whose namespace cannot be
-// resolved is still rebuilt, and a retry once namespaces resolve wires it.
-func TestRemoveNodeNeedsNoOldNamespace(t *testing.T) {
-	dep, lnk := &recordingDeployer{}, &recordingLinker{}
-	s, _ := deployedSession(t, dep, lnk)
-	dep.mu.Lock()
-	dep.inspectErr = errors.New("the daemon does not answer")
-	dep.mu.Unlock()
-
-	// The rebuild runs; only the rewire, which needs the new namespaces, fails
-	if err := s.RemoveNode(context.Background(), "sim1"); err == nil {
-		t.Fatal("RemoveNode = nil, want the rewire lookup error")
-	}
-	if deployed, removed := dep.snapshot(); len(deployed) != 3 || len(removed) != 1 {
-		t.Fatalf("deployed/removed = %d/%v, want sim1 rebuilt", len(deployed), removed)
-	}
-
-	dep.mu.Lock()
-	dep.inspectErr = nil
-	dep.mu.Unlock()
-	if err := s.RemoveNode(context.Background(), "sim1"); err != nil {
-		t.Fatalf("retried RemoveNode = %v", err)
-	}
-	if created, _ := lnk.snapshot(); len(created) != 2 {
-		t.Fatalf("created links = %d, want the initial one and its rewire", len(created))
-	}
-}
-
-// TestStopNodeDisconnectsItsLinks checks a stopped node loses its link
-// before its container stops, and a restart wires it back once.
+// TestStopNodeDisconnectsItsLinks checks a stopped node loses its link once its
+// container has stopped, and a restart wires it back once.
 func TestStopNodeDisconnectsItsLinks(t *testing.T) {
 	dep, lnk := &recordingDeployer{}, &recordingLinker{}
 	s, _ := deployedSession(t, dep, lnk)
@@ -373,119 +474,23 @@ func TestStopNodeDisconnectsItsLinks(t *testing.T) {
 	}
 }
 
-// TestStopNodeFailureWiresTheNodeBack checks a container that cannot be
-// stopped gets its links back and the failure reported.
-func TestStopNodeFailureWiresTheNodeBack(t *testing.T) {
-	dep, lnk := &recordingDeployer{stopErr: errors.New("daemon unreachable")}, &recordingLinker{}
-	s, _ := deployedSession(t, dep, lnk)
-	if err := s.StopNode(context.Background(), "sim1"); err == nil || !errors.Is(err, dep.stopErr) {
-		t.Fatalf("StopNode = %v, want the stop error", err)
-	}
-	if created, removed := lnk.snapshot(); len(created) != 2 || len(removed) != 1 {
-		t.Fatalf("created/removed = %d/%d, want the link removed then wired back", len(created), len(removed))
-	}
-}
-
-// TestPauseAndResume checks a pause freezes every container in place and
-// a resume thaws it: no container stops or restarts, every node keeps its
-// namespace and links, the run notes both moments, and the exit watch armed
-// at deploy still reports a node that exits after the resume.
-func TestPauseAndResume(t *testing.T) {
-	t.Run("round trip", func(t *testing.T) {
-		dep, lnk := &recordingDeployer{}, &recordingLinker{}
-		s, mgr := deployedSession(t, dep, lnk)
-		dir := t.TempDir()
-		s.run = openTestRun(t, dir)
-		// Watched from the deploy on, as Run does
-		s.watchCtx = t.Context()
-		s.containersStarted(mgr)
-		evs, _ := follow(t, s)
-		before, err := mgr.RunningNamespaces(t.Context(), []string{"plc1", "sim1"})
-		if err != nil {
-			t.Fatalf("Namespaces: %v", err)
-		}
-		created, removed := lnk.snapshot()
-
-		if err := s.Resume(context.Background()); !errors.Is(err, ErrNotPaused) {
-			t.Fatalf("Resume while running = %v, want ErrNotPaused", err)
-		}
-		if err := s.Pause(context.Background()); err != nil || s.Phase() != PhasePaused {
-			t.Fatalf("Pause = %v, phase %v; want paused", err, s.Phase())
-		}
-		if err := s.Pause(context.Background()); !errors.Is(err, ErrNotRunning) {
-			t.Fatalf("Pause while paused = %v, want ErrNotRunning", err)
-		}
-		if err := s.Resume(context.Background()); err != nil || s.Phase() != PhaseRunning {
-			t.Fatalf("Resume = %v, phase %v; want running", err, s.Phase())
-		}
-
-		dep.mu.Lock()
-		paused, unpaused, stopped, restarted := slices.Clone(dep.paused), slices.Clone(dep.unpaused), slices.Clone(dep.stopped), slices.Clone(dep.restarted)
-		dep.mu.Unlock()
-		if len(paused) != 2 || !slices.Equal(unpaused, paused) || len(stopped) != 0 || len(restarted) != 0 {
-			t.Fatalf("paused %v, unpaused %v, stopped %v, restarted %v; want both frozen and thawed, none stopped", paused, unpaused, stopped, restarted)
-		}
-		after, err := mgr.RunningNamespaces(t.Context(), []string{"plc1", "sim1"})
-		if err != nil || !maps.Equal(after, before) {
-			t.Fatalf("namespaces %v -> %v (%v), want unchanged", before, after, err)
-		}
-		if c, r := lnk.snapshot(); len(c) != len(created) || len(r) != len(removed) {
-			t.Fatalf("links created/removed %d/%d -> %d/%d, want untouched", len(created), len(removed), len(c), len(r))
-		}
-		notes := runNotes(t, dir, s.run)
-		if len(notes) != 2 || !strings.HasPrefix(notes[0], "scenario paused at ") || !strings.HasPrefix(notes[1], "scenario resumed at ") {
-			t.Fatalf("run notes = %v, want the pause and the resume", notes)
-		}
-
-		dep.exit("id-heracles-testhome-demo-sim1", 3)
-		waitEvent(t, evs, `node "sim1" exited with code 3`)
-	})
-	t.Run("pause failure", func(t *testing.T) {
-		s, _ := deployedSession(t, &recordingDeployer{pauseErr: errors.New("pause boom")}, &recordingLinker{})
-		if err := s.Pause(context.Background()); err == nil || s.Phase() != PhaseFailed {
-			t.Fatalf("Pause = %v, phase %v; want the error and failed", err, s.Phase())
-		}
-	})
-	t.Run("resume failure", func(t *testing.T) {
-		s, _ := deployedSession(t, &recordingDeployer{unpauseErr: errors.New("unpause boom")}, &recordingLinker{})
-		if err := s.Pause(context.Background()); err != nil {
-			t.Fatalf("Pause: %v", err)
-		}
-		if err := s.Resume(context.Background()); err == nil || s.Phase() != PhaseFailed {
-			t.Fatalf("Resume = %v, phase %v; want the error and failed", err, s.Phase())
-		}
-	})
-}
-
-// TestStoppingAPausedScenario checks a paused scenario tears down cleanly:
-// each container is thawed before it is stopped and removed.
-func TestStoppingAPausedScenario(t *testing.T) {
-	dep := &recordingDeployer{}
-	s := newTestSession(exitScenario(), t.TempDir(), dep, &recordingLinker{})
-	stop := runSession(t, s)
-	if err := s.Pause(context.Background()); err != nil {
-		t.Fatalf("Pause: %v", err)
-	}
-	if err := stop(); err != nil || s.Phase() != PhaseStopped {
-		t.Fatalf("Run = %v, phase %v; want a clean stop", err, s.Phase())
-	}
-	dep.mu.Lock()
-	defer dep.mu.Unlock()
-	if want := []string{"unpause id-heracles-testhome-demo-n", "stop id-heracles-testhome-demo-n", "remove id-heracles-testhome-demo-n"}; !slices.Equal(dep.lifecycle, want) {
-		t.Fatalf("lifecycle = %v, want %v", dep.lifecycle, want)
-	}
-}
-
-// TestLinkedNodes checks the nodes on links come once each, in first-seen order.
-func TestLinkedNodes(t *testing.T) {
-	links := []schema.Link{
-		{A: schema.Endpoint{Node: "a"}, B: schema.Endpoint{Node: "b"}},
-		{A: schema.Endpoint{Node: "b"}, B: schema.Endpoint{Node: "c"}},
-	}
-	if got, want := linkedNodes(links), []string{"a", "b", "c"}; !slices.Equal(got, want) {
-		t.Fatalf("linkedNodes = %v, want %v", got, want)
-	}
-	if got := linkedNodes(nil); got != nil {
-		t.Fatalf("linkedNodes(nil) = %v, want none", got)
+// TestStopThatFailsChangesNothing checks a node whose container does not stop stays as
+// it was, whatever the operation: wired, not restarted and not replaced.
+func TestStopThatFailsChangesNothing(t *testing.T) {
+	ops := append(slices.Clone(freshOps), nodeOp{"stop", func(s *Session, n string) error { return s.StopNode(context.Background(), n) }})
+	for _, op := range ops {
+		t.Run(op.name, func(t *testing.T) {
+			dep, lnk := &recordingDeployer{stopErr: errors.New("daemon unreachable")}, &recordingLinker{}
+			s, _ := deployedSession(t, dep, lnk)
+			if err := op.call(s, "sim1"); !errors.Is(err, dep.stopErr) {
+				t.Fatalf("%s = %v, want the stop error", op.name, err)
+			}
+			if created, removed := lnk.snapshot(); len(created) != 1 || len(removed) != 0 {
+				t.Fatalf("created/removed = %d/%d, want the link untouched", len(created), len(removed))
+			}
+			if deployed, removed := dep.snapshot(); len(deployed) != 2 || len(removed) != 0 || len(dep.restarted) != 0 {
+				t.Fatalf("deployed %d, removed %v, restarted %v; want the container untouched", len(deployed), removed, dep.restarted)
+			}
+		})
 	}
 }

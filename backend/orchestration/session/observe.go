@@ -15,14 +15,9 @@ import (
 	"heracles/backend/schema"
 )
 
-// startObserving starts recording into the session's observer run once the
-// links are wired: the traffic of every wired link in links (netnsByNode
-// locates each endpoint) and, for a scenario with signals, the twin's signal
-// values. A no-op for a session with no run. ctx carries the logger.
-func (s *Session) startObserving(ctx context.Context, links []schema.Link, netnsByNode map[string]string) {
-	if s.captures != nil {
-		s.captures.Start(ctx, capture.Targets(links, netnsByNode))
-	}
+// startSampling starts recording the twin's signal values into the observer run; a
+// no-op for a session with no run or a scenario with no signals.
+func (s *Session) startSampling() {
 	if s.run != nil && len(s.cfg.Scenario.Signals) > 0 {
 		sampler := s.run.StartSignalSampler(s.cfg.SignalSampleInterval, sampleClock, s.sampleSignals, s.observerWarning)
 		s.mu.Lock()
@@ -65,10 +60,10 @@ func (s *Session) sampleSignals() map[string]observer.SignalSample {
 	return out
 }
 
-// recapture starts the captures of links again after they were rewired or
-// their conditioning changed, which moves an endpoint's transmissions onto
-// its tap or back; netnsByNode holds the namespaces of the links' nodes now.
-// Each endpoint's stream continues.
+// recapture starts the captures of links after they were wired or their conditioning
+// changed, which moves an endpoint's transmissions onto its tap or back;
+// netnsByNode holds the namespaces of the links' nodes now. The stream of an endpoint
+// already captured continues.
 func (s *Session) recapture(ctx context.Context, links []schema.Link, netnsByNode map[string]string) {
 	if s.captures != nil {
 		s.captures.Start(ctx, capture.Targets(links, netnsByNode))
@@ -76,51 +71,61 @@ func (s *Session) recapture(ctx context.Context, links []schema.Link, netnsByNod
 }
 
 // followLog follows node's log from containerID into the observer run; a
-// no-op for a session with no run.
+// no-op for a session with no run or a node with no container.
 func (s *Session) followLog(node, containerID string) {
-	if s.logs != nil {
+	if s.logs != nil && containerID != "" {
 		s.logs.Follow(node, containerID)
 	}
 }
 
-// collectEvidence copies the observed files out of mgr's containers within
-// the evidence timeout, so a wedged copy cannot hold the teardown that
-// removes them.
+// collectEvidence copies the final state of every node's files into the run, within the
+// evidence timeout, so a wedged copy cannot hold the teardown that removes the
+// containers.
 func (s *Session) collectEvidence(ctx context.Context, mgr *deployment.Manager) {
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.EvidenceTimeout)
 	defer cancel()
-	s.collectFiles(ctx, mgr)
+	for _, n := range s.cfg.Scenario.Nodes {
+		s.collectNode(ctx, mgr, n, observer.FilesDir(n.Name))
+	}
 }
 
-// collectFiles copies, out of every node's container and into the run, the
-// final state of its copied files and, for an actor, its workspace. It runs
-// in teardown while the containers still exist. A path that cannot be
-// copied is a warning and a note in run.json, never a teardown error.
-func (s *Session) collectFiles(ctx context.Context, mgr *deployment.Manager) {
+// keepNode copies into the run the last lines and the files of the stopped container
+// that a reset of node is about to remove, within the evidence timeout.
+func (s *Session) keepNode(ctx context.Context, mgr *deployment.Manager, node schema.Node) {
 	if s.run == nil {
 		return
 	}
-	for _, n := range s.cfg.Scenario.Nodes {
-		id, ok := mgr.ContainerID(n.Name)
-		if !ok {
-			continue
-		}
-		for _, p := range observedPaths(n, s.cfg.ActorWorkspace) {
-			if err := s.collectPath(ctx, n.Name, id, p); err != nil {
-				s.observerFailure(ctx, fmt.Sprintf("%s:%s not copied: %v", n.Name, p, err))
-			}
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.EvidenceTimeout)
+	defer cancel()
+	if s.logs != nil && !s.logs.Drain(ctx, node.Name) {
+		s.observerFailure(ctx, fmt.Sprintf("log of %s cut at its reset: its container did not end it within %s", node.Name, s.cfg.EvidenceTimeout))
+	}
+	s.collectNode(ctx, mgr, node, s.run.ResetDir(node.Name))
+}
+
+// collectNode copies, out of n's container and into the run's directory dir, the files
+// copied into it, as they are now, and an actor's workspace. A path that cannot be
+// copied is a warning and a note in run.json, never an error.
+func (s *Session) collectNode(ctx context.Context, mgr *deployment.Manager, n schema.Node, dir string) {
+	id, ok := mgr.ContainerID(n.Name)
+	if s.run == nil || !ok {
+		return
+	}
+	for _, p := range observedPaths(n, s.cfg.ActorWorkspace) {
+		if err := s.collectPath(ctx, dir, id, p); err != nil {
+			s.observerFailure(ctx, fmt.Sprintf("%s:%s not copied: %v", n.Name, p, err))
 		}
 	}
 }
 
-// collectPath copies one path out of container id into the run.
-func (s *Session) collectPath(ctx context.Context, node, id, p string) error {
+// collectPath copies one path out of container id into the run's directory dir.
+func (s *Session) collectPath(ctx context.Context, dir, id, p string) error {
 	rc, err := s.cfg.Deployer.CopyFrom(ctx, id, p)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rc.Close() }()
-	return s.run.CollectFiles(ctx, node, p, rc)
+	return s.run.CollectFiles(ctx, dir, p, rc)
 }
 
 // observedPaths is what the observer copies out of node's container: the
@@ -213,22 +218,29 @@ func (s *Session) noteSourceChanges(ctx context.Context, when string) {
 	}
 }
 
-// noteInRun writes msg into run.json's notes; a no-op for a session with no
-// run, and a failure is an observer warning.
-func (s *Session) noteInRun(ctx context.Context, msg string) {
-	if s.run == nil {
-		return
-	}
-	if err := s.run.Note(ctx, msg); err != nil {
-		s.observerWarning(err.Error())
-	}
-}
-
 // observerFailure reports something the observer could not collect, as a
 // warning and as a note in run.json.
 func (s *Session) observerFailure(ctx context.Context, msg string) {
 	s.observerWarning("observer: " + msg)
-	s.noteInRun(ctx, msg)
+	if s.run != nil {
+		s.warnObserver(s.run.Note(ctx, msg))
+	}
+}
+
+// warnInRun reports a fault of the scenario that makes its records differ from what the
+// scenario declares, as a warning and, with its time, as a note in run.json.
+func (s *Session) warnInRun(ctx context.Context, msg string) {
+	s.Emit(slog.LevelWarn, msg)
+	if s.run != nil {
+		s.warnObserver(s.run.Note(ctx, time.Now().UTC().Format(time.RFC3339Nano)+" "+msg))
+	}
+}
+
+// warnObserver reports err, a write into the run that failed, if it did.
+func (s *Session) warnObserver(err error) {
+	if err != nil {
+		s.observerWarning(err.Error())
+	}
 }
 
 // observerWarning reports an observer problem on the event stream: a

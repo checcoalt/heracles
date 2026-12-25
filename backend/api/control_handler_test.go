@@ -52,7 +52,7 @@ type fakeControl struct {
 	restartFn       func(context.Context, string, string) error
 	stopNodeFn      func(context.Context, string, string) error
 	conditionLinkFn func(context.Context, string, string, string, schema.Conditioning, schema.Conditioning) error
-	removeNodeFn    func(context.Context, string, string) error
+	resetNodeFn     func(context.Context, string, string) error
 	snapshotFn      func(context.Context, string, string, string) error
 	restoreFn       func(context.Context, string, string, string) error
 	listSnapsFn     func(context.Context, string, string) ([]session.SnapshotInfo, error)
@@ -172,9 +172,9 @@ func (f *fakeControl) ConditionLink(ctx context.Context, id, node, iface string,
 	return nil
 }
 
-func (f *fakeControl) RemoveNode(ctx context.Context, id, node string) error {
-	if f.removeNodeFn != nil {
-		return f.removeNodeFn(ctx, id, node)
+func (f *fakeControl) ResetNode(ctx context.Context, id, node string) error {
+	if f.resetNodeFn != nil {
+		return f.resetNodeFn(ctx, id, node)
 	}
 	return nil
 }
@@ -894,8 +894,8 @@ func TestNodeActionsOverWire(t *testing.T) {
 			gotID, gotNode, gotOp = id, node, "stop"
 			return nil
 		},
-		removeNodeFn: func(_ context.Context, id, node string) error {
-			gotID, gotNode, gotOp = id, node, "remove"
+		resetNodeFn: func(_ context.Context, id, node string) error {
+			gotID, gotNode, gotOp = id, node, "reset"
 			return nil
 		},
 	}
@@ -915,11 +915,11 @@ func TestNodeActionsOverWire(t *testing.T) {
 		t.Errorf("stop args: op=%q node=%q", gotOp, gotNode)
 	}
 
-	if _, err := client.RemoveNode(context.Background(), connect.NewRequest(&heraclesv1.RemoveNodeRequest{ScenarioId: "demo", Node: "sim1"})); err != nil {
-		t.Fatalf("RemoveNode() = %v", err)
+	if _, err := client.ResetNode(context.Background(), connect.NewRequest(&heraclesv1.ResetNodeRequest{ScenarioId: "demo", Node: "sim1"})); err != nil {
+		t.Fatalf("ResetNode() = %v", err)
 	}
-	if gotOp != "remove" || gotNode != "sim1" {
-		t.Errorf("remove args: op=%q node=%q", gotOp, gotNode)
+	if gotOp != "reset" || gotNode != "sim1" {
+		t.Errorf("reset args: op=%q node=%q", gotOp, gotNode)
 	}
 
 	// An empty node is rejected before reaching the control plane.
@@ -927,9 +927,9 @@ func TestNodeActionsOverWire(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("RestartNode empty node: code = %v, want InvalidArgument", connect.CodeOf(err))
 	}
-	_, err = client.RemoveNode(context.Background(), connect.NewRequest(&heraclesv1.RemoveNodeRequest{ScenarioId: "  ", Node: "sim1"}))
+	_, err = client.ResetNode(context.Background(), connect.NewRequest(&heraclesv1.ResetNodeRequest{ScenarioId: "  ", Node: "sim1"}))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Errorf("RemoveNode empty scenario_id: code = %v, want InvalidArgument", connect.CodeOf(err))
+		t.Errorf("ResetNode empty scenario_id: code = %v, want InvalidArgument", connect.CodeOf(err))
 	}
 
 	// A not-running scenario maps to NotFound.
@@ -1076,7 +1076,7 @@ func TestPauseResumeOverWire(t *testing.T) {
 
 	// A scenario that is not paused maps Resume to FailedPrecondition.
 	notPaused := &fakeControl{resumeFn: func(_ context.Context, id string) error {
-		return fmt.Errorf("scenario %q: %w", id, session.ErrNotPaused)
+		return fmt.Errorf("scenario %q: %w", id, session.ErrWrongPhase)
 	}}
 	_, err = newTestClient(t, notPaused).Resume(context.Background(), connect.NewRequest(&heraclesv1.ResumeRequest{ScenarioId: "demo"}))
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
@@ -1444,7 +1444,8 @@ func TestControlErrorMapping(t *testing.T) {
 	}{
 		{fmt.Errorf("x: %w", session.ErrNotRunning), connect.CodeNotFound},
 		{fmt.Errorf("x: %w", session.ErrAlreadyRunning), connect.CodeAlreadyExists},
-		{fmt.Errorf("x: %w", session.ErrNotPaused), connect.CodeFailedPrecondition},
+		{fmt.Errorf("x: %w", session.ErrWrongPhase), connect.CodeFailedPrecondition},
+		{fmt.Errorf("x: %w", session.ErrNoContainer), connect.CodeFailedPrecondition},
 		{fmt.Errorf("x: %w", session.ErrNodeNotFound), connect.CodeNotFound},
 		{fmt.Errorf("x: %w", session.ErrHardwareNode), connect.CodeFailedPrecondition},
 		{fmt.Errorf("x: %w", session.ErrLinkNotWired), connect.CodeFailedPrecondition},

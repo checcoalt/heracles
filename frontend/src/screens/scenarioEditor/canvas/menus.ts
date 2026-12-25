@@ -5,6 +5,7 @@ import {
   FitIcon,
   LogIcon,
   PlusIcon,
+  RerunIcon,
   RestoreIcon,
   SettingsIcon,
   SnapshotIcon,
@@ -28,6 +29,7 @@ type Callbacks =
   | 'onSnapshot'
   | 'onRestore'
   | 'onShell'
+  | 'onResetNode'
   | 'onSaveToMyNodes'
   | 'foreign'
   | 'onAddNodeAt';
@@ -53,6 +55,7 @@ export function canvasMenus({
   onSnapshot,
   onRestore,
   onShell,
+  onResetNode,
   onSaveToMyNodes,
   foreign,
   onAddNodeAt,
@@ -93,6 +96,7 @@ export function canvasMenus({
       ...item(vm && onSnapshot, 'Snapshot', SnapshotIcon),
       ...item(vm && onRestore, 'Restore snapshot', RestoreIcon),
       ...item(deployed && onShell, 'Shell', TerminalIcon),
+      ...item(deployed && onResetNode, 'Reset node', RerunIcon),
       { kind: 'separator' },
       {
         kind: 'item',

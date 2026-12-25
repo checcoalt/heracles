@@ -49,6 +49,8 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         self.format_version: int = record["format_version"]
         self.notes: list[str] = record["notes"]
         self.node_exits: list[dict[str, object]] = record["node_exits"]
+        self.node_actions: list[dict[str, str]] = record["node_actions"]
+        self.pauses: list[dict[str, str]] = record["pauses"]
         self.conditioning_changes: list[dict[str, object]] = record["conditioning_changes"]
         #: The run's source identity, or None to list the run without one.
         self.source: dict[str, object] | None = record["source"]
@@ -86,6 +88,8 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         self.deploy_delay = 0.0
         #: Whether the scenario's nodes are paused.
         self.paused = False
+        #: The nodes reset, in order.
+        self.reset: list[str] = []
         #: The snapshots each vm node holds, by node, then by name.
         self.snapshots: dict[str, dict[str, int]] = {}
         #: The snapshot each node was last restored to.
@@ -179,6 +183,18 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         for e in self.node_exits:
             exit_msg = run.node_exits.add(node=e["node"], exit_code=e["exit_code"])
             exit_msg.at.FromJsonString(str(e["at"]))
+        for a in self.node_actions:
+            action = run.node_actions.add(
+                node=a["node"], action=a["action"], error=a.get("error", "")
+            )
+            action.start.FromJsonString(a["start"])
+            if "end" in a:
+                action.end.FromJsonString(a["end"])
+        for p in self.pauses:
+            pause = run.pauses.add(error=p.get("error", ""))
+            pause.start.FromJsonString(p["start"])
+            if "end" in p:
+                pause.end.FromJsonString(p["end"])
         for c in self.conditioning_changes:
             change = run.conditioning_changes.add(node=c["node"], iface=c["iface"])
             for direction in ("outbound", "inbound"):
@@ -254,6 +270,16 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
             context.abort(grpc.StatusCode.FAILED_PRECONDITION, "scenario not paused")
         self.paused = False
         return pb.ResumeResponse()
+
+    def ResetNode(  # noqa: N802
+        self, request: pb.ResetNodeRequest, context: Ctx
+    ) -> pb.ResetNodeResponse:
+        """Reset node plc1; NOT_FOUND for any other."""
+        self._note("ResetNode", context)
+        if request.node != "plc1":
+            context.abort(grpc.StatusCode.NOT_FOUND, "node not found in scenario")
+        self.reset.append(request.node)
+        return pb.ResetNodeResponse()
 
     def Snapshot(  # noqa: N802
         self, request: pb.SnapshotRequest, context: Ctx

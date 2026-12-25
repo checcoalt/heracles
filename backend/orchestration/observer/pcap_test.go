@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"heracles/backend/domain/capture"
+	"heracles/backend/schema"
 
 	"github.com/gopacket/gopacket/layers"
 	"github.com/gopacket/gopacket/pcapgo"
@@ -359,18 +360,18 @@ func TestCapturesSkipUnencodableFrame(t *testing.T) {
 	}
 }
 
-// TestStopTargetsOnlyClosesAffectedSockets checks StopTargets closes the
-// sources of the named endpoints and leaves the others open.
-func TestStopTargetsOnlyClosesAffectedSockets(t *testing.T) {
+// TestStopLinksOnlyClosesTheirSockets checks StopLinks closes the sources of a link's
+// captured ends and leaves the others open.
+func TestStopLinksOnlyClosesTheirSockets(t *testing.T) {
 	a := newFakeSource()
 	b := newFakeSource()
 	// Streams set up by hand: no recording goroutine runs
 	c := &Captures{streams: map[string]*stream{"a/eth1": {sources: []capture.Source{a}}, "b/eth2": {sources: []capture.Source{b}}}}
-	c.StopTargets([]capture.Target{{Node: "a", Iface: "eth1"}})
+	c.StopLinks([]schema.Link{{A: schema.Endpoint{Node: "ghost", Iface: "eth0"}, B: schema.Endpoint{Node: "a", Iface: "eth1"}}})
 	select {
 	case <-a.closed:
 	default:
-		t.Fatal("target socket left open")
+		t.Fatal("the link's socket left open")
 	}
 	select {
 	case <-b.closed:

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { ClearCanvasDialog, DownloadLogsDialog, SvgDialog } from './OtherDialogs';
+import { ClearCanvasDialog, DownloadLogsDialog, ResetNodeDialog, SvgDialog } from './OtherDialogs';
 import { RestoreDialog, SnapshotDialog } from './SnapshotDialogs';
 import type { Snapshot } from './snapshots';
 
@@ -47,6 +47,10 @@ export const DownloadLogs: Story = {
 export const SaveSvg: Story = { render: () => <SvgDialog onSave={none} onClose={none} /> };
 
 /** Clear canvas. */
+export const ResetNode: Story = {
+  render: () => <ResetNodeDialog node="plc-1" onReset={none} onClose={none} />,
+};
+
 export const ClearCanvas: Story = {
   render: () => (
     <ClearCanvasDialog

@@ -436,9 +436,9 @@ links:
 	}
 }
 
-// TestRemoveNodeRecapturesLinks checks rebuilding a node captures its links
+// TestResetNodeRecapturesLinks checks resetting a node captures its links
 // again on both endpoints, since recreating a veth ends both captures.
-func TestRemoveNodeRecapturesLinks(t *testing.T) {
+func TestResetNodeRecapturesLinks(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
 nodes:
@@ -460,8 +460,8 @@ links:
 	defer func() { _ = destroy(context.Background(), o) }()
 	waitOrchPhase(t, o, session.PhaseRunning)
 
-	if err := o.RemoveNode(context.Background(), "demo", "sim1"); err != nil {
-		t.Fatalf("RemoveNode() = %v", err)
+	if err := o.ResetNode(context.Background(), "demo", "sim1"); err != nil {
+		t.Fatalf("ResetNode() = %v", err)
 	}
 	opener.mu.Lock()
 	defer opener.mu.Unlock()

@@ -146,6 +146,8 @@ sequenceDiagram
 ```
 
 The runtime starts the PLC's scan on the thread that called `start_loop`, right after it returns.
+The program it has built stays in the container: when the container starts again, the runtime loads it and
+starts it by itself (`plc_main` ends its boot with the transition to running).
 Since `Bridge.start` returns only at the node's first step on the scenario's start grid, the PLC's
 first scan follows the scenario's common start instant. The scan itself stays OpenPLC's: the
 bridge's own loop only syncs the field bus and the protocol stacks with the image table, every

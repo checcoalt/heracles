@@ -16,6 +16,7 @@ import {
   type LogLine,
 } from '../../../components';
 import { CopyIcon, DownloadIcon } from '../../../icons';
+import { isDeployed } from '../phase';
 import type { ScenarioDetails, ScenarioSummary } from '../types';
 import { useResource } from '../../../hooks/useResource';
 import { LoadFailed } from '../../loading/LoadFailed';
@@ -225,7 +226,7 @@ export function DeleteDialog({
   const [typedError, setTypedError] = useState<string>();
   const { busy, failure, run } = useSubmit();
 
-  const running = ['starting', 'running', 'pausing', 'paused'].includes(scenario.phase);
+  const running = isDeployed(scenario.phase);
   const submit = async () => {
     if (typed !== scenario.id) {
       setTypedError(`Type ${scenario.id} exactly, to confirm you mean this scenario.`);

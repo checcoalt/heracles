@@ -37,6 +37,8 @@ function run(
     sizeBytes: 0,
     formatVersion: 2,
     nodeExits: [],
+    nodeActions: [],
+    pauses: [],
     conditioningChanges: [],
     actors: [],
     simulationStart: ago(startedAgo - 40_000),
@@ -56,7 +58,7 @@ export const SAMPLE_SCENARIOS: readonly ScenarioRef[] = [
 
 const SWAT_SOURCE = { tree: '4f2a91c0d7e3b65a', commit: '8e1b0d2f9a4c3e71', clean: true };
 
-/** Every outcome, a truncated run, node exits, notes, actors and a newer format. */
+/** Every outcome, a truncated run, node exits, a reset, a pause, notes, actors and a newer format. */
 export const SAMPLE_RUNS: readonly ObservedRun[] = [
   run('swat-stage-1', 72 * MINUTE, {
     inProgress: true,
@@ -86,6 +88,15 @@ export const SAMPLE_RUNS: readonly ObservedRun[] = [
     source: { tree: 'a90d5f4b2c8e1d07', commit: '8e1b0d2f9a4c3e71', clean: false },
     actors: ['attacker', 'defender'],
     nodeExits: [{ node: 'attacker', exitCode: 1, at: ago(DAY + 5 * HOUR + 16 * MINUTE) }],
+    nodeActions: [
+      {
+        node: 'attacker',
+        action: 'reset',
+        start: ago(DAY + 5 * HOUR + 12 * MINUTE),
+        end: ago(DAY + 5 * HOUR + 11 * MINUTE),
+      },
+    ],
+    pauses: [{ start: ago(DAY + 6 * HOUR + 40 * MINUTE), end: ago(DAY + 6 * HOUR + 10 * MINUTE) }],
     conditioningChanges: [
       {
         node: 'plc1',

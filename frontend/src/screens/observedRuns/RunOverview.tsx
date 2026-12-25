@@ -34,7 +34,7 @@ function SourceFact({ run }: { run: ObservedRun }) {
   );
 }
 
-/** What happened in the run: its state, its facts, its timeline, what was not collected, the SDK. */
+/** What happened in the run: its state, its facts, its timeline, its notes, the SDK. */
 export function RunOverview({ run, scenarioName, fileCount, now }: RunOverviewProps) {
   const outcome = outcomeOf(run);
   const closed =
@@ -91,7 +91,7 @@ export function RunOverview({ run, scenarioName, fileCount, now }: RunOverviewPr
           </section>
           {run.notes.length > 0 && (
             <section className="sc-runs-section" aria-labelledby="run-notes">
-              <h2 id="run-notes">Not collected</h2>
+              <h2 id="run-notes">Notes</h2>
               <ul className="sc-runs-list">
                 {run.notes.map((n) => (
                   <li key={n}>{n}</li>

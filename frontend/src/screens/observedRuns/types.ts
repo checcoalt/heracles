@@ -15,6 +15,26 @@ export interface NodeExit {
   at: string;
 }
 
+/** One operation made on a node during a run. */
+export interface NodeAction {
+  node: string;
+  /** "stop", "start" or "reset". */
+  action: string;
+  start: string;
+  /** Absent while it goes on, or when a crash of the backend cut it short. */
+  end?: string;
+  /** Why it failed; absent when it did not. */
+  error?: string;
+}
+
+/** An interval in which every node was frozen; without an end it goes on, or the run ended in it. */
+export interface Pause {
+  start: string;
+  end?: string;
+  /** Why it failed and was undone, with only some nodes frozen; absent when it did not. */
+  error?: string;
+}
+
 /** One change of a wired link's conditioning, seen from one endpoint. */
 export interface ConditioningChange {
   node: string;
@@ -46,11 +66,13 @@ export interface ObservedRun {
   inProgress: boolean;
   /** The run hit the observer's byte budget. */
   truncated: boolean;
-  /** What the observer could not collect, one line each. */
+  /** What was not collected, and the faults that took a node off a medium or its egress. */
   notes: readonly string[];
   sizeBytes: number;
   formatVersion: number;
   nodeExits: readonly NodeExit[];
+  nodeActions: readonly NodeAction[];
+  pauses: readonly Pause[];
   conditioningChanges: readonly ConditioningChange[];
   source?: ObservedSource;
   /** When every simulated node took its first step; unset if the run ended before. */

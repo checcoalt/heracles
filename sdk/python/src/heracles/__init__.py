@@ -22,7 +22,17 @@ from heracles.errors import (
     UnavailableError,
     UnsupportedFormatError,
 )
-from heracles.run import FileInfo, NodeExit, Pruned, Run, RunInfo, Source, Start
+from heracles.run import (
+    FileInfo,
+    NodeAction,
+    NodeExit,
+    Pause,
+    Pruned,
+    Run,
+    RunInfo,
+    Source,
+    Start,
+)
 from heracles.scenario import NodeSignal, Problem, Scenario, Status
 from heracles.signals import SignalSample, SignalSeries
 
@@ -40,9 +50,11 @@ __all__ = [
     "Heracles",
     "HeraclesError",
     "InvalidArgumentError",
+    "NodeAction",
     "NodeExit",
     "NodeSignal",
     "NotFoundError",
+    "Pause",
     "Phase",
     "Problem",
     "Pruned",

@@ -9,7 +9,7 @@ import (
 // Recorder receives, for the experiment observer, what the deploy put into
 // the nodes: the exact bytes of each file copied into a container once it is
 // created, and each file it compiles under the spec directory once written.
-// Both happen at deploy and again when a node is recreated in place. It must
+// Both happen at deploy and again when a node is reset. It must
 // not fail the deploy: recording problems are the recorder's to report. ctx
 // is the deploy's, and carries its logger.
 type Recorder interface {

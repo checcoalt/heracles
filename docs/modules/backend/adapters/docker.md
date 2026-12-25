@@ -205,7 +205,7 @@ flowchart LR
 - `Deploy` leaves no container behind on failure, unless the rollback removal itself fails, which is reported with the original error. The removal goes on after the caller's context has ended, for at most the stop grace period, so a daemon that hangs does not hold the caller.
 - `Stop`, `Remove`, `RemoveNetwork` and `RemoveResource` treat a resource already gone as done, so a repeated teardown converges.
 - A `Wait` cancelled by its caller returns the context's cause, not a daemon error.
-- `Pause` freezes a container through its cgroup freezer and `Unpause` thaws it. A frozen container keeps its network namespace and still counts as running, so a `Wait` on it does not return.
+- `Pause` freezes a container through its cgroup freezer and `Unpause` thaws it. A frozen container keeps its network namespace and still counts as running, so a `Wait` on it does not return. `Stop` and `Remove` work on a frozen container: the daemon thaws it once the signal is queued.
 - An existing network is adopted only if it is a bridge with an IPv4 subnet.
 - `CopyFrom` returns guest-controlled tar content: callers must extract it as untrusted.
 - `Exec` holds and returns at most 64 KiB of a command's output, whatever the guest prints.

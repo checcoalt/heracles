@@ -36,4 +36,19 @@ describe('DeleteDialog', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Delete scenario' }));
     expect(onDeleted).toHaveBeenCalledWith('r3');
   });
+
+  it('says that a scenario that still holds containers is stopped first, while it stops too', () => {
+    render(
+      <ToastProvider>
+        <DeleteDialog
+          open
+          onClose={vi.fn()}
+          scenario={{ ...scenario, phase: 'stopping' }}
+          inspect={() => new Promise(() => undefined)}
+          onDeleted={() => Promise.resolve()}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByText('Plant is stopping')).toBeTruthy();
+  });
 });

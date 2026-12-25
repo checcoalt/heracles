@@ -126,17 +126,17 @@ func TestTeardownRevokesActorIdentities(t *testing.T) {
 	}
 }
 
-// TestRedeployActorReissuesIdentity checks a rebuilt actor gets a fresh
+// TestResetActorReissuesIdentity checks a reset actor gets a fresh
 // token minted for it.
-func TestRedeployActorReissuesIdentity(t *testing.T) {
+func TestResetActorReissuesIdentity(t *testing.T) {
 	creds := &fakeCredentials{}
 	nodes := []schema.Node{actorNode()}
 	m := actorManager(&fakeDeployer{}, creds, &fakeEgressRules{})
 	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
-	if _, err := m.RedeployNode(context.Background(), nodes[0], nodes, nil, nil, Layout{}); err != nil {
-		t.Fatalf("RedeployNode() = %v", err)
+	if _, _, err := m.Reset(context.Background(), nodes[0], nodes, nil, nil, Layout{}); err != nil {
+		t.Fatalf("Reset() = %v", err)
 	}
 	if !reflect.DeepEqual(creds.issued, []string{"attacker", "attacker"}) {
 		t.Fatalf("issued = %v, want one mint per container", creds.issued)

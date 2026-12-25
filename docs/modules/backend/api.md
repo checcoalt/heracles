@@ -117,7 +117,7 @@ it. Content a write refuses (`management.ErrInvalidContent`: a topology, a node 
 that does not validate, a size over its limit, a name or path the file system or the tree cannot
 take) is InvalidArgument; a failure of the host while storing it is Internal.
 A change that succeeds is logged at `INFO` by its handler, with the values it touched, unless the
-running scenario's session already logs it (deploy, destroy, pause, resume, node rebuild, link
+running scenario's session already logs it (deploy, destroy, pause, resume, the operations on a node, link
 conditioning); a read that succeeds is not logged.
 
 ### Secrets on the wire
@@ -173,7 +173,7 @@ Every Control RPC maps `session.ErrDockerUnreachable` to Unavailable with a
 attached as the `SourceConflict` detail is): the Docker RPCs (`ListDockerResources`, `PruneDocker`,
 `RemoveDockerResource`),
 `CheckScenario`, `Status`, and the RPCs on a running scenario (`Pause`,
-`Resume`, `Logs`, `Metrics`, `ConditionLink`, `RestartNode`, `StopNode`, `RemoveNode`, `Snapshot`,
+`Resume`, `Logs`, `Metrics`, `ConditionLink`, `RestartNode`, `StopNode`, `ResetNode`, `Snapshot`,
 `RestoreSnapshot`, `ListSnapshots`); the `Build`, `Deploy` and `Destroy` streams end with it (see
 Streams and downloads). The Management RPCs that compile an OpenPLC project in a container map it the
 same way. The node WebSockets (shell, display) carry no Connect detail: their `error` frame holds the

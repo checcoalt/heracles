@@ -35,17 +35,6 @@ type Plan struct {
 	Radios []RadioSpec
 }
 
-// radiosOf returns the radios of node, in plan order.
-func (p Plan) radiosOf(node string) []RadioSpec {
-	var radios []RadioSpec
-	for _, r := range p.Radios {
-		if r.Node == node {
-			radios = append(radios, r)
-		}
-	}
-	return radios
-}
-
 // hwsimMACPrefix is the prefix of the MAC mac80211_hwsim gives each radio;
 // the fifth octet is the radio's load-order index.
 const hwsimMACPrefix = "02:00:00:00:"

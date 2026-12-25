@@ -19,12 +19,9 @@ import (
 	"heracles/backend/schema"
 )
 
-// claimedIface names a claimed wired port inside its node's namespace, and
-// bridgeIface the bridge joining it to the node's links.
-const (
-	claimedIface = "hw0"
-	bridgeIface  = "hwbr0"
-)
+// claimedIface names a claimed wired port inside its node's namespace;
+// medium.HardwareBridge joins it to the node's links.
+const claimedIface = "hw0"
 
 // Port claims a real port and bridges it into a namespace; the netlink
 // adapter's Client implements it.
@@ -101,6 +98,12 @@ func (a Attachment) resource() string {
 	}
 	return "port " + a.Port
 }
+
+// claim is a ledger tag: the node and the host resource of an attachment.
+type claim struct{ node, resource string }
+
+// claim returns the tag of what a takes.
+func (a Attachment) claim() claim { return claim{a.Node, a.resource()} }
 
 // RadioClaim is what a claimed radio becomes in its node.
 type RadioClaim struct {
@@ -212,7 +215,8 @@ func nodeIfaces(links []schema.Link, node string) []string {
 
 // Manager applies a Plan to the host and gives the resources back: Prepare
 // checks the host can lend them, Attach claims them once the nodes exist,
-// Teardown releases them. With an empty plan every method is a no-op.
+// DetachNode gives back those of a node that ended and Teardown all of them. With
+// an empty plan every method is a no-op.
 type Manager struct {
 	port  Port
 	host  Host
@@ -221,7 +225,8 @@ type Manager struct {
 	// apiAddress is the control plane's host:port, whose interface is never
 	// lent.
 	apiAddress string
-	ledger     medium.Ledger
+	// ledger holds what was claimed, tagged with its attachment's claim.
+	ledger medium.Ledger
 }
 
 // NewManager returns a Manager applying plan through port and radio, with
@@ -247,7 +252,7 @@ func (m *Manager) Prepare(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("prepare hardware: %w", err)
 	}
-	return m.checkLendable(ctx, "prepare", radios)
+	return m.checkLendable(ctx, "prepare", m.plan.Attachments, radios)
 }
 
 // Reserved names the host interfaces no node may take.
@@ -289,14 +294,14 @@ func (r Reserved) Reason(iface string) string {
 	return ""
 }
 
-// checkLendable applies the lending guards to the host as it is now, naming
-// stage in its errors. A guard that cannot read the host fails.
-func (m *Manager) checkLendable(ctx context.Context, stage string, radios map[string]dot11.Radio) error {
+// checkLendable applies the lending guards for attachments to the host as it is
+// now, naming stage in its errors. A guard that cannot read the host fails.
+func (m *Manager) checkLendable(ctx context.Context, stage string, attachments []Attachment, radios map[string]dot11.Radio) error {
 	reserved, err := ReadReserved(ctx, m.host, m.apiAddress)
 	if err != nil {
 		return fmt.Errorf("%s hardware: %w", stage, err)
 	}
-	for _, a := range m.plan.Attachments {
+	for _, a := range attachments {
 		iface, err := m.lentIface(ctx, a, radios)
 		if err != nil {
 			return fmt.Errorf("%s hardware: %w", stage, err)
@@ -346,31 +351,46 @@ func (m *Manager) lentIface(ctx context.Context, a Attachment, radios map[string
 	return a.Port, nil
 }
 
-// Attach claims every planned resource into its node's namespace, after the
-// ethernet medium created the links the bridges enslave. It re-runs the
-// lending guards, then attaches each node of netnsByNode, reporting it; a node
-// that is not there claims nothing. What it claimed before a failure is
-// Teardown's to release.
-func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error {
-	if !m.Active() {
-		return nil
+// Attach claims, into their nodes' namespaces, the planned resources of the nodes in
+// netnsByNode that are not claimed yet, after the ethernet medium created the links
+// the bridges enslave. It re-runs the lending guards on them, then attaches each,
+// reporting it. It stops at the first failure: only a deploy claims hardware, and
+// fails with it.
+func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) ([]schema.Link, []medium.Fault) {
+	todo := slices.DeleteFunc(slices.Clone(m.plan.Attachments), func(a Attachment) bool {
+		_, running := netnsByNode[a.Node]
+		return !running || m.ledger.Holds(func(tag any) bool { return tag == a.claim() })
+	})
+	if len(todo) == 0 {
+		return nil, nil
+	}
+	fail := func(err error, of ...Attachment) ([]schema.Link, []medium.Fault) {
+		fault := medium.Fault{Err: err}
+		for _, a := range of {
+			fault.Nodes = append(fault.Nodes, a.Node)
+		}
+		return nil, []medium.Fault{fault}
 	}
 	radios, err := m.hostRadios(ctx)
 	if err != nil {
-		return fmt.Errorf("attach hardware: %w", err)
+		return fail(fmt.Errorf("attach hardware: %w", err), todo...)
 	}
-	if err := m.checkLendable(ctx, "attach", radios); err != nil {
-		return err
+	if err := m.checkLendable(ctx, "attach", todo, radios); err != nil {
+		return fail(err, todo...)
 	}
-	for _, a := range m.plan.Attachments {
-		netns, running := netnsByNode[a.Node]
-		if !running {
-			continue
-		}
-		if err := m.attachOne(ctx, a, netns, radios); err != nil {
-			return err
+	for _, a := range todo {
+		if err := m.attachOne(ctx, a, netnsByNode[a.Node], radios); err != nil {
+			return fail(err, a)
 		}
 		report(attachedMessage(a))
+	}
+	return nil, nil
+}
+
+// DetachNode gives back what node, which does not run, had claimed.
+func (m *Manager) DetachNode(ctx context.Context, node string, _ map[string]string) []medium.Fault {
+	if err := m.ledger.ReleaseMatching(ctx, func(tag any) bool { return tag.(claim).node == node }); err != nil {
+		return []medium.Fault{{Nodes: []string{node}, Err: err}}
 	}
 	return nil
 }
@@ -389,7 +409,7 @@ func (m *Manager) attachOne(ctx context.Context, a Attachment, netns string, rad
 	if a.Radio != nil {
 		return m.attachRadio(ctx, a, netns, radios)
 	}
-	if err := m.claim(ctx, a, netns); err != nil {
+	if err := m.claimPort(ctx, a, netns); err != nil {
 		return fmt.Errorf("attach hardware: node %q: %w", a.Node, err)
 	}
 	return m.bridge(ctx, a, netns, append([]string{claimedIface}, a.Links...))
@@ -417,35 +437,37 @@ func (m *Manager) attachRadio(ctx context.Context, a Attachment, netns string, r
 	if err != nil {
 		return fmt.Errorf("attach hardware: node %q: start access point: %w", a.Node, err)
 	}
-	m.ledger.Add(medium.Resource{Release: stop})
+	m.ledger.Add(medium.Resource{Tag: a.claim(), Release: stop})
 	return nil
 }
 
 // bridge creates the node's bridge with the given members and records how to
 // remove it.
 func (m *Manager) bridge(ctx context.Context, a Attachment, netns string, members []string) error {
-	spec := netlink.BridgeSpec{Netns: netns, Name: bridgeIface, Members: members}
+	spec := netlink.BridgeSpec{Netns: netns, Name: medium.HardwareBridge, Members: members}
 	if err := m.port.Bridge(ctx, spec); err != nil {
 		return fmt.Errorf("attach hardware: node %q: bridge: %w", a.Node, err)
 	}
 	m.ledger.Add(medium.Resource{
+		Tag: a.claim(),
 		Release: func(ctx context.Context) error {
-			return m.port.RemoveInNetns(ctx, netlink.IfaceRef{Netns: netns, Iface: bridgeIface})
+			return m.port.RemoveInNetns(ctx, netlink.IfaceRef{Netns: netns, Iface: medium.HardwareBridge})
 		},
 	})
 	return nil
 }
 
-// claim takes the host port into the node's namespace and records how to give
+// claimPort takes the host port into the node's namespace and records how to give
 // it back: a passthrough port moves back to the host under its host name, a
 // macvlan sub-interface is deleted.
-func (m *Manager) claim(ctx context.Context, a Attachment, netns string) error {
+func (m *Manager) claimPort(ctx context.Context, a Attachment, netns string) error {
 	if a.Mode == schema.HardwareModePassthrough {
 		spec := netlink.MoveSpec{HostName: a.Port, Netns: netns, Iface: claimedIface}
 		if err := m.port.MoveToNetns(ctx, spec); err != nil {
 			return err
 		}
 		m.ledger.Add(medium.Resource{
+			Tag:     a.claim(),
 			Release: func(ctx context.Context) error { return m.port.MoveToHost(ctx, spec) },
 		})
 		return nil
@@ -456,6 +478,7 @@ func (m *Manager) claim(ctx context.Context, a Attachment, netns string) error {
 		return err
 	}
 	m.ledger.Add(medium.Resource{
+		Tag: a.claim(),
 		Release: func(ctx context.Context) error {
 			return m.port.RemoveInNetns(ctx, netlink.IfaceRef{Netns: netns, Iface: claimedIface})
 		},

@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -311,6 +312,31 @@ func TestReserveRefusesWhatCannotFit(t *testing.T) {
 	}
 }
 
+// TestActionsAndPausesOutliveTheBudget checks what the operator did to the nodes is
+// recorded in a run that is out of budget, in UTC, what goes on without an end.
+func TestActionsAndPausesOutliveTheBudget(t *testing.T) {
+	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1})
+	r.Reserve(2)
+	local := at.In(time.FixedZone("east", 3600))
+	if err := errors.Join(
+		r.StartNodeAction(t.Context(), "plc", ActionStop, local),
+		r.EndNodeAction(t.Context(), local.Add(time.Second), nil),
+		r.StartNodeAction(t.Context(), "hmi", ActionStart, local),
+		r.StartPause(t.Context(), local),
+		r.EndPause(t.Context(), local.Add(time.Minute), errors.New("freezer busy")),
+		r.StartPause(t.Context(), local.Add(time.Hour)),
+	); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	rec, stopped, end := mustReadRecord(t, r.Dir), at.Add(time.Second), at.Add(time.Minute)
+	if want := []NodeAction{{Node: "plc", Action: ActionStop, Start: at, End: &stopped}, {Node: "hmi", Action: ActionStart, Start: at}}; !reflect.DeepEqual(rec.NodeActions, want) {
+		t.Errorf("node actions = %+v, want %+v", rec.NodeActions, want)
+	}
+	if want := []Pause{{Start: at, End: &end, Error: "freezer busy"}, {Start: at.Add(time.Hour)}}; !reflect.DeepEqual(rec.Pauses, want) {
+		t.Errorf("pauses = %+v, want %+v", rec.Pauses, want)
+	}
+}
+
 // TestRewriteFailsWhenRunJSONIsBlocked checks every record that rewrites
 // run.json fails when run.json cannot be replaced.
 func TestRewriteFailsWhenRunJSONIsBlocked(t *testing.T) {
@@ -319,6 +345,12 @@ func TestRewriteFailsWhenRunJSONIsBlocked(t *testing.T) {
 		"RecordStart": func(ctx context.Context, r *Run) error { return r.RecordStart(ctx, time.Second, at) },
 		"RecordNodeExit": func(ctx context.Context, r *Run) error {
 			return r.RecordNodeExit(ctx, "plc", 1, at)
+		},
+		"StartNodeAction": func(ctx context.Context, r *Run) error { return r.StartNodeAction(ctx, "plc", ActionStop, at) },
+		"StartPause":      func(ctx context.Context, r *Run) error { return r.StartPause(ctx, at) },
+		"EndPause": func(ctx context.Context, r *Run) error {
+			_ = r.StartPause(ctx, at) // it fails too; the pause is kept in memory
+			return r.EndPause(ctx, at, nil)
 		},
 		"RecordConditioning": func(ctx context.Context, r *Run) error {
 			return r.RecordConditioning(ctx, ConditioningChange{Node: "plc", Iface: "eth0", At: at})

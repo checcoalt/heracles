@@ -13,10 +13,15 @@ import (
 // wirer is a medium that reaches into the nodes: wifi, the links, the lent
 // hardware and the CAN buses.
 type wirer interface {
-	// Attach wires the nodes in netnsByNode, those running, each to its network
-	// namespace, and reports each resource it wires to report. After a failure the
-	// caller calls Teardown.
-	Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error
+	// Attach wires the nodes in netnsByNode, those running, that are not wired yet,
+	// each through its network namespace, and reports each resource it wires to
+	// report. It returns the cables it plugged in, and what kept it from a node, after
+	// trying the others.
+	Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) ([]schema.Link, []medium.Fault)
+	// DetachNode releases what was wired to node, which does not run, leaving the
+	// nodes in netnsByNode, those running, as they are with node off, and returns what
+	// it could not do.
+	DetachNode(ctx context.Context, node string, netnsByNode map[string]string) []medium.Fault
 	// Teardown releases what was wired, best-effort, and returns the first error; it
 	// does nothing when nothing was.
 	Teardown(ctx context.Context) error
@@ -28,25 +33,7 @@ type mediumEntry struct {
 	Name string
 	// LeftBehind names what a failed teardown may leave on the host.
 	LeftBehind string
-	// AttachMsg is the event announcing the attach; empty announces none.
-	AttachMsg string
 	wirer
-}
-
-// attachAll attaches every medium of media, in order, to the nodes' namespaces in
-// netnsByNode, announcing each medium and the resources it wires through emit, at
-// info; it stops at the first failure.
-func attachAll(ctx context.Context, media []mediumEntry, netnsByNode map[string]string, emit func(slog.Level, string)) error {
-	report := func(msg string) { emit(slog.LevelInfo, msg) }
-	for _, m := range media {
-		if m.AttachMsg != "" {
-			report(m.AttachMsg)
-		}
-		if err := m.Attach(ctx, netnsByNode, report); err != nil {
-			return fmt.Errorf("attach %s: %w", m.Name, err)
-		}
-	}
-	return nil
 }
 
 // teardownMedia tears down every medium of media, best-effort: each failure is a

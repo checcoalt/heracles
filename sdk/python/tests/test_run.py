@@ -43,6 +43,34 @@ def test_info_is_read_on_first_use(backend: Backend) -> None:
             node="attacker", exit_code=1, at=datetime(2026, 10, 7, 12, 0, 2, tzinfo=UTC)
         ),
     )
+    at = datetime(2026, 10, 7, 12, 0, 0, tzinfo=UTC)
+    assert info.node_actions == (
+        heracles.NodeAction(
+            node="attacker",
+            action="reset",
+            start=at + timedelta(milliseconds=1200),
+            end=at + timedelta(milliseconds=1500),
+            error="",
+        ),
+        heracles.NodeAction(
+            node="rtu",
+            action="stop",
+            start=at + timedelta(milliseconds=1600),
+            end=at + timedelta(milliseconds=1700),
+            error="stop container: timeout",
+        ),
+    )
+    assert info.pauses == (
+        heracles.Pause(
+            start=at + timedelta(milliseconds=1750), end=at + timedelta(milliseconds=1800), error=""
+        ),
+        heracles.Pause(
+            start=at + timedelta(milliseconds=1900),
+            end=at + timedelta(milliseconds=1950),
+            error='node "rtu": freezer busy',
+        ),
+        heracles.Pause(start=at + timedelta(milliseconds=2500), end=None, error=""),
+    )
     assert info.conditioning_changes == (
         heracles.ConditioningChange(
             node="rtu",
@@ -64,6 +92,15 @@ def test_info_without_an_optional_record_reports_none(backend: Backend, field: s
     """A run listed without its start instant or its source identity reports None for it."""
     setattr(backend.control, field, None)
     assert getattr(fixture_run(backend).info, field) is None
+
+
+def test_an_action_going_on_has_no_end(backend: Backend) -> None:
+    """An operation still under way, or cut by a crash, has no end."""
+    backend.control.node_actions = [
+        {"node": "plc", "action": "start", "start": "2026-10-07T12:00:01Z"}
+    ]
+    (action,) = fixture_run(backend).info.node_actions
+    assert action.end is None
 
 
 def test_refresh_of_an_unknown_run(backend: Backend) -> None:

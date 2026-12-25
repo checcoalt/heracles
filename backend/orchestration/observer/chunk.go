@@ -72,7 +72,7 @@ func (w *chunkWriter) write(rec []byte) error {
 }
 
 // openNextLocked creates the next free chunk file and writes its header. A
-// stream reopened after an earlier writer (a redeployed node) continues the
+// stream reopened after an earlier writer (a node that was reset) continues the
 // numbering instead of overwriting.
 func (w *chunkWriter) openNextLocked() error {
 	if err := os.MkdirAll(w.dir, dirPerm); err != nil {

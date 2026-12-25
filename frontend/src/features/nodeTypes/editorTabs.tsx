@@ -637,6 +637,7 @@ function Guest(p: PanelProps) {
   const fits = library.filter((x) => x.usableAs.includes(kernel ? 'kernel' : 'disk'));
   const disk = library.find((x) => x.name === v.disk);
   const usb = library.filter((x) => x.usableAs.includes('usb'));
+  const lost = kernel ? '' : ' The disk starts again from this file each time the node starts.';
   return (
     <>
       <RadioGroup
@@ -663,8 +664,8 @@ function Guest(p: PanelProps) {
           value={v.disk || null}
           hint={
             disk
-              ? `${formatBytes(disk.sizeBytes)}, from VM images. A file that is missing is added there first.`
-              : 'From VM images. A file that is missing is added there first.'
+              ? `${formatBytes(disk.sizeBytes)}, from VM images. A file that is missing is added there first.${lost}`
+              : `From VM images. A file that is missing is added there first.${lost}`
           }
           error={p.errorOf('vm.disk')}
           onChange={(id) => {

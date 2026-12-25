@@ -17,7 +17,6 @@ import {
   EditIcon,
   ExternalIcon,
   LogIcon,
-  PauseIcon,
   PlayIcon,
   RepositoryIcon,
   StopIcon,
@@ -40,7 +39,7 @@ export function categoryCounts(types: readonly NodeTypeCount[]): CategoryCount[]
 
 const noop = () => undefined;
 
-/** The one run action the phase allows: Deploy, Stop, Resume or Cancel; busy while pausing or stopping. */
+/** The one run action the phase allows: Deploy, Stop, Resume or Cancel; busy while stopping. */
 function runAction(
   s: ScenarioSummary,
   a: ScenarioActions,
@@ -63,8 +62,6 @@ function runAction(
         },
       };
     // A transition in progress: the action it is doing, busy, until the phase settles.
-    case 'pausing':
-      return { label: 'Pause', icon: PauseIcon, busy: true, run: noop };
     case 'stopping':
       return { label: 'Stop', icon: StopIcon, busy: true, run: noop };
     case 'paused':

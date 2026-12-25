@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -33,7 +34,7 @@ type Medium interface {
 }
 
 // Manager builds a scenario's CAN buses and tears them down. Every member
-// interface and every relay is on the ledger, tagged with its bus index, in
+// interface and every relay is on the ledger, tagged with its part, in
 // acquisition order, so a relay is released before its own members.
 type Manager struct {
 	host           Medium
@@ -42,7 +43,17 @@ type Manager struct {
 	txQueueFrames  int
 	restart        time.Duration
 	rec            Recorder
-	ledger         medium.Ledger
+	// wired holds, by bus index, the members the bus was last wired between and the
+	// namespace of each, those it could not reach included.
+	wired  map[int]map[string]string
+	ledger medium.Ledger
+}
+
+// part is a ledger tag: the interface of a bus's member, or the bus's relay, whose
+// member is empty.
+type part struct {
+	bus    int
+	member string
 }
 
 // FrameSize is the size of the raw struct can_frame a Recorder receives,
@@ -65,7 +76,7 @@ type Recorder interface {
 // restarts after restart (all from [can]); rec, when not nil, is told every
 // frame and controller event.
 func NewManager(host Medium, buses []schema.Bus, defaultBitrate, txQueueFrames int, restart time.Duration, rec Recorder) *Manager {
-	return &Manager{host: host, buses: buses, defaultBitrate: defaultBitrate, txQueueFrames: txQueueFrames, restart: restart, rec: rec}
+	return &Manager{host: host, buses: buses, defaultBitrate: defaultBitrate, txQueueFrames: txQueueFrames, restart: restart, rec: rec, wired: map[int]map[string]string{}}
 }
 
 // tap returns the relay tap reporting bus's frames to the recorder by
@@ -80,122 +91,105 @@ func (m *Manager) tap(bus schema.Bus, members []string) socketcan.Tap {
 	}
 }
 
-// Attach wires every bus between its members that are running, those in
-// netnsByNode, and reports it; a bus carries frames once wired, and one with no
-// running member stays down. The buses wired before a failure are Teardown's to
-// release.
-func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error {
+// Attach wires every bus that gained a member, one in netnsByNode, the namespaces of
+// the nodes that run, and reports it. A relay cannot swap one member's socket, so the
+// bus is taken down and wired again whole, its members off it for a moment. A member
+// that cannot be reached does not keep the others off their bus; it is tried again when
+// the bus is next wired.
+func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) (_ []schema.Link, faults []medium.Fault) {
 	for i, bus := range m.buses {
-		members := runningMembers(bus, netnsByNode)
-		if len(members) == 0 {
+		// One missing from netnsByNode stays on the bus until its DetachNode
+		members := maps.Clone(m.wired[i])
+		for _, node := range bus.Members {
+			if netns, running := netnsByNode[node]; running {
+				if members == nil {
+					members = map[string]string{}
+				}
+				members[node] = netns
+			}
+		}
+		faults = append(faults, m.rewire(ctx, i, members, report)...)
+	}
+	return nil, faults
+}
+
+// DetachNode takes node, which does not run, off its buses: each goes on between its
+// other members. The buses node is not on are left alone.
+func (m *Manager) DetachNode(ctx context.Context, node string, _ map[string]string) (faults []medium.Fault) {
+	for i := range m.buses {
+		members := maps.Clone(m.wired[i])
+		delete(members, node)
+		faults = append(faults, m.rewire(ctx, i, members, func(string) {})...)
+	}
+	return faults
+}
+
+// rewire takes down bus index and wires it again between members, given with their
+// namespaces: a vcan interface and a socket for each, then a relay over the sockets. It
+// does nothing for a bus wired between them already, and leaves one with no member down.
+func (m *Manager) rewire(ctx context.Context, index int, members map[string]string, report func(string)) (faults []medium.Fault) {
+	if maps.Equal(members, m.wired[index]) {
+		return nil
+	}
+	bus := m.buses[index]
+	fault := func(node string, err error) {
+		if err != nil {
+			faults = append(faults, medium.Fault{Nodes: []string{node}, Err: fmt.Errorf("bus %d: node %q: %w", index, node, err)})
+		}
+	}
+
+	// The relay first: it holds the members' sockets
+	if err := m.release(ctx, part{bus: index}); err != nil {
+		faults = append(faults, medium.Fault{Nodes: bus.Members, Err: fmt.Errorf("bus %d: %w", index, err)})
+	}
+	for _, node := range slices.Backward(bus.Members) {
+		fault(node, m.release(ctx, part{index, node}))
+	}
+	m.wired[index] = members
+
+	var reached []string
+	var conns []socketcan.Conn
+	for _, node := range bus.Members {
+		netns, ok := members[node]
+		if !ok {
 			continue
 		}
-		if err := m.attachOne(ctx, i, bus, members, netnsByNode); err != nil {
-			return fmt.Errorf("bus %d: %w", i, err)
-		}
-		report(fmt.Sprintf("CAN bus %s wired: %s", bus.Name, strings.Join(members, ", ")))
-	}
-	return nil
-}
-
-// runningMembers returns the members of bus in netnsByNode, in their order.
-func runningMembers(bus schema.Bus, netnsByNode map[string]string) []string {
-	return slices.DeleteFunc(slices.Clone(bus.Members), func(node string) bool {
-		_, ok := netnsByNode[node]
-		return !ok
-	})
-}
-
-// attachOne wires bus index between members: a vcan interface and a socket
-// for each, then a relay over the sockets. On failure it
-// closes the sockets it opened and releases what it put on the ledger, so a
-// bus is never left half-wired; a release failure is joined to the error.
-func (m *Manager) attachOne(ctx context.Context, index int, bus schema.Bus, members []string, netnsByNode map[string]string) error {
-	iface := schema.CANIface(index)
-	conns := make([]socketcan.Conn, 0, len(members))
-	for _, node := range members {
-		conn, err := m.attachMember(ctx, index, iface, node, netnsByNode)
+		conn, err := m.attachMember(ctx, part{index, node}, netns)
 		if err != nil {
-			for _, c := range conns {
-				_ = c.Close()
-			}
-			return errors.Join(err, m.releaseBus(ctx, index))
+			fault(node, err)
+			continue
 		}
-		conns = append(conns, conn)
+		reached, conns = append(reached, node), append(conns, conn)
 	}
-
-	// The relay owns the sockets from here: Stop closes them.
-	relay := socketcan.NewRelay(ctx, conns, m.bitrate(bus), m.txQueueFrames, m.restart, m.tap(bus, members))
-	m.ledger.Add(medium.Resource{Tag: index, Release: func(context.Context) error { return relay.Stop() }})
-	return nil
+	if len(conns) == 0 {
+		return faults
+	}
+	// The relay owns the sockets from here: Stop closes them
+	relay := socketcan.NewRelay(ctx, conns, m.bitrate(bus), m.txQueueFrames, m.restart, m.tap(bus, reached))
+	m.ledger.Add(medium.Resource{Tag: part{bus: index}, Release: func(context.Context) error { return relay.Stop() }})
+	report(fmt.Sprintf("CAN bus %s wired: %s", bus.Name, strings.Join(reached, ", ")))
+	return faults
 }
 
-// attachMember creates iface in node's namespace, records its removal on the
-// ledger under bus index, and opens a socket on it.
-func (m *Manager) attachMember(ctx context.Context, index int, iface, node string, netnsByNode map[string]string) (socketcan.Conn, error) {
-	netnsPath := netnsByNode[node]
+// attachMember creates p's interface in the namespace at netnsPath, records its removal on
+// the ledger, and opens a socket on it. When that fails the interface is removed; a
+// failure to is joined to the error.
+func (m *Manager) attachMember(ctx context.Context, p part, netnsPath string) (socketcan.Conn, error) {
+	iface := schema.CANIface(p.bus)
 	if err := m.host.CreateInterface(ctx, netnsPath, iface); err != nil {
-		return nil, fmt.Errorf("node %q: %w", node, err)
+		return nil, err
 	}
-	m.ledger.Add(medium.Resource{Tag: index, Release: func(ctx context.Context) error { return m.host.RemoveInterface(ctx, netnsPath, iface) }})
+	m.ledger.Add(medium.Resource{Tag: p, Release: func(ctx context.Context) error { return m.host.RemoveInterface(ctx, netnsPath, iface) }})
 	conn, err := m.host.OpenSocket(ctx, netnsPath, iface)
 	if err != nil {
-		return nil, fmt.Errorf("node %q: %w", node, err)
+		return nil, errors.Join(err, m.release(ctx, p))
 	}
 	return conn, nil
 }
 
-// releaseBus releases every ledger resource of bus index.
-func (m *Manager) releaseBus(ctx context.Context, index int) error {
-	return m.ledger.ReleaseMatching(ctx, func(tag any) bool {
-		v, ok := tag.(int)
-		return ok && v == index
-	})
-}
-
-// RemoveNodeBuses tears down every bus node belongs to, whole: a relay
-// cannot swap one member's socket, so every member's interface goes too. It
-// returns those buses' indices for AttachBuses and the deduplicated members
-// whose namespaces the caller must resolve again.
-func (m *Manager) RemoveNodeBuses(ctx context.Context, node string) (busIdx []int, members []string, err error) {
-	seen := make(map[string]struct{})
-	for i, bus := range m.buses {
-		if !slices.Contains(bus.Members, node) {
-			continue
-		}
-		busIdx = append(busIdx, i)
-		for _, member := range bus.Members {
-			if _, ok := seen[member]; ok {
-				continue
-			}
-			seen[member] = struct{}{}
-			members = append(members, member)
-		}
-	}
-	for _, i := range busIdx {
-		if releaseErr := m.releaseBus(ctx, i); releaseErr != nil && err == nil {
-			err = releaseErr
-		}
-	}
-	return busIdx, members, err
-}
-
-// AttachBuses rebuilds the buses busIdx (as returned by RemoveNodeBuses)
-// between the members that are running, as Attach does; a member left out joins
-// again when its own restart rebuilds the bus. Every bus is tried and the errors
-// are joined.
-func (m *Manager) AttachBuses(ctx context.Context, busIdx []int, netnsByNode map[string]string) error {
-	var errs []error
-	for _, i := range busIdx {
-		running := runningMembers(m.buses[i], netnsByNode)
-		if len(running) == 0 {
-			continue
-		}
-		if err := m.attachOne(ctx, i, m.buses[i], running, netnsByNode); err != nil {
-			errs = append(errs, fmt.Errorf("bus %d: %w", i, err))
-		}
-	}
-	return errors.Join(errs...)
+// release releases p, if the ledger holds it.
+func (m *Manager) release(ctx context.Context, p part) error {
+	return m.ledger.ReleaseMatching(ctx, func(tag any) bool { return tag == p })
 }
 
 // bitrate is the bit rate bus runs at: its authored one, or the configured

@@ -1,7 +1,8 @@
 import type { LogLine } from '../../components';
+import type { ScenarioPhase } from '../../features/scenarios/types';
 
 /** The run phases of a scenario, as the backend reports them. */
-export type RunPhase = 'starting' | 'running' | 'pausing' | 'paused' | 'stopping' | 'stopped' | 'failed';
+export type RunPhase = ScenarioPhase;
 
 /** Whether the scenario's last change reached the backend. */
 export type SaveState = 'saved' | 'saving' | 'unsaved';

@@ -109,26 +109,68 @@ func TestAStopDuringTheStartupIsAStop(t *testing.T) {
 	}
 }
 
-// TestControlPauseResume checks Pause and Resume move the scenario's phase
-// to paused and back to running.
+// TestControlPauseResume checks Pause freezes the nodes that run, leaving out one whose
+// container has exited, and Resume thaws them, that each is refused in the other's
+// phase, that a paused scenario is stopped cleanly, and that the run holds the two
+// intervals, the second with no end.
 func TestControlPauseResume(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
 	const id = "e2e-control-pause"
-	createAndDeploy(t, srv, id)
+	ended := alpineNode("ended")
+	ended.Cmd = []string{"true"}
+	deployTopology(t, srv, id, &heraclesv1.Topology{Nodes: []*heraclesv1.Node{alpineNode(boxNode), ended}})
+	if !waitFor(20*time.Second, 100*time.Millisecond, func() bool { return nodeState(status(t, srv, id), "ended") == "exited" }) {
+		t.Fatalf("the node that ends = %q, want it exited", nodeState(status(t, srv, id), "ended"))
+	}
+	pause := func() error {
+		_, err := srv.Control.Pause(ctx, connect.NewRequest(&heraclesv1.PauseRequest{ScenarioId: id}))
+		return err
+	}
+	resume := func() error {
+		_, err := srv.Control.Resume(ctx, connect.NewRequest(&heraclesv1.ResumeRequest{ScenarioId: id}))
+		return err
+	}
+	check := func(what string, err error, phase heraclesv1.Phase, box string) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if s := status(t, srv, id); s.GetPhase() != phase || nodeState(s, boxNode) != box || nodeState(s, "ended") != "exited" {
+			t.Errorf("Status after %s = %+v, want %v with %s %s", what, s, phase, boxNode, box)
+		}
+	}
 
-	if _, err := srv.Control.Pause(ctx, connect.NewRequest(&heraclesv1.PauseRequest{ScenarioId: id})); err != nil {
-		t.Fatalf("Pause: %v", err)
+	requireCode(t, "Resume while running", resume(), connect.CodeFailedPrecondition)
+	check("Pause", pause(), heraclesv1.Phase_PHASE_PAUSED, "paused")
+	requireCode(t, "Pause while paused", pause(), connect.CodeFailedPrecondition)
+	check("Resume", resume(), heraclesv1.Phase_PHASE_RUNNING, "running")
+	check("second Pause", pause(), heraclesv1.Phase_PHASE_PAUSED, "paused")
+	destroy(t, srv, id)
+	if s := status(t, srv, id); s.GetPhase() != heraclesv1.Phase_PHASE_STOPPED {
+		t.Errorf("Status after stopping the paused scenario = %+v, want it stopped", s)
 	}
-	if phase := status(t, srv, id).GetPhase(); phase != heraclesv1.Phase_PHASE_PAUSED {
-		t.Errorf("phase after Pause = %v, want paused", phase)
+	if c := findBox(dockerResources(t, srv).GetContainers(), id); c != nil {
+		t.Errorf("container %s survived the stop of a paused scenario", c.GetId())
 	}
-	if _, err := srv.Control.Resume(ctx, connect.NewRequest(&heraclesv1.ResumeRequest{ScenarioId: id})); err != nil {
-		t.Fatalf("Resume: %v", err)
+
+	run := onlyRun(t, srv, id)
+	if p := run.GetPauses(); len(p) != 2 || p[0].GetEnd() == nil || !p[0].GetEnd().AsTime().After(p[0].GetStart().AsTime()) || p[1].GetEnd() != nil {
+		t.Errorf("pauses = %+v, want one ended and one the run ended in", p)
 	}
-	if phase := status(t, srv, id).GetPhase(); phase != heraclesv1.Phase_PHASE_RUNNING {
-		t.Errorf("phase after Resume = %v, want running", phase)
+	if len(run.GetNotes()) != 0 {
+		t.Errorf("notes = %q, want none", run.GetNotes())
 	}
+}
+
+// onlyRun returns the one run recorded for scenario id.
+func onlyRun(t *testing.T, srv *harness.Server, id string) *heraclesv1.ObservedRun {
+	t.Helper()
+	list, err := srv.Control.ListObservedRuns(context.Background(), connect.NewRequest(&heraclesv1.ListObservedRunsRequest{ScenarioId: id}))
+	if err != nil || len(list.Msg.GetRuns()) != 1 {
+		t.Fatalf("ListObservedRuns(%s) = %+v, %v; want one run", id, list, err)
+	}
+	return list.Msg.GetRuns()[0]
 }
 
 // TestControlRestartNode checks RestartNode leaves the node and the
@@ -171,8 +213,8 @@ func TestControlNotRunningScenarioIsNotFound(t *testing.T) {
 	ctx := context.Background()
 	const id = "e2e-never-deployed"
 	requireCode(t, "Destroy", streamErr(srv.Control.Destroy(ctx, connect.NewRequest(&heraclesv1.DestroyRequest{ScenarioId: id}))), connect.CodeNotFound)
-	_, err := srv.Control.RemoveNode(ctx, connect.NewRequest(&heraclesv1.RemoveNodeRequest{ScenarioId: id, Node: "box"}))
-	requireCode(t, "RemoveNode", err, connect.CodeNotFound)
+	_, err := srv.Control.ResetNode(ctx, connect.NewRequest(&heraclesv1.ResetNodeRequest{ScenarioId: id, Node: "box"}))
+	requireCode(t, "ResetNode", err, connect.CodeNotFound)
 	_, err = srv.Control.ListSnapshots(ctx, connect.NewRequest(&heraclesv1.ListSnapshotsRequest{ScenarioId: id, Node: "box"}))
 	requireCode(t, "ListSnapshots", err, connect.CodeNotFound)
 }

@@ -16,6 +16,7 @@ classDiagram
         +Load(ctx, n) error
         +Unload(ctx) error
         +DiscoverRadios(ctx) Radio list
+        +FindRadios(ctx, macs) Radio map
         +PlaceRadio(ctx, radio, netnsPath, iface) error
         +StartAP(ctx, node, netnsPath, iface, cfg) Stop, error
         +StartStation(ctx, node, netnsPath, iface, cfg) Stop, error
@@ -115,8 +116,8 @@ sequenceDiagram
     participant N as adapters/netlink
     W->>D: Load(n)
     D->>K: refuse if mac80211_hwsim is resident, then modprobe radios=n
-    W->>D: DiscoverRadios
-    D->>K: read /sys/class/ieee80211
+    W->>D: FindRadios(macs)
+    D->>K: read /sys/class/ieee80211, until every one is there
     W->>D: PlaceRadio(radio, /proc/pid/ns/net, iface)
     D->>K: iw phy set netns pid
     D->>K: nl80211 GET_INTERFACE dump inside the namespace, polled
@@ -125,7 +126,7 @@ sequenceDiagram
     W->>D: StartAP, StartStation, JoinMesh or SetMonitor
 ```
 
-`Load` refuses a module that is already loaded, because `modprobe` would keep the resident radio count and succeed. When `modprobe` fails, or its context ends, `Load` removes the module, whatever became of the context. `iw` addresses a namespace only by PID, so `PlaceRadio` accepts only a `/proc/<pid>/ns/net` path. When a wiphy moves, the kernel renames any of its interfaces whose name is already taken in the target namespace, so the interface is found by wiphy index, through an nl80211 dump issued from a thread inside that namespace; none found yet is retried until the wait runs out, more than one is refused.
+`Load` refuses a module that is already loaded, because `modprobe` would keep the resident radio count and succeed. When `modprobe` fails, or its context ends, `Load` removes the module, whatever became of the context. The kernel returns a radio to the host some time after the namespace it was in dies, so `FindRadios` looks again for the ones missing until the same wait as for a moved radio runs out, and then returns the others with an error naming those. `iw` addresses a namespace only by PID, so `PlaceRadio` accepts only a `/proc/<pid>/ns/net` path. When a wiphy moves, the kernel renames any of its interfaces whose name is already taken in the target namespace, so the interface is found by wiphy index, through an nl80211 dump issued from a thread inside that namespace; none found yet is retried until the wait runs out, more than one is refused.
 
 ### Monitor and mesh point modes
 

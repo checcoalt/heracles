@@ -68,6 +68,8 @@ type record struct {
 	Truncated           bool                 `json:"truncated,omitempty"`
 	Notes               []string             `json:"notes,omitempty"`
 	NodeExits           []NodeExit           `json:"node_exits,omitempty"`
+	NodeActions         []NodeAction         `json:"node_actions,omitempty"`
+	Pauses              []Pause              `json:"pauses,omitempty"`
 	ConditioningChanges []ConditioningChange `json:"conditioning_changes,omitempty"`
 	Closed              *closing             `json:"closed,omitempty"`
 }
@@ -98,6 +100,41 @@ type NodeExit struct {
 	Node     string    `json:"node"`
 	ExitCode int       `json:"exit_code"`
 	At       time.Time `json:"at"`
+}
+
+// The actions of a NodeAction.
+const (
+	// ActionStop stops the node's container.
+	ActionStop = "stop"
+	// ActionStart starts the node's container again, after a stop if it ran.
+	ActionStart = "start"
+	// ActionReset replaces the node's container with a new one, made from its image.
+	ActionReset = "reset"
+)
+
+// NodeAction is one operation the operator made on a node during the run.
+type NodeAction struct {
+	Node   string `json:"node"`
+	Action string `json:"action"`
+	// Start and End bound the operation: the node goes off the media within a stop,
+	// and is up again, a vm's guest included, at the end of a start or a reset. End is
+	// nil while the operation goes on, or when a crash cut it short.
+	Start time.Time  `json:"start"`
+	End   *time.Time `json:"end,omitempty"`
+	// Error is why the operation failed, empty when it did not. It may have stopped
+	// the node all the same.
+	Error string `json:"error,omitempty"`
+}
+
+// Pause is an interval in which the nodes were frozen, from before the first froze
+// until after the last thawed.
+type Pause struct {
+	Start time.Time `json:"start"`
+	// End is nil for a pause that goes on, or that the run ended in.
+	End *time.Time `json:"end,omitempty"`
+	// Error is why the pause failed and was undone, empty for one that did not: some of
+	// the nodes were frozen until End, never all.
+	Error string `json:"error,omitempty"`
 }
 
 // ConditioningChange is one change of a wired link's conditioning, seen from
@@ -236,7 +273,8 @@ func (r *Run) markTruncated() {
 	}
 }
 
-// Note records in run.json something the observer could not collect. ctx
+// Note records in run.json something a reader of the run must know: what the observer
+// could not collect, or a fault that took a node off a medium. ctx
 // carries the logger.
 func (r *Run) Note(ctx context.Context, msg string) error {
 	if err := r.update(func(rec *record) { rec.Notes = append(rec.Notes, msg) }); err != nil {
@@ -285,6 +323,58 @@ func (r *Run) RecordConditioning(ctx context.Context, change ConditioningChange)
 		return err
 	}
 	logging.Trace(ctx, nil, "observer conditioning recorded", "run", r.ID, "node", change.Node, "iface", change.Iface)
+	return nil
+}
+
+// StartNodeAction records in run.json that action on node begins at at. Like a pause, it
+// does not count against the run's budget: without it the rest of the run would be
+// misread. ctx carries the logger.
+func (r *Run) StartNodeAction(ctx context.Context, node, action string, at time.Time) error {
+	return r.trail(ctx, "node action started", func(rec *record) {
+		rec.NodeActions = append(rec.NodeActions, NodeAction{Node: node, Action: action, Start: at.UTC()})
+	})
+}
+
+// EndNodeAction records in run.json that the action StartNodeAction recorded last ended
+// at at, because of failure unless that is nil. ctx carries the logger.
+func (r *Run) EndNodeAction(ctx context.Context, at time.Time, failure error) error {
+	return r.trail(ctx, "node action ended", func(rec *record) {
+		last := &rec.NodeActions[len(rec.NodeActions)-1]
+		last.End, last.Error = ending(at, failure)
+	})
+}
+
+// StartPause records in run.json that the nodes are frozen from at on. ctx carries the
+// logger.
+func (r *Run) StartPause(ctx context.Context, at time.Time) error {
+	return r.trail(ctx, "pause started", func(rec *record) { rec.Pauses = append(rec.Pauses, Pause{Start: at.UTC()}) })
+}
+
+// EndPause records in run.json that the nodes of the pause StartPause recorded last run
+// again since at, because it failed with failure unless that is nil. ctx carries the
+// logger.
+func (r *Run) EndPause(ctx context.Context, at time.Time, failure error) error {
+	return r.trail(ctx, "pause ended", func(rec *record) {
+		last := &rec.Pauses[len(rec.Pauses)-1]
+		last.End, last.Error = ending(at, failure)
+	})
+}
+
+// ending is the end at at, and the error, of an entry that failure ended.
+func ending(at time.Time, failure error) (*time.Time, string) {
+	end := at.UTC()
+	if failure == nil {
+		return &end, ""
+	}
+	return &end, failure.Error()
+}
+
+// trail applies change to the record and traces what it says.
+func (r *Run) trail(ctx context.Context, what string, change func(*record)) error {
+	if err := r.update(change); err != nil {
+		return err
+	}
+	logging.Trace(ctx, nil, "observer "+what, "run", r.ID) //nolint:sloglint // one of four fixed messages
 	return nil
 }
 

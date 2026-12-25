@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LINKS, NEAR_BUSES, NEAR_NODES } from '../topology/sampleTopology';
+import type { TopologyCanvasProps } from './canvasProps';
 import { TopologyCanvas } from './TopologyCanvas';
 import { useViewport } from './viewportStore';
 import { clearClipboard, useCanvas, type CanvasModel } from './useCanvas';
@@ -14,11 +15,14 @@ const MODEL: CanvasModel = {
 };
 
 /** The canvas with its state printed, so tests read positions, selection and history. */
-function Harness({ locked, onNotice }: { locked?: string; onNotice?: (t: string) => void }) {
+function Harness({
+  locked,
+  ...rest
+}: Partial<Pick<TopologyCanvasProps, 'locked' | 'onNotice' | 'nodeStates' | 'onResetNode'>>) {
   const canvas = useCanvas(MODEL, 'swat-s1');
   return (
     <>
-      <TopologyCanvas canvas={canvas} label="Topology" locked={locked} {...(onNotice ? { onNotice } : {})} />
+      <TopologyCanvas canvas={canvas} label="Topology" locked={locked} {...rest} />
       <output data-testid="state">
         {JSON.stringify({
           sel: canvas.selection.nodes,
@@ -249,6 +253,16 @@ describe('TopologyCanvas', () => {
     const del = within(menu).getByRole('menuitem', { name: /Delete/, hidden: true });
     expect(del.getAttribute('aria-disabled')).toBe('true');
     expect(del.textContent).toContain('Stop the scenario to change the topology.');
+  });
+
+  it('offers Reset node in the menu of a deployed node', async () => {
+    const user = userEvent.setup();
+    const onResetNode = vi.fn();
+    render(<Harness nodeStates={{ 'ecu-1': 'stopped' }} onResetNode={onResetNode} />);
+    fireEvent.contextMenu(body('ecu-1'), { clientX: 320, clientY: 500 });
+    const menu = menuNamed('Actions for ecu-1');
+    await user.click(within(menu).getByRole('menuitem', { name: /Reset node/, hidden: true }));
+    expect(onResetNode).toHaveBeenCalledWith('ecu-1');
   });
 
   it('selects a link by its line, deletes it with Delete, and offers it in a right-click menu', async () => {

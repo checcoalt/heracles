@@ -201,7 +201,7 @@ func TestManagerAssociationIntegration(t *testing.T) {
 				"ap-1":  ns.apNetnsPath(),
 				"sta-1": ns.staNetnsPath(),
 			}
-			if err := mgr.Attach(t.Context(), netnsByNode, discard); err != nil {
+			if err := faultErr(mgr.Attach(t.Context(), netnsByNode, discard)); err != nil {
 				t.Fatalf("Attach() = %v", err)
 			}
 

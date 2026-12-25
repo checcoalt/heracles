@@ -72,7 +72,7 @@ func waitFollowerDone(t *testing.T, l *LogFollowers, node string) {
 
 // TestLogFollowersRestartSkipsWrittenLines checks re-following the same
 // container (a restart keeps its log) writes only what is new, while a new
-// container (a rebuilt node) is written from its start.
+// container (a reset node) is written from its start.
 func TestLogFollowersRestartSkipsWrittenLines(t *testing.T) {
 	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
 	logs := &fakeLogs{content: map[string]string{"c1": "boot\nready\n"}}
@@ -92,6 +92,32 @@ func TestLogFollowersRestartSkipsWrittenLines(t *testing.T) {
 
 	if got := readPLCLog(t, r); got != "boot\nready\nboot\nready\nfresh\n" {
 		t.Fatalf("log = %q", got)
+	}
+}
+
+// TestDrainWaitsForTheWholeLog checks Drain returns once the log of a container that
+// stopped is written, gives up on one that goes on when its context ends, and has
+// nothing to wait for on a node nobody follows.
+func TestDrainWaitsForTheWholeLog(t *testing.T) {
+	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	logs := &fakeLogs{content: map[string]string{"c1": "last words\n", "c2": ""}, live: map[string]bool{"c2": true}}
+	l := NewLogFollowers(t.Context(), r, logs.open, func(m string) { t.Errorf("warning: %s", m) })
+	defer l.Stop()
+	if !l.Drain(t.Context(), "plc") {
+		t.Fatal("Drain waits for a node nobody follows")
+	}
+	l.Follow("plc", "c1")
+	if !l.Drain(t.Context(), "plc") {
+		t.Fatal("Drain gave up on a log that ended")
+	}
+	if got := readPLCLog(t, r); got != "last words\n" {
+		t.Fatalf("log after Drain = %q", got)
+	}
+	l.Follow("plc", "c2")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	if l.Drain(ctx, "plc") {
+		t.Fatal("Drain says a live log is whole")
 	}
 }
 

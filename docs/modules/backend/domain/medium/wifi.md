@@ -39,14 +39,14 @@ classDiagram
     class Manager {
         +Active() bool
         +Prepare(ctx) error
-        +Attach(ctx, netnsByNode, report) error
-        +Reapply(ctx, node, netnsPath) error
+        +Attach(ctx, netnsByNode, report) Fault[]
+        +DetachNode(ctx, node, netnsByNode) Fault[]
         +Teardown(ctx) error
     }
     class Driver {
         <<interface>>
         +Load(ctx, n) error
-        +DiscoverRadios(ctx) List~Radio~
+        +FindRadios(ctx, macs) map
         +PlaceRadio(ctx, radio, netnsPath, iface) error
         +StartAP(ctx, node, netnsPath, iface, cfg) Stop, error
         +Unload(ctx) error
@@ -67,7 +67,7 @@ classDiagram
 | :--- | :--- |
 | `Plan` | A scenario's simulated radios, in hwsim load order. |
 | `RadioSpec` | One simulated wireless interface: its node, its hwsim MAC (`02:00:00:00:<index>:00`, the identity that finds it on the host), the interface name and effective MAC, the authored `schema.Radio`, and its address, gateway and routes. |
-| `Manager` | Applies a `Plan` to the host and records how to stop every daemon on a `medium.Ledger`, tagged with its node. |
+| `Manager` | Applies a `Plan` to the host and records on a `medium.Ledger` the radios it placed and how to stop every daemon, tagged with the node and the interface. |
 | `Driver`, `Links` | The ports to the 802.11 adapter (module, radios, daemons) and to the netlink adapter (address). |
 
 ## Data flows
@@ -101,16 +101,16 @@ sequenceDiagram
     M->>D: Load(n radios)
     Note over S: nodes are deployed
     S->>M: Attach(ctx, netnsByNode, report)
-    M->>D: DiscoverRadios
-    loop each RadioSpec
-        M->>M: skip a node that does not run, find the host radio
+    M->>M: the radios of nodes that run, not placed yet
+    M->>D: FindRadios, by MAC
+    loop each of them
         M->>D: PlaceRadio, under the authored name
         opt mesh radio
             M->>D: SetMeshPoint
         end
         M->>L: AssignAddress
         M->>D: StartAP, StartStation, SetMonitor or JoinMesh
-        M->>M: ledger records the daemon's Stop
+        M->>M: ledger records the radio and the daemon's Stop
     end
 ```
 
@@ -119,15 +119,18 @@ host radio by its hwsim MAC, places it in its node's namespace under the authore
 it, and starts the daemon of its
 role; it then reports the radio to the caller's `report` (`radio <node>:<iface> started as <role>`). A node that is not in `netnsByNode` does not run: its radios
 stay on the host, and a station whose access point is one of them keeps looking for it. A mesh radio becomes a mesh point while still down, so `wpa_supplicant` never cycles the link
-and drops its routes. If a radio fails, the daemons already started are
-`Teardown`'s to stop, newest first.
+and drops its routes. A radio that
+fails is the fault of its node, and the others are placed all the same.
 
-### Rebuilding one node
+### A node that ends and comes back
 
-`Reapply(ctx, node, netnsPath)` serves a node whose container was rebuilt: it stops the node's
-daemons, places the node's radios again in the new namespace and restarts them. On failure it
-stops every daemon of the node again, so none of its radios is left half running. A node without
-radios is a no-op. A daemon that would not stop stays on the ledger for `Teardown` to try again.
+`DetachNode(ctx, node, ...)` serves a node that was stopped or has exited: it stops the node's daemons. They are
+host processes in the node's namespace, which would otherwise keep the access point on the air and the
+namespace alive; once they are gone the kernel destroys the namespace and returns its radios to the host. The
+next `Attach` places the node's radios in its new namespace, as at the deploy, and leaves alone the radios
+already placed. The kernel returns a radio some time after the namespace dies, so `FindRadios` waits for it.
+A daemon that would not stop stays on the ledger, for the next `DetachNode` or `Teardown`
+to try again.
 
 ### Teardown
 
@@ -150,10 +153,9 @@ the first error is returned.
 - The radios of a `Plan` are in hwsim load order, and `RadioSpec.MAC` is the MAC hwsim gives the
   radio at that index.
 - With an empty plan, `Active` is false and every `Manager` method is a no-op.
-- `Attach` finds a radio's host radio before moving it; a failure is an `attach wifi:` error naming the
-  node and radio, and `Teardown` stops the daemons already started.
-- `Reapply` leaves the node with all its radios running or none; its errors start with
-  `reapply wifi:`. The error of a daemon it could not stop is joined to the returned one.
+- `Attach` finds the host radios before moving any; each failure is a `medium.Fault` of the radio's node,
+  whose error names the node and the radio.
+- A radio is tried once until its node is detached, also when it was not found or a step of its `Attach` failed.
 - `Teardown` is best-effort and not cancelled by its context.
 - A `Manager` is driven by one goroutine at a time.
 

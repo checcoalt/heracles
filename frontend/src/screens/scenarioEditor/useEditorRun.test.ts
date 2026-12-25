@@ -347,7 +347,7 @@ describe('useEditorRun', () => {
     act(() => {
       result.current.actions.onPause();
     });
-    expect(result.current.run.phase).toBe('pausing');
+    expect(result.current.run.phase).toBe('running');
     await waitFor(() => {
       expect(result.current.run.phase).toBe('paused');
     });
@@ -363,6 +363,27 @@ describe('useEditorRun', () => {
       });
     });
     expect(result.current.run.phase).toBe('paused');
+  });
+
+  it('says nothing of a pause or a resume that a stop cut short', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    calls.held.phase = 'running';
+    let cut: (e: Error) => void = () => undefined;
+    calls.pause = () => new Promise((_, reject) => (cut = reject));
+    const { result, notify } = setup({ initial: { phase: 'running' } }, calls);
+    act(() => {
+      result.current.actions.onPause();
+    });
+    act(() => {
+      result.current.actions.onStop();
+    });
+    act(() => {
+      cut(new ApiError('context canceled', 'failed'));
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('stopped');
+    });
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it('checks the problems when the sources are saved, and keeps the last ones while checking', async () => {

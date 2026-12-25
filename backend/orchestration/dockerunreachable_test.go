@@ -88,7 +88,7 @@ func runningOperations() []runningOperation {
 		},
 		{name: "RestartNode", call: func(ctx context.Context, o *Orchestrator) error { return o.RestartNode(ctx, "demo", "rtu") }},
 		{name: "StopNode", call: func(ctx context.Context, o *Orchestrator) error { return o.StopNode(ctx, "demo", "rtu") }},
-		{name: "RemoveNode", call: func(ctx context.Context, o *Orchestrator) error { return o.RemoveNode(ctx, "demo", "rtu") }},
+		{name: "ResetNode", call: func(ctx context.Context, o *Orchestrator) error { return o.ResetNode(ctx, "demo", "rtu") }},
 		{name: "ConditionLink", call: func(ctx context.Context, o *Orchestrator) error {
 			return o.ConditionLink(ctx, "demo", "rtu", "eth1", schema.Conditioning{}, schema.Conditioning{})
 		}},

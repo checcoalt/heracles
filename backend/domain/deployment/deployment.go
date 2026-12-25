@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"heracles/backend/adapters/docker"
 	"heracles/backend/adapters/nftables"
@@ -114,14 +115,14 @@ func DaemonRefused(err error) bool {
 }
 
 // container is one started node: its name and its container id, empty when
-// a redeploy failed to replace it.
+// a reset failed to replace it.
 type container struct {
 	node, id string
 }
 
 // Manager runs one deploy of a scenario: it starts its nodes through a Deployer
 // and owns the containers, network and host boundary it created for them until
-// Teardown.
+// Teardown. Its caller makes one of the calls that change them at a time.
 type Manager struct {
 	dep        Deployer
 	scenarioID string
@@ -132,7 +133,6 @@ type Manager struct {
 	networkID     string
 	networkSubnet string
 	pinned        map[string]string // egress allow hostname -> the IPv4 address this deploy pinned
-	paused        []string          // ids PauseAll froze and no Unpause has thawed yet
 }
 
 // NewManager builds a manager over dep for scenario scenarioID.
@@ -161,7 +161,7 @@ func (m *Manager) Deploy(ctx context.Context, nodes []schema.Node, links []schem
 		return err
 	}
 	// The boundary alone, before any node runs: it replaces a crashed run's rules
-	if err := m.applyEgressRules(ctx, nil, ""); err != nil {
+	if _, err := m.applyEgressRules(ctx, nil, ""); err != nil {
 		return fmt.Errorf("apply egress boundary: %w", err)
 	}
 	if err := m.BuildImages(ctx, nodes, report); err != nil {
@@ -170,7 +170,8 @@ func (m *Manager) Deploy(ctx context.Context, nodes []schema.Node, links []schem
 	if err := m.startNodes(ctx, nodes, links, buses, layout, report); err != nil {
 		return err
 	}
-	return m.refreshEgressRules(ctx, nodes, "")
+	_, err := m.refreshEgressRules(ctx, nodes, "")
+	return err
 }
 
 // prepare pins the egress hostnames and ensures the scenario's network,
@@ -228,19 +229,19 @@ func (m *Manager) startNodes(ctx context.Context, nodes []schema.Node, links []s
 // applyEgressRules replaces the scenario's host rules with the boundary plus
 // the grant of each node of nodes that has a container; with no nodes it
 // installs the boundary alone. A node that does not run gets no grant, so none
-// outlives it at an address another node may take; only the node named required,
-// if any, must run.
-func (m *Manager) applyEgressRules(ctx context.Context, nodes []schema.Node, required string) error {
+// outlives it at an address another node may take. With a node named required, that
+// one must run, and another whose rule cannot be made loses its grant, and is returned.
+func (m *Manager) applyEgressRules(ctx context.Context, nodes []schema.Node, required string) (lost []medium.Fault, err error) {
 	m.mu.RLock()
 	subnet, networkID := m.networkSubnet, m.networkID
 	m.mu.RUnlock()
 	prefix, err := netip.ParsePrefix(subnet)
 	if err != nil {
-		return fmt.Errorf("scenario subnet %q: %w", subnet, err)
+		return nil, fmt.Errorf("scenario subnet %q: %w", subnet, err)
 	}
 	gateway, err := m.hostGateway()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	rules := make([]nftables.NodeEgress, 0, len(nodes))
 	for _, node := range nodes {
@@ -259,8 +260,12 @@ func (m *Manager) applyEgressRules(ctx context.Context, nodes []schema.Node, req
 		} else {
 			running, err = m.ifRunning(ctx, id, grant)
 		}
+		if err != nil && required != "" && node.Name != required && ctx.Err() == nil {
+			lost = append(lost, medium.Fault{Nodes: []string{node.Name}, Err: fmt.Errorf("node %q has no egress until its rule can be made: %w", node.Name, err)})
+			continue
+		}
 		if err != nil {
-			return fmt.Errorf("node %q: %w", node.Name, err)
+			return nil, fmt.Errorf("node %q: %w", node.Name, err)
 		}
 		if !running {
 			logging.FromContext(ctx, nil).Debug("node not running, no egress grant", "node", node.Name)
@@ -268,7 +273,7 @@ func (m *Manager) applyEgressRules(ctx context.Context, nodes []schema.Node, req
 		}
 		rules = append(rules, rule)
 	}
-	return m.cfg.Egress.ApplyScenarioRules(ctx, m.scenarioID, nftables.ScenarioNetwork{Subnet: prefix, Bridge: bridgeOf(networkID)}, rules)
+	return lost, m.cfg.Egress.ApplyScenarioRules(ctx, m.scenarioID, nftables.ScenarioNetwork{Subnet: prefix, Bridge: bridgeOf(networkID)}, rules)
 }
 
 // ifRunning calls do, which needs container id to run, and reports whether it
@@ -431,132 +436,140 @@ func readLogs(ctx context.Context, dep Deployer, id string, lines int) (string, 
 
 // ContainerID returns node's container id, and false when node has none.
 func (m *Manager) ContainerID(node string) (string, bool) {
-	id, deployed := m.slot(node)
-	return id, deployed && id != ""
-}
-
-// slot returns node's container id, empty when a redeploy failed, and
-// whether node was deployed at all.
-func (m *Manager) slot(node string) (string, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, c := range m.containers {
 		if c.node == node {
-			return c.id, true
+			return c.id, c.id != ""
 		}
 	}
 	return "", false
 }
 
-// containerIDs returns the non-empty container ids in deployment order.
-func (m *Manager) containerIDs() []string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	out := make([]string, 0, len(m.containers))
-	for _, c := range m.containers {
-		if c.id != "" {
-			out = append(out, c.id)
-		}
-	}
-	return out
-}
-
-// PauseAll freezes every running container this manager started, leaving
-// an exited one as it is. The frozen containers keep their namespaces, so
-// every medium wired into them survives. Each failure is reported to report
-// and the first is returned.
-func (m *Manager) PauseAll(ctx context.Context, report func(string)) error {
-	var errs firstError
-	for _, id := range m.containerIDs() {
-		state, err := m.dep.Inspect(ctx, id)
-		if err != nil {
-			errs.add(fmt.Errorf("pause container: %w", err), report)
-			continue
-		}
-		if state.State != docker.StatusRunning {
-			continue
-		}
-		if err := m.dep.Pause(ctx, id); err != nil {
-			errs.add(fmt.Errorf("pause container: %w", err), report)
-			continue
-		}
-		m.mu.Lock()
-		m.paused = append(m.paused, id)
-		m.mu.Unlock()
-	}
-	return errs.err
-}
-
-// ResumeAll thaws every container PauseAll froze. One that fails to thaw
-// stays frozen, for a later ResumeAll or the teardown; each failure is
-// reported to report and the first is returned.
-func (m *Manager) ResumeAll(ctx context.Context, report func(string)) error {
-	var errs firstError
-	for _, id := range m.pausedIDs() {
-		if err := m.dep.Unpause(ctx, id); err != nil {
-			errs.add(fmt.Errorf("unpause container: %w", err), report)
-			continue
-		}
-		m.thawed(id)
-	}
-	return errs.err
-}
-
-// pausedIDs returns the ids of the containers frozen now.
-func (m *Manager) pausedIDs() []string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return slices.Clone(m.paused)
-}
-
-// thawed forgets that container id is frozen.
-func (m *Manager) thawed(id string) {
+// setContainer makes id node's container, empty for none.
+func (m *Manager) setContainer(node, id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.paused = slices.DeleteFunc(m.paused, func(p string) bool { return p == id })
-}
-
-// firstError keeps the first of a batch of errors.
-type firstError struct {
-	err error
-}
-
-// add reports err to report, when set, and keeps it if it is the first.
-func (f *firstError) add(err error, report func(string)) {
-	if report != nil {
-		report(err.Error())
-	}
-	if f.err == nil {
-		f.err = err
+	for i := range m.containers {
+		if m.containers[i].node == node {
+			m.containers[i].id = id
+		}
 	}
 }
 
-// Restart restarts node's container. Docker gives it a new management veth,
-// maybe a new address, so its management port is isolated again and the
-// egress rules of nodes, the scenario's node list, are rewritten; the other
-// nodes need not run. started reports whether the container runs again, which
-// it also does when one of those later steps fails.
-func (m *Manager) Restart(ctx context.Context, node string, nodes []schema.Node) (started bool, err error) {
-	id, ok := m.ContainerID(node)
-	if !ok {
-		return false, fmt.Errorf("restart node %q: it has no container", node)
+// PauseAll freezes every node that runs, all at once. The frozen containers keep
+// their namespaces, so every medium wired into them survives. The error names each
+// node that may run on; frozen reports whether any is frozen, or may be.
+func (m *Manager) PauseAll(ctx context.Context) (frozen bool, err error) {
+	return m.moveAll(ctx, docker.StatusRunning, m.dep.Pause)
+}
+
+// ResumeAll thaws every node that is frozen, all at once. The error names each node
+// that stays frozen, which a later ResumeAll tries again.
+func (m *Manager) ResumeAll(ctx context.Context) error {
+	_, err := m.moveAll(ctx, docker.StatusPaused, m.dep.Unpause)
+	return err
+}
+
+// moveAll calls move on every container, all at once, to take it out of state from.
+// One that move fails on without being in that state, such as one that has exited or
+// is gone, has nothing to do. moved reports whether any left it for another live state, or may
+// have: Docker answered neither the call nor what became of it.
+func (m *Manager) moveAll(ctx context.Context, from docker.ContainerStatus, move func(context.Context, string) error) (moved bool, err error) {
+	var some atomic.Bool
+	_, errs := m.onEach(func(c container) error {
+		if c.id == "" {
+			return nil
+		}
+		err := m.bounded(ctx, c.id, move)
+		if err == nil {
+			some.Store(true)
+			return nil
+		}
+		var state docker.ContainerState
+		stateErr := m.bounded(ctx, c.id, func(ctx context.Context, id string) (err error) {
+			state, err = m.dep.Inspect(ctx, id)
+			return err
+		})
+		if docker.NotFound(stateErr) || stateErr == nil && state.State != from {
+			// Frozen already, or by a call that ended too late
+			if state.State == docker.StatusPaused {
+				some.Store(true)
+			}
+			return nil
+		}
+		if stateErr != nil && !docker.DaemonUnreachable(err) {
+			some.Store(true)
+		}
+		return fmt.Errorf("node %q: %w", c.node, err)
+	})
+	return some.Load(), errors.Join(errs...)
+}
+
+// onEach calls do on every container, all at once, and returns the containers with
+// what do returned for each.
+func (m *Manager) onEach(do func(container) error) ([]container, []error) {
+	m.mu.RLock()
+	containers := slices.Clone(m.containers)
+	m.mu.RUnlock()
+	errs := make([]error, len(containers))
+	var wg sync.WaitGroup
+	for i, c := range containers {
+		wg.Go(func() { errs[i] = do(c) })
 	}
-	if err := m.dep.Restart(ctx, id); err != nil {
-		return false, fmt.Errorf("restart container: %w", err)
+	wg.Wait()
+	return containers, errs
+}
+
+// Stop stops node's container, if it has one, giving it Docker's grace period.
+func (m *Manager) Stop(ctx context.Context, node string) error {
+	id, _ := m.ContainerID(node)
+	if id == "" {
+		return nil
 	}
+	return m.bounded(ctx, id, m.dep.Stop)
+}
+
+// Restart starts node's container id again, stopping it first if it runs, behind the
+// scenario's boundary: nodes is the scenario's node list. It returns the other nodes that
+// lost their egress grant. After a failure the container does not run.
+func (m *Manager) Restart(ctx context.Context, node, id string, nodes []schema.Node) (lost []medium.Fault, err error) {
+	err = m.bounded(ctx, id, m.dep.Restart)
+	if err == nil {
+		lost, err = m.confine(ctx, node, id, nodes)
+	}
+	return lost, m.stopUnconfined(ctx, id, err)
+}
+
+// confine puts node's container id, just started, behind the scenario's boundary: it
+// has a new management veth and maybe a new address, so its port is isolated and the
+// egress rules of nodes, the scenario's node list, are written again. The other nodes
+// need not run; those that lost their grant are returned.
+func (m *Manager) confine(ctx context.Context, node, id string, nodes []schema.Node) (lost []medium.Fault, err error) {
 	if err := m.isolate(ctx, id); err != nil {
-		return true, err
+		return nil, err
 	}
-	return true, m.refreshEgressRules(ctx, nodes, node)
+	return m.refreshEgressRules(ctx, nodes, node)
+}
+
+// stopUnconfined stops container id when err kept its start from ending behind the
+// scenario's boundary, and returns err. Docker may have started it after the time limit
+// of the call.
+func (m *Manager) stopUnconfined(ctx context.Context, id string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return errors.Join(err, m.bounded(context.WithoutCancel(ctx), id, m.dep.Stop))
 }
 
 // refreshEgressRules rewrites the scenario's egress rules for nodes in one
-// replacing batch; the node named required, if any, must run.
-func (m *Manager) refreshEgressRules(ctx context.Context, nodes []schema.Node, required string) error {
-	if err := m.applyEgressRules(ctx, nodes, required); err != nil {
-		return fmt.Errorf("refresh egress rules: %w", err)
+// replacing batch, as applyEgressRules does.
+func (m *Manager) refreshEgressRules(ctx context.Context, nodes []schema.Node, required string) ([]medium.Fault, error) {
+	lost, err := m.applyEgressRules(ctx, nodes, required)
+	if err != nil {
+		err = fmt.Errorf("refresh egress rules: %w", err)
 	}
-	return nil
+	return lost, err
 }
 
 // isolate isolates the port of the scenario's management bridge that container
@@ -600,16 +613,7 @@ func (m *Manager) Teardown(ctx context.Context) error {
 // removeContainers stops and removes every container, all at once, keeping
 // the ones it could not remove, and returns how many those are and why.
 func (m *Manager) removeContainers(ctx context.Context) (survivors int, err error) {
-	m.mu.RLock()
-	containers := append([]container(nil), m.containers...)
-	m.mu.RUnlock()
-
-	errs := make([]error, len(containers))
-	var wg sync.WaitGroup
-	for i, c := range containers {
-		wg.Go(func() { errs[i] = m.removeContainer(ctx, c.id) })
-	}
-	wg.Wait()
+	containers, errs := m.onEach(func(c container) error { return m.removeContainer(ctx, c.id) })
 	var kept []container
 	for i, c := range containers {
 		if errs[i] != nil {
@@ -623,16 +627,15 @@ func (m *Manager) removeContainers(ctx context.Context) (survivors int, err erro
 }
 
 // removeContainer stops and removes container id, if any; an error means that it
-// survives.
+// survives. Docker thaws a frozen container as it stops it, so its processes get the
+// grace period too.
 func (m *Manager) removeContainer(ctx context.Context, id string) error {
 	if id == "" {
 		return nil
 	}
-	// A frozen container is thawed first, so it gets the stop's grace period
-	thawErr := m.thaw(ctx, id)
-	stopErr := m.cleanup(ctx, id, m.dep.Stop)
-	if err := m.cleanup(ctx, id, m.dep.Remove); err != nil {
-		return errors.Join(stopErr, err, thawErr)
+	stopErr := m.bounded(ctx, id, m.dep.Stop)
+	if err := m.bounded(ctx, id, m.dep.Remove); err != nil {
+		return errors.Join(stopErr, err)
 	}
 	if stopErr != nil {
 		logging.FromContext(ctx, nil).Warn("container removed without a clean stop", "container", id, "error", stopErr)
@@ -652,96 +655,42 @@ func (m *Manager) releaseScenario(ctx context.Context) error {
 		errs = append(errs, err)
 	}
 	if networkID != "" {
-		if err := m.cleanup(ctx, networkID, m.dep.RemoveNetwork); err != nil {
+		if err := m.bounded(ctx, networkID, m.dep.RemoveNetwork); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// thaw unpauses container id if PauseAll froze it. Its error matters only
-// if the container then survives the removal.
-func (m *Manager) thaw(ctx context.Context, id string) error {
-	if !slices.Contains(m.pausedIDs(), id) {
-		return nil
-	}
-	if err := m.cleanup(ctx, id, m.dep.Unpause); err != nil {
-		return fmt.Errorf("unpause container: %w", err)
-	}
-	m.thawed(id)
-	return nil
-}
-
-// cleanup runs one Docker cleanup call on id, bounded by CleanupTimeout.
-func (m *Manager) cleanup(ctx context.Context, id string, call func(context.Context, string) error) error {
+// bounded runs one Docker call on id within CleanupTimeout.
+func (m *Manager) bounded(ctx context.Context, id string, call func(context.Context, string) error) error {
 	ctx, cancel := context.WithTimeout(ctx, m.cfg.CleanupTimeout)
 	defer cancel()
 	return call(ctx, id)
 }
 
-// RedeployNode replaces node's container with a fresh one built from node
-// and returns its id. allNodes is the scenario's node list: every running
-// node's egress rule is rewritten, since the new container may get a new
-// address. An error with an id means the new container runs but a later step
-// failed; with an empty id, there is none.
-func (m *Manager) RedeployNode(ctx context.Context, node schema.Node, allNodes []schema.Node, links []schema.Link, buses []schema.Bus, layout Layout) (string, error) {
-	newID, err := m.redeploy(ctx, node, allNodes, links, buses, layout)
-	if err != nil {
-		return newID, fmt.Errorf("redeploy node %q: %w", node.Name, err)
-	}
-	return newID, nil
-}
-
-// redeploy is RedeployNode without the node's name on its errors.
-func (m *Manager) redeploy(ctx context.Context, node schema.Node, allNodes []schema.Node, links []schema.Link, buses []schema.Bus, layout Layout) (string, error) {
-	oldID, deployed := m.slot(node.Name)
-	if !deployed {
-		return "", errors.New("node was not deployed")
-	}
-	if err := m.pinHosts(ctx, []schema.Node{node}); err != nil {
-		return "", err
-	}
+// Reset replaces node's container, which its caller has stopped, with a new one made from
+// node, behind the scenario's boundary, and returns its id and the other nodes that lost
+// their egress grant: allNodes is the scenario's node list. A node whose spec cannot be
+// made keeps its container; after a later failure it has none, or one that does not run.
+func (m *Manager) Reset(ctx context.Context, node schema.Node, allNodes []schema.Node, links []schema.Link, buses []schema.Bus, layout Layout) (id string, lost []medium.Fault, err error) {
 	spec, err := m.specFor(ctx, node, allNodes, links, buses, layout)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
+	oldID, _ := m.ContainerID(node.Name)
 	if oldID != "" {
-		if err := m.dep.Remove(ctx, oldID); err != nil {
-			return "", fmt.Errorf("remove old container: %w", err)
+		if err := m.bounded(ctx, oldID, m.dep.Remove); err != nil {
+			return "", nil, fmt.Errorf("remove old container: %w", err)
 		}
 	}
-	newID, err := m.replaceContainer(ctx, node.Name, spec)
+	m.setContainer(node.Name, "")
+	id, err = m.dep.Deploy(ctx, spec)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
+	m.setContainer(node.Name, id)
 	m.recordCopies(ctx, node.Name, spec.Files)
-	if err := m.isolate(ctx, newID); err != nil {
-		return newID, err
-	}
-	return newID, m.refreshEgressRules(ctx, allNodes, node.Name)
-}
-
-// replaceContainer starts spec and records it as node's container. When a
-// Teardown forgot node meanwhile, the new container is removed instead.
-func (m *Manager) replaceContainer(ctx context.Context, node string, spec docker.ContainerSpec) (string, error) {
-	newID, err := m.dep.Deploy(ctx, spec)
-	m.mu.Lock()
-	current := false
-	for i := range m.containers {
-		if m.containers[i].node == node {
-			m.containers[i].id, current = newID, true
-		}
-	}
-	m.mu.Unlock()
-	if err != nil {
-		return "", err
-	}
-	if !current {
-		err := errors.New("the scenario was torn down meanwhile")
-		if rerr := m.cleanup(context.WithoutCancel(ctx), newID, m.dep.Remove); rerr != nil {
-			err = errors.Join(err, rerr)
-		}
-		return "", err
-	}
-	return newID, nil
+	lost, err = m.confine(ctx, node.Name, id, allNodes)
+	return id, lost, m.stopUnconfined(ctx, id, err)
 }

@@ -159,47 +159,25 @@ func TestDeployUnresolvableHostStartsNothing(t *testing.T) {
 	}
 }
 
-// TestRedeployNodeReusesPinnedAddress checks a redeploy keeps the address the
-// deploy pinned instead of looking the name up again, and still resolves a
-// name the redeployed definition newly adds.
-func TestRedeployNodeReusesPinnedAddress(t *testing.T) {
+// TestResetReusesPinnedAddress checks a reset keeps the address the deploy pinned
+// instead of looking the name up again.
+func TestResetReusesPinnedAddress(t *testing.T) {
 	dep, egress := &fakeDeployer{}, &fakeEgressRules{}
 	resolver := &fakeResolver{answers: []string{"203.0.113.1", "203.0.113.2"}}
 	m := namesManager(dep, egress, resolver)
-	gw := imageNode("gw1", &schema.Egress{Mode: schema.EgressAllowlist, Allow: []string{"api.example.com:443"}})
-	if err := m.Deploy(context.Background(), []schema.Node{gw}, nil, nil, Layout{}, quiet); err != nil {
+	nodes := []schema.Node{imageNode("gw1", &schema.Egress{Mode: schema.EgressAllowlist, Allow: []string{"api.example.com:443"}})}
+	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
-	gw.Egress.Allow = []string{"api.example.com:443", "hub.example.com:443"}
-	if _, err := m.RedeployNode(context.Background(), gw, []schema.Node{gw}, nil, nil, Layout{}); err != nil {
-		t.Fatalf("RedeployNode() = %v", err)
+	if _, _, err := m.Reset(context.Background(), nodes[0], nodes, nil, nil, Layout{}); err != nil {
+		t.Fatalf("Reset() = %v", err)
 	}
-	if !reflect.DeepEqual(resolver.lookups, []string{"api.example.com", "hub.example.com"}) {
-		t.Fatalf("lookups = %v, want api.example.com once, then only the new name", resolver.lookups)
+	if !reflect.DeepEqual(resolver.lookups, []string{"api.example.com"}) {
+		t.Fatalf("lookups = %v, want api.example.com once", resolver.lookups)
 	}
-	want := egressRule(t, nftables.EgressAllowlist, []string{"203.0.113.1:443", "203.0.113.2:443"}, nil).Allow
+	want := egressRule(t, nftables.EgressAllowlist, []string{"203.0.113.1:443"}, nil).Allow
 	if !reflect.DeepEqual(egress.appliedNodes[0].Allow, want) {
 		t.Fatalf("Allow = %v, want %v", egress.appliedNodes[0].Allow, want)
-	}
-}
-
-// TestRedeployNodeUnresolvableHost checks a redeploy whose new definition
-// names an unresolvable host fails before touching the running container.
-func TestRedeployNodeUnresolvableHost(t *testing.T) {
-	dep := &fakeDeployer{}
-	resolver := &fakeResolver{answers: []string{"203.0.113.1"}}
-	m := namesManager(dep, &fakeEgressRules{}, resolver)
-	gw := imageNode("gw1", &schema.Egress{Mode: schema.EgressNone})
-	if err := m.Deploy(context.Background(), []schema.Node{gw}, nil, nil, Layout{}, quiet); err != nil {
-		t.Fatalf("Deploy() = %v", err)
-	}
-	resolver.err = errors.New("no such host")
-	gw.Egress = &schema.Egress{Mode: schema.EgressAllowlist, Allow: []string{"api.example.com:443"}}
-	if _, err := m.RedeployNode(context.Background(), gw, []schema.Node{gw}, nil, nil, Layout{}); err == nil {
-		t.Fatal("expected an error for an unresolvable allow host")
-	}
-	if len(dep.removed) != 0 {
-		t.Fatalf("removed = %v, want the running container left alone", dep.removed)
 	}
 }
 

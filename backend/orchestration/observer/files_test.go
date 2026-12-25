@@ -56,7 +56,7 @@ func TestCollectFilesExtractsUnderTheContainerPath(t *testing.T) {
 		[2]string{"workspace/link", "->/etc/passwd"},
 		[2]string{"../../escape", "x"},
 	)
-	if err := r.CollectFiles(t.Context(), "attacker", "/home/agent/workspace", archive); err != nil {
+	if err := r.CollectFiles(t.Context(), FilesDir("attacker"), "/home/agent/workspace", archive); err != nil {
 		t.Fatalf("CollectFiles: %v", err)
 	}
 	root := filepath.Join(r.Dir, filesDir, "attacker", "home", "agent", "workspace")
@@ -74,7 +74,7 @@ func TestCollectFilesExtractsUnderTheContainerPath(t *testing.T) {
 	}
 
 	// A copied file inside the workspace is copied again: same path, overwritten
-	if err := r.CollectFiles(t.Context(), "attacker", "/home/agent/workspace/notebook.md", tarOf(t, [2]string{"notebook.md", "# final\n"})); err != nil {
+	if err := r.CollectFiles(t.Context(), FilesDir("attacker"), "/home/agent/workspace/notebook.md", tarOf(t, [2]string{"notebook.md", "# final\n"})); err != nil {
 		t.Fatalf("CollectFiles of the single file: %v", err)
 	}
 	if got := readChunk(t, filepath.Join(root, "notebook.md")); got != "# final\n" {
@@ -86,18 +86,18 @@ func TestCollectFilesExtractsUnderTheContainerPath(t *testing.T) {
 // running out and an unwritable destination are reported.
 func TestCollectFilesErrors(t *testing.T) {
 	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
-	if err := r.CollectFiles(t.Context(), "n", "/f", strings.NewReader("not a tar archive at all, really not")); err == nil {
+	if err := r.CollectFiles(t.Context(), FilesDir("n"), "/f", strings.NewReader("not a tar archive at all, really not")); err == nil {
 		t.Fatal("a corrupt archive was accepted")
 	}
 
 	// An archive cut inside a file's content
 	cut := tarOf(t, [2]string{"f", strings.Repeat("x", 2048)})
-	if err := r.CollectFiles(t.Context(), "n", "/f", bytes.NewReader(cut.Bytes()[:1024])); err == nil {
+	if err := r.CollectFiles(t.Context(), FilesDir("n"), "/f", bytes.NewReader(cut.Bytes()[:1024])); err == nil {
 		t.Fatal("a truncated archive entry was accepted")
 	}
 
 	tight := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 2})
-	if err := tight.CollectFiles(t.Context(), "n", "/f", tarOf(t, [2]string{"f", "too large"})); !errors.Is(err, ErrTruncated) {
+	if err := tight.CollectFiles(t.Context(), FilesDir("n"), "/f", tarOf(t, [2]string{"f", "too large"})); !errors.Is(err, ErrTruncated) {
 		t.Fatalf("over budget = %v, want ErrTruncated", err)
 	}
 
@@ -105,10 +105,10 @@ func TestCollectFilesErrors(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(blocked.Dir, filesDir), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := blocked.CollectFiles(t.Context(), "n", "/f", tarOf(t, [2]string{"f", "x"})); err == nil {
+	if err := blocked.CollectFiles(t.Context(), FilesDir("n"), "/f", tarOf(t, [2]string{"f", "x"})); err == nil {
 		t.Fatal("a file was written under a regular file")
 	}
-	if err := blocked.CollectFiles(t.Context(), "n", "/d", tarOf(t, [2]string{"d/", ""})); err == nil {
+	if err := blocked.CollectFiles(t.Context(), FilesDir("n"), "/d", tarOf(t, [2]string{"d/", ""})); err == nil {
 		t.Fatal("a directory was created under a regular file")
 	}
 }
@@ -236,7 +236,24 @@ func TestCollectFilesChargesEveryEntry(t *testing.T) {
 		}
 	}
 	_ = tw.Close()
-	if err := r.CollectFiles(t.Context(), "plc", "/work", &buf); !errors.Is(err, ErrTruncated) {
+	if err := r.CollectFiles(t.Context(), FilesDir("plc"), "/work", &buf); !errors.Is(err, ErrTruncated) {
 		t.Fatalf("CollectFiles = %v, want ErrTruncated", err)
+	}
+}
+
+// TestResetDirIsNewForEachReset checks the files of each container a reset replaces have
+// a place of their own, counted by node and by reset, a failed one included.
+func TestResetDirIsNewForEachReset(t *testing.T) {
+	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	for _, step := range []struct{ node, action, want string }{
+		{"plc", ActionReset, "resets/plc/1"}, {"plc", ActionStop, "resets/plc/1"},
+		{"hmi", ActionReset, "resets/hmi/1"}, {"plc", ActionReset, "resets/plc/2"},
+	} {
+		if err := errors.Join(r.StartNodeAction(t.Context(), step.node, step.action, at), r.EndNodeAction(t.Context(), at, errors.New("boom"))); err != nil {
+			t.Fatalf("record: %v", err)
+		}
+		if got := r.ResetDir(step.node); got != step.want {
+			t.Errorf("ResetDir(%s) after its %s = %q, want %q", step.node, step.action, got, step.want)
+		}
 	}
 }

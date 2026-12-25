@@ -68,12 +68,18 @@ service ControlService {
   // to clear. A client that leaves does not stop the teardown. NOT_FOUND for a
   // scenario that is not deployed.
   rpc Destroy(DestroyRequest) returns (stream Event);
-  // Pause stops every node's container in a running scenario without
-  // releasing its links, wireless radios, or medium; unlike Destroy it is
-  // reversible with Resume.
+  // Pause freezes every node of a running scenario, all at once and in place: its
+  // processes keep their memory and its links, radios and buses stay as they are.
+  // When a node cannot be frozen the others are thawed, the scenario runs on and the
+  // error names every node that failed; the scenario is paused only when a node stays
+  // frozen because it cannot be thawed either. A node whose container has ended is
+  // left out. In any phase but running it answers FAILED_PRECONDITION naming the
+  // phase.
   rpc Pause(PauseRequest) returns (PauseResponse);
-  // Resume restarts every node's container in a paused scenario, bringing it
-  // back to running.
+  // Resume thaws every node of a paused scenario, all at once, bringing it back to
+  // running. When a node cannot be thawed the scenario stays paused, the error names
+  // every such node, and Resume can be called again. In any phase but paused it
+  // answers FAILED_PRECONDITION naming the phase.
   rpc Resume(ResumeRequest) returns (ResumeResponse);
   // Status reports a scenario's phase and, while it is deployed, its run and its
   // nodes. NOT_FOUND for a scenario that does not exist.
@@ -86,21 +92,30 @@ service ControlService {
   // open and new lines arrive live; otherwise it ends once the existing logs are
   // sent. The client cancels the call to stop following.
   rpc Logs(LogsRequest) returns (stream LogLine);
-  // RestartNode restarts one node's container without touching the rest of the
-  // scenario.
+  // RestartNode starts one node's container again, stopping it first if it runs: the
+  // node keeps the files it wrote, except a vm, whose disk starts again from its image.
+  // It ends once the node is on its links, radios and buses again and, for a vm node,
+  // once its guest is up. A node that cannot be isolated on the management network is
+  // stopped, with the error; a fault of another node is a warning of the scenario.
+  //
+  // This, StopNode and ResetNode need the scenario to be running (FAILED_PRECONDITION
+  // naming the phase otherwise) and refuse a node that holds a port or a radio of the
+  // host (FAILED_PRECONDITION). A client that leaves does not stop them. Each is in the
+  // scenario's events and, with its times, in the observer run.
   rpc RestartNode(RestartNodeRequest) returns (RestartNodeResponse);
-  // StopNode stops one node's container without removing it (it can be
-  // restarted); the scenario keeps running.
+  // StopNode stops one node's container; the scenario keeps running. The node is off
+  // its links, radios and buses until RestartNode or ResetNode: its neighbours keep
+  // their interfaces, with no cable, and a CAN bus goes on between the others.
   rpc StopNode(StopNodeRequest) returns (StopNodeResponse);
-  // RemoveNode stops, removes, and rebuilds one node's container in place,
-  // re-wiring only the links that touch it; every other node keeps running
-  // untouched. Unlike RestartNode/StopNode it requires the scenario to be
-  // currently running. Progress and any error are also published on the
-  // scenario's own event stream, the same as Pause/Resume.
-  rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
+  // ResetNode starts one node again from its image, as the deploy did, while the others
+  // go on: the files the scenario copies into it are made again and what the node wrote
+  // is erased. A recorded run keeps the files of the container that is replaced under
+  // resets/. It ends once the node is on its media again and, for a vm node, its guest
+  // is up or, for an OpenPLC node, its program runs.
+  rpc ResetNode(ResetNodeRequest) returns (ResetNodeResponse);
   // Snapshot saves a vm node's full running guest state (RAM and device
   // state) under name, via QEMU's QMP-driven savevm -- an episode reset far
-  // cheaper than RemoveNode's full container rebuild. RestoreSnapshot later
+  // cheaper than ResetNode's new container. RestoreSnapshot later
   // brings the guest straight back to it.
   rpc Snapshot(SnapshotRequest) returns (SnapshotResponse);
   // RestoreSnapshot loads a vm node's snapshot previously written by
@@ -108,8 +123,9 @@ service ControlService {
   rpc RestoreSnapshot(RestoreSnapshotRequest) returns (RestoreSnapshotResponse);
   // ListSnapshots lists a running vm node's snapshots, newest first, as
   // QEMU reports them (query-block). The disks run on a temporary overlay,
-  // so the snapshots live only as long as the node's QEMU process: a node
-  // restart or a redeploy starts with none. Errors map as Snapshot's.
+  // so the snapshots live only as long as the node's QEMU process: a node that is
+  // started again or reset, and a redeploy, starts with none. Errors map as
+  // Snapshot's.
   rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
   // Metrics reports one node's observed resource usage (CPU, memory, network,
   // uptime). It blocks briefly while the daemon samples CPU.
@@ -329,17 +345,17 @@ message ConditionLinkRequest {
 // ConditionLinkResponse is the (empty) reply for ConditionLink.
 message ConditionLinkResponse {}
 
-// RemoveNodeRequest names the node to remove and rebuild.
-message RemoveNodeRequest {
+// ResetNodeRequest names the node to reset.
+message ResetNodeRequest {
   // scenario_id is the running scenario's identifier.
   string scenario_id = 1;
-  // node is the scenario-unique name of the node to remove and rebuild.
+  // node is the scenario-unique name of the node to reset.
   string node = 2;
 }
 
-// RemoveNodeResponse is the (empty) reply for RemoveNode; success is the
+// ResetNodeResponse is the (empty) reply for ResetNode; success is the
 // absence of an error.
-message RemoveNodeResponse {}
+message ResetNodeResponse {}
 
 // SnapshotRequest names the vm node whose running state to save, and the
 // name to save it under.
@@ -464,17 +480,17 @@ enum Phase {
   // PHASE_STARTING is a deploy under way, from its checks on.
   PHASE_STARTING = 1;
   PHASE_RUNNING = 2;
-  PHASE_PAUSING = 3;
-  PHASE_PAUSED = 4;
+  // PHASE_PAUSED is a scenario whose nodes are frozen.
+  PHASE_PAUSED = 3;
   // PHASE_STOPPING is a teardown under way, that of a failed or stopped startup
   // included.
-  PHASE_STOPPING = 5;
+  PHASE_STOPPING = 4;
   // PHASE_STOPPED is a scenario that is not deployed.
-  PHASE_STOPPED = 6;
+  PHASE_STOPPED = 5;
   // PHASE_FAILED is a scenario whose last run failed: its deploy did, it broke while
   // it ran, or its teardown left something on the host. It is kept on disk, so it
   // survives a backend restart, until the next deploy.
-  PHASE_FAILED = 7;
+  PHASE_FAILED = 6;
 }
 
 // Summary is a light listing entry for one scenario: enough to show it in a menu
@@ -797,7 +813,8 @@ message ObservedRun {
   bool in_progress = 7;
   // truncated marks a run that hit the observer's per-run byte budget.
   bool truncated = 8;
-  // notes are what the observer could not collect, one line each.
+  // notes are what the observer could not collect, and the faults that took a node off
+  // a medium or its egress, one line each.
   repeated string notes = 9;
   // size_bytes is the total size of the run's files.
   int64 size_bytes = 10;
@@ -806,8 +823,8 @@ message ObservedRun {
   // a version it does not know.
   uint32 format_version = 11;
   // node_exits are the nodes whose container stopped on its own during the
-  // run -- not through a stop, restart, redeploy, pause or teardown -- in
-  // the order they stopped.
+  // run, not through an operation of node_actions or the teardown, in the order
+  // they stopped.
   repeated NodeExit node_exits = 12;
   // conditioning_changes are the changes made to links' conditioning while
   // the scenario ran, in the order they were made.
@@ -818,6 +835,12 @@ message ObservedRun {
   // start is the instant every plant, controller and openplc node took its
   // first step at; unset for a run that ended before the scenario was ready.
   ObservedStart start = 15;
+  // node_actions are the operations made on single nodes while the scenario ran, in
+  // the order they were made.
+  repeated NodeAction node_actions = 16;
+  // pauses are the intervals in which the nodes were frozen, in order. What was
+  // recorded in them is not the behavior of a running scenario.
+  repeated PauseInterval pauses = 17;
 }
 
 // ObservedStart is a scenario's start instant: the simulated nodes take
@@ -865,6 +888,32 @@ message NodeExit {
   // exit_code is the container process's exit status.
   int32 exit_code = 2;
   google.protobuf.Timestamp at = 3;
+}
+
+// NodeAction is one operation made on a node during a run.
+message NodeAction {
+  string node = 1;
+  // action is "stop", "start" (RestartNode) or "reset".
+  string action = 2;
+  // start and end bound the operation: the node leaves its media within a stop, and
+  // is up again at the end of a start or a reset. end is unset while it goes on, or
+  // when a crash of the backend cut it short.
+  google.protobuf.Timestamp start = 3;
+  google.protobuf.Timestamp end = 4;
+  // error is why the operation failed, empty when it did not; it may have stopped the
+  // node all the same.
+  string error = 5;
+}
+
+// PauseInterval is a time in which the nodes of a run were frozen, from before the
+// first froze until after the last thawed.
+message PauseInterval {
+  google.protobuf.Timestamp start = 1;
+  // end is unset for a pause that goes on, or that the run ended in.
+  google.protobuf.Timestamp end = 2;
+  // error is why the pause failed and was undone, empty for one that did not: some of
+  // the nodes were frozen until end, never all.
+  string error = 3;
 }
 
 // ListObservedFilesRequest names the run whose files to list.

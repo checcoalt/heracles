@@ -23,6 +23,35 @@
       "at": "2026-10-07T12:00:02Z"
     }
   ],
+  "node_actions": [
+    {
+      "node": "attacker",
+      "action": "reset",
+      "start": "2026-10-07T12:00:01.2Z",
+      "end": "2026-10-07T12:00:01.5Z"
+    },
+    {
+      "node": "rtu",
+      "action": "stop",
+      "start": "2026-10-07T12:00:01.6Z",
+      "end": "2026-10-07T12:00:01.7Z",
+      "error": "stop container: timeout"
+    }
+  ],
+  "pauses": [
+    {
+      "start": "2026-10-07T12:00:01.75Z",
+      "end": "2026-10-07T12:00:01.8Z"
+    },
+    {
+      "start": "2026-10-07T12:00:01.9Z",
+      "end": "2026-10-07T12:00:01.95Z",
+      "error": "node \"rtu\": freezer busy"
+    },
+    {
+      "start": "2026-10-07T12:00:02.5Z"
+    }
+  ],
   "conditioning_changes": [
     {
       "node": "rtu",

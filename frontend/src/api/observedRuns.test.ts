@@ -21,6 +21,26 @@ describe('runFromWire', () => {
         sizeBytes: 2048n,
         formatVersion: 2,
         nodeExits: [{ node: 'plc-1', exitCode: 137, at: at('2026-12-15T10:40:00Z') }],
+        nodeActions: [
+          {
+            node: 'plc-1',
+            action: 'stop',
+            start: at('2026-12-15T10:20:00Z'),
+            end: at('2026-12-15T10:20:05Z'),
+          },
+          {
+            node: 'plc-1',
+            action: 'reset',
+            start: at('2026-12-15T10:21:00Z'),
+            end: at('2026-12-15T10:21:09Z'),
+            error: 'no space left',
+          },
+          { node: 'plc-1', action: 'start', start: at('2026-12-15T10:22:00Z') },
+        ],
+        pauses: [
+          { start: at('2026-12-15T10:35:00Z'), end: at('2026-12-15T10:36:00Z'), error: 'freezer busy' },
+          { start: at('2026-12-15T10:55:00Z') },
+        ],
         conditioningChanges: [
           {
             node: 'sw-1',
@@ -49,6 +69,26 @@ describe('runFromWire', () => {
       actors: [],
     });
     expect(run.nodeExits).toEqual([{ node: 'plc-1', exitCode: 137, at: '2026-12-15T10:40:00.000Z' }]);
+    expect(run.nodeActions).toEqual([
+      {
+        node: 'plc-1',
+        action: 'stop',
+        start: '2026-12-15T10:20:00.000Z',
+        end: '2026-12-15T10:20:05.000Z',
+      },
+      {
+        node: 'plc-1',
+        action: 'reset',
+        start: '2026-12-15T10:21:00.000Z',
+        end: '2026-12-15T10:21:09.000Z',
+        error: 'no space left',
+      },
+      { node: 'plc-1', action: 'start', start: '2026-12-15T10:22:00.000Z' },
+    ]);
+    expect(run.pauses).toEqual([
+      { start: '2026-12-15T10:35:00.000Z', end: '2026-12-15T10:36:00.000Z', error: 'freezer busy' },
+      { start: '2026-12-15T10:55:00.000Z' },
+    ]);
     expect(run.conditioningChanges[0]?.outbound).toEqual({ delayMs: 20, lossPercent: 1.5, rateKbit: 1000 });
     expect(run.conditioningChanges[0]).not.toHaveProperty('inbound');
   });

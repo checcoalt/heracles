@@ -10,22 +10,16 @@ import (
 	"heracles/backend/domain/deployment"
 )
 
-// containersStarted hands every container mgr runs to containerStarted, once
-// the scenario's containers have all started.
+// containersStarted begins following every container mgr runs, once the scenario's
+// containers have all started: its log goes into the run and its exit is watched. A
+// pause freezes a container without ending either.
 func (s *Session) containersStarted(mgr *deployment.Manager) {
 	for _, n := range s.cfg.Scenario.Nodes {
 		if id, ok := mgr.ContainerID(n.Name); ok {
-			s.containerStarted(n.Name, id)
+			s.followLog(n.Name, id)
+			s.watchExit(n.Name, id)
 		}
 	}
-}
-
-// containerStarted begins following node's container, at deploy and again
-// after a restart or redeploy: its log goes into the run and its exit is
-// watched. A pause freezes the container without ending either.
-func (s *Session) containerStarted(node, containerID string) {
-	s.followLog(node, containerID)
-	s.watchExit(node, containerID)
 }
 
 // watchExit waits, in the background, for node's container to stop and
@@ -45,8 +39,8 @@ func (s *Session) watchExit(node, containerID string) {
 	}()
 }
 
-// quietExit marks node's coming stop as the session's own doing -- a stop,
-// restart or redeploy -- so the watcher it wakes stays silent.
+// quietExit marks node's stop as the session's own doing -- an operation on the node
+// or the teardown -- so the watcher it wakes stays silent.
 func (s *Session) quietExit(node string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -72,9 +66,9 @@ func (s *Session) exitIsCurrent(ctx context.Context, node string, gen uint64) bo
 	return s.exitGen[node] == gen && ctx.Err() == nil
 }
 
-// containerStopped reports node's container stopping, seen by a watcher
-// armed at generation gen: it disconnects the node's links, records the exit
-// in the run, then announces it. A stale watcher reports nothing.
+// containerStopped reports node's container stopping, seen by a watcher armed at
+// generation gen: it records the exit in the run and announces it, then takes the node
+// off its media. A stale watcher reports nothing.
 func (s *Session) containerStopped(ctx context.Context, node string, gen uint64, code int, err error) {
 	if !s.exitIsCurrent(ctx, node, gen) {
 		return
@@ -85,24 +79,24 @@ func (s *Session) containerStopped(ctx context.Context, node string, gen uint64,
 		}
 		return
 	}
-	// Recheck under the operation lock: a delayed watcher must not disconnect a replacement
-	s.ops.Lock()
-	defer s.ops.Unlock()
-	if !s.exitIsCurrent(ctx, node, gen) {
-		return
-	}
-	if err := s.disconnectWired(ctx, node, s.ethernetMgr.NodeLinks(node)); err != nil {
-		s.Emit(slog.LevelWarn, fmt.Sprintf("node %q: disconnect after exit: %v", node, err))
-	}
-	// Recorded before it is announced, so a reader woken by the event finds it in the run
+	// Before the lock, which an operation may hold until the scenario stops; recorded
+	// before it is announced, so a reader woken by the event finds it in the run
 	if s.run != nil {
-		if err := s.run.RecordNodeExit(ctx, node, code, time.Now()); err != nil {
-			s.observerWarning(err.Error())
-		}
+		s.warnObserver(s.run.RecordNodeExit(ctx, node, code, time.Now()))
 	}
 	level := slog.LevelWarn
 	if code == 0 {
 		level = slog.LevelInfo
 	}
 	s.Emit(level, fmt.Sprintf("node %q exited with code %d (scenario continues)", node, code))
+
+	// A replacement, started while this waited for the lock, stays wired
+	s.ops.Lock()
+	defer s.ops.Unlock()
+	if !s.exitIsCurrent(ctx, node, gen) {
+		return
+	}
+	if err := s.detachNode(ctx, s.deployed(), node); err != nil {
+		s.warnInRun(ctx, fmt.Sprintf("node %q: detach after exit: %v", node, err))
+	}
 }

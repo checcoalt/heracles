@@ -33,7 +33,6 @@
 }
 
 .hs-status--starting,
-.hs-status--pausing,
 .hs-status--stopping {
   background: var(--bg-raised);
   color: var(--text-primary);

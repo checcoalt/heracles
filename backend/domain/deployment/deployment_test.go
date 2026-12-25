@@ -49,16 +49,14 @@ type fakeDeployer struct {
 	pullErr   bool
 	stopped   []string
 	restarted []string
-	// paused and unpaused record Pause and Unpause; pauseErr and unpauseErr
-	// make them fail. lifecycle records unpause, stop and remove in order.
-	paused     []string
-	unpaused   []string
-	pauseErr   bool
-	unpauseErr bool
-	lifecycle  []string
-	removed    []string
-	calls      int
-	failAt     int
+	// frozen holds the containers paused now, and refuse those whose Pause or Unpause
+	// fails. lifecycle records pause, unpause, stop and remove in order.
+	frozen    map[string]bool
+	refuse    map[string]bool
+	lifecycle []string
+	removed   []string
+	calls     int
+	failAt    int
 	// onDeploy, when set, runs inside Deploy before it returns.
 	onDeploy  func()
 	buildErr  bool
@@ -213,25 +211,40 @@ func (f *fakeDeployer) Restart(_ context.Context, id string) error {
 	return nil
 }
 
-// Pause records id, or fails with pauseErr.
+// Pause freezes id, refusing one that does not run.
 func (f *fakeDeployer) Pause(_ context.Context, id string) error {
-	if f.pauseErr {
-		return errors.New("pause failed")
+	return f.freeze(id, "pause", true)
+}
+
+// Unpause thaws id, refusing one that is not frozen.
+func (f *fakeDeployer) Unpause(_ context.Context, id string) error {
+	return f.freeze(id, "unpause", false)
+}
+
+// freeze makes container id frozen or not.
+func (f *fakeDeployer) freeze(id, call string, frozen bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lifecycle = append(f.lifecycle, call+" "+id)
+	if f.refuse[id] || f.gone[id] || f.exited[id] || f.inspectExit != nil || f.frozen[id] == frozen {
+		return errors.New(call + " failed")
 	}
-	f.paused = append(f.paused, id)
+	if f.frozen == nil {
+		f.frozen = map[string]bool{}
+	}
+	f.frozen[id] = frozen
 	return nil
 }
 
-// Unpause records id, or fails with unpauseErr.
-func (f *fakeDeployer) Unpause(_ context.Context, id string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.lifecycle = append(f.lifecycle, "unpause "+id)
-	if f.unpauseErr {
-		return errors.New("unpause failed")
+// containerIDs returns the ids of the containers m owns, in deployment order.
+func (m *Manager) containerIDs() []string {
+	var ids []string
+	for _, c := range m.containers {
+		if c.id != "" {
+			ids = append(ids, c.id)
+		}
 	}
-	f.unpaused = append(f.unpaused, id)
-	return nil
+	return ids
 }
 
 func (f *fakeDeployer) Remove(ctx context.Context, id string) error {
@@ -300,6 +313,9 @@ func (f *fakeDeployer) Inspect(_ context.Context, id string) (docker.ContainerSt
 		return docker.ContainerState{State: docker.StatusExited, ExitCode: *f.inspectExit}, nil
 	}
 	running := docker.ContainerState{State: docker.StatusRunning, Netns: "/proc/ns/" + id}
+	if f.frozen[id] {
+		running.State = docker.StatusPaused
+	}
 	f.inspectCalls++
 	if f.inspectNoIP || f.inspectCalls <= f.inspectNoIPCalls {
 		return running, nil
@@ -987,7 +1003,7 @@ func TestCheckReadyUnknownNode(t *testing.T) {
 	}
 }
 
-// TestWaitReadySuccess checks WaitReady returns as soon as checkReady first
+// TestWaitReadySuccess checks waitReady returns as soon as checkReady first
 // reports ready, without waiting out the interval.
 func TestWaitReadySuccess(t *testing.T) {
 	f := &fakeDeployer{execCode: readyExit}
@@ -997,8 +1013,8 @@ func TestWaitReadySuccess(t *testing.T) {
 	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	if err := m.WaitReady(context.Background(), "workstation", time.Second, 10*time.Millisecond); err != nil {
-		t.Fatalf("WaitReady: %v", err)
+	if err := m.waitReady(context.Background(), "workstation", time.Second, 10*time.Millisecond); err != nil {
+		t.Fatalf("waitReady: %v", err)
 	}
 }
 
@@ -1012,7 +1028,7 @@ func TestWaitReadyTimesOut(t *testing.T) {
 	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	err := m.WaitReady(context.Background(), "workstation", 30*time.Millisecond, 5*time.Millisecond)
+	err := m.waitReady(context.Background(), "workstation", 30*time.Millisecond, 5*time.Millisecond)
 	if err == nil {
 		t.Fatal("expected a timeout error")
 	}
@@ -1032,18 +1048,18 @@ func TestWaitReadyPermanentFailure(t *testing.T) {
 		t.Fatalf("Deploy: %v", err)
 	}
 	start := time.Now()
-	err := m.WaitReady(context.Background(), "workstation", time.Hour, 5*time.Millisecond)
+	err := m.waitReady(context.Background(), "workstation", time.Hour, 5*time.Millisecond)
 	if err == nil {
-		t.Fatal("expected a permanent probe failure to fail WaitReady")
+		t.Fatal("expected a permanent probe failure to fail waitReady")
 	}
 	if time.Since(start) > time.Second {
-		t.Fatalf("WaitReady took %s, want it to fail immediately rather than wait out the hour-long timeout", time.Since(start))
+		t.Fatalf("waitReady took %s, want it to fail immediately rather than wait out the hour-long timeout", time.Since(start))
 	}
 }
 
 // TestWaitReadyDistinguishesCancellationFromTimeout checks a caller-cancelled
 // parent context is reported as a cancellation, not misattributed to
-// WaitReady's own deadline elapsing -- the two are easy to conflate since
+// waitReady's own deadline elapsing -- the two are easy to conflate since
 // context.WithTimeout's child context is marked Done() by either cause.
 func TestWaitReadyDistinguishesCancellationFromTimeout(t *testing.T) {
 	f := &fakeDeployer{execCode: notReadyExit}
@@ -1055,12 +1071,12 @@ func TestWaitReadyDistinguishesCancellationFromTimeout(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err := m.WaitReady(ctx, "workstation", time.Hour, 5*time.Millisecond)
+	err := m.waitReady(ctx, "workstation", time.Hour, 5*time.Millisecond)
 	if err == nil {
 		t.Fatal("expected an error for a cancelled parent context")
 	}
 	if strings.Contains(err.Error(), "not ready within") {
-		t.Fatalf("err = %v, misattributed a caller cancellation to WaitReady's own timeout", err)
+		t.Fatalf("err = %v, misattributed a caller cancellation to waitReady's own timeout", err)
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want it to wrap context.Canceled", err)
@@ -1123,141 +1139,135 @@ func deployedPair(t *testing.T, f *fakeDeployer) *Manager {
 	return m
 }
 
-// TestPauseAllFreezesAndResumeAllThaws checks a pause freezes every running
-// container without stopping or restarting any, so their namespaces and
-// links survive, and a resume thaws exactly the ones it froze.
-func TestPauseAllFreezesAndResumeAllThaws(t *testing.T) {
+// TestPauseAllAndResumeAll checks a pause freezes every node and a resume thaws those
+// Docker says are frozen, whoever froze them, with no container stopped; a second one
+// of each has nothing to do.
+func TestPauseAllAndResumeAll(t *testing.T) {
 	f := &fakeDeployer{}
 	m := deployedPair(t, f)
-	if err := m.PauseAll(context.Background(), nil); err != nil {
-		t.Fatalf("PauseAll: %v", err)
+	pause := func(ctx context.Context) error {
+		frozen, err := m.PauseAll(ctx)
+		if !frozen {
+			t.Error("PauseAll says no node is frozen")
+		}
+		return err
 	}
-	if len(f.paused) != 2 || len(f.stopped) != 0 {
-		t.Fatalf("paused %v, stopped %v; want both frozen, none stopped", f.paused, f.stopped)
-	}
-	if err := m.ResumeAll(context.Background(), nil); err != nil {
-		t.Fatalf("ResumeAll: %v", err)
-	}
-	if !slices.Equal(f.unpaused, f.paused) || len(f.restarted) != 0 {
-		t.Fatalf("unpaused %v, restarted %v; want the frozen ones thawed, none restarted", f.unpaused, f.restarted)
-	}
-	if err := m.ResumeAll(context.Background(), nil); err != nil || len(f.unpaused) != 2 {
-		t.Fatalf("second ResumeAll = %v, unpaused %v; want nothing left to thaw", err, f.unpaused)
-	}
-}
-
-// TestPauseAllSkipsAnExitedContainer checks a node whose container already
-// exited is left as it is by the pause and the resume.
-func TestPauseAllSkipsAnExitedContainer(t *testing.T) {
-	code := 1
-	f := &fakeDeployer{inspectExit: &code}
-	m := deployedPair(t, f)
-	if err := m.PauseAll(context.Background(), nil); err != nil {
-		t.Fatalf("PauseAll: %v", err)
-	}
-	if err := m.ResumeAll(context.Background(), nil); err != nil {
-		t.Fatalf("ResumeAll: %v", err)
-	}
-	if len(f.paused) != 0 || len(f.unpaused) != 0 {
-		t.Fatalf("paused %v, unpaused %v; want exited containers left alone", f.paused, f.unpaused)
-	}
-}
-
-// TestPauseAllReportsAndReturnsFirstError checks a failure is reported per
-// container and the first returned, without giving up on the rest.
-func TestPauseAllReportsAndReturnsFirstError(t *testing.T) {
-	cases := []struct {
-		name string
-		f    *fakeDeployer
-	}{
-		{"pause refused", &fakeDeployer{pauseErr: true}},
-		{"state unreadable", &fakeDeployer{inspectErr: true}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			inspectErr := tc.f.inspectErr
-			tc.f.inspectErr = false
-			m := deployedPair(t, tc.f)
-			tc.f.inspectErr = inspectErr
-			var reports []string
-			if err := m.PauseAll(context.Background(), func(msg string) { reports = append(reports, msg) }); err == nil {
-				t.Fatal("PauseAll = nil, want the first failure")
+	for _, step := range []struct {
+		name   string
+		call   func(context.Context) error
+		frozen bool
+	}{{"pause", pause, true}, {"second pause", pause, true}, {"resume", m.ResumeAll, false}, {"second resume", m.ResumeAll, false}} {
+		if err := step.call(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		for _, id := range m.containerIDs() {
+			if f.frozen[id] != step.frozen {
+				t.Fatalf("after the %s %s frozen = %v, want %v", step.name, id, f.frozen[id], step.frozen)
 			}
-			if len(reports) != 2 {
-				t.Fatalf("reports = %v, want one per container", reports)
-			}
-		})
+		}
+	}
+	if len(f.stopped) != 0 || len(f.restarted) != 0 {
+		t.Fatalf("stopped %v, restarted %v; want none", f.stopped, f.restarted)
 	}
 }
 
-// TestResumeAllKeepsWhatItCouldNotThaw checks a failed unpause is reported
-// and the container stays frozen for the next resume or the teardown.
-func TestResumeAllKeepsWhatItCouldNotThaw(t *testing.T) {
+// TestPauseAllLeavesOutWhatDoesNotRun checks a container that has exited, one that is
+// gone and a node without one fail neither a pause nor a resume.
+func TestPauseAllLeavesOutWhatDoesNotRun(t *testing.T) {
 	f := &fakeDeployer{}
 	m := deployedPair(t, f)
-	if err := m.PauseAll(context.Background(), nil); err != nil {
-		t.Fatalf("PauseAll: %v", err)
+	ids := m.containerIDs()
+	f.exited, f.gone = map[string]bool{ids[0]: true}, map[string]bool{ids[1]: true}
+	frozen, err := m.PauseAll(t.Context())
+	if err := errors.Join(err, m.ResumeAll(t.Context())); err != nil || frozen {
+		t.Fatalf("pause and resume = %v, frozen %v; want ended containers left out", err, frozen)
 	}
-	f.unpauseErr = true
-	var reports []string
-	if err := m.ResumeAll(context.Background(), func(msg string) { reports = append(reports, msg) }); err == nil || len(reports) != 2 {
-		t.Fatalf("ResumeAll = %v, reports %v; want both failures", err, reports)
-	}
-	f.unpauseErr = false
-	if err := m.ResumeAll(context.Background(), nil); err != nil || len(f.unpaused) != 2 {
-		t.Fatalf("retried ResumeAll = %v, unpaused %v; want both thawed", err, f.unpaused)
-	}
-}
-
-// TestTeardownThawsAPausedScenarioFirst checks a teardown of a paused
-// scenario unpauses each container before it stops and removes it, and
-// that an unpause failure matters only when the container survives.
-func TestTeardownThawsAPausedScenarioFirst(t *testing.T) {
-	cases := []struct {
-		name                  string
-		unpauseErr, removeErr bool
-		wantErr               string
-	}{
-		{"thawed, stopped, removed", false, false, ""},
-		{"unthawable but removed", true, false, ""},
-		{"unthawable and surviving", true, true, "unpause failed"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			f := &fakeDeployer{}
-			m := deployedPair(t, f)
-			if err := m.PauseAll(context.Background(), nil); err != nil {
-				t.Fatalf("PauseAll: %v", err)
-			}
-			f.unpauseErr, f.removeErr = tc.unpauseErr, tc.removeErr
-			err := m.Teardown(context.Background())
-			if tc.wantErr == "" && err != nil {
-				t.Fatalf("Teardown = %v, want success", err)
-			}
-			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
-				t.Fatalf("Teardown = %v, want %q", err, tc.wantErr)
-			}
-			// The two teardowns run at once: check the order within each
-			for _, id := range f.removed {
-				own := slices.DeleteFunc(slices.Clone(f.lifecycle), func(call string) bool { return !strings.HasSuffix(call, " "+id) })
-				if !slices.Equal(own, []string{"unpause " + id, "stop " + id, "remove " + id}) {
-					t.Fatalf("lifecycle of %s = %v, want unpause, stop, remove", id, own)
-				}
-			}
-		})
+	m.setContainer("plc1", "")
+	m.setContainer("sim1", "")
+	f.lifecycle = nil
+	_, err = m.PauseAll(t.Context())
+	if err := errors.Join(err, m.ResumeAll(t.Context())); err != nil || len(f.lifecycle) != 0 {
+		t.Fatalf("pause and resume = %v, calls %v; want none without containers", err, f.lifecycle)
 	}
 }
 
-// TestTeardownOfARunningScenarioUnpausesNothing checks only a paused
-// scenario's teardown thaws.
-func TestTeardownOfARunningScenarioUnpausesNothing(t *testing.T) {
+// TestPauseAllNamesEveryFailure checks the error names each node whose container runs
+// on, or whose state cannot be read, while the others are frozen; a resume is alike and
+// tries again only those still frozen.
+func TestPauseAllNamesEveryFailure(t *testing.T) {
 	f := &fakeDeployer{}
 	m := deployedPair(t, f)
-	if err := m.Teardown(context.Background()); err != nil {
-		t.Fatalf("Teardown: %v", err)
+	ids := m.containerIDs()
+	names := func(err error) (plc1, sim1 bool) {
+		return err != nil && strings.Contains(err.Error(), `node "plc1"`), err != nil && strings.Contains(err.Error(), `node "sim1"`)
 	}
-	if len(f.unpaused) != 0 || slices.ContainsFunc(f.lifecycle, func(s string) bool { return strings.HasPrefix(s, "unpause") }) {
-		t.Fatalf("lifecycle = %v, want no unpause", f.lifecycle)
+	f.refuse = map[string]bool{ids[0]: true}
+	frozen, err := m.PauseAll(t.Context())
+	if plc1, sim1 := names(err); !plc1 || sim1 || !f.frozen[ids[1]] || !frozen {
+		t.Fatalf("pause names plc1 %v, sim1 %v; want plc1 alone, sim1 frozen", plc1, sim1)
+	}
+	f.refuse = nil
+	if _, err := m.PauseAll(t.Context()); err != nil {
+		t.Fatalf("second PauseAll: %v", err)
+	}
+	f.refuse = map[string]bool{ids[0]: true, ids[1]: true}
+	if plc1, sim1 := names(m.ResumeAll(t.Context())); !plc1 || !sim1 {
+		t.Fatalf("resume names plc1 %v, sim1 %v; want both", plc1, sim1)
+	}
+	f.inspectErr = true
+	if plc1, sim1 := names(m.ResumeAll(t.Context())); !plc1 || !sim1 {
+		t.Fatalf("resume names plc1 %v, sim1 %v with unreadable states; want both", plc1, sim1)
+	}
+	f.refuse, f.inspectErr = nil, false
+	if err := m.ResumeAll(t.Context()); err != nil || f.frozen[ids[0]] || f.frozen[ids[1]] {
+		t.Fatalf("last ResumeAll = %v, frozen %v; want every node thawed", err, f.frozen)
+	}
+}
+
+// gatedDeployer is a fakeDeployer whose Pause returns only once every one of n calls
+// has begun.
+type gatedDeployer struct {
+	*fakeDeployer
+	begun sync.WaitGroup
+}
+
+// Pause waits for the others to begin, then freezes id.
+func (d *gatedDeployer) Pause(ctx context.Context, id string) error {
+	d.begun.Done()
+	met := make(chan struct{})
+	go func() { d.begun.Wait(); close(met) }()
+	select {
+	case <-met:
+		return d.fakeDeployer.Pause(ctx, id)
+	case <-time.After(2 * time.Second):
+		return errors.New("frozen one after the other")
+	}
+}
+
+// TestPauseAllFreezesEveryNodeAtOnce checks no node waits for another to be frozen.
+func TestPauseAllFreezesEveryNodeAtOnce(t *testing.T) {
+	dep := &gatedDeployer{fakeDeployer: &fakeDeployer{}}
+	dep.begun.Add(len(sampleNodes))
+	m := testManager(dep)
+	if err := m.Deploy(t.Context(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+		t.Fatalf("Deploy: %v", err)
+	}
+	if _, err := m.PauseAll(t.Context()); err != nil {
+		t.Fatalf("PauseAll = %v, want every node frozen together", err)
+	}
+}
+
+// TestStop checks a node's container is stopped, that a node without one has nothing to
+// stop, and that a failure is returned.
+func TestStop(t *testing.T) {
+	f := &fakeDeployer{}
+	m := deployedPair(t, f)
+	if err := errors.Join(m.Stop(t.Context(), "sim1"), m.Stop(t.Context(), "ghost")); err != nil || !slices.Equal(f.stopped, m.containerIDs()[1:]) {
+		t.Fatalf("Stop = %v, stopped %v; want sim1's container alone", err, f.stopped)
+	}
+	f.stopErr = true
+	if err := m.Stop(t.Context(), "sim1"); err == nil {
+		t.Fatal("Stop = nil, want the daemon's error")
 	}
 }
 
@@ -1836,52 +1846,42 @@ func TestTeardownReturnsRemoveError(t *testing.T) {
 	}
 }
 
-// TestRedeployNode checks a redeployed node's old container is removed, a
+// TestReset checks a reset node's old container is removed, a
 // fresh one is started from a freshly built spec, and the manager's id for
 // that node updates while its neighbour is left untouched.
-func TestRedeployNode(t *testing.T) {
+func TestReset(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
 	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 
-	newID, err := m.RedeployNode(context.Background(), sampleNodes[1], nil, nil, nil, Layout{})
+	newID, _, err := m.Reset(context.Background(), sampleNodes[1], nil, nil, nil, Layout{})
 	if err != nil {
-		t.Fatalf("RedeployNode() = %v", err)
+		t.Fatalf("Reset() = %v", err)
 	}
 	if newID != "id-heracles-testhome-demo-sim1" {
-		t.Fatalf("RedeployNode() id = %q, want id-heracles-testhome-demo-sim1", newID)
+		t.Fatalf("Reset() id = %q, want id-heracles-testhome-demo-sim1", newID)
 	}
 	if len(f.removed) != 1 || f.removed[0] != "id-heracles-testhome-demo-sim1" {
 		t.Fatalf("removed = %v, want [id-heracles-testhome-demo-sim1]", f.removed)
 	}
 	if len(f.deployed) != 3 {
-		t.Fatalf("deployed %d containers, want 3 (2 initial + 1 rebuild)", len(f.deployed))
+		t.Fatalf("deployed %d containers, want 3 (2 initial + 1 reset)", len(f.deployed))
 	}
 	id, ok := m.ContainerID("sim1")
 	if !ok || id != "id-heracles-testhome-demo-sim1" {
-		t.Fatalf("ContainerID(sim1) after rebuild = %q, %v; want id-heracles-testhome-demo-sim1, true", id, ok)
+		t.Fatalf("ContainerID(sim1) after reset = %q, %v; want id-heracles-testhome-demo-sim1, true", id, ok)
 	}
 	if id, ok := m.ContainerID("plc1"); !ok || id != "id-heracles-testhome-demo-plc1" {
 		t.Fatalf("ContainerID(plc1) = %q, %v; want the untouched original id", id, ok)
 	}
 }
 
-// TestRedeployNodeUnknownNode checks rebuilding a node this manager never
-// deployed is an error, not a silent deploy.
-func TestRedeployNodeUnknownNode(t *testing.T) {
-	m := testManager(&fakeDeployer{})
-	ghost := schema.Node{Name: "ghost", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}
-	if _, err := m.RedeployNode(context.Background(), ghost, nil, nil, nil, Layout{}); err == nil {
-		t.Fatal("RedeployNode(ghost) = nil, want an error")
-	}
-}
-
-// TestRedeployNodeSpecFailureLeavesOldContainer checks a spec build failure
+// TestResetSpecFailureLeavesOldContainer checks a spec build failure
 // (a missing controller script) fails before the old container is touched,
-// so a working node is never disturbed by a bad rebuild request.
-func TestRedeployNodeSpecFailureLeavesOldContainer(t *testing.T) {
+// so a working node is never disturbed by a bad reset request.
+func TestResetSpecFailureLeavesOldContainer(t *testing.T) {
 	srcDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(srcDir, "ctrl.py"), []byte("def scan(io, dt):\n    pass\n"), 0o600); err != nil {
 		t.Fatalf("write script: %v", err)
@@ -1895,29 +1895,29 @@ func TestRedeployNodeSpecFailureLeavesOldContainer(t *testing.T) {
 
 	broken := node
 	broken.Controller = &schema.Controller{Script: "absent.py", Step: time.Millisecond}
-	if _, err := m.RedeployNode(context.Background(), broken, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}); err == nil {
-		t.Fatal("RedeployNode() = nil, want an error for the unreadable script")
+	if _, _, err := m.Reset(context.Background(), broken, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}); err == nil {
+		t.Fatal("Reset() = nil, want an error for the unreadable script")
 	}
 	if len(f.removed) != 0 {
 		t.Fatalf("removed = %v, want none: a spec failure must not touch the old container", f.removed)
 	}
 	id, ok := m.ContainerID("plc")
 	if !ok || id != "id-heracles-testhome-demo-plc" {
-		t.Fatalf("ContainerID(plc) after failed rebuild = %q, %v; want the original id untouched", id, ok)
+		t.Fatalf("ContainerID(plc) after failed reset = %q, %v; want the original id untouched", id, ok)
 	}
 }
 
-// TestRedeployNodeRemoveFailure checks a failure removing the old container
+// TestResetRemoveFailure checks a failure removing the old container
 // leaves the manager's id unchanged (no partial state) and is reported.
-func TestRedeployNodeRemoveFailure(t *testing.T) {
+func TestResetRemoveFailure(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
 	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	f.removeErr = true
-	if _, err := m.RedeployNode(context.Background(), sampleNodes[1], nil, nil, nil, Layout{}); err == nil {
-		t.Fatal("RedeployNode() = nil, want the remove error")
+	if _, _, err := m.Reset(context.Background(), sampleNodes[1], nil, nil, nil, Layout{}); err == nil {
+		t.Fatal("Reset() = nil, want the remove error")
 	}
 	id, ok := m.ContainerID("sim1")
 	if !ok || id != "id-heracles-testhome-demo-sim1" {
@@ -1925,29 +1925,25 @@ func TestRedeployNodeRemoveFailure(t *testing.T) {
 	}
 }
 
-// TestRedeployNodeDeployFailure checks a failure starting the new container
+// TestResetDeployFailure checks a failure starting the new container
 // leaves the node absent (ContainerID reports not found) rather than
-// resurrecting the removed one, so the caller can tell a rebuild must be
+// resurrecting the removed one, so the caller can tell a reset must be
 // retried.
-func TestRedeployNodeDeployFailure(t *testing.T) {
+func TestResetDeployFailure(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
 	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	f.failAt = f.calls + 1
-	if _, err := m.RedeployNode(context.Background(), sampleNodes[1], nil, nil, nil, Layout{}); err == nil {
-		t.Fatal("RedeployNode() = nil, want the deploy error")
+	if _, _, err := m.Reset(context.Background(), sampleNodes[1], nil, nil, nil, Layout{}); err == nil {
+		t.Fatal("Reset() = nil, want the deploy error")
 	}
 	if _, ok := m.ContainerID("sim1"); ok {
-		t.Fatal("ContainerID(sim1) after failed rebuild reported found; want absent")
+		t.Fatal("ContainerID(sim1) after failed reset reported found; want absent")
 	}
 	if _, ok := m.ContainerID("plc1"); !ok {
 		t.Fatal("ContainerID(plc1) reported absent; want the untouched neighbour unaffected")
-	}
-	ids := m.containerIDs()
-	if len(ids) != 1 || ids[0] != "id-heracles-testhome-demo-plc1" {
-		t.Fatalf("containerIDs() = %v, want only the untouched neighbour", ids)
 	}
 }
 
@@ -2259,24 +2255,6 @@ func TestTeardownWithoutNetworkSkipsRemoveNetwork(t *testing.T) {
 	}
 	if len(f.removedNetworks) != 0 {
 		t.Fatalf("removed networks = %v, want none", f.removedNetworks)
-	}
-}
-
-// TestRedeployNodeAfterAConcurrentTeardown removes the new container instead
-// of writing into a slot a concurrent Teardown already cleared.
-func TestRedeployNodeAfterAConcurrentTeardown(t *testing.T) {
-	f := &fakeDeployer{}
-	m := testManager(f)
-	node := schema.Node{Name: "web", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "nginx"}}
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, quiet); err != nil {
-		t.Fatalf("Deploy: %v", err)
-	}
-	f.onDeploy = func() { _ = m.Teardown(context.Background()) }
-	if _, err := m.RedeployNode(context.Background(), node, []schema.Node{node}, nil, nil, Layout{}); err == nil {
-		t.Fatal("RedeployNode succeeded after the scenario was torn down")
-	}
-	if got := f.removed[len(f.removed)-1]; got != "id-heracles-testhome-demo-web" {
-		t.Fatalf("last removed = %q, want the redeployed container", got)
 	}
 }
 

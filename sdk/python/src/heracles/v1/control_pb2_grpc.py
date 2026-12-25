@@ -105,10 +105,10 @@ class ControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_control__pb2.StopNodeRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_control__pb2.StopNodeResponse.FromString,
                 _registered_method=True)
-        self.RemoveNode = channel.unary_unary(
-                '/heracles.v1.ControlService/RemoveNode',
-                request_serializer=heracles_dot_v1_dot_control__pb2.RemoveNodeRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.RemoveNodeResponse.FromString,
+        self.ResetNode = channel.unary_unary(
+                '/heracles.v1.ControlService/ResetNode',
+                request_serializer=heracles_dot_v1_dot_control__pb2.ResetNodeRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_control__pb2.ResetNodeResponse.FromString,
                 _registered_method=True)
         self.Snapshot = channel.unary_unary(
                 '/heracles.v1.ControlService/Snapshot',
@@ -279,17 +279,23 @@ class ControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Pause(self, request, context):
-        """Pause stops every node's container in a running scenario without
-        releasing its links, wireless radios, or medium; unlike Destroy it is
-        reversible with Resume.
+        """Pause freezes every node of a running scenario, all at once and in place: its
+        processes keep their memory and its links, radios and buses stay as they are.
+        When a node cannot be frozen the others are thawed, the scenario runs on and the
+        error names every node that failed; the scenario is paused only when a node stays
+        frozen because it cannot be thawed either. A node whose container has ended is
+        left out. In any phase but running it answers FAILED_PRECONDITION naming the
+        phase.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def Resume(self, request, context):
-        """Resume restarts every node's container in a paused scenario, bringing it
-        back to running.
+        """Resume thaws every node of a paused scenario, all at once, bringing it back to
+        running. When a node cannot be thawed the scenario stays paused, the error names
+        every such node, and Resume can be called again. In any phase but paused it
+        answers FAILED_PRECONDITION naming the phase.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -322,27 +328,36 @@ class ControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def RestartNode(self, request, context):
-        """RestartNode restarts one node's container without touching the rest of the
-        scenario.
+        """RestartNode starts one node's container again, stopping it first if it runs: the
+        node keeps the files it wrote, except a vm, whose disk starts again from its image.
+        It ends once the node is on its links, radios and buses again and, for a vm node,
+        once its guest is up. A node that cannot be isolated on the management network is
+        stopped, with the error; a fault of another node is a warning of the scenario.
+
+        This, StopNode and ResetNode need the scenario to be running (FAILED_PRECONDITION
+        naming the phase otherwise) and refuse a node that holds a port or a radio of the
+        host (FAILED_PRECONDITION). A client that leaves does not stop them. Each is in the
+        scenario's events and, with its times, in the observer run.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def StopNode(self, request, context):
-        """StopNode stops one node's container without removing it (it can be
-        restarted); the scenario keeps running.
+        """StopNode stops one node's container; the scenario keeps running. The node is off
+        its links, radios and buses until RestartNode or ResetNode: its neighbours keep
+        their interfaces, with no cable, and a CAN bus goes on between the others.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def RemoveNode(self, request, context):
-        """RemoveNode stops, removes, and rebuilds one node's container in place,
-        re-wiring only the links that touch it; every other node keeps running
-        untouched. Unlike RestartNode/StopNode it requires the scenario to be
-        currently running. Progress and any error are also published on the
-        scenario's own event stream, the same as Pause/Resume.
+    def ResetNode(self, request, context):
+        """ResetNode starts one node again from its image, as the deploy did, while the others
+        go on: the files the scenario copies into it are made again and what the node wrote
+        is erased. A recorded run keeps the files of the container that is replaced under
+        resets/. It ends once the node is on its media again and, for a vm node, its guest
+        is up or, for an OpenPLC node, its program runs.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -351,7 +366,7 @@ class ControlServiceServicer:
     def Snapshot(self, request, context):
         """Snapshot saves a vm node's full running guest state (RAM and device
         state) under name, via QEMU's QMP-driven savevm -- an episode reset far
-        cheaper than RemoveNode's full container rebuild. RestoreSnapshot later
+        cheaper than ResetNode's new container. RestoreSnapshot later
         brings the guest straight back to it.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -369,8 +384,9 @@ class ControlServiceServicer:
     def ListSnapshots(self, request, context):
         """ListSnapshots lists a running vm node's snapshots, newest first, as
         QEMU reports them (query-block). The disks run on a temporary overlay,
-        so the snapshots live only as long as the node's QEMU process: a node
-        restart or a redeploy starts with none. Errors map as Snapshot's.
+        so the snapshots live only as long as the node's QEMU process: a node that is
+        started again or reset, and a redeploy, starts with none. Errors map as
+        Snapshot's.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -570,10 +586,10 @@ def add_ControlServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_control__pb2.StopNodeRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_control__pb2.StopNodeResponse.SerializeToString,
             ),
-            'RemoveNode': grpc.unary_unary_rpc_method_handler(
-                    servicer.RemoveNode,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.RemoveNodeRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.RemoveNodeResponse.SerializeToString,
+            'ResetNode': grpc.unary_unary_rpc_method_handler(
+                    servicer.ResetNode,
+                    request_deserializer=heracles_dot_v1_dot_control__pb2.ResetNodeRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_control__pb2.ResetNodeResponse.SerializeToString,
             ),
             'Snapshot': grpc.unary_unary_rpc_method_handler(
                     servicer.Snapshot,
@@ -1007,7 +1023,7 @@ class ControlService:
             _registered_method=True)
 
     @staticmethod
-    def RemoveNode(request,
+    def ResetNode(request,
             target,
             options=(),
             channel_credentials=None,
@@ -1020,9 +1036,9 @@ class ControlService:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/heracles.v1.ControlService/RemoveNode',
-            heracles_dot_v1_dot_control__pb2.RemoveNodeRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.RemoveNodeResponse.FromString,
+            '/heracles.v1.ControlService/ResetNode',
+            heracles_dot_v1_dot_control__pb2.ResetNodeRequest.SerializeToString,
+            heracles_dot_v1_dot_control__pb2.ResetNodeResponse.FromString,
             options,
             channel_credentials,
             insecure,

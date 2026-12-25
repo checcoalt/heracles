@@ -3,7 +3,7 @@ import { useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
 import { Banner, Button, useToast } from '../../components';
 import { DuplicateDialog, EditDetailsDialog, ExportDialog } from '../../features/scenarios/dialogs';
 import type { ScenarioDetails, ScenarioRef, ScenarioSummary } from '../../features/scenarios/types';
-import { isDeployed } from './editorRun';
+import { isDeployed } from '../../features/scenarios/phase';
 import { ScenarioEditor } from './ScenarioEditor';
 import { useEditorRun } from './useEditorRun';
 import { useNodeOps } from './useNodeOps';
@@ -227,6 +227,7 @@ export function ScenarioEditorScreen({
         connectShell={connectShell}
         onStopNode={ops.onStopNode}
         onStartNode={ops.onStartNode}
+        onResetNode={ops.onResetNode}
         engine={{ ...engine, model: shown }}
         snapshots={ops.snapshots}
         onDownloadLogs={ops.onDownloadLogs}

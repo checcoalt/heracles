@@ -19,7 +19,7 @@ import (
 	"heracles/backend/adapters/nftables"
 	"heracles/backend/adapters/socketcan"
 	"heracles/backend/domain/deployment"
-	"heracles/backend/domain/medium/canbus"
+	"heracles/backend/domain/medium"
 	"heracles/backend/domain/medium/hardware"
 	"heracles/backend/domain/medium/wifi"
 	"heracles/backend/schema"
@@ -31,12 +31,12 @@ type recordingDeployer struct {
 	removed   []string
 	restarted []string
 	stopped   []string
-	// paused and unpaused record Pause and Unpause, which pauseErr and
-	// unpauseErr fail; lifecycle records unpause, stop and remove in order.
-	paused         []string
-	unpaused       []string
-	pauseErr       error
-	unpauseErr     error
+	// frozen holds the containers paused now; onPause and onUnpause, when set, run
+	// first and fail the call with what they return. lifecycle records pause,
+	// unpause, stop, restart, copy and remove in order.
+	frozen         map[string]bool
+	onPause        func(ctx context.Context, id string) error
+	onUnpause      func(ctx context.Context, id string) error
 	lifecycle      []string
 	built          []string
 	removeErr      error
@@ -192,7 +192,7 @@ func (d *recordingDeployer) Wait(ctx context.Context, id string) (int, error) {
 		defer d.mu.Unlock()
 		return d.exitCode[id], nil
 	case <-ctx.Done():
-		return 0, ctx.Err()
+		return 0, context.Cause(ctx)
 	}
 }
 
@@ -211,6 +211,7 @@ func (d *recordingDeployer) exitLocked(id string, code int) {
 	}
 	d.exitCode[id] = code
 	d.down[id] = true
+	delete(d.frozen, id)
 	close(d.exitedLocked(id))
 	d.exited[id] = make(chan struct{})
 }
@@ -233,6 +234,7 @@ func (d *recordingDeployer) Restart(_ context.Context, id string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.restarted = append(d.restarted, id)
+	d.lifecycle = append(d.lifecycle, "restart "+id)
 	if d.restartErr != nil {
 		return d.restartErr
 	}
@@ -245,27 +247,54 @@ func (d *recordingDeployer) Restart(_ context.Context, id string) error {
 	return nil
 }
 
-// Pause freezes container id: it keeps running, so no Wait wakes.
-func (d *recordingDeployer) Pause(_ context.Context, id string) error {
+// Pause freezes container id, which keeps running, so no Wait wakes; one that is
+// not running or frozen already is refused.
+func (d *recordingDeployer) Pause(ctx context.Context, id string) error {
+	if d.onPause != nil {
+		if err := d.onPause(ctx, id); err != nil {
+			return err
+		}
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.pauseErr != nil {
-		return d.pauseErr
+	d.lifecycle = append(d.lifecycle, "pause "+id)
+	if d.down[id] || d.frozen[id] {
+		return fmt.Errorf("container %s is not running", id)
 	}
-	d.paused = append(d.paused, id)
+	if d.frozen == nil {
+		d.frozen = map[string]bool{}
+	}
+	d.frozen[id] = true
 	return nil
 }
 
-// Unpause thaws container id.
-func (d *recordingDeployer) Unpause(_ context.Context, id string) error {
+// Unpause thaws container id, refusing one that is not frozen.
+func (d *recordingDeployer) Unpause(ctx context.Context, id string) error {
+	if d.onUnpause != nil {
+		if err := d.onUnpause(ctx, id); err != nil {
+			return err
+		}
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.lifecycle = append(d.lifecycle, "unpause "+id)
-	if d.unpauseErr != nil {
-		return d.unpauseErr
+	if !d.frozen[id] {
+		return fmt.Errorf("container %s is not paused", id)
 	}
-	d.unpaused = append(d.unpaused, id)
+	delete(d.frozen, id)
 	return nil
+}
+
+// frozenNodes returns the names of the nodes frozen now, sorted.
+func (d *recordingDeployer) frozenNodes() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var nodes []string
+	for id := range d.frozen {
+		nodes = append(nodes, strings.TrimPrefix(id, containerOf("")))
+	}
+	slices.Sort(nodes)
+	return nodes
 }
 
 // Remove force-removes container id, waking its Waits.
@@ -286,7 +315,10 @@ func (d *recordingDeployer) RemoveByLabels(context.Context, map[string]string) (
 }
 
 // CopyFrom returns copied, or fails when it is nil.
-func (d *recordingDeployer) CopyFrom(context.Context, string, string) (io.ReadCloser, error) {
+func (d *recordingDeployer) CopyFrom(_ context.Context, id, _ string) (io.ReadCloser, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.lifecycle = append(d.lifecycle, "copy "+id)
 	if d.copied == nil {
 		return nil, errors.New("copy not supported by this fake")
 	}
@@ -344,7 +376,11 @@ func (d *recordingDeployer) Inspect(_ context.Context, id string) (docker.Contai
 	// per-id epoch (bumped by Restart) rather than to id alone -- otherwise
 	// no fake test could ever tell an old namespace from the new one.
 	netns := fmt.Sprintf("/proc/1/ns/net-%s-e%d", id, d.netnsEpoch[id])
-	return docker.ContainerState{State: docker.StatusRunning, IP: "172.30.0.2", Image: "image of " + id, Netns: netns}, nil
+	state := docker.StatusRunning
+	if d.frozen[id] {
+		state = docker.StatusPaused
+	}
+	return docker.ContainerState{State: state, IP: "172.30.0.2", Image: "image of " + id, Netns: netns}, nil
 }
 
 func (d *recordingDeployer) OpenShell(_ context.Context, _ string, argv []string) (docker.ShellSession, error) {
@@ -513,6 +549,8 @@ type fakeRadio struct {
 	startedAPs []string
 	startedSta []string
 	stopped    []string
+	// onFind, when set, runs each time radios are looked for.
+	onFind func()
 }
 
 func (f *fakeRadio) Load(_ context.Context, n int) error {
@@ -529,10 +567,14 @@ func (f *fakeRadio) Unload(context.Context) error {
 	return nil
 }
 
-func (f *fakeRadio) DiscoverRadios(context.Context) ([]dot11.Radio, error) {
-	return []dot11.Radio{
-		{Phy: "phy0", MAC: "02:00:00:00:00:00"},
-		{Phy: "phy1", MAC: "02:00:00:00:01:00"},
+// FindRadios returns the two radios of the host.
+func (f *fakeRadio) FindRadios(context.Context, []string) (map[string]dot11.Radio, error) {
+	if f.onFind != nil {
+		f.onFind()
+	}
+	return map[string]dot11.Radio{
+		"02:00:00:00:00:00": {Phy: "phy0", MAC: "02:00:00:00:00:00"},
+		"02:00:00:00:01:00": {Phy: "phy1", MAC: "02:00:00:00:01:00"},
 	}, nil
 }
 
@@ -586,19 +628,32 @@ func (f *fakeRadio) snapshot() (loaded int, unloaded bool, moved, ap, sta, stopp
 // fakeAttacher records its Attach call and reports its progress line, if
 // any, before failing with err.
 type fakeAttacher struct {
-	err      error
-	progress string
-	called   bool
-	netnses  map[string]string
+	err error
+	// detachErr fails DetachNode, as a fault of the node detached.
+	detachErr error
+	progress  string
+	called    bool
+	netnses   map[string]string
 }
 
-func (f *fakeAttacher) Attach(_ context.Context, netnsByNode map[string]string, report func(string)) error {
+func (f *fakeAttacher) Attach(_ context.Context, netnsByNode map[string]string, report func(string)) ([]schema.Link, []medium.Fault) {
 	f.called = true
 	f.netnses = netnsByNode
 	if f.progress != "" {
 		report(f.progress)
 	}
-	return f.err
+	if f.err != nil {
+		return nil, []medium.Fault{{Err: f.err}}
+	}
+	return nil, nil
+}
+
+// DetachNode fails with detachErr, if set.
+func (f *fakeAttacher) DetachNode(_ context.Context, node string, _ map[string]string) []medium.Fault {
+	if f.detachErr != nil {
+		return []medium.Fault{{Nodes: []string{node}, Err: f.detachErr}}
+	}
+	return nil
 }
 
 // Teardown does nothing.
@@ -619,11 +674,6 @@ func (d afterDeployer) Deploy(ctx context.Context, spec docker.ContainerSpec) (s
 // noWifi is a wifi medium with no radios.
 func noWifi() *wifi.Manager {
 	return wifi.NewManager(nil, nil, wifi.Plan{})
-}
-
-// noCanBus is a CAN medium with no buses.
-func noCanBus() *canbus.Manager {
-	return canbus.NewManager(nil, nil, 500_000, 16, 100*time.Millisecond, nil)
 }
 
 // fakeCanConn is a no-op socketcan.Conn: ReadFrame blocks until Close, just
@@ -685,10 +735,9 @@ func (m *recordingCanMedium) snapshot() (created, removed []string) {
 }
 
 // newDeploymentManagerForTest returns a deployment manager that has
-// deployed nodes and links onto dep, their specs under specDir.
-func newDeploymentManagerForTest(t *testing.T, dep deployment.Deployer, nodes []schema.Node, links []schema.Link, specDir string) *deployment.Manager {
+// deployed nodes and links onto dep as cfg says, their specs under specDir.
+func newDeploymentManagerForTest(t *testing.T, cfg deployment.ManagerConfig, dep deployment.Deployer, nodes []schema.Node, links []schema.Link, specDir string) *deployment.Manager {
 	t.Helper()
-	cfg := testDeployment()
 	cfg.Logging = deployment.LoggingConfig{Level: "info", Format: "text", IOSnapshotIntervalMs: 1000}
 	mgr := deployment.NewManager(dep, "demo", cfg)
 	if err := mgr.Deploy(context.Background(), nodes, links, nil, deployment.Layout{SpecDir: specDir, VMDir: "vm"}, func(string) {}); err != nil {
