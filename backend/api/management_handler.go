@@ -51,7 +51,7 @@ func (h *ManagementHandler) Export(ctx context.Context, req *connect.Request[her
 	if err != nil {
 		return mapManagementError(err)
 	}
-	return sendChunks(rc, h.chunkBytes, mapManagementError, func(chunk []byte) error {
+	return sendChunks(rc, h.chunkBytes, false, mapManagementError, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.ExportResponse{Chunk: chunk})
 	})
 }
@@ -384,7 +384,7 @@ func (h *ManagementHandler) DownloadScenarioFile(ctx context.Context, req *conne
 	if err != nil {
 		return mapManagementError(err)
 	}
-	return sendChunks(rc, h.chunkBytes, mapManagementError, func(chunk []byte) error {
+	return sendChunks(rc, h.chunkBytes, false, mapManagementError, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.DownloadScenarioFileResponse{Chunk: chunk})
 	})
 }

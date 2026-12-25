@@ -55,7 +55,9 @@ attributes). The dock hides LogView's own bar: its tool row replaces it.
   the end. **Wrap** toggles line wrapping. **Download** saves the lines shown, as console text.
 - **Container logs** are plain text: search, Follow, Wrap and Download, no level or component filter.
   A node's log is read while its tab is on screen and the page visible; shown again, its last lines
-  are read anew.
+  are read anew. The log arrives in slices of bytes that `logLines` joins into lines, without the carriage
+  return a VM's serial console ends them with; a line longer
+  than 64 Ki characters shows as several.
 - Each tab keeps its own search, filters, Follow and Wrap while switching and moving tabs.
 
 ## Deploy steps (`StepsColumn`, `deploySteps.ts`)
@@ -79,11 +81,12 @@ removing the chip, or choosing the step again, clears it.
 An xterm.js terminal on the node's shell connection (`ShellConnector`: the backend WebSocket, a
 fake one in Storybook). xterm.js loads with the first shell. A session outlives its panel: switching
 tabs, moving the tab or closing the dock keeps the output and the connection; closing the tab ends
-it. Tab completes in the shell; Shift+Tab leaves the terminal, as the hint over it says.
+it, and with it the shell and the program in its foreground, as a terminal does. Tab completes in the shell; Shift+Tab leaves the terminal, as the hint over it says.
 
-- **Connection closed:** the output stays, dimmed, under a warning bar with the reason ("The shell
-  connection closed after the backend restarted. The node is still running.") and Reconnect, which
-  opens a new shell in the same terminal under the kept output.
+- **Connection closed:** the output stays, dimmed, under a warning bar with the reason: the
+  backend's own words when it gave them (a VM that is not ready yet, a node that does not run), "The
+  session ended." when the shell exited, or that the connection dropped. Reconnect opens a new shell
+  in the same terminal under the kept output.
 - **Node stopped:** its logs and shell keep their text and lose input, under "plc-1 stopped." and
   what that means.
 

@@ -2,13 +2,12 @@ package docker
 
 import (
 	"testing"
-	"time"
 
 	"github.com/moby/moby/api/types/container"
 )
 
 // sampleStats builds a stats response with a CPU delta of 1/4 of the system
-// delta over 2 CPUs (so 50%), 256 MiB used of 512, and two network interfaces.
+// delta over 2 CPUs (so 50%), and 256 bytes used of 512.
 func sampleStats() *container.StatsResponse {
 	s := &container.StatsResponse{}
 	s.CPUStats.CPUUsage.TotalUsage = 2000
@@ -35,65 +34,23 @@ func TestCPUPercent(t *testing.T) {
 	}
 }
 
-// TestCPUPercentFallsBackToPercpu checks the per-CPU list sizes the core count when OnlineCPUs is 0.
-func TestCPUPercentFallsBackToPercpu(t *testing.T) {
-	s := sampleStats()
-	s.CPUStats.OnlineCPUs = 0
-	s.CPUStats.CPUUsage.PercpuUsage = []uint64{1, 1, 1, 1} // 4 CPUs
-	// (1000/4000)*4*100 = 100.
-	if got := cpuPercent(s); got != 100 {
-		t.Errorf("cpuPercent(percpu fallback) = %v, want 100", got)
-	}
-}
-
-// TestCPUPercentFallsBackToOneCPU checks a stats sample reporting neither
-// OnlineCPUs nor a per-CPU usage breakdown still yields a usable percentage,
-// treating the host as a single CPU rather than dividing by zero.
-func TestCPUPercentFallsBackToOneCPU(t *testing.T) {
-	s := sampleStats()
-	s.CPUStats.OnlineCPUs = 0
-	s.CPUStats.CPUUsage.PercpuUsage = nil
-	// (1000/4000)*1*100 = 25.
-	if got := cpuPercent(s); got != 25 {
-		t.Errorf("cpuPercent(no cpu count at all) = %v, want 25", got)
-	}
-}
-
-// TestUptimeSeconds checks unset, malformed and future start times give 0.
-func TestUptimeSeconds(t *testing.T) {
-	now := time.Date(2026, 6, 27, 12, 0, 30, 0, time.UTC)
-	started := now.Add(-30 * time.Second).Format(time.RFC3339Nano)
-	if got := uptimeSeconds(started, now); got != 30 {
-		t.Errorf("uptimeSeconds = %d, want 30", got)
-	}
-	if got := uptimeSeconds("", now); got != 0 {
-		t.Errorf("uptimeSeconds(unset) = %d, want 0", got)
-	}
-	if got := uptimeSeconds("not-a-time", now); got != 0 {
-		t.Errorf("uptimeSeconds(bad) = %d, want 0", got)
-	}
-	// A start time in the future yields 0, never negative.
-	future := now.Add(time.Minute).Format(time.RFC3339Nano)
-	if got := uptimeSeconds(future, now); got != 0 {
-		t.Errorf("uptimeSeconds(future) = %d, want 0", got)
-	}
-	// Docker's zero-time sentinel for a container that was created but never
-	// started; without the IsZero guard this overflows time.Duration and
-	// yields a huge bogus uptime instead of 0.
-	if got := uptimeSeconds("0001-01-01T00:00:00Z", now); got != 0 {
-		t.Errorf("uptimeSeconds(zero sentinel) = %d, want 0", got)
-	}
-}
-
-// TestMetricsFrom checks every metric is assembled from one sample.
+// TestMetricsFrom checks the metrics of one sample: the memory leaves out the
+// file cache the kernel can reclaim, on either cgroup version, unless the daemon
+// reports more of it than is used.
 func TestMetricsFrom(t *testing.T) {
-	now := time.Now()
-	started := now.Add(-10 * time.Second).Format(time.RFC3339Nano)
-	m := metricsFrom(sampleStats(), started, now)
-	if m.CPUPercent != 50 || m.MemBytes != 256 || m.MemLimitBytes != 512 {
-		t.Errorf("metrics cpu/mem wrong: %+v", m)
-	}
-	if m.UptimeSeconds != 10 {
-		t.Errorf("metrics net/uptime wrong: %+v", m)
+	for name, tc := range map[string]struct {
+		stats map[string]uint64
+		want  uint64
+	}{
+		"no cache":            {nil, 256},
+		"cgroup v2":           {map[string]uint64{"inactive_file": 56}, 200},
+		"cgroup v1":           {map[string]uint64{"total_inactive_file": 100, "inactive_file": 56}, 156},
+		"more cache than use": {map[string]uint64{"inactive_file": 300}, 256},
+	} {
+		s := sampleStats()
+		s.MemoryStats.Stats = tc.stats
+		if got, want := metricsFrom(s), (ContainerMetrics{CPUPercent: 50, OnlineCPUs: 2, MemBytes: tc.want, MemLimitBytes: 512}); got != want {
+			t.Errorf("%s: metrics = %+v, want %+v", name, got, want)
+		}
 	}
 }

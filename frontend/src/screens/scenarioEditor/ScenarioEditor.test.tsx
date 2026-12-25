@@ -9,12 +9,13 @@ import {
   ListScenarioFilesResponseSchema,
   PutScenarioFileResponseSchema,
 } from '../../api/generated/heracles/v1/management_pb';
-import { NodeTypeSchema, type NodeType } from '../../api/generated/heracles/v1/topology_pb';
+import { NodeSchema, NodeTypeSchema, type NodeType } from '../../api/generated/heracles/v1/topology_pb';
 import { libraryFromWire, type DeclaredSignals, type OpenScenario } from '../../api/topology';
 import { DEFAULT_ICON } from '../../icons/namedIcon';
 import { SAMPLE_MODEL } from './canvas/sampleModel';
 import { ToastProvider } from '../../components';
 import { FAILED_TABS, NO_ACTIONS, RUNNING_TABS } from './sampleEditor';
+import type { Snapshot } from './dialogs/snapshots';
 import { SampleEditor, type SampleEditorProps } from './SampleEditor';
 import { ScenarioEditorScreen, type ScenarioManageCalls } from './ScenarioEditorScreen';
 import { sampleRunCalls } from './sampleRun';
@@ -50,6 +51,78 @@ function renderEditor(props: Partial<SampleEditorProps> = {}) {
 
 beforeEach(() => {
   localStorage.clear();
+});
+
+/** An open menu by its label; jsdom never shows a popover, so its accessible name is not computed. */
+function nodeMenu(name: string): HTMLElement {
+  fireEvent.contextMenu(screen.getByRole('button', { name: new RegExp(`^${name}\\s*,`) }), {
+    clientX: 300,
+    clientY: 300,
+  });
+  const menus = screen.getAllByRole('menu', { hidden: true });
+  const el = menus.find((m) => m.getAttribute('aria-label') === `Actions for ${name}`);
+  if (!el) throw new Error(`no menu for ${name}`);
+  return el;
+}
+
+describe('ScenarioEditor vm actions', () => {
+  /** The sample topology with two running vms, each with a graphical display. */
+  const VMS = ['vm-a', 'vm-b'];
+  const first = SAMPLE_MODEL.nodes.slice(0, 2);
+  const model = {
+    ...SAMPLE_MODEL,
+    links: [],
+    buses: [],
+    nodes: first.map((n, i) => {
+      const name = VMS[i] ?? '';
+      const wire = create(NodeSchema, { name, runtime: 'vm', vm: { disk: 'a.qcow2', display: 'graphical' } });
+      return { ...n, node: { ...n.node, name, wire } };
+    }),
+  };
+  const running = {
+    model,
+    run: { phase: 'running' as const, record: false },
+    terminalNodes: VMS.map((name) => ({ name, running: true })),
+  };
+
+  it('opens the display of a vm in its own browser tab', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    renderEditor(running);
+    const item = within(nodeMenu('vm-a')).getByRole('menuitem', { name: 'Open display', hidden: true });
+    await userEvent.click(item);
+    expect(open).toHaveBeenCalledWith('/scenarios/swat-s1/nodes/vm-a/display', '_blank', 'noopener');
+    open.mockRestore();
+  });
+
+  it('keeps a late list of snapshots, or its failure, out of the dialog of another vm', async () => {
+    const answers = new Map<string, { resolve: (l: Snapshot[]) => void; reject: (e: Error) => void }>();
+    const list = (node: string) =>
+      new Promise<Snapshot[]>((resolve, reject) => {
+        answers.set(node, { resolve, reject });
+      });
+    renderEditor({ ...running, snapshots: { list, take: vi.fn(), restore: vi.fn() } });
+    const restore = async (name: string) => {
+      const item = within(nodeMenu(name)).getByRole('menuitem', { name: 'Restore snapshot', hidden: true });
+      await userEvent.click(item);
+    };
+    const snap = (name: string): Snapshot[] => [{ name, taken: new Date(0), sizeBytes: 1 }];
+
+    await restore('vm-a');
+    const a = answers.get('vm-a');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel', hidden: true }));
+    await restore('vm-b');
+    await act(async () => {
+      a?.reject(new Error('not ready'));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('heading', { name: 'Restore vm-b', hidden: true })).toBeTruthy();
+    expect(screen.queryByText('Could not list the snapshots of vm-a.')).toBeNull();
+    await act(async () => {
+      answers.get('vm-b')?.resolve(snap('of-b'));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('radio', { name: /of-b/, hidden: true })).toBeTruthy();
+  });
 });
 
 describe('ScenarioEditor header', () => {

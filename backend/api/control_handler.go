@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"heracles/backend/orchestration/events"
 	"heracles/backend/orchestration/management"
@@ -41,8 +40,8 @@ type ControlHandler struct {
 }
 
 // NewControlHandler builds a handler over the given control plane. chunkBytes
-// (management.download_chunk_bytes) is the frame size of every download and
-// the longest log line sent whole.
+// (management.download_chunk_bytes) is the frame size of every download, a
+// node's log included.
 func NewControlHandler(control orchestration.Control, chunkBytes int, logger *slog.Logger) *ControlHandler {
 	return &ControlHandler{control: control, chunkBytes: chunkBytes, logger: logging.WithComponent(logger, "api")}
 }
@@ -155,14 +154,11 @@ func (h *ControlHandler) Events(ctx context.Context, req *connect.Request[heracl
 	return relay(ctx, events, stream, toProtoEvent)
 }
 
-// Logs streams one node's container logs to the client until the logs end (when
-// not following), the client disconnects, or an error occurs.
-func (h *ControlHandler) Logs(ctx context.Context, req *connect.Request[heraclesv1.LogsRequest], stream *connect.ServerStream[heraclesv1.LogLine]) error {
-	id, err := scenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return err
-	}
-	node, err := requiredField("node", req.Msg.GetNode())
+// Logs streams one node's container log to the client until the log ends (when
+// not following), the client disconnects, or an error occurs. A followed log is
+// sent as it is written, any other in whole chunks.
+func (h *ControlHandler) Logs(ctx context.Context, req *connect.Request[heraclesv1.LogsRequest], stream *connect.ServerStream[heraclesv1.LogsResponse]) error {
+	id, node, err := scenarioAndNode(req.Msg.GetScenarioId(), req.Msg.GetNode())
 	if err != nil {
 		return err
 	}
@@ -170,7 +166,9 @@ func (h *ControlHandler) Logs(ctx context.Context, req *connect.Request[heracles
 	if err != nil {
 		return mapControlError(err)
 	}
-	return forwardLogs(ctx, rc, h.chunkBytes, stream)
+	return sendChunks(rc, h.chunkBytes, req.Msg.GetFollow(), mapControlError, func(chunk []byte) error {
+		return stream.Send(&heraclesv1.LogsResponse{Chunk: chunk})
+	})
 }
 
 // Metrics reports one node's observed resource usage.
@@ -349,33 +347,13 @@ func scenarioAndNode(rawID, rawNode string) (id, node string, err error) {
 	return id, node, nil
 }
 
-// snapshotName trims a request's snapshot name and refuses, as
-// InvalidArgument, one QEMU's monitor would not read as a single literal
-// word: empty, holding a space or control character, or starting with a
-// quote (the rule of qmp's checkSnapshotName); and one made only of digits,
-// which QEMU would also match against snapshot ids.
-func snapshotName(raw string) (string, error) {
-	name, err := requiredField("name", raw)
-	if err != nil {
-		return "", err
-	}
-	if strings.HasPrefix(name, `"`) || strings.ContainsFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return "", connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("snapshot name %q must be one word not starting with a quote", name))
-	}
-	// QEMU looks a name up among snapshot ids too, so "1" could replace or load snapshot id 1.
-	if strings.Trim(name, "0123456789") == "" {
-		return "", connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("snapshot name %q is all digits; QEMU would match it against snapshot ids, so use a name with a letter", name))
-	}
-	return name, nil
-}
-
 // scenarioNodeAndName validates a request's scenario id, node name and
-// snapshot name, the first invalid one InvalidArgument.
+// snapshot name, the first missing or malformed one InvalidArgument.
 func scenarioNodeAndName(rawID, rawNode, rawName string) (id, node, name string, err error) {
 	if id, node, err = scenarioAndNode(rawID, rawNode); err != nil {
 		return "", "", "", err
 	}
-	if name, err = snapshotName(rawName); err != nil {
+	if name, err = requiredField("name", rawName); err != nil {
 		return "", "", "", err
 	}
 	return id, node, name, nil
@@ -407,6 +385,7 @@ var controlErrors = refusals[struct{}]{
 	{err: session.ErrNotRunning, code: connect.CodeNotFound},
 	{err: session.ErrNodeNotFound, code: connect.CodeNotFound},
 	{err: session.ErrSignalNotFound, code: connect.CodeNotFound},
+	{err: session.ErrSnapshotNotFound, code: connect.CodeNotFound},
 	{err: session.ErrLinkNotFound, code: connect.CodeNotFound},
 	{err: observer.ErrRunNotFound, code: connect.CodeNotFound},
 	{err: observer.ErrFileNotFound, code: connect.CodeNotFound},
@@ -417,15 +396,17 @@ var controlErrors = refusals[struct{}]{
 	{err: orchestration.ErrNotDeployable, code: connect.CodeFailedPrecondition},
 	{err: session.ErrHardwareNode, code: connect.CodeFailedPrecondition},
 	{err: session.ErrLinkNotWired, code: connect.CodeFailedPrecondition},
+	{err: session.ErrNodeNotRunning, code: connect.CodeFailedPrecondition},
 	{err: session.ErrNotAVMNode, code: connect.CodeFailedPrecondition},
+	{err: session.ErrNoDisplay, code: connect.CodeFailedPrecondition},
 	{err: orchestration.ErrRunInProgress, code: connect.CodeFailedPrecondition},
 	{err: session.ErrDockerRefused, code: connect.CodeFailedPrecondition},
 	{err: orchestration.ErrDeployInProgress, code: connect.CodeFailedPrecondition},
 	{err: orchestration.ErrShuttingDown, code: connect.CodeUnavailable},
 	{err: session.ErrVMNotReady, code: connect.CodeUnavailable},
-	{err: session.ErrVMMonitorBusy, code: connect.CodeUnavailable},
 	{err: management.ErrInvalidScenarioID, code: connect.CodeInvalidArgument},
 	{err: session.ErrInvalidConditioning, code: connect.CodeInvalidArgument},
+	{err: session.ErrInvalidSnapshotName, code: connect.CodeInvalidArgument},
 	{err: orchestration.ErrNothingToDelete, code: connect.CodeInvalidArgument},
 }
 
@@ -486,11 +467,10 @@ func toProtoSummary(s session.Summary) *heraclesv1.Summary {
 // toProtoMetrics maps a Control node-metrics snapshot onto its proto message.
 func toProtoMetrics(m session.NodeMetrics) *heraclesv1.NodeMetrics {
 	return &heraclesv1.NodeMetrics{
-		Node:          m.Node,
 		CpuPercent:    m.CPUPercent,
+		OnlineCpus:    m.OnlineCPUs,
 		MemBytes:      m.MemBytes,
 		MemLimitBytes: m.MemLimitBytes,
-		UptimeSeconds: m.UptimeSeconds,
 	}
 }
 
@@ -504,12 +484,13 @@ func toProtoSignalDiagnostics(d session.SignalDiagnostics) *heraclesv1.SignalDia
 func toProtoStatus(s session.Status) *heraclesv1.StatusResponse {
 	nodes := mapSlice(s.Nodes, func(n session.NodeStatus) *heraclesv1.NodeStatus {
 		return &heraclesv1.NodeStatus{
-			Name:     n.Name,
-			Image:    n.Image,
-			State:    n.State,
-			Health:   n.Health,
-			ExitCode: clampInt32(n.ExitCode),
-			Ip:       n.IP,
+			Name:          n.Name,
+			Image:         n.Image,
+			State:         n.State,
+			UptimeSeconds: int64(n.Uptime / time.Second),
+			Health:        n.Health,
+			ExitCode:      clampInt32(n.ExitCode),
+			Ip:            n.IP,
 		}
 	})
 	return &heraclesv1.StatusResponse{Phase: phases[s.Phase], Failure: s.Failure, RunId: s.RunID, Nodes: nodes}
@@ -699,7 +680,7 @@ func (h *ControlHandler) DownloadObservedFile(ctx context.Context, req *connect.
 	if err != nil {
 		return mapControlError(err)
 	}
-	return sendChunks(rc, h.chunkBytes, mapControlError, func(chunk []byte) error {
+	return sendChunks(rc, h.chunkBytes, false, mapControlError, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.DownloadObservedFileResponse{Chunk: chunk})
 	})
 }
@@ -715,7 +696,7 @@ func (h *ControlHandler) DownloadObservedRun(ctx context.Context, req *connect.R
 	if err != nil {
 		return mapControlError(err)
 	}
-	return sendChunks(rc, h.chunkBytes, mapControlError, func(chunk []byte) error {
+	return sendChunks(rc, h.chunkBytes, false, mapControlError, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.DownloadObservedRunResponse{Chunk: chunk})
 	})
 }

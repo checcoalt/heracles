@@ -179,10 +179,12 @@ type ControlServiceClient interface {
 	// through what happens while it runs to the end of its teardown, when the stream
 	// ends; none is ever left out. NOT_FOUND for a scenario that is not deployed.
 	Events(context.Context, *connect.Request[v1.EventsRequest]) (*connect.ServerStreamForClient[v1.Event], error)
-	// Logs streams one node's container logs. With follow set the stream stays
-	// open and new lines arrive live; otherwise it ends once the existing logs are
-	// sent. The client cancels the call to stop following.
-	Logs(context.Context, *connect.Request[v1.LogsRequest]) (*connect.ServerStreamForClient[v1.LogLine], error)
+	// Logs streams one node's container log, stdout and stderr as the node wrote
+	// them. With follow set the stream stays open and carries what the node writes as
+	// it does; otherwise it ends once the existing log is sent. The client cancels
+	// the call to stop following. A node whose container is gone answers
+	// FAILED_PRECONDITION.
+	Logs(context.Context, *connect.Request[v1.LogsRequest]) (*connect.ServerStreamForClient[v1.LogsResponse], error)
 	// RestartNode restarts one node's container without touching the rest of the
 	// scenario.
 	RestartNode(context.Context, *connect.Request[v1.RestartNodeRequest]) (*connect.Response[v1.RestartNodeResponse], error)
@@ -198,18 +200,27 @@ type ControlServiceClient interface {
 	// Snapshot saves a vm node's full running guest state (RAM and device
 	// state) under name, via QEMU's QMP-driven savevm -- an episode reset far
 	// cheaper than RemoveNode's full container rebuild. RestoreSnapshot later
-	// brings the guest straight back to it.
+	// brings the guest straight back to it. Snapshot, RestoreSnapshot and
+	// ListSnapshots wait their turn behind the scenario's other changes and, for a
+	// while, for a guest still booting, then answer UNAVAILABLE; a node that is not a
+	// vm, or that is stopped or paused, answers FAILED_PRECONDITION. A snapshot
+	// or a restore goes on when its client leaves.
 	Snapshot(context.Context, *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error)
 	// RestoreSnapshot loads a vm node's snapshot previously written by
-	// Snapshot, replacing its current running state with it.
+	// Snapshot, replacing its current running state with it. A name the guest does
+	// not hold answers NOT_FOUND and leaves the guest as it is. When the load
+	// fails or QEMU gives no answer in time, the guest may be half restored: the error
+	// says so and the node is stopped, one linked to a hardware node included, which
+	// only a new deploy starts again.
 	RestoreSnapshot(context.Context, *connect.Request[v1.RestoreSnapshotRequest]) (*connect.Response[v1.RestoreSnapshotResponse], error)
 	// ListSnapshots lists a running vm node's snapshots, newest first, as
 	// QEMU reports them (query-block). The disks run on a temporary overlay,
 	// so the snapshots live only as long as the node's QEMU process: a node
 	// restart or a redeploy starts with none. Errors map as Snapshot's.
 	ListSnapshots(context.Context, *connect.Request[v1.ListSnapshotsRequest]) (*connect.Response[v1.ListSnapshotsResponse], error)
-	// Metrics reports one node's observed resource usage (CPU, memory, network,
-	// uptime). It blocks briefly while the daemon samples CPU.
+	// Metrics reports one node's observed CPU and memory usage. It blocks briefly
+	// while the daemon samples CPU. A node whose container is gone answers
+	// FAILED_PRECONDITION.
 	Metrics(context.Context, *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error)
 	// ConditionLink changes, on a running scenario's wired link, what the
 	// frames leaving and arriving at one of its endpoints are subjected to,
@@ -336,7 +347,7 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(controlServiceMethods.ByName("Events")),
 			connect.WithClientOptions(opts...),
 		),
-		logs: connect.NewClient[v1.LogsRequest, v1.LogLine](
+		logs: connect.NewClient[v1.LogsRequest, v1.LogsResponse](
 			httpClient,
 			baseURL+ControlServiceLogsProcedure,
 			connect.WithSchema(controlServiceMethods.ByName("Logs")),
@@ -476,7 +487,7 @@ type controlServiceClient struct {
 	resume               *connect.Client[v1.ResumeRequest, v1.ResumeResponse]
 	status               *connect.Client[v1.StatusRequest, v1.StatusResponse]
 	events               *connect.Client[v1.EventsRequest, v1.Event]
-	logs                 *connect.Client[v1.LogsRequest, v1.LogLine]
+	logs                 *connect.Client[v1.LogsRequest, v1.LogsResponse]
 	restartNode          *connect.Client[v1.RestartNodeRequest, v1.RestartNodeResponse]
 	stopNode             *connect.Client[v1.StopNodeRequest, v1.StopNodeResponse]
 	removeNode           *connect.Client[v1.RemoveNodeRequest, v1.RemoveNodeResponse]
@@ -545,7 +556,7 @@ func (c *controlServiceClient) Events(ctx context.Context, req *connect.Request[
 }
 
 // Logs calls heracles.v1.ControlService.Logs.
-func (c *controlServiceClient) Logs(ctx context.Context, req *connect.Request[v1.LogsRequest]) (*connect.ServerStreamForClient[v1.LogLine], error) {
+func (c *controlServiceClient) Logs(ctx context.Context, req *connect.Request[v1.LogsRequest]) (*connect.ServerStreamForClient[v1.LogsResponse], error) {
 	return c.logs.CallServerStream(ctx, req)
 }
 
@@ -706,10 +717,12 @@ type ControlServiceHandler interface {
 	// through what happens while it runs to the end of its teardown, when the stream
 	// ends; none is ever left out. NOT_FOUND for a scenario that is not deployed.
 	Events(context.Context, *connect.Request[v1.EventsRequest], *connect.ServerStream[v1.Event]) error
-	// Logs streams one node's container logs. With follow set the stream stays
-	// open and new lines arrive live; otherwise it ends once the existing logs are
-	// sent. The client cancels the call to stop following.
-	Logs(context.Context, *connect.Request[v1.LogsRequest], *connect.ServerStream[v1.LogLine]) error
+	// Logs streams one node's container log, stdout and stderr as the node wrote
+	// them. With follow set the stream stays open and carries what the node writes as
+	// it does; otherwise it ends once the existing log is sent. The client cancels
+	// the call to stop following. A node whose container is gone answers
+	// FAILED_PRECONDITION.
+	Logs(context.Context, *connect.Request[v1.LogsRequest], *connect.ServerStream[v1.LogsResponse]) error
 	// RestartNode restarts one node's container without touching the rest of the
 	// scenario.
 	RestartNode(context.Context, *connect.Request[v1.RestartNodeRequest]) (*connect.Response[v1.RestartNodeResponse], error)
@@ -725,18 +738,27 @@ type ControlServiceHandler interface {
 	// Snapshot saves a vm node's full running guest state (RAM and device
 	// state) under name, via QEMU's QMP-driven savevm -- an episode reset far
 	// cheaper than RemoveNode's full container rebuild. RestoreSnapshot later
-	// brings the guest straight back to it.
+	// brings the guest straight back to it. Snapshot, RestoreSnapshot and
+	// ListSnapshots wait their turn behind the scenario's other changes and, for a
+	// while, for a guest still booting, then answer UNAVAILABLE; a node that is not a
+	// vm, or that is stopped or paused, answers FAILED_PRECONDITION. A snapshot
+	// or a restore goes on when its client leaves.
 	Snapshot(context.Context, *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error)
 	// RestoreSnapshot loads a vm node's snapshot previously written by
-	// Snapshot, replacing its current running state with it.
+	// Snapshot, replacing its current running state with it. A name the guest does
+	// not hold answers NOT_FOUND and leaves the guest as it is. When the load
+	// fails or QEMU gives no answer in time, the guest may be half restored: the error
+	// says so and the node is stopped, one linked to a hardware node included, which
+	// only a new deploy starts again.
 	RestoreSnapshot(context.Context, *connect.Request[v1.RestoreSnapshotRequest]) (*connect.Response[v1.RestoreSnapshotResponse], error)
 	// ListSnapshots lists a running vm node's snapshots, newest first, as
 	// QEMU reports them (query-block). The disks run on a temporary overlay,
 	// so the snapshots live only as long as the node's QEMU process: a node
 	// restart or a redeploy starts with none. Errors map as Snapshot's.
 	ListSnapshots(context.Context, *connect.Request[v1.ListSnapshotsRequest]) (*connect.Response[v1.ListSnapshotsResponse], error)
-	// Metrics reports one node's observed resource usage (CPU, memory, network,
-	// uptime). It blocks briefly while the daemon samples CPU.
+	// Metrics reports one node's observed CPU and memory usage. It blocks briefly
+	// while the daemon samples CPU. A node whose container is gone answers
+	// FAILED_PRECONDITION.
 	Metrics(context.Context, *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error)
 	// ConditionLink changes, on a running scenario's wired link, what the
 	// frames leaving and arriving at one of its endpoints are subjected to,
@@ -1092,7 +1114,7 @@ func (UnimplementedControlServiceHandler) Events(context.Context, *connect.Reque
 	return connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.Events is not implemented"))
 }
 
-func (UnimplementedControlServiceHandler) Logs(context.Context, *connect.Request[v1.LogsRequest], *connect.ServerStream[v1.LogLine]) error {
+func (UnimplementedControlServiceHandler) Logs(context.Context, *connect.Request[v1.LogsRequest], *connect.ServerStream[v1.LogsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.Logs is not implemented"))
 }
 

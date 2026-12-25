@@ -29,6 +29,7 @@ import (
 	"heracles/backend/adapters/nftables"
 	"heracles/backend/adapters/socketcan"
 	"heracles/backend/config"
+	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/logging"
 	"heracles/backend/orchestration/sources"
@@ -67,10 +68,6 @@ type recordingDeployer struct {
 	execCalls      int
 	execReadyAfter int
 	execFatal      bool
-	// noShell makes every FindShell candidate probe (a distinct Exec shape,
-	// `test -x <path>`) report "not present", independent of the vm-readiness
-	// scripting above.
-	noShell bool
 	// OpenShell scripting: openShellErr fails every call; otherwise each call
 	// returns a fresh fakeShellSession, recorded in shellSessions/shellArgv.
 	openShellErr  error
@@ -271,21 +268,12 @@ func (d *recordingDeployer) RemoveByLabels(ctx context.Context, labels map[strin
 	return 0, d.daemon()
 }
 
-func (d *recordingDeployer) Exec(_ context.Context, _ string, argv []string) (int, string, error) {
+func (d *recordingDeployer) Exec(context.Context, string, []string) (int, string, error) {
 	if err := d.daemon(); err != nil {
 		return 0, "", err
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(argv) == 3 && argv[0] == "test" && argv[1] == "-x" {
-		// A FindShell candidate probe, independent of the vm-readiness
-		// scripting below: the first candidate always "exists" unless
-		// noShell is set.
-		if d.noShell {
-			return 1, "", nil
-		}
-		return 0, "", nil
-	}
 	d.execCalls++
 	if d.execFatal {
 		return 2, "broken spec", nil
@@ -301,7 +289,7 @@ func (d *recordingDeployer) OpenShell(_ context.Context, _ string, argv []string
 }
 
 // OpenBridge opens a session like OpenShell's.
-func (d *recordingDeployer) OpenBridge(_ context.Context, _, _ string, argv []string) (docker.ShellSession, error) {
+func (d *recordingDeployer) OpenBridge(_ context.Context, _, _ string, argv []string) (io.ReadWriteCloser, error) {
 	return d.openSession(argv)
 }
 
@@ -357,7 +345,7 @@ func (d *recordingDeployer) Stats(_ context.Context, _ string) (docker.Container
 	if err := d.daemon(); err != nil {
 		return docker.ContainerMetrics{}, err
 	}
-	return docker.ContainerMetrics{CPUPercent: 12.5, MemBytes: 4096, MemLimitBytes: 8192, UptimeSeconds: 42}, nil
+	return docker.ContainerMetrics{CPUPercent: 12.5, MemBytes: 4096, MemLimitBytes: 8192}, nil
 }
 
 func (d *recordingDeployer) HostInventory(context.Context) (docker.HostInventory, error) {
@@ -1221,7 +1209,7 @@ func fullTestConfig(root string) *config.AppConfig {
 			TutorialsDir:       filepath.Join(root, "tutorials"),
 		},
 		Orchestration: config.Orchestration{TeardownTimeout: time.Second, EvidenceTimeout: time.Second, SourceLockWarnAfter: time.Second},
-		API:           config.API{Address: "127.0.0.1:0", ReadHeaderTimeout: time.Second, ShutdownTimeout: time.Second, IdleTimeout: time.Minute},
+		API:           config.API{Address: "127.0.0.1:0", ReadHeaderTimeout: time.Second, ShutdownTimeout: time.Second, IdleTimeout: time.Minute, NodeSocketTimeout: time.Minute},
 		Deployment: config.Deployment{
 			Images: config.Images{
 				Runner:  config.Image{Image: "heracles/node-runner:test", Context: "runners/node-runner"},
@@ -1230,7 +1218,7 @@ func fullTestConfig(root string) *config.AppConfig {
 				OpenPLC: config.Image{Image: "openplc:test", Context: "runners"},
 			},
 			OpenPLCStep: time.Second, OpenPLCCompileTimeout: time.Second, OpenPLCProjectMaxBytes: 1 << 20, StopTimeout: time.Second, CleanupTimeout: 2 * time.Second, ReadinessTimeout: time.Second,
-			ReadinessInterval: time.Second, NetworkAttachTimeout: time.Second, NetworkAttachInterval: time.Second, FailureLogLines: 20, DefaultPidsLimit: 512,
+			ReadinessInterval: time.Second, VMMonitorTimeout: time.Second, VMSnapshotTimeout: time.Minute, NetworkAttachTimeout: time.Second, NetworkAttachInterval: time.Second, FailureLogLines: 20, DefaultPidsLimit: 512,
 			DNSBlackhole: netip.MustParseAddr("192.0.2.1"), PublishedPortAddress: netip.MustParseAddr("127.0.0.1"),
 			OpcuaKeyBits: 2048, OpcuaCertificateValidity: time.Hour,
 		},
@@ -1243,8 +1231,6 @@ func fullTestConfig(root string) *config.AppConfig {
 			RadioRenameTimeout: time.Second, RadioRenamePollInterval: time.Millisecond,
 			DaemonStartGrace: time.Second, DaemonLogTailBytes: 4096,
 		},
-		Shell:   config.Shell{ReadBufferBytes: 4096, MaxTerminalDimension: 1000},
-		Display: config.Display{ReadBufferBytes: 65536},
 		Diagnostics: config.Diagnostics{
 			HwsimModule: "mac80211_hwsim", MinFreeBytes: 1 << 30, CheckTimeout: time.Second,
 		},
@@ -1858,8 +1844,7 @@ nodes:
 // TestNodeActions checks RestartNode and StopNode act on the right container,
 // reject an unknown node, and report session.ErrNotRunning for a scenario that is not up.
 // TestShell checks a running scenario's node opens a real interactive shell
-// through the orchestrator: the resolved shell path reaches OpenShell,
-// writes/resizes reach the session, and output produced by the session
+// through the orchestrator: writes/resizes reach the session, and output produced by the session
 // reaches the caller's Read. It also checks the not-deployed guard.
 func TestShell(t *testing.T) {
 	root := t.TempDir()
@@ -1896,8 +1881,8 @@ nodes:
 	}
 
 	dep.mu.Lock()
-	if len(dep.shellArgv) != 1 || dep.shellArgv[0][0] != "/bin/bash" {
-		t.Fatalf("shellArgv = %v, want the resolved shell as argv[0]", dep.shellArgv)
+	if len(dep.shellArgv) != 1 || !slices.Equal(dep.shellArgv[0], deployment.ShellCommand) {
+		t.Fatalf("shellArgv = %v, want one shell", dep.shellArgv)
 	}
 	fake := dep.shellSessions[0]
 	dep.mu.Unlock()
@@ -1917,30 +1902,6 @@ nodes:
 	}
 	if string(buf[:n]) != "output line\n" {
 		t.Fatalf("Read() = %q, want %q", buf[:n], "output line\n")
-	}
-}
-
-// TestShellNoUsableShell checks a container with none of the candidate
-// shells fails Shell with a clear error, not a session opened against a
-// nonexistent binary.
-func TestShellNoUsableShell(t *testing.T) {
-	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-signals:
-  - id: s
-nodes:
-  - {name: plc1, image: img}
-`)
-	dep := &recordingDeployer{noShell: true}
-	o := newTestOrch(t, root, dep, &recordingLinker{})
-	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
-		t.Fatalf("Deploy() = %v", err)
-	}
-	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, session.PhaseRunning)
-
-	if _, err := o.Shell(context.Background(), "demo", "plc1"); err == nil {
-		t.Fatal("Shell() = nil, want an error (no usable shell)")
 	}
 }
 
@@ -2057,7 +2018,7 @@ nodes:
 	if err != nil {
 		t.Fatalf("Metrics() = %v", err)
 	}
-	if m.Node != "plc1" || m.CPUPercent != 12.5 || m.MemBytes != 4096 || m.UptimeSeconds != 42 {
+	if m.CPUPercent != 12.5 || m.MemBytes != 4096 || m.MemLimitBytes != 8192 {
 		t.Errorf("metrics = %+v", m)
 	}
 	if _, err := o.Metrics(context.Background(), "demo", "ghost"); !errors.Is(err, session.ErrNodeNotFound) {

@@ -61,6 +61,8 @@ func storageDirs(home string) []string {
 // own values, then its text edit. A key the template lacks is an error, so a
 // renamed key fails the harness.
 func patchConfig(template, home, address string, o options) (string, error) {
+	// Images of their own: the tests never replace those of a Heracles in use here
+	template = strings.ReplaceAll(template, `:latest"`, `:e2e"`)
 	values := [][2]string{
 		{"scenarios_dir", filepath.Join(home, "scenarios")},
 		{"custom_node_types_dir", filepath.Join(home, "nodes", "custom")},

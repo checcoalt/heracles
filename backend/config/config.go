@@ -30,10 +30,6 @@ type AppConfig struct {
 	Management Management `toml:"management"`
 	// Wireless holds settings for the hwsim wireless-link path.
 	Wireless Wireless `toml:"wireless"`
-	// Shell holds settings for the per-node interactive shell WebSocket.
-	Shell Shell `toml:"shell"`
-	// Display holds settings for the per-node VM display WebSocket.
-	Display Display `toml:"display"`
 	// Diagnostics holds settings for the host-readiness checks.
 	Diagnostics Diagnostics `toml:"diagnostics"`
 	// HostUsage holds settings for the host-wide CPU/memory usage panel.
@@ -149,8 +145,6 @@ func Validate(cfg *AppConfig) error {
 		cfg.Deployment.validate(),
 		cfg.Management.validate(),
 		cfg.Wireless.validate(),
-		cfg.Shell.validate(),
-		cfg.Display.validate(),
 		cfg.Diagnostics.validate(),
 		cfg.HostUsage.validate(),
 		cfg.Signal.validate(),

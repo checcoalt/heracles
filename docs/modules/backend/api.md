@@ -106,9 +106,9 @@ text, through `serviceError`: the refusals with a detail, then the service's own
 then the errors every service shares. A source conflict carries a `SourceConflict` detail, a
 version-control refusal a `VersionControlError`, a GitHub refusal a `GitHubError`, a Docker daemon the backend could not reach Unavailable with a
 `DependencyUnavailable` detail; a client's own cancellation is Canceled, a deadline DeadlineExceeded,
-a deploy that arrives after shutdown began Unavailable, a snapshot call on a vm whose QMP monitor is
-not up yet (`orchestration.ErrVMNotReady`, most often right after a deploy) or held by another client
-(`orchestration.ErrVMMonitorBusy`) Unavailable without a detail, so the caller may retry, an upload
+a deploy that arrives after shutdown began Unavailable, a call that needs something a vm does not serve yet
+(`session.ErrVMNotReady`) Unavailable without a detail, so the caller may retry, a call that needs the
+container of a node that is stopped, paused or gone (`session.ErrNodeNotRunning`) FailedPrecondition, an upload
 session past its cap or without room on the disk ResourceExhausted, a scenario that does not exist NotFound, and an
 error no sentinel names Internal, on a read as on a write.
 A scenario whose source, as it is on disk, does not decode or validate
@@ -150,10 +150,11 @@ background says nothing about the request, so it is never NotFound or DeadlineEx
 that ends cleanly is an operation that succeeded, or a deploy that was stopped. One that its context ends,
 as when the backend stops, ends with that error. `DownloadDeployLog`
 sends the events of the last deploy as the other streams do.
-`forwardLogs` sends a node's log line by line, splitting a
-line longer than the frame size. `sendChunks` sends a download (observer file, observer run archive, export,
-scenario file) in frames of `management.download_chunk_bytes`, each full but the last, none for an empty file; a read failure is mapped like any error, a send failure ends the stream as it
-is.
+`sendChunks` sends a download (observer file, observer run archive, export, scenario file, node log)
+in frames of `management.download_chunk_bytes`, each full but the last, none for an empty file; a read
+failure is mapped like any error, a send failure ends the stream as it is. A log that is followed is
+the exception: each frame leaves as soon as the node has written something. The bytes are the node's
+own, cut anywhere, so a client that shows lines joins them.
 `DownloadObservedRun` identifies the run like `DownloadObservedFile` and streams the gzip-compressed
 tar `orchestration` builds; an unknown scenario or run is NotFound, and a failure while archiving
 reaches the client as the stream's error.
@@ -176,7 +177,7 @@ attached as the `SourceConflict` detail is): the Docker RPCs (`ListDockerResourc
 `Resume`, `Logs`, `Metrics`, `ConditionLink`, `RestartNode`, `StopNode`, `RemoveNode`, `Snapshot`,
 `RestoreSnapshot`, `ListSnapshots`); the `Build`, `Deploy` and `Destroy` streams end with it (see
 Streams and downloads). The Management RPCs that compile an OpenPLC project in a container map it the
-same way. The node WebSockets (shell, display) carry no Connect detail: their `error` frame holds the
+same way. The node WebSockets (shell, display) carry no Connect detail: they send the
 error's text, which starts with "the docker daemon cannot be reached". The detail is what tells "the
 backend is up, its Docker daemon is not" from an Unavailable that carries none: a proxy in front of a
 backend that is down, or a backend shutting down. A daemon's refusal
@@ -190,23 +191,37 @@ Docker failure keeps its code: Internal, or Canceled and DeadlineExceeded for th
 
 ### Node WebSockets
 
-The shell bridges JSON frames (`input`, `resize`, `output`, `error`, `closed`) to a node's
-interactive shell; the display relays raw RFB bytes to a VM's framebuffer. `OriginPolicy` decides which
-pages may open them, as for every other request. The session runs under a context logger tagged with the scenario and node. A session that
-cannot open is reported to the client (an `error` frame, or a policy-violation close whose reason
-fits the frame) and logged at `ERROR` only when the backend is at fault.
+One handler (`socket.go`) serves both: the shell joins a terminal to a node's interactive shell or a
+vm's serial console, the display a VNC client to a vm's framebuffer.
+
+| Message | From | Holds |
+| :--- | :--- | :--- |
+| binary | both | the session's bytes: terminal input and output, or the RFB stream |
+| text | client, shell only | the terminal's size, `{"rows": 24, "cols": 80}`, each from 1 to 65535 |
+| text | server | the whole error that ended the session, right before the socket closes |
+
+Any other text message closes the socket as a policy violation. The close code tells how the session
+ended, also when the client was typing at that moment: 1000 when it ended by itself, 1013 when it could not open but may later (a vm still booting,
+an unreachable Docker daemon, no answer within the opening's limit), 1008 for a request that is
+refused (an unknown or stopped node, the display of a vm without one), 1011 for a fault of the backend
+or a session that broke, as when its program does not read its input for `api.node_socket_timeout` after a
+big paste. A client that leaves closes the session, which ends the shell and its
+foreground program ([`adapters/docker`](adapters/docker.md)). `OriginPolicy` decides which pages may
+open the sockets, as for every other request. The session runs under a context logger tagged with the
+scenario and node, and one that cannot open is logged at `ERROR` when the backend is at fault, at `DEBUG` for a vm still
+booting, whose display page asks again every moment, and at `WARN` for any other refusal.
 
 ## Boundaries
 
 - **Configuration.** `HandlerOptions` reads `management.upload_chunk_bytes` and
   `management.max_file_bytes`; the download frame size is `management.download_chunk_bytes`
   ([`[management]`](../../config-reference.md#management)). `OriginPolicy` takes
-  `api.allowed_origins` ([`[api]`](../../config-reference.md#api)), and the node WebSockets the
-  `[shell]` and `[display]` buffer sizes. The static site serves `paths.frontend_dist_dir`
+  `api.allowed_origins` ([`[api]`](../../config-reference.md#api)), and the node WebSockets
+  `api.node_socket_timeout`, the limit on opening their session and on each write to it. The static site serves `paths.frontend_dist_dir`
   ([`[paths]`](../../config-reference.md#paths)).
 - **Fixed bounds.** A request message is read up to the largest of 16 MiB,
-  `management.upload_chunk_bytes` and `management.max_file_bytes`, plus 64 KiB. A WebSocket close
-  reason is cut to 123 bytes.
+  `management.upload_chunk_bytes` and `management.max_file_bytes`, plus 64 KiB. A node WebSocket takes
+  and sends at most 32 KiB in one message.
 - **Host resources.** None directly: every host effect goes through the orchestration services. The
   static site reads files under `paths.frontend_dist_dir`, which a browser keeps when they are named
   after their content (`/assets/`) and asks about again at every visit otherwise.
@@ -220,9 +235,9 @@ fits the frame) and logged at `ERROR` only when the backend is at fault.
 
 ## Invariants and errors
 
-- A request id, scenario id or node name is trimmed; an empty one is InvalidArgument, as is a
-  snapshot name with a space or control character, a leading quote, or only digits (QEMU would
-  match an all-digit name against snapshot ids).
+- A request id, scenario id or node name is trimmed; an empty one is InvalidArgument, as is an
+  empty snapshot name. A name `Snapshot` refuses (`session.ErrInvalidSnapshotName`) is InvalidArgument
+  too, and one `RestoreSnapshot` does not find NotFound.
 - An export or a commit carries no node's secret in clear unless the request asks for it.
 - Every failed request is logged once: `ERROR` for Internal, Unknown, Unavailable and DataLoss,
   `WARN` for a refusal, `DEBUG` when the client went away or polled a scenario that is not running.
@@ -234,7 +249,7 @@ fits the frame) and logged at `ERROR` only when the backend is at fault.
   its `PROBLEM_TARGET_KIND_*` value (an unknown kind as UNSPECIFIED); an unknown scenario is
   NotFound. `ListSnapshots` keeps the service's order (newest first), sends each date as a
   `Timestamp`, and maps errors as `Snapshot`: a scenario not running or an unknown node
-  NotFound, a node that is not a vm FailedPrecondition.
+  NotFound, a node that is not a vm or does not run FailedPrecondition.
 - `ListNodeSignals` sends one entry per node, or the entry of the node the request names, in the
   service's order, each direction on its `SIGNAL_DIRECTION_*` value; code that does not say its
   signals is its node's `error`. A node the scenario lacks is NotFound.

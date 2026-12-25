@@ -74,9 +74,12 @@ export const Deployed: Story = {
         ['eth1', '10.10.0.11/24'],
         ['container', 'heracles-swat-s1-plc-1'],
       ],
-      cpuPercent: 8,
-      memoryMib: 182,
-      memoryLimitMib: 512,
+      usage: {
+        cpuPercent: 142.33,
+        cores: 8,
+        memoryBytes: 182 * 1024 * 1024,
+        memoryLimitBytes: 512 * 1024 * 1024,
+      },
     },
   },
 };

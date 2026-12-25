@@ -290,7 +290,10 @@ class Run:
         """
         self._require_format()
         return SignalSeries.parse(
-            line for f in self.files("signals-") for line in _whole_lines(self.stream(f.path))
+            line.decode()
+            for f in self.files("signals-")
+            for line in split_lines(self.stream(f.path))
+            if line.endswith(b"\n")
         )
 
     def seeds(self) -> dict[str, dict[str, bytes]]:
@@ -339,18 +342,23 @@ class Run:
             )
 
 
-def _whole_lines(chunks: Iterable[bytes]) -> Iterator[str]:
-    """Yield the newline-terminated lines of a chunked file, leaving out an unterminated tail.
+def split_lines(chunks: Iterable[bytes]) -> Iterator[bytes]:
+    """Yield the lines of a chunked file with their newline, which an open last line lacks.
 
     Raises:
         HeraclesError: When a line grows past ``MAX_READ_BYTES``.
     """
-    pending = b""
+    pending = bytearray()
     for chunk in chunks:
-        *lines, pending = (pending + chunk).split(b"\n")
-        yield from (line.decode() for line in lines)
+        head, *rest = chunk.split(b"\n")
+        pending += head
+        for part in rest:
+            yield bytes(pending) + b"\n"
+            pending = bytearray(part)
         if len(pending) > MAX_READ_BYTES:
             raise HeraclesError(f"a line exceeds {MAX_READ_BYTES} bytes")
+    if pending:
+        yield bytes(pending)
 
 
 def _local_path(root: Path, remote: str) -> Path:

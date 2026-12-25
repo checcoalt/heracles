@@ -88,6 +88,7 @@ export function TopologyCanvas({
   onNotice,
   onLogs,
   onShell,
+  onDisplay,
   onSaveToMyNodes,
   foreign,
   onAddNodeAt,
@@ -339,7 +340,7 @@ export function TopologyCanvas({
   const { nodeMenu, canvasMenu, linkMenu } = canvasMenus({
     canvas,
     locked,
-    deployed: nodeStates !== undefined,
+    nodeStates,
     onNotice,
     onOpenNode,
     onOpenLink,
@@ -348,6 +349,7 @@ export function TopologyCanvas({
     onSnapshot,
     onRestore,
     onShell,
+    onDisplay,
     onSaveToMyNodes,
     foreign,
     onAddNodeAt,
@@ -699,6 +701,7 @@ export function TopologyCanvas({
             nodeActions={{
               ...(onLogs && { onLogs }),
               ...(onShell && { onShell }),
+              ...(onDisplay && { onDisplay }),
               ...(onStopNode && { onStop: onStopNode }),
               ...(onStartNode && { onStart: onStartNode }),
               ...(onSnapshot && { onSnapshot }),

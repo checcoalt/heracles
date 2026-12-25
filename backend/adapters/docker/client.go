@@ -337,8 +337,8 @@ func labelFilters(labels map[string]string) client.Filters {
 }
 
 // Logs returns a container's combined stdout and stderr, staying open for new
-// lines when follow is set; tail limits the backlog (0 means all). The caller
-// closes the reader, which also closes the daemon stream.
+// lines when follow is set; tail limits the backlog (0 means all). The daemon
+// stream closes with ctx, or with the reader, which the caller closes.
 func (c *Client) Logs(ctx context.Context, id string, follow bool, tail int) (io.ReadCloser, error) {
 	tailOpt := "all"
 	if tail > 0 {
@@ -354,17 +354,15 @@ func (c *Client) Logs(ctx context.Context, id string, follow bool, tail int) (io
 		return nil, fmt.Errorf("logs for container %s: %w", id, err)
 	}
 	logging.Trace(ctx, nil, "opened container log stream", "container_id", id, "follow", follow, "tail", tailOpt)
-	return demux(ctx, raw), nil
+	return demux(raw), nil
 }
 
 // demux strips the daemon's stdout/stderr frame headers from raw into one
-// plain stream, closing raw when ctx ends, the copy ends or the reader closes.
-func demux(ctx context.Context, raw io.ReadCloser) io.ReadCloser {
+// plain stream, closing raw when the copy ends or the reader closes.
+func demux(raw io.ReadCloser) io.ReadCloser {
 	pr, pw := io.Pipe()
-	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
 	go func() {
 		_, copyErr := stdcopy.StdCopy(pw, pw, raw)
-		stop()
 		_ = raw.Close()
 		_ = pw.CloseWithError(copyErr)
 	}()
@@ -399,6 +397,7 @@ func (c *Client) Inspect(ctx context.Context, id string) (ContainerState, error)
 			st.Netns = netnsPath(pid)
 		}
 		st.State = ContainerStatus(info.Container.State.Status)
+		st.Uptime = uptime(info.Container.State, time.Now())
 		if info.Container.State.Health != nil {
 			st.Health = string(info.Container.State.Health.Status)
 		}

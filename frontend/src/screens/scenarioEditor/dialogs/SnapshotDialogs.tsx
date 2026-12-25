@@ -11,14 +11,14 @@ import {
 import { formatBytes } from '../../../format/bytes';
 import { useSubmit } from '../../../hooks/useSubmit';
 import { SnapshotIcon, SpinnerIcon } from '../../../icons';
-import { newestFirst, nextSnapshotName, snapshotNameError, type Snapshot } from './snapshots';
+import { nextSnapshotName, snapshotNameError, type Snapshot } from './snapshots';
 import './dialogs.css';
 
 const LIFETIME = 'Snapshots last until the node stops: a restart or a redeploy clears them.';
 
 interface SnapshotListProps {
   node: string;
-  /** Undefined while the backend has not answered. */
+  /** The newest first; undefined while the backend has not answered. */
   snapshots: readonly Snapshot[] | undefined;
 }
 
@@ -36,7 +36,7 @@ function SnapshotList({ node, snapshots }: SnapshotListProps) {
     <>
       <h3 className="sc-dlg__sub">Snapshots of {node}</h3>
       <ul className="sc-dlg__snaps">
-        {newestFirst(snapshots).map((s) => (
+        {snapshots.map((s) => (
           <li key={s.name}>
             <span className="sc-dlg__mono">{s.name}</span>
             <span className="sc-dlg__dim">
@@ -130,16 +130,15 @@ export interface RestoreDialogProps {
 
 /** Restores a running VM to one of its snapshots, the latest chosen. */
 export function RestoreDialog({ node, snapshots, onRestore, onTakeSnapshot, onClose }: RestoreDialogProps) {
-  const list = snapshots ? newestFirst(snapshots) : undefined;
   const [chosen, setChosen] = useState<string>();
-  const value = chosen ?? list?.[0]?.name ?? '';
+  const value = chosen ?? snapshots?.[0]?.name ?? '';
   const { busy, failure, run } = useSubmit();
 
   const restore = async () => {
     await run(() => onRestore(value), onClose);
   };
 
-  const empty = list?.length === 0;
+  const empty = snapshots?.length === 0;
   return (
     <Dialog
       open
@@ -161,7 +160,7 @@ export function RestoreDialog({ node, snapshots, onRestore, onTakeSnapshot, onCl
               label="Restore"
               variant="danger"
               busy={busy}
-              {...(list ? {} : { disabledReason: 'Waiting for the list of snapshots.' })}
+              {...(snapshots ? {} : { disabledReason: 'Waiting for the list of snapshots.' })}
               onClick={() => void restore()}
             />
           </>
@@ -178,13 +177,13 @@ export function RestoreDialog({ node, snapshots, onRestore, onTakeSnapshot, onCl
             The VM goes back to the moment of the snapshot. What changed in it since is lost; the other nodes
             keep running.
           </p>
-          {list ? (
+          {snapshots ? (
             <RadioGroup
               legend="Snapshot"
               value={value}
               onChange={setChosen}
               error={failure}
-              options={list.map((s) => ({
+              options={snapshots.map((s) => ({
                 value: s.name,
                 label: s.name,
                 description: `${formatBytes(s.sizeBytes)}, taken ${s.taken.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`,

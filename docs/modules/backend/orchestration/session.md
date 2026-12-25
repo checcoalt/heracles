@@ -76,7 +76,7 @@ classDiagram
 | `Status`, `NodeMetrics`, `SignalDiagnostics`, `Summary` | Snapshots returned to the API. `Summarize` fills a `Summary` from the descriptor; its `Revision`, `GitHubRepository`, `Phase` (that of the scenario's session; without one `stopped`, or `failed` while its last run is recorded as failed), `Failure` (why the phase is `failed`, in one line) and `UpdatedAt` (when the sources last changed, zero when unknown) are set by the orchestrator, which owns the sources and the live sessions. |
 | `NodeTypeCount` | A `Summary`'s breakdown of its nodes by library node type (with the category of the type's first node, empty for a type without one), most numerous first, ties by name. `Summarize` computes it from the resolved scenario at each listing; it is never stored. |
 
-Two locks protect the state. `mu` guards the phase and the deployment state (`mgr`, `ethernetMgr`, the exit generations) for short reads. `ops` serialises the long operations (node operations, pause, resume, link conditioning and teardown), because each of them rewires shared media state over several calls.
+Two locks protect the state. `mu` guards the phase and the deployment state (`mgr`, `ethernetMgr`, the exit generations) for short reads. `ops` serialises the long operations (node operations, VM snapshots, pause, resume, link conditioning and teardown), because each of them rewires shared media state over several calls, or needs the node to stay as it is meanwhile.
 
 ## Data flows
 
@@ -144,7 +144,19 @@ Before stopping a node, the session marks the stop as its own (`quietExit`), so 
 
 ### Exits
 
-A watcher waits on every container. When a container stops without the session having caused it, the session disconnects the node's links, whose other ends stay uncabled, records the exit in the observer run and emits a warning. A per-node generation counter keeps a watcher from an earlier container silent.
+A watcher waits on every container. When a container stops without the session having caused it, the session disconnects the node's links, whose other ends stay uncabled, records the exit in the observer run and emits a warning. It waits for the operation under way, such as a snapshot, but the exit is recorded with the moment it happened. A per-node generation counter keeps a watcher from an earlier container silent.
+
+### Reaching into a node
+
+`Logs` and `Metrics` read a node's container, stopped or not. `Shell`, `Display` and the snapshot calls run a command in it, which Docker refuses while the container is stopped or frozen by a pause. The session asks Docker rather than its own state, so there is one answer and no race: `ErrNodeNotRunning`, for a container that refuses the command as for one that is gone.
+
+| Call | On a vm | On any other node |
+| :--- | :--- | :--- |
+| `Shell` | the guest's serial console, never a shell in the launcher's container | bash, or `sh` where there is none |
+| `Display` | the guest's framebuffer, over QEMU's VNC server; `ErrNoDisplay` for a vm whose `display` is `serial` | `ErrNotAVMNode` |
+| `Snapshot`, `RestoreSnapshot`, `ListSnapshots` | the guest's checkpoints, over QMP | `ErrNotAVMNode` |
+
+A guest that does not serve yet what a call needs is `ErrVMNotReady`. `Shell` and `Display` probe the socket once (`deployment.Bridge.Reachable`) and answer at once, since the client can ask again; the snapshot calls wait.
 
 ### VM snapshots
 
@@ -155,18 +167,21 @@ sequenceDiagram
     participant D as Deployer
     participant Q as qmp.Client
     A->>S: Snapshot(ctx, node, name)
-    S->>D: find the QMP bridge
-    loop while socat finds no socket or no listener, up to 30 s
-        S->>D: open an exec stream
+    S->>S: check the name, take ops
+    loop until QEMU greets, within vm_monitor_timeout
+        S->>D: open an exec stream onto the QMP socket
         S->>Q: negotiate
     end
     S->>Q: savevm name
-    Note over S,D: when ctx ends, the stream is closed
     Q-->>S: reply or error
     S->>D: close the stream
 ```
 
-The QMP client has no context, so the session enforces every bound by closing the exec stream. QEMU serves one monitor client at a time and queues the others without a word, so QMP calls on one node take turns (one token per node, waited for within the caller's context). A whole call, waits included, ends after 10 minutes (`qmpCallBound`, the SDK's lifecycle timeout, as a savevm of a large guest takes minutes) with a deadline error that names the bound, or earlier when the caller's context ends. A bridge that connects but receives no greeting within 10 s (`qmpGreetingWait`) fails with `ErrVMMonitorBusy`: another client holds the monitor. The bridge is opened without a TTY (`Deployer.OpenBridge`), so socat exits when the stream closes and never keeps the monitor after its call; the console and display bridges are opened the same way. The bridge runs as the `qemu` user, who owns the socket (`deployment.QMPBridge`). Right after a deploy, QEMU may not have created its QMP socket yet, or not be listening on it: socat prints its own error and exits, and `Negotiate` fails with a `qmp.GreetingError`. Only when that line says "No such file or directory" or "Connection refused" does the session open a new bridge and try again, pausing 50 ms and doubling each pause up to 1 s, for at most 30 s (`vmMonitorWait`) and never past the caller's context. If the monitor is still down at the bound, the call fails with `ErrVMNotReady` over the last `qmp` error, which quotes socat's line; if the context ends first, with the context's error. Any other failure is returned at once: a different socat line (such as "Permission denied", which no wait would cure), an empty stream, or a QMP error; the API maps those to Internal, quoting socat. `RestoreSnapshot` follows the same path with `loadvm`, and `ListSnapshots` with `query-block`, returning the guest's snapshots newest first (`SnapshotInfo` aliases `qmp.SnapshotInfo`). The snapshots live in the disks' temporary overlay, so a node restart, a rebuild or a redeploy starts with none. A node with no guest fails with `ErrNotAVMNode`.
+A snapshot call is a change to the running scenario like a restart or a pause: it runs under `ops`, so the node is not paused, restarted or stopped meanwhile and QEMU, which serves one monitor client at a time, never has two. A client that left before its turn is refused; one that leaves later ends a listing, but not a snapshot or a restore, since QEMU cannot interrupt a `savevm` or a `loadvm`. Only the scenario's stop does, or `vm_snapshot_timeout`, with a deadline error that names it.
+
+The QMP client blocks on its stream, so the session enforces every bound by closing the exec stream. The bridge runs as the `qemu` user, who owns the socket (`deployment.QMPBridge`), without a TTY, so socat exits when the stream closes and never keeps the monitor after its call. A monitor that is not up yet, or that connects and stays silent, as behind another client, gives no greeting (`qmp.ErrNoGreeting`): the session opens a new bridge every 250 ms until `vm_monitor_timeout`, then fails with `ErrVMNotReady` over the last `qmp` error, which holds socat's complaint.
+
+`Snapshot` refuses a name QEMU would misread (`ErrInvalidSnapshotName`) before it takes its turn. `RestoreSnapshot` answers `ErrSnapshotNotFound` for a name the guest does not hold, and leaves the guest running. When the `loadvm` itself fails, or gives no answer within the limit, the guest may be stopped or half restored inside a container that still runs, so the session stops the node and the error says so: its state is then what it looks like, and a start boots the guest anew. A node linked to host hardware is stopped too, although `StopNode` refuses it: its port cannot follow a new namespace, so only a new deploy starts it again, as the error says. `ListSnapshots` returns the guest's snapshots newest first (`SnapshotInfo` aliases `qmp.SnapshotInfo`). The snapshots live in the disks' temporary overlay, so a node restart, a rebuild or a redeploy starts with none.
 
 ## Boundaries
 
@@ -189,7 +204,7 @@ flowchart LR
 ```
 
 - **Configuration.** The orchestrator passes these values from `config.toml` through `Config`:
-    - [`[deployment]`](../../../config-reference.md#deployment) `readiness_timeout` and `readiness_interval`;
+    - [`[deployment]`](../../../config-reference.md#deployment) `readiness_timeout`, `readiness_interval`, `vm_monitor_timeout` and `vm_snapshot_timeout`;
     - [`[signal]`](../../../config-reference.md#signal) `max_connections`, `start_margin` and `start_timeout`;
     - [`[can]`](../../../config-reference.md#can) `default_bitrate`, `tx_queue_frames` and `restart`;
     - [`[observer]`](../../../config-reference.md#observer) `signal_sample_interval`, `actor_workspace` and `media_queue_records`;
@@ -200,13 +215,13 @@ flowchart LR
 
 ## Invariants and errors
 
-- Long operations never interleave: node operations, pause, resume, link conditioning and teardown hold `ops` for their whole duration.
+- Long operations never interleave: node operations, VM snapshots, pause, resume, link conditioning and teardown hold `ops` for their whole duration.
 - Media are attached and torn down in the order wifi, links, hardware, CAN. A teardown tries every medium and joins all their errors, each named by its medium.
 - A startup that fails or is stopped is always torn down, and a failure's text is the cause, followed by what the teardown left behind.
 - A failure is marked by `DockerError` before its message is built, so when the Docker daemon could not be reached the error event and `Failure` start with "the docker daemon cannot be reached" and `Failure` is `ErrDockerUnreachable`. A rebuilt node's error event is marked the same way.
 - An exit the session caused (stop, restart, rebuild, teardown) is never reported as a node exit. A pause causes none.
-- `Status` returns an error when Docker cannot tell the containers' states: a node is `gone` only when Docker says it has no container.
-- Operations return `ErrNotRunning`, `ErrNotPaused`, `ErrNodeNotFound`, `ErrHardwareNode`, `ErrNotAVMNode`, `ErrVMNotReady` (a vm monitor that stayed down past 30 s, for the snapshot calls), `ErrVMMonitorBusy` (a monitor held by another client), `ErrSignalNotFound`, `ErrLinkNotFound`, `ErrLinkNotWired` (a link whose cable is out because one of its nodes is down) or `ErrInvalidConditioning`, wrapped with the scenario and the node, for the API to map.
+- `Status` returns an error when Docker cannot tell the containers' states: a node is `gone` only when Docker says it has no container. It gives a node's uptime only while its container runs.
+- Operations return `ErrNotRunning`, `ErrNotPaused`, `ErrNodeNotFound`, `ErrNodeNotRunning` (a node that is stopped, paused or without a container), `ErrHardwareNode`, `ErrNotAVMNode`, `ErrNoDisplay`, `ErrVMNotReady`, `ErrInvalidSnapshotName`, `ErrSnapshotNotFound`, `ErrSignalNotFound`, `ErrLinkNotFound`, `ErrLinkNotWired` (a link whose cable is out because one of its nodes is down) or `ErrInvalidConditioning`, wrapped with the scenario and the node, for the API to map.
 - A problem in the observer (a capture, a log, a copied file) is a warning and a note in the run, never a scenario failure.
 
 ## Tests

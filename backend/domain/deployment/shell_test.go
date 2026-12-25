@@ -1,88 +1,49 @@
 package deployment
 
 import (
-	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// TestFindShell checks the first candidate shell that probes present (exit
-// 0) is returned, later candidates are never tried once one succeeds.
-func TestFindShell(t *testing.T) {
-	f := &fakeDeployer{execFn: func(argv []string) (int, string, error) {
-		if argv[2] == "/bin/bash" {
-			return 0, "", nil
+// TestShellCommand checks the command runs bash where the container has it, and sh
+// where it does not.
+func TestShellCommand(t *testing.T) {
+	for _, installed := range []string{"bash", "sh"} {
+		bin := t.TempDir()
+		for name, text := range map[string]string{"sh": "#!/bin/sh\necho sh\n", installed: "#!/bin/sh\necho " + installed + "\n"} {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte(text), 0o700); err != nil { // #nosec G306 -- a program must be executable
+				t.Fatal(err)
+			}
 		}
-		return 1, "", nil
-	}}
-	shell, err := FindShell(context.Background(), f, "container-1")
-	if err != nil {
-		t.Fatalf("FindShell() = %v", err)
-	}
-	if shell != "/bin/bash" {
-		t.Fatalf("FindShell() = %q, want /bin/bash", shell)
-	}
-	if len(f.execed) != 1 {
-		t.Fatalf("probed %d shells, want 1 (stopped at the first hit)", len(f.execed))
-	}
-}
-
-// TestFindShellFallsThrough checks a missing first candidate is skipped in
-// favor of the next one that probes present.
-func TestFindShellFallsThrough(t *testing.T) {
-	f := &fakeDeployer{execFn: func(argv []string) (int, string, error) {
-		if argv[2] == "/bin/sh" {
-			return 0, "", nil
+		cmd := exec.CommandContext(t.Context(), ShellCommand[0], ShellCommand[1:]...) // #nosec G204 -- the command under test
+		cmd.Env = []string{"PATH=" + bin}
+		out, err := cmd.Output()
+		if err != nil || strings.TrimSpace(string(out)) != installed {
+			t.Errorf("with %s installed the shell is %q, %v", installed, out, err)
 		}
-		return 1, "", nil
-	}}
-	shell, err := FindShell(context.Background(), f, "container-1")
-	if err != nil {
-		t.Fatalf("FindShell() = %v", err)
-	}
-	if shell != "/bin/sh" {
-		t.Fatalf("FindShell() = %q, want /bin/sh", shell)
-	}
-	if len(f.execed) != 2 {
-		t.Fatalf("probed %d shells, want 2 (bash missing, then sh)", len(f.execed))
 	}
 }
 
-// TestFindShellNoneFound checks a container with none of the candidate
-// shells fails with an error naming the container, not a silent empty
-// result.
-func TestFindShellNoneFound(t *testing.T) {
-	f := &fakeDeployer{execFn: func([]string) (int, string, error) { return 1, "", nil }}
-	_, err := FindShell(context.Background(), f, "container-1")
-	if err == nil {
-		t.Fatal("FindShell() = nil, want an error")
-	}
-	if !strings.Contains(err.Error(), "container-1") {
-		t.Fatalf("FindShell() error = %v, want it to name the container", err)
-	}
-	if len(f.execed) != len(candidateShells) {
-		t.Fatalf("probed %d shells, want all %d candidates tried", len(f.execed), len(candidateShells))
-	}
-}
-
-// TestFindShellProbeError checks a probe failure (not just a nonzero exit)
-// is surfaced rather than silently treated as "not found".
-func TestFindShellProbeError(t *testing.T) {
-	f := &fakeDeployer{execErr: true}
-	if _, err := FindShell(context.Background(), f, "container-1"); err == nil {
-		t.Fatal("FindShell() = nil, want the exec error")
-	}
-}
-
-// TestConsoleServed checks the socket's presence tells whether the console is
-// served, and that a probe failure is an error, not "not yet".
-func TestConsoleServed(t *testing.T) {
+// TestBridgeReachable checks the probe connects to the bridge's own address, its
+// exit code tells whether something listens there, and a probe that could not run
+// is an error, not "not yet".
+func TestBridgeReachable(t *testing.T) {
 	for code, want := range map[int]bool{0: true, 1: false} {
-		if got, err := ConsoleServed(t.Context(), &fakeDeployer{execCode: code}, "c1"); err != nil || got != want {
-			t.Errorf("exit %d: ConsoleServed = %v, %v, want %v", code, got, err, want)
+		var probe []string
+		f := &fakeDeployer{execFn: func(argv []string) (int, string, error) { probe = argv; return code, "", nil }}
+		got, err := DisplayBridge.Reachable(t.Context(), f, "c1")
+		if err != nil || got != want {
+			t.Errorf("exit %d: Reachable = %v, %v, want %v", code, got, err, want)
+		}
+		if !slices.Contains(probe, DisplayBridge.Address) {
+			t.Errorf("probe = %v, want it to connect to %s", probe, DisplayBridge.Address)
 		}
 	}
-	if _, err := ConsoleServed(t.Context(), &fakeDeployer{execErr: true}, "c1"); err == nil {
-		t.Error("ConsoleServed = nil error, want the exec error")
+	if _, err := DisplayBridge.Reachable(t.Context(), &fakeDeployer{execErr: true}, "c1"); err == nil {
+		t.Error("Reachable = nil error, want the exec error")
 	}
 }

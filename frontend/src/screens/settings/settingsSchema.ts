@@ -126,6 +126,14 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
+    key: 'api.node_socket_timeout',
+    label: 'Shell and display timeout',
+    description:
+      "Time a node's shell or display has to open, and to take each input; one that does not is closed. Positive.",
+    kind: 'duration',
+    advanced: true,
+  },
+  {
     key: 'api.allowed_origins',
     label: 'Allowed origins',
     description:
@@ -201,6 +209,21 @@ export const SETTINGS: readonly SettingDef[] = [
     key: 'deployment.readiness_interval',
     label: 'Readiness interval',
     description: 'Interval between readiness probes. Positive.',
+    kind: 'duration',
+    advanced: true,
+  },
+  {
+    key: 'deployment.vm_monitor_timeout',
+    label: 'VM monitor timeout',
+    description: 'Wait of a snapshot call for a VM that is still booting. Positive.',
+    kind: 'duration',
+    advanced: true,
+  },
+  {
+    key: 'deployment.vm_snapshot_timeout',
+    label: 'VM snapshot timeout',
+    description:
+      'Budget of a whole snapshot call: saving or loading a large guest takes minutes. Must exceed vm_monitor_timeout.',
     kind: 'duration',
     advanced: true,
   },
@@ -696,27 +719,6 @@ export const SETTINGS: readonly SettingDef[] = [
     key: 'github.pull_request_response_max_bytes',
     label: 'Pull request response max size',
     description: 'Bytes of one pull request response.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'shell.read_buffer_bytes',
-    label: 'Read buffer size',
-    description: "Buffer a shell session's output is read into before forwarding.",
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'shell.max_terminal_dimension',
-    label: 'Max terminal dimension',
-    description: 'Rows and columns a resize frame may ask for.',
-    kind: 'number',
-    advanced: true,
-  },
-  {
-    key: 'display.read_buffer_bytes',
-    label: 'Read buffer size',
-    description: "Buffer a VM display session's framebuffer updates are read into.",
     kind: 'bytes',
     advanced: true,
   },

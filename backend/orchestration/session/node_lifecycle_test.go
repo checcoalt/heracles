@@ -107,7 +107,7 @@ func TestInterfacesFollowTheNodeNotTheCable(t *testing.T) {
 
 	// An exit on its own does the same as a stop
 	dep.exit(containerOf("right"), 1)
-	s.containerStopped(ctx, "right", s.exitGen["right"], 1, nil)
+	s.containerStopped(ctx, "right", s.exitGen["right"], time.Now(), 1, nil)
 	rightDown := starInterfaces("right:eth1", "", "hub:eth2", "no cable")
 	check("right exits", nil, rightDown)
 	check("rebuild right", s.RemoveNode(ctx, "right"), starInterfaces())

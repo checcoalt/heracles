@@ -50,17 +50,32 @@ func (s *Session) beginChange(ctx context.Context) (func(), error) {
 }
 
 // containerID returns node's container id: ErrNotRunning before the deploy,
-// ErrNodeNotFound for a node without a container.
+// ErrNodeNotFound for a node the scenario lacks, and ErrNodeNotRunning for one
+// without a container.
 func (s *Session) containerID(node string) (string, error) {
 	mgr := s.deployed()
 	if mgr == nil {
 		return "", fmt.Errorf("scenario %q: %w", s.cfg.ID, ErrNotRunning)
 	}
-	id, ok := mgr.ContainerID(node)
-	if !ok {
+	if _, ok := schema.FindNode(s.cfg.Scenario.Nodes, node); !ok {
 		return "", s.nodeErr(node, ErrNodeNotFound)
 	}
+	id, ok := mgr.ContainerID(node)
+	if !ok {
+		return "", s.nodeErr(node, ErrNodeNotRunning)
+	}
 	return id, nil
+}
+
+// containerErr is nodeErr for err, what the Deployer answered about node's
+// container: one that is stopped, frozen or gone, so that the daemon has nothing to
+// run a command in or to read from, is ErrNodeNotRunning.
+func (s *Session) containerErr(node string, err error) error {
+	if deployment.ContainerGone(err) || deployment.DaemonRefused(err) {
+		// Not wrapped: the refusal is the node's state, not Docker's failure
+		err = fmt.Errorf("%w (%v)", ErrNodeNotRunning, err) //nolint:errorlint // see above
+	}
+	return s.nodeErr(node, err)
 }
 
 // nodeErr wraps err with the scenario and node it concerns.
@@ -189,6 +204,13 @@ func (s *Session) StopNode(ctx context.Context, node string) error {
 	if err != nil {
 		return err
 	}
+	return s.haltNode(ctx, mgr, target, links)
+}
+
+// haltNode stops target, whose links are links, for a caller that holds the
+// operation lock and has decided that it may stop.
+func (s *Session) haltNode(ctx context.Context, mgr *deployment.Manager, target schema.Node, links []schema.Link) error {
+	node := target.Name
 	id, err := s.containerID(node)
 	if err != nil {
 		return err

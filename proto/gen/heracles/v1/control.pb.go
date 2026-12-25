@@ -1436,8 +1436,8 @@ type SnapshotRequest struct {
 	// node is the scenario-unique name of the vm node to snapshot.
 	Node string `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
 	// name identifies the snapshot for a later RestoreSnapshot: one word, not
-	// starting with a quote and not all digits (QEMU would match an all-digit
-	// name against snapshot ids); a name already taken is overwritten.
+	// starting with a quote and not all digits, which QEMU takes for a snapshot's
+	// id; a name already taken is overwritten.
 	Name          string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1539,8 +1539,7 @@ type RestoreSnapshotRequest struct {
 	ScenarioId string `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
 	// node is the scenario-unique name of the vm node to restore.
 	Node string `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
-	// name is the snapshot previously written by Snapshot; an all-digit name is
-	// refused, as on Snapshot.
+	// name is the snapshot previously written by Snapshot.
 	Name          string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1742,8 +1741,7 @@ type SnapshotInfo struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// taken is when it was written, by the host's clock.
 	Taken *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=taken,proto3" json:"taken,omitempty"`
-	// size_bytes is the size of the saved guest state (RAM and devices); 0
-	// when QEMU does not report it.
+	// size_bytes is the size of the saved guest state (RAM and devices).
 	SizeBytes     int64 `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1855,19 +1853,20 @@ func (x *MetricsRequest) GetNode() string {
 	return ""
 }
 
-// NodeMetrics is one node's observed resource usage. Mirrors
-// orchestration.NodeMetrics.
+// NodeMetrics is one node's observed resource usage, in the numbers of
+// docker stats. Mirrors session.NodeMetrics.
 type NodeMetrics struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// node is the node's scenario-unique name.
-	Node string `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
-	// cpu_percent is CPU usage as a percentage of all online CPUs (100 = one core).
-	CpuPercent float64 `protobuf:"fixed64,2,opt,name=cpu_percent,json=cpuPercent,proto3" json:"cpu_percent,omitempty"`
-	// mem_bytes is current memory usage; mem_limit_bytes is its limit.
-	MemBytes      uint64 `protobuf:"varint,3,opt,name=mem_bytes,json=memBytes,proto3" json:"mem_bytes,omitempty"`
-	MemLimitBytes uint64 `protobuf:"varint,4,opt,name=mem_limit_bytes,json=memLimitBytes,proto3" json:"mem_limit_bytes,omitempty"`
-	// uptime_seconds is how long the container has been running.
-	UptimeSeconds int64 `protobuf:"varint,5,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
+	// cpu_percent is CPU usage as a percentage of one core: two full cores are 200.
+	CpuPercent float64 `protobuf:"fixed64,1,opt,name=cpu_percent,json=cpuPercent,proto3" json:"cpu_percent,omitempty"`
+	// mem_bytes is the current memory usage, without the file cache the kernel can
+	// reclaim.
+	MemBytes uint64 `protobuf:"varint,2,opt,name=mem_bytes,json=memBytes,proto3" json:"mem_bytes,omitempty"`
+	// mem_limit_bytes is the node's memory limit, the host's memory when it has none.
+	MemLimitBytes uint64 `protobuf:"varint,3,opt,name=mem_limit_bytes,json=memLimitBytes,proto3" json:"mem_limit_bytes,omitempty"`
+	// online_cpus is how many cores the host has: cpu_percent reaches 100 times it. It is 0
+	// for a node that is stopped.
+	OnlineCpus    uint32 `protobuf:"varint,4,opt,name=online_cpus,json=onlineCpus,proto3" json:"online_cpus,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1902,13 +1901,6 @@ func (*NodeMetrics) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_control_proto_rawDescGZIP(), []int{30}
 }
 
-func (x *NodeMetrics) GetNode() string {
-	if x != nil {
-		return x.Node
-	}
-	return ""
-}
-
 func (x *NodeMetrics) GetCpuPercent() float64 {
 	if x != nil {
 		return x.CpuPercent
@@ -1930,9 +1922,9 @@ func (x *NodeMetrics) GetMemLimitBytes() uint64 {
 	return 0
 }
 
-func (x *NodeMetrics) GetUptimeSeconds() int64 {
+func (x *NodeMetrics) GetOnlineCpus() uint32 {
 	if x != nil {
-		return x.UptimeSeconds
+		return x.OnlineCpus
 	}
 	return 0
 }
@@ -2057,7 +2049,7 @@ type LogsRequest struct {
 	// node is the scenario-unique name of the node whose logs to stream.
 	Node string `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
 	// follow keeps the stream open so new lines arrive as the container writes
-	// them; when false the stream ends once the existing logs are sent.
+	// them; when false the stream ends once the existing log is sent.
 	Follow bool `protobuf:"varint,3,opt,name=follow,proto3" json:"follow,omitempty"`
 	// tail, when positive, starts the stream from only the last tail lines;
 	// otherwise the whole log is sent.
@@ -2493,7 +2485,9 @@ type NodeStatus struct {
 	// ip is the container's address on its network, empty when it has none.
 	Ip string `protobuf:"bytes,5,opt,name=ip,proto3" json:"ip,omitempty"`
 	// health is the application healthcheck status, empty if no check exists.
-	Health        string `protobuf:"bytes,6,opt,name=health,proto3" json:"health,omitempty"`
+	Health string `protobuf:"bytes,6,opt,name=health,proto3" json:"health,omitempty"`
+	// uptime_seconds is how long the container has been running, 0 in any other state.
+	UptimeSeconds int64 `protobuf:"varint,7,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2568,6 +2562,13 @@ func (x *NodeStatus) GetHealth() string {
 		return x.Health
 	}
 	return ""
+}
+
+func (x *NodeStatus) GetUptimeSeconds() int64 {
+	if x != nil {
+		return x.UptimeSeconds
+	}
+	return 0
 }
 
 // Event is one entry in what a build or a scenario tells while it runs. The
@@ -2709,29 +2710,30 @@ func (x *EventAttr) GetValue() string {
 	return ""
 }
 
-// LogLine is one line of a node's container logs, carried over the Logs stream.
-type LogLine struct {
+// LogsResponse carries one slice of a node's log.
+type LogsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// text is the log line, without its trailing newline.
-	Text          string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	// chunk is the next bytes of the log, in order. It may end anywhere, inside a line
+	// or a UTF-8 character included.
+	Chunk         []byte `protobuf:"bytes,1,opt,name=chunk,proto3" json:"chunk,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *LogLine) Reset() {
-	*x = LogLine{}
+func (x *LogsResponse) Reset() {
+	*x = LogsResponse{}
 	mi := &file_heracles_v1_control_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LogLine) String() string {
+func (x *LogsResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LogLine) ProtoMessage() {}
+func (*LogsResponse) ProtoMessage() {}
 
-func (x *LogLine) ProtoReflect() protoreflect.Message {
+func (x *LogsResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_heracles_v1_control_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -2743,16 +2745,16 @@ func (x *LogLine) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LogLine.ProtoReflect.Descriptor instead.
-func (*LogLine) Descriptor() ([]byte, []int) {
+// Deprecated: Use LogsResponse.ProtoReflect.Descriptor instead.
+func (*LogsResponse) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_control_proto_rawDescGZIP(), []int{41}
 }
 
-func (x *LogLine) GetText() string {
+func (x *LogsResponse) GetChunk() []byte {
 	if x != nil {
-		return x.Text
+		return x.Chunk
 	}
-	return ""
+	return nil
 }
 
 // DependencyUnavailable is the error detail of an UNAVAILABLE answer, or
@@ -5286,14 +5288,14 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x0eMetricsRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12\x12\n" +
-	"\x04node\x18\x02 \x01(\tR\x04node\"\xae\x01\n" +
-	"\vNodeMetrics\x12\x12\n" +
-	"\x04node\x18\x01 \x01(\tR\x04node\x12\x1f\n" +
-	"\vcpu_percent\x18\x02 \x01(\x01R\n" +
+	"\x04node\x18\x02 \x01(\tR\x04node\"\x94\x01\n" +
+	"\vNodeMetrics\x12\x1f\n" +
+	"\vcpu_percent\x18\x01 \x01(\x01R\n" +
 	"cpuPercent\x12\x1b\n" +
-	"\tmem_bytes\x18\x03 \x01(\x04R\bmemBytes\x12&\n" +
-	"\x0fmem_limit_bytes\x18\x04 \x01(\x04R\rmemLimitBytes\x12%\n" +
-	"\x0euptime_seconds\x18\x05 \x01(\x03R\ruptimeSeconds\"X\n" +
+	"\tmem_bytes\x18\x02 \x01(\x04R\bmemBytes\x12&\n" +
+	"\x0fmem_limit_bytes\x18\x03 \x01(\x04R\rmemLimitBytes\x12\x1f\n" +
+	"\vonline_cpus\x18\x04 \x01(\rR\n" +
+	"onlineCpus\"X\n" +
 	"\x18SignalDiagnosticsRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12\x1b\n" +
@@ -5335,7 +5337,7 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x05phase\x18\x01 \x01(\x0e2\x12.heracles.v1.PhaseR\x05phase\x12\x18\n" +
 	"\afailure\x18\x02 \x01(\tR\afailure\x12\x15\n" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12-\n" +
-	"\x05nodes\x18\x04 \x03(\v2\x17.heracles.v1.NodeStatusR\x05nodes\"\x91\x01\n" +
+	"\x05nodes\x18\x04 \x03(\v2\x17.heracles.v1.NodeStatusR\x05nodes\"\xb8\x01\n" +
 	"\n" +
 	"NodeStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
@@ -5343,7 +5345,8 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x05state\x18\x03 \x01(\tR\x05state\x12\x1b\n" +
 	"\texit_code\x18\x04 \x01(\x05R\bexitCode\x12\x0e\n" +
 	"\x02ip\x18\x05 \x01(\tR\x02ip\x12\x16\n" +
-	"\x06health\x18\x06 \x01(\tR\x06health\"\xcc\x01\n" +
+	"\x06health\x18\x06 \x01(\tR\x06health\x12%\n" +
+	"\x0euptime_seconds\x18\a \x01(\x03R\ruptimeSeconds\"\xcc\x01\n" +
 	"\x05Event\x12.\n" +
 	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12-\n" +
 	"\x05level\x18\x02 \x01(\x0e2\x17.heracles.v1.EventLevelR\x05level\x12\x1c\n" +
@@ -5352,9 +5355,9 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x05attrs\x18\x05 \x03(\v2\x16.heracles.v1.EventAttrR\x05attrs\"3\n" +
 	"\tEventAttr\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"\x1d\n" +
-	"\aLogLine\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"P\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"$\n" +
+	"\fLogsResponse\x12\x14\n" +
+	"\x05chunk\x18\x01 \x01(\fR\x05chunk\"P\n" +
 	"\x15DependencyUnavailable\x127\n" +
 	"\n" +
 	"dependency\x18\x01 \x01(\x0e2\x17.heracles.v1.DependencyR\n" +
@@ -5580,7 +5583,7 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x1bDOCKER_RESOURCE_KIND_IMAGES\x10\x02\x12$\n" +
 	" DOCKER_RESOURCE_KIND_BUILD_CACHE\x10\x03\x12 \n" +
 	"\x1cDOCKER_RESOURCE_KIND_VOLUMES\x10\x04\x12!\n" +
-	"\x1dDOCKER_RESOURCE_KIND_NETWORKS\x10\x052\x96\x13\n" +
+	"\x1dDOCKER_RESOURCE_KIND_NETWORKS\x10\x052\x9b\x13\n" +
 	"\x0eControlService\x12;\n" +
 	"\x04List\x12\x18.heracles.v1.ListRequest\x1a\x19.heracles.v1.ListResponse\x128\n" +
 	"\x05Build\x12\x19.heracles.v1.BuildRequest\x1a\x12.heracles.v1.Event0\x01\x12:\n" +
@@ -5590,8 +5593,8 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x05Pause\x12\x19.heracles.v1.PauseRequest\x1a\x1a.heracles.v1.PauseResponse\x12A\n" +
 	"\x06Resume\x12\x1a.heracles.v1.ResumeRequest\x1a\x1b.heracles.v1.ResumeResponse\x12A\n" +
 	"\x06Status\x12\x1a.heracles.v1.StatusRequest\x1a\x1b.heracles.v1.StatusResponse\x12:\n" +
-	"\x06Events\x12\x1a.heracles.v1.EventsRequest\x1a\x12.heracles.v1.Event0\x01\x128\n" +
-	"\x04Logs\x12\x18.heracles.v1.LogsRequest\x1a\x14.heracles.v1.LogLine0\x01\x12P\n" +
+	"\x06Events\x12\x1a.heracles.v1.EventsRequest\x1a\x12.heracles.v1.Event0\x01\x12=\n" +
+	"\x04Logs\x12\x18.heracles.v1.LogsRequest\x1a\x19.heracles.v1.LogsResponse0\x01\x12P\n" +
 	"\vRestartNode\x12\x1f.heracles.v1.RestartNodeRequest\x1a .heracles.v1.RestartNodeResponse\x12G\n" +
 	"\bStopNode\x12\x1c.heracles.v1.StopNodeRequest\x1a\x1d.heracles.v1.StopNodeResponse\x12M\n" +
 	"\n" +
@@ -5676,7 +5679,7 @@ var file_heracles_v1_control_proto_goTypes = []any{
 	(*NodeStatus)(nil),                   // 43: heracles.v1.NodeStatus
 	(*Event)(nil),                        // 44: heracles.v1.Event
 	(*EventAttr)(nil),                    // 45: heracles.v1.EventAttr
-	(*LogLine)(nil),                      // 46: heracles.v1.LogLine
+	(*LogsResponse)(nil),                 // 46: heracles.v1.LogsResponse
 	(*DependencyUnavailable)(nil),        // 47: heracles.v1.DependencyUnavailable
 	(*ListDockerResourcesRequest)(nil),   // 48: heracles.v1.ListDockerResourcesRequest
 	(*ListDockerResourcesResponse)(nil),  // 49: heracles.v1.ListDockerResourcesResponse
@@ -5820,7 +5823,7 @@ var file_heracles_v1_control_proto_depIdxs = []int32{
 	16, // 92: heracles.v1.ControlService.Resume:output_type -> heracles.v1.ResumeResponse
 	42, // 93: heracles.v1.ControlService.Status:output_type -> heracles.v1.StatusResponse
 	44, // 94: heracles.v1.ControlService.Events:output_type -> heracles.v1.Event
-	46, // 95: heracles.v1.ControlService.Logs:output_type -> heracles.v1.LogLine
+	46, // 95: heracles.v1.ControlService.Logs:output_type -> heracles.v1.LogsResponse
 	20, // 96: heracles.v1.ControlService.RestartNode:output_type -> heracles.v1.RestartNodeResponse
 	22, // 97: heracles.v1.ControlService.StopNode:output_type -> heracles.v1.StopNodeResponse
 	26, // 98: heracles.v1.ControlService.RemoveNode:output_type -> heracles.v1.RemoveNodeResponse

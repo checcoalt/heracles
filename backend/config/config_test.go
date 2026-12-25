@@ -41,6 +41,7 @@ address = "127.0.0.1:8080"
 read_header_timeout = "5s"
 shutdown_timeout = "10s"
 idle_timeout = "120s"
+node_socket_timeout = "30s"
 [deployment]
 openplc_step = "100ms"
 openplc_compile_timeout = "120s"
@@ -51,6 +52,8 @@ stop_timeout = "5s"
 cleanup_timeout = "15s"
 readiness_timeout = "180s"
 readiness_interval = "2s"
+vm_monitor_timeout = "30s"
+vm_snapshot_timeout = "10m"
 network_attach_timeout = "15s"
 network_attach_interval = "200ms"
 failure_log_lines = 20
@@ -117,11 +120,6 @@ operation_timeout = "120s"
 preparation_ttl = "15m"
 commit_message_max_bytes = 65536
 history_page_size = 50
-[shell]
-read_buffer_bytes = 4096
-max_terminal_dimension = 1000
-[display]
-read_buffer_bytes = 65536
 [diagnostics]
 hwsim_module = "mac80211_hwsim"
 min_free_bytes = 21474836480
@@ -309,9 +307,9 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"zero vcs import objects", "import_max_objects = 200000", "import_max_objects = 0", "vcs.import_max_objects"},
 		{"negative subtree files", "subtree_max_files = 5000", "subtree_max_files = -1", "vcs.subtree_max_files"},
 		{"zero history page", "history_page_size = 50", "history_page_size = 0", "vcs.history_page_size"},
-		{"zero shell buffer", "read_buffer_bytes = 4096", "read_buffer_bytes = 0", "shell.read_buffer_bytes"},
-		{"zero terminal dimension", "max_terminal_dimension = 1000", "max_terminal_dimension = 0", "shell.max_terminal_dimension"},
-		{"zero display buffer", "read_buffer_bytes = 65536", "read_buffer_bytes = 0", "display.read_buffer_bytes"},
+		{"zero node socket timeout", `node_socket_timeout = "30s"`, `node_socket_timeout = "0s"`, "api.node_socket_timeout"},
+		{"zero vm monitor timeout", `vm_monitor_timeout = "30s"`, `vm_monitor_timeout = "0s"`, "deployment.vm_monitor_timeout"},
+		{"vm snapshot timeout within the monitor's", `vm_snapshot_timeout = "10m"`, `vm_snapshot_timeout = "30s"`, "deployment.vm_snapshot_timeout"},
 		{"blank hwsim module", `hwsim_module = "mac80211_hwsim"`, `hwsim_module = ""`, "diagnostics.hwsim_module"},
 		{"zero free bytes", "min_free_bytes = 21474836480", "min_free_bytes = 0", "diagnostics.min_free_bytes"},
 		{"zero check timeout", `check_timeout = "15s"`, `check_timeout = "0s"`, "diagnostics.check_timeout"},
@@ -541,7 +539,7 @@ func TestModelProxyPort(t *testing.T) {
 // literal, or an empty host for every interface.
 func TestAPIAddressAcceptsIPLiterals(t *testing.T) {
 	for _, addr := range []string{"127.0.0.1:8080", "[::1]:8080", "0.0.0.0:9090", ":8080", "192.0.2.10:80"} {
-		a := API{Address: addr, ReadHeaderTimeout: time.Second, ShutdownTimeout: time.Second, IdleTimeout: time.Second}
+		a := API{Address: addr, ReadHeaderTimeout: time.Second, ShutdownTimeout: time.Second, IdleTimeout: time.Second, NodeSocketTimeout: time.Second}
 		if err := a.validate(); err != nil {
 			t.Errorf("validate(%q) = %v, want nil", addr, err)
 		}

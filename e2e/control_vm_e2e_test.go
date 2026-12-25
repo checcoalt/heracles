@@ -13,9 +13,9 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
+	"github.com/coder/websocket"
 
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 
@@ -59,9 +59,9 @@ const (
 )
 
 // deployVMScenario deploys vmScenario: vmNode booting a blank qcow2 disk,
-// linked to a plain node. The guest is emulated, or runs under KVM with
+// linked to a plain node, with the given display. The guest is emulated, or runs under KVM with
 // HERACLES_E2E_KVM=1; the test skips only without qemu-img to create the disk.
-func deployVMScenario(t *testing.T, srv *harness.Server) {
+func deployVMScenario(t *testing.T, srv *harness.Server, display string) {
 	t.Helper()
 	if _, err := exec.LookPath("qemu-img"); err != nil {
 		t.Skip("qemu-img is not on PATH to create a disk image")
@@ -97,7 +97,7 @@ func deployVMScenario(t *testing.T, srv *harness.Server) {
 	createNodeType(t, srv, vmType, &heraclesv1.Node{
 		Runtime: "vm",
 		Vm: &heraclesv1.VmSource{
-			Disk: diskName, Cpu: 1, MemoryMib: 256, Firmware: "bios", Nic: "e1000", Accel: accel,
+			Disk: diskName, Cpu: 1, MemoryMib: 256, Firmware: "bios", Nic: "e1000", Accel: accel, Display: display,
 		},
 	})
 	users, err := srv.Management.ListVMImageUsers(ctx, connect.NewRequest(&heraclesv1.ListVMImageUsersRequest{}))
@@ -125,10 +125,10 @@ func deployVMScenario(t *testing.T, srv *harness.Server) {
 
 // TestControlSnapshotRestoreSnapshot checks Snapshot saves a running
 // guest's state under a name ListSnapshots then lists, and RestoreSnapshot
-// loads it back with the guest still running.
+// loads it back with the node still running.
 func TestControlSnapshotRestoreSnapshot(t *testing.T) {
 	srv := harness.Start(t)
-	deployVMScenario(t, srv)
+	deployVMScenario(t, srv, "graphical")
 	scenarioID, node := vmScenario, vmNode
 	ctx := context.Background()
 
@@ -160,44 +160,44 @@ func snapshots(t *testing.T, srv *harness.Server) []*heraclesv1.SnapshotInfo {
 	return resp.Msg.GetSnapshots()
 }
 
-// TestControlRestoreSnapshotUnknownNameFails checks restoring a name never
-// saved fails rather than leaving the guest silently untouched.
-func TestControlRestoreSnapshotUnknownNameFails(t *testing.T) {
+// TestControlRestoreSnapshotRefusals checks restoring a name never saved answers
+// NOT_FOUND, with the node still running, and that a stopped vm refuses the
+// snapshot calls.
+func TestControlRestoreSnapshotRefusals(t *testing.T) {
 	srv := harness.Start(t)
-	deployVMScenario(t, srv)
-	scenarioID, nodeName := vmScenario, vmNode
+	deployVMScenario(t, srv, "graphical")
+	ctx := context.Background()
 
-	_, err := srv.Control.RestoreSnapshot(context.Background(), connect.NewRequest(&heraclesv1.RestoreSnapshotRequest{
-		ScenarioId: scenarioID, Node: nodeName, Name: "never-saved",
-	}))
-	if err == nil {
-		t.Fatal("RestoreSnapshot(unknown name) = nil error, want an error")
+	_, err := srv.Control.RestoreSnapshot(ctx, connect.NewRequest(&heraclesv1.RestoreSnapshotRequest{ScenarioId: vmScenario, Node: vmNode, Name: "never-saved"}))
+	requireCode(t, "RestoreSnapshot of an unknown name", err, connect.CodeNotFound)
+	if state := nodeState(status(t, srv, vmScenario), vmNode); state != "running" {
+		t.Errorf("vm after a refused restore = %q, want it running", state)
+	}
+	if _, err := srv.Control.StopNode(ctx, connect.NewRequest(&heraclesv1.StopNodeRequest{ScenarioId: vmScenario, Node: vmNode})); err != nil {
+		t.Fatalf("StopNode: %v", err)
+	}
+	_, err = srv.Control.ListSnapshots(ctx, connect.NewRequest(&heraclesv1.ListSnapshotsRequest{ScenarioId: vmScenario, Node: vmNode}))
+	requireCode(t, "ListSnapshots of a stopped vm", err, connect.CodeFailedPrecondition)
+	requireSocketRefusal(t, "display of a stopped vm", dialNodeSocket(t, srv.DisplayURL(vmScenario, vmNode)))
+}
+
+// TestDisplayOfAVM checks the display WebSocket of a running vm node carries QEMU's
+// VNC server, whose first bytes are the RFB protocol version string, "RFB ".
+func TestDisplayOfAVM(t *testing.T) {
+	srv := harness.Start(t)
+	deployVMScenario(t, srv, "graphical")
+	conn := dialNodeSocket(t, srv.DisplayURL(vmScenario, vmNode))
+	ctx, cancel := context.WithTimeout(context.Background(), socketTimeout)
+	defer cancel()
+	typ, data, err := conn.Read(ctx)
+	if err != nil || typ != websocket.MessageBinary || !bytes.HasPrefix(data, []byte("RFB ")) {
+		t.Errorf("first display message = %v %q, %v; want the RFB version as bytes", typ, data, err)
 	}
 }
 
-// TestDisplayRealVMSessionAcceptsConnection checks the display WebSocket of
-// a running vm node carries QEMU's VNC server: its first bytes are the RFB
-// protocol version string, "RFB ".
-func TestDisplayRealVMSessionAcceptsConnection(t *testing.T) {
+// TestDisplayOfASerialVM checks a vm with a serial console alone refuses its display.
+func TestDisplayOfASerialVM(t *testing.T) {
 	srv := harness.Start(t)
-	deployVMScenario(t, srv)
-	scenarioID, nodeName := vmScenario, vmNode
-
-	dialCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	conn, _, err := dialWS(dialCtx, srv.DisplayURL(scenarioID, nodeName), nil)
-	if err != nil {
-		t.Fatalf("dial display websocket: %v", err)
-	}
-	defer func() { _ = conn.CloseNow() }()
-
-	readCtx, readCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer readCancel()
-	_, data, err := conn.Read(readCtx)
-	if err != nil {
-		t.Fatalf("read display frame: %v", err)
-	}
-	if !bytes.HasPrefix(data, []byte("RFB ")) {
-		t.Errorf("display frame = %q, want it to start with the RFB protocol version string", data)
-	}
+	deployVMScenario(t, srv, "serial")
+	requireSocketRefusal(t, "display of a serial vm", dialNodeSocket(t, srv.DisplayURL(vmScenario, vmNode)))
 }

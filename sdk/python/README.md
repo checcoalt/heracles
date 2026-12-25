@@ -32,7 +32,7 @@ a 30 s deadline and Deploy, Destroy and vm snapshots 10 minutes, set by
 | `client.py` | `Heracles` and `heracles.connect`: the connection and its deadlines, scenario handles, every scenario's runs |
 | `connection.py` | The stubs and deadlines every handle calls through; `CALL_TIMEOUT` (30 s), `LIFECYCLE_TIMEOUT` (600 s) |
 | `scenario.py` | `Scenario`, `Status`, `Problem`, `NodeSignal`: revision, status, `check`, `node_signals`, `put_file`, `episode`, runs |
-| `episode.py` | `Episode` and `Snapshot`: one deploy as a context manager; live signals, link conditioning, pause and resume, vm snapshots, stop |
+| `episode.py` | `Episode` and `Snapshot`: one deploy as a context manager; live signals, node logs, link conditioning, pause and resume, vm snapshots, stop |
 | `run.py` | `Run` and its records (`RunInfo`, `Source`, `Start`, `NodeExit`, `FileInfo`, `Pruned`): files, streams, downloads, typed readers |
 | `signals.py` | `SignalSample` and `SignalSeries` |
 | `conditioning.py` | `Conditioning` and `ConditioningChange` |

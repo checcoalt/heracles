@@ -282,18 +282,16 @@ class MetricsRequest(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ..., node: _Optional[str] = ...) -> None: ...
 
 class NodeMetrics(_message.Message):
-    __slots__ = ("node", "cpu_percent", "mem_bytes", "mem_limit_bytes", "uptime_seconds")
-    NODE_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("cpu_percent", "mem_bytes", "mem_limit_bytes", "online_cpus")
     CPU_PERCENT_FIELD_NUMBER: _ClassVar[int]
     MEM_BYTES_FIELD_NUMBER: _ClassVar[int]
     MEM_LIMIT_BYTES_FIELD_NUMBER: _ClassVar[int]
-    UPTIME_SECONDS_FIELD_NUMBER: _ClassVar[int]
-    node: str
+    ONLINE_CPUS_FIELD_NUMBER: _ClassVar[int]
     cpu_percent: float
     mem_bytes: int
     mem_limit_bytes: int
-    uptime_seconds: int
-    def __init__(self, node: _Optional[str] = ..., cpu_percent: _Optional[float] = ..., mem_bytes: _Optional[int] = ..., mem_limit_bytes: _Optional[int] = ..., uptime_seconds: _Optional[int] = ...) -> None: ...
+    online_cpus: int
+    def __init__(self, cpu_percent: _Optional[float] = ..., mem_bytes: _Optional[int] = ..., mem_limit_bytes: _Optional[int] = ..., online_cpus: _Optional[int] = ...) -> None: ...
 
 class SignalDiagnosticsRequest(_message.Message):
     __slots__ = ("scenario_id", "signal_id")
@@ -380,20 +378,22 @@ class StatusResponse(_message.Message):
     def __init__(self, phase: _Optional[_Union[Phase, str]] = ..., failure: _Optional[str] = ..., run_id: _Optional[str] = ..., nodes: _Optional[_Iterable[_Union[NodeStatus, _Mapping]]] = ...) -> None: ...
 
 class NodeStatus(_message.Message):
-    __slots__ = ("name", "image", "state", "exit_code", "ip", "health")
+    __slots__ = ("name", "image", "state", "exit_code", "ip", "health", "uptime_seconds")
     NAME_FIELD_NUMBER: _ClassVar[int]
     IMAGE_FIELD_NUMBER: _ClassVar[int]
     STATE_FIELD_NUMBER: _ClassVar[int]
     EXIT_CODE_FIELD_NUMBER: _ClassVar[int]
     IP_FIELD_NUMBER: _ClassVar[int]
     HEALTH_FIELD_NUMBER: _ClassVar[int]
+    UPTIME_SECONDS_FIELD_NUMBER: _ClassVar[int]
     name: str
     image: str
     state: str
     exit_code: int
     ip: str
     health: str
-    def __init__(self, name: _Optional[str] = ..., image: _Optional[str] = ..., state: _Optional[str] = ..., exit_code: _Optional[int] = ..., ip: _Optional[str] = ..., health: _Optional[str] = ...) -> None: ...
+    uptime_seconds: int
+    def __init__(self, name: _Optional[str] = ..., image: _Optional[str] = ..., state: _Optional[str] = ..., exit_code: _Optional[int] = ..., ip: _Optional[str] = ..., health: _Optional[str] = ..., uptime_seconds: _Optional[int] = ...) -> None: ...
 
 class Event(_message.Message):
     __slots__ = ("time", "level", "component", "message", "attrs")
@@ -417,11 +417,11 @@ class EventAttr(_message.Message):
     value: str
     def __init__(self, key: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
 
-class LogLine(_message.Message):
-    __slots__ = ("text",)
-    TEXT_FIELD_NUMBER: _ClassVar[int]
-    text: str
-    def __init__(self, text: _Optional[str] = ...) -> None: ...
+class LogsResponse(_message.Message):
+    __slots__ = ("chunk",)
+    CHUNK_FIELD_NUMBER: _ClassVar[int]
+    chunk: bytes
+    def __init__(self, chunk: _Optional[bytes] = ...) -> None: ...
 
 class DependencyUnavailable(_message.Message):
     __slots__ = ("dependency",)

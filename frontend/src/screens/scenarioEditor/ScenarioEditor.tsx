@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
   Banner,
   Button,
@@ -53,6 +53,7 @@ import {
 import { RestoreDialog, SnapshotDialog } from './dialogs/SnapshotDialogs';
 import { contentWords } from './dialogs/canvasCounts';
 import type { Snapshot } from './dialogs/snapshots';
+import { displayPath } from '../../features/display/displayPath';
 import { canvasSvg, themeColors } from './dialogs/svgExport';
 import { useCapture } from './dialogs/useCapture';
 import { saveBlob } from '../../api/download';
@@ -347,22 +348,36 @@ export function ScenarioEditor({
     else configure(target.name, section, iface);
   };
 
-  // The short dialog open now, and the snapshots it shows (undefined while loading).
+  // The short dialog open now, with the snapshots it shows (undefined while loading).
   const [dialog, setDialog] = useState<
-    { kind: 'snapshot' | 'restore' | 'logs'; node: string } | { kind: 'svg' | 'clear' | 'shortcuts' }
+    | { kind: 'snapshot' | 'restore'; node: string; list?: Snapshot[] }
+    | { kind: 'logs'; node: string }
+    | { kind: 'svg' | 'clear' | 'shortcuts' }
   >();
-  const [snapList, setSnapList] = useState<Snapshot[]>();
+  const shownDialog = useRef(dialog);
+  useEffect(() => {
+    shownDialog.current = dialog;
+  });
   const openSnapshots = (kind: 'snapshot' | 'restore', node: string) => {
-    setSnapList(undefined);
-    setDialog({ kind, node });
-    snapshots?.list(node).then(setSnapList, (e: unknown) => {
-      setDialog(undefined);
-      toast({
-        tone: 'danger',
-        text: `Could not list the snapshots of ${node}.`,
-        detail: errorMessage(e),
-      });
-    });
+    const opened = { kind, node };
+    setDialog(opened);
+    shownDialog.current = opened;
+    // A booting VM may answer late, when this dialog was closed or gave way to another
+    const current = () => shownDialog.current === opened;
+    snapshots?.list(node).then(
+      (list) => {
+        if (current()) setDialog({ ...opened, list });
+      },
+      (e: unknown) => {
+        if (!current()) return;
+        setDialog(undefined);
+        toast({
+          tone: 'danger',
+          text: `Could not list the snapshots of ${node}.`,
+          detail: errorMessage(e),
+        });
+      },
+    );
   };
   const capture = useCapture(scenario.id, (text) => {
     toast({ tone: 'danger', text });
@@ -688,6 +703,9 @@ export function ScenarioEditor({
                   onOpenTerminalTab(name, 'shell');
                 },
               })}
+              onDisplay={(name) => {
+                window.open(displayPath(scenario.id, name), '_blank', 'noopener');
+              }}
               {...(onSaveType && { onSaveToMyNodes: saveTypeOf, foreign })}
               onOpenLink={setOpenLink}
               {...(nodeStates && { nodeStates })}
@@ -717,7 +735,7 @@ export function ScenarioEditor({
             {dialog?.kind === 'snapshot' && snapshots && (
               <SnapshotDialog
                 node={dialog.node}
-                snapshots={snapList}
+                snapshots={dialog.list}
                 onTake={async (name) => {
                   await snapshots.take(dialog.node, name);
                   toast({ tone: 'success', text: `Took the snapshot ${name} of ${dialog.node}.` });
@@ -730,7 +748,7 @@ export function ScenarioEditor({
             {dialog?.kind === 'restore' && snapshots && (
               <RestoreDialog
                 node={dialog.node}
-                snapshots={snapList}
+                snapshots={dialog.list}
                 onRestore={async (name) => {
                   await snapshots.restore(dialog.node, name);
                   toast({ tone: 'success', text: `Restored ${dialog.node} to ${name}.` });

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"heracles/backend/logging"
 
@@ -12,32 +11,24 @@ import (
 	"github.com/moby/moby/client"
 )
 
-// ContainerMetrics is an observed resource snapshot of one container: CPU usage,
-// memory, cumulative network bytes, and uptime.
+// ContainerMetrics is an observed snapshot of what one container uses, in the
+// numbers `docker stats` shows.
 type ContainerMetrics struct {
-	// CPUPercent is the container's CPU usage as a percentage of all online CPUs
-	// (100 means one full core).
+	// CPUPercent is the container's CPU usage as a percentage of one core: two
+	// full cores are 200.
 	CPUPercent float64
-	// MemBytes is the current memory usage; MemLimitBytes is its limit.
+	// OnlineCPUs is how many cores the host has, zero for a stopped container.
+	OnlineCPUs uint32
+	// MemBytes is the current memory usage without the file cache the kernel can
+	// reclaim; MemLimitBytes is its limit, the host's memory when it has none.
 	MemBytes      uint64
 	MemLimitBytes uint64
-	// UptimeSeconds is how long the container has been running.
-	UptimeSeconds int64
 }
 
 // Stats reports a container's resource metrics from one daemon sample that
 // includes the previous one, so CPU usage is a real delta. It blocks about a
 // second while the daemon collects both samples.
 func (c *Client) Stats(ctx context.Context, id string) (ContainerMetrics, error) {
-	info, err := c.api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
-	if err != nil {
-		return ContainerMetrics{}, fmt.Errorf("inspect container %s: %w", id, err)
-	}
-	startedAt := ""
-	if info.Container.State != nil {
-		startedAt = info.Container.State.StartedAt
-	}
-
 	res, err := c.api.ContainerStats(ctx, id, client.ContainerStatsOptions{
 		Stream:                false,
 		IncludePreviousSample: true,
@@ -51,59 +42,42 @@ func (c *Client) Stats(ctx context.Context, id string) (ContainerMetrics, error)
 	if err := json.NewDecoder(res.Body).Decode(&s); err != nil {
 		return ContainerMetrics{}, fmt.Errorf("decode stats for container %s: %w", id, err)
 	}
-	metrics := metricsFrom(&s, startedAt, time.Now())
+	metrics := metricsFrom(&s)
 	logging.Trace(ctx, nil, "sampled container stats", "container_id", id, "cpu_percent", metrics.CPUPercent, "mem_bytes", metrics.MemBytes)
 	return metrics, nil
 }
 
-// metricsFrom assembles a ContainerMetrics from a daemon stats sample and the
-// container's RFC3339 start time.
-func metricsFrom(s *container.StatsResponse, startedAt string, now time.Time) ContainerMetrics {
+// metricsFrom assembles a ContainerMetrics from a daemon stats sample.
+func metricsFrom(s *container.StatsResponse) ContainerMetrics {
 	return ContainerMetrics{
 		CPUPercent:    cpuPercent(s),
-		MemBytes:      s.MemoryStats.Usage,
+		OnlineCPUs:    s.CPUStats.OnlineCPUs,
+		MemBytes:      memoryInUse(s.MemoryStats),
 		MemLimitBytes: s.MemoryStats.Limit,
-		UptimeSeconds: uptimeSeconds(startedAt, now),
 	}
 }
 
-// cpuPercent computes CPU usage as a percentage of all online CPUs from the
-// delta between the current and previous samples, as `docker stats` does; it
-// is 0 when either delta is non-positive.
+// memoryInUse is the memory usage without the inactive file cache, which cgroup v1
+// reports as total_inactive_file and v2 as inactive_file.
+func memoryInUse(m container.MemoryStats) uint64 {
+	cache, v1 := m.Stats["total_inactive_file"]
+	if !v1 {
+		cache = m.Stats["inactive_file"]
+	}
+	if cache > m.Usage {
+		return m.Usage
+	}
+	return m.Usage - cache
+}
+
+// cpuPercent computes CPU usage as a percentage of one core from the delta
+// between the current and previous samples; it is 0 when either delta is
+// non-positive, as for a stopped container.
 func cpuPercent(s *container.StatsResponse) float64 {
 	cpuDelta := float64(s.CPUStats.CPUUsage.TotalUsage) - float64(s.PreCPUStats.CPUUsage.TotalUsage)
 	systemDelta := float64(s.CPUStats.SystemUsage) - float64(s.PreCPUStats.SystemUsage)
 	if cpuDelta <= 0 || systemDelta <= 0 {
 		return 0
 	}
-
-	// Older daemons report no online-CPU count
-	cpus := float64(s.CPUStats.OnlineCPUs)
-	if cpus == 0 {
-		cpus = float64(len(s.CPUStats.CPUUsage.PercpuUsage))
-	}
-	if cpus == 0 {
-		cpus = 1
-	}
-
-	return (cpuDelta / systemDelta) * cpus * 100
-}
-
-// uptimeSeconds is how long the container has been running, from its RFC3339
-// start time to now. It is 0 when the time is unset, unparseable, or in the
-// future, so an odd clock never yields a negative uptime.
-func uptimeSeconds(startedAt string, now time.Time) int64 {
-	if startedAt == "" {
-		return 0
-	}
-
-	t, err := time.Parse(time.RFC3339Nano, startedAt)
-	if err != nil || t.IsZero() {
-		return 0
-	}
-	secs := int64(now.Sub(t).Seconds())
-	if secs < 0 {
-		return 0
-	}
-	return secs
+	return cpuDelta / systemDelta * float64(s.CPUStats.OnlineCPUs) * 100
 }

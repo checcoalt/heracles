@@ -167,19 +167,13 @@ func TestGitHubSessionAndExposureAgainstTheBinary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("same-origin shell handshake = %d, %v", status, err)
 	}
-	if f := readShellFrame(t, conn); f.Type != "error" {
-		t.Fatalf("shell frame for an absent scenario = %+v, want an error frame from the endpoint", f)
-	}
+	requireSocketRefusal(t, "shell of an absent scenario", conn)
 	_ = conn.CloseNow()
 	conn, status, err = dial(srv.DisplayURL("absent", "box"), srv.BaseURL)
 	if err != nil {
 		t.Fatalf("same-origin display handshake = %d, %v", status, err)
 	}
-	readCtx, cancelRead := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancelRead()
-	if _, _, err := conn.Read(readCtx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
-		t.Fatalf("display read for an absent scenario = %v, want the endpoint's policy-violation close", err)
-	}
+	requireSocketRefusal(t, "display of an absent scenario", conn)
 	_ = conn.CloseNow()
 
 	// A local non-browser client (no Origin, the server's own host) is

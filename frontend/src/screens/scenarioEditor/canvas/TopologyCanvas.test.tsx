@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LINKS, NEAR_BUSES, NEAR_NODES } from '../topology/sampleTopology';
+import { create } from '@bufbuild/protobuf';
+import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
+import { HMI, LINKS, NEAR_BUSES, NEAR_NODES } from '../topology/sampleTopology';
 import { TopologyCanvas } from './TopologyCanvas';
 import { useViewport } from './viewportStore';
 import { clearClipboard, useCanvas, type CanvasModel } from './useCanvas';
@@ -240,6 +242,28 @@ describe('TopologyCanvas', () => {
     const paste = within(menu).getByRole('menuitem', { name: /Paste here/, hidden: true });
     expect(paste.getAttribute('aria-disabled')).toBe('true');
     expect(paste.textContent).toContain('Copy nodes or drawings first.');
+  });
+
+  it("offers the display of a running vm on the card's own actions", async () => {
+    const onDisplay = vi.fn();
+    const wire = create(NodeSchema, { runtime: 'vm', vm: { display: 'graphical' } });
+    const model = {
+      ...MODEL,
+      nodes: [{ node: { ...HMI, wire }, x: 200, y: 200, selected: true }],
+      links: [],
+      buses: [],
+    };
+    function Deployed() {
+      const canvas = useCanvas(model, 'swat-vm');
+      const nodeStates = { [HMI.name]: 'running' as const };
+      return (
+        <TopologyCanvas canvas={canvas} label="Topology" nodeStates={nodeStates} onDisplay={onDisplay} />
+      );
+    }
+    render(<Deployed />);
+    fireEvent.focus(body(HMI.name));
+    await userEvent.click(screen.getByRole('button', { name: 'Open display' }));
+    expect(onDisplay).toHaveBeenCalledWith(HMI.name);
   });
 
   it('shows the topology actions as unavailable in a deployed node menu', () => {

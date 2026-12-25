@@ -23,7 +23,7 @@ classDiagram
         +EnsureNetwork(ctx, name, labels) id, subnet
         +Exec(ctx, id, argv) code, output
         +OpenShell(ctx, id, argv) ShellSession
-        +OpenBridge(ctx, id, user, argv) ShellSession
+        +OpenBridge(ctx, id, user, argv) stream
         +Logs(ctx, id, follow, tail) stream
         +Inspect, Stats(ctx, id)
         +HostInventory(ctx)
@@ -60,6 +60,7 @@ classDiagram
     }
     class ContainerState {
         State
+        Uptime
         Health
         ExitCode
         IP
@@ -73,7 +74,7 @@ classDiagram
     Client ..> ContainerSpec : Deploy
     ContainerSpec *-- ContainerFile
     Client ..> BuildSpec : Build
-    Client ..> ShellSession : OpenShell, OpenBridge
+    Client ..> ShellSession : OpenShell
     Client ..> ContainerState : Inspect
     Client ..> HostInventory : HostInventory
 ```
@@ -84,8 +85,8 @@ classDiagram
 | `ContainerSpec` | One container to deploy: plain data, every field supplied by the caller. `Validate` checks names, image, user syntax, `hostPath:containerPath` binds and devices, seeded file paths, non-empty list entries, non-negative limits and published ports. |
 | `ContainerFile` | A file copied into a created container before it starts, owned by the container's user. |
 | `BuildSpec` | One image build: either an on-disk context directory or an inline Dockerfile with extra files, never both, the build arguments passed to the daemon (`Args`, by `ARG` name), and an optional `Output` that receives each line of build output. |
-| `ShellSession` | An open TTY exec: reads give terminal output, writes go to stdin. |
-| `ContainerState`, `ContainerMetrics` | Observed snapshots of one container: lifecycle, health, exit code and IP; CPU, memory, network bytes and uptime. |
+| `ShellSession` | An open TTY exec: reads give terminal output, writes go to stdin, and closing it ends the shell. |
+| `ContainerState`, `ContainerMetrics` | Observed snapshots of one container: lifecycle, uptime while it runs, health, exit code and IP; CPU, the host's cores and memory. |
 | `HostInventory`, `DiskSpace`, `PruneResult` | Every container, image, volume and network on the host, with its size and whether it is in use, plus the home and the scenario (and, for a container, the node) its labels name; the total and the reclaimable space of each kind; what a prune reclaimed. |
 | `ResourceKind` | The kind of host resource `Prune` and `RemoveResource` act on: containers, images, build cache, volumes or networks. |
 
@@ -134,11 +135,31 @@ sequenceDiagram
     Client-->>Caller: exit code, combined output
 ```
 
-`Exec` keeps at most the last 64 KiB of the combined output, the part its callers read a probe's verdict from (its last lines); a longer output starts with a line `[exec output truncated: N earlier bytes dropped]`, cut on a whole UTF-8 rune. It then polls `ExecInspect` every 10 ms until the daemon has recorded the exit, because the output can end first. The hijacked connection ignores the context once attached, so `Exec` closes it itself when `ctx` ends. `OpenShell` returns a `ShellSession` as soon as the TTY exec is attached: its context covers only creation and attach, and the session stays open until the caller closes it, even after that context ends. Docker cannot kill an exec, and a TTY exec's process outlives its connection: closing the session leaves it running. `OpenBridge` is for byte bridges such as socat: it runs the exec without a TTY, as the given user (a name or `uid[:gid]` known in the container) or as the image's default user when it is empty, with stdout and stderr read as one stream once their frames are stripped, and `Resize` a no-op. Its `Close` half-closes the connection first (`CloseWrite`); the daemon closes the process's stdin when the client's input ends, so the bridge reads EOF and exits, then the connection closes.
+`Exec` keeps at most the last 64 KiB of the combined output, the part its callers read a probe's verdict from (its last lines); a longer output starts with a line `[exec output truncated: N earlier bytes dropped]`, cut on a whole UTF-8 rune. It then polls `ExecInspect` every 10 ms until the daemon has recorded the exit, because the output can end first. The hijacked connection ignores the context once attached, so `Exec` closes it itself when `ctx` ends. The context of `OpenShell` and `OpenBridge` covers only the opening: the session stays open until the caller closes it, even after that context ends.
+
+`OpenBridge` is for byte bridges such as socat: it runs the exec without a TTY, as the given user (a name or `uid[:gid]` known in the container) or as the image's default user when it is empty. Reads give the process's stdout with its frames stripped, and end with what it wrote to stderr as their error, when it wrote any, so a complaint never mixes with the bytes. Its `Close` half-closes the connection first (`CloseWrite`); the daemon closes the process's stdin when the client's input ends, so the bridge reads EOF and exits, then the connection closes.
+
+`OpenShell` runs the exec with a TTY. Such a process outlives its connection and Docker cannot kill an exec, so a second exec ends it:
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Shell as shell exec (TTY)
+    participant Hangup as hangup exec (no TTY)
+    Client->>Shell: create, attach
+    Client->>Client: ExecInspect until it has a process id
+    Client->>Hangup: OpenBridge, naming the shell's process
+    Note over Client,Shell: the session
+    Client->>Hangup: Close ends its stdin
+    Hangup->>Shell: SIGHUP
+    Shell--xShell: ends, and the kernel hangs up its foreground program
+```
+
+The hangup exec is a `/bin/sh` that waits for the end of its stdin and then sends `SIGHUP` to the shell, what a closed terminal does: the shell and its foreground program end, bash hands the signal to its background jobs, and a program started with `nohup` or `setsid` survives. It runs in the container as the shell's own user, so the backend needs no capability over the container's processes, and it also sees the backend die or, once thawed, a container that was paused when the session closed. The daemon reports the shell's process id on the host; the one inside the container is the last on the `NSpid` line of `/proc/<pid>/status`. A shell that did not start, for example in an image without `/bin/sh`, is an error with its exit code and the daemon's words.
 
 ### Logs, state and metrics
 
-`Logs` returns a plain stream of a container's stdout and stderr, stripped of the daemon's frame headers by a goroutine; closing the reader, the end of the copy or the end of `ctx` closes the daemon stream. `Stats` takes one daemon sample that includes the previous one, so CPU usage is a real delta. `Inspect` gives a container's state, address, the image reference it was created from and, while it runs, its network namespace as `/proc/<pid>/ns/net`; for a container the daemon does not have it returns the SDK's not-found error, by which `deployment.ContainerGone` tells it from a daemon that cannot answer. `SelfMounts` finds the container this process runs in from the `/etc/hostname`, `/etc/hosts` or `/etc/resolv.conf` mounts in `/proc/self/mountinfo`, and maps that container's mount destinations to host paths.
+`Logs` returns a plain stream of a container's stdout and stderr, stripped of the daemon's frame headers by a goroutine; closing the reader, the end of the copy or the end of `ctx` closes the daemon stream. `Stats` takes one daemon sample that includes the previous one, so CPU usage is a real delta, and gives the figures of `docker stats`: CPU as a percentage of one core (two full cores are 200) and memory without the inactive file cache, which the kernel can reclaim. `Inspect` gives a container's state, its uptime (zero unless it is running: the daemon keeps the start time of one that ended), address, the image reference it was created from and, while it runs, its network namespace as `/proc/<pid>/ns/net`; for a container the daemon does not have it returns the SDK's not-found error, by which `deployment.ContainerGone` tells it from a daemon that cannot answer. `SelfMounts` finds the container this process runs in from the `/etc/hostname`, `/etc/hosts` or `/etc/resolv.conf` mounts in `/proc/self/mountinfo`, and maps that container's mount destinations to host paths.
 
 ### Networks and host resources
 
@@ -184,7 +205,7 @@ flowchart LR
     end
     subgraph host["Host"]
         D["Docker daemon"]
-        P["/proc/self/mountinfo"]
+        P["/proc/self/mountinfo, /proc/PID/status"]
         T["temporary build directories"]
     end
     DEP --> CL
@@ -196,7 +217,7 @@ flowchart LR
 ```
 
 - **Configuration.** The package reads no configuration itself. `cmd/heracles` passes `deployment.stop_timeout` to `New`; `domain/deployment` fills `PublishAddress` from `deployment.published_port_address` and the `always` flag of `EnsureImage` from `deployment.pull_always` (see [`[deployment]`](../../../config-reference.md#deployment)). The daemon address comes from the standard Docker environment (`DOCKER_HOST` and related variables).
-- **Host resources.** Containers, images, networks and volumes on the daemon; one temporary directory per inline build, removed afterwards; `/proc/self/mountinfo`.
+- **Host resources.** Containers, images, networks and volumes on the daemon; one temporary directory per inline build, removed afterwards; `/proc/self/mountinfo`, and the `/proc/<pid>/status` of the shells it opens.
 - **Logging.** Each operation is traced at `TRACE` on the logger the context carries (see [logging](../logging.md)), a started container, a created network and each build output line included. The deploy progress shown to the user comes from the callers: build output through `BuildSpec.Output`, the rest from [deployment](../domain/deployment.md). Failures are returned, never logged here.
 
 ## Invariants and errors

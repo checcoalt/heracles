@@ -17,12 +17,12 @@ and an OpenPLC runtime's REST API over HTTPS. It reads the authored model from
 scripts with [`schema/render`](../schema/render.md), takes the medium mounts as
 [`medium.Mount`](medium.md), and classifies OpenPLC archives with [`domain/openplc`](openplc.md).
 The QMP client of vm snapshots lives in the sub-package [`deployment/qmp`](deployment/qmp.md).
-`ConsoleBridge`, `DisplayBridge` and `QMPBridge` are each a `Bridge` into a vm node's container, the
-socat command and the user it runs as, which the caller opens with `Deployer.OpenBridge`, without a TTY: socat reads plain
+`ConsoleBridge`, `DisplayBridge` and `QMPBridge` are each a `Bridge` into a vm node's container: the
+address socat connects to and the user it runs as. `Bridge.Open` opens it without a TTY: socat reads plain
 stdio (`-`), so it sees EOF and exits when the session closes, instead of holding the console (8
-clients at most), the VNC server or the monitor. The QMP bridge also carries `-T 660`, an idle
-timeout above the session's 10 minute bound on one call, as a last resort for a bridge nobody
-closed. The console and display bridges run as the image's default user, the QMP bridge as `qemu`. QEMU runs as that user
+clients at most), the VNC server or the monitor. It returns before socat connects; `Bridge.Reachable`
+tells whether something serves the address yet, by connecting and leaving. `ShellCommand` starts bash
+in any other container, or `sh` in one without it. The console and display bridges run as the image's default user, the QMP bridge as `qemu`. QEMU runs as that user
 and creates `qmp.sock` in `/run/qemu-runner`, which only root and the `qemu` group may enter; a
 node drops every capability, `CAP_DAC_OVERRIDE` included, so a root exec would be refused with
 "Permission denied". Running the bridge as the socket's owner needs no wider permission.

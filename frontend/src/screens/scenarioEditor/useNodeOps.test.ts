@@ -12,6 +12,7 @@ const node = (name: string, state: string): NodeState => ({
   exitCode: state === 'exited' ? 1 : 0,
   ip: '10.0.0.2',
   health: '',
+  uptimeSeconds: state === 'running' ? 185 : 0,
 });
 
 /** The hook over the in-memory backend. */
@@ -123,7 +124,7 @@ describe('useNodeOps', () => {
       ],
     });
     await waitFor(() => {
-      expect(result.current.runtimeOf('plc-1')?.cpuPercent).toBe(4.2);
+      expect(result.current.runtimeOf('plc-1')?.usage?.cpuPercent).toBe(4.2);
     });
     expect(metrics).toHaveBeenCalledWith('swat', 'plc-1');
     expect(result.current.runtimeOf('plc-1')?.since).toBe('Up 3 min');

@@ -159,8 +159,58 @@ func TestControlMetricsReportsRunningNode(t *testing.T) {
 		t.Fatalf("Metrics: %v", err)
 	}
 	m := resp.Msg
-	if m.GetCpuPercent() < 0 || m.GetMemBytes() == 0 || (m.GetMemLimitBytes() > 0 && m.GetMemBytes() > m.GetMemLimitBytes()) {
-		t.Errorf("Metrics = %+v, want cpu >= 0 and a non-zero memory use within the limit", m)
+	if m.GetCpuPercent() < 0 || m.GetOnlineCpus() == 0 || m.GetMemBytes() == 0 || (m.GetMemLimitBytes() > 0 && m.GetMemBytes() > m.GetMemLimitBytes()) {
+		t.Errorf("Metrics = %+v, want cpu >= 0, the host's cores and a non-zero memory use within the limit", m)
+	}
+}
+
+// TestControlUptimeOnlyWhileRunning checks Status gives a running node's uptime, and
+// none once it is stopped.
+func TestControlUptimeOnlyWhileRunning(t *testing.T) {
+	srv := harness.Start(t)
+	const id, node = "e2e-control-uptime", boxNode
+	createAndDeploy(t, srv, id)
+
+	time.Sleep(time.Second)
+	if up := status(t, srv, id).GetNodes()[0].GetUptimeSeconds(); up < 1 {
+		t.Errorf("uptime of a running node = %d s, want at least 1", up)
+	}
+	if _, err := srv.Control.StopNode(context.Background(), connect.NewRequest(&heraclesv1.StopNodeRequest{ScenarioId: id, Node: node})); err != nil {
+		t.Fatalf("StopNode: %v", err)
+	}
+	if up := status(t, srv, id).GetNodes()[0].GetUptimeSeconds(); up != 0 {
+		t.Errorf("uptime of a stopped node = %d s, want 0", up)
+	}
+}
+
+// TestControlLogsCarryTheLogAsItIs checks a node's log arrives byte for byte, a line
+// longer than any chunk and characters outside ASCII included, whole and followed. The
+// long line is ASCII: Docker stores one in pieces of 16 KiB and spoils a character
+// they cut.
+func TestControlLogsCarryTheLogAsItIs(t *testing.T) {
+	srv := harness.Start(t)
+	const id, node = "e2e-control-logs", "writer"
+	writer := alpineNode(node)
+	writer.Cmd = []string{"sh", "-c", `awk 'BEGIN { for (i = 0; i < 300000; i++) printf "x" }'; printf '\ncitt\303\240 \342\202\254\nlast\n'; sleep infinity`}
+	deployTopology(t, srv, id, &heraclesv1.Topology{Nodes: []*heraclesv1.Node{writer}})
+	want := strings.Repeat("x", 300000) + "\ncitt\u00e0 \u20ac\nlast\n"
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	stream, err := srv.Control.Logs(ctx, connect.NewRequest(&heraclesv1.LogsRequest{ScenarioId: id, Node: node, Follow: true}))
+	if err != nil {
+		t.Fatalf("Logs: %v", err)
+	}
+	var followed strings.Builder
+	for followed.Len() < len(want) && stream.Receive() {
+		followed.Write(stream.Msg().GetChunk())
+	}
+	if followed.String() != want {
+		t.Errorf("followed log = %d bytes, %v; want the %d written", followed.Len(), stream.Err(), len(want))
+	}
+	_ = stream.Close()
+	if log := nodeLog(t, srv, id, node); log != want {
+		t.Errorf("log = %d bytes, want the %d written", len(log), len(want))
 	}
 }
 

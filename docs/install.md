@@ -59,7 +59,7 @@ The control plane wires links into node containers and programs the host's packe
 | `--user <uid>:<gid>` | Runs as you, so the files written in the home are yours. |
 | `--group-add <gid>` | The group owning the Docker socket on the daemon's host, read by a throwaway probe container. |
 | `--network host` | Links, bridges and nftables rules live in the host's network namespace. The API listens on the host's own `[api] address`; there is no port mapping. |
-| `--pid host` | Node namespaces are reached as `/proc/<pid>/ns/net`, with the host pids the daemon reports. |
+| `--pid host` | Node namespaces are reached as `/proc/<pid>/ns/net`, with the host pids the daemon reports, and `/proc/<pid>/status` tells the id a node's shell has inside its container, to end it with its tab. |
 | `--cap-drop ALL`, then `--cap-add NET_ADMIN NET_RAW SYS_ADMIN SYS_PTRACE` | Exactly the capabilities the binary's file grant holds and the preflight requires: wiring and capturing links, entering node namespaces. The kernel refuses to start a binary whose grant exceeds the container's bounding set. |
 | `-v /var/run/docker.sock` | The binary drives the daemon: containers, networks, image builds. |
 | `-v <home>:<home>`, `-e HERACLES_HOME=<home>` | The home at the same path inside and outside: node bind sources are paths the host daemon resolves. The startup `home_path` check refuses to start when they differ. |

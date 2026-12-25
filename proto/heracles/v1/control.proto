@@ -81,10 +81,12 @@ service ControlService {
   // through what happens while it runs to the end of its teardown, when the stream
   // ends; none is ever left out. NOT_FOUND for a scenario that is not deployed.
   rpc Events(EventsRequest) returns (stream Event);
-  // Logs streams one node's container logs. With follow set the stream stays
-  // open and new lines arrive live; otherwise it ends once the existing logs are
-  // sent. The client cancels the call to stop following.
-  rpc Logs(LogsRequest) returns (stream LogLine);
+  // Logs streams one node's container log, stdout and stderr as the node wrote
+  // them. With follow set the stream stays open and carries what the node writes as
+  // it does; otherwise it ends once the existing log is sent. The client cancels
+  // the call to stop following. A node whose container is gone answers
+  // FAILED_PRECONDITION.
+  rpc Logs(LogsRequest) returns (stream LogsResponse);
   // RestartNode restarts one node's container without touching the rest of the
   // scenario.
   rpc RestartNode(RestartNodeRequest) returns (RestartNodeResponse);
@@ -100,18 +102,27 @@ service ControlService {
   // Snapshot saves a vm node's full running guest state (RAM and device
   // state) under name, via QEMU's QMP-driven savevm -- an episode reset far
   // cheaper than RemoveNode's full container rebuild. RestoreSnapshot later
-  // brings the guest straight back to it.
+  // brings the guest straight back to it. Snapshot, RestoreSnapshot and
+  // ListSnapshots wait their turn behind the scenario's other changes and, for a
+  // while, for a guest still booting, then answer UNAVAILABLE; a node that is not a
+  // vm, or that is stopped or paused, answers FAILED_PRECONDITION. A snapshot
+  // or a restore goes on when its client leaves.
   rpc Snapshot(SnapshotRequest) returns (SnapshotResponse);
   // RestoreSnapshot loads a vm node's snapshot previously written by
-  // Snapshot, replacing its current running state with it.
+  // Snapshot, replacing its current running state with it. A name the guest does
+  // not hold answers NOT_FOUND and leaves the guest as it is. When the load
+  // fails or QEMU gives no answer in time, the guest may be half restored: the error
+  // says so and the node is stopped, one linked to a hardware node included, which
+  // only a new deploy starts again.
   rpc RestoreSnapshot(RestoreSnapshotRequest) returns (RestoreSnapshotResponse);
   // ListSnapshots lists a running vm node's snapshots, newest first, as
   // QEMU reports them (query-block). The disks run on a temporary overlay,
   // so the snapshots live only as long as the node's QEMU process: a node
   // restart or a redeploy starts with none. Errors map as Snapshot's.
   rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
-  // Metrics reports one node's observed resource usage (CPU, memory, network,
-  // uptime). It blocks briefly while the daemon samples CPU.
+  // Metrics reports one node's observed CPU and memory usage. It blocks briefly
+  // while the daemon samples CPU. A node whose container is gone answers
+  // FAILED_PRECONDITION.
   rpc Metrics(MetricsRequest) returns (NodeMetrics);
   // ConditionLink changes, on a running scenario's wired link, what the
   // frames leaving and arriving at one of its endpoints are subjected to,
@@ -348,8 +359,8 @@ message SnapshotRequest {
   // node is the scenario-unique name of the vm node to snapshot.
   string node = 2;
   // name identifies the snapshot for a later RestoreSnapshot: one word, not
-  // starting with a quote and not all digits (QEMU would match an all-digit
-  // name against snapshot ids); a name already taken is overwritten.
+  // starting with a quote and not all digits, which QEMU takes for a snapshot's
+  // id; a name already taken is overwritten.
   string name = 3;
 }
 
@@ -363,8 +374,7 @@ message RestoreSnapshotRequest {
   string scenario_id = 1;
   // node is the scenario-unique name of the vm node to restore.
   string node = 2;
-  // name is the snapshot previously written by Snapshot; an all-digit name is
-  // refused, as on Snapshot.
+  // name is the snapshot previously written by Snapshot.
   string name = 3;
 }
 
@@ -391,8 +401,7 @@ message SnapshotInfo {
   string name = 1;
   // taken is when it was written, by the host's clock.
   google.protobuf.Timestamp taken = 2;
-  // size_bytes is the size of the saved guest state (RAM and devices); 0
-  // when QEMU does not report it.
+  // size_bytes is the size of the saved guest state (RAM and devices).
   int64 size_bytes = 3;
 }
 
@@ -404,18 +413,19 @@ message MetricsRequest {
   string node = 2;
 }
 
-// NodeMetrics is one node's observed resource usage. Mirrors
-// orchestration.NodeMetrics.
+// NodeMetrics is one node's observed resource usage, in the numbers of
+// docker stats. Mirrors session.NodeMetrics.
 message NodeMetrics {
-  // node is the node's scenario-unique name.
-  string node = 1;
-  // cpu_percent is CPU usage as a percentage of all online CPUs (100 = one core).
-  double cpu_percent = 2;
-  // mem_bytes is current memory usage; mem_limit_bytes is its limit.
-  uint64 mem_bytes = 3;
-  uint64 mem_limit_bytes = 4;
-  // uptime_seconds is how long the container has been running.
-  int64 uptime_seconds = 5;
+  // cpu_percent is CPU usage as a percentage of one core: two full cores are 200.
+  double cpu_percent = 1;
+  // mem_bytes is the current memory usage, without the file cache the kernel can
+  // reclaim.
+  uint64 mem_bytes = 2;
+  // mem_limit_bytes is the node's memory limit, the host's memory when it has none.
+  uint64 mem_limit_bytes = 3;
+  // online_cpus is how many cores the host has: cpu_percent reaches 100 times it. It is 0
+  // for a node that is stopped.
+  uint32 online_cpus = 4;
 }
 
 // SignalDiagnosticsRequest names the signal to sample in a running scenario.
@@ -443,7 +453,7 @@ message LogsRequest {
   // node is the scenario-unique name of the node whose logs to stream.
   string node = 2;
   // follow keeps the stream open so new lines arrive as the container writes
-  // them; when false the stream ends once the existing logs are sent.
+  // them; when false the stream ends once the existing log is sent.
   bool follow = 3;
   // tail, when positive, starts the stream from only the last tail lines;
   // otherwise the whole log is sent.
@@ -567,6 +577,8 @@ message NodeStatus {
   string ip = 5;
   // health is the application healthcheck status, empty if no check exists.
   string health = 6;
+  // uptime_seconds is how long the container has been running, 0 in any other state.
+  int64 uptime_seconds = 7;
 }
 
 // EventLevel is an event's severity.
@@ -605,10 +617,11 @@ message EventAttr {
   string value = 2;
 }
 
-// LogLine is one line of a node's container logs, carried over the Logs stream.
-message LogLine {
-  // text is the log line, without its trailing newline.
-  string text = 1;
+// LogsResponse carries one slice of a node's log.
+message LogsResponse {
+  // chunk is the next bytes of the log, in order. It may end anywhere, inside a line
+  // or a UTF-8 character included.
+  bytes chunk = 1;
 }
 
 // Dependency names something outside the backend that an RPC needs.

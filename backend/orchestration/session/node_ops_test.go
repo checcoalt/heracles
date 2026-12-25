@@ -65,9 +65,6 @@ func runningSession(t *testing.T, sc *schema.Scenario, dep deployment.Deployer, 
 	s.specDir = specDir
 	s.ph, s.mgr, s.ethernetMgr = PhaseRunning, mgr, ethernetMgr
 	s.wifiMgr, s.canMgr, s.sigMgr = noWifi(), noCanBus(), signalloop.Build(sc, specDir, 1)
-	s.vmMonitorTimeout = time.Second
-	s.qmpGreetingTimeout = time.Second
-	s.qmpCallLimit = 10 * time.Second
 	return s, mgr
 }
 

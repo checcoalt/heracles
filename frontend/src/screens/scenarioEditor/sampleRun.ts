@@ -58,6 +58,7 @@ export function sampleRunCalls(
           exitCode: s.stopped.has(name) ? 137 : 0,
           ip: `10.10.0.${String(20 + i)}`,
           health: '',
+          uptimeSeconds: s.stopped.has(name) || s.phase === 'paused' ? 0 : 185,
         }));
   return {
     held: s,
@@ -131,17 +132,16 @@ export function sampleRunCalls(
     takeSnapshot: async (_scenario, node, name) => {
       await pretend(stepMs);
       const kept = (s.snapshots.get(node) ?? []).filter((x) => x.name !== name);
-      s.snapshots.set(node, [...kept, { name, taken: new Date(), sizeBytes: 1_400_000_000 }]);
+      s.snapshots.set(node, [{ name, taken: new Date(), sizeBytes: 1_400_000_000 }, ...kept]);
     },
     restoreSnapshot: () => pretend(stepMs),
-    metrics: async (_scenario, node) => {
+    metrics: async () => {
       await pretend(stepMs);
       return create(NodeMetricsSchema, {
-        node,
         cpuPercent: 4.2,
+        onlineCpus: 8,
         memBytes: 96n * 1024n * 1024n,
         memLimitBytes: 512n * 1024n * 1024n,
-        uptimeSeconds: 185n,
       });
     },
     logs: async function* (_scenario, node) {

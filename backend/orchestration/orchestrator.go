@@ -615,6 +615,8 @@ func (o *Orchestrator) sessionConfig(d *deploy, logger *slog.Logger) session.Con
 		VMDir:                cfg.Paths.VMDir,
 		ReadyTimeout:         cfg.Deployment.ReadinessTimeout,
 		ReadyInterval:        cfg.Deployment.ReadinessInterval,
+		VMMonitorTimeout:     cfg.Deployment.VMMonitorTimeout,
+		VMSnapshotTimeout:    cfg.Deployment.VMSnapshotTimeout,
 		Capturer:             o.capturer,
 		SignalSampleInterval: cfg.Observer.SignalSampleInterval,
 		ActorWorkspace:       cfg.Observer.ActorWorkspace,
@@ -829,14 +831,14 @@ func (o *Orchestrator) ListSnapshots(ctx context.Context, id, node string) ([]se
 	return fromLive(o, id, func(s *session.Session) ([]session.SnapshotInfo, error) { return s.ListSnapshots(ctx, node) })
 }
 
-// Shell opens an interactive shell inside a node's container.
+// Shell opens an interactive shell inside a node's container, or a vm's console.
 func (o *Orchestrator) Shell(ctx context.Context, id, node string) (session.ShellSession, error) {
 	return fromLive(o, id, func(s *session.Session) (session.ShellSession, error) { return s.Shell(ctx, node) })
 }
 
 // Display opens an interactive bridge onto a vm node's guest framebuffer.
-func (o *Orchestrator) Display(ctx context.Context, id, node string) (session.ShellSession, error) {
-	return fromLive(o, id, func(s *session.Session) (session.ShellSession, error) { return s.Display(ctx, node) })
+func (o *Orchestrator) Display(ctx context.Context, id, node string) (io.ReadWriteCloser, error) {
+	return fromLive(o, id, func(s *session.Session) (io.ReadWriteCloser, error) { return s.Display(ctx, node) })
 }
 
 // Shutdown refuses every later Deploy with ErrShuttingDown, cancels every

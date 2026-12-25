@@ -41,7 +41,7 @@ func (s *Session) watchExit(node, containerID string) {
 	}
 	go func() {
 		code, err := s.cfg.Deployer.Wait(ctx, containerID)
-		s.containerStopped(ctx, node, gen, code, err)
+		s.containerStopped(ctx, node, gen, time.Now(), code, err)
 	}()
 }
 
@@ -72,10 +72,10 @@ func (s *Session) exitIsCurrent(ctx context.Context, node string, gen uint64) bo
 	return s.exitGen[node] == gen && ctx.Err() == nil
 }
 
-// containerStopped reports node's container stopping, seen by a watcher
-// armed at generation gen: it disconnects the node's links, records the exit
+// containerStopped reports node's container stopping at the moment at, seen by a
+// watcher armed at generation gen: once the operation under way ends, it disconnects the node's links, records the exit
 // in the run, then announces it. A stale watcher reports nothing.
-func (s *Session) containerStopped(ctx context.Context, node string, gen uint64, code int, err error) {
+func (s *Session) containerStopped(ctx context.Context, node string, gen uint64, at time.Time, code int, err error) {
 	if !s.exitIsCurrent(ctx, node, gen) {
 		return
 	}
@@ -96,7 +96,7 @@ func (s *Session) containerStopped(ctx context.Context, node string, gen uint64,
 	}
 	// Recorded before it is announced, so a reader woken by the event finds it in the run
 	if s.run != nil {
-		if err := s.run.RecordNodeExit(ctx, node, code, time.Now()); err != nil {
+		if err := s.run.RecordNodeExit(ctx, node, code, at); err != nil {
 			s.observerWarning(err.Error())
 		}
 	}

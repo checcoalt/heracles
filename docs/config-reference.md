@@ -88,6 +88,7 @@ The control-plane HTTP server.
 | `read_header_timeout` | `"5s"` | Time a client may take to send its request headers. Positive. |
 | `shutdown_timeout` | `"10s"` | Grace for in-flight requests and streams at shutdown. Positive. |
 | `idle_timeout` | `"120s"` | Idle keep-alive connections are closed after this. Positive. |
+| `node_socket_timeout` | `"30s"` | Time a node's shell or display has to open, and to take each input; one that does not is closed. Positive. |
 | `allowed_origins` | `[]` | Exact browser origins the server accepts besides its own address. Any page served there can do everything the API can, a shell in a node included. |
 
 The server refuses with 403 any request that does not come from a page of its own or from a program on purpose, so that a web page open in the same browser cannot reach the API. The `Host` must be the IP address and port the request arrived at (or `localhost`, for a loopback address) or the host of an allowed origin, and an `Origin`, when there is one, must be that address or an allowed one. A link from another site to a page of Heracles still opens. The address follows `api.address` by itself; add an origin to reach Heracles by a host name, or through a tunnel or proxy on another port.
@@ -109,6 +110,8 @@ Node containers.
 | `cleanup_timeout` | `"15s"` | Budget of each Docker call of a teardown. Must exceed `stop_timeout`. |
 | `readiness_timeout` | `"180s"` | Wait for a `vm` node's guest to become ready before the deploy fails. Positive. |
 | `readiness_interval` | `"2s"` | Interval between readiness probes. Positive. |
+| `vm_monitor_timeout` | `"30s"` | Wait of a snapshot call for a VM that is still booting. Positive. |
+| `vm_snapshot_timeout` | `"10m"` | Budget of a whole snapshot call: saving or loading a large guest takes minutes. Must exceed `vm_monitor_timeout`. |
 | `network_attach_timeout` | `"15s"` | Wait for Docker to report a started node's address on the scenario network. Positive. |
 | `network_attach_interval` | `"200ms"` | Interval between address probes. Positive. |
 | `failure_log_lines` | `20` | Trailing log lines of a container that died at deploy attached to the deploy error. Positive. |
@@ -264,16 +267,6 @@ The integration runs only on a personal local installation: `api.address` must b
 | `pull_request_response_max_bytes` | `4194304` | Bytes of one pull request response. |
 
 When enabled, every numeric and duration key is positive.
-
-## `[shell]` and `[display]`
-
-All values positive.
-
-| Key | Default | Description |
-| :--- | :--- | :--- |
-| `shell.read_buffer_bytes` | `4096` | Buffer a shell session's output is read into before forwarding. |
-| `shell.max_terminal_dimension` | `1000` | Rows and columns a resize frame may ask for. |
-| `display.read_buffer_bytes` | `65536` | Buffer a VM display session's framebuffer updates are read into. |
 
 ## `[diagnostics]`
 

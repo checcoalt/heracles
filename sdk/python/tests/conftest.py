@@ -90,6 +90,11 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         self.snapshots: dict[str, dict[str, int]] = {}
         #: The snapshot each node was last restored to.
         self.restored: dict[str, str] = {}
+        #: The chunks of every node's log, and the requests that asked for one.
+        self.log: list[bytes] = []
+        self.log_requests: list[pb.LogsRequest] = []
+        #: Set when the RPC of a followed log terminates.
+        self.log_released = threading.Event()
 
     def List(self, request: pb.ListRequest, context: Ctx) -> pb.ListResponse:  # noqa: N802
         """List the one scenario at revision rev-7, after ``list_delay`` seconds."""
@@ -271,7 +276,7 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         self._note("RestoreSnapshot", context)
         self._check_vm(request.node, request.name, context)
         if request.name not in self.snapshots.get(request.node, {}):
-            context.abort(grpc.StatusCode.INTERNAL, "no such snapshot")
+            context.abort(grpc.StatusCode.NOT_FOUND, "snapshot not found")
         self.restored[request.node] = request.name
         return pb.RestoreSnapshotResponse()
 
@@ -279,11 +284,22 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         self, request: pb.ListSnapshotsRequest, context: Ctx
     ) -> pb.ListSnapshotsResponse:
         """List node vm1's snapshots, each taken at the fixture run's start."""
+        self._note("ListSnapshots", context)
         response = pb.ListSnapshotsResponse()
         for name, size in sorted(self.snapshots.get(request.node, {}).items()):
             snap = response.snapshots.add(name=name, size_bytes=size)
             snap.taken.FromSeconds(1_791_374_400)
         return response
+
+    def Logs(self, request: pb.LogsRequest, context: Ctx) -> Iterator[pb.LogsResponse]:  # noqa: N802
+        """Record the request and stream ``log``'s chunks, holding a followed one open."""
+        self.log_requests.append(request)
+        for chunk in self.log:
+            yield pb.LogsResponse(chunk=chunk)
+        if request.follow:
+            self.log_released = threading.Event()
+            context.add_callback(self.log_released.set)
+            self.log_released.wait(10)
 
     def _check_vm(self, node: str, name: str, context: Ctx) -> None:
         """Abort like the backend for a node other than vm1 or an all-digit name."""

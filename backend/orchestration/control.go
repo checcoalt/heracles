@@ -53,7 +53,7 @@ type Control interface {
 	// Events streams the events of a scenario that is starting, runs or is
 	// stopping, from the first of its deploy; the channel closes when it has stopped.
 	Events(ctx context.Context, scenarioID string) (<-chan events.Event, error)
-	// Logs streams one node's container logs as plain text.
+	// Logs streams one node's container log, as the node wrote it.
 	Logs(ctx context.Context, scenarioID, node string, follow bool, tail int) (io.ReadCloser, error)
 	// RestartNode restarts one node's container without touching the rest of the scenario.
 	RestartNode(ctx context.Context, scenarioID, node string) error
@@ -66,18 +66,22 @@ type Control interface {
 	// (inbound) that endpoint are subjected to, until teardown; a zero value
 	// lifts a direction's conditioning.
 	ConditionLink(ctx context.Context, scenarioID, node, iface string, outbound, inbound schema.Conditioning) error
-	// Snapshot saves a vm node's running guest state under name (QEMU savevm).
+	// Snapshot saves a vm node's running guest state under name (QEMU savevm);
+	// session.ErrInvalidSnapshotName refuses a name QEMU would misread.
 	Snapshot(ctx context.Context, scenarioID, node, name string) error
 	// RestoreSnapshot loads a vm node's snapshot previously written by
-	// Snapshot, replacing its current running state with it.
+	// Snapshot, replacing its current running state with it;
+	// session.ErrSnapshotNotFound answers a name the guest does not hold. A load
+	// that fails leaves the node stopped.
 	RestoreSnapshot(ctx context.Context, scenarioID, node, name string) error
 	// ListSnapshots lists a vm node's snapshots, newest first. They live in
 	// the node's temporary disk overlay, so a node restart drops them.
 	ListSnapshots(ctx context.Context, scenarioID, node string) ([]session.SnapshotInfo, error)
-	// Shell opens an interactive shell inside a node's container.
+	// Shell opens an interactive shell inside a node's container, or a vm's serial
+	// console; closing it ends what runs in the shell, as a terminal does.
 	Shell(ctx context.Context, scenarioID, node string) (session.ShellSession, error)
 	// Display opens an interactive bridge onto a vm node's guest framebuffer.
-	Display(ctx context.Context, scenarioID, node string) (session.ShellSession, error)
+	Display(ctx context.Context, scenarioID, node string) (io.ReadWriteCloser, error)
 	// Metrics reports one node's observed resource usage.
 	Metrics(ctx context.Context, scenarioID, node string) (session.NodeMetrics, error)
 	// SignalDiagnostics reports an electrical signal's current value.

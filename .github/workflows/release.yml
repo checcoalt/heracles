@@ -132,7 +132,8 @@ jobs:
           the tag ${GITHUB_REF_NAME} (${REPO_URL}/tree/${GITHUB_REF_NAME}) and the source archives below; the
           image carries the license in /opt/heracles/LICENSE. Its Debian packages (kmod, iw,
           hostapd, wpa_supplicant and their libraries) come from Debian bookworm, whose
-          sources are at https://sources.debian.org.
+          sources are at https://sources.debian.org. The web interface bundles noVNC 1.7.0,
+          unmodified, under the MPL-2.0: https://github.com/novnc/noVNC/tree/v1.7.0.
 
           The node images (node-runner, qemu-runner, frr, openplc-runner) are not published:
           every host builds them from \`runners/\` on first use. They include GPL components:

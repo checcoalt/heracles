@@ -93,7 +93,7 @@ class ControlServiceStub:
         self.Logs = channel.unary_stream(
                 '/heracles.v1.ControlService/Logs',
                 request_serializer=heracles_dot_v1_dot_control__pb2.LogsRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.LogLine.FromString,
+                response_deserializer=heracles_dot_v1_dot_control__pb2.LogsResponse.FromString,
                 _registered_method=True)
         self.RestartNode = channel.unary_unary(
                 '/heracles.v1.ControlService/RestartNode',
@@ -312,9 +312,11 @@ class ControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Logs(self, request, context):
-        """Logs streams one node's container logs. With follow set the stream stays
-        open and new lines arrive live; otherwise it ends once the existing logs are
-        sent. The client cancels the call to stop following.
+        """Logs streams one node's container log, stdout and stderr as the node wrote
+        them. With follow set the stream stays open and carries what the node writes as
+        it does; otherwise it ends once the existing log is sent. The client cancels
+        the call to stop following. A node whose container is gone answers
+        FAILED_PRECONDITION.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -351,7 +353,11 @@ class ControlServiceServicer:
         """Snapshot saves a vm node's full running guest state (RAM and device
         state) under name, via QEMU's QMP-driven savevm -- an episode reset far
         cheaper than RemoveNode's full container rebuild. RestoreSnapshot later
-        brings the guest straight back to it.
+        brings the guest straight back to it. Snapshot, RestoreSnapshot and
+        ListSnapshots wait their turn behind the scenario's other changes and, for a
+        while, for a guest still booting, then answer UNAVAILABLE; a node that is not a
+        vm, or that is stopped or paused, answers FAILED_PRECONDITION. A snapshot
+        or a restore goes on when its client leaves.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -359,7 +365,11 @@ class ControlServiceServicer:
 
     def RestoreSnapshot(self, request, context):
         """RestoreSnapshot loads a vm node's snapshot previously written by
-        Snapshot, replacing its current running state with it.
+        Snapshot, replacing its current running state with it. A name the guest does
+        not hold answers NOT_FOUND and leaves the guest as it is. When the load
+        fails or QEMU gives no answer in time, the guest may be half restored: the error
+        says so and the node is stopped, one linked to a hardware node included, which
+        only a new deploy starts again.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -376,8 +386,9 @@ class ControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Metrics(self, request, context):
-        """Metrics reports one node's observed resource usage (CPU, memory, network,
-        uptime). It blocks briefly while the daemon samples CPU.
+        """Metrics reports one node's observed CPU and memory usage. It blocks briefly
+        while the daemon samples CPU. A node whose container is gone answers
+        FAILED_PRECONDITION.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -557,7 +568,7 @@ def add_ControlServiceServicer_to_server(servicer, server):
             'Logs': grpc.unary_stream_rpc_method_handler(
                     servicer.Logs,
                     request_deserializer=heracles_dot_v1_dot_control__pb2.LogsRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.LogLine.SerializeToString,
+                    response_serializer=heracles_dot_v1_dot_control__pb2.LogsResponse.SerializeToString,
             ),
             'RestartNode': grpc.unary_unary_rpc_method_handler(
                     servicer.RestartNode,
@@ -940,7 +951,7 @@ class ControlService:
             target,
             '/heracles.v1.ControlService/Logs',
             heracles_dot_v1_dot_control__pb2.LogsRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.LogLine.FromString,
+            heracles_dot_v1_dot_control__pb2.LogsResponse.FromString,
             options,
             channel_credentials,
             insecure,

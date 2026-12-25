@@ -40,21 +40,9 @@ type Session struct {
 	socketPath string
 	specDir    string
 
-	// vmMonitorTimeout bounds how long a QMP operation waits for a vm's
-	// monitor to come up, qmpGreetingTimeout how long a connected bridge
-	// waits for the greeting, and qmpCallLimit a whole QMP call; they are
-	// vmMonitorWait, qmpGreetingWait and qmpCallBound outside tests.
-	vmMonitorTimeout   time.Duration
-	qmpGreetingTimeout time.Duration
-	qmpCallLimit       time.Duration
-	// qmpMu guards qmpTurns, which holds one token per vm node: a QMP call
-	// holds its node's token while it runs.
-	qmpMu    sync.Mutex
-	qmpTurns map[string]chan struct{}
-
-	// ops serialises the wiring of the nodes, node operations, pause, resume, link
-	// conditioning and teardown: each reads and rewires shared media state across
-	// several calls.
+	// ops serialises the wiring of the nodes, node operations, a vm's snapshots,
+	// pause, resume, link conditioning and teardown: each reads and rewires shared
+	// media state across several calls, or needs the node to stay as it is.
 	ops sync.Mutex
 
 	// The media and the observer, made by adopt once the scenario is prepared and
@@ -119,6 +107,10 @@ type Config struct {
 	VMDir         string
 	ReadyTimeout  time.Duration
 	ReadyInterval time.Duration
+	// VMMonitorTimeout is how long a snapshot call waits for a vm's monitor, and
+	// VMSnapshotTimeout how long the whole call may take.
+	VMMonitorTimeout  time.Duration
+	VMSnapshotTimeout time.Duration
 	// Capturer is the port the link captures of a recorded session open through.
 	Capturer capture.Opener
 	// SignalSampleInterval is how often the signals are recorded into the run.
@@ -162,13 +154,10 @@ type Prepared struct {
 // New creates a Session for c's scenario, in PhaseStarting; Run starts it.
 func New(c Config) *Session {
 	return &Session{
-		cfg:                c,
-		socketPath:         filepath.Join(c.Dir, socketRel),
-		specDir:            filepath.Join(c.Dir, specDirRel),
-		vmMonitorTimeout:   vmMonitorWait,
-		qmpGreetingTimeout: qmpGreetingWait,
-		qmpCallLimit:       qmpCallBound,
-		up:                 make(chan struct{}),
+		cfg:        c,
+		socketPath: filepath.Join(c.Dir, socketRel),
+		specDir:    filepath.Join(c.Dir, specDirRel),
+		up:         make(chan struct{}),
 	}
 }
 

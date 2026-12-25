@@ -5,6 +5,7 @@ import { settingsApi } from '../api/settings';
 import { tutorialsApi } from '../api/tutorials';
 import { vmImagesApi } from '../api/vmImages';
 import { DiagnosticsPage } from '../screens/diagnostics/DiagnosticsPage';
+import { DISPLAY_ROUTE } from '../features/display/displayPath';
 import { VmImageChoices } from '../features/nodeTypes/vmImageChoices';
 import { MyNodesPage } from '../screens/myNodes/MyNodesPage';
 import { NodeTypeEditorPage } from '../screens/myNodes/NodeTypeEditorPage';
@@ -92,6 +93,23 @@ export const pages: RouteObject[] = [
 // A page that fails keeps the navigation: its error shows inside the shell. The outer error
 // element is the last resort, for a failure of the shell itself.
 export const router = createBrowserRouter([
+  {
+    // A vm's screen fills a browser tab of its own, without the shell; noVNC loads with it.
+    path: DISPLAY_ROUTE,
+    errorElement: <ErrorPage />,
+    hydrateFallbackElement: <p className="hs-visually-hidden">Loading the display</p>,
+    lazy: async () => {
+      const [{ DisplayPage }, { openDisplay }] = await Promise.all([
+        import('../screens/display/DisplayPage'),
+        import('../api/display'),
+      ]);
+      return {
+        Component: function DisplayRoute() {
+          return <DisplayPage connect={openDisplay} />;
+        },
+      };
+    },
+  },
   {
     path: '/',
     element: <AppShell />,

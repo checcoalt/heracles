@@ -13,7 +13,7 @@ from heracles.errors import translate
 #: Default deadline, in seconds, of a unary call.
 CALL_TIMEOUT = 30.0
 #: Default deadline, in seconds, of a call that builds, starts, stops or saves nodes:
-#: Deploy, Destroy, Snapshot and RestoreSnapshot.
+#: Deploy, Destroy and the snapshot calls.
 LIFECYCLE_TIMEOUT = 600.0
 
 #: A call's result type.
@@ -41,7 +41,7 @@ class Connection:
         return _unary(method, request, self.call_timeout)
 
     def lifecycle_call(self, method: Callable[..., T], request: object) -> T:
-        """Make a unary lifecycle call (a VM snapshot or restore) under the lifecycle deadline."""
+        """Make a unary lifecycle call (a VM snapshot call) under the lifecycle deadline."""
         return _unary(method, request, self.lifecycle_timeout)
 
     def lifecycle_stream(self, method: Callable[..., Iterable[T]], request: object) -> Iterator[T]:

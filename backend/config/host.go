@@ -157,6 +157,12 @@ type Deployment struct {
 	ReadinessTimeout time.Duration `toml:"readiness_timeout"`
 	// ReadinessInterval is how often a vm node's guest is re-probed.
 	ReadinessInterval time.Duration `toml:"readiness_interval"`
+	// VMMonitorTimeout bounds how long a snapshot call waits for a vm that is
+	// still booting.
+	VMMonitorTimeout time.Duration `toml:"vm_monitor_timeout"`
+	// VMSnapshotTimeout bounds a whole snapshot call, minutes for a large guest; it
+	// must exceed VMMonitorTimeout.
+	VMSnapshotTimeout time.Duration `toml:"vm_snapshot_timeout"`
 	// NetworkAttachTimeout bounds the wait for Docker to report a started
 	// node's address on the scenario network.
 	NetworkAttachTimeout time.Duration `toml:"network_attach_timeout"`
@@ -266,6 +272,7 @@ func (d Deployment) validate() error {
 		positive("deployment.cleanup_timeout", d.CleanupTimeout),
 		positive("deployment.readiness_timeout", d.ReadinessTimeout),
 		positive("deployment.readiness_interval", d.ReadinessInterval),
+		positive("deployment.vm_monitor_timeout", d.VMMonitorTimeout),
 		positive("deployment.network_attach_timeout", d.NetworkAttachTimeout),
 		positive("deployment.network_attach_interval", d.NetworkAttachInterval),
 		positive("deployment.failure_log_lines", d.FailureLogLines),
@@ -278,6 +285,9 @@ func (d Deployment) validate() error {
 	}
 	if d.CleanupTimeout <= d.StopTimeout {
 		return errors.New("config: deployment.cleanup_timeout must exceed deployment.stop_timeout")
+	}
+	if d.VMSnapshotTimeout <= d.VMMonitorTimeout {
+		return errors.New("config: deployment.vm_snapshot_timeout must exceed deployment.vm_monitor_timeout")
 	}
 	if !d.PublishedPortAddress.IsValid() {
 		return errors.New("config: deployment.published_port_address must be an IP address")
