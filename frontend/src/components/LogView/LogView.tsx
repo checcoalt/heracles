@@ -1,3 +1,4 @@
+import { atEnd } from '../../hooks/atEnd';
 import { useEffect, useId, useRef, useState } from 'react';
 import { FollowIcon, WrapIcon } from '../../icons';
 import { Button } from '../Button';
@@ -74,7 +75,7 @@ export function LogView({ label, lines, live = false }: LogViewProps) {
         tabIndex={0}
         onScroll={(e) => {
           const el = e.currentTarget;
-          if (live) setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 8);
+          if (live) setFollow(atEnd(el));
         }}
       >
         {lines.map((l, i) => {
