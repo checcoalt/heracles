@@ -55,7 +55,7 @@ classDiagram
         snapshot()
     }
     class ProcessMemory {
-        write_sample(name, value, timestamp, valid)
+        write_sample(name, value, timestamp)
         sample(name)
     }
     NodeSpec --> NodeRuntime : assembles
@@ -75,7 +75,7 @@ classDiagram
 | `NodeSpec` (`spec.py`) | The parsed spec: the node's name, exactly one runtime block, its protocol bindings, logging and bus settings. |
 | `NodeRuntime` (`node.py`) | Assembles the node from its spec and runs the step loop until `stop`. |
 | `Stepper` (`runtimes/stepper.py`) | One runtime's step: `PlcScan`, `PlantSim`, `FmuPlant`, `HilPlant`, or `IdleStepper` for an `openplc` node, whose PLC scans by itself. |
-| `ProcessMemory` (`process_memory.py`) | The node's data table: one `PointSample` (value, timestamp, sequence, validity) per signal. |
+| `ProcessMemory` (`process_memory.py`) | The node's data table: one `PointSample` (value, timestamp, validity) per signal. |
 | `IoBackend` (`protocols/backend.py`) | The seam every stack and the bus client read and write through: process memory, or the OpenPLC image table (`OpenPLCBackend`). |
 | `ProtocolStack` (`protocols/base.py`) | One protocol binding, served or polled on its own thread. |
 | `BusClient` (`medium.py`) | The node's side of the field bus socket. |
@@ -227,8 +227,14 @@ logs nothing). Protocols that carry a quality report it:
 | Modbus, EtherNet/IP | the limit | 0 |
 
 Modbus and EtherNet/IP leave this conversion to the device, and real devices differ: stopping at the
-limit is Heracles's choice. An MQTT message a client cannot decode is dropped with one WARN per point
-or topic, and the session goes on. A Sparkplug B rebirth repeats the `bdSeq` of the session's will.
+limit is Heracles's choice.
+
+An MQTT message a client cannot decode is dropped with one WARN per point or topic, and the session
+goes on. A JSON payload is `{"value": ..., "timestamp": ...}`, the timestamp being when the value was
+acquired, in milliseconds since the epoch; a received one without such a timestamp dates from its
+arrival. In plain and JSON a value the node's data table has never held is not published. A Sparkplug B rebirth repeats the `bdSeq`
+of the session's will, and a host logs the death its edge node announces as `mqtt edge failed`. A
+broker that ends by itself is one ERROR line, `mqtt broker ended`, with its last log lines.
 
 ## Boundaries
 

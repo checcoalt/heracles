@@ -67,7 +67,7 @@ class IoBackend(abc.ABC):
 
     def sample(self, ref: PointRef) -> PointSample:
         """Acquire from a live backend; memory backends preserve original age."""
-        return PointSample(self.read_point(ref), 0, int(time.time() * 1000), time.monotonic_ns())
+        return PointSample(self.read_point(ref), int(time.time() * 1000), time.monotonic_ns())
 
     def write_sample(
         self,
@@ -75,7 +75,6 @@ class IoBackend(abc.ABC):
         value: SignalValue,
         *,
         timestamp_ms: int | None = None,
-        valid: bool = True,
     ) -> None:
         """Write received data; backends with process memory also retain metadata."""
         self.write_point(ref, value)
@@ -111,12 +110,9 @@ class ProcessMemoryBackend(IoBackend):
         value: SignalValue,
         *,
         timestamp_ms: int | None = None,
-        valid: bool = True,
     ) -> None:
         """Preserve metadata from protocol messages."""
-        self._memory.write_sample(
-            ref.name, coerce(value, ref.dtype), timestamp_ms=timestamp_ms, valid=valid
-        )
+        self._memory.write_sample(ref.name, coerce(value, ref.dtype), timestamp_ms=timestamp_ms)
 
     def snapshot(self) -> dict[str, SignalValue]:
         """Return every value in process memory."""

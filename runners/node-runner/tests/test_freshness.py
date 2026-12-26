@@ -20,13 +20,10 @@ def test_missing_constant_and_expired_samples() -> None:
     io = ScanIo(memory, inputs=(), outputs=()).data
     assert not io.valid("sensor", 5)
     memory.write("sensor", 1)
-    first = memory.sample("sensor")
-    memory.write("sensor", 1)
-    assert memory.sample("sensor").sequence == first.sequence + 1
     assert io.valid("sensor", 5)
     memory.write_sample("sensor", 1, timestamp_ms=int(time.time() * 1000) - 20_000)
     assert not io.valid("sensor", 5)
-    memory.write_sample("sensor", 1, valid=False)
+    memory.write("sensor", float("nan"))
     assert not io.valid("sensor", 5)
 
 
@@ -56,32 +53,20 @@ def test_refresh_does_not_rejuvenate_the_original_acquisition() -> None:
     publisher._published_at["sensor"] -= 2
     publisher._sync()
     assert client.publish.call_count == 2
-    assert json.loads(client.publish.call_args.args[1])["sample_timestamp"] == acquired
+    assert json.loads(client.publish.call_args.args[1])["timestamp"] == acquired
 
 
-def test_retained_data_keeps_its_age_and_invalid_quality() -> None:
+def test_retained_data_keeps_its_age() -> None:
     """A late receiver must not turn retained old data into fresh measurements."""
     memory = ProcessMemory()
     subscriber = stack(memory, "output")
     timestamp = int(time.time() * 1000) - 20_000
     message = SimpleNamespace(
         topic="test/sensor",
-        payload=json.dumps(
-            {
-                "value": 7,
-                "timestamp": int(time.time() * 1000),
-                "sample_timestamp": timestamp,
-                "valid": True,
-            }
-        ).encode(),
+        payload=json.dumps({"value": 7, "timestamp": timestamp}).encode(),
     )
     subscriber._on_message(None, None, message)
     assert memory.get("sensor") == 7
-    assert not ScanIo(memory, inputs=(), outputs=()).data.valid("sensor", 5)
-    message.payload = json.dumps(
-        {"value": 8, "timestamp": int(time.time() * 1000), "valid": False}
-    ).encode()
-    subscriber._on_message(None, None, message)
     assert not ScanIo(memory, inputs=(), outputs=()).data.valid("sensor", 5)
 
 
