@@ -21,7 +21,7 @@ export interface RunDownload {
 
 /**
  * Whole-run downloads: start one per run (a second start of the same run is ignored), follow its
- * bytes, cancel it; the outcome is a toast.
+ * bytes, cancel it, as leaving the page does; the outcome is a toast.
  */
 export function useRunDownloads(download: DownloadRun) {
   const toast = useToast();
@@ -59,8 +59,10 @@ export function useRunDownloads(download: DownloadRun) {
           });
         })
         .catch((e: unknown) => {
-          if (abort.signal.aborted) return;
-          toast({ tone: 'danger', text: `Could not download run ${run.runId}.`, detail: errorMessage(e) });
+          // Cancelled, or the page was left.
+          if (abort.signal.aborted) toast({ text: `Stopped downloading ${archiveName(run)}.` });
+          else
+            toast({ tone: 'danger', text: `Could not download run ${run.runId}.`, detail: errorMessage(e) });
         })
         .finally(() => {
           aborts.current.delete(key);

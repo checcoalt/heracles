@@ -3,11 +3,12 @@ export async function collect(
   chunks: AsyncIterable<{ chunk: Uint8Array }>,
   onProgress?: (received: number) => void,
 ): Promise<Blob> {
-  const parts: BlobPart[] = [];
+  // Blobs, not arrays: the browser can move them out of the page's memory, and a run takes gigabytes.
+  const parts: Blob[] = [];
   let received = 0;
   for await (const { chunk } of chunks) {
-    // A copy: the transport may reuse the buffer it hands over.
-    parts.push(chunk.slice());
+    // The copy is for the types: a Blob takes no view of a buffer that may be shared.
+    parts.push(new Blob([chunk.slice()]));
     received += chunk.byteLength;
     onProgress?.(received);
   }

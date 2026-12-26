@@ -161,12 +161,16 @@ export function RunPage(props: RunPageProps) {
   };
 
   const tabs: TabItem[] = [
-    {
-      id: 'overview',
-      label: 'Overview',
-      ...(unreadable && { disabledReason: 'The record of the run cannot be read.' }),
-      panel: <RunOverview run={run} scenarioName={scenarioName} fileCount={files.length} now={now} />,
-    },
+    // What a run recorded about itself is all the overview shows.
+    ...(unreadable
+      ? []
+      : [
+          {
+            id: 'overview',
+            label: 'Overview',
+            panel: <RunOverview run={run} scenarioName={scenarioName} fileCount={files.length} now={now} />,
+          },
+        ]),
     {
       id: 'files',
       label: 'Files',

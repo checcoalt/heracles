@@ -1,6 +1,6 @@
 import { configure, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components';
 import { ObservedRunsPage, type ObservedRunsPageProps } from './ObservedRunsPage';
@@ -11,7 +11,11 @@ function renderPage(props: Partial<ObservedRunsPageProps> = {}, address = '/obse
   return render(
     <MemoryRouter initialEntries={[address]}>
       <ToastProvider>
-        <ObservedRunsPage {...sampleRunCalls()} {...props} />
+        <Link to="/elsewhere">Elsewhere</Link>
+        <Routes>
+          <Route path="/observed-runs" element={<ObservedRunsPage {...sampleRunCalls()} {...props} />} />
+          <Route path="*" element={null} />
+        </Routes>
       </ToastProvider>
     </MemoryRouter>,
   );
@@ -121,6 +125,45 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     ]);
   });
 
+  it('cleans up what an age being typed selects, never more than it shows', async () => {
+    const deleteRuns = vi.fn<ObservedRunsPageProps['deleteRuns']>(() => Promise.resolve(0));
+    renderPage({ deleteRuns });
+    await screen.findByRole('table');
+    await userEvent.click(screen.getByRole('button', { name: 'Clean up' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.selectOptions(dialog.getByRole('combobox', { name: 'Older than' }), 'custom');
+    await userEvent.selectOptions(dialog.getByRole('combobox', { name: 'Unit' }), 'weeks');
+    const amount = dialog.getByRole('textbox', { name: 'Amount' });
+    await userEvent.clear(amount);
+    expect(dialog.getByRole('button', { name: 'Delete runs' }).ariaDisabled).toBe('true');
+    // The field still has the focus: nothing has told it that the typing ended.
+    await userEvent.type(amount, '1');
+    const button = dialog.getByRole('button', { name: /^Delete/ });
+    const shown = button.textContent;
+    await userEvent.click(button);
+    expect(shown).toBe(`Delete ${String(deleteRuns.mock.calls[0]?.[0].length)} runs`);
+    expect(shown).toBe('Delete 3 runs');
+  });
+
+  it('says that leaving the page stopped a download', async () => {
+    const downloadRun = vi.fn(
+      (_r: RunRef, _p: (n: number) => void, signal: AbortSignal) =>
+        new Promise<void>((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(new Error('aborted'));
+          });
+        }),
+    );
+    renderPage({ downloadRun });
+    await screen.findByRole('table');
+    const menu = await openMenu(`run ${dam.runId}`);
+    await userEvent.click(menu.getByRole('menuitem', { name: /Download run/, hidden: true }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Elsewhere' }));
+    expect(
+      await screen.findByText(`Stopped downloading dam-testbed-${dam.runId}.tar.gz.`, { selector: 'p' }),
+    ).toBeTruthy();
+  });
+
   it('says how to get runs when there are none', async () => {
     renderPage({ load: () => Promise.resolve([]) });
     expect(await screen.findByText('No runs recorded yet')).toBeTruthy();
@@ -161,5 +204,6 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     await waitFor(() => {
       expect(screen.queryByRole('region', { name: 'Downloads' })).toBeNull();
     });
+    expect(screen.getByText(/^Stopped downloading/, { selector: 'p' })).toBeTruthy();
   });
 });

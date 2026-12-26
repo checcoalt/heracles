@@ -165,6 +165,8 @@ describe('RunPage', { timeout: 60_000 }, () => {
     expect(await screen.findByRole('tab', { name: /Files/, selected: true })).toBeTruthy();
     expect(screen.getByText('Unreadable')).toBeTruthy();
     expect(screen.getByText(/run.json cannot be read: .* The files are listed/)).toBeTruthy();
+    // What the record would tell is not offered.
+    expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull();
   });
 
   it('shows the conversation of an actor, read only while its tab is open', async () => {

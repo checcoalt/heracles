@@ -1,7 +1,8 @@
-import { count } from '../../format/plural';
 /** Pure logic of the Observed Runs page: outcomes, filters, sums, timeline and file groups. */
+import { count } from '../../format/plural';
 import { formatFull, type TagTone, type TimelineEvent } from '../../components';
 import { formatBytes } from '../../format/bytes';
+import { clock } from '../../format/clock';
 import {
   CheckIcon,
   CircleIcon,
@@ -121,18 +122,17 @@ export function formatDuration(ms: number): string {
 
 /** How long the run lasted, "so far" while recording; unknown for a run cut short. */
 export function durationText(run: ObservedRun, now: Date): string {
-  const start = new Date(run.started).getTime();
-  if (run.closed) return formatDuration(new Date(run.closed).getTime() - start);
-  if (run.inProgress) return `${formatDuration(now.getTime() - start)} so far`;
-  return 'Unknown';
+  const ms = durationMs(run, now);
+  if (ms === undefined) return 'Unknown';
+  return run.closed ? formatDuration(ms) : `${formatDuration(ms)} so far`;
 }
 
-/** The duration as a number, for sorting; a run cut short sorts last. */
-export function durationMs(run: ObservedRun, now: Date): number {
+/** The duration as a number, for sorting; undefined for a run cut short. */
+export function durationMs(run: ObservedRun, now: Date): number | undefined {
   const start = new Date(run.started).getTime();
   if (run.closed) return new Date(run.closed).getTime() - start;
   if (run.inProgress) return now.getTime() - start;
-  return -1;
+  return undefined;
 }
 
 /** The short form of a git id. */
@@ -206,9 +206,9 @@ export function conditioningText(c: Conditioning | undefined): string {
 /** The local clock time "10:14:55", with the date in front when it is not the run's first day. */
 export function eventTime(at: string, startedAt: string): string {
   const d = new Date(at);
-  const clock = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  if (d.toDateString() === new Date(startedAt).toDateString()) return clock;
-  return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${clock}`;
+  const time = clock(d, true);
+  if (d.toDateString() === new Date(startedAt).toDateString()) return time;
+  return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
 }
 
 const CLOSE_TEXT: Record<NonNullable<ObservedRun['closeReason']>, string> = {
