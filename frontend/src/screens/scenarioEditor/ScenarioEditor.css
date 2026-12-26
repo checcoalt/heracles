@@ -256,9 +256,15 @@
 .sc-ed__empty {
   position: absolute;
   inset: 0;
+  z-index: var(--z-raised);
   display: grid;
   place-items: center;
   padding: var(--space-8);
+  pointer-events: none;
+}
+
+.sc-ed__empty a {
+  pointer-events: auto;
 }
 
 /* Over the canvas, at its top: why the topology cannot change, or why the deploy failed. */

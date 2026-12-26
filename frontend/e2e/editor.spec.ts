@@ -218,3 +218,12 @@ test('A node whose type came with the scenario can add that type to My nodes', a
   await expect(page.getByRole('menuitem', { name: /Configure/ })).toBeVisible();
   await expect(save).toHaveCount(0);
 });
+
+test('An empty scenario says how to start, and leads to the first tutorial', async ({ page }) => {
+  await standInBackend(page, { 'ManagementService/GetScenario': scenarioAt({}) });
+  await page.goto('/scenarios/modbus-lab');
+  await expect(page.getByText('Start the topology')).toBeVisible();
+  // A click lands only on what the canvas does not cover.
+  await page.getByRole('link', { name: 'Open the first tutorial' }).click({ timeout: 5000 });
+  await expect(page).toHaveURL(/\/tutorials$/);
+});
