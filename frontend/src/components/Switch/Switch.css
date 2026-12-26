@@ -36,9 +36,7 @@
   border: var(--size-border-thin) solid var(--border-control);
   border-radius: var(--radius-full);
   background: var(--bg-surface);
-  transition:
-    background-color var(--duration-fast) var(--easing-standard),
-    border-color var(--duration-fast) var(--easing-standard);
+  transition: var(--transition-hover);
 }
 
 .hs-switch__thumb {

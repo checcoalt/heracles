@@ -78,7 +78,6 @@
   color: var(--text-secondary);
   font-weight: var(--weight-medium);
   text-decoration: none;
-  transition: background-color var(--duration-fast) var(--easing-standard);
   outline-offset: var(--size-focus-inset);
 }
 

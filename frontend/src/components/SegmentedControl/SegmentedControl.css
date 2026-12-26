@@ -52,7 +52,7 @@
   font-weight: var(--type-label-weight);
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--duration-fast) var(--easing-standard);
+  transition: var(--transition-hover);
 }
 
 .hs-segment__label {
@@ -101,12 +101,6 @@
 
   .hs-segmented--icons .hs-segment__face {
     padding: 0 var(--space-2);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hs-segment__face {
-    transition: none;
   }
 }
 

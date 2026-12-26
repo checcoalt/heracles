@@ -63,6 +63,7 @@
   line-height: var(--type-label-line);
   cursor: default;
   user-select: none;
+  transition: var(--transition-hover);
 }
 
 .sc-files__row:hover {

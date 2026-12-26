@@ -93,7 +93,7 @@
   background: var(--border-divider);
   cursor: col-resize;
   touch-action: none;
-  transition: background-color var(--duration-fast) var(--easing-standard);
+  transition: var(--transition-hover);
 }
 
 /* A wider pointer target than the line it draws. */
@@ -108,12 +108,6 @@
 .sc-term__splitter:focus-visible {
   background: var(--accent-fg);
   box-shadow: 0 0 0 var(--size-border-thin) var(--accent-fg);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sc-term__splitter {
-    transition: none;
-  }
 }
 
 @media (forced-colors: active) {
@@ -243,6 +237,7 @@
 }
 
 .sc-term-tab__close {
+  transition: var(--transition-hover);
   display: inline-grid;
   place-items: center;
   width: var(--size-target-min);

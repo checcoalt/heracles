@@ -24,6 +24,7 @@
 
 .hs-row {
   position: relative;
+  transition: var(--transition-hover);
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;

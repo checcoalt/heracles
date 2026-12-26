@@ -18,9 +18,6 @@
   text-decoration: none;
   user-select: none;
   cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--easing-standard),
-    border-color var(--duration-fast) var(--easing-standard);
 }
 
 .hs-btn.is-focus {

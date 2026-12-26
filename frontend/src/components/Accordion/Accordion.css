@@ -106,12 +106,6 @@
   margin-bottom: var(--space-2);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hs-accordion__chevron {
-    transition: none;
-  }
-}
-
 /* Card: one framed card per section, with one compact header row: chevron, title, tag, summary. */
 .hs-accordion--card {
   display: flex;

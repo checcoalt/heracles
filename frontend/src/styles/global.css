@@ -54,6 +54,19 @@ body {
   font-weight: var(--type-body-weight);
 }
 
+/* How a color changes under the pointer. The durations are zero for who asks for less motion. */
+:root {
+  --transition-hover:
+    color var(--duration-fast) var(--easing-standard),
+    background-color var(--duration-fast) var(--easing-standard),
+    border-color var(--duration-fast) var(--easing-standard);
+}
+
+/* What is not one of these elements and reacts to the pointer sets the same transition. */
+:where(a, button, summary, [role='option'], tbody tr > *) {
+  transition: var(--transition-hover);
+}
+
 a {
   color: var(--text-link);
 }

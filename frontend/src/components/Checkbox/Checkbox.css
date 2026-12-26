@@ -37,9 +37,7 @@
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--text-on-accent);
-  transition:
-    background-color var(--duration-fast) var(--easing-standard),
-    border-color var(--duration-fast) var(--easing-standard);
+  transition: var(--transition-hover);
 }
 
 .hs-check__box svg {

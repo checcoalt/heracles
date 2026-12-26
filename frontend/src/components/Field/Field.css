@@ -51,7 +51,7 @@
   border: var(--size-border-thin) solid var(--border-control);
   border-radius: var(--radius-md);
   color: var(--text-primary);
-  transition: border-color var(--duration-fast) var(--easing-standard);
+  transition: var(--transition-hover);
 }
 
 /* Small: the 32 px control of a toolbar or a dense row, with label-size text. */

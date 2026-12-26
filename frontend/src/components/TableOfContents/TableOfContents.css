@@ -39,9 +39,6 @@
   line-height: var(--type-data-line);
   text-decoration: none;
   overflow-wrap: anywhere;
-  transition:
-    color var(--duration-fast) var(--easing-standard),
-    border-color var(--duration-fast) var(--easing-standard);
   outline-offset: var(--size-focus-inset);
 }
 
@@ -98,13 +95,6 @@
 
 .hs-toc--collapsible .hs-toc__list {
   padding: 0 var(--space-3) var(--space-2);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hs-toc__chevron,
-  .hs-toc__link {
-    transition: none;
-  }
 }
 
 @media (forced-colors: active) {
