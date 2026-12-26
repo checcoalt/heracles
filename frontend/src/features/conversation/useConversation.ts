@@ -67,10 +67,18 @@ export function useConversation({
 
   useEffect(() => {
     if (!visible) return;
-    void show(reader.update());
+    let reading = false;
+    const readOn = () => {
+      reading = true;
+      void show(reader.update()).finally(() => {
+        reading = false;
+      });
+    };
+    readOn();
     if (!live) return;
+    // A read slower than the poll is waited for: another would only line up behind it.
     const t = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void show(reader.update());
+      if (!reading && document.visibilityState === 'visible') readOn();
     }, pollMs);
     return () => {
       window.clearInterval(t);

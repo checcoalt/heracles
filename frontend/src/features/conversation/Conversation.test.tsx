@@ -187,4 +187,19 @@ describe('Conversation', () => {
     await passes(500);
     expect(rounds()).toBe(4);
   });
+
+  it('waits for a read slower than the poll instead of asking again and again', async () => {
+    vi.useFakeTimers();
+    const read = vi.fn(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      return new Uint8Array();
+    });
+    const change = show({ read, live: true, pollMs: 100 });
+    await act(() => vi.advanceTimersByTimeAsync(3050));
+    const asked = read.mock.calls.length;
+    change({ read, live: false, pollMs: 100 });
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    // The read under way and the last one, not those the poll would have lined up.
+    expect(read.mock.calls.length - asked).toBeLessThanOrEqual(2);
+  });
 });
