@@ -41,7 +41,10 @@ export const NoSteppers: Story = {
   ),
 };
 export const Error: Story = {
-  args: { error: '6000 is out of range. Enter a whole number from 10 to 5000 milliseconds, such as 250.' },
+  args: {
+    value: 6000,
+    error: '6000 is out of range. Enter a whole number from 10 to 5000 milliseconds, such as 250.',
+  },
 };
 export const Disabled: Story = { args: { disabledReason: 'Stop the scenario to change its scan cycle.' } };
 
