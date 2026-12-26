@@ -19,19 +19,22 @@ function cssName(path) {
 const dim = (v) => (typeof v === 'object' && v !== null && 'unit' in v ? `${v.value}${v.unit}` : String(v));
 const family = (v) => (Array.isArray(v) ? v.map((f) => (/\s/.test(f) ? `"${f}"` : f)).join(', ') : v);
 
-/** Turns one resolved token into CSS declarations; composites expand into several variables. */
+/** Turns one resolved token into CSS declarations; a text style becomes a font shorthand and its size and line. */
 function declarations(token) {
   const name = cssName(token.path);
   const v = token.$value;
   switch (token.$type) {
-    case 'typography':
+    case 'typography': {
+      const style = `type-${token.path[1]}`;
+      const [size, line] = [dim(v.fontSize), String(v.lineHeight)];
       return [
-        [`type-${token.path[1]}-family`, family(v.fontFamily)],
-        [`type-${token.path[1]}-size`, dim(v.fontSize)],
-        [`type-${token.path[1]}-line`, String(v.lineHeight)],
-        [`type-${token.path[1]}-weight`, String(v.fontWeight)],
-        [`type-${token.path[1]}-tracking`, dim(v.letterSpacing)],
+        [style, `${String(v.fontWeight)} ${size}/${line} ${family(v.fontFamily)}`],
+        [`${style}-size`, size],
+        [`${style}-line`, line],
+        // The shorthand has no place for the tracking: a style that has one sets it beside.
+        ...(v.letterSpacing.value === 0 ? [] : [[`${style}-tracking`, dim(v.letterSpacing)]]),
       ];
+    }
     case 'shadow': {
       const list = Array.isArray(v) ? v : [v];
       return [

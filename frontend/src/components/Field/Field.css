@@ -7,9 +7,7 @@
 }
 
 .hs-field__label {
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   font-weight: var(--weight-medium);
   color: var(--text-primary);
 }
@@ -24,9 +22,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--space-1);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 
@@ -58,7 +54,7 @@
 .hs-control--sm {
   min-height: var(--size-control-sm);
   padding-block: 0;
-  font-size: var(--type-label-size);
+  font: var(--type-data);
 }
 
 .hs-control:hover,
@@ -77,12 +73,10 @@
   min-width: 0;
   padding: 0;
   border: 0;
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   outline: none;
   background: transparent;
   color: inherit;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
 }
 
 .hs-control input::placeholder {
@@ -92,14 +86,12 @@
 
 .hs-control__affix {
   flex: none;
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 
 .hs-control--mono input {
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
 }
 
 /* The inset shadow doubles the edge without moving the text. */
@@ -141,9 +133,7 @@
 
 .hs-field__count {
   margin-left: auto;
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }

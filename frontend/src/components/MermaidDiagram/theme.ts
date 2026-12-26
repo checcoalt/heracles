@@ -50,7 +50,7 @@ export function themeVariables(el: Element): MermaidThemeVariables {
     return getComputedStyle(probe).color;
   };
   const vars = Object.fromEntries(Object.entries(TOKENS).map(([key, token]) => [key, color(token)]));
-  const fontFamily = getComputedStyle(el).getPropertyValue('--type-body-family').trim() || 'sans-serif';
+  const fontFamily = getComputedStyle(el).getPropertyValue('--font-sans').trim() || 'sans-serif';
   probe.remove();
   return { ...vars, fontFamily } as MermaidThemeVariables;
 }

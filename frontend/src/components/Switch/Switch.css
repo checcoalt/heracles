@@ -6,9 +6,7 @@
   column-gap: var(--space-4);
   align-items: start;
   padding: var(--space-half) 0;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   color: var(--text-primary);
   cursor: pointer;
 }

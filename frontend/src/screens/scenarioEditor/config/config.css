@@ -12,10 +12,8 @@
   align-items: center;
   gap: var(--space-1);
   color: var(--warning-fg);
-  font-family: var(--type-label-family);
-  font-size: var(--type-caption-size);
+  font: var(--type-small);
   font-weight: var(--weight-medium);
-  line-height: var(--type-caption-line);
 }
 
 .sc-cfg-title__dot {
@@ -26,20 +24,19 @@
 }
 
 .sc-cfg-mono {
-  font-family: var(--type-code-family);
+  font-family: var(--font-mono);
 }
 
 .sc-cfg-sub {
   margin: var(--space-5) 0 var(--space-1);
   color: var(--text-primary);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
+  font: var(--type-label);
 }
 
 .sc-cfg-hint {
   margin: 0 0 var(--space-3);
   color: var(--text-secondary);
-  font-size: var(--type-caption-size);
+  font: var(--type-small);
 }
 
 .sc-cfg-dir {
@@ -55,8 +52,7 @@
   margin-block-end: var(--space-2);
   padding: 0;
   color: var(--text-secondary);
-  font-family: var(--type-code-family);
-  font-size: var(--type-caption-size);
+  font: var(--type-code-small);
 }
 
 .sc-cfg-members {
@@ -82,8 +78,7 @@
 
 .sc-cfg-secret__label {
   color: var(--text-primary);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
+  font: var(--type-label);
 }
 
 .sc-cfg-secret__set {
@@ -92,7 +87,7 @@
   gap: var(--space-2);
   min-block-size: var(--size-control-md);
   color: var(--text-secondary);
-  font-size: var(--type-label-size);
+  font: var(--type-data);
 }
 
 /* A tab's content: groups one under the other. */
@@ -132,7 +127,7 @@
 .sc-cfg-type__text {
   display: grid;
   gap: var(--space-half);
-  font-size: var(--type-label-size);
+  font: var(--type-data);
 }
 
 /* Overview: what is set, a row per tab. */
@@ -154,8 +149,7 @@
   border-block-end: var(--size-border-thin) solid var(--border-divider);
   background: none;
   color: var(--text-primary);
-  font: inherit;
-  font-size: var(--type-label-size);
+  font: var(--type-data);
   text-align: start;
   cursor: pointer;
   outline-offset: var(--size-focus-inset);
@@ -166,7 +160,7 @@
 }
 
 .sc-cfg-summary__tab {
-  font-weight: var(--type-label-weight);
+  font-weight: var(--weight-medium);
 }
 
 .sc-cfg-summary__text {
@@ -239,9 +233,7 @@
   align-items: center;
   gap: var(--space-3);
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 /* Remove sits at the end of the line, whatever comes before it. */
@@ -252,7 +244,6 @@
 /* The far end, at the text's own size. */
 .sc-cfg-link__end {
   color: var(--text-primary);
-  font-family: var(--type-data-family);
 }
 
 /* A link's conditioning, opened under the interface card's last line. */
@@ -277,8 +268,7 @@
 
 .sc-cfg-edge__label {
   color: var(--text-secondary);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
+  font: var(--type-label);
   white-space: nowrap;
 }
 

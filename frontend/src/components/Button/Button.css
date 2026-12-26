@@ -10,9 +10,7 @@
   box-sizing: border-box;
   border: var(--size-border-thin) solid transparent;
   border-radius: var(--radius-md);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   font-weight: var(--weight-medium);
   text-align: center;
   text-decoration: none;
@@ -106,7 +104,7 @@
 .hs-btn--sm {
   min-height: var(--size-control-sm);
   padding: var(--space-1) var(--space-3);
-  font-size: var(--type-label-size);
+  font: var(--type-label);
 }
 
 .hs-btn--sm .hs-icon {
@@ -140,9 +138,7 @@
   align-items: flex-start;
   gap: var(--space-1);
   margin-top: var(--space-1);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 

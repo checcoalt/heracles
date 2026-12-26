@@ -38,9 +38,7 @@
   background: var(--bg-raised);
   box-shadow: var(--shadow-md);
   color: var(--text-primary);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   max-height: calc(var(--size-control-md) * 8);
   overflow-y: auto;
 }
@@ -58,9 +56,7 @@
 
 .hs-listbox__group {
   padding: var(--space-2) var(--space-3) var(--space-1);
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-caption-weight);
+  font: var(--type-caption);
   letter-spacing: var(--type-caption-tracking);
   text-transform: uppercase;
   color: var(--text-secondary);
@@ -91,9 +87,7 @@
 }
 
 .hs-option__meta {
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-body-line);
+  font: var(--type-data);
   color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -130,9 +124,7 @@
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .hs-listbox__note[hidden],

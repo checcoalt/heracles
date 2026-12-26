@@ -112,10 +112,7 @@
   left: var(--space-3);
   max-width: calc(100% - var(--space-6));
   overflow: hidden;
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  font-weight: var(--weight-semibold);
-  line-height: var(--type-caption-line);
+  font: var(--type-caption);
   letter-spacing: var(--type-caption-tracking);
   text-transform: uppercase;
   text-overflow: ellipsis;
@@ -185,9 +182,7 @@
   padding: var(--space-half) var(--space-2);
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
-  font-size: var(--type-label-size);
-  font-weight: var(--weight-medium);
-  line-height: var(--type-label-line);
+  font: var(--type-label);
   white-space: nowrap;
   color: var(--sc-draw-fg);
   transform: translateY(-100%);
@@ -217,8 +212,7 @@
 }
 
 .sc-draw-note__text {
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
   color: var(--text-primary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -237,16 +231,13 @@
 }
 
 .sc-draw-label__text {
-  font-family: var(--font-mono);
-  font-size: var(--type-code-size);
-  line-height: var(--type-code-line);
+  font: var(--type-code);
   white-space: nowrap;
   color: var(--sc-draw-fg);
 }
 
 .sc-draw-label__detail {
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
+  font: var(--type-small);
   white-space: nowrap;
   color: var(--text-secondary);
 }
@@ -384,9 +375,7 @@
   padding: var(--space-half) var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--accent-fg);
-  font-family: var(--font-mono);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
+  font: var(--type-code-small);
   color: var(--bg-canvas);
   white-space: nowrap;
 }
@@ -416,8 +405,7 @@
   border-radius: var(--radius-full);
   background: var(--bg-raised);
   box-shadow: var(--shadow-sm);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
   white-space: nowrap;
   color: var(--text-primary);
   transform: translateX(-50%);
@@ -457,8 +445,7 @@
 
 .sc-draw-bar__note {
   padding: 0 var(--space-2);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 

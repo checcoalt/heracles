@@ -46,10 +46,7 @@
   border: var(--size-border-thin) solid transparent;
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
-  font-family: var(--type-label-family);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
-  font-weight: var(--type-label-weight);
+  font: var(--type-label);
   white-space: nowrap;
   cursor: pointer;
   transition: var(--transition-hover);

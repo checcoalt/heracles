@@ -7,9 +7,7 @@
   padding: 0;
   list-style: none;
   color: var(--text-primary);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
 }
 
 .hs-checklist--detailed {
@@ -21,10 +19,7 @@
   align-items: center;
   gap: var(--space-1);
   white-space: nowrap;
-  font-family: var(--type-label-family);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
-  font-weight: var(--type-label-weight);
+  font: var(--type-label);
 }
 
 .hs-checklist__status > .hs-icon,
@@ -89,9 +84,7 @@
 
 .hs-checklist__item--detailed .hs-checklist__label {
   margin: 0;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;
 }
@@ -104,9 +97,7 @@
 .hs-checklist__impact {
   margin: var(--space-1) 0 0;
   color: var(--text-secondary);
-  font-family: var(--type-label-family);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
 }
 
 /* The remedy lines up with the text, past the status icon. */
@@ -123,9 +114,7 @@
   min-height: var(--size-control-lg);
   padding: var(--space-1) var(--space-4);
   border-bottom: var(--size-border-thin) solid var(--border-divider);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   scroll-margin-top: var(--space-6);
 }
 

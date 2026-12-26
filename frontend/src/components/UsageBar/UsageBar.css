@@ -9,9 +9,7 @@
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
 
   /* The hatch: 2 px lines every 6 px, in the used color over the sunken ground. */
   --hs-usage-hatch: repeating-linear-gradient(
@@ -36,10 +34,7 @@
 
 .hs-usage__amount {
   color: var(--text-primary);
-  font-family: var(--type-h2-family);
-  font-size: var(--type-h2-size);
-  line-height: var(--type-h2-line);
-  font-weight: var(--type-h2-weight);
+  font: var(--type-h2);
   letter-spacing: var(--type-h2-tracking);
   font-variant-numeric: tabular-nums;
 }
@@ -56,9 +51,7 @@
   align-items: center;
   gap: var(--space-2);
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .hs-usage__swatch {
@@ -145,9 +138,7 @@
 .hs-usage__detail {
   text-align: right;
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   font-variant-numeric: tabular-nums;
 }
 

@@ -4,8 +4,7 @@
 }
 
 .hs-number input {
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
   font-variant-numeric: tabular-nums;
 }
 

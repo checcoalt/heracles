@@ -5,9 +5,7 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--text-primary);
 }
 

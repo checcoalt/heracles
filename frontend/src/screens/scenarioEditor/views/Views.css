@@ -81,9 +81,8 @@
 
 .sc-view__title {
   margin: 0;
-  font-size: var(--type-label-size);
+  font: var(--type-data);
   font-weight: var(--weight-semibold);
-  line-height: var(--type-label-line);
   color: var(--text-primary);
 }
 
@@ -135,14 +134,12 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
   color: var(--text-primary);
 }
 
 .sc-legend__none {
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 

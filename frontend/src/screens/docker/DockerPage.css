@@ -17,9 +17,7 @@
 .sc-docker-sub {
   max-width: 100%;
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   overflow-wrap: anywhere;
 }
 
@@ -36,8 +34,7 @@
 }
 
 .sc-docker-code {
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
 }
 
 .sc-docker-text {

@@ -4,15 +4,11 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  font-family: var(--type-body-family);
 }
 
 .hs-toc__heading {
   margin: 0;
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-caption-weight);
-  line-height: var(--type-caption-line);
+  font: var(--type-caption);
   letter-spacing: var(--type-caption-tracking);
   text-transform: uppercase;
   color: var(--text-secondary);
@@ -35,8 +31,7 @@
   border-inline-start: var(--size-border-thick) solid transparent;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   color: var(--text-secondary);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   text-decoration: none;
   overflow-wrap: anywhere;
   outline-offset: var(--size-focus-inset);

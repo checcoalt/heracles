@@ -12,9 +12,7 @@
   background: var(--accent-tint);
   border-left-color: var(--accent-fg);
   color: var(--text-primary);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
 }
 
 .hs-banner > .hs-icon {

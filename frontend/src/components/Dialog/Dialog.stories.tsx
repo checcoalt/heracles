@@ -179,7 +179,7 @@ export const RichTitle: Story = {
     size: 'md',
     title: (
       <>
-        <span style={{ fontFamily: 'var(--type-data-family)' }}>src/files/plc/program.st</span>
+        <span>src/files/plc/program.st</span>
         <span
           aria-label="unsaved changes"
           style={{ color: 'var(--accent-fg)', marginLeft: 'var(--space-2)' }}

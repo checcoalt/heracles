@@ -5,9 +5,7 @@
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
-  font-family: var(--type-body-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 
@@ -84,9 +82,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   color: var(--text-primary);
 }
 
@@ -170,8 +166,7 @@
 .hs-step__detail {
   margin: 0;
   color: var(--text-secondary);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   overflow-wrap: anywhere;
 }
 
@@ -189,9 +184,7 @@
   grid-column: 3;
   grid-row: 1;
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-body-line);
+  font: var(--type-data);
   font-variant-numeric: tabular-nums;
 }
 

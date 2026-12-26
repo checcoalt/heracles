@@ -31,9 +31,7 @@
   background: var(--bg-raised);
   color: var(--text-primary);
   box-shadow: var(--shadow-md);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   animation: hs-toast-in var(--duration-base) var(--easing-enter);
 }
 
@@ -114,9 +112,7 @@
 .hs-toast__detail {
   display: block;
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .hs-toast__more {

@@ -131,18 +131,12 @@
 .sc-docs-article__title,
 .sc-docs-results__title {
   margin: 0;
-  font-family: var(--type-h1-family);
-  font-size: var(--type-h1-size);
-  font-weight: var(--type-h1-weight);
-  line-height: var(--type-h1-line);
+  font: var(--type-h1);
   letter-spacing: var(--type-h1-tracking);
 }
 
 .sc-docs-results__title {
-  font-family: var(--type-h2-family);
-  font-size: var(--type-h2-size);
-  font-weight: var(--type-h2-weight);
-  line-height: var(--type-h2-line);
+  font: var(--type-h2);
   letter-spacing: var(--type-h2-tracking);
 }
 
@@ -191,10 +185,8 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
+  font: var(--type-body);
   font-weight: var(--weight-medium);
-  line-height: var(--type-body-line);
   text-align: start;
   overflow-wrap: anywhere;
   cursor: pointer;

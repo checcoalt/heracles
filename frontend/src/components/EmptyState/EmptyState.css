@@ -7,9 +7,7 @@
   gap: var(--space-3);
   padding: var(--space-10) var(--space-6);
   text-align: center;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   color: var(--text-secondary);
 }
 
@@ -21,9 +19,7 @@
 .hs-empty__title {
   margin: 0;
   color: var(--text-primary);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   font-weight: var(--weight-semibold);
 }
 

@@ -15,9 +15,7 @@
   outline: none;
   background: transparent;
   color: inherit;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   appearance: none;
   cursor: pointer;
 }
@@ -30,7 +28,7 @@
 .hs-select.hs-control--sm select {
   min-height: calc(var(--size-control-sm) - 2 * var(--size-border-thin));
   padding-block: 0;
-  font-size: var(--type-label-size);
+  font: var(--type-data);
 }
 
 .hs-select option {
@@ -50,6 +48,5 @@
 }
 
 .hs-select.hs-control--mono select {
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
 }

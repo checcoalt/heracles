@@ -8,9 +8,7 @@
   align-items: start;
   min-height: var(--size-target-min);
   padding: var(--space-half) 0;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   color: var(--text-primary);
   cursor: pointer;
 }
@@ -65,9 +63,7 @@
 }
 
 .hs-check__desc {
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 

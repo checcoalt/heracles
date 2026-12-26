@@ -10,9 +10,7 @@
   background: var(--bg-raised);
   box-shadow: var(--shadow-md);
   color: var(--text-primary);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
 }
 
 .hs-popover[popover] {
@@ -33,8 +31,7 @@
   flex: 1;
   margin: 0;
   padding-top: var(--space-1);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   font-weight: var(--weight-semibold);
 }
 
@@ -49,8 +46,7 @@
   align-items: center;
   gap: var(--space-1) var(--space-4);
   margin: 0;
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .hs-facts dt {

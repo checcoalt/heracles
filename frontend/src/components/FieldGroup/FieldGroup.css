@@ -14,10 +14,8 @@
   margin: 0;
   padding: 0;
   color: var(--text-secondary);
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
-  font-weight: var(--type-label-weight);
+  font: var(--type-caption);
+  font-weight: var(--weight-medium);
   letter-spacing: var(--type-caption-tracking);
   text-transform: uppercase;
 }

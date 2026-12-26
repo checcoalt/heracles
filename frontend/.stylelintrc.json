@@ -10,10 +10,7 @@
         "background",
         "fill",
         "stroke",
-        "font-family",
-        "font-size",
         "font-weight",
-        "line-height",
         "letter-spacing",
         "/^(padding|margin|gap|row-gap|column-gap)/",
         "border-radius",
@@ -46,6 +43,15 @@
         "ignoreFunctions": true,
         "message": "Use a design token variable for \"${property}\" (found \"${value}\")."
       }
+    ],
+    "declaration-property-value-allowed-list": [
+      {
+        "font": ["/^var\\(--type-(?![a-z0-9-]*-(size|line|tracking)\\))[a-z0-9-]+\\)$/", "inherit"],
+        "font-family": ["var(--font-mono)"],
+        "font-size": ["inherit"],
+        "line-height": ["inherit"]
+      },
+      { "message": "A text takes a whole style: font: var(--type-body)." }
     ],
     "media-feature-range-notation": "prefix",
     "color-no-hex": true,

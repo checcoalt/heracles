@@ -16,11 +16,7 @@
 
 .sc-diag-h2 {
   margin: 0;
-  font-family: var(--type-h3-family);
-  font-size: var(--type-h3-size);
-  line-height: var(--type-h3-line);
-  font-weight: var(--type-h3-weight);
-  letter-spacing: var(--type-h3-tracking);
+  font: var(--type-h3);
 }
 
 .sc-diag-count {
@@ -33,9 +29,7 @@
   align-items: center;
   gap: var(--space-1);
   color: var(--text-secondary);
-  font-family: var(--type-label-family);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
 }
 
 .sc-diag-note.is-warning {

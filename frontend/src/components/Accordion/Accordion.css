@@ -17,9 +17,7 @@
   box-sizing: border-box;
   list-style: none;
   cursor: pointer;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   font-weight: var(--weight-semibold);
   color: var(--text-primary);
   outline-offset: var(--size-focus-inset);
@@ -58,10 +56,7 @@
   justify-content: flex-end;
   align-items: center;
   gap: var(--space-2);
-  font-weight: var(--weight-regular);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-body-line);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 
@@ -69,9 +64,7 @@
   flex: 1 0 100%;
   padding-left: calc(var(--size-icon-md) + var(--space-2));
   box-sizing: border-box;
-  font-weight: var(--weight-regular);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 
@@ -151,9 +144,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--type-code-family);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-code);
   font-weight: var(--weight-semibold);
   color: var(--text-primary);
 }
@@ -163,10 +154,7 @@
   padding: 0 var(--space-1);
   border-radius: var(--radius-sm);
   background: var(--bg-raised);
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
-  font-weight: var(--weight-regular);
+  font: var(--type-small);
   color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -179,9 +167,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
+  font: var(--type-small);
 }
 
 .hs-accordion__sep {
@@ -239,10 +225,7 @@
 
 .hs-accordion--section .hs-accordion__title {
   grid-area: title;
-  font-family: var(--type-h3-family);
-  font-size: var(--type-h3-size);
-  line-height: var(--type-h3-line);
-  font-weight: var(--type-h3-weight);
+  font: var(--type-h3);
 }
 
 .hs-accordion--section .hs-accordion__aside {
@@ -254,8 +237,7 @@
   grid-area: description;
   padding-left: 0;
   max-width: var(--size-measure);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
 }
 
 .hs-accordion--section .hs-accordion__body {
@@ -288,8 +270,8 @@
   align-items: center;
   min-height: calc(var(--size-control-sm) + 2 * var(--space-1));
   padding: var(--space-1) var(--space-2);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
+  font-weight: var(--weight-semibold);
 }
 
 .hs-accordion--compact .hs-accordion__chevron {

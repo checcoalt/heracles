@@ -3,10 +3,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  font-family: var(--type-label-family);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
-  line-height: var(--type-label-line);
+  font: var(--type-label);
   color: var(--text-primary);
   white-space: nowrap;
 }

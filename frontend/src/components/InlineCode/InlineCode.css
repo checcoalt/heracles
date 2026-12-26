@@ -5,8 +5,8 @@
   border-radius: var(--radius-sm);
   background: var(--bg-code);
   color: var(--text-primary);
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
+  font-weight: inherit;
   overflow-wrap: anywhere;
 }
 

@@ -166,6 +166,23 @@
         }
       }
     },
+    "small": {
+      "$type": "typography",
+      "$description": "Secondary text in the densest places: canvas cards, panel footers, badges.",
+      "$value": {
+        "fontFamily": "{font.family.sans}",
+        "fontSize": {
+          "value": 0.75,
+          "unit": "rem"
+        },
+        "lineHeight": 1.4,
+        "fontWeight": "{font.weight.regular}",
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    },
     "code": {
       "$type": "typography",
       "$description": "Identifiers, addresses, paths, logs and terminals.",
@@ -179,6 +196,23 @@
         "fontWeight": "{font.weight.regular}",
         "letterSpacing": {
           "value": 0.0,
+          "unit": "px"
+        }
+      }
+    },
+    "code-small": {
+      "$type": "typography",
+      "$description": "Identifiers in the densest places: pins, buses, node cards.",
+      "$value": {
+        "fontFamily": "{font.family.mono}",
+        "fontSize": {
+          "value": 0.75,
+          "unit": "rem"
+        },
+        "lineHeight": 1.4,
+        "fontWeight": "{font.weight.regular}",
+        "letterSpacing": {
+          "value": 0,
           "unit": "px"
         }
       }

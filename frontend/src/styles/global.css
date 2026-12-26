@@ -48,10 +48,7 @@ body {
   min-height: 100vh;
   background: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
-  font-weight: var(--type-body-weight);
+  font: var(--type-body);
 }
 
 /* How a color changes under the pointer. The durations are zero for who asks for less motion. */

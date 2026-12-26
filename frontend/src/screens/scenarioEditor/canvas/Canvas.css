@@ -80,9 +80,7 @@
 
 .sc-canvas__count {
   padding: 0 var(--space-2);
-  font-size: var(--type-label-size);
-  font-weight: var(--weight-medium);
-  line-height: var(--type-label-line);
+  font: var(--type-label);
 }
 
 .sc-canvas__sep {
@@ -112,9 +110,8 @@
 .sc-canvas__picker-title {
   margin: 0;
   padding: var(--space-1) var(--space-2) 0;
-  font-size: var(--type-caption-size);
+  font: var(--type-small);
   font-weight: var(--weight-semibold);
-  line-height: var(--type-caption-line);
   color: var(--text-secondary);
 }
 
@@ -124,7 +121,7 @@
   border: var(--size-border-thin) solid var(--border-control);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
-  font-size: var(--type-label-size);
+  font: var(--type-data);
   color: var(--text-primary);
 }
 
@@ -143,8 +140,7 @@
   gap: var(--space-3);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-md);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
   cursor: pointer;
 }
 
@@ -158,13 +154,11 @@
 }
 
 .sc-canvas__mono {
-  font-family: var(--font-mono);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
+  font-weight: inherit;
 }
 
 .sc-canvas__note {
-  font-family: var(--font-mono);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
+  font: var(--type-code-small);
   color: var(--text-secondary);
 }

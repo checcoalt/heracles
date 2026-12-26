@@ -21,9 +21,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--text-secondary);
-  font-family: var(--type-label-family);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
 }
 
 .hs-code__copy.is-copied .hs-icon {
@@ -34,9 +32,7 @@
   margin: 0;
   padding: var(--space-2) var(--space-3) 0;
   color: var(--warning-fg);
-  font-family: var(--type-label-family);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
 }
 
 .hs-code__text {
@@ -48,9 +44,7 @@
   white-space: pre;
   tab-size: 2;
   color: var(--text-primary);
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
-  line-height: var(--type-code-line);
+  font: var(--type-code);
   outline-offset: var(--size-focus-inset);
 }
 

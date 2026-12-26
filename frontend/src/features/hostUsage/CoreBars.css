@@ -31,9 +31,7 @@
 .sc-cores__caption {
   margin: 0;
   color: var(--text-secondary);
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
+  font: var(--type-small);
 }
 
 @media (forced-colors: active) {

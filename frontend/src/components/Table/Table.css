@@ -13,18 +13,14 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--text-primary);
 }
 
 .hs-table caption {
   padding: var(--space-3) var(--space-4);
   text-align: left;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   font-weight: var(--weight-semibold);
 }
 
@@ -147,8 +143,7 @@
   border-radius: var(--radius-md);
   background: var(--accent-tint);
   color: var(--text-primary);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
+  font: var(--type-body);
 }
 
 .hs-bulkbar[hidden] {

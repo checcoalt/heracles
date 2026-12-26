@@ -10,9 +10,7 @@
   border-radius: var(--radius-md);
   background: var(--bg-sunken);
   color: var(--text-primary);
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
-  line-height: var(--type-code-line);
+  font: var(--type-code);
 }
 
 .hs-editor:focus-within {

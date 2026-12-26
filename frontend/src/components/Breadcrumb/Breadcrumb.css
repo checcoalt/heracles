@@ -2,9 +2,7 @@
 .hs-crumbs {
   container-type: inline-size;
   min-width: 0;
-  font-family: var(--type-body-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .hs-crumbs__list {

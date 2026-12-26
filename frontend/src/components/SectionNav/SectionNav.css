@@ -14,10 +14,7 @@
 
 .hs-section-nav__heading {
   margin: 0;
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-caption-weight);
-  line-height: var(--type-caption-line);
+  font: var(--type-caption);
   letter-spacing: var(--type-caption-tracking);
   text-transform: uppercase;
   color: var(--text-secondary);
@@ -43,9 +40,7 @@
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   color: var(--text-primary);
   text-align: left;
   text-decoration: none;
@@ -78,9 +73,7 @@
 
 .hs-section-nav__count {
   flex: none;
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--warning-fg);
 }
 

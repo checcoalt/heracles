@@ -48,8 +48,7 @@
 .hs-iconpicker__count {
   margin: 0;
   color: var(--text-secondary);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .hs-iconpicker__grid {

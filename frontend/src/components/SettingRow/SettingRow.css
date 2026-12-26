@@ -25,18 +25,14 @@
 }
 
 .hs-setting__label {
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
+  font: var(--type-body);
   font-weight: var(--weight-medium);
-  line-height: var(--type-body-line);
   color: var(--text-primary);
 }
 
 .hs-setting__desc {
   margin: 0;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   color: var(--text-secondary);
 }
 
@@ -77,9 +73,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-3);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 

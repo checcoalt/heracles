@@ -12,9 +12,7 @@
   background: var(--text-primary);
   color: var(--bg-surface);
   box-shadow: var(--shadow-md);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   white-space: pre-line;
   opacity: 0;
   visibility: hidden;

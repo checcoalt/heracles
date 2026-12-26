@@ -33,9 +33,7 @@
 .hs-filterbar__count {
   margin: 0;
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .hs-filterbar__active {

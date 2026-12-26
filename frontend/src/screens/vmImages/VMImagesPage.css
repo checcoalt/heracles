@@ -30,8 +30,7 @@
 .sc-vm-sub {
   margin: 0;
   color: var(--text-secondary);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 /* "Unused" lines up with the label of a small ghost button, the Used by trigger of other rows. */
@@ -56,7 +55,7 @@
   align-items: center;
   gap: var(--space-1);
   color: var(--text-secondary);
-  font-size: var(--type-data-size);
+  font: var(--type-data);
   white-space: nowrap;
 }
 
