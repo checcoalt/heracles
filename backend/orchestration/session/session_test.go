@@ -300,7 +300,7 @@ func TestSessionRunsACANBus(t *testing.T) {
 	sc.Buses = []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"ecu1", "ecu2"}}}
 	canMedium := &recordingCanMedium{}
 	c := testSessionConfig(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
-	c.CANMedium, c.CANDefaultBitrate, c.CANTxQueueFrames, c.CANRestart = canMedium, 500_000, 16, 100*time.Millisecond
+	c.CANMedium, c.CANTxQueueFrames, c.CANRestart = canMedium, 16, 100*time.Millisecond
 	s := New(c)
 	evs, _ := follow(t, s)
 	stop := runSession(t, s)

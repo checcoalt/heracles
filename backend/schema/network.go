@@ -130,6 +130,10 @@ func (k BusKind) Valid() bool {
 // in bits per second.
 const MaxCANBitrate = 1_000_000
 
+// DefaultCANBitrate is the bitrate, in bits per second, of a CAN bus that
+// authors none.
+const DefaultCANBitrate = 500_000
+
 // CANBus authors a BusKindCAN bus's line settings.
 type CANBus struct {
 	// Bitrate is the bus's bit rate in bits per second, at most
@@ -148,8 +152,8 @@ type Bus struct {
 	Name    string
 	Kind    BusKind
 	Members []string
-	// CAN is a BusKindCAN bus's line settings; nil applies the host's
-	// configured default.
+	// CAN is a BusKindCAN bus's line settings; nil applies
+	// DefaultCANBitrate.
 	CAN *CANBus
 }
 

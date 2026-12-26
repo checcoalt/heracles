@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { NextIcon } from '../../icons';
 import { Menu } from '../Menu';
 import './Breadcrumb.css';
@@ -13,10 +14,6 @@ export interface BreadcrumbProps {
   trail: readonly Crumb[];
   /** The current page: not a link. */
   current: string;
-  /** Renders a link inside the app, such as a router Link; a plain anchor otherwise. */
-  renderLink?: (link: { href: string; className: string; title: string; children: ReactNode }) => ReactNode;
-  /** Runs when a folded crumb is picked from the More menu, for client-side navigation. */
-  onNavigate?: (href: string) => void;
 }
 
 const Sep = () => <NextIcon className="hs-icon" aria-hidden />;
@@ -25,7 +22,8 @@ const Sep = () => <NextIcon className="hs-icon" aria-hidden />;
  * Where a page sits. When the path does not fit, the levels from the second one on move into a
  * More menu, in order; the first level and the current page always stay.
  */
-export function Breadcrumb({ trail, current, renderLink, onNavigate }: BreadcrumbProps) {
+export function Breadcrumb({ trail, current }: BreadcrumbProps) {
+  const navigate = useNavigate();
   const [hidden, setHidden] = useState(0);
   const navRef = useRef<HTMLElement>(null);
 
@@ -65,14 +63,11 @@ export function Breadcrumb({ trail, current, renderLink, onNavigate }: Breadcrum
 
   const [first, ...rest] = trail;
   const folded = rest.slice(0, hidden);
-  const link = (c: Crumb) =>
-    renderLink ? (
-      renderLink({ href: c.href, className: 'hs-crumbs__link', title: c.label, children: c.label })
-    ) : (
-      <a className="hs-crumbs__link" href={c.href} title={c.label}>
-        {c.label}
-      </a>
-    );
+  const link = (c: Crumb) => (
+    <Link className="hs-crumbs__link" to={c.href} title={c.label}>
+      {c.label}
+    </Link>
+  );
   return (
     <nav className="hs-crumbs" aria-label="Breadcrumb" ref={navRef}>
       <ol className="hs-crumbs__list">
@@ -88,17 +83,13 @@ export function Breadcrumb({ trail, current, renderLink, onNavigate }: Breadcrum
             iconOnly
             variant="ghost"
             size="sm"
-            entries={folded.map((c) =>
-              onNavigate
-                ? {
-                    kind: 'item' as const,
-                    label: c.label,
-                    onSelect: () => {
-                      onNavigate(c.href);
-                    },
-                  }
-                : { kind: 'item' as const, label: c.label, href: c.href },
-            )}
+            entries={folded.map((c) => ({
+              kind: 'item' as const,
+              label: c.label,
+              onSelect: () => {
+                void navigate(c.href);
+              },
+            }))}
           />
           <Sep />
         </li>

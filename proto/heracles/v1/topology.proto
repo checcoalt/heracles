@@ -1015,8 +1015,7 @@ message Bus {
   string kind = 2;
   // members are the names of the nodes on the bus; a deploy needs two.
   repeated string members = 3;
-  // can is optional; unset, the
-  // bus runs at the host's configured default bitrate.
+  // can is optional; unset, the bus runs at 500000 bits per second.
   CanBus can = 5;
 }
 

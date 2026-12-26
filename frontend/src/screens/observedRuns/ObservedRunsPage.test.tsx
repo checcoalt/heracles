@@ -7,9 +7,9 @@ import { ObservedRunsPage, type ObservedRunsPageProps } from './ObservedRunsPage
 import type { RunRef } from './types';
 import { SAMPLE_RUNS, sampleRunCalls } from './sampleRuns';
 
-function renderPage(props: Partial<ObservedRunsPageProps> = {}) {
+function renderPage(props: Partial<ObservedRunsPageProps> = {}, address = '/observed-runs') {
   return render(
-    <MemoryRouter initialEntries={['/observed-runs']}>
+    <MemoryRouter initialEntries={[address]}>
       <ToastProvider>
         <ObservedRunsPage {...sampleRunCalls()} {...props} />
       </ToastProvider>
@@ -57,6 +57,12 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     expect(rows().every((r) => !r.textContent.includes('Recording'))).toBe(true);
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'nothing-like-this');
     await userEvent.click(within(table()).getByRole('button', { name: 'Clear filters' }));
+    expect(rows()).toHaveLength(SAMPLE_RUNS.length);
+  });
+
+  it('ignores an outcome and a time the address makes up', async () => {
+    renderPage({}, '/observed-runs?outcome=lost&started=yesterday');
+    await screen.findByRole('table');
     expect(rows()).toHaveLength(SAMPLE_RUNS.length);
   });
 

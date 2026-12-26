@@ -134,6 +134,13 @@ describe('history', () => {
     expect(undo(h).present).toBe(0);
   });
 
+  it('makes no step of a gesture that ends where it began', () => {
+    const before = { at: [0, 0] };
+    const h = settle(live(live(start(before), { at: [20, 0] }), { at: [0, 0] }), 'move of note');
+    expect(h).toEqual(start(before));
+    expect(h.present).toBe(before);
+  });
+
   it('keeps the last 100 steps, ignores no-op edits and live replacements', () => {
     let h = start(0);
     for (let i = 1; i <= HISTORY_LIMIT + 5; i++) h = commit(h, i, `step ${String(i)}`);

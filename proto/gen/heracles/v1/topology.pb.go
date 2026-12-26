@@ -5346,8 +5346,7 @@ type Bus struct {
 	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	// members are the names of the nodes on the bus; a deploy needs two.
 	Members []string `protobuf:"bytes,3,rep,name=members,proto3" json:"members,omitempty"`
-	// can is optional; unset, the
-	// bus runs at the host's configured default bitrate.
+	// can is optional; unset, the bus runs at 500000 bits per second.
 	Can           *CanBus `protobuf:"bytes,5,opt,name=can,proto3" json:"can,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

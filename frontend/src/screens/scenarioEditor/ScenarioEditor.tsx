@@ -470,16 +470,16 @@ export function ScenarioEditor({
     // The scenario keeps its own copy of a type it uses: the library's may have changed since.
     const alike = engine.model.nodes.find((n) => n.node.typeId === type.id)?.node;
     const own = alike?.descriptor && libraryFromWire([alike.descriptor], () => alike.icon)[0];
-    if (bus) engine.addBus(busFromType(name, [x, y]));
-    else engine.addNode(nodeFromType(own ?? type, name, [x, y]));
+    const added = bus ? busFromType(name, [x, y]) : nodeFromType(own ?? type, name, [x, y]);
+    if ('node' in added) engine.addNode(added);
+    else engine.addBus(added);
     toast({
       tone: 'success',
       text: `Added ${name}`,
       action: {
         label: 'Undo',
         onClick: () => {
-          if (bus) engine.removeBus(name);
-          else engine.removeNode(name);
+          engine.undoAdd(added);
         },
       },
     });
@@ -893,9 +893,7 @@ export function ScenarioEditor({
                     },
                   })}
                 onSave={(next, links) => {
-                  // The links first: their keys name the node as it was, before a rename.
-                  for (const l of links) engine.setLinkConditioning(l.key, l.aToB, l.bToA);
-                  engine.saveNode(openNode.name, next);
+                  engine.saveNode(openNode.name, next, links);
                 }}
                 onClose={() => {
                   setOpenNode(undefined);

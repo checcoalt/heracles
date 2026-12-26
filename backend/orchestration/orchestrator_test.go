@@ -1274,7 +1274,7 @@ func fullTestConfig(root string) *config.AppConfig {
 		},
 
 		Signal:   config.Signal{MaxConnections: 64, ExchangeTimeout: 5 * time.Second, StartMargin: time.Second, StartTimeout: time.Minute},
-		CAN:      config.CAN{DefaultBitrate: 500_000, TxQueueFrames: 64, Restart: 100 * time.Millisecond},
+		CAN:      config.CAN{TxQueueFrames: 64, Restart: 100 * time.Millisecond},
 		Ethernet: config.Ethernet{NetemLimit: 1000},
 		Logging:  config.Logging{Level: "info", Format: "text", IOSnapshotInterval: 500 * time.Millisecond},
 		VCS: config.VCS{

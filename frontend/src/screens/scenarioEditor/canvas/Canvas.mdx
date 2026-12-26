@@ -34,7 +34,7 @@ engine"; the approved mockup is the page "7. Canvas engine" of the scenario edit
   follow. The move is one undo step ("move of plc-1").
 - A drag from an Ethernet or Wi-Fi pin draws a link; the pins that can take it ring in accent.
   Dropped on a node, the link ends on its first free port of that medium or on a new interface
-  (eth3). A drop that cannot link says why.
+  (eth3). A drop that cannot link says why; one on the empty canvas draws nothing.
 
 ## Keyboard
 
@@ -47,15 +47,16 @@ engine"; the approved mockup is the page "7. Canvas engine" of the scenario edit
   Shift five.
 - L on a node opens "Link plc-1 eth2 to": a filter and the nodes that can take the link (free port or
   new interface), those that cannot listed with the reason; Enter draws it; Esc closes.
-- Delete removes the selection with its links. Ctrl+C, Ctrl+V and Ctrl+D copy, paste and duplicate;
+- Delete removes the selection with its links, with a node or the canvas itself in focus; locked
+  drawings stay. Ctrl+C, Ctrl+V and Ctrl+D copy, paste and duplicate;
   a toast says what changed ("Pasted 2 nodes. plc-2 got 10.10.0.12."). Ctrl+Z and Ctrl+Shift+Z undo
   and redo. Ctrl+A selects all. Ctrl+0 is 100 percent, Ctrl+1 fits, Ctrl+plus and minus step.
 
 ## Zoom
 
 25 to 200 percent; the buttons and keys step through 25, 50, 75, 100, 150 and 200, the wheel moves
-in between. Under 60 percent nodes draw as their symbol. Fit frames everything with a margin and
-never zooms past 100 percent. The canvas bar uses the same steps and shows what Undo and Redo do.
+in between. The canvas opens with Fit, once the size of the view is known. Under 60 percent nodes draw as their symbol. Fit frames everything, CAN buses included, with a margin and
+never zooms past 100 percent; an empty canvas is at 100 percent. The canvas bar uses the same steps and shows what Undo and Redo do.
 
 ## Selection bar
 

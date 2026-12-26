@@ -110,8 +110,11 @@ export const CAN_BITRATES: readonly { value: number; label: string }[] = [
   { value: 1_000_000, label: '1M' },
 ];
 
-/** The model with that bus at a new bitrate, in bit/s. */
-export function setBusBitrate(model: CanvasModel, name: string, bitrate: number): CanvasModel {
+/** The bitrate of a bus that sets none, in bit/s. Mirrors schema.DefaultCANBitrate. */
+export const DEFAULT_CAN_BITRATE = 500_000;
+
+/** The model with that bus at a new bitrate, in bit/s; undefined for the default. */
+export function setBusBitrate(model: CanvasModel, name: string, bitrate: number | undefined): CanvasModel {
   return { ...model, buses: model.buses.map((b) => (b.name === name ? { ...b, bitrate } : b)) };
 }
 

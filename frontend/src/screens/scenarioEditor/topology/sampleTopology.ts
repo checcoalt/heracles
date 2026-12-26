@@ -170,6 +170,7 @@ export const LINKS: readonly SceneLink[] = [
 
 export const NEAR_BUSES: readonly SceneBus[] = [
   {
+    id: 'can-a',
     name: 'can-a',
     bitrate: 500_000,
     x: 40,

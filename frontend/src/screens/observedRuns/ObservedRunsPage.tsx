@@ -47,6 +47,7 @@ import {
 } from './runs';
 import type { ObservedRun, RunRef, ScenarioRef } from './types';
 import './ObservedRunsPage.css';
+import { useCopy } from '../../hooks/useCopy';
 import { useQueryFilters } from '../../hooks/useQueryFilters';
 import { LoadFailed, StaleNotice } from '../../features/loading/LoadFailed';
 import { useResource } from '../../hooks/useResource';
@@ -89,6 +90,7 @@ type Filters = {
 };
 
 const NO_FILTERS: Filters = { search: '', scenario: '', outcome: '', started: '' };
+const ALLOWED = { outcome: OUTCOMES.map((o) => o.value), started: STARTED.map((o) => o.value) };
 
 /** The page of one run. */
 export function runPath(r: RunRef): string {
@@ -126,6 +128,7 @@ export function ObservedRunsPage({
   pollMs = 5000,
 }: ObservedRunsPageProps) {
   const toast = useToast();
+  const copy = useCopy();
   const {
     data: runs = null,
     setData: setRuns,
@@ -136,7 +139,7 @@ export function ObservedRunsPage({
     reload,
   } = useResource(load, pollMs, stillRecording);
   // The filters live in the address, so a reload, Back or a shared link shows the same list.
-  const [filters, setFilters] = useQueryFilters<Filters>(NO_FILTERS);
+  const [filters, setFilters] = useQueryFilters<Filters>(NO_FILTERS, ALLOWED);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [deleting, setDeleting] = useState<readonly ObservedRun[] | null>(null);
@@ -166,21 +169,6 @@ export function ObservedRunsPage({
     } finally {
       setBusy((b) => new Set([...b].filter((k) => !keys.includes(k))));
     }
-  };
-
-  const copyId = (r: ObservedRun) => {
-    void navigator.clipboard
-      .writeText(r.runId)
-      .then(() => {
-        toast({ text: `Copied ${r.runId}.` });
-      })
-      .catch(() => {
-        toast({
-          tone: 'danger',
-          text: 'Could not copy the run id.',
-          detail: 'The browser refused the clipboard.',
-        });
-      });
   };
 
   const header = (
@@ -326,7 +314,7 @@ export function ObservedRunsPage({
       label: 'Copy run id',
       icon: CopyIcon,
       onSelect: () => {
-        copyId(r);
+        copy(r.runId, `Copied ${r.runId}.`, 'Select the run id and press Ctrl+C.');
       },
     },
     {

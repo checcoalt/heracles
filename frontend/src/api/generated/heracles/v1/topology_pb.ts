@@ -3090,8 +3090,7 @@ export type Bus = Message<"heracles.v1.Bus"> & {
   members: string[];
 
   /**
-   * can is optional; unset, the
-   * bus runs at the host's configured default bitrate.
+   * can is optional; unset, the bus runs at 500000 bits per second.
    *
    * @generated from field: heracles.v1.CanBus can = 5;
    */

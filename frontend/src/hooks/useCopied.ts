@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { copyText } from './copyText';
 
 const COPIED_MS = 2000;
 
@@ -15,7 +16,7 @@ export function useCopied(): ['no' | 'yes' | 'failed', (text: string) => void] {
     };
   }, [copied]);
   const copy = (text: string) => {
-    navigator.clipboard.writeText(text).then(
+    copyText(text).then(
       () => {
         setCopied('yes');
       },

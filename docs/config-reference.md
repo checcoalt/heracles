@@ -181,11 +181,10 @@ The analog signal medium. All values positive.
 
 ## `[can]`
 
-Host-side defaults of the CAN bus medium. A bus's bitrate is authored on the bus; this only covers a bus authored without one.
+Host-side bounds of the CAN bus medium. The bitrate is the bus's own, in the scenario.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `default_bitrate` | `500000` | Bit rate, in bit/s, of a bus authored without one. From 1 to 1000000. |
 | `tx_queue_frames` | `64` | Frames each bus member may have waiting to transmit; a frame past a full queue is dropped. Positive. |
 | `restart` | `"100ms"` | How long a bus-off controller waits before it restarts, like SocketCAN's `restart-ms`. Positive. |
 

@@ -354,12 +354,6 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'can.default_bitrate',
-    label: 'Default bitrate',
-    description: 'Bit rate, in bit/s, of a bus authored without one. From 1 to 1000000.',
-    kind: 'number',
-  },
-  {
     key: 'can.tx_queue_frames',
     label: 'TX queue frames',
     description:

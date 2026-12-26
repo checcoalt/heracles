@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"math"
 	"time"
-
-	"heracles/backend/schema"
 )
 
 // Signal holds the bounds of the analog signal medium.
@@ -33,11 +31,8 @@ func (s Signal) validate() error {
 	)
 }
 
-// CAN holds the CAN bus medium's host-side defaults.
+// CAN holds the CAN bus medium's host-side bounds.
 type CAN struct {
-	// DefaultBitrate is the bit rate, in bit/s, of a bus authored without
-	// one; at most schema.MaxCANBitrate.
-	DefaultBitrate int `toml:"default_bitrate"`
 	// TxQueueFrames is how many frames each bus member may have waiting to
 	// transmit; a frame past a full queue is dropped.
 	TxQueueFrames int `toml:"tx_queue_frames"`
@@ -46,12 +41,8 @@ type CAN struct {
 	Restart time.Duration `toml:"restart"`
 }
 
-// validate checks the default bitrate is one a bus may run at, and the
-// transmit queue and restart delay are positive.
+// validate checks the transmit queue and restart delay are positive.
 func (c CAN) validate() error {
-	if c.DefaultBitrate <= 0 || c.DefaultBitrate > schema.MaxCANBitrate {
-		return fmt.Errorf("config: can.default_bitrate must be between 1 and %d", schema.MaxCANBitrate)
-	}
 	return cmp.Or(
 		positive("can.tx_queue_frames", c.TxQueueFrames),
 		positive("can.restart", c.Restart),

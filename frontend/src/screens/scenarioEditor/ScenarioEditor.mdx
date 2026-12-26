@@ -105,7 +105,7 @@ The card shows only the fields the type sets:
 **Add to canvas** names the node with the type id and the first free number (`nextNodeName`: the
 first OpenPLC is `openplc-1`) and puts it at the middle of the view, on the nearest free grid place
 that keeps one grid step from every node and bus (`nearestFreeSlot`, both in `insertion.ts`). A
-success toast "Added openplc-3" offers Undo; a toast with an action stays until it is closed, as
+success toast "Added openplc-3" offers Undo, which takes back that addition and nothing else (`undoAdd`); a toast with an action stays until it is closed, as
 the Toast guidelines require.
 
 ## The canvas engine
@@ -122,7 +122,7 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
   rule is left out. **View script** opens a drawer with the script a deploy would run for the node as it
   is being edited, rendered by the backend, the secrets of its fields hidden; it works while deployed too.
 - **Link and bus** (`config/LinkDialog`, `config/BusDialog`): conditioning per direction; a bus's
-  name, bitrate and members.
+  name, bitrate and members. A bus whose bitrate nobody chose shows 500k, the default, and saves none.
 - **Running link** (`config/LiveLinkDialog`), in place of the link dialog while the scenario runs or is
   paused: the conditioning in force, the deployed scenario's value under each field, Apply now and Back
   to scenario values. Both change the running link alone, through ConditionLink, until Stop: the canvas,

@@ -1,0 +1,168 @@
+import { act, renderHook } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { linkKey } from './links';
+import type { CanvasModel } from './model';
+import { SAMPLE_MODEL } from './sampleModel';
+import { useCanvas } from './useCanvas';
+
+const EMPTY: CanvasModel = { nodes: [], links: [], buses: [], drawings: [] };
+const [first, second] = SAMPLE_MODEL.nodes;
+if (!first || !second) throw new Error('the sample has no nodes');
+
+const canvasOf = (model: CanvasModel, zoom?: number) =>
+  renderHook(() => useCanvas(model, 'swat-s1', zoom)).result;
+
+/** A new node of the first one's kind. */
+const added = (id: string, name: string) => ({ ...first, node: { ...first.node, id, name } });
+
+describe('the opening view', () => {
+  it('shows the whole content once the size of the view is known, and stays as it is after', () => {
+    const canvas = canvasOf({ ...EMPTY, nodes: [{ ...first, x: 3000, y: 2000 }] });
+    act(() => {
+      canvas.current.setViewSize([1000, 600]);
+    });
+    // The 240 x 80 card in the middle, never larger than 100 percent.
+    expect(canvas.current.viewport.get()).toEqual({ zoom: 1, x: 2620, y: 1740 });
+    act(() => {
+      canvas.current.setViewSize([500, 600]);
+    });
+    expect(canvas.current.viewport.get()).toEqual({ zoom: 1, x: 2620, y: 1740 });
+  });
+
+  it('zooms out for a content larger than the view', () => {
+    const canvas = canvasOf({ ...EMPTY, nodes: [first, { ...second, x: first.x + 3000 }] });
+    act(() => {
+      canvas.current.setViewSize([1000, 600]);
+    });
+    expect(canvas.current.viewport.get().zoom).toBeLessThan(0.5);
+  });
+
+  it('counts the CAN buses, with their labels, as Fit does', () => {
+    const bus = { id: 'b1', name: 'can-9', x: 3000, y: 2000, width: 240 };
+    const canvas = canvasOf({ ...EMPTY, buses: [bus] });
+    act(() => {
+      canvas.current.setViewSize([1000, 600]);
+    });
+    const shown = { zoom: 1, x: 2620, y: 1720 };
+    expect(canvas.current.viewport.get()).toEqual(shown);
+    act(() => {
+      canvas.current.zoomTo(2);
+      canvas.current.fit();
+    });
+    expect(canvas.current.viewport.get()).toEqual(shown);
+  });
+
+  it('is 100 percent from the origin for an empty scenario, and the start zoom when one is given', () => {
+    const empty = canvasOf(EMPTY);
+    const zoomed = canvasOf(SAMPLE_MODEL, 0.5);
+    act(() => {
+      empty.current.setViewSize([1000, 600]);
+      zoomed.current.setViewSize([300, 200]);
+    });
+    expect(empty.current.viewport.get()).toEqual({ zoom: 1, x: 0, y: 0 });
+    expect(zoomed.current.viewport.get()).toEqual({ zoom: 0.5, x: 0, y: 0 });
+  });
+});
+
+describe('deleteSelection', () => {
+  const area = { kind: 'area', color: 'blue', label: '', x: 0, y: 0, width: 80, height: 80 } as const;
+  const model: CanvasModel = {
+    ...SAMPLE_MODEL,
+    drawings: [
+      { ...area, id: 'free' },
+      { ...area, id: 'kept', locked: true },
+    ],
+  };
+
+  it('keeps the locked drawings', () => {
+    const canvas = canvasOf(model);
+    act(() => {
+      canvas.current.selectAll();
+    });
+    act(() => {
+      canvas.current.deleteSelection();
+    });
+    expect(canvas.current.model.nodes).toEqual([]);
+    expect(canvas.current.model.drawings.map((d) => d.id)).toEqual(['kept']);
+  });
+
+  it('makes no undo step when nothing selected can go', () => {
+    const canvas = canvasOf(model);
+    act(() => {
+      canvas.current.deleteSelection({ nodes: ['gone'], drawings: ['kept'] });
+    });
+    expect(canvas.current.undoLabel).toBeUndefined();
+  });
+});
+
+describe('undoAdd', () => {
+  it('undoes the addition while it is the latest step, and can be redone', () => {
+    const canvas = canvasOf(SAMPLE_MODEL);
+    const node = added('n1', 'plc-9');
+    act(() => {
+      canvas.current.addNode(node);
+    });
+    act(() => {
+      canvas.current.undoAdd(node);
+    });
+    expect(canvas.current.model).toBe(SAMPLE_MODEL);
+    expect(canvas.current.undoLabel).toBeUndefined();
+    expect(canvas.current.redoLabel).toBe('Redo add of plc-9');
+  });
+
+  it('takes out only what it added after other edits, by its new name', () => {
+    const canvas = canvasOf(SAMPLE_MODEL);
+    const node = added('n1', 'plc-9');
+    act(() => {
+      canvas.current.addNode(node);
+      canvas.current.saveNode('plc-9', { ...node.node, name: 'pump' });
+      canvas.current.addNode(added('n2', 'plc-9'));
+    });
+    act(() => {
+      canvas.current.undoAdd(node);
+    });
+    expect(canvas.current.model.nodes.map((n) => n.node.id).slice(-1)).toEqual(['n2']);
+    expect(canvas.current.model.nodes).toHaveLength(SAMPLE_MODEL.nodes.length + 1);
+    expect(canvas.current.undoLabel).toBe('Undo delete of pump');
+  });
+
+  it('takes back a bus by its new name, and does nothing once the addition is gone', () => {
+    const canvas = canvasOf(SAMPLE_MODEL);
+    const bus = { id: 'b1', name: 'can-9', x: 0, y: 0, width: 240 };
+    act(() => {
+      canvas.current.addBus(bus);
+      canvas.current.saveBus('can-9', { name: 'can-b', bitrate: undefined });
+      canvas.current.addBus({ ...bus, id: 'b2' });
+    });
+    act(() => {
+      canvas.current.undoAdd(bus);
+    });
+    expect(canvas.current.model.buses).toEqual([...SAMPLE_MODEL.buses, { ...bus, id: 'b2' }]);
+    act(() => {
+      canvas.current.undoAdd(bus);
+    });
+    expect(canvas.current.undoLabel).toBe('Undo delete of can-b');
+  });
+});
+
+describe('saveNode', () => {
+  it('saves a node with the conditioning of its links as one undo step', () => {
+    const canvas = canvasOf(SAMPLE_MODEL);
+    const links = SAMPLE_MODEL.links.filter((l) => l.a.node === first.node.name).slice(0, 2);
+    expect(links.length).toBeGreaterThan(0);
+    act(() => {
+      canvas.current.saveNode(
+        first.node.name,
+        { ...first.node, name: 'renamed' },
+        links.map((l) => ({ key: linkKey(l), aToB: { delayMs: 20 }, bToA: {} })),
+      );
+    });
+    expect(
+      canvas.current.model.links.filter((l) => l.a.node === 'renamed' && l.aToB?.delayMs === 20),
+    ).toHaveLength(links.length);
+    act(() => {
+      canvas.current.undo();
+    });
+    expect(canvas.current.model).toBe(SAMPLE_MODEL);
+  });
+});

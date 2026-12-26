@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FieldSpecSchema, type ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
 import {
   fieldsOf,
@@ -38,6 +38,10 @@ describe('protocol settings', () => {
   it('starts a binding in the first role with what it requires', () => {
     expect(newBinding(sample('canopen'))).toMatchObject({ role: 'slave', settings: {}, signals: [] });
     expect(newBinding(sample('mqtt'))).toMatchObject({ role: 'broker', settings: { port: '1883' } });
+    // Over plain http from another host the browser has no randomUUID.
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    expect(newBinding(sample('mqtt')).id).toMatch(/^[0-9a-f]{32}$/);
+    vi.unstubAllGlobals();
   });
 
   it('drops the settings the new role lacks and keeps the values both have', () => {

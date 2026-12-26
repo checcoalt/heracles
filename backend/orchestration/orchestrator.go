@@ -636,7 +636,6 @@ func (o *Orchestrator) sessionConfig(d *deploy, logger *slog.Logger) session.Con
 		SignalMaxConns:     cfg.Signal.MaxConnections,
 		SignalStartMargin:  cfg.Signal.StartMargin,
 		SignalStartTimeout: cfg.Signal.StartTimeout,
-		CANDefaultBitrate:  cfg.CAN.DefaultBitrate,
 		CANTxQueueFrames:   cfg.CAN.TxQueueFrames,
 		CANRestart:         cfg.CAN.Restart,
 		Logger:             logger,

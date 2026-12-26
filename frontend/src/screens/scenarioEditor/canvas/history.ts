@@ -1,3 +1,5 @@
+import { same } from '../../../api/same';
+
 /** How many steps the history keeps. */
 export const HISTORY_LIMIT = 100;
 
@@ -38,9 +40,13 @@ export function live<T>(h: History<T>, next: T): History<T> {
   return { ...h, present: next, base: h.base ?? h.present };
 }
 
-/** The live changes since the last step settled into one step labeled `label`; unchanged when there were none. */
+/**
+ * The live changes since the last step settled into one step labeled `label`; no step when there
+ * were none, or when they end where they began.
+ */
 export function settle<T>(h: History<T>, label: string): History<T> {
   if (h.base === undefined) return h;
+  if (same(h.base, h.present)) return { present: h.base, past: h.past, future: h.future };
   const past = [...h.past, { state: h.base, label }];
   return { present: h.present, past: past.slice(-HISTORY_LIMIT), future: [] };
 }

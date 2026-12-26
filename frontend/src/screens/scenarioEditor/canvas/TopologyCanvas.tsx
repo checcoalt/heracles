@@ -24,7 +24,7 @@ import {
 import { contentBounds, nodeBox, nodesWord } from './useCanvas';
 import { CanvasWorld } from './CanvasWorld';
 import { SelectionBar } from './SelectionBar';
-import { panBy, zoomAt } from './viewport';
+import { DRAG_START, panBy, zoomAt } from './viewport';
 import { ViewportContext, useViewport } from './viewportStore';
 import './Canvas.css';
 import { px } from '../px';
@@ -51,7 +51,7 @@ type Gesture =
       kind: 'link';
       from: { node: string; iface: string; medium: Medium };
       current: [number, number];
-      over?: string;
+      over?: string | undefined;
     };
 
 /** The extra world room around the content, so there is canvas to drop on past the last node. */
@@ -272,11 +272,13 @@ export function TopologyCanvas({
       const over = (
         document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null
       )?.closest<HTMLElement>('[data-node]')?.dataset.node;
-      track({ ...g, current: c.toWorld(...p), ...(over ? { over } : {}) });
+      track({ ...g, current: c.toWorld(...p), over });
     } else {
       const w = c.toWorld(...p);
       const start = g.base.get(g.primary);
       if (!start) return;
+      const far = Math.hypot(w[0] - g.start[0], w[1] - g.start[1]) * c.viewport.get().zoom;
+      if (!g.moved && far <= DRAG_START) return;
       // Snap the box as drawn (forms are centered on the card), then store the card's corner.
       const { dx: ox, dy: oy } = formOffset(f);
       const raw: Box = {
@@ -293,7 +295,7 @@ export function TopologyCanvas({
       const at = new Map<string, [number, number]>();
       for (const [n, b] of g.base) at.set(n, [b[0] + dx, b[1] + dy]);
       c.setPositions(at);
-      if (!g.moved && (dx !== 0 || dy !== 0)) track({ ...g, moved: true });
+      if (!g.moved) track({ ...g, moved: true });
     }
   };
 
@@ -302,7 +304,7 @@ export function TopologyCanvas({
     const g = gestureRef.current;
     const { canvas: c, onNotice: notice } = latest.current;
     if (g?.kind === 'box') {
-      const moved = Math.hypot(g.current[0] - g.start[0], g.current[1] - g.start[1]) > 3;
+      const moved = Math.hypot(g.current[0] - g.start[0], g.current[1] - g.start[1]) > DRAG_START;
       const rect = rectBetween(c.toWorld(...g.start), c.toWorld(...g.current));
       c.select(moved ? boxSelect(c.items, rect) : { nodes: [], drawings: [] }, moved ? g.mode : 'replace');
     } else if (g?.kind === 'move' && g.moved) {
@@ -539,7 +541,8 @@ export function TopologyCanvas({
         return;
       }
     }
-    if (!readOnly && (e.key === 'Delete' || e.key === 'Backspace') && focusedNode) {
+    // A drawing in focus deletes itself; a selection box leaves the focus on the canvas.
+    if (!readOnly && (e.key === 'Delete' || e.key === 'Backspace') && !focusedDrawing && !focusedBus) {
       e.preventDefault();
       canvas.deleteSelection();
       rootRef.current?.focus();

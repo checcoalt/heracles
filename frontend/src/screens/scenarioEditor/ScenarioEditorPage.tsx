@@ -20,13 +20,21 @@ export interface ScenarioEditorPageProps {
   manage: ScenarioManageCalls;
 }
 
-/** Where a scenario row leads: the editor, or a way back when no scenario has that id. */
+/** Where a scenario row leads: the editor, or the way back to the list when it cannot open. */
 export function ScenarioEditorPage({ load, runCalls, shells, manage }: ScenarioEditorPageProps) {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const read = useCallback(() => load(id), [load, id]);
   const shell = useMemo(() => shells(id), [shells, id]);
   const opened = useResource(read);
+  const back = (
+    <Button
+      label="Back to scenarios"
+      onClick={() => {
+        void navigate('/scenarios');
+      }}
+    />
+  );
   if (opened.status === 'loading')
     return (
       <div className="hs-page" role="status" aria-busy="true" aria-label="Opening the scenario">
@@ -38,7 +46,7 @@ export function ScenarioEditorPage({ load, runCalls, shells, manage }: ScenarioE
   if (opened.status === 'failed')
     return (
       <div className="hs-page">
-        <LoadFailed what="the scenario" reason={opened.failure} onRetry={opened.reload} />
+        <LoadFailed what="the scenario" reason={opened.failure} onRetry={opened.reload} action={back} />
       </div>
     );
   const data = opened.data;
@@ -46,18 +54,7 @@ export function ScenarioEditorPage({ load, runCalls, shells, manage }: ScenarioE
     return (
       <div className="hs-page">
         <PageHeader title="Scenario not found" />
-        <EmptyState
-          icon={ScenariosIcon}
-          title={`No scenario has the id ${id}`}
-          actions={
-            <Button
-              label="Back to scenarios"
-              onClick={() => {
-                void navigate('/scenarios');
-              }}
-            />
-          }
-        >
+        <EmptyState icon={ScenariosIcon} title={`No scenario has the id ${id}`} actions={back}>
           It may have been deleted or renamed.
         </EmptyState>
       </div>

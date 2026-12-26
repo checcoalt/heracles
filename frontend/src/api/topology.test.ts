@@ -301,6 +301,8 @@ describe('modelToWire', () => {
     // A bitrate chosen in the bus dialog reaches the wire.
     const rated = modelToWire(setBusBitrate(added, 'can-bus-1', 1_000_000), empty);
     expect(rated.buses[0]?.can?.bitrate).toBe(1_000_000);
+    // Taken back after that save, it leaves the wire too.
+    expect(modelToWire(added, rated).buses[0]?.can).toBeUndefined();
   });
 
   it('saves a Wi-Fi node added from the library with the radio its type sets', () => {

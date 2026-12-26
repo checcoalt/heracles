@@ -127,4 +127,15 @@ describe('the merge of a newer topology', () => {
     expect(opened.rebase(opened.model, at('r2', ['a'])).changed).toBe(false);
     expect(opened.rebase(opened.model, at('r3', ['a', 'b'])).changed).toBe(true);
   });
+
+  it('keeps the identity a bus has in this tab, whatever its name', async () => {
+    const topology = create(TopologySchema, { buses: [{ name: 'can-a', kind: 'can' }] });
+    backend.getScenario.mockResolvedValue(
+      create(GetScenarioResponseSchema, { scenario: { topology }, revision: 'r1' }),
+    );
+    const opened = await openScenario('lab', vi.fn());
+    const renamed = { ...opened.model, buses: opened.model.buses.map((b) => ({ ...b, name: 'can-b' })) };
+    const { model } = opened.rebase(renamed, { topology, revision: 'r2' });
+    expect(model.buses.map((b) => [b.id, b.name])).toEqual([['can-a', 'can-b']]);
+  });
 });
