@@ -108,9 +108,6 @@ const (
 	// ControlServiceDownloadObservedFileProcedure is the fully-qualified name of the ControlService's
 	// DownloadObservedFile RPC.
 	ControlServiceDownloadObservedFileProcedure = "/heracles.v1.ControlService/DownloadObservedFile"
-	// ControlServiceDownloadObservedRunProcedure is the fully-qualified name of the ControlService's
-	// DownloadObservedRun RPC.
-	ControlServiceDownloadObservedRunProcedure = "/heracles.v1.ControlService/DownloadObservedRun"
 	// ControlServiceDeleteObservedRunsProcedure is the fully-qualified name of the ControlService's
 	// DeleteObservedRuns RPC.
 	ControlServiceDeleteObservedRunsProcedure = "/heracles.v1.ControlService/DeleteObservedRuns"
@@ -280,16 +277,8 @@ type ControlServiceClient interface {
 	// scenario or run.
 	GetObservedRun(context.Context, *connect.Request[v1.GetObservedRunRequest]) (*connect.Response[v1.GetObservedRunResponse], error)
 	// DownloadObservedFile streams one file GetObservedRun listed, whole or from a
-	// byte on, in the same chunked shape as ManagementService.Export.
+	// byte on, in ordered chunks.
 	DownloadObservedFile(context.Context, *connect.Request[v1.DownloadObservedFileRequest]) (*connect.ServerStreamForClient[v1.DownloadObservedFileResponse], error)
-	// DownloadObservedRun streams one observer run's whole directory as a
-	// gzip-compressed tar archive, in the same chunked shape as
-	// DownloadObservedFile. The archive holds the run's regular files, with
-	// paths relative to the run directory. A run still in progress may be
-	// downloaded: the archive is then a snapshot of what was on disk when each
-	// file was read. A run deleted meanwhile fails the stream. NOT_FOUND for an unknown
-	// scenario or run.
-	DownloadObservedRun(context.Context, *connect.Request[v1.DownloadObservedRunRequest]) (*connect.ServerStreamForClient[v1.DownloadObservedRunResponse], error)
 	// DeleteObservedRuns deletes the observer runs named, refusing the whole request
 	// with FAILED_PRECONDITION when one is still in progress. One already gone counts
 	// as deleted.
@@ -473,12 +462,6 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(controlServiceMethods.ByName("DownloadObservedFile")),
 			connect.WithClientOptions(opts...),
 		),
-		downloadObservedRun: connect.NewClient[v1.DownloadObservedRunRequest, v1.DownloadObservedRunResponse](
-			httpClient,
-			baseURL+ControlServiceDownloadObservedRunProcedure,
-			connect.WithSchema(controlServiceMethods.ByName("DownloadObservedRun")),
-			connect.WithClientOptions(opts...),
-		),
 		deleteObservedRuns: connect.NewClient[v1.DeleteObservedRunsRequest, v1.DeleteObservedRunsResponse](
 			httpClient,
 			baseURL+ControlServiceDeleteObservedRunsProcedure,
@@ -528,7 +511,6 @@ type controlServiceClient struct {
 	listObservedRuns     *connect.Client[v1.ListObservedRunsRequest, v1.ListObservedRunsResponse]
 	getObservedRun       *connect.Client[v1.GetObservedRunRequest, v1.GetObservedRunResponse]
 	downloadObservedFile *connect.Client[v1.DownloadObservedFileRequest, v1.DownloadObservedFileResponse]
-	downloadObservedRun  *connect.Client[v1.DownloadObservedRunRequest, v1.DownloadObservedRunResponse]
 	deleteObservedRuns   *connect.Client[v1.DeleteObservedRunsRequest, v1.DeleteObservedRunsResponse]
 	getConfig            *connect.Client[v1.GetConfigRequest, v1.GetConfigResponse]
 	putConfig            *connect.Client[v1.PutConfigRequest, v1.PutConfigResponse]
@@ -662,11 +644,6 @@ func (c *controlServiceClient) GetObservedRun(ctx context.Context, req *connect.
 // DownloadObservedFile calls heracles.v1.ControlService.DownloadObservedFile.
 func (c *controlServiceClient) DownloadObservedFile(ctx context.Context, req *connect.Request[v1.DownloadObservedFileRequest]) (*connect.ServerStreamForClient[v1.DownloadObservedFileResponse], error) {
 	return c.downloadObservedFile.CallServerStream(ctx, req)
-}
-
-// DownloadObservedRun calls heracles.v1.ControlService.DownloadObservedRun.
-func (c *controlServiceClient) DownloadObservedRun(ctx context.Context, req *connect.Request[v1.DownloadObservedRunRequest]) (*connect.ServerStreamForClient[v1.DownloadObservedRunResponse], error) {
-	return c.downloadObservedRun.CallServerStream(ctx, req)
 }
 
 // DeleteObservedRuns calls heracles.v1.ControlService.DeleteObservedRuns.
@@ -842,16 +819,8 @@ type ControlServiceHandler interface {
 	// scenario or run.
 	GetObservedRun(context.Context, *connect.Request[v1.GetObservedRunRequest]) (*connect.Response[v1.GetObservedRunResponse], error)
 	// DownloadObservedFile streams one file GetObservedRun listed, whole or from a
-	// byte on, in the same chunked shape as ManagementService.Export.
+	// byte on, in ordered chunks.
 	DownloadObservedFile(context.Context, *connect.Request[v1.DownloadObservedFileRequest], *connect.ServerStream[v1.DownloadObservedFileResponse]) error
-	// DownloadObservedRun streams one observer run's whole directory as a
-	// gzip-compressed tar archive, in the same chunked shape as
-	// DownloadObservedFile. The archive holds the run's regular files, with
-	// paths relative to the run directory. A run still in progress may be
-	// downloaded: the archive is then a snapshot of what was on disk when each
-	// file was read. A run deleted meanwhile fails the stream. NOT_FOUND for an unknown
-	// scenario or run.
-	DownloadObservedRun(context.Context, *connect.Request[v1.DownloadObservedRunRequest], *connect.ServerStream[v1.DownloadObservedRunResponse]) error
 	// DeleteObservedRuns deletes the observer runs named, refusing the whole request
 	// with FAILED_PRECONDITION when one is still in progress. One already gone counts
 	// as deleted.
@@ -1031,12 +1000,6 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 		connect.WithSchema(controlServiceMethods.ByName("DownloadObservedFile")),
 		connect.WithHandlerOptions(opts...),
 	)
-	controlServiceDownloadObservedRunHandler := connect.NewServerStreamHandler(
-		ControlServiceDownloadObservedRunProcedure,
-		svc.DownloadObservedRun,
-		connect.WithSchema(controlServiceMethods.ByName("DownloadObservedRun")),
-		connect.WithHandlerOptions(opts...),
-	)
 	controlServiceDeleteObservedRunsHandler := connect.NewUnaryHandler(
 		ControlServiceDeleteObservedRunsProcedure,
 		svc.DeleteObservedRuns,
@@ -1109,8 +1072,6 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 			controlServiceGetObservedRunHandler.ServeHTTP(w, r)
 		case ControlServiceDownloadObservedFileProcedure:
 			controlServiceDownloadObservedFileHandler.ServeHTTP(w, r)
-		case ControlServiceDownloadObservedRunProcedure:
-			controlServiceDownloadObservedRunHandler.ServeHTTP(w, r)
 		case ControlServiceDeleteObservedRunsProcedure:
 			controlServiceDeleteObservedRunsHandler.ServeHTTP(w, r)
 		case ControlServiceGetConfigProcedure:
@@ -1228,10 +1189,6 @@ func (UnimplementedControlServiceHandler) GetObservedRun(context.Context, *conne
 
 func (UnimplementedControlServiceHandler) DownloadObservedFile(context.Context, *connect.Request[v1.DownloadObservedFileRequest], *connect.ServerStream[v1.DownloadObservedFileResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.DownloadObservedFile is not implemented"))
-}
-
-func (UnimplementedControlServiceHandler) DownloadObservedRun(context.Context, *connect.Request[v1.DownloadObservedRunRequest], *connect.ServerStream[v1.DownloadObservedRunResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.DownloadObservedRun is not implemented"))
 }
 
 func (UnimplementedControlServiceHandler) DeleteObservedRuns(context.Context, *connect.Request[v1.DeleteObservedRunsRequest]) (*connect.Response[v1.DeleteObservedRunsResponse], error) {

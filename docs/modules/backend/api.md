@@ -5,7 +5,7 @@
 `backend/api` is the backend's network boundary (L4). It serves the Connect services of the
 [`proto`](../proto.md) contract (`ControlService`, `ManagementService`, `TutorialService`,
 `DiagnosticsService`, `HostUsageService`, `VersionControlService` and
-`GitHubService`), the two node WebSockets (shell and display), the built frontend, and the origin policy in front of them all. A handler validates
+`GitHubService`), the two node WebSockets (shell and display), the downloads, the built frontend, and the origin policy in front of them all. A handler validates
 the request, calls the orchestration service behind it and encodes the answer; it holds no lifecycle
 logic. Its callers are the browser GUI, the Python SDK and any Connect or gRPC client; `cmd/heracles`
 builds the handlers and mounts them on one HTTP server. It calls
@@ -32,7 +32,7 @@ classDiagram
         GetScenario / PutTopology
         WatchScenario (stream)
         ListNodeTypes / CreateNodeType / GetNodeTypeFile
-        Export / BeginUpload / AppendUpload
+        BeginUpload / AppendUpload
         CreateScenario / DuplicateScenario
     }
     class requestLogging {
@@ -50,21 +50,29 @@ classDiagram
         ShellOpener / DisplayOpener
         ServeHTTP()
     }
+    class downloadHandler {
+        control Control
+        mgmt Management
+        chunkBytes int
+    }
     requestLogging ..> ControlHandler : wraps
     requestLogging ..> ManagementHandler : wraps
+    requestLogging ..> downloadHandler : begins requests of
     OriginPolicy ..> nodeSocket : wraps
+    OriginPolicy ..> downloadHandler : wraps
 ```
 
 | Type | Role |
 | :--- | :--- |
 | `ControlHandler` | `ControlService`: lifecycle, observation, node actions, VM snapshots, Docker resources, observer runs, configuration. |
-| `ManagementHandler` | `ManagementService`: scenarios (create, duplicate, delete), topology (a node's `id` crosses both ways as it is), the stream of a scenario's saves (`WatchScenario`: the revision after each change; a deletion NotFound), node and protocol types, the file of a user's node type, scenario files, chunked import and VM image uploads, the VM image listing (each image's format, usable roles, problem and fix; the library's folder, disk size and free space) and who uses the images, export. |
+| `ManagementHandler` | `ManagementService`: scenarios (create, duplicate, delete), topology (a node's `id` crosses both ways as it is), the stream of a scenario's saves (`WatchScenario`: the revision after each change; a deletion NotFound), node and protocol types, the file of a user's node type, scenario files, chunked import and VM image uploads, the VM image listing (each image's format, usable roles, problem and fix; the library's folder, disk size and free space) and who uses the images. |
 | `TutorialHandler` | `TutorialService`: the tutorial catalog, one chapter's Markdown with the images it cites (`GetChapter`; an unknown chapter is NotFound) and its scenario templates. |
 | `VersionControlHandler`, `GitHubHandler` | Version control and the GitHub session; a remote operation resolves the caller's GitHub authorization from the session cookie and CSRF header. |
 | `DiagnosticsHandler`, `HostUsageHandler` | Host readiness checks and samples of CPU, memory and the scenarios' disk, whose figures stay unset when it could not be read. |
 | `requestLogging` | The interceptor `HandlerOptions` installs: a request logger in the context, one outcome line per failure. |
 | `OriginPolicy` | The provenance policy in force on every route. |
 | shell and display handlers | The node WebSockets (`/ws/scenarios/{scenario_id}/nodes/{node}/shell` and `.../display`). |
+| `downloadHandler` | The files a browser saves, each at an address under `/download/`. |
 
 Each handler depends on an interface (`orchestration.Control`, `orchestration.Management`,
 `ShellOpener`, ...) and is tested against a fake of it. The `convert_*.go` and
@@ -124,12 +132,12 @@ conditioning); a read that succeeds is not logged.
 
 `GetScenario` and `GetTemplate` return a scenario's secrets with its other fields, and `PutTopology`
 saves what it is sent, so a secret follows the node, interface, provider or binding that holds it
-through any edit. The API has no authentication, and an export with `include_secrets` returns the
+through any edit. The API has no authentication, and an export with `include_secrets=true` returns the
 same values: who reaches the API reads them. The GUI never shows a node's passphrases, keys or
 shared secrets on screen; environment values are shown as they are.
 
 What leaves the host is protected instead. `storage` keeps every secret but an `export_key` provider
-key in the scenario's local metadata, out of `src/`. `Export` and `PrepareCommit` (so `Commit` and
+key in the scenario's local metadata, out of `src/`. An export and `PrepareCommit` (so `Commit` and
 `Push` too) carry `schema.RedactedSecret` in their place, even for a source still holding clear
 values, unless the request sets `include_secrets`. A duplicate stays on the host, so
 `DuplicateScenario` copies the stored values. A secret this host does not hold, as after an import, reads as `[REDACTED]` until it is
@@ -138,7 +146,7 @@ entered. A node type is a shared template: its values are public.
 A wireless security mode the backend does not know, UNSPECIFIED
 included, is InvalidArgument, so a radio meant to be protected is never stored open.
 
-### Streams and downloads
+### Streams
 
 `relay` forwards a channel (the events of a build, a deploy, a teardown or a running scenario)
 until it closes or the client goes away. `Build`, `Deploy` and `Destroy` go through `relayProgress`,
@@ -150,15 +158,13 @@ background says nothing about the request, so it is never NotFound or DeadlineEx
 that ends cleanly is an operation that succeeded, or a deploy that was stopped. One that its context ends,
 as when the backend stops, ends with that error. `DownloadDeployLog`
 sends the events of the last deploy as the other streams do.
-`sendChunks` sends a download (observer file, observer run archive, export, scenario file, node log)
+`sendChunks` sends a file the client reads (`DownloadObservedFile`, `DownloadScenarioFile`, `Logs`)
 in frames of `management.download_chunk_bytes`, each full but the last, none for an empty file; a read
 failure is mapped like any error, a send failure ends the stream as it is. A log that is followed is
 the exception: each frame leaves as soon as the node has written something. The bytes are the node's
 own, cut anywhere, so a client that shows lines joins them.
-`DownloadObservedRun` identifies the run like `DownloadObservedFile` and streams the gzip-compressed
-tar `orchestration` builds; an unknown scenario or run is NotFound, and a failure while archiving
-reaches the client as the stream's error. Only `io.EOF` itself ends a download: a failure that wraps
-one, as a file cut short while it is archived, is an error like any other.
+Only `io.EOF` itself ends a file: a failure that wraps one, as a file cut short while it is archived,
+is an error like any other.
 
 `List` and `Status` answer a scenario's phase with one closed enum (`Phase`), never unspecified, and why
 it failed in `failure` while the phase is `PHASE_FAILED`, for a scenario with a session as for one
@@ -177,7 +183,7 @@ attached as the `SourceConflict` detail is): the Docker RPCs (`ListDockerResourc
 `CheckScenario`, `Status`, and the RPCs on a running scenario (`Pause`,
 `Resume`, `Logs`, `Metrics`, `ConditionLink`, `RestartNode`, `StopNode`, `ResetNode`, `Snapshot`,
 `RestoreSnapshot`, `ListSnapshots`); the `Build`, `Deploy` and `Destroy` streams end with it (see
-Streams and downloads). The Management RPCs that compile an OpenPLC project in a container map it the
+Streams). The Management RPCs that compile an OpenPLC project in a container map it the
 same way. The node WebSockets (shell, display) carry no Connect detail: they send the
 error's text, which starts with "the docker daemon cannot be reached". The detail is what tells "the
 backend is up, its Docker daemon is not" from an Unavailable that carries none: a proxy in front of a
@@ -189,6 +195,28 @@ Docker failure keeps its code: Internal, or Canceled and DeadlineExceeded for th
 `orchestration.DetectVMImage`; it reads nothing from the host and has no error of its own.
 `DeleteVMImage` passes the name on untouched, since a space is part of a file's name. A node of
 `CreateNodeType` or `UpdateNodeType` that does not convert is InvalidArgument naming the type.
+
+### Downloads
+
+What ends as a file on the user's disk is a `GET` the browser makes by itself, so no page holds the
+bytes and leaving the page does not stop them.
+
+| Address under `/download/scenarios/{scenario_id}/` | File | Name |
+| :--- | :--- | :--- |
+| `archive?include_secrets=true` | the scenario's export; its secrets are in clear only with the parameter | `<scenario>.tar.gz` |
+| `file?path=files/...` | a file of the scenario, by its path in `src/` | its own |
+| `nodes/{node}/log?tail=50` | the node's container log, whole without a positive `tail` | `<node>.log` |
+| `runs/{run_id}/archive` | an observed run, as a gzip-compressed tar; a snapshot while the run is in progress | `<scenario>-<run>.tar.gz` |
+| `runs/{run_id}/file?path=...` | a file of the run, by the path `GetObservedRun` gives | its own |
+
+The ids and paths are checked, and the bytes opened, by the same functions as in the RPCs, and `sendChunks` writes them.
+The answer is an attachment (`Content-Disposition`) of plain bytes that no cache keeps. A request that is refused gets one
+line of text and the status of its Connect code: 400 for InvalidArgument, 404 for NotFound, 409 for
+FailedPrecondition and Aborted, 503 for Unavailable, 500 for any other. A failure after the first byte
+breaks the connection, so a truncated file never looks whole. A download has no time limit; it ends,
+and releases its source, when the client leaves or the backend stops, also while the client does not
+read. A `HEAD` gets the headers without reading the file. Failures are logged as those of an RPC, with
+the route as the `procedure`.
 
 ### Node WebSockets
 
@@ -215,7 +243,7 @@ booting, whose display page asks again every moment, and at `WARN` for any other
 ## Boundaries
 
 - **Configuration.** `HandlerOptions` reads `management.upload_chunk_bytes` and
-  `management.max_file_bytes`; the download frame size is `management.download_chunk_bytes`
+  `management.max_file_bytes`; the size of a frame or a write of a file is `management.download_chunk_bytes`
   ([`[management]`](../../config-reference.md#management)). `OriginPolicy` takes
   `api.allowed_origins` ([`[api]`](../../config-reference.md#api)), and the node WebSockets
   `api.node_socket_timeout`, the limit on opening their session and on each write to it. The static site serves `paths.frontend_dist_dir`
@@ -231,8 +259,12 @@ booting, whose display page asks again every moment, and at `WARN` for any other
   browser, not a client that reaches the port. It refuses a request whose `Host` is neither the IP
   address and port it arrived at (or `localhost`, for a loopback one) nor the host of an allowed
   origin, as when a page makes its own name resolve to this host; one whose `Origin` is neither; and
-  any cross-site or same-site request without `Origin`, but for a link followed to a page of the site. The address is read from the connection, so it
-  is right for every `api.address`. `NoStore` marks `GitHubService` answers uncacheable.
+  any cross-site or same-site request without `Origin`, but for a link followed to a page of the site. A
+  download is not a page, so no other site can start one. A browser tells the site of a request (`Sec-Fetch-Site`)
+  only to https and loopback addresses: a download that carries neither that header nor `Origin` needs a
+  `Referer` of this site or of an allowed origin, and a client that is no browser sends one of the three.
+  The address is read from the connection, so it
+  is right for every `api.address`. `NoStore` marks `GitHubService` answers and downloads uncacheable.
 
 ## Invariants and errors
 
@@ -266,4 +298,4 @@ booting, whose display page asks again every moment, and at `WARN` for any other
 
 T1 and T3 tests live beside the code in `backend/api/*_test.go`. Most drive a handler over a real
 Connect client and an `httptest` server against fakes of the orchestration interfaces: error
-mapping, the read limit, the request logging, the streams and the WebSockets. The full stack (T4) is exercised by `e2e/`.
+mapping, the read limit, the request logging, the streams, the downloads and the WebSockets. The full stack (T4) is exercised by `e2e/`.

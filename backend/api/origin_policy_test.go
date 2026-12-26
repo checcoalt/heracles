@@ -217,6 +217,7 @@ func TestOriginPolicyOpensALinkFromAnotherSite(t *testing.T) {
 		{"link", http.MethodGet, "/scenarios/demo", "127.0.0.1:8080", "navigate", "document", "", http.StatusNoContent},
 		{"link to another name of this host", http.MethodGet, "/", "evil.example:8080", "navigate", "document", "", http.StatusForbidden},
 		{"link to a call", http.MethodGet, "/heracles.v1.ControlService/List", "127.0.0.1:8080", "navigate", "document", "", http.StatusForbidden},
+		{"link to a download", http.MethodGet, "/download/scenarios/demo/archive?include_secrets=true", "127.0.0.1:8080", "navigate", "document", "", http.StatusForbidden},
 		{"link to a socket", http.MethodGet, "/ws/scenarios/demo/nodes/plc/shell", "127.0.0.1:8080", "navigate", "document", "", http.StatusForbidden},
 		{"form post", http.MethodPost, "/", "127.0.0.1:8080", "navigate", "document", "", http.StatusForbidden},
 		{"form with its origin", http.MethodGet, "/", "127.0.0.1:8080", "navigate", "document", "https://evil.example", http.StatusForbidden},
@@ -241,6 +242,45 @@ func TestOriginPolicyOpensALinkFromAnotherSite(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestOriginPolicyNeedsToKnowWhoDownloads checks a download starts only for a request that
+// says it is of this site's own page or of nobody's: a browser sends no Sec-Fetch-Site to
+// an http address of the network, and a page may withhold its Referer.
+func TestOriginPolicyNeedsToKnowWhoDownloads(t *testing.T) {
+	const own = "192.168.1.10:8080"
+	h := testPolicy().Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	cases := []struct {
+		name, host string
+		headers    map[string]string
+		want       int
+	}{
+		{"own page", own, map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusNoContent},
+		{"typed address", own, map[string]string{"Sec-Fetch-Site": "none"}, http.StatusNoContent},
+		{"own page by its referer", own, map[string]string{"Referer": "http://" + own + "/observed-runs"}, http.StatusNoContent},
+		{"allowed page by its referer", own, map[string]string{"Referer": "http://localhost:5173/scenarios"}, http.StatusNoContent},
+		{"client that gives its origin", own, map[string]string{"Origin": "http://" + own}, http.StatusNoContent},
+		{"foreign referer", own, map[string]string{"Referer": "http://evil.example/" + own}, http.StatusForbidden},
+		{"referer that is no address", own, map[string]string{"Referer": "://"}, http.StatusForbidden},
+		{"no trace of who asks", own, nil, http.StatusForbidden},
+		{"foreign page under an own referer", own, map[string]string{"Sec-Fetch-Site": "cross-site", "Referer": "http://" + own + "/"}, http.StatusForbidden},
+		{"name resolved to this address", "evil.example:8080", map[string]string{"Sec-Fetch-Site": "same-origin", "Referer": "http://evil.example:8080/"}, http.StatusForbidden},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.WithValue(t.Context(), http.LocalAddrContextKey, net.TCPAddrFromAddrPort(netip.MustParseAddrPort(own)))
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/download/scenarios/demo/archive?include_secrets=true", http.NoBody)
+			req.Host = c.host
+			for name, value := range c.headers {
+				req.Header.Set(name, value)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != c.want {
+				t.Fatalf("status %d, want %d (%s)", rec.Code, c.want, rec.Body.String())
+			}
+		})
 	}
 }
 

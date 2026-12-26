@@ -2,11 +2,9 @@ package api
 
 import (
 	"context"
-	"errors"
 	"io"
 	"strings"
 	"testing"
-	"testing/iotest"
 	"time"
 
 	"heracles/backend/orchestration"
@@ -153,63 +151,6 @@ func TestDownloadObservedFileStreams(t *testing.T) {
 	}
 	if connect.CodeOf(missing.Err()) != connect.CodeNotFound {
 		t.Fatalf("missing file = %v, want NotFound", missing.Err())
-	}
-}
-
-// TestDownloadObservedRunStreams checks a run's archive streams whole to
-// the client in chunks, an unknown run is NotFound, a failure while
-// archiving reaches the client, and a missing scenario id is refused.
-func TestDownloadObservedRunStreams(t *testing.T) {
-	// Larger than one chunk of the test handler
-	archive := strings.Repeat("archive bytes ", 10000)
-	var got [2]string
-	ctrl := &fakeControl{downloadRunFn: func(_ context.Context, id, run string) (io.ReadCloser, error) {
-		got = [2]string{id, run}
-		switch run {
-		case "missing":
-			return nil, observer.ErrRunNotFound
-		case "broken":
-			return io.NopCloser(iotest.ErrReader(errors.New("disk gone"))), nil
-		}
-		return io.NopCloser(strings.NewReader(archive)), nil
-	}}
-	client := newTestClient(t, ctrl)
-	ctx := context.Background()
-
-	stream, err := client.DownloadObservedRun(ctx, connect.NewRequest(&heraclesv1.DownloadObservedRunRequest{ScenarioId: "demo", RunId: "r1"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var data []byte
-	chunks := 0
-	for stream.Receive() {
-		data = append(data, stream.Msg().GetChunk()...)
-		chunks++
-	}
-	if err := stream.Err(); err != nil || string(data) != archive || chunks < 2 || got != [2]string{"demo", "r1"} {
-		t.Fatalf("download = %d bytes in %d chunks (%v), args %v", len(data), chunks, err, got)
-	}
-
-	for run, want := range map[string]connect.Code{"missing": connect.CodeNotFound, "broken": connect.CodeInternal} {
-		failed, err := client.DownloadObservedRun(ctx, connect.NewRequest(&heraclesv1.DownloadObservedRunRequest{ScenarioId: "demo", RunId: run}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for failed.Receive() {
-		}
-		if connect.CodeOf(failed.Err()) != want {
-			t.Errorf("run %q = %v, want %v", run, failed.Err(), want)
-		}
-	}
-
-	noScenario, err := client.DownloadObservedRun(ctx, connect.NewRequest(&heraclesv1.DownloadObservedRunRequest{RunId: "r1"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for noScenario.Receive() {
-	}
-	if connect.CodeOf(noScenario.Err()) != connect.CodeInvalidArgument {
-		t.Fatalf("no scenario = %v, want InvalidArgument", noScenario.Err())
 	}
 }
 

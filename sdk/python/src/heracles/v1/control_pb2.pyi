@@ -753,20 +753,6 @@ class DownloadObservedFileResponse(_message.Message):
     chunk: bytes
     def __init__(self, chunk: _Optional[bytes] = ...) -> None: ...
 
-class DownloadObservedRunRequest(_message.Message):
-    __slots__ = ("scenario_id", "run_id")
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    RUN_ID_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    run_id: str
-    def __init__(self, scenario_id: _Optional[str] = ..., run_id: _Optional[str] = ...) -> None: ...
-
-class DownloadObservedRunResponse(_message.Message):
-    __slots__ = ("chunk",)
-    CHUNK_FIELD_NUMBER: _ClassVar[int]
-    chunk: bytes
-    def __init__(self, chunk: _Optional[bytes] = ...) -> None: ...
-
 class ObservedRunRef(_message.Message):
     __slots__ = ("scenario_id", "run_id")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]

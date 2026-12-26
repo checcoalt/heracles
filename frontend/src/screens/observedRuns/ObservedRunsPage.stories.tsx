@@ -52,10 +52,9 @@ export const RefreshFails: Story = {
   },
 };
 
-/** Deletions and downloads fail, to show how each reports it. */
-export const ActionsFail: Story = {
+/** A deletion fails, to show how it says so. */
+export const DeleteFails: Story = {
   args: {
     deleteRuns: () => Promise.reject(new Error('Run 20261213T101455Z of swat-stage-1 is in progress.')),
-    downloadRun: () => Promise.reject(new Error('The stream was reset by the server.')),
   },
 };

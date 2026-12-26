@@ -44,7 +44,7 @@ machine, and freeing space.
 - A failed delete keeps the dialog open with the reason; nothing is deleted.
 - While a run records, the list and the run page, files included, refresh every 5 seconds when the
   page is seen; an actor's calls are read again when their index grew.
-- A whole-run download shows the bytes received, with Cancel, under the header: the size of the
-  archive is not known before its end. The outcome is a toast; leaving the page stops it, and says so.
+- A download is the browser's own, from the backend's address: a toast says that it started, the
+  browser shows how it goes, and the page may be left.
 - A failed first load names the backend, with Retry focused; a failed refresh keeps the list and
   shows a warning banner with the time of the last listing.

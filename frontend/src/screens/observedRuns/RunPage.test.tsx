@@ -65,11 +65,25 @@ describe('RunPage', { timeout: 60_000 }, () => {
   });
 
   it('groups the files by kind and downloads one', async () => {
-    const downloadFile = vi.fn(() => Promise.resolve());
+    const downloadFile = vi.fn();
     renderRun(swat, { downloadFile }, 'files');
     expect(await screen.findByText('Packet captures')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Download run.json' }));
     expect(downloadFile).toHaveBeenCalledWith({ scenarioId: swat.scenarioId, runId: swat.runId }, 'run.json');
+    expect(await screen.findAllByText('Downloading run.json: your browser shows the progress.')).not.toEqual(
+      [],
+    );
+  });
+
+  it('has the browser download the whole run', async () => {
+    const downloadRun = vi.fn();
+    renderRun(swat, { downloadRun });
+    await userEvent.click(await screen.findByRole('button', { name: 'Download run' }));
+    expect(downloadRun).toHaveBeenCalledOnce();
+    const file = `${swat.scenarioId}-${swat.runId}.tar.gz`;
+    expect(
+      await screen.findByText(`Downloading ${file}: your browser shows the progress.`, { selector: 'p' }),
+    ).toBeTruthy();
   });
 
   it('offers the download instead of listing an exchanges.jsonl too large for the browser', async () => {

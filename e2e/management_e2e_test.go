@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -375,11 +377,11 @@ func savedRouting(t *testing.T, srv *harness.Server, id string) *heraclesv1.Rout
 // routing round trip.
 const routingKey = "s3cret"
 
-// TestManagementExportImportRoundTrip checks a scenario exported through
-// Export and re-imported under a new id via an import upload session
+// TestManagementExportImportRoundTrip checks a scenario downloaded as an
+// archive and re-imported under a new id via an import upload session
 // (BeginUpload/AppendUpload/CommitUpload) produces a scenario
 // whose topology matches the original -- the "source at rest" contract
-// these two methods exist for.
+// the two exist for.
 func TestManagementExportImportRoundTrip(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
@@ -423,32 +425,33 @@ func TestManagementExportImportRoundTrip(t *testing.T) {
 // when withSecrets.
 func export(t *testing.T, srv *harness.Server, id string, withSecrets bool) []byte {
 	t.Helper()
-	stream, err := srv.Management.Export(context.Background(), connect.NewRequest(&heraclesv1.ExportRequest{ScenarioId: id, IncludeSecrets: withSecrets}))
-	if err != nil {
-		t.Fatalf("Export(%s): %v", id, err)
-	}
-	var archive []byte
-	for stream.Receive() {
-		archive = append(archive, stream.Msg().GetChunk()...)
-	}
-	if err := stream.Err(); err != nil || len(archive) == 0 {
-		t.Fatalf("Export(%s) = %d bytes, %v; want an archive", id, len(archive), err)
-	}
-	return archive
+	return save(t, srv, "scenarios/"+id+"/archive?include_secrets="+strconv.FormatBool(withSecrets), id+".tar.gz")
 }
 
 // archiveHolds reports whether any file of a .tar.gz archive contains text.
 func archiveHolds(t *testing.T, archive []byte, text string) bool {
 	t.Helper()
+	for _, content := range unpack(t, archive) {
+		if strings.Contains(content, text) {
+			return true
+		}
+	}
+	return false
+}
+
+// unpack returns the content of the files of a .tar.gz archive, by path.
+func unpack(t *testing.T, archive []byte) map[string]string {
+	t.Helper()
 	gz, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
 		t.Fatalf("open the archive: %v", err)
 	}
+	files := map[string]string{}
 	tr := tar.NewReader(gz)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return false
+			return files
 		}
 		if err != nil {
 			t.Fatalf("read the archive: %v", err)
@@ -460,9 +463,7 @@ func archiveHolds(t *testing.T, archive []byte, text string) bool {
 		if err != nil {
 			t.Fatalf("read %s from the archive: %v", hdr.Name, err)
 		}
-		if bytes.Contains(data, []byte(text)) {
-			return true
-		}
+		files[hdr.Name] = string(data)
 	}
 }
 

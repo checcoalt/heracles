@@ -1,21 +1,16 @@
 import { configure, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components';
 import { ObservedRunsPage, type ObservedRunsPageProps } from './ObservedRunsPage';
-import type { RunRef } from './types';
 import { SAMPLE_RUNS, sampleRunCalls } from './sampleRuns';
 
 function renderPage(props: Partial<ObservedRunsPageProps> = {}, address = '/observed-runs') {
   return render(
     <MemoryRouter initialEntries={[address]}>
       <ToastProvider>
-        <Link to="/elsewhere">Elsewhere</Link>
-        <Routes>
-          <Route path="/observed-runs" element={<ObservedRunsPage {...sampleRunCalls()} {...props} />} />
-          <Route path="*" element={null} />
-        </Routes>
+        <ObservedRunsPage {...sampleRunCalls()} {...props} />
       </ToastProvider>
     </MemoryRouter>,
   );
@@ -145,25 +140,6 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     expect(shown).toBe('Delete 3 runs');
   });
 
-  it('says that leaving the page stopped a download', async () => {
-    const downloadRun = vi.fn(
-      (_r: RunRef, _p: (n: number) => void, signal: AbortSignal) =>
-        new Promise<void>((_resolve, reject) => {
-          signal.addEventListener('abort', () => {
-            reject(new Error('aborted'));
-          });
-        }),
-    );
-    renderPage({ downloadRun });
-    await screen.findByRole('table');
-    const menu = await openMenu(`run ${dam.runId}`);
-    await userEvent.click(menu.getByRole('menuitem', { name: /Download run/, hidden: true }));
-    await userEvent.click(await screen.findByRole('link', { name: 'Elsewhere' }));
-    expect(
-      await screen.findByText(`Stopped downloading dam-testbed-${dam.runId}.tar.gz.`, { selector: 'p' }),
-    ).toBeTruthy();
-  });
-
   it('says how to get runs when there are none', async () => {
     renderPage({ load: () => Promise.resolve([]) });
     expect(await screen.findByText('No runs recorded yet')).toBeTruthy();
@@ -181,29 +157,18 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     expect(await screen.findByRole('table')).toBeTruthy();
   });
 
-  it('shows a whole-run download with its progress, and cancels it', async () => {
-    const downloadRun = vi.fn(
-      (_r: RunRef, onProgress: (n: number) => void, signal: AbortSignal) =>
-        new Promise<void>((_resolve, reject) => {
-          onProgress(1024);
-          signal.addEventListener('abort', () => {
-            reject(new Error('aborted'));
-          });
-        }),
-    );
+  it('has the browser download a whole run, and says that it started', async () => {
+    const downloadRun = vi.fn();
     renderPage({ downloadRun });
     await screen.findByRole('table');
     const menu = await openMenu(`run ${dam.runId}`);
     await userEvent.click(menu.getByRole('menuitem', { name: /Download run/, hidden: true }));
-    const downloads = await screen.findByRole('region', { name: 'Downloads' });
-    expect(within(downloads).getByText(`Downloading dam-testbed-${dam.runId}.tar.gz`)).toBeTruthy();
-    // The size of a compressed archive is not known before its end
-    expect(within(downloads).getByText('1.0 KiB received')).toBeTruthy();
-    expect(within(downloads).getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false);
-    await userEvent.click(within(downloads).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => {
-      expect(screen.queryByRole('region', { name: 'Downloads' })).toBeNull();
-    });
-    expect(screen.getByText(/^Stopped downloading/, { selector: 'p' })).toBeTruthy();
+    expect(downloadRun).toHaveBeenCalledExactlyOnceWith(dam);
+    expect(
+      await screen.findByText(
+        `Downloading dam-testbed-${dam.runId}.tar.gz: your browser shows the progress.`,
+        { selector: 'p' },
+      ),
+    ).toBeTruthy();
   });
 });

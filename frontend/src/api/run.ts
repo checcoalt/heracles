@@ -12,7 +12,7 @@ import {
 } from './conditioning';
 import { controlClient } from './client';
 import { dockerIsDown } from './docker';
-import { collect, drain, saveBlob } from './download';
+import { drain, startDownload } from './download';
 import { ApiError, toApiError } from './errors';
 import { logLines } from './logLines';
 import { observedRunsApi } from './observedRuns';
@@ -294,7 +294,7 @@ export interface RunCalls {
   logs: (scenario: string, node: string, tail: number, signal: AbortSignal) => AsyncIterable<string>;
   /** Reads a file of a recorded run from its byte `offset` on. */
   readRunFile: (scenario: string, runId: string, path: string, offset: number) => Promise<Uint8Array>;
-  /** Saves a node's log, all of it or its last `tail` lines, as `<node>.log`. */
+  /** Starts the download of a node's log, all of it or its last `tail` lines, as `<node>.log`. */
   downloadLogs: (scenario: string, node: string, tail: number | undefined) => Promise<void>;
 }
 
@@ -385,9 +385,8 @@ export const runApi: RunCalls = {
   },
   readRunFile: (scenario, runId, path, offset) =>
     observedRunsApi.readFrom({ scenarioId: scenario, runId }, path, offset),
-  downloadLogs: (scenario, node, tail) =>
-    run(async () => {
-      const log = await collect(controlClient.logs({ scenarioId: scenario, node, tail: tail ?? 0 }));
-      saveBlob(log, `${node}.log`);
-    }),
+  downloadLogs: (scenario, node, tail = 0) => {
+    startDownload(['scenarios', scenario, 'nodes', node, 'log'], { tail: String(tail) });
+    return Promise.resolve();
+  },
 };

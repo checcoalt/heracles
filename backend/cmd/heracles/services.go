@@ -104,8 +104,9 @@ func (s *services) Close() {
 }
 
 // newServerHandler is the server's whole HTTP surface: every Connect
-// service, both node WebSockets and the built frontend on one mux, behind the
-// origin policy, which judges every request. Streams and WebSockets end with streams.
+// service, both node WebSockets, the downloads and the built frontend on one mux,
+// behind the origin policy, which judges every request. Streams, WebSockets and
+// downloads end with streams.
 func newServerHandler(cfg *config.AppConfig, svc *services, streams *streamScope, logger *slog.Logger) http.Handler {
 	chunk := cfg.Management.DownloadChunkBytes
 	opts := append(api.HandlerOptions(cfg.Management, logger), connect.WithInterceptors(streams))
@@ -121,6 +122,8 @@ func newServerHandler(cfg *config.AppConfig, svc *services, streams *streamScope
 	mux.Handle(shellPath, streams.Wrap(shell))
 	displayPath, display := api.NewDisplayHandler(svc.orch, cfg.API.NodeSocketTimeout, logger)
 	mux.Handle(displayPath, streams.Wrap(display))
+	downloadPath, downloads := api.NoStore(api.NewDownloadHandler(svc.orch, svc.library, chunk, logger))
+	mux.Handle(downloadPath, streams.Wrap(downloads))
 	mux.Handle(api.NewStaticSiteHandler(cfg.Paths.FrontendDistDir, logger))
 	origins, hosts := cfg.API.AllowedOriginSet()
 	return api.NewOriginPolicy(origins, hosts, logger).Wrap(mux)

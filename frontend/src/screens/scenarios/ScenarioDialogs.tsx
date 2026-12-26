@@ -1,3 +1,4 @@
+import { downloading } from '../../format/downloading';
 import { useNavigate } from 'react-router-dom';
 import { useToast, type LogLine } from '../../components';
 import { useOptionalGitHub } from '../../features/github';
@@ -176,7 +177,7 @@ export function ScenarioDialogs({ open, onClose, scenarios, calls, onChanged }: 
           onExported={async (file, includeSecrets) => {
             await calls.exportArchive(id, includeSecrets);
             onClose();
-            toast({ tone: 'success', text: `Exported ${file}.`, detail: 'It is in your downloads folder.' });
+            toast({ text: downloading(file) });
           }}
         />
       );

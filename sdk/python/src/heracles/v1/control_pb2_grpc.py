@@ -175,11 +175,6 @@ class ControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_control__pb2.DownloadObservedFileRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_control__pb2.DownloadObservedFileResponse.FromString,
                 _registered_method=True)
-        self.DownloadObservedRun = channel.unary_stream(
-                '/heracles.v1.ControlService/DownloadObservedRun',
-                request_serializer=heracles_dot_v1_dot_control__pb2.DownloadObservedRunRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.DownloadObservedRunResponse.FromString,
-                _registered_method=True)
         self.DeleteObservedRuns = channel.unary_unary(
                 '/heracles.v1.ControlService/DeleteObservedRuns',
                 request_serializer=heracles_dot_v1_dot_control__pb2.DeleteObservedRunsRequest.SerializeToString,
@@ -493,20 +488,7 @@ class ControlServiceServicer:
 
     def DownloadObservedFile(self, request, context):
         """DownloadObservedFile streams one file GetObservedRun listed, whole or from a
-        byte on, in the same chunked shape as ManagementService.Export.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def DownloadObservedRun(self, request, context):
-        """DownloadObservedRun streams one observer run's whole directory as a
-        gzip-compressed tar archive, in the same chunked shape as
-        DownloadObservedFile. The archive holds the run's regular files, with
-        paths relative to the run directory. A run still in progress may be
-        downloaded: the archive is then a snapshot of what was on disk when each
-        file was read. A run deleted meanwhile fails the stream. NOT_FOUND for an unknown
-        scenario or run.
+        byte on, in ordered chunks.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -673,11 +655,6 @@ def add_ControlServiceServicer_to_server(servicer, server):
                     servicer.DownloadObservedFile,
                     request_deserializer=heracles_dot_v1_dot_control__pb2.DownloadObservedFileRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_control__pb2.DownloadObservedFileResponse.SerializeToString,
-            ),
-            'DownloadObservedRun': grpc.unary_stream_rpc_method_handler(
-                    servicer.DownloadObservedRun,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.DownloadObservedRunRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.DownloadObservedRunResponse.SerializeToString,
             ),
             'DeleteObservedRuns': grpc.unary_unary_rpc_method_handler(
                     servicer.DeleteObservedRuns,
@@ -1408,33 +1385,6 @@ class ControlService:
             '/heracles.v1.ControlService/DownloadObservedFile',
             heracles_dot_v1_dot_control__pb2.DownloadObservedFileRequest.SerializeToString,
             heracles_dot_v1_dot_control__pb2.DownloadObservedFileResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def DownloadObservedRun(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_stream(
-            request,
-            target,
-            '/heracles.v1.ControlService/DownloadObservedRun',
-            heracles_dot_v1_dot_control__pb2.DownloadObservedRunRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.DownloadObservedRunResponse.FromString,
             options,
             channel_credentials,
             insecure,

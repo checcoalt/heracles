@@ -1,3 +1,4 @@
+import { downloading } from '../../format/downloading';
 import { filterChip } from '../../features/lists/filterChip';
 import { count } from '../../format/plural';
 import { useCallback, useMemo, useState } from 'react';
@@ -29,7 +30,6 @@ import {
   TrashIcon,
 } from '../../icons';
 import { CleanUpRunsDialog, DeleteRunsDialog } from './dialogs';
-import { DownloadList, useRunDownloads, type DownloadRun } from './downloads';
 import {
   durationMs,
   durationText,
@@ -45,6 +45,7 @@ import {
   startedText,
   totalBytes,
   type OutcomeFilter,
+  archiveName,
 } from './runs';
 import type { ObservedRun, RunRef, ScenarioRef } from './types';
 import './ObservedRunsPage.css';
@@ -61,8 +62,8 @@ export interface ObservedRunsPageProps {
   scenarios: readonly ScenarioRef[];
   /** Deletes exactly these runs (DeleteObservedRuns) and gives the bytes freed. */
   deleteRuns: (refs: readonly RunRef[]) => Promise<number>;
-  /** Streams one run as a tar.gz (DownloadObservedRun). */
-  downloadRun: DownloadRun;
+  /** Starts the browser's download of one run as a tar.gz. */
+  downloadRun: (ref: RunRef) => void;
   /** How often the list refreshes while a run is recording. */
   pollMs?: number;
 }
@@ -145,7 +146,6 @@ export function ObservedRunsPage({
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [deleting, setDeleting] = useState<readonly ObservedRun[] | null>(null);
   const [cleanUp, setCleanUp] = useState(false);
-  const { downloads, start, cancel } = useRunDownloads(downloadRun);
   const now = new Date();
 
   const names = useMemo(() => new Map(scenarios.map((s) => [s.id, s.name])), [scenarios]);
@@ -307,7 +307,8 @@ export function ObservedRunsPage({
       icon: DownloadIcon,
       description: r.inProgress ? 'What is written so far, as tar.gz' : 'Every file, as tar.gz',
       onSelect: () => {
-        start(r);
+        downloadRun(r);
+        toast({ text: downloading(archiveName(r)) });
       },
     },
     {
@@ -359,7 +360,6 @@ export function ObservedRunsPage({
           onRetry={reload}
         />
       )}
-      <DownloadList downloads={downloads} onCancel={cancel} />
       {empty ? (
         <EmptyState
           icon={LogIcon}

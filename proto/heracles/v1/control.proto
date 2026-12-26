@@ -182,16 +182,8 @@ service ControlService {
   // scenario or run.
   rpc GetObservedRun(GetObservedRunRequest) returns (GetObservedRunResponse);
   // DownloadObservedFile streams one file GetObservedRun listed, whole or from a
-  // byte on, in the same chunked shape as ManagementService.Export.
+  // byte on, in ordered chunks.
   rpc DownloadObservedFile(DownloadObservedFileRequest) returns (stream DownloadObservedFileResponse);
-  // DownloadObservedRun streams one observer run's whole directory as a
-  // gzip-compressed tar archive, in the same chunked shape as
-  // DownloadObservedFile. The archive holds the run's regular files, with
-  // paths relative to the run directory. A run still in progress may be
-  // downloaded: the archive is then a snapshot of what was on disk when each
-  // file was read. A run deleted meanwhile fails the stream. NOT_FOUND for an unknown
-  // scenario or run.
-  rpc DownloadObservedRun(DownloadObservedRunRequest) returns (stream DownloadObservedRunResponse);
   // DeleteObservedRuns deletes the observer runs named, refusing the whole request
   // with FAILED_PRECONDITION when one is still in progress. One already gone counts
   // as deleted.
@@ -1006,18 +998,6 @@ message DownloadObservedFileRequest {
 
 // DownloadObservedFileResponse carries one ordered slice of the file's bytes.
 message DownloadObservedFileResponse {
-  bytes chunk = 1;
-}
-
-// DownloadObservedRunRequest names the run to download whole.
-message DownloadObservedRunRequest {
-  string scenario_id = 1;
-  string run_id = 2;
-}
-
-// DownloadObservedRunResponse carries one ordered slice of the archive's
-// bytes (a gzip-compressed tar).
-message DownloadObservedRunResponse {
   bytes chunk = 1;
 }
 

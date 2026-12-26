@@ -1,3 +1,4 @@
+import { downloading } from '../../format/downloading';
 import { count } from '../../format/plural';
 import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -16,16 +17,14 @@ import {
 import { formatBytes } from '../../format/bytes';
 import { CopyIcon, DownloadIcon, LogIcon, TrashIcon } from '../../icons';
 import { DeleteRunsDialog } from './dialogs';
-import { DownloadList, useRunDownloads, type DownloadRun } from './downloads';
 import { OutcomeTags } from './ObservedRunsPage';
 import { RunConversation } from './RunConversation';
 import { RunFiles } from './RunFiles';
 import { RunModelCalls } from './RunModelCalls';
 import { RunOverview } from './RunOverview';
-import { startedText } from './runs';
+import { archiveName, startedText } from './runs';
 import { KNOWN_FORMAT, type ObservedRun, type RunRef, type RunWithFiles, type ScenarioRef } from './types';
 import './ObservedRunsPage.css';
-import { errorMessage } from '../../format/errorMessage';
 import { useCopy } from '../../hooks/useCopy';
 import { useResource } from '../../hooks/useResource';
 import { LoadFailed, StaleNotice } from '../../features/loading/LoadFailed';
@@ -38,10 +37,10 @@ export interface RunPageProps {
   loadRun: (ref: RunRef) => Promise<RunWithFiles | null>;
   /** Reads one file from a byte on (DownloadObservedFile), for the model calls of an actor. */
   readFrom: (ref: RunRef, path: string, offset: number) => Promise<Uint8Array>;
-  /** Saves one file (DownloadObservedFile). */
-  downloadFile: (ref: RunRef, path: string) => Promise<void>;
-  /** Streams the run as a tar.gz (DownloadObservedRun). */
-  downloadRun: DownloadRun;
+  /** Starts the browser's download of one file. */
+  downloadFile: (ref: RunRef, path: string) => void;
+  /** Starts the browser's download of the run as a tar.gz. */
+  downloadRun: (ref: RunRef) => void;
   /** Deletes the run (DeleteObservedRuns) and gives the bytes freed. */
   deleteRuns: (refs: readonly RunRef[]) => Promise<number>;
   scenarios: readonly ScenarioRef[];
@@ -66,7 +65,6 @@ export function RunPage(props: RunPageProps) {
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
   const [deleting, setDeleting] = useState(false);
-  const { downloads, start, cancel } = useRunDownloads(downloadRun);
   const now = new Date();
   const scenarioName = scenarios.find((s) => s.id === scenarioId)?.name ?? scenarioId;
 
@@ -80,13 +78,8 @@ export function RunPage(props: RunPageProps) {
 
   const saveFile = (path: string) => {
     const name = path.split('/').pop() ?? path;
-    downloadFile(ref, path)
-      .then(() => {
-        toast({ tone: 'success', text: `Downloaded ${name}.` });
-      })
-      .catch((e: unknown) => {
-        toast({ tone: 'danger', text: `Could not download ${name}.`, detail: errorMessage(e) });
-      });
+    downloadFile(ref, path);
+    toast({ text: downloading(name) });
   };
 
   const readOn = useCallback((path: string, offset: number) => readFrom(ref, path, offset), [readFrom, ref]);
@@ -238,7 +231,8 @@ export function RunPage(props: RunPageProps) {
                 variant="primary"
                 icon={DownloadIcon}
                 onClick={() => {
-                  start(run);
+                  downloadRun(run);
+                  toast({ text: downloading(archiveName(run)) });
                 }}
               />
             </>
@@ -260,7 +254,6 @@ export function RunPage(props: RunPageProps) {
           {`${unreadable}. The files are listed, and download.`}
         </Banner>
       )}
-      <DownloadList downloads={downloads} onCancel={cancel} />
       <Tabs label="Run views" tabs={tabs} selected={tab} onSelect={select} />
       {deleting && (
         <DeleteRunsDialog

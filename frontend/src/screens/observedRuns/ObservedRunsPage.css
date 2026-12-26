@@ -1,7 +1,6 @@
 /* Observed Runs: the list page, the run page and their dialogs. */
 .sc-runs-panel,
-.sc-runs-section,
-.sc-runs-downloads {
+.sc-runs-section {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);

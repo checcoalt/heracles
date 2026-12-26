@@ -426,112 +426,6 @@ func (SignalDirection) EnumDescriptor() ([]byte, []int) {
 	return file_heracles_v1_management_proto_rawDescGZIP(), []int{5}
 }
 
-// ExportRequest names the scenario to package.
-type ExportRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// scenario_id is the scenario's identifier.
-	ScenarioId string `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
-	// include_secrets puts the authored secrets this host stores into the
-	// archive in clear. When false, each one is the "[REDACTED]" placeholder,
-	// except a model provider key marked export_key.
-	IncludeSecrets bool `protobuf:"varint,2,opt,name=include_secrets,json=includeSecrets,proto3" json:"include_secrets,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
-}
-
-func (x *ExportRequest) Reset() {
-	*x = ExportRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ExportRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ExportRequest) ProtoMessage() {}
-
-func (x *ExportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ExportRequest.ProtoReflect.Descriptor instead.
-func (*ExportRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *ExportRequest) GetScenarioId() string {
-	if x != nil {
-		return x.ScenarioId
-	}
-	return ""
-}
-
-func (x *ExportRequest) GetIncludeSecrets() bool {
-	if x != nil {
-		return x.IncludeSecrets
-	}
-	return false
-}
-
-// ExportResponse carries one ordered slice of the archive byte stream. The
-// client concatenates the chunks in arrival order to reconstruct the .tar.gz.
-// The archive is one consistent snapshot of the scenario's source; a stream
-// that ends in an error must be discarded whole.
-type ExportResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// chunk is the next slice of the gzip'd tar archive.
-	Chunk         []byte `protobuf:"bytes,1,opt,name=chunk,proto3" json:"chunk,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ExportResponse) Reset() {
-	*x = ExportResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ExportResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ExportResponse) ProtoMessage() {}
-
-func (x *ExportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ExportResponse.ProtoReflect.Descriptor instead.
-func (*ExportResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *ExportResponse) GetChunk() []byte {
-	if x != nil {
-		return x.Chunk
-	}
-	return nil
-}
-
 // BeginUploadRequest names what the upload's payload becomes on commit.
 type BeginUploadRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -550,7 +444,7 @@ type BeginUploadRequest struct {
 
 func (x *BeginUploadRequest) Reset() {
 	*x = BeginUploadRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[2]
+	mi := &file_heracles_v1_management_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -562,7 +456,7 @@ func (x *BeginUploadRequest) String() string {
 func (*BeginUploadRequest) ProtoMessage() {}
 
 func (x *BeginUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[2]
+	mi := &file_heracles_v1_management_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -575,7 +469,7 @@ func (x *BeginUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginUploadRequest.ProtoReflect.Descriptor instead.
 func (*BeginUploadRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{2}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *BeginUploadRequest) GetTarget() isBeginUploadRequest_Target {
@@ -640,7 +534,7 @@ type ScenarioImportTarget struct {
 
 func (x *ScenarioImportTarget) Reset() {
 	*x = ScenarioImportTarget{}
-	mi := &file_heracles_v1_management_proto_msgTypes[3]
+	mi := &file_heracles_v1_management_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -652,7 +546,7 @@ func (x *ScenarioImportTarget) String() string {
 func (*ScenarioImportTarget) ProtoMessage() {}
 
 func (x *ScenarioImportTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[3]
+	mi := &file_heracles_v1_management_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -665,7 +559,7 @@ func (x *ScenarioImportTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScenarioImportTarget.ProtoReflect.Descriptor instead.
 func (*ScenarioImportTarget) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{3}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *ScenarioImportTarget) GetScenarioId() string {
@@ -686,7 +580,7 @@ type VMImageTarget struct {
 
 func (x *VMImageTarget) Reset() {
 	*x = VMImageTarget{}
-	mi := &file_heracles_v1_management_proto_msgTypes[4]
+	mi := &file_heracles_v1_management_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -698,7 +592,7 @@ func (x *VMImageTarget) String() string {
 func (*VMImageTarget) ProtoMessage() {}
 
 func (x *VMImageTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[4]
+	mi := &file_heracles_v1_management_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -711,7 +605,7 @@ func (x *VMImageTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VMImageTarget.ProtoReflect.Descriptor instead.
 func (*VMImageTarget) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{4}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *VMImageTarget) GetName() string {
@@ -736,7 +630,7 @@ type BeginUploadResponse struct {
 
 func (x *BeginUploadResponse) Reset() {
 	*x = BeginUploadResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[5]
+	mi := &file_heracles_v1_management_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -748,7 +642,7 @@ func (x *BeginUploadResponse) String() string {
 func (*BeginUploadResponse) ProtoMessage() {}
 
 func (x *BeginUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[5]
+	mi := &file_heracles_v1_management_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -761,7 +655,7 @@ func (x *BeginUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginUploadResponse.ProtoReflect.Descriptor instead.
 func (*BeginUploadResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{5}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *BeginUploadResponse) GetUploadId() string {
@@ -794,7 +688,7 @@ type AppendUploadRequest struct {
 
 func (x *AppendUploadRequest) Reset() {
 	*x = AppendUploadRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[6]
+	mi := &file_heracles_v1_management_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -806,7 +700,7 @@ func (x *AppendUploadRequest) String() string {
 func (*AppendUploadRequest) ProtoMessage() {}
 
 func (x *AppendUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[6]
+	mi := &file_heracles_v1_management_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -819,7 +713,7 @@ func (x *AppendUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppendUploadRequest.ProtoReflect.Descriptor instead.
 func (*AppendUploadRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{6}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *AppendUploadRequest) GetUploadId() string {
@@ -853,7 +747,7 @@ type AppendUploadResponse struct {
 
 func (x *AppendUploadResponse) Reset() {
 	*x = AppendUploadResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[7]
+	mi := &file_heracles_v1_management_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -865,7 +759,7 @@ func (x *AppendUploadResponse) String() string {
 func (*AppendUploadResponse) ProtoMessage() {}
 
 func (x *AppendUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[7]
+	mi := &file_heracles_v1_management_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -878,7 +772,7 @@ func (x *AppendUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppendUploadResponse.ProtoReflect.Descriptor instead.
 func (*AppendUploadResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{7}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{5}
 }
 
 // CommitUploadRequest names the session to commit.
@@ -892,7 +786,7 @@ type CommitUploadRequest struct {
 
 func (x *CommitUploadRequest) Reset() {
 	*x = CommitUploadRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[8]
+	mi := &file_heracles_v1_management_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -904,7 +798,7 @@ func (x *CommitUploadRequest) String() string {
 func (*CommitUploadRequest) ProtoMessage() {}
 
 func (x *CommitUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[8]
+	mi := &file_heracles_v1_management_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -917,7 +811,7 @@ func (x *CommitUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitUploadRequest.ProtoReflect.Descriptor instead.
 func (*CommitUploadRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{8}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CommitUploadRequest) GetUploadId() string {
@@ -940,7 +834,7 @@ type CommitUploadResponse struct {
 
 func (x *CommitUploadResponse) Reset() {
 	*x = CommitUploadResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[9]
+	mi := &file_heracles_v1_management_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -952,7 +846,7 @@ func (x *CommitUploadResponse) String() string {
 func (*CommitUploadResponse) ProtoMessage() {}
 
 func (x *CommitUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[9]
+	mi := &file_heracles_v1_management_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -965,7 +859,7 @@ func (x *CommitUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitUploadResponse.ProtoReflect.Descriptor instead.
 func (*CommitUploadResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{9}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CommitUploadResponse) GetIgnoredFiles() []string {
@@ -986,7 +880,7 @@ type AbortUploadRequest struct {
 
 func (x *AbortUploadRequest) Reset() {
 	*x = AbortUploadRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[10]
+	mi := &file_heracles_v1_management_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -998,7 +892,7 @@ func (x *AbortUploadRequest) String() string {
 func (*AbortUploadRequest) ProtoMessage() {}
 
 func (x *AbortUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[10]
+	mi := &file_heracles_v1_management_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1011,7 +905,7 @@ func (x *AbortUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbortUploadRequest.ProtoReflect.Descriptor instead.
 func (*AbortUploadRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{10}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AbortUploadRequest) GetUploadId() string {
@@ -1031,7 +925,7 @@ type AbortUploadResponse struct {
 
 func (x *AbortUploadResponse) Reset() {
 	*x = AbortUploadResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[11]
+	mi := &file_heracles_v1_management_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1043,7 +937,7 @@ func (x *AbortUploadResponse) String() string {
 func (*AbortUploadResponse) ProtoMessage() {}
 
 func (x *AbortUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[11]
+	mi := &file_heracles_v1_management_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1056,7 +950,7 @@ func (x *AbortUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbortUploadResponse.ProtoReflect.Descriptor instead.
 func (*AbortUploadResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{11}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{9}
 }
 
 // CreateScenarioRequest names the new scenario and carries its display
@@ -1088,7 +982,7 @@ type CreateScenarioRequest struct {
 
 func (x *CreateScenarioRequest) Reset() {
 	*x = CreateScenarioRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[12]
+	mi := &file_heracles_v1_management_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1100,7 +994,7 @@ func (x *CreateScenarioRequest) String() string {
 func (*CreateScenarioRequest) ProtoMessage() {}
 
 func (x *CreateScenarioRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[12]
+	mi := &file_heracles_v1_management_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1113,7 +1007,7 @@ func (x *CreateScenarioRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateScenarioRequest.ProtoReflect.Descriptor instead.
 func (*CreateScenarioRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{12}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CreateScenarioRequest) GetScenarioId() string {
@@ -1161,7 +1055,7 @@ type CreateScenarioResponse struct {
 
 func (x *CreateScenarioResponse) Reset() {
 	*x = CreateScenarioResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[13]
+	mi := &file_heracles_v1_management_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1173,7 +1067,7 @@ func (x *CreateScenarioResponse) String() string {
 func (*CreateScenarioResponse) ProtoMessage() {}
 
 func (x *CreateScenarioResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[13]
+	mi := &file_heracles_v1_management_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1186,7 +1080,7 @@ func (x *CreateScenarioResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateScenarioResponse.ProtoReflect.Descriptor instead.
 func (*CreateScenarioResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{13}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{11}
 }
 
 // DuplicateScenarioRequest names the scenario to copy and the copy.
@@ -1206,7 +1100,7 @@ type DuplicateScenarioRequest struct {
 
 func (x *DuplicateScenarioRequest) Reset() {
 	*x = DuplicateScenarioRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[14]
+	mi := &file_heracles_v1_management_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1218,7 +1112,7 @@ func (x *DuplicateScenarioRequest) String() string {
 func (*DuplicateScenarioRequest) ProtoMessage() {}
 
 func (x *DuplicateScenarioRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[14]
+	mi := &file_heracles_v1_management_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1231,7 +1125,7 @@ func (x *DuplicateScenarioRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DuplicateScenarioRequest.ProtoReflect.Descriptor instead.
 func (*DuplicateScenarioRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{14}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DuplicateScenarioRequest) GetScenarioId() string {
@@ -1265,7 +1159,7 @@ type DuplicateScenarioResponse struct {
 
 func (x *DuplicateScenarioResponse) Reset() {
 	*x = DuplicateScenarioResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[15]
+	mi := &file_heracles_v1_management_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1277,7 +1171,7 @@ func (x *DuplicateScenarioResponse) String() string {
 func (*DuplicateScenarioResponse) ProtoMessage() {}
 
 func (x *DuplicateScenarioResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[15]
+	mi := &file_heracles_v1_management_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1290,7 +1184,7 @@ func (x *DuplicateScenarioResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DuplicateScenarioResponse.ProtoReflect.Descriptor instead.
 func (*DuplicateScenarioResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{15}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{13}
 }
 
 // GetScenarioRequest names the scenario to read.
@@ -1304,7 +1198,7 @@ type GetScenarioRequest struct {
 
 func (x *GetScenarioRequest) Reset() {
 	*x = GetScenarioRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[16]
+	mi := &file_heracles_v1_management_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1316,7 +1210,7 @@ func (x *GetScenarioRequest) String() string {
 func (*GetScenarioRequest) ProtoMessage() {}
 
 func (x *GetScenarioRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[16]
+	mi := &file_heracles_v1_management_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1329,7 +1223,7 @@ func (x *GetScenarioRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetScenarioRequest.ProtoReflect.Descriptor instead.
 func (*GetScenarioRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{16}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetScenarioRequest) GetScenarioId() string {
@@ -1351,7 +1245,7 @@ type GetScenarioResponse struct {
 
 func (x *GetScenarioResponse) Reset() {
 	*x = GetScenarioResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[17]
+	mi := &file_heracles_v1_management_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1363,7 +1257,7 @@ func (x *GetScenarioResponse) String() string {
 func (*GetScenarioResponse) ProtoMessage() {}
 
 func (x *GetScenarioResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[17]
+	mi := &file_heracles_v1_management_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1376,7 +1270,7 @@ func (x *GetScenarioResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetScenarioResponse.ProtoReflect.Descriptor instead.
 func (*GetScenarioResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{17}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetScenarioResponse) GetScenario() *Scenario {
@@ -1411,7 +1305,7 @@ type PutTopologyRequest struct {
 
 func (x *PutTopologyRequest) Reset() {
 	*x = PutTopologyRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[18]
+	mi := &file_heracles_v1_management_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1423,7 +1317,7 @@ func (x *PutTopologyRequest) String() string {
 func (*PutTopologyRequest) ProtoMessage() {}
 
 func (x *PutTopologyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[18]
+	mi := &file_heracles_v1_management_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1436,7 +1330,7 @@ func (x *PutTopologyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutTopologyRequest.ProtoReflect.Descriptor instead.
 func (*PutTopologyRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{18}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *PutTopologyRequest) GetScenarioId() string {
@@ -1471,7 +1365,7 @@ type PutTopologyResponse struct {
 
 func (x *PutTopologyResponse) Reset() {
 	*x = PutTopologyResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[19]
+	mi := &file_heracles_v1_management_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1483,7 +1377,7 @@ func (x *PutTopologyResponse) String() string {
 func (*PutTopologyResponse) ProtoMessage() {}
 
 func (x *PutTopologyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[19]
+	mi := &file_heracles_v1_management_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1496,7 +1390,7 @@ func (x *PutTopologyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutTopologyResponse.ProtoReflect.Descriptor instead.
 func (*PutTopologyResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{19}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PutTopologyResponse) GetRevision() string {
@@ -1520,7 +1414,7 @@ type DeleteRequest struct {
 
 func (x *DeleteRequest) Reset() {
 	*x = DeleteRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[20]
+	mi := &file_heracles_v1_management_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1532,7 +1426,7 @@ func (x *DeleteRequest) String() string {
 func (*DeleteRequest) ProtoMessage() {}
 
 func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[20]
+	mi := &file_heracles_v1_management_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1545,7 +1439,7 @@ func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{20}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *DeleteRequest) GetScenarioId() string {
@@ -1572,7 +1466,7 @@ type DeleteResponse struct {
 
 func (x *DeleteResponse) Reset() {
 	*x = DeleteResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[21]
+	mi := &file_heracles_v1_management_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1584,7 +1478,7 @@ func (x *DeleteResponse) String() string {
 func (*DeleteResponse) ProtoMessage() {}
 
 func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[21]
+	mi := &file_heracles_v1_management_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1597,7 +1491,7 @@ func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteResponse.ProtoReflect.Descriptor instead.
 func (*DeleteResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{21}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{19}
 }
 
 // ListTrashRequest is empty.
@@ -1609,7 +1503,7 @@ type ListTrashRequest struct {
 
 func (x *ListTrashRequest) Reset() {
 	*x = ListTrashRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[22]
+	mi := &file_heracles_v1_management_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1621,7 +1515,7 @@ func (x *ListTrashRequest) String() string {
 func (*ListTrashRequest) ProtoMessage() {}
 
 func (x *ListTrashRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[22]
+	mi := &file_heracles_v1_management_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1634,7 +1528,7 @@ func (x *ListTrashRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTrashRequest.ProtoReflect.Descriptor instead.
 func (*ListTrashRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{22}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{20}
 }
 
 // TrashedScenario is a deleted scenario still in the trash.
@@ -1651,7 +1545,7 @@ type TrashedScenario struct {
 
 func (x *TrashedScenario) Reset() {
 	*x = TrashedScenario{}
-	mi := &file_heracles_v1_management_proto_msgTypes[23]
+	mi := &file_heracles_v1_management_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1663,7 +1557,7 @@ func (x *TrashedScenario) String() string {
 func (*TrashedScenario) ProtoMessage() {}
 
 func (x *TrashedScenario) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[23]
+	mi := &file_heracles_v1_management_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1676,7 +1570,7 @@ func (x *TrashedScenario) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrashedScenario.ProtoReflect.Descriptor instead.
 func (*TrashedScenario) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{23}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *TrashedScenario) GetName() string {
@@ -1710,7 +1604,7 @@ type ListTrashResponse struct {
 
 func (x *ListTrashResponse) Reset() {
 	*x = ListTrashResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[24]
+	mi := &file_heracles_v1_management_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1722,7 +1616,7 @@ func (x *ListTrashResponse) String() string {
 func (*ListTrashResponse) ProtoMessage() {}
 
 func (x *ListTrashResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[24]
+	mi := &file_heracles_v1_management_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1735,7 +1629,7 @@ func (x *ListTrashResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTrashResponse.ProtoReflect.Descriptor instead.
 func (*ListTrashResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{24}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListTrashResponse) GetScenarios() []*TrashedScenario {
@@ -1756,7 +1650,7 @@ type RestoreFromTrashRequest struct {
 
 func (x *RestoreFromTrashRequest) Reset() {
 	*x = RestoreFromTrashRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[25]
+	mi := &file_heracles_v1_management_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1768,7 +1662,7 @@ func (x *RestoreFromTrashRequest) String() string {
 func (*RestoreFromTrashRequest) ProtoMessage() {}
 
 func (x *RestoreFromTrashRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[25]
+	mi := &file_heracles_v1_management_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1781,7 +1675,7 @@ func (x *RestoreFromTrashRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreFromTrashRequest.ProtoReflect.Descriptor instead.
 func (*RestoreFromTrashRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{25}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RestoreFromTrashRequest) GetName() string {
@@ -1807,7 +1701,7 @@ type RestoreFromTrashResponse struct {
 
 func (x *RestoreFromTrashResponse) Reset() {
 	*x = RestoreFromTrashResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[26]
+	mi := &file_heracles_v1_management_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1819,7 +1713,7 @@ func (x *RestoreFromTrashResponse) String() string {
 func (*RestoreFromTrashResponse) ProtoMessage() {}
 
 func (x *RestoreFromTrashResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[26]
+	mi := &file_heracles_v1_management_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1832,7 +1726,7 @@ func (x *RestoreFromTrashResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreFromTrashResponse.ProtoReflect.Descriptor instead.
 func (*RestoreFromTrashResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{26}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{24}
 }
 
 // PurgeFromTrashRequest names a deleted scenario.
@@ -1845,7 +1739,7 @@ type PurgeFromTrashRequest struct {
 
 func (x *PurgeFromTrashRequest) Reset() {
 	*x = PurgeFromTrashRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[27]
+	mi := &file_heracles_v1_management_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1857,7 +1751,7 @@ func (x *PurgeFromTrashRequest) String() string {
 func (*PurgeFromTrashRequest) ProtoMessage() {}
 
 func (x *PurgeFromTrashRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[27]
+	mi := &file_heracles_v1_management_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1870,7 +1764,7 @@ func (x *PurgeFromTrashRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PurgeFromTrashRequest.ProtoReflect.Descriptor instead.
 func (*PurgeFromTrashRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{27}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *PurgeFromTrashRequest) GetName() string {
@@ -1889,7 +1783,7 @@ type PurgeFromTrashResponse struct {
 
 func (x *PurgeFromTrashResponse) Reset() {
 	*x = PurgeFromTrashResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[28]
+	mi := &file_heracles_v1_management_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1901,7 +1795,7 @@ func (x *PurgeFromTrashResponse) String() string {
 func (*PurgeFromTrashResponse) ProtoMessage() {}
 
 func (x *PurgeFromTrashResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[28]
+	mi := &file_heracles_v1_management_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1914,7 +1808,7 @@ func (x *PurgeFromTrashResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PurgeFromTrashResponse.ProtoReflect.Descriptor instead.
 func (*PurgeFromTrashResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{28}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{26}
 }
 
 // UpdateMetadataRequest names the scenario to update and carries its new
@@ -1938,7 +1832,7 @@ type UpdateMetadataRequest struct {
 
 func (x *UpdateMetadataRequest) Reset() {
 	*x = UpdateMetadataRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[29]
+	mi := &file_heracles_v1_management_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1950,7 +1844,7 @@ func (x *UpdateMetadataRequest) String() string {
 func (*UpdateMetadataRequest) ProtoMessage() {}
 
 func (x *UpdateMetadataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[29]
+	mi := &file_heracles_v1_management_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1963,7 +1857,7 @@ func (x *UpdateMetadataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMetadataRequest.ProtoReflect.Descriptor instead.
 func (*UpdateMetadataRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{29}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *UpdateMetadataRequest) GetScenarioId() string {
@@ -2005,7 +1899,7 @@ type UpdateMetadataResponse struct {
 
 func (x *UpdateMetadataResponse) Reset() {
 	*x = UpdateMetadataResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[30]
+	mi := &file_heracles_v1_management_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2017,7 +1911,7 @@ func (x *UpdateMetadataResponse) String() string {
 func (*UpdateMetadataResponse) ProtoMessage() {}
 
 func (x *UpdateMetadataResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[30]
+	mi := &file_heracles_v1_management_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2030,7 +1924,7 @@ func (x *UpdateMetadataResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMetadataResponse.ProtoReflect.Descriptor instead.
 func (*UpdateMetadataResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{30}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *UpdateMetadataResponse) GetRevision() string {
@@ -2049,7 +1943,7 @@ type ListNodeTypesRequest struct {
 
 func (x *ListNodeTypesRequest) Reset() {
 	*x = ListNodeTypesRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[31]
+	mi := &file_heracles_v1_management_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2061,7 +1955,7 @@ func (x *ListNodeTypesRequest) String() string {
 func (*ListNodeTypesRequest) ProtoMessage() {}
 
 func (x *ListNodeTypesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[31]
+	mi := &file_heracles_v1_management_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2074,7 +1968,7 @@ func (x *ListNodeTypesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodeTypesRequest.ProtoReflect.Descriptor instead.
 func (*ListNodeTypesRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{31}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{29}
 }
 
 // WatchScenarioRequest names the scenario whose sources to watch.
@@ -2087,7 +1981,7 @@ type WatchScenarioRequest struct {
 
 func (x *WatchScenarioRequest) Reset() {
 	*x = WatchScenarioRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[32]
+	mi := &file_heracles_v1_management_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2099,7 +1993,7 @@ func (x *WatchScenarioRequest) String() string {
 func (*WatchScenarioRequest) ProtoMessage() {}
 
 func (x *WatchScenarioRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[32]
+	mi := &file_heracles_v1_management_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2112,7 +2006,7 @@ func (x *WatchScenarioRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchScenarioRequest.ProtoReflect.Descriptor instead.
 func (*WatchScenarioRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{32}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *WatchScenarioRequest) GetScenarioId() string {
@@ -2134,7 +2028,7 @@ type ScenarioChangedEvent struct {
 
 func (x *ScenarioChangedEvent) Reset() {
 	*x = ScenarioChangedEvent{}
-	mi := &file_heracles_v1_management_proto_msgTypes[33]
+	mi := &file_heracles_v1_management_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2146,7 +2040,7 @@ func (x *ScenarioChangedEvent) String() string {
 func (*ScenarioChangedEvent) ProtoMessage() {}
 
 func (x *ScenarioChangedEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[33]
+	mi := &file_heracles_v1_management_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2159,7 +2053,7 @@ func (x *ScenarioChangedEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScenarioChangedEvent.ProtoReflect.Descriptor instead.
 func (*ScenarioChangedEvent) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{33}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ScenarioChangedEvent) GetRevision() string {
@@ -2179,7 +2073,7 @@ type ListNodeTypesResponse struct {
 
 func (x *ListNodeTypesResponse) Reset() {
 	*x = ListNodeTypesResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[34]
+	mi := &file_heracles_v1_management_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2191,7 +2085,7 @@ func (x *ListNodeTypesResponse) String() string {
 func (*ListNodeTypesResponse) ProtoMessage() {}
 
 func (x *ListNodeTypesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[34]
+	mi := &file_heracles_v1_management_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2204,7 +2098,7 @@ func (x *ListNodeTypesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodeTypesResponse.ProtoReflect.Descriptor instead.
 func (*ListNodeTypesResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{34}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListNodeTypesResponse) GetTypes() []*NodeType {
@@ -2232,7 +2126,7 @@ type CreateNodeTypeRequest struct {
 
 func (x *CreateNodeTypeRequest) Reset() {
 	*x = CreateNodeTypeRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[35]
+	mi := &file_heracles_v1_management_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2244,7 +2138,7 @@ func (x *CreateNodeTypeRequest) String() string {
 func (*CreateNodeTypeRequest) ProtoMessage() {}
 
 func (x *CreateNodeTypeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[35]
+	mi := &file_heracles_v1_management_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2257,7 +2151,7 @@ func (x *CreateNodeTypeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateNodeTypeRequest.ProtoReflect.Descriptor instead.
 func (*CreateNodeTypeRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{35}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *CreateNodeTypeRequest) GetId() string {
@@ -2285,7 +2179,7 @@ type CreateNodeTypeResponse struct {
 
 func (x *CreateNodeTypeResponse) Reset() {
 	*x = CreateNodeTypeResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[36]
+	mi := &file_heracles_v1_management_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2297,7 +2191,7 @@ func (x *CreateNodeTypeResponse) String() string {
 func (*CreateNodeTypeResponse) ProtoMessage() {}
 
 func (x *CreateNodeTypeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[36]
+	mi := &file_heracles_v1_management_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2310,7 +2204,7 @@ func (x *CreateNodeTypeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateNodeTypeResponse.ProtoReflect.Descriptor instead.
 func (*CreateNodeTypeResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{36}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *CreateNodeTypeResponse) GetRevision() string {
@@ -2337,7 +2231,7 @@ type UpdateNodeTypeRequest struct {
 
 func (x *UpdateNodeTypeRequest) Reset() {
 	*x = UpdateNodeTypeRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[37]
+	mi := &file_heracles_v1_management_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2349,7 +2243,7 @@ func (x *UpdateNodeTypeRequest) String() string {
 func (*UpdateNodeTypeRequest) ProtoMessage() {}
 
 func (x *UpdateNodeTypeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[37]
+	mi := &file_heracles_v1_management_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2362,7 +2256,7 @@ func (x *UpdateNodeTypeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNodeTypeRequest.ProtoReflect.Descriptor instead.
 func (*UpdateNodeTypeRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{37}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *UpdateNodeTypeRequest) GetId() string {
@@ -2397,7 +2291,7 @@ type UpdateNodeTypeResponse struct {
 
 func (x *UpdateNodeTypeResponse) Reset() {
 	*x = UpdateNodeTypeResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[38]
+	mi := &file_heracles_v1_management_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2409,7 +2303,7 @@ func (x *UpdateNodeTypeResponse) String() string {
 func (*UpdateNodeTypeResponse) ProtoMessage() {}
 
 func (x *UpdateNodeTypeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[38]
+	mi := &file_heracles_v1_management_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2422,7 +2316,7 @@ func (x *UpdateNodeTypeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNodeTypeResponse.ProtoReflect.Descriptor instead.
 func (*UpdateNodeTypeResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{38}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *UpdateNodeTypeResponse) GetRevision() string {
@@ -2443,7 +2337,7 @@ type GetNodeTypeFileRequest struct {
 
 func (x *GetNodeTypeFileRequest) Reset() {
 	*x = GetNodeTypeFileRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[39]
+	mi := &file_heracles_v1_management_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2455,7 +2349,7 @@ func (x *GetNodeTypeFileRequest) String() string {
 func (*GetNodeTypeFileRequest) ProtoMessage() {}
 
 func (x *GetNodeTypeFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[39]
+	mi := &file_heracles_v1_management_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2468,7 +2362,7 @@ func (x *GetNodeTypeFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodeTypeFileRequest.ProtoReflect.Descriptor instead.
 func (*GetNodeTypeFileRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{39}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *GetNodeTypeFileRequest) GetId() string {
@@ -2492,7 +2386,7 @@ type GetNodeTypeFileResponse struct {
 
 func (x *GetNodeTypeFileResponse) Reset() {
 	*x = GetNodeTypeFileResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[40]
+	mi := &file_heracles_v1_management_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2504,7 +2398,7 @@ func (x *GetNodeTypeFileResponse) String() string {
 func (*GetNodeTypeFileResponse) ProtoMessage() {}
 
 func (x *GetNodeTypeFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[40]
+	mi := &file_heracles_v1_management_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2517,7 +2411,7 @@ func (x *GetNodeTypeFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodeTypeFileResponse.ProtoReflect.Descriptor instead.
 func (*GetNodeTypeFileResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{40}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetNodeTypeFileResponse) GetYaml() string {
@@ -2547,7 +2441,7 @@ type DeleteNodeTypeRequest struct {
 
 func (x *DeleteNodeTypeRequest) Reset() {
 	*x = DeleteNodeTypeRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[41]
+	mi := &file_heracles_v1_management_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2559,7 +2453,7 @@ func (x *DeleteNodeTypeRequest) String() string {
 func (*DeleteNodeTypeRequest) ProtoMessage() {}
 
 func (x *DeleteNodeTypeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[41]
+	mi := &file_heracles_v1_management_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2572,7 +2466,7 @@ func (x *DeleteNodeTypeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteNodeTypeRequest.ProtoReflect.Descriptor instead.
 func (*DeleteNodeTypeRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{41}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *DeleteNodeTypeRequest) GetId() string {
@@ -2599,7 +2493,7 @@ type DeleteNodeTypeResponse struct {
 
 func (x *DeleteNodeTypeResponse) Reset() {
 	*x = DeleteNodeTypeResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[42]
+	mi := &file_heracles_v1_management_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2611,7 +2505,7 @@ func (x *DeleteNodeTypeResponse) String() string {
 func (*DeleteNodeTypeResponse) ProtoMessage() {}
 
 func (x *DeleteNodeTypeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[42]
+	mi := &file_heracles_v1_management_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2624,7 +2518,7 @@ func (x *DeleteNodeTypeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteNodeTypeResponse.ProtoReflect.Descriptor instead.
 func (*DeleteNodeTypeResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{42}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{40}
 }
 
 // ListProtocolTypesRequest takes no parameters: the shared protocol library is
@@ -2637,7 +2531,7 @@ type ListProtocolTypesRequest struct {
 
 func (x *ListProtocolTypesRequest) Reset() {
 	*x = ListProtocolTypesRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[43]
+	mi := &file_heracles_v1_management_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2649,7 +2543,7 @@ func (x *ListProtocolTypesRequest) String() string {
 func (*ListProtocolTypesRequest) ProtoMessage() {}
 
 func (x *ListProtocolTypesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[43]
+	mi := &file_heracles_v1_management_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2662,7 +2556,7 @@ func (x *ListProtocolTypesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProtocolTypesRequest.ProtoReflect.Descriptor instead.
 func (*ListProtocolTypesRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{43}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{41}
 }
 
 // ListProtocolTypesResponse carries every protocol descriptor in the shared
@@ -2676,7 +2570,7 @@ type ListProtocolTypesResponse struct {
 
 func (x *ListProtocolTypesResponse) Reset() {
 	*x = ListProtocolTypesResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[44]
+	mi := &file_heracles_v1_management_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2688,7 +2582,7 @@ func (x *ListProtocolTypesResponse) String() string {
 func (*ListProtocolTypesResponse) ProtoMessage() {}
 
 func (x *ListProtocolTypesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[44]
+	mi := &file_heracles_v1_management_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2701,7 +2595,7 @@ func (x *ListProtocolTypesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProtocolTypesResponse.ProtoReflect.Descriptor instead.
 func (*ListProtocolTypesResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{44}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ListProtocolTypesResponse) GetTypes() []*ProtocolType {
@@ -2735,7 +2629,7 @@ type ProtocolType struct {
 
 func (x *ProtocolType) Reset() {
 	*x = ProtocolType{}
-	mi := &file_heracles_v1_management_proto_msgTypes[45]
+	mi := &file_heracles_v1_management_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2747,7 +2641,7 @@ func (x *ProtocolType) String() string {
 func (*ProtocolType) ProtoMessage() {}
 
 func (x *ProtocolType) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[45]
+	mi := &file_heracles_v1_management_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2760,7 +2654,7 @@ func (x *ProtocolType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProtocolType.ProtoReflect.Descriptor instead.
 func (*ProtocolType) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{45}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ProtocolType) GetId() string {
@@ -2809,7 +2703,7 @@ type ProtocolRole struct {
 
 func (x *ProtocolRole) Reset() {
 	*x = ProtocolRole{}
-	mi := &file_heracles_v1_management_proto_msgTypes[46]
+	mi := &file_heracles_v1_management_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2821,7 +2715,7 @@ func (x *ProtocolRole) String() string {
 func (*ProtocolRole) ProtoMessage() {}
 
 func (x *ProtocolRole) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[46]
+	mi := &file_heracles_v1_management_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2834,7 +2728,7 @@ func (x *ProtocolRole) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProtocolRole.ProtoReflect.Descriptor instead.
 func (*ProtocolRole) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{46}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ProtocolRole) GetId() string {
@@ -2886,7 +2780,7 @@ type FieldSpec struct {
 
 func (x *FieldSpec) Reset() {
 	*x = FieldSpec{}
-	mi := &file_heracles_v1_management_proto_msgTypes[47]
+	mi := &file_heracles_v1_management_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2898,7 +2792,7 @@ func (x *FieldSpec) String() string {
 func (*FieldSpec) ProtoMessage() {}
 
 func (x *FieldSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[47]
+	mi := &file_heracles_v1_management_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2911,7 +2805,7 @@ func (x *FieldSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FieldSpec.ProtoReflect.Descriptor instead.
 func (*FieldSpec) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{47}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *FieldSpec) GetKey() string {
@@ -3009,7 +2903,7 @@ type FieldOption struct {
 
 func (x *FieldOption) Reset() {
 	*x = FieldOption{}
-	mi := &file_heracles_v1_management_proto_msgTypes[48]
+	mi := &file_heracles_v1_management_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3021,7 +2915,7 @@ func (x *FieldOption) String() string {
 func (*FieldOption) ProtoMessage() {}
 
 func (x *FieldOption) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[48]
+	mi := &file_heracles_v1_management_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3034,7 +2928,7 @@ func (x *FieldOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FieldOption.ProtoReflect.Descriptor instead.
 func (*FieldOption) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{48}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *FieldOption) GetValue() string {
@@ -3062,7 +2956,7 @@ type GetScenarioFileRequest struct {
 
 func (x *GetScenarioFileRequest) Reset() {
 	*x = GetScenarioFileRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[49]
+	mi := &file_heracles_v1_management_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3074,7 +2968,7 @@ func (x *GetScenarioFileRequest) String() string {
 func (*GetScenarioFileRequest) ProtoMessage() {}
 
 func (x *GetScenarioFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[49]
+	mi := &file_heracles_v1_management_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3087,7 +2981,7 @@ func (x *GetScenarioFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetScenarioFileRequest.ProtoReflect.Descriptor instead.
 func (*GetScenarioFileRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{49}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *GetScenarioFileRequest) GetScenarioId() string {
@@ -3116,7 +3010,7 @@ type GetScenarioFileResponse struct {
 
 func (x *GetScenarioFileResponse) Reset() {
 	*x = GetScenarioFileResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[50]
+	mi := &file_heracles_v1_management_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3128,7 +3022,7 @@ func (x *GetScenarioFileResponse) String() string {
 func (*GetScenarioFileResponse) ProtoMessage() {}
 
 func (x *GetScenarioFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[50]
+	mi := &file_heracles_v1_management_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3141,7 +3035,7 @@ func (x *GetScenarioFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetScenarioFileResponse.ProtoReflect.Descriptor instead.
 func (*GetScenarioFileResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{50}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *GetScenarioFileResponse) GetContent() string {
@@ -3172,7 +3066,7 @@ type PutScenarioFileRequest struct {
 
 func (x *PutScenarioFileRequest) Reset() {
 	*x = PutScenarioFileRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[51]
+	mi := &file_heracles_v1_management_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3184,7 +3078,7 @@ func (x *PutScenarioFileRequest) String() string {
 func (*PutScenarioFileRequest) ProtoMessage() {}
 
 func (x *PutScenarioFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[51]
+	mi := &file_heracles_v1_management_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3197,7 +3091,7 @@ func (x *PutScenarioFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutScenarioFileRequest.ProtoReflect.Descriptor instead.
 func (*PutScenarioFileRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{51}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *PutScenarioFileRequest) GetScenarioId() string {
@@ -3239,7 +3133,7 @@ type PutScenarioFileResponse struct {
 
 func (x *PutScenarioFileResponse) Reset() {
 	*x = PutScenarioFileResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[52]
+	mi := &file_heracles_v1_management_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3251,7 +3145,7 @@ func (x *PutScenarioFileResponse) String() string {
 func (*PutScenarioFileResponse) ProtoMessage() {}
 
 func (x *PutScenarioFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[52]
+	mi := &file_heracles_v1_management_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3264,7 +3158,7 @@ func (x *PutScenarioFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutScenarioFileResponse.ProtoReflect.Descriptor instead.
 func (*PutScenarioFileResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{52}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *PutScenarioFileResponse) GetRevision() string {
@@ -3285,7 +3179,7 @@ type DownloadScenarioFileRequest struct {
 
 func (x *DownloadScenarioFileRequest) Reset() {
 	*x = DownloadScenarioFileRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[53]
+	mi := &file_heracles_v1_management_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3297,7 +3191,7 @@ func (x *DownloadScenarioFileRequest) String() string {
 func (*DownloadScenarioFileRequest) ProtoMessage() {}
 
 func (x *DownloadScenarioFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[53]
+	mi := &file_heracles_v1_management_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3310,7 +3204,7 @@ func (x *DownloadScenarioFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadScenarioFileRequest.ProtoReflect.Descriptor instead.
 func (*DownloadScenarioFileRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{53}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *DownloadScenarioFileRequest) GetScenarioId() string {
@@ -3329,7 +3223,7 @@ func (x *DownloadScenarioFileRequest) GetPath() string {
 
 // DownloadScenarioFileResponse carries one ordered slice of the file's byte
 // stream. The client concatenates the chunks in arrival order to
-// reconstruct the file, the same convention ExportResponse uses.
+// reconstruct the file.
 type DownloadScenarioFileResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Chunk         []byte                 `protobuf:"bytes,1,opt,name=chunk,proto3" json:"chunk,omitempty"`
@@ -3339,7 +3233,7 @@ type DownloadScenarioFileResponse struct {
 
 func (x *DownloadScenarioFileResponse) Reset() {
 	*x = DownloadScenarioFileResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[54]
+	mi := &file_heracles_v1_management_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3351,7 +3245,7 @@ func (x *DownloadScenarioFileResponse) String() string {
 func (*DownloadScenarioFileResponse) ProtoMessage() {}
 
 func (x *DownloadScenarioFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[54]
+	mi := &file_heracles_v1_management_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3364,7 +3258,7 @@ func (x *DownloadScenarioFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadScenarioFileResponse.ProtoReflect.Descriptor instead.
 func (*DownloadScenarioFileResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{54}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *DownloadScenarioFileResponse) GetChunk() []byte {
@@ -3385,7 +3279,7 @@ type ListScenarioFilesRequest struct {
 
 func (x *ListScenarioFilesRequest) Reset() {
 	*x = ListScenarioFilesRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[55]
+	mi := &file_heracles_v1_management_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3397,7 +3291,7 @@ func (x *ListScenarioFilesRequest) String() string {
 func (*ListScenarioFilesRequest) ProtoMessage() {}
 
 func (x *ListScenarioFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[55]
+	mi := &file_heracles_v1_management_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3410,7 +3304,7 @@ func (x *ListScenarioFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListScenarioFilesRequest.ProtoReflect.Descriptor instead.
 func (*ListScenarioFilesRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{55}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ListScenarioFilesRequest) GetScenarioId() string {
@@ -3436,7 +3330,7 @@ type ListScenarioFilesResponse struct {
 
 func (x *ListScenarioFilesResponse) Reset() {
 	*x = ListScenarioFilesResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[56]
+	mi := &file_heracles_v1_management_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3448,7 +3342,7 @@ func (x *ListScenarioFilesResponse) String() string {
 func (*ListScenarioFilesResponse) ProtoMessage() {}
 
 func (x *ListScenarioFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[56]
+	mi := &file_heracles_v1_management_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3461,7 +3355,7 @@ func (x *ListScenarioFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListScenarioFilesResponse.ProtoReflect.Descriptor instead.
 func (*ListScenarioFilesResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{56}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ListScenarioFilesResponse) GetEntries() []*ScenarioFileEntry {
@@ -3500,7 +3394,7 @@ type ScenarioFileEntry struct {
 
 func (x *ScenarioFileEntry) Reset() {
 	*x = ScenarioFileEntry{}
-	mi := &file_heracles_v1_management_proto_msgTypes[57]
+	mi := &file_heracles_v1_management_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3512,7 +3406,7 @@ func (x *ScenarioFileEntry) String() string {
 func (*ScenarioFileEntry) ProtoMessage() {}
 
 func (x *ScenarioFileEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[57]
+	mi := &file_heracles_v1_management_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3525,7 +3419,7 @@ func (x *ScenarioFileEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScenarioFileEntry.ProtoReflect.Descriptor instead.
 func (*ScenarioFileEntry) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{57}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ScenarioFileEntry) GetPath() string {
@@ -3563,7 +3457,7 @@ type DeleteScenarioFileRequest struct {
 
 func (x *DeleteScenarioFileRequest) Reset() {
 	*x = DeleteScenarioFileRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[58]
+	mi := &file_heracles_v1_management_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3575,7 +3469,7 @@ func (x *DeleteScenarioFileRequest) String() string {
 func (*DeleteScenarioFileRequest) ProtoMessage() {}
 
 func (x *DeleteScenarioFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[58]
+	mi := &file_heracles_v1_management_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3588,7 +3482,7 @@ func (x *DeleteScenarioFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteScenarioFileRequest.ProtoReflect.Descriptor instead.
 func (*DeleteScenarioFileRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{58}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *DeleteScenarioFileRequest) GetScenarioId() string {
@@ -3623,7 +3517,7 @@ type DeleteScenarioFileResponse struct {
 
 func (x *DeleteScenarioFileResponse) Reset() {
 	*x = DeleteScenarioFileResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[59]
+	mi := &file_heracles_v1_management_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3635,7 +3529,7 @@ func (x *DeleteScenarioFileResponse) String() string {
 func (*DeleteScenarioFileResponse) ProtoMessage() {}
 
 func (x *DeleteScenarioFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[59]
+	mi := &file_heracles_v1_management_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3648,7 +3542,7 @@ func (x *DeleteScenarioFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteScenarioFileResponse.ProtoReflect.Descriptor instead.
 func (*DeleteScenarioFileResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{59}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *DeleteScenarioFileResponse) GetRevision() string {
@@ -3672,7 +3566,7 @@ type MakeScenarioDirectoryRequest struct {
 
 func (x *MakeScenarioDirectoryRequest) Reset() {
 	*x = MakeScenarioDirectoryRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[60]
+	mi := &file_heracles_v1_management_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3684,7 +3578,7 @@ func (x *MakeScenarioDirectoryRequest) String() string {
 func (*MakeScenarioDirectoryRequest) ProtoMessage() {}
 
 func (x *MakeScenarioDirectoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[60]
+	mi := &file_heracles_v1_management_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3697,7 +3591,7 @@ func (x *MakeScenarioDirectoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MakeScenarioDirectoryRequest.ProtoReflect.Descriptor instead.
 func (*MakeScenarioDirectoryRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{60}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *MakeScenarioDirectoryRequest) GetScenarioId() string {
@@ -3732,7 +3626,7 @@ type MakeScenarioDirectoryResponse struct {
 
 func (x *MakeScenarioDirectoryResponse) Reset() {
 	*x = MakeScenarioDirectoryResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[61]
+	mi := &file_heracles_v1_management_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3744,7 +3638,7 @@ func (x *MakeScenarioDirectoryResponse) String() string {
 func (*MakeScenarioDirectoryResponse) ProtoMessage() {}
 
 func (x *MakeScenarioDirectoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[61]
+	mi := &file_heracles_v1_management_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3757,7 +3651,7 @@ func (x *MakeScenarioDirectoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MakeScenarioDirectoryResponse.ProtoReflect.Descriptor instead.
 func (*MakeScenarioDirectoryResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{61}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *MakeScenarioDirectoryResponse) GetRevision() string {
@@ -3784,7 +3678,7 @@ type RenameScenarioFileRequest struct {
 
 func (x *RenameScenarioFileRequest) Reset() {
 	*x = RenameScenarioFileRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[62]
+	mi := &file_heracles_v1_management_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3796,7 +3690,7 @@ func (x *RenameScenarioFileRequest) String() string {
 func (*RenameScenarioFileRequest) ProtoMessage() {}
 
 func (x *RenameScenarioFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[62]
+	mi := &file_heracles_v1_management_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3809,7 +3703,7 @@ func (x *RenameScenarioFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameScenarioFileRequest.ProtoReflect.Descriptor instead.
 func (*RenameScenarioFileRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{62}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *RenameScenarioFileRequest) GetScenarioId() string {
@@ -3851,7 +3745,7 @@ type RenameScenarioFileResponse struct {
 
 func (x *RenameScenarioFileResponse) Reset() {
 	*x = RenameScenarioFileResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[63]
+	mi := &file_heracles_v1_management_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3863,7 +3757,7 @@ func (x *RenameScenarioFileResponse) String() string {
 func (*RenameScenarioFileResponse) ProtoMessage() {}
 
 func (x *RenameScenarioFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[63]
+	mi := &file_heracles_v1_management_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3876,7 +3770,7 @@ func (x *RenameScenarioFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameScenarioFileResponse.ProtoReflect.Descriptor instead.
 func (*RenameScenarioFileResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{63}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *RenameScenarioFileResponse) GetRevision() string {
@@ -3896,7 +3790,7 @@ type ListVMImagesRequest struct {
 
 func (x *ListVMImagesRequest) Reset() {
 	*x = ListVMImagesRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[64]
+	mi := &file_heracles_v1_management_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3908,7 +3802,7 @@ func (x *ListVMImagesRequest) String() string {
 func (*ListVMImagesRequest) ProtoMessage() {}
 
 func (x *ListVMImagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[64]
+	mi := &file_heracles_v1_management_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3921,7 +3815,7 @@ func (x *ListVMImagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVMImagesRequest.ProtoReflect.Descriptor instead.
 func (*ListVMImagesRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{64}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{62}
 }
 
 // ListVMImagesResponse carries every disk image in the shared vm/ library.
@@ -3945,7 +3839,7 @@ type ListVMImagesResponse struct {
 
 func (x *ListVMImagesResponse) Reset() {
 	*x = ListVMImagesResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[65]
+	mi := &file_heracles_v1_management_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3957,7 +3851,7 @@ func (x *ListVMImagesResponse) String() string {
 func (*ListVMImagesResponse) ProtoMessage() {}
 
 func (x *ListVMImagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[65]
+	mi := &file_heracles_v1_management_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3970,7 +3864,7 @@ func (x *ListVMImagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVMImagesResponse.ProtoReflect.Descriptor instead.
 func (*ListVMImagesResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{65}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *ListVMImagesResponse) GetImages() []*VMImage {
@@ -4030,7 +3924,7 @@ type VMImage struct {
 
 func (x *VMImage) Reset() {
 	*x = VMImage{}
-	mi := &file_heracles_v1_management_proto_msgTypes[66]
+	mi := &file_heracles_v1_management_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4042,7 +3936,7 @@ func (x *VMImage) String() string {
 func (*VMImage) ProtoMessage() {}
 
 func (x *VMImage) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[66]
+	mi := &file_heracles_v1_management_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4055,7 +3949,7 @@ func (x *VMImage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VMImage.ProtoReflect.Descriptor instead.
 func (*VMImage) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{66}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *VMImage) GetName() string {
@@ -4123,7 +4017,7 @@ type VMImageVerdict struct {
 
 func (x *VMImageVerdict) Reset() {
 	*x = VMImageVerdict{}
-	mi := &file_heracles_v1_management_proto_msgTypes[67]
+	mi := &file_heracles_v1_management_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4135,7 +4029,7 @@ func (x *VMImageVerdict) String() string {
 func (*VMImageVerdict) ProtoMessage() {}
 
 func (x *VMImageVerdict) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[67]
+	mi := &file_heracles_v1_management_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4148,7 +4042,7 @@ func (x *VMImageVerdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VMImageVerdict.ProtoReflect.Descriptor instead.
 func (*VMImageVerdict) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{67}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *VMImageVerdict) GetFormat() VMImageFormat {
@@ -4202,7 +4096,7 @@ type ListVMImageUsersRequest struct {
 
 func (x *ListVMImageUsersRequest) Reset() {
 	*x = ListVMImageUsersRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[68]
+	mi := &file_heracles_v1_management_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4214,7 +4108,7 @@ func (x *ListVMImageUsersRequest) String() string {
 func (*ListVMImageUsersRequest) ProtoMessage() {}
 
 func (x *ListVMImageUsersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[68]
+	mi := &file_heracles_v1_management_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4227,7 +4121,7 @@ func (x *ListVMImageUsersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVMImageUsersRequest.ProtoReflect.Descriptor instead.
 func (*ListVMImageUsersRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{68}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{66}
 }
 
 // ListVMImageUsersResponse is who uses the images of the vm/ library.
@@ -4241,7 +4135,7 @@ type ListVMImageUsersResponse struct {
 
 func (x *ListVMImageUsersResponse) Reset() {
 	*x = ListVMImageUsersResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[69]
+	mi := &file_heracles_v1_management_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4253,7 +4147,7 @@ func (x *ListVMImageUsersResponse) String() string {
 func (*ListVMImageUsersResponse) ProtoMessage() {}
 
 func (x *ListVMImageUsersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[69]
+	mi := &file_heracles_v1_management_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4266,7 +4160,7 @@ func (x *ListVMImageUsersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVMImageUsersResponse.ProtoReflect.Descriptor instead.
 func (*ListVMImageUsersResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{69}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *ListVMImageUsersResponse) GetUsers() []*VMImageUser {
@@ -4298,7 +4192,7 @@ type VMImageUser struct {
 
 func (x *VMImageUser) Reset() {
 	*x = VMImageUser{}
-	mi := &file_heracles_v1_management_proto_msgTypes[70]
+	mi := &file_heracles_v1_management_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4310,7 +4204,7 @@ func (x *VMImageUser) String() string {
 func (*VMImageUser) ProtoMessage() {}
 
 func (x *VMImageUser) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[70]
+	mi := &file_heracles_v1_management_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4323,7 +4217,7 @@ func (x *VMImageUser) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VMImageUser.ProtoReflect.Descriptor instead.
 func (*VMImageUser) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{70}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *VMImageUser) GetKind() VMImageUserKind {
@@ -4373,7 +4267,7 @@ type InspectVMImageRequest struct {
 
 func (x *InspectVMImageRequest) Reset() {
 	*x = InspectVMImageRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[71]
+	mi := &file_heracles_v1_management_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4385,7 +4279,7 @@ func (x *InspectVMImageRequest) String() string {
 func (*InspectVMImageRequest) ProtoMessage() {}
 
 func (x *InspectVMImageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[71]
+	mi := &file_heracles_v1_management_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4398,7 +4292,7 @@ func (x *InspectVMImageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectVMImageRequest.ProtoReflect.Descriptor instead.
 func (*InspectVMImageRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{71}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *InspectVMImageRequest) GetHeader() []byte {
@@ -4418,7 +4312,7 @@ type InspectVMImageResponse struct {
 
 func (x *InspectVMImageResponse) Reset() {
 	*x = InspectVMImageResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[72]
+	mi := &file_heracles_v1_management_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4430,7 +4324,7 @@ func (x *InspectVMImageResponse) String() string {
 func (*InspectVMImageResponse) ProtoMessage() {}
 
 func (x *InspectVMImageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[72]
+	mi := &file_heracles_v1_management_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4443,7 +4337,7 @@ func (x *InspectVMImageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectVMImageResponse.ProtoReflect.Descriptor instead.
 func (*InspectVMImageResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{72}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *InspectVMImageResponse) GetVerdict() *VMImageVerdict {
@@ -4464,7 +4358,7 @@ type DeleteVMImageRequest struct {
 
 func (x *DeleteVMImageRequest) Reset() {
 	*x = DeleteVMImageRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[73]
+	mi := &file_heracles_v1_management_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4476,7 +4370,7 @@ func (x *DeleteVMImageRequest) String() string {
 func (*DeleteVMImageRequest) ProtoMessage() {}
 
 func (x *DeleteVMImageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[73]
+	mi := &file_heracles_v1_management_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4489,7 +4383,7 @@ func (x *DeleteVMImageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteVMImageRequest.ProtoReflect.Descriptor instead.
 func (*DeleteVMImageRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{73}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *DeleteVMImageRequest) GetName() string {
@@ -4509,7 +4403,7 @@ type DeleteVMImageResponse struct {
 
 func (x *DeleteVMImageResponse) Reset() {
 	*x = DeleteVMImageResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[74]
+	mi := &file_heracles_v1_management_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4521,7 +4415,7 @@ func (x *DeleteVMImageResponse) String() string {
 func (*DeleteVMImageResponse) ProtoMessage() {}
 
 func (x *DeleteVMImageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[74]
+	mi := &file_heracles_v1_management_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4534,7 +4428,7 @@ func (x *DeleteVMImageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteVMImageResponse.ProtoReflect.Descriptor instead.
 func (*DeleteVMImageResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{74}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{72}
 }
 
 // SourceConflict is the error detail a refused scenario source operation
@@ -4549,7 +4443,7 @@ type SourceConflict struct {
 
 func (x *SourceConflict) Reset() {
 	*x = SourceConflict{}
-	mi := &file_heracles_v1_management_proto_msgTypes[75]
+	mi := &file_heracles_v1_management_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4561,7 +4455,7 @@ func (x *SourceConflict) String() string {
 func (*SourceConflict) ProtoMessage() {}
 
 func (x *SourceConflict) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[75]
+	mi := &file_heracles_v1_management_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4574,7 +4468,7 @@ func (x *SourceConflict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceConflict.ProtoReflect.Descriptor instead.
 func (*SourceConflict) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{75}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *SourceConflict) GetReason() SourceConflictReason {
@@ -4596,7 +4490,7 @@ type ListNodeSignalsRequest struct {
 
 func (x *ListNodeSignalsRequest) Reset() {
 	*x = ListNodeSignalsRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[76]
+	mi := &file_heracles_v1_management_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4608,7 +4502,7 @@ func (x *ListNodeSignalsRequest) String() string {
 func (*ListNodeSignalsRequest) ProtoMessage() {}
 
 func (x *ListNodeSignalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[76]
+	mi := &file_heracles_v1_management_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4621,7 +4515,7 @@ func (x *ListNodeSignalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodeSignalsRequest.ProtoReflect.Descriptor instead.
 func (*ListNodeSignalsRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{76}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *ListNodeSignalsRequest) GetScenarioId() string {
@@ -4649,7 +4543,7 @@ type ListNodeSignalsResponse struct {
 
 func (x *ListNodeSignalsResponse) Reset() {
 	*x = ListNodeSignalsResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[77]
+	mi := &file_heracles_v1_management_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4661,7 +4555,7 @@ func (x *ListNodeSignalsResponse) String() string {
 func (*ListNodeSignalsResponse) ProtoMessage() {}
 
 func (x *ListNodeSignalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[77]
+	mi := &file_heracles_v1_management_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4674,7 +4568,7 @@ func (x *ListNodeSignalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodeSignalsResponse.ProtoReflect.Descriptor instead.
 func (*ListNodeSignalsResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{77}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *ListNodeSignalsResponse) GetNodes() []*NodeSignals {
@@ -4695,7 +4589,7 @@ type RenderNetworkScriptRequest struct {
 
 func (x *RenderNetworkScriptRequest) Reset() {
 	*x = RenderNetworkScriptRequest{}
-	mi := &file_heracles_v1_management_proto_msgTypes[78]
+	mi := &file_heracles_v1_management_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4707,7 +4601,7 @@ func (x *RenderNetworkScriptRequest) String() string {
 func (*RenderNetworkScriptRequest) ProtoMessage() {}
 
 func (x *RenderNetworkScriptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[78]
+	mi := &file_heracles_v1_management_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4720,7 +4614,7 @@ func (x *RenderNetworkScriptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenderNetworkScriptRequest.ProtoReflect.Descriptor instead.
 func (*RenderNetworkScriptRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{78}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *RenderNetworkScriptRequest) GetNetworkDevice() *NetworkDeviceConfig {
@@ -4741,7 +4635,7 @@ type RenderNetworkScriptResponse struct {
 
 func (x *RenderNetworkScriptResponse) Reset() {
 	*x = RenderNetworkScriptResponse{}
-	mi := &file_heracles_v1_management_proto_msgTypes[79]
+	mi := &file_heracles_v1_management_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4753,7 +4647,7 @@ func (x *RenderNetworkScriptResponse) String() string {
 func (*RenderNetworkScriptResponse) ProtoMessage() {}
 
 func (x *RenderNetworkScriptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[79]
+	mi := &file_heracles_v1_management_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4766,7 +4660,7 @@ func (x *RenderNetworkScriptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenderNetworkScriptResponse.ProtoReflect.Descriptor instead.
 func (*RenderNetworkScriptResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{79}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *RenderNetworkScriptResponse) GetScript() string {
@@ -4792,7 +4686,7 @@ type NodeSignals struct {
 
 func (x *NodeSignals) Reset() {
 	*x = NodeSignals{}
-	mi := &file_heracles_v1_management_proto_msgTypes[80]
+	mi := &file_heracles_v1_management_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4804,7 +4698,7 @@ func (x *NodeSignals) String() string {
 func (*NodeSignals) ProtoMessage() {}
 
 func (x *NodeSignals) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[80]
+	mi := &file_heracles_v1_management_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4817,7 +4711,7 @@ func (x *NodeSignals) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeSignals.ProtoReflect.Descriptor instead.
 func (*NodeSignals) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{80}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *NodeSignals) GetNode() string {
@@ -4862,7 +4756,7 @@ type NodeSignal struct {
 
 func (x *NodeSignal) Reset() {
 	*x = NodeSignal{}
-	mi := &file_heracles_v1_management_proto_msgTypes[81]
+	mi := &file_heracles_v1_management_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4874,7 +4768,7 @@ func (x *NodeSignal) String() string {
 func (*NodeSignal) ProtoMessage() {}
 
 func (x *NodeSignal) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[81]
+	mi := &file_heracles_v1_management_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4887,7 +4781,7 @@ func (x *NodeSignal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeSignal.ProtoReflect.Descriptor instead.
 func (*NodeSignal) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{81}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *NodeSignal) GetName() string {
@@ -4929,13 +4823,7 @@ var File_heracles_v1_management_proto protoreflect.FileDescriptor
 
 const file_heracles_v1_management_proto_rawDesc = "" +
 	"\n" +
-	"\x1cheracles/v1/management.proto\x12\vheracles.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1aheracles/v1/topology.proto\"Y\n" +
-	"\rExportRequest\x12\x1f\n" +
-	"\vscenario_id\x18\x01 \x01(\tR\n" +
-	"scenarioId\x12'\n" +
-	"\x0finclude_secrets\x18\x02 \x01(\bR\x0eincludeSecrets\"&\n" +
-	"\x0eExportResponse\x12\x14\n" +
-	"\x05chunk\x18\x01 \x01(\fR\x05chunk\"\xc4\x01\n" +
+	"\x1cheracles/v1/management.proto\x12\vheracles.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1aheracles/v1/topology.proto\"\xc4\x01\n" +
 	"\x12BeginUploadRequest\x12L\n" +
 	"\x0fscenario_import\x18\x01 \x01(\v2!.heracles.v1.ScenarioImportTargetH\x00R\x0escenarioImport\x127\n" +
 	"\bvm_image\x18\x02 \x01(\v2\x1a.heracles.v1.VMImageTargetH\x00R\avmImage\x12\x1d\n" +
@@ -5240,9 +5128,8 @@ const file_heracles_v1_management_proto_rawDesc = "" +
 	"\x1cSIGNAL_DIRECTION_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16SIGNAL_DIRECTION_INPUT\x10\x01\x12\x1b\n" +
 	"\x17SIGNAL_DIRECTION_OUTPUT\x10\x02\x12\x1b\n" +
-	"\x17SIGNAL_DIRECTION_MEMORY\x10\x032\xb1\x18\n" +
-	"\x11ManagementService\x12C\n" +
-	"\x06Export\x12\x1a.heracles.v1.ExportRequest\x1a\x1b.heracles.v1.ExportResponse0\x01\x12P\n" +
+	"\x17SIGNAL_DIRECTION_MEMORY\x10\x032\xec\x17\n" +
+	"\x11ManagementService\x12P\n" +
 	"\vBeginUpload\x12\x1f.heracles.v1.BeginUploadRequest\x1a .heracles.v1.BeginUploadResponse\x12S\n" +
 	"\fAppendUpload\x12 .heracles.v1.AppendUploadRequest\x1a!.heracles.v1.AppendUploadResponse\x12S\n" +
 	"\fCommitUpload\x12 .heracles.v1.CommitUploadRequest\x1a!.heracles.v1.CommitUploadResponse\x12P\n" +
@@ -5291,7 +5178,7 @@ func file_heracles_v1_management_proto_rawDescGZIP() []byte {
 }
 
 var file_heracles_v1_management_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_heracles_v1_management_proto_msgTypes = make([]protoimpl.MessageInfo, 82)
+var file_heracles_v1_management_proto_msgTypes = make([]protoimpl.MessageInfo, 80)
 var file_heracles_v1_management_proto_goTypes = []any{
 	(VMImageFormat)(0),                    // 0: heracles.v1.VMImageFormat
 	(VMImageRole)(0),                      // 1: heracles.v1.VMImageRole
@@ -5299,194 +5186,190 @@ var file_heracles_v1_management_proto_goTypes = []any{
 	(VMImageUserKind)(0),                  // 3: heracles.v1.VMImageUserKind
 	(SourceConflictReason)(0),             // 4: heracles.v1.SourceConflictReason
 	(SignalDirection)(0),                  // 5: heracles.v1.SignalDirection
-	(*ExportRequest)(nil),                 // 6: heracles.v1.ExportRequest
-	(*ExportResponse)(nil),                // 7: heracles.v1.ExportResponse
-	(*BeginUploadRequest)(nil),            // 8: heracles.v1.BeginUploadRequest
-	(*ScenarioImportTarget)(nil),          // 9: heracles.v1.ScenarioImportTarget
-	(*VMImageTarget)(nil),                 // 10: heracles.v1.VMImageTarget
-	(*BeginUploadResponse)(nil),           // 11: heracles.v1.BeginUploadResponse
-	(*AppendUploadRequest)(nil),           // 12: heracles.v1.AppendUploadRequest
-	(*AppendUploadResponse)(nil),          // 13: heracles.v1.AppendUploadResponse
-	(*CommitUploadRequest)(nil),           // 14: heracles.v1.CommitUploadRequest
-	(*CommitUploadResponse)(nil),          // 15: heracles.v1.CommitUploadResponse
-	(*AbortUploadRequest)(nil),            // 16: heracles.v1.AbortUploadRequest
-	(*AbortUploadResponse)(nil),           // 17: heracles.v1.AbortUploadResponse
-	(*CreateScenarioRequest)(nil),         // 18: heracles.v1.CreateScenarioRequest
-	(*CreateScenarioResponse)(nil),        // 19: heracles.v1.CreateScenarioResponse
-	(*DuplicateScenarioRequest)(nil),      // 20: heracles.v1.DuplicateScenarioRequest
-	(*DuplicateScenarioResponse)(nil),     // 21: heracles.v1.DuplicateScenarioResponse
-	(*GetScenarioRequest)(nil),            // 22: heracles.v1.GetScenarioRequest
-	(*GetScenarioResponse)(nil),           // 23: heracles.v1.GetScenarioResponse
-	(*PutTopologyRequest)(nil),            // 24: heracles.v1.PutTopologyRequest
-	(*PutTopologyResponse)(nil),           // 25: heracles.v1.PutTopologyResponse
-	(*DeleteRequest)(nil),                 // 26: heracles.v1.DeleteRequest
-	(*DeleteResponse)(nil),                // 27: heracles.v1.DeleteResponse
-	(*ListTrashRequest)(nil),              // 28: heracles.v1.ListTrashRequest
-	(*TrashedScenario)(nil),               // 29: heracles.v1.TrashedScenario
-	(*ListTrashResponse)(nil),             // 30: heracles.v1.ListTrashResponse
-	(*RestoreFromTrashRequest)(nil),       // 31: heracles.v1.RestoreFromTrashRequest
-	(*RestoreFromTrashResponse)(nil),      // 32: heracles.v1.RestoreFromTrashResponse
-	(*PurgeFromTrashRequest)(nil),         // 33: heracles.v1.PurgeFromTrashRequest
-	(*PurgeFromTrashResponse)(nil),        // 34: heracles.v1.PurgeFromTrashResponse
-	(*UpdateMetadataRequest)(nil),         // 35: heracles.v1.UpdateMetadataRequest
-	(*UpdateMetadataResponse)(nil),        // 36: heracles.v1.UpdateMetadataResponse
-	(*ListNodeTypesRequest)(nil),          // 37: heracles.v1.ListNodeTypesRequest
-	(*WatchScenarioRequest)(nil),          // 38: heracles.v1.WatchScenarioRequest
-	(*ScenarioChangedEvent)(nil),          // 39: heracles.v1.ScenarioChangedEvent
-	(*ListNodeTypesResponse)(nil),         // 40: heracles.v1.ListNodeTypesResponse
-	(*CreateNodeTypeRequest)(nil),         // 41: heracles.v1.CreateNodeTypeRequest
-	(*CreateNodeTypeResponse)(nil),        // 42: heracles.v1.CreateNodeTypeResponse
-	(*UpdateNodeTypeRequest)(nil),         // 43: heracles.v1.UpdateNodeTypeRequest
-	(*UpdateNodeTypeResponse)(nil),        // 44: heracles.v1.UpdateNodeTypeResponse
-	(*GetNodeTypeFileRequest)(nil),        // 45: heracles.v1.GetNodeTypeFileRequest
-	(*GetNodeTypeFileResponse)(nil),       // 46: heracles.v1.GetNodeTypeFileResponse
-	(*DeleteNodeTypeRequest)(nil),         // 47: heracles.v1.DeleteNodeTypeRequest
-	(*DeleteNodeTypeResponse)(nil),        // 48: heracles.v1.DeleteNodeTypeResponse
-	(*ListProtocolTypesRequest)(nil),      // 49: heracles.v1.ListProtocolTypesRequest
-	(*ListProtocolTypesResponse)(nil),     // 50: heracles.v1.ListProtocolTypesResponse
-	(*ProtocolType)(nil),                  // 51: heracles.v1.ProtocolType
-	(*ProtocolRole)(nil),                  // 52: heracles.v1.ProtocolRole
-	(*FieldSpec)(nil),                     // 53: heracles.v1.FieldSpec
-	(*FieldOption)(nil),                   // 54: heracles.v1.FieldOption
-	(*GetScenarioFileRequest)(nil),        // 55: heracles.v1.GetScenarioFileRequest
-	(*GetScenarioFileResponse)(nil),       // 56: heracles.v1.GetScenarioFileResponse
-	(*PutScenarioFileRequest)(nil),        // 57: heracles.v1.PutScenarioFileRequest
-	(*PutScenarioFileResponse)(nil),       // 58: heracles.v1.PutScenarioFileResponse
-	(*DownloadScenarioFileRequest)(nil),   // 59: heracles.v1.DownloadScenarioFileRequest
-	(*DownloadScenarioFileResponse)(nil),  // 60: heracles.v1.DownloadScenarioFileResponse
-	(*ListScenarioFilesRequest)(nil),      // 61: heracles.v1.ListScenarioFilesRequest
-	(*ListScenarioFilesResponse)(nil),     // 62: heracles.v1.ListScenarioFilesResponse
-	(*ScenarioFileEntry)(nil),             // 63: heracles.v1.ScenarioFileEntry
-	(*DeleteScenarioFileRequest)(nil),     // 64: heracles.v1.DeleteScenarioFileRequest
-	(*DeleteScenarioFileResponse)(nil),    // 65: heracles.v1.DeleteScenarioFileResponse
-	(*MakeScenarioDirectoryRequest)(nil),  // 66: heracles.v1.MakeScenarioDirectoryRequest
-	(*MakeScenarioDirectoryResponse)(nil), // 67: heracles.v1.MakeScenarioDirectoryResponse
-	(*RenameScenarioFileRequest)(nil),     // 68: heracles.v1.RenameScenarioFileRequest
-	(*RenameScenarioFileResponse)(nil),    // 69: heracles.v1.RenameScenarioFileResponse
-	(*ListVMImagesRequest)(nil),           // 70: heracles.v1.ListVMImagesRequest
-	(*ListVMImagesResponse)(nil),          // 71: heracles.v1.ListVMImagesResponse
-	(*VMImage)(nil),                       // 72: heracles.v1.VMImage
-	(*VMImageVerdict)(nil),                // 73: heracles.v1.VMImageVerdict
-	(*ListVMImageUsersRequest)(nil),       // 74: heracles.v1.ListVMImageUsersRequest
-	(*ListVMImageUsersResponse)(nil),      // 75: heracles.v1.ListVMImageUsersResponse
-	(*VMImageUser)(nil),                   // 76: heracles.v1.VMImageUser
-	(*InspectVMImageRequest)(nil),         // 77: heracles.v1.InspectVMImageRequest
-	(*InspectVMImageResponse)(nil),        // 78: heracles.v1.InspectVMImageResponse
-	(*DeleteVMImageRequest)(nil),          // 79: heracles.v1.DeleteVMImageRequest
-	(*DeleteVMImageResponse)(nil),         // 80: heracles.v1.DeleteVMImageResponse
-	(*SourceConflict)(nil),                // 81: heracles.v1.SourceConflict
-	(*ListNodeSignalsRequest)(nil),        // 82: heracles.v1.ListNodeSignalsRequest
-	(*ListNodeSignalsResponse)(nil),       // 83: heracles.v1.ListNodeSignalsResponse
-	(*RenderNetworkScriptRequest)(nil),    // 84: heracles.v1.RenderNetworkScriptRequest
-	(*RenderNetworkScriptResponse)(nil),   // 85: heracles.v1.RenderNetworkScriptResponse
-	(*NodeSignals)(nil),                   // 86: heracles.v1.NodeSignals
-	(*NodeSignal)(nil),                    // 87: heracles.v1.NodeSignal
-	(*Scenario)(nil),                      // 88: heracles.v1.Scenario
-	(*Topology)(nil),                      // 89: heracles.v1.Topology
-	(*timestamppb.Timestamp)(nil),         // 90: google.protobuf.Timestamp
-	(*NodeType)(nil),                      // 91: heracles.v1.NodeType
-	(*Node)(nil),                          // 92: heracles.v1.Node
-	(*NetworkDeviceConfig)(nil),           // 93: heracles.v1.NetworkDeviceConfig
+	(*BeginUploadRequest)(nil),            // 6: heracles.v1.BeginUploadRequest
+	(*ScenarioImportTarget)(nil),          // 7: heracles.v1.ScenarioImportTarget
+	(*VMImageTarget)(nil),                 // 8: heracles.v1.VMImageTarget
+	(*BeginUploadResponse)(nil),           // 9: heracles.v1.BeginUploadResponse
+	(*AppendUploadRequest)(nil),           // 10: heracles.v1.AppendUploadRequest
+	(*AppendUploadResponse)(nil),          // 11: heracles.v1.AppendUploadResponse
+	(*CommitUploadRequest)(nil),           // 12: heracles.v1.CommitUploadRequest
+	(*CommitUploadResponse)(nil),          // 13: heracles.v1.CommitUploadResponse
+	(*AbortUploadRequest)(nil),            // 14: heracles.v1.AbortUploadRequest
+	(*AbortUploadResponse)(nil),           // 15: heracles.v1.AbortUploadResponse
+	(*CreateScenarioRequest)(nil),         // 16: heracles.v1.CreateScenarioRequest
+	(*CreateScenarioResponse)(nil),        // 17: heracles.v1.CreateScenarioResponse
+	(*DuplicateScenarioRequest)(nil),      // 18: heracles.v1.DuplicateScenarioRequest
+	(*DuplicateScenarioResponse)(nil),     // 19: heracles.v1.DuplicateScenarioResponse
+	(*GetScenarioRequest)(nil),            // 20: heracles.v1.GetScenarioRequest
+	(*GetScenarioResponse)(nil),           // 21: heracles.v1.GetScenarioResponse
+	(*PutTopologyRequest)(nil),            // 22: heracles.v1.PutTopologyRequest
+	(*PutTopologyResponse)(nil),           // 23: heracles.v1.PutTopologyResponse
+	(*DeleteRequest)(nil),                 // 24: heracles.v1.DeleteRequest
+	(*DeleteResponse)(nil),                // 25: heracles.v1.DeleteResponse
+	(*ListTrashRequest)(nil),              // 26: heracles.v1.ListTrashRequest
+	(*TrashedScenario)(nil),               // 27: heracles.v1.TrashedScenario
+	(*ListTrashResponse)(nil),             // 28: heracles.v1.ListTrashResponse
+	(*RestoreFromTrashRequest)(nil),       // 29: heracles.v1.RestoreFromTrashRequest
+	(*RestoreFromTrashResponse)(nil),      // 30: heracles.v1.RestoreFromTrashResponse
+	(*PurgeFromTrashRequest)(nil),         // 31: heracles.v1.PurgeFromTrashRequest
+	(*PurgeFromTrashResponse)(nil),        // 32: heracles.v1.PurgeFromTrashResponse
+	(*UpdateMetadataRequest)(nil),         // 33: heracles.v1.UpdateMetadataRequest
+	(*UpdateMetadataResponse)(nil),        // 34: heracles.v1.UpdateMetadataResponse
+	(*ListNodeTypesRequest)(nil),          // 35: heracles.v1.ListNodeTypesRequest
+	(*WatchScenarioRequest)(nil),          // 36: heracles.v1.WatchScenarioRequest
+	(*ScenarioChangedEvent)(nil),          // 37: heracles.v1.ScenarioChangedEvent
+	(*ListNodeTypesResponse)(nil),         // 38: heracles.v1.ListNodeTypesResponse
+	(*CreateNodeTypeRequest)(nil),         // 39: heracles.v1.CreateNodeTypeRequest
+	(*CreateNodeTypeResponse)(nil),        // 40: heracles.v1.CreateNodeTypeResponse
+	(*UpdateNodeTypeRequest)(nil),         // 41: heracles.v1.UpdateNodeTypeRequest
+	(*UpdateNodeTypeResponse)(nil),        // 42: heracles.v1.UpdateNodeTypeResponse
+	(*GetNodeTypeFileRequest)(nil),        // 43: heracles.v1.GetNodeTypeFileRequest
+	(*GetNodeTypeFileResponse)(nil),       // 44: heracles.v1.GetNodeTypeFileResponse
+	(*DeleteNodeTypeRequest)(nil),         // 45: heracles.v1.DeleteNodeTypeRequest
+	(*DeleteNodeTypeResponse)(nil),        // 46: heracles.v1.DeleteNodeTypeResponse
+	(*ListProtocolTypesRequest)(nil),      // 47: heracles.v1.ListProtocolTypesRequest
+	(*ListProtocolTypesResponse)(nil),     // 48: heracles.v1.ListProtocolTypesResponse
+	(*ProtocolType)(nil),                  // 49: heracles.v1.ProtocolType
+	(*ProtocolRole)(nil),                  // 50: heracles.v1.ProtocolRole
+	(*FieldSpec)(nil),                     // 51: heracles.v1.FieldSpec
+	(*FieldOption)(nil),                   // 52: heracles.v1.FieldOption
+	(*GetScenarioFileRequest)(nil),        // 53: heracles.v1.GetScenarioFileRequest
+	(*GetScenarioFileResponse)(nil),       // 54: heracles.v1.GetScenarioFileResponse
+	(*PutScenarioFileRequest)(nil),        // 55: heracles.v1.PutScenarioFileRequest
+	(*PutScenarioFileResponse)(nil),       // 56: heracles.v1.PutScenarioFileResponse
+	(*DownloadScenarioFileRequest)(nil),   // 57: heracles.v1.DownloadScenarioFileRequest
+	(*DownloadScenarioFileResponse)(nil),  // 58: heracles.v1.DownloadScenarioFileResponse
+	(*ListScenarioFilesRequest)(nil),      // 59: heracles.v1.ListScenarioFilesRequest
+	(*ListScenarioFilesResponse)(nil),     // 60: heracles.v1.ListScenarioFilesResponse
+	(*ScenarioFileEntry)(nil),             // 61: heracles.v1.ScenarioFileEntry
+	(*DeleteScenarioFileRequest)(nil),     // 62: heracles.v1.DeleteScenarioFileRequest
+	(*DeleteScenarioFileResponse)(nil),    // 63: heracles.v1.DeleteScenarioFileResponse
+	(*MakeScenarioDirectoryRequest)(nil),  // 64: heracles.v1.MakeScenarioDirectoryRequest
+	(*MakeScenarioDirectoryResponse)(nil), // 65: heracles.v1.MakeScenarioDirectoryResponse
+	(*RenameScenarioFileRequest)(nil),     // 66: heracles.v1.RenameScenarioFileRequest
+	(*RenameScenarioFileResponse)(nil),    // 67: heracles.v1.RenameScenarioFileResponse
+	(*ListVMImagesRequest)(nil),           // 68: heracles.v1.ListVMImagesRequest
+	(*ListVMImagesResponse)(nil),          // 69: heracles.v1.ListVMImagesResponse
+	(*VMImage)(nil),                       // 70: heracles.v1.VMImage
+	(*VMImageVerdict)(nil),                // 71: heracles.v1.VMImageVerdict
+	(*ListVMImageUsersRequest)(nil),       // 72: heracles.v1.ListVMImageUsersRequest
+	(*ListVMImageUsersResponse)(nil),      // 73: heracles.v1.ListVMImageUsersResponse
+	(*VMImageUser)(nil),                   // 74: heracles.v1.VMImageUser
+	(*InspectVMImageRequest)(nil),         // 75: heracles.v1.InspectVMImageRequest
+	(*InspectVMImageResponse)(nil),        // 76: heracles.v1.InspectVMImageResponse
+	(*DeleteVMImageRequest)(nil),          // 77: heracles.v1.DeleteVMImageRequest
+	(*DeleteVMImageResponse)(nil),         // 78: heracles.v1.DeleteVMImageResponse
+	(*SourceConflict)(nil),                // 79: heracles.v1.SourceConflict
+	(*ListNodeSignalsRequest)(nil),        // 80: heracles.v1.ListNodeSignalsRequest
+	(*ListNodeSignalsResponse)(nil),       // 81: heracles.v1.ListNodeSignalsResponse
+	(*RenderNetworkScriptRequest)(nil),    // 82: heracles.v1.RenderNetworkScriptRequest
+	(*RenderNetworkScriptResponse)(nil),   // 83: heracles.v1.RenderNetworkScriptResponse
+	(*NodeSignals)(nil),                   // 84: heracles.v1.NodeSignals
+	(*NodeSignal)(nil),                    // 85: heracles.v1.NodeSignal
+	(*Scenario)(nil),                      // 86: heracles.v1.Scenario
+	(*Topology)(nil),                      // 87: heracles.v1.Topology
+	(*timestamppb.Timestamp)(nil),         // 88: google.protobuf.Timestamp
+	(*NodeType)(nil),                      // 89: heracles.v1.NodeType
+	(*Node)(nil),                          // 90: heracles.v1.Node
+	(*NetworkDeviceConfig)(nil),           // 91: heracles.v1.NetworkDeviceConfig
 }
 var file_heracles_v1_management_proto_depIdxs = []int32{
-	9,  // 0: heracles.v1.BeginUploadRequest.scenario_import:type_name -> heracles.v1.ScenarioImportTarget
-	10, // 1: heracles.v1.BeginUploadRequest.vm_image:type_name -> heracles.v1.VMImageTarget
-	88, // 2: heracles.v1.GetScenarioResponse.scenario:type_name -> heracles.v1.Scenario
-	89, // 3: heracles.v1.PutTopologyRequest.topology:type_name -> heracles.v1.Topology
-	90, // 4: heracles.v1.TrashedScenario.deleted_at:type_name -> google.protobuf.Timestamp
-	29, // 5: heracles.v1.ListTrashResponse.scenarios:type_name -> heracles.v1.TrashedScenario
-	91, // 6: heracles.v1.ListNodeTypesResponse.types:type_name -> heracles.v1.NodeType
-	92, // 7: heracles.v1.CreateNodeTypeRequest.node:type_name -> heracles.v1.Node
-	92, // 8: heracles.v1.UpdateNodeTypeRequest.node:type_name -> heracles.v1.Node
-	51, // 9: heracles.v1.ListProtocolTypesResponse.types:type_name -> heracles.v1.ProtocolType
-	52, // 10: heracles.v1.ProtocolType.roles:type_name -> heracles.v1.ProtocolRole
-	53, // 11: heracles.v1.ProtocolType.config:type_name -> heracles.v1.FieldSpec
-	54, // 12: heracles.v1.FieldSpec.options:type_name -> heracles.v1.FieldOption
-	63, // 13: heracles.v1.ListScenarioFilesResponse.entries:type_name -> heracles.v1.ScenarioFileEntry
-	72, // 14: heracles.v1.ListVMImagesResponse.images:type_name -> heracles.v1.VMImage
-	90, // 15: heracles.v1.VMImage.modified_at:type_name -> google.protobuf.Timestamp
-	73, // 16: heracles.v1.VMImage.verdict:type_name -> heracles.v1.VMImageVerdict
+	7,  // 0: heracles.v1.BeginUploadRequest.scenario_import:type_name -> heracles.v1.ScenarioImportTarget
+	8,  // 1: heracles.v1.BeginUploadRequest.vm_image:type_name -> heracles.v1.VMImageTarget
+	86, // 2: heracles.v1.GetScenarioResponse.scenario:type_name -> heracles.v1.Scenario
+	87, // 3: heracles.v1.PutTopologyRequest.topology:type_name -> heracles.v1.Topology
+	88, // 4: heracles.v1.TrashedScenario.deleted_at:type_name -> google.protobuf.Timestamp
+	27, // 5: heracles.v1.ListTrashResponse.scenarios:type_name -> heracles.v1.TrashedScenario
+	89, // 6: heracles.v1.ListNodeTypesResponse.types:type_name -> heracles.v1.NodeType
+	90, // 7: heracles.v1.CreateNodeTypeRequest.node:type_name -> heracles.v1.Node
+	90, // 8: heracles.v1.UpdateNodeTypeRequest.node:type_name -> heracles.v1.Node
+	49, // 9: heracles.v1.ListProtocolTypesResponse.types:type_name -> heracles.v1.ProtocolType
+	50, // 10: heracles.v1.ProtocolType.roles:type_name -> heracles.v1.ProtocolRole
+	51, // 11: heracles.v1.ProtocolType.config:type_name -> heracles.v1.FieldSpec
+	52, // 12: heracles.v1.FieldSpec.options:type_name -> heracles.v1.FieldOption
+	61, // 13: heracles.v1.ListScenarioFilesResponse.entries:type_name -> heracles.v1.ScenarioFileEntry
+	70, // 14: heracles.v1.ListVMImagesResponse.images:type_name -> heracles.v1.VMImage
+	88, // 15: heracles.v1.VMImage.modified_at:type_name -> google.protobuf.Timestamp
+	71, // 16: heracles.v1.VMImage.verdict:type_name -> heracles.v1.VMImageVerdict
 	0,  // 17: heracles.v1.VMImageVerdict.format:type_name -> heracles.v1.VMImageFormat
 	1,  // 18: heracles.v1.VMImageVerdict.usable_as:type_name -> heracles.v1.VMImageRole
 	2,  // 19: heracles.v1.VMImageVerdict.fix:type_name -> heracles.v1.VMImageFix
-	76, // 20: heracles.v1.ListVMImageUsersResponse.users:type_name -> heracles.v1.VMImageUser
+	74, // 20: heracles.v1.ListVMImageUsersResponse.users:type_name -> heracles.v1.VMImageUser
 	3,  // 21: heracles.v1.VMImageUser.kind:type_name -> heracles.v1.VMImageUserKind
-	73, // 22: heracles.v1.InspectVMImageResponse.verdict:type_name -> heracles.v1.VMImageVerdict
+	71, // 22: heracles.v1.InspectVMImageResponse.verdict:type_name -> heracles.v1.VMImageVerdict
 	4,  // 23: heracles.v1.SourceConflict.reason:type_name -> heracles.v1.SourceConflictReason
-	86, // 24: heracles.v1.ListNodeSignalsResponse.nodes:type_name -> heracles.v1.NodeSignals
-	93, // 25: heracles.v1.RenderNetworkScriptRequest.network_device:type_name -> heracles.v1.NetworkDeviceConfig
-	87, // 26: heracles.v1.NodeSignals.signals:type_name -> heracles.v1.NodeSignal
+	84, // 24: heracles.v1.ListNodeSignalsResponse.nodes:type_name -> heracles.v1.NodeSignals
+	91, // 25: heracles.v1.RenderNetworkScriptRequest.network_device:type_name -> heracles.v1.NetworkDeviceConfig
+	85, // 26: heracles.v1.NodeSignals.signals:type_name -> heracles.v1.NodeSignal
 	5,  // 27: heracles.v1.NodeSignal.direction:type_name -> heracles.v1.SignalDirection
-	6,  // 28: heracles.v1.ManagementService.Export:input_type -> heracles.v1.ExportRequest
-	8,  // 29: heracles.v1.ManagementService.BeginUpload:input_type -> heracles.v1.BeginUploadRequest
-	12, // 30: heracles.v1.ManagementService.AppendUpload:input_type -> heracles.v1.AppendUploadRequest
-	14, // 31: heracles.v1.ManagementService.CommitUpload:input_type -> heracles.v1.CommitUploadRequest
-	16, // 32: heracles.v1.ManagementService.AbortUpload:input_type -> heracles.v1.AbortUploadRequest
-	18, // 33: heracles.v1.ManagementService.CreateScenario:input_type -> heracles.v1.CreateScenarioRequest
-	20, // 34: heracles.v1.ManagementService.DuplicateScenario:input_type -> heracles.v1.DuplicateScenarioRequest
-	22, // 35: heracles.v1.ManagementService.GetScenario:input_type -> heracles.v1.GetScenarioRequest
-	24, // 36: heracles.v1.ManagementService.PutTopology:input_type -> heracles.v1.PutTopologyRequest
-	26, // 37: heracles.v1.ManagementService.Delete:input_type -> heracles.v1.DeleteRequest
-	28, // 38: heracles.v1.ManagementService.ListTrash:input_type -> heracles.v1.ListTrashRequest
-	31, // 39: heracles.v1.ManagementService.RestoreFromTrash:input_type -> heracles.v1.RestoreFromTrashRequest
-	33, // 40: heracles.v1.ManagementService.PurgeFromTrash:input_type -> heracles.v1.PurgeFromTrashRequest
-	35, // 41: heracles.v1.ManagementService.UpdateMetadata:input_type -> heracles.v1.UpdateMetadataRequest
-	38, // 42: heracles.v1.ManagementService.WatchScenario:input_type -> heracles.v1.WatchScenarioRequest
-	37, // 43: heracles.v1.ManagementService.ListNodeTypes:input_type -> heracles.v1.ListNodeTypesRequest
-	41, // 44: heracles.v1.ManagementService.CreateNodeType:input_type -> heracles.v1.CreateNodeTypeRequest
-	43, // 45: heracles.v1.ManagementService.UpdateNodeType:input_type -> heracles.v1.UpdateNodeTypeRequest
-	45, // 46: heracles.v1.ManagementService.GetNodeTypeFile:input_type -> heracles.v1.GetNodeTypeFileRequest
-	47, // 47: heracles.v1.ManagementService.DeleteNodeType:input_type -> heracles.v1.DeleteNodeTypeRequest
-	49, // 48: heracles.v1.ManagementService.ListProtocolTypes:input_type -> heracles.v1.ListProtocolTypesRequest
-	55, // 49: heracles.v1.ManagementService.GetScenarioFile:input_type -> heracles.v1.GetScenarioFileRequest
-	57, // 50: heracles.v1.ManagementService.PutScenarioFile:input_type -> heracles.v1.PutScenarioFileRequest
-	82, // 51: heracles.v1.ManagementService.ListNodeSignals:input_type -> heracles.v1.ListNodeSignalsRequest
-	84, // 52: heracles.v1.ManagementService.RenderNetworkScript:input_type -> heracles.v1.RenderNetworkScriptRequest
-	59, // 53: heracles.v1.ManagementService.DownloadScenarioFile:input_type -> heracles.v1.DownloadScenarioFileRequest
-	61, // 54: heracles.v1.ManagementService.ListScenarioFiles:input_type -> heracles.v1.ListScenarioFilesRequest
-	64, // 55: heracles.v1.ManagementService.DeleteScenarioFile:input_type -> heracles.v1.DeleteScenarioFileRequest
-	66, // 56: heracles.v1.ManagementService.MakeScenarioDirectory:input_type -> heracles.v1.MakeScenarioDirectoryRequest
-	68, // 57: heracles.v1.ManagementService.RenameScenarioFile:input_type -> heracles.v1.RenameScenarioFileRequest
-	70, // 58: heracles.v1.ManagementService.ListVMImages:input_type -> heracles.v1.ListVMImagesRequest
-	74, // 59: heracles.v1.ManagementService.ListVMImageUsers:input_type -> heracles.v1.ListVMImageUsersRequest
-	77, // 60: heracles.v1.ManagementService.InspectVMImage:input_type -> heracles.v1.InspectVMImageRequest
-	79, // 61: heracles.v1.ManagementService.DeleteVMImage:input_type -> heracles.v1.DeleteVMImageRequest
-	7,  // 62: heracles.v1.ManagementService.Export:output_type -> heracles.v1.ExportResponse
-	11, // 63: heracles.v1.ManagementService.BeginUpload:output_type -> heracles.v1.BeginUploadResponse
-	13, // 64: heracles.v1.ManagementService.AppendUpload:output_type -> heracles.v1.AppendUploadResponse
-	15, // 65: heracles.v1.ManagementService.CommitUpload:output_type -> heracles.v1.CommitUploadResponse
-	17, // 66: heracles.v1.ManagementService.AbortUpload:output_type -> heracles.v1.AbortUploadResponse
-	19, // 67: heracles.v1.ManagementService.CreateScenario:output_type -> heracles.v1.CreateScenarioResponse
-	21, // 68: heracles.v1.ManagementService.DuplicateScenario:output_type -> heracles.v1.DuplicateScenarioResponse
-	23, // 69: heracles.v1.ManagementService.GetScenario:output_type -> heracles.v1.GetScenarioResponse
-	25, // 70: heracles.v1.ManagementService.PutTopology:output_type -> heracles.v1.PutTopologyResponse
-	27, // 71: heracles.v1.ManagementService.Delete:output_type -> heracles.v1.DeleteResponse
-	30, // 72: heracles.v1.ManagementService.ListTrash:output_type -> heracles.v1.ListTrashResponse
-	32, // 73: heracles.v1.ManagementService.RestoreFromTrash:output_type -> heracles.v1.RestoreFromTrashResponse
-	34, // 74: heracles.v1.ManagementService.PurgeFromTrash:output_type -> heracles.v1.PurgeFromTrashResponse
-	36, // 75: heracles.v1.ManagementService.UpdateMetadata:output_type -> heracles.v1.UpdateMetadataResponse
-	39, // 76: heracles.v1.ManagementService.WatchScenario:output_type -> heracles.v1.ScenarioChangedEvent
-	40, // 77: heracles.v1.ManagementService.ListNodeTypes:output_type -> heracles.v1.ListNodeTypesResponse
-	42, // 78: heracles.v1.ManagementService.CreateNodeType:output_type -> heracles.v1.CreateNodeTypeResponse
-	44, // 79: heracles.v1.ManagementService.UpdateNodeType:output_type -> heracles.v1.UpdateNodeTypeResponse
-	46, // 80: heracles.v1.ManagementService.GetNodeTypeFile:output_type -> heracles.v1.GetNodeTypeFileResponse
-	48, // 81: heracles.v1.ManagementService.DeleteNodeType:output_type -> heracles.v1.DeleteNodeTypeResponse
-	50, // 82: heracles.v1.ManagementService.ListProtocolTypes:output_type -> heracles.v1.ListProtocolTypesResponse
-	56, // 83: heracles.v1.ManagementService.GetScenarioFile:output_type -> heracles.v1.GetScenarioFileResponse
-	58, // 84: heracles.v1.ManagementService.PutScenarioFile:output_type -> heracles.v1.PutScenarioFileResponse
-	83, // 85: heracles.v1.ManagementService.ListNodeSignals:output_type -> heracles.v1.ListNodeSignalsResponse
-	85, // 86: heracles.v1.ManagementService.RenderNetworkScript:output_type -> heracles.v1.RenderNetworkScriptResponse
-	60, // 87: heracles.v1.ManagementService.DownloadScenarioFile:output_type -> heracles.v1.DownloadScenarioFileResponse
-	62, // 88: heracles.v1.ManagementService.ListScenarioFiles:output_type -> heracles.v1.ListScenarioFilesResponse
-	65, // 89: heracles.v1.ManagementService.DeleteScenarioFile:output_type -> heracles.v1.DeleteScenarioFileResponse
-	67, // 90: heracles.v1.ManagementService.MakeScenarioDirectory:output_type -> heracles.v1.MakeScenarioDirectoryResponse
-	69, // 91: heracles.v1.ManagementService.RenameScenarioFile:output_type -> heracles.v1.RenameScenarioFileResponse
-	71, // 92: heracles.v1.ManagementService.ListVMImages:output_type -> heracles.v1.ListVMImagesResponse
-	75, // 93: heracles.v1.ManagementService.ListVMImageUsers:output_type -> heracles.v1.ListVMImageUsersResponse
-	78, // 94: heracles.v1.ManagementService.InspectVMImage:output_type -> heracles.v1.InspectVMImageResponse
-	80, // 95: heracles.v1.ManagementService.DeleteVMImage:output_type -> heracles.v1.DeleteVMImageResponse
-	62, // [62:96] is the sub-list for method output_type
-	28, // [28:62] is the sub-list for method input_type
+	6,  // 28: heracles.v1.ManagementService.BeginUpload:input_type -> heracles.v1.BeginUploadRequest
+	10, // 29: heracles.v1.ManagementService.AppendUpload:input_type -> heracles.v1.AppendUploadRequest
+	12, // 30: heracles.v1.ManagementService.CommitUpload:input_type -> heracles.v1.CommitUploadRequest
+	14, // 31: heracles.v1.ManagementService.AbortUpload:input_type -> heracles.v1.AbortUploadRequest
+	16, // 32: heracles.v1.ManagementService.CreateScenario:input_type -> heracles.v1.CreateScenarioRequest
+	18, // 33: heracles.v1.ManagementService.DuplicateScenario:input_type -> heracles.v1.DuplicateScenarioRequest
+	20, // 34: heracles.v1.ManagementService.GetScenario:input_type -> heracles.v1.GetScenarioRequest
+	22, // 35: heracles.v1.ManagementService.PutTopology:input_type -> heracles.v1.PutTopologyRequest
+	24, // 36: heracles.v1.ManagementService.Delete:input_type -> heracles.v1.DeleteRequest
+	26, // 37: heracles.v1.ManagementService.ListTrash:input_type -> heracles.v1.ListTrashRequest
+	29, // 38: heracles.v1.ManagementService.RestoreFromTrash:input_type -> heracles.v1.RestoreFromTrashRequest
+	31, // 39: heracles.v1.ManagementService.PurgeFromTrash:input_type -> heracles.v1.PurgeFromTrashRequest
+	33, // 40: heracles.v1.ManagementService.UpdateMetadata:input_type -> heracles.v1.UpdateMetadataRequest
+	36, // 41: heracles.v1.ManagementService.WatchScenario:input_type -> heracles.v1.WatchScenarioRequest
+	35, // 42: heracles.v1.ManagementService.ListNodeTypes:input_type -> heracles.v1.ListNodeTypesRequest
+	39, // 43: heracles.v1.ManagementService.CreateNodeType:input_type -> heracles.v1.CreateNodeTypeRequest
+	41, // 44: heracles.v1.ManagementService.UpdateNodeType:input_type -> heracles.v1.UpdateNodeTypeRequest
+	43, // 45: heracles.v1.ManagementService.GetNodeTypeFile:input_type -> heracles.v1.GetNodeTypeFileRequest
+	45, // 46: heracles.v1.ManagementService.DeleteNodeType:input_type -> heracles.v1.DeleteNodeTypeRequest
+	47, // 47: heracles.v1.ManagementService.ListProtocolTypes:input_type -> heracles.v1.ListProtocolTypesRequest
+	53, // 48: heracles.v1.ManagementService.GetScenarioFile:input_type -> heracles.v1.GetScenarioFileRequest
+	55, // 49: heracles.v1.ManagementService.PutScenarioFile:input_type -> heracles.v1.PutScenarioFileRequest
+	80, // 50: heracles.v1.ManagementService.ListNodeSignals:input_type -> heracles.v1.ListNodeSignalsRequest
+	82, // 51: heracles.v1.ManagementService.RenderNetworkScript:input_type -> heracles.v1.RenderNetworkScriptRequest
+	57, // 52: heracles.v1.ManagementService.DownloadScenarioFile:input_type -> heracles.v1.DownloadScenarioFileRequest
+	59, // 53: heracles.v1.ManagementService.ListScenarioFiles:input_type -> heracles.v1.ListScenarioFilesRequest
+	62, // 54: heracles.v1.ManagementService.DeleteScenarioFile:input_type -> heracles.v1.DeleteScenarioFileRequest
+	64, // 55: heracles.v1.ManagementService.MakeScenarioDirectory:input_type -> heracles.v1.MakeScenarioDirectoryRequest
+	66, // 56: heracles.v1.ManagementService.RenameScenarioFile:input_type -> heracles.v1.RenameScenarioFileRequest
+	68, // 57: heracles.v1.ManagementService.ListVMImages:input_type -> heracles.v1.ListVMImagesRequest
+	72, // 58: heracles.v1.ManagementService.ListVMImageUsers:input_type -> heracles.v1.ListVMImageUsersRequest
+	75, // 59: heracles.v1.ManagementService.InspectVMImage:input_type -> heracles.v1.InspectVMImageRequest
+	77, // 60: heracles.v1.ManagementService.DeleteVMImage:input_type -> heracles.v1.DeleteVMImageRequest
+	9,  // 61: heracles.v1.ManagementService.BeginUpload:output_type -> heracles.v1.BeginUploadResponse
+	11, // 62: heracles.v1.ManagementService.AppendUpload:output_type -> heracles.v1.AppendUploadResponse
+	13, // 63: heracles.v1.ManagementService.CommitUpload:output_type -> heracles.v1.CommitUploadResponse
+	15, // 64: heracles.v1.ManagementService.AbortUpload:output_type -> heracles.v1.AbortUploadResponse
+	17, // 65: heracles.v1.ManagementService.CreateScenario:output_type -> heracles.v1.CreateScenarioResponse
+	19, // 66: heracles.v1.ManagementService.DuplicateScenario:output_type -> heracles.v1.DuplicateScenarioResponse
+	21, // 67: heracles.v1.ManagementService.GetScenario:output_type -> heracles.v1.GetScenarioResponse
+	23, // 68: heracles.v1.ManagementService.PutTopology:output_type -> heracles.v1.PutTopologyResponse
+	25, // 69: heracles.v1.ManagementService.Delete:output_type -> heracles.v1.DeleteResponse
+	28, // 70: heracles.v1.ManagementService.ListTrash:output_type -> heracles.v1.ListTrashResponse
+	30, // 71: heracles.v1.ManagementService.RestoreFromTrash:output_type -> heracles.v1.RestoreFromTrashResponse
+	32, // 72: heracles.v1.ManagementService.PurgeFromTrash:output_type -> heracles.v1.PurgeFromTrashResponse
+	34, // 73: heracles.v1.ManagementService.UpdateMetadata:output_type -> heracles.v1.UpdateMetadataResponse
+	37, // 74: heracles.v1.ManagementService.WatchScenario:output_type -> heracles.v1.ScenarioChangedEvent
+	38, // 75: heracles.v1.ManagementService.ListNodeTypes:output_type -> heracles.v1.ListNodeTypesResponse
+	40, // 76: heracles.v1.ManagementService.CreateNodeType:output_type -> heracles.v1.CreateNodeTypeResponse
+	42, // 77: heracles.v1.ManagementService.UpdateNodeType:output_type -> heracles.v1.UpdateNodeTypeResponse
+	44, // 78: heracles.v1.ManagementService.GetNodeTypeFile:output_type -> heracles.v1.GetNodeTypeFileResponse
+	46, // 79: heracles.v1.ManagementService.DeleteNodeType:output_type -> heracles.v1.DeleteNodeTypeResponse
+	48, // 80: heracles.v1.ManagementService.ListProtocolTypes:output_type -> heracles.v1.ListProtocolTypesResponse
+	54, // 81: heracles.v1.ManagementService.GetScenarioFile:output_type -> heracles.v1.GetScenarioFileResponse
+	56, // 82: heracles.v1.ManagementService.PutScenarioFile:output_type -> heracles.v1.PutScenarioFileResponse
+	81, // 83: heracles.v1.ManagementService.ListNodeSignals:output_type -> heracles.v1.ListNodeSignalsResponse
+	83, // 84: heracles.v1.ManagementService.RenderNetworkScript:output_type -> heracles.v1.RenderNetworkScriptResponse
+	58, // 85: heracles.v1.ManagementService.DownloadScenarioFile:output_type -> heracles.v1.DownloadScenarioFileResponse
+	60, // 86: heracles.v1.ManagementService.ListScenarioFiles:output_type -> heracles.v1.ListScenarioFilesResponse
+	63, // 87: heracles.v1.ManagementService.DeleteScenarioFile:output_type -> heracles.v1.DeleteScenarioFileResponse
+	65, // 88: heracles.v1.ManagementService.MakeScenarioDirectory:output_type -> heracles.v1.MakeScenarioDirectoryResponse
+	67, // 89: heracles.v1.ManagementService.RenameScenarioFile:output_type -> heracles.v1.RenameScenarioFileResponse
+	69, // 90: heracles.v1.ManagementService.ListVMImages:output_type -> heracles.v1.ListVMImagesResponse
+	73, // 91: heracles.v1.ManagementService.ListVMImageUsers:output_type -> heracles.v1.ListVMImageUsersResponse
+	76, // 92: heracles.v1.ManagementService.InspectVMImage:output_type -> heracles.v1.InspectVMImageResponse
+	78, // 93: heracles.v1.ManagementService.DeleteVMImage:output_type -> heracles.v1.DeleteVMImageResponse
+	61, // [61:94] is the sub-list for method output_type
+	28, // [28:61] is the sub-list for method input_type
 	28, // [28:28] is the sub-list for extension type_name
 	28, // [28:28] is the sub-list for extension extendee
 	0,  // [0:28] is the sub-list for field type_name
@@ -5498,18 +5381,18 @@ func file_heracles_v1_management_proto_init() {
 		return
 	}
 	file_heracles_v1_topology_proto_init()
-	file_heracles_v1_management_proto_msgTypes[2].OneofWrappers = []any{
+	file_heracles_v1_management_proto_msgTypes[0].OneofWrappers = []any{
 		(*BeginUploadRequest_ScenarioImport)(nil),
 		(*BeginUploadRequest_VmImage)(nil),
 	}
-	file_heracles_v1_management_proto_msgTypes[47].OneofWrappers = []any{}
+	file_heracles_v1_management_proto_msgTypes[45].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_heracles_v1_management_proto_rawDesc), len(file_heracles_v1_management_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   82,
+			NumMessages:   80,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

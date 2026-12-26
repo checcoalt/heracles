@@ -199,7 +199,7 @@ Scenario files, import and export, downloads, and upload sessions. All values po
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `import_max_bytes` | `67108864` | Size of an archive uploaded to be imported. What it unpacks to has the limits of any scenario, `[vcs]` `subtree_max_*`. |
-| `download_chunk_bytes` | `65536` | Size of each chunk of a streamed download: an export, a scenario file, an observed run or one of its files. It is also the longest line of a node's log sent whole. |
+| `download_chunk_bytes` | `65536` | Size of each chunk of a file sent to a client: an export, a scenario file, an observed run or one of its files. It is also the longest line of a node's log sent whole. |
 | `max_file_bytes` | `1048576` | Size of one scenario file written through the API, or read as text to be edited; a download has no limit. |
 | `node_code_max_bytes` | `67108864` | Size of the file a node's signals are read from (its script, FMU or OpenPLC program), and of each file read out of an OpenPLC program. |
 | `vm_image_max_bytes` | `17179869184` | Size of one disk image uploaded into the `vm` library. |

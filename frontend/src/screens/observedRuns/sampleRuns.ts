@@ -1,7 +1,6 @@
 /** Sample runs, files and model calls, used until the page is wired to the API. */
 import { pretend } from '../../api/pretend';
 import { sampleReader } from '../../features/conversation/sampleConversation';
-import type { DownloadRun } from './downloads';
 import type { ObservedFile, ObservedRun, RunRef, RunWithFiles, ScenarioRef } from './types';
 
 const MIB = 1024 ** 2;
@@ -193,27 +192,6 @@ export function sampleFiles(r: ObservedRun): ObservedFile[] {
 /** No runs at all. */
 export const NO_RUNS: readonly ObservedRun[] = [];
 
-/** Pretends to stream a run of `sizeBytes` in steps, for stories and tests. */
-export function pretendDownload(sizeBytes: number): DownloadRun {
-  return (_run, onProgress, signal) =>
-    new Promise((resolve, reject) => {
-      let received = 0;
-      const step = Math.max(1, sizeBytes / 20);
-      const t = window.setInterval(() => {
-        received = Math.min(sizeBytes, received + step);
-        onProgress(received);
-        if (received >= sizeBytes) {
-          window.clearInterval(t);
-          resolve();
-        }
-      }, 150);
-      signal.addEventListener('abort', () => {
-        window.clearInterval(t);
-        reject(new DOMException('Cancelled', 'AbortError'));
-      });
-    });
-}
-
 /** The sample run a ref names. */
 function sampleRunOf(ref: RunRef): ObservedRun | undefined {
   return SAMPLE_RUNS.find((r) => r.scenarioId === ref.scenarioId && r.runId === ref.runId);
@@ -232,8 +210,7 @@ export function sampleRunCalls(runs: readonly ObservedRun[] = SAMPLE_RUNS) {
       const sizes = refs.map((ref) => sampleRunOf(ref)?.sizeBytes ?? 0);
       return sizes.reduce((a, b) => a + b, 0);
     },
-    downloadRun: ((ref, onProgress, signal) =>
-      pretendDownload(sampleRunOf(ref)?.sizeBytes ?? 1)(ref, onProgress, signal)) satisfies DownloadRun,
+    downloadRun: () => undefined,
     loadRun: async (ref: RunRef): Promise<RunWithFiles | null> => {
       await pretend(300);
       const run = sampleRunOf(ref);
@@ -241,6 +218,6 @@ export function sampleRunCalls(runs: readonly ObservedRun[] = SAMPLE_RUNS) {
     },
     readFrom: (_ref: RunRef, path: string, offset: number) =>
       sampleReader(path.split('/')[1] ?? '')(path, offset),
-    downloadFile: () => pretend(500),
+    downloadFile: () => undefined,
   };
 }

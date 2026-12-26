@@ -1,7 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { describe, expect, it } from 'vitest';
-import { collect } from './download';
 import { ObservedRunSchema } from './generated/heracles/v1/control_pb';
 import { actorsOf, runFromWire } from './observedRuns';
 
@@ -129,19 +128,5 @@ describe('actorsOf', () => {
         { path: 'nodes/plc-1/exchanges.jsonl', sizeBytes: 9 },
       ]),
     ).toEqual(['blue-team', 'red-2', 'red-10', 'red-team']);
-  });
-});
-
-describe('collect', () => {
-  it('joins the chunks of a stream and reports the bytes as they arrive', async () => {
-    async function* stream() {
-      await Promise.resolve();
-      yield { chunk: new Uint8Array([104, 105]) };
-      yield { chunk: new Uint8Array([33]) };
-    }
-    const seen: number[] = [];
-    const blob = await collect(stream(), (n) => seen.push(n));
-    expect(await blob.text()).toBe('hi!');
-    expect(seen).toEqual([2, 3]);
   });
 });

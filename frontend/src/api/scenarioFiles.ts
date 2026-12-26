@@ -1,7 +1,7 @@
 import { Code, ConnectError, type Client } from '@connectrpc/connect';
 import type { ScenarioFile } from '../screens/scenarioEditor/files/types';
 import { managementClient } from './client';
-import { collect } from './download';
+import { collect, startDownload } from './download';
 import { ApiError, call, toApiError } from './errors';
 import type { ListScenarioFilesResponse, ManagementService } from './generated/heracles/v1/management_pb';
 import type { SourceRevisions } from './sourceRevisions';
@@ -32,7 +32,10 @@ export interface ScenarioFilesApi {
   makeFolder: (path: string, read: string) => Promise<string>;
   /** Moves a file or folder; the nodes that name it follow, on the backend. */
   rename: (from: string, to: string, read: string) => Promise<string>;
+  /** The bytes of a file, for the page itself: a picture to show, what Undo puts back. */
   download: (path: string) => Promise<Blob>;
+  /** Starts the browser's download of a file. */
+  startDownload: (path: string) => void;
 }
 
 /** A write refused because the sources changed since the revision it carried (ABORTED). */
@@ -141,5 +144,8 @@ export function scenarioFilesApi(
         return { revision: expectedRevision };
       }),
     download: (path) => call(() => collect(management.downloadScenarioFile({ scenarioId, path }))),
+    startDownload: (path) => {
+      startDownload(['scenarios', scenarioId, 'file'], { path });
+    },
   };
 }

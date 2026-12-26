@@ -9,7 +9,7 @@ import (
 
 // streamScope ends every stream when shutdown starts, while unary requests
 // keep their own context and drain: Connect streaming handlers through its
-// interceptor, the node WebSockets through Wrap.
+// interceptor, the node WebSockets and the downloads through Wrap.
 type streamScope struct {
 	ctx context.Context
 	end context.CancelFunc
@@ -55,7 +55,7 @@ func (s *streamScope) WrapStreamingHandler(next connect.StreamingHandlerFunc) co
 	}
 }
 
-// Wrap runs a WebSocket handler on a request context the scope ends.
+// Wrap runs a WebSocket or download handler on a request context the scope ends.
 func (s *streamScope) Wrap(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, release := s.bind(r.Context())

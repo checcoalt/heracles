@@ -613,7 +613,7 @@ func (h *ControlHandler) ListObservedRuns(ctx context.Context, req *connect.Requ
 
 // GetObservedRun returns one observer run with its files.
 func (h *ControlHandler) GetObservedRun(ctx context.Context, req *connect.Request[heraclesv1.GetObservedRunRequest]) (*connect.Response[heraclesv1.GetObservedRunResponse], error) {
-	id, runID, err := scenarioAndRun(req.Msg)
+	id, runID, err := scenarioAndRun(req.Msg.GetScenarioId(), req.Msg.GetRunId())
 	if err != nil {
 		return nil, err
 	}
@@ -629,16 +629,13 @@ func (h *ControlHandler) GetObservedRun(ctx context.Context, req *connect.Reques
 	}), nil
 }
 
-// scenarioAndRun trims the scenario id and the run id of msg, the first empty one
+// scenarioAndRun trims a request's scenario id and run id, the first empty one
 // InvalidArgument.
-func scenarioAndRun(msg interface {
-	GetScenarioId() string
-	GetRunId() string
-}) (id, run string, err error) {
-	if id, err = scenarioID(msg.GetScenarioId()); err != nil {
+func scenarioAndRun(rawID, rawRun string) (id, run string, err error) {
+	if id, err = scenarioID(rawID); err != nil {
 		return "", "", err
 	}
-	run, err = requiredField("run_id", msg.GetRunId())
+	run, err = requiredField("run_id", rawRun)
 	return id, run, err
 }
 
@@ -708,7 +705,7 @@ func optionalTime(t *time.Time) *timestamppb.Timestamp {
 // DownloadObservedFile streams one file of an observer run to the client, from the
 // request's offset on, in fixed-size chunks.
 func (h *ControlHandler) DownloadObservedFile(ctx context.Context, req *connect.Request[heraclesv1.DownloadObservedFileRequest], stream *connect.ServerStream[heraclesv1.DownloadObservedFileResponse]) error {
-	id, runID, err := scenarioAndRun(req.Msg)
+	id, runID, err := scenarioAndRun(req.Msg.GetScenarioId(), req.Msg.GetRunId())
 	if err != nil {
 		return err
 	}
@@ -721,27 +718,11 @@ func (h *ControlHandler) DownloadObservedFile(ctx context.Context, req *connect.
 	})
 }
 
-// DownloadObservedRun streams one observer run's directory to the client as
-// a gzip-compressed tar, in fixed-size chunks.
-func (h *ControlHandler) DownloadObservedRun(ctx context.Context, req *connect.Request[heraclesv1.DownloadObservedRunRequest], stream *connect.ServerStream[heraclesv1.DownloadObservedRunResponse]) error {
-	id, runID, err := scenarioAndRun(req.Msg)
-	if err != nil {
-		return err
-	}
-	rc, err := h.control.DownloadObservedRun(ctx, id, runID)
-	if err != nil {
-		return mapControlError(err)
-	}
-	return sendChunks(rc, h.chunkBytes, false, mapControlError, func(chunk []byte) error {
-		return stream.Send(&heraclesv1.DownloadObservedRunResponse{Chunk: chunk})
-	})
-}
-
 // DeleteObservedRuns deletes the named observer runs.
 func (h *ControlHandler) DeleteObservedRuns(ctx context.Context, req *connect.Request[heraclesv1.DeleteObservedRunsRequest]) (*connect.Response[heraclesv1.DeleteObservedRunsResponse], error) {
 	refs := make([]orchestration.ObservedRunRef, len(req.Msg.GetRuns()))
 	for i, r := range req.Msg.GetRuns() {
-		id, runID, err := scenarioAndRun(r)
+		id, runID, err := scenarioAndRun(r.GetScenarioId(), r.GetRunId())
 		if err != nil {
 			return nil, err
 		}

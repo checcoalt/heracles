@@ -95,20 +95,6 @@ SIGNAL_DIRECTION_INPUT: SignalDirection
 SIGNAL_DIRECTION_OUTPUT: SignalDirection
 SIGNAL_DIRECTION_MEMORY: SignalDirection
 
-class ExportRequest(_message.Message):
-    __slots__ = ("scenario_id", "include_secrets")
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    INCLUDE_SECRETS_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    include_secrets: bool
-    def __init__(self, scenario_id: _Optional[str] = ..., include_secrets: _Optional[bool] = ...) -> None: ...
-
-class ExportResponse(_message.Message):
-    __slots__ = ("chunk",)
-    CHUNK_FIELD_NUMBER: _ClassVar[int]
-    chunk: bytes
-    def __init__(self, chunk: _Optional[bytes] = ...) -> None: ...
-
 class BeginUploadRequest(_message.Message):
     __slots__ = ("scenario_import", "vm_image", "size_bytes")
     SCENARIO_IMPORT_FIELD_NUMBER: _ClassVar[int]

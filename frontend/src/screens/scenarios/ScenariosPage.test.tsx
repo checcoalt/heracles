@@ -273,4 +273,22 @@ describe('ScenariosPage and the backend', () => {
     expect(router.state.location.pathname).toBe('/scenarios/dnp3-substation');
     expect(router.state.location.search).toBe('?panel=problems');
   });
+
+  it('has the browser download an exported scenario, without its secrets unless asked', async () => {
+    const exportArchive = vi.fn(() => Promise.resolve());
+    await renderPage({ exportArchive });
+    const trigger = screen.getByRole('button', { name: 'Actions for DNP3 substation' });
+    await userEvent.click(trigger);
+    const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
+    if (!menu) throw new Error('no menu');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^Export/, hidden: true }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Export' }));
+    expect(exportArchive).toHaveBeenCalledExactlyOnceWith('dnp3-substation', false);
+    expect(
+      await screen.findByText('Downloading dnp3-substation.tar.gz: your browser shows the progress.', {
+        selector: 'p',
+      }),
+    ).toBeTruthy();
+  });
 });

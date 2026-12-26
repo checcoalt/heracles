@@ -38,24 +38,6 @@ func NewManagementHandler(mgmt management.Management, chunkBytes int, logger *sl
 // ManagementHandler implements the generated Connect server interface.
 var _ heraclesv1connect.ManagementServiceHandler = (*ManagementHandler)(nil)
 
-// Export packages a scenario's source and streams the archive to the client in
-// fixed-size chunks until it is fully sent or the client disconnects. The
-// archive carries the stored secrets only when the request sets
-// include_secrets.
-func (h *ManagementHandler) Export(ctx context.Context, req *connect.Request[heraclesv1.ExportRequest], stream *connect.ServerStream[heraclesv1.ExportResponse]) error {
-	id, err := scenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return err
-	}
-	rc, err := h.mgmt.Export(ctx, id, req.Msg.GetIncludeSecrets())
-	if err != nil {
-		return mapManagementError(err)
-	}
-	return sendChunks(rc, h.chunkBytes, false, mapManagementError, func(chunk []byte) error {
-		return stream.Send(&heraclesv1.ExportResponse{Chunk: chunk})
-	})
-}
-
 // BeginUpload opens an upload session for a scenario archive to import or a
 // disk image for the vm/ library, whichever target the request sets.
 func (h *ManagementHandler) BeginUpload(ctx context.Context, req *connect.Request[heraclesv1.BeginUploadRequest]) (*connect.Response[heraclesv1.BeginUploadResponse], error) {

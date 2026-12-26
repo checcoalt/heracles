@@ -9,6 +9,7 @@ package e2e
 import (
 	"context"
 	"errors"
+	"io"
 	"math"
 	"net/http"
 	"os"
@@ -192,6 +193,27 @@ func download(t *testing.T, srv *harness.Server, id, runID, path string) []byte 
 	}
 	if err := stream.Err(); err != nil {
 		t.Fatalf("DownloadObservedFile(%s): %v", path, err)
+	}
+	return content
+}
+
+// save returns the file a page of the backend's own site downloads from address under
+// /download/, which must be named name.
+func save(t *testing.T, srv *harness.Server, address, name string) []byte {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.BaseURL+"/download/"+address, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("download %s: %v", address, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	content, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Disposition") != "attachment; filename="+name {
+		t.Fatalf("download %s = %s %v, %d bytes, %v; want %s", address, resp.Status, resp.Header, len(content), err, name)
 	}
 	return content
 }
