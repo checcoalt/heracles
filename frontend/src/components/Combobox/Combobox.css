@@ -70,6 +70,12 @@
   cursor: pointer;
 }
 
+/* An option of a list where nothing stays chosen: no room for the tick. */
+.hs-option--plain {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-inline-start: var(--space-3);
+}
+
 .hs-option__label {
   overflow-wrap: anywhere;
 }

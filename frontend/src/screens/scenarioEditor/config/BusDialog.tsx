@@ -70,26 +70,26 @@ export function BusDialog({
       dirtyName={bus.name}
       {...(readOnly ? {} : { onSaveAndClose: save })}
       onClose={onClose}
-      footer={(requestClose) =>
-        readOnly ? (
-          <Button label="Close" onClick={requestClose} />
-        ) : (
-          <>
-            {onDelete && (
-              <Button
-                label="Delete bus"
-                icon={TrashIcon}
-                variant="danger"
-                onClick={() => {
-                  onDelete();
-                  onClose();
-                }}
-              />
-            )}
-            <Button label="Cancel" onClick={requestClose} />
-            <Button label="Save" variant="primary" onClick={save} />
-          </>
-        )
+      footer={
+        readOnly
+          ? undefined
+          : (requestClose) => (
+              <>
+                {onDelete && (
+                  <Button
+                    label="Delete bus"
+                    icon={TrashIcon}
+                    variant="danger"
+                    onClick={() => {
+                      onDelete();
+                      onClose();
+                    }}
+                  />
+                )}
+                <Button label="Cancel" onClick={requestClose} />
+                <Button label="Save" variant="primary" onClick={save} />
+              </>
+            )
       }
     >
       <FieldGroup columns={2}>

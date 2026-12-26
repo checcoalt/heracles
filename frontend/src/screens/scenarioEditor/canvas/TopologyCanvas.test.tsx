@@ -201,7 +201,10 @@ describe('TopologyCanvas', () => {
     await user.keyboard('l');
     const picker = screen.getByRole('dialog', { name: 'Link plc-1 eth2' });
     expect(picker.textContent).toContain('ecu-1');
-    await user.type(screen.getByRole('combobox', { name: 'Filter nodes' }), 'sw');
+    // A press beside the field leaves it the focus, so the list stays.
+    await user.click(within(picker).getByText(/^Link/));
+    expect(picker.isConnected).toBe(true);
+    await user.type(screen.getByRole('combobox', { name: 'Filter nodes' }), 'SW');
     await user.keyboard('{Enter}');
     expect(state().links).toBe(LINKS.length + 1);
     expect(state().undo).toMatch(/^Undo link of plc-1 eth2 to sw-1 /);

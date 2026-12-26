@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { ControlBox } from '../../../components';
+import { SearchIcon } from '../../../icons';
 import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
 import { linkTarget, targetNote, type LinkStart } from './linking';
 
@@ -27,7 +29,9 @@ export function LinkPicker({ from, nodes, links, onChoose, onCancel }: LinkPicke
   }, []);
 
   const rows = nodes
-    .filter((n) => n.node.name !== from.node && n.node.name.includes(filter.trim()))
+    .filter(
+      (n) => n.node.name !== from.node && n.node.name.toLowerCase().includes(filter.trim().toLowerCase()),
+    )
     .map((n) => ({ name: n.node.name, target: linkTarget({ nodes, links }, from, n) }));
   const choosable = rows.filter((r) => r.target.ok);
   const current = choosable[Math.min(active, choosable.length - 1)];
@@ -48,30 +52,42 @@ export function LinkPicker({ from, nodes, links, onChoose, onCancel }: LinkPicke
   };
 
   return (
-    <div className="sc-canvas__picker" role="dialog" aria-label={`Link ${from.node} ${from.iface}`}>
+    <div
+      className="sc-canvas__picker"
+      role="dialog"
+      aria-label={`Link ${from.node} ${from.iface}`}
+      onMouseDown={(e) => {
+        // A press beside the field leaves it the focus: losing it closes the list.
+        if (e.target !== inputRef.current) e.preventDefault();
+      }}
+    >
       <p className="sc-canvas__picker-title">
         Link <span className="sc-canvas__mono">{`${from.node} ${from.iface}`}</span> to
       </p>
-      <input
-        ref={inputRef}
-        className="sc-canvas__filter"
-        type="search"
-        placeholder="Filter nodes"
-        aria-label="Filter nodes"
-        role="combobox"
-        aria-expanded
-        aria-controls={listId}
-        aria-activedescendant={current ? `${listId}-${current.name}` : undefined}
-        value={filter}
-        onChange={(e) => {
-          setFilter(e.target.value);
-          setActive(0);
-        }}
-        onKeyDown={onKey}
-        onBlur={(e) => {
-          if (!e.currentTarget.parentElement?.contains(e.relatedTarget)) onCancel();
-        }}
-      />
+      <ControlBox size="sm">
+        <span className="hs-control__affix">
+          <SearchIcon className="hs-icon" aria-hidden />
+        </span>
+        <input
+          ref={inputRef}
+          type="search"
+          placeholder="Filter nodes"
+          aria-label="Filter nodes"
+          role="combobox"
+          aria-expanded
+          aria-controls={listId}
+          aria-activedescendant={current ? `${listId}-${current.name}` : undefined}
+          value={filter}
+          onChange={(e) => {
+            setFilter(e.target.value);
+            setActive(0);
+          }}
+          onKeyDown={onKey}
+          onBlur={(e) => {
+            if (!e.currentTarget.closest('[role="dialog"]')?.contains(e.relatedTarget)) onCancel();
+          }}
+        />
+      </ControlBox>
       <ul className="sc-canvas__options" role="listbox" id={listId} aria-label="Nodes">
         {rows.map((r) => (
           <li
@@ -80,20 +96,16 @@ export function LinkPicker({ from, nodes, links, onChoose, onCancel }: LinkPicke
             role="option"
             aria-selected={r.name === current?.name}
             aria-disabled={!r.target.ok || undefined}
-            className={`sc-canvas__option${r.name === current?.name ? ' is-active' : ''}`}
-            onPointerDown={(e) => {
-              // Keeps focus in the filter field so blur does not close the picker before click runs.
-              e.preventDefault();
-            }}
+            className={`hs-option hs-option--plain${r.name === current?.name ? ' is-active' : ''}`}
             onClick={() => {
               if (r.target.ok) onChoose(r.name);
             }}
           >
-            <span className="sc-canvas__mono">{r.name}</span>
-            <span className="sc-canvas__note">{targetNote(r.target)}</span>
+            <span className="hs-option__label">{r.name}</span>
+            <span className="hs-option__meta">{targetNote(r.target)}</span>
           </li>
         ))}
-        {rows.length === 0 && <li className="sc-canvas__note">No node matches.</li>}
+        {rows.length === 0 && <li className="hs-listbox__note">No node matches.</li>}
       </ul>
     </div>
   );

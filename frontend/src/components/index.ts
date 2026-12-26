@@ -1,7 +1,7 @@
 /** The component catalog: screens import from here, never from a file inside a component. */
 export { Button, ButtonLink } from './Button';
 export type { ButtonProps, ButtonVariant } from './Button';
-export { Field, FieldError, FormValidationScope, FormValidator, useFormValidator } from './Field';
+export { ControlBox, Field, FieldError, FormValidationScope, FormValidator, useFormValidator } from './Field';
 export type { FieldProps, FormValidationScopeProps } from './Field';
 export { Select } from './Select';
 export type { SelectOption, SelectProps } from './Select';
@@ -124,7 +124,6 @@ export type {
   ProseDocument,
   ProseHeading,
   ProseInline,
-  ProseLink,
   ProseProps,
   ResolvedLink,
 } from './Prose';
