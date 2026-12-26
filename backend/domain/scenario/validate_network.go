@@ -426,8 +426,8 @@ func (rb rawBus) validate(byName map[string]schema.Node) (schema.Bus, error) {
 	return schema.Bus{Name: rb.Name, Kind: kind, Members: rb.Members, CAN: can}, nil
 }
 
-// validateCAN checks a CAN bus's line settings; the block is optional (the
-// host default bitrate applies).
+// validateCAN checks a CAN bus's line settings; the block is optional (without
+// one schema.DefaultCANBitrate applies).
 func validateCAN(rc *schema.CANBus) (*schema.CANBus, error) {
 	if rc == nil {
 		return nil, nil

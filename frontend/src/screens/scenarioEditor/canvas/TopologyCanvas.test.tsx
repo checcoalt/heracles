@@ -19,9 +19,12 @@ const MODEL: CanvasModel = {
 /** The canvas with its state printed, so tests read positions, selection and history. */
 function Harness({
   locked,
+  model = MODEL,
   ...rest
-}: Partial<Pick<TopologyCanvasProps, 'locked' | 'onNotice' | 'nodeStates' | 'onResetNode'>>) {
-  const canvas = useCanvas(MODEL, 'swat-s1');
+}: Partial<Pick<TopologyCanvasProps, 'locked' | 'onNotice' | 'nodeStates' | 'onResetNode'>> & {
+  model?: typeof MODEL;
+}) {
+  const canvas = useCanvas(model, 'swat-s1');
   return (
     <>
       <TopologyCanvas canvas={canvas} label="Topology" locked={locked} {...rest} />
@@ -34,6 +37,7 @@ function Harness({
           zoom: useViewport(canvas.viewport, (v) => v.zoom),
           undo: canvas.undoLabel ?? '',
           link: canvas.selectedLink ?? '',
+          gesturing: canvas.gesturing,
         })}
       </output>
     </>
@@ -48,6 +52,7 @@ interface State {
   zoom: number;
   undo: string;
   link: string;
+  gesturing: boolean;
 }
 
 /** The harness's printed state. */
@@ -55,12 +60,15 @@ function state(): State {
   return JSON.parse(screen.getByTestId('state').textContent) as State;
 }
 
-/** A node's body button. */
-function body(name: string): HTMLElement {
-  const el = document.querySelector<HTMLElement>(`[data-node="${name}"] .sc-topo-node__body`);
-  if (!el) throw new Error(`no ${name}`);
+/** The first element a selector finds, for what the canvas draws with no role of its own. */
+function element(selector: string): HTMLElement {
+  const el = document.querySelector<HTMLElement>(selector);
+  if (!el) throw new Error(`no ${selector}`);
   return el;
 }
+
+/** A node's body button. */
+const body = (name: string) => element(`[data-node="${name}"] .sc-topo-node__body`);
 
 /** An open menu by its label; jsdom never shows a popover, so its accessible name is not computed. */
 function menuNamed(label: string): HTMLElement {
@@ -84,11 +92,19 @@ describe('TopologyCanvas', () => {
 
   it('selects the nodes a box wholly covers, and offers the selection bar', () => {
     render(<Harness />);
-    const scene = document.querySelector('.sc-topo-scene');
-    if (!scene) throw new Error('no scene');
-    drag(scene, [10, 250], [560, 350]);
+    drag(element('.sc-topo-scene'), [10, 250], [560, 350]);
     expect(state().sel).toEqual(['plc-1', 'hmi-1']);
     expect(screen.getByRole('toolbar', { name: 'Selection' }).textContent).toContain('2 nodes selected');
+  });
+
+  it('deletes what a selection box took, with the focus on the canvas', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    drag(element('.sc-topo-scene'), [10, 250], [560, 350]);
+    await user.keyboard('{Delete}');
+    expect(state().names).not.toContain('plc-1');
+    expect(state().names).not.toContain('hmi-1');
+    expect(state().undo).toBe('Undo delete of 2 nodes');
   });
 
   it('selects on click, adds with Shift, and toggles with Ctrl', () => {
@@ -112,6 +128,22 @@ describe('TopologyCanvas', () => {
     body('flow-3').focus();
     await user.keyboard('{Control>}z{/Control}');
     expect(state().at['flow-3']).toEqual([580, 480]);
+  });
+
+  it('leaves no gesture and no undo step after a press that moves by one pixel', () => {
+    render(<Harness />);
+    drag(body('flow-3'), [600, 500], [601, 500]);
+    expect(state().gesturing).toBe(false);
+    expect(state().undo).toBe('');
+  });
+
+  it('leaves a node off the grid where it is after a press that moves by one pixel', () => {
+    const nodes = MODEL.nodes.map((n) => (n.node.name === 'flow-3' ? { ...n, x: n.x + 13 } : n));
+    render(<Harness model={{ ...MODEL, nodes }} />);
+    const before = state().at['flow-3'];
+    drag(body('flow-3'), [600, 500], [601, 500]);
+    expect(state().at['flow-3']).toEqual(before);
+    expect(state().undo).toBe('');
   });
 
   it('moves the selection with the arrows, a grid step or five with Shift', async () => {
@@ -178,12 +210,20 @@ describe('TopologyCanvas', () => {
 
   it('draws a link by dragging from a pin onto a node', () => {
     render(<Harness />);
-    const pin = document.querySelector('[data-node="plc-1"] [data-pin="eth2"]');
-    if (!pin) throw new Error('no pin');
-    const target = document.querySelector('[data-node="hmi-1"]');
+    const pin = element('[data-node="plc-1"] [data-pin="eth2"]');
+    const target = element('[data-node="hmi-1"]');
     document.elementFromPoint = () => target;
     drag(pin, [160, 260], [400, 300]);
     expect(state().links).toBe(LINKS.length + 1);
+  });
+
+  it('draws no link when the cable is released past the node it crossed', () => {
+    render(<Harness />);
+    const pin = element('[data-node="plc-1"] [data-pin="eth2"]');
+    const crossed = element('[data-node="hmi-1"]');
+    document.elementFromPoint = (x) => (x < 400 ? crossed : null);
+    drag(pin, [160, 260], [600, 300]);
+    expect(state().links).toBe(LINKS.length);
   });
 
   it('zooms with Ctrl and the wheel and pans with the wheel alone', () => {

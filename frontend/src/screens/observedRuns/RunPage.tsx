@@ -26,6 +26,7 @@ import { startedText } from './runs';
 import { KNOWN_FORMAT, type ObservedRun, type RunRef, type RunWithFiles, type ScenarioRef } from './types';
 import './ObservedRunsPage.css';
 import { errorMessage } from '../../format/errorMessage';
+import { useCopy } from '../../hooks/useCopy';
 import { useResource } from '../../hooks/useResource';
 import { LoadFailed, StaleNotice } from '../../features/loading/LoadFailed';
 
@@ -61,6 +62,7 @@ export function RunPage(props: RunPageProps) {
   const { loadRun, readFrom, downloadFile, downloadRun, deleteRuns, scenarios, pollMs = 5000 } = props;
   const ref = useMemo(() => ({ scenarioId, runId }), [scenarioId, runId]);
   const toast = useToast();
+  const copy = useCopy();
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
   const [deleting, setDeleting] = useState(false);
@@ -84,21 +86,6 @@ export function RunPage(props: RunPageProps) {
       })
       .catch((e: unknown) => {
         toast({ tone: 'danger', text: `Could not download ${name}.`, detail: errorMessage(e) });
-      });
-  };
-
-  const copy = (text: string, what: string) => {
-    void navigator.clipboard
-      .writeText(text)
-      .then(() => {
-        toast({ text: `Copied ${text}.` });
-      })
-      .catch(() => {
-        toast({
-          tone: 'danger',
-          text: `Could not copy the ${what}.`,
-          detail: 'The browser refused the clipboard.',
-        });
       });
   };
 
@@ -203,7 +190,7 @@ export function RunPage(props: RunPageProps) {
                 sizeOf={(path) => files.find((f) => f.path === path)?.sizeBytes}
                 onDownload={saveFile}
                 onCopy={(id) => {
-                  copy(id, 'call id');
+                  copy(id, `Copied ${id}.`, 'Select the call id and press Ctrl+C.');
                 }}
               />
             ),
@@ -239,7 +226,7 @@ export function RunPage(props: RunPageProps) {
                 label="Copy run id"
                 icon={CopyIcon}
                 onClick={() => {
-                  copy(run.runId, 'run id');
+                  copy(run.runId, `Copied ${run.runId}.`, 'Select the run id and press Ctrl+C.');
                 }}
               />
               <Button

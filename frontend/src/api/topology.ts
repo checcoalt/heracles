@@ -30,6 +30,7 @@ import { runApi, type ScenarioRun } from './run';
 import { detailsFromWire } from './scenarios';
 import { radioFields, radioToWire } from './radio';
 import { SourceRevisions } from './sourceRevisions';
+import { newId } from './newId';
 import { mergeTopology, nodeId } from './topologyMerge';
 import { same } from './same';
 import {
@@ -368,6 +369,8 @@ export function modelFromWire(t: Topology, icon: IconFinder): CanvasModel {
     const bottom = members.length > 0 ? Math.max(...members.map((p) => p.y + nodeBox(p, 'card').height)) : 0;
     const at = Object.hasOwn(t.busLayout, b.name) ? t.busLayout[b.name] : undefined;
     return {
+      // The backend gives a bus no id: its name when it is read is the canvas's.
+      id: b.name,
       name: b.name,
       ...(b.can && b.can.bitrate > 0 && { bitrate: b.can.bitrate }),
       x: at?.x ?? left,
@@ -443,8 +446,9 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
     const out = kept
       ? create(BusSchema, { ...clone(BusSchema, kept), members })
       : create(BusSchema, { name: b.name, kind: 'can', members });
-    // The canvas's bitrate wins; without one the bus keeps what it had (the host default if unset).
+    // The canvas decides the bitrate, none being the default.
     if (b.bitrate) out.can = create(CanBusSchema, { bitrate: b.bitrate });
+    else delete out.can;
     return out;
   });
   const busLayout = Object.fromEntries(model.buses.map((b) => [b.name, { x: b.x, y: b.y }]));
@@ -465,7 +469,6 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
     types: typesOf(model.nodes.map((p) => p.node)),
     nodes,
     links,
-    signals: base.signals,
     layout,
     buses,
     busLayout,
@@ -657,8 +660,10 @@ export async function openScenario(id: string, adopt: Adopt): Promise<OpenScenar
       const changed = !same(base, theirs);
       base = theirs;
       revision = at;
+      const drawn = modelFromWire(merged, icon);
+      const busIds = new Map(model.buses.map((b) => [b.name, b.id]));
       return {
-        model: modelFromWire(merged, icon),
+        model: { ...drawn, buses: drawn.buses.map((b) => ({ ...b, id: busIds.get(b.name) ?? b.id })) },
         pending: !same(merged, theirs),
         changed,
       };
@@ -689,7 +694,7 @@ export async function openScenario(id: string, adopt: Adopt): Promise<OpenScenar
     return {
       scenario: read.scenario,
       run,
-      session: crypto.randomUUID(),
+      session: newId(),
       revisions,
       revision: () => revisions.settled(revision),
       library,

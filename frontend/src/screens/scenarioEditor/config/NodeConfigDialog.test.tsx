@@ -454,6 +454,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
             section: 'Signals',
             problem: 'x',
             remedy: 'y',
+            severity: 'error',
           },
         ]}
         onSave={() => undefined}

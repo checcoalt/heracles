@@ -775,17 +775,6 @@ func noHardware() *hardware.Manager {
 	return hardware.NewManager(nil, nil, nil, hardware.Plan{}, "")
 }
 
-// oneSignalScenario is a scenario with one signal and no nodes.
-func oneSignalScenario() *schema.Scenario {
-	return &schema.Scenario{
-		Topology: schema.Topology{
-			Signals: []schema.Signal{
-				{ID: "s"},
-			},
-		},
-	}
-}
-
 // waitPhase waits up to two seconds for s to reach phase want.
 func waitPhase(t *testing.T, s *Session) {
 	const want = "running"

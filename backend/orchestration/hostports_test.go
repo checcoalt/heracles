@@ -47,8 +47,6 @@ func (p *fakePortProbe) probes() []string {
 
 // hostPortYAML publishes three host ports from two nodes.
 const hostPortYAML = `
-signals:
-  - id: s
 nodes:
   - {name: influx, image: img, published_ports: ["8086:8086/tcp", "8089:8089/udp"]}
   - {name: grafana, image: img, published_ports: ["3000:3000"]}
@@ -180,7 +178,7 @@ func TestDeployClaimsHostPortsUntilTeardown(t *testing.T) {
 // that knows it by another name, and free again once the first has stopped.
 func TestOneDeviceHasOneHolder(t *testing.T) {
 	root := t.TempDir()
-	const plant = "nodes: [{name: tank, runtime: plant, plant: {device: %s, sensors: [level], step: 50ms}}]\nsignals: [{id: level}]\n"
+	const plant = "nodes: [{name: tank, runtime: plant, plant: {device: %s, sensors: [level], step: 50ms}}]\n"
 	writeScenario(t, root, "demo", strings.Replace(plant, "%s", "mcu", 1))
 	writeScenario(t, root, "other", strings.Replace(plant, "%s", "board", 1))
 	o, _ := newOrchAndLibrary(t, root, &recordingDeployer{})

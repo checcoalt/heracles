@@ -13,7 +13,7 @@ import (
 
 // Control's lifecycle errors, sentinels the api layer maps to status codes.
 var (
-	// ErrNotDeployable ends the deploy of a scenario with any of the problems
+	// ErrNotDeployable ends the deploy of a scenario with any of the errors
 	// CheckScenario lists.
 	ErrNotDeployable = errors.New("scenario is not deployable")
 	// ErrShuttingDown refuses a deploy once the backend's shutdown started.
@@ -34,8 +34,9 @@ type Control interface {
 	// check on, close once it is fully up, or has failed or been stopped and its
 	// startup is undone.
 	Deploy(ctx context.Context, scenarioID, expectedRevision string, record bool) (Progress, error)
-	// CheckScenario returns every problem that keeps a scenario from
-	// deploying; none means it may deploy. Unknown ids are ErrScenarioNotFound.
+	// CheckScenario returns every problem of a scenario, the errors before the
+	// warnings; it may deploy when none is an error. Unknown ids are
+	// ErrScenarioNotFound.
 	CheckScenario(ctx context.Context, scenarioID string) ([]ScenarioProblem, error)
 	// Destroy stops a scenario, running or still starting, and releases its host
 	// resources; its events close when the scenario can be deployed again. The

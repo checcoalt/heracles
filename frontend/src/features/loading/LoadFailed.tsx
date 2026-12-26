@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Banner, Button, EmptyState } from '../../components';
 import { clock } from '../../format/clock';
 import { FailIcon, type IconComponent } from '../../icons';
@@ -9,6 +9,8 @@ export interface LoadFailedProps {
   /** Why, in the backend's or the error's own sentence. */
   reason: string;
   onRetry: () => void;
+  /** Another way out, after Retry. */
+  action?: ReactNode;
   /**
    * Something the backend itself could not reach, such as Docker: it is named in the title in
    * place of what the page reads, with its icon and what to do about it.
@@ -20,7 +22,7 @@ export interface LoadFailedProps {
  * A page's first read failed: the same message on every page, with the reason and Retry, which
  * takes focus so the keyboard starts on the way out.
  */
-export function LoadFailed({ what, reason, onRetry, dependency }: LoadFailedProps) {
+export function LoadFailed({ what, reason, onRetry, action, dependency }: LoadFailedProps) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('button')?.focus();
@@ -31,7 +33,12 @@ export function LoadFailed({ what, reason, onRetry, dependency }: LoadFailedProp
         icon={dependency?.icon ?? FailIcon}
         tone="danger"
         title={dependency ? `${dependency.name} is not reachable` : `Could not load ${what}`}
-        actions={<Button label="Retry" variant="primary" onClick={onRetry} />}
+        actions={
+          <>
+            <Button label="Retry" variant="primary" onClick={onRetry} />
+            {action}
+          </>
+        }
       >
         {dependency ? `${reason} ${dependency.remedy}` : reason}
       </EmptyState>

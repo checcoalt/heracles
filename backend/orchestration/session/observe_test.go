@@ -41,6 +41,7 @@ func TestObservedSessionRecordsIntoItsRun(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "src", "seed.txt"), []byte("seed"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	sc.Nodes[1].Controller.Outputs = []string{"s"}
 	sc.Nodes[0].Binds = []schema.Bind{{Source: "seed.txt", Path: "/data/seed.txt", Mode: schema.BindCopy}}
 	run := openTestRun(t, dir)
 	s := recordedSession(sc, dir, &recordingDeployer{copied: tarOf(t, "seed.txt", "evidence")}, run)
@@ -117,7 +118,7 @@ func TestObservedPaths(t *testing.T) {
 // TestEmitPublishesAtItsLevel checks Emit logs a message at the level it is given,
 // through the session's logger, which publishes it.
 func TestEmitPublishesAtItsLevel(t *testing.T) {
-	s := newTestSession(oneSignalScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{})
+	s := newTestSession(&schema.Scenario{}, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 	evs, _ := follow(t, s)
 	for _, level := range []slog.Level{slog.LevelInfo, slog.LevelWarn, slog.LevelError} {
 		s.Emit(level, "msg")

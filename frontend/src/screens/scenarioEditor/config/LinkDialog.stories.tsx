@@ -63,6 +63,7 @@ export const RunningLinkRefused: Story = {
 };
 
 const BUS = {
+  id: 'can-a',
   name: 'can-a',
   bitrate: 500_000,
   x: 0,

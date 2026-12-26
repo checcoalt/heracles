@@ -520,6 +520,20 @@ type OpenPLCSource struct {
 	Step    time.Duration
 }
 
+// ReadSignals returns the field-bus signals n reads: a plant's actuators, a
+// controller's or an openplc node's inputs.
+func (n Node) ReadSignals() []string {
+	switch {
+	case n.Plant != nil:
+		return n.Plant.Actuators
+	case n.Controller != nil:
+		return n.Controller.Inputs
+	case n.OpenPLC != nil:
+		return n.OpenPLC.Inputs
+	}
+	return nil
+}
+
 // WrittenSignals returns the field-bus signals n writes: a plant's sensors, a
 // controller's or an openplc node's outputs.
 func (n Node) WrittenSignals() []string {

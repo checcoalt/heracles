@@ -175,7 +175,7 @@ def scan(io, dt):
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	canMgr := canbus.NewManager(&socketcan.Client{}, buses, 500_000, 64, 100*time.Millisecond, nil)
+	canMgr := canbus.NewManager(&socketcan.Client{}, buses, 64, 100*time.Millisecond, nil)
 	if faults := canMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
 		t.Fatalf("attach CAN bus: %v", faults)
 	}

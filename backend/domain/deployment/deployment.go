@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/netip"
 	"slices"
 	"strings"
@@ -292,7 +293,15 @@ func (m *Manager) ifRunning(ctx context.Context, id string, do func() error) (ru
 	if err = do(); err == nil {
 		return true, nil
 	}
-	if netns, stateErr := m.netns(ctx, id); stateErr == nil && netns == "" {
+	// The namespace of a process that ended goes before the daemon says so: with it
+	// missing, wait for the daemon's word
+	stopped, missing := false, errors.Is(err, fs.ErrNotExist)
+	_ = poll(ctx, m.cfg.NetworkAttachTimeout, m.cfg.NetworkAttachInterval, func(ctx context.Context) (bool, error) {
+		netns, stateErr := m.netns(ctx, id)
+		stopped = stateErr == nil && netns == ""
+		return stopped || !missing, nil
+	})
+	if stopped {
 		return false, nil
 	}
 	return true, err

@@ -323,18 +323,10 @@ func TestRemoveDockerResource(t *testing.T) {
 }
 
 // TestDiagnosticsOfARunningScenario checks signal diagnostics reach the running
-// scenario's session: a value for a declared signal, a refusal for another.
+// scenario's session: a value for a signal a node writes, a refusal for another.
 func TestDiagnosticsOfARunningScenario(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-signals:
-  - id: s
-nodes:
-  - {name: a, image: img, interfaces: [{name: eth1}]}
-  - {name: b, image: img, interfaces: [{name: eth1}]}
-links:
-  - endpoints: [{node: a, iface: eth1}, {node: b, iface: eth1}]
-`)
+	writeSignalScenario(t, root, "s")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), false); err != nil {
 		t.Fatalf("Deploy = %v", err)

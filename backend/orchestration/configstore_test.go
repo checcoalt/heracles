@@ -160,7 +160,7 @@ func TestPutConfigScenariosDirDoesNotReachLibrary(t *testing.T) {
 	cfg := fullTestConfig(root)
 	o, _ := configOrchestrator(t, cfg)
 	lib := newTestLibrary(t, cfg, o, o.sources)
-	writeScenario(t, root, "demo", "signals: []\nnodes: []\n")
+	writeScenario(t, root, "demo", "nodes: []\n")
 	if _, err := o.PutConfig(t.Context(), map[string]string{"paths.scenarios_dir": t.TempDir()}, nil, nil); err != nil {
 		t.Fatalf("PutConfig: %v", err)
 	}

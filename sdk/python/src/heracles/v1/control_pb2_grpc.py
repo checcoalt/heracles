@@ -237,16 +237,17 @@ class ControlServiceServicer:
         revisions"): the revision is checked, and the sources snapshotted, before
         anything is read, so a scenario changed by another client meanwhile is refused
         (ABORTED with a SourceConflict detail) instead of deployed unseen. A scenario
-        with any of the problems CheckScenario lists fails with FAILED_PRECONDITION.
+        with any of the errors CheckScenario lists fails with FAILED_PRECONDITION; its
+        warnings do not stop it.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def CheckScenario(self, request, context):
-        """CheckScenario returns every problem that keeps a scenario from
-        deploying, all at once, from its current sources: the same Deploy refuses
-        it with. They are the nodes' code (signals it does not declare, an
+        """CheckScenario returns every problem of a scenario, all at once, from its
+        current sources: the errors, the same Deploy refuses it with, then the
+        warnings, which a deploy goes on with. They are the nodes' code (signals it does not declare, an
         OpenPLC program that is missing, is not one or does not compile), the
         descriptor's rules (unset secrets, field-bus signals, bus members,
         binding settings, CANopen, host ports published twice, interface names,

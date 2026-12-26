@@ -103,7 +103,6 @@ start_margin = "200ms"
 start_timeout = "60s"
 
 [can]
-default_bitrate = 500000
 tx_queue_frames = 64
 restart = "100ms"
 

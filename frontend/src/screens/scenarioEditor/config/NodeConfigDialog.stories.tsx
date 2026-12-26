@@ -88,6 +88,7 @@ export const FromProblem: Story = {
         section: 'Signals',
         problem: 'P101.cmd has two writers.',
         remedy: 'Keep one.',
+        severity: 'error',
       },
     ],
   },

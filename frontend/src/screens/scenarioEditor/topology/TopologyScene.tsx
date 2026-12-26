@@ -49,9 +49,11 @@ export function linkKey(l: SceneLink): string {
 
 /** A CAN bus: a bar tapped by the CAN interfaces that name it. */
 export interface SceneBus {
+  /** Its identity on this canvas: it stays when the bus is renamed. */
+  id: string;
   name: string;
-  /** In bit/s; absent is the host's default. */
-  bitrate?: number;
+  /** In bit/s; absent is the default, 500 kbit/s. */
+  bitrate?: number | undefined;
   x: number;
   y: number;
   width: number;

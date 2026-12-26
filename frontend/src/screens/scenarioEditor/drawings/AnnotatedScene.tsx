@@ -1,3 +1,4 @@
+import { DRAG_START } from '../canvas/viewport';
 import {
   useEffect,
   useMemo,
@@ -90,21 +91,20 @@ const START_COLOR: Record<DrawTool, AnnotationColor> = {
   image: 'neutral',
 };
 
-/** A pointer gesture in progress. */
-type Drag =
+/** A pointer gesture in progress; `moved` once the pointer went past DRAG_START. */
+type Drag = { start: Point; moved?: boolean } & (
   | {
       kind: 'move';
       id: string;
-      start: Point;
       base: readonly Drawing[];
       corners: ReadonlyMap<string, Point>;
       carry: { drawings: string[]; nodes: string[] };
-      moved: boolean;
     }
-  | { kind: 'resize'; id: string; handle: Handle; start: Point; base: Box }
-  | { kind: 'end'; id: string; which: 'from' | 'to'; start: Point }
-  | { kind: 'mid'; id: string; start: Point }
-  | { kind: 'create'; tool: DrawTool; start: Point; current: Point };
+  | { kind: 'resize'; id: string; handle: Handle; base: Box }
+  | { kind: 'end'; id: string; which: 'from' | 'to' }
+  | { kind: 'mid'; id: string }
+  | { kind: 'create'; tool: DrawTool; current: Point }
+);
 
 /** The scene point under a pointer, from the scene the event happened in, under a view zoomed by `scale`. */
 function scenePoint(
@@ -318,7 +318,6 @@ export function AnnotatedScene({
       base: drawings,
       corners: cornersOf(carry.nodes),
       carry,
-      moved: false,
     });
   };
 
@@ -345,9 +344,13 @@ export function AnnotatedScene({
       rect ? [(ev.clientX - rect.left) / scale, (ev.clientY - rect.top) / scale] : [ev.clientX, ev.clientY];
     const move = (ev: globalThis.PointerEvent) => {
       const p = fromRoot(ev);
+      if (!drag.moved) {
+        if (Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) * scale <= DRAG_START) return;
+        setDrag({ ...drag, moved: true });
+      }
       switch (drag.kind) {
         case 'create':
-          setDrag({ ...drag, current: p });
+          setDrag({ ...drag, moved: true, current: p });
           setHoverNode(drag.tool === 'flow' ? nodeAt(boxes, p)?.name : undefined);
           return;
         case 'move': {
@@ -361,7 +364,6 @@ export function AnnotatedScene({
           const dy = settled.y - b.y;
           setGuides(settled.guides);
           moveAll(drag.base, drag.corners, skip, dx, dy);
-          if (!drag.moved && (dx !== 0 || dy !== 0)) setDrag({ ...drag, moved: true });
           return;
         }
         case 'resize': {

@@ -83,8 +83,6 @@ func revision(t *testing.T, lib *management.Library) string {
 }
 
 const bindScenario = `
-signals:
-  - id: s
 nodes:
   - name: plc1
     image: img
@@ -160,7 +158,7 @@ func TestDeployConsumesSnapshotNotLiveSources(t *testing.T) {
 // destroyed, while editing stays allowed throughout.
 func TestDeleteRefusedInEveryDeployPhase(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "signals:\n  - id: s\nnodes:\n  - {name: plc1, image: img}\n")
+	writeScenario(t, root, "demo", "nodes:\n  - {name: plc1, image: img}\n")
 	dep := &gatedDeployer{recordingDeployer: &recordingDeployer{}, release: make(chan struct{})}
 	o, lib := newOrchAndLibrary(t, root, dep)
 	ctx := context.Background()
@@ -199,7 +197,7 @@ func TestDeleteRefusedInEveryDeployPhase(t *testing.T) {
 func TestDeployAndDeleteNeverBothWin(t *testing.T) {
 	for round := range 20 {
 		root := t.TempDir()
-		writeScenario(t, root, "demo", "signals:\n  - id: s\n")
+		writeScenario(t, root, "demo", "nodes: []\n")
 		o, lib := newOrchAndLibrary(t, root, &recordingDeployer{})
 		ctx := context.Background()
 		rev := revision(t, lib)
@@ -273,7 +271,7 @@ func TestFailedDeployReleasesLockAndSnapshot(t *testing.T) {
 // a Delete must present.
 func TestListCarriesRevisions(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "signals:\n  - id: s\n")
+	writeScenario(t, root, "demo", "nodes: []\n")
 	o, lib := newOrchAndLibrary(t, root, &recordingDeployer{})
 	summaries, err := o.List(context.Background())
 	if err != nil || len(summaries) != 1 {
@@ -292,7 +290,7 @@ func TestListCarriesRevisions(t *testing.T) {
 // read, snapshotted, or registered, and runs the current one.
 func TestDeployRunsOnlyTheRevisionSeen(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "signals:\n  - id: s\n")
+	writeScenario(t, root, "demo", "nodes: []\n")
 	o, lib := newOrchAndLibrary(t, root, &recordingDeployer{})
 	ctx := context.Background()
 	seen := revision(t, lib)
@@ -339,8 +337,6 @@ func TestOpenPLCProgramRunsTheOpenPLCImage(t *testing.T) {
 }
 
 const opcuaScenario = `
-signals:
-  - id: s
 nodes:
   - name: plc1
     runtime: controller

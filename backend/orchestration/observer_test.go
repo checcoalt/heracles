@@ -476,13 +476,7 @@ links:
 // CLOCK_MONOTONIC.
 func TestDeploySamplesSignals(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-signals:
-  - id: level
-nodes:
-  - name: n1
-    image: alpine:3.20
-`)
+	writeSignalScenario(t, root, "level")
 	before := monotonicNow(t)
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	id := deployedRunID(t, o)

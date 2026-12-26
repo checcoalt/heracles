@@ -1,4 +1,5 @@
 import { overType } from '../../../api/configured';
+import { newId } from '../../../api/newId';
 import { namesOf, withReferences } from '../../../api/references';
 import { count } from '../../../format/plural';
 import { moveDrawing } from '../drawings/drawGeometry';
@@ -127,7 +128,7 @@ export function paste(
     const wire = here?.descriptor ? overType(p.node.wire, here.descriptor) : p.node.wire;
     // A copy is a node of its own: a new id, with all the settings of the original.
     return {
-      node: { ...p.node, ...typed, wire, id: crypto.randomUUID(), name, interfaces },
+      node: { ...p.node, ...typed, wire, id: newId(), name, interfaces },
       x: p.x + dx,
       y: p.y + dy,
     };

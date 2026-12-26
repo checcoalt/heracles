@@ -9,7 +9,7 @@ import { useCanvas } from './canvas/useCanvas';
 import { useViewport } from './canvas/viewportStore';
 import { NODE_TYPE_DRAG } from './NodeLibrary';
 import { NO_ACTIONS, SAMPLE_HOST, SAMPLE_LIBRARY } from './sampleEditor';
-import { SAMPLE_CHECK } from './problems/sampleProblems';
+import { SAMPLE_CHECK, SAMPLE_WARNING } from './problems/sampleProblems';
 import { ScenarioEditor, type ScenarioEditorProps } from './ScenarioEditor';
 import { sampleType } from './config/sampleConfig';
 import type { LibraryType } from './types';
@@ -34,6 +34,8 @@ function Frame({ zoom = 1, ...props }: Partial<ScenarioEditorProps> & { zoom?: n
       />
       <output data-testid="names">{model.nodes.map((n) => n.node.name).join(',')}</output>
       <output data-testid="buses">{model.buses.map((b) => b.name).join(',')}</output>
+      <output data-testid="links">{JSON.stringify(model.links)}</output>
+      <output data-testid="rates">{JSON.stringify(model.buses.map((b) => b.bitrate ?? null))}</output>
       <output data-testid="places">{JSON.stringify(model.nodes.map((n) => [n.x, n.y]))}</output>
       <output data-testid="drawings">{JSON.stringify(model.drawings)}</output>
       <output data-testid="middle">
@@ -123,6 +125,68 @@ describe('ScenarioEditor with the canvas engine', { timeout: 15_000 }, () => {
     expect(buses()).toEqual(['can-a', 'can-bus-1']);
   });
 
+  it('takes back from its toast that addition only, whatever came after', async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    const data = new Map([[NODE_TYPE_DRAG, 'openplc']]);
+    const dataTransfer = { types: [NODE_TYPE_DRAG], getData: (t: string) => data.get(t) ?? '' };
+    const region = screen.getByRole('region', { name: 'Topology canvas' });
+    fireEvent.drop(region, { dataTransfer, clientX: 400, clientY: 300 });
+    fireEvent.drop(region, { dataTransfer, clientX: 400, clientY: 500 });
+    // The toasts, oldest first: their buttons are in the order of the additions.
+    const [first, second] = screen.getAllByRole('button', { name: 'Undo', hidden: true });
+    if (!first || !second) throw new Error('no two toasts');
+    await user.click(first);
+    expect(names()).not.toContain('openplc-1');
+    expect(names()).toContain('openplc-2');
+    await user.click(screen.getByRole('button', { name: 'Undo delete of openplc-1' }));
+    await user.click(second);
+    expect(names()).toContain('openplc-1');
+    expect(names()).not.toContain('openplc-2');
+    expect(screen.getByRole('button', { name: 'Redo add of openplc-2' })).toBeTruthy();
+  });
+
+  it('renames a bus without writing a bitrate nobody chose, and writes the one chosen', async () => {
+    const user = userEvent.setup();
+    renderFrame({ library: [...SAMPLE_LIBRARY, CAN_BUS] });
+    const data = new Map([[NODE_TYPE_DRAG, 'can-bus']]);
+    const dataTransfer = { types: [NODE_TYPE_DRAG], getData: (t: string) => data.get(t) ?? '' };
+    fireEvent.drop(screen.getByRole('region', { name: 'Topology canvas' }), {
+      dataTransfer,
+      clientX: 400,
+      clientY: 300,
+    });
+    await user.click(screen.getByRole('button', { name: /^can-bus-1, CAN bus/ }));
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: '500k' }).checked).toBe(true);
+    const name = screen.getByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'can-b');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(buses()).toEqual(['can-a', 'can-b']);
+    expect(printed('rates')).toEqual([500_000, null]);
+    await user.click(screen.getByRole('button', { name: /^can-b, CAN bus/ }));
+    await user.click(screen.getByRole('radio', { name: '250k' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(printed('rates')).toEqual([500_000, 250_000]);
+  });
+
+  it('undoes in one step a node saved with the conditioning of its link', async () => {
+    const user = userEvent.setup();
+    renderFrame({ initial: { libraryOpen: false } });
+    const state = () => [names(), printed('links')];
+    const before = state();
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'eth1, Ethernet, linked to sw-1 eth1' }));
+    await user.click(screen.getByRole('button', { name: 'Configure link' }));
+    const [delay] = screen.getAllByLabelText(/^Delay/);
+    if (!delay) throw new Error('no delay');
+    await user.type(delay, '20');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(printed('links')).toContainEqual(expect.objectContaining({ aToB: { delayMs: 20 } }));
+    await user.click(screen.getByRole('button', { name: 'Undo changes to plc-1' }));
+    expect(state()).toEqual(before);
+    expect(screen.getByRole('button', { name: 'Nothing to undo' })).toBeTruthy();
+  });
+
   it('deletes a bus from its dialog', async () => {
     const user = userEvent.setup();
     renderFrame();
@@ -164,6 +228,43 @@ describe('ScenarioEditor with the canvas engine', { timeout: 15_000 }, () => {
     expect(onDeploy).toHaveBeenCalledOnce();
   });
 
+  it('deploys with warnings only, and counts them apart from the problems', async () => {
+    const user = userEvent.setup();
+    const onDeploy = vi.fn();
+    const actions = { ...NO_ACTIONS, onDeploy };
+    const { rerenderWith } = renderFrame({
+      problems: { status: 'done', problems: [SAMPLE_WARNING] },
+      actions,
+    });
+    expect(
+      screen.getByRole('button', { name: '1 warning does not block the deploy, show them' }),
+    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Deploy scenario' }));
+    expect(onDeploy).toHaveBeenCalledOnce();
+    rerenderWith({ problems: { ...SAMPLE_CHECK, problems: [...SAMPLE_CHECK.problems, SAMPLE_WARNING] } });
+    const both = screen.getByRole('button', {
+      name: '4 problems block the deploy, 1 warning does not block the deploy, show them',
+    });
+    expect(both.textContent).toBe('4 problems, 1 warning');
+  });
+
+  it('marks the tab of an error in the node dialog, not the tab of a warning', async () => {
+    const user = userEvent.setup();
+    const of = (severity: 'error' | 'warning', section: string) => ({
+      ...SAMPLE_WARNING,
+      target: { kind: 'node' as const, name: 'plc-1' },
+      severity,
+      section,
+    });
+    renderFrame({
+      problems: { status: 'done', problems: [of('error', 'Interfaces'), of('warning', 'Signals')] },
+      initial: { panel: 'problems' },
+    });
+    await user.click(screen.getAllByRole('button', { name: 'Configure plc-1' })[1] ?? document.body);
+    expect(screen.getByRole('tab', { name: /^Interfaces/, hidden: true }).textContent).toBe('Interfaces1');
+    expect(screen.getByRole('tab', { name: /^Signals/, hidden: true }).textContent).toBe('Signals');
+  });
+
   it('brings the target of a problem to the middle of the view', async () => {
     const user = userEvent.setup();
     renderFrame({
@@ -175,6 +276,7 @@ describe('ScenarioEditor with the canvas engine', { timeout: 15_000 }, () => {
             target: { kind: 'node', name: 'flow-3' },
             problem: 'It has no address.',
             remedy: 'Set one.',
+            severity: 'error',
           },
         ],
       },

@@ -1,4 +1,4 @@
-/* The Problems panel: one row per problem that blocks the deploy. */
+/* The Problems panel: one row per problem, the warnings after the ones that block the deploy. */
 
 .sc-problems {
   display: grid;
@@ -29,7 +29,14 @@
 
 .sc-problems__icon {
   margin-block-start: var(--space-half);
+}
+
+.sc-problems__icon--error {
   color: var(--danger-fg);
+}
+
+.sc-problems__icon--warning {
+  color: var(--warning-fg);
 }
 
 .sc-problems__body {

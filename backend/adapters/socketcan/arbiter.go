@@ -14,6 +14,9 @@ import (
 // already holds as many frames as the bus allows.
 var errQueueFull = errors.New("transmit queue full")
 
+// errOffBus reports a frame dropped because its sender left the bus.
+var errOffBus = errors.New("off the bus")
+
 // errBusOff reports a frame dropped because its sender's controller is
 // bus-off and not yet restarted: its application's write succeeds, as on a
 // real interface whose carrier is down, but the frame never reaches the bus.
@@ -52,12 +55,12 @@ type txError struct {
 }
 
 // attempt is one use of the bus, fully decided when it starts, since every
-// contender's bits are known then.
+// contender's bits are known then; a member that leaves is taken out of it.
 type attempt struct {
 	end time.Time
 	// sent lists the members whose (identical) frame completed, and frame is
-	// that frame; sent is empty when error flags destroyed the frame or
-	// nobody acknowledged it.
+	// that frame; sent is empty when error flags destroyed the frame, nobody
+	// acknowledged it, or its senders left the bus.
 	sent  []int
 	frame [FrameSize]byte
 	// transmitters lists every member that transmitted in the slot.
@@ -86,8 +89,8 @@ type arbiter struct {
 	current *attempt
 }
 
-// newArbiter returns an arbiter for members senders on a bus running at
-// bitrate bits per second, each holding at most txQueueFrames frames waiting
+// newArbiter returns an arbiter for a bus of members members, none of them on it yet,
+// running at bitrate bits per second, each holding at most txQueueFrames frames waiting
 // to transmit, whose bus-off controllers restart after restart. Callers
 // guarantee every argument is positive.
 func newArbiter(members, bitrate, txQueueFrames int, restart time.Duration) *arbiter {
@@ -100,20 +103,51 @@ func newArbiter(members, bitrate, txQueueFrames int, restart time.Duration) *arb
 	}
 }
 
+// join puts member on the bus with a fresh controller; it hears the attempts that start
+// from now on.
+func (a *arbiter) join(member int) {
+	a.ctrl[member].online = true
+}
+
+// leave takes member off the bus with its queue and its controller's state. The attempt on
+// the bus goes on without it and ends when it would have; a frame with no other sender is
+// lost.
+func (a *arbiter) leave(member int) {
+	a.queues[member], a.ctrl[member] = nil, controller{}
+	att := a.current
+	if att == nil {
+		return
+	}
+	// New slices, since sent and transmitters may share one
+	att.sent = without(att.sent, member)
+	att.transmitters = without(att.transmitters, member)
+	att.receivers = without(att.receivers, member)
+	att.failed = slices.DeleteFunc(att.failed, func(f txError) bool { return f.member == member })
+}
+
+// without returns a copy of members that lacks member.
+func without(members []int, member int) []int {
+	return slices.DeleteFunc(slices.Clone(members), func(m int) bool { return m == member })
+}
+
 // bitTime is how long n bits occupy the bus.
 func (a *arbiter) bitTime(n int) time.Duration {
 	return time.Duration(n) * time.Second / time.Duration(a.bitrate)
 }
 
 // enqueue queues frame, read from member from at now. It rejects a frame
-// decodeFrame refuses, drops a frame its bus-off controller cannot send, and,
-// once the queue is full, drops the new frame.
+// decodeFrame refuses, drops a frame of a member off the bus and one its bus-off
+// controller cannot send, and, once the queue is full, drops the new frame.
 func (a *arbiter) enqueue(from int, frame [FrameSize]byte, now time.Time) error {
 	h, err := decodeFrame(frame)
 	if err != nil {
 		return err
 	}
-	if c := &a.ctrl[from]; c.busOff && now.Before(c.restartAt) {
+	c := &a.ctrl[from]
+	if !c.online {
+		return fmt.Errorf("member %d: %w", from, errOffBus)
+	}
+	if c.busOff && now.Before(c.restartAt) {
 		return fmt.Errorf("member %d: %w", from, errBusOff)
 	}
 	if len(a.queues[from]) >= a.txQueueFrames {
@@ -229,7 +263,7 @@ func (a *arbiter) nextRecovery() (at time.Time, member int, ok bool) {
 // both counters cleared, and reports the restart to its application.
 func (a *arbiter) recover(member int, at time.Time) busEvent {
 	c := &a.ctrl[member]
-	*c = controller{reported: stateActive, eligibleAt: at}
+	*c = controller{online: true, reported: stateActive, eligibleAt: at}
 	return busEvent{at: at, frame: c.restartFrame(), from: []int{member}, to: []int{member}}
 }
 
@@ -268,7 +302,7 @@ func (a *arbiter) begin(start time.Time) {
 func (a *arbiter) resolve(contenders []int, start time.Time) *attempt {
 	att := &attempt{transmitters: contenders}
 	for i, c := range a.ctrl {
-		if !c.busOff && !slices.Contains(contenders, i) {
+		if c.online && !c.busOff && !slices.Contains(contenders, i) {
 			att.receivers = append(att.receivers, i)
 		}
 	}

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/domain/nodesignals` reads a node's signals from its code instead of the scenario file: a Python plant's `SENSORS` and `ACTUATORS` constants, a controller's `INPUTS` and `OUTPUTS`, an FMU plant's input and output variables, and an OpenPLC program's located variables. It never runs the code. It sits in the domain layer, beside [scenario](scenario.md), whose validated `schema.Scenario` it completes: `Resolve` writes the signals it reads into the nodes, so the deploy rules of `scenario.DeployProblems` and the runner spec of [deployment](deployment.md) see what the code declares. `orchestration` resolves a scenario in `CheckScenario` and in a deploy, and `orchestration/management` lists the nodes' signals for the editor (`ListNodeSignals`), which `api` returns over the wire.
+`backend/domain/nodesignals` reads a node's signals from its code instead of the scenario file: a Python plant's `SENSORS` and `ACTUATORS` constants, a controller's `INPUTS` and `OUTPUTS`, an FMU plant's input and output variables, and an OpenPLC program's located variables. It never runs the code. It sits in the domain layer, beside [scenario](scenario.md), whose validated `schema.Scenario` it completes: `Resolve` writes the signals it reads into the nodes, the only place a scenario's signals are named, so the deploy rules of `scenario.DeployProblems` and the runner spec of [deployment](deployment.md) see what the code declares. `orchestration` resolves a scenario in `CheckScenario` and in a deploy, and `orchestration/management` lists the nodes' signals for the editor (`ListNodeSignals`), which `api` returns over the wire.
 
 `ReadCode` is the one place the package touches the filesystem: it reads the files the nodes name under a scenario's `src/` directory (or a deploy snapshot's) at one moment, logging each at TRACE, and compiles nothing. `Of` and `Resolve` work on the `Code` it returns, so a caller holds the scenario's lock for the reads alone and an OpenPLC project compiles after the lock is released.
 
@@ -57,7 +57,7 @@ classDiagram
 | controller | `OUTPUTS` | `INPUTS` |
 | openplc | supported `%Q` variables | supported `%I` variables |
 
-An OpenPLC variable's signal name is its name in lower case (`PLCSignalName`): IEC 61131-3 identifiers ignore case and the compiler records them in upper case, so `level AT %ID0 : REAL` in the program is signal `level`. `Of` returns only the variables the bridge can map; `Resolve` also reads the others, to report the ones something needs.
+An OpenPLC variable's signal name is its name in lower case (`PLCSignalName`): IEC 61131-3 identifiers ignore case and the compiler records them in upper case, so `level AT %ID0 : REAL` in the program is signal `level`. `Of` returns only the variables the bridge can map, and leaves out an input that a binding of the node writes, of any runtime, since the node does not take it from the field bus; `Resolve` also reads the others, to report the ones something needs.
 
 ### Reading the constants
 
@@ -80,28 +80,38 @@ The code is the one source of a script's or an FMU's signals: a scenario file th
 
 ```mermaid
 flowchart TD
-    A["Resolve(sc, code)"] --> B["the node's signals, from its code"]
+    A["Resolve(sc, code)"] --> B["each node's signals, from its code"]
     B -->|"code does not say"| P["problem on the node, no field-bus signal"]
     B -->|"host failure"| X["error"]
     B -->|"plant or controller"| D["write Sensors and Actuators, or Inputs and Outputs"]
     D -->|"plant with no signal"| P2["plant_without_io"]
-    B -->|"openplc without an io map"| F["io map: every supported variable, address:TYPE"]
-    F --> G["field-bus inputs and outputs: supported %I and %Q whose name is a declared signal"]
+    B -->|"openplc without an io map, after the other nodes"| F["io map: every supported variable, address:TYPE"]
+    F --> G["field-bus inputs and outputs: supported %I and %Q another node names"]
     F -->|"unsupported or unknown, needed"| P3["openplc_variable_unsupported"]
     B -->|"openplc with an io map, other"| H["unchanged"]
+    D --> U["once every node's code says: signal_unwritten for what a node reads and none writes"]
+    G --> U
+    H --> U
 ```
 
-An OpenPLC variable joins the field bus only when the scenario declares its name as a signal, so a program's local points (a push button a protocol binding writes) are not forced onto the bus; every supported variable is in the `io` map, where the protocol bindings reach it. `%M` variables never join the field bus.
+The field bus holds the signals the code names:
 
-The problems, each on the node with an empty field:
+- every one a plant, a controller or an authored `io` map declares;
+- an OpenPLC program's `%I` and `%Q` variables whose name one of those declares, or that one program writes (`%Q`) and the program of another node reads (`%I`). An `%I` that a binding of its own node writes stays off the bus, since the binding is its writer.
+
+A program's local points are therefore not on the bus: a push button, a lamp, an output no other node reads, which is neither recorded nor listed by `ReadSignals`. Every supported variable is in the `io` map, where the protocol bindings reach it. `%M` variables never join the field bus.
+
+The problems, each on the node, with an empty field but for `signal_name_invalid` and `signal_unwritten`, whose field is the signal:
 
 | Code | Section | When |
 | :--- | :--- | :--- |
 | `script_signals_missing` | `plant` for a plant, `general` for a controller | The script or FMU does not exist or cannot be read, a constant is missing or malformed (the message names the file and line), or the FMU's description cannot be read. |
 | `plant_without_io` | `plant` | The plant's code declares no sensor and no actuator. |
 | `openplc_program_unusable` | `general` | The program does not exist or cannot be read, is neither an Editor project nor a program it compiled, or is a project that does not compile, whose message carries the compiler's own lines, or gives no result within `deployment.openplc_compile_timeout`. |
-| `openplc_variable_unsupported` | `signals` | A variable the bridge cannot map whose name is a declared signal or bound by a protocol. |
+| `openplc_variable_unsupported` | `signals` | A variable the bridge cannot map whose name is on the field bus or bound by a protocol. |
 | `openplc_variable_unsupported` | `protocols` | A binding names something that is not a located variable of the program. |
+| `signal_name_invalid` | `signals` | A name on the field bus is empty or has whitespace, a control character, `=` or a character outside ASCII, which the lines of the [bus](medium/signalloop.md) cannot carry. |
+| `signal_unwritten` | `signals` | The node reads a signal from the field bus and no node writes it, so its value stays at 0, as when a name is mistyped on either side or a plant runs without its controller. It is a warning: a deploy goes on. It is looked for only when every node's code says its signals, since the writer could be the one that does not; an input the node's own binding writes is `input_also_protocol_fed` instead. |
 
 One function (`codeProblem`) tells a fault of the node's code from a failure of the host, for `Of` and `Resolve` alike. `Of` returns the first as an error that is the node's `scenario.Problem`; a failure of the host (a Docker daemon that cannot be reached, a cancelled call, a source directory that cannot be opened) is the error of the whole call, never a node's problem.
 
@@ -113,10 +123,11 @@ One function (`codeProblem`) tells a fault of the node's code from a failure of 
 
 ## Invariants and errors
 
-- `Resolve` leaves a node whose code does not say with no field-bus signal, so the field-bus rules judge nothing nobody could read, and reports it; it changes no node of another runtime, and no openplc node with an authored `io` map whose program can run.
+- `Resolve` leaves a node whose code does not say with no field-bus signal, so the field-bus rules judge nothing nobody could read, and reports it. It changes no node of another runtime, and no openplc node with an authored `io` map whose program can run.
 - The signal lists `Resolve` writes are in declaration order.
+- A deployed scenario has at most one writer for each signal; one no node writes is read at 0.
 - Problems name the node and the file, and a `ScriptError` the line; a host failure names the node.
 
 ## Tests
 
-Tier 1, in `backend/domain/nodesignals/*_test.go`: the accepted forms and every refusal of the constant reader (comments, continuations, trailing commas, every quoting and prefix, reassignment, CRLF, escapes, valid Python elsewhere in the script), FMI 2.0 and 3.0 descriptions and every unreadable FMU (an external entity included), each runtime's signals, whatever lists the scenario file holds, each fault of a node's code as its problem, a host failure as none, `Resolve` over a scenario with one node per problem, and `ReadCode` over a temporary directory (confinement, the size cap, nothing compiled). `orchestration/management`'s `TestShippedCatalogLoads` loads every shipped tutorial template.
+Tier 1, in `backend/domain/nodesignals/*_test.go`: the accepted forms and every refusal of the constant reader (comments, continuations, trailing commas, every quoting and prefix, reassignment, CRLF, escapes, valid Python elsewhere in the script), FMI 2.0 and 3.0 descriptions and every unreadable FMU (an external entity included), each runtime's signals, whatever lists the scenario file holds, each fault of a node's code as its problem, a host failure as none, `Resolve` over a scenario with one node per problem, the signals on the field bus and the problems of each combination of plants, controllers and OpenPLC nodes (`TestFieldBus`), and `ReadCode` over a temporary directory (confinement, the size cap, nothing compiled). `orchestration/management`'s `TestShippedCatalogLoads` loads every shipped tutorial template.

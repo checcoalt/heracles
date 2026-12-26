@@ -260,7 +260,7 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
     def CheckScenario(  # noqa: N802
         self, request: pb.CheckScenarioRequest, context: Ctx
     ) -> pb.CheckScenarioResponse:
-        """Report one problem with a node's secret and one with the scenario as a whole."""
+        """Report an error with a node's secret and a warning about the scenario as a whole."""
         return pb.CheckScenarioResponse(
             problems=[
                 pb.ScenarioProblem(
@@ -271,8 +271,14 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
                     section="secrets",
                     message="plc has no value for env.TOKEN",
                     remedy="Set the secret.",
+                    severity=pb.PROBLEM_SEVERITY_ERROR,
                 ),
-                pb.ScenarioProblem(code="empty", message="no nodes", remedy="Add a node."),
+                pb.ScenarioProblem(
+                    code="empty",
+                    message="no nodes",
+                    remedy="Add a node.",
+                    severity=pb.PROBLEM_SEVERITY_WARNING,
+                ),
             ]
         )
 

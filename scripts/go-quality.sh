@@ -41,10 +41,10 @@ while IFS= read -r -d '' mod; do
     # Generated modules (go_module_exclude) have their own gate.
     [[ ",${MODULE_EXCLUDE}," == *",${dir#"${REPO_ROOT}"/},"* ]] && continue
     MODULES+=("$dir")
-done < <(find "$REPO_ROOT" -name go.mod -not -path "${REPO_ROOT}/tools/*" -not -path '*/.*' -not -path '*/target/*' -print0)
+done < <(find "$REPO_ROOT" -name go.mod -not -path "${REPO_ROOT}/tools/*" -not -path "${REPO_ROOT}/.*" -not -path "${REPO_ROOT}/*/.*" -not -path '*/target/*' -print0)
 if [[ ${#MODULES[@]} -eq 0 ]]; then
-    _log_info "No Go modules found."
-    exit 0
+    _log_failed "No Go modules found."
+    exit 1
 fi
 
 BASE="$(_diff_base)"

@@ -97,7 +97,6 @@ exchange_timeout = "5s"
 start_margin = "200ms"
 start_timeout = "60s"
 [can]
-default_bitrate = 500000
 tx_queue_frames = 64
 restart = "100ms"
 [ethernet]
@@ -298,8 +297,6 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"openplc step with a fraction", `openplc_step = "100ms"`, `openplc_step = "2.5ms"`, "deployment.openplc_step"},
 		{"zero signal start margin", `start_margin = "200ms"`, `start_margin = "0s"`, "signal.start_margin"},
 		{"zero signal start timeout", `start_timeout = "60s"`, `start_timeout = "0s"`, "signal.start_timeout"},
-		{"zero can bitrate", "default_bitrate = 500000", "default_bitrate = 0", "can.default_bitrate"},
-		{"can bitrate above the maximum", "default_bitrate = 500000", "default_bitrate = 1000001", "can.default_bitrate"},
 		{"zero can queue", "tx_queue_frames = 64", "tx_queue_frames = 0", "can.tx_queue_frames"},
 		{"zero can restart", `restart = "100ms"`, `restart = "0s"`, "can.restart"},
 		{"zero netem limit", "netem_limit = 1000", "netem_limit = 0", "ethernet.netem_limit"},

@@ -26,7 +26,6 @@ const PLC = create(NodeTypeSchema, {
 
 const WIRE = create(TopologySchema, {
   types: [PLC],
-  signals: [{ id: 'level' }],
   nodes: [
     {
       name: 'plc-1',
@@ -248,7 +247,6 @@ describe('modelToWire', () => {
     // A node written by hand without an id is written with its name as id, as the backend reads it.
     expect(back.nodes).toEqual(WIRE.nodes.map((n) => create(NodeSchema, { ...n, id: n.name })));
     expect(back.links).toEqual(WIRE.links);
-    expect(back.signals).toEqual(WIRE.signals);
     expect(back.buses).toEqual(WIRE.buses);
     expect(back.annotations.map((a) => a.shape.case)).toEqual(['zone', 'arrow', 'text', 'basicShape']);
     expect(back.layout['plc-1']?.interfaces).toEqual(WIRE.layout['plc-1']?.interfaces);
@@ -303,6 +301,8 @@ describe('modelToWire', () => {
     // A bitrate chosen in the bus dialog reaches the wire.
     const rated = modelToWire(setBusBitrate(added, 'can-bus-1', 1_000_000), empty);
     expect(rated.buses[0]?.can?.bitrate).toBe(1_000_000);
+    // Taken back after that save, it leaves the wire too.
+    expect(modelToWire(added, rated).buses[0]?.can).toBeUndefined();
   });
 
   it('saves a Wi-Fi node added from the library with the radio its type sets', () => {

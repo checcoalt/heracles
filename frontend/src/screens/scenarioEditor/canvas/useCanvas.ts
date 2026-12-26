@@ -1,5 +1,5 @@
 import { count } from '../../../format/plural';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { boxOf, fitAround } from '../drawings/drawGeometry';
 import { snap } from '../topology/geometry';
 import type { Box, Drawing, DrawTool } from '../drawings/types';
@@ -14,12 +14,12 @@ import {
   setBusBitrate,
   setConditioning,
 } from './links';
-import { formOffset, NODE_SIZE } from '../topology/geometry';
+import { busBox, formOffset, NODE_SIZE } from '../topology/geometry';
 import type { PlacedNode, SceneBus, SceneLink } from '../topology/TopologyScene';
 import type { NodeInterface, NodeZoom, TopologyNodeData } from '../topology/types';
 import { align, distribute, type AlignHow, type Axis } from './align';
 import { copy, paste, pasteMessage, type Clip } from './clipboard';
-import type { CanvasContent, CanvasModel } from './model';
+import type { CanvasModel } from './model';
 import { saveNodeData } from './rename';
 import {
   commit,
@@ -87,7 +87,7 @@ export function nodeBox(p: PlacedNode, form: NodeZoom): Box {
 }
 
 /** The box around everything on the canvas, for Fit and the minimap; undefined when it is empty. */
-export function contentBounds(m: CanvasContent, form: NodeZoom): Box | undefined {
+export function contentBounds(m: CanvasModel, form: NodeZoom): Box | undefined {
   const boxes = [
     ...m.nodes.map((n) => nodeBox(n, form)),
     ...m.drawings.flatMap((d) => {
@@ -97,6 +97,7 @@ export function contentBounds(m: CanvasContent, form: NodeZoom): Box | undefined
       );
       return b ? [b] : [];
     }),
+    ...m.buses.map(busBox),
   ];
   if (boxes.length === 0) return undefined;
   const x = Math.min(...boxes.map((b) => b.x));
@@ -107,6 +108,23 @@ export function contentBounds(m: CanvasContent, form: NodeZoom): Box | undefined
     width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
     height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
   };
+}
+
+/**
+ * The history without an addition: it is undone while it is the latest step; after other edits, an
+ * edit takes out only what it added, whatever its name is by then. Unchanged when that is gone.
+ */
+function withoutAdded(h: History<CanvasModel>, added: PlacedNode | SceneBus): History<CanvasModel> {
+  const nameIn = (m: CanvasModel) =>
+    'node' in added
+      ? m.nodes.find((n) => n.node.id === added.node.id)?.node.name
+      : m.buses.find((b) => b.id === added.id)?.name;
+  const name = nameIn(h.present);
+  const before = h.past.at(-1)?.state;
+  if (name === undefined) return h;
+  if (before && nameIn(before) === undefined) return undo(h);
+  const rest = 'node' in added ? removeNodes(h.present, new Set([name])) : removeBus(h.present, name);
+  return commit(h, rest, `delete of ${name}`);
 }
 
 /** The model with the named nodes moved to new top-left corners. */
@@ -123,9 +141,10 @@ function withPositions(m: CanvasModel, at: ReadonlyMap<string, readonly [number,
 /**
  * The canvas engine's state and operations, apart from any view: the content with its undo history
  * (live changes while a gesture runs settle into one step), the selection, the viewport, and copy,
- * paste, delete, align, distribute, wrap and link.
+ * paste, delete, align, distribute, wrap and link. The view opens on the whole content, or at
+ * `startZoom` from the origin.
  */
-export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 1) {
+export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: number) {
   const [history, setHistory] = useState<History<CanvasModel>>(() => start(initial));
   const [selection, setSelectionState] = useState<Selection>(EMPTY);
   // A selected link, apart from nodes and drawings: selecting one clears the other.
@@ -134,9 +153,20 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
     setSelectedLink(undefined);
     setSelectionState(next);
   };
-  const [viewport] = useState(() => createViewport({ zoom: clampZoom(initialZoom), x: 0, y: 0 }));
+  const [viewport] = useState(() => createViewport({ zoom: clampZoom(startZoom ?? 1), x: 0, y: 0 }));
   // The view's size in px, reported by the canvas; zoom and Fit work on it.
-  const [viewSize, setViewSize] = useState<readonly [number, number]>([960, 640]);
+  const [viewSize, setViewSizeState] = useState<readonly [number, number]>([960, 640]);
+  // What the first size of the view is fitted around, once.
+  const [opening] = useState(() => contentBounds(initial, 'card'));
+  const fitted = useRef(startZoom !== undefined);
+  const setViewSize = useCallback(
+    (size: readonly [number, number]) => {
+      if (!fitted.current) viewport.set(() => fit(opening, ...size));
+      fitted.current = true;
+      setViewSizeState(size);
+    },
+    [viewport, opening],
+  );
   // The drawing tool the Draw menu or a key turned on.
   const [tool, setTool] = useState<DrawTool | undefined>();
   const model = history.present;
@@ -232,8 +262,8 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
       if (!l) return;
       change((m) => setConditioning(m, key, aToB, bToA), `conditioning of ${l.a.node} to ${l.b.node}`);
     },
-    /** Saves a CAN bus's name and bitrate as one undo step. */
-    saveBus: (name: string, next: { name: string; bitrate: number }) => {
+    /** Saves a CAN bus's name and bitrate, undefined for the default, as one undo step. */
+    saveBus: (name: string, next: { name: string; bitrate: number | undefined }) => {
       change((m) => renameBus(setBusBitrate(m, name, next.bitrate), name, next.name), `changes to ${name}`);
     },
     selectAll: () => {
@@ -249,9 +279,9 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
       change((m) => ({ ...m, nodes: [...m.nodes, node] }), `add of ${node.node.name}`);
       setSelection({ nodes: [node.node.name], drawings: [] });
     },
-    /** Removes a node added by mistake (the toast's Undo after Add to canvas). */
-    removeNode: (name: string) => {
-      change((m) => removeNodes(m, new Set([name])), `delete of ${name}`);
+    /** Takes back the addition of a node or a bus, and nothing else (the toast's Undo). */
+    undoAdd: (added: PlacedNode | SceneBus) => {
+      setHistory((h) => withoutAdded(h, added));
       setSelection(EMPTY);
     },
     /** Adds a CAN bus (from a library type whose runtime is a bus) as one undo step. */
@@ -279,9 +309,20 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
     /** The world point under a view point, wherever the view is now. */
     toWorld: (px: number, py: number) => toWorld(viewport.get(), px, py),
 
-    /** Saves a node's configuration (renaming it everywhere when its name changed) as one undo step. */
-    saveNode: (name: string, next: TopologyNodeData) => {
-      change((m) => saveNodeData(m, name, next), `changes to ${name}`);
+    /**
+     * Saves a node's configuration (renaming it everywhere when its name changed) with the
+     * conditioning of its `links`, as one undo step.
+     */
+    saveNode: (
+      name: string,
+      next: TopologyNodeData,
+      links: readonly { key: string; aToB: Conditioning; bToA: Conditioning }[] = [],
+    ) => {
+      change((m) => {
+        // The links first: their keys name the node as it was, before a rename.
+        const conditioned = links.reduce((c, l) => setConditioning(c, l.key, l.aToB, l.bToA), m);
+        return saveNodeData(conditioned, name, next);
+      }, `changes to ${name}`);
       if (next.name !== name && selection.nodes.includes(name))
         setSelection({ ...selection, nodes: selection.nodes.map((n) => (n === name ? next.name : n)) });
     },
@@ -290,14 +331,16 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
       change(() => ({ nodes: [], links: [], buses: [], drawings: [] }), 'clear of the canvas');
       setSelection(EMPTY);
     },
-    /** Deletes the selected nodes with their links and the selected drawings, or those of `target`. */
+    /** Deletes the selected nodes with their links and the selected drawings not locked, or those of `target`. */
     deleteSelection: (target: Selection = selection) => {
-      const nodes = new Set(target.nodes);
-      const drawings = new Set(target.drawings);
-      if (nodes.size + drawings.size === 0) return;
-      const what = nodes.size > 0 ? nodesWord(target.nodes) : count(drawings.size, 'drawing');
+      const nodes = model.nodes.map((n) => n.node.name).filter((n) => target.nodes.includes(n));
+      const drawings = new Set(
+        model.drawings.filter((d) => !d.locked && target.drawings.includes(d.id)).map((d) => d.id),
+      );
+      if (nodes.length + drawings.size === 0) return;
+      const what = nodes.length > 0 ? nodesWord(nodes) : count(drawings.size, 'drawing');
       change((m) => {
-        const rest = removeNodes(m, nodes);
+        const rest = removeNodes(m, new Set(nodes));
         return { ...rest, drawings: rest.drawings.filter((d) => !drawings.has(d.id)) };
       }, `delete of ${what}`);
       setSelection(EMPTY);

@@ -3,7 +3,7 @@
 ## Purpose
 
 `signalloop` is Medium A, the analog signal medium, in the domain layer. It holds the value of
-every signal a scenario declares inside the backend and serves them to the nodes over one Unix
+every signal a node of the scenario reads or writes inside the backend and serves them to the nodes over one Unix
 socket, the front, which is the only way a node reads or writes a signal. It also sets the start
 instant from which every simulated node takes its steps. `orchestration/session` builds it, runs
 it for the scenario's whole life, mounts its socket into the nodes, sets the start, and reads the values
@@ -50,9 +50,9 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Manager` | The medium of one scenario, built by `Build` from its signals. `Read` returns all of them under one lock, so the values are of one instant. |
+| `Manager` | The medium of one scenario, built by `Build` from the signals its nodes read and write. `Read` returns all of them under one lock, so the values are of one instant. |
 | `front` | The Unix-socket server: every signal's value under one lock, the protocol, the connection cap, the start barrier's state. |
-| `Signal` | One signal's latest value, the number of writes that produced it, and the node that writes it. |
+| `Signal` | One signal's latest value, the number of writes that produced it, and the node that writes it, empty for one no node writes. |
 | `Start` | The start instant on CLOCK_MONOTONIC, with the wall-clock time it falls at. |
 
 Only `Manager`, `Build`, `Signal`, `CheckSocketPath`, `Start` and `MonotonicNow` are exported. Every signal starts

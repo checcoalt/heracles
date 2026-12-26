@@ -93,7 +93,7 @@ describe('links', () => {
 
   it('adds a bus with no members, and removes it leaving its members untapped', () => {
     const added = addBus(SAMPLE_MODEL, busFromType('can-bus-1', [100, 600]));
-    expect(added.buses.at(-1)).toEqual({ name: 'can-bus-1', x: 100, y: 600, width: 240 });
+    expect(added.buses.at(-1)).toMatchObject({ name: 'can-bus-1', x: 100, y: 600, width: 240 });
     expect(added.nodes).toBe(SAMPLE_MODEL.nodes);
     const bus = SAMPLE_MODEL.buses[0]?.name ?? '';
     const removed = removeBus(added, bus);

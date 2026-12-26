@@ -3,6 +3,11 @@ import type { Edge, NodeZoom } from './types';
 /** The canvas grid step, in px: nodes, pins and link lanes sit on its multiples. */
 export const GRID = 20;
 
+/** The box of a CAN bus: its bar, with its label under it. */
+export function busBox(bus: { x: number; y: number; width: number }) {
+  return { x: bus.x, y: bus.y, width: bus.width, height: 2 * GRID };
+}
+
 /** Node sizes per zoom; the height never changes, so rows keep their rhythm when zooming. */
 export const NODE_SIZE: Record<NodeZoom, { width: number; height: number }> = {
   symbol: { width: 80, height: 80 },

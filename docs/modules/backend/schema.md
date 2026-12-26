@@ -15,7 +15,7 @@ classDiagram
         +HasActor() bool
     }
     class Topology {
-        Types, Signals, Nodes, Links, Buses
+        Types, Nodes, Links, Buses
         Layout, BusLayout, Annotations
     }
     class Node {
@@ -28,6 +28,7 @@ classDiagram
         +GatewayRoutes(address, nodes) routes
         +HoldsHostHardware() bool
         +RunsNodeRunner() bool
+        +ReadSignals() string[]
         +WrittenSignals() string[]
     }
     class Interface {
@@ -166,7 +167,7 @@ flowchart LR
     API -- "proto conversion" --> SCH
 ```
 
-- **Configuration:** none. `schema` reads no `config.toml` key; a value that depends on the host, such as the bitrate of a CAN bus with no `CAN` block, is filled in by the callers.
+- **Configuration:** none. `schema` reads no `config.toml` key; the bitrate of a CAN bus with no `CAN` block is `DefaultCANBitrate`, the same on every host.
 - **Host resources:** none. No files, processes, network or environment.
 
 ## Invariants and errors

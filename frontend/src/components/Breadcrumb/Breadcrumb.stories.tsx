@@ -1,14 +1,22 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { MemoryRouter } from 'react-router-dom';
 import { Breadcrumb } from './Breadcrumb';
 
 const meta = {
   title: 'Navigation/Breadcrumb',
   component: Breadcrumb,
+  decorators: [
+    (Story) => (
+      <MemoryRouter>
+        <Story />
+      </MemoryRouter>
+    ),
+  ],
   args: {
     trail: [
-      { label: 'Scenarios', href: '#scenarios' },
-      { label: 'dam-testbed', href: '#dam' },
-      { label: 'Control zone', href: '#zone' },
+      { label: 'Scenarios', href: '/scenarios' },
+      { label: 'dam-testbed', href: '/dam' },
+      { label: 'Control zone', href: '/zone' },
     ],
     current: 'plc-1',
   },

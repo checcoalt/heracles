@@ -18,8 +18,6 @@ import (
 // linkedDemo is a two-node scenario with one wired link, so every operation
 // on a running scenario has something to act on.
 const linkedDemo = `
-signals:
-    - id: s
 nodes:
     - {name: rtu, image: img, interfaces: [{name: eth1}]}
     - {name: scada, image: img, interfaces: [{name: eth1}]}
@@ -230,8 +228,6 @@ func TestBuildEndsWithAnUnreachableDaemon(t *testing.T) {
 	for _, down := range []error{unreachable, errors.New("build boom")} {
 		root := t.TempDir()
 		writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - name: plc
     runtime: plant

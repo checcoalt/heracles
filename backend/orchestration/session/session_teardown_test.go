@@ -29,8 +29,7 @@ func (d *blockingRestartDeployer) Restart(ctx context.Context, _ string) error {
 // TestTeardownCancelsANodeOperation checks stopping the scenario cancels a
 // node operation hung in the daemon instead of waiting for it forever.
 func TestTeardownCancelsANodeOperation(t *testing.T) {
-	sc := oneSignalScenario()
-	sc.Nodes = []schema.Node{{Name: "n", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}}
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "n", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}}}}
 	s := newTestSession(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 	dep := &blockingRestartDeployer{recordingDeployer: &recordingDeployer{}, entered: make(chan struct{})}
 	s.cfg.Deployer = dep

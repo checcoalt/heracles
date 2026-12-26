@@ -16,7 +16,6 @@ const everyBlockScenario = `
 name: Round trip
 description: every block
 icon: factory
-signals: [{id: level}, {id: valve}]
 nodes:
   - name: tank
     runtime: plant
@@ -92,7 +91,7 @@ func TestDescriptorRoundTripsEveryBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.SetTopology(schema.Topology{
-		Signals: want.Signals, Nodes: want.Nodes, Links: want.Links, Buses: want.Buses,
+		Nodes: want.Nodes, Links: want.Links, Buses: want.Buses,
 		Layout: want.Layout, BusLayout: want.BusLayout, Annotations: want.Annotations,
 	})
 	out, err := d.Marshal()

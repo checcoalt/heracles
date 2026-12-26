@@ -48,7 +48,7 @@ type member struct {
 }
 
 // setUpBus creates n namespaces, each with a vcan0 opened by both the relay
-// and an application socket, and starts a relay over them. Every resource is
+// and an application socket, joined by a relay. Every resource is
 // released on test cleanup, failure included.
 func setUpBus(t *testing.T, n int) []member {
 	t.Helper()
@@ -57,7 +57,8 @@ func setUpBus(t *testing.T, n int) []member {
 	}
 	c := &Client{}
 	members := make([]member, n)
-	conns := make([]Conn, n)
+	r := NewRelay(t.Context(), n, busBitrate, 64, busRestart, nil)
+	t.Cleanup(func() { _ = r.Stop() })
 	for i := range members {
 		name := fmt.Sprintf("heracles-it-canbus-%d", i)
 		members[i] = member{ns: name, path: filepath.Join("/run/netns", name)}
@@ -69,13 +70,9 @@ func setUpBus(t *testing.T, n int) []member {
 		if err != nil {
 			t.Fatalf("OpenSocket(%s): %v", name, err)
 		}
-		// Released here if a later member fails; the relay's Stop owns it after
-		t.Cleanup(func() { _ = conn.Close() })
-		conns[i] = conn
+		r.Join(i, conn)
 		members[i].app = openAppSocket(t, name, "vcan0")
 	}
-	r := NewRelay(t.Context(), conns, busBitrate, 64, busRestart, nil)
-	t.Cleanup(func() { _ = r.Stop() })
 	return members
 }
 

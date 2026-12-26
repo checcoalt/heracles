@@ -32,6 +32,15 @@ function drawing(name: RegExp) {
   return screen.getByRole('button', { name });
 }
 
+/** Presses the first element `selector` finds at (30, 490), and releases it at `to`. */
+function press(selector: string, to: readonly [number, number]) {
+  const el = document.querySelector(selector);
+  if (!el) throw new Error(`no ${selector}`);
+  fireEvent.pointerDown(el, { button: 0, clientX: 30, clientY: 490 });
+  fireEvent.pointerMove(window, { clientX: to[0], clientY: to[1] });
+  fireEvent.pointerUp(window, { clientX: to[0], clientY: to[1] });
+}
+
 /** Waits for the focus that moves after a render. */
 async function settle() {
   await act(async () => {
@@ -233,10 +242,7 @@ describe('AnnotatedScene', () => {
     expect(last().find((d) => d.id === 'note-scan')).toMatchObject({ x: 60, y: 500 });
 
     // Select the flow, then drag its free end onto hmi-1, near its top side.
-    const flow = container.querySelector<SVGPathElement>('[data-draw-id="flow-attack"] .sc-draw__hit');
-    if (!flow) throw new Error('no flow');
-    fireEvent.pointerDown(flow, { button: 0, clientX: 700, clientY: 80 });
-    fireEvent.pointerUp(window, { clientX: 700, clientY: 80 });
+    press('[data-draw-id="flow-attack"] .sc-draw__hit', [30, 490]);
     const ends = container.querySelectorAll<HTMLElement>('.sc-draw-handle--end');
     const from = ends[0];
     if (!from) throw new Error('no end handle');
@@ -246,6 +252,20 @@ describe('AnnotatedScene', () => {
     expect(last().find((d) => d.id === 'flow-attack')).toMatchObject({
       from: { node: 'hmi-1', side: 'top' },
     });
+  });
+
+  it.each([
+    ['a drawing', 'note-scan', '[data-draw-id="note-scan"]'],
+    ['a resize handle', 'note-scan', '.sc-draw-handle--se'],
+    ['the end of a flow', 'flow-attack', '.sc-draw-handle--end'],
+    ['the middle of a flow', 'flow-attack', '.sc-draw-handle.is-mid'],
+    ['a flow attached to a node', 'flow-attack', '[data-draw-id="flow-attack"] .sc-draw__hit'],
+  ])('changes nothing when a press on %s moves by one pixel', (_, selected, selector) => {
+    const { onChange } = renderScene({ selected });
+    press(selector, [31, 491]);
+    expect(onChange).not.toHaveBeenCalled();
+    press(selector, [90, 550]);
+    expect(onChange).toHaveBeenCalled();
   });
 
   it('draws a box by dragging with a tool, and places the default size on a click', () => {

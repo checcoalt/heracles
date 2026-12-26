@@ -234,16 +234,6 @@ func TestLinkRoundTripIsLossless(t *testing.T) {
 	}
 }
 
-// TestSignalRoundTripIsLossless checks every field of a signal survives a
-// domain -> proto -> domain round trip.
-func TestSignalRoundTripIsLossless(t *testing.T) {
-	want := schema.Signal{ID: "level"}
-	assertNoZeroFields(t, want)
-	if got := fromProtoSignal(toProtoSignal(want)); !reflect.DeepEqual(want, got) {
-		t.Fatalf("round trip = %+v, want %+v", got, want)
-	}
-}
-
 // fullNodeVariants builds the smallest set of nodes that between them set every
 // field to a non-zero value: one per branch of the image oneof, with the nested
 // build and plant oneofs spread across them. Each is deliberately not a *valid*

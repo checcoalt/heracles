@@ -13,31 +13,32 @@ import (
 	"heracles/backend/schema"
 )
 
-// testManager builds a medium over sc's signals on a temporary socket.
+// testManager builds a medium over the signals sc's nodes write on a temporary socket.
 func testManager(t *testing.T, sc *schema.Scenario) *Manager {
 	t.Helper()
 	return Build(sc, filepath.Join(t.TempDir(), "m.sock"), testMaxConns)
 }
 
-// TestManagerRead checks Read returns every signal of the scenario with its value, how
-// many times it was written and the node that writes it, all zero before the first write.
+// TestManagerRead checks Read returns every signal a node reads or writes with its value, how
+// many times it was written and the node that writes it, zero before the first write, for ever
+// and with no writer for one that nodes only read.
 func TestManagerRead(t *testing.T) {
 	m := testManager(t, &schema.Scenario{Topology: schema.Topology{
-		Signals: []schema.Signal{{ID: "level"}, {ID: "valve"}, {ID: "alarm"}, {ID: "spare"}},
 		Nodes: []schema.Node{
-			{Name: "tank", Plant: &schema.Plant{Sensors: []string{"level", "undeclared"}, Actuators: []string{"valve"}}},
+			{Name: "tank", Plant: &schema.Plant{Sensors: []string{"level", "spare"}, Actuators: []string{"valve", "unwritten"}}},
 			{Name: "ctl", Controller: &schema.Controller{Inputs: []string{"level"}, Outputs: []string{"valve"}}},
-			{Name: "plc", OpenPLC: &schema.OpenPLCSource{Inputs: []string{"level"}, Outputs: []string{"alarm"}}},
+			{Name: "plc", OpenPLC: &schema.OpenPLCSource{Inputs: []string{"unwritten", "level"}, Outputs: []string{"alarm"}}},
 			{Name: "sw"},
 		},
 	}})
 	m.front.setAll("level=4")
 	m.front.setAll("level=4.5")
 	want := map[string]Signal{
-		"level": {Value: 4.5, Seq: 2, Writer: "tank"},
-		"valve": {Writer: "ctl"},
-		"alarm": {Writer: "plc"},
-		"spare": {},
+		"level":     {Value: 4.5, Seq: 2, Writer: "tank"},
+		"valve":     {Writer: "ctl"},
+		"alarm":     {Writer: "plc"},
+		"spare":     {Writer: "tank"},
+		"unwritten": {},
 	}
 	if got := m.Read(); !maps.Equal(got, want) {
 		t.Fatalf("Read() = %+v, want %+v", got, want)
@@ -47,7 +48,7 @@ func TestManagerRead(t *testing.T) {
 // TestManagerRunServesTheSignals checks a value written through the running
 // front is what Read returns, and Run returns nil once its context ends.
 func TestManagerRunServesTheSignals(t *testing.T) {
-	m := testManager(t, &schema.Scenario{Topology: schema.Topology{Signals: []schema.Signal{{ID: "s"}}}})
+	m := testManager(t, &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "tank", Plant: &schema.Plant{Sensors: []string{"s"}}}}}})
 	ctx, cancel := context.WithCancel(context.Background())
 	runDone := make(chan error, 1)
 	go func() { runDone <- m.Run(ctx) }()

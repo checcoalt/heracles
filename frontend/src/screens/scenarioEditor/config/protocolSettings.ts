@@ -1,4 +1,5 @@
 import type { FieldSpec, ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
+import { newId } from '../../../api/newId';
 import { rowErrors } from './rowErrors';
 import type { ProtocolConfig } from './configTypes';
 
@@ -32,7 +33,7 @@ function requiredDefaults(type: ProtocolType, role: string): Record<string, stri
 export function newBinding(type: ProtocolType): ProtocolConfig {
   const role = type.roles[0]?.id ?? '';
   return {
-    id: crypto.randomUUID(),
+    id: newId(),
     protocol: type.id,
     role,
     settings: requiredDefaults(type, role),

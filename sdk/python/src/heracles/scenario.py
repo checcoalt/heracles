@@ -25,7 +25,7 @@ class Status:
 
 @dataclass(frozen=True)
 class Problem:
-    """One reason the scenario cannot deploy as it stands, from ``Scenario.check``."""
+    """One error or warning about the scenario as it stands, from ``Scenario.check``."""
 
     #: The stable snake_case id of the rule, such as ``secret_unset`` or ``host_port_taken``.
     code: str
@@ -41,6 +41,8 @@ class Problem:
     message: str
     #: What to do, in one sentence.
     remedy: str
+    #: ``error``, which a deploy is refused for, or ``warning``, which it goes on with.
+    severity: str
 
     @classmethod
     def from_proto(cls, msg: control_pb2.ScenarioProblem) -> Problem:
@@ -54,6 +56,9 @@ class Problem:
             section=msg.section,
             message=msg.message,
             remedy=msg.remedy,
+            severity=_enum_word(
+                control_pb2.ProblemSeverity.Name(msg.severity), "PROBLEM_SEVERITY_"
+            ),
         )
 
 
@@ -122,13 +127,15 @@ class Scenario:
         return Status(phase=Phase(phase), run_id=r.run_id, pause_reason=r.pause_reason)
 
     def check(self) -> list[Problem]:
-        """Return what would stop the scenario from deploying; empty when nothing would."""
+        """Return the errors a deploy would be refused for, then the warnings it goes on with."""
         request = control_pb2.CheckScenarioRequest(scenario_id=self.id)
         response = self._conn.call(self._conn.control.CheckScenario, request)
         return [Problem.from_proto(p) for p in response.problems]
 
     def node_signals(self, node: str) -> list[NodeSignal]:
         """Return the signals ``node`` declares in its code, read from the sources at rest.
+
+        An input that a binding of the node writes is left out: it is not read from the field bus.
 
         Raises:
             NotFoundError: When the scenario has no such node.

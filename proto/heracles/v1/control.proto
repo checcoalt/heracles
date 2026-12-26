@@ -41,11 +41,12 @@ service ControlService {
   // revisions"): the revision is checked, and the sources snapshotted, before
   // anything is read, so a scenario changed by another client meanwhile is refused
   // (ABORTED with a SourceConflict detail) instead of deployed unseen. A scenario
-  // with any of the problems CheckScenario lists fails with FAILED_PRECONDITION.
+  // with any of the errors CheckScenario lists fails with FAILED_PRECONDITION; its
+  // warnings do not stop it.
   rpc Deploy(DeployRequest) returns (stream Event);
-  // CheckScenario returns every problem that keeps a scenario from
-  // deploying, all at once, from its current sources: the same Deploy refuses
-  // it with. They are the nodes' code (signals it does not declare, an
+  // CheckScenario returns every problem of a scenario, all at once, from its
+  // current sources: the errors, the same Deploy refuses it with, then the
+  // warnings, which a deploy goes on with. They are the nodes' code (signals it does not declare, an
   // OpenPLC program that is missing, is not one or does not compile), the
   // descriptor's rules (unset secrets, field-bus signals, bus members,
   // binding settings, CANopen, host ports published twice, interface names,
@@ -235,14 +236,15 @@ message CheckScenarioRequest {
   string scenario_id = 1;
 }
 
-// CheckScenarioResponse lists every deploy-blocking problem, in the order of
-// the rules CheckScenario names, then in the scenario's; empty when the scenario
-// may deploy.
+// CheckScenarioResponse lists every problem, the errors before the warnings, each
+// in the order of the rules CheckScenario names, then in the scenario's. The
+// scenario may deploy when none is an error.
 message CheckScenarioResponse {
   repeated ScenarioProblem problems = 1;
 }
 
-// ScenarioProblem is one reason a scenario cannot deploy. A client leads
+// ScenarioProblem is one reason a scenario cannot deploy, or may not do what its
+// author expects once deployed, as its severity says. A client leads
 // its user to the fix by the target's kind alone; the texts are written by
 // the backend next to each rule.
 message ScenarioProblem {
@@ -260,6 +262,18 @@ message ScenarioProblem {
   string message = 4;
   // remedy says what to do, in one sentence.
   string remedy = 5;
+  // severity is whether the problem stops a deploy, which its rule decides.
+  ProblemSeverity severity = 6;
+}
+
+// ProblemSeverity is whether a problem stops a deploy.
+enum ProblemSeverity {
+  // PROBLEM_SEVERITY_UNSPECIFIED is the zero value; never sent.
+  PROBLEM_SEVERITY_UNSPECIFIED = 0;
+  // PROBLEM_SEVERITY_ERROR stops a deploy.
+  PROBLEM_SEVERITY_ERROR = 1;
+  // PROBLEM_SEVERITY_WARNING does not: the scenario runs with it.
+  PROBLEM_SEVERITY_WARNING = 2;
 }
 
 // ProblemTarget is what a ScenarioProblem is about.

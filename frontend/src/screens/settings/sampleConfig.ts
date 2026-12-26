@@ -59,7 +59,6 @@ const SAVED: Record<string, string | string[]> = {
   'signal.exchange_timeout': '5s',
   'signal.start_margin': '200ms',
   'signal.start_timeout': '60s',
-  'can.default_bitrate': '500000',
   'can.tx_queue_frames': '64',
   'can.restart': '100ms',
   'ethernet.netem_limit': '1000',

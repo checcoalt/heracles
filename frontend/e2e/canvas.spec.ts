@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { standInBackend, streamBody } from './backend';
+import { scenarioAt, standInBackend, streamBody, TOPOLOGY } from './backend';
 import { EDITOR, open } from './pages';
 
 /** The visible controls of the canvas that another element covers at their center. */
@@ -77,6 +77,46 @@ test('nothing is cut inside the canvas after the view moves in each direction', 
     });
     expect(cut, `after moving the view by ${String(dx)}, ${String(dy)}`).toEqual([]);
   }
+});
+
+test('the editor opens on the whole topology, a cable dropped beside a node links nothing, and Delete removes what a box took', async ({
+  page,
+}) => {
+  // Every node far from the origin, out of an unfitted view, and the bus farther than the nodes.
+  const { layout } = TOPOLOGY as { layout: Record<string, { x: number; y: number }> };
+  const far = Object.fromEntries(
+    Object.entries(layout).map(([name, at]) => [name, { ...at, x: at.x + 4000, y: at.y + 3000 }]),
+  );
+  const busLayout = { 'can-a': { x: 4040, y: 3900 } };
+  await standInBackend(page, {
+    'ManagementService/GetScenario': scenarioAt({ ...TOPOLOGY, layout: far, annotations: [], busLayout }),
+  });
+  await page.goto('/scenarios/modbus-lab');
+  const bodies = page.locator('.sc-topo-node__body');
+  await expect(bodies).toHaveCount(Object.keys(layout).length);
+  for (const body of await bodies.all()) await expect(body).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator('[data-bus="can-a"]')).toBeInViewport({ ratio: 0.99 });
+
+  const canvas = await page.locator('.sc-canvas').boundingBox();
+  const crossed = await page.locator('[data-node="hmi-1"] .sc-topo-node__body').boundingBox();
+  const pin = await page.locator('[data-node="plc-1"] [data-pin="eth2"]').boundingBox();
+  if (!canvas || !crossed || !pin) throw new Error('nothing drawn');
+  const links = await page.locator('[data-link]').count();
+  await page.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(crossed.x + crossed.width / 2, crossed.y + crossed.height / 2, { steps: 5 });
+  await page.mouse.move(canvas.x + 20, canvas.y + 200, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator('[data-link]')).toHaveCount(links);
+
+  // Clear of the edge that resizes the library.
+  await page.mouse.move(canvas.x + 30, canvas.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width - 30, canvas.y + canvas.height - 30, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
+  await page.keyboard.press('Delete');
+  await expect(bodies).toHaveCount(0);
 });
 
 test('the View menu shows the host and locks the canvas, and an image of the files is drawn', async ({

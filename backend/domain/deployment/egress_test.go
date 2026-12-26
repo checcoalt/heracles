@@ -3,11 +3,13 @@ package deployment
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -616,6 +618,31 @@ func TestDeployFailsWithoutTheHostVeth(t *testing.T) {
 	err := NewManager(&fakeDeployer{}, testScenarioID, cfg).Deploy(t.Context(), sampleNodes[:1], nil, nil, Layout{}, quiet)
 	if err == nil || !strings.Contains(err.Error(), `node "`+sampleNodes[0].Name+`"`) || !strings.Contains(err.Error(), "host veth failed") {
 		t.Fatalf("Deploy = %v, want the node's anchor error", err)
+	}
+}
+
+// TestDeployWithoutTheNodesNamespace checks a node whose process ends while its port
+// is resolved is left aside, though the daemon says so a moment later, and that the
+// deploy fails when the daemon keeps saying it runs.
+func TestDeployWithoutTheNodesNamespace(t *testing.T) {
+	for name, ends := range map[string]bool{"ended": true, "still running": false} {
+		t.Run(name, func(t *testing.T) {
+			dep := &fakeDeployer{exited: map[string]bool{}}
+			cfg := testManagerConfig()
+			cfg.NetworkAttachTimeout, cfg.NetworkAttachInterval = 200*time.Millisecond, time.Millisecond
+			cfg.Egress = &fakeEgressRules{onVeth: func(netns string) error {
+				time.AfterFunc(10*time.Millisecond, func() {
+					dep.mu.Lock()
+					defer dep.mu.Unlock()
+					dep.exited[strings.TrimPrefix(netns, "/proc/ns/")] = ends
+				})
+				return &fs.PathError{Op: "open", Path: netns, Err: syscall.ENOENT}
+			}}
+			err := NewManager(dep, testScenarioID, cfg).Deploy(t.Context(), sampleNodes[:1], nil, nil, Layout{}, quiet)
+			if (err == nil) != ends {
+				t.Fatalf("Deploy = %v, want an error only for a node that runs", err)
+			}
+		})
 	}
 }
 

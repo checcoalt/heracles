@@ -115,10 +115,14 @@
   color: var(--warning-fg);
 }
 
-/* The count of problems that block the deploy, in danger color with its icon and the word. */
+/* The count of the problems, in danger color with its icon and the word; of warnings alone, in theirs. */
 .sc-ed-header__problems {
   flex: none;
   color: var(--danger-fg);
+}
+
+.sc-ed-header__problems--warning {
+  color: var(--warning-fg);
 }
 
 .sc-ed-header__capture {

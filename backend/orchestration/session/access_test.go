@@ -491,7 +491,7 @@ func TestLogs(t *testing.T) {
 // TestAccessBeforeTheDeploy checks a session with no containers yet answers
 // every node access with ErrNotRunning.
 func TestAccessBeforeTheDeploy(t *testing.T) {
-	s := newTestSession(oneSignalScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{})
+	s := newTestSession(&schema.Scenario{}, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 	if _, err := s.Logs(t.Context(), "n", false, 0); !errors.Is(err, ErrNotRunning) {
 		t.Fatalf("Logs = %v, want ErrNotRunning", err)
 	}

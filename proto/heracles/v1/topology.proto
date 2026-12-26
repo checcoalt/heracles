@@ -1,6 +1,6 @@
 // Heracles scenario topology contract, version 1.
 //
-// The wire shape of a scenario's authored nodes, links, signals, buses and
+// The wire shape of a scenario's authored nodes, links, buses and
 // canvas layout: what scenario.yaml records, before deployment adds anything
 // host-side. It mirrors the data model in backend/schema field by field; a
 // oneof stands wherever the model allows exactly one of several sources, and a
@@ -138,9 +138,9 @@ message OpenPlcSource {
   // own signal names, which Structured Text may not be able to hold,
   // inputs are pulled into the PLC each step, outputs pushed from it. A node
   // without them takes its signals from the program: every supported
-  // located variable under its name in lower case, a %I one a field-bus
-  // input and a %Q one an output when the scenario declares that signal (see
-  // ListNodeSignals).
+  // located variable under its name in lower case (see ListNodeSignals). One
+  // is on the field bus, a %I as an input and a %Q as an output, when another
+  // node names it, except a %I that a binding of the node writes.
   map<string, string> io = 2;
   repeated string inputs = 3;
   repeated string outputs = 4;
@@ -1000,13 +1000,6 @@ message LinkConditioning {
   uint64 rate_bits_per_sec = 5;
 }
 
-// Signal is an analog value carried on the field bus. Mirrors schema.Signal.
-message Signal {
-  // id is the scenario-unique identifier a node's sensors/actuators/inputs/
-  // outputs reference by name.
-  string id = 1;
-}
-
 // CanBus is a CAN bus's line settings. Mirrors schema.CANBus.
 message CanBus {
   // bitrate is the bus's bit rate in bits per second, at most 1000000.
@@ -1022,8 +1015,7 @@ message Bus {
   string kind = 2;
   // members are the names of the nodes on the bus; a deploy needs two.
   repeated string members = 3;
-  // can is optional; unset, the
-  // bus runs at the host's configured default bitrate.
+  // can is optional; unset, the bus runs at 500000 bits per second.
   CanBus can = 5;
 }
 
@@ -1056,8 +1048,8 @@ message Scenario {
   Topology topology = 4;
 }
 
-// Topology is the editable part of a scenario: its node types, nodes, links,
-// signals and buses, and the canvas's layout and annotations.
+// Topology is the editable part of a scenario: its node types, nodes, links
+// and buses, and the canvas's layout and annotations.
 message Topology {
   // types are the descriptors of the node types the nodes name, held by the
   // scenario itself: a change to the library's type of the same id does not
@@ -1066,7 +1058,6 @@ message Topology {
   repeated NodeType types = 9;
   repeated Node nodes = 1;
   repeated Link links = 2;
-  repeated Signal signals = 3;
   // layout maps a node's name to its canvas-only screen position. An entry
   // for a node absent from `nodes` is dropped on save.
   map<string, NodeLayout> layout = 4;

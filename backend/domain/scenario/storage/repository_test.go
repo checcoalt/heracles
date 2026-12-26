@@ -21,7 +21,7 @@ func writeScenarioDir(t *testing.T, root, id string) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	body := "signals:\n  - id: s\n"
+	body := "nodes:\n  - {name: solo, image: \"alpine:3.20\"}\n"
 	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(body), 0o600); err != nil {
 		t.Fatalf("write descriptor: %v", err)
 	}
@@ -112,8 +112,8 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load(demo) = %v", err)
 	}
-	if len(sc.Signals) != 1 {
-		t.Fatalf("loaded scenario = %+v, want its signal", sc)
+	if len(sc.Nodes) != 1 {
+		t.Fatalf("loaded scenario = %+v, want its node", sc)
 	}
 
 	if _, err := r.Load(t.Context(), "../evil"); err == nil {

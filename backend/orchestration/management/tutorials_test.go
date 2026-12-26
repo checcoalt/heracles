@@ -25,7 +25,7 @@ func newTutorialsLibrary(t *testing.T) *Library {
 			"      - slug: first-process\n        title: First Process\n",
 		"chapters/basics/first-process.md": "## Steps\n![Tank](tank.svg)\n```heracles-scenario\ntemplate: tank\n```\n",
 		"chapters/basics/tank.svg":         "<svg/>",
-		"scenarios/tank/src/scenario.yaml": "name: Tank\ndescription: Drains.\nicon: Gauge\nsignals:\n  - id: level\nnodes:\n  - name: tank\n    runtime: plant\n    plant:\n      script: files/tank.py\n      step: 100ms\n",
+		"scenarios/tank/src/scenario.yaml": "name: Tank\ndescription: Drains.\nicon: Gauge\nnodes:\n  - name: tank\n    runtime: plant\n    plant:\n      script: files/tank.py\n      step: 100ms\n",
 		"scenarios/tank/src/files/tank.py": "def initial():\n    return {'level': 0.8}\n",
 	} {
 		path := filepath.Join(dir, rel)

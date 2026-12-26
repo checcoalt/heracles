@@ -433,22 +433,6 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
     sectionOf(section)?.chapters.find((c) => c.title === title)?.pages[0]?.slug ?? '';
   const toc = body?.headings.map((h) => ({ id: h.id, text: h.text, depth: h.depth })) ?? [];
 
-  const crumbLink = ({
-    href,
-    className,
-    title,
-    children,
-  }: {
-    href: string;
-    className: string;
-    title: string;
-    children: ReactNode;
-  }) => (
-    <Link to={href} className={className} title={title}>
-      {children}
-    </Link>
-  );
-
   const crumbTrail = page
     ? [
         { label: 'Docs', href: '/docs' },
@@ -463,14 +447,7 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
 
   const article = page ? (
     <article className="sc-docs-article" aria-labelledby="sc-docs-title">
-      <Breadcrumb
-        trail={crumbTrail}
-        current={page.title}
-        renderLink={crumbLink}
-        onNavigate={(href) => {
-          void navigate(href);
-        }}
-      />
+      <Breadcrumb trail={crumbTrail} current={page.title} />
       <h1 id="sc-docs-title" className="sc-docs-article__title" tabIndex={-1}>
         {page.title}
       </h1>

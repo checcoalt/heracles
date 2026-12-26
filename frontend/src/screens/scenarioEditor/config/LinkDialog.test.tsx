@@ -135,6 +135,7 @@ describe('LiveLinkDialog', () => {
 
 describe('BusDialog', () => {
   const BUS = {
+    id: 'can-a',
     name: 'can-a',
     bitrate: 1_000_000,
     x: 0,

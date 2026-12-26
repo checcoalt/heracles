@@ -97,9 +97,9 @@ func TestProtocolFed(t *testing.T) {
 		{Protocol: "opcua", Role: "client", Signals: map[string]string{"remote": "ns=2;s=R:float"}},
 		{Protocol: "unknown", Role: "x", Signals: map[string]string{"ignored": "a"}},
 	}}
-	got := protocolFed(n)
+	got := ProtocolFed(n)
 	if len(got) != 2 || got["setpoint"] != "modbus_tcp" || got["remote"] != "opcua" {
-		t.Fatalf("protocolFed = %v, want setpoint by modbus_tcp and remote by opcua", got)
+		t.Fatalf("ProtocolFed = %v, want setpoint by modbus_tcp and remote by opcua", got)
 	}
 }
 
@@ -120,7 +120,7 @@ func TestDeployProblemsRefusesProtocolFedBusInput(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sc, err := Parse([]byte("signals: [{id: level}, {id: setpoint}]\nnodes:\n  - " + tc.node + "\n"))
+			sc, err := Parse([]byte("nodes:\n  - " + tc.node + "\n"))
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
@@ -151,7 +151,7 @@ func TestDeployProblemsRefusesTwoPublishers(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sc, err := Parse([]byte("signals: [{id: level}, {id: inflow}]\nnodes:\n  - " + tank + "\n  - " + tc.other + "\n"))
+			sc, err := Parse([]byte("nodes:\n  - " + tank + "\n  - " + tc.other + "\n"))
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}

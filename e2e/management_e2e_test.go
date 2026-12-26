@@ -147,7 +147,7 @@ func TestManagementPutTopologyRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetScenario (freshly scaffolded): %v", err)
 	}
-	if len(empty.Msg.GetScenario().GetTopology().GetNodes()) != 0 || len(empty.Msg.GetScenario().GetTopology().GetLinks()) != 0 || len(empty.Msg.GetScenario().GetTopology().GetSignals()) != 0 {
+	if len(empty.Msg.GetScenario().GetTopology().GetNodes()) != 0 || len(empty.Msg.GetScenario().GetTopology().GetLinks()) != 0 {
 		t.Fatalf("GetScenario (freshly scaffolded) = %+v, want an empty topology", empty.Msg)
 	}
 

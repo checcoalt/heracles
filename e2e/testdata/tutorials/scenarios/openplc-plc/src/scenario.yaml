@@ -1,9 +1,6 @@
 name: A Real PLC with OpenPLC
 description: The tank held at its setpoint by a Structured Text program on the OpenPLC Runtime.
 icon: CircuitBoard
-signals:
-    - id: level
-    - id: inflow
 nodes:
     - id: tank
       name: tank

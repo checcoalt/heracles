@@ -52,3 +52,8 @@ export function sidewaysScroll(page: Page): Promise<number> {
     return Math.max(0, de.scrollWidth - de.clientWidth);
   });
 }
+
+/** The toast with `text`, on screen; the page also announces it in a hidden live region. */
+export function toast(page: Page, text: string) {
+  return page.locator('.hs-toast__text', { hasText: text });
+}

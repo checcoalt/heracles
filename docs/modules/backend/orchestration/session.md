@@ -251,7 +251,7 @@ flowchart LR
 - **Configuration.** The orchestrator passes these values from `config.toml` through `Config`:
     - [`[deployment]`](../../../config-reference.md#deployment) `readiness_timeout`, `readiness_interval`, `vm_monitor_timeout` and `vm_snapshot_timeout`;
     - [`[signal]`](../../../config-reference.md#signal) `max_connections`, `start_margin` and `start_timeout`;
-    - [`[can]`](../../../config-reference.md#can) `default_bitrate`, `tx_queue_frames` and `restart`;
+    - [`[can]`](../../../config-reference.md#can) `tx_queue_frames` and `restart`;
     - [`[observer]`](../../../config-reference.md#observer) `signal_sample_interval`, `actor_workspace`, `media_queue_records`, `min_free_bytes` and `space_check_interval`;
     - [`[diagnostics]`](../../../config-reference.md#diagnostics) `min_free_bytes`;
     - [`[orchestration]`](../../../config-reference.md#orchestration) `evidence_timeout`;

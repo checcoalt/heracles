@@ -216,7 +216,7 @@ func canSession(t *testing.T, dep deployment.Deployer, medium canbus.Medium, nod
 		sc.Nodes = append(sc.Nodes, imageNode(n))
 	}
 	c := testSessionConfig(sc, t.TempDir(), dep, &recordingLinker{})
-	c.CANMedium, c.CANDefaultBitrate, c.CANTxQueueFrames, c.CANRestart = medium, 500_000, 16, 100*time.Millisecond
+	c.CANMedium, c.CANTxQueueFrames, c.CANRestart = medium, 16, 100*time.Millisecond
 	s, _ := runningWith(t, c, Prepared{Scenario: sc, WifiMgr: noWifi(), HardwareMgr: noHardware()})
 	return s
 }
@@ -249,13 +249,8 @@ func TestStoppedNodeIsOffItsRadioAndItsBus(t *testing.T) {
 			s = canSession(t, dep, medium, "ecu1", "ecu2", "ecu3")
 			end(t, s, dep, "ecu1")
 			created, removed := medium.snapshot()
-			if len(removed) != 3 || len(created) != 3+2 {
-				t.Fatalf("vcan removed/created = %d/%d, want the bus rebuilt between ecu2 and ecu3", len(removed), len(created))
-			}
-			for _, c := range created[3:] {
-				if strings.Contains(c, containerOf("ecu1")) {
-					t.Fatalf("bus rebuilt with %s, want ecu1 off it", c)
-				}
+			if len(created) != 3 || len(removed) != 1 || !strings.Contains(removed[0], containerOf("ecu1")) {
+				t.Fatalf("vcan created/removed = %v/%v, want ecu1's alone removed after the deploy", created, removed)
 			}
 		})
 	}
@@ -270,21 +265,21 @@ func TestNodeReleasesEveryMediumBeforeItsRadioReturns(t *testing.T) {
 	medium := &recordingCanMedium{}
 	radio := &fakeRadio{}
 	var held int
-	radio.onFind = func() { _, removed := medium.snapshot(); held = 2 - len(removed) }
+	radio.onFind = func() { _, removed := medium.snapshot(); held = 1 - len(removed) }
 	c := testSessionConfig(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
-	c.CANMedium, c.CANDefaultBitrate, c.CANTxQueueFrames, c.CANRestart = medium, 500_000, 16, 100*time.Millisecond
+	c.CANMedium, c.CANTxQueueFrames, c.CANRestart = medium, 16, 100*time.Millisecond
 	s, _ := runningWith(t, c, Prepared{Scenario: sc, WifiMgr: wifi.NewManager(radio, radio, wifi.BuildPlan(sc.Nodes)), HardwareMgr: noHardware()})
 	if err := s.RestartNode(t.Context(), "gw"); err != nil {
 		t.Fatalf("RestartNode: %v", err)
 	}
 	if held != 0 {
-		t.Fatalf("%d interfaces of the CAN bus still held when the radio was looked for", held)
+		t.Fatalf("%d of the node's CAN interfaces still held when the radio was looked for", held)
 	}
 }
 
-// TestFreshNodeRewiresItsCANBus checks a restarted or reset bus
-// member is on its bus again, with its peer.
-func TestFreshNodeRewiresItsCANBus(t *testing.T) {
+// TestFreshNodeJoinsItsCANBus checks a restarted or reset bus member is on its bus
+// again, and that its peer's interface is not touched.
+func TestFreshNodeJoinsItsCANBus(t *testing.T) {
 	for _, op := range freshOps {
 		t.Run(op.name, func(t *testing.T) {
 			medium := &recordingCanMedium{}
@@ -292,10 +287,9 @@ func TestFreshNodeRewiresItsCANBus(t *testing.T) {
 			if err := op.call(s, "ecu1"); err != nil {
 				t.Fatalf("%s: %v", op.name, err)
 			}
-			created, _ := medium.snapshot()
-			last := created[len(created)-2:]
-			if !strings.Contains(last[0], containerOf("ecu1")) || !strings.Contains(last[1], containerOf("ecu2")) {
-				t.Fatalf("bus rebuilt between %v, want both members", last)
+			created, removed := medium.snapshot()
+			if len(created) != 3 || len(removed) != 1 || !strings.Contains(created[2], containerOf("ecu1")) || !strings.Contains(removed[0], containerOf("ecu1")) {
+				t.Fatalf("vcan created/removed = %v/%v, want ecu1's alone made again", created, removed)
 			}
 		})
 	}

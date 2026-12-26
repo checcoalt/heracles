@@ -70,9 +70,11 @@ func counterState(count int) errState {
 	}
 }
 
-// controller is one member's fault-confinement state: its error counters,
-// whether it is bus-off, and when it may transmit again.
+// controller is one member's fault-confinement state: whether it is on the bus,
+// its error counters, whether it is bus-off, and when it may transmit again. The
+// zero value is a member off the bus.
 type controller struct {
+	online   bool
 	tec, rec int
 	busOff   bool
 	// reported is the state the member's application was last told.

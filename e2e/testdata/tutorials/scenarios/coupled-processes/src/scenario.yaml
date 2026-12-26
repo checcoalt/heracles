@@ -1,12 +1,6 @@
 name: Coupled Processes
 description: Two tanks in cascade, one draining into the other through a metered pipe, held by a cascade controller.
 icon: Layers
-signals:
-    - id: level_a
-    - id: level_b
-    - id: flow_ab
-    - id: inflow
-    - id: setpoint_a
 nodes:
     - id: tank-a
       name: tank-a

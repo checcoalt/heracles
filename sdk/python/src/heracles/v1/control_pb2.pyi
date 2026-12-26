@@ -12,6 +12,12 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
 
+class ProblemSeverity(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    PROBLEM_SEVERITY_UNSPECIFIED: _ClassVar[ProblemSeverity]
+    PROBLEM_SEVERITY_ERROR: _ClassVar[ProblemSeverity]
+    PROBLEM_SEVERITY_WARNING: _ClassVar[ProblemSeverity]
+
 class ProblemTargetKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     PROBLEM_TARGET_KIND_UNSPECIFIED: _ClassVar[ProblemTargetKind]
@@ -48,6 +54,9 @@ class DockerResourceKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     DOCKER_RESOURCE_KIND_BUILD_CACHE: _ClassVar[DockerResourceKind]
     DOCKER_RESOURCE_KIND_VOLUMES: _ClassVar[DockerResourceKind]
     DOCKER_RESOURCE_KIND_NETWORKS: _ClassVar[DockerResourceKind]
+PROBLEM_SEVERITY_UNSPECIFIED: ProblemSeverity
+PROBLEM_SEVERITY_ERROR: ProblemSeverity
+PROBLEM_SEVERITY_WARNING: ProblemSeverity
 PROBLEM_TARGET_KIND_UNSPECIFIED: ProblemTargetKind
 PROBLEM_TARGET_KIND_NODE: ProblemTargetKind
 PROBLEM_TARGET_KIND_BUS: ProblemTargetKind
@@ -104,18 +113,20 @@ class CheckScenarioResponse(_message.Message):
     def __init__(self, problems: _Optional[_Iterable[_Union[ScenarioProblem, _Mapping]]] = ...) -> None: ...
 
 class ScenarioProblem(_message.Message):
-    __slots__ = ("code", "target", "section", "message", "remedy")
+    __slots__ = ("code", "target", "section", "message", "remedy", "severity")
     CODE_FIELD_NUMBER: _ClassVar[int]
     TARGET_FIELD_NUMBER: _ClassVar[int]
     SECTION_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     REMEDY_FIELD_NUMBER: _ClassVar[int]
+    SEVERITY_FIELD_NUMBER: _ClassVar[int]
     code: str
     target: ProblemTarget
     section: str
     message: str
     remedy: str
-    def __init__(self, code: _Optional[str] = ..., target: _Optional[_Union[ProblemTarget, _Mapping]] = ..., section: _Optional[str] = ..., message: _Optional[str] = ..., remedy: _Optional[str] = ...) -> None: ...
+    severity: ProblemSeverity
+    def __init__(self, code: _Optional[str] = ..., target: _Optional[_Union[ProblemTarget, _Mapping]] = ..., section: _Optional[str] = ..., message: _Optional[str] = ..., remedy: _Optional[str] = ..., severity: _Optional[_Union[ProblemSeverity, str]] = ...) -> None: ...
 
 class ProblemTarget(_message.Message):
     __slots__ = ("kind", "name", "field")

@@ -1,21 +1,38 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { sampleScenarioCalls } from '../../features/scenarios/sampleScenarios';
 import { ScenarioEditorPage, type ScenarioEditorPageProps } from './ScenarioEditorPage';
+import { sampleRunCalls } from './sampleRun';
+import { fakeShell } from './terminal/sampleTerminal';
 
-describe('ScenarioEditorPage', () => {
-  it('leads back to the list when no scenario has the id', async () => {
-    // Nothing past the load is reached without a scenario.
-    const props = {
-      load: vi.fn().mockResolvedValue(undefined),
-      shells: vi.fn(),
-    } as unknown as ScenarioEditorPageProps;
-    const router = createMemoryRouter(
-      [{ path: '/scenarios/:id', element: <ScenarioEditorPage {...props} /> }],
-      { initialEntries: ['/scenarios/gone'] },
-    );
-    render(<RouterProvider router={router} />);
-    expect(await screen.findByText('No scenario has the id gone')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Back to scenarios' }).getAttribute('href')).toBe('/scenarios');
-  });
+/** The page at a scenario's address, opening it with `load`, in an app with a list to go back to. */
+function renderPage(load: ScenarioEditorPageProps['load']) {
+  const page = (
+    <ScenarioEditorPage
+      load={load}
+      runCalls={sampleRunCalls()}
+      shells={() => fakeShell}
+      manage={sampleScenarioCalls()}
+    />
+  );
+  const router = createMemoryRouter(
+    [
+      { path: '/scenarios/:id', element: page },
+      { path: '/scenarios', element: <p>The list</p> },
+    ],
+    { initialEntries: ['/scenarios/lab'] },
+  );
+  render(<RouterProvider router={router} />);
+}
+
+it.each([
+  ['cannot be opened', () => Promise.reject(new Error('The disk is full.')), 'The disk is full.'],
+  ['does not exist', () => Promise.resolve(undefined), 'No scenario has the id lab'],
+])('offers the way back to the list when the scenario %s', async (_, load, said) => {
+  renderPage(vi.fn(load));
+  expect(await screen.findByText(said)).toBeTruthy();
+  await userEvent.click(screen.getByRole('link', { name: 'Back to scenarios' }));
+  expect(screen.getByText('The list')).toBeTruthy();
 });

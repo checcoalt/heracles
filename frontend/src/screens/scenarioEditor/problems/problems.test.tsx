@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { checkedNote } from './problems';
 import { ProblemsPanel } from './ProblemsPanel';
-import { SAMPLE_CHECK } from './sampleProblems';
+import { SAMPLE_CHECK, SAMPLE_WARNING } from './sampleProblems';
 
 const [program, plant] = SAMPLE_CHECK.problems;
 if (!program || !plant) throw new Error('sample problems missing');
@@ -47,6 +47,39 @@ describe('ProblemsPanel', () => {
     );
     expect(screen.getByText('Fix these to deploy.')).toBeTruthy();
     expect(document.activeElement).toBe(screen.getAllByRole('listitem')[0]);
+  });
+
+  it('lists the warnings apart, after the problems that block', () => {
+    render(
+      <ProblemsPanel
+        check={{ ...SAMPLE_CHECK, problems: [plant, SAMPLE_WARNING] }}
+        onSelect={() => undefined}
+        onConfigure={() => undefined}
+        onDeploy={() => undefined}
+      />,
+    );
+    const lists = screen.getAllByRole('list');
+    expect(lists.map((l) => l.getAttribute('aria-label'))).toEqual(['Problems', 'Warnings']);
+    expect(lists[1]?.textContent).toContain('its value stays at 0');
+    expect(screen.getByText(/^1 problem blocks the deploy\./)).toBeTruthy();
+    expect(screen.getByText('1 warning does not block the deploy.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Deploy scenario' })).toBeNull();
+  });
+
+  it('says that a scenario with warnings only is ready, and offers Deploy', async () => {
+    const onDeploy = vi.fn();
+    render(
+      <ProblemsPanel
+        check={{ ...SAMPLE_CHECK, problems: [SAMPLE_WARNING] }}
+        onSelect={() => undefined}
+        onConfigure={() => undefined}
+        onDeploy={onDeploy}
+      />,
+    );
+    expect(screen.getByText('The scenario is ready to deploy.')).toBeTruthy();
+    expect(screen.getByText('1 warning does not block the deploy.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Deploy scenario' }));
+    expect(onDeploy).toHaveBeenCalledOnce();
   });
 
   it('offers Deploy once nothing is left', async () => {

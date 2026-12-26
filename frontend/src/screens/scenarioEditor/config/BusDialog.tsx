@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, Dialog, FieldGroup, RadioGroup, TextField, focusFirstError } from '../../../components';
 import { SettingsIcon, TrashIcon } from '../../../icons';
-import { CAN_BITRATES } from '../canvas/links';
+import { CAN_BITRATES, DEFAULT_CAN_BITRATE } from '../canvas/links';
 import type { SceneBus } from '../topology/TopologyScene';
 import './config.css';
 
@@ -12,7 +12,8 @@ export interface BusDialogProps {
   /** Why a name cannot be used; undefined when it can. */
   nameError: (name: string) => string | undefined;
   readOnly?: boolean;
-  onSave: (next: { name: string; bitrate: number }) => void;
+  /** `bitrate` is undefined while nobody chose one. */
+  onSave: (next: { name: string; bitrate: number | undefined }) => void;
   /** Delete the bus; its members keep their CAN interfaces. When absent there is no Delete. */
   onDelete?: () => void;
   /** Configure a member: open that node's dialog. */
@@ -33,11 +34,10 @@ export function BusDialog({
   onOpenNode,
   onClose,
 }: BusDialogProps) {
-  const initialRate = String(bus.bitrate ?? 500_000);
   const [name, setName] = useState(bus.name);
-  const [rate, setRate] = useState(initialRate);
+  const [rate, setRate] = useState(bus.bitrate);
   const [touched, setTouched] = useState(false);
-  const dirty = name !== bus.name || rate !== initialRate;
+  const dirty = name !== bus.name || rate !== bus.bitrate;
   const error = nameError(name);
   const lock = readOnly ? { disabledReason: LOCKED } : {};
 
@@ -47,7 +47,7 @@ export function BusDialog({
       focusFirstError();
       return;
     }
-    onSave({ name, bitrate: Number(rate) });
+    onSave({ name, bitrate: rate });
     onClose();
   };
 
@@ -114,8 +114,10 @@ export function BusDialog({
             label: r.label,
             ...(readOnly ? { disabledReason: LOCKED } : {}),
           }))}
-          value={rate}
-          onChange={setRate}
+          value={String(rate ?? DEFAULT_CAN_BITRATE)}
+          onChange={(v) => {
+            setRate(Number(v));
+          }}
         />
       </FieldGroup>
       <h3 className="sc-cfg-sub">Members</h3>
