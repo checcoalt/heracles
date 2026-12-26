@@ -51,16 +51,14 @@ describe('AnnotatedScene', () => {
   });
 
   it('paints a nested area over the area around it, and notes over the nodes', () => {
-    const { container } = renderScene({
+    renderScene({
       drawings: [
         { id: 'inner', kind: 'area', color: 'green', label: 'Cell', x: 40, y: 40, width: 100, height: 100 },
         { id: 'outer', kind: 'area', color: 'blue', label: 'Site', x: 0, y: 0, width: 400, height: 400 },
       ],
     });
-    const ids = [...container.querySelectorAll('[data-draw-id]')].map((el) =>
-      el.getAttribute('data-draw-id'),
-    );
-    expect(ids).toEqual(['outer', 'inner']);
+    const names = screen.getAllByRole('button', { name: /^Area/ }).map((el) => el.getAttribute('aria-label'));
+    expect(names).toEqual(['Area Site, blue', 'Area Cell, green']);
   });
 
   it('picks a tool by its key, places it with Enter, and edits its label in place', async () => {
@@ -228,8 +226,7 @@ describe('AnnotatedScene', () => {
 
   it('moves a drawing by pointer, snapped to the grid, and attaches a dragged flow end to a node', () => {
     const { last, container } = renderScene();
-    const note = container.querySelector<HTMLElement>('[data-draw-id="note-scan"]');
-    if (!note) throw new Error('no note');
+    const note = drawing(/^Note PLC scan/);
     fireEvent.pointerDown(note, { button: 0, clientX: 30, clientY: 490 });
     fireEvent.pointerMove(window, { clientX: 77, clientY: 512 });
     fireEvent.pointerUp(window, { clientX: 77, clientY: 512 });

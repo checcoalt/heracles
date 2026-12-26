@@ -96,9 +96,7 @@ describe('TerminalDock tabs', () => {
     const tab = screen.getByRole('tab', { name: 'Deploy (failed)' });
     expect(tab.textContent).toContain('2 warnings');
     expect(tab.textContent).toContain('1 error');
-    expect(document.getElementById(tab.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
-      '2 warnings, 1 error',
-    );
+    expect(screen.getByText('2 warnings, 1 error').id).toBe(tab.getAttribute('aria-describedby'));
   });
 
   it('closes a node tab with Delete or its x, never Deploy, and moves focus to the next tab', async () => {

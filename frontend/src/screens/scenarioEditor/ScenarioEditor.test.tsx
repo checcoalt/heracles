@@ -203,28 +203,32 @@ describe('ScenarioEditor panels', () => {
 });
 
 describe('ScenarioEditor library', () => {
+  /** The groups of the library, in order. */
+  const groups = () =>
+    within(screen.getByRole('complementary', { name: 'Node library' })).getAllByRole<HTMLDetailsElement>(
+      'group',
+    );
+  /** Whether the group titled Control is open. */
+  const controlOpen = () => groups().find((g) => within(g).queryByText('Control'))?.open;
+
   it('groups types by category, with My nodes last, and remembers closed groups', async () => {
     const { unmount } = renderEditor();
     const library = screen.getByRole('complementary', { name: 'Node library' });
-    const groups = [...library.querySelectorAll('summary')].map((g) => g.textContent);
-    expect(groups[0]).toMatch(/^Field/);
-    expect(groups[groups.length - 1]).toMatch(/^My nodes/);
+    const titles = groups().map((g) => g.textContent);
+    expect(titles[0]).toMatch(/^Field/);
+    expect(titles.at(-1)).toMatch(/^My nodes/);
     expect(within(library).getByRole('button', { name: 'OpenPLC' })).toBeTruthy();
     // A type of the user's own with a category sits with its peers; one without, in My nodes.
     const groupOf = (name: string) =>
-      within(library)
-        .getAllByRole('group')
-        .find((g) => within(g).queryByRole('button', { name }))?.textContent;
+      groups().find((g) => within(g).queryByRole('button', { name }))?.textContent;
     expect(groupOf('Lab router')).toMatch(/^Network/);
     expect(groupOf('Caldera')).toMatch(/^My nodes/);
     // Closing Control hides its types and survives a remount.
-    const control = within(library).getByText('Control').closest('summary');
-    if (!control) throw new Error('no Control summary');
-    await userEvent.click(control);
+    expect(controlOpen()).toBe(true);
+    await userEvent.click(within(library).getByText('Control'));
     unmount();
     renderEditor();
-    const details = screen.getByText('Control').closest('details');
-    expect(details?.open).toBe(false);
+    expect(controlOpen()).toBe(false);
   });
 
   it('searches every group, closed ones included, and offers to clear a search with no match', async () => {
@@ -232,7 +236,7 @@ describe('ScenarioEditor library', () => {
     renderEditor();
     const search = screen.getByRole('searchbox', { name: 'Search node types' });
     await userEvent.type(search, 'openplc');
-    expect(screen.getByText('Control').closest('details')?.open).toBe(true);
+    expect(controlOpen()).toBe(true);
     await userEvent.clear(search);
     await userEvent.type(search, 'zzz');
     expect(screen.getByText('No node types match "zzz"')).toBeTruthy();
@@ -469,10 +473,7 @@ describe('ScenarioEditor drawing and view', () => {
   it('offers the six drawing tools with their keys, and says why Image is not available', async () => {
     renderEditor({ files: ['plc/main.st'] });
     await userEvent.click(screen.getByRole('button', { name: 'Draw' }));
-    const menu = screen
-      .getByRole('menuitem', { name: /^Area/, hidden: true })
-      .closest<HTMLElement>('[role="menu"]');
-    if (!menu) throw new Error('no Draw menu');
+    const menu = screen.getByRole('menu', { name: 'Draw' });
     const items = within(menu).getAllByRole('menuitem', { hidden: true });
     expect(items.map((i) => i.querySelector('kbd')?.textContent)).toEqual(['A', 'B', 'F', 'T', 'G', 'I']);
     const image = screen.getByRole('menuitem', { name: /Image/, hidden: true });
@@ -483,11 +484,11 @@ describe('ScenarioEditor drawing and view', () => {
   });
 
   it('shows the overlays the View menu turns on and remembers the choice in the browser', async () => {
-    const first = renderEditor();
+    const { unmount } = renderEditor();
     await userEvent.click(screen.getByRole('button', { name: 'View' }));
     await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Link legend', hidden: true }));
     expect(screen.getByRole('region', { name: 'Legend' })).toBeTruthy();
-    first.unmount();
+    unmount();
     renderEditor();
     expect(screen.getByRole('region', { name: 'Legend' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Close legend' }));
@@ -834,7 +835,7 @@ describe('ScenarioEditorScreen', () => {
 
   it('saves the details at the newest revision and records the one the write made', async () => {
     const edit = vi.fn(() => Promise.resolve('r2'));
-    const opened = renderScreen({ ...sampleScenarioCalls(), edit });
+    const { revisions } = renderScreen({ ...sampleScenarioCalls(), edit });
     await more('Edit details');
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(/Description/), 'Intake');
@@ -846,7 +847,7 @@ describe('ScenarioEditorScreen', () => {
       description: 'Intake',
       icon: '',
     });
-    expect(opened.revisions.latest('r1')).toBe('r2');
+    expect(revisions.latest('r1')).toBe('r2');
   });
 
   it('exports with the secrets only when asked, and duplicates under a new id', async () => {
