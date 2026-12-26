@@ -64,8 +64,8 @@ interface Listbox {
 
 /**
  * The list under a text field that filters it as the user types. Down and Up move the active option
- * while focus stays in the field; Enter picks it; Esc closes, a second Esc clears the text. The
- * field decides what a pick does.
+ * while focus stays in the field; Enter picks it; Esc closes, a second Esc clears the text, and with
+ * neither to do it is left to what is around. The field decides what a pick does.
  */
 export function useListbox({
   label,
@@ -124,6 +124,7 @@ export function useListbox({
       const o = shown.find((x) => x.id === active);
       if (o) pick(o);
     } else if (e.key === 'Escape') {
+      if (!open && text === '') return;
       // The layer's own Esc would move focus; here focus stays in the field.
       e.stopPropagation();
       if (open) setOpen(false);

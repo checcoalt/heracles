@@ -654,6 +654,8 @@ function Guest(p: PanelProps) {
       />
       <At k="vm.disk">
         <Combobox
+          // A disk and a kernel file are two choices: what was typed for one goes with it.
+          key={v.boot}
           label={kernel ? 'Kernel file' : 'Disk'}
           noun={kernel ? 'kernel file' : 'disk'}
           options={[

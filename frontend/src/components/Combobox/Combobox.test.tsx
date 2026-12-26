@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Combobox } from './Combobox';
 import type { ComboOption } from './useListbox';
 
@@ -18,6 +18,14 @@ function Harness() {
     <>
       <Combobox label="Target" noun="node" options={NODES} value={v} onChange={setV} />
       <span data-testid="v">{String(v)}</span>
+      <button
+        type="button"
+        onClick={() => {
+          setV('plc-2');
+        }}
+      >
+        Reset
+      </button>
     </>
   );
 }
@@ -63,5 +71,39 @@ describe('Combobox', () => {
     await userEvent.type(input, 'plcx');
     await userEvent.tab();
     expect(screen.getByText('No node named "plcx". Choose one from the list.')).toBeTruthy();
+  });
+
+  it('drops its error when a value comes from outside', async () => {
+    render(<Harness />);
+    const input = screen.getByRole<HTMLInputElement>('combobox');
+    await userEvent.type(input, 'plcx');
+    await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(input.value).toBe('plc-2');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('asks for a choice once one was cleared, not when the field was only passed over', async () => {
+    render(<Harness />);
+    const input = screen.getByRole('combobox');
+    await userEvent.click(input);
+    await userEvent.tab();
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    await userEvent.type(input, 'plc-1');
+    await userEvent.tab();
+    await userEvent.clear(input);
+    await userEvent.tab();
+    expect(screen.getByTestId('v').textContent).toBe('null');
+    expect(screen.getByText('Choose a node.')).toBeTruthy();
+  });
+
+  it('lets Esc through when there is nothing to close or clear', async () => {
+    const onKeyDown = vi.fn();
+    render(
+      <div onKeyDown={onKeyDown}>
+        <Harness />
+      </div>,
+    );
+    await userEvent.type(screen.getByRole('combobox'), '{Escape}');
+    expect(onKeyDown).toHaveBeenCalledOnce();
   });
 });

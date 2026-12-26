@@ -186,6 +186,16 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     });
   });
 
+  it('starts the choice of the boot file over when the boot changes', async () => {
+    renderMyNodes('/my-nodes/rtems?tab=guest');
+    await userEvent.type(screen.getByRole('combobox', { name: 'Kernel file' }), 'x');
+    await userEvent.tab();
+    expect(screen.getByText(/^No kernel file named/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('radio', { name: /From a disk/ }));
+    expect(screen.getByRole('combobox', { name: 'Disk' })).toBeTruthy();
+    expect(screen.queryByText(/^No kernel file named/)).toBeNull();
+  });
+
   it('edits the launch traits: kernel boot hides the disk controller and checks the arguments', async () => {
     const { store } = renderMyNodes('/my-nodes/rtems?tab=guest');
     expect(screen.getByRole('radio', { name: /A kernel file/ })).toHaveProperty('checked', true);

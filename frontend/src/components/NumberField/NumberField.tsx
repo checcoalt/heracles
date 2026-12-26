@@ -27,7 +27,7 @@ export interface NumberFieldProps {
    * more digits shows rounded, and stays as it is until the text is edited.
    */
   decimals?: number;
-  /** What the arrow keys and buttons step by, ten times that with Shift; one unit of the last digit by default. */
+  /** What the arrow keys and buttons step by, ten times that with Shift or the Page keys; one unit of the last digit by default. */
   step?: number;
   /** Reports whether the currently typed text is invalid so parent forms can prevent stale submits. */
   onInvalidChange?: (invalid: boolean) => void;
@@ -76,9 +76,10 @@ export function NumberField({
   const [text, setText] = useState(value === null ? '' : show(value));
   const [own, setOwn] = useState<string>();
   const [shown, setShown] = useState(value);
-  // A new value from outside replaces the text, as long as it is not the user's own edit.
+  // A new value from outside replaces the text and its error, as long as it is not the user's own edit.
   if (value !== shown) {
     setShown(value);
+    setOwn(undefined);
     setText(value === null ? '' : show(value));
   }
   const err = own ?? error;
@@ -144,12 +145,14 @@ export function NumberField({
   useRegisterValidator(controlId, validateNow);
 
   const onBlur = () => {
-    validateNow();
+    // A field that never had a value was only passed over: submit checks it.
+    if (text !== '' || value !== null || err) validateNow();
   };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    const big = e.shiftKey ? step * 10 : step;
-    const steps: Record<string, number> = { ArrowUp: big, ArrowDown: -big, PageUp: 10, PageDown: -10 };
+    const big = step * 10;
+    const small = e.shiftKey ? big : step;
+    const steps: Record<string, number> = { ArrowUp: small, ArrowDown: -small, PageUp: big, PageDown: -big };
     const by = steps[e.key];
     if (by !== undefined) commit(current + by);
     else if (e.key === 'Home') commit(min);

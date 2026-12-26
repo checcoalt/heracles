@@ -20,7 +20,8 @@ In code: `<MultiCombobox label="Contains all of" options={...} values={ids} onCh
 - Down and Up move the active option; Enter adds it, or removes it when already chosen. After an addition the
   text clears and the list stays open for the next choice.
 - Backspace in the empty field removes the last choice.
-- Esc closes the list; a second Esc clears the text.
+- Esc closes the list; a second Esc clears the text; with neither, Esc is left to what is around the
+  field, such as a dialog.
 - Each change is announced: "OpenPLC added, 2 node types chosen."
 - The choices show as removable chips under the field. Removing one returns focus to the field.
   A FilterBar that already shows the choices sets `showChosen={false}`.

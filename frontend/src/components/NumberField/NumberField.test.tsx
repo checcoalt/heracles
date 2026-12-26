@@ -4,8 +4,8 @@ import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { NumberField, formatNumber, parseNumber } from './NumberField';
 
-function Harness() {
-  const [v, setV] = useState<number | null>(250);
+function Harness({ initial = 250, step }: { initial?: number | null; step?: number }) {
+  const [v, setV] = useState<number | null>(initial);
   return (
     <>
       <NumberField
@@ -16,8 +16,17 @@ function Harness() {
         max={5000}
         value={v}
         onChange={setV}
+        {...(step !== undefined && { step })}
       />
       <span data-testid="v">{String(v)}</span>
+      <button
+        type="button"
+        onClick={() => {
+          setV(20);
+        }}
+      >
+        Reset
+      </button>
     </>
   );
 }
@@ -43,6 +52,32 @@ describe('NumberField', () => {
     expect(screen.getByTestId('v').textContent).toBe('5000');
     await userEvent.keyboard('{ArrowUp}');
     expect(screen.getByTestId('v').textContent).toBe('5000');
+  });
+
+  it('moves ten steps with Page Up and Page Down', async () => {
+    render(<Harness step={64} />);
+    screen.getByRole('textbox', { name: 'Scan cycle' }).focus();
+    await userEvent.keyboard('{PageUp}');
+    expect(screen.getByTestId('v').textContent).toBe('890');
+    await userEvent.keyboard('{PageDown}');
+    expect(screen.getByTestId('v').textContent).toBe('250');
+  });
+
+  it('drops its error when a value comes from outside', async () => {
+    render(<Harness />);
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Scan cycle' });
+    await userEvent.type(input, 'abc');
+    await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(input.value).toBe('20');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('says nothing when an empty field is only passed over', async () => {
+    render(<Harness initial={null} />);
+    const input = screen.getByRole('textbox', { name: 'Scan cycle' });
+    await userEvent.click(input);
+    await userEvent.tab();
+    expect(input.getAttribute('aria-invalid')).toBeNull();
   });
 
   it('checks on leaving the field and never clamps typed values', async () => {
