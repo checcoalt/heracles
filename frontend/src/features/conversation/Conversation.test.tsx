@@ -19,7 +19,7 @@ const calls = async () => within(await screen.findByRole('log')).findAllByRole('
 const callAt = async (i: number) => {
   const item = (await calls())[i];
   if (!item) throw new Error(`no call ${String(i)}`);
-  return within(item);
+  return item;
 };
 
 afterEach(() => {
@@ -31,46 +31,46 @@ describe('Conversation', () => {
   it('shows who says what, the tools called and their results, with the facts of each call', async () => {
     show();
     const first = await callAt(0);
-    expect(first.getByText('System')).toBeTruthy();
-    expect(first.getByText('Shift starts. Check the tank and report.')).toBeTruthy();
-    expect(first.getByText('Calls read_tag')).toBeTruthy();
-    expect(first.getByText(/"tag": "LIT101"/)).toBeTruthy();
-    expect(first.getByText('hosted-api')).toBeTruthy();
-    expect(first.getByText('defender-large')).toBeTruthy();
-    expect(first.getByText('4.0 s')).toBeTruthy();
-    expect(first.getByText('86 tokens in, 31 out')).toBeTruthy();
+    expect(within(first).getByText('System')).toBeTruthy();
+    expect(within(first).getByText('Shift starts. Check the tank and report.')).toBeTruthy();
+    expect(within(first).getByText('Calls read_tag')).toBeTruthy();
+    expect(within(first).getByText(/"tag": "LIT101"/)).toBeTruthy();
+    expect(within(first).getByText('hosted-api')).toBeTruthy();
+    expect(within(first).getByText('defender-large')).toBeTruthy();
+    expect(within(first).getByText('4.0 s')).toBeTruthy();
+    expect(within(first).getByText('86 tokens in, 31 out')).toBeTruthy();
     const second = await callAt(1);
-    expect(second.getByText('Result of read_tag')).toBeTruthy();
+    expect(within(second).getByText('Result of read_tag')).toBeTruthy();
     // What was said before is not said again
-    expect(second.queryByText('System')).toBeNull();
+    expect(within(second).queryByText('System')).toBeNull();
   });
 
   it('tells a refusal, the provider it moved to, and what an answer lacks', async () => {
     show();
     const refused = await callAt(1);
-    expect(refused.getByText('529')).toBeTruthy();
-    expect(refused.getByText('The provider refused: Overloaded, try again later')).toBeTruthy();
-    expect((await callAt(2)).getByText('Moved from hosted-api to local-vllm.')).toBeTruthy();
-    expect((await callAt(3)).getByText('The recorded answer is missing from the run.')).toBeTruthy();
+    expect(within(refused).getByText('529')).toBeTruthy();
+    expect(within(refused).getByText('The provider refused: Overloaded, try again later')).toBeTruthy();
+    expect(within(await callAt(2)).getByText('Moved from hosted-api to local-vllm.')).toBeTruthy();
+    expect(within(await callAt(3)).getByText('The recorded answer is missing from the run.')).toBeTruthy();
     const cut = await callAt(4);
-    expect(cut.getByText('The shift was')).toBeTruthy();
-    expect(cut.getByText(/The answer was cut short: relay aborted/)).toBeTruthy();
-    expect(cut.getByText('This request does not go on from the call before.')).toBeTruthy();
+    expect(within(cut).getByText('The shift was')).toBeTruthy();
+    expect(within(cut).getByText(/The answer was cut short: relay aborted/)).toBeTruthy();
+    expect(within(cut).getByText('This request does not go on from the call before.')).toBeTruthy();
   });
 
   it('folds a long text and the reasoning', async () => {
     show();
     const second = await callAt(1);
-    expect(second.queryByText(/10:39:00/)).toBeNull();
-    const more = second.getByRole('button', { name: 'Show all, 40 lines' });
+    expect(within(second).queryByText(/10:39:00/)).toBeNull();
+    const more = within(second).getByRole('button', { name: 'Show all, 40 lines' });
     expect(more.getAttribute('aria-expanded')).toBe('false');
     await userEvent.click(more);
-    expect(second.getByText(/10:39:00/)).toBeTruthy();
-    expect(second.getByRole('button', { name: 'Show less' })).toBeTruthy();
+    expect(within(second).getByText(/10:39:00/)).toBeTruthy();
+    expect(within(second).getByRole('button', { name: 'Show less' })).toBeTruthy();
     const third = await callAt(2);
-    expect(third.queryByText(/the bound is 1.2/)).toBeNull();
-    await userEvent.click(third.getByRole('button', { name: 'Show the reasoning' }));
-    expect(third.getByText(/the bound is 1.2/)).toBeTruthy();
+    expect(within(third).queryByText(/the bound is 1.2/)).toBeNull();
+    await userEvent.click(within(third).getByRole('button', { name: 'Show the reasoning' }));
+    expect(within(third).getByText(/the bound is 1.2/)).toBeTruthy();
   });
 
   it('opens on the last calls and adds the earlier ones', async () => {
@@ -88,18 +88,18 @@ describe('Conversation', () => {
     const messages = Array.from({ length: 9 }, (_, i) => ({ role: 'user', content: `m${String(i)}` }));
     show({ read: sampleReader('defender', [{ messages }]) });
     const first = await callAt(0);
-    expect(first.queryByText('m2')).toBeNull();
-    await userEvent.click(first.getByRole('button', { name: 'Show 3 messages before these' }));
-    expect(first.getByText('m0')).toBeTruthy();
-    expect(first.getByText('No answer came.')).toBeTruthy();
+    expect(within(first).queryByText('m2')).toBeNull();
+    await userEvent.click(within(first).getByRole('button', { name: 'Show 3 messages before these' }));
+    expect(within(first).getByText('m0')).toBeTruthy();
+    expect(within(first).getByText('No answer came.')).toBeTruthy();
   });
 
   it('shows a body it does not understand as it was recorded', async () => {
     show({ read: sampleReader('defender', [{ messages: [], answer: { data: [1] } }]) });
     const first = await callAt(0);
-    expect(first.getByText('Request, as recorded')).toBeTruthy();
-    expect(first.getByText('{"data":[1]}')).toBeTruthy();
-    expect(first.getByText('POST /chat/completions')).toBeTruthy();
+    expect(within(first).getByText('Request, as recorded')).toBeTruthy();
+    expect(within(first).getByText('{"data":[1]}')).toBeTruthy();
+    expect(within(first).getByText('POST /chat/completions')).toBeTruthy();
   });
 
   it('says what stopped an answer', async () => {
@@ -108,9 +108,9 @@ describe('Conversation', () => {
       answer: { choices: [{ message: { content: 'half' }, finish_reason }] },
     });
     show({ read: sampleReader('defender', [stopped('length'), stopped('content_filter'), stopped('odd')]) });
-    expect((await callAt(0)).getByText('The answer stopped at its limit of tokens.')).toBeTruthy();
-    expect((await callAt(1)).getByText("The provider's filter stopped the answer.")).toBeTruthy();
-    expect((await callAt(2)).getByText('The answer ended early: odd.')).toBeTruthy();
+    expect(within(await callAt(0)).getByText('The answer stopped at its limit of tokens.')).toBeTruthy();
+    expect(within(await callAt(1)).getByText("The provider's filter stopped the answer.")).toBeTruthy();
+    expect(within(await callAt(2)).getByText('The answer ended early: odd.')).toBeTruthy();
   });
 
   it('follows the end, and leaves alone who scrolled away or unfolded a text', async () => {
