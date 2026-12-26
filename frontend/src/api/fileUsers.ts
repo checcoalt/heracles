@@ -6,7 +6,6 @@ import type { Node } from './generated/heracles/v1/topology_pb';
 function filesOf(node: Node): [path: string, use: Omit<FileUser, 'node'>][] {
   const plant = node.plant?.source;
   const files: ReturnType<typeof filesOf> = [
-    [node.script, { verb: 'runs', as: 'start script' }],
     [plant?.case === 'script' ? plant.value : '', { verb: 'runs', as: 'plant script' }],
     [plant?.case === 'fmu' ? plant.value : '', { verb: 'loads', as: 'plant FMU' }],
     [node.controller?.script ?? '', { verb: 'runs', as: 'controller script' }],

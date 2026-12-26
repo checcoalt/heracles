@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/adapters/dot11` is the host's 802.11 driver. It loads the `mac80211_hwsim` kernel module with one simulated radio per wireless interface of a scenario, discovers the radios, moves a whole radio (a wiphy) into a node's network namespace under the name its node gives it, and validates, renders, starts and stops the `hostapd` and `wpa_supplicant` daemons that run on it. It also puts a radio in monitor or mesh point mode. It sits in the adapter layer. `domain/medium/wifi` drives it for the simulated radios and `domain/medium/hardware` for a real card lent to a node: `hostapd` cannot tell a simulated wiphy from a real one, so one driver serves both. `domain/scenario` reuses its frequency check. It calls the host binaries `modprobe`, `iw`, `hostapd` and `wpa_supplicant` (no Go SDK drives them), generic netlink and rtnetlink through `vishvananda/netlink`, and [`adapters/internal/nsthread`](internal/nsthread.md) to act inside a namespace. Addressing a moved radio's interface belongs to `adapters/netlink`, and so does the interface-name check it reuses (`ValidateIfaceName`).
+`backend/adapters/dot11` is the host's 802.11 driver. It loads the `mac80211_hwsim` kernel module with one simulated radio per wireless interface of a scenario, discovers the radios, moves a whole radio (a wiphy) into a node's network namespace under the name its node gives it, and renders the configuration of, starts and stops the `hostapd` and `wpa_supplicant` daemons that run on it. It also puts a radio in monitor or mesh point mode. It sits in the adapter layer. `domain/medium/wifi` drives it for the simulated radios and `domain/medium/hardware` for a real card lent to a node: `hostapd` cannot tell a simulated wiphy from a real one, so one driver serves both. `domain/scenario` reuses its frequency check. It calls the host binaries `modprobe`, `iw`, `hostapd` and `wpa_supplicant` (no Go SDK drives them), generic netlink and rtnetlink through `vishvananda/netlink`, and [`adapters/internal/nsthread`](internal/nsthread.md) to act inside a namespace. Addressing a moved radio's interface belongs to `adapters/netlink`.
 
 Every public method takes a `context.Context` and traces its outcome at `TRACE` on the logger the context carries; a daemon that has to be killed after ignoring `SIGTERM` is a `DEBUG` line. Errors are returned wrapped, and the callers log the outcome (see [logging](../logging.md)).
 
@@ -37,53 +37,17 @@ classDiagram
         +Iface string
         +MAC string
     }
-    class HostapdConfig {
-        +SSID string
-        +FrequencyMHz float64
-        +Bridge string
-        +HiddenSSID bool
-        +MACAllowlist string list
-        +MACDenylist string list
-    }
-    class StationConfig {
-        +SSID string
-    }
-    class MeshConfig {
-        +MeshID string
-        +FrequencyMHz float64
-    }
-    class Security {
-        +Mode SecurityMode
-        +Passphrase string
-        +Pmf bool
-    }
-    class EnterpriseSecurity {
-        +RadiusServerAddr string
-        +RadiusSharedSecret string
-        +EAPMethod EAPMethod
-        +Identity string
-        +Password string
-        +ClientCert string
-        +ClientKey string
-        +CACert string
-    }
     Client ..> daemon : starts
     Client ..> Radio : discovers and moves
-    HostapdConfig *-- Security
-    StationConfig *-- Security
-    MeshConfig *-- Security
-    Security o-- EnterpriseSecurity : enterprise modes only
 ```
 
 | Type | Role |
 | :--- | :--- |
 | `Options`, `Client` | The driver, built once by `cmd/heracles` with the work dir, the module name, the daemon timings and the wait for a moved radio. |
 | `Radio` | A wiphy as seen in sysfs: its name (`phy3`), its index (its identity in nl80211, kept across a namespace move), its first interface and its permanent MAC. |
-| `HostapdConfig`, `StationConfig`, `MeshConfig` | What an access point announces and accepts, the network a station joins, the 802.11s mesh a radio joins. |
-| `Security`, `SecurityMode`, `EnterpriseSecurity`, `EAPMethod` | Authentication and encryption: `open`, `wep`, `wpa2-psk`, `wpa3-sae`, `wpa2-enterprise`, `wpa3-enterprise`; the enterprise block carries the RADIUS server for the access point and the EAP method and credentials (`tls`, `peap-mschapv2`, `ttls-mschapv2`) for the station. |
 | `daemon`, `Stop` | A running daemon, and the function its start returns to end it. The caller keeps the `Stop`; the client tracks nothing, so equal node and interface names in two scenarios never meet. |
 
-The configuration types mirror the scenario's radio model; `domain/medium` converts the authored values (`AccessPoint`, `Security`), and the security mode names are the scenario's own spellings.
+`StartAP`, `StartStation` and `JoinMesh` take the scenario's own [`schema.Radio`](../schema.md), whose values [`domain/scenario`](../domain/scenario.md) checked when the scenario was read: the adapter writes them as they are.
 
 ## Data flows
 
@@ -92,7 +56,7 @@ The configuration types mirror the scenario's radio model; `domain/medium` conve
 ```mermaid
 flowchart TD
     A["StartAP, StartStation or JoinMesh"] --> D["create a fresh dir under work_dir"]
-    D --> E["validate the config, write ACL or EAP files, render and write the config"]
+    D --> E["write ACL or EAP files, render and write the config"]
     E -- error --> R["remove the daemon's dir"]
     E --> F["fork the daemon from a thread inside the node namespace"]
     F -- error --> R
@@ -142,11 +106,12 @@ sequenceDiagram
 
 - Every daemon has its own dir under `work_dir`; a node or interface name that holds a path separator is refused.
 - An access point and a station of the same security mode use the same key management: `WPA-EAP-SHA256` for `wpa3-enterprise`, `WPA-EAP` for `wpa2-enterprise`.
-- Every value written into a daemon config is validated first: interface and bridge names, SSID and mesh ID of 1 to 32 bytes without newline, carriage return, NUL or double quote, passphrases by mode (WEP 5 or 13 characters, WPA 8 to 63, printable ASCII), MAC-48 lists, RADIUS `host:port`, and an enterprise block present exactly for enterprise modes.
-- Accepted frequencies are whole MHz: 2412 to 2472 MHz in 5 MHz steps and 2484 MHz (channels 1 to 14), and 5160 to 5885 MHz in 5 MHz steps. A mesh is open or SAE; `wpa2-psk` also renders SAE.
+- `hostapd` adds the access point's interface to the bridge named by `Radio.Bridge`, and makes that bridge when there is none; given the name of an interface that is no bridge, it logs a warning and runs unbridged, so `domain/scenario` refuses one.
+- An access point's WPA3 passphrase is written as `wpa_passphrase`, which `hostapd` uses for SAE too: it would read options such as `|mac=` inside a `sae_password`.
+- Accepted frequencies are whole MHz: 2412 to 2472 MHz in 5 MHz steps and 2484 MHz (channels 1 to 14), and 5160 to 5885 MHz in 5 MHz steps. A mesh is open or SAE.
 - A failed start and a stopped daemon leave no dir, so no secrets. Only a backend killed while a daemon runs leaves one behind, until the next start.
 - A failed `Stop` can be called again.
 
 ## Tests
 
-T1 tests sit next to the code (`*_test.go`): renderers and validation for every mode and rejection, the channel table, sysfs discovery over an in-memory file system, nl80211 message parsing, the monitor and mesh sequences over recorded operations, daemons that are shell processes, and the client's cleanup on failure. T4 tests (`client_integration_test.go`, build tag `integration`) need root. With the daemons installed, `hostapd` and `wpa_supplicant` accept the rendered `wpa3-enterprise` configs. With the `mac80211_hwsim` module too: load, placement with a name collision, access point, MAC allowlist, monitor, mesh point, a station with the wrong passphrase, and a two-radio mesh. `client.go` holds the host calls and is excluded from the coverage measure.
+T1 tests sit next to the code (`*_test.go`): renderers for every mode, the channel table, sysfs discovery over an in-memory file system, nl80211 message parsing, the monitor and mesh sequences over recorded operations, daemons that are shell processes, and the client's cleanup on failure. T4 tests (`client_integration_test.go`, build tag `integration`) need root. With the daemons installed, `hostapd` and `wpa_supplicant` accept the rendered `wpa3-enterprise` and `wpa3-sae` configs. With the `mac80211_hwsim` module too: load, placement with a name collision, access point, MAC allowlist, monitor, mesh point, a station with the wrong passphrase, and a two-radio mesh. `client.go` holds the host calls and is excluded from the coverage measure.

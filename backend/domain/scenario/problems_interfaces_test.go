@@ -31,7 +31,7 @@ func TestContainerIfaces(t *testing.T) {
 	} {
 		held := containerIfaces(tc.node)
 		for _, iface := range append([]string{"eth0", "lo"}, tc.want...) {
-			if held[iface] == "" {
+			if held[iface].holder == "" {
 				t.Errorf("%s: %s is free, want it held", name, iface)
 			}
 		}

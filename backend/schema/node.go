@@ -122,12 +122,10 @@ type Node struct {
 	// Configured are the scenario.yaml keys the node sets itself, sorted, an empty
 	// value included; every other field holds its type's default. Unused on a
 	// node type's node, and on a node without a type.
-	Configured []string
-	Runtime    Runtime
-	Image      *ImageSource
-	Cmd        []string
-	// Script is a network node's own start script, instead of NetworkDevice.
-	Script         string
+	Configured     []string
+	Runtime        Runtime
+	Image          *ImageSource
+	Cmd            []string
 	NetworkDevice  *NetworkDeviceConfig
 	Env            []string `secret:"env"`
 	Binds          []Bind

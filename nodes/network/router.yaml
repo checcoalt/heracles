@@ -1,36 +1,11 @@
-# Layer-3 router: routes traffic between the subnets its links attach to, with
-# optional NAT on egress.
-#
-# runtime: network -- same rationale as switch.yaml: opaque, no runner, no
-# field bus; NET_ADMIN/NET_RAW and IP forwarding are granted automatically for
-# this runtime.
-#
-# network_device: {mode: router} -- a plain router between directly-attached
-# subnets needs nothing more than forwarding turned on -- every link's
-# endpoint address already puts an IP on the matching interface, so there is
-# nothing left to do for routing between them. A subnet that is NOT directly
-# attached does need a static route, authored per instance from the Network
-# tab (which FRR's staticd installs, see the image note below); NAT is
-# likewise opt-in and authored there (the `nat` field). Convention: do not
-# name a scenario link's iface "eth0" -- reserved for Docker's own management
-# interface.
-#
-# image: packages without a base -- builds on the framework FRR image
-# (runners/frr/Dockerfile, deployment.images.frr in config.toml). A static route
-# authored from the Network tab is installed by FRR's staticd, which this image
-# carries built to run with only NET_ADMIN/NET_RAW; validation requires this
-# image for any node with routes, so the preset starts on it.
+# Layer-3 router between the subnets of its interfaces. The image builds on the
+# framework's FRR (runners/frr/Dockerfile), which runs static routes and routing
+# protocols with no more than NET_ADMIN and NET_RAW.
 runtime: network
 image:
   packages:
-    # iputils-ping/tcpdump/traceroute/arping: diagnosing routing (a static
-    # route silently rejected or never installed, an unresolved ARP for the
-    # next hop) needs to run from the router itself, not just from the
-    # endpoints either side of it.
-    # wireguard-tools: a plain router is just as likely a site-to-site VPN
-    # gateway as a firewall.yaml instance -- vpn: is a generic
-    # NetworkDeviceConfig field, not tied to the firewall mode, and without
-    # this package `wg-quick up wg0` fails with "command not found".
+    # wireguard-tools carries the vpn setting; ping, tcpdump, traceroute and
+    # arping are for looking at the network from the router itself.
     apt:
       - iproute2
       - iptables

@@ -27,9 +27,6 @@ const (
 	// ScenarioLabel carries the id of the scenario a container or a
 	// scenario network belongs to.
 	ScenarioLabel = "heracles.scenario"
-	// NetworkLabel marks a scenario's Docker network, so a crashed run's
-	// orphaned network can be recognised and swept once its containers are gone.
-	NetworkLabel = "heracles.network"
 	// NodeLabel carries the container's scenario-unique node name.
 	NodeLabel = "heracles.node"
 	// ImageLabel marks every image Heracles builds, so its superseded builds,

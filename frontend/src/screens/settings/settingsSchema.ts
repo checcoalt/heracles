@@ -228,20 +228,6 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'deployment.network_attach_timeout',
-    label: 'Network attach timeout',
-    description: "Wait for Docker to report a started node's address on the scenario network. Positive.",
-    kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'deployment.network_attach_interval',
-    label: 'Network attach interval',
-    description: 'Interval between address probes. Positive.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
     key: 'deployment.failure_log_lines',
     label: 'Failure log lines',
     description:

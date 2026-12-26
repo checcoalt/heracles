@@ -83,7 +83,7 @@ func TestDeployPinsOneAddressForFirewallAndHosts(t *testing.T) {
 	if !reflect.DeepEqual(resolver.lookups, []string{"api.example.com"}) {
 		t.Fatalf("lookups = %v, want exactly one lookup of api.example.com", resolver.lookups)
 	}
-	wantAllow := egressRule(t, nftables.EgressAllowlist, []string{"203.0.113.1:443", "203.0.113.1:80", "10.1.2.3:22", "10.0.5.0/24:8883"}, nil).Allow
+	wantAllow := egressRule(t, schema.EgressAllowlist, []string{"203.0.113.1:443", "203.0.113.1:80", "10.1.2.3:22", "10.0.5.0/24:8883"}, nil).Allow
 	if len(egress.appliedNodes) != 1 || !reflect.DeepEqual(egress.appliedNodes[0].Allow, wantAllow) {
 		t.Fatalf("appliedNodes = %+v, want Allow %v", egress.appliedNodes, wantAllow)
 	}
@@ -152,8 +152,8 @@ func TestDeployUnresolvableHostStartsNothing(t *testing.T) {
 			if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, quiet); err == nil {
 				t.Fatal("expected an error for an unresolvable allow host")
 			}
-			if m.networkID != "" || len(dep.deployed) != 0 {
-				t.Fatalf("networkID = %q, deployed = %v, want nothing created", m.networkID, dep.deployed)
+			if m.network.ID != "" || len(dep.deployed) != 0 {
+				t.Fatalf("network = %q, deployed = %v, want nothing created", m.network.ID, dep.deployed)
 			}
 		})
 	}
@@ -175,7 +175,7 @@ func TestResetReusesPinnedAddress(t *testing.T) {
 	if !reflect.DeepEqual(resolver.lookups, []string{"api.example.com"}) {
 		t.Fatalf("lookups = %v, want api.example.com once", resolver.lookups)
 	}
-	want := egressRule(t, nftables.EgressAllowlist, []string{"203.0.113.1:443"}, nil).Allow
+	want := egressRule(t, schema.EgressAllowlist, []string{"203.0.113.1:443"}, nil).Allow
 	if !reflect.DeepEqual(egress.appliedNodes[0].Allow, want) {
 		t.Fatalf("Allow = %v, want %v", egress.appliedNodes[0].Allow, want)
 	}
@@ -280,14 +280,14 @@ func TestDeployProxyToLoopbackReachesHostGateway(t *testing.T) {
 			if err := m.Deploy(context.Background(), []schema.Node{proxyNode("lo", upstream, 8080)}, nil, nil, Layout{SpecDir: specDir}, quiet); err != nil {
 				t.Fatalf("Deploy() = %v", err)
 			}
-			script, err := os.ReadFile(filepath.Join(specDir, "lo.proxy.sh"))
+			script, err := os.ReadFile(filepath.Join(specDir, "lo.sh"))
 			if err != nil {
 				t.Fatalf("read proxy script: %v", err)
 			}
 			if want := render.ProxyScript(&schema.ProxyConfig{Upstream: upstream, Ports: []int{8080}}, "172.30.0.1"); string(script) != want {
 				t.Errorf("proxy script =\n%s\nwant\n%s", script, want)
 			}
-			want := egressRule(t, nftables.EgressAllowlist, nil, []string{"172.30.0.1:8080"})
+			want := egressRule(t, schema.EgressAllowlist, nil, []string{"172.30.0.1:8080"})
 			if !reflect.DeepEqual(egress.appliedNodes, []nftables.NodeEgress{want}) {
 				t.Errorf("appliedNodes = %+v, want %+v", egress.appliedNodes, want)
 			}
@@ -318,7 +318,7 @@ func TestDeployProxyForwardsToPinnedAddress(t *testing.T) {
 	if !reflect.DeepEqual(resolver.lookups, []string{"github.com"}) {
 		t.Fatalf("lookups = %v, want one lookup of github.com", resolver.lookups)
 	}
-	script, err := os.ReadFile(filepath.Join(specDir, "gh.proxy.sh"))
+	script, err := os.ReadFile(filepath.Join(specDir, "gh.sh"))
 	if err != nil {
 		t.Fatalf("read proxy script: %v", err)
 	}
@@ -326,16 +326,10 @@ func TestDeployProxyForwardsToPinnedAddress(t *testing.T) {
 		t.Errorf("proxy script =\n%s\nwant\n%s", script, want)
 	}
 	spec := specNamed(t, dep, "gh")
-	if !reflect.DeepEqual(spec.Entrypoint, []string{"/bin/sh", proxyScriptMount}) {
-		t.Errorf("Entrypoint = %v, want the script run by /bin/sh", spec.Entrypoint)
-	}
-	if !slices.Contains(spec.Binds, filepath.Join(specDir, "gh.proxy.sh")+":"+proxyScriptMount) {
-		t.Errorf("Binds = %v, want the script mounted at %s", spec.Binds, proxyScriptMount)
-	}
 	if len(spec.CapAdd) != 0 {
 		t.Errorf("CapAdd = %v, want none: a proxy is an unprivileged endpoint", spec.CapAdd)
 	}
-	wantRule := egressRule(t, nftables.EgressAllowlist, []string{"140.82.121.4:443", "140.82.121.4:22"}, nil)
+	wantRule := egressRule(t, schema.EgressAllowlist, []string{"140.82.121.4:443", "140.82.121.4:22"}, nil)
 	if !reflect.DeepEqual(egress.appliedNodes, []nftables.NodeEgress{wantRule}) {
 		t.Errorf("appliedNodes = %+v, want the derived allowlist %+v", egress.appliedNodes, wantRule)
 	}
@@ -357,7 +351,7 @@ func TestDeployProxyLiteralUpstream(t *testing.T) {
 	if len(resolver.lookups) != 0 {
 		t.Fatalf("lookups = %v, want none for a literal upstream", resolver.lookups)
 	}
-	script, err := os.ReadFile(filepath.Join(specDir, "svc.proxy.sh"))
+	script, err := os.ReadFile(filepath.Join(specDir, "svc.sh"))
 	if err != nil {
 		t.Fatalf("read proxy script: %v", err)
 	}
@@ -410,7 +404,7 @@ func TestDeployDNSNodeServesResolvedRecords(t *testing.T) {
 	if err := m.Deploy(context.Background(), []schema.Node{dns, consumer}, dnsLinks(), nil, Layout{SpecDir: specDir}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
-	script, err := os.ReadFile(filepath.Join(specDir, "dns-1.dns.sh"))
+	script, err := os.ReadFile(filepath.Join(specDir, "dns-1.sh"))
 	if err != nil {
 		t.Fatalf("read dns script: %v", err)
 	}
@@ -421,9 +415,6 @@ func TestDeployDNSNodeServesResolvedRecords(t *testing.T) {
 	spec := specNamed(t, dep, "dns-1")
 	if !reflect.DeepEqual(spec.CapAdd, []string{"SETUID", "SETGID"}) {
 		t.Errorf("CapAdd = %v, want [SETUID SETGID]", spec.CapAdd)
-	}
-	if !reflect.DeepEqual(spec.Entrypoint, []string{"/bin/sh", dnsScriptMount}) {
-		t.Errorf("Entrypoint = %v, want the script run by /bin/sh", spec.Entrypoint)
 	}
 	resolvConf, err := os.ReadFile(filepath.Join(specDir, "hmi-1.resolv.conf"))
 	if err != nil || string(resolvConf) != "nameserver 10.0.9.2\n" {

@@ -1,8 +1,4 @@
-# Grafana dashboard container node.
-#
-# runtime: image referencing grafana/grafana:13.3.3. A simple container host
-# deployed into the scenario network to visualize process signals, telemetry,
-# and metrics.
+# Grafana dashboards, the vendor's own image.
 runtime: image
 image:
   ref: grafana/grafana:13.3.3

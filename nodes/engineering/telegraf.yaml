@@ -1,10 +1,6 @@
-# Telegraf metrics collector node.
-#
-# runtime: image referencing telegraf:1.38.4, pinned rather than :latest so a
-# scenario's telegraf.conf keeps meeting the plugin options it was written
-# against. A metrics collector agent deployed into the scenario network to
-# gather process signals and telemetry. It runs as the image's own user, since
-# root without capabilities cannot switch to it.
+# Telegraf metrics collector. The version is pinned so a scenario's telegraf.conf
+# keeps meeting the plugin options it was written against. It runs as the image's
+# own user, since root without capabilities cannot switch to it.
 #
 # A scenario binds its config on /etc/telegraf/telegraf.conf. The image's own
 # config names no output, which Telegraf refuses, so without a bind the node

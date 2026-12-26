@@ -12,6 +12,8 @@ import (
 	"github.com/google/nftables/expr"
 	"github.com/google/nftables/userdata"
 	"golang.org/x/sys/unix"
+
+	"heracles/backend/schema"
 )
 
 // Shared fixtures: a node address, the scenario subnet and bridge.
@@ -179,21 +181,21 @@ func TestNodeEgressValidate(t *testing.T) {
 		node  NodeEgress
 		valid bool
 	}{
-		{"none without veth is valid", NodeEgress{IP: nodeIP, Mode: EgressNone}, true},
-		{"internet with veth is valid", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: EgressInternet}, true},
-		{"allowlist with destinations is valid", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: EgressAllowlist, Allow: []Destination{dst}, HostAccess: []Destination{dst}}, true},
-		{"allowlist without destinations is valid", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: EgressAllowlist}, true},
-		{"ipv6 address", NodeEgress{IP: netip.MustParseAddr("fd00::1"), Mode: EgressNone}, false},
-		{"zero address", NodeEgress{Mode: EgressNone}, false},
-		{"internet without veth", NodeEgress{IP: nodeIP, Mode: EgressInternet}, false},
-		{"allowlist without veth", NodeEgress{IP: nodeIP, Mode: EgressAllowlist, Allow: []Destination{dst}}, false},
+		{"none without veth is valid", NodeEgress{IP: nodeIP, Mode: schema.EgressNone}, true},
+		{"internet with veth is valid", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: schema.EgressInternet}, true},
+		{"allowlist with destinations is valid", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: schema.EgressAllowlist, Allow: []Destination{dst}, HostAccess: []Destination{dst}}, true},
+		{"allowlist without destinations is valid", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: schema.EgressAllowlist}, true},
+		{"ipv6 address", NodeEgress{IP: netip.MustParseAddr("fd00::1"), Mode: schema.EgressNone}, false},
+		{"zero address", NodeEgress{Mode: schema.EgressNone}, false},
+		{"internet without veth", NodeEgress{IP: nodeIP, Mode: schema.EgressInternet}, false},
+		{"allowlist without veth", NodeEgress{IP: nodeIP, Mode: schema.EgressAllowlist, Allow: []Destination{dst}}, false},
 		{"empty mode", NodeEgress{IP: nodeIP}, false},
 		{"unknown mode", NodeEgress{IP: nodeIP, Mode: "open"}, false},
-		{"allow entries on mode none", NodeEgress{IP: nodeIP, Mode: EgressNone, Allow: []Destination{dst}}, false},
-		{"host access on mode internet", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: EgressInternet, HostAccess: []Destination{dst}}, false},
-		{"zero port", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: EgressAllowlist, Allow: []Destination{{Prefix: dst.Prefix}}}, false},
-		{"ipv6 destination", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: EgressAllowlist, HostAccess: []Destination{{Prefix: netip.MustParsePrefix("fd00::/8"), Port: 1}}}, false},
-		{"destination without prefix", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: EgressAllowlist, Allow: []Destination{{Port: 1}}}, false},
+		{"allow entries on mode none", NodeEgress{IP: nodeIP, Mode: schema.EgressNone, Allow: []Destination{dst}}, false},
+		{"host access on mode internet", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: schema.EgressInternet, HostAccess: []Destination{dst}}, false},
+		{"zero port", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: schema.EgressAllowlist, Allow: []Destination{{Prefix: dst.Prefix}}}, false},
+		{"ipv6 destination", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: schema.EgressAllowlist, HostAccess: []Destination{{Prefix: netip.MustParsePrefix("fd00::/8"), Port: 1}}}, false},
+		{"destination without prefix", NodeEgress{IP: nodeIP, Veth: "veth0", Mode: schema.EgressAllowlist, Allow: []Destination{{Port: 1}}}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -212,9 +214,9 @@ func TestBuildScenarioRules(t *testing.T) {
 	internet := netip.MustParseAddr("172.20.0.3")
 	allow := netip.MustParseAddr("172.20.0.4")
 	nodes := []NodeEgress{
-		{IP: netip.MustParseAddr("172.20.0.2"), Mode: EgressNone},
-		{IP: internet, Veth: "veth-i", Mode: EgressInternet},
-		{IP: allow, Veth: "veth-a", Mode: EgressAllowlist, Allow: []Destination{web}, HostAccess: []Destination{proxy}},
+		{IP: netip.MustParseAddr("172.20.0.2"), Mode: schema.EgressNone},
+		{IP: internet, Veth: "veth-i", Mode: schema.EgressInternet},
+		{IP: allow, Veth: "veth-a", Mode: schema.EgressAllowlist, Allow: []Destination{web}, HostAccess: []Destination{proxy}},
 	}
 	got, err := buildScenarioRules(ScenarioNetwork{Subnet: netip.MustParsePrefix("172.20.9.9/16"), Bridge: bridgeName}, nodes)
 	if err != nil {
@@ -276,7 +278,7 @@ func TestBuildScenarioRulesRejects(t *testing.T) {
 		{"ipv6 subnet", ScenarioNetwork{Subnet: netip.MustParsePrefix("fd00::/64")}, nil},
 		{"missing subnet", ScenarioNetwork{}, nil},
 		{"invalid node", ScenarioNetwork{Subnet: subnet}, []NodeEgress{{IP: nodeIP, Mode: "open"}}},
-		{"node outside the subnet", ScenarioNetwork{Subnet: subnet}, []NodeEgress{{IP: netip.MustParseAddr("192.0.2.9"), Veth: "veth0", Mode: EgressInternet}}},
+		{"node outside the subnet", ScenarioNetwork{Subnet: subnet}, []NodeEgress{{IP: netip.MustParseAddr("192.0.2.9"), Veth: "veth0", Mode: schema.EgressInternet}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

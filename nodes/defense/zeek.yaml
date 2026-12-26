@@ -15,7 +15,7 @@ cmd:
   - sh
   - -c
   - |
-    iface=${CAPTURE_IFACE:-eth1}
+    iface=${CAPTURE_IFACE:?set it to the interface to listen on, such as eth1}
     until [ -e "/sys/class/net/$iface" ]; do sleep 1; done
     mkdir -p /var/log/zeek && cd /var/log/zeek
     exec zeek -C -i "$iface" local LogAscii::use_json=T

@@ -170,8 +170,8 @@ func (d *recordingDeployer) Deploy(_ context.Context, spec docker.ContainerSpec)
 	return "id-" + spec.Name, nil
 }
 
-func (d *recordingDeployer) EnsureNetwork(context.Context, string, map[string]string) (string, string, error) {
-	return "net-id", "172.30.0.0/16", nil
+func (d *recordingDeployer) EnsureNetwork(context.Context, string, map[string]string) (docker.Network, error) {
+	return docker.Network{ID: "net-id", Subnet: netip.MustParsePrefix("172.30.0.0/16"), Gateway: netip.MustParseAddr("172.30.0.1"), Bridge: "br-net-id"}, nil
 }
 
 func (d *recordingDeployer) RemoveNetwork(context.Context, string) error { return nil }
@@ -621,14 +621,14 @@ func (f *fakeRadio) stop(node string) dot11.Stop {
 	}
 }
 
-func (f *fakeRadio) StartAP(_ context.Context, node, _, _ string, _ dot11.HostapdConfig) (dot11.Stop, error) {
+func (f *fakeRadio) StartAP(_ context.Context, node, _, _ string, _ schema.Radio) (dot11.Stop, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.startedAPs = append(f.startedAPs, node)
 	return f.stop(node), nil
 }
 
-func (f *fakeRadio) StartStation(_ context.Context, node, _, _ string, _ dot11.StationConfig) (dot11.Stop, error) {
+func (f *fakeRadio) StartStation(_ context.Context, node, _, _ string, _ schema.Radio) (dot11.Stop, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.startedSta = append(f.startedSta, node)
@@ -637,7 +637,7 @@ func (f *fakeRadio) StartStation(_ context.Context, node, _, _ string, _ dot11.S
 
 func (f *fakeRadio) SetMonitor(context.Context, string, string, float64) error { return nil }
 func (f *fakeRadio) SetMeshPoint(context.Context, string, string) error        { return nil }
-func (f *fakeRadio) JoinMesh(context.Context, string, string, string, dot11.MeshConfig) (dot11.Stop, error) {
+func (f *fakeRadio) JoinMesh(context.Context, string, string, string, schema.Radio) (dot11.Stop, error) {
 	return nil, nil
 }
 
@@ -826,10 +826,8 @@ func testDeployment() deployment.ManagerConfig {
 		FailureLogLines:  20,
 		DefaultPidsLimit: 512,
 
-		Egress:                openBoundary{},
-		NetworkAttachTimeout:  time.Second,
-		NetworkAttachInterval: time.Millisecond,
-		CleanupTimeout:        time.Minute,
+		Egress:         openBoundary{},
+		CleanupTimeout: time.Minute,
 	}
 }
 

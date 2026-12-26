@@ -1,8 +1,4 @@
-# CAN fieldbus: a shared broadcast medium for controller-area network communication.
-#
-# runtime: bus -- a shared fieldbus medium joining member nodes. On the canvas,
-# the CAN bus node provides dynamic connection pins to attach member nodes onto
-# the shared SocketCAN bus.
+# CAN bus: a shared SocketCAN medium the member nodes attach to.
 runtime: bus
 ui:
   icon: Activity

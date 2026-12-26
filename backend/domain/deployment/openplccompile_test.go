@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/adapters/docker"
 	"heracles/backend/domain/openplc"
 )
 
@@ -51,7 +52,7 @@ const testOpenPLCProjectMaxBytes = 1 << 20
 // testCompiler is a compiler over f with the test openplc-runner image.
 func testCompiler(f *fakeDeployer, timeout time.Duration) *OpenPLCCompiler {
 	image := FrameworkImage{Ref: testOpenPLCImage, ContextDir: testOpenPLCContext, Dockerfile: testOpenPLCDockerfile}
-	return NewOpenPLCCompiler(f, image, timeout, testOpenPLCProjectMaxBytes, 512, 20)
+	return NewOpenPLCCompiler(f, testHomeID, image, timeout, testOpenPLCProjectMaxBytes, 512, 20)
 }
 
 // TestOpenPLCCompilerCompiles checks a compile builds the image, runs the
@@ -69,7 +70,7 @@ func TestOpenPLCCompilerCompiles(t *testing.T) {
 	}
 	spec := f.deployed[0]
 	if spec.Image != testOpenPLCImage || spec.NetworkName != "none" || len(spec.CapDrop) != 1 || spec.CapDrop[0] != "ALL" ||
-		spec.PidsLimit != 512 || !strings.HasPrefix(spec.Name, "heracles-openplc-compile-") {
+		spec.PidsLimit != 512 || !strings.HasPrefix(spec.Name, "heracles-"+testHomeID+"-openplc-compile-") {
 		t.Fatalf("spec = %+v", spec)
 	}
 	if strings.Join(spec.Entrypoint, " ") != openplcCompilePython+" -m runner.openplc_compile "+openplcCompileProject+" "+openplcCompileProgram+" 1048576" {
@@ -77,6 +78,10 @@ func TestOpenPLCCompilerCompiles(t *testing.T) {
 	}
 	if len(spec.Files) != 1 || spec.Files[0].Path != openplcCompileProject || !bytes.Equal(spec.Files[0].Content, openPLCProject(t, "a")) {
 		t.Fatalf("files = %+v, want the project seeded", spec.Files)
+	}
+	// The sweep at startup goes by this label: a leftover is not lost
+	if spec.Labels[docker.HomeLabel] != testHomeID {
+		t.Fatalf("labels = %v, want the owner's home", spec.Labels)
 	}
 	if len(f.removed) != 1 || f.removed[0] != "id-"+spec.Name {
 		t.Fatalf("removed = %v, want the compile container", f.removed)

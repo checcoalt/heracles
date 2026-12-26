@@ -49,7 +49,8 @@ type RadioSecurity struct {
 	Enterprise *EnterpriseSecurity `yaml:"enterprise,omitempty"`
 }
 
-// EnterpriseSecurity is a wifi network's 802.1X/RADIUS configuration.
+// EnterpriseSecurity is one radio's side of an 802.1X/RADIUS network: an access point
+// sets the Radius fields, a station the others, its certificates and key as PEM.
 type EnterpriseSecurity struct {
 	RadiusServerAddr   string    `yaml:"radius_server_addr,omitempty"`
 	RadiusSharedSecret string    `yaml:"radius_shared_secret,omitempty" secret:"value"`

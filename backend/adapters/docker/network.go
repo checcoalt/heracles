@@ -2,8 +2,9 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"maps"
+	"net/netip"
 
 	"heracles/backend/logging"
 
@@ -20,81 +21,54 @@ const bridgeDriver = "bridge"
 // their ports (deployment.EgressRules) covers the frames below IP too.
 var noICC = map[string]string{"com.docker.network.bridge.enable_icc": "false"}
 
-// scenarioNetworkMarker is the value of NetworkLabel on every scenario
-// network; only the label's presence matters to the sweep.
-const scenarioNetworkMarker = "scenario"
+// Network is a scenario's bridge network, as the daemon made it.
+type Network struct {
+	ID string
+	// Subnet is its IPv4 subnet, and Gateway the host's address there.
+	Subnet  netip.Prefix
+	Gateway netip.Addr
+	// Bridge is the host's interface the containers hang off.
+	Bridge string
+}
 
-// EnsureNetwork returns the id and IPv4 subnet (CIDR) of the bridge network
-// name, creating it when missing, closed between its containers (noICC), with
-// labels (the owner's HomeLabel and ScenarioLabel) plus the NetworkLabel marker,
-// so the startup sweep and the host inventory can name its owner. An existing network is adopted as it
-// is, and only when it is a bridge with an IPv4 subnet.
-func (c *Client) EnsureNetwork(ctx context.Context, name string, labels map[string]string) (id string, subnet string, err error) {
-	// Adopt an existing network of that name, if it is a usable bridge
-	existing, inspectErr := c.api.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
-	if inspectErr == nil {
-		subnet, err := checkedSubnet(name, existing.Network.Driver, existing.Network.IPAM)
-		if err != nil {
-			return "", "", err
+// EnsureNetwork returns the bridge network name, creating it when missing,
+// closed between its containers (noICC), with labels, the owner's HomeLabel and
+// ScenarioLabel. An existing network is adopted as it is, and only when it is a
+// bridge with an IPv4 subnet and gateway.
+func (c *Client) EnsureNetwork(ctx context.Context, name string, labels map[string]string) (Network, error) {
+	found, err := c.api.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
+	missing := cerrdefs.IsNotFound(err)
+	if missing {
+		if _, err := c.api.NetworkCreate(ctx, name, client.NetworkCreateOptions{Driver: bridgeDriver, Labels: labels, Options: noICC}); err != nil {
+			return Network{}, fmt.Errorf("create network %q: %w", name, err)
 		}
-		logging.FromContext(ctx, nil).Debug("network reused", "network", name, "network_id", existing.Network.ID, "subnet", subnet)
-		return existing.Network.ID, subnet, nil
+		// The daemon assigns the subnet during creation
+		found, err = c.api.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
 	}
-	if !cerrdefs.IsNotFound(inspectErr) {
-		return "", "", fmt.Errorf("inspect network %q: %w", name, inspectErr)
-	}
-
-	// Create it, labelled for the startup sweep and with its owner
-	created, err := c.api.NetworkCreate(ctx, name, client.NetworkCreateOptions{
-		Driver:  bridgeDriver,
-		Labels:  networkLabels(labels),
-		Options: noICC,
-	})
 	if err != nil {
-		return "", "", fmt.Errorf("create network %q: %w", name, err)
+		return Network{}, fmt.Errorf("inspect network %q: %w", name, err)
 	}
-	// The daemon assigns the subnet during creation
-	inspected, err := c.api.NetworkInspect(ctx, created.ID, client.NetworkInspectOptions{})
+	n, err := scenarioNetwork(found.Network.Network)
 	if err != nil {
-		return "", "", fmt.Errorf("inspect created network %q: %w", name, err)
+		return Network{}, fmt.Errorf("network %q: %w", name, err)
 	}
-	subnet, err = checkedSubnet(name, inspected.Network.Driver, inspected.Network.IPAM)
-	if err != nil {
-		return "", "", err
-	}
-	logging.Trace(ctx, nil, "network created", "network", name, "network_id", created.ID, "subnet", subnet)
-	return created.ID, subnet, nil
+	logging.Trace(ctx, nil, "network ready", "network", name, "network_id", n.ID, "subnet", n.Subnet, "created", missing)
+	return n, nil
 }
 
-// networkLabels is labels plus the NetworkLabel marker, in a new map.
-func networkLabels(labels map[string]string) map[string]string {
-	out := make(map[string]string, len(labels)+1)
-	maps.Copy(out, labels)
-	out[NetworkLabel] = scenarioNetworkMarker
-	return out
-}
-
-// checkedSubnet returns the network's IPv4 subnet, refusing a non-bridge
-// network or one without an IPv4 subnet.
-func checkedSubnet(name, driver string, ipam network.IPAM) (string, error) {
-	if driver != bridgeDriver {
-		return "", fmt.Errorf("network %q: driver %q, want %q", name, driver, bridgeDriver)
+// scenarioNetwork reads the daemon's network n, refusing one that is not a
+// bridge or has no IPv4 subnet with a gateway.
+func scenarioNetwork(n network.Network) (Network, error) {
+	if n.Driver != bridgeDriver {
+		return Network{}, fmt.Errorf("driver %q, want %q", n.Driver, bridgeDriver)
 	}
-	subnet := firstIPv4Subnet(ipam)
-	if subnet == "" {
-		return "", fmt.Errorf("network %q has no IPv4 subnet", name)
-	}
-	return subnet, nil
-}
-
-// firstIPv4Subnet returns the CIDR of a network's first IPv4 IPAM entry, or "".
-func firstIPv4Subnet(ipam network.IPAM) string {
-	for _, cfg := range ipam.Config {
-		if cfg.Subnet.Addr().Is4() {
-			return cfg.Subnet.String()
+	for _, cfg := range n.IPAM.Config {
+		if cfg.Subnet.Addr().Is4() && cfg.Gateway.IsValid() {
+			// The daemon names the bridge so, and tells it nowhere
+			return Network{ID: n.ID, Subnet: cfg.Subnet, Gateway: cfg.Gateway, Bridge: fmt.Sprintf("br-%.12s", n.ID)}, nil
 		}
 	}
-	return ""
+	return Network{}, errors.New("no IPv4 subnet with a gateway")
 }
 
 // RemoveNetwork removes a network by id; one already gone counts as removed,

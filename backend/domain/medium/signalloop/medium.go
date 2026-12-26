@@ -54,12 +54,11 @@ func (m *Manager) Run(ctx context.Context) error {
 }
 
 // GuestMounts returns the socket directory mount, at /bus, for a node that
-// runs the node-runner (plant, controller, openplc), and nothing for any
-// other: GET answers with the process ground truth.
+// runs the node-runner, and nothing for any other: GET answers with the
+// process ground truth.
 func (m *Manager) GuestMounts(node schema.Node) []medium.Mount {
-	switch node.Runtime {
-	case schema.RuntimePlant, schema.RuntimeController, schema.RuntimeOpenPLC:
-		return []medium.Mount{{HostPath: m.busDir, ContainerPath: busGuestMount}}
+	if !node.RunsNodeRunner() {
+		return nil
 	}
-	return nil
+	return []medium.Mount{{HostPath: m.busDir, ContainerPath: busGuestMount}}
 }

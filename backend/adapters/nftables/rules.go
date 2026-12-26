@@ -13,16 +13,8 @@ import (
 	"github.com/google/nftables/expr"
 	"github.com/google/nftables/userdata"
 	"golang.org/x/sys/unix"
-)
 
-// EgressMode is what a node may originate connections to beyond its scenario.
-type EgressMode string
-
-// The egress modes, spelled as domain/scenario spells them.
-const (
-	EgressNone      EgressMode = "none"
-	EgressInternet  EgressMode = "internet"
-	EgressAllowlist EgressMode = "allowlist"
+	"heracles/backend/schema"
 )
 
 // Destination is one allowlist target: an IPv4 address or network and a TCP port.
@@ -72,7 +64,7 @@ func (d Destination) valid() bool {
 type NodeEgress struct {
 	IP         netip.Addr
 	Veth       string
-	Mode       EgressMode
+	Mode       schema.EgressMode
 	Allow      []Destination
 	HostAccess []Destination
 }
@@ -82,13 +74,13 @@ func (n NodeEgress) validate() error {
 	if !n.IP.Is4() {
 		return fmt.Errorf("node address %q is not IPv4", n.IP)
 	}
-	if !slices.Contains([]EgressMode{EgressNone, EgressInternet, EgressAllowlist}, n.Mode) {
+	if !n.Mode.Valid() {
 		return fmt.Errorf("node %s: unknown egress mode %q", n.IP, n.Mode)
 	}
-	if n.Mode != EgressAllowlist && (len(n.Allow) > 0 || len(n.HostAccess) > 0) {
-		return fmt.Errorf("node %s: allow entries need mode %q, not %q", n.IP, EgressAllowlist, n.Mode)
+	if n.Mode != schema.EgressAllowlist && (len(n.Allow) > 0 || len(n.HostAccess) > 0) {
+		return fmt.Errorf("node %s: allow entries need mode %q, not %q", n.IP, schema.EgressAllowlist, n.Mode)
 	}
-	if n.Mode != EgressNone && n.Veth == "" {
+	if n.Mode != schema.EgressNone && n.Veth == "" {
 		return fmt.Errorf("node %s: mode %q needs its host veth to anchor the accept against source spoofing", n.IP, n.Mode)
 	}
 	for _, d := range slices.Concat(n.Allow, n.HostAccess) {
@@ -132,10 +124,10 @@ func (r scenarioRules) forChain(bc baseChain) [][]expr.Any {
 // addGrant appends the accepts of one validated node grant and its anti-spoof
 // drop; a node of mode "none" adds nothing.
 func (r *scenarioRules) addGrant(bridge string, node NodeEgress) {
-	if node.Mode == EgressNone {
+	if node.Mode == schema.EgressNone {
 		return
 	}
-	if node.Mode == EgressInternet {
+	if node.Mode == schema.EgressInternet {
 		r.Forward = append(r.Forward, acceptSourceExprs(bridge, node.IP))
 	}
 	for _, d := range node.Allow {

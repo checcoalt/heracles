@@ -1,23 +1,13 @@
-# Ignition SCADA Gateway (Inductive Automation), pulled from the vendor's own
-# image -- runtime: image, no framework runtime support needed: Ignition
-# manages its own process/webserver, the same shape as kali.yaml/switch.yaml.
+# Ignition SCADA Gateway (Inductive Automation), the vendor's own image.
 #
-# Primary industrial protocol is OPC-UA (default port 62541); the Gateway web
-# UI/Designer listen on 8088 (HTTP) / 8043 (HTTPS). A plant/controller node
-# can now script it via the `opcua` protocol binding (client role, config
-# port: "62541" -- Ignition's own default differs from opcua.yaml's generic
-# 4840 default), see protocols/opcua.yaml.
+# Its OPC UA server listens on 62541, not the 4840 of an opcua binding's default.
 #
-# EULA acceptance and admin credentials are mandatory startup env vars for the
-# vendor image (it refuses to start without them); lab defaults are set here,
-# instance env overrides key-by-key -- same merge as radius-server.yaml's
-# RADIUS_* vars. Change GATEWAY_ADMIN_PASSWORD per instance for anything
-# beyond a disposable lab scenario.
+# The image does not start without the EULA variable and the administrator's
+# credentials; the ones here are for a disposable lab. A node that sets one
+# variable replaces the whole list, so it repeats the others.
 #
-# Licensing and trial behavior are governed by the vendor and image version.
-# Follow vendor terms; restarting a node is not an experiment reset or a
-# framework guarantee about license state.
-
+# Licensing and trial behavior are the vendor's; restarting a node is not a
+# guarantee about the state of the license.
 runtime: image
 image:
   ref: inductiveautomation/ignition:8.1.44

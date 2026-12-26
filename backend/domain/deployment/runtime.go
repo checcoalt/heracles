@@ -95,53 +95,27 @@ func stageOpenPLC(ctx context.Context, m *Manager, node schema.Node, _ []schema.
 	return staged{Binds: append([]string{specBind}, protocolBinds...)}, nil
 }
 
-// stageNetworkScript writes a network node's script, generated from its
-// NetworkDevice or read from its Script, and runs it; a node with neither
-// runs its own Cmd.
+// stageNetworkScript stages the script of a network node's NetworkDevice; a
+// node without one runs its own Cmd.
 func stageNetworkScript(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, _ []schema.Bus, layout Layout) (staged, error) {
-	var content string
-	switch {
-	case node.NetworkDevice != nil:
-		content = render.NetworkScript(node.NetworkDevice)
-	case node.Script != "":
-		var err error
-		content, err = readScript(layout.SrcDir, node.Script, "network")
-		if err != nil {
-			return staged{}, err
-		}
-	default:
+	if node.NetworkDevice == nil {
 		return staged{}, nil
 	}
-	hostPath, err := m.writeArtifact(ctx, layout.SpecDir, node.Name+".sh", []byte(content), scriptFilePerm)
-	if err != nil {
-		return staged{}, err
-	}
-	return staged{
-		Binds: []string{hostPath + ":" + networkScriptMount},
-		Cmd:   []string{"/bin/sh", networkScriptMount},
-	}, nil
+	return m.stageScript(ctx, node, render.NetworkScript(node.NetworkDevice), layout)
 }
 
-// stageProxyScript writes a proxy node's socat script, aimed at the address
-// this deploy pinned for its upstream, as the container's entrypoint, so
-// the image's own entrypoint never receives it as arguments.
+// stageProxyScript stages a proxy node's socat script, aimed at the address
+// this deploy pinned for its upstream.
 func stageProxyScript(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, _ []schema.Bus, layout Layout) (staged, error) {
 	upstreamIP, err := m.addressFor(node.Proxy.Upstream)
 	if err != nil {
 		return staged{}, err
 	}
-	hostPath, err := m.writeArtifact(ctx, layout.SpecDir, node.Name+".proxy.sh", []byte(render.ProxyScript(node.Proxy, upstreamIP)), scriptFilePerm)
-	if err != nil {
-		return staged{}, err
-	}
-	return staged{
-		Binds:      []string{hostPath + ":" + proxyScriptMount},
-		Entrypoint: []string{"/bin/sh", proxyScriptMount},
-	}, nil
+	return m.stageScript(ctx, node, render.ProxyScript(node.Proxy, upstreamIP), layout)
 }
 
-// stageDNSScript writes a dns node's dnsmasq script, each record resolved to
-// the address its target designates, as the container's entrypoint.
+// stageDNSScript stages a dns node's dnsmasq script, each record resolved to
+// the address its target designates.
 func stageDNSScript(ctx context.Context, m *Manager, node schema.Node, nodes []schema.Node, _ []schema.Link, _ []schema.Bus, layout Layout) (staged, error) {
 	addresses := make(map[string]string, len(node.DNS.Records))
 	for name, target := range node.DNS.Records {
@@ -151,14 +125,17 @@ func stageDNSScript(ctx context.Context, m *Manager, node schema.Node, nodes []s
 		}
 		addresses[name] = addr
 	}
-	hostPath, err := m.writeArtifact(ctx, layout.SpecDir, node.Name+".dns.sh", []byte(render.DNSScript(addresses)), scriptFilePerm)
+	return m.stageScript(ctx, node, render.DNSScript(addresses), layout)
+}
+
+// stageScript writes node's generated script and mounts it read-only as the
+// container's entrypoint, so the image's own never receives it as arguments.
+func (m *Manager) stageScript(ctx context.Context, node schema.Node, script string, layout Layout) (staged, error) {
+	hostPath, err := m.writeArtifact(ctx, layout.SpecDir, node.Name+".sh", []byte(script))
 	if err != nil {
 		return staged{}, err
 	}
-	return staged{
-		Binds:      []string{hostPath + ":" + dnsScriptMount},
-		Entrypoint: []string{"/bin/sh", dnsScriptMount},
-	}, nil
+	return staged{Binds: []string{hostPath + ":" + scriptMount + ":ro"}, Entrypoint: []string{"/bin/sh", scriptMount}}, nil
 }
 
 // stageVM writes a vm node's launcher spec and mounts it, its disk, its
@@ -169,7 +146,7 @@ func stageVM(ctx context.Context, m *Manager, node schema.Node, nodes []schema.N
 	if err != nil {
 		return staged{}, fmt.Errorf("compile vm spec: %w", err)
 	}
-	hostPath, err := m.writeArtifact(ctx, layout.SpecDir, node.Name+".json", data, specFilePerm)
+	hostPath, err := m.writeArtifact(ctx, layout.SpecDir, node.Name+".json", data)
 	if err != nil {
 		return staged{}, err
 	}
@@ -246,7 +223,7 @@ func (m *Manager) stageRunnerSpec(ctx context.Context, node schema.Node, buses [
 	if err != nil {
 		return "", fmt.Errorf("compile spec: %w", err)
 	}
-	hostPath, err := m.writeArtifact(ctx, layout.SpecDir, node.Name+".json", data, specFilePerm)
+	hostPath, err := m.writeArtifact(ctx, layout.SpecDir, node.Name+".json", data)
 	if err != nil {
 		return "", err
 	}

@@ -1,6 +1,6 @@
 import { count } from '../../../format/plural';
 import type { ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
-import { radioErrors } from '../topology/radio';
+import { radioErrors, roleOf } from '../topology/radio';
 import { networkErrors } from './networkRows';
 import { rowErrors } from './rowErrors';
 import { protocolErrors, protocolLabel } from './protocolSettings';
@@ -127,6 +127,12 @@ export function checkNode(
     if (i.medium === 'wifi')
       for (const [field, message] of Object.entries(radioErrors(i)))
         e[`iface.${String(n)}.${field}`] = message;
+    if (i.medium === 'wifi' && roleOf(i) === 'ap' && i.bridge) {
+      if (!IFACE.test(i.bridge))
+        e[`iface.${String(n)}.bridge`] = 'Use at most 15 letters, digits, -, _ and dots, as in br0.';
+      else if (['eth0', 'lo', ...interfaces.map((x) => x.name)].includes(i.bridge))
+        e[`iface.${String(n)}.bridge`] = 'This is an interface. Name a bridge, as br0.';
+    }
   });
   if (cfg.gateway && !isIpv4(cfg.gateway)) e.gateway = 'Use an IPv4 address, as in 10.10.0.1.';
   else if (cfg.gateway && !interfaces.some((i) => holds(i.address ?? '', cfg.gateway)))

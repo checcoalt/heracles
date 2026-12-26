@@ -45,7 +45,7 @@ func (m *Manager) applyBinds(ctx context.Context, spec *docker.ContainerSpec, no
 			continue
 		}
 		// Named after the node and the whole path, escaped: no two binds share a name
-		staged, err := m.writeArtifact(ctx, specDir, url.PathEscape(node.Name+"/"+b.Source), content, specFilePerm)
+		staged, err := m.writeArtifact(ctx, specDir, url.PathEscape(node.Name+"/"+b.Source), content)
 		if err != nil {
 			return err
 		}

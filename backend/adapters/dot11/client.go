@@ -19,6 +19,7 @@ import (
 	"heracles/backend/adapters/internal/capset"
 	"heracles/backend/adapters/internal/nsthread"
 	"heracles/backend/logging"
+	"heracles/backend/schema"
 
 	nl "github.com/vishvananda/netlink"
 	nlraw "github.com/vishvananda/netlink/nl"
@@ -211,15 +212,15 @@ func radioIfaceIn(ctx context.Context, netnsPath string, radio Radio) (string, e
 // can be called again after a failure.
 type Stop func(ctx context.Context) error
 
-// StartAP writes the MAC ACL and hostapd.conf, then runs hostapd on iface in
+// StartAP writes the MAC ACL and hostapd.conf of r, then runs hostapd on iface in
 // netnsPath. node names the daemon in its work dir and in the logs.
-func (c *Client) StartAP(ctx context.Context, node, netnsPath, iface string, cfg HostapdConfig) (Stop, error) {
+func (c *Client) StartAP(ctx context.Context, node, netnsPath, iface string, r schema.Radio) (Stop, error) {
 	stop, err := c.runDaemon(ctx, node, iface, netnsPath, "hostapd.conf", func(dir string) ([]string, error) {
-		files, err := writeMACACL(dir, cfg)
+		files, err := writeMACACL(dir, r)
 		if err != nil {
 			return nil, err
 		}
-		conf, err := renderHostapdConf(iface, cfg, files)
+		conf, err := renderHostapdConf(iface, r, files)
 		if err != nil {
 			return nil, err
 		}
@@ -227,40 +228,32 @@ func (c *Client) StartAP(ctx context.Context, node, netnsPath, iface string, cfg
 		return []string{"hostapd", path}, err
 	})
 	logging.Trace(ctx, nil, "start access point", "node", node, "iface", iface, "netns", netnsPath, "failed", err != nil)
-	if errors.Is(err, errExitedAtStart) && cfg.FrequencyMHz >= 5000 {
+	if errors.Is(err, errExitedAtStart) && r.FrequencyMHz >= 5000 {
 		err = fmt.Errorf("%w (a 5 GHz access point needs the host's Wi-Fi country, set with: iw reg set <country code>)", err)
 	}
 	return stop, err
 }
 
-// StartStation writes any EAP trust and credential files and the station
-// config, then runs wpa_supplicant on iface in netnsPath.
-func (c *Client) StartStation(ctx context.Context, node, netnsPath, iface string, cfg StationConfig) (Stop, error) {
+// StartStation writes any EAP trust and credential files and the station config
+// of r, then runs wpa_supplicant on iface in netnsPath.
+func (c *Client) StartStation(ctx context.Context, node, netnsPath, iface string, r schema.Radio) (Stop, error) {
 	stop, err := c.runDaemon(ctx, node, iface, netnsPath, "wpa_supplicant.conf", func(dir string) ([]string, error) {
-		files, err := writeEAPFiles(dir, cfg.Security)
+		files, err := writeEAPFiles(dir, r.Security)
 		if err != nil {
 			return nil, err
 		}
-		conf, err := renderWpaSupplicantConf(cfg, files)
-		if err != nil {
-			return nil, err
-		}
-		path, err := writeWorkFile(dir, "wpa_supplicant.conf", conf)
+		path, err := writeWorkFile(dir, "wpa_supplicant.conf", renderWpaSupplicantConf(r, files))
 		return wpaSupplicantArgs(iface, path), err
 	})
 	logging.Trace(ctx, nil, "start station", "node", node, "iface", iface, "netns", netnsPath, "failed", err != nil)
 	return stop, err
 }
 
-// JoinMesh writes a mode=5 config and runs wpa_supplicant on iface in
+// JoinMesh writes a mode=5 config of r and runs wpa_supplicant on iface in
 // netnsPath, a mesh point already (SetMeshPoint).
-func (c *Client) JoinMesh(ctx context.Context, node, netnsPath, iface string, cfg MeshConfig) (Stop, error) {
+func (c *Client) JoinMesh(ctx context.Context, node, netnsPath, iface string, r schema.Radio) (Stop, error) {
 	stop, err := c.runDaemon(ctx, node, iface, netnsPath, "wpa_supplicant-mesh.conf", func(dir string) ([]string, error) {
-		conf, err := renderWpaSupplicantMeshConf(cfg)
-		if err != nil {
-			return nil, err
-		}
-		path, err := writeWorkFile(dir, "wpa_supplicant-mesh.conf", conf)
+		path, err := writeWorkFile(dir, "wpa_supplicant-mesh.conf", renderWpaSupplicantMeshConf(r))
 		return wpaSupplicantArgs(iface, path), err
 	})
 	logging.Trace(ctx, nil, "join mesh", "node", node, "iface", iface, "netns", netnsPath, "failed", err != nil)
@@ -329,12 +322,9 @@ func (c *Client) startPrepared(ctx context.Context, dir, netnsPath, confName str
 // SetMonitor sets iface inside netnsPath to monitor mode tuned to freqMHz;
 // it starts no daemon.
 func (c *Client) SetMonitor(ctx context.Context, netnsPath, iface string, freqMHz float64) error {
-	_, err := channelFor(freqMHz)
-	if err == nil {
-		err = inRadioNetns(ctx, netnsPath, iface, func(ops radioOps) error {
-			return tuneMonitor(ops, iface, freqMHz)
-		})
-	}
+	err := inRadioNetns(ctx, netnsPath, iface, func(ops radioOps) error {
+		return tuneMonitor(ops, iface, freqMHz)
+	})
 	logging.Trace(ctx, nil, "set monitor mode", "iface", iface, "freq_mhz", freqMHz, "netns", netnsPath, "failed", err != nil)
 	return err
 }

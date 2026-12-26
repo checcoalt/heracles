@@ -1,23 +1,5 @@
-# Attacker workstation.
-#
-# runtime: image -- Kali is the attacker's toolbox, an opaque image the framework
-# deploys and wires. Autonomous attack actors are future work; marking a node
-# `actor` only gives it the experiment observer's model proxy, not an agent.
-#
-# The `packages` source builds a small toolset onto the public Kali base. The
-# framework tags the result by content hash (heracles/<nodename>:<hash>): the same package
-# set is reused across scenarios, and changing the set rebuilds a new tag.
-#
-# apt installs the base tools plus python3-pip; pip then adds the OT client
-# libraries in the same layer (apt runs before pip). On this system base the
-# framework installs pip packages with --break-system-packages inside the
-# disposable image; this is not an isolation or security guarantee.
-#
-# cmd is required here: kali-rolling's own default command is an interactive
-# shell, which exits the instant it starts with no TTY attached -- an image
-# node otherwise runs its image's own default unmodified (see router/
-# firewall's `exec sleep infinity` for the same reason on a plain Debian
-# base), but Kali has no long-running default of its own to defer to.
+# Attacker workstation: Kali with a small toolset and the OT client libraries, for
+# the experimenter to drive.
 runtime: image
 image:
   packages:
@@ -33,10 +15,11 @@ image:
     pip:
       - pymodbus
       - pycomm3
+# Kali's own command is a shell, which ends at once with no terminal.
 cmd:
   - sleep
   - infinity
 ui:
   icon: Terminal
   label: "Kali Attacker"
-  description: "Attacker workstation prebuilt with nmap, tcpdump, and the pymodbus/pycomm3 OT client libraries. Use its shell as an operator toolbox; autonomous attack actors are planned."
+  description: "Attacker workstation prebuilt with nmap, tcpdump, and the pymodbus/pycomm3 OT client libraries. Use its shell as an operator toolbox."

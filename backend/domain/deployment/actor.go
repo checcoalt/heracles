@@ -62,10 +62,6 @@ func (m *Manager) actorEnv(node schema.Node, env []string) ([]string, error) {
 	if m.cfg.Actor == nil {
 		return nil, errors.New("an actor needs the model proxy")
 	}
-	gateway, err := m.hostGateway()
-	if err != nil {
-		return nil, err
-	}
 	token, err := m.cfg.Actor.Credentials.Issue(m.scenarioID, node.Name, node.ModelProviders)
 	if err != nil {
 		return nil, fmt.Errorf("issue actor identity: %w", err)
@@ -76,7 +72,7 @@ func (m *Manager) actorEnv(node schema.Node, env []string) ([]string, error) {
 		return key == actorBaseURLEnv || key == actorAPIKeyEnv
 	})
 	return append(out,
-		actorBaseURLEnv+"=http://"+gateway+":"+strconv.Itoa(m.cfg.Actor.ProxyPort),
+		actorBaseURLEnv+"=http://"+m.scenarioNetwork().Gateway.String()+":"+strconv.Itoa(m.cfg.Actor.ProxyPort),
 		actorAPIKeyEnv+"="+token,
 	), nil
 }

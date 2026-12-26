@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/adapters/docker"
 	"heracles/backend/config"
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/tutorial"
@@ -28,7 +29,7 @@ type gatedDeployer struct {
 }
 
 // EnsureNetwork waits for the gate, then behaves like recordingDeployer.
-func (g *gatedDeployer) EnsureNetwork(ctx context.Context, name string, labels map[string]string) (string, string, error) {
+func (g *gatedDeployer) EnsureNetwork(ctx context.Context, name string, labels map[string]string) (docker.Network, error) {
 	<-g.release
 	return g.recordingDeployer.EnsureNetwork(ctx, name, labels)
 }

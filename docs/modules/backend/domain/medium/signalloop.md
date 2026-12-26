@@ -167,8 +167,8 @@ flowchart LR
 - **Configuration:** none read directly. The session passes `[signal] max_connections`,
   `start_margin` and `start_timeout` from [`config.toml`](../../../../config-reference.md#signal).
 - **Host resources:** one Unix socket file at the path the session gives (`var/bus/signal/` in
-  the scenario directory). Its directory is mounted at `/bus` into `plant`, `controller` and
-  `openplc` nodes only. No other runtime gets the mount: `GET` returns the process ground
+  the scenario directory). Its directory is mounted at `/bus` only into the nodes that run
+  the node-runner: `plant`, `controller`, and `openplc` when it has an `io` map. No other gets the mount: `GET` returns the process ground
   truth, which a node such as an attacker workstation must not read around the network.
 - **Logging:** TRACE when the front starts and stops and when the start is set, through the
   context's logger; WARN on the first connection refused over the cap and on the first overlong request
@@ -189,4 +189,4 @@ flowchart LR
 
 T1 and T2, next to the sources. `front_test.go` has the table-driven protocol tests and, over a real socket, the bind and accept
 failures, the cap, atomic images and `WAIT_START`; `medium_test.go` covers `Read`, `Run`,
-`GuestMounts` per runtime and the start barrier.
+`GuestMounts` per node and the start barrier.

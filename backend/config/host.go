@@ -163,11 +163,6 @@ type Deployment struct {
 	// VMSnapshotTimeout bounds a whole snapshot call, minutes for a large guest; it
 	// must exceed VMMonitorTimeout.
 	VMSnapshotTimeout time.Duration `toml:"vm_snapshot_timeout"`
-	// NetworkAttachTimeout bounds the wait for Docker to report a started
-	// node's address on the scenario network.
-	NetworkAttachTimeout time.Duration `toml:"network_attach_timeout"`
-	// NetworkAttachInterval is how often that address is polled.
-	NetworkAttachInterval time.Duration `toml:"network_attach_interval"`
 	// FailureLogLines is how many trailing log lines of a container that died
 	// at deploy are attached to the deploy error.
 	FailureLogLines int `toml:"failure_log_lines"`
@@ -273,8 +268,6 @@ func (d Deployment) validate() error {
 		positive("deployment.readiness_timeout", d.ReadinessTimeout),
 		positive("deployment.readiness_interval", d.ReadinessInterval),
 		positive("deployment.vm_monitor_timeout", d.VMMonitorTimeout),
-		positive("deployment.network_attach_timeout", d.NetworkAttachTimeout),
-		positive("deployment.network_attach_interval", d.NetworkAttachInterval),
 		positive("deployment.failure_log_lines", d.FailureLogLines),
 		positive("deployment.default_pids_limit", d.DefaultPidsLimit),
 	); err != nil {

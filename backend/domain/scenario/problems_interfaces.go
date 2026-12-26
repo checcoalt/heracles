@@ -8,41 +8,48 @@ import (
 	"heracles/backend/schema"
 )
 
+// containerIface is an interface a node's container has without declaring it.
+type containerIface struct {
+	// holder is what the interface is, as a message names it.
+	holder string
+	// bridge says a radio can be added to it.
+	bridge bool
+}
+
 // containerIfaces returns the interfaces n's container has without declaring
-// them, by name, each with what holds it. It is the one list of them: a declared
-// interface may not take these names, and a rule of the node may name them.
-func containerIfaces(n schema.Node) map[string]string {
-	held := map[string]string{"lo": "the loopback", "eth0": "Docker's management interface"}
+// them, by name. It is the one list of them: a declared interface may not take
+// these names, a rule of the node may name them, and a radio joins only a bridge.
+func containerIfaces(n schema.Node) map[string]containerIface {
+	held := map[string]containerIface{"lo": {holder: "the loopback"}, "eth0": {holder: "Docker's management interface"}}
 	if n.Hardware != nil {
-		held["hw0"] = "the lent host port"
-		held["hwbr0"] = "the bridge of the lent host port"
+		held["hw0"] = containerIface{holder: "the lent host port"}
+		held["hwbr0"] = containerIface{"the bridge of the lent host port", true}
 	}
-	for _, i := range n.Interfaces {
-		if i.Wireless() && i.Radio.Bridge != "" {
-			// hostapd makes the bridge unless the node has it
-			if _, declared := n.Interface(i.Radio.Bridge); !declared {
-				held[i.Radio.Bridge] = "the bridge of the radio " + i.Name
+	if d := n.NetworkDevice; d != nil {
+		if d.Mode == schema.NetworkModeSwitch {
+			held["br0"] = containerIface{"the switch's own bridge", true}
+		}
+		if d.VPN != nil {
+			held["wg0"] = containerIface{holder: "the WireGuard tunnel"}
+		}
+		for _, v := range d.Vlans {
+			for _, a := range v.Addresses {
+				held[vlanIface(v, a)] = containerIface{holder: fmt.Sprintf("the sub-interface of VLAN %d", a.VlanID)}
+			}
+		}
+		if d.Routing != nil {
+			for _, v := range d.Routing.VRRP {
+				held[fmt.Sprintf("%s%d", vrrpMacvlanPrefix, v.VRID)] = containerIface{holder: fmt.Sprintf("the VRRP instance %d", v.VRID)}
 			}
 		}
 	}
-	d := n.NetworkDevice
-	if d == nil {
-		return held
-	}
-	if d.Mode == schema.NetworkModeSwitch {
-		held["br0"] = "the switch's own bridge"
-	}
-	if d.VPN != nil {
-		held["wg0"] = "the WireGuard tunnel"
-	}
-	for _, v := range d.Vlans {
-		for _, a := range v.Addresses {
-			held[vlanIface(v, a)] = fmt.Sprintf("the sub-interface of VLAN %d", a.VlanID)
+	// hostapd makes the bridge the node does not have
+	for _, i := range n.Interfaces {
+		if !i.Wireless() || i.Radio.Bridge == "" {
+			continue
 		}
-	}
-	if d.Routing != nil {
-		for _, v := range d.Routing.VRRP {
-			held[fmt.Sprintf("%s%d", vrrpMacvlanPrefix, v.VRID)] = fmt.Sprintf("the VRRP instance %d", v.VRID)
+		if _, made := held[i.Radio.Bridge]; !made {
+			held[i.Radio.Bridge] = containerIface{"the bridge of the radio " + i.Name, true}
 		}
 	}
 	return held
@@ -60,9 +67,9 @@ func interfaceNameProblems(nodes []schema.Node) []Problem {
 	for _, n := range nodes {
 		held := containerIfaces(n)
 		for _, i := range n.Interfaces {
-			if holder, taken := held[i.Name]; taken {
+			if made, taken := held[i.Name]; taken {
 				out = append(out, interfaceProblem(CodeInterfaceNameReserved, n.Name, i.Name,
-					fmt.Sprintf("Node %q: interface name %s is already taken in the container by %s.", n.Name, i.Name, holder),
+					fmt.Sprintf("Node %q: interface name %s is already taken in the container by %s.", n.Name, i.Name, made.holder),
 					"Rename the interface."))
 			}
 		}
@@ -85,8 +92,9 @@ func unknownInterfaceProblems(nodes []schema.Node) []Problem {
 		settings := map[string][]string{} // by missing name
 		for _, use := range ifaceUses(n) {
 			_, declared := n.Interface(use.iface)
-			made := slices.ContainsFunc(customLines, func(l string) bool { return strings.Contains(l, use.iface) })
-			if declared || made || held[use.iface] != "" {
+			_, made := held[use.iface]
+			custom := slices.ContainsFunc(customLines, func(l string) bool { return strings.Contains(l, use.iface) })
+			if declared || made || custom {
 				continue
 			}
 			if settings[use.iface] == nil {

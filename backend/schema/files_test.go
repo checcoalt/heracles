@@ -10,7 +10,6 @@ import (
 // beside a bind of a host path and an image of the vm library.
 func everyFile() Node {
 	return Node{
-		Script:     "files/dir/start.sh",
 		Plant:      &Plant{Script: "files/dir/plant.py", FMU: "files/dir/tank.fmu"},
 		Controller: &Controller{Script: "files/dir/ctl.py"},
 		OpenPLC:    &OpenPLCSource{Program: "files/dir/plc.zip"},
@@ -29,7 +28,7 @@ func TestEachFileVisitsEveryField(t *testing.T) {
 		return path
 	})
 	want := []string{
-		"code files/dir/start.sh", "code files/dir/plant.py", "code files/dir/tank.fmu", "code files/dir/ctl.py", "code files/dir/plc.zip",
+		"code files/dir/plant.py", "code files/dir/tank.fmu", "code files/dir/ctl.py", "code files/dir/plc.zip",
 		"vm image files/dir/disk.qcow2", "vm image stick.img", "vm image files/dir/initrd",
 		"bind files/dir/web.conf", "bind files/dir/own.conf",
 	}
@@ -51,7 +50,7 @@ func TestEachFileVisitsEveryField(t *testing.T) {
 func TestRenameFileFollowsEveryReference(t *testing.T) {
 	topology := func() *Topology {
 		return &Topology{
-			Nodes:       []Node{everyFile(), {Script: "files/directory/other.sh"}},
+			Nodes:       []Node{everyFile(), {Controller: &Controller{Script: "files/directory/other.py"}}},
 			Types:       []NodeType{{ID: "box", Node: everyFile()}},
 			Annotations: []Annotation{{Path: "files/dir/panel.png"}, {Text: "a note"}},
 		}
@@ -61,7 +60,6 @@ func TestRenameFileFollowsEveryReference(t *testing.T) {
 		t.Fatal("RenameFile found no reference")
 	}
 	moved := Node{
-		Script:     "files/new/place/start.sh",
 		Plant:      &Plant{Script: "files/new/place/plant.py", FMU: "files/new/place/tank.fmu"},
 		Controller: &Controller{Script: "files/new/place/ctl.py"},
 		OpenPLC:    &OpenPLCSource{Program: "files/new/place/plc.zip"},
@@ -69,7 +67,7 @@ func TestRenameFileFollowsEveryReference(t *testing.T) {
 		Binds:      []Bind{{"/host", "/data", BindReadWrite}, {"files/new/place/web.conf", "/etc/web.conf", BindReadOnly}, {"files/new/place/own.conf", "/etc/own.conf", BindCopy}},
 	}
 	want := &Topology{
-		Nodes:       []Node{moved, {Script: "files/directory/other.sh"}},
+		Nodes:       []Node{moved, {Controller: &Controller{Script: "files/directory/other.py"}}},
 		Types:       []NodeType{{ID: "box", Node: moved}},
 		Annotations: []Annotation{{Path: "files/new/place/panel.png"}, {Text: "a note"}},
 	}
@@ -77,9 +75,9 @@ func TestRenameFileFollowsEveryReference(t *testing.T) {
 		t.Fatalf("after the rename:\n%+v\nwant\n%+v", top, want)
 	}
 	// One file, written another way, and one nobody names
-	top = &Topology{Nodes: []Node{{Script: "files/./a.sh"}}}
-	if !top.RenameFile("files/a.sh", "files/b.sh") || top.Nodes[0].Script != "files/b.sh" {
-		t.Fatalf("the rename of one file left %q", top.Nodes[0].Script)
+	top = &Topology{Nodes: []Node{{Controller: &Controller{Script: "files/./a.py"}}}}
+	if !top.RenameFile("files/a.py", "files/b.py") || top.Nodes[0].Controller.Script != "files/b.py" {
+		t.Fatalf("the rename of one file left %q", top.Nodes[0].Controller.Script)
 	}
 	top = topology()
 	if top.RenameFile("files/di", "files/x") || !reflect.DeepEqual(top, topology()) {

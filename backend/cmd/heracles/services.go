@@ -158,7 +158,7 @@ func reconcileStaleState(ctx context.Context, home string, state staleState, fir
 	if containers > 0 {
 		logger.Info("removed stale containers left by a previous run", "count", containers, "home", home)
 	}
-	networks, err := state.RemoveNetworksByLabels(ctx, map[string]string{docker.HomeLabel: home, docker.NetworkLabel: ""})
+	networks, err := state.RemoveNetworksByLabels(ctx, map[string]string{docker.HomeLabel: home})
 	if err != nil {
 		logger.Warn("could not remove every stale scenario network", "removed", networks, "error", err)
 	} else if networks > 0 {

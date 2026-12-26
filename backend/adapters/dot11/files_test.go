@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"heracles/backend/schema"
 )
 
 // TestWriteWorkFile writes an owner-only file and returns its path.
@@ -34,30 +36,30 @@ func TestWriteWorkFileError(t *testing.T) {
 	}
 }
 
-// TestWriteMACACL writes the allow or deny list, nothing without one, and
-// refuses an invalid address.
+// TestWriteMACACL writes the allow or deny list, one address a
+// line, and nothing without one.
 func TestWriteMACACL(t *testing.T) {
 	dir := t.TempDir()
-	files, err := writeMACACL(dir, HostapdConfig{MACAllowlist: []string{"02:00:00:00:00:01"}})
+	files, err := writeMACACL(dir, schema.Radio{MACAllowlist: []string{"02:00:00:00:00:01", "02:00:00:00:00:AB"}})
 	if err != nil || files.accept != filepath.Join(dir, "hostapd.accept") || files.deny != "" {
 		t.Fatalf("allowlist = %+v, %v", files, err)
 	}
-	files, err = writeMACACL(dir, HostapdConfig{MACDenylist: []string{"02:00:00:00:00:02"}})
+	if data, err := os.ReadFile(files.accept); err != nil || string(data) != "02:00:00:00:00:01\n02:00:00:00:00:AB\n" {
+		t.Fatalf("allowlist file = %q, %v", data, err)
+	}
+	files, err = writeMACACL(dir, schema.Radio{MACDenylist: []string{"02:00:00:00:00:02"}})
 	if err != nil || files.deny != filepath.Join(dir, "hostapd.deny") || files.accept != "" {
 		t.Fatalf("denylist = %+v, %v", files, err)
 	}
-	if files, err := writeMACACL(dir, HostapdConfig{}); err != nil || files != (hostapdFiles{}) {
+	if files, err := writeMACACL(dir, schema.Radio{}); err != nil || files != (hostapdFiles{}) {
 		t.Fatalf("no list = %+v, %v", files, err)
-	}
-	if _, err := writeMACACL(dir, HostapdConfig{MACAllowlist: []string{"bad"}}); err == nil {
-		t.Fatal("invalid mac = nil error")
 	}
 }
 
 // TestWriteEAPFiles writes client credentials for TLS and CA trust for all EAP methods.
 func TestWriteEAPFiles(t *testing.T) {
 	dir := t.TempDir()
-	tls := Security{Mode: SecurityWPA2Enterprise, Enterprise: &EnterpriseSecurity{EAPMethod: EAPMethodTLS, ClientCert: "cert", ClientKey: "key", CACert: "ca"}}
+	tls := schema.RadioSecurity{Mode: schema.SecurityWPA2Enterprise, Enterprise: &schema.EnterpriseSecurity{EAPMethod: schema.EAPMethodTLS, ClientCert: "cert", ClientKey: "key", CACert: "ca"}}
 	files, err := writeEAPFiles(dir, tls)
 	if err != nil {
 		t.Fatalf("writeEAPFiles: %v", err)
@@ -67,8 +69,8 @@ func TestWriteEAPFiles(t *testing.T) {
 			t.Errorf("%s = %q, %v; want %q", path, data, err, want)
 		}
 	}
-	peap := Security{Mode: SecurityWPA2Enterprise, Enterprise: &EnterpriseSecurity{EAPMethod: EAPMethodPEAPMSCHAPv2}}
-	for _, sec := range []Security{peap, {Mode: SecurityOpen}} {
+	peap := schema.RadioSecurity{Mode: schema.SecurityWPA2Enterprise, Enterprise: &schema.EnterpriseSecurity{EAPMethod: schema.EAPMethodPEAPMSCHAPv2}}
+	for _, sec := range []schema.RadioSecurity{peap, {Mode: schema.SecurityOpen}} {
 		if files, err := writeEAPFiles(dir, sec); err != nil || files != (eapTLSFiles{}) {
 			t.Errorf("non-TLS %s = %+v, %v; want no files", sec.Mode, files, err)
 		}
@@ -83,11 +85,11 @@ func TestWriteEAPFiles(t *testing.T) {
 }
 
 // TestPasswordEAPServerTrust covers PEAP and TTLS: the CA reaches the
-// supplicant, no client key is written, and missing trust files fail closed.
+// supplicant and no client key is written.
 func TestPasswordEAPServerTrust(t *testing.T) {
-	for _, method := range []EAPMethod{EAPMethodPEAPMSCHAPv2, EAPMethodTTLSMSCHAPv2} {
+	for _, method := range []schema.EAPMethod{schema.EAPMethodPEAPMSCHAPv2, schema.EAPMethodTTLSMSCHAPv2} {
 		t.Run(string(method), func(t *testing.T) {
-			sec := Security{Mode: SecurityWPA2Enterprise, Enterprise: &EnterpriseSecurity{
+			sec := schema.RadioSecurity{Mode: schema.SecurityWPA2Enterprise, Enterprise: &schema.EnterpriseSecurity{
 				EAPMethod: method, Identity: "operator", Password: "pw", CACert: "dedicated-ca",
 			}}
 			files, err := writeEAPFiles(t.TempDir(), sec)
@@ -100,12 +102,9 @@ func TestPasswordEAPServerTrust(t *testing.T) {
 			if content, err := os.ReadFile(files.caCert); err != nil || string(content) != "dedicated-ca" {
 				t.Fatalf("CA trust was not written: %v", err)
 			}
-			conf, err := renderWpaSupplicantConf(StationConfig{SSID: "s", Security: sec}, files)
-			if err != nil || !strings.Contains(conf, `ca_cert="`+files.caCert+`"`) {
-				t.Fatalf("CA trust missing from supplicant: %v", err)
-			}
-			if _, err = renderWpaSupplicantConf(StationConfig{SSID: "s", Security: sec}, eapTLSFiles{}); err == nil {
-				t.Fatal("configured CA must never be silently discarded")
+			conf := renderWpaSupplicantConf(schema.Radio{SSID: "s", Security: sec}, files)
+			if !strings.Contains(conf, `ca_cert="`+files.caCert+`"`) {
+				t.Fatalf("CA trust missing from supplicant:\n%s", conf)
 			}
 		})
 	}

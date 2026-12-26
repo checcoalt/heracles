@@ -74,7 +74,6 @@ type rawNode struct {
 	Runtime        string                `yaml:"runtime,omitempty"`
 	Image          *rawImage             `yaml:"image,omitempty"`
 	Cmd            []string              `yaml:"cmd,omitempty"`
-	Script         string                `yaml:"script,omitempty"`
 	NetworkDevice  *rawNetworkDevice     `yaml:"network_device,omitempty"`
 	Env            []string              `yaml:"env,omitempty" secret:"env"`
 	Binds          []string              `yaml:"binds,omitempty"`

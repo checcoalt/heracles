@@ -1,13 +1,8 @@
-# Real OpenPLC Runtime v4 (Autonomy-Logic/openplc-runtime) with the Heracles
-# bridge, from the framework-built image (deployment.images.openplc in
-# config.toml, runners/openplc-runner/) -- no `image` here, it is forbidden for
-# runtime: openplc, same as vm.
+# OpenPLC Runtime v4 with the Heracles bridge.
 #
-# No `openplc:` block: a compiled program.zip and the variables it declares are
-# scenario-specific, not a reusable asset, so there is nothing generic to ship
-# here. Attach them per instance (`openplc: {program: files/..., io: {...}}`),
-# or leave the node bare and program it at runtime through the OpenPLC Editor
-# v4 desktop app over its REST API (port 8443).
+# The program belongs to a scenario, so the type has none: a node names it in its
+# openplc block, or is programmed while it runs by the OpenPLC Editor v4, through
+# the runtime's REST API on port 8443.
 runtime: openplc
 ui:
   icon: CircuitBoard

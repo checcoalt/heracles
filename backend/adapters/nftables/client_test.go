@@ -15,6 +15,8 @@ import (
 	nft "github.com/google/nftables"
 	"github.com/google/nftables/expr"
 	"golang.org/x/sys/unix"
+
+	"heracles/backend/schema"
 )
 
 // quietCtx returns a context whose logger discards everything.
@@ -26,9 +28,9 @@ func quietCtx() context.Context {
 var (
 	testNetwork = ScenarioNetwork{Subnet: subnet, Bridge: bridgeName}
 	testNodes   = []NodeEgress{
-		{IP: netip.MustParseAddr("172.20.0.2"), Mode: EgressNone},
-		{IP: netip.MustParseAddr("172.20.0.3"), Veth: "veth-i", Mode: EgressInternet},
-		{IP: netip.MustParseAddr("172.20.0.4"), Veth: "veth-a", Mode: EgressAllowlist,
+		{IP: netip.MustParseAddr("172.20.0.2"), Mode: schema.EgressNone},
+		{IP: netip.MustParseAddr("172.20.0.3"), Veth: "veth-i", Mode: schema.EgressInternet},
+		{IP: netip.MustParseAddr("172.20.0.4"), Veth: "veth-a", Mode: schema.EgressAllowlist,
 			Allow:      []Destination{{Prefix: netip.MustParsePrefix("93.184.216.34/32"), Port: 443}},
 			HostAccess: []Destination{{Prefix: netip.MustParsePrefix("172.20.0.1/32"), Port: 8090}}},
 	}

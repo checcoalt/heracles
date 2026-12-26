@@ -172,7 +172,6 @@ export function InterfacesTab(p: SectionProps) {
               }}
               errorOf={(field) => p.errorOf(`${key}.${field}`)}
               aps={p.ctx.aps}
-              wired={p.interfaces.filter((x) => x.medium === 'ethernet').map((x) => x.name)}
               linkedTo={linkedTo}
             />
           )}

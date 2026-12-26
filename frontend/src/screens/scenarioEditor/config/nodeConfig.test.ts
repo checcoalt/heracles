@@ -32,7 +32,7 @@ describe('nodeConfig', () => {
     const node = (init: MessageInitShape<typeof NodeSchema>) =>
       configFromWire(create(NodeSchema, { runtime: 'network', ...init }));
     expect(tabsFor(node({ networkDevice: { mode: 'switch' } }))).toContain('network');
-    const own = node({ script: 'files/sw.sh' });
+    const own = node({ cmd: ['sh', '/sw.sh'] });
     expect(tabsFor(own)).not.toContain('network');
     expect(summaryRows([], own, () => undefined, [])).toEqual([]);
   });

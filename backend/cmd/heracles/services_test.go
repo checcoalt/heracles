@@ -256,8 +256,8 @@ func twoHomes() fakeStaleState {
 			{"other-plc", map[string]string{docker.HomeLabel: otherHome, docker.ScenarioLabel: "demo", docker.NodeLabel: "plc"}},
 		},
 		networks: []fakeResource{
-			{"mine-net", map[string]string{docker.HomeLabel: mineHome, docker.ScenarioLabel: "demo", docker.NetworkLabel: "scenario"}},
-			{"other-net", map[string]string{docker.HomeLabel: otherHome, docker.ScenarioLabel: "demo", docker.NetworkLabel: "scenario"}},
+			{"mine-net", map[string]string{docker.HomeLabel: mineHome, docker.ScenarioLabel: "demo"}},
+			{"other-net", map[string]string{docker.HomeLabel: otherHome, docker.ScenarioLabel: "demo"}},
 		},
 	}
 }
@@ -305,7 +305,7 @@ func TestReconcileStaleState(t *testing.T) {
 	mine := func() fakeStaleState {
 		return fakeStaleState{
 			containers: []fakeResource{{"c1", map[string]string{docker.HomeLabel: mineHome}}, {"c2", map[string]string{docker.HomeLabel: mineHome}}},
-			networks:   []fakeResource{{"n1", map[string]string{docker.HomeLabel: mineHome, docker.NetworkLabel: "scenario"}}},
+			networks:   []fakeResource{{"n1", map[string]string{docker.HomeLabel: mineHome}}},
 		}
 	}
 	cases := []struct {

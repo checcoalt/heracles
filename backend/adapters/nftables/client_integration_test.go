@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/google/nftables/expr"
+
+	"heracles/backend/schema"
 )
 
 // integrationHome is the home id of the integration tests' tables, so they
@@ -75,9 +77,9 @@ func TestApplyReplaceAndTeardownIntegration(t *testing.T) {
 	web, _ := ParseDestination("93.184.216.34:443")
 	proxy, _ := ParseDestination("203.0.113.1:8090")
 	nodes := []NodeEgress{
-		{IP: netip.MustParseAddr("203.0.113.10"), Mode: EgressNone},
-		{IP: netip.MustParseAddr("203.0.113.11"), Veth: "vethit11", Mode: EgressInternet},
-		{IP: netip.MustParseAddr("203.0.113.12"), Veth: "vethit12", Mode: EgressAllowlist, Allow: []Destination{web}, HostAccess: []Destination{proxy}},
+		{IP: netip.MustParseAddr("203.0.113.10"), Mode: schema.EgressNone},
+		{IP: netip.MustParseAddr("203.0.113.11"), Veth: "vethit11", Mode: schema.EgressInternet},
+		{IP: netip.MustParseAddr("203.0.113.12"), Veth: "vethit12", Mode: schema.EgressAllowlist, Allow: []Destination{web}, HostAccess: []Destination{proxy}},
 	}
 	if err := c.ApplyScenarioRules(context.Background(), otherID, ScenarioNetwork{Subnet: netip.MustParsePrefix("198.51.100.0/24")}, nil); err != nil {
 		t.Fatalf("ApplyScenarioRules(other): %v", err)
@@ -188,7 +190,7 @@ func TestReplaceManyRulesIntegration(t *testing.T) {
 	network := ScenarioNetwork{Subnet: netip.MustParsePrefix("203.0.113.0/24"), Bridge: "br-heraclesit"}
 	nodes := make([]NodeEgress, 100)
 	for i := range nodes {
-		nodes[i] = NodeEgress{IP: netip.AddrFrom4([4]byte{203, 0, 113, byte(i + 2)}), Veth: fmt.Sprintf("vethit%d", i), Mode: EgressAllowlist}
+		nodes[i] = NodeEgress{IP: netip.AddrFrom4([4]byte{203, 0, 113, byte(i + 2)}), Veth: fmt.Sprintf("vethit%d", i), Mode: schema.EgressAllowlist}
 		for port := range 10 {
 			d, err := ParseDestination(fmt.Sprintf("93.184.216.34:%d", 1000+port))
 			if err != nil {

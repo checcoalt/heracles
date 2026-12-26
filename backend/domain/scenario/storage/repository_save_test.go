@@ -41,7 +41,7 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 			Name:    "sw1",
 			Runtime: schema.RuntimeNetwork,
 			Image:   &schema.ImageSource{Packages: &schema.ImagePackages{Base: "debian:12-slim", Apt: []string{"iproute2"}}},
-			Script:  "files/sw1.sh",
+			Cmd:     []string{"sleep", "infinity"},
 		},
 	}
 	links := []schema.Link{
@@ -68,8 +68,8 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 	if sc.Nodes[0].Controller == nil || sc.Nodes[0].Controller.Step != 100*time.Millisecond {
 		t.Fatalf("Controller = %+v", sc.Nodes[0].Controller)
 	}
-	if sc.Nodes[2].Script != "files/sw1.sh" {
-		t.Fatalf("Script = %q, want files/sw1.sh", sc.Nodes[2].Script)
+	if !reflect.DeepEqual(sc.Nodes[2].Cmd, nodes[2].Cmd) {
+		t.Fatalf("Cmd = %q, want %q", sc.Nodes[2].Cmd, nodes[2].Cmd)
 	}
 	if len(sc.Links) != 1 || sc.Links[0] != links[0] {
 		t.Fatalf("Links = %+v, want %+v", sc.Links, links)

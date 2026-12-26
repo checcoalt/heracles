@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"heracles/backend/schema"
 )
 
 // writeWorkFile writes content to dir/name with owner-only permissions and
@@ -21,30 +23,26 @@ func writeWorkFile(dir, name, content string) (string, error) {
 
 // writeMACACL writes the AP's MAC allow or deny list to its own file, since
 // hostapd has no inline ACL directive.
-func writeMACACL(dir string, cfg HostapdConfig) (hostapdFiles, error) {
+func writeMACACL(dir string, r schema.Radio) (hostapdFiles, error) {
 	var files hostapdFiles
 	var err error
 	switch {
-	case len(cfg.MACAllowlist) > 0:
-		files.accept, err = writeMACList(dir, "hostapd.accept", cfg.MACAllowlist)
-	case len(cfg.MACDenylist) > 0:
-		files.deny, err = writeMACList(dir, "hostapd.deny", cfg.MACDenylist)
+	case len(r.MACAllowlist) > 0:
+		files.accept, err = writeMACList(dir, "hostapd.accept", r.MACAllowlist)
+	case len(r.MACDenylist) > 0:
+		files.deny, err = writeMACList(dir, "hostapd.deny", r.MACDenylist)
 	}
 	return files, err
 }
 
-// writeMACList renders macs and writes them to dir/name.
+// writeMACList writes macs to dir/name, one per line as hostapd reads them.
 func writeMACList(dir, name string, macs []string) (string, error) {
-	rendered, err := renderMACList(macs)
-	if err != nil {
-		return "", err
-	}
-	return writeWorkFile(dir, name, rendered)
+	return writeWorkFile(dir, name, strings.Join(macs, "\n")+"\n")
 }
 
 // writeEAPFiles writes the CA certificate of any EAP method and the client
 // certificate and key of EAP-TLS, files wpa_supplicant reads only by path.
-func writeEAPFiles(dir string, sec Security) (eapTLSFiles, error) {
+func writeEAPFiles(dir string, sec schema.RadioSecurity) (eapTLSFiles, error) {
 	ent := sec.Enterprise
 	if ent == nil {
 		return eapTLSFiles{}, nil
@@ -56,7 +54,7 @@ func writeEAPFiles(dir string, sec Security) (eapTLSFiles, error) {
 			return eapTLSFiles{}, err
 		}
 	}
-	if ent.EAPMethod != EAPMethodTLS {
+	if ent.EAPMethod != schema.EAPMethodTLS {
 		return files, nil
 	}
 	if files.clientCert, err = writeWorkFile(dir, "client.pem", ent.ClientCert); err != nil {

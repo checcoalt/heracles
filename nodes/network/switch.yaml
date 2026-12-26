@@ -1,29 +1,10 @@
-# Layer-2 switch: a Linux bridge joining every data interface the node
-# terminates into one broadcast domain.
-#
-# runtime: network -- the node is as opaque as an image node (no runner, no
-# field bus); it just needs a kernel-capable image and NET_ADMIN/NET_RAW,
-# which the framework grants automatically for this runtime.
-#
-# network_device: {mode: switch} -- the generated script bridges the ports,
-# and backgrounds their discovery in a polling loop rather than a single pass,
-# because the framework starts a node's container before it wires that node's
-# scenario links -- at the moment the script first runs, only lo and eth0
-# exist, so a single pass would enslave nothing and the switch would silently
-# forward no traffic at all. A "4-port switch" is just this node placed at the
-# far end of 4 separate point-to-point links -- nothing more is needed in the
-# scenario, and a link's switch-side endpoint may omit address entirely (a
-# bridge port carries no layer-3 identity of its own). Convention: do not name
-# a scenario link's iface "eth0" -- reserved for Docker's own management
-# interface and deliberately skipped.
+# Layer-2 switch: a Linux bridge of the node's interfaces, one port per link. A
+# port needs no address.
 runtime: network
 image:
   packages:
     base: debian:12.15-slim
-    # tcpdump/arping: verifying MAC learning and VLAN tagging (bridge fdb,
-    # bridge vlan) is only half the picture -- seeing the actual frames on a
-    # port needs a capture tool on the switch itself, not just the mirror's
-    # destination node.
+    # tcpdump and arping are for looking at a port from the switch itself.
     apt:
       - iproute2
       - tcpdump

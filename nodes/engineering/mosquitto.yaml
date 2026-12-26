@@ -1,17 +1,13 @@
-# Eclipse Mosquitto MQTT broker: the dedicated broker of a plant's MQTT
-# traffic, as an edge or SCADA server runs it, for the scenario's mqtt client
-# bindings (plain, JSON or Sparkplug B) and real MQTT devices alike.
+# Eclipse Mosquitto MQTT broker, for the scenario's mqtt client bindings (plain,
+# JSON or Sparkplug B) and for real MQTT devices.
 #
 # Mosquitto 2.0 serves only local connections unless configured, so the build
-# writes a mosquitto.conf with a listener on 1883 and no persistence; its
-# authentication is chosen at start. Binding a plaintext users file
-# ("name:password" per line) at /mosquitto/config/users with :copy makes the broker hash
-# it with mosquitto_passwd and refuse anonymous clients; without it, the
-# broker accepts anyone, as many plant brokers do. The image's entrypoint
-# starts as root, chowns /mosquitto and drops to the mosquitto user, which
-# then opens the password file: the file is 0600 and owned by mosquitto, and
-# the node keeps CHOWN, SETUID and SETGID, which the deployer's CapDrop ALL
-# would otherwise take.
+# writes a mosquitto.conf with a listener on 1883 and no persistence. Its
+# authentication is chosen at start: with a users file ("name:password" per line)
+# bound at /mosquitto/config/users with :copy, the broker hashes it with
+# mosquitto_passwd and refuses anonymous clients; without one it accepts anyone,
+# as many plant brokers do. The image's entrypoint starts as root, chowns
+# /mosquitto and drops to the mosquitto user, hence the capabilities.
 runtime: image
 image:
   build:

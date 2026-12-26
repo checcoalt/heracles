@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"heracles/backend/schema"
 )
 
 // testClient is a Client over a temp work dir that never touches the host.
@@ -43,13 +45,13 @@ func TestResetRemovesStaleWorkDirs(t *testing.T) {
 // or cannot reach the namespace fails without leaving a work dir (with its
 // secrets) behind.
 func TestClientFailureLeavesNothing(t *testing.T) {
-	validAP := HostapdConfig{SSID: "s", FrequencyMHz: 2412, Security: Security{Mode: SecurityWPA2PSK, Passphrase: "hunter22"}, MACAllowlist: []string{"02:00:00:00:00:01"}}
+	validAP := schema.Radio{SSID: "s", FrequencyMHz: 2412, Security: schema.RadioSecurity{Mode: schema.SecurityWPA2PSK, Passphrase: "hunter22"}, MACAllowlist: []string{"02:00:00:00:00:01"}}
 	cases := []struct {
 		name string
 		call func(context.Context, *Client) error
 	}{
-		{"access point with an empty ssid", func(ctx context.Context, c *Client) error {
-			_, err := c.StartAP(ctx, "ap", "/proc/self/ns/net", "wlan0", HostapdConfig{FrequencyMHz: 2412, Security: Security{Mode: SecurityOpen}})
+		{"access point on a frequency that is not a channel", func(ctx context.Context, c *Client) error {
+			_, err := c.StartAP(ctx, "ap", "/proc/self/ns/net", "wlan0", schema.Radio{SSID: "s", FrequencyMHz: 2400, Security: schema.RadioSecurity{Mode: schema.SecurityOpen}})
 			return err
 		}},
 		{"access point in a missing namespace after writing its files", func(ctx context.Context, c *Client) error {
@@ -60,20 +62,16 @@ func TestClientFailureLeavesNothing(t *testing.T) {
 			_, err := c.StartAP(ctx, "../x", "/proc/self/ns/net", "wlan0", validAP)
 			return err
 		}},
-		{"station without its enterprise block", func(ctx context.Context, c *Client) error {
-			_, err := c.StartStation(ctx, "ap", "/proc/self/ns/net", "wlan0", StationConfig{SSID: "s", Security: Security{Mode: SecurityWPA2Enterprise}})
-			return err
-		}},
 		{"station in a missing namespace after writing its files", func(ctx context.Context, c *Client) error {
-			_, err := c.StartStation(ctx, "ap", "/proc/self/ns/missing", "wlan0", StationConfig{SSID: "s", Security: Security{Mode: SecurityOpen}})
+			_, err := c.StartStation(ctx, "ap", "/proc/self/ns/missing", "wlan0", schema.Radio{SSID: "s", Security: schema.RadioSecurity{Mode: schema.SecurityOpen}})
 			return err
 		}},
-		{"mesh on a frequency that is not a channel", func(ctx context.Context, c *Client) error {
-			_, err := c.JoinMesh(ctx, "ap", "/proc/self/ns/net", "wlan0", MeshConfig{MeshID: "m", FrequencyMHz: 2400, Security: Security{Mode: SecurityOpen}})
+		{"mesh in a missing namespace after writing its files", func(ctx context.Context, c *Client) error {
+			_, err := c.JoinMesh(ctx, "ap", "/proc/self/ns/missing", "wlan0", schema.Radio{SSID: "m", FrequencyMHz: 2412, Security: schema.RadioSecurity{Mode: schema.SecurityOpen}})
 			return err
 		}},
-		{"monitor on a frequency that is not a channel", func(ctx context.Context, c *Client) error {
-			return c.SetMonitor(ctx, "/proc/self/ns/net", "wlan0", 2400)
+		{"monitor in a missing namespace", func(ctx context.Context, c *Client) error {
+			return c.SetMonitor(ctx, "/proc/self/ns/missing", "wlan0", 2412)
 		}},
 		{"move into a namespace iw cannot address", func(ctx context.Context, c *Client) error {
 			return c.PlaceRadio(ctx, Radio{Phy: "phy0"}, "/var/run/netns/x", "wlan0")

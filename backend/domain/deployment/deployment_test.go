@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -80,12 +81,6 @@ type fakeDeployer struct {
 	// provisioning has to refuse before it can reach the runtime's REST API.
 	inspectErr  bool
 	inspectNoIP bool
-	// inspectNoIPCalls, when positive, makes Inspect report no address for
-	// exactly that many leading calls before reporting a real one from then
-	// on -- scripts the "Docker hasn't caught up yet" race waitForAddress
-	// retries through, as opposed to inspectNoIP's permanent no-address.
-	inspectNoIPCalls int
-	inspectCalls     int
 	// inspectExit, when set, makes Inspect report a container that has
 	// already exited with that code and so has no address.
 	inspectExit *int
@@ -193,13 +188,21 @@ func (f *fakeDeployer) Stop(ctx context.Context, id string) error {
 	return nil
 }
 
-// Wait blocks until ctx is done: no container of this fake ever exits.
-func (f *fakeDeployer) Wait(ctx context.Context, _ string) (int, error) {
+// Wait answers waitCode at once when set, and otherwise blocks until container
+// id is among the exited ones or ctx is done.
+func (f *fakeDeployer) Wait(ctx context.Context, id string) (int, error) {
 	if f.waitCode != nil {
 		return *f.waitCode, nil
 	}
-	<-ctx.Done()
-	return 0, ctx.Err()
+	for {
+		f.mu.Lock()
+		exited := f.exited[id]
+		f.mu.Unlock()
+		if exited || ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func (f *fakeDeployer) Restart(_ context.Context, id string) error {
@@ -260,12 +263,12 @@ func (f *fakeDeployer) Remove(ctx context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeDeployer) EnsureNetwork(_ context.Context, _ string, labels map[string]string) (string, string, error) {
+func (f *fakeDeployer) EnsureNetwork(_ context.Context, _ string, labels map[string]string) (docker.Network, error) {
 	f.networkLabels = labels
 	if f.ensureNetworkErr {
-		return "", "", errors.New("ensure network failed")
+		return docker.Network{}, errors.New("ensure network failed")
 	}
-	return "net-id", "172.30.0.0/16", nil
+	return docker.Network{ID: "net-id", Subnet: netip.MustParsePrefix("172.30.0.0/16"), Gateway: netip.MustParseAddr("172.30.0.1"), Bridge: "br-net-id"}, nil
 }
 
 func (f *fakeDeployer) RemoveNetwork(_ context.Context, id string) error {
@@ -315,8 +318,7 @@ func (f *fakeDeployer) Inspect(_ context.Context, id string) (docker.ContainerSt
 	if f.frozen[id] {
 		running.State = docker.StatusPaused
 	}
-	f.inspectCalls++
-	if f.inspectNoIP || f.inspectCalls <= f.inspectNoIPCalls {
+	if f.inspectNoIP {
 		return running, nil
 	}
 	running.IP = cmp.Or(f.ips[id], "10.0.0.1")
@@ -663,93 +665,38 @@ func TestSpecForNonNetworkNodeForwardsNothing(t *testing.T) {
 	}
 }
 
-// TestSpecForNetworkNodeScript checks a network node with Script set has its
-// script content read from srcDir, written to a per-node host file, and
-// bind-mounted at networkScriptMount - with Cmd rewritten to run it via
-// /bin/sh, ignoring any node.Cmd (mutually exclusive by validation already,
-// but specFor itself must also prefer Script).
-func TestSpecForNetworkNodeScript(t *testing.T) {
-	srcDir := t.TempDir()
-	specDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(srcDir, "files"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(srcDir, "files", "sw1.sh"), []byte("#!/bin/sh\necho hi\n"), 0o644); err != nil {
-		t.Fatalf("write script: %v", err)
-	}
-	node := schema.Node{
-		Name:    "sw1",
-		Runtime: schema.RuntimeNetwork,
-		Image:   &schema.ImageSource{Ref: "bridge-img"},
-		Script:  "files/sw1.sh",
-	}
-	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: specDir})
-	if err != nil {
-		t.Fatalf("specFor: %v", err)
-	}
-	if len(spec.Cmd) != 2 || spec.Cmd[0] != "/bin/sh" || spec.Cmd[1] != networkScriptMount {
-		t.Fatalf("cmd = %v, want [/bin/sh %s]", spec.Cmd, networkScriptMount)
-	}
-	if len(spec.Binds) != 1 || !strings.HasSuffix(spec.Binds[0], ":"+networkScriptMount) {
-		t.Fatalf("binds = %v, want the script mounted at %s", spec.Binds, networkScriptMount)
-	}
-	hostPath := strings.TrimSuffix(spec.Binds[0], ":"+networkScriptMount)
-	data, err := os.ReadFile(hostPath)
-	if err != nil {
-		t.Fatalf("read materialized script: %v", err)
-	}
-	if string(data) != "#!/bin/sh\necho hi\n" {
-		t.Fatalf("materialized script = %q", data)
-	}
-}
-
-// TestSpecForNetworkNodeNetworkDevice checks a network node with NetworkDevice
-// set has its generated script (not a file read from srcDir) written to a
-// per-node host file and bind-mounted at networkScriptMount, exactly like
-// Script's path but sourced from render.NetworkScript instead.
-func TestSpecForNetworkNodeNetworkDevice(t *testing.T) {
-	specDir := t.TempDir()
-	node := schema.Node{
-		Name:          "fw1",
-		Runtime:       schema.RuntimeNetwork,
-		Image:         &schema.ImageSource{Ref: "bridge-img"},
-		NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter, NAT: "eth0"},
-	}
-	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: specDir})
-	if err != nil {
-		t.Fatalf("specFor: %v", err)
-	}
-	if len(spec.Cmd) != 2 || spec.Cmd[0] != "/bin/sh" || spec.Cmd[1] != networkScriptMount {
-		t.Fatalf("cmd = %v, want [/bin/sh %s]", spec.Cmd, networkScriptMount)
-	}
-	if len(spec.Binds) != 1 || !strings.HasSuffix(spec.Binds[0], ":"+networkScriptMount) {
-		t.Fatalf("binds = %v, want the generated script mounted at %s", spec.Binds, networkScriptMount)
-	}
-	hostPath := strings.TrimSuffix(spec.Binds[0], ":"+networkScriptMount)
-	data, err := os.ReadFile(hostPath)
-	if err != nil {
-		t.Fatalf("read materialized script: %v", err)
-	}
-	if string(data) != render.NetworkScript(node.NetworkDevice) {
-		t.Fatalf("materialized script = %q, want render.NetworkScript's output", data)
-	}
-}
-
-// TestSpecForNetworkNodeScriptEscapes checks a Script path that escapes the
-// scenario's source directory is rejected rather than read.
-func TestSpecForNetworkNodeScriptEscapes(t *testing.T) {
-	srcDir := t.TempDir()
-	node := schema.Node{
-		Name:    "sw1",
-		Runtime: schema.RuntimeNetwork,
-		Image:   &schema.ImageSource{Ref: "bridge-img"},
-		Script:  "../../etc/passwd",
-	}
-	m := testManager(&fakeDeployer{})
-	if _, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}); err == nil {
-		t.Fatal("expected an error for a script path escaping the scenario source directory")
+// TestSpecForGeneratedScript checks the three runtimes whose script Heracles
+// writes run it one way: <node>.sh, mounted read-only, in place of the image's
+// entrypoint and command, under Docker's init, which passes the stop signal on.
+func TestSpecForGeneratedScript(t *testing.T) {
+	device := &schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter, NAT: "eth0"}
+	proxy := &schema.ProxyConfig{Upstream: "203.0.113.10", Ports: []int{80}}
+	for _, tc := range []struct {
+		node schema.Node
+		want string
+	}{
+		{schema.Node{Runtime: schema.RuntimeNetwork, NetworkDevice: device}, render.NetworkScript(device)},
+		{schema.Node{Runtime: schema.RuntimeProxy, Proxy: proxy}, render.ProxyScript(proxy, "203.0.113.10")},
+		{schema.Node{Runtime: schema.RuntimeDNS, DNS: &schema.DNSConfig{Records: map[string]string{"a.local": "10.0.0.1"}}}, render.DNSScript(map[string]string{"a.local": "10.0.0.1"})},
+	} {
+		t.Run(string(tc.node.Runtime), func(t *testing.T) {
+			tc.node.Name, tc.node.Image = "n1", &schema.ImageSource{Ref: "img"}
+			specDir := t.TempDir()
+			spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), tc.node, nil, nil, nil, Layout{SpecDir: specDir})
+			if err != nil {
+				t.Fatalf("specFor: %v", err)
+			}
+			if !slices.Equal(spec.Entrypoint, []string{"/bin/sh", "/heracles/script.sh"}) || spec.Cmd != nil || !spec.Init {
+				t.Errorf("entrypoint = %v, cmd = %v, init = %v; want the script alone, under an init", spec.Entrypoint, spec.Cmd, spec.Init)
+			}
+			hostPath := filepath.Join(specDir, "n1.sh")
+			if !slices.Equal(spec.Binds, []string{hostPath + ":/heracles/script.sh:ro"}) {
+				t.Errorf("binds = %v, want the script alone, read-only", spec.Binds)
+			}
+			if data, err := os.ReadFile(hostPath); err != nil || string(data) != tc.want {
+				t.Errorf("script = %q, %v; want %q", data, err, tc.want)
+			}
+		})
 	}
 }
 

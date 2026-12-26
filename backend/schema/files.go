@@ -32,7 +32,6 @@ func (n *Node) EachFile(visit func(use FileUse, path string) string) {
 			*p = to
 		}
 	}
-	field(FileCode, &n.Script)
 	if n.Plant != nil {
 		field(FileCode, &n.Plant.Script)
 		field(FileCode, &n.Plant.FMU)

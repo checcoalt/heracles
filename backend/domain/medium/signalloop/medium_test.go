@@ -72,30 +72,25 @@ func TestManagerRunServesTheSignals(t *testing.T) {
 	}
 }
 
-// TestGuestMounts checks the socket directory is mounted at /bus into the
-// node-runner runtimes only, never into a node that could read the process
-// ground truth around the network.
+// TestGuestMounts checks the socket directory is mounted at /bus only into a node
+// that runs the node-runner, never into one that could read the process ground
+// truth around the network, an openplc node with no io map included.
 func TestGuestMounts(t *testing.T) {
 	sock := filepath.Join(t.TempDir(), "var", "bus", "m.sock")
 	m := Build(&schema.Scenario{}, sock, testMaxConns)
 
-	tests := []struct {
-		runtime   schema.Runtime
+	tests := map[string]struct {
+		node      schema.Node
 		wantMount bool
 	}{
-		{runtime: schema.RuntimePlant, wantMount: true},
-		{runtime: schema.RuntimeController, wantMount: true},
-		{runtime: schema.RuntimeOpenPLC, wantMount: true},
-		{runtime: schema.RuntimeImage},
-		{runtime: schema.RuntimeVM},
-		{runtime: schema.RuntimeNetwork},
-		{runtime: schema.RuntimeHardware},
-		{runtime: schema.RuntimeProxy},
-		{runtime: schema.RuntimeDNS},
+		"plant":              {schema.Node{Runtime: schema.RuntimePlant}, true},
+		"openplc":            {schema.Node{Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{IO: map[string]string{"level": "%ID0"}}}, true},
+		"openplc without io": {schema.Node{Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}}, false},
+		"image":              {schema.Node{Runtime: schema.RuntimeImage}, false},
 	}
-	for _, tt := range tests {
-		t.Run(string(tt.runtime), func(t *testing.T) {
-			mounts := m.GuestMounts(schema.Node{Name: "n", Runtime: tt.runtime})
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			mounts := m.GuestMounts(tt.node)
 			if !tt.wantMount {
 				if mounts != nil {
 					t.Fatalf("GuestMounts = %+v, want none", mounts)

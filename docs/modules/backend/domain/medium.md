@@ -3,12 +3,11 @@
 ## Purpose
 
 `domain/medium` holds what the scenario's media share, in the domain layer: the bind `Mount` one
-declares, the `Ledger` on which a `Manager` records the host resources it acquired,
-the `Claims` that keep an exclusive host resource to one scenario at a time, and the conversion of an authored radio into the
-[`dot11`](../adapters/dot11.md) adapter's configuration. It
+declares, the `Ledger` on which a `Manager` records the host resources it acquired, and
+the `Claims` that keep an exclusive host resource to one scenario at a time. It
 holds no logic of a single medium. The five medium packages under it (`signalloop`, `canbus`,
 `ethernet`, `wifi`, `hardware`) use it; `orchestration/session` drives them. The
-package imports only [`schema`](../schema.md) and `adapters/dot11`, does no I/O of its own and
+package imports no other backend package, does no I/O of its own and
 does not log.
 
 ## Data model
@@ -123,10 +122,8 @@ cancellation, so a cancelled operation still frees the host.
 ## Boundaries
 
 - **Callers:** the five media (`domain/medium/*`), which use the
-  `Ledger` and the radio helpers, `orchestration/session`, which drives them, and `orchestration`, which
+  `Ledger`, `orchestration/session`, which drives them, and `orchestration`, which
   owns the `Claims`.
-- **Callees:** [`schema`](../schema.md) for `Node`, `Radio` and `RadioSecurity`, and the
-  [`dot11`](../adapters/dot11.md) adapter's configuration types.
 - **Configuration:** none. The package reads no key of
   [`config.toml`](../../../config-reference.md).
 - **Host resources:** none directly. The `Release` functions a `Manager` stores on the `Ledger`
@@ -139,12 +136,10 @@ cancellation, so a cancelled operation still frees the host.
 - Resources are released in reverse acquisition order, best-effort; the first error is returned
   and none stops the others.
 - A failed release is retried by a later `ReleaseMatching`, but forgotten by `ReleaseAll`.
-- `AccessPoint` and `Security` copy every authored field. A security mode the adapter does not
-  know reaches it unchanged and is refused there, never downgraded to an open network.
 
 ## Tests
 
 T1 only, table-driven, next to the sources: `ledger_test.go` (order, best-effort errors,
-selective release and retry, cancellation dropped on release, concurrent `Add`, the panic),
-and `radio_test.go`. `claims_test.go` covers a refusal that
+selective release and retry, cancellation dropped on release, concurrent `Add`, the panic).
+`claims_test.go` covers a refusal that
 takes nothing, a scenario's own claims, sharing and release.

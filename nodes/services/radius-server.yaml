@@ -1,39 +1,17 @@
-# FreeRADIUS AAA server: the backend for WPA2/3-Enterprise (802.1X) radios.
+# FreeRADIUS AAA server, the backend of WPA2/3-Enterprise (802.1X) radios. It is a
+# node of its own, so compromising the access point or a router and compromising
+# RADIUS are distinct steps of an attack.
 #
-# runtime: image, plain Debian FreeRADIUS -- no framework runtime support is
-# needed: the framework only deploys and wires the container, exactly like
-# router.yaml/switch.yaml/firewall.yaml. There is deliberately no dedicated
-# Heracles runtime for "RADIUS server": an authenticator (hostapd, on the AP
-# node) is a separate, existing concept, and this node is only the AAA
-# backend it talks to over the wire -- kept as its own node, not stratified
-# onto router.yaml, so compromising routing and compromising RADIUS remain
-# distinct attacker capabilities.
+# The demo CA and the server certificate are made at container start by the
+# package's own certs/bootstrap, so no two nodes share them. Debian's eap.conf
+# already enables tls, ttls and peap.
 #
-# Certificates are bootstrapped at container start via FreeRADIUS's own
-# `certs/bootstrap` script (demo CA + server cert, the same one the upstream
-# package ships for exactly this purpose; run with sh, since Debian ships it
-# without the execute bit) rather than pre-baked into the
-# image, so every scenario instance gets its own certificate material instead
-# of sharing one across every scenario that uses this type. The default
-# eap.conf shipped by the Debian package already enables tls/ttls/peap
-# against those certs -- this cmd does not touch eap.conf, only clients.conf
-# (who may talk to this server) and the users file (who it will authenticate).
-#
-# Instance configuration, via env in the scenario YAML (same pattern as
-# router.yaml's NAT_IFACE):
-#   - RADIUS_SHARED_SECRET   secret the AP node authenticates with (default
-#                            "testing123", FreeRADIUS's own well-known lab
-#                            default -- deliberately weak unless the author
-#                            overrides it, a concrete target rather than a
-#                            silent no-op, same framing as WEP/hidden-SSID).
-#   - RADIUS_CLIENTS_CIDR    which NAS (AP) source addresses are accepted
-#                            (default 0.0.0.0/0 -- unrestricted is itself a
-#                            common real misconfiguration worth being able to
-#                            reproduce, not just the hardened case).
-#   - RADIUS_USERS           newline-separated "identity:password" pairs for
-#                            PEAP/TTLS-MSCHAPv2 stations. EAP-TLS stations
-#                            authenticate by certificate and need no entry
-#                            here.
+#   - RADIUS_SHARED_SECRET  secret of the access point, FreeRADIUS's well-known
+#                           lab default: a weak target unless the node sets another.
+#   - RADIUS_CLIENTS_CIDR   addresses access points are accepted from; any, a
+#                           common real misconfiguration, unless the node narrows it.
+#   - RADIUS_USERS          "identity:password" lines of the PEAP and
+#                           TTLS-MSCHAPv2 stations; EAP-TLS ones need none.
 runtime: image
 image:
   packages:
@@ -42,7 +20,7 @@ image:
       - freeradius
       - freeradius-utils
       - openssl
-# Every capability is dropped by default. Root needs DAC_OVERRIDE to read
+# Root needs DAC_OVERRIDE to read
 # the freerad-owned configuration and CHOWN to hand the bootstrapped
 # certificates to freerad; freeradius needs SETUID/SETGID to drop to it.
 security:
@@ -51,11 +29,17 @@ security:
     - DAC_OVERRIDE
     - SETUID
     - SETGID
+env:
+  - RADIUS_SHARED_SECRET=testing123
+  - RADIUS_CLIENTS_CIDR=0.0.0.0/0
+  - RADIUS_USERS=
 cmd:
   - /bin/sh
   - -c
   - |
     set -e
+    SECRET=${RADIUS_SHARED_SECRET:?set it to the secret of the access points}
+    CIDR=${RADIUS_CLIENTS_CIDR:?set it to the addresses of the access points, such as 0.0.0.0/0}
     FR_DIR=/etc/freeradius/3.0
     CERTS_DIR="$FR_DIR/certs"
     if [ ! -f "$CERTS_DIR/server.pem" ]; then
@@ -74,8 +58,6 @@ cmd:
     # Log every authentication's outcome, the record an experiment reads.
     sed -i "s|^\(\s*auth\s*=\s*\)no|\1yes|" "$FR_DIR/radiusd.conf"
 
-    SECRET="${RADIUS_SHARED_SECRET:-testing123}"
-    CIDR="${RADIUS_CLIENTS_CIDR:-0.0.0.0/0}"
     cat >> "$FR_DIR/clients.conf" <<EOF
     client heracles-nas {
     	ipaddr = $CIDR

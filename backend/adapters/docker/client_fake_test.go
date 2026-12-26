@@ -234,8 +234,8 @@ func TestLiveHomes(t *testing.T) {
 		networkList: func(opts client.NetworkListOptions) (client.NetworkListResult, error) {
 			networkFilter = opts.Filters
 			return client.NetworkListResult{Items: []network.Summary{
-				{Network: network.Network{ID: "n1", Labels: map[string]string{NetworkLabel: "scenario", HomeLabel: "h2"}}},
-				{Network: network.Network{ID: "n3", Labels: map[string]string{NetworkLabel: "scenario", HomeLabel: "h3"}}},
+				{Network: network.Network{ID: "n1", Labels: map[string]string{HomeLabel: "h2"}}},
+				{Network: network.Network{ID: "n3", Labels: map[string]string{HomeLabel: "h3"}}},
 			}}, nil
 		},
 	}
@@ -367,7 +367,7 @@ func TestHostInventory(t *testing.T) {
 	}
 	nets := []network.Summary{
 		{Network: network.Network{ID: "n1", Name: "bridge", Driver: "bridge"}},
-		{Network: network.Network{ID: "n2", Name: "heracles-s", Driver: "bridge", Labels: map[string]string{NetworkLabel: "scenario", ScenarioLabel: "s", HomeLabel: "h1"}}},
+		{Network: network.Network{ID: "n2", Name: "heracles-s", Driver: "bridge", Labels: map[string]string{ScenarioLabel: "s", HomeLabel: "h1"}}},
 		{Network: network.Network{ID: "n3", Name: "idle", Driver: "bridge"}},
 		{Network: network.Network{ID: "n4", Name: "held", Driver: "bridge"}},
 	}
@@ -417,7 +417,7 @@ func TestHostInventory(t *testing.T) {
 }
 
 // bridgeIPAM is a network IPAM with one IPv4 subnet.
-var bridgeIPAM = network.IPAM{Config: []network.IPAMConfig{{Subnet: netip.MustParsePrefix("172.30.0.0/16")}}}
+var bridgeIPAM = network.IPAM{Config: []network.IPAMConfig{{Subnet: netip.MustParsePrefix("172.30.0.0/16"), Gateway: netip.MustParseAddr("172.30.0.1")}}}
 
 // inspected is a network inspect answer.
 func inspected(id, driver string, ipam network.IPAM) client.NetworkInspectResult {
@@ -429,23 +429,31 @@ func inspected(id, driver string, ipam network.IPAM) client.NetworkInspectResult
 // demoLabels are the owner labels the EnsureNetwork tests pass.
 var demoLabels = map[string]string{ScenarioLabel: "demo", HomeLabel: "h1"}
 
+// testNetworkID is the id of the network the EnsureNetwork tests inspect, and
+// wantNetwork what they expect of it.
+const testNetworkID = "0123456789abcdef0123456789abcdef"
+
+var wantNetwork = Network{
+	ID: testNetworkID, Subnet: netip.MustParsePrefix("172.30.0.0/16"), Gateway: netip.MustParseAddr("172.30.0.1"), Bridge: "br-0123456789ab",
+}
+
 // TestEnsureNetwork covers reuse of a valid network, refusal of a foreign
 // one, and creation of a missing one.
 func TestEnsureNetwork(t *testing.T) {
 	t.Run("reuse", func(t *testing.T) {
 		f := &fakeAPI{networkInspect: func(string) (client.NetworkInspectResult, error) {
-			return inspected("n1", "bridge", bridgeIPAM), nil
+			return inspected(testNetworkID, "bridge", bridgeIPAM), nil
 		}}
-		id, subnet, err := newFakeClient(f).EnsureNetwork(context.Background(), "net", demoLabels)
-		if err != nil || id != "n1" || subnet != "172.30.0.0/16" || f.called() != "inspect-network" {
-			t.Fatalf("EnsureNetwork = %q %q %v, calls %q", id, subnet, err, f.called())
+		n, err := newFakeClient(f).EnsureNetwork(context.Background(), "net", demoLabels)
+		if err != nil || n != wantNetwork || f.called() != "inspect-network" {
+			t.Fatalf("EnsureNetwork = %+v %v, calls %q", n, err, f.called())
 		}
 	})
 	t.Run("foreign refused", func(t *testing.T) {
 		f := &fakeAPI{networkInspect: func(string) (client.NetworkInspectResult, error) {
 			return inspected("n1", "macvlan", network.IPAM{}), nil
 		}}
-		if _, _, err := newFakeClient(f).EnsureNetwork(context.Background(), "net", demoLabels); err == nil {
+		if _, err := newFakeClient(f).EnsureNetwork(context.Background(), "net", demoLabels); err == nil {
 			t.Fatal("EnsureNetwork adopted a macvlan network")
 		}
 	})
@@ -457,24 +465,21 @@ func TestEnsureNetwork(t *testing.T) {
 					first = false
 					return client.NetworkInspectResult{}, cerrdefs.ErrNotFound
 				}
-				return inspected("n2", "bridge", bridgeIPAM), nil
+				return inspected(testNetworkID, "bridge", bridgeIPAM), nil
 			},
-			networkCreate: func(string) (string, error) { return "n2", nil },
+			networkCreate: func(string) (string, error) { return testNetworkID, nil },
 		}
-		id, subnet, err := newFakeClient(f).EnsureNetwork(context.Background(), "net", demoLabels)
-		if err != nil || id != "n2" || subnet != "172.30.0.0/16" {
-			t.Fatalf("EnsureNetwork = %q %q %v", id, subnet, err)
+		n, err := newFakeClient(f).EnsureNetwork(context.Background(), "net", demoLabels)
+		if err != nil || n != wantNetwork {
+			t.Fatalf("EnsureNetwork = %+v %v", n, err)
 		}
-		// A created network is marked for the sweep and names its owner
-		if want := map[string]string{NetworkLabel: scenarioNetworkMarker, ScenarioLabel: "demo", HomeLabel: "h1"}; !reflect.DeepEqual(f.networkLabels, want) {
-			t.Fatalf("created network labels = %v, want %v", f.networkLabels, want)
+		// Its owner is all the sweep goes by
+		if !reflect.DeepEqual(f.networkLabels, demoLabels) {
+			t.Fatalf("created network labels = %v, want %v", f.networkLabels, demoLabels)
 		}
 		// No packet passes between its containers, from their first moment on
 		if want := map[string]string{"com.docker.network.bridge.enable_icc": "false"}; !reflect.DeepEqual(f.networkOptions, want) {
 			t.Fatalf("created network options = %v, want %v", f.networkOptions, want)
-		}
-		if len(demoLabels) != 2 {
-			t.Fatalf("EnsureNetwork changed the caller's labels: %v", demoLabels)
 		}
 	})
 }
@@ -533,7 +538,7 @@ func TestRemoveNetworksByLabelsListFailure(t *testing.T) {
 	f := &fakeAPI{networkList: func(client.NetworkListOptions) (client.NetworkListResult, error) {
 		return client.NetworkListResult{}, errDaemon
 	}}
-	if n, err := newFakeClient(f).RemoveNetworksByLabels(context.Background(), map[string]string{NetworkLabel: ""}); n != 0 || !errors.Is(err, errDaemon) {
+	if n, err := newFakeClient(f).RemoveNetworksByLabels(context.Background(), map[string]string{HomeLabel: ""}); n != 0 || !errors.Is(err, errDaemon) {
 		t.Fatalf("RemoveNetworksByLabels = %d, %v; want 0 and the daemon failure", n, err)
 	}
 }

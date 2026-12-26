@@ -71,7 +71,7 @@ type fakeRadio struct {
 	discoverErr error
 	failOn      string
 	// startedAPs maps each node to the hostapd config StartAP received.
-	startedAPs map[string]dot11.HostapdConfig
+	startedAPs map[string]schema.Radio
 	// startedIfaces are the interfaces StartAP ran on, in call order.
 	startedIfaces []string
 }
@@ -96,9 +96,9 @@ func (f *fakeRadio) PlaceRadio(_ context.Context, radio dot11.Radio, netnsPath, 
 }
 
 // StartAP records the call and the config it received.
-func (f *fakeRadio) StartAP(_ context.Context, node, netnsPath, iface string, cfg dot11.HostapdConfig) (dot11.Stop, error) {
+func (f *fakeRadio) StartAP(_ context.Context, node, netnsPath, iface string, cfg schema.Radio) (dot11.Stop, error) {
 	if f.startedAPs == nil {
-		f.startedAPs = make(map[string]dot11.HostapdConfig)
+		f.startedAPs = make(map[string]schema.Radio)
 	}
 	f.startedAPs[node] = cfg
 	f.startedIfaces = append(f.startedIfaces, iface)
@@ -652,10 +652,12 @@ func TestAttachRadio(t *testing.T) {
 	if !reflect.DeepEqual(p.calls, want) {
 		t.Fatalf("port calls = %v, want %v", p.calls, want)
 	}
-	wantCfg := dot11.HostapdConfig{
+	wantCfg := schema.Radio{
+		Port:         "lab-radio",
+		Role:         schema.RadioRoleAP,
 		SSID:         "plant-wifi",
 		FrequencyMHz: 2437,
-		Security:     dot11.Security{Mode: dot11.SecurityWPA2PSK, Passphrase: "labpass1", Pmf: true},
+		Security:     schema.RadioSecurity{Mode: schema.SecurityWPA2PSK, Passphrase: "labpass1", Pmf: true},
 	}
 	if cfg := r.startedAPs["ap-real"]; !reflect.DeepEqual(cfg, wantCfg) {
 		t.Fatalf("hostapd config = %+v, want %+v", cfg, wantCfg)

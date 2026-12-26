@@ -209,11 +209,11 @@ func demoContainer(o *Orchestrator, node string) string {
 	return "heracles-" + o.home + "-demo-" + node
 }
 
-func (d *recordingDeployer) EnsureNetwork(context.Context, string, map[string]string) (string, string, error) {
+func (d *recordingDeployer) EnsureNetwork(context.Context, string, map[string]string) (docker.Network, error) {
 	if err := d.daemon(); err != nil {
-		return "", "", err
+		return docker.Network{}, err
 	}
-	return "net-id", "172.30.0.0/16", nil
+	return docker.Network{ID: "net-id", Subnet: netip.MustParsePrefix("172.30.0.0/16"), Gateway: netip.MustParseAddr("172.30.0.1"), Bridge: "br-net-id"}, nil
 }
 
 func (d *recordingDeployer) RemoveNetwork(context.Context, string) error {
@@ -570,8 +570,8 @@ func testOrchConfig(scenariosDir string) *config.AppConfig {
 		Orchestration: config.Orchestration{EvidenceTimeout: time.Second, SourceLockWarnAfter: time.Minute},
 		Deployment: config.Deployment{
 			Images: config.Images{Runner: config.Image{Image: "heracles/node-runner:test", Context: "runners/node-runner"}}, OpcuaKeyBits: 1024, OpcuaCertificateValidity: time.Hour,
-			PublishedPortAddress: netip.MustParseAddr("127.0.0.1"), NetworkAttachTimeout: time.Second, NetworkAttachInterval: time.Millisecond,
-			CleanupTimeout: time.Minute, FailureLogLines: 20, ReadinessTimeout: time.Second, ReadinessInterval: time.Millisecond,
+			PublishedPortAddress: netip.MustParseAddr("127.0.0.1"),
+			CleanupTimeout:       time.Minute, FailureLogLines: 20, ReadinessTimeout: time.Second, ReadinessInterval: time.Millisecond,
 		},
 		Management: config.Management{MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
 		Observer:   config.Observer{ChunkBytes: 1 << 20, MinFreeBytes: 1, SpaceCheckInterval: time.Second, SignalSampleInterval: 10 * time.Millisecond, MediaQueueRecords: 1024},
@@ -1241,7 +1241,7 @@ func fullTestConfig(root string) *config.AppConfig {
 				OpenPLC: config.Image{Image: "openplc:test", Context: "runners"},
 			},
 			OpenPLCStep: time.Second, OpenPLCCompileTimeout: time.Second, OpenPLCProjectMaxBytes: 1 << 20, StopTimeout: time.Second, CleanupTimeout: 2 * time.Second, ReadinessTimeout: time.Second,
-			ReadinessInterval: time.Second, VMMonitorTimeout: time.Second, VMSnapshotTimeout: time.Minute, NetworkAttachTimeout: time.Second, NetworkAttachInterval: time.Second, FailureLogLines: 20, DefaultPidsLimit: 512,
+			ReadinessInterval: time.Second, VMMonitorTimeout: time.Second, VMSnapshotTimeout: time.Minute, FailureLogLines: 20, DefaultPidsLimit: 512,
 			DNSBlackhole: netip.MustParseAddr("192.0.2.1"), PublishedPortAddress: netip.MustParseAddr("127.0.0.1"),
 			OpcuaKeyBits: 2048, OpcuaCertificateValidity: time.Hour,
 		},

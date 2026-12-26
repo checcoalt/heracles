@@ -41,11 +41,9 @@ func testManagerConfig() ManagerConfig {
 		FailureLogLines:    20,
 		DefaultPidsLimit:   512,
 
-		Egress:                &fakeEgressRules{},
-		Resolver:              &fakeResolver{},
-		NetworkAttachTimeout:  time.Second,
-		NetworkAttachInterval: time.Millisecond,
-		CleanupTimeout:        time.Minute,
+		Egress:         &fakeEgressRules{},
+		Resolver:       &fakeResolver{},
+		CleanupTimeout: time.Minute,
 	}
 }
 
@@ -55,7 +53,7 @@ func quiet(string) {}
 // testManager builds a Manager over dep with the standard test fixtures.
 func testManager(dep Deployer) *Manager {
 	cfg := testManagerConfig()
-	cfg.OpenPLCCompiler = NewOpenPLCCompiler(dep, cfg.Framework[FrameworkOpenPLC], time.Second, testOpenPLCProjectMaxBytes, cfg.DefaultPidsLimit, cfg.FailureLogLines)
+	cfg.OpenPLCCompiler = NewOpenPLCCompiler(dep, testHomeID, cfg.Framework[FrameworkOpenPLC], time.Second, testOpenPLCProjectMaxBytes, cfg.DefaultPidsLimit, cfg.FailureLogLines)
 	return NewManager(dep, testScenarioID, cfg)
 }
 
@@ -490,7 +488,6 @@ func TestFileProblems(t *testing.T) {
 	}, {
 		// Their code and images are other checks' to report
 		Name:       "code",
-		Script:     "files/lost.sh",
 		Plant:      &schema.Plant{Script: "files/lost.py"},
 		Controller: &schema.Controller{Script: "files/lost.py"},
 		OpenPLC:    &schema.OpenPLCSource{Program: "files/lost.zip"},

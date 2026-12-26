@@ -50,10 +50,8 @@ func itestConfig(runnerImage, runnerContext, qemuImage, qemuContext, openplcImag
 		FailureLogLines:    20,
 
 		// No host rules: these tests run without the privileges they take
-		Egress:                &fakeEgressRules{},
-		NetworkAttachTimeout:  15 * time.Second,
-		NetworkAttachInterval: 200 * time.Millisecond,
-		CleanupTimeout:        time.Minute,
+		Egress:         &fakeEgressRules{},
+		CleanupTimeout: time.Minute,
 	}
 }
 
