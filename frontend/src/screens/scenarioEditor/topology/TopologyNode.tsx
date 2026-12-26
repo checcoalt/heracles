@@ -74,7 +74,7 @@ const NO_ACTIONS: NodeActions = {};
 export interface TopologyNodeProps {
   node: TopologyNodeData;
   zoom: NodeZoom;
-  /** What each linked interface of the scene ends on, as `farEnds` reads it from the links. */
+  /** What each linked interface of the scene ends on, as `farEnds` reads it from the links and buses. */
   farEnds?: ReadonlyMap<string, string>;
   /** The node's run state while the scenario is deployed; absent when it is stopped. */
   status?: Status;
@@ -165,7 +165,7 @@ export function TopologyNode({
               key={iface.name}
               medium={iface.medium}
               {...(iface.role ? { role: iface.role } : {})}
-              linked={linkedTo !== undefined || iface.medium === 'can'}
+              linked={linkedTo !== undefined}
               name={iface.name}
               label={pinLabel(iface, linkedTo)}
               facts={interfaceFacts(iface, linkedTo)}

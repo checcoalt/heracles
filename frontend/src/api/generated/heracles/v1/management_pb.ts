@@ -1184,9 +1184,8 @@ export type FieldSpec = Message<"heracles.v1.FieldSpec"> & {
   label: string;
 
   /**
-   * kind picks the editor widget: string, integer, float, boolean, enum,
-   * can_bus (a CAN bus the node is a member of) or bus_member (another member
-   * of the bus the config's can_bus field names).
+   * kind picks the editor widget: string, integer, float, boolean, enum or
+   * can_bus (a CAN bus the node is a member of).
    *
    * @generated from field: string kind = 3;
    */

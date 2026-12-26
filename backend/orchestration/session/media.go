@@ -84,14 +84,3 @@ func (s *Session) nodeMounts(nodes []schema.Node) map[string][]medium.Mount {
 	}
 	return mounts
 }
-
-// canBuses returns the CAN buses of sc.
-func canBuses(sc *schema.Scenario) []schema.Bus {
-	var out []schema.Bus
-	for _, b := range sc.Buses {
-		if b.Kind == schema.BusKindCAN {
-			out = append(out, b)
-		}
-	}
-	return out
-}

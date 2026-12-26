@@ -143,8 +143,9 @@ describe('BusDialog', () => {
     x: 0,
     y: 0,
     width: 400,
+    members: [{ node: 'plc-1', iface: 'can0' }],
   };
-  const TAPS = [{ node: 'plc-1', iface: 'can0' }];
+  const candidates = () => [{ node: 'ecu-1', iface: 'can1', isNew: true }];
 
   it('keeps the bitrate of the bus when only its name changes', async () => {
     const user = userEvent.setup();
@@ -152,7 +153,7 @@ describe('BusDialog', () => {
     render(
       <BusDialog
         bus={BUS}
-        taps={TAPS}
+        candidates={candidates}
         nameError={() => undefined}
         onSave={onSave}
         onClose={() => undefined}
@@ -160,7 +161,7 @@ describe('BusDialog', () => {
     );
     await user.type(screen.getByRole('textbox', { name: 'Name', hidden: true }), '2');
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
-    expect(onSave).toHaveBeenCalledWith({ name: 'can-a2', bitrate: 1_000_000 });
+    expect(onSave).toHaveBeenCalledWith({ name: 'can-a2', bitrate: 1_000_000, members: BUS.members });
   });
 
   it('saves a new name and bitrate', async () => {
@@ -169,7 +170,7 @@ describe('BusDialog', () => {
     render(
       <BusDialog
         bus={BUS}
-        taps={TAPS}
+        candidates={candidates}
         nameError={() => undefined}
         onSave={onSave}
         onClose={() => undefined}
@@ -180,7 +181,45 @@ describe('BusDialog', () => {
     await user.type(name, 'can-b');
     await user.click(screen.getByRole('radio', { name: '250k', hidden: true }));
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
-    expect(onSave).toHaveBeenCalledWith({ name: 'can-b', bitrate: 250_000 });
+    expect(onSave).toHaveBeenCalledWith({ name: 'can-b', bitrate: 250_000, members: BUS.members });
+  });
+
+  it('adds a node on the interface it is offered, and takes a member off', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <BusDialog
+        bus={BUS}
+        candidates={candidates}
+        nameError={() => undefined}
+        onSave={onSave}
+        onClose={() => undefined}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Add member', hidden: true }));
+    await user.click(screen.getByRole('menuitem', { name: 'ecu-1, new can1', hidden: true }));
+    await user.click(screen.getByRole('button', { name: 'Remove plc-1', hidden: true }));
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    expect(onSave).toHaveBeenCalledWith({
+      name: 'can-a',
+      bitrate: 1_000_000,
+      members: [{ node: 'ecu-1', iface: 'can1' }],
+    });
+  });
+
+  it('changes no member while locked', () => {
+    render(
+      <BusDialog
+        bus={BUS}
+        candidates={candidates}
+        nameError={() => undefined}
+        locked="Stop the scenario to edit it."
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByText('plc-1 can0')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Add member|Remove/, hidden: true })).toBeNull();
   });
 
   it('shows why a name is refused', async () => {
@@ -189,7 +228,7 @@ describe('BusDialog', () => {
     render(
       <BusDialog
         bus={BUS}
-        taps={TAPS}
+        candidates={candidates}
         nameError={(n) => (n === 'can-a' ? undefined : 'Taken.')}
         onSave={onSave}
         onClose={() => undefined}

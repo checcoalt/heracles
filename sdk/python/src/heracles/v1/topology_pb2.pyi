@@ -141,14 +141,12 @@ class ProtocolBinding(_message.Message):
     def __init__(self, protocol: _Optional[str] = ..., role: _Optional[str] = ..., config: _Optional[_Mapping[str, str]] = ..., signals: _Optional[_Mapping[str, str]] = ...) -> None: ...
 
 class InterfaceLayout(_message.Message):
-    __slots__ = ("name", "placement", "bus")
+    __slots__ = ("name", "placement")
     NAME_FIELD_NUMBER: _ClassVar[int]
     PLACEMENT_FIELD_NUMBER: _ClassVar[int]
-    BUS_FIELD_NUMBER: _ClassVar[int]
     name: str
     placement: str
-    bus: str
-    def __init__(self, name: _Optional[str] = ..., placement: _Optional[str] = ..., bus: _Optional[str] = ...) -> None: ...
+    def __init__(self, name: _Optional[str] = ..., placement: _Optional[str] = ...) -> None: ...
 
 class BusLayout(_message.Message):
     __slots__ = ("x", "y")
@@ -767,16 +765,18 @@ class Endpoint(_message.Message):
     def __init__(self, node: _Optional[str] = ..., iface: _Optional[str] = ...) -> None: ...
 
 class Interface(_message.Message):
-    __slots__ = ("name", "address", "mac", "radio")
+    __slots__ = ("name", "address", "mac", "radio", "can")
     NAME_FIELD_NUMBER: _ClassVar[int]
     ADDRESS_FIELD_NUMBER: _ClassVar[int]
     MAC_FIELD_NUMBER: _ClassVar[int]
     RADIO_FIELD_NUMBER: _ClassVar[int]
+    CAN_FIELD_NUMBER: _ClassVar[int]
     name: str
     address: str
     mac: str
     radio: Radio
-    def __init__(self, name: _Optional[str] = ..., address: _Optional[str] = ..., mac: _Optional[str] = ..., radio: _Optional[_Union[Radio, _Mapping]] = ...) -> None: ...
+    can: bool
+    def __init__(self, name: _Optional[str] = ..., address: _Optional[str] = ..., mac: _Optional[str] = ..., radio: _Optional[_Union[Radio, _Mapping]] = ..., can: _Optional[bool] = ...) -> None: ...
 
 class Radio(_message.Message):
     __slots__ = ("role", "ssid", "frequency_mhz", "security", "bridge", "hidden_ssid", "mac_allowlist", "mac_denylist", "port")
@@ -858,23 +858,15 @@ class LinkConditioning(_message.Message):
     rate_bits_per_sec: int
     def __init__(self, delay: _Optional[_Union[datetime.timedelta, _duration_pb2.Duration, _Mapping]] = ..., jitter: _Optional[_Union[datetime.timedelta, _duration_pb2.Duration, _Mapping]] = ..., loss_percent: _Optional[float] = ..., corrupt_percent: _Optional[float] = ..., rate_bits_per_sec: _Optional[int] = ...) -> None: ...
 
-class CanBus(_message.Message):
-    __slots__ = ("bitrate",)
-    BITRATE_FIELD_NUMBER: _ClassVar[int]
-    bitrate: int
-    def __init__(self, bitrate: _Optional[int] = ...) -> None: ...
-
 class Bus(_message.Message):
-    __slots__ = ("name", "kind", "members", "can")
+    __slots__ = ("name", "members", "bitrate")
     NAME_FIELD_NUMBER: _ClassVar[int]
-    KIND_FIELD_NUMBER: _ClassVar[int]
     MEMBERS_FIELD_NUMBER: _ClassVar[int]
-    CAN_FIELD_NUMBER: _ClassVar[int]
+    BITRATE_FIELD_NUMBER: _ClassVar[int]
     name: str
-    kind: str
-    members: _containers.RepeatedScalarFieldContainer[str]
-    can: CanBus
-    def __init__(self, name: _Optional[str] = ..., kind: _Optional[str] = ..., members: _Optional[_Iterable[str]] = ..., can: _Optional[_Union[CanBus, _Mapping]] = ...) -> None: ...
+    members: _containers.RepeatedCompositeFieldContainer[Endpoint]
+    bitrate: int
+    def __init__(self, name: _Optional[str] = ..., members: _Optional[_Iterable[_Union[Endpoint, _Mapping]]] = ..., bitrate: _Optional[int] = ...) -> None: ...
 
 class NodeType(_message.Message):
     __slots__ = ("id", "custom", "node", "revision", "load_error")

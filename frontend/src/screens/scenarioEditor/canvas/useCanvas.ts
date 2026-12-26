@@ -10,7 +10,7 @@ import {
   removeLink,
   removeNodes,
   renameBus,
-  setBusBitrate,
+  setBus,
   setConditioning,
 } from './links';
 import { busBox, formOffset, NODE_SIZE } from '../topology/geometry';
@@ -129,13 +129,17 @@ function withoutAdded(h: History<CanvasModel>, added: PlacedNode | SceneBus): Hi
   return commit(h, rest, `delete of ${name}`);
 }
 
-/** The model with the named nodes moved to new top-left corners. */
+/** The model with the named nodes and buses, which share no name, moved to new top-left corners. */
 function withPositions(m: CanvasModel, at: ReadonlyMap<string, readonly [number, number]>): CanvasModel {
   return {
     ...m,
     nodes: m.nodes.map((n) => {
       const p = at.get(n.node.name);
       return p ? { ...n, x: p[0], y: p[1] } : n;
+    }),
+    buses: m.buses.map((b) => {
+      const p = at.get(b.name);
+      return p ? { ...b, x: p[0], y: p[1] } : b;
     }),
   };
 }
@@ -264,9 +268,9 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
       if (!l) return;
       change((m) => setConditioning(m, key, aToB, bToA), `conditioning of ${l.a.node} to ${l.b.node}`);
     },
-    /** Saves a CAN bus's name and bitrate, undefined for the default, as one undo step. */
-    saveBus: (name: string, next: { name: string; bitrate: number | undefined }) => {
-      change((m) => renameBus(setBusBitrate(m, name, next.bitrate), name, next.name), `changes to ${name}`);
+    /** Saves a CAN bus's name, bitrate and members, with the interfaces they lack, as one undo step. */
+    saveBus: (name: string, { name: to, ...next }: Pick<SceneBus, 'name' | 'bitrate' | 'members'>) => {
+      change((m) => renameBus(setBus(m, name, next), name, to), `changes to ${name}`);
     },
     selectAll: () => {
       setSelection({ nodes: model.nodes.map((n) => n.node.name), drawings: model.drawings.map((d) => d.id) });
@@ -291,7 +295,7 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
       change((m) => addBus(m, bus), `add of ${bus.name}`);
       setSelection(EMPTY);
     },
-    /** Deletes a bus as one undo step; its members' CAN interfaces stay, tapping nothing. */
+    /** Deletes a bus as one undo step; its members' CAN interfaces stay, free. */
     removeBus: (name: string) => {
       change((m) => removeBus(m, name), `delete of ${name}`);
     },

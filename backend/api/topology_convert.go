@@ -83,7 +83,7 @@ func fromProtoBusLayout(l *heraclesv1.BusLayout) schema.BusLayout {
 // toProtoNodeLayout converts a node's canvas position.
 func toProtoNodeLayout(l schema.NodeLayout) *heraclesv1.NodeLayout {
 	ifaces := mapSlice(l.Interfaces, func(il schema.InterfaceLayout) *heraclesv1.InterfaceLayout {
-		return &heraclesv1.InterfaceLayout{Name: il.Name, Placement: il.Placement, Bus: il.Bus}
+		return &heraclesv1.InterfaceLayout{Name: il.Name, Placement: il.Placement}
 	})
 	return &heraclesv1.NodeLayout{X: l.X, Y: l.Y, Interfaces: ifaces}
 }
@@ -91,7 +91,7 @@ func toProtoNodeLayout(l schema.NodeLayout) *heraclesv1.NodeLayout {
 // fromProtoNodeLayout is the inverse of toProtoNodeLayout.
 func fromProtoNodeLayout(l *heraclesv1.NodeLayout) schema.NodeLayout {
 	ifaces := mapSlice(l.GetInterfaces(), func(il *heraclesv1.InterfaceLayout) schema.InterfaceLayout {
-		return schema.InterfaceLayout{Name: il.GetName(), Placement: il.GetPlacement(), Bus: il.GetBus()}
+		return schema.InterfaceLayout{Name: il.GetName(), Placement: il.GetPlacement()}
 	})
 	return schema.NodeLayout{X: l.GetX(), Y: l.GetY(), Interfaces: ifaces}
 }

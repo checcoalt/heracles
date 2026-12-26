@@ -29,15 +29,14 @@ type protocolMeta struct {
 	checkBinding func(role string, config, signals map[string]string) error
 }
 
-// CanopenProtocol is the canopen protocol id, with its two roles and the
-// config keys naming the bus it taps and (master only) the peer it polls.
-// Exported so domain/deployment resolves the same key spelling.
+// CanopenProtocol is the canopen protocol id, with its slave role and the
+// config keys of the bus it is on and of the node id: a slave's own, or the one
+// a master polls.
 const (
 	CanopenProtocol     = "canopen"
-	CanopenRoleMaster   = "master"
 	CanopenRoleSlave    = "slave"
 	CanopenConfigBus    = "bus"
-	CanopenConfigTarget = "target"
+	CanopenConfigNodeID = "node_id"
 )
 
 // GooseProtocol and GooseIcdProtocol are the GOOSE protocol ids;
@@ -526,6 +525,30 @@ func parseCanopenAddress(addr string) error {
 		return fmt.Errorf("canopen address %q has an invalid index: %w", addr, err)
 	}
 	return nil
+}
+
+// canopenNodeID reads a CANopen node id, decimal or hex, and whether it is one.
+func canopenNodeID(s string) (uint64, bool) {
+	id, err := strconv.ParseUint(s, 0, 64)
+	return id, err == nil && id >= 1 && id <= canopenMaxNodeID
+}
+
+// canopenPolled returns the node ids the master binding b polls, sorted: the one each of
+// its addresses names, else the binding's own.
+func canopenPolled(b schema.ProtocolBinding) []uint64 {
+	var out []uint64
+	for _, addr := range b.Signals {
+		target := b.Config[CanopenConfigNodeID]
+		head, _, _ := peelQualifiers(addr, nil)
+		if parts := strings.Split(head, ":"); len(parts) == 3 {
+			target = parts[1]
+		}
+		if id, ok := canopenNodeID(target); ok {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // opcuaTypes is the set of OPC UA built-in types a node address may declare,

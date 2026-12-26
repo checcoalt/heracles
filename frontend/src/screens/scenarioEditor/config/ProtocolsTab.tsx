@@ -27,12 +27,12 @@ interface SettingProps {
   onChange: (value: string) => void;
   error: string | undefined;
   onBlur: () => void;
-  /** The choices of a field that names a CAN bus or a member of one. */
-  names: readonly string[];
+  /** The CAN buses the node is on, the choices of a field that names one. */
+  buses: readonly string[];
 }
 
 /** One setting of a binding, in the control its kind asks for. */
-function Setting({ field: f, value, onChange, error, onBlur, names }: SettingProps) {
+function Setting({ field: f, value, onChange, error, onBlur, buses }: SettingProps) {
   const common = { label: f.label, optional: !f.required, error, onBlur };
   if (f.secret)
     return (
@@ -43,8 +43,8 @@ function Setting({ field: f, value, onChange, error, onBlur, names }: SettingPro
       ? f.options
       : f.kind === 'boolean'
         ? ON_OFF
-        : f.kind === 'can_bus' || f.kind === 'bus_member'
-          ? names.map((n) => ({ value: n, label: n }))
+        : f.kind === 'can_bus'
+          ? buses.map((n) => ({ value: n, label: n }))
           : undefined;
   if (choices) {
     const standard = choices.find((o) => o.value === f.default)?.label;
@@ -82,13 +82,12 @@ export function ProtocolsTab(p: SectionProps) {
   const replace = (next: ProtocolConfig) => {
     p.set({ protocols: list.map((x) => (x.id === next.id ? next : x)) });
   };
-  const ownBuses = p.interfaces.flatMap((i) => (i.medium === 'can' && i.bus ? [i.bus] : []));
+  const buses = p.ctx.buses.filter((b) => b.members.some((m) => m.node === p.node.name)).map((b) => b.name);
 
   const card = (x: ProtocolConfig, index: number) => {
     const type = p.ctx.protocols.find((t) => t.id === x.protocol);
     const label = protocolLabel(x.protocol, p.ctx.protocols);
     const fields = fieldsOf(type, x.role);
-    const busKey = fields.find((f) => f.kind === 'can_bus')?.key ?? '';
     const setting = (f: FieldSpec) => {
       const key = `protocol.${String(index)}.${f.key}`;
       return (
@@ -103,13 +102,7 @@ export function ProtocolsTab(p: SectionProps) {
           onBlur={() => {
             p.blur(key);
           }}
-          names={
-            f.kind === 'can_bus'
-              ? ownBuses
-              : (p.ctx.buses.find((b) => b.name === x.settings[busKey])?.members ?? []).filter(
-                  (m) => m !== p.node.name,
-                )
-          }
+          buses={buses}
         />
       );
     };

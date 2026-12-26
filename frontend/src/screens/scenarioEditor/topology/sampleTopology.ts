@@ -34,12 +34,7 @@ export const PLC: TopologyNodeData = withWire({
       mac: '02:42:0a:0a:00:0b',
     }),
     eth('eth2', 'top'),
-    {
-      name: 'can0',
-      medium: 'can',
-      edge: 'bottom',
-      bus: 'can-a',
-    },
+    { name: 'can0', medium: 'can', edge: 'bottom' },
   ],
   inputs: {
     total: 12,
@@ -92,7 +87,7 @@ export const ECU: TopologyNodeData = withWire({
   type: 'CAN ECU',
   category: 'control',
   icon: CpuIcon,
-  interfaces: [{ name: 'can0', medium: 'can', edge: 'top', bus: 'can-a' }],
+  interfaces: [{ name: 'can0', medium: 'can', edge: 'top' }],
 });
 
 export const STATION: TopologyNodeData = withWire({
@@ -175,6 +170,10 @@ export const NEAR_BUSES: readonly SceneBus[] = [
     x: 40,
     y: 420,
     width: 420,
+    members: [
+      { node: 'plc-1', iface: 'can0' },
+      { node: 'ecu-1', iface: 'can0' },
+    ],
   },
 ];
 

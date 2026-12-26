@@ -297,7 +297,7 @@ func TestSessionRunsACANBus(t *testing.T) {
 		{Name: "ecu1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},
 		{Name: "ecu2", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},
 	}
-	sc.Buses = []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"ecu1", "ecu2"}}}
+	sc.Buses = []schema.Bus{{Name: "can0", Members: []schema.Endpoint{{Node: "ecu1", Iface: "can0"}, {Node: "ecu2", Iface: "can0"}}}}
 	canMedium := &recordingCanMedium{}
 	c := testSessionConfig(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 	c.CANMedium = canMedium

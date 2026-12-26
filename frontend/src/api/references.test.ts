@@ -19,13 +19,10 @@ const base = (): Topology =>
         id: '3',
         name: 'plc',
         resolver: 'ns.eth1',
-        protocols: [
-          { protocol: 'canopen', role: 'master', config: { bus: 'can-a', target: 'ecu' } },
-          { protocol: 'mqtt', role: 'client', config: { target: 'ecu' } },
-        ],
+        protocols: [{ protocol: 'canopen', role: 'master', config: { bus: 'can-a', node_id: '5' } }],
       },
     ],
-    buses: [{ name: 'can-a', members: ['ecu', 'plc'] }],
+    buses: [{ name: 'can-a', members: ['ecu', 'plc'].map((node) => ({ node, iface: 'can0' })) }],
   });
 const model = () => modelFromWire(base(), () => DEFAULT_ICON);
 const wires = (m: { nodes: ReturnType<typeof model>['nodes'] }) => m.nodes.map((n) => n.node.wire);
@@ -35,12 +32,7 @@ describe('the settings that name a node', () => {
     const [ns, ecu, plc] = wires(renameNode(renameNode(model(), 'ns', 'dns.main'), 'ecu', 'ecu-9'));
     expect(ns?.dns?.records).toEqual({ self: 'dns.main.eth1', 'ecu.lan': 'ecu-9.eth1', web: '10.0.0.9' });
     expect(ecu).toMatchObject({ resolver: 'dns.main', configured: ['resolver'] });
-    expect(plc).toMatchObject({ resolver: 'dns.main.eth1', configured: ['protocols', 'resolver'] });
-    expect(plc?.protocols.map((p) => p.config)).toEqual([
-      { bus: 'can-a', target: 'ecu-9' },
-      // Only CANopen names a node in its settings.
-      { target: 'ecu' },
-    ]);
+    expect(plc).toMatchObject({ resolver: 'dns.main.eth1', configured: ['resolver'] });
   });
 
   it('follow a rename made in the dialog of the node itself', () => {
@@ -55,7 +47,7 @@ describe('the settings that name a node', () => {
   it('go with it', () => {
     const [ns, plc] = wires(removeNodes(model(), new Set(['ecu'])));
     expect(Object.keys(ns?.dns?.records ?? {})).toEqual(['self', 'web']);
-    expect(plc?.protocols[0]?.config).toEqual({ bus: 'can-a' });
+    expect(plc?.resolver).toBe('ns.eth1');
     expect(wires(removeNodes(model(), new Set(['ns']))).map((n) => n.resolver)).toEqual(['', '']);
   });
 
@@ -76,7 +68,7 @@ describe('the settings that name a node', () => {
     const empty = modelFromWire(create(TopologySchema), () => DEFAULT_ICON);
     const { content } = paste(empty, copy(model(), 's', ['plc'], []), 0, 0);
     expect(wires(content)[0]?.resolver).toBe('');
-    expect(wires(content)[0]?.protocols[0]?.config).toEqual({});
+    expect(wires(content)[0]?.protocols[0]?.config).toEqual({ node_id: '5' });
   });
 
   it('name the copies pasted with it', () => {

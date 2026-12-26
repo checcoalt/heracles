@@ -53,7 +53,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       macFilter: 'allow',
       macList: ['02:42:0a:14:00:15', '02:42:0a:14:00:16'],
     },
-    { name: 'can0', medium: 'can', edge: 'bottom', bus: 'can-a' },
+    { name: 'can0', medium: 'can', edge: 'bottom' },
   ],
   // Every part a node can have, though no runtime has them all.
   wire: create(NodeSchema, {

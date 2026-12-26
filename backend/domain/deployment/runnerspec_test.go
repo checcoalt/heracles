@@ -2,6 +2,7 @@ package deployment
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -257,130 +258,37 @@ func TestResolveSrcPathRejectsSymlinkEscape(t *testing.T) {
 	}
 }
 
-// TestCompileCanopenSlaveResolvesIfaceAndNodeID checks a slave binding's
-// authored "bus" resolves into the vcan interface canbus.Manager actually
-// creates (vcan0 for the first CAN bus) and "node_id" into the node's
-// 1-indexed position among the bus's members.
-func TestCompileCanopenSlaveResolvesIfaceAndNodeID(t *testing.T) {
+// TestCompileCanopenNamesTheMembersInterface checks a canopen binding of either
+// role gives the runner the interface its node has on the bus, whatever the order of
+// the buses and members, the node id it wrote and its other settings, without the bus.
+func TestCompileCanopenNamesTheMembersInterface(t *testing.T) {
 	buses := []schema.Bus{
-		{Name: "canbus-01", Kind: schema.BusKindCAN, Members: []string{"plc1", "plc2"}},
+		{Name: "canbus-00", Members: []schema.Endpoint{{Node: "hmi", Iface: "can0"}, {Node: "plc", Iface: "can0"}}},
+		{Name: "canbus-01", Members: []schema.Endpoint{{Node: "rtu", Iface: "can4"}, {Node: "plc", Iface: "can7"}}},
 	}
-	node := schema.Node{
-		Name:    "plc2",
-		Runtime: schema.RuntimePlant,
-		Protocols: []schema.ProtocolBinding{{
-			Protocol: scenario.CanopenProtocol,
-			Role:     scenario.CanopenRoleSlave,
-			Config:   map[string]string{"bus": "canbus-01"},
-			Signals:  map[string]string{"level": "sdo:0x2000"},
-		}},
-	}
-	data, err := compileSpec(node, buses, "", testManagerConfig())
-	if err != nil {
-		t.Fatalf("compileSpec: %v", err)
-	}
-	var m map[string]any
-	if err := json.Unmarshal(data, &m); err != nil {
-		t.Fatalf("unmarshal spec: %v", err)
-	}
-	binding := m["protocols"].([]any)[0].(map[string]any)
-	cfg := binding["config"].(map[string]any)
-	if cfg["iface"] != "vcan0" {
-		t.Fatalf("config[iface] = %v, want vcan0", cfg["iface"])
-	}
-	if cfg["node_id"] != "2" {
-		t.Fatalf("config[node_id] = %v, want 2 (plc2's position on the bus)", cfg["node_id"])
-	}
-	if _, ok := cfg["bus"]; ok {
-		t.Fatalf("config[bus] must not reach the runner: %v", cfg)
+	for _, b := range []schema.ProtocolBinding{
+		{Protocol: scenario.CanopenProtocol, Role: scenario.CanopenRoleSlave, Config: map[string]string{"bus": "canbus-01", "node_id": "42"}},
+		{Protocol: scenario.CanopenProtocol, Role: "master", Config: map[string]string{"bus": "canbus-01", "node_id": "42", "interval": "0.5"}},
+	} {
+		want := maps.Clone(b.Config)
+		delete(want, "bus")
+		want["iface"] = "can7"
+		got, err := compileBindings("plc", []schema.ProtocolBinding{b}, buses)
+		if err != nil || !maps.Equal(got[0].Config, want) || b.Config["bus"] != "canbus-01" {
+			t.Errorf("%s: compileBindings = %+v, %v; want config %v and the scenario's own kept", b.Role, got, err, want)
+		}
 	}
 }
 
-// TestCompileCanopenMasterResolvesTargetNodeID checks a master binding's
-// "node_id" resolves to its authored "target"'s position on the bus, not
-// the master's own -- the two roles read the same runner-facing key for
-// different things (see canopen_stack.py's own doc comment).
-func TestCompileCanopenMasterResolvesTargetNodeID(t *testing.T) {
-	buses := []schema.Bus{
-		{Name: "canbus-01", Kind: schema.BusKindCAN, Members: []string{"gateway", "plc1", "plc2"}},
-	}
-	node := schema.Node{
-		Name:    "gateway",
-		Runtime: schema.RuntimePlant,
-		Protocols: []schema.ProtocolBinding{{
-			Protocol: scenario.CanopenProtocol,
-			Role:     scenario.CanopenRoleMaster,
-			Config:   map[string]string{"bus": "canbus-01", "target": "plc2"},
-			Signals:  map[string]string{"level": "sdo:0x2000"},
-		}},
-	}
-	data, err := compileSpec(node, buses, "", testManagerConfig())
-	if err != nil {
-		t.Fatalf("compileSpec: %v", err)
-	}
-	var m map[string]any
-	if err := json.Unmarshal(data, &m); err != nil {
-		t.Fatalf("unmarshal spec: %v", err)
-	}
-	cfg := m["protocols"].([]any)[0].(map[string]any)["config"].(map[string]any)
-	if cfg["node_id"] != "3" {
-		t.Fatalf("config[node_id] = %v, want 3 (plc2's position, not gateway's)", cfg["node_id"])
-	}
-	if _, ok := cfg["target"]; ok {
-		t.Fatalf("config[target] must not reach the runner: %v", cfg)
-	}
-}
-
-// TestCompileCanopenIndexFollowsBusOrder checks a canopen binding's vcan
-// index is its bus's position among the scenario's CAN buses, in authored
-// order, the numbering canbus.Manager gives each vcan interface.
-func TestCompileCanopenIndexFollowsBusOrder(t *testing.T) {
-	buses := []schema.Bus{
-		{Name: "canbus-00", Kind: schema.BusKindCAN, Members: []string{"hmi", "plc2"}},
-		{Name: "canbus-01", Kind: schema.BusKindCAN, Members: []string{"plc1", "plc2"}},
-	}
-	node := schema.Node{
-		Name:    "plc1",
-		Runtime: schema.RuntimePlant,
-		Protocols: []schema.ProtocolBinding{{
-			Protocol: scenario.CanopenProtocol,
-			Role:     scenario.CanopenRoleSlave,
-			Config:   map[string]string{"bus": "canbus-01"},
-			Signals:  map[string]string{"level": "sdo:0x2000"},
-		}},
-	}
-	data, err := compileSpec(node, buses, "", testManagerConfig())
-	if err != nil {
-		t.Fatalf("compileSpec: %v", err)
-	}
-	var m map[string]any
-	if err := json.Unmarshal(data, &m); err != nil {
-		t.Fatalf("unmarshal spec: %v", err)
-	}
-	cfg := m["protocols"].([]any)[0].(map[string]any)["config"].(map[string]any)
-	if cfg["iface"] != "vcan1" {
-		t.Fatalf("config[iface] = %v, want vcan1 (canbus-01 is the second CAN bus)", cfg["iface"])
-	}
-}
-
-// TestCompileCanopenUnresolvableBusErrors checks compileSpec fails loudly
-// rather than silently omitting iface/node_id when buses does not actually
-// contain the binding's named bus -- unreachable for a scenario that passed
-// validateCanopenBusRefs, so this is the caller-bug defense the function's
-// own doc comment describes.
-func TestCompileCanopenUnresolvableBusErrors(t *testing.T) {
-	node := schema.Node{
-		Name:    "plc1",
-		Runtime: schema.RuntimePlant,
-		Protocols: []schema.ProtocolBinding{{
-			Protocol: scenario.CanopenProtocol,
-			Role:     scenario.CanopenRoleSlave,
-			Config:   map[string]string{"bus": "ghost"},
-			Signals:  map[string]string{"level": "sdo:0x2000"},
-		}},
-	}
-	if _, err := compileSpec(node, nil, "", testManagerConfig()); err == nil {
-		t.Fatal("compileSpec accepted a canopen binding naming a bus not in buses")
+// TestCompileCanopenOffTheBusErrors checks a binding on a bus that is not there, or
+// that its node is not on, is an error and not a spec without an interface.
+func TestCompileCanopenOffTheBusErrors(t *testing.T) {
+	buses := []schema.Bus{{Name: "canbus-01", Members: []schema.Endpoint{{Node: "rtu", Iface: "can0"}}}}
+	for _, bus := range []string{"ghost", "canbus-01"} {
+		b := schema.ProtocolBinding{Protocol: scenario.CanopenProtocol, Role: scenario.CanopenRoleSlave, Config: map[string]string{"bus": bus, "node_id": "1"}}
+		if _, err := compileBindings("plc", []schema.ProtocolBinding{b}, buses); err == nil || !strings.Contains(err.Error(), `on no CAN bus "`+bus+`"`) {
+			t.Errorf("%s: compileBindings = %v, want the missing bus named", bus, err)
+		}
 	}
 }
 
@@ -456,24 +364,5 @@ func TestResolveMqttConfig(t *testing.T) {
 	kept := resolveMqttConfig("hmi", schema.ProtocolBinding{Protocol: "mqtt", Role: "client", Config: map[string]string{"client_id": "scada-1"}})
 	if kept["client_id"] != "scada-1" {
 		t.Fatalf("authored client id = %q, want scada-1", kept["client_id"])
-	}
-}
-
-// TestCanopenLookupsMiss checks a bus that is not a CAN bus, and a node that
-// is not a bus member, are reported as not found.
-func TestCanopenLookupsMiss(t *testing.T) {
-	buses := []schema.Bus{{Name: "fieldbus", Kind: schema.BusKind("other")}, {Name: "can0", Kind: schema.BusKindCAN, Members: []string{"a"}}}
-	if _, ok := canBusIndex(buses, "fieldbus"); ok {
-		t.Error("canBusIndex found a non-CAN bus")
-	}
-	if i, ok := canBusIndex(buses, "can0"); !ok || i != 0 {
-		t.Errorf("canBusIndex(can0) = %d, %v; want 0, true", i, ok)
-	}
-	if _, ok := canopenNodeID(buses[1], "b"); ok {
-		t.Error("canopenNodeID found a non-member")
-	}
-	b := schema.ProtocolBinding{Protocol: "canopen", Role: "slave", Config: map[string]string{"bus": "fieldbus"}}
-	if _, err := resolveCanopenConfig("a", b, buses); err == nil || !strings.Contains(err.Error(), "is not a CAN bus") {
-		t.Errorf("resolveCanopenConfig = %v, want the non-CAN bus refused", err)
 	}
 }

@@ -1,7 +1,6 @@
 package scenario
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -42,20 +41,18 @@ func TestValidID(t *testing.T) {
 	}
 }
 
-// TestSetTopologyKeepsBusPositions checks a bus's canvas position, and the bus
-// each interface taps, survive a save and a reload, a bus sharing a node's name keeps its own, and the
+// TestSetTopologyKeepsBusPositions checks a bus's canvas position survives a
+// save and a reload, a bus sharing a node's name keeps its own, and the
 // entry of a bus no longer in the topology is dropped.
 func TestSetTopologyKeepsBusPositions(t *testing.T) {
 	d := NewDescriptor("s")
 	d.SetTopology(schema.Topology{
 		Nodes: []schema.Node{
-			{Name: "can0", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},
-			{Name: "b", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},
+			{Name: "can0", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Interfaces: []schema.Interface{{Name: "can0", CAN: true}}},
+			{Name: "b", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Interfaces: []schema.Interface{{Name: "can0", CAN: true}}},
 		},
-		Buses: []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"can0", "b"}}},
-		Layout: map[string]schema.NodeLayout{"can0": {X: 1, Y: 2}, "b": {Interfaces: []schema.InterfaceLayout{
-			{Name: "can0", Placement: "bottom"}, {Name: "can1", Placement: "top", Bus: "can0"},
-		}}},
+		Buses:     []schema.Bus{{Name: "can0", Members: []schema.Endpoint{{Node: "can0", Iface: "can0"}, {Node: "b", Iface: "can0"}}}},
+		Layout:    map[string]schema.NodeLayout{"can0": {X: 1, Y: 2}},
 		BusLayout: map[string]schema.BusLayout{"can0": {X: 300, Y: 120}, "gone": {X: 9, Y: 9}},
 	})
 	out, err := d.Marshal()
@@ -78,10 +75,5 @@ func TestSetTopologyKeepsBusPositions(t *testing.T) {
 	}
 	if got := sc.Layout["can0"]; got.X != 1 || got.Y != 2 {
 		t.Fatalf("node can0 layout = %+v, want 1,2", got)
-	}
-	// The bus an interface taps is kept, an interface tapping none has none
-	want := []schema.InterfaceLayout{{Name: "can0", Placement: "bottom"}, {Name: "can1", Placement: "top", Bus: "can0"}}
-	if got := sc.Layout["b"].Interfaces; !slices.Equal(got, want) {
-		t.Fatalf("node b interfaces = %+v, want %+v", got, want)
 	}
 }

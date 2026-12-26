@@ -489,14 +489,10 @@ func TestRawEndpointValidate(t *testing.T) {
 // TestValidateBusesRefusesDuplicateName checks two buses may not share a
 // name, which canopen bindings and the canvas layout key on.
 func TestValidateBusesRefusesDuplicateName(t *testing.T) {
-	nodes := nodeSet("a", "b", "c")
-	can := func(name string, members ...string) rawBus {
-		return rawBus{Name: name, Kind: "can", Members: members}
+	if _, err := validateBuses([]rawBus{{Name: "can0"}, {Name: "can1"}}, nil); err != nil {
+		t.Fatalf("two distinct CAN buses refused: %v", err)
 	}
-	if _, err := validateBuses([]rawBus{can("can0", "a", "b"), can("can1", "b", "c")}, nodes); err != nil {
-		t.Fatalf("two distinct CAN buses sharing a node refused: %v", err)
-	}
-	_, err := validateBuses([]rawBus{can("can0", "a", "b"), can("can0", "c", "b")}, nodes)
+	_, err := validateBuses([]rawBus{{Name: "can0"}, {Name: "can0"}}, nil)
 	if err == nil || !strings.Contains(err.Error(), "duplicate bus name") {
 		t.Fatalf("err = %v, want the duplicate name refusal", err)
 	}

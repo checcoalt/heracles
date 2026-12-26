@@ -66,9 +66,25 @@ func TestConflictsBetweenNodesAreSaved(t *testing.T) {
 		"a mesh and an ap":      {"nodes:\n" + ap + radio("sta", "role: mesh, ssid: plant") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
 		"a linked monitor":      {"nodes:\n" + ap + radio("sta", "role: monitor") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
 		"a linked real radio":   {"nodes:\n" + radio("ap", "role: ap, ssid: plant, port: uplink, security: {mode: wpa2-psk, passphrase: longenough}") + radio("sta", "role: station, ssid: plant, security: {mode: wpa2-psk, passphrase: longenough}") + air, []conflict{{CodeRadioMismatch, "ap", "wlan0"}}},
-		"a vm on a bus": {
-			"nodes:\n  - {name: a, image: img}\n  - {name: g, runtime: vm, vm: {disk: d.qcow2, cpu: 1, memory_mib: 64}}\nbuses: [{name: can0, kind: can, members: [a, g]}]\n",
-			[]conflict{{CodeBusMemberUnsupported, "can0", "g"}},
+		"a cable to a CAN interface": {
+			canNodes + "links: [{endpoints: [{node: a, iface: eth1}, {node: b, iface: can0}]}]\n",
+			[]conflict{{CodeLinkMediumMismatch, "b", "can0"}},
+		},
+		"a CAN interface to a cable": {
+			canNodes + "links: [{endpoints: [{node: b, iface: can0}, {node: a, iface: eth1}]}]\n",
+			[]conflict{{CodeLinkMediumMismatch, "b", "can0"}},
+		},
+		"a CAN interface opposite an address": {
+			strings.Replace(canNodes, "{name: eth1}", "{name: eth1, address: 10.0.0.1/24}", 1) + "links: [{endpoints: [{node: a, iface: eth1}, {node: b, iface: can0}]}]\n",
+			[]conflict{{CodeLinkMediumMismatch, "b", "can0"}},
+		},
+		"a wired interface on a bus": {
+			canNodes + "buses: [{name: x, members: [{node: a, iface: eth1}, {node: b, iface: can0}]}]\n",
+			[]conflict{{CodeLinkMediumMismatch, "a", "eth1"}},
+		},
+		"two buses, one interface": {
+			canNodes + "buses: [{name: x, members: [{node: a, iface: can0}, {node: b, iface: can0}]}, {name: y, members: [{node: a, iface: can0}, {node: c, iface: can0}]}]\n",
+			[]conflict{{CodeInterfaceTwoLinks, "a", "can0"}},
 		},
 		"a resolver that is gone":     {"nodes:\n  - {name: a, image: img, resolver: ns}\n", []conflict{{CodeNameTargetUnresolved, "a", "resolver"}}},
 		"a resolver that is no dns":   {"nodes:\n  - {name: a, image: img, resolver: b}\n  - {name: b, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}]}\n", []conflict{{CodeNameTargetUnresolved, "a", "resolver"}}},

@@ -40,6 +40,10 @@
         },
         {
           "name": "eth2"
+        },
+        {
+          "name": "can0",
+          "can": true
         }
       ],
       "configured": [
@@ -88,7 +92,16 @@
     {
       "name": "ecu-1",
       "runtime": "image",
-      "category": "control"
+      "category": "control",
+      "interfaces": [
+        {
+          "name": "can0",
+          "can": true
+        }
+      ],
+      "configured": [
+        "interfaces"
+      ]
     },
     {
       "name": "flow-3",
@@ -192,8 +205,7 @@
         },
         {
           "name": "can0",
-          "placement": "bottom",
-          "bus": "can-a"
+          "placement": "bottom"
         }
       ]
     },
@@ -227,8 +239,7 @@
       "interfaces": [
         {
           "name": "can0",
-          "placement": "top",
-          "bus": "can-a"
+          "placement": "top"
         }
       ]
     },
@@ -246,14 +257,17 @@
   "buses": [
     {
       "name": "can-a",
-      "kind": "can",
       "members": [
-        "plc-1",
-        "ecu-1"
+        {
+          "node": "plc-1",
+          "iface": "can0"
+        },
+        {
+          "node": "ecu-1",
+          "iface": "can0"
+        }
       ],
-      "can": {
-        "bitrate": 500000
-      }
+      "bitrate": 500000
     }
   ],
   "annotations": [

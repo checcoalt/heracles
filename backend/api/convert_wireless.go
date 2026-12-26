@@ -7,7 +7,7 @@ import (
 
 // toProtoInterface converts a node's interface to its wire form.
 func toProtoInterface(iface schema.Interface) *heraclesv1.Interface {
-	out := &heraclesv1.Interface{Name: iface.Name, Address: iface.Address, Mac: iface.MAC}
+	out := &heraclesv1.Interface{Name: iface.Name, Address: iface.Address, Mac: iface.MAC, Can: iface.CAN}
 	if iface.Radio != nil {
 		out.Radio = toProtoRadio(*iface.Radio)
 	}
@@ -16,7 +16,7 @@ func toProtoInterface(iface schema.Interface) *heraclesv1.Interface {
 
 // fromProtoInterface is the inverse of toProtoInterface.
 func fromProtoInterface(iface *heraclesv1.Interface) schema.Interface {
-	out := schema.Interface{Name: iface.GetName(), Address: iface.GetAddress(), MAC: iface.GetMac()}
+	out := schema.Interface{Name: iface.GetName(), Address: iface.GetAddress(), MAC: iface.GetMac(), CAN: iface.GetCan()}
 	if iface.GetRadio() != nil {
 		radio := fromProtoRadio(iface.GetRadio())
 		out.Radio = &radio

@@ -3,6 +3,7 @@ import {
   AnnotationSchema,
   BusLayoutSchema,
   BusSchema,
+  EndpointSchema,
   InterfaceLayoutSchema,
   LinkSchema,
   NodeLayoutSchema,
@@ -11,6 +12,7 @@ import {
   type Annotation,
   type Bus,
   type BusLayout,
+  type Endpoint,
   type Link,
   type Node,
   type NodeLayout,
@@ -75,6 +77,13 @@ function mergeNodeLayout(b?: NodeLayout, m?: NodeLayout, t?: NodeLayout): NodeLa
   const byName = (l: NodeLayout) => new Map(l.interfaces.map((i) => [i.name, i]));
   const interfaces = [...mergeKeyed(InterfaceLayoutSchema, byName(b), byName(m), byName(t)).values()];
   return create(NodeLayoutSchema, { ...merged, interfaces });
+}
+
+/** The members of `merged`, a bus both sides may have changed, combined by node. */
+function mergeMembers(merged: Bus, b?: Bus, m?: Bus, t?: Bus): Endpoint[] {
+  if (!m || !t) return merged.members;
+  const byNode = (bus?: Bus) => new Map(bus?.members.map((e) => [e.node, e]));
+  return [...mergeKeyed(EndpointSchema, byNode(b), byNode(m), byNode(t)).values()];
 }
 
 /** Merges three keyed collections; the result keeps mine's order, then what only theirs added. */
@@ -146,7 +155,12 @@ function normalize(t: Topology): Normal {
     nodes: new Map(t.nodes.map((n) => [nodeId(n), mapReferences(n, ids)])),
     links: new Map(links.map((l) => [linkKey(l), l])),
     layout: new Map(Object.entries(t.layout).map(([name, l]) => [id(name), l])),
-    buses: new Map(t.buses.map((b) => [b.name, create(BusSchema, { ...b, members: b.members.map(id) })])),
+    buses: new Map(
+      t.buses.map((b) => [
+        b.name,
+        create(BusSchema, { ...b, members: b.members.map((m) => ({ ...m, node: id(m.node) })) }),
+      ]),
+    ),
     busLayout: new Map(Object.entries(t.busLayout)),
     annotations: new Map(t.annotations.map((a) => [annotationId(a), withAnchors(a, id)])),
   };
@@ -182,8 +196,15 @@ export function mergeTopology(base: Topology, mine: Topology, theirs: Topology):
       return l === undefined || n === undefined ? [] : [[n, l] as const];
     }),
   );
-  const buses = [...mergeKeyed(BusSchema, b.buses, m.buses, t.buses).values()].map((bus) =>
-    create(BusSchema, { ...bus, members: bus.members.flatMap((id) => name(id) ?? []) }),
+  const buses = [...mergeKeyed(BusSchema, b.buses, m.buses, t.buses)].map(([key, bus]) =>
+    create(BusSchema, {
+      ...bus,
+      // A member whose interface is gone goes with it, as with its node.
+      members: mergeMembers(bus, b.buses.get(key), m.buses.get(key), t.buses.get(key)).flatMap((e) => {
+        const on = nodes.get(e.node);
+        return on?.interfaces.some((i) => i.name === e.iface) ? [{ ...e, node: on.name }] : [];
+      }),
+    }),
   );
   const busNames = new Set(buses.map((bus) => bus.name));
   const busLayout = Object.fromEntries(

@@ -201,7 +201,7 @@ func GuestBridges(nodes []schema.Node) map[string]map[string]string {
 func guestInterfaces(node schema.Node) []schema.Interface {
 	var out []schema.Interface
 	for _, i := range node.Interfaces {
-		if !i.Wireless() && i.Address != "" {
+		if i.Wired() && i.Address != "" {
 			out = append(out, i)
 		}
 	}

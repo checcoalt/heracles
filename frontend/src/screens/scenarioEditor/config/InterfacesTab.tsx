@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Accordion, Button, FieldGroup, Menu, Select, TextField } from '../../../components';
+import { Accordion, Button, FieldGroup, Menu, TextField } from '../../../components';
 import {
   ActivityIcon,
   ArrowDownIcon,
@@ -34,7 +34,7 @@ const PIN_SIDES: readonly { value: Edge; label: string; icon: IconComponent }[] 
 function summary(i: NodeInterface, linkedTo: string | undefined): string {
   const role =
     i.medium === 'wifi' ? ROLES.find((r) => r.value === roleOf(i))?.label.toLowerCase() : undefined;
-  const where = linkedTo ? `to ${linkedTo}` : i.bus ? `on ${i.bus}` : 'free';
+  const where = linkedTo ? `to ${linkedTo}` : 'free';
   return [i.address, role, i.ssid, where].filter(Boolean).join(', ');
 }
 
@@ -62,28 +62,16 @@ export function InterfacesTab(p: SectionProps) {
   const update = (n: number, change: Partial<NodeInterface>) => {
     p.setInterfaces(p.interfaces.map((x, k) => (k === n ? { ...x, ...change } : x)));
   };
-  /** Takes a CAN interface off its bus. */
-  const leaveBus = (n: number) => {
-    p.setInterfaces(
-      p.interfaces.map((x, k) =>
-        k === n ? (Object.fromEntries(Object.entries(x).filter(([f]) => f !== 'bus')) as NodeInterface) : x,
-      ),
-    );
-  };
   const add = (medium: Medium) => {
     const name = nextIfaceName(p.interfaces, medium);
-    // A CAN interface taps the first bus, on the bottom edge, nearer the bus bar.
-    const bus = p.ctx.buses[0]?.name;
     p.setInterfaces([
       ...p.interfaces,
-      medium === 'can'
-        ? { name, medium, edge: 'bottom', ...(bus ? { bus } : {}) }
-        : {
-            name,
-            medium,
-            edge: 'top',
-            ...(medium === 'wifi' && { role: 'ap' as const, frequencyMhz: DEFAULT_FREQUENCY_MHZ }),
-          },
+      {
+        name,
+        medium,
+        edge: medium === 'can' ? 'bottom' : 'top',
+        ...(medium === 'wifi' && { role: 'ap' as const, frequencyMhz: DEFAULT_FREQUENCY_MHZ }),
+      },
     ]);
   };
 
@@ -91,7 +79,7 @@ export function InterfacesTab(p: SectionProps) {
   const card = (i: NodeInterface, n: number) => {
     const key = `iface.${String(n)}`;
     const linkedTo = farEnd(i);
-    const linked = Boolean(linkedTo) || Boolean(i.bus);
+    const unlink = i.medium === 'can' ? `Take it off in the dialog of ${linkedTo ?? ''}` : 'Unlink';
     // A wired link of this interface: its conditioning opens under the card's last line.
     const link = i.medium === 'ethernet' ? linkAt(p.links, p.node.name, i.name) : undefined;
     const linkOpen = openLinks.has(i.name);
@@ -112,7 +100,7 @@ export function InterfacesTab(p: SectionProps) {
                 p.blur(`${key}.name`);
               }}
               error={p.errorOf(`${key}.name`)}
-              {...(linked ? { disabledReason: 'Unlink to rename.' } : {})}
+              {...(linkedTo !== undefined && { disabledReason: `${unlink} to rename.` })}
             />
             {i.medium !== 'can' && (
               <TextField
@@ -145,22 +133,6 @@ export function InterfacesTab(p: SectionProps) {
                   p.blur(`${key}.mac`);
                 }}
                 error={p.errorOf(`${key}.mac`)}
-              />
-            )}
-            {i.medium === 'can' && (
-              <Select
-                label="Bus"
-                optional
-                value={i.bus ?? ''}
-                options={[
-                  { value: '', label: 'Not on a bus' },
-                  ...p.ctx.buses.map((b) => ({ value: b.name, label: b.name })),
-                ]}
-                hint="The CAN bus this interface taps."
-                onChange={(e) => {
-                  if (e.target.value) update(n, { bus: e.target.value });
-                  else leaveBus(n);
-                }}
               />
             )}
           </FieldGroup>
@@ -248,7 +220,7 @@ export function InterfacesTab(p: SectionProps) {
                 variant="ghost"
                 size="sm"
                 reasonBeside
-                {...(linked ? { disabledReason: 'Unlink to remove.' } : {})}
+                {...(linkedTo !== undefined && { disabledReason: `${unlink} to remove.` })}
                 onClick={() => {
                   p.setInterfaces(p.interfaces.filter((_, k) => k !== n));
                 }}
@@ -313,9 +285,8 @@ export function InterfacesTab(p: SectionProps) {
                   },
                 ]
               : []),
-            // A CAN interface joins a bus: offered once the canvas has one, to a container, the only
-            // runtime a bus's vcan interface reaches.
-            ...(p.ctx.buses.length > 0 && p.cfg.runtime === 'container'
+            // Only a container has CAN interfaces.
+            ...(p.cfg.runtime === 'container'
               ? [
                   {
                     kind: 'item' as const,

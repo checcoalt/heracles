@@ -19,13 +19,21 @@ type Interface struct {
 	Address string
 	// MAC is the authored hardware address; empty takes DerivedMAC.
 	MAC string
-	// Radio makes the interface wireless; nil for a wired one.
+	// Radio makes the interface wireless; nil for any other.
 	Radio *Radio
+	// CAN makes it a CAN interface, which a bus joins and which has no address,
+	// MAC or radio.
+	CAN bool
 }
 
 // Wireless reports whether i is a radio.
 func (i Interface) Wireless() bool {
 	return i.Radio != nil
+}
+
+// Wired reports whether i is an Ethernet interface.
+func (i Interface) Wired() bool {
+	return i.Radio == nil && !i.CAN
 }
 
 // Interface returns the interface n declares under name.
@@ -41,9 +49,9 @@ func (n Node) Interface(name string) (Interface, bool) {
 // EffectiveMAC returns the MAC the deploy gives n's interface i: the authored
 // one, or the one derived from the node and interface names. A real radio
 // keeps its card's own MAC unless one is authored, so it has no derived one
-// ("").
+// (""), and a CAN interface has none at all.
 func (n Node) EffectiveMAC(i Interface) string {
-	if i.MAC != "" || i.RealRadio() {
+	if i.MAC != "" || i.RealRadio() || i.CAN {
 		return i.MAC
 	}
 	return DerivedMAC(n.Name, i.Name)

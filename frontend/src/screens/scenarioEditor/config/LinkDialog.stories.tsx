@@ -69,18 +69,18 @@ const BUS = {
   x: 0,
   y: 0,
   width: 400,
+  members: [
+    { node: 'plc-1', iface: 'can0' },
+    { node: 'ecu-1', iface: 'can0' },
+  ],
 };
-const TAPS = [
-  { node: 'plc-1', iface: 'can0' },
-  { node: 'ecu-1', iface: 'can0' },
-];
 
 /** A CAN bus: name, bitrate and members. */
 export const Bus: Story = {
   render: () => (
     <BusDialog
       bus={BUS}
-      taps={TAPS}
+      candidates={() => [{ node: 'rtu-1', iface: 'can0', isNew: true }]}
       nameError={() => undefined}
       onSave={() => undefined}
       onOpenNode={() => undefined}

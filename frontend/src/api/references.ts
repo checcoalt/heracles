@@ -5,8 +5,8 @@ import { NodeSchema, type Node } from './generated/heracles/v1/topology_pb';
 import { same } from './same';
 
 /*
- * The settings of a node that name another node or a bus: its resolver, its DNS records and its
- * CANopen bindings. They follow a rename, and go with what they name. The rules of a network device
+ * The settings of a node that name another node or a bus: its resolver, its DNS records and the bus
+ * of its CANopen bindings. They follow a rename, and go with what they name. The rules of a network device
  * and the GOOSE bindings name the node's own interfaces: they follow a rename, and stay when an
  * interface goes, for the check to report.
  */
@@ -57,9 +57,7 @@ export function mapReferences(node: Node, nodes: Names, buses: Names = NONE): No
   if (out.dns) out.dns.records = followed(out.dns.records, (_, target) => follow(target, nodes));
   for (const b of out.protocols)
     if (b.protocol === 'canopen')
-      b.config = followed(b.config, (key, value) =>
-        key === 'target' ? follow(value, nodes) : key === 'bus' ? follow(value, buses) : value,
-      );
+      b.config = followed(b.config, (key, value) => (key === 'bus' ? follow(value, buses) : value));
   return out;
 }
 

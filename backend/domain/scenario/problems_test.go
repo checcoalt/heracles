@@ -73,7 +73,7 @@ func withSignals(t *testing.T, sc *schema.Scenario, uses ...string) *schema.Scen
 // TestDeployProblemsOnePerRule checks each rule yields its code, target and
 // section, and a message naming the target with a remedy.
 func TestDeployProblemsOnePerRule(t *testing.T) {
-	const canBus = "buses:\n  - {name: canbus-01, kind: can, members: [plc, hmi]}\n"
+	const canBus = "buses:\n  - {name: canbus-01, members: [{node: plc, iface: can0}, {node: hmi, iface: can0}]}\n"
 	cases := []struct {
 		name string
 		yaml string
@@ -105,38 +105,43 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 		},
 		{
 			name: "bus too few members",
-			yaml: "nodes:\n  - {name: a, image: img}\nbuses:\n  - {name: canbus-01, kind: can, members: [a]}\n",
+			yaml: "nodes:\n  - {name: a, image: img, interfaces: [{name: can0, can: true}]}\nbuses:\n  - {name: canbus-01, members: [{node: a, iface: can0}]}\n",
 			want: problemKey{CodeBusTooFewMembers, ProblemTarget{TargetBus, "canbus-01", ""}, SectionBus},
 		},
 		{
 			name: "canopen bus unset",
-			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {}}]}\n  - {name: hmi, image: img}\n" + canBus,
+			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: can0, can: true}], protocols: [{protocol: canopen, role: slave, config: {node_id: \"1\"}}]}\n  - {name: hmi, image: img, interfaces: [{name: can0, can: true}]}\n" + canBus,
 			want: problemKey{CodeProtocolSettingMissing, ProblemTarget{TargetNode, "plc", "bus"}, SectionProtocols},
 		},
 		{
 			name: "canopen bus unknown",
-			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: ghost}}]}\n  - {name: hmi, image: img}\n" + canBus,
+			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: can0, can: true}], protocols: [{protocol: canopen, role: slave, config: {bus: ghost, node_id: \"1\"}}]}\n  - {name: hmi, image: img, interfaces: [{name: can0, can: true}]}\n" + canBus,
 			want: problemKey{CodeCanopenBusUnknown, ProblemTarget{TargetNode, "plc", ""}, SectionProtocols},
 		},
 		{
 			name: "canopen node not on bus",
-			yaml: "nodes:\n  - {name: plc, image: img}\n  - {name: hmi, image: img}\n  - {name: rtu, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: canbus-01}}]}\n" + canBus,
+			yaml: "nodes:\n  - {name: plc, image: img, interfaces: [{name: can0, can: true}]}\n  - {name: hmi, image: img, interfaces: [{name: can0, can: true}]}\n  - {name: rtu, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: canbus-01, node_id: \"1\"}}]}\n" + canBus,
 			want: problemKey{CodeCanopenNodeNotOnBus, ProblemTarget{TargetNode, "rtu", ""}, SectionProtocols},
 		},
 		{
-			name: "canopen target unset",
-			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}}]}\n  - {name: hmi, image: img}\n" + canBus,
-			want: problemKey{CodeProtocolSettingMissing, ProblemTarget{TargetNode, "plc", "target"}, SectionProtocols},
+			name: "canopen slave without a node id",
+			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: can0, can: true}], protocols: [{protocol: canopen, role: slave, config: {bus: canbus-01}}]}\n  - {name: hmi, image: img, interfaces: [{name: can0, can: true}]}\n" + canBus,
+			want: problemKey{CodeProtocolSettingMissing, ProblemTarget{TargetNode, "plc", "node_id"}, SectionProtocols},
 		},
 		{
-			name: "canopen target self",
-			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: plc}}]}\n  - {name: hmi, image: img}\n" + canBus,
-			want: problemKey{CodeCanopenTargetSelf, ProblemTarget{TargetNode, "plc", ""}, SectionProtocols},
+			name: "canopen master without a node id",
+			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: can0, can: true}], protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}}]}\n  - {name: hmi, image: img, interfaces: [{name: can0, can: true}]}\n" + canBus,
+			want: problemKey{CodeProtocolSettingMissing, ProblemTarget{TargetNode, "plc", "node_id"}, SectionProtocols},
 		},
 		{
-			name: "canopen target not on bus",
-			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: rtu}}]}\n  - {name: hmi, image: img}\n  - {name: rtu, image: img}\n" + canBus,
-			want: problemKey{CodeCanopenTargetNotOnBus, ProblemTarget{TargetNode, "plc", ""}, SectionProtocols},
+			name: "canopen node id out of range",
+			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: can0, can: true}], protocols: [{protocol: canopen, role: slave, config: {bus: canbus-01, node_id: \"128\"}}]}\n  - {name: hmi, image: img, interfaces: [{name: can0, can: true}]}\n" + canBus,
+			want: problemKey{CodeProtocolSettingInvalid, ProblemTarget{TargetNode, "plc", ""}, SectionProtocols},
+		},
+		{
+			name: "canopen node id twice on a bus",
+			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: can0, can: true}], protocols: [{protocol: canopen, role: slave, config: {bus: canbus-01, node_id: \"5\"}}]}\n  - {name: hmi, runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: can0, can: true}], protocols: [{protocol: canopen, role: slave, config: {bus: canbus-01, node_id: \"5\"}}]}\n" + canBus,
+			want: problemKey{CodeCanopenNodeIDDuplicate, ProblemTarget{TargetNode, "hmi", "node_id"}, SectionProtocols},
 		},
 	}
 	for _, tc := range cases {
@@ -150,6 +155,41 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 				t.Errorf("problem texts = %q / %q, want a message naming %q and a remedy", p.Message, p.Remedy, tc.want.Target.Name)
 			}
 		})
+	}
+}
+
+// TestCanopenPolledIDs checks a master is warned about each id it polls that no slave of
+// its bus has, the binding's own or one an address names in place of it, once, and that
+// a slave of another bus does not answer.
+func TestCanopenPolledIDs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		signals string
+		want    []string // what the messages hold
+	}{
+		"its own id":                {`{a: "sdo:0x2000"}`, nil},
+		"an id by address":          {`{a: "sdo:0x5:0x2000", b: "sdo:0x2001:output"}`, nil},
+		"nothing polled":            {`{}`, nil},
+		"an id nobody has":          {`{a: "sdo:9:0x2000", b: "sdo:9:0x2001:input", c: "sdo:0x2000"}`, []string{"node id 9"}},
+		"the id of another bus":     {`{a: "sdo:6:0x2000"}`, []string{"node id 6"}},
+		"two ids nobody has, hexed": {`{a: "sdo:0x0a:0x2000", b: "sdo:9:0x2000"}`, []string{"node id 9", "node id 10"}},
+	} {
+		slave := func(name, bus, id string) string {
+			return "  - {name: " + name + ", runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: can0, can: true}], protocols: [{protocol: canopen, role: slave, config: {bus: " + bus + ", node_id: \"" + id + "\"}}]}\n"
+		}
+		sc := parseScenario(t, "nodes:\n"+slave("io", "x", "5")+slave("far", "y", "6")+
+			"  - {name: spare, image: img, interfaces: [{name: can0, can: true}]}\n"+
+			"  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: can0, can: true}], protocols: [{protocol: canopen, role: master, config: {bus: x, node_id: \"5\"}, signals: "+tc.signals+"}]}\n"+
+			"buses:\n  - {name: x, members: [{node: plc, iface: can0}, {node: io, iface: can0}]}\n  - {name: y, members: [{node: far, iface: can0}, {node: spare, iface: can0}]}\n")
+		got := DeployProblems(sc, libraryProtocolTypes(t))
+		if len(got) != len(tc.want) {
+			t.Errorf("%s: DeployProblems = %+v, want %q", name, got, tc.want)
+			continue
+		}
+		for i, p := range got {
+			if p.Code != CodeCanopenNodeIDUnknown || p.Severity() != SeverityWarning || p.Target.Name != "plc" || !strings.Contains(p.Message, tc.want[i]) {
+				t.Errorf("%s: problem %d = %+v, want a warning on plc with %q", name, i, p, tc.want[i])
+			}
+		}
 	}
 }
 
@@ -203,18 +243,18 @@ links:
 func TestDeployProblemsAllAtOnce(t *testing.T) {
 	const y = `
 nodes:
-  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, env: ["API_KEY=` + schema.RedactedSecret + `"], protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}}]}
+  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, env: ["API_KEY=` + schema.RedactedSecret + `"], interfaces: [{name: can0, can: true}], protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}}]}
   - {name: a, runtime: plant, plant: {script: t.py, step: 10ms}}
   - {name: b, runtime: plant, plant: {script: t.py, step: 10ms}}
 buses:
-  - {name: canbus-01, kind: can, members: [plc]}
+  - {name: canbus-01, members: [{node: plc, iface: can0}]}
 `
 	sc := withSignals(t, parseScenario(t, y), "a writes level", "b writes level")
 	want := []problemKey{
 		{CodeSecretUnset, ProblemTarget{TargetNode, "plc", "Env[API_KEY#0]"}, SectionSecrets},
 		{CodeSignalTwoWriters, ProblemTarget{TargetNode, "b", "level"}, SectionSignals},
 		{CodeBusTooFewMembers, ProblemTarget{TargetBus, "canbus-01", ""}, SectionBus},
-		{CodeProtocolSettingMissing, ProblemTarget{TargetNode, "plc", "target"}, SectionProtocols},
+		{CodeProtocolSettingMissing, ProblemTarget{TargetNode, "plc", "node_id"}, SectionProtocols},
 	}
 	problems := DeployProblems(sc, libraryProtocolTypes(t))
 	if got := keysOf(problems); !reflect.DeepEqual(got, want) {
@@ -227,10 +267,10 @@ buses:
 func TestDeployProblemsNoneOnAReadyScenario(t *testing.T) {
 	const y = `
 nodes:
-  - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}
-  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: eth1}], protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: tank}}, {protocol: goose, role: publisher, config: {iface: eth1, dst_mac: "01:0c:cd:01:00:01", appid: "0x1000", gocbref: g, dataset_ref: d}, signals: {level: "goose:0:real"}}]}
+  - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}, interfaces: [{name: can0, can: true}]}
+  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: eth1}, {name: can0, can: true}], protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, node_id: "1"}}, {protocol: goose, role: publisher, config: {iface: eth1, dst_mac: "01:0c:cd:01:00:01", appid: "0x1000", gocbref: g, dataset_ref: d}, signals: {level: "goose:0:real"}}]}
 buses:
-  - {name: canbus-01, kind: can, members: [tank, plc]}
+  - {name: canbus-01, members: [{node: tank, iface: can0}, {node: plc, iface: can0}]}
 `
 	sc := withSignals(t, parseScenario(t, y), "tank writes level", "plc reads level")
 	if got := DeployProblems(sc, libraryProtocolTypes(t)); len(got) != 0 {

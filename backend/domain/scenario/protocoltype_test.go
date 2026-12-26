@@ -91,8 +91,6 @@ func TestDecodeProtocolTypeRefuses(t *testing.T) {
 		{"a default out of its range", "config: [{key: x, kind: float, min: 1, default: \"0\"}]\n", "wrong default"},
 		{"a default that is no option", "config: [{key: x, kind: enum, default: b, options: [{value: a}]}]\n", "wrong default"},
 		{"a default off its pattern", "config: [{key: x, kind: string, default: b, pattern: \"^a$\"}]\n", "wrong default"},
-		{"two buses", "config: [{key: x, kind: can_bus}, {key: y, kind: can_bus}]\n", "at most one"},
-		{"a bus member without a bus", "config: [{key: x, kind: bus_member}]\n", "needs a can_bus field"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

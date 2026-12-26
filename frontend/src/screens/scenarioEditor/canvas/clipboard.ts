@@ -4,16 +4,17 @@ import { namesOf, withReferences } from '../../../api/references';
 import { count } from '../../../format/plural';
 import { moveDrawing } from '../drawings/drawGeometry';
 import type { Drawing, FlowEnd } from '../drawings/types';
-import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
+import type { PlacedNode, SceneBus, SceneLink } from '../topology/TopologyScene';
 import { addressOf, nextFreeAddress } from './ipv4';
-import type { CanvasContent, CanvasModel } from './model';
+import type { CanvasModel } from './model';
 
-/** A copied piece of a topology: the nodes, the links among them and the drawings, as they were. */
+/** A copied piece of a topology: the nodes, the links and buses among them and the drawings, as they were. */
 export interface Clip {
   /** The scenario it came from, for the toast ("from swat-s2"). */
   source: string;
   nodes: readonly PlacedNode[];
   links: readonly SceneLink[];
+  buses: readonly SceneBus[];
   drawings: readonly Drawing[];
   /** Every node and bus where it was copied, which its settings may name. */
   names: { nodes: readonly string[]; buses: readonly string[] };
@@ -28,8 +29,8 @@ export interface PasteReport {
 }
 
 /**
- * The clip of the given nodes and drawings: links only when both ends are copied, flows only when
- * their attached ends are copied too.
+ * The clip of the given nodes and drawings: links only when both ends are copied, a bus with those of
+ * its members that are when they are at least two, flows only when their attached ends are copied too.
  */
 export function copy(
   content: CanvasModel,
@@ -44,6 +45,9 @@ export function copy(
     names: { nodes: content.nodes.map((n) => n.node.name), buses: content.buses.map((b) => b.name) },
     nodes: content.nodes.filter((n) => names.has(n.node.name)),
     links: content.links.filter((l) => names.has(l.a.node) && names.has(l.b.node)),
+    buses: content.buses
+      .map((b) => ({ ...b, members: b.members.filter((m) => names.has(m.node)) }))
+      .filter((b) => b.members.length > 1),
     drawings: content.drawings.filter(
       (d) => drawings.includes(d.id) && (d.kind !== 'flow' || (keepEnd(d.from) && keepEnd(d.to))),
     ),
@@ -80,20 +84,18 @@ function usedAddresses(nodes: readonly PlacedNode[]): Set<string> {
 
 /**
  * The content with the clip pasted, moved by (dx, dy): every node gets a free name and every
- * address a free one in its subnet, so no two nodes share a name or an address; links and flows follow
- * the new names. Pasting into another scenario works the same way; a CAN interface whose bus is not
- * there taps nothing.
+ * address a free one in its subnet, so no two nodes share a name or an address; a bus gets a free name
+ * too, and links, buses and flows follow the new names. Pasting into another scenario works the same way.
  */
 export function paste(
   content: CanvasModel,
   clip: Clip,
   dx: number,
   dy: number,
-): { content: CanvasContent; report: PasteReport; pasted: { nodes: string[]; drawings: string[] } } {
-  const taken = new Set(content.nodes.map((n) => n.node.name));
+): { content: CanvasModel; report: PasteReport; pasted: { nodes: string[]; drawings: string[] } } {
+  const taken = new Set([...content.nodes.map((n) => n.node.name), ...content.buses.map((b) => b.name)]);
   const used = usedAddresses(content.nodes);
   const renamed = new Map<string, string>();
-  const buses = new Set(content.buses.map((b) => b.name));
   const readdressed: { node: string; address: string }[] = [];
 
   const nodes = clip.nodes.map((p) => {
@@ -104,7 +106,6 @@ export function paste(
       const rest = { ...i };
       // Two interfaces cannot share a hardware address: the copy's comes from its node's name.
       delete rest.mac;
-      if (i.bus && !buses.has(i.bus)) delete rest.bus;
       const cur = addressOf(i.address);
       if (!i.address || !cur || !used.has(cur)) {
         if (cur) used.add(cur);
@@ -137,12 +138,22 @@ export function paste(
   // A copy names the copies pasted with it, not the originals; what is not here is not named.
   const gone = (list: readonly string[]) => new Map(list.map((n) => [n, undefined]));
   const nodeNames = new Map([...gone(clip.names.nodes), ...namesOf(content.nodes, renamed)]);
-  const busNames = new Map([...gone(clip.names.buses), ...[...buses].map((b) => [b, b] as const)]);
+  const rename = (n: string) => renamed.get(n) ?? n;
+  const buses = clip.buses.map((b) => {
+    const name = freeName(b.name, taken);
+    taken.add(name);
+    const members = b.members.map((m) => ({ ...m, node: rename(m.node) }));
+    return { ...b, id: newId(), name, members, x: b.x + dx, y: b.y + dy };
+  });
+  const busNames = new Map([
+    ...gone(clip.names.buses),
+    ...content.buses.map((b) => [b.name, b.name] as const),
+    ...clip.buses.map((b, i) => [b.name, buses[i]?.name] as const),
+  ]);
   const pastedNodes = nodes.map((p) => ({
     ...p,
     node: { ...p.node, wire: withReferences(p.node.wire, nodeNames, busNames) },
   }));
-  const rename = (n: string) => renamed.get(n) ?? n;
   const links = clip.links.map((l) => ({
     ...l,
     a: { node: rename(l.a.node), iface: l.a.iface },
@@ -158,6 +169,7 @@ export function paste(
     content: {
       nodes: [...content.nodes, ...pastedNodes],
       links: [...content.links, ...links],
+      buses: [...content.buses, ...buses],
       drawings: [...content.drawings, ...drawings],
     },
     report: { renamed, readdressed },

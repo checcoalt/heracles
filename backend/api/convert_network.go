@@ -202,7 +202,7 @@ func fromProtoConditioning(c *heraclesv1.LinkConditioning) schema.Conditioning {
 	}
 }
 
-// toProtoEndpoint converts a link endpoint to its wire form.
+// toProtoEndpoint converts an end of a link or of a bus to its wire form.
 func toProtoEndpoint(e schema.Endpoint) *heraclesv1.Endpoint {
 	return &heraclesv1.Endpoint{Node: e.Node, Iface: e.Iface}
 }

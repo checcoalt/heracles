@@ -46,6 +46,9 @@ func TestInterfaceValidate(t *testing.T) {
 		{rawInterface{Name: "eth1", MAC: "02-00-00-00-00-01"}, schema.RuntimeImage, "colon-hex"},
 		{rawInterface{Name: "eth1", MAC: "01:00:5e:00:00:01"}, schema.RuntimeImage, "multicast"},
 		{rawInterface{Name: "wlan0", Radio: radio}, schema.RuntimeVM, "vm guest"},
+		{rawInterface{Name: "can0", CAN: true, Address: "10.0.0.1/24"}, schema.RuntimeImage, "no address, mac or radio"},
+		{rawInterface{Name: "can0", CAN: true, MAC: "02:00:00:00:00:01"}, schema.RuntimeImage, "no address, mac or radio"},
+		{rawInterface{Name: "can0", CAN: true, Radio: radio}, schema.RuntimeImage, "no address, mac or radio"},
 		{rawInterface{Name: "wlan0", Radio: &rawRadio{Role: "bogus"}}, schema.RuntimeImage, "radio: unknown role"},
 	} {
 		if _, err := tc.iface.validate(tc.runtime); err == nil || !strings.Contains(err.Error(), tc.want) {

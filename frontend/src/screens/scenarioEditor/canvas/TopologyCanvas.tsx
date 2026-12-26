@@ -5,7 +5,7 @@ import { AnnotatedScene } from '../drawings/AnnotatedScene';
 import { settle as settleBox, type Guide } from '../drawings/drawGeometry';
 import type { Box } from '../drawings/types';
 import type { PinTarget } from '../topology/NodePin';
-import { NODE_SIZE, formOffset } from '../topology/geometry';
+import { NODE_SIZE, busBox, formOffset } from '../topology/geometry';
 import { pinEnd } from '../topology/TopologyScene';
 import type { Medium } from '../topology/types';
 import { signalWires } from './editorData';
@@ -101,6 +101,8 @@ export function TopologyCanvas({
   const ctx = useContextMenu();
   const rootRef = useRef<HTMLDivElement>(null);
   const pointerSelecting = useRef(false);
+  // The last press dragged a bus: the click that ends it does not open its dialog.
+  const draggedBus = useRef(false);
   const [gesture, setGesture] = useState<Gesture | undefined>();
   const [guides, setGuides] = useState<Guide[]>([]);
   const [space, setSpace] = useState(false);
@@ -229,6 +231,16 @@ export function TopologyCanvas({
       begin({ kind: 'move', start: canvas.toWorld(...p), base, primary: name, moved: false });
       return;
     }
+    const bus = model.buses.find(
+      (b) => b.name === t.closest('.sc-topo-bus')?.querySelector<HTMLElement>('[data-bus]')?.dataset.bus,
+    );
+    if (bus) {
+      draggedBus.current = false;
+      if (readOnly) return;
+      const base = new Map<string, [number, number]>([[bus.name, [bus.x, bus.y]]]);
+      begin({ kind: 'move', start: canvas.toWorld(...p), base, primary: bus.name, moved: false });
+      return;
+    }
     // The empty canvas: a selection box.
     rootRef.current?.focus();
     const mode = e.shiftKey ? 'add' : e.ctrlKey || e.metaKey ? 'toggle' : 'replace';
@@ -271,11 +283,12 @@ export function TopologyCanvas({
       const far = Math.hypot(w[0] - g.start[0], w[1] - g.start[1]) * c.viewport.get().zoom;
       if (!g.moved && far <= DRAG_START) return;
       // Snap the box as drawn (forms are centered on the card), then store the card's corner.
-      const { dx: ox, dy: oy } = formOffset(f);
+      const bus = c.model.buses.find((b) => b.name === g.primary);
+      const { dx: ox, dy: oy } = bus ? { dx: 0, dy: 0 } : formOffset(f);
       const raw: Box = {
+        ...(bus ? busBox(bus) : NODE_SIZE[f]),
         x: start[0] + ox + w[0] - g.start[0],
         y: start[1] + oy + w[1] - g.start[1],
-        ...NODE_SIZE[f],
       };
       const others = all.filter((b) => !g.base.has(b.name));
       // Alt moves freely; otherwise the node snaps to the grid, other nodes' edges and equal gaps.
@@ -287,6 +300,7 @@ export function TopologyCanvas({
       for (const [n, b] of g.base) at.set(n, [b[0] + dx, b[1] + dy]);
       c.setPositions(at);
       if (!g.moved) track({ ...g, moved: true });
+      draggedBus.current = bus !== undefined;
     }
   };
 
@@ -324,13 +338,12 @@ export function TopologyCanvas({
     window.addEventListener('pointercancel', up);
   };
 
-  /** Moves the selected nodes by whole grid steps from the keyboard. */
-  const nudge = (dx: number, dy: number) => {
+  /** Moves these nodes, or this bus, by whole grid steps from the keyboard. */
+  const nudge = (names: readonly string[], dx: number, dy: number) => {
     const at = new Map<string, [number, number]>();
-    for (const n of model.nodes)
-      if (selection.nodes.includes(n.node.name)) at.set(n.node.name, [n.x + dx, n.y + dy]);
+    for (const i of [...model.nodes.map((n) => ({ name: n.node.name, x: n.x, y: n.y })), ...model.buses])
+      if (names.includes(i.name)) at.set(i.name, [i.x + dx, i.y + dy]);
     canvas.setPositions(at);
-    const names = selection.nodes;
     canvas.settle(`move of ${nodesWord(names)}`);
   };
 
@@ -493,7 +506,7 @@ export function TopologyCanvas({
       return;
     }
     const dir = ARROWS[e.key];
-    if (dir && focusedNode) {
+    if (dir && (focusedNode || focusedBus)) {
       e.preventDefault();
       if (e.altKey) {
         const from = canvas.items.find((i) => i.id === focusedNode);
@@ -508,7 +521,8 @@ export function TopologyCanvas({
         if (target) focusItem('node', target.id);
         return;
       }
-      if (!readOnly) nudge(dir[0] * 20 * (e.shiftKey ? 5 : 1), dir[1] * 20 * (e.shiftKey ? 5 : 1));
+      const by = 20 * (e.shiftKey ? 5 : 1);
+      if (!readOnly) nudge(focusedBus ? [focusedBus] : selection.nodes, dir[0] * by, dir[1] * by);
       return;
     }
     if (canvas.selectedLink && !focusedNode && !focusedDrawing) {
@@ -607,6 +621,11 @@ export function TopologyCanvas({
         aria-describedby={descriptionId}
         onPointerDown={onPointerDown}
         onKeyDown={onKeyDown}
+        onClickCapture={(e) => {
+          // A key press clicks too, with no detail.
+          if (draggedBus.current && e.detail > 0) e.stopPropagation();
+          draggedBus.current = false;
+        }}
         onDoubleClick={(e) => {
           const key = (e.target as Element).closest<SVGElement>('[data-link]')?.dataset.link;
           const link = key ? findLink(model, key) : undefined;

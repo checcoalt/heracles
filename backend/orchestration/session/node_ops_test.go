@@ -215,9 +215,10 @@ func TestFreshNodeRestoresItsRadio(t *testing.T) {
 // canSession is a running session over nodes joined by one CAN bus through medium.
 func canSession(t *testing.T, dep deployment.Deployer, medium canbus.Medium, nodes ...string) *Session {
 	t.Helper()
-	sc := &schema.Scenario{Topology: schema.Topology{Buses: []schema.Bus{{Name: "can", Kind: schema.BusKindCAN, Members: nodes}}}}
+	sc := &schema.Scenario{Topology: schema.Topology{Buses: []schema.Bus{{Name: "can"}}}}
 	for _, n := range nodes {
 		sc.Nodes = append(sc.Nodes, imageNode(n))
+		sc.Buses[0].Members = append(sc.Buses[0].Members, schema.Endpoint{Node: n, Iface: "can0"})
 	}
 	c := testSessionConfig(sc, t.TempDir(), dep, &recordingLinker{})
 	c.CANMedium = medium
@@ -265,7 +266,7 @@ func TestStoppedNodeIsOffItsRadioAndItsBus(t *testing.T) {
 // relay would keep the radio in the namespace of the container that ended.
 func TestNodeReleasesEveryMediumBeforeItsRadioReturns(t *testing.T) {
 	node := imageNode("gw", schema.Interface{Name: "wlan0", Radio: &schema.Radio{Role: schema.RadioRoleAP, SSID: "net", FrequencyMHz: 2412}})
-	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{node, imageNode("ecu")}, Buses: []schema.Bus{{Name: "can", Kind: schema.BusKindCAN, Members: []string{"gw", "ecu"}}}}}
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{node, imageNode("ecu")}, Buses: []schema.Bus{{Name: "can", Members: []schema.Endpoint{{Node: "gw", Iface: "can0"}, {Node: "ecu", Iface: "can0"}}}}}}
 	medium := &recordingCanMedium{}
 	radio := &fakeRadio{}
 	var held int

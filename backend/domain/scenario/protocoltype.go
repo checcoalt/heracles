@@ -56,7 +56,7 @@ func validateProtocolType(pt schema.ProtocolType) error {
 			return fmt.Errorf("config field %q %w", f.Key, err)
 		}
 	}
-	return validateBusReferences(pt.Config)
+	return nil
 }
 
 // validateFieldSpec checks a field's kind, options, range, roles, against the
@@ -78,28 +78,6 @@ func validateFieldSpec(f schema.FieldSpec, roles map[string]bool) error {
 	}
 	if err := checkFieldValue(f, f.Default); err != nil {
 		return fmt.Errorf("has a wrong default: %w", err)
-	}
-	return nil
-}
-
-// validateBusReferences checks a config's bus references: at most one
-// can_bus field, and a bus_member field only beside one, whose bus it picks
-// a member of.
-func validateBusReferences(config []schema.FieldSpec) error {
-	buses, members := 0, 0
-	for _, f := range config {
-		switch f.Kind {
-		case schema.FieldKindCANBus:
-			buses++
-		case schema.FieldKindBusMember:
-			members++
-		}
-	}
-	if buses > 1 {
-		return fmt.Errorf("config has %d can_bus fields, at most one", buses)
-	}
-	if members > 0 && buses == 0 {
-		return errors.New("a bus_member field needs a can_bus field to pick its bus")
 	}
 	return nil
 }

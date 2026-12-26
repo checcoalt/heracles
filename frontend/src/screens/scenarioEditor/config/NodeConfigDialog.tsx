@@ -199,7 +199,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     openTab: setTab,
     ...(props.initialInterface && { focusInterface: props.initialInterface }),
     links,
-    farEnds: farEnds(links),
+    farEnds: farEnds(links, ctx.buses),
     linkDraft: (l) => linkDrafts[linkKey(l)] ?? { aToB: l.aToB ?? {}, bToA: l.bToA ?? {} },
     setLinkDraft: (l, aToB, bToA) => {
       setLinkDrafts((d) => ({ ...d, [linkKey(l)]: { aToB, bToA } }));

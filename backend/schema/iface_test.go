@@ -36,6 +36,7 @@ func TestNodeEffectiveMAC(t *testing.T) {
 		"authored wins":                   {Interface{Name: "eth2", MAC: "02:00:00:00:00:09"}, "02:00:00:00:00:09"},
 		"simulated radio is derived":      {Interface{Name: "eth1", Radio: &Radio{}}, "02:29:15:41:3a:1a"},
 		"real radio keeps the card's MAC": {Interface{Name: "wlan1", Radio: &Radio{Port: "radio0"}}, ""},
+		"a CAN interface has none":        {Interface{Name: "can0", CAN: true}, ""},
 		"real radio with authored MAC":    {Interface{Name: "wlan1", MAC: "02:00:00:00:00:07", Radio: &Radio{Port: "radio0"}}, "02:00:00:00:00:07"},
 	}
 	for name, tc := range cases {

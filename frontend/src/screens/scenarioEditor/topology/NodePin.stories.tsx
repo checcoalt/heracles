@@ -8,7 +8,7 @@ function pinFor(iface: NodeInterface, extra: Partial<NodePinProps> = {}, linkedT
   return {
     medium: iface.medium,
     ...(iface.role ? { role: iface.role } : {}),
-    linked: linkedTo !== undefined || iface.medium === 'can',
+    linked: linkedTo !== undefined,
     name: iface.name,
     label: `${iface.name}, ${interfaceFacts(iface, linkedTo).medium}`,
     facts: interfaceFacts(iface, linkedTo),
@@ -61,7 +61,7 @@ export const WifiStation: Story = {
 export const WifiMonitor: Story = {
   args: pinFor({ name: 'wlan2', medium: 'wifi', role: 'monitor', edge: 'top' }),
 };
-export const Can: Story = { args: pinFor({ name: 'can0', medium: 'can', edge: 'bottom', bus: 'can-a' }) };
+export const Can: Story = { args: pinFor({ name: 'can0', medium: 'can', edge: 'bottom' }, {}, 'can-a') };
 
 /** A signal group: a diamond with its count. */
 export const SignalGroup: Story = {
@@ -110,12 +110,7 @@ export const CardAccessPoint: Story = {
 
 /** A CAN tap's card. */
 export const CardCan: Story = {
-  args: pinFor({
-    name: 'can0',
-    medium: 'can',
-    edge: 'bottom',
-    bus: 'can-a',
-  }),
+  args: pinFor({ name: 'can0', medium: 'can', edge: 'bottom' }, {}, 'can-a'),
   play: focusPin,
 };
 

@@ -479,16 +479,16 @@ func TestSaveMetadataKeepsTheNodes(t *testing.T) {
 
 // TestSaveTopologyWritesBuses checks the buses SaveTopology is given replace
 // the descriptor's own: an authored bus comes back through Load with its
-// line settings, and a bus the caller dropped is gone.
+// bitrate, and a bus the caller dropped is gone.
 func TestSaveTopologyWritesBuses(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-	nodes := []schema.Node{{Name: "a", Image: &schema.ImageSource{Ref: "img"}}, {Name: "b", Image: &schema.ImageSource{Ref: "img"}}}
+	nodes := []schema.Node{{Name: "a", Image: &schema.ImageSource{Ref: "img"}, Interfaces: []schema.Interface{{Name: "can0", CAN: true}}}, {Name: "b", Image: &schema.ImageSource{Ref: "img"}, Interfaces: []schema.Interface{{Name: "can0", CAN: true}}}}
 
 	buses := []schema.Bus{
-		{Name: "canbus-01", Kind: schema.BusKindCAN, Members: []string{"a", "b"}, CAN: &schema.CANBus{Bitrate: 250000}},
-		{Name: "canbus-02", Kind: schema.BusKindCAN, Members: []string{"a", "b"}},
+		{Name: "canbus-01", Members: []schema.Endpoint{{Node: "a", Iface: "can0"}, {Node: "b", Iface: "can0"}}, Bitrate: 250000},
+		{Name: "canbus-02", Members: []schema.Endpoint{{Node: "a", Iface: "can0"}, {Node: "b", Iface: "can0"}}},
 	}
 	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Nodes: nodes, Buses: buses}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
@@ -497,7 +497,7 @@ func TestSaveTopologyWritesBuses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if len(sc.Buses) != 2 || sc.Buses[0].CAN == nil || sc.Buses[0].CAN.Bitrate != 250000 || sc.Buses[1].Name != "canbus-02" || sc.Buses[1].CAN != nil {
+	if len(sc.Buses) != 2 || sc.Buses[0].Bitrate != 250000 || sc.Buses[1].Name != "canbus-02" || sc.Buses[1].Bitrate != 0 {
 		t.Fatalf("Buses = %+v, want both authored buses back", sc.Buses)
 	}
 

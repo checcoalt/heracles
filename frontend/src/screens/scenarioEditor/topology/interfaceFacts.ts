@@ -28,7 +28,7 @@ export function mediumLabel(iface: Pick<NodeInterface, 'medium' | 'role'>): stri
 }
 
 /**
- * The hover card of an interface, linked to the far end `linkedTo` or free: its medium, whether it is
+ * The hover card of an interface, linked to the far end or the bus `linkedTo` or free: its medium, whether it is
  * linked, and the fields it sets (and only those). Secrets are never values: only that they are set.
  */
 export function interfaceFacts(iface: NodeInterface, linkedTo?: string): PinFacts {
@@ -37,12 +37,11 @@ export function interfaceFacts(iface: NodeInterface, linkedTo?: string): PinFact
     if (v !== undefined && v !== '') rows.push(tone ? [k, v, tone] : [k, v]);
   };
   const monitor = iface.medium === 'wifi' && iface.role === 'monitor';
-  const configure =
-    iface.medium === 'can' ? 'Double click: configure the bus' : `Double click: configure ${iface.name}`;
+  const configure = `Double click: configure ${iface.name}`;
   let foot = configure;
 
   if (iface.medium === 'can') {
-    add('Bus', iface.bus);
+    add('Bus', linkedTo);
   } else if (iface.medium === 'wifi') {
     add('SSID', iface.ssid);
     if (iface.role === 'station') add('Access point', linkedTo);
@@ -62,11 +61,11 @@ export function interfaceFacts(iface: NodeInterface, linkedTo?: string): PinFact
   if (monitor) {
     status = { word: 'Capture only', tone: 'neutral' };
     foot = `A monitor radio never links. ${configure}`;
-  } else if (linkedTo || iface.medium === 'can') {
+  } else if (linkedTo) {
     status = { word: 'Linked', tone: 'neutral' };
   } else {
     status = { word: 'Free', tone: 'neutral' };
-    foot = `Drag from it to link. ${configure}`;
+    foot = `${iface.medium === 'can' ? 'A bus takes it from its dialog' : 'Drag from it to link'}. ${configure}`;
   }
   return { medium: mediumLabel(iface), status, rows, foot };
 }

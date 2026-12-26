@@ -200,7 +200,7 @@ export interface SummaryRow {
 
 /** "eth1 10.10.0.11/24 to sw-1 eth2; eth2 free". */
 function ifaceText(i: NodeInterface, linkedTo: string | undefined): string {
-  const where = linkedTo ? `to ${linkedTo}` : i.bus ? `on ${i.bus}` : 'free';
+  const where = linkedTo ? `to ${linkedTo}` : 'free';
   return [i.name, i.address, where].filter(Boolean).join(' ');
 }
 

@@ -3,7 +3,7 @@ import type { TopologyNodeData } from '../topology/types';
 import { alignRadios } from './linking';
 import type { CanvasModel } from './model';
 
-/** The model with a node renamed everywhere it is named: links, other nodes' settings and flows. */
+/** The model with a node renamed everywhere it is named: links, buses, other nodes' settings and flows. */
 export function renameNode(model: CanvasModel, from: string, to: string): CanvasModel {
   if (from === to) return model;
   const names = namesOf(model.nodes, new Map([[from, to]]));
@@ -19,6 +19,7 @@ export function renameNode(model: CanvasModel, from: string, to: string): Canvas
       },
     })),
     links: model.links.map((l) => ({ ...l, a: end(l.a), b: end(l.b) })),
+    buses: model.buses.map((b) => ({ ...b, members: b.members.map(end) })),
     drawings: model.drawings.map((d) =>
       d.kind === 'flow'
         ? { ...d, from: 'node' in d.from ? end(d.from) : d.from, to: 'node' in d.to ? end(d.to) : d.to }

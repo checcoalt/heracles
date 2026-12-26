@@ -39,11 +39,11 @@ func createNetns(t *testing.T, name string) string {
 	return filepath.Join("/run/netns", name)
 }
 
-// openApp opens the socket of a node's own program on the first bus's interface, closed
+// openApp opens the socket of a node's own program on its interface can0, closed
 // on cleanup.
 func openApp(t *testing.T, netnsPath string) socketcan.Conn {
 	t.Helper()
-	conn, err := (&socketcan.Client{}).OpenSocket(t.Context(), netnsPath, schema.CANIface(0))
+	conn, err := (&socketcan.Client{}).OpenSocket(t.Context(), netnsPath, "can0")
 	if err != nil {
 		t.Fatalf("open the program's socket in %s: %v", netnsPath, err)
 	}
@@ -102,8 +102,8 @@ func TestMembersKeepTheirSocketsWhileAnotherLeavesAndJoins(t *testing.T) {
 	const idA, idB, idC, rounds = 0x100, 0x101, 0x102, 10
 	const every = 500 * time.Microsecond
 	running := map[string]string{"a": createNetns(t, "heracles-it-can-a"), "b": createNetns(t, "heracles-it-can-b"), "c": createNetns(t, "heracles-it-can-c")}
-	buses := []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"c", "a", "b"}}}
-	mgr := NewManager(&socketcan.Client{}, buses, nil)
+	buses := []schema.Bus{{Name: "can0", Members: on("can0", "c", "a", "b")}}
+	mgr := NewManager(&socketcan.Client{}, nil, buses, nil)
 	// Queues no stall of the host can fill, so a frame that is missing was lost by the bus
 	mgr.txQueueFrames = 1 << 16
 	t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })

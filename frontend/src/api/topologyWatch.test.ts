@@ -129,7 +129,7 @@ describe('the merge of a newer topology', () => {
   });
 
   it('keeps the identity a bus has in this tab, whatever its name', async () => {
-    const topology = create(TopologySchema, { buses: [{ name: 'can-a', kind: 'can' }] });
+    const topology = create(TopologySchema, { buses: [{ name: 'can-a' }] });
     backend.getScenario.mockResolvedValue(
       create(GetScenarioResponseSchema, { scenario: { topology }, revision: 'r1' }),
     );

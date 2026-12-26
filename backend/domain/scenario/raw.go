@@ -59,7 +59,6 @@ type (
 	rawImageBuild         = schema.ImageBuild
 	rawImagePackages      = schema.ImagePackages
 	rawProtocolBinding    = schema.ProtocolBinding
-	rawCANBus             = schema.CANBus
 	rawRadioSecurity      = schema.RadioSecurity
 	rawEnterpriseSecurity = schema.EnterpriseSecurity
 	rawEndpoint           = schema.Endpoint
@@ -318,21 +317,21 @@ type rawConditioning struct {
 	Rate    uint64  `yaml:"rate,omitempty"`
 }
 
-// rawBus is one on-disk shared medium (a CAN bus).
+// rawBus is one on-disk CAN bus.
 type rawBus struct {
-	Name    string     `yaml:"name,omitempty"`
-	Kind    string     `yaml:"kind,omitempty"`
-	Members []string   `yaml:"members,omitempty"`
-	CAN     *rawCANBus `yaml:"can,omitempty"`
+	Name    string        `yaml:"name,omitempty"`
+	Members []rawEndpoint `yaml:"members,omitempty"`
+	Bitrate int           `yaml:"bitrate,omitempty"`
 }
 
 // rawInterface is one on-disk network interface of a node; a radio block makes
-// it wireless.
+// it wireless, and can a CAN interface.
 type rawInterface struct {
 	Name    string    `yaml:"name,omitempty"`
 	Address string    `yaml:"address,omitempty"`
 	MAC     string    `yaml:"mac,omitempty"`
 	Radio   *rawRadio `yaml:"radio,omitempty"`
+	CAN     bool      `yaml:"can,omitempty"`
 }
 
 // rawRadio is the on-disk 802.11 configuration of a wireless interface.

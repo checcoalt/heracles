@@ -89,9 +89,11 @@ While the canvas is locked the topology actions say why they are unavailable.
 A link is selected by a click on its line (a wide invisible stroke takes the pointer); Delete removes
 it and frees both interfaces, Enter or a double click opens the dialog of a wired link, Esc clears
 it. From the keyboard, the Menu key on a linked pin opens that link's menu. A bus's label is a
-button that opens its dialog.
+button that opens its dialog. A bus moves by a drag of its bar or its label, alone, and with the arrows
+while its label has the focus. A copy of two or more of its members takes the bus along, with them on it.
 
 ## Not here yet
 
 - The clipboard is shared by the editors of one browser tab, not across tabs.
-- CAN bus pins do not draw links: a node joins a bus from its Interfaces tab.
+- CAN bus pins do not draw links: a node joins a bus from the bus's dialog.
+- A bus is in no selection: a box does not take it, and it does not move with the nodes selected.

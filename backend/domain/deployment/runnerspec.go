@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -196,82 +195,19 @@ func resolveMqttConfig(nodeName string, b schema.ProtocolBinding) map[string]str
 	return cfg
 }
 
-// The canopen config keys the runner reads, which an author never writes.
-const (
-	canopenIfaceKey  = "iface"
-	canopenNodeIDKey = "node_id"
-)
-
-// resolveCanopenConfig replaces a canopen binding's "bus" and, for a master,
-// "target" with the vcan interface and CANopen node id the runner needs. On
-// a validated scenario the lookups cannot fail.
+// resolveCanopenConfig replaces a canopen binding's "bus" with "iface", the
+// interface nodeName has on it. On a validated scenario the lookup cannot fail.
 func resolveCanopenConfig(nodeName string, b schema.ProtocolBinding, buses []schema.Bus) (map[string]string, error) {
-	busName := b.Config[scenario.CanopenConfigBus]
-	bus, ok := findBus(buses, busName)
-	if !ok {
-		return nil, fmt.Errorf("node %q: canopen bus %q not found", nodeName, busName)
-	}
-	ifaceIndex, ok := canBusIndex(buses, busName)
-	if !ok {
-		return nil, fmt.Errorf("node %q: bus %q is not a CAN bus", nodeName, busName)
-	}
-
-	memberForID := nodeName
-	if b.Role == scenario.CanopenRoleMaster {
-		memberForID = b.Config[scenario.CanopenConfigTarget]
-	}
-	nodeID, ok := canopenNodeID(bus, memberForID)
-	if !ok {
-		return nil, fmt.Errorf("node %q: %q is not a member of bus %q", nodeName, memberForID, busName)
-	}
-
-	cfg := make(map[string]string, len(b.Config)+2)
-	for k, v := range b.Config {
-		if k == scenario.CanopenConfigBus || k == scenario.CanopenConfigTarget {
-			continue
-		}
-		cfg[k] = v
-	}
-	cfg[canopenIfaceKey] = schema.CANIface(ifaceIndex)
-	cfg[canopenNodeIDKey] = strconv.Itoa(nodeID)
-	return cfg, nil
-}
-
-// findBus returns the scenario's bus named name, regardless of kind.
-func findBus(buses []schema.Bus, name string) (schema.Bus, bool) {
-	for _, b := range buses {
-		if b.Name == name {
-			return b, true
+	name := b.Config[scenario.CanopenConfigBus]
+	for _, bus := range buses {
+		if member, on := bus.Member(nodeName); on && bus.Name == name {
+			cfg := maps.Clone(b.Config)
+			delete(cfg, scenario.CanopenConfigBus)
+			cfg["iface"] = member.Iface
+			return cfg, nil
 		}
 	}
-	return schema.Bus{}, false
-}
-
-// canBusIndex returns name's position among the CAN buses, the index
-// canbus.Manager numbers its vcan interfaces by.
-func canBusIndex(buses []schema.Bus, name string) (int, bool) {
-	index := 0
-	for _, b := range buses {
-		if b.Kind != schema.BusKindCAN {
-			continue
-		}
-		if b.Name == name {
-			return index, true
-		}
-		index++
-	}
-	return 0, false
-}
-
-// canopenNodeID returns memberName's CANopen node id on bus: its 1-based
-// position among the members.
-func canopenNodeID(bus schema.Bus, memberName string) (int, bool) {
-	for i, m := range bus.Members {
-		if m == memberName {
-			return i + 1, true
-		}
-	}
-	return 0, false
+	return nil, fmt.Errorf("node %q is on no CAN bus %q", nodeName, name)
 }
 
 // millis converts d to whole milliseconds.

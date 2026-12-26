@@ -104,7 +104,7 @@ func NewManager(lnk Linker, links []schema.Link, nodes []schema.Node, guestBridg
 	m := &Manager{lnk: lnk, capture: capture, declared: links, links: slices.Clone(links), ends: endsOf(nodes, guestBridges)}
 	for _, n := range nodes {
 		for _, i := range n.Interfaces {
-			if !i.Wireless() {
+			if i.Wired() {
 				m.wired = append(m.wired, schema.Endpoint{Node: n.Name, Iface: i.Name})
 			}
 		}

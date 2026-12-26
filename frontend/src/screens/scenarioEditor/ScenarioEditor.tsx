@@ -63,6 +63,7 @@ import { canvasSvg, themeColors } from './dialogs/svgExport';
 import { useCapture } from './dialogs/useCapture';
 import { saveBlob } from '../../api/download';
 import { errorMessage } from '../../format/errorMessage';
+import { busCandidates } from './canvas/linking';
 import { busNameError, findLink, linkMarks } from './canvas/links';
 import { configContext } from './config/configContext';
 import type { ProtocolType } from '../../api/generated/heracles/v1/management_pb';
@@ -88,7 +89,6 @@ import {
   usageByType,
 } from './canvas/editorData';
 import { CLEARING, nodeBox, type CanvasApi } from './canvas/useCanvas';
-import { busTaps } from './topology/wiring';
 import { centerOn, visibleBox } from './canvas/viewport';
 import { ViewOverlays, oneCardAtATime } from './views/ViewOverlays';
 import './ScenarioEditor.css';
@@ -948,7 +948,7 @@ export function ScenarioEditor({
             {dialogBus && (
               <BusDialog
                 bus={dialogBus}
-                taps={busTaps(engine.model.nodes, dialogBus.name)}
+                candidates={(members) => busCandidates(engine.model, dialogBus.name, members)}
                 locked={locked}
                 nameError={(name) => busNameError(engine.model, dialogBus.name, name)}
                 onSave={(next) => {

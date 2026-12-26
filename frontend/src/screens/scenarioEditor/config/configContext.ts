@@ -21,12 +21,7 @@ export function configContext(
         .filter((i) => i.medium === 'wifi' && roleOf(i) === 'ap' && i.ssid)
         .map((radio) => ({ node: n.node.name, radio })),
     ),
-    buses: model.buses.map((b) => ({
-      name: b.name,
-      members: model.nodes
-        .filter((n) => n.node.interfaces.some((i) => i.medium === 'can' && i.bus === b.name))
-        .map((n) => n.node.name),
-    })),
+    buses: model.buses,
     files,
     fileUsers: fileUsers(
       model.nodes.map((n) => n.node.wire),

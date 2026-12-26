@@ -80,7 +80,15 @@ func (ri rawInterface) validate(runtime schema.Runtime) (schema.Interface, error
 			return schema.Interface{}, fmt.Errorf("interface %q: %w", ri.Name, err)
 		}
 	}
-	iface := schema.Interface{Name: ri.Name, Address: ri.Address, MAC: ri.MAC}
+	if ri.CAN && (ri.Address != "" || ri.MAC != "" || ri.Radio != nil) {
+		return schema.Interface{}, fmt.Errorf("interface %q: a CAN interface has no address, mac or radio", ri.Name)
+	}
+	// A vcan lands in the container's namespace, which a guest cannot see and
+	// a hardware envelope runs nothing in
+	if ri.CAN && !runtime.RunsInContainer() {
+		return schema.Interface{}, fmt.Errorf("interface %q: a %s node cannot use a CAN interface", ri.Name, runtime)
+	}
+	iface := schema.Interface{Name: ri.Name, Address: ri.Address, MAC: ri.MAC, CAN: ri.CAN}
 	if ri.Radio == nil {
 		return iface, nil
 	}

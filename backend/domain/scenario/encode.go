@@ -355,7 +355,7 @@ func toRawInterfaces(ifaces []schema.Interface) []rawInterface {
 	}
 	out := make([]rawInterface, len(ifaces))
 	for i, iface := range ifaces {
-		out[i] = rawInterface{Name: iface.Name, Address: iface.Address, MAC: iface.MAC}
+		out[i] = rawInterface{Name: iface.Name, Address: iface.Address, MAC: iface.MAC, CAN: iface.CAN}
 		if iface.Radio != nil {
 			radio := radioToRaw(*iface.Radio)
 			out[i].Radio = &radio
@@ -391,17 +391,7 @@ func radioSecurityToRaw(s schema.RadioSecurity) *rawRadioSecurity {
 func toRawBuses(buses []schema.Bus) []rawBus {
 	out := make([]rawBus, len(buses))
 	for i, b := range buses {
-		out[i] = busToRaw(b)
+		out[i] = rawBus(b)
 	}
 	return out
-}
-
-// busToRaw converts one validated bus back to its on-disk shape.
-func busToRaw(b schema.Bus) rawBus {
-	return rawBus{
-		Name:    b.Name,
-		Kind:    string(b.Kind),
-		Members: b.Members,
-		CAN:     b.CAN,
-	}
 }
