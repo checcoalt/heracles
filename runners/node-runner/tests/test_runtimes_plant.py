@@ -155,6 +155,35 @@ def test_sensor_dropped_by_outputs_mid_run_fails_the_step() -> None:
         sim.step()
 
 
+def test_a_derivative_of_no_state_fails_the_step() -> None:
+    """A rate under a name initial() does not hold is an error, not a new state nobody reads."""
+    memory = ProcessMemory()
+    script = (
+        "SENSORS = ('level',)\n"
+        "def initial():\n    return {'level': 1.0}\n"
+        "def derivatives(state, inputs):\n    return {'level': 1.0, 'levle': 1.0}\n"
+        "def outputs(state, inputs):\n    return {'level': state['level']}\n"
+    )
+    sim = PlantSim(PlantModel(script), memory, sensors=("level",), actuators=(), step_ms=1000)
+    with pytest.raises(ModelError, match="returns 'levle', not a state of initial"):
+        sim.step()
+
+
+def test_a_state_without_a_derivative_stays_constant() -> None:
+    """A state derivatives() does not name is a constant of the model."""
+    memory = ProcessMemory()
+    script = (
+        "SENSORS = ('level',)\n"
+        "def initial():\n    return {'level': 1.0, 'rate': 2.0}\n"
+        "def derivatives(state, inputs):\n    return {'level': state['rate']}\n"
+        "def outputs(state, inputs):\n    return {'level': state['level']}\n"
+    )
+    sim = PlantSim(PlantModel(script), memory, sensors=("level",), actuators=(), step_ms=1000)
+    sim.step()
+    sim.step()
+    assert memory.snapshot()["level"] == pytest.approx(5.0)
+
+
 def test_step_uses_fixed_dt() -> None:
     """The integration step is the constant dt derived from step_ms."""
     memory = ProcessMemory()

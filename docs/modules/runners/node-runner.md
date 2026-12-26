@@ -158,9 +158,10 @@ Every part is released however `run` ends, and a failing release is a WARN line,
   naming both. Scripts may use the function blocks of `runtimes/blocks.py`
   (`Pid`, `Pt1`, `Ramp`, `TimerOn`, `TimerOff`, `RisingEdge`, `FallingEdge`).
 - **plant, script:** `PlantSim` integrates the script's `derivatives()` from `initial()` and
-  publishes `outputs()` as the sensors (`runtimes/plant.py`). At start the script's `SENSORS` and
-  `ACTUATORS` must equal the spec's `sensors` and `actuators`, and `outputs()` must return exactly
-  `SENSORS`. A script without a constant declares no signal of that kind.
+  publishes `outputs()` as the sensors (`runtimes/plant.py`). A state without a derivative stays
+  constant; a derivative of anything `initial()` does not hold ends the node. At start the script's
+  `SENSORS` and `ACTUATORS` must equal the spec's `sensors` and `actuators`, and `outputs()` must
+  return exactly `SENSORS`. A script without a constant declares no signal of that kind.
 - **plant, fmu:** `FmuPlant` runs an FMI 2.0 co-simulation unit through fmpy (`runtimes/fmu.py`).
   The model description (at most 64 MiB) is read with the standard library's XML parser rather
   than fmpy's reader, which imports lxml. A signal is a Real, Integer, Enumeration or Boolean

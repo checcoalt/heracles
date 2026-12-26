@@ -5,7 +5,7 @@ in scope and defines three functions:
 
 * ``initial() -> dict``: the state at startup, one key per state variable;
 * ``derivatives(state, inputs) -> dict``: ``dx/dt`` per state variable, given
-  the actuators as inputs;
+  the actuators as inputs; one it leaves out stays constant;
 * ``outputs(state, inputs) -> dict``: what the sensors measure; every declared
   sensor must be a key.
 
@@ -157,11 +157,21 @@ class PlantSim(Stepper):
         self._publish(measured)
 
     def step(self) -> None:
-        """Integrate one step: read actuators, advance state, write sensors."""
+        """Integrate one step: read actuators, advance state, write sensors.
+
+        Raises:
+            ModelError: if a function of the script fails, ``derivatives()``
+                names something that is not a state of ``initial()``, or
+                ``outputs()`` drops a sensor.
+        """
         inputs = self._inputs()
         rates = self._model.derivatives(dict(self._state), inputs)
         for name, rate in rates.items():
-            self._state[name] = self._state.get(name, 0.0) + self.dt * rate
+            if name not in self._state:
+                raise ModelError(
+                    f"plant script's derivatives() returns {name!r}, not a state of initial()"
+                )
+            self._state[name] += self.dt * rate
         self._publish(self._model.outputs(dict(self._state), inputs))
 
     def _inputs(self) -> dict[str, float]:
