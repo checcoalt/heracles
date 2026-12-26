@@ -131,7 +131,7 @@ instead:
 ## Repository
 
 - **No emoji** in tracked text files.
-- **Secrets.** `gitleaks` scans the git history.
+- **Secrets.** `gitleaks` scans the git history. `.gitleaksignore` lists the findings that are not secrets, one by one.
 - **Local denylist.** `.git/info/denylist` lists literal values that must never be published, such as
   lab host names, user names and passwords, one per line. The file lives outside the repository and is
   never committed. The gate searches the files and the history for these values, and reports matches by
