@@ -169,9 +169,10 @@ process goes on, waits for all of them.
   The model description (at most 64 MiB) is read with the standard library's XML parser rather
   than fmpy's reader, which imports lxml. A signal is a Real, Integer, Enumeration or Boolean
   variable and keeps its type in process memory; a String is refused at startup.
-- **plant, device:** `HilPlant` writes the actuators to a real board on `/dev/heracles-hil` and reads
-  its sensors back, one line exchange per step at 115200 baud, frames capped at 512 bytes
-  (`runtimes/hil.py`).
+- **plant, device:** `HilPlant` writes the actuators to a real board on `/dev/heracles-hil` and
+  reads its sensors back, one line exchange per step at 115200 baud, frames capped at 512 bytes
+  (`runtimes/hil.py`). At startup it asks the board for its signals every 0.5 s, skipping any other
+  line it prints as it starts, until it declares them or the host's `handshake_timeout` is over.
 
 Scripts run with `exec` inside the node's container, which is the isolation boundary. A script that
 raises or calls `sys.exit`, at load or mid-run, ends the node with an error that names the script
