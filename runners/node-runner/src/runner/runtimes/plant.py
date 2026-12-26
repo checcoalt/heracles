@@ -101,12 +101,12 @@ def _numbers(function: str, call: Callable[[], Mapping[str, float]]) -> dict[str
     """Call one of the model's functions and return its mapping with float values.
 
     Raises:
-        ModelError: if the call raises or a value is not a number, naming the
-            function and the script line.
+        ModelError: if the call raises or exits, or a value is not a number,
+            naming the function and the script line.
     """
     try:
         return {name: float(value) for name, value in call().items()}
-    except Exception as error:
+    except (Exception, SystemExit) as error:
         message = failure(f"plant script's {function}() failed", _FILENAME, error)
         raise ModelError(message) from error
 

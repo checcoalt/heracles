@@ -556,7 +556,7 @@ class ModbusStack(ProtocolStack):
             self._server = self._loop.run(_listen(datastore, self._medium, self._identity))
         except Exception as error:
             self._loop.stop()
-            raise RuntimeError(f"modbus server failed to listen: {error!r}") from error
+            raise OSError(f"modbus server failed to listen: {error!r}") from error
         self._start_worker(self._interval, self._sync)
 
     def _sync(self) -> None:

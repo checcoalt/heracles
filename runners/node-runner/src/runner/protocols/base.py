@@ -333,7 +333,7 @@ class EventLoopThread:
             return future.result(timeout=timeout)
         except TimeoutError:
             future.cancel()
-            raise
+            raise TimeoutError(f"{coro.__qualname__} did not finish within {timeout:g}s") from None
 
     @property
     def running(self) -> bool:

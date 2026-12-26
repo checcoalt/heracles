@@ -257,7 +257,7 @@ def test_event_loop_run_cancels_a_timed_out_coroutine() -> None:
         return cancelled.is_set()
 
     try:
-        with pytest.raises(TimeoutError):
+        with pytest.raises(TimeoutError, match=r"overrun did not finish within 0\.05s"):
             loop.run(overrun(), timeout=0.05)
         assert loop.run(was_cancelled())
     finally:

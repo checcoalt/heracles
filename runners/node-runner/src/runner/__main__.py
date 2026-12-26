@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import signal
 import sys
+import traceback
 
 from runner import logging_setup
 from runner.node import NodeError, NodeRuntime
@@ -25,8 +26,8 @@ def main(argv: list[str]) -> int:
     """Load the spec named in ``argv`` and run the node; return the exit code.
 
     The exit code is 0 after a stop, 2 for a usage error and 1 for any other
-    failure. A usage or spec error goes to stderr: logging is configured from
-    the spec, so it is not set up yet.
+    failure, whose cause is the node's last log line. A usage or spec error
+    goes to stderr: logging is configured from the spec, so it is not set up yet.
     """
     if len(argv) != 1:
         print("usage: python -m runner <spec-path>", file=sys.stderr)
@@ -41,17 +42,20 @@ def main(argv: list[str]) -> int:
     logger = logging.getLogger("runner")
     try:
         runtime = NodeRuntime(spec)
-    except NodeError as error:
-        logger.error("cannot assemble node", extra={"node": spec.name, "error": str(error)})
-        return 1
-    logger.info(
-        "node running",
-        extra={"node": spec.name, "runtime": spec.runtime, "gil_enabled": gil_enabled()},
-    )
-    try:
+        logger.info(
+            "node running",
+            extra={"node": spec.name, "runtime": spec.runtime, "gil_enabled": gil_enabled()},
+        )
         _run(runtime)
     except NodeError as error:
         logger.error("node failed", extra={"node": spec.name, "error": str(error)})
+        return 1
+    except Exception as error:
+        # A kind of error nobody foresaw: only its traceback says where it came from
+        logger.error(
+            "node failed",
+            extra={"node": spec.name, "error": repr(error), "trace": traceback.format_exc()},
+        )
         return 1
     return 0
 

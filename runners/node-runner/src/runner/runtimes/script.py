@@ -34,7 +34,7 @@ def load_script(source: str, what: str, filename: str, error: type[Exception]) -
     ``what`` names the script in error messages ("PLC script").
 
     Raises:
-        error: if the source does not compile or its top level raises.
+        error: if the source does not compile, or its top level raises or exits.
     """
     namespace = dict(BLOCK_LIBRARY)
     try:
@@ -42,8 +42,8 @@ def load_script(source: str, what: str, filename: str, error: type[Exception]) -
     except SyntaxError as cause:
         raise error(f"{what} does not compile: {cause}") from cause
     try:
-        exec(code, namespace)  # nosemgrep  # noqa: S102 -- the node's own authored script, by design
-    except Exception as cause:
+        exec(code, namespace)  # nosemgrep  # noqa: S102 -- the node's own script, by design
+    except (Exception, SystemExit) as cause:
         raise error(failure(f"{what} failed to load", filename, cause)) from cause
     return namespace
 

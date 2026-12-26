@@ -133,8 +133,8 @@ sequenceDiagram
     RT->>Stacks: stop() in reverse order
 ```
 
-`main` loads the spec and configures logging from it; a usage error exits 2, a spec or assembly error
-exits 1 with one line on stderr or one ERROR line. `run` prepares the stacks (a slow server is built
+`main` loads the spec and configures logging from it; a usage error exits 2 and a spec
+error exits 1, each with one line on stderr. `run` prepares the stacks (a slow server is built
 before the start instant), connects to the bus and blocks in `WAIT_START` until the backend sets the
 scenario's start instant on CLOCK_MONOTONIC. The loop then runs pull, step and push on the grid
 `start_ns + k * dt`. The first step is the first grid instant not yet passed, so a late or restarted
@@ -163,7 +163,8 @@ Every part is released however `run` ends, and a failing release is a WARN line,
   (`runtimes/hil.py`).
 
 Scripts run with `exec` inside the node's container, which is the isolation boundary. A script that
-raises, at load or mid-run, ends the node with an error that names the script line.
+raises or calls `sys.exit`, at load or mid-run, ends the node with an error that names the script
+line.
 
 ### Protocols
 
@@ -276,8 +277,10 @@ OpenPLC runtime, where the bridge keeps the GIL until the end-to-end measurement
   path.
 - Steps run on the grid `start_ns + k * dt` of the scenario's shared start instant, never in a burst.
 - No protocol client sees a value before the first step has computed it.
-- A failure of the bus, the board, a script or an FMU ends the node with one ERROR line,
-  `node failed`, and exit code 1; SIGTERM ends it with 0.
+- Any failure after the spec is loaded, while the node is assembled or runs, ends a plant or
+  controller node with one ERROR line, `node failed`, whose `error` is the cause, and exit code 1;
+  SIGTERM ends a running node with 0. An error of a kind the runner does not expect also carries its
+  traceback, in `trace`.
 - Passwords in a binding's `config` never appear in a log line or an error.
 - Memory is bounded per peer and per message by the constants above; the data table holds one
   sample per declared signal.

@@ -1051,7 +1051,7 @@ class _EnipServer:
         """Start the TCP server and UDP responder, wait until listening, install the extensions.
 
         Raises:
-            RuntimeError: if the server does not begin listening within the timeout.
+            OSError: if the server does not begin listening within the timeout.
             OSError: if the UDP port cannot be bound.
         """
         # cpppo's UDP server cannot be stopped (see _UdpListResponder): run it TCP only.
@@ -1093,7 +1093,7 @@ class _EnipServer:
                 return
             except OSError:
                 time.sleep(0.05)
-        raise RuntimeError(f"ethernet/ip server did not start within {_START_TIMEOUT}s")
+        raise OSError(f"ethernet/ip server did not start within {_START_TIMEOUT}s")
 
     def publish(self, tag: str, value: SignalValue) -> None:
         """Update a served tag's value for clients to read."""

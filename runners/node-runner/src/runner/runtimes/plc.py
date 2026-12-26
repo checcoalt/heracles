@@ -30,11 +30,11 @@ class ProgramError(StepperError):
     """A PLC script that does not compile or does not define a usable ``scan``."""
 
 
-class PinError(RuntimeError):
+class PinError(StepperError):
     """A scan reached a name through the wrong view of the node's I/O.
 
     A field-bus access to a name the spec does not declare as that kind of
-    pin, or a data-table access to a declared pin. It is a `RuntimeError`, so
+    pin, or a data-table access to a declared pin. It is a `StepperError`, so
     the running node fails with it as a `NodeError` naming the signal.
     """
 
@@ -177,13 +177,13 @@ class PlcProgram:
 
         Raises:
             PinError: if the scan reached a name through the wrong view.
-            ProgramError: if the scan raised anything else, with its line.
+            ProgramError: if the scan raised anything else or exited, with its line.
         """
         try:
             self._scan(io, dt)
         except PinError:
             raise
-        except Exception as cause:
+        except (Exception, SystemExit) as cause:
             raise ProgramError(failure("PLC script's scan() failed", _FILENAME, cause)) from cause
 
 

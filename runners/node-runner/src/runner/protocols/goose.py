@@ -143,7 +143,7 @@ def _create_publisher_retry(comm_params: object, iface: str) -> object:
     (a segfault, not an exception).
 
     Raises:
-        RuntimeError: if the result is still ``None`` once the deadline passes.
+        OSError: if the result is still ``None`` once the deadline passes.
     """
     deadline = time.monotonic() + medium.CONNECT_DEADLINE_S
     while True:
@@ -153,9 +153,7 @@ def _create_publisher_retry(comm_params: object, iface: str) -> object:
         if publisher is not None:
             return publisher
         if time.monotonic() >= deadline:
-            raise RuntimeError(
-                f"GoosePublisher_createEx kept returning None for interface {iface!r}"
-            )
+            raise OSError(f"GoosePublisher_createEx kept returning None for interface {iface!r}")
         time.sleep(medium.CONNECT_INTERVAL_S)
 
 
@@ -449,7 +447,7 @@ class GooseStack(ProtocolStack):
         """Configure the receiver and subscriber and register the frame handler.
 
         Raises:
-            RuntimeError: if the subscription is refused.
+            OSError: if the subscription is refused.
         """
         iec.GooseReceiver_setInterfaceId(receiver, self._medium.iface)
         # Without an explicit destination MAC/APPID, the subscriber's own
@@ -470,9 +468,7 @@ class GooseStack(ProtocolStack):
         # The listener is set before the receiver gets the subscriber, as in
         # the library's goose_subscriber_example.c.
         if not wrapper.subscribe():
-            raise RuntimeError(
-                f"failed to subscribe to goose control block {self._medium.gocbref!r}"
-            )
+            raise OSError(f"failed to subscribe to goose control block {self._medium.gocbref!r}")
         self._subscriber_wrapper = wrapper
         self._handler = handler
 
@@ -670,14 +666,14 @@ class GooseIcdStack(ProtocolStack):
         """Load the model, serve it on the MMS port, and start the publish tick.
 
         Raises:
-            RuntimeError: if the model does not load or the server does not start.
+            OSError: if the model does not load or the server does not start.
             ValueError: if a mapped reference is not in the model or has an
                 unsupported type.
         """
         wait_for_iface(self._medium.iface)
         model = iec.ConfigFileParser_createModelFromConfigFileEx(self._medium.model_config)
         if model is None:
-            raise RuntimeError(f"failed to load model config {self._medium.model_config!r}")
+            raise OSError(f"failed to load model config {self._medium.model_config!r}")
         server = iec.IedServer_create(model)
         iec.IedServer_setGooseInterfaceId(server, self._medium.iface)
         identity = self._identity
@@ -694,7 +690,7 @@ class GooseIcdStack(ProtocolStack):
         if not iec.IedServer_isRunning(server):
             iec.IedServer_destroy(server)
             iec.IedModel_destroy(model)
-            raise RuntimeError(
+            raise OSError(
                 f"IEC 61850 server did not start on port {self._medium.port} "
                 "(port in use, or binding it is not permitted)"
             )

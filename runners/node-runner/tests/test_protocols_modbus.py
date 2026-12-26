@@ -185,7 +185,7 @@ def test_a_server_that_cannot_listen_fails_and_leaves_no_thread() -> None:
         stack = ModbusStack(
             IpMedium("server", "127.0.0.1", port), ProcessMemoryBackend(ProcessMemory()), {}
         )
-        with pytest.raises(RuntimeError, match="modbus server failed to listen"):
+        with pytest.raises(OSError, match="modbus server failed to listen"):
             stack.start()
         assert not stack.is_running
         assert not stack._loop.running
@@ -360,7 +360,7 @@ def test_start_raises_when_the_server_cannot_listen() -> None:
             ProcessMemoryBackend(ProcessMemory()),
             {"level": "hr:0"},
         )
-        with pytest.raises(RuntimeError, match="failed to listen"):
+        with pytest.raises(OSError, match="failed to listen"):
             stack.start()
         assert not stack.is_running
 

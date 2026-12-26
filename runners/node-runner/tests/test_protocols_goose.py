@@ -483,7 +483,7 @@ def test_subscriber_start_failure_destroys_receiver_and_subscriber(
     )
     monkeypatch.setattr("runner.protocols.goose.iec", fake)
     stack = GooseStack(_goose_medium("subscriber"), ProcessMemoryBackend(ProcessMemory()), {})
-    with pytest.raises(RuntimeError, match="failed to subscribe"):
+    with pytest.raises(OSError, match="failed to subscribe"):
         stack.start()
     assert ("GooseSubscriber_destroy", ("subscriber",)) in fake.calls
     assert ("GooseReceiver_destroy", ("receiver",)) in fake.calls
@@ -747,7 +747,7 @@ def test_icd_publisher_fails_when_the_server_does_not_start(
         ProcessMemoryBackend(ProcessMemory()),
         {},
     )
-    with pytest.raises(RuntimeError, match="did not start on port 102"):
+    with pytest.raises(OSError, match="did not start on port 102"):
         stack.start()
     assert {"IedServer_destroy", "IedModel_destroy"} <= set(fake.names())
     assert not stack.is_running
@@ -1134,6 +1134,6 @@ def test_icd_publisher_answers_identify_with_its_identity(monkeypatch: pytest.Mo
             {},
             identity=identity,
         )
-        with pytest.raises(RuntimeError):
+        with pytest.raises(OSError, match="did not start on port"):
             stack.start()
         assert ("IedServer_setServerIdentity", ("server", *expected)) in fake.calls

@@ -42,7 +42,7 @@ from runner.runtimes.fmu import FmuPlant
 from runner.runtimes.hil import HilPlant
 from runner.runtimes.plant import PlantSim
 from runner.runtimes.plc import PlcScan
-from runner.runtimes.stepper import Stepper
+from runner.runtimes.stepper import Stepper, StepperError
 from runner.spec import ProtocolBinding, load
 
 #: A valid logging block, required by every well-shaped spec fixture below.
@@ -188,14 +188,44 @@ def test_build_hil_plant_composes_over_a_channel() -> None:
     assert channel.sent == ["I\n"]
 
 
-def test_build_hil_plant_reports_a_bad_board_as_a_node_error() -> None:
-    """A mismatched board fails assembly as a NodeError and closes the channel."""
+class _UnpluggedChannel(_ScriptedChannel):
+    """A board whose serial line fails at the first write."""
+
+    def __init__(self, _path: str = "") -> None:
+        """Script no reply."""
+        super().__init__([])
+
+    def send(self, line: str) -> None:
+        """Fail as pyserial does on a device that is gone."""
+        raise OSError("write failed: device unplugged")
+
+
+@pytest.mark.parametrize(
+    ("channel", "error", "message"),
+    [
+        (_ScriptedChannel(["I fw 1 sensors=pressure actuators=inflow"]), StepperError, "pressure"),
+        (_UnpluggedChannel(), OSError, "unplugged"),
+    ],
+    ids=["mismatched", "unplugged"],
+)
+def test_build_hil_plant_closes_the_channel_of_a_bad_board(
+    channel: _ScriptedChannel, error: type[Exception], message: str
+) -> None:
+    """A board that is mismatched or fails in the handshake leaves no open channel."""
     spec = load(_plant_spec(device="mcu-a"))
-    channel = _ScriptedChannel(["I fw 1 sensors=pressure actuators=inflow"])
     assert spec.plant is not None
-    with pytest.raises(NodeError, match="pressure"):
+    with pytest.raises(error, match=message):
         _build_hil_plant(spec.plant, ProcessMemory(), channel)
     assert channel.closed
+
+
+def test_build_stepper_reports_an_unplugged_board_as_a_node_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A serial line that fails in the handshake fails assembly as a NodeError."""
+    monkeypatch.setattr("runner.runtimes.hil.SerialChannel", _UnpluggedChannel)
+    with pytest.raises(NodeError, match="unplugged"):
+        _build_stepper(load(_plant_spec(device="mcu-a")), ProcessMemory())
 
 
 @pytest.mark.parametrize(
@@ -794,12 +824,12 @@ class _FakeStack(ProtocolStack):
 
     def prepare(self) -> None:
         if self._fail_prepare:
-            raise RuntimeError(f"{self.name} failed to prepare")
+            raise OSError(f"{self.name} failed to prepare")
         self.prepared = True
 
     def start(self) -> None:
         if self._fail_start:
-            raise RuntimeError(f"{self.name} failed to start")
+            raise OSError(f"{self.name} failed to start")
         self.started = True
         self.started_at = time.monotonic_ns()
 
@@ -826,7 +856,7 @@ class _FakeBus:
 
     def connect(self) -> None:
         if self._fail_connect:
-            raise RuntimeError("bus failed to connect")
+            raise OSError("bus failed to connect")
         self.connected = True
 
     def close(self) -> None:

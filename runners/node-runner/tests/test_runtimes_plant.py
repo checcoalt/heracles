@@ -177,6 +177,14 @@ def test_model_rejects_syntax_error() -> None:
         PlantModel("def derivatives(state, inputs)\n    pass")
 
 
+def test_a_model_function_that_exits_is_an_error() -> None:
+    """A model function that calls sys.exit is a ModelError naming its line, not a silent end."""
+    model = PlantModel(_TANK + "def initial():\n    raise SystemExit(0)\n")
+    line = _TANK.count("\n") + 2
+    with pytest.raises(ModelError, match=rf"initial\(\) failed at line {line}: SystemExit"):
+        model.initial()
+
+
 def test_model_rejects_missing_initial() -> None:
     """A script without an initial function is a ModelError."""
     with pytest.raises(ModelError, match="must define a callable 'initial'"):

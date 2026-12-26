@@ -72,7 +72,7 @@ _I = TypeVar("_I", bound="DataclassInstance")
 
 
 class NodeError(Exception):
-    """A node spec the runner cannot assemble into running parts."""
+    """A node that cannot start or go on, for a cause its author or host can act on."""
 
 
 #: spec.load refuses a spec without one of these blocks; a hand-built one gets this.
@@ -121,16 +121,16 @@ def _build_stepper(spec: NodeSpec, memory: ProcessMemory) -> Stepper:
             actuators=plant.actuators,
             step_ms=plant.step_ms,
         )
-    except StepperError as error:
+    except (StepperError, OSError) as error:
         raise NodeError(str(error)) from error
 
 
 def _build_hil_plant(plant: Plant, memory: ProcessMemory, channel: LineChannel) -> Stepper:
-    """Compose a hardware-in-the-loop plant over an already-open channel.
+    """Compose a hardware-in-the-loop plant over an open channel, closed if that fails.
 
     Raises:
-        NodeError: if the board is silent, off-protocol or declares other
-            signals; the channel is closed first.
+        HilError: if the board is silent, off-protocol or declares other signals.
+        OSError: if the serial line fails.
     """
     from runner.runtimes.hil import HilLink, HilPlant
 
@@ -144,9 +144,9 @@ def _build_hil_plant(plant: Plant, memory: ProcessMemory, channel: LineChannel) 
             step_ms=plant.step_ms,
             handshake_timeout_ms=plant.handshake_timeout_ms,
         )
-    except StepperError as error:
+    except BaseException:
         channel.close()
-        raise NodeError(str(error)) from error
+        raise
 
 
 def _bus_io(spec: NodeSpec) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -684,7 +684,7 @@ class NodeRuntime:
             # stop() cuts the connection, ending the exchange it interrupted
             if not self._stopped:
                 raise NodeError(str(error)) from error
-        except (StepperError, OSError, RuntimeError) as error:
+        except (StepperError, OSError) as error:
             raise NodeError(str(error)) from error
         finally:
             self._teardown()
