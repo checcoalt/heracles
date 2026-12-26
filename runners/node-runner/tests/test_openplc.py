@@ -278,7 +278,6 @@ def _openplc_spec(**overrides: object) -> dict[str, object]:
     block.update(overrides)
     return {
         "name": "plc",
-        "runtime": "openplc",
         "openplc": block,
         "logging": _LOGGING_JSON,
         "bus": _BUS_JSON,
@@ -301,7 +300,6 @@ def test_runtime_backend_goes_with_openplc_only() -> None:
         NodeRuntime(load(json.dumps(_openplc_spec())))
     controller = {
         "name": "plc",
-        "runtime": "controller",
         "controller": {"script": "def scan(io, dt):\n    pass\n", "step_ms": 10},
         "logging": _LOGGING_JSON,
         "bus": _BUS_JSON,
@@ -359,7 +357,6 @@ def test_bridge_refuses_a_spec_that_is_not_an_openplc_nodes(tmp_path: Path) -> N
     """The plugin only runs an openplc node's spec."""
     controller: dict[str, object] = {
         "name": "plc",
-        "runtime": "controller",
         "controller": {"script": "def scan(io, dt):\n    pass\n", "step_ms": 10},
         "logging": _LOGGING_JSON,
         "bus": _BUS_JSON,

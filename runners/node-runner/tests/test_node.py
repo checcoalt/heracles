@@ -8,7 +8,6 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -43,7 +42,7 @@ from runner.runtimes.hil import HilPlant
 from runner.runtimes.plant import PlantSim
 from runner.runtimes.plc import PlcScan
 from runner.runtimes.stepper import Stepper, StepperError
-from runner.spec import ProtocolBinding, load
+from runner.spec import Plant, ProtocolBinding, load
 
 #: A valid logging block, required by every well-shaped spec fixture below.
 _LOGGING_JSON = {"level": "info", "format": "text", "io_snapshot_interval_ms": 1000}
@@ -54,7 +53,6 @@ _BUS_JSON = {"exchange_timeout_ms": 5000}
 #: by tests that only need a minimal but valid node.
 _IDLE_JSON = {
     "name": "plc",
-    "runtime": "controller",
     "controller": {"script": "def scan(io, dt):\n    pass\n", "step_ms": 10},
     "logging": _LOGGING_JSON,
     "bus": _BUS_JSON,
@@ -81,7 +79,6 @@ def _controller_spec(port: int, *, value: float = 42.0) -> str:
     return json.dumps(
         {
             "name": "plc",
-            "runtime": "controller",
             "controller": {"script": script, "step_ms": 50},
             "protocols": [
                 {
@@ -112,7 +109,6 @@ def _plant_spec(*, script: str = "", fmu: str = "", device: str = "") -> str:
         plant["handshake_timeout_ms"] = 5000
     spec = {
         "name": "tank",
-        "runtime": "plant",
         "plant": plant,
         "logging": _LOGGING_JSON,
         "bus": _BUS_JSON,
@@ -182,8 +178,8 @@ def test_build_hil_plant_composes_over_a_channel() -> None:
     """
     spec = load(_plant_spec(device="mcu-a"))
     channel = _ScriptedChannel(["I fw 1 sensors=level actuators=inflow"])
-    assert spec.plant is not None
-    stepper = _build_hil_plant(spec.plant, ProcessMemory(), channel)
+    assert isinstance(spec.block, Plant)
+    stepper = _build_hil_plant(spec.block, ProcessMemory(), channel)
     assert isinstance(stepper, HilPlant)
     assert channel.sent == ["I\n"]
 
@@ -213,9 +209,9 @@ def test_build_hil_plant_closes_the_channel_of_a_bad_board(
 ) -> None:
     """A board that is mismatched or fails in the handshake leaves no open channel."""
     spec = load(_plant_spec(device="mcu-a"))
-    assert spec.plant is not None
+    assert isinstance(spec.block, Plant)
     with pytest.raises(error, match=message):
-        _build_hil_plant(spec.plant, ProcessMemory(), channel)
+        _build_hil_plant(spec.block, ProcessMemory(), channel)
     assert channel.closed
 
 
@@ -263,15 +259,6 @@ def test_bus_io_direction_per_node_kind() -> None:
 
     plant = load(_plant_spec(script=_PLANT_SCRIPT))
     assert _bus_io(plant) == (("inflow",), ("level",))
-
-
-def test_a_spec_without_a_runtime_block_is_a_node_error() -> None:
-    """A hand-built spec with no openplc, controller or plant block is refused, not run."""
-    bare = replace(load(_plant_spec(script=_PLANT_SCRIPT)), plant=None)
-    with pytest.raises(NodeError, match="no openplc, controller or plant block"):
-        _build_stepper(bare, ProcessMemory())
-    with pytest.raises(NodeError, match="no openplc, controller or plant block"):
-        _bus_io(bare)
 
 
 def test_build_bus_for_every_node() -> None:

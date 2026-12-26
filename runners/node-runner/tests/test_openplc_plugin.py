@@ -53,7 +53,6 @@ def plugin(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 def _write_spec(tmp_path: Path, runtime: str = "openplc") -> str:
     data: dict[str, object] = {
         "name": "plc",
-        "runtime": runtime,
         "logging": _LOGGING_JSON,
         "bus": _BUS_JSON,
     }

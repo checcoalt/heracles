@@ -33,7 +33,7 @@ from runner import logging_setup
 from runner.node import MODBUS_REGISTER_MAP, OPENPLC_REGISTER_MAP, NodeRuntime
 from runner.process_memory import SignalValue
 from runner.protocols.backend import IoBackend, PointRef, SignalDType, coerce, zero
-from runner.spec import NodeSpec, ProtocolBinding, SpecError, load_file
+from runner.spec import NodeSpec, OpenPLC, ProtocolBinding, SpecError, load_file
 
 #: Where the backend mounts a node's compiled spec, in every container that reads
 #: one (mirrors the backend's specMount).
@@ -407,9 +407,11 @@ class Bridge:
             OSError: if the spec file cannot be opened.
         """
         self._spec = load_file(spec_path)
-        if self._spec.openplc is None:
-            raise SpecError(f"runtime {self._spec.runtime!r} is not an openplc node's spec")
-        self._io = self._spec.openplc.io
+        block = self._spec.block
+        if not isinstance(block, OpenPLC):
+            raise SpecError(f"a {block.runtime} block is not an openplc node's spec")
+        self._io = block.io
+        self._step_s = block.step_ms / 1000
         logging_setup.configure(self._spec.logging.level, self._spec.logging.format)
         self._table = table
         self._health_path = Path(health_path) if health_path else None
@@ -483,11 +485,10 @@ class Bridge:
         """Atomically expose actual bridge execution, including asynchronous faults."""
         if self._health_path is None:
             return
-        period = self._spec.openplc.step_ms / 1000 if self._spec.openplc else 0.1
         data = {
             "running": running,
             "at": time.monotonic(),
-            "max_age": max(2.0, 5 * period),
+            "max_age": max(2.0, 5 * self._step_s),
             "error": str(self._failure) if self._failure else "",
         }
         path = self._health_path

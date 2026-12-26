@@ -20,8 +20,7 @@ the industrial device they act on.
 classDiagram
     class NodeSpec {
         name
-        runtime
-        plant / controller / openplc
+        block: Plant / Controller / OpenPLC
         protocols: ProtocolBinding[]
         logging: Logging
         bus: Bus
@@ -89,7 +88,7 @@ It is JSON in UTF-8, with durations as integer milliseconds:
 
 | Key | Content |
 | :--- | :--- |
-| `name`, `runtime` | The node's name and `plant`, `controller` or `openplc`. |
+| `name` | The node's name. |
 | `plant` | `script`, `fmu` or `device` (exactly one), `sensors`, `actuators`, `step_ms`, `handshake_timeout_ms` with a device. |
 | `controller` | `script`, `inputs`, `outputs`, `step_ms`. |
 | `openplc` | `io` (signal to IEC 61131-3 located variable), `inputs`, `outputs`, `step_ms`. |
@@ -97,8 +96,9 @@ It is JSON in UTF-8, with durations as integer milliseconds:
 | `logging` | `level`, `format`, `io_snapshot_interval_ms`. |
 | `bus` | `exchange_timeout_ms`. |
 
-The reader is strict: an unknown key, a wrong type or a runtime block other than the one `runtime`
-names is a `SpecError` that names the field by its path (`plant.step_ms`, `protocols[0].role`).
+The spec carries exactly one of the `plant`, `controller` and `openplc` blocks, and that block is what
+tells the node's kind. The reader is strict: a spec with none or several is a `SpecError`, and so is
+an unknown key or a wrong type, named by its path (`plant.step_ms`, `protocols[0].role`).
 Semantic rules (signal names, addresses, the scenario graph) stay with the backend.
 
 ## Data flows

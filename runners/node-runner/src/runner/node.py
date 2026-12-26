@@ -29,7 +29,7 @@ from runner.protocols.base import DEFAULT_INTERVAL, IpMedium, ProtocolStack
 from runner.runtimes.plant import PlantModel, PlantSim
 from runner.runtimes.plc import PlcProgram, PlcScan
 from runner.runtimes.stepper import MS_PER_SECOND, IdleStepper, Stepper, StepperError
-from runner.spec import NodeSpec, Plant, ProtocolBinding
+from runner.spec import Controller, NodeSpec, OpenPLC, Plant, ProtocolBinding
 from runner.step_timing import StepTiming
 
 if TYPE_CHECKING:
@@ -75,51 +75,44 @@ class NodeError(Exception):
     """A node that cannot start or go on, for a cause its author or host can act on."""
 
 
-#: spec.load refuses a spec without one of these blocks; a hand-built one gets this.
-_NO_RUNTIME_BLOCK = "the spec has no openplc, controller or plant block"
-
-
 def _build_stepper(spec: NodeSpec, memory: ProcessMemory) -> Stepper:
     """Build the node's stepper: a PLC scan, a plant integrator, a board link or an idle step.
 
     Raises:
         NodeError: if the script, the FMU or the board cannot be used.
     """
-    if spec.openplc is not None:
-        return IdleStepper(spec.openplc.step_ms)
+    block = spec.block
+    if isinstance(block, OpenPLC):
+        return IdleStepper(block.step_ms)
     try:
-        if spec.controller is not None:
-            program = PlcProgram(spec.controller.script)
+        if isinstance(block, Controller):
             return PlcScan(
-                program,
+                PlcProgram(block.script),
                 memory,
-                inputs=spec.controller.inputs,
-                outputs=spec.controller.outputs,
-                step_ms=spec.controller.step_ms,
+                inputs=block.inputs,
+                outputs=block.outputs,
+                step_ms=block.step_ms,
             )
-        plant = spec.plant
-        if plant is None:
-            raise NodeError(_NO_RUNTIME_BLOCK)
-        if plant.device:
+        if block.device:
             from runner.runtimes.hil import SerialChannel
 
-            return _build_hil_plant(plant, memory, SerialChannel(_HIL_DEVICE))
-        if plant.fmu:
+            return _build_hil_plant(block, memory, SerialChannel(_HIL_DEVICE))
+        if block.fmu:
             from runner.runtimes.fmu import FmuPlant
 
             return FmuPlant(
-                plant.fmu,
+                block.fmu,
                 memory,
-                sensors=plant.sensors,
-                actuators=plant.actuators,
-                step_ms=plant.step_ms,
+                sensors=block.sensors,
+                actuators=block.actuators,
+                step_ms=block.step_ms,
             )
         return PlantSim(
-            PlantModel(plant.script),
+            PlantModel(block.script),
             memory,
-            sensors=plant.sensors,
-            actuators=plant.actuators,
-            step_ms=plant.step_ms,
+            sensors=block.sensors,
+            actuators=block.actuators,
+            step_ms=block.step_ms,
         )
     except (StepperError, OSError) as error:
         raise NodeError(str(error)) from error
@@ -156,14 +149,10 @@ def _bus_io(spec: NodeSpec) -> tuple[tuple[str, ...], tuple[str, ...]]:
     ``outputs``; a plant pulls its ``actuators`` and pushes its ``sensors`` (the
     same direction model, named for each node kind).
     """
-    if spec.openplc is not None:
-        return spec.openplc.inputs, spec.openplc.outputs
-    if spec.controller is not None:
-        return spec.controller.inputs, spec.controller.outputs
-    plant = spec.plant
-    if plant is None:
-        raise NodeError(_NO_RUNTIME_BLOCK)
-    return plant.actuators, plant.sensors
+    block = spec.block
+    if isinstance(block, Plant):
+        return block.actuators, block.sensors
+    return block.inputs, block.outputs
 
 
 def _build_bus(spec: NodeSpec, backend: IoBackend) -> BusClient:
@@ -636,7 +625,7 @@ class NodeRuntime:
             NodeError: if the spec cannot be assembled, or backend is given
                 for a node other than an openplc one, or missing for one.
         """
-        if (backend is not None) != (spec.openplc is not None):
+        if (backend is not None) != isinstance(spec.block, OpenPLC):
             raise NodeError(
                 "an openplc node runs inside the OpenPLC runtime over its image table; "
                 "every other node runs over its own process memory"
@@ -658,7 +647,7 @@ class NodeRuntime:
         # thread is waiting on can deadlock, while SimpleQueue.put is reentrant
         self._stopped = False
         self._wake: queue.SimpleQueue[None] = queue.SimpleQueue()
-        self._logger = logging.getLogger(f"runner.{spec.runtime}")
+        self._logger = logging.getLogger(f"runner.{spec.block.runtime}")
         self._io_interval_ns = spec.logging.io_snapshot_interval_ms * _NS_PER_MS
         self.on_step: Callable[[], None] | None = None
 

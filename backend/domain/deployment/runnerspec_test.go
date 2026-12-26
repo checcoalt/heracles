@@ -98,11 +98,14 @@ func TestCompileControllerInlinesScript(t *testing.T) {
 	}
 
 	m := compileToMap(t, node, srcDir)
-	if m["name"] != "plc" || m["runtime"] != "controller" {
-		t.Fatalf("name/runtime wrong: %v", m)
+	if m["name"] != "plc" {
+		t.Fatalf("name wrong: %v", m)
 	}
-	if _, ok := m["plant"]; ok {
-		t.Fatalf("controller spec must not carry a plant block: %v", m)
+	// The block is what tells the runner the node's kind
+	for _, key := range []string{"runtime", "plant", "openplc"} {
+		if _, ok := m[key]; ok {
+			t.Fatalf("controller spec must carry its own block only, got %q: %v", key, m)
+		}
 	}
 	controller, ok := m["controller"].(map[string]any)
 	if !ok {
@@ -183,18 +186,12 @@ func TestCompilePlantFMUOmitsScript(t *testing.T) {
 }
 
 func TestCompileEmptyProtocolsIsArrayNotNull(t *testing.T) {
-	node := schema.Node{Name: "hmi", Runtime: schema.RuntimePlant}
+	node := schema.Node{Name: "tank", Runtime: schema.RuntimePlant, Plant: &schema.Plant{Device: "mcu-a"}}
 	data, err := compileSpec(node, nil, "", testManagerConfig())
 	if err != nil {
 		t.Fatalf("compileSpec: %v", err)
 	}
 	m := compileToMap(t, node, "")
-	if _, ok := m["plant"]; ok {
-		t.Fatalf("hmi must carry no plant block")
-	}
-	if _, ok := m["controller"]; ok {
-		t.Fatalf("hmi must carry no controller block")
-	}
 	if protocols, ok := m["protocols"].([]any); !ok || len(protocols) != 0 {
 		t.Fatalf("protocols must be an empty array: %s", data)
 	}

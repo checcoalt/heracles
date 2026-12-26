@@ -50,7 +50,7 @@ def main(argv: list[str]) -> int:
         _on_stop(runtime.stop)
         logger.info(
             "node running",
-            extra={"node": spec.name, "runtime": spec.runtime, "gil_enabled": gil_enabled()},
+            extra={"node": spec.name, "runtime": spec.block.runtime, "gil_enabled": gil_enabled()},
         )
         runtime.run()
     except NodeError as error:

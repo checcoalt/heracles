@@ -53,7 +53,6 @@ def test_assemble_error_for_unsupported_protocol(tmp_path: Path) -> None:
         json.dumps(
             {
                 "name": "plc",
-                "runtime": "controller",
                 "controller": {
                     "script": "INPUTS = ()\nOUTPUTS = ()\ndef scan(io, dt):\n    pass\n",
                     "step_ms": 10,
@@ -95,7 +94,6 @@ def test_runs_until_sigterm(
         json.dumps(
             {
                 "name": "plc",
-                "runtime": "controller",
                 "controller": {
                     "script": "INPUTS = ()\nOUTPUTS = ()\ndef scan(io, dt):\n    pass\n",
                     "step_ms": 10,
@@ -132,7 +130,6 @@ def _controller_spec(tmp_path: Path, script: str, **extra: object) -> str:
         json.dumps(
             {
                 "name": "plc",
-                "runtime": "controller",
                 "controller": controller,
                 "logging": _LOGGING_JSON,
                 "bus": _BUS_JSON,
