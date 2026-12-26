@@ -1,29 +1,21 @@
-import type { TopologyNodeData } from './types';
-
-/** One end of a link: a node's interface. */
-interface End {
+/** One end of a link or of a bus: a node's interface. */
+export interface End {
   node: string;
   iface: string;
 }
 
-/** The far end of every linked interface, "plc-1 eth1" to "sw-1 eth2" and back. */
-export function farEnds(links: readonly { a: End; b: End }[]): ReadonlyMap<string, string> {
-  return new Map(
-    links.flatMap((l) => {
-      const a = `${l.a.node} ${l.a.iface}`;
-      const b = `${l.b.node} ${l.b.iface}`;
-      return [[a, b] as const, [b, a] as const];
-    }),
-  );
-}
+/** An interface as the scenario tells it from every other: "plc-1 eth1". */
+export const endKey = (e: End): string => `${e.node} ${e.iface}`;
 
-/** The CAN interfaces that tap a bus, by node and interface name. */
-export function busTaps(nodes: readonly { node: TopologyNodeData }[], bus: string): End[] {
-  return nodes.flatMap((n) =>
-    n.node.interfaces
-      .filter((i) => i.medium === 'can' && i.bus === bus)
-      .map((i) => ({ node: n.node.name, iface: i.name })),
-  );
+/** What each linked interface ends on: "plc-1 eth1" to "sw-1 eth2" and back, "plc-1 can0" to its bus. */
+export function farEnds(
+  links: readonly { a: End; b: End }[],
+  buses: readonly { name: string; members: readonly End[] }[] = [],
+): ReadonlyMap<string, string> {
+  return new Map([
+    ...links.flatMap(({ a, b }) => [[endKey(a), endKey(b)] as const, [endKey(b), endKey(a)] as const]),
+    ...buses.flatMap((b) => b.members.map((m) => [endKey(m), b.name] as const)),
+  ]);
 }
 
 /** A bitrate as it is shown: "500 kbit/s", "1 Mbit/s". */

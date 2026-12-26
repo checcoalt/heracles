@@ -2,10 +2,10 @@
 # signals over SDO, a master polls them. See
 # runners/node-runner/src/runner/protocols/canopen_stack.py for the implementation.
 #
-# A master may also poll several remote node ids from one binding by
-# prefixing an address with an explicit target (`sdo:<node_id>:<index>`,
-# e.g. `sdo:6:0x2000`) instead of the binding's `target` config field --
-# a slave address must never do this (see the runner's own address parser).
+# A master may also poll several slaves from one binding by prefixing an
+# address with a node id (`sdo:<node_id>:<index>`, e.g. `sdo:6:0x2000`) instead
+# of the binding's `node_id` -- a slave address must never do this (see the
+# runner's own address parser).
 # address_format shows the form without that prefix, which both roles take.
 label: "CANopen"
 
@@ -17,20 +17,18 @@ roles:
 
 config:
   - key: bus
-    # Authored as the name of a declared CAN bus this node is a member of; the
-    # backend resolves it into the runner's actual `iface` (vcan interface) --
-    # an author never writes an interface name.
+    # The name of a CAN bus this node is on; the backend resolves it into the
+    # runner's `iface`, the interface the node has on that bus.
     label: "CAN bus"
     kind: can_bus
     required: true
-  - key: target
-    # The member node a master polls; the backend resolves it into the
-    # runner's numeric `node_id`, and a slave's own `node_id` is derived from
-    # its position on the bus, so neither is ever written by hand.
-    label: "Target node"
-    kind: bus_member
+  - key: node_id
+    # A slave's own node id, or that of the slave a master polls.
+    label: "Node id"
+    kind: integer
     required: true
-    roles: [master]
+    min: 1
+    max: 127
   - key: interval
     # Sent as a plain float-seconds string ("1.0"), not a Go/Python duration
     # string -- runner.node parses it with float(), matching modbus_tcp and

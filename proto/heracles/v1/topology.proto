@@ -170,10 +170,6 @@ message InterfaceLayout {
   // placement is "top", "right", "bottom", or "left", selecting which side of
   // the node the pin renders on.
   string placement = 2;
-  // bus names the bus a CAN interface taps, so the canvas draws
-  // each membership from the port its cable was drawn from; empty for any
-  // other interface, or for one paired with its bus by order.
-  string bus = 5;
 }
 
 // BusLayout is a bus trunk's canvas-only screen position.
@@ -823,8 +819,8 @@ message VpnConfig {
   repeated WireguardPeer peers = 4;
 }
 
-// Endpoint is one side of a link: the node it attaches to and the interface
-// name to create inside that node. Mirrors schema.Endpoint.
+// Endpoint is one end of a link or of a bus: an interface a node declares.
+// Mirrors schema.Endpoint.
 message Endpoint {
   string node = 1;
   // iface names one of the node's Interfaces; a link between two wireless
@@ -832,9 +828,10 @@ message Endpoint {
   string iface = 2;
 }
 
-// Interface is one network interface a node declares: a wired one, or a radio
-// when radio is set. It belongs to the node; a link only names it, and a wired
-// interface no link plugs into is deployed all the same, without a cable.
+// Interface is one network interface a node declares: a wired one, a radio
+// when radio is set, or a CAN interface when can is. It belongs to the node; a
+// link or a bus only names it, and one that none names is deployed all the
+// same, without a cable.
 // Mirrors schema.Interface.
 message Interface {
   // name is the interface name inside the node, unique on the node.
@@ -845,8 +842,11 @@ message Interface {
   // mac is the authored MAC; empty takes the one derived from the node and
   // interface names, which the deploy applies.
   string mac = 3;
-  // radio makes the interface wireless; unset for a wired one.
+  // radio makes the interface wireless; unset for any other.
   Radio radio = 4;
+  // can makes it a CAN interface, which a bus joins. It has no address, mac or
+  // radio, and only a node that runs in its container has one.
+  bool can = 5;
 }
 
 // Radio is the 802.11 configuration of a wireless Interface: role, channel
@@ -964,23 +964,16 @@ message LinkConditioning {
   uint64 rate_bits_per_sec = 5;
 }
 
-// CanBus is a CAN bus's line settings. Mirrors schema.CANBus.
-message CanBus {
-  // bitrate is the bus's bit rate in bits per second, at most 1000000.
-  int32 bitrate = 1;
-}
-
-// Bus is a shared medium joining N nodes. Mirrors schema.Bus.
+// Bus is a CAN bus: a cable with an end on each member. Mirrors schema.Bus.
 message Bus {
   // name is the bus's scenario-unique identity; a canopen binding's "bus"
   // config key references it.
   string name = 1;
-  // kind is "can", the one shared medium a bus carries.
-  string kind = 2;
-  // members are the names of the nodes on the bus; a deploy needs two.
-  repeated string members = 3;
-  // can is optional; unset, the bus runs at 500000 bits per second.
-  CanBus can = 5;
+  // members are the CAN interfaces on the bus, one per node; a deploy needs
+  // two.
+  repeated Endpoint members = 2;
+  // bitrate is in bits per second, at most 1000000; 0 is the default, 500000.
+  int32 bitrate = 3;
 }
 
 // NodeType is one reusable node body, of the shared library or carried by a

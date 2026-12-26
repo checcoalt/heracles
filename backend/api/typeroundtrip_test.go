@@ -116,7 +116,6 @@ func TestUnknownWireValuesAreRefused(t *testing.T) {
 		`unknown arch "x"`:               vm(func(v *heraclesv1.VmSource) { v.Arch = "x" }),
 		`unknown nic "x"`:                vm(func(v *heraclesv1.VmSource) { v.Nic = "x" }),
 		`unknown mode "x"; want macvlan`: hardware(&heraclesv1.HardwareSpec{Mode: "x"}),
-		`unknown bus kind "x"`:           {Buses: []*heraclesv1.Bus{{Name: "b", Kind: "x"}}},
 		`start_anchor: unknown side ""`:  {Nodes: image(&heraclesv1.Node{}).Nodes, Annotations: []*heraclesv1.Annotation{{Shape: &heraclesv1.Annotation_Arrow{Arrow: &heraclesv1.ArrowAnnotation{Id: "a", StartAnchor: &heraclesv1.AnnotationAnchor{Node: "n"}}}}}},
 	} {
 		topology, err := fromProtoTopology(wire)

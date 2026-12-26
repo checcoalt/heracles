@@ -4,7 +4,7 @@ import { flowRoute } from '../drawings/drawGeometry';
 import { assignLanes, canTapPoints, linkPath, NODE_SIZE, roundedPath } from '../topology/geometry';
 import { pinEnd, signalWire } from '../topology/TopologyScene';
 import { signalWires } from '../canvas/editorData';
-import { bitrateText, busTaps } from '../topology/wiring';
+import { bitrateText } from '../topology/wiring';
 import { contentBounds, nodeBox, type CanvasModel } from '../canvas/useCanvas';
 
 /** Reads a color token ("bg-canvas") as a CSS color. */
@@ -124,7 +124,7 @@ export function canvasSvg(model: CanvasModel, opts: SvgOptions, color: ColorOf):
         mono,
       ),
     );
-    for (const t of busTaps(model.nodes, bus.name)) {
+    for (const t of bus.members) {
       const p = byName.get(t.node);
       const end = p && pinEnd(p, t.iface, 'card');
       if (end)

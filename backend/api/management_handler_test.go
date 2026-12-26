@@ -600,7 +600,7 @@ func TestGetScenario(t *testing.T) {
 		Topology: schema.Topology{
 			Nodes:     []schema.Node{{Name: "plc1", Runtime: schema.RuntimeImage}},
 			Links:     []schema.Link{{A: schema.Endpoint{Node: "plc1", Iface: "eth0"}, B: schema.Endpoint{Node: "plc2", Iface: "eth0"}}},
-			Layout:    map[string]schema.NodeLayout{"plc1": {X: 10, Y: 20, Interfaces: []schema.InterfaceLayout{{Name: "eth0", Placement: "left", Bus: "can0"}}}},
+			Layout:    map[string]schema.NodeLayout{"plc1": {X: 10, Y: 20, Interfaces: []schema.InterfaceLayout{{Name: "eth0", Placement: "left"}}}},
 			BusLayout: map[string]schema.BusLayout{"can0": {X: 30, Y: 40}},
 		},
 	}}
@@ -1498,11 +1498,11 @@ func TestRenameScenarioFileExistingIsConflict(t *testing.T) {
 
 // TestGetPutTopologyBuses checks a scenario's buses cross the wire both
 // ways: GetScenario encodes them, and a PutTopology hands the decoded buses,
-// line settings included, to the management layer.
+// members and bitrate included, to the management layer.
 func TestGetPutTopologyBuses(t *testing.T) {
 	buses := []schema.Bus{
-		{Name: "canbus-01", Kind: schema.BusKindCAN, Members: []string{"a", "b"}, CAN: &schema.CANBus{Bitrate: 250000}},
-		{Name: "canbus-02", Kind: schema.BusKindCAN, Members: []string{"a", "b"}},
+		{Name: "canbus-01", Members: []schema.Endpoint{{Node: "a", Iface: "can0"}, {Node: "b", Iface: "can0"}}, Bitrate: 250000},
+		{Name: "canbus-02", Members: []schema.Endpoint{{Node: "a", Iface: "can0"}, {Node: "b", Iface: "can0"}}},
 	}
 	mgmt := &fakeManagement{scenario: schema.Scenario{Topology: schema.Topology{Buses: buses}}}
 	client := newMgmtClient(t, mgmt)
@@ -1511,7 +1511,7 @@ func TestGetPutTopologyBuses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetScenario: %v", err)
 	}
-	if got := resp.Msg.GetScenario().GetTopology().GetBuses(); len(got) != 2 || got[0].GetCan().GetBitrate() != 250000 || got[1].GetName() != "canbus-02" || got[1].GetCan() != nil {
+	if got := resp.Msg.GetScenario().GetTopology().GetBuses(); len(got) != 2 || got[0].GetBitrate() != 250000 || got[1].GetName() != "canbus-02" || got[1].GetBitrate() != 0 {
 		t.Fatalf("buses = %+v", got)
 	}
 

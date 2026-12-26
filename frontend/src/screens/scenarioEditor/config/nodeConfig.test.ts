@@ -5,7 +5,6 @@ import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { renameNode } from '../canvas/rename';
 import { checkNode, summaryRows, tabOfKey, tabsFor, type NodeConfig } from './nodeConfig';
 import { configFromWire } from '../../../api/nodeConfig';
-import { busTaps } from '../topology/wiring';
 
 const plc = SAMPLE_MODEL.nodes.find((n) => n.node.type === 'OpenPLC')?.node;
 if (!plc) throw new Error('the sample has no OpenPLC');
@@ -203,10 +202,10 @@ describe('nodeConfig', () => {
 });
 
 describe('renameNode', () => {
-  it('renames a node in its links and the bus taps', () => {
+  it('renames a node in its links and its buses', () => {
     const after = renameNode(SAMPLE_MODEL, 'plc-1', 'plc-9');
     expect(after.nodes.some((n) => n.node.name === 'plc-9')).toBe(true);
     expect(after.links.some((l) => l.a.node === 'plc-1' || l.b.node === 'plc-1')).toBe(false);
-    expect(busTaps(after.nodes, 'can-a').map((t) => t.node)).toEqual(['plc-9', 'ecu-1']);
+    expect(after.buses[0]?.members.map((m) => m.node)).toEqual(['plc-9', 'ecu-1']);
   });
 });

@@ -19,7 +19,7 @@ import type { PinTarget } from './NodePin';
 import type { NodeActions } from './nodeActions';
 import { TopologyNode } from './TopologyNode';
 import type { Medium, NodeZoom, TopologyNodeData } from './types';
-import { bitrateText, busTaps, farEnds } from './wiring';
+import { bitrateText, farEnds, type End } from './wiring';
 import { useHover } from './useHover';
 import type { ConditionedLink } from '../../../api/conditioning';
 import { AlteredIcon, ConditionedIcon } from '../../../icons';
@@ -48,13 +48,14 @@ export function linkKey(l: SceneLink): string {
   return `${l.a.node}.${l.a.iface}-${l.b.node}.${l.b.iface}`;
 }
 
-/** A CAN bus: a bar tapped by the CAN interfaces that name it. */
+/** A CAN bus: a bar tapped by the CAN interface each member names. */
 export interface SceneBus {
   /** Its identity on this canvas: it stays when the bus is renamed. */
   id: string;
   name: string;
   /** In bit/s; absent is the default, 500 kbit/s. */
   bitrate?: number | undefined;
+  members: readonly End[];
   x: number;
   y: number;
   width: number;
@@ -204,7 +205,7 @@ export function TopologyScene({
     };
   });
   const taps = buses.flatMap((bus) =>
-    busTaps(nodes, bus.name).flatMap((t) => {
+    bus.members.flatMap((t) => {
       const p = byName.get(t.node);
       const end = p && pinEnd(p, t.iface, zoom);
       if (!end) return [];
@@ -217,7 +218,7 @@ export function TopologyScene({
       ];
     }),
   );
-  const far = farEnds(links);
+  const far = farEnds(links, buses);
   const signalWires = wires.flatMap((w) => {
     const a = byName.get(w.from);
     const b = byName.get(w.to);

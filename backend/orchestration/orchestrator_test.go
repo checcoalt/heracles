@@ -884,11 +884,11 @@ func TestDeployWiresCANBus(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
 nodes:
-  - {name: a, image: img}
-  - {name: b, image: img}
-  - {name: c, image: img}
+  - {name: a, image: img, interfaces: [{name: can0, can: true}]}
+  - {name: b, image: img, interfaces: [{name: can0, can: true}]}
+  - {name: c, image: img, interfaces: [{name: can0, can: true}]}
 buses:
-  - {name: canbus-01, kind: can, members: [a, b, c]}
+  - {name: canbus-01, members: [{node: a, iface: can0}, {node: b, iface: can0}, {node: c, iface: can0}]}
 `)
 	can := &recordingCanMedium{}
 	cfg := testOrchConfig(root)
@@ -903,8 +903,8 @@ buses:
 		created, opened, _ := can.snapshot()
 		if len(created) == 3 && len(opened) == 3 {
 			for _, iface := range created {
-				if !strings.HasSuffix(iface, "|vcan0") {
-					t.Fatalf("created = %v, want every member on vcan0 (bus index 0)", created)
+				if !strings.HasSuffix(iface, "|can0") {
+					t.Fatalf("created = %v, want can0 of every member", created)
 				}
 			}
 			break

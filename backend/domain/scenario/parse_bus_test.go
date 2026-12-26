@@ -8,335 +8,85 @@ import (
 	"heracles/backend/schema"
 )
 
-// TestParseCanopenBinding checks a canopen binding naming its CAN bus parses,
-// including hex-index SDO addresses.
-func TestParseCanopenBinding(t *testing.T) {
-	sc, err := Parse([]byte(`
+// canNodes are nodes a, b and c, each with a CAN interface can0, and a's eth1
+// and can1 beside it.
+const canNodes = `
 nodes:
-  - name: plc
-    runtime: controller
-    controller: {script: c.py, step: 10ms}
-    protocols:
-      - protocol: canopen
-        role: slave
-        config: {bus: canbus-01}
-        signals: {level: "sdo:0x2000", setpoint: "sdo:8193"}
-  - name: hmi
-    image: img
+  - {name: a, image: img, interfaces: [{name: eth1}, {name: can0, can: true}, {name: can1, can: true}]}
+  - {name: b, image: img, interfaces: [{name: can0, can: true}]}
+  - {name: c, image: img, interfaces: [{name: can0, can: true}]}
+`
+
+// TestCANBusRoundTrips checks a bus, its members each by node and interface and
+// its bitrate, is read as authored and written back the same, a default bitrate
+// left out.
+func TestCANBusRoundTrips(t *testing.T) {
+	sc, err := Parse([]byte(canNodes + `
 buses:
-  - {name: canbus-01, kind: can, members: [plc, hmi]}
+  - {name: canbus-01, members: [{node: b, iface: can0}, {node: a, iface: can1}], bitrate: 125000}
+  - {name: canbus-02, members: [{node: a, iface: can0}, {node: c, iface: can0}]}
 `))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if len(sc.Nodes[0].Protocols) != 1 {
-		t.Fatalf("got %d bindings, want 1", len(sc.Nodes[0].Protocols))
+	want := []schema.Bus{
+		{Name: "canbus-01", Members: []schema.Endpoint{{Node: "b", Iface: "can0"}, {Node: "a", Iface: "can1"}}, Bitrate: 125000},
+		{Name: "canbus-02", Members: []schema.Endpoint{{Node: "a", Iface: "can0"}, {Node: "c", Iface: "can0"}}},
 	}
-	b := sc.Nodes[0].Protocols[0]
-	if b.Protocol != "canopen" || b.Role != "slave" ||
-		b.Config["bus"] != "canbus-01" || b.Signals["level"] != "sdo:0x2000" || b.Signals["setpoint"] != "sdo:8193" {
-		t.Fatalf("binding mapped wrong: %+v", b)
+	if !reflect.DeepEqual(sc.Buses, want) {
+		t.Fatalf("Buses = %+v, want %+v", sc.Buses, want)
 	}
-}
+	if got := refusal(DeployProblems(sc, nil)); got != nil {
+		t.Fatalf("DeployProblems = %v, want none", got)
+	}
 
-// TestParseCanopenMasterBinding checks a master binding, which additionally
-// names the peer it polls ("target"), resolved the same way "bus" is.
-func TestParseCanopenMasterBinding(t *testing.T) {
-	sc, err := Parse([]byte(`
-nodes:
-  - name: gateway
-    runtime: controller
-    controller: {script: c.py, step: 10ms}
-    protocols:
-      - protocol: canopen
-        role: master
-        config: {bus: canbus-01, target: plc}
-        signals: {level: "sdo:0x2000"}
-  - name: plc
-    image: img
-buses:
-  - {name: canbus-01, kind: can, members: [gateway, plc]}
-`))
+	d := NewDescriptor("s")
+	d.SetTopology(sc.Topology)
+	out, err := d.Marshal()
 	if err != nil {
-		t.Fatalf("Parse: %v", err)
+		t.Fatalf("Marshal: %v", err)
 	}
-	b := sc.Nodes[0].Protocols[0]
-	if b.Config["target"] != "plc" {
-		t.Fatalf("binding mapped wrong: %+v", b)
+	if again, err := Parse(out); err != nil || !reflect.DeepEqual(again.Buses, want) || strings.Count(string(out), "bitrate") != 1 {
+		t.Fatalf("written back as %+v, %v:\n%s", again, err, out)
 	}
 }
 
-// TestCanopenBindingRejectedAtDeploy checks an unknown bus, a non-member node,
-// and a master missing, targeting itself or targeting outside the bus are
-// saved (a binding is wired in steps) but refused at deploy.
-func TestCanopenBindingRejectedAtDeploy(t *testing.T) {
-	cases := []struct {
-		name string
-		yaml string
-		want string
-	}{
-		{
-			name: "no bus in config",
-			yaml: `
-nodes:
-  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {}, signals: {level: "sdo:0x2000"}}]}
-  - {name: hmi, image: img}
-buses:
-  - {name: canbus-01, kind: can, members: [plc, hmi]}
-`,
-			want: `has no bus`,
-		},
-		{
-			name: "bus does not exist",
-			yaml: `
-nodes:
-  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: ghost}, signals: {level: "sdo:0x2000"}}]}
-  - {name: hmi, image: img}
-buses:
-  - {name: canbus-01, kind: can, members: [plc, hmi]}
-`,
-			want: `not a declared CAN bus`,
-		},
-		{
-			name: "node not a member of the named bus",
-			yaml: `
-nodes:
-  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: canbus-01}, signals: {level: "sdo:0x2000"}}]}
-  - {name: hmi, image: img}
-  - {name: sensor, image: img}
-buses:
-  - {name: canbus-01, kind: can, members: [hmi, sensor]}
-`,
-			want: `is not a member of it`,
-		},
-		{
-			name: "master with no target",
-			yaml: `
-nodes:
-  - {name: gateway, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}, signals: {level: "sdo:0x2000"}}]}
-  - {name: plc, image: img}
-buses:
-  - {name: canbus-01, kind: can, members: [gateway, plc]}
-`,
-			want: `has no target`,
-		},
-		{
-			name: "master targeting itself",
-			yaml: `
-nodes:
-  - {name: gateway, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: gateway}, signals: {level: "sdo:0x2000"}}]}
-  - {name: plc, image: img}
-buses:
-  - {name: canbus-01, kind: can, members: [gateway, plc]}
-`,
-			want: `target is the node itself`,
-		},
-		{
-			name: "master targeting a node outside the bus",
-			yaml: `
-nodes:
-  - {name: gateway, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: outsider}, signals: {level: "sdo:0x2000"}}]}
-  - {name: plc, image: img}
-  - {name: outsider, image: img}
-buses:
-  - {name: canbus-01, kind: can, members: [gateway, plc]}
-`,
-			want: `not a member of bus`,
-		},
+// TestCANBusRefusals checks what no bus can be is refused when it is read: one
+// without a name, a member that names no interface a node declares, a node twice
+// and a bitrate classic CAN does not run at.
+func TestCANBusRefusals(t *testing.T) {
+	for name, tc := range map[string]struct{ bus, want string }{
+		"no name":          {`{members: [{node: a, iface: can0}]}`, "a bus needs a name"},
+		"unknown node":     {`{name: x, members: [{node: ghost, iface: can0}]}`, `member 0: unknown node "ghost"`},
+		"no interface":     {`{name: x, members: [{node: a}]}`, "member 0: iface is required"},
+		"interface absent": {`{name: x, members: [{node: a, iface: can0}, {node: b, iface: can7}]}`, `member 1: node "b" declares no interface named "can7"`},
+		"node twice":       {`{name: x, members: [{node: a, iface: can0}, {node: a, iface: can1}]}`, `duplicate bus member "a"`},
+		"bitrate below":    {`{name: x, bitrate: -1}`, "bitrate must be between 1 and 1000000"},
+		"bitrate above":    {`{name: x, bitrate: 1000001}`, "bitrate must be between 1 and 1000000"},
+		"a kind":           {`{name: x, kind: can}`, "field kind not found"},
+	} {
+		if _, err := Parse([]byte(canNodes + "buses:\n  - " + tc.bus + "\n")); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: Parse = %v, want %q", name, err, tc.want)
+		}
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			sc, err := Parse([]byte(tc.yaml))
-			if err != nil {
-				t.Fatalf("Parse refused a half-wired canopen binding: %v", err)
+	for _, bitrate := range []string{"1", "1000000"} {
+		if _, err := Parse([]byte(canNodes + "buses: [{name: x, bitrate: " + bitrate + "}]\n")); err != nil {
+			t.Errorf("bitrate %s: %v", bitrate, err)
+		}
+	}
+}
+
+// TestCANInterfaceOnlyInAContainer checks every runtime that runs its own software
+// in its container takes a CAN interface, and a vm and a hardware node do not.
+func TestCANInterfaceOnlyInAContainer(t *testing.T) {
+	for _, rt := range schema.NodeRuntimes() {
+		got, err := rawInterface{Name: "can0", CAN: true}.validate(rt)
+		if rt == schema.RuntimeVM || rt == schema.RuntimeHardware {
+			if err == nil || !strings.Contains(err.Error(), "cannot use a CAN interface") {
+				t.Errorf("%s: err = %v, want the CAN interface refused", rt, err)
 			}
-			err = refusal(DeployProblems(sc, libraryProtocolTypes(t)))
-			if err == nil {
-				t.Fatalf("DeployProblems accepted an invalid canopen binding, want an error containing %q", tc.want)
-			}
-			if !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("DeployProblems error = %v, want it to contain %q", err, tc.want)
-			}
-		})
-	}
-}
-
-// TestParseCANBusIsAccepted checks a well-formed CAN bus is accepted by
-// Parse: domain/medium/canbus.Manager is wired into a session's lifecycle,
-// so a declared CAN bus actually deploys instead of being silently dropped.
-func TestParseCANBusIsAccepted(t *testing.T) {
-	sc, err := Parse([]byte(`
-nodes:
-  - {name: plc1, image: img}
-  - {name: plc2, image: img}
-  - {name: plc3, image: img}
-buses:
-  - {name: canbus-01, kind: can, members: [plc1, plc2, plc3]}
-`))
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if len(sc.Buses) != 1 || sc.Buses[0].Kind != schema.BusKindCAN || sc.Buses[0].Name != "canbus-01" {
-		t.Fatalf("Buses = %+v, want one CAN bus named canbus-01", sc.Buses)
-	}
-}
-
-// TestParseCANBusBitrate checks the can block's on-disk spelling reaches
-// scenario.Bus.CAN through Parse.
-func TestParseCANBusBitrate(t *testing.T) {
-	sc, err := Parse([]byte(`
-nodes:
-  - {name: plc1, image: img}
-  - {name: plc2, image: img}
-buses:
-  - name: canbus-01
-    kind: can
-    members: [plc1, plc2]
-    can: {bitrate: 125000}
-`))
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if c := sc.Buses[0].CAN; c == nil || c.Bitrate != 125000 {
-		t.Fatalf("Buses[0].CAN = %+v, want bitrate 125000", c)
-	}
-}
-
-// TestParseRefusesUnknownBusKind checks a bus of a kind no medium carries
-// is refused rather than silently dropped.
-func TestParseRefusesUnknownBusKind(t *testing.T) {
-	_, err := Parse([]byte(`
-nodes:
-  - {name: hmi, image: img}
-  - {name: plc1, image: img}
-buses:
-  - {name: lin-01, kind: lin, members: [hmi, plc1]}
-`))
-	if err == nil || !strings.Contains(err.Error(), `unknown bus kind "lin"`) {
-		t.Fatalf("Parse = %v, want the unknown bus kind refusal", err)
-	}
-}
-
-// TestBusGrammarRoundTrips checks the bus grammar through rawBus.validate and
-// its save path.
-func TestBusGrammarRoundTrips(t *testing.T) {
-	nodes := nodeSet("plc1", "plc2", "plc3")
-	want := []string{"plc1", "plc2", "plc3"}
-
-	bus, err := rawBus{Name: "canbus-01", Kind: "can", Members: want}.validate(nodes)
-	if err != nil {
-		t.Fatalf("rawBus.validate: %v", err)
-	}
-	if bus.Name != "canbus-01" {
-		t.Fatalf("bus.Name = %q, want %q", bus.Name, "canbus-01")
-	}
-	if bus.Kind != schema.BusKindCAN {
-		t.Fatalf("bus.Kind = %q, want %q", bus.Kind, schema.BusKindCAN)
-	}
-	if !reflect.DeepEqual(bus.Members, want) {
-		t.Fatalf("bus.Members = %v, want %v", bus.Members, want)
-	}
-
-	raw := toRawBuses([]schema.Bus{bus})
-	if len(raw) != 1 || raw[0].Name != "canbus-01" || raw[0].Kind != "can" || !reflect.DeepEqual(raw[0].Members, want) {
-		t.Fatalf("toRawBuses = %+v, want the authored shape back", raw)
-	}
-}
-
-// TestBusRequiresName checks an unnamed bus is rejected rather than
-// validating with an empty Name a canopen binding could never reference.
-func TestBusRequiresName(t *testing.T) {
-	nodes := nodeSet("plc1", "plc2")
-	_, err := rawBus{Kind: "can", Members: []string{"plc1", "plc2"}}.validate(nodes)
-	if err == nil {
-		t.Fatal("rawBus.validate accepted a bus with no name")
-	}
-}
-
-// TestCANBusBitrateRoundTrips checks a can block validates and survives
-// toRawBuses, and that a CAN bus without one has a nil CAN.
-func TestCANBusBitrateRoundTrips(t *testing.T) {
-	nodes := nodeSet("a", "b")
-	bus, err := rawBus{Name: "canbus-01", Kind: "can", Members: []string{"a", "b"}, CAN: &rawCANBus{Bitrate: 250000}}.validate(nodes)
-	if err != nil {
-		t.Fatalf("rawBus.validate: %v", err)
-	}
-	if bus.CAN == nil || bus.CAN.Bitrate != 250000 {
-		t.Fatalf("bus.CAN = %+v, want bitrate 250000", bus.CAN)
-	}
-	raw := toRawBuses([]schema.Bus{bus})
-	if raw[0].CAN == nil || raw[0].CAN.Bitrate != 250000 {
-		t.Fatalf("toRawBuses can = %+v, want bitrate 250000", raw[0].CAN)
-	}
-
-	bare, err := rawBus{Name: "canbus-01", Kind: "can", Members: []string{"a", "b"}}.validate(nodes)
-	if err != nil {
-		t.Fatalf("rawBus.validate without a can block: %v", err)
-	}
-	if bare.CAN != nil {
-		t.Fatalf("bus.CAN = %+v, want nil when no can block is authored", bare.CAN)
-	}
-	if toRawBuses([]schema.Bus{bare})[0].CAN != nil {
-		t.Fatal("toRawBuses invented a can block the scenario never authored")
-	}
-}
-
-// TestCANBusBitrateValidation checks the bitrate bounds: positive, and no
-// faster than classic CAN runs.
-func TestCANBusBitrateValidation(t *testing.T) {
-	cases := []struct {
-		name    string
-		bitrate int
-		wantErr bool
-	}{
-		{"lowest", 1, false},
-		{"maximum", schema.MaxCANBitrate, false},
-		{"zero", 0, true},
-		{"negative", -500000, true},
-		{"above maximum", schema.MaxCANBitrate + 1, true},
-	}
-	nodes := nodeSet("a", "b")
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := rawBus{Name: "canbus-01", Kind: "can", Members: []string{"a", "b"}, CAN: &rawCANBus{Bitrate: tc.bitrate}}.validate(nodes)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("rawBus.validate() error = %v, wantErr %v", err, tc.wantErr)
-			}
-		})
-	}
-}
-
-// TestCANBusReportsVMAndHardwareMembers checks a CAN bus has a deploy problem
-// for a vm or hardware member, whose container namespace holds the vcan where no
-// guest or process can use it.
-func TestCANBusReportsVMAndHardwareMembers(t *testing.T) {
-	for _, rt := range []schema.Runtime{schema.RuntimeVM, schema.RuntimeHardware} {
-		t.Run(string(rt), func(t *testing.T) {
-			nodes := []schema.Node{{Name: "hmi", Runtime: schema.RuntimeImage}, {Name: "ecu1", Runtime: rt}}
-			got := busMemberProblems(nodes, []schema.Bus{{Name: "canbus-01", Kind: schema.BusKindCAN, Members: []string{"hmi", "ecu1"}}})
-			if len(got) != 1 || got[0].Code != CodeBusMemberUnsupported || got[0].Target.Field != "ecu1" {
-				t.Fatalf("problems = %+v, want one on ecu1", got)
-			}
-		})
-	}
-}
-
-// TestCANBusAcceptsContainerMember checks a CAN bus accepts every runtime
-// that runs its own software in its container, network runtimes included.
-func TestCANBusAcceptsContainerMember(t *testing.T) {
-	accepted := []schema.Runtime{
-		schema.RuntimeImage, schema.RuntimePlant, schema.RuntimeController, schema.RuntimeOpenPLC,
-		schema.RuntimeNetwork, schema.RuntimeProxy, schema.RuntimeDNS,
-	}
-	for _, rt := range accepted {
-		t.Run(string(rt), func(t *testing.T) {
-			nodes := map[string]schema.Node{
-				"hmi":  {Name: "hmi", Runtime: schema.RuntimeImage},
-				"ecu1": {Name: "ecu1", Runtime: rt},
-			}
-			if _, err := (rawBus{Name: "canbus-01", Kind: "can", Members: []string{"hmi", "ecu1"}}).validate(nodes); err != nil {
-				t.Fatalf("rawBus.validate rejected a %q member on a CAN bus: %v", rt, err)
-			}
-		})
+		} else if err != nil || !got.CAN || got.Wired() || got.Wireless() {
+			t.Errorf("%s: %+v, %v, want a CAN interface", rt, got, err)
+		}
 	}
 }

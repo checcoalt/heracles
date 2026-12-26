@@ -176,10 +176,9 @@ func TestManagementPutTopologyRoundTrip(t *testing.T) {
 	}
 }
 
-// TestManagementPutTopologyBusesRoundTrip checks a scenario's CAN and serial
-// buses cross the wire and persist: what PutTopology sends, line settings
-// included, GetScenario returns. A one-member bus is accepted, as the canvas
-// saves a bus while its members are still being attached.
+// TestManagementPutTopologyBusesRoundTrip checks a scenario's CAN buses
+// cross the wire and persist: what PutTopology sends, members and bitrate
+// included, GetScenario returns.
 func TestManagementPutTopologyBusesRoundTrip(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
@@ -187,14 +186,18 @@ func TestManagementPutTopologyBusesRoundTrip(t *testing.T) {
 
 	createScenario(t, srv, id)
 
+	a, b := alpineNode("a"), alpineNode("b")
+	for _, n := range []*heraclesv1.Node{a, b} {
+		n.Interfaces = []*heraclesv1.Interface{{Name: "can0", Can: true}, {Name: "can1", Can: true}}
+	}
+	members := func(iface string) []*heraclesv1.Endpoint {
+		return []*heraclesv1.Endpoint{{Node: "a", Iface: iface}, {Node: "b", Iface: iface}}
+	}
 	want := &heraclesv1.Topology{
-		Nodes: []*heraclesv1.Node{
-			alpineNode("a"),
-			alpineNode("b"),
-		},
+		Nodes: []*heraclesv1.Node{a, b},
 		Buses: []*heraclesv1.Bus{
-			{Name: "canbus-01", Kind: "can", Members: []string{"a", "b"}, Can: &heraclesv1.CanBus{Bitrate: 250000}},
-			{Name: "canbus-02", Kind: "can", Members: []string{"a", "b"}},
+			{Name: "canbus-01", Members: members("can1"), Bitrate: 250000},
+			{Name: "canbus-02", Members: members("can0")},
 		},
 	}
 	if _, err := srv.Management.PutTopology(ctx, connect.NewRequest(&heraclesv1.PutTopologyRequest{ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Topology: want})); err != nil {
@@ -209,16 +212,16 @@ func TestManagementPutTopologyBusesRoundTrip(t *testing.T) {
 	if len(buses) != 2 {
 		t.Fatalf("buses = %+v, want the two sent", buses)
 	}
-	if buses[0].GetName() != "canbus-01" || buses[0].GetCan().GetBitrate() != 250000 || len(buses[0].GetMembers()) != 2 {
+	if buses[0].GetName() != "canbus-01" || buses[0].GetBitrate() != 250000 || len(buses[0].GetMembers()) != 2 || buses[0].GetMembers()[1].GetIface() != "can1" {
 		t.Errorf("CAN bus = %+v", buses[0])
 	}
-	if buses[1].GetName() != "canbus-02" || buses[1].GetCan() != nil {
+	if buses[1].GetName() != "canbus-02" || buses[1].GetBitrate() != 0 {
 		t.Errorf("default-bitrate CAN bus = %+v", buses[1])
 	}
 
 	// A bus that fails validation is refused, and the saved buses stay.
 	bad := &heraclesv1.Topology{Nodes: want.GetNodes(), Buses: []*heraclesv1.Bus{
-		{Name: "canbus-01", Kind: "can", Members: []string{"a", "b"}, Can: &heraclesv1.CanBus{Bitrate: 2_000_000}},
+		{Name: "canbus-01", Members: members("can1"), Bitrate: 2_000_000},
 	}}
 	if _, err := srv.Management.PutTopology(ctx, connect.NewRequest(&heraclesv1.PutTopologyRequest{ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Topology: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("PutTopology with a 2 Mbit/s CAN bus: code = %v, want InvalidArgument", connect.CodeOf(err))

@@ -117,13 +117,15 @@ nodes:
   - name: plc
     runtime: controller
     controller: {script: c.py, step: 10ms}
-    protocols: [{protocol: canopen, role: slave, config: {bus: can0}, signals: {level: "sdo:0x2000"}}]
+    interfaces: [{name: can0, can: true}]
+    protocols: [{protocol: canopen, role: slave, config: {bus: can0, node_id: "7"}, signals: {level: "sdo:0x2000"}}]
   - name: gw
     runtime: controller
     controller: {script: c.py, step: 10ms}
-    protocols: [{protocol: canopen, role: master, config: {bus: can0, target: plc}, signals: {level: "sdo:0x2000"}}]
+    interfaces: [{name: can0, can: true}]
+    protocols: [{protocol: canopen, role: master, config: {bus: can0, node_id: "7"}, signals: {level: "sdo:0x2000"}}]
 buses:
-  - {name: can0, kind: can, members: [plc, gw]}
+  - {name: can0, members: [{node: plc, iface: can0}, {node: gw, iface: can0}]}
 `))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)

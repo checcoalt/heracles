@@ -1,6 +1,7 @@
 package api
 
 import (
+	"reflect"
 	"testing"
 
 	"heracles/backend/schema"
@@ -10,12 +11,10 @@ import (
 func TestBusRoundTrip(t *testing.T) {
 	in := schema.Bus{
 		Name:    "canbus-01",
-		Kind:    schema.BusKindCAN,
-		Members: []string{"a", "b"},
-		CAN:     &schema.CANBus{Bitrate: 125000},
+		Members: []schema.Endpoint{{Node: "a", Iface: "can0"}, {Node: "b", Iface: "can1"}},
+		Bitrate: 125000,
 	}
-	out := fromProtoBus(toProtoBus(in))
-	if out.Name != in.Name || out.Kind != in.Kind || len(out.Members) != 2 || out.CAN == nil || out.CAN.Bitrate != 125000 {
+	if out := fromProtoBus(toProtoBus(in)); !reflect.DeepEqual(out, in) {
 		t.Fatalf("round trip = %+v, want %+v", out, in)
 	}
 }

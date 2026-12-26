@@ -41,11 +41,10 @@ const (
 	CodeInputAlsoProtocolFed   = "input_also_protocol_fed"
 	CodeSignalTwoWriters       = "signal_two_writers"
 	CodeBusTooFewMembers       = "bus_too_few_members"
-	CodeBusMemberUnsupported   = "bus_member_unsupported"
 	CodeCanopenBusUnknown      = "canopen_bus_unknown"
 	CodeCanopenNodeNotOnBus    = "canopen_node_not_on_bus"
-	CodeCanopenTargetSelf      = "canopen_target_self"
-	CodeCanopenTargetNotOnBus  = "canopen_target_not_on_bus"
+	CodeCanopenNodeIDDuplicate = "canopen_node_id_duplicate"
+	CodeCanopenNodeIDUnknown   = "canopen_node_id_unknown"
 	CodeHostPortDuplicate      = "host_port_duplicate"
 	CodeInterfaceNameReserved  = "interface_name_reserved"
 	CodeInterfaceUnknown       = "interface_unknown"
@@ -104,11 +103,12 @@ const (
 
 // warningCodes are the rules whose problems only warn.
 var warningCodes = map[string]bool{
-	CodeSignalUnwritten:  true,
-	CodeAddressNotHost:   true,
-	CodeAddressDuplicate: true,
-	CodeSubnetsUnjoined:  true,
-	CodeGatewayUnknown:   true,
+	CodeSignalUnwritten:      true,
+	CodeAddressNotHost:       true,
+	CodeAddressDuplicate:     true,
+	CodeSubnetsUnjoined:      true,
+	CodeGatewayUnknown:       true,
+	CodeCanopenNodeIDUnknown: true,
 }
 
 // VMImageUse is what a vm node uses an image file as.
@@ -180,9 +180,10 @@ func DeployProblems(sc *schema.Scenario, protocols []schema.ProtocolType) []Prob
 	var out []Problem
 	out = append(out, secretProblems(sc)...)
 	out = append(out, fieldBusProblems(sc)...)
-	out = append(out, busMemberProblems(sc.Nodes, sc.Buses)...)
+	out = append(out, busProblems(sc.Nodes, sc.Buses)...)
 	out = append(out, bindingProblems(sc.Nodes, protocols)...)
 	out = append(out, canopenProblems(sc.Nodes, sc.Buses)...)
+	out = append(out, canopenPollProblems(sc.Nodes, sc.Buses)...)
 	out = append(out, hostPortProblems(sc.Nodes)...)
 	out = append(out, interfaceNameProblems(sc.Nodes)...)
 	out = append(out, unknownInterfaceProblems(sc.Nodes)...)
@@ -321,107 +322,83 @@ func fieldBusProblems(sc *schema.Scenario) []Problem {
 	return out
 }
 
-// busMemberProblems checks every bus has at least two members to carry
-// frames between, each running in its container: a vcan interface lands in the
-// container's namespace, which a vm's guest kernel cannot see and a hardware
-// envelope runs nothing in.
-func busMemberProblems(nodes []schema.Node, buses []schema.Bus) []Problem {
-	var out []Problem
+// canopenProblems checks every canopen binding names a bus its node is on, so
+// domain/deployment finds the interface the runner opens, and that no two
+// slaves of a bus have one node id. A setting left out is bindingProblems's.
+func canopenProblems(nodes []schema.Node, buses []schema.Bus) []Problem {
+	byName := make(map[string]schema.Bus, len(buses))
 	for _, b := range buses {
-		for _, n := range nodes {
-			if slices.Contains(b.Members, n.Name) && !n.Runtime.RunsInContainer() {
-				out = append(out, Problem{
-					Code:    CodeBusMemberUnsupported,
-					Target:  ProblemTarget{Kind: TargetBus, Name: b.Name, Field: n.Name},
-					Section: SectionBus,
-					Message: fmt.Sprintf("Bus %q: node %q is a %s node, which cannot use a CAN interface.", b.Name, n.Name, n.Runtime),
-					Remedy:  "Disconnect the node from the bus.",
-				})
+		byName[b.Name] = b
+	}
+	type station struct{ bus, id string }
+	owner := map[station]string{}
+	var out []Problem
+	for _, n := range nodes {
+		for _, p := range n.Protocols {
+			at := station{p.Config[CanopenConfigBus], p.Config[CanopenConfigNodeID]}
+			if p.Protocol != CanopenProtocol || at.bus == "" {
+				continue
 			}
-		}
-		if len(b.Members) < 2 {
-			out = append(out, Problem{
-				Code:    CodeBusTooFewMembers,
-				Target:  ProblemTarget{Kind: TargetBus, Name: b.Name},
-				Section: SectionBus,
-				Message: fmt.Sprintf("Bus %q has %d members; a bus needs at least 2.", b.Name, len(b.Members)),
-				Remedy:  "Connect at least two nodes to the bus.",
-			})
+			bus, known := byName[at.bus]
+			if !known {
+				out = append(out, bindingProblem(CodeCanopenBusUnknown, n.Name, "",
+					fmt.Sprintf("Node %q: the canopen binding names bus %q, which is not a declared CAN bus.", n.Name, at.bus),
+					"Choose a declared CAN bus for the binding."))
+			} else if _, on := bus.Member(n.Name); !on {
+				out = append(out, bindingProblem(CodeCanopenNodeNotOnBus, n.Name, "",
+					fmt.Sprintf("Node %q: the canopen binding names bus %q, but the node is not a member of it.", n.Name, at.bus),
+					"Connect the node to the bus, or choose a bus it is on."))
+			}
+			if p.Role != CanopenRoleSlave || at.id == "" {
+				continue
+			}
+			if first, taken := owner[at]; taken {
+				out = append(out, bindingProblem(CodeCanopenNodeIDDuplicate, n.Name, CanopenConfigNodeID,
+					fmt.Sprintf("Node %q: the canopen node id %s on bus %q is already that of node %q.", n.Name, at.id, at.bus, first),
+					"Give each slave of the bus a node id of its own."))
+				continue
+			}
+			owner[at] = n.Name
 		}
 	}
 	return out
 }
 
-// canopenProblems checks every canopen binding names a declared CAN bus its
-// node is on and, for a master, a target that is another member of that
-// bus, so domain/deployment can always derive the runner's iface and
-// node_id.
-func canopenProblems(nodes []schema.Node, buses []schema.Bus) []Problem {
-	canBuses := make(map[string]schema.Bus, len(buses))
-	for _, b := range buses {
-		if b.Kind == schema.BusKindCAN {
-			canBuses[b.Name] = b
+// canopenPollProblems reports each node id a canopen master polls that no canopen slave
+// of its bus has. It may be that of a program Heracles does not know, so it only warns.
+func canopenPollProblems(nodes []schema.Node, buses []schema.Bus) []Problem {
+	type station struct {
+		bus string
+		id  uint64
+	}
+	slaves := map[station]bool{}
+	for _, n := range nodes {
+		for _, p := range n.Protocols {
+			if p.Protocol == CanopenProtocol && p.Role == CanopenRoleSlave {
+				if id, ok := canopenNodeID(p.Config[CanopenConfigNodeID]); ok {
+					slaves[station{p.Config[CanopenConfigBus], id}] = true
+				}
+			}
 		}
 	}
 	var out []Problem
 	for _, n := range nodes {
 		for _, p := range n.Protocols {
-			if p.Protocol != CanopenProtocol {
+			bus := p.Config[CanopenConfigBus]
+			known := slices.ContainsFunc(buses, func(b schema.Bus) bool { return b.Name == bus })
+			if p.Protocol != CanopenProtocol || p.Role == CanopenRoleSlave || !known {
 				continue
 			}
-			bus, known := canBuses[p.Config[CanopenConfigBus]]
-			if problem, ok := canopenBusProblem(n.Name, p, bus, known); ok {
-				out = append(out, problem)
-			}
-			if p.Role != CanopenRoleMaster {
-				continue
-			}
-			if problem, ok := canopenTargetProblem(n.Name, p, bus, known); ok {
-				out = append(out, problem)
+			for _, id := range canopenPolled(p) {
+				if !slaves[station{bus, id}] {
+					out = append(out, bindingProblem(CodeCanopenNodeIDUnknown, n.Name, "",
+						fmt.Sprintf("Node %q: the canopen master polls node id %d, which no canopen slave on bus %q has.", n.Name, id, bus),
+						"Poll the node id of a slave on the bus, unless a program of a node there answers for this one."))
+				}
 			}
 		}
 	}
 	return out
-}
-
-// canopenBusProblem reports a canopen binding of node that names a bus that
-// is not a declared CAN bus (known false), or one node is not on. A binding
-// that names none is a missing setting (bindingProblems).
-func canopenBusProblem(node string, p schema.ProtocolBinding, bus schema.Bus, known bool) (Problem, bool) {
-	name := p.Config[CanopenConfigBus]
-	switch {
-	case name == "":
-		return Problem{}, false
-	case !known:
-		return bindingProblem(CodeCanopenBusUnknown, node, "",
-			fmt.Sprintf("Node %q: the canopen binding names bus %q, which is not a declared CAN bus.", node, name),
-			"Choose a declared CAN bus for the binding."), true
-	case !slices.Contains(bus.Members, node):
-		return bindingProblem(CodeCanopenNodeNotOnBus, node, "",
-			fmt.Sprintf("Node %q: the canopen binding names bus %q, but the node is not a member of it.", node, name),
-			"Connect the node to the bus, or choose a bus it is on."), true
-	}
-	return Problem{}, false
-}
-
-// canopenTargetProblem reports a canopen master binding of node
-// targeting itself, or targeting a node off its bus (checked only
-// when the bus is known).
-func canopenTargetProblem(node string, p schema.ProtocolBinding, bus schema.Bus, known bool) (Problem, bool) {
-	target := p.Config[CanopenConfigTarget]
-	switch {
-	case target == "":
-		return Problem{}, false
-	case target == node:
-		return bindingProblem(CodeCanopenTargetSelf, node, "",
-			fmt.Sprintf("Node %q: the canopen master's target is the node itself.", node),
-			"Choose another member of the bus as the target."), true
-	case known && !slices.Contains(bus.Members, target):
-		return bindingProblem(CodeCanopenTargetNotOnBus, node, "",
-			fmt.Sprintf("Node %q: the canopen master targets %q, which is not a member of bus %q.", node, target, bus.Name),
-			"Choose a target on the same bus, or connect it to the bus."), true
-	}
-	return Problem{}, false
 }
 
 // hostPortProblems reports each published port that opens a host port and

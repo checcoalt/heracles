@@ -3,7 +3,6 @@ import { ActivityIcon } from '../../../icons';
 import { sampleType } from '../config/sampleConfig';
 import type { LibraryType } from '../types';
 import type { Drawing } from '../drawings/types';
-import { busTaps } from '../topology/wiring';
 import { busFromType, isBusType, occupiedRects, usageByType } from './editorData';
 import {
   addBus,
@@ -18,10 +17,12 @@ import {
   removeLink,
   removeNodes,
   renameBus,
-  setBusBitrate,
+  setBus,
   setConditioning,
 } from './links';
+import { busCandidates } from './linking';
 import { SAMPLE_MODEL } from './sampleModel';
+import type { SceneBus } from '../topology/TopologyScene';
 
 const first = SAMPLE_MODEL.links[0];
 if (!first) throw new Error('the sample has no link');
@@ -73,13 +74,59 @@ describe('links', () => {
     expect(conditioningErrors({ jitterMs: 5, delayMs: 20 })).toEqual({});
   });
 
-  it('renames a bus and moves its bitrate, members following', () => {
-    const bus = SAMPLE_MODEL.buses[0];
+  it('renames a bus and sets its bitrate, its members staying', () => {
+    const [bus] = SAMPLE_MODEL.buses;
     if (!bus) throw new Error('the sample has no bus');
-    const after = renameBus(setBusBitrate(SAMPLE_MODEL, bus.name, 1_000_000), bus.name, 'can-b');
-    expect(after.buses[0]).toMatchObject({ name: 'can-b', bitrate: 1_000_000 });
-    const members = after.nodes.flatMap((n) => n.node.interfaces.filter((i) => i.medium === 'can' && i.bus));
-    expect(members.every((i) => i.bus === 'can-b')).toBe(true);
+    const { members } = bus;
+    const after = renameBus(setBus(SAMPLE_MODEL, 'can-a', { bitrate: 1_000_000, members }), 'can-a', 'can-b');
+    expect(after.buses).toEqual([{ ...bus, name: 'can-b', bitrate: 1_000_000 }]);
+  });
+
+  it('makes the CAN interface a new member lacks, on the side of the bus, and leaves the others', () => {
+    const [bus] = SAMPLE_MODEL.buses;
+    const members = [...(bus?.members ?? []), { node: 'sw-1', iface: 'can0' }];
+    const after = setBus(SAMPLE_MODEL, 'can-a', { bitrate: undefined, members });
+    expect(after.buses[0]).toMatchObject({ members, bitrate: undefined });
+    const ports = (m: typeof after, node: string) =>
+      m.nodes.find((n) => n.node.name === node)?.node.interfaces;
+    expect(ports(after, 'sw-1')?.at(-1)).toEqual({ name: 'can0', medium: 'can', edge: 'bottom' });
+    for (const n of ['plc-1', 'ecu-1']) expect(ports(after, n)).toBe(ports(SAMPLE_MODEL, n));
+  });
+
+  it('offers a bus the free CAN interface of each node, or a new one, but for guests and members', () => {
+    const [bus] = SAMPLE_MODEL.buses;
+    if (!bus) throw new Error('the sample has no bus');
+    const model = {
+      ...SAMPLE_MODEL,
+      buses: [bus, { ...bus, id: 'b', name: 'can-b', members: [] }],
+      nodes: SAMPLE_MODEL.nodes.map((n) =>
+        n.node.name === 'ecu-1'
+          ? {
+              ...n,
+              node: {
+                ...n.node,
+                interfaces: [
+                  ...n.node.interfaces,
+                  { name: 'can1', medium: 'can' as const, edge: 'top' as const },
+                ],
+              },
+            }
+          : n,
+      ),
+    };
+    const offered = (name: string, members: SceneBus['members']) =>
+      busCandidates(model, name, members).map((c) => `${c.node} ${c.isNew ? 'new ' : ''}${c.iface}`);
+    // can0 of plc-1 and of ecu-1 is on can-a; hmi-1 is a vm.
+    expect(offered('can-b', [])).toEqual([
+      'sw-1 new can0',
+      'plc-1 new can1',
+      'ap-1 new can0',
+      'ecu-1 can1',
+      'flow-3 new can0',
+    ]);
+    expect(offered('can-b', [{ node: 'ecu-1', iface: 'can1' }])).not.toContain('ecu-1 can1');
+    // One taken off in the dialog is free again.
+    expect(offered('can-a', [])).toContain('plc-1 can0');
   });
 
   it('checks a bus name', () => {
@@ -91,19 +138,16 @@ describe('links', () => {
     expect(busNameError(SAMPLE_MODEL, bus, 'plc-1')).toBe('A node is already named plc-1.');
   });
 
-  it('adds a bus with no members, and removes it leaving its members untapped', () => {
+  it('adds a bus with no members, and removes it alone', () => {
     const added = addBus(SAMPLE_MODEL, busFromType('can-bus-1', [100, 600]));
     expect(added.buses.at(-1)).toMatchObject({ name: 'can-bus-1', x: 100, y: 600, width: 240 });
-    expect(added.nodes).toBe(SAMPLE_MODEL.nodes);
     const bus = SAMPLE_MODEL.buses[0]?.name ?? '';
     const removed = removeBus(added, bus);
     expect(removed.buses.map((b) => b.name)).toEqual(['can-bus-1']);
-    const can = removed.nodes.flatMap((n) => n.node.interfaces.filter((i) => i.medium === 'can'));
-    expect(can.length).toBeGreaterThan(0);
-    expect(can.every((i) => i.bus === undefined)).toBe(true);
+    expect(removed.nodes.map((n) => n.node.interfaces)).toEqual(added.nodes.map((n) => n.node.interfaces));
   });
 
-  it('removes nodes with their links, bus taps and attached flows', () => {
+  it('removes nodes with their links, bus ends and attached flows', () => {
     const flow = (id: string, node: string): Drawing => ({
       id,
       kind: 'flow',
@@ -118,7 +162,7 @@ describe('links', () => {
     };
     const after = removeNodes(model, new Set(['plc-1']));
     expect(after.links.some((l) => l.a.node === 'plc-1' || l.b.node === 'plc-1')).toBe(false);
-    expect(busTaps(after.nodes, 'can-a')).toEqual([{ node: 'ecu-1', iface: 'can0' }]);
+    expect(after.buses[0]?.members).toEqual([{ node: 'ecu-1', iface: 'can0' }]);
     expect(after.drawings.map((d) => d.id)).toEqual(['kept']);
   });
 

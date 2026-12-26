@@ -15,7 +15,7 @@ const plc = SAMPLE_MODEL.nodes.find((n) => n.node.type === 'OpenPLC')?.node;
 if (!plc) throw new Error('the sample has no OpenPLC');
 const CTX = {
   aps: [],
-  buses: [{ name: 'can-a', members: ['plc-1', 'ecu-1'] }],
+  buses: [{ name: 'can-a', members: [{ node: 'plc-1', iface: 'can0' }] }],
   files: ['files/plc/plc1.st'],
   fileUsers: new Map(),
   dnsNodes: [],
@@ -115,7 +115,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(cards().map((c) => c.hasAttribute('open'))).toEqual([false, true]);
   });
 
-  it('adds a CAN interface on the first bus', async () => {
+  it('adds a free CAN interface, and shows the bus of one that is on it', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     render(
@@ -126,7 +126,11 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.click(screen.getByRole('menuitem', { name: 'CAN interface', hidden: true }));
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
-    expect(next.interfaces.at(-1)).toEqual({ name: 'can1', medium: 'can', edge: 'bottom', bus: 'can-a' });
+    expect(next.interfaces.at(-1)).toEqual({ name: 'can1', medium: 'can', edge: 'bottom' });
+    expect(screen.getAllByText('can-a')[0]?.parentElement?.textContent).toBe('Linked to can-a');
+    // The bus is what takes a member off, not this tab.
+    expect(screen.getAllByText('Take it off in the dialog of can-a to remove.')).toHaveLength(1);
+    expect(screen.getAllByText('Take it off in the dialog of can-a to rename.')).toHaveLength(1);
   });
 
   it('sets up an Enterprise station: it joins an access point, then asks for its credentials', async () => {
@@ -226,17 +230,16 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     });
   });
 
-  it('refuses a setting out of its range, and offers a master the other members of its bus', async () => {
+  it('refuses a setting out of its range, and offers a CANopen binding the buses of its node', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     const node = {
       ...plc,
       name: 'plc-1',
-      interfaces: [{ name: 'can0', medium: 'can' as const, edge: 'bottom' as const, bus: 'can-a' }],
       wire: create(NodeSchema, {
         runtime: plc.wire.runtime,
         protocols: [
-          { protocol: 'canopen', role: 'master', config: { bus: 'can-a' } },
+          { protocol: 'canopen', role: 'master', config: { node_id: '5' } },
           { protocol: 'modbus_tcp', role: 'server', config: { port: '502' } },
         ],
       }),
@@ -245,13 +248,13 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
       <NodeConfigDialog node={node} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
     );
     await user.click(tab('Protocols'));
-    const target = screen.getByRole('combobox', { name: 'Target node', hidden: true });
+    const bus = screen.getByRole('combobox', { name: 'CAN bus', hidden: true });
     expect(
-      within(target)
+      within(bus)
         .getAllByRole('option', { hidden: true })
         .map((o) => o.textContent),
-    ).toEqual(['None', 'ecu-1']);
-    await user.selectOptions(target, 'ecu-1');
+    ).toEqual(['None', 'can-a']);
+    await user.selectOptions(bus, 'can-a');
     const port = screen.getByRole('textbox', { name: /^Port/, hidden: true });
     await user.clear(port);
     await user.type(port, '70000');
@@ -263,7 +266,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
     expect(configFromWire(next.wire).protocols.map((p) => [p.role, p.settings])).toEqual([
-      ['master', { bus: 'can-a', target: 'ecu-1' }],
+      ['master', { bus: 'can-a', node_id: '5' }],
       ['server', { port: '1502' }],
     ]);
   });

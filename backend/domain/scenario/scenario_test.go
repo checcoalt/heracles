@@ -264,9 +264,9 @@ nodes:
 	t.Run("rejects a bus with fewer than two members, which Parse accepts", func(t *testing.T) {
 		const y = `
 nodes:
-  - {name: a, image: img}
+  - {name: a, image: img, interfaces: [{name: can0, can: true}]}
 buses:
-  - {name: canbus-01, kind: can, members: [a]}
+  - {name: canbus-01, members: [{node: a, iface: can0}]}
 `
 		sc, err := Parse([]byte(y))
 		if err != nil {
@@ -660,16 +660,6 @@ nodes:
 	}
 }
 
-// nodeSet builds the byName lookup rawBus.validate expects, one RuntimeImage
-// node per name.
-func nodeSet(names ...string) map[string]schema.Node {
-	m := make(map[string]schema.Node, len(names))
-	for _, n := range names {
-		m[n] = schema.Node{Name: n, Runtime: schema.RuntimeImage}
-	}
-	return m
-}
-
 // TestParseErrors checks malformed descriptors are rejected with an error.
 func TestParseErrors(t *testing.T) {
 	cases := []struct {
@@ -796,19 +786,6 @@ links:
         - node: b
           iface: eth1
 `, "interface 0: interface \"eth1\": address: \"10.0.0.1\" is not an IPv4 address with its prefix length"},
-		{"bus member unknown node", `
-nodes:
-  - {name: a, image: img}
-buses:
-  - {name: can0, kind: can, members: [a, ghost]}
-`, "bus member \"ghost\" is not a declared node"},
-		{"bus duplicate member", `
-nodes:
-  - {name: a, image: img}
-  - {name: b, image: img}
-buses:
-  - {name: can0, kind: can, members: [a, b, a]}
-`, "duplicate bus member \"a\""},
 		{"unknown runtime", `
 nodes:
   - {name: a, runtime: bogus, image: img}

@@ -79,7 +79,7 @@ func problemsOf(t *testing.T, o *Orchestrator) []string {
 // brokenYAML breaks one rule of each kind, in the order they are listed.
 const brokenYAML = `
 nodes:
-  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}}
+  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: can0, can: true}]}
   - {name: guest, runtime: vm, vm: {disk: gone.qcow2, cpu: 1, memory_mib: 1024, firmware: bios}}
   - {name: web, image: img, binds: ["/srv/data:/data", "files/gone:/g"], published_ports: ["8086:8086"]}
   - {name: agent, image: img, actor: true, model_providers: [{name: local, base_url: "http://localhost:11434/v1", model: m}]}
@@ -87,7 +87,7 @@ nodes:
   - {name: gateway, runtime: hardware, hardware: {port: lab, mode: macvlan}}
   - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, ssid: s, frequency_mhz: 2412}}]}
 buses:
-  - {name: canbus-01, kind: can, members: [plc]}
+  - {name: canbus-01, members: [{node: plc, iface: can0}]}
 `
 
 // TestCheckScenarioListsWhatADeployRefuses checks one list holds the problems of
@@ -152,7 +152,7 @@ func TestCheckScenarioListsWhatADeployRefuses(t *testing.T) {
 func TestWarningsDoNotBlockADeploy(t *testing.T) {
 	const plant = "nodes:\n  - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}\n"
 	root := t.TempDir()
-	writeScenario(t, root, "demo", plant+"buses:\n  - {name: can0, kind: can, members: [tank]}\n")
+	writeScenario(t, root, "demo", plant+"buses:\n  - {name: can0}\n")
 	writeSource(t, root, "t.py", "SENSORS = ('level',)\nACTUATORS = ('inflow',)\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	if got, want := problemsOf(t, o), []string{"bus_too_few_members can0", "signal_unwritten tank"}; !slices.Equal(got, want) {
@@ -213,7 +213,7 @@ func TestCheckScenarioUnreadPlant(t *testing.T) {
 // or does not compile, with an authored io map too, is a problem of its node with
 // the compiler's text, beside the scenario's other problems.
 func TestCheckScenarioOpenPLCProgram(t *testing.T) {
-	const y = "nodes:\n  - {name: p, runtime: openplc, openplc: {program: files/p.zip%s}}\nbuses:\n  - {name: can0, kind: can, members: [p]}\n"
+	const y = "nodes:\n  - {name: p, runtime: openplc, openplc: {program: files/p.zip%s}, interfaces: [{name: can0, can: true}]}\nbuses:\n  - {name: can0, members: [{node: p, iface: can0}]}\n"
 	cases := []struct{ name, io, content, message string }{
 		{"missing", "", "", "files/p.zip does not exist"},
 		{"missing with an io map", `, io: {level: "%ID0"}`, "", "files/p.zip does not exist"},

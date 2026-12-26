@@ -26,8 +26,6 @@ export interface NodeInterface {
   /** "WPA2 personal"; an authored secret is never shown, only that it is set. */
   security?: string;
   bridge?: string;
-  /** CAN: the bus it taps. */
-  bus?: string;
   /** Wi-Fi: the channel's frequency, in MHz; a station has none, following its access point. */
   frequencyMhz?: number;
   /** Wi-Fi access point: the SSID is not broadcast. */

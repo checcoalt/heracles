@@ -685,7 +685,8 @@ func spareNodes() []schema.Node {
 	nodes[0].Gateway = "10.0.9.254"
 	nodes[0].Interfaces = append(nodes[0].Interfaces,
 		schema.Interface{Name: "eth9", Address: "10.0.9.1/24"},
-		schema.Interface{Name: "wlan0", Address: "10.0.8.1/24", Radio: &schema.Radio{}})
+		schema.Interface{Name: "wlan0", Address: "10.0.8.1/24", Radio: &schema.Radio{}},
+		schema.Interface{Name: "can0", CAN: true})
 	return nodes
 }
 

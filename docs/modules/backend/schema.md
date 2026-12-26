@@ -51,8 +51,10 @@ classDiagram
         Node, Iface
     }
     class Bus {
-        Name, Kind, Members
-        CAN CANBus
+        Name
+        Members Endpoint[]
+        Bitrate
+        +Member(node) Endpoint, bool
     }
     class NetworkDeviceConfig {
         Mode NetworkMode
@@ -87,9 +89,9 @@ classDiagram
 | `Node` | One node: its `ID`, stable within its topology and kept across a rename (empty in a node type's body), its `Name`, which every reference (links, buses, layout, annotations, signal bindings) uses, its `Type` and the fields it `Configured` itself (the others hold the type's defaults), runtime, image source, per-runtime spec (`Plant`, `Controller`, `VMSource`, `OpenPLCSource`, `HardwareSpec`, `ProxyConfig`, `DNSConfig`), interfaces, container posture (`Resources`, `ContainerSecurity`, `Egress`) and, for an AI actor, its `ModelProvider` chain. |
 | `Bind`, `BindMode` | A file of the scenario or a folder of the host a node gets, where, and what it may do with it: read it (`ro`), change a copy of its own (`copy`) or write it in place (`rw`). `ParseBinds` reads and checks the entries of `scenario.yaml` and of the wire, `BindEntries` writes them. |
 | `FileUse` | What a file is to the node that names it: its code, the source of a bind or a vm image. `Node.EachFile` visits every field that names a file, the one list of them, and `Topology.RenameFile` makes them follow a renamed file or folder. |
-| `Interface` | One interface of a node, sole owner of its name, address and MAC, whether or not a link plugs into it; a `Radio` makes it wireless, and a radio with a `Port` is a real host radio. |
+| `Interface` | One interface of a node, sole owner of its name, address and MAC, whether or not a link plugs into it; a `Radio` makes it wireless, and a radio with a `Port` is a real host radio; `CAN` makes it a CAN interface, which has none of address, MAC and radio. |
 | `Link`, `Endpoint`, `Conditioning` | A cable between two declared interfaces, named by node and interface, with per-direction delay, jitter, loss, corruption and rate, whose limits `Conditioning.Validate` checks for the YAML, the API and the netlink adapter. `Wireless` is set by validation, never authored. |
-| `Bus`, `CANBus` | A shared medium joining several nodes; the only kind is CAN. |
+| `Bus` | A CAN bus: a cable with an `Endpoint` on a CAN interface of each member, one per node, and its bitrate. |
 | `NetworkDeviceConfig`, `RoutingConfig` | A `network` node's behavior: its mode (switch, router or firewall), VLANs, mirrors, NAT, allow rules, rate limits, WireGuard, and the FRR protocols (OSPF, BGP, RIP, IS-IS) and VRRP. |
 | `NodeType` | A reusable node body, of the shared library or carried by a scenario. On a type listed from the library, `Custom` marks the user's own, `Revision` is what an update must name and `LoadError` why it cannot be used. |
 | `ProtocolType`, `ProtocolRole`, `FieldSpec` | A protocol library entry: the label, the roles, the settings with their kind, range, pattern and default, which the editor renders and `domain/scenario` checks, and the format of a signal's address. |
@@ -167,7 +169,7 @@ flowchart LR
     API -- "proto conversion" --> SCH
 ```
 
-- **Configuration:** none. `schema` reads no `config.toml` key; the bitrate of a CAN bus with no `CAN` block is `DefaultCANBitrate`, the same on every host.
+- **Configuration:** none. `schema` reads no `config.toml` key; the bitrate of a CAN bus that authors none is `DefaultCANBitrate`, the same on every host.
 - **Host resources:** none. No files, processes, network or environment.
 
 ## Invariants and errors

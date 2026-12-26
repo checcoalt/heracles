@@ -36,7 +36,7 @@ expected = None
 def connect():
     s = socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
     try:
-        s.bind(("vcan0",))
+        s.bind(("can0",))
     except OSError:  # the node is not on its bus yet
         s.close()
         return None
@@ -75,7 +75,7 @@ func TestControlCANBusSurvivesARestartedMember(t *testing.T) {
 	const id = "e2e-can-restart"
 	const idA, idB, idC = 0x100, 0x101, 0x102
 	createScenario(t, srv, id)
-	topology := &heraclesv1.Topology{Buses: []*heraclesv1.Bus{{Name: "canbus-01", Kind: "can", Members: []string{"a", "b", "c"}}}}
+	topology := &heraclesv1.Topology{Buses: []*heraclesv1.Bus{{Name: "canbus-01"}}}
 	for _, n := range []struct {
 		name       string
 		own, heard int
@@ -86,7 +86,9 @@ func TestControlCANBusSurvivesARestartedMember(t *testing.T) {
 			Name:       n.name,
 			Runtime:    "controller",
 			Controller: &heraclesv1.Controller{Script: script, Step: durationpb.New(20 * time.Millisecond)},
+			Interfaces: []*heraclesv1.Interface{{Name: "can0", Can: true}},
 		})
+		topology.Buses[0].Members = append(topology.Buses[0].Members, &heraclesv1.Endpoint{Node: n.name, Iface: "can0"})
 	}
 	putTopology(t, srv, id, topology)
 	deploy(t, srv, id)

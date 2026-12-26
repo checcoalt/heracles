@@ -133,7 +133,8 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
   opens a drawer with the script a deploy would run for the node as it is being edited, rendered by the
   backend, the secrets of its fields hidden; it works while deployed too.
 - **Link and bus** (`config/LinkDialog`, `config/BusDialog`): conditioning per direction; a bus's
-  name, bitrate and members. A bus whose bitrate nobody chose shows 500k, the default, and saves none.
+  name, bitrate and members. **Add member** joins a node by its first free CAN interface, or by a new
+  one; a node of its members is taken off there too, and keeps the interface. A bus whose bitrate nobody chose shows 500k, the default, and saves none.
 - **Running link** (`config/LiveLinkDialog`), in place of the link dialog while the scenario runs or is
   paused: the conditioning in force, the deployed scenario's value under each field, Apply now and Back
   to scenario values. Both change the running link alone, through ConditionLink, until Stop: the canvas,

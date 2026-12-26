@@ -1,6 +1,8 @@
 import { clone, create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 import {
+  BusSchema,
+  InterfaceSchema,
   NodeLayoutSchema,
   NodeSchema,
   NodeTypeSchema,
@@ -97,6 +99,85 @@ describe('mergeTopology', () => {
     expect(merged.nodes.map((n) => n.name)).toEqual(['plc-1']);
     expect(merged.links).toEqual([]);
     expect(Object.keys(merged.layout)).toEqual(['plc-1']);
+  });
+
+  describe('the members of a bus', () => {
+    const can = (node: string, iface = 'can0') => ({ node, iface });
+    /** The base with ids, a CAN interface on each node and a bus on both, changed by `change`. */
+    const at = (change: (t: Topology) => void) =>
+      edited((t) => {
+        for (const name of ['io-1', 'rtu-1']) t.nodes.push(create(NodeSchema, { name }));
+        for (const n of t.nodes) {
+          n.id = n.name;
+          n.interfaces.push(create(InterfaceSchema, { name: 'can0', can: true }));
+        }
+        t.buses = [create(BusSchema, { name: 'can-a', members: [can('plc-1'), can('hmi-1')] })];
+        change(t);
+      });
+    const members = (mine: (t: Topology) => void, theirs: (t: Topology) => void) =>
+      mergeTopology(
+        at(() => undefined),
+        at(mine),
+        at(theirs),
+      ).buses[0]?.members.map((m) => `${m.node} ${m.iface}`);
+    const put = (t: Topology, ...list: ReturnType<typeof can>[]) => {
+      t.buses = [create(BusSchema, { name: 'can-a', members: list })];
+    };
+
+    it('follow a rename, and go with a node that is gone', () => {
+      const rename = (t: Topology) => {
+        const n = node(t, 'plc-1');
+        if (n) n.name = 'plc-main';
+        put(t, can('plc-main'), can('hmi-1'));
+      };
+      const drop = (t: Topology) => {
+        t.nodes = t.nodes.filter((n) => n.name !== 'hmi-1');
+        t.links = [];
+        put(t, can('plc-1'));
+      };
+      expect(members(rename, drop)).toEqual(['plc-main can0']);
+    });
+
+    it('keep what each side adds and takes off', () => {
+      expect(
+        members(
+          (t) => {
+            put(t, can('plc-1'), can('hmi-1'), can('io-1'));
+          },
+          (t) => {
+            put(t, can('plc-1'), can('rtu-1'));
+          },
+        ),
+      ).toEqual(['plc-1 can0', 'io-1 can0', 'rtu-1 can0']);
+    });
+
+    it('go with an interface that the other side removed', () => {
+      const unplug = (t: Topology) => {
+        const n = node(t, 'hmi-1');
+        if (n) n.interfaces = n.interfaces.filter((i) => !i.can);
+        put(t, can('plc-1'));
+      };
+      const add = (t: Topology) => {
+        put(t, can('plc-1'), can('hmi-1'), can('io-1'));
+      };
+      expect(members(add, unplug)).toEqual(['plc-1 can0', 'io-1 can0']);
+      // Free on their side before, joined on mine meanwhile.
+      const free = (t: Topology) => {
+        const n = node(t, 'io-1');
+        if (n) n.interfaces = [];
+      };
+      expect(members(add, free)).toEqual(['plc-1 can0', 'hmi-1 can0']);
+    });
+
+    it('stay whole on a bus one side deleted and the other changed', () => {
+      const remove = (t: Topology) => {
+        t.buses = [];
+      };
+      const rate = (t: Topology) => {
+        if (t.buses[0]) t.buses[0].bitrate = 125_000;
+      };
+      expect(members(remove, rate)).toEqual(['plc-1 can0', 'hmi-1 can0']);
+    });
   });
 
   it('follows a rename on one side into the other side edits and references', () => {

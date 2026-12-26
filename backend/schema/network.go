@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strconv"
 	"time"
 )
 
@@ -103,27 +102,11 @@ const (
 	LinkKindWifi LinkKind = "wifi"
 )
 
-// Endpoint is one side of a link: an interface the node declares, named by
-// node and interface. Address, MAC and radio belong to the Interface.
+// Endpoint is one end of a link or of a bus: an interface the node declares,
+// named by node and interface. Address, MAC and radio belong to the Interface.
 type Endpoint struct {
 	Node  string `yaml:"node,omitempty"`
 	Iface string `yaml:"iface,omitempty"`
-}
-
-// BusKind identifies the shared medium a Bus carries.
-type BusKind string
-
-const (
-	// BusKindCAN is a CAN bus.
-	BusKindCAN BusKind = "can"
-)
-
-// allBusKinds lists every BusKind value.
-var allBusKinds = []BusKind{BusKindCAN}
-
-// Valid reports whether k is one of the known bus kinds.
-func (k BusKind) Valid() bool {
-	return slices.Contains(allBusKinds, k)
 }
 
 // MaxCANBitrate is the highest bitrate classic CAN (ISO 11898-1) runs at,
@@ -134,27 +117,23 @@ const MaxCANBitrate = 1_000_000
 // authors none.
 const DefaultCANBitrate = 500_000
 
-// CANBus authors a BusKindCAN bus's line settings.
-type CANBus struct {
-	// Bitrate is the bus's bit rate in bits per second, at most
-	// MaxCANBitrate.
-	Bitrate int `yaml:"bitrate,omitempty"`
-}
-
-// CANIface names the interface of the CAN bus at index in its members. It is
-// local to each member's namespace, so it never collides across nodes.
-func CANIface(index int) string {
-	return "vcan" + strconv.Itoa(index)
-}
-
-// Bus is a validated shared medium joining N nodes.
+// Bus is a validated CAN bus: a cable with an end on a CAN interface of each
+// member.
 type Bus struct {
 	Name    string
-	Kind    BusKind
-	Members []string
-	// CAN is a BusKindCAN bus's line settings; nil applies
+	Members []Endpoint
+	// Bitrate is in bits per second, at most MaxCANBitrate; 0 applies
 	// DefaultCANBitrate.
-	CAN *CANBus
+	Bitrate int
+}
+
+// Member returns the end of b on node, which has at most one.
+func (b Bus) Member(node string) (Endpoint, bool) {
+	i := slices.IndexFunc(b.Members, func(m Endpoint) bool { return m.Node == node })
+	if i < 0 {
+		return Endpoint{}, false
+	}
+	return b.Members[i], true
 }
 
 // VlanMode is how a bridge port carries its VLANs.

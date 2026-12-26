@@ -9,7 +9,6 @@ import {
   type Side,
 } from '../screens/scenarioEditor/drawings/types';
 import type { PlacedNode, SceneBus } from '../screens/scenarioEditor/topology/TopologyScene';
-import { busTaps } from '../screens/scenarioEditor/topology/wiring';
 import type {
   Edge,
   NodeInterface,
@@ -37,7 +36,6 @@ import { same } from './same';
 import {
   AnnotationSchema,
   BusSchema,
-  CanBusSchema,
   InterfaceSchema,
   LinkSchema,
   NodeSchema,
@@ -99,7 +97,7 @@ export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): L
               role: i.radio.role as WifiRole,
               radio: radioFields(i.radio),
             }
-          : { name: i.name, medium: 'ethernet' as const },
+          : { name: i.name, medium: i.can ? ('can' as const) : ('ethernet' as const) },
       ),
       descriptor: t,
     };
@@ -304,47 +302,18 @@ const MIN_BUS_WIDTH = 240;
  */
 export function modelFromWire(t: Topology, icon: IconFinder): CanvasModel {
   const types = new Map(t.types.map((x) => [x.id, x]));
-  // The buses each node is a member of, in the order the topology lists them.
-  const busesOf = new Map<string, string[]>();
-  for (const b of t.buses) for (const m of b.members) busesOf.set(m, [...(busesOf.get(m) ?? []), b.name]);
-
   const nodes: PlacedNode[] = t.nodes.map((n, index) => {
     const layout = Object.hasOwn(t.layout, n.name) ? t.layout[n.name] : undefined;
     const placed = new Map((layout?.interfaces ?? []).map((l) => [l.name, l]));
     const edge = (name: string): Edge => edgeFromWire(placed.get(name)?.placement);
-    const declared = new Set(n.interfaces.map((i) => i.name));
-    const wired: NodeInterface[] = n.interfaces.map((i) => ({
+    const interfaces: NodeInterface[] = n.interfaces.map((i) => ({
       name: i.name,
-      medium: i.radio ? 'wifi' : 'ethernet',
+      medium: i.radio ? 'wifi' : i.can ? 'can' : 'ethernet',
       edge: edge(i.name),
       ...(i.radio && radioFields(i.radio)),
       ...(i.address && { address: i.address }),
       ...(i.mac && { mac: i.mac }),
     }));
-    // CAN taps are canvas pins only: the layout names them, else one per bus the node is on.
-    const memberOf = busesOf.get(n.name) ?? [];
-    const memberSet = new Set(memberOf);
-    const pins = [...placed.values()].filter(
-      (l) => l.name !== '' && !declared.has(l.name) && (l.bus ? memberSet.has(l.bus) : memberOf.length > 0),
-    );
-    const unassigned = memberOf.filter((b) => !pins.some((p) => p.bus === b));
-    const usedNames = new Set(declared);
-    const can: NodeInterface[] = [];
-    for (const p of pins) {
-      // A pin without a bus taps the next bus not drawn from a pin of its own, by order.
-      const bus = p.bus || unassigned.shift();
-      if (!bus || usedNames.has(p.name)) continue;
-      usedNames.add(p.name);
-      can.push({ name: p.name, medium: 'can', edge: edge(p.name), bus });
-    }
-    let nextCan = 0;
-    for (const bus of unassigned) {
-      while (usedNames.has(`can${String(nextCan)}`)) nextCan += 1;
-      const name = `can${String(nextCan)}`;
-      nextCan += 1;
-      usedNames.add(name);
-      can.push({ name, medium: 'can', edge: 'bottom', bus });
-    }
     const descriptor = types.get(n.type);
     const node: TopologyNodeData = {
       name: n.name,
@@ -355,7 +324,7 @@ export function modelFromWire(t: Topology, icon: IconFinder): CanvasModel {
       ...(descriptor && { descriptor }),
       category: n.category,
       icon: icon(n.ui?.icon ?? ''),
-      interfaces: [...wired, ...can],
+      interfaces,
       id: nodeId(n),
       wire: n,
     };
@@ -365,7 +334,7 @@ export function modelFromWire(t: Topology, icon: IconFinder): CanvasModel {
 
   const byName = new Map(nodes.map((p) => [p.node.name, p]));
   const buses: SceneBus[] = t.buses.map((b) => {
-    const members = b.members.flatMap((m) => byName.get(m) ?? []);
+    const members = b.members.flatMap((m) => byName.get(m.node) ?? []);
     const xs = members.map((p) => p.x);
     const right = members.length > 0 ? Math.max(...members.map((p) => p.x + nodeBox(p, 'card').width)) : 0;
     const left = members.length > 0 ? Math.min(...xs) : 0;
@@ -375,7 +344,8 @@ export function modelFromWire(t: Topology, icon: IconFinder): CanvasModel {
       // The backend gives a bus no id: its name when it is read is the canvas's.
       id: b.name,
       name: b.name,
-      ...(b.can && b.can.bitrate > 0 && { bitrate: b.can.bitrate }),
+      ...(b.bitrate > 0 && { bitrate: b.bitrate }),
+      members: b.members.map(({ node, iface }) => ({ node, iface })),
       x: at?.x ?? left,
       y: at?.y ?? bottom + 80,
       width: Math.max(MIN_BUS_WIDTH, right - left),
@@ -390,26 +360,24 @@ export function modelFromWire(t: Topology, icon: IconFinder): CanvasModel {
 
 /**
  * The canvas as a wire topology to save. Each node starts from the body it was read from, so what
- * the canvas does not edit is kept; signals and drawings it cannot show come from what was last
- * saved (`base`).
+ * the canvas does not edit is kept.
  */
-export function modelToWire(model: CanvasModel, base: Topology): Topology {
+export function modelToWire(model: CanvasModel): Topology {
   const nodes = model.nodes.map((p) => {
     const node = clone(NodeSchema, p.node.wire);
     node.name = p.node.name;
     // A copy has an id of its own; an unset one reads as the name on the backend.
     node.id = p.node.id ?? '';
     const before = new Map(node.interfaces.map((i) => [i.name, i]));
-    node.interfaces = p.node.interfaces
-      .filter((i) => i.medium !== 'can')
-      .map((i): Interface => {
-        const kept = before.get(i.name);
-        const out = kept ? clone(InterfaceSchema, kept) : create(InterfaceSchema, { name: i.name });
-        out.address = i.address ?? '';
-        out.mac = i.mac ?? '';
-        if (i.medium === 'wifi') out.radio = radioToWire(i);
-        return out;
-      });
+    node.interfaces = p.node.interfaces.map((i): Interface => {
+      const kept = before.get(i.name);
+      const out = kept ? clone(InterfaceSchema, kept) : create(InterfaceSchema, { name: i.name });
+      out.address = i.address ?? '';
+      out.mac = i.mac ?? '';
+      out.can = i.medium === 'can';
+      if (i.medium === 'wifi') out.radio = radioToWire(i);
+      return out;
+    });
     node.configured = configuredFields(p.node.wire, node);
     return node;
   });
@@ -420,11 +388,7 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
       {
         x: p.x,
         y: p.y,
-        interfaces: p.node.interfaces.map((i) => ({
-          name: i.name,
-          placement: i.edge,
-          bus: i.medium === 'can' ? (i.bus ?? '') : '',
-        })),
+        interfaces: p.node.interfaces.map((i) => ({ name: i.name, placement: i.edge })),
       },
     ]),
   );
@@ -440,20 +404,9 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
     });
   });
 
-  const oldBuses = new Map(base.buses.map((b) => [b.name, b]));
-  const buses = model.buses.map((b) => {
-    const kept = oldBuses.get(b.name);
-    const on = new Set(busTaps(model.nodes, b.name).map((t) => t.node));
-    // Members keep the order they were saved in, so a merge sees only those that changed.
-    const members = [...new Set([...(kept?.members.filter((m) => on.has(m)) ?? []), ...on])];
-    const out = kept
-      ? create(BusSchema, { ...clone(BusSchema, kept), members })
-      : create(BusSchema, { name: b.name, kind: 'can', members });
-    // The canvas decides the bitrate, none being the default.
-    if (b.bitrate) out.can = create(CanBusSchema, { bitrate: b.bitrate });
-    else delete out.can;
-    return out;
-  });
+  const buses = model.buses.map((b) =>
+    create(BusSchema, { name: b.name, members: [...b.members], bitrate: b.bitrate ?? 0 }),
+  );
   const busLayout = Object.fromEntries(model.buses.map((b) => [b.name, { x: b.x, y: b.y }]));
 
   // An attached flow end is saved at its node's corner; the anchor, not the point, places it.
@@ -631,7 +584,7 @@ export async function openScenario(id: string, adopt: Adopt): Promise<OpenScenar
     let revision = read.revision;
     const save = (model: CanvasModel) =>
       call(async () => {
-        const sent = modelToWire(model, base);
+        const sent = modelToWire(model);
         // A file saved from this tab moved the revision on: the canvas writes after it.
         revision = await revisions.write(
           revision,
@@ -649,7 +602,7 @@ export async function openScenario(id: string, adopt: Adopt): Promise<OpenScenar
         return revisions.latest(theirs.revision) === mine ? undefined : theirs;
       });
     const rebase = (model: CanvasModel, { topology: theirs, revision: at }: TopologyAt) => {
-      const merged = mergeTopology(base, modelToWire(model, base), theirs);
+      const merged = mergeTopology(base, modelToWire(model), theirs);
       const changed = !same(base, theirs);
       base = theirs;
       revision = at;

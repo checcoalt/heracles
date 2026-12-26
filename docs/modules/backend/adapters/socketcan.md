@@ -104,9 +104,9 @@ sequenceDiagram
     participant R as Relay
     M->>R: NewRelay(ctx, members, bitrate, txQueueFrames, restart, tap), running with no member
     loop each member
-        M->>C: CreateInterface(ctx, netns, vcanN)
+        M->>C: CreateInterface(ctx, netns, iface)
         C->>K: netlink LinkAdd vcan, up
-        M->>C: OpenSocket(ctx, netns, vcanN)
+        M->>C: OpenSocket(ctx, netns, iface)
         C->>K: nsthread.In: socket, bind
         C-->>M: Conn
         M->>R: Join(member, conn)

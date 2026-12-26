@@ -81,14 +81,14 @@ describe('a canvas over the scenario types', () => {
     if (!type) throw new Error('no type');
     const empty = create(TopologySchema);
     const placed = nodeFromType(type, 'box', [0, 0]);
-    const asPlaced = modelToWire({ ...modelFromWire(empty, icon), nodes: [placed] }, empty);
+    const asPlaced = modelToWire({ ...modelFromWire(empty, icon), nodes: [placed] });
     expect(asPlaced.types.map((t) => t.id)).toEqual(['linux']);
     expect(asPlaced.nodes[0]?.configured).toEqual([]);
     const cfg = configFromWire(placed.node.wire);
     const draft = { ...cfg.draft, image: { ...cfg.draft.image, env: [] } };
     const wire = configured(placed.node.wire, { ...cfg, draft });
     const edited = { ...placed, node: { ...placed.node, wire } };
-    const saved = modelToWire({ ...modelFromWire(empty, icon), nodes: [edited] }, empty);
+    const saved = modelToWire({ ...modelFromWire(empty, icon), nodes: [edited] });
     expect(saved.nodes[0]).toMatchObject({ env: [], configured: ['env'] });
   });
 
@@ -107,7 +107,7 @@ describe('a node pasted where its type has another version', () => {
     const clip = copy(modelFromWire(topology(node()), icon), 'other', ['a'], []);
     const model = modelFromWire(there, icon);
     const { content } = paste(model, clip, 0, 0);
-    const saved = modelToWire({ ...model, nodes: [...content.nodes] }, there);
+    const saved = modelToWire({ ...model, nodes: [...content.nodes] });
     expect(saved.types).toHaveLength(1);
     expect(saved.types[0]?.node?.env).toEqual(['LOG=trace']);
     expect(saved.nodes.map((n) => [n.env, n.configured])).toEqual([

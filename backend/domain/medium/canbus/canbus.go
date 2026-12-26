@@ -1,14 +1,17 @@
-// Package canbus is the CAN medium: each authored bus becomes one vcan
-// interface per member, inside that member's namespace, joined by a relay
-// that carries every frame to the other members at the bus's bitrate with
-// identifier arbitration and frame-level fault confinement. Kernel access
+// Package canbus is the CAN medium: each CAN interface of a node becomes a vcan
+// interface inside its namespace, and each bus a relay that carries every frame
+// of a member to the others at the bus's bitrate with identifier arbitration
+// and frame-level fault confinement. An interface no bus joins stays without
+// one. Kernel access
 // goes through the Medium port (adapters/socketcan in production).
 package canbus
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -32,23 +35,22 @@ type Medium interface {
 	OpenSocket(ctx context.Context, netnsPath, iface string) (socketcan.Conn, error)
 }
 
-// Manager builds a scenario's CAN buses and tears them down. A bus runs from the first
-// Attach to Teardown; its members come and go one at a time.
+// Manager builds a scenario's CAN interfaces and buses and tears them down. A bus runs
+// from the first Attach to Teardown; its members come and go one at a time.
 type Manager struct {
-	host          Medium
-	buses         []schema.Bus
+	host  Medium
+	buses []schema.Bus
+	// free are the CAN interfaces no bus joins.
+	free          []schema.Endpoint
 	txQueueFrames int
 	rec           Recorder
 	// relays holds each bus's relay by bus index; nil until the first Attach.
 	relays []*socketcan.Relay
-	// wired holds the namespace of every member on its bus.
-	wired map[part]string
-	// ledger holds what each member acquired, tagged with its part.
+	// wired holds the namespace each interface is up in, on its bus if it has one.
+	wired map[schema.Endpoint]string
+	// ledger holds what each interface acquired, tagged with its endpoint.
 	ledger medium.Ledger
 }
-
-// part is one member of one bus, both by index.
-type part struct{ bus, member int }
 
 // FrameSize is the size of the raw struct can_frame a Recorder receives,
 // re-exported so callers above the domain need not reach the adapter.
@@ -73,10 +75,21 @@ const (
 	restart = 100 * time.Millisecond
 )
 
-// NewManager returns a Manager wiring buses through host once Attach runs; rec, when
-// not nil, is told every frame and controller event.
-func NewManager(host Medium, buses []schema.Bus, rec Recorder) *Manager {
-	return &Manager{host: host, buses: buses, txQueueFrames: txQueueFrames, rec: rec, wired: map[part]string{}}
+// NewManager returns a Manager making the CAN interfaces of nodes and wiring buses
+// through host once Attach runs; rec, when not nil, is told every frame and controller
+// event.
+func NewManager(host Medium, nodes []schema.Node, buses []schema.Bus, rec Recorder) *Manager {
+	m := &Manager{host: host, buses: buses, txQueueFrames: txQueueFrames, rec: rec, wired: map[schema.Endpoint]string{}}
+	for _, n := range nodes {
+		for _, i := range n.Interfaces {
+			e := schema.Endpoint{Node: n.Name, Iface: i.Name}
+			onBus := slices.ContainsFunc(buses, func(b schema.Bus) bool { return slices.Contains(b.Members, e) })
+			if i.CAN && !onBus {
+				m.free = append(m.free, e)
+			}
+		}
+	}
+	return m
 }
 
 // tap returns the relay tap reporting bus's frames to the recorder by
@@ -86,14 +99,15 @@ func (m *Manager) tap(bus schema.Bus) socketcan.Tap {
 		return nil
 	}
 	return func(at time.Time, from int, frame [socketcan.FrameSize]byte) {
-		m.rec.CANFrame(bus.Name, bus.Members[from], at, frame)
+		m.rec.CANFrame(bus.Name, bus.Members[from].Node, at, frame)
 	}
 }
 
 // Attach puts on its buses every member in netnsByNode, the namespaces of the nodes that
-// run, that is not on them yet, and reports those that joined each bus. A member missing
-// from netnsByNode stays on its buses until its DetachNode. One that cannot be reached
-// is a fault of its own, and is tried again by the next Attach.
+// run, that is not on them yet, and reports those that joined each bus; then it makes the
+// other CAN interfaces of those nodes. A member missing from netnsByNode stays on its
+// buses until its DetachNode. One that cannot be reached is a fault of its own, and is
+// tried again by the next Attach.
 func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) (faults []medium.Fault) {
 	if m.relays == nil {
 		for _, bus := range m.buses {
@@ -102,79 +116,93 @@ func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 	}
 	for i, bus := range m.buses {
 		var joined []string
-		for j, node := range bus.Members {
-			netns, running := netnsByNode[node]
-			if !running || m.wired[part{i, j}] == netns {
+		for j, e := range bus.Members {
+			if !m.lacks(e, netnsByNode) {
 				continue
 			}
-			if err := m.attach(ctx, part{i, j}, netns); err != nil {
-				faults = append(faults, m.fault(part{i, j}, err))
+			if err := m.attach(ctx, e, netnsByNode[e.Node], m.relays[i], j); err != nil {
+				faults = append(faults, fault(e, err))
 				continue
 			}
-			joined = append(joined, node)
+			joined = append(joined, e.Node)
 		}
 		if len(joined) > 0 {
 			report(fmt.Sprintf("CAN bus %s wired: %s", bus.Name, strings.Join(joined, ", ")))
 		}
 	}
-	return faults
-}
-
-// DetachNode takes node, which does not run, off its buses: each goes on between its
-// other members.
-func (m *Manager) DetachNode(ctx context.Context, node string, _ map[string]string) (faults []medium.Fault) {
-	for i, bus := range m.buses {
-		// -1 for a node not on the bus, which holds nothing
-		p := part{i, slices.Index(bus.Members, node)}
-		if err := m.detach(ctx, p); err != nil {
-			faults = append(faults, m.fault(p, err))
+	for _, e := range m.free {
+		if !m.lacks(e, netnsByNode) {
+			continue
 		}
+		if err := m.attach(ctx, e, netnsByNode[e.Node], nil, 0); err != nil {
+			faults = append(faults, fault(e, err))
+			continue
+		}
+		report(fmt.Sprintf("interface %s:%s created, no bus", e.Node, e.Iface))
 	}
 	return faults
 }
 
-// fault is err as the fault of p's node.
-func (m *Manager) fault(p part, err error) medium.Fault {
-	node := m.buses[p.bus].Members[p.member]
-	return medium.Fault{Nodes: []string{node}, Err: fmt.Errorf("bus %d: node %q: %w", p.bus, node, err)}
+// lacks reports whether the node of e runs, in netnsByNode, without e in its namespace.
+func (m *Manager) lacks(e schema.Endpoint, netnsByNode map[string]string) bool {
+	netns, running := netnsByNode[e.Node]
+	return running && m.wired[e] != netns
 }
 
-// attach creates p's interface in the namespace at netnsPath and puts a socket on it on the
-// bus. When a step fails what was made is undone; a failure to is joined to the error.
-func (m *Manager) attach(ctx context.Context, p part, netnsPath string) error {
-	// What it holds in the namespace it had before, or an earlier detach left
-	if err := m.detach(ctx, p); err != nil {
-		return err
+// DetachNode takes node, which does not run, off its buses, which go on between their
+// other members, and removes its interfaces.
+func (m *Manager) DetachNode(ctx context.Context, node string, _ map[string]string) []medium.Fault {
+	if err := m.detach(ctx, func(e schema.Endpoint) bool { return e.Node == node }); err != nil {
+		return []medium.Fault{{Nodes: []string{node}, Err: err}}
 	}
-	relay, iface := m.relays[p.bus], schema.CANIface(p.bus)
-	if err := m.host.CreateInterface(ctx, netnsPath, iface); err != nil {
-		return err
-	}
-	m.ledger.Add(medium.Resource{Tag: p, Release: func(ctx context.Context) error {
-		return errors.Join(relay.Leave(p.member), m.host.RemoveInterface(ctx, netnsPath, iface))
-	}})
-	conn, err := m.host.OpenSocket(ctx, netnsPath, iface)
-	if err != nil {
-		return errors.Join(err, m.detach(ctx, p))
-	}
-	relay.Join(p.member, conn)
-	m.wired[p] = netnsPath
 	return nil
 }
 
-// detach takes p off its bus and removes its interface. It does nothing for a member that
-// holds nothing; what fails stays on the ledger.
-func (m *Manager) detach(ctx context.Context, p part) error {
-	delete(m.wired, p)
-	return m.ledger.ReleaseMatching(ctx, func(tag any) bool { return tag == p })
+// fault is err as the fault of the node of e.
+func fault(e schema.Endpoint, err error) medium.Fault {
+	return medium.Fault{Nodes: []string{e.Node}, Err: fmt.Errorf("interface %s:%s: %w", e.Node, e.Iface, err)}
+}
+
+// attach creates e in the namespace at netnsPath and, unless relay is nil, puts a socket
+// on it on that bus, as its given member. When a step fails what was made is undone; a
+// failure to is joined to the error.
+func (m *Manager) attach(ctx context.Context, e schema.Endpoint, netnsPath string, relay *socketcan.Relay, member int) error {
+	own := func(held schema.Endpoint) bool { return held == e }
+	// What it holds in the namespace it had before, or an earlier detach left
+	if err := m.detach(ctx, own); err != nil {
+		return err
+	}
+	if err := m.host.CreateInterface(ctx, netnsPath, e.Iface); err != nil {
+		return err
+	}
+	m.ledger.Add(medium.Resource{Tag: e, Release: func(ctx context.Context) error {
+		var left error
+		if relay != nil {
+			left = relay.Leave(member)
+		}
+		return errors.Join(left, m.host.RemoveInterface(ctx, netnsPath, e.Iface))
+	}})
+	if relay != nil {
+		conn, err := m.host.OpenSocket(ctx, netnsPath, e.Iface)
+		if err != nil {
+			return errors.Join(err, m.detach(ctx, own))
+		}
+		relay.Join(member, conn)
+	}
+	m.wired[e] = netnsPath
+	return nil
+}
+
+// detach takes the interfaces match accepts off their buses and removes them, returning
+// the first error; what fails stays on the ledger.
+func (m *Manager) detach(ctx context.Context, match func(schema.Endpoint) bool) error {
+	maps.DeleteFunc(m.wired, func(e schema.Endpoint, _ string) bool { return match(e) })
+	return m.ledger.ReleaseMatching(ctx, func(tag any) bool { return match(tag.(schema.Endpoint)) })
 }
 
 // bitrate is the bit rate bus runs at: its authored one, or schema.DefaultCANBitrate.
 func bitrate(bus schema.Bus) int {
-	if bus.CAN != nil {
-		return bus.CAN.Bitrate
-	}
-	return schema.DefaultCANBitrate
+	return cmp.Or(bus.Bitrate, schema.DefaultCANBitrate)
 }
 
 // Teardown stops every relay, so that no bus carries on while its members leave it one by

@@ -1,6 +1,6 @@
 import type { Node } from '../../../api/generated/heracles/v1/topology_pb';
 import type { ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
-import type { SceneLink } from '../topology/TopologyScene';
+import type { SceneBus, SceneLink } from '../topology/TopologyScene';
 import type { Conditioning } from '../../../api/conditioning';
 import type { NodeInterface, TopologyNodeData } from '../topology/types';
 import type { NodeConfig, TabId } from './nodeConfig';
@@ -33,8 +33,8 @@ export interface WifiNetwork {
 /** What the scenario offers the dialog's choices. */
 export interface ConfigContext extends NodeSources {
   aps: readonly WifiNetwork[];
-  /** The CAN buses, with the nodes on each. */
-  buses: readonly { name: string; members: readonly string[] }[];
+  /** The CAN buses, with their members. */
+  buses: readonly Pick<SceneBus, 'name' | 'members'>[];
   /** Files of src/files, for scripts, programs and the files a container gets. */
   files: readonly string[];
   /** What uses each file, by its path. */
@@ -65,7 +65,7 @@ export interface SectionProps {
   focusInterface?: string;
   /** The node's links; the interface cards edit the conditioning of the wired ones. */
   links: readonly SceneLink[];
-  /** What each linked interface ends on, as `farEnds` reads it from the links. */
+  /** What each linked interface ends on, as `farEnds` reads it from the links and buses. */
   farEnds: ReadonlyMap<string, string>;
   /** A link's conditioning as this draft has it. */
   linkDraft: (link: SceneLink) => { aToB: Conditioning; bToA: Conditioning };

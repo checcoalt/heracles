@@ -61,7 +61,6 @@ func enumValues() map[reflect.Type][]string {
 	return map[reflect.Type][]string{
 		reflect.TypeFor[AnchorSide]():      enumStrings(allAnchorSides),
 		reflect.TypeFor[AnnotationKind]():  enumStrings(allAnnotationKinds),
-		reflect.TypeFor[BusKind]():         enumStrings(allBusKinds),
 		reflect.TypeFor[Capability]():      enumStrings(allCapabilities),
 		reflect.TypeFor[EgressMode]():      enumStrings(allEgressModes),
 		reflect.TypeFor[FieldKind]():       enumStrings(allFieldKinds),

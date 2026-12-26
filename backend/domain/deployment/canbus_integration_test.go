@@ -75,12 +75,10 @@ def scan(io, dt):
 // member CAN bus polls it as a CANopen master. Both run as real containers,
 // wired by the real chain a scenario author never touches directly:
 //
-//  1. the scenario authors "bus: canbus-01" (sensor) and "bus: canbus-01,
-//     target: sensor" (gateway) -- never a vcan interface name or a numeric
-//     CANopen node id (see domain/scenario/validate.go's
-//     validateCanopenBusRefs);
+//  1. the scenario authors the bus, with the interface of each member, and
+//     the node id the sensor has and the gateway polls;
 //  2. deployment.compileSpec (runnerspec.go's resolveCanopenConfig) resolves
-//     that into the concrete vcan0 / node id 1 the runner actually opens;
+//     the bus into the interface the runner opens;
 //  3. domain/medium/canbus.Manager, driven here exactly as
 //     orchestration/session.go drives it in production, creates a real vcan
 //     interface inside each container's network namespace and relays raw
@@ -88,8 +86,7 @@ def scan(io, dt):
 //  4. the runner's canopen_stack.py (Python's `canopen` library) speaks real
 //     CANopen SDO over that interface.
 //
-// If any link in that chain were wrong -- a bad bus index, a node id that
-// does not match the slave's, a relay that never forwards -- the gateway
+// If any link in that chain were wrong -- a wrong interface or node id, a relay that never forwards -- the gateway
 // would never see the sensor's value advance. It needs root and the vcan
 // kernel module (same requirement as adapters/socketcan's own
 // client_integration_test.go), and skips when Docker is unavailable.
@@ -141,7 +138,7 @@ def scan(io, dt):
 		Protocols: []schema.ProtocolBinding{{
 			Protocol: scenario.CanopenProtocol,
 			Role:     scenario.CanopenRoleSlave,
-			Config:   map[string]string{"bus": canBusName},
+			Config:   map[string]string{"bus": canBusName, "node_id": "7"},
 			Signals:  map[string]string{"level": "sdo:0x2000"},
 		}},
 	}
@@ -151,12 +148,12 @@ def scan(io, dt):
 		Controller: &schema.Controller{Script: "files/gateway.py", Step: 50 * time.Millisecond},
 		Protocols: []schema.ProtocolBinding{{
 			Protocol: scenario.CanopenProtocol,
-			Role:     scenario.CanopenRoleMaster,
-			Config:   map[string]string{"bus": canBusName, "target": sensorName, "interval": "0.2"},
+			Role:     "master",
+			Config:   map[string]string{"bus": canBusName, "node_id": "7", "interval": "0.2"},
 			Signals:  map[string]string{"level": "sdo:0x2000"},
 		}},
 	}
-	buses := []schema.Bus{{Name: canBusName, Kind: schema.BusKindCAN, Members: []string{sensorName, gatewayName}}}
+	buses := []schema.Bus{{Name: canBusName, Members: []schema.Endpoint{{Node: sensorName, Iface: "can0"}, {Node: gatewayName, Iface: "can3"}}}}
 
 	config := itestConfig(itestImage, runnerDir(t), "", "", "")
 	config.Logging.IOSnapshotIntervalMs = 200
@@ -175,7 +172,7 @@ def scan(io, dt):
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	canMgr := canbus.NewManager(&socketcan.Client{}, buses, nil)
+	canMgr := canbus.NewManager(&socketcan.Client{}, nil, buses, nil)
 	if faults := canMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
 		t.Fatalf("attach CAN bus: %v", faults)
 	}

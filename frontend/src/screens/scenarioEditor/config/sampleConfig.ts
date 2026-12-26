@@ -14,7 +14,7 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
     ],
     config: [
       { key: 'bus', label: 'CAN bus', kind: 'can_bus', required: true },
-      { key: 'target', label: 'Target node', kind: 'bus_member', required: true, roles: ['master'] },
+      { key: 'node_id', label: 'Node id', kind: 'integer', required: true, min: 1, max: 127 },
     ],
     addressFormat: 'sdo:{index}:{direction}',
   }),

@@ -21,13 +21,13 @@ nodes:
     runtime: plant
     plant: {script: plant.py, step: 100ms}
     resources: {cpu: 0.5, memory_mib: 128, cpuset: "0-1"}
-    interfaces: [{name: eth1, address: 10.0.0.1/24, mac: "02:00:00:00:00:01"}]
+    interfaces: [{name: eth1, address: 10.0.0.1/24, mac: "02:00:00:00:00:01"}, {name: can0, can: true}]
   - name: ctl
     runtime: controller
     controller: {script: ctl.py, step: 50ms}
     protocols:
       - {protocol: modbus_tcp, role: server, config: {port: "502"}, signals: {level: "hr:0"}}
-    interfaces: [{name: eth1, address: 10.0.0.2/24}]
+    interfaces: [{name: eth1, address: 10.0.0.2/24}, {name: can0, can: true}]
     gateway: 10.0.0.254
   - name: plc
     runtime: openplc
@@ -59,7 +59,7 @@ links:
   - endpoints: [{node: tank, iface: eth1}, {node: ctl, iface: eth1}]
     conditioning: {a_to_b: {delay: 5ms, jitter: 1ms, loss: 1, corrupt: 0.5, rate: 64000}}
 buses:
-  - {name: can0, kind: can, members: [tank, ctl], can: {bitrate: 500000}}
+  - {name: can0, members: [{node: tank, iface: can0}, {node: ctl, iface: can0}], bitrate: 500000}
 layout:
   tank: {x: 1, y: 2, interfaces: [{name: eth1, placement: left}]}
 bus_layout:

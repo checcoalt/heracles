@@ -98,7 +98,7 @@ export function isBusType(type: LibraryType): boolean {
 
 /** A new CAN bus of a library type, with its top-left corner at `at` and no members yet. */
 export function busFromType(name: string, at: readonly [number, number]): SceneBus {
-  return { id: newId(), name, x: at[0], y: at[1], width: NEW_BUS_SIZE.width };
+  return { id: newId(), name, x: at[0], y: at[1], width: NEW_BUS_SIZE.width, members: [] };
 }
 
 /**

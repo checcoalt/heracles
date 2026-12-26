@@ -1,4 +1,4 @@
-# CAN bus: a shared SocketCAN medium the member nodes attach to.
+# CAN bus: a shared SocketCAN medium that joins CAN interfaces of its member nodes.
 runtime: bus
 ui:
   icon: Activity

@@ -38,7 +38,7 @@ describe('the opening view', () => {
   });
 
   it('counts the CAN buses, with their labels, as Fit does', () => {
-    const bus = { id: 'b1', name: 'can-9', x: 3000, y: 2000, width: 240 };
+    const bus = { id: 'b1', name: 'can-9', x: 3000, y: 2000, width: 240, members: [] };
     const canvas = canvasOf({ ...EMPTY, buses: [bus] });
     act(() => {
       canvas.current.setViewSize([1000, 600]);
@@ -95,6 +95,28 @@ describe('deleteSelection', () => {
   });
 });
 
+describe('paste', () => {
+  it('takes back the bus it brought with its nodes in one step', () => {
+    const canvas = canvasOf(SAMPLE_MODEL);
+    act(() => {
+      canvas.current.copy({ nodes: ['plc-1', 'ecu-1'], drawings: [] });
+    });
+    act(() => {
+      canvas.current.paste();
+    });
+    expect(canvas.current.model.buses.map((b) => b.name)).toEqual(['can-a', 'can-a-2']);
+    expect(canvas.current.undoLabel).toBe('Undo paste of 2 nodes');
+    act(() => {
+      canvas.current.undo();
+    });
+    expect(canvas.current.model).toEqual(SAMPLE_MODEL);
+    act(() => {
+      canvas.current.redo();
+    });
+    expect(canvas.current.model.buses[1]?.members.map((m) => m.node)).toEqual(['plc-2', 'ecu-2']);
+  });
+});
+
 describe('undoAdd', () => {
   it('undoes the addition while it is the latest step, and can be redone', () => {
     const canvas = canvasOf(SAMPLE_MODEL);
@@ -128,10 +150,10 @@ describe('undoAdd', () => {
 
   it('takes back a bus by its new name, and does nothing once the addition is gone', () => {
     const canvas = canvasOf(SAMPLE_MODEL);
-    const bus = { id: 'b1', name: 'can-9', x: 0, y: 0, width: 240 };
+    const bus = { id: 'b1', name: 'can-9', x: 0, y: 0, width: 240, members: [] };
     act(() => {
       canvas.current.addBus(bus);
-      canvas.current.saveBus('can-9', { name: 'can-b', bitrate: undefined });
+      canvas.current.saveBus('can-9', { name: 'can-b', bitrate: undefined, members: [] });
       canvas.current.addBus({ ...bus, id: 'b2' });
     });
     act(() => {

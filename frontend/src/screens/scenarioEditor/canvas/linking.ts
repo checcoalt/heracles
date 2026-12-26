@@ -10,6 +10,7 @@ import {
 import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
 import { NODE_SIZE } from '../topology/geometry';
 import type { Edge, Medium, NodeInterface } from '../topology/types';
+import { endKey, type End } from '../topology/wiring';
 import { linkAt } from './links';
 import type { CanvasModel } from './model';
 
@@ -104,8 +105,7 @@ export function linkTarget(
       // A mesh radio with peers keeps their network.
       (!mesh || !linkAt(links, name, i.name) || sameNetwork(start, i)),
   );
-  const runtime = to.node.wire.runtime;
-  if (!port && wifi && (runtime === 'vm' || runtime === 'hardware')) return no('no Wi-Fi');
+  if (!port && wifi && isGuest(to.node.wire.runtime)) return no('no Wi-Fi');
   if (!port && wifi && isEnterprise(securityOf(start)))
     return no('a new radio needs its own credentials: add it in the node, then link it');
   const end: NodeInterface = port ?? {
@@ -148,6 +148,32 @@ export function linkBetween(
       .find((t) => t.ok && (t.start.medium === 'ethernet' || !t.isNew)) ??
     start(nextIfaceName(interfaces, 'ethernet'), 'ethernet')
   );
+}
+
+/**
+ * The nodes the bus `name` can take beside `members`, each with the CAN interface it joins by: its
+ * first that no bus has, else a new one. A vm and a real device cannot have one.
+ */
+export function busCandidates(
+  { nodes, buses }: Pick<CanvasModel, 'nodes' | 'buses'>,
+  name: string,
+  members: readonly End[],
+): (End & { isNew: boolean })[] {
+  const others = buses.filter((b) => b.name !== name).flatMap((b) => b.members);
+  const taken = new Set([...others, ...members].map(endKey));
+  return nodes
+    .filter(({ node }) => !members.some((m) => m.node === node.name) && !isGuest(node.wire.runtime))
+    .map(({ node }) => {
+      const free = node.interfaces.find(
+        (i) => i.medium === 'can' && !taken.has(endKey({ node: node.name, iface: i.name })),
+      );
+      return { node: node.name, iface: free?.name ?? nextIfaceName(node.interfaces, 'can'), isNew: !free };
+    });
+}
+
+/** Whether a node runs outside a container: a vm or a real device, which has only wired interfaces. */
+function isGuest(runtime: string): boolean {
+  return runtime === 'vm' || runtime === 'hardware';
 }
 
 /** Whether a link joins `from`'s port to the node `to`. */

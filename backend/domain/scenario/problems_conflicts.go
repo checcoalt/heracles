@@ -96,10 +96,53 @@ func linkProblems(nodes []schema.Node, links []schema.Link) []Problem {
 	return out
 }
 
-// mediumProblems reports a link of a radio to a wired interface, and a
-// conditioned link between radios, which has no veth to carry netem.
+// busProblems reports what keeps each bus from joining its members: fewer than
+// two, an interface that is not CAN, or one that another bus joins.
+func busProblems(nodes []schema.Node, buses []schema.Bus) []Problem {
+	isCAN := map[schema.Endpoint]bool{}
+	for _, n := range nodes {
+		for _, i := range n.Interfaces {
+			isCAN[schema.Endpoint{Node: n.Name, Iface: i.Name}] = i.CAN
+		}
+	}
+	joined := map[schema.Endpoint]string{}
+	var out []Problem
+	for _, b := range buses {
+		if len(b.Members) < 2 {
+			out = append(out, Problem{
+				Code:    CodeBusTooFewMembers,
+				Target:  ProblemTarget{Kind: TargetBus, Name: b.Name},
+				Section: SectionBus,
+				Message: fmt.Sprintf("Bus %q has %d members; a bus needs at least 2.", b.Name, len(b.Members)),
+				Remedy:  "Connect at least two nodes to the bus.",
+			})
+		}
+		for _, m := range b.Members {
+			if !isCAN[m] {
+				out = append(out, interfaceProblem(CodeLinkMediumMismatch, m.Node, m.Iface,
+					fmt.Sprintf("Node %q: %s is on bus %q and is not a CAN interface.", m.Node, m.Iface, b.Name),
+					"Put a CAN interface of the node on the bus."))
+			}
+			if first, taken := joined[m]; taken {
+				out = append(out, interfaceProblem(CodeInterfaceTwoLinks, m.Node, m.Iface,
+					fmt.Sprintf("Node %q: %s is on bus %q and on bus %q.", m.Node, m.Iface, first, b.Name),
+					"Take it off one of them: a CAN interface joins one bus."))
+				continue
+			}
+			joined[m] = b.Name
+		}
+	}
+	return out
+}
+
+// mediumProblems reports a link of a CAN interface, or of a radio to a wired
+// interface, and a conditioned link between radios, which has no veth to carry netem.
 func mediumProblems(l schema.Link, a, b linkEnd) []Problem {
 	switch {
+	case a.iface.CAN:
+		return []Problem{a.problem(CodeLinkMediumMismatch, b, "is a CAN interface", "Remove the link: a CAN interface joins a bus.")}
+	case b.iface.CAN:
+		return []Problem{b.problem(CodeLinkMediumMismatch, a, "is a CAN interface", "Remove the link: a CAN interface joins a bus.")}
 	case a.iface.Wireless() && !b.iface.Wireless():
 		return []Problem{a.problem(CodeLinkMediumMismatch, b, "is a radio", "Link two wired interfaces, or two radios.")}
 	case b.iface.Wireless() && !a.iface.Wireless():
@@ -152,11 +195,11 @@ func radioProblems(a, b linkEnd) []Problem {
 }
 
 // missingAddressProblems reports an end of a link without an address opposite
-// one that has it: only a bridge port may have none.
+// one that has it: only a bridge port may have none, and a CAN interface never has one.
 func missingAddressProblems(a, b linkEnd) []Problem {
 	for _, ends := range [][2]linkEnd{{a, b}, {b, a}} {
 		at, other := ends[0], ends[1]
-		if at.iface.Address == "" && other.iface.Address != "" && !bridges(at.node) {
+		if at.iface.Address == "" && !at.iface.CAN && other.iface.Address != "" && !bridges(at.node) {
 			return []Problem{at.problem(CodeLinkAddressMissing, other, "has no address", "Give it an address in the subnet of "+other.iface.Address+".")}
 		}
 	}

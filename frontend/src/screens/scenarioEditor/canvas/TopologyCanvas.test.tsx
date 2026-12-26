@@ -21,7 +21,7 @@ function Harness({
   locked,
   model = MODEL,
   ...rest
-}: Partial<Pick<TopologyCanvasProps, 'locked' | 'nodeStates' | 'nodeActions' | 'onNotice'>> & {
+}: Partial<Pick<TopologyCanvasProps, 'locked' | 'nodeStates' | 'nodeActions' | 'onNotice' | 'onOpenBus'>> & {
   model?: typeof MODEL;
 }) {
   const canvas = useCanvas(model, 'swat-s1');
@@ -31,7 +31,10 @@ function Harness({
       <output data-testid="state">
         {JSON.stringify({
           sel: canvas.selection.nodes,
-          at: Object.fromEntries(canvas.model.nodes.map((n) => [n.node.name, [n.x, n.y]])),
+          at: Object.fromEntries([
+            ...canvas.model.nodes.map((n) => [n.node.name, [n.x, n.y]] as const),
+            ...canvas.model.buses.map((b) => [b.name, [b.x, b.y]] as const),
+          ]),
           links: canvas.model.links.length,
           names: canvas.model.nodes.map((n) => n.node.name),
           zoom: useViewport(canvas.viewport, (v) => v.zoom),
@@ -128,6 +131,36 @@ describe('TopologyCanvas', () => {
     body('flow-3').focus();
     await user.keyboard('{Control>}z{/Control}');
     expect(state().at['flow-3']).toEqual([580, 480]);
+  });
+
+  it('moves a bus by its bar or its name, and opens it only on a click', async () => {
+    const user = userEvent.setup();
+    const onOpenBus = vi.fn();
+    render(<Harness onOpenBus={onOpenBus} />);
+    const name = element('[data-bus="can-a"]');
+    drag(name, [60, 440], [163, 545]);
+    fireEvent.click(name, { detail: 1 });
+    expect(state().at['can-a']).toEqual([140, 520]);
+    expect(state().undo).toBe('Undo move of can-a');
+    expect(onOpenBus).not.toHaveBeenCalled();
+    drag(element('.sc-topo-bus'), [160, 520], [180, 520]);
+    expect(state().at['can-a']).toEqual([160, 520]);
+    await user.click(name);
+    expect(onOpenBus).toHaveBeenCalledExactlyOnceWith('can-a');
+  });
+
+  it('moves the bus in focus with the arrows, and no bus while locked', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<Harness onOpenBus={vi.fn()} />);
+    element('[data-bus="can-a"]').focus();
+    await user.keyboard('{ArrowRight}{Shift>}{ArrowUp}{/Shift}');
+    expect(state().at['can-a']).toEqual([60, 320]);
+    unmount();
+    render(<Harness onOpenBus={vi.fn()} locked="Running" />);
+    drag(element('[data-bus="can-a"]'), [60, 440], [160, 540]);
+    element('[data-bus="can-a"]').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(state().at['can-a']).toEqual([40, 420]);
   });
 
   it('leaves no gesture and no undo step after a press that moves by one pixel', () => {

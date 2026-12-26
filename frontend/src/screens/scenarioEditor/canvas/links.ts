@@ -10,7 +10,7 @@ import {
 export { linkKey };
 import { namesOf, withReferences } from '../../../api/references';
 import type { FlowEnd } from '../drawings/types';
-import type { Medium } from '../topology/types';
+import type { Medium, NodeInterface } from '../topology/types';
 import { isConditioned, sameConditioning, type Conditioning, type LiveLink } from '../../../api/conditioning';
 import type { CanvasModel } from './model';
 import { NAME, NAME_ERROR } from './names';
@@ -43,7 +43,7 @@ export function removeLink(model: CanvasModel, key: string): CanvasModel {
   return { ...model, links: model.links.filter((l) => linkKey(l) !== key) };
 }
 
-/** The model without those nodes, their links, the settings that name them and the flows drawn from or to them. */
+/** The model without those nodes, their links and ends on a bus, the settings that name them and the flows drawn from or to them. */
 export function removeNodes(model: CanvasModel, names: ReadonlySet<string>): CanvasModel {
   const left = namesOf(model.nodes, new Map([...names].map((n) => [n, undefined])));
   const gone = (e: SceneLink['a'] | FlowEnd) => 'node' in e && names.has(e.node);
@@ -56,6 +56,7 @@ export function removeNodes(model: CanvasModel, names: ReadonlySet<string>): Can
         node: { ...n.node, wire: withReferences(n.node.wire, left) },
       })),
     links: model.links.filter((l) => !gone(l.a) && !gone(l.b)),
+    buses: model.buses.map((b) => ({ ...b, members: b.members.filter((m) => !gone(m)) })),
     drawings: model.drawings.filter((d) => d.kind !== 'flow' || (!gone(d.from) && !gone(d.to))),
   };
 }
@@ -113,9 +114,27 @@ export const CAN_BITRATES: readonly { value: number; label: string }[] = [
 /** The bitrate of a bus that sets none, in bit/s. Mirrors schema.DefaultCANBitrate. */
 export const DEFAULT_CAN_BITRATE = 500_000;
 
-/** The model with that bus at a new bitrate, in bit/s; undefined for the default. */
-export function setBusBitrate(model: CanvasModel, name: string, bitrate: number | undefined): CanvasModel {
-  return { ...model, buses: model.buses.map((b) => (b.name === name ? { ...b, bitrate } : b)) };
+/**
+ * The model with that bus at a new bitrate, in bit/s or undefined for the default, and with these
+ * members: a node that lacks the CAN interface it is to join by gets it, on the side of the bus.
+ */
+export function setBus(
+  model: CanvasModel,
+  name: string,
+  next: Pick<SceneBus, 'bitrate' | 'members'>,
+): CanvasModel {
+  const y = model.buses.find((b) => b.name === name)?.y ?? 0;
+  return {
+    ...model,
+    buses: model.buses.map((b) => (b.name === name ? { ...b, ...next } : b)),
+    nodes: model.nodes.map((n) => {
+      const port = next.members.find((m) => m.node === n.node.name)?.iface;
+      const { interfaces } = n.node;
+      if (port === undefined || interfaces.some((i) => i.name === port)) return n;
+      const made: NodeInterface = { name: port, medium: 'can', edge: y < n.y ? 'top' : 'bottom' };
+      return { ...n, node: { ...n.node, interfaces: [...interfaces, made] } };
+    }),
+  };
 }
 
 /** Why a bus cannot take this name; undefined when it can. */
@@ -127,28 +146,22 @@ export function busNameError(model: CanvasModel, current: string, name: string):
   return undefined;
 }
 
-/** The model with that bus renamed, its members' interfaces and settings following. */
+/** The model with that bus renamed, the settings that name it following. */
 export function renameBus(model: CanvasModel, from: string, to: string): CanvasModel {
   if (from === to) return model;
   return {
     ...model,
     buses: model.buses.map((b) => (b.name === from ? { ...b, name: to } : b)),
-    nodes: model.nodes.map((n) => followBus(n, from, to)),
+    nodes: followBus(model.nodes, from, to),
   };
 }
 
-/** The node with that bus renamed in its interfaces and its settings, or gone when `to` is undefined. */
-function followBus(n: PlacedNode, from: string, to: string | undefined): PlacedNode {
-  if (!n.node.interfaces.some((i) => i.bus === from)) return n;
-  const interfaces = n.node.interfaces.map((i) => {
-    if (i.bus !== from) return i;
-    const next = { ...i };
-    if (to === undefined) delete next.bus;
-    else next.bus = to;
-    return next;
-  });
-  const wire = withReferences(n.node.wire, new Map(), new Map([[from, to]]));
-  return { ...n, node: { ...n.node, interfaces, wire } };
+/** The nodes with that bus renamed in their settings, or gone when `to` is undefined. */
+function followBus(nodes: readonly PlacedNode[], from: string, to: string | undefined): PlacedNode[] {
+  return nodes.map((n) => ({
+    ...n,
+    node: { ...n.node, wire: withReferences(n.node.wire, new Map(), new Map([[from, to]])) },
+  }));
 }
 
 /** The model with a new bus, which must not share a name with a node or another bus. */
@@ -156,11 +169,11 @@ export function addBus(model: CanvasModel, bus: SceneBus): CanvasModel {
   return { ...model, buses: [...model.buses, bus] };
 }
 
-/** The model without that bus; its members keep their CAN interfaces, tapping nothing. */
+/** The model without that bus; its members keep their CAN interfaces, free. */
 export function removeBus(model: CanvasModel, name: string): CanvasModel {
   return {
     ...model,
     buses: model.buses.filter((b) => b.name !== name),
-    nodes: model.nodes.map((n) => followBus(n, name, undefined)),
+    nodes: followBus(model.nodes, name, undefined),
   };
 }

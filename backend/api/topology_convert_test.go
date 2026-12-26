@@ -312,7 +312,7 @@ func baseFullNode(name string) schema.Node {
 		}},
 		UI: &schema.NodeUI{Icon: "Terminal", Label: "Full", Description: "every field set"},
 		Interfaces: []schema.Interface{{
-			Name: "wlan0", Address: "10.0.0.5/24", MAC: "02:00:00:00:00:05",
+			Name: "wlan0", Address: "10.0.0.5/24", MAC: "02:00:00:00:00:05", CAN: true,
 			Radio: &schema.Radio{
 				Port: "lab-radio", Role: schema.RadioRoleAP, SSID: "plant-wifi",
 				FrequencyMHz: 2412,

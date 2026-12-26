@@ -84,16 +84,15 @@ describe('interfaceFacts', () => {
     expect(f.foot).toBe('A monitor radio never links. Double click: configure wlan2');
   });
 
-  it('describes a CAN tap by its bus', () => {
-    const f = interfaceFacts({
-      name: 'can0',
-      medium: 'can',
-      edge: 'bottom',
-      bus: 'can-a',
-    });
+  it('describes a CAN interface by its bus', () => {
+    const can = { name: 'can0', medium: 'can', edge: 'bottom' } as const;
+    const f = interfaceFacts(can, 'can-a');
     expect(f.rows).toEqual([['Bus', 'can-a']]);
-    expect(f.foot).toBe('Double click: configure the bus');
-    expect(interfaceFacts({ name: 'can0', medium: 'can', edge: 'bottom' }).status.word).toBe('Linked');
+    expect(f.status.word).toBe('Linked');
+    expect(f.foot).toBe('Double click: configure can0');
+    const free = interfaceFacts(can);
+    expect(free.status.word).toBe('Free');
+    expect(free.foot).toBe('A bus takes it from its dialog. Double click: configure can0');
   });
 });
 

@@ -39,9 +39,6 @@ func (sc *Scenario) HasActor() bool {
 type InterfaceLayout struct {
 	Name      string `yaml:"name,omitempty"`
 	Placement string `yaml:"placement,omitempty"`
-	// Bus names the bus a CAN interface taps; empty for any other,
-	// or for one paired with its bus by order.
-	Bus string `yaml:"bus,omitempty"`
 }
 
 // BusLayout is a bus trunk's canvas-only screen position.
@@ -101,15 +98,12 @@ const (
 	FieldKindEnum    FieldKind = "enum"
 	// FieldKindCANBus names a scenario CAN bus the node is a member of.
 	FieldKindCANBus FieldKind = "can_bus"
-	// FieldKindBusMember names another member of the bus the binding's
-	// FieldKindCANBus field names.
-	FieldKindBusMember FieldKind = "bus_member"
 )
 
 // allFieldKinds lists every FieldKind value.
 var allFieldKinds = []FieldKind{
 	FieldKindString, FieldKindInteger, FieldKindFloat, FieldKindBoolean, FieldKindEnum,
-	FieldKindCANBus, FieldKindBusMember,
+	FieldKindCANBus,
 }
 
 // Valid reports whether k is one of the known field kinds.

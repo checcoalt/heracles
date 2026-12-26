@@ -2750,9 +2750,8 @@ type FieldSpec struct {
 	// key is the key in the binding's config map this field fills.
 	Key   string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	// kind picks the editor widget: string, integer, float, boolean, enum,
-	// can_bus (a CAN bus the node is a member of) or bus_member (another member
-	// of the bus the config's can_bus field names).
+	// kind picks the editor widget: string, integer, float, boolean, enum or
+	// can_bus (a CAN bus the node is a member of).
 	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
 	// unit, if set, renders as a fixed label beside the input (e.g. "ms"), not
 	// part of the editable value.

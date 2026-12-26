@@ -408,44 +408,27 @@ func parseConditioningDuration(field, s string) (time.Duration, error) {
 	return d, nil
 }
 
-// validate checks a bus's name, kind, members (declared, unique) and line
-// settings, and returns it.
+// validate checks a bus's name, members (interfaces the nodes declare, one per
+// node) and bitrate, and returns it. Whether a member can join it is
+// busProblems's.
 func (rb rawBus) validate(byName map[string]schema.Node) (schema.Bus, error) {
 	if rb.Name == "" {
 		return schema.Bus{}, errors.New("a bus needs a name")
 	}
-	kind := schema.BusKind(rb.Kind)
-	if !kind.Valid() {
-		return schema.Bus{}, fmt.Errorf("unknown bus kind %q", rb.Kind)
-	}
 	seen := make(map[string]bool, len(rb.Members))
-	for _, member := range rb.Members {
-		if _, ok := byName[member]; !ok {
-			return schema.Bus{}, fmt.Errorf("bus member %q is not a declared node", member)
+	for i, member := range rb.Members {
+		if _, _, err := validateEndpoint(member, byName); err != nil {
+			return schema.Bus{}, fmt.Errorf("member %d: %w", i, err)
 		}
-		if seen[member] {
-			return schema.Bus{}, fmt.Errorf("duplicate bus member %q", member)
+		if seen[member.Node] {
+			return schema.Bus{}, fmt.Errorf("duplicate bus member %q", member.Node)
 		}
-		seen[member] = true
+		seen[member.Node] = true
 	}
-	can, err := validateCAN(rb.CAN)
-	if err != nil {
-		return schema.Bus{}, err
+	if rb.Bitrate < 0 || rb.Bitrate > schema.MaxCANBitrate {
+		return schema.Bus{}, fmt.Errorf("bitrate must be between 1 and %d bit/s, got %d", schema.MaxCANBitrate, rb.Bitrate)
 	}
-	return schema.Bus{Name: rb.Name, Kind: kind, Members: rb.Members, CAN: can}, nil
-}
-
-// validateCAN checks a CAN bus's line settings; the block is optional (without
-// one schema.DefaultCANBitrate applies).
-func validateCAN(rc *schema.CANBus) (*schema.CANBus, error) {
-	if rc == nil {
-		return nil, nil
-	}
-	if rc.Bitrate <= 0 || rc.Bitrate > schema.MaxCANBitrate {
-		return nil, fmt.Errorf("can bitrate must be between 1 and %d bit/s, got %d", schema.MaxCANBitrate, rc.Bitrate)
-	}
-	out := *rc
-	return &out, nil
+	return schema.Bus(rb), nil
 }
 
 // validateEndpoint checks an endpoint names a node and an interface that node

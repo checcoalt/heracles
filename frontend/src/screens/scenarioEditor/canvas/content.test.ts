@@ -6,7 +6,6 @@ import type { Drawing } from '../drawings/types';
 import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
 import { withWire } from '../config/sampleConfig';
 import type { NodeInterface, TopologyNodeData } from '../topology/types';
-import { busTaps } from '../topology/wiring';
 import { copy, freeName, paste, pasteMessage } from './clipboard';
 import { addressOf, formatIp, nextFreeAddress, parseCidr } from './ipv4';
 import { SAMPLE_MODEL } from './sampleModel';
@@ -75,11 +74,45 @@ describe('copy and paste', () => {
     expect(copy(content, 'swat-s1', ['plc-1'], []).links).toEqual([]);
   });
 
-  it('keeps a copy on its CAN bus, and off a bus the scenario does not have', () => {
-    const clip = copy(SAMPLE_MODEL, 'swat-s1', ['ecu-1'], []);
-    const here = paste(SAMPLE_MODEL, clip, 40, 40).content;
-    expect(busTaps(here.nodes, 'can-a').map((t) => t.node)).toEqual(['plc-1', 'ecu-1', 'ecu-2']);
-    expect(paste(content, clip, 0, 0).content.nodes.at(-1)?.node.interfaces[0]?.bus).toBeUndefined();
+  it('copies a bus with those of its members that are copied, as a link with its two ends', () => {
+    const one = copy(SAMPLE_MODEL, 'swat-s1', ['ecu-1'], []);
+    expect(one.buses).toEqual([]);
+    expect(paste(SAMPLE_MODEL, one, 40, 40).content.buses).toEqual(SAMPLE_MODEL.buses);
+
+    const [plcNode, ecuNode, rest] = [
+      SAMPLE_MODEL.nodes.find((n) => n.node.name === 'plc-1'),
+      SAMPLE_MODEL.nodes.find((n) => n.node.name === 'ecu-1'),
+      SAMPLE_MODEL.nodes.find((n) => n.node.name === 'hmi-1'),
+    ];
+    if (!plcNode || !ecuNode || !rest) throw new Error('the sample lacks a node');
+    const wire = create(NodeSchema, {
+      runtime: 'image',
+      protocols: [{ protocol: 'canopen', role: 'slave', config: { bus: 'can-a', node_id: '5' } }],
+    });
+    const from = {
+      ...SAMPLE_MODEL,
+      nodes: [plcNode, { ...ecuNode, node: { ...ecuNode.node, wire } }, rest],
+      buses: SAMPLE_MODEL.buses.map((b) => ({
+        ...b,
+        members: [...b.members, { node: 'hmi-1', iface: 'can0' }],
+      })),
+    };
+    const { content: here } = paste(from, copy(from, 'swat-s1', ['plc-1', 'ecu-1'], []), 40, 60);
+    const [was, bus] = here.buses;
+    expect(here.buses).toHaveLength(2);
+    expect(bus).toMatchObject({
+      name: 'can-a-2',
+      bitrate: 500_000,
+      x: (was?.x ?? 0) + 40,
+      y: (was?.y ?? 0) + 60,
+    });
+    expect(bus?.id).not.toBe(was?.id);
+    expect(bus?.members).toEqual([
+      { node: 'plc-2', iface: 'can0' },
+      { node: 'ecu-2', iface: 'can0' },
+    ]);
+    // Its settings name the bus pasted with it.
+    expect(here.nodes.at(-1)?.node.wire.protocols[0]?.config.bus).toBe('can-a-2');
   });
 
   it('names copies with the lowest free number', () => {
