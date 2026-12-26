@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { MinusIcon, PlusIcon } from '../../icons';
 import { Button } from '../Button';
-import { Field, messageId, useRegisterValidator } from '../Field';
+import { ControlBox, Field, messageId, useRegisterValidator } from '../Field';
 import './NumberField.css';
 
 export interface NumberFieldProps {
@@ -183,12 +183,9 @@ export function NumberField({
   const describedBy = [unit ? unitId : undefined, message ? messageId(controlId) : undefined]
     .filter(Boolean)
     .join(' ');
-  const classes = ['hs-control', 'hs-number', err && 'is-invalid', disabledReason && 'is-disabled']
-    .filter(Boolean)
-    .join(' ');
   return (
     <Field controlId={controlId} label={label} optional={optional} hint={disabledReason ?? hint} error={err}>
-      <div className={classes}>
+      <ControlBox className="hs-number" invalid={Boolean(err)} disabled={disabledReason !== undefined}>
         <input
           id={controlId}
           type="text"
@@ -220,7 +217,7 @@ export function NumberField({
             {stepper(step)}
           </span>
         )}
-      </div>
+      </ControlBox>
     </Field>
   );
 }

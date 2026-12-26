@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, type KeyboardEvent, type TextareaHTMLAttributes } from 'react';
-import { Field, messageId } from '../Field';
+import { ControlBox, Field, messageId } from '../Field';
 import './Textarea.css';
 
 export interface TextareaProps extends Omit<
@@ -60,17 +60,6 @@ export function Textarea({
         ? `${String(-left)} characters over the limit`
         : `${String(left)} characters left`;
 
-  const classes = [
-    'hs-control',
-    'hs-control--multiline',
-    mono && 'hs-control--mono',
-    (error ?? (left !== undefined && left < 0)) && 'is-invalid',
-    disabledReason && 'is-disabled',
-    readOnly && 'is-readonly',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
   return (
     <Field
       controlId={controlId}
@@ -91,7 +80,13 @@ export function Textarea({
         )
       }
     >
-      <div className={classes}>
+      <ControlBox
+        multiline
+        mono={mono}
+        invalid={Boolean(error) || (left !== undefined && left < 0)}
+        disabled={disabledReason !== undefined}
+        readOnly={readOnly}
+      >
         <textarea
           {...rest}
           ref={ref}
@@ -109,7 +104,7 @@ export function Textarea({
             onKeyDown?.(e);
           }}
         />
-      </div>
+      </ControlBox>
     </Field>
   );
 }

@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useAnchoredLayer } from '../../hooks/useAnchoredLayer';
 import { ChevronDownIcon, SearchIcon, TickIcon } from '../../icons';
+import { ControlBox } from '../Field';
 import './Combobox.css';
 import { highlight } from './highlight';
 
@@ -167,7 +168,7 @@ export function useListbox({
     close,
     say: setNote,
     box: (input, invalid = false) => (
-      <div className={invalid ? 'hs-control is-invalid' : 'hs-control'} ref={boxRef}>
+      <ControlBox invalid={invalid} ref={boxRef}>
         <span className="hs-control__affix">
           <SearchIcon className="hs-icon" aria-hidden />
         </span>
@@ -212,7 +213,7 @@ export function useListbox({
         >
           <ChevronDownIcon className="hs-icon" aria-hidden />
         </button>
-      </div>
+      </ControlBox>
     ),
     layer: (
       <>

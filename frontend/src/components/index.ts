@@ -1,7 +1,7 @@
 /** The component catalog: screens import from here, never from a file inside a component. */
 export { Button, ButtonLink } from './Button';
 export type { ButtonProps, ButtonVariant } from './Button';
-export { Field, FormValidationScope, FormValidator, useFormValidator } from './Field';
+export { Field, FieldError, FormValidationScope, FormValidator, useFormValidator } from './Field';
 export type { FieldProps, FormValidationScopeProps } from './Field';
 export { Select } from './Select';
 export type { SelectOption, SelectProps } from './Select';
@@ -81,7 +81,7 @@ export { ResizeHandle, usePanelSize } from './ResizeHandle';
 export type { ResizeHandleProps } from './ResizeHandle';
 export { RelativeTime, formatFull, formatRelative } from './RelativeTime';
 export type { RelativeTimeProps } from './RelativeTime';
-export { FileDrop, checkFile, formatBytes } from './FileDrop';
+export { FileDrop, checkFile } from './FileDrop';
 export type { FileDropProps } from './FileDrop';
 export { ICON_LIMIT, IconPicker, iconLabel, searchIcons } from './IconPicker';
 export type { IconPickerProps } from './IconPicker';

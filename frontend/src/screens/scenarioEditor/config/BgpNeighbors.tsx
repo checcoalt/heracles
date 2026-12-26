@@ -1,6 +1,6 @@
 import { useRef } from 'react';
-import { Button, EntryList, FieldGroup, TextField } from '../../../components';
-import { AlertIcon, PlusIcon, TrashIcon } from '../../../icons';
+import { Button, EntryList, FieldError, FieldGroup, TextField } from '../../../components';
+import { PlusIcon, TrashIcon } from '../../../icons';
 import { randomSecret } from '../../../format/secrets';
 import type { BgpNeighborConfig } from './configTypes';
 import { NumberText } from './NumberText';
@@ -114,12 +114,7 @@ export function BgpNeighbors({
           />
         </FieldGroup>
       ))}
-      {missing && (
-        <p className="hs-field__error" role="alert">
-          <AlertIcon className="hs-icon" aria-hidden />
-          {missing}
-        </p>
-      )}
+      {missing && <FieldError live>{missing}</FieldError>}
       <div ref={addRef} data-invalid={missing ? true : undefined}>
         <Button
           label="Add neighbor"

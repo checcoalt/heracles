@@ -12,7 +12,8 @@ import {
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { Button, Dialog, EmptyState, Skeleton, TextField, formatBytes, useToast } from '../../../components';
+import { Button, Dialog, EmptyState, Skeleton, TextField, useToast } from '../../../components';
+import { formatBytes } from '../../../format/bytes';
 import {
   ChevronDownIcon,
   FileIcon,

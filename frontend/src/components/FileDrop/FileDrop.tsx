@@ -1,6 +1,7 @@
-import { useId, useRef, useState, type DragEvent } from 'react';
-import { AlertIcon, ArchiveIcon, CloseIcon, UploadIcon } from '../../icons';
+import { useId, useState, type DragEvent } from 'react';
+import { ArchiveIcon, CloseIcon, UploadIcon } from '../../icons';
 import { Button } from '../Button';
+import { FieldError } from '../Field';
 import { Progress } from '../Progress';
 import { formatBytes } from '../../format/bytes';
 import './FileDrop.css';
@@ -39,7 +40,6 @@ export function checkFile(file: File, accept: readonly string[], maxBytes?: numb
 export function FileDrop({ label, accept, maxBytes, file, onFile, hint, error, progress }: FileDropProps) {
   const inputId = useId();
   const messageId = useId();
-  const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [problem, setProblem] = useState<string>();
   const uploading = progress !== undefined;
@@ -107,7 +107,6 @@ export function FileDrop({ label, accept, maxBytes, file, onFile, hint, error, p
             </label>
           </p>
           <input
-            ref={input}
             id={inputId}
             type="file"
             className="hs-visually-hidden"
@@ -123,10 +122,7 @@ export function FileDrop({ label, accept, maxBytes, file, onFile, hint, error, p
         </div>
       )}
       {message ? (
-        <p className="hs-field__error" id={messageId}>
-          <AlertIcon className="hs-icon" aria-hidden />
-          {message}
-        </p>
+        <FieldError id={messageId}>{message}</FieldError>
       ) : (
         <p className="hs-field__hint" id={messageId}>
           {hint ??
@@ -136,5 +132,3 @@ export function FileDrop({ label, accept, maxBytes, file, onFile, hint, error, p
     </div>
   );
 }
-
-export { formatBytes };

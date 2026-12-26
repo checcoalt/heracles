@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react';
-import { AlertIcon, ChevronDownIcon, CloseIcon, PlusIcon } from '../../icons';
+import { ChevronDownIcon, CloseIcon, PlusIcon } from '../../icons';
 import { Button } from '../Button';
+import { ControlBox, FieldError } from '../Field';
 import '../Select/Select.css';
 import './EntryTable.css';
 
@@ -152,16 +153,11 @@ export function EntryTable({
                     const options = optionsOf(c, r);
                     return (
                       <td key={c.key}>
-                        <div
-                          className={[
-                            'hs-control',
-                            options && 'hs-select',
-                            c.mono && 'hs-control--mono',
-                            message && 'is-invalid',
-                            readOnly && 'is-readonly',
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
+                        <ControlBox
+                          className={options && 'hs-select'}
+                          mono={c.mono}
+                          invalid={Boolean(message)}
+                          readOnly={readOnly}
                         >
                           {options ? (
                             <>
@@ -206,7 +202,7 @@ export function EntryTable({
                               onBlur={() => onBlurCell?.(i, c.key)}
                             />
                           )}
-                        </div>
+                        </ControlBox>
                       </td>
                     );
                   })}
@@ -237,17 +233,11 @@ export function EntryTable({
         </p>
       )}
       {messages.map((m) => (
-        <p key={`${String(m.row)}-${m.key}`} className="hs-field__error" id={msgId(m.row, m.key)}>
-          <AlertIcon className="hs-icon" aria-hidden />
+        <FieldError key={`${String(m.row)}-${m.key}`} id={msgId(m.row, m.key)}>
           {m.text}
-        </p>
+        </FieldError>
       ))}
-      {error && (
-        <p className="hs-field__error" role="alert">
-          <AlertIcon className="hs-icon" aria-hidden />
-          {error}
-        </p>
-      )}
+      {error && <FieldError live>{error}</FieldError>}
       {readOnly ? (
         <p className="hs-field__hint" id={`${id}-ro`}>
           {readOnlyReason}

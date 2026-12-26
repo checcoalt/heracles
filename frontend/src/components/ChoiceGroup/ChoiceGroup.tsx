@@ -1,6 +1,5 @@
 import { useId, type ReactNode } from 'react';
-import { AlertIcon } from '../../icons';
-import '../Field/Field.css';
+import { FieldError } from '../Field';
 import './ChoiceGroup.css';
 
 export interface ChoiceGroupProps {
@@ -34,10 +33,7 @@ export function ChoiceGroup({ legend, hint, error, inline = false, columns, chil
       <legend className="hs-choices__legend">{legend}</legend>
       <div className="hs-choices__list">{children}</div>
       {error ? (
-        <p className="hs-field__error" id={messageId}>
-          <AlertIcon className="hs-icon" aria-hidden />
-          {error}
-        </p>
+        <FieldError id={messageId}>{error}</FieldError>
       ) : (
         hint && (
           <p className="hs-field__hint" id={messageId}>
