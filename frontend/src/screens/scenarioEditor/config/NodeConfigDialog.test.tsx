@@ -19,6 +19,7 @@ const CTX = {
   files: ['files/plc/plc1.st'],
   dnsNodes: [],
   protocols: SAMPLE_PROTOCOLS,
+  networkScript: () => Promise.resolve(''),
 };
 const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(`^${name}`), hidden: true });
 

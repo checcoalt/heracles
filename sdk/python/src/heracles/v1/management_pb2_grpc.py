@@ -158,6 +158,11 @@ class ManagementServiceStub:
                 request_serializer=heracles_dot_v1_dot_management__pb2.ListNodeSignalsRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_management__pb2.ListNodeSignalsResponse.FromString,
                 _registered_method=True)
+        self.RenderNetworkScript = channel.unary_unary(
+                '/heracles.v1.ManagementService/RenderNetworkScript',
+                request_serializer=heracles_dot_v1_dot_management__pb2.RenderNetworkScriptRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_management__pb2.RenderNetworkScriptResponse.FromString,
+                _registered_method=True)
         self.DownloadScenarioFile = channel.unary_stream(
                 '/heracles.v1.ManagementService/DownloadScenarioFile',
                 request_serializer=heracles_dot_v1_dot_management__pb2.DownloadScenarioFileRequest.SerializeToString,
@@ -489,6 +494,17 @@ class ManagementServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def RenderNetworkScript(self, request, context):
+        """RenderNetworkScript returns the script a deploy would run on a network node
+        with the device configuration of the request, which need not be saved. The
+        keys and passwords of its fields are "[REDACTED]" in it; custom_lines are as
+        written. A configuration PutTopology would refuse is
+        INVALID_ARGUMENT.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def DownloadScenarioFile(self, request, context):
         """DownloadScenarioFile streams the bytes of one file of any size, in fixed
         chunks like Export; an empty file has none.
@@ -700,6 +716,11 @@ def add_ManagementServiceServicer_to_server(servicer, server):
                     servicer.ListNodeSignals,
                     request_deserializer=heracles_dot_v1_dot_management__pb2.ListNodeSignalsRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_management__pb2.ListNodeSignalsResponse.SerializeToString,
+            ),
+            'RenderNetworkScript': grpc.unary_unary_rpc_method_handler(
+                    servicer.RenderNetworkScript,
+                    request_deserializer=heracles_dot_v1_dot_management__pb2.RenderNetworkScriptRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_management__pb2.RenderNetworkScriptResponse.SerializeToString,
             ),
             'DownloadScenarioFile': grpc.unary_stream_rpc_method_handler(
                     servicer.DownloadScenarioFile,
@@ -1399,6 +1420,33 @@ class ManagementService:
             '/heracles.v1.ManagementService/ListNodeSignals',
             heracles_dot_v1_dot_management__pb2.ListNodeSignalsRequest.SerializeToString,
             heracles_dot_v1_dot_management__pb2.ListNodeSignalsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RenderNetworkScript(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/heracles.v1.ManagementService/RenderNetworkScript',
+            heracles_dot_v1_dot_management__pb2.RenderNetworkScriptRequest.SerializeToString,
+            heracles_dot_v1_dot_management__pb2.RenderNetworkScriptResponse.FromString,
             options,
             channel_credentials,
             insecure,

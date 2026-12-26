@@ -113,7 +113,12 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       router: true,
       vlans: [
         { iface: 'eth1', mode: 'access', vlanIds: [10] },
-        { iface: 'eth3', mode: 'trunk', vlanIds: [10, 20] },
+        {
+          iface: 'eth3',
+          mode: 'trunk',
+          vlanIds: [10, 20],
+          addresses: [{ vlanId: 20, address: '10.0.20.1/24' }],
+        },
       ],
       stp: true,
       mirrors: [{ from: 'eth1', to: 'eth4', direction: 'both' }],
@@ -122,7 +127,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
         routerId: '10.255.0.1',
         ospf: {
           interfaces: [
-            { iface: 'eth1', area: '0', cost: 10 },
+            { iface: 'eth1', area: '0', cost: 10, network: 'point-to-point' },
             { iface: 'eth2', area: '0', cost: 10, passive: true },
           ],
           redistribute: ['connected', 'bgp'],
@@ -130,12 +135,32 @@ export const SHOWCASE_NODE: TopologyNodeData = {
         },
         bgp: {
           asn: 65001,
-          neighbors: [{ address: '10.10.0.2', remoteAsn: 65002 }],
+          neighbors: [
+            {
+              address: '10.10.0.2',
+              remoteAsn: 65002,
+              password: 'stored',
+              prefixesIn: ['10.20.0.0/24'],
+              prefixesOut: ['10.10.0.0/24'],
+              maxPrefix: 100,
+            },
+          ],
+          networks: ['10.10.0.0/24'],
           redistribute: ['ospf'],
         },
-        vrrp: [{ iface: 'eth1', vrid: 10, virtualIps: ['10.10.0.254'], priority: 100 }],
+        rip: { interfaces: [{ iface: 'eth1' }], auth: { mode: 'md5', key: 'stored' } },
+        isis: {
+          net: '49.0001.0100.1000.0001.00',
+          level: 'level-2',
+          interfaces: [{ iface: 'eth1', metric: 20, network: 'point-to-point' }],
+          auth: { mode: 'text', key: 'stored' },
+        },
+        vrrp: [
+          { iface: 'eth1', vrid: 10, virtualIps: ['10.10.0.254/24'], priority: 100, preempt: true },
+          { iface: 'eth3.20', vrid: 20, virtualIps: ['10.0.20.254/24'], preempt: false, version: 2 },
+        ],
       },
-      customLines: ['log syslog informational'],
+      customLines: ['ip route add blackhole 10.99.0.0/16'],
       firewall: true,
       forwardAllow: [
         { inIface: 'eth1', outIface: 'eth2', protocol: 'tcp', srcIp: '10.10.0.0/24', dstPort: 502 },
@@ -149,7 +174,14 @@ export const SHOWCASE_NODE: TopologyNodeData = {
         listenPort: 51820,
         address: '10.99.0.1/24',
         privateKey: 'stored',
-        peers: [{ publicKey: 'Zm9vYmFyYmF6cXV4', allowedIps: '10.99.0.2/32', endpoint: '203.0.113.5:51820' }],
+        peers: [
+          {
+            publicKey: 'Zm9vYmFyYmF6cXV4',
+            allowedIps: '10.99.0.2/32',
+            endpoint: '203.0.113.5:51820',
+            persistentKeepalive: 25,
+          },
+        ],
       },
     },
     hardware: { port: 'enp3s0', mode: 'macvlan' },

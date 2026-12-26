@@ -8,9 +8,30 @@ export type RunnerKind = 'openplc' | 'plant' | 'controller' | 'proxy' | 'dns' | 
 export const ROUTING = ['static', 'ospf', 'bgp', 'rip', 'isis', 'vrrp'] as const;
 export type RoutingProtocol = (typeof ROUTING)[number];
 
+/** The password a protocol shares on its interfaces; an empty key is no authentication. */
+export interface RoutingPassword {
+  /** "md5" or "text". */
+  mode: string;
+  key: string;
+}
+
+export interface BgpNeighborConfig {
+  /** Tells it from the others while it is edited; not saved. */
+  id: string;
+  address: string;
+  /** The numbers of the tab are text, as typed: `networkErrors` checks them. */
+  asn: string;
+  password: string;
+  /** The only prefixes accepted from it, and announced to it; empty for any. */
+  prefixesIn: readonly string[];
+  prefixesOut: readonly string[];
+  /** The accepted prefixes past which the session ends; empty for no limit. */
+  maxPrefix: string;
+}
+
 export interface NetworkConfig {
   router: boolean;
-  /** The rules are table rows: a cell per column of networkRows.ts, and the index of the rule each was read from. */
+  /** The rules are table rows, a cell per column of networkRows.ts. */
   vlans: readonly EntryTableRow[];
   stp: boolean;
   mirrors: readonly EntryTableRow[];
@@ -21,12 +42,19 @@ export interface NetworkConfig {
   interfaces: Readonly<Partial<Record<RoutingProtocol, readonly EntryTableRow[]>>>;
   /** The routes each protocol takes from elsewhere: "connected", "static", another protocol. */
   redistribute: Readonly<Partial<Record<RoutingProtocol, readonly string[]>>>;
-  /** A secret, like every key here: never shown; empty for none. */
+  /** A secret, like every key and password here: never shown; empty for none. */
   ospfKey: string;
-  bgpAsn: number | null;
-  bgpNeighbors: readonly EntryTableRow[];
+  ospfKeyId: string;
+  ripAuth: RoutingPassword;
+  bgpAsn: string;
+  bgpNetworks: readonly string[];
+  bgpNeighbors: readonly BgpNeighborConfig[];
   isisNet: string;
+  /** "level-1", "level-2" or "level-1-2"; empty for the default, both. */
+  isisLevel: string;
+  isisAuth: RoutingPassword;
   vrrp: readonly EntryTableRow[];
+  /** Shell commands of the user's own, run at the end of the node's script. */
   customLines: readonly string[];
   firewall: boolean;
   forwardAllow: readonly EntryTableRow[];
@@ -36,11 +64,46 @@ export interface NetworkConfig {
   rateLimits: readonly EntryTableRow[];
   logDrops: boolean;
   wireguard: boolean;
-  wgPort: number | null;
+  wgPort: string;
   wgAddress: string;
   wgKey: string;
   wgPeers: readonly EntryTableRow[];
 }
+
+/** The network device of a node that sets none. */
+export const EMPTY_NETWORK: NetworkConfig = {
+  router: false,
+  vlans: [],
+  stp: false,
+  mirrors: [],
+  routerId: '',
+  protocols: [],
+  routes: [],
+  interfaces: {},
+  redistribute: {},
+  ospfKey: '',
+  ospfKeyId: '1',
+  ripAuth: { mode: 'md5', key: '' },
+  bgpAsn: '',
+  bgpNetworks: [],
+  bgpNeighbors: [],
+  isisNet: '',
+  isisLevel: '',
+  isisAuth: { mode: 'md5', key: '' },
+  vrrp: [],
+  customLines: [],
+  firewall: false,
+  forwardAllow: [],
+  nat: '',
+  dnat: [],
+  rateLimits: [],
+  logDrops: false,
+  wireguard: false,
+  wgPort: '',
+  wgAddress: '',
+  wgKey: '',
+  wgPeers: [],
+};
 
 /** A signal a protocol carries, at its address in the protocol's own format. */
 export interface ProtocolSignal {

@@ -1,19 +1,9 @@
 import { useState, useCallback } from 'react';
-import {
-  Banner,
-  Button,
-  CodeBlock,
-  Dialog,
-  Identifier,
-  Skeleton,
-  TextField,
-  focusFirstError,
-} from '../../components';
+import { Banner, Button, Dialog, Identifier, TextField, focusFirstError } from '../../components';
+import { CodeDrawer, LoadedCode, type LoadedCodeProps } from '../../features/code/CodeDrawer';
 import { idFromName, typeIdError } from '../../features/nodeTypes/nodeTypeForm';
 import type { CustomNodeType, NodeTypeFile } from '../../features/nodeTypes/types';
-import { LoadFailedNotice } from '../../features/loading/LoadFailed';
 import { useSubmit } from '../../hooks/useSubmit';
-import { useResource } from '../../hooks/useResource';
 
 interface TypeDialogProps {
   type: CustomNodeType;
@@ -144,36 +134,33 @@ export function DuplicateNodeTypeDialog({
   );
 }
 
-/** The type's file as it is on disk, read-only. */
-export function TypeFile({ id, read }: { id: string; read: (id: string) => Promise<NodeTypeFile> }) {
-  const load = useCallback(() => read(id), [read, id]);
-  const file = useResource(load);
-  if (file.status === 'failed')
-    return <LoadFailedNotice what="the file" reason={file.failure} onRetry={file.reload} />;
-  if (file.data === undefined) return <Skeleton />;
-  return <CodeBlock language="yaml" code={file.data.yaml} caption={file.data.path} />;
+interface TypeFileProps {
+  id: string;
+  read: (id: string) => Promise<NodeTypeFile>;
+}
+
+/** What a view of the type's file shows, as it is on disk. */
+function useTypeFile({ id, read }: TypeFileProps): LoadedCodeProps {
+  const load = useCallback(async () => {
+    const { yaml, path } = await read(id);
+    return { text: yaml, caption: path };
+  }, [read, id]);
+  return { what: 'the file', language: 'yaml', load };
+}
+
+/** The type's file, read-only. */
+export function TypeFile(p: TypeFileProps) {
+  return <LoadedCode {...useTypeFile(p)} />;
 }
 
 /** The type's file, in a drawer. */
-export function YamlDrawer({
-  id,
-  read,
-  onClose,
-}: {
-  id: string;
-  read: (id: string) => Promise<NodeTypeFile>;
-  onClose: () => void;
-}) {
+export function YamlDrawer({ onClose, ...p }: TypeFileProps & { onClose: () => void }) {
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={`${id}.yaml`}
-      variant="drawer"
+    <CodeDrawer
+      {...useTypeFile(p)}
+      title={`${p.id}.yaml`}
       meta="As saved. Edits show here after Save."
-      footer={(close) => <Button label="Close" onClick={close} />}
-    >
-      <TypeFile id={id} read={read} />
-    </Dialog>
+      onClose={onClose}
+    />
   );
 }

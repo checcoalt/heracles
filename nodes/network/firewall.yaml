@@ -14,7 +14,7 @@
 # its own (see backend/schema/network.go's routes()/firewallBlock()).
 # Everything past this starting point -- NAT, forward_allow pairs, rate
 # limits, a WireGuard (wg0) tunnel -- is authored per instance from the node
-# config modal's Networking tab. Convention: do not name a scenario link's
+# config modal's Network tab. Convention: do not name a scenario link's
 # iface "eth0" -- reserved for Docker's own management interface.
 #
 # image: packages without a base -- builds on the framework FRR image, like
@@ -39,4 +39,4 @@ network_device:
 ui:
   icon: brick-wall-fire
   label: "Linux Firewall"
-  description: "Layer-3 firewall: routes between the subnets its links attach to with FORWARD default-deny. Configure allow rules, NAT, rate limits and an optional WireGuard (wg0) tunnel from the node config modal's Networking tab."
+  description: "Layer-3 firewall: routes between the subnets its links attach to with FORWARD default-deny. Configure allow rules, NAT, rate limits and an optional WireGuard (wg0) tunnel from the node config modal's Network tab."

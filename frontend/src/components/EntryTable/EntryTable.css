@@ -23,6 +23,11 @@
   white-space: pre-line;
 }
 
+/* The table alone scrolls when its columns do not fit, not the form around it. */
+.hs-entrytable__scroll {
+  overflow-x: auto;
+}
+
 .hs-entrytable__table {
   width: 100%;
   border-collapse: collapse;

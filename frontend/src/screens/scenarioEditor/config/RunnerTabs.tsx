@@ -235,7 +235,10 @@ export function DnsTab(p: SectionProps) {
         onBlurCell={(row, key) => {
           p.blur(`dns.${String(row)}.${key}`);
         }}
-        errors={p.cfg.dns.map((_, n) => ({ target: p.errorOf(`dns.${String(n)}.target`) }))}
+        errors={p.cfg.dns.map((_, n) => ({
+          name: p.errorOf(`dns.${String(n)}.name`),
+          target: p.errorOf(`dns.${String(n)}.target`),
+        }))}
       />
     </div>
   );

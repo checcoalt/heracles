@@ -3067,7 +3067,9 @@ type NetworkDeviceConfig struct {
 	Vpn      *VpnConfig `protobuf:"bytes,10,opt,name=vpn,proto3" json:"vpn,omitempty"`
 	// custom_lines are raw shell lines appended as their own block, after vpn,
 	// before the generated script's final "exec sleep infinity" -- the escape
-	// hatch for anything the structured fields above cannot represent.
+	// hatch for anything the structured fields above cannot represent. They run
+	// once, before the node's links are wired, under "set -e": a line that fails
+	// stops the node.
 	CustomLines []string `protobuf:"bytes,11,rep,name=custom_lines,json=customLines,proto3" json:"custom_lines,omitempty"`
 	// routing is the node's dynamic routing (OSPF, BGP), run by FRR beside
 	// routes; like routes it makes the node a router. Unset means none.

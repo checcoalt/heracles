@@ -1866,7 +1866,9 @@ export type NetworkDeviceConfig = Message<"heracles.v1.NetworkDeviceConfig"> & {
   /**
    * custom_lines are raw shell lines appended as their own block, after vpn,
    * before the generated script's final "exec sleep infinity" -- the escape
-   * hatch for anything the structured fields above cannot represent.
+   * hatch for anything the structured fields above cannot represent. They run
+   * once, before the node's links are wired, under "set -e": a line that fails
+   * stops the node.
    *
    * @generated from field: repeated string custom_lines = 11;
    */

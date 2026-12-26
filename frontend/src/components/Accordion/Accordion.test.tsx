@@ -30,6 +30,24 @@ describe('Accordion', () => {
     expect(screen.queryByText('1 interface')).toBeNull();
   });
 
+  it('keeps a section its errors opened open once they are gone', () => {
+    const { rerender } = render(<Accordion sections={sections(1)} />);
+    rerender(<Accordion sections={sections(0)} />);
+    expect(isOpen('Network')).toBe(true);
+  });
+
+  it('opens a section added later when asked to, each time it is added', () => {
+    const [general, network] = sections() as [AccordionSection, AccordionSection];
+    const { rerender } = render(<Accordion sections={[general]} openAdded />);
+    expect(isOpen('General')).toBe(false);
+    rerender(<Accordion sections={[general, network]} openAdded />);
+    expect(isOpen('General')).toBe(false);
+    expect(isOpen('Network')).toBe(true);
+    rerender(<Accordion sections={[]} openAdded />);
+    rerender(<Accordion sections={[general]} openAdded />);
+    expect(isOpen('General')).toBe(true);
+  });
+
   it('shows a description and, when controlled, reports the open sections to its owner', async () => {
     const changes: string[][] = [];
     render(

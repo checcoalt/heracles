@@ -3,6 +3,7 @@ import type { Duration } from '@bufbuild/protobuf/wkt';
 import { durationOf, msOf } from './duration';
 import { newDraft } from '../features/nodeTypes/nodeTypeForm';
 import type { NodeConfig, RunnerKind } from '../screens/scenarioEditor/config/configTypes';
+import { isBlank } from '../screens/scenarioEditor/config/rowErrors';
 import {
   ContainerSecuritySchema,
   ControllerSchema,
@@ -147,7 +148,7 @@ function applyConfig(node: Node, cfg: NodeConfig): void {
         protocol: p.protocol,
         role: p.role,
         config: { ...p.settings },
-        signals: Object.fromEntries(p.signals.filter((s) => s.signal).map((s) => [s.signal, s.address])),
+        signals: Object.fromEntries(p.signals.filter((s) => !isBlank(s)).map((s) => [s.signal, s.address])),
       }),
     );
   // Only an actor has providers.
@@ -191,10 +192,10 @@ function writeRunner(node: Node, cfg: NodeConfig, runner: RunnerKind): void {
       return;
     case 'dns':
       node.dns = create(DnsConfigSchema, {
-        records: Object.fromEntries(cfg.dns.filter((r) => r.name).map((r) => [r.name, r.target])),
+        records: Object.fromEntries(cfg.dns.filter((r) => !isBlank(r)).map((r) => [r.name, r.target])),
       });
       return;
     case 'network':
-      node.networkDevice = networkToWire(cfg.network, node.networkDevice);
+      node.networkDevice = networkToWire(cfg.network);
   }
 }

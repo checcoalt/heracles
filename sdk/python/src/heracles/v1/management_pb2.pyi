@@ -693,6 +693,18 @@ class ListNodeSignalsResponse(_message.Message):
     nodes: _containers.RepeatedCompositeFieldContainer[NodeSignals]
     def __init__(self, nodes: _Optional[_Iterable[_Union[NodeSignals, _Mapping]]] = ...) -> None: ...
 
+class RenderNetworkScriptRequest(_message.Message):
+    __slots__ = ("network_device",)
+    NETWORK_DEVICE_FIELD_NUMBER: _ClassVar[int]
+    network_device: _topology_pb2.NetworkDeviceConfig
+    def __init__(self, network_device: _Optional[_Union[_topology_pb2.NetworkDeviceConfig, _Mapping]] = ...) -> None: ...
+
+class RenderNetworkScriptResponse(_message.Message):
+    __slots__ = ("script",)
+    SCRIPT_FIELD_NUMBER: _ClassVar[int]
+    script: str
+    def __init__(self, script: _Optional[str] = ...) -> None: ...
+
 class NodeSignals(_message.Message):
     __slots__ = ("node", "signals", "error")
     NODE_FIELD_NUMBER: _ClassVar[int]

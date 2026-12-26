@@ -41,6 +41,7 @@ function summary(i: NodeInterface, linkedTo: string | undefined): string {
 /** The interfaces, one card each, then how the node reaches outside the scenario. */
 export function InterfacesTab(p: SectionProps) {
   const panelId = useId();
+  const resolversId = useId();
   const farEnd = (i: NodeInterface) => p.farEnds.get(`${p.node.name} ${i.name}`);
   // Interfaces whose link fields are open; a link with errors after Save opens by itself.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
@@ -343,23 +344,27 @@ export function InterfacesTab(p: SectionProps) {
             }}
             error={p.errorOf('gateway')}
           />
-          <Select
+          <TextField
             label="DNS resolver"
+            mono
             optional
+            placeholder="1.1.1.1 or a dns node"
+            hint="A dns node of the scenario, or the IPv4 address of an outside server."
+            list={resolversId}
             value={p.cfg.resolver}
-            hint="A dns node of the scenario, or none."
-            options={[
-              { value: '', label: 'None' },
-              // An address, or a node's interface, set outside this form stays a choice.
-              ...[...new Set([...p.ctx.dnsNodes, ...(p.cfg.resolver ? [p.cfg.resolver] : [])])].map((d) => ({
-                value: d,
-                label: d,
-              })),
-            ]}
             onChange={(e) => {
-              p.set({ resolver: e.target.value });
+              p.set({ resolver: e.target.value.trim() });
             }}
+            onBlur={() => {
+              p.blur('resolver');
+            }}
+            error={p.errorOf('resolver')}
           />
+          <datalist id={resolversId}>
+            {p.ctx.dnsNodes.map((d) => (
+              <option key={d} value={d} />
+            ))}
+          </datalist>
         </FieldGroup>
       </fieldset>
     </div>

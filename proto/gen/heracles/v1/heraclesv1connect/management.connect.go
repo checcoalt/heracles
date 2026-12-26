@@ -124,6 +124,9 @@ const (
 	// ManagementServiceListNodeSignalsProcedure is the fully-qualified name of the ManagementService's
 	// ListNodeSignals RPC.
 	ManagementServiceListNodeSignalsProcedure = "/heracles.v1.ManagementService/ListNodeSignals"
+	// ManagementServiceRenderNetworkScriptProcedure is the fully-qualified name of the
+	// ManagementService's RenderNetworkScript RPC.
+	ManagementServiceRenderNetworkScriptProcedure = "/heracles.v1.ManagementService/RenderNetworkScript"
 	// ManagementServiceDownloadScenarioFileProcedure is the fully-qualified name of the
 	// ManagementService's DownloadScenarioFile RPC.
 	ManagementServiceDownloadScenarioFileProcedure = "/heracles.v1.ManagementService/DownloadScenarioFile"
@@ -309,6 +312,12 @@ type ManagementServiceClient interface {
 	// build the openplc-runner image first. A node the scenario lacks is
 	// NOT_FOUND; a Docker daemon the compile cannot reach is UNAVAILABLE.
 	ListNodeSignals(context.Context, *connect.Request[v1.ListNodeSignalsRequest]) (*connect.Response[v1.ListNodeSignalsResponse], error)
+	// RenderNetworkScript returns the script a deploy would run on a network node
+	// with the device configuration of the request, which need not be saved. The
+	// keys and passwords of its fields are "[REDACTED]" in it; custom_lines are as
+	// written. A configuration PutTopology would refuse is
+	// INVALID_ARGUMENT.
+	RenderNetworkScript(context.Context, *connect.Request[v1.RenderNetworkScriptRequest]) (*connect.Response[v1.RenderNetworkScriptResponse], error)
 	// DownloadScenarioFile streams the bytes of one file of any size, in fixed
 	// chunks like Export; an empty file has none.
 	DownloadScenarioFile(context.Context, *connect.Request[v1.DownloadScenarioFileRequest]) (*connect.ServerStreamForClient[v1.DownloadScenarioFileResponse], error)
@@ -510,6 +519,12 @@ func NewManagementServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithSchema(managementServiceMethods.ByName("ListNodeSignals")),
 			connect.WithClientOptions(opts...),
 		),
+		renderNetworkScript: connect.NewClient[v1.RenderNetworkScriptRequest, v1.RenderNetworkScriptResponse](
+			httpClient,
+			baseURL+ManagementServiceRenderNetworkScriptProcedure,
+			connect.WithSchema(managementServiceMethods.ByName("RenderNetworkScript")),
+			connect.WithClientOptions(opts...),
+		),
 		downloadScenarioFile: connect.NewClient[v1.DownloadScenarioFileRequest, v1.DownloadScenarioFileResponse](
 			httpClient,
 			baseURL+ManagementServiceDownloadScenarioFileProcedure,
@@ -593,6 +608,7 @@ type managementServiceClient struct {
 	getScenarioFile       *connect.Client[v1.GetScenarioFileRequest, v1.GetScenarioFileResponse]
 	putScenarioFile       *connect.Client[v1.PutScenarioFileRequest, v1.PutScenarioFileResponse]
 	listNodeSignals       *connect.Client[v1.ListNodeSignalsRequest, v1.ListNodeSignalsResponse]
+	renderNetworkScript   *connect.Client[v1.RenderNetworkScriptRequest, v1.RenderNetworkScriptResponse]
 	downloadScenarioFile  *connect.Client[v1.DownloadScenarioFileRequest, v1.DownloadScenarioFileResponse]
 	listScenarioFiles     *connect.Client[v1.ListScenarioFilesRequest, v1.ListScenarioFilesResponse]
 	deleteScenarioFile    *connect.Client[v1.DeleteScenarioFileRequest, v1.DeleteScenarioFileResponse]
@@ -722,6 +738,11 @@ func (c *managementServiceClient) PutScenarioFile(ctx context.Context, req *conn
 // ListNodeSignals calls heracles.v1.ManagementService.ListNodeSignals.
 func (c *managementServiceClient) ListNodeSignals(ctx context.Context, req *connect.Request[v1.ListNodeSignalsRequest]) (*connect.Response[v1.ListNodeSignalsResponse], error) {
 	return c.listNodeSignals.CallUnary(ctx, req)
+}
+
+// RenderNetworkScript calls heracles.v1.ManagementService.RenderNetworkScript.
+func (c *managementServiceClient) RenderNetworkScript(ctx context.Context, req *connect.Request[v1.RenderNetworkScriptRequest]) (*connect.Response[v1.RenderNetworkScriptResponse], error) {
+	return c.renderNetworkScript.CallUnary(ctx, req)
 }
 
 // DownloadScenarioFile calls heracles.v1.ManagementService.DownloadScenarioFile.
@@ -925,6 +946,12 @@ type ManagementServiceHandler interface {
 	// build the openplc-runner image first. A node the scenario lacks is
 	// NOT_FOUND; a Docker daemon the compile cannot reach is UNAVAILABLE.
 	ListNodeSignals(context.Context, *connect.Request[v1.ListNodeSignalsRequest]) (*connect.Response[v1.ListNodeSignalsResponse], error)
+	// RenderNetworkScript returns the script a deploy would run on a network node
+	// with the device configuration of the request, which need not be saved. The
+	// keys and passwords of its fields are "[REDACTED]" in it; custom_lines are as
+	// written. A configuration PutTopology would refuse is
+	// INVALID_ARGUMENT.
+	RenderNetworkScript(context.Context, *connect.Request[v1.RenderNetworkScriptRequest]) (*connect.Response[v1.RenderNetworkScriptResponse], error)
 	// DownloadScenarioFile streams the bytes of one file of any size, in fixed
 	// chunks like Export; an empty file has none.
 	DownloadScenarioFile(context.Context, *connect.Request[v1.DownloadScenarioFileRequest], *connect.ServerStream[v1.DownloadScenarioFileResponse]) error
@@ -1122,6 +1149,12 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 		connect.WithSchema(managementServiceMethods.ByName("ListNodeSignals")),
 		connect.WithHandlerOptions(opts...),
 	)
+	managementServiceRenderNetworkScriptHandler := connect.NewUnaryHandler(
+		ManagementServiceRenderNetworkScriptProcedure,
+		svc.RenderNetworkScript,
+		connect.WithSchema(managementServiceMethods.ByName("RenderNetworkScript")),
+		connect.WithHandlerOptions(opts...),
+	)
 	managementServiceDownloadScenarioFileHandler := connect.NewServerStreamHandler(
 		ManagementServiceDownloadScenarioFileProcedure,
 		svc.DownloadScenarioFile,
@@ -1226,6 +1259,8 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 			managementServicePutScenarioFileHandler.ServeHTTP(w, r)
 		case ManagementServiceListNodeSignalsProcedure:
 			managementServiceListNodeSignalsHandler.ServeHTTP(w, r)
+		case ManagementServiceRenderNetworkScriptProcedure:
+			managementServiceRenderNetworkScriptHandler.ServeHTTP(w, r)
 		case ManagementServiceDownloadScenarioFileProcedure:
 			managementServiceDownloadScenarioFileHandler.ServeHTTP(w, r)
 		case ManagementServiceListScenarioFilesProcedure:
@@ -1347,6 +1382,10 @@ func (UnimplementedManagementServiceHandler) PutScenarioFile(context.Context, *c
 
 func (UnimplementedManagementServiceHandler) ListNodeSignals(context.Context, *connect.Request[v1.ListNodeSignalsRequest]) (*connect.Response[v1.ListNodeSignalsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.ListNodeSignals is not implemented"))
+}
+
+func (UnimplementedManagementServiceHandler) RenderNetworkScript(context.Context, *connect.Request[v1.RenderNetworkScriptRequest]) (*connect.Response[v1.RenderNetworkScriptResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.RenderNetworkScript is not implemented"))
 }
 
 func (UnimplementedManagementServiceHandler) DownloadScenarioFile(context.Context, *connect.Request[v1.DownloadScenarioFileRequest], *connect.ServerStream[v1.DownloadScenarioFileResponse]) error {

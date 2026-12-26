@@ -28,6 +28,8 @@ export interface AccordionProps {
   open?: readonly string[];
   /** Called with every open section's id when the user opens or closes one. */
   onOpenChange?: (ids: string[]) => void;
+  /** A section added after the first draw opens by itself: one the user just made. */
+  openAdded?: boolean;
   /** Shows Expand all, which turns into Collapse all when every section is open. */
   expandAll?: boolean;
   /**
@@ -50,24 +52,29 @@ export function Accordion({
   defaultOpen = [],
   open: controlled,
   onOpenChange,
+  openAdded = false,
   expandAll = false,
   variant = 'plain',
 }: AccordionProps) {
   const [inner, setInner] = useState<ReadonlySet<string>>(new Set(defaultOpen));
-  const [seen, setSeen] = useState<Record<string, number>>({});
+  const [seen, setSeen] = useState<Readonly<Record<string, number>>>(() =>
+    Object.fromEntries(sections.map((s) => [s.id, 0])),
+  );
   const open: ReadonlySet<string> = controlled ? new Set(controlled) : inner;
   const setOpen = (next: ReadonlySet<string>) => {
     if (!controlled) setInner(next);
     onOpenChange?.(sections.filter((s) => next.has(s.id)).map((s) => s.id));
   };
-  // A section whose error count rises opens, so the user sees what to fix.
-  const rising = sections.filter((s) => (s.errors ?? 0) > (seen[s.id] ?? 0));
-  if (rising.length > 0 || sections.some((s) => (s.errors ?? 0) < (seen[s.id] ?? 0))) {
-    setSeen(Object.fromEntries(sections.map((s) => [s.id, s.errors ?? 0])));
-    if (rising.length > 0 && !controlled) setInner(new Set([...inner, ...rising.map((s) => s.id)]));
+  // A section whose error count rises opens, so the user sees what to fix; so does an added one, if asked.
+  const now = Object.fromEntries(sections.map((s) => [s.id, s.errors ?? 0]));
+  if (sections.length !== Object.keys(seen).length || sections.some((s) => now[s.id] !== seen[s.id])) {
+    setSeen(now);
+    const opening = sections.filter((s) => (s.errors ?? 0) > (seen[s.id] ?? (openAdded ? -1 : 0)));
+    if (opening.length > 0 && !controlled) setInner(new Set([...inner, ...opening.map((s) => s.id)]));
   }
   const allOpen = sections.every((s) => open.has(s.id));
   const card = variant === 'card';
+  if (sections.length === 0) return null;
 
   return (
     <div className="hs-accordion-block">

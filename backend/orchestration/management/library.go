@@ -134,6 +134,7 @@ type Management interface {
 	PutScenarioFile(ctx context.Context, scenarioID, expectedRevision, path string, content []byte) (string, error)
 	DownloadScenarioFile(ctx context.Context, scenarioID, path string) (io.ReadCloser, error)
 	ListNodeSignals(ctx context.Context, scenarioID, node string) ([]NodeSignals, error)
+	NetworkScript(device schema.NetworkDeviceConfig) (string, error)
 	ListScenarioFiles(ctx context.Context, scenarioID string) (FileListing, string, error)
 	DeleteScenarioFile(ctx context.Context, scenarioID, expectedRevision, path string) (string, error)
 	MakeScenarioDirectory(ctx context.Context, scenarioID, expectedRevision, path string) (string, error)
