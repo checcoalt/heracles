@@ -7,7 +7,7 @@ compiles a container spec from a per-runtime profile, stages on the host the fil
 mounts (runner and launcher specs, scripts, copies of authored files, a resolv.conf), makes the
 images available, starts the containers on the scenario's management network and keeps the
 scenario's host boundary (egress rules, isolated bridge ports) in step with them. It also
-restarts, freezes, redeploys and tears down those containers, waits for vm guests, and loads
+stops, restarts, resets, freezes and tears down those containers, waits for vm guests, and loads
 OpenPLC programs. `orchestration` and `orchestration/session` call it; it reaches Docker through
 its `Deployer` port (implemented by [`adapters/docker`](../adapters/docker.md)), the host firewall
 and bridge through its `EgressRules` port (implemented by `HostBoundary` over
@@ -40,10 +40,11 @@ classDiagram
         -string networkSubnet
         -map pinned
         +Deploy(ctx, nodes, links, buses, layout, report) error
-        +RedeployNode(ctx, node, allNodes, links, buses, layout) string
-        +Restart(ctx, node, nodes) started, error
-        +PauseAll(ctx, report) error
-        +ResumeAll(ctx, report) error
+        +Stop(ctx, node) error
+        +Restart(ctx, node, id, nodes) error
+        +Reset(ctx, node, allNodes, links, buses, layout) string
+        +PauseAll(ctx) error
+        +ResumeAll(ctx) error
         +Teardown(ctx) error
         +RunningNamespaces(ctx, nodes) map
         +ContainerID(node) string
@@ -176,7 +177,7 @@ path, which the runner passes to QEMU as `-initrd`.
 
 `applyBinds` gives a node its [binds](scenario.md#files-and-folders-of-a-node). A host folder is mounted from
 where it is, read-only unless the bind says `rw`. A scenario file is read from `Layout.SrcDir` at every deploy and
-every rebuild of the node: one to copy goes into `ContainerSpec.Files`, with the file's permission bits and owned
+every reset of the node: one to copy goes into `ContainerSpec.Files`, with the file's permission bits and owned
 by the container's user; any other is staged under `Layout.SpecDir`, world-readable, and mounted read-only.
 
 ### OPC UA certificates
@@ -214,7 +215,7 @@ was cancelled, within `cleanup_timeout` for a probe. Last,
 `applySecurity` drops every capability, sets `no-new-privileges` unless allowed, and applies the
 process limit.
 
-### Redeploy, restart, pause and resume
+### Stop, restart, reset, pause and resume
 
 ```mermaid
 sequenceDiagram
@@ -222,31 +223,32 @@ sequenceDiagram
     participant M as Manager
     participant D as Deployer
     participant E as EgressRules
-    S->>M: RedeployNode(node, allNodes, ...)
-    M->>M: pin hostnames, specFor(node)
-    M->>D: Remove(old id)
+    S->>M: Reset(node, allNodes, ...)
+    M->>M: specFor(node)
+    M->>D: Remove(old id), which the session has stopped
     M->>D: Deploy(spec)
     M->>E: IsolatePort(the node's veth)
     M->>E: ApplyScenarioRules(running nodes)
     M-->>S: new id
 ```
 
-A restarted or recreated container gets a new management veth, possibly a new address, so both
-operations isolate that port again and rewrite the egress rules of the whole scenario in one
-replacing batch. A node other than the target that does not run (exited, stopped, or removed from
-the daemon) gets no rule, so its old address keeps no grant; its own restart writes it again. A
-running node whose rule cannot be made is still an error, and so is a target that does not come up.
-When a step after the container's start fails, `Restart` returns `started` and `RedeployNode` the
-new id along with the error, so the caller can still wire the running container.
-`RunningNamespaces` resolves the namespaces of the nodes that run and leaves the others out. `RedeployNode` reuses the hostnames already pinned. When a
-`Teardown` ran while a redeploy was starting its container, the new container is removed and the
-redeploy fails.
+A restarted or new container gets a new management veth, possibly a new address, so `Restart` and `Reset`
+isolate that port and rewrite the egress rules of the whole scenario in one
+replacing batch (`confine`). A node other than the target that does not run (exited, stopped, or removed from
+the daemon) gets no rule, so its old address keeps no grant; its own start writes it again. A
+running node whose rule cannot be made loses its grant, and is returned as a fault, and a target that does not come up is an
+error. A container that cannot be confined is stopped, so no node runs without its boundary, and `Reset` returns its
+id with the error. So is one whose start Docker did not confirm in time, which it may still finish. `Reset` compiles the spec first: a node whose spec cannot be made keeps its container. It uses the
+hostnames the deploy pinned.
+`RunningNamespaces` resolves the namespaces of the nodes that run and leaves the others out.
 
-`PauseAll` freezes every running container through `Deployer.Pause` and remembers which ones it
-froze; a container that already exited is left as it is. A frozen container keeps its namespaces,
-its management port and its address, so the boundary is not touched. `ResumeAll` thaws the
-containers `PauseAll` froze; one that fails to thaw stays on the list, for a later `ResumeAll` or
-the teardown. Both report each failure and return the first.
+`PauseAll` freezes every container through `Deployer.Pause` and `ResumeAll` thaws them, all at once. A call
+that fails on a container that is not in the state to leave, one that has exited, is gone, or is already
+frozen or thawed, has nothing to do; any other failure is in the error, with its node. `PauseAll` also says whether any node is frozen, or may be, when Docker answered neither the call nor the question. Docker holds which
+containers are frozen. A frozen container keeps its namespaces, its management port and its address, so the
+boundary is not touched.
+
+Each Docker call of these operations is bounded by `CleanupTimeout`, but for the one that makes a new container, which copies its files too.
 
 ### Teardown
 
@@ -255,9 +257,7 @@ Docker call bounded by `CleanupTimeout`, so it takes as long as the slowest one.
 given a command, by the scenario or by Heracles, runs it under Docker's init, which ends it at once
 on a stop. An image left to its own command keeps PID 1, since it may bring its own init, and so does the
 runner, which ends on SIGTERM: started by an init that is not root, it would lose the `NET_RAW` of a GOOSE
-node. A container that `PauseAll` froze is unpaused first, so
-the stop's grace period applies to running processes; a failed unpause counts only if the
-container then survives the removal. A stop that fails before a removal that succeeds is a `WARN`. If a container cannot be removed, the error says how many survive,
+node. Docker thaws a frozen container as it stops it, so its processes get the stop's grace period too. A stop that fails before a removal that succeeds is a `WARN`. If a container cannot be removed, the error says how many survive,
 and the boundary and the network that confine it stay; the next deploy sweeps it and takes both over.
 Only when no container is left are the egress rules removed and the network deleted.
 
@@ -268,7 +268,8 @@ compiled by `OpenPLCCompiler.Program` in a one-shot container with no network an
 the compiler remembers the same project under the same image. Each program is then handed to its
 runtime through the REST API at the container's address: wait for the API, create a framework
 account with a fresh random password, log in, upload. The runtimes build their programs together,
-and all are started once every build has ended.
+and all are started once every build has ended. The runtime keeps the program it built in its container and
+starts it by itself whenever the container starts again, so only a new container needs this.
 
 `WaitVMsReady` waits for the guests of the vm nodes, which boot side by side. A node of either kind whose
 container has exited is left out.
@@ -317,8 +318,7 @@ flowchart TB
 - **Logging.** The package logs at `DEBUG` a node that gets no egress grant because it does not run, and at
   `WARN` a one-shot container that cannot be removed and a container removed without a clean stop, through the logger the context carries
   (see [logging](../logging.md)). Progress of `Deploy`, `BuildImages`, `WaitVMsReady`,
-  `ProvisionOpenPLCNodes`, `PauseAll` and `ResumeAll` goes to the caller's `report` function, which
-  may be nil; failures are returned.
+  `ProvisionOpenPLCNodes` goes to the caller's `report` function; failures are returned.
   The `Recorder` receives each copied and staged file with the `ctx` of the deploy that wrote it.
 
 ### Published host ports
@@ -381,7 +381,7 @@ and no label.
 - After a failed `Deploy`, `Teardown` finds everything it started.
 - A vm needs a wired interface with an address, cabled or not, an address on every linked
   interface, a free address in each subnet for its DHCP server, and a gateway on a wired subnet.
-- Errors name the node and wrap the adapter's error; a container restarted or rebuilt that exits before
+- Errors name the node and wrap the adapter's error; a container started again or reset that exits before
   getting an address is reported with its exit code and the tail of its log.
 
 ## Tests

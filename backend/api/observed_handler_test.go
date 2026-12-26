@@ -33,7 +33,9 @@ func TestListObservedRunsOverWire(t *testing.T) {
 			{RunInfo: observer.RunInfo{Record: observer.Record{Scenario: "demo", ID: "r2", Started: closed}}, InProgress: true},
 			{RunInfo: observer.RunInfo{SizeBytes: 42, Record: observer.Record{Scenario: "demo", ID: "r1", Source: &observer.Source{Tree: "t1", Commit: "c1", Clean: true}, Started: started, Closed: &observer.Closing{At: closed, Reason: observer.CloseDestroy},
 				Start: &observer.RunStart{Monotonic: 4761299449337 * time.Nanosecond, At: started.Add(time.Second)}, Notes: []string{"n"}, FormatVersion: 1,
-				NodeExits: []observer.NodeExit{{Node: "tank", ExitCode: 1, At: closed}},
+				NodeExits:   []observer.NodeExit{{Node: "tank", ExitCode: 1, At: closed}},
+				NodeActions: []observer.NodeAction{{Node: "plc", Action: observer.ActionReset, Start: started, End: &closed, Error: "boom"}, {Node: "plc", Action: observer.ActionStop, Start: closed}},
+				Pauses:      []observer.Pause{{Start: started, End: &closed, Error: "undone"}, {Start: closed, Reason: "disk full"}},
 				ConditioningChanges: []observer.ConditioningChange{{Node: "rtu", Iface: "eth1",
 					Outbound: observer.LinkConditioning{Delay: time.Second, Jitter: time.Millisecond, LossPercent: 1, CorruptPercent: 2, RateBitsPerSec: 8000}, At: closed}}}}},
 			{RunInfo: observer.RunInfo{LoadError: "run.json cannot be read", Record: observer.Record{Scenario: "demo", ID: "hand made"}}},
@@ -68,6 +70,12 @@ func TestListObservedRunsOverWire(t *testing.T) {
 	}
 	if exits := r.GetNodeExits(); len(exits) != 1 || exits[0].GetNode() != "tank" || exits[0].GetExitCode() != 1 || !exits[0].GetAt().AsTime().Equal(closed) {
 		t.Fatalf("node exits = %+v, want tank's exit with code 1", exits)
+	}
+	if a := r.GetNodeActions(); len(a) != 2 || a[1].GetEnd() != nil || a[0].GetNode() != "plc" || a[0].GetAction() != "reset" || !a[0].GetStart().AsTime().Equal(started) || !a[0].GetEnd().AsTime().Equal(closed) || a[0].GetError() != "boom" {
+		t.Fatalf("node actions = %+v, want plc's reset that failed and its stop, going on", a)
+	}
+	if p := r.GetPauses(); len(p) != 2 || !p[0].GetStart().AsTime().Equal(started) || !p[0].GetEnd().AsTime().Equal(closed) || !p[1].GetStart().AsTime().Equal(closed) || p[0].GetError() != "undone" || p[1].GetEnd() != nil || p[1].GetError() != "" {
+		t.Fatalf("pauses = %+v, want one ended and one that goes on", p)
 	}
 	changes := r.GetConditioningChanges()
 	if len(changes) != 1 || changes[0].GetNode() != "rtu" || changes[0].GetIface() != "eth1" || !changes[0].GetAt().AsTime().Equal(closed) {

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { isDeployed, libraryShown, terminalSummary, widthClassFor } from './editorRun';
+import { libraryShown, nodeStatus, terminalSummary, widthClassFor } from './editorRun';
 
-describe('isDeployed', () => {
-  it('holds from starting to stopping, not when stopped or failed', () => {
-    expect(
-      ['starting', 'running', 'pausing', 'paused', 'stopping'].every((p) => isDeployed(p as never)),
-    ).toBe(true);
-    expect(isDeployed('stopped')).toBe(false);
-    expect(isDeployed('failed')).toBe(false);
+describe('nodeStatus', () => {
+  it('shows a node that is down as stopped, also while the scenario is paused', () => {
+    expect(nodeStatus('paused', false)).toBe('stopped');
+    expect(nodeStatus('paused', true)).toBe('paused');
+    expect(nodeStatus('running', false)).toBe('stopped');
+    expect(nodeStatus('running', true)).toBe('running');
+    expect(nodeStatus('starting', false)).toBe('starting');
   });
 });
 
@@ -37,7 +37,6 @@ describe('terminalSummary', () => {
       'The last run failed. Open the terminal for the log.',
     );
     expect(terminalSummary({ phase: 'stopping', record: false }, 1)).toBe('Stopping');
-    expect(terminalSummary({ phase: 'pausing', record: false }, 1)).toBe('Pausing');
   });
 });
 

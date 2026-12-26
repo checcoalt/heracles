@@ -196,8 +196,8 @@ func TestNameResolutionFollowsEgressMode(t *testing.T) {
 			t.Fatalf("RunningNamespaces: %v", err)
 		}
 		ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-		if err := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); err != nil {
-			t.Fatalf("wire link: %v", err)
+		if _, faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
+			t.Fatalf("wire link: %v", faults)
 		}
 		defer func() {
 			if err := ethernetMgr.Teardown(t.Context()); err != nil {

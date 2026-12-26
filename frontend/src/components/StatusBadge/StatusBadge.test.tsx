@@ -6,7 +6,6 @@ const ALL: Status[] = [
   'starting',
   'running',
   'degraded',
-  'pausing',
   'paused',
   'stopping',
   'stopped',

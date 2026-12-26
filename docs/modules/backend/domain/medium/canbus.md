@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/domain/medium/canbus` is the CAN medium. Each `can`-kind bus of a scenario becomes one `vcan` interface per member, inside that member's network namespace, and one relay that carries every frame to the other members at the bus's bitrate, with identifier arbitration and frame-level fault confinement. The package sits in the domain layer. `orchestration/session` builds one `Manager` per scenario, calls its `Attach` and `Teardown` with those of the other [media](../medium.md), and rebuilds a node's buses when the node gets a new namespace; `orchestration/observer` receives the frames as a `Recorder`. The package reaches the kernel only through its `Medium` port, which [adapters/socketcan](../../adapters/socketcan.md) satisfies, builds its relays with `socketcan.NewRelay`, and records what it acquires on a `medium.Ledger`.
+`backend/domain/medium/canbus` is the CAN medium. Each `can`-kind bus of a scenario becomes one `vcan` interface per member, inside that member's network namespace, and one relay that carries every frame to the other members at the bus's bitrate, with identifier arbitration and frame-level fault confinement. The package sits in the domain layer. `orchestration/session` builds one `Manager` per scenario, calls its `Attach` and `Teardown` with those of the other [media](../medium.md), and its `DetachNode` for a node that ended; `orchestration/observer` receives the frames as a `Recorder`. The package reaches the kernel only through its `Medium` port, which [adapters/socketcan](../../adapters/socketcan.md) satisfies, builds its relays with `socketcan.NewRelay`, and records what it acquires on a `medium.Ledger`.
 
 
 ## Data model
@@ -16,11 +16,11 @@ classDiagram
         -txQueueFrames int
         -restart Duration
         -rec Recorder
+        -wired map
         -ledger Ledger
-        +Attach(ctx, netnsByNode, report) error
+        +Attach(ctx, netnsByNode, report) Fault[]
+        +DetachNode(ctx, node, netnsByNode) Fault[]
         +Teardown(ctx) error
-        +RemoveNodeBuses(ctx, node) busIdx, members, error
-        +AttachBuses(ctx, busIdx, netnsByNode) error
     }
     class Medium {
         <<interface>>
@@ -48,14 +48,14 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Manager` | Owns a scenario's CAN buses: wires them, rebuilds them and tears them down. |
+| `Manager` | Owns a scenario's CAN buses: wires them between the members that run, and tears them down. |
 | `Medium` | Port to the kernel: create and remove a `vcan` interface in a namespace, open a raw CAN socket on it. |
 | `Recorder` | Port to the observer: told every frame and controller event a bus carries, by bus name and sender node name. It runs on the relay's delivery goroutine and must not block. |
 | `FrameSize` | Size of the raw `struct can_frame` a `Recorder` receives, re-exported from the adapter. |
 
 Bus `i` uses the interface name `vcan<i>` in every member's namespace; the name is local to each namespace, so it never collides across nodes. A bus runs at its authored bitrate, or at `[can] default_bitrate` when it authors none.
 
-Every member interface and every relay goes on the ledger, tagged with its bus index, in acquisition order. Releasing in reverse order stops a relay before its members' interfaces go, and the tag lets one bus be released alone.
+Every member interface and every relay goes on the ledger, tagged with its bus and member, in acquisition order. Releasing in reverse order stops a relay before its members' interfaces go, and the tag lets one bus, or one member, be released alone.
 
 ## Data flows
 
@@ -81,24 +81,13 @@ sequenceDiagram
 
 `Attach` reports each bus once wired (`CAN bus <name> wired: <members>`), and frames flow from then on. A relay logs a member's read failure without reporting it. `Teardown` stops the relays, which close their sockets, and removes the interfaces; a second call does nothing.
 
-### Rollback of a failed attach
+### A member that cannot be reached
 
-```mermaid
-flowchart TD
-    A["next member"] --> C["CreateInterface, then record its removal"]
-    C -- error --> F["close the bus's open sockets"]
-    C --> D["OpenSocket"]
-    D -- error --> F
-    D --> A
-    F --> G["release the bus's ledger entries"]
-    G --> I["return the error, joined with any release error"]
-```
+A member whose interface or socket cannot be made is left out, and the bus runs between the others: its interface is removed, and the failure is a `medium.Fault` of that node, joined with a failed removal. It is tried again when the bus is next wired.
 
-A bus is never left half-wired: the sockets opened so far are closed and the interfaces created so far are removed. Release errors are joined to the returned error, so an interface left on the host shows up in the attach error. The buses wired before it stay on the ledger until `Teardown`.
+### A member that ends or comes back
 
-### Rebuilding a node's buses
-
-A relay cannot replace one member's socket, so when a node gets a new namespace (restart, rebuild) every bus it belongs to is rebuilt whole. `RemoveNodeBuses` releases those buses and returns their indices and their members, once each; the caller resolves the namespaces of the members that run and passes them to `AttachBuses`, which rewires each bus between those members. A member that is stopped is left out, and joins when its own restart rebuilds the bus; a bus with no running member stays down. A failed release stays on the ledger for `Teardown` to retry; a failed rebuild releases its partial bus.
+The `Manager` remembers the members each bus was last wired between, with their namespaces. `Attach` wires again every bus that gained a member or whose member has a new namespace; a member missing from `netnsByNode` stays on its buses until its `DetachNode`, so one whose state cannot be read is not thrown off. `DetachNode` takes a member that ended off its own buses, where it would otherwise go on acknowledging frames, and touches no other bus. A relay cannot replace one member's socket, so such a bus is taken down and wired again whole, and its members are off it for a moment. A bus with no running member stays down. A failed release stays on the ledger, and is tried again when the bus is next wired, or at `Teardown`.
 
 ## Boundaries
 
@@ -107,11 +96,11 @@ A relay cannot replace one member's socket, so when a node gets a new namespace 
 
 ## Invariants and errors
 
-- A bus is wired between its members that run, the ones in `netnsByNode`, or not at all; one with none is left out; after a failed `Attach`, `Teardown` releases the buses wired before it.
+- A bus is wired between its members that run, the ones in `netnsByNode`, or not at all; one with none is left out; a member that fails does not keep the others off the bus.
 - Resources are released in reverse acquisition order, with the caller's context values but not its cancellation, and best-effort: every release is attempted and the first error is returned.
 - Errors name the bus index and the node: `bus <i>: node "<name>": <cause>`.
-- `RemoveNodeBuses` for a node on no bus, and a second `Teardown`, change nothing.
+- An `Attach` with the same running members, a `DetachNode` of a node on no bus, and a second `Teardown`, change nothing.
 
 ## Tests
 
-T1 and T2 tests in `canbus_test.go` run the `Manager` with a fake `Medium` and the real `socketcan.Relay`: wiring, a member that does not run, the teardown after each failing step, release errors, teardown order and errors, an attached bus carrying a frame, bus selection, rebuild, with a member missing too, and failed rebuild. The T4 test with real `vcan` interfaces is `domain/deployment/canbus_integration_test.go` (`//go:build integration`).
+T1 and T2 tests in `canbus_test.go` run the `Manager` with a fake `Medium` and the real `socketcan.Relay`: wiring, a member that does not run, the teardown after each failing step, release errors, teardown order and errors, an attached bus carrying a frame, a member that ends and comes back, one that cannot be reached, and one whose namespace is not given. The T4 test with real `vcan` interfaces is `domain/deployment/canbus_integration_test.go` (`//go:build integration`).

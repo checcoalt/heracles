@@ -33,7 +33,7 @@ class Phase(StrEnum):
     #: A deploy is under way, from its checks on.
     STARTING = "starting"
     RUNNING = "running"
-    PAUSING = "pausing"
+    #: The nodes are frozen.
     PAUSED = "paused"
     #: A teardown is under way, that of a startup that failed included.
     STOPPING = "stopping"
@@ -214,22 +214,45 @@ class Episode:
         self._conn.call(self._conn.control.ConditionLink, request)
 
     def pause(self) -> None:
-        """Freeze every node of the scenario; namespaces and links stay in place.
+        """Freeze every node of the running scenario; memory and links stay in place.
+
+        The run records the interval in ``RunInfo.pauses``.
 
         Raises:
-            NotFoundError: When the scenario is not running.
+            NotFoundError: When the scenario is not deployed.
+            FailedPreconditionError: When it is in another phase, such as paused.
+            HeraclesError: When a node cannot be frozen, naming each; the scenario
+                runs on, with no node frozen.
         """
         request = control_pb2.PauseRequest(scenario_id=self._scenario.id)
         self._conn.call(self._conn.control.Pause, request)
 
     def resume(self) -> None:
-        """Thaw the nodes of a paused scenario.
+        """Thaw every node of the paused scenario.
 
         Raises:
-            FailedPreconditionError: When the scenario is not paused.
+            NotFoundError: When the scenario is not deployed.
+            FailedPreconditionError: When it is not paused.
+            HeraclesError: When a node cannot be thawed, naming each; the scenario
+                stays paused, and ``resume`` can be called again.
         """
         request = control_pb2.ResumeRequest(scenario_id=self._scenario.id)
         self._conn.call(self._conn.control.Resume, request)
+
+    def reset_node(self, node: str) -> None:
+        """Start ``node`` again from its image while the others go on, and wait until it is up.
+
+        The files the scenario copies into it are made again and what the node wrote is
+        erased; a recorded run keeps the replaced container's files under ``resets/``
+        and lists the reset in ``RunInfo.node_actions``.
+
+        Raises:
+            NotFoundError: When the scenario is not deployed or has no such node.
+            FailedPreconditionError: When it is not running, or ``node`` holds a port or
+                a radio of the host.
+        """
+        request = control_pb2.ResetNodeRequest(scenario_id=self._scenario.id, node=node)
+        self._conn.lifecycle_call(self._conn.control.ResetNode, request)
 
     def snapshot(self, node: str, name: str) -> None:
         """Save the running vm ``node``'s whole state under ``name``, overwriting one so named.

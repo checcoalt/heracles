@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"heracles/backend/domain/capture"
+	"heracles/backend/schema"
 
 	"github.com/gopacket/gopacket"
 	"github.com/gopacket/gopacket/layers"
@@ -179,14 +180,16 @@ func (c *Captures) record(t capture.Target, src capture.Source, st *stream) {
 	}
 }
 
-// StopTargets ends the captures of the targets' endpoints and waits until what they
-// received is written, so the observer holds no socket in a namespace about to go away.
-func (c *Captures) StopTargets(targets []capture.Target) {
+// StopLinks ends the captures of both ends of links and waits until what they received
+// is written, so the observer holds no socket on a cable about to go away.
+func (c *Captures) StopLinks(links []schema.Link) {
 	c.mu.Lock()
 	var streams []*stream
-	for _, t := range targets {
-		if st := c.streams[t.Node+"/"+t.Iface]; st != nil {
-			streams = append(streams, st)
+	for _, l := range links {
+		for _, e := range []schema.Endpoint{l.A, l.B} {
+			if st := c.streams[e.Node+"/"+e.Iface]; st != nil {
+				streams = append(streams, st)
+			}
 		}
 	}
 	c.mu.Unlock()

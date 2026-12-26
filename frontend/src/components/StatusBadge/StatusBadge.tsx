@@ -12,14 +12,13 @@ import './StatusBadge.css';
 
 /** The run states of the backend's sessions, plus degraded and unknown for other uses. */
 export type Status =
-  'starting' | 'running' | 'degraded' | 'pausing' | 'paused' | 'stopping' | 'stopped' | 'failed' | 'unknown';
+  'starting' | 'running' | 'degraded' | 'paused' | 'stopping' | 'stopped' | 'failed' | 'unknown';
 
 const LOOK: Record<Status, { icon: IconComponent; word: string }> = {
   running: { icon: CheckIcon, word: 'Running' },
   degraded: { icon: WarningIcon, word: 'Degraded' },
   failed: { icon: FailIcon, word: 'Failed' },
   starting: { icon: SpinnerIcon, word: 'Starting' },
-  pausing: { icon: SpinnerIcon, word: 'Pausing' },
   stopping: { icon: SpinnerIcon, word: 'Stopping' },
   stopped: { icon: StopIcon, word: 'Stopped' },
   paused: { icon: PauseIcon, word: 'Paused' },
@@ -47,7 +46,7 @@ export function StatusBadge({ status, plain = false, collapsible = false }: Stat
       data-tip-when={collapsible ? 'collapsed' : undefined}
     >
       <Icon
-        className={['starting', 'pausing', 'stopping'].includes(status) ? 'hs-icon hs-spinner' : 'hs-icon'}
+        className={['starting', 'stopping'].includes(status) ? 'hs-icon hs-spinner' : 'hs-icon'}
         aria-hidden
       />
       <span className="hs-status__label">{word}</span>

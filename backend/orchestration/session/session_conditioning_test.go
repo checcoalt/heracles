@@ -185,8 +185,9 @@ func TestConditionLinkWaitsForANodeOperation(t *testing.T) {
 	if err := <-restarted; !errors.Is(err, context.Canceled) {
 		t.Fatalf("RestartNode() = %v, want it cancelled", err)
 	}
-	if err := <-conditioned; err != nil {
-		t.Fatalf("ConditionLink() after the operation = %v", err)
+	// The start that was cut short left the node stopped
+	if err := <-conditioned; !errors.Is(err, ErrLinkNotWired) {
+		t.Fatalf("ConditionLink() after the operation = %v, want ErrLinkNotWired", err)
 	}
 }
 
@@ -198,7 +199,7 @@ func TestStopNodeClosesItsCaptures(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	s.recapture(t.Context(), s.ethernetMgr.Links(), netns)
+	s.recapture(t.Context(), s.ethernetMgr.NodeLinks("rtu"), netns)
 	if len(opener.sources()) != 2 {
 		t.Fatalf("captures opened = %v, want one per endpoint", opener.snapshot())
 	}

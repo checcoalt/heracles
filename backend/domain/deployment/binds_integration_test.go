@@ -17,7 +17,7 @@ import (
 // TestCopiedFileLifecycle is a Tier-4 test for a ":copy" bind through the real
 // docker client: a scenario file is copied into a container whose process
 // runs as an unprivileged user, who can rewrite it; a restart (same
-// container) keeps the change, and a redeploy (new container) brings back the
+// container) keeps the change, and a reset (new container) brings back the
 // author's file. Needs Docker only; it skips when Docker is unavailable.
 func TestCopiedFileLifecycle(t *testing.T) {
 	cli, err := docker.New(2 * time.Second)
@@ -99,11 +99,11 @@ func TestCopiedFileLifecycle(t *testing.T) {
 		t.Fatalf("notebook after restart = %q, want the change kept", got)
 	}
 
-	// A redeploy restores the author's file: a new container
-	if _, err := m.RedeployNode(ctx, nodes[0], nodes, nil, nil, layout); err != nil {
-		t.Fatalf("RedeployNode: %v", err)
+	// A reset restores the author's file: a new container
+	if _, _, err := m.Reset(ctx, nodes[0], nodes, nil, nil, layout); err != nil {
+		t.Fatalf("Reset: %v", err)
 	}
 	if got := read(t); got != authored {
-		t.Fatalf("notebook after redeploy = %q, want the author's %q", got, authored)
+		t.Fatalf("notebook after reset = %q, want the author's %q", got, authored)
 	}
 }

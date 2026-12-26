@@ -120,10 +120,8 @@ func TestAShrinkingDiskWarnsTwiceThenPauses(t *testing.T) {
 	if err := s.Resume(t.Context()); !errors.Is(err, ErrNoSpace) || !strings.Contains(err.Error(), "less than 100 B free") || s.Phase() != PhasePaused {
 		t.Fatalf("Resume without space = %v, phase %v; want it refused with the reason", err, s.Phase())
 	}
-	if notes := runNotes(t, dir, run); !slices.ContainsFunc(notes, func(n string) bool {
-		return strings.HasPrefix(n, "scenario paused at ") && strings.Contains(n, "less than 100 B free")
-	}) {
-		t.Fatalf("notes = %q, want the reason of the pause", notes)
+	if pauses := runPauses(t, dir, run); len(pauses) != 1 || pauses[0].Reason != st.PauseReason || pauses[0].End != nil {
+		t.Fatalf("pauses in the run = %+v, want one that goes on, with the reason", pauses)
 	}
 
 	disk.set(t, 5000, nil)
@@ -143,14 +141,8 @@ func TestAShrinkingDiskWarnsTwiceThenPauses(t *testing.T) {
 	if s.Phase() != PhasePaused {
 		t.Fatalf("phase the second time = %v, want paused", s.Phase())
 	}
-	reasons := 0
-	for _, n := range runNotes(t, dir, run) {
-		if strings.Contains(n, "less than 100 B free") {
-			reasons++
-		}
-	}
-	if reasons != 2 {
-		t.Fatalf("notes with the reason = %d, want one for each pause: %q", reasons, runNotes(t, dir, run))
+	if pauses := runPauses(t, dir, run); len(pauses) != 2 || pauses[0].End == nil || pauses[1].Reason != st.PauseReason {
+		t.Fatalf("pauses in the run = %+v, want one that ended and one with the reason", pauses)
 	}
 	// A pause of the user's after one of the observer's has no reason
 	disk.set(t, 5000, nil)
@@ -160,17 +152,33 @@ func TestAShrinkingDiskWarnsTwiceThenPauses(t *testing.T) {
 	if st, err := s.Status(t.Context()); err != nil || st.Phase != PhasePaused || st.PauseReason != "" {
 		t.Fatalf("status of the user's pause = %+v, %v; want no reason", st, err)
 	}
+	if pauses := runPauses(t, dir, run); len(pauses) != 3 || pauses[2].Reason != "" {
+		t.Fatalf("pauses in the run = %+v, want the user's without a reason", pauses)
+	}
 	if err := stop(); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 }
 
 // TestAPauseThatFailsStopsTheScenario checks a scenario that cannot be paused at the
-// reserve is stopped, with the reason in its failure and in its run, which is whole.
+// reserve is stopped, with the reason in its failure and in its run, which is whole; also
+// when the pause cannot be undone and a node stays frozen.
 func TestAPauseThatFailsStopsTheScenario(t *testing.T) {
+	busy := func(context.Context, string) error { return errors.New("freezer busy") }
+	for name, dep := range map[string]*recordingDeployer{
+		"undone":        {onPause: busy},
+		"a node frozen": {onPause: busy, onUnpause: func(context.Context, string) error { return errors.New("cannot thaw") }},
+	} {
+		t.Run(name, func(t *testing.T) { checkFailedPauseStops(t, dep) })
+	}
+}
+
+// checkFailedPauseStops checks a scenario on dep, which cannot freeze its nodes, ends when
+// its disk reaches the reserve.
+func checkFailedPauseStops(t *testing.T, dep *recordingDeployer) {
+	t.Helper()
 	dir := t.TempDir()
 	disk := &fakeDisk{free: 5000}
-	dep := &recordingDeployer{pauseErr: errors.New("freezer busy")}
 	s, run := spaceSession(t, dir, dep, disk)
 	done := make(chan error, 1)
 	go func() { done <- runToEnd(context.Background(), s) }()

@@ -183,7 +183,7 @@ func TestCollectFilesOnAFullDisk(t *testing.T) {
 	}
 	r := openTestRun(t, 1<<20)
 	lift := limitFileSize(t, 10)
-	err := r.CollectFiles(t.Context(), "agent", "/work", tarOf(t, [2]string{"work/", ""}, [2]string{"work/large", strings.Repeat("x", 64)}, [2]string{"work/small", "ok"}))
+	err := r.CollectFiles(t.Context(), FilesDir("agent"), "/work", tarOf(t, [2]string{"work/", ""}, [2]string{"work/large", strings.Repeat("x", 64)}, [2]string{"work/small", "ok"}))
 	lift()
 	if err == nil || !strings.Contains(err.Error(), "1 of 3 entries not written") || !strings.Contains(err.Error(), "file too large") {
 		t.Fatalf("CollectFiles = %v, want the entry that did not fit counted", err)

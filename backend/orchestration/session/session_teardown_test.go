@@ -23,7 +23,7 @@ type blockingRestartDeployer struct {
 func (d *blockingRestartDeployer) Restart(ctx context.Context, _ string) error {
 	d.once.Do(func() { close(d.entered) })
 	<-ctx.Done()
-	return ctx.Err()
+	return context.Cause(ctx)
 }
 
 // TestTeardownCancelsANodeOperation checks stopping the scenario cancels a

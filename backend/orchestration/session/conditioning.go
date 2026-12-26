@@ -49,9 +49,7 @@ func (s *Session) ConditionLink(ctx context.Context, node, iface string, outboun
 	s.Emit(slog.LevelInfo, fmt.Sprintf("link %s:%s: conditioning changed", node, iface))
 	if s.run != nil {
 		change := observer.ConditioningChange{Node: node, Iface: iface, Outbound: observer.LinkConditioning(outbound), Inbound: observer.LinkConditioning(inbound), At: at}
-		if err := s.run.RecordConditioning(ctx, change); err != nil {
-			s.observerWarning(err.Error())
-		}
+		s.warnObserver(s.run.RecordConditioning(ctx, change))
 	}
 	return nil
 }

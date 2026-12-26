@@ -39,7 +39,6 @@ toolbars" canvas.
 | starting | progress "5 of 8 nodes", Cancel deploy                                            |
 | running  | Snapshot, Pause, Stop scenario                                                    |
 | paused   | Snapshot, Resume (primary), Stop scenario                                         |
-| pausing  | Stop scenario                                                                     |
 | stopping | none: the badge says Stopping                                                     |
 | failed   | Show log, Deploy again (primary); the failure over the canvas offers Build images |
 
@@ -119,7 +118,8 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
 - **Problems** (`problems/`): the header counts the problems `problems` carries; Deploy opens the
   list instead of starting; each row selects its node or bus and offers Configure at its section. An
   image that is not built yet is no problem: a deploy builds it.
-- **Short dialogs** (`dialogs/`): VM snapshot and restore, download logs, save canvas as SVG, clear
+- **Short dialogs** (`dialogs/`): VM snapshot and restore, reset a node (a node's menu, while the
+  scenario runs; it says that what the node wrote is erased), download logs, save canvas as SVG, clear
   canvas; Record canvas video shows its time and Stop in the header. Edit details and Export are the
   Scenarios page's dialogs, opened by the screen.
 

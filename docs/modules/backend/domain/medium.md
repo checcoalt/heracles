@@ -57,6 +57,9 @@ Four media wire nodes: the `Manager`s of `canbus`, `ethernet`, `wifi` and `hardw
 interface of its own, in one order. `signalloop` has a `Run(ctx)` instead, a front that lives as long as
 the scenario. The `Prepare` steps of `wifi` and `hardware` run before the nodes are deployed.
 
+`Attach` and `DetachNode` return what they could not do as `Fault`s, each with the nodes it is about, after trying
+the others, so a node's fault stays its own.
+
 A node that does not run is not in the map `Attach` gets, and each medium goes on without it: a link to
 it leaves its neighbour's interface up without a carrier, a CAN bus joins the members that run, a station
 whose access point does not run stays without an association.
@@ -76,6 +79,9 @@ sequenceDiagram
     M->>A: acquire a host resource
     M->>L: Add(Resource)
     S->>M: Run(runCtx), in its own goroutine
+    S->>M: DetachNode(ctx, node, netnsByNode), when a node ends
+    M->>L: ReleaseMatching(ctx, the node's)
+    S->>M: Attach again, when it runs again
     S->>M: Teardown(ctx)
     M->>L: ReleaseAll(ctx)
     L->>A: each Release, newest first
@@ -110,7 +116,7 @@ flowchart TD
 Both calls try every selected resource, newest first, and return the first error. `ReleaseAll`
 empties the ledger, failures included, so a second teardown is a no-op. `ReleaseMatching`
 releases only the resources whose `Tag` satisfies the predicate, for example the links of one
-rebuilt node, and keeps the others and its own failures in acquisition order, so a later call
+node that ended, and keeps the others and its own failures in acquisition order, so a later call
 retries them. `Holds` tells whether a tracked resource satisfies the predicate. A `Release` always runs with the caller's context values but never its
 cancellation, so a cancelled operation still frees the host.
 

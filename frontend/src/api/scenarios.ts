@@ -1,13 +1,8 @@
-import { lineFromEvent, PHASES } from './run';
+import { lineFromEvent, PHASES, runApi } from './run';
 import { count } from '../format/plural';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
 import { logText, type LogLine } from '../components';
-import type {
-  ScenarioDetails,
-  ScenarioPhase,
-  ScenarioRef,
-  ScenarioSummary,
-} from '../features/scenarios/types';
+import type { ScenarioDetails, ScenarioRef, ScenarioSummary } from '../features/scenarios/types';
 import type { Removal, Risk } from '../features/scenarios/dialogs/Confirm';
 import { controlClient, managementClient, vcsClient } from './client';
 import { collect, drain, saveBlob } from './download';
@@ -49,15 +44,6 @@ export function summaryFromWire(s: Summary): ScenarioSummary {
     ...(s.failure && { failure: s.failure }),
     ...(s.loadError && { loadError: s.loadError }),
   };
-}
-
-/**
- * Whether a scenario in this phase has containers alive on the host. Paused ones are frozen, not
- * gone, and a scenario that is starting, pausing or stopping still holds its containers: only
- * stopped and failed have none.
- */
-export function isLive(phase: ScenarioPhase): boolean {
-  return phase !== 'stopped' && phase !== 'failed';
 }
 
 /** A removal report as the delete and replace dialogs read it. */
@@ -157,10 +143,7 @@ export const scenariosApi = {
     saveBlob(new Blob([logText(log)], { type: 'text/plain' }), `${id}-deploy.log`);
   },
   /** Resumes a paused scenario. */
-  resume: (id: string): Promise<void> =>
-    call(async () => {
-      await controlClient.resume({ scenarioId: id });
-    }),
+  resume: runApi.resume,
   /** The imports of the Import menu. */
   imports: importsApi,
 };

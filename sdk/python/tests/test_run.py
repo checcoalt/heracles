@@ -44,6 +44,43 @@ def test_info_is_read_on_first_use(backend: Backend) -> None:
             node="attacker", exit_code=1, at=datetime(2026, 10, 7, 12, 0, 2, tzinfo=UTC)
         ),
     )
+    at = datetime(2026, 10, 7, 12, 0, 0, tzinfo=UTC)
+    assert info.node_actions == (
+        heracles.NodeAction(
+            node="attacker",
+            action="reset",
+            start=at + timedelta(milliseconds=1200),
+            end=at + timedelta(milliseconds=1500),
+            error="",
+        ),
+        heracles.NodeAction(
+            node="rtu",
+            action="stop",
+            start=at + timedelta(milliseconds=1600),
+            end=at + timedelta(milliseconds=1700),
+            error="stop container: timeout",
+        ),
+    )
+    assert info.pauses == (
+        heracles.Pause(
+            start=at + timedelta(milliseconds=1750),
+            end=at + timedelta(milliseconds=1800),
+            error="",
+            reason="",
+        ),
+        heracles.Pause(
+            start=at + timedelta(milliseconds=1900),
+            end=at + timedelta(milliseconds=1950),
+            error='node "rtu": freezer busy',
+            reason="",
+        ),
+        heracles.Pause(
+            start=at + timedelta(milliseconds=2500),
+            end=None,
+            error="",
+            reason="the disk of the observer runs has less than 64.0 MiB free",
+        ),
+    )
     assert info.conditioning_changes == (
         heracles.ConditioningChange(
             node="rtu",
@@ -75,6 +112,15 @@ def test_an_unreadable_run_says_why(backend: Backend) -> None:
     info = heracles.Heracles(backend.target).runs()[1].info
     assert info.load_error == "run.json: not JSON"
     assert info.started is None
+
+
+def test_an_action_going_on_has_no_end(backend: Backend) -> None:
+    """An operation still under way, or cut by a crash, has no end."""
+    backend.control.node_actions = [
+        {"node": "plc", "action": "start", "start": "2026-10-07T12:00:01Z"}
+    ]
+    (action,) = fixture_run(backend).info.node_actions
+    assert action.end is None
 
 
 def test_refresh_of_an_unknown_run(backend: Backend) -> None:

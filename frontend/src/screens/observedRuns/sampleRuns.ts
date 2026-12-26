@@ -37,6 +37,8 @@ function run(
     sizeBytes: 0,
     formatVersion: 2,
     nodeExits: [],
+    nodeActions: [],
+    pauses: [],
     conditioningChanges: [],
     actors: [],
     simulationStart: ago(startedAgo - 40_000),
@@ -56,7 +58,10 @@ export const SAMPLE_SCENARIOS: readonly ScenarioRef[] = [
 
 const SWAT_SOURCE = { tree: '4f2a91c0d7e3b65a', commit: '8e1b0d2f9a4c3e71', clean: true };
 
-/** Every outcome, node exits, notes, actors, a newer format and a record that cannot be read. */
+/**
+ * Every outcome, node exits, a reset, pauses, notes, actors, a newer format and a record that cannot be
+ * read.
+ */
 export const SAMPLE_RUNS: readonly ObservedRun[] = [
   run('swat-stage-1', 72 * MINUTE, {
     inProgress: true,
@@ -85,6 +90,22 @@ export const SAMPLE_RUNS: readonly ObservedRun[] = [
     source: { tree: 'a90d5f4b2c8e1d07', commit: '8e1b0d2f9a4c3e71', clean: false },
     actors: ['attacker', 'defender'],
     nodeExits: [{ node: 'attacker', exitCode: 1, at: ago(DAY + 5 * HOUR + 16 * MINUTE) }],
+    nodeActions: [
+      {
+        node: 'attacker',
+        action: 'reset',
+        start: ago(DAY + 5 * HOUR + 12 * MINUTE),
+        end: ago(DAY + 5 * HOUR + 11 * MINUTE),
+      },
+    ],
+    pauses: [
+      {
+        start: ago(DAY + 6 * HOUR + 40 * MINUTE),
+        end: ago(DAY + 6 * HOUR + 10 * MINUTE),
+        reason:
+          'the disk of the observer runs has less than 2.0 GiB free, the space kept for closing the run',
+      },
+    ],
     conditioningChanges: [
       {
         node: 'plc1',
@@ -93,10 +114,7 @@ export const SAMPLE_RUNS: readonly ObservedRun[] = [
         at: ago(DAY + 7 * HOUR + 34 * MINUTE),
       },
     ],
-    notes: [
-      '1204 CAN records dropped: the recorder fell behind the media',
-      'scenario paused at 2026-12-13T12:40:07Z: the disk of the observer runs has less than 2.0 GiB free, the space kept for closing the run',
-    ],
+    notes: ['1204 CAN records dropped: the recorder fell behind the media'],
   }),
   run(
     'water-tank-lab',

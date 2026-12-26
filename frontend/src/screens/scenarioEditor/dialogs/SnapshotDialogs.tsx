@@ -14,7 +14,7 @@ import { SnapshotIcon, SpinnerIcon } from '../../../icons';
 import { nextSnapshotName, snapshotNameError, type Snapshot } from './snapshots';
 import './dialogs.css';
 
-const LIFETIME = 'Snapshots last until the node stops: a restart or a redeploy clears them.';
+const LIFETIME = 'Snapshots last until the node stops: a start, a reset or a redeploy clears them.';
 
 interface SnapshotListProps {
   node: string;

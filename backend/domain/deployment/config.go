@@ -101,6 +101,7 @@ type ManagerConfig struct {
 	// started container's address.
 	NetworkAttachTimeout  time.Duration
 	NetworkAttachInterval time.Duration
-	// CleanupTimeout bounds each Docker call of a teardown.
+	// CleanupTimeout bounds each Docker call that stops, removes, starts again,
+	// freezes or thaws a container.
 	CleanupTimeout time.Duration
 }

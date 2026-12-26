@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -38,7 +39,8 @@ type Options struct {
 	// LogTailBytes bounds the daemon log quoted when it dies at start.
 	LogTailBytes int
 	// MoveTimeout bounds the wait for a moved radio's interface to appear in
-	// its new namespace, looked for every MovePoll.
+	// its new namespace, and for a radio to return to the host's, looked for
+	// every MovePoll.
 	MoveTimeout, MovePoll time.Duration
 }
 
@@ -83,6 +85,40 @@ func (c *Client) DiscoverRadios(ctx context.Context) ([]Radio, error) {
 	radios, err := discoverRadios(os.DirFS("/sys/class/ieee80211"))
 	logging.Trace(ctx, nil, "discover radios", "count", len(radios), "failed", err != nil)
 	return radios, err
+}
+
+// FindRadios returns, by MAC, the radios in the caller's namespace once those with macs
+// are all there. The kernel returns a radio some time after the namespace it was in
+// dies, so those missing are waited for, up to MoveTimeout; past it the others are
+// returned with an error naming them.
+func (c *Client) FindRadios(ctx context.Context, macs []string) (map[string]Radio, error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, c.opts.MoveTimeout, errors.New("not in the host's namespace"))
+	defer cancel()
+	return findRadios(ctx, macs, c.opts.MovePoll, func() ([]Radio, error) { return c.DiscoverRadios(ctx) })
+}
+
+// findRadios calls discover every poll until it lists every radio of macs, or ctx
+// ends, and returns the radios it last listed.
+func findRadios(ctx context.Context, macs []string, poll time.Duration, discover func() ([]Radio, error)) (map[string]Radio, error) {
+	for {
+		radios, err := discover()
+		if err != nil {
+			return nil, err
+		}
+		found := make(map[string]Radio, len(radios))
+		for _, r := range radios {
+			found[r.MAC] = r
+		}
+		missing := slices.DeleteFunc(slices.Clone(macs), func(mac string) bool { return found[mac].MAC != "" })
+		if len(missing) == 0 {
+			return found, nil
+		}
+		select {
+		case <-ctx.Done():
+			return found, fmt.Errorf("find radios %s: %w", strings.Join(missing, ", "), context.Cause(ctx))
+		case <-time.After(poll):
+		}
+	}
 }
 
 // PlaceRadio moves radio into the namespace at netnsPath and names its

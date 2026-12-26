@@ -70,7 +70,24 @@ describe('useNodeOps', () => {
     expect(calls.held.stopped.has('plc-1')).toBe(false);
   });
 
-  it("says why a node operation failed, with the backend's reason", async () => {
+  it('resets a node through its own call and says so', async () => {
+    const { result, calls, notify, refresh } = setup();
+    const reset = vi.spyOn(calls, 'resetNode');
+    act(() => {
+      result.current.onResetNode('hmi-1');
+    });
+    await waitFor(() => {
+      expect(notify).toHaveBeenCalledWith({
+        tone: 'success',
+        text: 'Reset hmi-1.',
+        detail: 'It runs from its image, without what it had written.',
+      });
+    });
+    expect(reset).toHaveBeenCalledWith('swat', 'hmi-1');
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why a node operation failed, with the backend's reason, and reads the run again", async () => {
     const { result, calls, notify, refresh } = setup();
     calls.stopNode = () => Promise.reject(new ApiError('no such node', 'not-found'));
     act(() => {
@@ -83,7 +100,8 @@ describe('useNodeOps', () => {
         detail: 'no such node',
       });
     });
-    expect(refresh).not.toHaveBeenCalled();
+    // A start that failed may have left the node stopped.
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('lists, takes and restores VM snapshots through the calls', async () => {

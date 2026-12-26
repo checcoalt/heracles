@@ -48,7 +48,7 @@ import { joinList, splitList, useQueryFilters } from '../../hooks/useQueryFilter
 import { useResource } from '../../hooks/useResource';
 import { LoadFailed, StaleNotice } from '../../features/loading/LoadFailed';
 import { NoMatches } from '../../features/lists/NoMatches';
-import { isLive } from '../../api/scenarios';
+import { isDeployed } from '../../features/scenarios/phase';
 import { ApiError } from '../../api/errors';
 import type { Removal } from '../../features/scenarios/dialogs/Confirm';
 import type { ImportCalls } from '../../features/scenarios/dialogs/repositories';
@@ -59,7 +59,6 @@ const PHASES: readonly { value: '' | ScenarioPhase; label: string }[] = [
   { value: '', label: 'Any state' },
   { value: 'starting', label: 'Starting' },
   { value: 'running', label: 'Running' },
-  { value: 'pausing', label: 'Pausing' },
   { value: 'paused', label: 'Paused' },
   { value: 'stopping', label: 'Stopping' },
   { value: 'stopped', label: 'Stopped' },
@@ -546,7 +545,7 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
           inspect={calls.inspectRemoval}
           onDeleted={async (revision) => {
             // The backend deletes only what is not deployed: a live scenario is stopped first.
-            if (isLive(current.phase)) await calls.stop(current.id);
+            if (isDeployed(current.phase)) await calls.stop(current.id);
             await calls.remove(current.id, revision);
             close();
             setScenarios((list) => list.filter((s) => s.id !== current.id));

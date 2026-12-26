@@ -21,6 +21,10 @@ classDiagram
         +Note(msg)
         +RecordStart()
         +RecordNodeExit()
+        +StartNodeAction()
+        +EndNodeAction()
+        +StartPause()
+        +EndPause()
         +RecordConditioning()
         +RecordSeed()
         +RecordSpec()
@@ -38,11 +42,12 @@ classDiagram
     }
     class Captures {
         +Start(ctx, targets)
-        +StopTargets(targets)
+        +StopLinks(links)
         +Stop()
     }
     class LogFollowers {
         +Follow(node, containerID)
+        +Drain(ctx, node) bool
         +Stop()
     }
     class MediaRecorder {
@@ -72,20 +77,22 @@ classDiagram
 | `MediaRecorder` | The CAN frames of every bus, through a bounded queue and one writer goroutine. |
 | `Sampler` | The signals stream: one JSON line per tick. |
 | `RunInfo`, `FileInfo` | What `ReadRun`, `ListRuns` and `ListFiles` return about a recorded run (its `Record`, or why it could not be read, and its size) and its files. `ArchiveRun` returns a reader of the whole run as a gzip-compressed tar. |
+| `Source`, `RunStart`, `NodeExit`, `NodeAction`, `Pause`, `ConditioningChange`, `LinkConditioning`, `Closing` | The entries of `run.json`, the fields of `Record`. |
 | `SignalSample` | A signal's value in a line of the signals stream. |
 
 A run directory holds:
 
 | Path | Written by |
 | :--- | :--- |
-| `run.json` | `Open`, `Close`, `Note`, `RecordStart`, `RecordNodeExit` and `RecordConditioning`. |
+| `run.json` | `Open`, `Close`, `Note`, `RecordStart`, `RecordNodeExit`, `StartNodeAction`, `EndNodeAction`, `StartPause`, `EndPause`, and `RecordConditioning`. |
 | `pcap/<node>/<iface>-NNNNNN.pcap` | `Captures`: Ethernet frames, nanosecond timestamps. |
 | `can/<bus>/<sender>-NNNNNN.pcap` | `MediaRecorder`: link type 227 (SocketCAN), identifier in network byte order. |
 | `logs/<node>/<node>-NNNNNN.log` | `LogFollowers`. |
 | `signals-NNNNNN.jsonl` | `Sampler`: `time`, `monotonic_ns`, and `values` with a `SignalSample` per signal id. |
 | `seeds/<node>/<container path>` | `RecordSeed`: the exact bytes of each file copied into the container before it started (a bind with `:copy`). |
 | `specs/<name>` | `RecordSpec`: the files the deploy compiled under `var/specs/`. |
-| `files/<node>/<container path>` | `CollectFiles`: the regular files and directories copied out of a container. |
+| `files/<node>/<container path>` | `CollectFiles`: the regular files and directories copied out of the node's last container, as the scenario stops. |
+| `resets/<node>/<n>/<container path>` | `CollectFiles`: the same, out of the container the node's n-th reset replaced (`ResetDir`). |
 | `model/<node>/` | The [model proxy](observer/modelproxy.md): the index of an actor's model calls and their bodies. |
 
 `FormatVersion`, written into `run.json`, versions this layout for readers outside the backend, such as the Python SDK. A field added to `run.json` or to a stream's lines, which an older reader ignores, needs no new version; a renamed or reshaped file does. `TestObservedRunFixture` compares a recorded run with the fixture under `sdk/python/tests/fixtures/observed/`, so a format change fails until the fixture is regenerated with `-update`.
@@ -107,7 +114,8 @@ sequenceDiagram
     S->>C: Captures.Start, StartSignalSampler, Follow
     C->>R: chunks, and a note for what they could not write
     S->>R: RecordStart, RecordSeed, RecordSpec, RecordNodeExit, RecordConditioning
-    S->>R: CollectFiles at teardown
+    S->>R: StartNodeAction, EndNodeAction, StartPause, EndPause
+    S->>R: CollectFiles at a reset and at teardown
     S->>C: stop and close every collector
     O->>R: Close(reason, now)
     O->>O: forget the scenario
@@ -130,18 +138,22 @@ flowchart TD
     N -- fails --> T2["remove the chunk, count the record as missing"]
 ```
 
-A write fails when the disk is full, or when the disk itself does. The chunk then ends with the last whole record, so it still reads, and the stream goes on with the next record: once there is space it records again. The writer tells its owner when the first record goes missing, and at its close how many did and between which moments. A stream reopened later, such as the log of a rebuilt node, continues the chunk numbering instead of overwriting.
+A write fails when the disk is full, or when the disk itself does. The chunk then ends with the last whole record, so it still reads, and the stream goes on with the next record: once there is space it records again. The writer tells its owner when the first record goes missing, and at its close how many did and between which moments. A stream reopened later, such as the log of a node that was reset, continues the chunk numbering instead of overwriting.
 
 The collectors tell what they could not record through the `tell` callback they are given: the session makes each a scenario warning and a note in `run.json`. Observation never stops the scenario. A note that cannot be written stays in memory, and the next rewrite of `run.json` carries it.
 
+### What the operator did
+
+`node_actions` lists every stop, start and reset of a single node, with its interval and, when it failed, its error: `StartNodeAction` writes it as it begins and `EndNodeAction` completes it, so one a crash cut short is there with no end; `node_exits` only the containers that stopped on their own. `pauses` holds the intervals the nodes were frozen in: `StartPause` writes the beginning before any node freezes and `EndPause` the end once every one is thawed, so everything a pause may have touched lies within it. One with an error failed and was undone, with only some of the nodes frozen meanwhile. One with a `reason` is the observer's own, on [a disk nearly full](session.md#the-disk-of-the-run). One with no end goes on, or is the one the run ended in. Neither is among the `notes`, which tell what the observer could not collect and, with their time, the faults that took a node off a medium or its egress.
+
 ### Collectors
 
-- **Captures.** `Start` opens each target through the `capture.Opener`: the whole interface, or, for a conditioned endpoint, the interface's reception and its tap, both into the same pcap. Starting an endpoint again attaches the new sources before closing the old ones, so a change of conditioning loses no frame. The last recording goroutine of a stream closes its pcap. A source that ends with frames discarded by the kernel, read too late, tells their number and its endpoint. Every stop reads out the frames already received before it closes the socket ([packetcap](../adapters/packetcap.md#stopping)); `StopTargets` does so for the endpoints of a node about to stop, and returns when they are written.
-- **Logs.** `Follow` ends the node's previous follower, then copies the container's log from the stream the session's opener returns. Following the same container again (a restart keeps its log) skips the bytes already written or told as missing; a new container starts from its first byte. Lines longer than the reader's buffer are written in pieces, so a guest that never writes a newline does not grow the backend's memory. A log that breaks before its container stops is told.
+- **Captures.** `Start` opens each target through the `capture.Opener`: the whole interface, or, for a conditioned endpoint, the interface's reception and its tap, both into the same pcap. Starting an endpoint again attaches the new sources before closing the old ones, so a change of conditioning loses no frame. The last recording goroutine of a stream closes its pcap. A source that ends with frames discarded by the kernel, read too late, tells their number and its endpoint. Every stop reads out the frames already received before it closes the socket ([packetcap](../adapters/packetcap.md#stopping)); `StopLinks` does so for both ends of the links of a node that ended, and returns when they are written.
+- **Logs.** `Follow` ends the node's previous follower, then copies the container's log from the stream the session's opener returns. Following the same container again (a restart keeps its log) skips the bytes already written or told as missing; a new container starts from its first byte. Lines longer than the reader's buffer are written in pieces, so a guest that never writes a newline does not grow the backend's memory. `Drain` waits until the log of a container that stopped is written whole, before the container is removed, and tells when it gave up. A log that breaks before its container stops is told.
 - **CAN.** The buses call `CANFrame` from their relay loops, so it never blocks: a record arriving at a full queue is dropped and counted, and `Close` tells the count. Bus and sender names are path-escaped.
 - **Signals.** The sampler reads the wall clock and `CLOCK_MONOTONIC` together on every tick, so a line can be placed against `RunStart` exactly even when the wall clock is slewed. A tick whose clock or values cannot be recorded is a missing record. A paused scenario gives nothing to sample, since its signals stand still.
 - **Seeds and specs.** The first version of a path wins; the same bytes again change nothing, different bytes are noted in `run.json` and the first copy is kept.
-- **Copied files.** `CollectFiles` extracts a container's tar copy of a path under `files/<node>/` at the same path. Entry names are cleaned as rooted paths, so none leaves the copied path's parent; links and devices are skipped. A name that is not UTF-8, which the API cannot carry, is written with each such byte as `%XX`, and noted; one that becomes the name of another file is not written, and counted. A file that cannot be written whole is removed and keeps no other out: the error counts what is missing.
+- **Copied files.** `CollectFiles` extracts a container's tar copy of a path into the directory it is given (`FilesDir` or `ResetDir`) at the same path. Entry names are cleaned as rooted paths, so none leaves the copied path's parent; links and devices are skipped. A name that is not UTF-8, which the API cannot carry, is written with each such byte as `%XX`, and noted; one that becomes the name of another file is not written, and counted. A file that cannot be written whole is removed and keeps no other out: the error counts what is missing.
 
 ### Reading recorded runs
 

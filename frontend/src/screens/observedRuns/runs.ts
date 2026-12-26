@@ -9,6 +9,7 @@ import {
   FailIcon,
   InfoIcon,
   NetworkIcon,
+  PauseIcon,
   PlayIcon,
   WarningIcon,
   type IconComponent,
@@ -81,11 +82,13 @@ export interface RunFlag {
   icon: IconComponent;
 }
 
-/** Node exits, notes and actors, in that order. */
+/** Node exits, pauses, notes and actors, in that order. */
 export function flagsOf(run: ObservedRun): RunFlag[] {
   const flags: RunFlag[] = [];
   if (run.nodeExits.length > 0)
     flags.push({ label: count(run.nodeExits.length, 'node exit'), tone: 'warning', icon: WarningIcon });
+  const pauses = run.pauses.filter((p) => !p.error).length;
+  if (pauses > 0) flags.push({ label: count(pauses, 'pause'), tone: 'muted', icon: PauseIcon });
   if (run.notes.length > 0)
     flags.push({ label: count(run.notes.length, 'note'), tone: 'muted', icon: InfoIcon });
   if (run.actors.length > 0)
@@ -93,11 +96,12 @@ export function flagsOf(run: ObservedRun): RunFlag[] {
   return flags;
 }
 
-/** Something went wrong: a failure, a crash, a lost record, a node exit, or data not collected. */
+/** Something went wrong: a failure, a crash, a lost record, a pause of the observer's, a node exit, or something noted. */
 export function hasProblems(run: ObservedRun): boolean {
   const o = outcomeOf(run);
   const wrong = o === 'failed' || o === 'cut' || o === 'unreadable';
-  return wrong || run.nodeExits.length > 0 || run.notes.length > 0;
+  const fullDisk = run.pauses.some((p) => p.reason);
+  return wrong || fullDisk || run.nodeExits.length > 0 || run.notes.length > 0;
 }
 
 const MINUTE_MS = 60_000;
@@ -213,17 +217,17 @@ const CLOSE_TEXT: Record<NonNullable<ObservedRun['closeReason']>, string> = {
   failed: 'The deploy failed, or a fatal error stopped the scenario',
 };
 
-/** A timeline event without the key it was sorted by. */
-function withoutSortKey(e: TimelineEvent & { sortAt: number }): TimelineEvent {
-  const copy: Partial<TimelineEvent & { sortAt: number }> = { ...e };
-  delete copy.sortAt;
-  return copy as TimelineEvent;
-}
+/** What the timeline calls each operation on a node; one it does not know keeps its own word. */
+const ACTION_TITLE: Partial<Record<string, string>> = {
+  stop: 'Node stopped',
+  start: 'Node started again',
+  reset: 'Node reset',
+};
 
-/** The run's events in order: opened, simulation start, conditioning, node exits, then its end. */
+/** The run's events in order: opened, what happened while it went on, then its end. */
 export function timelineOf(run: ObservedRun): TimelineEvent[] {
   const at = (iso: string) => ({ time: eventTime(iso, run.started), dateTime: iso });
-  const middle: (TimelineEvent & { sortAt: number })[] = [
+  const middle = [
     ...(run.simulationStart
       ? [
           {
@@ -233,7 +237,6 @@ export function timelineOf(run: ObservedRun): TimelineEvent[] {
             detail: 'Every plant, controller and openplc node took its first step',
             icon: PlayIcon,
             tone: 'accent' as const,
-            sortAt: new Date(run.simulationStart).getTime(),
           },
         ]
       : []),
@@ -243,7 +246,6 @@ export function timelineOf(run: ObservedRun): TimelineEvent[] {
       title: 'Link conditioning changed',
       detail: `${c.node}:${c.iface} outbound ${conditioningText(c.outbound)}; inbound ${conditioningText(c.inbound)}`,
       icon: NetworkIcon,
-      sortAt: new Date(c.at).getTime(),
     })),
     ...run.nodeExits.map((e, i) => ({
       id: `exit-${String(i)}`,
@@ -252,10 +254,48 @@ export function timelineOf(run: ObservedRun): TimelineEvent[] {
       detail: `${e.node} stopped on its own, exit code ${String(e.exitCode)}`,
       icon: WarningIcon,
       tone: 'warning' as const,
-      sortAt: new Date(e.at).getTime(),
     })),
+    ...run.nodeActions.map((a, i) => ({
+      id: `action-${String(i)}`,
+      ...at(a.start),
+      ...(a.error
+        ? { title: `Node ${a.action} failed`, detail: `${a.node}: ${a.error}`, tone: 'warning' as const }
+        : {
+            title: ACTION_TITLE[a.action] ?? `Node ${a.action}`,
+            detail: `${a.node}${a.action === 'reset' ? ', from its image' : ''}${a.end ? '' : ', with no end recorded'}`,
+          }),
+      icon: CpuIcon,
+    })),
+    ...run.pauses.flatMap((p, i) => {
+      const id = `pause-${String(i)}`;
+      if (p.error)
+        return [
+          {
+            id,
+            ...at(p.start),
+            title: 'Pause failed',
+            detail: `Some nodes were frozen until it was undone: ${p.error}`,
+            icon: PauseIcon,
+            tone: 'warning' as const,
+          },
+        ];
+      const paused = {
+        id,
+        ...at(p.start),
+        title: p.reason ? 'Paused by the observer' : 'Paused',
+        detail: `Every node was frozen from here on${p.reason ? `: ${p.reason}` : ''}`,
+      };
+      const resumed = p.end && {
+        id: `${id}-end`,
+        ...at(p.end),
+        title: 'Resumed',
+        detail: 'Every node runs again',
+        icon: PlayIcon,
+      };
+      return [{ ...paused, icon: PauseIcon }, ...(resumed ? [resumed] : [])];
+    }),
   ];
-  middle.sort((a, b) => a.sortAt - b.sortAt);
+  middle.sort((a, b) => Date.parse(a.dateTime) - Date.parse(b.dateTime));
   const end: TimelineEvent = run.inProgress
     ? {
         id: 'end',
@@ -290,7 +330,7 @@ export function timelineOf(run: ObservedRun): TimelineEvent[] {
       detail: run.source ? `Deploy of tree ${shortId(run.source.tree)}` : 'Deploy',
       icon: CircleIcon,
     },
-    ...middle.map((e) => withoutSortKey(e)),
+    ...middle,
     end,
   ];
 }
@@ -332,6 +372,7 @@ const GROUPS: readonly { id: string; title: string; test: (path: string) => bool
   { id: 'model', title: 'Model calls', test: (p) => p.startsWith('model/') },
   { id: 'seeds', title: 'Files copied in', test: (p) => p.startsWith('seeds/') },
   { id: 'specs', title: 'Compiled specs', test: (p) => p.startsWith('specs/') },
+  { id: 'resets', title: 'Files copied out before a reset', test: (p) => p.startsWith('resets/') },
   { id: 'files', title: 'Files copied out', test: (p) => p.startsWith('files/') },
 ];
 

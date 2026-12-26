@@ -7,10 +7,15 @@ import (
 
 // transition moves the session to phase p and emits msg as an event at level.
 func (s *Session) transition(p Phase, level slog.Level, msg string) {
-	s.mu.Lock()
-	s.ph = p
-	s.mu.Unlock()
+	s.setPhase(p)
 	s.Emit(level, msg)
+}
+
+// setPhase moves the session to phase p.
+func (s *Session) setPhase(p Phase) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ph = p
 }
 
 // fail moves the session to PhaseFailed because of err, which its error event and

@@ -150,8 +150,8 @@ type Deployment struct {
 	OpcuaCertificateValidity time.Duration `toml:"opcua_certificate_validity"`
 	// StopTimeout is the grace a container gets on SIGTERM before the kill.
 	StopTimeout time.Duration `toml:"stop_timeout"`
-	// CleanupTimeout bounds each Docker call of a teardown; it must exceed
-	// StopTimeout.
+	// CleanupTimeout bounds each Docker call that stops, removes, starts again,
+	// freezes or thaws a container; it must exceed StopTimeout.
 	CleanupTimeout time.Duration `toml:"cleanup_timeout"`
 	// ReadinessTimeout bounds the wait for a vm node's guest to be ready.
 	ReadinessTimeout time.Duration `toml:"readiness_timeout"`

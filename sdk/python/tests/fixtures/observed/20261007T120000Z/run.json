@@ -22,6 +22,36 @@
       "at": "2026-10-07T12:00:02Z"
     }
   ],
+  "node_actions": [
+    {
+      "node": "attacker",
+      "action": "reset",
+      "start": "2026-10-07T12:00:01.2Z",
+      "end": "2026-10-07T12:00:01.5Z"
+    },
+    {
+      "node": "rtu",
+      "action": "stop",
+      "start": "2026-10-07T12:00:01.6Z",
+      "end": "2026-10-07T12:00:01.7Z",
+      "error": "stop container: timeout"
+    }
+  ],
+  "pauses": [
+    {
+      "start": "2026-10-07T12:00:01.75Z",
+      "end": "2026-10-07T12:00:01.8Z"
+    },
+    {
+      "start": "2026-10-07T12:00:01.9Z",
+      "end": "2026-10-07T12:00:01.95Z",
+      "error": "node \"rtu\": freezer busy"
+    },
+    {
+      "start": "2026-10-07T12:00:02.5Z",
+      "reason": "the disk of the observer runs has less than 64.0 MiB free"
+    }
+  ],
   "conditioning_changes": [
     {
       "node": "rtu",
@@ -41,6 +71,6 @@
   "closed": {
     "at": "2026-10-07T12:00:03Z",
     "reason": "destroy",
-    "files_bytes": 434
+    "files_bytes": 449
   }
 }

@@ -158,11 +158,14 @@ func checkStreamsClosed(t *testing.T, dep *recordingDeployer) {
 }
 
 // TestFailedRestoreStopsTheNode checks a loadvm QEMU fails, which leaves the
-// guest stopped inside a container that still runs, stops the node and says so.
+// guest stopped inside a container that still runs, stops the node and says so, in the
+// run as well.
 func TestFailedRestoreStopsTheNode(t *testing.T) {
 	guest := &qmpGuest{humanReply: "Error: bad device state", blocks: heldSnapshots("cp1")}
 	dep := &recordingDeployer{guest: guest.serve}
 	s := guestSession(t, dep)
+	dir := t.TempDir()
+	s.run = openTestRun(t, dir)
 
 	err := s.RestoreSnapshot(t.Context(), "plc1", "cp1")
 	if err == nil || !strings.Contains(err.Error(), "bad device state") || !strings.Contains(err.Error(), "node is stopped") {
@@ -170,6 +173,9 @@ func TestFailedRestoreStopsTheNode(t *testing.T) {
 	}
 	if st := statusOf(t, s); st.Nodes[0].State != string(docker.StatusExited) {
 		t.Fatalf("node = %+v, want it stopped", st.Nodes[0])
+	}
+	if notes := runNotes(t, dir, s.run); len(notes) != 1 || !strings.Contains(notes[0], `node "plc1" stopped`) {
+		t.Fatalf("notes = %q, want the stop", notes)
 	}
 
 	dep.stopErr = errors.New("stop boom")
@@ -192,24 +198,6 @@ func TestRestoreWithoutAnAnswerStopsTheNode(t *testing.T) {
 	err := s.RestoreSnapshot(t.Context(), "plc1", "cp1")
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "node is stopped") {
 		t.Fatalf("RestoreSnapshot = %v, want the call's limit and the node stopped", err)
-	}
-	if st := statusOf(t, s); st.Nodes[0].State != string(docker.StatusExited) {
-		t.Fatalf("node = %+v, want it stopped", st.Nodes[0])
-	}
-}
-
-// TestFailedRestoreBesideHardwareStopsTheNode checks the node is stopped also when a
-// cable joins it to host hardware, which refuses its restart, and that the error then
-// asks for a new deploy.
-func TestFailedRestoreBesideHardwareStopsTheNode(t *testing.T) {
-	guest := &qmpGuest{humanReply: "Error: bad device state", blocks: heldSnapshots("cp1")}
-	dep := &recordingDeployer{guest: guest.serve}
-	s := guestSession(t, dep)
-	s.cfg.Scenario.Nodes[1].Hardware = &schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "uplink-a"}
-
-	err := s.RestoreSnapshot(t.Context(), "plc1", "cp1")
-	if err == nil || !strings.Contains(err.Error(), "node is stopped; deploy the scenario again") {
-		t.Fatalf("RestoreSnapshot = %v, want the node stopped until a new deploy", err)
 	}
 	if st := statusOf(t, s); st.Nodes[0].State != string(docker.StatusExited) {
 		t.Fatalf("node = %+v, want it stopped", st.Nodes[0])

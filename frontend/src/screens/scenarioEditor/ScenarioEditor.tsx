@@ -8,7 +8,6 @@ import {
   usePanelSize,
   useToast,
   type MenuEntry,
-  type Status,
 } from '../../components';
 import {
   AlertIcon,
@@ -24,7 +23,8 @@ import {
 import { CanvasBar, type ViewOptions } from './CanvasBar';
 import { TOOLS } from './drawings/types';
 import { EditorHeader } from './EditorHeader';
-import { isDeployed, libraryShown, terminalSummary } from './editorRun';
+import { isDeployed } from '../../features/scenarios/phase';
+import { libraryShown, nodeStatus, terminalSummary } from './editorRun';
 import { nearestFreeSlot, nextNodeName } from './insertion';
 import { NODE_TYPE_DRAG, NodeLibrary } from './NodeLibrary';
 import { nodeTabId } from './terminal/layout';
@@ -47,6 +47,7 @@ import { useWidthClass } from './useWidthClass';
 import { savedSingleKeyShortcuts } from '../../hooks/useSingleKeyShortcuts';
 import {
   ClearCanvasDialog,
+  ResetNodeDialog,
   DownloadLogsDialog,
   ShortcutsDialog,
   SvgDialog,
@@ -152,6 +153,8 @@ export interface ScenarioEditorProps {
   /** While deployed: stop one running node, or start one stopped, the scenario going on. */
   onStopNode?: (node: string) => void;
   onStartNode?: (node: string) => void;
+  /** Starts a node of the running scenario again from its image, once confirmed. */
+  onResetNode?: (node: string) => void;
   /** The content of each right-hand panel. */
   panels?: Partial<Record<SidePanelId, ReactNode>>;
   onMore?: (action: MoreAction) => void;
@@ -199,13 +202,6 @@ function storedView(): Partial<ViewOptions> {
   }
 }
 
-/** A node's run state while the scenario is deployed: its own, or the scenario's while it changes. */
-function nodeStatus(phase: RunState['phase'], running: boolean): Status {
-  if (phase === 'paused' || phase === 'pausing') return 'paused';
-  if (phase === 'starting') return 'starting';
-  return running ? 'running' : 'stopped';
-}
-
 /** Why the topology cannot change: the scenario is deployed, or the View menu locks the canvas. */
 function lockReason(deployed: boolean, locked: boolean): string | undefined {
   if (deployed) return 'Stop the scenario to change the topology.';
@@ -245,6 +241,7 @@ export function ScenarioEditor({
   runtimeOf,
   onStopNode,
   onStartNode,
+  onResetNode,
   panels = {},
   onMore,
   pictures,
@@ -356,7 +353,7 @@ export function ScenarioEditor({
   // The short dialog open now, with the snapshots it shows (undefined while loading).
   const [dialog, setDialog] = useState<
     | { kind: 'snapshot' | 'restore'; node: string; list?: Snapshot[] }
-    | { kind: 'logs'; node: string }
+    | { kind: 'logs' | 'reset'; node: string }
     | { kind: 'svg' | 'clear' | 'shortcuts' }
   >();
   const shownDialog = useRef(dialog);
@@ -721,6 +718,12 @@ export function ScenarioEditor({
               {...(nodeStates && { nodeStates })}
               {...(onStopNode && { onStopNode })}
               {...(onStartNode && { onStartNode })}
+              {...(onResetNode &&
+                run.phase === 'running' && {
+                  onResetNode: (name: string) => {
+                    setDialog({ kind: 'reset', node: name });
+                  },
+                })}
               {...(snapshots && {
                 onSnapshot: (name: string) => {
                   openSnapshots('snapshot', name);
@@ -776,6 +779,17 @@ export function ScenarioEditor({
                 node={dialog.node}
                 onDownload={(tail) => {
                   onDownloadLogs(dialog.node, tail);
+                }}
+                onClose={() => {
+                  setDialog(undefined);
+                }}
+              />
+            )}
+            {dialog?.kind === 'reset' && onResetNode && (
+              <ResetNodeDialog
+                node={dialog.node}
+                onReset={() => {
+                  onResetNode(dialog.node);
                 }}
                 onClose={() => {
                   setDialog(undefined);

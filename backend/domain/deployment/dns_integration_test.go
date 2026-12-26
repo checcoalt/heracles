@@ -24,7 +24,7 @@ import (
 // A resolver naming the dns node resolves through the node's link address,
 // and wiring links needs root; the consumer here names the server by its
 // address on the scenario network instead, which is only known once it runs,
-// so the consumer is deployed against a placeholder and then redeployed.
+// so the consumer is deployed against a placeholder and then reset.
 //
 // Needs Docker and network access to build the dns image (debian + dnsmasq),
 // not root. It skips when Docker is unavailable.
@@ -83,8 +83,8 @@ func TestDNSNodeServesItsZone(t *testing.T) {
 
 	consumer.Resolver = containerIP(ctx, t, cli, m, "dns-1")
 	nodes[1] = consumer
-	if _, err := m.RedeployNode(ctx, consumer, nodes, nil, nil, layout); err != nil {
-		t.Fatalf("RedeployNode consumer: %v", err)
+	if _, _, err := m.Reset(ctx, consumer, nodes, nil, nil, layout); err != nil {
+		t.Fatalf("Reset consumer: %v", err)
 	}
 	consumerID, _ := m.ContainerID("hmi")
 	dnsID, _ := m.ContainerID("dns-1")

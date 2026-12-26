@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/domain/medium/ethernet` is the switched-Ethernet medium, in the domain layer. It gives every node its declared wired interfaces, each with its MAC, address and gateway: as one end of a veth pair when a link plugs into it, and as a card with no cable otherwise. It conditions each direction of a link (delay, jitter, loss, corruption, rate), changes that conditioning while the scenario runs, and moves cables as nodes stop and come back. An interface belongs to its node and lives as long as the node runs; a cable stands only while both its nodes do. `orchestration/session` builds one `Manager` per scenario, calls its `Attach` and `Teardown` with those of the other [media](../medium.md), and `DetachNode`, `AttachNode` and `Condition` for one node or link. The package reaches the kernel only through its `Linker` port, which [adapters/netlink](../../adapters/netlink.md) satisfies, and records every cable and uncabled interface it creates on a `medium.Ledger`. Wireless links are skipped: they belong to the wifi medium.
+`backend/domain/medium/ethernet` is the switched-Ethernet medium, in the domain layer. It gives every node its declared wired interfaces, each with its MAC, address and gateway: as one end of a veth pair when a link plugs into it, and as a card with no cable otherwise. It conditions each direction of a link (delay, jitter, loss, corruption, rate), changes that conditioning while the scenario runs, and moves cables as nodes stop and come back. An interface belongs to its node and lives as long as the node runs; a cable stands only while both its nodes do. `orchestration/session` builds one `Manager` per scenario, calls its `Attach` and `Teardown` with those of the other [media](../medium.md), `DetachNode` for a node that ended and `Condition` for one link. The package reaches the kernel only through its `Linker` port, which [adapters/netlink](../../adapters/netlink.md) satisfies, and records every cable and uncabled interface it creates on a `medium.Ledger`. Wireless links are skipped: they belong to the wifi medium.
 
 
 ## Data model
@@ -15,12 +15,10 @@ classDiagram
         -wired Endpoint[]
         -ledger Ledger
         -links Link[]
-        +Attach(ctx, netnsByNode, report) error
-        +AttachNode(ctx, node, netnsByNode, report) error
-        +DetachNode(ctx, node, netnsByNode) error
+        +Attach(ctx, netnsByNode, report) Link[], Fault[]
+        +DetachNode(ctx, node, netnsByNode) Fault[]
         +Teardown(ctx) error
         +Condition(ctx, node, iface, outbound, inbound, netnsByNode) Link
-        +Links() Link[]
         +NodeLinks(node) Link[]
         +LinkAt(node, iface) Link
     }
@@ -57,7 +55,7 @@ classDiagram
 | `plugs` | A ledger tag: the endpoints a resource realises, two for a cable and one for an uncabled interface. It answers what stands at an interface, and lets a node's be removed without knowing its namespace. |
 | `ErrNoWiredLink`, `ErrNotWired`, `ErrInvalidConditioning` | The errors of `Condition` a caller can tell apart. |
 
-A node listed in `guestBridges` (a vm, whose guest takes its address by DHCP) has only a bridge name in its `end`: its interfaces stay unaddressed and keep a kernel MAC, and one that is replaced while the node runs joins that bridge again, so the guest never notices. The MAC of every other interface is `schema.Node.EffectiveMAC`, and the gateway routes come from `schema.Node.GatewayRoutes` (see [schema](../../schema.md)).
+A node listed in `guestBridges` (a vm, whose guest takes its address by DHCP) has only a bridge name in its `end`: its interfaces stay unaddressed and keep a kernel MAC, and one that is replaced while the node runs joins that bridge again, so the guest never notices. The interfaces of a hardware node keep their address and join `hwbr0` (`medium.HardwareBridge`), the bridge that carries its lent port, so a neighbour that comes back is on the real network again. The MAC of every other interface is `schema.Node.EffectiveMAC`, and the gateway routes come from `schema.Node.GatewayRoutes` (see [schema](../../schema.md)).
 
 ## Data flows
 
@@ -65,8 +63,8 @@ A node listed in `guestBridges` (a vm, whose guest takes its address by DHCP) ha
 
 ```mermaid
 flowchart TD
-    start["Attach or AttachNode"] --> next{"next link"}
-    next -- "wireless, or a node is down (AttachNode)" --> next
+    start["Attach"] --> next{"next link"}
+    next -- "wireless, cabled already, or a node is down" --> next
     next -- "wired" --> spec["specFor: both namespaces, addressing, egress; validate"]
     spec --> free["remove the uncabled interfaces at its two ends"]
     free --> create["Linker.Create, Ledger.Add"]
@@ -77,7 +75,7 @@ flowchart TD
 
 An uncabled interface is present, up and addressed, and has no carrier, like a card with no cable in it. A cable takes the place of the uncabled interfaces at its ends, which are removed just before it is created, so the names never clash.
 
-`Attach` wires, at the deploy, every link whose two nodes are in `netnsByNode`, the nodes that run, then fills every other interface of those nodes; after a failure `Teardown` removes what it created. `AttachNode` wires one node again after it got a fresh namespace. It removes what the node had, wires the links whose two nodes are both in `netnsByNode`, and fills every other interface of those nodes. A link to a node that is down stays out until that node's own `AttachNode`. When a link fails, the links of that call are removed and their interfaces are left uncabled, so a node always has its interfaces. Both report each creation to the caller's `report` (`link a:eth1 - b:eth1 created`, `interface a:eth2 created, no cable`), and use the links as they are now, so a rewired node keeps any conditioning changed at run time. Each endpoint's egress is the direction leaving it: `AToB` on A, `BToA` on B.
+`Attach` wires every link that has no cable yet and whose two nodes are in `netnsByNode`, the nodes that run, then fills every other interface those nodes lack. It serves the deploy and every node that starts again: what is there is left alone, and a link to a node that is down stays out until that node runs. A link that fails does not keep the others from being wired; its interfaces are left uncabled, so a node always has its interfaces, and the next `Attach` tries it again. It reports each creation to the caller's `report` (`link a:eth1 - b:eth1 created`, `interface a:eth2 created, no cable`), and uses the links as they are now, so a node that comes back keeps any conditioning changed at run time. It returns the links it wired, whose captures the session starts, and a `medium.Fault` for each link or interface that failed, naming its nodes. Each endpoint's egress is the direction leaving it: `AToB` on A, `BToA` on B.
 
 ### Conditioning a running link
 
@@ -112,11 +110,11 @@ sequenceDiagram
 ## Invariants and errors
 
 - Only wired links (`schema.Link.Kind` is ethernet) are wired, conditioned or found by `LinkAt`.
-- The `Manager` keeps its own copy of the links; `Links` and `NodeLinks` return copies.
-- After `Attach`, `AttachNode` or `DetachNode`, every wired interface of every node in `netnsByNode` exists, cabled or not, except where the kernel refused one, which the error names. At most one ledger entry realises an endpoint.
-- What a failed `Attach` created stays for `Teardown`, and a failed `AttachNode` leaves none of its links; the error names the index of the failing link.
+- The `Manager` keeps its own copy of the links; `NodeLinks` returns copies.
+- After `Attach` or `DetachNode`, every wired interface of every node in `netnsByNode` exists, cabled or not, except where the kernel refused one, which the error names. At most one ledger entry realises an endpoint.
+- Each fault of an `Attach` names the link or interface that could not be created; the others stay.
 - The calls that create and remove interfaces run one at a time.
-- A linked node missing from `netnsByNode` is an error for `Attach`. `Condition` returns `ErrNoWiredLink` for an endpoint with no wired link, `ErrNotWired` for a link whose cable is out because a node is down, and wraps `ErrInvalidConditioning` around the netlink validation error of values the link cannot take. Any failed `Condition` leaves the link's stored conditioning unchanged.
+- `Condition` returns `ErrNoWiredLink` for an endpoint with no wired link, `ErrNotWired` for a link whose cable is out because a node is down, and wraps `ErrInvalidConditioning` around the netlink validation error of values the link cannot take. Any failed `Condition` leaves the link's stored conditioning unchanged.
 - Removals are best-effort and return the first error; what could not be removed stays on the ledger for `Teardown`.
 
 ## Tests

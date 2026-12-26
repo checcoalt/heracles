@@ -140,9 +140,10 @@ func TestControlPausesARecordedScenarioOnAFullDisk(t *testing.T) {
 		t.Fatalf("after the resume = %v, %q; want running", got, reason)
 	}
 	run, err := srv.Control.GetObservedRun(ctx, connect.NewRequest(&heraclesv1.GetObservedRunRequest{ScenarioId: id, RunId: runID}))
-	if err != nil || !slices.ContainsFunc(run.Msg.GetRun().GetNotes(), func(n string) bool {
-		return strings.HasPrefix(n, "scenario paused at ") && strings.Contains(n, "less than")
-	}) {
-		t.Fatalf("run = %+v, %v; want the pause noted with its reason", run, err)
+	if err != nil {
+		t.Fatalf("GetObservedRun: %v", err)
+	}
+	if p := run.Msg.GetRun().GetPauses(); len(p) != 1 || !strings.Contains(p[0].GetReason(), "less than") || p[0].GetEnd() == nil {
+		t.Fatalf("pauses = %v, want one that ended, with its reason", p)
 	}
 }

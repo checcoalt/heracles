@@ -4,7 +4,7 @@ import { startedNode, type NodeState, type RunCalls, type ScenarioRun } from '..
 import { follow } from '../../api/follow';
 import { oneAtATime } from '../../api/oneAtATime';
 import { errorMessage } from '../../format/errorMessage';
-import { isDeployed } from './editorRun';
+import { isDeployed } from '../../features/scenarios/phase';
 import type { EditorActions, ProblemCheck, RunPhase, RunState, TerminalTab } from './types';
 
 /** How often the run is read again while nothing happens here, so another client's changes show. */
@@ -356,17 +356,16 @@ export function useEditorRun({
     })();
   };
 
-  /** Pause or Resume: a unary call, its phase shown until the backend's is read. */
+  /** Pause or Resume: a unary call, whose failure is told unless a Stop cut it short. */
   const toggle = (mine: 'pause' | 'resume') => {
     if (op.current) return;
     op.current = mine;
     const c = latest.current.calls;
-    if (mine === 'pause') setRun((r) => ({ phase: 'pausing', record: r.record }));
     void (async () => {
       try {
         await (mine === 'pause' ? c.pause(scenario) : c.resume(scenario));
       } catch (e) {
-        failed(`${mine} ${scenario}`, e);
+        if (op.current === mine) failed(`${mine} ${scenario}`, e);
       }
       await settle(mine);
     })();

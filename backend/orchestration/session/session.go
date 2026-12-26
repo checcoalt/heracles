@@ -189,9 +189,9 @@ func (s *Session) adopt(p Prepared) {
 	s.ethernetMgr = ethernet.NewManager(s.cfg.Linker, sc.Links, sc.Nodes, deployment.GuestBridges(sc.Nodes))
 	s.canMgr = canbus.NewManager(s.cfg.CANMedium, canBuses(sc), s.cfg.CANDefaultBitrate, s.cfg.CANTxQueueFrames, s.cfg.CANRestart, canRec)
 	s.media = []mediumEntry{
-		{Name: "wifi", LeftBehind: "radios/daemons", AttachMsg: activeMsg(s.wifiMgr.Active(), "applying wifi"), wirer: s.wifiMgr},
+		{Name: "wifi", LeftBehind: "radios/daemons", wirer: s.wifiMgr},
 		{Name: "links", LeftBehind: "links", wirer: s.ethernetMgr},
-		{Name: "hardware", LeftBehind: "host ports", AttachMsg: activeMsg(s.hwMgr.Active(), "claiming and wiring hardware devices"), wirer: s.hwMgr},
+		{Name: "hardware", LeftBehind: "host ports", wirer: s.hwMgr},
 		{Name: "CAN bus", LeftBehind: "vcan interfaces/relay", wirer: s.canMgr},
 	}
 }
@@ -398,24 +398,20 @@ func (s *Session) deployNodes(ctx context.Context, mgr *deployment.Manager) erro
 
 // wire attaches the media to the namespaces of the nodes that run, then starts
 // observing the wired scenario. A node that has exited keeps no interface, its
-// neighbours' ones standing without a cable; one that exits meanwhile is
-// disconnected afterwards (containerStopped waits for the lock).
+// neighbours' ones standing without a cable; one that exits meanwhile is detached
+// afterwards (containerStopped waits for the lock).
 func (s *Session) wire(ctx context.Context, mgr *deployment.Manager) error {
 	s.ops.Lock()
 	defer s.ops.Unlock()
 	s.Emit(slog.LevelInfo, "wiring links")
-	names := make([]string, len(s.cfg.Scenario.Nodes))
-	for i, n := range s.cfg.Scenario.Nodes {
-		names[i] = n.Name
+	var errs []error
+	for _, f := range s.attachNodes(ctx, mgr) {
+		errs = append(errs, f.Err)
 	}
-	netnsByNode, err := mgr.RunningNamespaces(ctx, names)
-	if err != nil {
+	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	if err := attachAll(ctx, s.media, netnsByNode, s.Emit); err != nil {
-		return err
-	}
-	s.startObserving(ctx, s.ethernetMgr.Links(), netnsByNode)
+	s.startSampling()
 	return nil
 }
 
@@ -458,9 +454,7 @@ func (s *Session) setStart(ctx context.Context) error {
 	}
 	s.Emit(slog.LevelInfo, "simulated nodes start at "+start.Wall.UTC().Format(time.RFC3339Nano))
 	if s.run != nil {
-		if err := s.run.RecordStart(ctx, start.Monotonic, start.Wall); err != nil {
-			s.observerWarning(err.Error())
-		}
+		s.warnObserver(s.run.RecordStart(ctx, start.Monotonic, start.Wall))
 	}
 	return nil
 }
@@ -518,12 +512,4 @@ func (s *Session) deployed() *deployment.Manager {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.mgr
-}
-
-// activeMsg is msg when active, empty otherwise.
-func activeMsg(active bool, msg string) string {
-	if active {
-		return msg
-	}
-	return ""
 }

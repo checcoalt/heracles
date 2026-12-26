@@ -2,6 +2,7 @@ package observer
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"io/fs"
 	"os"
@@ -20,9 +21,9 @@ const fixtureDir = "../../../sdk/python/tests/fixtures/observed/20261007T120000Z
 
 // fixtureRun records a small, fully deterministic run through the
 // observer's own writers: run.json with the source of a clean linked
-// scenario, closed by a destroy with one note, one node exit and one
-// conditioning change, three lines of the signals stream, one seed and an
-// actor's workspace.
+// scenario, closed by a destroy with one note, one node exit, one conditioning
+// change, a reset, a stop that failed, a pause, one that was undone and one the run ended in, three lines of
+// the signals stream, one seed and an actor's workspace, before its reset and at the end.
 func fixtureRun(t *testing.T) *Run {
 	t.Helper()
 	at := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
@@ -56,7 +57,23 @@ func fixtureRun(t *testing.T) *Run {
 		t.Fatal(err)
 	}
 	workspace := tarOf(t, [2]string{"workspace/", ""}, [2]string{"workspace/trajectory.json", `{"strategy": 1}`})
-	if err := r.CollectFiles(t.Context(), "attacker", "/home/agent/workspace", workspace); err != nil {
+	if err := r.CollectFiles(t.Context(), FilesDir("attacker"), "/home/agent/workspace", workspace); err != nil {
+		t.Fatal(err)
+	}
+	before := tarOf(t, [2]string{"workspace/", ""}, [2]string{"workspace/trajectory.json", `{"strategy": 0}`})
+	ms := func(n int) time.Time { return at.Add(time.Duration(n) * time.Millisecond) }
+	if err := errors.Join(
+		r.StartNodeAction(t.Context(), "attacker", ActionReset, ms(1200)),
+		r.CollectFiles(t.Context(), r.ResetDir("attacker"), "/home/agent/workspace", before),
+		r.EndNodeAction(t.Context(), ms(1500), nil),
+		r.StartNodeAction(t.Context(), "rtu", ActionStop, ms(1600)),
+		r.EndNodeAction(t.Context(), ms(1700), errors.New("stop container: timeout")),
+		r.StartPause(t.Context(), ms(1750), ""),
+		r.EndPause(t.Context(), ms(1800), nil),
+		r.StartPause(t.Context(), ms(1900), ""),
+		r.EndPause(t.Context(), ms(1950), errors.New(`node "rtu": freezer busy`)),
+		r.StartPause(t.Context(), ms(2500), "the disk of the observer runs has less than 64.0 MiB free"),
+	); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.RecordNodeExit(t.Context(), "attacker", 1, at.Add(2*time.Second)); err != nil {

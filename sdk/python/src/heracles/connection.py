@@ -41,7 +41,7 @@ class Connection:
         return _unary(method, request, self.call_timeout)
 
     def lifecycle_call(self, method: Callable[..., T], request: object) -> T:
-        """Make a unary lifecycle call (a VM snapshot call) under the lifecycle deadline."""
+        """Make a unary lifecycle call (a node reset, a snapshot) under the lifecycle deadline."""
         return _unary(method, request, self.lifecycle_timeout)
 
     def lifecycle_stream(self, method: Callable[..., Iterable[T]], request: object) -> Iterator[T]:

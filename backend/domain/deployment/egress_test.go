@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -404,10 +405,10 @@ func TestDeployInstallsBoundaryBeforeAnyNode(t *testing.T) {
 	}
 }
 
-// TestRedeployNodeRefreshesEgressRules checks RedeployNode rebuilds every
+// TestResetRefreshesEgressRules checks Reset writes again every
 // node's rule, since the new container may get a new IP, in one replacing
 // apply with no teardown gap.
-func TestRedeployNodeRefreshesEgressRules(t *testing.T) {
+func TestResetRefreshesEgressRules(t *testing.T) {
 	dep := &fakeDeployer{}
 	egress := &fakeEgressRules{}
 	cfg := testManagerConfig()
@@ -418,14 +419,14 @@ func TestRedeployNodeRefreshesEgressRules(t *testing.T) {
 	}
 	appliesAfterDeploy := egress.applyCalls
 
-	if _, err := m.RedeployNode(context.Background(), sampleNodes[1], sampleNodes, nil, nil, Layout{}); err != nil {
-		t.Fatalf("RedeployNode() = %v", err)
+	if _, _, err := m.Reset(context.Background(), sampleNodes[1], sampleNodes, nil, nil, Layout{}); err != nil {
+		t.Fatalf("Reset() = %v", err)
 	}
 	if egress.applyCalls != appliesAfterDeploy+1 || len(egress.teardownScenarios) != 0 {
 		t.Fatalf("applies = %d, teardowns = %v: want one replacing apply and no teardown", egress.applyCalls-appliesAfterDeploy, egress.teardownScenarios)
 	}
 	if len(egress.appliedNodes) != len(sampleNodes) {
-		t.Fatalf("appliedNodes = %v, want a rule considered for every current node, not just the redeployed one", egress.appliedNodes)
+		t.Fatalf("appliedNodes = %v, want a rule considered for every current node, not just the reset one", egress.appliedNodes)
 	}
 }
 
@@ -466,29 +467,32 @@ func TestDeployIsolationFailureStopsTheDeploy(t *testing.T) {
 	}
 }
 
-// TestRedeployNodeReisolatesManagement checks a rebuilt container's new
+// TestResetReisolatesManagement checks a reset container's new
 // management port is isolated like the others.
-func TestRedeployNodeReisolatesManagement(t *testing.T) {
+func TestResetReisolatesManagement(t *testing.T) {
 	egress := &fakeEgressRules{}
 	m := isolatingManager(t, &fakeDeployer{}, egress)
 	before := len(egress.isolated)
-	if _, err := m.RedeployNode(context.Background(), sampleNodes[1], sampleNodes, nil, nil, Layout{}); err != nil {
-		t.Fatalf("RedeployNode() = %v", err)
+	if _, _, err := m.Reset(context.Background(), sampleNodes[1], sampleNodes, nil, nil, Layout{}); err != nil {
+		t.Fatalf("Reset() = %v", err)
 	}
 	if len(egress.isolated) != before+1 {
-		t.Fatalf("isolated = %v, want one more call after RedeployNode", egress.isolated)
+		t.Fatalf("isolated = %v, want one more call after Reset", egress.isolated)
 	}
 }
 
-// TestRedeployNodeIsolationFailure checks RedeployNode reports a port it
-// could not isolate, together with the new container's id.
-func TestRedeployNodeIsolationFailure(t *testing.T) {
-	egress := &fakeEgressRules{}
-	m := isolatingManager(t, &fakeDeployer{}, egress)
+// TestResetIsolationFailure checks Reset stops a new container whose port it could not
+// isolate, and returns its id with the error.
+func TestResetIsolationFailure(t *testing.T) {
+	dep, egress := &fakeDeployer{}, &fakeEgressRules{}
+	m := isolatingManager(t, dep, egress)
 	egress.isolateErr = true
-	id, err := m.RedeployNode(context.Background(), sampleNodes[1], sampleNodes, nil, nil, Layout{})
+	id, _, err := m.Reset(context.Background(), sampleNodes[1], sampleNodes, nil, nil, Layout{})
 	if err == nil || id == "" {
-		t.Fatalf("RedeployNode() = (%q, %v), want the new id and an isolation error", id, err)
+		t.Fatalf("Reset() = (%q, %v), want the new id and an isolation error", id, err)
+	}
+	if want := []string{"remove " + id, "stop " + id}; !reflect.DeepEqual(dep.lifecycle, want) {
+		t.Fatalf("lifecycle = %v, want the old container replaced, then the new one stopped", dep.lifecycle)
 	}
 }
 
@@ -499,7 +503,7 @@ func TestRestartReisolatesManagement(t *testing.T) {
 	egress := &fakeEgressRules{}
 	m := isolatingManager(t, dep, egress)
 	before := len(egress.isolated)
-	if _, err := m.Restart(context.Background(), sampleNodes[0].Name, sampleNodes); err != nil {
+	if _, err := m.Restart(context.Background(), "plc1", m.containerIDs()[0], sampleNodes); err != nil {
 		t.Fatalf("Restart() = %v", err)
 	}
 	if got := len(egress.isolated) - before; got != 1 {
@@ -513,10 +517,10 @@ func TestPauseAndResumeLeaveTheBoundary(t *testing.T) {
 	egress := &fakeEgressRules{}
 	m := isolatingManager(t, &fakeDeployer{}, egress)
 	isolated, applied := len(egress.isolated), egress.applyCalls
-	if err := m.PauseAll(context.Background(), nil); err != nil {
+	if _, err := m.PauseAll(context.Background()); err != nil {
 		t.Fatalf("PauseAll() = %v", err)
 	}
-	if err := m.ResumeAll(context.Background(), nil); err != nil {
+	if err := m.ResumeAll(context.Background()); err != nil {
 		t.Fatalf("ResumeAll() = %v", err)
 	}
 	if len(egress.isolated) != isolated || egress.applyCalls != applied {
@@ -524,35 +528,36 @@ func TestPauseAndResumeLeaveTheBoundary(t *testing.T) {
 	}
 }
 
-// TestRestartFailures checks Restart reports a failed restart without
-// isolating anything, and a restarted container it could not isolate.
+// TestRestartFailures checks a container is stopped, with the error, when Docker says it
+// did not start, which it may still do, and when its port or rules cannot be set again.
 func TestRestartFailures(t *testing.T) {
-	dep := &fakeDeployer{}
-	egress := &fakeEgressRules{}
-	m := isolatingManager(t, dep, egress)
-	before := len(egress.isolated)
-
-	if started, err := m.Restart(context.Background(), "ghost", sampleNodes); err == nil || started {
-		t.Fatalf("Restart(ghost) = %v, %v, want an error", started, err)
+	cases := []struct {
+		name    string
+		fail    func(*fakeDeployer, *fakeEgressRules)
+		wantErr string
+	}{
+		{"restart", func(d *fakeDeployer, _ *fakeEgressRules) { d.restartErr = true }, "restart failed"},
+		{"isolation", func(_ *fakeDeployer, e *fakeEgressRules) { e.isolateErr = true }, "isolate management network"},
+		{"egress rules", func(_ *fakeDeployer, e *fakeEgressRules) { e.applyErrOn = e.applyCalls + 1 }, "refresh egress rules"},
 	}
-	dep.restartErr = true
-	if started, err := m.Restart(context.Background(), sampleNodes[0].Name, sampleNodes); err == nil || started || !strings.Contains(err.Error(), "restart container") {
-		t.Fatalf("Restart() = %v, %v, want a restart error and nothing started", started, err)
-	}
-	if len(egress.isolated) != before {
-		t.Fatalf("isolated = %v, want no isolation after a failed restart", egress.isolated)
-	}
-
-	dep.restartErr = false
-	egress.isolateErr = true
-	if started, err := m.Restart(context.Background(), sampleNodes[0].Name, sampleNodes); err == nil || !started || !strings.Contains(err.Error(), "isolate management network") {
-		t.Fatalf("Restart() = %v, %v, want a started container and an isolation error", started, err)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dep, egress := &fakeDeployer{}, &fakeEgressRules{}
+			m := isolatingManager(t, dep, egress)
+			id := m.containerIDs()[0]
+			tc.fail(dep, egress)
+			if _, err := m.Restart(t.Context(), "plc1", id, sampleNodes); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("Restart = %v, want %q", err, tc.wantErr)
+			}
+			if !slices.Equal(dep.stopped, []string{id}) {
+				t.Fatalf("stopped = %v, want the container", dep.stopped)
+			}
+		})
 	}
 }
 
-// TestRestartRefreshesEgressRules checks a restart, alone or through
-// ResumeAll, rewrites the egress rules once, resolving a granted node's veth
-// again: Docker gives the restarted container a new one, and a rule still
+// TestRestartRefreshesEgressRules checks a restart rewrites the egress rules once,
+// resolving a granted node's veth again: Docker gives the restarted container a new one, and a rule still
 // anchored to the old veth drops the node's own traffic as spoofed.
 func TestRestartRefreshesEgressRules(t *testing.T) {
 	nodes := []schema.Node{
@@ -565,7 +570,7 @@ func TestRestartRefreshesEgressRules(t *testing.T) {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	calls, resolved := egress.applyCalls, len(egress.vethNetns)
-	if _, err := m.Restart(context.Background(), nodes[1].Name, nodes); err != nil {
+	if _, err := m.Restart(context.Background(), "agent", m.containerIDs()[1], nodes); err != nil {
 		t.Fatalf("Restart() = %v", err)
 	}
 	if egress.applyCalls != calls+1 || len(egress.vethNetns) != resolved+2 {
@@ -573,17 +578,6 @@ func TestRestartRefreshesEgressRules(t *testing.T) {
 	}
 	if got := egress.appliedNodes; len(got) != 2 || got[1].Veth == "" {
 		t.Fatalf("appliedNodes = %+v, want both nodes with the agent's veth resolved", got)
-	}
-}
-
-// TestRestartEgressFailure checks Restart reports rules it could not
-// rewrite after an otherwise successful restart.
-func TestRestartEgressFailure(t *testing.T) {
-	egress := &fakeEgressRules{}
-	m := isolatingManager(t, &fakeDeployer{}, egress)
-	egress.applyErrOn = egress.applyCalls + 1
-	if started, err := m.Restart(context.Background(), sampleNodes[0].Name, sampleNodes); err == nil || !started || !strings.Contains(err.Error(), "refresh egress rules") {
-		t.Fatalf("Restart() = %v, %v, want a started container and a refresh error", started, err)
 	}
 }
 
@@ -625,7 +619,7 @@ func TestDeployFailsWithoutTheHostVeth(t *testing.T) {
 	}
 }
 
-// TestNodeOperationsSkipStoppedNodes checks restarting or rebuilding a node
+// TestNodeOperationsSkipStoppedNodes checks restarting or resetting a node
 // while another is stopped, or gone from the daemon, rewrites the rules with
 // no grant for that other node, and still fails for a running node whose
 // grant cannot be made and for the target itself when it does not come up.
@@ -638,9 +632,9 @@ func TestNodeOperationsSkipStoppedNodes(t *testing.T) {
 	}
 	idOf := func(node string) string { return "id-heracles-" + testHomeID + "-" + testScenarioID + "-" + node }
 	ops := map[string]func(*Manager) error{
-		"restart": func(m *Manager) error { _, err := m.Restart(t.Context(), "a", nodes); return err },
-		"rebuild": func(m *Manager) error {
-			_, err := m.RedeployNode(t.Context(), nodes[0], nodes, nil, nil, Layout{})
+		"restart": func(m *Manager) error { _, err := m.Restart(t.Context(), "a", idOf("a"), nodes); return err },
+		"reset": func(m *Manager) error {
+			_, _, err := m.Reset(t.Context(), nodes[0], nodes, nil, nil, Layout{})
 			return err
 		},
 	}

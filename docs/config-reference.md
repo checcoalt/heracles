@@ -107,7 +107,7 @@ Node containers.
 | `opcua_key_bits` | `2048` | RSA key size of the scenario PKI behind secured OPC UA bindings. From 2048 to 4096. |
 | `opcua_certificate_validity` | `"87600h"` | Validity of a certificate the scenario PKI issues. Positive. |
 | `stop_timeout` | `"5s"` | Grace a container gets on `SIGTERM` before it is killed. Positive. |
-| `cleanup_timeout` | `"15s"` | Budget of each Docker call of a teardown. Must exceed `stop_timeout`. |
+| `cleanup_timeout` | `"15s"` | Time limit of each Docker call that stops, removes, starts again, freezes or thaws a container, in a teardown or on a running scenario. Must exceed `stop_timeout`. |
 | `readiness_timeout` | `"180s"` | Wait for a `vm` node's guest to become ready before the deploy fails. Positive. |
 | `readiness_interval` | `"2s"` | Interval between readiness probes. Positive. |
 | `vm_monitor_timeout` | `"30s"` | Wait of a snapshot call for a VM that is still booting. Positive. |
@@ -163,7 +163,7 @@ Wireless links on `mac80211_hwsim`. All durations and sizes positive.
 | :--- | :--- | :--- |
 | `work_dir` | `"var/wireless"` | Where the `hostapd` and `wpa_supplicant` daemons' configurations, secrets and logs are written, one subdirectory per radio. Required. |
 | `daemon_stop_timeout` | `"3s"` | Grace a daemon gets on `SIGTERM` before it is killed. |
-| `radio_rename_timeout` | `"5s"` | Wait for a moved radio's interface to appear in its new network namespace. |
+| `radio_rename_timeout` | `"5s"` | Wait for a moved radio's interface to appear in its new network namespace, and for the radios of a stopped node to return to the host. |
 | `radio_rename_poll_interval` | `"50ms"` | Interval of that check. |
 | `daemon_start_grace` | `"500ms"` | Time a started daemon must stay alive to count as started. |
 | `daemon_log_tail_bytes` | `2048` | Bytes of the daemon log quoted when it fails to start. |

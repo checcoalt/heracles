@@ -7,6 +7,7 @@ import {
   LogIcon,
   MonitorIcon,
   PlusIcon,
+  RerunIcon,
   RestoreIcon,
   SettingsIcon,
   SnapshotIcon,
@@ -33,6 +34,7 @@ type Callbacks =
   | 'onShell'
   | 'onConversation'
   | 'onDisplay'
+  | 'onResetNode'
   | 'onSaveToMyNodes'
   | 'foreign'
   | 'onAddNodeAt'
@@ -61,6 +63,7 @@ export function canvasMenus({
   onShell,
   onConversation,
   onDisplay,
+  onResetNode,
   onSaveToMyNodes,
   foreign,
   onAddNodeAt,
@@ -106,6 +109,7 @@ export function canvasMenus({
       ...item(deployed && onShell, 'Shell', TerminalIcon),
       ...item(deployed && node?.wire.actor && onConversation, 'Conversation', AssistantIcon),
       ...item(node && displayOpens(node, status) && onDisplay, 'Open display', MonitorIcon),
+      ...item(deployed && onResetNode, 'Reset node', RerunIcon),
       { kind: 'separator' },
       {
         kind: 'item',

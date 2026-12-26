@@ -3,7 +3,7 @@ import type { Status } from '../../components';
 /** The lifecycle phase of a scenario: the backend's session phases, by the same names. */
 export type ScenarioPhase = Extract<
   Status,
-  'starting' | 'running' | 'pausing' | 'paused' | 'stopping' | 'stopped' | 'failed'
+  'starting' | 'running' | 'paused' | 'stopping' | 'stopped' | 'failed'
 >;
 
 /** How many nodes of one library type a scenario holds. */

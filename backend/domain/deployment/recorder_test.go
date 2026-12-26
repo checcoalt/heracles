@@ -33,9 +33,9 @@ func writeSrcFile(t *testing.T, src, rel, content string) {
 	}
 }
 
-// TestRedeployCopiesTheFileAgain checks a redeploy reads the file again, so
+// TestResetCopiesTheFileAgain checks a reset reads the file again, so
 // the new container starts from the scenario's file as it is now.
-func TestRedeployCopiesTheFileAgain(t *testing.T) {
+func TestResetCopiesTheFileAgain(t *testing.T) {
 	src := t.TempDir()
 	writeSrcFile(t, src, "notebook.md", "v1")
 	dep := &fakeDeployer{}
@@ -46,11 +46,11 @@ func TestRedeployCopiesTheFileAgain(t *testing.T) {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	writeSrcFile(t, src, "notebook.md", "v2")
-	if _, err := m.RedeployNode(context.Background(), nodes[0], nodes, nil, nil, layout); err != nil {
-		t.Fatalf("RedeployNode() = %v", err)
+	if _, _, err := m.Reset(context.Background(), nodes[0], nodes, nil, nil, layout); err != nil {
+		t.Fatalf("Reset() = %v", err)
 	}
 	if got := string(dep.deployed[1].Files[0].Content); got != "v2" {
-		t.Fatalf("redeployed content = %q, want the current author file", got)
+		t.Fatalf("reset content = %q, want the current author file", got)
 	}
 }
 
@@ -140,7 +140,7 @@ func TestWriteArtifactRecordsSpecs(t *testing.T) {
 }
 
 // TestDeployRecordsCopies checks the recorder is told every copied file with
-// the bytes the container got, at deploy and again at a redeploy, which
+// the bytes the container got, at deploy and again at a reset, which
 // reads the source as it is then.
 func TestDeployRecordsCopies(t *testing.T) {
 	src := t.TempDir()
@@ -161,12 +161,12 @@ func TestDeployRecordsCopies(t *testing.T) {
 	}
 
 	writeSrcFile(t, src, "files/policy.json", "v2")
-	if _, err := m.RedeployNode(context.Background(), nodes[0], nodes, nil, nil, layout); err != nil {
-		t.Fatalf("RedeployNode() = %v", err)
+	if _, _, err := m.Reset(context.Background(), nodes[0], nodes, nil, nil, layout); err != nil {
+		t.Fatalf("Reset() = %v", err)
 	}
 	want = append(want, copyCall{"agent", "/home/agent/policy.json", "v2"}, copyCall{"agent", "/home/agent/prompt.md", "# go\n"})
 	if !reflect.DeepEqual(rec.calls, want) {
-		t.Fatalf("recorded after redeploy = %+v, want %+v", rec.calls, want)
+		t.Fatalf("recorded after reset = %+v, want %+v", rec.calls, want)
 	}
 }
 

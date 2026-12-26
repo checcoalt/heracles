@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/domain/medium"
 	"heracles/backend/domain/medium/hardware"
 	"heracles/backend/domain/medium/wifi"
 	"heracles/backend/schema"
@@ -62,7 +63,12 @@ func TestRunUnloadsWifiWhenHardwarePrepareFails(t *testing.T) {
 type failingWirer struct{ err error }
 
 // Attach does nothing.
-func (failingWirer) Attach(context.Context, map[string]string, func(string)) error { return nil }
+func (failingWirer) Attach(context.Context, map[string]string, func(string)) ([]schema.Link, []medium.Fault) {
+	return nil, nil
+}
+
+// DetachNode does nothing.
+func (failingWirer) DetachNode(context.Context, string, map[string]string) []medium.Fault { return nil }
 
 // Teardown fails with f.err.
 func (f failingWirer) Teardown(context.Context) error { return f.err }

@@ -106,7 +106,7 @@ flowchart TD
 
 `Stop` ends the capture at one moment without losing what it received: it reads the kernel's count of the frames discarded because the socket buffer was full, marks the moment and wakes a pending `ReadPacket` with a read deadline. From then on `ReadPacket` takes only what is already in the socket. It fails with `os.ErrClosed` when the socket is empty, or at the first frame the kernel received after the stop. Frames still queued two seconds after the stop are not given but counted. `Dropped` returns both counts.
 
-`Close` stops the capture and closes the socket with whatever it holds. The observer stops a source, reads it out and then closes it: at the end of a run, in `StopTargets` before a node stops, in a pause for space, and when a newer `Start` replaces the endpoint's sources.
+`Close` stops the capture and closes the socket with whatever it holds. The observer stops a source, reads it out and then closes it: at the end of a run, in `StopLinks` when a node has ended, in a pause for space, and when a newer `Start` replaces the endpoint's sources.
 
 ## Boundaries
 

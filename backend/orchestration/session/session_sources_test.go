@@ -38,10 +38,20 @@ func runNotes(t *testing.T, dir string, run *observer.Run) []string {
 	return info.Notes
 }
 
-// TestRemoveNodeNotesChangedSources checks rebuilding a node notes the
+// runPauses returns the pauses recorded in run, under dir.
+func runPauses(t *testing.T, dir string, run *observer.Run) []observer.Pause {
+	t.Helper()
+	info, err := observer.ReadRun(t.Context(), dir, run.ID)
+	if err != nil {
+		t.Fatalf("ReadRun: %v", err)
+	}
+	return info.Pauses
+}
+
+// TestResetNodeNotesChangedSources checks resetting a node notes the
 // source files changed in place since the deploy, with a warning, and that
-// a failed check is noted too while the rebuild goes on.
-func TestRemoveNodeNotesChangedSources(t *testing.T) {
+// a failed check is noted too while the reset goes on.
+func TestResetNodeNotesChangedSources(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
 	s.run = openTestRun(t, dir)
@@ -49,28 +59,28 @@ func TestRemoveNodeNotesChangedSources(t *testing.T) {
 
 	// Nothing changed is nothing to note
 	s.cfg.Sources = fakeSources{}
-	if err := s.RemoveNode(context.Background(), "sim1"); err != nil {
-		t.Fatalf("RemoveNode: %v", err)
+	if err := s.ResetNode(context.Background(), "sim1"); err != nil {
+		t.Fatalf("ResetNode: %v", err)
 	}
 	if notes := runNotes(t, dir, s.run); len(notes) != 0 {
 		t.Fatalf("notes with unchanged sources = %v", notes)
 	}
 
 	s.cfg.Sources = fakeSources{changed: []string{"files/run.py", "scenario.yaml"}}
-	if err := s.RemoveNode(context.Background(), "sim1"); err != nil {
-		t.Fatalf("RemoveNode: %v", err)
+	if err := s.ResetNode(context.Background(), "sim1"); err != nil {
+		t.Fatalf("ResetNode: %v", err)
 	}
-	want := "sources changed in place since the deploy, rebuilding sim1: files/run.py, scenario.yaml"
+	want := "sources changed in place since the deploy, resetting sim1: files/run.py, scenario.yaml"
 	waitEvent(t, evs, "observer: "+want)
 	if notes := runNotes(t, dir, s.run); !slices.Equal(notes, []string{want}) {
 		t.Fatalf("notes = %v, want [%s]", notes, want)
 	}
 
 	s.cfg.Sources = fakeSources{err: errors.New("permission denied")}
-	if err := s.RemoveNode(context.Background(), "plc1"); err != nil {
-		t.Fatalf("RemoveNode with a failing check: %v", err)
+	if err := s.ResetNode(context.Background(), "plc1"); err != nil {
+		t.Fatalf("ResetNode with a failing check: %v", err)
 	}
-	if notes := runNotes(t, dir, s.run); !slices.Contains(notes, "sources not checked rebuilding plc1: permission denied") {
+	if notes := runNotes(t, dir, s.run); !slices.Contains(notes, "sources not checked resetting plc1: permission denied") {
 		t.Fatalf("notes = %v, want the failed check", notes)
 	}
 }

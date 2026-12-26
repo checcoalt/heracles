@@ -23,7 +23,7 @@ type LogOpener func(ctx context.Context, containerID string) (io.ReadCloser, err
 // LogFollowers copies the log of every followed node's container into the
 // run until the container stops or Stop is called. Following the same
 // container again (a restart keeps its log) resumes after the bytes already
-// written; a new container (a rebuilt node) starts from its first byte.
+// written; a new container (a node that was reset) starts from its first byte.
 type LogFollowers struct {
 	run  *Run
 	open LogOpener
@@ -90,6 +90,23 @@ func (l *LogFollowers) Follow(node, containerID string) {
 		defer cancel()
 		l.copyLog(ctx, node, f, skip)
 	}()
+}
+
+// Drain waits, until ctx ends, for node's follower to have copied the whole log of a
+// container that has stopped, and returns whether it has.
+func (l *LogFollowers) Drain(ctx context.Context, node string) bool {
+	l.mu.Lock()
+	f := l.nodes[node]
+	l.mu.Unlock()
+	if f == nil {
+		return true
+	}
+	select {
+	case <-f.done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // copyLog copies the follower's container log into logs/<node>/, after its

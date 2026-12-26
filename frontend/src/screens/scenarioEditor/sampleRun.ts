@@ -6,7 +6,7 @@ import { NodeMetricsSchema } from '../../api/generated/heracles/v1/control_pb';
 import { sampleReader } from '../../features/conversation/sampleConversation';
 import type { Snapshot } from './dialogs/snapshots';
 import { BUILD_TAB, SAMPLE_DEPLOY_NODES, sampleLogs } from './terminal/sampleTerminal';
-import { isDeployed } from './editorRun';
+import { isDeployed } from '../../features/scenarios/phase';
 import type { Problem, RunPhase } from './types';
 
 /** A record of the stand-in, stamped now, in the words the backend's deploy uses. */
@@ -31,7 +31,7 @@ export interface SampleRunState {
 /**
  * An in-memory stand-in for the backend's run calls, for stories and tests: Deploy starts the
  * sample nodes one by one, Stop tears them down, Pause and Resume flip the phase, nodes stop and
- * start, VM snapshots are kept, and logs are the sample lines. `stepMs` paces every step.
+ * start or are reset, VM snapshots are kept, and logs are the sample lines. `stepMs` paces every step.
  */
 export function sampleRunCalls(
   stepMs = 0,
@@ -132,6 +132,10 @@ export function sampleRunCalls(
       s.stopped.add(node);
     },
     startNode: async (_scenario, node) => {
+      await pretend(stepMs);
+      s.stopped.delete(node);
+    },
+    resetNode: async (_scenario, node) => {
       await pretend(stepMs);
       s.stopped.delete(node);
     },

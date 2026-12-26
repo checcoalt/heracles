@@ -101,8 +101,7 @@ func (h *ControlHandler) Destroy(ctx context.Context, req *connect.Request[herac
 	return relayProgress(ctx, progress, stream)
 }
 
-// Pause stops every node's container in a running scenario without releasing
-// its links, wireless radios, or medium.
+// Pause freezes every node of a running scenario in place.
 func (h *ControlHandler) Pause(ctx context.Context, req *connect.Request[heraclesv1.PauseRequest]) (*connect.Response[heraclesv1.PauseResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -114,8 +113,7 @@ func (h *ControlHandler) Pause(ctx context.Context, req *connect.Request[heracle
 	return connect.NewResponse(&heraclesv1.PauseResponse{}), nil
 }
 
-// Resume restarts every node's container in a paused scenario, bringing it
-// back to running.
+// Resume thaws every node of a paused scenario.
 func (h *ControlHandler) Resume(ctx context.Context, req *connect.Request[heraclesv1.ResumeRequest]) (*connect.Response[heraclesv1.ResumeResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -221,7 +219,7 @@ func (h *ControlHandler) SignalDiagnostics(ctx context.Context, req *connect.Req
 	return connect.NewResponse(toProtoSignalDiagnostics(d)), nil
 }
 
-// RestartNode restarts one node's container in a running scenario.
+// RestartNode starts one node's container in a running scenario again.
 func (h *ControlHandler) RestartNode(ctx context.Context, req *connect.Request[heraclesv1.RestartNodeRequest]) (*connect.Response[heraclesv1.RestartNodeResponse], error) {
 	id, node, err := scenarioAndNode(req.Msg.GetScenarioId(), req.Msg.GetNode())
 	if err != nil {
@@ -230,11 +228,10 @@ func (h *ControlHandler) RestartNode(ctx context.Context, req *connect.Request[h
 	if err := h.control.RestartNode(ctx, id, node); err != nil {
 		return nil, mapControlError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("node restarted", "scenario_id", id, "node", node)
 	return connect.NewResponse(&heraclesv1.RestartNodeResponse{}), nil
 }
 
-// StopNode stops one node's container in a running scenario without removing it.
+// StopNode stops one node's container in a running scenario.
 func (h *ControlHandler) StopNode(ctx context.Context, req *connect.Request[heraclesv1.StopNodeRequest]) (*connect.Response[heraclesv1.StopNodeResponse], error) {
 	id, node, err := scenarioAndNode(req.Msg.GetScenarioId(), req.Msg.GetNode())
 	if err != nil {
@@ -243,21 +240,19 @@ func (h *ControlHandler) StopNode(ctx context.Context, req *connect.Request[hera
 	if err := h.control.StopNode(ctx, id, node); err != nil {
 		return nil, mapControlError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("node stopped", "scenario_id", id, "node", node)
 	return connect.NewResponse(&heraclesv1.StopNodeResponse{}), nil
 }
 
-// RemoveNode stops, removes, and rebuilds one node's container in a running
-// scenario, re-wiring only the links that touch it.
-func (h *ControlHandler) RemoveNode(ctx context.Context, req *connect.Request[heraclesv1.RemoveNodeRequest]) (*connect.Response[heraclesv1.RemoveNodeResponse], error) {
+// ResetNode starts one node of a running scenario again from its image.
+func (h *ControlHandler) ResetNode(ctx context.Context, req *connect.Request[heraclesv1.ResetNodeRequest]) (*connect.Response[heraclesv1.ResetNodeResponse], error) {
 	id, node, err := scenarioAndNode(req.Msg.GetScenarioId(), req.Msg.GetNode())
 	if err != nil {
 		return nil, err
 	}
-	if err := h.control.RemoveNode(ctx, id, node); err != nil {
+	if err := h.control.ResetNode(ctx, id, node); err != nil {
 		return nil, mapControlError(err)
 	}
-	return connect.NewResponse(&heraclesv1.RemoveNodeResponse{}), nil
+	return connect.NewResponse(&heraclesv1.ResetNodeResponse{}), nil
 }
 
 // Snapshot saves a vm node's full running guest state under a name, for a
@@ -392,8 +387,9 @@ var controlErrors = refusals[struct{}]{
 	{err: orchestration.ErrDeployLogNotFound, code: connect.CodeNotFound},
 	{err: orchestration.ErrScenarioNotFound, code: connect.CodeNotFound},
 	{err: session.ErrAlreadyRunning, code: connect.CodeAlreadyExists},
-	{err: session.ErrNotPaused, code: connect.CodeFailedPrecondition},
+	{err: session.ErrWrongPhase, code: connect.CodeFailedPrecondition},
 	{err: session.ErrNoSpace, code: connect.CodeFailedPrecondition},
+	{err: session.ErrNoContainer, code: connect.CodeFailedPrecondition},
 	{err: orchestration.ErrNotDeployable, code: connect.CodeFailedPrecondition},
 	{err: session.ErrHardwareNode, code: connect.CodeFailedPrecondition},
 	{err: session.ErrLinkNotWired, code: connect.CodeFailedPrecondition},
@@ -431,7 +427,6 @@ func dependencyError(err error) *connect.Error {
 var phases = map[session.Phase]heraclesv1.Phase{
 	session.PhaseStarting: heraclesv1.Phase_PHASE_STARTING,
 	session.PhaseRunning:  heraclesv1.Phase_PHASE_RUNNING,
-	session.PhasePausing:  heraclesv1.Phase_PHASE_PAUSING,
 	session.PhasePaused:   heraclesv1.Phase_PHASE_PAUSED,
 	session.PhaseStopping: heraclesv1.Phase_PHASE_STOPPING,
 	session.PhaseStopped:  heraclesv1.Phase_PHASE_STOPPED,
@@ -671,6 +666,18 @@ func toProtoObservedRun(r orchestration.ObservedRun) *heraclesv1.ObservedRun {
 			At:       timestamppb.New(e.At),
 		})
 	}
+	for _, a := range r.NodeActions {
+		msg.NodeActions = append(msg.NodeActions, &heraclesv1.NodeAction{
+			Node:   a.Node,
+			Action: a.Action,
+			Start:  timestamppb.New(a.Start),
+			End:    optionalTime(a.End),
+			Error:  a.Error,
+		})
+	}
+	for _, p := range r.Pauses {
+		msg.Pauses = append(msg.Pauses, &heraclesv1.PauseInterval{Start: timestamppb.New(p.Start), End: optionalTime(p.End), Reason: p.Reason, Error: p.Error})
+	}
 	for _, c := range r.ConditioningChanges {
 		msg.ConditioningChanges = append(msg.ConditioningChanges, &heraclesv1.ConditioningChange{
 			Node:     c.Node,
@@ -681,6 +688,14 @@ func toProtoObservedRun(r orchestration.ObservedRun) *heraclesv1.ObservedRun {
 		})
 	}
 	return msg
+}
+
+// optionalTime maps a time to the wire, unset for nil.
+func optionalTime(t *time.Time) *timestamppb.Timestamp {
+	if t == nil {
+		return nil
+	}
+	return timestamppb.New(*t)
 }
 
 // DownloadObservedFile streams one file of an observer run to the client, from the

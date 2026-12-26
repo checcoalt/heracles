@@ -35,7 +35,7 @@ func TestOperationsOnAScenarioNotRunning(t *testing.T) {
 		{"SignalDiagnostics", func() error { _, err := o.SignalDiagnostics(ctx, "ghost", "s"); return err }},
 		{"RestartNode", func() error { return o.RestartNode(ctx, "ghost", "n") }},
 		{"StopNode", func() error { return o.StopNode(ctx, "ghost", "n") }},
-		{"RemoveNode", func() error { return o.RemoveNode(ctx, "ghost", "n") }},
+		{"ResetNode", func() error { return o.ResetNode(ctx, "ghost", "n") }},
 		{"ConditionLink", func() error {
 			return o.ConditionLink(ctx, "ghost", "n", "eth0", schema.Conditioning{}, schema.Conditioning{})
 		}},

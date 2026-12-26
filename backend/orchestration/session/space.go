@@ -104,7 +104,7 @@ func (s *Session) noSpace() string {
 }
 
 // pauseForSpace pauses the scenario because its run's disk is under the reserve. It
-// fails when the scenario still runs: with the reserve left the run can end whole,
+// fails when some node may still run: with the reserve left the run can end whole,
 // while going on would lose records without end.
 func (s *Session) pauseForSpace(ctx context.Context) error {
 	reason := s.noSpace()
@@ -113,12 +113,12 @@ func (s *Session) pauseForSpace(ctx context.Context) error {
 		s.Emit(slog.LevelWarn, reason+": free some, then resume the scenario, or stop it")
 		return nil
 	}
-	if errors.Is(err, ErrNotRunning) || ctx.Err() != nil {
+	if errors.Is(err, ErrWrongPhase) || ctx.Err() != nil {
 		// Paused or stopped by someone else meanwhile
 		return nil
 	}
 	err = fmt.Errorf("stopped because %s, and it could not be paused: %w", reason, err)
-	s.noteInRun(ctx, err.Error())
+	s.warnObserver(s.run.Note(ctx, err.Error()))
 	return err
 }
 
@@ -142,7 +142,7 @@ func (s *Session) stopCaptures(ctx context.Context) {
 	s.uncaptured = true
 	s.captures.Stop()
 	if slices.ContainsFunc(s.cfg.Scenario.Nodes, schema.Node.HoldsHostHardware) {
-		s.noteInRun(ctx, "nothing is captured until the scenario is resumed: what the real devices send meanwhile is missing")
+		s.warnInRun(ctx, "nothing is captured until the scenario is resumed: what the real devices send meanwhile is missing")
 	}
 }
 
@@ -153,13 +153,9 @@ func (s *Session) resumeCaptures(ctx context.Context, mgr *deployment.Manager) {
 		return
 	}
 	s.uncaptured = false
-	names := make([]string, len(s.cfg.Scenario.Nodes))
-	for i, n := range s.cfg.Scenario.Nodes {
-		names[i] = n.Name
-	}
-	netnsByNode, err := mgr.RunningNamespaces(ctx, names)
-	if err != nil {
-		s.observerFailure(ctx, fmt.Sprintf("some links are not captured after the pause: %v", err))
+	netnsByNode, faults := s.runningNodes(ctx, mgr)
+	for _, f := range faults {
+		s.observerFailure(ctx, fmt.Sprintf("some links are not captured after the pause: %v", f.Err))
 	}
 	s.recapture(ctx, s.ethernetMgr.Links(), netnsByNode)
 }

@@ -134,20 +134,15 @@ func (s *Session) RestoreSnapshot(ctx context.Context, node, name string) error 
 	})
 }
 
-// stopHalfRestored stops node, whose restore failed with cause, and returns cause
-// with what to do next. It also stops a node linked to host hardware, which StopNode
-// refuses because only a new deploy can start it again.
+// stopHalfRestored stops node, whose restore failed with cause, notes it in the run, and
+// returns cause with what to do next.
 func (s *Session) stopHalfRestored(ctx context.Context, node string, cause error) error {
 	target, _ := schema.FindNode(s.cfg.Scenario.Nodes, node)
-	links := nodeLinks(s.cfg.Scenario.Links, node)
-	if err := s.haltNode(ctx, s.deployed(), target, links); err != nil {
+	if err := s.stopNode(ctx, s.deployed(), target); err != nil {
 		return errors.Join(cause, err)
 	}
-	next := "start it again"
-	if _, _, _, err := s.rebuildable(node); errors.Is(err, ErrHardwareNode) {
-		next = "deploy the scenario again"
-	}
-	return fmt.Errorf("%w; the node is stopped; %s", cause, next)
+	s.warnInRun(ctx, fmt.Sprintf("node %q stopped, since its snapshot could not be restored: %v", node, cause))
+	return fmt.Errorf("%w; the node is stopped; start it again", cause)
 }
 
 // ListSnapshots lists node's vm guest snapshots, newest first, as QEMU
@@ -168,7 +163,7 @@ func (s *Session) ListSnapshots(ctx context.Context, node string) ([]SnapshotInf
 // counts: changeContext for a savevm or a loadvm, which QEMU cannot interrupt,
 // opContext for a read. The whole call is bounded by the session's VMSnapshotTimeout.
 func (s *Session) withQMP(ctx context.Context, bound func(context.Context) (context.Context, context.CancelFunc), node string, command func(context.Context, *qmp.Client) error) error {
-	end, err := s.beginChange(ctx)
+	end, err := s.takeTurn(ctx)
 	if err != nil {
 		return err
 	}

@@ -5,7 +5,7 @@ import type { NodeMetrics } from '../../api/generated/heracles/v1/control_pb';
 import { errorMessage } from '../../format/errorMessage';
 import type { NodeRuntimeInfo } from './config/MoreTabs';
 import type { Snapshot } from './dialogs/snapshots';
-import { isDeployed } from './editorRun';
+import { isDeployed } from '../../features/scenarios/phase';
 import type { RunPhase } from './types';
 
 /** How often the usage of a node whose configuration is open is sampled again. */
@@ -17,8 +17,22 @@ const DOWN: ReadonlySet<string> = new Set(['exited', 'dead', 'gone']);
 /** The calls of the node operations; the backend's are runApi, stories and tests pass stand-ins. */
 export type NodeOpsCalls = Pick<
   RunCalls,
-  'stopNode' | 'startNode' | 'listSnapshots' | 'takeSnapshot' | 'restoreSnapshot' | 'metrics' | 'downloadLogs'
+  | 'stopNode'
+  | 'startNode'
+  | 'resetNode'
+  | 'listSnapshots'
+  | 'takeSnapshot'
+  | 'restoreSnapshot'
+  | 'metrics'
+  | 'downloadLogs'
 >;
+
+/** The operations on a node: the call of each and what is said once it is done. */
+const NODE_OPS = {
+  stop: { call: 'stopNode', done: 'Stopped', detail: 'The rest of the scenario keeps running.' },
+  start: { call: 'startNode', done: 'Started', detail: undefined },
+  reset: { call: 'resetNode', done: 'Reset', detail: 'It runs from its image, without what it had written.' },
+} as const;
 
 export interface NodeOpsOptions {
   scenario: string;
@@ -26,7 +40,7 @@ export interface NodeOpsOptions {
   phase: RunPhase;
   /** The nodes as the backend last reported them (useEditorRun's `nodes`). */
   nodes: readonly NodeState[];
-  /** Reads the run again, after a node was stopped or started. */
+  /** Reads the run again, after an operation on a node. */
   refresh: () => Promise<void>;
   notify: (toast: ToastInput) => void;
   metricsPollMs?: number;
@@ -37,6 +51,7 @@ export interface NodeOps {
   running: (node: string) => boolean;
   onStopNode: (node: string) => void;
   onStartNode: (node: string) => void;
+  onResetNode: (node: string) => void;
   snapshots: {
     list: (node: string) => Promise<Snapshot[]>;
     take: (node: string, name: string) => Promise<void>;
@@ -48,8 +63,8 @@ export interface NodeOps {
 }
 
 /**
- * The operations on one node of the deployed scenario, through the backend: stop and start, VM
- * snapshots, log downloads, and the runtime facts of a node's configuration. Usage is sampled only
+ * The operations on one node of the deployed scenario, through the backend: stop, start and
+ * reset, VM snapshots, log downloads, and the runtime facts of a node's configuration. Usage is sampled only
  * for the nodes the editor asked about since the last sample, so a closed dialog stops the polling.
  */
 export function useNodeOps({
@@ -108,38 +123,25 @@ export function useNodeOps({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deployed, metricsPollMs, scenario]);
 
-  /** Runs a node operation, then reads the run again; a failure is told, with the backend's reason. */
-  const nodeOp = (node: string, verb: 'stop' | 'start') => {
-    const c = latest.current.calls;
-    void (verb === 'stop' ? c.stopNode(scenario, node) : c.startNode(scenario, node)).then(
-      async () => {
-        await refresh();
-        if (!live.current) return;
-        latest.current.notify(
-          verb === 'stop'
-            ? { tone: 'success', text: `Stopped ${node}.`, detail: 'The rest of the scenario keeps running.' }
-            : { tone: 'success', text: `Started ${node}.` },
-        );
-      },
-      (e: unknown) => {
-        if (live.current)
-          latest.current.notify({
-            tone: 'danger',
-            text: `Could not ${verb} ${node}.`,
-            detail: errorMessage(e),
-          });
-      },
-    );
+  /** Runs a node operation, then reads the run again and tells how it ended, a failure with its reason. */
+  const nodeOp = async (node: string, op: keyof typeof NODE_OPS) => {
+    const { call, done, detail } = NODE_OPS[op];
+    let toast: ToastInput = { tone: 'success', text: `${done} ${node}.`, ...(detail && { detail }) };
+    try {
+      await latest.current.calls[call](scenario, node);
+    } catch (e) {
+      toast = { tone: 'danger', text: `Could not ${op} ${node}.`, detail: errorMessage(e) };
+    }
+    // One that failed may have left the node stopped
+    await refresh();
+    if (live.current) latest.current.notify(toast);
   };
 
   return {
     running: (node) => deployed && !DOWN.has(nodes.find((n) => n.name === node)?.state ?? ''),
-    onStopNode: (node) => {
-      nodeOp(node, 'stop');
-    },
-    onStartNode: (node) => {
-      nodeOp(node, 'start');
-    },
+    onStopNode: (node) => void nodeOp(node, 'stop'),
+    onStartNode: (node) => void nodeOp(node, 'start'),
+    onResetNode: (node) => void nodeOp(node, 'reset'),
     snapshots: {
       list: (node) => calls.listSnapshots(scenario, node),
       take: (node, name) => calls.takeSnapshot(scenario, node, name),

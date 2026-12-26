@@ -17,7 +17,7 @@ import {
   SpinnerIcon,
   StopIcon,
 } from '../../icons';
-import { isDeployed } from './editorRun';
+import { isDeployed } from '../../features/scenarios/phase';
 import { clock } from './dialogs/canvasCounts';
 import type { EditorActions, ProblemCheck, RunState, SaveState, WidthClass } from './types';
 
@@ -240,9 +240,6 @@ export function EditorHeader({
             onClick={actions.onStop}
           />
         </>
-      )}
-      {phase === 'pausing' && (
-        <Button label="Stop scenario" icon={StopIcon} size="sm" iconOnly={compact} onClick={actions.onStop} />
       )}
       {phase === 'failed' && (
         <>

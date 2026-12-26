@@ -56,7 +56,7 @@ func TestCollectFilesExtractsUnderTheContainerPath(t *testing.T) {
 		[2]string{"workspace/link", "->/etc/passwd"},
 		[2]string{"../../escape", "x"},
 	)
-	if err := r.CollectFiles(t.Context(), "attacker", "/home/agent/workspace", archive); err != nil {
+	if err := r.CollectFiles(t.Context(), FilesDir("attacker"), "/home/agent/workspace", archive); err != nil {
 		t.Fatalf("CollectFiles: %v", err)
 	}
 	root := filepath.Join(r.Dir, filesDir, "attacker", "home", "agent", "workspace")
@@ -74,7 +74,7 @@ func TestCollectFilesExtractsUnderTheContainerPath(t *testing.T) {
 	}
 
 	// A copied file inside the workspace is copied again: same path, overwritten
-	if err := r.CollectFiles(t.Context(), "attacker", "/home/agent/workspace/notebook.md", tarOf(t, [2]string{"notebook.md", "# final\n"})); err != nil {
+	if err := r.CollectFiles(t.Context(), FilesDir("attacker"), "/home/agent/workspace/notebook.md", tarOf(t, [2]string{"notebook.md", "# final\n"})); err != nil {
 		t.Fatalf("CollectFiles of the single file: %v", err)
 	}
 	if got := readChunk(t, filepath.Join(root, "notebook.md")); got != "# final\n" {
@@ -86,13 +86,13 @@ func TestCollectFilesExtractsUnderTheContainerPath(t *testing.T) {
 // destination are reported.
 func TestCollectFilesErrors(t *testing.T) {
 	r := openTestRun(t, 1<<20)
-	if err := r.CollectFiles(t.Context(), "n", "/f", strings.NewReader("not a tar archive at all, really not")); err == nil {
+	if err := r.CollectFiles(t.Context(), FilesDir("n"), "/f", strings.NewReader("not a tar archive at all, really not")); err == nil {
 		t.Fatal("a corrupt archive was accepted")
 	}
 
 	// An archive cut inside a file's content
 	cut := tarOf(t, [2]string{"f", strings.Repeat("x", 2048)})
-	if err := r.CollectFiles(t.Context(), "n", "/f", bytes.NewReader(cut.Bytes()[:1024])); err == nil {
+	if err := r.CollectFiles(t.Context(), FilesDir("n"), "/f", bytes.NewReader(cut.Bytes()[:1024])); err == nil {
 		t.Fatal("a truncated archive entry was accepted")
 	}
 
@@ -100,10 +100,10 @@ func TestCollectFilesErrors(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(blocked.Dir, filesDir), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := blocked.CollectFiles(t.Context(), "n", "/f", tarOf(t, [2]string{"f", "x"})); err == nil {
+	if err := blocked.CollectFiles(t.Context(), FilesDir("n"), "/f", tarOf(t, [2]string{"f", "x"})); err == nil {
 		t.Fatal("a file was written under a regular file")
 	}
-	if err := blocked.CollectFiles(t.Context(), "n", "/d", tarOf(t, [2]string{"d/", ""})); err == nil {
+	if err := blocked.CollectFiles(t.Context(), FilesDir("n"), "/d", tarOf(t, [2]string{"d/", ""})); err == nil {
 		t.Fatal("a directory was created under a regular file")
 	}
 }
@@ -229,7 +229,7 @@ func TestCollectFilesEscapesANameThatIsNotUTF8(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.CollectFiles(t.Context(), "agent", "/data", tarOf(t, [2]string{"data/caf\xe9.txt", "x"}, [2]string{"data/\xc3\xa9\xff", "y"}, [2]string{"data/plain", "z"})); err != nil {
+	if err := r.CollectFiles(t.Context(), FilesDir("agent"), "/data", tarOf(t, [2]string{"data/caf\xe9.txt", "x"}, [2]string{"data/\xc3\xa9\xff", "y"}, [2]string{"data/plain", "z"})); err != nil {
 		t.Fatalf("CollectFiles: %v", err)
 	}
 	files, err := ListFiles(t.Context(), scenarioDir, r.ID)
@@ -243,7 +243,7 @@ func TestCollectFilesEscapesANameThatIsNotUTF8(t *testing.T) {
 	if want := []string{"files/agent/data/caf%E9.txt", "files/agent/data/plain", "files/agent/data/\u00e9%FF", "run.json"}; !slices.Equal(paths, want) {
 		t.Errorf("paths = %q, want %q", paths, want)
 	}
-	if notes := mustReadRecord(t, r.Dir).Notes; len(notes) != 1 || !strings.Contains(notes[0], "2 names under agent:/data are not UTF-8") {
+	if notes := mustReadRecord(t, r.Dir).Notes; len(notes) != 1 || !strings.Contains(notes[0], "2 names of /data under files/agent are not UTF-8") {
 		t.Errorf("notes = %q", notes)
 	}
 }
@@ -253,12 +253,29 @@ func TestCollectFilesEscapesANameThatIsNotUTF8(t *testing.T) {
 func TestCollectFilesTellsANameThatIsTaken(t *testing.T) {
 	for _, names := range [][2]string{{"work/\xff", "work/%FF"}, {"work/%FF", "work/\xff"}} {
 		r := openTestRun(t, 1<<20)
-		err := r.CollectFiles(t.Context(), "agent", "/work", tarOf(t, [2]string{names[0], "first"}, [2]string{names[1], "second"}))
+		err := r.CollectFiles(t.Context(), FilesDir("agent"), "/work", tarOf(t, [2]string{names[0], "first"}, [2]string{names[1], "second"}))
 		if err == nil || !strings.Contains(err.Error(), "1 of 2 entries not written") || !strings.Contains(err.Error(), "taken") {
 			t.Errorf("CollectFiles(%q) = %v, want the second counted", names, err)
 		}
 		if got := readChunk(t, filepath.Join(r.Dir, filesDir, "agent", "work", "%FF")); got != "first" {
 			t.Errorf("content of %q = %q, want the first", names, got)
+		}
+	}
+}
+
+// TestResetDirIsNewForEachReset checks the files of each container a reset replaces have
+// a place of their own, counted by node and by reset, a failed one included.
+func TestResetDirIsNewForEachReset(t *testing.T) {
+	r := openTestRun(t, 1<<20)
+	for _, step := range []struct{ node, action, want string }{
+		{"plc", ActionReset, "resets/plc/1"}, {"plc", ActionStop, "resets/plc/1"},
+		{"hmi", ActionReset, "resets/hmi/1"}, {"plc", ActionReset, "resets/plc/2"},
+	} {
+		if err := errors.Join(r.StartNodeAction(t.Context(), step.node, step.action, at), r.EndNodeAction(t.Context(), at, errors.New("boom"))); err != nil {
+			t.Fatalf("record: %v", err)
+		}
+		if got := r.ResetDir(step.node); got != step.want {
+			t.Errorf("ResetDir(%s) after its %s = %q, want %q", step.node, step.action, got, step.want)
 		}
 	}
 }

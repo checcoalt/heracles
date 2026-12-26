@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Checkbox, Dialog, Kbd, RadioGroup } from '../../../components';
 import { TOOLS } from '../drawings/types';
 import './dialogs.css';
@@ -130,6 +130,61 @@ export function SvgDialog({ onSave, onClose }: SvgDialogProps) {
   );
 }
 
+/** Asks before something is lost: what `children` says goes when the user confirms. */
+function ConfirmDialog({
+  title,
+  confirm,
+  onConfirm,
+  onClose,
+  children,
+}: {
+  title: string;
+  confirm: string;
+  onConfirm: () => void;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog
+      open
+      size="sm"
+      title={title}
+      onClose={onClose}
+      footer={(requestClose) => (
+        <>
+          <Button label="Cancel" variant="ghost" onClick={requestClose} autoFocus />
+          <Button
+            label={confirm}
+            variant="danger"
+            onClick={() => {
+              onConfirm();
+              onClose();
+            }}
+          />
+        </>
+      )}
+    >
+      <p className="sc-dlg__text">{children}</p>
+    </Dialog>
+  );
+}
+
+export interface ResetNodeDialogProps {
+  node: string;
+  onReset: () => void;
+  onClose: () => void;
+}
+
+/** Confirms resetting a node, saying what is lost. */
+export function ResetNodeDialog({ node, onReset, onClose }: ResetNodeDialogProps) {
+  return (
+    <ConfirmDialog title={`Reset ${node}?`} confirm="Reset node" onConfirm={onReset} onClose={onClose}>
+      The node starts again from its image while the others go on. What it wrote is erased: only a recorded
+      run keeps a copy, of the files the scenario had copied into it and of an AI actor&apos;s workspace.
+    </ConfirmDialog>
+  );
+}
+
 export interface ClearCanvasDialogProps {
   scenario: string;
   /** "12 nodes, 15 links and 6 drawings". */
@@ -141,27 +196,14 @@ export interface ClearCanvasDialogProps {
 /** Confirms clearing the canvas, saying what goes; Undo brings it back. */
 export function ClearCanvasDialog({ scenario, what, onClear, onClose }: ClearCanvasDialogProps) {
   return (
-    <Dialog
-      open
-      size="sm"
+    <ConfirmDialog
       title={`Clear the canvas of ${scenario}?`}
+      confirm="Clear canvas"
+      onConfirm={onClear}
       onClose={onClose}
-      footer={(requestClose) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={requestClose} autoFocus />
-          <Button
-            label="Clear canvas"
-            variant="danger"
-            onClick={() => {
-              onClear();
-              onClose();
-            }}
-          />
-        </>
-      )}
     >
-      <p className="sc-dlg__text">Removes {what}. Undo brings them back.</p>
-    </Dialog>
+      Removes {what}. Undo brings them back.
+    </ConfirmDialog>
   );
 }
 

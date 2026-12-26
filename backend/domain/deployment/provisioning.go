@@ -33,9 +33,9 @@ func (m *Manager) checkReady(ctx context.Context, node string) (bool, error) {
 	}
 }
 
-// WaitReady polls a vm node's readiness every interval until its guest is up
+// waitReady polls a vm node's readiness every interval until its guest is up
 // or timeout expires.
-func (m *Manager) WaitReady(ctx context.Context, node string, timeout, interval time.Duration) error {
+func (m *Manager) waitReady(ctx context.Context, node string, timeout, interval time.Duration) error {
 	err := poll(ctx, timeout, interval, func(ctx context.Context) (bool, error) { return m.checkReady(ctx, node) })
 	switch {
 	case errors.Is(err, errTimedOut):
@@ -58,7 +58,7 @@ func (m *Manager) WaitVMsReady(ctx context.Context, nodes []schema.Node, timeout
 		report(fmt.Sprintf("waiting for guest %q", node.Name))
 		g.Go(func() error {
 			id, _ := m.ContainerID(node.Name)
-			up, err := m.ifRunning(waiting, id, func() error { return m.WaitReady(waiting, node.Name, timeout, interval) })
+			up, err := m.ifRunning(waiting, id, func() error { return m.waitReady(waiting, node.Name, timeout, interval) })
 			if up && err == nil {
 				report(fmt.Sprintf("guest %q ready", node.Name))
 			}

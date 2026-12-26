@@ -1,12 +1,12 @@
+import type { Status } from '../../components';
 import { count } from '../../format/plural';
-import type { RunPhase, RunState, WidthClass } from './types';
+import type { RunState, WidthClass } from './types';
 
-/** The phases in which the scenario holds containers, so its topology cannot change. */
-const DEPLOYED: ReadonlySet<RunPhase> = new Set(['starting', 'running', 'pausing', 'paused', 'stopping']);
-
-/** Whether the scenario is deployed, or on its way in or out. */
-export function isDeployed(phase: RunPhase): boolean {
-  return DEPLOYED.has(phase);
+/** A node's run state while the scenario is deployed: its own, or the scenario's when that holds it. */
+export function nodeStatus(phase: RunState['phase'], running: boolean): Status {
+  if (phase === 'starting') return 'starting';
+  if (!running) return 'stopped';
+  return phase === 'paused' ? 'paused' : 'running';
 }
 
 /** "3 tabs", "1 tab". */
@@ -23,8 +23,6 @@ export function terminalSummary(run: RunState, tabCount: number): string {
         : 'Deploying';
     case 'running':
       return `Running, ${tabs(tabCount)}`;
-    case 'pausing':
-      return 'Pausing';
     case 'paused':
       return `Paused, ${tabs(tabCount)}`;
     case 'stopping':

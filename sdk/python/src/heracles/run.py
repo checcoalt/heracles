@@ -33,7 +33,7 @@ _RESERVED_NAMES = frozenset(
 class NodeExit:
     """A node whose container stopped on its own during a run.
 
-    Not a stop, restart, redeploy, pause or teardown the operator asked for.
+    Not through an operation of ``RunInfo.node_actions`` nor the teardown.
     """
 
     node: str
@@ -45,6 +45,62 @@ class NodeExit:
     def from_proto(cls, msg: control_pb2.NodeExit) -> NodeExit:
         """Build the exit from a ``heracles.v1.NodeExit`` message."""
         return cls(node=msg.node, exit_code=msg.exit_code, at=msg.at.ToDatetime(tzinfo=UTC))
+
+
+@dataclass(frozen=True)
+class NodeAction:
+    """An operation made on one node while a run went on."""
+
+    node: str
+    #: ``stop``, ``start`` or ``reset``.
+    action: str
+    #: The operation's interval: the node leaves its links, radios and buses within a
+    #: stop, and is up again at the end of a start or a reset. The end is None while it
+    #: goes on, or when a crash of the backend cut it short.
+    start: datetime
+    end: datetime | None
+    #: Why it failed, empty when it did not; it may have stopped the node all the same.
+    error: str
+
+    @classmethod
+    def from_proto(cls, msg: control_pb2.NodeAction) -> NodeAction:
+        """Build the action from a ``heracles.v1.NodeAction`` message."""
+        return cls(
+            node=msg.node,
+            action=msg.action,
+            start=msg.start.ToDatetime(tzinfo=UTC),
+            end=msg.end.ToDatetime(tzinfo=UTC) if msg.HasField("end") else None,
+            error=msg.error,
+        )
+
+
+@dataclass(frozen=True)
+class Pause:
+    """An interval in which the nodes of a run were frozen.
+
+    What was recorded in it is not the behavior of a running scenario.
+    """
+
+    #: Before the first node froze.
+    start: datetime
+    #: After the last node thawed; None for a pause that goes on or that the run ended in.
+    end: datetime | None
+    #: Why the pause failed and was undone, empty for one that did not: some of the
+    #: nodes were frozen until ``end``, never all.
+    error: str
+    #: Why the observer asked for the pause, on a disk nearly full; empty for one that a
+    #: user or an experiment asked for.
+    reason: str
+
+    @classmethod
+    def from_proto(cls, msg: control_pb2.PauseInterval) -> Pause:
+        """Build the pause from a ``heracles.v1.PauseInterval`` message."""
+        return cls(
+            start=msg.start.ToDatetime(tzinfo=UTC),
+            end=msg.end.ToDatetime(tzinfo=UTC) if msg.HasField("end") else None,
+            error=msg.error,
+            reason=msg.reason,
+        )
 
 
 @dataclass(frozen=True)
@@ -112,7 +168,8 @@ class RunInfo:
     close_reason: str
     #: True while the scenario is still writing the run.
     in_progress: bool
-    #: What the observer could not collect, one line each.
+    #: What the observer could not collect, and the faults that took a node off a medium
+    #: or its egress, one line each.
     notes: tuple[str, ...]
     #: The total size of the run's files; of a closed run, as it was at the close.
     size_bytes: int
@@ -120,6 +177,10 @@ class RunInfo:
     format_version: int
     #: The nodes whose container stopped on its own, in the order they stopped.
     node_exits: tuple[NodeExit, ...]
+    #: The operations made on single nodes, in the order they were made.
+    node_actions: tuple[NodeAction, ...]
+    #: The intervals in which the nodes were frozen, in order.
+    pauses: tuple[Pause, ...]
     #: The changes made to links' conditioning while the scenario ran, in order.
     conditioning_changes: tuple[ConditioningChange, ...]
 
@@ -140,6 +201,8 @@ class RunInfo:
             size_bytes=msg.size_bytes,
             format_version=msg.format_version,
             node_exits=tuple(NodeExit.from_proto(e) for e in msg.node_exits),
+            node_actions=tuple(NodeAction.from_proto(a) for a in msg.node_actions),
+            pauses=tuple(Pause.from_proto(p) for p in msg.pauses),
             conditioning_changes=tuple(
                 ConditioningChange.from_proto(c) for c in msg.conditioning_changes
             ),

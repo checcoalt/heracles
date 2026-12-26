@@ -105,3 +105,28 @@ test('The problems CheckScenario reports block the deploy', async ({ page }) => 
   await expect(page.getByText('Bus "can-a" has 1 members; a bus needs at least 2.')).toBeVisible();
   expect(deploys).toBe(0);
 });
+
+test('Reset node asks first, saying what is erased, then resets the node', async ({ page }) => {
+  const resets: unknown[] = [];
+  await standInBackend(page, {
+    'ControlService/CheckScenario': { problems: [] },
+    'ControlService/Status': { phase: 'PHASE_RUNNING', nodes: [{ name: 'plc-1', state: 'running' }] },
+    'ControlService/ResetNode': {
+      fromBody: (body) => {
+        resets.push(body);
+        return {};
+      },
+    },
+  });
+  await page.route('**/heracles.v1.ControlService/Events', (route) => stream(route, [event('running')]));
+  await page.goto('/scenarios/modbus-lab');
+  await expect(page.getByRole('button', { name: 'Stop scenario' })).toBeVisible();
+  await page.locator('[data-node="plc-1"] .sc-topo-node__body').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Reset node' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Reset plc-1?' });
+  await expect(dialog.getByText(/What it wrote is erased/)).toBeVisible();
+  expect(resets).toEqual([]);
+  await dialog.getByRole('button', { name: 'Reset node' }).click();
+  await expect(page.getByText('Reset plc-1.')).toBeVisible();
+  expect(resets).toEqual([{ scenarioId: 'modbus-lab', node: 'plc-1' }]);
+});

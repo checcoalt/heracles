@@ -17,7 +17,7 @@ import (
 
 // applyBinds adds node's binds to spec: a host folder is checked against the
 // allowlist and mounted; a file of the scenario, read afresh from srcDir on every
-// deploy and redeploy, is copied into the container before it starts, with its
+// deploy and reset, is copied into the container before it starts, with its
 // permission bits, or staged under specDir and mounted read-only.
 func (m *Manager) applyBinds(ctx context.Context, spec *docker.ContainerSpec, node schema.Node, srcDir, specDir string) error {
 	for _, b := range node.Binds {

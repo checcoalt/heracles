@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -93,7 +92,6 @@ func TestPhaseString(t *testing.T) {
 	cases := map[Phase]string{
 		PhaseStarting: "starting",
 		PhaseRunning:  "running",
-		PhasePausing:  "pausing",
 		PhasePaused:   "paused",
 		PhaseStopping: "stopping",
 		PhaseStopped:  "stopped",
@@ -262,54 +260,18 @@ func (d exitedAtStart) Deploy(ctx context.Context, spec docker.ContainerSpec) (s
 	return id, err
 }
 
-// TestAttachAllStopsAtFirstFailure checks a failing Attach ends the loop immediately.
-func TestAttachAllStopsAtFirstFailure(t *testing.T) {
-	first := &fakeAttacher{err: errors.New("attach boom")}
-	second := &fakeAttacher{}
-	media := []mediumEntry{
-		{Name: "first", AttachMsg: "applying first", wirer: first},
-		{Name: "second", AttachMsg: "applying second", wirer: second},
+// TestAttachNodesTriesEveryMedium checks a failing medium does not keep the later ones
+// from being attached, each reporting what it wires, and that its fault names it.
+func TestAttachNodesTriesEveryMedium(t *testing.T) {
+	s, mgr := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
+	evs, _ := follow(t, s)
+	first, second := &fakeAttacher{err: errors.New("attach boom")}, &fakeAttacher{progress: "second wired"}
+	s.media = []mediumEntry{{Name: "first", wirer: first}, {Name: "second", wirer: second}}
+	faults := s.attachNodes(t.Context(), mgr)
+	if len(faults) != 1 || faults[0].Err.Error() != "attach first: attach boom" || !second.called {
+		t.Fatalf("faults = %+v, second attached %v; want the first's alone", faults, second.called)
 	}
-	var emitted []string
-	emit := func(_ slog.Level, msg string) { emitted = append(emitted, msg) }
-
-	err := attachAll(t.Context(), media, map[string]string{"n": "/proc/1/ns/net"}, emit)
-	if err == nil || !strings.Contains(err.Error(), "attach boom") {
-		t.Fatalf("attachAll() = %v, want the first medium's own error", err)
-	}
-	if !first.called {
-		t.Fatal("the failing medium's Attach was never called")
-	}
-	if second.called {
-		t.Fatal("attachAll called a later medium's Attach after an earlier one failed")
-	}
-	for _, msg := range emitted {
-		if msg == "applying second" {
-			t.Fatal("attachAll emitted the second medium's attachMsg despite never reaching it")
-		}
-	}
-}
-
-// TestAttachAllEmitsEachMediumsProgress checks attachAll announces each
-// medium, then the resources it reports wiring, at info and in order.
-func TestAttachAllEmitsEachMediumsProgress(t *testing.T) {
-	media := []mediumEntry{
-		{Name: "first", AttachMsg: "wiring first", wirer: &fakeAttacher{progress: "first wired"}},
-		{Name: "second", AttachMsg: "wiring second", wirer: &fakeAttacher{progress: "second wired"}},
-	}
-	var emitted []string
-	emit := func(level slog.Level, msg string) {
-		if level != slog.LevelInfo {
-			t.Errorf("%q emitted as %v, want info", msg, level)
-		}
-		emitted = append(emitted, msg)
-	}
-	if err := attachAll(t.Context(), media, nil, emit); err != nil {
-		t.Fatalf("attachAll() = %v", err)
-	}
-	if want := []string{"wiring first", "first wired", "wiring second", "second wired"}; !slices.Equal(emitted, want) {
-		t.Fatalf("emitted %q, want %q", emitted, want)
-	}
+	waitEvent(t, evs, "second wired")
 }
 
 // TestSessionSignalBusFailureEndsScenario checks a signal bus that stops ends the

@@ -3,7 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { clock, contentWords } from './canvasCounts';
-import { ClearCanvasDialog, DownloadLogsDialog, ShortcutsDialog, SvgDialog } from './OtherDialogs';
+import {
+  ClearCanvasDialog,
+  DownloadLogsDialog,
+  ResetNodeDialog,
+  ShortcutsDialog,
+  SvgDialog,
+} from './OtherDialogs';
 import { RestoreDialog, SnapshotDialog } from './SnapshotDialogs';
 import { nextSnapshotName, snapshotNameError, type Snapshot } from './snapshots';
 import { PLANT } from '../topology/sampleTopology';
@@ -176,6 +182,17 @@ describe('the other dialogs', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Include drawings', hidden: true }));
     await user.click(screen.getByRole('button', { name: 'Save SVG', hidden: true }));
     expect(onSave).toHaveBeenCalledWith({ scope: 'all', colors: 'screen', drawings: false });
+  });
+
+  it('says what resetting a node erases, and resets it only once confirmed', async () => {
+    const user = userEvent.setup();
+    const onReset = vi.fn();
+    render(<ResetNodeDialog node="plc-1" onReset={onReset} onClose={() => undefined} />);
+    expect(screen.getByRole('dialog', { name: 'Reset plc-1?' })).toBeTruthy();
+    expect(screen.getByText(/What it wrote is erased/)).toBeTruthy();
+    expect(onReset).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Reset node', hidden: true }));
+    expect(onReset).toHaveBeenCalled();
   });
 
   it('says what clearing removes', async () => {

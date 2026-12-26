@@ -40,6 +40,13 @@ import (
 	"golang.org/x/sync/semaphore"
 )
 
+// Radio drives the simulated radios and the host's real ones; adapters/dot11.Client
+// satisfies it.
+type Radio interface {
+	wifi.Driver
+	hardware.Radio
+}
+
 // Orchestrator implements Control: it runs scenarios through the injected
 // host adapters and tracks the live ones in its registry.
 type Orchestrator struct {
@@ -53,7 +60,7 @@ type Orchestrator struct {
 	linker    ethernet.Linker
 	port      hardware.Port
 	host      hardware.Host
-	radio     wifi.Driver
+	radio     Radio
 	canMedium canbus.Medium
 	registry  *registry.Registry[*session.Session]
 	// console is the process's logger, which a scenario's own logger writes
@@ -112,7 +119,7 @@ type Adapters struct {
 	Linker     ethernet.Linker
 	Port       hardware.Port
 	Host       hardware.Host
-	Radio      wifi.Driver
+	Radio      Radio
 	RadioLinks wifi.Links
 	CANMedium  canbus.Medium
 	Egress     deployment.EgressRules
@@ -794,7 +801,7 @@ func (o *Orchestrator) IsRunning(id string) bool {
 	return o.registry.IsRunning(id)
 }
 
-// RestartNode restarts one node's container in a running scenario.
+// RestartNode starts one node's container in a running scenario again.
 func (o *Orchestrator) RestartNode(ctx context.Context, id, node string) error {
 	return o.onLive(id, func(s *session.Session) error { return s.RestartNode(ctx, node) })
 }
@@ -804,9 +811,9 @@ func (o *Orchestrator) StopNode(ctx context.Context, id, node string) error {
 	return o.onLive(id, func(s *session.Session) error { return s.StopNode(ctx, node) })
 }
 
-// RemoveNode stops, removes, and rebuilds one node's container in a running scenario.
-func (o *Orchestrator) RemoveNode(ctx context.Context, id, node string) error {
-	return o.onLive(id, func(s *session.Session) error { return s.RemoveNode(ctx, node) })
+// ResetNode starts one node of a running scenario again from its image.
+func (o *Orchestrator) ResetNode(ctx context.Context, id, node string) error {
+	return o.onLive(id, func(s *session.Session) error { return s.ResetNode(ctx, node) })
 }
 
 // ConditionLink changes the conditioning of a running scenario's wired link

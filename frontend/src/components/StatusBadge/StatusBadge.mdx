@@ -9,7 +9,7 @@ Shows the state of a scenario, node or link with an icon and a word, never with 
 
 ## States
 
-Starting, Running, Pausing, Paused, Stopping, Stopped and Failed are the backend's session
+Starting, Running, Paused, Stopping, Stopped and Failed are the backend's session
 phases (`orchestration/session`), with the same names.
 
 | State    | Class                 | Icon         | Meaning                                                                        |
@@ -18,10 +18,9 @@ phases (`orchestration/session`), with the same names.
 | Degraded | `hs-status--degraded` | triangle     | Up, with a problem that needs attention. Not a scenario phase.                 |
 | Failed   | `hs-status--failed`   | circle x     | Stopped by an error.                                                           |
 | Starting | `hs-status--starting` | spinner      | Building and starting; the spinner stops under reduced motion, the word stays. |
-| Pausing  | `hs-status--pausing`  | spinner      | On its way to Paused.                                                          |
 | Stopping | `hs-status--stopping` | spinner      | On its way to Stopped.                                                         |
 | Stopped  | `hs-status--stopped`  | square       | Not running, by choice.                                                        |
-| Paused   | `hs-status--paused`   | two bars     | Frozen; state is kept.                                                         |
+| Paused   | `hs-status--paused`   | two bars     | Every node is frozen; its memory is kept.                                      |
 | Unknown  | `hs-status--unknown`  | question     | No data yet, or the backend is unreachable.                                    |
 
 Accent violet never appears here: it means "interactive", not a state.

@@ -1,5 +1,6 @@
 import type { CheckResult } from '../features/diagnostics/types';
 import { create } from '@bufbuild/protobuf';
+import { isDeployed } from '../features/scenarios/phase';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
 import { HEADER_BYTES } from '../screens/vmImages/types';
 import type {
@@ -16,7 +17,6 @@ import { diagnosticsApi } from './diagnostics';
 import { call } from './errors';
 import { PHASES } from './run';
 import { beginUpload, type Send } from './upload';
-import { isLive } from './scenarios';
 import {
   VMImageFix,
   VMImageFormat,
@@ -110,7 +110,7 @@ export function libraryFromWire(r: ListVMImagesResponse): VMLibrary {
 async function runningScenarios(): Promise<ReadonlySet<string>> {
   try {
     const { summaries } = await controlClient.list({});
-    return new Set(summaries.filter((s) => isLive(PHASES[s.phase])).map((s) => s.id));
+    return new Set(summaries.filter((s) => isDeployed(PHASES[s.phase])).map((s) => s.id));
   } catch {
     // The users still show without it: only the "running now" mark is lost.
     return new Set();

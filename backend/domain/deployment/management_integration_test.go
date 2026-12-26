@@ -136,7 +136,8 @@ func TestManagementNetworkIsolatesNodes(t *testing.T) {
 		if !enforced {
 			t.Skip("programming the management boundary needs root")
 		}
-		if _, err := m.Restart(ctx, "server", nodes); err != nil {
+		id, _ := m.ContainerID("server")
+		if _, err := m.Restart(ctx, "server", id, nodes); err != nil {
 			t.Fatalf("Restart: %v", err)
 		}
 		hostReaches(t)

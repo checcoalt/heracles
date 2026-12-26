@@ -35,6 +35,19 @@ export function runFromWire(r: WireRun): ObservedRun {
     sizeBytes: Number(r.sizeBytes),
     formatVersion: r.formatVersion,
     nodeExits: r.nodeExits.map((e) => ({ node: e.node, exitCode: e.exitCode, at: e.at ? iso(e.at) : '' })),
+    nodeActions: r.nodeActions.map((a) => ({
+      node: a.node,
+      action: a.action,
+      start: a.start ? iso(a.start) : '',
+      ...(a.end && { end: iso(a.end) }),
+      ...(a.error && { error: a.error }),
+    })),
+    pauses: r.pauses.map((p) => ({
+      start: p.start ? iso(p.start) : '',
+      ...(p.end && { end: iso(p.end) }),
+      ...(p.reason && { reason: p.reason }),
+      ...(p.error && { error: p.error }),
+    })),
     conditioningChanges: r.conditioningChanges.map((c) => {
       const outbound = conditioningFromWire(c.outbound);
       const inbound = conditioningFromWire(c.inbound);

@@ -12,6 +12,7 @@ import (
 
 	"heracles/backend/adapters/dot11"
 	"heracles/backend/adapters/netlink"
+	"heracles/backend/domain/medium"
 	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
 )
@@ -363,7 +364,7 @@ func TestInactiveManagerDoesNothing(t *testing.T) {
 	if err := m.Prepare(t.Context()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
-	if err := m.Attach(t.Context(), nil, discard); err != nil {
+	if err := faultErr(m.Attach(t.Context(), nil, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	if err := m.Teardown(t.Context()); err != nil {
@@ -476,7 +477,7 @@ func TestAttachAndTeardownWiredPort(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &fakePort{}
 			m := newManager(p, healthyHost(), &fakeRadio{}, wiredPlan(tc.mode))
-			if err := m.Attach(t.Context(), map[string]string{"plc-real": nsOne}, discard); err != nil {
+			if err := faultErr(m.Attach(t.Context(), map[string]string{"plc-real": nsOne}, discard)); err != nil {
 				t.Fatalf("Attach: %v", err)
 			}
 			if err := m.Teardown(t.Context()); err != nil {
@@ -529,7 +530,7 @@ func TestTeardownAfterAFailedAttach(t *testing.T) {
 			h := healthyHost()
 			h.ifaces["enp4s0"] = true
 			m := newManager(p, h, &fakeRadio{}, tc.plan)
-			err := m.Attach(t.Context(), tc.netns, discard)
+			err := faultErr(m.Attach(t.Context(), tc.netns, discard))
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("Attach error = %v, want one containing %q", err, tc.wantErr)
 			}
@@ -553,10 +554,34 @@ func TestAttachLeavesOutANodeThatDoesNotRun(t *testing.T) {
 		{Node: "gone", Port: "enp3s0", Mode: schema.HardwareModeMacvlan},
 		{Node: "up", Port: "enp4s0", Mode: schema.HardwareModeMacvlan},
 	}})
-	if err := m.Attach(t.Context(), map[string]string{"up": nsSeven}, discard); err != nil {
+	if err := faultErr(m.Attach(t.Context(), map[string]string{"up": nsSeven}, discard)); err != nil {
 		t.Fatalf("Attach = %v, want the running node attached", err)
 	}
 	if want := []string{"macvlan enp4s0->hw0@" + nsSeven, "bridge hwbr0[hw0]@" + nsSeven}; !reflect.DeepEqual(p.calls, want) {
+		t.Fatalf("calls = %v, want %v", p.calls, want)
+	}
+}
+
+// TestDetachNodeGivesBackItsPort checks a hardware node that ended gives back what it
+// claimed and the others keep theirs, and that an Attach claims nothing twice.
+func TestDetachNodeGivesBackItsPort(t *testing.T) {
+	p, h := &fakePort{}, healthyHost()
+	h.ifaces["enp4s0"] = true
+	m := newManager(p, h, &fakeRadio{}, Plan{Attachments: []Attachment{
+		{Node: "gone", Port: "enp3s0", Mode: schema.HardwareModePassthrough},
+		{Node: "up", Port: "enp4s0", Mode: schema.HardwareModeMacvlan},
+	}})
+	if err := faultErr(m.Attach(t.Context(), map[string]string{"gone": nsOne, "up": nsSeven}, discard)); err != nil {
+		t.Fatalf("Attach: %v", err)
+	}
+	p.calls = nil
+	if err := faultErr(nil, m.DetachNode(t.Context(), "gone", nil)); err != nil {
+		t.Fatalf("DetachNode: %v", err)
+	}
+	if err := faultErr(m.Attach(t.Context(), map[string]string{"up": nsSeven}, discard)); err != nil {
+		t.Fatalf("second Attach: %v", err)
+	}
+	if want := []string{"remove hwbr0@" + nsOne, "move-out hw0->enp3s0@" + nsOne}; !reflect.DeepEqual(p.calls, want) {
 		t.Fatalf("calls = %v, want %v", p.calls, want)
 	}
 }
@@ -567,7 +592,7 @@ func TestTeardownReturnsTheFirstReleaseError(t *testing.T) {
 	p := &fakePort{}
 	m := newManager(p, healthyHost(), &fakeRadio{}, wiredPlan(schema.HardwareModePassthrough))
 	var reported []string
-	if err := m.Attach(t.Context(), map[string]string{"plc-real": nsOne}, func(msg string) { reported = append(reported, msg) }); err != nil {
+	if err := faultErr(m.Attach(t.Context(), map[string]string{"plc-real": nsOne}, func(msg string) { reported = append(reported, msg) })); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	if want := []string{"host port enp3s0 claimed by node plc-real (passthrough)"}; !slices.Equal(reported, want) {
@@ -596,7 +621,7 @@ func TestAttachRechecksTheGuardsOnTheHostAsItIsNow(t *testing.T) {
 		t.Fatalf("Prepare: %v", err)
 	}
 	h.defaultRoutes = append(h.defaultRoutes, "enp3s0")
-	err := m.Attach(t.Context(), map[string]string{"plc-real": nsOne}, discard)
+	err := faultErr(m.Attach(t.Context(), map[string]string{"plc-real": nsOne}, discard))
 	if err == nil || !strings.HasPrefix(err.Error(), "attach hardware: ") || !strings.Contains(err.Error(), "default route") {
 		t.Fatalf("Attach error = %v, want an attach refusal naming the default route", err)
 	}
@@ -612,7 +637,7 @@ func TestAttachRadio(t *testing.T) {
 	m := newManager(p, healthyHost(), r, radioPlan())
 
 	var reported []string
-	if err := m.Attach(t.Context(), map[string]string{"ap-real": nsSeven}, func(msg string) { reported = append(reported, msg) }); err != nil {
+	if err := faultErr(m.Attach(t.Context(), map[string]string{"ap-real": nsSeven}, func(msg string) { reported = append(reported, msg) })); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	if want := []string{"host radio phy1 serves node ap-real as access point wlan0"}; !slices.Equal(reported, want) {
@@ -666,7 +691,7 @@ func TestAttachRadioStopsAtTheFailedStep(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &fakePort{failOn: tc.portFailOn}
 			m := newManager(p, healthyHost(), tc.radio, radioPlan())
-			err := m.Attach(t.Context(), map[string]string{"ap-real": nsSeven}, discard)
+			err := faultErr(m.Attach(t.Context(), map[string]string{"ap-real": nsSeven}, discard))
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("Attach error = %v, want one containing %q", err, tc.wantErr)
 			}
@@ -688,7 +713,7 @@ func TestTeardownStopsTheAccessPoint(t *testing.T) {
 	p := &fakePort{}
 	r := labRadio()
 	m := newManager(p, healthyHost(), r, radioPlan())
-	if err := m.Attach(t.Context(), map[string]string{"ap-real": nsSeven}, discard); err != nil {
+	if err := faultErr(m.Attach(t.Context(), map[string]string{"ap-real": nsSeven}, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	r.calls, p.calls = nil, nil
@@ -709,11 +734,20 @@ func TestTeardownStopsTheAccessPoint(t *testing.T) {
 func TestAttachReportsARadioDiscoveryFailure(t *testing.T) {
 	r := &fakeRadio{discoverErr: errors.New("sysfs unavailable")}
 	m := newManager(&fakePort{}, healthyHost(), r, radioPlan())
-	err := m.Attach(t.Context(), map[string]string{"ap-real": nsSeven}, discard)
+	err := faultErr(m.Attach(t.Context(), map[string]string{"ap-real": nsSeven}, discard))
 	if err == nil || !strings.Contains(err.Error(), "attach hardware: list this host's radios") {
 		t.Fatalf("Attach error = %v, want the discovery failure", err)
 	}
 	if len(r.calls) != 0 {
 		t.Fatalf("radio calls = %v, want none", r.calls)
 	}
+}
+
+// faultErr returns the errors of faults, joined, as the caller of a medium reads them.
+func faultErr(_ []schema.Link, faults []medium.Fault) error {
+	var errs []error
+	for _, f := range faults {
+		errs = append(errs, f.Err)
+	}
+	return errors.Join(errs...)
 }

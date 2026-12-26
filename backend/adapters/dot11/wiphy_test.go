@@ -1,12 +1,14 @@
 package dot11
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/vishvananda/netlink/nl"
 )
@@ -158,5 +160,36 @@ func TestPidFromNetns(t *testing.T) {
 		if _, err := pidFromNetns(path); err == nil {
 			t.Errorf("pidFromNetns(%q) = nil error", path)
 		}
+	}
+}
+
+// TestFindRadiosWaitsForThoseOnTheirWay checks a radio that is not back yet is looked
+// for again, one that never comes back is named with why the wait ended, and a list
+// that cannot be read ends it.
+func TestFindRadiosWaitsForThoseOnTheirWay(t *testing.T) {
+	here, late := Radio{Phy: "phy0", MAC: "02:00:00:00:00:00"}, Radio{Phy: "phy1", MAC: "02:00:00:00:01:00"}
+	looks := 0
+	returning := func() ([]Radio, error) {
+		if looks++; looks < 3 {
+			return []Radio{here}, nil
+		}
+		return []Radio{here, late}, nil
+	}
+	got, err := findRadios(t.Context(), []string{here.MAC, late.MAC}, time.Millisecond, returning)
+	if err != nil || got[late.MAC] != late || got[here.MAC] != here || looks != 3 {
+		t.Fatalf("findRadios = %v, %v after %d looks; want both at the third", got, err, looks)
+	}
+
+	over := errors.New("wait over")
+	ctx, cancel := context.WithTimeoutCause(t.Context(), 5*time.Millisecond, over)
+	defer cancel()
+	_, err = findRadios(ctx, []string{here.MAC, late.MAC}, time.Millisecond, func() ([]Radio, error) { return []Radio{here}, nil })
+	if !errors.Is(err, over) || !strings.Contains(err.Error(), late.MAC) || strings.Contains(err.Error(), here.MAC) {
+		t.Fatalf("findRadios of a radio that never comes = %v, want it named", err)
+	}
+
+	unreadable := errors.New("no sysfs")
+	if _, err := findRadios(t.Context(), []string{here.MAC}, time.Millisecond, func() ([]Radio, error) { return nil, unreadable }); !errors.Is(err, unreadable) {
+		t.Fatalf("findRadios = %v, want the read error", err)
 	}
 }

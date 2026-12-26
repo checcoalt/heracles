@@ -3,6 +3,7 @@ package wifi
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"heracles/backend/adapters/dot11"
 	"heracles/backend/adapters/netlink"
+	"heracles/backend/domain/medium"
 	"heracles/backend/schema"
 )
 
@@ -25,21 +27,21 @@ func daemonKey(node, radio string) string {
 // fakeRadio is a Driver and Links that records the host state each call
 // would produce and fails with the configured errors.
 type fakeRadio struct {
-	loaded        int
-	unloaded      bool
-	discoverCalls int
-	discovered    []dot11.Radio
-	moved         map[string]string              // phy -> netns path
-	named         map[string]string              // phy -> interface name
-	assigned      map[string]netlink.AddressSpec // netns path/iface -> spec
-	startedAPs    map[string]dot11.HostapdConfig // daemonKey -> cfg
-	startedStas   map[string]dot11.StationConfig // daemonKey -> cfg
-	monitors      map[string]float64             // netns path/iface -> MHz
-	joinedMesh    map[string]dot11.MeshConfig    // daemonKey -> cfg
-	calls         []string                       // mesh-point, assign, join-mesh, in order
-	stopped       []string                       // daemonKey, in order
+	loaded      int
+	unloaded    bool
+	looked      [][]string // the MACs of each FindRadios
+	discovered  []dot11.Radio
+	moved       map[string]string              // phy -> netns path
+	named       map[string]string              // phy -> interface name
+	assigned    map[string]netlink.AddressSpec // netns path/iface -> spec
+	startedAPs  map[string]dot11.HostapdConfig // daemonKey -> cfg
+	startedStas map[string]dot11.StationConfig // daemonKey -> cfg
+	monitors    map[string]float64             // netns path/iface -> MHz
+	joinedMesh  map[string]dot11.MeshConfig    // daemonKey -> cfg
+	calls       []string                       // mesh-point, assign, join-mesh, in order
+	stopped     []string                       // daemonKey, in order
 
-	loadErr, unloadErr, discoverErr, placeErr, assignErr                        error
+	loadErr, unloadErr, findErr, placeErr, assignErr                            error
 	startAPErr, startStationErr, monitorErr, meshPointErr, joinMeshErr, stopErr error
 }
 
@@ -55,10 +57,22 @@ func (f *fakeRadio) Unload(context.Context) error {
 	return f.unloadErr
 }
 
-// DiscoverRadios returns the configured host radios.
-func (f *fakeRadio) DiscoverRadios(context.Context) ([]dot11.Radio, error) {
-	f.discoverCalls++
-	return f.discovered, f.discoverErr
+// FindRadios returns the configured host radios, or fails for one that is not there.
+func (f *fakeRadio) FindRadios(_ context.Context, macs []string) (map[string]dot11.Radio, error) {
+	f.looked = append(f.looked, macs)
+	if f.findErr != nil {
+		return nil, f.findErr
+	}
+	found := map[string]dot11.Radio{}
+	for _, r := range f.discovered {
+		found[r.MAC] = r
+	}
+	for _, mac := range macs {
+		if _, ok := found[mac]; !ok {
+			return found, errors.New("find radio " + mac)
+		}
+	}
+	return found, nil
 }
 
 // PlaceRadio records the phy's namespace and its interface's name.
@@ -188,7 +202,7 @@ var fourRoleNetns = map[string]string{"ap": "/proc/1/ns/net", "sta": "/proc/2/ns
 
 // TestManagerInactivePlanIsNoOp checks an empty plan never reaches the driver.
 func TestManagerInactivePlanIsNoOp(t *testing.T) {
-	radio := &fakeRadio{loadErr: errFakeRadio, discoverErr: errFakeRadio, unloadErr: errFakeRadio}
+	radio := &fakeRadio{loadErr: errFakeRadio, findErr: errFakeRadio, unloadErr: errFakeRadio}
 	w := NewManager(radio, radio, Plan{})
 
 	if w.Active() {
@@ -196,14 +210,14 @@ func TestManagerInactivePlanIsNoOp(t *testing.T) {
 	}
 	errs := []error{
 		w.Prepare(t.Context()),
-		w.Attach(t.Context(), nil, discard),
-		w.Reapply(t.Context(), "ap", "/proc/3/ns/net"),
+		faultErr(w.Attach(t.Context(), nil, discard)),
+		faultErr(nil, w.DetachNode(t.Context(), "ap", nil)),
 		w.Teardown(t.Context()),
 	}
 	if err := errors.Join(errs...); err != nil {
 		t.Fatalf("operations on an empty plan = %v, want nil", err)
 	}
-	if radio.loaded != 0 || radio.discoverCalls != 0 || radio.unloaded || len(radio.stopped) != 0 {
+	if radio.loaded != 0 || len(radio.looked) != 0 || radio.unloaded || len(radio.stopped) != 0 {
 		t.Fatalf("driver touched: %+v", radio)
 	}
 }
@@ -239,7 +253,7 @@ func TestManagerAttachPlacesEveryRole(t *testing.T) {
 	w := NewManager(radio, radio, fourRolePlan())
 
 	var reported []string
-	if err := w.Attach(t.Context(), fourRoleNetns, func(msg string) { reported = append(reported, msg) }); err != nil {
+	if err := faultErr(w.Attach(t.Context(), fourRoleNetns, func(msg string) { reported = append(reported, msg) })); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	wantReported := []string{
@@ -290,7 +304,7 @@ func TestManagerAttachTypesAMeshRadioBeforeAddressingIt(t *testing.T) {
 	radio := &fakeRadio{discovered: hostRadios(1)}
 	w := NewManager(radio, radio, Plan{Radios: []RadioSpec{mp}})
 
-	if err := w.Attach(t.Context(), map[string]string{"relay": "/proc/1/ns/net"}, discard); err != nil {
+	if err := faultErr(w.Attach(t.Context(), map[string]string{"relay": "/proc/1/ns/net"}, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	if want := []string{"mesh-point", "assign", "join-mesh"}; !slices.Equal(radio.calls, want) {
@@ -317,7 +331,7 @@ func TestManagerAttachCarriesTheAccessPointSettings(t *testing.T) {
 	radio := &fakeRadio{discovered: hostRadios(1)}
 	w := NewManager(radio, radio, Plan{Radios: []RadioSpec{ap}})
 
-	if err := w.Attach(t.Context(), map[string]string{"ap": "/proc/1/ns/net"}, discard); err != nil {
+	if err := faultErr(w.Attach(t.Context(), map[string]string{"ap": "/proc/1/ns/net"}, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	cfg := radio.startedAPs["ap/wlan0"]
@@ -332,9 +346,9 @@ func TestManagerAttachCarriesTheAccessPointSettings(t *testing.T) {
 	}
 }
 
-// TestManagerAttachFailures checks each failing step is reported, that Teardown
-// stops the daemons already started newest first, and that a radio failing
-// a precondition is never moved.
+// TestManagerAttachFailures checks each failing step is reported, that the other radios
+// work all the same, that Teardown stops their daemons newest first, and that a radio
+// failing a precondition is never moved.
 func TestManagerAttachFailures(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -343,15 +357,15 @@ func TestManagerAttachFailures(t *testing.T) {
 		wantStopped []string
 		wantMoved   int
 	}{
-		{name: "discovery fails", radio: fakeRadio{discoverErr: errFakeRadio}, wantErr: "discover radios"},
-		{name: "host radio missing", radio: fakeRadio{discovered: hostRadios(4)[1:]}, wantErr: "no host radio observed for node \"ap\""},
-		{name: "placement fails", radio: fakeRadio{placeErr: errFakeRadio}, wantErr: "place node \"ap\""},
-		{name: "addressing fails", radio: fakeRadio{assignErr: errFakeRadio}, wantErr: "assign node \"ap\"", wantMoved: 1},
-		{name: "access point fails", radio: fakeRadio{startAPErr: errFakeRadio}, wantErr: "start ap node \"ap\"", wantMoved: 1},
-		{name: "station fails", radio: fakeRadio{startStationErr: errFakeRadio}, wantErr: "start station node \"sta\"", wantStopped: []string{"ap/wlan0"}, wantMoved: 2},
-		{name: "monitor fails", radio: fakeRadio{monitorErr: errFakeRadio}, wantErr: "start monitor node \"mon\"", wantStopped: []string{"sta/wlan0", "ap/wlan0"}, wantMoved: 3},
-		{name: "mesh retype fails", radio: fakeRadio{meshPointErr: errFakeRadio}, wantErr: "set mesh point node \"mp\"", wantStopped: []string{"sta/wlan0", "ap/wlan0"}, wantMoved: 4},
-		{name: "mesh join fails", radio: fakeRadio{joinMeshErr: errFakeRadio}, wantErr: "start mesh node \"mp\"", wantStopped: []string{"sta/wlan0", "ap/wlan0"}, wantMoved: 4},
+		{name: "discovery fails", radio: fakeRadio{findErr: errFakeRadio}, wantErr: errFakeRadio.Error()},
+		{name: "host radio missing", radio: fakeRadio{discovered: hostRadios(4)[1:]}, wantErr: "find radio " + hwsimMAC(0), wantStopped: []string{"mp/wlan0", "sta/wlan0"}, wantMoved: 3},
+		{name: "placement fails", radio: fakeRadio{placeErr: errFakeRadio}, wantErr: "place"},
+		{name: "addressing fails", radio: fakeRadio{assignErr: errFakeRadio}, wantErr: "assign address", wantMoved: 4},
+		{name: "access point fails", radio: fakeRadio{startAPErr: errFakeRadio}, wantErr: "start ap", wantStopped: []string{"mp/wlan0", "sta/wlan0"}, wantMoved: 4},
+		{name: "station fails", radio: fakeRadio{startStationErr: errFakeRadio}, wantErr: "start station", wantStopped: []string{"mp/wlan0", "ap/wlan0"}, wantMoved: 4},
+		{name: "monitor fails", radio: fakeRadio{monitorErr: errFakeRadio}, wantErr: "start monitor", wantStopped: []string{"mp/wlan0", "sta/wlan0", "ap/wlan0"}, wantMoved: 4},
+		{name: "mesh retype fails", radio: fakeRadio{meshPointErr: errFakeRadio}, wantErr: "set mesh point", wantStopped: []string{"sta/wlan0", "ap/wlan0"}, wantMoved: 4},
+		{name: "mesh join fails", radio: fakeRadio{joinMeshErr: errFakeRadio}, wantErr: "start mesh", wantStopped: []string{"sta/wlan0", "ap/wlan0"}, wantMoved: 4},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -364,9 +378,9 @@ func TestManagerAttachFailures(t *testing.T) {
 				t.Fatalf("Prepare: %v", err)
 			}
 
-			err := w.Attach(t.Context(), fourRoleNetns, discard)
-			if err == nil || !strings.HasPrefix(err.Error(), "attach wifi: ") || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("Attach = %v, want an attach wifi error containing %q", err, tc.wantErr)
+			err := faultErr(w.Attach(t.Context(), fourRoleNetns, discard))
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("Attach = %v, want an error containing %q", err, tc.wantErr)
 			}
 			if len(radio.moved) != tc.wantMoved {
 				t.Fatalf("moved = %v, want %d radios moved", radio.moved, tc.wantMoved)
@@ -385,7 +399,7 @@ func TestManagerAttachFailures(t *testing.T) {
 func TestManagerAttachWithoutAnAccessPoint(t *testing.T) {
 	radio := &fakeRadio{discovered: hostRadios(2)}
 	w := NewManager(radio, radio, apStationPlan())
-	if err := w.Attach(t.Context(), map[string]string{"sta": "/proc/2/ns/net"}, discard); err != nil {
+	if err := faultErr(w.Attach(t.Context(), map[string]string{"sta": "/proc/2/ns/net"}, discard)); err != nil {
 		t.Fatalf("Attach = %v, want the station started alone", err)
 	}
 	if _, ok := radio.startedStas["sta/wlan0"]; !ok || len(radio.startedAPs) != 0 || len(radio.moved) != 1 {
@@ -406,99 +420,89 @@ func TestManagerTeardownLeavesRadiosItDidNotLoad(t *testing.T) {
 	}
 }
 
-// TestManagerReapply checks Reapply stops and re-places only the rebuilt
-// node's radios in its new namespace.
-func TestManagerReapply(t *testing.T) {
-	radio := &fakeRadio{discovered: hostRadios(2)}
-	w := NewManager(radio, radio, apStationPlan())
-	if err := w.Attach(t.Context(), apStationNetns, discard); err != nil {
+// TestManagerDetachAndAttachAgain checks a node that ends takes its daemons down, those
+// of the others left alone, and that an Attach places its radios in its new
+// namespace, looking for them alone; one more has nothing to do.
+func TestManagerDetachAndAttachAgain(t *testing.T) {
+	radio := &fakeRadio{discovered: hostRadios(4)}
+	w := NewManager(radio, radio, fourRolePlan())
+	if err := faultErr(w.Attach(t.Context(), fourRoleNetns, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
-	radio.startedAPs = nil
-
-	if err := w.Reapply(t.Context(), "ap", "/proc/9/ns/net"); err != nil {
-		t.Fatalf("Reapply: %v", err)
+	for _, node := range []string{"ap", "mon", "no-such-node"} {
+		if err := faultErr(nil, w.DetachNode(t.Context(), node, nil)); err != nil {
+			t.Fatalf("DetachNode(%s): %v", node, err)
+		}
 	}
 	if !slices.Equal(radio.stopped, []string{"ap/wlan0"}) {
 		t.Fatalf("stopped = %v, want only ap/wlan0", radio.stopped)
 	}
-	if radio.moved["phy0"] != "/proc/9/ns/net" || radio.moved["phy1"] != "/proc/2/ns/net" {
-		t.Fatalf("moved = %v, want phy0 in the new namespace and phy1 untouched", radio.moved)
+
+	radio.startedAPs, radio.startedStas, radio.looked = nil, nil, nil
+	back := maps.Clone(fourRoleNetns)
+	back["ap"], back["mon"] = "/proc/8/ns/net", "/proc/9/ns/net"
+	for range 2 {
+		if err := faultErr(w.Attach(t.Context(), back, discard)); err != nil {
+			t.Fatalf("second Attach: %v", err)
+		}
+	}
+	if len(radio.looked) != 1 || !slices.Equal(radio.looked[0], []string{hwsimMAC(0), hwsimMAC(2)}) {
+		t.Fatalf("radios looked for = %v, want those of ap and mon, once", radio.looked)
+	}
+	if radio.moved["phy0"] != "/proc/8/ns/net" || radio.moved["phy2"] != "/proc/9/ns/net" || radio.moved["phy1"] != "/proc/2/ns/net" {
+		t.Fatalf("moved = %v, want phy0 and phy2 in the new namespaces and phy1 untouched", radio.moved)
+	}
+	if _, ok := radio.startedAPs["ap/wlan0"]; !ok || len(radio.startedStas) != 0 {
+		t.Fatalf("access points %v, stations %v; want ap/wlan0 alone started again", radio.startedAPs, radio.startedStas)
+	}
+
+	// The ledger still stops every daemon at teardown
+	radio.stopped = nil
+	if err := w.Teardown(t.Context()); err != nil || !slices.Equal(radio.stopped, []string{"ap/wlan0", "mp/wlan0", "sta/wlan0"}) {
+		t.Fatalf("Teardown = %v, stopped = %v; want every daemon stopped, the restarted one first", err, radio.stopped)
+	}
+}
+
+// TestManagerAttachTriesEveryRadio checks a radio that is missing and one whose daemon
+// does not start are the faults of their nodes, while the others work, and that they are
+// tried again only once their node is detached.
+func TestManagerAttachTriesEveryRadio(t *testing.T) {
+	radio := &fakeRadio{discovered: hostRadios(4)[1:], startStationErr: errFakeRadio}
+	w := NewManager(radio, radio, fourRolePlan())
+	_, faults := w.Attach(t.Context(), fourRoleNetns, discard)
+	if len(faults) != 2 || !slices.Equal(faults[0].Nodes, []string{"ap"}) || !slices.Equal(faults[1].Nodes, []string{"sta"}) {
+		t.Fatalf("faults = %+v, want one of ap and one of sta", faults)
+	}
+	if len(radio.monitors) != 1 || len(radio.joinedMesh) != 1 {
+		t.Fatalf("monitors %v, mesh points %v; want both working", radio.monitors, radio.joinedMesh)
+	}
+	if _, again := w.Attach(t.Context(), fourRoleNetns, discard); len(again) != 0 || len(radio.looked) != 1 {
+		t.Fatalf("second Attach: faults %+v, looks %d; want nothing tried again", again, len(radio.looked))
+	}
+	radio.discovered, radio.startStationErr = hostRadios(4), nil
+	if err := errors.Join(faultErr(nil, w.DetachNode(t.Context(), "ap", nil)), faultErr(w.Attach(t.Context(), fourRoleNetns, discard))); err != nil {
+		t.Fatalf("ap back: %v", err)
 	}
 	if _, ok := radio.startedAPs["ap/wlan0"]; !ok {
-		t.Fatalf("startedAPs = %v, want ap/wlan0 restarted", radio.startedAPs)
-	}
-
-	// The ledger still stops both daemons at teardown
-	radio.stopped = nil
-	if err := w.Teardown(t.Context()); err != nil || !slices.Equal(radio.stopped, []string{"ap/wlan0", "sta/wlan0"}) {
-		t.Fatalf("Teardown = %v, stopped = %v; want both stopped, the restarted one first", err, radio.stopped)
+		t.Fatal("ap's access point did not start once its node came back")
 	}
 }
 
-// TestManagerReapplyFailures checks a failing Reapply reports the step and
-// stops every daemon of the node; one that would not stop is tried again at
-// Teardown.
-func TestManagerReapplyFailures(t *testing.T) {
-	field := spec("ap", 2, schema.RadioRoleAP)
-	field.Name = "wlan1"
-	plan := apStationPlan()
-	plan.Radios = append(plan.Radios, field)
-	cases := []struct {
-		name         string
-		fail         func(*fakeRadio)
-		wantErr      string
-		wantStopped  []string
-		wantTeardown []string
-	}{
-		{
-			name: "stopping the old daemons fails", fail: func(f *fakeRadio) { f.stopErr = errFakeRadio }, wantErr: errFakeRadio.Error(),
-			wantStopped: []string{"ap/wlan1", "ap/wlan0"}, wantTeardown: []string{"ap/wlan1", "sta/wlan0", "ap/wlan0"},
-		},
-		{
-			name: "discovery fails", fail: func(f *fakeRadio) { f.discoverErr = errFakeRadio }, wantErr: "discover radios",
-			wantStopped: []string{"ap/wlan1", "ap/wlan0"}, wantTeardown: []string{"sta/wlan0"},
-		},
-		{
-			name: "the second radio is gone", fail: func(f *fakeRadio) { f.discovered = hostRadios(2) }, wantErr: "no host radio observed",
-			wantStopped: []string{"ap/wlan1", "ap/wlan0", "ap/wlan0"}, wantTeardown: []string{"sta/wlan0"},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			radio := &fakeRadio{discovered: hostRadios(3)}
-			w := NewManager(radio, radio, plan)
-			if err := w.Attach(t.Context(), apStationNetns, discard); err != nil {
-				t.Fatalf("Attach: %v", err)
-			}
-			tc.fail(radio)
-
-			err := w.Reapply(t.Context(), "ap", "/proc/9/ns/net")
-			if err == nil || !strings.HasPrefix(err.Error(), "reapply wifi: ") || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("Reapply = %v, want a reapply wifi error containing %q", err, tc.wantErr)
-			}
-			if !slices.Equal(radio.stopped, tc.wantStopped) {
-				t.Fatalf("stopped = %v, want %v", radio.stopped, tc.wantStopped)
-			}
-
-			radio.stopped, radio.stopErr = nil, nil
-			if err := w.Teardown(t.Context()); err != nil || !slices.Equal(radio.stopped, tc.wantTeardown) {
-				t.Fatalf("Teardown = %v, stopped = %v; want %v", err, radio.stopped, tc.wantTeardown)
-			}
-		})
-	}
-}
-
-// TestManagerReapplyUnknownNodeIsNoOp checks a node without radios touches
-// nothing.
-func TestManagerReapplyUnknownNodeIsNoOp(t *testing.T) {
+// TestManagerDetachFailureIsRetried checks a daemon that would not stop is stopped by
+// the next DetachNode.
+func TestManagerDetachFailureIsRetried(t *testing.T) {
 	radio := &fakeRadio{discovered: hostRadios(2)}
 	w := NewManager(radio, radio, apStationPlan())
-	if err := w.Reapply(t.Context(), "no-such-node", "/proc/9/ns/net"); err != nil {
-		t.Fatalf("Reapply: %v", err)
+	if err := faultErr(w.Attach(t.Context(), apStationNetns, discard)); err != nil {
+		t.Fatalf("Attach: %v", err)
 	}
-	if len(radio.stopped) != 0 || radio.discoverCalls != 0 || len(radio.moved) != 0 {
-		t.Fatalf("driver touched: stopped=%v discover=%d moved=%v", radio.stopped, radio.discoverCalls, radio.moved)
+	radio.stopErr = errFakeRadio
+	if err := faultErr(nil, w.DetachNode(t.Context(), "ap", nil)); !errors.Is(err, errFakeRadio) {
+		t.Fatalf("DetachNode = %v, want the stop error", err)
+	}
+	radio.stopErr = nil
+	if err := faultErr(nil, w.DetachNode(t.Context(), "ap", nil)); err != nil || len(radio.stopped) != 2 {
+		t.Fatalf("second DetachNode = %v, stopped %v; want the daemon stopped again", err, radio.stopped)
 	}
 }
 
@@ -519,7 +523,7 @@ func TestManagerTeardown(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			radio := &fakeRadio{discovered: hostRadios(4)}
 			w := NewManager(radio, radio, fourRolePlan())
-			if err := errors.Join(w.Prepare(t.Context()), w.Attach(t.Context(), fourRoleNetns, discard)); err != nil {
+			if err := errors.Join(w.Prepare(t.Context()), faultErr(w.Attach(t.Context(), fourRoleNetns, discard))); err != nil {
 				t.Fatalf("Attach: %v", err)
 			}
 			radio.stopErr, radio.unloadErr = tc.stopErr, tc.unloadErr
@@ -546,7 +550,7 @@ func TestManagerTwoRadiosOnOneNode(t *testing.T) {
 	radio := &fakeRadio{discovered: hostRadios(3)}
 	w := NewManager(radio, radio, plan)
 
-	if err := w.Attach(t.Context(), map[string]string{"ap": "/proc/1/ns/net", "repeater": "/proc/2/ns/net"}, discard); err != nil {
+	if err := faultErr(w.Attach(t.Context(), map[string]string{"ap": "/proc/1/ns/net", "repeater": "/proc/2/ns/net"}, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	_, sta := radio.startedStas["repeater/wlan0"]
@@ -560,4 +564,13 @@ func TestManagerTwoRadiosOnOneNode(t *testing.T) {
 	if want := []string{"repeater/wlan1", "repeater/wlan0", "ap/wlan0"}; !slices.Equal(radio.stopped, want) {
 		t.Fatalf("stopped = %v, want %v", radio.stopped, want)
 	}
+}
+
+// faultErr returns the errors of faults, joined, as the caller of a medium reads them.
+func faultErr(_ []schema.Link, faults []medium.Fault) error {
+	var errs []error
+	for _, f := range faults {
+		errs = append(errs, f.Err)
+	}
+	return errors.Join(errs...)
 }

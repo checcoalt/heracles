@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"heracles/backend/domain/capture"
+	"heracles/backend/schema"
 
 	"github.com/gopacket/gopacket/layers"
 	"github.com/gopacket/gopacket/pcapgo"
@@ -312,18 +313,17 @@ func TestCapturesSkipUnencodableFrame(t *testing.T) {
 	}
 }
 
-// TestStopTargetsEndsOnlyTheirCaptures checks StopTargets returns once the captures of the
-// named endpoints are written and closed, and leaves the others open.
-func TestStopTargetsEndsOnlyTheirCaptures(t *testing.T) {
+// TestStopLinksEndsOnlyTheirCaptures checks StopLinks returns once the captures of a
+// link's ends are written and closed, and leaves the others open.
+func TestStopLinksEndsOnlyTheirCaptures(t *testing.T) {
 	r := openTestRun(t, 1<<20)
 	a := &slowSource{fakeSource: newFakeSource()}
 	b := newFakeSource()
 	c := NewCaptures(r, sourceOpener{"/a": a, "/b": b}, func(m string) { t.Errorf("told %q", m) })
-	named := capture.Target{Node: "a", Iface: "eth1", Netns: "/a"}
-	c.Start(t.Context(), []capture.Target{named, {Node: "b", Iface: "eth2", Netns: "/b"}})
-	c.StopTargets([]capture.Target{named})
+	c.Start(t.Context(), []capture.Target{{Node: "a", Iface: "eth1", Netns: "/a"}, {Node: "b", Iface: "eth2", Netns: "/b"}})
+	c.StopLinks([]schema.Link{{A: schema.Endpoint{Node: "ghost", Iface: "eth0"}, B: schema.Endpoint{Node: "a", Iface: "eth1"}}})
 	if n := countPackets(t, filepath.Join(r.Dir, pcapDir, "a", "eth1-000001.pcap")); n != 1 {
-		t.Fatalf("frames written when StopTargets returns = %d, want the one received", n)
+		t.Fatalf("frames written when StopLinks returns = %d, want the one received", n)
 	}
 	select {
 	case <-b.closed:
