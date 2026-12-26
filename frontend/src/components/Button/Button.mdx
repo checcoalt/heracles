@@ -6,7 +6,8 @@ import * as Stories from './Button.stories';
 # Button
 
 In code: `variant`, `size`, `icon`, `iconOnly`, `collapsible`, `busy` and `disabledReason` set the
-classes and attributes described below; `type` defaults to `button`.
+classes and attributes described below; `type` defaults to `button`. `ButtonLink`, with `label`, `to`
+and `variant`, is a link with the same look.
 
 Starts an action: one primary per view, secondary and ghost for the rest, danger only for actions that destroy something.
 
@@ -36,7 +37,7 @@ the main call to action of an empty state or a dialog. `hs-btn--icon` makes a sq
 
 - Verb plus object, sentence case: "Deploy scenario", "Delete node". Never "OK" or "Submit".
 - Icons lead the label, never follow it; when to use one is in Icons in buttons below.
-- Icon-only buttons need `aria-label` and a matching `title` tooltip.
+- The label of an icon-only button is its accessible name and its tooltip.
 
 ## Icons in buttons
 
@@ -94,8 +95,8 @@ Where the button sits decides first, then its action. The first bullet that matc
 
 ## Behavior
 
-- **Keyboard:** Enter and Space activate. The button is a real `<button>` (or an `<a>` when it
-  navigates); never a clickable `div`.
+- **Keyboard:** Enter and Space activate. The button is a real `<button>`, never a
+  clickable `div`; a `ButtonLink` is a real `<a>`, so it opens in a new tab like any link.
 - **Busy:** while `aria-busy="true"` the handler ignores further clicks, so a double click deploys
   once. The label changes to the running verb ("Deploying") and returns when the work ends; the
   outcome is reported elsewhere (a toast or the status badge), not by the button.

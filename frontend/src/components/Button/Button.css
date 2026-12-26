@@ -16,6 +16,7 @@
   font-weight: var(--weight-medium);
   text-align: center;
   text-decoration: none;
+  user-select: none;
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--easing-standard),
@@ -74,8 +75,7 @@
 
 .hs-btn--ghost:active,
 .hs-btn--ghost.is-active,
-.hs-btn--ghost[aria-expanded='true'],
-.hs-btn--ghost[aria-pressed='true'] {
+.hs-btn--ghost[aria-expanded='true'] {
   background: var(--bg-pressed);
 }
 
@@ -85,10 +85,13 @@
 }
 
 .hs-btn--danger:hover,
-.hs-btn--danger.is-hover,
+.hs-btn--danger.is-hover {
+  background: var(--danger-fill-hover);
+}
+
 .hs-btn--danger:active,
 .hs-btn--danger.is-active {
-  background: var(--danger-fill-hover);
+  background: var(--danger-fill-pressed);
 }
 
 /* aria-disabled keeps the button focusable, so its reason is announced. */

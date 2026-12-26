@@ -149,6 +149,11 @@
         "$value": "{color.red.650}",
         "$description": "Destructive button on hover."
       },
+      "fill-pressed": {
+        "$type": "color",
+        "$value": "{color.red.800}",
+        "$description": "Destructive button while pressed."
+      },
       "tint": {
         "$type": "color",
         "$value": "#FF6B811F",

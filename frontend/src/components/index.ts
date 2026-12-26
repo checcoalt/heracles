@@ -1,5 +1,5 @@
 /** The component catalog: screens import from here, never from a file inside a component. */
-export { Button } from './Button';
+export { Button, ButtonLink } from './Button';
 export type { ButtonProps, ButtonVariant } from './Button';
 export { Field, FormValidationScope, FormValidator, useFormValidator } from './Field';
 export type { FieldProps, FormValidationScopeProps } from './Field';

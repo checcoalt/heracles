@@ -58,7 +58,7 @@ a {
   color: var(--text-link);
 }
 
-a:focus-visible {
+:where(a:focus-visible) {
   outline: var(--size-focus-width) solid var(--border-focus);
   outline-offset: var(--size-focus-offset);
   border-radius: var(--radius-sm);

@@ -21,6 +21,11 @@
   cursor: pointer;
 }
 
+.hs-combo__toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
 .hs-combo__toggle:focus-visible {
   outline: var(--size-focus-width) solid var(--border-focus);
   outline-offset: 0;

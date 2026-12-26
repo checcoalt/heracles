@@ -137,6 +137,10 @@
       }
     },
     "red": {
+      "100": {
+        "$type": "color",
+        "$value": "#FFD0D8"
+      },
       "200": {
         "$type": "color",
         "$value": "#FFB3BF"
@@ -168,6 +172,10 @@
       "800": {
         "$type": "color",
         "$value": "#9E1830"
+      },
+      "850": {
+        "$type": "color",
+        "$value": "#7F1024"
       }
     },
     "amber": {

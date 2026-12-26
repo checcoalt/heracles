@@ -1,6 +1,6 @@
 import { useCopied } from '../../hooks/useCopied';
 import { CopyIcon, TickIcon } from '../../icons';
-import '../Button/Button.css';
+import { Button } from '../Button';
 import './Identifier.css';
 
 export interface IdentifierProps {
@@ -41,25 +41,18 @@ export function Identifier({ value, truncate = false, keep = 10, copy = true }: 
         <span className="hs-id__value">{value}</span>
       )}
       {copy && (
-        <button
-          type="button"
-          className={
-            copied === 'yes'
-              ? 'hs-btn hs-btn--ghost hs-btn--icon hs-btn--sm hs-id__copy is-copied'
-              : 'hs-btn hs-btn--ghost hs-btn--icon hs-btn--sm hs-id__copy'
-          }
-          aria-label={`Copy ${value}`}
+        <Button
+          label={`Copy ${value}`}
+          icon={copied === 'yes' ? TickIcon : CopyIcon}
+          iconOnly
+          variant="ghost"
+          size="sm"
+          className={copied === 'yes' ? 'hs-id__copy is-copied' : 'hs-id__copy'}
           data-tip={tip}
           onClick={() => {
             copyText(value);
           }}
-        >
-          {copied === 'yes' ? (
-            <TickIcon className="hs-icon" aria-hidden />
-          ) : (
-            <CopyIcon className="hs-icon" aria-hidden />
-          )}
-        </button>
+        />
       )}
       {copy && (
         <span className="hs-visually-hidden" role="status">

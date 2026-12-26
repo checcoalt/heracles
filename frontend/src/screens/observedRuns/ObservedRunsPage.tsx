@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Button,
+  ButtonLink,
   EmptyState,
   FilterBar,
   PageHeader,
@@ -375,11 +376,7 @@ export function ObservedRunsPage({
         <EmptyState
           icon={LogIcon}
           title="No runs recorded yet"
-          actions={
-            <Link className="hs-btn hs-btn--primary" to="/scenarios">
-              Open scenarios
-            </Link>
-          }
+          actions={<ButtonLink label="Open scenarios" to="/scenarios" variant="primary" />}
         >
           A run is recorded when you deploy a scenario with Record run turned on, and for every deploy of a
           scenario with an actor node. Its packets, logs, signals and model calls then appear here.

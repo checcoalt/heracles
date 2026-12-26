@@ -19,6 +19,4 @@
 
 .hs-number__steppers .hs-btn {
   min-height: var(--size-target-min);
-  min-width: var(--size-target-min);
-  padding: 0;
 }

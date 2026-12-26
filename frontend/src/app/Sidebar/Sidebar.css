@@ -222,27 +222,7 @@
 
   .hs-sidebar__menu {
     display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--size-control-lg);
     margin-left: auto;
-    padding: var(--space-2) var(--space-3);
-    border: var(--size-border-thin) solid var(--border-control);
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--text-primary);
-    font: inherit;
-    font-weight: var(--weight-medium);
-    cursor: pointer;
-  }
-
-  .hs-sidebar__menu:hover {
-    background: var(--bg-hover);
-  }
-
-  .hs-sidebar__menu:focus-visible {
-    outline: var(--size-focus-width) solid var(--border-focus);
-    outline-offset: var(--size-focus-offset);
   }
 
   .hs-sidebar__list {

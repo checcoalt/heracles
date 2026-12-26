@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { DeployIcon, DownloadIcon, PlusIcon, TextSizeIcon, TrashIcon, UploadIcon } from '../../icons';
+import { MemoryRouter } from 'react-router-dom';
 import { Button } from './Button';
+import { ButtonLink } from './ButtonLink';
 
 const meta = {
   title: 'Actions/Button',
@@ -53,7 +55,7 @@ export const IconOnly: Story = {
 /** A spinner replaces the icon; clicks are ignored until the action ends. */
 export const Busy: Story = { args: { icon: DeployIcon, busy: true } };
 
-/** Focusable, ignores clicks, and says why in its tooltip and description. */
+/** Focusable, ignores clicks, and says why under it, as its description. */
 export const Unavailable: Story = {
   args: { disabledReason: 'Stop the running scenario before you deploy it again.' },
 };
@@ -61,6 +63,18 @@ export const Unavailable: Story = {
 /** A toggle that is on. */
 export const Pressed: Story = {
   args: { label: 'Text 200%', variant: 'secondary', size: 'sm', icon: TextSizeIcon, 'aria-pressed': true },
+};
+
+/** The same look on a real link to a page of the app. */
+export const AsLink: Story = {
+  render: () => (
+    <MemoryRouter>
+      <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
+        <ButtonLink label="Open scenarios" to="/scenarios" variant="primary" />
+        <ButtonLink label="Go to scenarios" to="/scenarios" />
+      </div>
+    </MemoryRouter>
+  ),
 };
 
 /** Long labels wrap; they are never cut. */

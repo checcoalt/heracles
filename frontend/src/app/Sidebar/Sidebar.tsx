@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { CloseIcon, CollapseNavIcon, ExpandNavIcon, MenuIcon, type IconComponent } from '../../icons';
+import { Button } from '../../components';
 import { Logo } from './Logo';
 import './Sidebar.css';
 import { STORAGE_KEYS } from '../../storage/keys';
@@ -68,7 +69,6 @@ export function Sidebar({ items, footer = [], forceCollapsed = false }: SidebarP
   const menuId = useId();
   const label = collapsed ? 'Expand navigation' : 'Collapse navigation';
   const Icon = collapsed ? ExpandNavIcon : CollapseNavIcon;
-  const MenuToggleIcon = menuOpen ? CloseIcon : MenuIcon;
   const classes = ['hs-sidebar', collapsed && 'hs-sidebar--collapsed', menuOpen && 'is-menu-open']
     .filter(Boolean)
     .join(' ');
@@ -87,18 +87,17 @@ export function Sidebar({ items, footer = [], forceCollapsed = false }: SidebarP
       <div className="hs-sidebar__brand">
         <Logo />
         <span className="hs-sidebar__name">Heracles</span>
-        <button
-          type="button"
+        <Button
+          label="Menu"
+          icon={menuOpen ? CloseIcon : MenuIcon}
+          size="lg"
           className="hs-sidebar__menu"
           aria-expanded={menuOpen}
           aria-controls={menuId}
           onClick={() => {
             setMenuOpen((o) => !o);
           }}
-        >
-          <MenuToggleIcon className="hs-icon" aria-hidden />
-          Menu
-        </button>
+        />
       </div>
       <ul className="hs-sidebar__list" id={menuId}>
         {items.map((item) => (

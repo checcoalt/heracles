@@ -57,7 +57,7 @@ export function Button({
   const tip = iconOnly || collapsible ? label : undefined;
 
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
-    if (unavailable || busy) {
+    if (unavailable || busy || rest['aria-disabled']) {
       event.preventDefault();
       return;
     }
@@ -66,15 +66,14 @@ export function Button({
 
   const button = (
     <button
+      data-tip={tip}
+      data-tip-when={collapsible && !iconOnly ? 'collapsed' : undefined}
       {...rest}
+      {...(unavailable && { 'aria-disabled': true, 'aria-describedby': reasonId })}
       type={type}
       className={classes}
       onClick={handleClick}
-      aria-disabled={unavailable ? true : undefined}
       aria-busy={busy ? true : undefined}
-      aria-describedby={unavailable ? reasonId : undefined}
-      data-tip={tip}
-      data-tip-when={collapsible && !iconOnly ? 'collapsed' : undefined}
     >
       {busy ? (
         <SpinnerIcon className="hs-icon hs-spinner" aria-hidden />

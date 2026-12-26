@@ -28,6 +28,28 @@ describe('Button', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('keeps the tooltip and the description its caller gives', () => {
+    render(
+      <Button
+        label="Increase"
+        iconOnly
+        icon={PlusIcon}
+        data-tip="10 is the maximum"
+        aria-describedby="why"
+      />,
+    );
+    const button = screen.getByRole('button', { name: 'Increase' });
+    expect(button.dataset.tip).toBe('10 is the maximum');
+    expect(button.getAttribute('aria-describedby')).toBe('why');
+  });
+
+  it('ignores clicks when its caller marks it aria-disabled', async () => {
+    const onClick = vi.fn();
+    render(<Button label="Increase" aria-disabled onClick={onClick} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Increase' }));
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
   it('ignores clicks while busy', async () => {
     const onClick = vi.fn();
     render(<Button label="Deploy" busy onClick={onClick} />);

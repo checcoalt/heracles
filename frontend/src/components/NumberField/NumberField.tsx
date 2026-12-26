@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { MinusIcon, PlusIcon } from '../../icons';
-import '../Button/Button.css';
+import { Button } from '../Button';
 import { Field, messageId, useRegisterValidator } from '../Field';
 import './NumberField.css';
 
@@ -160,22 +160,21 @@ export function NumberField({
 
   const stepper = (by: number) => {
     const atLimit = by < 0 ? current <= min : current >= max;
-    const Icon = by < 0 ? MinusIcon : PlusIcon;
     const name = by < 0 ? 'Decrease' : 'Increase';
     return (
-      <button
-        type="button"
-        className="hs-btn hs-btn--ghost hs-btn--icon hs-btn--sm"
+      <Button
+        label={`${name} ${label}`}
+        icon={by < 0 ? MinusIcon : PlusIcon}
+        iconOnly
+        variant="ghost"
+        size="sm"
         tabIndex={-1}
-        aria-label={`${name} ${label}`}
         aria-disabled={atLimit || disabledReason !== undefined ? true : undefined}
         data-tip={atLimit ? `${String(by < 0 ? min : max)} is the ${by < 0 ? 'minimum' : 'maximum'}` : name}
         onClick={() => {
-          if (!atLimit && disabledReason === undefined) commit(current + by);
+          commit(current + by);
         }}
-      >
-        <Icon className="hs-icon" aria-hidden />
-      </button>
+      />
     );
   };
 
