@@ -829,6 +829,19 @@ def test_a_server_shows_and_takes_values_at_its_nodes_step(bus_front: FakeFront)
         thread.join(timeout=5)
 
 
+def test_a_goose_icd_publisher_publishes_at_its_nodes_step() -> None:
+    """A model-backed publisher looks at the node's values at every step, 100 ms here."""
+    publisher = {
+        "protocol": "goose_icd",
+        "role": "publisher",
+        "config": {"iface": "eth0", "model_config": "/heracles/model.cfg"},
+    }
+    runtime = NodeRuntime(load(json.dumps({**_IDLE_JSON, "protocols": [publisher]})))
+    stack = runtime._stacks[0]
+    assert isinstance(stack, GooseIcdStack)
+    assert stack._interval == runtime._stepper.dt
+
+
 def test_a_client_keeps_its_own_interval() -> None:
     """A client polls at the interval its binding sets, whatever its node's step."""
     client = {

@@ -12,6 +12,7 @@ root/capability-gating convention as the Go netlink integration tests
 Pure address/validation checks need no socket at all and run unconditionally.
 """
 
+import math
 import os
 import shutil
 import socket
@@ -26,13 +27,14 @@ import pytest
 
 from runner.node import _build_stack
 from runner.openplc import IecAddress, OpenPLCBackend, OpenPLCError
-from runner.process_memory import ProcessMemory
+from runner.process_memory import ProcessMemory, SignalValue
 from runner.protocols.backend import PointRef, ProcessMemoryBackend, SignalDType
 from runner.protocols.base import IpMedium
 from runner.protocols.goose import (
     EthernetMedium,
     GooseIcdStack,
     GooseStack,
+    GooseType,
     IcdMedium,
     MmsIdentity,
     _changed,
@@ -42,6 +44,7 @@ from runner.protocols.goose import (
     _parse_address,
     _parse_icd_address,
     _read_mms_value,
+    fit_value,
 )
 from runner.protocols.mms import MmsClientStack, MmsPoint
 from runner.protocols.mms import parse_address as parse_mms_address
@@ -91,6 +94,17 @@ def test_changed_real_default_deadband_is_exact_equality() -> None:
     """The zero default deadband preserves exact-equality semantics."""
     assert _changed((12.0,), (12.0,), ("real",), analog_deadband=0.0) is False
     assert _changed((12.0001,), (12.0,), ("real",), analog_deadband=0.0) is True
+
+
+@pytest.mark.parametrize(
+    ("current", "last", "changed"),
+    [(math.nan, 1.0, True), (1.0, math.nan, True), (math.nan, math.nan, False)],
+)
+def test_changed_real_to_or_from_nan_is_a_change(
+    current: float, last: float, changed: bool
+) -> None:
+    """NaN is farther than any deadband from a number, and equal to itself."""
+    assert _changed((current,), (last,), ("real",), 10.0) is changed
 
 
 def test_changed_mixed_dataset_deadband_applies_only_to_real() -> None:
@@ -266,6 +280,13 @@ def test_mms_dtype_maps_every_supported_type() -> None:
     assert _mms_dtype(iec.MmsValue_newIntegerFromInt32(3)) == "int"
 
 
+@pytest.mark.parametrize("value", [2**32 - 1, 3 * 10**9, 0])
+def test_an_unsigned_value_reads_back_as_it_was(value: int) -> None:
+    """The upper half of an unsigned 32-bit integer does not read as a negative number."""
+    pytest.importorskip("pyiec61850")
+    assert _read_mms_value(_new_mms_value(value, "uint"), "int") == value
+
+
 def test_mms_dtype_rejects_unsupported_type() -> None:
     """An MMS type with no SignalDType equivalent is rejected, not misread."""
     iec = pytest.importorskip("pyiec61850")
@@ -310,7 +331,7 @@ def test_icd_start_rejects_unknown_reference(veth_pair: tuple[str, str]) -> None
 
 
 def test_icd_publisher_value_reaches_an_mms_client(
-    veth_pair: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+    veth_pair: tuple[str, str],
 ) -> None:
     """A publisher's model value reaches an MMS client's backend over real MMS.
 
@@ -318,7 +339,6 @@ def test_icd_publisher_value_reaches_an_mms_client(
     load, `IedServer_updateAttributeValue`, and an `IedConnection` client
     polling the same reference.
     """
-    monkeypatch.setattr(GooseIcdStack, "TICK_MS", 50)
     iface_pub, _ = veth_pair
     port = _free_port()
     pub_memory = ProcessMemory()
@@ -350,7 +370,7 @@ def test_icd_publisher_value_reaches_an_mms_client(
 
 
 def test_icd_subscriber_receives_the_publishers_goose_from_its_model(
-    veth_pair: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+    veth_pair: tuple[str, str],
 ) -> None:
     """A goose_icd subscriber configured from the publisher's model receives its GOOSE.
 
@@ -358,7 +378,6 @@ def test_icd_subscriber_receives_the_publishers_goose_from_its_model(
     types) from the same .cfg the publisher serves, and maps a status and its
     quality at their data set positions.
     """
-    monkeypatch.setattr(GooseIcdStack, "TICK_MS", 50)
     iface_pub, iface_sub = veth_pair
     pub_memory = ProcessMemory()
     pub_memory.write("trip", False)
@@ -401,6 +420,9 @@ class _FakeIec:
     """
 
     IED_ERROR_OK = 0
+    IED_ERROR_NOT_CONNECTED = 1
+    IED_ERROR_CONNECTION_LOST = 3
+    IED_ERROR_TIMEOUT = 20
     IEC61850_FC_ST = "ST"
     IEC61850_FC_SP = "SP"
     MMS_BOOLEAN = "bool"
@@ -409,10 +431,12 @@ class _FakeIec:
     MMS_UNSIGNED = "unsigned"
     MMS_BIT_STRING = "bit-string"
     MMS_UTC_TIME = "utc-time"
+    MMS_DATA_ACCESS_ERROR = "data-access-error"
 
     def __init__(self, returns: dict[str, Callable[..., object]] | None = None) -> None:
         self.calls: list[tuple[str, tuple[object, ...]]] = []
-        self._returns = returns or {}
+        life: Callable[..., object] = lambda _: 2000  # noqa: E731
+        self._returns = {"GooseSubscriber_getTimeAllowedToLive": life, **(returns or {})}
         subscribed = self._returns.get("subscribe", lambda: True)
 
         class GooseHandler:
@@ -767,30 +791,65 @@ def _patch_iec(monkeypatch: pytest.MonkeyPatch, fake: object) -> None:
     monkeypatch.setattr("runner.protocols.mms.iec", fake)
 
 
-def test_mms_client_logs_a_write_always_refused_once(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def _mms_reads(reads: dict[str, object]) -> Callable[..., object]:
+    """An `IedConnection_readObject` answering each reference with its value or error code."""
+
+    def read(_connection: object, reference: str, _fc: object) -> object:
+        found = reads[reference]
+        return found if isinstance(found, int) else (found, 0)
+
+    return read
+
+
+@pytest.mark.parametrize(
+    ("bad_address", "bad_read", "error"),
+    [
+        ("mms:LD/A.cmd:ST:output", "bool", "write of 'LD/A.cmd' failed (IedClientError 21)"),
+        ("mms:LD/A.cmd", 22, "read of 'LD/A.cmd' failed (IedClientError 22)"),
+        ("mms:LD/A.cmd", "data-access-error", "read of 'LD/A.cmd' refused (data access error 10)"),
+        ("mms:LD/A.cmd:output", "data-access-error", "read of 'LD/A.cmd' refused"),
+        ("mms:LD/A.cmd", "octet-string", "unsupported MMS type 'octet-string'"),
+    ],
+    ids=["write-refused", "read-refused", "no-such-object", "output-of-no-object", "bad-type"],
+)
+def test_mms_client_leaves_out_only_the_point_the_ied_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    bad_address: str,
+    bad_read: object,
+    error: str,
 ) -> None:
-    """A write refused at every reconnection is one outage, not a recovery per connection."""
+    """A refused point is one warning and tried at every poll; the others are still exchanged."""
     fake = _FakeIec(
         {
             "IedConnection_create": lambda: "conn",
             "IedConnection_connect": lambda *_: 0,
-            "IedConnection_readObject": lambda *_: ("value", 0),
-            "MmsValue_getType": lambda _: "bool",
-            "MmsValue_newBoolean": lambda _: "value",
+            "IedConnection_readObject": _mms_reads({"LD/A.cmd": bad_read, "LD/B.stVal": "bool"}),
             "IedConnection_writeObject": lambda *_: 21,
+            "MmsValue_getType": lambda value: value,
+            "MmsValue_getDataAccessError": lambda _: 10,
+            "MmsValue_getBoolean": lambda _: True,
         }
     )
     _patch_iec(monkeypatch, fake)
+    memory = ProcessMemory()
     stack = MmsClientStack(
         IpMedium("client", "10.0.0.9", 102),
-        ProcessMemoryBackend(ProcessMemory()),
-        {"trip": "mms:LD/GGIO1.SPCSO1.stVal:ST:output"},
+        ProcessMemoryBackend(memory),
+        {"bad": bad_address, "good": "mms:LD/B.stVal"},
     )
     with caplog.at_level("INFO", logger="runner"):
         for _ in range(3):
-            assert stack._poll() is False
-    assert [r.getMessage() for r in caplog.records] == ["mms peer failed"]
+            assert stack._poll() is True
+    assert memory.get("good") is True
+    assert [(r.getMessage(), r.__dict__["point"]) for r in caplog.records] == [
+        ("mms point failed", "bad")
+    ]
+    assert error in caplog.records[0].__dict__["error"]
+    names = fake.names()
+    assert names.count("IedConnection_connect") == 1
+    attempts = [args for n, args in fake.calls if n.endswith("Object") and args[1] == "LD/A.cmd"]
+    assert len(attempts) >= 3
 
 
 def test_mms_client_waits_for_its_peer_and_logs_the_outage_once(
@@ -819,20 +878,19 @@ def test_mms_client_waits_for_its_peer_and_logs_the_outage_once(
         "mms peer recovered",
     ]
     assert stack._backend.read_point(PointRef("trip", "bool")) is True
-    # One value read to learn the type, one to poll it: each freed.
-    assert fake.names().count("MmsValue_delete") == 2
+    assert fake.names().count("MmsValue_delete") == 1
 
 
-@pytest.mark.parametrize("failed_read", [3, (None, 3)])
+@pytest.mark.parametrize("failed_read", [1, 3, 20, (None, 3)])
 def test_mms_client_reconnects_after_a_failed_read(
     monkeypatch: pytest.MonkeyPatch, failed_read: object
 ) -> None:
-    """A failed read drops the connection, and the next cycle connects again.
+    """A read lost with the connection drops it, and the next cycle connects again.
 
     SWIG returns a failed read's error code alone (a peer restarted under an
     open connection), not a ``(None, error)`` pair.
     """
-    reads = iter([("value", 0), failed_read, ("value", 0), ("value", 0)])
+    reads = iter([failed_read, ("value", 0)])
     fake = _FakeIec(
         {
             "IedConnection_create": lambda: "conn",
@@ -1076,8 +1134,8 @@ def test_status_types_encode_as_iec61850_bit_strings_and_utc_time(
     monkeypatch.setattr("runner.protocols.goose.iec", fake)
     assert _new_mms_value(2, "dbpos") == ("bits", 2)
     assert ("MmsValue_setBitStringFromIntegerBigEndian", (("bits", 2), 2)) in fake.calls
-    assert _new_mms_value(0x1FFF + 1, "quality") == ("bits", 13)
-    assert ("MmsValue_setBitStringFromInteger", (("bits", 13), 0)) in fake.calls
+    assert _new_mms_value(0x40, "quality") == ("bits", 13)
+    assert ("MmsValue_setBitStringFromInteger", (("bits", 13), 0x40)) in fake.calls
     assert _new_mms_value(1.5, "timestamp") == ("utc", 1500)
     assert _read_mms_value("v", "dbpos") == 2
     assert _read_mms_value("v", "quality") == 0x40
@@ -1164,3 +1222,196 @@ def test_icd_publisher_answers_identify_with_its_identity(monkeypatch: pytest.Mo
         with pytest.raises(OSError, match="did not start on port"):
             stack.start()
         assert ("IedServer_setServerIdentity", ("server", *expected)) in fake.calls
+
+
+@pytest.mark.parametrize(
+    ("dtype", "value", "fitted", "fault"),
+    [
+        ("int", 2**31, 2**31 - 1, True),
+        ("int", -(2**40), -(2**31), True),
+        ("int", 7, 7, False),
+        ("real", 1e39, math.inf, True),
+        ("real", 1.5, 1.5, False),
+        ("timestamp", -5.0, 0.0, True),
+        ("timestamp", math.nan, 0.0, True),
+        ("timestamp", 1_700_000_000.123, 1_700_000_000.123, False),
+        ("bool", True, True, False),
+        ("uint", -1, 0, True),
+        ("uint", 2**32, 2**32 - 1, True),
+        ("dbpos", 5, 3, True),
+        ("dbpos", math.nan, 0, True),
+        ("dbpos", 2, 2, False),
+        ("quality", 0x2000, 0x1FFF, True),
+        ("quality", math.inf, 0x1FFF, True),
+    ],
+)
+def test_fit_value_stops_at_the_limit_of_its_type(
+    dtype: GooseType, value: SignalValue, fitted: SignalValue, fault: bool
+) -> None:
+    """A value past its type is the limit and a fault, which the bindings would refuse."""
+    held, reason = fit_value(value, dtype)
+    assert held == fitted
+    assert (reason is not None) is fault
+
+
+def test_a_value_past_its_type_leaves_the_dataset_published(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One value out of range goes out as its limit, logged once, with the rest of the dataset."""
+    fake = _FakeIec({"GoosePublisher_publish": lambda *_: 0})
+    monkeypatch.setattr("runner.protocols.goose.iec", fake)
+    memory = ProcessMemory()
+    memory.write("trip", True)
+    memory.write("count", 2**31)
+    stack = GooseStack(
+        _goose_medium("publisher"),
+        ProcessMemoryBackend(memory),
+        {"trip": "goose:0:bool", "count": "goose:1:int"},
+    )
+    with caplog.at_level("INFO", logger="runner"):
+        sent, _, _ = stack._publish_cycle(None, 0, 0.0, 0.0)
+        stack._publish_cycle(sent, 4, 0.0, 1.0)
+    assert sent == (True, 2**31 - 1)
+    assert ("MmsValue_newIntegerFromInt32", (2**31 - 1,)) in fake.calls
+    assert [(r.getMessage(), r.__dict__["point"]) for r in caplog.records] == [
+        ("goose point failed", "count")
+    ]
+
+
+def test_mms_client_writes_an_unsigned_attribute_as_unsigned_and_nan_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An IED refuses a signed value for an unsigned attribute; a steady NaN is no change."""
+    fake = _FakeIec(
+        {
+            "IedConnection_create": lambda: "conn",
+            "IedConnection_connect": lambda *_: 0,
+            "IedConnection_readObject": _mms_reads({"LD/A.n": "unsigned", "LD/A.f": "float"}),
+            "IedConnection_writeObject": lambda *_: 0,
+            "MmsValue_getType": lambda value: value,
+            "MmsValue_newUnsignedFromUint32": lambda v: ("uint32", v),
+            "MmsValue_newFloat": lambda _: "nan",
+        }
+    )
+    _patch_iec(monkeypatch, fake)
+    memory = ProcessMemory()
+    memory.write("n", 7)
+    memory.write("f", math.nan)
+    stack = MmsClientStack(
+        IpMedium("client", "127.0.0.1", 102),
+        ProcessMemoryBackend(memory),
+        {"n": "mms:LD/A.n:output", "f": "mms:LD/A.f:output"},
+    )
+    assert stack._poll() is True
+    assert stack._poll() is True
+    writes = [args[3] for name, args in fake.calls if name == "IedConnection_writeObject"]
+    assert writes == [("uint32", 7), "nan"]
+
+
+def test_icd_publisher_updates_an_unsigned_attribute_as_unsigned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The library drops a signed value given to an unsigned attribute without an error."""
+    fake = _FakeIec(
+        {
+            "IedModel_getModelNodeByObjectReference": lambda *_: "node",
+            "toDataAttribute": lambda node: node,
+            "IedServer_getAttributeValue": lambda *_: "unsigned",
+            "MmsValue_getType": lambda value: value,
+            "MmsValue_newUnsignedFromUint32": lambda v: ("uint32", v),
+        }
+    )
+    monkeypatch.setattr("runner.protocols.goose.iec", fake)
+    memory = ProcessMemory()
+    memory.write("n", 7)
+    stack = GooseIcdStack(
+        IcdMedium("publisher", iface="lo", model_config="model.cfg"),
+        ProcessMemoryBackend(memory),
+        {"n": "goose_icd:LD/A.n"},
+    )
+    stack._nodes = stack._resolve_nodes("model", "server")
+    stack._update_model()
+    assert ("IedServer_updateAttributeValue", (None, "node", ("uint32", 7))) in fake.calls
+
+
+def test_mms_client_writes_the_limit_of_the_type_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A command past its type goes out as the limit; the warning lasts as long as the value."""
+    fake = _FakeIec(
+        {
+            "IedConnection_create": lambda: "conn",
+            "IedConnection_connect": lambda *_: 0,
+            "IedConnection_readObject": lambda *_: ("int", 0),
+            "IedConnection_writeObject": lambda *_: 0,
+            "MmsValue_getType": lambda value: value,
+            "MmsValue_newIntegerFromInt32": lambda v: ("int32", v),
+        }
+    )
+    _patch_iec(monkeypatch, fake)
+    memory = ProcessMemory()
+    memory.write("limit", 2**40)
+    stack = MmsClientStack(
+        IpMedium("client", "127.0.0.1", 102),
+        ProcessMemoryBackend(memory),
+        {"limit": "mms:LD/A.setVal:output"},
+    )
+    with caplog.at_level("INFO", logger="runner"):
+        for value in (2**40, 2**40, 5):
+            memory.write("limit", value)
+            assert stack._poll() is True
+    writes = [args[3] for name, args in fake.calls if name == "IedConnection_writeObject"]
+    assert writes == [("int32", 2**31 - 1), ("int32", 5)]
+    assert [r.getMessage() for r in caplog.records] == ["mms point failed", "mms point recovered"]
+
+
+def test_subscriber_logs_a_publisher_that_goes_silent_and_its_return(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A stream is lost once its last frame's time allowed to live is over, with some grace."""
+    now = 100.0
+    monkeypatch.setattr("runner.protocols.goose.time", SimpleNamespace(monotonic=lambda: now))
+    stack, memory = _subscriber_over(
+        monkeypatch,
+        {
+            "GooseSubscriber_getDataSetValues": lambda *_: "values",
+            "MmsValue_getArraySize": lambda *_: 1,
+            "MmsValue_getElement": lambda *_: "element",
+            "MmsValue_getType": lambda _: "bool",
+            "MmsValue_getBoolean": lambda _: True,
+        },
+    )
+
+    def logged_at(instant: float) -> list[str]:
+        nonlocal now
+        now = instant
+        caplog.clear()
+        stack._watch_publisher()
+        return [r.getMessage() for r in caplog.records]
+
+    with caplog.at_level("INFO", logger="runner"):
+        stack._on_frame("subscriber")
+        assert logged_at(102.9) == []
+        assert logged_at(103.1) == ["goose peer failed"]
+        assert caplog.records[0].__dict__["peer"] == _GOCBREF
+        assert logged_at(200.0) == []
+        assert memory.get("trip") is True
+        stack._on_frame("subscriber")
+        assert logged_at(200.1) == ["goose peer recovered"]
+
+
+def test_subscriber_that_never_hears_its_publisher_says_so(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A wrong APPID or MAC is not silent: the first frame is due within a heartbeat's life."""
+    monkeypatch.setattr(GooseStack, "MAX_RETRANSMIT_MS", 1)
+    monkeypatch.setattr("runner.protocols.goose._LIFE_GRACE_S", 0.0)
+    monkeypatch.setattr("runner.protocols.goose._WATCH_INTERVAL_S", 0.01)
+    stack, _ = _subscriber_over(monkeypatch, {})
+    with caplog.at_level("INFO", logger="runner"):
+        stack.start()
+        try:
+            assert _wait_until(lambda: bool(caplog.records))
+        finally:
+            stack.stop()
+    assert [r.getMessage() for r in caplog.records] == ["goose peer failed"]

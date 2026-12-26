@@ -192,27 +192,31 @@ line.
 
 A server exposes the node's signals at the binding's addresses and exchanges them with the node's
 data table every step of the node, as a device answers with the values of its last scan. A DNP3
-outstation looks for changes, its events, every `interval` instead. An `output` point, which clients
-may write, is one variable for the node and its clients: a client's write goes to the node, any
-other change of the node's own value is served, and when both changed it the client's write stands.
-A client polls a peer every `interval` (1 s by default), counted from the start of a cycle, and
-writes what it reads into the node's data table. A cycle longer than the interval is followed by the
-next one after 10 ms. Each stack owns its threads and reads its I/O through `IoBackend`, never
-through the step loop. Inputs from the network are bounded in code: Modbus frames by pymodbus's PDU
-limits, EtherNet/IP encapsulation at 65511 bytes per message and 4096 bytes per datagram, at most 32
-class 1 connections, HIL frames at 512 bytes. A malformed frame ends that request or session, never
-the node. The class 1 transmit thread survives a failing read of the data table: that cycle sends
+outstation looks for changes, its events, every `interval` instead, and a `goose` publisher every 4
+ms; a `goose_icd` one follows the step. An `output` point, which clients may write, is one variable
+for the node and its clients: a client's write goes to the node, any other change of the node's own
+value is served, and when both changed it the client's write stands. A client polls a peer every
+`interval` (1 s by default), counted from the start of a cycle, and writes what it reads into the
+node's data table. A cycle longer than the interval is followed by the next one after 10 ms. Each
+stack owns its threads and reads its I/O through `IoBackend`, never through the step loop. Inputs
+from the network are bounded in code: Modbus frames by pymodbus's PDU limits, EtherNet/IP
+encapsulation at 65511 bytes per message and 4096 bytes per datagram, at most 32 class 1
+connections, HIL frames at 512 bytes. A malformed frame ends that request or session, never the
+node. The class 1 transmit thread survives a failing read of the data table: that cycle sends
 nothing, with one WARN per run of failures, so the scanner times the connection out as it would a
 stalled device. Every class 1 connection of the node shares one socket on UDP port 2222, and a
 datagram belongs to the connection with its sender and connection id. The MQTT broker's output is
 read from a pipe, logged at DEBUG, and only its last 64 lines are kept for its errors.
 
 What fails in a stack is logged once, not at every cycle: one WARN with its cause when it starts and
-one INFO when it recovers. The message names what failed: `modbus peer failed` for the server a client
-cannot reach or has lost, with `peer` as `host:port`, or `node <id>` on CANopen; `modbus request
-failed` for a request the server refuses, with its address and signals; `opcua point failed` for a
-single signal. A client that starts before its server logs both lines. Meanwhile each point keeps its
-last value.
+one INFO when it recovers. The message names what failed: `modbus peer failed` for the server a
+client cannot reach or has lost, with `peer` as `host:port`, or `node <id>` on CANopen; `modbus
+request failed` for a request the server refuses, with its address and signals; `opcua point failed`
+for a single signal. A refused point leaves the others of its client working and is tried again at
+every poll. A GOOSE subscriber has no connection to lose: `goose peer failed`, with the control
+block reference, means that no frame came within the time the last one announced
+(`timeAllowedToLive`), plus 1 s, or within 16 s of the start. A client that starts before its server
+logs both lines. Meanwhile each point keeps its last value.
 
 A value its wire type cannot hold never stops a stack. An integer stops at its type's limit and a
 32-bit float overflows to infinity, with one WARN when that starts and one INFO when it ends (DNP3
@@ -222,9 +226,9 @@ logs nothing). Protocols that carry a quality report it:
 | :--- | :--- | :--- |
 | DNP3 | the int32 limit with `OVER_RANGE`; a counter rolls over at 32 bits | 0 with `ONLINE` clear |
 | OPC UA | the limit, `Uncertain_EngineeringUnitsExceeded`; a client writes the limit | null, `Bad_OutOfRange`; a client writes nothing |
-| MQTT, JSON | infinity is `null` with `valid` false | `null` with `valid` false |
+| MQTT, JSON | infinity is `null` | `null` |
 | MQTT, Sparkplug B | the metric type's limit | 0 |
-| Modbus, EtherNet/IP | the limit | 0 |
+| Modbus, EtherNet/IP, GOOSE, MMS | the limit | 0 |
 
 Modbus and EtherNet/IP leave this conversion to the device, and real devices differ: stopping at the
 limit is Heracles's choice.

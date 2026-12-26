@@ -259,7 +259,8 @@ def _hex_or_decimal(raw: str) -> int:
 
 #: The roles that hold the node's values for others to read and write. Not a DNP3
 #: outstation: its interval is how often it looks for events, which its buffer bounds.
-_SERVING_ROLES = frozenset({"server", "slave"})
+#: Of the GOOSE publishers it concerns the one over a model: the other samples on its own.
+_SERVING_ROLES = frozenset({"server", "slave", "publisher"})
 
 
 def _at_node_step(binding: ProtocolBinding, step_s: float) -> ProtocolBinding:
@@ -477,7 +478,11 @@ def _goose_icd(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
         gocb=_required(binding, "gocb") if role == "subscriber" else "",
     )
     return GooseIcdStack(
-        medium, backend, binding.signals, identity=_identity(binding, MmsIdentity())
+        medium,
+        backend,
+        binding.signals,
+        interval=_interval(binding),
+        identity=_identity(binding, MmsIdentity()),
     )
 
 
