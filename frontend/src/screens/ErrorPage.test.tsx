@@ -26,6 +26,6 @@ describe('ErrorPage', () => {
 describe('routeErrorText', () => {
   it('reads an error, and falls back for anything else', () => {
     expect(routeErrorText(new Error('Boom.'))).toBe('Boom.');
-    expect(routeErrorText(42)).toBe('The server gave no reason.');
+    expect(routeErrorText(42)).toBe('The backend gave no reason.');
   });
 });

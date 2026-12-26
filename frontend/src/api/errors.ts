@@ -1,4 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { errorMessage, NO_REASON } from '../format/errorMessage';
 
 /** Why a call failed, in the terms a page acts on. */
 export type ApiFailure = 'unreachable' | 'not-found' | 'conflict' | 'invalid' | 'refused' | 'failed';
@@ -37,9 +38,9 @@ export function toApiError(e: unknown): ApiError {
     const offline =
       (e.code === Code.Unknown && e.cause instanceof TypeError) || /^HTTP \d+$/.test(e.rawMessage);
     if (offline) return new ApiError('The Heracles backend is not reachable.', 'unreachable');
-    return new ApiError(e.rawMessage || 'The backend gave no reason.', FAILURES[e.code] ?? 'failed');
+    return new ApiError(e.rawMessage || NO_REASON, FAILURES[e.code] ?? 'failed');
   }
-  return new ApiError(e instanceof Error && e.message ? e.message : 'The backend gave no reason.', 'failed');
+  return new ApiError(errorMessage(e), 'failed');
 }
 
 /** Runs a call and rethrows its failure as an ApiError. */
