@@ -145,9 +145,9 @@ func TestCreateRemoveIntegration(t *testing.T) {
 	}
 
 	// Traffic leaves through the pair
-	before := txPackets(t, h, spec.A.Iface)
+	before := linkStatistics(t, h, spec.A.Iface).TxPackets
 	sendUDP(t, orig, spec.A.Netns, "10.123.0.2:9", 10)
-	if after := txPackets(t, h, spec.A.Iface); after < before+10 {
+	if after := linkStatistics(t, h, spec.A.Iface).TxPackets; after < before+10 {
 		t.Errorf("TxPackets %d -> %d, want at least 10 more", before, after)
 	}
 
@@ -281,7 +281,7 @@ func TestHardwareAttachmentIntegration(t *testing.T) {
 		t.Fatalf("create netns %s: %v", nsName, err)
 	}
 	defer func() { _ = netns.DeleteNamed(nsName) }()
-	h.Close()
+	_ = h.Close()
 	if err := netns.Set(orig); err != nil {
 		t.Fatalf("restore netns: %v", err)
 	}
@@ -413,7 +413,7 @@ func TestAssignAddressGatewayOnDownLinkIntegration(t *testing.T) {
 		t.Fatalf("create netns %s: %v", nsName, err)
 	}
 	defer func() { _ = netns.DeleteNamed(nsName) }()
-	h.Close()
+	_ = h.Close()
 	if err := netns.Set(orig); err != nil {
 		t.Fatalf("restore netns: %v", err)
 	}
@@ -500,7 +500,7 @@ func TestAssignAddressScopedRoutesKeepDefaultIntegration(t *testing.T) {
 		t.Fatalf("create netns %s: %v", nsName, err)
 	}
 	defer func() { _ = netns.DeleteNamed(nsName) }()
-	h.Close()
+	_ = h.Close()
 	if err := netns.Set(orig); err != nil {
 		t.Fatalf("restore netns: %v", err)
 	}
@@ -756,12 +756,12 @@ func TestConditioningIntegration(t *testing.T) {
 
 	// Send datagrams from A and compare what the tap saw with what B got
 	const sent = 2000
-	tapBefore := txPackets(t, hA, TapName("vetha"))
-	rxBefore := rxPackets(t, hB, "vethb")
+	tapBefore := linkStatistics(t, hA, TapName("vetha")).TxPackets
+	rxBefore := linkStatistics(t, hB, "vethb").RxPackets
 	sendUDP(t, orig, spec.A.Netns, "10.124.0.2:9", sent)
 	time.Sleep(10 * egress.Delay)
-	tapSaw := txPackets(t, hA, TapName("vetha")) - tapBefore
-	bGot := rxPackets(t, hB, "vethb") - rxBefore
+	tapSaw := linkStatistics(t, hA, TapName("vetha")).TxPackets - tapBefore
+	bGot := linkStatistics(t, hB, "vethb").RxPackets - rxBefore
 	t.Logf("sent %d, tap saw %d, B received %d", sent, tapSaw, bGot)
 	if tapSaw < sent {
 		t.Errorf("tap saw %d frames, want at least the %d sent", tapSaw, sent)
@@ -785,14 +785,14 @@ func TestConditioningIntegration(t *testing.T) {
 
 	// Lifting the delay leaves the frames under way to arrive
 	const waiting = 50
-	rxBefore = rxPackets(t, hB, "vethb")
+	rxBefore = linkStatistics(t, hB, "vethb").RxPackets
 	sendUDP(t, orig, spec.A.Netns, "10.124.0.2:9", waiting)
 	if err := c.SetConditioning(context.Background(), refA, schema.Conditioning{}); err != nil {
 		t.Fatalf("SetConditioning(zero) = %v", err)
 	}
 	assertNetem(t, hA, vetha, schema.Conditioning{}, c.netemLimit)
 	time.Sleep(600 * time.Millisecond)
-	if got := rxPackets(t, hB, "vethb") - rxBefore; got < waiting {
+	if got := linkStatistics(t, hB, "vethb").RxPackets - rxBefore; got < waiting {
 		t.Errorf("B received %d frames, want the %d sent before the delay was lifted", got, waiting)
 	}
 
@@ -912,24 +912,14 @@ func pinNeighbour(t *testing.T, h *nl.Handle, link nl.Link, ip string, peer *nl.
 	}
 }
 
-// txPackets returns the transmitted-frames counter of iface through h.
-func txPackets(t *testing.T, h *nl.Handle, iface string) uint64 {
+// linkStatistics returns the counters of iface through h.
+func linkStatistics(t *testing.T, h *nl.Handle, iface string) *nl.LinkStatistics {
 	t.Helper()
 	l, err := h.LinkByName(iface)
 	if err != nil {
 		t.Fatalf("%s: %v", iface, err)
 	}
-	return l.Attrs().Statistics.TxPackets
-}
-
-// rxPackets returns the received-frames counter of iface through h.
-func rxPackets(t *testing.T, h *nl.Handle, iface string) uint64 {
-	t.Helper()
-	l, err := h.LinkByName(iface)
-	if err != nil {
-		t.Fatalf("%s: %v", iface, err)
-	}
-	return l.Attrs().Statistics.RxPackets
+	return l.Attrs().Statistics
 }
 
 // sendUDP sends n datagrams to addr from inside the namespace at nsPath,
@@ -951,7 +941,7 @@ func sendUDP(t *testing.T, orig netns.NsHandle, nsPath, addr string, n int) {
 	if err := netns.Set(ns); err != nil {
 		t.Fatalf("enter netns: %v", err)
 	}
-	conn, err := net.ListenPacket("udp", ":0")
+	conn, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp", ":0")
 	if rerr := netns.Set(orig); rerr != nil {
 		t.Fatalf("restore netns: %v", rerr)
 	}
@@ -981,22 +971,19 @@ func TestRemoveSurvivingPeerWhenNamespacePathGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer orig.Close()
-	defer netns.Set(orig)
+	defer func() { _ = netns.Set(orig); _ = orig.Close() }()
 	a := fmt.Sprintf("hfix-a-%d", time.Now().UnixNano())
 	b := fmt.Sprintf("hfix-b-%d", time.Now().UnixNano())
 	nsA, err := netns.NewNamed(a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer nsA.Close()
-	defer netns.DeleteNamed(a)
+	defer func() { _ = netns.DeleteNamed(a); _ = nsA.Close() }()
 	nsB, err := netns.NewNamed(b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer nsB.Close()
-	defer netns.DeleteNamed(b)
+	defer func() { _ = netns.DeleteNamed(b); _ = nsB.Close() }()
 	if err = netns.Set(orig); err != nil {
 		t.Fatal(err)
 	}
@@ -1005,7 +992,7 @@ func TestRemoveSurvivingPeerWhenNamespacePathGone(t *testing.T) {
 	if err = client.Create(context.Background(), spec, nil); err != nil {
 		t.Fatal(err)
 	}
-	defer client.Remove(context.Background(), spec)
+	defer func() { _ = client.Remove(context.Background(), spec) }()
 	if err = netns.DeleteNamed(a); err != nil {
 		t.Fatal(err)
 	}

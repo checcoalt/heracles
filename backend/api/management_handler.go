@@ -444,6 +444,20 @@ func (h *ManagementHandler) ListNodeSignals(ctx context.Context, req *connect.Re
 	return connect.NewResponse(&heraclesv1.ListNodeSignalsResponse{Nodes: mapSlice(nodes, toProtoNodeSignals)}), nil
 }
 
+// RenderNetworkScript returns the script a deploy would run on a network node
+// with the request's device configuration, its secret fields redacted.
+func (h *ManagementHandler) RenderNetworkScript(_ context.Context, req *connect.Request[heraclesv1.RenderNetworkScriptRequest]) (*connect.Response[heraclesv1.RenderNetworkScriptResponse], error) {
+	device := fromProtoNetworkDevice(req.Msg.GetNetworkDevice())
+	if device == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("network_device is required"))
+	}
+	script, err := h.mgmt.NetworkScript(*device)
+	if err != nil {
+		return nil, mapManagementError(err)
+	}
+	return connect.NewResponse(&heraclesv1.RenderNetworkScriptResponse{Script: script}), nil
+}
+
 // toProtoNodeSignals maps a node's signals onto their proto message.
 func toProtoNodeSignals(n management.NodeSignals) *heraclesv1.NodeSignals {
 	return &heraclesv1.NodeSignals{Node: n.Node, Error: n.Problem, Signals: mapSlice(n.Signals, func(s orchestration.NodeSignal) *heraclesv1.NodeSignal {

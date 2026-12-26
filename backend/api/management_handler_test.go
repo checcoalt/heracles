@@ -127,6 +127,10 @@ type fakeManagement struct {
 	signals    []management.NodeSignals
 	signalsErr error
 	gotNode    string
+	// script and scriptErr answer NetworkScript; gotDevice records its device.
+	script    string
+	scriptErr error
+	gotDevice schema.NetworkDeviceConfig
 
 	// revision is what every read and successful mutation reports; gotExpected
 	// is the expected revision the last mutation received.
@@ -333,6 +337,11 @@ func (f *fakeManagement) DownloadScenarioFile(_ context.Context, id, path string
 func (f *fakeManagement) ListNodeSignals(_ context.Context, id, node string) ([]management.NodeSignals, error) {
 	f.gotID, f.gotNode = id, node
 	return f.signals, f.signalsErr
+}
+
+func (f *fakeManagement) NetworkScript(device schema.NetworkDeviceConfig) (string, error) {
+	f.gotDevice = device
+	return f.script, f.scriptErr
 }
 
 func (f *fakeManagement) ListVMImages(_ context.Context) (management.VMImageListing, error) {
@@ -1077,6 +1086,30 @@ func TestListNodeSignalsOverWire(t *testing.T) {
 	}
 	if _, err := client.ListNodeSignals(context.Background(), connect.NewRequest(&heraclesv1.ListNodeSignalsRequest{Node: "plc"})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("no scenario id: code = %v, want InvalidArgument", connect.CodeOf(err))
+	}
+}
+
+// TestRenderNetworkScriptOverWire checks the request's device reaches the service
+// and its script the client, and that a missing or refused device is INVALID_ARGUMENT.
+func TestRenderNetworkScriptOverWire(t *testing.T) {
+	mgmt := &fakeManagement{script: "set -e\n"}
+	client := newMgmtClient(t, mgmt)
+	req := connect.NewRequest(&heraclesv1.RenderNetworkScriptRequest{NetworkDevice: &heraclesv1.NetworkDeviceConfig{Router: true, Nat: "eth0"}})
+	resp, err := client.RenderNetworkScript(context.Background(), req)
+	if err != nil {
+		t.Fatalf("RenderNetworkScript: %v", err)
+	}
+	if resp.Msg.GetScript() != "set -e\n" || !mgmt.gotDevice.Router || mgmt.gotDevice.NAT != "eth0" {
+		t.Fatalf("RenderNetworkScript of %+v = %q", mgmt.gotDevice, resp.Msg.GetScript())
+	}
+
+	mgmt.scriptErr = fmt.Errorf("%w: bad rate", management.ErrInvalidContent)
+	if _, err := client.RenderNetworkScript(context.Background(), req); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("refused device: code = %v, want InvalidArgument", connect.CodeOf(err))
+	}
+	mgmt.scriptErr = nil
+	if _, err := client.RenderNetworkScript(context.Background(), connect.NewRequest(&heraclesv1.RenderNetworkScriptRequest{})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("no device: code = %v, want InvalidArgument", connect.CodeOf(err))
 	}
 }
 

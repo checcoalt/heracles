@@ -77,6 +77,16 @@ func (rd *rawNetworkDevice) validate() (*schema.NetworkDeviceConfig, error) {
 	return cfg, nil
 }
 
+// ValidateNetworkDevice returns c as a save would keep it, or refuses it with
+// ErrInvalidContent.
+func ValidateNetworkDevice(c schema.NetworkDeviceConfig) (*schema.NetworkDeviceConfig, error) {
+	valid, err := networkDeviceToRaw(&c).validate()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidContent, err)
+	}
+	return valid, nil
+}
+
 // checkBridgeRules refuses, on a bridging device, the fields only a routing
 // device uses: FORWARD rules and VLAN sub-interface addresses.
 func checkBridgeRules(cfg *schema.NetworkDeviceConfig) error {

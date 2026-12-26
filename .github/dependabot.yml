@@ -3,6 +3,7 @@ updates:
   - package-ecosystem: gomod
     directories:
       - /backend
+      - /e2e
       - /proto
       - /tools/*
     schedule:

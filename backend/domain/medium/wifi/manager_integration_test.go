@@ -3,6 +3,7 @@
 package wifi
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -76,13 +77,13 @@ func newNamespacePair(t *testing.T, suffix string) namespacePair {
 		t.Fatalf("restore netns: %v", err)
 	}
 
-	apCmd := exec.Command("ip", "netns", "exec", apName, "sleep", "300")
+	apCmd := exec.CommandContext(context.Background(), "ip", "netns", "exec", apName, "sleep", "300")
 	if err := apCmd.Start(); err != nil {
 		_ = netns.DeleteNamed(apName)
 		_ = netns.DeleteNamed(staName)
 		t.Fatalf("spawn placeholder in netns %s: %v", apName, err)
 	}
-	staCmd := exec.Command("ip", "netns", "exec", staName, "sleep", "300")
+	staCmd := exec.CommandContext(context.Background(), "ip", "netns", "exec", staName, "sleep", "300")
 	if err := staCmd.Start(); err != nil {
 		_ = apCmd.Process.Kill()
 		_, _ = apCmd.Process.Wait()
@@ -239,7 +240,7 @@ func dumpDaemonLogsOnFailure(t *testing.T, workDir string) {
 		return
 	}
 	_ = filepath.Walk(workDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() || !(strings.HasSuffix(path, ".log") || strings.HasSuffix(path, ".conf")) {
+		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".log") && !strings.HasSuffix(path, ".conf") {
 			return nil
 		}
 		content, readErr := os.ReadFile(path)

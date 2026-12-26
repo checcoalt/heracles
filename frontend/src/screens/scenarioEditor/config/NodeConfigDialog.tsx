@@ -376,8 +376,8 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   };
 
   const body = (id: TabId) =>
-    // Overview and Interfaces keep read-only navigation/inspection buttons operable while deployed.
-    deployed && id !== 'overview' && id !== 'interfaces' ? (
+    // Overview, Interfaces and Network keep read-only navigation/inspection buttons operable while deployed.
+    deployed && id !== 'overview' && id !== 'interfaces' && id !== 'network' ? (
       // Read only while deployed: every control inside is disabled, the banner says why.
       <fieldset disabled className="sc-cfg-tab">
         {content(id)}

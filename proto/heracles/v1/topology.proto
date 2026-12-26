@@ -636,7 +636,9 @@ message NetworkDeviceConfig {
   VpnConfig vpn = 10;
   // custom_lines are raw shell lines appended as their own block, after vpn,
   // before the generated script's final "exec sleep infinity" -- the escape
-  // hatch for anything the structured fields above cannot represent.
+  // hatch for anything the structured fields above cannot represent. They run
+  // once, before the node's links are wired, under "set -e": a line that fails
+  // stops the node.
   repeated string custom_lines = 11;
   // routing is the node's dynamic routing (OSPF, BGP), run by FRR beside
   // routes; like routes it makes the node a router. Unset means none.

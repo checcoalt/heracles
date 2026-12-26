@@ -41,7 +41,7 @@ func TestCreateOpenRemoveIntegration(t *testing.T) {
 		t.Fatalf("create netns %s: %v", nsName, err)
 	}
 	defer func() { _ = netns.DeleteNamed(nsName) }()
-	h.Close()
+	_ = h.Close()
 
 	// NewNamed switched this thread into the new netns; return to the host
 	// namespace so CreateInterface enters it deliberately, the same way a real

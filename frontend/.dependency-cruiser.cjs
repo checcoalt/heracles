@@ -9,7 +9,7 @@ module.exports = {
       comment: 'The catalog imports only hooks, icons, styles and other catalog components.',
       severity: 'error',
       from: { path: '^src/components/' },
-      to: { path: '^src/(app|screens|api|domain|state|features)/' },
+      to: { path: '^src/(app|screens|api|features)/' },
     },
     {
       name: 'screens-use-the-catalog-entry',
@@ -34,13 +34,10 @@ module.exports = {
     {
       name: 'screens-do-not-share-code',
       comment:
-        'A screen imports its own folder only; what two screens need lives in src/features. The showcase demos every screen, a routing test crosses two, and sample data stays reachable until the API layer replaces it.',
+        'A screen imports its own folder only; what two screens need lives in src/features. A routing test crosses two.',
       severity: 'error',
-      from: { path: '^src/screens/([^/]+)/', pathNot: ['^src/screens/showcase/', '\\.test\\.tsx?$'] },
-      to: {
-        path: '^src/screens/[^/]+/',
-        pathNot: ['^src/screens/$1/', '/sample[A-Z][A-Za-z]*\\.tsx?$'],
-      },
+      from: { path: '^src/screens/([^/]+)/', pathNot: '\\.test\\.tsx?$' },
+      to: { path: '^src/screens/[^/]+/', pathNot: '^src/screens/$1/' },
     },
     {
       name: 'production-does-not-import-tests',

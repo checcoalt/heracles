@@ -28,6 +28,9 @@ type EntryTableOptions = readonly { value: string; label: string }[];
 
 export type EntryTableRow = Readonly<Record<string, string>>;
 
+/** The least a column can take and still be read; a table that has not that much room scrolls sideways. */
+const COLUMN_REM = 6.5;
+
 /** The choices of a column's cell in `row`, undefined for a typed cell. */
 function optionsOf(column: EntryTableColumn, row: EntryTableRow): EntryTableOptions | undefined {
   return typeof column.options === 'function' ? column.options(row) : column.options;
@@ -48,6 +51,8 @@ export interface EntryTableProps {
   optional?: boolean;
   /** Per row, per column key: the message for that cell; undefined where it is fine. */
   errors?: readonly (Readonly<Record<string, string | undefined>> | undefined)[];
+  /** A problem of the whole table, such as "Add at least one". */
+  error?: string | undefined;
   /** Hides Add and Remove and makes the cells read-only; the reason is said once. */
   readOnlyReason?: string;
 }
@@ -67,6 +72,7 @@ export function EntryTable({
   hint,
   optional = false,
   errors = [],
+  error,
   readOnlyReason,
 }: EntryTableProps) {
   const id = useId();
@@ -112,112 +118,117 @@ export function EntryTable({
         {optional && <span className="hs-field__optional"> (optional)</span>}
       </legend>
       {rows.length > 0 && (
-        <table className="hs-entrytable__table">
-          <colgroup>
-            {columns.map((c) => (
-              <col key={c.key} style={c.width ? { width: c.width } : undefined} />
-            ))}
-            {!readOnly && <col className="hs-entrytable__actions-col" />}
-          </colgroup>
-          <thead>
-            <tr>
+        <div className="hs-entrytable__scroll" tabIndex={0} role="group" aria-label={label}>
+          <table
+            className="hs-entrytable__table"
+            style={{ minWidth: `${String(columns.length * COLUMN_REM)}rem` }}
+          >
+            <colgroup>
               {columns.map((c) => (
-                <th key={c.key} scope="col">
-                  {c.label}
-                </th>
+                <col key={c.key} style={c.width ? { width: c.width } : undefined} />
               ))}
-              {!readOnly && (
-                <th scope="col">
-                  <span className="hs-visually-hidden">Actions</span>
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody ref={bodyRef}>
-            {rows.map((r, i) => (
-              // Rows have no stable id; the index is their identity while the table is edited.
-              <tr key={i}>
-                {columns.map((c) => {
-                  const message = errors[i]?.[c.key];
-                  const options = optionsOf(c, r);
-                  return (
-                    <td key={c.key}>
-                      <div
-                        className={[
-                          'hs-control',
-                          options && 'hs-select',
-                          c.mono && 'hs-control--mono',
-                          message && 'is-invalid',
-                          readOnly && 'is-readonly',
-                        ]
-                          .filter(Boolean)
-                          .join(' ')}
-                      >
-                        {options ? (
-                          <>
-                            <select
+              {!readOnly && <col className="hs-entrytable__actions-col" />}
+            </colgroup>
+            <thead>
+              <tr>
+                {columns.map((c) => (
+                  <th key={c.key} scope="col">
+                    {c.label}
+                  </th>
+                ))}
+                {!readOnly && (
+                  <th scope="col">
+                    <span className="hs-visually-hidden">Actions</span>
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody ref={bodyRef}>
+              {rows.map((r, i) => (
+                // Rows have no stable id; the index is their identity while the table is edited.
+                <tr key={i}>
+                  {columns.map((c) => {
+                    const message = errors[i]?.[c.key];
+                    const options = optionsOf(c, r);
+                    return (
+                      <td key={c.key}>
+                        <div
+                          className={[
+                            'hs-control',
+                            options && 'hs-select',
+                            c.mono && 'hs-control--mono',
+                            message && 'is-invalid',
+                            readOnly && 'is-readonly',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                        >
+                          {options ? (
+                            <>
+                              <select
+                                value={r[c.key] ?? ''}
+                                aria-label={`${c.label}, row ${String(i + 1)}`}
+                                disabled={readOnly}
+                                aria-invalid={message ? true : undefined}
+                                aria-describedby={message ? msgId(i, c.key) : undefined}
+                                onChange={(e) => {
+                                  set(i, c.key, e.target.value);
+                                }}
+                                onBlur={() => onBlurCell?.(i, c.key)}
+                              >
+                                {/* A value that is not an option, such as one typed before, stays visible. */}
+                                {!options.some((o) => o.value === (r[c.key] ?? '')) && (
+                                  <option value={r[c.key] ?? ''}>{r[c.key] ?? ''}</option>
+                                )}
+                                {options.map((o) => (
+                                  <option key={o.value} value={o.value}>
+                                    {o.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronDownIcon className="hs-icon hs-select__chevron" aria-hidden />
+                            </>
+                          ) : (
+                            <input
                               value={r[c.key] ?? ''}
                               aria-label={`${c.label}, row ${String(i + 1)}`}
-                              disabled={readOnly}
+                              placeholder={
+                                typeof c.placeholder === 'function' ? c.placeholder(r) : c.placeholder
+                              }
+                              readOnly={readOnly}
+                              spellCheck={false}
+                              autoComplete="off"
                               aria-invalid={message ? true : undefined}
                               aria-describedby={message ? msgId(i, c.key) : undefined}
                               onChange={(e) => {
                                 set(i, c.key, e.target.value);
                               }}
                               onBlur={() => onBlurCell?.(i, c.key)}
-                            >
-                              {/* A value that is not an option, such as one typed before, stays visible. */}
-                              {!options.some((o) => o.value === (r[c.key] ?? '')) && (
-                                <option value={r[c.key] ?? ''}>{r[c.key] ?? ''}</option>
-                              )}
-                              {options.map((o) => (
-                                <option key={o.value} value={o.value}>
-                                  {o.label}
-                                </option>
-                              ))}
-                            </select>
-                            <ChevronDownIcon className="hs-icon hs-select__chevron" aria-hidden />
-                          </>
-                        ) : (
-                          <input
-                            value={r[c.key] ?? ''}
-                            aria-label={`${c.label}, row ${String(i + 1)}`}
-                            placeholder={
-                              typeof c.placeholder === 'function' ? c.placeholder(r) : c.placeholder
-                            }
-                            readOnly={readOnly}
-                            spellCheck={false}
-                            autoComplete="off"
-                            aria-invalid={message ? true : undefined}
-                            aria-describedby={message ? msgId(i, c.key) : undefined}
-                            onChange={(e) => {
-                              set(i, c.key, e.target.value);
-                            }}
-                            onBlur={() => onBlurCell?.(i, c.key)}
-                          />
-                        )}
-                      </div>
+                            />
+                          )}
+                        </div>
+                      </td>
+                    );
+                  })}
+                  {!readOnly && (
+                    <td className="hs-entrytable__actions">
+                      <Button
+                        label={`Remove ${noun} ${String(i + 1)}`}
+                        icon={CloseIcon}
+                        iconOnly
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          remove(i);
+                        }}
+                      />
                     </td>
-                  );
-                })}
-                {!readOnly && (
-                  <td className="hs-entrytable__actions">
-                    <Button
-                      label={`Remove ${noun} ${String(i + 1)}`}
-                      icon={CloseIcon}
-                      iconOnly
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        remove(i);
-                      }}
-                    />
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {rows.length === 0 && readOnly && <p className="hs-entrytable__none">None</p>}
       {hint && (
@@ -231,12 +242,18 @@ export function EntryTable({
           {m.text}
         </p>
       ))}
+      {error && (
+        <p className="hs-field__error" role="alert">
+          <AlertIcon className="hs-icon" aria-hidden />
+          {error}
+        </p>
+      )}
       {readOnly ? (
         <p className="hs-field__hint" id={`${id}-ro`}>
           {readOnlyReason}
         </p>
       ) : (
-        <div className="hs-entrytable__add" ref={addRef}>
+        <div className="hs-entrytable__add" ref={addRef} data-invalid={error ? true : undefined}>
           <Button label={`Add ${noun}`} icon={PlusIcon} variant="ghost" size="sm" onClick={add} />
         </div>
       )}

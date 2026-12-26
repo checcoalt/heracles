@@ -4,6 +4,8 @@ import { GenerateIcon, LockIcon } from '../../../icons';
 
 export interface SecretFieldProps {
   label: string;
+  /** What the controls are called where another field has the same label: "RIP password". */
+  name?: string;
   /** The secret the node holds, or "" for none. */
   value: string;
   onChange: (value: string) => void;
@@ -32,6 +34,7 @@ interface Edit {
  */
 export function SecretField({
   label,
+  name = label,
   value,
   onChange,
   hint,
@@ -54,7 +57,7 @@ export function SecretField({
       icon={GenerateIcon}
       variant="ghost"
       size="sm"
-      aria-label={`Generate ${label}`}
+      aria-label={`Generate ${name}`}
       onClick={() => {
         const v = generate();
         write({ text: v, value: v, generated: true });
@@ -71,7 +74,7 @@ export function SecretField({
             label="Undo"
             variant="ghost"
             size="sm"
-            aria-label={`Undo clearing ${label}`}
+            aria-label={`Undo clearing ${name}`}
             onClick={() => {
               setLast(undefined);
               onChange(before);
@@ -91,7 +94,7 @@ export function SecretField({
             label="Replace"
             variant="ghost"
             size="sm"
-            aria-label={`Replace ${label}`}
+            aria-label={`Replace ${name}`}
             onClick={() => {
               setLast({ before, text: '', value });
             }}
@@ -101,7 +104,7 @@ export function SecretField({
               label="Clear"
               variant="ghost"
               size="sm"
-              aria-label={`Clear ${label}`}
+              aria-label={`Clear ${name}`}
               onClick={() => {
                 write({ text: '', value: '' });
               }}
@@ -115,6 +118,7 @@ export function SecretField({
     );
   const text = {
     label,
+    ...(name !== label && { 'aria-label': name }),
     autoComplete: 'new-password',
     value: edit?.text ?? '',
     error,

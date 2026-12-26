@@ -308,7 +308,9 @@ type NetworkDeviceConfig struct {
 	VPN      *VpnConfig
 	// Routing is the node's dynamic routing and VRRP, run by FRR; it implies
 	// Router.
-	Routing     *RoutingConfig
+	Routing *RoutingConfig
+	// CustomLines are shell lines run at the end of the node's script, before
+	// its links are wired; one that fails stops the node.
 	CustomLines []string
 }
 

@@ -1,9 +1,10 @@
 import type { CanvasModel } from '../canvas/model';
 import { roleOf } from '../topology/radio';
 import type { ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
+import { networkScript } from '../../../api/networkScript';
 import type { ConfigContext } from './sectionProps';
 
-/** What the scenario offers a node's configuration: access points, buses, files, resolvers, protocols. */
+/** What the scenario offers a node's configuration: access points, buses, files, resolvers, protocols, scripts. */
 export function configContext(
   model: CanvasModel,
   files: readonly string[],
@@ -24,5 +25,6 @@ export function configContext(
     files,
     dnsNodes: model.nodes.filter((n) => n.node.wire.runtime === 'dns').map((n) => n.node.name),
     protocols,
+    networkScript,
   };
 }

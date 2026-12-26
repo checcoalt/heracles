@@ -26,7 +26,7 @@ describe('GENERATE', () => {
   it('makes each secret in the form its protocol takes', () => {
     expect(GENERATE.passphrase()).toMatch(/^[A-Za-z0-9]{24}$/);
     expect(GENERATE.wepKey()).toHaveLength(13);
-    expect(GENERATE.ospfKey()).toHaveLength(16);
+    expect(GENERATE.routingKey()).toHaveLength(16);
     expect(atob(randomBase64(32))).toHaveLength(32);
     expect(GENERATE.wireguardKey()).toMatch(/^[A-Za-z0-9+/]{43}=$/);
   });

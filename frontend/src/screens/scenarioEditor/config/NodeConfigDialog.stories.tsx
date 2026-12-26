@@ -1,5 +1,8 @@
+import { create } from '@bufbuild/protobuf';
 import type { Meta, StoryObj } from '@storybook/react';
+import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
+import type { NodeInterface } from '../topology/types';
 import { NodeConfigDialog, useNodeConfig, type NodeConfigDialogProps } from './NodeConfigDialog';
 import { tabLabel } from './nodeConfig';
 import { SAMPLE_PROTOCOLS } from './sampleConfig';
@@ -10,6 +13,12 @@ const byType = (type: string) => {
   if (!n) throw new Error(`no ${type} in the sample`);
   return n;
 };
+const SCRIPT = `set -e
+
+iptables -t nat -A POSTROUTING -o 'eth0' -j MASQUERADE
+
+exec sleep infinity
+`;
 const CTX = {
   aps: SAMPLE_MODEL.nodes.flatMap(({ node }) =>
     node.interfaces.filter((i) => i.role === 'ap').map((radio) => ({ node: node.name, radio })),
@@ -18,7 +27,21 @@ const CTX = {
   files: ['files/plc/plc1.st', 'files/plc/plant.py'],
   dnsNodes: [],
   protocols: SAMPLE_PROTOCOLS,
+  networkScript: () => Promise.resolve(SCRIPT),
 };
+
+/** The showcase's device alone, on a network node. */
+const FIREWALL = create(NodeSchema, {
+  runtime: 'network',
+  category: 'network',
+  networkDevice: SHOWCASE_NODE.wire.networkDevice,
+});
+
+const PORTS: readonly NodeInterface[] = ['eth1', 'eth2', 'eth3', 'eth4'].map((name) => ({
+  name,
+  medium: 'ethernet',
+  edge: 'top',
+}));
 
 const meta = {
   title: 'Screens/Scenario editor/Node configuration',
@@ -45,6 +68,14 @@ export const VirtualMachine: Story = { args: { node: byType('HMI') } };
 
 /** A switch: one Network tab with its groups. */
 export const Network: Story = { args: { node: byType('Switch'), initialTab: 'Network' } };
+
+/** A firewall that runs every protocol: the Network tab with each setting it can have. */
+export const Firewall: Story = {
+  args: {
+    node: { ...SHOWCASE_NODE, name: 'fw-1', type: 'Firewall', wire: FIREWALL, interfaces: PORTS },
+    initialTab: 'Network',
+  },
+};
 
 /** Opened from a problem: the tab it names, with its count. */
 export const FromProblem: Story = {

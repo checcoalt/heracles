@@ -186,6 +186,12 @@ service ManagementService {
   // build the openplc-runner image first. A node the scenario lacks is
   // NOT_FOUND; a Docker daemon the compile cannot reach is UNAVAILABLE.
   rpc ListNodeSignals(ListNodeSignalsRequest) returns (ListNodeSignalsResponse);
+  // RenderNetworkScript returns the script a deploy would run on a network node
+  // with the device configuration of the request, which need not be saved. The
+  // keys and passwords of its fields are "[REDACTED]" in it; custom_lines are as
+  // written. A configuration PutTopology would refuse is
+  // INVALID_ARGUMENT.
+  rpc RenderNetworkScript(RenderNetworkScriptRequest) returns (RenderNetworkScriptResponse);
   // DownloadScenarioFile streams the bytes of one file of any size, in fixed
   // chunks like Export; an empty file has none.
   rpc DownloadScenarioFile(DownloadScenarioFileRequest) returns (stream DownloadScenarioFileResponse);
@@ -953,6 +959,18 @@ message ListNodeSignalsRequest {
 message ListNodeSignalsResponse {
   // nodes has one entry per node asked for, in the scenario's order.
   repeated NodeSignals nodes = 1;
+}
+
+// RenderNetworkScriptRequest carries the device configuration to render.
+message RenderNetworkScriptRequest {
+  // network_device is the node's Node.network_device; required.
+  NetworkDeviceConfig network_device = 1;
+}
+
+// RenderNetworkScriptResponse carries the rendered script.
+message RenderNetworkScriptResponse {
+  // script is the /bin/sh script.
+  string script = 1;
 }
 
 // NodeSignals is the signals of one node of a scenario.

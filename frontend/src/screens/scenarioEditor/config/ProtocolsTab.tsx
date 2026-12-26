@@ -117,12 +117,15 @@ export function ProtocolsTab(p: SectionProps) {
     const others = fields.filter((f) => !f.required);
     const set = others.filter((f) => x.settings[f.key]).length;
     const format = type?.addressFormat ?? '';
+    const signalKey = (row: number) => `protocol.${String(index)}.signals.${String(row)}.signal`;
     return {
       id: x.id,
       title: label,
       tag: x.role,
       ...(x.settings.port && { aside: `port ${x.settings.port}` }),
-      errors: fields.filter((f) => p.errorOf(`protocol.${String(index)}.${f.key}`)).length,
+      errors:
+        fields.filter((f) => p.errorOf(`protocol.${String(index)}.${f.key}`)).length +
+        x.signals.filter((_, row) => p.errorOf(signalKey(row))).length,
       children: (
         <div className="sc-cfg-tab">
           {type && type.roles.length > 1 && (
@@ -160,6 +163,10 @@ export function ProtocolsTab(p: SectionProps) {
               { key: 'address', label: 'Address', placeholder: format || 'address', mono: true },
             ]}
             rows={x.signals.map((r) => ({ signal: r.signal, address: r.address }))}
+            errors={x.signals.map((_, row) => ({ signal: p.errorOf(signalKey(row)) }))}
+            onBlurCell={(row) => {
+              p.blur(signalKey(row));
+            }}
             onChange={(rows) => {
               replace({
                 ...x,

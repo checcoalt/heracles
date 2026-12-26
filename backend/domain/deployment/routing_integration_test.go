@@ -162,13 +162,13 @@ var adjacencyQueries = map[schema.RouteSource]struct{ show, up string }{
 	schema.RouteSourceISIS: {"show isis neighbor", " Up "},
 }
 
-// adjacencies counts the established neighbors node holds in protocol, each
+// adjacencies counts the established neighbors r1 holds in protocol, each
 // once: IS-IS on a broadcast circuit of a level-1-2 router lists a neighbor
 // once per level, so the lines are deduplicated on their first two columns
 // (the neighbor and, for IS-IS, the interface).
-func (l *routedLab) adjacencies(node string, protocol schema.RouteSource) int {
+func (l *routedLab) adjacencies(protocol schema.RouteSource) int {
 	q := adjacencyQueries[protocol]
-	out, _ := l.exec(node, `vtysh -c "`+q.show+`"`)
+	out, _ := l.exec("r1", `vtysh -c "`+q.show+`"`)
 	seen := map[string]bool{}
 	for _, line := range strings.Split(out, "\n") {
 		if fields := strings.Fields(line); strings.Contains(line, q.up) && len(fields) >= 2 {
@@ -330,9 +330,9 @@ func TestOSPFConvergesExcludesEth0AndFailsOver(t *testing.T) {
 	lab := deployRoutedLab(t, nodes, triangleLinks())
 
 	lab.eventually("peer A to reach peer B over OSPF", "r1", func() bool { return lab.pings("pa", peerB) })
-	lab.eventually("r1 to form both adjacencies", "r1", func() bool { return lab.adjacencies("r1", schema.RouteSourceOSPF) == 2 })
+	lab.eventually("r1 to form both adjacencies", "r1", func() bool { return lab.adjacencies(schema.RouteSourceOSPF) == 2 })
 	// Exactly the two scenario links: an adjacency over eth0 would make it 3+.
-	if got := lab.adjacencies("r1", schema.RouteSourceOSPF); got != 2 {
+	if got := lab.adjacencies(schema.RouteSourceOSPF); got != 2 {
 		t.Fatalf("r1 has %d Full OSPF neighbors, want 2 (one per scenario link, none over eth0)", got)
 	}
 	// Full adjacencies do not mean SPF has run on every LSA yet: until it has,
@@ -367,11 +367,11 @@ func TestKeyMismatchBlocksAdjacency(t *testing.T) {
 			}
 			lab := deployRoutedLab(t, nodes, triangleLinks())
 
-			lab.eventually("r1 to peer with r2", "r1", func() bool { return lab.adjacencies("r1", protocol) >= 1 })
+			lab.eventually("r1 to peer with r2", "r1", func() bool { return lab.adjacencies(protocol) >= 1 })
 			// Give the mismatched link the same chance to come up: several
 			// hello intervals past the matched one.
 			time.Sleep(30 * time.Second)
-			if got := lab.adjacencies("r1", protocol); got != 1 {
+			if got := lab.adjacencies(protocol); got != 1 {
 				out, _ := lab.exec("r1", `vtysh -c "`+adjacencyQueries[protocol].show+`"`)
 				t.Fatalf("r1 has %d %s adjacencies, want only r2's (r3's key differs):\n%s", got, protocol, out)
 			}
@@ -403,7 +403,7 @@ func TestProtocolsConverge(t *testing.T) {
 
 			lab.eventually("peer A to reach peer B over "+string(tc.protocol), "r1", func() bool { return lab.pings("pa", peerB) })
 			if _, linkState := adjacencyQueries[tc.protocol]; linkState {
-				lab.eventually("r1 to form both adjacencies", "r1", func() bool { return lab.adjacencies("r1", tc.protocol) == 2 })
+				lab.eventually("r1 to form both adjacencies", "r1", func() bool { return lab.adjacencies(tc.protocol) == 2 })
 			}
 		})
 	}

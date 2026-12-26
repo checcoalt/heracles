@@ -1,46 +1,38 @@
+import { useCallback, useState } from 'react';
 import {
   Accordion,
+  Button,
   Checkbox,
   EntryList,
-  EntryTable,
   FieldGroup,
-  NumberField,
   Select,
   TextField,
-  type EntryTableRow,
+  focusFirstError,
 } from '../../../components';
-import { ROUTING, type NetworkConfig, type RoutingProtocol } from './nodeConfig';
-import { SecretField } from './SecretField';
-import type { SectionProps } from './sectionProps';
+import type { Node } from '../../../api/generated/heracles/v1/topology_pb';
+import { networkToWire, routes } from '../../../api/networkConfig';
+import { configFromWire, configured } from '../../../api/nodeConfig';
+import { CodeDrawer } from '../../../features/code/CodeDrawer';
 import { count } from '../../../format/plural';
+import { GENERATE } from '../../../format/secrets';
+import { FileIcon } from '../../../icons';
+import type { NetworkConfig } from './nodeConfig';
 import {
   ALLOW_RULES,
-  BGP_NEIGHBORS,
   MIRRORS,
-  OSPF_INTERFACES,
-  PASSIVE_INTERFACES,
+  networkErrors,
   PEERS,
   PORT_FORWARDS,
   RATE_LIMITS,
-  ROUTES,
+  ROUTED_VLANS,
   VLANS,
-  VRRP,
-  withInterfaces,
-  type RuleColumn,
+  vlanInterfaces,
 } from './networkRows';
-import { GENERATE } from '../../../format/secrets';
-
-const PROTOCOL_LABEL: Record<RoutingProtocol, string> = {
-  static: 'Static routes',
-  ospf: 'OSPF',
-  bgp: 'BGP',
-  rip: 'RIP',
-  isis: 'IS-IS',
-  vrrp: 'VRRP',
-};
-
-/** The protocols that run on a list of interfaces. */
-const ON_INTERFACES: readonly RoutingProtocol[] = ['ospf', 'rip', 'isis'];
+import { RoutingProtocols } from './RoutingProtocols';
+import { NumberText } from './NumberText';
+import { RuleTable, type NetworkForm } from './RuleTable';
+import { SecretField } from './SecretField';
+import type { ConfigContext, SectionProps } from './sectionProps';
 
 /** "2 VLAN rules; spanning tree off". */
 function switchingSummary(n: NetworkConfig): string {
@@ -56,7 +48,7 @@ function switchingSummary(n: NetworkConfig): string {
 
 function routingSummary(n: NetworkConfig): string {
   const parts = [
-    n.protocols.length ? n.protocols.map((x) => PROTOCOL_LABEL[x]).join(', ') : 'no routing protocol',
+    n.routerId ? `ID ${n.routerId}` : '',
     n.nat ? `NAT out of ${n.nat}` : '',
     n.dnat.length ? count(n.dnat.length, 'forwarded port') : '',
   ];
@@ -69,27 +61,29 @@ function filteringSummary(n: NetworkConfig): string {
     .join('; ');
 }
 
-/** The table of a routing protocol's interfaces: OSPF ones carry an area and a cost. */
-function interfaceTable(proto: RoutingProtocol): readonly RuleColumn[] {
-  if (proto === 'ospf') return OSPF_INTERFACES;
-  return PASSIVE_INTERFACES;
-}
-
-interface RuleTableProps {
-  label: string;
-  noun: string;
-  table: readonly RuleColumn[];
-  /** The node's interfaces, offered in the table's interface columns. */
-  ifaces: readonly string[];
-  rows: readonly EntryTableRow[];
-  onChange: (rows: EntryTableRow[]) => void;
-  hint?: string;
-  optional?: boolean;
-}
-
-/** A list of rules as a table, its interface columns offering the node's interfaces. */
-function RuleTable({ table, ifaces, ...rest }: RuleTableProps) {
-  return <EntryTable {...rest} columns={withInterfaces(table, ifaces)} />;
+/** The script a deploy would run for the node, read-only. */
+function ScriptDrawer({
+  name,
+  node,
+  read,
+  onClose,
+}: {
+  name: string;
+  node: Node;
+  read: ConfigContext['networkScript'];
+  onClose: () => void;
+}) {
+  const load = useCallback(async () => ({ text: await read(node) }), [read, node]);
+  return (
+    <CodeDrawer
+      title={`Script of ${name}`}
+      meta="What a deploy would run with these settings. The keys and passwords of the fields are hidden; extra commands show as typed."
+      what="the script"
+      language="shell"
+      load={load}
+      onClose={onClose}
+    />
+  );
 }
 
 /** A network device: switching, routing, filtering and tunnels, each a group with its summary. */
@@ -98,19 +92,36 @@ export function NetworkTab(p: SectionProps) {
   const set = (change: Partial<NetworkConfig>) => {
     p.set({ network: { ...n, ...change } });
   };
-  const toggle = (proto: RoutingProtocol, on: boolean) => {
-    set({ protocols: on ? [...n.protocols, proto] : n.protocols.filter((x) => x !== proto) });
-  };
-  const ifaceNames = p.interfaces.map((i) => i.name);
+  // The node as it was when its script was asked for.
+  const [shown, setShown] = useState<Node>();
+  // The sections of the role it opened with, what it carried of another role included: they stay as it is edited.
+  const opened = configFromWire(p.node.wire).network;
+  const routing = routes(networkToWire(opened));
+  const filters = opened.firewall || opened.forwardAllow.length > 0 || opened.logDrops;
+  const vlanAddresses = routing || opened.vlans.some((v) => v.addresses);
+  const ports = p.interfaces.map((i) => i.name);
+  const routed = [...ports, ...vlanInterfaces(n)];
+  // Where forwarded traffic can also go: the tunnel, and outside the scenario.
+  const crossed = [...routed, ...(n.wireguard ? ['wg0'] : []), 'eth0'];
+
+  const wrong = Object.keys(networkErrors(n));
+  const errorsIn = (...parts: string[]) =>
+    wrong.filter((key) => parts.some((x) => key.startsWith(`network.${x}.`)) && p.errorOf(key)).length;
+  const form: NetworkForm = { errorOf: p.errorOf, blur: p.blur, errorsIn };
 
   const switching = (
     <div className="sc-cfg-tab">
       <RuleTable
+        id="vlans"
+        form={form}
         label="VLAN rules"
         noun="VLAN rule"
         optional
-        table={VLANS}
-        ifaces={ifaceNames}
+        table={vlanAddresses ? ROUTED_VLANS : VLANS}
+        ifaces={ports}
+        {...(vlanAddresses && {
+          hint: 'A trunk can have an address on each of its VLANs, as in 10:10.0.10.1/24.',
+        })}
         rows={n.vlans}
         onChange={(vlans) => {
           set({ vlans });
@@ -124,22 +135,26 @@ export function NetworkTab(p: SectionProps) {
         }}
       />
       <RuleTable
+        id="mirrors"
+        form={form}
         label="Port mirroring"
         noun="mirror"
         optional
         table={MIRRORS}
-        ifaces={ifaceNames}
+        ifaces={ports}
         rows={n.mirrors}
         onChange={(mirrors) => {
           set({ mirrors });
         }}
       />
       <RuleTable
+        id="rateLimits"
+        form={form}
         label="Rate limits"
         noun="limit"
         optional
         table={RATE_LIMITS}
-        ifaces={ifaceNames}
+        ifaces={routed}
         rows={n.rateLimits}
         onChange={(rateLimits) => {
           set({ rateLimits });
@@ -148,166 +163,44 @@ export function NetworkTab(p: SectionProps) {
     </div>
   );
 
-  const routing = (
+  const forwarding = (
     <div className="sc-cfg-tab">
       <TextField
         label="Router ID"
         mono
         optional
         placeholder="automatic"
-        hint="Shared by every protocol."
+        hint="Announced by the routing protocols; static routes use none."
         value={n.routerId}
         onChange={(e) => {
           set({ routerId: e.target.value.trim() });
         }}
       />
-      <FieldGroup legend="Protocols">
-        <div className="sc-cfg-checks">
-          {ROUTING.map((proto) => (
-            <Checkbox
-              key={proto}
-              label={PROTOCOL_LABEL[proto]}
-              checked={n.protocols.includes(proto)}
-              onChange={(e) => {
-                toggle(proto, e.target.checked);
-              }}
-            />
-          ))}
-        </div>
-      </FieldGroup>
-      {n.protocols.includes('static') && (
-        <RuleTable
-          label="Static routes"
-          noun="route"
-          table={ROUTES}
-          ifaces={ifaceNames}
-          rows={n.routes}
-          onChange={(routes) => {
-            set({ routes });
-          }}
-        />
-      )}
-      {ON_INTERFACES.filter((x) => n.protocols.includes(x)).map((proto) => (
-        <RuleTable
-          key={proto}
-          label={`${PROTOCOL_LABEL[proto]} interfaces`}
-          noun="interface"
-          table={interfaceTable(proto)}
-          ifaces={ifaceNames}
-          rows={n.interfaces[proto] ?? []}
-          onChange={(v) => {
-            set({ interfaces: { ...n.interfaces, [proto]: v } });
-          }}
-        />
-      ))}
-      {n.protocols.includes('ospf') && (
-        <SecretField
-          label="OSPF MD5 key"
-          generate={GENERATE.ospfKey}
-          clearable
-          value={n.ospfKey}
-          hint="Key ID 1, shared by every OSPF interface."
-          onChange={(v) => {
-            set({ ospfKey: v });
-          }}
-        />
-      )}
-      {n.protocols.includes('isis') && (
-        <TextField
-          label="IS-IS NET"
-          mono
-          value={n.isisNet}
-          placeholder="e.g. 49.0001.0100.1000.0001.00"
-          hint="The network entity title of this router."
-          onChange={(e) => {
-            set({ isisNet: e.target.value.trim() });
-          }}
-        />
-      )}
-      {n.protocols.includes('bgp') && (
-        <>
-          <NumberField
-            label="BGP AS number"
-            min={1}
-            max={4294967295}
-            value={n.bgpAsn}
-            onChange={(bgpAsn) => {
-              set({ bgpAsn });
-            }}
-            steppers={false}
-          />
-          <RuleTable
-            label="BGP neighbors"
-            noun="neighbor"
-            table={BGP_NEIGHBORS}
-            ifaces={ifaceNames}
-            rows={n.bgpNeighbors}
-            onChange={(bgpNeighbors) => {
-              set({ bgpNeighbors });
-            }}
-          />
-        </>
-      )}
-      {n.protocols.includes('vrrp') && (
-        <RuleTable
-          label="VRRP instances"
-          noun="instance"
-          table={VRRP}
-          ifaces={ifaceNames}
-          rows={n.vrrp}
-          onChange={(vrrp) => {
-            set({ vrrp });
-          }}
-        />
-      )}
-      {n.protocols
-        .filter((x) => x !== 'static' && x !== 'vrrp')
-        .map((proto) => (
-          <EntryList
-            key={proto}
-            label={`Redistribute into ${PROTOCOL_LABEL[proto]}`}
-            noun="route source"
-            mono
-            optional
-            placeholder="connected"
-            hint="connected, static, or another protocol this node runs."
-            values={n.redistribute[proto] ?? []}
-            onChange={(v) => {
-              set({ redistribute: { ...n.redistribute, [proto]: v } });
-            }}
-          />
-        ))}
       <Select
         label="NAT out of"
         optional
         value={n.nat}
-        hint="Masquerades traffic leaving this interface."
-        options={[{ value: '', label: 'No NAT' }, ...ifaceNames.map((x) => ({ value: x, label: x }))]}
+        hint="Masquerades traffic leaving this interface. eth0 leads outside the scenario."
+        options={[
+          { value: '', label: 'No NAT' },
+          // An interface removed since stays a choice.
+          ...[...new Set([...crossed, ...(n.nat ? [n.nat] : [])])].map((x) => ({ value: x, label: x })),
+        ]}
         onChange={(e) => {
           set({ nat: e.target.value });
         }}
       />
       <RuleTable
+        id="dnat"
+        form={form}
         label="Port forwarding"
         noun="forwarded port"
         optional
         table={PORT_FORWARDS}
-        ifaces={ifaceNames}
+        ifaces={crossed}
         rows={n.dnat}
         onChange={(dnat) => {
           set({ dnat });
-        }}
-      />
-      <EntryList
-        label="Advanced: extra FRR lines"
-        noun="line"
-        mono
-        optional
-        placeholder="ip forwarding"
-        hint="Appended to the generated configuration as they are."
-        values={n.customLines}
-        onChange={(customLines) => {
-          set({ customLines });
         }}
       />
     </div>
@@ -316,11 +209,13 @@ export function NetworkTab(p: SectionProps) {
   const filtering = (
     <div className="sc-cfg-tab">
       <RuleTable
+        id="forwardAllow"
+        form={form}
         label="Allow rules"
         noun="rule"
-        hint="An empty cell matches anything."
+        hint="An empty protocol, source, destination or port matches anything."
         table={ALLOW_RULES}
-        ifaces={ifaceNames}
+        ifaces={crossed}
         rows={n.forwardAllow}
         onChange={(forwardAllow) => {
           set({ forwardAllow });
@@ -348,13 +243,11 @@ export function NetworkTab(p: SectionProps) {
       {n.wireguard && (
         <>
           <FieldGroup columns={2}>
-            <NumberField
+            <NumberText
+              form={form}
+              id="wireguard.port"
               label="Listen port"
-              min={1}
-              max={65535}
-              optional
               value={n.wgPort}
-              steppers={false}
               onChange={(wgPort) => {
                 set({ wgPort });
               }}
@@ -367,21 +260,28 @@ export function NetworkTab(p: SectionProps) {
               onChange={(e) => {
                 set({ wgAddress: e.target.value.trim() });
               }}
+              onBlur={() => {
+                p.blur('network.wireguard.address');
+              }}
+              error={p.errorOf('network.wireguard.address')}
             />
           </FieldGroup>
           <SecretField
             label="Private key"
             generate={GENERATE.wireguardKey}
             value={n.wgKey}
+            error={p.errorOf('network.wireguard.key')}
             onChange={(v) => {
               set({ wgKey: v });
             }}
           />
           <RuleTable
+            id="wireguard"
+            form={form}
             label="Peers"
             noun="peer"
             table={PEERS}
-            ifaces={ifaceNames}
+            ifaces={crossed}
             rows={n.wgPeers}
             onChange={(wgPeers) => {
               set({ wgPeers });
@@ -394,26 +294,90 @@ export function NetworkTab(p: SectionProps) {
 
   return (
     <div className="sc-cfg-tab">
-      <Accordion
-        variant="card"
-        sections={[
-          { id: 'switching', title: 'Switching', aside: switchingSummary(n), children: switching },
-          ...(n.router || n.firewall
-            ? [
-                { id: 'routing', title: 'Routing', aside: routingSummary(n), children: routing },
-                {
-                  id: 'tunnels',
-                  title: 'Tunnels',
-                  aside: n.wireguard ? 'WireGuard' : 'off',
-                  children: tunnels,
-                },
-              ]
-            : []),
-          ...(n.firewall
-            ? [{ id: 'filtering', title: 'Filtering', aside: filteringSummary(n), children: filtering }]
-            : []),
-        ]}
+      <fieldset disabled={p.readOnly} className="sc-cfg-tab">
+        <Accordion
+          variant="card"
+          sections={[
+            {
+              id: 'switching',
+              title: 'Switching',
+              aside: switchingSummary(n),
+              errors: errorsIn('vlans', 'mirrors', 'rateLimits'),
+              children: switching,
+            },
+            ...(routing
+              ? [
+                  {
+                    id: 'routing',
+                    title: 'Routing',
+                    aside: routingSummary(n),
+                    errors: errorsIn('dnat'),
+                    children: forwarding,
+                  },
+                ]
+              : []),
+            {
+              id: 'tunnels',
+              title: 'Tunnels',
+              aside: n.wireguard ? 'WireGuard' : 'off',
+              errors: errorsIn('wireguard'),
+              children: tunnels,
+            },
+            ...(filters
+              ? [
+                  {
+                    id: 'filtering',
+                    title: 'Filtering',
+                    aside: filteringSummary(n),
+                    errors: errorsIn('forwardAllow'),
+                    children: filtering,
+                  },
+                ]
+              : []),
+            {
+              id: 'commands',
+              title: 'Advanced',
+              aside: count(n.customLines.length, 'extra shell command'),
+              children: (
+                <EntryList
+                  label="Extra shell commands"
+                  noun="command"
+                  mono
+                  optional
+                  placeholder="ip route add blackhole 10.99.0.0/16"
+                  hint="Run once at the end of the node's script, before its links are connected. One that fails stops the node."
+                  values={n.customLines}
+                  onChange={(customLines) => {
+                    set({ customLines });
+                  }}
+                />
+              ),
+            },
+          ]}
+        />
+        {routing && <RoutingProtocols n={n} set={set} ifaces={routed} form={form} />}
+      </fieldset>
+      <Button
+        label="View script"
+        icon={FileIcon}
+        size="sm"
+        onClick={() => {
+          // The check of Save: what is wrong is shown, and no script of it.
+          wrong.forEach(p.blur);
+          if (wrong.length > 0) focusFirstError();
+          else setShown(configured(p.node.wire, p.cfg));
+        }}
       />
+      {shown && (
+        <ScriptDrawer
+          name={p.name}
+          node={shown}
+          read={p.ctx.networkScript}
+          onClose={() => {
+            setShown(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }

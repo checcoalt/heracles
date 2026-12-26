@@ -1,3 +1,4 @@
+import type { Node } from '../../../api/generated/heracles/v1/topology_pb';
 import type { ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
 import type { SceneLink } from '../topology/TopologyScene';
 import type { Conditioning } from '../../../api/conditioning';
@@ -21,6 +22,8 @@ export interface ConfigContext {
   dnsNodes: readonly string[];
   /** The protocol library. */
   protocols: readonly ProtocolType[];
+  /** Reads the script a deploy would run on a network node. */
+  networkScript: (node: Node) => Promise<string>;
 }
 
 /** What every section of the node dialog gets. */

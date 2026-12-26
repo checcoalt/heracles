@@ -106,7 +106,7 @@ The image is tagged with the version, the `major.minor` series and `latest`; a p
 
 ### Documentation site
 
-On a push to `main` that changes `docs/`, the documentation renderer (`frontend/build/guide/`), the frontend's dependencies or the workflow, the `build` job installs the frontend's pinned npm and dependencies, runs `docs:check`, then `docs:build`, the static build of the same renderer the app uses for its Docs page, with the base path `/heracles/`, and uploads `target/docs-site`; the `deploy` job publishes it to GitHub Pages. Every page has its own address (`/heracles/docs/<path>`), so deep links and reloads work.
+On a push to `main` that changes `docs/`, `frontend/` or the workflow, the `build` job installs the frontend's pinned npm and dependencies, runs `docs:check`, then `docs:build`, the static build of the same renderer the app uses for its Docs page, with the base path `/heracles/`, and uploads `target/docs-site`; the `deploy` job publishes it to GitHub Pages. Every page has its own address (`/heracles/docs/<path>`), so deep links and reloads work.
 
 ## Boundaries
 

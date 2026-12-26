@@ -205,7 +205,7 @@ func TestDeployControllerOverRunnerImage(t *testing.T) {
 	}
 	// The Modbus server the spec declared is listening on the container's address.
 	waitUntil(t, "modbus port open", func() bool {
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, "5020"), time.Second)
+		conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(ip, "5020"))
 		if err != nil {
 			return false
 		}
@@ -636,7 +636,7 @@ func TestBootVMReachable(t *testing.T) {
 	deadline := time.Now().Add(120 * time.Second)
 	for time.Now().Before(deadline) {
 		// #nosec G204 -- fixed args, a test-only exec into the peer container.
-		out, execErr := exec.Command("docker", "exec", peerID, "ping", "-c", "3", "-W", "2", guestIP).CombinedOutput()
+		out, execErr := exec.CommandContext(ctx, "docker", "exec", peerID, "ping", "-c", "3", "-W", "2", guestIP).CombinedOutput()
 		if execErr == nil {
 			pingOut = string(out)
 			break
@@ -761,7 +761,7 @@ func TestBridgeConnectsTwoPeersThroughSwitch(t *testing.T) {
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
 		// #nosec G204 -- fixed args, a test-only exec into the peer container.
-		out, execErr := exec.Command("docker", "exec", peerAID, "ping", "-c", "3", "-W", "2", peerBIP).CombinedOutput()
+		out, execErr := exec.CommandContext(ctx, "docker", "exec", peerAID, "ping", "-c", "3", "-W", "2", peerBIP).CombinedOutput()
 		if execErr == nil {
 			pingOut = string(out)
 			break
@@ -942,7 +942,7 @@ func TestDeployOpenPLCNodeRealImage(t *testing.T) {
 	// spec this deployer builds for it (fixed capabilities, no compiled spec)
 	// without needing a program loaded.
 	waitUntil(t, "openplc REST API port open", func() bool {
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, "8443"), time.Second)
+		conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(ip, "8443"))
 		if err != nil {
 			return false
 		}
@@ -1146,12 +1146,12 @@ func TestBootOpenPLCReachableThroughLink(t *testing.T) {
 	var lastErr error
 	for time.Now().Before(deadline) {
 		// #nosec G204 -- fixed args, a test-only exec into the peer container.
-		out, execErr := exec.Command("docker", "exec", peerID, "nc", "-z", "-w", "2", plcIP, "8443").CombinedOutput()
+		out, execErr := exec.CommandContext(ctx, "docker", "exec", peerID, "nc", "-z", "-w", "2", plcIP, "8443").CombinedOutput()
 		if execErr == nil {
 			lastErr = nil
 			break
 		}
-		lastErr = fmt.Errorf("%v: %s", execErr, out)
+		lastErr = fmt.Errorf("%w: %s", execErr, out)
 		time.Sleep(2 * time.Second)
 	}
 	if lastErr != nil {
@@ -1272,7 +1272,7 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
 		// #nosec G204 -- fixed args, a test-only exec into the peer container.
-		out, execErr := exec.Command("docker", "exec", peerAID, "ping", "-c", "3", "-W", "2", peerBIP).CombinedOutput()
+		out, execErr := exec.CommandContext(ctx, "docker", "exec", peerAID, "ping", "-c", "3", "-W", "2", peerBIP).CombinedOutput()
 		if execErr == nil && strings.Contains(string(out), "0% packet loss") {
 			pingOut = string(out)
 			break
@@ -1297,7 +1297,7 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 	// portable proof instead: it must resolve peerB through the router's
 	// address on this link, not directly.
 	// #nosec G204 -- fixed args, a test-only exec into the peer container.
-	routeOut, err := exec.Command("docker", "exec", peerAID, "ip", "route", "get", peerBIP).CombinedOutput()
+	routeOut, err := exec.CommandContext(ctx, "docker", "exec", peerAID, "ip", "route", "get", peerBIP).CombinedOutput()
 	if err != nil {
 		t.Fatalf("ip route get %s: %v\n%s", peerBIP, err, routeOut)
 	}
@@ -1306,7 +1306,7 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 	}
 
 	// #nosec G204 -- fixed args, a test-only exec into the router container.
-	out, err := exec.Command("docker", "exec", routerID, "iptables", "-L", "FORWARD", "-v", "-n", "-x").CombinedOutput()
+	out, err := exec.CommandContext(ctx, "docker", "exec", routerID, "iptables", "-L", "FORWARD", "-v", "-n", "-x").CombinedOutput()
 	if err != nil {
 		t.Fatalf("iptables -L FORWARD: %v\n%s", err, out)
 	}
@@ -1444,7 +1444,7 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
 		// #nosec G204 -- fixed args, a test-only exec into the peer container.
-		out, execErr := exec.Command("docker", "exec", peerAID, "ping", "-c", "3", "-W", "2", peerCIP).CombinedOutput()
+		out, execErr := exec.CommandContext(ctx, "docker", "exec", peerAID, "ping", "-c", "3", "-W", "2", peerCIP).CombinedOutput()
 		if execErr == nil && strings.Contains(string(out), "0% packet loss") {
 			pingOut = string(out)
 			break
@@ -1474,7 +1474,7 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 	// hop, the static Route this test authored) -- proving both hops are
 	// real, not just the end-to-end connectivity.
 	// #nosec G204 -- fixed args, a test-only exec into the peer container.
-	peerRouteOut, err := exec.Command("docker", "exec", peerAID, "ip", "route", "get", peerCIP).CombinedOutput()
+	peerRouteOut, err := exec.CommandContext(ctx, "docker", "exec", peerAID, "ip", "route", "get", peerCIP).CombinedOutput()
 	if err != nil {
 		t.Fatalf("ip route get %s (peer A): %v\n%s", peerCIP, err, peerRouteOut)
 	}
@@ -1482,7 +1482,7 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 		t.Errorf("peer A did not resolve peer C through router A (want \"via 10.97.10.1\"):\n%s", peerRouteOut)
 	}
 	// #nosec G204 -- fixed args, a test-only exec into the router container.
-	routerRouteOut, err := exec.Command("docker", "exec", routerAID, "ip", "route", "get", peerCIP).CombinedOutput()
+	routerRouteOut, err := exec.CommandContext(ctx, "docker", "exec", routerAID, "ip", "route", "get", peerCIP).CombinedOutput()
 	if err != nil {
 		t.Fatalf("ip route get %s (router A): %v\n%s", peerCIP, err, routerRouteOut)
 	}
@@ -1490,14 +1490,14 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 		t.Errorf("router A did not resolve peer C through router B's static route (want \"via 10.97.19.2\"):\n%s", routerRouteOut)
 	}
 	// #nosec G204 -- fixed args, a test-only exec into the router container.
-	installed, err := exec.Command("docker", "exec", routerAID, "ip", "route", "show", "10.97.12.0/24").CombinedOutput()
+	installed, err := exec.CommandContext(ctx, "docker", "exec", routerAID, "ip", "route", "show", "10.97.12.0/24").CombinedOutput()
 	if err != nil || !strings.Contains(string(installed), "proto static") {
 		t.Errorf("router A's route was not installed by FRR's staticd (want \"proto static\"): %v\n%s", err, installed)
 	}
 	// 0x3000 is exactly CAP_NET_ADMIN|CAP_NET_RAW: FRR runs inside the
 	// network runtime's own capability set, nothing added for it.
 	// #nosec G204 -- fixed args, a test-only exec into the router container.
-	caps, err := exec.Command("docker", "exec", routerAID, "sh", "-c", "grep CapEff /proc/1/status").CombinedOutput()
+	caps, err := exec.CommandContext(ctx, "docker", "exec", routerAID, "sh", "-c", "grep CapEff /proc/1/status").CombinedOutput()
 	if err != nil || !strings.Contains(string(caps), "0000000000003000") {
 		t.Errorf("router A runs with capabilities beyond NET_ADMIN/NET_RAW: %v\n%s", err, caps)
 	}

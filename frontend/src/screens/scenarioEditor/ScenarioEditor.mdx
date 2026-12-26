@@ -116,6 +116,11 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
 
 - **Node configuration** (`config/NodeConfigDialog`): tabs by node kind, a draft until Save, read
   only while deployed with Runtime first. Container, Security and VM reuse the My nodes panels.
+  Network shows the settings the device's role takes, which its type fixes (switch, router or
+  firewall), and those it carries of another; each routing protocol has a card of its own beside them,
+  added and removed there. What is wrong or missing is marked, and neither saves nor renders; an empty
+  rule is left out. **View script** opens a drawer with the script a deploy would run for the node as it
+  is being edited, rendered by the backend, the secrets of its fields hidden; it works while deployed too.
 - **Link and bus** (`config/LinkDialog`, `config/BusDialog`): conditioning per direction; a bus's
   name, bitrate and members.
 - **Running link** (`config/LiveLinkDialog`), in place of the link dialog while the scenario runs or is
