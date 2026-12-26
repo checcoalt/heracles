@@ -179,11 +179,11 @@ func (s *Store) Relation(a, b string) (Relation, error) {
 	if err != nil {
 		return Relation{}, err
 	}
-	ancA, err := ancestors(ca)
+	ancA, err := s.reached([]string{a})
 	if err != nil {
 		return Relation{}, err
 	}
-	ancB, err := ancestors(cb)
+	ancB, err := s.reached([]string{b})
 	if err != nil {
 		return Relation{}, err
 	}
@@ -251,22 +251,15 @@ func (s *Store) reached(tips []string) (map[plumbing.Hash]bool, error) {
 }
 
 // Unique lists, each commit before its parents, up to limit commits reachable
-// from from and not from exclude ("" excludes nothing), and
-// reports whether more remain.
+// from from and not from exclude, and reports whether more remain.
 func (s *Store) Unique(from, exclude string, limit int) ([]CommitInfo, bool, error) {
 	cf, err := s.commitObject(from)
 	if err != nil {
 		return nil, false, err
 	}
-	seen := map[plumbing.Hash]bool{}
-	if exclude != "" {
-		ce, err := s.commitObject(exclude)
-		if err != nil {
-			return nil, false, err
-		}
-		if seen, err = ancestors(ce); err != nil {
-			return nil, false, err
-		}
+	seen, err := s.reached([]string{exclude})
+	if err != nil {
+		return nil, false, err
 	}
 	iter := object.NewCommitPreorderIter(cf, seen, nil)
 	defer iter.Close()
@@ -285,21 +278,6 @@ func (s *Store) Unique(from, exclude string, limit int) ([]CommitInfo, bool, err
 	}
 	s.trace("listed unique commits", "from", from, "exclude", exclude, "count", len(out), "more", more)
 	return out, more, nil
-}
-
-// ancestors returns every commit reachable from c, c included.
-func ancestors(c *object.Commit) (map[plumbing.Hash]bool, error) {
-	seen := map[plumbing.Hash]bool{}
-	iter := object.NewCommitPreorderIter(c, nil, nil)
-	defer iter.Close()
-	err := iter.ForEach(func(cm *object.Commit) error {
-		seen[cm.Hash] = true
-		return nil
-	})
-	if err != nil {
-		return nil, walkError(c.Hash.String(), err)
-	}
-	return seen, nil
 }
 
 // walkError maps a failed walk of from's history: a missing commit means

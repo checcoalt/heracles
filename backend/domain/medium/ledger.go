@@ -42,23 +42,9 @@ func (l *Ledger) Holds(match func(tag any) bool) bool {
 	return slices.ContainsFunc(l.resources, func(r Resource) bool { return match(r.Tag) })
 }
 
-// ReleaseAll releases every resource in reverse acquisition order and empties
-// the ledger, returning the first error. A resource whose release fails is
-// forgotten, so a second ReleaseAll is a no-op.
+// ReleaseAll releases every resource as ReleaseMatching does.
 func (l *Ledger) ReleaseAll(ctx context.Context) error {
-	l.mu.Lock()
-	resources := l.resources
-	l.resources = nil
-	l.mu.Unlock()
-
-	ctx = context.WithoutCancel(ctx)
-	var first error
-	for _, r := range slices.Backward(resources) {
-		if err := r.Release(ctx); err != nil && first == nil {
-			first = err
-		}
-	}
-	return first
+	return l.ReleaseMatching(ctx, func(any) bool { return true })
 }
 
 // ReleaseMatching releases, in reverse acquisition order, every resource whose

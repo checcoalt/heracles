@@ -46,23 +46,12 @@ func deployRoutedLab(t *testing.T, nodes []schema.Node, w wiring) *routedLab {
 	if os.Geteuid() != 0 {
 		t.Skip("routing integration test needs root to wire the veths")
 	}
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	t.Cleanup(func() { _ = cli.Close() })
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	scenarioID := fmt.Sprintf("routing%d", time.Now().UnixNano())
 	mgr := NewManager(cli, scenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
-	t.Cleanup(func() {
-		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {
-			t.Errorf("final sweep: %v", err)
-		}
-	})
+	sweepAfter(t, cli, scenarioID)
 	if err := mgr.Deploy(ctx, nodes, links, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}

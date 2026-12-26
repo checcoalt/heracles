@@ -144,9 +144,6 @@ type Ref struct {
 	Hash string
 }
 
-// EmptyTreeHash is the id of the tree with no entries.
-const EmptyTreeHash = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-
 // Store is one Git repository opened through go-git.
 type Store struct {
 	// repo is the go-git repository.

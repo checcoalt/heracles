@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/adapters/docker"
 	"heracles/backend/adapters/socketcan"
 	"heracles/backend/domain/medium/canbus"
 	"heracles/backend/domain/scenario"
@@ -95,15 +94,8 @@ func TestCANBusCanopenDeliversOverRealVcan(t *testing.T) {
 		t.Skip("CAN bus integration test needs root to create vcan interfaces")
 	}
 
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	sensorName, gatewayName := "heraclessensor"+suffix, "heraclesgateway"+suffix
@@ -158,7 +150,7 @@ def scan(io, dt):
 	config := itestConfig(itestImage, runnerDir(t), "", "", "")
 	config.Logging.IOSnapshotIntervalMs = 200
 	mgr := NewManager(cli, testScenarioID, config)
-	layout := Layout{Mounts: startedSignalBus(t, []schema.Node{sensorNode, gatewayNode}), SrcDir: srcDir, SpecDir: t.TempDir()}
+	layout := Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}
 	if err := mgr.Deploy(ctx, []schema.Node{sensorNode, gatewayNode}, nil, buses, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}

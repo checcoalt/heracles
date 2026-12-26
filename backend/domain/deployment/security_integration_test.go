@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/adapters/docker"
 	"heracles/backend/schema"
 )
 
@@ -52,15 +51,8 @@ func runCaptureAndCheckAlive(t *testing.T, containerID string) (stillRunning boo
 // CAP_NET_ADMIN) -- only container creation, which needs Docker socket
 // access.
 func TestTcpdumpRequiresItsDocumentedCapabilities(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	underName := "heraclestcpu" + suffix

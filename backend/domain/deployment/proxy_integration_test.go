@@ -30,23 +30,11 @@ import (
 // not root: no link and no nftables rule is involved. It skips when Docker is
 // unavailable.
 func TestProxyForwardsToUpstream(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
-
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	scenarioID := fmt.Sprintf("proxy%d", time.Now().UnixNano())
-	defer func() {
-		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {
-			t.Errorf("final sweep: %v", err)
-		}
-	}()
+	sweepAfter(t, cli, scenarioID)
 
 	cfg := itestConfig(itestImage, runnerDir(t), "", "", "")
 	cfg.DNSBlackhole = netip.MustParseAddr("192.0.2.1")

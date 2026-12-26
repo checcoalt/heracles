@@ -13,10 +13,14 @@ have the right to submit it under them.
 1. Open an issue first for anything beyond a small fix, so the change can be discussed before you write it.
 2. Work on a branch, and open a pull request against `main`.
 3. Follow the development rules in `AGENTS.md`; they hold for people and for coding agents.
-4. Run the quality gate before pushing, as described in `docs/quality.md`:
+4. Run the quality gate before pushing, the script of each language you changed and the one of the
+   repository, as described in `docs/quality.md`:
 
    ```bash
    bash scripts/go-quality.sh
+   bash scripts/python-quality.sh
+   bash scripts/typescript-quality.sh
+   bash scripts/proto-quality.sh
    bash scripts/repo-quality.sh
    ```
 

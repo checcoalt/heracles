@@ -207,7 +207,7 @@ func bitrate(bus schema.Bus) int {
 
 // Teardown stops every relay, so that no bus carries on while its members leave it one by
 // one, then removes every interface, newest first. It is best-effort and returns the relays'
-// errors joined with the first of the interfaces'; a second call does nothing.
+// errors joined with the first of the interfaces'; a second call retries what failed.
 func (m *Manager) Teardown(ctx context.Context) error {
 	var errs []error
 	for _, relay := range m.relays {

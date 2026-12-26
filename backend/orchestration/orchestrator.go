@@ -62,7 +62,7 @@ type Orchestrator struct {
 	host      hardware.Host
 	radio     Radio
 	canMedium canbus.Medium
-	registry  *registry.Registry[*session.Session]
+	registry  *registry.Registry
 	// console is the process's logger, which a scenario's own logger writes
 	// through; logger is it with this layer's component.
 	console, logger *slog.Logger
@@ -159,7 +159,7 @@ func New(cfg *config.AppConfig, configFile *config.File, a Adapters, coord *sour
 		resolver:  a.Resolver,
 		capturer:  a.Capturer,
 		disk:      a.Disk,
-		registry:  registry.New[*session.Session](),
+		registry:  registry.New(),
 		images:    semaphore.NewWeighted(allImages),
 		console:   logger,
 		logger:    logging.WithComponent(logger, "orchestration"),
@@ -460,7 +460,7 @@ func (o *Orchestrator) Deploy(ctx context.Context, id, expectedRevision string, 
 	if err != nil {
 		return Progress{}, err
 	}
-	var rs *registry.RunningScenario[*session.Session]
+	var rs *registry.RunningScenario
 	if _, err := o.sources.SnapshotAt(ctx, id, expectedRevision, func(snap *storage.Snapshot) error {
 		sc, err := o.sources.Repo().LoadSnapshot(ctx, snap)
 		if err != nil {
@@ -484,7 +484,7 @@ func (o *Orchestrator) Deploy(ctx context.Context, id, expectedRevision string, 
 // register makes d's session, registers it and starts it, under the scenario's
 // source lock. From then on the session owns d's snapshot and removes it after the
 // teardown; on failure the caller does.
-func (o *Orchestrator) register(ctx context.Context, d *deploy) (*registry.RunningScenario[*session.Session], error) {
+func (o *Orchestrator) register(ctx context.Context, d *deploy) (*registry.RunningScenario, error) {
 	o.lifecycle.RLock()
 	defer o.lifecycle.RUnlock()
 	if o.closed {
@@ -495,7 +495,7 @@ func (o *Orchestrator) register(ctx context.Context, d *deploy) (*registry.Runni
 	}
 	bus := o.deployBus(ctx, d)
 	runCtx, cancel := context.WithCancelCause(context.Background())
-	rs := &registry.RunningScenario[*session.Session]{
+	rs := &registry.RunningScenario{
 		Session: session.New(o.sessionConfig(d, o.scenarioLogger(d.id, bus))),
 		Events:  bus, Cancel: cancel, Done: make(chan struct{}),
 	}
@@ -673,7 +673,7 @@ func (o *Orchestrator) holdImages(ctx context.Context, report func(string)) erro
 // it did, closes its run and frees everything it held before the registry admits a
 // new deploy. The events end last, so whoever reads them to the end can deploy at
 // once.
-func (o *Orchestrator) runUntilTeardown(runCtx context.Context, d *deploy, rs *registry.RunningScenario[*session.Session]) {
+func (o *Orchestrator) runUntilTeardown(runCtx context.Context, d *deploy, rs *registry.RunningScenario) {
 	// A stop that ends the wait ends the session's startup too
 	if err := o.holdImages(runCtx, func(msg string) { rs.Session.Emit(slog.LevelInfo, msg) }); err == nil {
 		go func() {
@@ -887,7 +887,7 @@ func (o *Orchestrator) Shutdown(ctx context.Context) error {
 
 // close marks the orchestrator closed and returns the scenarios registered
 // so far; a deploy registering meanwhile finishes first.
-func (o *Orchestrator) close() []*registry.RunningScenario[*session.Session] {
+func (o *Orchestrator) close() []*registry.RunningScenario {
 	o.lifecycle.Lock()
 	defer o.lifecycle.Unlock()
 	o.closed = true
@@ -895,7 +895,7 @@ func (o *Orchestrator) close() []*registry.RunningScenario[*session.Session] {
 }
 
 // live returns running scenario id, or session.ErrNotRunning.
-func (o *Orchestrator) live(id string) (*registry.RunningScenario[*session.Session], error) {
+func (o *Orchestrator) live(id string) (*registry.RunningScenario, error) {
 	rs := o.registry.Get(id)
 	if rs == nil {
 		return nil, fmt.Errorf("scenario %q: %w", id, session.ErrNotRunning)

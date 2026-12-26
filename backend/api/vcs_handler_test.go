@@ -221,11 +221,11 @@ func TestVersionControlRoundTrips(t *testing.T) {
 		info:    vcs.RepositoryInfo{Roots: []string{"/repos"}, Repositories: []string{"/repos/lab.git"}, Path: "/repos/lab.git", SourceInfo: vcs.SourceInfo{Head: "main", Branches: []vcs.Ref{{Name: "main", Hash: "abc"}}}},
 		entries: []string{"scenarios/plant"},
 		link:    vcs.BindingResult{Revision: "r1", Binding: binding},
-		status: vcs.Status{Revision: "r1", Linked: true, Binding: binding, Base: commit, Current: commit, Changes: []vcs.Change{{Path: "files/a.py", Kind: vcs.ChangeModified, FromMode: vcs.ModeRegular, ToMode: vcs.ModeExecutable, FromSize: 1, ToSize: 2}},
+		status: vcs.Status{Revision: "r1", Linked: true, Binding: binding, Base: commit, Current: commit, Changes: []vcs.Change{{Path: "files/a.py", Kind: vcs.ChangeModified, FromSize: 1, ToSize: 2}},
 			Branches: []vcs.Branch{{Name: "feature"}, {Name: "main", OnGitHub: true}}, History: []vcs.CommitInfo{{Hash: "abc", Published: true}}, HistoryMore: true},
 		branch: vcs.BindingResult{Revision: "r2", Binding: binding},
 		prep: vcs.Preparation{ID: "p1", Branch: "feature", Changes: []vcs.Change{
-			{Path: "x", Kind: vcs.ChangeAdded, ToMode: vcs.ModeSymlink, NoPatch: "binary"}, {Path: "y", Kind: vcs.ChangeAdded, Patch: "diff"}}},
+			{Path: "x", Kind: vcs.ChangeAdded, NoPatch: "binary"}, {Path: "y", Kind: vcs.ChangeAdded, Patch: "diff"}}},
 		commit: commit,
 	}
 	client := newVCSClient(t, svc)
@@ -257,7 +257,7 @@ func TestVersionControlRoundTrips(t *testing.T) {
 		t.Fatalf("GetStatus = %+v, %v", status, err)
 	}
 	ch := status.Msg.GetChanges()[0]
-	if ch.GetKind() != heraclesv1.ChangeKind_CHANGE_KIND_MODIFIED || ch.GetFromMode() != heraclesv1.FileMode_FILE_MODE_REGULAR || ch.GetToMode() != heraclesv1.FileMode_FILE_MODE_EXECUTABLE || ch.GetFromSize() != 1 || ch.GetToSize() != 2 {
+	if ch.GetKind() != heraclesv1.ChangeKind_CHANGE_KIND_MODIFIED || ch.GetFromSize() != 1 || ch.GetToSize() != 2 {
 		t.Fatalf("change = %+v", ch)
 	}
 	if b := status.Msg.GetBranches(); len(b) != 2 || b[0].GetName() != "feature" || b[0].GetOnGithub() || !b[1].GetOnGithub() {
@@ -266,7 +266,7 @@ func TestVersionControlRoundTrips(t *testing.T) {
 	if h := status.Msg.GetHistory(); len(h) != 1 || h[0].GetHash() != "abc" || !h[0].GetPublished() || !status.Msg.GetHistoryMore() {
 		t.Fatalf("history = %+v", h)
 	}
-	svc.change = &vcs.Change{Path: "files/run.py", Kind: vcs.ChangeModified, FromMode: vcs.ModeRegular, ToMode: vcs.ModeRegular, Patch: "diff --git"}
+	svc.change = &vcs.Change{Path: "files/run.py", Kind: vcs.ChangeModified, Patch: "diff --git"}
 	diff, err := client.DiffFile(ctx, connect.NewRequest(&heraclesv1.DiffFileRequest{ScenarioId: "plant", Path: "files/run.py"}))
 	if err != nil || svc.gotPath != "files/run.py" || diff.Msg.GetChange().GetPatch() != "diff --git" || diff.Msg.GetChange().GetKind() != heraclesv1.ChangeKind_CHANGE_KIND_MODIFIED {
 		t.Fatalf("DiffFile = %+v, %v", diff, err)
@@ -293,7 +293,7 @@ func TestVersionControlRoundTrips(t *testing.T) {
 	}
 	prep, err := client.PrepareCommit(ctx, connect.NewRequest(&heraclesv1.PrepareCommitRequest{ScenarioId: "plant", ExpectedRevision: "r1", ExpectedBinding: "tok", IncludeSecrets: true}))
 	if err != nil || !svc.gotWithSecrets || prep.Msg.GetPreparationId() != "p1" || prep.Msg.GetBranch() != "feature" ||
-		prep.Msg.GetChanges()[0].GetToMode() != heraclesv1.FileMode_FILE_MODE_SYMLINK || prep.Msg.GetChanges()[0].GetNoPatch() != "binary" || prep.Msg.GetChanges()[1].GetPatch() != "diff" {
+		prep.Msg.GetChanges()[0].GetNoPatch() != "binary" || prep.Msg.GetChanges()[1].GetPatch() != "diff" {
 		t.Fatalf("PrepareCommit = %+v, %v", prep, err)
 	}
 	committed, err := client.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: "plant", PreparationId: "p1", Message: "msg"}))

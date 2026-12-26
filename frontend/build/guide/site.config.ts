@@ -9,12 +9,11 @@ const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
 
 /**
  * The public documentation site: the app's Docs page alone, built to target/docs-site/ for GitHub
- * Pages (`npm run docs:build`). HERACLES_DOCS_BASE sets the path it is served under; the default
- * fits https://checcoalt.github.io/heracles/.
+ * Pages (`npm run docs:build`), served under https://checcoalt.github.io/heracles/.
  */
 export default defineConfig({
   root: frontend,
-  base: process.env.HERACLES_DOCS_BASE ?? '/heracles/',
+  base: '/heracles/',
   plugins: [react(), heraclesGuide(repoRoot), sitePages(repoRoot)],
   build: {
     outDir: fileURLToPath(new URL('target/docs-site', `file://${repoRoot}/`)),

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 
 	"heracles/backend/domain/medium"
-	"heracles/backend/schema"
 )
 
 // wirer is a medium that reaches into the nodes: wifi, the links, the lent
@@ -74,13 +73,4 @@ func (b *background) failed() error {
 	default:
 		return nil
 	}
-}
-
-// nodeMounts gathers, by node name, the bind mounts the signal bus declares.
-func (s *Session) nodeMounts(nodes []schema.Node) map[string][]medium.Mount {
-	mounts := make(map[string][]medium.Mount, len(nodes))
-	for _, node := range nodes {
-		mounts[node.Name] = s.sigMgr.GuestMounts(node)
-	}
-	return mounts
 }

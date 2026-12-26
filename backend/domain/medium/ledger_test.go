@@ -24,8 +24,8 @@ func (r *recorder) resource(tag any, name string, err error) Resource {
 	}}
 }
 
-// TestLedgerReleaseAll checks ReleaseAll's order, best-effort error and
-// emptying of the ledger.
+// TestLedgerReleaseAll checks ReleaseAll's order, its best-effort error and that it
+// keeps only the resources whose release failed.
 func TestLedgerReleaseAll(t *testing.T) {
 	errFirst := errors.New("first boom")
 	errSecond := errors.New("second boom")
@@ -34,10 +34,11 @@ func TestLedgerReleaseAll(t *testing.T) {
 		errs      []error
 		wantOrder []string
 		wantErr   error
+		wantLeft  []string
 	}{
 		{name: "empty ledger releases nothing", wantOrder: nil},
 		{name: "releases in reverse acquisition order", errs: []error{nil, nil, nil}, wantOrder: []string{"r2", "r1", "r0"}},
-		{name: "attempts every release and returns the first error met", errs: []error{errFirst, errSecond}, wantOrder: []string{"r1", "r0"}, wantErr: errSecond},
+		{name: "attempts every release and returns the first error met", errs: []error{errFirst, nil, errSecond}, wantOrder: []string{"r2", "r1", "r0"}, wantErr: errSecond, wantLeft: []string{"r2", "r0"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -54,10 +55,10 @@ func TestLedgerReleaseAll(t *testing.T) {
 				t.Errorf("released %v, want %v", rec.released, tt.wantOrder)
 			}
 
-			// A second call finds the ledger empty, failures included
+			// A second call finds the failures alone
 			rec.released = nil
-			if err := l.ReleaseAll(t.Context()); err != nil || len(rec.released) != 0 {
-				t.Errorf("second ReleaseAll() = %v, released %v, want a no-op", err, rec.released)
+			if err := l.ReleaseAll(t.Context()); !errors.Is(err, tt.wantErr) || !slices.Equal(rec.released, tt.wantLeft) {
+				t.Errorf("second ReleaseAll() = %v, released %v, want %v and %v", err, rec.released, tt.wantErr, tt.wantLeft)
 			}
 		})
 	}
@@ -155,36 +156,23 @@ func TestLedgerReleaseMatchingRetriesAFailure(t *testing.T) {
 // ctxKey keys the value TestLedgerReleaseIgnoresCancellation threads through.
 type ctxKey struct{}
 
-// TestLedgerReleaseIgnoresCancellation checks both release paths hand Release
-// the caller's context values without its cancellation.
+// TestLedgerReleaseIgnoresCancellation checks Release gets the caller's context
+// values without its cancellation.
 func TestLedgerReleaseIgnoresCancellation(t *testing.T) {
-	tests := []struct {
-		name    string
-		release func(context.Context, *Ledger) error
-	}{
-		{name: "ReleaseAll", release: func(ctx context.Context, l *Ledger) error { return l.ReleaseAll(ctx) }},
-		{name: "ReleaseMatching", release: func(ctx context.Context, l *Ledger) error {
-			return l.ReleaseMatching(ctx, func(any) bool { return true })
-		}},
+	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), ctxKey{}, "session"))
+	cancel()
+	var l Ledger
+	var gotErr error
+	var gotValue any
+	l.Add(Resource{Release: func(ctx context.Context) error {
+		gotErr, gotValue = ctx.Err(), ctx.Value(ctxKey{})
+		return nil
+	}})
+	if err := l.ReleaseAll(ctx); err != nil {
+		t.Fatalf("release = %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.WithValue(t.Context(), ctxKey{}, "session"))
-			cancel()
-			var l Ledger
-			var gotErr error
-			var gotValue any
-			l.Add(Resource{Release: func(ctx context.Context) error {
-				gotErr, gotValue = ctx.Err(), ctx.Value(ctxKey{})
-				return nil
-			}})
-			if err := tt.release(ctx, &l); err != nil {
-				t.Fatalf("release = %v", err)
-			}
-			if gotErr != nil || gotValue != "session" {
-				t.Errorf("Release saw ctx.Err() = %v and value %v, want no cancellation and the caller's value", gotErr, gotValue)
-			}
-		})
+	if gotErr != nil || gotValue != "session" {
+		t.Errorf("Release saw ctx.Err() = %v and value %v, want no cancellation and the caller's value", gotErr, gotValue)
 	}
 }
 

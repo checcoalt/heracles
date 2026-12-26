@@ -14,8 +14,7 @@ and bridge through its `EgressRules` port (implemented by `HostBoundary` over
 [`adapters/nftables`](../adapters/nftables.md) and [`adapters/netlink`](../adapters/netlink.md)),
 and an OpenPLC runtime's REST API over HTTPS. It reads the authored model from
 [`schema`](../schema.md), resolves addresses with [`domain/scenario`](scenario.md), renders
-scripts with [`schema/render`](../schema/render.md), takes the medium mounts as
-[`medium.Mount`](medium.md), and classifies OpenPLC archives with [`domain/openplc`](openplc.md).
+scripts with [`schema/render`](../schema/render.md), and classifies OpenPLC archives with [`domain/openplc`](openplc.md).
 The QMP client of vm snapshots lives in the sub-package [`deployment/qmp`](deployment/qmp.md).
 `ConsoleBridge`, `DisplayBridge` and `QMPBridge` are each a `Bridge` into a vm node's container: the
 address socat connects to and the user it runs as. `Bridge.Open` opens it without a TTY: socat reads plain
@@ -64,7 +63,7 @@ classDiagram
         +Recorder Recorder
     }
     class Layout {
-        +map Mounts
+        +string BusDir
         +string SrcDir
         +string SpecDir
         +string VMDir
@@ -110,7 +109,7 @@ classDiagram
 | `Manager` | One scenario's deployment: owns its containers (in deployment order), its network and the hostnames pinned for this deploy. |
 | `ManagerConfig` | Everything a `Manager` takes from the configuration and from the orchestrator: the home id, framework images, hardware inventory, timeouts, the ports below. |
 | `FrameworkImage` | One framework image: its reference, and for one Heracles builds, the context, Dockerfile and build arguments (`[deployment.images.<image>]`) it is built with. |
-| `Layout` | Where one deploy's files live: the scenario source, the spec directory, the vm library, the OPC UA PKI, and the mounts each medium declared per node. |
+| `Layout` | Where one deploy's files live: the scenario source, the spec directory, the vm library, the OPC UA PKI, and the directory of the signal bus's socket, mounted at `/bus` into the nodes that run the node-runner. |
 | `runtimeProfile` | Per-runtime table (`runtimeProfiles`): the framework image, fixed capabilities, devices and sysctls, and the stage function that writes the runtime's files. |
 | `Deployer` | The container lifecycle port; `adapters/docker.Client` implements it. |
 | `EgressRules`, `HostBoundary` | The host boundary port and its production implementation. |
@@ -193,7 +192,7 @@ certificates the binding's `trusted` list names, which are files of the scenario
 
 ```mermaid
 flowchart LR
-    P[runtimeProfile] --> B["baseSpec: image, command, medium mounts, fixed grants"]
+    P[runtimeProfile] --> B["baseSpec: image, command, signal bus, fixed grants"]
     B --> S["stage: write spec or script, binds, devices"]
     S --> G["join each opened device's group"]
     G --> N["node settings: binds, ports, limits, actor env, DNS"]
@@ -290,7 +289,6 @@ flowchart TB
     subgraph domain
         DEP[deployment.Manager]
         SC[scenario]
-        MED[medium]
     end
     subgraph adapters
         DOC[docker.Client]
@@ -299,7 +297,6 @@ flowchart TB
     end
     O --> DEP
     SE --> DEP
-    SE -->|GuestMounts| MED
     DEP --> SC
     DEP -->|Deployer| DOC
     DEP -->|EgressRules| NFT

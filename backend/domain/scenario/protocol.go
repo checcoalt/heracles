@@ -48,15 +48,12 @@ const (
 	GooseIcdConfigModel = "model_config"
 )
 
-// OPC UA security: the protocol id, the config keys an author sets, and
+// OPC UA security: the protocol id, the config keys Heracles reads, and
 // their values, mirroring the runner's protocols/opcua.py. The scenario PKI
 // domain/deployment issues stands behind every policy but None.
 const (
 	OpcuaProtocol             = "opcua"
 	OpcuaConfigSecurityPolicy = "security_policy"
-	OpcuaConfigSecurityMode   = "security_mode"
-	OpcuaConfigAllowNone      = "allow_none"
-	OpcuaConfigAutoAccept     = "auto_accept"
 	OpcuaConfigUsers          = "users"
 	OpcuaConfigUsername       = "username"
 	OpcuaConfigPassword       = "password"
@@ -921,10 +918,6 @@ func checkEnipIdentity(config map[string]string) error {
 	}
 	return nil
 }
-
-// GooseIcdConfigGocb is a goose_icd subscriber's config key naming the
-// publisher's GOOSE control block.
-const GooseIcdConfigGocb = "gocb"
 
 // MMS: the protocol id and its one role, mirroring the runner's
 // protocols/mms.py.

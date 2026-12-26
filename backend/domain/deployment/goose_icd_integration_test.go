@@ -61,15 +61,8 @@ func TestGooseIcdPublisherReachesSubscriberOverMMS(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("goose_icd integration test needs root to wire the scenario.Link veth pair")
 	}
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	suffix := strconv.FormatInt(time.Now().UnixNano()%1_000_000, 10)
 	pubName, subName := "icdpub"+suffix, "icdsub"+suffix
@@ -146,7 +139,7 @@ def scan(io, dt):
 	config := itestConfig(itestImage, runnerDir(t), "", "", "")
 	config.Logging.IOSnapshotIntervalMs = 100
 	mgr := NewManager(cli, testScenarioID, config)
-	layout := Layout{Mounts: startedSignalBus(t, nodes), SrcDir: srcDir, SpecDir: t.TempDir()}
+	layout := Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}
 	if err := mgr.Deploy(ctx, nodes, links, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}

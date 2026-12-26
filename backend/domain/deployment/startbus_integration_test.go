@@ -8,17 +8,15 @@ import (
 	"path/filepath"
 	"testing"
 
-	"heracles/backend/domain/medium"
 	"heracles/backend/domain/medium/signalloop"
 	"heracles/backend/schema"
 )
 
 // startedSignalBus serves a signal front with no signals, its start instant
-// already set, and returns the bus mount of every node in nodes that runs
-// the runner, as the session would: a runner node waits on that front for
+// already set, and returns its socket's directory: a runner node waits on that front for
 // the scenario's start instant before its first step. The front stops when
 // the test ends.
-func startedSignalBus(t *testing.T, nodes []schema.Node) map[string][]medium.Mount {
+func startedSignalBus(t *testing.T) string {
 	t.Helper()
 	// World-traversable, as the session makes it: the runner is unprivileged
 	busDir := t.TempDir()
@@ -37,9 +35,5 @@ func startedSignalBus(t *testing.T, nodes []schema.Node) map[string][]medium.Mou
 	if _, _, err := sigMgr.StartNodes(context.Background(), nil, 0, 0); err != nil {
 		t.Fatalf("StartNodes: %v", err)
 	}
-	mounts := make(map[string][]medium.Mount, len(nodes))
-	for _, n := range nodes {
-		mounts[n.Name] = sigMgr.GuestMounts(n)
-	}
-	return mounts
+	return busDir
 }

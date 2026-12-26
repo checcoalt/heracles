@@ -40,7 +40,7 @@ func TestCheckScenarioOverWire(t *testing.T) {
 			{Code: "secret_unset", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetNode, Name: "plc", Field: "Env[TOKEN#0]"}, Section: "secrets", Message: "m1", Remedy: "r1"},
 			{Code: "bus_too_few_members", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetBus, Name: "can0"}, Section: "bus", Message: "m2", Remedy: "r2"},
 			{Code: "signal_unwritten", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetNode, Name: "tank", Field: "inflow"}, Section: "signals", Message: "m3", Remedy: "r3"},
-			{Code: "odd", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetUnspecified}},
+			{Code: "odd"},
 		}, nil
 	}}
 	client := newTestClient(t, ctrl)

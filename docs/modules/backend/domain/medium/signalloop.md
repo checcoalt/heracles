@@ -9,7 +9,7 @@ instant from which every simulated node takes its steps. `orchestration/session`
 it for the scenario's whole life, mounts its socket into the nodes, sets the start, and reads the values
 for diagnostics and the observer. On the guest side, the node-runner of `plant` and `controller`
 nodes and the bridge of `openplc` nodes talk to the front. The package imports
-[`schema`](../../schema.md), [`medium`](../medium.md) and [`logging`](../../logging.md), and
+[`schema`](../../schema.md) and [`logging`](../../logging.md), and
 reads the clock through `golang.org/x/sys/unix`.
 
 ## Data model
@@ -19,7 +19,6 @@ classDiagram
     class Manager {
         +Read() Map~string,Signal~
         +Run(ctx) error
-        +GuestMounts(node) List~Mount~
         +StartNodes(ctx, nodes, margin, timeout) Start
         +NodeExited(node)
     }
@@ -150,7 +149,6 @@ flowchart LR
     end
     subgraph domain
         sl["signalloop.Manager"]
-        med["domain/medium roles"]
         dep["domain/deployment"]
     end
     subgraph guests["node containers"]
@@ -158,8 +156,7 @@ flowchart LR
         bridge["openplc bridge"]
     end
     session -- "Build, Run, StartNodes, NodeExited, Read" --> sl
-    sl -. implements .-> med
-    session -- "mounts from GuestMounts" --> dep
+    session -- "the socket's directory" --> dep
     runner -- "Unix socket at /bus" --> sl
     bridge -- "Unix socket at /bus" --> sl
 ```
@@ -188,5 +185,5 @@ flowchart LR
 ## Tests
 
 T1 and T2, next to the sources. `front_test.go` has the table-driven protocol tests and, over a real socket, the bind and accept
-failures, the cap, atomic images and `WAIT_START`; `medium_test.go` covers `Read`, `Run`,
-`GuestMounts` per node and the start barrier.
+failures, the cap, atomic images and `WAIT_START`; `medium_test.go` covers `Read`, `Run`
+and the start barrier.

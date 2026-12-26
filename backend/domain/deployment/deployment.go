@@ -26,8 +26,8 @@ import (
 
 // Layout is where a scenario's per-node deployment artifacts live on the host.
 type Layout struct {
-	// Mounts are the bind mounts each medium declared, by node name.
-	Mounts  map[string][]medium.Mount
+	// BusDir is the directory of the signal bus's socket.
+	BusDir  string
 	SrcDir  string
 	SpecDir string
 	VMDir   string

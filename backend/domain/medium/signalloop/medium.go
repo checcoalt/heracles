@@ -5,26 +5,20 @@ package signalloop
 
 import (
 	"context"
-	"path/filepath"
 
-	"heracles/backend/domain/medium"
 	"heracles/backend/schema"
 )
-
-// busGuestMount is where the socket's directory appears inside a node.
-const busGuestMount = "/bus"
 
 // Manager is a scenario's Medium A: it owns the signal values and runs the
 // front that serves them. Run serves them until its context ends.
 type Manager struct {
-	front  *front
-	busDir string
+	front *front
 }
 
 // Build returns the medium of a validated scenario: one zero-valued signal
 // per signal a node reads or writes, its front listening on socketPath with at most
-// maxConns connections. GuestMounts mounts socketPath's directory, so that
-// directory must hold only this socket.
+// maxConns connections. The nodes that run the runner mount socketPath's directory,
+// so it must hold only this socket.
 func Build(sc *schema.Scenario, socketPath string, maxConns int) *Manager {
 	values := make(map[string]*Signal)
 	for _, n := range sc.Nodes {
@@ -37,7 +31,7 @@ func Build(sc *schema.Scenario, socketPath string, maxConns int) *Manager {
 			values[id] = &Signal{Writer: n.Name}
 		}
 	}
-	return &Manager{front: newFront(values, socketPath, maxConns), busDir: filepath.Dir(socketPath)}
+	return &Manager{front: newFront(values, socketPath, maxConns)}
 }
 
 // Read returns every signal of the scenario by id. The values are of one instant: a
@@ -51,14 +45,4 @@ func (m *Manager) Read() map[string]Signal {
 // fails.
 func (m *Manager) Run(ctx context.Context) error {
 	return m.front.serve(ctx)
-}
-
-// GuestMounts returns the socket directory mount, at /bus, for a node that
-// runs the node-runner, and nothing for any other: GET answers with the
-// process ground truth.
-func (m *Manager) GuestMounts(node schema.Node) []medium.Mount {
-	if !node.RunsNodeRunner() {
-		return nil
-	}
-	return []medium.Mount{{HostPath: m.busDir, ContainerPath: busGuestMount}}
 }

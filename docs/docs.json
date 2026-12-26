@@ -28,203 +28,62 @@
         {
           "title": "Protocol and SDK",
           "pages": [
-            {
-              "file": "modules/proto.md",
-              "label": "proto"
-            },
-            {
-              "file": "modules/sdk/python.md",
-              "label": "sdk/python"
-            }
+            "modules/proto.md",
+            "modules/sdk/python.md"
           ]
         },
         {
           "title": "Backend modules",
           "pages": [
-            {
-              "file": "modules/backend/adapters/docker.md",
-              "label": "adapters/docker"
-            },
-            {
-              "file": "modules/backend/adapters/dot11.md",
-              "label": "adapters/dot11"
-            },
-            {
-              "file": "modules/backend/adapters/github.md",
-              "label": "adapters/github"
-            },
-            {
-              "file": "modules/backend/adapters/gitstore.md",
-              "label": "adapters/gitstore"
-            },
-            {
-              "file": "modules/backend/adapters/host.md",
-              "label": "adapters/host"
-            },
-            {
-              "file": "modules/backend/adapters/internal/capset.md",
-              "label": "adapters/internal/capset"
-            },
-            {
-              "file": "modules/backend/adapters/internal/nsthread.md",
-              "label": "adapters/internal/nsthread"
-            },
-            {
-              "file": "modules/backend/adapters/netlink.md",
-              "label": "adapters/netlink"
-            },
-            {
-              "file": "modules/backend/adapters/nftables.md",
-              "label": "adapters/nftables"
-            },
-            {
-              "file": "modules/backend/adapters/packetcap.md",
-              "label": "adapters/packetcap"
-            },
-            {
-              "file": "modules/backend/adapters/socketcan.md",
-              "label": "adapters/socketcan"
-            },
-            {
-              "file": "modules/backend/api.md",
-              "label": "api"
-            },
-            {
-              "file": "modules/backend/cmd/heracles.md",
-              "label": "cmd/heracles"
-            },
-            {
-              "file": "modules/backend/config.md",
-              "label": "config"
-            },
-            {
-              "file": "modules/backend/domain/capture.md",
-              "label": "domain/capture"
-            },
-            {
-              "file": "modules/backend/domain/deployment.md",
-              "label": "domain/deployment"
-            },
-            {
-              "file": "modules/backend/domain/deployment/qmp.md",
-              "label": "domain/deployment/qmp"
-            },
-            {
-              "file": "modules/backend/domain/github.md",
-              "label": "domain/github"
-            },
-            {
-              "file": "modules/backend/domain/medium.md",
-              "label": "domain/medium"
-            },
-            {
-              "file": "modules/backend/domain/medium/canbus.md",
-              "label": "domain/medium/canbus"
-            },
-            {
-              "file": "modules/backend/domain/medium/ethernet.md",
-              "label": "domain/medium/ethernet"
-            },
-            {
-              "file": "modules/backend/domain/medium/hardware.md",
-              "label": "domain/medium/hardware"
-            },
-            {
-              "file": "modules/backend/domain/medium/signalloop.md",
-              "label": "domain/medium/signalloop"
-            },
-            {
-              "file": "modules/backend/domain/medium/wifi.md",
-              "label": "domain/medium/wifi"
-            },
-            {
-              "file": "modules/backend/domain/nodesignals.md",
-              "label": "domain/nodesignals"
-            },
-            {
-              "file": "modules/backend/domain/openplc.md",
-              "label": "domain/openplc"
-            },
-            {
-              "file": "modules/backend/domain/scenario.md",
-              "label": "domain/scenario"
-            },
-            {
-              "file": "modules/backend/domain/scenario/storage.md",
-              "label": "domain/scenario/storage"
-            },
-            {
-              "file": "modules/backend/domain/tutorial.md",
-              "label": "domain/tutorial"
-            },
-            {
-              "file": "modules/backend/domain/vcs.md",
-              "label": "domain/vcs"
-            },
-            {
-              "file": "modules/backend/domain/vmimage.md",
-              "label": "domain/vmimage"
-            },
-            {
-              "file": "modules/backend/logging.md",
-              "label": "logging"
-            },
-            {
-              "file": "modules/backend/orchestration.md",
-              "label": "orchestration"
-            },
-            {
-              "file": "modules/backend/orchestration/diagnostics.md",
-              "label": "orchestration/diagnostics"
-            },
-            {
-              "file": "modules/backend/orchestration/events.md",
-              "label": "orchestration/events"
-            },
-            {
-              "file": "modules/backend/orchestration/githubauth.md",
-              "label": "orchestration/githubauth"
-            },
-            {
-              "file": "modules/backend/orchestration/hostusage.md",
-              "label": "orchestration/hostusage"
-            },
-            {
-              "file": "modules/backend/orchestration/management.md",
-              "label": "orchestration/management"
-            },
-            {
-              "file": "modules/backend/orchestration/observer.md",
-              "label": "orchestration/observer"
-            },
+            "modules/backend/adapters/docker.md",
+            "modules/backend/adapters/dot11.md",
+            "modules/backend/adapters/github.md",
+            "modules/backend/adapters/gitstore.md",
+            "modules/backend/adapters/host.md",
+            "modules/backend/adapters/internal/capset.md",
+            "modules/backend/adapters/internal/nsthread.md",
+            "modules/backend/adapters/netlink.md",
+            "modules/backend/adapters/nftables.md",
+            "modules/backend/adapters/packetcap.md",
+            "modules/backend/adapters/socketcan.md",
+            "modules/backend/api.md",
+            "modules/backend/cmd/heracles.md",
+            "modules/backend/config.md",
+            "modules/backend/domain/capture.md",
+            "modules/backend/domain/deployment.md",
+            "modules/backend/domain/deployment/qmp.md",
+            "modules/backend/domain/github.md",
+            "modules/backend/domain/medium.md",
+            "modules/backend/domain/medium/canbus.md",
+            "modules/backend/domain/medium/ethernet.md",
+            "modules/backend/domain/medium/hardware.md",
+            "modules/backend/domain/medium/signalloop.md",
+            "modules/backend/domain/medium/wifi.md",
+            "modules/backend/domain/nodesignals.md",
+            "modules/backend/domain/openplc.md",
+            "modules/backend/domain/scenario.md",
+            "modules/backend/domain/scenario/storage.md",
+            "modules/backend/domain/tutorial.md",
+            "modules/backend/domain/vcs.md",
+            "modules/backend/domain/vmimage.md",
+            "modules/backend/logging.md",
+            "modules/backend/orchestration.md",
+            "modules/backend/orchestration/diagnostics.md",
+            "modules/backend/orchestration/events.md",
+            "modules/backend/orchestration/githubauth.md",
+            "modules/backend/orchestration/hostusage.md",
+            "modules/backend/orchestration/management.md",
+            "modules/backend/orchestration/observer.md",
             {
               "file": "modules/backend/orchestration/observer/modelproxy.md",
               "label": "orchestration/observer/modelproxy"
             },
-            {
-              "file": "modules/backend/orchestration/registry.md",
-              "label": "orchestration/registry"
-            },
-            {
-              "file": "modules/backend/orchestration/session.md",
-              "label": "orchestration/session"
-            },
-            {
-              "file": "modules/backend/orchestration/sources.md",
-              "label": "orchestration/sources"
-            },
-            {
-              "file": "modules/backend/orchestration/vcs.md",
-              "label": "orchestration/vcs"
-            },
-            {
-              "file": "modules/backend/schema.md",
-              "label": "schema"
-            },
-            {
-              "file": "modules/backend/schema/render.md",
-              "label": "schema/render"
-            }
+            "modules/backend/orchestration/registry.md",
+            "modules/backend/orchestration/session.md",
+            "modules/backend/orchestration/sources.md",
+            "modules/backend/orchestration/vcs.md",
+            "modules/backend/schema.md",
+            "modules/backend/schema/render.md"
           ]
         },
         {
@@ -257,10 +116,7 @@
           "title": "Quality and delivery",
           "pages": [
             "quality.md",
-            {
-              "file": "modules/e2e.md",
-              "label": "e2e"
-            },
+            "modules/e2e.md",
             {
               "file": "modules/packaging.md",
               "label": "packaging"

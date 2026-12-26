@@ -3,8 +3,7 @@
 # Its OPC UA server listens on 62541, not the 4840 of an opcua binding's default.
 #
 # The image does not start without the EULA variable and the administrator's
-# credentials; the ones here are for a disposable lab. A node that sets one
-# variable replaces the whole list, so it repeats the others.
+# credentials; the ones here are for a disposable lab.
 #
 # Licensing and trial behavior are the vendor's; restarting a node is not a
 # guarantee about the state of the license.

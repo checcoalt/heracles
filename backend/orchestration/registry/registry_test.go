@@ -1,46 +1,34 @@
 package registry
 
 import (
-	"context"
 	"slices"
 	"strconv"
 	"sync"
 	"testing"
 )
 
-// newEntry returns a running scenario whose session is name.
-func newEntry(name string) *RunningScenario[string] {
-	return &RunningScenario[string]{Session: name, Done: make(chan struct{})}
-}
-
-// sessions returns the session of each of r's entries, in Entries order.
-func sessions(r *Registry[string]) []string {
-	var out []string
-	for _, rs := range r.Entries() {
-		out = append(out, rs.Session)
-	}
-	return out
+// newEntry returns a running scenario.
+func newEntry() *RunningScenario {
+	return &RunningScenario{Done: make(chan struct{})}
 }
 
 // TestAdd checks Add accepts a fresh id, rejects a duplicate while keeping the
 // first entry, and accepts the id again once it is removed.
 func TestAdd(t *testing.T) {
-	r := New[string]()
-	_, cancel := context.WithCancelCause(t.Context())
-	defer cancel(nil)
-	first := &RunningScenario[string]{Session: "first", Cancel: cancel, Done: make(chan struct{})}
+	r := New()
+	first := newEntry()
 
 	if !r.Add("a", first) {
 		t.Fatal("Add of a fresh id = false, want true")
 	}
-	if r.Add("a", newEntry("second")) {
+	if r.Add("a", newEntry()) {
 		t.Fatal("Add of a running id = true, want false")
 	}
-	if got := r.Get("a"); got != first || got.Session != "first" || got.Cancel == nil || got.Done != first.Done {
+	if got := r.Get("a"); got != first {
 		t.Fatalf("Get after a rejected Add = %+v, want the first entry", got)
 	}
 	r.Remove("a")
-	again := newEntry("again")
+	again := newEntry()
 	if !r.Add("a", again) || r.Get("a") != again {
 		t.Fatal("Add after Remove did not register the new entry")
 	}
@@ -48,14 +36,14 @@ func TestAdd(t *testing.T) {
 
 // TestLookup checks Get and IsRunning agree on present and absent ids.
 func TestLookup(t *testing.T) {
-	r := New[string]()
-	entry := newEntry("a")
+	r := New()
+	entry := newEntry()
 	r.Add("a", entry)
 
 	tests := []struct {
 		name    string
 		id      string
-		want    *RunningScenario[string]
+		want    *RunningScenario
 		running bool
 	}{
 		{name: "registered id is found", id: "a", want: entry, running: true},
@@ -77,21 +65,22 @@ func TestLookup(t *testing.T) {
 // TestRemove checks Remove deletes only its id and is a no-op for an id that
 // is not running.
 func TestRemove(t *testing.T) {
+	a, b := newEntry(), newEntry()
 	tests := []struct {
 		name   string
 		remove string
-		want   []string
+		want   []*RunningScenario
 	}{
-		{name: "running id is removed", remove: "a", want: []string{"b"}},
-		{name: "unknown id leaves the others", remove: "missing", want: []string{"a", "b"}},
+		{name: "running id is removed", remove: "a", want: []*RunningScenario{b}},
+		{name: "unknown id leaves the others", remove: "missing", want: []*RunningScenario{a, b}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := New[string]()
-			r.Add("a", newEntry("a"))
-			r.Add("b", newEntry("b"))
+			r := New()
+			r.Add("a", a)
+			r.Add("b", b)
 			r.Remove(tt.remove)
-			if got := sessions(r); !slices.Equal(got, tt.want) {
+			if got := r.Entries(); !slices.Equal(got, tt.want) {
 				t.Fatalf("Entries() after Remove(%q) = %v, want %v", tt.remove, got, tt.want)
 			}
 			if r.IsRunning(tt.remove) {
@@ -105,35 +94,28 @@ func TestRemove(t *testing.T) {
 // sorted by id whatever the order they were added in, and nil for an empty
 // registry.
 func TestEntries(t *testing.T) {
-	r := New[string]()
+	r := New()
 	if entries := r.Entries(); entries != nil {
 		t.Fatalf("Entries() on an empty registry = %#v, want nil", entries)
 	}
-	added := map[string]*RunningScenario[string]{}
-	for _, id := range []string{"c", "a", "b"} {
-		added[id] = newEntry(id)
-		r.Add(id, added[id])
-	}
-	entries := r.Entries()
-	if got := sessions(r); !slices.Equal(got, []string{"a", "b", "c"}) {
-		t.Fatalf("Entries() sessions = %v, want [a b c]", got)
-	}
-	for i, id := range []string{"a", "b", "c"} {
-		if entries[i] != added[id] {
-			t.Errorf("Entries()[%d] = %p, want the entry added for %q", i, entries[i], id)
-		}
+	a, b, c := newEntry(), newEntry(), newEntry()
+	r.Add("c", c)
+	r.Add("a", a)
+	r.Add("b", b)
+	if got, want := r.Entries(), []*RunningScenario{a, b, c}; !slices.Equal(got, want) {
+		t.Fatalf("Entries() = %v, want %v", got, want)
 	}
 }
 
 // TestConcurrentUse checks concurrent adds, lookups and removes leave the
 // registry empty and race-free (run with -race).
 func TestConcurrentUse(t *testing.T) {
-	r := New[string]()
+	r := New()
 	var wg sync.WaitGroup
 	for i := range 50 {
 		id := "s" + strconv.Itoa(i)
 		wg.Go(func() {
-			if !r.Add(id, newEntry(id)) {
+			if !r.Add(id, newEntry()) {
 				t.Errorf("Add(%q) = false, want true", id)
 			}
 			if !r.IsRunning(id) {

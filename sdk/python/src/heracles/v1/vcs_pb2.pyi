@@ -25,14 +25,6 @@ class ChangeKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CHANGE_KIND_DELETED: _ClassVar[ChangeKind]
     CHANGE_KIND_MODIFIED: _ClassVar[ChangeKind]
 
-class FileMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    FILE_MODE_UNSPECIFIED: _ClassVar[FileMode]
-    FILE_MODE_REGULAR: _ClassVar[FileMode]
-    FILE_MODE_EXECUTABLE: _ClassVar[FileMode]
-    FILE_MODE_SYMLINK: _ClassVar[FileMode]
-    FILE_MODE_SUBMODULE: _ClassVar[FileMode]
-
 class VersionControlReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     VERSION_CONTROL_REASON_UNSPECIFIED: _ClassVar[VersionControlReason]
@@ -87,11 +79,6 @@ CHANGE_KIND_UNSPECIFIED: ChangeKind
 CHANGE_KIND_ADDED: ChangeKind
 CHANGE_KIND_DELETED: ChangeKind
 CHANGE_KIND_MODIFIED: ChangeKind
-FILE_MODE_UNSPECIFIED: FileMode
-FILE_MODE_REGULAR: FileMode
-FILE_MODE_EXECUTABLE: FileMode
-FILE_MODE_SYMLINK: FileMode
-FILE_MODE_SUBMODULE: FileMode
 VERSION_CONTROL_REASON_UNSPECIFIED: VersionControlReason
 VERSION_CONTROL_REASON_NOT_LINKED: VersionControlReason
 VERSION_CONTROL_REASON_ALREADY_LINKED: VersionControlReason
@@ -309,42 +296,36 @@ class RemoteStatus(_message.Message):
     def __init__(self, verified_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., freshness: _Optional[_Union[RemoteFreshness, str]] = ..., base: _Optional[_Union[Comparison, _Mapping]] = ..., branch: _Optional[_Union[Comparison, _Mapping]] = ...) -> None: ...
 
 class Commit(_message.Message):
-    __slots__ = ("hash", "parents", "author_name", "author_email", "authored_at", "message", "published")
+    __slots__ = ("hash", "parents", "author_name", "authored_at", "message", "published")
     HASH_FIELD_NUMBER: _ClassVar[int]
     PARENTS_FIELD_NUMBER: _ClassVar[int]
     AUTHOR_NAME_FIELD_NUMBER: _ClassVar[int]
-    AUTHOR_EMAIL_FIELD_NUMBER: _ClassVar[int]
     AUTHORED_AT_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     PUBLISHED_FIELD_NUMBER: _ClassVar[int]
     hash: str
     parents: _containers.RepeatedScalarFieldContainer[str]
     author_name: str
-    author_email: str
     authored_at: _timestamp_pb2.Timestamp
     message: str
     published: bool
-    def __init__(self, hash: _Optional[str] = ..., parents: _Optional[_Iterable[str]] = ..., author_name: _Optional[str] = ..., author_email: _Optional[str] = ..., authored_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., message: _Optional[str] = ..., published: _Optional[bool] = ...) -> None: ...
+    def __init__(self, hash: _Optional[str] = ..., parents: _Optional[_Iterable[str]] = ..., author_name: _Optional[str] = ..., authored_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., message: _Optional[str] = ..., published: _Optional[bool] = ...) -> None: ...
 
 class Change(_message.Message):
-    __slots__ = ("path", "kind", "from_mode", "to_mode", "from_size", "to_size", "patch", "no_patch")
+    __slots__ = ("path", "kind", "from_size", "to_size", "patch", "no_patch")
     PATH_FIELD_NUMBER: _ClassVar[int]
     KIND_FIELD_NUMBER: _ClassVar[int]
-    FROM_MODE_FIELD_NUMBER: _ClassVar[int]
-    TO_MODE_FIELD_NUMBER: _ClassVar[int]
     FROM_SIZE_FIELD_NUMBER: _ClassVar[int]
     TO_SIZE_FIELD_NUMBER: _ClassVar[int]
     PATCH_FIELD_NUMBER: _ClassVar[int]
     NO_PATCH_FIELD_NUMBER: _ClassVar[int]
     path: str
     kind: ChangeKind
-    from_mode: FileMode
-    to_mode: FileMode
     from_size: int
     to_size: int
     patch: str
     no_patch: str
-    def __init__(self, path: _Optional[str] = ..., kind: _Optional[_Union[ChangeKind, str]] = ..., from_mode: _Optional[_Union[FileMode, str]] = ..., to_mode: _Optional[_Union[FileMode, str]] = ..., from_size: _Optional[int] = ..., to_size: _Optional[int] = ..., patch: _Optional[str] = ..., no_patch: _Optional[str] = ...) -> None: ...
+    def __init__(self, path: _Optional[str] = ..., kind: _Optional[_Union[ChangeKind, str]] = ..., from_size: _Optional[int] = ..., to_size: _Optional[int] = ..., patch: _Optional[str] = ..., no_patch: _Optional[str] = ...) -> None: ...
 
 class CreateBranchRequest(_message.Message):
     __slots__ = ("scenario_id", "expected_binding", "name")

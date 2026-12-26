@@ -278,13 +278,12 @@ func toProtoBinding(b vcs.Binding) *heraclesv1.Binding {
 // toProtoCommit maps a commit description.
 func toProtoCommit(c vcs.CommitInfo) *heraclesv1.Commit {
 	return &heraclesv1.Commit{
-		Hash:        c.Hash,
-		Parents:     c.Parents,
-		AuthorName:  c.Author.Name,
-		AuthorEmail: c.Author.Email,
-		AuthoredAt:  timestamppb.New(c.Author.When),
-		Message:     c.Message,
-		Published:   c.Published,
+		Hash:       c.Hash,
+		Parents:    c.Parents,
+		AuthorName: c.Author.Name,
+		AuthoredAt: timestamppb.New(c.Author.When),
+		Message:    c.Message,
+		Published:  c.Published,
 	}
 }
 
@@ -300,22 +299,11 @@ var changeKindToProto = map[vcs.ChangeKind]heraclesv1.ChangeKind{
 	vcs.ChangeModified: heraclesv1.ChangeKind_CHANGE_KIND_MODIFIED,
 }
 
-// fileModeToProto maps tree entry modes; the zero mode (an absent side)
-// reads as unspecified.
-var fileModeToProto = map[vcs.Mode]heraclesv1.FileMode{
-	vcs.ModeRegular:    heraclesv1.FileMode_FILE_MODE_REGULAR,
-	vcs.ModeExecutable: heraclesv1.FileMode_FILE_MODE_EXECUTABLE,
-	vcs.ModeSymlink:    heraclesv1.FileMode_FILE_MODE_SYMLINK,
-	vcs.ModeSubmodule:  heraclesv1.FileMode_FILE_MODE_SUBMODULE,
-}
-
 // toProtoChange maps one change.
 func toProtoChange(c vcs.Change) *heraclesv1.Change {
 	return &heraclesv1.Change{
 		Path:     c.Path,
 		Kind:     changeKindToProto[c.Kind],
-		FromMode: fileModeToProto[c.FromMode],
-		ToMode:   fileModeToProto[c.ToMode],
 		FromSize: c.FromSize,
 		ToSize:   c.ToSize,
 		Patch:    c.Patch,
