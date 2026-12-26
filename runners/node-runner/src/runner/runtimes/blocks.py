@@ -15,6 +15,10 @@ from __future__ import annotations
 
 import math
 
+#: How close to its preset, in seconds, a timer counts as there: half the
+#: shortest dt, above the rounding error of a dt summed over days of scans.
+_TIMER_TOLERANCE = 5e-4
+
 
 def _require_positive(name: str, value: float) -> float:
     """Return value if strictly positive, else raise ``ValueError``."""
@@ -37,6 +41,12 @@ def _clamp(value: float, low: float, high: float) -> float:
     if value > high:
         return high
     return value
+
+
+def _advance(elapsed: float, dt: float, pt: float) -> float:
+    """Return a timer's elapsed time one ``dt`` later, exactly ``pt`` once it gets there."""
+    elapsed += dt
+    return pt if elapsed > pt - _TIMER_TOLERANCE else elapsed
 
 
 class Pid:
@@ -164,7 +174,7 @@ class TimerOn:
         """Step the timer with the input and cycle time; return ``Q``."""
         _require_positive("dt", dt)
         if in_:
-            self._elapsed = min(self._pt, self._elapsed + dt)
+            self._elapsed = _advance(self._elapsed, dt, self._pt)
             self._q = self._elapsed >= self._pt
         else:
             self._elapsed = 0.0
@@ -203,7 +213,7 @@ class TimerOff:
             self._elapsed = 0.0
             self._q = True
         elif self._q:
-            self._elapsed = min(self._pt, self._elapsed + dt)
+            self._elapsed = _advance(self._elapsed, dt, self._pt)
             self._q = self._elapsed < self._pt
         return self._q
 

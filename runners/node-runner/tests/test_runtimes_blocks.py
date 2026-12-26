@@ -194,3 +194,31 @@ def test_falling_edge_pulses_once() -> None:
     assert edge.update(True) is False
     assert edge.update(False) is True  # falls
     assert edge.update(False) is False  # held false
+
+
+@pytest.mark.parametrize("dt_ms", [1, 10, 20, 50, 100, 200, 500])
+def test_timers_last_their_preset_in_whole_scans(dt_ms: int) -> None:
+    """A preset of n scans is reached at the n-th, whatever the rounding of the summed dt."""
+    for scans in (*range(1, 31), 1000):
+        on, off = (timer(scans * dt_ms / 1000) for timer in (TimerOn, TimerOff))
+        off.update(True, dt_ms / 1000)
+        held = [on.update(True, dt_ms / 1000) for _ in range(scans)]
+        kept = [off.update(False, dt_ms / 1000) for _ in range(scans)]
+        assert held == [False] * (scans - 1) + [True]
+        assert kept == [True] * (scans - 1) + [False]
+        assert on.elapsed == off.elapsed == scans * dt_ms / 1000
+
+
+def test_a_timer_of_hours_lasts_its_preset() -> None:
+    """The rounding summed over millions of scans does not delay a long timer."""
+    dt, scans = 0.005, 3_100_000  # 4.3 hours
+    on = TimerOn(scans * dt)
+    early = any(on.update(True, dt) for _ in range(scans - 1))
+    assert not early
+    assert on.update(True, dt)
+
+
+def test_a_preset_between_two_scans_is_reached_at_the_later() -> None:
+    """A preset that is no multiple of dt ends at the first scan past it."""
+    on = TimerOn(0.25)
+    assert [on.update(True, 0.1) for _ in range(3)] == [False, False, True]
