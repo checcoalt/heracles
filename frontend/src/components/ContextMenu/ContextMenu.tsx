@@ -1,14 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-} from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayerDismiss } from '../../hooks/useAnchoredLayer';
 import type { MenuEntry } from '../Menu';
 import { MenuList, focusMenuItem } from '../Menu/MenuList';
 import '../Menu/Menu.css';
@@ -30,7 +21,7 @@ export interface ContextMenuProps {
   /** Called on Esc, Tab, a click outside, scroll, resize, and after an item is chosen. */
   onClose: () => void;
   /** The element focus returns to when the menu closes by Esc or by choosing. */
-  returnFocus?: HTMLElement | null;
+  returnFocus: HTMLElement | null;
 }
 
 /** Places the menu's corner at the point, flipping left or up to stay inside the window. */
@@ -59,10 +50,12 @@ export function placeAtPoint(layer: HTMLElement, at: MenuPoint, margin = 8): voi
  */
 export function ContextMenu({ at, label, entries, title, onClose, returnFocus }: ContextMenuProps) {
   const ref = useRef<HTMLUListElement>(null);
+  const anchor = useRef<HTMLElement>(null);
   const id = useId();
   const open = at !== null;
 
   useLayoutEffect(() => {
+    anchor.current = returnFocus;
     const l = ref.current;
     if (!l) return;
     if (open) {
@@ -70,35 +63,9 @@ export function ContextMenu({ at, label, entries, title, onClose, returnFocus }:
       placeAtPoint(l, at);
       focusMenuItem(l, 0);
     } else if (l.matches(':popover-open')) l.hidePopover();
-  }, [open, at]);
+  }, [open, at, returnFocus]);
 
-  useEffect(() => {
-    if (!open) return;
-    const outside = (e: Event) => !(e.target instanceof Node && ref.current?.contains(e.target));
-    const onPointer = (e: PointerEvent) => {
-      if (outside(e)) onClose();
-    };
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      onClose();
-      returnFocus?.focus();
-    };
-    const onScroll = (e: Event) => {
-      // Only what holds the element the menu is about moves it; a log scrolling elsewhere does not.
-      if (outside(e) && (!returnFocus || (e.target as Node).contains(returnFocus))) onClose();
-    };
-    document.addEventListener('pointerdown', onPointer);
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', onClose);
-    return () => {
-      document.removeEventListener('pointerdown', onPointer);
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onClose);
-    };
-  }, [open, onClose, returnFocus]);
+  useLayerDismiss(open, anchor, ref, onClose, true);
 
   const choose = (run: () => void) => {
     onClose();
@@ -126,26 +93,17 @@ export interface ContextMenuSpec {
   title?: ReactNode;
 }
 
-/** The handlers a target spreads to open its context menu. */
-export interface ContextMenuTriggerProps {
-  onContextMenu: (e: MouseEvent<HTMLElement | SVGElement>) => void;
-  onKeyDown: (e: KeyboardEvent<HTMLElement | SVGElement>) => void;
-}
-
 /** True for the keys that open a context menu from the keyboard: the Menu key and Shift+F10. */
 export function isContextMenuKey(e: { key: string; shiftKey: boolean }): boolean {
   return e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10');
 }
 
 /**
- * Context menus for many targets with one menu element. `trigger(spec)` gives the handlers a target
- * spreads (right click opens at the pointer, Menu key or Shift+F10 at the element's bottom-left);
- * `openAt` opens one from code; render `menu` once.
+ * One context menu for many targets: `openAt` opens it at a point with a target's entries, from the
+ * element focus returns to; render `menu` once.
  */
 export function useContextMenu(): {
-  trigger: (spec: () => ContextMenuSpec) => ContextMenuTriggerProps;
   openAt: (spec: ContextMenuSpec, at: MenuPoint, origin: HTMLElement | null) => void;
-  close: () => void;
   menu: ReactNode;
 } {
   const [state, setState] = useState<{
@@ -159,24 +117,6 @@ export function useContextMenu(): {
   const openAt = useCallback((spec: ContextMenuSpec, at: MenuPoint, origin: HTMLElement | null) => {
     setState({ spec, at, origin });
   }, []);
-  const asHtml = (el: Element): HTMLElement | null => (el instanceof HTMLElement ? el : null);
-  const trigger = useCallback(
-    (spec: () => ContextMenuSpec): ContextMenuTriggerProps => ({
-      onContextMenu: (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        openAt(spec(), { x: e.clientX, y: e.clientY }, asHtml(e.currentTarget));
-      },
-      onKeyDown: (e) => {
-        if (!isContextMenuKey(e)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const r = e.currentTarget.getBoundingClientRect();
-        openAt(spec(), { x: r.left, y: r.bottom }, asHtml(e.currentTarget));
-      },
-    }),
-    [openAt],
-  );
   const menu = (
     <ContextMenu
       at={state?.at ?? null}
@@ -187,5 +127,5 @@ export function useContextMenu(): {
       returnFocus={state?.origin ?? null}
     />
   );
-  return { trigger, openAt, close, menu };
+  return { openAt, menu };
 }

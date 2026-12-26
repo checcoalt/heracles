@@ -14,7 +14,13 @@ function Target({ onDelete, title }: { onDelete: () => void; title?: string }) {
     <>
       <button
         type="button"
-        {...ctx.trigger(() => ({ label: 'Actions for plc-1', entries, ...(title ? { title } : {}) }))}
+        onContextMenu={(e) => {
+          ctx.openAt(
+            { label: 'Actions for plc-1', entries, ...(title ? { title } : {}) },
+            { x: e.clientX, y: e.clientY },
+            e.currentTarget,
+          );
+        }}
       >
         plc-1
       </button>
@@ -36,16 +42,40 @@ describe('ContextMenu', () => {
     expect(document.activeElement).toBe(target);
   });
 
-  it('opens from Shift+F10 with its title, and Esc returns focus to the target', async () => {
+  it('shows its title, and Esc returns focus to the target', async () => {
     render(<Target onDelete={() => undefined} title="Ethernet, plc-1 eth1 to sw-1 eth2" />);
     const target = screen.getByRole('button', { name: 'plc-1' });
-    target.focus();
-    fireEvent.keyDown(target, { key: 'F10', shiftKey: true });
+    fireEvent.contextMenu(target);
     const menu = document.querySelector('[role="menu"]');
     expect(menu?.getAttribute('aria-label')).toBe('Actions for plc-1');
     expect(menu?.textContent).toContain('Ethernet, plc-1 eth1 to sw-1 eth2');
     await userEvent.keyboard('{Escape}');
     expect(document.activeElement).toBe(target);
+  });
+
+  it('closes on a press outside it, on its target too, and stays on one inside', () => {
+    render(<Target onDelete={() => undefined} />);
+    const target = screen.getByRole('button', { name: 'plc-1' });
+    fireEvent.contextMenu(target);
+    fireEvent.pointerDown(screen.getByRole('menuitem', { name: 'Delete', hidden: true }));
+    expect(document.querySelector('[role="menu"]')?.matches(':popover-open')).toBe(true);
+    fireEvent.pointerDown(target);
+    expect(document.querySelector('[role="menu"]')?.matches(':popover-open') ?? false).toBe(false);
+  });
+
+  it('closes when the window or what holds its target moves, not when its own list scrolls', () => {
+    render(<Target onDelete={() => undefined} />);
+    const target = screen.getByRole('button', { name: 'plc-1' });
+    const menu = () => document.querySelector('[role="menu"]');
+    const isOpen = () => menu()?.matches(':popover-open') ?? false;
+    fireEvent.contextMenu(target);
+    fireEvent.scroll(menu() ?? document);
+    expect(isOpen()).toBe(true);
+    fireEvent.scroll(document);
+    expect(isOpen()).toBe(false);
+    fireEvent.contextMenu(target);
+    fireEvent(window, new Event('resize'));
+    expect(isOpen()).toBe(false);
   });
 
   it('knows the keys that open it', () => {

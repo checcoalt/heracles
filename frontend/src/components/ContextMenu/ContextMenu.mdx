@@ -7,9 +7,9 @@ import { Meta } from '@storybook/addon-docs/blocks';
 Menu's list, opened at a point: on right click at the pointer, or from the keyboard (the Menu key
 or Shift+F10) at the bottom-left of the focused element.
 
-In code: `const ctx = useContextMenu()`, spread `ctx.trigger(() => ({ label, entries, title }))` on
-each target, render `ctx.menu` once. `ctx.openAt(spec, { x, y }, origin)` opens one from code. The
-component itself is `<ContextMenu at entries label title onClose returnFocus />`.
+In code: `const ctx = useContextMenu()`, call `ctx.openAt({ label, entries, title }, { x, y }, origin)`
+from a target's `onContextMenu` and from its `onKeyDown` when `isContextMenuKey(e)`, and render
+`ctx.menu` once. The component itself is `<ContextMenu at entries label title onClose returnFocus />`.
 
 ## When to use
 

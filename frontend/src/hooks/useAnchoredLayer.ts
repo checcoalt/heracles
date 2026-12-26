@@ -52,26 +52,39 @@ export function useAnchoredLayer(
     }
   }, [open, trigger, layer]);
 
+  useLayerDismiss(open, trigger, layer, onClose);
+}
+
+/**
+ * Closes an open layer on a click outside it, Esc, a window resize, or scrolling what holds `anchor`,
+ * the element it belongs to. Esc returns focus to the anchor. A click on a trigger is left to the
+ * trigger, which toggles the layer; with `anchorCloses` a click there closes it too.
+ */
+export function useLayerDismiss(
+  open: boolean,
+  anchor: RefObject<HTMLElement | null>,
+  layer: RefObject<HTMLElement | null>,
+  onClose: (reason: 'escape' | 'outside' | 'scroll') => void,
+  anchorCloses = false,
+): void {
   useEffect(() => {
     if (!open) return;
-    const inside = (e: Event) =>
-      e.target instanceof Node &&
-      ((trigger.current?.contains(e.target) ?? false) || (layer.current?.contains(e.target) ?? false));
+    const holds = (el: HTMLElement | null, e: Event) => e.target instanceof Node && !!el?.contains(e.target);
     const onPointer = (e: PointerEvent) => {
-      if (!inside(e)) onClose('outside');
+      if (!holds(layer.current, e) && (anchorCloses || !holds(anchor.current, e))) onClose('outside');
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
       onClose('escape');
-      // The trigger may be a wrapper around the button.
-      const t = trigger.current;
+      // The anchor may be a wrapper around the button.
+      const a = anchor.current;
       const focusable = 'input, button, [href], [tabindex]';
-      (t?.matches(focusable) ? t : t?.querySelector<HTMLElement>(focusable))?.focus();
+      (a?.matches(focusable) ? a : a?.querySelector<HTMLElement>(focusable))?.focus();
     };
     const onScroll = (e: Event) => {
-      // Only what holds the trigger moves it away from the layer; a log scrolling elsewhere does not.
-      if (!(e.target instanceof Node) || e.target.contains(trigger.current)) onClose('scroll');
+      // Only what holds the anchor moves it away from the layer; a log scrolling elsewhere does not.
+      if (!(e.target instanceof Node) || e.target.contains(anchor.current)) onClose('scroll');
     };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
@@ -83,5 +96,5 @@ export function useAnchoredLayer(
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onScroll);
     };
-  }, [open, trigger, layer, onClose]);
+  }, [open, anchor, layer, onClose, anchorCloses]);
 }

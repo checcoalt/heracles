@@ -28,7 +28,7 @@ export { EmptyState, Skeleton } from './EmptyState';
 export type { EmptyStateProps, SkeletonProps } from './EmptyState';
 export { Menu } from './Menu';
 export { ContextMenu, isContextMenuKey, useContextMenu } from './ContextMenu';
-export type { ContextMenuProps, ContextMenuSpec, ContextMenuTriggerProps, MenuPoint } from './ContextMenu';
+export type { ContextMenuProps, ContextMenuSpec, MenuPoint } from './ContextMenu';
 export type { MenuEntry, MenuProps } from './Menu';
 export { Facts, Popover } from './Popover';
 export type { FactsProps, PopoverProps } from './Popover';
