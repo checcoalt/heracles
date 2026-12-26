@@ -1654,3 +1654,46 @@ print(*(name for name in heavy if name in sys.modules))
     result = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert set(result.stdout.split()) == loaded
+
+
+class _SlowStack(_FakeStack):
+    """A stack double whose stop waits, as a client does for a peer that never answers."""
+
+    def __init__(self, name: str, wait_s: float) -> None:
+        super().__init__(name)
+        self._wait_s = wait_s
+
+    def stop(self) -> None:
+        time.sleep(self._wait_s)
+        super().stop()
+
+
+def test_a_node_stops_its_stacks_together_and_leaves_the_stuck_ones(
+    bus_front: FakeFront, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Slow stops overlap, and one past the limit is named instead of holding the node."""
+    monkeypatch.setattr("runner.node._STOP_LIMIT_S", 0.5)
+    runtime = NodeRuntime(load(json.dumps(_IDLE_JSON)))
+    slow = [_SlowStack(name, 0.3) for name in ("a", "b", "c")]
+    stuck = _SlowStack("d", 2.0)
+    runtime._stacks = [*slow, stuck]
+    began = time.monotonic()
+    with caplog.at_level("INFO", logger="runner"):
+        runtime._teardown()
+    assert 0.5 <= time.monotonic() - began < 0.9
+    assert all(stack.stopped for stack in slow)
+    assert [(r.getMessage(), r.__dict__["part"]) for r in caplog.records] == [
+        ("teardown abandoned", "_SlowStack stack")
+    ]
+
+
+def test_an_openplc_node_waits_for_every_stack_to_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its process goes on, so no stack may touch the image table once the bridge has stopped."""
+    monkeypatch.setattr("runner.node._STOP_LIMIT_S", 0.1)
+    openplc = {k: v for k, v in _IDLE_JSON.items() if k != "controller"}
+    openplc["openplc"] = {"io": {}, "step_ms": 10}
+    runtime = NodeRuntime(load(json.dumps(openplc)), ProcessMemoryBackend(ProcessMemory()))
+    slow = _SlowStack("a", 0.5)
+    runtime._stacks = [slow]
+    runtime._teardown()
+    assert slow.stopped

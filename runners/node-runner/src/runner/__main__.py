@@ -73,4 +73,7 @@ def _on_stop(stop: Callable[[], None]) -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    code = main(sys.argv[1:])
+    sys.stdout.flush()
+    # Not sys.exit: it would wait for a library's thread stuck on a peer or a name lookup
+    os._exit(code)

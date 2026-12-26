@@ -133,7 +133,7 @@ sequenceDiagram
     Main->>RT: stop() on SIGTERM or SIGINT
     RT->>Bus: close()
     RT->>Step: close()
-    RT->>Stacks: stop() in reverse order
+    RT->>Stacks: stop(), all together, 3 s at most
 ```
 
 `main` loads the spec and configures logging from it; a usage error exits 2 and a spec
@@ -147,7 +147,10 @@ frozen while it waits, by a pause or by the host, takes one step as soon as it w
 instant passed; after its first step, `step timing` counts the instants in between as `missed`, a
 pause's included. Stacks
 start right after the first step, so no client ever reads a value the runtime has not computed.
-Every part is released however `run` ends, and a failing release is a WARN line, not an error.
+Every part is released however `run` ends, and a failing release is a WARN line, not an error. The
+stacks stop together: one still waiting for a peer that does not answer after 3 s is named in a WARN
+line and ends with the process, before the container's grace runs out. An `openplc` node, whose
+process goes on, waits for all of them.
 
 ### Runtimes
 

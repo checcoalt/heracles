@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import queue
 import time
 from collections.abc import Callable
 from dataclasses import fields, replace
 from datetime import UTC, datetime
+from threading import Thread
 from typing import TYPE_CHECKING, TypeVar, cast
 
 from runner.logging_setup import ATTRS, TRACE
@@ -60,6 +62,11 @@ _HIL_DEVICE = "/dev/heracles-hil"
 MODBUS_REGISTER_MAP = "register_map"
 OPENPLC_REGISTER_MAP = "openplc"
 
+
+#: How long, in seconds, a node that is its own process waits for all its stacks
+#: to stop: less than the backend's default ``deployment.stop_timeout``, 5 s,
+#: after which it is killed.
+_STOP_LIMIT_S = 3.0
 
 #: Nanoseconds in a second and in a millisecond: the grid is in CLOCK_MONOTONIC ns.
 _NS_PER_SECOND = 1_000_000_000
@@ -649,6 +656,8 @@ class NodeRuntime:
         memory = ProcessMemory()
         self._backend = backend if backend is not None else ProcessMemoryBackend(memory)
         self._name = spec.name
+        # The OpenPLC runtime outlives its bridge: no stack may still run there after a stop
+        self._stop_limit_s = _STOP_LIMIT_S if backend is None else math.inf
         self._stepper = _build_stepper(spec, memory)
         try:
             self._bus = _build_bus(spec, self._backend)
@@ -713,11 +722,27 @@ class NodeRuntime:
             self._logger.log(TRACE, "stack started", extra={"stack": type(stack).__name__})
 
     def _teardown(self) -> None:
-        """Release every part, best-effort; each part is safe to release unstarted."""
+        """Release every part, best-effort; each part is safe to release unstarted.
+
+        A stack still stopping after `_STOP_LIMIT_S`, its peer not answering,
+        is left to end with the process; an openplc node waits for all.
+        """
         self._safe(self._bus.close, "field bus")
         self._safe(self._stepper.close, "stepper")
-        for stack in reversed(self._stacks):
-            self._safe(stack.stop, f"{type(stack).__name__} stack")
+        # A client waits for its request in progress, so together, not one after the other
+        stops = []
+        for stack in self._stacks:
+            what = f"{type(stack).__name__} stack"
+            stops.append(Thread(target=self._safe, args=(stack.stop, what), name=what, daemon=True))
+            stops[-1].start()
+        deadline = time.monotonic() + self._stop_limit_s
+        for stop in stops:
+            left = max(deadline - time.monotonic(), 0)
+            stop.join(None if left == math.inf else left)
+            if stop.is_alive():
+                self._logger.warning(
+                    "teardown abandoned", extra={"node": self._name, "part": stop.name}
+                )
 
     def _safe(self, action: Callable[[], None], what: str) -> None:
         """Run a teardown action, logging (not raising) on failure."""

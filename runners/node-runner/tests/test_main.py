@@ -239,3 +239,19 @@ def test_a_stop_while_the_node_is_assembled_ends_it_at_once(
         finally:
             process.kill()
     assert (process.returncode, output) == (0, "")
+
+
+def test_a_thread_left_behind_does_not_hold_the_process(tmp_path: Path) -> None:
+    """The process ends with its node, though a library's thread is still waiting."""
+    script = (
+        "import threading, time\nthreading.Thread(target=time.sleep, args=(30,)).start()\n1 / 0\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-m", "runner", _controller_spec(tmp_path, script)],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert done.returncode == 1
+    assert 'msg="node failed"' in done.stdout
