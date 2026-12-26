@@ -12,6 +12,7 @@ import {
   toDraft,
 } from './nodeTypeForm';
 import { SAMPLE_NODE_TYPES } from './sampleNodeTypes';
+import type { ImageSpec } from './types';
 
 const ctx = { isNew: true, taken: new Set(['dvwa']) };
 const base = { revision: '0' };
@@ -50,6 +51,16 @@ describe('field checks', () => {
     expect(allow('10.0.0.0/8:502')).toBeUndefined();
     expect(allow('fd00::1:443')).toMatch(/host/);
     expect(allow('pypi.org')).toMatch(/host/);
+    for (const host of ['http//x', 'a b', '10.0.0.0/33', '999.1.1.1', '-x.org'])
+      expect(allow(`${host}:443`)).toMatch(/host/);
+  });
+  it('user: a name or a number, with its group after a colon', () => {
+    const user = (value: string) => {
+      const d = newDraft('image');
+      return checkDraft({ ...d, image: { ...d.image, user: value } }, ctx)['image.user'];
+    };
+    for (const ok of ['', ' root ', '1000:1000', 'www-data:adm']) expect(user(ok)).toBeUndefined();
+    for (const bad of ['a b', 'a:', 'a:b:c']) expect(user(bad)).toMatch(/uid:gid/);
   });
   it('resolver: empty, an IPv4 address or a node name', () => {
     expect(resolverError('')).toBeUndefined();
@@ -103,6 +114,30 @@ describe('checkDraft', () => {
       'image.env.1': 'Write KEY=value.',
     });
   });
+  it('takes any name of a variable, one with dots included', () => {
+    const d = newDraft('image');
+    const image = { ...d.image, ref: 'x', env: ['discovery.type=single-node', '=x'] };
+    expect(checkDraft({ ...d, name: 'x', id: 'x', image }, ctx)).toEqual({
+      'image.env.1': 'Write KEY=value.',
+    });
+  });
+  it('a package list needs a base image and a package, no entry left empty', () => {
+    const d = newDraft('image');
+    const check = (change: Partial<ImageSpec>) =>
+      checkDraft({ ...d, name: 'x', id: 'x', image: { ...d.image, source: 'packages', ...change } }, ctx);
+    expect(Object.keys(check({}))).toEqual(['image.base', 'image.apt']);
+    expect(check({ base: 'debian:12', pip: ['scapy'] })).toEqual({});
+    expect(Object.keys(check({ base: 'debian:12', apt: ['nmap', ' '] }))).toEqual(['image.apt.1']);
+  });
+  it('asks of an image only what the runtime of the node takes', () => {
+    const d = newDraft('image');
+    const check = (wireRuntime: string, change: Partial<ImageSpec> = {}) =>
+      checkDraft({ ...d, name: 'x', id: 'x', image: { ...d.image, wireRuntime, ...change } }, ctx);
+    // A plant and a controller run the image of Heracles, with or without packages.
+    expect(check('plant', { source: 'packages' })).toEqual({});
+    expect(check('openplc')).toEqual({});
+    expect(check('network')).toEqual({});
+  });
   it('a vm needs a disk', () => {
     expect(checkDraft({ ...newDraft('vm'), name: 'x', id: 'x' }, ctx)['vm.disk']).toMatch(/disk/);
   });
@@ -112,6 +147,7 @@ describe('tabOf', () => {
   it('maps a field key to its tab', () => {
     expect(tabOf('name', 'image')).toBe('general');
     expect(tabOf('image.ports.2', 'image')).toBe('network');
+    expect(tabOf('image.apt.0', 'image')).toBe('image');
     expect(tabOf('image.cpu', 'image')).toBe('resources');
     expect(tabOf('image.env.0', 'image')).toBe('execution');
     expect(tabOf('vm.disk', 'vm')).toBe('guest');

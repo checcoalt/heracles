@@ -1,8 +1,8 @@
-import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf';
 import { describe, expect, it, vi } from 'vitest';
 import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
 import type { CustomNodeType } from '../features/nodeTypes/types';
-import { NodeTypeSchema, type NodeSchema } from './generated/heracles/v1/topology_pb';
+import { NodeTypeSchema } from './generated/heracles/v1/topology_pb';
 import { DEFAULT_ICON } from '../icons/namedIcon';
 
 const management = vi.hoisted(() => ({
@@ -73,7 +73,7 @@ describe('nodeToWire and typeFromWire', () => {
     expect(bare.name).toBe('x');
   });
 
-  it('send back what the page does not edit, and keep a package list as it came', () => {
+  it('send back what the page does not edit, with the packages it does', () => {
     const base = create(NodeTypeSchema, {
       id: 'kali',
       node: {
@@ -89,13 +89,23 @@ describe('nodeToWire and typeFromWire', () => {
       },
     });
     const shown = typeFromWire(base);
-    expect(shown.image?.source).toBe('packages');
-    expect(shown.image?.packages).toEqual({ base: 'kalilinux/kali-rolling', list: ['nmap', 'scapy'] });
+    if (!shown.image) throw new Error('no image');
+    expect(shown.image).toMatchObject({
+      source: 'packages',
+      base: 'kalilinux/kali-rolling',
+      apt: ['nmap'],
+      pip: ['scapy'],
+    });
     const node = nodeToWire({ ...shown, name: 'Kali 2' }, base.node);
     expect(node.ui?.label).toBe('Kali 2');
-    expect(node.image?.source.case).toBe('packages');
+    expect(node.image).toEqual(base.node?.image);
     expect(node.protocols).toHaveLength(1);
     expect(node.security?.usernsMode).toBe('host');
+    const image = { ...shown.image, base: 'debian:12', apt: ['nmap', ' hydra ', ''], pip: [] };
+    expect(nodeToWire({ ...shown, image }, base.node).image?.source).toMatchObject({
+      case: 'packages',
+      value: { base: 'debian:12', apt: ['nmap', 'hydra'], pip: [] },
+    });
   });
 
   it('keep the runtime of a type the form shows as a container, and set only what was edited', () => {
@@ -107,14 +117,7 @@ describe('nodeToWire and typeFromWire', () => {
     expect(saved.security).toBeUndefined();
   });
 
-  it('tell a network device, which takes no command, from another container', () => {
-    const image = (node: MessageInitShape<typeof NodeSchema>) =>
-      typeFromWire(create(NodeTypeSchema, { id: 'x', node })).image;
-    expect(image({ runtime: 'network', networkDevice: { mode: 'switch' } })?.networkDevice).toBe(true);
-    expect(image({ runtime: 'image' })?.networkDevice).toBeUndefined();
-  });
-
-  it('writes no process cap, and leaves one lifted in the file as it is', () => {
+  it('writes no process limit, a lifted one and a number, each as it is read', () => {
     const node = nodeToWire(DVWA);
     if (DVWA.image)
       expect(
@@ -126,8 +129,11 @@ describe('nodeToWire and typeFromWire', () => {
     });
     const shown = typeFromWire(lifted);
     if (!shown.image) throw new Error('no image');
+    expect(shown.image.pidsLimit).toBe(0);
     const saved = nodeToWire({ ...shown, image: { ...shown.image, readonlyRootfs: true } }, lifted.node);
     expect(saved.security).toMatchObject({ pidsLimit: 0n, readonlyRootfs: true });
+    const limited = nodeToWire({ ...shown, image: { ...shown.image, pidsLimit: null } }, lifted.node);
+    expect(limited.security?.pidsLimit).toBeUndefined();
   });
 
   it('carries why a type cannot be read, which the editor then does not offer', () => {

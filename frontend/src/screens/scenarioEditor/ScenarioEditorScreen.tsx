@@ -12,6 +12,7 @@ import type { RunCalls } from '../../api/run';
 import type { ShellConnector } from './terminal/types';
 import { useScenarioSync } from './useScenarioSync';
 import { useCanvas } from './canvas/useCanvas';
+import { NodeSourcesContext } from './config/configContext';
 import { withSignals, type OpenScenario } from '../../api/topology';
 import { oneAtATime } from '../../api/oneAtATime';
 import { SignalsNotice } from './SignalsNotice';
@@ -228,74 +229,76 @@ export function ScenarioEditorScreen({
   };
   return (
     <>
-      <ScenarioEditor
-        key={scenario.id}
-        scenario={{ id: scenario.id, name: scenario.name }}
-        save={autosave.save}
-        online={autosave.problem?.kind !== 'offline'}
-        notice={<SaveNotice autosave={autosave} />}
-        cornerNotice={<SignalsNotice signals={signals} />}
-        {...(vcs.branch ? { branch: vcs.branch } : {})}
-        run={run}
-        actions={{ ...editorRun.actions, onRetryConnection: autosave.retry }}
-        problems={editorRun.problems}
-        onRetryCheck={editorRun.onRetryCheck}
-        library={library}
-        onSaveType={(type) => {
-          void saveType(type);
-        }}
-        terminalTabs={terminal.tabs}
-        terminalNodes={engine.model.nodes.map((n) => ({
-          name: n.node.name,
-          running: ops.running(n.node.name),
-          actor: n.node.wire.actor,
-          vm: n.node.wire.runtime === 'vm',
-        }))}
-        onOpenTerminalTab={terminal.onOpenTab}
-        onCloseTerminalTab={terminal.onCloseTab}
-        onShowTerminalTabs={terminal.onShowTabs}
-        connectShell={connectShell}
-        readSignals={readSignals}
-        liveLinks={editorRun.links}
-        onConditionLink={async (a, change) => {
-          await runCalls.conditionLink(scenario.id, a, change);
-          await editorRun.refresh();
-        }}
-        {...(runId && { conversation })}
-        onStopNode={ops.onStopNode}
-        onStartNode={ops.onStartNode}
-        onRestartNode={ops.onRestartNode}
-        onResetNode={ops.onResetNode}
-        engine={{ ...engine, model: shown }}
-        snapshots={ops.snapshots}
-        onDownloadLogs={ops.onDownloadLogs}
-        files={scenarioFiles.paths}
-        pictures={pictures}
-        sampleHost={diagnosticsApi.sampleHost}
-        protocolLibrary={opened.protocols}
-        runtimeOf={ops.runtimeOf}
-        onMore={(a) => {
-          if (a === 'details' || a === 'duplicate' || a === 'export') setOpen(a);
-        }}
-        panels={{
-          files: (
-            <FilesPanel
-              {...scenarioFiles.panel}
-              files={scenarioFiles.panel.files.map((f) => {
-                const git = vcs.gitMarks.get(f.path);
-                return { ...f, users: users.get(f.path) ?? [], ...(git && { git }) };
-              })}
-              deployed={isDeployed(run.phase)}
-              onShowChange={setChangeOf}
-            />
-          ),
-          vcs: <VersionControlPanel {...vcs.panel} />,
-        }}
-        onOpenTutorial={() => {
-          void navigate('/tutorials');
-        }}
-        {...(startPanel && { initial: { panel: startPanel } })}
-      />
+      <NodeSourcesContext value={{ fileCalls: scenarioFiles.panel, signals }}>
+        <ScenarioEditor
+          key={scenario.id}
+          scenario={{ id: scenario.id, name: scenario.name }}
+          save={autosave.save}
+          online={autosave.problem?.kind !== 'offline'}
+          notice={<SaveNotice autosave={autosave} />}
+          cornerNotice={<SignalsNotice signals={signals} />}
+          {...(vcs.branch ? { branch: vcs.branch } : {})}
+          run={run}
+          actions={{ ...editorRun.actions, onRetryConnection: autosave.retry }}
+          problems={editorRun.problems}
+          onRetryCheck={editorRun.onRetryCheck}
+          library={library}
+          onSaveType={(type) => {
+            void saveType(type);
+          }}
+          terminalTabs={terminal.tabs}
+          terminalNodes={engine.model.nodes.map((n) => ({
+            name: n.node.name,
+            running: ops.running(n.node.name),
+            actor: n.node.wire.actor,
+            vm: n.node.wire.runtime === 'vm',
+          }))}
+          onOpenTerminalTab={terminal.onOpenTab}
+          onCloseTerminalTab={terminal.onCloseTab}
+          onShowTerminalTabs={terminal.onShowTabs}
+          connectShell={connectShell}
+          readSignals={readSignals}
+          liveLinks={editorRun.links}
+          onConditionLink={async (a, change) => {
+            await runCalls.conditionLink(scenario.id, a, change);
+            await editorRun.refresh();
+          }}
+          {...(runId && { conversation })}
+          onStopNode={ops.onStopNode}
+          onStartNode={ops.onStartNode}
+          onRestartNode={ops.onRestartNode}
+          onResetNode={ops.onResetNode}
+          engine={{ ...engine, model: shown }}
+          snapshots={ops.snapshots}
+          onDownloadLogs={ops.onDownloadLogs}
+          files={scenarioFiles.paths}
+          pictures={pictures}
+          sampleHost={diagnosticsApi.sampleHost}
+          protocolLibrary={opened.protocols}
+          runtimeOf={ops.runtimeOf}
+          onMore={(a) => {
+            if (a === 'details' || a === 'duplicate' || a === 'export') setOpen(a);
+          }}
+          panels={{
+            files: (
+              <FilesPanel
+                {...scenarioFiles.panel}
+                files={scenarioFiles.panel.files.map((f) => {
+                  const git = vcs.gitMarks.get(f.path);
+                  return { ...f, users: users.get(f.path) ?? [], ...(git && { git }) };
+                })}
+                deployed={isDeployed(run.phase)}
+                onShowChange={setChangeOf}
+              />
+            ),
+            vcs: <VersionControlPanel {...vcs.panel} />,
+          }}
+          onOpenTutorial={() => {
+            void navigate('/tutorials');
+          }}
+          {...(startPanel && { initial: { panel: startPanel } })}
+        />
+      </NodeSourcesContext>
       <LeaveDialog
         open={leaving && (autosave.problem !== undefined || unsavedFiles)}
         subject={scenario.name || scenario.id}

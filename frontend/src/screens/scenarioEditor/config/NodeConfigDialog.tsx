@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import {
   Banner,
   Button,
@@ -14,7 +14,7 @@ import {
   focusFirstError,
   useFormValidator,
 } from '../../../components';
-import { panelOf, type PanelProps } from '../../../features/nodeTypes/editorTabs';
+import { AllowedDestinations, panelOf, type PanelProps } from '../../../features/nodeTypes/editorTabs';
 import { errorColumn, joinPort, splitPort } from '../../../format/entryParts';
 import { checkDraft, type Draft } from '../../../features/nodeTypes/nodeTypeForm';
 import type { NodeInterface, TopologyNodeData } from '../topology/types';
@@ -30,6 +30,7 @@ import { sameConditioning, type Conditioning } from '../../../api/conditioning';
 import { OverviewTab } from './OverviewTab';
 import { ControllerTab, DnsTab, HardwareTab, OpenPlcTab, PlantTab, ProxyTab } from './RunnerTabs';
 import { ProtocolsTab } from './ProtocolsTab';
+import { NodeSourcesContext } from './configContext';
 import type { ConfigContext, SectionProps } from './sectionProps';
 import { configFromWire, configured } from '../../../api/nodeConfig';
 import { withDefault } from '../../../api/configured';
@@ -77,7 +78,8 @@ export interface LinkChange {
  * dialog frames it; a showcase can lay every tab out at once.
  */
 export function useNodeConfig(props: NodeConfigDialogProps) {
-  const { taken, ctx, deployed = false, problems = [], onSave, onClose } = props;
+  const { taken, deployed = false, problems = [], onSave, onClose } = props;
+  const ctx = { ...props.ctx, ...useContext(NodeSourcesContext) };
   const readOnly = props.locked !== undefined;
   // The node as it was opened: a change saved elsewhere meanwhile joins this draft on Save only.
   const [opened] = useState(props.node);
@@ -108,15 +110,15 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   const current = tabs.includes(tab) ? tab : (tabs[0] ?? 'overview');
 
   // Only the draft fields this node shows are checked; its image, once it was changed.
-  const imageEdited = (['source', 'ref', 'dockerfile'] as const).some(
-    (k) => cfg.draft.image[k] !== initialCfg.draft.image[k],
+  const imageEdited = (['source', 'ref', 'dockerfile', 'base', 'apt', 'pip'] as const).some(
+    (k) => !same(cfg.draft.image[k], initialCfg.draft.image[k]),
   );
   const shown = (k: string) =>
     cfg.runtime === 'vm'
       ? k.startsWith('vm.')
       : cfg.runtime === 'container' &&
         k.startsWith('image.') &&
-        (imageEdited || !/^image\.(ref|dockerfile)$/.test(k));
+        (imageEdited || !/^image\.(ref|dockerfile|base|apt|pip)/.test(k));
   const draftErrors = Object.fromEntries(
     Object.entries(checkDraft(cfg.draft, { isNew: false, taken: new Set() })).filter(([k]) => shown(k)),
   );
@@ -190,7 +192,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     setInterfaces,
     cfg,
     set: (change) => {
-      setCfg((c) => ({ ...c, ...change }));
+      setCfg((c) => ({ ...c, ...(typeof change === 'function' ? change(c) : change) }));
     },
     errorOf,
     blur,
@@ -277,13 +279,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
       case 'container':
         return (
           <div className="sc-cfg-tab">
-            {cfg.runner ? (
-              <p className="sc-cfg-hint">
-                {name} runs the {tabLabel(cfg.runner)} runner image; what follows is added to it.
-              </p>
-            ) : (
-              panelOf('image', panel)
-            )}
+            {panelOf('image', panel)}
             {panelOf('execution', panel)}
             {panelOf('storage', panel)}
             <PartsTable
@@ -359,19 +355,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
                     setImage({ egress: v === 'internet' || v === 'allowlist' ? v : 'none' });
                   }}
                 />
-                {img.egress === 'allowlist' && (
-                  <EntryList
-                    label="Allowed destinations"
-                    noun="destination"
-                    mono
-                    placeholder="e.g. pypi.org:443"
-                    hint="A host or a subnet, then its port."
-                    values={img.allow}
-                    onChange={(allow) => {
-                      setImage({ allow });
-                    }}
-                  />
-                )}
+                {img.egress === 'allowlist' && <AllowedDestinations {...panel} />}
               </FieldGroup>
             )}
           </div>

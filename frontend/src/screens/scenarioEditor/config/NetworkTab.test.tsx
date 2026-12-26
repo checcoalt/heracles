@@ -26,7 +26,15 @@ function open(device: MessageInitShape<typeof NetworkDeviceConfigSchema>, deploy
         wire: create(NodeSchema, { name: 'r1', runtime: 'network', networkDevice: device }),
       }}
       taken={new Set()}
-      ctx={{ aps: [], buses: [], files: [], dnsNodes: ['dns-1'], protocols: [], networkScript }}
+      ctx={{
+        aps: [],
+        buses: [],
+        files: [],
+        fileUsers: new Map(),
+        dnsNodes: ['dns-1'],
+        protocols: [],
+        networkScript,
+      }}
       initialTab="Network"
       locked={deployed ? 'Stop the scenario to change the topology.' : undefined}
       onSave={onSave}

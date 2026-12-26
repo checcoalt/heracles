@@ -120,6 +120,13 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
 
 - **Node configuration** (`config/NodeConfigDialog`): tabs by node kind, a draft until Save, read
   only while deployed with Runtime first. Container, Security and VM reuse the My nodes panels.
+  The script, FMU or program of a node is picked among the scenario's files, or brought in from its field
+  (`FilePick`): Upload, and for a script Edit script and New script, which names the file, writes a working
+  example of the node's kind and opens the editor on it. They run on the calls of the Files panel, with its
+  rules (`NodeSourcesContext`); a file made there stays when the node's dialog is cancelled.
+  Signals lists what the node's saved code declares, from the read the canvas uses, or why it does not say;
+  the sensors and actuators of a real device are written there. A host port or device is named as in
+  Settings, with the names this host has offered. The model providers of an actor move up and down.
   Network shows the settings the device's mode takes, which its type fixes (switch, router or
   firewall); each routing protocol has a card of its own beside them, added and removed there. What is
   wrong or missing is marked, and neither saves nor renders; an empty rule is left out. **View script**

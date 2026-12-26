@@ -57,7 +57,7 @@ describe('opening the editor', () => {
     await expect(opened?.saveType(type)).rejects.toThrow('taken');
   });
 
-  it('opens without its signals, which are read apart: the field bus ones by node id, and why a node has none', async () => {
+  it('opens without its signals, which are read apart: by node id, the memory of a PLC beside the field bus, and why a node has none', async () => {
     backend.management.getScenario.mockResolvedValue(
       create(GetScenarioResponseSchema, {
         scenario: { topology: { nodes: [{ id: 'id-plc', name: 'plc' }, { name: 'tank' }] } },
@@ -71,9 +71,9 @@ describe('opening the editor', () => {
           {
             node: 'plc',
             signals: [
-              { name: 'level', direction: SignalDirection.INPUT },
+              { name: 'level', direction: SignalDirection.INPUT, address: '%ID0' },
               { name: 'valve', direction: SignalDirection.OUTPUT },
-              { name: 'count', direction: SignalDirection.MEMORY },
+              { name: 'count', direction: SignalDirection.MEMORY, address: '%MD0' },
             ],
           },
           { node: 'tank', error: 'files/tank.py does not exist' },
@@ -86,9 +86,10 @@ describe('opening the editor', () => {
           'id-plc',
           {
             list: [
-              { name: 'level', output: false },
+              { name: 'level', output: false, address: '%ID0' },
               { name: 'valve', output: true },
             ],
+            memory: [{ name: 'count', address: '%MD0' }],
           },
         ],
         ['tank', { list: [], error: 'files/tank.py does not exist' }],

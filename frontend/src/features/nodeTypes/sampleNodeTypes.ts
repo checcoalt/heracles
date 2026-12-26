@@ -130,7 +130,7 @@ export const SAMPLE_NODE_TYPES: readonly CustomNodeType[] = [
   }),
 ];
 
-/** A package-list image type, which this page shows read-only. */
+/** A type whose image is built from a package list. */
 export const SAMPLE_PACKAGES_TYPE: CustomNodeType = {
   id: 'snort_sensor',
   name: 'Snort sensor',
@@ -143,7 +143,8 @@ export const SAMPLE_PACKAGES_TYPE: CustomNodeType = {
   image: {
     ...EMPTY_IMAGE,
     source: 'packages',
-    packages: { base: 'debian:12-slim', list: ['snort', 'tcpdump', 'iproute2'] },
+    base: 'debian:12-slim',
+    apt: ['snort', 'tcpdump', 'iproute2'],
   },
   revision: '1',
 };

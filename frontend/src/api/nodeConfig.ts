@@ -54,16 +54,6 @@ export function configFromWire(n: Node): NodeConfig {
   const runner = RUNNERS.has(n.runtime) ? (n.runtime as RunnerKind) : undefined;
   const sec = n.security;
   const plant = n.plant?.source;
-  const io = n.openplc?.io ?? {};
-  // A runner's signals, by the side they are on; OpenPLC also places each at a located variable.
-  const signals = (inputs: readonly string[], outputs: readonly string[]) => ({
-    inputs: inputs.map((signal) => ({ signal, at: io[signal] ?? '' })),
-    outputs: outputs.map((signal) => ({ signal, at: io[signal] ?? '' })),
-  });
-  const sides = n.openplc
-    ? signals(n.openplc.inputs, n.openplc.outputs)
-    : // A plant reads its actuators and writes its sensors.
-      signals(n.plant?.actuators ?? [], n.plant?.sensors ?? []);
   return {
     runtime,
     ...(runner && { runner }),
@@ -77,8 +67,10 @@ export function configFromWire(n: Node): NodeConfig {
     openplc: { program: n.openplc?.program ?? '', stepMs: stepOf(n.openplc?.step) },
     plant: {
       model: plant?.case ?? 'script',
-      file: plant?.value ?? '',
+      files: { script: '', fmu: '', device: '', ...(plant?.case && { [plant.case]: plant.value }) },
       stepMs: stepOf(n.plant?.step),
+      sensors: n.plant?.sensors ?? [],
+      actuators: n.plant?.actuators ?? [],
     },
     controller: { script: n.controller?.script ?? '', stepMs: stepOf(n.controller?.step) },
     proxy: { upstream: n.proxy?.upstream ?? '', ports: (n.proxy?.ports ?? []).map(String) },
@@ -88,7 +80,6 @@ export function configFromWire(n: Node): NodeConfig {
       port: n.hardware?.port ?? '',
       mode: n.hardware?.mode === 'passthrough' ? 'passthrough' : 'macvlan',
     },
-    ...sides,
     protocols: n.protocols.map((b, i) => ({
       id: String(i),
       protocol: b.protocol,
@@ -96,7 +87,8 @@ export function configFromWire(n: Node): NodeConfig {
       settings: { ...b.config },
       signals: Object.entries(b.signals).map(([signal, address]) => ({ signal, address })),
     })),
-    providers: n.modelProviders.map((p) => ({
+    providers: n.modelProviders.map((p, i) => ({
+      id: String(i),
       name: p.name,
       model: p.model,
       baseUrl: p.baseUrl,
@@ -165,7 +157,7 @@ function applyConfig(node: Node, cfg: NodeConfig): void {
     );
 }
 
-/** Writes the settings of a node's runner; its signals are read from its code, so they stay as they are. */
+/** Writes the settings of a node's runner; only a real device lists its signals, the others' are in their code. */
 function writeRunner(node: Node, cfg: NodeConfig, runner: RunnerKind): void {
   switch (runner) {
     case 'openplc':
@@ -175,7 +167,9 @@ function writeRunner(node: Node, cfg: NodeConfig, runner: RunnerKind): void {
       return;
     case 'plant':
       node.plant ??= create(PlantSchema);
-      node.plant.source = { case: cfg.plant.model, value: cfg.plant.file };
+      node.plant.source = { case: cfg.plant.model, value: cfg.plant.files[cfg.plant.model] };
+      node.plant.sensors = cfg.plant.model === 'device' ? [...cfg.plant.sensors] : [];
+      node.plant.actuators = cfg.plant.model === 'device' ? [...cfg.plant.actuators] : [];
       setStep(node.plant, cfg.plant.stepMs);
       return;
     case 'controller':

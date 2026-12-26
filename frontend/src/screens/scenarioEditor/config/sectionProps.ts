@@ -4,6 +4,25 @@ import type { SceneLink } from '../topology/TopologyScene';
 import type { Conditioning } from '../../../api/conditioning';
 import type { NodeInterface, TopologyNodeData } from '../topology/types';
 import type { NodeConfig, TabId } from './nodeConfig';
+import type { DeclaredSignals } from './configTypes';
+import type { Resource } from '../../../hooks/useResource';
+import type { FileEditorCalls } from '../files/FileEditorLoader';
+import type { FilesPanelProps } from '../files/FilesPanel';
+import type { UploadCalls } from '../files/useUpload';
+import type { FileUser } from '../files/types';
+
+/** The read of what the nodes' code declares, by node id. */
+export type SignalsRead = Pick<
+  Resource<ReadonlyMap<string, DeclaredSignals>>,
+  'status' | 'data' | 'failure' | 'stale' | 'reload'
+>;
+
+/** What the open scenario gives the dialog beside its canvas. */
+export interface NodeSources {
+  /** The calls of the Files panel: a file is written, edited and uploaded from its field with the same ones. */
+  fileCalls?: FileEditorCalls & UploadCalls & Pick<FilesPanelProps, 'files' | 'folders' | 'onCreateFile'>;
+  signals?: SignalsRead;
+}
 
 /** A Wi-Fi network a station can join: an access point in the scenario. */
 export interface WifiNetwork {
@@ -12,12 +31,14 @@ export interface WifiNetwork {
 }
 
 /** What the scenario offers the dialog's choices. */
-export interface ConfigContext {
+export interface ConfigContext extends NodeSources {
   aps: readonly WifiNetwork[];
   /** The CAN buses, with the nodes on each. */
   buses: readonly { name: string; members: readonly string[] }[];
   /** Files of src/files, for scripts, programs and the files a container gets. */
   files: readonly string[];
+  /** What uses each file, by its path. */
+  fileUsers: ReadonlyMap<string, readonly FileUser[]>;
   /** Nodes that serve DNS, offered as resolvers. */
   dnsNodes: readonly string[];
   /** The protocol library. */
@@ -34,7 +55,8 @@ export interface SectionProps {
   interfaces: readonly NodeInterface[];
   setInterfaces: (next: readonly NodeInterface[]) => void;
   cfg: NodeConfig;
-  set: (change: Partial<NodeConfig>) => void;
+  /** Changes parts of the draft; a function gets the draft as it is when the change is made. */
+  set: (change: Partial<NodeConfig> | ((now: NodeConfig) => Partial<NodeConfig>)) => void;
   errorOf: (key: string) => string | undefined;
   blur: (key: string) => void;
   ctx: ConfigContext;

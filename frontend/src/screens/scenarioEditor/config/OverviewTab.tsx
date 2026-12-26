@@ -41,6 +41,7 @@ export function OverviewTab(p: SectionProps) {
     p.cfg,
     (iface) => p.farEnds.get(`${p.node.name} ${iface}`),
     p.ctx.protocols,
+    { inputs: p.node.inputs?.total ?? 0, outputs: p.node.outputs?.total ?? 0 },
   );
   const own = p.reset ? configured(p.node.wire, p.cfg).configured.filter((f) => !UNRESET.has(f)) : [];
   return (

@@ -8,7 +8,7 @@ export interface Code {
   caption?: string;
 }
 
-export interface LoadedCodeProps {
+interface LoadedCodeProps {
   /** What is read, as a failure names it: "the file". */
   what: string;
   language: CodeLanguage;
@@ -17,7 +17,7 @@ export interface LoadedCodeProps {
 }
 
 /** A text read from the backend, read-only. */
-export function LoadedCode({ what, language, load }: LoadedCodeProps) {
+function LoadedCode({ what, language, load }: LoadedCodeProps) {
   const code = useResource(load);
   if (code.status === 'failed')
     return <LoadFailedNotice what={what} reason={code.failure} onRetry={code.reload} />;

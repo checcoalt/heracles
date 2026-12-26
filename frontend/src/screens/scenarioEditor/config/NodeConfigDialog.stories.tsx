@@ -25,6 +25,7 @@ const CTX = {
   ),
   buses: [{ name: 'can-a', members: ['plc-1', 'ecu-1'] }],
   files: ['files/plc/plc1.st', 'files/plc/plant.py'],
+  fileUsers: new Map(),
   dnsNodes: [],
   protocols: SAMPLE_PROTOCOLS,
   networkScript: () => Promise.resolve(SCRIPT),

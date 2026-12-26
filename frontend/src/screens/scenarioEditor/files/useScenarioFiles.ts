@@ -161,9 +161,7 @@ export function useScenarioFiles(api: ScenarioFilesApi, saveCanvas: () => Promis
         // One at a time: the shared revisions line them up anyway, and the first failure stops the rest.
         for (const file of list) await api.save(joinPath(folder, file.name), file, read);
       }),
-    onCreateFile: (path) => {
-      start(`create ${path}`, (read) => api.save(path, '', read));
-    },
+    onCreateFile: (path, content = '') => mutate(`create ${path}`, (read) => api.save(path, content, read)),
     onCreateFolder: (path) => {
       start(`create ${path}/`, (read) => api.makeFolder(path, read));
     },

@@ -8,6 +8,7 @@ import {
   TrashIcon,
   useNamedIcon,
 } from '../../icons';
+import { count } from '../../format/plural';
 import type { CustomNodeType } from '../../features/nodeTypes/types';
 
 /** What a row can ask the page to do. */
@@ -38,7 +39,7 @@ export function sourceText(t: CustomNodeType): string {
   const i = t.image;
   if (!i) return '';
   if (i.source === 'ref') return i.ref;
-  if (i.source === 'packages') return `${String(i.packages?.list.length ?? 0)} packages`;
+  if (i.source === 'packages') return count(i.apt.length + i.pip.length, 'package');
   return i.dockerfile.split('\n').find((l) => l.trim().toUpperCase().startsWith('FROM')) ?? 'Dockerfile';
 }
 

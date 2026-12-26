@@ -17,6 +17,7 @@ const CTX = {
   aps: [],
   buses: [{ name: 'can-a', members: ['plc-1', 'ecu-1'] }],
   files: ['files/plc/plc1.st'],
+  fileUsers: new Map(),
   dnsNodes: [],
   protocols: SAMPLE_PROTOCOLS,
   networkScript: () => Promise.resolve(''),
@@ -349,7 +350,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     screen.getByText('Enter an image, such as nginx:1.27.');
   });
 
-  it('shows the package list of an image, and wants the image that replaces it', async () => {
+  it('shows the packages of an image, and wants the image that replaces it', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     const wire = create(NodeSchema, {
@@ -366,12 +367,28 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
       />,
     );
     await user.click(tab('Container'));
-    screen.getByText('debian:12');
+    screen.getByDisplayValue('debian:12');
+    screen.getByDisplayValue('nmap');
     expect(screen.queryByRole('textbox', { name: 'Dockerfile', hidden: true })).toBeNull();
     await user.click(screen.getByRole('radio', { name: /^Dockerfile/, hidden: true }));
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     expect(onSave).not.toHaveBeenCalled();
     screen.getByText('Write the Dockerfile, or load one from a file.');
+  });
+
+  it.each(['network', 'proxy', 'dns'])('offers no image to a %s node', async (runtime) => {
+    render(
+      <NodeConfigDialog
+        node={{ ...plc, wire: create(NodeSchema, { runtime }) }}
+        taken={new Set()}
+        ctx={CTX}
+        onSave={vi.fn()}
+        onClose={() => undefined}
+      />,
+    );
+    await userEvent.click(tab('Container'));
+    screen.getByText('It runs the image of Heracles, which cannot be changed.');
+    expect(screen.queryByRole('radio', { name: /^Package list/, hidden: true })).toBeNull();
   });
 
   it('offers what the backend takes: AI actor on plain containers, a resolver set by address', async () => {

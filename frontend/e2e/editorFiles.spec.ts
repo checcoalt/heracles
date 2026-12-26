@@ -53,6 +53,71 @@ test('The Files panel lists what the backend reports and saves an edit at the re
   expect(Buffer.from(puts[0]?.content ?? '', 'base64').toString()).toContain('# tuned');
 });
 
+test('A plant gets a new script from its own field: named, edited, saved, and picked', async ({ page }) => {
+  const files = new Map<string, string>();
+  let revision = 1;
+  let topology: { nodes?: { name?: string; plant?: { script?: string } }[] } | undefined;
+  const wrote = () => ({ revision: `r${String((revision += 1))}` });
+  // As the library's plant is placed: a step, and a script the scenario does not have yet.
+  const placed = JSON.parse(JSON.stringify(TOPOLOGY)) as { nodes: { name: string }[] };
+  placed.nodes = placed.nodes.map((n) =>
+    n.name === 'flow-3' ? { ...n, plant: { script: 'files/plant.py', step: '0.100s' } } : n,
+  );
+  await standInBackend(page, {
+    'ManagementService/GetScenario': scenarioAt(placed),
+    'ManagementService/ListScenarioFiles': {
+      fromBody: () => ({
+        ...LISTING,
+        revision: `r${String(revision)}`,
+        entries: [...LISTING.entries, ...[...files.keys()].map((path) => ({ path, sizeBytes: '9' }))],
+      }),
+    },
+    'ManagementService/GetScenarioFile': {
+      fromBody: (body) => ({
+        content: files.get((body as { path: string }).path),
+        revision: `r${String(revision)}`,
+      }),
+    },
+    'ManagementService/PutScenarioFile': {
+      fromBody: (body) => {
+        const { path, content } = body as { path: string; content: string };
+        files.set(path, Buffer.from(content, 'base64').toString());
+        return wrote();
+      },
+    },
+    'ManagementService/PutTopology': {
+      fromBody: (body) => {
+        topology = (body as { topology: typeof topology }).topology;
+        return wrote();
+      },
+    },
+  });
+  await page.goto('/scenarios/modbus-lab');
+  await page.locator('[data-node="flow-3"] .sc-topo-node__body').dblclick();
+  const node = page.getByRole('dialog', { name: /^flow-3/ });
+  await node.getByRole('tab', { name: 'Plant' }).click();
+  await node.getByRole('button', { name: 'New script' }).click();
+  const naming = page.getByRole('dialog', { name: 'New script' });
+  await naming.getByRole('textbox', { name: 'Name' }).fill('tank.py');
+  await naming.getByRole('button', { name: 'Create' }).click();
+  // The editor opens on the example, over the node's dialog.
+  const editor = page.getByRole('dialog', { name: 'files/tank.py' });
+  const text = editor.getByRole('textbox', { name: 'files/tank.py' });
+  await expect(text).toHaveValue(/def derivatives\(state, inputs\):/);
+  await text.press('Control+End');
+  await text.pressSequentially('# tuned');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(toast(page, 'Saved files/tank.py')).toBeVisible();
+  expect(files.get('files/tank.py')).toContain('# tuned');
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeHidden();
+  await expect(node.getByRole('combobox', { name: 'Script' })).toHaveValue('files/tank.py');
+  await node.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect
+    .poll(() => topology?.nodes?.find((n) => n.name === 'flow-3')?.plant?.script)
+    .toBe('files/tank.py');
+});
+
 test('The Files panel says when the text cannot be read, inside the editor', async ({ page }) => {
   await standInBackend(page, {
     'ManagementService/ListScenarioFiles': LISTING,

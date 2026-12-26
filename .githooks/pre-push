@@ -34,7 +34,7 @@ proto+='|sdk/python/(src/heracles/v1/|uv\.lock)|frontend/(src/api/generated/|pac
 typescript="${common}|scripts/(typescript-quality\.sh|check-design-tokens\.py)|frontend/|docs/|tutorials/"
 
 _gate go "$go" bash scripts/go-quality.sh --fast
-_gate python:node-runner "${python}|runners/(node|openplc)-runner/" bash scripts/python-quality.sh --fast --dir runners/node-runner
+_gate python:node-runner "${python}|runners/(node|openplc)-runner/|frontend/src/screens/scenarioEditor/config/[a-zA-Z]+\.py" bash scripts/python-quality.sh --fast --dir runners/node-runner
 _gate python:openplc-runner "${python}|runners/openplc-runner/" bash scripts/python-quality.sh --fast --dir runners/openplc-runner
 _gate python:qemu-runner "${python}|runners/qemu-runner/" bash scripts/python-quality.sh --fast --dir runners/qemu-runner
 _gate python:sdk "${python}|sdk/python/" bash scripts/python-quality.sh --fast --dir sdk/python

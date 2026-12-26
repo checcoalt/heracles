@@ -16,7 +16,7 @@ import {
 } from '../../components';
 import { BoxesIcon, DuplicateIcon, FileIcon, TrashIcon } from '../../icons';
 import { LeaveDialog } from '../../features/leave/LeaveDialog';
-import { DeleteNodeTypeDialog, DuplicateNodeTypeDialog, TypeFile, YamlDrawer } from './dialogs';
+import { DeleteNodeTypeDialog, DuplicateNodeTypeDialog, YamlDrawer } from './dialogs';
 import { panelOf } from '../../features/nodeTypes/editorTabs';
 import {
   changedFields,
@@ -32,7 +32,7 @@ import {
   type TabId,
 } from '../../features/nodeTypes/nodeTypeForm';
 import { useNodeTypes } from './store';
-import type { CustomNodeType, NodeTypeFile, Runtime } from '../../features/nodeTypes/types';
+import type { CustomNodeType, Runtime } from '../../features/nodeTypes/types';
 import { EMPTY_IMAGE } from '../../features/nodeTypes/defaults';
 import './MyNodesPage.css';
 import { useUnloadWarning } from '../../features/leave/useUnloadWarning';
@@ -65,6 +65,9 @@ function where(key: string, runtime: Runtime): string {
     resolver: 'DNS resolver',
     ref: 'image',
     dockerfile: 'Dockerfile',
+    base: 'base image',
+    apt: 'apt package',
+    pip: 'pip package',
     ports: 'published port',
     binds: 'file or folder',
     allow: 'allowed destination',
@@ -129,7 +132,6 @@ export function NodeTypeEditorPage() {
         />
       </div>
     );
-  if (stored.image?.source === 'packages') return <ReadOnly type={stored} read={store.file} />;
   return <Editor key={id} base={stored} runtime={stored.runtime} taken={types} store={store} />;
 }
 
@@ -215,21 +217,6 @@ function Missing({
           }}
         />
       )}
-    </div>
-  );
-}
-
-/** A package-list image: this form cannot carry it, so it shows its file and offers a copy. */
-function ReadOnly({ type, read }: { type: CustomNodeType; read: (id: string) => Promise<NodeTypeFile> }) {
-  return (
-    <div className="hs-page sc-mn-page">
-      <Breadcrumb trail={[{ label: 'My nodes', href: '/my-nodes' }]} current={type.name} />
-      <PageHeader title={type.name} summary="Container image." />
-      <Banner tone="info" title="Read-only here.">
-        This type builds its image from a package list, which this form cannot edit. Edit its file, or
-        duplicate it into a Dockerfile type.
-      </Banner>
-      <TypeFile id={type.id} read={read} />
     </div>
   );
 }
@@ -404,7 +391,7 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
   const summaryText = isNew
     ? runtime === 'vm'
       ? 'A QEMU guest booting a disk from VM images.'
-      : 'A container from a registry image or a Dockerfile.'
+      : 'A container from a registry image, a Dockerfile or a package list.'
     : `${kind}. Changes apply to the nodes you place from now on.`;
 
   return (

@@ -104,16 +104,26 @@ export const EMPTY_NETWORK: NetworkConfig = {
   wgPeers: [],
 };
 
+/** A signal a node's code declares, and which way it goes. */
+export interface DeclaredSignal {
+  name: string;
+  output: boolean;
+  /** The located address of a PLC's variable: "%ID0". */
+  address?: string;
+}
+
+/** What a node's code says of its field-bus signals: them, or why it does not say. */
+export interface DeclaredSignals {
+  list: readonly DeclaredSignal[];
+  /** The memory variables of a PLC, which its protocols reach and the field bus does not. */
+  memory?: readonly Pick<DeclaredSignal, 'name' | 'address'>[];
+  error?: string;
+}
+
 /** A signal a protocol carries, at its address in the protocol's own format. */
 export interface ProtocolSignal {
   signal: string;
   address: string;
-}
-
-/** A signal of the node; OpenPLC also places it at a located variable such as %IW0. */
-export interface NodeSignal {
-  signal: string;
-  at: string;
 }
 
 export interface ProtocolConfig {
@@ -129,6 +139,8 @@ export interface ProtocolConfig {
 }
 
 export interface ModelProviderConfig {
+  /** Tells it from the others while they are edited and moved; not saved. */
+  id: string;
   name: string;
   model: string;
   baseUrl: string;
@@ -143,6 +155,9 @@ export interface DnsRecord {
   target: string;
 }
 
+/** What drives a plant: a Python script, an FMU or a real device. */
+export type PlantModel = 'script' | 'fmu' | 'device';
+
 /** Everything the configuration dialog edits besides the name and the interfaces. */
 export interface NodeConfig {
   runtime: 'container' | 'vm' | 'hardware';
@@ -156,15 +171,24 @@ export interface NodeConfig {
   allowNewPrivileges: boolean;
   securityOpt: readonly string[];
   openplc: { program: string; stepMs: number | null };
-  plant: { model: 'script' | 'fmu' | 'device'; file: string; stepMs: number | null };
+  /**
+   * The chosen model, and the file of each, a real device by its name in the settings: only the chosen one is
+   * saved, and only a real device lists its signals.
+   */
+  plant: {
+    model: PlantModel;
+    files: Readonly<Record<PlantModel, string>>;
+    stepMs: number | null;
+    sensors: readonly string[];
+    actuators: readonly string[];
+  };
   controller: { script: string; stepMs: number | null };
   proxy: { upstream: string; ports: readonly string[] };
   /** The DNS server's records: a name and its target, a node interface or an IPv4. */
   dns: readonly DnsRecord[];
   network: NetworkConfig;
   hardware: { port: string; mode: 'macvlan' | 'passthrough' };
-  inputs: readonly NodeSignal[];
-  outputs: readonly NodeSignal[];
   protocols: readonly ProtocolConfig[];
+  /** The model providers of an actor, in the order they are tried. */
   providers: readonly ModelProviderConfig[];
 }

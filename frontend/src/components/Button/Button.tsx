@@ -70,7 +70,7 @@ export function Button({
       type={type}
       className={classes}
       onClick={handleClick}
-      aria-disabled={unavailable ? true : undefined}
+      aria-disabled={unavailable || rest['aria-disabled']}
       aria-busy={busy ? true : undefined}
       aria-describedby={unavailable ? reasonId : undefined}
       data-tip={tip}

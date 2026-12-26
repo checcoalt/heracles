@@ -24,7 +24,8 @@ import { managementClient } from './client';
 import { ApiError, call, toApiError } from './errors';
 import { follow } from './follow';
 import { configuredFields, typesOf } from './configured';
-import { SignalDirection, type ProtocolType } from './generated/heracles/v1/management_pb';
+import type { DeclaredSignal, DeclaredSignals } from '../screens/scenarioEditor/config/configTypes';
+import { SignalDirection, type NodeSignal, type ProtocolType } from './generated/heracles/v1/management_pb';
 import { type NodeType } from './generated/heracles/v1/topology_pb';
 import { runApi, type ScenarioRun } from './run';
 import { detailsFromWire } from './scenarios';
@@ -46,6 +47,8 @@ import {
   type Interface,
   type Topology,
 } from './generated/heracles/v1/topology_pb';
+
+export type { DeclaredSignals } from '../screens/scenarioEditor/config/configTypes';
 
 /** Finds the component of a stored icon name; the caller loads the catalog first. */
 export type IconFinder = (name: string) => IconComponent;
@@ -476,18 +479,6 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
   });
 }
 
-/** A signal a node's code declares, and which way it goes. */
-interface DeclaredSignal {
-  name: string;
-  output: boolean;
-}
-
-/** What a node's code says of its field-bus signals: them, or why it does not say. */
-export interface DeclaredSignals {
-  list: readonly DeclaredSignal[];
-  error?: string;
-}
-
 /**
  * The canvas with the signals of its nodes, by node id: each node's inputs and outputs, where every
  * one counts and those another node declares the other way are listed with that node as their peer,
@@ -541,18 +532,23 @@ async function declaredSignals(
   // A node renamed while the call runs is still found: its id stays.
   const ids = new Map(topology.nodes.map((n) => [n.name, nodeId(n)]));
   const { nodes } = await managementClient.listNodeSignals({ scenarioId: scenario });
+  const named = (x: NodeSignal) => ({ name: x.name, ...(x.address && { address: x.address }) });
   return new Map(
-    nodes.map((n) => [
-      ids.get(n.node) ?? n.node,
-      {
-        list: n.signals.flatMap((x) =>
-          x.direction === SignalDirection.INPUT || x.direction === SignalDirection.OUTPUT
-            ? [{ name: x.name, output: x.direction === SignalDirection.OUTPUT }]
-            : [],
-        ),
-        ...(n.error && { error: n.error }),
-      },
-    ]),
+    nodes.map((n) => {
+      const memory = n.signals.filter((x) => x.direction === SignalDirection.MEMORY).map(named);
+      return [
+        ids.get(n.node) ?? n.node,
+        {
+          list: n.signals.flatMap((x) =>
+            x.direction === SignalDirection.INPUT || x.direction === SignalDirection.OUTPUT
+              ? [{ ...named(x), output: x.direction === SignalDirection.OUTPUT }]
+              : [],
+          ),
+          ...(memory.length > 0 && { memory }),
+          ...(n.error && { error: n.error }),
+        },
+      ];
+    }),
   );
 }
 
