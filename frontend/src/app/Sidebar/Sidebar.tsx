@@ -4,6 +4,7 @@ import { CloseIcon, CollapseNavIcon, ExpandNavIcon, MenuIcon, type IconComponent
 import { Button } from '../../components';
 import { Logo } from './Logo';
 import './Sidebar.css';
+import { useStoredFlag } from '../../hooks/useStoredFlag';
 import { STORAGE_KEYS } from '../../storage/keys';
 
 export interface NavItem {
@@ -33,17 +34,6 @@ function Item({ to, label, icon: ItemIcon }: NavItem) {
   );
 }
 
-const STORAGE_KEY = STORAGE_KEYS.sidebarCollapsed;
-
-/** The collapsed choice saved in this browser; false when storage is unavailable. */
-function savedCollapsed(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
 /**
  * The app's navigation. Large windows show icons and names, and a button at the foot collapses it
  * to a rail of icons (remembered in this browser); medium windows always show the rail, whose names
@@ -52,18 +42,8 @@ function savedCollapsed(): boolean {
  * the column is expanded or collapsed.
  */
 export function Sidebar({ items, footer = [], forceCollapsed = false }: SidebarProps) {
-  const [saved, setCollapsed] = useState(savedCollapsed);
+  const [saved, setCollapsed] = useStoredFlag(STORAGE_KEYS.sidebarCollapsed, false);
   const collapsed = forceCollapsed || saved;
-  const toggle = () => {
-    setCollapsed((c) => {
-      try {
-        localStorage.setItem(STORAGE_KEY, String(!c));
-      } catch {
-        // A browser without storage still collapses, for this visit only.
-      }
-      return !c;
-    });
-  };
   // The compact bar's menu; it has no effect on wider windows, where the links always show.
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
@@ -120,7 +100,9 @@ export function Sidebar({ items, footer = [], forceCollapsed = false }: SidebarP
           aria-expanded={!collapsed}
           data-tip={label}
           data-tip-when="collapsed"
-          onClick={toggle}
+          onClick={() => {
+            setCollapsed(!saved);
+          }}
         >
           <Icon className="hs-icon" aria-hidden />
           <span className="hs-sidebar__label">{collapsed ? 'Expand' : 'Collapse'}</span>

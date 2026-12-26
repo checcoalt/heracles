@@ -11,6 +11,7 @@ import { BoxesIcon, SearchIcon } from '../../icons';
 import { TypeCard } from './TypeCard';
 import type { LibraryType } from './types';
 import { STORAGE_KEYS } from '../../storage/keys';
+import { readStoredJson, writeStored } from '../../storage/local';
 import { NoMatches } from '../../features/lists/NoMatches';
 
 /** The drag data type that carries a library type id onto the canvas. */
@@ -28,17 +29,10 @@ export interface NodeLibraryProps {
 
 const NO_NODES: readonly string[] = [];
 
-const OPEN_KEY = STORAGE_KEYS.libraryClosedGroups;
-
 /** The categories the user closed, saved in this browser; none when storage is unavailable. */
 function savedClosed(): readonly string[] {
-  try {
-    const raw = localStorage.getItem(OPEN_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
+  const stored = readStoredJson(STORAGE_KEYS.libraryClosedGroups);
+  return Array.isArray(stored) ? stored.filter((x): x is string => typeof x === 'string') : [];
 }
 
 /** The heading of a group: its category, or My nodes for the types without one. */
@@ -77,11 +71,7 @@ export function NodeLibrary({ types, locked, usage = {}, onClose, onPlace }: Nod
     if (q) return;
     const nowClosed = [...closed.filter((g) => !ids.includes(g)), ...ids.filter((g) => !next.includes(g))];
     setClosed(nowClosed);
-    try {
-      localStorage.setItem(OPEN_KEY, JSON.stringify(nowClosed));
-    } catch {
-      // A browser without storage still closes the group, for this visit only.
-    }
+    writeStored(STORAGE_KEYS.libraryClosedGroups, JSON.stringify(nowClosed));
   };
 
   const closeCard = useCallback((returnFocus: boolean) => {
