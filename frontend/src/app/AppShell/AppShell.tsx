@@ -1,6 +1,7 @@
 import { Outlet, useLocation, useMatch } from 'react-router-dom';
 import { ToastProvider, TooltipLayer } from '../../components';
 import { helpFor } from '../../features/help/helpTopics';
+import { usePageScroll } from '../../hooks/usePageScroll';
 import { useKeepNotifications } from '../../hooks/useKeepNotifications';
 import {
   CpuIcon,
@@ -35,6 +36,7 @@ const SECTIONS: readonly NavItem[] = [
 /** The frame of every page: skip link, navigation, the page, and the shared tooltip layer. */
 export function AppShell() {
   const { pathname } = useLocation();
+  usePageScroll();
   // The scenario editor needs the room: the rail, without touching the saved choice.
   const inEditor = useMatch('/scenarios/:id') !== null;
   const [keepNotifications] = useKeepNotifications();

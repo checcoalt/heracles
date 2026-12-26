@@ -244,16 +244,15 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
     };
   }, []);
 
-  // Opens a page at its top, or at the section the address names. After a move inside the
+  // Opens a page at the section the address names, if it names one. After a move inside the
   // guide, focus follows: on the title or the section, so keyboard and screen reader users start there.
   const firstOpen = useRef(true);
   useEffect(() => {
-    // The headings exist once the text is in; until then the page waits at its top.
+    // The headings exist once the text is in; until then the page waits.
     if (searching || !body) return;
     const id = decodeURIComponent(hash.slice(1));
     const target = (id ? document.getElementById(id) : null) ?? document.getElementById('sc-docs-title');
-    if (id && target) target.scrollIntoView();
-    else window.scrollTo(0, 0);
+    if (id) target?.scrollIntoView();
     // Arriving is not a move inside the guide, and /docs redirecting to its first page is still
     // arriving: focus stays where the browser put it, so the skip link and the navigation come first.
     if (firstOpen.current) {
