@@ -14,7 +14,7 @@ The SDK needs Python 3.11 or later, `grpcio` and `protobuf`. It is not on PyPI; 
 pip install ./sdk/python
 ```
 
-`heracles.connect(target, *, call_timeout, lifecycle_timeout)` opens a client on the backend's [`api.address`](../../config-reference.md#api) (`127.0.0.1:8080` by default), over gRPC on plain-text HTTP/2. The two deadlines are described under [timeouts](#streaming-cancellation-and-timeouts). The API has no authentication: run the controller on the backend's host. `Heracles(channel=...)` adopts a channel the caller built and leaves it open on `close`.
+`heracles.connect(target, *, call_timeout, lifecycle_timeout)` opens a client on the backend's [`api.address`](../../config-reference.md#api) (`127.0.0.1:8080` by default), over gRPC on plain-text HTTP/2. The two deadlines are described under [timeouts](#streaming-cancellation-and-timeouts). The API has no authentication: run the controller on the backend's host. A proxy named by the environment is not used.
 
 ```python
 import heracles
@@ -137,8 +137,8 @@ classDiagram
 ```mermaid
 flowchart TD
     A["enter: read the revision"] --> B["Deploy stream, under the lifecycle deadline"]
-    B -->|"ALREADY_EXISTS"| R["EpisodeFailedError, the running scenario is left alone"]
-    B -->|"another refusal or failure"| T["Destroy, then EpisodeFailedError"]
+    B -->|"refused before its first event"| R["EpisodeFailedError, the scenario is left alone"]
+    B -->|"failure, or call lost or late"| T["Destroy, then EpisodeFailedError"]
     B -->|"stream ends"| S["Status"]
     S -->|"any other phase: another client acted"| T
     S -->|"running"| BODY["controller's block: signals, conditioning, waiting"]
@@ -146,7 +146,7 @@ flowchart TD
     B -->|"interrupt or other exception"| X2["Destroy, then re-raise"]
 ```
 
-Entering an episode deploys the scenario at the revision it reads first, so a deploy never runs sources other than the ones the controller saw. The Deploy stream ends with the reason a startup failed for, once the backend has undone it, and `EpisodeFailedError` carries that reason. A refusal because the scenario is already running leaves it alone, since another client owns it. Any exit from the block tears the scenario down, which closes the run. A teardown that leaves something on the host, such as a container Docker did not remove, raises `HeraclesError` with what stayed; when the block itself raised, its exception goes on and the teardown's failure is a note on it. The next deploy of the scenario removes the containers left; a radio module or a host interface left is the operator's to clear. `stop()` tears down early and makes the exit a no-op; an episode can be entered again, and each entry is a new deploy.
+Entering an episode deploys the scenario at the revision it reads first, so a deploy never runs sources other than the ones the controller saw. The Deploy stream ends with the reason a startup failed for, once the backend has undone it, and `EpisodeFailedError` carries that reason. A deploy refused before its first event, because the scenario is already running or its sources cannot be read, leaves the scenario alone: if it runs, another client owns it. Any exit from the block tears the scenario down, which closes the run. A teardown that leaves something on the host, such as a container Docker did not remove, raises `HeraclesError` with what stayed; when the block itself raised, its exception goes on and the teardown's failure is a note on it. The next deploy of the scenario removes the containers left; a radio module or a host interface left is the operator's to clear. `stop()` tears down early and makes the exit a no-op; an episode can be entered again, and each entry is a new deploy.
 
 `signals` reads the signals named, or every one of the scenario, in one request: the samples are of one instant, so what a node writes together is read together. `signal` reads one. A sample's `seq` is the number of writes that produced the value, 0 for a signal never written.
 
@@ -182,7 +182,7 @@ A `Run` holds names, not data: `info` is fetched on first use (or taken from the
 
 `Heracles.delete_runs_older_than(when)` lists every scenario's runs, picks those that started before `when` and are not in progress, and deletes them by name; a run whose start is not known stays.
 
-A recorded sample carries two clocks: `time` on the host's wall clock and `monotonic_ns` on its `CLOCK_MONOTONIC`, the clock of `RunInfo.start`. The wall clock can be slewed, so seconds since the start are `(monotonic_ns - start.monotonic_ns) / 1e9`.
+A recorded sample carries two clocks: `time` on the host's wall clock and `monotonic_ns` on its `CLOCK_MONOTONIC`, the clock of `RunInfo.start`. The wall clock can be slewed or set, so seconds since the start are `(monotonic_ns - start.monotonic_ns) / 1e9`. `time_out_of_bounds` counts its seconds on the monotonic clock and leaves out the run's pauses, failed ones included; their length is known on the wall clock only, so a step backwards within a pause adds to the result.
 
 ## Errors
 
@@ -235,7 +235,7 @@ The SDK reads no configuration of its own. Backend keys that shape what it sees:
 ## Invariants and errors
 
 - A deploy names the revision the SDK read; changed sources fail it with `SourceConflictError` inside `EpisodeFailedError`.
-- Leaving an episode, by any exception or none, tears down what it deployed, and only that.
+- Leaving an episode, by any exception or none, tears down what it deployed. Entering one tears down a scenario another client runs only when the answer to the deploy is lost or late.
 - A typed reader never parses a run format it does not know.
 - `read()`, the signals parser and `Episode.log` hold at most `MAX_READ_BYTES` of one file or line in memory.
 - `download()` never writes outside `dest/<run_id>/`, on any OS.

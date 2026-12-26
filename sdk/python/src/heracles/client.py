@@ -33,8 +33,10 @@ class Heracles:
         call_timeout: float | None = CALL_TIMEOUT,
         lifecycle_timeout: float | None = LIFECYCLE_TIMEOUT,
     ) -> None:
-        """Open a channel to ``target``."""
-        self._channel: grpc.Channel = grpc.insecure_channel(target)
+        """Open a channel to ``target``, whatever proxy the environment names."""
+        self._channel: grpc.Channel = grpc.insecure_channel(
+            target, options=[("grpc.enable_http_proxy", 0)]
+        )
         #: The generated ControlService stub, for any RPC the handles do not cover.
         self.control: Any = control_pb2_grpc.ControlServiceStub(self._channel)
         #: The generated ManagementService stub, for any RPC the handles do not cover.

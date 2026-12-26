@@ -21,6 +21,17 @@ def test_client_lists_scenarios_and_runs(backend: Backend) -> None:
         assert [r.run_id for r in h.runs()] == ["20261007T120000Z"]
 
 
+def test_a_proxy_of_the_environment_is_not_used(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The backend is on the controller's host, which no proxy reaches."""
+    for name in ("no_proxy", "NO_PROXY", "no_grpc_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    with heracles.connect(backend.target, call_timeout=5.0) as h:
+        assert h.scenarios() == ["demo"]
+
+
 def test_delete_runs_older_than_names_the_old_ones(backend: Backend) -> None:
     """The runs of every scenario started before the time go, but those in progress.
 

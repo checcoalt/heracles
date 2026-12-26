@@ -138,6 +138,28 @@ def test_a_deploy_refused_as_already_running_leaves_the_scenario_alone(backend: 
     assert backend.control.running
 
 
+@pytest.mark.parametrize("code", ["ABORTED", "FAILED_PRECONDITION", "INTERNAL"])
+def test_a_deploy_refused_before_it_begins_leaves_the_scenario_alone(
+    backend: Backend, code: str
+) -> None:
+    """Sources that cannot be read refuse a deploy while another client runs the scenario."""
+    backend.control.running = True
+    backend.control.deploy_error = getattr(grpc.StatusCode, code)
+    with pytest.raises(EpisodeFailedError, match="deploy refused"), scenario(backend).episode():
+        pass
+    assert backend.control.destroyed == 0
+    assert backend.control.running
+
+
+def test_a_deploy_whose_answer_is_lost_is_torn_down(backend: Backend) -> None:
+    """The backend may have begun a deploy that the client only knows as unavailable."""
+    backend.control.running = True
+    backend.control.deploy_error = grpc.StatusCode.UNAVAILABLE
+    with pytest.raises(EpisodeFailedError), scenario(backend).episode():
+        pass
+    assert backend.control.destroyed == 1
+
+
 def test_an_interrupted_deploy_is_torn_down(
     backend: Backend, monkeypatch: pytest.MonkeyPatch
 ) -> None:
