@@ -1,8 +1,8 @@
 import type { ImageFormat } from './types';
 
 /** `s` as one shell word: bare when it is safe, else single-quoted. */
-function shellWord(s: string): string {
-  return /^[\w.+-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`;
+export function shellWord(s: string): string {
+  return /^[\w./+-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`;
 }
 
 /** The command that makes a file usable, run in the VM images folder. */

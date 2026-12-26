@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components';
 import { EMPTY_LIBRARY, KVM_FOUND, SAMPLE_LIBRARY, SAMPLE_USERS, sampleImageCalls } from './sampleImages';
@@ -8,10 +8,16 @@ import type { ImageUser } from './types';
 import { VMImagesPage, type VMImagesPageProps } from './VMImagesPage';
 
 function renderPage(props: Partial<VMImagesPageProps> = {}) {
+  const calls = { ...sampleImageCalls(), ...props };
   return render(
     <MemoryRouter initialEntries={['/vm-images']}>
       <ToastProvider>
-        <VMImagesPage {...sampleImageCalls()} {...props} />
+        <Link to="/elsewhere">Elsewhere</Link>
+        <Link to="/vm-images">Back to the images</Link>
+        <Routes>
+          <Route path="/vm-images" element={<VMImagesPage {...calls} />} />
+          <Route path="*" element={null} />
+        </Routes>
       </ToastProvider>
     </MemoryRouter>,
   );
@@ -30,6 +36,17 @@ async function openMenu(name: string) {
   const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
   if (!menu) throw new Error(`no menu for ${name}`);
   return within(menu);
+}
+
+/** Opens the upload dialog, chooses a file and uploads it under its own name. */
+async function uploadFile(name: string) {
+  await userEvent.click(await screen.findByRole('button', { name: 'Upload image' }));
+  const dialog = await screen.findByRole('dialog');
+  const input = dialog.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error('no file input');
+  await userEvent.upload(input, new File(['0123456789'], name));
+  await userEvent.click(await within(dialog).findByRole('button', { name: 'Upload' }));
+  return within(dialog);
 }
 
 describe('VMImagesPage', { timeout: 20_000 }, () => {
@@ -99,6 +116,70 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
     await waitFor(() => {
       expect(load).toHaveBeenCalledTimes(3);
     });
+  });
+
+  it('finds an upload where it is after another page, and cancels it from there', async () => {
+    const upload: VMImagesPageProps['upload'] = () =>
+      Promise.resolve(
+        (progress, signal) =>
+          new Promise((_resolve, reject) => {
+            progress(0.5);
+            signal.addEventListener('abort', () => {
+              reject(new DOMException('Cancelled', 'AbortError'));
+            });
+          }),
+      );
+    renderPage({ upload });
+    await uploadFile('new.qcow2');
+    await screen.findByText('Uploading new.qcow2');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
+    expect(screen.queryByText('Uploading new.qcow2')).toBeNull();
+    const closing = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(closing);
+    expect(closing.defaultPrevented).toBe(true);
+
+    await userEvent.click(screen.getByRole('link', { name: 'Back to the images' }));
+    expect(await screen.findByText('Uploading new.qcow2')).toBeTruthy();
+    expect(screen.getByText('5 B of 10 B')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel upload' }));
+    expect(await screen.findByText('Upload of new.qcow2 cancelled.', { selector: 'p' })).toBeTruthy();
+    expect(screen.queryByText('Uploading new.qcow2')).toBeNull();
+    const after = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+  });
+
+  it('refuses a second upload under the name of one that runs', async () => {
+    const upload = vi.fn<VMImagesPageProps['upload']>(() =>
+      Promise.resolve(() => new Promise(() => undefined)),
+    );
+    renderPage({ upload });
+    await uploadFile('new.qcow2');
+    await screen.findByText('Uploading new.qcow2');
+    const dialog = await uploadFile('new.qcow2');
+    expect(await dialog.findByText(/new.qcow2 is being uploaded already/)).toBeTruthy();
+    expect(upload).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an image that was sent on screen, whatever the next listing says', async () => {
+    const load = vi
+      .fn<VMImagesPageProps['load']>()
+      .mockResolvedValueOnce(SAMPLE_LIBRARY)
+      .mockRejectedValue(new Error('Timed out.'));
+    renderPage({ load, upload: () => Promise.resolve(() => Promise.resolve()) });
+    await uploadFile('new.qcow2');
+    expect(await screen.findByText('Could not refresh.')).toBeTruthy();
+    expect(titles()).toContain('new.qcow2');
+  });
+
+  it('gives a command that works in a folder with a space in its path', async () => {
+    renderPage({ load: () => Promise.resolve({ ...SAMPLE_LIBRARY, folder: '/home/you/my labs/vm' }) });
+    await screen.findByRole('list', { name: 'VM images' });
+    const row = screen.getByText('opnsense-24.7.vmdk').closest('li');
+    if (!row) throw new Error('no row');
+    await userEvent.click(within(row).getByRole('button', { name: 'Fix' }));
+    expect((await screen.findByRole('dialog')).textContent).toContain("cd '/home/you/my labs/vm'");
   });
 
   it('asks for the name before deleting an image in use', async () => {

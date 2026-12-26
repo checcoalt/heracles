@@ -1,6 +1,7 @@
 import type { CheckResult } from '../../features/diagnostics/types';
 import type { ImageUser, VMImage, VMLibrary, Verdict } from './types';
 import { pretend } from '../../api/pretend';
+import { createUploads } from './uploads';
 
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
@@ -154,6 +155,7 @@ export const KVM_FOUND: CheckResult = {
  */
 export function sampleImageCalls(library: VMLibrary = SAMPLE_LIBRARY) {
   return {
+    uploads: createUploads(),
     load: () => Promise.resolve(library),
     loadUsers: () => Promise.resolve(SAMPLE_USERS),
     checkKvm: () => Promise.resolve(KVM_FOUND),

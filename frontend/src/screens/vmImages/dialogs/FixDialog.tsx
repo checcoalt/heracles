@@ -1,5 +1,5 @@
 import { CodeBlock, Dialog } from '../../../components';
-import { convertCommand } from '../convert';
+import { convertCommand, shellWord } from '../convert';
 import type { VMImage } from '../types';
 
 export interface FixDialogProps {
@@ -18,7 +18,7 @@ export function FixDialog({ open, onClose, image: i, folder }: FixDialogProps) {
           ? 'Run this on the host, then refresh. Delete the archive once the file inside is listed.'
           : 'Run this on the host, then refresh. It writes a copy and keeps the original.'}
       </p>
-      <CodeBlock variant="shell" code={`cd ${folder}\n${convertCommand(i.name, i.format)}`} />
+      <CodeBlock variant="shell" code={`cd ${shellWord(folder)}\n${convertCommand(i.name, i.format)}`} />
     </Dialog>
   );
 }

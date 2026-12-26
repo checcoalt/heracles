@@ -18,6 +18,7 @@ import { VMImagesPage } from '../screens/vmImages/VMImagesPage';
 import { AppShell } from './AppShell/AppShell';
 import {
   DockerRoute,
+  imageUploads,
   nodeTypeStore,
   NodeTypesRoute,
   ObservedRunsRoute,
@@ -80,7 +81,7 @@ export const pages: RouteObject[] = [
     ),
   },
   { path: 'docker', element: <DockerRoute /> },
-  { path: 'vm-images', element: <VMImagesPage {...vmImagesApi} /> },
+  { path: 'vm-images', element: <VMImagesPage {...vmImagesApi} uploads={imageUploads} /> },
   { path: 'diagnostics', element: <DiagnosticsPage {...diagnosticsApi} /> },
   { path: 'settings/:group?', element: <SettingsPage {...settingsApi} /> },
   {

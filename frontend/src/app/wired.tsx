@@ -12,6 +12,7 @@ import { DockerPage } from '../screens/docker/DockerPage';
 import { ObservedRunsPage } from '../screens/observedRuns/ObservedRunsPage';
 import { createNodeTypeStore, NodeTypeStoreContext } from '../screens/myNodes/store';
 import { RunPage } from '../screens/observedRuns/RunPage';
+import { createUploads } from '../screens/vmImages/uploads';
 import { TutorialChapterPage } from '../screens/tutorials/TutorialChapterPage';
 
 /**
@@ -49,6 +50,9 @@ export function TutorialChapterRoute() {
   const { load: loadCatalog, ...calls } = tutorialsApi;
   return <TutorialChapterPage {...calls} loadCatalog={loadCatalog} taken={taken} />;
 }
+
+/** The uploads to the VM images library, which run on while other pages are open. */
+export const imageUploads = createUploads();
 
 // One library for the My nodes pages and the scenario editor's saves to it, read on first use and kept
 // while the app is open.
