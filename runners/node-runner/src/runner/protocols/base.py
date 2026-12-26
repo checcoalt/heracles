@@ -125,6 +125,10 @@ class IpMedium:
     host: str
     port: int
 
+    def __str__(self) -> str:
+        """Return ``host:port``, as a log line names the endpoint."""
+        return f"{self.host}:{self.port}"
+
 
 class ProtocolStack(abc.ABC):
     """A protocol role run over a library, syncing an `IoBackend` to a transport.
@@ -169,28 +173,35 @@ class ProtocolStack(abc.ABC):
 
 
 class Faults:
-    """Logs each point's fault, or its recovery, once per change of state."""
+    """Logs what fails in a stack when it starts to, and its recovery, not every cycle.
+
+    A fault that goes on is not logged again when its cause changes, as an
+    error's text can at every attempt. It belongs to a ``point``, to the
+    ``peer`` a client talks to, or to another ``kind`` of subject the stack
+    names.
+    """
 
     def __init__(self, protocol: str) -> None:
-        """Start with no point of ``protocol`` faulty."""
+        """Start with nothing of ``protocol`` faulty."""
         self._protocol = protocol
-        self._faults: dict[str, str] = {}
+        self._faulty: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
 
-    def report(self, point: str, fault: str | None) -> None:
-        """Record point's current fault, or None when it is healthy."""
+    def report(self, subject: str, fault: str | None, *, kind: str = "point") -> None:
+        """Record subject's current fault, or None when it is healthy."""
+        key = (kind, subject)
         with self._lock:
-            if self._faults.get(point) == fault:
+            if (key in self._faulty) == (fault is not None):
                 return
             if fault is None:
-                del self._faults[point]
+                self._faulty.remove(key)
             else:
-                self._faults[point] = fault
+                self._faulty.add(key)
         if fault is None:
-            _logger.info("%s point recovered", self._protocol, extra={"point": point})
+            _logger.info("%s %s recovered", self._protocol, kind, extra={kind: subject})
         else:
             _logger.warning(
-                "%s point failed", self._protocol, extra={"point": point, "error": fault}
+                "%s %s failed", self._protocol, kind, extra={kind: subject, "error": fault}
             )
 
 
@@ -235,8 +246,8 @@ class PeriodicThread:
     The interval runs from cycle start to cycle start. A cycle that overruns
     it is followed by the next one after a short pause, with no burst to catch
     up. A callback returning False (its peer unreachable) runs again after
-    `RETRY_INTERVAL` when that is sooner. A callback that raises is logged at
-    WARN and the cycle skipped. No callback runs after `stop` returns.
+    `RETRY_INTERVAL` when that is sooner. A callback that raises has its cycle
+    skipped, and `Faults` logs it. No callback runs after `stop` returns.
     """
 
     def __init__(self, interval: float, callback: Callable[[], bool | None]) -> None:
@@ -246,6 +257,7 @@ class PeriodicThread:
         self._interval = interval
         self._retry = min(interval, RETRY_INTERVAL)
         self._callback = callback
+        self._faults = Faults("periodic")
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -262,13 +274,12 @@ class PeriodicThread:
         due = time.monotonic()
         while not self._stop.is_set():
             reached: bool | None = None
+            fault: str | None = None
             try:
                 reached = self._callback()
             except Exception as error:
-                _logger.warning(
-                    "periodic callback failed; skipping this cycle",
-                    extra={"callback": self._callback.__qualname__, "error": repr(error)},
-                )
+                fault = repr(error)
+            self._faults.report(self._callback.__qualname__, fault, kind="callback")
             now = time.monotonic()
             due += self._interval
             if reached is False:

@@ -30,6 +30,7 @@ from runner.protocols.base import (
     DEFAULT_DIRECTION,
     DEFAULT_INTERVAL,
     DIRECTIONS,
+    Faults,
     IpMedium,
     ProtocolStack,
 )
@@ -104,7 +105,7 @@ class MmsClientStack(ProtocolStack):
         self._connection: object | None = None
         self._types: dict[str, goose.GooseType] = {}
         self._written: dict[str, SignalValue] = {}
-        self._peer_down = False
+        self._faults = Faults("mms")
 
     def start(self) -> None:
         """Start polling; the IED is connected on the first cycle it is reachable."""
@@ -120,6 +121,7 @@ class MmsClientStack(ProtocolStack):
             ok = self._read(name, point) if point.direction == "input" else self._write(name, point)
             if not ok:
                 return False
+        self._report_peer(None)
         return True
 
     def _fc(self, point: MmsPoint) -> object:
@@ -176,7 +178,7 @@ class MmsClientStack(ProtocolStack):
         error = iec.IedConnection_connect(connection, self._endpoint.host, self._endpoint.port)
         if error != iec.IED_ERROR_OK:
             iec.IedConnection_destroy(connection)
-            self._report_down(f"connect failed (IedClientError {error})")
+            self._report_peer(f"connect failed (IedClientError {error})")
             return False
         self._connection = connection
         types: dict[str, goose.GooseType] = {}
@@ -194,9 +196,6 @@ class MmsClientStack(ProtocolStack):
                 iec.MmsValue_delete(value)
         self._types = types
         self._written.clear()
-        if self._peer_down:
-            _logger.info("mms peer reachable", extra=self._peer_fields())
-            self._peer_down = False
         return True
 
     def _disconnect(self, reason: str) -> None:
@@ -206,17 +205,11 @@ class MmsClientStack(ProtocolStack):
             iec.IedConnection_destroy(self._connection)
             self._connection = None
         self._types = {}
-        self._report_down(reason)
+        self._report_peer(reason)
 
-    def _report_down(self, reason: str) -> None:
-        """Log the IED becoming unreachable once, not on every cycle."""
-        if not self._peer_down:
-            _logger.warning("mms peer unreachable", extra={**self._peer_fields(), "error": reason})
-            self._peer_down = True
-
-    def _peer_fields(self) -> dict[str, object]:
-        """The structured fields naming the IED."""
-        return {"host": self._endpoint.host, "port": self._endpoint.port}
+    def _report_peer(self, fault: str | None) -> None:
+        """Record why the IED cannot be used, or None once it can."""
+        self._faults.report(str(self._endpoint), fault, kind="peer")
 
     def stop(self) -> None:
         """Stop polling and close the connection; safe when stopped."""

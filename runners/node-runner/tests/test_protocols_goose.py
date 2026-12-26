@@ -528,7 +528,7 @@ def test_publish_loop_retries_a_failing_cycle_at_the_heartbeat_and_logs_the_stre
     monkeypatch.setattr(stack, "_publish_cycle", cycle)
     stop = _RecordingStop(waits_before_stop=4)
     monkeypatch.setattr(stack, "_stop", stop)
-    with caplog.at_level("INFO", logger="runner.protocols.goose"):
+    with caplog.at_level("INFO", logger="runner"):
         stack._publish_loop()
     heartbeat_s = GooseStack.MAX_RETRANSMIT_MS / 1000
     sample_s = GooseStack.MIN_RETRANSMIT_MS / 1000
@@ -767,6 +767,32 @@ def _patch_iec(monkeypatch: pytest.MonkeyPatch, fake: object) -> None:
     monkeypatch.setattr("runner.protocols.mms.iec", fake)
 
 
+def test_mms_client_logs_a_write_always_refused_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A write refused at every reconnection is one outage, not a recovery per connection."""
+    fake = _FakeIec(
+        {
+            "IedConnection_create": lambda: "conn",
+            "IedConnection_connect": lambda *_: 0,
+            "IedConnection_readObject": lambda *_: ("value", 0),
+            "MmsValue_getType": lambda _: "bool",
+            "MmsValue_newBoolean": lambda _: "value",
+            "IedConnection_writeObject": lambda *_: 21,
+        }
+    )
+    _patch_iec(monkeypatch, fake)
+    stack = MmsClientStack(
+        IpMedium("client", "10.0.0.9", 102),
+        ProcessMemoryBackend(ProcessMemory()),
+        {"trip": "mms:LD/GGIO1.SPCSO1.stVal:ST:output"},
+    )
+    with caplog.at_level("INFO", logger="runner"):
+        for _ in range(3):
+            assert stack._poll() is False
+    assert [r.getMessage() for r in caplog.records] == ["mms peer failed"]
+
+
 def test_mms_client_waits_for_its_peer_and_logs_the_outage_once(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -783,14 +809,14 @@ def test_mms_client_waits_for_its_peer_and_logs_the_outage_once(
     )
     _patch_iec(monkeypatch, fake)
     stack = _mms_client()
-    with caplog.at_level("INFO", logger="runner.protocols.mms"):
+    with caplog.at_level("INFO", logger="runner"):
         assert stack._poll() is False
         assert stack._poll() is False
         peer_up = True
         assert stack._poll() is True
     assert [r.getMessage() for r in caplog.records] == [
-        "mms peer unreachable",
-        "mms peer reachable",
+        "mms peer failed",
+        "mms peer recovered",
     ]
     assert stack._backend.read_point(PointRef("trip", "bool")) is True
     # One value read to learn the type, one to poll it: each freed.
@@ -999,7 +1025,7 @@ def test_subscriber_frame_callback_contains_a_refused_write(
     stack = GooseStack(_goose_medium("subscriber"), backend, {"level": "goose:0:real"})
     level = PointRef("level", "real")
 
-    with caplog.at_level("WARNING", logger="runner.protocols.goose"):
+    with caplog.at_level("INFO", logger="runner"):
         stack._on_frame("subscriber")
         assert backend.read_point(level) == 8.5
         table.stopping = True
@@ -1009,7 +1035,8 @@ def test_subscriber_frame_callback_contains_a_refused_write(
         stack._on_frame("subscriber")
         table.stopping = True
         stack._on_frame("subscriber")
-    assert [r.getMessage() for r in caplog.records] == ["goose frame dropped"] * 2
+    failed, recovered = "goose frame failed", "goose frame recovered"
+    assert [r.getMessage() for r in caplog.records] == [failed, recovered, failed]
     assert "Journal write failed" in caplog.records[0].__dict__["error"]
 
 

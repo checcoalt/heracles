@@ -204,6 +204,13 @@ stalled device. Every class 1 connection of the node shares one socket on UDP po
 datagram belongs to the connection with its sender and connection id. The MQTT broker's output is
 read from a pipe, logged at DEBUG, and only its last 64 lines are kept for its errors.
 
+What fails in a stack is logged once, not at every cycle: one WARN with its cause when it starts and
+one INFO when it recovers. The message names what failed: `modbus peer failed` for the server a client
+cannot reach or has lost, with `peer` as `host:port`, or `node <id>` on CANopen; `modbus request
+failed` for a request the server refuses, with its address and signals; `opcua point failed` for a
+single signal. A client that starts before its server logs both lines. Meanwhile each point keeps its
+last value.
+
 A value its wire type cannot hold never stops a stack. An integer stops at its type's limit and a
 32-bit float overflows to infinity, with one WARN when that starts and one INFO when it ends (DNP3
 logs nothing). Protocols that carry a quality report it:

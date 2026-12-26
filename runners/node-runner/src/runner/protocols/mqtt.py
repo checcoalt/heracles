@@ -509,9 +509,7 @@ class MqttClientStack(ProtocolStack):
                 **_clean_start(self._session),
             )
         except OSError as error:
-            _logger.debug(
-                "mqtt connect failed", extra={"broker": self._endpoint.host, "error": str(error)}
-            )
+            self._faults.report(str(self._endpoint), str(error), kind="peer")
             return False
         client.loop_start()
         self._loop_started = True
@@ -530,8 +528,9 @@ class MqttClientStack(ProtocolStack):
         ``rc`` is an int under MQTT 3.1.1 and a reason code, with ``properties``, under MQTT 5.
         """
         if _reason_code(rc) != paho.CONNACK_ACCEPTED:
-            _logger.warning("mqtt connection refused", extra={"reason": str(rc)})
+            self._faults.report(str(self._endpoint), f"refused: {rc}", kind="peer")
             return
+        self._faults.report(str(self._endpoint), None, kind="peer")
         self._published.clear()
         self._published_at.clear()
         for topic in self._by_topic:
@@ -544,7 +543,7 @@ class MqttClientStack(ProtocolStack):
         """Note the lost connection; paho's loop reconnects (``properties`` under MQTT 5)."""
         self._connected.clear()
         if _reason_code(rc) != paho.MQTT_ERR_SUCCESS:
-            _logger.debug("mqtt connection lost", extra={"rc": str(rc)})
+            self._faults.report(str(self._endpoint), f"connection lost: {rc}", kind="peer")
 
     def _on_message(
         self, _client: paho.Client, _userdata: object, message: paho.MQTTMessage
@@ -692,14 +691,23 @@ class _SparkplugClient:
         ) -> None:
             """Renew the subscriptions and hand over; a refused session is only logged."""
             if _reason_code(rc) != paho.CONNACK_ACCEPTED:
-                _logger.warning("sparkplug connection refused", extra={"reason": str(rc)})
+                self._faults.report(f"{host}:{port}", f"refused: {rc}", kind="peer")
                 return
+            self._faults.report(f"{host}:{port}", None, kind="peer")
             self._births.clear()
             for topic, qos in self._subscriptions.items():
                 self._paho.subscribe(topic, int(qos))
             callback(self)
 
+        def on_disconnect(
+            _client: paho.Client, _userdata: object, rc: object, _properties: object = None
+        ) -> None:
+            """Report a session that was lost, not one the stack closed; paho reconnects."""
+            if _reason_code(rc) != paho.MQTT_ERR_SUCCESS:
+                self._faults.report(f"{host}:{port}", f"connection lost: {rc}", kind="peer")
+
         self._paho.on_connect = on_connect
+        self._paho.on_disconnect = on_disconnect
         self._paho.connect(host, port, keepalive, **_clean_start(self._session))
         self._paho.loop_start()
 
@@ -893,7 +901,7 @@ class SparkplugStack(ProtocolStack):
                 callback=self._on_connect,
             )
         except (OSError, spb.MQTTError) as error:
-            _logger.debug("sparkplug connect failed", extra={"error": str(error)})
+            self._faults.report(str(self._endpoint), str(error), kind="peer")
             return False
         self._client = client
         return self._connected.wait(timeout=_CONNECT_TIMEOUT)

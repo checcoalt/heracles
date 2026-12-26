@@ -24,13 +24,15 @@ from runner.protocols.base import (
     DEFAULT_DIRECTION,
     DEFAULT_INTERVAL,
     DIRECTIONS,
+    Faults,
     ProtocolStack,
     SharedPoints,
     to_float32,
     wait_for_iface,
 )
 
-_logger = logging.getLogger(__name__)
+# The library logs every request left unanswered as an error; `Faults` logs the outage once
+logging.getLogger("canopen.sdo.client").setLevel(logging.CRITICAL)
 
 #: A stack's role: a slave publishes its Object Dictionary over SDO; a master
 #: polls one remote slave's.
@@ -40,11 +42,6 @@ CanopenRole = Literal["master", "slave"]
 #: SocketCAN device. Tests substitute "virtual" so the round trip runs without
 #: a kernel CAN interface.
 _DEFAULT_BUSTYPE = "socketcan"
-
-#: SDO failures a poll treats as "no value this cycle" rather than fatal: an
-#: aborted transfer (the remote rejected the request) or a communication
-#: failure (no response before the library's own timeout).
-_SDO_POLL_ERRORS = (canopen.SdoAbortedError, canopen.SdoCommunicationError)
 
 
 @dataclass(frozen=True)
@@ -168,6 +165,7 @@ class CanopenStack(ProtocolStack):
         self._network: canopen.Network | None = None
         self._nodes: dict[int, canopen.LocalNode | canopen.RemoteNode] = {}
         self._shared = SharedPoints()
+        self._faults = Faults("canopen")
 
     def _resolve_node_id(self, point_node_id: int | None) -> int:
         """The node id a point targets: its own, or the medium's default."""
@@ -222,22 +220,37 @@ class CanopenStack(ProtocolStack):
                     self._shared.agree(name, rounded, value)
 
     def _poll(self) -> None:
-        """Master: read each target's ``input`` points, write its ``output`` points."""
+        """Master: read each target's ``input`` points, write its ``output`` points.
+
+        A node none of whose points answers is lost; when some do, a silent one
+        is a fault of its own.
+        """
+        faults: dict[int, dict[str, str | None]] = {}
+        silent: set[str] = set()
         for name, (point_node_id, index, direction) in self._points.items():
-            node = self._nodes.get(self._resolve_node_id(point_node_id))
+            node_id = self._resolve_node_id(point_node_id)
+            node = self._nodes.get(node_id)
             if node is None:
                 continue
+            fault: str | None = None
             try:
                 if direction == "input":
                     value = float(node.sdo[index].raw)
                     self._backend.write_point(PointRef(name, "real"), value)
                 else:
                     node.sdo[index].raw = float(self._backend.read_point(PointRef(name, "real")))
-            except _SDO_POLL_ERRORS as error:
-                _logger.debug(
-                    "canopen point skipped",
-                    extra={"point": name, "index": f"0x{index:x}", "error": str(error)},
-                )
+            except canopen.SdoCommunicationError as error:
+                fault = str(error)
+                silent.add(name)
+            except canopen.SdoAbortedError as error:
+                fault = str(error)
+            faults.setdefault(node_id, {})[name] = fault
+        for node_id, points in faults.items():
+            lost = points.keys() <= silent
+            self._faults.report(f"node {node_id}", "no answer" if lost else None, kind="peer")
+            if not lost:
+                for name, fault in points.items():
+                    self._faults.report(name, fault)
 
     def stop(self) -> None:
         """Stop the worker and disconnect from the bus; safe when stopped."""

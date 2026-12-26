@@ -51,6 +51,7 @@ from runner.protocols.base import (
     DIRECTIONS,
     LOOP_TIMEOUT,
     EventLoopThread,
+    Faults,
     ProtocolStack,
     saturate,
 )
@@ -386,6 +387,7 @@ class Dnp3Stack(ProtocolStack):
         self._master: Master | None = None
         self._master_runner: MasterTcpRunner | None = None
         self._last_integrity = -math.inf
+        self._faults = Faults("dnp3")
         self._commanded: dict[str, SignalValue] = {}
 
     # -- shared ------------------------------------------------------------
@@ -515,6 +517,7 @@ class Dnp3Stack(ProtocolStack):
 
     async def _poll(self) -> bool:
         """Poll the outstation and send the changed commands; False if it is unreachable."""
+        peer = f"{self._link.host}:{self._link.port}"
         try:
             master, runner = self._master, self._master_runner
             if master is None or runner is None:
@@ -527,10 +530,11 @@ class Dnp3Stack(ProtocolStack):
                 await runner.class_poll()
             await self._send_commands(master, runner)
         except Exception as error:
-            _logger.debug("dnp3 poll failed", extra={"host": self._link.host, "error": repr(error)})
+            self._faults.report(peer, repr(error), kind="peer")
             reached = self._master_runner is not None
             await self._close()
             return reached
+        self._faults.report(peer, None, kind="peer")
         return True
 
     async def _open(self) -> tuple[Master, MasterTcpRunner]:

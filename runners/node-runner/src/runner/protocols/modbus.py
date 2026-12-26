@@ -439,6 +439,10 @@ class _Span:
     count: int
     members: list[tuple[str, _Point]] = field(default_factory=list)
 
+    def label(self) -> str:
+        """The request's address and signals, for log lines."""
+        return f"read {self.space}:{self.offset} ({', '.join(name for name, _ in self.members)})"
+
 
 def _read_spans(points: Mapping[str, _Point]) -> list[_Span]:
     """Group the ``input`` points into contiguous read requests, as a SCADA master does.
@@ -605,43 +609,39 @@ class ModbusStack(ProtocolStack):
         if client is None:
             return True
         if not client.connect():
-            _logger.debug("modbus poll skipped: not connected", extra={"medium": str(self._medium)})
+            self._faults.report(str(self._medium), "not connected", kind="peer")
             self._written.clear()
             return False
         # Reads first, block by block, then the outputs whose value changed.
-        requests: list[tuple[str, Callable[[], None]]] = [
-            (f"{span.space}:{span.offset}", partial(self._poll_read, client, span))
-            for span in self._spans
+        requests: list[tuple[str, Callable[[], str | None]]] = [
+            (span.label(), partial(self._poll_read, client, span)) for span in self._spans
         ]
         requests += [
-            (point.label(), partial(self._poll_write, client, name, point))
+            (f"write {point.label()} ({name})", partial(self._poll_write, client, name, point))
             for name, point in self._points.items()
             if point.direction == "output"
         ]
         for label, request in requests:
             try:
-                request()
+                fault = request()
             except (ModbusIOException, ConnectionException) as error:
                 # A timeout or lost link: the remaining requests would each
                 # wait out the same timeout.
-                _logger.debug(
-                    "modbus poll abandoned: remote not answering",
-                    extra={"address": label, "error": str(error)},
-                )
+                self._faults.report(str(self._medium), str(error), kind="peer")
                 self._written.clear()
                 return False
             except ModbusException as error:
-                _logger.debug(
-                    "modbus request skipped", extra={"address": label, "error": str(error)}
-                )
+                fault = str(error)
+            self._faults.report(label, fault, kind="request")
+        self._faults.report(str(self._medium), None, kind="peer")
         return True
 
-    def _poll_read(self, client: ModbusTcpClient, span: _Span) -> None:
-        """Read one contiguous block and write each point in it to the backend; skip an error."""
+    def _poll_read(self, client: ModbusTcpClient, span: _Span) -> str | None:
+        """Read one contiguous block into the backend; return the remote's refusal, if any."""
         reader = getattr(client, _READERS[span.space])
         reply = reader(span.offset, count=span.count, device_id=self._device_id)
         if reply.isError():
-            return
+            return str(reply)
         cells: _Cells = (
             list(reply.registers) if span.space in _REGISTER_SPACES else list(reply.bits)
         )
@@ -649,14 +649,15 @@ class ModbusStack(ProtocolStack):
             start = point.offset - span.offset
             value = _decode(point, cells[start : start + point.width], self._byte_order)
             self._backend.write_point(_ref(name, point), value)
+        return None
 
-    def _poll_write(self, client: ModbusTcpClient, name: str, point: _Point) -> None:
-        """Write one ``output`` point to the remote when its value changed since the last write."""
+    def _poll_write(self, client: ModbusTcpClient, name: str, point: _Point) -> str | None:
+        """Write one changed ``output`` point to the remote; return its refusal, if any."""
         # `output` is only ever `hr` or `coil` (see _parse_address); `ir`/`di`
         # have no write function code on the wire and are rejected earlier.
         cells = self._encode_point(name, point, self._backend.read_point(_ref(name, point)))
         if self._written.get(name) == cells:
-            return
+            return None
         if point.space == "coil":
             reply = client.write_coil(point.offset, bool(cells[0]), device_id=self._device_id)
         elif point.width == 1:
@@ -664,8 +665,10 @@ class ModbusStack(ProtocolStack):
         else:
             reply = client.write_registers(point.offset, cells, device_id=self._device_id)
         # A rejected write is retried next cycle; an accepted one is not repeated.
-        if not reply.isError():
-            self._written[name] = cells
+        if reply.isError():
+            return str(reply)
+        self._written[name] = cells
+        return None
 
     def stop(self) -> None:
         """Stop the worker and release the server or client; safe when stopped."""

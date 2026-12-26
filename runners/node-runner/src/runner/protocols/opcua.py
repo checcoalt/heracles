@@ -595,13 +595,11 @@ class OpcuaStack(ProtocolStack):
         try:
             self._loop.run(self._poll_async())
         except (OSError, TimeoutError, uaerrors.UaError) as error:
-            _logger.debug(
-                "opcua poll skipped",
-                extra={"url": self._endpoint_url(), "error": repr(error)},
-            )
+            self._faults.report(str(self._medium), repr(error), kind="peer")
             connected = self._client is not None
             self._loop.run(self._close_session())
             return connected
+        self._faults.report(str(self._medium), None, kind="peer")
         return True
 
     async def _poll_async(self) -> None:

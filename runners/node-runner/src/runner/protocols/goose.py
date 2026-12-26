@@ -293,8 +293,6 @@ class GooseStack(ProtocolStack):
         self._receiver: object | None = None
         self._subscriber_wrapper: object | None = None
         self._handler: _Disownable | None = None
-        self._frames_failing = False
-        self._publish_failing = False
         self._faults = Faults("goose")
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -385,19 +383,12 @@ class GooseStack(ProtocolStack):
                     last, retransmit_ms, due_ms, now_ms
                 )
             except Exception as error:
-                if not self._publish_failing:
-                    _logger.warning(
-                        "goose publish failed",
-                        extra={"gocbref": self._medium.gocbref, "error": repr(error)},
-                    )
-                self._publish_failing = True
+                self._faults.report(self._medium.gocbref, repr(error), kind="publish")
                 # Sleeping through the heartbeat, not one sample, is the retry.
                 wait_s = self.MAX_RETRANSMIT_MS / 1000
                 retransmit_ms, due_ms = self.MAX_RETRANSMIT_MS, now_ms + self.MAX_RETRANSMIT_MS
                 continue
-            if self._publish_failing:
-                _logger.info("goose publish recovered", extra={"gocbref": self._medium.gocbref})
-                self._publish_failing = False
+            self._faults.report(self._medium.gocbref, None, kind="publish")
 
     def _publish_cycle(
         self,
@@ -477,19 +468,13 @@ class GooseStack(ProtocolStack):
 
         This runs on libiec61850's receiver thread through a SWIG director, which
         turns an escaping exception into a C++ one that terminates the process.
-        A failing streak is logged once, when it starts.
         """
+        fault: str | None = None
         try:
             self._deliver_frame(subscriber)
         except Exception as error:
-            if not self._frames_failing:
-                _logger.warning(
-                    "goose frame dropped",
-                    extra={"gocbref": self._medium.gocbref, "error": repr(error)},
-                )
-            self._frames_failing = True
-        else:
-            self._frames_failing = False
+            fault = repr(error)
+        self._faults.report(self._medium.gocbref, fault, kind="frame")
 
     def _deliver_frame(self, subscriber: object) -> None:
         """Decode a received frame's dataset by position and write it to the backend.

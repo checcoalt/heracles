@@ -1281,13 +1281,11 @@ class EthernetIpStack(ProtocolStack):
                 self._poll_outputs(self._conn)
         except Exception as error:
             # The session's framing is unknown after any failure, so it is not reused.
-            _logger.debug(
-                "ethernet_ip poll skipped",
-                extra={"host": self._medium.host, "port": self._medium.port, "error": repr(error)},
-            )
+            self._faults.report(str(self._medium), repr(error), kind="peer")
             connected = self._conn is not None
             self._close_session()
             return connected
+        self._faults.report(str(self._medium), None, kind="peer")
         return True
 
     def _scan(self, io: ImplicitIo) -> bool:
@@ -1327,10 +1325,9 @@ class EthernetIpStack(ProtocolStack):
                 **self._route,
             )
         except Exception as error:
-            _logger.debug(
-                "ethernet_ip forward open failed",
-                extra={"host": self._medium.host, "error": repr(error)},
-            )
+            # cpppo appends a dump of the whole reply to a refusal
+            fault = f"{type(error).__name__}: {error}".partition("\n")[0]
+            self._faults.report(str(self._medium), fault, kind="peer")
             return False
         fo = scanner.established.forward_open
         try:
@@ -1355,6 +1352,7 @@ class EthernetIpStack(ProtocolStack):
             )
         )
         self._scanner, self._exchange = scanner, exchange
+        self._faults.report(str(self._medium), None, kind="peer")
         _logger.info(
             "ethernet_ip implicit connection established", extra={"host": self._medium.host}
         )
@@ -1395,8 +1393,9 @@ class EthernetIpStack(ProtocolStack):
             return
         operations = client.parse_operations([tag for _, tag, _ in points], **self._route)
         results = conn.synchronous(operations=operations, timeout=self._timeout)
-        for (name, _tag, cip_type), result in zip(points, results, strict=False):
+        for (name, tag, cip_type), result in zip(points, results, strict=False):
             _, _, _, _, status, value = result
+            self._report_request(f"read {tag} ({name})", status)
             if status == 0 and value:
                 self._backend.write_point(PointRef(name, CIP_TYPES[cip_type].dtype), value[0])
 
@@ -1411,8 +1410,13 @@ class EthernetIpStack(ProtocolStack):
             operations = client.parse_operations(
                 [f"{tag}={_wire_literal(self._fitted(name), cip_type)}"], **self._route
             )
-            # Drain the generator so the write is actually sent.
-            list(conn.synchronous(operations=operations, timeout=self._timeout))
+            # Iterating the generator is what sends the write
+            for *_, status, _ in conn.synchronous(operations=operations, timeout=self._timeout):
+                self._report_request(f"write {tag} ({name})", status)
+
+    def _report_request(self, request: str, status: object) -> None:
+        """Record whether the remote refused a request, from its CIP status (0 is success)."""
+        self._faults.report(request, f"CIP status {status}" if status else None, kind="request")
 
     def _fitted(self, name: str) -> SignalValue:
         """Read a point from the backend, fitted to its CIP type."""
