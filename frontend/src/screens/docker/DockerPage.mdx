@@ -19,8 +19,9 @@ brief; the approved mockup is layout C of the Docker Manager canvas.
 
 ## Behavior
 
-- Clean up prunes the chosen kinds one after the other; closing is refused while one runs, a
-  failed kind does not stop the others, and the page lists the host again when the run ends. It keeps
+- The address holds the open tab and its filters; opening another tab starts without filters.
+- Clean up prunes the chosen kinds one after the other; closing is refused while one runs, Stop after
+  this step skips the kinds that have not started, a failed kind does not stop the others, and the page lists the host again when the run ends. It keeps
   the containers and networks of every scenario, stopped nodes included, and refuses the images while
   a scenario is being deployed: that step fails with the reason and can be retried.
 - Remove asks first; for a node of a running scenario it warns that the scenario goes on without it and

@@ -155,7 +155,8 @@ export const VOLUME_COLUMNS: readonly Column<HostVolume>[] = [
     header: 'Size',
     numeric: true,
     cell: (v) => <Size bytes={v.sizeBytes} />,
-    sortValue: (v) => v.sizeBytes,
+    // The driver does not report it.
+    sortValue: (v) => (v.sizeBytes < 0 ? undefined : v.sizeBytes),
   },
 ];
 

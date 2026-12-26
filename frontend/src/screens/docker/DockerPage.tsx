@@ -26,6 +26,7 @@ import {
   isDangling,
   isStopped,
   KIND_TEXT,
+  KINDS,
   matches,
   ownedBy,
   runsFor,
@@ -47,6 +48,7 @@ import {
 import './DockerPage.css';
 import { errorMessage } from '../../format/errorMessage';
 import { LoadFailed, StaleNotice } from '../../features/loading/LoadFailed';
+import { useQueryFilters } from '../../hooks/useQueryFilters';
 import { useResource } from '../../hooks/useResource';
 import { useReturnFocus } from '../../hooks/useReturnFocus';
 import { NoMatches } from '../../features/lists/NoMatches';
@@ -106,12 +108,9 @@ const STATE_FILTER: Record<RemoveTarget['kind'], { label: string; options: reado
   },
 };
 
-interface Filters {
-  search: string;
-  owner: Owner;
-  state: string;
-}
-const NO_FILTERS: Filters = { search: '', owner: '', state: '' };
+/** The open tab and its filters as the address holds them. */
+const FIRST_TAB = { tab: 'containers', q: '', owner: '', state: '' };
+const ALLOWED = { tab: KINDS, owner: OWNERS.map((o) => o.value) };
 const NONE: ReadonlySet<string> = new Set();
 
 type Status = 'loading' | 'ready' | 'docker' | 'backend';
@@ -131,8 +130,13 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
         ? 'docker'
         : 'backend'
       : list.status;
-  const [tab, setTab] = useState<DockerKind>('containers');
-  const [filters, setFilters] = useState<Record<string, Filters>>({});
+  // In the address, so a reload, Back or a shared link shows the same list.
+  const [query, setQuery] = useQueryFilters(FIRST_TAB, ALLOWED);
+  const tab = query.tab as DockerKind;
+  /** Opens another kind's tab, without filters; the open one stays as it is. */
+  const openTab = (kind: string) => {
+    if (kind !== tab) setQuery({ ...FIRST_TAB, tab: kind });
+  };
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [selection, setSelection] = useState<Partial<Record<DockerKind, ReadonlySet<string>>>>({});
   const [bulk, setBulk] = useState<readonly RemoveTarget[] | null>(null);
@@ -255,11 +259,6 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
   }
 
   const loading = status === 'loading';
-  const f = (k: DockerKind) => filters[k] ?? NO_FILTERS;
-  const setF = (k: DockerKind, change: Partial<Filters>) => {
-    setFilters((all) => ({ ...all, [k]: { ...f(k), ...change } }));
-  };
-
   /** A kind's list: its filters, its prune, and the table with every data state. */
   function panel<T>(
     kind: RemoveTarget['kind'],
@@ -280,34 +279,36 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
     },
   ): ReactNode {
     const { title, noun, one, prunes } = KIND_TEXT[kind];
-    const cur = f(kind);
-    const q = cur.search.trim().toLowerCase();
+    const sf = STATE_FILTER[kind];
+    const search = kind === tab ? query.q : '';
+    const owner = (kind === tab && opts.isHeracles ? query.owner : '') as Owner;
+    const state = sf.options.find((o) => kind === tab && o.value === query.state)?.value ?? '';
+    const q = search.trim().toLowerCase();
     const shown = rows.filter(
       (r) =>
         matches(q, ...opts.text(r)) &&
-        (!opts.isHeracles || ownedBy(cur.owner, opts.isHeracles(r))) &&
-        (cur.state === '' || opts.state(r, cur.state)),
+        (!opts.isHeracles || ownedBy(owner, opts.isHeracles(r))) &&
+        (state === '' || opts.state(r, state)),
     );
-    const sf = STATE_FILTER[kind];
     const selected = selection[kind] ?? NONE;
     const clear = () => {
-      setF(kind, NO_FILTERS);
+      setQuery({ ...FIRST_TAB, tab: kind });
     };
     const active: ActiveFilter[] = [
-      ...filterChip('owner', 'Owner', cur.owner, OWNERS, () => {
-        setF(kind, { owner: '' });
+      ...filterChip('owner', 'Owner', owner, OWNERS, () => {
+        setQuery({ owner: '' });
       }),
-      ...filterChip('state', sf.label, cur.state, sf.options, () => {
-        setF(kind, { state: '' });
+      ...filterChip('state', sf.label, state, sf.options, () => {
+        setQuery({ state: '' });
       }),
     ];
     return (
       <div className="sc-docker-panel">
         <FilterBar
           label={`Filter ${noun}`}
-          search={cur.search}
-          onSearch={(search) => {
-            setF(kind, { search });
+          search={search}
+          onSearch={(next) => {
+            setQuery({ q: next });
           }}
           searchLabel="Search"
           searchPlaceholder={kind === 'containers' ? 'Name, image, id or scenario' : 'Name or id'}
@@ -317,18 +318,18 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
                 <Select
                   label="Owner"
                   options={OWNERS}
-                  value={cur.owner}
+                  value={owner}
                   onChange={(e) => {
-                    setF(kind, { owner: e.target.value as Owner });
+                    setQuery({ owner: e.target.value });
                   }}
                 />
               )}
               <Select
                 label={sf.label}
                 options={sf.options}
-                value={cur.state}
+                value={state}
                 onChange={(e) => {
-                  setF(kind, { state: e.target.value });
+                  setQuery({ state: e.target.value });
                 }}
               />
             </>
@@ -473,8 +474,7 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
               icon: SearchIcon,
               description: 'Opens the Containers tab, searched for this image',
               onSelect: () => {
-                setF('containers', { ...NO_FILTERS, search: i.tags[0] ?? shortDigest(i.id) });
-                setTab('containers');
+                setQuery({ ...FIRST_TAB, q: i.tags[0] ?? shortDigest(i.id) });
               },
             },
           ]
@@ -612,16 +612,12 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
         segments={segments}
         format={formatBytes}
         loading={loading}
-        onSelect={(id) => {
-          setTab(id as DockerKind);
-        }}
+        onSelect={openTab}
       />
       <Tabs
         label="Docker resources"
         selected={tab}
-        onSelect={(id) => {
-          setTab(id as DockerKind);
-        }}
+        onSelect={openTab}
         tabs={[
           { id: 'containers', label: 'Containers', ...count('containers'), panel: containers },
           { id: 'images', label: 'Images', ...count('images'), panel: images },

@@ -1,17 +1,24 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components';
 import { DockerPage, type DockerPageProps } from './DockerPage';
 import { SAMPLE_INVENTORY, sampleDockerCalls } from './sampleInventory';
 import { DockerUnreachableError } from './types';
 
-function renderPage(props: Partial<DockerPageProps> = {}) {
+/** The address the page is at. */
+function Address() {
+  const { search } = useLocation();
+  return <p data-testid="address">{search}</p>;
+}
+
+function renderPage(props: Partial<DockerPageProps> = {}, address = '/docker') {
   return render(
-    <MemoryRouter initialEntries={['/docker']}>
+    <MemoryRouter initialEntries={[address]}>
       <ToastProvider>
         <DockerPage {...sampleDockerCalls()} {...props} />
+        <Address />
       </ToastProvider>
     </MemoryRouter>,
   );
@@ -43,6 +50,52 @@ describe('DockerPage', { timeout: 20_000 }, () => {
     await userEvent.click(await screen.findByRole('button', { name: /Build cache/ }));
     expect(screen.getByRole('tab', { name: /Build cache/ }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('button', { name: 'Prune build cache' })).toBeTruthy();
+  });
+
+  it('keeps the tab and its filters in the address, for Back and for a link', async () => {
+    renderPage({}, '/docker?tab=images&state=unused');
+    await screen.findByRole('table');
+    expect(screen.getByRole('tab', { name: /Images/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('combobox', { name: 'Use' })).toHaveProperty('value', 'unused');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'he');
+    expect(screen.getByTestId('address').textContent).toBe('?tab=images&state=unused&q=he');
+    // The open tab, chosen again, stays as it is.
+    await userEvent.click(screen.getByRole('tab', { name: /Images/ }));
+    expect(screen.getByTestId('address').textContent).toBe('?tab=images&state=unused&q=he');
+    // Another kind has other filters: it starts without any.
+    await userEvent.click(screen.getByRole('tab', { name: /Networks/ }));
+    expect(screen.getByTestId('address').textContent).toBe('?tab=networks');
+  });
+
+  it('shows no owner filter for volumes, which record no maker, and sorts unknown sizes last', async () => {
+    const [volume] = SAMPLE_INVENTORY.volumes;
+    if (!volume) throw new Error('no sample volume');
+    const volumes = [
+      { ...volume, name: 'unknown', sizeBytes: -1 },
+      { ...volume, name: 'small', sizeBytes: 1 },
+      { ...volume, name: 'large', sizeBytes: 2 },
+    ];
+    renderPage(
+      { load: () => Promise.resolve({ ...SAMPLE_INVENTORY, volumes }) },
+      '/docker?tab=volumes&owner=other',
+    );
+    const list = await screen.findByRole('table');
+    const names = () =>
+      within(list)
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => /unknown|small|large/.exec(r.textContent)?.[0]);
+    expect(names()).toEqual(['large', 'small', 'unknown']);
+    expect(screen.queryByText('Owner:')).toBeNull();
+    await userEvent.click(within(list).getByRole('button', { name: 'Size' }));
+    expect(names()).toEqual(['small', 'large', 'unknown']);
+  });
+
+  it('ignores a tab and a state the address makes up', async () => {
+    renderPage({}, '/docker?tab=ships&state=dangling');
+    await screen.findByRole('table');
+    expect(screen.getByRole('tab', { name: /Containers/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(table()).getAllByRole('row').length).toBe(SAMPLE_INVENTORY.containers.length + 1);
   });
 
   it('filters by owner and clears back to all', async () => {
@@ -109,6 +162,28 @@ describe('DockerPage', { timeout: 20_000 }, () => {
     expect(prune.mock.calls.map((c) => c[0])).toEqual(['containers', 'images', 'buildCache']);
     expect(within(dialog).getByText('A build is running.')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Retry failed' })).toBeTruthy();
+  });
+
+  it('says a clean up will stop once that was asked, and stops after the step', async () => {
+    let finish: () => void = () => undefined;
+    const prune = vi.fn(
+      () =>
+        new Promise<{ deleted: number; reclaimedBytes: number }>((resolve) => {
+          finish = () => {
+            resolve({ deleted: 1, reclaimedBytes: 1024 });
+          };
+        }),
+    );
+    renderPage({ prune });
+    await screen.findByRole('table');
+    await userEvent.click(screen.getByRole('button', { name: 'Clean up' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: /^Remove/ }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Stop after this step' }));
+    expect(dialog.getByText('Stopping when the current step ends.')).toBeTruthy();
+    finish();
+    expect(await dialog.findByText('Freed 1.0 KiB.')).toBeTruthy();
+    expect(prune).toHaveBeenCalledOnce();
   });
 
   it('lists again after a clean up, rather than guessing what went', async () => {
