@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -38,32 +39,37 @@ type Conn interface {
 type Tap func(at time.Time, from int, frame [FrameSize]byte)
 
 // Relay carries frames between a bus's members as a shared wire: one reader
-// per member queues into the arbiter, one deliverer writes each completed
-// frame to every receiving member and each controller event to its own
-// member. It runs from NewRelay to Stop.
+// per member on the bus queues into the arbiter, one deliverer writes each
+// completed frame to every receiving member and each controller event to its
+// own member. It runs from NewRelay to Stop, and its members come and go with
+// Join and Leave.
 type Relay struct {
-	conns []Conn
-	// logger is the logger of the context NewRelay ran in, used by the
-	// relay's goroutines and by Stop.
+	// logger is the logger of the context NewRelay ran in.
 	logger *slog.Logger
 
-	// arbMu guards arb, shared by every reader and the delivery goroutine.
-	arbMu sync.Mutex
-	arb   *arbiter
+	// mu guards arb and seats, shared by every reader, the delivery goroutine,
+	// Join and Leave.
+	mu  sync.Mutex
+	arb *arbiter
+	// seats holds each member's place, nil for one off the bus. A change replaces
+	// the slice, so the deliverer writes an event to the members it was decided for.
+	seats []*seat
 	// wake tells the delivery goroutine a frame was queued; capacity 1, so a
 	// burst coalesces into one wakeup.
 	wake chan struct{}
-	// done, closed by Stop before the connections, stops the delivery
-	// goroutine and marks a read error as the expected shutdown.
-	done chan struct{}
+	// done, closed by Stop, ends the delivery goroutine.
+	done     chan struct{}
+	delivery sync.WaitGroup
 	// tap, when set, is told every frame the bus carries.
 	tap Tap
-	// drops counts each member's dropped frames; only that member's reader
-	// writes its slot, and Stop reads them after every reader exited.
-	drops []uint64
+}
 
-	stop sync.Once
-	wg   sync.WaitGroup
+// seat is one member's stay on the bus: its connection, the goroutine that reads
+// it, and the frames it lost, which only that goroutine counts.
+type seat struct {
+	conn   Conn
+	reader sync.WaitGroup
+	drops  uint64
 }
 
 // precisePause bounds the waits the relay sleeps in the kernel: an idle Go
@@ -71,30 +77,61 @@ type Relay struct {
 // frame's length at 500 kbit/s.
 const precisePause = 2 * time.Millisecond
 
-// NewRelay starts a Relay over conns, one per bus member, for a bus running
-// at bitrate bits per second where each member holds at most txQueueFrames
-// frames waiting to transmit and a bus-off controller restarts after
-// restart; tap, when not nil, is told every frame and controller event on
+// NewRelay starts a Relay for a bus of members seats, all of them empty,
+// running at bitrate bits per second, where each member holds at most
+// txQueueFrames frames waiting to transmit and a bus-off controller restarts
+// after restart; tap, when not nil, is told every frame and controller event on
 // the bus. Callers guarantee every argument is positive (config validation
-// does). The relay owns conns until Stop, which must be called, and logs
-// through ctx's logger.
-func NewRelay(ctx context.Context, conns []Conn, bitrate, txQueueFrames int, restart time.Duration, tap Tap) *Relay {
+// does). Stop must be called, once. The relay logs through ctx's logger.
+func NewRelay(ctx context.Context, members, bitrate, txQueueFrames int, restart time.Duration, tap Tap) *Relay {
 	logger := logging.FromContext(ctx, nil)
-	logging.Trace(ctx, logger, "relay started", "members", len(conns), "bitrate", bitrate, "tx_queue_frames", txQueueFrames, "restart", restart)
+	logging.Trace(ctx, logger, "relay started", "members", members, "bitrate", bitrate, "tx_queue_frames", txQueueFrames, "restart", restart)
 	r := &Relay{
-		conns:  conns,
 		logger: logger,
-		arb:    newArbiter(len(conns), bitrate, txQueueFrames, restart),
+		arb:    newArbiter(members, bitrate, txQueueFrames, restart),
+		seats:  make([]*seat, members),
 		wake:   make(chan struct{}, 1),
 		done:   make(chan struct{}),
 		tap:    tap,
-		drops:  make([]uint64, len(conns)),
 	}
-	for i := range conns {
-		r.wg.Go(func() { r.read(i) })
-	}
-	r.wg.Go(r.deliver)
+	r.delivery.Go(r.deliver)
 	return r
+}
+
+// Join puts member, whose seat is empty, on the bus through conn, which the relay
+// owns until Leave or Stop. The member hears the frames that start from now on.
+func (r *Relay) Join(member int, conn Conn) {
+	s := &seat{conn: conn}
+	r.mu.Lock()
+	r.sit(member, s)
+	r.arb.join(member)
+	r.mu.Unlock()
+	s.reader.Go(func() { r.read(member, s) })
+	r.trace("member joined", "member", member)
+}
+
+// Leave takes member off the bus with the frames it had to send, closes its
+// connection and waits for its reader. It returns the close error; it does
+// nothing for an empty seat.
+func (r *Relay) Leave(member int) error {
+	r.mu.Lock()
+	s := r.seats[member]
+	r.sit(member, nil)
+	r.arb.leave(member)
+	r.mu.Unlock()
+	if s == nil {
+		return nil
+	}
+	err := s.conn.Close()
+	s.reader.Wait()
+	r.trace("member left", "member", member, "dropped", s.drops, "failed", err != nil)
+	return err
+}
+
+// sit gives member's place to s, in a new slice. The caller holds mu.
+func (r *Relay) sit(member int, s *seat) {
+	r.seats = slices.Clone(r.seats)
+	r.seats[member] = s
 }
 
 // trace logs msg and args at TRACE through the relay's logger.
@@ -102,33 +139,33 @@ func (r *Relay) trace(msg string, args ...any) {
 	logging.Trace(context.Background(), r.logger, msg, args...)
 }
 
-// read queues frames from member from until its connection errors, which is
-// the expected outcome once Stop closes it. An interface its node takes down
-// fails one read and carries frames again once up. A frame the bus cannot carry,
-// one past a full transmit queue, or one written while the member is
-// bus-off, is dropped as a controller would.
-func (r *Relay) read(from int) {
+// read queues the frames of member from, seated at s, until its connection
+// errors, which is the expected outcome once it left its seat. An interface its
+// node takes down fails one read and carries frames again once up. A frame the
+// bus cannot carry, one past a full transmit queue, or one written while the
+// member is bus-off, is dropped as a controller would.
+func (r *Relay) read(from int, s *seat) {
 	for {
-		frame, err := r.conns[from].ReadFrame()
+		frame, err := s.conn.ReadFrame()
 		if errors.Is(err, unix.ENETDOWN) {
 			r.logger.Debug("member interface down", "member", from)
 			continue
 		}
 		if err != nil {
-			select {
-			case <-r.done:
-				r.trace("forwarding stopped", "member", from)
-			default:
+			r.mu.Lock()
+			seated := r.seats[from] == s
+			r.mu.Unlock()
+			if seated {
 				r.logger.Error("member connection failed, forwarding stopped", "member", from, "error", err)
 			}
 			return
 		}
 
-		r.arbMu.Lock()
+		r.mu.Lock()
 		err = r.arb.enqueue(from, frame, time.Now())
-		r.arbMu.Unlock()
+		r.mu.Unlock()
 		if err != nil {
-			r.drop(from, err)
+			r.drop(from, s, err)
 			continue
 		}
 		// Wake the deliverer without blocking
@@ -139,11 +176,11 @@ func (r *Relay) read(from int) {
 	}
 }
 
-// drop counts a frame member from lost and logs at powers of two, so a
-// member flooding the bus cannot flood the host log.
-func (r *Relay) drop(from int, reason error) {
-	r.drops[from]++
-	if n := r.drops[from]; n&(n-1) == 0 {
+// drop counts a frame lost by member from, seated at s, and logs at powers of
+// two, so a member flooding the bus cannot flood the host log.
+func (r *Relay) drop(from int, s *seat, reason error) {
+	s.drops++
+	if n := s.drops; n&(n-1) == 0 {
 		r.logger.Debug("frames dropped", "member", from, "dropped", n, "reason", reason)
 	}
 }
@@ -156,15 +193,16 @@ func (r *Relay) deliver() {
 	defer timer.Stop()
 	for {
 		// Advance the bus to now and read when it next changes
-		r.arbMu.Lock()
+		r.mu.Lock()
 		now := time.Now()
 		events := r.arb.step(now)
 		next, pending := r.arb.nextEvent()
 		sending := r.arb.current != nil
-		r.arbMu.Unlock()
+		seats := r.seats
+		r.mu.Unlock()
 
 		for _, ev := range events {
-			r.broadcast(ev)
+			r.broadcast(ev, seats)
 		}
 
 		// Sleep until the bus next changes, or a new frame is queued
@@ -189,45 +227,30 @@ func (r *Relay) deliver() {
 }
 
 // broadcast taps ev under each of its members and writes it to each of its
-// recipients.
-func (r *Relay) broadcast(ev busEvent) {
+// recipients, seated at seats.
+func (r *Relay) broadcast(ev busEvent, seats []*seat) {
 	if r.tap != nil {
 		for _, from := range ev.from {
 			r.tap(ev.at, from, ev.frame)
 		}
 	}
 	for _, j := range ev.to {
-		if err := r.conns[j].WriteFrame(ev.frame); err != nil {
+		if err := seats[j].conn.WriteFrame(ev.frame); err != nil {
 			r.logger.Debug("frame not delivered", "member", j, "error", err)
 		}
 	}
 }
 
-// Stop ends delivery, closes every connection and waits for all goroutines;
-// queued frames are discarded. It returns the first close error; a second
-// call does nothing.
+// Stop ends delivery, then takes every member off the bus; queued frames are
+// discarded. It returns the close errors, joined.
 func (r *Relay) Stop() error {
-	var first error
-	r.stop.Do(func() { first = r.shutdown() })
-	return first
-}
-
-// shutdown is Stop's one run.
-func (r *Relay) shutdown() error {
 	close(r.done)
-
-	var first error
-	for _, c := range r.conns {
-		if err := c.Close(); err != nil && first == nil {
-			first = err
-		}
+	r.delivery.Wait()
+	var errs []error
+	for member := range r.seats {
+		errs = append(errs, r.Leave(member))
 	}
-	r.wg.Wait()
-
-	var dropped uint64
-	for _, n := range r.drops {
-		dropped += n
-	}
-	r.trace("relay stopped", "members", len(r.conns), "dropped", dropped, "failed", first != nil)
-	return first
+	err := errors.Join(errs...)
+	r.trace("relay stopped", "failed", err != nil)
+	return err
 }

@@ -188,7 +188,7 @@ func (s *Session) adopt(p Prepared) {
 	sc := s.cfg.Scenario
 	s.sigMgr = signalloop.Build(sc, s.socketPath, s.cfg.SignalMaxConns)
 	s.ethernetMgr = ethernet.NewManager(s.cfg.Linker, sc.Links, sc.Nodes, deployment.GuestBridges(sc.Nodes), captureCable)
-	s.canMgr = canbus.NewManager(s.cfg.CANMedium, canBuses(sc), schema.DefaultCANBitrate, s.cfg.CANTxQueueFrames, s.cfg.CANRestart, canRec)
+	s.canMgr = canbus.NewManager(s.cfg.CANMedium, canBuses(sc), s.cfg.CANTxQueueFrames, s.cfg.CANRestart, canRec)
 	s.media = []mediumEntry{
 		{Name: "wifi", LeftBehind: "radios/daemons", wirer: s.wifiMgr},
 		{Name: "links", LeftBehind: "links", wirer: s.ethernetMgr},

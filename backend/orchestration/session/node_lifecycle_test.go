@@ -194,19 +194,19 @@ func TestRestartCapturesOnlyCabledLinks(t *testing.T) {
 	}
 }
 
-// TestCANBusRunsWithoutAStoppedMember checks restarting or resetting a bus
-// member while another is stopped brings the bus up between the running ones,
-// and the stopped one joins again when it is restarted.
+// TestCANBusRunsWithoutAStoppedMember checks a bus member that is restarted or
+// reset while another is stopped joins the bus again alone, and that the stopped
+// one joins when it is restarted.
 func TestCANBusRunsWithoutAStoppedMember(t *testing.T) {
 	for _, op := range freshOps {
 		t.Run(op.name, func(t *testing.T) {
 			medium := &recordingCanMedium{}
 			s := canSession(t, &recordingDeployer{}, medium, "ecu1", "ecu2", "ecu3")
-			// members are the nodes the bus was last wired between
-			members := func(n int) []string {
+			// joined are the nodes that joined the bus after the deploy
+			joined := func() []string {
 				created, _ := medium.snapshot()
 				var out []string
-				for _, c := range created[len(created)-n:] {
+				for _, c := range created[3:] {
 					for _, node := range []string{"ecu1", "ecu2", "ecu3"} {
 						if strings.Contains(c, containerOf(node)) {
 							out = append(out, node)
@@ -221,14 +221,14 @@ func TestCANBusRunsWithoutAStoppedMember(t *testing.T) {
 			if err := op.call(s, "ecu2"); err != nil {
 				t.Fatalf("%s: %v", op.name, err)
 			}
-			if got := members(2); !slices.Equal(got, []string{"ecu2", "ecu3"}) {
-				t.Fatalf("bus wired between %v, want ecu2 and ecu3", got)
+			if got := joined(); !slices.Equal(got, []string{"ecu2"}) {
+				t.Fatalf("%v joined the bus, want ecu2 alone", got)
 			}
 			if err := s.RestartNode(t.Context(), "ecu1"); err != nil {
 				t.Fatalf("RestartNode(ecu1): %v", err)
 			}
-			if got := members(3); !slices.Equal(got, []string{"ecu1", "ecu2", "ecu3"}) {
-				t.Fatalf("bus wired between %v, want every member", got)
+			if got := joined(); !slices.Equal(got, []string{"ecu2", "ecu1"}) {
+				t.Fatalf("%v joined the bus, want ecu2, then ecu1", got)
 			}
 		})
 	}

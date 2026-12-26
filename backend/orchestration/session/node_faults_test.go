@@ -97,9 +97,8 @@ func TestAFaultElsewhereIsAWarning(t *testing.T) {
 				t.Fatalf("%s = %v, want ecu2's fault to be a warning", op.name, err)
 			}
 			waitEvent(t, evs, "inspect timed out")
-			created, _ := medium.snapshot()
-			if last := created[len(created)-1]; !strings.Contains(last, containerOf("ecu2")) {
-				t.Fatalf("bus last wired with %v, want ecu2 on it", created)
+			if _, removed := medium.snapshot(); len(removed) != 1 || strings.Contains(removed[0], containerOf("ecu2")) {
+				t.Fatalf("vcan removed = %v, want ecu2 to stay on the bus", removed)
 			}
 			notes := strings.Join(runNotes(t, dir, s.run), "\n")
 			if !strings.Contains(notes, `node "ecu2"`) || !strings.Contains(notes, "inspect timed out") {

@@ -161,7 +161,7 @@ var (
 // last DLC bit, at 20, is recessive) and flags 27-32 too. The bus frees
 // after bit 32, the 8-bit delimiter and the 3-bit intermission: 44 bits.
 func TestArbiterCollisionDestroysFrame(t *testing.T) {
-	a := newArbiter(3, testBitrate, 4, testRestart)
+	a := busOf(3, 4, testRestart)
 	for m, f := range map[int][FrameSize]byte{0: attackFrame, 1: victimFrame} {
 		if err := a.enqueue(m, f, t0); err != nil {
 			t.Fatal(err)
@@ -204,7 +204,7 @@ func TestArbiterCollisionDestroysFrame(t *testing.T) {
 // takes it from 254 to 262, past 255: bus-off.
 func TestArbiterChoShinBusOff(t *testing.T) {
 	const period = 10 * time.Millisecond
-	a := newArbiter(3, testBitrate, 4, time.Second)
+	a := busOf(3, 4, time.Second)
 	attack := func(at time.Time) []busEvent {
 		t.Helper()
 		if err := a.enqueue(0, attackFrame, at); err != nil {
@@ -260,7 +260,7 @@ func TestArbiterChoShinBusOff(t *testing.T) {
 // difference without disturbing the others, and the next difference between
 // the two error-active members destroys the frame for all.
 func TestArbiterPassiveLoserThenActiveCollision(t *testing.T) {
-	a := newArbiter(4, testBitrate, 4, testRestart)
+	a := busOf(4, 4, testRestart)
 	a.ctrl[0].tec, a.ctrl[0].reported = 200, statePassive
 	frames := [][FrameSize]byte{rawFrame(attackID, 1, 0xff), rawFrame(attackID, 1, 0x0f), rawFrame(attackID, 1, 0x00)}
 	for m, f := range frames {
@@ -285,7 +285,7 @@ func TestArbiterPassiveLoserThenActiveCollision(t *testing.T) {
 // since an error-passive transmitter does not count an ACK error its
 // passive flag met undisturbed: no bus-off.
 func TestArbiterAckError(t *testing.T) {
-	a := newArbiter(1, testBitrate, 4, testRestart)
+	a := busOf(1, 4, testRestart)
 	mustEnqueue(t, a, 0, 0x123, t0)
 	h := header(t, 0x123, 0)
 	ackError := a.bitTime(len(stuff(h.span())) + 2 + errorFlagBits + errorDelimiterBits + intermissionBits)
@@ -311,7 +311,7 @@ func TestArbiterAckError(t *testing.T) {
 // the active one's flag disturbs the passive flag, so both count the ACK
 // error.
 func TestArbiterAckErrorDisturbedPassiveCounts(t *testing.T) {
-	a := newArbiter(2, testBitrate, 4, testRestart)
+	a := busOf(2, 4, testRestart)
 	a.ctrl[0].tec, a.ctrl[0].reported = 130, statePassive
 	mustEnqueue(t, a, 0, 0x123, t0)
 	mustEnqueue(t, a, 1, 0x123, t0)
@@ -326,7 +326,7 @@ func TestArbiterAckErrorDisturbedPassiveCounts(t *testing.T) {
 // times after its own frame: another member's frame arriving in that window
 // takes the bus first, despite a lower priority.
 func TestArbiterSuspendTransmission(t *testing.T) {
-	a := newArbiter(2, testBitrate, 4, testRestart)
+	a := busOf(2, 4, testRestart)
 	a.ctrl[0].tec, a.ctrl[0].reported = 200, statePassive
 	d := duration(t, 0x001)
 	mustEnqueue(t, a, 0, 0x001, t0)
@@ -341,7 +341,7 @@ func TestArbiterSuspendTransmission(t *testing.T) {
 // TestArbiterSuspendedSlotIsAnEvent checks nextEvent reports when a
 // suspended frame may start, so the relay wakes for it.
 func TestArbiterSuspendedSlotIsAnEvent(t *testing.T) {
-	a := newArbiter(2, testBitrate, 4, testRestart)
+	a := busOf(2, 4, testRestart)
 	a.ctrl[0].tec, a.ctrl[0].reported = 200, statePassive
 	d := duration(t, 0x001)
 	mustEnqueue(t, a, 0, 0x001, t0)
@@ -365,7 +365,7 @@ func busOff(a *arbiter, at time.Time) {
 // bits on an idle bus, told by CAN_ERR_RESTARTED; a frame queued after the
 // restart waits for the recovery, one queued before it is dropped.
 func TestArbiterBusOffRecoversOnIdleBus(t *testing.T) {
-	a := newArbiter(2, testBitrate, 4, testRestart)
+	a := busOf(2, 4, testRestart)
 	busOff(a, t0)
 	restart := t0.Add(testRestart)
 	recovered := restart.Add(128 * 11 * time.Microsecond)
@@ -396,7 +396,7 @@ func TestArbiterBusOffRecoversOnIdleBus(t *testing.T) {
 // counts as one recovery sequence, and idle time counts in whole sequences
 // of 11 bits; a bus-off member receives none of those frames.
 func TestArbiterBusOffRecoveryCountsFrames(t *testing.T) {
-	a := newArbiter(3, testBitrate, 130, testRestart)
+	a := busOf(3, 130, testRestart)
 	busOff(a, t0.Add(-testRestart))
 	d := duration(t, 0x7)
 	for i := 0; i < 127; i++ {
@@ -422,7 +422,7 @@ func TestArbiterBusOffRecoveryCountsFrames(t *testing.T) {
 // TestArbiterRecoveryAtAttemptEnd checks a recovery completed by an
 // attempt's trailer is reported when that attempt ends.
 func TestArbiterRecoveryAtAttemptEnd(t *testing.T) {
-	a := newArbiter(3, testBitrate, 4, testRestart)
+	a := busOf(3, 4, testRestart)
 	busOff(a, t0.Add(-testRestart))
 	a.ctrl[0].recovered = recoveryOccurrences - 1
 	a.ctrl[0].countedUntil = t0
@@ -438,7 +438,7 @@ func TestArbiterRecoveryAtAttemptEnd(t *testing.T) {
 // 11-bit sequence of that idle time, a partial one dropped, before the
 // frame's own trailer adds one more.
 func TestArbiterIdleTimeCreditsRecovery(t *testing.T) {
-	a := newArbiter(3, testBitrate, 4, testRestart)
+	a := busOf(3, 4, testRestart)
 	busOff(a, t0.Add(-testRestart))
 	start := t0.Add((5*recoveryRecessiveBits + 3) * time.Microsecond)
 	mustEnqueue(t, a, 1, 0x7, start)
@@ -464,7 +464,7 @@ func TestArbiterNextEventEarlierOfSlotAndRecovery(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			a := newArbiter(2, testBitrate, 4, testRestart)
+			a := busOf(2, 4, testRestart)
 			busOff(a, t0.Add(-testRestart))
 			mustEnqueue(t, a, 1, 0x7, tc.arrival)
 			if at, ok := a.nextEvent(); !ok || !at.Equal(tc.want) {
