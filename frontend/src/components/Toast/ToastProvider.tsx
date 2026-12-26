@@ -136,16 +136,7 @@ export function ToastProvider({ keepAll = false, children }: ToastProviderProps)
                 </li>
               )}
               {toasts.slice(hidden).map((t) => (
-                <ToastItem
-                  key={t.id}
-                  toast={t}
-                  onClose={() => {
-                    leave(t.id);
-                  }}
-                  onGone={() => {
-                    remove(t.id);
-                  }}
-                />
+                <ToastItem key={t.id} toast={t} onLeave={leave} onGone={remove} />
               ))}
             </ol>
           )}
@@ -161,9 +152,20 @@ export function ToastProvider({ keepAll = false, children }: ToastProviderProps)
   );
 }
 
+interface ToastItemProps {
+  toast: Toast;
+  /** Starts its exit, then says it ended. Both stay the same between renders: the timers depend on them. */
+  onLeave: (id: number) => void;
+  onGone: (id: number) => void;
+}
+
 /** One toast. A temporary one waits while the pointer or focus is on it. */
-function ToastItem({ toast, onClose, onGone }: { toast: Toast; onClose: () => void; onGone: () => void }) {
+function ToastItem({ toast, onLeave, onGone }: ToastItemProps) {
   const ref = useRef<HTMLLIElement>(null);
+  const { id } = toast;
+  const onClose = useCallback(() => {
+    onLeave(id);
+  }, [onLeave, id]);
 
   // Leaving: freeze the height for the collapse, then drop the toast when its exit ends. The
   // timer covers an animation that never runs (reduced motion, a hidden tab).
@@ -173,7 +175,7 @@ function ToastItem({ toast, onClose, onGone }: { toast: Toast; onClose: () => vo
     li.style.setProperty('--hs-toast-h', `${String(li.offsetHeight)}px`);
     const finish = () => {
       window.clearTimeout(timer);
-      onGone();
+      onGone(id);
     };
     // Only the toast's own exit counts, not an animation inside it (a spinner).
     const done = (e: AnimationEvent) => {
@@ -185,7 +187,7 @@ function ToastItem({ toast, onClose, onGone }: { toast: Toast; onClose: () => vo
       window.clearTimeout(timer);
       li.removeEventListener('animationend', done);
     };
-  }, [toast.leaving, onGone]);
+  }, [toast.leaving, onGone, id]);
   useEffect(() => {
     if (toast.sticky || toast.leaving) return;
     const li = ref.current;
