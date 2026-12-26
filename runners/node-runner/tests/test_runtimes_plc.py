@@ -191,3 +191,15 @@ def test_a_pin_constant_that_is_not_a_list_of_strings_fails() -> None:
     """A constant rebound to anything but a tuple or list of strings is refused."""
     with pytest.raises(ScriptError, match="must be a tuple or list of strings"):
         PlcProgram("OUTPUTS = 'out'\n" + _DECLARED_PINS.replace('OUTPUTS = ["out"]\n', ""))
+
+
+def test_a_script_keeps_its_own_annotations() -> None:
+    """A script's annotations are its classes, as in a file of its own, not the runner's text."""
+    script = (
+        "from dataclasses import dataclass, fields\n"
+        "@dataclass\nclass Valve:\n    opening: float\n"
+        "@dataclass\nclass Pump:\n    valve: Valve\n"
+        "assert fields(Pump)[0].type is Valve\n"
+        "def scan(io, dt):\n    pass\n"
+    )
+    PlcProgram(script)

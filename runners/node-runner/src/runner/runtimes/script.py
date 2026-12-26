@@ -44,7 +44,8 @@ def load_script(source: str, what: str, filename: str) -> dict[str, object]:
     """
     namespace = dict(BLOCK_LIBRARY)
     try:
-        code = compile(source, filename, "exec")
+        # The script's own __future__ imports, not this module's
+        code = compile(source, filename, "exec", dont_inherit=True)
     except SyntaxError as cause:
         raise ScriptError(f"{what} does not compile: {cause}") from cause
     try:
