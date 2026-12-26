@@ -46,7 +46,7 @@ func TestLendARealPortReal(t *testing.T) {
 		run(t, "ip", "netns", "add", label)
 		ns[node] = filepath.Join("/run/netns", label)
 		t.Cleanup(func() {
-			if out, err := exec.Command("ip", "netns", "delete", label).CombinedOutput(); err != nil {
+			if out, err := exec.CommandContext(context.Background(), "ip", "netns", "delete", label).CombinedOutput(); err != nil {
 				t.Errorf("delete namespace %s: %v %s", label, err, out)
 			}
 		})
@@ -137,7 +137,7 @@ func restorePort(t *testing.T, port string, addrs []string) {
 // error.
 func run(t *testing.T, args ...string) string {
 	t.Helper()
-	out, err := exec.Command(args[0], args[1:]...).CombinedOutput()
+	out, err := exec.CommandContext(context.Background(), args[0], args[1:]...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %v: %s", args, err, out)
 	}

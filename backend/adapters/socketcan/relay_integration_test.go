@@ -3,6 +3,7 @@
 package socketcan
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net"
@@ -176,7 +177,7 @@ func receiveFrames(t *testing.T, fd, n int) []received {
 	oob := make([]byte, unix.CmsgSpace(int(unsafe.Sizeof(unix.Timespec{}))))
 	for len(out) < n {
 		nr, oobn, _, _, err := unix.Recvmsg(fd, buf, oob, 0)
-		if err == unix.EINTR {
+		if errors.Is(err, unix.EINTR) {
 			// The Go runtime's preemption signal interrupts a blocking
 			// syscall; the frame is still waiting.
 			continue

@@ -5,8 +5,7 @@
 # Tools run at the versions pinned in tools/<name>/go.mod.
 #
 # Usage:
-#   bash scripts/go-quality.sh [--dir <module>] [--fix] [--fast]
-#     --dir   check one module (a directory with go.mod) instead of all of them
+#   bash scripts/go-quality.sh [--fix] [--fast]
 #     --fix   rewrite formatting before checking
 #     --fast  pre-push mode: lint reports only issues new against the diff base,
 #             tests run without the race detector, govulncheck is skipped
@@ -22,34 +21,27 @@ DIFF_FLOOR="$(_config_get quality go_diff_coverage)"
 COVERAGE_EXCLUDE="$(_config_get quality go_coverage_exclude)"
 MODULE_EXCLUDE="$(_config_get quality go_module_exclude)"
 
-CHECK_DIR=""
 FIX=0
 FAST=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --dir) CHECK_DIR="$2"; shift 2 ;;
         --fix) FIX=1; shift ;;
         --fast) FAST=1; shift ;;
-        --help | -h) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help | -h) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown argument: $1. Use --help for usage." >&2; exit 1 ;;
     esac
 done
 
 _require go python3
 
-# Modules to check: the one requested, or every go.mod outside tools/ and hidden dirs.
+# Modules to check: every go.mod outside tools/ and hidden dirs.
 MODULES=()
-if [[ -n "$CHECK_DIR" ]]; then
-    [[ -f "${CHECK_DIR}/go.mod" ]] || { _log_failed "${CHECK_DIR} has no go.mod"; exit 1; }
-    MODULES+=("$(cd "$CHECK_DIR" && pwd)")
-else
-    while IFS= read -r -d '' mod; do
-        dir="$(dirname "$mod")"
-        # Generated modules (go_module_exclude) have their own gate.
-        [[ ",${MODULE_EXCLUDE}," == *",${dir#"${REPO_ROOT}"/},"* ]] && continue
-        MODULES+=("$dir")
-    done < <(find "$REPO_ROOT" -name go.mod -not -path "${REPO_ROOT}/tools/*" -not -path '*/.*' -not -path '*/target/*' -print0)
-fi
+while IFS= read -r -d '' mod; do
+    dir="$(dirname "$mod")"
+    # Generated modules (go_module_exclude) have their own gate.
+    [[ ",${MODULE_EXCLUDE}," == *",${dir#"${REPO_ROOT}"/},"* ]] && continue
+    MODULES+=("$dir")
+done < <(find "$REPO_ROOT" -name go.mod -not -path "${REPO_ROOT}/tools/*" -not -path '*/.*' -not -path '*/target/*' -print0)
 if [[ ${#MODULES[@]} -eq 0 ]]; then
     _log_info "No Go modules found."
     exit 0

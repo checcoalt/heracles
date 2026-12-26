@@ -15,26 +15,31 @@ export QUALITY_BASE="$base"
 changed="$(git diff --name-only "$base"...HEAD 2>/dev/null || git ls-files)"
 
 failed=()
-if grep -qE '^(backend/|tools/|quality\.toml|scripts/go-quality\.sh|scripts/coverage\.py|scripts/utils\.sh)' <<< "$changed"; then
-    bash scripts/go-quality.sh --fast || failed+=(go)
-fi
-# Each Python project whose files changed, or all of them when the gate itself changed.
-if grep -qE '^(tools/python/|scripts/python-quality\.sh|scripts/coverage\.py|scripts/utils\.sh|quality\.toml)' <<< "$changed"; then
-    bash scripts/python-quality.sh --fast || failed+=(python)
-else
-    while IFS= read -r project; do
-        bash scripts/python-quality.sh --fast --dir "$project" || failed+=("python:${project}")
-    # node-runner's tests cover openplc-runner's files too.
-    done < <(grep -oE '^(runners/(node-runner|qemu-runner|openplc-runner)|sdk/python)/' <<< "$changed" \
-        | sed 's|^runners/openplc-runner/$|runners/openplc-runner/\nrunners/node-runner/|' | sort -u)
-fi
-if grep -qE '^(proto/|tools/(buf|protoc-gen-[a-z-]+)/|scripts/(proto-quality|gen-python-sdk)\.sh|scripts/utils\.sh|sdk/python/(src/heracles/v1/|uv\.lock)|frontend/(src/api/generated/|package-lock\.json))' <<< "$changed"; then
-    bash scripts/proto-quality.sh || failed+=(proto)
-fi
-# The frontend's tests read docs/ (help links to headings) and tutorials/.
-if grep -qE '^(frontend/|docs/|tutorials/|quality\.toml|scripts/(typescript-quality\.sh|coverage\.py|check-design-tokens\.py|utils\.sh))' <<< "$changed"; then
-    bash scripts/typescript-quality.sh --fast || failed+=(typescript)
-fi
+# _gate runs a gate when the push changes a path it covers, and records its failure.
+#   _gate <name> <paths: a regex matched from the start of a path> <command...>
+_gate() {
+    local name="$1" paths="$2"
+    shift 2
+    grep -qE "^(${paths})" <<< "$changed" || return 0
+    "$@" || failed+=("$name")
+}
+
+# Which paths start which gate: its own code, and the files its tests read elsewhere.
+common='quality\.toml|scripts/(utils\.sh|coverage\.py)'
+go="${common}|scripts/go-quality\.sh|tools/|backend/|e2e/|proto/|nodes/|protocols/|custom-node-examples/|tutorials/"
+go+='|config\.toml|docs/config-reference\.md|runners/([^/]+/Dockerfile|node-runner/iec61850/)|sdk/python/tests/fixtures/'
+python="${common}|scripts/python-quality\.sh|tools/python/"
+proto='scripts/(utils|proto-quality|gen-python-sdk)\.sh|proto/|tools/(buf|protoc-gen-[a-z-]+)/'
+proto+='|sdk/python/(src/heracles/v1/|uv\.lock)|frontend/(src/api/generated/|package-lock\.json)'
+typescript="${common}|scripts/(typescript-quality\.sh|check-design-tokens\.py)|frontend/|docs/|tutorials/"
+
+_gate go "$go" bash scripts/go-quality.sh --fast
+_gate python:node-runner "${python}|runners/(node|openplc)-runner/" bash scripts/python-quality.sh --fast --dir runners/node-runner
+_gate python:openplc-runner "${python}|runners/openplc-runner/" bash scripts/python-quality.sh --fast --dir runners/openplc-runner
+_gate python:qemu-runner "${python}|runners/qemu-runner/" bash scripts/python-quality.sh --fast --dir runners/qemu-runner
+_gate python:sdk "${python}|sdk/python/" bash scripts/python-quality.sh --fast --dir sdk/python
+_gate proto "$proto" bash scripts/proto-quality.sh
+_gate typescript "$typescript" bash scripts/typescript-quality.sh --fast
 bash scripts/repo-quality.sh --fast || failed+=(repo)
 
 if [[ ${#failed[@]} -gt 0 ]]; then

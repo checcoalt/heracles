@@ -3,7 +3,6 @@
 package deployment
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os/exec"
@@ -24,24 +23,14 @@ import (
 // ever blocks waiting to capture one.
 func runCaptureAndCheckAlive(t *testing.T, containerID string) (stillRunning bool, output string) {
 	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
 	// #nosec G204 -- fixed args, a test-only exec into the container.
-	cmd := exec.Command("docker", "exec", containerID, "tcpdump", "-i", "lo", "-w", "/tmp/t.pcap")
-	var buf bytes.Buffer
-	cmd.Stdout = &buf
-	cmd.Stderr = &buf
-	if err := cmd.Start(); err != nil {
-		return false, err.Error()
+	out, err := exec.CommandContext(ctx, "docker", "exec", containerID, "tcpdump", "-i", "lo", "-w", "/tmp/t.pcap").CombinedOutput()
+	if ctx.Err() != nil {
+		return true, string(out)
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case err := <-done:
-		return false, fmt.Sprintf("%s (exited: %v)", buf.String(), err)
-	case <-time.After(2 * time.Second):
-		_ = cmd.Process.Kill()
-		<-done
-		return true, buf.String()
-	}
+	return false, fmt.Sprintf("%s (exited: %v)", out, err)
 }
 
 // TestTcpdumpRequiresItsDocumentedCapabilities is a Tier-4 test for the

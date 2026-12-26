@@ -4,10 +4,10 @@ package deployment
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -67,7 +67,7 @@ func TestNameResolutionFollowsEgressMode(t *testing.T) {
 	// One suffix for the scenario and for the dns node: the node's derived
 	// image is tagged with the node's name, so a per-run name keeps that
 	// image this run's own (see claimDerivedImage).
-	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	scenarioID := "dns" + suffix
 	defer func() {
 		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {

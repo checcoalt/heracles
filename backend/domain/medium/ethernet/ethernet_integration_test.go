@@ -73,15 +73,15 @@ func TestConditioningLifecycleIntegration(t *testing.T) {
 	}
 	defer func() { _ = m.Teardown(context.WithoutCancel(t.Context())) }()
 	assertAddress(t, netnsByNode["rtu"], "eth1", "10.99.0.1/24")
-	assertNetem(t, netnsByNode["rtu"], "eth1", true)
-	assertNetem(t, netnsByNode["scada"], "eth1", false)
+	assertNetem(t, netnsByNode["rtu"], true)
+	assertNetem(t, netnsByNode["scada"], false)
 
 	// From scada's side: its outbound lossy, its inbound (rtu's uplink) clean
 	if _, err := m.Condition(t.Context(), link.B, &schema.Conditioning{LossPercent: 10}, &schema.Conditioning{}, at(netnsByNode)); err != nil {
 		t.Fatalf("Condition: %v", err)
 	}
-	assertNetem(t, netnsByNode["rtu"], "eth1", false)
-	assertNetem(t, netnsByNode["scada"], "eth1", true)
+	assertNetem(t, netnsByNode["rtu"], false)
+	assertNetem(t, netnsByNode["scada"], true)
 
 	// Teardown leaves neither the link nor a tap
 	if err := m.Teardown(t.Context()); err != nil {
@@ -313,10 +313,11 @@ func hasCarrier(t *testing.T, nsPath, iface string) bool {
 	return link.Attrs().RawFlags&unix.IFF_LOWER_UP != 0
 }
 
-// assertNetem checks whether iface inside the namespace at nsPath, which has its tap, is
+// assertNetem checks whether eth1 inside the namespace at nsPath, which has its tap, is
 // under a root netem that imposes something.
-func assertNetem(t *testing.T, nsPath, iface string, want bool) {
+func assertNetem(t *testing.T, nsPath string, want bool) {
 	t.Helper()
+	const iface = "eth1"
 	h := handleIn(t, nsPath)
 	link, err := h.LinkByName(iface)
 	if err != nil {

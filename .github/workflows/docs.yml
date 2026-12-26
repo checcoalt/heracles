@@ -1,6 +1,6 @@
 # Documentation site: the static build of the app's documentation renderer, from the
 # pages and the manifest under docs/, deployed to GitHub Pages on every push to main
-# that touches them.
+# that touches them or the frontend, whose components and styles the site is made of.
 name: docs
 
 on:
@@ -8,9 +8,7 @@ on:
     branches: [main]
     paths:
       - docs/**
-      - frontend/build/guide/**
-      - frontend/package.json
-      - frontend/package-lock.json
+      - frontend/**
       - .github/workflows/docs.yml
   workflow_dispatch:
 

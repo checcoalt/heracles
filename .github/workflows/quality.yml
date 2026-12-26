@@ -27,6 +27,7 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: |
             backend/go.sum
+            e2e/go.sum
             proto/go.sum
             tools/*/go.sum
 

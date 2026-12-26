@@ -1,5 +1,10 @@
 version: "2"
 
+# The tests against a real host carry the integration build tag: lint them too.
+run:
+  build-tags:
+    - integration
+
 linters:
   # On top of the standard set (errcheck, govet, ineffassign, staticcheck, unused).
   enable:

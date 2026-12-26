@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -112,12 +113,12 @@ func TestManagementNetworkIsolatesNodes(t *testing.T) {
 		if err != nil || state.IP == "" {
 			t.Fatalf("inspect server: ip %q, err %v", state.IP, err)
 		}
-		return net.JoinHostPort(state.IP, fmt.Sprint(port))
+		return net.JoinHostPort(state.IP, strconv.Itoa(port))
 	}
 	hostReaches := func(t *testing.T) {
 		t.Helper()
 		addr := serverAddr(t)
-		waitUntil(t, "host reaches server at "+addr, func() bool { return hostGets(addr) == "pong" })
+		waitUntil(t, "host reaches server at "+addr, func() bool { return hostGets(ctx, addr) == "pong" })
 	}
 	clientDoesNotReach := func(t *testing.T) {
 		t.Helper()
@@ -147,8 +148,8 @@ func TestManagementNetworkIsolatesNodes(t *testing.T) {
 
 // hostGets dials addr from the host and returns the first line it answers,
 // or "" when it cannot connect.
-func hostGets(addr string) string {
-	conn, err := net.DialTimeout("tcp4", addr, time.Second)
+func hostGets(ctx context.Context, addr string) string {
+	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp4", addr)
 	if err != nil {
 		return ""
 	}
