@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 /** Which values a key accepts; anything else in the address falls back to the default. */
@@ -55,9 +55,16 @@ export function useQueryFilters<T extends Record<string, string>>(
 ): [T, (patch: Partial<T>) => void] {
   const [params, setParams] = useSearchParams();
   const values = useMemo(() => readFilters(params, defaults, allowed), [params, defaults, allowed]);
+  // Several changes in one event: each starts from the one before, not from the page.
+  const latest = useRef(params);
+  useEffect(() => {
+    latest.current = params;
+  }, [params]);
   const set = useCallback(
     (patch: Partial<T>) => {
-      setParams((current) => writeFilters(current, defaults, patch), { replace: true });
+      latest.current = writeFilters(latest.current, defaults, patch);
+      // Drawn at once: a field that shows a value from here would lose what is typed meanwhile.
+      setParams(latest.current, { replace: true, flushSync: true });
     },
     [defaults, setParams],
   );

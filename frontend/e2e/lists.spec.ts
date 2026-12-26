@@ -21,6 +21,16 @@ test('the scenario filters are in the address, so a reload or a shared link keep
   await expect(search).toHaveValue('lab');
 });
 
+test('typing fast in the middle of a search keeps every letter in its place', async ({ page }) => {
+  await open(page, '/scenarios');
+  const search = page.getByRole('searchbox', { name: 'Search' });
+  await search.fill('mosquitto');
+  await search.press('Home');
+  await search.pressSequentially('abc', { delay: 20 });
+  await expect(search).toHaveValue('abcmosquitto');
+  await expect(page).toHaveURL(/[?&]q=abcmosquitto/);
+});
+
 test('a search without matches says so and offers to clear it', async ({ page }) => {
   await open(page, '/scenarios');
   await page.getByRole('searchbox', { name: 'Search' }).fill('zzzzqq');
