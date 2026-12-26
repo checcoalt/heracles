@@ -408,28 +408,12 @@
 }
 
 .sc-ed-type {
-  display: flex;
   align-items: center;
   gap: var(--space-3);
-  width: 100%;
   min-height: var(--size-control-md);
   padding: var(--space-1) var(--space-2) var(--space-1) var(--hs-accordion-indent, var(--space-2));
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-primary);
   font: var(--type-data);
-  text-align: left;
   cursor: grab;
-}
-
-.sc-ed-type:hover {
-  background: var(--bg-hover);
-}
-
-/* The row whose card is open. */
-.sc-ed-type[aria-expanded='true'] {
-  background: var(--bg-selected);
 }
 
 /* While deployed a row still opens its card, but cannot be dragged. */

@@ -237,27 +237,10 @@
 }
 
 .sc-vcs-review__change {
-  display: flex;
   align-items: baseline;
   gap: var(--space-2);
-  width: 100%;
   padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-primary);
   font: inherit;
-  text-align: left;
-  cursor: pointer;
-  outline-offset: var(--size-focus-inset);
-}
-
-.sc-vcs-review__change:hover {
-  background: var(--bg-hover);
-}
-
-.sc-vcs-review__change[aria-current='true'] {
-  background: var(--bg-selected);
 }
 
 .sc-vcs-review__diff {
@@ -294,9 +277,5 @@
   .sc-vcs__dot--here {
     border-color: Highlight;
     background: Highlight;
-  }
-
-  .sc-vcs-review__change[aria-current='true'] {
-    outline: var(--size-border-thin) solid Highlight;
   }
 }

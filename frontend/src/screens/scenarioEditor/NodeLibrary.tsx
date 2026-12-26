@@ -141,7 +141,7 @@ export function NodeLibrary({ types, locked, usage = {}, onClose, onPlace }: Nod
                       <button
                         ref={t.id === openId ? anchor : undefined}
                         type="button"
-                        className="sc-ed-type"
+                        className="hs-item sc-ed-type"
                         draggable={!locked}
                         aria-expanded={t.id === openId}
                         aria-controls={t.id === openId ? cardId(t) : undefined}

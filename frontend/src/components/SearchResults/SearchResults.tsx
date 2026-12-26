@@ -63,7 +63,7 @@ export function SearchResults({ groups, renderLink }: SearchResultsProps) {
           </h2>
           <ul className="hs-results__list">
             {g.hits.map((h) => {
-              const className = 'hs-results__hit';
+              const className = 'hs-item hs-results__hit';
               const children = (
                 <>
                   <span className="hs-results__heading">

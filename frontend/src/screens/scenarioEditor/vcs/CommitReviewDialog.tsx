@@ -126,7 +126,7 @@ export function CommitReviewDialog({
             <li key={c.path}>
               <button
                 type="button"
-                className="sc-vcs-review__change"
+                className="hs-item sc-vcs-review__change"
                 aria-current={c.path === change?.path ? 'true' : undefined}
                 onClick={() => {
                   setSelected(c.path);

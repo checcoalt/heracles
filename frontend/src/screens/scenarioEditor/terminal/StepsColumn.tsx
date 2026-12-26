@@ -55,7 +55,7 @@ export function StepsColumn({ steps, chosen, onChoose, width, id }: StepsColumnP
             <li key={s.id}>
               <button
                 type="button"
-                className={`sc-term-step sc-term-step--${s.state}`}
+                className={`hs-item sc-term-step sc-term-step--${s.state}`}
                 aria-pressed={chosen === s.id}
                 onClick={() => {
                   onChoose(chosen === s.id ? '' : s.id);

@@ -95,6 +95,37 @@ a {
   border: 0;
 }
 
+/* One line of a list that opens or chooses something: a section, a step, a changed file. */
+.hs-item {
+  display: flex;
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  outline-offset: var(--size-focus-inset);
+}
+
+.hs-item:hover {
+  background: var(--bg-hover);
+}
+
+.hs-item:is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [aria-expanded='true']) {
+  background: var(--bg-selected);
+  font-weight: var(--weight-medium);
+}
+
+@media (forced-colors: active) {
+  .hs-item:is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [aria-expanded='true']):not(
+      :focus-visible
+    ) {
+    outline: var(--size-border-thin) solid Highlight;
+  }
+}
+
 /* The small uppercase title over a group: of a menu, a list, some fields, an index. */
 .hs-overline {
   margin: 0;

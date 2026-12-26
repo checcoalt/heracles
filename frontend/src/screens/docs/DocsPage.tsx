@@ -319,7 +319,7 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
               <button
                 key={s.title}
                 type="button"
-                className="sc-docs-parts__item"
+                className="hs-item sc-docs-parts__item"
                 aria-pressed={s.title === shownSection}
                 onClick={() => {
                   setPickedSection({ slug, title: s.title });

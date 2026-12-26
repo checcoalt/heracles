@@ -81,7 +81,7 @@ export function SectionNav({
                 <li key={item.id}>
                   {item.href ? (
                     <a
-                      className="hs-section-nav__item"
+                      className="hs-item hs-section-nav__item"
                       href={item.href}
                       aria-current={isCurrent ? 'page' : undefined}
                       onClick={() => onSelect?.(item.id)}
@@ -91,7 +91,7 @@ export function SectionNav({
                   ) : (
                     <button
                       type="button"
-                      className="hs-section-nav__item"
+                      className="hs-item hs-section-nav__item"
                       aria-current={isCurrent ? 'page' : undefined}
                       onClick={() => onSelect?.(item.id)}
                     >

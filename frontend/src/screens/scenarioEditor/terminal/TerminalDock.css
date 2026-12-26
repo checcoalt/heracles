@@ -284,24 +284,8 @@
   grid-template-columns: auto 1fr auto;
   align-items: center;
   column-gap: var(--space-2);
-  width: 100%;
   padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-primary);
   font: var(--type-data);
-  text-align: left;
-  cursor: pointer;
-  outline-offset: var(--size-focus-inset);
-}
-
-.sc-term-step:hover {
-  background: var(--bg-hover);
-}
-
-.sc-term-step[aria-pressed='true'] {
-  background: var(--bg-selected);
 }
 
 .sc-term-step .hs-icon {
