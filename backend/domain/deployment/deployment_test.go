@@ -1512,7 +1512,6 @@ func TestSpecForOpenPLCBridgeNode(t *testing.T) {
 		t.Fatalf("spec file not written: %v", err)
 	}
 	var got struct {
-		Runtime string `json:"runtime"`
 		OpenPLC struct {
 			IO      map[string]string `json:"io"`
 			Inputs  []string          `json:"inputs"`
@@ -1526,7 +1525,7 @@ func TestSpecForOpenPLCBridgeNode(t *testing.T) {
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatalf("decode spec: %v", err)
 	}
-	if got.Runtime != "openplc" || got.OpenPLC.IO["level"] != "%ID0" || len(got.OpenPLC.Inputs) != 1 ||
+	if got.OpenPLC.IO["level"] != "%ID0" || len(got.OpenPLC.Inputs) != 1 ||
 		len(got.OpenPLC.Outputs) != 1 || got.OpenPLC.StepMs != 100 || len(got.Protocols) != 1 {
 		t.Fatalf("spec = %s", data)
 	}

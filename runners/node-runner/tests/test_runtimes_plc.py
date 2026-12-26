@@ -5,8 +5,8 @@ from collections.abc import Callable
 import pytest
 
 from runner.process_memory import ProcessMemory
-from runner.runtimes.plc import PinError, PlcProgram, PlcScan, ProgramError, ScanIo
-from runner.runtimes.script import BLOCK_LIBRARY
+from runner.runtimes.plc import PinError, PlcProgram, PlcScan, ScanIo
+from runner.runtimes.script import BLOCK_LIBRARY, ScriptError
 
 _PROPORTIONAL = """
 INPUTS = ("level",)
@@ -53,7 +53,6 @@ def test_scan_io_views_share_one_table() -> None:
     io = ScanIo(memory, **_PINS)
     memory.write("level", 2.0)
     assert io.bus.read("level") == pytest.approx(2.0)
-    assert io.bus.valid("level", 5)
     io.bus.write("out", 4.0)
     assert memory.get("out") == pytest.approx(4.0)
     memory.write("setpoint", 7.0)
@@ -65,7 +64,6 @@ def test_scan_io_views_share_one_table() -> None:
     ("access", "message"),
     [
         (lambda io: io.bus.read("out"), "not a declared field-bus input"),
-        (lambda io: io.bus.valid("other", 1.0), "not a declared field-bus input"),
         (lambda io: io.bus.write("level", 1.0), "not a declared field-bus output"),
         (lambda io: io.bus.write("other", 1.0), "not a declared field-bus output"),
         (lambda io: io.data.read("level"), "a field-bus pin"),
@@ -121,26 +119,26 @@ def test_step_passes_fixed_dt() -> None:
 
 
 def test_program_rejects_syntax_error() -> None:
-    """A script that does not compile is a ProgramError."""
-    with pytest.raises(ProgramError, match="does not compile"):
+    """A script that does not compile is a ScriptError."""
+    with pytest.raises(ScriptError, match="does not compile"):
         PlcProgram("def scan(io, dt)\n    pass")
 
 
 def test_program_rejects_missing_scan() -> None:
-    """A script without a scan function is a ProgramError."""
-    with pytest.raises(ProgramError, match="must define a callable"):
+    """A script without a scan function is a ScriptError."""
+    with pytest.raises(ScriptError, match="must define a callable"):
         PlcProgram("x = 1")
 
 
 def test_program_rejects_non_callable_scan() -> None:
-    """A script whose scan is not callable is a ProgramError."""
-    with pytest.raises(ProgramError, match="must define a callable"):
+    """A script whose scan is not callable is a ScriptError."""
+    with pytest.raises(ScriptError, match="must define a callable"):
         PlcProgram("scan = 42")
 
 
 def test_program_rejects_a_failing_top_level() -> None:
-    """A script whose top-level code raises is a ProgramError."""
-    with pytest.raises(ProgramError, match="failed to load"):
+    """A script whose top-level code raises is a ScriptError."""
+    with pytest.raises(ScriptError, match="failed to load"):
         PlcProgram("1 / 0")
 
 
@@ -171,7 +169,7 @@ def test_a_program_without_the_constants_has_no_pins() -> None:
     """A script without the constants declares no pin, so one cannot be wired."""
     program = PlcProgram(_RECORD_DT)
     assert (program.inputs, program.outputs) == ((), ())
-    with pytest.raises(ProgramError, match="INPUTS is"):
+    with pytest.raises(ScriptError, match="INPUTS is"):
         PlcScan(program, ProcessMemory(), inputs=("x",), outputs=(), step_ms=100)
 
 
@@ -183,7 +181,7 @@ def test_declared_pins_differing_from_the_wiring_fail(
     inputs: tuple[str, ...], outputs: tuple[str, ...], message: str
 ) -> None:
     """A pin constant that drifted from the wiring fails at start."""
-    with pytest.raises(ProgramError, match=message):
+    with pytest.raises(ScriptError, match=message):
         PlcScan(
             PlcProgram(_DECLARED_PINS), ProcessMemory(), inputs=inputs, outputs=outputs, step_ms=100
         )
@@ -191,5 +189,17 @@ def test_declared_pins_differing_from_the_wiring_fail(
 
 def test_a_pin_constant_that_is_not_a_list_of_strings_fails() -> None:
     """A constant rebound to anything but a tuple or list of strings is refused."""
-    with pytest.raises(ProgramError, match="must be a tuple or list of strings"):
+    with pytest.raises(ScriptError, match="must be a tuple or list of strings"):
         PlcProgram("OUTPUTS = 'out'\n" + _DECLARED_PINS.replace('OUTPUTS = ["out"]\n', ""))
+
+
+def test_a_script_keeps_its_own_annotations() -> None:
+    """A script's annotations are its classes, as in a file of its own, not the runner's text."""
+    script = (
+        "from dataclasses import dataclass, fields\n"
+        "@dataclass\nclass Valve:\n    opening: float\n"
+        "@dataclass\nclass Pump:\n    valve: Valve\n"
+        "assert fields(Pump)[0].type is Valve\n"
+        "def scan(io, dt):\n    pass\n"
+    )
+    PlcProgram(script)

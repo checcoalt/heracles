@@ -30,11 +30,12 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
       { key: 'port', label: 'Port', kind: 'integer', required: true, default: '502', min: 1, max: 65535 },
       {
         key: 'interval',
-        label: 'Poll/publish interval',
+        label: 'Poll interval',
         kind: 'float',
         unit: 's',
         default: '1.0',
         min: 0.001,
+        roles: ['client'],
       },
       {
         key: 'byte_order',
@@ -77,11 +78,12 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
       { key: 'path', label: 'Endpoint path', kind: 'string', pattern: '^(/\\S*)?$' },
       {
         key: 'interval',
-        label: 'Publish/poll interval',
+        label: 'Poll interval',
         kind: 'float',
         unit: 's',
         default: '1.0',
         min: 0.001,
+        roles: ['client'],
       },
     ],
     addressFormat: '{node_id}:{dtype}:{direction}',

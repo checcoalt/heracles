@@ -4,9 +4,11 @@ import asyncio
 import socket
 import time
 from collections.abc import Callable
+from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
-from dnp3.core.flags import AnalogQuality, BinaryQuality, CounterQuality
+from dnp3.core.flags import IIN, AnalogQuality, BinaryQuality, CounterQuality
 from dnp3.outstation.outstation import _serialize_analog_input
 
 from runner.process_memory import ProcessMemory
@@ -15,6 +17,7 @@ from runner.protocols.dnp3_stack import (
     Dnp3Link,
     Dnp3Point,
     Dnp3Stack,
+    _command_fault,
     _from_raw,
     _to_raw,
     parse_address,
@@ -87,11 +90,13 @@ def test_first_poll_is_an_integrity_poll_on_a_host_just_started(
     polls: list[str] = []
 
     class Runner:
-        async def integrity_poll(self) -> None:
+        async def integrity_poll(self) -> list[object]:
             polls.append("integrity")
+            return []
 
-        async def class_poll(self) -> None:
+        async def class_poll(self) -> list[object]:
             polls.append("class")
+            return []
 
     stack = Dnp3Stack(
         Dnp3Link("master", "127.0.0.1", 1),
@@ -322,3 +327,129 @@ def test_outstation_flags_analogs_that_do_not_fit() -> None:
     finally:
         master.stop()
         outstation.stop()
+
+
+def test_master_rereads_everything_when_events_were_dropped() -> None:
+    """A change whose event the full buffer dropped arrives with the next poll all the same."""
+    link = ("127.0.0.1", _free_port())
+    plant, scada = ProcessMemory(), ProcessMemory()
+    signals = {"steady": "ai:0", "noisy": "ai:1"}
+    for name in signals:
+        plant.write(name, 0.0)
+    outstation = Dnp3Stack(
+        Dnp3Link("outstation", *link), ProcessMemoryBackend(plant), signals, interval=3600
+    )
+    master = Dnp3Stack(Dnp3Link("master", *link), ProcessMemoryBackend(scada), signals)
+    master._loop.start()
+    outstation.start()
+    try:
+
+        def sync() -> None:
+            outstation._loop.run(outstation._sync())
+
+        def poll() -> None:
+            assert master._loop.run(master._poll())
+
+        poll()
+        plant.write("steady", 7.0)
+        for value in range(1, 400):  # the buffer holds 300 events of a class
+            plant.write("noisy", float(value))
+            sync()
+        poll()
+        assert (scada.get("steady"), scada.get("noisy")) == (7.0, 399.0)
+        # The outstation has room again: it stops announcing the overflow
+        sync()
+        assert outstation._outstation is not None
+        assert IIN.EVENT_BUFFER_OVERFLOW not in outstation._outstation.iin
+    finally:
+        master.stop()
+        outstation.stop()
+
+
+@pytest.mark.parametrize("mode", ["direct", "sbo"])
+def test_master_reports_a_refused_command_and_tries_again(
+    mode: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A refusal is one warning naming the point; the command goes out again until accepted."""
+    plant, scada = ProcessMemory(), ProcessMemory()
+    scada.write("valve_cmd", True)
+    scada.write("local_cmd", True)
+    outstation, master = _pair(_free_port(), plant, scada, mode)
+    outstation.start()
+    with caplog.at_level("INFO", logger="runner"):
+        master.start()
+        try:
+            assert _wait_until(lambda: plant.get("valve") is True)
+            time.sleep(0.5)
+            assert "local_cmd" not in master._commanded
+            local = outstation._points["local"]
+            outstation._points["local"] = replace(local, direction="output")
+            assert _wait_until(lambda: plant.get("local") is True)
+            assert _wait_until(lambda: "local_cmd" in master._commanded)
+        finally:
+            master.stop()
+            outstation.stop()
+    logged = [(r.getMessage(), r.__dict__.get("command")) for r in caplog.records]
+    assert logged == [
+        ("dnp3 command failed", "local_cmd"),
+        ("dnp3 command recovered", "local_cmd"),
+    ]
+    assert caplog.records[0].__dict__["error"] == "NOT_SUPPORTED"
+
+
+@pytest.mark.parametrize(
+    ("response", "fault"),
+    [
+        ("c081800028010000000001000000", None),
+        ("c0818000290117010005000000" + "04", "NOT_SUPPORTED"),
+        ("c0818000290117010005000000" + "63", "status 99"),
+        ("c0818004", "no status in the answer"),
+    ],
+    ids=["accepted", "refused", "unknown-status", "empty"],
+)
+def test_command_fault_reads_the_status_that_ends_the_answer(
+    response: str, fault: str | None
+) -> None:
+    """The answer echoes the command, its status last; an empty one is a refusal too."""
+    assert _command_fault(bytes.fromhex(response)) == fault
+
+
+@pytest.mark.parametrize("mode", ["direct", "sbo"])
+def test_a_refusal_ends_when_the_value_returns_to_the_one_accepted(
+    mode: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Nothing is left to send, so the fault is over and the next refusal is logged again.
+
+    A refused select is never followed by its operate.
+    """
+    plant, scada = ProcessMemory(), ProcessMemory()
+    scada.write("valve_cmd", True)
+    outstation, master = _pair(_free_port(), plant, scada, mode)
+    for name in ("local_cmd", "setpoint_cmd"):
+        master._points[name] = replace(master._points[name], direction="input")
+    valve = outstation._points["valve"]
+
+    def poll(value: bool) -> None:
+        scada.write("valve_cmd", value)
+        assert master._loop.run(master._poll())
+
+    outstation.start()
+    master._loop.start()
+    try:
+        with caplog.at_level("INFO", logger="runner"):
+            poll(True)
+            outstation._points["valve"] = replace(valve, direction="input")
+            assert master._master is not None
+            build_operate = Mock(wraps=master._master.build_operate)
+            master._master.build_operate = build_operate  # type: ignore[method-assign]
+            for value in (False, True, False):
+                poll(value)
+    finally:
+        master.stop()
+        outstation.stop()
+    assert [r.getMessage() for r in caplog.records] == [
+        "dnp3 command failed",
+        "dnp3 command recovered",
+        "dnp3 command failed",
+    ]
+    build_operate.assert_not_called()

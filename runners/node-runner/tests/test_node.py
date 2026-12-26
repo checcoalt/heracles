@@ -8,7 +8,6 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -42,8 +41,8 @@ from runner.runtimes.fmu import FmuPlant
 from runner.runtimes.hil import HilPlant
 from runner.runtimes.plant import PlantSim
 from runner.runtimes.plc import PlcScan
-from runner.runtimes.stepper import Stepper
-from runner.spec import ProtocolBinding, load
+from runner.runtimes.stepper import Stepper, StepperError
+from runner.spec import Plant, ProtocolBinding, load
 
 #: A valid logging block, required by every well-shaped spec fixture below.
 _LOGGING_JSON = {"level": "info", "format": "text", "io_snapshot_interval_ms": 1000}
@@ -54,7 +53,6 @@ _BUS_JSON = {"exchange_timeout_ms": 5000}
 #: by tests that only need a minimal but valid node.
 _IDLE_JSON = {
     "name": "plc",
-    "runtime": "controller",
     "controller": {"script": "def scan(io, dt):\n    pass\n", "step_ms": 10},
     "logging": _LOGGING_JSON,
     "bus": _BUS_JSON,
@@ -81,7 +79,6 @@ def _controller_spec(port: int, *, value: float = 42.0) -> str:
     return json.dumps(
         {
             "name": "plc",
-            "runtime": "controller",
             "controller": {"script": script, "step_ms": 50},
             "protocols": [
                 {
@@ -112,7 +109,6 @@ def _plant_spec(*, script: str = "", fmu: str = "", device: str = "") -> str:
         plant["handshake_timeout_ms"] = 5000
     spec = {
         "name": "tank",
-        "runtime": "plant",
         "plant": plant,
         "logging": _LOGGING_JSON,
         "bus": _BUS_JSON,
@@ -182,20 +178,50 @@ def test_build_hil_plant_composes_over_a_channel() -> None:
     """
     spec = load(_plant_spec(device="mcu-a"))
     channel = _ScriptedChannel(["I fw 1 sensors=level actuators=inflow"])
-    assert spec.plant is not None
-    stepper = _build_hil_plant(spec.plant, ProcessMemory(), channel)
+    assert isinstance(spec.block, Plant)
+    stepper = _build_hil_plant(spec.block, ProcessMemory(), channel)
     assert isinstance(stepper, HilPlant)
     assert channel.sent == ["I\n"]
 
 
-def test_build_hil_plant_reports_a_bad_board_as_a_node_error() -> None:
-    """A mismatched board fails assembly as a NodeError and closes the channel."""
+class _UnpluggedChannel(_ScriptedChannel):
+    """A board whose serial line fails at the first write."""
+
+    def __init__(self, _path: str = "") -> None:
+        """Script no reply."""
+        super().__init__([])
+
+    def send(self, line: str) -> None:
+        """Fail as pyserial does on a device that is gone."""
+        raise OSError("write failed: device unplugged")
+
+
+@pytest.mark.parametrize(
+    ("channel", "error", "message"),
+    [
+        (_ScriptedChannel(["I fw 1 sensors=pressure actuators=inflow"]), StepperError, "pressure"),
+        (_UnpluggedChannel(), OSError, "unplugged"),
+    ],
+    ids=["mismatched", "unplugged"],
+)
+def test_build_hil_plant_closes_the_channel_of_a_bad_board(
+    channel: _ScriptedChannel, error: type[Exception], message: str
+) -> None:
+    """A board that is mismatched or fails in the handshake leaves no open channel."""
     spec = load(_plant_spec(device="mcu-a"))
-    channel = _ScriptedChannel(["I fw 1 sensors=pressure actuators=inflow"])
-    assert spec.plant is not None
-    with pytest.raises(NodeError, match="pressure"):
-        _build_hil_plant(spec.plant, ProcessMemory(), channel)
+    assert isinstance(spec.block, Plant)
+    with pytest.raises(error, match=message):
+        _build_hil_plant(spec.block, ProcessMemory(), channel)
     assert channel.closed
+
+
+def test_build_stepper_reports_an_unplugged_board_as_a_node_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A serial line that fails in the handshake fails assembly as a NodeError."""
+    monkeypatch.setattr("runner.runtimes.hil.SerialChannel", _UnpluggedChannel)
+    with pytest.raises(NodeError, match="unplugged"):
+        _build_stepper(load(_plant_spec(device="mcu-a")), ProcessMemory())
 
 
 @pytest.mark.parametrize(
@@ -233,15 +259,6 @@ def test_bus_io_direction_per_node_kind() -> None:
 
     plant = load(_plant_spec(script=_PLANT_SCRIPT))
     assert _bus_io(plant) == (("inflow",), ("level",))
-
-
-def test_a_spec_without_a_runtime_block_is_a_node_error() -> None:
-    """A hand-built spec with no openplc, controller or plant block is refused, not run."""
-    bare = replace(load(_plant_spec(script=_PLANT_SCRIPT)), plant=None)
-    with pytest.raises(NodeError, match="no openplc, controller or plant block"):
-        _build_stepper(bare, ProcessMemory())
-    with pytest.raises(NodeError, match="no openplc, controller or plant block"):
-        _bus_io(bare)
 
 
 def test_build_bus_for_every_node() -> None:
@@ -731,6 +748,113 @@ def test_nodes_with_different_steps_tick_together_from_the_start(
             assert (at - start_ns) % period_ns < tolerance_ns
 
 
+@pytest.mark.parametrize("source", ["script", "fmu"])
+def test_a_plants_initial_sensors_reach_the_bus_before_the_start(
+    fake_front: Callable[..., FakeFront],
+    tmp_path: Path,
+    tank_fmu: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+) -> None:
+    """A plant publishes its initial sensors, then waits, so every first step reads them."""
+    monkeypatch.setattr("runner.node._BUS_SOCKET", str(tmp_path / "bus.sock"))
+    front = fake_front(hold=True)
+    script = _PLANT_SCRIPT.replace("'level': 0.0", "'level': 50.0")
+    plant = _plant_spec(script=script) if source == "script" else _plant_spec(fmu=str(tank_fmu))
+    runtime = NodeRuntime(load(plant))
+    initial = runtime._backend.read_point(PointRef("level"))
+    thread = threading.Thread(target=runtime.run, daemon=True)
+    thread.start()
+    try:
+        assert _wait_until(lambda: bool(front.waiting))
+        assert front.requests == [f"SET_ALL level={initial}", "WAIT_START tank"]
+    finally:
+        runtime.stop()
+        thread.join(timeout=5)
+
+
+def test_a_controller_publishes_nothing_before_its_first_scan(
+    fake_front: Callable[..., FakeFront], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A controller, which may restart mid-run, does not zero its outputs while it waits."""
+    monkeypatch.setattr("runner.node._BUS_SOCKET", str(tmp_path / "bus.sock"))
+    front = fake_front(hold=True)
+    script = "OUTPUTS = ('pump',)\ndef scan(io, dt):\n    io.bus.write('pump', 1.0)\n"
+    controller = {"script": script, "outputs": ["pump"], "step_ms": 10}
+    runtime = NodeRuntime(load(json.dumps({**_IDLE_JSON, "controller": controller})))
+    thread = threading.Thread(target=runtime.run, daemon=True)
+    thread.start()
+    try:
+        assert _wait_until(lambda: bool(front.waiting))
+        assert front.requests == ["WAIT_START plc"]
+    finally:
+        runtime.stop()
+        thread.join(timeout=5)
+
+
+def test_a_server_shows_and_takes_values_at_its_nodes_step(bus_front: FakeFront) -> None:
+    """A client reads what the last step left, and what it writes reaches the next steps."""
+    port = _free_port()
+    script = (
+        "n = [0]\n"
+        "def scan(io, dt):\n"
+        "    n[0] += 1\n"
+        "    io.data.write('count', n[0])\n"
+        "    io.data.write('echo', io.data.read('command'))\n"
+    )
+    points = {"count": "hr:0:uint16", "echo": "hr:1:uint16", "command": "hr:2:uint16:output"}
+    server = {
+        "protocol": "modbus_tcp",
+        "role": "server",
+        "config": {"host": "127.0.0.1", "port": str(port)},
+        "signals": points,
+    }
+    controller = {"script": script, "step_ms": 20}
+    spec = {**_IDLE_JSON, "controller": controller, "protocols": [server]}
+    runtime = NodeRuntime(load(json.dumps(spec)))
+    thread = threading.Thread(target=runtime.run, daemon=True)
+    thread.start()
+    try:
+        assert _wait_until(lambda: runtime._stacks[0].is_running)
+        with ModbusTcpClient("127.0.0.1", port=port) as client:
+            first = client.read_holding_registers(0, count=1).registers[0]
+            client.write_register(2, 7)
+            # Sooner than the 1 s a client waits between two polls
+            assert _wait_until(
+                lambda: client.read_holding_registers(0, count=2).registers >= [first + 10, 7], 0.8
+            )
+            assert client.read_holding_registers(1, count=1).registers == [7]
+    finally:
+        runtime.stop()
+        thread.join(timeout=5)
+
+
+def test_a_goose_icd_publisher_publishes_at_its_nodes_step() -> None:
+    """A model-backed publisher looks at the node's values at every step, 100 ms here."""
+    publisher = {
+        "protocol": "goose_icd",
+        "role": "publisher",
+        "config": {"iface": "eth0", "model_config": "/heracles/model.cfg"},
+    }
+    runtime = NodeRuntime(load(json.dumps({**_IDLE_JSON, "protocols": [publisher]})))
+    stack = runtime._stacks[0]
+    assert isinstance(stack, GooseIcdStack)
+    assert stack._interval == runtime._stepper.dt
+
+
+def test_a_client_keeps_its_own_interval() -> None:
+    """A client polls at the interval its binding sets, whatever its node's step."""
+    client = {
+        "protocol": "modbus_tcp",
+        "role": "client",
+        "config": {"host": "127.0.0.1", "port": "502", "interval": "0.5"},
+    }
+    runtime = NodeRuntime(load(json.dumps({**_IDLE_JSON, "protocols": [client]})))
+    stack = runtime._stacks[0]
+    assert isinstance(stack, ModbusStack)
+    assert stack._interval == 0.5
+
+
 def test_a_late_node_joins_on_the_grid(bus_front: FakeFront) -> None:
     """A node asking for its start after it passed steps at the next grid instant."""
     bus_front.start_ns = time.monotonic_ns() - 1_050_000_000
@@ -794,12 +918,12 @@ class _FakeStack(ProtocolStack):
 
     def prepare(self) -> None:
         if self._fail_prepare:
-            raise RuntimeError(f"{self.name} failed to prepare")
+            raise OSError(f"{self.name} failed to prepare")
         self.prepared = True
 
     def start(self) -> None:
         if self._fail_start:
-            raise RuntimeError(f"{self.name} failed to start")
+            raise OSError(f"{self.name} failed to start")
         self.started = True
         self.started_at = time.monotonic_ns()
 
@@ -826,7 +950,7 @@ class _FakeBus:
 
     def connect(self) -> None:
         if self._fail_connect:
-            raise RuntimeError("bus failed to connect")
+            raise OSError("bus failed to connect")
         self.connected = True
 
     def close(self) -> None:
@@ -1179,6 +1303,30 @@ def test_loop_logs_each_step_timing_against_the_grid(
     assert all(line["period_us"] == 100_000 for line in lines)
 
 
+def test_a_step_frozen_past_its_instant_belongs_to_the_last_one_passed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A wait a pause makes long ends in a step of the last instant passed; the rest are missed."""
+
+    class _FrozenClock(_SteppedClock):
+        def get(self, timeout: float) -> None:
+            super().get(timeout)
+            if len(self.waits) == 2:
+                self.now_ns += 930 * _MS
+
+    clock = _FrozenClock(now_ns=1000 * _MS, waits=3)
+    monkeypatch.setattr("runner.node.time.monotonic_ns", clock.monotonic_ns)
+    runtime = _timed_runtime(clock, [10, 10, 10])
+    runtime._io_interval_ns = 0
+    with caplog.at_level("INFO", logger="runner.controller"):
+        runtime._loop(1050 * _MS, None)
+    lines = [r.__dict__ for r in caplog.records if r.getMessage() == "step timing"]
+    # due at 1150 (k 1), it wakes at 2080: a step of 2050 (k 10), then 2150 (k 11)
+    assert [line["k0"] for line in lines] == [0, 10, 11]
+    assert [line["late_us"] for line in lines] == [[0], [30_000], [0]]
+    assert [line["missed"] for line in lines] == [0, 9, 0]
+
+
 def test_loop_stopped_before_the_start_never_steps(monkeypatch: pytest.MonkeyPatch) -> None:
     """A stop during the wait for the first step ends the loop with no step taken."""
     clock = _SteppedClock(now_ns=1000 * _MS, waits=0)
@@ -1240,18 +1388,6 @@ def test_sleep_until_resumes_a_wait_that_ended_early(monkeypatch: pytest.MonkeyP
     assert runtime._sleep_until(1100 * _MS) is False
     assert clock.now_ns == 1100 * _MS
     assert clock.waits == [100 * _MS, 50 * _MS]
-
-
-def test_build_stack_rejects_a_register_map_outside_openplc() -> None:
-    """Only the OpenPLC bridge resolves a register map; any other node refuses it."""
-    binding = ProtocolBinding(
-        protocol="modbus_tcp",
-        role="server",
-        config={"port": "502", "register_map": "openplc"},
-        signals={},
-    )
-    with pytest.raises(NodeError, match="register_map"):
-        _build_stack(binding, ProcessMemoryBackend(ProcessMemory()))
 
 
 def test_build_stack_reads_the_opcua_security() -> None:
@@ -1519,3 +1655,46 @@ print(*(name for name in heavy if name in sys.modules))
     result = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert set(result.stdout.split()) == loaded
+
+
+class _SlowStack(_FakeStack):
+    """A stack double whose stop waits, as a client does for a peer that never answers."""
+
+    def __init__(self, name: str, wait_s: float) -> None:
+        super().__init__(name)
+        self._wait_s = wait_s
+
+    def stop(self) -> None:
+        time.sleep(self._wait_s)
+        super().stop()
+
+
+def test_a_node_stops_its_stacks_together_and_leaves_the_stuck_ones(
+    bus_front: FakeFront, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Slow stops overlap, and one past the limit is named instead of holding the node."""
+    monkeypatch.setattr("runner.node._STOP_LIMIT_S", 0.5)
+    runtime = NodeRuntime(load(json.dumps(_IDLE_JSON)))
+    slow = [_SlowStack(name, 0.3) for name in ("a", "b", "c")]
+    stuck = _SlowStack("d", 2.0)
+    runtime._stacks = [*slow, stuck]
+    began = time.monotonic()
+    with caplog.at_level("INFO", logger="runner"):
+        runtime._teardown()
+    assert 0.5 <= time.monotonic() - began < 0.9
+    assert all(stack.stopped for stack in slow)
+    assert [(r.getMessage(), r.__dict__["part"]) for r in caplog.records] == [
+        ("teardown abandoned", "_SlowStack stack")
+    ]
+
+
+def test_an_openplc_node_waits_for_every_stack_to_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its process goes on, so no stack may touch the image table once the bridge has stopped."""
+    monkeypatch.setattr("runner.node._STOP_LIMIT_S", 0.1)
+    openplc = {k: v for k, v in _IDLE_JSON.items() if k != "controller"}
+    openplc["openplc"] = {"io": {}, "step_ms": 10}
+    runtime = NodeRuntime(load(json.dumps(openplc)), ProcessMemoryBackend(ProcessMemory()))
+    slow = _SlowStack("a", 0.5)
+    runtime._stacks = [slow]
+    runtime._teardown()
+    assert slow.stopped

@@ -18,6 +18,9 @@ class Stepper(ABC):
     Calling ``step`` at the wall-clock cadence is the node loop's concern.
     """
 
+    #: Whether the outputs already hold their initial values before the first step.
+    has_initial_outputs = False
+
     def __init__(self, step_ms: int) -> None:
         """Set the cycle time from the spec's ``step_ms``."""
         self.dt = step_ms / MS_PER_SECOND

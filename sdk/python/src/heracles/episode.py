@@ -12,10 +12,11 @@ from typing import TYPE_CHECKING
 from heracles.conditioning import Conditioning
 from heracles.connection import Connection
 from heracles.errors import (
-    AlreadyRunningError,
+    DeadlineExceededError,
     EpisodeFailedError,
     HeraclesError,
     NotFoundError,
+    UnavailableError,
 )
 from heracles.run import Run, split_lines
 from heracles.signals import SignalSample
@@ -87,8 +88,8 @@ class Episode:
         Raises:
             ScenarioNotFoundError: When the backend lists no such scenario.
             EpisodeFailedError: When the scenario does not reach the running phase,
-                with the backend's reason; it is torn down first. A scenario that was
-                already running is left alone.
+                with the backend's reason; it is torn down first. A deploy refused
+                before it began, as of a scenario already running, leaves it alone.
         """
         request = control_pb2.DeployRequest(
             scenario_id=self._scenario.id,
@@ -97,17 +98,16 @@ class Episode:
         )
         self._run_id = ""
         self._stopped = False
+        begun = False
         try:
             for _ in self._conn.lifecycle_stream(self._conn.control.Deploy, request):
-                pass
+                begun = True
             status = self._scenario.status()
-        except AlreadyRunningError as err:
-            # The running scenario belongs to another deploy: leave it alone
-            self._stopped = True
-            raise EpisodeFailedError(
-                f"scenario {self._scenario.id!r} is already running: {err}"
-            ) from err
         except HeraclesError as err:
+            # A refusal comes before any event, and what runs is then another client's;
+            # a call lost or late may have begun a deploy all the same
+            lost = isinstance(err, (UnavailableError, DeadlineExceededError))
+            self._stopped = not begun and not lost
             failure = EpisodeFailedError(f"deploy of {self._scenario.id!r} failed: {err}")
             self._stop_after(failure)
             raise failure from err

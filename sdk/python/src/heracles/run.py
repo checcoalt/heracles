@@ -341,12 +341,15 @@ class Run:
             UnsupportedFormatError: When the run's layout version is not one this SDK reads.
         """
         self._require_format()
-        return SignalSeries.parse(
+        lines = (
             line.decode()
             for f in self.files("signals-")
             for line in split_lines(self.stream(f.path))
             if line.endswith(b"\n")
         )
+        series = SignalSeries.parse(lines)
+        # Read after the samples: a pause that went on meanwhile has its end
+        return series.with_pauses((p.start, p.end) for p in self.refresh().pauses)
 
     def seeds(self) -> dict[str, dict[str, bytes]]:
         """Return the files copied into each node before it started (its ``:copy`` binds).

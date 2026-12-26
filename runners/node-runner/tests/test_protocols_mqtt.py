@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock
 
 import paho.mqtt.client as paho
 import pysparkplug as spb
@@ -29,8 +29,10 @@ from runner.protocols.mqtt import (
     MqttSession,
     SparkplugIdentity,
     SparkplugStack,
+    _metric,
     _parse_point,
     _Point,
+    _SparkplugClient,
     decode_payload,
     encode_sample,
     mosquitto_config,
@@ -79,19 +81,23 @@ def test_parse_point_rejects_wildcards_reserved_and_empty_topics(address: str) -
         _parse_point(address)
 
 
+#: An acquisition time, in milliseconds since the epoch.
+_ACQUIRED = 1_798_000_000_000
+
+
 def _sample(value: float) -> PointSample:
-    """A valid sample of value, acquired at 1000 ms."""
-    return PointSample(value, 1, 1000, 0)
+    """A sample of value, acquired at `_ACQUIRED`."""
+    return PointSample(value, _ACQUIRED, 0)
 
 
 def test_plain_payloads_round_trip() -> None:
     """Plain payloads carry the value as text; booleans read the usual spellings."""
     assert encode_sample(_sample(21.5), "plain") == b"21.5"
     assert encode_sample(_sample(True), "plain") == b"true"
-    assert decode_payload(b" 21.5 ", "plain", "real") == (21.5, None, True)
-    assert decode_payload(b"7", "plain", "int") == (7, None, True)
+    assert decode_payload(b" 21.5 ", "plain", "real") == (21.5, None)
+    assert decode_payload(b"7", "plain", "int") == (7, None)
     for text, value in ((b"ON", True), (b"1", True), (b"false", False), (b"off", False)):
-        assert decode_payload(text, "plain", "bool") == (value, None, True)
+        assert decode_payload(text, "plain", "bool") == (value, None)
     with pytest.raises(ValueError, match="not a boolean"):
         decode_payload(b"maybe", "plain", "bool")
     with pytest.raises(ValueError, match="not a number"):
@@ -99,35 +105,112 @@ def test_plain_payloads_round_trip() -> None:
 
 
 def test_json_payloads_round_trip() -> None:
-    """JSON payloads carry value, timestamps and validity; a bare JSON value is read too."""
+    """JSON payloads carry the value and when it was acquired; a bare JSON value is read too."""
     encoded = encode_sample(_sample(3), "json")
-    assert json.loads(encoded).keys() == {
-        "value",
-        "timestamp",
-        "sample_timestamp",
-        "sequence",
-        "valid",
-    }
-    assert decode_payload(encoded, "json", "int") == (3, 1000, True)
-    assert decode_payload(b"4.5", "json", "real") == (4.5, None, True)
-    assert decode_payload(b'{"value": true, "timestamp": 5}', "json", "bool") == (True, 5, True)
-    assert decode_payload(b'{"value": 1}', "json", "real") == (1.0, None, False)
+    assert json.loads(encoded) == {"value": 3, "timestamp": _ACQUIRED}
+    assert decode_payload(encoded, "json", "int") == (3, _ACQUIRED)
+    assert decode_payload(b"4.5", "json", "real") == (4.5, None)
     with pytest.raises(ValueError, match="not JSON"):
         decode_payload(b"{", "json", "real")
     with pytest.raises(ValueError, match="no number"):
         decode_payload(b'{"value": "high"}', "json", "real")
 
 
+@pytest.mark.parametrize(
+    "timestamp",
+    ['"2026-12-26T12:00Z"', "1798288760", "1798288760000000", "1" + "0" * 400, "null", None],
+    ids=["text", "seconds", "microseconds", "absurd", "null", "none"],
+)
+def test_json_without_a_timestamp_in_milliseconds_dates_from_its_arrival(
+    timestamp: str | None,
+) -> None:
+    """A device that stamps its values otherwise, or not at all, does not look stale for ever."""
+    stamp = "" if timestamp is None else f', "timestamp": {timestamp}'
+    payload = f'{{"value": 1.5{stamp}}}'.encode()
+    assert decode_payload(payload, "json", "real") == (1.5, None)
+
+
 @pytest.mark.parametrize("value", [float("inf"), float("nan")])
 def test_json_carries_a_non_finite_value_as_null(value: float) -> None:
-    """JSON has no Infinity or NaN: the value is null and not valid."""
+    """JSON has no Infinity or NaN: the value is null."""
     encoded = encode_sample(_sample(value), "json")
 
     def refuse(constant: str) -> None:
         raise AssertionError(f"{constant} is not JSON")
 
-    fields = json.loads(encoded, parse_constant=refuse)
-    assert fields["value"] is None and fields["valid"] is False
+    assert json.loads(encoded, parse_constant=refuse)["value"] is None
+
+
+def test_a_point_never_written_is_not_published() -> None:
+    """A topic appears with the node's first value, not with a zero nobody measured."""
+    memory = ProcessMemory()
+    stack = MqttClientStack(
+        IpMedium("client", "127.0.0.1", 1),
+        ProcessMemoryBackend(memory),
+        {"level": "level", "flow": "flow"},
+        session=MqttSession("node"),
+    )
+    client = Mock()
+    client.publish.return_value.rc = 0
+    stack._client = client
+    stack._connected.set()
+    memory.write("level", 0.0)
+    stack._sync()
+    assert [call.args[0] for call in client.publish.call_args_list] == ["level"]
+
+
+@needs_mosquitto
+def test_a_broker_that_ends_by_itself_is_an_error(caplog: pytest.LogCaptureFixture) -> None:
+    """A dead broker is logged with its last words; one the node stops is not."""
+    stack = MqttBrokerStack(IpMedium("server", "127.0.0.1", _free_port()))
+    with caplog.at_level("INFO", logger="runner"):
+        stack.start()
+        assert stack._process is not None
+        stack._process.kill()
+        assert _wait_until(lambda: bool(caplog.records))
+        stack.stop()
+        stack.start()
+        stack.stop()
+        time.sleep(0.2)
+    (record,) = caplog.records
+    assert (record.levelname, record.getMessage()) == ("ERROR", "mqtt broker ended")
+    assert record.__dict__["exit_code"] == -9
+    assert "running" in record.__dict__["log"]
+
+
+def test_a_host_logs_an_edge_nodes_death_and_return(caplog: pytest.LogCaptureFixture) -> None:
+    """Only the death of the session it follows counts; an old session's will comes too late."""
+    host = _sparkplug(1, ProcessMemory(), {"level": "Level:float:output"}, "host", "scada")
+    edge = _sparkplug(1, ProcessMemory(), {"level": "Level:float"}, "edge", "edge1")
+    client = _SparkplugClient(MqttSession("host"), host._faults)
+
+    def birth(bd_seq: int) -> None:
+        metrics = (_metric("bdSeq", spb.DataType.INT64, bd_seq),)
+        payload = spb.NBirth(timestamp=1, seq=0, metrics=metrics)
+        message = spb.Message(host._topic("NBIRTH"), payload, spb.QoS.AT_MOST_ONCE, False)
+        host._on_data(client, message)
+
+    with caplog.at_level("INFO", logger="runner"):
+        birth(4)
+        host._on_death(client, edge._death(3))
+        assert caplog.records == []
+        host._on_death(client, edge._death(4))
+        host._on_death(client, edge._death(4))
+        birth(5)
+    assert [r.getMessage() for r in caplog.records] == ["mqtt edge failed", "mqtt edge recovered"]
+    assert caplog.records[0].__dict__["edge"] == "plant/edge1"
+
+
+def test_a_host_that_missed_the_births_believes_any_death(caplog: pytest.LogCaptureFixture) -> None:
+    """On a new connection the host follows no session yet, so a death is its edge node's."""
+    host = _sparkplug(1, ProcessMemory(), {"level": "Level:float:output"}, "host", "scada")
+    edge = _sparkplug(1, ProcessMemory(), {"level": "Level:float"}, "edge", "edge1")
+    client = Mock()
+    host._edge_bd_seq = 4  # of the session before the host lost the broker
+    host._on_connect(client)
+    with caplog.at_level("INFO", logger="runner"):
+        host._on_death(client, edge._death(7))
+    assert [r.getMessage() for r in caplog.records] == ["mqtt edge failed"]
 
 
 @pytest.mark.parametrize("fmt", ["plain", "json"])

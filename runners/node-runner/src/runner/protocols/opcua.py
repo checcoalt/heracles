@@ -40,14 +40,14 @@ from asyncua.crypto.validator import CertificateValidator, CertificateValidatorO
 from asyncua.ua import uaerrors
 
 from runner.process_memory import SignalValue
-from runner.protocols.backend import IoBackend, PointRef, SignalDType, zero
+from runner.protocols.backend import IoBackend, PointRef, SignalDType, coerce, zero
 from runner.protocols.base import (
     DEFAULT_INTERVAL,
-    ChangeShadow,
     EventLoopThread,
     Faults,
     IpMedium,
     ProtocolStack,
+    SharedPoints,
     parse_qualifiers,
     saturate,
     to_float32,
@@ -333,6 +333,15 @@ def _typed_variant(value: SignalValue, vtype: ua.VariantType) -> tuple[ua.Varian
 _INIT_TIMEOUT = 60.0
 
 
+#: Bound on a client's cycle, in seconds, the first of which opens the session:
+#: some ten round trips, each request already bounded by asyncua's own 4 s.
+_SESSION_TIMEOUT = 15.0
+
+#: The least period, in seconds, of the client's session watchdog, which is also
+#: how long asyncua waits for its probe's answer: longer than a slow link's round trip.
+_MIN_WATCHDOG = 2.0
+
+
 class _DataChangeHandler:
     """asyncua's subscription callback: store each notified input in the stack's backend."""
 
@@ -375,7 +384,7 @@ class OpcuaStack(ProtocolStack):
             backend: The node's data table.
             signals: Each signal's address.
             interval: The sync or poll period, in seconds; also the client's
-                session watchdog period.
+                session watchdog period, from `_MIN_WATCHDOG` up.
             path: The endpoint URL's path (``/plc``); empty for none.
             namespace_uri: The server's URI for namespace 2; index N above 2
                 gets ``<namespace_uri>:<N>``.
@@ -406,8 +415,7 @@ class OpcuaStack(ProtocolStack):
         self._client: Client | None = None
         self._nodes: dict[str, Node] = {}
         self._variant_types: dict[str, ua.VariantType] = {}
-        self._wire_shadow = ChangeShadow()
-        self._backend_shadow = ChangeShadow()
+        self._shared = SharedPoints()
         self._faults = Faults("opcua")
         # Client: the value last written to each output node this session.
         self._written: dict[str, SignalValue] = {}
@@ -466,12 +474,10 @@ class OpcuaStack(ProtocolStack):
         server = self._server
         if server is None:
             raise RuntimeError("the OPC UA server was not prepared")
+        # Every node holds the backend's value before a client can reach it
+        self._shared = SharedPoints()
+        self._sync()
         self._loop.run(server.start(), timeout=_INIT_TIMEOUT)
-        # The node's initial zero is no client write: seeding it keeps the
-        # first sync from pushing it into the backend over the backend's value
-        for name, point in self._points.items():
-            if point.direction == "output":
-                self._wire_shadow.seed(name, zero(point.dtype))
         self._start_worker(self._interval, self._sync)
 
     async def _init_server(self) -> Server:
@@ -552,36 +558,34 @@ class OpcuaStack(ProtocolStack):
         self._loop.run(self._sync_async())
 
     async def _sync_async(self) -> None:
-        """Push ``input`` nodes backend->wire and reconcile ``output`` nodes both ways.
-
-        An ``output`` node a client wrote since the last cycle goes to the
-        backend; otherwise one the backend changed goes to the wire, so a
-        client reading a setpoint sees the backend's value.
-        """
+        """Publish ``input`` nodes backend->wire and share ``output`` nodes both ways."""
         for name, point in self._points.items():
             node = self._nodes[name]
             ref = PointRef(name, point.dtype)
+            value = self._backend.read_point(ref)
             if point.direction == "input":
-                await node.write_value(self._served_value(name, point, ref))
+                await node.write_value(self._served_value(name, point, value))
                 continue
             current = await self._held_value(node)
-            backend_value = self._backend.read_point(ref)
-            if current is not None and self._wire_shadow.changed(name, current):
-                self._backend.write_point(ref, current)
-                self._backend_shadow.seed(name, self._backend.read_point(ref))
-            elif self._backend_shadow.changed(name, backend_value):
-                await node.write_value(self._served_value(name, point, ref))
-                # Seed what the node now holds: a Float rounds the backend's double
-                self._wire_shadow.seed(name, await self._held_value(node))
+            changed_by = self._shared.changed_by(name, current, value)
+            # A null or an array, which a client may write, is no value for the backend
+            if changed_by == "peer" and isinstance(current, bool | int | float):
+                written = coerce(current, ref.dtype)
+                self._backend.write_point(ref, written)
+                self._shared.agree(name, current, written)
+            elif changed_by is not None:
+                await node.write_value(self._served_value(name, point, value))
+                # What the node now holds: a Float rounds the backend's double
+                self._shared.agree(name, await self._held_value(node), value)
 
     @staticmethod
     async def _held_value(node: Node) -> Any:  # noqa: ANN401 - asyncua's value is untyped
         """Return the value a served node holds: None under a Bad status, as Part 4 7.7.1 says."""
         return (await node.read_data_value(raise_on_bad_status=False)).Value.Value
 
-    def _served_value(self, name: str, point: _Point, ref: PointRef) -> ua.DataValue:
-        """Read a point from the backend as a DataValue of its node's type, with its status."""
-        variant, status = _typed_variant(self._backend.read_point(ref), point.vtype)
+    def _served_value(self, name: str, point: _Point, value: SignalValue) -> ua.DataValue:
+        """Return a point's value as a DataValue of its node's type, with its status."""
+        variant, status = _typed_variant(value, point.vtype)
         self._faults.report(name, None if status.is_good() else status.name)
         return ua.DataValue(variant, status, SourceTimestamp=datetime.now(UTC))
 
@@ -598,15 +602,13 @@ class OpcuaStack(ProtocolStack):
         worker retries soon.
         """
         try:
-            self._loop.run(self._poll_async())
+            self._loop.run(self._poll_async(), timeout=_SESSION_TIMEOUT)
         except (OSError, TimeoutError, uaerrors.UaError) as error:
-            _logger.debug(
-                "opcua poll skipped",
-                extra={"url": self._endpoint_url(), "error": repr(error)},
-            )
+            self._faults.report(str(self._medium), repr(error), kind="peer")
             connected = self._client is not None
             self._loop.run(self._close_session())
             return connected
+        self._faults.report(str(self._medium), None, kind="peer")
         return True
 
     async def _poll_async(self) -> None:
@@ -616,8 +618,8 @@ class OpcuaStack(ProtocolStack):
             ConnectionError: if asyncua reported the kept session's connection lost.
         """
         if self._client is None:
-            # The watchdog probes the session at the poll's own pace, not asyncua's 1 s
-            client = Client(url=self._endpoint_url(), watchdog_intervall=self._interval)
+            watchdog = max(self._interval, _MIN_WATCHDOG)
+            client = Client(url=self._endpoint_url(), watchdog_intervall=watchdog)
             client.connection_lost_callback = self._on_connection_lost
             await self._secure(client)
             self._lost = False
@@ -668,7 +670,10 @@ class OpcuaStack(ProtocolStack):
         handler = _DataChangeHandler(self, {self._nodes[n].nodeid: n for n in names})
         subscription = await client.create_subscription(period_ms, handler)
         results = await subscription.subscribe_data_change(
-            [self._nodes[n] for n in names], sampling_interval=period_ms
+            [self._nodes[n] for n in names],
+            # Only the newest value of a period is of use
+            queuesize=1,
+            sampling_interval=period_ms,
         )
         for name, result in zip(names, cast("list[int | ua.StatusCode]", results), strict=True):
             if isinstance(result, ua.StatusCode):

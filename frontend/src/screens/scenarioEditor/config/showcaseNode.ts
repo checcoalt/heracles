@@ -188,13 +188,13 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       {
         protocol: 'modbus_tcp',
         role: 'server',
-        config: { port: '502', interval: '1.0' },
+        config: { port: '502' },
         signals: { 'LIT101.level': 'hr:0:input:auto:1', 'MV101.cmd': 'coil:0:output' },
       },
       {
         protocol: 'opcua',
         role: 'server',
-        config: { port: '4840', interval: '0.5' },
+        config: { port: '4840' },
         signals: { 'LIT101.level': 'ns=2;s=LIT101:float32:input' },
       },
     ],

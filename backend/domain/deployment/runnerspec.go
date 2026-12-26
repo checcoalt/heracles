@@ -16,10 +16,10 @@ import (
 )
 
 // runnerSpec is the JSON spec the node runner reads (runners/node-runner's
-// spec.py): what a node runs, durations in milliseconds.
+// spec.py): what a node runs, durations in milliseconds. It carries exactly one
+// of the plant, controller and openplc blocks, which tells the node's kind.
 type runnerSpec struct {
 	Name       string            `json:"name"`
-	Runtime    string            `json:"runtime"`
 	Plant      *runnerPlant      `json:"plant,omitempty"`
 	Controller *runnerController `json:"controller,omitempty"`
 	OpenPLC    *runnerOpenPLC    `json:"openplc,omitempty"`
@@ -89,7 +89,6 @@ func compileSpec(node schema.Node, buses []schema.Bus, srcDir string, cfg Manage
 	}
 	spec := runnerSpec{
 		Name:      node.Name,
-		Runtime:   string(node.Runtime),
 		Protocols: protocols,
 		Logging: runnerLogging{
 			Level:                cfg.Logging.Level,

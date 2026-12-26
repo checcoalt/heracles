@@ -49,8 +49,7 @@ _UPSTREAM: dict[Path, tuple[str, ...]] = {
         "        for plugin in plugins_config.plugins:\n            if plugin.enabled:\n"
         "                plugin.enabled = False\n",
     ),
-    patch.STATE_MANAGER: _WATCHDOG + patch.WORKER_STAGES,
-    patch.STATE_MANAGER_H: ("    sem_t                 go;",),
+    patch.STATE_MANAGER: _WATCHDOG,
 }
 #: Every (file, text) pair main must find exactly once.
 _ANCHORS = [(path, text) for path, texts in _UPSTREAM.items() for text in texts]
@@ -99,20 +98,8 @@ def test_main_times_the_watchdog_on_the_monotonic_clock(runtime_dir: Path) -> No
     source = (runtime_dir / patch.STATE_MANAGER).read_text()
     assert "elapsed_ns >= task_stuck_limit_ns(c) && stuck_idx == SIZE_MAX" in source
     assert "stuck_ticks" not in source
-    assert "scan timeout: age_us=%lld limit_us=%lld" in source
+    assert "scan timeout: age_ms=%lld limit_ms=%lld" in source
     assert "stuck in one scan" not in source
-
-
-def test_main_records_every_worker_stage_in_order(runtime_dir: Path) -> None:
-    """The header gains the phase field and each stage is stored right before its line."""
-    patch.main()
-    assert "plc_atomic_long_t     phase;" in (runtime_dir / patch.STATE_MANAGER_H).read_text()
-    source = (runtime_dir / patch.STATE_MANAGER).read_text()
-    positions: list[int] = []
-    for stage, line in enumerate(patch.WORKER_STAGES, start=1):
-        assert source.count(f"ctx->phase.store({stage});") == 1
-        positions += [source.index(f"ctx->phase.store({stage});"), source.index(line)]
-    assert positions == sorted(positions)
 
 
 def test_main_refuses_an_already_patched_tree(runtime_dir: Path) -> None:

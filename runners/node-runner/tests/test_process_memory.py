@@ -80,22 +80,21 @@ def test_concurrent_writes_are_all_recorded() -> None:
 
 
 @pytest.mark.parametrize(
-    ("value", "ahead_ms", "valid", "want"),
+    ("value", "ahead_ms", "want"),
     [
-        (1.0, 0, True, True),
-        (1.0, 1000, True, True),
-        (1.0, 5000, True, False),
-        (float("nan"), 0, True, False),
-        (float("inf"), 0, True, False),
-        (1.0, 0, False, False),
+        (1.0, 0, True),
+        (1.0, 1000, True),
+        (1.0, 5000, False),
+        (float("nan"), 0, False),
+        (float("inf"), 0, False),
     ],
-    ids=["now", "slightly-ahead", "far-ahead", "nan", "infinite", "marked-invalid"],
+    ids=["now", "slightly-ahead", "far-ahead", "nan", "infinite"],
 )
-def test_write_sample_validity(value: float, ahead_ms: int, valid: bool, want: bool) -> None:
-    """A sample is valid unless marked invalid, stamped well in the future, or not finite."""
+def test_write_sample_validity(value: float, ahead_ms: int, want: bool) -> None:
+    """A sample is valid unless stamped well in the future, or not finite."""
     mem = ProcessMemory()
     stamp = int(time.time() * 1000) + ahead_ms
-    mem.write_sample("x", value, timestamp_ms=stamp, valid=valid)
+    mem.write_sample("x", value, timestamp_ms=stamp)
     sample = mem.sample("x")
     assert sample.valid is want
     assert sample.timestamp_ms == stamp
@@ -103,7 +102,7 @@ def test_write_sample_validity(value: float, ahead_ms: int, valid: bool, want: b
 
 
 def test_sample_of_an_unwritten_name_is_an_invalid_zero() -> None:
-    """A name never written samples as zero, sequence 0, never valid."""
+    """A name never written samples as zero, never valid."""
     sample = ProcessMemory().sample("missing")
-    assert (sample.value, sample.sequence, sample.valid) == (0.0, 0, False)
+    assert (sample.value, sample.valid) == (0.0, False)
     assert not sample.is_valid(max_age=1e9)

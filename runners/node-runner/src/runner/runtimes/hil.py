@@ -10,6 +10,7 @@ publish a stale value.
 
 from __future__ import annotations
 
+import contextlib
 import math
 import re
 import time
@@ -33,6 +34,9 @@ BAUD = 115200
 #: terminator would otherwise grow the read buffer without bound.
 MAX_LINE = 512
 
+#: How long to wait for an identify reply before asking again, in seconds.
+_ASK_AGAIN_S = 0.5
+
 #: Frame leaders: identify, set-and-sample, values, error.
 _IDENTIFY = "I"
 _SET = "S"
@@ -44,8 +48,8 @@ _ERROR = "E"
 _NAME = re.compile(r"^[a-z0-9_]+$")
 
 #: The declaration fields of an identify reply.
-_SENSORS_FIELD = "sensors="
-_ACTUATORS_FIELD = "actuators="
+_SENSORS_FIELD = "sensors"
+_ACTUATORS_FIELD = "actuators"
 
 
 class HilError(StepperError):
@@ -134,24 +138,32 @@ class HilLink:
     def identify(self, timeout: float) -> tuple[frozenset[str], frozenset[str]]:
         """Return the sensors and actuators the firmware declares.
 
-        timeout is the startup window, wider than a step because opening the
-        port resets many boards (DTR) and they spend a moment in a bootloader.
-        It comes from the host's own configuration, since how long that takes is
-        a property of the board.
+        Opening the port restarts many boards: a bootloader eats what it is sent
+        for a moment, and may print lines of its own. So the request is repeated
+        until a declaration comes, and any other line is skipped. timeout bounds
+        the whole wait; it comes from the host's own configuration, since how
+        long a start takes is a property of the board.
 
         Raises:
-            HilError: if the board does not answer in time, answers an error, or
-                answers anything but a well-formed identify reply.
+            HilError: if no declaration comes in time, or it names an invalid
+                signal.
         """
-        body = self._request(_IDENTIFY, "", _IDENTIFY, timeout)
-        sensors: frozenset[str] = frozenset()
-        actuators: frozenset[str] = frozenset()
-        for field in body.split():
-            if field.startswith(_SENSORS_FIELD):
-                sensors = _names(field.removeprefix(_SENSORS_FIELD))
-            elif field.startswith(_ACTUATORS_FIELD):
-                actuators = _names(field.removeprefix(_ACTUATORS_FIELD))
-        return sensors, actuators
+        deadline = time.monotonic() + timeout
+        line = ""
+        while (remaining := deadline - time.monotonic()) > 0:
+            self._channel.send(_IDENTIFY + _EOL)
+            ask_again = time.monotonic() + min(remaining, _ASK_AGAIN_S)
+            while (left := ask_again - time.monotonic()) > 0:
+                # Boot output in another baud rate may be longer than a frame
+                with contextlib.suppress(HilError):
+                    line = self._channel.receive(left).strip() or line
+                declared = _declaration(line)
+                if declared is not None:
+                    return declared
+        raise HilError(
+            f"device {self._device!r} did not identify itself within {timeout:g}s, "
+            f"last line {line!r}"
+        )
 
     def exchange(
         self, actuators: Mapping[str, float], sensors: Sequence[str], timeout: float
@@ -165,7 +177,7 @@ class HilLink:
                 value the board never measured is the failure this driver exists
                 to make impossible.
         """
-        body = self._request(_SET, _format_pairs(actuators), _VALUES, timeout)
+        body = self._request(_format_pairs(actuators), timeout)
         sample = _parse_pairs(body, self._device)
         missing = [name for name in sensors if name not in sample]
         if missing:
@@ -176,25 +188,30 @@ class HilLink:
         """Release the channel."""
         self._channel.close()
 
-    def _request(self, leader: str, body: str, want: str, timeout: float) -> str:
-        """Send one frame and return the body of the expected reply.
+    def _request(self, body: str, timeout: float) -> str:
+        """Send one set-and-sample frame and return the body of the value frame answering it.
+
+        Late answers to the repeated requests of `identify` are skipped.
 
         Raises:
-            HilError: on a timeout, an ``E`` reply, or a reply with the wrong
-                leader.
+            HilError: on a request longer than `MAX_LINE`, which a board would
+                cut, a timeout, an ``E`` reply, or any other reply.
         """
-        frame = leader if not body else f"{leader} {body}"
-        self._channel.send(frame + _EOL)
+        frame = (f"{_SET} {body}" if body else _SET) + _EOL
+        if len(frame) > MAX_LINE:
+            raise HilError(f"request to device {self._device!r} longer than {MAX_LINE} bytes")
+        self._channel.send(frame)
+        deadline = time.monotonic() + timeout
         reply = self._channel.receive(timeout).strip()
+        while _declaration(reply) is not None:
+            reply = self._channel.receive(deadline - time.monotonic()).strip()
         if not reply:
-            raise HilError(
-                f"device {self._device!r} did not answer {leader!r} within {timeout:g}s",
-            )
+            raise HilError(f"device {self._device!r} did not answer {_SET!r} within {timeout:g}s")
         head, _, rest = reply.partition(" ")
         if head == _ERROR:
             raise HilError(f"device {self._device!r} reported: {rest}")
-        if head != want:
-            raise HilError(f"device {self._device!r} answered {reply!r}, want a {want!r} frame")
+        if head != _VALUES:
+            raise HilError(f"device {self._device!r} answered {reply!r}, want a {_VALUES!r} frame")
         return rest
 
 
@@ -304,6 +321,19 @@ def _match(device: str, what: str, declared: Iterable[str], wanted: Iterable[str
     )
 
 
+def _declaration(line: str) -> tuple[frozenset[str], frozenset[str]] | None:
+    """Return the sensors and actuators an identify reply declares; None for any other line.
+
+    Raises:
+        HilError: if a declared name is not a valid signal name.
+    """
+    leader, *words = line.split() or [""]
+    fields = dict(word.split("=", 1) for word in words if "=" in word)
+    if leader != _IDENTIFY or not {_SENSORS_FIELD, _ACTUATORS_FIELD} & fields.keys():
+        return None
+    return _names(fields.get(_SENSORS_FIELD, "")), _names(fields.get(_ACTUATORS_FIELD, ""))
+
+
 def _names(csv: str) -> frozenset[str]:
     """Split a comma-separated signal list, dropping the empty declaration.
 
@@ -318,8 +348,8 @@ def _names(csv: str) -> frozenset[str]:
 
 
 def _format_pairs(values: Mapping[str, float]) -> str:
-    """Render actuator values as the protocol's space-separated pairs."""
-    return " ".join(f"{name}={value:g}" for name, value in values.items())
+    """Render actuator values as the protocol's space-separated pairs, with every digit."""
+    return " ".join(f"{name}={value!r}" for name, value in values.items())
 
 
 def _parse_pairs(body: str, device: str) -> dict[str, float]:

@@ -35,11 +35,12 @@ config:
     # Sent as a plain float-seconds string ("1.0"), not a Go/Python duration
     # string -- runner.node parses it with float(), matching modbus_tcp and
     # ethernet_ip.
-    label: "Poll/publish interval"
+    label: "Poll interval"
     kind: float
     unit: s
     default: "1.0"
     min: 0.001
+    roles: [master]
 
 # index is an Object Dictionary index, such as 0x2000; direction is `input`
 # (sent on the wire, the default) or `output` (master-writable).

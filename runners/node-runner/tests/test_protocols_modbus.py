@@ -185,7 +185,7 @@ def test_a_server_that_cannot_listen_fails_and_leaves_no_thread() -> None:
         stack = ModbusStack(
             IpMedium("server", "127.0.0.1", port), ProcessMemoryBackend(ProcessMemory()), {}
         )
-        with pytest.raises(RuntimeError, match="modbus server failed to listen"):
+        with pytest.raises(OSError, match="modbus server failed to listen"):
             stack.start()
         assert not stack.is_running
         assert not stack._loop.running
@@ -360,7 +360,7 @@ def test_start_raises_when_the_server_cannot_listen() -> None:
             ProcessMemoryBackend(ProcessMemory()),
             {"level": "hr:0"},
         )
-        with pytest.raises(RuntimeError, match="failed to listen"):
+        with pytest.raises(OSError, match="failed to listen"):
             stack.start()
         assert not stack.is_running
 
@@ -798,3 +798,23 @@ def test_server_answers_read_device_identification_with_its_identity() -> None:
         assert server_id.isError() and server_id.exception_code == 1
     finally:
         stack.stop()
+
+
+def test_a_restarted_server_serves_the_nodes_value_again() -> None:
+    """The fresh registers of a second start are no client's write."""
+    memory = ProcessMemory()
+    memory.write("setpoint", 5)
+    stack = ModbusStack(
+        IpMedium("server", "127.0.0.1", _free_port()),
+        ProcessMemoryBackend(memory),
+        {"setpoint": "hr:0:uint16:output"},
+        interval=3600,
+    )
+    for _ in range(2):
+        stack.start()
+        try:
+            assert stack._datastore is not None
+            assert stack._datastore.read("hr", 0, 1) == [5]
+            assert memory.get("setpoint") == 5
+        finally:
+            stack.stop()

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
+
+import pytest
 
 from conftest import FIXTURE_RUN
 from heracles import SignalSample, SignalSeries
@@ -80,3 +83,47 @@ def test_time_out_of_bounds_ignores_untimed_samples() -> None:
     """Live readings carry no time, so they span nothing."""
     series = SignalSeries({"x": [SignalSample(5.0, 1), SignalSample(5.0, 2)]})
     assert series.time_out_of_bounds("x", 0.0, 1.0) == 0.0
+
+
+def _out_of_bounds(ticks: list[tuple[float, float]]) -> list[str]:
+    """Lines of a signal at 5, one per (wall seconds, monotonic seconds)."""
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    return [
+        json.dumps(
+            {
+                "time": (start + timedelta(seconds=wall)).isoformat(),
+                "monotonic_ns": int(monotonic * 1e9),
+                "values": {"x": {"value": 5.0, "seq": 1}},
+            }
+        )
+        for wall, monotonic in ticks
+    ]
+
+
+@pytest.mark.parametrize("step", [2.9, -2.9])
+def test_time_out_of_bounds_does_not_follow_a_wall_clock_that_steps(step: float) -> None:
+    """Seconds are counted on the monotonic clock, which nothing sets."""
+    series = SignalSeries.parse(_out_of_bounds([(0, 10), (1, 11), (2 + step, 12)]))
+    assert series.time_out_of_bounds("x", 0.0, 1.0) == 2.0
+
+
+def test_time_out_of_bounds_leaves_out_every_sample_of_a_pause_undone() -> None:
+    """Sampling goes on while a pause fails, with some of the nodes frozen."""
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    pause = (start + timedelta(seconds=0.5), start + timedelta(seconds=2.5))
+    lines = _out_of_bounds([(0, 0), (1, 1), (2, 2), (3, 3)])
+    series = SignalSeries.parse(lines).with_pauses([pause])
+    assert series.time_out_of_bounds("x", 0.0, 1.0) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(("end", "seconds"), [(61.05, 2.1), (None, 1.05)])
+def test_time_out_of_bounds_leaves_out_a_pause(end: float | None, seconds: float) -> None:
+    """Nothing is sampled while the nodes are frozen, and the value does not hold meanwhile."""
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    pause = (
+        start + timedelta(seconds=1.05),
+        None if end is None else start + timedelta(seconds=end),
+    )
+    lines = _out_of_bounds([(0, 0), (1, 1), (61.1, 61.1), (62.1, 62.1)])
+    measured = SignalSeries.parse(lines).with_pauses([pause]).time_out_of_bounds("x", 0.0, 1.0)
+    assert measured == pytest.approx(seconds)

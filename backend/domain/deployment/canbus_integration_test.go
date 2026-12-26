@@ -141,7 +141,7 @@ def scan(io, dt):
 		Protocols: []schema.ProtocolBinding{{
 			Protocol: scenario.CanopenProtocol,
 			Role:     scenario.CanopenRoleSlave,
-			Config:   map[string]string{"bus": canBusName, "interval": "0.2"},
+			Config:   map[string]string{"bus": canBusName},
 			Signals:  map[string]string{"level": "sdo:0x2000"},
 		}},
 	}

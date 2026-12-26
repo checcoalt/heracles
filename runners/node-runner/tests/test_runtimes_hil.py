@@ -7,6 +7,7 @@ the only part these cannot reach; it holds nothing but the pyserial calls.
 """
 
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,6 +15,20 @@ from runner.process_memory import ProcessMemory
 from runner.runtimes.hil import MAX_LINE, HilError, HilLink, HilPlant, read_frame
 
 _IDENTIFY = "I heracles-tank 1 sensors=level actuators=pump"
+#: A scripted reply the channel refuses, as `read_frame` does a line with no end.
+_OVERLONG = "overlong"
+
+
+#: Seconds the scripted channels have pretended to wait, ahead of the real clock.
+_waited = 0.0
+
+
+@pytest.fixture(autouse=True)
+def _clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the driver see the time its scripted channel pretends to wait."""
+    monkeypatch.setattr(
+        "runner.runtimes.hil.time", SimpleNamespace(monotonic=lambda: time.monotonic() + _waited)
+    )
 
 
 class FakeChannel:
@@ -31,9 +46,15 @@ class FakeChannel:
         self.sent.append(line)
 
     def receive(self, timeout: float) -> str:
-        """Return the next scripted reply, or "" once they run out (a timeout)."""
+        """Return the next scripted reply, or "" after timeout; a "" in the script is one."""
+        global _waited
         self.timeouts.append(timeout)
-        return self.replies.pop(0) if self.replies else ""
+        reply = self.replies.pop(0) if self.replies else ""
+        if reply == _OVERLONG:
+            raise HilError("frame too long")
+        if not reply:
+            _waited += timeout
+        return reply
 
     def close(self) -> None:
         """Record that the driver released the channel."""
@@ -71,7 +92,7 @@ def test_handshake_accepts_a_matching_board() -> None:
 
 def test_handshake_uses_the_configured_window_not_the_step() -> None:
     """The startup window is the host's, wider than the step every exchange gets."""
-    channel = FakeChannel([_IDENTIFY, "V level=1.0"])
+    channel = FakeChannel([""] * 5 + [_IDENTIFY, "V level=1.0"])
     memory = ProcessMemory()
     plant = HilPlant(
         HilLink(channel, "mcu-a"),
@@ -82,10 +103,60 @@ def test_handshake_uses_the_configured_window_not_the_step() -> None:
         step_ms=50,
         handshake_timeout_ms=3000,
     )
-    assert channel.timeouts[0] == pytest.approx(3.0)
+    assert channel.sent == ["I\n"] * 6
+    assert sum(channel.timeouts[:5]) == pytest.approx(2.5, abs=0.1)
 
     plant.step()
-    assert channel.timeouts[1] == pytest.approx(0.05)
+    assert channel.timeouts[-1] == pytest.approx(0.05)
+
+
+def test_handshake_asks_again_a_board_that_was_restarting() -> None:
+    """Opening the port restarts many boards, whose bootloader eats the first requests."""
+    _, channel, _ = _plant(["", "", _IDENTIFY])
+    assert channel.sent == ["I\n"] * 3
+
+
+@pytest.mark.parametrize(
+    "noise",
+    [
+        "ets Jul 29 2019 12:21:46",
+        "I (29) boot: ESP-IDF v5.1 2nd stage bootloader",
+        "E (31) boot: no OTA data",
+        "",
+    ],
+)
+def test_handshake_skips_what_a_board_prints_as_it_starts(noise: str) -> None:
+    """Only a declaration of signals answers the request, whatever its first letter."""
+    _plant([noise, noise, _IDENTIFY])
+
+
+def test_late_answers_to_repeated_requests_are_no_sample() -> None:
+    """A board that answers every request it had queued does not fail the first exchange."""
+    plant, channel, memory = _plant(["", "", _IDENTIFY, _IDENTIFY, _IDENTIFY, "V level=0.42"])
+    plant.step()
+    assert memory.snapshot()["level"] == pytest.approx(0.42)
+    assert channel.sent[3:] == ["S pump=0.0\n"]
+
+
+def test_handshake_skips_an_endless_line() -> None:
+    """Boot output at another baud rate can be longer than a frame, with no terminator."""
+    _plant([_OVERLONG, _IDENTIFY])
+
+
+@pytest.mark.parametrize("field", ["sensors=level", "actuators=pump"])
+def test_a_declaration_may_leave_out_what_the_board_has_none_of(field: str) -> None:
+    """A board without actuators, or without sensors, need not declare the empty list."""
+    sensors, actuators = HilLink(FakeChannel([f"I fw 1 {field}"]), "mcu-a").identify(1.0)
+    assert ("level" in sensors, "pump" in actuators) == ("level" in field, "pump" in field)
+
+
+def test_step_refuses_a_request_longer_than_a_frame() -> None:
+    """A board would cut it, and apply a wrong value."""
+    channel = FakeChannel([])
+    link = HilLink(channel, "mcu-a")
+    with pytest.raises(HilError, match=f"longer than {MAX_LINE} bytes"):
+        link.exchange({f"actuator_{i}": 1 / 3 for i in range(20)}, (), 0.05)
+    assert channel.sent == []
 
 
 def test_handshake_rejects_a_mismatched_board() -> None:
@@ -96,7 +167,7 @@ def test_handshake_rejects_a_mismatched_board() -> None:
 
 def test_handshake_rejects_a_silent_board() -> None:
     """A board that never answers is a startup failure, not an empty plant."""
-    with pytest.raises(HilError, match="did not answer"):
+    with pytest.raises(HilError, match="did not identify itself within 5s, last line ''"):
         _plant([])
 
 
@@ -108,8 +179,17 @@ def test_handshake_rejects_an_error_reply() -> None:
 
 def test_handshake_rejects_an_off_protocol_reply() -> None:
     """A reply with the wrong leader is refused rather than half-parsed."""
-    with pytest.raises(HilError, match="want"):
+    with pytest.raises(HilError, match=r"last line 'V level=1\.0'"):
         _plant(["V level=1.0"])
+
+
+@pytest.mark.parametrize("value", [100.1234, 1234567.8, 1e-9, -0.1])
+def test_an_actuator_reaches_the_board_with_every_digit(value: float) -> None:
+    """The board reads back the very number the node holds."""
+    plant, channel, memory = _plant([_IDENTIFY, "V level=0.42"])
+    memory.write("pump", value)
+    plant.step()
+    assert float(channel.sent[-1].removeprefix("S pump=")) == value
 
 
 def test_step_writes_actuators_and_publishes_sensors() -> None:
@@ -119,7 +199,7 @@ def test_step_writes_actuators_and_publishes_sensors() -> None:
 
     plant.step()
 
-    assert channel.sent[1] == "S pump=1\n"
+    assert channel.sent[1] == "S pump=1.0\n"
     assert memory.snapshot()["level"] == pytest.approx(0.42)
 
 
@@ -146,7 +226,7 @@ def test_step_reads_an_unwritten_actuator_as_zero() -> None:
     """An actuator no controller has written yet is sent as zero, not skipped."""
     plant, channel, _ = _plant([_IDENTIFY, "V level=0.1"])
     plant.step()
-    assert channel.sent[1] == "S pump=0\n"
+    assert channel.sent[1] == "S pump=0.0\n"
 
 
 def test_step_rejects_a_missing_sensor() -> None:

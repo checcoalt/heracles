@@ -27,7 +27,6 @@ _SCRIPT = Path(__file__).resolve().parents[2] / "openplc-runner" / "healthcheck.
 #: A valid openplc node's spec, as the backend mounts it.
 _SPEC = {
     "name": "plc",
-    "runtime": "openplc",
     "logging": {"level": "info", "format": "text", "io_snapshot_interval_ms": 1000},
     "bus": {"exchange_timeout_ms": 5000},
     "openplc": {"io": {"level": "%ID0"}, "step_ms": 100},
@@ -62,7 +61,7 @@ def test_paths_match_the_bridge() -> None:
         (None, False),
         (_SPEC, True),
         ({**_SPEC, "openplc": None}, False),
-        ({"name": "plc", "runtime": "controller"}, False),
+        ({"name": "plc", "controller": {}}, False),
         ([_SPEC], False),
     ],
     ids=["no spec", "openplc block", "null openplc block", "another runtime", "not an object"],

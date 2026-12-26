@@ -27,7 +27,7 @@ const NODES: Record<string, Node> = {
       {
         protocol: 'modbus_tcp',
         role: 'server',
-        config: { port: '502', interval: '0.5', timeout: '2' },
+        config: { port: '502', byte_order: 'big', timeout: '2' },
         signals: { LIT101: 'hr:0:input:auto:1' },
       },
     ],
@@ -145,7 +145,7 @@ describe('configFromWire and configured', () => {
     expect(cfg.inputs).toEqual([{ signal: 'LIT101', at: '%IW0' }]);
     expect(cfg.protocols[0]).toMatchObject({
       protocol: 'modbus_tcp',
-      settings: { port: '502', interval: '0.5' },
+      settings: { port: '502', byte_order: 'big' },
     });
     expect(cfg.openplc.stepMs).toBe(100);
   });

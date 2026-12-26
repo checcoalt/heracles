@@ -40,13 +40,13 @@ from cpppo.server.enip import main as enip_main
 from cpppo.server.enip import parser as enip_parser
 
 from runner.process_memory import SignalValue
-from runner.protocols.backend import IoBackend, PointRef
+from runner.protocols.backend import IoBackend, PointRef, coerce
 from runner.protocols.base import (
     DEFAULT_INTERVAL,
-    ChangeShadow,
     Faults,
     IpMedium,
     ProtocolStack,
+    SharedPoints,
     parse_qualifiers,
 )
 from runner.protocols.enip_io import (
@@ -1051,7 +1051,7 @@ class _EnipServer:
         """Start the TCP server and UDP responder, wait until listening, install the extensions.
 
         Raises:
-            RuntimeError: if the server does not begin listening within the timeout.
+            OSError: if the server does not begin listening within the timeout.
             OSError: if the UDP port cannot be bound.
         """
         # cpppo's UDP server cannot be stopped (see _UdpListResponder): run it TCP only.
@@ -1093,7 +1093,7 @@ class _EnipServer:
                 return
             except OSError:
                 time.sleep(0.05)
-        raise RuntimeError(f"ethernet/ip server did not start within {_START_TIMEOUT}s")
+        raise OSError(f"ethernet/ip server did not start within {_START_TIMEOUT}s")
 
     def publish(self, tag: str, value: SignalValue) -> None:
         """Update a served tag's value for clients to read."""
@@ -1182,7 +1182,7 @@ class EthernetIpStack(ProtocolStack):
         self._route = _route_options(route_path)
         self._server: _EnipServer | None = None
         self._conn: Any = None
-        self._output_shadow = ChangeShadow()
+        self._shared = SharedPoints()
         self._faults = Faults("ethernet_ip")
         self._implicit = implicit
         self._identity = identity or EnipIdentity()
@@ -1213,15 +1213,9 @@ class EthernetIpStack(ProtocolStack):
             server.stop()
             raise
         self._server = server
+        self._shared = SharedPoints()
         if self._implicit is not None:
             self._start_adapter(server, self._implicit)
-        # Seed the shadow with each output tag's just-registered default (cpppo
-        # zeroes it), so the first sync doesn't mistake that default for a
-        # client write and push it into the backend, clobbering whatever
-        # value the backend already holds for it.
-        for tag, _, direction in self._points.values():
-            if direction == "output":
-                self._output_shadow.seed(tag, server.read(tag))
         self._sync()
         self._start_worker(self._interval, self._sync)
 
@@ -1242,17 +1236,27 @@ class EthernetIpStack(ProtocolStack):
         _IMPLICIT_ADAPTER = adapter
 
     def _sync(self) -> None:
-        """Push ``input`` tags backend->wire and pull changed ``output`` tags wire->backend."""
+        """Publish ``input`` tags backend->wire and share ``output`` tags both ways."""
         server = self._server
         if server is None:
             return
         for name, (tag, cip_type, direction) in self._points.items():
             if direction == "input":
                 server.publish(tag, self._fitted(name))
-            else:
-                current = server.read(tag)
-                if self._output_shadow.changed(tag, current):
-                    self._backend.write_point(PointRef(name, CIP_TYPES[cip_type].dtype), current)
+                continue
+            ref = PointRef(name, CIP_TYPES[cip_type].dtype)
+            value = self._backend.read_point(ref)
+            fitted = self._fit(name, value)
+            # Read last, so the least time passes before a publish over a client's write
+            held = server.read(tag)
+            match self._shared.changed_by(name, held, value):
+                case "peer":
+                    written = coerce(held, ref.dtype)
+                    self._backend.write_point(ref, written)
+                    self._shared.agree(name, held, written)
+                case "node":
+                    server.publish(tag, fitted)
+                    self._shared.agree(name, fitted, value)
 
     def _start_client(self) -> None:
         self._start_worker(self._interval, self._poll)
@@ -1277,13 +1281,11 @@ class EthernetIpStack(ProtocolStack):
                 self._poll_outputs(self._conn)
         except Exception as error:
             # The session's framing is unknown after any failure, so it is not reused.
-            _logger.debug(
-                "ethernet_ip poll skipped",
-                extra={"host": self._medium.host, "port": self._medium.port, "error": repr(error)},
-            )
+            self._faults.report(str(self._medium), repr(error), kind="peer")
             connected = self._conn is not None
             self._close_session()
             return connected
+        self._faults.report(str(self._medium), None, kind="peer")
         return True
 
     def _scan(self, io: ImplicitIo) -> bool:
@@ -1323,10 +1325,9 @@ class EthernetIpStack(ProtocolStack):
                 **self._route,
             )
         except Exception as error:
-            _logger.debug(
-                "ethernet_ip forward open failed",
-                extra={"host": self._medium.host, "error": repr(error)},
-            )
+            # cpppo appends a dump of the whole reply to a refusal
+            fault = f"{type(error).__name__}: {error}".partition("\n")[0]
+            self._faults.report(str(self._medium), fault, kind="peer")
             return False
         fo = scanner.established.forward_open
         try:
@@ -1351,6 +1352,7 @@ class EthernetIpStack(ProtocolStack):
             )
         )
         self._scanner, self._exchange = scanner, exchange
+        self._faults.report(str(self._medium), None, kind="peer")
         _logger.info(
             "ethernet_ip implicit connection established", extra={"host": self._medium.host}
         )
@@ -1391,8 +1393,9 @@ class EthernetIpStack(ProtocolStack):
             return
         operations = client.parse_operations([tag for _, tag, _ in points], **self._route)
         results = conn.synchronous(operations=operations, timeout=self._timeout)
-        for (name, _tag, cip_type), result in zip(points, results, strict=False):
+        for (name, tag, cip_type), result in zip(points, results, strict=False):
             _, _, _, _, status, value = result
+            self._report_request(f"read {tag} ({name})", status)
             if status == 0 and value:
                 self._backend.write_point(PointRef(name, CIP_TYPES[cip_type].dtype), value[0])
 
@@ -1407,13 +1410,22 @@ class EthernetIpStack(ProtocolStack):
             operations = client.parse_operations(
                 [f"{tag}={_wire_literal(self._fitted(name), cip_type)}"], **self._route
             )
-            # Drain the generator so the write is actually sent.
-            list(conn.synchronous(operations=operations, timeout=self._timeout))
+            # Iterating the generator is what sends the write
+            for *_, status, _ in conn.synchronous(operations=operations, timeout=self._timeout):
+                self._report_request(f"write {tag} ({name})", status)
+
+    def _report_request(self, request: str, status: object) -> None:
+        """Record whether the remote refused a request, from its CIP status (0 is success)."""
+        self._faults.report(request, f"CIP status {status}" if status else None, kind="request")
 
     def _fitted(self, name: str) -> SignalValue:
-        """Read a point from the backend, fitted to its CIP type; log one that does not fit."""
+        """Read a point from the backend, fitted to its CIP type."""
         _, cip_type, _ = self._points[name]
-        value = self._backend.read_point(PointRef(name, CIP_TYPES[cip_type].dtype))
+        return self._fit(name, self._backend.read_point(PointRef(name, CIP_TYPES[cip_type].dtype)))
+
+    def _fit(self, name: str, value: SignalValue) -> SignalValue:
+        """Return a point's value fitted to its CIP type; log one that does not fit."""
+        _, cip_type, _ = self._points[name]
         fitted, saturated = fit_value(value, cip_type)
         self._faults.report(name, "value saturated to its CIP type" if saturated else None)
         return fitted
