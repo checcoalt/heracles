@@ -183,6 +183,35 @@ describe('Dialog', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('returns focus to where it was when the user keeps editing', async () => {
+    renderDialog({ dirty: true });
+    const field = screen.getByLabelText('Address');
+    const cancelEvent = () => {
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    };
+    field.focus();
+    cancelEvent();
+    await userEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(document.activeElement).toBe(field);
+    // Esc answers the question the same way.
+    cancelEvent();
+    cancelEvent();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('focuses the first field when what asked to close is gone with the question', async () => {
+    render(
+      <Dialog open title="Edit plc-1" onClose={() => undefined} dirty>
+        <input aria-label="Address" />
+      </Dialog>,
+    );
+    const cancel = screen.getAllByRole('button', { name: 'Close' }).at(-1);
+    if (!cancel) throw new Error('the dialog has no Close');
+    await userEvent.click(cancel);
+    await userEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(document.activeElement).toBe(screen.getByLabelText('Address'));
+  });
+
   it('refuses to close while busy', async () => {
     const onClose = vi.fn();
     renderDialog({ busy: true, onClose });
@@ -209,6 +238,23 @@ describe('Dialog', () => {
     expect(screen.getByText('Save your changes to plc-1 before closing?')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Save and close' }));
     expect(onSave).toHaveBeenCalledOnce();
+  });
+
+  it('answers an Esc the browser does not let it stop as any other, with the focus where it was', () => {
+    renderDialog({ dirty: true });
+    const field = screen.getByLabelText('Address');
+    const dialog = screen.getByRole<HTMLDialogElement>('dialog');
+    const forcedEsc = () => {
+      fireEvent(dialog, new Event('cancel', { cancelable: false }));
+      dialog.close();
+      fireEvent(dialog, new Event('close'));
+    };
+    field.focus();
+    forcedEsc();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep editing' }));
+    forcedEsc();
+    expect(screen.queryByRole('button', { name: 'Keep editing' })).toBeNull();
+    expect(document.activeElement).toBe(field);
   });
 
   it('takes a node as its title and is named by it', () => {

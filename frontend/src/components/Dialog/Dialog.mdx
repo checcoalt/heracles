@@ -35,7 +35,8 @@ every pixel, such as an enlarged Figure, usually with `footer={null}`. On compac
 ## Behavior
 
 - **Focus:** opening moves focus into the dialog: to the first field of a form, or to Cancel for a
-  destructive confirmation, so Enter never deletes by accident. Tab stays inside. Closing returns
+  destructive confirmation, so Enter never deletes by accident. Tab stays inside. Keep editing
+  returns to where the user was, or to the first field when that is gone. Closing returns
   focus to the control that opened it, also when the page unmounts the dialog instead of closing it.
   If that control is gone (a menu item), the page moves focus to the menu button.
 - **Closing:** Esc, the close button, Cancel and a click on the backdrop all close it, unless it
