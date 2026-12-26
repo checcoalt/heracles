@@ -21,8 +21,14 @@ export interface ScenarioEditorPageProps {
 }
 
 /** Where a scenario row leads: the editor, or the way back to the list when it cannot open. */
-export function ScenarioEditorPage({ load, runCalls, shells, manage }: ScenarioEditorPageProps) {
+export function ScenarioEditorPage(props: ScenarioEditorPageProps) {
   const { id = '' } = useParams();
+  // Keyed by the scenario, so one never shows under the address of another while that loads.
+  return <Opening key={id} {...props} id={id} />;
+}
+
+/** One scenario, loaded and opened; another one is a new instance. */
+function Opening({ id, load, runCalls, shells, manage }: ScenarioEditorPageProps & { id: string }) {
   const read = useCallback(() => load(id), [load, id]);
   const shell = useMemo(() => shells(id), [shells, id]);
   const opened = useResource(read);
