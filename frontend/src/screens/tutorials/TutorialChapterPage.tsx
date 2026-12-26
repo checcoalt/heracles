@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Breadcrumb,
   Button,
+  ButtonLink,
   EmptyState,
   PageHeader,
   Pager,
@@ -125,7 +126,7 @@ function Chapter({
         <EmptyState
           icon={TutorialsIcon}
           title={`There is no chapter called ${slug}`}
-          actions={<Button label="All tutorials" onClick={() => void navigate('/tutorials')} />}
+          actions={<ButtonLink label="All tutorials" to="/tutorials" />}
         >
           It may have been renamed in a newer version of the tutorials.
         </EmptyState>

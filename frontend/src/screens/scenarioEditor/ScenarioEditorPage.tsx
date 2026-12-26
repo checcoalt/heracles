@@ -1,8 +1,8 @@
 import { useCallback, useMemo } from 'react';
 import type { RunCalls } from '../../api/run';
 import type { ShellConnector } from './terminal/types';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Button, EmptyState, PageHeader, Skeleton } from '../../components';
+import { useParams } from 'react-router-dom';
+import { ButtonLink, EmptyState, PageHeader, Skeleton } from '../../components';
 import { ScenariosIcon } from '../../icons';
 import { ScenarioEditorScreen, type ScenarioManageCalls } from './ScenarioEditorScreen';
 import type { OpenScenario } from '../../api/topology';
@@ -23,7 +23,6 @@ export interface ScenarioEditorPageProps {
 /** Where a scenario row leads: the editor, or a way back when no scenario has that id. */
 export function ScenarioEditorPage({ load, runCalls, shells, manage }: ScenarioEditorPageProps) {
   const { id = '' } = useParams();
-  const navigate = useNavigate();
   const read = useCallback(() => load(id), [load, id]);
   const shell = useMemo(() => shells(id), [shells, id]);
   const opened = useResource(read);
@@ -49,14 +48,7 @@ export function ScenarioEditorPage({ load, runCalls, shells, manage }: ScenarioE
         <EmptyState
           icon={ScenariosIcon}
           title={`No scenario has the id ${id}`}
-          actions={
-            <Button
-              label="Back to scenarios"
-              onClick={() => {
-                void navigate('/scenarios');
-              }}
-            />
-          }
+          actions={<ButtonLink label="Back to scenarios" to="/scenarios" />}
         >
           It may have been deleted or renamed.
         </EmptyState>

@@ -64,7 +64,8 @@ describe('TutorialsPage', { timeout: 20_000 }, () => {
   it('opens the section of the chapter in progress, and a search opens what it matches', async () => {
     const storage = memoryStorage({ [PROGRESS_KEY]: JSON.stringify({ chapters: { wifi: { opened: 1 } } }) });
     renderAt('/tutorials', storage);
-    await screen.findByRole('button', { name: 'Continue this chapter' });
+    const onward = await screen.findByRole('link', { name: 'Continue this chapter' });
+    expect(onward.getAttribute('href')).toBe('/tutorials/wifi');
     expect(screen.getByText('Wireless Networks').closest('details')?.open).toBe(true);
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search chapters' }), 'tank');
     expect(screen.getByText('Getting Started').closest('details')?.open).toBe(true);
@@ -132,6 +133,7 @@ describe('TutorialChapterPage', { timeout: 20_000 }, () => {
   it('says when the chapter does not exist', async () => {
     renderAt('/tutorials/nope');
     expect(await screen.findByText('There is no chapter called nope')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All tutorials' }).getAttribute('href')).toBe('/tutorials');
   });
 
   // Escape and a summary's Enter are native browser behavior jsdom lacks; Storybook covers them.

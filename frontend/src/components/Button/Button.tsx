@@ -4,16 +4,22 @@ import './Button.css';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
-export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'disabled'> {
+/** The props that set a button's look, shared with the link that looks like one. */
+export interface ButtonLook {
   /** The visible label, and the accessible name when only the icon shows. */
   label: string;
-  variant?: ButtonVariant;
-  size?: 'sm' | 'md' | 'lg';
-  icon?: IconComponent;
+  variant?: ButtonVariant | undefined;
+  size?: 'sm' | 'md' | 'lg' | undefined;
   /** Shows only the icon; the label becomes the accessible name and the tooltip. */
-  iconOnly?: boolean;
+  iconOnly?: boolean | undefined;
   /** In a narrow size container the label hides and the icon stays; needs an icon. */
-  collapsible?: boolean;
+  collapsible?: boolean | undefined;
+  className?: string | undefined;
+}
+
+export interface ButtonProps
+  extends ButtonLook, Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'disabled' | 'className'> {
+  icon?: IconComponent;
   /** The action is running: a spinner shows and further clicks are ignored. */
   busy?: boolean;
   /**
@@ -25,14 +31,40 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   reasonBeside?: boolean;
 }
 
-/** An action. One primary button per view; destructive actions use the danger variant. */
-export function Button({
+/** The classes and the tooltip of a look. */
+export function lookAttributes({
   label,
   variant = 'secondary',
   size = 'md',
-  icon: Icon,
   iconOnly = false,
   collapsible = false,
+  className,
+}: ButtonLook) {
+  return {
+    className: [
+      'hs-btn',
+      `hs-btn--${variant}`,
+      size !== 'md' && `hs-btn--${size}`,
+      iconOnly && 'hs-btn--icon',
+      collapsible && 'hs-btn--collapsible',
+      className,
+    ]
+      .filter(Boolean)
+      .join(' '),
+    // The tooltip names a button whose label is hidden; a reason is visible text, not a tooltip.
+    'data-tip': iconOnly || collapsible ? label : undefined,
+    'data-tip-when': collapsible && !iconOnly ? 'collapsed' : undefined,
+  };
+}
+
+/** An action. One primary button per view; destructive actions use the danger variant. */
+export function Button({
+  label,
+  variant,
+  size,
+  icon: Icon,
+  iconOnly,
+  collapsible,
   busy = false,
   disabledReason,
   reasonBeside = false,
@@ -43,18 +75,6 @@ export function Button({
 }: ButtonProps) {
   const reasonId = useId();
   const unavailable = disabledReason !== undefined;
-  const classes = [
-    'hs-btn',
-    `hs-btn--${variant}`,
-    size !== 'md' && `hs-btn--${size}`,
-    iconOnly && 'hs-btn--icon',
-    collapsible && 'hs-btn--collapsible',
-    className,
-  ]
-    .filter(Boolean)
-    .join(' ');
-  // The tooltip names a button whose label is hidden; the reason is visible text, not a tooltip.
-  const tip = iconOnly || collapsible ? label : undefined;
 
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (unavailable || busy || rest['aria-disabled']) {
@@ -66,12 +86,10 @@ export function Button({
 
   const button = (
     <button
-      data-tip={tip}
-      data-tip-when={collapsible && !iconOnly ? 'collapsed' : undefined}
+      {...lookAttributes({ label, variant, size, iconOnly, collapsible, className })}
       {...rest}
       {...(unavailable && { 'aria-disabled': true, 'aria-describedby': reasonId })}
       type={type}
-      className={classes}
       onClick={handleClick}
       aria-busy={busy ? true : undefined}
     >

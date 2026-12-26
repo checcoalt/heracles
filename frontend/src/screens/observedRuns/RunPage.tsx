@@ -5,6 +5,7 @@ import {
   Banner,
   Breadcrumb,
   Button,
+  ButtonLink,
   EmptyState,
   PageHeader,
   Skeleton,
@@ -147,15 +148,7 @@ export function RunPage(props: RunPageProps) {
         <EmptyState
           icon={LogIcon}
           title="This run does not exist"
-          actions={
-            <Button
-              label="All observed runs"
-              variant="primary"
-              onClick={() => {
-                void navigate('/observed-runs');
-              }}
-            />
-          }
+          actions={<ButtonLink label="All observed runs" to="/observed-runs" variant="primary" />}
         >
           {`No run ${runId} in ${scenarioName}. It may have been deleted.`}
         </EmptyState>

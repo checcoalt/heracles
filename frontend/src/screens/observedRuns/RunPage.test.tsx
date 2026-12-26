@@ -59,6 +59,9 @@ describe('RunPage', { timeout: 60_000 }, () => {
   it('says when the run does not exist', async () => {
     renderRun({ scenarioId: 'swat-stage-1', runId: '20200101T000000Z' });
     expect(await screen.findByText('This run does not exist')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All observed runs' }).getAttribute('href')).toBe(
+      '/observed-runs',
+    );
   });
 
   it('groups the files by kind and downloads one', async () => {

@@ -1,10 +1,11 @@
 import { filterChip } from '../../features/lists/filterChip';
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   Accordion,
   Banner,
   Button,
+  ButtonLink,
   Dialog,
   EmptyState,
   FilterBar,
@@ -265,7 +266,6 @@ interface SectionListProps {
 
 /** The sections as one accordion, each holding its chapters as a path. */
 function SectionList({ sections, all, filtered, progress, openSections, onOpenChange }: SectionListProps) {
-  const navigate = useNavigate();
   // On arrival: the sections the reader left open, else the one with the chapter to continue.
   const continueIn =
     all.find((s) => s.chapters.some((c) => readingState(progress[c.slug]) === 'current')) ??
@@ -297,13 +297,11 @@ function SectionList({ sections, all, filtered, progress, openSections, onOpenCh
         ...(isNext &&
           state === 'current' && {
             actions: (
-              <Button
+              <ButtonLink
                 label="Continue this chapter"
+                to={`/tutorials/${c.slug}`}
                 size="sm"
                 variant="primary"
-                onClick={() => {
-                  void navigate(`/tutorials/${c.slug}`);
-                }}
               />
             ),
           }),

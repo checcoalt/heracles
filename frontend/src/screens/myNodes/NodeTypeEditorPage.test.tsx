@@ -304,6 +304,7 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
   it('shows a built-in id without a form', () => {
     renderMyNodes('/my-nodes/kali');
     expect(screen.getByText('"kali" is a built-in type')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to My nodes' }).getAttribute('href')).toBe('/my-nodes');
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 

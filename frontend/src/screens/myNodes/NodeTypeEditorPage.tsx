@@ -4,6 +4,7 @@ import {
   Banner,
   Breadcrumb,
   Button,
+  ButtonLink,
   EmptyState,
   FormValidationScope,
   Menu,
@@ -164,14 +165,7 @@ function Missing({
     }),
     [id],
   );
-  const back = (
-    <Button
-      label="Back to My nodes"
-      onClick={() => {
-        void navigate('/my-nodes');
-      }}
-    />
-  );
+  const back = <ButtonLink label="Back to My nodes" to="/my-nodes" />;
   return (
     <div className="hs-page sc-mn-page">
       <Breadcrumb trail={[{ label: 'My nodes', href: '/my-nodes' }]} current={id} />

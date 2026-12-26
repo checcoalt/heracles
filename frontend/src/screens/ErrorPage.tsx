@@ -1,5 +1,5 @@
-import { isRouteErrorResponse, useNavigate, useRouteError } from 'react-router-dom';
-import { Button, EmptyState, PageHeader } from '../components';
+import { isRouteErrorResponse, useRouteError } from 'react-router-dom';
+import { Button, ButtonLink, EmptyState, PageHeader } from '../components';
 import { errorMessage } from '../format/errorMessage';
 import { AlertIcon } from '../icons';
 
@@ -12,7 +12,6 @@ export function routeErrorText(error: unknown): string {
 /** Shown in place of a page that failed to render or to load; the navigation stays usable. */
 export function ErrorPage() {
   const error = useRouteError();
-  const navigate = useNavigate();
   return (
     <div className="hs-page">
       <PageHeader title="This page stopped working" />
@@ -29,12 +28,7 @@ export function ErrorPage() {
                 window.location.reload();
               }}
             />
-            <Button
-              label="Go to scenarios"
-              onClick={() => {
-                void navigate('/scenarios');
-              }}
-            />
+            <ButtonLink label="Go to scenarios" to="/scenarios" />
           </>
         }
       >

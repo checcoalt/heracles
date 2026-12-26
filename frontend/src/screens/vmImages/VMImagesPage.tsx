@@ -1,10 +1,10 @@
 import type { CheckResult } from '../../features/diagnostics/types';
 import { filterChip } from '../../features/lists/filterChip';
 import { useMemo, useRef, useState, type DragEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   Banner,
   Button,
+  ButtonLink,
   EmptyState,
   FilterBar,
   List,
@@ -140,7 +140,6 @@ function placeholder(file: File, name: string, verdict: Verdict | undefined): VM
 export function VMImagesPage({ load, loadUsers, checkKvm, inspect, upload, remove }: VMImagesPageProps) {
   const toast = useToast();
   const copy = useCopy();
-  const navigate = useNavigate();
   const {
     data: lib = null,
     setData: setLib,
@@ -407,15 +406,7 @@ export function VMImagesPage({ load, loadUsers, checkKvm, inspect, upload, remov
           }}
         />
       ) : bootable ? (
-        <Button
-          label="New VM node type"
-          size="sm"
-          icon={PlusIcon}
-          collapsible
-          onClick={() => {
-            void navigate(newTypeHref(i.name));
-          }}
-        />
+        <ButtonLink label="New VM node type" to={newTypeHref(i.name)} size="sm" icon={PlusIcon} collapsible />
       ) : null;
     const busyWord = uploading ? 'Uploading' : removing ? 'Deleting' : undefined;
     return (
@@ -511,9 +502,7 @@ export function VMImagesPage({ load, loadUsers, checkKvm, inspect, upload, remov
         <Banner
           tone={kvm.data?.status === 'warning' ? 'warning' : 'info'}
           title={kvm.data?.status === 'warning' ? 'vm nodes may not start with KVM.' : 'KVM is not verified.'}
-          actions={
-            <Button label="Open Diagnostics" size="sm" onClick={() => void navigate('/diagnostics')} />
-          }
+          actions={<ButtonLink label="Open Diagnostics" to="/diagnostics" size="sm" />}
         >
           {kvm.data?.detail ?? kvm.failure}
         </Banner>

@@ -184,6 +184,12 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
     expect(screen.queryByText('Unused', { ignore: 'option' })).toBeNull();
   });
 
+  it('leads from a disk to a new node type that boots it', async () => {
+    renderPage();
+    const [link] = await screen.findAllByRole('link', { name: 'New VM node type' });
+    expect(link?.getAttribute('href')).toMatch(/^\/my-nodes\/new\?vm=/);
+  });
+
   it('shows what the KVM check found, and that it is not verified when it could not tell', async () => {
     const detail = '/dev/kvm: no such file, so a vm node starts only with accel: emulated';
     const { unmount } = renderPage({
@@ -197,6 +203,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
       checkKvm: () => Promise.resolve({ ...KVM_FOUND, status: 'info', detail: unverified }),
     });
     expect(await screen.findByText('KVM is not verified.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Diagnostics' }).getAttribute('href')).toBe('/diagnostics');
     expect(screen.getByText(unverified)).toBeTruthy();
     second.unmount();
     renderPage({ checkKvm: () => Promise.reject(new Error('The backend took too long.')) });
