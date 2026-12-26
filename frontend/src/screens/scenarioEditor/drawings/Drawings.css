@@ -112,9 +112,6 @@
   left: var(--space-3);
   max-width: calc(100% - var(--space-6));
   overflow: hidden;
-  font: var(--type-caption);
-  letter-spacing: var(--type-caption-tracking);
-  text-transform: uppercase;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--sc-draw-fg);

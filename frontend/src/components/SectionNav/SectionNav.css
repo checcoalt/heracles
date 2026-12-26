@@ -12,14 +12,6 @@
   gap: var(--space-1);
 }
 
-.hs-section-nav__heading {
-  margin: 0;
-  font: var(--type-caption);
-  letter-spacing: var(--type-caption-tracking);
-  text-transform: uppercase;
-  color: var(--text-secondary);
-}
-
 .hs-section-nav__list {
   display: flex;
   flex-direction: column;

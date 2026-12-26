@@ -6,14 +6,6 @@
   min-width: 0;
 }
 
-.hs-toc__heading {
-  margin: 0;
-  font: var(--type-caption);
-  letter-spacing: var(--type-caption-tracking);
-  text-transform: uppercase;
-  color: var(--text-secondary);
-}
-
 /* A rail on the left; the section in view lights its stretch of the rail in the accent. */
 .hs-toc__list {
   display: flex;

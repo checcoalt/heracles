@@ -57,7 +57,7 @@ export function SectionNav({
       {header}
       {groupItems(items).map((g, gi) => (
         <div className="hs-section-nav__group" key={g.heading ?? `group-${String(gi)}`}>
-          {g.heading && <p className="hs-section-nav__heading">{g.heading}</p>}
+          {g.heading && <p className="hs-overline">{g.heading}</p>}
           <ul className="hs-section-nav__list">
             {g.items.map((item) => {
               const Icon = item.icon;

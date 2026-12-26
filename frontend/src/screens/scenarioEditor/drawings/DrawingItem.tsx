@@ -272,7 +272,7 @@ export function DrawingItem({
           />
         ))}
         <span
-          className="sc-draw-area__label"
+          className="hs-overline sc-draw-area__label"
           onPointerDown={(e) => {
             onPointerDown(e, 'label');
           }}

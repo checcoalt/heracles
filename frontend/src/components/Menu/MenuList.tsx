@@ -92,7 +92,7 @@ export const MenuList = forwardRef<HTMLUListElement, MenuListProps>(function Men
         if (entry.kind === 'separator') return <li key={key} className="hs-menu__sep" role="separator" />;
         if (entry.kind === 'group')
           return (
-            <li key={key} className="hs-menu__group" role="presentation">
+            <li key={key} className="hs-overline hs-menu__group" role="presentation">
               {entry.label}
             </li>
           );

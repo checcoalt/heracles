@@ -11,13 +11,7 @@
 }
 
 .hs-fieldgroup__legend {
-  margin: 0;
   padding: 0;
-  color: var(--text-secondary);
-  font: var(--type-caption);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--type-caption-tracking);
-  text-transform: uppercase;
 }
 
 /* A fieldset puts its legend outside the flex flow; this keeps the gap under it. */

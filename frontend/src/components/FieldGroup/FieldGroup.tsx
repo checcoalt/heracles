@@ -33,7 +33,7 @@ export function FieldGroup({ children, columns = 1, legend, action }: FieldGroup
   );
   return legend ? (
     <fieldset className="hs-fieldgroup hs-fieldgroup--set">
-      <legend className="hs-fieldgroup__legend">{legend}</legend>
+      <legend className="hs-overline hs-fieldgroup__legend">{legend}</legend>
       {body}
     </fieldset>
   ) : (

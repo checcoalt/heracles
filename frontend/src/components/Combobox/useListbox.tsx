@@ -236,7 +236,7 @@ export function useListbox({
                 const rows = shown.filter((o) => (o.group ?? '') === g).map(row);
                 return g ? (
                   <li key={g} role="none">
-                    <div className="hs-listbox__group" id={`${listId}-g-${g}`}>
+                    <div className="hs-overline hs-listbox__group" id={`${listId}-g-${g}`}>
                       {g}
                     </div>
                     <ul className="hs-listbox__list" role="group" aria-labelledby={`${listId}-g-${g}`}>

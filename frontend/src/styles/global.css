@@ -95,6 +95,15 @@ a {
   border: 0;
 }
 
+/* The small uppercase title over a group: of a menu, a list, some fields, an index. */
+.hs-overline {
+  margin: 0;
+  font: var(--type-caption);
+  letter-spacing: var(--type-caption-tracking);
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
 .hs-icon {
   flex: none;
   width: var(--size-icon-md);
