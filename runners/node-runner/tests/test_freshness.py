@@ -17,7 +17,7 @@ from runner.runtimes.plc import ScanIo
 def test_missing_constant_and_expired_samples() -> None:
     """A constant acquired again is fresh; a retransmitted old value is not."""
     memory = ProcessMemory()
-    io = ScanIo(memory, inputs=("sensor",), outputs=()).bus
+    io = ScanIo(memory, inputs=(), outputs=()).data
     assert not io.valid("sensor", 5)
     memory.write("sensor", 1)
     first = memory.sample("sensor")

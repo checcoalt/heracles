@@ -53,7 +53,6 @@ def test_scan_io_views_share_one_table() -> None:
     io = ScanIo(memory, **_PINS)
     memory.write("level", 2.0)
     assert io.bus.read("level") == pytest.approx(2.0)
-    assert io.bus.valid("level", 5)
     io.bus.write("out", 4.0)
     assert memory.get("out") == pytest.approx(4.0)
     memory.write("setpoint", 7.0)
@@ -65,7 +64,6 @@ def test_scan_io_views_share_one_table() -> None:
     ("access", "message"),
     [
         (lambda io: io.bus.read("out"), "not a declared field-bus input"),
-        (lambda io: io.bus.valid("other", 1.0), "not a declared field-bus input"),
         (lambda io: io.bus.write("level", 1.0), "not a declared field-bus output"),
         (lambda io: io.bus.write("other", 1.0), "not a declared field-bus output"),
         (lambda io: io.data.read("level"), "a field-bus pin"),

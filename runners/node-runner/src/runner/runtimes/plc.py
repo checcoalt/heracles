@@ -56,15 +56,9 @@ class FieldBusIo:
         Raises:
             PinError: if ``name`` is not a declared input.
         """
-        return self._memory.get(self._input(name), 0.0)
-
-    def valid(self, name: str, max_age: float) -> bool:
-        """Whether an input has a valid acquisition no older than max_age seconds.
-
-        Raises:
-            PinError: if ``name`` is not a declared input.
-        """
-        return self._memory.sample(self._input(name)).is_valid(max_age)
+        if name not in self._inputs:
+            raise PinError(f"io.bus.read({name!r}): not a declared field-bus input")
+        return self._memory.get(name, 0.0)
 
     def write(self, name: str, value: SignalValue) -> None:
         """Store an output's value for the field bus to push.
@@ -75,16 +69,6 @@ class FieldBusIo:
         if name not in self._outputs:
             raise PinError(f"io.bus.write({name!r}): not a declared field-bus output")
         self._memory.write(name, value)
-
-    def _input(self, name: str) -> str:
-        """Return ``name`` if it is a declared input.
-
-        Raises:
-            PinError: if it is not.
-        """
-        if name not in self._inputs:
-            raise PinError(f"io.bus read of {name!r}: not a declared field-bus input")
-        return name
 
 
 class DataTableIo:
