@@ -42,8 +42,8 @@ describe('startDownload', () => {
     observedRunsApi.downloadRun(run);
     observedRunsApi.downloadFile(run, 'files/plc/a&b #1.txt');
     scenarioFilesApi('swat', new SourceRevisions()).startDownload('files/plc/plant.py');
-    await scenariosApi.exportArchive('swat', true);
-    await scenariosApi.exportArchive('swat', false);
+    scenariosApi.exportArchive('swat', true);
+    scenariosApi.exportArchive('swat', false);
     await runApi.downloadLogs('swat', 'plc-1', 50);
     await runApi.downloadLogs('swat', 'plc-1', undefined);
     expect(clicked).toEqual(

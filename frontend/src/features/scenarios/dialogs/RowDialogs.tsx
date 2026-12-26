@@ -145,14 +145,16 @@ export function ExportDialog({
   scenario,
   onExported,
 }: RowDialogProps & {
-  /** Downloads the archive, with the secrets only when asked. */
-  onExported: (file: string, includeSecrets: boolean) => Promise<void>;
+  /** Starts the download, with the secrets only when asked; a rejection is shown in the dialog. */
+  onExported: (file: string, includeSecrets: boolean) => Promise<void> | void;
 }) {
   const [secrets, setSecrets] = useState(false);
   const { busy, failure, run } = useSubmit();
   const file = `${scenario.id}.tar.gz`;
   const submit = async () => {
-    await run(() => onExported(file, secrets));
+    await run(async () => {
+      await onExported(file, secrets);
+    });
   };
   return (
     <Dialog
@@ -161,7 +163,7 @@ export function ExportDialog({
       title={`Export ${scenario.name}`}
       size="sm"
       busy={busy}
-      busyNote={`Packing ${file}.`}
+      busyNote="Saving the canvas first."
       action={{ label: 'Export', onClick: () => void submit() }}
     >
       {failure && (

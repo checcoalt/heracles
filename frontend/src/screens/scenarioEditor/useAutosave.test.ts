@@ -173,6 +173,27 @@ describe('useAutosave', () => {
     expect(result.current.save).toBe('saved');
   });
 
+  it('has nothing to save once an edit is undone, before its save or after it was refused', async () => {
+    const write = vi.fn(() => Promise.reject(new ApiError('Name taken.', 'refused')));
+    const { result, rerender } = renderHook(({ v }) => useAutosave(v, write, () => Promise.resolve()), {
+      initialProps: { v: 'saved' },
+    });
+    rerender({ v: 'edited' });
+    expect(result.current.save).toBe('unsaved');
+    rerender({ v: 'saved' });
+    expect(result.current.save).toBe('saved');
+
+    rerender({ v: 'edited' });
+    await act(async () => {
+      await result.current.settle();
+    });
+    expect(result.current.problem).toEqual({ kind: 'refused', reason: 'Name taken.' });
+    rerender({ v: 'saved' });
+    expect(result.current).toMatchObject({ save: 'saved' });
+    expect(result.current.problem).toBeUndefined();
+    expect(await result.current.settle()).toBeUndefined();
+  });
+
   it('settles at once with nothing to save, and else saves without waiting', async () => {
     const write = vi.fn(() => Promise.resolve());
     const { result, rerender } = renderHook(({ v }) => useAutosave(v, write, noMerge, 100), {

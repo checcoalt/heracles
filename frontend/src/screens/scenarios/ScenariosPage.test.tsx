@@ -275,7 +275,7 @@ describe('ScenariosPage and the backend', () => {
   });
 
   it('has the browser download an exported scenario, without its secrets unless asked', async () => {
-    const exportArchive = vi.fn(() => Promise.resolve());
+    const exportArchive = vi.fn();
     await renderPage({ exportArchive });
     const trigger = screen.getByRole('button', { name: 'Actions for DNP3 substation' });
     await userEvent.click(trigger);

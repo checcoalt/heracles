@@ -342,7 +342,7 @@ export function sampleScenarioCalls(initial: readonly ScenarioSummary[] = SAMPLE
       await pretend();
       scenarios = scenarios.filter((s) => s.id !== id);
     },
-    exportArchive: () => pretend(1200),
+    exportArchive: () => undefined,
     deploy: async (s: Pick<ScenarioSummary, 'id'>) => {
       await pretend(1500);
       set(s.id, { phase: 'running' });

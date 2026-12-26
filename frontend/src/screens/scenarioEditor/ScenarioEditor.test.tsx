@@ -998,9 +998,37 @@ describe('ScenarioEditorScreen', () => {
     expect(revisions.latest('r1')).toBe('r2');
   });
 
+  it('lets the user leave at once after an edit and its undo', async () => {
+    const save = vi.fn(() => Promise.resolve());
+    const { router } = renderScreen(undefined, undefined, { save });
+    await more('Clear canvas');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Clear/ }));
+    await userEvent.click(screen.getAllByRole('button', { name: /^Undo/ })[0] ?? document.body);
+    await act(() => router.navigate('/scenarios'));
+    expect(await screen.findByText('the list')).toBeTruthy();
+  });
+
+  it('exports what is on screen: the canvas is saved first, or the dialog says why it is not', async () => {
+    const exportArchive = vi.fn();
+    const save = vi.fn<OpenScenario['save']>(() => Promise.reject(new Error('The disk is full.')));
+    renderScreen({ ...sampleScenarioCalls(), exportArchive }, undefined, { save });
+    await more('Clear canvas');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Clear/ }));
+    await more('Export archive');
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Export' }));
+    expect(await dialog.findByText(/The canvas has to be saved first.*The disk is full\./)).toBeTruthy();
+    expect(exportArchive).not.toHaveBeenCalled();
+    save.mockResolvedValue();
+    await userEvent.click(dialog.getByRole('button', { name: 'Export' }));
+    await waitFor(() => {
+      expect(exportArchive).toHaveBeenCalledExactlyOnceWith('swat-s1', false);
+    });
+  });
+
   it('exports with the secrets only when asked, and duplicates under a new id', async () => {
     const calls = sampleScenarioCalls();
-    const exportArchive = vi.fn(() => Promise.resolve());
+    const exportArchive = vi.fn();
     const duplicate = vi.fn(() => Promise.resolve());
     renderScreen({ ...calls, exportArchive, duplicate });
     await more('Export archive');

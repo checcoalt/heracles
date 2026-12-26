@@ -45,7 +45,7 @@ export interface DialogCalls {
   /** Moves a scenario to the trash at the revision confirmed. */
   remove: (id: string, revision: string) => Promise<void>;
   /** Downloads a scenario as an archive. */
-  exportArchive: (id: string, includeSecrets: boolean) => Promise<void>;
+  exportArchive: (id: string, includeSecrets: boolean) => void;
   /** Stops a scenario and removes its nodes; cancels a deploy that is starting. */
   stop: (id: string) => Promise<void>;
   /** Reads the log of a scenario's last deploy (DownloadDeployLog). */
@@ -174,8 +174,8 @@ export function ScenarioDialogs({ open, onClose, scenarios, calls, onChanged }: 
         <ExportDialog
           {...dialog}
           scenario={scenario}
-          onExported={async (file, includeSecrets) => {
-            await calls.exportArchive(id, includeSecrets);
+          onExported={(file, includeSecrets) => {
+            calls.exportArchive(id, includeSecrets);
             onClose();
             toast({ text: downloading(file) });
           }}
