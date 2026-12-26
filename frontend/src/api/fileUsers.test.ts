@@ -16,7 +16,7 @@ const NOT_FILES = `
   image.packages.pip cmd env plant.device plant.sensors plant.actuators vm.firmware vm.nic vm.boot
   vm.kernelArgs vm.diskBus vm.display vm.accel vm.cpuModel vm.arch protocols.protocol protocols.role
   ui.icon ui.label ui.description category publishedPorts openplc.inputs openplc.outputs
-  resources.cpuset url hardware.kind hardware.port hardware.mode networkDevice.mode
+  resources.cpuset hardware.port hardware.mode networkDevice.mode
   networkDevice.vlans.iface networkDevice.vlans.mode networkDevice.vlans.addresses.address networkDevice.mirrors.from
   networkDevice.mirrors.to networkDevice.mirrors.direction networkDevice.routes.destination
   networkDevice.routes.via networkDevice.nat networkDevice.dnat.destIp
@@ -38,7 +38,7 @@ const NOT_FILES = `
   networkDevice.routing.isis.interfaces.network networkDevice.routing.isis.auth.mode
   networkDevice.routing.isis.auth.key networkDevice.routing.isis.redistribute
   networkDevice.routing.vrrp.iface networkDevice.routing.vrrp.virtualIps security.user
-  security.securityOpt security.usernsMode security.capAdd egress.mode egress.allow resolver
+  security.securityOpt security.capAdd egress.mode egress.allow resolver
   proxy.upstream modelProviders.name modelProviders.baseUrl modelProviders.model
   modelProviders.apiKey interfaces.name interfaces.address interfaces.mac interfaces.radio.role
   interfaces.radio.ssid interfaces.radio.security.mode interfaces.radio.security.passphrase

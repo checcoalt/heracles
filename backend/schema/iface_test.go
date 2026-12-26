@@ -100,7 +100,7 @@ func TestNodeHoldsHostHardware(t *testing.T) {
 	}{
 		"wired and simulated radio": {Node{Interfaces: []Interface{{Name: "eth0"}, sim}}, false},
 		"real radio":                {Node{Interfaces: []Interface{sim, card}}, true},
-		"hardware block":            {Node{Hardware: &HardwareSpec{Kind: HardwareKindEthernet}}, true},
+		"hardware block":            {Node{Hardware: &HardwareSpec{Port: "uplink-a"}}, true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

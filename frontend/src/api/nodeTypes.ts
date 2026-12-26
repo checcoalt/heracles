@@ -94,7 +94,6 @@ export function typeFromWire(t: NodeType): CustomNodeType {
     icon: n.ui?.icon ?? '',
     category: n.category,
     runtime: vm ? 'vm' : 'image',
-    url: n.url,
     resolver: n.resolver,
     ...(vm ? { vm: vmFromWire(n) } : { image: imageFromWire(n) }),
     revision: t.revision,
@@ -182,7 +181,6 @@ export function nodeToWire(t: CustomNodeType, base?: Node): Node {
   const n = base ? clone(NodeSchema, base) : create(NodeSchema, { runtime: t.runtime });
   n.ui = create(NodeUISchema, { icon: t.icon, label: t.name, description: t.description });
   n.category = t.category;
-  n.url = t.url;
   n.resolver = t.resolver;
   if (t.runtime === 'vm') writeVm(n, t.vm ?? EMPTY_VM);
   else writeImage(n, t.image ?? EMPTY_IMAGE);

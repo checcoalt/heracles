@@ -10,7 +10,6 @@ import {
   PartsTable,
   RadioGroup,
   Tabs,
-  TextField,
   focusFirstError,
   useFormValidator,
 } from '../../../components';
@@ -307,17 +306,6 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
         return (
           <div className="sc-cfg-tab">
             {panelOf('security', panel)}
-            <TextField
-              label="User namespace"
-              mono
-              optional
-              hint="Empty takes the host default."
-              value={cfg.usernsMode}
-              onChange={(e) => {
-                const usernsMode = e.target.value.trim();
-                setCfg((c) => ({ ...c, usernsMode }));
-              }}
-            />
             <Checkbox
               label="Allow new privileges"
               description="Off keeps no-new-privileges."

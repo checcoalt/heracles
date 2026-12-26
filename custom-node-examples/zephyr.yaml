@@ -6,7 +6,6 @@ vm:
     accel: emulated
     cpu: 1
     memory_mib: 256
-    firmware: bios
     nic: e1000
 ui:
     label: Zephyr RTOS PLC

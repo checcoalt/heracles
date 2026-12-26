@@ -23,4 +23,3 @@ ui:
   icon: Factory
   label: "Ignition SCADA Gateway"
   description: "Inductive Automation Ignition Gateway: web-based SCADA/HMI platform, OPC-UA server on 62541, Gateway web UI on 8088/8043. Ships as the vendor's own image -- no framework runtime support needed. Scriptable from an in-repo plant/controller node via the opcua protocol binding (client role, port 62541)."
-url: http://localhost:8088

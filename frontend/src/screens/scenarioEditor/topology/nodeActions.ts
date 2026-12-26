@@ -15,6 +15,7 @@ import {
   type IconComponent,
 } from '../../../icons';
 import type { TopologyNodeData } from './types';
+import { webAddress } from './webAddress';
 
 /** What a deployed node can be asked to do, each called with the node's name; an absent one is not offered. */
 export interface NodeActions {
@@ -55,7 +56,7 @@ export function runActions(node: TopologyNodeData, status: Status | undefined, o
   // The container runs, neither stopped nor frozen, so that what is in it answers.
   const live = status === 'running' || status === 'degraded';
   const vm = live && node.wire.runtime === 'vm';
-  const { url } = node.wire;
+  const address = webAddress(node.wire.publishedPorts);
   /** The action that calls `run` with the node; none when it is not offered. */
   const action = (
     where: 'card' | 'menu',
@@ -86,7 +87,7 @@ export function runActions(node: TopologyNodeData, status: Status | undefined, o
   const noShell =
     status === 'paused' ? 'Resume the scenario to open a shell.' : 'Start the node to open a shell.';
   const openGui = () => {
-    window.open(url, '_blank', 'noopener');
+    window.open(address, '_blank', 'noopener');
   };
   return [
     ...action('card', on.onShell, 'Shell', TerminalIcon, live ? undefined : noShell),
@@ -99,7 +100,7 @@ export function runActions(node: TopologyNodeData, status: Status | undefined, o
       'Open display',
       MonitorIcon,
     ),
-    ...action('menu', live && url !== '' && openGui, 'Open web GUI', ExternalIcon),
+    ...action('menu', live && address !== undefined && openGui, 'Open web GUI', ExternalIcon),
     ...action('menu', vm && on.onSnapshot, 'Snapshot', SnapshotIcon),
     ...action('menu', vm && on.onRestore, 'Restore snapshot', RestoreIcon),
     ...action(op, live && on.onStop, 'Stop node', StopIcon, held),

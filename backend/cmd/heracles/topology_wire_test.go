@@ -14,10 +14,9 @@ import (
 	"connectrpc.com/connect"
 )
 
-// wireLinuxType is a node type setting the lists and the url a placed node
-// inherits.
+// wireLinuxType is a node type setting the lists a placed node inherits.
 const wireLinuxType = "runtime: image\nimage: debian:12.15-slim\ncmd: [sleep, infinity]\nenv: [A=1]\n" +
-	"binds: [\"data:/data:ro\"]\npublished_ports: [\"8080:80\"]\nurl: http://localhost:3000\n"
+	"binds: [\"data:/data:ro\"]\npublished_ports: [\"8080:80\"]\n"
 
 // TestPutTopologyKeepsWhatTheNodeEmptied checks, over the wire and the real
 // storage, a node placed from a type and saved with its published ports
@@ -81,8 +80,8 @@ func TestPutTopologyKeepsWhatTheNodeEmptied(t *testing.T) {
 	}
 	n := got.Msg.GetScenario().GetTopology().GetNodes()[0]
 	if !slices.Equal(n.GetCmd(), []string{"sleep", "infinity"}) || !slices.Equal(n.GetEnv(), []string{"A=1"}) ||
-		len(n.GetBinds()) != 1 || len(n.GetPublishedPorts()) != 0 || n.GetUrl() != "http://localhost:3000" {
-		t.Fatalf("node = cmd %v env %v binds %v ports %v url %q, want the type's values without its port",
-			n.GetCmd(), n.GetEnv(), n.GetBinds(), n.GetPublishedPorts(), n.GetUrl())
+		len(n.GetBinds()) != 1 || len(n.GetPublishedPorts()) != 0 {
+		t.Fatalf("node = cmd %v env %v binds %v ports %v, want the type's values without its port",
+			n.GetCmd(), n.GetEnv(), n.GetBinds(), n.GetPublishedPorts())
 	}
 }

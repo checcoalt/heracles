@@ -325,50 +325,31 @@ function ImageTab(p: PanelProps) {
   );
 }
 
-/** Dashboard URL and resolver, shared by both runtimes. */
-function Address(p: PanelProps) {
+/** The DNS resolver, shared by both runtimes. */
+function Resolver(p: PanelProps) {
   const d = p.draft;
   return (
-    <>
-      <At k="url">
-        <TextField
-          label="Dashboard URL"
-          optional
-          mono
-          value={d.url}
-          placeholder="e.g. http://localhost:8888"
-          hint="Opens from the placed node."
-          error={p.errorOf('url')}
-          onChange={(e) => {
-            p.set({ url: e.target.value });
-          }}
-          onBlur={() => {
-            p.blur('url');
-          }}
-        />
-      </At>
-      <At k="resolver">
-        <TextField
-          label="DNS resolver"
-          optional
-          mono
-          value={d.resolver}
-          placeholder="1.1.1.1 or a dns node"
-          hint={
-            d.runtime === 'vm'
-              ? 'Handed to the guest with its DHCP lease.'
-              : 'Empty keeps the resolver Docker gives the container.'
-          }
-          error={p.errorOf('resolver')}
-          onChange={(e) => {
-            p.set({ resolver: e.target.value });
-          }}
-          onBlur={() => {
-            p.blur('resolver');
-          }}
-        />
-      </At>
-    </>
+    <At k="resolver">
+      <TextField
+        label="DNS resolver"
+        optional
+        mono
+        value={d.resolver}
+        placeholder="1.1.1.1 or a dns node"
+        hint={
+          d.runtime === 'vm'
+            ? 'Handed to the guest with its DHCP lease.'
+            : 'Empty keeps the resolver Docker gives the container.'
+        }
+        error={p.errorOf('resolver')}
+        onChange={(e) => {
+          p.set({ resolver: e.target.value });
+        }}
+        onBlur={() => {
+          p.blur('resolver');
+        }}
+      />
+    </At>
   );
 }
 
@@ -440,7 +421,7 @@ function ImageNetwork(p: PanelProps) {
         />
       )}
       {!i.actor && i.egress === 'allowlist' && <AllowedDestinations {...p} />}
-      <Address {...p} />
+      <Resolver {...p} />
     </>
   );
 }
@@ -940,7 +921,7 @@ export function panelOf(tab: TabId, p: PanelProps): ReactNode {
     case 'image':
       return <ImageTab {...p} />;
     case 'network':
-      return vm ? <Address {...p} /> : <ImageNetwork {...p} />;
+      return vm ? <Resolver {...p} /> : <ImageNetwork {...p} />;
     case 'storage':
       return <Storage {...p} />;
     case 'resources':

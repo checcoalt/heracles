@@ -57,11 +57,9 @@ export function configFromWire(n: Node): NodeConfig {
   return {
     runtime,
     ...(runner && { runner }),
-    url: n.url,
     gateway: n.gateway,
     resolver: n.resolver,
     draft: { ...newDraft(runtime === 'vm' ? 'vm' : 'image'), image: imageFromWire(n), vm: vmFromWire(n) },
-    usernsMode: sec?.usernsMode ?? '',
     allowNewPrivileges: sec?.allowNewPrivileges ?? false,
     securityOpt: sec?.securityOpt ?? [],
     openplc: { program: n.openplc?.program ?? '', stepMs: stepOf(n.openplc?.step) },
@@ -111,7 +109,6 @@ export function configured(node: Node, cfg: NodeConfig): Node {
 function applyConfig(node: Node, cfg: NodeConfig): void {
   const read = configFromWire(node);
   const edited = (...keys: (keyof NodeConfig)[]) => keys.some((k) => !same(cfg[k], read[k]));
-  if (edited('url')) node.url = cfg.url;
   if (edited('gateway')) node.gateway = cfg.gateway;
   if (edited('resolver')) node.resolver = cfg.resolver;
 
@@ -119,9 +116,8 @@ function applyConfig(node: Node, cfg: NodeConfig): void {
     if (cfg.runtime === 'vm') writeVm(node, cfg.draft.vm);
     else writeImage(node, cfg.draft.image);
   }
-  if (edited('usernsMode', 'securityOpt', 'allowNewPrivileges')) {
+  if (edited('securityOpt', 'allowNewPrivileges')) {
     node.security ??= create(ContainerSecuritySchema);
-    node.security.usernsMode = cfg.usernsMode;
     node.security.securityOpt = [...cfg.securityOpt];
     node.security.allowNewPrivileges = cfg.allowNewPrivileges;
   }

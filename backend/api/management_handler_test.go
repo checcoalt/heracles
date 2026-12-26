@@ -1537,7 +1537,6 @@ func TestGetPutTopologyAnnotations(t *testing.T) {
 		{ID: "a4", Kind: schema.AnnotationKindSubnetLabel, X: 30, Y: 40, W: 80, H: 30, Color: "yellow", Label: "10.0.0.0/24", Sublabel: "plant floor"},
 		{ID: "a5", Kind: schema.AnnotationKindText, X: 50, Y: 60, W: 200, H: 80, Color: "white", Text: "note"},
 		{ID: "a6", Kind: schema.AnnotationKindImage, X: 70, Y: 80, W: 120, H: 90, Path: "files/photo.png"},
-		{ID: "a7", Kind: schema.AnnotationKindShape, X: 90, Y: 100, W: 60, H: 40, Color: "orange", Geometry: schema.ShapeGeometryEllipse, Filled: true, Dashed: true, Label: "cell"},
 	}
 	mgmt := &fakeManagement{scenario: schema.Scenario{Topology: schema.Topology{Annotations: annotations}}}
 	client := newMgmtClient(t, mgmt)
@@ -1547,8 +1546,8 @@ func TestGetPutTopologyAnnotations(t *testing.T) {
 		t.Fatalf("GetScenario: %v", err)
 	}
 	got := resp.Msg.GetScenario().GetTopology().GetAnnotations()
-	if len(got) != 7 {
-		t.Fatalf("annotations = %+v, want 7 entries", got)
+	if len(got) != 6 {
+		t.Fatalf("annotations = %+v, want 6 entries", got)
 	}
 	if got[0].GetArrow().GetId() != "a1" || !got[0].GetArrow().GetDoubleHeaded() || got[0].GetArrow().GetBend().GetX() != 1.5 {
 		t.Fatalf("arrow = %+v", got[0].GetArrow())
@@ -1568,19 +1567,13 @@ func TestGetPutTopologyAnnotations(t *testing.T) {
 	if got[5].GetImage().GetPath() != "files/photo.png" {
 		t.Fatalf("image = %+v", got[5].GetImage())
 	}
-	if s := got[6].GetBasicShape(); s.GetGeometry() != "ellipse" || !s.GetFilled() || !s.GetDashed() || s.GetLabel() != "cell" {
-		t.Fatalf("shape = %+v", s)
-	}
 
 	put := &heraclesv1.PutTopologyRequest{ScenarioId: "demo", Topology: resp.Msg.GetScenario().GetTopology()}
 	if _, err := client.PutTopology(context.Background(), connect.NewRequest(put)); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
-	if len(mgmt.gotPutAnnotations) != 7 || mgmt.gotPutAnnotations[0].ID != "a1" || mgmt.gotPutAnnotations[4].Text != "note" {
+	if len(mgmt.gotPutAnnotations) != 6 || mgmt.gotPutAnnotations[0].ID != "a1" || mgmt.gotPutAnnotations[4].Text != "note" {
 		t.Fatalf("gotPutAnnotations = %+v", mgmt.gotPutAnnotations)
-	}
-	if mgmt.gotPutAnnotations[6] != annotations[6] {
-		t.Fatalf("shape = %+v, want %+v", mgmt.gotPutAnnotations[6], annotations[6])
 	}
 }
 

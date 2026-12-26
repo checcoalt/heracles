@@ -15,7 +15,6 @@ export interface Draft {
   icon: string;
   category: string;
   runtime: Runtime;
-  url: string;
   resolver: string;
   image: ImageSpec;
   vm: VmSpec;
@@ -58,7 +57,6 @@ export function newDraft(runtime: Runtime): Draft {
     icon: runtime === 'image' ? 'Box' : 'Monitor',
     category: '',
     runtime,
-    url: '',
     resolver: '',
     image: EMPTY_IMAGE,
     vm: EMPTY_VM,
@@ -74,7 +72,6 @@ export function toDraft(t: CustomNodeType): Draft {
     icon: t.icon,
     category: t.category,
     runtime: t.runtime,
-    url: t.url,
     resolver: t.resolver,
     image: t.image ?? EMPTY_IMAGE,
     vm: t.vm ?? EMPTY_VM,
@@ -143,7 +140,6 @@ export function fromDraft(d: Draft, base: Pick<CustomNodeType, 'revision'>): Cus
     icon: d.icon,
     category: d.category,
     runtime: d.runtime,
-    url: d.url.trim(),
     resolver: d.resolver.trim(),
     revision: base.revision,
   };
@@ -248,8 +244,6 @@ export function checkDraft(d: Draft, ctx: CheckContext): Record<string, string> 
     const id = typeIdError(d.id, ctx.taken);
     if (id) e.id = id;
   }
-  if (d.url.trim() && !/^https?:\/\/\S+$/.test(d.url.trim()))
-    e.url = 'Start the address with http:// or https://.';
   const r = resolverError(d.resolver);
   if (r) e.resolver = r;
   if (d.runtime === 'vm') {
@@ -295,7 +289,7 @@ export function checkDraft(d: Draft, ctx: CheckContext): Record<string, string> 
 export function tabOf(key: string, runtime: Runtime): TabId {
   const [part = '', field = ''] = key.split('.');
   if (['name', 'id', 'icon', 'category', 'description'].includes(part)) return 'general';
-  if (part === 'url' || part === 'resolver') return 'network';
+  if (part === 'resolver') return 'network';
   if (part === 'vm') {
     if (field === 'cpu' || field === 'memoryMib') return 'resources';
     return field === 'readyPort' ? 'readiness' : 'guest';
@@ -330,7 +324,7 @@ export function tabOf(key: string, runtime: Runtime): TabId {
 export function changedFields(a: Draft, b: Draft): string[] {
   const out: string[] = [];
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
-  for (const k of ['id', 'name', 'description', 'icon', 'category', 'url', 'resolver'] as const)
+  for (const k of ['id', 'name', 'description', 'icon', 'category', 'resolver'] as const)
     if (a[k] !== b[k]) out.push(k);
   const part = a.runtime === 'vm' ? 'vm' : 'image';
   const pa = a[part] as unknown as Record<string, unknown>;

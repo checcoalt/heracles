@@ -80,7 +80,6 @@ export interface CustomNodeType {
   /** What it does (network, control...): its color and its place in the canvas palette; empty for none. */
   category: string;
   runtime: Runtime;
-  url: string;
   resolver: string;
   image?: ImageSpec;
   vm?: VmSpec;

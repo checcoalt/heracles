@@ -136,7 +136,6 @@ export function checkNode(
   if (name === '') e.name = 'Enter a name.';
   else if (!NAME.test(name)) e.name = NAME_ERROR;
   else if (taken.has(name)) e.name = `A node is already named ${name}.`;
-  if (cfg.url && !/^https?:\/\/\S+$/.test(cfg.url)) e.url = 'Use an http or https address.';
   const names = new Set<string>();
   interfaces.forEach((i, n) => {
     if (!IFACE.test(i.name))

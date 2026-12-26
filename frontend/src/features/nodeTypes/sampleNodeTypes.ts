@@ -23,7 +23,6 @@ function vm(
     icon,
     category,
     runtime: 'vm',
-    url: '',
     resolver: '',
     vm: { ...EMPTY_VM, disk, ...extra },
     revision: '1',
@@ -47,7 +46,6 @@ export const SAMPLE_NODE_TYPES: readonly CustomNodeType[] = [
     icon: 'Bug',
     category: 'endpoints',
     runtime: 'image',
-    url: 'http://localhost:8080',
     resolver: '',
     image: { ...EMPTY_IMAGE, ref: 'vulnerables/web-dvwa:latest', ports: ['8080:80/tcp'] },
     revision: '3',
@@ -59,7 +57,6 @@ export const SAMPLE_NODE_TYPES: readonly CustomNodeType[] = [
     icon: 'si:debian',
     category: 'endpoints',
     runtime: 'image',
-    url: '',
     resolver: '',
     image: {
       ...EMPTY_IMAGE,
@@ -98,7 +95,6 @@ export const SAMPLE_NODE_TYPES: readonly CustomNodeType[] = [
     icon: 'SquareTerminal',
     category: 'endpoints',
     runtime: 'image',
-    url: '',
     resolver: '',
     image: {
       ...EMPTY_IMAGE,
@@ -138,7 +134,6 @@ export const SAMPLE_PACKAGES_TYPE: CustomNodeType = {
   icon: 'Shield',
   category: 'defense',
   runtime: 'image',
-  url: '',
   resolver: '',
   image: {
     ...EMPTY_IMAGE,

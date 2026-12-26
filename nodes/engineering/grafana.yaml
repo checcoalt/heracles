@@ -4,7 +4,6 @@ image:
   ref: grafana/grafana:13.3.3
 published_ports:
   - 3000:3000/tcp
-url: "http://localhost:3000"
 ui:
   label: Grafana
   icon: layout-dashboard

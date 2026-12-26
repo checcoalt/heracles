@@ -30,7 +30,7 @@ export const EMPTY_IMAGE: ImageSpec = {
 export const EMPTY_VM: VmSpec = {
   ...DEFAULT_TRAITS,
   disk: '',
-  firmware: 'uefi',
+  firmware: 'bios',
   nic: 'e1000',
   usbImage: '',
   cpu: 2,

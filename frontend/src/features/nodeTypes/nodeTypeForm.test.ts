@@ -152,7 +152,7 @@ describe('tabOf', () => {
     expect(tabOf('image.env.0', 'image')).toBe('execution');
     expect(tabOf('vm.disk', 'vm')).toBe('guest');
     expect(tabOf('vm.readyPort', 'vm')).toBe('readiness');
-    expect(tabOf('url', 'vm')).toBe('network');
+    expect(tabOf('resolver', 'vm')).toBe('network');
   });
 });
 

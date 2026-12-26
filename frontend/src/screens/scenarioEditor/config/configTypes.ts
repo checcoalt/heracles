@@ -162,12 +162,10 @@ export type PlantModel = 'script' | 'fmu' | 'device';
 export interface NodeConfig {
   runtime: 'container' | 'vm' | 'hardware';
   runner?: RunnerKind;
-  url: string;
   gateway: string;
   resolver: string;
   /** The container and VM parts, edited by the My nodes panels. */
   draft: Draft;
-  usernsMode: string;
   allowNewPrivileges: boolean;
   securityOpt: readonly string[];
   openplc: { program: string; stepMs: number | null };

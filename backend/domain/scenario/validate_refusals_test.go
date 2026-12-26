@@ -22,7 +22,14 @@ func TestParseRefusesWithReason(t *testing.T) {
 	}{
 		{"unknown field seed_files", "nodes:\n  - {name: a, image: img, seed_files: [{src: a, dst: /x}]}\n", "seed_files"},
 		{"unknown egress mode", "nodes:\n  - {name: a, image: img, egress: {mode: bogus}}\n", "egress mode"},
-		{"resolver on hardware", "nodes:\n  - {name: a, runtime: hardware, hardware: {kind: ethernet, port: p}, resolver: 1.1.1.1}\n", "must not set a resolver"},
+		{"resolver on hardware", "nodes:\n  - {name: a, runtime: hardware, hardware: {port: p}, resolver: 1.1.1.1}\n", "must not set resolver"},
+		{"resources on hardware", "nodes:\n  - {name: a, runtime: hardware, hardware: {port: p}, resources: {cpu: 1}}\n", "runtime hardware must not set resources"},
+		{"unknown field url", "nodes:\n  - {name: a, image: img, url: http://localhost:80}\n", "field url not found"},
+		{"unknown field userns_mode", "nodes:\n  - {name: a, image: img, security: {userns_mode: host}}\n", "field userns_mode not found"},
+		{"unknown field hardware kind", "nodes:\n  - {name: a, runtime: hardware, hardware: {kind: ethernet, port: p}}\n", "field kind not found"},
+		{"unknown annotation field", "annotations: [{id: s, kind: zone, geometry: ellipse}]\n", "field geometry not found"},
+		{"unknown annotation kind", "annotations: [{id: s, kind: shape}]\n", `unknown kind "shape"`},
+		{"frequency on a station", radio("{role: station, ssid: n, frequency_mhz: 2412}"), "frequency_mhz is not valid for role station"},
 		{"image on a bus runtime", "nodes:\n  - {name: b, runtime: bus, image: img}\n", "takes no image"},
 		{"openplc io without a name", "nodes:\n  - {name: p, runtime: openplc, openplc: {io: {'': '%ID0'}}}\n", "io entry needs a signal name"},
 		{"openplc duplicate input", "nodes:\n  - {name: p, runtime: openplc, openplc: {io: {a: '%ID0'}, inputs: [a, a]}}\n", "duplicate input"},
@@ -31,9 +38,9 @@ func TestParseRefusesWithReason(t *testing.T) {
 		{"rip auth mode", "nodes:" + router + "    network_device: {mode: router, routing: {rip: {interfaces: [{iface: eth1}], auth: {mode: bogus, key: k}}}}\n", "auth: mode must be"},
 		{"rip redistributes a protocol it does not run", "nodes:" + router + "    network_device: {mode: router, routing: {rip: {interfaces: [{iface: eth1}], redistribute: [bgp]}}}\n", "redistribute \"bgp\""},
 		{"isis key with a space", "nodes:" + router + "    network_device: {mode: router, routing: {isis: {net: 49.0001.0000.0000.0001.00, interfaces: [{iface: eth1}], auth: {mode: md5, key: 'a b'}}}}\n", "printable ASCII"},
-		{"ssid with a quote", radio(`{role: station, ssid: 'a"b', frequency_mhz: 2412}`), "double quote"},
+		{"ssid with a quote", radio(`{role: station, ssid: 'a"b'}`), "double quote"},
 		{"enterprise mesh", radio("{role: mesh, ssid: m, frequency_mhz: 2412, security: {mode: wpa3-enterprise}}"), "not valid for role mesh"},
-		{"open network with a passphrase", radio("{role: station, ssid: n, frequency_mhz: 2412, security: {mode: open, passphrase: secret12}}"), "must not set a passphrase"},
+		{"open network with a passphrase", radio("{role: station, ssid: n, security: {mode: open, passphrase: secret12}}"), "must not set a passphrase"},
 		{"enterprise with a passphrase", radio("{role: ap, ssid: n, frequency_mhz: 2412, security: {mode: wpa2-enterprise, passphrase: secret12}}"), "not by a shared passphrase"},
 		{"enterprise without its block", radio("{role: ap, ssid: n, frequency_mhz: 2412, security: {mode: wpa2-enterprise}}"), "requires an enterprise block"},
 	}
@@ -43,6 +50,32 @@ func TestParseRefusesWithReason(t *testing.T) {
 				t.Fatalf("Parse = %v, want an error containing %q", err, c.want)
 			}
 		})
+	}
+}
+
+// TestParseRefusesFieldsWithoutEffect checks a vm and a hardware node are refused
+// each field nothing of theirs uses, and that an empty list, which configures
+// nothing, is not.
+func TestParseRefusesFieldsWithoutEffect(t *testing.T) {
+	runtimes := map[string]string{
+		"vm":       "runtime: vm, vm: {disk: d.qcow2, cpu: 1, memory_mib: 64}",
+		"hardware": "runtime: hardware, hardware: {port: p}",
+	}
+	fields := map[string]string{
+		"env": "[A=1]", "cmd": "[sh]", "binds": "[files/a:/a]", "published_ports": "['80:80']", "egress": "{mode: internet}", "security": "{user: root}",
+	}
+	for runtime, node := range runtimes {
+		for field, value := range fields {
+			t.Run(runtime+" "+field, func(t *testing.T) {
+				_, err := Parse([]byte("nodes:\n  - {name: a, " + node + ", " + field + ": " + value + "}\n"))
+				if want := "runtime " + runtime + " must not set " + field; err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("Parse = %v, want an error containing %q", err, want)
+				}
+			})
+		}
+		if _, err := Parse([]byte("nodes:\n  - {name: a, " + node + ", env: [], published_ports: []}\n")); err != nil {
+			t.Errorf("%s with empty lists: %v", runtime, err)
+		}
 	}
 }
 

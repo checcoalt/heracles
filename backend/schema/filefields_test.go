@@ -100,8 +100,8 @@ func TestEveryStringFieldIsAFileOrNot(t *testing.T) {
 		"Node.Plant.Actuators", "Node.Plant.Device", "Node.Plant.Sensors", "Node.Protocols.Config",
 		"Node.Protocols.Protocol", "Node.Protocols.Role", "Node.Protocols.Signals", "Node.Proxy.Upstream",
 		"Node.Resolver", "Node.Resources.CPUSet", "Node.Security.SecurityOpt", "Node.Security.User",
-		"Node.Security.UsernsMode", "Node.Type", "Node.UI.Description", "Node.UI.Icon",
-		"Node.UI.Label", "Node.URL", "Node.VM.CPUModel", "Node.VM.KernelArgs",
+		"Node.Type", "Node.UI.Description", "Node.UI.Icon",
+		"Node.UI.Label", "Node.VM.CPUModel", "Node.VM.KernelArgs",
 	}
 	if got := slices.Sorted(maps.Keys(files)); !slices.Equal(got, wantFiles) {
 		t.Errorf("fields that name a file = %q,\nwant %q", got, wantFiles)

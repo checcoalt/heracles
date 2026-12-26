@@ -378,32 +378,6 @@ func TestRawNetworkDeviceValidateForwardAllowAccepts(t *testing.T) {
 	}
 }
 
-// TestValidateResolver checks a resolver must be a well-formed target, and is
-// refused on runtimes with nothing to resolve names: a vm takes one, for its
-// guest's DHCP.
-func TestValidateResolver(t *testing.T) {
-	if err := validateResolver(schema.RuntimeImage, ""); err != nil {
-		t.Fatalf("empty resolver: %v", err)
-	}
-	for _, runtime := range []schema.Runtime{schema.RuntimeImage, schema.RuntimeNetwork, schema.RuntimePlant, schema.RuntimeOpenPLC, schema.RuntimeProxy, schema.RuntimeVM} {
-		for _, ok := range []string{"1.1.1.1", "dns-1", "dns-1.eth0"} {
-			if err := validateResolver(runtime, ok); err != nil {
-				t.Errorf("runtime %q, resolver %q: %v", runtime, ok, err)
-			}
-		}
-	}
-	for _, bad := range []string{"2606:4700::1111", "dns,1", "dns 1"} {
-		if err := validateResolver(schema.RuntimeImage, bad); err == nil {
-			t.Errorf("resolver %q: expected an error", bad)
-		}
-	}
-	for _, runtime := range []schema.Runtime{schema.RuntimeHardware, schema.RuntimeBus} {
-		if err := validateResolver(runtime, "1.1.1.1"); err == nil {
-			t.Errorf("runtime %q: expected an error", runtime)
-		}
-	}
-}
-
 // TestRawProxyValidate checks a proxy block needs a hostname or IPv4
 // upstream and at least one distinct port in range.
 func TestRawProxyValidate(t *testing.T) {

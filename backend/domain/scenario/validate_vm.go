@@ -21,10 +21,9 @@ const (
 	maxKernelArgsLen = 2048
 )
 
-// validate checks a vm block: a disk under its resolution root, positive
-// cpu and memory, firmware, a card defaulting to DefaultVMNIC, the launch
-// traits, a readiness probe, an
-// optional USB image and, for a kernel boot only, an optional initrd.
+// validate checks a vm block: a disk under its resolution root, positive cpu
+// and memory, a card defaulting to DefaultVMNIC, the launch traits, a readiness
+// probe, an optional USB image and, for a kernel boot only, an optional initrd.
 func (rv *rawVM) validate() (schema.VMSource, error) {
 	if rv.Disk == "" {
 		return schema.VMSource{}, errors.New("disk is required")
@@ -37,10 +36,6 @@ func (rv *rawVM) validate() (schema.VMSource, error) {
 	}
 	if rv.MemoryMiB <= 0 || rv.MemoryMiB > math.MaxInt32 {
 		return schema.VMSource{}, fmt.Errorf("memory_mib must be between 1 and %d, got %d", math.MaxInt32, rv.MemoryMiB)
-	}
-	firmware := schema.Firmware(rv.Firmware)
-	if !firmware.Valid() {
-		return schema.VMSource{}, fmt.Errorf("unknown firmware %q, want uefi or bios", rv.Firmware)
 	}
 	nic := schema.VMNIC(rv.NIC)
 	if nic == "" {
@@ -73,7 +68,6 @@ func (rv *rawVM) validate() (schema.VMSource, error) {
 	traits.Disk = rv.Disk
 	traits.CPU = rv.CPU
 	traits.MemoryMiB = rv.MemoryMiB
-	traits.Firmware = firmware
 	traits.NIC = nic
 	traits.Ready = ready
 	traits.USBImage = rv.USBImage
@@ -85,6 +79,7 @@ func (rv *rawVM) validate() (schema.VMSource, error) {
 func (rv *rawVM) launchTraits() (schema.VMSource, error) {
 	vm := schema.VMSource{
 		Boot:       schema.VMBoot(rv.Boot),
+		Firmware:   schema.Firmware(rv.Firmware),
 		DiskBus:    schema.VMDiskBus(rv.DiskBus),
 		Display:    schema.VMDisplay(rv.Display),
 		Accel:      schema.VMAccel(rv.Accel),
@@ -106,6 +101,8 @@ func validateLaunchTraits(vm schema.VMSource, diskBusSet bool) error {
 	switch {
 	case !vm.Boot.Valid():
 		return fmt.Errorf("unknown boot %q, want disk or kernel", vm.Boot)
+	case !vm.Firmware.Valid():
+		return fmt.Errorf("unknown firmware %q, want uefi or bios", vm.Firmware)
 	case !vm.DiskBus.Valid():
 		return fmt.Errorf("unknown disk_bus %q, want virtio or sata", vm.DiskBus)
 	case !vm.Display.Valid():

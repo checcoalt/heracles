@@ -320,49 +320,21 @@ class ImageAnnotation(_message.Message):
     locked: bool
     def __init__(self, id: _Optional[str] = ..., x: _Optional[float] = ..., y: _Optional[float] = ..., w: _Optional[float] = ..., h: _Optional[float] = ..., path: _Optional[str] = ..., alt: _Optional[str] = ..., locked: _Optional[bool] = ...) -> None: ...
 
-class ShapeAnnotation(_message.Message):
-    __slots__ = ("id", "x", "y", "w", "h", "color", "geometry", "filled", "dashed", "label", "locked")
-    ID_FIELD_NUMBER: _ClassVar[int]
-    X_FIELD_NUMBER: _ClassVar[int]
-    Y_FIELD_NUMBER: _ClassVar[int]
-    W_FIELD_NUMBER: _ClassVar[int]
-    H_FIELD_NUMBER: _ClassVar[int]
-    COLOR_FIELD_NUMBER: _ClassVar[int]
-    GEOMETRY_FIELD_NUMBER: _ClassVar[int]
-    FILLED_FIELD_NUMBER: _ClassVar[int]
-    DASHED_FIELD_NUMBER: _ClassVar[int]
-    LABEL_FIELD_NUMBER: _ClassVar[int]
-    LOCKED_FIELD_NUMBER: _ClassVar[int]
-    id: str
-    x: float
-    y: float
-    w: float
-    h: float
-    color: str
-    geometry: str
-    filled: bool
-    dashed: bool
-    label: str
-    locked: bool
-    def __init__(self, id: _Optional[str] = ..., x: _Optional[float] = ..., y: _Optional[float] = ..., w: _Optional[float] = ..., h: _Optional[float] = ..., color: _Optional[str] = ..., geometry: _Optional[str] = ..., filled: _Optional[bool] = ..., dashed: _Optional[bool] = ..., label: _Optional[str] = ..., locked: _Optional[bool] = ...) -> None: ...
-
 class Annotation(_message.Message):
-    __slots__ = ("arrow", "boundary", "zone", "subnet_label", "text", "image", "basic_shape")
+    __slots__ = ("arrow", "boundary", "zone", "subnet_label", "text", "image")
     ARROW_FIELD_NUMBER: _ClassVar[int]
     BOUNDARY_FIELD_NUMBER: _ClassVar[int]
     ZONE_FIELD_NUMBER: _ClassVar[int]
     SUBNET_LABEL_FIELD_NUMBER: _ClassVar[int]
     TEXT_FIELD_NUMBER: _ClassVar[int]
     IMAGE_FIELD_NUMBER: _ClassVar[int]
-    BASIC_SHAPE_FIELD_NUMBER: _ClassVar[int]
     arrow: ArrowAnnotation
     boundary: BoundaryAnnotation
     zone: ZoneAnnotation
     subnet_label: SubnetLabelAnnotation
     text: TextAnnotation
     image: ImageAnnotation
-    basic_shape: ShapeAnnotation
-    def __init__(self, arrow: _Optional[_Union[ArrowAnnotation, _Mapping]] = ..., boundary: _Optional[_Union[BoundaryAnnotation, _Mapping]] = ..., zone: _Optional[_Union[ZoneAnnotation, _Mapping]] = ..., subnet_label: _Optional[_Union[SubnetLabelAnnotation, _Mapping]] = ..., text: _Optional[_Union[TextAnnotation, _Mapping]] = ..., image: _Optional[_Union[ImageAnnotation, _Mapping]] = ..., basic_shape: _Optional[_Union[ShapeAnnotation, _Mapping]] = ...) -> None: ...
+    def __init__(self, arrow: _Optional[_Union[ArrowAnnotation, _Mapping]] = ..., boundary: _Optional[_Union[BoundaryAnnotation, _Mapping]] = ..., zone: _Optional[_Union[ZoneAnnotation, _Mapping]] = ..., subnet_label: _Optional[_Union[SubnetLabelAnnotation, _Mapping]] = ..., text: _Optional[_Union[TextAnnotation, _Mapping]] = ..., image: _Optional[_Union[ImageAnnotation, _Mapping]] = ...) -> None: ...
 
 class NodeUI(_message.Message):
     __slots__ = ("icon", "label", "description")
@@ -375,7 +347,7 @@ class NodeUI(_message.Message):
     def __init__(self, icon: _Optional[str] = ..., label: _Optional[str] = ..., description: _Optional[str] = ...) -> None: ...
 
 class Node(_message.Message):
-    __slots__ = ("name", "runtime", "type", "configured", "image", "cmd", "env", "plant", "controller", "vm", "protocols", "ui", "category", "binds", "published_ports", "openplc", "resources", "url", "hardware", "network_device", "security", "egress", "resolver", "proxy", "dns", "actor", "model_providers", "interfaces", "gateway", "id")
+    __slots__ = ("name", "runtime", "type", "configured", "image", "cmd", "env", "plant", "controller", "vm", "protocols", "ui", "category", "binds", "published_ports", "openplc", "resources", "hardware", "network_device", "security", "egress", "resolver", "proxy", "dns", "actor", "model_providers", "interfaces", "gateway", "id")
     NAME_FIELD_NUMBER: _ClassVar[int]
     RUNTIME_FIELD_NUMBER: _ClassVar[int]
     TYPE_FIELD_NUMBER: _ClassVar[int]
@@ -393,7 +365,6 @@ class Node(_message.Message):
     PUBLISHED_PORTS_FIELD_NUMBER: _ClassVar[int]
     OPENPLC_FIELD_NUMBER: _ClassVar[int]
     RESOURCES_FIELD_NUMBER: _ClassVar[int]
-    URL_FIELD_NUMBER: _ClassVar[int]
     HARDWARE_FIELD_NUMBER: _ClassVar[int]
     NETWORK_DEVICE_FIELD_NUMBER: _ClassVar[int]
     SECURITY_FIELD_NUMBER: _ClassVar[int]
@@ -423,7 +394,6 @@ class Node(_message.Message):
     published_ports: _containers.RepeatedScalarFieldContainer[str]
     openplc: OpenPlcSource
     resources: Resources
-    url: str
     hardware: HardwareSpec
     network_device: NetworkDeviceConfig
     security: ContainerSecurity
@@ -436,17 +406,15 @@ class Node(_message.Message):
     interfaces: _containers.RepeatedCompositeFieldContainer[Interface]
     gateway: str
     id: str
-    def __init__(self, name: _Optional[str] = ..., runtime: _Optional[str] = ..., type: _Optional[str] = ..., configured: _Optional[_Iterable[str]] = ..., image: _Optional[_Union[ImageSource, _Mapping]] = ..., cmd: _Optional[_Iterable[str]] = ..., env: _Optional[_Iterable[str]] = ..., plant: _Optional[_Union[Plant, _Mapping]] = ..., controller: _Optional[_Union[Controller, _Mapping]] = ..., vm: _Optional[_Union[VmSource, _Mapping]] = ..., protocols: _Optional[_Iterable[_Union[ProtocolBinding, _Mapping]]] = ..., ui: _Optional[_Union[NodeUI, _Mapping]] = ..., category: _Optional[str] = ..., binds: _Optional[_Iterable[str]] = ..., published_ports: _Optional[_Iterable[str]] = ..., openplc: _Optional[_Union[OpenPlcSource, _Mapping]] = ..., resources: _Optional[_Union[Resources, _Mapping]] = ..., url: _Optional[str] = ..., hardware: _Optional[_Union[HardwareSpec, _Mapping]] = ..., network_device: _Optional[_Union[NetworkDeviceConfig, _Mapping]] = ..., security: _Optional[_Union[ContainerSecurity, _Mapping]] = ..., egress: _Optional[_Union[Egress, _Mapping]] = ..., resolver: _Optional[str] = ..., proxy: _Optional[_Union[ProxyConfig, _Mapping]] = ..., dns: _Optional[_Union[DnsConfig, _Mapping]] = ..., actor: _Optional[bool] = ..., model_providers: _Optional[_Iterable[_Union[ModelProvider, _Mapping]]] = ..., interfaces: _Optional[_Iterable[_Union[Interface, _Mapping]]] = ..., gateway: _Optional[str] = ..., id: _Optional[str] = ...) -> None: ...
+    def __init__(self, name: _Optional[str] = ..., runtime: _Optional[str] = ..., type: _Optional[str] = ..., configured: _Optional[_Iterable[str]] = ..., image: _Optional[_Union[ImageSource, _Mapping]] = ..., cmd: _Optional[_Iterable[str]] = ..., env: _Optional[_Iterable[str]] = ..., plant: _Optional[_Union[Plant, _Mapping]] = ..., controller: _Optional[_Union[Controller, _Mapping]] = ..., vm: _Optional[_Union[VmSource, _Mapping]] = ..., protocols: _Optional[_Iterable[_Union[ProtocolBinding, _Mapping]]] = ..., ui: _Optional[_Union[NodeUI, _Mapping]] = ..., category: _Optional[str] = ..., binds: _Optional[_Iterable[str]] = ..., published_ports: _Optional[_Iterable[str]] = ..., openplc: _Optional[_Union[OpenPlcSource, _Mapping]] = ..., resources: _Optional[_Union[Resources, _Mapping]] = ..., hardware: _Optional[_Union[HardwareSpec, _Mapping]] = ..., network_device: _Optional[_Union[NetworkDeviceConfig, _Mapping]] = ..., security: _Optional[_Union[ContainerSecurity, _Mapping]] = ..., egress: _Optional[_Union[Egress, _Mapping]] = ..., resolver: _Optional[str] = ..., proxy: _Optional[_Union[ProxyConfig, _Mapping]] = ..., dns: _Optional[_Union[DnsConfig, _Mapping]] = ..., actor: _Optional[bool] = ..., model_providers: _Optional[_Iterable[_Union[ModelProvider, _Mapping]]] = ..., interfaces: _Optional[_Iterable[_Union[Interface, _Mapping]]] = ..., gateway: _Optional[str] = ..., id: _Optional[str] = ...) -> None: ...
 
 class HardwareSpec(_message.Message):
-    __slots__ = ("kind", "port", "mode")
-    KIND_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("port", "mode")
     PORT_FIELD_NUMBER: _ClassVar[int]
     MODE_FIELD_NUMBER: _ClassVar[int]
-    kind: str
     port: str
     mode: str
-    def __init__(self, kind: _Optional[str] = ..., port: _Optional[str] = ..., mode: _Optional[str] = ...) -> None: ...
+    def __init__(self, port: _Optional[str] = ..., mode: _Optional[str] = ...) -> None: ...
 
 class Resources(_message.Message):
     __slots__ = ("cpu", "memory_mib", "cpuset")
@@ -459,22 +427,20 @@ class Resources(_message.Message):
     def __init__(self, cpu: _Optional[float] = ..., memory_mib: _Optional[int] = ..., cpuset: _Optional[str] = ...) -> None: ...
 
 class ContainerSecurity(_message.Message):
-    __slots__ = ("user", "readonly_rootfs", "security_opt", "pids_limit", "userns_mode", "cap_add", "allow_new_privileges")
+    __slots__ = ("user", "readonly_rootfs", "security_opt", "pids_limit", "cap_add", "allow_new_privileges")
     USER_FIELD_NUMBER: _ClassVar[int]
     READONLY_ROOTFS_FIELD_NUMBER: _ClassVar[int]
     SECURITY_OPT_FIELD_NUMBER: _ClassVar[int]
     PIDS_LIMIT_FIELD_NUMBER: _ClassVar[int]
-    USERNS_MODE_FIELD_NUMBER: _ClassVar[int]
     CAP_ADD_FIELD_NUMBER: _ClassVar[int]
     ALLOW_NEW_PRIVILEGES_FIELD_NUMBER: _ClassVar[int]
     user: str
     readonly_rootfs: bool
     security_opt: _containers.RepeatedScalarFieldContainer[str]
     pids_limit: int
-    userns_mode: str
     cap_add: _containers.RepeatedScalarFieldContainer[str]
     allow_new_privileges: bool
-    def __init__(self, user: _Optional[str] = ..., readonly_rootfs: _Optional[bool] = ..., security_opt: _Optional[_Iterable[str]] = ..., pids_limit: _Optional[int] = ..., userns_mode: _Optional[str] = ..., cap_add: _Optional[_Iterable[str]] = ..., allow_new_privileges: _Optional[bool] = ...) -> None: ...
+    def __init__(self, user: _Optional[str] = ..., readonly_rootfs: _Optional[bool] = ..., security_opt: _Optional[_Iterable[str]] = ..., pids_limit: _Optional[int] = ..., cap_add: _Optional[_Iterable[str]] = ..., allow_new_privileges: _Optional[bool] = ...) -> None: ...
 
 class Egress(_message.Message):
     __slots__ = ("mode", "allow")

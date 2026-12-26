@@ -18,8 +18,8 @@ func TestNetworkDeviceIsWhatANetworkNodeRuns(t *testing.T) {
 		"runtime: network" + device:                                   "",
 		"runtime: network" + device + ", env: [A=1]":                  "",
 		"runtime: network":                                            block,
-		"runtime: network, cmd: [sh]":                                 `runtime "network" must not set cmd`,
-		"runtime: network, cmd: [sh]" + device:                        `runtime "network" must not set cmd`,
+		"runtime: network, cmd: [sh]":                                 `runtime network must not set cmd`,
+		"runtime: network, cmd: [sh]" + device:                        `runtime network must not set cmd`,
 		"runtime: image, image: img" + device:                         block,
 		"runtime: proxy, proxy: {upstream: a.b, ports: [1]}" + device: block,
 	} {

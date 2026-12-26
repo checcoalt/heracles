@@ -233,7 +233,7 @@ func TestDeployRefusals(t *testing.T) {
 	}{
 		{
 			name: "hardware",
-			yaml: "nodes:\n  - {name: hw, runtime: hardware, hardware: {kind: ethernet, port: lab, mode: macvlan}}\n",
+			yaml: "nodes:\n  - {name: hw, runtime: hardware, hardware: {port: lab, mode: macvlan}}\n",
 			want: "lab",
 		},
 		{

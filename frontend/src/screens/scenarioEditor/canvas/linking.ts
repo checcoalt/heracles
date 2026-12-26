@@ -1,4 +1,12 @@
-import { isEnterprise, joined, radioErrors, roleOf, sameNetwork, securityOf } from '../topology/radio';
+import {
+  DEFAULT_FREQUENCY_MHZ,
+  isEnterprise,
+  joined,
+  radioErrors,
+  roleOf,
+  sameNetwork,
+  securityOf,
+} from '../topology/radio';
 import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
 import { NODE_SIZE } from '../topology/geometry';
 import type { Edge, Medium, NodeInterface } from '../topology/types';
@@ -104,7 +112,10 @@ export function linkTarget(
     name: nextIfaceName(to.node.interfaces, from.medium),
     medium: from.medium,
     edge: edgeFacing(to, near),
-    ...(wifi && { role: mesh ? 'mesh' : roleOf(start) === 'ap' ? 'station' : 'ap' }),
+    ...(wifi &&
+      (roleOf(start) === 'station'
+        ? { role: 'ap', frequencyMhz: DEFAULT_FREQUENCY_MHZ }
+        : { role: mesh ? 'mesh' : 'station' })),
   };
   if (!wifi) return { node: name, ok: true, start, end, isNew: !port, isNewStart: !own };
 

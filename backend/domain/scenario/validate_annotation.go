@@ -7,14 +7,11 @@ import (
 )
 
 // validateAnnotation checks one canvas drawing-layer shape, rejecting only a
-// Kind or Geometry the frontend cannot render and an anchor that names no node
-// of byName or no known side.
+// Kind the frontend cannot render and an anchor that names no node of byName or
+// no known side.
 func validateAnnotation(a schema.Annotation, byName map[string]schema.Node) error {
 	if !a.Kind.Valid() {
-		return fmt.Errorf("unknown kind %q; want arrow, boundary, zone, subnetLabel, text, image, or shape", a.Kind)
-	}
-	if a.Kind == schema.AnnotationKindShape && !a.Geometry.Valid() {
-		return fmt.Errorf("unknown shape geometry %q; want rectangle, ellipse, or triangle", a.Geometry)
+		return fmt.Errorf("unknown kind %q; want arrow, boundary, zone, subnetLabel, text, or image", a.Kind)
 	}
 	if err := validateAnchor(a.StartAnchor, byName); err != nil {
 		return fmt.Errorf("start_anchor: %w", err)

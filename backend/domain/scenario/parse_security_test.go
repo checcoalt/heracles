@@ -53,7 +53,6 @@ nodes:
       security_opt: ["seccomp=unconfined"]
       pids_limit: 64
       cap_add: ["NET_ADMIN", "NET_RAW"]
-      userns_mode: host
       allow_new_privileges: true
 `
 	sc, err := Parse([]byte(y))
@@ -64,8 +63,8 @@ nodes:
 	if sec == nil {
 		t.Fatal("Security = nil, want the parsed block")
 	}
-	if sec.User != "1000:1000" || !sec.ReadonlyRootfs || sec.UsernsMode != "host" {
-		t.Errorf("User/ReadonlyRootfs/UsernsMode = %q/%v/%q, want the authored values", sec.User, sec.ReadonlyRootfs, sec.UsernsMode)
+	if sec.User != "1000:1000" || !sec.ReadonlyRootfs {
+		t.Errorf("User/ReadonlyRootfs = %q/%v, want the authored values", sec.User, sec.ReadonlyRootfs)
 	}
 	if sec.PidsLimit == nil || *sec.PidsLimit != 64 {
 		t.Errorf("PidsLimit = %v, want 64", sec.PidsLimit)

@@ -40,7 +40,6 @@ image:
       CMD ["python3", "server.py", "--insecure"]
 published_ports:
   - 8888:8888/tcp
-url: http://localhost:8888
 ui:
   icon: Swords
   label: "Caldera C2 Server"

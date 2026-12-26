@@ -51,4 +51,3 @@ ui:
   icon: MonitorSmartphone
   label: "FUXA SCADA/HMI"
   description: "FUXA (frangoteam/fuxa): open-source web-based SCADA/HMI, UI on port 1881, built with its OPC UA, Modbus and EtherNet/IP drivers. FUXA is itself the protocol client: device connections to other nodes are configured from its web UI, or bound as a project export at /etc/fuxa/project.fuxap."
-url: http://localhost:1881

@@ -20,7 +20,7 @@ func TestImageOfEachRuntime(t *testing.T) {
 		"proxy":      "proxy: {upstream: github.com, ports: [443]}",
 		"dns":        "dns: {records: {}}",
 		"vm":         "vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios}",
-		"hardware":   "hardware: {kind: ethernet, port: p}",
+		"hardware":   "hardware: {port: p}",
 	}
 	// By image, what each runtime answers; one not listed refuses every image
 	want := map[string]map[string]string{

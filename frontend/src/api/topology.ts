@@ -463,10 +463,7 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
     const p = placed.get(e.node);
     return p ? [p.x, p.y] : [0, 0];
   };
-  const annotations = [
-    ...model.drawings.map((d) => drawingToWire(d, at)),
-    ...base.annotations.filter((a) => a.shape.case === 'basicShape'),
-  ];
+  const annotations = model.drawings.map((d) => drawingToWire(d, at));
 
   return create(TopologySchema, {
     types: typesOf(model.nodes.map((p) => p.node)),

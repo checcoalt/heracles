@@ -15,12 +15,12 @@ func TestParseWiredHardwareNode(t *testing.T) {
 nodes:
   - name: plc-reale
     runtime: hardware
-    hardware: {kind: ethernet, port: uplink-a}
+    hardware: {port: uplink-a}
 `))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	want := schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "uplink-a", Mode: schema.HardwareModeMacvlan}
+	want := schema.HardwareSpec{Port: "uplink-a", Mode: schema.HardwareModeMacvlan}
 	if sc.Nodes[0].Hardware == nil || *sc.Nodes[0].Hardware != want {
 		t.Fatalf("Hardware = %+v, want %+v", sc.Nodes[0].Hardware, want)
 	}
@@ -35,7 +35,7 @@ func TestHardwareLinkSideIsABridgePort(t *testing.T) {
 nodes:
     - name: plc-reale
       runtime: hardware
-      hardware: {kind: ethernet, port: uplink-a}
+      hardware: {port: uplink-a}
       interfaces:
         - name: eth1
     - {name: rio, image: img, interfaces: [{name: eth1, address: 10.40.0.10/24}]}
@@ -107,7 +107,7 @@ func TestParseRealRadioRejections(t *testing.T) {
 			name: "station role",
 			yaml: `
 nodes:
-    - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, port: lab-radio, ssid: net, frequency_mhz: 2412, security: {mode: wpa2-psk, passphrase: labpass1}}}]}
+    - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, port: lab-radio, ssid: net, security: {mode: wpa2-psk, passphrase: labpass1}}}]}
 `,
 			want: "port is only valid for role ap",
 		},
@@ -130,24 +130,10 @@ nodes:
 	}
 }
 
-// TestParseRetiredWifiAPKind checks the retired hardware kind is refused, so a
-// scenario still using it fails loudly instead of losing its access point.
-func TestParseRetiredWifiAPKind(t *testing.T) {
-	_, err := Parse([]byte(`
-nodes:
-  - name: ap-reale
-    runtime: hardware
-    hardware: {kind: wifi_ap, port: lab-radio}
-`))
-	if err == nil || !strings.Contains(err.Error(), "wifi_ap") {
-		t.Fatalf("Parse error = %v, want a refusal of the retired kind", err)
-	}
-}
-
 // TestHardwareSpecModes checks a wired port is taken by macvlan unless its mode
 // is written.
 func TestHardwareSpecModes(t *testing.T) {
-	port := schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "uplink-a"}
+	port := schema.HardwareSpec{Port: "uplink-a"}
 	for mode, want := range map[schema.HardwareMode]schema.HardwareMode{
 		"":                             schema.HardwareModeMacvlan,
 		schema.HardwareModePassthrough: schema.HardwareModePassthrough,
@@ -167,10 +153,8 @@ func TestHardwareSpecInvalid(t *testing.T) {
 		name string
 		raw  rawHardwareSpec
 	}{
-		{name: "no kind", raw: rawHardwareSpec{Port: "uplink-a"}},
-		{name: "unknown kind", raw: rawHardwareSpec{Kind: "serial", Port: "uplink-a"}},
-		{name: "no port", raw: rawHardwareSpec{Kind: "ethernet"}},
-		{name: "unknown mode", raw: rawHardwareSpec{Kind: "ethernet", Port: "uplink-a", Mode: "sriov"}},
+		{name: "no port"},
+		{name: "unknown mode", raw: rawHardwareSpec{Port: "uplink-a", Mode: "sriov"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -189,11 +173,11 @@ func TestHardwareNodeRules(t *testing.T) {
 		name string
 		node string
 	}{
-		{name: "block without the runtime", node: "{name: n, image: img, hardware: {kind: ethernet, port: uplink-a}}"},
+		{name: "block without the runtime", node: "{name: n, image: img, hardware: {port: uplink-a}}"},
 		{name: "runtime without the block", node: "{name: n, runtime: hardware}"},
-		{name: "authored image", node: "{name: n, runtime: hardware, image: img, hardware: {kind: ethernet, port: uplink-a}}"},
-		{name: "command override", node: "{name: n, runtime: hardware, cmd: [sh], hardware: {kind: ethernet, port: uplink-a}}"},
-		{name: "protocol binding", node: "{name: n, runtime: hardware, hardware: {kind: ethernet, port: uplink-a}, protocols: [{protocol: modbus_tcp, role: server}]}"},
+		{name: "authored image", node: "{name: n, runtime: hardware, image: img, hardware: {port: uplink-a}}"},
+		{name: "command override", node: "{name: n, runtime: hardware, cmd: [sh], hardware: {port: uplink-a}}"},
+		{name: "protocol binding", node: "{name: n, runtime: hardware, hardware: {port: uplink-a}, protocols: [{protocol: modbus_tcp, role: server}]}"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -202,38 +186,5 @@ func TestHardwareNodeRules(t *testing.T) {
 				t.Fatalf("Parse accepted %s", tc.name)
 			}
 		})
-	}
-}
-
-// TestHardwareNodeRefusesHostAccess checks a hardware node rejects the blocks
-// its envelope container cannot honour.
-func TestHardwareNodeRefusesHostAccess(t *testing.T) {
-	cases := map[string]string{
-		"binds":           "binds: [/tmp:/tmp]",
-		"published_ports": "published_ports: [\"8080:80\"]",
-	}
-	for name, field := range cases {
-		t.Run(name, func(t *testing.T) {
-			doc := "nodes:\n  - {name: n, runtime: hardware, hardware: {kind: ethernet, port: uplink-a}, " + field + "}\n"
-			if _, err := Parse([]byte(doc)); err == nil {
-				t.Fatalf("Parse accepted %s on a hardware node", name)
-			}
-		})
-	}
-}
-
-// TestVMNodeRefusesBindsAndTakesPorts checks a vm rejects binds in every mode, which
-// its guest would never see, and keeps its published ports.
-func TestVMNodeRefusesBindsAndTakesPorts(t *testing.T) {
-	doc := func(field string) []byte {
-		return []byte("nodes:\n  - {name: n, runtime: vm, vm: {disk: d.qcow2, cpu: 1, memory_mib: 1024, firmware: bios}, " + field + "}\n")
-	}
-	for _, bind := range []string{"files/a:/a", "files/a:/a:copy", "/srv:/data:rw"} {
-		if _, err := Parse(doc(`binds: ["` + bind + `"]`)); err == nil || !strings.Contains(err.Error(), "runtime vm must not set binds") {
-			t.Errorf("Parse with bind %s = %v, want it refused", bind, err)
-		}
-	}
-	if _, err := Parse(doc(`published_ports: ["3389:3389"]`)); err != nil {
-		t.Errorf("Parse with a published port = %v", err)
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
 )
@@ -50,7 +49,6 @@ func TestContainerSpecValidateValid(t *testing.T) {
 			SecurityOpt:    []string{"no-new-privileges:true"},
 			PidsLimit:      256,
 			CapDrop:        []string{"ALL"},
-			UsernsMode:     "host",
 		},
 		"security named user": {
 			Name:  "hardened2",
@@ -275,7 +273,6 @@ func TestToCreateConfigSecurity(t *testing.T) {
 		SecurityOpt:    []string{"no-new-privileges:true"},
 		PidsLimit:      256,
 		CapDrop:        []string{"ALL"},
-		UsernsMode:     "host",
 	}
 	cfg, host := toCreateConfig(spec)
 
@@ -293,9 +290,6 @@ func TestToCreateConfigSecurity(t *testing.T) {
 	}
 	if len(host.CapDrop) != 1 || host.CapDrop[0] != "ALL" {
 		t.Errorf("CapDrop = %v, want [ALL]", host.CapDrop)
-	}
-	if host.UsernsMode != container.UsernsMode("host") {
-		t.Errorf("UsernsMode = %q, want %q", host.UsernsMode, "host")
 	}
 }
 

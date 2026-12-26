@@ -1,15 +1,8 @@
 import type { CSSProperties } from 'react';
-import {
-  Button,
-  Checkbox,
-  Facts,
-  FieldGroup,
-  TextField,
-  categoryLabel,
-  categoryToken,
-} from '../../../components';
-import { AlertIcon, ExternalIcon, NextIcon } from '../../../icons';
+import { Button, Checkbox, Facts, TextField, categoryLabel, categoryToken } from '../../../components';
+import { AlertIcon, NextIcon } from '../../../icons';
 import { configured } from '../../../api/nodeConfig';
+import { webAddress } from '../topology/webAddress';
 import { summaryRows, tabLabel } from './nodeConfig';
 import type { SectionProps } from './sectionProps';
 
@@ -23,7 +16,6 @@ const LABELS: Readonly<Record<string, string>> = {
   dns: 'DNS',
   env: 'Environment variables',
   openplc: 'OpenPLC',
-  url: 'Web GUI',
   vm: 'Virtual machine',
 };
 
@@ -33,7 +25,7 @@ function fieldLabel(field: string): string {
   return LABELS[field] ?? words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** What the node is, its name and web GUI, and what differs from the defaults, a row per tab. */
+/** What the node is, its name and web address, and what differs from the defaults, a row per tab. */
 export function OverviewTab(p: SectionProps) {
   const Icon = p.node.icon;
   const rows = summaryRows(
@@ -43,6 +35,7 @@ export function OverviewTab(p: SectionProps) {
     p.ctx.protocols,
     { inputs: p.node.inputs?.total ?? 0, outputs: p.node.outputs?.total ?? 0 },
   );
+  const address = webAddress(p.cfg.draft.image.ports);
   const own = p.reset ? configured(p.node.wire, p.cfg).configured.filter((f) => !UNRESET.has(f)) : [];
   return (
     <div className="sc-cfg-tab">
@@ -63,6 +56,16 @@ export function OverviewTab(p: SectionProps) {
               p.cfg.runtime === 'vm' ? 'VM' : p.cfg.runtime === 'hardware' ? 'Hardware' : 'Container',
             ],
             ['Category', categoryLabel(p.node.category)],
+            ...(address
+              ? ([
+                  [
+                    'Web GUI',
+                    <a key="gui" href={address} target="_blank" rel="noopener">
+                      {address}
+                    </a>,
+                  ],
+                ] as const)
+              : []),
           ]}
         />
       </div>
@@ -72,55 +75,21 @@ export function OverviewTab(p: SectionProps) {
           <Button label="Save to My nodes" size="sm" onClick={p.onSaveType} />
         </div>
       )}
-      {/* One field per row: the name, then the web address with Open beside it */}
-      <FieldGroup>
-        <fieldset disabled={p.readOnly} className="sc-cfg-tab">
-          <TextField
-            label="Name"
-            mono
-            value={p.name}
-            hint="Unique in the scenario."
-            onChange={(e) => {
-              p.setName(e.target.value.trim());
-            }}
-            onBlur={() => {
-              p.blur('name');
-            }}
-            error={p.errorOf('name')}
-          />
-        </fieldset>
-        <FieldGroup
-          action={
-            <Button
-              label="Open"
-              icon={ExternalIcon}
-              aria-label="Open the web GUI in a new tab"
-              {...(p.cfg.url && !p.errorOf('url') ? {} : { disabledReason: 'Enter the address first.' })}
-              onClick={() => {
-                window.open(p.cfg.url, '_blank', 'noopener');
-              }}
-            />
-          }
-        >
-          <fieldset disabled={p.readOnly} className="sc-cfg-tab">
-            <TextField
-              label="Web GUI"
-              mono
-              optional
-              value={p.cfg.url}
-              hint="The node's web interface."
-              placeholder="e.g. http://10.10.0.11:8080"
-              onChange={(e) => {
-                p.set({ url: e.target.value.trim() });
-              }}
-              onBlur={() => {
-                p.blur('url');
-              }}
-              error={p.errorOf('url')}
-            />
-          </fieldset>
-        </FieldGroup>
-      </FieldGroup>
+      <fieldset disabled={p.readOnly} className="sc-cfg-tab">
+        <TextField
+          label="Name"
+          mono
+          value={p.name}
+          hint="Unique in the scenario."
+          onChange={(e) => {
+            p.setName(e.target.value.trim());
+          }}
+          onBlur={() => {
+            p.blur('name');
+          }}
+          error={p.errorOf('name')}
+        />
+      </fieldset>
       {p.cfg.runtime === 'container' && !p.cfg.runner && (
         <fieldset disabled={p.readOnly} className="sc-cfg-tab">
           <Checkbox

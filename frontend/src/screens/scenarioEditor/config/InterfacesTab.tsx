@@ -15,7 +15,7 @@ import {
 } from '../../../icons';
 import { nextIfaceName } from '../canvas/linking';
 import { linkAt } from '../canvas/links';
-import { RADIO_FIELDS, roleOf } from '../topology/radio';
+import { DEFAULT_FREQUENCY_MHZ, RADIO_FIELDS, roleOf } from '../topology/radio';
 import type { Edge, Medium, NodeInterface } from '../topology/types';
 import type { SectionProps } from './sectionProps';
 import { LinkFields } from './LinkFields';
@@ -82,7 +82,7 @@ export function InterfacesTab(p: SectionProps) {
             name,
             medium,
             edge: 'top',
-            ...(medium === 'wifi' && { role: 'ap' as const, frequencyMhz: 2412 }),
+            ...(medium === 'wifi' && { role: 'ap' as const, frequencyMhz: DEFAULT_FREQUENCY_MHZ }),
           },
     ]);
   };

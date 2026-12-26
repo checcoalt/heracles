@@ -83,7 +83,7 @@ topology fails only on what the model cannot hold: a malformed bind or published
 a shape. A `PutTopology` without a `topology` is InvalidArgument; an empty one is saved.
 A node type that cannot be used is listed with a `load_error` and no node; `custom` marks the user's own.
 A node's empty repeated field (cmd, env, binds, published ports, protocols, interfaces,
-model providers) arrives as an unset list and an empty `url` as an unset url: the node has none. Whether that is its
+model providers) arrives as an unset list: the node has none. Whether that is its
 own choice or its type's default is in `configured`.
 
 ## Data flows

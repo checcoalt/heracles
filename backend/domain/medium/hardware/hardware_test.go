@@ -148,7 +148,7 @@ func wiredNode(name, port string, mode schema.HardwareMode) schema.Node {
 	return schema.Node{
 		Name:     name,
 		Runtime:  schema.RuntimeHardware,
-		Hardware: &schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: port, Mode: mode},
+		Hardware: &schema.HardwareSpec{Port: port, Mode: mode},
 	}
 }
 

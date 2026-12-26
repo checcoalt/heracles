@@ -118,11 +118,11 @@ func TestNodeRunsNodeRunner(t *testing.T) {
 // and a set one is kept.
 func TestVMSourceWithDefaults(t *testing.T) {
 	got := VMSource{Disk: "d.qcow2"}.WithDefaults()
-	want := VMSource{Disk: "d.qcow2", Boot: VMBootDisk, DiskBus: VMDiskBusVirtio, Display: VMDisplaySerial, Accel: VMAccelKVM, Arch: VMArchAMD64}
+	want := VMSource{Disk: "d.qcow2", Boot: VMBootDisk, Firmware: FirmwareBIOS, DiskBus: VMDiskBusVirtio, Display: VMDisplaySerial, Accel: VMAccelKVM, Arch: VMArchAMD64}
 	if got != want {
 		t.Errorf("WithDefaults() = %+v, want %+v", got, want)
 	}
-	set := VMSource{Boot: VMBootKernel, DiskBus: VMDiskBusSATA, Display: VMDisplayGraphical, Accel: VMAccelEmulated, Arch: VMArchI386}
+	set := VMSource{Boot: VMBootKernel, Firmware: FirmwareUEFI, DiskBus: VMDiskBusSATA, Display: VMDisplayGraphical, Accel: VMAccelEmulated, Arch: VMArchI386}
 	if got := set.WithDefaults(); got != set {
 		t.Errorf("WithDefaults() = %+v, want it unchanged", got)
 	}

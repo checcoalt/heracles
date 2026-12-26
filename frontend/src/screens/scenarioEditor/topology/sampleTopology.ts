@@ -107,7 +107,6 @@ export const STATION: TopologyNodeData = withWire({
       role: 'station',
       edge: 'top',
       ssid: 'plant-wifi',
-      frequencyMhz: 2437,
       security: 'wpa2-psk',
       passphrase: 'plant-secret',
     },

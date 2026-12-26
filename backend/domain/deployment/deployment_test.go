@@ -1902,7 +1902,7 @@ func TestHardwareSpecForIsAnUnprivilegedEnvelope(t *testing.T) {
 	node := schema.Node{
 		Name:     "plc-real",
 		Runtime:  schema.RuntimeHardware,
-		Hardware: &schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "uplink-a", Mode: schema.HardwareModeMacvlan},
+		Hardware: &schema.HardwareSpec{Port: "uplink-a", Mode: schema.HardwareModeMacvlan},
 	}
 
 	layout := Layout{Mounts: map[string][]medium.Mount{"plc-real": {{HostPath: "/tmp/bus", ContainerPath: "/bus"}}}}

@@ -19,7 +19,7 @@ import (
 const ignoreFile = ".dockerignore"
 
 // BuildSpec describes one image build: either an on-disk context directory
-// (holding its own Dockerfile) or an inline Dockerfile plus extra files.
+// (holding its own Dockerfile) or an inline Dockerfile alone.
 type BuildSpec struct {
 	// Tag is the image reference to build.
 	Tag string
@@ -29,8 +29,6 @@ type BuildSpec struct {
 	Dockerfile string
 	// DockerfilePath is the Dockerfile inside ContextDir; empty means its own.
 	DockerfilePath string
-	// Files are extra files of an inline build, by relative path.
-	Files map[string]string
 	// Args are the build arguments, by ARG name; they override the
 	// Dockerfile's defaults.
 	Args map[string]string
@@ -48,8 +46,6 @@ func (s BuildSpec) Validate() error {
 		return fmt.Errorf("build %q: set exactly one of a context directory and an inline Dockerfile", s.Tag)
 	case s.ContextDir == "" && s.DockerfilePath != "":
 		return fmt.Errorf("build %q: a Dockerfile path needs a context directory", s.Tag)
-	case s.ContextDir != "" && len(s.Files) > 0:
-		return fmt.Errorf("build %q: extra files need an inline build", s.Tag)
 	}
 	return nil
 }
@@ -62,47 +58,16 @@ func (s BuildSpec) dockerfile() string {
 	return "Dockerfile"
 }
 
-// materializeContext writes an inline Dockerfile and files into a fresh
-// temporary directory and returns its path; the caller removes it. A files
-// entry named "Dockerfile" overrides dockerfile.
-func materializeContext(dockerfile string, files map[string]string) (string, error) {
-	dir, err := os.MkdirTemp("", "heracles-build-*")
-	if err != nil {
-		return "", fmt.Errorf("create build context: %w", err)
-	}
-
-	all := map[string]string{"Dockerfile": dockerfile}
-	for name, content := range files {
-		all[name] = content
-	}
-
-	for name, content := range all {
-		if err := writeContextFile(dir, name, content); err != nil {
-			_ = os.RemoveAll(dir)
-			return "", err
-		}
-	}
-	return dir, nil
-}
-
-// writeContextFile writes one file under a build context root; rel must stay
-// under dir, so an absolute path or a ".." segment is refused.
-func writeContextFile(dir, rel, content string) error {
-	clean := filepath.Clean(filepath.FromSlash(rel))
-	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) {
-		return fmt.Errorf("unsafe build context file path %q", rel)
-	}
-
-	path := filepath.Join(dir, clean)
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		return fmt.Errorf("prepare build context dir: %w", err)
-	}
-
-	// #nosec G306 -- build-context files are non-secret scenario build inputs.
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		return fmt.Errorf("write build context file %q: %w", rel, err)
-	}
-	return nil
+// inlineContext returns the build context of an inline build, a tar archive
+// holding the Dockerfile alone.
+func inlineContext(dockerfile string) *bytes.Buffer {
+	buf := &bytes.Buffer{}
+	tw := tar.NewWriter(buf)
+	// Writing to memory does not fail
+	_ = tw.WriteHeader(&tar.Header{Name: "Dockerfile", Mode: 0o644, Size: int64(len(dockerfile))})
+	_, _ = tw.Write([]byte(dockerfile))
+	_ = tw.Close()
+	return buf
 }
 
 // tarDir packs a build-context directory into an in-memory tar archive,

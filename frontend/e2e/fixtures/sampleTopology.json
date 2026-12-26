@@ -101,7 +101,6 @@
           "radio": {
             "role": "station",
             "ssid": "plant-wifi",
-            "frequencyMhz": 2437,
             "security": {
               "mode": "wpa2-psk",
               "passphrase": "plant-secret"

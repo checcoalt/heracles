@@ -78,7 +78,6 @@ const NODES: Record<string, Node> = {
     resources: { cpu: 2, memoryMib: 2048 },
     security: {
       capAdd: ['NET_ADMIN'],
-      usernsMode: 'host',
       securityOpt: ['seccomp=unconfined'],
       allowNewPrivileges: true,
     },
@@ -92,7 +91,6 @@ const NODES: Record<string, Node> = {
         allowInsecureHttp: true,
       },
     ],
-    url: 'http://{ip}:8080',
   }),
   vm: create(NodeSchema, {
     name: 'hmi-1',

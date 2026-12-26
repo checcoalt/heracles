@@ -291,92 +291,19 @@ func TestDrainBuildReadError(t *testing.T) {
 	}
 }
 
-// TestMaterializeContext checks the inline Dockerfile and files are written to a fresh directory.
-func TestMaterializeContext(t *testing.T) {
-	dir, err := materializeContext("FROM alpine\n", map[string]string{"bin/run.sh": "echo hi\n"})
-	if err != nil {
-		t.Fatalf("materializeContext: %v", err)
+// TestInlineContext checks the context of an inline build holds its Dockerfile
+// alone.
+func TestInlineContext(t *testing.T) {
+	tr := tar.NewReader(inlineContext("FROM alpine\n"))
+	header, err := tr.Next()
+	if err != nil || header.Name != "Dockerfile" {
+		t.Fatalf("first entry = %+v, %v, want the Dockerfile", header, err)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-
-	df, err := os.ReadFile(filepath.Join(dir, "Dockerfile"))
-	if err != nil || string(df) != "FROM alpine\n" {
-		t.Fatalf("Dockerfile = %q, %v", df, err)
+	if text, err := io.ReadAll(tr); err != nil || string(text) != "FROM alpine\n" {
+		t.Fatalf("Dockerfile = %q, %v", text, err)
 	}
-	run, err := os.ReadFile(filepath.Join(dir, "bin", "run.sh"))
-	if err != nil || string(run) != "echo hi\n" {
-		t.Fatalf("materialized file = %q, %v", run, err)
-	}
-}
-
-// TestMaterializeContextTempDirError checks a TMPDIR the process cannot use
-// fails materializeContext outright rather than writing into an unintended
-// location.
-func TestMaterializeContextTempDirError(t *testing.T) {
-	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "does-not-exist"))
-	if _, err := materializeContext("FROM alpine\n", nil); err == nil {
-		t.Fatal("materializeContext() with an unusable TMPDIR = nil error, want an error")
-	}
-}
-
-// TestMaterializeContextFileWriteError checks a failure writing one of the
-// extra files is propagated and the partial context directory is cleaned up.
-func TestMaterializeContextFileWriteError(t *testing.T) {
-	// An empty relative path resolves to the context directory itself, which
-	// already exists as a directory: writing a file there fails.
-	dir, err := materializeContext("FROM alpine\n", map[string]string{"": "x"})
-	if err == nil {
-		_ = os.RemoveAll(dir)
-		t.Fatal("materializeContext() with an unwritable extra file = nil error, want an error")
-	}
-}
-
-// TestWriteContextFileMkdirAllError checks a parent path that is blocked by an
-// existing regular file is reported.
-func TestWriteContextFileMkdirAllError(t *testing.T) {
-	blocker := filepath.Join(t.TempDir(), "blocker")
-	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeContextFile(blocker, "sub/file", "x"); err == nil {
-		t.Fatal("writeContextFile() under a regular file = nil error, want an error")
-	}
-}
-
-// TestWriteContextFileWriteError checks a target path that is itself a
-// directory is reported rather than silently skipped.
-func TestWriteContextFileWriteError(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "conflict"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeContextFile(dir, "conflict", "x"); err == nil {
-		t.Fatal("writeContextFile() over an existing directory = nil error, want an error")
-	}
-}
-
-// TestWriteContextFileRejectsTraversal checks a BuildSpec.Files key escaping
-// the context directory (an absolute path or a ".." segment) is refused
-// rather than written outside dir.
-func TestWriteContextFileRejectsTraversal(t *testing.T) {
-	dir := t.TempDir()
-	cases := []string{
-		"../escaped",
-		"../../etc/cron.d/x",
-		"sub/../../escaped",
-		"/etc/passwd",
-	}
-	for _, rel := range cases {
-		if err := writeContextFile(dir, rel, "x"); err == nil {
-			t.Errorf("writeContextFile(dir, %q, ...) = nil error, want an error", rel)
-		}
-	}
-	if entries, err := os.ReadDir(filepath.Dir(dir)); err == nil {
-		for _, e := range entries {
-			if e.Name() == "escaped" || e.Name() == "passwd" {
-				t.Errorf("writeContextFile escaped the context directory: found %q alongside it", e.Name())
-			}
-		}
+	if extra, err := tr.Next(); !errors.Is(err, io.EOF) {
+		t.Fatalf("second entry = %+v, %v, want none", extra, err)
 	}
 }
 
@@ -435,7 +362,7 @@ func assertLacks(t *testing.T, names map[string]bool, unwanted ...string) {
 func TestBuildSpecValidate(t *testing.T) {
 	valid := []BuildSpec{
 		{Tag: "heracles/a:1", ContextDir: "runners", DockerfilePath: "x/Dockerfile"},
-		{Tag: "heracles/a:1", Dockerfile: "FROM alpine", Files: map[string]string{"a": "b"}},
+		{Tag: "heracles/a:1", Dockerfile: "FROM alpine"},
 	}
 	for _, s := range valid {
 		if err := s.Validate(); err != nil {
@@ -443,11 +370,10 @@ func TestBuildSpecValidate(t *testing.T) {
 		}
 	}
 	invalid := map[string]BuildSpec{
-		"no tag":             {ContextDir: "runners"},
-		"neither form":       {Tag: "t"},
-		"both forms":         {Tag: "t", ContextDir: "runners", Dockerfile: "FROM alpine"},
-		"path without dir":   {Tag: "t", Dockerfile: "FROM alpine", DockerfilePath: "x"},
-		"files with on-disk": {Tag: "t", ContextDir: "runners", Files: map[string]string{"a": "b"}},
+		"no tag":           {ContextDir: "runners"},
+		"neither form":     {Tag: "t"},
+		"both forms":       {Tag: "t", ContextDir: "runners", Dockerfile: "FROM alpine"},
+		"path without dir": {Tag: "t", Dockerfile: "FROM alpine", DockerfilePath: "x"},
 	}
 	for name, s := range invalid {
 		if err := s.Validate(); err == nil {

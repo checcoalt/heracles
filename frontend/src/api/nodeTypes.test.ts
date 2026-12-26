@@ -27,7 +27,6 @@ const DVWA: CustomNodeType = {
   icon: 'bug',
   category: 'attack',
   runtime: 'image',
-  url: 'http://{ip}:80',
   resolver: '',
   image: {
     ...EMPTY_IMAGE,
@@ -85,7 +84,7 @@ describe('nodeToWire and typeFromWire', () => {
           },
         },
         protocols: [{}],
-        security: { usernsMode: 'host' },
+        security: { securityOpt: ['seccomp=unconfined'] },
       },
     });
     const shown = typeFromWire(base);
@@ -100,7 +99,7 @@ describe('nodeToWire and typeFromWire', () => {
     expect(node.ui?.label).toBe('Kali 2');
     expect(node.image).toEqual(base.node?.image);
     expect(node.protocols).toHaveLength(1);
-    expect(node.security?.usernsMode).toBe('host');
+    expect(node.security?.securityOpt).toEqual(['seccomp=unconfined']);
     const image = { ...shown.image, base: 'debian:12', apt: ['nmap', ' hydra ', ''], pip: [] };
     expect(nodeToWire({ ...shown, image }, base.node).image?.source).toMatchObject({
       case: 'packages',

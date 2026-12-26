@@ -85,7 +85,6 @@ type rawNode struct {
 	Hardware       *rawHardwareSpec      `yaml:"hardware,omitempty"`
 	Protocols      []rawProtocolBinding  `yaml:"protocols,omitempty"`
 	UI             *rawUI                `yaml:"ui,omitempty"`
-	URL            string                `yaml:"url,omitempty"`
 	Interfaces     []rawInterface        `yaml:"interfaces,omitempty"`
 	Gateway        string                `yaml:"gateway,omitempty"`
 	Category       string                `yaml:"category,omitempty"`

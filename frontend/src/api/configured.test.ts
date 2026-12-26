@@ -24,7 +24,7 @@ const LINUX = create(NodeTypeSchema, {
     ui: { label: 'Linux', icon: 'Terminal' },
     image: { source: { case: 'ref', value: 'debian:12' } },
     env: ['LOG=info'],
-    url: 'http://localhost:3000',
+    resolver: '10.0.0.53',
   },
 });
 
@@ -52,8 +52,8 @@ describe('configuredFields', () => {
 
 describe('withDefault', () => {
   it('gives one field back to the type and leaves the others', () => {
-    const back = withDefault(node({ env: [], url: '' }, ['env', 'url']), LINUX, 'env');
-    expect(back).toMatchObject({ env: ['LOG=info'], url: '', configured: ['url'] });
+    const back = withDefault(node({ env: [], resolver: '' }, ['env', 'resolver']), LINUX, 'env');
+    expect(back).toMatchObject({ env: ['LOG=info'], resolver: '', configured: ['resolver'] });
   });
 });
 
@@ -122,10 +122,12 @@ describe('mergeTopology of configured fields', () => {
     mergeTopology(topology(base), topology(mine), topology(theirs)).nodes[0];
 
   it('keeps the fields each side configured', () => {
-    expect(merged(node(), node({ env: ['A=1'] }, ['env']), node({ url: '' }, ['url']))).toMatchObject({
+    expect(
+      merged(node(), node({ env: ['A=1'] }, ['env']), node({ resolver: '' }, ['resolver'])),
+    ).toMatchObject({
       env: ['A=1'],
-      url: '',
-      configured: ['env', 'url'],
+      resolver: '',
+      configured: ['env', 'resolver'],
     });
   });
 

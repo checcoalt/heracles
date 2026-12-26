@@ -169,12 +169,6 @@ func toProtoAnnotation(a schema.Annotation) *heraclesv1.Annotation {
 			Id: a.ID, X: a.X, Y: a.Y, W: a.W, H: a.H, Path: a.Path,
 			Alt: a.Alt, Locked: a.Locked,
 		}}}
-	case schema.AnnotationKindShape:
-		return &heraclesv1.Annotation{Shape: &heraclesv1.Annotation_BasicShape{BasicShape: &heraclesv1.ShapeAnnotation{
-			Id: a.ID, X: a.X, Y: a.Y, W: a.W, H: a.H, Color: a.Color,
-			Geometry: string(a.Geometry), Filled: a.Filled, Dashed: a.Dashed, Label: a.Label,
-			Locked: a.Locked,
-		}}}
 	default:
 		// Unreachable: validation refuses an unknown Kind.
 		return &heraclesv1.Annotation{}
@@ -229,14 +223,6 @@ func fromProtoAnnotation(a *heraclesv1.Annotation) (schema.Annotation, error) {
 			X: shape.Image.GetX(), Y: shape.Image.GetY(), W: shape.Image.GetW(), H: shape.Image.GetH(),
 			Path: shape.Image.GetPath(),
 			Alt:  shape.Image.GetAlt(), Locked: shape.Image.GetLocked(),
-		}, nil
-	case *heraclesv1.Annotation_BasicShape:
-		s := shape.BasicShape
-		return schema.Annotation{
-			ID: s.GetId(), Kind: schema.AnnotationKindShape,
-			X: s.GetX(), Y: s.GetY(), W: s.GetW(), H: s.GetH(), Color: s.GetColor(),
-			Geometry: schema.ShapeGeometry(s.GetGeometry()), Filled: s.GetFilled(), Dashed: s.GetDashed(), Label: s.GetLabel(),
-			Locked: s.GetLocked(),
 		}, nil
 	default:
 		return schema.Annotation{}, errors.New("no shape set")

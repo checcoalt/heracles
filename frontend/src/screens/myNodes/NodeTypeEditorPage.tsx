@@ -61,7 +61,6 @@ function where(key: string, runtime: Runtime): string {
   const names: Record<string, string> = {
     name: 'name',
     id: 'id',
-    url: 'dashboard URL',
     resolver: 'DNS resolver',
     ref: 'image',
     dockerfile: 'Dockerfile',
@@ -159,7 +158,6 @@ function Missing({
       icon: '',
       category: '',
       runtime: 'image',
-      url: '',
       resolver: '',
       image: { ...EMPTY_IMAGE },
       revision: '',

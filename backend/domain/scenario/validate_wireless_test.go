@@ -79,7 +79,7 @@ func TestSaveRefusesWhatTheRadioDaemonsRefuse(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := Parse([]byte("nodes:\n  - {name: air-1, image: img, interfaces: [{name: wlan0, radio: {frequency_mhz: 2412, " + c.radio + "}}, {name: eth1}]}\n"))
+			_, err := Parse([]byte("nodes:\n  - {name: air-1, image: img, interfaces: [{name: wlan0, radio: {" + onChannel(c.radio) + "}}, {name: eth1}]}\n"))
 			if err == nil {
 				t.Fatal("Parse accepted it")
 			}
@@ -99,7 +99,7 @@ func TestSaveRefusesWhatTheRadioDaemonsRefuse(t *testing.T) {
 		"a passphrase of every sort":  psk("wpa3-sae", "a b#c|mac='~"),
 		"a bridge the node will have": "role: ap, ssid: net, bridge: br0",
 	} {
-		if _, err := Parse([]byte("nodes:\n  - {name: air-1, image: img, interfaces: [{name: wlan0, radio: {frequency_mhz: 2412, " + radio + "}}]}\n")); err != nil {
+		if _, err := Parse([]byte("nodes:\n  - {name: air-1, image: img, interfaces: [{name: wlan0, radio: {" + onChannel(radio) + "}}]}\n")); err != nil {
 			t.Errorf("%s: Parse = %v", name, err)
 		}
 	}

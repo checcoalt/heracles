@@ -10,6 +10,7 @@ import {
 } from '../../../components';
 import { GENERATE } from '../../../format/secrets';
 import {
+  DEFAULT_FREQUENCY_MHZ,
   isEnterprise,
   joined,
   modeAllowed,
@@ -83,7 +84,9 @@ export function RadioFields({ radio: i, onChange, errorOf, aps, linkedTo }: Radi
           value={role}
           {...(linkedTo !== undefined && { hint: 'Unlink to change the role.' })}
           onChange={(v) => {
-            update({ role: v as WifiRole });
+            // A station has no channel to keep.
+            const channel = v !== 'station' && { frequencyMhz: i.frequencyMhz ?? DEFAULT_FREQUENCY_MHZ };
+            update({ role: v as WifiRole, ...channel });
           }}
         />
       </fieldset>
@@ -251,7 +254,7 @@ function enterpriseOf(i: NodeInterface): NonNullable<NodeInterface['enterprise']
   return i.enterprise ?? { radius: '', eap: 'tls', identity: '' };
 }
 
-/** The access point a station joins: it takes that network's name, channel and security. */
+/** The access point a station joins: it takes that network's name and security. */
 function StationNetwork({
   radio,
   aps,
@@ -266,7 +269,7 @@ function StationNetwork({
       label="Join a network"
       value={current ? key(current) : ''}
       error={error}
-      hint="Takes the access point's SSID, frequency and security."
+      hint="Takes the access point's SSID and security, and follows its channel."
       {...(linkedTo !== undefined && {
         disabledReason: `On the network of ${linkedTo}. Unlink to choose another.`,
       })}

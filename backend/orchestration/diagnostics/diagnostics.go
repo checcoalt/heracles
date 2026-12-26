@@ -265,7 +265,7 @@ func (s *Service) checkDocker(ctx context.Context) outcome {
 	case hasSecurityOption(options, "userns"):
 		return outcome{status: StatusWarning,
 			detail:  "Docker " + version + " remaps user namespaces: a container's root is not the host's, so vm nodes cannot use /dev/kvm and bind-mounted scenario files are not owned by it",
-			fixHint: "Remove \"userns-remap\" from /etc/docker/daemon.json and restart Docker;\na node can still opt in with userns_mode"}
+			fixHint: "Remove \"userns-remap\" from /etc/docker/daemon.json and restart Docker."}
 	}
 	return outcome{status: StatusOK, detail: "Docker " + version + ", daemon reachable"}
 }

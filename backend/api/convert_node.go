@@ -32,7 +32,6 @@ func toProtoNode(n schema.Node) *heraclesv1.Node {
 		Ui:             toProtoNodeUI(n.UI),
 		Category:       n.Category,
 		Resources:      toProtoResources(n.Resources),
-		Url:            n.URL,
 		Security:       toProtoContainerSecurity(n.Security),
 		Egress:         toProtoEgress(n.Egress),
 		Resolver:       n.Resolver,
@@ -78,7 +77,6 @@ func fromProtoNode(n *heraclesv1.Node) (schema.Node, error) {
 		UI:             fromProtoNodeUI(n.GetUi()),
 		Category:       n.GetCategory(),
 		Resources:      fromProtoResources(n.GetResources()),
-		URL:            n.GetUrl(),
 		Security:       fromProtoContainerSecurity(n.GetSecurity()),
 		Egress:         fromProtoEgress(n.GetEgress()),
 		Resolver:       n.GetResolver(),
@@ -153,7 +151,6 @@ func toProtoContainerSecurity(s *schema.ContainerSecurity) *heraclesv1.Container
 		SecurityOpt:        s.SecurityOpt,
 		PidsLimit:          s.PidsLimit,
 		CapAdd:             mapSlice(s.CapAdd, toWire),
-		UsernsMode:         s.UsernsMode,
 		AllowNewPrivileges: s.AllowNewPrivileges,
 	}
 }
@@ -169,7 +166,6 @@ func fromProtoContainerSecurity(s *heraclesv1.ContainerSecurity) *schema.Contain
 		SecurityOpt:        s.GetSecurityOpt(),
 		PidsLimit:          s.PidsLimit,
 		CapAdd:             mapSlice(s.GetCapAdd(), fromWire[schema.Capability]),
-		UsernsMode:         s.GetUsernsMode(),
 		AllowNewPrivileges: s.AllowNewPrivileges,
 	}
 }
@@ -484,7 +480,6 @@ func toProtoHardwareSpec(h *schema.HardwareSpec) *heraclesv1.HardwareSpec {
 		return nil
 	}
 	return &heraclesv1.HardwareSpec{
-		Kind: string(h.Kind),
 		Port: h.Port,
 		Mode: string(h.Mode),
 	}
@@ -495,7 +490,7 @@ func fromProtoHardwareSpec(h *heraclesv1.HardwareSpec) *schema.HardwareSpec {
 	if h == nil {
 		return nil
 	}
-	return &schema.HardwareSpec{Kind: schema.HardwareKind(h.GetKind()), Port: h.GetPort(), Mode: schema.HardwareMode(h.GetMode())}
+	return &schema.HardwareSpec{Port: h.GetPort(), Mode: schema.HardwareMode(h.GetMode())}
 }
 
 // toProtoOpenPLCSource maps an openplc block onto the wire; a node with no io

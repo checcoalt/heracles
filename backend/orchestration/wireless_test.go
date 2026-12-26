@@ -135,7 +135,7 @@ nodes:
       image: img
       interfaces:
         - name: wlan0
-          radio: {role: station, ssid: heracles-test, frequency_mhz: 2412}
+          radio: {role: station, ssid: heracles-test}
 links:
     - endpoints:
         - node: ap
@@ -202,7 +202,7 @@ nodes:
       image: img
       interfaces:
         - name: wlan0
-          radio: {role: station, ssid: heracles-test, frequency_mhz: 2412}
+          radio: {role: station, ssid: heracles-test}
 links:
     - endpoints:
         - node: ap

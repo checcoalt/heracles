@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { modeAllowed, radioErrors } from './radio';
+import { joined, modeAllowed, radioErrors, sameNetwork } from './radio';
+import type { NodeInterface } from './types';
+
+describe('the channel of a network', () => {
+  const radio = (change: Partial<NodeInterface>): NodeInterface => ({
+    name: 'wlan0',
+    medium: 'wifi',
+    edge: 'top',
+    ssid: 'plant',
+    ...change,
+  });
+  const ap = radio({ role: 'ap', frequencyMhz: 5180 });
+
+  it("is the access point's alone: a station follows it", () => {
+    const station = radio({ role: 'station' });
+    expect(sameNetwork(ap, station)).toBe(true);
+    expect(joined(station, ap).frequencyMhz).toBeUndefined();
+    expect(radioErrors(station)).toEqual({});
+  });
+
+  it('is one for every radio of a mesh', () => {
+    const [a, b] = [2412, 2437].map((frequencyMhz) => radio({ role: 'mesh', frequencyMhz }));
+    if (!a || !b) throw new Error('no radios');
+    expect(sameNetwork(a, b)).toBe(false);
+    expect(joined(a, b).frequencyMhz).toBe(2437);
+  });
+});
 
 describe('the RADIUS server of an Enterprise access point', () => {
   const errorOf = (radius: string) =>

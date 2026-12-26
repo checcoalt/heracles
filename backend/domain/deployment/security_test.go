@@ -13,7 +13,7 @@ import (
 // TestApplySecurityDefaults checks a node with no authored security block
 // gets the secure defaults: CapDrop ["ALL"], SecurityOpt
 // ["no-new-privileges:true"], and the configured default pids limit, with
-// User/ReadonlyRootfs/UsernsMode left at their unset zero values.
+// User and ReadonlyRootfs left at their unset zero values.
 func TestApplySecurityDefaults(t *testing.T) {
 	var spec docker.ContainerSpec
 	applySecurity(&spec, schema.Node{}, 512)
@@ -27,8 +27,8 @@ func TestApplySecurityDefaults(t *testing.T) {
 	if spec.PidsLimit != 512 {
 		t.Errorf("PidsLimit = %d, want 512 (the configured default)", spec.PidsLimit)
 	}
-	if spec.User != "" || spec.ReadonlyRootfs || spec.UsernsMode != "" {
-		t.Errorf("User = %q, ReadonlyRootfs = %v, UsernsMode = %q, want all unset", spec.User, spec.ReadonlyRootfs, spec.UsernsMode)
+	if spec.User != "" || spec.ReadonlyRootfs {
+		t.Errorf("User = %q, ReadonlyRootfs = %v, want both unset", spec.User, spec.ReadonlyRootfs)
 	}
 }
 
@@ -45,7 +45,6 @@ func TestApplySecurityAuthorOverrides(t *testing.T) {
 		ReadonlyRootfs: true,
 		SecurityOpt:    []string{"seccomp=unconfined"},
 		PidsLimit:      &authoredPidsLimit,
-		UsernsMode:     "host",
 	}}, 512)
 
 	if spec.User != "1000:1000" {
@@ -62,9 +61,6 @@ func TestApplySecurityAuthorOverrides(t *testing.T) {
 	}
 	if !reflect.DeepEqual(spec.CapDrop, []string{"ALL"}) {
 		t.Errorf("CapDrop = %v, want the secure default (no authored override exists for it)", spec.CapDrop)
-	}
-	if spec.UsernsMode != "host" {
-		t.Errorf("UsernsMode = %q, want host", spec.UsernsMode)
 	}
 }
 

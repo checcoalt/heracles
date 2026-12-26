@@ -84,11 +84,14 @@ func TestUnknownWireValuesAreRefused(t *testing.T) {
 		return &heraclesv1.Topology{Nodes: []*heraclesv1.Node{n}}
 	}
 	radio := func(r *heraclesv1.Radio) *heraclesv1.Topology {
-		r.Ssid, r.FrequencyMhz = "net", 2412
+		r.Ssid = "net"
+		if r.GetRole() != "station" {
+			r.FrequencyMhz = 2412
+		}
 		return image(&heraclesv1.Node{Interfaces: []*heraclesv1.Interface{{Name: "wlan0", Radio: r}}})
 	}
 	vm := func(edit func(*heraclesv1.VmSource)) *heraclesv1.Topology {
-		v := &heraclesv1.VmSource{Disk: "d.qcow2", Cpu: 1, MemoryMib: 64, Firmware: "bios"}
+		v := &heraclesv1.VmSource{Disk: "d.qcow2", Cpu: 1, MemoryMib: 64}
 		edit(v)
 		return &heraclesv1.Topology{Nodes: []*heraclesv1.Node{{Name: "n", Runtime: "vm", Vm: v}}}
 	}
@@ -112,10 +115,8 @@ func TestUnknownWireValuesAreRefused(t *testing.T) {
 		`unknown accel "x"`:              vm(func(v *heraclesv1.VmSource) { v.Accel = "x" }),
 		`unknown arch "x"`:               vm(func(v *heraclesv1.VmSource) { v.Arch = "x" }),
 		`unknown nic "x"`:                vm(func(v *heraclesv1.VmSource) { v.Nic = "x" }),
-		`unknown kind ""; want ethernet`: hardware(&heraclesv1.HardwareSpec{}),
-		`unknown mode "x"; want macvlan`: hardware(&heraclesv1.HardwareSpec{Kind: "ethernet", Mode: "x"}),
+		`unknown mode "x"; want macvlan`: hardware(&heraclesv1.HardwareSpec{Mode: "x"}),
 		`unknown bus kind "x"`:           {Buses: []*heraclesv1.Bus{{Name: "b", Kind: "x"}}},
-		`unknown shape geometry ""`:      {Annotations: []*heraclesv1.Annotation{{Shape: &heraclesv1.Annotation_BasicShape{BasicShape: &heraclesv1.ShapeAnnotation{Id: "s"}}}}},
 		`start_anchor: unknown side ""`:  {Nodes: image(&heraclesv1.Node{}).Nodes, Annotations: []*heraclesv1.Annotation{{Shape: &heraclesv1.Annotation_Arrow{Arrow: &heraclesv1.ArrowAnnotation{Id: "a", StartAnchor: &heraclesv1.AnnotationAnchor{Node: "n"}}}}}},
 	} {
 		topology, err := fromProtoTopology(wire)

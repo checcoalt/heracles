@@ -92,7 +92,6 @@ const WIRE = create(TopologySchema, {
         },
       },
     },
-    { shape: { case: 'basicShape', value: { id: 's1', x: 1, y: 1, w: 2, h: 2 } } },
     {
       shape: {
         case: 'text',
@@ -241,14 +240,14 @@ describe('modelFromWire', () => {
 });
 
 describe('modelToWire', () => {
-  it('gives back what was loaded when nothing changed, drawings the canvas cannot show included', () => {
+  it('gives back what was loaded when nothing changed', () => {
     const model = modelFromWire(WIRE, icon);
     const back = modelToWire(model, WIRE);
     // A node written by hand without an id is written with its name as id, as the backend reads it.
     expect(back.nodes).toEqual(WIRE.nodes.map((n) => create(NodeSchema, { ...n, id: n.name })));
     expect(back.links).toEqual(WIRE.links);
     expect(back.buses).toEqual(WIRE.buses);
-    expect(back.annotations.map((a) => a.shape.case)).toEqual(['zone', 'arrow', 'text', 'basicShape']);
+    expect(back.annotations.map((a) => a.shape.case)).toEqual(['zone', 'arrow', 'text']);
     expect(back.layout['plc-1']?.interfaces).toEqual(WIRE.layout['plc-1']?.interfaces);
     expect(modelFromWire(back, icon)).toEqual({
       ...model,

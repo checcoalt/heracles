@@ -124,7 +124,7 @@ describe('linking', () => {
     expect(nextIfaceName([], 'can')).toBe('can0');
   });
 
-  /** A node with one Wi-Fi interface, on the network "plant" unless told otherwise. */
+  /** A node with one Wi-Fi interface, on the network "plant" unless told otherwise; a station has no channel. */
   const radio = (name: string, change: Partial<NodeInterface>): PlacedNode =>
     placed({
       ...plc(name, ''),
@@ -134,7 +134,7 @@ describe('linking', () => {
           medium: 'wifi',
           edge: 'top',
           ssid: 'plant',
-          frequencyMhz: 2437,
+          ...(change.role !== 'station' && { frequencyMhz: 2437 }),
           security: 'wpa2-psk',
           passphrase: 'plant-secret',
           ...change,
@@ -228,8 +228,8 @@ describe('linking', () => {
 
   it('pairs an access point with stations, which take its network', () => {
     const ap = radio('ap-1', {});
-    const lost = radio('flow-1', { role: 'station', ssid: 'other', frequencyMhz: 5180, security: 'open' });
-    const joins = { ssid: 'plant', frequencyMhz: 2437, security: 'wpa2-psk', passphrase: 'plant-secret' };
+    const lost = radio('flow-1', { role: 'station', ssid: 'other', security: 'open' });
+    const joins = { ssid: 'plant', security: 'wpa2-psk', passphrase: 'plant-secret' };
     const taken = [wire('ap-1', 'flow-9', 'wlan0')];
     // The access point serves another station already: it still takes one more.
     expect(target(ap, 'wlan0', lost, taken)).toMatchObject({ isNew: false, end: joins });
@@ -237,6 +237,11 @@ describe('linking', () => {
     expect(target(ap, 'wlan0', placed(plc('plc-1', '')))).toMatchObject({
       isNew: true,
       end: { name: 'wlan0', role: 'station', ...joins },
+    });
+    // A station gives a node without a radio an access point, on a channel of its own.
+    expect(target(radio('flow-1', { role: 'station' }), 'wlan0', placed(plc('plc-1', '')))).toMatchObject({
+      isNew: true,
+      end: { name: 'wlan0', role: 'ap', frequencyMhz: 2412, ...joins },
     });
     // Two access points never share a link: the other one grows a station.
     expect(target(ap, 'wlan0', radio('ap-2', {}))).toMatchObject({ isNew: true, end: { role: 'station' } });
@@ -283,11 +288,13 @@ describe('linking', () => {
     const ap = change('ap-1', { ssid: 'new', frequencyMhz: 5180, security: 'wpa3-sae' });
     expect(ap('flow-1')).toMatchObject({
       ssid: 'new',
-      frequencyMhz: 5180,
       security: 'wpa3-sae',
       passphrase: 'wrong-on-purpose',
     });
     expect(ap('flow-2')?.ssid).toBe('plant');
-    expect(change('m-1', { ssid: 'far' })('m-3')?.ssid).toBe('far');
+    expect(change('m-1', { ssid: 'far', frequencyMhz: 5180 })('m-3')).toMatchObject({
+      ssid: 'far',
+      frequencyMhz: 5180,
+    });
   });
 });

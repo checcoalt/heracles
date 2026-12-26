@@ -22,7 +22,8 @@ interfaces" of the scenario editor canvas.
   run actions used most: Shell and Logs; Conversation on an AI actor; Open display on a running VM with a
   graphical one, which opens the display page in its own browser tab; Stop node and Restart node on a node
   that runs, Start node on one that does not. The node's menu has these too, and the others: Download logs,
-  Open web GUI, Snapshot and Restore snapshot, Reset node. `runActions` is the one list, and says which are
+  Open web GUI (`webAddress`, the first TCP port the node publishes), Snapshot and Restore snapshot, Reset
+  node. `runActions` is the one list, and says which are
   on the card. Stop, Start, Restart and Reset are there while the scenario runs; for a node that holds
   hardware of the host (a real device, a radio on a real card) they are in the menu only, unavailable with
   the reason. An AI actor has a bot badge on its tile.

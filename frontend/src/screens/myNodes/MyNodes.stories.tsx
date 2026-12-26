@@ -51,7 +51,6 @@ const LONG: CustomNodeType = {
   icon: '',
   category: 'mystery',
   runtime: 'image',
-  url: '',
   resolver: '',
   image: {
     ...EMPTY_IMAGE,
