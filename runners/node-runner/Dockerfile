@@ -84,8 +84,8 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-install-project --no-dev
 COPY src ./src
 RUN uv sync --frozen --no-dev
-# pip in the venv, for nodes whose image layers `pip install` packages on this one
-RUN uv pip install pip
+# The interpreter's own pip in the venv, for nodes whose image adds pip packages to this one
+RUN .venv/bin/python -m ensurepip --default-pip
 
 FROM ${DEBIAN_IMAGE}
 # The MQTT broker role runs mosquitto as a child process (a sanctioned CLI exception);
