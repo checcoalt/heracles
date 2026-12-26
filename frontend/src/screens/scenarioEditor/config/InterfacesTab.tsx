@@ -203,16 +203,18 @@ export function InterfacesTab(p: SectionProps) {
             <p className="sc-cfg-hint">
               Shared with <span className="sc-cfg-mono">{linkedTo}</span>: what each direction does to its
               frames; empty is clean.
+              {p.deployed && ' The dialog of a running link changes those in force.'}
             </p>
-            <LinkFields
-              link={link}
-              {...p.linkDraft(link)}
-              onChange={(aToB, bToA) => {
-                p.setLinkDraft(link, aToB, bToA);
-              }}
-              {...(linkErrors && { errors: linkErrors })}
-              readOnly={Boolean(p.readOnly)}
-            />
+            <fieldset disabled={p.readOnly} className="sc-cfg-tab">
+              <LinkFields
+                link={link}
+                {...p.linkDraft(link)}
+                onChange={(aToB, bToA) => {
+                  p.setLinkDraft(link, aToB, bToA);
+                }}
+                {...(linkErrors && { errors: linkErrors })}
+              />
+            </fieldset>
           </div>
         )}
         {/* Card footer: where the pin sits on the node, and Remove at the end. */}

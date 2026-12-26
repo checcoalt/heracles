@@ -8,8 +8,8 @@ import './config.css';
 
 export interface LinkDialogProps {
   link: SceneLink;
-  /** While the scenario starts or stops the fields are read only, with the reason. */
-  readOnly?: boolean;
+  /** Why nothing can change now: the fields are read only, with this reason. */
+  locked?: string | undefined;
   onSave: (aToB: Conditioning, bToA: Conditioning) => void;
   onClose: () => void;
 }
@@ -18,7 +18,7 @@ export interface LinkDialogProps {
  * A wired link's dialog: its two ends and what each direction does to its frames. A draft until
  * Save; closing with changes asks first.
  */
-export function LinkDialog({ link, readOnly = false, onSave, onClose }: LinkDialogProps) {
+export function LinkDialog({ link, locked, onSave, onClose }: LinkDialogProps) {
   const initialA = link.aToB ?? {};
   const initialB = link.bToA ?? {};
   const [aToB, setAToB] = useState<Conditioning>(initialA);
@@ -60,10 +60,10 @@ export function LinkDialog({ link, readOnly = false, onSave, onClose }: LinkDial
       }
       dirty={dirty}
       dirtyName={`the link ${a} to ${b}`}
-      {...(readOnly ? {} : { onSaveAndClose: save })}
+      {...(locked ? {} : { onSaveAndClose: save })}
       onClose={onClose}
       footer={(requestClose) =>
-        readOnly ? (
+        locked ? (
           <Button label="Close" onClick={requestClose} />
         ) : (
           <>
@@ -86,7 +86,7 @@ export function LinkDialog({ link, readOnly = false, onSave, onClose }: LinkDial
             setBToA(b2a);
           }}
           {...(tried && { errors: { aToB: errA, bToA: errB } })}
-          readOnly={readOnly}
+          locked={locked}
         />
       </FormValidationScope>
     </Dialog>

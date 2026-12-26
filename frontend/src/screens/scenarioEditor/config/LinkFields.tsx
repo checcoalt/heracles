@@ -3,10 +3,6 @@ import { CopyIcon } from '../../../icons';
 import type { SceneLink } from '../topology/TopologyScene';
 import type { Conditioning } from '../../../api/conditioning';
 
-/** Why the scenario's values are locked while it is deployed. */
-const LOCKED =
-  "The scenario's own values: stop it to change them. The dialog of a running link changes those in force.";
-
 /** The value with `key` set, or without it when emptied. */
 function withField(c: Conditioning, key: keyof Conditioning, v: number | null): Conditioning {
   const rest = Object.fromEntries(Object.entries(c).filter(([k]) => k !== key));
@@ -38,7 +34,7 @@ interface DirectionProps {
   scenario?: Conditioning | undefined;
   onChange: (next: Conditioning) => void;
   errors: Partial<Record<keyof Conditioning, string>>;
-  locked: boolean;
+  locked: string | undefined;
 }
 
 /** One direction's five fields; empty is clean. */
@@ -46,7 +42,7 @@ function Direction({ title, value, scenario, onChange, errors, locked }: Directi
   const set = (key: keyof Conditioning) => (v: number | null) => {
     onChange(withField(value, key, v));
   };
-  const lock = locked ? { disabledReason: LOCKED } : {};
+  const lock = locked ? { disabledReason: locked } : {};
   return (
     <fieldset className="sc-cfg-dir">
       <legend className="sc-cfg-dir__title">{title}</legend>
@@ -141,23 +137,15 @@ export interface LinkFieldsProps {
     aToB: Partial<Record<keyof Conditioning, string>>;
     bToA: Partial<Record<keyof Conditioning, string>>;
   };
-  /** The scenario's values while it is deployed: read only, with the reason. */
-  readOnly?: boolean;
+  /** Why nothing can change now: read only, each field with this reason. */
+  locked?: string | undefined;
 }
 
 /**
  * What each direction of a wired link does to its frames, side by side, with a way to copy one
  * direction into the other. The link dialogs and the interface card of the node dialog use it.
  */
-export function LinkFields({
-  link,
-  aToB,
-  bToA,
-  onChange,
-  live = false,
-  errors,
-  readOnly = false,
-}: LinkFieldsProps) {
+export function LinkFields({ link, aToB, bToA, onChange, live = false, errors, locked }: LinkFieldsProps) {
   const forward = `${link.a.node} to ${link.b.node}`;
   const backward = `${link.b.node} to ${link.a.node}`;
   return (
@@ -171,7 +159,7 @@ export function LinkFields({
             onChange(next, bToA);
           }}
           errors={errors?.aToB ?? {}}
-          locked={readOnly}
+          locked={locked}
         />
         <Direction
           title={backward}
@@ -181,10 +169,10 @@ export function LinkFields({
             onChange(aToB, next);
           }}
           errors={errors?.bToA ?? {}}
-          locked={readOnly}
+          locked={locked}
         />
       </FieldGroup>
-      {!readOnly && (
+      {!locked && (
         <Button
           label={`Copy ${forward} into the other direction`}
           icon={CopyIcon}

@@ -537,6 +537,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
         taken={new Set()}
         ctx={CTX}
         deployed
+        locked="Stop the scenario to change the topology."
         runtime={{ state: 'Running', facts: [['eth1', '10.10.0.11/24']] }}
         onSave={() => undefined}
         onClose={() => undefined}
@@ -545,7 +546,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(tab('Overview').getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('Running')).toBeTruthy();
     expect(screen.queryByRole('tab', { name: /^Runtime/, hidden: true })).toBeNull();
-    expect(screen.getByText('Running. Stop the scenario to change the configuration.')).toBeTruthy();
+    expect(screen.getByText('Stop the scenario to change the topology.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save', hidden: true })).toBeNull();
   });
 
@@ -569,6 +570,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
         ctx={CTX}
         links={link ? [link] : []}
         deployed
+        locked="Stop the scenario to change the topology."
         onSave={() => undefined}
         onClose={() => undefined}
       />,
@@ -583,6 +585,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
       expect(cfgLink.hasAttribute('disabled')).toBe(false);
       await user.click(cfgLink);
       expect(cfgLink.getAttribute('aria-expanded')).toBe('true');
+      expect(screen.getByText(/dialog of a running link changes those in force/)).toBeTruthy();
     }
     unmount();
 

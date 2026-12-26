@@ -33,8 +33,7 @@ engine"; the approved mockup is the page "7. Canvas engine" of the scenario edit
   nodes' edges and centers and to equal gaps, with accent guides; Alt moves off the grid. Links
   follow. The move is one undo step ("move of plc-1").
 - A drag from an Ethernet or Wi-Fi pin draws a link; the pins that can take it ring in accent.
-  Dropped on a node, the link ends on its first free port of that medium or on a new interface
-  (eth3). A drop that cannot link says why; one on the empty canvas draws nothing.
+  Dropped on a node, the link ends on its first free port of that medium or on a new one (eth3). A drop that cannot link says why; one on the empty canvas draws nothing.
 
 ## Keyboard
 
@@ -45,12 +44,19 @@ engine"; the approved mockup is the page "7. Canvas engine" of the scenario edit
   right), Home and End to the first and the last; focus selects.
 - Alt and an arrow jumps to the nearest node that way; the arrows move the selection a grid step,
   Shift five.
-- L on a node opens "Link plc-1 eth2 to": a filter and the nodes that can take the link (free port or
-  new interface), those that cannot listed with the reason; Enter draws it; Esc closes.
+- L on the selected node, or Link to... in its menu, opens "Link plc-1 to": a filter and the other nodes,
+  each with the two ports the link would join ("eth2 to new eth1"); Enter draws it; Esc closes. The link
+  starts from the node's first free port that reaches the other one, a radio only a radio already there,
+  else from a new Ethernet port.
 - Delete removes the selection with its links, with a node or the canvas itself in focus; locked
   drawings stay. Ctrl+C, Ctrl+V and Ctrl+D copy, paste and duplicate;
   a toast says what changed ("Pasted 2 nodes. plc-2 got 10.10.0.12."). Ctrl+Z and Ctrl+Shift+Z undo
   and redo. Ctrl+A selects all. Ctrl+0 is 100 percent, Ctrl+1 fits, Ctrl+plus and minus step.
+
+## Ports a link creates
+
+A link creates the port either of its nodes lacks, on the edge that faces the other node, in the same
+undo step ("link of plc-1 eth3 to device-1 eth1"). A VM and a real device take new Ethernet ports only.
 
 ## Zoom
 
@@ -71,12 +77,12 @@ zoom only. No moves, links, deletes, pastes, drawings, undo or selection bar; wh
 
 ## Context menus
 
-The catalog's ContextMenu, on right click or the Menu key and Shift+F10. A node's menu (Configure;
-Logs and Shell, and an actor's Conversation, while deployed; Open display, Snapshot and Restore snapshot on a VM while it runs, the
-first only when it has a graphical display; Restart node while it runs and Reset node, both while the scenario runs; Duplicate, Copy, Save to My nodes on a node whose type the library lacks; Delete) acts on the selection, and
-a node outside it becomes the selection first. The empty canvas's menu: Paste here (at that point),
-Add node here, Select all, Fit. Every item also has a key or a button elsewhere; while the
-canvas is locked the topology actions say why they are unavailable.
+The catalog's ContextMenu, on right click or the Menu key and Shift+F10. A node's menu holds Configure;
+the run actions while deployed; Link to...; Duplicate, Copy, Save to My nodes on a node whose type the
+library lacks; Delete. It acts on the selection, and a node outside it becomes the selection first. The
+run actions are one list (`runActions`, `topology/nodeActions.ts`); the bar on the node's card shows
+those used most. The empty canvas's menu: Paste here (at that point), Add node here, Select all, Fit.
+While the canvas is locked the topology actions say why they are unavailable.
 
 ## Links and buses
 

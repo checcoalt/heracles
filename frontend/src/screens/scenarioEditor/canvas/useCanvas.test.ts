@@ -166,3 +166,25 @@ describe('saveNode', () => {
     expect(canvas.current.model).toBe(SAMPLE_MODEL);
   });
 });
+
+describe('link', () => {
+  it('creates the ports both ends lack, all in one undo step', () => {
+    const bare = (name: string, x: number) => ({ node: { ...first.node, name, interfaces: [] }, x, y: 0 });
+    const model = { ...EMPTY, nodes: [bare('a', 0), bare('b', 600)] };
+    const canvas = canvasOf(model);
+    act(() => {
+      canvas.current.link({ node: 'a', iface: 'eth1', medium: 'ethernet' }, 'b');
+    });
+    expect(canvas.current.model.nodes.map((n) => n.node.interfaces)).toEqual([
+      [{ name: 'eth1', medium: 'ethernet', edge: 'right' }],
+      [{ name: 'eth1', medium: 'ethernet', edge: 'left' }],
+    ]);
+    expect(canvas.current.model.links).toEqual([
+      { a: { node: 'a', iface: 'eth1' }, b: { node: 'b', iface: 'eth1' } },
+    ]);
+    act(() => {
+      canvas.current.undo();
+    });
+    expect(canvas.current.model).toBe(model);
+  });
+});

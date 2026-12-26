@@ -98,6 +98,7 @@ export const FromProblem: Story = {
 export const Deployed: Story = {
   args: {
     deployed: true,
+    locked: 'Stop the scenario to change the topology.',
     onStop: () => undefined,
     runtime: {
       state: 'Running',

@@ -56,8 +56,10 @@ export interface SectionProps {
     | undefined;
   /** Problems of this node by tab label, from the scenario check. */
   problemsByTab: Readonly<Record<string, number>>;
-  /** True while the scenario is deployed: editing is locked, while inspection and navigation stay usable. */
+  /** True while the topology is locked: editing is off, while inspection and navigation stay usable. */
   readOnly?: boolean;
+  /** True while the scenario is deployed. */
+  deployed?: boolean;
   /** Gives a configured field, by its name on the wire, its type's default back. */
   reset?: (field: string) => void;
   /** Saves the node's type, which the library lacks, to My nodes. */

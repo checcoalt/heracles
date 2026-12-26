@@ -42,8 +42,10 @@ export interface NodeConfigDialogProps {
   /** The other nodes' names, which this one cannot take. */
   taken: ReadonlySet<string>;
   ctx: ConfigContext;
-  /** While deployed: read only, with Runtime first. */
+  /** While deployed: Overview opens with the running node. */
   deployed?: boolean;
+  /** Why nothing can change now: read only, with this reason above the tabs. */
+  locked?: string | undefined;
   runtime?: NodeRuntimeInfo | undefined;
   /** The scenario check's problems of this node; their section marks its tab. */
   problems?: readonly Problem[];
@@ -76,6 +78,7 @@ export interface LinkChange {
  */
 export function useNodeConfig(props: NodeConfigDialogProps) {
   const { taken, ctx, deployed = false, problems = [], onSave, onClose } = props;
+  const readOnly = props.locked !== undefined;
   // The node as it was opened: a change saved elsewhere meanwhile joins this draft on Save only.
   const [opened] = useState(props.node);
   // The same node, with the fields reset to their defaults since: what the draft is read from.
@@ -202,7 +205,8 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     },
     linkErrors: (l) => (tried ? linkErrors[linkKey(l)] : undefined),
     problemsByTab,
-    readOnly: deployed,
+    readOnly,
+    deployed,
     ...(node.descriptor && {
       reset: (field) => {
         resetField(field);
@@ -376,9 +380,9 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   };
 
   const body = (id: TabId) =>
-    // Overview, Interfaces and Network keep read-only navigation/inspection buttons operable while deployed.
-    deployed && id !== 'overview' && id !== 'interfaces' && id !== 'network' ? (
-      // Read only while deployed: every control inside is disabled, the banner says why.
+    // Overview, Interfaces and Network keep read-only navigation/inspection buttons operable while locked.
+    readOnly && id !== 'overview' && id !== 'interfaces' && id !== 'network' ? (
+      // Read only while locked: every control inside is disabled, the banner says why.
       <fieldset disabled className="sc-cfg-tab">
         {content(id)}
       </fieldset>
@@ -391,11 +395,11 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
 
 /**
  * A node's configuration, one tab per part: a draft until Save, checked on leaving a field and on
- * Save, each tab marked with its errors and the scenario check's problems. While deployed it is
- * read only, with the reason and Stop.
+ * Save, each tab marked with its errors and the scenario check's problems. While locked it is
+ * read only, with the reason, and Stop while deployed.
  */
 export function NodeConfigDialog(props: NodeConfigDialogProps) {
-  const { node, deployed = false, onClose } = props;
+  const { node, deployed = false, locked, onClose } = props;
   const { tabs, current, setTab, body, dirty, save, errorsByTab, problemsByTab, validator } =
     useNodeConfig(props);
   return (
@@ -416,10 +420,10 @@ export function NodeConfigDialog(props: NodeConfigDialogProps) {
       }
       dirty={dirty}
       dirtyName={node.name}
-      {...(deployed ? {} : { onSaveAndClose: save })}
+      {...(locked ? {} : { onSaveAndClose: save })}
       onClose={onClose}
       footer={(requestClose) =>
-        deployed ? (
+        locked ? (
           <Button label="Close" onClick={requestClose} />
         ) : (
           <>
@@ -430,13 +434,14 @@ export function NodeConfigDialog(props: NodeConfigDialogProps) {
       }
     >
       <div className="sc-cfg-dialog">
-        {deployed && (
+        {locked && (
           <Banner
             tone="info"
-            title="Running. Stop the scenario to change the configuration."
-            {...(props.onStop && {
-              actions: <Button label="Stop" size="sm" onClick={props.onStop} />,
-            })}
+            title={locked}
+            {...(deployed &&
+              props.onStop && {
+                actions: <Button label="Stop" size="sm" onClick={props.onStop} />,
+              })}
           />
         )}
         <FormValidationScope validator={validator}>

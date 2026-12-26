@@ -10,7 +10,7 @@ import { pinEnd } from '../topology/TopologyScene';
 import type { Medium } from '../topology/types';
 import { signalWires } from './editorData';
 import { LinkPicker } from './LinkPicker';
-import { linkRefusal, linkTarget, type LinkStart } from './linking';
+import { linkTarget, type LinkStart } from './linking';
 import { findLink, linkAt, linkKey, linkLabel, linkMedium } from './links';
 import {
   boxSelect,
@@ -49,7 +49,7 @@ type Gesture =
     }
   | {
       kind: 'link';
-      from: { node: string; iface: string; medium: Medium };
+      from: LinkStart;
       current: [number, number];
       over?: string | undefined;
     };
@@ -86,10 +86,6 @@ export function TopologyCanvas({
   locked,
   onOpenNode,
   onNotice,
-  onLogs,
-  onShell,
-  onConversation,
-  onDisplay,
   onSaveToMyNodes,
   foreign,
   onAddNodeAt,
@@ -99,13 +95,7 @@ export function TopologyCanvas({
   onDeleteBus,
   onOpenInterface,
   nodeStates,
-  onStopNode,
-  onStartNode,
-  onRestartNode,
-  onResetNode,
-  onSnapshot,
-  onRestore,
-  onDownloadLogs,
+  nodeActions,
 }: TopologyCanvasProps) {
   const readOnly = locked !== undefined;
   const ctx = useContextMenu();
@@ -114,7 +104,8 @@ export function TopologyCanvas({
   const [gesture, setGesture] = useState<Gesture | undefined>();
   const [guides, setGuides] = useState<Guide[]>([]);
   const [space, setSpace] = useState(false);
-  const [picker, setPicker] = useState<LinkStart | undefined>();
+  // The node the link list is open for.
+  const [picker, setPicker] = useState<string>();
   // The item that had focus last, as "node:name" or "drawing:id": where Tab comes back to.
   const [lastFocused, setLastFocused] = useState<string>();
   const descriptionId = useId();
@@ -347,18 +338,11 @@ export function TopologyCanvas({
     canvas,
     locked,
     nodeStates,
+    nodeActions,
+    onLink: setPicker,
     onNotice,
     onOpenNode,
     onOpenLink,
-    onLogs,
-    onDownloadLogs,
-    onSnapshot,
-    onRestore,
-    onShell,
-    onConversation,
-    onDisplay,
-    onRestartNode,
-    onResetNode,
     onSaveToMyNodes,
     foreign,
     onAddNodeAt,
@@ -548,22 +532,17 @@ export function TopologyCanvas({
       rootRef.current?.focus();
       return;
     }
+    const startNode = focusedNode ?? (selection.nodes.length === 1 ? selection.nodes[0] : undefined);
     if (
       !readOnly &&
       savedSingleKeyShortcuts() &&
       e.key.toLowerCase() === 'l' &&
       !mod &&
       !e.altKey &&
-      focusedNode
+      startNode
     ) {
-      const node = model.nodes.find((n) => n.node.name === focusedNode);
-      const port = node?.node.interfaces.find(
-        (i) => !linkRefusal(model.links, focusedNode, i) && (i.medium === 'ethernet' || i.medium === 'wifi'),
-      );
-      if (port && (port.medium === 'ethernet' || port.medium === 'wifi')) {
-        e.preventDefault();
-        setPicker({ node: focusedNode, iface: port.name, medium: port.medium });
-      } else if (node) onNotice?.(`${node.node.name} has no free Ethernet or Wi-Fi port to link from.`);
+      e.preventDefault();
+      setPicker(startNode);
       return;
     }
     if (e.key === ' ' && !space && !focusedNode && !focusedDrawing) {
@@ -613,6 +592,7 @@ export function TopologyCanvas({
   const singleDrawing =
     selection.drawings.length === 1 && selection.nodes.length === 0 ? selection.drawings[0] : undefined;
 
+  const pickerNode = model.nodes.find((n) => n.node.name === picker);
   const linkFrom =
     gesture?.kind === 'link' ? model.nodes.find((n) => n.node.name === gesture.from.node) : undefined;
 
@@ -709,16 +689,7 @@ export function TopologyCanvas({
             {...(onOpenNode ? { onNodeOpen: onOpenNode } : {})}
             {...(onOpenBus ? { onBusOpen: onOpenBus } : {})}
             {...(onOpenInterface ? { onInterfaceOpen: onOpenInterface } : {})}
-            nodeActions={{
-              ...(onLogs && { onLogs }),
-              ...(onShell && { onShell }),
-              ...(onDisplay && { onDisplay }),
-              ...(onStopNode && { onStop: onStopNode }),
-              ...(onStartNode && { onStart: onStartNode }),
-              ...(onRestartNode && { onRestart: onRestartNode }),
-              ...(onSnapshot && { onSnapshot }),
-              ...(onRestore && { onRestore }),
-            }}
+            {...(nodeActions && { nodeActions })}
           />
           {(guides.length > 0 || gesture?.kind === 'link') && (
             <svg className="sc-canvas__overlay" width={worldW} height={worldH} aria-hidden>
@@ -753,20 +724,20 @@ export function TopologyCanvas({
 
         {!gesture && !readOnly && <SelectionBar canvas={canvas} onNotice={onNotice} />}
 
-        {picker && (
+        {picker && pickerNode && (
           <LinkPicker
-            from={picker}
+            from={pickerNode}
             nodes={model.nodes}
             links={model.links}
-            onChoose={(to) => {
-              const result = canvas.link(picker, to);
+            onChoose={(start, to) => {
+              const result = canvas.link(start, to);
               if (!result.ok) onNotice?.(`Cannot link to ${to}: ${result.text}.`);
               setPicker(undefined);
-              focusItem('node', picker.node);
+              focusItem('node', picker);
             }}
             onCancel={() => {
               setPicker(undefined);
-              focusItem('node', picker.node);
+              focusItem('node', picker);
             }}
           />
         )}

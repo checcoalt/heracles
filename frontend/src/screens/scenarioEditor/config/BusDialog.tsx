@@ -11,7 +11,8 @@ export interface BusDialogProps {
   taps: readonly { node: string; iface: string }[];
   /** Why a name cannot be used; undefined when it can. */
   nameError: (name: string) => string | undefined;
-  readOnly?: boolean;
+  /** Why nothing can change now: the fields are read only, with this reason. */
+  locked?: string | undefined;
   /** `bitrate` is undefined while nobody chose one. */
   onSave: (next: { name: string; bitrate: number | undefined }) => void;
   /** Delete the bus; its members keep their CAN interfaces. When absent there is no Delete. */
@@ -21,14 +22,12 @@ export interface BusDialogProps {
   onClose: () => void;
 }
 
-const LOCKED = 'Stop the scenario to change the bus.';
-
 /** A CAN bus's dialog: its name, its bitrate and its members. A draft until Save. */
 export function BusDialog({
   bus,
   taps,
   nameError,
-  readOnly = false,
+  locked,
   onSave,
   onDelete,
   onOpenNode,
@@ -39,7 +38,7 @@ export function BusDialog({
   const [touched, setTouched] = useState(false);
   const dirty = name !== bus.name || rate !== bus.bitrate;
   const error = nameError(name);
-  const lock = readOnly ? { disabledReason: LOCKED } : {};
+  const lock = locked ? { disabledReason: locked } : {};
 
   const save = () => {
     setTouched(true);
@@ -68,10 +67,10 @@ export function BusDialog({
       }
       dirty={dirty}
       dirtyName={bus.name}
-      {...(readOnly ? {} : { onSaveAndClose: save })}
+      {...(locked ? {} : { onSaveAndClose: save })}
       onClose={onClose}
       footer={(requestClose) =>
-        readOnly ? (
+        locked ? (
           <Button label="Close" onClick={requestClose} />
         ) : (
           <>
@@ -112,7 +111,7 @@ export function BusDialog({
           options={CAN_BITRATES.map((r) => ({
             value: String(r.value),
             label: r.label,
-            ...(readOnly ? { disabledReason: LOCKED } : {}),
+            ...lock,
           }))}
           value={String(rate ?? DEFAULT_CAN_BITRATE)}
           onChange={(v) => {

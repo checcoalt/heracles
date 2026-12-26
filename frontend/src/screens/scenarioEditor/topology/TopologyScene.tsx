@@ -16,7 +16,8 @@ import {
   type LinkEnd,
 } from './geometry';
 import type { PinTarget } from './NodePin';
-import { TopologyNode, type NodeActions } from './TopologyNode';
+import type { NodeActions } from './nodeActions';
+import { TopologyNode } from './TopologyNode';
 import type { Medium, NodeZoom, TopologyNodeData } from './types';
 import { bitrateText, busTaps, farEnds } from './wiring';
 import { useHover } from './useHover';

@@ -48,7 +48,7 @@ header says Recording when the backend records its run, whoever deployed it.
 A scenario with an actor node always records: "Always recorded" with a lock replaces the switch,
 and its reason is the tooltip and the accessible text. The More menu holds Edit details,
 Duplicate, Export archive, Save canvas as SVG, Record canvas video, Keyboard shortcuts and Clear
-canvas; Clear canvas stays listed while the canvas is locked, unavailable with the reason.
+canvas; Clear canvas stays listed while the canvas is locked or empty, unavailable with the reason.
 
 ## Behavior
 
@@ -57,7 +57,8 @@ canvas; Clear canvas stays listed while the canvas is locked, unavailable with t
   library repeats nothing: its types stay readable and open their cards, which say it where the Add
   button would be, but cannot be dragged.
 - **Lock canvas** (View menu) protects the canvas from accidental changes in the same way, with a
-  note that says how to turn it off. The configuration dialogs still open and save.
+  note that says how to turn it off. The node, link and bus dialogs open read only in both cases, with
+  the same reason.
 - **Terminal:** it opens by itself on the deploy tab when a deploy starts or fails, also when the
   editor opens on such a scenario. Ctrl+J shows and hides it.
 - **Library:** Add node and the N key toggle it. Its groups open and close, and the closed ones are
@@ -106,8 +107,10 @@ The card shows only the fields the type sets:
 **Add to canvas** names the node with the type id and the first free number (`nextNodeName`: the
 first OpenPLC is `openplc-1`) and puts it at the middle of the view, on the nearest free grid place
 that keeps one grid step from every node and bus (`nearestFreeSlot`, both in `insertion.ts`). A
-success toast "Added openplc-3" offers Undo, which takes back that addition and nothing else (`undoAdd`); a toast with an action stays until it is closed, as
-the Toast guidelines require.
+success toast "Added openplc-3" offers Undo, which takes back that addition and nothing else (`undoAdd`). That of
+"Canvas cleared" is the engine's undo, and its toast closes at the next change. A toast with an action
+otherwise stays until it is closed, as the Toast guidelines require; on a canvas locked since, its Undo
+says why instead.
 
 ## The canvas engine
 

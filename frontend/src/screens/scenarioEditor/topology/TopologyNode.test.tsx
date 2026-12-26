@@ -1,9 +1,10 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import { HMI, LINKS, NEAR_BUSES, NEAR_NODES, PLC, SWITCH } from './sampleTopology';
+import { runActions } from './nodeActions';
 import { TopologyNode } from './TopologyNode';
 import { TopologyScene } from './TopologyScene';
 import { farEnds } from './wiring';
@@ -123,6 +124,66 @@ describe('TopologyNode', () => {
     expect(screen.queryByRole('button', { name: 'Open display' })).toBeNull();
   });
 
+  it('keeps on the card of a running vm the actions used most, and the others for its menu', () => {
+    const run = vi.fn();
+    const wire = create(NodeSchema, {
+      runtime: 'vm',
+      vm: { display: 'graphical' },
+      url: 'http://127.0.0.1:8080',
+    });
+    const actions = {
+      onShell: run,
+      onLogs: run,
+      onDownloadLogs: run,
+      onDisplay: run,
+      onSnapshot: run,
+      onRestore: run,
+      onStop: run,
+      onStart: run,
+      onRestart: run,
+      onReset: run,
+    };
+    render(
+      <TopologyNode
+        node={{ ...HMI, wire }}
+        zoom="card"
+        status="running"
+        selected
+        onOpen={run}
+        actions={actions}
+      />,
+    );
+    const bar = within(screen.getByRole('group', { name: 'hmi-1 actions' }));
+    const names = ['Shell', 'Logs', 'Open display', 'Stop node', 'Restart node', 'Configure'];
+    expect(bar.getAllByRole('button')).toEqual(names.map((name) => bar.getByRole('button', { name })));
+  });
+
+  it('stops and starts no node that holds hardware of the host: the menu says why, the card has neither', () => {
+    const run = vi.fn();
+    const on = { onLogs: run, onStop: run, onStart: run, onRestart: run, onReset: run };
+    const device = { ...HMI, wire: create(NodeSchema, { runtime: 'hardware' }) };
+    const card = { name: 'wlan0', medium: 'wifi' as const, edge: 'top' as const, hostRadio: 'lab-radio' };
+    for (const node of [device, { ...PLC, interfaces: [card] }]) {
+      const [logs, ...held] = [
+        ...runActions(node, 'running', on),
+        ...runActions(node, 'stopped', on).slice(1),
+      ];
+      expect(logs).toMatchObject({ label: 'Logs', onCard: true });
+      expect(held.map((a) => a.label)).toEqual([
+        'Stop node',
+        'Restart node',
+        'Reset node',
+        'Start node',
+        'Reset node',
+      ]);
+      for (const a of held) {
+        expect(a.onCard).toBe(false);
+        expect(a.disabledReason).toMatch(/hardware of the host/);
+      }
+    }
+    expect(runActions(PLC, 'running', on).every((a) => a.disabledReason === undefined)).toBe(true);
+  });
+
   it('restarts a node that runs, and starts one that does not', async () => {
     const onRestart = vi.fn();
     const card = (status: 'running' | 'paused' | 'stopped') => (
@@ -135,13 +196,13 @@ describe('TopologyNode', () => {
       />
     );
     const { rerender } = render(card('running'));
-    await userEvent.click(screen.getByRole('button', { name: 'Restart plc-1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Restart node' }));
     expect(onRestart).toHaveBeenCalledExactlyOnceWith('plc-1');
     rerender(card('paused'));
-    expect(screen.queryByRole('button', { name: 'Restart plc-1' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Restart node' })).toBeNull();
     rerender(card('stopped'));
-    expect(screen.queryByRole('button', { name: 'Restart plc-1' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Start plc-1' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Restart node' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start node' })).toBeTruthy();
   });
 
   it('shows the state in place of the type while deployed', () => {

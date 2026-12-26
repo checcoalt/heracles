@@ -21,7 +21,7 @@ function Harness({
   locked,
   model = MODEL,
   ...rest
-}: Partial<Pick<TopologyCanvasProps, 'locked' | 'onNotice' | 'nodeStates' | 'onResetNode'>> & {
+}: Partial<Pick<TopologyCanvasProps, 'locked' | 'nodeStates' | 'nodeActions' | 'onNotice'>> & {
   model?: typeof MODEL;
 }) {
   const canvas = useCanvas(model, 'swat-s1');
@@ -199,13 +199,62 @@ describe('TopologyCanvas', () => {
     render(<Harness />);
     body('plc-1').focus();
     await user.keyboard('l');
-    const picker = screen.getByRole('dialog', { name: 'Link plc-1 eth2' });
+    const picker = screen.getByRole('dialog', { name: 'Link plc-1' });
     expect(picker.textContent).toContain('ecu-1');
     await user.type(screen.getByRole('combobox', { name: 'Filter nodes' }), 'sw');
     await user.keyboard('{Enter}');
     expect(state().links).toBe(LINKS.length + 1);
     expect(state().undo).toMatch(/^Undo link of plc-1 eth2 to sw-1 /);
     expect(document.activeElement).toBe(body('plc-1'));
+  });
+
+  /** Two nodes just placed, with no port. */
+  const BARE: CanvasModel = {
+    ...MODEL,
+    links: [],
+    buses: [],
+    nodes: ['device-1', 'device-2'].map((name, i) => ({
+      node: { ...HMI, name, interfaces: [], wire: create(NodeSchema, { runtime: 'hardware' }) },
+      x: 40 + 400 * i,
+      y: 200,
+    })),
+  };
+
+  it.each(['the menu', 'L with the focus on the canvas'])(
+    'links two nodes with no port from %s',
+    async (from) => {
+      const user = userEvent.setup();
+      render(<Harness model={BARE} />);
+      if (from === 'the menu') {
+        fireEvent.contextMenu(body('device-1'), { clientX: 60, clientY: 220 });
+        await user.click(
+          within(menuNamed('Actions for device-1')).getByRole('menuitem', { name: /Link to/, hidden: true }),
+        );
+      } else {
+        drag(element('.sc-topo-scene'), [10, 150], [330, 330]);
+        expect(state().sel).toEqual(['device-1']);
+        await user.keyboard('l');
+      }
+      expect(screen.getByRole('dialog', { name: 'Link device-1' }).textContent).toContain(
+        'new eth1 to new eth1',
+      );
+      await user.keyboard('{Enter}');
+      expect(state().links).toBe(1);
+      expect(body('device-1').matches(':focus')).toBe(true);
+      expect(state().undo).toBe('Undo link of device-1 eth1 to device-2 eth1');
+      await user.keyboard('{Control>}z{/Control}');
+      expect(state().links).toBe(0);
+      expect(screen.queryByRole('button', { name: /^eth1, / })).toBeNull();
+    },
+  );
+
+  it('creates the port a cable is dropped on', () => {
+    const [near, far] = [NEAR_NODES.find((n) => n.node.name === 'plc-1'), BARE.nodes[1]];
+    if (!near || !far) throw new Error('no nodes');
+    render(<Harness model={{ ...BARE, nodes: [near, far] }} />);
+    document.elementFromPoint = () => element('[data-node="device-2"]');
+    drag(element('[data-node="plc-1"] [data-pin="eth2"]'), [160, 260], [500, 240]);
+    expect(state().undo).toBe('Undo link of plc-1 eth2 to device-2 eth1');
   });
 
   it('draws a link by dragging from a pin onto a node', () => {
@@ -301,7 +350,12 @@ describe('TopologyCanvas', () => {
       const canvas = useCanvas(model, 'swat-vm');
       const nodeStates = { [HMI.name]: 'running' as const };
       return (
-        <TopologyCanvas canvas={canvas} label="Topology" nodeStates={nodeStates} onDisplay={onDisplay} />
+        <TopologyCanvas
+          canvas={canvas}
+          label="Topology"
+          nodeStates={nodeStates}
+          nodeActions={{ onDisplay }}
+        />
       );
     }
     render(<Deployed />);
@@ -317,16 +371,18 @@ describe('TopologyCanvas', () => {
     const del = within(menu).getByRole('menuitem', { name: /Delete/, hidden: true });
     expect(del.getAttribute('aria-disabled')).toBe('true');
     expect(del.textContent).toContain('Stop the scenario to change the topology.');
+    const link = within(menu).getByRole('menuitem', { name: /Link to/, hidden: true });
+    expect(link.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('offers Reset node in the menu of a deployed node', async () => {
     const user = userEvent.setup();
-    const onResetNode = vi.fn();
-    render(<Harness nodeStates={{ 'ecu-1': 'stopped' }} onResetNode={onResetNode} />);
+    const onReset = vi.fn();
+    render(<Harness nodeStates={{ 'ecu-1': 'stopped' }} nodeActions={{ onReset }} />);
     fireEvent.contextMenu(body('ecu-1'), { clientX: 320, clientY: 500 });
     const menu = menuNamed('Actions for ecu-1');
     await user.click(within(menu).getByRole('menuitem', { name: /Reset node/, hidden: true }));
-    expect(onResetNode).toHaveBeenCalledWith('ecu-1');
+    expect(onReset).toHaveBeenCalledWith('ecu-1');
   });
 
   it('selects a link by its line, deletes it with Delete, and offers it in a right-click menu', async () => {

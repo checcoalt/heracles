@@ -72,6 +72,7 @@ import { BusDialog } from './config/BusDialog';
 import { LinkDialog } from './config/LinkDialog';
 import { LiveLinkDialog } from './config/LiveLinkDialog';
 import type { LiveSignal } from '../../api/run';
+import type { NodeActions } from './topology/nodeActions';
 import { linkKey } from './topology/TopologyScene';
 import type { Directions, LiveLink } from '../../api/conditioning';
 import { TopologyCanvas } from './canvas/TopologyCanvas';
@@ -86,7 +87,7 @@ import {
   occupiedRects,
   usageByType,
 } from './canvas/editorData';
-import { nodeBox, type CanvasApi } from './canvas/useCanvas';
+import { CLEARING, nodeBox, type CanvasApi } from './canvas/useCanvas';
 import { busTaps } from './topology/wiring';
 import { centerOn, visibleBox } from './canvas/viewport';
 import { ViewOverlays, oneCardAtATime } from './views/ViewOverlays';
@@ -323,6 +324,18 @@ export function ScenarioEditor({
   const images = files.filter(isImagePath);
   const deployed = isDeployed(run.phase);
   const locked = lockReason(deployed, view.locked);
+  const lockedNow = useRef(locked);
+  useEffect(() => {
+    lockedNow.current = locked;
+  });
+  /** A toast's Undo: the toast outlives the edit, so it asks whether the canvas is locked by then. */
+  const undoAction = (undo: () => void) => ({
+    label: 'Undo',
+    onClick: () => {
+      if (lockedNow.current) toast({ tone: 'info', text: lockedNow.current });
+      else undo();
+    },
+  });
   const showLibrary = libraryShown(widthClass, libraryOpen && (!medium || libraryAsked), panel !== undefined);
   const toggleLibrary = () => {
     const next = !showLibrary;
@@ -476,14 +489,16 @@ export function ScenarioEditor({
     toast({
       tone: 'success',
       text: `Added ${name}`,
-      action: {
-        label: 'Undo',
-        onClick: () => {
-          engine.undoAdd(added);
-        },
-      },
+      action: undoAction(() => {
+        engine.undoAdd(added);
+      }),
     });
   };
+  // The toast of a clearing offers the engine's undo, so it closes once the clearing is not the latest step.
+  const closeCleared = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (engine.undoLabel !== `Undo ${CLEARING}`) closeCleared.current?.();
+  }, [engine.undoLabel]);
   /** The nodes whose type came with the scenario and is not in the library. */
   const inLibrary = new Set(library.map((t) => t.id));
   const foreign = new Set(
@@ -525,6 +540,42 @@ export function ScenarioEditor({
     else onRestartNode?.(name);
   };
 
+  /** What the menu and the card of a deployed node offer. */
+  const nodeActions: NodeActions = {
+    ...(onOpenTerminalTab && {
+      onShell: showNodeTab('shell'),
+      onLogs: showNodeTab('logs'),
+      onConversation: showNodeTab('conversation'),
+    }),
+    ...(onDownloadLogs && {
+      onDownloadLogs: (node) => {
+        setDialog({ kind: 'logs', node });
+      },
+    }),
+    onDisplay: (node) => {
+      window.open(displayPath(scenario.id, node), '_blank', 'noopener');
+    },
+    ...(snapshots && {
+      onSnapshot: (node) => {
+        openSnapshots('snapshot', node);
+      },
+      onRestore: (node) => {
+        openSnapshots('restore', node);
+      },
+    }),
+    ...(run.phase === 'running' && {
+      ...(onStopNode && { onStop: onStopNode }),
+      ...(onStartNode && { onStart: onStartNode }),
+      ...(onRestartNode && { onRestart: restart }),
+      ...(onResetNode && {
+        onReset: (node) => {
+          setDialog({ kind: 'reset', node });
+        },
+      }),
+    }),
+  };
+
+  const clearOff = locked ?? (canvasEmpty(engine.model) ? 'The canvas is empty.' : undefined);
   const more: MenuEntry[] = [
     ...(medium && run.phase === 'stopped'
       ? [{ kind: 'item' as const, label: 'Build images', icon: BuildIcon, onSelect: actions.onBuild }]
@@ -582,7 +633,7 @@ export function ScenarioEditor({
       label: 'Clear canvas',
       icon: TrashIcon,
       danger: true,
-      ...(locked && { disabledReason: locked }),
+      ...(clearOff && { disabledReason: clearOff }),
       onSelect: () => {
         runMore('clear');
       },
@@ -732,40 +783,11 @@ export function ScenarioEditor({
               onOpenInterface={(node, iface) => {
                 configure(node, 'Interfaces', iface);
               }}
-              {...(onOpenTerminalTab && {
-                onLogs: showNodeTab('logs'),
-                onShell: showNodeTab('shell'),
-                onConversation: showNodeTab('conversation'),
-              })}
-              onDisplay={(name) => {
-                window.open(displayPath(scenario.id, name), '_blank', 'noopener');
-              }}
               {...(onSaveType && { onSaveToMyNodes: saveTypeOf, foreign })}
               onOpenLink={setOpenLink}
               linkMarks={marks}
               {...(nodeStates && { nodeStates })}
-              {...(onStopNode && { onStopNode })}
-              {...(onStartNode && { onStartNode })}
-              {...(onRestartNode && run.phase === 'running' && { onRestartNode: restart })}
-              {...(onResetNode &&
-                run.phase === 'running' && {
-                  onResetNode: (name: string) => {
-                    setDialog({ kind: 'reset', node: name });
-                  },
-                })}
-              {...(snapshots && {
-                onSnapshot: (name: string) => {
-                  openSnapshots('snapshot', name);
-                },
-                onRestore: (name: string) => {
-                  openSnapshots('restore', name);
-                },
-              })}
-              {...(onDownloadLogs && {
-                onDownloadLogs: (name: string) => {
-                  setDialog({ kind: 'logs', node: name });
-                },
-              })}
+              nodeActions={nodeActions}
               onOpenBus={setOpenBus}
               onDeleteBus={engine.removeBus}
               onAddNodeAt={(at) => {
@@ -857,10 +879,10 @@ export function ScenarioEditor({
                 what={contentWords(engine.model)}
                 onClear={() => {
                   engine.clearAll();
-                  toast({
+                  closeCleared.current = toast({
                     tone: 'success',
                     text: 'Canvas cleared.',
-                    action: { label: 'Undo', onClick: engine.undo },
+                    action: undoAction(engine.undo),
                   });
                 }}
                 onClose={() => {
@@ -874,6 +896,7 @@ export function ScenarioEditor({
                 taken={new Set(engine.model.nodes.map((n) => n.node.name).filter((n) => n !== openNode.name))}
                 ctx={configContext(engine.model, files, protocolLibrary)}
                 deployed={deployed}
+                locked={locked}
                 {...(runtimeOf && { runtime: runtimeOf(openNode.name) })}
                 problems={
                   problems?.problems.filter(
@@ -913,7 +936,7 @@ export function ScenarioEditor({
             {dialogLink && openLink && !(liveLink && onConditionLink) && (
               <LinkDialog
                 link={dialogLink}
-                readOnly={deployed}
+                locked={locked}
                 onSave={(aToB, bToA) => {
                   engine.setLinkConditioning(openLink, aToB, bToA);
                 }}
@@ -926,16 +949,14 @@ export function ScenarioEditor({
               <BusDialog
                 bus={dialogBus}
                 taps={busTaps(engine.model.nodes, dialogBus.name)}
-                readOnly={deployed}
+                locked={locked}
                 nameError={(name) => busNameError(engine.model, dialogBus.name, name)}
                 onSave={(next) => {
                   engine.saveBus(dialogBus.name, next);
                 }}
-                {...(!locked && {
-                  onDelete: () => {
-                    engine.removeBus(dialogBus.name);
-                  },
-                })}
+                onDelete={() => {
+                  engine.removeBus(dialogBus.name);
+                }}
                 onOpenNode={(name) => {
                   setOpenBus(undefined);
                   configure(name);

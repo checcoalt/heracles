@@ -10,7 +10,7 @@ import { busTaps } from '../topology/wiring';
 import { copy, freeName, paste, pasteMessage } from './clipboard';
 import { addressOf, formatIp, nextFreeAddress, parseCidr } from './ipv4';
 import { SAMPLE_MODEL } from './sampleModel';
-import { linkTarget, nextIfaceName, targetNote } from './linking';
+import { linkBetween, linkEnds, linkTarget, nextIfaceName, type LinkTarget } from './linking';
 import type { CanvasModel } from './model';
 import { saveNodeData } from './rename';
 
@@ -157,6 +157,9 @@ describe('linking', () => {
       to,
     );
 
+  /** The two ends of a link, or why there is none. */
+  const said = (t: LinkTarget) => (t.ok ? linkEnds(t) : t.reason);
+
   it('ends on a free port, a new interface, or says why not', () => {
     const plc1 = placed(plc('plc-1', '10.10.0.11/24'));
     const hmi = placed(plc('hmi-1', '10.10.0.21/24'));
@@ -170,15 +173,57 @@ describe('linking', () => {
       ...plc('sw-1', ''),
       interfaces: [{ name: 'eth1', medium: 'ethernet', edge: 'top' }],
     });
-    expect(targetNote(target(plc1, 'eth2', full, cabled))).toBe('new eth2');
-    expect(targetNote(target(plc1, 'eth2', onRuntime(full, 'hardware'), cabled))).toBe('no free port');
-    expect(targetNote(target(radio('ap-1', {}), 'wlan0', onRuntime(hmi, 'vm')))).toBe('no Wi-Fi');
-    expect(targetNote(target(hmi, 'eth1', hmi))).toBe('the same node');
+    expect(said(target(plc1, 'eth2', full, cabled))).toBe('eth2 to new eth2');
+    const device = placed({ ...plc('device-1', ''), interfaces: [] });
+    expect(said(target(plc1, 'eth2', onRuntime(device, 'hardware')))).toBe('eth2 to new eth1');
+    for (const runtime of ['vm', 'hardware'])
+      expect(said(target(radio('ap-1', {}), 'wlan0', onRuntime(hmi, runtime)))).toBe('no Wi-Fi');
+    expect(said(target(hmi, 'eth1', hmi))).toBe('the same node');
+  });
+
+  it('starts from the first free port that reaches the other node, else from a new Ethernet one', () => {
+    const plc1 = placed(plc('plc-1', ''));
+    const hmi = placed(plc('hmi-1', ''));
+    const eth = (name: string): NodeInterface => ({ name, medium: 'ethernet', edge: 'top' });
+    const withEth = (n: PlacedNode): PlacedNode => ({
+      ...n,
+      node: { ...n.node, interfaces: [...n.node.interfaces, eth('eth1')] },
+    });
+    const ap = withEth(radio('ap-1', {}));
+    const station = radio('flow-1', { role: 'station' });
+    const mesh = radio('m-1', { role: 'mesh' });
+    const between = (from: PlacedNode, to: PlacedNode, links: SceneLink[] = []) =>
+      said(linkBetween({ nodes: [from, to], links }, from, to));
+    expect(between(plc1, hmi, [wire('sw-1', 'plc-1')])).toBe('eth2 to eth1');
+    expect(between(plc1, hmi, [wire('sw-1', 'plc-1'), wire('sw-1', 'plc-1', 'eth2')])).toBe(
+      'new eth3 to eth1',
+    );
+    expect(between(ap, station)).toBe('wlan0 to wlan0');
+    expect(between(ap, hmi)).toBe('eth1 to eth1');
+    expect(between(ap, hmi, [wire('sw-1', 'ap-1')])).toBe('new eth2 to eth1');
+    expect(between(mesh, hmi)).toBe('new eth1 to eth1');
+    expect(between(mesh, radio('m-2', { role: 'mesh' }))).toBe('wlan0 to wlan0');
+    expect(between(radio('mon', { role: 'monitor' }), hmi)).toBe('new eth1 to eth1');
+  });
+
+  it.each([
+    ['right', 'left', 600, 100],
+    ['left', 'right', -600, 100],
+    ['bottom', 'top', 300, 300],
+    ['top', 'bottom', 300, -300],
+  ] as const)('gives both ends the port they lack, on the edges that face: %s and %s', (near, far, x, y) => {
+    const bare = (name: string) => ({ ...plc(name, ''), interfaces: [] });
+    expect(target(placed(bare('a')), 'eth1', placed(bare('b'), x, y))).toMatchObject({
+      ok: true,
+      start: { name: 'eth1', medium: 'ethernet', edge: near },
+      end: { name: 'eth1', medium: 'ethernet', edge: far },
+      isNew: true,
+    });
   });
 
   it('draws no second cable from a port', () => {
     const [a, b] = [placed(plc('plc-1', '')), placed(plc('hmi-1', ''))];
-    expect(targetNote(target(a, 'eth1', b, [wire('plc-1', 'sw-1')]))).toBe('eth1 is linked already');
+    expect(said(target(a, 'eth1', b, [wire('plc-1', 'sw-1')]))).toBe('eth1 is linked already');
   });
 
   it('pairs an access point with stations, which take its network', () => {
@@ -204,12 +249,10 @@ describe('linking', () => {
       enterprise: { radius: '10.0.0.5:1812', eap: 'tls', identity: '' },
       radiusSecret: 's3cret',
     });
-    expect(targetNote(target(enterprise, 'wlan0', other))).toMatch(/its own credentials/);
-    expect(targetNote(target(radio('ap-1', { ssid: '' }), 'wlan0', other))).toBe(
-      'configure ap-1 wlan0 first',
-    );
-    expect(targetNote(target(radio('ap-1', { hostRadio: 'wlp2s0' }), 'wlan0', other))).toMatch(/real radio/);
-    expect(targetNote(target(radio('mon', { role: 'monitor' }), 'wlan0', other))).toMatch(/only captures/);
+    expect(said(target(enterprise, 'wlan0', other))).toMatch(/its own credentials/);
+    expect(said(target(radio('ap-1', { ssid: '' }), 'wlan0', other))).toBe('configure ap-1 wlan0 first');
+    expect(said(target(radio('ap-1', { hostRadio: 'wlp2s0' }), 'wlan0', other))).toMatch(/real radio/);
+    expect(said(target(radio('mon', { role: 'monitor' }), 'wlan0', other))).toMatch(/only captures/);
   });
 
   it('keeps the linked stations and the whole mesh on a network that changed', () => {
