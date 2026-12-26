@@ -11,9 +11,11 @@ An outstation serves ``input`` points from the backend, raising events
 ``bo``/``ao`` ``output`` point also accepts the master's commands (CROB,
 analog output block), which write the backend, while its status follows the
 backend. A master polls the outstation (an integrity poll on connecting and
-every ``integrity_interval``, a class 1/2/3 event poll every interval) into
-its ``input`` points, and commands its ``bo``/``ao`` ``output`` points when
-their value changes, by direct operate or select-before-operate.
+every ``integrity_interval``, a class 1/2/3 event poll every interval, with an
+integrity poll when the outstation says it dropped events) into its ``input``
+points, and commands its ``bo``/``ao`` ``output`` points when their value
+changes, by direct operate or select-before-operate; a refused command goes out
+again at the next poll.
 """
 
 from __future__ import annotations
@@ -26,8 +28,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
-from dnp3.core.enums import ControlCode, OperationType, TripCloseCode
-from dnp3.core.flags import AnalogQuality, BinaryQuality, CounterQuality
+from dnp3.core.enums import CommandStatus, ControlCode, OperationType, TripCloseCode
+from dnp3.core.flags import IIN, AnalogQuality, BinaryQuality, CounterQuality
 from dnp3.database import (
     AnalogInputConfig,
     AnalogOutputConfig,
@@ -312,6 +314,34 @@ class _CommandHandler:
         return CommandResult.not_supported("counter freeze")
 
 
+class _Master(Master):
+    """dnp3py's master, keeping the answer to a command, whose status it does not read."""
+
+    #: The last application fragment received.
+    answer = b""
+
+    def process_response(self, data: bytes) -> ResponseInfo | None:
+        """Keep the fragment, then process it as the library does."""
+        self.answer = data
+        return super().process_response(data)
+
+
+def _command_fault(answer: bytes) -> str | None:
+    """Return why the outstation refused a command, from its answer; None when it accepted.
+
+    The answer to a request of one command is a 4-byte header, then the command
+    echoed with its status in the last byte. An outstation that cannot even
+    parse the request echoes nothing.
+    """
+    if len(answer) <= 4:
+        return "no status in the answer"
+    try:
+        status = CommandStatus(answer[-1])
+    except ValueError:
+        return f"status {answer[-1]}"
+    return None if status == CommandStatus.SUCCESS else status.name
+
+
 class _SoeHandler:
     """dnp3py's sequence-of-events handler writing polled values into the master's points."""
 
@@ -380,11 +410,12 @@ class Dnp3Stack(ProtocolStack):
         self._loop = EventLoopThread()
         # Outstation state.
         self._database: Database | None = None
+        self._outstation: Outstation | None = None
         self._outstation_runner: OutstationTcpRunner | None = None
         self._serve_task: asyncio.Task[None] | None = None
         self._published: dict[str, SignalValue] = {}
         # Master state.
-        self._master: Master | None = None
+        self._master: _Master | None = None
         self._master_runner: MasterTcpRunner | None = None
         self._last_integrity = -math.inf
         self._faults = Faults("dnp3")
@@ -470,6 +501,7 @@ class Dnp3Stack(ProtocolStack):
             database=database,
             handler=_CommandHandler(self),
         )
+        self._outstation = outstation
         runner = OutstationTcpRunner(
             outstation=outstation, host=self._link.host, port=self._link.port
         )
@@ -495,6 +527,20 @@ class Dnp3Stack(ProtocolStack):
             if self._published.get(name) != value:
                 self._published[name] = value
                 self._update(point, value)
+        self._clear_overflow()
+
+    def _clear_overflow(self) -> None:
+        """Stop announcing dropped events once their buffer has room, which dnp3py never does."""
+        outstation = self._outstation
+        if outstation is None:
+            return
+        buffer = outstation.database.event_buffer
+        classes = (buffer.class1, buffer.class2, buffer.class3)
+        # Full until a master reads it, so the master has seen the indication
+        if buffer.has_overflow and all(c.count < c.max_size for c in classes):
+            for event_class in classes:
+                event_class.reset_overflow()
+            outstation._state.clear_event_overflow()
 
     def _update(self, point: Dnp3Point, value: SignalValue) -> None:
         """Set a point's value in the outstation's database."""
@@ -523,11 +569,14 @@ class Dnp3Stack(ProtocolStack):
             if master is None or runner is None:
                 master, runner = await self._open()
             now = time.monotonic()
-            if now - self._last_integrity >= self._integrity_interval:
+            due = now - self._last_integrity >= self._integrity_interval
+            if not due:
+                answers = await runner.class_poll()
+                # Events were dropped: only the static values tell what changed
+                due = any(IIN.EVENT_BUFFER_OVERFLOW in answer.iin for answer in answers)
+            if due:
                 await runner.integrity_poll()
                 self._last_integrity = now
-            else:
-                await runner.class_poll()
             await self._send_commands(master, runner)
         except Exception as error:
             self._faults.report(peer, repr(error), kind="peer")
@@ -537,9 +586,9 @@ class Dnp3Stack(ProtocolStack):
         self._faults.report(peer, None, kind="peer")
         return True
 
-    async def _open(self) -> tuple[Master, MasterTcpRunner]:
+    async def _open(self) -> tuple[_Master, MasterTcpRunner]:
         """Open the association and return it; the next poll is an integrity poll."""
-        master = Master(
+        master = _Master(
             handler=_SoeHandler(self),
             config=MasterConfig(
                 address=self._link.master_address,
@@ -554,13 +603,15 @@ class Dnp3Stack(ProtocolStack):
         self._commanded.clear()
         return master, runner
 
-    async def _send_commands(self, master: Master, runner: MasterTcpRunner) -> None:
-        """Command every ``output`` point whose backend value changed since the last command."""
+    async def _send_commands(self, master: _Master, runner: MasterTcpRunner) -> None:
+        """Command every ``output`` point whose value changed since the last command accepted."""
         for name, point in self._points.items():
             if point.direction != "output":
                 continue
             value = self._backend.read_point(PointRef(name, point.dtype))
             if name in self._commanded and self._commanded[name] == value:
+                # Nothing to send: a refusal of another value is over
+                self._faults.report(name, None, kind="command")
                 continue
             builder = CommandBuilder()
             if point.group == "bo":
@@ -570,12 +621,18 @@ class Dnp3Stack(ProtocolStack):
             else:
                 # A command carries no quality flag, so its value stops at the int32 limits
                 builder.add_analog(point.index, float(saturate(_to_raw(point, value), *_INT32)[0]))
+            fault: str | None = None
             if self._command_mode == "sbo":
                 await runner.request(master.build_select(builder.build_select()))
-                await runner.request(master.build_operate(builder.build_operate()))
+                fault = _command_fault(master.answer)
+                if fault is None:
+                    await runner.request(master.build_operate(builder.build_operate()))
             else:
                 await runner.request(master.build_direct_operate(builder.build_direct_operate()))
-            self._commanded[name] = value
+            fault = fault or _command_fault(master.answer)
+            self._faults.report(name, fault, kind="command")
+            if fault is None:
+                self._commanded[name] = value
 
     async def _close(self) -> None:
         """Close the association, if open."""
@@ -602,4 +659,5 @@ class Dnp3Stack(ProtocolStack):
             if self._serve_task is not None:
                 await asyncio.gather(self._serve_task, return_exceptions=True)
             self._outstation_runner, self._serve_task, self._database = None, None, None
+            self._outstation = None
         await self._close()

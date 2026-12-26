@@ -230,11 +230,17 @@ Modbus and EtherNet/IP leave this conversion to the device, and real devices dif
 limit is Heracles's choice.
 
 An MQTT message a client cannot decode is dropped with one WARN per point or topic, and the session
-goes on. A JSON payload is `{"value": ..., "timestamp": ...}`, the timestamp being when the value was
-acquired, in milliseconds since the epoch; a received one without such a timestamp dates from its
-arrival. In plain and JSON a value the node's data table has never held is not published. A Sparkplug B rebirth repeats the `bdSeq`
-of the session's will, and a host logs the death its edge node announces as `mqtt edge failed`. A
-broker that ends by itself is one ERROR line, `mqtt broker ended`, with its last log lines.
+goes on. A JSON payload is `{"value": ..., "timestamp": ...}`, the timestamp being when the value
+was acquired, in milliseconds since the epoch; a received one without such a timestamp dates from
+its arrival. In plain and JSON a value the node's data table has never held is not published. A
+Sparkplug B rebirth repeats the `bdSeq` of the session's will, and a host logs the death its edge
+node announces as `mqtt edge failed`. A broker that ends by itself is one ERROR line, `mqtt broker
+ended`, with its last log lines.
+
+A DNP3 outstation keeps the changes no master has read yet, 300 events per class at most, and drops
+the oldest. It says so in its answers until the buffer has room again, and a master that sees it reads
+every point at once instead of waiting for its next integrity poll. A command the outstation refuses
+is logged as `dnp3 command failed` with the status, and goes out again at every poll until accepted.
 
 ## Boundaries
 
