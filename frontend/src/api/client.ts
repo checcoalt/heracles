@@ -1,5 +1,6 @@
 import { createClient } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-web';
+import { readsAnswerInTime } from './deadline';
 import { ControlService } from './generated/heracles/v1/control_pb';
 import { DiagnosticsService } from './generated/heracles/v1/diagnostics_pb';
 import { HostUsageService } from './generated/heracles/v1/hostusage_pb';
@@ -10,9 +11,9 @@ import { GitHubService } from './generated/heracles/v1/github_pb';
 
 /**
  * Connect transport on the page's own origin: the backend serves the app in production and Vite
- * proxies it in development, so no backend host is ever named here.
+ * proxies it in development, so no backend host is ever named here. A read that gets no answer ends.
  */
-const transport = createConnectTransport({ baseUrl: '/' });
+const transport = createConnectTransport({ baseUrl: '/', interceptors: [readsAnswerInTime] });
 
 /** The one client of each service, shared by every caller. */
 export const controlClient = createClient(ControlService, transport);
