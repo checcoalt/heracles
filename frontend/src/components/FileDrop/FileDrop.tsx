@@ -20,6 +20,8 @@ export interface FileDropProps {
   error?: string | undefined;
   /** Upload progress from 0 to 1 while the file is sent; the file cannot be changed meanwhile. */
   progress?: number;
+  /** Stops the upload; offered until every byte is sent. */
+  onCancel?: () => void;
 }
 
 /** Why `file` is refused, or undefined when it is fine. */
@@ -37,7 +39,17 @@ export function checkFile(file: File, accept: readonly string[], maxBytes?: numb
  * at once and says what is wrong; once a file is chosen it shows its name and size with Remove,
  * and while uploading a progress bar that locks the choice.
  */
-export function FileDrop({ label, accept, maxBytes, file, onFile, hint, error, progress }: FileDropProps) {
+export function FileDrop({
+  label,
+  accept,
+  maxBytes,
+  file,
+  onFile,
+  hint,
+  error,
+  progress,
+  onCancel,
+}: FileDropProps) {
   const inputId = useId();
   const messageId = useId();
   const [over, setOver] = useState(false);
@@ -71,7 +83,14 @@ export function FileDrop({ label, accept, maxBytes, file, onFile, hint, error, p
           </div>
           {uploading ? (
             <div className="hs-filedrop__progress">
-              <Progress label={`Uploading ${file.name}`} value={progress} />
+              <Progress
+                label={`Uploading ${file.name}`}
+                value={progress}
+                {...(onCancel &&
+                  progress < 1 && {
+                    action: <Button label="Cancel upload" variant="ghost" size="sm" onClick={onCancel} />,
+                  })}
+              />
             </div>
           ) : (
             <Button

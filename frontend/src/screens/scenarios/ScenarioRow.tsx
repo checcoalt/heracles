@@ -134,6 +134,18 @@ export function ScenarioRow({ scenario: s, ...actions }: ScenarioRowProps) {
       ? []
       : [
           { kind: 'item' as const, label: run.label, icon: run.icon, onSelect: run.run },
+          ...(s.phase === 'paused'
+            ? [
+                {
+                  kind: 'item' as const,
+                  label: 'Stop',
+                  icon: StopIcon,
+                  onSelect: () => {
+                    actions.onStop(s.id);
+                  },
+                },
+              ]
+            : []),
           { kind: 'separator' as const },
         ]),
     ...(broken ? [] : edits),
@@ -148,15 +160,11 @@ export function ScenarioRow({ scenario: s, ...actions }: ScenarioRowProps) {
     },
   ];
 
-  const detail = broken ? (
-    `Cannot be read: ${s.loadError ?? ''}`
-  ) : s.phase === 'starting' && s.deploy ? (
-    <span>
-      {s.deploy.step}, {s.deploy.done} of {s.deploy.total}
-    </span>
-  ) : s.phase === 'failed' && s.failure ? (
-    s.failure
-  ) : undefined;
+  const detail = broken
+    ? `Cannot be read: ${s.loadError ?? ''}`
+    : s.phase === 'failed' && s.failure
+      ? s.failure
+      : undefined;
   const showLog =
     !broken && s.phase === 'failed' && s.failure ? (
       <Button

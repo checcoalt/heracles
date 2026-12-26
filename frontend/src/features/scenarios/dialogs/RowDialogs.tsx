@@ -272,18 +272,22 @@ export function DeleteDialog({
           />
         </>
       )}
-      <p className="sc-dialog-text">
-        It moves to the trash with everything it holds: restore it, or delete it permanently, from Import.
-      </p>
-      <TypeToConfirm
-        id={scenario.id}
-        value={typed}
-        error={typedError}
-        onChange={(v) => {
-          setTyped(v);
-          if (v === scenario.id) setTypedError(undefined);
-        }}
-      />
+      {!removal?.refusal && (
+        <>
+          <p className="sc-dialog-text">
+            It moves to the trash with everything it holds: restore it, or delete it permanently, from Import.
+          </p>
+          <TypeToConfirm
+            id={scenario.id}
+            value={typed}
+            error={typedError}
+            onChange={(v) => {
+              setTyped(v);
+              if (v === scenario.id) setTypedError(undefined);
+            }}
+          />
+        </>
+      )}
     </Dialog>
   );
 }
@@ -308,7 +312,7 @@ export function StopDialog({
       busy={busy}
       busyNote="Stopping the nodes."
       action={{ label: 'Stop scenario', danger: true, onClick: () => void submit() }}
-      cancel="Keep running"
+      cancel="Keep it deployed"
     >
       {failure && (
         <Banner tone="danger" title={`Could not stop ${scenario.name}`} live>

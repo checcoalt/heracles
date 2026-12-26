@@ -42,4 +42,23 @@ describe('FileDrop', () => {
     expect(screen.queryByRole('button', { name: 'Remove lab.tar.gz' })).toBeNull();
     expect(screen.getByRole('progressbar')).toBeTruthy();
   });
+
+  it('can be cancelled until every byte is sent', async () => {
+    const onCancel = vi.fn();
+    const sending = (progress: number) => (
+      <FileDrop
+        label="Archive"
+        accept={['.tar.gz']}
+        file={file('lab.tar.gz')}
+        onFile={() => undefined}
+        progress={progress}
+        onCancel={onCancel}
+      />
+    );
+    const { rerender } = render(sending(0.9));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel upload' }));
+    expect(onCancel).toHaveBeenCalledOnce();
+    rerender(sending(1));
+    expect(screen.queryByRole('button', { name: 'Cancel upload' })).toBeNull();
+  });
 });
