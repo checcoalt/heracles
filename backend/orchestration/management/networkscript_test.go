@@ -13,8 +13,8 @@ import (
 func TestNetworkScriptIsTheDeploysWithoutSecrets(t *testing.T) {
 	device := func(key string) schema.NetworkDeviceConfig {
 		return schema.NetworkDeviceConfig{
-			Router: true,
-			VPN:    &schema.VpnConfig{ListenPort: 51820, Address: "10.99.0.1/24", PrivateKey: key},
+			Mode: schema.NetworkModeRouter,
+			VPN:  &schema.VpnConfig{ListenPort: 51820, Address: "10.99.0.1/24", PrivateKey: key},
 			Routing: &schema.RoutingConfig{BGP: &schema.BGPConfig{
 				ASN:       65001,
 				Neighbors: []schema.BGPNeighbor{{Address: "10.0.0.2", RemoteASN: 65002, Password: key}},
@@ -37,7 +37,7 @@ func TestNetworkScriptIsTheDeploysWithoutSecrets(t *testing.T) {
 // TestNetworkScriptRefusesAnInvalidDevice checks a device a save refuses has no
 // script.
 func TestNetworkScriptRefusesAnInvalidDevice(t *testing.T) {
-	device := schema.NetworkDeviceConfig{RateLimit: []schema.RateLimitRule{{Iface: "eth1", Rate: "fast"}}}
+	device := schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch, RateLimit: []schema.RateLimitRule{{Iface: "eth1", Rate: "fast"}}}
 	if script, err := (&Library{}).NetworkScript(device); !errors.Is(err, ErrInvalidContent) || script != "" {
 		t.Fatalf("NetworkScript = %q, %v; want ErrInvalidContent", script, err)
 	}

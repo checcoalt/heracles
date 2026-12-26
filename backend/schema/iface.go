@@ -113,14 +113,15 @@ func InSubnet(address, ip string) bool {
 // GatewayRoutes returns the destinations n sends through its gateway over its
 // interface of the CIDR address, and whether there are any: the gateway must
 // lie in that interface's subnet. A node without egress sends it everything
-// (nil: the default route). A node granted egress keeps its default route on
-// the management network, so its gateway carries only the subnets of nodes
-// that n is not on itself, sorted. A node without a gateway sends nothing.
+// (nil: the default route). A node granted egress, or a proxy, which reaches its
+// upstream outside, keeps its default route on the management network, so its
+// gateway carries only the subnets of nodes that n is not on itself, sorted. A
+// node without a gateway sends nothing.
 func (n Node) GatewayRoutes(address string, nodes []Node) ([]string, bool) {
 	if !InSubnet(address, n.Gateway) {
 		return nil, false
 	}
-	if n.Egress == nil || n.Egress.Mode == EgressNone {
+	if n.Runtime != RuntimeProxy && (n.Egress == nil || n.Egress.Mode == EgressNone) {
 		return nil, true
 	}
 	own := subnets([]Node{n})

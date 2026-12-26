@@ -210,7 +210,7 @@ func TestControlSwitchCaptureCountsBroadcasts(t *testing.T) {
 		Nodes: []*heraclesv1.Node{
 			alpineNode("a", &heraclesv1.Interface{Name: "eth1", Address: "10.80.0.1/24"}),
 			alpineNode("b", &heraclesv1.Interface{Name: "eth1", Address: "10.80.0.2/24"}),
-			{Name: "sw", Runtime: "network", Image: image, NetworkDevice: &heraclesv1.NetworkDeviceConfig{}, Interfaces: []*heraclesv1.Interface{{Name: "eth1"}, {Name: "eth2"}}},
+			{Name: "sw", Runtime: "network", Image: image, NetworkDevice: &heraclesv1.NetworkDeviceConfig{Mode: "switch"}, Interfaces: []*heraclesv1.Interface{{Name: "eth1"}, {Name: "eth2"}}},
 		},
 		Links: []*heraclesv1.Link{{A: end("a", "eth1"), B: end("sw", "eth1")}, {A: end("b", "eth1"), B: end("sw", "eth2")}},
 	})

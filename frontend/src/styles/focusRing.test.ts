@@ -22,6 +22,7 @@ describe('focus ring', () => {
         if (RING.test(body) && selectors.split(',').some((s) => s.trim().endsWith(':focus-visible')))
           own.push(`${file.slice(root.length + 1)}: ${selectors.trim()}`);
     }
-    expect(own).toEqual([]);
+    // The type card draws the ring on its own edge, notch included: an outline would cut the notch off.
+    expect(own).toEqual(['screens/scenarioEditor/TypeCard.css: .sc-ed-tcard:focus-visible']);
   });
 });

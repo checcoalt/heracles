@@ -34,7 +34,7 @@ from pymodbus.server.base import ModbusBaseServer
 from pymodbus.simulator import DataType, SimData, SimDevice
 
 from runner.process_memory import SignalValue
-from runner.protocols.backend import IoBackend, PointRef, SignalDType
+from runner.protocols.backend import IoBackend, PointRef, SignalDType, coerce
 from runner.protocols.base import (
     DEFAULT_DIRECTION,
     DEFAULT_INTERVAL,
@@ -43,6 +43,7 @@ from runner.protocols.base import (
     Faults,
     IpMedium,
     ProtocolStack,
+    SharedPoints,
     saturate,
     to_float32,
 )
@@ -438,6 +439,10 @@ class _Span:
     count: int
     members: list[tuple[str, _Point]] = field(default_factory=list)
 
+    def label(self) -> str:
+        """The request's address and signals, for log lines."""
+        return f"read {self.space}:{self.offset} ({', '.join(name for name, _ in self.members)})"
+
 
 def _read_spans(points: Mapping[str, _Point]) -> list[_Span]:
     """Group the ``input`` points into contiguous read requests, as a SCADA master does.
@@ -514,7 +519,7 @@ class ModbusStack(ProtocolStack):
         self._byte_order: ByteOrder = byte_order
         self._identity = identity or DeviceIdentity()
         # Server: per output point, the (wire cells, backend value) last agreed on.
-        self._output_shadow: dict[str, tuple[_Cells, SignalValue]] = {}
+        self._shared = SharedPoints()
         # Client: per output point, the cells last written to the remote.
         self._written: dict[str, _Cells] = {}
         self._faults = Faults("modbus")
@@ -540,27 +545,21 @@ class ModbusStack(ProtocolStack):
         return cells
 
     def _start_server(self) -> None:
-        """Seed the datastore from the backend, start serving it, and start the sync worker."""
+        """Fill the datastore from the backend, start serving it, and start the sync worker."""
         datastore = _Datastore(_extents(self._points))
-        # Every point starts on the wire at its backend value, so an output
-        # point reads as the backend holds it before any client writes it.
-        for name, point in self._points.items():
-            value = self._backend.read_point(_ref(name, point))
-            cells = self._encode_point(name, point, value)
-            datastore.write(point.space, point.offset, cells)
-            if point.direction == "output":
-                self._output_shadow[name] = (cells, value)
         self._datastore = datastore
+        self._shared = SharedPoints()
+        self._sync()
         self._loop.start()
         try:
             self._server = self._loop.run(_listen(datastore, self._medium, self._identity))
         except Exception as error:
             self._loop.stop()
-            raise RuntimeError(f"modbus server failed to listen: {error!r}") from error
+            raise OSError(f"modbus server failed to listen: {error!r}") from error
         self._start_worker(self._interval, self._sync)
 
     def _sync(self) -> None:
-        """Publish ``input`` points backend->wire and reconcile ``output`` points both ways."""
+        """Publish ``input`` points backend->wire and share ``output`` points both ways."""
         datastore = self._datastore
         if datastore is None:
             return
@@ -572,28 +571,20 @@ class ModbusStack(ProtocolStack):
                 self._sync_output(datastore, name, point)
 
     def _sync_output(self, datastore: _Datastore, name: str, point: _Point) -> None:
-        """Reconcile one ``output`` point: a client write wins, else a backend change is published.
-
-        The wire and the backend are each compared against the pair last
-        agreed on, so a client's read-modify-write starts from the backend's
-        value and a client write still reaches the backend.
-        """
+        """Take a client's write of one ``output`` point, or publish the backend's change."""
         ref = _ref(name, point)
-        last_cells, last_value = self._output_shadow[name]
         cells = datastore.read(point.space, point.offset, point.width)
-        if cells != last_cells:
-            # A client wrote the point since the last sync.
-            self._backend.write_point(ref, _decode(point, cells, self._byte_order))
-            self._output_shadow[name] = (cells, self._backend.read_point(ref))
-            return
         value = self._backend.read_point(ref)
-        if value == last_value:
-            return
-        new_cells = self._encode_point(name, point, value)
-        # A client write landing between the read above and this publish is
-        # kept; the next sync propagates it.
-        if datastore.replace(point.space, point.offset, cells, new_cells):
-            self._output_shadow[name] = (new_cells, value)
+        match self._shared.changed_by(name, cells, value):
+            case "peer":
+                written = coerce(_decode(point, cells, self._byte_order), ref.dtype)
+                self._backend.write_point(ref, written)
+                self._shared.agree(name, cells, written)
+            case "node":
+                new_cells = self._encode_point(name, point, value)
+                # A client write landing since the read above is kept; the next sync takes it
+                if datastore.replace(point.space, point.offset, cells, new_cells):
+                    self._shared.agree(name, new_cells, value)
 
     def _start_client(self) -> None:
         """Build the pymodbus client for the medium and start the poll worker."""
@@ -618,43 +609,39 @@ class ModbusStack(ProtocolStack):
         if client is None:
             return True
         if not client.connect():
-            _logger.debug("modbus poll skipped: not connected", extra={"medium": str(self._medium)})
+            self._faults.report(str(self._medium), "not connected", kind="peer")
             self._written.clear()
             return False
         # Reads first, block by block, then the outputs whose value changed.
-        requests: list[tuple[str, Callable[[], None]]] = [
-            (f"{span.space}:{span.offset}", partial(self._poll_read, client, span))
-            for span in self._spans
+        requests: list[tuple[str, Callable[[], str | None]]] = [
+            (span.label(), partial(self._poll_read, client, span)) for span in self._spans
         ]
         requests += [
-            (point.label(), partial(self._poll_write, client, name, point))
+            (f"write {point.label()} ({name})", partial(self._poll_write, client, name, point))
             for name, point in self._points.items()
             if point.direction == "output"
         ]
         for label, request in requests:
             try:
-                request()
+                fault = request()
             except (ModbusIOException, ConnectionException) as error:
                 # A timeout or lost link: the remaining requests would each
                 # wait out the same timeout.
-                _logger.debug(
-                    "modbus poll abandoned: remote not answering",
-                    extra={"address": label, "error": str(error)},
-                )
+                self._faults.report(str(self._medium), str(error), kind="peer")
                 self._written.clear()
                 return False
             except ModbusException as error:
-                _logger.debug(
-                    "modbus request skipped", extra={"address": label, "error": str(error)}
-                )
+                fault = str(error)
+            self._faults.report(label, fault, kind="request")
+        self._faults.report(str(self._medium), None, kind="peer")
         return True
 
-    def _poll_read(self, client: ModbusTcpClient, span: _Span) -> None:
-        """Read one contiguous block and write each point in it to the backend; skip an error."""
+    def _poll_read(self, client: ModbusTcpClient, span: _Span) -> str | None:
+        """Read one contiguous block into the backend; return the remote's refusal, if any."""
         reader = getattr(client, _READERS[span.space])
         reply = reader(span.offset, count=span.count, device_id=self._device_id)
         if reply.isError():
-            return
+            return str(reply)
         cells: _Cells = (
             list(reply.registers) if span.space in _REGISTER_SPACES else list(reply.bits)
         )
@@ -662,14 +649,15 @@ class ModbusStack(ProtocolStack):
             start = point.offset - span.offset
             value = _decode(point, cells[start : start + point.width], self._byte_order)
             self._backend.write_point(_ref(name, point), value)
+        return None
 
-    def _poll_write(self, client: ModbusTcpClient, name: str, point: _Point) -> None:
-        """Write one ``output`` point to the remote when its value changed since the last write."""
+    def _poll_write(self, client: ModbusTcpClient, name: str, point: _Point) -> str | None:
+        """Write one changed ``output`` point to the remote; return its refusal, if any."""
         # `output` is only ever `hr` or `coil` (see _parse_address); `ir`/`di`
         # have no write function code on the wire and are rejected earlier.
         cells = self._encode_point(name, point, self._backend.read_point(_ref(name, point)))
         if self._written.get(name) == cells:
-            return
+            return None
         if point.space == "coil":
             reply = client.write_coil(point.offset, bool(cells[0]), device_id=self._device_id)
         elif point.width == 1:
@@ -677,8 +665,10 @@ class ModbusStack(ProtocolStack):
         else:
             reply = client.write_registers(point.offset, cells, device_id=self._device_id)
         # A rejected write is retried next cycle; an accepted one is not repeated.
-        if not reply.isError():
-            self._written[name] = cells
+        if reply.isError():
+            return str(reply)
+        self._written[name] = cells
+        return None
 
     def stop(self) -> None:
         """Stop the worker and release the server or client; safe when stopped."""

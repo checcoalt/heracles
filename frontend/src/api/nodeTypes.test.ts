@@ -1,8 +1,8 @@
-import { create } from '@bufbuild/protobuf';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { describe, expect, it, vi } from 'vitest';
 import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
 import type { CustomNodeType } from '../features/nodeTypes/types';
-import { NodeTypeSchema } from './generated/heracles/v1/topology_pb';
+import { NodeTypeSchema, type NodeSchema } from './generated/heracles/v1/topology_pb';
 import { DEFAULT_ICON } from '../icons/namedIcon';
 
 const management = vi.hoisted(() => ({
@@ -105,6 +105,13 @@ describe('nodeToWire and typeFromWire', () => {
     // A proxy with an egress is refused.
     expect(saved.egress).toBeUndefined();
     expect(saved.security).toBeUndefined();
+  });
+
+  it('tell a network device, which takes no command, from another container', () => {
+    const image = (node: MessageInitShape<typeof NodeSchema>) =>
+      typeFromWire(create(NodeTypeSchema, { id: 'x', node })).image;
+    expect(image({ runtime: 'network', networkDevice: { mode: 'switch' } })?.networkDevice).toBe(true);
+    expect(image({ runtime: 'image' })?.networkDevice).toBeUndefined();
   });
 
   it('writes no process cap, and leaves one lifted in the file as it is', () => {

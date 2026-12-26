@@ -180,7 +180,9 @@ the PLC's scan; one C call holds it only for the pointer lookup and the copy. `N
 validates the address against the runtime's `buffer_size` before the call (a bit address indexes
 eight pointers per byte); the C function rejects a NULL callback, table or result, an index past
 `count` and a width other than 1, 2, 4 or 8 without taking the lock. Writes go through the
-runtime's own `SafeBufferAccess`.
+runtime's own `SafeBufferAccess`. A value from the field bus or from a client stops at the limits of
+the variable's IEC type, as an analog module's does, and a `REAL` overflows to infinity; an
+`openplc point failed` line says when that starts and `openplc point recovered` when it ends.
 
 ### Patching the runtime
 
@@ -194,8 +196,7 @@ not already name the bridge.
 | :--- | :--- | :--- |
 | Remove the `modbus_slave`, `modbus_master` and `opcua` plugins; append the bridge, enabled, with an empty `heracles_bridge.json` | `plugins_default.conf` | The runtime loads every Python plugin into one interpreter, where their pinned libraries (a different pymodbus) would replace the bridge's. Heracles serves every protocol through the bridge. |
 | Skip the bridge when disabling plugins on a program upload | `webserver/plugin_config_model.py`, `webserver/plcapp_management.py` | The runtime disables every plugin whose configuration the uploaded project does not carry, and an Editor project never carries the bridge's. |
-| Time a stuck scan on the monotonic clock | `core/src/plc_app/plc_state_manager.cpp` | Upstream counts dispatcher ticks; after the host pauses the process (a paused virtual CPU), the dispatcher replays the missed ticks at once and stops a healthy PLC. The stop message reports the scan's age, the limit, the dispatcher's lateness and the worker's state. |
-| Record each worker's progress stage in a new `phase` field | `plc_state_manager.h`, `plc_state_manager.cpp` | Ten stages of the worker loop, reported by the watchdog's stop message. |
+| Time a stuck scan on the monotonic clock | `core/src/plc_app/plc_state_manager.cpp` | Upstream counts dispatcher ticks; after the host pauses the process (a paused virtual CPU), the dispatcher replays the missed ticks at once and stops a healthy PLC. The stop message reports the scan's age and the limit. |
 
 ### Health check
 
@@ -256,9 +257,8 @@ flowchart TB
 - **What the bridge exposes.** Only the located variables the spec's `io` map names, through the
   protocol bindings of its spec. The backend derives that map from the program (every supported
   located variable, under its name in lower case, typed `address:TYPE`) unless the node
-  authors its own; a Modbus binding with `register_map: openplc` serves them at
-  OpenPLC's own Modbus addresses. The runtime's REST API stays reachable on the scenario
-  network, as upstream ships it.
+  authors its own. The runtime's REST API stays reachable on the scenario network, as upstream
+  ships it.
 - **Host resources.** None directly: the container runs as root with the capabilities the backend
   grants an openplc node. Inside it the image writes `/run/heracles-bridge-health.json` and logs to
   the runtime's standard error.

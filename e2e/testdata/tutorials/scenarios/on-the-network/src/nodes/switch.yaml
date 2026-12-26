@@ -6,7 +6,8 @@ image:
             - iproute2
             - tcpdump
             - arping
-network_device: {}
+network_device:
+    mode: switch
 ui:
     icon: ethernet-port
     label: Linux Switch

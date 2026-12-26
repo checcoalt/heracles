@@ -21,23 +21,8 @@ PLUGINS_CONF = Path("plugins_default.conf")
 #: The two web-server files that disable plugins on a program upload.
 PLUGIN_CONFIG_MODEL = Path("webserver/plugin_config_model.py")
 PLCAPP_MANAGEMENT = Path("webserver/plcapp_management.py")
-#: The PLC task scheduler: its dispatcher, workers and scan watchdog.
+#: The PLC task scheduler and its scan watchdog.
 STATE_MANAGER = Path("core/src/plc_app/plc_state_manager.cpp")
-STATE_MANAGER_H = Path("core/src/plc_app/plc_state_manager.h")
-
-#: The worker loop's upstream lines, in order; stage n is recorded before the n-th.
-WORKER_STAGES = (
-    "        while (sem_wait(&ctx->go) != 0 && errno == EINTR)",
-    "        if (plc_get_state() != PLC_STATE_RUNNING) break;\n\n        /* Apply",
-    "        scan_cycle_tracker_start(&ctx->tracker);",
-    "            /* 1. Copy-in located inputs (image_lock drains the journal). */",
-    "            ctx->holding_mutex = 1;",
-    "            ctx->in_body = 1;",
-    "            /* 3. Copy-out: journal changed located outputs",
-    "        scan_cycle_tracker_end(&ctx->tracker);",
-    "        ctx->completed.fetch_add(1, std::memory_order_release);",
-    "        worker_scan_done();\n    }\n\n    log_info",
-)
 
 
 def replace_once(path: Path, old: str, new: str) -> None:
@@ -95,7 +80,7 @@ def exempt_bridge() -> None:
 def patch_watchdog() -> None:
     """Time a stuck scan on the monotonic clock instead of counting dispatcher ticks.
 
-    The stop message reports the scan's age, the limit and the worker's state.
+    The stop message reports the scan's age and the limit.
     """
     replace_once(
         STATE_MANAGER,
@@ -112,35 +97,13 @@ def patch_watchdog() -> None:
         ' (%lld ms): stopping the PLC",\n'
         "                              c->name, PLC_TASK_STUCK_PERIODS,\n"
         "                              (long long)(task_stuck_limit_ns(c) / NS_PER_MS));",
-        "                {\n"
-        "                    const int64_t now = monotonic_ns();\n"
-        "                    int pending = -1; sem_getvalue(&c->go, &pending);\n"
-        '                    log_error("[task %s] scan timeout: age_us=%lld limit_us=%lld "\n'
-        '                              "dispatcher_late_us=%lld phase=%ld pending=%d'
-        ' in_body=%d holding_mutex=%d "\n'
-        '                              "released=%ld completed=%ld: stopping the PLC",\n'
+        '                    log_error("[task %s] scan timeout: age_ms=%lld limit_ms=%lld:'
+        ' stopping the PLC",\n'
         "                              c->name,\n"
-        "                              (long long)((now - c->release_ns.load()) / 1000),\n"
-        "                              (long long)(task_stuck_limit_ns(c) / 1000),\n"
-        "                              (long long)((now - ((int64_t)next_tick.tv_sec"
-        " * 1000000000LL + next_tick.tv_nsec)) / 1000),\n"
-        "                              c->phase.load(), pending, (int)c->in_body,"
-        " (int)c->holding_mutex,\n"
-        "                              c->released.load(), c->completed.load());\n"
-        "                }",
+        "                              (long long)((monotonic_ns() - c->release_ns.load())"
+        " / NS_PER_MS),\n"
+        "                              (long long)(task_stuck_limit_ns(c) / NS_PER_MS));",
     )
-
-
-def record_worker_stage() -> None:
-    """Add a phase field to each task and record the worker's progress stage in it."""
-    replace_once(
-        STATE_MANAGER_H,
-        "    sem_t                 go;",
-        "    plc_atomic_long_t     phase; /* diagnostic: worker progress stage */\n"
-        "    sem_t                 go;",
-    )
-    for stage, old in enumerate(WORKER_STAGES, start=1):
-        replace_once(STATE_MANAGER, old, f"        ctx->phase.store({stage});\n" + old)
 
 
 def main() -> None:
@@ -148,7 +111,6 @@ def main() -> None:
     register_bridge(PLUGINS_CONF)
     exempt_bridge()
     patch_watchdog()
-    record_worker_stage()
 
 
 if __name__ == "__main__":

@@ -75,7 +75,6 @@ func TestValidateInterfacesAndGateway(t *testing.T) {
 		{rawNode{Name: "n", Interfaces: two, Gateway: "10.9.0.1"}, schema.RuntimeImage, "outside the subnet"},
 		{rawNode{Name: "n", Interfaces: two, Gateway: "not-an-ip"}, schema.RuntimeImage, "not an IPv4 address"},
 		{rawNode{Name: "n", Interfaces: two, Gateway: "fd00::1"}, schema.RuntimeImage, "not an IPv4 address"},
-		{rawNode{Name: "n", Interfaces: two, Gateway: "10.0.0.1"}, schema.RuntimeProxy, "takes no gateway"},
 		{rawNode{Name: "n", Gateway: "10.0.0.1"}, schema.RuntimeImage, "outside the subnet"},
 	} {
 		n := schema.Node{Name: "n", Runtime: tc.runtime}

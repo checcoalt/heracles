@@ -63,21 +63,10 @@ const optionsOf = (select: HTMLSelectElement) => Array.from(select.options, (o) 
 // It mounts the whole dialog: slow under a loaded test run.
 describe('NetworkTab', { timeout: 15_000 }, () => {
   it.each([
-    ['a switch', {}, ['Switching', 'Tunnels', 'Advanced']],
-    ['a router', { router: true }, ['Switching', 'Routing', 'Tunnels', 'Advanced']],
-    ['a firewall', { firewall: true }, ['Switching', 'Routing', 'Tunnels', 'Filtering', 'Advanced']],
-    // What the device carries of another role is shown, never dropped in silence.
-    [
-      'a switch that forwards a port',
-      { dnat: [{ port: 80 }] },
-      ['Switching', 'Routing', 'Tunnels', 'Advanced'],
-    ],
-    [
-      'a router that logs drops',
-      { router: true, logDrops: true },
-      ['Switching', 'Routing', 'Tunnels', 'Filtering', 'Advanced'],
-    ],
-  ])('shows %s the sections its role takes, and no control of the role', (_, device, sections) => {
+    ['a switch', { mode: 'switch' }, ['Switching', 'Advanced']],
+    ['a router', { mode: 'router' }, ['Switching', 'Routing', 'Tunnels', 'Advanced']],
+    ['a firewall', { mode: 'firewall' }, ['Switching', 'Routing', 'Tunnels', 'Filtering', 'Advanced']],
+  ])('shows %s the sections its mode takes, and no control of the mode', (_, device, sections) => {
     open(device);
     expect(screen.getAllByText(/./, { selector: '.hs-accordion__title' }).map((x) => x.textContent)).toEqual(
       sections,
@@ -85,26 +74,18 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
     expect(screen.queryAllByRole('button', { name: 'Add protocol', hidden: true })).toHaveLength(
       sections.includes('Routing') ? 1 : 0,
     );
-    expect(screen.queryByRole('combobox', { name: 'Works as', hidden: true })).toBeNull();
+    expect(screen.queryByRole('radio', { name: /switch|router|firewall/i, hidden: true })).toBeNull();
   });
 
-  it('shows the VLAN addresses a switch carries', () => {
-    open({
-      vlans: [
-        { iface: 'eth3', mode: 'trunk', vlanIds: [10], addresses: [{ vlanId: 10, address: '10.0.10.1/24' }] },
-      ],
-    });
-    expect(box('Addresses by VLAN, row 1')).toBeTruthy();
-  });
-
-  it('shows the routing of a device that NAT alone makes a router', () => {
-    open({ nat: 'eth0' });
-    expect(choice(/^NAT out of/).value).toBe('eth0');
+  it('keeps the mode of the node through a save', async () => {
+    const { user, save } = open({ mode: 'firewall' });
+    await user.click(screen.getByRole('checkbox', { name: 'Log dropped packets', hidden: true }));
+    expect((await save())?.networkDevice).toMatchObject({ mode: 'firewall', logDrops: true });
   });
 
   it('gives a trunk of a router an address per VLAN, and offers the interface each makes', async () => {
     const { user, save } = open({
-      router: true,
+      mode: 'router',
       vlans: [{ iface: 'eth3', mode: 'trunk', vlanIds: [10] }],
       routing: { ospf: { interfaces: [{ iface: 'eth1', area: '0' }] } },
     });
@@ -119,12 +100,12 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
   });
 
   it('offers a switch no VLAN address', () => {
-    open({ vlans: [{ iface: 'eth3', mode: 'trunk', vlanIds: [10] }] });
+    open({ mode: 'switch', vlans: [{ iface: 'eth3', mode: 'trunk', vlanIds: [10] }] });
     expect(screen.queryByRole('textbox', { name: 'Addresses by VLAN, row 1', hidden: true })).toBeNull();
   });
 
   it('sets a BGP neighbor with its password, filters and limit, never showing the password', async () => {
-    const { user, save } = open({ router: true });
+    const { user, save } = open({ mode: 'router' });
     await addProtocol(user, 'BGP');
     await user.type(box('AS number'), '65001');
     await user.click(button('Add neighbor'));
@@ -155,7 +136,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
 
   it('authenticates RIP and IS-IS, asking how the password travels once there is one', async () => {
     const { user, save } = open({
-      router: true,
+      mode: 'router',
       routing: {
         rip: { interfaces: [{ iface: 'eth1' }] },
         isis: { net: '49.0001.0000.0000.0001.00', interfaces: [{ iface: 'eth1' }] },
@@ -180,7 +161,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
 
   it('sets the OSPF key ID, the VRRP preemption and version, and a peer keepalive', async () => {
     const { user, save } = open({
-      router: true,
+      mode: 'router',
       routing: {
         ospf: { interfaces: [{ iface: 'eth1', area: '0' }], auth: { keyId: 1, key: 'stored' } },
         vrrp: [{ iface: 'eth1', vrid: 10, virtualIps: ['10.10.0.254/24'], preempt: true }],
@@ -205,7 +186,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
 
   it('offers forwarded traffic the tunnel and the way out of the scenario', () => {
     open({
-      firewall: true,
+      mode: 'firewall',
       vpn: { listenPort: 51820 },
       forwardAllow: [{ inIface: 'wg0', outIface: 'eth1' }],
     });
@@ -215,23 +196,30 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
   });
 
   it('shows the script of the node as it is being edited', async () => {
-    const { user, networkScript } = open({ router: true });
+    const { user, networkScript } = open({ mode: 'router' });
     await user.selectOptions(choice(/^NAT out of/), 'eth0');
     await user.click(button('View script'));
     expect((await screen.findByRole('group', { name: 'Shell', hidden: true })).textContent).toBe('set -e\n');
     expect(networkScript).toHaveBeenCalledTimes(1);
-    expect(networkScript.mock.calls[0]?.[0].networkDevice).toMatchObject({ router: true, nat: 'eth0' });
+    expect(networkScript.mock.calls[0]?.[0].networkDevice).toMatchObject({ mode: 'router', nat: 'eth0' });
+  });
+
+  it('offers no command in the Container tab: the device runs its own script', async () => {
+    const { user } = open({ mode: 'switch' });
+    await user.click(screen.getByRole('tab', { name: /^Container/, hidden: true }));
+    expect(button('Add variable')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add argument', hidden: true })).toBeNull();
   });
 
   it('is read only while deployed, but for the script', async () => {
-    const { user } = open({ router: true }, true);
+    const { user } = open({ mode: 'router' }, true);
     expect(box(/^Router ID/).matches(':disabled')).toBe(true);
     await user.click(button('View script'));
     expect((await screen.findByRole('group', { name: 'Shell', hidden: true })).textContent).toBe('set -e\n');
   });
 
   it('takes the address of an outside DNS server, or a dns node of the scenario', async () => {
-    const { user, save } = open({ router: true, nat: 'eth0' });
+    const { user, save } = open({ mode: 'router', nat: 'eth0' });
     await user.click(screen.getByRole('tab', { name: /^Interfaces/, hidden: true }));
     const resolver = screen.getByRole('combobox', { name: /^DNS resolver/, hidden: true });
     await user.type(resolver, '999.1');
@@ -244,7 +232,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
 
   it('gives each protocol a card with its summary, open once added', async () => {
     const { user, save } = open({
-      router: true,
+      mode: 'router',
       routing: {
         ospf: {
           interfaces: [{ iface: 'eth1', area: '0' }],
@@ -267,7 +255,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
   });
 
   it('offers only the protocols that are off, and nothing once all are on', async () => {
-    const { user } = open({ router: true, routes: [{ destination: '10.1.0.0/16', via: '10.0.0.1' }] });
+    const { user } = open({ mode: 'router', routes: [{ destination: '10.1.0.0/16', via: '10.0.0.1' }] });
     await user.click(button('Add protocol'));
     expect(screen.getAllByRole('menuitem', { hidden: true }).map((x) => x.textContent)).toEqual([
       'OSPF',
@@ -283,7 +271,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
 
   it('does not save a number cell with other text, and opens the card that holds it', async () => {
     const { user, save } = open({
-      router: true,
+      mode: 'router',
       routing: { ospf: { interfaces: [{ iface: 'eth1', area: '0', cost: 10 }] } },
     });
     const cost = box('Cost, row 1');
@@ -298,7 +286,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
 
   it('shows no script of a number cell with other text, but what is wrong', async () => {
     const { user, networkScript } = open({
-      firewall: true,
+      mode: 'firewall',
       forwardAllow: [{ inIface: 'eth1', outIface: 'eth3' }],
     });
     await user.type(box('Port, row 1'), 'http');
@@ -308,7 +296,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
   });
 
   const TWO_NEIGHBORS = {
-    router: true,
+    mode: 'router',
     routing: {
       bgp: {
         asn: 1,
@@ -349,7 +337,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
 
   it('counts the errors of a tunnel on its section', async () => {
     const { user, save } = open({
-      router: true,
+      mode: 'router',
       vpn: {
         listenPort: 51820,
         address: '10.99.0.1/24',
@@ -365,7 +353,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
 
   it('keeps a card its error opened open while the error is corrected', async () => {
     const { user } = open({
-      router: true,
+      mode: 'router',
       routing: { ospf: { interfaces: [{ iface: 'eth1', area: '0' }] } },
     });
     const cost = box('Cost, row 1');
@@ -378,7 +366,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
 
   it('shows no script while a field is wrong', async () => {
     const { user, networkScript } = open({
-      router: true,
+      mode: 'router',
       routing: { ospf: { interfaces: [{ iface: 'eth1', area: '0' }], auth: { keyId: 7, key: 'k' } } },
     });
     await user.clear(box('Key ID'));
@@ -388,15 +376,15 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
     expect(screen.getByText('Enter a whole number from 1 to 255.')).toBeTruthy();
   });
 
-  it('shows the wrong port of the one rule that made a switch route', async () => {
-    const { user, save } = open({ dnat: [{ port: 80, destIp: '10.0.0.2', destPort: 80 }] });
+  it('shows the wrong port of a rule, and saves none', async () => {
+    const { user, save } = open({ mode: 'router', dnat: [{ port: 80, destIp: '10.0.0.2', destPort: 80 }] });
     await user.type(box('Port, row 1'), 'x');
     expect(await save()).toBeUndefined();
     expect(box('Port, row 1').getAttribute('aria-invalid')).toBe('true');
   });
 
   it('gives a switch too its extra shell commands', async () => {
-    const { user, save } = open({ customLines: ['true'] });
+    const { user, save } = open({ mode: 'switch', customLines: ['true'] });
     await user.click(
       table(/^Extra shell commands/).getByRole('button', { name: 'Add command', hidden: true }),
     );
@@ -411,7 +399,10 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
   });
 
   it('says what a half-filled rule lacks, and saves without the empty ones', async () => {
-    const { user, save } = open({ router: true, routes: [{ destination: '10.1.0.0/16', via: '10.0.0.1' }] });
+    const { user, save } = open({
+      mode: 'router',
+      routes: [{ destination: '10.1.0.0/16', via: '10.0.0.1' }],
+    });
     await user.click(button('Add route'));
     await user.click(button('Add mirror'));
     await user.selectOptions(choice('To, row 1'), 'eth3');
@@ -422,18 +413,6 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
     const device = (await save())?.networkDevice;
     expect(device?.routes).toHaveLength(1);
     expect(device?.rateLimit).toMatchObject([{ iface: 'eth1', rate: '1mbit' }]);
-  });
-
-  it('keeps the sections of the role it opened with when the last rule of them goes', async () => {
-    const { user } = open({
-      routing: { ospf: { interfaces: [{ iface: 'eth1', area: '0' }] } },
-      logDrops: true,
-    });
-    await user.click(button('Remove OSPF'));
-    await user.click(screen.getByRole('checkbox', { name: 'Log dropped packets', hidden: true }));
-    expect(button('Add protocol')).toBeTruthy();
-    expect(title('Routing')).toBeTruthy();
-    expect(title('Filtering')).toBeTruthy();
   });
 
   it('gives a protocol added back everything it had', async () => {
@@ -453,7 +432,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
   });
 
   it('asks for a row of a protocol that has none, on its Add button', async () => {
-    const { user, save } = open({ router: true });
+    const { user, save } = open({ mode: 'router' });
     await addProtocol(user, 'OSPF');
     expect(await save()).toBeUndefined();
     expect(screen.getByText('Add at least one interface.')).toBeTruthy();
@@ -463,7 +442,7 @@ describe('NetworkTab', { timeout: 15_000 }, () => {
   });
 
   it('asks for a neighbor, then for what it lacks', async () => {
-    const { user, save } = open({ router: true });
+    const { user, save } = open({ mode: 'router' });
     await addProtocol(user, 'BGP');
     await user.type(box('AS number'), '1');
     expect(await save()).toBeUndefined();

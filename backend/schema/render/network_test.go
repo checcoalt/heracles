@@ -13,13 +13,12 @@ import (
 // by sleeping.
 func TestNetworkScriptOrder(t *testing.T) {
 	c := &schema.NetworkDeviceConfig{
-		Router:  true,
+		Mode:    schema.NetworkModeFirewall,
 		Mirrors: []schema.MirrorRule{{From: "eth1", To: "eth2"}},
 		NAT:     "eth0",
 		Vlans: []schema.VlanRule{{Iface: "eth3", Mode: schema.VlanModeTrunk, VlanIDs: []int{10},
 			Addresses: []schema.VlanAddress{{VlanID: 10, Address: "10.0.10.1/24"}}}},
 		Routes:      []schema.RouteRule{{Destination: "10.9.0.0/24", Via: "10.0.10.2"}},
-		Firewall:    true,
 		RateLimit:   []schema.RateLimitRule{{Iface: "eth1", Rate: "1mbit"}},
 		VPN:         &schema.VpnConfig{ListenPort: 51820, Address: "10.99.0.1/24", PrivateKey: "k"},
 		CustomLines: []string{"echo custom-a", "echo custom-b"},
@@ -39,32 +38,32 @@ func TestNetworkScriptOrder(t *testing.T) {
 	}
 }
 
-// TestNetworkScriptEmptyIsPlainSwitch checks an empty config renders exactly
-// the header, the bridge and the footer.
-func TestNetworkScriptEmptyIsPlainSwitch(t *testing.T) {
-	want := "set -e\n\n" + strings.Join(bridgeBlock(&schema.NetworkDeviceConfig{}), "\n") + "\n\nexec sleep infinity\n"
-	if got := NetworkScript(&schema.NetworkDeviceConfig{}); got != want {
+// TestNetworkScriptOfAPlainSwitch checks a switch that sets nothing renders
+// exactly the header, the bridge and the footer.
+func TestNetworkScriptOfAPlainSwitch(t *testing.T) {
+	c := &schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch}
+	want := "set -e\n\n" + strings.Join(bridgeBlock(c), "\n") + "\n\nexec sleep infinity\n"
+	if got := NetworkScript(c); got != want {
 		t.Fatalf("NetworkScript() =\n%s\nwant\n%s", got, want)
 	}
 }
 
-// TestNetworkScriptRoles checks which role each routing field selects: a
-// bridge only on a switch, FRR only for routes or routing, a FORWARD policy
-// only on a firewall, and mirroring on every role.
-func TestNetworkScriptRoles(t *testing.T) {
+// TestNetworkScriptModes checks what each mode renders, whatever else is set: a
+// bridge only on a switch, a FORWARD policy only on a firewall, FRR only for
+// routes or routing, and mirroring in every mode.
+func TestNetworkScriptModes(t *testing.T) {
 	route := []schema.RouteRule{{Destination: "10.0.0.0/24", Via: "10.0.1.1"}}
 	cases := []struct {
 		name                  string
 		c                     schema.NetworkDeviceConfig
 		bridge, frr, firewall bool
 	}{
-		{"empty config is a switch", schema.NetworkDeviceConfig{}, true, false, false},
-		{"router flag routes without FRR", schema.NetworkDeviceConfig{Router: true}, false, false, false},
-		{"firewall routes and filters", schema.NetworkDeviceConfig{Firewall: true}, false, false, true},
-		{"static route runs FRR", schema.NetworkDeviceConfig{Routes: route}, false, true, false},
-		{"dynamic routing runs FRR", schema.NetworkDeviceConfig{Routing: &schema.RoutingConfig{}}, false, true, false},
-		{"nat routes", schema.NetworkDeviceConfig{NAT: "eth0"}, false, false, false},
-		{"dnat routes", schema.NetworkDeviceConfig{Dnat: []schema.DnatRule{{Port: 80, DestIP: "10.0.1.5", DestPort: 80}}}, false, false, false},
+		{"switch", schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch}, true, false, false},
+		{"router", schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter}, false, false, false},
+		{"firewall", schema.NetworkDeviceConfig{Mode: schema.NetworkModeFirewall}, false, false, true},
+		{"router with a static route", schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter, Routes: route}, false, true, false},
+		{"router with dynamic routing", schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter, Routing: &schema.RoutingConfig{}}, false, true, false},
+		{"firewall with a static route", schema.NetworkDeviceConfig{Mode: schema.NetworkModeFirewall, Routes: route}, false, true, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,13 +96,13 @@ func TestNetworkScriptQuotesAuthoredValues(t *testing.T) {
 		name string
 		c    schema.NetworkDeviceConfig
 	}{
-		{"vlan port", schema.NetworkDeviceConfig{Vlans: []schema.VlanRule{{Iface: hostile, Mode: schema.VlanModeTrunk, VlanIDs: []int{10}}}}},
-		{"vlan sub-interface", schema.NetworkDeviceConfig{Router: true, Vlans: []schema.VlanRule{{Iface: hostile, Mode: schema.VlanModeTrunk, VlanIDs: []int{10},
+		{"vlan port", schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch, Vlans: []schema.VlanRule{{Iface: hostile, Mode: schema.VlanModeTrunk, VlanIDs: []int{10}}}}},
+		{"vlan sub-interface", schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter, Vlans: []schema.VlanRule{{Iface: hostile, Mode: schema.VlanModeTrunk, VlanIDs: []int{10},
 			Addresses: []schema.VlanAddress{{VlanID: 10, Address: hostile}}}}}},
 		{"mirror", schema.NetworkDeviceConfig{Mirrors: []schema.MirrorRule{{From: hostile, To: hostile}}}},
 		{"nat", schema.NetworkDeviceConfig{NAT: hostile}},
 		{"dnat", schema.NetworkDeviceConfig{Dnat: []schema.DnatRule{{Port: 80, DestIP: hostile, DestPort: 80}}}},
-		{"forward allow", schema.NetworkDeviceConfig{Router: true, ForwardAllow: []schema.ForwardAllowRule{{
+		{"forward allow", schema.NetworkDeviceConfig{Mode: schema.NetworkModeFirewall, ForwardAllow: []schema.ForwardAllowRule{{
 			InIface: hostile, OutIface: hostile, SrcIP: hostile, SrcMAC: hostile, Protocol: schema.ForwardProtocol(hostile)}}}},
 		{"rate limit", schema.NetworkDeviceConfig{RateLimit: []schema.RateLimitRule{{Iface: hostile, Rate: hostile}}}},
 		{"vrrp macvlan", schema.NetworkDeviceConfig{Routing: &schema.RoutingConfig{VRRP: []schema.VRRPInstance{{Iface: hostile, VRID: 1, VirtualIPs: []string{"10.0.0.1/24"}}}}}},
@@ -177,14 +176,14 @@ func TestBridgeBlock(t *testing.T) {
 		c    schema.NetworkDeviceConfig
 		want []string
 	}{
-		{"router renders nothing", schema.NetworkDeviceConfig{Router: true}, nil},
-		{"plain switch", schema.NetworkDeviceConfig{}, slices.Concat(
+		{"router renders nothing", schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter}, nil},
+		{"plain switch", schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch}, slices.Concat(
 			[]string{"ip link add br0 type bridge", "ip link set br0 up"},
 			bridgeLoopHead,
 			[]string{`    ip link set "$n" master br0 && ip link set "$n" up && seen="$seen $n:$i" || true`},
 			loopTail,
 		)},
-		{"stp and vlans", schema.NetworkDeviceConfig{STP: true, Vlans: []schema.VlanRule{
+		{"stp and vlans", schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch, STP: true, Vlans: []schema.VlanRule{
 			{Iface: "eth1", Mode: schema.VlanModeAccess, VlanIDs: []int{10}},
 			{Iface: "eth2", Mode: schema.VlanModeTrunk, VlanIDs: []int{20, 30}},
 		}}, slices.Concat(
@@ -249,7 +248,7 @@ func TestNatBlock(t *testing.T) {
 		c    schema.NetworkDeviceConfig
 		want []string
 	}{
-		{"nothing without nat or dnat", schema.NetworkDeviceConfig{Router: true}, nil},
+		{"nothing without nat or dnat", schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter}, nil},
 		{"nat alone", schema.NetworkDeviceConfig{NAT: "eth0"}, []string{
 			"iptables -t nat -A POSTROUTING -o 'eth0' -j MASQUERADE",
 		}},
@@ -272,22 +271,19 @@ func TestNatBlock(t *testing.T) {
 	}
 }
 
-// TestVlanSubInterfaceBlock checks a router creates one addressed 802.1Q
-// sub-interface per trunk address, while a switch or an access rule creates
-// none.
+// TestVlanSubInterfaceBlock checks one addressed 802.1Q sub-interface is
+// created per trunk address, and none for a rule without addresses.
 func TestVlanSubInterfaceBlock(t *testing.T) {
 	trunk := schema.VlanRule{Iface: "eth1", Mode: schema.VlanModeTrunk, VlanIDs: []int{10},
 		Addresses: []schema.VlanAddress{{VlanID: 10, Address: "10.0.10.1/24"}}}
-	access := trunk
-	access.Mode = schema.VlanModeAccess
+	unaddressed := schema.VlanRule{Iface: "eth1", Mode: schema.VlanModeTrunk, VlanIDs: []int{10}}
 	cases := []struct {
 		name string
 		c    schema.NetworkDeviceConfig
 		want string
 	}{
-		{"switch ignores addresses", schema.NetworkDeviceConfig{Vlans: []schema.VlanRule{trunk}}, ""},
-		{"access rule creates nothing", schema.NetworkDeviceConfig{Router: true, Vlans: []schema.VlanRule{access}}, ""},
-		{"router trunk", schema.NetworkDeviceConfig{Router: true, Vlans: []schema.VlanRule{trunk}},
+		{"trunk without addresses", schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch, Vlans: []schema.VlanRule{unaddressed}}, ""},
+		{"router trunk", schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter, Vlans: []schema.VlanRule{trunk}},
 			"(while :; do\n" +
 				"  if [ ! -e /sys/class/net/'eth1.10' ] && [ -e /sys/class/net/'eth1' ]; then\n" +
 				"    ip link set 'eth1' up &&\n" +
@@ -346,9 +342,9 @@ func TestFirewallBlock(t *testing.T) {
 		c    schema.NetworkDeviceConfig
 		want []string
 	}{
-		{"router without filtering", schema.NetworkDeviceConfig{Router: true}, nil},
-		{"firewall alone", schema.NetworkDeviceConfig{Firewall: true}, base},
-		{"allow rules, then the log", schema.NetworkDeviceConfig{Router: true, LogDrops: true, ForwardAllow: []schema.ForwardAllowRule{
+		{"router without filtering", schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter}, nil},
+		{"firewall alone", schema.NetworkDeviceConfig{Mode: schema.NetworkModeFirewall}, base},
+		{"allow rules, then the log", schema.NetworkDeviceConfig{Mode: schema.NetworkModeFirewall, LogDrops: true, ForwardAllow: []schema.ForwardAllowRule{
 			{InIface: "eth1", OutIface: "eth2"},
 			{InIface: "eth1", OutIface: "eth2", SrcIP: "10.0.1.0/24"},
 		}}, slices.Concat(base, []string{
@@ -356,7 +352,7 @@ func TestFirewallBlock(t *testing.T) {
 			"iptables -A FORWARD -i 'eth1' -o 'eth2' -s '10.0.1.0/24' -j ACCEPT",
 			`iptables -A FORWARD -j LOG --log-prefix "heracles-fw-drop: "`,
 		})},
-		{"log drops alone filters", schema.NetworkDeviceConfig{Router: true, LogDrops: true}, slices.Concat(base, []string{
+		{"log drops alone", schema.NetworkDeviceConfig{Mode: schema.NetworkModeFirewall, LogDrops: true}, slices.Concat(base, []string{
 			`iptables -A FORWARD -j LOG --log-prefix "heracles-fw-drop: "`,
 		})},
 	}

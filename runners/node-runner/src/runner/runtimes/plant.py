@@ -5,7 +5,7 @@ in scope and defines three functions:
 
 * ``initial() -> dict``: the state at startup, one key per state variable;
 * ``derivatives(state, inputs) -> dict``: ``dx/dt`` per state variable, given
-  the actuators as inputs;
+  the actuators as inputs; one it leaves out stays constant;
 * ``outputs(state, inputs) -> dict``: what the sensors measure; every declared
   sensor must be a key.
 
@@ -25,8 +25,8 @@ from collections.abc import Callable, Mapping
 from typing import cast
 
 from runner.process_memory import ProcessMemory, SignalValue
-from runner.runtimes.script import check_declared, declared_names, failure, load_script
-from runner.runtimes.stepper import Stepper, StepperError
+from runner.runtimes.script import ScriptError, check_declared, declared_names, failure, load_script
+from runner.runtimes.stepper import Stepper
 
 #: The model's interface: state given to a fresh model, its derivatives, and
 #: what its sensors measure.
@@ -37,10 +37,6 @@ _Outputs = Callable[[Mapping[str, float], Mapping[str, float]], Mapping[str, flo
 
 #: The name the plant script is compiled under, which locates its lines in a traceback.
 _FILENAME = "<plant-script>"
-
-
-class ModelError(StepperError):
-    """A plant script that does not compile or lacks its required functions."""
 
 
 class PlantModel:
@@ -58,23 +54,23 @@ class PlantModel:
         ``ACTUATORS``.
 
         Raises:
-            ModelError: if the source does not compile, its top-level code
+            ScriptError: if the source does not compile, its top-level code
                 raises, it does not define a callable ``initial``,
                 ``derivatives`` and ``outputs``, or a signal constant is not
                 a tuple or list of strings.
         """
-        namespace = load_script(source, "plant script", _FILENAME, ModelError)
+        namespace = load_script(source, "plant script", _FILENAME)
         self._initial = cast("_Initial", _require(namespace, "initial"))
         self._derivatives = cast("_Derivatives", _require(namespace, "derivatives"))
         self._outputs = cast("_Outputs", _require(namespace, "outputs"))
-        self.sensors = declared_names(namespace, "SENSORS", "plant script", ModelError)
-        self.actuators = declared_names(namespace, "ACTUATORS", "plant script", ModelError)
+        self.sensors = declared_names(namespace, "SENSORS", "plant script")
+        self.actuators = declared_names(namespace, "ACTUATORS", "plant script")
 
     def initial(self) -> dict[str, float]:
         """Return a fresh copy of the model's initial state.
 
         Raises:
-            ModelError: if ``initial`` raises or returns a non-numeric state.
+            ScriptError: if ``initial`` raises or returns a non-numeric state.
         """
         return _numbers("initial", self._initial)
 
@@ -84,7 +80,7 @@ class PlantModel:
         """Return ``dx/dt`` for the current state and actuator inputs.
 
         Raises:
-            ModelError: if ``derivatives`` raises or returns a non-numeric rate.
+            ScriptError: if ``derivatives`` raises or returns a non-numeric rate.
         """
         return _numbers("derivatives", lambda: self._derivatives(state, inputs))
 
@@ -92,7 +88,7 @@ class PlantModel:
         """Return what the sensors measure for the current state and actuator inputs.
 
         Raises:
-            ModelError: if ``outputs`` raises or returns a non-numeric value.
+            ScriptError: if ``outputs`` raises or returns a non-numeric value.
         """
         return _numbers("outputs", lambda: self._outputs(state, inputs))
 
@@ -101,14 +97,14 @@ def _numbers(function: str, call: Callable[[], Mapping[str, float]]) -> dict[str
     """Call one of the model's functions and return its mapping with float values.
 
     Raises:
-        ModelError: if the call raises or a value is not a number, naming the
-            function and the script line.
+        ScriptError: if the call raises or exits, or a value is not a number,
+            naming the function and the script line.
     """
     try:
         return {name: float(value) for name, value in call().items()}
-    except Exception as error:
+    except (Exception, SystemExit) as error:
         message = failure(f"plant script's {function}() failed", _FILENAME, error)
-        raise ModelError(message) from error
+        raise ScriptError(message) from error
 
 
 class PlantSim(Stepper):
@@ -118,6 +114,8 @@ class PlantSim(Stepper):
     ``step_ms / 1000`` seconds with forward Euler and writes the sensors back.
     Identical updates require identical model state, behavior, and input samples.
     """
+
+    has_initial_outputs = True
 
     def __init__(
         self,
@@ -131,15 +129,15 @@ class PlantSim(Stepper):
         """Wire the integrator to its model, memory, and I/O at a fixed ``step_ms``.
 
         Raises:
-            ModelError: if the script's ``SENSORS`` or ``ACTUATORS`` differ
+            ScriptError: if the script's ``SENSORS`` or ``ACTUATORS`` differ
                 from the wiring, or its ``outputs()`` does not return exactly
                 ``SENSORS``, so a
                 misnamed sensor fails at start rather than publishing a
                 silent zero.
         """
         super().__init__(step_ms)
-        check_declared(model.sensors, sensors, "SENSORS", "plant script", ModelError)
-        check_declared(model.actuators, actuators, "ACTUATORS", "plant script", ModelError)
+        check_declared(model.sensors, sensors, "SENSORS", "plant script")
+        check_declared(model.actuators, actuators, "ACTUATORS", "plant script")
         self._model = model
         self._memory = memory
         self._sensors = sensors
@@ -148,18 +146,28 @@ class PlantSim(Stepper):
         measured = model.outputs(dict(self._state), self._inputs())
         missing = [name for name in sensors if name not in measured]
         if missing:
-            raise ModelError(f"plant script's outputs() does not return sensor(s) {missing}")
+            raise ScriptError(f"plant script's outputs() does not return sensor(s) {missing}")
         extra = sorted(set(measured) - set(sensors))
         if extra:
-            raise ModelError(f"plant script's outputs() returns {extra}, not listed in SENSORS")
+            raise ScriptError(f"plant script's outputs() returns {extra}, not listed in SENSORS")
         self._publish(measured)
 
     def step(self) -> None:
-        """Integrate one step: read actuators, advance state, write sensors."""
+        """Integrate one step: read actuators, advance state, write sensors.
+
+        Raises:
+            ScriptError: if a function of the script fails, ``derivatives()``
+                names something that is not a state of ``initial()``, or
+                ``outputs()`` drops a sensor.
+        """
         inputs = self._inputs()
         rates = self._model.derivatives(dict(self._state), inputs)
         for name, rate in rates.items():
-            self._state[name] = self._state.get(name, 0.0) + self.dt * rate
+            if name not in self._state:
+                raise ScriptError(
+                    f"plant script's derivatives() returns {name!r}, not a state of initial()"
+                )
+            self._state[name] += self.dt * rate
         self._publish(self._model.outputs(dict(self._state), inputs))
 
     def _inputs(self) -> dict[str, float]:
@@ -170,22 +178,22 @@ class PlantSim(Stepper):
         """Write each sensor's measured value into process memory.
 
         Raises:
-            ModelError: if ``outputs()`` stops reporting a declared sensor.
+            ScriptError: if ``outputs()`` stops reporting a declared sensor.
         """
         for name in self._sensors:
             if name not in measured:
-                raise ModelError(f"plant script's outputs() no longer returns sensor {name!r}")
+                raise ScriptError(f"plant script's outputs() no longer returns sensor {name!r}")
             value: SignalValue = measured[name]
             self._memory.write(name, value)
 
 
 def _require(namespace: dict[str, object], name: str) -> object:
-    """Return a callable the script must define, or raise ``ModelError``.
+    """Return a callable the script must define, or raise ``ScriptError``.
 
     Raises:
-        ModelError: if ``name`` is missing or is not callable.
+        ScriptError: if ``name`` is missing or is not callable.
     """
     value = namespace.get(name)
     if not callable(value):
-        raise ModelError(f"plant script must define a callable {name!r}")
+        raise ScriptError(f"plant script must define a callable {name!r}")
     return value

@@ -30,11 +30,12 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
       { key: 'port', label: 'Port', kind: 'integer', required: true, default: '502', min: 1, max: 65535 },
       {
         key: 'interval',
-        label: 'Poll/publish interval',
+        label: 'Poll interval',
         kind: 'float',
         unit: 's',
         default: '1.0',
         min: 0.001,
+        roles: ['client'],
       },
       {
         key: 'byte_order',
@@ -77,11 +78,12 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
       { key: 'path', label: 'Endpoint path', kind: 'string', pattern: '^(/\\S*)?$' },
       {
         key: 'interval',
-        label: 'Publish/poll interval',
+        label: 'Poll interval',
         kind: 'float',
         unit: 's',
         default: '1.0',
         min: 0.001,
+        roles: ['client'],
       },
     ],
     addressFormat: '{node_id}:{dtype}:{direction}',
@@ -114,10 +116,8 @@ export function withWire<T extends Sample>(sample: T): T & { wire: Node } {
   const wire = create(NodeSchema, {
     runtime,
     category: sample.category ?? '',
-    // The library type fixes what the device is: a switch bridges, a router routes, a firewall
-    // also filters what it forwards.
     ...(runtime === 'network' && {
-      networkDevice: { router: !type.includes('switch'), firewall: type.includes('firewall') },
+      networkDevice: { mode: ['switch', 'firewall'].find((mode) => type.includes(mode)) ?? 'router' },
     }),
   });
   return { ...sample, wire };

@@ -20,6 +20,8 @@ report, keep in mind these documented limits, which are design choices rather th
 
 - **Shared kernel.** The containers of a scenario share the host kernel. Run experiments with untrusted
   software, including AI agents, on a dedicated host or virtual machine.
+- **Capabilities of the nodes.** A node starts without any Linux capability but those its kind needs, those the
+  scenario adds, and `NET_RAW` when it speaks GOOSE, which goes through raw sockets.
 - **No isolation between scenarios.** Scenarios running on the same host are not isolated from each other.
   For example, a node with Internet access may reach the subnet of another scenario.
 - **Host folders.** A scenario reaches the folders of the host under `deployment.bind_mount_allowlist`, which is

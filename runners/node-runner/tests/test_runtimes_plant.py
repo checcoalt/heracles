@@ -3,7 +3,8 @@
 import pytest
 
 from runner.process_memory import ProcessMemory
-from runner.runtimes.plant import ModelError, PlantModel, PlantSim
+from runner.runtimes.plant import PlantModel, PlantSim
+from runner.runtimes.script import ScriptError
 
 _TANK = """
 SENSORS = ("level",)
@@ -135,8 +136,8 @@ def test_state_is_not_published_unless_measured() -> None:
 
 
 def test_sensor_missing_from_outputs_fails_at_start() -> None:
-    """A declared sensor outputs() does not report is a ModelError, not a silent zero."""
-    with pytest.raises(ModelError, match=r"does not return sensor\(s\) \['pressure'\]"):
+    """A declared sensor outputs() does not report is a ScriptError, not a silent zero."""
+    with pytest.raises(ScriptError, match=r"does not return sensor\(s\) \['pressure'\]"):
         PlantSim(
             PlantModel(_TANK + 'SENSORS = ("level", "pressure")\n'),
             ProcessMemory(),
@@ -151,8 +152,37 @@ def test_sensor_dropped_by_outputs_mid_run_fails_the_step() -> None:
     sim = PlantSim(
         PlantModel(_VANISHING), ProcessMemory(), sensors=("level",), actuators=(), step_ms=1000
     )
-    with pytest.raises(ModelError, match="no longer returns sensor 'level'"):
+    with pytest.raises(ScriptError, match="no longer returns sensor 'level'"):
         sim.step()
+
+
+def test_a_derivative_of_no_state_fails_the_step() -> None:
+    """A rate under a name initial() does not hold is an error, not a new state nobody reads."""
+    memory = ProcessMemory()
+    script = (
+        "SENSORS = ('level',)\n"
+        "def initial():\n    return {'level': 1.0}\n"
+        "def derivatives(state, inputs):\n    return {'level': 1.0, 'levle': 1.0}\n"
+        "def outputs(state, inputs):\n    return {'level': state['level']}\n"
+    )
+    sim = PlantSim(PlantModel(script), memory, sensors=("level",), actuators=(), step_ms=1000)
+    with pytest.raises(ScriptError, match="returns 'levle', not a state of initial"):
+        sim.step()
+
+
+def test_a_state_without_a_derivative_stays_constant() -> None:
+    """A state derivatives() does not name is a constant of the model."""
+    memory = ProcessMemory()
+    script = (
+        "SENSORS = ('level',)\n"
+        "def initial():\n    return {'level': 1.0, 'rate': 2.0}\n"
+        "def derivatives(state, inputs):\n    return {'level': state['rate']}\n"
+        "def outputs(state, inputs):\n    return {'level': state['level']}\n"
+    )
+    sim = PlantSim(PlantModel(script), memory, sensors=("level",), actuators=(), step_ms=1000)
+    sim.step()
+    sim.step()
+    assert memory.snapshot()["level"] == pytest.approx(5.0)
 
 
 def test_step_uses_fixed_dt() -> None:
@@ -172,61 +202,69 @@ def test_step_uses_fixed_dt() -> None:
 
 
 def test_model_rejects_syntax_error() -> None:
-    """A script that does not compile is a ModelError."""
-    with pytest.raises(ModelError, match="does not compile"):
+    """A script that does not compile is a ScriptError."""
+    with pytest.raises(ScriptError, match="does not compile"):
         PlantModel("def derivatives(state, inputs)\n    pass")
 
 
+def test_a_model_function_that_exits_is_an_error() -> None:
+    """A model function that calls sys.exit is a ScriptError naming its line, not a silent end."""
+    model = PlantModel(_TANK + "def initial():\n    raise SystemExit(0)\n")
+    line = _TANK.count("\n") + 2
+    with pytest.raises(ScriptError, match=rf"initial\(\) failed at line {line}: SystemExit"):
+        model.initial()
+
+
 def test_model_rejects_missing_initial() -> None:
-    """A script without an initial function is a ModelError."""
-    with pytest.raises(ModelError, match="must define a callable 'initial'"):
+    """A script without an initial function is a ScriptError."""
+    with pytest.raises(ScriptError, match="must define a callable 'initial'"):
         PlantModel("def derivatives(state, inputs):\n    return {}")
 
 
 def test_model_rejects_missing_derivatives() -> None:
-    """A script without a derivatives function is a ModelError."""
-    with pytest.raises(ModelError, match="must define a callable 'derivatives'"):
+    """A script without a derivatives function is a ScriptError."""
+    with pytest.raises(ScriptError, match="must define a callable 'derivatives'"):
         PlantModel("def initial():\n    return {}")
 
 
 def test_model_rejects_missing_outputs() -> None:
-    """A script without an outputs function is a ModelError: no sensor would be measured."""
-    with pytest.raises(ModelError, match="must define a callable 'outputs'"):
+    """A script without an outputs function is a ScriptError: no sensor would be measured."""
+    with pytest.raises(ScriptError, match="must define a callable 'outputs'"):
         PlantModel("def initial():\n    return {}\ndef derivatives(state, inputs):\n    return {}")
 
 
 def test_model_rejects_non_callable() -> None:
-    """A script whose model function is not callable is a ModelError."""
-    with pytest.raises(ModelError, match="must define a callable"):
+    """A script whose model function is not callable is a ScriptError."""
+    with pytest.raises(ScriptError, match="must define a callable"):
         PlantModel("initial = 1\nderivatives = 2")
 
 
 def test_model_rejects_a_failing_top_level() -> None:
-    """A script whose top-level code raises is a ModelError."""
-    with pytest.raises(ModelError, match="failed to load"):
+    """A script whose top-level code raises is a ScriptError."""
+    with pytest.raises(ScriptError, match="failed to load"):
         PlantModel("raise RuntimeError('boom')")
 
 
 def test_initial_rejects_a_failing_or_non_numeric_state() -> None:
-    """An initial() that raises or returns a non-number is a ModelError."""
+    """An initial() that raises or returns a non-number is a ScriptError."""
     derivatives = (
         "def derivatives(state, inputs):\n    return {}\n"
         "def outputs(state, inputs):\n    return {}\n"
     )
-    with pytest.raises(ModelError, match="initial"):
+    with pytest.raises(ScriptError, match="initial"):
         PlantModel("def initial():\n    return 1 / 0\n" + derivatives).initial()
-    with pytest.raises(ModelError, match="initial"):
+    with pytest.raises(ScriptError, match="initial"):
         PlantModel("def initial():\n    return {'level': 'x'}\n" + derivatives).initial()
 
 
 def test_outputs_rejects_a_failing_or_non_numeric_measurement() -> None:
-    """An outputs() that raises or returns a non-number is a ModelError."""
+    """An outputs() that raises or returns a non-number is a ScriptError."""
     model = "def initial():\n    return {}\ndef derivatives(state, inputs):\n    return {}\n"
     failing = model + "def outputs(state, inputs):\n    return 1 / 0\n"
     non_numeric = model + "def outputs(state, inputs):\n    return {'level': 'x'}\n"
-    with pytest.raises(ModelError, match="outputs"):
+    with pytest.raises(ScriptError, match="outputs"):
         PlantModel(failing).outputs({}, {})
-    with pytest.raises(ModelError, match="outputs"):
+    with pytest.raises(ScriptError, match="outputs"):
         PlantModel(non_numeric).outputs({}, {})
 
 
@@ -270,14 +308,14 @@ def test_declared_constants_differing_from_the_wiring_fail(
     sensors: tuple[str, ...], actuators: tuple[str, ...], message: str
 ) -> None:
     """A constant that drifted from the wiring the backend read fails at start."""
-    with pytest.raises(ModelError, match=message):
+    with pytest.raises(ScriptError, match=message):
         _declared_sim(_DECLARED, sensors, actuators)
 
 
 def test_outputs_returning_more_than_sensors_fails_when_declared() -> None:
     """With SENSORS declared, outputs() must return exactly them."""
     source = _FLOWMETER + 'SENSORS = ("level",)\n'
-    with pytest.raises(ModelError, match="returns \\['outflow'\\], not listed in SENSORS"):
+    with pytest.raises(ScriptError, match="returns \\['outflow'\\], not listed in SENSORS"):
         _declared_sim(source, ("level",), ())
 
 
@@ -286,5 +324,5 @@ def test_outputs_returning_more_than_sensors_fails_when_declared() -> None:
 )
 def test_a_signal_constant_that_is_not_a_list_of_strings_fails(constant: str) -> None:
     """A constant rebound to anything but a tuple or list of strings is refused."""
-    with pytest.raises(ModelError, match="must be a tuple or list of strings"):
+    with pytest.raises(ScriptError, match="must be a tuple or list of strings"):
         PlantModel(_TANK + constant)

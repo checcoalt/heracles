@@ -310,7 +310,6 @@ func loggedSession(t *testing.T, dep *loggingDeployer) (*Session, func() string)
 	sc := linkedScenario()
 	run := openTestRun(t, dir)
 	s, _ := runningWith(t, testSessionConfig(sc, dir, dep, &recordingLinker{}), Prepared{Scenario: sc, WifiMgr: noWifi(), HardwareMgr: noHardware(), Run: run})
-	t.Cleanup(s.stopLogs)
 	return s, func() string {
 		var log strings.Builder
 		files, _ := filepath.Glob(filepath.Join(run.Dir, "logs", "sim1", "*.log"))

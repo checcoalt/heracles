@@ -68,7 +68,21 @@ flowchart TD
     I --> J["schema.Scenario"]
 ```
 
-A node in `scenario.yaml` names its type in `type:` and holds only the fields it configures. Any other field has the default of the type, whose descriptor the scenario carries in `src/nodes/<type>.yaml`. The rule is one: a key present in the node is the node's, whole and even when it is empty (`env: []` is no variable, `resources: null` no limit); an absent key is the type's. Nothing is merged inside a field. `ui` and `category` belong to the type and a node may not set them. A node without a type has no defaults and sets everything itself; one naming a type the scenario has no descriptor of does not load. `schema.Node` is the whole node, and `Configured` lists the keys it set. The whole node passes its rules in a fixed order: identity (a Docker-safe name, a known runtime), host access (binds, published ports), command and image, the block its runtime requires, protocol bindings, interfaces and gateway, and posture (resources, security, egress, actor, resolver). `cmd`, `env` and `security.user` apply to every image alike, over what its Dockerfile sets. A node's `id` is checked after its rules: a node without one takes its name, then the id must match the id rule and be unique among the nodes (`duplicate node id "x"` otherwise). Links are checked against the validated nodes: each end names an interface its node declares, on two different nodes. An interface with no link is fine: it belongs to the node, and deploys without a cable. Whether the two ends fit each other is a deploy rule (below).
+A node in `scenario.yaml` names its type in `type:` and holds only the fields it configures. Any other field has the default of the type, whose descriptor the scenario carries in `src/nodes/<type>.yaml`. The rule is one: a key present in the node is the node's, whole and even when it is empty (`env: []` is no variable, `resources: null` no limit); an absent key is the type's. Nothing is merged inside a field. `ui`, `category` and the `mode` of `network_device` belong to the type and a node may not set them: a node that configures its `network_device` writes it without a mode and has the one of its type. A node without a type has no defaults and sets everything itself; one naming a type the scenario has no descriptor of does not load. `schema.Node` is the whole node, and `Configured` lists the keys it set. The whole node passes its rules in a fixed order: identity (a Docker-safe name, a known runtime), host access (binds, published ports), command and image, the block its runtime requires, protocol bindings, interfaces and gateway, and posture (resources, security, egress, actor, resolver). `cmd`, `env` and `security.user` apply to every image alike, over what its Dockerfile sets. A node's `id` is checked after its rules: a node without one takes its name, then the id must match the id rule and be unique among the nodes (`duplicate node id "x"` otherwise). Links are checked against the validated nodes: each end names an interface its node declares, on two different nodes. An interface with no link is fine: it belongs to the node, and deploys without a cable. Whether the two ends fit each other is a deploy rule (below).
+
+### Network devices
+
+A `network_device` has a required `mode`, and nothing else implies it. Each mode takes its own settings; any other is
+refused at save by an error that names the setting and the mode (`a switch takes no nat`):
+
+| Setting | `switch` | `router` | `firewall` |
+| :--- | :--- | :--- | :--- |
+| `vlans`, `stp`, `mirrors`, `rate_limit`, `custom_lines` | yes | yes | yes |
+| `addresses` of a VLAN trunk, `routes`, `routing` (the protocols and VRRP), `nat`, `dnat`, `vpn` | no | yes | yes |
+| `forward_allow`, `log_drops` | no | no | yes |
+
+A switch joins its links into one layer-2 segment. A router routes between them and forwards everything. A firewall is a
+router that drops what no `forward_allow` rule accepts, but for the return traffic of accepted connections.
 
 ### Files and folders of a node
 
@@ -98,7 +112,7 @@ missing, a folder is a problem of the deploy.
 
 ### Save: write a topology back
 
-`SetTopology` writes, for every node, its id (its name when it had none, so a later rename keeps the id), its name, its type and the fields listed in `Configured`, empty ones included. The client says what is configured: `CheckDefaults` refuses a node that carries in any other field another value than its type's, which the file could not hold, and reads an unset one as the type's. The types become those the nodes name: one the topology carries replaces the scenario's, one it does not carry stays, and one no node names is dropped. A type file is written from its values, so comments written in it by hand are not kept. The layout entries and arrow anchors of absent nodes and buses are dropped too. Storage validates the result before it commits the file, so a save never stores a scenario that does not load.
+`SetTopology` writes, for every node, its id (its name when it had none, so a later rename keeps the id), its name, its type and the fields listed in `Configured`, empty ones included. The client says what is configured: `CheckDefaults` refuses a node that carries in any other field another value than its type's, or a network device in another mode, which the file could not hold, and reads an unset one as the type's. The types become those the nodes name: one the topology carries replaces the scenario's, one it does not carry stays, and one no node names is dropped. A type file is written from its values, so comments written in it by hand are not kept. The layout entries and arrow anchors of absent nodes and buses are dropped too. Storage validates the result before it commits the file, so a save never stores a scenario that does not load.
 
 ### Canvas annotations
 
@@ -127,9 +141,9 @@ Anchors follow the rule of the layout entries, not the rule of links. On a save,
 
 ### Deploy readiness
 
-A save refuses only what could not be written and read back: an invalid or repeated name, an unknown type, value or reference, a field out of its shape. An unfinished scenario is saved (a plant with no signals yet, a bus with one member, a client binding with no host), and so is one whose nodes, links or buses conflict with each other: each is written one at a time, and the conflict is a deploy problem. The same holds for a scenario that is imported or copied. `DeployProblems` runs the rules that matter only when the scenario runs and returns every problem found, not just the first, so an editor can list them all: no secret is still `schema.RedactedSecret` (a value this host does not hold); no field-bus signal has two publishing nodes, and no field-bus input is also written by the node's own protocol bindings; every bus has at least two members, each running in its container; every protocol binding agrees with its protocol's descriptor (`protocols/*.yaml`), so its role is one the protocol offers, each setting is one the role has, with a value of the right kind, in range, among the options and matching the pattern (the problem never quotes a secret), and it has every setting its role requires; every CANopen binding names a CAN bus its node is on and, for a master, another member of it; no two published ports open the same host port and protocol (every node binds the one publish address, so Docker could start only the first); no two interfaces have the same MAC, authored or derived; every link joins two wired interfaces, each with that cable alone, or two radios that associate (an access point and a station, or two mesh radios, simulated, on one SSID, channel and security scheme, without link conditions); every resolver and DNS record designates an address of the scenario, and a resolver naming a node a dns node; every node that speaks GOOSE has `NET_RAW`. `orchestration` runs it for the check before a deploy and for the deploy, with the rules other packages own.
+A save refuses only what could not be written and read back: an invalid or repeated name, an unknown type, value or reference, a field out of its shape. An unfinished scenario is saved (a plant with no signals yet, a bus with one member, a client binding with no host), and so is one whose nodes, links or buses conflict with each other: each is written one at a time, and the conflict is a deploy problem. The same holds for a scenario that is imported or copied. `DeployProblems` runs the rules that matter only when the scenario runs and returns every problem found, not just the first, so an editor can list them all: no secret is still `schema.RedactedSecret` (a value this host does not hold); no field-bus signal has two publishing nodes, and no field-bus input is also written by the node's own protocol bindings; every bus has at least two members, each running in its container; every protocol binding agrees with its protocol's descriptor (`protocols/*.yaml`), so its role is one the protocol offers, each setting is one the role has, with a value of the right kind, in range, among the options and matching the pattern (the problem never quotes a secret), and it has every setting its role requires; every CANopen binding names a CAN bus its node is on and, for a master, another member of it; no two published ports open the same host port and protocol (every node binds the one publish address, so Docker could start only the first); no interface has a name its node's container already has, and no setting of a network device names an interface the node lacks (below); no two interfaces have the same MAC, authored or derived; every link joins two wired interfaces, each with that cable alone, or two radios that associate (an access point and a station, or two mesh radios, simulated, on one SSID, channel and security scheme, without link conditions), and an end opposite one with an address has one too, unless it is a port of a switch or of a hardware node; the addresses of the nodes let them talk (below); every resolver and DNS record designates an address of the scenario, and a resolver naming a node a dns node. `orchestration` runs it for the check before a deploy and for the deploy, with the rules other packages own.
 
-Each `Problem` carries a stable `Code`, a `Target` (kind, name, optional field), the configuration `Section` it is fixed in, a one-sentence `Message` naming the target (followed by the compiler's lines, for an OpenPLC project that does not compile) and a one-sentence `Remedy`. The texts live next to each rule, so clients never copy one. Its `Severity` follows from the code: `SeverityError`, which a deploy is refused for, or `SeverityWarning`, for the rules in `warningCodes` (`signal_unwritten`), which a deploy goes on with. The codes, one per rule:
+Each `Problem` carries a stable `Code`, a `Target` (kind, name, optional field), the configuration `Section` it is fixed in, a one-sentence `Message` naming the target (followed by the compiler's lines, for an OpenPLC project that does not compile) and a one-sentence `Remedy`. The texts live next to each rule, so clients never copy one. Its `Severity` follows from the code: `SeverityError`, which a deploy is refused for, or `SeverityWarning`, for the rules in `warningCodes` (`signal_unwritten` and the four on addresses: `address_not_host`, `address_duplicate`, `subnets_unjoined`, `gateway_unknown`), which a deploy goes on with. The codes, one per rule:
 
 | Code | Target | Section | Field |
 | :--- | :--- | :--- | :--- |
@@ -152,13 +166,17 @@ Each `Problem` carries a stable `Code`, a `Target` (kind, name, optional field),
 | `host_port_duplicate` | the node of the later rule | `container` | the host port and protocol, such as `8086/tcp` |
 | `host_port_taken` | the node | `container` | the binding, such as `127.0.0.1:8086/tcp` |
 | `interface_name_reserved` | the node | `interfaces` | the interface name, such as `eth0` |
+| `interface_unknown` | the node | `network`, or `protocols` for a GOOSE binding | the missing interface name |
 | `mac_duplicate` | the node of the later interface | `interfaces` | the interface name |
 | `interface_two_links` | the node | `interfaces` | the wired interface with a second cable |
 | `link_medium_mismatch` | the end that is a radio | `interfaces` | the interface name |
 | `radio_mismatch` | the end of the link to change | `interfaces` | the interface name |
-| `link_address_mismatch` | the end of the link to change | `interfaces` | the interface name |
+| `link_address_missing` | the end without an address | `interfaces` | the interface name |
+| `address_not_host` | the node | `interfaces` | the interface name |
+| `address_duplicate` | the node of the later interface | `interfaces` | the interface name |
+| `subnets_unjoined` | the first node of the later subnet | `interfaces` | the interface name |
+| `gateway_unknown`, `gateway_refused` | the node | `interfaces` | `gateway` |
 | `name_target_unresolved` | the node | `interfaces` for a resolver, `dns` for a record | `resolver`, or the record's name |
-| `goose_without_raw_socket` | the node | `container` | `security.cap_add` |
 | `vm_network_unusable` | the node | `interfaces` | |
 | `node_file_unusable` | the node | `container` for a bind, `protocols` for a GOOSE model or a trusted OPC UA certificate | the file, a path under `src/` |
 | `bind_refused` | the node | `container` | the bind |
@@ -173,6 +191,24 @@ Each `Problem` carries a stable `Code`, a `Target` (kind, name, optional field),
 | `openplc_variable_unsupported` | the node | `signals`, or `protocols` for a binding | |
 
 Some rules need more than the descriptor, and run where it is known. `orchestration` builds the five `vm_image_*` and `vm_*_unusable` problems (`VMImageMissingProblem`, `VMImageUnreadableProblem`, `VMImageUnusableProblem`) from the files a vm node names, passing the use (`VMImageDisk`, `VMImageKernel`, `VMImageUSB`, `VMImageInitrd`), the file's format text and the remedy, and `host_port_taken` (`HostPortTakenProblem`) from the running scenarios and a probe of the host, passing the binding and who holds it (`scenario "x", node "y"`, or another program on the host). `hardware_missing` and `hardware_taken` (`HardwareMissingProblem`, `HardwareTakenProblem`) come from the [hardware](medium/hardware.md) plan, from the claims of the running scenarios and, for a hardware-in-the-loop device, from [deployment](deployment.md); so do `bind_refused`, `actor_without_model_proxy`, `vm_network_unusable` and `node_file_unusable`; the last six from [nodesignals](nodesignals.md), which reads the nodes' code. The package itself does no I/O. A node's signals are read from its code, not authored: before `DeployProblems` runs, `nodesignals.Resolve` fills in a plant's sensors and actuators, a controller's inputs and outputs and an openplc node's `io` map from the scripts, FMUs and programs, so the field-bus rules check what the code declares. Problems come in rule order, then scenario order. A published port rule is parsed when the scenario is validated (`schema.ParsePublishedPort`), so a node holds `schema.PublishedPort` values and no rule reads the text again. A CANopen binding whose bus is unset or unknown still has its master target checked for presence and self-reference.
+
+### Interfaces a node has without declaring them
+
+`containerIfaces` is the one list of them: `lo`, `eth0` (Docker's management interface), `br0` on a switch, `wg0` with a WireGuard tunnel, a VLAN's sub-interface such as `eth1.10` for each address of a trunk, `vrrp4-<vrid>` for each VRRP instance, `hw0` and `hwbr0` on a hardware node, and the bridge an access point's radio names, which hostapd makes. A declared interface may not have one of these names (`interface_name_reserved`). The settings of a network device that name an interface (`vlans`, `mirrors`, `nat`, `forward_allow`, `rate_limit`, and the interfaces of OSPF, RIP, IS-IS and VRRP), and the `iface` of a `goose` or `goose_icd` binding, may name a declared one or one of these; any other is `interface_unknown`, once per name, with the settings that name it. A name that appears in the node's `custom_lines` is not judged, since they may create it.
+
+### Conflicts of addresses
+
+Linux accepts the first four, and an experiment may want one, so they are warnings. It takes no route through the last, so that is an error.
+
+| Code | When |
+| :--- | :--- |
+| `address_not_host` | An interface has the network or broadcast address of its subnet, a multicast or loopback address, or `0.0.0.0`. |
+| `address_duplicate` | Two interfaces have one address on the same segment. |
+| `subnets_unjoined` | A segment has another subnet than its first one, and no node has an address on it in both. Subnets that overlap are not two. It is said once for each subnet. |
+| `gateway_unknown` | No other node on the segment has the gateway's address, as its own or by VRRP. |
+| `gateway_refused` | A node's gateway is the broadcast address of its interface's subnet. |
+
+A segment is the interfaces that links, wired or wireless, and switches join; a switch with VLAN rules or `custom_lines` joins none. `subnets_unjoined` and `gateway_unknown` say nothing of a segment with an interface that may lead to what the scenario does not describe: one of a hardware node, a real radio or one its node bridges, one of a network node with a VLAN rule, `custom_lines` or a script of its own, and, on any other node, one without a cable or an address. The address of a VLAN's sub-interface is not judged.
 
 ### Node types and the protocol library
 

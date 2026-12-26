@@ -369,7 +369,7 @@ func fullOrchestrationNetworkDevice() *schema.NetworkDeviceConfig {
 		},
 		STP:     true,
 		Mirrors: []schema.MirrorRule{{From: "eth1", To: "eth2", Direction: schema.MirrorEgress}},
-		Router:  true,
+		Mode:    schema.NetworkModeFirewall,
 		Routes:  []schema.RouteRule{{Destination: "10.0.0.0/24", Via: "10.0.1.1"}},
 		NAT:     "eth0",
 		Dnat:    []schema.DnatRule{{Port: 8080, DestIP: "10.0.1.5", DestPort: 80}},
@@ -377,7 +377,6 @@ func fullOrchestrationNetworkDevice() *schema.NetworkDeviceConfig {
 			{InIface: "eth1", OutIface: "eth0", Protocol: "tcp", SrcIP: "10.0.1.0/24", DstIP: "10.0.2.5", DstPort: 502, SrcMAC: "aa:bb:cc:dd:ee:ff"},
 		},
 		RateLimit: []schema.RateLimitRule{{Iface: "eth1", Rate: "1mbit"}},
-		Firewall:  true,
 		LogDrops:  true,
 		VPN: &schema.VpnConfig{
 			ListenPort: 51820,

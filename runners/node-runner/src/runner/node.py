@@ -2,9 +2,9 @@
 
 `NodeRuntime` builds the node's process memory, stepper (a PLC scan, a plant
 integrator or an idle step), field-bus client and protocol stacks. `run`
-registers with the bus, waits for the scenario's start instant, then pulls,
-steps and pushes on the grid ``start + k * dt`` until stopped; the stacks start
-right after the first step. Each protocol's module, and the FMU and serial
+publishes a simulated plant's initial sensors, waits for the scenario's start
+instant, then pulls, steps and pushes on the grid ``start + k * dt`` until
+stopped; the stacks start right after the first step. Each protocol's module, and the FMU and serial
 ones, are imported by the function that builds that part, so a node loads only
 the libraries it uses. An openplc node runs the same parts inside the
 OpenPLC runtime (`runner.openplc`) over the PLC's image table.
@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import queue
 import time
 from collections.abc import Callable
 from dataclasses import fields, replace
 from datetime import UTC, datetime
+from threading import Thread
 from typing import TYPE_CHECKING, TypeVar, cast
 
 from runner.logging_setup import ATTRS, TRACE
@@ -29,7 +31,7 @@ from runner.protocols.base import DEFAULT_INTERVAL, IpMedium, ProtocolStack
 from runner.runtimes.plant import PlantModel, PlantSim
 from runner.runtimes.plc import PlcProgram, PlcScan
 from runner.runtimes.stepper import MS_PER_SECOND, IdleStepper, Stepper, StepperError
-from runner.spec import NodeSpec, Plant, ProtocolBinding
+from runner.spec import Controller, NodeSpec, OpenPLC, Plant, ProtocolBinding
 from runner.step_timing import StepTiming
 
 if TYPE_CHECKING:
@@ -55,11 +57,10 @@ _BUS_SOCKET = "/bus/signalloop.sock"
 #: The serial line of a hardware-in-the-loop plant inside its node (the backend's hilDeviceMount).
 _HIL_DEVICE = "/dev/heracles-hil"
 
-#: The Modbus config key asking for a device's own register map, and its one
-#: value, OpenPLC's map, which only the OpenPLC bridge resolves (`runner.openplc`).
-MODBUS_REGISTER_MAP = "register_map"
-OPENPLC_REGISTER_MAP = "openplc"
-
+#: How long, in seconds, a node that is its own process waits for all its stacks
+#: to stop: less than the backend's default ``deployment.stop_timeout``, 5 s,
+#: after which it is killed.
+_STOP_LIMIT_S = 3.0
 
 #: Nanoseconds in a second and in a millisecond: the grid is in CLOCK_MONOTONIC ns.
 _NS_PER_SECOND = 1_000_000_000
@@ -72,11 +73,7 @@ _I = TypeVar("_I", bound="DataclassInstance")
 
 
 class NodeError(Exception):
-    """A node spec the runner cannot assemble into running parts."""
-
-
-#: spec.load refuses a spec without one of these blocks; a hand-built one gets this.
-_NO_RUNTIME_BLOCK = "the spec has no openplc, controller or plant block"
+    """A node that cannot start or go on, for a cause its author or host can act on."""
 
 
 def _build_stepper(spec: NodeSpec, memory: ProcessMemory) -> Stepper:
@@ -85,52 +82,49 @@ def _build_stepper(spec: NodeSpec, memory: ProcessMemory) -> Stepper:
     Raises:
         NodeError: if the script, the FMU or the board cannot be used.
     """
-    if spec.openplc is not None:
-        return IdleStepper(spec.openplc.step_ms)
+    block = spec.block
+    if isinstance(block, OpenPLC):
+        return IdleStepper(block.step_ms)
     try:
-        if spec.controller is not None:
-            program = PlcProgram(spec.controller.script)
+        if isinstance(block, Controller):
             return PlcScan(
-                program,
+                PlcProgram(block.script),
                 memory,
-                inputs=spec.controller.inputs,
-                outputs=spec.controller.outputs,
-                step_ms=spec.controller.step_ms,
+                inputs=block.inputs,
+                outputs=block.outputs,
+                step_ms=block.step_ms,
             )
-        plant = spec.plant
-        if plant is None:
-            raise NodeError(_NO_RUNTIME_BLOCK)
-        if plant.device:
+        if block.device:
             from runner.runtimes.hil import SerialChannel
 
-            return _build_hil_plant(plant, memory, SerialChannel(_HIL_DEVICE))
-        if plant.fmu:
+            return _build_hil_plant(block, memory, SerialChannel(_HIL_DEVICE))
+        if block.fmu:
             from runner.runtimes.fmu import FmuPlant
 
             return FmuPlant(
-                plant.fmu,
+                block.fmu,
                 memory,
-                sensors=plant.sensors,
-                actuators=plant.actuators,
-                step_ms=plant.step_ms,
+                sensors=block.sensors,
+                actuators=block.actuators,
+                step_ms=block.step_ms,
             )
         return PlantSim(
-            PlantModel(plant.script),
+            PlantModel(block.script),
             memory,
-            sensors=plant.sensors,
-            actuators=plant.actuators,
-            step_ms=plant.step_ms,
+            sensors=block.sensors,
+            actuators=block.actuators,
+            step_ms=block.step_ms,
         )
-    except StepperError as error:
+    except (StepperError, OSError) as error:
         raise NodeError(str(error)) from error
 
 
 def _build_hil_plant(plant: Plant, memory: ProcessMemory, channel: LineChannel) -> Stepper:
-    """Compose a hardware-in-the-loop plant over an already-open channel.
+    """Compose a hardware-in-the-loop plant over an open channel, closed if that fails.
 
     Raises:
-        NodeError: if the board is silent, off-protocol or declares other
-            signals; the channel is closed first.
+        HilError: if the board is silent, off-protocol or declares other signals.
+        OSError: if the serial line fails.
     """
     from runner.runtimes.hil import HilLink, HilPlant
 
@@ -144,9 +138,9 @@ def _build_hil_plant(plant: Plant, memory: ProcessMemory, channel: LineChannel) 
             step_ms=plant.step_ms,
             handshake_timeout_ms=plant.handshake_timeout_ms,
         )
-    except StepperError as error:
+    except BaseException:
         channel.close()
-        raise NodeError(str(error)) from error
+        raise
 
 
 def _bus_io(spec: NodeSpec) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -156,14 +150,10 @@ def _bus_io(spec: NodeSpec) -> tuple[tuple[str, ...], tuple[str, ...]]:
     ``outputs``; a plant pulls its ``actuators`` and pushes its ``sensors`` (the
     same direction model, named for each node kind).
     """
-    if spec.openplc is not None:
-        return spec.openplc.inputs, spec.openplc.outputs
-    if spec.controller is not None:
-        return spec.controller.inputs, spec.controller.outputs
-    plant = spec.plant
-    if plant is None:
-        raise NodeError(_NO_RUNTIME_BLOCK)
-    return plant.actuators, plant.sensors
+    block = spec.block
+    if isinstance(block, Plant):
+        return block.actuators, block.sensors
+    return block.inputs, block.outputs
 
 
 def _build_bus(spec: NodeSpec, backend: IoBackend) -> BusClient:
@@ -267,6 +257,23 @@ def _hex_or_decimal(raw: str) -> int:
     return int(raw, 0)
 
 
+#: The roles that hold the node's values for others to read and write. Not a DNP3
+#: outstation: its interval is how often it looks for events, which its buffer bounds.
+#: Of the GOOSE publishers it concerns the one over a model: the other samples on its own.
+_SERVING_ROLES = frozenset({"server", "slave", "publisher"})
+
+
+def _at_node_step(binding: ProtocolBinding, step_s: float) -> ProtocolBinding:
+    """Return a serving binding with the node's step as its interval, any other as it is.
+
+    A device answers with the values of its last scan, so how often a server
+    exchanges them with the node is not a setting; how often a client polls is.
+    """
+    if binding.role not in _SERVING_ROLES:
+        return binding
+    return replace(binding, config={**binding.config, "interval": str(step_s)})
+
+
 def _build_stack(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
     """Build the protocol stack a binding describes.
 
@@ -289,16 +296,9 @@ def _interval(binding: ProtocolBinding) -> float:
 
 
 def _modbus_tcp(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
-    """Build a Modbus TCP stack.
-
-    Raises:
-        ValueError: if the binding still asks for a register map, which only
-            the OpenPLC bridge resolves into signals.
-    """
+    """Build a Modbus TCP stack."""
     from runner.protocols.modbus import DeviceIdentity, ModbusStack
 
-    if MODBUS_REGISTER_MAP in binding.config:
-        raise ValueError(f"{MODBUS_REGISTER_MAP!r} is only served by an openplc node")
     return ModbusStack(
         _ip_medium(binding),
         backend,
@@ -478,7 +478,11 @@ def _goose_icd(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
         gocb=_required(binding, "gocb") if role == "subscriber" else "",
     )
     return GooseIcdStack(
-        medium, backend, binding.signals, identity=_identity(binding, MmsIdentity())
+        medium,
+        backend,
+        binding.signals,
+        interval=_interval(binding),
+        identity=_identity(binding, MmsIdentity()),
     )
 
 
@@ -636,7 +640,7 @@ class NodeRuntime:
             NodeError: if the spec cannot be assembled, or backend is given
                 for a node other than an openplc one, or missing for one.
         """
-        if (backend is not None) != (spec.openplc is not None):
+        if (backend is not None) != isinstance(spec.block, OpenPLC):
             raise NodeError(
                 "an openplc node runs inside the OpenPLC runtime over its image table; "
                 "every other node runs over its own process memory"
@@ -644,11 +648,14 @@ class NodeRuntime:
         memory = ProcessMemory()
         self._backend = backend if backend is not None else ProcessMemoryBackend(memory)
         self._name = spec.name
+        # The OpenPLC runtime outlives its bridge: no stack may still run there after a stop
+        self._stop_limit_s = _STOP_LIMIT_S if backend is None else math.inf
         self._stepper = _build_stepper(spec, memory)
         try:
             self._bus = _build_bus(spec, self._backend)
             self._stacks: list[ProtocolStack] = [
-                _build_stack(b, self._backend) for b in spec.protocols
+                _build_stack(_at_node_step(b, self._stepper.dt), self._backend)
+                for b in spec.protocols
             ]
         except BaseException:
             # The stepper may hold a serial port or an FMU instance.
@@ -658,7 +665,7 @@ class NodeRuntime:
         # thread is waiting on can deadlock, while SimpleQueue.put is reentrant
         self._stopped = False
         self._wake: queue.SimpleQueue[None] = queue.SimpleQueue()
-        self._logger = logging.getLogger(f"runner.{spec.runtime}")
+        self._logger = logging.getLogger(f"runner.{spec.block.runtime}")
         self._io_interval_ns = spec.logging.io_snapshot_interval_ms * _NS_PER_MS
         self.on_step: Callable[[], None] | None = None
 
@@ -684,18 +691,21 @@ class NodeRuntime:
             # stop() cuts the connection, ending the exchange it interrupted
             if not self._stopped:
                 raise NodeError(str(error)) from error
-        except (StepperError, OSError, RuntimeError) as error:
+        except (StepperError, OSError) as error:
             raise NodeError(str(error)) from error
         finally:
             self._teardown()
 
     def _prepare(self) -> None:
-        """Prepare every stack, then connect the bus."""
+        """Prepare every stack, connect the bus and publish the outputs that have initial values."""
         for stack in self._stacks:
             stack.prepare()
             self._logger.log(TRACE, "stack prepared", extra={"stack": type(stack).__name__})
         self._bus.connect()
         self._logger.log(TRACE, "field bus connected", extra={"node": self._name})
+        # Before it asks for the start, so a controller's first step finds no sensor still at zero
+        if self._stepper.has_initial_outputs:
+            self._bus.push()
 
     def _start_stacks(self) -> None:
         """Start every stack: open its transport and begin serving or polling."""
@@ -704,11 +714,27 @@ class NodeRuntime:
             self._logger.log(TRACE, "stack started", extra={"stack": type(stack).__name__})
 
     def _teardown(self) -> None:
-        """Release every part, best-effort; each part is safe to release unstarted."""
+        """Release every part, best-effort; each part is safe to release unstarted.
+
+        A stack still stopping after `_STOP_LIMIT_S`, its peer not answering,
+        is left to end with the process; an openplc node waits for all.
+        """
         self._safe(self._bus.close, "field bus")
         self._safe(self._stepper.close, "stepper")
-        for stack in reversed(self._stacks):
-            self._safe(stack.stop, f"{type(stack).__name__} stack")
+        # A client waits for its request in progress, so together, not one after the other
+        stops = []
+        for stack in self._stacks:
+            what = f"{type(stack).__name__} stack"
+            stops.append(Thread(target=self._safe, args=(stack.stop, what), name=what, daemon=True))
+            stops[-1].start()
+        deadline = time.monotonic() + self._stop_limit_s
+        for stop in stops:
+            left = max(deadline - time.monotonic(), 0)
+            stop.join(None if left == math.inf else left)
+            if stop.is_alive():
+                self._logger.warning(
+                    "teardown abandoned", extra={"node": self._name, "part": stop.name}
+                )
 
     def _safe(self, action: Callable[[], None], what: str) -> None:
         """Run a teardown action, logging (not raising) on failure."""
@@ -729,8 +755,9 @@ class NodeRuntime:
         """Pull, step and push on the grid ``start_ns + k * dt`` until stopped.
 
         The first step is the first grid instant not yet passed, so a late or
-        restarted node keeps the scenario's phase. An overrun skips the grid
-        instants it missed instead of bursting to catch up.
+        restarted node keeps the scenario's phase. An overrun, or a wait a pause
+        makes too long, skips the grid instants it missed instead of bursting to
+        catch up.
         """
         period_ns = round(self._stepper.dt * _NS_PER_SECOND)
         timing = StepTiming(start_ns, period_ns)
@@ -743,6 +770,8 @@ class NodeRuntime:
         next_log = 0
         while True:
             woke = time.monotonic_ns()
+            # Woken more than a period late, by a pause say, it takes the step of the last instant
+            deadline += (woke - deadline) // period_ns * period_ns
             self._bus.pull()
             read = time.monotonic_ns()
             self._stepper.step()

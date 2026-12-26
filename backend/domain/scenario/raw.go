@@ -102,16 +102,15 @@ type rawNode struct {
 
 // rawNetworkDevice is the raw mirror of NetworkDeviceConfig.
 type rawNetworkDevice struct {
+	Mode         schema.NetworkMode    `yaml:"mode,omitempty"`
 	Vlans        []rawVlanRule         `yaml:"vlans,omitempty"`
 	STP          bool                  `yaml:"stp,omitempty"`
 	Mirrors      []rawMirrorRule       `yaml:"mirrors,omitempty"`
-	Router       bool                  `yaml:"router,omitempty"`
 	Routes       []rawRouteRule        `yaml:"routes,omitempty"`
 	NAT          string                `yaml:"nat,omitempty"`
 	Dnat         []rawDnatRule         `yaml:"dnat,omitempty"`
 	ForwardAllow []rawForwardAllowRule `yaml:"forward_allow,omitempty"`
 	RateLimit    []rawRateLimitRule    `yaml:"rate_limit,omitempty"`
-	Firewall     bool                  `yaml:"firewall,omitempty"`
 	LogDrops     bool                  `yaml:"log_drops,omitempty"`
 	VPN          *rawVpnConfig         `yaml:"vpn,omitempty"`
 	Routing      *rawRouting           `yaml:"routing,omitempty"`

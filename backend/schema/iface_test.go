@@ -112,9 +112,9 @@ func TestNodeHoldsHostHardware(t *testing.T) {
 }
 
 // TestNodeGatewayRoutes checks what a node's gateway carries: the default
-// route for a node without egress; for one granted egress, only the scenario
-// subnets it is not on, deduplicated and sorted; nothing without a gateway or
-// a foreign subnet.
+// route for a node without egress; for one granted egress, and for a proxy, only
+// the scenario subnets it is not on, deduplicated and sorted; nothing without a
+// gateway or a foreign subnet.
 func TestNodeGatewayRoutes(t *testing.T) {
 	c2 := Node{Name: "c2", Gateway: "10.10.22.1", Interfaces: []Interface{{Name: "eth1", Address: "10.10.22.30/24"}}}
 	router := Node{Name: "ext-router", Interfaces: []Interface{
@@ -131,6 +131,8 @@ func TestNodeGatewayRoutes(t *testing.T) {
 	allowlist.Egress = &Egress{Mode: EgressAllowlist, Allow: []string{"example.org:443"}}
 	none := c2
 	none.Egress = &Egress{Mode: EgressNone}
+	proxy := c2
+	proxy.Runtime = RuntimeProxy
 	noGateway := c2
 	noGateway.Gateway = ""
 	elsewhere := c2
@@ -148,6 +150,7 @@ func TestNodeGatewayRoutes(t *testing.T) {
 		"egress none takes the default route":       {none, scenario, nil, true},
 		"internet egress routes only the scenario":  {internet, scenario, []string{"10.10.10.0/24", "192.168.0.0/16"}, true},
 		"allowlist egress routes only the scenario": {allowlist, scenario, []string{"10.10.10.0/24", "192.168.0.0/16"}, true},
+		"a proxy routes only the scenario":          {proxy, scenario, []string{"10.10.10.0/24", "192.168.0.0/16"}, true},
 		"egress node with no foreign subnet":        {internet, []Node{internet}, nil, false},
 		"no gateway":                                {noGateway, scenario, nil, false},
 		"gateway on another subnet":                 {elsewhere, scenario, nil, false},

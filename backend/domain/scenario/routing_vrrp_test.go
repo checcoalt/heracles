@@ -29,7 +29,7 @@ const vrrpRouting = `
 // TestParseVRRP checks VRRP alone is a valid routing block, preempt defaults
 // to on, and the instances survive the encode/validate round trip unchanged.
 func TestParseVRRP(t *testing.T) {
-	nd, err := parseDevice(t, vrrpRouting)
+	nd, err := parseRouter(t, vrrpRouting)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestValidateVRRPRejects(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := parseDevice(t, tc.device)
+			_, err := parseRouter(t, tc.device)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Parse err = %v, want one containing %q", err, tc.want)
 			}
@@ -94,7 +94,7 @@ func TestValidateVRRPRejects(t *testing.T) {
 // interface, and its macvlan with the virtual MAC, created before
 // FRR starts.
 func TestRenderParsedVRRP(t *testing.T) {
-	nd, err := parseDevice(t, vrrpRouting)
+	nd, err := parseRouter(t, vrrpRouting)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestRenderParsedVRRP(t *testing.T) {
 // TestRenderParsedNoVRRPNoMacvlans checks a router without VRRP gets no
 // macvlan loop and no vrrpd.
 func TestRenderParsedNoVRRPNoMacvlans(t *testing.T) {
-	nd, err := parseDevice(t, "      routing:\n        rip: {interfaces: [{iface: eth1}]}\n")
+	nd, err := parseRouter(t, "      routing:\n        rip: {interfaces: [{iface: eth1}]}\n")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -147,7 +147,7 @@ nodes:
   - name: r1
     runtime: network
     image: {packages: {apt: [iproute2]}}
-    network_device: {router: true}
+    network_device: {mode: router}
     interfaces: [{name: ` + iface + `, address: 10.0.1.1/24}]
   - name: h1
     runtime: image

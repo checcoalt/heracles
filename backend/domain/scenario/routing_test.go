@@ -9,8 +9,15 @@ import (
 	"heracles/backend/schema/render"
 )
 
-// parseDevice parses one routing network node whose network_device is device
-// (YAML indented under the key) and returns its validated config.
+// parseRouter parses one router whose network_device also has device (YAML
+// indented under the key) and returns its validated config.
+func parseRouter(t *testing.T, device string) (*schema.NetworkDeviceConfig, error) {
+	t.Helper()
+	return parseDevice(t, "      mode: router\n"+device)
+}
+
+// parseDevice parses one network node whose network_device is device (YAML
+// indented under the key) and returns its validated config.
 func parseDevice(t *testing.T, device string) (*schema.NetworkDeviceConfig, error) {
 	t.Helper()
 	y := `
@@ -52,10 +59,10 @@ const fullRouting = `
 `
 
 // TestParseRoutingBlock checks a full routing block parses into the domain
-// form, makes the node a router running FRR, and survives the encode/validate
+// form, runs FRR, and survives the encode/validate
 // round trip SaveTopology relies on unchanged.
 func TestParseRoutingBlock(t *testing.T) {
-	nd, err := parseDevice(t, fullRouting)
+	nd, err := parseRouter(t, fullRouting)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -81,8 +88,8 @@ func TestParseRoutingBlock(t *testing.T) {
 		!reflect.DeepEqual(n.PrefixesIn, []string{"10.0.9.0/24"}) || len(r.BGP.Networks) != 2 {
 		t.Errorf("BGP = %+v", r.BGP)
 	}
-	if nd.Bridges() || !nd.RunsFRR() {
-		t.Errorf("Bridges=%v RunsFRR=%v: routing alone must make the node a router running FRR", nd.Bridges(), nd.RunsFRR())
+	if !nd.RunsFRR() {
+		t.Error("RunsFRR = false, want a node with routing to run FRR")
 	}
 
 	again, err := networkDeviceToRaw(nd).validate()
@@ -143,7 +150,7 @@ func TestValidateRoutingRejects(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := parseDevice(t, tc.device)
+			_, err := parseRouter(t, tc.device)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Parse err = %v, want one containing %q", err, tc.want)
 			}
@@ -155,7 +162,7 @@ func TestValidateRoutingRejects(t *testing.T) {
 // frr.conf: daemons, the eth0-denying route-map, per-neighbor prefix lists,
 // OSPF sections and BGP neighbors.
 func TestRenderParsedRoutingRendersFRR(t *testing.T) {
-	nd, err := parseDevice(t, fullRouting)
+	nd, err := parseRouter(t, fullRouting)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -202,7 +209,7 @@ func TestRenderParsedRoutingRendersFRR(t *testing.T) {
 // TestRenderParsedRoutingMinimal checks unauthored optional pieces (route-map,
 // prefix lists, router id, OSPF) stay out of frr.conf.
 func TestRenderParsedRoutingMinimal(t *testing.T) {
-	nd, err := parseDevice(t, `
+	nd, err := parseRouter(t, `
       routing:
         bgp:
           asn: 65001

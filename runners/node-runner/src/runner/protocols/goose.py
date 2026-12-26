@@ -10,7 +10,8 @@ heartbeat at ``MAX_RETRANSMIT_MS``. When a signal changes (beyond
 ``analog_deadband`` for a ``real``) it publishes at once with a new ``stNum``
 and bursts from ``MIN_RETRANSMIT_MS``, doubling back to the heartbeat: the
 schedule a ``stNum``/``sqNum`` spoofing attack targets. A subscriber is event-driven
-through the library's ``GooseHandler`` director class. `GooseIcdStack` serves or
+through the library's ``GooseHandler`` director class, and logs a publisher it
+no longer hears once the last frame's ``timeAllowedToLive`` is over. `GooseIcdStack` serves or
 polls a real IEC 61850 model instead.
 
 pyiec61850 is built with SWIG ``-threads`` (``iec61850/build.sh``), so a call
@@ -20,6 +21,7 @@ into libiec61850 releases the GIL while it joins its own threads.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -35,7 +37,14 @@ except ImportError:  # pragma: no cover - exercised only where pyiec61850 is abs
 from runner import medium
 from runner.process_memory import SignalValue
 from runner.protocols.backend import IoBackend, PointRef, SignalDType
-from runner.protocols.base import Faults, ProtocolStack, wait_for_iface
+from runner.protocols.base import (
+    DEFAULT_INTERVAL,
+    Faults,
+    ProtocolStack,
+    saturate,
+    to_float32,
+    wait_for_iface,
+)
 from runner.protocols.iec61850_model import parse_model
 
 _logger = logging.getLogger(__name__)
@@ -47,13 +56,15 @@ GooseRole = Literal["publisher", "subscriber"]
 #: status types: a double-point position (``dbpos``, a 2-bit bit-string,
 #: 0 intermediate, 1 off, 2 on, 3 bad), a ``quality`` (a 13-bit bit-string)
 #: or a ``timestamp`` (UtcTime, in seconds since the epoch).
-GooseType = Literal["bool", "real", "int", "dbpos", "quality", "timestamp"]
+#: An IED's attribute may also be a ``uint``, which reads as an ``int``.
+GooseType = Literal["bool", "real", "int", "uint", "dbpos", "quality", "timestamp"]
 _TYPES: tuple[GooseType, ...] = ("bool", "real", "int", "dbpos", "quality", "timestamp")
 #: The backend type each GOOSE type is read and written as.
 _BACKEND_TYPES: dict[GooseType, SignalDType] = {
     "bool": "bool",
     "real": "real",
     "int": "int",
+    "uint": "int",
     "dbpos": "int",
     "quality": "int",
     "timestamp": "real",
@@ -61,6 +72,20 @@ _BACKEND_TYPES: dict[GooseType, SignalDType] = {
 #: The bit-string sizes of IEC 61850's Dbpos and Quality.
 _DBPOS_BITS = 2
 _QUALITY_BITS = 13
+#: The range each integer type is encoded in.
+_RANGES: dict[GooseType, tuple[int, int]] = {
+    "int": (-(2**31), 2**31 - 1),
+    "uint": (0, 2**32 - 1),
+    "dbpos": (0, 2**_DBPOS_BITS - 1),
+    "quality": (0, 2**_QUALITY_BITS - 1),
+}
+#: The last UtcTime in ms: its seconds are 32 bits.
+_MAX_TIMESTAMP_MS = (2**32 - 1) * 1000
+#: How often a subscriber checks that its publisher is still heard, in seconds.
+_WATCH_INTERVAL_S = 1.0
+#: How long past its time allowed to live a frame still counts, in seconds: right
+#: after a change that time is 12 ms, less than a busy host may delay a frame.
+_LIFE_GRACE_S = 1.0
 
 
 @dataclass(frozen=True)
@@ -124,11 +149,12 @@ def _changed(
     continuously-drifting analog (a live plant simulation, not a static bench
     value) would differ from its last snapshot on every tick by floating-point
     noise alone, so the publisher would never settle into its heartbeat and
-    would burst on ``stNum`` forever instead of on real events.
+    would burst on ``stNum`` forever instead of on real events. NaN is beyond
+    any deadband from a number.
     """
     for cur, prev, dtype in zip(current, last, dtypes, strict=True):
         if dtype == "real":
-            if abs(cur - prev) > analog_deadband:
+            if math.isnan(cur) != math.isnan(prev) or abs(cur - prev) > analog_deadband:
                 return True
         elif cur != prev:
             return True
@@ -143,7 +169,7 @@ def _create_publisher_retry(comm_params: object, iface: str) -> object:
     (a segfault, not an exception).
 
     Raises:
-        RuntimeError: if the result is still ``None`` once the deadline passes.
+        OSError: if the result is still ``None`` once the deadline passes.
     """
     deadline = time.monotonic() + medium.CONNECT_DEADLINE_S
     while True:
@@ -153,9 +179,7 @@ def _create_publisher_retry(comm_params: object, iface: str) -> object:
         if publisher is not None:
             return publisher
         if time.monotonic() >= deadline:
-            raise RuntimeError(
-                f"GoosePublisher_createEx kept returning None for interface {iface!r}"
-            )
+            raise OSError(f"GoosePublisher_createEx kept returning None for interface {iface!r}")
         time.sleep(medium.CONNECT_INTERVAL_S)
 
 
@@ -174,8 +198,23 @@ def _mac_octets(mac: str) -> list[int]:
         raise ValueError(f"invalid MAC address {mac!r}") from error
 
 
+def fit_value(value: SignalValue, dtype: GooseType) -> tuple[SignalValue, str | None]:
+    """Return value within what dtype encodes, and why it had to change, None if it did not.
+
+    The bindings refuse a value out of range, and with it the whole frame.
+    """
+    fitted, saturated = value, False
+    if dtype == "real":
+        fitted, saturated = to_float32(value)
+    elif dtype in _RANGES:
+        fitted, saturated = saturate(value, *_RANGES[dtype])
+    elif dtype == "timestamp" and not 0 <= value * 1000 <= _MAX_TIMESTAMP_MS:
+        fitted, saturated = saturate(value * 1000, 0, _MAX_TIMESTAMP_MS)[0] / 1000, True
+    return fitted, f"value saturated to {dtype}" if saturated else None
+
+
 def _new_mms_value(value: SignalValue, dtype: GooseType) -> object:
-    """Build an MmsValue of dtype from a backend value."""
+    """Build an MmsValue of dtype from a backend value within its range (see `fit_value`)."""
     if dtype == "bool":
         return iec.MmsValue_newBoolean(bool(value))
     if dtype == "real":
@@ -183,14 +222,16 @@ def _new_mms_value(value: SignalValue, dtype: GooseType) -> object:
     if dtype == "dbpos":
         # Dbpos is big-endian in its two bits, as libiec61850's Dbpos_toMmsValue
         bits = iec.MmsValue_newBitString(_DBPOS_BITS)
-        iec.MmsValue_setBitStringFromIntegerBigEndian(bits, int(value) & 0b11)
+        iec.MmsValue_setBitStringFromIntegerBigEndian(bits, int(value))
         return bits
     if dtype == "quality":
         bits = iec.MmsValue_newBitString(_QUALITY_BITS)
-        iec.MmsValue_setBitStringFromInteger(bits, int(value) & 0x1FFF)
+        iec.MmsValue_setBitStringFromInteger(bits, int(value))
         return bits
     if dtype == "timestamp":
-        return iec.MmsValue_newUtcTimeByMsTime(int(float(value) * 1000))
+        return iec.MmsValue_newUtcTimeByMsTime(round(float(value) * 1000))
+    if dtype == "uint":
+        return iec.MmsValue_newUnsignedFromUint32(int(value))
     return iec.MmsValue_newIntegerFromInt32(int(value))
 
 
@@ -218,7 +259,7 @@ def _read_mms_value(mms_value: object, dtype: GooseType) -> SignalValue:
         return int(iec.MmsValue_getBitStringAsInteger(mms_value))
     if dtype == "timestamp":
         return int(iec.MmsValue_getUtcTimeInMs(mms_value)) / 1000
-    return int(iec.MmsValue_toInt32(mms_value))
+    return int(iec.MmsValue_toInt64(mms_value))
 
 
 class _Disownable(Protocol):
@@ -295,9 +336,9 @@ class GooseStack(ProtocolStack):
         self._receiver: object | None = None
         self._subscriber_wrapper: object | None = None
         self._handler: _Disownable | None = None
-        self._frames_failing = False
-        self._publish_failing = False
         self._faults = Faults("goose")
+        # Subscriber: when the last frame heard stops being valid, on the monotonic clock.
+        self._alive_until = 0.0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -329,11 +370,14 @@ class GooseStack(ProtocolStack):
         self._thread.start()
 
     def _snapshot(self) -> tuple[SignalValue, ...]:
-        """Read the current value of every mapped signal, in dataset order."""
-        return tuple(
-            self._backend.read_point(PointRef(name, _BACKEND_TYPES[dtype]))
-            for name, _, dtype in self._points
-        )
+        """Read the current value of every mapped signal, in dataset order, as it is encoded."""
+        values: list[SignalValue] = []
+        for name, _, dtype in self._points:
+            value = self._backend.read_point(PointRef(name, _BACKEND_TYPES[dtype]))
+            fitted, fault = fit_value(value, dtype)
+            self._faults.report(name, fault)
+            values.append(fitted)
+        return tuple(values)
 
     def _publish(self, values: tuple[SignalValue, ...], next_ms: int) -> None:
         """Send one frame of values, announcing the next one within ``next_ms``.
@@ -387,19 +431,12 @@ class GooseStack(ProtocolStack):
                     last, retransmit_ms, due_ms, now_ms
                 )
             except Exception as error:
-                if not self._publish_failing:
-                    _logger.warning(
-                        "goose publish failed",
-                        extra={"gocbref": self._medium.gocbref, "error": repr(error)},
-                    )
-                self._publish_failing = True
+                self._faults.report(self._medium.gocbref, repr(error), kind="publish")
                 # Sleeping through the heartbeat, not one sample, is the retry.
                 wait_s = self.MAX_RETRANSMIT_MS / 1000
                 retransmit_ms, due_ms = self.MAX_RETRANSMIT_MS, now_ms + self.MAX_RETRANSMIT_MS
                 continue
-            if self._publish_failing:
-                _logger.info("goose publish recovered", extra={"gocbref": self._medium.gocbref})
-                self._publish_failing = False
+            self._faults.report(self._medium.gocbref, None, kind="publish")
 
     def _publish_cycle(
         self,
@@ -442,14 +479,30 @@ class GooseStack(ProtocolStack):
             iec.GooseReceiver_destroy(receiver)
             raise
         iec.GooseReceiver_addSubscriber(receiver, subscriber)
+        # The first frame is due within the longest life one of our publishers announces
+        self._extend_life(self.MAX_RETRANSMIT_MS * self.TAL_FACTOR)
         iec.GooseReceiver_start(receiver)
         self._receiver = receiver
+        self._start_worker(_WATCH_INTERVAL_S, self._watch_publisher)
+
+    def _extend_life(self, life_ms: int) -> None:
+        """Expect the next frame within ``life_ms`` from now."""
+        self._alive_until = time.monotonic() + life_ms / 1000 + _LIFE_GRACE_S
+
+    def _watch_publisher(self) -> None:
+        """Report whether the publisher is still heard; its last values stay either way."""
+        silent = time.monotonic() > self._alive_until
+        self._faults.report(
+            self._medium.gocbref,
+            "no frame within the time allowed to live" if silent else None,
+            kind="peer",
+        )
 
     def _subscribe(self, receiver: object, subscriber: object) -> None:
         """Configure the receiver and subscriber and register the frame handler.
 
         Raises:
-            RuntimeError: if the subscription is refused.
+            OSError: if the subscription is refused.
         """
         iec.GooseReceiver_setInterfaceId(receiver, self._medium.iface)
         # Without an explicit destination MAC/APPID, the subscriber's own
@@ -470,9 +523,7 @@ class GooseStack(ProtocolStack):
         # The listener is set before the receiver gets the subscriber, as in
         # the library's goose_subscriber_example.c.
         if not wrapper.subscribe():
-            raise RuntimeError(
-                f"failed to subscribe to goose control block {self._medium.gocbref!r}"
-            )
+            raise OSError(f"failed to subscribe to goose control block {self._medium.gocbref!r}")
         self._subscriber_wrapper = wrapper
         self._handler = handler
 
@@ -481,19 +532,14 @@ class GooseStack(ProtocolStack):
 
         This runs on libiec61850's receiver thread through a SWIG director, which
         turns an escaping exception into a C++ one that terminates the process.
-        A failing streak is logged once, when it starts.
         """
+        fault: str | None = None
         try:
+            self._extend_life(iec.GooseSubscriber_getTimeAllowedToLive(subscriber))
             self._deliver_frame(subscriber)
         except Exception as error:
-            if not self._frames_failing:
-                _logger.warning(
-                    "goose frame dropped",
-                    extra={"gocbref": self._medium.gocbref, "error": repr(error)},
-                )
-            self._frames_failing = True
-        else:
-            self._frames_failing = False
+            fault = repr(error)
+        self._faults.report(self._medium.gocbref, fault, kind="frame")
 
     def _deliver_frame(self, subscriber: object) -> None:
         """Decode a received frame's dataset by position and write it to the backend.
@@ -520,6 +566,7 @@ class GooseStack(ProtocolStack):
 
     def stop(self) -> None:
         """Stop publishing or subscribing and release the transport; safe when stopped."""
+        self._stop_worker()
         self._stop.set()
         if self._thread is not None:
             self._thread.join()
@@ -618,20 +665,29 @@ def _mms_dtype(mms_value: object) -> GooseType:
     raise ValueError(f"unsupported MMS type {mms_type!r} for a goose_icd point")
 
 
+def attribute_dtype(mms_value: object) -> GooseType:
+    """Return the type to write an IED's attribute as, from its current value.
+
+    Raises:
+        ValueError: if the underlying MMS type has no GOOSE type equivalent.
+    """
+    # An unsigned attribute takes no signed value
+    if iec.MmsValue_getType(mms_value) == iec.MMS_UNSIGNED:
+        return "uint"
+    return _mms_dtype(mms_value)
+
+
 class GooseIcdStack(ProtocolStack):
     """A GOOSE stack backed by a real IEC 61850 model loaded from a ``.cfg``.
 
     A publisher serves the model with ``IedServer`` and publishes its GOOSE
-    control block; each tick writes the node's values into the model and
-    drives the server's periodic tasks. A subscriber resolves the
+    control block; every interval it writes the node's values into the model,
+    and the library sends what changed and the heartbeats. A subscriber resolves the
     publisher's control block from its model and receives its GOOSE with a
     positional subscriber, each signal at its reference's data set position
     and type; a reference the data set does not carry as one attribute is an
     error at start.
     """
-
-    #: How often a publisher drives its model.
-    TICK_MS = 100
 
     def __init__(
         self,
@@ -639,16 +695,21 @@ class GooseIcdStack(ProtocolStack):
         backend: IoBackend,
         signals: Mapping[str, str],
         *,
+        interval: float = DEFAULT_INTERVAL,
         identity: MmsIdentity | None = None,
     ) -> None:
         """Wire the stack to its endpoint, backend, signal-to-reference map and MMS identity.
+
+        A publisher updates its model every ``interval`` seconds.
 
         Raises:
             ValueError: if a signal's address is invalid.
         """
         self._medium = medium
+        self._interval = interval
         self._identity = identity or MmsIdentity()
         self._backend = backend
+        self._faults = Faults("goose")
         self._refs: dict[str, str] = {
             name: _parse_icd_address(addr) for name, addr in signals.items()
         }
@@ -670,14 +731,14 @@ class GooseIcdStack(ProtocolStack):
         """Load the model, serve it on the MMS port, and start the publish tick.
 
         Raises:
-            RuntimeError: if the model does not load or the server does not start.
+            OSError: if the model does not load or the server does not start.
             ValueError: if a mapped reference is not in the model or has an
                 unsupported type.
         """
         wait_for_iface(self._medium.iface)
         model = iec.ConfigFileParser_createModelFromConfigFileEx(self._medium.model_config)
         if model is None:
-            raise RuntimeError(f"failed to load model config {self._medium.model_config!r}")
+            raise OSError(f"failed to load model config {self._medium.model_config!r}")
         server = iec.IedServer_create(model)
         iec.IedServer_setGooseInterfaceId(server, self._medium.iface)
         identity = self._identity
@@ -694,7 +755,7 @@ class GooseIcdStack(ProtocolStack):
         if not iec.IedServer_isRunning(server):
             iec.IedServer_destroy(server)
             iec.IedModel_destroy(model)
-            raise RuntimeError(
+            raise OSError(
                 f"IEC 61850 server did not start on port {self._medium.port} "
                 "(port in use, or binding it is not permitted)"
             )
@@ -708,7 +769,7 @@ class GooseIcdStack(ProtocolStack):
         self._model = model
         self._server = server
         self._nodes = nodes
-        self._start_worker(self.TICK_MS / 1000, self._publish_tick)
+        self._start_worker(self._interval, self._update_model)
 
     def _resolve_nodes(self, model: object, server: object) -> dict[str, tuple[object, GooseType]]:
         """Find each mapped reference's data attribute in the model, with its type.
@@ -725,28 +786,28 @@ class GooseIcdStack(ProtocolStack):
                     f"object reference {ref!r} not found in model {self._medium.model_config!r}"
                 )
             node = iec.toDataAttribute(raw_node)
-            nodes[name] = (node, _mms_dtype(iec.IedServer_getAttributeValue(server, node)))
+            nodes[name] = (node, attribute_dtype(iec.IedServer_getAttributeValue(server, node)))
         return nodes
 
-    def _publish_tick(self) -> None:
-        """Write every mapped signal into the model, then drive the server's own tasks.
+    def _update_model(self) -> None:
+        """Write every mapped signal into the model.
 
-        The library's own GOOSE control block handles ``stNum``/``sqNum``/the
-        retransmission burst from here -- this stack only supplies fresh
-        values and the periodic heartbeat that lets it notice a change.
+        The library does the rest on its server's thread: it publishes a
+        change, with its ``stNum``, ``sqNum`` and burst, and the heartbeats.
         """
         iec.IedServer_lockDataModel(self._server)
         try:
             for name, (node, dtype) in self._nodes.items():
                 value = self._backend.read_point(PointRef(name, _BACKEND_TYPES[dtype]))
-                mms_value = _new_mms_value(value, dtype)
+                fitted, fault = fit_value(value, dtype)
+                self._faults.report(name, fault)
+                mms_value = _new_mms_value(fitted, dtype)
                 try:
                     iec.IedServer_updateAttributeValue(self._server, node, mms_value)
                 finally:
                     iec.MmsValue_delete(mms_value)
         finally:
             iec.IedServer_unlockDataModel(self._server)
-        iec.IedServer_performPeriodicTasks(self._server)
 
     def _start_subscriber(self) -> None:
         """Resolve the publisher's control block from its model and start receiving it.

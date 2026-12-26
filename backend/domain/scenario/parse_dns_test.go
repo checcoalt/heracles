@@ -72,10 +72,9 @@ func TestParseProxyRules(t *testing.T) {
 	}
 }
 
-// TestParseProxyTakesNoGateway checks a proxy may hold an address on an
-// interface but no gateway: the gateway would replace the management default
-// route the proxy reaches its upstream through.
-func TestParseProxyTakesNoGateway(t *testing.T) {
+// TestParseProxyTakesAGateway checks a proxy may have an address on an
+// interface, with or without a gateway to the clients of other networks.
+func TestParseProxyTakesAGateway(t *testing.T) {
 	const doc = `
 nodes:
     - name: vendor
@@ -92,9 +91,12 @@ links:
 	if _, err := Parse([]byte(fmt.Sprintf(doc, ""))); err != nil {
 		t.Fatalf("proxy with an address: %v", err)
 	}
-	_, err := Parse([]byte(fmt.Sprintf(doc, "\n      gateway: 10.30.0.1")))
-	if err == nil || !strings.Contains(err.Error(), "management interface") {
-		t.Fatalf("proxy with a gateway = %v, want the management-route error", err)
+	sc, err := Parse([]byte(fmt.Sprintf(doc, "\n      gateway: 10.30.0.1")))
+	if err != nil {
+		t.Fatalf("proxy with a gateway: %v", err)
+	}
+	if got := sc.Nodes[0].Gateway; got != "10.30.0.1" {
+		t.Fatalf("gateway = %q, want 10.30.0.1", got)
 	}
 }
 

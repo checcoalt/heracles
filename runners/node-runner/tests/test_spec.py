@@ -19,7 +19,6 @@ _BUS_JSON = {"exchange_timeout_ms": 5000}
 def _plant_json() -> dict[str, object]:
     return {
         "name": "tank",
-        "runtime": "plant",
         "plant": {
             "script": "def derivatives(state, inputs):\n    return {'level': inputs['inflow']}\n",
             "sensors": ["level"],
@@ -43,14 +42,12 @@ def test_load_plant() -> None:
     """A plant spec parses into typed values, including its protocol binding."""
     node = spec.load(json.dumps(_plant_json()))
     assert node.name == "tank"
-    assert node.runtime == "plant"
-    assert node.controller is None
-    assert node.plant is not None
-    assert node.plant.script.startswith("def derivatives")
-    assert node.plant.fmu == ""
-    assert node.plant.sensors == ("level",)
-    assert node.plant.actuators == ("inflow",)
-    assert node.plant.step_ms == 100
+    assert isinstance(node.block, spec.Plant)
+    assert node.block.script.startswith("def derivatives")
+    assert node.block.fmu == ""
+    assert node.block.sensors == ("level",)
+    assert node.block.actuators == ("inflow",)
+    assert node.block.step_ms == 100
     assert len(node.protocols) == 1
     binding = node.protocols[0]
     assert binding.protocol == "modbus_tcp"
@@ -65,16 +62,15 @@ def test_load_plant_fmu_source() -> None:
         json.dumps(
             {
                 "name": "tank",
-                "runtime": "plant",
                 "plant": {"fmu": "models/tank.fmu", "sensors": ["level"], "step_ms": 10},
                 "logging": _LOGGING_JSON,
                 "bus": _BUS_JSON,
             }
         )
     )
-    assert node.plant is not None
-    assert node.plant.fmu == "models/tank.fmu"
-    assert node.plant.script == ""
+    assert isinstance(node.block, spec.Plant)
+    assert node.block.fmu == "models/tank.fmu"
+    assert node.block.script == ""
 
 
 def test_load_plant_device_source() -> None:
@@ -83,7 +79,6 @@ def test_load_plant_device_source() -> None:
         json.dumps(
             {
                 "name": "tank",
-                "runtime": "plant",
                 "plant": {
                     "device": "mcu-a",
                     "sensors": ["level"],
@@ -96,11 +91,11 @@ def test_load_plant_device_source() -> None:
             }
         )
     )
-    assert node.plant is not None
-    assert node.plant.device == "mcu-a"
-    assert node.plant.handshake_timeout_ms == 5000
-    assert node.plant.script == ""
-    assert node.plant.fmu == ""
+    assert isinstance(node.block, spec.Plant)
+    assert node.block.device == "mcu-a"
+    assert node.block.handshake_timeout_ms == 5000
+    assert node.block.script == ""
+    assert node.block.fmu == ""
 
 
 def test_load_controller() -> None:
@@ -109,7 +104,6 @@ def test_load_controller() -> None:
         json.dumps(
             {
                 "name": "plc",
-                "runtime": "controller",
                 "controller": {
                     "script": "line.py",
                     "inputs": ["level"],
@@ -121,13 +115,11 @@ def test_load_controller() -> None:
             }
         )
     )
-    assert node.runtime == "controller"
-    assert node.plant is None
-    assert node.controller is not None
-    assert node.controller.script == "line.py"
-    assert node.controller.inputs == ("level",)
-    assert node.controller.outputs == ("inflow",)
-    assert node.controller.step_ms == 50
+    assert isinstance(node.block, spec.Controller)
+    assert node.block.script == "line.py"
+    assert node.block.inputs == ("level",)
+    assert node.block.outputs == ("inflow",)
+    assert node.block.step_ms == 50
 
 
 def test_load_protocol_only_controller() -> None:
@@ -136,7 +128,6 @@ def test_load_protocol_only_controller() -> None:
         json.dumps(
             {
                 "name": "plc",
-                "runtime": "controller",
                 "controller": {"script": "x", "step_ms": 1},
                 "protocols": [{"protocol": "modbus_tcp", "role": "client"}],
                 "logging": _LOGGING_JSON,
@@ -144,151 +135,40 @@ def test_load_protocol_only_controller() -> None:
             }
         )
     )
-    assert node.plant is None
+    assert isinstance(node.block, spec.Controller)
     assert node.protocols[0].config == {} and node.protocols[0].signals == {}
 
 
 @pytest.mark.parametrize(
-    "payload",
+    ("payload", "message"),
+    [("not json {", "not valid JSON"), ("[1, 2, 3]", "spec must be an object")],
+)
+def test_load_rejects_what_is_not_a_json_object(payload: str, message: str) -> None:
+    """Text that is not a JSON object is refused."""
+    with pytest.raises(spec.SpecError, match=message):
+        spec.load(payload)
+
+
+@pytest.mark.parametrize(
+    ("path", "key"),
     [
-        "not json {",
-        json.dumps([1, 2, 3]),
-        json.dumps({"runtime": "plant"}),
-        json.dumps({"name": "", "runtime": "plant"}),
-        json.dumps({"name": "n", "runtime": "image"}),
-        json.dumps({"name": "n", "runtime": "controller"}),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "controller",
-                "controller": {"script": "x", "step_ms": 1},
-                "plant": {"fmu": "m", "sensors": ["s"], "step_ms": 1},
-            }
-        ),
-        json.dumps({"name": "n", "runtime": "hmi"}),
-        json.dumps({"name": "n", "runtime": "network"}),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"sensors": ["s"], "step_ms": 1},
-            }
-        ),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"script": "x", "fmu": "m", "sensors": ["s"], "step_ms": 1},
-            }
-        ),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"script": "x", "device": "mcu-a", "sensors": ["s"], "step_ms": 1},
-            }
-        ),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"device": 123, "sensors": ["s"], "step_ms": 1},
-            }
-        ),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"device": "mcu-a", "sensors": ["s"], "step_ms": 1},
-            }
-        ),
-        json.dumps({"name": "n", "runtime": "plant", "plant": {"script": "x", "step_ms": 1}}),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"script": "x", "sensors": ["s"], "step_ms": 0},
-            }
-        ),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"script": "x", "sensors": ["s"], "step_ms": True},
-            }
-        ),
-        json.dumps({"name": "n", "runtime": "controller", "controller": {"step_ms": 1}}),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"script": "x", "sensors": ["s"], "step_ms": 1},
-                "protocols": [{"role": "client"}],
-            }
-        ),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"script": "x", "sensors": ["s"], "step_ms": 1},
-                "protocols": [{"protocol": "m", "role": "c", "config": {"p": 1}}],
-            }
-        ),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"fmu": 123, "sensors": ["s"], "step_ms": 1},
-            }
-        ),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"script": "x", "sensors": "level", "step_ms": 1},
-            }
-        ),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"script": "x", "sensors": ["s"], "step_ms": 1},
-                "protocols": "nope",
-            }
-        ),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"script": "x", "sensors": ["s"], "step_ms": 1},
-                "logging": {"level": "verbose", "format": "text", "io_snapshot_interval_ms": 1000},
-                "bus": _BUS_JSON,
-            }
-        ),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"script": "x", "sensors": ["s"], "step_ms": 1},
-                "logging": {"level": "info", "format": "xml", "io_snapshot_interval_ms": 1000},
-                "bus": _BUS_JSON,
-            }
-        ),
-        json.dumps(
-            {
-                "name": "n",
-                "runtime": "plant",
-                "plant": {"script": "x", "sensors": ["s"], "step_ms": 1},
-                "logging": {"level": "info", "format": "text", "io_snapshot_interval_ms": 0},
-                "bus": _BUS_JSON,
-            }
-        ),
+        ((), "name"),
+        ((), "logging"),
+        ((), "bus"),
+        (("plant",), "step_ms"),
+        (("protocols", 0), "role"),
+        (("logging",), "level"),
     ],
 )
-def test_load_rejects_bad_specs(payload: str) -> None:
-    """Every malformed or inconsistent spec raises SpecError."""
-    with pytest.raises(spec.SpecError):
-        spec.load(payload)
+def test_load_requires_a_field_without_a_default(path: tuple[str | int, ...], key: str) -> None:
+    """A spec lacking a field the backend always writes is refused, naming the field."""
+    payload = copy.deepcopy(_plant_json())
+    target: Any = payload
+    for step in path:
+        target = target[step]
+    del target[key]
+    with pytest.raises(spec.SpecError, match=rf"{key} is required"):
+        spec.load(json.dumps(payload))
 
 
 def test_load_logging_block() -> None:
@@ -310,7 +190,6 @@ def test_load_file(tmp_path: Path) -> None:
 def _openplc_json() -> dict[str, object]:
     return {
         "name": "plc",
-        "runtime": "openplc",
         "openplc": {
             "io": {"level": "%ID0", "inflow": "%QD0", "pump_on": "%QX0.0"},
             "inputs": ["level"],
@@ -325,43 +204,33 @@ def _openplc_json() -> dict[str, object]:
 def test_load_openplc() -> None:
     """An openplc spec parses its signal-to-variable map and field-bus I/O."""
     node = spec.load(json.dumps(_openplc_json()))
-    assert node.runtime == "openplc"
-    assert node.plant is None
-    assert node.controller is None
-    assert node.openplc is not None
-    assert node.openplc.io == {"level": "%ID0", "inflow": "%QD0", "pump_on": "%QX0.0"}
-    assert node.openplc.inputs == ("level",)
-    assert node.openplc.outputs == ("inflow",)
-    assert node.openplc.step_ms == 50
+    assert isinstance(node.block, spec.OpenPLC)
+    assert node.block.io == {"level": "%ID0", "inflow": "%QD0", "pump_on": "%QX0.0"}
+    assert node.block.inputs == ("level",)
+    assert node.block.outputs == ("inflow",)
+    assert node.block.step_ms == 50
 
 
-def test_openplc_block_is_required_for_openplc_and_forbidden_elsewhere() -> None:
-    """The openplc block goes with runtime openplc and no other."""
-    missing = _openplc_json()
-    del missing["openplc"]
-    with pytest.raises(spec.SpecError, match="openplc block is required"):
-        spec.load(json.dumps(missing))
-    extra = _plant_json()
-    extra["openplc"] = _openplc_json()["openplc"]
-    with pytest.raises(spec.SpecError, match="openplc block is required"):
-        spec.load(json.dumps(extra))
-
-
-def test_openplc_field_bus_signals_need_an_io_entry() -> None:
-    """A field-bus input or output with no variable behind it is inconsistent."""
-    data = _openplc_json()
-    block = data["openplc"]
-    assert isinstance(block, dict)
-    block["outputs"] = ["inflow", "valve"]
-    with pytest.raises(spec.SpecError, match=r"\['valve'\] have no io entry"):
+@pytest.mark.parametrize("blocks", [(), ("plant", "openplc"), ("plant", "controller")])
+def test_a_spec_carries_exactly_one_runtime_block(blocks: tuple[str, ...]) -> None:
+    """A spec without a runtime block, or with two, is refused."""
+    every = {
+        "plant": _plant_json()["plant"],
+        "controller": {"script": "x", "step_ms": 1},
+        "openplc": _openplc_json()["openplc"],
+    }
+    data = _plant_json()
+    del data["plant"]
+    data.update({kind: every[kind] for kind in blocks})
+    with pytest.raises(spec.SpecError, match="exactly one block: plant, controller or openplc"):
         spec.load(json.dumps(data))
 
 
 def test_load_file_rejects_non_utf8(tmp_path: Path) -> None:
     """A spec file that is not UTF-8 is a SpecError, not a decode traceback."""
     path = tmp_path / "spec.json"
-    path.write_bytes(b"\xff\xfe{}")
-    with pytest.raises(spec.SpecError, match="not UTF-8"):
+    path.write_bytes(b'{"name": "\xff"}')
+    with pytest.raises(spec.SpecError, match="not valid JSON"):
         spec.load_file(str(path))
 
 
@@ -378,11 +247,11 @@ def _with(path: tuple[str | int, ...], key: str, value: object) -> str:
 @pytest.mark.parametrize(
     ("path", "message"),
     [
-        ((), "spec: unknown key 'colour'"),
-        (("plant",), "plant: unknown key 'colour'"),
-        (("logging",), "logging: unknown key 'colour'"),
-        (("bus",), "bus: unknown key 'colour'"),
-        (("protocols", 0), r"protocols\[0\]: unknown key 'colour'"),
+        ((), "unknown key colour"),
+        (("plant",), r"unknown key plant\.colour"),
+        (("logging",), r"unknown key logging\.colour"),
+        (("bus",), r"unknown key bus\.colour"),
+        (("protocols", 0), r"unknown key protocols\[0\]\.colour"),
     ],
 )
 def test_load_rejects_an_unknown_key(path: tuple[str | int, ...], message: str) -> None:
@@ -394,12 +263,19 @@ def test_load_rejects_an_unknown_key(path: tuple[str | int, ...], message: str) 
 @pytest.mark.parametrize(
     ("path", "key", "value", "message"),
     [
-        (("plant",), "step_ms", 0, "plant.step_ms must be a positive integer"),
-        (("logging",), "level", "loud", "logging.level must be one of"),
-        (("bus",), "exchange_timeout_ms", "5", "bus.exchange_timeout_ms must be a positive"),
-        (("protocols", 0), "role", "", r"protocols\[0\].role must be a non-empty string"),
-        (("protocols", 0), "config", {"port": 502}, r"protocols\[0\].config must be an object"),
-        (("plant",), "sensors", ["level", ""], "plant.sensors must be a list of non-empty strings"),
+        ((), "name", None, "name must be a string"),
+        ((), "protocols", "nope", "protocols must be a list"),
+        ((), "protocols", ["nope"], r"protocols\[0\] must be an object"),
+        ((), "plant", None, "plant must be an object"),
+        ((), "bus", [], "bus must be an object"),
+        (("plant",), "script", 123, r"plant\.script must be a string"),
+        (("plant",), "step_ms", "5", r"plant\.step_ms must be an integer"),
+        (("plant",), "step_ms", 1.5, r"plant\.step_ms must be an integer"),
+        (("plant",), "step_ms", True, r"plant\.step_ms must be an integer"),
+        (("plant",), "sensors", "level", r"plant\.sensors must be a list"),
+        (("plant",), "sensors", ["level", 1], r"plant\.sensors\[1\] must be a string"),
+        (("protocols", 0), "config", [], r"protocols\[0\]\.config must be an object"),
+        (("protocols", 0), "config", {"port": 5}, r"protocols\[0\]\.config\.port must be a string"),
     ],
 )
 def test_load_names_the_field_it_refuses(

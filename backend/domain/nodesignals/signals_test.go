@@ -57,19 +57,30 @@ const fmi3 = `<fmiModelDescription fmiVersion="3.0" modelName="tank" instantiati
   </ModelVariables>
 </fmiModelDescription>`
 
-// TestFMUVariables checks the inputs and outputs of FMI 2.0 and 3.0
-// descriptions, typed, in order, other causalities left out.
+// fmuOf returns an FMU of FMI version holding the given ScalarVariable elements.
+func fmuOf(t *testing.T, version, variables string) string {
+	t.Helper()
+	return zipOf(t, map[string]string{"modelDescription.xml": `<fmiModelDescription fmiVersion="` + version + `"><ModelVariables>` + variables + `</ModelVariables></fmiModelDescription>`})
+}
+
+// TestFMUVariables checks the inputs and outputs of an FMI 2.0 description, of
+// every type a signal may have, in order, other causalities left out whatever
+// their type.
 func TestFMUVariables(t *testing.T) {
 	cases := map[string]struct {
-		desc string
+		fmu  string
 		want []FMUVariable
 	}{
-		"fmi 2.0": {fmi2, []FMUVariable{{"inflow", true, "Real"}, {"tank.level", false, "Real"}, {"on", false, "Boolean"}}},
-		"fmi 3.0": {fmi3, []FMUVariable{{"level", false, "Float64"}, {"inflow", true, "Float64"}}},
+		"a tank": {zipOf(t, map[string]string{"modelDescription.xml": fmi2}),
+			[]FMUVariable{{"inflow", true, "Real"}, {"tank.level", false, "Real"}, {"on", false, "Boolean"}}},
+		"a revision of 2.0, the other types": {fmuOf(t, "2.0.4", `<ScalarVariable name="n" causality="output"><Integer/></ScalarVariable>
+			<ScalarVariable name="mode" causality="input"><Enumeration/></ScalarVariable>
+			<ScalarVariable name="file" causality="parameter"><String/></ScalarVariable>`),
+			[]FMUVariable{{"n", false, "Integer"}, {"mode", true, "Enumeration"}}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			got, err := FMUVariables([]byte(zipOf(t, map[string]string{"modelDescription.xml": tc.desc})), 1<<20)
+			got, err := FMUVariables([]byte(tc.fmu), 1<<20)
 			if err != nil {
 				t.Fatalf("FMUVariables: %v", err)
 			}
@@ -80,7 +91,7 @@ func TestFMUVariables(t *testing.T) {
 	}
 }
 
-// TestFMUVariablesRefuses checks every unreadable FMU is ErrNotFMU.
+// TestFMUVariablesRefuses checks every FMU a plant cannot run is ErrNotFMU.
 func TestFMUVariablesRefuses(t *testing.T) {
 	entity := `<!DOCTYPE m [<!ENTITY e SYSTEM "file:///etc/passwd">]><fmiModelDescription fmiVersion="2.0"><ModelVariables><ScalarVariable name="&e;" causality="output"/></ModelVariables></fmiModelDescription>`
 	cases := []struct {
@@ -91,9 +102,12 @@ func TestFMUVariablesRefuses(t *testing.T) {
 		{"no description", zipOf(t, map[string]string{"binaries/x.so": "x"}), 1 << 20},
 		{"description too big", zipOf(t, map[string]string{"modelDescription.xml": fmi2}), 16},
 		{"malformed xml", zipOf(t, map[string]string{"modelDescription.xml": "<fmiModelDescription"}), 1 << 20},
-		{"fmi 1.0", zipOf(t, map[string]string{"modelDescription.xml": `<fmiModelDescription fmiVersion="1.0"/>`}), 1 << 20},
+		{"fmi 1.0", fmuOf(t, "1.0", ""), 1 << 20},
+		{"fmi 3.0", zipOf(t, map[string]string{"modelDescription.xml": fmi3}), 1 << 20},
+		{"a String output", fmuOf(t, "2.0", `<ScalarVariable name="state" causality="output"><String/></ScalarVariable>`), 1 << 20},
+		{"an input of no type", fmuOf(t, "2.0", `<ScalarVariable name="state" causality="input"/>`), 1 << 20},
 		{"external entity", zipOf(t, map[string]string{"modelDescription.xml": entity}), 1 << 20},
-		{"output without a name", zipOf(t, map[string]string{"modelDescription.xml": `<fmiModelDescription fmiVersion="2.0"><ModelVariables><ScalarVariable causality="output"/></ModelVariables></fmiModelDescription>`}), 1 << 20},
+		{"output without a name", fmuOf(t, "2.0", `<ScalarVariable causality="output"><Real/></ScalarVariable>`), 1 << 20},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -156,7 +170,7 @@ func TestOfScriptPlant(t *testing.T) {
 func TestOfOtherRuntimes(t *testing.T) {
 	files := map[string]string{
 		"files/plc.py":   "INPUTS = ['level']\nOUTPUTS = ('inflow', 'alarm')\n",
-		"files/tank.fmu": zipOf(t, map[string]string{"modelDescription.xml": fmi3}),
+		"files/tank.fmu": zipOf(t, map[string]string{"modelDescription.xml": fmi2}),
 	}
 	cases := []struct {
 		name string
@@ -169,8 +183,9 @@ func TestOfOtherRuntimes(t *testing.T) {
 			{Name: "level", Direction: DirectionInput, Source: "files/plc.py"},
 		}},
 		{"fmu plant", schema.Node{Plant: &schema.Plant{FMU: "files/tank.fmu"}}, []Signal{
-			{Name: "level", Direction: DirectionOutput, Type: "Float64", Source: "files/tank.fmu"},
-			{Name: "inflow", Direction: DirectionInput, Type: "Float64", Source: "files/tank.fmu"},
+			{Name: "tank.level", Direction: DirectionOutput, Type: "Real", Source: "files/tank.fmu"},
+			{Name: "on", Direction: DirectionOutput, Type: "Boolean", Source: "files/tank.fmu"},
+			{Name: "inflow", Direction: DirectionInput, Type: "Real", Source: "files/tank.fmu"},
 		}},
 		{"device plant", schema.Node{Plant: &schema.Plant{Device: "mcu", Sensors: []string{"level"}, Actuators: []string{"pump"}}}, []Signal{
 			{Name: "level", Direction: DirectionOutput, Source: AuthoredSource},
@@ -196,7 +211,8 @@ func TestOfOtherRuntimes(t *testing.T) {
 // does not say, an archive that is no program and a project that does not
 // compile, with the compiler's text.
 func TestOfProblems(t *testing.T) {
-	files := map[string]string{"files/bad.fmu": "not a zip", "files/dir/x": "", "files/bad.py": "INPUTS = (f'x',)\nOUTPUTS = ()\n", "files/p.zip": "project"}
+	files := map[string]string{"files/bad.fmu": "not a zip", "files/new.fmu": zipOf(t, map[string]string{"modelDescription.xml": fmi3}),
+		"files/text.fmu": fmuOf(t, "2.0", `<ScalarVariable name="state" causality="output"><String/></ScalarVariable>`), "files/dir/x": "", "files/bad.py": "INPUTS = (f'x',)\nOUTPUTS = ()\n", "files/p.zip": "project"}
 	openplcNode := func(program string) schema.Node {
 		return schema.Node{Name: "n", OpenPLC: &schema.OpenPLCSource{Program: program}}
 	}
@@ -218,7 +234,11 @@ func TestOfProblems(t *testing.T) {
 		{"malformed constant", schema.Node{Name: "n", Controller: &schema.Controller{Script: "files/bad.py"}}, asIs,
 			scenario.CodeScriptSignalsMissing, scenario.SectionGeneral, "files/bad.py:1", "INPUTS = (...)"},
 		{"not an fmu", schema.Node{Name: "n", Plant: &schema.Plant{FMU: "files/bad.fmu"}}, asIs,
-			scenario.CodeScriptSignalsMissing, scenario.SectionPlant, "not a readable FMU", "FMI 2.0"},
+			scenario.CodeScriptSignalsMissing, scenario.SectionPlant, "files/bad.fmu cannot run", "FMI 2.0"},
+		{"an fmi 3.0 fmu", schema.Node{Name: "n", Plant: &schema.Plant{FMU: "files/new.fmu"}}, asIs,
+			scenario.CodeScriptSignalsMissing, scenario.SectionPlant, `FMI "3.0"`, "FMI 2.0 FMU"},
+		{"a String of an fmu", schema.Node{Name: "n", Plant: &schema.Plant{FMU: "files/text.fmu"}}, asIs,
+			scenario.CodeScriptSignalsMissing, scenario.SectionPlant, `"state" is a String`, "Boolean"},
 		{"missing program", openplcNode("files/none.zip"), asIs,
 			scenario.CodeOpenPLCProgramUnusable, scenario.SectionGeneral, "files/none.zip does not exist", "Add the file"},
 		{"not a program", openplcNode("files/p.zip"), fails(openplc.ErrNotProgram),

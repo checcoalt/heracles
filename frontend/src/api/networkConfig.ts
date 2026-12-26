@@ -85,8 +85,8 @@ function passwordToWire({ mode, key }: RoutingPassword): Pick<RipConfig, 'auth'>
 }
 
 /** A network device's rules as the Network tab edits them. */
-export function networkFromWire(d: NetworkDeviceConfig | undefined, routerByDefault: boolean): NetworkConfig {
-  if (!d) return { ...EMPTY_NETWORK, router: routerByDefault };
+export function networkFromWire(d: NetworkDeviceConfig | undefined): NetworkConfig {
+  if (!d) return EMPTY_NETWORK;
   const r = d.routing;
   const protocols: RoutingProtocol[] = [];
   if (d.routes.length > 0) protocols.push('static');
@@ -97,7 +97,7 @@ export function networkFromWire(d: NetworkDeviceConfig | undefined, routerByDefa
   if ((r?.vrrp.length ?? 0) > 0) protocols.push('vrrp');
   const vpn = d.vpn;
   return {
-    router: d.router,
+    mode: d.mode,
     vlans: d.vlans.map((v) => ({
       iface: v.iface,
       mode: v.mode,
@@ -158,7 +158,6 @@ export function networkFromWire(d: NetworkDeviceConfig | undefined, routerByDefa
       version: numberCell(v.version),
     })),
     customLines: d.customLines,
-    firewall: d.firewall,
     forwardAllow: d.forwardAllow.map((f) => ({
       in: f.inIface,
       out: f.outIface,
@@ -189,25 +188,12 @@ export function networkFromWire(d: NetworkDeviceConfig | undefined, routerByDefa
   };
 }
 
-/** Whether a device routes between its interfaces instead of bridging them, as the backend decides it. */
-export function routes(d: NetworkDeviceConfig): boolean {
-  return (
-    d.router ||
-    d.firewall ||
-    d.routes.length > 0 ||
-    d.routing !== undefined ||
-    d.nat !== '' ||
-    d.dnat.length > 0
-  );
-}
-
 /** The Network tab's rules as a network device; what is off is left out. */
 export function networkToWire(n: NetworkConfig): NetworkDeviceConfig {
   const on = (p: RoutingProtocol) => n.protocols.includes(p);
   const out = create(NetworkDeviceConfigSchema, {
-    router: n.router,
+    mode: n.mode,
     stp: n.stp,
-    firewall: n.firewall,
     logDrops: n.logDrops,
     nat: n.nat,
     customLines: [...n.customLines],

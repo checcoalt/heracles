@@ -212,7 +212,8 @@ one-shot probe container (`DeviceProbe.Group`), since the daemon's `/dev` may di
 `DeviceProbe.Present` only tells whether such a container can be given a device; neither opens it. The [diagnostics](../orchestration/diagnostics.md#devices)
 ask both, with a probe that carries the home label only. A one-shot container is removed even when the request
 was cancelled, within `cleanup_timeout` for a probe. Last,
-`applySecurity` drops every capability, sets `no-new-privileges` unless allowed, and applies the
+`applySecurity` drops every capability, gives back `grantedCaps` (those the node authors, and `NET_RAW`
+to one with a `goose` or `goose_icd` binding), sets `no-new-privileges` unless allowed, and applies the
 process limit.
 
 ### Stop, restart, reset, pause and resume
@@ -357,7 +358,8 @@ and no label.
 
 ## Invariants and errors
 
-- Every node gets every capability dropped, `no-new-privileges` unless it sets
+- Every node gets every capability dropped but those its runtime needs, those it authors and the
+  `NET_RAW` of a GOOSE binding, `no-new-privileges` unless it sets
   `allow_new_privileges`, and a process limit; network nodes forward, every other node has
   forwarding pinned off. IPv6 is off in every node: scenario networks are IPv4 only, and the node's
   firewall would not see it.

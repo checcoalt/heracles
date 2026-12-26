@@ -142,7 +142,7 @@ func captured(t *testing.T, ns map[string]string, nodes []schema.Node, links []s
 // leave from: the switch bridges its cables, not their taps. Needs root.
 func TestSwitchCaptureHoldsOnlyItsCableIntegration(t *testing.T) {
 	ns := namespaces(t, "sw", "left", "right")
-	script := exec.CommandContext(t.Context(), "ip", "netns", "exec", filepath.Base(ns["sw"]), "sh", "-c", render.NetworkScript(&schema.NetworkDeviceConfig{})) //nolint:gosec // G204: the script under test
+	script := exec.CommandContext(t.Context(), "ip", "netns", "exec", filepath.Base(ns["sw"]), "sh", "-c", render.NetworkScript(&schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch})) //nolint:gosec // G204: the script under test
 	script.SysProcAttr = &unix.SysProcAttr{Setpgid: true}
 	if err := script.Start(); err != nil {
 		t.Fatalf("run the switch: %v", err)

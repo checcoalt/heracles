@@ -584,56 +584,6 @@ nodes:
 	}
 }
 
-// TestParseRegisterMap checks register_map: accepted on an openplc node's
-// Modbus server with no signals of its own, refused anywhere else.
-func TestParseRegisterMap(t *testing.T) {
-	const node = `
-nodes:
-  - name: plc1
-    runtime: %s
-    openplc: {io: {speed: "%%QW0"}}
-    protocols:
-      - protocol: %s
-        role: %s
-        config: {port: "502", register_map: "%s"}
-        signals: %s
-`
-	cases := []struct {
-		name, runtime, protocol, role, value, signals, wantErr string
-	}{
-		{"openplc server", "openplc", "modbus_tcp", "server", "openplc", "{}", ""},
-		{"client role", "openplc", "modbus_tcp", "client", "openplc", "{}", "applies only to a modbus server"},
-		{"explicit signals too", "openplc", "modbus_tcp", "server", "openplc", `{speed: "hr:0"}`, "remove the binding's own signals"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			_, err := Parse([]byte(fmt.Sprintf(node, c.runtime, c.protocol, c.role, c.value, c.signals)))
-			if c.wantErr == "" {
-				if err != nil {
-					t.Fatalf("Parse: %v", err)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
-				t.Fatalf("Parse error = %v, want it to contain %q", err, c.wantErr)
-			}
-		})
-	}
-	const controller = `
-nodes:
-  - name: c1
-    runtime: controller
-    controller: {script: x.py, step: 10ms}
-    protocols:
-      - protocol: modbus_tcp
-        role: server
-        config: {port: "502", register_map: openplc}
-`
-	if _, err := Parse([]byte(controller)); err == nil || !strings.Contains(err.Error(), "needs an openplc node") {
-		t.Fatalf("Parse error = %v, want register_map refused on a controller", err)
-	}
-}
-
 // TestParseModbusIdentity checks two Modbus servers of a node must share
 // their identity, while a client's keys do not count.
 func TestParseModbusIdentity(t *testing.T) {
@@ -675,13 +625,12 @@ nodes:
 }
 
 // TestParseOpenPLCGoose checks an openplc node binds goose and goose_icd over
-// its io map, with NET_RAW from its own security block.
+// its io map.
 func TestParseOpenPLCGoose(t *testing.T) {
 	const y = `
 nodes:
   - name: plc1
     runtime: openplc
-    security: {cap_add: [NET_RAW]}
     openplc:
       io: {trip: "%QX0.0", level: "%ID0"}
       step: 100ms

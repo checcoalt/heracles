@@ -331,7 +331,7 @@ func TestManagementPutTopologyRoutingRoundTrip(t *testing.T) {
 			Image: &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Packages{
 				Packages: &heraclesv1.ImagePackages{Apt: []string{"iproute2"}},
 			}},
-			NetworkDevice: &heraclesv1.NetworkDeviceConfig{Routing: r},
+			NetworkDevice: &heraclesv1.NetworkDeviceConfig{Mode: "router", Routing: r},
 		}}}
 	}
 	if _, err := srv.Management.PutTopology(ctx, connect.NewRequest(&heraclesv1.PutTopologyRequest{ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Topology: router(routing)})); err != nil {

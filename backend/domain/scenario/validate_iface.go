@@ -13,9 +13,7 @@ import (
 )
 
 // validateInterfaces checks the node's network interfaces, each on its own
-// and with unique names, and its default gateway: inside one interface's
-// subnet, and never on a proxy, which reaches its upstream through its
-// management interface.
+// and with unique names, and its gateway, inside one interface's subnet.
 func (rn rawNode) validateInterfaces(node *schema.Node) error {
 	names := map[string]bool{}
 	for i, ri := range rn.Interfaces {
@@ -31,9 +29,6 @@ func (rn rawNode) validateInterfaces(node *schema.Node) error {
 	}
 	if rn.Gateway == "" {
 		return nil
-	}
-	if node.Runtime == schema.RuntimeProxy {
-		return fmt.Errorf("node %q: a proxy reaches its upstream through its management interface, so it takes no gateway", rn.Name)
 	}
 	if err := checkIPv4(rn.Gateway); err != nil {
 		return fmt.Errorf("gateway: %w", err)

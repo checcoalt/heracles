@@ -211,8 +211,8 @@ func stageRunner(ctx context.Context, m *Manager, node schema.Node, _ []schema.N
 		return staged{}, err
 	}
 	st := staged{Binds: []string{specBind}, Cmd: []string{specMount}}
-	// A node granted NET_RAW (GOOSE) execs the image's capability-carrying interpreter
-	if node.Security != nil && slices.Contains(node.Security.CapAdd, schema.CapabilityNetRaw) {
+	// A node granted NET_RAW execs the image's capability-carrying interpreter
+	if slices.Contains(grantedCaps(node), schema.CapabilityNetRaw) {
 		st.Entrypoint = []string{gooseInterpreter, "-m", "runner"}
 	}
 	// A hardware-in-the-loop plant gets its one serial line, opened through the line's group

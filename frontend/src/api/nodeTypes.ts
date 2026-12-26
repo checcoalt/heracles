@@ -49,6 +49,7 @@ export function imageFromWire(n: Node): ImageSpec {
     user: sec?.user ?? '',
     pidsLimit: sec?.pidsLimit ? Number(sec.pidsLimit) : null,
     cmd: n.cmd,
+    ...(n.networkDevice && { networkDevice: true }),
     env: n.env,
   };
 }

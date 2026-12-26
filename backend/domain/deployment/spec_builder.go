@@ -63,7 +63,7 @@ func (m *Manager) specFor(ctx context.Context, node schema.Node, nodes []schema.
 	if err := m.applyNodeSettings(ctx, &spec, node, nodes, layout); err != nil {
 		return docker.ContainerSpec{}, fmt.Errorf("node %q: %w", node.Name, err)
 	}
-	applySecurity(&spec, node.Security, m.cfg.DefaultPidsLimit)
+	applySecurity(&spec, node, m.cfg.DefaultPidsLimit)
 	// An image that runs its own command may bring its own init. The runner stops
 	// on SIGTERM, and behind an init it would lose the NET_RAW of a GOOSE node
 	spec.Init = len(spec.Cmd) > 0 && !node.RunsNodeRunner()

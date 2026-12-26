@@ -42,8 +42,8 @@ classDiagram
 | `Direction` | `Input` (read from the field bus: an actuator, a controller input, an OpenPLC `%I` variable), `Output` (published: a sensor, a controller output, a `%Q` variable) or `Memory` (an OpenPLC `%M` variable, reached by the protocol bindings only). |
 | `Code` | The files the nodes declare their signals in, each with its content or why it could not be read: confined to `src/` by `os.Root` and up to `management.node_code_max_bytes`. It also carries the function that turns an OpenPLC archive into its program (`deployment.OpenPLCCompiler.Program`). |
 | `ScriptError` | A script whose constants cannot be read, with the file and the 1-based line. |
-| `FMUVariable` | One input or output scalar variable of an FMI 2.0 or 3.0 model description. |
-| `ErrConstantMissing`, `ErrNotFMU` | A script that does not assign a constant, an FMU whose description cannot be read. |
+| `FMUVariable` | One input or output scalar variable of an FMI 2.0 model description. |
+| `ErrConstantMissing`, `ErrNotFMU` | A script that does not assign a constant, an FMU a plant cannot run: its description cannot be read, is of another FMI version than 2.x, or has an input or output of a type no signal has (a String). |
 
 ## Data flows
 
@@ -105,7 +105,7 @@ The problems, each on the node, with an empty field but for `signal_name_invalid
 
 | Code | Section | When |
 | :--- | :--- | :--- |
-| `script_signals_missing` | `plant` for a plant, `general` for a controller | The script or FMU does not exist or cannot be read, a constant is missing or malformed (the message names the file and line), or the FMU's description cannot be read. |
+| `script_signals_missing` | `plant` for a plant, `general` for a controller | The script or FMU does not exist or cannot be read, a constant is missing or malformed (the message names the file and line), or the FMU is not one `node-runner` takes: FMI 2.x, with a description that can be read, whose inputs and outputs are Real, Integer, Enumeration or Boolean. |
 | `plant_without_io` | `plant` | The plant's code declares no sensor and no actuator. |
 | `openplc_program_unusable` | `general` | The program does not exist or cannot be read, is neither an Editor project nor a program it compiled, or is a project that does not compile, whose message carries the compiler's own lines, or gives no result within `deployment.openplc_compile_timeout`. |
 | `openplc_variable_unsupported` | `signals` | A variable the bridge cannot map whose name is on the field bus or bound by a protocol. |
@@ -130,4 +130,4 @@ One function (`codeProblem`) tells a fault of the node's code from a failure of 
 
 ## Tests
 
-Tier 1, in `backend/domain/nodesignals/*_test.go`: the accepted forms and every refusal of the constant reader (comments, continuations, trailing commas, every quoting and prefix, reassignment, CRLF, escapes, valid Python elsewhere in the script), FMI 2.0 and 3.0 descriptions and every unreadable FMU (an external entity included), each runtime's signals, whatever lists the scenario file holds, each fault of a node's code as its problem, a host failure as none, `Resolve` over a scenario with one node per problem, the signals on the field bus and the problems of each combination of plants, controllers and OpenPLC nodes (`TestFieldBus`), and `ReadCode` over a temporary directory (confinement, the size cap, nothing compiled). `orchestration/management`'s `TestShippedCatalogLoads` loads every shipped tutorial template.
+Tier 1, in `backend/domain/nodesignals/*_test.go`: the accepted forms and every refusal of the constant reader (comments, continuations, trailing commas, every quoting and prefix, reassignment, CRLF, escapes, valid Python elsewhere in the script), FMI 2.0 descriptions and every FMU refused (FMI 3.0, a String output, an external entity), each runtime's signals, whatever lists the scenario file holds, each fault of a node's code as its problem, a host failure as none, `Resolve` over a scenario with one node per problem, the signals on the field bus and the problems of each combination of plants, controllers and OpenPLC nodes (`TestFieldBus`), and `ReadCode` over a temporary directory (confinement, the size cap, nothing compiled). `orchestration/management`'s `TestShippedCatalogLoads` loads every shipped tutorial template.

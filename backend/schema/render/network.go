@@ -33,10 +33,10 @@ func NetworkScript(c *schema.NetworkDeviceConfig) string {
 	return strings.Join(sections, "\n\n") + "\n"
 }
 
-// bridgeBlock makes a bridging node a switch: it creates br0 and enslaves
-// every data interface into it as the interface appears. Nil when c routes.
+// bridgeBlock makes the node a switch: it creates br0 and enslaves every data
+// interface into it as the interface appears. Nil in any other mode.
 func bridgeBlock(c *schema.NetworkDeviceConfig) []string {
-	if !c.Bridges() {
+	if c.Mode != schema.NetworkModeSwitch {
 		return nil
 	}
 	return append(bridgeSetup(c), bridgePortLoop(c)...)
@@ -123,18 +123,12 @@ func natBlock(c *schema.NetworkDeviceConfig) []string {
 	return lines
 }
 
-// vlanSubInterfaceBlock creates, on a routing node, one addressed 802.1Q
-// sub-interface (e.g. eth1.10) per trunk VlanAddress, as soon as its trunk
-// interface exists and again whenever the kernel deletes it with its parent.
+// vlanSubInterfaceBlock creates one addressed 802.1Q sub-interface (e.g.
+// eth1.10) per trunk VlanAddress, as soon as its trunk interface exists and
+// again whenever the kernel deletes it with its parent.
 func vlanSubInterfaceBlock(c *schema.NetworkDeviceConfig) []string {
-	if c.Bridges() {
-		return nil
-	}
 	var body []string
 	for _, v := range c.Vlans {
-		if v.Mode != schema.VlanModeTrunk {
-			continue
-		}
 		parent := shQuote(v.Iface)
 		for _, a := range v.Addresses {
 			name := fmt.Sprintf("%s.%d", v.Iface, a.VlanID)
@@ -172,11 +166,11 @@ func vrrpInterfaceBlock(c *schema.NetworkDeviceConfig) []string {
 	return pollLoop(body)
 }
 
-// firewallBlock renders the FORWARD chain: default DROP,
+// firewallBlock renders a firewall's FORWARD chain: default DROP,
 // return traffic of accepted connections, each ForwardAllow rule, then the
-// drop log. Nil unless c sets Firewall, ForwardAllow or LogDrops.
+// drop log. Nil in any other mode.
 func firewallBlock(c *schema.NetworkDeviceConfig) []string {
-	if !c.Firewall && len(c.ForwardAllow) == 0 && !c.LogDrops {
+	if c.Mode != schema.NetworkModeFirewall {
 		return nil
 	}
 	lines := []string{

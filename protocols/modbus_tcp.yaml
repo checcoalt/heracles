@@ -38,11 +38,12 @@ config:
     # Sent as a plain float-seconds string ("1.0"), not a Go/Python duration
     # string -- runner.node parses it with float(), unlike the plant/controller
     # step fields, which the Go side parses with time.ParseDuration.
-    label: "Poll/publish interval"
+    label: "Poll interval"
     kind: float
     unit: s
     default: "1.0"
     min: 0.001
+    roles: [client]
   - key: timeout
     # Per-request client timeout in float seconds; left empty, pymodbus's own
     # 3 s default applies. A silent peer costs one timeout per poll cycle.
@@ -67,16 +68,6 @@ config:
         label: "BADC (byte swap)"
       - value: DCBA
         label: "DCBA (little-endian)"
-  - key: register_map
-    # Serves an openplc node at OpenPLC Runtime v4's own Modbus addresses,
-    # derived from its io map, instead of the binding's signals (which must
-    # then be empty); the backend refuses it anywhere else.
-    label: "Register map"
-    kind: enum
-    roles: [server]
-    options:
-      - value: openplc
-        label: "OpenPLC native map (openplc nodes only)"
   # Read Device Identification (function 43/14): what the server answers
   # when a scanner or an engineering tool asks which device it is. Unset,
   # the runner answers as a generic device, never as the library.

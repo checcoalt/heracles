@@ -8,7 +8,7 @@ vi.mock('./client', () => ({ managementClient: management }));
 
 const { networkScript } = await import('./networkScript');
 
-const ROUTER = create(NodeSchema, { name: 'r1', runtime: 'network', networkDevice: { router: true } });
+const ROUTER = create(NodeSchema, { name: 'r1', runtime: 'network', networkDevice: { mode: 'router' } });
 
 describe('networkScript', () => {
   it('asks the backend for the script of the node device', async () => {

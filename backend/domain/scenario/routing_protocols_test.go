@@ -32,7 +32,7 @@ const otherProtocols = `
 // TestParseOtherProtocols checks RIP and IS-IS parse into the
 // domain form and survive the encode/validate round trip unchanged.
 func TestParseOtherProtocols(t *testing.T) {
-	nd, err := parseDevice(t, otherProtocols)
+	nd, err := parseRouter(t, otherProtocols)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestValidateOtherProtocolsRejects(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := parseDevice(t, tc.device)
+			_, err := parseRouter(t, tc.device)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Parse err = %v, want one containing %q", err, tc.want)
 			}
@@ -91,7 +91,7 @@ func TestValidateOtherProtocolsRejects(t *testing.T) {
 // TestRenderParsedOtherProtocols checks RIP and IS-IS render into frr.conf with
 // their daemons, authentication, interfaces and redistribution.
 func TestRenderParsedOtherProtocols(t *testing.T) {
-	nd, err := parseDevice(t, otherProtocols)
+	nd, err := parseRouter(t, otherProtocols)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestISISLevelKeywords(t *testing.T) {
 			if tc.level != "" {
 				level = ", level: " + tc.level
 			}
-			nd, err := parseDevice(t, "      routing:\n        isis: {net: 49.0001.0000.0000.0001.00"+level+", interfaces: [{iface: eth1}], redistribute: [static]}\n")
+			nd, err := parseRouter(t, "      routing:\n        isis: {net: 49.0001.0000.0000.0001.00"+level+", interfaces: [{iface: eth1}], redistribute: [static]}\n")
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}

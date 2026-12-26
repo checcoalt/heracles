@@ -30,7 +30,8 @@ export interface BgpNeighborConfig {
 }
 
 export interface NetworkConfig {
-  router: boolean;
+  /** "switch", "router" or "firewall", as the node's type fixes it; empty for a node with no network device. */
+  mode: string;
   /** The rules are table rows, a cell per column of networkRows.ts. */
   vlans: readonly EntryTableRow[];
   stp: boolean;
@@ -56,7 +57,6 @@ export interface NetworkConfig {
   vrrp: readonly EntryTableRow[];
   /** Shell commands of the user's own, run at the end of the node's script. */
   customLines: readonly string[];
-  firewall: boolean;
   forwardAllow: readonly EntryTableRow[];
   /** The interface traffic is masqueraded out of; empty for none. */
   nat: string;
@@ -70,9 +70,9 @@ export interface NetworkConfig {
   wgPeers: readonly EntryTableRow[];
 }
 
-/** The network device of a node that sets none. */
+/** What a node with no network device reads as. */
 export const EMPTY_NETWORK: NetworkConfig = {
-  router: false,
+  mode: '',
   vlans: [],
   stp: false,
   mirrors: [],
@@ -92,7 +92,6 @@ export const EMPTY_NETWORK: NetworkConfig = {
   isisAuth: { mode: 'md5', key: '' },
   vrrp: [],
   customLines: [],
-  firewall: false,
   forwardAllow: [],
   nat: '',
   dnat: [],
@@ -163,8 +162,6 @@ export interface NodeConfig {
   /** The DNS server's records: a name and its target, a node interface or an IPv4. */
   dns: readonly DnsRecord[];
   network: NetworkConfig;
-  /** A network node runs a script or a command of its own, which leaves no network rules to set. */
-  ownProgram: boolean;
   hardware: { port: string; mode: 'macvlan' | 'passthrough' };
   inputs: readonly NodeSignal[];
   outputs: readonly NodeSignal[];

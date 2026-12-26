@@ -49,6 +49,8 @@ export interface ImageSpec {
   user: string;
   pidsLimit: number | null;
   cmd: readonly string[];
+  /** Set on a network device: it runs the script of its settings, so it takes no command. */
+  networkDevice?: boolean;
   env: readonly string[];
 }
 

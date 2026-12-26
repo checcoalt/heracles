@@ -1,4 +1,4 @@
-import { namesOf, withReferences } from '../../../api/references';
+import { namesOf, withInterfaces, withReferences } from '../../../api/references';
 import type { TopologyNodeData } from '../topology/types';
 import { alignRadios } from './linking';
 import type { CanvasModel } from './model';
@@ -32,6 +32,11 @@ export function renameNode(model: CanvasModel, from: string, to: string): Canvas
  * the radios linked to it follow its networks.
  */
 export function saveNodeData(model: CanvasModel, name: string, next: TopologyNodeData): CanvasModel {
-  const nodes = model.nodes.map((n) => (n.node.name === name ? { ...n, node: { ...next, name } } : n));
+  const nodes = model.nodes.map((n) => {
+    if (n.node.name !== name) return n;
+    // The node's own rules follow its renamed interfaces.
+    const wire = withInterfaces(next.wire, n.node.interfaces, next.interfaces);
+    return { ...n, node: { ...next, name, wire } };
+  });
   return alignRadios(renameNode({ ...model, nodes }, name, next.name), next.name);
 }

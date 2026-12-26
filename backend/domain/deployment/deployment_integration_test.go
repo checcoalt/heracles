@@ -652,8 +652,8 @@ func TestBootVMReachable(t *testing.T) {
 
 // TestBridgeConnectsTwoPeersThroughSwitch is a Tier-4 test for RuntimeNetwork:
 // it deploys a switch node shaped like nodes/network/switch.yaml -- a
-// debian+iproute2 packages image with an empty network_device block, so the
-// bridging script is the one the product generates and stages
+// debian+iproute2 packages image in switch mode, so the bridging script is the
+// one the product generates and stages
 // (render.NetworkScript, stageNetworkScript) -- between two
 // alpine peers, wires 2 point-to-point links to it (giving it 2 ports), and
 // checks the peers can ping each other through the kernel bridge. It proves the
@@ -684,7 +684,7 @@ func TestBridgeConnectsTwoPeersThroughSwitch(t *testing.T) {
 		Name:          swName,
 		Runtime:       schema.RuntimeNetwork,
 		Image:         &schema.ImageSource{Packages: &schema.ImagePackages{Base: "debian:12-slim", Apt: []string{"iproute2"}}},
-		NetworkDevice: &schema.NetworkDeviceConfig{},
+		NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch},
 	}
 	peerA := schema.Node{
 		Name: peerAName, Runtime: schema.RuntimeImage,
@@ -1165,12 +1165,11 @@ func TestBootOpenPLCReachableThroughLink(t *testing.T) {
 // this project's WSL2/Docker Desktop host (see the assertion's own comment
 // for the empirical finding that ruled it out).
 //
-// The router also firewalls its FORWARD chain (Firewall:true, one
-// ForwardAllow rule): its packet counter incrementing after a real routed
+// The router is a firewall with one ForwardAllow rule: its packet counter incrementing after a real routed
 // ping closes the bridge-netfilter caveat
 // (net.bridge.bridge-nf-call-iptables) the same plan doc flagged as
 // "not yet verified" -- this node never bridges a link into a shared L2
-// segment (Router:true keeps every port individually addressed), so iptables
+// segment (a firewall keeps every port individually addressed), so iptables
 // sees this traffic without that sysctl, which only affects bridged
 // traffic.
 func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
@@ -1195,8 +1194,7 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 		Runtime: schema.RuntimeNetwork,
 		Image:   &schema.ImageSource{Packages: &schema.ImagePackages{Base: "debian:12-slim", Apt: []string{"iproute2", "iptables"}}},
 		NetworkDevice: &schema.NetworkDeviceConfig{
-			Router:       true,
-			Firewall:     true,
+			Mode:         schema.NetworkModeFirewall,
 			ForwardAllow: []schema.ForwardAllowRule{{InIface: "eth1", OutIface: "eth2"}},
 		},
 	}
@@ -1360,14 +1358,14 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 	routerA := schema.Node{
 		Name: routerAName, Runtime: schema.RuntimeNetwork, Image: img,
 		NetworkDevice: &schema.NetworkDeviceConfig{
-			Router: true,
+			Mode:   schema.NetworkModeRouter,
 			Routes: []schema.RouteRule{{Destination: "10.97.12.0/24", Via: "10.97.19.2"}},
 		},
 	}
 	routerB := schema.Node{
 		Name: routerBName, Runtime: schema.RuntimeNetwork, Image: img,
 		NetworkDevice: &schema.NetworkDeviceConfig{
-			Router: true,
+			Mode:   schema.NetworkModeRouter,
 			Routes: []schema.RouteRule{{Destination: "10.97.10.0/24", Via: "10.97.19.1"}},
 		},
 	}

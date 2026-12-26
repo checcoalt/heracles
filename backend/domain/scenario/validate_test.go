@@ -133,7 +133,7 @@ func TestRawNetworkDeviceValidateNil(t *testing.T) {
 
 // TestRawNetworkDeviceValidateRejects checks each network_device field rule
 // rejects its invalid input (vlans, mirrors, routes, forward_allow,
-// rate_limit, dnat and vpn).
+// rate_limit, dnat and vpn) on a firewall, which takes every field.
 func TestRawNetworkDeviceValidateRejects(t *testing.T) {
 	cases := map[string]*rawNetworkDevice{
 		"bad vlan mode": {
@@ -176,7 +176,7 @@ func TestRawNetworkDeviceValidateRejects(t *testing.T) {
 			Routes: []rawRouteRule{{Destination: "10.30.0.0/024", Via: "10.0.1.1"}},
 		},
 		"vlan address ipv6": {
-			Router: true, Vlans: []rawVlanRule{{Iface: "eth1", Mode: "trunk", VlanIDs: []int{10}, Addresses: []schema.VlanAddress{{VlanID: 10, Address: "fd00::1/64"}}}},
+			Vlans: []rawVlanRule{{Iface: "eth1", Mode: "trunk", VlanIDs: []int{10}, Addresses: []schema.VlanAddress{{VlanID: 10, Address: "fd00::1/64"}}}},
 		},
 		"route destination not a valid cidr": {
 			Routes: []rawRouteRule{{Destination: "not-a-cidr", Via: "10.0.1.1"}},
@@ -194,7 +194,7 @@ func TestRawNetworkDeviceValidateRejects(t *testing.T) {
 			NAT: "eth0'",
 		},
 		"forward_allow iface with a slash": {
-			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1/x", OutIface: "eth0"}},
+			ForwardAllow: []rawForwardAllowRule{{InIface: "eth1/x", OutIface: "eth0"}},
 		},
 		"rate_limit iface with a space": {
 			RateLimit: []rawRateLimitRule{{Iface: "eth 1", Rate: "1mbit"}},
@@ -209,28 +209,28 @@ func TestRawNetworkDeviceValidateRejects(t *testing.T) {
 			Dnat: []rawDnatRule{{Port: 8080, DestIP: "fd00:1::5", DestPort: 80}},
 		},
 		"forward_allow missing out_iface": {
-			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: ""}},
+			ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: ""}},
 		},
 		"forward_allow bad protocol": {
-			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", Protocol: "sctp"}},
+			ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", Protocol: "sctp"}},
 		},
 		"forward_allow dst_port without protocol": {
-			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", DstPort: 502}},
+			ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", DstPort: 502}},
 		},
 		"forward_allow dst_port out of range": {
-			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", Protocol: "tcp", DstPort: 70000}},
+			ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", Protocol: "tcp", DstPort: 70000}},
 		},
 		"forward_allow src_ip not an ip or cidr": {
-			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", SrcIP: "not-an-ip"}},
+			ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", SrcIP: "not-an-ip"}},
 		},
 		"forward_allow dst_ip not an ip or cidr": {
-			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", DstIP: "not-an-ip"}},
+			ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", DstIP: "not-an-ip"}},
 		},
 		"forward_allow dst_ip ipv6": {
-			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", DstIP: "fd00:2::5"}},
+			ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", DstIP: "fd00:2::5"}},
 		},
 		"forward_allow src_mac malformed": {
-			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", SrcMAC: "not-a-mac"}},
+			ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", SrcMAC: "not-a-mac"}},
 		},
 		"rate_limit missing rate": {
 			RateLimit: []rawRateLimitRule{{Iface: "eth1", Rate: ""}},
@@ -286,6 +286,7 @@ func TestRawNetworkDeviceValidateRejects(t *testing.T) {
 	}
 	for name, rd := range cases {
 		t.Run(name, func(t *testing.T) {
+			rd.Mode = schema.NetworkModeFirewall
 			if _, err := rd.validate(); err == nil {
 				t.Fatalf("validate() of %+v: expected an error", rd)
 			}
@@ -297,7 +298,7 @@ func TestRawNetworkDeviceValidateRejects(t *testing.T) {
 // authored, an omitted one staying empty (which the script renders as both),
 // and that two mirrors may share a source.
 func TestRawNetworkDeviceValidateMirrorsAccepts(t *testing.T) {
-	rd := &rawNetworkDevice{Mirrors: []rawMirrorRule{
+	rd := &rawNetworkDevice{Mode: schema.NetworkModeSwitch, Mirrors: []rawMirrorRule{
 		{From: "eth1", To: "eth4"},
 		{From: "eth1", To: "eth5", Direction: "ingress"},
 		{From: "eth2", To: "eth4", Direction: "egress"},
@@ -315,34 +316,11 @@ func TestRawNetworkDeviceValidateMirrorsAccepts(t *testing.T) {
 	}
 }
 
-// TestRawNetworkDeviceValidateForwardRulesNeedRouting checks forward_allow
-// and log_drops are refused on a bridging node and accepted once it routes.
-func TestRawNetworkDeviceValidateForwardRulesNeedRouting(t *testing.T) {
-	allow := []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth2"}}
-	cases := []struct {
-		name string
-		rd   rawNetworkDevice
-		ok   bool
-	}{
-		{"forward_allow on a switch", rawNetworkDevice{ForwardAllow: allow}, false},
-		{"log_drops on a switch", rawNetworkDevice{LogDrops: true}, false},
-		{"forward_allow on a router", rawNetworkDevice{Router: true, ForwardAllow: allow}, true},
-		{"log_drops on a firewall", rawNetworkDevice{Firewall: true, LogDrops: true}, true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, err := tc.rd.validate(); (err == nil) != tc.ok {
-				t.Fatalf("validate() err = %v, want ok=%v", err, tc.ok)
-			}
-		})
-	}
-}
-
 // TestRawNetworkDeviceValidateRoutesAccepts checks a well-formed route --
 // destination given as a proper network address, not a host address -- is
 // accepted and round-trips into RouteRule unchanged.
 func TestRawNetworkDeviceValidateRoutesAccepts(t *testing.T) {
-	rd := &rawNetworkDevice{Routes: []rawRouteRule{{Destination: "10.30.0.0/24", Via: "10.0.1.1"}}}
+	rd := &rawNetworkDevice{Mode: schema.NetworkModeRouter, Routes: []rawRouteRule{{Destination: "10.30.0.0/24", Via: "10.0.1.1"}}}
 	got, err := rd.validate()
 	if err != nil {
 		t.Fatalf("validate(): %v", err)
@@ -370,7 +348,7 @@ func TestValidateRouteVia(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rd := &rawNetworkDevice{Routes: []rawRouteRule{{Destination: tc.dest, Via: tc.via}}}
+			rd := &rawNetworkDevice{Mode: schema.NetworkModeRouter, Routes: []rawRouteRule{{Destination: tc.dest, Via: tc.via}}}
 			_, err := rd.validate()
 			if (err == nil) != tc.ok {
 				t.Fatalf("validate() err = %v, want ok=%v", err, tc.ok)
@@ -383,7 +361,7 @@ func TestValidateRouteVia(t *testing.T) {
 // narrowed forward_allow rule -- every optional field set -- is accepted and
 // round-trips into ForwardAllowRule unchanged.
 func TestRawNetworkDeviceValidateForwardAllowAccepts(t *testing.T) {
-	rd := &rawNetworkDevice{Router: true, ForwardAllow: []rawForwardAllowRule{{
+	rd := &rawNetworkDevice{Mode: schema.NetworkModeFirewall, ForwardAllow: []rawForwardAllowRule{{
 		InIface:  "eth1",
 		OutIface: "eth0",
 		Protocol: "tcp",
@@ -500,7 +478,7 @@ func TestRawDNSValidate(t *testing.T) {
 // survives encoding back to the on-disk form, and that an omitted one stays
 // omitted rather than being written out as a default.
 func TestNetworkDeviceToRawKeepsMirrorDirection(t *testing.T) {
-	c := &schema.NetworkDeviceConfig{Mirrors: []schema.MirrorRule{
+	c := &schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch, Mirrors: []schema.MirrorRule{
 		{From: "eth1", To: "eth3", Direction: schema.MirrorEgress},
 		{From: "eth2", To: "eth3"},
 	}}

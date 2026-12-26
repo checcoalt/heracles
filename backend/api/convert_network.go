@@ -67,16 +67,15 @@ func toProtoNetworkDevice(c *schema.NetworkDeviceConfig) *heraclesv1.NetworkDevi
 		}
 	}
 	return &heraclesv1.NetworkDeviceConfig{
+		Mode:         string(c.Mode),
 		Vlans:        vlans,
 		Stp:          c.STP,
 		Mirrors:      mirrors,
-		Router:       c.Router,
 		Routes:       routes,
 		Nat:          c.NAT,
 		Dnat:         dnat,
 		ForwardAllow: forwardAllow,
 		RateLimit:    rateLimit,
-		Firewall:     c.Firewall,
 		LogDrops:     c.LogDrops,
 		Vpn:          vpn,
 		Routing:      toProtoRouting(c.Routing),
@@ -139,16 +138,15 @@ func fromProtoNetworkDevice(c *heraclesv1.NetworkDeviceConfig) *schema.NetworkDe
 		}
 	}
 	return &schema.NetworkDeviceConfig{
+		Mode:         schema.NetworkMode(c.GetMode()),
 		Vlans:        vlans,
 		STP:          c.GetStp(),
 		Mirrors:      mirrors,
-		Router:       c.GetRouter(),
 		Routes:       routes,
 		NAT:          c.GetNat(),
 		Dnat:         dnat,
 		ForwardAllow: forwardAllow,
 		RateLimit:    rateLimit,
-		Firewall:     c.GetFirewall(),
 		LogDrops:     c.GetLogDrops(),
 		VPN:          vpn,
 		Routing:      fromProtoRouting(c.GetRouting()),

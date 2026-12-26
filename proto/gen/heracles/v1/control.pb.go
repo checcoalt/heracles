@@ -634,7 +634,7 @@ type ScenarioProblem struct {
 	Target *ProblemTarget `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
 	// section is the configuration section the problem is fixed in: one of
 	// general, interfaces, signals, plant, protocols, secrets, bus, container,
-	// actor, dns.
+	// actor, dns, network.
 	Section string `protobuf:"bytes,3,opt,name=section,proto3" json:"section,omitempty"`
 	// message states the problem in one sentence, naming its target; that of an
 	// OpenPLC project that does not compile goes on with the compiler's lines.

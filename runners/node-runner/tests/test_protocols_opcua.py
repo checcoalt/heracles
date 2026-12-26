@@ -17,8 +17,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from runner.process_memory import ProcessMemory
+from runner.protocols import opcua
 from runner.protocols.backend import PointRef, ProcessMemoryBackend
-from runner.protocols.base import EventLoopThread, IpMedium
+from runner.protocols.base import LOOP_TIMEOUT, EventLoopThread, IpMedium
 from runner.protocols.opcua import OpcuaIdentity, OpcuaSecurity, OpcuaStack, _parse_point
 
 _T = TypeVar("_T")
@@ -1012,3 +1013,98 @@ def test_identity_describes_a_client_in_its_session() -> None:
     assert client.product_uri == "urn:acme:hmi-7"
     OpcuaIdentity(application_name="Operator Station").apply_to_client(client)
     assert client.name == "Operator Station"
+
+
+def test_a_restarted_server_serves_the_nodes_value_again() -> None:
+    """The fresh address space of a second start is no client's write."""
+    memory = ProcessMemory()
+    memory.write("setpoint", 5)
+    server = _server_stack(_free_port(), memory, {"setpoint": "ns=2;s=Setpoint:int32:output"})
+    for _ in range(2):
+        server.start()
+        try:
+            time.sleep(0.3)
+            assert memory.get("setpoint") == 5
+        finally:
+            server.stop()
+
+
+def test_an_array_written_to_a_scalar_is_undone_and_stops_nothing() -> None:
+    """The node's value is served again, and every other point keeps its updates."""
+    memory = ProcessMemory()
+    memory.write("setpoint", 5.0)
+    memory.write("level", 1.0)
+    server = _server_stack(
+        _free_port(), memory, {"setpoint": "ns=2;s=Setpoint:output", "level": "ns=2;s=Level"}
+    )
+    server.start()
+    try:
+        held = {name: server._nodes[name] for name in ("setpoint", "level")}
+        array = ua.Variant([1.0, 2.0], server._points["setpoint"].vtype)
+        server._loop.run(held["setpoint"].write_value(ua.DataValue(array)))
+        memory.write("level", 2.0)
+        assert _wait_until(lambda: server._loop.run(held["level"].read_value()) == 2.0)
+        assert _wait_until(lambda: server._loop.run(server._held_value(held["setpoint"])) == 5.0)
+        assert memory.get("setpoint") == 5.0
+    finally:
+        server.stop()
+
+
+def test_a_fast_client_takes_the_last_value_and_leaves_the_link_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the newest value of a period travels, and the session is not probed at that pace."""
+    port = _free_port()
+    server_memory, memory = ProcessMemory(), ProcessMemory()
+    signals = {"level": "ns=2;s=Level"}
+    server = _server_stack(port, server_memory, signals)
+    client = _client_stack(port, memory, signals)
+    client._interval = 0.4
+    stored: list[object] = []
+    store = client._store_input
+
+    def recording(name: str, data: ua.DataValue) -> None:
+        stored.append(data)
+        store(name, data)
+
+    monkeypatch.setattr(client, "_store_input", recording)
+    server.start()
+    client.start()
+    try:
+        assert _wait_until(lambda: bool(stored))
+        opened = client._client
+        assert opened is not None
+        assert opened._watchdog_intervall == opcua._MIN_WATCHDOG
+        stored.clear()
+        node = server._nodes["level"]
+        for value in range(100):
+            server_memory.write("level", float(value))
+            server._loop.run(
+                node.write_value(server._served_value("level", _parse_point("ns=2;s=Level"), value))
+            )
+        assert _wait_until(lambda: memory.get("level") == 99.0)
+        assert len(stored) <= 3
+    finally:
+        client.stop()
+        server.stop()
+
+
+def test_opening_a_session_has_a_limit_of_its_own(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A slow link gets more time than one cycle on the loop; past the limit the peer has failed."""
+    assert opcua._SESSION_TIMEOUT > LOOP_TIMEOUT
+    monkeypatch.setattr(opcua, "_SESSION_TIMEOUT", 0.3)
+
+    async def never(_client: Client) -> None:
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(Client, "connect", never)
+    client = _client_stack(_free_port(), ProcessMemory(), {"level": "ns=2;s=Level"})
+    with caplog.at_level("WARNING", logger="runner"):
+        client.start()
+        try:
+            assert _wait_until(lambda: bool(caplog.records), timeout=2)
+        finally:
+            client.stop()
+    assert "did not finish within 0.3s" in caplog.records[0].__dict__["error"]

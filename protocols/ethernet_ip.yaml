@@ -34,11 +34,12 @@ config:
     # Sent as a plain float-seconds string ("1.0"), not a Go/Python duration
     # string -- runner.node parses it with float(), unlike the plant/controller
     # step fields, which the Go side parses with time.ParseDuration.
-    label: "Poll/publish interval"
+    label: "Poll interval"
     kind: float
     unit: s
     default: "1.0"
     min: 0.001
+    roles: [client]
 
   - key: timeout
     # Bounds a client's connect and each request/reply, so a peer that never

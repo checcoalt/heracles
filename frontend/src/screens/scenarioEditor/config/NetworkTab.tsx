@@ -10,8 +10,7 @@ import {
   focusFirstError,
 } from '../../../components';
 import type { Node } from '../../../api/generated/heracles/v1/topology_pb';
-import { networkToWire, routes } from '../../../api/networkConfig';
-import { configFromWire, configured } from '../../../api/nodeConfig';
+import { configured } from '../../../api/nodeConfig';
 import { CodeDrawer } from '../../../features/code/CodeDrawer';
 import { count } from '../../../format/plural';
 import { GENERATE } from '../../../format/secrets';
@@ -86,7 +85,7 @@ function ScriptDrawer({
   );
 }
 
-/** A network device: switching, routing, filtering and tunnels, each a group with its summary. */
+/** A network device: the groups of settings its mode takes, each with its summary. The mode is its type's. */
 export function NetworkTab(p: SectionProps) {
   const n = p.cfg.network;
   const set = (change: Partial<NetworkConfig>) => {
@@ -94,11 +93,7 @@ export function NetworkTab(p: SectionProps) {
   };
   // The node as it was when its script was asked for.
   const [shown, setShown] = useState<Node>();
-  // The sections of the role it opened with, what it carried of another role included: they stay as it is edited.
-  const opened = configFromWire(p.node.wire).network;
-  const routing = routes(networkToWire(opened));
-  const filters = opened.firewall || opened.forwardAllow.length > 0 || opened.logDrops;
-  const vlanAddresses = routing || opened.vlans.some((v) => v.addresses);
+  const routes = n.mode !== 'switch';
   const ports = p.interfaces.map((i) => i.name);
   const routed = [...ports, ...vlanInterfaces(n)];
   // Where forwarded traffic can also go: the tunnel, and outside the scenario.
@@ -117,9 +112,9 @@ export function NetworkTab(p: SectionProps) {
         label="VLAN rules"
         noun="VLAN rule"
         optional
-        table={vlanAddresses ? ROUTED_VLANS : VLANS}
+        table={routes ? ROUTED_VLANS : VLANS}
         ifaces={ports}
-        {...(vlanAddresses && {
+        {...(routes && {
           hint: 'A trunk can have an address on each of its VLANs, as in 10:10.0.10.1/24.',
         })}
         rows={n.vlans}
@@ -305,7 +300,7 @@ export function NetworkTab(p: SectionProps) {
               errors: errorsIn('vlans', 'mirrors', 'rateLimits'),
               children: switching,
             },
-            ...(routing
+            ...(routes
               ? [
                   {
                     id: 'routing',
@@ -314,16 +309,16 @@ export function NetworkTab(p: SectionProps) {
                     errors: errorsIn('dnat'),
                     children: forwarding,
                   },
+                  {
+                    id: 'tunnels',
+                    title: 'Tunnels',
+                    aside: n.wireguard ? 'WireGuard' : 'off',
+                    errors: errorsIn('wireguard'),
+                    children: tunnels,
+                  },
                 ]
               : []),
-            {
-              id: 'tunnels',
-              title: 'Tunnels',
-              aside: n.wireguard ? 'WireGuard' : 'off',
-              errors: errorsIn('wireguard'),
-              children: tunnels,
-            },
-            ...(filters
+            ...(n.mode === 'firewall'
               ? [
                   {
                     id: 'filtering',
@@ -355,7 +350,7 @@ export function NetworkTab(p: SectionProps) {
             },
           ]}
         />
-        {routing && <RoutingProtocols n={n} set={set} ifaces={routed} form={form} />}
+        {routes && <RoutingProtocols n={n} set={set} ifaces={routed} form={form} />}
       </fieldset>
       <Button
         label="View script"

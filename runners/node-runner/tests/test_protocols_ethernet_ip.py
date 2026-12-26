@@ -13,7 +13,7 @@ from cpppo.server.enip import client as enip_client
 from pycomm3 import LogixDriver
 
 from runner.node import NodeError, _build_stack
-from runner.process_memory import ProcessMemory
+from runner.process_memory import ProcessMemory, SignalValue
 from runner.protocols.backend import PointRef, ProcessMemoryBackend
 from runner.protocols.base import IpMedium
 from runner.protocols.ethernet_ip import (
@@ -173,6 +173,34 @@ def test_client_writes_output_tag_to_server() -> None:
     finally:
         client.stop()
         server.stop()
+
+
+def test_server_output_tag_follows_the_backend_until_a_client_writes() -> None:
+    """A setpoint the node holds is served; a client's write still reaches the node."""
+    memory = ProcessMemory()
+    memory.write("setpoint", 42)
+    stack = EthernetIpStack(
+        IpMedium("server", "127.0.0.1", _free_port()),
+        ProcessMemoryBackend(memory),
+        {"setpoint": "Setpoint:DINT:output"},
+        interval=3600,  # synced by hand below
+    )
+    stack.start()
+    try:
+        server = stack._server
+        assert server is not None
+        assert server.read("Setpoint") == 42
+        memory.write("setpoint", 50)
+        stack._sync()
+        assert server.read("Setpoint") == 50
+        server.publish("Setpoint", 7)  # as a client's write leaves it
+        memory.write("setpoint", 60)
+        stack._sync()
+        assert memory.get("setpoint") == 7
+        stack._sync()
+        assert (server.read("Setpoint"), memory.get("setpoint")) == (7, 7)
+    finally:
+        stack.stop()
 
 
 def test_client_keeps_one_session_across_polls(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -660,3 +688,53 @@ def test_udp_list_identity_reports_the_interface_it_reached() -> None:
     # Header, item count, type id, length, version, then sockaddr family and port
     offset = _HEADER.size + 2 + 2 + 2 + 2 + 2 + 2
     assert socket.inet_ntoa(reply[offset : offset + 4]) == "127.0.0.1"
+
+
+def _served_setpoint(memory: ProcessMemory, cip_type: str = "DINT") -> EthernetIpStack:
+    """A server of one output tag, synced by hand."""
+    return EthernetIpStack(
+        IpMedium("server", "127.0.0.1", _free_port()),
+        ProcessMemoryBackend(memory),
+        {"setpoint": f"Setpoint:{cip_type}:output"},
+        interval=3600,
+    )
+
+
+def test_a_restarted_server_serves_the_nodes_value_again() -> None:
+    """The fresh tags of a second start are no client's write."""
+    memory = ProcessMemory()
+    memory.write("setpoint", 5)
+    stack = _served_setpoint(memory)
+    for _ in range(2):
+        stack.start()
+        try:
+            assert stack._server is not None
+            assert (stack._server.read("Setpoint"), memory.get("setpoint")) == (5, 5)
+        finally:
+            stack.stop()
+
+
+def test_a_client_write_during_the_sync_reaches_the_node(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A write that lands while the node's own change is being fitted is not overwritten."""
+    memory = ProcessMemory()
+    memory.write("setpoint", 5)
+    stack = _served_setpoint(memory)
+    stack.start()
+    try:
+        server, backend = stack._server, stack._backend
+        assert server is not None
+        real_read = backend.read_point
+
+        def slow_read(ref: PointRef) -> SignalValue:
+            """Read the backend as slowly as an OpenPLC image, a client writing meanwhile."""
+            value = real_read(ref)
+            server.publish("Setpoint", 7)
+            return value
+
+        memory.write("setpoint", 6)
+        with monkeypatch.context() as patch:
+            patch.setattr(backend, "read_point", slow_read)
+            stack._sync()
+        assert memory.get("setpoint") == 7
+    finally:
+        stack.stop()

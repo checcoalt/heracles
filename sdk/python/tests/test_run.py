@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -219,10 +220,27 @@ def test_downloads_carry_no_deadline(backend: Backend) -> None:
 
 
 def test_signals_parse_the_recorded_stream(backend: Backend) -> None:
-    """The run's signals stream parses into a series."""
+    """The run's signals stream parses into a series, which leaves out its two 50 ms pauses."""
     series = fixture_run(backend).signals()
     assert series.ids() == ["flow", "level"]
-    assert series.time_out_of_bounds("level", 0.0, 0.6) == 1.0
+    assert series.time_out_of_bounds("level", 0.0, 0.6) == pytest.approx(0.9)
+
+
+def test_signals_know_a_pause_made_while_they_are_read(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pauses are read once the samples are, so one that ended meanwhile has its end."""
+    pauses, backend.control.pauses = backend.control.pauses, []
+    run = fixture_run(backend)
+    assert run.info.pauses == ()
+
+    def stream(path: str) -> Generator[bytes, None, None]:
+        """Stream the samples while the scenario is paused and resumed."""
+        yield from heracles.Run.stream(run, path)
+        backend.control.pauses = pauses
+
+    monkeypatch.setattr(run, "stream", stream)
+    assert run.signals().time_out_of_bounds("level", 0.0, 0.6) == pytest.approx(0.9)
 
 
 def test_signals_leave_out_a_line_in_progress(backend: Backend) -> None:

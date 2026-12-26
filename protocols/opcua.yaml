@@ -130,6 +130,7 @@ config:
     unit: s
     default: "1.0"
     min: 0.001
+    roles: [client]
   # What the application tells its peers it is. A server announces its
   # name and product URI in every endpoint and serves all of them under
   # ServerStatus.BuildInfo; a client sends its name and product URI in

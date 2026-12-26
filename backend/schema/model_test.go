@@ -69,29 +69,21 @@ func TestLinkConditioned(t *testing.T) {
 	}
 }
 
-// TestNetworkDeviceBridges checks a device bridges unless a routing field is
-// set, and runs FRR only for static or dynamic routes.
-func TestNetworkDeviceBridges(t *testing.T) {
+// TestNetworkDeviceRunsFRR checks a device runs FRR only for static or dynamic
+// routes.
+func TestNetworkDeviceRunsFRR(t *testing.T) {
 	cases := map[string]struct {
-		c               NetworkDeviceConfig
-		bridges, runFRR bool
+		c    NetworkDeviceConfig
+		want bool
 	}{
-		"empty bridges":            {NetworkDeviceConfig{}, true, false},
-		"vlans and mirrors bridge": {NetworkDeviceConfig{Vlans: []VlanRule{{Iface: "eth1"}}, Mirrors: []MirrorRule{{From: "a", To: "b"}}}, true, false},
-		"router routes":            {NetworkDeviceConfig{Router: true}, false, false},
-		"firewall routes":          {NetworkDeviceConfig{Firewall: true}, false, false},
-		"nat routes":               {NetworkDeviceConfig{NAT: "eth0"}, false, false},
-		"dnat routes":              {NetworkDeviceConfig{Dnat: []DnatRule{{Port: 80}}}, false, false},
-		"static routes run FRR":    {NetworkDeviceConfig{Routes: []RouteRule{{Destination: "10.0.0.0/8"}}}, false, true},
-		"dynamic routing runs FRR": {NetworkDeviceConfig{Routing: &RoutingConfig{}}, false, true},
+		"plain router":    {NetworkDeviceConfig{Mode: NetworkModeRouter, NAT: "eth0"}, false},
+		"static routes":   {NetworkDeviceConfig{Mode: NetworkModeRouter, Routes: []RouteRule{{Destination: "10.0.0.0/8"}}}, true},
+		"dynamic routing": {NetworkDeviceConfig{Mode: NetworkModeRouter, Routing: &RoutingConfig{}}, true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			if got := tc.c.Bridges(); got != tc.bridges {
-				t.Errorf("Bridges() = %v, want %v", got, tc.bridges)
-			}
-			if got := tc.c.RunsFRR(); got != tc.runFRR {
-				t.Errorf("RunsFRR() = %v, want %v", got, tc.runFRR)
+			if got := tc.c.RunsFRR(); got != tc.want {
+				t.Errorf("RunsFRR() = %v, want %v", got, tc.want)
 			}
 		})
 	}

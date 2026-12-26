@@ -6,14 +6,16 @@ node, or a real relay) and maps object references. An address is
 constraint and a direction: an ``input`` point is read every interval (FC
 ``ST`` by default, ``MX`` for measurements), an ``output`` point is written
 when its value changes (FC ``SP`` by default, a setting). Each point's type
-is learned from the IED on connecting, so a reference to a Dbpos, Quality or
-UtcTime reads as the matching GOOSE type.
+is the IED's, so a reference to a Dbpos, Quality or UtcTime reads as the
+matching GOOSE type. A point the IED refuses is tried again at every poll and
+leaves the others alone; only a lost connection ends the poll.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 try:
@@ -30,8 +32,10 @@ from runner.protocols.base import (
     DEFAULT_DIRECTION,
     DEFAULT_INTERVAL,
     DIRECTIONS,
+    Faults,
     IpMedium,
     ProtocolStack,
+    _same,
 )
 
 _logger = logging.getLogger(__name__)
@@ -102,9 +106,10 @@ class MmsClientStack(ProtocolStack):
         self._points = {name: parse_address(addr) for name, addr in signals.items()}
         self._interval = interval
         self._connection: object | None = None
+        # The type of each output point, learned before its first write.
         self._types: dict[str, goose.GooseType] = {}
         self._written: dict[str, SignalValue] = {}
-        self._peer_down = False
+        self._faults = Faults("mms")
 
     def start(self) -> None:
         """Start polling; the IED is connected on the first cycle it is reachable."""
@@ -117,86 +122,115 @@ class MmsClientStack(ProtocolStack):
         if self._connection is None and not self._connect():
             return False
         for name, point in self._points.items():
-            ok = self._read(name, point) if point.direction == "input" else self._write(name, point)
-            if not ok:
+            exchange = self._read if point.direction == "input" else self._write
+            try:
+                fault = exchange(name, point)
+            except ConnectionError as error:
+                self._disconnect(str(error))
                 return False
+            self._faults.report(name, fault)
+        self._report_peer(None)
         return True
 
     def _fc(self, point: MmsPoint) -> object:
         """Return libiec61850's constant for a point's functional constraint."""
         return getattr(iec, f"IEC61850_FC_{point.fc}")
 
-    def _read_value(self, point: MmsPoint) -> tuple[object | None, int]:
-        """Read a point's attribute as ``(MmsValue, IedClientError)``."""
+    def _fault(self, operation: str, point: MmsPoint, error: int) -> str | None:
+        """Return why the IED refused an operation on point, None if it did not.
+
+        Raises:
+            ConnectionError: if the error is the connection's, not the point's.
+        """
+        if error == iec.IED_ERROR_OK:
+            return None
+        fault = f"{operation} of {point.reference!r} failed (IedClientError {error})"
+        if error in (
+            iec.IED_ERROR_NOT_CONNECTED,
+            iec.IED_ERROR_CONNECTION_LOST,
+            iec.IED_ERROR_TIMEOUT,
+        ):
+            raise ConnectionError(fault)
+        return fault
+
+    @contextmanager
+    def _attribute(self, point: MmsPoint) -> Iterator[tuple[object, goose.GooseType]]:
+        """Read a point's attribute and yield it with its type, freeing it at the end.
+
+        Raises:
+            ConnectionError: if the connection is lost.
+            ValueError: if the IED refuses the read, as for a reference it does
+                not have, or the attribute has an unsupported type.
+        """
         result = iec.IedConnection_readObject(self._connection, point.reference, self._fc(point))
-        if isinstance(result, int):
-            return None, result
-        value, error = result
-        return value, int(error)
-
-    def _read(self, name: str, point: MmsPoint) -> bool:
-        """Read one input point into the backend; False (and disconnect) on failure."""
-        value, error = self._read_value(point)
-        if error != iec.IED_ERROR_OK or value is None:
-            self._disconnect(f"read of {point.reference!r} failed (IedClientError {error})")
-            return False
+        # A failed read is its error code alone
+        value, error = (None, result) if isinstance(result, int) else result
+        fault = self._fault("read", point, int(error))
+        if fault is not None or value is None:
+            raise ValueError(fault or f"read of {point.reference!r} returned no value")
         try:
-            dtype = self._types[name]
-            self._backend.write_point(
-                PointRef(name, goose._BACKEND_TYPES[dtype]), goose._read_mms_value(value, dtype)
-            )
+            if iec.MmsValue_getType(value) == iec.MMS_DATA_ACCESS_ERROR:
+                code = iec.MmsValue_getDataAccessError(value)
+                raise ValueError(f"read of {point.reference!r} refused (data access error {code})")
+            yield value, goose.attribute_dtype(value)
         finally:
-            # readObject hands over a new MmsValue the caller must free
             iec.MmsValue_delete(value)
-        return True
 
-    def _write(self, name: str, point: MmsPoint) -> bool:
-        """Write an output point whose backend value changed; False (and disconnect) on failure."""
+    def _read(self, name: str, point: MmsPoint) -> str | None:
+        """Read an input point into the backend; return why it could not be, if so.
+
+        Raises:
+            ConnectionError: if the connection is lost.
+        """
+        try:
+            with self._attribute(point) as (value, dtype):
+                self._backend.write_point(
+                    PointRef(name, goose._BACKEND_TYPES[dtype]), goose._read_mms_value(value, dtype)
+                )
+        except ValueError as refused:
+            return str(refused)
+        return None
+
+    def _write(self, name: str, point: MmsPoint) -> str | None:
+        """Write an output point if its value changed; return what is wrong with it, if so.
+
+        Raises:
+            ConnectionError: if the connection is lost.
+        """
+        if name not in self._types:
+            try:
+                with self._attribute(point) as (_, dtype):
+                    self._types[name] = dtype
+            except ValueError as refused:
+                return str(refused)
         dtype = self._types[name]
         value = self._backend.read_point(PointRef(name, goose._BACKEND_TYPES[dtype]))
-        if name in self._written and self._written[name] == value:
-            return True
-        mms_value = goose._new_mms_value(value, dtype)
+        fitted, saturated = goose.fit_value(value, dtype)
+        if name in self._written and _same(self._written[name], fitted):
+            return saturated
+        mms_value = goose._new_mms_value(fitted, dtype)
         try:
             result = iec.IedConnection_writeObject(
                 self._connection, point.reference, self._fc(point), mms_value
             )
         finally:
             iec.MmsValue_delete(mms_value)
-        error = result if isinstance(result, int) else int(result[-1])
-        if error != iec.IED_ERROR_OK:
-            self._disconnect(f"write of {point.reference!r} failed (IedClientError {error})")
-            return False
-        self._written[name] = value
-        return True
+        fault = self._fault("write", point, result if isinstance(result, int) else int(result[-1]))
+        if fault is None:
+            self._written[name] = fitted
+        return fault or saturated
 
     def _connect(self) -> bool:
-        """Connect to the IED and learn each point's type; False if not possible yet."""
+        """Connect to the IED; False if not possible yet."""
         connection = iec.IedConnection_create()
         error = iec.IedConnection_connect(connection, self._endpoint.host, self._endpoint.port)
         if error != iec.IED_ERROR_OK:
             iec.IedConnection_destroy(connection)
-            self._report_down(f"connect failed (IedClientError {error})")
+            self._report_peer(f"connect failed (IedClientError {error})")
             return False
         self._connection = connection
-        types: dict[str, goose.GooseType] = {}
-        for name, point in self._points.items():
-            value, error = self._read_value(point)
-            if error != iec.IED_ERROR_OK or value is None:
-                self._disconnect(f"read of {point.reference!r} failed (IedClientError {error})")
-                return False
-            try:
-                types[name] = goose._mms_dtype(value)
-            except ValueError as unsupported:
-                self._disconnect(str(unsupported))
-                return False
-            finally:
-                iec.MmsValue_delete(value)
-        self._types = types
+        self._types.clear()
         self._written.clear()
-        if self._peer_down:
-            _logger.info("mms peer reachable", extra=self._peer_fields())
-            self._peer_down = False
         return True
 
     def _disconnect(self, reason: str) -> None:
@@ -205,18 +239,11 @@ class MmsClientStack(ProtocolStack):
             iec.IedConnection_close(self._connection)
             iec.IedConnection_destroy(self._connection)
             self._connection = None
-        self._types = {}
-        self._report_down(reason)
+        self._report_peer(reason)
 
-    def _report_down(self, reason: str) -> None:
-        """Log the IED becoming unreachable once, not on every cycle."""
-        if not self._peer_down:
-            _logger.warning("mms peer unreachable", extra={**self._peer_fields(), "error": reason})
-            self._peer_down = True
-
-    def _peer_fields(self) -> dict[str, object]:
-        """The structured fields naming the IED."""
-        return {"host": self._endpoint.host, "port": self._endpoint.port}
+    def _report_peer(self, fault: str | None) -> None:
+        """Record why the IED cannot be used, or None once it can."""
+        self._faults.report(str(self._endpoint), fault, kind="peer")
 
     def stop(self) -> None:
         """Stop polling and close the connection; safe when stopped."""
@@ -225,4 +252,3 @@ class MmsClientStack(ProtocolStack):
             iec.IedConnection_close(self._connection)
             iec.IedConnection_destroy(self._connection)
             self._connection = None
-        self._types = {}

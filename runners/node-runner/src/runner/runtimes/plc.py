@@ -19,22 +19,18 @@ from collections.abc import Callable
 from typing import cast
 
 from runner.process_memory import ProcessMemory, SignalValue
-from runner.runtimes.script import check_declared, declared_names, failure, load_script
+from runner.runtimes.script import ScriptError, check_declared, declared_names, failure, load_script
 from runner.runtimes.stepper import Stepper, StepperError
 
 #: The name the PLC script is compiled under, which locates its lines in a traceback.
 _FILENAME = "<plc-script>"
 
 
-class ProgramError(StepperError):
-    """A PLC script that does not compile or does not define a usable ``scan``."""
-
-
-class PinError(RuntimeError):
+class PinError(StepperError):
     """A scan reached a name through the wrong view of the node's I/O.
 
     A field-bus access to a name the spec does not declare as that kind of
-    pin, or a data-table access to a declared pin. It is a `RuntimeError`, so
+    pin, or a data-table access to a declared pin. It is a `StepperError`, so
     the running node fails with it as a `NodeError` naming the signal.
     """
 
@@ -56,15 +52,9 @@ class FieldBusIo:
         Raises:
             PinError: if ``name`` is not a declared input.
         """
-        return self._memory.get(self._input(name), 0.0)
-
-    def valid(self, name: str, max_age: float) -> bool:
-        """Whether an input has a valid acquisition no older than max_age seconds.
-
-        Raises:
-            PinError: if ``name`` is not a declared input.
-        """
-        return self._memory.sample(self._input(name)).is_valid(max_age)
+        if name not in self._inputs:
+            raise PinError(f"io.bus.read({name!r}): not a declared field-bus input")
+        return self._memory.get(name, 0.0)
 
     def write(self, name: str, value: SignalValue) -> None:
         """Store an output's value for the field bus to push.
@@ -75,16 +65,6 @@ class FieldBusIo:
         if name not in self._outputs:
             raise PinError(f"io.bus.write({name!r}): not a declared field-bus output")
         self._memory.write(name, value)
-
-    def _input(self, name: str) -> str:
-        """Return ``name`` if it is a declared input.
-
-        Raises:
-            PinError: if it is not.
-        """
-        if name not in self._inputs:
-            raise PinError(f"io.bus read of {name!r}: not a declared field-bus input")
-        return name
 
 
 class DataTableIo:
@@ -160,31 +140,31 @@ class PlcProgram:
         ``OUTPUTS``.
 
         Raises:
-            ProgramError: if the source does not compile, its top-level code
+            ScriptError: if the source does not compile, its top-level code
                 raises, it defines no callable ``scan``, or a pin constant is
                 not a tuple or list of strings.
         """
-        namespace = load_script(source, "PLC script", _FILENAME, ProgramError)
+        namespace = load_script(source, "PLC script", _FILENAME)
         scan = namespace.get("scan")
         if not callable(scan):
-            raise ProgramError("PLC script must define a callable 'scan(io, dt)'")
+            raise ScriptError("PLC script must define a callable 'scan(io, dt)'")
         self._scan = cast("Callable[[ScanIo, float], None]", scan)
-        self.inputs = declared_names(namespace, "INPUTS", "PLC script", ProgramError)
-        self.outputs = declared_names(namespace, "OUTPUTS", "PLC script", ProgramError)
+        self.inputs = declared_names(namespace, "INPUTS", "PLC script")
+        self.outputs = declared_names(namespace, "OUTPUTS", "PLC script")
 
     def run(self, io: ScanIo, dt: float) -> None:
         """Run one scan of the program against the I/O for a cycle of ``dt``.
 
         Raises:
             PinError: if the scan reached a name through the wrong view.
-            ProgramError: if the scan raised anything else, with its line.
+            ScriptError: if the scan raised anything else or exited, with its line.
         """
         try:
             self._scan(io, dt)
         except PinError:
             raise
-        except Exception as cause:
-            raise ProgramError(failure("PLC script's scan() failed", _FILENAME, cause)) from cause
+        except (Exception, SystemExit) as cause:
+            raise ScriptError(failure("PLC script's scan() failed", _FILENAME, cause)) from cause
 
 
 class PlcScan(Stepper):
@@ -206,12 +186,12 @@ class PlcScan(Stepper):
         """Wire the engine to its program, memory and field-bus pins at a fixed ``step_ms``.
 
         Raises:
-            ProgramError: if the script's ``INPUTS`` or ``OUTPUTS`` differ
+            ScriptError: if the script's ``INPUTS`` or ``OUTPUTS`` differ
                 from the wiring.
         """
         super().__init__(step_ms)
-        check_declared(program.inputs, inputs, "INPUTS", "PLC script", ProgramError)
-        check_declared(program.outputs, outputs, "OUTPUTS", "PLC script", ProgramError)
+        check_declared(program.inputs, inputs, "INPUTS", "PLC script")
+        check_declared(program.outputs, outputs, "OUTPUTS", "PLC script")
         self._program = program
         self._io = ScanIo(memory, inputs=inputs, outputs=outputs)
 

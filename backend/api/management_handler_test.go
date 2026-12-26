@@ -1085,12 +1085,12 @@ func TestListNodeSignalsOverWire(t *testing.T) {
 func TestRenderNetworkScriptOverWire(t *testing.T) {
 	mgmt := &fakeManagement{script: "set -e\n"}
 	client := newMgmtClient(t, mgmt)
-	req := connect.NewRequest(&heraclesv1.RenderNetworkScriptRequest{NetworkDevice: &heraclesv1.NetworkDeviceConfig{Router: true, Nat: "eth0"}})
+	req := connect.NewRequest(&heraclesv1.RenderNetworkScriptRequest{NetworkDevice: &heraclesv1.NetworkDeviceConfig{Mode: "router", Nat: "eth0"}})
 	resp, err := client.RenderNetworkScript(context.Background(), req)
 	if err != nil {
 		t.Fatalf("RenderNetworkScript: %v", err)
 	}
-	if resp.Msg.GetScript() != "set -e\n" || !mgmt.gotDevice.Router || mgmt.gotDevice.NAT != "eth0" {
+	if resp.Msg.GetScript() != "set -e\n" || mgmt.gotDevice.Mode != schema.NetworkModeRouter || mgmt.gotDevice.NAT != "eth0" {
 		t.Fatalf("RenderNetworkScript of %+v = %q", mgmt.gotDevice, resp.Msg.GetScript())
 	}
 

@@ -98,11 +98,14 @@ func TestCompileControllerInlinesScript(t *testing.T) {
 	}
 
 	m := compileToMap(t, node, srcDir)
-	if m["name"] != "plc" || m["runtime"] != "controller" {
-		t.Fatalf("name/runtime wrong: %v", m)
+	if m["name"] != "plc" {
+		t.Fatalf("name wrong: %v", m)
 	}
-	if _, ok := m["plant"]; ok {
-		t.Fatalf("controller spec must not carry a plant block: %v", m)
+	// The block is what tells the runner the node's kind
+	for _, key := range []string{"runtime", "plant", "openplc"} {
+		if _, ok := m[key]; ok {
+			t.Fatalf("controller spec must carry its own block only, got %q: %v", key, m)
+		}
 	}
 	controller, ok := m["controller"].(map[string]any)
 	if !ok {
@@ -183,18 +186,12 @@ func TestCompilePlantFMUOmitsScript(t *testing.T) {
 }
 
 func TestCompileEmptyProtocolsIsArrayNotNull(t *testing.T) {
-	node := schema.Node{Name: "hmi", Runtime: schema.RuntimePlant}
+	node := schema.Node{Name: "tank", Runtime: schema.RuntimePlant, Plant: &schema.Plant{Device: "mcu-a"}}
 	data, err := compileSpec(node, nil, "", testManagerConfig())
 	if err != nil {
 		t.Fatalf("compileSpec: %v", err)
 	}
 	m := compileToMap(t, node, "")
-	if _, ok := m["plant"]; ok {
-		t.Fatalf("hmi must carry no plant block")
-	}
-	if _, ok := m["controller"]; ok {
-		t.Fatalf("hmi must carry no controller block")
-	}
 	if protocols, ok := m["protocols"].([]any); !ok || len(protocols) != 0 {
 		t.Fatalf("protocols must be an empty array: %s", data)
 	}
@@ -263,8 +260,7 @@ func TestResolveSrcPathRejectsSymlinkEscape(t *testing.T) {
 // TestCompileCanopenSlaveResolvesIfaceAndNodeID checks a slave binding's
 // authored "bus" resolves into the vcan interface canbus.Manager actually
 // creates (vcan0 for the first CAN bus) and "node_id" into the node's
-// 1-indexed position among the bus's members. "interval", an unrelated
-// config key, must survive untouched.
+// 1-indexed position among the bus's members.
 func TestCompileCanopenSlaveResolvesIfaceAndNodeID(t *testing.T) {
 	buses := []schema.Bus{
 		{Name: "canbus-01", Kind: schema.BusKindCAN, Members: []string{"plc1", "plc2"}},
@@ -275,7 +271,7 @@ func TestCompileCanopenSlaveResolvesIfaceAndNodeID(t *testing.T) {
 		Protocols: []schema.ProtocolBinding{{
 			Protocol: scenario.CanopenProtocol,
 			Role:     scenario.CanopenRoleSlave,
-			Config:   map[string]string{"bus": "canbus-01", "interval": "2.0"},
+			Config:   map[string]string{"bus": "canbus-01"},
 			Signals:  map[string]string{"level": "sdo:0x2000"},
 		}},
 	}
@@ -294,9 +290,6 @@ func TestCompileCanopenSlaveResolvesIfaceAndNodeID(t *testing.T) {
 	}
 	if cfg["node_id"] != "2" {
 		t.Fatalf("config[node_id] = %v, want 2 (plc2's position on the bus)", cfg["node_id"])
-	}
-	if cfg["interval"] != "2.0" {
-		t.Fatalf("config[interval] = %v, want it carried through unchanged", cfg["interval"])
 	}
 	if _, ok := cfg["bus"]; ok {
 		t.Fatalf("config[bus] must not reach the runner: %v", cfg)

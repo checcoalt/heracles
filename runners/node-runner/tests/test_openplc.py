@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import socket
 import struct
 import threading
@@ -22,7 +23,6 @@ from runner.openplc import (
     NativeImageReader,
     OpenPLCBackend,
     OpenPLCError,
-    native_modbus_signals,
     parse_address,
 )
 from runner.protocols.backend import PointRef
@@ -140,12 +140,48 @@ def test_backend_reads_each_type_from_its_raw_slot(
     assert backend.snapshot() == {"x": value}
 
 
-def test_backend_wraps_an_integer_out_of_its_range() -> None:
-    """An integer past its type's range wraps, as the PLC's own store would."""
-    table = FakeTable()
-    backend = OpenPLCBackend(table, {"x": "%IB0:SINT"})
-    backend.write_point(PointRef("x", "int"), 300)
-    assert backend.snapshot() == {"x": 44}
+@pytest.mark.parametrize(
+    ("address", "value", "held"),
+    [
+        ("%IW0", 32768.0, 32767),
+        ("%IW0", -40000.0, -32768),
+        ("%IW0:UINT", -1.0, 0),
+        ("%IB0:SINT", 300, 127),
+        ("%IL0:LINT", 2**70, 2**63 - 1),
+        ("%IL0:LINT", 2**63 - 1, 2**63 - 1),
+        ("%IW0", math.inf, 32767),
+        ("%IW0", math.nan, 0),
+        ("%ID0", 1e39, math.inf),
+        ("%ID0", -1e39, -math.inf),
+    ],
+)
+def test_backend_stops_a_value_at_its_types_limit(address: str, value: float, held: float) -> None:
+    """A value past the variable's type stops at its limit, as an analog module does."""
+    backend = OpenPLCBackend(FakeTable(), {"x": address})
+    backend.write_point(PointRef("x", "real" if isinstance(value, float) else "int"), value)
+    assert backend.snapshot() == {"x": held}
+
+
+@pytest.mark.parametrize("held", [math.inf, math.nan])
+def test_backend_reads_a_real_no_integer_holds_as_it_is(held: float) -> None:
+    """An integer point over a REAL holding infinity or NaN leaves the fitting to its stack."""
+    backend = OpenPLCBackend(FakeTable(), {"level": "%MD0"})
+    backend.write_point(PointRef("level"), held)
+    assert backend.read_point(PointRef("level", "int")) == pytest.approx(held, nan_ok=True)
+
+
+def test_backend_logs_a_value_past_its_type_once(caplog: pytest.LogCaptureFixture) -> None:
+    """The warning comes when the value leaves the range, and one line when it is back."""
+    backend = OpenPLCBackend(FakeTable(), {"level": "%IW0"})
+    with caplog.at_level("INFO", logger="runner"):
+        for value in (1.0, 40000.0, 50000.0, 2.0):
+            backend.write_point(PointRef("level"), value)
+    assert [r.getMessage() for r in caplog.records] == [
+        "openplc point failed",
+        "openplc point recovered",
+    ]
+    assert caplog.records[0].__dict__["point"] == "level"
+    assert caplog.records[0].__dict__["error"] == "value past the limits of INT"
 
 
 def test_backend_round_trips_every_type() -> None:
@@ -278,7 +314,6 @@ def _openplc_spec(**overrides: object) -> dict[str, object]:
     block.update(overrides)
     return {
         "name": "plc",
-        "runtime": "openplc",
         "openplc": block,
         "logging": _LOGGING_JSON,
         "bus": _BUS_JSON,
@@ -301,7 +336,6 @@ def test_runtime_backend_goes_with_openplc_only() -> None:
         NodeRuntime(load(json.dumps(_openplc_spec())))
     controller = {
         "name": "plc",
-        "runtime": "controller",
         "controller": {"script": "def scan(io, dt):\n    pass\n", "step_ms": 10},
         "logging": _LOGGING_JSON,
         "bus": _BUS_JSON,
@@ -359,7 +393,6 @@ def test_bridge_refuses_a_spec_that_is_not_an_openplc_nodes(tmp_path: Path) -> N
     """The plugin only runs an openplc node's spec."""
     controller: dict[str, object] = {
         "name": "plc",
-        "runtime": "controller",
         "controller": {"script": "def scan(io, dt):\n    pass\n", "step_ms": 10},
         "logging": _LOGGING_JSON,
         "bus": _BUS_JSON,
@@ -528,77 +561,3 @@ def test_bridge_logs_an_unexpected_runtime_failure(
     bridge._thread.join(timeout=5)
     assert 'msg="bridge failed" node=plc error="scan divided by zero"' in capsys.readouterr().out
     bridge.stop()
-
-
-def test_native_modbus_signals_follow_openplc_v4_map() -> None:
-    """Each served area lands where OpenPLC v4's modbus_slave plugin puts it, typed by IEC type.
-
-    Bits pack 8 per byte; %QW, %MW and %MD share the holding registers at 0,
-    1024 and 2048 (two registers per double word); writable spaces are outputs.
-    """
-    signals, unserved = native_modbus_signals(
-        {
-            "start": "%IX1.2",
-            "pump": "%QX0.3",
-            "level_raw": "%IW5",
-            "flow": "%IW6:UINT",
-            "speed": "%QW2",
-            "setpoint": "%MW10",
-            "total": "%MD3:DINT",
-            "ratio": "%MD4",
-            "counter": "%ML0",
-            "level": "%ID0",
-            "big": "%MW1024",
-        }
-    )
-    assert signals == {
-        "start": "di:10:input",
-        "pump": "coil:3:output",
-        "level_raw": "ir:5:input:int16",
-        "flow": "ir:6:input:uint16",
-        "speed": "hr:2:output:int16",
-        "setpoint": "hr:1034:output:int16",
-        "total": "hr:2054:output:int32",
-        "ratio": "hr:2056:output:float32",
-    }
-    assert sorted(unserved) == ["big", "counter", "level"]
-
-
-@pytest.mark.usefixtures("bus_front")
-def test_bridge_serves_the_native_register_map(tmp_path: Path) -> None:
-    """A Modbus server asking for OpenPLC's register map serves the PLC at its native addresses."""
-    port = _free_port()
-    table = FakeTable()
-    data = _openplc_spec(io={"pump": "%QX0.1", "speed": "%QW3", "setpoint": "%MD0"})
-    data["protocols"] = [
-        {
-            "protocol": "modbus_tcp",
-            "role": "server",
-            "config": {"host": "127.0.0.1", "port": str(port), "register_map": "openplc"},
-            "signals": {},
-        }
-    ]
-    table.raw[parse_address("%QX0.1")] = 1
-    table.raw[parse_address("%QW3")] = 1500
-    bridge = Bridge(table, _write_spec(tmp_path, data))
-    bridge.start()
-    client = ModbusTcpClient("127.0.0.1", port=port)
-    try:
-
-        def speed_served() -> bool:
-            if not client.connected and not client.connect():
-                return False
-            regs = client.read_holding_registers(3, count=1)
-            return not regs.isError() and regs.registers == [1500]
-
-        assert _wait_until(speed_served)
-        assert client.read_coils(0, count=2).bits[:2] == [False, True]
-        high, low = struct.unpack(">HH", struct.pack(">f", 6.25))
-        client.write_registers(2048, [high, low])
-        setpoint = parse_address("%MD0")
-        assert _wait_until(
-            lambda: table.raw.get(setpoint) == struct.unpack("<I", struct.pack("<f", 6.25))[0]
-        )
-    finally:
-        client.close()
-        bridge.stop()

@@ -13,11 +13,10 @@ The package defines no exported type: its inputs are `schema` types and its outp
 classDiagram
     class NetworkDeviceConfig {
         <<schema>>
-        Vlans, STP, Mirrors
-        Router, Firewall, Routes, NAT, Dnat
+        Mode, Vlans, STP, Mirrors
+        Routes, NAT, Dnat
         ForwardAllow, LogDrops, RateLimit
         VPN, Routing, CustomLines
-        +Bridges() bool
         +RunsFRR() bool
     }
     class RoutingConfig {
@@ -43,7 +42,7 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `schema.NetworkDeviceConfig` | The structured behavior of a network node; `Bridges` decides switch or router, `RunsFRR` whether FRR starts. |
+| `schema.NetworkDeviceConfig` | The structured behavior of a network node; `Mode` says whether it is a switch, a router or a firewall, `RunsFRR` whether FRR starts. |
 | `schema.RoutingConfig` | The FRR protocols and VRRP instances, rendered into `frr.conf`. |
 | `schema.ProxyConfig` | A proxy's upstream and ports; the upstream address arrives separately, already resolved by the deployer. |
 
@@ -54,24 +53,24 @@ classDiagram
 ```mermaid
 flowchart TD
     A["NetworkScript(config)"] --> H["set -e"]
-    H --> B{"Bridges()?"}
+    H --> B{"mode switch?"}
     B -- yes --> BR["br0 with STP and VLAN filtering, port loop"]
     B -- no --> M
     BR --> M[mirror loop]
     M --> N["NAT masquerade, DNAT and hairpin"]
-    N --> V["VLAN sub-interface loop, routers only"]
+    N --> V["VLAN sub-interface loop"]
     V --> VR[VRRP macvlan loop]
     VR --> F{"RunsFRR()?"}
     F -- yes --> FR["enable daemons, write frr.conf, start FRR"]
     F -- no --> FW
-    FR --> FW["FORWARD chain, iptables"]
+    FR --> FW["FORWARD chain, firewall only"]
     FW --> RL[rate-limit loop]
     RL --> VPN["wg0.conf and wg-quick up"]
     VPN --> C[custom lines]
     C --> S[exec sleep infinity]
 ```
 
-Each section renders nothing when its fields are empty, so an empty config is a plain switch. The order follows the dependencies between sections: the loops creating the VLAN sub-interfaces and the VRRP macvlans, which may stack on them, start before FRR, whose routes and VRRP instances use them. The custom lines come last, before the sleep that keeps the container alive: they are shell, not FRR configuration, they run before the node's links are wired, and one that fails stops the node, since the script runs under `set -e`. Authored values that reach a command line pass through `shQuote` and stay one shell word. The `frr.conf` and `wg0.conf` contents go through quoted heredocs, which the shell does not expand.
+Each section renders nothing when its fields are empty. The bridge depends on the mode alone, and so does the FORWARD chain; `domain/scenario` refuses the fields a mode does not take, so no other section reads it. The order follows the dependencies between sections: the loops creating the VLAN sub-interfaces and the VRRP macvlans, which may stack on them, start before FRR, whose routes and VRRP instances use them. The custom lines come last, before the sleep that keeps the container alive: they are shell, not FRR configuration, they run before the node's links are wired, and one that fails stops the node, since the script runs under `set -e`. Authored values that reach a command line pass through `shQuote` and stay one shell word. The `frr.conf` and `wg0.conf` contents go through quoted heredocs, which the shell does not expand.
 
 ### Applying configuration as links appear
 
@@ -120,7 +119,7 @@ A proxy script runs one `socat` listener per port, each dialing the upstream add
 - Every function is total and deterministic: the same input renders the same text, and map inputs are rendered in sorted order.
 - An authored value that reaches a shell command line is single-quoted; values written into `frr.conf` and `wg0.conf` rely on `domain/scenario` validation to be single tokens without line breaks.
 - DNAT rewrites only traffic addressed to the node itself (`-m addrtype --dst-type LOCAL`), and each forward's hairpin masquerade matches only its own destination.
-- The FORWARD chain is default-drop as soon as `Firewall`, `ForwardAllow` or `LogDrops` is set.
+- The FORWARD chain is default-drop on a firewall, and never on a router or a switch.
 - Mirrors take the lowest `tc` priorities and end in `continue`, so a rate limit on the same port still sees the packet. A policer's burst is one second of traffic in bytes, at least one Ethernet frame (1514 bytes).
 - A node with both NAT and a VPN is masqueraded once, by the NAT rule: `wg0.conf` has no `PostUp` or `PostDown`.
 - Nothing returns an error. A script that cannot apply (an image without FRR, a step the kernel refuses) fails or retries inside the container, where its output reaches the node's log.

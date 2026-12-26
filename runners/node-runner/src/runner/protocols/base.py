@@ -125,6 +125,10 @@ class IpMedium:
     host: str
     port: int
 
+    def __str__(self) -> str:
+        """Return ``host:port``, as a log line names the endpoint."""
+        return f"{self.host}:{self.port}"
+
 
 class ProtocolStack(abc.ABC):
     """A protocol role run over a library, syncing an `IoBackend` to a transport.
@@ -169,47 +173,71 @@ class ProtocolStack(abc.ABC):
 
 
 class Faults:
-    """Logs each point's fault, or its recovery, once per change of state."""
+    """Logs what fails in a stack when it starts to, and its recovery, not every cycle.
+
+    A fault that goes on is not logged again when its cause changes, as an
+    error's text can at every attempt. It belongs to a ``point``, to the
+    ``peer`` a client talks to, or to another ``kind`` of subject the stack
+    names.
+    """
 
     def __init__(self, protocol: str) -> None:
-        """Start with no point of ``protocol`` faulty."""
+        """Start with nothing of ``protocol`` faulty."""
         self._protocol = protocol
-        self._faults: dict[str, str] = {}
+        self._faulty: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
 
-    def report(self, point: str, fault: str | None) -> None:
-        """Record point's current fault, or None when it is healthy."""
+    def report(self, subject: str, fault: str | None, *, kind: str = "point") -> None:
+        """Record subject's current fault, or None when it is healthy."""
+        key = (kind, subject)
         with self._lock:
-            if self._faults.get(point) == fault:
+            if (key in self._faulty) == (fault is not None):
                 return
             if fault is None:
-                del self._faults[point]
+                self._faulty.remove(key)
             else:
-                self._faults[point] = fault
+                self._faulty.add(key)
         if fault is None:
-            _logger.info("%s point recovered", self._protocol, extra={"point": point})
+            _logger.info("%s %s recovered", self._protocol, kind, extra={kind: subject})
         else:
             _logger.warning(
-                "%s point failed", self._protocol, extra={"point": point, "error": fault}
+                "%s %s failed", self._protocol, kind, extra={kind: subject, "error": fault}
             )
 
 
-class ChangeShadow:
-    """Each key's last-seen wire value, to tell a client's write from an unchanged point."""
+def _same(a: object, b: object) -> bool:
+    """Report whether a and b are equal, two NaNs included."""
+    return a == b or (a != a and b != b)
+
+
+class SharedPoints:
+    """Tells which side changed a point both the node and its peers write.
+
+    A served ``output`` point is one variable, as in a device: a peer's write
+    goes to the node, otherwise a value the node changed goes to the wire. Each
+    side is compared with what it held when the two last agreed, so a value
+    the wire rounds or encodes is no change. A server that starts begins with a
+    new one: its wire is empty.
+    """
 
     def __init__(self) -> None:
-        """Start with no keys seeded; the first `changed` call for a key seeds it."""
-        self._last: dict[str, SignalValue] = {}
+        """Start with no point agreed on: the node's value goes out first."""
+        self._agreed: dict[str, tuple[object, SignalValue]] = {}
 
-    def seed(self, key: str, value: SignalValue) -> None:
-        """Record value as key's baseline, so a new point's default is not taken for a write."""
-        self._last[key] = value
+    def changed_by(
+        self, name: str, wire: object, value: SignalValue
+    ) -> Literal["peer", "node"] | None:
+        """Return who changed name since the last `agree`, the peer when both did."""
+        if name not in self._agreed:
+            return "node"
+        agreed_wire, agreed_value = self._agreed[name]
+        if not _same(wire, agreed_wire):
+            return "peer"
+        return None if _same(value, agreed_value) else "node"
 
-    def changed(self, key: str, current: SignalValue) -> bool:
-        """Report whether current differs from key's last-seen value, then remember current."""
-        last = self._last.get(key)
-        self._last[key] = current
-        return last is None or current != last
+    def agree(self, name: str, wire: object, value: SignalValue) -> None:
+        """Record what the wire and the node hold for name, now that they agree."""
+        self._agreed[name] = (wire, value)
 
 
 class PeriodicThread:
@@ -218,8 +246,8 @@ class PeriodicThread:
     The interval runs from cycle start to cycle start. A cycle that overruns
     it is followed by the next one after a short pause, with no burst to catch
     up. A callback returning False (its peer unreachable) runs again after
-    `RETRY_INTERVAL` when that is sooner. A callback that raises is logged at
-    WARN and the cycle skipped. No callback runs after `stop` returns.
+    `RETRY_INTERVAL` when that is sooner. A callback that raises has its cycle
+    skipped, and `Faults` logs it. No callback runs after `stop` returns.
     """
 
     def __init__(self, interval: float, callback: Callable[[], bool | None]) -> None:
@@ -229,6 +257,7 @@ class PeriodicThread:
         self._interval = interval
         self._retry = min(interval, RETRY_INTERVAL)
         self._callback = callback
+        self._faults = Faults("periodic")
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -245,13 +274,12 @@ class PeriodicThread:
         due = time.monotonic()
         while not self._stop.is_set():
             reached: bool | None = None
+            fault: str | None = None
             try:
                 reached = self._callback()
             except Exception as error:
-                _logger.warning(
-                    "periodic callback failed; skipping this cycle",
-                    extra={"callback": self._callback.__qualname__, "error": repr(error)},
-                )
+                fault = repr(error)
+            self._faults.report(self._callback.__qualname__, fault, kind="callback")
             now = time.monotonic()
             due += self._interval
             if reached is False:
@@ -331,9 +359,14 @@ class EventLoopThread:
         future = asyncio.run_coroutine_threadsafe(coro, loop)
         try:
             return future.result(timeout=timeout)
-        except TimeoutError:
+        except TimeoutError as error:
+            if future.done():
+                # Raised by coro itself, a library's request limit, often with no text
+                raise TimeoutError(
+                    str(error) or f"{coro.__qualname__} got no answer in time"
+                ) from None
             future.cancel()
-            raise
+            raise TimeoutError(f"{coro.__qualname__} did not finish within {timeout:g}s") from None
 
     @property
     def running(self) -> bool:

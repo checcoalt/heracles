@@ -8,6 +8,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
+#: An interval of wall-clock time; an end of None is one that did not end.
+Interval = tuple[datetime, datetime | None]
+
 
 @dataclass(frozen=True, slots=True)
 class SignalSample:
@@ -28,9 +31,12 @@ class SignalSample:
 class SignalSeries:
     """Every recorded sample of a run's signals, in time order per signal."""
 
-    def __init__(self, samples: dict[str, list[SignalSample]]) -> None:
-        """Hold the samples of each signal, keyed by signal id."""
+    def __init__(
+        self, samples: dict[str, list[SignalSample]], pauses: Iterable[Interval] = ()
+    ) -> None:
+        """Hold the samples of each signal, keyed by signal id, and the run's pauses."""
         self._samples = samples
+        self._pauses = tuple(pauses)
 
     @classmethod
     def parse(cls, lines: Iterable[str]) -> SignalSeries:
@@ -49,6 +55,10 @@ class SignalSeries:
                 sample = SignalSample(value["value"], value["seq"], at, monotonic_ns)
                 samples.setdefault(signal_id, []).append(sample)
         return cls(samples)
+
+    def with_pauses(self, pauses: Iterable[Interval]) -> SignalSeries:
+        """Return the series of a run paused in ``pauses``, which its lines do not say."""
+        return SignalSeries(self._samples, pauses)
 
     def ids(self) -> list[str]:
         """Return the ids of the signals the series holds, sorted."""
@@ -71,12 +81,24 @@ class SignalSeries:
         """Return how many seconds the signal's value spent outside ``[low, high]``.
 
         Each sample holds until the next one, so the last sample adds nothing:
-        the series does not say how long it lasted.
+        the series does not say how long it lasted. The run's pauses do not
+        count. Seconds are those of the monotonic clock, which nothing sets; a
+        pause's length is known on the wall clock only.
         """
         seconds = 0.0
         for current, following in itertools.pairwise(self._samples.get(signal_id, [])):
-            if current.time is None or following.time is None:
+            if current.monotonic_ns is None or following.monotonic_ns is None:
                 continue
             if not low <= current.value <= high:
-                seconds += (following.time - current.time).total_seconds()
+                held = (following.monotonic_ns - current.monotonic_ns) / 1e9
+                seconds += max(0.0, held - self._paused(current.time, following.time))
         return seconds
+
+    def _paused(self, since: datetime | None, until: datetime | None) -> float:
+        """Return how many seconds between two samples the run was paused."""
+        if since is None or until is None:
+            return 0.0
+        return sum(
+            max(0.0, (min(until, end or until) - max(since, start)).total_seconds())
+            for start, end in self._pauses
+        )
