@@ -44,6 +44,7 @@
   font-weight: var(--weight-medium);
   white-space: nowrap;
   cursor: pointer;
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-tab::after {
@@ -60,12 +61,6 @@
 .hs-tab.is-hover {
   background: var(--bg-hover);
   color: var(--text-primary);
-}
-
-.hs-tab:focus-visible,
-.hs-tab.is-focus {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
 }
 
 .hs-tab[aria-selected='true'] {
@@ -107,11 +102,6 @@
   color: var(--text-primary);
   font-size: var(--type-body-size);
   line-height: var(--type-body-line);
-}
-
-.hs-tabs__panel:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
 }
 
 @media (forced-colors: active) {

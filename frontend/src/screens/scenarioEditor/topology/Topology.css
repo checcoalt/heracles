@@ -85,15 +85,12 @@
 
 .sc-topo-node.is-selected .sc-topo-node__body {
   border-color: var(--sc-cat);
-  outline: var(--size-border-thin) solid var(--sc-cat);
-  outline-offset: 0;
   box-shadow: 0 0 var(--space-4) color-mix(in srgb, var(--sc-cat) 35%, transparent);
 }
 
-.sc-topo-node__body:focus-visible,
-.sc-topo-node.is-selected .sc-topo-node__body:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
+.sc-topo-node.is-selected .sc-topo-node__body:not(:focus-visible) {
+  outline: var(--size-border-thin) solid var(--sc-cat);
+  outline-offset: 0;
 }
 
 /* The icon tile: 40 px on the card; far away the whole symbol is the tile, twice as large. */
@@ -322,11 +319,7 @@
   border-radius: var(--radius-full);
   background: none;
   cursor: crosshair;
-}
-
-.sc-topo-pin:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: 0;
+  outline-offset: var(--size-focus-inset);
 }
 
 .sc-topo-mark {
@@ -704,9 +697,4 @@
 
 .sc-topo-bus__label--button:hover {
   color: var(--text-primary);
-}
-
-.sc-topo-bus__label--button:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
 }

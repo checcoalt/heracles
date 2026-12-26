@@ -31,11 +31,6 @@
   background: var(--bg-hover);
 }
 
-.hs-pager__link:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 .hs-pager__link--next {
   align-items: flex-end;
   text-align: end;

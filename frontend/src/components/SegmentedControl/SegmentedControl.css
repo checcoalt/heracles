@@ -78,8 +78,7 @@
   font-weight: var(--weight-medium);
 }
 
-.hs-segment input:focus-visible + .hs-segment__face,
-.hs-segment.is-focus .hs-segment__face {
+.hs-segment input:focus-visible + .hs-segment__face {
   outline: var(--size-focus-width) solid var(--border-focus);
   outline-offset: var(--size-focus-offset);
 }

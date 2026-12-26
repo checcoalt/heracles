@@ -22,6 +22,7 @@
   line-height: var(--type-body-line);
   font-weight: var(--weight-semibold);
   color: var(--text-primary);
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-accordion__summary::-webkit-details-marker {
@@ -31,12 +32,6 @@
 .hs-accordion__summary:hover,
 .hs-accordion__summary.is-hover {
   background: var(--bg-hover);
-}
-
-.hs-accordion__summary:focus-visible,
-.hs-accordion__summary.is-focus {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
 }
 
 .hs-accordion__chevron {
@@ -141,14 +136,12 @@
 }
 
 /* The card clips its corners, so the focus ring goes on the card, which follows the radius. */
-.hs-accordion--card > .hs-accordion__item:has(> .hs-accordion__summary:focus-visible),
-.hs-accordion--card > .hs-accordion__item:has(> .hs-accordion__summary.is-focus) {
+.hs-accordion--card > .hs-accordion__item:has(> .hs-accordion__summary:focus-visible) {
   outline: var(--size-focus-width) solid var(--border-focus);
   outline-offset: var(--size-focus-offset);
 }
 
-.hs-accordion--card > .hs-accordion__item > .hs-accordion__summary:focus-visible,
-.hs-accordion--card > .hs-accordion__item > .hs-accordion__summary.is-focus {
+.hs-accordion--card > .hs-accordion__item > .hs-accordion__summary:focus-visible {
   outline: none;
 }
 
@@ -225,14 +218,12 @@
   overflow: hidden;
 }
 
-.hs-accordion--section > .hs-accordion__item:has(> .hs-accordion__summary:focus-visible),
-.hs-accordion--section > .hs-accordion__item:has(> .hs-accordion__summary.is-focus) {
+.hs-accordion--section > .hs-accordion__item:has(> .hs-accordion__summary:focus-visible) {
   outline: var(--size-focus-width) solid var(--border-focus);
   outline-offset: var(--size-focus-offset);
 }
 
-.hs-accordion--section .hs-accordion__summary:focus-visible,
-.hs-accordion--section .hs-accordion__summary.is-focus {
+.hs-accordion--section .hs-accordion__summary:focus-visible {
   outline: none;
 }
 

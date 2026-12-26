@@ -110,12 +110,6 @@ h4.hs-prose__heading {
   text-decoration-thickness: var(--size-border-thick);
 }
 
-.hs-prose a:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-  border-radius: var(--radius-sm);
-}
-
 .hs-prose__external {
   display: inline-block;
   width: var(--size-icon-sm);
@@ -207,11 +201,6 @@ h4.hs-prose__heading {
     var(--space-3) 100%;
   background-repeat: no-repeat;
   background-attachment: local, local, scroll, scroll;
-}
-
-.hs-prose__table-wrap:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
 }
 
 .hs-prose__table {

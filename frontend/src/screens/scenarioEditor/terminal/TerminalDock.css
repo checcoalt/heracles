@@ -122,11 +122,6 @@
   }
 }
 
-.sc-term__splitter:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 /* Where a dragged tab lands. */
 .sc-term__drop {
   position: absolute;
@@ -191,6 +186,7 @@
   line-height: var(--type-label-line);
   white-space: nowrap;
   cursor: pointer;
+  outline-offset: var(--size-focus-inset);
 }
 
 .sc-term-tab::after {
@@ -206,11 +202,6 @@
 .sc-term-tab:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
-}
-
-.sc-term-tab:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
 }
 
 .sc-term-tab[aria-selected='true'] {
@@ -385,15 +376,11 @@
   line-height: var(--type-label-line);
   text-align: left;
   cursor: pointer;
+  outline-offset: var(--size-focus-inset);
 }
 
 .sc-term-step:hover {
   background: var(--bg-hover);
-}
-
-.sc-term-step:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
 }
 
 .sc-term-step[aria-pressed='true'] {
@@ -490,11 +477,7 @@
   font-family: var(--type-code-family);
   font-size: var(--type-code-size);
   line-height: var(--type-code-line);
-}
-
-.sc-term-plain:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
+  outline-offset: var(--size-focus-inset);
 }
 
 .sc-term-plain__line {

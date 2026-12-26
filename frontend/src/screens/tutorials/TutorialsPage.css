@@ -10,12 +10,6 @@
   text-decoration: underline;
 }
 
-.sc-tut-step-link:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-  border-radius: var(--radius-sm);
-}
-
 /* A section header: the description, then where the reader stands in it. */
 .sc-tut-section-text {
   display: block;

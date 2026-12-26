@@ -46,6 +46,7 @@
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-chip__remove .hs-icon {
@@ -56,11 +57,6 @@
 .hs-chip__remove:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
-}
-
-.hs-chip__remove:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: 0;
 }
 
 .hs-chip__label--mono {

@@ -26,11 +26,6 @@
   color: var(--text-primary);
 }
 
-.hs-combo__toggle:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: 0;
-}
-
 .hs-listbox {
   /* A scroll container holds its positioned content: nothing escapes to scroll an outer box. */
   position: relative;
@@ -120,7 +115,7 @@
 
 .hs-option.is-active {
   outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-option[aria-disabled='true'] {

@@ -257,6 +257,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  outline-offset: var(--size-focus-inset);
 }
 
 .sc-vcs-review__change:hover {
@@ -265,11 +266,6 @@
 
 .sc-vcs-review__change[aria-current='true'] {
   background: var(--bg-selected);
-}
-
-.sc-vcs-review__change:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
 }
 
 .sc-vcs-review__diff {

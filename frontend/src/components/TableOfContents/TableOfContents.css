@@ -42,6 +42,7 @@
   transition:
     color var(--duration-fast) var(--easing-standard),
     border-color var(--duration-fast) var(--easing-standard);
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-toc__item--3 .hs-toc__link {
@@ -52,11 +53,6 @@
   border-inline-start-color: var(--border-control-hover);
   background: var(--bg-hover);
   color: var(--text-primary);
-}
-
-.hs-toc__link:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
 }
 
 .hs-toc__link[aria-current='location'] {
@@ -82,16 +78,12 @@
   cursor: pointer;
   font-weight: var(--weight-medium);
   list-style: none;
+  outline-offset: var(--size-focus-inset);
+  border-radius: var(--radius-md);
 }
 
 .hs-toc__summary::-webkit-details-marker {
   display: none;
-}
-
-.hs-toc__summary:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
-  border-radius: var(--radius-md);
 }
 
 .hs-toc__chevron {

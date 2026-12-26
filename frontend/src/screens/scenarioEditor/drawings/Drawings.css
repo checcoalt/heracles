@@ -30,12 +30,6 @@
   box-sizing: border-box;
   color: var(--sc-draw-fg);
   pointer-events: auto;
-  outline: none;
-}
-
-.sc-draw:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
 }
 
 .sc-draw.is-selected:not(.sc-draw--boundary, .sc-draw--flow) {
@@ -44,8 +38,7 @@
 }
 
 .sc-draw.is-selected:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
+  outline-color: var(--border-focus);
 }
 
 .sc-draw__lock {
@@ -506,9 +499,4 @@
 
 .sc-draw-swatch:hover {
   background: var(--bg-hover);
-}
-
-.sc-draw-swatch:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-border-thin);
 }

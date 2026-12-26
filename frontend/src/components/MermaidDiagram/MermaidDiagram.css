@@ -35,11 +35,6 @@
   color: var(--text-primary);
 }
 
-.hs-mermaid__source > summary:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 .hs-mermaid__source[open] > summary {
   margin-block-end: var(--space-2);
 }

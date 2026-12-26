@@ -126,10 +126,8 @@
   max-width: var(--size-measure);
 }
 
-/* The error summary takes focus on a failed save; the banner draws the ring. */
-.sc-mn-summary:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
+/* The error summary takes focus on a failed save: the ring follows its banner. */
+.sc-mn-summary {
   border-radius: var(--radius-md);
 }
 

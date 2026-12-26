@@ -63,13 +63,9 @@
   text-decoration-color: currentcolor;
 }
 
-.hs-crumbs__link:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: 0;
-}
-
-/* A name longer than its slot fades out at the end instead of an ellipsis character. */
-.hs-crumbs__link.is-long,
+/* A name longer than its slot fades out at the end instead of an ellipsis character.
+   The fade would hide the focus ring, so a focused link has none. */
+.hs-crumbs__link.is-long:not(:focus-visible),
 .hs-crumbs__current.is-long {
   /* stylelint-disable-next-line color-no-hex, scale-unlimited/declaration-strict-value -- a mask only reads alpha */
   mask-image: linear-gradient(to right, #000 calc(100% - 2ch), transparent);

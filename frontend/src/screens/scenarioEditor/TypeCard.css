@@ -17,11 +17,6 @@
   line-height: var(--type-data-line);
 }
 
-.sc-ed-tcard:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 /* The notch on the start edge, level with the row's middle. */
 .sc-ed-tcard::before {
   position: absolute;

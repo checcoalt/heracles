@@ -102,15 +102,11 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-usage__row--button:hover {
   background: var(--bg-hover);
-}
-
-.hs-usage__row--button:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: 0;
 }
 
 /* The full track is the largest part; its ground shows how far each part falls short of it. */

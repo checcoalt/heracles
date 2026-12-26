@@ -45,7 +45,7 @@
 /* The title's focus ring is drawn on the whole row, which its click area covers. */
 .hs-row:has(.hs-row__open:focus-visible) {
   outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-row__grid {

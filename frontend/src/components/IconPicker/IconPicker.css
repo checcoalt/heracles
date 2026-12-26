@@ -14,11 +14,6 @@
   border-color: var(--border-focus);
 }
 
-.hs-iconpicker__trigger:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 .hs-iconpicker__current {
   color: var(--accent-fg);
 }
@@ -87,7 +82,7 @@
 
 .hs-iconpicker__option.is-active {
   outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-iconpicker__option[aria-selected='true'] {

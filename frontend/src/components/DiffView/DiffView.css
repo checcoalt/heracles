@@ -9,11 +9,6 @@
   background: var(--bg-sunken);
 }
 
-.hs-diff:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 .hs-diff__table {
   min-width: 100%;
   border-collapse: collapse;

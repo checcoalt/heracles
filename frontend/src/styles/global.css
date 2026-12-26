@@ -58,9 +58,16 @@ a {
   color: var(--text-link);
 }
 
-:where(a:focus-visible) {
+/*
+ * The focus ring of every element, outside its edge. An element whose container would cut it, or
+ * whose neighbors it would cover, sets outline-offset to --size-focus-inset.
+ */
+:where(:focus-visible) {
   outline: var(--size-focus-width) solid var(--border-focus);
   outline-offset: var(--size-focus-offset);
+}
+
+:where(a:focus-visible) {
   border-radius: var(--radius-sm);
 }
 

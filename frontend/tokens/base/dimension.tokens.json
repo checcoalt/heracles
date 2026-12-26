@@ -207,6 +207,13 @@
         "unit": "px"
       }
     },
+    "focus-inset": {
+      "$type": "dimension",
+      "$value": {
+        "value": -2,
+        "unit": "px"
+      }
+    },
     "measure": {
       "$type": "dimension",
       "$value": {

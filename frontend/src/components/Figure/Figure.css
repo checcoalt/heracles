@@ -28,12 +28,6 @@
   border-color: var(--border-control-hover);
 }
 
-.hs-figure__expand:focus-visible,
-.hs-figure__expand.is-focus {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 /* The drawing takes the full column width, keeping its proportions. */
 .hs-figure__drawing {
   display: block;

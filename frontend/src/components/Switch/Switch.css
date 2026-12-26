@@ -62,8 +62,7 @@
   border-color: var(--border-control-hover);
 }
 
-.hs-switch__input:focus-visible + .hs-switch__track,
-.hs-switch.is-focus .hs-switch__track {
+.hs-switch__input:focus-visible + .hs-switch__track {
   outline: var(--size-focus-width) solid var(--border-focus);
   outline-offset: var(--size-focus-offset);
 }

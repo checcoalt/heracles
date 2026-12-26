@@ -79,16 +79,12 @@
   font-weight: var(--weight-medium);
   text-decoration: none;
   transition: background-color var(--duration-fast) var(--easing-standard);
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-sidebar__item:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
-}
-
-.hs-sidebar__item:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
 }
 
 .hs-sidebar__item[aria-current='page'] {

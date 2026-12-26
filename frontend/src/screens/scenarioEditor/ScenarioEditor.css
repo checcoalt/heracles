@@ -68,14 +68,6 @@
   text-decoration: underline;
 }
 
-.sc-ed-header__up:focus-visible,
-.sc-ed-header__save:focus-visible,
-.sc-ed-header__tip:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-  border-radius: var(--radius-sm);
-}
-
 .sc-ed-header__sep {
   flex: none;
   color: var(--text-secondary);
@@ -115,6 +107,7 @@
   gap: var(--space-1);
   font-size: var(--type-label-size);
   white-space: nowrap;
+  border-radius: var(--radius-sm);
 }
 
 .sc-ed-header__save {
@@ -432,11 +425,6 @@
 
 .sc-ed-type:hover {
   background: var(--bg-hover);
-}
-
-.sc-ed-type:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
 }
 
 /* The row whose card is open. */

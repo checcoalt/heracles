@@ -75,7 +75,7 @@
 
 .sc-files__item:focus-visible > .sc-files__row {
   outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
+  outline-offset: var(--size-focus-inset);
 }
 
 /* A folder that takes the dragged entry or files. */
@@ -163,11 +163,6 @@ span.sc-files__git {
 
 .sc-files__git:not(span):hover {
   background: var(--bg-hover);
-}
-
-.sc-files__git:not(span):focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
 }
 
 .sc-files__git--modified {

@@ -9,11 +9,6 @@
   background: var(--bg-surface);
 }
 
-.hs-table-wrap:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 .hs-table {
   width: 100%;
   border-collapse: separate;
@@ -113,16 +108,12 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-sort:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
-}
-
-.hs-sort:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: 0;
 }
 
 .hs-sort .hs-icon {

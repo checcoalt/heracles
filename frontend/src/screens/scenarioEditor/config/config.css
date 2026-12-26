@@ -158,15 +158,11 @@
   font-size: var(--type-label-size);
   text-align: start;
   cursor: pointer;
+  outline-offset: var(--size-focus-inset);
 }
 
 .sc-cfg-summary button:hover {
   background: var(--bg-hover);
-}
-
-.sc-cfg-summary button:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
 }
 
 .sc-cfg-summary__tab {

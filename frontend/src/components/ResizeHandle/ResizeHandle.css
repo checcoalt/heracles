@@ -39,11 +39,6 @@
   box-shadow: 0 0 0 var(--size-border-thin) var(--accent-fg);
 }
 
-.hs-resize:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .hs-resize {
     transition: none;

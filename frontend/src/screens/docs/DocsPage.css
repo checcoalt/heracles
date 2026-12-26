@@ -205,11 +205,6 @@
   color: var(--text-primary);
 }
 
-.sc-docs-parts__item:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 .sc-docs-parts__item[aria-pressed='true'] {
   background: var(--bg-selected);
   color: var(--text-primary);

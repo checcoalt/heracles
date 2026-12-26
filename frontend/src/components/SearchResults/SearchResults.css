@@ -47,15 +47,11 @@
   border-radius: var(--radius-md);
   color: var(--text-primary);
   text-decoration: none;
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-results__hit:hover {
   background: var(--bg-hover);
-}
-
-.hs-results__hit:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
 }
 
 .hs-results__heading {

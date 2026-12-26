@@ -15,11 +15,6 @@
   gap: var(--space-3);
 }
 
-.sc-vm-stack:focus-visible {
-  outline: var(--size-border-thick) solid var(--border-focus);
-  outline-offset: var(--space-1);
-}
-
 .sc-vm-tags {
   display: flex;
   flex-wrap: wrap;

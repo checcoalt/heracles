@@ -23,7 +23,6 @@
     border-color var(--duration-fast) var(--easing-standard);
 }
 
-.hs-btn:focus-visible,
 .hs-btn.is-focus {
   outline: var(--size-focus-width) solid var(--border-focus);
   outline-offset: var(--size-focus-offset);

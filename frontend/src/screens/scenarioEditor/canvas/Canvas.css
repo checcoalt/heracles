@@ -5,14 +5,9 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  outline: none;
   background-color: var(--bg-canvas);
   touch-action: none;
-}
-
-.sc-canvas:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
+  outline-offset: var(--size-focus-inset);
 }
 
 .sc-canvas.is-panning {
@@ -131,11 +126,6 @@
   background: var(--bg-surface);
   font-size: var(--type-label-size);
   color: var(--text-primary);
-}
-
-.sc-canvas__filter:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-border-thin);
 }
 
 .sc-canvas__options {

@@ -56,11 +56,6 @@
   background: var(--bg-hover);
 }
 
-.hs-section-nav__item:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 .hs-section-nav__item[aria-current] {
   background: var(--bg-selected);
   font-weight: var(--weight-medium);

@@ -139,16 +139,11 @@
   line-height: var(--type-label-line);
   color: var(--text-secondary);
   cursor: pointer;
+  border-radius: var(--radius-sm);
 }
 
 .sc-settings__adv-summary:hover {
   color: var(--text-primary);
-}
-
-.sc-settings__adv-summary:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-  border-radius: var(--radius-sm);
 }
 
 /* Image pins: the override cell holds the field and its tags. */
