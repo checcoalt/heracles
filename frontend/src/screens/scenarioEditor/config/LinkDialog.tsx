@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Dialog, FormValidationScope, focusFirstError, useFormValidator } from '../../../components';
+import { Dialog, FormValidationScope, focusFirstError, useFormValidator } from '../../../components';
 import { LinkFacts, LinkFields } from './LinkFields';
 import { conditioningErrors } from '../canvas/links';
 import type { SceneLink } from '../topology/TopologyScene';
@@ -62,16 +62,7 @@ export function LinkDialog({ link, readOnly = false, onSave, onClose }: LinkDial
       dirtyName={`the link ${a} to ${b}`}
       {...(readOnly ? {} : { onSaveAndClose: save })}
       onClose={onClose}
-      footer={(requestClose) =>
-        readOnly ? (
-          <Button label="Close" onClick={requestClose} />
-        ) : (
-          <>
-            <Button label="Cancel" onClick={requestClose} />
-            <Button label="Save" variant="primary" onClick={save} />
-          </>
-        )
-      }
+      action={readOnly ? undefined : { label: 'Save', onClick: save }}
     >
       <LinkFacts link={link} />
       <h3 className="sc-cfg-sub">Conditioning</h3>

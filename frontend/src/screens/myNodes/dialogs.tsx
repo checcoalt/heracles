@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { Banner, Button, Dialog, Identifier, TextField, focusFirstError } from '../../components';
+import { Banner, Dialog, Identifier, TextField, focusFirstError } from '../../components';
 import { CodeDrawer, LoadedCode, type LoadedCodeProps } from '../../features/code/CodeDrawer';
 import { idFromName, typeIdError } from '../../features/nodeTypes/nodeTypeForm';
 import type { CustomNodeType, NodeTypeFile } from '../../features/nodeTypes/types';
@@ -32,12 +32,7 @@ export function DeleteNodeTypeDialog({
       size="sm"
       busy={busy}
       busyNote="Deleting the type from the library."
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
-          <Button label="Delete type" variant="danger" busy={busy} onClick={() => void submit()} />
-        </>
-      )}
+      action={{ label: 'Delete type', danger: true, onClick: () => void submit() }}
     >
       {failure && (
         <Banner tone="danger" title={`Could not delete ${type.name}`} live>
@@ -91,12 +86,7 @@ export function DuplicateNodeTypeDialog({
       dirtyName="the copy"
       busy={busy}
       busyNote="Copying the type."
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={close} />
-          <Button label="Duplicate type" variant="primary" busy={busy} onClick={() => void submit()} />
-        </>
-      )}
+      action={{ label: 'Duplicate type', onClick: () => void submit() }}
     >
       {failure && (
         <Banner tone="danger" title="Could not create the copy" live>

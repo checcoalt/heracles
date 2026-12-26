@@ -1,5 +1,13 @@
 import { useId, useState } from 'react';
-import { Accordion, Button, FieldGroup, Menu, Select, TextField } from '../../../components';
+import {
+  Accordion,
+  Button,
+  FieldGroup,
+  Menu,
+  SegmentedControl,
+  Select,
+  TextField,
+} from '../../../components';
 import {
   ActivityIcon,
   ArrowDownIcon,
@@ -219,26 +227,19 @@ export function InterfacesTab(p: SectionProps) {
         {/* Card footer: where the pin sits on the node, and Remove at the end. */}
         <fieldset disabled={p.readOnly} className="sc-cfg-tab">
           <div className="sc-cfg-link">
-            <div className="sc-cfg-edge" role="group" aria-label={`Pin side for ${i.name || 'interface'}`}>
+            <div className="sc-cfg-edge">
               <span className="sc-cfg-edge__label" aria-hidden>
                 Pin side
               </span>
-              <div className="sc-cfg-edge__buttons">
-                {PIN_SIDES.map((s) => (
-                  <Button
-                    key={s.value}
-                    label={s.label}
-                    icon={s.icon}
-                    iconOnly
-                    variant="ghost"
-                    size="sm"
-                    aria-pressed={i.edge === s.value}
-                    onClick={() => {
-                      update(n, { edge: s.value });
-                    }}
-                  />
-                ))}
-              </div>
+              <SegmentedControl
+                label={`Pin side for ${i.name || 'interface'}`}
+                hideLabel
+                segments={PIN_SIDES}
+                value={i.edge}
+                onChange={(edge) => {
+                  update(n, { edge: edge as Edge });
+                }}
+              />
             </div>
             <span className="sc-cfg-link__end-action">
               <Button

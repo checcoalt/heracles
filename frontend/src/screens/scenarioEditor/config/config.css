@@ -140,25 +140,13 @@
   list-style: none;
 }
 
-.sc-cfg-summary button {
+.sc-cfg-summary__row {
   display: grid;
   grid-template-columns: 8rem 1fr auto;
   gap: var(--space-3);
   align-items: center;
-  inline-size: 100%;
-  padding: var(--space-2) 0;
-  border: 0;
-  border-block-end: var(--size-border-thin) solid var(--border-divider);
-  background: none;
-  color: var(--text-primary);
+  padding: var(--space-2);
   font: var(--type-data);
-  text-align: start;
-  cursor: pointer;
-  outline-offset: var(--size-focus-inset);
-}
-
-.sc-cfg-summary button:hover {
-  background: var(--bg-hover);
 }
 
 .sc-cfg-summary__tab {
@@ -256,7 +244,7 @@
   justify-self: start;
 }
 
-/* Pin side: label and four exclusive directional buttons before Remove. */
+/* Pin side: the label and its four directions, before Remove. */
 .sc-cfg-edge {
   display: inline-flex;
   align-items: center;
@@ -269,32 +257,9 @@
   white-space: nowrap;
 }
 
-.sc-cfg-edge__buttons {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-half);
-  padding: var(--space-half);
-  border: var(--size-border-thin) solid var(--border-control);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-}
-
-.sc-cfg-edge__buttons .hs-btn {
-  width: calc(var(--size-control-sm) - var(--space-1));
-  min-height: calc(var(--size-control-sm) - var(--space-1));
-  border-radius: var(--radius-sm);
-}
-
-.sc-cfg-edge__buttons .hs-btn:not(:disabled) {
-  color: var(--text-secondary);
-}
-
-.sc-cfg-edge__buttons .hs-btn:not(:disabled):hover {
-  color: var(--text-primary);
-}
-
-.sc-cfg-edge__buttons .hs-btn[aria-pressed='true']:not(:disabled) {
-  color: var(--accent-fg);
+/* Icons only: narrow enough to keep each side's word in its tooltip. */
+.sc-cfg-edge > .hs-segmented {
+  width: 9rem;
 }
 
 @media (forced-colors: active) {
@@ -306,11 +271,6 @@
   .sc-cfg-title__dot {
     background: CanvasText;
     forced-color-adjust: none;
-  }
-
-  .sc-cfg-edge__buttons .hs-btn[aria-pressed='true'] {
-    border-color: Highlight;
-    outline: var(--size-border-thin) solid Highlight;
   }
 }
 

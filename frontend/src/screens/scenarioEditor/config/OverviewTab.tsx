@@ -145,6 +145,7 @@ export function OverviewTab(p: SectionProps) {
                 <li key={r.tab}>
                   <button
                     type="button"
+                    className="hs-item sc-cfg-summary__row"
                     onClick={() => {
                       p.openTab(r.tab);
                     }}

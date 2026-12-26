@@ -418,16 +418,7 @@ export function NodeConfigDialog(props: NodeConfigDialogProps) {
       dirtyName={node.name}
       {...(deployed ? {} : { onSaveAndClose: save })}
       onClose={onClose}
-      footer={(requestClose) =>
-        deployed ? (
-          <Button label="Close" onClick={requestClose} />
-        ) : (
-          <>
-            <Button label="Cancel" onClick={requestClose} />
-            <Button label="Save" variant="primary" onClick={save} />
-          </>
-        )
-      }
+      action={deployed ? undefined : { label: 'Save', onClick: save }}
     >
       <div className="sc-cfg-dialog">
         {deployed && (
