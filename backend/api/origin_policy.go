@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +23,8 @@ import (
 //   - An Origin header must be exactly that address's origin or an allowed one.
 //   - A request without Origin passes unless Sec-Fetch-Site says it is
 //     cross-origin; a link from another site to a page still opens.
+//   - A download without either header, as a browser sends it to an http address
+//     of the network, needs a Referer of such an origin.
 //
 // X-Forwarded-* headers are never read. Refusals of each reason are logged
 // at the 1st, 2nd, 4th, 8th... occurrence, with the running count.
@@ -43,6 +46,7 @@ const (
 	refusalRepeatedOrigin
 	refusalOriginNotAllowed
 	refusalCrossOriginWithoutOrigin
+	refusalDownloadFromUnknownPage
 	refusalReasons
 )
 
@@ -52,6 +56,7 @@ var refusalText = [refusalReasons]string{
 	refusalRepeatedOrigin:           "more than one Origin header",
 	refusalOriginNotAllowed:         "origin not allowed",
 	refusalCrossOriginWithoutOrigin: "cross-origin request without an Origin header",
+	refusalDownloadFromUnknownPage:  "a download needs an Origin, Sec-Fetch-Site or Referer header that names this site",
 }
 
 // NewOriginPolicy builds the policy from the canonical origins allowed besides
@@ -97,29 +102,45 @@ func (p *OriginPolicy) refusal(r *http.Request) refusalReason {
 		return refusalUnexpectedHost
 	}
 	origins := r.Header.Values("Origin")
+	site := r.Header.Get("Sec-Fetch-Site")
 	switch {
 	case len(origins) > 1:
 		return refusalRepeatedOrigin
 	case len(origins) == 1:
-		origin := strings.ToLower(origins[0])
-		if host, http := strings.CutPrefix(origin, "http://"); !p.origins[origin] && (!http || !slices.Contains(own, host)) {
+		if !p.allows(origins[0], own) {
 			return refusalOriginNotAllowed
 		}
-	default:
-		site := r.Header.Get("Sec-Fetch-Site")
-		if (site == "cross-site" || site == "same-site") && !opensPage(r) {
-			return refusalCrossOriginWithoutOrigin
-		}
+	case (site == "cross-site" || site == "same-site") && !opensPage(r):
+		return refusalCrossOriginWithoutOrigin
+	case site == "" && strings.HasPrefix(r.URL.Path, downloadPrefix) && !p.allows(refererOrigin(r), own):
+		return refusalDownloadFromUnknownPage
 	}
 	return refusalNone
 }
 
+// allows reports whether origin is an allowed one or that of a host of own.
+func (p *OriginPolicy) allows(origin string, own []string) bool {
+	origin = strings.ToLower(origin)
+	host, http := strings.CutPrefix(origin, "http://")
+	return p.origins[origin] || http && slices.Contains(own, host)
+}
+
+// refererOrigin returns the origin of the page r comes from, empty when r does not say.
+func refererOrigin(r *http.Request) string {
+	page, err := url.Parse(r.Referer())
+	if err != nil || page.Host == "" {
+		return ""
+	}
+	return page.Scheme + "://" + page.Host
+}
+
 // opensPage reports whether r loads a page of the site as the browser's own
-// document, as a followed link does: the page it comes from cannot read it.
+// document, as a followed link does: the page it comes from cannot read it. A
+// download is no page: its file would land on the disk unasked.
 func opensPage(r *http.Request) bool {
 	return r.Method == http.MethodGet &&
 		r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document" &&
-		!strings.HasPrefix(r.URL.Path, "/heracles.") && !strings.HasPrefix(r.URL.Path, "/ws/")
+		!strings.HasPrefix(r.URL.Path, "/heracles.") && !strings.HasPrefix(r.URL.Path, "/ws/") && !strings.HasPrefix(r.URL.Path, downloadPrefix)
 }
 
 // ownHosts returns the Host headers that name the address r arrived at: its IP
@@ -161,7 +182,8 @@ func refuse(w http.ResponseWriter, r *http.Request, reason string) {
 }
 
 // NoStore marks every response of handler as not storable by any cache:
-// GitHubService answers carry session state and CSRF tokens.
+// GitHubService answers carry session state and CSRF tokens, an export may carry
+// secrets.
 func NoStore(path string, handler http.Handler) (string, http.Handler) {
 	return path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

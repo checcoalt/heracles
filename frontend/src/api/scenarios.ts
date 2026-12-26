@@ -5,7 +5,7 @@ import { logText, type LogLine } from '../components';
 import type { ScenarioDetails, ScenarioRef, ScenarioSummary } from '../features/scenarios/types';
 import type { Removal, Risk } from '../features/scenarios/dialogs/Confirm';
 import { controlClient, managementClient, vcsClient } from './client';
-import { collect, drain, saveBlob } from './download';
+import { drain, saveBlob, startDownload } from './download';
 import { ApiError, call } from './errors';
 import { importsApi } from './imports';
 import type { Summary } from './generated/heracles/v1/control_pb';
@@ -112,11 +112,11 @@ export const scenariosApi = {
     call(async () => {
       await managementClient.delete({ scenarioId: id, expectedRevision: revision });
     }),
-  /** Downloads the scenario as <id>.tar.gz, with its secrets only when asked. */
-  exportArchive: (id: string, includeSecrets: boolean): Promise<void> =>
-    call(async () => {
-      saveBlob(await collect(managementClient.export({ scenarioId: id, includeSecrets })), `${id}.tar.gz`);
-    }),
+  /** Starts the download of the scenario as <id>.tar.gz, with its secrets only when asked. */
+  exportArchive: (id: string, includeSecrets: boolean): Promise<void> => {
+    startDownload(['scenarios', id, 'archive'], { include_secrets: String(includeSecrets) });
+    return Promise.resolve();
+  },
   /**
    * Deploys a scenario and resolves when it is up, or when it was stopped meanwhile. A deploy that
    * is refused or fails rejects with the reason.

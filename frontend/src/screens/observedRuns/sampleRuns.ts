@@ -241,6 +241,6 @@ export function sampleRunCalls(runs: readonly ObservedRun[] = SAMPLE_RUNS) {
     },
     readFrom: (_ref: RunRef, path: string, offset: number) =>
       sampleReader(path.split('/')[1] ?? '')(path, offset),
-    downloadFile: () => pretend(500),
+    downloadFile: () => undefined,
   };
 }

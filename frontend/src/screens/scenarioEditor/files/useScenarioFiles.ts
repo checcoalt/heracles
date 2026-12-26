@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../../../components';
-import { saveBlob } from '../../../api/download';
 import { ApiError } from '../../../api/errors';
 import {
   StaleRevisionError,
@@ -11,7 +10,7 @@ import {
 import { errorMessage } from '../../../format/errorMessage';
 import { useResource } from '../../../hooks/useResource';
 import type { FilesPanelProps } from './FilesPanel';
-import { baseName, folderLabel, joinPath } from './tree';
+import { folderLabel, joinPath } from './tree';
 import type { BufferState } from './types';
 
 /** What a deletion took, so Undo can put it back: a file's bytes, or an empty folder. */
@@ -194,16 +193,7 @@ export function useScenarioFiles(api: ScenarioFilesApi, saveCanvas: () => Promis
         back === 'folder' ? api.makeFolder(path, read) : api.save(path, back, read),
       );
     },
-    onDownload: (path) => {
-      api.download(path).then(
-        (blob) => {
-          saveBlob(blob, baseName(path));
-        },
-        (e: unknown) => {
-          toast({ tone: 'danger', text: `Could not download ${path}.`, detail: errorMessage(e) });
-        },
-      );
-    },
+    onDownload: api.startDownload,
   };
 
   const files = listing?.files;

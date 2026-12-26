@@ -28,8 +28,8 @@ if _version_not_supported:
 class ManagementServiceStub:
     """ManagementService is the client-facing surface for scenario source packaging
     and topology editing. Its methods are the allowlist of source movement and
-    authoring: take a scenario out as a self-contained archive, bring one back
-    in, and read or replace its nodes and links.
+    authoring: bring a scenario in from a self-contained archive, and read or
+    replace its nodes and links.
     """
 
     def __init__(self, channel):
@@ -38,11 +38,6 @@ class ManagementServiceStub:
         Args:
             channel: A grpc.Channel.
         """
-        self.Export = channel.unary_stream(
-                '/heracles.v1.ManagementService/Export',
-                request_serializer=heracles_dot_v1_dot_management__pb2.ExportRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_management__pb2.ExportResponse.FromString,
-                _registered_method=True)
         self.BeginUpload = channel.unary_unary(
                 '/heracles.v1.ManagementService/BeginUpload',
                 request_serializer=heracles_dot_v1_dot_management__pb2.BeginUploadRequest.SerializeToString,
@@ -213,19 +208,9 @@ class ManagementServiceStub:
 class ManagementServiceServicer:
     """ManagementService is the client-facing surface for scenario source packaging
     and topology editing. Its methods are the allowlist of source movement and
-    authoring: take a scenario out as a self-contained archive, bring one back
-    in, and read or replace its nodes and links.
+    authoring: bring a scenario in from a self-contained archive, and read or
+    replace its nodes and links.
     """
-
-    def Export(self, request, context):
-        """Export packages a scenario's source into a single self-contained gzip'd tar
-        archive and streams it back in order. The archive inlines every node type
-        the scenario references, so it resolves without the shared library. The
-        scenario's own source on disk is left untouched.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
 
     def BeginUpload(self, request, context):
         """BeginUpload opens an upload session for one large payload (a scenario
@@ -599,11 +584,6 @@ class ManagementServiceServicer:
 
 def add_ManagementServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
-            'Export': grpc.unary_stream_rpc_method_handler(
-                    servicer.Export,
-                    request_deserializer=heracles_dot_v1_dot_management__pb2.ExportRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_management__pb2.ExportResponse.SerializeToString,
-            ),
             'BeginUpload': grpc.unary_unary_rpc_method_handler(
                     servicer.BeginUpload,
                     request_deserializer=heracles_dot_v1_dot_management__pb2.BeginUploadRequest.FromString,
@@ -780,36 +760,9 @@ def add_ManagementServiceServicer_to_server(servicer, server):
 class ManagementService:
     """ManagementService is the client-facing surface for scenario source packaging
     and topology editing. Its methods are the allowlist of source movement and
-    authoring: take a scenario out as a self-contained archive, bring one back
-    in, and read or replace its nodes and links.
+    authoring: bring a scenario in from a self-contained archive, and read or
+    replace its nodes and links.
     """
-
-    @staticmethod
-    def Export(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_stream(
-            request,
-            target,
-            '/heracles.v1.ManagementService/Export',
-            heracles_dot_v1_dot_management__pb2.ExportRequest.SerializeToString,
-            heracles_dot_v1_dot_management__pb2.ExportResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
 
     @staticmethod
     def BeginUpload(request,

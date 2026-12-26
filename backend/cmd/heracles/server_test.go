@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"heracles/backend/adapters/host"
 	"heracles/backend/api"
 	"heracles/backend/config"
 	domaingithub "heracles/backend/domain/github"
@@ -51,6 +53,8 @@ func TestServerHandlerGuardsRealRoutesWithThePolicy(t *testing.T) {
 		{"rebinding host on the site", http.MethodGet, "/", "evil.example:8080", "", http.StatusForbidden},
 		{"hostile preflight", http.MethodOptions, "/heracles.v1.ControlService/List", host, "https://evil.example", http.StatusForbidden},
 		{"hostile origin on the shell", http.MethodGet, "/ws/scenarios/demo/nodes/plc1/shell", host, "https://evil.example", http.StatusForbidden},
+		{"hostile origin on a download", http.MethodGet, "/download/scenarios/ghost/archive", host, "https://evil.example", http.StatusForbidden},
+		{"same origin on a download that is not there", http.MethodGet, "/download/scenarios/ghost/archive", host, "http://" + host, http.StatusNotFound},
 		{"same origin on control", http.MethodPost, "/heracles.v1.ControlService/List", host, "http://" + host, http.StatusOK},
 		{"local client on control", http.MethodPost, "/heracles.v1.ControlService/List", host, "", http.StatusOK},
 	}
@@ -312,6 +316,53 @@ func TestShutdownDrainsUnaryRequests(t *testing.T) {
 	}
 	if err := waitServed(t, served, 2*time.Second); err != nil {
 		t.Fatalf("serve = %v, want a clean shutdown", err)
+	}
+}
+
+// TestServerDownloadsAreNotCachedAndEndWithTheStreams checks a download of the server's
+// handler tells every cache to keep nothing of it, and that the end of the stream scope
+// breaks one off while its client does not read.
+func TestServerDownloadsAreNotCachedAndEndWithTheStreams(t *testing.T) {
+	cfg := servicesConfig(t)
+	cfg.Management.DownloadChunkBytes = 65536
+	run := filepath.Join(cfg.Paths.ScenariosDir, "demo", "observed", "r1")
+	if err := os.MkdirAll(run, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Far more than a connection holds unread, and no room on the disk
+	capture := filepath.Join(run, "capture.pcap")
+	if err := os.WriteFile(capture, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(capture, 256<<20); err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.DiscardHandler)
+	svc, err := buildServices(t.Context(), cfg, &config.File{}, orchestration.Adapters{}, nil, host.New(), logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Close()
+	streams := newStreamScope()
+	srv := httptest.NewServer(newServerHandler(cfg, svc, streams, logger))
+	defer srv.Close()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/download/scenarios/demo/runs/r1/file?path=capture.pcap", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("download = %d, Cache-Control %q; want one no cache stores", resp.StatusCode, resp.Header.Get("Cache-Control"))
+	}
+	streams.End()
+	if n, err := io.Copy(io.Discard, resp.Body); err == nil {
+		t.Fatalf("the download went on to its end, %d bytes, after the streams ended", n)
 	}
 }
 

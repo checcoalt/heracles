@@ -1,9 +1,8 @@
 import { timestampDate, type Timestamp } from '@bufbuild/protobuf/wkt';
 import { conditioningFromWire } from './conditioning';
-import type { DownloadRun } from '../screens/observedRuns/downloads';
 import type { ObservedFile, ObservedRun, RunRef, RunWithFiles } from '../screens/observedRuns/types';
 import { controlClient } from './client';
-import { collect, saveBlob } from './download';
+import { collect, startDownload } from './download';
 import { ApiError, call } from './errors';
 import type { ObservedRun as WireRun } from './generated/heracles/v1/control_pb';
 
@@ -70,17 +69,6 @@ export function actorsOf(files: readonly ObservedFile[]): string[] {
   return files.flatMap((f) => EXCHANGES.exec(f.path)?.[1] ?? []).sort();
 }
 
-/** One file of a run, from its byte `offset` on. */
-function fileBlob(ref: RunRef, path: string, offset = 0): Promise<Blob> {
-  return call(() => collect(controlClient.downloadObservedFile({ ...ref, path, offset: BigInt(offset) })));
-}
-
-const downloadRun: DownloadRun = (ref, onProgress, signal) =>
-  call(async () => {
-    const blob = await collect(controlClient.downloadObservedRun(ref, { signal }), onProgress);
-    saveBlob(blob, `${ref.scenarioId}-${ref.runId}.tar.gz`);
-  });
-
 /** The calls of the Observed runs list and of the page of one run, as their props name them. */
 export const observedRunsApi = {
   /** Lists every scenario's runs. */
@@ -98,14 +86,22 @@ export const observedRunsApi = {
     }
   },
   /** One file from its byte `offset` on, for a file that grows. */
-  readFrom: async (ref: RunRef, path: string, offset: number): Promise<Uint8Array> =>
-    new Uint8Array(await (await fileBlob(ref, path, offset)).arrayBuffer()),
-  /** Saves one file under its own name. */
-  downloadFile: async (ref: RunRef, path: string): Promise<void> => {
-    saveBlob(await fileBlob(ref, path), path.split('/').pop() ?? path);
+  readFrom: (ref: RunRef, path: string, offset: number): Promise<Uint8Array> =>
+    call(async () => {
+      const blob = await collect(
+        controlClient.downloadObservedFile({ ...ref, path, offset: BigInt(offset) }),
+      );
+      return new Uint8Array(await blob.arrayBuffer());
+    }),
+  /** Starts the download of one file, under its own name. */
+  downloadFile: (ref: RunRef, path: string): void => {
+    startDownload(['scenarios', ref.scenarioId, 'runs', ref.runId, 'file'], { path });
   },
-  /** Streams the whole run as a tar.gz and saves it; the signal cancels the stream. */
-  downloadRun,
+  /** Starts the download of the whole run as <scenario>-<run>.tar.gz. */
+  downloadRun: (ref: RunRef): Promise<void> => {
+    startDownload(['scenarios', ref.scenarioId, 'runs', ref.runId, 'archive']);
+    return Promise.resolve();
+  },
   /** Deletes exactly these runs, one already gone included, and says how many bytes that freed. */
   deleteRuns: (refs: readonly RunRef[]): Promise<number> =>
     call(async () => {

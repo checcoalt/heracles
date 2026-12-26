@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { HttpProxy } from 'vite';
 
 /**
  * The URL the dev server proxies backend calls to, from config.toml's `[api] address`. A wildcard
@@ -44,12 +45,24 @@ function asOwnPage(req: PageRequest, target: string): false | undefined {
   return undefined;
 }
 
+/** Breaks off the answer to the page when the backend breaks off its own: the proxy alone does not. */
+function passBreaks(proxy: HttpProxy.ProxyServer): void {
+  proxy.on('proxyRes', (answer, _req, res) => {
+    answer.on('error', () => res.destroy());
+  });
+}
+
 /**
- * The proxy of the dev server and the preview: the Connect calls and the sockets go to the backend
- * config.toml names, with the backend's own Host and Origin, so it needs no allowed origin.
+ * The proxy of the dev server and the preview: the Connect calls, the downloads and the sockets go to
+ * the backend config.toml names, with the backend's own Host and Origin, so it needs no allowed origin.
  */
 export function backendProxy(configPath: string) {
   const target = backendTarget(readFileSync(configPath, 'utf8'));
-  const options = { target, changeOrigin: true, bypass: (req: PageRequest) => asOwnPage(req, target) };
-  return { '/heracles.v1.': options, '/ws/': { ...options, ws: true } };
+  const options = {
+    target,
+    changeOrigin: true,
+    configure: passBreaks,
+    bypass: (req: PageRequest) => asOwnPage(req, target),
+  };
+  return { '/heracles.v1.': options, '/download/': options, '/ws/': { ...options, ws: true } };
 }

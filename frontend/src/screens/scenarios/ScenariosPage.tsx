@@ -533,7 +533,7 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
           onExported={async (file, includeSecrets) => {
             await calls.exportArchive(current.id, includeSecrets);
             close();
-            toast({ tone: 'success', text: `Exported ${file}.`, detail: 'It is in your downloads folder.' });
+            toast({ text: `Downloading ${file}: your browser shows the progress.` });
           }}
         />
       )}

@@ -25,14 +25,9 @@ import "heracles/v1/topology.proto";
 
 // ManagementService is the client-facing surface for scenario source packaging
 // and topology editing. Its methods are the allowlist of source movement and
-// authoring: take a scenario out as a self-contained archive, bring one back
-// in, and read or replace its nodes and links.
+// authoring: bring a scenario in from a self-contained archive, and read or
+// replace its nodes and links.
 service ManagementService {
-  // Export packages a scenario's source into a single self-contained gzip'd tar
-  // archive and streams it back in order. The archive inlines every node type
-  // the scenario references, so it resolves without the shared library. The
-  // scenario's own source on disk is left untouched.
-  rpc Export(ExportRequest) returns (stream ExportResponse);
   // BeginUpload opens an upload session for one large payload (a scenario
   // archive to import, or a disk image for the shared vm/ library) and
   // returns the session's id and the largest chunk AppendUpload accepts. It
@@ -238,25 +233,6 @@ service ManagementService {
   // naming the image is refused its next deploy, and
   // ControlService.CheckScenario reports it (vm_image_missing).
   rpc DeleteVMImage(DeleteVMImageRequest) returns (DeleteVMImageResponse);
-}
-
-// ExportRequest names the scenario to package.
-message ExportRequest {
-  // scenario_id is the scenario's identifier.
-  string scenario_id = 1;
-  // include_secrets puts the authored secrets this host stores into the
-  // archive in clear. When false, each one is the "[REDACTED]" placeholder,
-  // except a model provider key marked export_key.
-  bool include_secrets = 2;
-}
-
-// ExportResponse carries one ordered slice of the archive byte stream. The
-// client concatenates the chunks in arrival order to reconstruct the .tar.gz.
-// The archive is one consistent snapshot of the scenario's source; a stream
-// that ends in an error must be discarded whole.
-message ExportResponse {
-  // chunk is the next slice of the gzip'd tar archive.
-  bytes chunk = 1;
 }
 
 // BeginUploadRequest names what the upload's payload becomes on commit.
@@ -670,7 +646,7 @@ message DownloadScenarioFileRequest {
 
 // DownloadScenarioFileResponse carries one ordered slice of the file's byte
 // stream. The client concatenates the chunks in arrival order to
-// reconstruct the file, the same convention ExportResponse uses.
+// reconstruct the file.
 message DownloadScenarioFileResponse {
   bytes chunk = 1;
 }

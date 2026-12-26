@@ -8,6 +8,8 @@ package e2e
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,7 +27,8 @@ import (
 
 // TestControlObservedRuns checks a deploy's run is listed in progress with
 // the id Status reports, it is read with its files, which download, deleting it is
-// refused while it is live, and after Destroy it is closed and deleted.
+// refused while it is live, and after Destroy it is closed, downloads as it is on the
+// disk, whole and one file, and is deleted.
 func TestControlObservedRuns(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
@@ -64,6 +67,13 @@ func TestControlObservedRuns(t *testing.T) {
 	if err != nil || len(list.Msg.GetRuns()) != 1 || list.Msg.GetRuns()[0].GetCloseReason() != "destroy" {
 		t.Fatalf("closed run = %+v, %v; want one closed by destroy", list, err)
 	}
+	recorded := recordedFiles(t, srv, id, runID)
+	if archived := unpack(t, save(t, srv, "scenarios/"+id+"/runs/"+runID+"/archive", id+"-"+runID+".tar.gz")); !maps.Equal(archived, recorded) {
+		t.Fatalf("the downloaded run holds %v, want the recorded %v", slices.Sorted(maps.Keys(archived)), slices.Sorted(maps.Keys(recorded)))
+	}
+	if content := save(t, srv, "scenarios/"+id+"/runs/"+runID+"/file?path=run.json", "run.json"); string(content) != recorded["run.json"] {
+		t.Fatalf("downloaded run.json = %q, want %q", content, recorded["run.json"])
+	}
 
 	deleted, err := srv.Control.DeleteObservedRuns(ctx, connect.NewRequest(&heraclesv1.DeleteObservedRunsRequest{Runs: ref}))
 	if err != nil || deleted.Msg.GetSpaceReclaimedBytes() == 0 {
@@ -77,6 +87,26 @@ func TestControlObservedRuns(t *testing.T) {
 	if list, err = srv.Control.ListObservedRuns(ctx, connect.NewRequest(&heraclesv1.ListObservedRunsRequest{ScenarioId: id})); err != nil || len(list.Msg.GetRuns()) != 0 {
 		t.Fatalf("ListObservedRuns after the delete = %+v, %v; want none", list, err)
 	}
+}
+
+// recordedFiles returns the content of the files of run runID on the server's disk, by
+// path in the run.
+func recordedFiles(t *testing.T, srv *harness.Server, id, runID string) map[string]string {
+	t.Helper()
+	dir := os.DirFS(filepath.Join(filepath.Dir(srv.ConfigPath()), "scenarios", id, "observed", runID))
+	files := map[string]string{}
+	err := fs.WalkDir(dir, ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		content, err := fs.ReadFile(dir, path)
+		files[path] = string(content)
+		return err
+	})
+	if err != nil || len(files) == 0 {
+		t.Fatalf("recorded files of %s = %d, %v; want some", runID, len(files), err)
+	}
+	return files
 }
 
 // TestControlPausesARecordedScenarioOnAFullDisk checks a recorded scenario is frozen when

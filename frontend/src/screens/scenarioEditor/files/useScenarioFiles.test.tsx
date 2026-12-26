@@ -31,6 +31,7 @@ function standIn(overrides: Partial<Spies> = {}): Spies {
     makeFolder: vi.fn(next),
     rename: vi.fn(next),
     download: vi.fn(() => Promise.resolve(new Blob(['bytes']))),
+    startDownload: vi.fn(),
     ...overrides,
   };
 }
@@ -287,14 +288,11 @@ describe('useScenarioFiles writes', () => {
     expect(api.download).not.toHaveBeenCalled();
   });
 
-  it('says why a download failed', async () => {
-    const api = standIn({
-      download: vi.fn(() => Promise.reject(new ApiError('No such file.', 'not-found'))),
-    });
+  it('leaves a download to the browser, reading none of the file', async () => {
+    const api = standIn();
     const { result } = await ready(api);
-    act(() => {
-      result.current.panel.onDownload('files/hmi/logo.png');
-    });
-    expect(await screen.findByText('Could not download files/hmi/logo.png.')).toBeTruthy();
+    result.current.panel.onDownload('files/hmi/logo.png');
+    expect(api.startDownload).toHaveBeenCalledWith('files/hmi/logo.png');
+    expect(api.download).not.toHaveBeenCalled();
   });
 });

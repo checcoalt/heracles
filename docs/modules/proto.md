@@ -6,7 +6,7 @@
 
 ## Data model
 
-Nine services share one package. Each file holds one service and its messages, except `topology.proto`, which holds only the scenario model the others reuse. The diagram shows a few methods of three services; `Deploy`, `Events`, `Export` and `Chat` stream their responses.
+Nine services share one package. Each file holds one service and its messages, except `topology.proto`, which holds only the scenario model the others reuse. The diagram shows a few methods of three services; `Deploy`, `Events` and `Chat` stream their responses.
 
 ```mermaid
 classDiagram
@@ -23,7 +23,6 @@ classDiagram
         +PutTopology(PutTopologyRequest) PutTopologyResponse
         +WatchScenario(WatchScenarioRequest) ScenarioChangedEvent
         +AppendUpload(AppendUploadRequest) AppendUploadResponse
-        +Export(ExportRequest) ExportResponse
     }
     class Event {
         Timestamp time
@@ -195,7 +194,7 @@ flowchart TB
 - **Callers:** `backend/api` implements the handlers and translates to `orchestration`; `backend/cmd/heracles` mounts them on one HTTP mux. `frontend/src/api` is the browser's only use of the bindings; `sdk/python` wraps them in typed handles; `e2e` drives the compiled binary through the Go clients.
 - **Configuration:** the contract reads none. `GetConfig` and `PutConfig` both answer a `ConfigView`: every key as saved and as running, as dotted keys and their values, and the `ARG`s each framework image's Dockerfile declares, with their defaults; see [Reading and editing at run time](../config-reference.md#reading-and-editing-at-run-time).
 - **Host resources:** none.
-- **Secrets:** no message of `GitHubService` or `VersionControlService` carries a GitHub token or device code. The scenario model carries the secrets an author writes (protocol credentials, wireless passphrases and RADIUS secrets, routing keys, WireGuard private keys, a model provider's `api_key`) because the editor is where they are authored; [schema](backend/schema.md) marks them. `GetScenario` returns them with the other fields, and `ExportRequest` and `PrepareCommitRequest` carry them in clear only when their `include_secrets` is set. A `ModelProvider`'s `base_url` must be https or loopback http unless its `allow_insecure_http` (field 6) is set, in which case the key travels in clear.
+- **Secrets:** no message of `GitHubService` or `VersionControlService` carries a GitHub token or device code. The scenario model carries the secrets an author writes (protocol credentials, wireless passphrases and RADIUS secrets, routing keys, WireGuard private keys, a model provider's `api_key`) because the editor is where they are authored; [schema](backend/schema.md) marks them. `GetScenario` returns them with the other fields, and `PrepareCommitRequest` puts them in a commit in clear only when its `include_secrets` is set. A `ModelProvider`'s `base_url` must be https or loopback http unless its `allow_insecure_http` (field 6) is set, in which case the key travels in clear.
 
 ## Invariants and errors
 

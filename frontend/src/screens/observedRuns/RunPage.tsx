@@ -24,7 +24,6 @@ import { RunOverview } from './RunOverview';
 import { startedText } from './runs';
 import { KNOWN_FORMAT, type ObservedRun, type RunRef, type RunWithFiles, type ScenarioRef } from './types';
 import './ObservedRunsPage.css';
-import { errorMessage } from '../../format/errorMessage';
 import { useCopy } from '../../hooks/useCopy';
 import { useResource } from '../../hooks/useResource';
 import { LoadFailed, StaleNotice } from '../../features/loading/LoadFailed';
@@ -37,9 +36,9 @@ export interface RunPageProps {
   loadRun: (ref: RunRef) => Promise<RunWithFiles | null>;
   /** Reads one file from a byte on (DownloadObservedFile), for the model calls of an actor. */
   readFrom: (ref: RunRef, path: string, offset: number) => Promise<Uint8Array>;
-  /** Saves one file (DownloadObservedFile). */
-  downloadFile: (ref: RunRef, path: string) => Promise<void>;
-  /** Streams the run as a tar.gz (DownloadObservedRun). */
+  /** Starts the browser's download of one file. */
+  downloadFile: (ref: RunRef, path: string) => void;
+  /** Starts the browser's download of the run as a tar.gz. */
   downloadRun: DownloadRun;
   /** Deletes the run (DeleteObservedRuns) and gives the bytes freed. */
   deleteRuns: (refs: readonly RunRef[]) => Promise<number>;
@@ -79,13 +78,8 @@ export function RunPage(props: RunPageProps) {
 
   const saveFile = (path: string) => {
     const name = path.split('/').pop() ?? path;
-    downloadFile(ref, path)
-      .then(() => {
-        toast({ tone: 'success', text: `Downloaded ${name}.` });
-      })
-      .catch((e: unknown) => {
-        toast({ tone: 'danger', text: `Could not download ${name}.`, detail: errorMessage(e) });
-      });
+    downloadFile(ref, path);
+    toast({ text: `Downloading ${name}: your browser shows the progress.` });
   };
 
   const readOn = useCallback((path: string, offset: number) => readFrom(ref, path, offset), [readFrom, ref]);

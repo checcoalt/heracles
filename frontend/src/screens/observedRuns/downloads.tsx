@@ -50,13 +50,7 @@ export function useRunDownloads(download: DownloadRun) {
         abort.signal,
       )
         .then(() => {
-          toast({
-            tone: 'success',
-            text: `Downloaded ${archiveName(run)}.`,
-            ...(run.inProgress
-              ? { detail: 'The run was still recording: the archive holds what was written so far.' }
-              : {}),
-          });
+          toast({ text: `Downloading ${archiveName(run)}: your browser shows the progress.` });
         })
         .catch((e: unknown) => {
           if (abort.signal.aborted) return;

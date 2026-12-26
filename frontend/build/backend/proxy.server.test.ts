@@ -7,7 +7,7 @@ import { createServer as createVite, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { backendProxy } from './proxy';
 
-/** A backend that keeps the headers it receives, and accepts every WebSocket. */
+/** A backend that keeps the headers it receives, breaks off BROKEN midway, and accepts every WebSocket. */
 let backend: Server;
 let vite: ViteDevServer;
 let seen: IncomingHttpHeaders | undefined;
@@ -17,7 +17,8 @@ let page = '';
 beforeAll(async () => {
   backend = createServer((req, res) => {
     seen = req.headers;
-    res.end('answered');
+    if (req.url !== BROKEN) return res.end('answered');
+    res.write('half a fi', () => res.destroy());
   });
   backend.on('upgrade', (req, socket) => {
     seen = req.headers;
@@ -61,6 +62,8 @@ function send(path: string, headers: Record<string, string>): Promise<number | u
 }
 
 const CALL = '/heracles.v1.ControlService/List';
+const DOWNLOAD = '/download/scenarios/demo/archive?include_secrets=true';
+const BROKEN = '/download/scenarios/demo/runs/r1/archive';
 const SOCKET = '/ws/scenarios/demo/nodes/plc/shell';
 const upgrade = {
   Connection: 'Upgrade',
@@ -78,9 +81,16 @@ describe('backendProxy', () => {
   });
 
   it('adds no Origin to a request without one, so the backend still judges its site', async () => {
-    expect(await send(CALL, { 'Sec-Fetch-Site': 'cross-site' })).toBe(200);
-    expect(seen?.origin).toBeUndefined();
-    expect(seen?.['sec-fetch-site']).toBe('cross-site');
+    for (const path of [CALL, DOWNLOAD]) {
+      expect(await send(path, { 'Sec-Fetch-Site': 'cross-site' })).toBe(200);
+      expect(seen?.origin).toBeUndefined();
+      expect(seen?.['sec-fetch-site']).toBe('cross-site');
+    }
+  });
+
+  it('breaks off a download the backend breaks off, so half a file never looks whole', async () => {
+    const answer = await fetch(`http://${page}${BROKEN}`);
+    await expect(answer.text()).rejects.toThrow();
   });
 
   it('never speaks for a foreign page, nor for a name that resolves to this host', async () => {

@@ -52,9 +52,6 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// ManagementServiceExportProcedure is the fully-qualified name of the ManagementService's Export
-	// RPC.
-	ManagementServiceExportProcedure = "/heracles.v1.ManagementService/Export"
 	// ManagementServiceBeginUploadProcedure is the fully-qualified name of the ManagementService's
 	// BeginUpload RPC.
 	ManagementServiceBeginUploadProcedure = "/heracles.v1.ManagementService/BeginUpload"
@@ -158,11 +155,6 @@ const (
 
 // ManagementServiceClient is a client for the heracles.v1.ManagementService service.
 type ManagementServiceClient interface {
-	// Export packages a scenario's source into a single self-contained gzip'd tar
-	// archive and streams it back in order. The archive inlines every node type
-	// the scenario references, so it resolves without the shared library. The
-	// scenario's own source on disk is left untouched.
-	Export(context.Context, *connect.Request[v1.ExportRequest]) (*connect.ServerStreamForClient[v1.ExportResponse], error)
 	// BeginUpload opens an upload session for one large payload (a scenario
 	// archive to import, or a disk image for the shared vm/ library) and
 	// returns the session's id and the largest chunk AppendUpload accepts. It
@@ -377,12 +369,6 @@ func NewManagementServiceClient(httpClient connect.HTTPClient, baseURL string, o
 	baseURL = strings.TrimRight(baseURL, "/")
 	managementServiceMethods := v1.File_heracles_v1_management_proto.Services().ByName("ManagementService").Methods()
 	return &managementServiceClient{
-		export: connect.NewClient[v1.ExportRequest, v1.ExportResponse](
-			httpClient,
-			baseURL+ManagementServiceExportProcedure,
-			connect.WithSchema(managementServiceMethods.ByName("Export")),
-			connect.WithClientOptions(opts...),
-		),
 		beginUpload: connect.NewClient[v1.BeginUploadRequest, v1.BeginUploadResponse](
 			httpClient,
 			baseURL+ManagementServiceBeginUploadProcedure,
@@ -586,7 +572,6 @@ func NewManagementServiceClient(httpClient connect.HTTPClient, baseURL string, o
 
 // managementServiceClient implements ManagementServiceClient.
 type managementServiceClient struct {
-	export                *connect.Client[v1.ExportRequest, v1.ExportResponse]
 	beginUpload           *connect.Client[v1.BeginUploadRequest, v1.BeginUploadResponse]
 	appendUpload          *connect.Client[v1.AppendUploadRequest, v1.AppendUploadResponse]
 	commitUpload          *connect.Client[v1.CommitUploadRequest, v1.CommitUploadResponse]
@@ -620,11 +605,6 @@ type managementServiceClient struct {
 	listVMImageUsers      *connect.Client[v1.ListVMImageUsersRequest, v1.ListVMImageUsersResponse]
 	inspectVMImage        *connect.Client[v1.InspectVMImageRequest, v1.InspectVMImageResponse]
 	deleteVMImage         *connect.Client[v1.DeleteVMImageRequest, v1.DeleteVMImageResponse]
-}
-
-// Export calls heracles.v1.ManagementService.Export.
-func (c *managementServiceClient) Export(ctx context.Context, req *connect.Request[v1.ExportRequest]) (*connect.ServerStreamForClient[v1.ExportResponse], error) {
-	return c.export.CallServerStream(ctx, req)
 }
 
 // BeginUpload calls heracles.v1.ManagementService.BeginUpload.
@@ -794,11 +774,6 @@ func (c *managementServiceClient) DeleteVMImage(ctx context.Context, req *connec
 
 // ManagementServiceHandler is an implementation of the heracles.v1.ManagementService service.
 type ManagementServiceHandler interface {
-	// Export packages a scenario's source into a single self-contained gzip'd tar
-	// archive and streams it back in order. The archive inlines every node type
-	// the scenario references, so it resolves without the shared library. The
-	// scenario's own source on disk is left untouched.
-	Export(context.Context, *connect.Request[v1.ExportRequest], *connect.ServerStream[v1.ExportResponse]) error
 	// BeginUpload opens an upload session for one large payload (a scenario
 	// archive to import, or a disk image for the shared vm/ library) and
 	// returns the session's id and the largest chunk AppendUpload accepts. It
@@ -1009,12 +984,6 @@ type ManagementServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	managementServiceMethods := v1.File_heracles_v1_management_proto.Services().ByName("ManagementService").Methods()
-	managementServiceExportHandler := connect.NewServerStreamHandler(
-		ManagementServiceExportProcedure,
-		svc.Export,
-		connect.WithSchema(managementServiceMethods.ByName("Export")),
-		connect.WithHandlerOptions(opts...),
-	)
 	managementServiceBeginUploadHandler := connect.NewUnaryHandler(
 		ManagementServiceBeginUploadProcedure,
 		svc.BeginUpload,
@@ -1215,8 +1184,6 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 	)
 	return "/heracles.v1.ManagementService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case ManagementServiceExportProcedure:
-			managementServiceExportHandler.ServeHTTP(w, r)
 		case ManagementServiceBeginUploadProcedure:
 			managementServiceBeginUploadHandler.ServeHTTP(w, r)
 		case ManagementServiceAppendUploadProcedure:
@@ -1291,10 +1258,6 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 
 // UnimplementedManagementServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedManagementServiceHandler struct{}
-
-func (UnimplementedManagementServiceHandler) Export(context.Context, *connect.Request[v1.ExportRequest], *connect.ServerStream[v1.ExportResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.Export is not implemented"))
-}
 
 func (UnimplementedManagementServiceHandler) BeginUpload(context.Context, *connect.Request[v1.BeginUploadRequest]) (*connect.Response[v1.BeginUploadResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.BeginUpload is not implemented"))
