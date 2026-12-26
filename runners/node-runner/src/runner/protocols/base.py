@@ -359,7 +359,12 @@ class EventLoopThread:
         future = asyncio.run_coroutine_threadsafe(coro, loop)
         try:
             return future.result(timeout=timeout)
-        except TimeoutError:
+        except TimeoutError as error:
+            if future.done():
+                # Raised by coro itself, a library's request limit, often with no text
+                raise TimeoutError(
+                    str(error) or f"{coro.__qualname__} got no answer in time"
+                ) from None
             future.cancel()
             raise TimeoutError(f"{coro.__qualname__} did not finish within {timeout:g}s") from None
 

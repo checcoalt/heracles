@@ -247,6 +247,21 @@ def test_event_loop_run_cancels_a_timed_out_coroutine() -> None:
         loop.stop()
 
 
+def test_event_loop_run_tells_a_timeout_inside_the_work_from_its_own() -> None:
+    """A request that gave up on its own is not reported as the whole limit spent."""
+    loop = EventLoopThread()
+    loop.start()
+
+    async def request() -> None:
+        raise TimeoutError
+
+    try:
+        with pytest.raises(TimeoutError, match="request got no answer in time"):
+            loop.run(request(), timeout=30)
+    finally:
+        loop.stop()
+
+
 def test_event_loop_run_refuses_work_when_not_running() -> None:
     """Work handed to a loop never started, or stopped, fails instead of hanging."""
     loop = EventLoopThread()

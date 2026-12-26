@@ -333,6 +333,15 @@ def _typed_variant(value: SignalValue, vtype: ua.VariantType) -> tuple[ua.Varian
 _INIT_TIMEOUT = 60.0
 
 
+#: Bound on a client's cycle, in seconds, the first of which opens the session:
+#: some ten round trips, each request already bounded by asyncua's own 4 s.
+_SESSION_TIMEOUT = 15.0
+
+#: The least period, in seconds, of the client's session watchdog, which is also
+#: how long asyncua waits for its probe's answer: longer than a slow link's round trip.
+_MIN_WATCHDOG = 2.0
+
+
 class _DataChangeHandler:
     """asyncua's subscription callback: store each notified input in the stack's backend."""
 
@@ -375,7 +384,7 @@ class OpcuaStack(ProtocolStack):
             backend: The node's data table.
             signals: Each signal's address.
             interval: The sync or poll period, in seconds; also the client's
-                session watchdog period.
+                session watchdog period, from `_MIN_WATCHDOG` up.
             path: The endpoint URL's path (``/plc``); empty for none.
             namespace_uri: The server's URI for namespace 2; index N above 2
                 gets ``<namespace_uri>:<N>``.
@@ -593,7 +602,7 @@ class OpcuaStack(ProtocolStack):
         worker retries soon.
         """
         try:
-            self._loop.run(self._poll_async())
+            self._loop.run(self._poll_async(), timeout=_SESSION_TIMEOUT)
         except (OSError, TimeoutError, uaerrors.UaError) as error:
             self._faults.report(str(self._medium), repr(error), kind="peer")
             connected = self._client is not None
@@ -609,8 +618,8 @@ class OpcuaStack(ProtocolStack):
             ConnectionError: if asyncua reported the kept session's connection lost.
         """
         if self._client is None:
-            # The watchdog probes the session at the poll's own pace, not asyncua's 1 s
-            client = Client(url=self._endpoint_url(), watchdog_intervall=self._interval)
+            watchdog = max(self._interval, _MIN_WATCHDOG)
+            client = Client(url=self._endpoint_url(), watchdog_intervall=watchdog)
             client.connection_lost_callback = self._on_connection_lost
             await self._secure(client)
             self._lost = False
@@ -661,7 +670,10 @@ class OpcuaStack(ProtocolStack):
         handler = _DataChangeHandler(self, {self._nodes[n].nodeid: n for n in names})
         subscription = await client.create_subscription(period_ms, handler)
         results = await subscription.subscribe_data_change(
-            [self._nodes[n] for n in names], sampling_interval=period_ms
+            [self._nodes[n] for n in names],
+            # Only the newest value of a period is of use
+            queuesize=1,
+            sampling_interval=period_ms,
         )
         for name, result in zip(names, cast("list[int | ua.StatusCode]", results), strict=True):
             if isinstance(result, ua.StatusCode):
