@@ -26,6 +26,11 @@ func endFilter(received, transmitted int) []unix.SockFilter {
 	return sockFilters(raw)
 }
 
+// nothingFilter is the socket filter that keeps no frame.
+func nothingFilter() []unix.SockFilter {
+	return []unix.SockFilter{{Code: unix.BPF_RET | unix.BPF_K}}
+}
+
 // sockFilters converts assembled instructions to the kernel's sock_filter
 // form SO_ATTACH_FILTER takes.
 func sockFilters(raw []bpf.RawInstruction) []unix.SockFilter {

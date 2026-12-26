@@ -73,9 +73,6 @@ func runningWith(t *testing.T, c Config, p Prepared) (*Session, *deployment.Mana
 	if faults := s.attachNodes(t.Context(), mgr); len(faults) != 0 {
 		t.Fatalf("attach: %+v", faults)
 	}
-	s.vmMonitorTimeout = time.Second
-	s.qmpGreetingTimeout = time.Second
-	s.qmpCallLimit = 10 * time.Second
 	return s, mgr
 }
 

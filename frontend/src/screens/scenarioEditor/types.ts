@@ -15,18 +15,24 @@ export type SidePanelId = 'files' | 'vcs' | 'problems';
 
 export type { LibraryInterface, LibraryType, NodeRuntime } from './topology/types';
 
-/** A tab of the terminal dock: a build or deploy log, the live signals, a node's log or shell. */
+/** What the terminal dock opens for a node; a conversation only for an actor. */
+export type NodeTabKind = 'logs' | 'shell' | 'conversation';
+
+/**
+ * A tab of the terminal dock: a build or deploy log, the live signals, a node's log, shell or
+ * conversation.
+ */
 export interface TerminalTab {
   id: string;
   label: string;
-  kind: 'build' | 'deploy' | 'signals' | 'logs' | 'shell';
+  kind: 'build' | 'deploy' | 'signals' | NodeTabKind;
   /** The process behind the tab is still running. */
   busy?: boolean;
   /** The process ended with an error. */
   failed?: boolean;
   /** The records of a build or deploy log; empty for the other tabs. */
   lines: readonly LogLine[];
-  /** The node of a logs or shell tab. */
+  /** The node of a node's tab. */
   node?: string;
   /** Plain text lines: a container log, or a shell's output before this view opened. */
   text?: readonly string[];
@@ -46,6 +52,8 @@ export interface RunState {
   /** While starting: nodes started so far, of all. */
   progress?: { done: number; total: number };
   failure?: DeployFailure;
+  /** Why the observer paused the scenario; absent when the user did. */
+  pauseReason?: string;
   /** The next deploy, or the current run, records an observed run. */
   record: boolean;
   /**

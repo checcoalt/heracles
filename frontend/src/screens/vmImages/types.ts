@@ -3,24 +3,13 @@ export type Role = 'disk' | 'kernel' | 'usb';
 
 /** The file's format as read from its first bytes, not from its name. */
 export type ImageFormat =
-  'qcow2' | 'elf' | 'iso' | 'raw' | 'vmdk' | 'vdi' | 'vhdx' | 'gzip' | 'xz' | 'zstd' | 'unknown';
+  'qcow2' | 'elf' | 'iso' | 'raw' | 'vmdk' | 'vdi' | 'vhdx' | 'gzip' | 'xz' | 'zstd' | 'linux' | 'unknown';
 
 /** What fixes a file a role cannot use: convert to qcow2, flatten a backing chain, or decompress. */
 export type Fix = 'convert' | 'flatten' | 'decompress';
 
-/** A node type or scenario that names the image as its disk or USB image. */
-export interface ImageUser {
-  kind: 'nodeType' | 'scenario';
-  id: string;
-  name: string;
-  /** A scenario that runs now: deleting its disk breaks the run on its next restart. */
-  running?: boolean;
-}
-
-/** One file of the VM images library (planned API fields beyond name and size). */
-export interface VMImage {
-  name: string;
-  sizeBytes: number;
+/** What the backend says of a file from its first bytes, before or after it is uploaded. */
+export interface Verdict {
   format: ImageFormat;
   /** "qcow2 v3", "ELF 32-bit i386, multiboot". */
   formatText: string;
@@ -32,10 +21,28 @@ export interface VMImage {
   problem?: string;
   /** What fixes it, when a command can. */
   fix?: Fix;
+}
+
+/** One file of the VM images library. */
+export interface VMImage extends Verdict {
+  name: string;
+  sizeBytes: number;
   /** Heracles could not read the file at all (permissions, I/O). */
   unreadable?: boolean;
   modifiedAt: string;
-  usedBy: readonly ImageUser[];
+}
+
+/** A node type or scenario that uses images of the library, or that could not be read. */
+export interface ImageUser {
+  kind: 'nodeType' | 'scenario';
+  id: string;
+  name: string;
+  /** The images it names as disk, kernel, USB image or initial ramdisk. */
+  images: readonly string[];
+  /** Why it could not be read: what it uses is not known. */
+  loadError?: string;
+  /** A scenario that runs now: deleting its disk breaks the run on its next restart. */
+  running?: boolean;
 }
 
 /** The library and the disk it lives on. */
@@ -48,23 +55,7 @@ export interface VMLibrary {
   folder: string;
   /** The largest upload the server accepts (management.vm_image_max_bytes). */
   maxUploadBytes: number;
-  /** False when the host has no usable /dev/kvm: only a node with accel: emulated starts. */
-  kvm: boolean;
 }
 
 /** How much of a file the backend reads to tell its format; the upload preview sends as much. */
 export const HEADER_BYTES = 64 * 1024;
-
-/** What the backend says of a file from its first bytes, before or after it is uploaded. */
-export interface Verdict {
-  format: ImageFormat;
-  formatText: string;
-  usableAs: readonly Role[];
-  /** Why it cannot fill a role, with the remedy. */
-  problem?: string;
-  /** What fixes it, when a command can. */
-  fix?: Fix;
-  virtualBytes?: number;
-  /** Why the library cannot take it under the name asked about: not a file name, or taken. */
-  nameProblem?: string;
-}

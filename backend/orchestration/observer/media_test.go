@@ -17,15 +17,15 @@ import (
 // TestMediaRecorderWritesCAN checks a CAN frame becomes a SocketCAN pcap
 // record under its bus and sender with the identifier turned big-endian.
 func TestMediaRecorderWritesCAN(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	m := NewMediaRecorder(r, 16, func(msg string) { t.Errorf("warning: %s", msg) })
 
 	var frame [canbus.FrameSize]byte
 	binary.NativeEndian.PutUint32(frame[:4], 0x123)
 	frame[4], frame[8] = 1, 0xab
 	m.CANFrame("can0", "ecu1", at, frame)
-	m.Close(t.Context())
-	m.Close(t.Context())
+	m.Close()
+	m.Close()
 
 	f, err := os.Open(filepath.Join(r.Dir, canDir, "can0", "ecu1-000001.pcap"))
 	if err != nil {
@@ -46,44 +46,33 @@ func TestMediaRecorderWritesCAN(t *testing.T) {
 }
 
 // TestMediaRecorderDropsWhenFull checks a record arriving at a full queue is
-// dropped and counted into run.json, and a closed recorder ignores records.
+// dropped, counted and told, and a closed recorder ignores records.
 func TestMediaRecorderDropsWhenFull(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	// No writer yet: the one-slot queue fills on the first record
-	m := &MediaRecorder{run: r, warn: func(string) {}, queue: make(chan mediaRecord, 1), done: make(chan struct{})}
+	var told []string
+	m := &MediaRecorder{run: r, tell: func(m string) { told = append(told, m) }, queue: make(chan mediaRecord, 1), done: make(chan struct{})}
 	for range 3 {
 		m.CANFrame("bus", "a", at, [canbus.FrameSize]byte{})
 	}
 	go m.write()
-	m.Close(t.Context())
+	m.Close()
 	m.CANFrame("bus", "a", at, [canbus.FrameSize]byte{})
 
-	notes := mustReadRecord(t, r.Dir).Notes
-	if len(notes) != 1 || !strings.HasPrefix(notes[0], "2 CAN records dropped") {
-		t.Fatalf("notes = %q", notes)
+	if len(told) != 1 || !strings.HasPrefix(told[0], "2 CAN records dropped") {
+		t.Fatalf("told %q", told)
 	}
 	if n := countPackets(t, filepath.Join(r.Dir, canDir, "bus", "a-000001.pcap")); n != 1 {
 		t.Fatalf("written records = %d, want only the queued one", n)
 	}
 }
 
-// TestMediaRecorderStreamFailures checks a stream out of budget stops
-// quietly and one that cannot be written stops with a warning, while the
-// other streams go on.
+// TestMediaRecorderStreamFailures checks a stream that cannot be written is told, while
+// the other streams go on.
 func TestMediaRecorderStreamFailures(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 60})
 	var mu sync.Mutex
 	var warnings []string
-	m := NewMediaRecorder(r, 16, func(msg string) { mu.Lock(); warnings = append(warnings, msg); mu.Unlock() })
-	for range 5 {
-		m.CANFrame("bus", "a", at, [canbus.FrameSize]byte{})
-	}
-	m.Close(t.Context())
-	if len(warnings) != 0 || !mustReadRecord(t, r.Dir).Truncated {
-		t.Fatalf("warnings %q, truncated %v; want a quiet truncation", warnings, mustReadRecord(t, r.Dir).Truncated)
-	}
-
-	blocked := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	blocked := openTestRun(t, 1<<20)
 	if err := os.MkdirAll(filepath.Join(blocked.Dir, canDir), 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -93,10 +82,10 @@ func TestMediaRecorderStreamFailures(t *testing.T) {
 	mb := NewMediaRecorder(blocked, 16, func(msg string) { mu.Lock(); warnings = append(warnings, msg); mu.Unlock() })
 	mb.CANFrame("can0", "ecu", time.Now(), [canbus.FrameSize]byte{})
 	mb.CANFrame("can1", "ecu", at, [canbus.FrameSize]byte{})
-	mb.Close(t.Context())
+	mb.Close()
 	mu.Lock()
 	defer mu.Unlock()
-	if len(warnings) != 1 || !strings.Contains(warnings[0], "can/can0/ecu stopped") {
+	if len(warnings) != 2 || !strings.Contains(warnings[0], "can/can0/ecu: records are missing from ") || !strings.Contains(warnings[1], "can/can0/ecu: 1 records are missing") {
 		t.Fatalf("warnings = %q", warnings)
 	}
 	if n := countPackets(t, filepath.Join(blocked.Dir, canDir, "can1", "ecu-000001.pcap")); n != 1 {

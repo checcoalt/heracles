@@ -12,6 +12,7 @@ import heracles
 from conftest import FIXTURE_RUN, Backend
 from heracles import HeraclesError, InvalidArgumentError, NotFoundError, UnsupportedFormatError
 from heracles.run import _local_path
+from heracles.v1 import control_pb2 as pb
 
 
 def fixture_run(backend: Backend) -> heracles.Run:
@@ -20,7 +21,7 @@ def fixture_run(backend: Backend) -> heracles.Run:
 
 
 def test_info_is_read_on_first_use(backend: Backend) -> None:
-    """A named run fetches its metadata from the listing when first asked."""
+    """A named run fetches its metadata when first asked."""
     info = fixture_run(backend).info
     assert info.run_id == "20261007T120000Z"
     assert info.scenario_id == "demo"
@@ -62,14 +63,23 @@ def test_info_is_read_on_first_use(backend: Backend) -> None:
     )
     assert info.pauses == (
         heracles.Pause(
-            start=at + timedelta(milliseconds=1750), end=at + timedelta(milliseconds=1800), error=""
+            start=at + timedelta(milliseconds=1750),
+            end=at + timedelta(milliseconds=1800),
+            error="",
+            reason="",
         ),
         heracles.Pause(
             start=at + timedelta(milliseconds=1900),
             end=at + timedelta(milliseconds=1950),
             error='node "rtu": freezer busy',
+            reason="",
         ),
-        heracles.Pause(start=at + timedelta(milliseconds=2500), end=None, error=""),
+        heracles.Pause(
+            start=at + timedelta(milliseconds=2500),
+            end=None,
+            error="",
+            reason="the disk of the observer runs has less than 64.0 MiB free",
+        ),
     )
     assert info.conditioning_changes == (
         heracles.ConditioningChange(
@@ -94,6 +104,16 @@ def test_info_without_an_optional_record_reports_none(backend: Backend, field: s
     assert getattr(fixture_run(backend).info, field) is None
 
 
+def test_an_unreadable_run_says_why(backend: Backend) -> None:
+    """A run whose record cannot be read is listed with the reason, and no invented start."""
+    backend.control.other_runs = [
+        pb.ObservedRun(scenario_id="demo", run_id="by hand", load_error="run.json: not JSON")
+    ]
+    info = heracles.Heracles(backend.target).runs()[1].info
+    assert info.load_error == "run.json: not JSON"
+    assert info.started is None
+
+
 def test_an_action_going_on_has_no_end(backend: Backend) -> None:
     """An operation still under way, or cut by a crash, has no end."""
     backend.control.node_actions = [
@@ -104,7 +124,7 @@ def test_an_action_going_on_has_no_end(backend: Backend) -> None:
 
 
 def test_refresh_of_an_unknown_run(backend: Backend) -> None:
-    """A run the backend does not list is NotFoundError."""
+    """A run the backend does not have is NotFoundError."""
     with pytest.raises(NotFoundError):
         _ = heracles.Heracles(backend.target).scenario("demo").run("nope").info
 

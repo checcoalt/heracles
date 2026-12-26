@@ -1,13 +1,20 @@
 //go:build e2e
 
 // This file covers ControlService's observer-run surface: listing the run a
-// deploy opened, its files and their content, and deleting it once closed.
+// deploy opened, its files and their content, deleting it once closed, and the pause of a
+// recorded scenario on a disk nearly full.
 package e2e
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -17,7 +24,7 @@ import (
 )
 
 // TestControlObservedRuns checks a deploy's run is listed in progress with
-// the id Status reports, its files can be listed and downloaded, deleting it is
+// the id Status reports, it is read with its files, which download, deleting it is
 // refused while it is live, and after Destroy it is closed and deleted.
 func TestControlObservedRuns(t *testing.T) {
 	srv := harness.Start(t)
@@ -35,16 +42,13 @@ func TestControlObservedRuns(t *testing.T) {
 		t.Fatalf("ListObservedRuns = %+v, want %s in progress", runs, runID)
 	}
 
-	files, err := srv.Control.ListObservedFiles(ctx, connect.NewRequest(&heraclesv1.ListObservedFilesRequest{ScenarioId: id, RunId: runID}))
+	run, err := srv.Control.GetObservedRun(ctx, connect.NewRequest(&heraclesv1.GetObservedRunRequest{ScenarioId: id, RunId: runID}))
 	if err != nil {
-		t.Fatalf("ListObservedFiles: %v", err)
+		t.Fatalf("GetObservedRun: %v", err)
 	}
-	var hasRunJSON bool
-	for _, f := range files.Msg.GetFiles() {
-		hasRunJSON = hasRunJSON || f.GetPath() == "run.json"
-	}
-	if !hasRunJSON {
-		t.Fatalf("ListObservedFiles = %+v, want run.json", files.Msg.GetFiles())
+	hasRunJSON := slices.ContainsFunc(run.Msg.GetFiles(), func(f *heraclesv1.ObservedFile) bool { return f.GetPath() == "run.json" })
+	if !hasRunJSON || !run.Msg.GetRun().GetInProgress() {
+		t.Fatalf("GetObservedRun = %+v, want run.json and a run in progress", run.Msg)
 	}
 
 	if content := download(t, srv, id, runID, "run.json"); !strings.Contains(string(content), runID) {
@@ -62,13 +66,84 @@ func TestControlObservedRuns(t *testing.T) {
 	}
 
 	deleted, err := srv.Control.DeleteObservedRuns(ctx, connect.NewRequest(&heraclesv1.DeleteObservedRunsRequest{Runs: ref}))
-	if err != nil {
-		t.Fatalf("DeleteObservedRuns: %v", err)
+	if err != nil || deleted.Msg.GetSpaceReclaimedBytes() == 0 {
+		t.Fatalf("DeleteObservedRuns = %+v, %v; want its space reclaimed", deleted, err)
 	}
-	if len(deleted.Msg.GetDeleted()) != 1 || deleted.Msg.GetSpaceReclaimedBytes() == 0 {
-		t.Fatalf("DeleteObservedRuns = %+v, want the run deleted and its space reclaimed", deleted.Msg)
+	if _, err := srv.Control.DeleteObservedRuns(ctx, connect.NewRequest(&heraclesv1.DeleteObservedRunsRequest{Runs: ref})); err != nil {
+		t.Fatalf("deleting a run already gone: %v", err)
 	}
+	_, err = srv.Control.GetObservedRun(ctx, connect.NewRequest(&heraclesv1.GetObservedRunRequest{ScenarioId: id, RunId: runID}))
+	requireCode(t, "reading a deleted run", err, connect.CodeNotFound)
 	if list, err = srv.Control.ListObservedRuns(ctx, connect.NewRequest(&heraclesv1.ListObservedRunsRequest{ScenarioId: id})); err != nil || len(list.Msg.GetRuns()) != 0 {
 		t.Fatalf("ListObservedRuns after the delete = %+v, %v; want none", list, err)
+	}
+}
+
+// TestControlPausesARecordedScenarioOnAFullDisk checks a recorded scenario is frozen when
+// the free space goes under the reserve, tells why, is not resumed before there is
+// space, and then runs again. The reserve is set a little under what is free now, and a
+// file that takes no time to make crosses it.
+func TestControlPausesARecordedScenarioOnAFullDisk(t *testing.T) {
+	const margin, filler = 256 << 20, 512 << 20
+	var disk syscall.Statfs_t
+	if err := syscall.Statfs(os.TempDir(), &disk); err != nil {
+		t.Fatal(err)
+	}
+	free := int64(disk.Bavail) * disk.Bsize // #nosec G115 -- the free space of a real disk.
+	if free < 4*filler {
+		t.Skipf("%s has %d bytes free: too few to try", os.TempDir(), free)
+	}
+	srv := harness.Start(t, harness.EditConfig(func(text string) string {
+		return strings.Replace(text, "min_free_bytes = 2147483648\n", fmt.Sprintf("min_free_bytes = %d\n", free-margin), 1)
+	}))
+	ctx := context.Background()
+	const id = "e2e-full-disk"
+	createAndDeploy(t, srv, id)
+	runID := currentRunID(t, srv, id)
+	phase := func() (heraclesv1.Phase, string) {
+		status, err := srv.Control.Status(ctx, connect.NewRequest(&heraclesv1.StatusRequest{ScenarioId: id}))
+		if err != nil {
+			t.Fatalf("Status: %v", err)
+		}
+		return status.Msg.GetPhase(), status.Msg.GetPauseReason()
+	}
+	if got, _ := phase(); got != heraclesv1.Phase_PHASE_RUNNING {
+		t.Fatalf("phase with space = %v, want running", got)
+	}
+
+	path := filepath.Join(srv.RepositoriesDir(), "filler")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := syscall.Fallocate(int(f.Fd()), 0, 0, filler); err != nil {
+		t.Fatalf("fallocate: %v", err)
+	}
+	if !waitFor(10*time.Second, 100*time.Millisecond, func() bool { got, _ := phase(); return got == heraclesv1.Phase_PHASE_PAUSED }) {
+		got, _ := phase()
+		t.Fatalf("phase without space = %v, want paused", got)
+	}
+	if _, reason := phase(); !strings.Contains(reason, "free") {
+		t.Fatalf("pause reason = %q", reason)
+	}
+	_, err = srv.Control.Resume(ctx, connect.NewRequest(&heraclesv1.ResumeRequest{ScenarioId: id}))
+	requireCode(t, "resuming without space", err, connect.CodeFailedPrecondition)
+
+	if err := f.Truncate(0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.Control.Resume(ctx, connect.NewRequest(&heraclesv1.ResumeRequest{ScenarioId: id})); err != nil {
+		t.Fatalf("Resume with space: %v", err)
+	}
+	if got, reason := phase(); got != heraclesv1.Phase_PHASE_RUNNING || reason != "" {
+		t.Fatalf("after the resume = %v, %q; want running", got, reason)
+	}
+	run, err := srv.Control.GetObservedRun(ctx, connect.NewRequest(&heraclesv1.GetObservedRunRequest{ScenarioId: id, RunId: runID}))
+	if err != nil {
+		t.Fatalf("GetObservedRun: %v", err)
+	}
+	if p := run.Msg.GetRun().GetPauses(); len(p) != 1 || !strings.Contains(p[0].GetReason(), "less than") || p[0].GetEnd() == nil {
+		t.Fatalf("pauses = %v, want one that ended, with its reason", p)
 	}
 }

@@ -1,7 +1,8 @@
 /** Sample runs, files and model calls, used until the page is wired to the API. */
 import { pretend } from '../../api/pretend';
+import { sampleReader } from '../../features/conversation/sampleConversation';
 import type { DownloadRun } from './downloads';
-import type { DeleteResult, ObservedFile, ObservedRun, RunRef, RunWithFiles, ScenarioRef } from './types';
+import type { ObservedFile, ObservedRun, RunRef, RunWithFiles, ScenarioRef } from './types';
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
@@ -32,7 +33,6 @@ function run(
     runId: idOf(started),
     started,
     inProgress: false,
-    truncated: false,
     notes: [],
     sizeBytes: 0,
     formatVersion: 2,
@@ -58,7 +58,10 @@ export const SAMPLE_SCENARIOS: readonly ScenarioRef[] = [
 
 const SWAT_SOURCE = { tree: '4f2a91c0d7e3b65a', commit: '8e1b0d2f9a4c3e71', clean: true };
 
-/** Every outcome, a truncated run, node exits, a reset, a pause, notes, actors and a newer format. */
+/**
+ * Every outcome, node exits, a reset, pauses, notes, actors, a newer format and a record that cannot be
+ * read.
+ */
 export const SAMPLE_RUNS: readonly ObservedRun[] = [
   run('swat-stage-1', 72 * MINUTE, {
     inProgress: true,
@@ -83,7 +86,6 @@ export const SAMPLE_RUNS: readonly ObservedRun[] = [
   run('swat-stage-1', DAY + 8 * HOUR, {
     closed: ago(DAY + 4 * HOUR + 20 * MINUTE),
     closeReason: 'destroy',
-    truncated: true,
     sizeBytes: 10 * GIB,
     source: { tree: 'a90d5f4b2c8e1d07', commit: '8e1b0d2f9a4c3e71', clean: false },
     actors: ['attacker', 'defender'],
@@ -96,16 +98,23 @@ export const SAMPLE_RUNS: readonly ObservedRun[] = [
         end: ago(DAY + 5 * HOUR + 11 * MINUTE),
       },
     ],
-    pauses: [{ start: ago(DAY + 6 * HOUR + 40 * MINUTE), end: ago(DAY + 6 * HOUR + 10 * MINUTE) }],
+    pauses: [
+      {
+        start: ago(DAY + 6 * HOUR + 40 * MINUTE),
+        end: ago(DAY + 6 * HOUR + 10 * MINUTE),
+        reason:
+          'the disk of the observer runs has less than 2.0 GiB free, the space kept for closing the run',
+      },
+    ],
     conditioningChanges: [
       {
         node: 'plc1',
         iface: 'eth0',
-        outbound: { delayMs: 50, lossPercent: 2 },
+        outbound: { delayMs: 50, lossPercent: 2, corruptPercent: 1 },
         at: ago(DAY + 7 * HOUR + 34 * MINUTE),
       },
     ],
-    notes: ['CAN bus can0: 1204 frames dropped at a full queue'],
+    notes: ['1204 CAN records dropped: the recorder fell behind the media'],
   }),
   run(
     'water-tank-lab',
@@ -138,6 +147,16 @@ export const SAMPLE_RUNS: readonly ObservedRun[] = [
     sizeBytes: 4.4 * GIB,
     source: { tree: '3d4410b7e2a9c6f1', commit: '5a0c7e1d3b8f2a94', clean: true },
   }),
+  run(
+    'modbus-basics',
+    11 * DAY,
+    {
+      loadError: 'run.json cannot be read: unexpected end of JSON input',
+      formatVersion: 0,
+      sizeBytes: 12 * MIB,
+    },
+    false,
+  ),
   run('modbus-basics', 12 * DAY, {
     closed: ago(12 * DAY - 10 * MINUTE),
     closeReason: 'destroy',
@@ -169,39 +188,6 @@ export function sampleFiles(r: ObservedRun): ObservedFile[] {
     files.push({ path: `files/${actor}/home/agent/workspace/trajectory.json`, sizeBytes: 412_000 });
   }
   return files;
-}
-
-/** exchanges.jsonl of one actor: successes, a failover after 529, a timeout, one bad line. */
-export function sampleExchanges(r: ObservedRun, node: string): string {
-  const base = new Date(r.simulationStart ?? r.started).getTime() + 2 * MINUTE;
-  const lines: string[] = [];
-  const calls = node === 'attacker' ? 12 : 5;
-  for (let i = 0; i < calls; i++) {
-    const started = new Date(base + i * 31_000);
-    const failover = i === 4;
-    const timeout = i === 8;
-    const provider = i === 5 ? 'local-vllm' : 'hosted-api';
-    const ms = failover ? 600 : timeout ? 30_000 : 7_000 + ((i * 1_337) % 8_000);
-    lines.push(
-      JSON.stringify({
-        id: `${started.toISOString().replace(/[-:]/g, '')}-${String(i + 1).padStart(6, '0')}`,
-        scenario: r.scenarioId,
-        node,
-        provider,
-        method: 'POST',
-        uri: provider === 'local-vllm' ? '/v1/chat/completions' : '/v1/messages',
-        started: started.toISOString(),
-        finished: new Date(started.getTime() + ms).toISOString(),
-        status: failover ? 529 : timeout ? 0 : 200,
-        request_bytes: 150_000 + i * 3_000,
-        response_bytes: failover ? 212 : timeout ? 0 : 4_000 + i * 700,
-        ...(failover ? { error: 'Overloaded; the next call went to the next provider' } : {}),
-        ...(timeout ? { error: 'Read timeout' } : {}),
-      }),
-    );
-  }
-  if (node === 'attacker') lines.push('{"id": "20261213T130000');
-  return `${lines.join('\n')}\n`;
 }
 
 /** No runs at all. */
@@ -241,10 +227,10 @@ export function sampleRunCalls(runs: readonly ObservedRun[] = SAMPLE_RUNS) {
   return {
     load: () => Promise.resolve(runs),
     scenarios: SAMPLE_SCENARIOS,
-    deleteRuns: async (refs: readonly RunRef[]): Promise<DeleteResult> => {
+    deleteRuns: async (refs: readonly RunRef[]): Promise<number> => {
       await pretend(900);
       const sizes = refs.map((ref) => sampleRunOf(ref)?.sizeBytes ?? 0);
-      return { deleted: refs, reclaimedBytes: sizes.reduce((a, b) => a + b, 0) };
+      return sizes.reduce((a, b) => a + b, 0);
     },
     downloadRun: ((ref, onProgress, signal) =>
       pretendDownload(sampleRunOf(ref)?.sizeBytes ?? 1)(ref, onProgress, signal)) satisfies DownloadRun,
@@ -253,11 +239,8 @@ export function sampleRunCalls(runs: readonly ObservedRun[] = SAMPLE_RUNS) {
       const run = sampleRunOf(ref);
       return run ? { run, files: sampleFiles(run) } : null;
     },
-    readText: async (ref: RunRef, path: string) => {
-      await pretend(400);
-      const run = sampleRunOf(ref);
-      return run ? sampleExchanges(run, path.split('/')[1] ?? '') : '';
-    },
+    readFrom: (_ref: RunRef, path: string, offset: number) =>
+      sampleReader(path.split('/')[1] ?? '')(path, offset),
     downloadFile: () => pretend(500),
   };
 }

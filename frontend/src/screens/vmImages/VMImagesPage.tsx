@@ -1,6 +1,7 @@
+import type { CheckResult } from '../../features/diagnostics/types';
 import { filterChip } from '../../features/lists/filterChip';
 import { useMemo, useRef, useState, type DragEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   Banner,
   Button,
@@ -42,11 +43,13 @@ import {
   needsWork,
   ROLE_TEXT,
   shows,
+  usageOf,
   usersText,
   type UsableFilter,
   type UseFilter,
 } from './library';
-import type { Role, VMImage, VMLibrary, Verdict } from './types';
+import type { ImageUser, Role, VMImage, VMLibrary, Verdict } from './types';
+import { UserList } from './UserList';
 import './VMImagesPage.css';
 import { errorMessage } from '../../format/errorMessage';
 import { useQueryFilters } from '../../hooks/useQueryFilters';
@@ -59,15 +62,20 @@ import { NoMatches } from '../../features/lists/NoMatches';
 export interface VMImagesPageProps {
   /** Lists the library and the disk it lives on. */
   load: () => Promise<VMLibrary>;
-  /** Asks the backend what a file is, from its first bytes, and whether its name can be used. */
-  inspect: (file: File, name: string) => Promise<Verdict>;
-  /** Uploads one file, reporting the share sent (0 to 1); the signal cancels it. */
+  /** Lists who uses the images, and who could not be read. */
+  loadUsers: () => Promise<readonly ImageUser[]>;
+  /** What the host's check on KVM finds. */
+  checkKvm: () => Promise<CheckResult>;
+  /** Asks the backend what a file is, from its first bytes. */
+  inspect: (file: File) => Promise<Verdict>;
+  /**
+   * Asks the backend to take a file under a name, rejecting with why it does not; resolves to what
+   * sends its bytes, reporting the share sent (0 to 1), until the signal cancels it.
+   */
   upload: (
     file: File,
     name: string,
-    progress: (share: number) => void,
-    signal: AbortSignal,
-  ) => Promise<unknown>;
+  ) => Promise<(progress: (share: number) => void, signal: AbortSignal) => Promise<unknown>>;
   /** Deletes one image. */
   remove: (name: string) => Promise<void>;
 }
@@ -121,7 +129,7 @@ function sorted(images: readonly VMImage[], sort: Sort): VMImage[] {
 /** What a file being uploaded looks like until the next listing: the backend's verdict, if it gave one. */
 function placeholder(file: File, name: string, verdict: Verdict | undefined): VMImage {
   const found = verdict ?? { format: 'unknown' as const, formatText: 'Format not read', usableAs: [] };
-  return { ...found, name, sizeBytes: file.size, modifiedAt: new Date().toISOString(), usedBy: [] };
+  return { ...found, name, sizeBytes: file.size, modifiedAt: new Date().toISOString() };
 }
 
 /**
@@ -129,11 +137,30 @@ function placeholder(file: File, name: string, verdict: Verdict | undefined): VM
  * as, who uses it, and room on the disk for the next upload. Node types are made in My Nodes; a
  * row's New VM node type opens that editor with the file chosen.
  */
-export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProps) {
+export function VMImagesPage({ load, loadUsers, checkKvm, inspect, upload, remove }: VMImagesPageProps) {
   const toast = useToast();
   const copy = useCopy();
   const navigate = useNavigate();
-  const { data: lib = null, setData: setLib, status, failure, stale, refreshing, reload } = useResource(load);
+  const {
+    data: lib = null,
+    setData: setLib,
+    status,
+    failure,
+    stale,
+    refreshing,
+    reload: reloadImages,
+  } = useResource(load);
+  // Apart from the images: reading every scenario takes longer, and may fail alone.
+  const readUsers = useResource(loadUsers);
+  const usersFailure = readUsers.stale?.reason ?? readUsers.failure;
+  // Users read before a failed refresh may not be all of them.
+  const users = usersFailure ? undefined : readUsers.data;
+  const { reload: reloadUsers } = readUsers;
+  const reload = () => {
+    reloadImages();
+    reloadUsers();
+  };
+  const kvm = useResource(checkKvm);
   // The filters live in the address, so a reload, Back or a shared link shows the same list.
   const [query, setQuery] = useQueryFilters(NO_FILTERS, ALLOWED);
   const search = query.q;
@@ -170,25 +197,26 @@ export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProp
     );
   };
 
-  /** Sends one file; its row appears at once and the list is read again when it ends. */
+  /** Has the backend take one file, rejecting with why it does not; then closes the dialog and sends it. */
   const startUpload = async (file: File, name: string, verdict: Verdict | undefined) => {
+    const send = await upload(file, name);
     setUploadFile(undefined);
     restore();
+    void sendFile(send, placeholder(file, name, verdict));
+  };
+
+  /** Sends one file; its row appears at once and the list is read again when it ends. */
+  const sendFile = async (send: Awaited<ReturnType<typeof upload>>, row: VMImage) => {
+    const { name } = row;
     const abort = new AbortController();
-    const row = placeholder(file, name, verdict);
     setJobs((all) => [...all, { row, share: 0, abort }]);
     try {
-      await upload(
-        file,
-        name,
-        (share) => {
-          setJob(name, { share });
-        },
-        abort.signal,
-      );
+      await send((share) => {
+        setJob(name, { share });
+      }, abort.signal);
       toast({ tone: 'success', text: `Uploaded ${name}.` });
       setLib((cur) => (cur ? { ...cur, images: [...cur.images.filter((i) => i.name !== name), row] } : cur));
-      reload();
+      reloadImages();
     } catch (e) {
       if (abort.signal.aborted) toast({ text: `Upload of ${name} cancelled.` });
       else toast({ tone: 'danger', text: `Could not upload ${name}.`, detail: errorMessage(e) });
@@ -223,12 +251,13 @@ export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProp
   const shown = useMemo(
     () =>
       sorted(
-        images.filter((i) => shows(i, search, usable, use)),
+        images.filter((i) => shows(i, usageOf(i.name, users), search, usable, use)),
         sort,
       ),
-    [images, search, usable, use, sort],
+    [images, users, search, usable, use, sort],
   );
   const broken = images.filter(needsWork).length;
+  const unread = users?.filter((u) => u.loadError) ?? [];
   const used = images.reduce((n, i) => n + i.sizeBytes, 0);
   const ready = status === 'ready';
 
@@ -319,24 +348,21 @@ export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProp
     ];
   };
 
-  /** Who names the image, as a popover of links; "Unused" when nobody does. */
-  const usedBy = (i: VMImage) =>
-    i.usedBy.length === 0 ? (
-      <span className="sc-vm-sub sc-vm-unused">Unused</span>
-    ) : (
-      <Popover label={usersText(i)} variant="ghost" size="sm" title={`Used by, ${i.name}`}>
-        <ul className="sc-vm-users">
-          {i.usedBy.map((u) => (
-            <li key={`${u.kind}:${u.id}`}>
-              <Link to={u.kind === 'nodeType' ? `/my-nodes/${u.id}` : `/scenarios/${u.id}`}>{u.name}</Link>
-              <span className="sc-vm-sub">
-                {u.kind === 'nodeType' ? 'node type' : u.running ? 'scenario, running now' : 'scenario'}
-              </span>
-            </li>
-          ))}
-        </ul>
+  /** Who names the image, as a popover of links; "Unused" only when it is sure that nobody does. */
+  const usedBy = (i: VMImage) => {
+    const { users: by, known } = usageOf(i.name, users);
+    if (by.length === 0)
+      return (
+        <span className="sc-vm-sub sc-vm-unused">
+          {known ? 'Unused' : readUsers.status === 'loading' ? 'Reading use' : 'Use not known'}
+        </span>
+      );
+    return (
+      <Popover label={usersText(by)} variant="ghost" size="sm" title={`Used by, ${i.name}`}>
+        <UserList users={by} />
       </Popover>
     );
+  };
 
   const row = (i: VMImage) => {
     const uploading = jobs.some((j) => j.row.name === i.name);
@@ -481,10 +507,30 @@ export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProp
           onRetry={reload}
         />
       )}
-      {lib && !lib.kvm && (
-        <Banner tone="warning" title="This host has no KVM.">
-          A vm node starts here only with accel: emulated, which is much slower. Any other vm node fails at
-          deploy: it needs /dev/kvm on an x86 host.
+      {kvm.status !== 'loading' && kvm.data?.status !== 'ok' && (
+        <Banner
+          tone={kvm.data?.status === 'warning' ? 'warning' : 'info'}
+          title={kvm.data?.status === 'warning' ? 'vm nodes may not start with KVM.' : 'KVM is not verified.'}
+          actions={
+            <Button label="Open Diagnostics" size="sm" onClick={() => void navigate('/diagnostics')} />
+          }
+        >
+          {kvm.data?.detail ?? kvm.failure}
+        </Banner>
+      )}
+      {usersFailure && (
+        <Banner
+          tone="warning"
+          title="Could not read who uses the images."
+          actions={<Button label="Retry" size="sm" onClick={reloadUsers} />}
+        >
+          {usersFailure}
+        </Banner>
+      )}
+      {unread.length > 0 && (
+        <Banner tone="warning" title={`${usersText(unread)} could not be read.`}>
+          <span className="hs-banner__detail">An image they use shows as not known.</span>
+          <UserList users={unread} />
         </Banner>
       )}
       <div className="sc-vm-stack">
@@ -628,7 +674,7 @@ export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProp
           initialFile={uploadFile}
           maxBytes={Math.min(max, free)}
           inspect={inspect}
-          onUpload={(f, n, v) => void startUpload(f, n, v)}
+          onUpload={startUpload}
         />
       )}
       {toDelete && (
@@ -639,6 +685,7 @@ export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProp
             restore();
           }}
           image={toDelete}
+          use={usageOf(toDelete.name, users)}
           onConfirm={() => void startDelete(toDelete)}
         />
       )}

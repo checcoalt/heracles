@@ -1,7 +1,13 @@
 import { clone, create } from '@bufbuild/protobuf';
 import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
 import { trimImage, trimVm } from '../features/nodeTypes/nodeTypeForm';
-import type { CustomNodeType, ImageSpec, NodeTypeLibrary, VmSpec } from '../features/nodeTypes/types';
+import type {
+  CustomNodeType,
+  ImageSpec,
+  NodeTypeFile,
+  NodeTypeLibrary,
+  VmSpec,
+} from '../features/nodeTypes/types';
 import { same } from './same';
 import { managementClient } from './client';
 import { call } from './errors';
@@ -11,6 +17,7 @@ import {
   EgressSchema,
   ImageSourceSchema,
   NodeSchema,
+  NodeTypeSchema,
   NodeUISchema,
   ResourcesSchema,
   VmSourceSchema,
@@ -172,7 +179,7 @@ export function nodeToWire(t: CustomNodeType, base?: Node): Node {
   return n;
 }
 
-// The wire node of each type as last listed, so a save sends back what the page does not edit.
+// The wire node of each type as last listed or written, so a save sends back what the page does not edit.
 const listed = new Map<string, Node>();
 
 /** The calls of the My nodes pages: the user's own types, read and written by id. */
@@ -206,10 +213,14 @@ export const nodeTypesApi = {
               return copy;
             })()
           : nodeToWire(t, base);
-      await managementClient.createNodeType({ id: t.id, node });
-      // The answer has no revision: the listing gives the one the next save must carry.
-      const created = (await nodeTypesApi.load()).types.find((x) => x.id === t.id);
-      return created ?? { ...t, revision: '' };
+      return nodeTypesApi.adopt({ id: t.id, node });
+    }),
+  /** Creates a type of `node` as it is, such as one a scenario carries. */
+  adopt: ({ id, node }: Pick<NodeType, 'id' | 'node'>): Promise<CustomNodeType> =>
+    call(async () => {
+      const { revision } = await managementClient.createNodeType({ id, node });
+      if (node) listed.set(id, node);
+      return typeFromWire(create(NodeTypeSchema, { id, node, revision }));
     }),
   /** Saves a type at the revision it was read at; a newer one on disk rejects as a conflict. */
   update: (t: CustomNodeType): Promise<CustomNodeType> =>
@@ -228,10 +239,10 @@ export const nodeTypesApi = {
     call(async () => {
       await managementClient.deleteNodeType({ id: t.id, expectedRevision: t.revision });
     }),
-  /** The YAML the type would be saved as, as the backend writes it. */
-  render: (t: CustomNodeType): Promise<string> =>
+  /** The type's file as it is on disk. */
+  file: (id: string): Promise<NodeTypeFile> =>
     call(async () => {
-      const node = nodeToWire(t, listed.get(t.id));
-      return (await managementClient.renderNodeType({ id: t.id, node })).yaml;
+      const { yaml, path } = await managementClient.getNodeTypeFile({ id });
+      return { yaml, path };
     }),
 };

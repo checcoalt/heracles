@@ -89,6 +89,7 @@ func (s *Session) containerStopped(ctx context.Context, node string, gen uint64,
 		level = slog.LevelInfo
 	}
 	s.Emit(level, fmt.Sprintf("node %q exited with code %d (scenario continues)", node, code))
+	s.sigMgr.NodeExited(node)
 
 	// A replacement, started while this waited for the lock, stays wired
 	s.ops.Lock()

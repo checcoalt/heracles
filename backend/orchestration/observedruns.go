@@ -5,19 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sort"
-	"time"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
 
+	"heracles/backend/logging"
 	"heracles/backend/orchestration/observer"
 )
 
-var (
-	// ErrRunInProgress refuses deleting the run a running scenario is still
-	// writing.
-	ErrRunInProgress = errors.New("observer run in progress")
-	// ErrNothingToDelete refuses a delete that names no run and no age.
-	ErrNothingToDelete = errors.New("no observer runs selected: name runs or give an age")
-)
+// ErrRunInProgress refuses deleting the run a running scenario is still writing.
+var ErrRunInProgress = errors.New("observer run in progress")
 
 // ObservedRun is one observer run as Control reports it: what its run.json
 // and the disk say, plus whether the scenario is still writing it.
@@ -35,11 +33,9 @@ type ObservedRunRef struct {
 }
 
 // ListObservedRuns lists the runs of scenarioID, or of every scenario when
-// it is empty, newest first; with a runID, only the run of that id, if any.
-func (o *Orchestrator) ListObservedRuns(ctx context.Context, scenarioID, runID string) ([]ObservedRun, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+// it is empty, newest first. A listing of every scenario leaves out, with a warning,
+// one it may not read.
+func (o *Orchestrator) ListObservedRuns(ctx context.Context, scenarioID string) ([]ObservedRun, error) {
 	ids := []string{scenarioID}
 	if scenarioID == "" {
 		var err error
@@ -53,65 +49,58 @@ func (o *Orchestrator) ListObservedRuns(ctx context.Context, scenarioID, runID s
 		if err != nil {
 			return nil, err
 		}
-		runs, err := listRuns(ctx, dir, runID)
+		if _, err := os.Stat(filepath.Join(dir, observer.DirName)); scenarioID == "" && errors.Is(err, fs.ErrPermission) {
+			logging.FromContext(ctx, o.logger).Warn("observed runs: skipping a scenario that cannot be read", "scenario_id", id, "error", err)
+			continue
+		}
+		writing := o.writingRun(id)
+		runs, err := observer.ListRuns(ctx, dir)
 		if err != nil {
 			return nil, fmt.Errorf("scenario %q: %w", id, err)
 		}
 		for _, r := range runs {
-			// The directory a run lives in is what addresses it
-			r.Scenario = id
-			out = append(out, ObservedRun{RunInfo: r, InProgress: o.inProgress(id, r.ID)})
+			out = append(out, o.observedRun(id, r, writing))
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Started.After(out[j].Started) })
+	slices.SortStableFunc(out, func(a, b ObservedRun) int { return b.Started.Compare(a.Started) })
 	return out, nil
 }
 
-// listRuns lists the runs under scenarioDir, or reads only run runID when it
-// is not empty: summing the sizes of every run costs a walk of all their files.
-func listRuns(ctx context.Context, scenarioDir, runID string) ([]observer.RunInfo, error) {
-	if runID == "" {
-		return observer.ListRuns(ctx, scenarioDir)
+// GetObservedRun returns run runID of scenarioID with its files.
+func (o *Orchestrator) GetObservedRun(ctx context.Context, scenarioID, runID string) (ObservedRun, []observer.FileInfo, error) {
+	dir, err := o.sources.Repo().Dir(scenarioID)
+	if err != nil {
+		return ObservedRun{}, nil, err
 	}
-	run, err := observer.ReadRun(ctx, scenarioDir, runID)
-	if errors.Is(err, observer.ErrRunNotFound) {
-		return nil, nil
-	}
-	return []observer.RunInfo{run}, err
+	writing := o.writingRun(scenarioID)
+	run, files, err := observer.ReadRunFiles(ctx, dir, runID)
+	return o.observedRun(scenarioID, run, writing), files, err
 }
 
-// ListObservedFiles lists every file of run runID of scenarioID.
-func (o *Orchestrator) ListObservedFiles(ctx context.Context, scenarioID, runID string) ([]observer.FileInfo, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+// observedRun is run as Control reports it. writing is the run its scenario wrote before
+// run was read: one that ended, or was opened, meanwhile is still reported in progress,
+// never as cut short by a crash.
+func (o *Orchestrator) observedRun(scenario string, run observer.RunInfo, writing string) ObservedRun {
+	// The directory a run lives in is what addresses it
+	run.Scenario = scenario
+	inProgress := run.Closed == nil && (run.ID == writing || run.ID == o.writingRun(scenario))
+	return ObservedRun{RunInfo: run, InProgress: inProgress}
+}
+
+// DownloadObservedFile opens one file of a run, from its byte offset on. The caller
+// closes the reader.
+func (o *Orchestrator) DownloadObservedFile(ctx context.Context, scenarioID, runID, path string, offset int64) (io.ReadCloser, error) {
 	dir, err := o.sources.Repo().Dir(scenarioID)
 	if err != nil {
 		return nil, err
 	}
-	return observer.ListFiles(ctx, dir, runID)
-}
-
-// DownloadObservedFile opens one file of a run. The caller closes the
-// reader.
-func (o *Orchestrator) DownloadObservedFile(ctx context.Context, scenarioID, runID, path string) (io.ReadCloser, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	dir, err := o.sources.Repo().Dir(scenarioID)
-	if err != nil {
-		return nil, err
-	}
-	return observer.OpenFile(ctx, dir, runID, path)
+	return observer.OpenFile(ctx, dir, runID, path, offset)
 }
 
 // DownloadObservedRun opens run runID of scenarioID whole, as a
 // gzip-compressed tar of its files; a run in progress yields a snapshot.
 // The caller closes the reader.
 func (o *Orchestrator) DownloadObservedRun(ctx context.Context, scenarioID, runID string) (io.ReadCloser, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	dir, err := o.sources.Repo().Dir(scenarioID)
 	if err != nil {
 		return nil, err
@@ -120,54 +109,33 @@ func (o *Orchestrator) DownloadObservedRun(ctx context.Context, scenarioID, runI
 }
 
 // DeleteObservedRuns deletes the runs named in refs, after checking none is
-// in progress, so a refused request deletes nothing; with no refs, every run
-// not in progress that started before olderThan. It returns the runs deleted
-// and the bytes they held.
-func (o *Orchestrator) DeleteObservedRuns(ctx context.Context, refs []ObservedRunRef, olderThan time.Time) ([]ObservedRunRef, int64, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, 0, err
+// in progress, so a refused request deletes nothing, and returns the bytes they held.
+// A run already gone counts as deleted.
+func (o *Orchestrator) DeleteObservedRuns(ctx context.Context, refs []ObservedRunRef) (int64, error) {
+	for _, r := range refs {
+		if r.RunID == o.writingRun(r.Scenario) {
+			return 0, fmt.Errorf("scenario %q run %q: %w", r.Scenario, r.RunID, ErrRunInProgress)
+		}
 	}
-	// Pick the runs: the named ones, or the old enough ones
-	switch {
-	case len(refs) > 0:
-		for _, r := range refs {
-			if o.inProgress(r.Scenario, r.RunID) {
-				return nil, 0, fmt.Errorf("scenario %q run %q: %w", r.Scenario, r.RunID, ErrRunInProgress)
-			}
-		}
-	case !olderThan.IsZero():
-		runs, err := o.ListObservedRuns(ctx, "", "")
-		if err != nil {
-			return nil, 0, err
-		}
-		for _, r := range runs {
-			if !r.InProgress && r.Started.Before(olderThan) {
-				refs = append(refs, ObservedRunRef{Scenario: r.Scenario, RunID: r.ID})
-			}
-		}
-	default:
-		return nil, 0, ErrNothingToDelete
-	}
-
-	var deleted []ObservedRunRef
 	var freed int64
 	for _, r := range refs {
 		dir, err := o.sources.Repo().Dir(r.Scenario)
 		if err != nil {
-			return deleted, freed, err
+			return 0, err
 		}
 		n, err := observer.DeleteRun(ctx, dir, r.RunID)
-		if err != nil {
-			return deleted, freed, fmt.Errorf("scenario %q: %w", r.Scenario, err)
+		if err != nil && !errors.Is(err, observer.ErrRunNotFound) {
+			return 0, fmt.Errorf("scenario %q: %w", r.Scenario, err)
 		}
-		deleted = append(deleted, r)
 		freed += n
 	}
-	return deleted, freed, nil
+	return freed, nil
 }
 
-// inProgress reports whether runID is the run scenario is writing now.
-func (o *Orchestrator) inProgress(scenario, runID string) bool {
-	run := o.CurrentRun(scenario)
-	return run != nil && run.ID == runID
+// writingRun returns the id of the run scenario is writing now, empty for none.
+func (o *Orchestrator) writingRun(scenario string) string {
+	if run := o.CurrentRun(scenario); run != nil {
+		return run.ID
+	}
+	return ""
 }

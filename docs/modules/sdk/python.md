@@ -62,6 +62,7 @@ classDiagram
         +run Run
         +signal(id) SignalSample
         +signals(ids) dict
+        +log(node, follow, tail) lines
         +condition_link(node, iface, outbound, inbound)
         +pause()
         +resume()
@@ -86,7 +87,7 @@ classDiagram
         +delete() Pruned
     }
     class RunInfo {
-        +revision
+        +load_error
         +source Source
         +start Start
         +closed
@@ -117,17 +118,17 @@ classDiagram
 | :--- | :--- |
 | `Heracles` | One connection; hands out scenario handles; lists and prunes every scenario's runs. `control` and `management` are the raw generated stubs. |
 | `Scenario` | A handle on one scenario id; reads nothing until asked. |
-| `Status`, `Phase` | A scenario's lifecycle phase, one of six (`starting`, `running`, `paused`, `stopping`, `stopped`, `failed`) that compare equal to their words, and the run it writes, empty when it is not deployed or does not record. |
+| `Status`, `Phase` | A scenario's lifecycle phase, one of six (`starting`, `running`, `paused`, `stopping`, `stopped`, `failed`) that compare equal to their words, the run it writes, empty when it is not deployed or does not record, and why the observer paused it, on a disk nearly full. |
 | `Problem` | One reason the scenario cannot deploy, from `Scenario.check`: rule code, target kind, name and field, section, message, remedy. |
 | `NodeSignal` | One signal a node's code declares, from `Scenario.node_signals`: name, direction (`input`, `output`, `memory`), address, type, source file. |
 | `Snapshot` | One saved state of a running vm node, from `Episode.snapshots`: name, time taken, size. |
 | `Episode` | One deploy, as a context manager: entry deploys and waits for the running phase, exit tears down. |
 | `Run` | One recorded run, read lazily: each file comes from the backend when asked for. |
-| `RunInfo`, `Source`, `Start`, `NodeExit` | The run's metadata: the revision and sources it deployed, the instant the simulated nodes took their first step, the nodes that stopped on their own. |
-| `NodeAction`, `Pause` | A stop, a start or a reset made on one node during a run, with its interval and, when it failed, why; an interval in which the nodes were frozen, with no end when the run ended in it, and with an error when it failed and was undone. |
+| `RunInfo`, `Source`, `Start`, `NodeExit` | The run's metadata: the sources it deployed, the instant the simulated nodes took their first step, the nodes that stopped on their own, and why the record could not be read, when it could not. |
+| `NodeAction`, `Pause` | A stop, a start or a reset made on one node during a run, with its interval and, when it failed, why; an interval in which the nodes were frozen, with no end when the run ended in it, with the reason of one the observer made, on a disk nearly full, and with an error when it failed and was undone. |
 | `Conditioning`, `ConditioningChange` | One direction of a wired link's delay, jitter, loss, corruption and rate; a change recorded during a run. |
 | `SignalSample`, `SignalSeries` | A live or recorded signal value; every recorded sample of a run. |
-| `FileInfo`, `Pruned` | One file of a run; what a deletion of runs removed. |
+| `FileInfo`, `Pruned` | One file of a run; what a deletion of runs removed, one already gone included. |
 
 ## Data flows
 
@@ -151,11 +152,13 @@ Entering an episode deploys the scenario at the revision it reads first, so a de
 
 `condition_link` changes a wired link of the running or paused scenario seen from one endpoint (`outbound` leaves `node`'s `iface`, `inbound` arrives at it) until teardown, also when a node of the link is started again or reset. A clean `Conditioning()`, the default, lifts a direction, and `None` leaves it as it is. The run records what both directions are subjected to after each change in `RunInfo.conditioning_changes`. Losses and jitter are random and unseeded, so their effect is measured over repeated runs.
 
-`pause()` and `resume()` freeze and thaw every node of the running scenario, and the run records the interval in `RunInfo.pauses`: an analysis leaves out what was recorded within it, also within one whose `error` says that it was undone, when only some nodes were frozen. When a node cannot be frozen `pause()` raises and the scenario runs on; when one cannot be thawed `resume()` raises and the scenario stays paused, so it can be called again.
+`pause()` and `resume()` freeze and thaw every node of the running scenario, and the run records the interval in `RunInfo.pauses`: an analysis leaves out what was recorded within it, also within one whose `error` says that it was undone, when only some nodes were frozen. When a node cannot be frozen `pause()` raises and the scenario runs on; when one cannot be thawed `resume()` raises and the scenario stays paused, so it can be called again. The backend pauses a recorded scenario by itself when the disk of its run is nearly full: `running()` is then false and `Scenario.status().pause_reason` says why; `resume()` succeeds once there is space.
 
 `reset_node(node)` starts one node again from its image while the others go on, for a reset inside one deploy: the files the scenario copies into the node are made again and what the node wrote is erased. It returns once the node is up, a vm's guest or an OpenPLC program included. The run keeps the files of the container it replaced under `resets/<node>/<n>/`, and lists the reset in `RunInfo.node_actions`.
 
-`snapshot(node, name)` saves a vm node's whole state and `restore(node, name)` returns the node to it, for a reset inside one deploy without a redeploy. A snapshot lives in QEMU's temporary overlay, so it vanishes when the node stops: it does not survive a teardown. A name must be one word, must not start with a quote, and must not be all digits (QEMU would read it as a snapshot id); a name already taken is overwritten. Right after a deploy the vm may still be booting: the backend waits up to 30 s for QEMU's monitor, then the snapshot calls (`snapshot`, `restore`, `snapshots`) raise `UnavailableError`, and a retry once the vm has booted succeeds.
+`snapshot(node, name)` saves a vm node's whole state and `restore(node, name)` returns the node to it, for a reset inside one deploy without a redeploy. A snapshot lives in QEMU's temporary overlay, so it vanishes when the node stops: it does not survive a teardown. A name must be one word, must not start with a quote, and must not be all digits (QEMU would read it as a snapshot id); a name already taken is overwritten. `restore` of a name the vm does not hold raises `NotFoundError` and leaves the vm running; if the load fails or QEMU gives no answer in time, the error says so and the node is stopped. While the vm is still booting, the backend waits up to its `deployment.vm_monitor_timeout`, then the snapshot calls (`snapshot`, `restore`, `snapshots`) raise `UnavailableError`, and a retry once the vm has booted succeeds. A snapshot or a restore goes on in the backend when the call's deadline passes.
+
+`log(node)` yields the lines of a node's container log, stdout and stderr together, from its first or from its last `tail` ones. With `follow` it goes on as the node writes, until the node stops or the iterator is closed; it has no deadline. Bytes that are not UTF-8 are replaced, the carriage return a vm's serial console writes before a line end is dropped, and an unterminated last line comes at the end. A line that grows past `MAX_READ_BYTES` (64 MiB) without an end raises `HeraclesError`.
 
 ### Reading a run
 
@@ -165,9 +168,9 @@ sequenceDiagram
     participant R as Run
     participant B as backend
     C->>R: run.info
-    R->>B: ListObservedRuns
+    R->>B: GetObservedRun
     C->>R: run.signals()
-    R->>B: ListObservedFiles
+    R->>B: GetObservedRun
     loop each signals-N.jsonl
         R->>B: DownloadObservedFile, chunks
         R->>R: keep whole lines only
@@ -176,6 +179,8 @@ sequenceDiagram
 ```
 
 A `Run` holds names, not data: `info` is fetched on first use (or taken from the listing that produced the handle) and `refresh()` reads it again. The typed readers `signals()`, `seeds()` and `specs()` first check `RunInfo.format_version` and raise `UnsupportedFormatError` for a layout other than the one the SDK reads, instead of misreading it. `signals()` parses the stream line by line as chunks arrive and leaves out a line still being written, so a run in progress can be read. `read()` returns a file whole up to `MAX_READ_BYTES` (64 MiB); `stream()` and `download()` have no limit, and `download()` writes each chunk to disk as it arrives, refusing, whatever the controller's OS, a listed path that is empty or absolute, holds a `..` part, a backslash or a colon (a Windows separator, drive or stream), or a Windows device name such as `NUL` or `COM1.log`.
+
+`Heracles.delete_runs_older_than(when)` lists every scenario's runs, picks those that started before `when` and are not in progress, and deletes them by name; a run whose start is not known stays.
 
 A recorded sample carries two clocks: `time` on the host's wall clock and `monotonic_ns` on its `CLOCK_MONOTONIC`, the clock of `RunInfo.start`. The wall clock can be slewed, so seconds since the start are `(monotonic_ns - start.monotonic_ns) / 1e9`.
 
@@ -188,9 +193,9 @@ Every failure the SDK raises is a `HeraclesError`. A gRPC status maps by code al
 | `NOT_FOUND` | `NotFoundError` (an unknown run, file, signal, link endpoint or scenario, or a scenario that is not deployed) |
 | `ALREADY_EXISTS` | `AlreadyRunningError` |
 | `ABORTED` | `SourceConflictError` (the sources changed since their revision was read) |
-| `FAILED_PRECONDITION` | `FailedPreconditionError` (for example deleting the run in progress, or an operation the scenario's phase does not allow); `node_signals` raises it too, with the reason, for a node whose code does not say its signals |
+| `FAILED_PRECONDITION` | `FailedPreconditionError` (for example deleting the run in progress, an operation the scenario's phase does not allow, or resuming a recorded scenario whose disk is still full); `node_signals` raises it too, with the reason, for a node whose code does not say its signals |
 | `INVALID_ARGUMENT` | `InvalidArgumentError` |
-| `UNAVAILABLE` | `UnavailableError` (the backend is unreachable or shutting down, or, for a snapshot call, a vm still booting or its monitor held by another client: the error a retry loop catches) |
+| `UNAVAILABLE` | `UnavailableError` (the backend is unreachable or shutting down, or, for a snapshot call, a vm still booting: the error a retry loop catches) |
 | `DEADLINE_EXCEEDED` | `DeadlineExceededError` (a call ran past the client's deadline) |
 | `RESOURCE_EXHAUSTED` | `ResourceExhaustedError` (a backend limit) |
 | any other | `HeraclesError` |
@@ -203,9 +208,9 @@ Every call takes its deadline from the client, set once in `heracles.connect` or
 
 | Parameter | Default | Calls |
 | :--- | :--- | :--- |
-| `call_timeout` | `CALL_TIMEOUT`, 30 s | every unary call: listings, status, signals, conditioning, pause, resume, uploads, deletions, `check`, `node_signals`, `snapshots` |
-| `lifecycle_timeout` | `LIFECYCLE_TIMEOUT`, 600 s | Deploy and Destroy (they build images and start nodes), `reset_node` (it waits for the node to be up), `snapshot` and `restore` (QEMU saves or loads the whole guest state) |
-| none | no deadline | file downloads (`Run.stream`, `read`, `download`, the typed readers) |
+| `call_timeout` | `CALL_TIMEOUT`, 30 s | every unary call: listings, status, signals, conditioning, pause, resume, uploads, deletions, `check`, `node_signals` |
+| `lifecycle_timeout` | `LIFECYCLE_TIMEOUT`, 600 s | Deploy and Destroy (they build images and start nodes), `reset_node` (it waits for the node to be up), `snapshot`, `restore` and `snapshots` (QEMU saves or loads the whole guest state, and a listing waits its turn) |
+| none | no deadline | file downloads (`Run.stream`, `read`, `download`, the typed readers) and `Episode.log` |
 
 `None` for either parameter means no deadline. `check` and `node_signals` compile an OpenPLC Editor project the backend does not remember, which may build an image first: give such a scenario a longer `call_timeout`. A call past its deadline raises `DeadlineExceededError`; a deploy past it fails with `EpisodeFailedError` caused by it, and is torn down. Deploy, Destroy and downloads are server streams; closing a `Run.stream` iterator early cancels the download on the backend.
 
@@ -213,13 +218,13 @@ Every call takes its deadline from the client, set once in `heracles.connect` or
 
 The SDK is versioned with the repository, and `heracles.v1` is regenerated whenever `proto/` changes; `proto-quality.sh` checks it for drift. The `grpcio` and `protobuf` floors in `pyproject.toml` are the versions the generated code requires, which `tests/test_packaging.py` checks. The run format is versioned separately, by the observer's `FormatVersion`: the SDK reads version 2.
 
-Anything the handles do not cover, such as a node's log stream (`Logs`) or the scenario's event stream (`Events`), is reachable through the raw stubs, with no deadline unless the caller passes one:
+Anything the handles do not cover, such as the scenario's event stream (`Events`), is reachable through the raw stubs, with no deadline unless the caller passes one:
 
 ```python
 from heracles.v1 import control_pb2
 
-request = control_pb2.LogsRequest(scenario_id="plant-demo", node="plc")
-for line in h.control.Logs(request, timeout=60):
+request = control_pb2.EventsRequest(scenario_id="plant-demo")
+for event in h.control.Events(request, timeout=60):
     ...
 ```
 
@@ -232,7 +237,7 @@ The SDK reads no configuration of its own. Backend keys that shape what it sees:
 - A deploy names the revision the SDK read; changed sources fail it with `SourceConflictError` inside `EpisodeFailedError`.
 - Leaving an episode, by any exception or none, tears down what it deployed, and only that.
 - A typed reader never parses a run format it does not know.
-- `read()` and the signals parser hold at most `MAX_READ_BYTES` of one file or line in memory.
+- `read()`, the signals parser and `Episode.log` hold at most `MAX_READ_BYTES` of one file or line in memory.
 - `download()` never writes outside `dest/<run_id>/`, on any OS.
 - Every call but a download carries a deadline unless the client disables it.
 

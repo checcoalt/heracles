@@ -6,9 +6,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -74,7 +76,7 @@ func waitFollowerDone(t *testing.T, l *LogFollowers, node string) {
 // container (a restart keeps its log) writes only what is new, while a new
 // container (a reset node) is written from its start.
 func TestLogFollowersRestartSkipsWrittenLines(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	logs := &fakeLogs{content: map[string]string{"c1": "boot\nready\n"}}
 	l := NewLogFollowers(t.Context(), r, logs.open, func(m string) { t.Errorf("warning: %s", m) })
 
@@ -99,7 +101,7 @@ func TestLogFollowersRestartSkipsWrittenLines(t *testing.T) {
 // stopped is written, gives up on one that goes on when its context ends, and has
 // nothing to wait for on a node nobody follows.
 func TestDrainWaitsForTheWholeLog(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	logs := &fakeLogs{content: map[string]string{"c1": "last words\n", "c2": ""}, live: map[string]bool{"c2": true}}
 	l := NewLogFollowers(t.Context(), r, logs.open, func(m string) { t.Errorf("warning: %s", m) })
 	defer l.Stop()
@@ -124,7 +126,7 @@ func TestDrainWaitsForTheWholeLog(t *testing.T) {
 // TestLogFollowersStopEndsLiveStreams checks Stop ends a follower whose
 // container is still running, after writing what it had.
 func TestLogFollowersStopEndsLiveStreams(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	logs := &fakeLogs{content: map[string]string{"c1": "line\n"}, live: map[string]bool{"c1": true}}
 	l := NewLogFollowers(t.Context(), r, logs.open, func(string) {})
 	l.Follow("plc", "c1")
@@ -148,47 +150,65 @@ func TestLogFollowersStopEndsLiveStreams(t *testing.T) {
 	}
 }
 
-// TestLogFollowersReportFailures checks an unopenable log and an unwritable
-// stream are warnings, and running out of budget is not.
-func TestLogFollowersReportFailures(t *testing.T) {
+// TestLogFollowersTellFailures checks a log that cannot be opened, one that cannot be
+// written and one that breaks before its container stops are told.
+func TestLogFollowersTellFailures(t *testing.T) {
 	var mu sync.Mutex
-	var warnings []string
-	warn := func(m string) { mu.Lock(); warnings = append(warnings, m); mu.Unlock() }
-
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
-	logs := &fakeLogs{content: map[string]string{"c1": "x\n"}}
-	l := NewLogFollowers(t.Context(), r, logs.open, warn)
-	l.Follow("ghost", "missing")
-	waitFollowerDone(t, l, "ghost")
+	var told []string
+	tell := func(m string) { mu.Lock(); told = append(told, m); mu.Unlock() }
+	r := openTestRun(t, 1<<20)
 	// A regular file where the node's log directory belongs
 	if err := os.WriteFile(filepath.Join(r.Dir, logsDir), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	l.Follow("plc", "c1")
-	waitFollowerDone(t, l, "plc")
+	logs := &fakeLogs{content: map[string]string{"c1": "x\n"}}
+	open := func(ctx context.Context, id string) (io.ReadCloser, error) {
+		if id == "broken" {
+			return io.NopCloser(iotest.ErrReader(errors.New("connection reset"))), nil
+		}
+		return logs.open(ctx, id)
+	}
+	l := NewLogFollowers(t.Context(), r, open, tell)
+	for _, id := range []string{"missing", "c1", "broken"} {
+		l.Follow(id, id)
+		waitFollowerDone(t, l, id)
+	}
 	l.Stop()
 	mu.Lock()
-	if len(warnings) != 2 {
-		t.Fatalf("warnings = %q, want an open and a write failure", warnings)
-	}
-	warnings = nil
-	mu.Unlock()
-
-	tight := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1})
-	lt := NewLogFollowers(t.Context(), tight, logs.open, warn)
-	lt.Follow("plc", "c1")
-	lt.Stop()
-	mu.Lock()
 	defer mu.Unlock()
-	if len(warnings) != 0 {
-		t.Fatalf("truncation warned: %q", warnings)
+	want := []string{"the log of missing cannot be followed: ", "logs/c1/c1: records are missing from ", "logs/c1/c1: 1 records are missing, ", "the log of broken ended before its container: connection reset"}
+	if !slices.EqualFunc(told, want, strings.HasPrefix) {
+		t.Fatalf("told %q, want %q", told, want)
+	}
+}
+
+// TestLogFollowersGoOnAfterAFullDisk checks lines the disk had no room for are not
+// written later in the wrong place, when their container is followed again.
+func TestLogFollowersGoOnAfterAFullDisk(t *testing.T) {
+	if !alone(t) {
+		return
+	}
+	r := openTestRun(t, 1<<20)
+	logs := &fakeLogs{content: map[string]string{"c1": "boot\nlost line\n"}}
+	l := NewLogFollowers(t.Context(), r, logs.open, func(string) {})
+	lift := limitFileSize(t, 8)
+	l.Follow("plc", "c1")
+	waitFollowerDone(t, l, "plc")
+	lift()
+	logs.mu.Lock()
+	logs.content["c1"] += "after\n"
+	logs.mu.Unlock()
+	l.Follow("plc", "c1")
+	l.Stop()
+	if got := readPLCLog(t, r); got != "boot\nafter\n" {
+		t.Fatalf("log = %q", got)
 	}
 }
 
 // TestLogFollowersWriteALineLongerThanTheBuffer copies a log with no newline
 // whole, in pieces, instead of holding it in memory.
 func TestLogFollowersWriteALineLongerThanTheBuffer(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	long := strings.Repeat("x", 3*4096+17)
 	logs := &fakeLogs{content: map[string]string{"c1": long + "\nend\n"}}
 	l := NewLogFollowers(t.Context(), r, logs.open, func(m string) { t.Errorf("warning: %s", m) })
@@ -204,7 +224,7 @@ func TestLogFollowersWriteALineLongerThanTheBuffer(t *testing.T) {
 // container resumes after the bytes already written, so a last line written
 // without its newline is not written twice.
 func TestLogFollowersRestartAfterAPartialLine(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	logs := &fakeLogs{content: map[string]string{"c1": "boot\npro"}}
 	l := NewLogFollowers(t.Context(), r, logs.open, func(m string) { t.Errorf("warning: %s", m) })
 	l.Follow("plc", "c1")
@@ -222,7 +242,7 @@ func TestLogFollowersRestartAfterAPartialLine(t *testing.T) {
 // TestLogFollowersRestartOnAShorterLog checks re-following a container whose
 // log is now shorter than what was written (rotated away) writes nothing.
 func TestLogFollowersRestartOnAShorterLog(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	logs := &fakeLogs{content: map[string]string{"c1": "boot\nready\n"}}
 	l := NewLogFollowers(t.Context(), r, logs.open, func(m string) { t.Errorf("warning: %s", m) })
 	l.Follow("plc", "c1")

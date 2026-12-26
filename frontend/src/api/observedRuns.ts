@@ -1,19 +1,11 @@
 import { timestampDate, type Timestamp } from '@bufbuild/protobuf/wkt';
-import { msOf } from './duration';
+import { conditioningFromWire } from './conditioning';
 import type { DownloadRun } from '../screens/observedRuns/downloads';
-import type {
-  DeleteResult,
-  LinkConditioning,
-  ObservedFile,
-  ObservedRun,
-  RunRef,
-  RunWithFiles,
-} from '../screens/observedRuns/types';
+import type { ObservedFile, ObservedRun, RunRef, RunWithFiles } from '../screens/observedRuns/types';
 import { controlClient } from './client';
 import { collect, saveBlob } from './download';
-import { call } from './errors';
+import { ApiError, call } from './errors';
 import type { ObservedRun as WireRun } from './generated/heracles/v1/control_pb';
-import type { LinkConditioning as WireConditioning } from './generated/heracles/v1/topology_pb';
 
 const CLOSE_REASONS = ['destroy', 'shutdown', 'failed'] as const;
 
@@ -23,17 +15,6 @@ const EXCHANGES = /^model\/([^/]+)\/exchanges\.jsonl$/;
 /** A wire time as ISO 8601. */
 function iso(t: Timestamp): string {
   return timestampDate(t).toISOString();
-}
-
-/** What a link direction did to its frames; a field the wire leaves unset or zero stays absent. */
-function conditioningFromWire(c: WireConditioning | undefined): LinkConditioning | undefined {
-  if (!c) return undefined;
-  return {
-    ...(c.delay && msOf(c.delay) > 0 && { delayMs: msOf(c.delay) }),
-    ...(c.jitter && msOf(c.jitter) > 0 && { jitterMs: msOf(c.jitter) }),
-    ...(c.lossPercent > 0 && { lossPercent: c.lossPercent }),
-    ...(c.rateBitsPerSec > 0n && { rateKbit: Number(c.rateBitsPerSec) / 1000 }),
-  };
 }
 
 /**
@@ -49,7 +30,7 @@ export function runFromWire(r: WireRun): ObservedRun {
     ...(r.closed && { closed: iso(r.closed) }),
     ...(closeReason && { closeReason }),
     inProgress: r.inProgress,
-    truncated: r.truncated,
+    ...(r.loadError && { loadError: r.loadError }),
     notes: r.notes,
     sizeBytes: Number(r.sizeBytes),
     formatVersion: r.formatVersion,
@@ -64,6 +45,7 @@ export function runFromWire(r: WireRun): ObservedRun {
     pauses: r.pauses.map((p) => ({
       start: p.start ? iso(p.start) : '',
       ...(p.end && { end: iso(p.end) }),
+      ...(p.reason && { reason: p.reason }),
       ...(p.error && { error: p.error }),
     })),
     conditioningChanges: r.conditioningChanges.map((c) => {
@@ -88,9 +70,9 @@ export function actorsOf(files: readonly ObservedFile[]): string[] {
   return files.flatMap((f) => EXCHANGES.exec(f.path)?.[1] ?? []).sort();
 }
 
-/** One file of a run, whole. */
-function fileBlob(ref: RunRef, path: string): Promise<Blob> {
-  return call(() => collect(controlClient.downloadObservedFile({ ...ref, path })));
+/** One file of a run, from its byte `offset` on. */
+function fileBlob(ref: RunRef, path: string, offset = 0): Promise<Blob> {
+  return call(() => collect(controlClient.downloadObservedFile({ ...ref, path, offset: BigInt(offset) })));
 }
 
 const downloadRun: DownloadRun = (ref, onProgress, signal) =>
@@ -105,29 +87,29 @@ export const observedRunsApi = {
   load: (): Promise<ObservedRun[]> =>
     call(async () => (await controlClient.listObservedRuns({})).runs.map(runFromWire)),
   /** One run with its files and the actors they name, or null when its scenario has no such run. */
-  loadRun: (ref: RunRef): Promise<RunWithFiles | null> =>
-    call(async () => {
-      const [wire] = (await controlClient.listObservedRuns(ref)).runs;
-      if (!wire) return null;
-      const { files: listed } = await controlClient.listObservedFiles(ref);
-      const files = listed.map((f) => ({ path: f.path, sizeBytes: Number(f.sizeBytes) }));
-      return { run: { ...runFromWire(wire), actors: actorsOf(files) }, files };
-    }),
-  /** One file as text, such as an actor's exchanges.jsonl. */
-  readText: async (ref: RunRef, path: string): Promise<string> => (await fileBlob(ref, path)).text(),
+  loadRun: async (ref: RunRef): Promise<RunWithFiles | null> => {
+    try {
+      const r = await call(() => controlClient.getObservedRun(ref));
+      const files = r.files.map((f) => ({ path: f.path, sizeBytes: Number(f.sizeBytes) }));
+      return r.run ? { run: { ...runFromWire(r.run), actors: actorsOf(files) }, files } : null;
+    } catch (e) {
+      if (e instanceof ApiError && e.failure === 'not-found') return null;
+      throw e;
+    }
+  },
+  /** One file from its byte `offset` on, for a file that grows. */
+  readFrom: async (ref: RunRef, path: string, offset: number): Promise<Uint8Array> =>
+    new Uint8Array(await (await fileBlob(ref, path, offset)).arrayBuffer()),
   /** Saves one file under its own name. */
   downloadFile: async (ref: RunRef, path: string): Promise<void> => {
     saveBlob(await fileBlob(ref, path), path.split('/').pop() ?? path);
   },
   /** Streams the whole run as a tar.gz and saves it; the signal cancels the stream. */
   downloadRun,
-  /** Deletes exactly these runs and says which went and how much they freed. */
-  deleteRuns: (refs: readonly RunRef[]): Promise<DeleteResult> =>
+  /** Deletes exactly these runs, one already gone included, and says how many bytes that freed. */
+  deleteRuns: (refs: readonly RunRef[]): Promise<number> =>
     call(async () => {
       const r = await controlClient.deleteObservedRuns({ runs: refs.map((ref) => ({ ...ref })) });
-      return {
-        deleted: r.deleted.map((d) => ({ scenarioId: d.scenarioId, runId: d.runId })),
-        reclaimedBytes: Number(r.spaceReclaimedBytes),
-      };
+      return Number(r.spaceReclaimedBytes);
     }),
 };

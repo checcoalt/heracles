@@ -21,7 +21,7 @@ type Start struct {
 }
 
 // StartNodes waits until every node in nodes has asked the front for the
-// start (WAIT_START), or until timeout passes, then sets the start instant
+// start (WAIT_START) or has exited, or until timeout passes, then sets the start instant
 // margin from now. It returns the instant and the nodes that had not asked.
 // The instant is set once: a later call returns the one already set. It fails
 // only when ctx ends first or the clock cannot be read.
@@ -37,6 +37,12 @@ func (m *Manager) StartNodes(ctx context.Context, nodes []string, margin, timeou
 	logging.Trace(ctx, nil, "signal start set", "nodes", len(nodes), "missing", missing,
 		"monotonic", start.Monotonic, "wall", start.Wall)
 	return start, missing, nil
+}
+
+// NodeExited tells that node's container has stopped, so StartNodes waits for it no
+// longer. Started again, it gets the instant already set.
+func (m *Manager) NodeExited(node string) {
+	m.front.register(node)
 }
 
 // setStart sets the start instant margin from now, once, and returns the
@@ -61,8 +67,8 @@ func MonotonicNow() (time.Duration, error) {
 	return time.Duration(ts.Nano()), nil
 }
 
-// awaitNodes waits until every node in nodes has asked for the start, or
-// timeout passes, and returns those that have not; it fails only when ctx
+// awaitNodes waits until every node in nodes has asked for the start or has
+// exited, or timeout passes, and returns those that have not; it fails only when ctx
 // ends first.
 func (f *front) awaitNodes(ctx context.Context, nodes []string, timeout time.Duration) ([]string, error) {
 	timer := time.NewTimer(timeout)
@@ -82,7 +88,7 @@ func (f *front) awaitNodes(ctx context.Context, nodes []string, timeout time.Dur
 	}
 }
 
-// missing returns the nodes of nodes that have not asked for the start.
+// missing returns the nodes of nodes that neither asked for the start nor exited.
 func (f *front) missing(nodes []string) []string {
 	f.waitMu.Lock()
 	defer f.waitMu.Unlock()

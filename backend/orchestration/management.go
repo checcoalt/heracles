@@ -56,6 +56,11 @@ const (
 // VMImageInfo aliases vmimage.Info: what a vm image's first bytes say.
 type VMImageInfo = vmimage.Info
 
+// DetectVMImage tells what a file is from its first bytes, before it is uploaded.
+func DetectVMImage(header []byte) VMImageInfo {
+	return vmimage.Detect(header)
+}
+
 // VMImageFile aliases vmimage.File: a vm image as it is on disk.
 type VMImageFile = vmimage.File
 

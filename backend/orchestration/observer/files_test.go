@@ -6,7 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -48,7 +48,7 @@ func tarOf(t *testing.T, entries ...[2]string) *bytes.Buffer {
 // entry climbing out with ".." stays under the copied path's parent, and a
 // file copied twice is overwritten.
 func TestCollectFilesExtractsUnderTheContainerPath(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	archive := tarOf(t,
 		[2]string{"workspace/", ""},
 		[2]string{"workspace/notebook.md", "# notes\n"},
@@ -82,10 +82,10 @@ func TestCollectFilesExtractsUnderTheContainerPath(t *testing.T) {
 	}
 }
 
-// TestCollectFilesErrors checks a corrupt or truncated archive, the budget
-// running out and an unwritable destination are reported.
+// TestCollectFilesErrors checks a corrupt or truncated archive and an unwritable
+// destination are reported.
 func TestCollectFilesErrors(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	if err := r.CollectFiles(t.Context(), FilesDir("n"), "/f", strings.NewReader("not a tar archive at all, really not")); err == nil {
 		t.Fatal("a corrupt archive was accepted")
 	}
@@ -96,12 +96,7 @@ func TestCollectFilesErrors(t *testing.T) {
 		t.Fatal("a truncated archive entry was accepted")
 	}
 
-	tight := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 2})
-	if err := tight.CollectFiles(t.Context(), FilesDir("n"), "/f", tarOf(t, [2]string{"f", "too large"})); !errors.Is(err, ErrTruncated) {
-		t.Fatalf("over budget = %v, want ErrTruncated", err)
-	}
-
-	blocked := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	blocked := openTestRun(t, 1<<20)
 	if err := os.WriteFile(filepath.Join(blocked.Dir, filesDir), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +110,7 @@ func TestCollectFilesErrors(t *testing.T) {
 
 // TestNoteRecordsMissingFiles checks notes accumulate in run.json.
 func TestNoteRecordsMissingFiles(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	if err := r.Note(t.Context(), "attacker: /home/agent/workspace not copied"); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +126,7 @@ func TestNoteRecordsMissingFiles(t *testing.T) {
 // at its container path, a repeat of the same bytes changes nothing, and
 // different bytes are noted while the first copy is kept.
 func TestRecordSeedKeepsTheFirstSeeding(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	if err := r.RecordSeed(t.Context(), "attacker", "/home/agent/policy.json", []byte(`{"strategy":1}`)); err != nil {
 		t.Fatalf("RecordSeed: %v", err)
 	}
@@ -160,20 +155,15 @@ func TestRecordSeedKeepsTheFirstSeeding(t *testing.T) {
 	}
 }
 
-// TestRecordSeedErrors checks a path naming no file, the budget running out
-// and an unwritable destination are reported.
+// TestRecordSeedErrors checks a path naming no file and an unwritable destination are
+// reported.
 func TestRecordSeedErrors(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	if err := r.RecordSeed(t.Context(), "n", "/", []byte("x")); err == nil {
 		t.Fatal("a seed at the container root was recorded")
 	}
 
-	tight := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 2})
-	if err := tight.RecordSeed(t.Context(), "n", "/f", []byte("too large")); !errors.Is(err, ErrTruncated) {
-		t.Fatalf("over budget = %v, want ErrTruncated", err)
-	}
-
-	blocked := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	blocked := openTestRun(t, 1<<20)
 	if err := os.WriteFile(filepath.Join(blocked.Dir, seedsDir), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +176,7 @@ func TestRecordSeedErrors(t *testing.T) {
 // its var/specs name, a repeat of the same bytes changes nothing, and a
 // different version is noted while the first is kept.
 func TestRecordSpecKeepsTheFirstVersion(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	if err := r.RecordSpec(t.Context(), "plc-a.json", []byte(`{"v":1}`)); err != nil {
 		t.Fatalf("RecordSpec: %v", err)
 	}
@@ -211,40 +201,72 @@ func TestRecordSpecKeepsTheFirstVersion(t *testing.T) {
 	}
 }
 
-// TestRecordSpecErrors checks a name naming no file and the budget running
-// out are reported.
+// TestRecordSpecErrors checks a name naming no file and a full disk are reported.
 func TestRecordSpecErrors(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	if !alone(t) {
+		return
+	}
+	r := openTestRun(t, 1<<20)
 	if err := r.RecordSpec(t.Context(), "", []byte("x")); err == nil {
 		t.Fatal("a spec with no name was recorded")
 	}
-	tight := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 2})
-	if err := tight.RecordSpec(t.Context(), "n.json", []byte("too large")); !errors.Is(err, ErrTruncated) {
-		t.Fatalf("over budget = %v, want ErrTruncated", err)
+	lift := limitFileSize(t, 3)
+	err := r.RecordSpec(t.Context(), "n.json", []byte("too large"))
+	lift()
+	if err == nil {
+		t.Fatal("a spec was recorded on a full disk")
+	}
+	if _, err := os.Stat(filepath.Join(r.Dir, specsDir, "n.json")); !os.IsNotExist(err) {
+		t.Fatalf("a spec cut short was left in the run: %v", err)
 	}
 }
 
-// TestCollectFilesChargesEveryEntry stops an archive of empty entries once
-// their headers exhaust the budget, so it cannot exhaust inodes for free.
-func TestCollectFilesChargesEveryEntry(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 10 * tarBlock})
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	for i := range 100 {
-		if err := tw.WriteHeader(&tar.Header{Name: "work/f" + strconv.Itoa(i), Typeflag: tar.TypeReg, Mode: 0o600}); err != nil {
-			t.Fatal(err)
-		}
+// TestCollectFilesEscapesANameThatIsNotUTF8 checks a name the API cannot carry is
+// written escaped, listed, and noted once.
+func TestCollectFilesEscapesANameThatIsNotUTF8(t *testing.T) {
+	scenarioDir := t.TempDir()
+	r, err := Open(t.Context(), scenarioDir, "plant", nil, at, testChunk)
+	if err != nil {
+		t.Fatal(err)
 	}
-	_ = tw.Close()
-	if err := r.CollectFiles(t.Context(), FilesDir("plc"), "/work", &buf); !errors.Is(err, ErrTruncated) {
-		t.Fatalf("CollectFiles = %v, want ErrTruncated", err)
+	if err := r.CollectFiles(t.Context(), FilesDir("agent"), "/data", tarOf(t, [2]string{"data/caf\xe9.txt", "x"}, [2]string{"data/\xc3\xa9\xff", "y"}, [2]string{"data/plain", "z"})); err != nil {
+		t.Fatalf("CollectFiles: %v", err)
+	}
+	files, err := ListFiles(t.Context(), scenarioDir, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, f := range files {
+		paths = append(paths, f.Path)
+	}
+	if want := []string{"files/agent/data/caf%E9.txt", "files/agent/data/plain", "files/agent/data/\u00e9%FF", "run.json"}; !slices.Equal(paths, want) {
+		t.Errorf("paths = %q, want %q", paths, want)
+	}
+	if notes := mustReadRecord(t, r.Dir).Notes; len(notes) != 1 || !strings.Contains(notes[0], "2 names of /data under files/agent are not UTF-8") {
+		t.Errorf("notes = %q", notes)
+	}
+}
+
+// TestCollectFilesTellsANameThatIsTaken checks a name that escapes to another file's, in
+// either order, keeps the first and counts the second as not written.
+func TestCollectFilesTellsANameThatIsTaken(t *testing.T) {
+	for _, names := range [][2]string{{"work/\xff", "work/%FF"}, {"work/%FF", "work/\xff"}} {
+		r := openTestRun(t, 1<<20)
+		err := r.CollectFiles(t.Context(), FilesDir("agent"), "/work", tarOf(t, [2]string{names[0], "first"}, [2]string{names[1], "second"}))
+		if err == nil || !strings.Contains(err.Error(), "1 of 2 entries not written") || !strings.Contains(err.Error(), "taken") {
+			t.Errorf("CollectFiles(%q) = %v, want the second counted", names, err)
+		}
+		if got := readChunk(t, filepath.Join(r.Dir, filesDir, "agent", "work", "%FF")); got != "first" {
+			t.Errorf("content of %q = %q, want the first", names, got)
+		}
 	}
 }
 
 // TestResetDirIsNewForEachReset checks the files of each container a reset replaces have
 // a place of their own, counted by node and by reset, a failed one included.
 func TestResetDirIsNewForEachReset(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	for _, step := range []struct{ node, action, want string }{
 		{"plc", ActionReset, "resets/plc/1"}, {"plc", ActionStop, "resets/plc/1"},
 		{"hmi", ActionReset, "resets/hmi/1"}, {"plc", ActionReset, "resets/plc/2"},

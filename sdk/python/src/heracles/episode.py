@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -17,7 +17,7 @@ from heracles.errors import (
     HeraclesError,
     NotFoundError,
 )
-from heracles.run import Run
+from heracles.run import Run, split_lines
 from heracles.signals import SignalSample
 from heracles.v1 import control_pb2
 
@@ -51,7 +51,7 @@ class Snapshot:
     name: str
     #: When it was written, by the host's clock.
     taken: datetime
-    #: Size of the saved guest state (RAM and devices); 0 when QEMU does not report it.
+    #: Size of the saved guest state (RAM and devices).
     size_bytes: int
 
     @classmethod
@@ -115,8 +115,9 @@ class Episode:
             self._stop_after(err)
             raise
         if status.phase != Phase.RUNNING:
+            why = f": {status.pause_reason}" if status.pause_reason else ""
             failure = EpisodeFailedError(
-                f"scenario {self._scenario.id!r} is {status.phase} right after its deploy"
+                f"scenario {self._scenario.id!r} is {status.phase} right after its deploy{why}"
             )
             self._stop_after(failure)
             raise failure
@@ -175,6 +176,28 @@ class Episode:
             signal_id: SignalSample(value=s.value, seq=s.seq)
             for signal_id, s in response.signals.items()
         }
+
+    def log(self, node: str, *, follow: bool = False, tail: int = 0) -> Generator[str, None, None]:
+        """Yield the lines of ``node``'s container log, stdout and stderr together.
+
+        Bytes that are not UTF-8 are replaced, and the carriage return a vm's serial
+        console writes before a line end is dropped. The log starts from its last ``tail``
+        lines, or from its first line when 0, and ends with what the node has
+        written, or, when ``follow`` is set, with the node: closing the iterator stops
+        it earlier.
+
+        Raises:
+            NotFoundError: When the scenario is not running or has no such node.
+            FailedPreconditionError: When the node's container is gone.
+            HeraclesError: When a line grows past ``MAX_READ_BYTES`` (64 MiB) without
+                an end.
+        """
+        request = control_pb2.LogsRequest(
+            scenario_id=self._scenario.id, node=node, follow=follow, tail=tail
+        )
+        slices = self._conn.download(self._conn.control.Logs, request)
+        for line in split_lines(piece.chunk for piece in slices):
+            yield line.removesuffix(b"\n").removesuffix(b"\r").decode(errors="replace")
 
     def condition_link(
         self,
@@ -256,7 +279,8 @@ class Episode:
         Raises:
             InvalidArgumentError: When ``name`` is not one word, starts with a
                 quote or is all digits.
-            FailedPreconditionError: When ``node`` is not a vm node.
+            FailedPreconditionError: When ``node`` is not a vm node, or does not run.
+            UnavailableError: When the vm is still booting.
         """
         request = control_pb2.SnapshotRequest(scenario_id=self._scenario.id, node=node, name=name)
         self._conn.lifecycle_call(self._conn.control.Snapshot, request)
@@ -265,8 +289,10 @@ class Episode:
         """Return the running vm ``node`` to the state ``snapshot`` saved under ``name``.
 
         Raises:
-            InvalidArgumentError: When ``name`` is refused, as by ``snapshot``.
-            FailedPreconditionError: When ``node`` is not a vm node.
+            NotFoundError: When the guest holds no snapshot so named; it runs on.
+            FailedPreconditionError: When ``node`` is not a vm node, or does not run.
+            UnavailableError: When the vm is still booting.
+            HeraclesError: When QEMU fails to load the snapshot; the node is then stopped.
         """
         request = control_pb2.RestoreSnapshotRequest(
             scenario_id=self._scenario.id, node=node, name=name
@@ -274,9 +300,14 @@ class Episode:
         self._conn.lifecycle_call(self._conn.control.RestoreSnapshot, request)
 
     def snapshots(self, node: str) -> list[Snapshot]:
-        """List the snapshots the running vm ``node`` holds."""
+        """List the snapshots the running vm ``node`` holds, newest first.
+
+        Raises:
+            FailedPreconditionError: When ``node`` is not a vm node, or does not run.
+            UnavailableError: When the vm is still booting.
+        """
         request = control_pb2.ListSnapshotsRequest(scenario_id=self._scenario.id, node=node)
-        response = self._conn.call(self._conn.control.ListSnapshots, request)
+        response = self._conn.lifecycle_call(self._conn.control.ListSnapshots, request)
         return [Snapshot.from_proto(s) for s in response.snapshots]
 
     def stop(self) -> None:

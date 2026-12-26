@@ -47,7 +47,7 @@ func oneSignal(value float64) func() map[string]SignalSample {
 // stream with its time on both clocks and the samples, and Stop is
 // idempotent.
 func TestSamplerWritesLines(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	var mu sync.Mutex
 	n := 0
 	ticked := make(chan struct{}, 10)
@@ -82,67 +82,58 @@ func TestSamplerWritesLines(t *testing.T) {
 	}
 }
 
-// TestSamplerStopsOnBudgetAndEncodeErrors checks running out of budget ends
-// the sampler quietly, while an unencodable sample ends it with a warning.
-func TestSamplerStopsOnBudgetAndEncodeErrors(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 10})
-	quiet := r.StartSignalSampler(time.Millisecond, hostClock, oneSignal(1), func(string) { t.Error("truncation warned") })
-	select {
-	case <-quiet.done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the sampler did not stop on truncation")
+// TestSamplerGoesOnAfterASampleThatFails checks a tick whose clock or whose values cannot
+// be recorded is told, a tick with nothing to record is not, and neither ends the
+// stream.
+func TestSamplerGoesOnAfterASampleThatFails(t *testing.T) {
+	r := openTestRun(t, 1<<20)
+	var told []string
+	w := r.newChunkWriter(".", signalsStream, jsonlExt, nil, func(m string) { told = append(told, m) })
+	broken := func() (time.Time, time.Duration, error) { return time.Time{}, 0, errors.New("no clock") }
+	writeSample(w, broken, oneSignal(1))
+	writeSample(w, hostClock, oneSignal(math.NaN()))
+	writeSample(w, hostClock, func() map[string]SignalSample { return nil })
+	writeSample(w, hostClock, oneSignal(2))
+	w.close()
+	if lines := readLines(t, filepath.Join(r.Dir, "signals-000001.jsonl")); len(lines) != 1 {
+		t.Fatalf("lines = %v, want the last sample alone", lines)
 	}
-	quiet.Stop()
-
-	warned := make(chan string, 1)
-	r2 := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
-	bad := r2.StartSignalSampler(time.Millisecond, hostClock, oneSignal(math.NaN()), func(m string) { warned <- m })
-	select {
-	case <-warned:
-	case <-time.After(2 * time.Second):
-		t.Fatal("an unencodable sample was not reported")
+	if len(told) != 2 || !strings.Contains(told[0], "no clock") || !strings.Contains(told[1], "signals: 2 records are missing") {
+		t.Fatalf("told %q", told)
 	}
-	bad.Stop()
 }
 
-// TestSamplerWarnsOnWriteError checks a stream that cannot be written ends
-// the sampler with a warning.
-func TestSamplerWarnsOnWriteError(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
-	if err := os.Chmod(r.Dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = os.Chmod(r.Dir, 0o750) }()
+// TestSamplerGoesOnAfterAWriteError checks lines that cannot be written are told, and the
+// ones after are recorded.
+func TestSamplerGoesOnAfterAWriteError(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes through a read-only directory")
 	}
-	warned := make(chan string, 1)
-	s := r.StartSignalSampler(time.Millisecond, hostClock, oneSignal(1), func(m string) { warned <- m })
-	select {
-	case <-warned:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the write error was not reported")
+	r := openTestRun(t, 1<<20)
+	if err := os.Chmod(r.Dir, 0o500); err != nil {
+		t.Fatal(err)
 	}
-	s.Stop()
-}
-
-// TestSamplerWarnsOnClockError checks a clock that cannot be read ends the
-// sampler with a warning and writes no line.
-func TestSamplerWarnsOnClockError(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
-	warned := make(chan string, 1)
-	broken := func() (time.Time, time.Duration, error) { return time.Time{}, 0, errors.New("no clock") }
-	s := r.StartSignalSampler(time.Millisecond, broken, oneSignal(1), func(m string) { warned <- m })
+	told := make(chan string, 2)
+	s := r.StartSignalSampler(time.Millisecond, hostClock, oneSignal(1), func(m string) { told <- m })
 	select {
-	case m := <-warned:
-		if !strings.Contains(m, "no clock") {
-			t.Fatalf("warning = %q, want the clock error", m)
+	case <-told:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the write error was not told")
+	}
+	if err := os.Chmod(r.Dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	stream := filepath.Join(r.Dir, "signals-000001.jsonl")
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+		if info, err := os.Stat(stream); err == nil && info.Size() > 0 {
+			break
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the clock error was not reported")
+		if time.Now().After(deadline) {
+			t.Fatal("the sampler did not go on")
+		}
 	}
 	s.Stop()
-	if _, err := os.Stat(filepath.Join(r.Dir, "signals-000001.jsonl")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("stat the stream = %v, want no line written", err)
+	if len(readLines(t, stream)) == 0 {
+		t.Fatal("no line recorded after the failure")
 	}
 }

@@ -2,6 +2,7 @@ import { count } from '../../format/plural';
 import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
+  Banner,
   Breadcrumb,
   Button,
   EmptyState,
@@ -16,18 +17,12 @@ import { CopyIcon, DownloadIcon, LogIcon, TrashIcon } from '../../icons';
 import { DeleteRunsDialog } from './dialogs';
 import { DownloadList, useRunDownloads, type DownloadRun } from './downloads';
 import { OutcomeTags } from './ObservedRunsPage';
+import { RunConversation } from './RunConversation';
 import { RunFiles } from './RunFiles';
 import { RunModelCalls } from './RunModelCalls';
 import { RunOverview } from './RunOverview';
 import { startedText } from './runs';
-import {
-  KNOWN_FORMAT,
-  type DeleteResult,
-  type ObservedRun,
-  type RunRef,
-  type RunWithFiles,
-  type ScenarioRef,
-} from './types';
+import { KNOWN_FORMAT, type ObservedRun, type RunRef, type RunWithFiles, type ScenarioRef } from './types';
 import './ObservedRunsPage.css';
 import { errorMessage } from '../../format/errorMessage';
 import { useResource } from '../../hooks/useResource';
@@ -37,31 +32,32 @@ export interface RunPageProps {
   /** The run to show; read from the route when left out. */
   scenarioId?: string;
   runId?: string;
-  /** Reads the run and its files (ListObservedRuns, ListObservedFiles); null when it does not exist. */
+  /** Reads the run and its files (GetObservedRun); null when it does not exist. */
   loadRun: (ref: RunRef) => Promise<RunWithFiles | null>;
-  /** Reads one file as text (DownloadObservedFile), for exchanges.jsonl. */
-  readText: (ref: RunRef, path: string) => Promise<string>;
+  /** Reads one file from a byte on (DownloadObservedFile), for the model calls of an actor. */
+  readFrom: (ref: RunRef, path: string, offset: number) => Promise<Uint8Array>;
   /** Saves one file (DownloadObservedFile). */
   downloadFile: (ref: RunRef, path: string) => Promise<void>;
   /** Streams the run as a tar.gz (DownloadObservedRun). */
   downloadRun: DownloadRun;
-  deleteRuns: (refs: readonly RunRef[]) => Promise<DeleteResult>;
+  /** Deletes the run (DeleteObservedRuns) and gives the bytes freed. */
+  deleteRuns: (refs: readonly RunRef[]) => Promise<number>;
   scenarios: readonly ScenarioRef[];
   /** How often the run and its files refresh while the run is recording. */
   pollMs?: number;
 }
 
-type Tab = 'overview' | 'files' | 'model';
+type Tab = 'overview' | 'files' | 'model' | 'conversation';
 
 /**
  * One observed run: what happened (facts, timeline, notes, the SDK), its files by kind and, for a
- * run with actor nodes, their model calls. It downloads whole or file by file, and deletes.
+ * run with actor nodes, their conversations and their model calls. It downloads whole or file by file, and deletes.
  */
 export function RunPage(props: RunPageProps) {
   const params = useParams();
   const scenarioId = props.scenarioId ?? params.scenario ?? '';
   const runId = props.runId ?? params.run ?? '';
-  const { loadRun, readText, downloadFile, downloadRun, deleteRuns, scenarios, pollMs = 5000 } = props;
+  const { loadRun, readFrom, downloadFile, downloadRun, deleteRuns, scenarios, pollMs = 5000 } = props;
   const ref = useMemo(() => ({ scenarioId, runId }), [scenarioId, runId]);
   const toast = useToast();
   const navigate = useNavigate();
@@ -105,16 +101,16 @@ export function RunPage(props: RunPageProps) {
       });
   };
 
-  const readCalls = useCallback((path: string) => readText(ref, path), [readText, ref]);
+  const readOn = useCallback((path: string, offset: number) => readFrom(ref, path, offset), [readFrom, ref]);
 
   const remove = async (targets: readonly ObservedRun[]) => {
-    const result = await deleteRuns(
+    const freed = await deleteRuns(
       targets.map(({ scenarioId: s, runId: r }) => ({ scenarioId: s, runId: r })),
     );
     toast({
       tone: 'success',
       text: `Deleted run ${runId}.`,
-      detail: `${formatBytes(result.reclaimedBytes)} freed.`,
+      detail: `${formatBytes(freed)} freed.`,
     });
     void navigate('/observed-runs');
   };
@@ -168,12 +164,16 @@ export function RunPage(props: RunPageProps) {
   }
 
   const { run, files } = data;
-  const newer = run.formatVersion > KNOWN_FORMAT;
+  const unreadable =
+    run.loadError ??
+    (run.formatVersion === KNOWN_FORMAT
+      ? undefined
+      : `Recorded in format ${String(run.formatVersion)}; this version reads ${String(KNOWN_FORMAT)}`);
   const tabParam = search.get('tab');
   const tab: Tab =
-    tabParam === 'files' || (tabParam === 'model' && run.actors.length > 0)
+    tabParam === 'files' || ((tabParam === 'model' || tabParam === 'conversation') && run.actors.length > 0)
       ? tabParam
-      : newer
+      : unreadable
         ? 'files'
         : 'overview';
   const select = (id: string) => {
@@ -184,11 +184,7 @@ export function RunPage(props: RunPageProps) {
     {
       id: 'overview',
       label: 'Overview',
-      ...(newer
-        ? {
-            disabledReason: `Recorded in format ${String(run.formatVersion)}; this version reads up to ${String(KNOWN_FORMAT)}. The files still download.`,
-          }
-        : {}),
+      ...(unreadable && { disabledReason: 'The record of the run cannot be read.' }),
       panel: <RunOverview run={run} scenarioName={scenarioName} fileCount={files.length} now={now} />,
     },
     {
@@ -200,12 +196,17 @@ export function RunPage(props: RunPageProps) {
     ...(run.actors.length > 0
       ? [
           {
+            id: 'conversation',
+            label: 'Conversation',
+            panel: <RunConversation run={run} read={readOn} visible={tab === 'conversation'} />,
+          },
+          {
             id: 'model',
             label: 'Model calls',
             panel: (
               <RunModelCalls
                 run={run}
-                readText={readCalls}
+                read={readOn}
                 sizeOf={(path) => files.find((f) => f.path === path)?.sizeBytes}
                 onDownload={saveFile}
                 onCopy={(id) => {
@@ -269,6 +270,11 @@ export function RunPage(props: RunPageProps) {
           onRetry={reload}
           refreshing={refreshing}
         />
+      )}
+      {unreadable && (
+        <Banner tone="warning" title="What this run recorded about itself cannot be read.">
+          {`${unreadable}. The files are listed, and download.`}
+        </Banner>
       )}
       <DownloadList downloads={downloads} onCancel={cancel} />
       <Tabs label="Run views" tabs={tabs} selected={tab} onSelect={select} />

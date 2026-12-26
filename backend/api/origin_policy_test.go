@@ -14,9 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/orchestration/session"
-
 	"heracles/backend/config"
+	"heracles/backend/orchestration/session"
 
 	"github.com/coder/websocket"
 )
@@ -257,7 +256,7 @@ func TestOriginPolicyGuardsWebSockets(t *testing.T) {
 	srv := httptest.NewUnstartedServer(nil)
 	addr := srv.Listener.Addr().String()
 	mux := http.NewServeMux()
-	mux.Handle(NewShellHandler(ctrl, config.Shell{ReadBufferBytes: 4096, MaxTerminalDimension: 1000}, slog.New(slog.DiscardHandler)))
+	mux.Handle(NewShellHandler(ctrl, time.Minute, slog.New(slog.DiscardHandler)))
 	srv.Config.Handler = NewOriginPolicy([]string{"http://localhost:5174"}, []string{"localhost:5174"}, slog.New(slog.DiscardHandler)).Wrap(mux)
 	srv.Start()
 	defer srv.Close()

@@ -2,7 +2,6 @@
   "format_version": 2,
   "id": "20261007T120000Z",
   "scenario": "demo",
-  "revision": "rev-1",
   "source": {
     "tree": "8f9d2e1c0b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
     "commit": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
@@ -49,7 +48,8 @@
       "error": "node \"rtu\": freezer busy"
     },
     {
-      "start": "2026-10-07T12:00:02.5Z"
+      "start": "2026-10-07T12:00:02.5Z",
+      "reason": "the disk of the observer runs has less than 64.0 MiB free"
     }
   ],
   "conditioning_changes": [
@@ -70,6 +70,7 @@
   ],
   "closed": {
     "at": "2026-10-07T12:00:03Z",
-    "reason": "destroy"
+    "reason": "destroy",
+    "files_bytes": 449
   }
 }

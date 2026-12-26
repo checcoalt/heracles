@@ -299,7 +299,8 @@ func TestATypeUpdateLeavesPlacedNodesAlone(t *testing.T) {
 	box := func(ref string) schema.Node {
 		return schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: ref}}
 	}
-	if err := o.CreateNodeType(ctx, "my_box", box("debian:12-slim")); err != nil {
+	typeRev, err := o.CreateNodeType(ctx, "my_box", box("debian:12-slim"))
+	if err != nil {
 		t.Fatal(err)
 	}
 	writeType(t, scenarios, "my_box", "image: \"debian:12-slim\"\n")
@@ -308,12 +309,7 @@ func TestATypeUpdateLeavesPlacedNodesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	types, err := o.ListNodeTypes(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	typeRev, err := o.UpdateNodeType(ctx, "my_box", types[0].Revision, box("alpine:3.20"))
-	if err != nil {
+	if typeRev, err = o.UpdateNodeType(ctx, "my_box", typeRev, box("alpine:3.20")); err != nil {
 		t.Fatal(err)
 	}
 	if err := o.DeleteNodeType(ctx, "my_box", typeRev); err != nil {
@@ -338,7 +334,7 @@ func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 		"Export":            func() error { _, err := o.Export(ctx, "demo", false); return err },
 		"CreateScenario":    func() error { return o.CreateScenario(ctx, "new", "New", "", "", "") },
 		"DuplicateScenario": func() error { return o.DuplicateScenario(ctx, "demo", "copy", "Copy") },
-		"RenderNodeType":    func() error { _, err := o.RenderNodeType(ctx, "custom", node); return err },
+		"NodeTypeFile":      func() error { _, _, err := o.NodeTypeFile(ctx, "custom"); return err },
 		"GetScenario":       func() error { _, _, err := o.GetScenario(ctx, "demo"); return err },
 		"PutTopology": func() error {
 			_, err := o.PutTopology(ctx, "demo", "any", schema.Topology{})
@@ -347,7 +343,7 @@ func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 		"Delete":          func() error { err := o.Delete(ctx, "demo", "any"); return err },
 		"UpdateMetadata":  func() error { _, err := o.UpdateMetadata(ctx, "demo", "any", "d", "i"); return err },
 		"ListNodeTypes":   func() error { _, err := o.ListNodeTypes(ctx); return err },
-		"CreateNodeType":  func() error { return o.CreateNodeType(ctx, "my_box", node) },
+		"CreateNodeType":  func() error { _, err := o.CreateNodeType(ctx, "my_box", node); return err },
 		"UpdateNodeType":  func() error { _, err := o.UpdateNodeType(ctx, "my_box", "r1", node); return err },
 		"DeleteNodeType":  func() error { return o.DeleteNodeType(ctx, "my_box", "r1") },
 		"GetScenarioFile": func() error { _, _, err := o.GetScenarioFile(ctx, "demo", "files/x.py"); return err },
@@ -364,7 +360,7 @@ func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 			return err
 		},
 		"ListVMImages":       func() error { _, err := o.ListVMImages(ctx); return err },
-		"InspectVMImage":     func() error { _, err := o.InspectVMImage(ctx, "disk.qcow2", nil); return err },
+		"ListVMImageUsers":   func() error { _, err := o.ListVMImageUsers(ctx); return err },
 		"DeleteVMImage":      func() error { return o.DeleteVMImage(ctx, "disk.qcow2") },
 		"BeginImport":        func() error { _, _, err := o.BeginImport(ctx, "new", 1); return err },
 		"BeginVMImageUpload": func() error { _, _, err := o.BeginVMImageUpload(ctx, "disk.qcow2", 1); return err },

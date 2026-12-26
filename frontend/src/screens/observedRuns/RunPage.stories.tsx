@@ -39,11 +39,14 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A truncated run with a node exit, a conditioning change, a note and two actors. */
+/** A run with a node exit, a conditioning change, a pause on a full disk and two actors. */
 export const Overview: Story = at(sample('swat-stage-1', 2));
 
 /** The same run, its files by kind. */
 export const Files: Story = at(sample('swat-stage-1', 2), 'files');
+
+/** What an actor and its models said. */
+export const Conversation: Story = at(sample('swat-stage-1', 1), 'conversation');
 
 /** The model calls of its actors: a failover after 529, a timeout, a line cut short. */
 export const ModelCalls: Story = at(sample('swat-stage-1', 1), 'model');
@@ -58,7 +61,10 @@ export const CutShort: Story = at(sample('dam-testbed', 1));
 export const Failed: Story = at(sample('water-tank-lab'));
 
 /** Recorded in a newer format: the page opens on the files. */
-export const NewerFormat: Story = at(sample('modbus-basics', 1));
+export const NewerFormat: Story = at(sample('modbus-basics', 2));
+
+/** Its record cannot be read: the page opens on the files and says why. */
+export const Unreadable: Story = at(sample('modbus-basics', 1));
 
 /** The route names a run that is not there. */
 export const NotFound: Story = at({ ...sample('dam-testbed'), runId: '20200101T000000Z' });

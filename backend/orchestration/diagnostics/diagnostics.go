@@ -13,11 +13,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/hardware"
+	"heracles/backend/logging"
 
 	"golang.org/x/sys/unix"
 )
@@ -169,8 +169,6 @@ type Service struct {
 	devices DeviceProbe
 	host    HostProbe
 	checks  []check
-	// kvmMissing is the last verdict of the kvm check.
-	kvmMissing atomic.Bool
 }
 
 // check is one registered diagnostic: the fixed fields of its Result and the
@@ -248,13 +246,6 @@ func (s *Service) RunAll(ctx context.Context) []Result {
 	}
 	wg.Wait()
 	return results
-}
-
-// KVMUsable reports whether vm nodes can run under KVM, as the last run of the
-// kvm check that could tell found it; true before there is one. It probes
-// nothing.
-func (s *Service) KVMUsable() bool {
-	return !s.kvmMissing.Load()
 }
 
 // checkDocker verifies the Docker daemon answers, telling a permission
@@ -418,24 +409,10 @@ func (s *Service) checkDiskSpace(ctx context.Context) outcome {
 		return outcome{status: StatusWarning, detail: fmt.Sprintf("Could not read the free space of %s: %v", dir, err)}
 	case free < s.cfg.MinFreeBytes:
 		return outcome{status: StatusWarning,
-			detail:  fmt.Sprintf("%s has %s free, below the %s observed runs may need", dir, formatBytes(free), formatBytes(s.cfg.MinFreeBytes)),
+			detail:  fmt.Sprintf("%s has %s free, below the %s observed runs may need", dir, logging.FormatBytes(free), logging.FormatBytes(s.cfg.MinFreeBytes)),
 			fixHint: "Delete old observed runs, or free space on that filesystem"}
 	}
-	return outcome{status: StatusOK, detail: fmt.Sprintf("%s has %s free", dir, formatBytes(free))}
-}
-
-// formatBytes renders n in the largest binary unit that keeps it at least 1.
-func formatBytes(n uint64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := uint64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+	return outcome{status: StatusOK, detail: fmt.Sprintf("%s has %s free", dir, logging.FormatBytes(free))}
 }
 
 // checkHomePath verifies, when the backend runs in a container, that the
@@ -546,17 +523,12 @@ func (s *Service) checkTun(ctx context.Context) outcome {
 	return s.checkVMDevice(ctx, deployment.TunDevice, "no vm node can start", "Load the tun module: sudo modprobe tun")
 }
 
-// checkKVM warns when no vm node could be given the KVM device, and keeps the
-// verdict for KVMUsable.
+// checkKVM warns when no vm node could be given the KVM device.
 func (s *Service) checkKVM(ctx context.Context) outcome {
-	o := s.checkVMDevice(ctx, deployment.KVMDevice, "a vm node starts only with accel: emulated",
+	return s.checkVMDevice(ctx, deployment.KVMDevice, "a vm node starts only with accel: emulated",
 		"Enable hardware virtualization (VT-x/AMD-V in the BIOS, or nested virtualization in the\n"+
 			"hypervisor: nestedVirtualization=true under [wsl2] in .wslconfig on WSL2) and load the module of\n"+
 			"the CPU's vendor: sudo modprobe kvm_intel, or sudo modprobe kvm_amd")
-	if o.status != StatusInfo {
-		s.kvmMissing.Store(o.status == StatusWarning)
-	}
-	return o
 }
 
 // checkVMDevice looks for a device from a container of the image vm nodes run,

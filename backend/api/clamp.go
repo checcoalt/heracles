@@ -14,7 +14,7 @@ func clampInt32(n int) int32 {
 	return int32(n) // #nosec G115 -- bounded just above.
 }
 
-// clampToInt64 narrows a byte total to the wire's int64, saturating instead of wrapping.
+// clampToInt64 narrows a number of bytes to the wire's int64, saturating instead of wrapping.
 func clampToInt64(v uint64) int64 {
 	if v > math.MaxInt64 {
 		return math.MaxInt64

@@ -1,13 +1,12 @@
 package session
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"io"
 	"time"
 
 	"heracles/backend/domain/deployment"
+	"heracles/backend/domain/deployment/qmp"
 	"heracles/backend/domain/medium/ethernet"
 	"heracles/backend/domain/medium/signalloop"
 	"heracles/backend/domain/scenario/storage"
@@ -18,7 +17,7 @@ var (
 	ErrNotRunning     = errors.New("scenario is not running")
 	ErrAlreadyRunning = errors.New("scenario is already running")
 	ErrNodeNotFound   = errors.New("node not found in scenario")
-	ErrNotAVMNode     = errors.New("node has no guest framebuffer; display is only supported for vm nodes")
+	ErrNotAVMNode     = errors.New("the node is not a vm")
 	ErrSignalNotFound = errors.New("signal not found in scenario")
 	// ErrWrongPhase reports an operation asked for in a phase that does not allow it.
 	ErrWrongPhase = errors.New("refused in this phase")
@@ -28,6 +27,17 @@ var (
 	// ErrNoContainer reports the start of a node whose reset failed after its container
 	// was removed.
 	ErrNoContainer = errors.New("it has no container: reset the node to make one")
+	// ErrNodeNotRunning reports a call that needs a node's container while it is
+	// stopped, frozen by a pause, or gone.
+	ErrNodeNotRunning = errors.New("the node is not running")
+	// ErrNoDisplay reports the display of a vm that has a serial console alone.
+	ErrNoDisplay = errors.New("the vm has no graphical display")
+	// ErrInvalidSnapshotName and ErrSnapshotNotFound are qmp's.
+	ErrInvalidSnapshotName = qmp.ErrInvalidName
+	ErrSnapshotNotFound    = qmp.ErrSnapshotNotFound
+	// ErrNoSpace refuses the resume of a recorded scenario while the disk of its run has
+	// less free space than the observer keeps.
+	ErrNoSpace = errors.New("too little free space to record the run")
 	// ErrLinkNotFound reports an endpoint that terminates no wired link.
 	ErrLinkNotFound = ethernet.ErrNoWiredLink
 	// ErrLinkNotWired reports a wired link whose cable is out because one of
@@ -42,14 +52,9 @@ var (
 	// ErrDockerRefused reports an operation the Docker daemon refused in the
 	// resource's present state, such as the removal of an image in use.
 	ErrDockerRefused = errors.New("the docker daemon refused")
-	// ErrVMNotReady reports a QMP operation on a vm whose monitor did not
-	// answer within vmMonitorTimeout, most likely because QEMU is still
-	// starting; the caller may try again later.
-	ErrVMNotReady = errors.New("the vm's monitor is not up yet; try again when the vm has booted")
-	// ErrVMMonitorBusy reports a QMP operation whose bridge reached the
-	// vm's monitor but got no greeting: QEMU serves one monitor client at a
-	// time and another one holds it.
-	ErrVMMonitorBusy = errors.New("the vm's monitor is held by another client")
+	// ErrVMNotReady reports a vm whose guest does not serve yet what the call
+	// needs, its console, its display or its monitor; the caller may try again.
+	ErrVMNotReady = errors.New("the vm is not ready yet; try again when it has booted")
 )
 
 // DockerError marks err, the outcome of an operation that goes through the
@@ -105,22 +110,13 @@ func (p Phase) String() string {
 	}
 }
 
-// ShellSession is an open interactive shell into a node's container.
-type ShellSession interface {
-	io.Reader
-	io.Writer
-	Resize(ctx context.Context, rows, cols uint) error
-	io.Closer
-}
+// ShellSession aliases deployment.ShellSession: an open interactive terminal into
+// a node.
+type ShellSession = deployment.ShellSession
 
-// NodeMetrics is one node's observed resource usage.
-type NodeMetrics struct {
-	Node          string
-	CPUPercent    float64
-	MemBytes      uint64
-	MemLimitBytes uint64
-	UptimeSeconds int64
-}
+// NodeMetrics aliases deployment.ContainerMetrics: one node's observed resource
+// usage.
+type NodeMetrics = deployment.ContainerMetrics
 
 // Signal is one signal of the field bus as it is now.
 type Signal = signalloop.Signal
@@ -169,6 +165,9 @@ type Status struct {
 	Phase Phase
 	// Failure is why the scenario is in PhaseFailed; empty in any other phase.
 	Failure string
+	// PauseReason is why the observer paused the scenario; empty in any other phase and
+	// for a pause that was asked for.
+	PauseReason string
 	// RunID is the observer run this execution writes into; empty for a
 	// scenario with no session, one not recorded, or one that has not opened it
 	// yet.
@@ -186,7 +185,9 @@ type NodeStatus struct {
 	// Image is the reference the container was created from.
 	Image string
 	// State is the container's lifecycle word, or "gone" for a node without one.
-	State    string
+	State string
+	// Uptime is how long the container has been running, zero in any other state.
+	Uptime   time.Duration
 	Health   string
 	ExitCode int
 	IP       string

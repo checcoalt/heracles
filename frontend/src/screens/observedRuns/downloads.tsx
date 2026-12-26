@@ -82,7 +82,10 @@ export interface DownloadListProps {
   onCancel: (key: string) => void;
 }
 
-/** The whole-run downloads in progress, one progress bar each, with Cancel. */
+/**
+ * The whole-run downloads in progress, each with the bytes received and Cancel. The size of a
+ * compressed archive is not known before its end, so the bar tells no share.
+ */
 export function DownloadList({ downloads, onCancel }: DownloadListProps) {
   if (downloads.length === 0) return null;
   return (
@@ -91,8 +94,7 @@ export function DownloadList({ downloads, onCancel }: DownloadListProps) {
         <Progress
           key={d.key}
           label={`Downloading ${archiveName(d.run)}`}
-          value={d.run.sizeBytes > 0 ? Math.min(1, d.received / d.run.sizeBytes) : 0}
-          valueText={`${formatBytes(d.received)} of ${d.run.inProgress ? 'about ' : ''}${formatBytes(d.run.sizeBytes)}`}
+          valueText={`${formatBytes(d.received)} received`}
           action={
             <Button
               label="Cancel"

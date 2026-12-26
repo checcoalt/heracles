@@ -32,7 +32,7 @@ import {
   type TabId,
 } from '../../features/nodeTypes/nodeTypeForm';
 import { useNodeTypes } from './store';
-import type { CustomNodeType, Runtime } from '../../features/nodeTypes/types';
+import type { CustomNodeType, NodeTypeFile, Runtime } from '../../features/nodeTypes/types';
 import { EMPTY_IMAGE } from '../../features/nodeTypes/defaults';
 import './MyNodesPage.css';
 import { useUnloadWarning } from '../../features/leave/useUnloadWarning';
@@ -129,7 +129,7 @@ export function NodeTypeEditorPage() {
         />
       </div>
     );
-  if (stored.image?.source === 'packages') return <ReadOnly type={stored} render={store.render} />;
+  if (stored.image?.source === 'packages') return <ReadOnly type={stored} read={store.file} />;
   return <Editor key={id} base={stored} runtime={stored.runtime} taken={types} store={store} />;
 }
 
@@ -220,13 +220,7 @@ function Missing({
 }
 
 /** A package-list image: this form cannot carry it, so it shows its file and offers a copy. */
-function ReadOnly({
-  type,
-  render,
-}: {
-  type: CustomNodeType;
-  render: (t: CustomNodeType) => Promise<string>;
-}) {
+function ReadOnly({ type, read }: { type: CustomNodeType; read: (id: string) => Promise<NodeTypeFile> }) {
   return (
     <div className="hs-page sc-mn-page">
       <Breadcrumb trail={[{ label: 'My nodes', href: '/my-nodes' }]} current={type.name} />
@@ -235,7 +229,7 @@ function ReadOnly({
         This type builds its image from a package list, which this form cannot edit. Edit its file, or
         duplicate it into a Dockerfile type.
       </Banner>
-      <TypeFile type={type} render={render} />
+      <TypeFile id={type.id} read={read} />
     </div>
   );
 }
@@ -252,12 +246,18 @@ interface EditorProps {
 
 type Dialog = 'yaml' | 'duplicate' | 'delete' | null;
 
+/** A stored type as the form starts from it. */
+const asSaved = (t: CustomNodeType) => ({ draft: toDraft(t), revision: t.revision });
+
 /** The form itself. */
 function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
   const navigate = useNavigate();
   const toast = useToast();
   const isNew = base === null;
-  const [saved, setSaved] = useState<Draft>(() => (base ? toDraft(base) : newDraft(runtime)));
+  // The type the draft started from, at its revision: the library, once read again, may hold a newer one.
+  const [{ draft: saved, revision }, setSaved] = useState(() =>
+    base ? asSaved(base) : { draft: newDraft(runtime), revision: '' },
+  );
   const [draft, setDraft] = useState<Draft>(() => (disk ? { ...saved, vm: { ...saved.vm, disk } } : saved));
   const [idEdited, setIdEdited] = useState(!isNew);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
@@ -324,7 +324,7 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
     }
     const theirs = store.snapshot().types.find((t) => t.id === saved.id);
     if (!theirs) return;
-    setSaved(toDraft(theirs));
+    setSaved(asSaved(theirs));
     setDraft(toDraft(theirs));
     setConflict(false);
   };
@@ -346,7 +346,7 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
     setBusy(true);
     let next: CustomNodeType;
     try {
-      next = await store.put(fromDraft(draft, base ?? { revision: '' }), { create: isNew, force });
+      next = await store.put(fromDraft(draft, { revision }), { create: isNew, force });
     } catch (e) {
       // Someone saved the type since it was opened: the page asks which copy wins.
       if (e instanceof ApiError && e.failure === 'conflict' && !isNew) setConflict(true);
@@ -361,7 +361,7 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
       setBusy(false);
     }
     const fresh = toDraft(next);
-    setSaved(fresh);
+    setSaved({ draft: fresh, revision: next.revision });
     setDraft(fresh);
     setConflict(false);
     setSubmitted(false);
@@ -508,7 +508,7 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
       <SaveBar
         count={isNew ? Math.max(1, changes) : changes}
         busy={busy}
-        {...(!isNew && { hint: `Saved to ${draft.id}.yaml.` })}
+        {...(!isNew && { hint: `Save writes ${draft.id}.yaml whole: comments put in it by hand are lost.` })}
         {...(isNew && { countLabel: () => 'Not created yet' })}
         onSave={() => void save()}
         onDiscard={discard}
@@ -526,8 +526,8 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
       />
       {current && dialog === 'yaml' && (
         <YamlDrawer
-          render={store.render}
-          type={current}
+          id={current.id}
+          read={store.file}
           onClose={() => {
             setDialog(null);
           }}

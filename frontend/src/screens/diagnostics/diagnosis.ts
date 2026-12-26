@@ -1,6 +1,6 @@
 import { count } from '../../format/plural';
 import type { BannerTone, CheckItem, CheckStatus } from '../../components';
-import type { CheckLevel, CheckResult } from './types';
+import type { CheckLevel, CheckResult } from '../../features/diagnostics/types';
 import type { HostUsage } from '../../features/hostUsage/types';
 
 const STATUS: Record<CheckLevel, CheckStatus> = {

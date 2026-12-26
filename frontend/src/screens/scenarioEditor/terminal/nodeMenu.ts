@@ -1,17 +1,18 @@
 import type { MenuEntry } from '../../../components';
-import { LogIcon, TerminalIcon } from '../../../icons';
+import { AssistantIcon, LogIcon, TerminalIcon } from '../../../icons';
+import type { NodeTabKind } from '../types';
 import type { TerminalNode } from './types';
 
 /** Why nothing can open while no node runs. */
 export const NO_NODE_RUNNING = 'Deploy the scenario to open node logs and shells.';
 
 /**
- * The entries of the + menu: each running node's logs and shell, or one unavailable entry when no
+ * The entries of the + menu: each running node's logs and shell, and an actor's conversation, or one unavailable entry when no
  * node runs.
  */
 export function nodeMenuEntries(
   nodes: readonly TerminalNode[],
-  onOpen: (node: string, kind: 'logs' | 'shell') => void,
+  onOpen: (node: string, kind: NodeTabKind) => void,
 ): MenuEntry[] {
   const running = nodes.filter((n) => n.running);
   if (running.length === 0) {
@@ -35,5 +36,17 @@ export function nodeMenuEntries(
         onOpen(n.name, 'shell');
       },
     },
+    ...(n.actor
+      ? [
+          {
+            kind: 'item' as const,
+            label: `${n.name} conversation`,
+            icon: AssistantIcon,
+            onSelect: () => {
+              onOpen(n.name, 'conversation');
+            },
+          },
+        ]
+      : []),
   ]);
 }

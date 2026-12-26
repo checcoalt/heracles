@@ -10,15 +10,18 @@ import (
 	"heracles/backend/schema"
 )
 
-// Status returns a snapshot of the scenario: its phase, why it failed, its run, its
-// wired links and its nodes, each with its container's state once deployed; a node whose
-// container is missing is "gone". A container that cannot be inspected for any other
-// reason is the error.
+// Status returns a snapshot of the scenario: its phase, why it failed or the observer
+// paused it, its run, its wired links and its nodes, each with its container's state once
+// deployed; a node whose container is missing is "gone". A container that cannot be
+// inspected for any other reason is the error.
 func (s *Session) Status(ctx context.Context) (Status, error) {
 	s.mu.Lock()
 	st, mgr := Status{Phase: s.ph}, s.mgr
 	if s.ph == PhaseFailed {
 		st.Failure = s.failure.Error()
+	}
+	if s.ph == PhasePaused {
+		st.PauseReason = s.pauseReason
 	}
 	if s.run != nil {
 		st.RunID = s.run.ID
@@ -52,7 +55,7 @@ func (s *Session) nodeStatus(ctx context.Context, mgr *deployment.Manager, node 
 	if deployment.ContainerGone(err) {
 		return gone, nil
 	}
-	return NodeStatus{Name: node, Image: c.Image, State: string(c.State), Health: c.Health, ExitCode: c.ExitCode, IP: c.IP}, err
+	return NodeStatus{Name: node, Image: c.Image, State: string(c.State), Uptime: c.Uptime, Health: c.Health, ExitCode: c.ExitCode, IP: c.IP}, err
 }
 
 // Metrics reports node's container resource usage.
@@ -63,15 +66,9 @@ func (s *Session) Metrics(ctx context.Context, node string) (NodeMetrics, error)
 	}
 	m, err := s.cfg.Deployer.Stats(ctx, id)
 	if err != nil {
-		return NodeMetrics{}, s.nodeErr(node, err)
+		return NodeMetrics{}, s.containerErr(node, err)
 	}
-	return NodeMetrics{
-		Node:          node,
-		CPUPercent:    m.CPUPercent,
-		MemBytes:      m.MemBytes,
-		MemLimitBytes: m.MemLimitBytes,
-		UptimeSeconds: m.UptimeSeconds,
-	}, nil
+	return m, nil
 }
 
 // ReadSignals returns the signals ids, every one of the scenario when there are none, by

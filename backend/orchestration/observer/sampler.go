@@ -2,7 +2,6 @@ package observer
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -30,8 +29,7 @@ type sampleLine struct {
 	Values    map[string]SignalSample `json:"values"`
 }
 
-// Sampler writes the signals stream of a run, one line per tick, until Stop,
-// the run's budget running out, or a clock, encode or write error.
+// Sampler writes the signals stream of a run, one line per tick, until Stop.
 type Sampler struct {
 	stop chan struct{}
 	done chan struct{}
@@ -49,18 +47,13 @@ func encodeSample(at time.Time, monotonic time.Duration, values map[string]Signa
 
 // StartSignalSampler writes one line of the signals stream every interval:
 // now reads the wall clock and CLOCK_MONOTONIC at one moment, sample returns
-// the signals' values. warn reports a stream that broke off; running out of
-// budget ends it quietly.
-func (r *Run) StartSignalSampler(interval time.Duration, now func() (time.Time, time.Duration, error), sample func() map[string]SignalSample, warn func(string)) *Sampler {
+// the signals' values, or nil for a tick with nothing to record. tell reports the lines that are missing, and why.
+func (r *Run) StartSignalSampler(interval time.Duration, now func() (time.Time, time.Duration, error), sample func() map[string]SignalSample, tell func(string)) *Sampler {
 	s := &Sampler{stop: make(chan struct{}), done: make(chan struct{})}
-	w := r.newChunkWriter(".", signalsStream, jsonlExt, nil)
+	w := r.newChunkWriter(".", signalsStream, jsonlExt, nil, tell)
 	go func() {
 		defer close(s.done)
-		defer func() {
-			if err := w.close(); err != nil {
-				warn(err.Error())
-			}
-		}()
+		defer w.close()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -69,32 +62,30 @@ func (r *Run) StartSignalSampler(interval time.Duration, now func() (time.Time, 
 				return
 			case <-ticker.C:
 			}
-			if err := writeSample(w, now, sample); err != nil {
-				if !errors.Is(err, ErrTruncated) {
-					warn(err.Error())
-				}
-				return
-			}
+			writeSample(w, now, sample)
 		}
 	}()
 	return s
 }
 
-// writeSample reads the clocks and the samples and writes them as one line
-// to w.
-func writeSample(w *chunkWriter, now func() (time.Time, time.Duration, error), sample func() map[string]SignalSample) error {
+// writeSample reads the clocks and the samples and writes them as one line to w; a line
+// it cannot make is missing.
+func writeSample(w *chunkWriter, now func() (time.Time, time.Duration, error), sample func() map[string]SignalSample) {
 	at, monotonic, err := now()
 	if err != nil {
-		return fmt.Errorf("observer: %s clock: %w", signalsStream, err)
+		w.miss(fmt.Errorf("read the clock: %w", err))
+		return
 	}
-	line, err := encodeSample(at, monotonic, sample())
+	values := sample()
+	if values == nil {
+		return
+	}
+	line, err := encodeSample(at, monotonic, values)
 	if err != nil {
-		return fmt.Errorf("observer: encode %s sample: %w", signalsStream, err)
+		w.miss(fmt.Errorf("encode a sample: %w", err))
+		return
 	}
-	if err := w.write(line); err != nil {
-		return fmt.Errorf("observer: %s stopped: %w", signalsStream, err)
-	}
-	return nil
+	w.write(line)
 }
 
 // Stop ends the sampler and waits for its stream to close. Safe to call

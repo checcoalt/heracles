@@ -1085,7 +1085,13 @@ nodes:
   - name: a
     runtime: plant
     plant: {script: x.py, step: 500us}
-`, "plant: step must be at least 1ms, got 500µs"},
+`, "plant: step must be whole milliseconds, at least 1ms, got 500µs"},
+		{"plant step with a fraction", `
+nodes:
+  - name: a
+    runtime: plant
+    plant: {script: x.py, step: 2.5ms}
+`, "plant: step must be whole milliseconds, at least 1ms, got 2.5ms"},
 		{"controller missing script", `
 nodes:
   - name: a

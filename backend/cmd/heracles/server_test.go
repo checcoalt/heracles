@@ -347,7 +347,7 @@ func serveConfig() *config.AppConfig {
 	cfg.API.Address = "127.0.0.1:0"
 	cfg.API.ReadHeaderTimeout = time.Second
 	cfg.API.ShutdownTimeout = time.Second
-	cfg.Shell.ReadBufferBytes = 4096
+	cfg.API.NodeSocketTimeout = time.Second
 	cfg.Paths.ProtocolTypesDir = filepath.Join("..", "..", "..", "protocols")
 	return cfg
 }

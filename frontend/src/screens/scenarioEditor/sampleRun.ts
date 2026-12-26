@@ -3,6 +3,7 @@ import { pretend } from '../../api/pretend';
 import { logTime, type LiveSignal, type NodeState, type RunCalls } from '../../api/run';
 import { create } from '@bufbuild/protobuf';
 import { NodeMetricsSchema } from '../../api/generated/heracles/v1/control_pb';
+import { sampleReader } from '../../features/conversation/sampleConversation';
 import type { Snapshot } from './dialogs/snapshots';
 import { BUILD_TAB, SAMPLE_DEPLOY_NODES, sampleLogs } from './terminal/sampleTerminal';
 import { isDeployed } from '../../features/scenarios/phase';
@@ -26,6 +27,8 @@ export const SAMPLE_SIGNALS: readonly LiveSignal[] = [
 export interface SampleRunState {
   phase: RunPhase;
   failure?: string;
+  pauseReason?: string;
+  runId?: string;
   /** Nodes stopped one by one. */
   stopped: Set<string>;
   snapshots: Map<string, Snapshot[]>;
@@ -71,6 +74,7 @@ export function sampleRunCalls(
           exitCode: s.stopped.has(name) ? 137 : 0,
           ip: `10.10.0.${String(20 + i)}`,
           health: '',
+          uptimeSeconds: s.stopped.has(name) || s.phase === 'paused' ? 0 : 185,
         }));
   return {
     held: s,
@@ -79,6 +83,8 @@ export function sampleRunCalls(
       return {
         phase: s.phase,
         ...(s.failure && { failure: s.failure }),
+        ...(s.pauseReason && { pauseReason: s.pauseReason }),
+        ...(s.runId && { runId: s.runId }),
         nodes: nodeStates(),
         links: isDeployed(s.phase) ? [...s.links] : [],
       };
@@ -131,6 +137,7 @@ export function sampleRunCalls(
       await pretend(stepMs);
       s.phase = 'running';
     },
+    readRunFile: (_scenario, _runId, path, offset) => sampleReader(path.split('/')[1] ?? '')(path, offset),
     check: async () => {
       await pretend(stepMs);
       return [...s.problems];
@@ -167,17 +174,16 @@ export function sampleRunCalls(
     takeSnapshot: async (_scenario, node, name) => {
       await pretend(stepMs);
       const kept = (s.snapshots.get(node) ?? []).filter((x) => x.name !== name);
-      s.snapshots.set(node, [...kept, { name, taken: new Date(), sizeBytes: 1_400_000_000 }]);
+      s.snapshots.set(node, [{ name, taken: new Date(), sizeBytes: 1_400_000_000 }, ...kept]);
     },
     restoreSnapshot: () => pretend(stepMs),
-    metrics: async (_scenario, node) => {
+    metrics: async () => {
       await pretend(stepMs);
       return create(NodeMetricsSchema, {
-        node,
         cpuPercent: 4.2,
+        onlineCpus: 8,
         memBytes: 96n * 1024n * 1024n,
         memLimitBytes: 512n * 1024n * 1024n,
-        uptimeSeconds: 185n,
       });
     },
     logs: async function* (_scenario, node) {

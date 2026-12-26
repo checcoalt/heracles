@@ -6,9 +6,12 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,7 +34,7 @@ func (f fakeRuns) of(scenario string) *observer.Run { return f[scenario] }
 // run in a fresh directory, and that run's directory.
 func newTestRecorder(t *testing.T) (*recorder, string) {
 	t.Helper()
-	run := openTestRun(t, 1<<30)
+	run := openTestRun(t)
 	return newRecorderOn(run), run.Dir
 }
 
@@ -41,11 +44,58 @@ func newRecorderOn(run *observer.Run) *recorder {
 	return &recorder{runOf: fakeRuns{testCaller.Scenario: run}.of, now: func() time.Time { return fixedNow }}
 }
 
-// openTestRun opens a real observer run in a fresh directory with a budget
-// of maxBytes.
-func openTestRun(t *testing.T, maxBytes int64) *observer.Run {
+// alone reports whether the test runs in a process of its own, which limitFileSize needs:
+// the test tool writes files too. Otherwise it runs the test in one, and reports how that
+// went.
+func alone(t *testing.T) bool {
 	t.Helper()
-	run, err := observer.Open(t.Context(), t.TempDir(), testCaller.Scenario, "rev", nil, fixedNow, observer.Limits{ChunkBytes: 1 << 20, MaxRunBytes: maxBytes})
+	const mark = "HERACLES_TEST_ALONE"
+	if os.Getenv(mark) != "" {
+		return true
+	}
+	// #nosec G204 -- this very test binary.
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+strings.ReplaceAll(t.Name(), "/", "$/^")+"$")
+	cmd.Env = append(os.Environ(), mark+"=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	return false
+}
+
+// limitFileSize makes every write of the process past byte size of a file fail, after
+// writing what fits, as a full disk does, until the returned function is called.
+func limitFileSize(t *testing.T, size uint64) func() {
+	t.Helper()
+	signal.Ignore(syscall.SIGXFSZ)
+	var before syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &before); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: size, Max: before.Max}); err != nil {
+		t.Fatal(err)
+	}
+	lift := func() { _ = syscall.Setrlimit(syscall.RLIMIT_FSIZE, &before) }
+	t.Cleanup(lift)
+	return lift
+}
+
+// closedNotes closes run and returns the notes its run.json ends with.
+func closedNotes(t *testing.T, run *observer.Run) []string {
+	t.Helper()
+	if err := run.Close(t.Context(), observer.CloseDestroy, fixedNow); err != nil {
+		t.Fatal(err)
+	}
+	info, err := observer.ReadRun(t.Context(), filepath.Dir(filepath.Dir(run.Dir)), run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Notes
+}
+
+// openTestRun opens a real observer run in a fresh directory.
+func openTestRun(t *testing.T) *observer.Run {
+	t.Helper()
+	run, err := observer.Open(t.Context(), t.TempDir(), testCaller.Scenario, nil, fixedNow, 1<<20)
 	if err != nil {
 		t.Fatalf("open run: %v", err)
 	}
@@ -200,18 +250,20 @@ func TestTeeKeepsTransportError(t *testing.T) {
 // TestTeeNeverReturnsUnrecordedBytes checks a body read whose bytes cannot
 // be recorded returns none of them, fails, and breaks the exchange's record.
 func TestTeeNeverReturnsUnrecordedBytes(t *testing.T) {
+	if !alone(t) {
+		return
+	}
 	for _, tc := range []struct {
-		name   string
-		budget int64
-		// closeFirst closes the exchange, and so its files, before the read
-		closeFirst bool
-		want       string
+		name string
+		// closeFirst closes the exchange, and so its files, before the read, and
+		// fullDisk leaves no room for the whole of it
+		closeFirst, fullDisk bool
 	}{
-		{name: "past the run budget", budget: 4, want: observer.ErrTruncated.Error()},
-		{name: "after the record is closed", budget: 1 << 30, closeFirst: true, want: "record body"},
+		{name: "on a full disk", fullDisk: true},
+		{name: "after the record is closed", closeFirst: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := newRecorderOn(openTestRun(t, tc.budget))
+			rec := newRecorderOn(openTestRun(t))
 			ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/chat/completions", nil)
 			if err != nil {
 				t.Fatalf("open: %v", err)
@@ -223,9 +275,15 @@ func TestTeeNeverReturnsUnrecordedBytes(t *testing.T) {
 			if tc.closeFirst {
 				_ = ex.close(t.Context())
 			}
+			if tc.fullDisk {
+				limitFileSize(t, 4)
+			}
 			n, err := body.Read(make([]byte, 64))
-			if n != 0 || err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("Read = %d, %v; want 0 bytes and %q", n, err, tc.want)
+			if n != 0 || err == nil || !strings.Contains(err.Error(), "record body") {
+				t.Fatalf("Read = %d, %v; want 0 bytes and the record's failure", n, err)
+			}
+			if got := readBody(t, ex.run.Dir, testCaller, ex.meta.ID+responseSuffix); got != "" {
+				t.Fatalf("recorded body = %q, want none of the bytes that were not relayed", got)
 			}
 			if !ex.recordBroken() || ex.meta.Error == "" {
 				t.Fatalf("record broken = %v, error %q; want broken with the failure", ex.recordBroken(), ex.meta.Error)
@@ -252,17 +310,15 @@ func TestRecorderOpenErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		runs fakeRuns
-		body string
 		want string
 	}{
-		{name: "body past the run budget", runs: fakeRuns{testCaller.Scenario: openTestRun(t, 1)}, body: "{}", want: observer.ErrTruncated.Error()},
 		{name: "no open run", runs: fakeRuns{}, want: "no open observer run"},
 		{name: "run directory is a file", runs: fakeRuns{testCaller.Scenario: {Dir: blocker}}, want: "create record dir"},
 		{name: "caller directory is read-only", runs: fakeRuns{testCaller.Scenario: {Dir: readOnly}}, want: "create body file"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &recorder{runOf: tc.runs.of, now: time.Now}
-			if _, err := rec.open(t.Context(), testCaller, "p", "POST", "/", []byte(tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := rec.open(t.Context(), testCaller, "p", "POST", "/", nil); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("open = %v, want %q", err, tc.want)
 			}
 		})
@@ -290,22 +346,20 @@ func TestTeeResponseBreaksTheRecord(t *testing.T) {
 }
 
 // TestCloseReportsAnIndexItCannotWrite checks close fails when the index
-// line cannot be encoded, reserved or written.
+// line cannot be encoded or written, and the run tells the exchange it lacks.
 func TestCloseReportsAnIndexItCannotWrite(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		budget int64
-		now    time.Time
+		name string
+		now  time.Time
 		// blockIndex puts a directory where the index file belongs
 		blockIndex bool
 		want       string
 	}{
-		{name: "unencodable record", budget: 1 << 30, now: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), want: "encode record"},
-		{name: "budget spent", budget: 1, now: fixedNow, want: observer.ErrTruncated.Error()},
-		{name: "index is a directory", budget: 1 << 30, now: fixedNow, blockIndex: true, want: "open index"},
+		{name: "unencodable record", now: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), want: "encode record"},
+		{name: "index is a directory", now: fixedNow, blockIndex: true, want: "open index"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			run := openTestRun(t, tc.budget)
+			run := openTestRun(t)
 			rec := newRecorderOn(run)
 			rec.now = func() time.Time { return tc.now }
 			ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/", nil)
@@ -319,6 +373,9 @@ func TestCloseReportsAnIndexItCannotWrite(t *testing.T) {
 			}
 			if err := ex.close(t.Context()); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("close = %v, want %q", err, tc.want)
+			}
+			if notes := closedNotes(t, run); len(notes) != 1 || !strings.Contains(notes[0], ex.meta.ID+" of attacker is missing from its exchanges.jsonl") {
+				t.Fatalf("notes = %q, want the missing exchange", notes)
 			}
 		})
 	}
@@ -354,5 +411,66 @@ func TestConcurrentExchangesKeepIndexLinesWhole(t *testing.T) {
 	}
 	if len(ids) != n {
 		t.Fatalf("got %d distinct ids, want %d", len(ids), n)
+	}
+}
+
+// TestAFullDiskKeepsTheIndexWhole checks an index line that does not fit is taken away and
+// told in the run, so the next exchange's line stands on its own.
+func TestAFullDiskKeepsTheIndexWhole(t *testing.T) {
+	if !alone(t) {
+		return
+	}
+	run := openTestRun(t)
+	rec := newRecorderOn(run)
+	var ids []string
+	for i := range 3 {
+		ex, err := rec.open(t.Context(), testCaller, "p", "POST", "/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, ex.meta.ID)
+		lift := func() {}
+		if i == 1 {
+			index, err := os.Stat(filepath.Join(ex.dir, indexName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lift = limitFileSize(t, uint64(index.Size())+10) // #nosec G115 -- a file's size
+		}
+		err = ex.close(t.Context())
+		lift()
+		if (err != nil) != (i == 1) {
+			t.Fatalf("close of exchange %d = %v", i, err)
+		}
+	}
+	records := readIndex(t, run.Dir, testCaller)
+	if len(records) != 2 || records[0].ID != ids[0] || records[1].ID != ids[2] {
+		t.Fatalf("index = %+v, want the first and the last exchange", records)
+	}
+	if notes := closedNotes(t, run); len(notes) != 1 || !strings.Contains(notes[0], ids[1]) {
+		t.Fatalf("notes = %q, want the exchange the index lacks", notes)
+	}
+}
+
+// TestARefusedCallIsToldOnce checks requests the disk has no room for are refused,
+// leaving no file, and told in the run once however many there are.
+func TestARefusedCallIsToldOnce(t *testing.T) {
+	if !alone(t) {
+		return
+	}
+	run := openTestRun(t)
+	rec := newRecorderOn(run)
+	lift := limitFileSize(t, 4)
+	for range 3 {
+		if _, err := rec.open(t.Context(), testCaller, "p", "POST", "/", []byte("too large")); err == nil {
+			t.Fatal("a request was recorded on a full disk")
+		}
+	}
+	lift()
+	if entries, err := os.ReadDir(callerDir(run.Dir, testCaller)); err != nil || len(entries) != 0 {
+		t.Fatalf("files of the refused calls = %v, %v; want none", entries, err)
+	}
+	if notes := closedNotes(t, run); len(notes) != 1 || notes[0] != "model calls of attacker were refused: their requests could not be recorded: file too large" {
+		t.Fatalf("notes = %q", notes)
 	}
 }

@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"heracles/backend/schema"
 )
 
 // secretScenario is scenario demo with one node holding a secret env entry.
@@ -74,52 +72,5 @@ func TestDuplicateScenarioRefusals(t *testing.T) {
 	entries, err := os.ReadDir(scenarios)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("scenarios root = %v, %v; want only demo", entries, err)
-	}
-}
-
-// TestRenderNodeTypeIsWhatASaveStores checks the rendering equals the file
-// CreateNodeType then writes, and that rendering wrote nothing.
-func TestRenderNodeTypeIsWhatASaveStores(t *testing.T) {
-	custom := t.TempDir()
-	o := newTestMgmt(t, t.TempDir(), t.TempDir(), custom)
-	ctx := context.Background()
-	box := schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "debian:12-slim"}, Env: []string{"MODE=fast"}}
-
-	yaml, err := o.RenderNodeType(ctx, "my_box", box)
-	if err != nil {
-		t.Fatalf("RenderNodeType: %v", err)
-	}
-	if entries, _ := os.ReadDir(custom); len(entries) != 0 {
-		t.Fatalf("RenderNodeType wrote %v", entries)
-	}
-	if err := o.CreateNodeType(ctx, "my_box", box); err != nil {
-		t.Fatalf("CreateNodeType: %v", err)
-	}
-	stored, err := os.ReadFile(filepath.Join(custom, "my_box.yaml"))
-	if err != nil || string(stored) != yaml {
-		t.Fatalf("rendered %q, stored %q (err %v)", yaml, stored, err)
-	}
-}
-
-// TestRenderNodeTypeRefusesWhatASaveRefuses checks an invalid id and a
-// provider API key fail with the save's message.
-func TestRenderNodeTypeRefusesWhatASaveRefuses(t *testing.T) {
-	o := newTestMgmt(t, t.TempDir(), t.TempDir(), t.TempDir())
-	ctx := context.Background()
-	cases := map[string]struct {
-		id   string
-		node schema.Node
-	}{
-		"invalid id":       {"Bad-Id", schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "x:1"}}},
-		"provider API key": {"my_box", schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "x:1"}, Actor: true, ModelProviders: []schema.ModelProvider{{Name: "p", BaseURL: "https://api.example.invalid/v1", Model: "m", APIKey: "k"}}}},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			_, renderErr := o.RenderNodeType(ctx, c.id, c.node)
-			saveErr := o.CreateNodeType(ctx, c.id, c.node)
-			if renderErr == nil || saveErr == nil || renderErr.Error() != saveErr.Error() {
-				t.Fatalf("RenderNodeType = %v, CreateNodeType = %v; want the same refusal", renderErr, saveErr)
-			}
-		})
 	}
 }

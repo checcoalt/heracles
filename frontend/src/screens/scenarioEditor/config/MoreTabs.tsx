@@ -8,6 +8,7 @@ import {
   Meter,
   TextField,
 } from '../../../components';
+import { formatBytes } from '../../../format/bytes';
 import { PlusIcon, TrashIcon } from '../../../icons';
 import type { ModelProviderConfig } from './nodeConfig';
 import { SecretField } from './SecretField';
@@ -172,9 +173,16 @@ export interface NodeRuntimeInfo {
   state: string;
   since?: string;
   facts: readonly (readonly [string, string])[];
-  cpuPercent?: number;
-  memoryMib?: number;
-  memoryLimitMib?: number;
+  usage?: NodeUsage;
+}
+
+/** What a node uses of the host. */
+export interface NodeUsage {
+  /** 100 is one core, so it reaches 100 times the host's `cores`. */
+  cpuPercent: number;
+  cores: number;
+  memoryBytes: number;
+  memoryLimitBytes: number;
 }
 
 /** The node while deployed, at the top of its Overview: state, uptime, names and usage. */
@@ -189,27 +197,24 @@ export function RunningSummary({ info }: { info: NodeRuntimeInfo | undefined }) 
       {info.facts.length > 0 && (
         <Facts rows={info.facts.map(([k, v]) => [k, <span className="sc-cfg-mono">{v}</span>])} />
       )}
-      {(info.cpuPercent !== undefined || info.memoryMib !== undefined) && (
+      {info.usage && (
         <FieldGroup columns={2}>
-          {info.cpuPercent !== undefined && (
-            <Meter
-              label="CPU"
-              variant="compact"
-              value={info.cpuPercent}
-              max={100}
-              valueText={`${String(info.cpuPercent)}%`}
-            />
-          )}
-          {info.memoryMib !== undefined && (
-            <Meter
-              label="Memory"
-              variant="compact"
-              value={info.memoryMib}
-              max={info.memoryLimitMib ?? info.memoryMib}
-              valueText={`${String(info.memoryMib)} MiB`}
-              {...(info.memoryLimitMib ? { detail: `of ${String(info.memoryLimitMib)}` } : {})}
-            />
-          )}
+          <Meter
+            label="CPU"
+            variant="compact"
+            value={info.usage.cpuPercent}
+            max={info.usage.cores * 100}
+            valueText={`${String(Math.round(info.usage.cpuPercent * 10) / 10)}%`}
+            detail={`of ${String(info.usage.cores * 100)}%, 100% per core`}
+          />
+          <Meter
+            label="Memory"
+            variant="compact"
+            value={info.usage.memoryBytes}
+            max={info.usage.memoryLimitBytes}
+            valueText={formatBytes(info.usage.memoryBytes)}
+            detail={`of ${formatBytes(info.usage.memoryLimitBytes)}`}
+          />
         </FieldGroup>
       )}
     </div>

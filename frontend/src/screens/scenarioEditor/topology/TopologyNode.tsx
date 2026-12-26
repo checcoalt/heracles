@@ -4,6 +4,7 @@ import {
   AssistantIcon,
   ExternalIcon,
   LogIcon,
+  MonitorIcon,
   RestoreIcon,
   SnapshotIcon,
   PlayIcon,
@@ -13,6 +14,7 @@ import {
   WarningIcon,
 } from '../../../icons';
 import { edgeCapacity, edgeSlots, visiblePins } from './geometry';
+import { displayOpens, isLive } from './nodeDisplay';
 import { interfaceFacts, mediumLabel, signalFacts } from './interfaceFacts';
 import { NodePin, type PinTarget } from './NodePin';
 import type { Edge, NodeInterface, NodeZoom, SignalGroup, TopologyNodeData } from './types';
@@ -83,6 +85,8 @@ const NO_LINKS: ReadonlyMap<string, string> = new Map();
 export interface NodeActions {
   onLogs?: (node: string) => void;
   onShell?: (node: string) => void;
+  /** A running VM with a graphical display: open its screen. */
+  onDisplay?: (node: string) => void;
   /** Stop a running node, or start a stopped one, while the scenario keeps running. */
   onStop?: (node: string) => void;
   onStart?: (node: string) => void;
@@ -149,7 +153,7 @@ export function TopologyNode({
   onOpenInterface,
   actions = NO_ACTIONS,
 }: TopologyNodeProps) {
-  const { onLogs, onShell, onStop, onStart, onSnapshot, onRestore } = actions;
+  const { onLogs, onShell, onDisplay, onStop, onStart, onSnapshot, onRestore } = actions;
   const nodeRef = useRef<HTMLDivElement>(null);
   // The signal labels are inside the node's element, so the pointer over them is over the node.
   const hover = useHover<true>({ owns: (el) => nodeRef.current?.contains(el) === true });
@@ -157,7 +161,7 @@ export function TopologyNode({
   const card = zoom === 'card';
   const deployed = status !== undefined;
   // A node whose container runs, so its shell opens and it can be stopped.
-  const live = status === 'running' || status === 'degraded';
+  const live = isLive(status);
   const Icon = node.icon;
   // Keyboard users get what the pointer gets: focus inside the node counts as hover.
   const active = hover.value === true || focus || selected;
@@ -366,6 +370,19 @@ export function TopologyNode({
               size="sm"
               onClick={() => {
                 onLogs(node.name);
+              }}
+            />
+          )}
+          {displayOpens(node, status) && onDisplay && (
+            <Button
+              tabIndex={-1}
+              label="Open display"
+              icon={MonitorIcon}
+              iconOnly
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                onDisplay(node.name);
               }}
             />
           )}

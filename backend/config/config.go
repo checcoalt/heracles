@@ -30,10 +30,6 @@ type AppConfig struct {
 	Management Management `toml:"management"`
 	// Wireless holds settings for the hwsim wireless-link path.
 	Wireless Wireless `toml:"wireless"`
-	// Shell holds settings for the per-node interactive shell WebSocket.
-	Shell Shell `toml:"shell"`
-	// Display holds settings for the per-node VM display WebSocket.
-	Display Display `toml:"display"`
 	// Diagnostics holds settings for the host-readiness checks.
 	Diagnostics Diagnostics `toml:"diagnostics"`
 	// HostUsage holds settings for the host-wide CPU/memory usage panel.
@@ -149,8 +145,6 @@ func Validate(cfg *AppConfig) error {
 		cfg.Deployment.validate(),
 		cfg.Management.validate(),
 		cfg.Wireless.validate(),
-		cfg.Shell.validate(),
-		cfg.Display.validate(),
 		cfg.Diagnostics.validate(),
 		cfg.HostUsage.validate(),
 		cfg.Signal.validate(),
@@ -183,11 +177,11 @@ func positive[T number](key string, value T) error {
 	return nil
 }
 
-// atLeastMillisecond refuses a duration of key below 1ms, which a client
-// receiving whole milliseconds would see as zero.
-func atLeastMillisecond(key string, d time.Duration) error {
-	if d < time.Millisecond {
-		return fmt.Errorf("config: %s must be at least 1ms", key)
+// wholeMilliseconds refuses a duration of key that is not a positive number of
+// milliseconds, which is what its reader, a node or the browser, receives.
+func wholeMilliseconds(key string, d time.Duration) error {
+	if d < time.Millisecond || d%time.Millisecond != 0 {
+		return fmt.Errorf("config: %s must be whole milliseconds, at least 1ms", key)
 	}
 	return nil
 }

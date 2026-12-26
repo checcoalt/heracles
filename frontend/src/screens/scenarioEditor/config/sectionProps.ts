@@ -1,7 +1,7 @@
 import type { ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
 import type { SceneLink } from '../topology/TopologyScene';
-import type { NodeInterface, TopologyNodeData } from '../topology/types';
 import type { Conditioning } from '../../../api/conditioning';
+import type { NodeInterface, TopologyNodeData } from '../topology/types';
 import type { NodeConfig, TabId } from './nodeConfig';
 
 /** A Wi-Fi network a station can join: an access point in the scenario. */

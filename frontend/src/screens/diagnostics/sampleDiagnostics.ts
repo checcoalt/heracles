@@ -1,4 +1,4 @@
-import type { CheckResult } from './types';
+import type { CheckResult } from '../../features/diagnostics/types';
 import type { HostUsage } from '../../features/hostUsage/types';
 import { pretend } from '../../api/pretend';
 

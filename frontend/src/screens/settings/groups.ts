@@ -118,13 +118,7 @@ export const GROUPS: readonly GroupDef[] = [
     icon: ServerIcon,
     summary: 'The API address, logging and the backend process.',
     parts: [],
-    sections: [
-      table('api', 'API'),
-      table('logging', 'Logging'),
-      table('orchestration', 'Orchestration'),
-      table('shell', 'Terminals'),
-      table('display', 'VM displays'),
-    ],
+    sections: [table('api', 'API'), table('logging', 'Logging'), table('orchestration', 'Orchestration')],
   },
   {
     id: 'storage',

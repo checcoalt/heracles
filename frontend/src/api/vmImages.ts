@@ -1,3 +1,5 @@
+import type { CheckResult } from '../features/diagnostics/types';
+import { create } from '@bufbuild/protobuf';
 import { isDeployed } from '../features/scenarios/phase';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
 import { HEADER_BYTES } from '../screens/vmImages/types';
@@ -11,16 +13,20 @@ import type {
   Verdict,
 } from '../screens/vmImages/types';
 import { controlClient, managementClient } from './client';
+import { diagnosticsApi } from './diagnostics';
 import { call } from './errors';
-import { uploadFile } from './upload';
 import { PHASES } from './run';
+import { beginUpload, type Send } from './upload';
 import {
   VMImageFix,
   VMImageFormat,
   VMImageRole,
   VMImageUserKind,
+  VMImageVerdictSchema,
   type ListVMImagesResponse,
   type VMImage as WireImage,
+  type VMImageUser,
+  type VMImageVerdict,
 } from './generated/heracles/v1/management_pb';
 
 const FORMAT: Partial<Record<VMImageFormat, ImageFormat>> = {
@@ -34,6 +40,7 @@ const FORMAT: Partial<Record<VMImageFormat, ImageFormat>> = {
   [VMImageFormat.VM_IMAGE_FORMAT_GZIP]: 'gzip',
   [VMImageFormat.VM_IMAGE_FORMAT_XZ]: 'xz',
   [VMImageFormat.VM_IMAGE_FORMAT_ZSTD]: 'zstd',
+  [VMImageFormat.VM_IMAGE_FORMAT_LINUX_KERNEL]: 'linux',
 };
 
 const ROLE: Partial<Record<VMImageRole, Role>> = {
@@ -49,12 +56,10 @@ const FIX: Partial<Record<VMImageFix, Fix>> = {
 };
 
 /**
- * One image of the library as the page reads it. A format or a role this client does not know is
- * shown as unknown and left out, so a newer backend never makes an image look usable by mistake.
- * `running` names the scenarios running now, to mark the users a deletion would hit hardest.
+ * What the backend says a file is, from a listed image or from an inspection. A format or a role this
+ * client does not know is shown as unknown and left out, so it never makes an image look usable.
  */
-/** What the backend says a file is, from a listed image or from an inspection. */
-export function verdictFromWire(i: WireImage): Verdict {
+function verdictFromWire(i: VMImageVerdict = create(VMImageVerdictSchema)): Verdict {
   const fix = FIX[i.fix];
   return {
     format: FORMAT[i.format] ?? 'unknown',
@@ -66,34 +71,38 @@ export function verdictFromWire(i: WireImage): Verdict {
   };
 }
 
-export function imageFromWire(i: WireImage, running: ReadonlySet<string>): VMImage {
+/** One image of the library as the page reads it. */
+export function imageFromWire(i: WireImage): VMImage {
   return {
-    ...verdictFromWire(i),
+    ...verdictFromWire(i.verdict),
     name: i.name,
     sizeBytes: Number(i.sizeBytes),
     ...(i.unreadable && { unreadable: true }),
     modifiedAt: (i.modifiedAt ? timestampDate(i.modifiedAt) : new Date(0)).toISOString(),
-    usedBy: i.usedBy.flatMap((u): ImageUser[] => {
-      if (u.kind === VMImageUserKind.VM_IMAGE_USER_KIND_NODE_TYPE)
-        return [{ kind: 'nodeType', id: u.id, name: u.name || u.id }];
-      if (u.kind === VMImageUserKind.VM_IMAGE_USER_KIND_SCENARIO)
-        return [
-          { kind: 'scenario', id: u.id, name: u.name || u.id, ...(running.has(u.id) && { running: true }) },
-        ];
-      return [];
-    }),
+  };
+}
+
+/** One user of the images as the page reads it; `running` holds the scenarios running now. */
+function userFromWire(u: VMImageUser, running: ReadonlySet<string>): ImageUser {
+  const kind = u.kind === VMImageUserKind.VM_IMAGE_USER_KIND_NODE_TYPE ? 'nodeType' : 'scenario';
+  return {
+    kind,
+    id: u.id,
+    name: u.name || u.id,
+    images: u.images,
+    ...(kind === 'scenario' && running.has(u.id) && { running: true }),
+    ...(u.loadError && { loadError: u.loadError }),
   };
 }
 
 /** The library and the disk it lives on, as the page reads them. */
-export function libraryFromWire(r: ListVMImagesResponse, running: ReadonlySet<string>): VMLibrary {
+export function libraryFromWire(r: ListVMImagesResponse): VMLibrary {
   return {
-    images: r.images.map((i) => imageFromWire(i, running)),
+    images: r.images.map(imageFromWire),
     diskFreeBytes: Number(r.freeBytes),
     diskTotalBytes: Number(r.totalBytes),
     folder: r.folder,
     maxUploadBytes: Number(r.maxUploadBytes),
-    kvm: r.kvmUsable,
   };
 }
 
@@ -103,45 +112,41 @@ async function runningScenarios(): Promise<ReadonlySet<string>> {
     const { summaries } = await controlClient.list({});
     return new Set(summaries.filter((s) => isDeployed(PHASES[s.phase])).map((s) => s.id));
   } catch {
-    // The library still lists without it: only the "running now" mark is lost.
+    // The users still show without it: only the "running now" mark is lost.
     return new Set();
   }
 }
 
-/** Uploads a file to the library under `name`; the signal cancels it. */
-function upload(
-  file: File,
-  name: string,
-  progress: (share: number) => void,
-  signal: AbortSignal,
-): Promise<unknown> {
-  return uploadFile({ case: 'vmImage', value: { name } }, file, progress, signal);
-}
-
 /** The calls of the VM images page, as its props name them. */
 export const vmImagesApi = {
-  /** Lists the library, with the scenarios running now marked among each image's users. */
-  load: (): Promise<VMLibrary> =>
+  /** Lists the library. */
+  load: (): Promise<VMLibrary> => call(async () => libraryFromWire(await managementClient.listVMImages({}))),
+  /** Lists who uses the images, with the scenarios running now marked. */
+  loadUsers: (): Promise<readonly ImageUser[]> =>
     call(async () => {
-      const [library, running] = await Promise.all([managementClient.listVMImages({}), runningScenarios()]);
-      return libraryFromWire(library, running);
+      const [{ users }, running] = await Promise.all([
+        managementClient.listVMImageUsers({}),
+        runningScenarios(),
+      ]);
+      return users.map((u) => userFromWire(u, running));
     }),
+  /** Runs the host's checks for the one on KVM. */
+  checkKvm: async (): Promise<CheckResult> => {
+    const kvm = (await diagnosticsApi.runAll()).find((c) => c.id === 'kvm');
+    if (!kvm) throw new Error('The backend has no check on KVM.');
+    return kvm;
+  },
   /** The files alone, for the pickers of a virtual machine. */
-  choices: (): Promise<readonly VMImage[]> =>
-    call(async () => libraryFromWire(await managementClient.listVMImages({}), new Set()).images),
-  /**
-   * Asks the backend what a file is before it is uploaded, from its first bytes, and whether the
-   * library can take it as `name`: the rules of the listing and of the upload, so the preview never
-   * disagrees with them.
-   */
-  inspect: (file: File, name: string): Promise<Verdict> =>
+  choices: async (): Promise<readonly VMImage[]> => (await vmImagesApi.load()).images,
+  /** Asks the backend what a file is before it is uploaded, from its first bytes: the listing's rules. */
+  inspect: (file: File): Promise<Verdict> =>
     call(async () => {
       const header = new Uint8Array(await file.slice(0, HEADER_BYTES).arrayBuffer());
-      const { image, nameProblem } = await managementClient.inspectVMImage({ name, header });
-      if (!image) throw new Error('The backend sent no verdict for this file.');
-      return { ...verdictFromWire(image), ...(nameProblem && { nameProblem }) };
+      return verdictFromWire((await managementClient.inspectVMImage({ header })).verdict);
     }),
-  upload,
+  /** Asks the backend to take a file under `name`; resolves to what sends its bytes. */
+  upload: (file: File, name: string): Promise<Send> =>
+    beginUpload({ case: 'vmImage', value: { name } }, file),
   /** Deletes one image. */
   remove: (name: string): Promise<void> =>
     call(async () => {

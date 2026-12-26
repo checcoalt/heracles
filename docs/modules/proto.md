@@ -15,6 +15,7 @@ classDiagram
         +Events(EventsRequest) Event
         +Status(StatusRequest) StatusResponse
         +ListObservedRuns(ListObservedRunsRequest) ListObservedRunsResponse
+        +GetObservedRun(GetObservedRunRequest) GetObservedRunResponse
         +PutConfig(PutConfigRequest) PutConfigResponse
     }
     class ManagementService {
@@ -63,7 +64,7 @@ classDiagram
 | File | Service | Role |
 | :--- | :--- | :--- |
 | `control.proto` | `ControlService` | A scenario's lifecycle (build, deploy, pause, resume, destroy), its events, status, logs, metrics and live diagnostics; the check before deploy (`CheckScenario`); node operations and VM snapshots (save, restore, list); the host's Docker resources, with the `DependencyUnavailable` error detail for a Docker daemon that cannot be reached; the observer's runs; the backend configuration (`AppConfig`, one message per `config.toml` section). |
-| `management.proto` | `ManagementService` | A scenario's sources at rest: archives in and out, chunked uploads, a scenario's metadata and topology, the stream of a scenario's saves (`WatchScenario`), the files under `src/files/`, the signals a node's code declares (`ListNodeSignals`, each a `NodeSignal` with a `SignalDirection`), and the shared node-type, protocol and VM image libraries (`ListVMImages`, and `InspectVMImage` for the verdict on a file before its upload). Defines source revisions and the `SourceConflict` error detail. |
+| `management.proto` | `ManagementService` | A scenario's sources at rest: archives in and out, chunked uploads, a scenario's metadata and topology, the stream of a scenario's saves (`WatchScenario`), the files under `src/files/`, the signals a node's code declares (`ListNodeSignals`, each a `NodeSignal` with a `SignalDirection`), and the shared node-type, protocol and VM image libraries (`ListVMImages`, `ListVMImageUsers`, and `InspectVMImage` for the verdict on a file before its upload; `GetNodeTypeFile` for the file of one of the user's types). Defines source revisions and the `SourceConflict` error detail. |
 | `topology.proto` | none | The scenario model: `Scenario` (what `GetScenario` and `GetTemplate` return), `Topology`, `Node`, `Link`, `Interface`, `Radio`, `Signal`, `Bus`, the canvas layout and annotations. It mirrors [schema](backend/schema.md) field by field. |
 | `vcs.proto` | `VersionControlService` | A scenario's private Git storage: import, link, unlink, status with the branches and the history, commits, and with a GitHub repository fetch, update of a branch, push and pull requests. Error detail `VersionControlError`. |
 | `github.proto` | `GitHubService` | The browser session's GitHub authorization through a GitHub App's device flow. Error detail `GitHubError`. |
@@ -139,7 +140,9 @@ An archive to import and a disk image go through a session of unary calls, since
 
 ### VM images before and after an upload
 
-`ListVMImages` describes each stored image with a `VMImage`: its `VMImageFormat` (read from its first bytes; `VM_IMAGE_FORMAT_LINUX_KERNEL` = 12 is a Linux bzImage), what a vm node can use it as (`VMImageRole`), and a `problem` sentence with its `VMImageFix`. `InspectVMImage` gives the same verdict for a file that is not uploaded yet: the request carries the name the upload would get and the file's first bytes (`header`, at most 65536, the whole file when it is shorter; more is INVALID_ARGUMENT), and the response a `VMImage` with only the verdict's fields set, plus `name_problem` (why `BeginUpload` would refuse the name, empty when it would not). A name that is invalid or taken is an answer, not an error, so a preview shows both at once.
+`ListVMImages` describes each stored image with a `VMImage`, whose `VMImageVerdict` says what its first bytes show: its `VMImageFormat` (`VM_IMAGE_FORMAT_LINUX_KERNEL` = 12 is a Linux bzImage), what a vm node can use it as (`VMImageRole`), and a `problem` sentence with its `VMImageFix`. `InspectVMImage` gives the same `VMImageVerdict` for a file that is not uploaded yet, from its first bytes alone (`header`, the first 65536 or the whole file when it is shorter; bytes after those are not looked at). The name of a new image is judged by `BeginUpload`, before any byte is sent.
+
+`ListVMImageUsers` lists the node types and scenarios that name images, each a `VMImageUser` with the names in `images`. One that does not load is listed with `load_error`: while there is one, no image is known to be unused.
 
 ### A dependency that cannot be reached
 
@@ -147,9 +150,13 @@ An archive to import and a disk image go through a session of unary calls, since
 
 Every `ControlService` RPC that goes through the Docker daemon (the Docker RPCs, `CheckScenario` when it compiles an OpenPLC project, `Status`, and the RPCs on a running scenario: pause, resume, logs, metrics, link conditioning, the node and snapshot RPCs), and the `ManagementService` RPCs that compile an OpenPLC project, answer UNAVAILABLE with a `DependencyUnavailable` detail (`dependency` = `DEPENDENCY_DOCKER`) when the backend could not reach the Docker daemon. `Build`, `Deploy` and `Destroy` are streams: they deliver the events of the failure, whose error event names Docker first (a deploy's or a destroy's message starts with "the docker daemon cannot be reached", a build's `error` attribute does), then end with that same UNAVAILABLE and detail. The daemon is unreachable when the socket is missing or refuses the connection, its permissions keep the backend out, or the daemon's host does not answer the connection. An UNAVAILABLE without the detail did not come from this cause: it is a proxy that could not reach the backend, or a backend shutting down. Any other Docker failure keeps its own code.
 
+### Node logs and metrics
+
+`Logs` streams a node's log as the node wrote it, in slices of bytes (`LogsResponse.chunk`) cut anywhere: a client that wants lines joins the slices, splits them at each newline and decodes UTF-8 across the cuts. `Metrics` gives the figures of `docker stats`: `cpu_percent` is a percentage of one core, up to 100 times `online_cpus`, and `mem_bytes` leaves out the file cache the kernel can reclaim. How long a node has been running (`uptime_seconds`) comes with its `state` in `Status`, and is 0 in any state but `running`. Both calls answer `FailedPrecondition` for a node whose container is gone.
+
 ### VM snapshots
 
-`Snapshot` and `RestoreSnapshot` save and load a running vm node's guest state by name; `ListSnapshots` returns its snapshots newest first, each a `SnapshotInfo` with the `name`, the `taken` time and the saved guest state's `size_bytes` (0 when QEMU reports none). The snapshots live in the temporary overlay QEMU opens over the disk, so they last as long as the node's QEMU process. `Snapshot` with a name that already exists replaces that snapshot. Both calls refuse a name made only of digits as `InvalidArgument`, because QEMU would also match it against snapshot ids.
+`Snapshot` and `RestoreSnapshot` save and load a running vm node's guest state by name; `ListSnapshots` returns its snapshots newest first, each a `SnapshotInfo` with the `name`, the `taken` time and the saved guest state's `size_bytes`. The snapshots live in the temporary overlay QEMU opens over the disk, so they last as long as the node's QEMU process. `Snapshot` with a name that already exists replaces that snapshot. It refuses as `InvalidArgument` a name QEMU would misread: more than one word, a leading quote, or only digits, which QEMU takes for a snapshot's id. `RestoreSnapshot` answers `NotFound` for a name the guest does not hold; when the load fails or QEMU gives no answer in time, the error says so and the node is stopped, until `RestartNode` or `ResetNode`. `Snapshot` and `RestoreSnapshot` go on when their client leaves, `ListSnapshots` ends with it. The three calls take their turn with the scenario's other changes, answer `Unavailable` for a guest that is still booting and `FailedPrecondition` for a node that is not a vm, is stopped or is paused.
 
 ## Versioning and compatibility
 

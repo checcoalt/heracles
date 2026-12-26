@@ -8,10 +8,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
-	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"heracles/backend/logging"
@@ -25,38 +24,10 @@ var ErrFileNotFound = errors.New("observer file not found")
 
 // RunInfo describes one recorded run: its run.json and its size on disk.
 type RunInfo struct {
-	// Scenario and ID name the run.
-	Scenario string
-	ID       string
-	// FormatVersion is the layout version the run was written with.
-	FormatVersion int
-	// Revision is the scenario source revision the run deployed.
-	Revision string
-	// Source identifies the deployed sources by content and commit; nil for
-	// a run recorded without it.
-	Source *Source
-	// Started is when the deploy opened the run.
-	Started time.Time
-	// Start is the instant the simulated nodes took their first step at;
-	// nil for a run that ended before the scenario was ready.
-	Start *RunStart
-	// Closed and CloseReason record the orderly teardown that ended the run;
-	// both are zero for a run in progress or cut short by a crash.
-	Closed      time.Time
-	CloseReason CloseReason
-	// Truncated marks a run that hit its byte budget.
-	Truncated bool
-	// Notes are what the observer could not collect, and the faults that took a node off
-	// a medium or its egress, one line each.
-	Notes []string
-	// NodeExits are the containers that stopped on their own, in order.
-	NodeExits []NodeExit
-	// NodeActions are the operator's operations on single nodes, in order.
-	NodeActions []NodeAction
-	// Pauses are the intervals the nodes were frozen in, in order.
-	Pauses []Pause
-	// ConditioningChanges are the links' conditioning changes, in order.
-	ConditioningChanges []ConditioningChange
+	Record
+	// LoadError is why run.json could not be read; the rest of Record is then empty,
+	// but for the ID and the Started it tells.
+	LoadError string
 	// SizeBytes is the total size of the run's regular files.
 	SizeBytes int64
 }
@@ -69,22 +40,21 @@ type FileInfo struct {
 	SizeBytes int64
 }
 
-// ListRuns returns the runs recorded under scenarioDir's observed tree,
-// newest first. A scenario never deployed has none; an entry without a
-// readable run.json is not a run and is left out.
-// ctx carries the logger.
+// ListRuns returns the runs recorded under scenarioDir's observed tree, in no
+// order, each as ReadRun gives it. A scenario never recorded has none, and an entry
+// without a run.json is not a run. ctx stops the listing and carries the logger.
 func ListRuns(ctx context.Context, scenarioDir string) ([]RunInfo, error) {
 	entries, err := os.ReadDir(filepath.Join(scenarioDir, DirName))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, ctx.Err()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("observer: read %s: %w", DirName, err)
 	}
 	var runs []RunInfo
 	for _, e := range entries {
-		if !e.IsDir() {
-			continue
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 		info, err := ReadRun(ctx, scenarioDir, e.Name())
 		if errors.Is(err, ErrRunNotFound) {
@@ -95,70 +65,91 @@ func ListRuns(ctx context.Context, scenarioDir string) ([]RunInfo, error) {
 		}
 		runs = append(runs, info)
 	}
-	slices.SortFunc(runs, func(a, b RunInfo) int { return b.Started.Compare(a.Started) })
 	logging.Trace(ctx, nil, "observer runs listed", "dir", scenarioDir, "runs", len(runs))
 	return runs, nil
 }
 
-// ReadRun reads run id of scenarioDir: its run.json and its size. A missing
-// run, an invalid id, or a run.json that does not parse is ErrRunNotFound.
-// ctx carries the logger.
+// ReadRun reads run id of scenarioDir: its run.json and its size, which a closed run
+// has in run.json and any other is measured for. A missing run, an invalid id or a
+// directory without a run.json is ErrRunNotFound; a run.json that cannot be read is
+// told in LoadError, and files that cannot be measured in the Notes. ctx carries the
+// logger.
 func ReadRun(ctx context.Context, scenarioDir, id string) (RunInfo, error) {
+	info, err := readRecord(ctx, scenarioDir, id)
+	if err != nil {
+		return RunInfo{}, err
+	}
+	if info.Closed != nil && info.Closed.FilesBytes > 0 {
+		info.SizeBytes += info.Closed.FilesBytes
+		return info, nil
+	}
+	size, err := filesSize(filepath.Join(scenarioDir, DirName, id))
+	if err != nil {
+		info.Notes = append(info.Notes, fmt.Sprintf("the size of the run is not known: %v", err))
+	}
+	info.SizeBytes += size
+	return info, nil
+}
+
+// ReadRunFiles is ReadRun with the run's files, as ListFiles gives them; its size is
+// theirs. ctx carries the logger.
+func ReadRunFiles(ctx context.Context, scenarioDir, id string) (RunInfo, []FileInfo, error) {
+	info, err := readRecord(ctx, scenarioDir, id)
+	if err != nil {
+		return RunInfo{}, nil, err
+	}
+	files, err := ListFiles(ctx, scenarioDir, id)
+	info.SizeBytes = sizeOf(files)
+	return info, files, err
+}
+
+// readRecord is ReadRun with the size of run.json alone.
+func readRecord(ctx context.Context, scenarioDir, id string) (RunInfo, error) {
 	dir, err := runDir(scenarioDir, id)
 	if err != nil {
 		return RunInfo{}, err
 	}
-	rec, err := readRecord(dir)
-	if err != nil {
-		return RunInfo{}, fmt.Errorf("run %q: %w", id, ErrRunNotFound)
-	}
-	size, err := dirSize(dir)
-	if err != nil {
-		return RunInfo{}, err
-	}
-	logging.Trace(ctx, nil, "observer run read", "run", id, "size_bytes", size)
-	return rec.info(id, size), nil
-}
-
-// readRecord reads and decodes the run.json of the run directory dir.
-func readRecord(dir string) (record, error) {
+	var info RunInfo
 	// #nosec G304 -- dir is a validated run directory under the observed tree.
 	data, err := os.ReadFile(filepath.Join(dir, runFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return RunInfo{}, fmt.Errorf("run %q: %w", id, ErrRunNotFound)
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &info.Record)
+	}
 	if err != nil {
-		return record{}, err
+		info = RunInfo{LoadError: fmt.Sprintf("%s cannot be read: %v", runFile, err)}
+		// The id is the UTC second of the deploy, or what a hand made of it
+		info.Started, _ = time.Parse(idLayout, strings.SplitN(id, "-", 2)[0])
 	}
-	var rec record
-	err = json.Unmarshal(data, &rec)
-	return rec, err
+	info.ID, info.SizeBytes = id, int64(len(data))
+	logging.Trace(ctx, nil, "observer run read", "run", id)
+	return info, nil
 }
 
-// info is the RunInfo of the run id, whose files hold size bytes.
-func (rec record) info(id string, size int64) RunInfo {
-	info := RunInfo{
-		Scenario: rec.Scenario, ID: id, FormatVersion: rec.FormatVersion,
-		Revision: rec.Revision, Source: rec.Source, Started: rec.Started, Start: rec.Start,
-		Truncated: rec.Truncated, Notes: rec.Notes, NodeExits: rec.NodeExits, NodeActions: rec.NodeActions, Pauses: rec.Pauses,
-		ConditioningChanges: rec.ConditioningChanges, SizeBytes: size,
+// sizeOf sums the sizes of files.
+func sizeOf(files []FileInfo) int64 {
+	var total int64
+	for _, f := range files {
+		total += f.SizeBytes
 	}
-	if rec.Closed != nil {
-		info.Closed, info.CloseReason = rec.Closed.At, rec.Closed.Reason
-	}
-	return info
+	return total
 }
 
-// ListFiles returns every regular file of run id, sorted by path. Links and
-// other special files are left out, so nothing listed points outside the run.
-// ctx carries the logger.
+// ListFiles returns every regular file of run id, directory by directory in name
+// order. Links and other special files are left out, so nothing listed points outside
+// the run. ctx carries the logger.
 func ListFiles(ctx context.Context, scenarioDir, id string) ([]FileInfo, error) {
-	dir, err := runDir(scenarioDir, id)
+	root, err := openRun(scenarioDir, id)
 	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = root.Close() }()
 	var files []FileInfo
-	err = walkRun(dir, func(p string, size int64) error {
-		rel, err := filepath.Rel(dir, p)
-		files = append(files, FileInfo{Path: filepath.ToSlash(rel), SizeBytes: size})
-		return err
+	err = walkRun(root, func(name string, size int64) error {
+		files = append(files, FileInfo{Path: name, SizeBytes: size})
+		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("observer: list run %q: %w", id, err)
@@ -167,51 +158,38 @@ func ListFiles(ctx context.Context, scenarioDir, id string) ([]FileInfo, error) 
 	return files, nil
 }
 
-// OpenFile opens one file of run id, by the path ListFiles reported. The
-// path resolves inside the run directory through an os.Root; a path that
-// leaves the run, names no file, or names a link or a directory is
-// ErrFileNotFound.
-// ctx carries the logger.
-func OpenFile(ctx context.Context, scenarioDir, id, rel string) (io.ReadCloser, error) {
-	dir, err := runDir(scenarioDir, id)
+// OpenFile opens one file of run id, by the path ListFiles reported, from its byte
+// offset on; past its end there is nothing to read. Any other path, one that leaves
+// the run or names a link or a directory included, is ErrFileNotFound. ctx carries
+// the logger.
+func OpenFile(ctx context.Context, scenarioDir, id, name string, offset int64) (io.ReadCloser, error) {
+	root, err := openRun(scenarioDir, id)
 	if err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, fmt.Errorf("run %q: %w", id, ErrRunNotFound)
-	}
 	defer func() { _ = root.Close() }()
-	// A rooted, cleaned path names the same file relative to the run
-	name := strings.TrimPrefix(path.Clean("/"+rel), "/")
-	if name == "" {
-		return nil, fmt.Errorf("file %q: %w", rel, ErrFileNotFound)
-	}
-	// Refuse a link at the target itself, and anything but a regular file
-	lst, err := root.Lstat(name)
-	if err != nil || !lst.Mode().IsRegular() {
-		return nil, fmt.Errorf("file %q: %w", rel, ErrFileNotFound)
-	}
-	f, err := root.Open(name)
+	f, err := openRegular(root, name)
 	if err != nil {
-		return nil, fmt.Errorf("file %q: %w", rel, ErrFileNotFound)
+		return nil, err
 	}
-	logging.Trace(ctx, nil, "observer run file opened", "run", id, "path", name)
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("observer: read %q from byte %d: %w", name, offset, err)
+	}
+	logging.Trace(ctx, nil, "observer run file opened", "run", id, "path", name, "offset", offset)
 	return f, nil
 }
 
 // DeleteRun removes run id of scenarioDir and returns the bytes it held.
 // ctx carries the logger.
 func DeleteRun(ctx context.Context, scenarioDir, id string) (int64, error) {
-	dir, err := runDir(scenarioDir, id)
-	if err != nil {
+	files, err := ListFiles(ctx, scenarioDir, id)
+	// Files that go while they are listed are another deletion's of the same run
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return 0, err
 	}
-	size, err := dirSize(dir)
-	if err != nil {
-		return 0, err
-	}
-	if err := os.RemoveAll(dir); err != nil {
+	size := sizeOf(files)
+	if err := os.RemoveAll(filepath.Join(scenarioDir, DirName, id)); err != nil {
 		return 0, fmt.Errorf("observer: delete run %q: %w", id, err)
 	}
 	logging.Trace(ctx, nil, "observer run deleted", "run", id, "size_bytes", size)
@@ -221,57 +199,94 @@ func DeleteRun(ctx context.Context, scenarioDir, id string) (int64, error) {
 // runDir returns run id's directory, or ErrRunNotFound for an id that is not
 // a single path element or names no directory.
 func runDir(scenarioDir, id string) (string, error) {
+	notFound := fmt.Errorf("run %q: %w", id, ErrRunNotFound)
 	if id == "" || id == "." || id == ".." || filepath.Base(id) != id {
-		return "", fmt.Errorf("run %q: %w", id, ErrRunNotFound)
+		return "", notFound
 	}
 	dir := filepath.Join(scenarioDir, DirName, id)
 	lst, err := os.Lstat(dir)
-	if err != nil || !lst.IsDir() {
-		return "", fmt.Errorf("run %q: %w", id, ErrRunNotFound)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", notFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("observer: run %q: %w", id, err)
+	}
+	if !lst.IsDir() {
+		return "", notFound
 	}
 	return dir, nil
 }
 
-// dirSize sums the sizes of the regular files under dir.
-func dirSize(dir string) (int64, error) {
+// openRun opens the directory of run id, so that no path given to it leaves the run.
+// The errors are runDir's.
+func openRun(scenarioDir, id string) (*os.Root, error) {
+	dir, err := runDir(scenarioDir, id)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("observer: open run %q: %w", id, err)
+	}
+	return root, nil
+}
+
+// openRegular opens the regular file name of root; a name that leaves root or names
+// anything else, a link included, is ErrFileNotFound.
+func openRegular(root *os.Root, name string) (*os.File, error) {
+	notFound := fmt.Errorf("file %q: %w", name, ErrFileNotFound)
+	if !filepath.IsLocal(name) {
+		return nil, notFound
+	}
+	lst, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || err == nil && !lst.Mode().IsRegular() {
+		return nil, notFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("observer: open file: %w", err)
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("observer: open file: %w", err)
+	}
+	return f, nil
+}
+
+// filesSize sums the sizes of the files of the run directory dir but run.json.
+func filesSize(dir string) (int64, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return 0, fmt.Errorf("observer: size of the run: %w", err)
+	}
+	defer func() { _ = root.Close() }()
 	var total int64
-	err := walkRun(dir, func(_ string, size int64) error {
-		total += size
+	err = walkRun(root, func(name string, size int64) error {
+		if name != runFile {
+			total += size
+		}
 		return nil
 	})
 	if err != nil {
-		return 0, fmt.Errorf("observer: size of %s: %w", dir, err)
+		return total, fmt.Errorf("observer: size of the run: %w", err)
 	}
 	return total, nil
 }
 
-// walkRun calls visit with the path and size of every regular file of the run
-// directory dir, in lexical order. It passes over the temporary file a live run
-// rewrites run.json through and any file gone since its directory was read.
-func walkRun(dir string, visit func(path string, size int64) error) error {
-	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) && p != dir {
-			return nil
-		}
+// walkRun calls visit with the path and size of every regular file of the run root,
+// which are the run's files: a link is none, nor is the temporary file a live run
+// rewrites run.json through. A file gone since its directory was read is an error.
+func walkRun(root *os.Root, visit func(name string, size int64) error) error {
+	return fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !d.Type().IsRegular() || isRunTemp(d.Name()) {
+		if !d.Type().IsRegular() || strings.HasPrefix(name, runTempPrefix) {
 			return nil
 		}
 		info, err := d.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}
-		return visit(p, info.Size())
+		return visit(name, info.Size())
 	})
-}
-
-// isRunTemp reports whether name is a temporary copy of run.json that a
-// live run writes and renames, never part of the run.
-func isRunTemp(name string) bool {
-	return strings.HasPrefix(name, runFile+".tmp-")
 }

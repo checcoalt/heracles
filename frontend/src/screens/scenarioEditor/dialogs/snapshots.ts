@@ -1,4 +1,4 @@
-/** A VM snapshot, as the backend's ListSnapshots returns it. */
+/** A VM snapshot, as the backend's ListSnapshots returns it: the newest first. */
 export interface Snapshot {
   name: string;
   taken: Date;
@@ -22,9 +22,4 @@ export function nextSnapshotName(existing: readonly Snapshot[]): string {
   let n = 1;
   while (taken.has(`snapshot-${String(n)}`)) n++;
   return `snapshot-${String(n)}`;
-}
-
-/** The newest first. */
-export function newestFirst(list: readonly Snapshot[]): Snapshot[] {
-  return [...list].sort((a, b) => b.taken.getTime() - a.taken.getTime());
 }

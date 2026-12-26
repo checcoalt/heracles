@@ -79,6 +79,16 @@ func TestEndFilter(t *testing.T) {
 	}
 }
 
+// TestNothingFilter checks the filter of a stopped capture is one instruction that keeps
+// no byte.
+func TestNothingFilter(t *testing.T) {
+	f := nothingFilter()
+	insns, ok := bpf.Disassemble([]bpf.RawInstruction{{Op: f[0].Code, Jt: f[0].Jt, Jf: f[0].Jf, K: f[0].K}})
+	if len(f) != 1 || !ok || insns[0] != (bpf.RetConstant{Val: 0}) {
+		t.Fatalf("filter = %+v, want it to keep nothing", insns)
+	}
+}
+
 // TestSockFilters converts each assembled instruction field for field.
 func TestSockFilters(t *testing.T) {
 	got := sockFilters([]bpf.RawInstruction{{Op: 1, Jt: 2, Jf: 3, K: 4}, {Op: 6, K: 7}})

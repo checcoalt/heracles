@@ -82,7 +82,7 @@ func runSession(t *testing.T, s *Session) func() error {
 // scenario stays running.
 func TestNodeExitIsReportedAndRecorded(t *testing.T) {
 	dir := t.TempDir()
-	run, err := observer.Open(t.Context(), dir, "demo", "rev", nil, time.Now(), observer.Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	run, err := observer.Open(t.Context(), dir, "demo", nil, time.Now(), 1<<20)
 	if err != nil {
 		t.Fatalf("observer.Open: %v", err)
 	}
@@ -105,6 +105,35 @@ func TestNodeExitIsReportedAndRecorded(t *testing.T) {
 	}
 	if len(info.NodeExits) != 1 || info.NodeExits[0].Node != "n" || info.NodeExits[0].ExitCode != 3 {
 		t.Fatalf("node exits = %+v, want one exit of n with code 3", info.NodeExits)
+	}
+	if err := stop(); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+}
+
+// TestNodeExitIsRecordedWhenItHappened checks an exit during a long operation, such
+// as a snapshot, is recorded with the moment the container stopped, not the one the
+// operation ended.
+func TestNodeExitIsRecordedWhenItHappened(t *testing.T) {
+	dir := t.TempDir()
+	run := openTestRun(t, dir)
+	dep := &recordingDeployer{}
+	s := recordedSession(exitScenario(), dir, dep, run)
+	evs, _ := follow(t, s)
+	stop := runSession(t, s)
+
+	s.ops.Lock()
+	dep.exit(exitNodeID, 3)
+	time.Sleep(200 * time.Millisecond)
+	ended := time.Now()
+	s.ops.Unlock()
+	waitEvent(t, evs, `node "n" exited with code 3`)
+	info, err := observer.ReadRun(t.Context(), dir, run.ID)
+	if err != nil {
+		t.Fatalf("ReadRun: %v", err)
+	}
+	if late := info.NodeExits[0].At.Sub(ended); late > -100*time.Millisecond {
+		t.Fatalf("exit recorded %v from the end of the operation, want when it happened, about 200ms before", late)
 	}
 	if err := stop(); err != nil {
 		t.Fatalf("Run: %v", err)

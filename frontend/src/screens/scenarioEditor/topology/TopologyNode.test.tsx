@@ -1,7 +1,9 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LINKS, NEAR_BUSES, NEAR_NODES, PLC, SWITCH } from './sampleTopology';
+import { create } from '@bufbuild/protobuf';
+import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
+import { HMI, LINKS, NEAR_BUSES, NEAR_NODES, PLC, SWITCH } from './sampleTopology';
 import { TopologyNode } from './TopologyNode';
 import { TopologyScene } from './TopologyScene';
 import { farEnds } from './wiring';
@@ -101,6 +103,24 @@ describe('TopologyNode', () => {
     expect(onLogs).toHaveBeenCalledWith('plc-1');
     expect(screen.getByText('LIT101')).toBeTruthy();
     expect(screen.getByText('+9 more')).toBeTruthy();
+  });
+
+  it('opens the display of a vm that runs and has a graphical one', async () => {
+    const onDisplay = vi.fn();
+    const vm = (display: string) => ({
+      ...HMI,
+      wire: create(NodeSchema, { runtime: 'vm', vm: { display } }),
+    });
+    const card = (display: string, status: 'running' | 'paused') => (
+      <TopologyNode node={vm(display)} zoom="card" status={status} selected actions={{ onDisplay }} />
+    );
+    const { rerender } = render(card('graphical', 'running'));
+    await userEvent.click(screen.getByRole('button', { name: 'Open display' }));
+    expect(onDisplay).toHaveBeenCalledWith('hmi-1');
+    rerender(card('graphical', 'paused'));
+    expect(screen.queryByRole('button', { name: 'Open display' })).toBeNull();
+    rerender(card('serial', 'running'));
+    expect(screen.queryByRole('button', { name: 'Open display' })).toBeNull();
   });
 
   it('shows the state in place of the type while deployed', () => {

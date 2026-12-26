@@ -1,6 +1,8 @@
-import { screen, within } from '@testing-library/react';
+import { create } from '@bufbuild/protobuf';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { NodeTypeSchema } from '../../api/generated/heracles/v1/topology_pb';
 import { SAMPLE_NODE_TYPES, sampleNodeTypeBackend } from '../../features/nodeTypes/sampleNodeTypes';
 import { renderMyNodes } from './testing';
 
@@ -100,10 +102,50 @@ describe('MyNodesPage', { timeout: 20_000 }, () => {
     const { store } = renderMyNodes('/my-nodes');
     await rowAction('VyOS router', 'Delete');
     const dialog = screen.getByRole('dialog', { name: 'Delete VyOS router?' });
-    expect(within(dialog).getByText(/Nodes already placed keep working/)).toBeTruthy();
+    expect(within(dialog).getByText(/Scenarios keep the copy they carry/)).toBeTruthy();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete type' }));
     await screen.findAllByText('Deleted VyOS router.');
     expect(store.snapshot().types.some((t) => t.id === 'vyos')).toBe(false);
+  });
+
+  it('reads the library again when a delete is refused, so the next one is of the type as it is', async () => {
+    const backend = sampleNodeTypeBackend();
+    const vyos = SAMPLE_NODE_TYPES.find((t) => t.id === 'vyos');
+    if (!vyos) throw new Error('no vyos sample');
+    await backend.update({ ...vyos, description: 'Changed elsewhere.' });
+    const { store } = renderMyNodes('/my-nodes', { backend });
+    await rowAction('VyOS router', 'Delete');
+    const dialog = within(screen.getByRole('dialog', { name: 'Delete VyOS router?' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete type' }));
+    expect(await dialog.findByText('The node type changed.')).toBeTruthy();
+    expect(await screen.findByText('Changed elsewhere.')).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete type' }));
+    await screen.findAllByText('Deleted VyOS router.');
+    expect(store.snapshot().types.some((t) => t.id === 'vyos')).toBe(false);
+  });
+
+  it('shows the file of a type as it is on disk, under its path', async () => {
+    const backend = { ...sampleNodeTypeBackend(), file: vi.fn() };
+    backend.file.mockResolvedValue({ yaml: '# by hand\nruntime: vm\n', path: '/srv/types/vyos.yaml' });
+    renderMyNodes('/my-nodes', { backend });
+    await rowAction('VyOS router', 'View YAML');
+    const drawer = within(screen.getByRole('dialog', { name: 'vyos.yaml' }));
+    expect(await drawer.findByText('/srv/types/vyos.yaml')).toBeTruthy();
+    expect(document.querySelector('pre')?.textContent).toContain('# by hand');
+    expect(backend.file).toHaveBeenCalledWith('vyos');
+  });
+
+  it('lists a type a scenario editor saved, without reading the library again', async () => {
+    const load = vi.fn(sampleNodeTypeBackend().load);
+    const { store } = renderMyNodes('/my-nodes', { backend: { ...sampleNodeTypeBackend(), load } });
+    const node = {
+      runtime: 'image',
+      ui: { label: 'Field probe' },
+      image: { source: { case: 'ref', value: 'p:1' } },
+    };
+    await act(() => store.adopt(create(NodeTypeSchema, { id: 'field_probe', node } as never)));
+    expect(screen.getByRole('link', { name: 'Field probe' })).toBeTruthy();
+    expect(load).not.toHaveBeenCalled();
   });
 
   it('duplicates a type under a free id and opens the copy', async () => {

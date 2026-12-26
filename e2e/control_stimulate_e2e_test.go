@@ -6,13 +6,13 @@ package e2e
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/coder/websocket"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	heraclesv1 "heracles/proto/gen/heracles/v1"
@@ -24,46 +24,34 @@ import (
 // the suite (a curl with --max-time 10, a 3 s capture) included.
 const shellCommandTimeout = 60 * time.Second
 
-// runShellCommand runs cmd in a shell session on scenarioID's node and
-// returns its decoded output once the session ends; it fails t on an error
-// frame or when the command outlives shellCommandTimeout.
+// runShellCommand runs cmd in a shell session on scenarioID's node, in a terminal
+// of 33 rows and 101 columns, and returns its output once the session ends; it
+// fails t on an error or when the command outlives shellCommandTimeout.
 func runShellCommand(t *testing.T, srv *harness.Server, scenarioID, node, cmd string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), shellCommandTimeout)
 	defer cancel()
-	conn, _, err := dialWS(ctx, srv.ShellURL(scenarioID, node), nil)
-	if err != nil {
-		t.Fatalf("dial shell websocket: %v", err)
-	}
+	conn := dialNodeSocket(t, srv.ShellURL(scenarioID, node))
 	defer func() { _ = conn.CloseNow() }()
-	writeShellFrame(t, conn, shellFrame{Type: "input", Data: base64.StdEncoding.EncodeToString([]byte(cmd + "; exit\n"))})
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"rows":33,"cols":101}`)); err != nil {
+		t.Fatalf("set the terminal's size: %v", err)
+	}
+	typeInShell(t, conn, cmd+"; exit\n")
 
 	// One deadline for the whole command: a quiet command is not an ended one
 	var output strings.Builder
 	for {
-		_, data, err := conn.Read(ctx)
+		typ, data, err := conn.Read(ctx)
+		if ctx.Err() != nil {
+			t.Fatalf("shell command %q did not end within %v; output so far: %q", cmd, shellCommandTimeout, output.String())
+		}
 		if err != nil {
-			if ctx.Err() != nil {
-				t.Fatalf("shell command %q did not end within %v; output so far: %q", cmd, shellCommandTimeout, output.String())
-			}
 			return output.String()
 		}
-		var f shellFrame
-		if err := json.Unmarshal(data, &f); err != nil {
-			t.Fatalf("unmarshal shell frame %q: %v", data, err)
+		if typ == websocket.MessageText {
+			t.Fatalf("shell command %q: %s", cmd, data)
 		}
-		switch f.Type {
-		case "output":
-			decoded, err := base64.StdEncoding.DecodeString(f.Data)
-			if err != nil {
-				t.Fatalf("decode output frame: %v", err)
-			}
-			output.Write(decoded)
-		case "closed":
-			return output.String()
-		case "error":
-			t.Fatalf("shell error frame: %s", f.Detail)
-		}
+		output.Write(data)
 	}
 }
 

@@ -1,13 +1,8 @@
 package api
 
 import (
-	"bufio"
 	"context"
-	"errors"
 	"io"
-	"strings"
-
-	heraclesv1 "heracles/proto/gen/heracles/v1"
 
 	"connectrpc.com/connect"
 )
@@ -19,32 +14,6 @@ import (
 // it directly.
 type streamSender[T any] interface {
 	Send(*T) error
-}
-
-// forwardLogs relays a node's log reader onto a Connect stream, one line at a
-// time; a line longer than maxLine bytes, which a guest controls, is sent in
-// maxLine pieces instead of ending the stream, and bytes that are not UTF-8,
-// which a message cannot carry, are replaced. It always closes the reader,
-// which stops the underlying follow. A client disconnect is reported as the
-// context error, not Internal, so it is not mistaken for a fault.
-func forwardLogs(ctx context.Context, rc io.ReadCloser, maxLine int, stream streamSender[heraclesv1.LogLine]) error {
-	defer func() { _ = rc.Close() }()
-	r := bufio.NewReaderSize(rc, maxLine)
-	for {
-		line, _, err := r.ReadLine()
-		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return ctxErr
-			}
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			return connect.NewError(connect.CodeInternal, err)
-		}
-		if err := stream.Send(&heraclesv1.LogLine{Text: strings.ToValidUTF8(string(line), "\uFFFD")}); err != nil {
-			return err
-		}
-	}
 }
 
 // relay sends every event of events onto stream, converted by conv, until
@@ -66,17 +35,18 @@ func relay[E, P any](ctx context.Context, events <-chan E, stream streamSender[P
 	}
 }
 
-// sendChunks sends rc through send in slices of size bytes, the last one
-// shorter, none for an empty source; it always closes rc. A failure to read is
-// returned as mapRead maps it, one to send (the client went away) as it is.
-func sendChunks(rc io.ReadCloser, size int, mapRead func(error) *connect.Error, send func(chunk []byte) error) error {
+// sendChunks sends rc through send in slices of size bytes, the last one shorter, none
+// for an empty source; it always closes rc. The slices of a live source are what each
+// read gives, so nothing waits for a slice to fill. A failure to read is returned as mapRead maps
+// it, one to send (the client went away) as it is.
+func sendChunks(rc io.ReadCloser, size int, live bool, mapRead func(error) *connect.Error, send func(chunk []byte) error) error {
 	defer func() { _ = rc.Close() }()
 	buf := make([]byte, size)
 	for {
-		// A pipe gives what one write put in it: read on until the slice is full
+		// A pipe gives what one write put in it, so a read may be short
 		var n int
 		var readErr error
-		for n < size && readErr == nil {
+		for full := false; !full && readErr == nil; full = live || n == size {
 			var m int
 			m, readErr = rc.Read(buf[n:])
 			n += m
@@ -86,7 +56,8 @@ func sendChunks(rc io.ReadCloser, size int, mapRead func(error) *connect.Error, 
 				return err
 			}
 		}
-		if errors.Is(readErr, io.EOF) {
+		// A failure that wraps an EOF, such as a source cut short, is not the end
+		if readErr == io.EOF { //nolint:errorlint // see above; an io.Reader ends with io.EOF itself
 			return nil
 		}
 		if readErr != nil {

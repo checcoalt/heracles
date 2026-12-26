@@ -3,7 +3,7 @@ import type { ImportCalls, Replacement } from '../features/scenarios/dialogs/rep
 import { managementClient, vcsClient } from './client';
 import { call } from './errors';
 import { withSession } from './github';
-import { uploadFile } from './upload';
+import { beginUpload } from './upload';
 import { repositoryBrowse } from './vcs';
 
 /** The confirmation of an occupied id, as the wire names it; none means never overwrite. */
@@ -13,8 +13,10 @@ function replacement(r: Replacement | undefined) {
 
 /** The calls of the Scenarios page's import dialogs. */
 export const importsApi: ImportCalls = {
-  importArchive: (file, id, progress, signal) =>
-    uploadFile({ case: 'scenarioImport', value: { scenarioId: id } }, file, progress, signal),
+  importArchive: async (file, id, progress, signal) => {
+    const send = await beginUpload({ case: 'scenarioImport', value: { scenarioId: id } }, file);
+    return send(progress, signal);
+  },
   importLocal: (from, id, replace) =>
     call(async () => {
       await vcsClient.importScenario({
