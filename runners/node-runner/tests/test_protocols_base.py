@@ -1,6 +1,7 @@
-"""Tests for the protocol-stack base: the periodic worker helper and change shadow."""
+"""Tests for the protocol-stack base: the periodic worker helper and shared points."""
 
 import asyncio
+import math
 import threading
 import time
 
@@ -8,51 +9,33 @@ import pytest
 
 from runner.protocols.base import (
     RETRY_INTERVAL,
-    ChangeShadow,
     EventLoopThread,
     PeriodicThread,
+    SharedPoints,
     parse_qualifiers,
     saturate,
     to_float32,
 )
 
 
-def test_change_shadow_first_unseeded_call_counts_as_changed() -> None:
-    """A key never seeded or seen counts as changed on its first check."""
-    shadow = ChangeShadow()
-    assert shadow.changed("tag", 1.0) is True
+def test_shared_points_tell_who_changed_a_point() -> None:
+    """The side that moved since the last agreement is named; the peer when both did."""
+    points = SharedPoints()
+    assert points.changed_by("setpoint", 0, 5.0) == "node"  # never agreed: the node's value stands
+    points.agree("setpoint", 5, 5.0)
+    assert points.changed_by("setpoint", 5, 5.0) is None
+    assert points.changed_by("setpoint", 5, 6.0) == "node"
+    assert points.changed_by("setpoint", 7, 5.0) == "peer"
+    assert points.changed_by("setpoint", 7, 6.0) == "peer"
 
 
-def test_change_shadow_seed_does_not_count_as_changed() -> None:
-    """Seeding a key's baseline is not itself a change."""
-    shadow = ChangeShadow()
-    shadow.seed("tag", 0.0)
-    assert shadow.changed("tag", 0.0) is False
-
-
-def test_change_shadow_detects_a_changed_value() -> None:
-    """A value different from the last seen one counts as changed."""
-    shadow = ChangeShadow()
-    shadow.seed("tag", 0.0)
-    assert shadow.changed("tag", 1.0) is True
-
-
-def test_change_shadow_only_signals_once_per_change() -> None:
-    """After a change is reported, the same value again is no longer a change."""
-    shadow = ChangeShadow()
-    shadow.seed("tag", 0.0)
-    assert shadow.changed("tag", 1.0) is True
-    assert shadow.changed("tag", 1.0) is False
-
-
-def test_change_shadow_tracks_keys_independently() -> None:
-    """Each key has its own baseline; one key's change doesn't affect another's."""
-    shadow = ChangeShadow()
-    shadow.seed("a", 1)
-    shadow.seed("b", 2)
-    assert shadow.changed("a", 1) is False
-    assert shadow.changed("b", 3) is True
-    assert shadow.changed("a", 1) is False
+def test_shared_points_compare_each_side_with_itself() -> None:
+    """A wire value that only rounds or encodes the node's is no change; points are independent."""
+    points = SharedPoints()
+    points.agree("a", [16576, 0], 5.0)
+    points.agree("b", 5.099999904632568, 5.1)
+    assert points.changed_by("a", [16576, 0], 5.0) is None
+    assert points.changed_by("b", 5.099999904632568, 5.1) is None
 
 
 def test_periodic_thread_runs_and_stops() -> None:
@@ -355,3 +338,11 @@ def test_periodic_thread_counts_the_interval_from_cycle_start() -> None:
     assert starts[4] - starts[0] == pytest.approx(0.2, abs=0.06)
     assert starts[5] - starts[4] >= 0.25
     assert starts[7] - starts[5] == pytest.approx(0.1, abs=0.06)
+
+
+def test_shared_points_take_two_nans_as_the_same_value() -> None:
+    """NaN is no change from NaN, or a point that once held it would follow the peer for ever."""
+    points = SharedPoints()
+    points.agree("level", math.nan, math.nan)
+    assert points.changed_by("level", float("nan"), float("nan")) is None
+    assert points.changed_by("level", math.nan, 6.0) == "node"

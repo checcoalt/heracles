@@ -194,22 +194,39 @@ class Faults:
             )
 
 
-class ChangeShadow:
-    """Each key's last-seen wire value, to tell a client's write from an unchanged point."""
+def _same(a: object, b: object) -> bool:
+    """Report whether a and b are equal, two NaNs included."""
+    return a == b or (a != a and b != b)
+
+
+class SharedPoints:
+    """Tells which side changed a point both the node and its peers write.
+
+    A served ``output`` point is one variable, as in a device: a peer's write
+    goes to the node, otherwise a value the node changed goes to the wire. Each
+    side is compared with what it held when the two last agreed, so a value
+    the wire rounds or encodes is no change. A server that starts begins with a
+    new one: its wire is empty.
+    """
 
     def __init__(self) -> None:
-        """Start with no keys seeded; the first `changed` call for a key seeds it."""
-        self._last: dict[str, SignalValue] = {}
+        """Start with no point agreed on: the node's value goes out first."""
+        self._agreed: dict[str, tuple[object, SignalValue]] = {}
 
-    def seed(self, key: str, value: SignalValue) -> None:
-        """Record value as key's baseline, so a new point's default is not taken for a write."""
-        self._last[key] = value
+    def changed_by(
+        self, name: str, wire: object, value: SignalValue
+    ) -> Literal["peer", "node"] | None:
+        """Return who changed name since the last `agree`, the peer when both did."""
+        if name not in self._agreed:
+            return "node"
+        agreed_wire, agreed_value = self._agreed[name]
+        if not _same(wire, agreed_wire):
+            return "peer"
+        return None if _same(value, agreed_value) else "node"
 
-    def changed(self, key: str, current: SignalValue) -> bool:
-        """Report whether current differs from key's last-seen value, then remember current."""
-        last = self._last.get(key)
-        self._last[key] = current
-        return last is None or current != last
+    def agree(self, name: str, wire: object, value: SignalValue) -> None:
+        """Record what the wire and the node hold for name, now that they agree."""
+        self._agreed[name] = (wire, value)
 
 
 class PeriodicThread:

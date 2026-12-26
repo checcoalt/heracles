@@ -5,6 +5,7 @@ bus (no kernel vcan interface needed).
 """
 
 import errno
+import math
 import time
 import uuid
 from collections.abc import Callable
@@ -216,10 +217,10 @@ def test_slave_rejects_an_address_naming_a_node_id() -> None:
         CanopenStack(medium, ProcessMemoryBackend(ProcessMemory()), {"level": "sdo:2:0x2000"})
 
 
-def test_slave_delivers_a_masters_first_write_of_zero() -> None:
-    """A master's first write of 0.0 reaches the slave's backend like any other value."""
+def test_slave_output_point_follows_the_backend_until_a_master_writes() -> None:
+    """A setpoint the node holds is served from the start; a master's write reaches the node."""
     memory = ProcessMemory()
-    memory.write("setpoint", 5.0)
+    memory.write("setpoint", 5.1)
     stack = CanopenStack(
         CanMedium("slave", f"vt-{uuid.uuid4()}", node_id=3, bustype="virtual"),
         ProcessMemoryBackend(memory),
@@ -228,12 +229,17 @@ def test_slave_delivers_a_masters_first_write_of_zero() -> None:
     )
     stack.start()
     try:
-        local = stack._nodes[3]
-        stack._sync()  # nothing written yet: the backend keeps its value
-        assert memory.get("setpoint") == 5.0
-        local.sdo[0x2000].raw = 0.0
+        served = stack._nodes[3].sdo[0x2000]
+        assert served.raw == pytest.approx(5.1)
+        stack._sync()  # REAL32 rounds 5.1, which is no master's write
+        assert memory.get("setpoint") == 5.1
+        memory.write("setpoint", 6.0)
         stack._sync()
-        assert memory.get("setpoint") == 0.0
+        assert served.raw == 6.0
+        served.raw = 0.0  # as a master's write leaves it
+        memory.write("setpoint", 8.0)
+        stack._sync()
+        assert (served.raw, memory.get("setpoint")) == (0.0, 0.0)
     finally:
         stack.stop()
 
@@ -322,3 +328,38 @@ def test_master_polls_multiple_targets_from_one_binding() -> None:
         master.stop()
         slave_b.stop()
         slave_a.stop()
+
+
+def test_a_restarted_slave_serves_the_nodes_value_again() -> None:
+    """The fresh Object Dictionary of a second start is no master's write."""
+    memory = ProcessMemory()
+    memory.write("setpoint", 5.0)
+    stack = CanopenStack(
+        CanMedium("slave", f"vt-{uuid.uuid4()}", node_id=3, bustype="virtual"),
+        ProcessMemoryBackend(memory),
+        {"setpoint": "sdo:0x2000:output"},
+        interval=3600,
+    )
+    for _ in range(2):
+        stack.start()
+        try:
+            assert (stack._nodes[3].sdo[0x2000].raw, memory.get("setpoint")) == (5.0, 5.0)
+        finally:
+            stack.stop()
+
+
+def test_slave_starts_with_a_value_past_real32() -> None:
+    """A value REAL32 cannot hold is served as infinity, not a failed start."""
+    memory = ProcessMemory()
+    memory.write("level", 1e39)
+    stack = CanopenStack(
+        CanMedium("slave", f"vt-{uuid.uuid4()}", node_id=3, bustype="virtual"),
+        ProcessMemoryBackend(memory),
+        {"level": "sdo:0x2000"},
+        interval=3600,
+    )
+    stack.start()
+    try:
+        assert stack._nodes[3].sdo[0x2000].raw == math.inf
+    finally:
+        stack.stop()

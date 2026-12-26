@@ -34,7 +34,7 @@ from pymodbus.server.base import ModbusBaseServer
 from pymodbus.simulator import DataType, SimData, SimDevice
 
 from runner.process_memory import SignalValue
-from runner.protocols.backend import IoBackend, PointRef, SignalDType
+from runner.protocols.backend import IoBackend, PointRef, SignalDType, coerce
 from runner.protocols.base import (
     DEFAULT_DIRECTION,
     DEFAULT_INTERVAL,
@@ -43,6 +43,7 @@ from runner.protocols.base import (
     Faults,
     IpMedium,
     ProtocolStack,
+    SharedPoints,
     saturate,
     to_float32,
 )
@@ -514,7 +515,7 @@ class ModbusStack(ProtocolStack):
         self._byte_order: ByteOrder = byte_order
         self._identity = identity or DeviceIdentity()
         # Server: per output point, the (wire cells, backend value) last agreed on.
-        self._output_shadow: dict[str, tuple[_Cells, SignalValue]] = {}
+        self._shared = SharedPoints()
         # Client: per output point, the cells last written to the remote.
         self._written: dict[str, _Cells] = {}
         self._faults = Faults("modbus")
@@ -540,17 +541,11 @@ class ModbusStack(ProtocolStack):
         return cells
 
     def _start_server(self) -> None:
-        """Seed the datastore from the backend, start serving it, and start the sync worker."""
+        """Fill the datastore from the backend, start serving it, and start the sync worker."""
         datastore = _Datastore(_extents(self._points))
-        # Every point starts on the wire at its backend value, so an output
-        # point reads as the backend holds it before any client writes it.
-        for name, point in self._points.items():
-            value = self._backend.read_point(_ref(name, point))
-            cells = self._encode_point(name, point, value)
-            datastore.write(point.space, point.offset, cells)
-            if point.direction == "output":
-                self._output_shadow[name] = (cells, value)
         self._datastore = datastore
+        self._shared = SharedPoints()
+        self._sync()
         self._loop.start()
         try:
             self._server = self._loop.run(_listen(datastore, self._medium, self._identity))
@@ -560,7 +555,7 @@ class ModbusStack(ProtocolStack):
         self._start_worker(self._interval, self._sync)
 
     def _sync(self) -> None:
-        """Publish ``input`` points backend->wire and reconcile ``output`` points both ways."""
+        """Publish ``input`` points backend->wire and share ``output`` points both ways."""
         datastore = self._datastore
         if datastore is None:
             return
@@ -572,28 +567,20 @@ class ModbusStack(ProtocolStack):
                 self._sync_output(datastore, name, point)
 
     def _sync_output(self, datastore: _Datastore, name: str, point: _Point) -> None:
-        """Reconcile one ``output`` point: a client write wins, else a backend change is published.
-
-        The wire and the backend are each compared against the pair last
-        agreed on, so a client's read-modify-write starts from the backend's
-        value and a client write still reaches the backend.
-        """
+        """Take a client's write of one ``output`` point, or publish the backend's change."""
         ref = _ref(name, point)
-        last_cells, last_value = self._output_shadow[name]
         cells = datastore.read(point.space, point.offset, point.width)
-        if cells != last_cells:
-            # A client wrote the point since the last sync.
-            self._backend.write_point(ref, _decode(point, cells, self._byte_order))
-            self._output_shadow[name] = (cells, self._backend.read_point(ref))
-            return
         value = self._backend.read_point(ref)
-        if value == last_value:
-            return
-        new_cells = self._encode_point(name, point, value)
-        # A client write landing between the read above and this publish is
-        # kept; the next sync propagates it.
-        if datastore.replace(point.space, point.offset, cells, new_cells):
-            self._output_shadow[name] = (new_cells, value)
+        match self._shared.changed_by(name, cells, value):
+            case "peer":
+                written = coerce(_decode(point, cells, self._byte_order), ref.dtype)
+                self._backend.write_point(ref, written)
+                self._shared.agree(name, cells, written)
+            case "node":
+                new_cells = self._encode_point(name, point, value)
+                # A client write landing since the read above is kept; the next sync takes it
+                if datastore.replace(point.space, point.offset, cells, new_cells):
+                    self._shared.agree(name, new_cells, value)
 
     def _start_client(self) -> None:
         """Build the pymodbus client for the medium and start the poll worker."""

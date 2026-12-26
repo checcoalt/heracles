@@ -1012,3 +1012,38 @@ def test_identity_describes_a_client_in_its_session() -> None:
     assert client.product_uri == "urn:acme:hmi-7"
     OpcuaIdentity(application_name="Operator Station").apply_to_client(client)
     assert client.name == "Operator Station"
+
+
+def test_a_restarted_server_serves_the_nodes_value_again() -> None:
+    """The fresh address space of a second start is no client's write."""
+    memory = ProcessMemory()
+    memory.write("setpoint", 5)
+    server = _server_stack(_free_port(), memory, {"setpoint": "ns=2;s=Setpoint:int32:output"})
+    for _ in range(2):
+        server.start()
+        try:
+            time.sleep(0.3)
+            assert memory.get("setpoint") == 5
+        finally:
+            server.stop()
+
+
+def test_an_array_written_to_a_scalar_is_undone_and_stops_nothing() -> None:
+    """The node's value is served again, and every other point keeps its updates."""
+    memory = ProcessMemory()
+    memory.write("setpoint", 5.0)
+    memory.write("level", 1.0)
+    server = _server_stack(
+        _free_port(), memory, {"setpoint": "ns=2;s=Setpoint:output", "level": "ns=2;s=Level"}
+    )
+    server.start()
+    try:
+        held = {name: server._nodes[name] for name in ("setpoint", "level")}
+        array = ua.Variant([1.0, 2.0], server._points["setpoint"].vtype)
+        server._loop.run(held["setpoint"].write_value(ua.DataValue(array)))
+        memory.write("level", 2.0)
+        assert _wait_until(lambda: server._loop.run(held["level"].read_value()) == 2.0)
+        assert _wait_until(lambda: server._loop.run(server._held_value(held["setpoint"])) == 5.0)
+        assert memory.get("setpoint") == 5.0
+    finally:
+        server.stop()

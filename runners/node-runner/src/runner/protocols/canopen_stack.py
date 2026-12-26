@@ -24,8 +24,9 @@ from runner.protocols.base import (
     DEFAULT_DIRECTION,
     DEFAULT_INTERVAL,
     DIRECTIONS,
-    ChangeShadow,
     ProtocolStack,
+    SharedPoints,
+    to_float32,
     wait_for_iface,
 )
 
@@ -132,6 +133,7 @@ def _object_dictionary(indices: list[int]) -> ObjectDictionary:
         variable = ODVariable(f"0x{index:x}", index, 0)
         variable.data_type = canopen.objectdictionary.datatypes.REAL32
         variable.access_type = "rw"
+        variable.default = 0.0
         od.add_object(variable)
     return od
 
@@ -165,7 +167,7 @@ class CanopenStack(ProtocolStack):
         self._interval = interval
         self._network: canopen.Network | None = None
         self._nodes: dict[int, canopen.LocalNode | canopen.RemoteNode] = {}
-        self._output_shadow = ChangeShadow()
+        self._shared = SharedPoints()
 
     def _resolve_node_id(self, point_node_id: int | None) -> int:
         """The node id a point targets: its own, or the medium's default."""
@@ -186,8 +188,11 @@ class CanopenStack(ProtocolStack):
         self._network = network
         if self._medium.role == "slave":
             local = canopen.LocalNode(self._medium.node_id, od)
-            network.add_node(local)
             self._nodes = {self._medium.node_id: local}
+            # Every point holds the node's value before a master can reach it
+            self._shared = SharedPoints()
+            self._sync()
+            network.add_node(local)
             self._start_worker(self._interval, self._sync)
         else:
             target_ids = sorted({self._resolve_node_id(nid) for nid, _, _ in self._points.values()})
@@ -195,21 +200,26 @@ class CanopenStack(ProtocolStack):
             self._start_worker(self._interval, self._poll)
 
     def _sync(self) -> None:
-        """Slave: push ``input`` points backend->OD, pull changed ``output`` points OD->backend."""
+        """Slave: publish ``input`` points backend->OD and share ``output`` points both ways."""
         local = self._nodes.get(self._medium.node_id)
         if local is None:
             return
         for name, (_, index, direction) in self._points.items():
+            ref = PointRef(name, "real")
+            value = float(self._backend.read_point(ref))
+            rounded, _ = to_float32(value)
+            served = local.sdo[index]
             if direction == "input":
-                value = float(self._backend.read_point(PointRef(name, "real")))
-                local.sdo[index].raw = value
-            else:
-                try:
-                    current = float(local.sdo[index].raw)
-                except _SDO_POLL_ERRORS:
-                    continue  # no master has written this index yet
-                if self._output_shadow.changed(name, current):
-                    self._backend.write_point(PointRef(name, "real"), current)
+                served.raw = rounded
+                continue
+            held = float(served.raw)
+            match self._shared.changed_by(name, held, value):
+                case "peer":
+                    self._backend.write_point(ref, held)
+                    self._shared.agree(name, held, held)
+                case "node":
+                    served.raw = rounded
+                    self._shared.agree(name, rounded, value)
 
     def _poll(self) -> None:
         """Master: read each target's ``input`` points, write its ``output`` points."""
