@@ -21,7 +21,7 @@ func (f fakeSources) Changed(context.Context) ([]string, error) { return f.chang
 // openTestRun opens an observer run under dir.
 func openTestRun(t *testing.T, dir string) *observer.Run {
 	t.Helper()
-	run, err := observer.Open(t.Context(), dir, "demo", "rev", nil, time.Now(), observer.Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	run, err := observer.Open(t.Context(), dir, "demo", nil, time.Now(), 1<<20)
 	if err != nil {
 		t.Fatalf("observer.Open: %v", err)
 	}
@@ -36,6 +36,16 @@ func runNotes(t *testing.T, dir string, run *observer.Run) []string {
 		t.Fatalf("ReadRun: %v", err)
 	}
 	return info.Notes
+}
+
+// runPauses returns the pauses recorded in run, under dir.
+func runPauses(t *testing.T, dir string, run *observer.Run) []observer.Pause {
+	t.Helper()
+	info, err := observer.ReadRun(t.Context(), dir, run.ID)
+	if err != nil {
+		t.Fatalf("ReadRun: %v", err)
+	}
+	return info.Pauses
 }
 
 // TestResetNodeNotesChangedSources checks resetting a node notes the

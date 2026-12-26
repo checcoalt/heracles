@@ -40,7 +40,7 @@ it('reads the files again when a refused save merges a change made elsewhere', a
     yield { revision: 'r3' };
     await new Promise(() => undefined);
   });
-  const opened = await openScenario('lab');
+  const opened = await openScenario('lab', vi.fn());
   const filesChanged = vi.fn();
   const engineOf = (model: CanvasModel) =>
     ({
@@ -93,7 +93,7 @@ it('shows the newest copy when two changes made elsewhere come close together', 
     yield { revision: 'r3' };
     await new Promise(() => undefined);
   });
-  const opened = await openScenario('lab');
+  const opened = await openScenario('lab', vi.fn());
   const { result, unmount } = renderHook(() => {
     const [model, setModel] = useState(opened.model);
     const engine = { model, gesturing: false, adopt: setModel } as unknown as CanvasApi;
@@ -122,7 +122,7 @@ it('takes no copy older than what this tab saved while it was being read', async
       }),
     );
   backend.putTopology.mockReset().mockResolvedValue({ revision: 'r2' });
-  const opened = await openScenario('lab');
+  const opened = await openScenario('lab', vi.fn());
   const read = opened.latest();
   await opened.save(opened.model);
   answer();

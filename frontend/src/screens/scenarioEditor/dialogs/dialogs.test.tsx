@@ -11,13 +11,13 @@ import {
   SvgDialog,
 } from './OtherDialogs';
 import { RestoreDialog, SnapshotDialog } from './SnapshotDialogs';
-import { newestFirst, nextSnapshotName, snapshotNameError, type Snapshot } from './snapshots';
+import { nextSnapshotName, snapshotNameError, type Snapshot } from './snapshots';
 import { PLANT } from '../topology/sampleTopology';
 import { canvasSvg } from './svgExport';
 
 const SNAPS: Snapshot[] = [
-  { name: 'clean-install', taken: new Date(2026, 11, 13, 17, 40), sizeBytes: 1_100_000_000 },
   { name: 'before-attack', taken: new Date(2026, 11, 14, 10, 12), sizeBytes: 1_400_000_000 },
+  { name: 'clean-install', taken: new Date(2026, 11, 13, 17, 40), sizeBytes: 1_100_000_000 },
 ];
 
 describe('snapshot names', () => {
@@ -29,9 +29,8 @@ describe('snapshot names', () => {
     expect(snapshotNameError('a b')).toMatch(/letters, digits/);
   });
 
-  it('picks a free default name and sorts the newest first', () => {
+  it('picks a free default name', () => {
     expect(nextSnapshotName([{ ...SNAPS[0], name: 'snapshot-1' } as Snapshot])).toBe('snapshot-2');
-    expect(newestFirst(SNAPS).map((s) => s.name)).toEqual(['before-attack', 'clean-install']);
   });
 });
 

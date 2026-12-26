@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/domain/vmimage` tells what a vm image file is from its first bytes: its format, what a `vm` node can use it as, and, when a use is missing, why and what fixes it. It sits in the domain layer. `Detect` judges the bytes and is pure; `Read` judges a file of a folder, reading its header alone; it traces each read and logs at DEBUG why one failed (see [logging](../logging.md)). [orchestration/management](../orchestration/management.md) reads each image of `vm_dir` for `ListVMImages`, and hands the bytes a browser sends to `InspectVMImage` before an upload to `Detect`; [orchestration](../orchestration.md) reads the files a scenario's vm nodes name for the check before a deploy; `api` returns the results over the wire.
+`backend/domain/vmimage` tells what a vm image file is from its first bytes: its format, what a `vm` node can use it as, and, when a use is missing, why and what fixes it. It sits in the domain layer. `Detect` judges the bytes and is pure; `Read` judges a file of a folder, reading its header alone; it traces each read and logs at DEBUG why one failed (see [logging](../logging.md)). [orchestration/management](../orchestration/management.md) reads each image of `vm_dir` for `ListVMImages`; `api` hands the bytes a browser sends to `InspectVMImage` before an upload to `Detect`, through [orchestration](../orchestration.md), which reads the files a scenario's vm nodes name for the check before a deploy; `api` returns the results over the wire.
 
 The rules follow what `runners/qemu-runner` launches, not what QEMU could open in general: a disk is always opened as `format=qcow2`, a kernel is handed to `-kernel`, and a USB image is attached as `format=raw`. A client that wants the verdict before an upload sends the file's first bytes to `ManagementService.InspectVMImage`, which answers with these rules; no client keeps its own copy.
 
@@ -66,7 +66,7 @@ classDiagram
 | `Role` | A use a `vm` node makes of a file: `RoleDisk` (`disk` with `boot: disk`), `RoleKernel` (`disk` with `boot: kernel`), `RoleUSB` (`usb_image`). A node's `initrd` has no role: any file can be one, so it is never judged here. |
 | `Fix` | The operation that repairs `Problem`: `FixConvert` (to qcow2), `FixFlatten` (a qcow2 that needs a second file), `FixDecompress`. `FixNone` when nothing is wrong or no single command helps. |
 
-`HeaderBytes` (64 KiB) is how much of a file `Detect` needs. The ISO 9660 volume descriptor sits at 32 KiB; every other signature comes before it.
+`HeaderBytes` (64 KiB) is how much of a file `Detect` needs, and it looks at no byte past them. The ISO 9660 volume descriptor sits at 32 KiB; every other signature comes before it.
 
 ## Data flows
 

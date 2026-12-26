@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Banner, Button, CodeBlock, Dialog, FileDrop, Tag, TextField } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
 import { useSubmit } from '../../../hooks/useSubmit';
@@ -13,13 +13,13 @@ export interface UploadDialogProps {
   /** A file dropped on the page, chosen already. */
   initialFile?: File | null;
   maxBytes: number;
-  /** Asks the backend what the file is, from its first bytes, and whether the name can be used. */
-  inspect: (file: File, name: string) => Promise<Verdict>;
+  /** Asks the backend what the file is, from its first bytes. */
+  inspect: (file: File) => Promise<Verdict>;
   /**
-   * Starts the upload; the dialog closes and the page shows its progress. The verdict is unset for a
-   * file that could not be checked.
+   * Starts the upload, whose progress the page shows once the backend has taken the file; a rejection
+   * is shown in the dialog. The verdict is unset for a file that was not checked.
    */
-  onUpload: (file: File, name: string, verdict: Verdict | undefined) => void;
+  onUpload: (file: File, name: string, verdict: Verdict | undefined) => Promise<void>;
 }
 
 /** Upload one file: what it is, what a vm node can do with it, and the name it gets. */
@@ -34,43 +34,25 @@ export function UploadDialog({
   const nameId = useId();
   const [file, setFile] = useState<File | null>(initialFile);
   const [name, setName] = useState(initialFile?.name ?? '');
-  // Kept with the file and the name it is about, so an answer never shows on a newer choice.
-  const [checked, setChecked] = useState<{ file: File; name: string; result: Verdict | 'unreadable' }>();
+  // Kept with the file it is about, so an answer never shows on a newer choice.
+  const [checked, setChecked] = useState<{ file: File; result: Verdict | 'unreadable' }>();
   const found = checked?.file === file ? checked.result : null;
+  const verdict = found === null || found === 'unreadable' ? undefined : found;
+  const usable = verdict !== undefined && verdict.usableAs.length > 0;
+  const { busy, failure, run, clear } = useSubmit();
 
-  const newest = useRef(0);
-  const gone = useRef(false);
-  const { busy, run } = useSubmit();
-
-  /** Asks about the file under a name; what cannot be checked is left to the upload. */
-  const check = useCallback(
-    async (f: File, n: string) => {
-      const mine = ++newest.current;
-      const result = await inspect(f, n).catch(() => 'unreadable' as const);
-      if (mine === newest.current) setChecked({ file: f, name: n, result });
-      return result === 'unreadable' ? undefined : result;
-    },
-    [inspect],
-  );
   useEffect(() => {
-    if (file) void check(file, file.name);
-  }, [file, check]);
-  useEffect(() => {
-    gone.current = false;
+    if (!file) return;
+    let current = true;
+    void inspect(file)
+      .catch(() => 'unreadable' as const)
+      .then((result) => {
+        if (current) setChecked({ file, result });
+      });
     return () => {
-      gone.current = true;
+      current = false;
     };
-  }, []);
-
-  const error = found && found !== 'unreadable' && checked?.name === name ? found.nameProblem : undefined;
-  const usable = found !== null && found !== 'unreadable' && found.usableAs.length > 0;
-
-  const submit = () =>
-    run(async () => {
-      if (!file) return;
-      const verdict = await check(file, name);
-      if (!gone.current && !verdict?.nameProblem) onUpload(file, name, verdict);
-    });
+  }, [file, inspect]);
 
   return (
     <Dialog
@@ -80,7 +62,7 @@ export function UploadDialog({
       dirty={file !== null}
       dirtyName="this upload"
       busy={busy}
-      busyNote="Checking the file."
+      busyNote="Starting the upload."
       footer={(close) => (
         <>
           <Button label="Cancel" variant="ghost" onClick={close} />
@@ -89,12 +71,17 @@ export function UploadDialog({
               label={found === null || usable ? 'Upload' : 'Upload anyway'}
               variant="primary"
               busy={busy}
-              onClick={() => void submit()}
+              onClick={() => void run(() => onUpload(file, name, verdict))}
             />
           )}
         </>
       )}
     >
+      {failure && (
+        <Banner tone="danger" title="Could not start the upload" live>
+          {failure}
+        </Banner>
+      )}
       <FileDrop
         label="File"
         accept={['']}
@@ -104,6 +91,7 @@ export function UploadDialog({
         onFile={(f) => {
           setFile(f);
           setName(f?.name ?? '');
+          clear();
         }}
       />
       {file && found === 'unreadable' && (
@@ -111,35 +99,35 @@ export function UploadDialog({
           Heracles checks it again once it is uploaded.
         </Banner>
       )}
-      {file && found && found !== 'unreadable' && (
+      {file && verdict && (
         <div className="sc-vm-found" aria-live="polite">
           <p className="sc-vm-text">
-            {found.formatText}
-            {found.virtualBytes !== undefined && `, ${formatBytes(found.virtualBytes)} virtual`}
+            {verdict.formatText}
+            {verdict.virtualBytes !== undefined && `, ${formatBytes(verdict.virtualBytes)} virtual`}
           </p>
           {usable ? (
             <div className="sc-vm-tags">
               <span className="sc-vm-text">Usable as</span>
-              {found.usableAs.map((r) => (
+              {verdict.usableAs.map((r) => (
                 <Tag key={r} label={ROLE_TEXT[r].label} />
               ))}
             </div>
           ) : (
             <Tag label="Not usable" tone="warning" icon={WarningIcon} />
           )}
-          {found.problem && (
+          {verdict.problem && (
             <Banner
               tone={usable ? 'info' : 'warning'}
               title={usable ? 'Note.' : 'A vm node cannot use this file.'}
             >
-              {found.problem}
+              {verdict.problem}
             </Banner>
           )}
-          {!usable && found.fix && (
+          {!usable && verdict.fix && (
             <CodeBlock
               variant="shell"
               caption="Fix it on the host, then upload the result"
-              code={convertCommand(file.name, found.format)}
+              code={convertCommand(file.name, verdict.format)}
             />
           )}
         </div>
@@ -150,12 +138,11 @@ export function UploadDialog({
           label="Name in the library"
           mono
           value={name}
-          error={error}
           hint="Node types name the image by this file name."
           onChange={(e) => {
             setName(e.target.value);
+            clear();
           }}
-          onBlur={() => void check(file, name)}
         />
       )}
     </Dialog>

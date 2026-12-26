@@ -270,8 +270,10 @@ func nodeLog(t *testing.T, srv *harness.Server, id, node string) string {
 	}
 	var sb strings.Builder
 	for stream.Receive() {
-		sb.WriteString(stream.Msg().GetText())
-		sb.WriteString("\n")
+		sb.Write(stream.Msg().GetChunk())
+	}
+	if err := stream.Err(); err != nil {
+		t.Fatalf("Logs(%s): %v", node, err)
 	}
 	return sb.String()
 }

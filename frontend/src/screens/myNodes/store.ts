@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
-import type { CustomNodeType, NodeTypeLibrary } from '../../features/nodeTypes/types';
+import type { NodeType } from '../../api/generated/heracles/v1/topology_pb';
+import type { CustomNodeType, NodeTypeFile, NodeTypeLibrary } from '../../features/nodeTypes/types';
 import { errorMessage } from '../../format/errorMessage';
 
 /** The calls the library needs: the real ones, or an in-memory stand-in. */
@@ -7,10 +8,14 @@ export interface NodeTypeBackend {
   load: () => Promise<NodeTypeLibrary>;
   /** `from` names the type a copy starts from, for what the page does not edit. */
   create: (t: CustomNodeType, from?: string) => Promise<CustomNodeType>;
+  /** Creates a type a scenario carries, as it is. */
+  adopt: (type: Pick<NodeType, 'id' | 'node'>) => Promise<CustomNodeType>;
   /** Rejects when the type changed on disk since `t.revision`. */
   update: (t: CustomNodeType) => Promise<CustomNodeType>;
+  /** Rejects as `update` does. */
   remove: (t: Pick<CustomNodeType, 'id' | 'revision'>) => Promise<void>;
-  render: (t: CustomNodeType) => Promise<string>;
+  /** The type's file as it is on disk. */
+  file: (id: string) => Promise<NodeTypeFile>;
 }
 
 /** The library as the pages see it at one moment. */
@@ -28,7 +33,7 @@ export interface PutOptions {
   force?: boolean;
 }
 
-/** The library the list and the editor share, so a save in one shows in the other. */
+/** The library the list, the type editor and the scenario editor share, so a save in one shows in the others. */
 export interface NodeTypeStore {
   snapshot: () => Library;
   subscribe: (listener: () => void) => () => void;
@@ -37,8 +42,11 @@ export interface NodeTypeStore {
   /** Reads the library once, the first time a page needs it. */
   start: () => void;
   put: (t: CustomNodeType, how?: PutOptions) => Promise<CustomNodeType>;
+  /** Adds a type a scenario carries, as it is. */
+  adopt: (type: Pick<NodeType, 'id' | 'node'>) => Promise<CustomNodeType>;
+  /** Deletes a type; a refusal reads the library again, so the next one is of the type as it is. */
   remove: (t: Pick<CustomNodeType, 'id' | 'revision'>) => Promise<void>;
-  render: (t: CustomNodeType) => Promise<string>;
+  file: (id: string) => Promise<NodeTypeFile>;
 }
 
 /** A store over `backend`; `initial` makes it ready at once, for tests and stories. */
@@ -88,11 +96,17 @@ export function createNodeTypeStore(backend: NodeTypeBackend, initial?: NodeType
       const current = (await backend.load()).types.find((x) => x.id === t.id);
       return keep(await backend.update({ ...t, revision: current?.revision ?? t.revision }));
     },
+    adopt: async (type) => keep(await backend.adopt(type)),
     remove: async (t) => {
-      await backend.remove(t);
+      try {
+        await backend.remove(t);
+      } catch (e) {
+        await refresh().catch(() => undefined);
+        throw e;
+      }
       set({ types: now.types.filter((x) => x.id !== t.id) });
     },
-    render: backend.render,
+    file: backend.file,
   };
 }
 

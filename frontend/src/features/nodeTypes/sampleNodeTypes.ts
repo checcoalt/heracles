@@ -1,7 +1,10 @@
+import { create } from '@bufbuild/protobuf';
 import { EMPTY_IMAGE, EMPTY_VM } from './defaults';
 import type { CustomNodeType, NodeTypeLibrary, VmSpec } from './types';
 import type { VmImageChoice } from './vmImageChoices';
 import { ApiError } from '../../api/errors';
+import { NodeTypeSchema, type NodeType } from '../../api/generated/heracles/v1/topology_pb';
+import { typeFromWire } from '../../api/nodeTypes';
 import { pretend } from '../../api/pretend';
 
 /** A sample virtual machine type, its launch traits in `extra`. */
@@ -187,7 +190,7 @@ export function sampleLibrary(types: readonly CustomNodeType[] = SAMPLE_NODE_TYP
 
 /**
  * An in-memory library for stories, tests and demos: it keeps what is saved and bumps the revision,
- * as the backend would. The YAML is the frontend's own rendering.
+ * as the backend would. The text of a file is a stand-in of its own.
  */
 export function sampleNodeTypeBackend(initial: readonly CustomNodeType[] = SAMPLE_NODE_TYPES) {
   let types = [...initial];
@@ -195,6 +198,11 @@ export function sampleNodeTypeBackend(initial: readonly CustomNodeType[] = SAMPL
     const saved = { ...t, revision: String(Number(t.revision) + 1) };
     types = [...types.filter((x) => x.id !== t.id), saved];
     return saved;
+  };
+  /** Refuses a type that is not at the revision it was read at, as the backend would. */
+  const current = (t: Pick<CustomNodeType, 'id' | 'revision'>) => {
+    if (types.some((x) => x.id === t.id && x.revision !== t.revision))
+      throw new ApiError('The node type changed.', 'conflict');
   };
   return {
     load: async () => {
@@ -207,15 +215,20 @@ export function sampleNodeTypeBackend(initial: readonly CustomNodeType[] = SAMPL
     },
     update: async (t: CustomNodeType) => {
       await pretend();
-      if (types.some((x) => x.id === t.id && x.revision !== t.revision))
-        throw new ApiError('The node type changed.', 'conflict');
+      current(t);
       return keep(t);
     },
-    remove: async (t: Pick<CustomNodeType, 'id'>) => {
+    remove: async (t: Pick<CustomNodeType, 'id' | 'revision'>) => {
       await pretend();
+      current(t);
       types = types.filter((x) => x.id !== t.id);
     },
-    render: (t: CustomNodeType) =>
-      Promise.resolve(`name: ${t.id}\nruntime: ${t.runtime}\nui:\n  label: ${JSON.stringify(t.name)}\n`),
+    adopt: (t: Pick<NodeType, 'id' | 'node'>) =>
+      Promise.resolve(keep({ ...typeFromWire(create(NodeTypeSchema, t)), revision: '0' })),
+    file: (id: string) => {
+      const t = types.find((x) => x.id === id);
+      const yaml = `runtime: ${t?.runtime ?? ''}\nui:\n  label: ${JSON.stringify(t?.name)}\n`;
+      return Promise.resolve({ yaml, path: `~/.heracles/nodes/custom/${id}.yaml` });
+    },
   };
 }

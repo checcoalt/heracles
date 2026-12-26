@@ -108,15 +108,15 @@ Every node of a test comes from a library node type, as the backend requires: pl
 
 | File | Covers |
 | :--- | :--- |
-| `control_e2e_test.go` | Deploy, Status, List and Destroy; Pause and Resume with a node that has exited, their refusals, the stop of a paused scenario and the pauses in the run; RestartNode; Metrics; NotFound from Destroy, ResetNode and ListSnapshots on a scenario not running. |
+| `control_e2e_test.go` | Deploy, Status, List and Destroy; Pause and Resume with a node that has exited, their refusals, the stop of a paused scenario and the pauses in the run; RestartNode; Metrics; the uptime of a running and of a stopped node; a log with a very long line, whole and followed; NotFound from Destroy, ResetNode and ListSnapshots on a scenario not running. |
 | `control_node_e2e_test.go` | The Events stream, from the deploy's first event to the teardown; StopNode and RestartNode on a cable, whose other end loses its carrier; ResetNode erasing what the node wrote while its neighbour goes on; both in the run, with the files of the replaced container; snapshot RPCs refused on a node that is not a vm. |
 | `control_ops_e2e_test.go` | ListDockerResources (this instance's container and network, under their scenario); PruneDocker, which keeps a stopped node's container and its network (opt-in); Logs; DownloadDeployLog; GetConfig and PutConfig. |
-| `control_observed_e2e_test.go` | A deploy's observed run: listing, files, download, deletion refused while live and done after Destroy. |
+| `control_observed_e2e_test.go` | A deploy's observed run: listing, files, download, deletion refused while live and done after Destroy; and the pause of a recorded scenario when a file takes the free space under the reserve, until it is gone. |
 | `control_binds_e2e_test.go` | A scenario file and a host folder in each mode of a bind, through a restart, a reset and a new deploy; a missing host folder failing the restart and the deploy; the OPC UA keys of a deploy, kept outside the sources, serving a secured session. |
 | `control_check_e2e_test.go` | CheckScenario on a clean scenario and on a one-member CAN bus; Deploy refused for the same problem; NotFound for an unknown scenario. |
 | `control_stimulate_e2e_test.go` | ReadSignals following a plant script; two signals a plant writes together, equal in every answer and in every recorded line. |
 | `control_conditioning_e2e_test.go` | A 100% loss direction at deploy: a's capture holds what it sent, b's nothing; ConditionLink lifts it and the run records the change. A ping through many changes of conditioning is captured whole and in order, and the last values are given by Status and survive a restart of a node. Broadcasts through a switch are counted once in the capture of each of its ports. |
-| `control_vm_e2e_test.go` | Build of a Dockerfile image; Snapshot, ListSnapshots, RestoreSnapshot and the VNC display on a vm node, emulated, or under KVM with `HERACLES_E2E_KVM=1`. |
+| `control_vm_e2e_test.go` | Build of a Dockerfile image; Snapshot, ListSnapshots, RestoreSnapshot and the VNC display on a vm node, with what each refuses, emulated, or under KVM with `HERACLES_E2E_KVM=1`. |
 | `start_e2e_test.go` | Synchronized start, on the templates of `e2e/testdata/tutorials`: first steps at the recorded start instant, a restarted plant rejoining its grid, Modbus stacks starting at the start. |
 | `management_e2e_test.go` | Scenario lifecycle and metadata; PutTopology round trips (empty, buses, conditioning, routing with its keys); Export and import; the node type library. |
 | `management_files_e2e_test.go` | Scenario files and directories; uploads; custom node types; protocol library; vm image library; ListNodeSignals reading a script's SENSORS and ACTUATORS, or the node's error. |
@@ -128,7 +128,7 @@ Every node of a test comes from a library node type, as the backend requires: pl
 | `config_e2e_test.go` | A home's `config.toml` left as it is at startup, its missing keys taking their defaults; a saved setting, which leaves only the differences in the file, and refused ones; a second start on the same home, which stops. |
 | `diagnostics_e2e_test.go` | RunAll: every check, and none in error after a startup. |
 | `hostusage_e2e_test.go` | Sample. |
-| `shell_e2e_test.go`, `display_e2e_test.go` | The shell and display WebSockets, including their error paths. |
+| `shell_e2e_test.go`, `display_e2e_test.go` | The shell and display WebSockets, their error paths, and the end of a shell and of its foreground program with its client. |
 | `tutorial_catalog_e2e_test.go` | The tutorial catalog on the wire: a chapter, its text and its embedded template, NotFound for a template no chapter embeds. |
 
 Not covered here: the GitHub device flow and remote Git operations (they need real external services).

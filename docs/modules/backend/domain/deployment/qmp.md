@@ -7,7 +7,7 @@ and loads the full running state of a `vm` node's guest (RAM and devices) under 
 lists the snapshots saved so far. It
 belongs to the domain layer and does no I/O of its own: it speaks QMP over an `io.ReadWriter`
 that the caller has already opened. Its only caller is `orchestration/session`, which opens a
-`docker exec` bridge onto the node's QMP socket (the argv comes from `deployment.QMPBridge`),
+`docker exec` bridge onto the node's QMP socket (`deployment.QMPBridge`),
 wraps it in a `Client`, and serves the Control service's `Snapshot`, `RestoreSnapshot` and
 `ListSnapshots` calls. The package imports only the Go standard library and `backend/logging`. It traces each command,
 each reply and each skipped event at `TRACE` on the logger the context carries; the caller logs
@@ -43,7 +43,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Client` | One QMP session over one stream. Commands are answered in order, so it is not safe for concurrent use. |
-| `SnapshotInfo` | One snapshot: its name, when it was written (host clock, UTC) and the size of the saved guest state, 0 when QEMU reports none. |
+| `SnapshotInfo` | One snapshot: its name, when it was written (host clock, UTC) and the size of the saved guest state. |
 | `message` | One message from QEMU: an asynchronous event when `event` is set, otherwise the response to the last command, with either a `return` value or an `error` object. |
 
 ## Data flows
@@ -66,43 +66,44 @@ QEMU sends a greeting on connect, one JSON line, and accepts no command until th
 answers with `qmp_capabilities`. `Negotiate` reads that first line (at most 64 KiB) through a
 buffered reader that the JSON decoder then reads from, so a reply that arrived in the same read
 as the greeting is not lost. When the line is not a JSON object with a `QMP` key, is longer than
-the bound, or never comes (the stream ends first), `Negotiate` fails with a `*GreetingError`,
-which `errors.Is` reports as `ErrNoGreeting`; its `Line` field holds the whole first line (empty
-when the stream ended first) for a caller that tells the causes apart, and its message quotes the
-line cut to 200 bytes. That is what happens when the bridge cannot reach the socket:
-socat prints its own error line (it starts with a date, such as `2026/12/15 10:00:00 socat[42] E
-connect(...)`) and exits, and the operator reads socat's message instead of a JSON decoding
-error. `Negotiate` also fails when QEMU rejects the handshake. The caller then closes the stream
-itself when it is done.
+the bound, or never comes (the stream ends first), `Negotiate` fails with `ErrNoGreeting`, which
+quotes the line cut to 200 bytes, or wraps the read's error. That is what happens when the bridge
+cannot reach the socket: its stream ends with socat's own complaint (such as `socat[42] E connect(...):
+No such file or directory`), which the operator reads instead of a JSON decoding error. `Negotiate`
+also fails when QEMU rejects the handshake. The caller then closes the stream itself when it is done.
 
 ### Snapshot and restore
 
 ```mermaid
 flowchart TD
-    A["Snapshot(name) or Restore(name)"] --> B{name is one literal HMP word?}
-    B -- no --> E1[error, nothing sent]
-    B -- yes --> C["human-monitor-command: savevm or loadvm name"]
-    C --> D[read the next message]
-    D --> F{event?}
-    F -- yes --> D
-    F -- no --> G{QMP error object?}
-    G -- yes --> E2["error: class and description"]
-    G -- no --> H{HMP output empty?}
-    H -- yes --> OK[success]
-    H -- no --> E3[error carrying the output]
+    S["Snapshot(name)"] --> C["human-monitor-command: savevm name"]
+    R["Restore(name)"] --> L["Snapshots: does the guest hold name?"]
+    L -- no --> E1["ErrSnapshotNotFound, the guest untouched"]
+    L -- yes --> C2["human-monitor-command: loadvm name"]
+    C --> H{QMP error or HMP output?}
+    C2 --> H2{QMP error or HMP output?}
+    H -- none --> OK[success]
+    H2 -- none --> OK
+    H -- any --> E3[error carrying it]
+    H2 -- any, or no answer --> E4["ErrRestoreFailed, the guest perhaps stopped"]
 ```
 
 Both operations go through HMP (`savevm`, `loadvm`) tunnelled in QMP's `human-monitor-command`.
 HMP does not report failure as a QMP error: it answers with text, so any non-empty output is an
 error. QEMU stops the guest before saving or loading and emits a `STOP` event (and `RESUME`
-afterwards); the client skips events until the command's response arrives, so a failed `loadvm`
-that leaves the guest paused is still reported as a failure.
+afterwards); the client skips events until the command's response arrives.
+
+`loadvm` stops the guest before it looks for the snapshot, and one that fails does not start the
+guest again: a later `loadvm` would even succeed and leave it stopped, since it puts back the run
+state it finds. So `Restore` looks the name up first, and any failure from `loadvm` on is
+`ErrRestoreFailed`: HMP output, a QMP error or a lost answer. The guest may be stopped, its state half
+loaded, and the caller must not let it run on.
 
 The snapshot is written to the disk overlays the qemu-runner opens with `snapshot=on`, so it
 lives as long as the QEMU process and never touches the base image.
 
 `savevm` with a name that already exists replaces it: HMP's `savevm` asks QEMU to overwrite,
-so QEMU deletes the snapshots matching that name (or id) on every disk before saving. The
+so QEMU deletes the snapshots with that name on every disk before saving. The
 client neither checks nor refuses an existing name.
 
 ### Listing snapshots
@@ -113,8 +114,8 @@ snapshots of the image on top of it (`inserted.image.snapshots`: `name`, `date-s
 overlay, so the list holds exactly what `savevm` wrote during this QEMU process; snapshots
 stored inside the base image appear only under `backing-image` and are not listed, since
 `loadvm` cannot load them. `savevm` writes one snapshot per writable disk and the guest state
-on one of them, so a name met on several disks is listed once, with its largest guest-state
-size and latest date. The result is sorted newest first, then by name.
+on one of them, and `loadvm` refuses a snapshot without guest state, so only those with a
+`vm-state-size` are listed: each name once. The result is sorted newest first, then by name.
 
 ## Boundaries
 
@@ -126,12 +127,14 @@ size and latest date. The result is sorted newest first, then by name.
 
 ## Invariants and errors
 
-- A snapshot name is sent only if HMP reads it as one literal argument: not empty, no
-  whitespace or control character, not starting with `"`. Any other name is refused before
-  anything is written to the stream.
+- `CheckName` refuses, as `ErrInvalidName`, a name HMP would not read as one literal argument (empty,
+  with whitespace or a control character, starting with `"`) and one made only of digits: QEMU looks a
+  snapshot up on a disk by id before it does by name, so restoring "1" could put back the disks of
+  another snapshot. The caller checks the name before it opens the bridge of a `Snapshot`; `Restore`
+  needs no check, since such a name is never listed.
 - A stream that does not open with a QMP greeting fails `Negotiate` with the exported sentinel
-  `ErrNoGreeting`, quoting at most 200 bytes of its first line; nothing is written to such a
-  stream. The caller treats it as "the monitor is not up yet" (see
+  `ErrNoGreeting`; nothing is written to such a stream. The caller treats it as "the monitor is not up
+  yet" and tries again (see
   [`orchestration/session`](../../orchestration/session.md)).
 - Every command waits for its own response; asynchronous events in between are discarded.
 - Errors are wrapped with the QMP command (or the HMP verb and name) they belong to: a send or
@@ -143,8 +146,8 @@ size and latest date. The result is sorted newest first, then by name.
 
 T1 in `backend/domain/deployment/qmp/qmp_test.go`: a scripted fake QMP server on a `net.Pipe`
 checks the exact request bytes and the outcome of each reply shape (events, error objects, HMP
-output, malformed and missing replies, invalid names), the greeting refusals (socat's error line,
-an empty stream, a line past the bound, all `ErrNoGreeting` with a bounded quote), and a greeting
+output, malformed and missing replies), a restore refused before `loadvm`, the names refused, the greeting refusals (socat's error line,
+an empty stream, a line past the bound, all `ErrNoGreeting`, bounded), and a greeting
 followed in the same read by the next reply, and `query-block` replies as QEMU
 sends them for a vm node (an overlay with two snapshots and a backing image holding its own, a
 second disk, an empty CD drive). T4 against a real QEMU, through the

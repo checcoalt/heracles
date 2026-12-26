@@ -117,7 +117,7 @@ On a push to `main` that changes `docs/`, the documentation renderer (`frontend/
 
 ## Licenses
 
-Heracles is AGPL-3.0-or-later; the image carries `LICENSE` in `/opt/heracles`, and the source of any image is the tag it was built from. The image's Debian packages come with their copyright files under `/usr/share/doc`, their sources in the Debian archive. The node images combine Heracles code with GPL components (OpenPLC Runtime, FRR, libiec61850), pinned in their Dockerfiles and build scripts; their pages state the licenses and where the sources are.
+Heracles is AGPL-3.0-or-later; the image carries `LICENSE` in `/opt/heracles`, and the source of any image is the tag it was built from. The image's Debian packages come with their copyright files under `/usr/share/doc`, their sources in the Debian archive. The web interface bundles noVNC 1.7.0, unmodified, under the Mozilla Public License 2.0; its source is at `https://github.com/novnc/noVNC/tree/v1.7.0`. The node images combine Heracles code with GPL components (OpenPLC Runtime, FRR, libiec61850), pinned in their Dockerfiles and build scripts; their pages state the licenses and where the sources are.
 
 ## Invariants and errors
 

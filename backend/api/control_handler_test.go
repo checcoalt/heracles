@@ -58,7 +58,7 @@ type fakeControl struct {
 	listSnapsFn     func(context.Context, string, string) ([]session.SnapshotInfo, error)
 	checkFn         func(context.Context, string) ([]orchestration.ScenarioProblem, error)
 	shellFn         func(context.Context, string, string) (session.ShellSession, error)
-	displayFn       func(context.Context, string, string) (session.ShellSession, error)
+	displayFn       func(context.Context, string, string) (io.ReadWriteCloser, error)
 	metricsFn       func(context.Context, string, string) (session.NodeMetrics, error)
 	readSignalsFn   func(context.Context, string, []string) (map[string]session.Signal, error)
 	// configView is GetConfig's answer, and PutConfig's unless putConfigFn fails
@@ -68,14 +68,14 @@ type fakeControl struct {
 	pruneFn        func(context.Context, orchestration.DockerResourceKind) (orchestration.PruneResult, error)
 	removeDockerFn func(context.Context, orchestration.DockerResourceKind, string) error
 	downloadLogFn  func(context.Context, string) ([]events.Event, error)
-	// listRunsFn, listFilesFn, downloadFileFn and deleteRunsFn script the
+	// listRunsFn, getRunFn, downloadFileFn and deleteRunsFn script the
 	// observer-run methods.
-	listRunsFn     func(context.Context, string, string) ([]orchestration.ObservedRun, error)
-	listFilesFn    func(context.Context, string, string) ([]observer.FileInfo, error)
-	downloadFileFn func(context.Context, string, string, string) (io.ReadCloser, error)
+	listRunsFn     func(context.Context, string) ([]orchestration.ObservedRun, error)
+	getRunFn       func(context.Context, string, string) (orchestration.ObservedRun, []observer.FileInfo, error)
+	downloadFileFn func(context.Context, string, string, string, int64) (io.ReadCloser, error)
 	// downloadRunFn scripts DownloadObservedRun.
 	downloadRunFn func(context.Context, string, string) (io.ReadCloser, error)
-	deleteRunsFn  func(context.Context, []orchestration.ObservedRunRef, time.Time) ([]orchestration.ObservedRunRef, int64, error)
+	deleteRunsFn  func(context.Context, []orchestration.ObservedRunRef) (int64, error)
 }
 
 func (f *fakeControl) List(ctx context.Context) ([]session.Summary, error) {
@@ -200,7 +200,7 @@ func (f *fakeControl) Shell(ctx context.Context, id, node string) (session.Shell
 	return nil, errors.New("fakeControl.Shell not implemented")
 }
 
-func (f *fakeControl) Display(ctx context.Context, id, node string) (session.ShellSession, error) {
+func (f *fakeControl) Display(ctx context.Context, id, node string) (io.ReadWriteCloser, error) {
 	if f.displayFn != nil {
 		return f.displayFn(ctx, id, node)
 	}
@@ -250,25 +250,25 @@ func (f *fakeControl) DownloadDeployLog(ctx context.Context, id string) ([]event
 }
 
 // ListObservedRuns runs listRunsFn, or lists nothing.
-func (f *fakeControl) ListObservedRuns(ctx context.Context, id, run string) ([]orchestration.ObservedRun, error) {
+func (f *fakeControl) ListObservedRuns(ctx context.Context, id string) ([]orchestration.ObservedRun, error) {
 	if f.listRunsFn != nil {
-		return f.listRunsFn(ctx, id, run)
+		return f.listRunsFn(ctx, id)
 	}
 	return nil, nil
 }
 
-// ListObservedFiles runs listFilesFn, or lists nothing.
-func (f *fakeControl) ListObservedFiles(ctx context.Context, id, run string) ([]observer.FileInfo, error) {
-	if f.listFilesFn != nil {
-		return f.listFilesFn(ctx, id, run)
+// GetObservedRun runs getRunFn, or returns an empty run.
+func (f *fakeControl) GetObservedRun(ctx context.Context, id, run string) (orchestration.ObservedRun, []observer.FileInfo, error) {
+	if f.getRunFn != nil {
+		return f.getRunFn(ctx, id, run)
 	}
-	return nil, nil
+	return orchestration.ObservedRun{}, nil, nil
 }
 
 // DownloadObservedFile runs downloadFileFn, or serves an empty file.
-func (f *fakeControl) DownloadObservedFile(ctx context.Context, id, run, path string) (io.ReadCloser, error) {
+func (f *fakeControl) DownloadObservedFile(ctx context.Context, id, run, path string, offset int64) (io.ReadCloser, error) {
 	if f.downloadFileFn != nil {
-		return f.downloadFileFn(ctx, id, run, path)
+		return f.downloadFileFn(ctx, id, run, path, offset)
 	}
 	return io.NopCloser(strings.NewReader("")), nil
 }
@@ -282,11 +282,11 @@ func (f *fakeControl) DownloadObservedRun(ctx context.Context, id, run string) (
 }
 
 // DeleteObservedRuns runs deleteRunsFn, or deletes nothing.
-func (f *fakeControl) DeleteObservedRuns(ctx context.Context, refs []orchestration.ObservedRunRef, olderThan time.Time) ([]orchestration.ObservedRunRef, int64, error) {
+func (f *fakeControl) DeleteObservedRuns(ctx context.Context, refs []orchestration.ObservedRunRef) (int64, error) {
 	if f.deleteRunsFn != nil {
-		return f.deleteRunsFn(ctx, refs, olderThan)
+		return f.deleteRunsFn(ctx, refs)
 	}
-	return nil, 0, nil
+	return 0, nil
 }
 
 func (f *fakeControl) GetConfig() orchestration.ConfigView {
@@ -647,9 +647,9 @@ func TestStatusOverWire(t *testing.T) {
 	link := schema.Link{A: schema.Endpoint{Node: "plc", Iface: "eth1"}, B: schema.Endpoint{Node: "sw", Iface: "eth1"}, AToB: schema.Conditioning{LossPercent: 5}}
 	ctrl := &fakeControl{statusFn: func(context.Context, string) (session.Status, error) {
 		return session.Status{
-			Phase: session.PhaseFailed, Failure: "image not found", RunID: "r1",
+			Phase: session.PhaseFailed, Failure: "image not found", RunID: "r1", PauseReason: "disk full",
 			Links: []session.LinkState{{Deployed: link, Current: schema.Link{A: link.A, B: link.B}}},
-			Nodes: []session.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "exited", Health: "unhealthy", ExitCode: 3, IP: "172.20.0.5"}},
+			Nodes: []session.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "exited", Health: "unhealthy", ExitCode: 3, IP: "172.20.0.5"}, {Name: "hmi", State: "running", Uptime: 90 * time.Second}},
 		}, nil
 	}}
 	resp, err := newTestClient(t, ctrl).Status(context.Background(), connect.NewRequest(&heraclesv1.StatusRequest{ScenarioId: "demo"}))
@@ -657,9 +657,9 @@ func TestStatusOverWire(t *testing.T) {
 		t.Fatalf("Status() = %v", err)
 	}
 	want := &heraclesv1.StatusResponse{
-		Phase: heraclesv1.Phase_PHASE_FAILED, Failure: "image not found", RunId: "r1",
+		Phase: heraclesv1.Phase_PHASE_FAILED, Failure: "image not found", RunId: "r1", PauseReason: "disk full",
 		Links: []*heraclesv1.LinkState{{Deployed: toProtoLink(link), Current: toProtoLink(schema.Link{A: link.A, B: link.B})}},
-		Nodes: []*heraclesv1.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "exited", Health: "unhealthy", ExitCode: 3, Ip: "172.20.0.5"}},
+		Nodes: []*heraclesv1.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "exited", Health: "unhealthy", ExitCode: 3, Ip: "172.20.0.5"}, {Name: "hmi", State: "running", UptimeSeconds: 90}},
 	}
 	if !proto.Equal(resp.Msg, want) {
 		t.Errorf("status = %v, want %v", resp.Msg, want)
@@ -742,34 +742,61 @@ func TestBuildStreamsEvents(t *testing.T) {
 	}
 }
 
-func TestLogsStreamsLines(t *testing.T) {
-	var gotFollow bool
-	var gotTail int
-	var gotNode string
-	ctrl := &fakeControl{logsFn: func(_ context.Context, _, node string, follow bool, tail int) (io.ReadCloser, error) {
-		gotNode, gotFollow, gotTail = node, follow, tail
-		return io.NopCloser(strings.NewReader("line one\nline two\n")), nil
-	}}
-	client := newTestClient(t, ctrl)
+// logOf reads stream's log to its end.
+func logOf(stream *connect.ServerStreamForClient[heraclesv1.LogsResponse]) (string, error) {
+	var log strings.Builder
+	for stream.Receive() {
+		log.Write(stream.Msg().GetChunk())
+	}
+	return log.String(), stream.Err()
+}
 
-	stream, err := client.Logs(context.Background(), connect.NewRequest(&heraclesv1.LogsRequest{
-		ScenarioId: "demo", Node: "plc1", Follow: true, Tail: 50,
-	}))
+// TestLogsStreamsTheLogAsItIs checks a log arrives byte for byte, a line longer
+// than a chunk, a character that is not UTF-8 and a last line without its end
+// included, and that the request's arguments are passed on.
+func TestLogsStreamsTheLogAsItIs(t *testing.T) {
+	want := strings.Repeat("\u00e0", 3000) + "\ncitt\xe0\nlogin: "
+	var got string
+	ctrl := &fakeControl{logsFn: func(_ context.Context, id, node string, follow bool, tail int) (io.ReadCloser, error) {
+		got = fmt.Sprintf("%s %s %v %d", id, node, follow, tail)
+		return io.NopCloser(strings.NewReader(want)), nil
+	}}
+	stream, err := newTestClient(t, ctrl).Logs(t.Context(), connect.NewRequest(&heraclesv1.LogsRequest{ScenarioId: "demo", Node: "plc1", Tail: 50}))
 	if err != nil {
 		t.Fatalf("Logs() = %v", err)
 	}
-	var lines []string
-	for stream.Receive() {
-		lines = append(lines, stream.Msg().GetText())
+	if log, err := logOf(stream); err != nil || log != want {
+		t.Fatalf("log = %d bytes, %v; want the %d of the node", len(log), err, len(want))
 	}
-	if err := stream.Err(); err != nil {
-		t.Fatalf("stream error: %v", err)
+	if got != "demo plc1 false 50" {
+		t.Errorf("arguments = %q, want demo plc1 false 50", got)
 	}
-	if len(lines) != 2 || lines[0] != "line one" || lines[1] != "line two" {
-		t.Fatalf("log lines = %v, want [line one, line two]", lines)
+}
+
+// TestLogsFollowsLive checks a followed log sends what the node writes as it does,
+// not once a chunk is full, and that a read that fails ends the stream with an
+// error.
+func TestLogsFollowsLive(t *testing.T) {
+	pr, pw := io.Pipe()
+	write := func(line string) { go func() { _, _ = io.WriteString(pw, line) }() }
+	ctrl := &fakeControl{logsFn: func(context.Context, string, string, bool, int) (io.ReadCloser, error) { return pr, nil }}
+	// The answer's headers leave with the first chunk
+	write("one\n")
+	stream, err := newTestClient(t, ctrl).Logs(t.Context(), connect.NewRequest(&heraclesv1.LogsRequest{ScenarioId: "demo", Node: "plc1", Follow: true}))
+	if err != nil {
+		t.Fatalf("Logs() = %v", err)
 	}
-	if gotNode != "plc1" || !gotFollow || gotTail != 50 {
-		t.Errorf("args passed: node=%q follow=%v tail=%d; want plc1, true, 50", gotNode, gotFollow, gotTail)
+	for _, line := range []string{"one\n", "two\n"} {
+		if !stream.Receive() || string(stream.Msg().GetChunk()) != line {
+			t.Fatalf("chunk = %q, %v; want %q at once", stream.Msg().GetChunk(), stream.Err(), line)
+		}
+		if line == "one\n" {
+			write("two\n")
+		}
+	}
+	_ = pw.CloseWithError(errors.New("daemon gone"))
+	if _, err := logOf(stream); connect.CodeOf(err) != connect.CodeInternal {
+		t.Fatalf("stream end = %v, want the failure to read", err)
 	}
 }
 
@@ -778,8 +805,7 @@ func TestMetricsOverWire(t *testing.T) {
 	ctrl := &fakeControl{metricsFn: func(_ context.Context, id, node string) (session.NodeMetrics, error) {
 		gotID, gotNode = id, node
 		return session.NodeMetrics{
-			Node: node, CPUPercent: 12.5, MemBytes: 4096, MemLimitBytes: 8192,
-			UptimeSeconds: 42,
+			CPUPercent: 12.5, OnlineCPUs: 8, MemBytes: 4096, MemLimitBytes: 8192,
 		}, nil
 	}}
 	client := newTestClient(t, ctrl)
@@ -792,8 +818,7 @@ func TestMetricsOverWire(t *testing.T) {
 		t.Errorf("args: id=%q node=%q", gotID, gotNode)
 	}
 	m := resp.Msg
-	if m.GetNode() != "plc1" || m.GetCpuPercent() != 12.5 || m.GetMemBytes() != 4096 ||
-		m.GetUptimeSeconds() != 42 {
+	if m.GetCpuPercent() != 12.5 || m.GetOnlineCpus() != 8 || m.GetMemBytes() != 4096 || m.GetMemLimitBytes() != 8192 {
 		t.Errorf("metrics = %+v", m)
 	}
 
@@ -984,65 +1009,21 @@ func TestSnapshotOverWire(t *testing.T) {
 		t.Errorf("Snapshot empty name: code = %v, want InvalidArgument", connect.CodeOf(err))
 	}
 
-	// A non-vm node maps to FailedPrecondition.
-	notVMCtrl := &fakeControl{snapshotFn: func(_ context.Context, id, _, _ string) error {
-		return fmt.Errorf("scenario %q: %w", id, session.ErrNotAVMNode)
-	}}
-	_, err = newTestClient(t, notVMCtrl).Snapshot(context.Background(), connect.NewRequest(&heraclesv1.SnapshotRequest{ScenarioId: "demo", Node: "plc1", Name: "episode-1"}))
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Errorf("Snapshot not-a-vm: code = %v, want FailedPrecondition", connect.CodeOf(err))
-	}
-
-	// A vm whose monitor is not up yet maps to Unavailable: retry later.
-	bootingCtrl := &fakeControl{restoreFn: func(_ context.Context, id, _, _ string) error {
-		return fmt.Errorf("scenario %q: %w", id, session.ErrVMNotReady)
-	}}
-	_, err = newTestClient(t, bootingCtrl).RestoreSnapshot(context.Background(), connect.NewRequest(&heraclesv1.RestoreSnapshotRequest{ScenarioId: "demo", Node: "vm1", Name: "episode-1"}))
-	if connect.CodeOf(err) != connect.CodeUnavailable || !strings.Contains(err.Error(), "try again when the vm has booted") {
-		t.Errorf("RestoreSnapshot on a booting vm = %v, want Unavailable naming the wait", err)
-	}
-}
-
-// TestSnapshotNameRefusals checks a name QMP would not read as one literal
-// argument is InvalidArgument on both calls, before the control plane.
-func TestSnapshotNameRefusals(t *testing.T) {
-	called := false
-	ctrl := &fakeControl{
-		snapshotFn: func(context.Context, string, string, string) error { called = true; return nil },
-		restoreFn:  func(context.Context, string, string, string) error { called = true; return nil },
-	}
-	client := newTestClient(t, ctrl)
-	for name, raw := range map[string]string{
-		"empty":            "  ",
-		"inner space":      "two words",
-		"tab":              "a\tb",
-		"control":          "a\x01b",
-		"leading quote":    `"snap`,
-		"non-breaking gap": "a\u00a0b",
-		"all digits":       "1",
-		"long digits":      "0042",
+	// What the session refuses reaches the client with its code.
+	for refusal, want := range map[error]connect.Code{
+		session.ErrNotAVMNode:          connect.CodeFailedPrecondition,
+		session.ErrNodeNotRunning:      connect.CodeFailedPrecondition,
+		session.ErrVMNotReady:          connect.CodeUnavailable,
+		session.ErrInvalidSnapshotName: connect.CodeInvalidArgument,
+		session.ErrSnapshotNotFound:    connect.CodeNotFound,
 	} {
-		_, snapErr := client.Snapshot(context.Background(), connect.NewRequest(&heraclesv1.SnapshotRequest{ScenarioId: "demo", Node: "vm1", Name: raw}))
-		_, restoreErr := client.RestoreSnapshot(context.Background(), connect.NewRequest(&heraclesv1.RestoreSnapshotRequest{ScenarioId: "demo", Node: "vm1", Name: raw}))
-		if connect.CodeOf(snapErr) != connect.CodeInvalidArgument || connect.CodeOf(restoreErr) != connect.CodeInvalidArgument {
-			t.Errorf("%s: Snapshot = %v, RestoreSnapshot = %v, want InvalidArgument", name, snapErr, restoreErr)
+		refuse := func(context.Context, string, string, string) error { return fmt.Errorf("scenario: %w", refusal) }
+		client := newTestClient(t, &fakeControl{snapshotFn: refuse, restoreFn: refuse})
+		_, snapErr := client.Snapshot(t.Context(), connect.NewRequest(&heraclesv1.SnapshotRequest{ScenarioId: "demo", Node: "vm1", Name: "1"}))
+		_, restoreErr := client.RestoreSnapshot(t.Context(), connect.NewRequest(&heraclesv1.RestoreSnapshotRequest{ScenarioId: "demo", Node: "vm1", Name: "1"}))
+		if connect.CodeOf(snapErr) != want || connect.CodeOf(restoreErr) != want {
+			t.Errorf("%v: Snapshot = %v, RestoreSnapshot = %v, want %v", refusal, snapErr, restoreErr, want)
 		}
-	}
-	if called {
-		t.Error("a refused name reached the control plane")
-	}
-	// An all-digit name says why: QEMU would read it as a snapshot id.
-	_, err := client.Snapshot(context.Background(), connect.NewRequest(&heraclesv1.SnapshotRequest{ScenarioId: "demo", Node: "vm1", Name: "1"}))
-	if want := `snapshot name "1" is all digits; QEMU would match it against snapshot ids, so use a name with a letter`; connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), want) {
-		t.Errorf("Snapshot(1) = %v, want InvalidArgument %q", err, want)
-	}
-	// A digit with a letter is a name.
-	if _, err := client.Snapshot(context.Background(), connect.NewRequest(&heraclesv1.SnapshotRequest{ScenarioId: "demo", Node: "vm1", Name: "v1"})); err != nil {
-		t.Errorf("Snapshot(v1) = %v, want accepted", err)
-	}
-	// Surrounding blanks are trimmed and an inner quote is a plain character.
-	if _, err := client.Snapshot(context.Background(), connect.NewRequest(&heraclesv1.SnapshotRequest{ScenarioId: "demo", Node: "vm1", Name: ` it's `})); err != nil {
-		t.Errorf("Snapshot(it's) = %v, want accepted", err)
 	}
 }
 
@@ -1254,7 +1235,7 @@ func TestListErrorOverWire(t *testing.T) {
 	}
 }
 
-// T1: relay loops (relay / forwardLogs) over a fake sender.
+// T1: relay loops (relay) over a fake sender.
 
 // countingEventSender records sent events and optionally fails after a count, so
 // the relay's send-error path is exercised without a live Connect stream.
@@ -1296,128 +1277,10 @@ func TestForwardEventsContextCancel(t *testing.T) {
 	}
 }
 
-// countingLogSender mirrors countingEventSender for log lines.
-type countingLogSender struct {
-	sent     int
-	failAt   int
-	failWith error
-}
-
-func (s *countingLogSender) Send(*heraclesv1.LogLine) error {
-	s.sent++
-	if s.failAt != 0 && s.sent == s.failAt {
-		return s.failWith
-	}
-	return nil
-}
-
-// TestForwardLogsSplitsLongLines checks a line longer than the cap arrives
-// in pieces and the lines after it still arrive.
-func TestForwardLogsSplitsLongLines(t *testing.T) {
-	snd := &recordingLogSender{}
-	rc := io.NopCloser(strings.NewReader(strings.Repeat("x", 100) + "\nnext\n"))
-	if err := forwardLogs(context.Background(), rc, 64, snd); err != nil {
-		t.Fatalf("forwardLogs: %v", err)
-	}
-	if strings.Join(snd.lines, "|") != strings.Repeat("x", 64)+"|"+strings.Repeat("x", 36)+"|next" {
-		t.Fatalf("lines = %q", snd.lines)
-	}
-}
-
-// TestForwardLogsReplacesWhatIsNotUTF8 checks a Latin-1 line arrives, in a
-// message the wire can carry, and so do the lines after it.
-func TestForwardLogsReplacesWhatIsNotUTF8(t *testing.T) {
-	snd := &recordingLogSender{}
-	rc := io.NopCloser(strings.NewReader("citt\xe0 ok\nnext\n"))
-	if err := forwardLogs(context.Background(), rc, 64, snd); err != nil {
-		t.Fatalf("forwardLogs: %v", err)
-	}
-	if strings.Join(snd.lines, "|") != "citt\uFFFD ok|next" {
-		t.Fatalf("lines = %q", snd.lines)
-	}
-}
-
-// recordingLogSender keeps every line sent.
-type recordingLogSender struct{ lines []string }
-
-// Send records l.
-func (s *recordingLogSender) Send(l *heraclesv1.LogLine) error {
-	s.lines = append(s.lines, l.GetText())
-	return nil
-}
-
-// TestForwardLogsSendError checks a failed send ends the relay with that error.
-func TestForwardLogsSendError(t *testing.T) {
-	boom := errors.New("client gone")
-	snd := &countingLogSender{failAt: 1, failWith: boom}
-	rc := io.NopCloser(strings.NewReader("a\nb\nc\n"))
-	if err := forwardLogs(context.Background(), rc, 64, snd); !errors.Is(err, boom) {
-		t.Fatalf("forwardLogs send error = %v, want %v", err, boom)
-	}
-	if snd.sent != 1 {
-		t.Errorf("sent %d lines, want 1 (stopped on send error)", snd.sent)
-	}
-}
-
-func TestForwardLogsScannerError(t *testing.T) {
-	boom := errors.New("read fault")
-	rc := io.NopCloser(&errReader{err: boom})
-	err := forwardLogs(context.Background(), rc, 64, &countingLogSender{})
-	if connect.CodeOf(err) != connect.CodeInternal {
-		t.Fatalf("forwardLogs scanner error: code = %v, want Internal", connect.CodeOf(err))
-	}
-}
-
-func TestForwardLogsContextCancel(t *testing.T) {
-	// A reader that yields one line then blocks until ctx is cancelled, returning
-	// EOF, so the scanner exits cleanly and the context error is what's reported.
-	ctx, cancel := context.WithCancel(context.Background())
-	rc := io.NopCloser(&blockingReader{ctx: ctx, first: "line\n"})
-	go cancel()
-	if err := forwardLogs(ctx, rc, 64, &countingLogSender{}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("forwardLogs cancelled = %v, want context.Canceled", err)
-	}
-}
-
-// closeTrackingCloser asserts forwardLogs always closes the reader it is given.
-type closeTrackingCloser struct {
-	io.Reader
-	closed bool
-}
-
-func (c *closeTrackingCloser) Close() error { c.closed = true; return nil }
-
-func TestForwardLogsClosesReader(t *testing.T) {
-	rc := &closeTrackingCloser{Reader: strings.NewReader("x\n")}
-	if err := forwardLogs(context.Background(), rc, 64, &countingLogSender{}); err != nil {
-		t.Fatalf("forwardLogs = %v", err)
-	}
-	if !rc.closed {
-		t.Error("forwardLogs did not close the reader")
-	}
-}
-
-// errReader fails every Read, to drive the scanner-error path.
+// errReader fails every Read.
 type errReader struct{ err error }
 
 func (r *errReader) Read([]byte) (int, error) { return 0, r.err }
-
-// blockingReader returns first once, then blocks until ctx is done and reports
-// EOF, modelling a follow that the caller stops by cancelling its context.
-type blockingReader struct {
-	ctx   context.Context
-	first string
-	done  bool
-}
-
-func (r *blockingReader) Read(p []byte) (int, error) {
-	if !r.done {
-		r.done = true
-		return copy(p, r.first), nil
-	}
-	<-r.ctx.Done()
-	return 0, io.EOF
-}
 
 // TestToProtoEvent checks an event's fields reach the wire, its level as the
 // severity it falls in.
@@ -1451,13 +1314,14 @@ func TestControlErrorMapping(t *testing.T) {
 		{fmt.Errorf("x: %w", session.ErrNotRunning), connect.CodeNotFound},
 		{fmt.Errorf("x: %w", session.ErrAlreadyRunning), connect.CodeAlreadyExists},
 		{fmt.Errorf("x: %w", session.ErrWrongPhase), connect.CodeFailedPrecondition},
+		{fmt.Errorf("x: %w", session.ErrNoSpace), connect.CodeFailedPrecondition},
 		{fmt.Errorf("x: %w", session.ErrNoContainer), connect.CodeFailedPrecondition},
 		{fmt.Errorf("x: %w", session.ErrNodeNotFound), connect.CodeNotFound},
 		{fmt.Errorf("x: %w", session.ErrHardwareNode), connect.CodeFailedPrecondition},
 		{fmt.Errorf("x: %w", session.ErrLinkNotWired), connect.CodeFailedPrecondition},
 		{fmt.Errorf("x: %w", orchestration.ErrShuttingDown), connect.CodeUnavailable},
 		{fmt.Errorf("x: %w", session.ErrVMNotReady), connect.CodeUnavailable},
-		{fmt.Errorf("x: %w", session.ErrVMMonitorBusy), connect.CodeUnavailable},
+		{fmt.Errorf("x: %w", session.ErrNoDisplay), connect.CodeFailedPrecondition},
 		{errors.New("disk on fire"), connect.CodeInternal},
 	}
 	for _, c := range cases {

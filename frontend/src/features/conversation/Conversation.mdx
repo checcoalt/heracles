@@ -1,0 +1,52 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Conversation.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Conversation
+
+What an AI actor and its models said during a run, from the calls the observer's model proxy recorded.
+The scenario editor shows it in a tab of the terminal dock, the page of a run in its Conversation tab.
+
+In code: `<Conversation actor="red" read={read} live visible />`, where `read(path, offset)` gives a file
+of the run from a byte on.
+
+## What it shows
+
+- **A call** at a time, in the order they ended: the time, the provider, the model, how long it took and,
+  when the provider counted them, the tokens. A status that is no success is a Tag.
+- **Who speaks:** System, User, Assistant and the result of a tool, each with an icon and its name. A tool
+  call shows the tool and its arguments.
+- **Only what is new:** an actor sends the whole conversation with every call, so a call shows what it
+  adds to the last chat before it, embeddings and other calls in between left aside. Instructions show
+  when they are new, also when one is repeated. A request that does not hold all that was said before it, because another
+  conversation runs beside, or the actor cut or rewrote its history, says so and shows all its messages.
+- **What went wrong:** the provider's own error, the move to another provider, an answer that never came,
+  was cut short, stopped at its limit of tokens or by the provider's filter, or whose recorded body is
+  missing or shorter than the index says. A refusal of the model reads as its text.
+- **A body that is no chat** (an embedding, another dialect) shows as its raw text.
+
+## Behavior
+
+- **Long content folds:** a text past 12 lines or 1200 characters shows its beginning and "Show all"; the
+  model's reasoning is closed; a request that brings more than 6 messages, as one that does
+  not go on from the call before may, shows the last ones.
+- **Long conversations** open on the last 20 calls; "Show earlier calls" adds 20 at a time.
+- **While the run goes on** it reads what is new every 3 seconds, only while it and the page are on
+  screen, and once more when the run ends. Only the new lines of the index and the bodies of the new
+  calls are read.
+- **Following:** in a panel of its own height it stays at the end until the reader scrolls away or unfolds
+  something; scrolled back to the end, it follows again.
+- **A read that fails**, as when the run is deleted, keeps what is shown, with the reason and Retry.
+
+## Accessibility
+
+The calls are a list inside a `log` region that takes focus, so the keyboard scrolls it; new calls are
+not announced, since a busy actor would never let a screen reader finish. The fold buttons say how much
+they show and carry `aria-expanded`.
+
+## Files
+
+- `messages.ts` reads the bodies: chat completions and completions, whole or streamed.
+- `reader.ts` reads the files of the run and keeps what was read; `useConversation.ts` drives it.
+- `exchanges.ts` reads the index, which the run's Model calls table shows too.

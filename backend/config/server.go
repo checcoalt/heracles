@@ -22,6 +22,9 @@ type API struct {
 	ShutdownTimeout time.Duration `toml:"shutdown_timeout"`
 	// IdleTimeout closes a keep-alive connection idle this long.
 	IdleTimeout time.Duration `toml:"idle_timeout"`
+	// NodeSocketTimeout bounds the opening of a node's shell or display, and each
+	// write of a client's input to it.
+	NodeSocketTimeout time.Duration `toml:"node_socket_timeout"`
 	// AllowedOrigins are the exact browser origins the server accepts besides
 	// its own address: a request with any other Host or Origin is refused.
 	AllowedOrigins []string `toml:"allowed_origins"`
@@ -35,6 +38,7 @@ func (a API) validate() error {
 		positive("api.read_header_timeout", a.ReadHeaderTimeout),
 		positive("api.shutdown_timeout", a.ShutdownTimeout),
 		positive("api.idle_timeout", a.IdleTimeout),
+		positive("api.node_socket_timeout", a.NodeSocketTimeout),
 		validateAllowedOrigins(a.AllowedOrigins),
 	)
 }
@@ -86,35 +90,4 @@ func (a API) AllowedOriginSet() (origins, hosts []string) {
 		hosts = append(hosts, o.HostHeader())
 	}
 	return origins, hosts
-}
-
-// Shell holds settings for the per-node interactive shell WebSocket.
-type Shell struct {
-	// ReadBufferBytes is the size of the buffer used to read a shell
-	// session's output before forwarding it as a WebSocket frame.
-	ReadBufferBytes int `toml:"read_buffer_bytes"`
-	// MaxTerminalDimension bounds the rows and columns a resize frame may
-	// ask for.
-	MaxTerminalDimension int `toml:"max_terminal_dimension"`
-}
-
-// validate checks the buffer and the terminal bound are positive.
-func (s Shell) validate() error {
-	return cmp.Or(
-		positive("shell.read_buffer_bytes", s.ReadBufferBytes),
-		positive("shell.max_terminal_dimension", s.MaxTerminalDimension),
-	)
-}
-
-// Display holds settings for the per-node VM display WebSocket, bridged
-// from QEMU's VNC server.
-type Display struct {
-	// ReadBufferBytes is the size of the buffer a display session's
-	// framebuffer updates are read into before forwarding.
-	ReadBufferBytes int `toml:"read_buffer_bytes"`
-}
-
-// validate checks the buffer is positive.
-func (d Display) validate() error {
-	return positive("display.read_buffer_bytes", d.ReadBufferBytes)
 }

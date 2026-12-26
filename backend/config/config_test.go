@@ -41,6 +41,7 @@ address = "127.0.0.1:8080"
 read_header_timeout = "5s"
 shutdown_timeout = "10s"
 idle_timeout = "120s"
+node_socket_timeout = "30s"
 [deployment]
 openplc_step = "100ms"
 openplc_compile_timeout = "120s"
@@ -51,6 +52,8 @@ stop_timeout = "5s"
 cleanup_timeout = "15s"
 readiness_timeout = "180s"
 readiness_interval = "2s"
+vm_monitor_timeout = "30s"
+vm_snapshot_timeout = "10m"
 network_attach_timeout = "15s"
 network_attach_interval = "200ms"
 failure_log_lines = 20
@@ -117,11 +120,6 @@ operation_timeout = "120s"
 preparation_ttl = "15m"
 commit_message_max_bytes = 65536
 history_page_size = 50
-[shell]
-read_buffer_bytes = 4096
-max_terminal_dimension = 1000
-[display]
-read_buffer_bytes = 65536
 [diagnostics]
 hwsim_module = "mac80211_hwsim"
 min_free_bytes = 21474836480
@@ -130,7 +128,8 @@ check_timeout = "15s"
 sample_window = "500ms"
 [observer]
 chunk_bytes = 47185920
-max_run_bytes = 10737418240
+min_free_bytes = 2147483648
+space_check_interval = "1s"
 signal_sample_interval = "100ms"
 actor_workspace = "/home/agent/workspace"
 media_queue_records = 65536
@@ -294,6 +293,9 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"zero radio rename poll", `radio_rename_poll_interval = "50ms"`, `radio_rename_poll_interval = "0s"`, "wireless.radio_rename_poll_interval"},
 		{"zero signal connections", "max_connections = 64", "max_connections = 0", "signal.max_connections"},
 		{"zero signal exchange", `exchange_timeout = "5s"`, `exchange_timeout = "0s"`, "signal.exchange_timeout"},
+		{"signal exchange under a millisecond", `exchange_timeout = "5s"`, `exchange_timeout = "500us"`, "signal.exchange_timeout"},
+		{"openplc step under a millisecond", `openplc_step = "100ms"`, `openplc_step = "500us"`, "deployment.openplc_step"},
+		{"openplc step with a fraction", `openplc_step = "100ms"`, `openplc_step = "2.5ms"`, "deployment.openplc_step"},
 		{"zero signal start margin", `start_margin = "200ms"`, `start_margin = "0s"`, "signal.start_margin"},
 		{"zero signal start timeout", `start_timeout = "60s"`, `start_timeout = "0s"`, "signal.start_timeout"},
 		{"zero can bitrate", "default_bitrate = 500000", "default_bitrate = 0", "can.default_bitrate"},
@@ -309,15 +311,16 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"zero vcs import objects", "import_max_objects = 200000", "import_max_objects = 0", "vcs.import_max_objects"},
 		{"negative subtree files", "subtree_max_files = 5000", "subtree_max_files = -1", "vcs.subtree_max_files"},
 		{"zero history page", "history_page_size = 50", "history_page_size = 0", "vcs.history_page_size"},
-		{"zero shell buffer", "read_buffer_bytes = 4096", "read_buffer_bytes = 0", "shell.read_buffer_bytes"},
-		{"zero terminal dimension", "max_terminal_dimension = 1000", "max_terminal_dimension = 0", "shell.max_terminal_dimension"},
-		{"zero display buffer", "read_buffer_bytes = 65536", "read_buffer_bytes = 0", "display.read_buffer_bytes"},
+		{"zero node socket timeout", `node_socket_timeout = "30s"`, `node_socket_timeout = "0s"`, "api.node_socket_timeout"},
+		{"zero vm monitor timeout", `vm_monitor_timeout = "30s"`, `vm_monitor_timeout = "0s"`, "deployment.vm_monitor_timeout"},
+		{"vm snapshot timeout within the monitor's", `vm_snapshot_timeout = "10m"`, `vm_snapshot_timeout = "30s"`, "deployment.vm_snapshot_timeout"},
 		{"blank hwsim module", `hwsim_module = "mac80211_hwsim"`, `hwsim_module = ""`, "diagnostics.hwsim_module"},
 		{"zero free bytes", "min_free_bytes = 21474836480", "min_free_bytes = 0", "diagnostics.min_free_bytes"},
 		{"zero check timeout", `check_timeout = "15s"`, `check_timeout = "0s"`, "diagnostics.check_timeout"},
 		{"negative sample window", `sample_window = "500ms"`, `sample_window = "-1s"`, "host_usage.sample_window"},
 		{"zero chunk", "chunk_bytes = 47185920", "chunk_bytes = 0", "observer.chunk_bytes"},
-		{"run budget below a chunk", "chunk_bytes = 47185920", "chunk_bytes = 99999999999", "observer.max_run_bytes"},
+		{"zero reserve", "min_free_bytes = 2147483648\nspace", "min_free_bytes = 0\nspace", "observer.min_free_bytes"},
+		{"zero space check", `space_check_interval = "1s"`, `space_check_interval = "0s"`, "observer.space_check_interval"},
 		{"zero signal sampling", `signal_sample_interval = "100ms"`, `signal_sample_interval = "0s"`, "observer.signal_sample_interval"},
 		{"zero media queue", "media_queue_records = 65536", "media_queue_records = 0", "observer.media_queue_records"},
 		{"relative actor workspace", `actor_workspace = "/home/agent/workspace"`, `actor_workspace = "workspace"`, "observer.actor_workspace"},
@@ -327,6 +330,7 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"port out of range", `address = "127.0.0.1:8080"`, `address = "127.0.0.1:80800"`, "api.address"},
 		{"unknown log level", `level = "info"`, `level = "verbose"`, "logging.level"},
 		{"unknown log format", `format = "text"`, `format = "xml"`, "logging.format"},
+		{"snapshot interval under a millisecond", `io_snapshot_interval = "1000ms"`, `io_snapshot_interval = "500us"`, "logging.io_snapshot_interval"},
 		{"negative snapshot interval", `io_snapshot_interval = "1000ms"`, `io_snapshot_interval = "-1ms"`, "logging.io_snapshot_interval"},
 	}
 	for _, tc := range cases {
@@ -410,6 +414,7 @@ func TestParseHardwareInvalid(t *testing.T) {
 		{"no idle command", "[hardware]\nidle_cmd = []\n", "hardware.idle_cmd"},
 		{"idle command with a blank entry", "[hardware]\nimage = \"alpine:3.20\"\nidle_cmd = [\"sleep\", \"\"]\n[hardware.ports]\nuplink-a = \"enp3s0\"\n", "hardware.idle_cmd"},
 		{"no handshake timeout", "[hardware]\nhandshake_timeout = \"0s\"\n", "hardware.handshake_timeout"},
+		{"handshake timeout under a millisecond", "[hardware]\nhandshake_timeout = \"500us\"\n", "hardware.handshake_timeout"},
 		{"device with no host resource", "[hardware]\nhandshake_timeout = \"5s\"\n[hardware.devices]\nmcu-a = \"\"\n", "hardware.devices"},
 		{"device with a blank logical name", "[hardware]\nhandshake_timeout = \"5s\"\n[hardware.devices]\n\"\" = \"/dev/ttyACM0\"\n", "hardware.devices"},
 		{"relative device path", "[hardware]\nhandshake_timeout = \"5s\"\n[hardware.devices]\nmcu-a = \"dev/ttyACM0\"\n", "hardware.devices"},
@@ -541,7 +546,7 @@ func TestModelProxyPort(t *testing.T) {
 // literal, or an empty host for every interface.
 func TestAPIAddressAcceptsIPLiterals(t *testing.T) {
 	for _, addr := range []string{"127.0.0.1:8080", "[::1]:8080", "0.0.0.0:9090", ":8080", "192.0.2.10:80"} {
-		a := API{Address: addr, ReadHeaderTimeout: time.Second, ShutdownTimeout: time.Second, IdleTimeout: time.Second}
+		a := API{Address: addr, ReadHeaderTimeout: time.Second, ShutdownTimeout: time.Second, IdleTimeout: time.Second, NodeSocketTimeout: time.Second}
 		if err := a.validate(); err != nil {
 			t.Errorf("validate(%q) = %v, want nil", addr, err)
 		}

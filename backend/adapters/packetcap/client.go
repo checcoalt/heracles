@@ -93,7 +93,12 @@ func configure(fd int, filter []unix.SockFilter) error {
 	if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TIMESTAMPNS, 1); err != nil {
 		return fmt.Errorf("enable SO_TIMESTAMPNS: %w", err)
 	}
-	prog := unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]} //nolint:gosec // G115: the filter has seven instructions
+	return attachFilter(fd, filter)
+}
+
+// attachFilter puts filter on fd, in place of the one it has.
+func attachFilter(fd int, filter []unix.SockFilter) error {
+	prog := unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]} //nolint:gosec // G115: a filter has a few instructions
 	if err := unix.SetsockoptSockFprog(fd, unix.SOL_SOCKET, unix.SO_ATTACH_FILTER, &prog); err != nil {
 		return fmt.Errorf("attach the filter: %w", err)
 	}

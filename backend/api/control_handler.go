@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"heracles/backend/orchestration/events"
 	"heracles/backend/orchestration/management"
@@ -41,8 +40,8 @@ type ControlHandler struct {
 }
 
 // NewControlHandler builds a handler over the given control plane. chunkBytes
-// (management.download_chunk_bytes) is the frame size of every download and
-// the longest log line sent whole.
+// (management.download_chunk_bytes) is the frame size of every download, a
+// node's log included.
 func NewControlHandler(control orchestration.Control, chunkBytes int, logger *slog.Logger) *ControlHandler {
 	return &ControlHandler{control: control, chunkBytes: chunkBytes, logger: logging.WithComponent(logger, "api")}
 }
@@ -153,14 +152,11 @@ func (h *ControlHandler) Events(ctx context.Context, req *connect.Request[heracl
 	return relay(ctx, events, stream, toProtoEvent)
 }
 
-// Logs streams one node's container logs to the client until the logs end (when
-// not following), the client disconnects, or an error occurs.
-func (h *ControlHandler) Logs(ctx context.Context, req *connect.Request[heraclesv1.LogsRequest], stream *connect.ServerStream[heraclesv1.LogLine]) error {
-	id, err := scenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return err
-	}
-	node, err := requiredField("node", req.Msg.GetNode())
+// Logs streams one node's container log to the client until the log ends (when
+// not following), the client disconnects, or an error occurs. A followed log is
+// sent as it is written, any other in whole chunks.
+func (h *ControlHandler) Logs(ctx context.Context, req *connect.Request[heraclesv1.LogsRequest], stream *connect.ServerStream[heraclesv1.LogsResponse]) error {
+	id, node, err := scenarioAndNode(req.Msg.GetScenarioId(), req.Msg.GetNode())
 	if err != nil {
 		return err
 	}
@@ -168,7 +164,9 @@ func (h *ControlHandler) Logs(ctx context.Context, req *connect.Request[heracles
 	if err != nil {
 		return mapControlError(err)
 	}
-	return forwardLogs(ctx, rc, h.chunkBytes, stream)
+	return sendChunks(rc, h.chunkBytes, req.Msg.GetFollow(), mapControlError, func(chunk []byte) error {
+		return stream.Send(&heraclesv1.LogsResponse{Chunk: chunk})
+	})
 }
 
 // Metrics reports one node's observed resource usage.
@@ -345,33 +343,13 @@ func scenarioAndNode(rawID, rawNode string) (id, node string, err error) {
 	return id, node, nil
 }
 
-// snapshotName trims a request's snapshot name and refuses, as
-// InvalidArgument, one QEMU's monitor would not read as a single literal
-// word: empty, holding a space or control character, or starting with a
-// quote (the rule of qmp's checkSnapshotName); and one made only of digits,
-// which QEMU would also match against snapshot ids.
-func snapshotName(raw string) (string, error) {
-	name, err := requiredField("name", raw)
-	if err != nil {
-		return "", err
-	}
-	if strings.HasPrefix(name, `"`) || strings.ContainsFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return "", connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("snapshot name %q must be one word not starting with a quote", name))
-	}
-	// QEMU looks a name up among snapshot ids too, so "1" could replace or load snapshot id 1.
-	if strings.Trim(name, "0123456789") == "" {
-		return "", connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("snapshot name %q is all digits; QEMU would match it against snapshot ids, so use a name with a letter", name))
-	}
-	return name, nil
-}
-
 // scenarioNodeAndName validates a request's scenario id, node name and
-// snapshot name, the first invalid one InvalidArgument.
+// snapshot name, the first missing or malformed one InvalidArgument.
 func scenarioNodeAndName(rawID, rawNode, rawName string) (id, node, name string, err error) {
 	if id, node, err = scenarioAndNode(rawID, rawNode); err != nil {
 		return "", "", "", err
 	}
-	if name, err = snapshotName(rawName); err != nil {
+	if name, err = requiredField("name", rawName); err != nil {
 		return "", "", "", err
 	}
 	return id, node, name, nil
@@ -403,6 +381,7 @@ var controlErrors = refusals[struct{}]{
 	{err: session.ErrNotRunning, code: connect.CodeNotFound},
 	{err: session.ErrNodeNotFound, code: connect.CodeNotFound},
 	{err: session.ErrSignalNotFound, code: connect.CodeNotFound},
+	{err: session.ErrSnapshotNotFound, code: connect.CodeNotFound},
 	{err: session.ErrLinkNotFound, code: connect.CodeNotFound},
 	{err: observer.ErrRunNotFound, code: connect.CodeNotFound},
 	{err: observer.ErrFileNotFound, code: connect.CodeNotFound},
@@ -410,20 +389,22 @@ var controlErrors = refusals[struct{}]{
 	{err: orchestration.ErrScenarioNotFound, code: connect.CodeNotFound},
 	{err: session.ErrAlreadyRunning, code: connect.CodeAlreadyExists},
 	{err: session.ErrWrongPhase, code: connect.CodeFailedPrecondition},
+	{err: session.ErrNoSpace, code: connect.CodeFailedPrecondition},
 	{err: session.ErrNoContainer, code: connect.CodeFailedPrecondition},
 	{err: orchestration.ErrNotDeployable, code: connect.CodeFailedPrecondition},
 	{err: session.ErrHardwareNode, code: connect.CodeFailedPrecondition},
 	{err: session.ErrLinkNotWired, code: connect.CodeFailedPrecondition},
+	{err: session.ErrNodeNotRunning, code: connect.CodeFailedPrecondition},
 	{err: session.ErrNotAVMNode, code: connect.CodeFailedPrecondition},
+	{err: session.ErrNoDisplay, code: connect.CodeFailedPrecondition},
 	{err: orchestration.ErrRunInProgress, code: connect.CodeFailedPrecondition},
 	{err: session.ErrDockerRefused, code: connect.CodeFailedPrecondition},
 	{err: orchestration.ErrDeployInProgress, code: connect.CodeFailedPrecondition},
 	{err: orchestration.ErrShuttingDown, code: connect.CodeUnavailable},
 	{err: session.ErrVMNotReady, code: connect.CodeUnavailable},
-	{err: session.ErrVMMonitorBusy, code: connect.CodeUnavailable},
 	{err: management.ErrInvalidScenarioID, code: connect.CodeInvalidArgument},
 	{err: session.ErrInvalidConditioning, code: connect.CodeInvalidArgument},
-	{err: orchestration.ErrNothingToDelete, code: connect.CodeInvalidArgument},
+	{err: session.ErrInvalidSnapshotName, code: connect.CodeInvalidArgument},
 }
 
 // mapControlError maps a Control error to its Connect error.
@@ -482,11 +463,10 @@ func toProtoSummary(s session.Summary) *heraclesv1.Summary {
 // toProtoMetrics maps a Control node-metrics snapshot onto its proto message.
 func toProtoMetrics(m session.NodeMetrics) *heraclesv1.NodeMetrics {
 	return &heraclesv1.NodeMetrics{
-		Node:          m.Node,
 		CpuPercent:    m.CPUPercent,
+		OnlineCpus:    m.OnlineCPUs,
 		MemBytes:      m.MemBytes,
 		MemLimitBytes: m.MemLimitBytes,
-		UptimeSeconds: m.UptimeSeconds,
 	}
 }
 
@@ -503,18 +483,19 @@ func toProtoSignals(signals map[string]session.Signal) *heraclesv1.ReadSignalsRe
 func toProtoStatus(s session.Status) *heraclesv1.StatusResponse {
 	nodes := mapSlice(s.Nodes, func(n session.NodeStatus) *heraclesv1.NodeStatus {
 		return &heraclesv1.NodeStatus{
-			Name:     n.Name,
-			Image:    n.Image,
-			State:    n.State,
-			Health:   n.Health,
-			ExitCode: clampInt32(n.ExitCode),
-			Ip:       n.IP,
+			Name:          n.Name,
+			Image:         n.Image,
+			State:         n.State,
+			UptimeSeconds: int64(n.Uptime / time.Second),
+			Health:        n.Health,
+			ExitCode:      clampInt32(n.ExitCode),
+			Ip:            n.IP,
 		}
 	})
 	links := mapSlice(s.Links, func(l session.LinkState) *heraclesv1.LinkState {
 		return &heraclesv1.LinkState{Deployed: toProtoLink(l.Deployed), Current: toProtoLink(l.Current)}
 	})
-	return &heraclesv1.StatusResponse{Phase: phases[s.Phase], Failure: s.Failure, RunId: s.RunID, Nodes: nodes, Links: links}
+	return &heraclesv1.StatusResponse{Phase: phases[s.Phase], Failure: s.Failure, PauseReason: s.PauseReason, RunId: s.RunID, Nodes: nodes, Links: links}
 }
 
 // toProtoEvent maps a Control event onto its proto message: the message
@@ -617,36 +598,67 @@ func (h *ControlHandler) DownloadDeployLog(ctx context.Context, req *connect.Req
 }
 
 // ListObservedRuns lists the observer runs of one scenario, or of every
-// scenario when none is named, newest first; a run id keeps only that run.
+// scenario when none is named, newest first.
 func (h *ControlHandler) ListObservedRuns(ctx context.Context, req *connect.Request[heraclesv1.ListObservedRunsRequest]) (*connect.Response[heraclesv1.ListObservedRunsResponse], error) {
 	id, err := optionalScenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
 	}
-	runs, err := h.control.ListObservedRuns(ctx, id, req.Msg.GetRunId())
+	runs, err := h.control.ListObservedRuns(ctx, id)
 	if err != nil {
 		return nil, mapControlError(err)
 	}
 	return connect.NewResponse(&heraclesv1.ListObservedRunsResponse{Runs: mapSlice(runs, toProtoObservedRun)}), nil
 }
 
-// toProtoObservedRun maps one observer run onto its proto message; a run
-// with no closing leaves closed unset, one without a source identity source.
+// GetObservedRun returns one observer run with its files.
+func (h *ControlHandler) GetObservedRun(ctx context.Context, req *connect.Request[heraclesv1.GetObservedRunRequest]) (*connect.Response[heraclesv1.GetObservedRunResponse], error) {
+	id, runID, err := scenarioAndRun(req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	run, files, err := h.control.GetObservedRun(ctx, id, runID)
+	if err != nil {
+		return nil, mapControlError(err)
+	}
+	return connect.NewResponse(&heraclesv1.GetObservedRunResponse{
+		Run: toProtoObservedRun(run),
+		Files: mapSlice(files, func(f observer.FileInfo) *heraclesv1.ObservedFile {
+			return &heraclesv1.ObservedFile{Path: f.Path, SizeBytes: f.SizeBytes}
+		}),
+	}), nil
+}
+
+// scenarioAndRun trims the scenario id and the run id of msg, the first empty one
+// InvalidArgument.
+func scenarioAndRun(msg interface {
+	GetScenarioId() string
+	GetRunId() string
+}) (id, run string, err error) {
+	if id, err = scenarioID(msg.GetScenarioId()); err != nil {
+		return "", "", err
+	}
+	run, err = requiredField("run_id", msg.GetRunId())
+	return id, run, err
+}
+
+// toProtoObservedRun maps one observer run onto its proto message; what the run does
+// not have, such as a closing, is left unset.
 func toProtoObservedRun(r orchestration.ObservedRun) *heraclesv1.ObservedRun {
 	msg := &heraclesv1.ObservedRun{
 		ScenarioId:    r.Scenario,
 		RunId:         r.ID,
-		Revision:      r.Revision,
-		Started:       timestamppb.New(r.Started),
-		CloseReason:   string(r.CloseReason),
+		LoadError:     r.LoadError,
 		InProgress:    r.InProgress,
-		Truncated:     r.Truncated,
 		Notes:         r.Notes,
 		SizeBytes:     r.SizeBytes,
 		FormatVersion: uint32(r.FormatVersion), // #nosec G115 -- a layout version is a small non-negative constant.
 	}
-	if !r.Closed.IsZero() {
-		msg.Closed = timestamppb.New(r.Closed)
+	if !r.Started.IsZero() {
+		msg.Started = timestamppb.New(r.Started)
+	}
+	if r.Closed != nil {
+		msg.Closed, msg.CloseReason = timestamppb.New(r.Closed.At), string(r.Closed.Reason)
 	}
 	if r.Source != nil {
 		msg.Source = &heraclesv1.ObservedSource{Tree: r.Source.Tree, Commit: r.Source.Commit, Clean: r.Source.Clean}
@@ -671,7 +683,7 @@ func toProtoObservedRun(r orchestration.ObservedRun) *heraclesv1.ObservedRun {
 		})
 	}
 	for _, p := range r.Pauses {
-		msg.Pauses = append(msg.Pauses, &heraclesv1.PauseInterval{Start: timestamppb.New(p.Start), End: optionalTime(p.End), Error: p.Error})
+		msg.Pauses = append(msg.Pauses, &heraclesv1.PauseInterval{Start: timestamppb.New(p.Start), End: optionalTime(p.End), Reason: p.Reason, Error: p.Error})
 	}
 	for _, c := range r.ConditioningChanges {
 		msg.ConditioningChanges = append(msg.ConditioningChanges, &heraclesv1.ConditioningChange{
@@ -693,35 +705,18 @@ func optionalTime(t *time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(*t)
 }
 
-// ListObservedFiles lists every file of one observer run.
-func (h *ControlHandler) ListObservedFiles(ctx context.Context, req *connect.Request[heraclesv1.ListObservedFilesRequest]) (*connect.Response[heraclesv1.ListObservedFilesResponse], error) {
-	id, err := scenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return nil, err
-	}
-	files, err := h.control.ListObservedFiles(ctx, id, req.Msg.GetRunId())
-	if err != nil {
-		return nil, mapControlError(err)
-	}
-	out := &heraclesv1.ListObservedFilesResponse{Files: make([]*heraclesv1.ObservedFile, len(files))}
-	for i, f := range files {
-		out.Files[i] = &heraclesv1.ObservedFile{Path: f.Path, SizeBytes: f.SizeBytes}
-	}
-	return connect.NewResponse(out), nil
-}
-
-// DownloadObservedFile streams one file of an observer run to the client in
-// fixed-size chunks.
+// DownloadObservedFile streams one file of an observer run to the client, from the
+// request's offset on, in fixed-size chunks.
 func (h *ControlHandler) DownloadObservedFile(ctx context.Context, req *connect.Request[heraclesv1.DownloadObservedFileRequest], stream *connect.ServerStream[heraclesv1.DownloadObservedFileResponse]) error {
-	id, err := scenarioID(req.Msg.GetScenarioId())
+	id, runID, err := scenarioAndRun(req.Msg)
 	if err != nil {
 		return err
 	}
-	rc, err := h.control.DownloadObservedFile(ctx, id, req.Msg.GetRunId(), req.Msg.GetPath())
+	rc, err := h.control.DownloadObservedFile(ctx, id, runID, req.Msg.GetPath(), clampToInt64(req.Msg.GetOffset()))
 	if err != nil {
 		return mapControlError(err)
 	}
-	return sendChunks(rc, h.chunkBytes, mapControlError, func(chunk []byte) error {
+	return sendChunks(rc, h.chunkBytes, false, mapControlError, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.DownloadObservedFileResponse{Chunk: chunk})
 	})
 }
@@ -729,44 +724,35 @@ func (h *ControlHandler) DownloadObservedFile(ctx context.Context, req *connect.
 // DownloadObservedRun streams one observer run's directory to the client as
 // a gzip-compressed tar, in fixed-size chunks.
 func (h *ControlHandler) DownloadObservedRun(ctx context.Context, req *connect.Request[heraclesv1.DownloadObservedRunRequest], stream *connect.ServerStream[heraclesv1.DownloadObservedRunResponse]) error {
-	id, err := scenarioID(req.Msg.GetScenarioId())
+	id, runID, err := scenarioAndRun(req.Msg)
 	if err != nil {
 		return err
 	}
-	rc, err := h.control.DownloadObservedRun(ctx, id, req.Msg.GetRunId())
+	rc, err := h.control.DownloadObservedRun(ctx, id, runID)
 	if err != nil {
 		return mapControlError(err)
 	}
-	return sendChunks(rc, h.chunkBytes, mapControlError, func(chunk []byte) error {
+	return sendChunks(rc, h.chunkBytes, false, mapControlError, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.DownloadObservedRunResponse{Chunk: chunk})
 	})
 }
 
-// DeleteObservedRuns deletes the named observer runs, or every run not in
-// progress older than the given time.
+// DeleteObservedRuns deletes the named observer runs.
 func (h *ControlHandler) DeleteObservedRuns(ctx context.Context, req *connect.Request[heraclesv1.DeleteObservedRunsRequest]) (*connect.Response[heraclesv1.DeleteObservedRunsResponse], error) {
 	refs := make([]orchestration.ObservedRunRef, len(req.Msg.GetRuns()))
 	for i, r := range req.Msg.GetRuns() {
-		id, err := scenarioID(r.GetScenarioId())
+		id, runID, err := scenarioAndRun(r)
 		if err != nil {
 			return nil, err
 		}
-		refs[i] = orchestration.ObservedRunRef{Scenario: id, RunID: r.GetRunId()}
+		refs[i] = orchestration.ObservedRunRef{Scenario: id, RunID: runID}
 	}
-	var olderThan time.Time
-	if req.Msg.GetOlderThan() != nil {
-		olderThan = req.Msg.GetOlderThan().AsTime()
-	}
-	deleted, freed, err := h.control.DeleteObservedRuns(ctx, refs, olderThan)
+	freed, err := h.control.DeleteObservedRuns(ctx, refs)
 	if err != nil {
 		return nil, mapControlError(err)
 	}
-	out := &heraclesv1.DeleteObservedRunsResponse{SpaceReclaimedBytes: freed, Deleted: make([]*heraclesv1.ObservedRunRef, len(deleted))}
-	for i, r := range deleted {
-		out.Deleted[i] = &heraclesv1.ObservedRunRef{ScenarioId: r.Scenario, RunId: r.RunID}
-	}
-	logging.FromContext(ctx, h.logger).Info("observed runs deleted", "runs", len(deleted), "reclaimed_bytes", freed)
-	return connect.NewResponse(out), nil
+	logging.FromContext(ctx, h.logger).Info("observed runs deleted", "runs", len(refs), "reclaimed_bytes", freed)
+	return connect.NewResponse(&heraclesv1.DeleteObservedRunsResponse{SpaceReclaimedBytes: freed}), nil
 }
 
 // GetConfig returns the backend's saved configuration and the running one.

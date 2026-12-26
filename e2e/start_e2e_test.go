@@ -38,17 +38,13 @@ var firstStepLine = regexp.MustCompile(`msg="first step" node=(\S+) start_ns=(\d
 // firstSteps returns every "first step" line node has logged, oldest first.
 func firstSteps(t *testing.T, srv *harness.Server, id, node string) []firstStep {
 	t.Helper()
-	stream, err := srv.Control.Logs(context.Background(), connect.NewRequest(&heraclesv1.LogsRequest{ScenarioId: id, Node: node}))
-	if err != nil {
-		t.Fatalf("Logs(%s): %v", node, err)
-	}
 	var steps []firstStep
-	for stream.Receive() {
-		m := firstStepLine.FindStringSubmatch(stream.Msg().GetText())
-		if m == nil || m[1] != node {
+	for _, m := range firstStepLine.FindAllStringSubmatch(nodeLog(t, srv, id, node), -1) {
+		if m[1] != node {
 			continue
 		}
 		var f [3]int64
+		var err error
 		for i := range f {
 			if f[i], err = strconv.ParseInt(m[i+2], 10, 64); err != nil {
 				t.Fatalf("first step line %q: %v", m[0], err)

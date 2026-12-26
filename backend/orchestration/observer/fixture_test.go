@@ -28,14 +28,14 @@ func fixtureRun(t *testing.T) *Run {
 	t.Helper()
 	at := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
 	source := &Source{Tree: "8f9d2e1c0b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e", Commit: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d", Clean: true}
-	r, err := Open(t.Context(), t.TempDir(), "demo", "rev-1", source, at, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r, err := Open(t.Context(), t.TempDir(), "demo", source, at, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := r.RecordStart(t.Context(), 4761299449337*time.Nanosecond, at.Add(500*time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
-	signals := r.newChunkWriter(".", signalsStream, jsonlExt, nil)
+	signals := r.newChunkWriter(".", signalsStream, jsonlExt, nil, func(m string) { t.Fatal(m) })
 	for i, level := range []float64{0.5, 0.75, 0.25} {
 		values := map[string]SignalSample{
 			"level": {Value: level, Seq: uint64(i + 1)},
@@ -47,13 +47,9 @@ func fixtureRun(t *testing.T) *Run {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := signals.write(line); err != nil {
-			t.Fatal(err)
-		}
+		signals.write(line)
 	}
-	if err := signals.close(); err != nil {
-		t.Fatal(err)
-	}
+	signals.close()
 	if err := r.RecordSeed(t.Context(), "attacker", "/home/agent/policy.json", []byte(`{"strategy": 1}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -72,11 +68,11 @@ func fixtureRun(t *testing.T) *Run {
 		r.EndNodeAction(t.Context(), ms(1500), nil),
 		r.StartNodeAction(t.Context(), "rtu", ActionStop, ms(1600)),
 		r.EndNodeAction(t.Context(), ms(1700), errors.New("stop container: timeout")),
-		r.StartPause(t.Context(), ms(1750)),
+		r.StartPause(t.Context(), ms(1750), ""),
 		r.EndPause(t.Context(), ms(1800), nil),
-		r.StartPause(t.Context(), ms(1900)),
+		r.StartPause(t.Context(), ms(1900), ""),
 		r.EndPause(t.Context(), ms(1950), errors.New(`node "rtu": freezer busy`)),
-		r.StartPause(t.Context(), ms(2500)),
+		r.StartPause(t.Context(), ms(2500), "the disk of the observer runs has less than 64.0 MiB free"),
 	); err != nil {
 		t.Fatal(err)
 	}

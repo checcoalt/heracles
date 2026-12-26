@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components';
-import { EMPTY_LIBRARY, SAMPLE_LIBRARY, sampleImageCalls } from './sampleImages';
+import { EMPTY_LIBRARY, KVM_FOUND, SAMPLE_LIBRARY, SAMPLE_USERS, sampleImageCalls } from './sampleImages';
+import type { ImageUser } from './types';
 import { VMImagesPage, type VMImagesPageProps } from './VMImagesPage';
 
 function renderPage(props: Partial<VMImagesPageProps> = {}) {
@@ -70,9 +71,12 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
     renderPage({
       load,
       upload: () =>
-        new Promise<void>((r) => {
-          finish = r;
-        }),
+        Promise.resolve(
+          () =>
+            new Promise<void>((r) => {
+              finish = r;
+            }),
+        ),
     });
     await screen.findByRole('list', { name: 'VM images' });
     await userEvent.click(screen.getByRole('button', { name: 'Upload image' }));
@@ -117,25 +121,117 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
     expect(remove).toHaveBeenCalledWith('vyos-1.4.qcow2');
   });
 
-  it('warns about an unusable upload, refuses a taken name, then uploads', async () => {
-    const upload = vi.fn((_f: File, _n: string, progress: (s: number) => void) => {
-      progress(1);
-      return Promise.resolve();
+  it('says the space of an image is freed once the scenarios that run it stop', async () => {
+    renderPage();
+    await screen.findAllByRole('button', { name: '1 node type and 1 scenario' });
+    await userEvent.click(
+      (await openMenu('vyos-1.4.qcow2')).getByRole('menuitem', { name: /Delete image/, hidden: true }),
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/are freed when the scenarios running now stop/)).toBeTruthy();
+    expect(dialog.getByText(/A scenario that names it fails its next deploy/)).toBeTruthy();
+  });
+
+  it('lists the images while their users are read, calling none unused', async () => {
+    renderPage({ loadUsers: () => new Promise(() => undefined) });
+    await screen.findByRole('list', { name: 'VM images' });
+    expect(titles()).toHaveLength(10);
+    expect(screen.queryByText('Unused', { ignore: 'option' })).toBeNull();
+  });
+
+  it('says who could not be read, and asks for the name of an image they may use', async () => {
+    const remove = vi.fn(() => Promise.resolve());
+    const old: ImageUser = {
+      kind: 'scenario',
+      id: 'old',
+      name: 'Old lab',
+      images: [],
+      loadError: 'bad yaml',
+    };
+    renderPage({ remove, loadUsers: () => Promise.resolve([...SAMPLE_USERS, old]) });
+    expect(await screen.findByText('1 scenario could not be read.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Old lab' }).getAttribute('href')).toBe('/scenarios/old');
+    expect(screen.getByText('bad yaml')).toBeTruthy();
+    expect(screen.queryByText('Unused', { ignore: 'option' })).toBeNull();
+    await userEvent.click(
+      (await openMenu('pfsense-2.7.qcow2')).getByRole('menuitem', { name: /Delete image/, hidden: true }),
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('It is not known whether anything uses this image.')).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete image' }));
+    expect(remove).not.toHaveBeenCalled();
+    await userEvent.type(dialog.getByRole('textbox'), 'pfsense-2.7.qcow2');
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete image' }));
+    expect(remove).toHaveBeenCalledWith('pfsense-2.7.qcow2');
+  });
+
+  it('says when the users could not be read at all, and reads them again', async () => {
+    const loadUsers = vi.fn().mockRejectedValueOnce(new Error('refused.')).mockResolvedValue(SAMPLE_USERS);
+    renderPage({ loadUsers });
+    expect(await screen.findByText('Could not read who uses the images.')).toBeTruthy();
+    expect(screen.queryByText('Unused', { ignore: 'option' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect((await screen.findAllByText('Unused', { ignore: 'option' })).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Could not read who uses the images.')).toBeNull();
+  });
+
+  it('calls no image unused after a refresh that could not read the users', async () => {
+    const loadUsers = vi.fn().mockResolvedValueOnce(SAMPLE_USERS).mockRejectedValue(new Error('refused.'));
+    renderPage({ loadUsers });
+    expect((await screen.findAllByText('Unused', { ignore: 'option' })).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Could not read who uses the images.')).toBeTruthy();
+    expect(screen.queryByText('Unused', { ignore: 'option' })).toBeNull();
+  });
+
+  it('shows what the KVM check found, and that it is not verified when it could not tell', async () => {
+    const detail = '/dev/kvm: no such file, so a vm node starts only with accel: emulated';
+    const { unmount } = renderPage({
+      checkKvm: () => Promise.resolve({ ...KVM_FOUND, status: 'warning', detail }),
     });
+    expect(await screen.findByText('vm nodes may not start with KVM.')).toBeTruthy();
+    expect(screen.getByText(detail, { exact: false })).toBeTruthy();
+    unmount();
+    const unverified = '/dev/kvm not verified: the image is not built';
+    const second = renderPage({
+      checkKvm: () => Promise.resolve({ ...KVM_FOUND, status: 'info', detail: unverified }),
+    });
+    expect(await screen.findByText('KVM is not verified.')).toBeTruthy();
+    expect(screen.getByText(unverified)).toBeTruthy();
+    second.unmount();
+    renderPage({ checkKvm: () => Promise.reject(new Error('The backend took too long.')) });
+    expect(await screen.findByText('KVM is not verified.')).toBeTruthy();
+    expect(screen.queryByText('vm nodes may not start with KVM.')).toBeNull();
+  });
+
+  it('warns about an unusable upload, refuses a taken name, then uploads', async () => {
+    const upload = vi.fn((_f: File, name: string) =>
+      name === 'vyos-1.4.qcow2'
+        ? Promise.reject(new Error('the library already has an image of this name'))
+        : Promise.resolve((progress: (s: number) => void) => {
+            progress(1);
+            return Promise.resolve();
+          }),
+    );
     const [any] = SAMPLE_LIBRARY.images;
     if (!any) throw new Error('no sample image');
     const listed = {
       ...SAMPLE_LIBRARY,
       images: [...SAMPLE_LIBRARY.images, { ...any, name: 'opnsense-new.vmdk' }],
     };
-    renderPage({ upload, load: () => Promise.resolve(upload.mock.calls.length ? listed : SAMPLE_LIBRARY) });
+    renderPage({
+      upload,
+      load: () => Promise.resolve(upload.mock.calls.length > 1 ? listed : SAMPLE_LIBRARY),
+    });
     await userEvent.click(await screen.findByRole('button', { name: 'Upload image' }));
     const dialog = within(await screen.findByRole('dialog'));
     const vmdk = new File([new Uint8Array([0x4b, 0x44, 0x4d, 0x56, 0, 0, 0, 0])], 'vyos-1.4.qcow2');
     await userEvent.upload(dialog.getByLabelText(/File/, { selector: 'input' }), vmdk);
     expect(await dialog.findByText('A vm node cannot use this file.')).toBeTruthy();
     await userEvent.click(dialog.getByRole('button', { name: 'Upload anyway' }));
-    expect(dialog.getByText(/already has an image of this name/)).toBeTruthy();
+    expect(await dialog.findByText(/already has an image of this name/)).toBeTruthy();
+    // Nothing started: no row, no progress.
+    expect(screen.queryByText('Uploading vyos-1.4.qcow2')).toBeNull();
     const name = dialog.getByRole('textbox', { name: 'Name in the library' });
     await userEvent.clear(name);
     await userEvent.type(name, 'opnsense-new.vmdk');

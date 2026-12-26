@@ -175,6 +175,23 @@ func startNodes(m *Manager, nodes []string, timeout time.Duration) <-chan startR
 	return out
 }
 
+// TestStartNodesDoesNotWaitForAnExitedNode checks a node that exited holds the
+// start no longer and is not missing, and that it gets the same instant when it
+// asks after being started again.
+func TestStartNodesDoesNotWaitForAnExitedNode(t *testing.T) {
+	m := testManager(t, &schema.Scenario{})
+	waitStart := serveManager(t, m)
+	result := startNodes(m, []string{"tank"}, time.Minute)
+	m.NodeExited("tank")
+	r := <-result
+	if r.err != nil || r.missing != nil {
+		t.Fatalf("StartNodes = %+v, want no node missing", r)
+	}
+	if got, want := <-waitStart("tank"), "START "+strconv.FormatInt(int64(r.start.Monotonic), 10); got != want {
+		t.Errorf("answer after the restart = %q, want %q", got, want)
+	}
+}
+
 // TestStartNodesWaitsForEveryNode checks the start is set only once every
 // expected node has asked, that each gets it, and that a restarted node
 // asking again gets the same instant.

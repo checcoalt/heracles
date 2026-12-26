@@ -284,6 +284,10 @@
   margin: var(--space-2) var(--space-2) 0;
 }
 
+.sc-term-panel--conversation {
+  padding: var(--space-3) var(--space-4);
+}
+
 .sc-term-panel__body {
   display: flex;
   flex: 1;

@@ -18,9 +18,11 @@ type Observer struct {
 	// ChunkBytes is the size at which every append-only stream of a run is
 	// split into numbered files.
 	ChunkBytes int64 `toml:"chunk_bytes"`
-	// MaxRunBytes caps what one run writes in total; past it the run is
-	// marked truncated.
-	MaxRunBytes int64 `toml:"max_run_bytes"`
+	// MinFreeBytes is the free space on the scenarios' filesystem below which a
+	// recorded scenario is paused.
+	MinFreeBytes int64 `toml:"min_free_bytes"`
+	// SpaceCheckInterval is how often a recorded scenario checks that space.
+	SpaceCheckInterval time.Duration `toml:"space_check_interval"`
 	// SignalSampleInterval is how often signal values are recorded.
 	SignalSampleInterval time.Duration `toml:"signal_sample_interval"`
 	// ActorWorkspace is the directory inside every actor node copied into
@@ -33,15 +35,12 @@ type Observer struct {
 	ModelProxy ModelProxy `toml:"model_proxy"`
 }
 
-// validate checks the run limits, the actor workspace and the model proxy.
+// validate checks the sizes and the intervals, the actor workspace and the model proxy.
 func (o Observer) validate() error {
-	if err := positive("observer.chunk_bytes", o.ChunkBytes); err != nil {
-		return err
-	}
-	if o.MaxRunBytes < o.ChunkBytes {
-		return errors.New("config: observer.max_run_bytes must be at least observer.chunk_bytes")
-	}
 	if err := cmp.Or(
+		positive("observer.chunk_bytes", o.ChunkBytes),
+		positive("observer.min_free_bytes", o.MinFreeBytes),
+		positive("observer.space_check_interval", o.SpaceCheckInterval),
 		positive("observer.signal_sample_interval", o.SignalSampleInterval),
 		positive("observer.media_queue_records", o.MediaQueueRecords),
 	); err != nil {

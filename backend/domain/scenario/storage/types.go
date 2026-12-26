@@ -45,7 +45,7 @@ func typeIDs(root string) ([]string, error) {
 		if !ok {
 			continue
 		}
-		if !e.Type().IsRegular() || !scenario.ValidTypeID(id) {
+		if !e.Type().IsRegular() || scenario.CheckTypeID(id) != nil {
 			return nil, fmt.Errorf("%w: %s/%s is not a node type descriptor", ErrInvalidSource, typesRel, e.Name())
 		}
 		ids = append(ids, id)

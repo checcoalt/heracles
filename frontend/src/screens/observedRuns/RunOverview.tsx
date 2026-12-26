@@ -2,7 +2,7 @@ import { count } from '../../format/plural';
 import { Link } from 'react-router-dom';
 import { Banner, CodeBlock, Facts, Identifier, Tag, Timeline, formatFull } from '../../components';
 import { formatBytes } from '../../format/bytes';
-import { durationText, outcomeOf, sdkSnippet, shortId, timelineOf } from './runs';
+import { durationText, outcomeOf, sdkSnippet, shortId, startedText, timelineOf } from './runs';
 import type { ObservedRun } from './types';
 
 export interface RunOverviewProps {
@@ -59,12 +59,6 @@ export function RunOverview({ run, scenarioName, fileCount, now }: RunOverviewPr
               writing stopped. What was written up to there is complete.
             </Banner>
           )}
-          {run.truncated && (
-            <Banner tone="warning" title="Recording stopped at the byte budget.">
-              The run reached the observer&apos;s budget (max_run_bytes in Settings), so its streams end
-              early; the scenario kept running.
-            </Banner>
-          )}
           <section className="sc-runs-section" aria-labelledby="run-facts">
             <h2 id="run-facts">Facts</h2>
             <Facts
@@ -80,7 +74,7 @@ export function RunOverview({ run, scenarioName, fileCount, now }: RunOverviewPr
                     {scenarioName}
                   </Link>,
                 ],
-                ['Started', formatFull(new Date(run.started))],
+                ['Started', startedText(run)],
                 ['Closed', closed],
                 ['Duration', durationText(run, now)],
                 ['Source', <SourceFact key="src" run={run} />],

@@ -194,8 +194,8 @@ func TestSwitchCaptureHoldsOnlyItsCableIntegration(t *testing.T) {
 }
 
 // TestCaptureHoldsTheFirstFrameIntegration has a node send from the instant its cable
-// lets it, among forty that are wired, and finds in its capture every frame the kernel
-// took. Needs root.
+// lets it, among forty that are wired, until the capture stops, and finds in the capture
+// every frame the kernel took, once. Needs root.
 func TestCaptureHoldsTheFirstFrameIntegration(t *testing.T) {
 	ns := namespaces(t, "a", "b")
 	var links []schema.Link
@@ -241,11 +241,13 @@ func TestCaptureHoldsTheFirstFrameIntegration(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	close(stop)
 	n := <-sent
-	time.Sleep(200 * time.Millisecond)
-	_ = src.Close()
+	src.Stop()
 
 	held := map[uint32]bool{}
 	for _, seq := range <-seen {
+		if held[seq] {
+			t.Errorf("frame %d is captured twice", seq)
+		}
 		held[seq] = true
 	}
 	missing := 0

@@ -1,7 +1,7 @@
-import type { TerminalTab } from '../types';
+import type { NodeTabKind, TerminalTab } from '../types';
 
-/** The id of a node's logs or shell tab: the screen opens tabs under these ids. */
-export function nodeTabId(node: string, kind: 'logs' | 'shell'): string {
+/** The id of a node's tab: the screen opens tabs under these ids. */
+export function nodeTabId(node: string, kind: NodeTabKind): string {
   return `${node}-${kind}`;
 }
 
@@ -16,6 +16,7 @@ const FIXED_ORDER: Record<TerminalTab['kind'], number> = {
   signals: 2,
   logs: 3,
   shell: 3,
+  conversation: 3,
 };
 
 /**

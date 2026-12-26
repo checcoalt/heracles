@@ -32,6 +32,7 @@ address = "127.0.0.1:8080"
 read_header_timeout = "5s"
 shutdown_timeout = "10s"
 idle_timeout = "120s"
+node_socket_timeout = "30s"
 allowed_origins = []
 
 [deployment]
@@ -47,6 +48,8 @@ stop_timeout = "5s"
 cleanup_timeout = "15s"
 readiness_timeout = "180s"
 readiness_interval = "2s"
+vm_monitor_timeout = "30s"
+vm_snapshot_timeout = "10m"
 network_attach_timeout = "15s"
 network_attach_interval = "200ms"
 failure_log_lines = 20
@@ -162,13 +165,6 @@ remote_stale_after = "15m"
 remote_message_max_bytes = 512
 pull_request_response_max_bytes = 4194304
 
-[shell]
-read_buffer_bytes = 4096
-max_terminal_dimension = 1000
-
-[display]
-read_buffer_bytes = 65536
-
 [diagnostics]
 hwsim_module = "mac80211_hwsim"
 min_free_bytes = 21474836480
@@ -197,7 +193,8 @@ io_snapshot_interval = "1s"
 
 [observer]
 chunk_bytes = 47185920
-max_run_bytes = 10737418240
+min_free_bytes = 2147483648
+space_check_interval = "1s"
 signal_sample_interval = "100ms"
 actor_workspace = "/home/agent/workspace"
 media_queue_records = 65536

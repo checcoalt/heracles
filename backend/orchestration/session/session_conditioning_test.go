@@ -61,6 +61,9 @@ func (b *blockingSource) ReadPacket() (capture.Packet, error) {
 	return capture.Packet{}, os.ErrClosed
 }
 
+// Stop unblocks ReadPacket.
+func (b *blockingSource) Stop() { _ = b.Close() }
+
 // Close unblocks ReadPacket.
 func (b *blockingSource) Close() error {
 	b.once.Do(func() { close(b.closed) })
@@ -80,7 +83,7 @@ func conditioningSession(t *testing.T, dep deployment.Deployer) (*Session, *reco
 		{Name: "scada", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},
 	}
 	links := []schema.Link{{A: schema.Endpoint{Node: "rtu", Iface: "eth1"}, B: schema.Endpoint{Node: "scada", Iface: "eth1"}}}
-	run, err := observer.Open(t.Context(), t.TempDir(), "demo", "rev", nil, time.Now(), observer.Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	run, err := observer.Open(t.Context(), t.TempDir(), "demo", nil, time.Now(), 1<<20)
 	if err != nil {
 		t.Fatalf("observer.Open: %v", err)
 	}

@@ -6,7 +6,7 @@ import * as Stories from './TerminalDock.stories';
 # Terminal dock
 
 The terminal under the scenario editor's canvas: the build and deploy logs, the live signals, node
-container logs and node shells, one tab each. The brief is "Scenario editor, piece 7: terminal dock" of the
+container logs, node shells and the conversations of the AI actors, one tab each. The brief is "Scenario editor, piece 7: terminal dock" of the
 redesign brief. The frame (`ScenarioEditor`) owns whether it is open and maximized, and opens it on
 the Deploy tab when a deploy starts or fails; the screen owns the tabs and their data.
 
@@ -20,7 +20,7 @@ editor. With no tabs the open dock says "No deployment yet" and what will appear
 ## Tabs and groups (`TabRow`, `layout.ts`)
 
 - **Order:** Deploy, Build and Signals first, in the first group; they cannot be closed or moved. Node tabs
-  (`<node> logs`, `<node> shell`, ids from `nodeTabId`) follow in the order they were opened.
+  (`<node> logs`, `<node> shell`, `<node> conversation`, ids from `nodeTabId`) follow in the order they were opened.
 - **A tab** shows its state (spinner while running, a danger x when failed, otherwise its kind), the
   label and, on build and deploy logs, tinted badges "2 warnings", "1 error". Its accessible name is
   the label and the state, "Deploy (failed)"; the badges are its description. Node tabs close with
@@ -33,10 +33,11 @@ editor. With no tabs the open dock says "No deployment yet" and what will appear
   goes away.
 - **Splitter:** `role="separator"` with `aria-valuenow` in percent (20 to 80). Drag it, or focus it
   and use the arrows (2 percent), Shift and the arrows (10), Home and End.
-- **+ ("Open for a node"):** each running node with its logs and shell. With no node running
+- **+ ("Open for a node"):** each running node with its logs and shell, and an actor with its
+  conversation. With no node running
   one unavailable entry says to deploy first. A tab already open is selected instead.
 - **Dock buttons**, at the end of the last group's row: Download the full log (of the tab that last
-  had focus), Maximize or Restore, Hide.
+  had focus; none for a conversation), Maximize or Restore, Hide.
 
 ## Logs (`LogPanels`, `LogTools`)
 
@@ -55,7 +56,9 @@ attributes). The dock hides LogView's own bar: its tool row replaces it.
   the end. **Wrap** toggles line wrapping. **Download** saves the lines shown, as console text.
 - **Container logs** are plain text: search, Follow, Wrap and Download, no level or component filter.
   A node's log is read while its tab is on screen and the page visible; shown again, its last lines
-  are read anew.
+  are read anew. The log arrives in slices of bytes that `logLines` joins into lines, without the carriage
+  return a VM's serial console ends them with; a line longer
+  than 64 Ki characters shows as several.
 - Each tab keeps its own search, filters, Follow and Wrap while switching and moving tabs.
 
 ## Deploy steps (`StepsColumn`, `deploySteps.ts`)
@@ -79,11 +82,12 @@ removing the chip, or choosing the step again, clears it.
 An xterm.js terminal on the node's shell connection (`ShellConnector`: the backend WebSocket, a
 fake one in Storybook). xterm.js loads with the first shell. A session outlives its panel: switching
 tabs, moving the tab or closing the dock keeps the output and the connection; closing the tab ends
-it. Tab completes in the shell; Shift+Tab leaves the terminal, as the hint over it says.
+it, and with it the shell and the program in its foreground, as a terminal does. Tab completes in the shell; Shift+Tab leaves the terminal, as the hint over it says.
 
-- **Connection closed:** the output stays, dimmed, under a warning bar with the reason ("The shell
-  connection closed after the backend restarted. The node is still running.") and Reconnect, which
-  opens a new shell in the same terminal under the kept output.
+- **Connection closed:** the output stays, dimmed, under a warning bar with the reason: the
+  backend's own words when it gave them (a VM that is not ready yet, a node that does not run), "The
+  session ended." when the shell exited, or that the connection dropped. Reconnect opens a new shell
+  in the same terminal under the kept output.
 - **Node stopped:** its logs and shell keep their text and lose input, under "plc-1 stopped." and
   what that means.
 
@@ -97,10 +101,17 @@ instant, and are read again about once a second while the tab is on screen and t
 answer in 5 seconds, a warning says so and from when the values shown are. A tab shown again waits for
 its first read instead of showing the values of before. There is nothing to download: a recorded run keeps the series.
 
+## Conversations
+
+An actor's tab shows what it and its models say (Features/Conversation), read from the run that is
+recorded, or that was last, every few seconds while the tab and the page are on screen. It stays
+readable when the scenario has stopped, until another deploy records its own run. Open the run leads to
+the page of the run. Before a run is recorded the tab says so.
+
 ## Data
 
 The screen gives the tabs (`TerminalTab`: id, label, kind, busy, failed, the records of a build or
 deploy, the node, the text of a container log or a shell's earlier output, the closed reason, stopped),
-the nodes with what they can open (`TerminalNode`), the planned node names for the steps, and the
-shell connector and the reader of the signals. Opening a node tab calls `onOpenTab(node, kind)`: the screen adds a tab with the id
+the nodes with what they can open (`TerminalNode`), the planned node names for the steps, the
+shell connector, the reader of the signals and where the conversations are read (`ConversationSource`). Opening a node tab calls `onOpenTab(node, kind)`: the screen adds a tab with the id
 `nodeTabId(node, kind)`, wired to `Logs(scenario_id, node, follow, tail)` or the node's shell socket.

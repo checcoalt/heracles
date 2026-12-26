@@ -2,8 +2,12 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -13,9 +17,9 @@ import (
 	"github.com/moby/moby/client"
 )
 
-// execExitPoll is how often Exec re-inspects an exec whose output ended
-// before the daemon recorded its exit; the gap is a daemon race, not a tunable.
-const execExitPoll = 10 * time.Millisecond
+// execPoll is how often an exec is inspected again while the daemon has not yet
+// recorded its process, or its exit; the gap is a daemon race, not a tunable.
+const execPoll = 10 * time.Millisecond
 
 // maxExecOutputBytes bounds the output Exec returns. Its callers read a
 // probe's verdict from the end of the output (a ping summary, a JSON line),
@@ -28,7 +32,7 @@ const truncatedOutputNote = "[exec output truncated: %d earlier bytes dropped]\n
 
 // ShellSession is an open interactive TTY exec session: reads yield the
 // terminal output, writes go to stdin, Resize sets the PTY size. The caller
-// closes it.
+// closes it, which ends the shell as a closed terminal does.
 type ShellSession interface {
 	io.Reader
 	io.Writer
@@ -38,11 +42,13 @@ type ShellSession interface {
 }
 
 // execShellSession is a ShellSession over the daemon's hijacked TTY exec
-// connection, a single unframed stream.
+// connection, a single unframed stream. A TTY exec outlives its connection, so
+// hangup, the bridge of hangupCommand, ends it.
 type execShellSession struct {
 	api    client.APIClient
 	execID string
 	hijack client.HijackedResponse
+	hangup io.Closer
 }
 
 // Read reads terminal output.
@@ -59,10 +65,17 @@ func (s *execShellSession) Resize(ctx context.Context, rows, cols uint) error {
 	return nil
 }
 
-// Close closes the hijacked connection.
+// Close closes the hijacked connection and hangs up the shell.
 func (s *execShellSession) Close() error {
 	s.hijack.Close()
-	return nil
+	return s.hangup.Close()
+}
+
+// hangupCommand is the command that waits for the end of its stdin, then sends
+// the hangup of a closed terminal to the shell whose process id is pid in the
+// container. The kernel passes it on to the shell's foreground program.
+func hangupCommand(pid string) []string {
+	return []string{"/bin/sh", "-c", `read -r _; kill -HUP "$1" 2>/dev/null; true`, "hangup", pid}
 }
 
 // Exec runs argv to completion inside a running container and returns its exit
@@ -124,66 +137,118 @@ func (c *Client) waitExecExit(ctx context.Context, execID string) (int, error) {
 		select {
 		case <-ctx.Done():
 			return 0, ctx.Err()
-		case <-time.After(execExitPoll):
+		case <-time.After(execPoll):
 		}
 	}
 }
 
 // OpenShell starts argv as a TTY exec session with stdin attached and returns
-// as soon as it is attached.
+// once it runs, with the exec that ends it when the session closes: that one also
+// sees the backend die, and a container frozen meanwhile. It needs /bin/sh in the
+// container, and the host's /proc.
 func (c *Client) OpenShell(ctx context.Context, id string, argv []string) (ShellSession, error) {
 	execID, attached, err := c.startExec(ctx, id, "shell exec", client.ExecCreateOptions{Cmd: argv, TTY: true, AttachStdin: true})
 	if err != nil {
 		return nil, err
 	}
+	hangup, err := c.openHangup(ctx, id, execID, attached)
+	if err != nil {
+		attached.Close()
+		return nil, fmt.Errorf("open shell in %s: %w", id, err)
+	}
 	logging.Trace(ctx, nil, "opened interactive shell", "container_id", id)
-	return &execShellSession{api: c.api, execID: execID, hijack: attached}, nil
+	return &execShellSession{api: c.api, execID: execID, hijack: attached, hangup: hangup}, nil
+}
+
+// openHangup waits until the shell exec execID runs, then opens the bridge of
+// hangupCommand for it. A shell that did not start is an error with its output.
+func (c *Client) openHangup(ctx context.Context, id, execID string, shell client.HijackedResponse) (io.Closer, error) {
+	for {
+		inspected, err := c.api.ExecInspect(ctx, execID, client.ExecInspectOptions{})
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("inspect exec: %w", err)
+		case inspected.PID != 0:
+			pid, err := containerPID(inspected.PID)
+			if err != nil {
+				return nil, err
+			}
+			return c.OpenBridge(ctx, id, "", hangupCommand(pid))
+		case inspected.ExitCode != 0:
+			var output tailWriter
+			_, _ = io.Copy(&output, shell.Reader)
+			return nil, fmt.Errorf("exit code %d: %s", inspected.ExitCode, strings.TrimSpace(output.String()))
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(execPoll):
+		}
+	}
+}
+
+// containerPID returns the id that the process with host id pid has in its container.
+func containerPID(pid int) (string, error) {
+	status, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+	if err != nil {
+		return "", err
+	}
+	return pidInContainer(string(status))
+}
+
+// pidInContainer returns the id that the process whose /proc status is status has in
+// its own pid namespace: the last on the NSpid line, which starts from the host's.
+func pidInContainer(status string) (string, error) {
+	for line := range strings.Lines(status) {
+		ids, ok := strings.CutPrefix(line, "NSpid:")
+		if fields := strings.Fields(ids); ok && len(fields) > 0 {
+			return fields[len(fields)-1], nil
+		}
+	}
+	return "", errors.New("no NSpid in the status of the process")
 }
 
 // OpenBridge starts argv, a byte bridge such as socat, as an exec session
 // without a TTY, as user (a name or uid[:gid] known in the container) or
 // the image's default user when empty, and returns as soon as it is
-// attached. Without a TTY, ending the session's stdin is an EOF the bridge
-// sees, so it exits when the session closes; a TTY exec outlives its
-// connection.
-func (c *Client) OpenBridge(ctx context.Context, id, user string, argv []string) (ShellSession, error) {
+// attached. Reads yield its stdout and end with what it wrote to stderr as their
+// error, when it wrote any. Ending the session's stdin is an EOF the bridge
+// sees, so it exits when the session closes.
+func (c *Client) OpenBridge(ctx context.Context, id, user string, argv []string) (io.ReadWriteCloser, error) {
 	_, attached, err := c.startExec(ctx, id, "bridge exec", client.ExecCreateOptions{User: user, Cmd: argv, AttachStdin: true})
 	if err != nil {
 		return nil, err
 	}
 	logging.Trace(ctx, nil, "opened bridge", "container_id", id, "user", user)
 
-	// Without a TTY the output is framed; one pipe carries stdout and stderr
 	pr, pw := io.Pipe()
 	go func() {
-		_, err := stdcopy.StdCopy(pw, pw, attached.Reader)
+		var complaint tailWriter
+		_, err := stdcopy.StdCopy(pw, &complaint, attached.Reader)
+		if text := strings.TrimSpace(complaint.String()); err == nil && text != "" {
+			err = errors.New(text)
+		}
 		pw.CloseWithError(err)
 	}()
-	return &bridgeSession{out: pr, hijack: attached}, nil
+	return &bridgeSession{PipeReader: pr, hijack: attached}, nil
 }
 
-// bridgeSession is a ShellSession over the daemon's hijacked exec
-// connection without a TTY: reads yield stdout and stderr, unframed.
+// bridgeSession is a bridge's session over the daemon's hijacked exec
+// connection without a TTY; the embedded pipe is its stdout, unframed.
 type bridgeSession struct {
-	out    *io.PipeReader
+	*io.PipeReader
 	hijack client.HijackedResponse
 }
 
-// Read reads the bridge's output.
-func (s *bridgeSession) Read(p []byte) (int, error) { return s.out.Read(p) }
-
 // Write sends input to the bridge's stdin.
 func (s *bridgeSession) Write(p []byte) (int, error) { return s.hijack.Conn.Write(p) }
-
-// Resize does nothing: a bridge has no terminal.
-func (s *bridgeSession) Resize(context.Context, uint, uint) error { return nil }
 
 // Close ends the bridge's stdin, which the daemon passes on as EOF, then
 // closes the connection and the output.
 func (s *bridgeSession) Close() error {
 	_ = s.hijack.CloseWrite()
 	s.hijack.Close()
-	return s.out.Close()
+	return s.PipeReader.Close()
 }
 
 // tailWriter keeps the last maxExecOutputBytes written to it and counts the

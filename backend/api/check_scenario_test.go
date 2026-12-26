@@ -107,7 +107,6 @@ func TestListSnapshotsOverWire(t *testing.T) {
 		{"unknown node", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "ghost"}, session.ErrNodeNotFound, connect.CodeNotFound},
 		{"not a vm", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "plc1"}, session.ErrNotAVMNode, connect.CodeFailedPrecondition},
 		{"vm still booting", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "vm1"}, session.ErrVMNotReady, connect.CodeUnavailable},
-		{"vm monitor held", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "vm1"}, session.ErrVMMonitorBusy, connect.CodeUnavailable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

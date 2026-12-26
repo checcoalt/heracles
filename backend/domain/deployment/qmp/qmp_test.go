@@ -158,8 +158,7 @@ func TestNegotiate(t *testing.T) {
 }
 
 // TestNegotiateReportsWhatCameInsteadOfAGreeting checks a stream that does
-// not open with a QMP greeting fails with ErrNoGreeting quoting its first
-// line, bounded, so the operator reads socat's own complaint.
+// not open with a QMP greeting fails with ErrNoGreeting saying what came, bounded.
 func TestNegotiateReportsWhatCameInsteadOfAGreeting(t *testing.T) {
 	socatLine := `2026/12/15 10:00:00 socat[42] E connect(5, AF=1 "/run/qemu-runner/qmp.sock", 27): No such file or directory`
 	cases := []struct {
@@ -168,8 +167,8 @@ func TestNegotiateReportsWhatCameInsteadOfAGreeting(t *testing.T) {
 		wantErr []string
 	}{
 		{"socat's error line", socatLine, []string{"no QMP greeting", "socat[42] E connect", "No such file or directory"}},
-		{"empty stream", "", []string{"no QMP greeting", "ended before any output"}},
-		{"line longer than the bound", strings.Repeat("x", maxGreetingBytes+1024), []string{"no QMP greeting", "no line end within", "xxxx..."}},
+		{"empty stream", "", []string{"no QMP greeting", "EOF"}},
+		{"line longer than the bound", strings.Repeat("x", maxGreetingBytes+1024), []string{"no QMP greeting", "buffer full"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -179,10 +178,6 @@ func TestNegotiateReportsWhatCameInsteadOfAGreeting(t *testing.T) {
 				t.Fatalf("err = %v, want ErrNoGreeting", err)
 			}
 			checkErr(t, err, tc.wantErr)
-			var greetErr *GreetingError
-			if !errors.As(err, &greetErr) || (len(tc.hello) < maxGreetingBytes && greetErr.Line != tc.hello) {
-				t.Fatalf("err = %#v, want a *GreetingError carrying the whole line %q", err, tc.hello)
-			}
 			if len(err.Error()) > 2*maxQuotedBytes {
 				t.Fatalf("err is %d bytes long, want the quote bounded near %d", len(err.Error()), maxQuotedBytes)
 			}
@@ -211,96 +206,79 @@ func TestNegotiateKeepsTrafficBufferedPastTheGreeting(t *testing.T) {
 	}
 }
 
-func TestSnapshotAndRestore(t *testing.T) {
+func TestSnapshot(t *testing.T) {
 	cases := []struct {
-		name        string
-		restore     bool
-		snapshot    string
-		reply       []string
-		wantErr     []string
-		wantRequest string
+		name    string
+		reply   []string
+		wantErr []string
 	}{
-		{
-			name:        "savevm with empty output succeeds",
-			snapshot:    "episode",
-			reply:       []string{`{"return":""}`},
-			wantRequest: hmpRequest("savevm episode"),
-		},
-		{
-			name:        "savevm success after STOP and RESUME events succeeds",
-			snapshot:    "episode",
-			reply:       []string{stopEvent, resumeEvent, `{"return":""}`},
-			wantRequest: hmpRequest("savevm episode"),
-		},
-		{
-			name:        "savevm HMP output is an error carrying the message",
-			snapshot:    "episode",
-			reply:       []string{`{"return":"Error: No block device supports snapshots\r\n"}`},
-			wantErr:     []string{"qmp savevm episode", "No block device supports snapshots"},
-			wantRequest: hmpRequest("savevm episode"),
-		},
-		{
-			name:        "loadvm with empty output succeeds",
-			restore:     true,
-			snapshot:    "episode",
-			reply:       []string{stopEvent, resumeEvent, `{"return":""}`},
-			wantRequest: hmpRequest("loadvm episode"),
-		},
-		{
-			name:        "loadvm failure after a STOP event is still an error",
-			restore:     true,
-			snapshot:    "episode",
-			reply:       []string{stopEvent, `{"return":"Error: Snapshot 'episode' does not exist"}`},
-			wantErr:     []string{"qmp loadvm episode", "does not exist"},
-			wantRequest: hmpRequest("loadvm episode"),
-		},
-		{
-			name:        "QMP error object names class and description",
-			snapshot:    "episode",
-			reply:       []string{`{"error":{"class":"GenericError","desc":"boom"}}`},
-			wantErr:     []string{"human-monitor-command", "GenericError", "boom"},
-			wantRequest: hmpRequest("savevm episode"),
-		},
-		{
-			name:        "non-string return is a decode error",
-			snapshot:    "episode",
-			reply:       []string{`{"return":{"unexpected":true}}`},
-			wantErr:     []string{"decode reply to human-monitor-command"},
-			wantRequest: hmpRequest("savevm episode"),
-		},
-		{
-			name:        "response without return or error succeeds",
-			restore:     true,
-			snapshot:    "episode",
-			reply:       []string{`{}`},
-			wantRequest: hmpRequest("loadvm episode"),
-		},
-		{
-			name:        "connection closed after the request is a read error",
-			snapshot:    "episode",
-			reply:       nil,
-			wantErr:     []string{"read reply to human-monitor-command"},
-			wantRequest: hmpRequest("savevm episode"),
-		},
+		{"empty output succeeds", []string{`{"return":""}`}, nil},
+		{"success after STOP and RESUME events", []string{stopEvent, resumeEvent, `{"return":""}`}, nil},
+		{"HMP output is an error carrying the message", []string{`{"return":"Error: No block device supports snapshots\r\n"}`}, []string{"savevm episode", "No block device supports snapshots"}},
+		{"QMP error object names class and description", []string{`{"error":{"class":"GenericError","desc":"boom"}}`}, []string{"human-monitor-command", "GenericError", "boom"}},
+		{"non-string return is a decode error", []string{`{"return":{"unexpected":true}}`}, []string{"decode reply to human-monitor-command"}},
+		{"response without return or error succeeds", []string{`{}`}, nil},
+		{"connection closed after the request is a read error", nil, []string{"read reply to human-monitor-command"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			client, requests := fakeServer(t, "", tc.reply)
-			op := client.Snapshot
-			if tc.restore {
-				op = client.Restore
-			}
-			err := within(t, func() error { return op(t.Context(), tc.snapshot) })
-			checkErr(t, err, tc.wantErr)
-			if got := requests(); !slices.Equal(got, []string{tc.wantRequest}) {
-				t.Fatalf("requests = %q, want [%q]", got, tc.wantRequest)
+			checkErr(t, within(t, func() error { return client.Snapshot(t.Context(), "episode") }), tc.wantErr)
+			if got := requests(); !slices.Equal(got, []string{hmpRequest("savevm episode")}) {
+				t.Fatalf("requests = %q, want one savevm", got)
 			}
 		})
 	}
 }
 
-func TestSnapshotRejectsNamesHMPWouldNotTakeLiterally(t *testing.T) {
-	names := map[string]string{
+// TestRestore checks a snapshot is looked up before loadvm, which stops the guest,
+// is sent: a name the guest does not hold is ErrSnapshotNotFound and leaves the
+// guest alone, and a loadvm QEMU fails is ErrRestoreFailed.
+func TestRestore(t *testing.T) {
+	const listed = `{"return":[{"inserted":{"image":{"snapshots":[{"name":"episode","date-sec":5,"vm-state-size":7},{"name":"disk-only","date-sec":5,"vm-state-size":0}]}}}]}`
+	query, load := `{"execute":"query-block"}`, hmpRequest("loadvm episode")
+	cases := []struct {
+		name         string
+		snapshot     string
+		replies      [][]string
+		wantErr      error
+		wantText     []string
+		wantRequests []string
+	}{
+		{"loads", "episode", [][]string{{listed}, {stopEvent, resumeEvent, `{"return":""}`}}, nil, nil, []string{query, load}},
+		{"unknown name", "typo", [][]string{{listed}, {`{"return":""}`}}, ErrSnapshotNotFound, []string{`"typo"`}, []string{query}},
+		{"no guest state", "disk-only", [][]string{{listed}, {`{"return":""}`}}, ErrSnapshotNotFound, nil, []string{query}},
+		{"QEMU fails", "episode", [][]string{{listed}, {stopEvent, `{"return":"Error: bad device state"}`}}, ErrRestoreFailed, []string{"episode", "bad device state"}, []string{query, load}},
+		{"QMP error", "episode", [][]string{{listed}, {`{"error":{"class":"GenericError","desc":"boom"}}`}}, ErrRestoreFailed, []string{"boom"}, []string{query, load}},
+		{"no answer", "episode", [][]string{{listed}, nil}, ErrRestoreFailed, []string{"read reply"}, []string{query, load}},
+		{"list fails", "episode", [][]string{{`{"error":{"class":"GenericError","desc":"boom"}}`}, {`{"return":""}`}}, errAny, []string{"query-block", "boom"}, []string{query}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client, requests := fakeServer(t, "", tc.replies...)
+			err := within(t, func() error { return client.Restore(t.Context(), tc.snapshot) })
+			if (err == nil) != (tc.wantErr == nil) || (tc.wantErr != errAny && !errors.Is(err, tc.wantErr)) { //nolint:errorlint // errAny is this table's own mark
+				t.Fatalf("Restore = %v, want %v", err, tc.wantErr)
+			}
+			for _, want := range tc.wantText {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("Restore = %v, want %q named", err, want)
+				}
+			}
+			if got := requests(); !slices.Equal(got, tc.wantRequests) {
+				t.Fatalf("requests = %q, want %q", got, tc.wantRequests)
+			}
+		})
+	}
+}
+
+// errAny marks a test case that accepts any error.
+var errAny = errors.New("any error")
+
+// TestCheckName checks the names QEMU's monitor would not read as one literal
+// word, and those it would take for an id, are refused as ErrInvalidName.
+func TestCheckName(t *testing.T) {
+	refused := map[string]string{
 		"empty":         "",
 		"inner space":   "two words",
 		"trailing tab":  "episode\t",
@@ -308,16 +286,17 @@ func TestSnapshotRejectsNamesHMPWouldNotTakeLiterally(t *testing.T) {
 		"control byte":  "epi\x01sode",
 		"leading quote": `"episode"`,
 		"unicode space": "epi\u00a0sode",
+		"digits":        "12",
 	}
-	for label, name := range names {
-		t.Run(label, func(t *testing.T) {
-			client, requests := fakeServer(t, "")
-			checkErr(t, within(t, func() error { return client.Snapshot(t.Context(), name) }), []string{"snapshot name"})
-			checkErr(t, within(t, func() error { return client.Restore(t.Context(), name) }), []string{"snapshot name"})
-			if got := requests(); len(got) != 0 {
-				t.Fatalf("requests = %q, want none sent", got)
-			}
-		})
+	for label, name := range refused {
+		if err := CheckName(name); !errors.Is(err, ErrInvalidName) {
+			t.Errorf("%s: CheckName(%q) = %v, want ErrInvalidName", label, name, err)
+		}
+	}
+	for _, name := range []string{"episode", `ep"1`, "1a", "e-1.2"} {
+		if err := CheckName(name); err != nil {
+			t.Errorf("CheckName(%q) = %v, want it accepted", name, err)
+		}
 	}
 }
 
@@ -376,8 +355,8 @@ const queryBlockReply = `{"return":[` +
 	`{"device":"ide1-cd0","locked":false,"removable":true,"tray_open":false,"type":"unknown"}]}`
 
 // TestSnapshots checks query-block is sent and its top images' snapshots
-// come back once per name, newest first, with the guest-state size of the
-// disk holding it; a backing image's snapshots and a drive without medium
+// come back once per name, newest first, from the disk holding the guest
+// state; a backing image's snapshots and a drive without medium
 // are left out, and a QMP error fails the call.
 func TestSnapshots(t *testing.T) {
 	client, requests := fakeServer(t, "", []string{stopEvent, queryBlockReply})
@@ -404,10 +383,10 @@ func TestSnapshots(t *testing.T) {
 		}
 	})
 	t.Run("same date sorts by name", func(t *testing.T) {
-		client, _ := fakeServer(t, "", []string{`{"return":[{"inserted":{"image":{"snapshots":[{"name":"b","date-sec":5},{"name":"a","date-sec":5}]}}}]}`})
+		client, _ := fakeServer(t, "", []string{`{"return":[{"inserted":{"image":{"snapshots":[{"name":"b","date-sec":5,"vm-state-size":1},{"name":"a","date-sec":5,"vm-state-size":1}]}}}]}`})
 		got, err := client.Snapshots(t.Context())
-		if err != nil || len(got) != 2 || got[0].Name != "a" || got[1].SizeBytes != 0 {
-			t.Fatalf("Snapshots = %+v, %v, want a then b, sizes 0", got, err)
+		if err != nil || len(got) != 2 || got[0].Name != "a" {
+			t.Fatalf("Snapshots = %+v, %v, want a then b", got, err)
 		}
 	})
 	t.Run("qmp error", func(t *testing.T) {

@@ -68,14 +68,7 @@ func TestOperationsRefuseAnEndedContext(t *testing.T) {
 	}{
 		{"Build", func() error { _, err := o.Build(ctx, "demo"); return err }},
 		{"Deploy", func() error { _, err := o.Deploy(ctx, "demo", rev, true); return err }},
-		{"ListObservedRuns", func() error { _, err := o.ListObservedRuns(ctx, "", ""); return err }},
-		{"ListObservedFiles", func() error { _, err := o.ListObservedFiles(ctx, "demo", "r1"); return err }},
-		{"DownloadObservedFile", func() error { _, err := o.DownloadObservedFile(ctx, "demo", "r1", "run.json"); return err }},
-		{"DownloadObservedRun", func() error { _, err := o.DownloadObservedRun(ctx, "demo", "r1"); return err }},
-		{"DeleteObservedRuns", func() error {
-			_, _, err := o.DeleteObservedRuns(ctx, []ObservedRunRef{{Scenario: "demo", RunID: "r1"}}, time.Time{})
-			return err
-		}},
+		{"ListObservedRuns", func() error { _, err := o.ListObservedRuns(ctx, ""); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -102,12 +95,12 @@ func TestOperationsRefuseAnInvalidScenarioID(t *testing.T) {
 		{"Build", func() error { _, err := o.Build(ctx, bad); return err }},
 		{"Deploy", func() error { _, err := o.Deploy(ctx, bad, "rev", false); return err }},
 		{"DownloadDeployLog", func() error { _, err := o.DownloadDeployLog(ctx, bad); return err }},
-		{"ListObservedRuns", func() error { _, err := o.ListObservedRuns(ctx, bad, ""); return err }},
-		{"ListObservedFiles", func() error { _, err := o.ListObservedFiles(ctx, bad, "r1"); return err }},
-		{"DownloadObservedFile", func() error { _, err := o.DownloadObservedFile(ctx, bad, "r1", "run.json"); return err }},
+		{"ListObservedRuns", func() error { _, err := o.ListObservedRuns(ctx, bad); return err }},
+		{"GetObservedRun", func() error { _, _, err := o.GetObservedRun(ctx, bad, "r1"); return err }},
+		{"DownloadObservedFile", func() error { _, err := o.DownloadObservedFile(ctx, bad, "r1", "run.json", 0); return err }},
 		{"DownloadObservedRun", func() error { _, err := o.DownloadObservedRun(ctx, bad, "r1"); return err }},
 		{"DeleteObservedRuns", func() error {
-			_, _, err := o.DeleteObservedRuns(ctx, []ObservedRunRef{{Scenario: bad, RunID: "r1"}}, time.Time{})
+			_, err := o.DeleteObservedRuns(ctx, []ObservedRunRef{{Scenario: bad, RunID: "r1"}})
 			return err
 		}},
 	}
@@ -120,9 +113,8 @@ func TestOperationsRefuseAnInvalidScenarioID(t *testing.T) {
 	}
 }
 
-// TestListingsFailOnAnUnreadableScenariosRoot checks List, the observed-run
-// listing and the age-based deletion fail, and Health reports it, when the
-// scenarios root cannot be listed.
+// TestListingsFailOnAnUnreadableScenariosRoot checks List and the observed-run
+// listing fail when the scenarios root cannot be listed.
 func TestListingsFailOnAnUnreadableScenariosRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "scenarios")
 	if err := os.Mkdir(root, 0o750); err != nil {
@@ -140,23 +132,63 @@ func TestListingsFailOnAnUnreadableScenariosRoot(t *testing.T) {
 	if _, err := o.List(ctx); err == nil {
 		t.Error("List = nil error, want the listing failure")
 	}
-	if _, err := o.ListObservedRuns(ctx, "", ""); err == nil {
+	if _, err := o.ListObservedRuns(ctx, ""); err == nil {
 		t.Error("ListObservedRuns = nil error, want the listing failure")
-	}
-	if _, _, err := o.DeleteObservedRuns(ctx, nil, time.Now()); err == nil {
-		t.Error("DeleteObservedRuns by age = nil error, want the listing failure")
 	}
 }
 
-// TestObservedRunErrorsNameTheScenario checks a missing run or run file is
-// reported with the observer's sentinel, and a failed deletion deletes
-// nothing it does not report.
-func TestObservedRunErrorsNameTheScenario(t *testing.T) {
+// TestListingsKeepAnUnreadableScenario checks a scenario directory that cannot be
+// opened is listed with the reason, and does not hide the runs of the others.
+func TestListingsKeepAnUnreadableScenario(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens a directory of any mode")
+	}
+	root := t.TempDir()
+	imageScenario(t, root)
+	writeScenario(t, root, "locked", "nodes: []\n")
+	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
+	run := deployedRunID(t, o)
+	if err := destroy(t.Context(), o); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(root, "locked")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G302 -- a directory needs its execute bit.
+	defer func() { _ = os.Chmod(locked, 0o750) }()
+
+	list, err := o.List(t.Context())
+	if err != nil || len(list) != 2 || list[1].ID != "locked" || !strings.Contains(list[1].LoadError, "permission denied") {
+		t.Errorf("List() = %+v, %v; want locked with the reason", list, err)
+	}
+	runs, err := o.ListObservedRuns(t.Context(), "")
+	if err != nil || len(runs) != 1 || runs[0].ID != run {
+		t.Errorf("ListObservedRuns() = %+v, %v; want the run of the other scenario", runs, err)
+	}
+	if _, err := o.ListObservedRuns(t.Context(), "locked"); err == nil {
+		t.Error("ListObservedRuns(locked) = nil error, want the reason")
+	}
+	// Runs that cannot be read in a scenario that can are no scenario left out
+	observed := filepath.Join(root, "demo", observer.DirName)
+	if err := os.Chmod(observed, 0); err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G302 -- a directory needs its execute bit.
+	defer func() { _ = os.Chmod(observed, 0o750) }()
+	if _, err := o.ListObservedRuns(t.Context(), ""); err == nil {
+		t.Error("ListObservedRuns() = nil error, want the runs that cannot be read")
+	}
+}
+
+// TestAMissingRunIsNotFound checks a missing run or run file is
+// reported with the observer's sentinel.
+func TestAMissingRunIsNotFound(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", "nodes: []\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	ctx := context.Background()
-	if _, err := o.DownloadObservedFile(ctx, "demo", "missing-run", "run.json"); !errors.Is(err, observer.ErrRunNotFound) && !errors.Is(err, observer.ErrFileNotFound) {
+	if _, err := o.DownloadObservedFile(ctx, "demo", "missing-run", "run.json", 0); !errors.Is(err, observer.ErrRunNotFound) && !errors.Is(err, observer.ErrFileNotFound) {
 		t.Errorf("DownloadObservedFile of a missing run = %v, want a not-found sentinel", err)
 	}
 	if _, err := o.DownloadObservedRun(ctx, "demo", "missing-run"); !errors.Is(err, observer.ErrRunNotFound) {
@@ -164,13 +196,6 @@ func TestObservedRunErrorsNameTheScenario(t *testing.T) {
 	}
 	if _, err := o.DownloadObservedRun(ctx, "absent", "r1"); !errors.Is(err, observer.ErrRunNotFound) {
 		t.Errorf("DownloadObservedRun of an unknown scenario = %v, want observer.ErrRunNotFound", err)
-	}
-	deleted, freed, err := o.DeleteObservedRuns(ctx, []ObservedRunRef{{Scenario: "demo", RunID: "missing-run"}}, time.Time{})
-	if err == nil || !strings.Contains(err.Error(), `scenario "demo"`) {
-		t.Errorf("DeleteObservedRuns of a missing run = %v, want an error naming the scenario", err)
-	}
-	if len(deleted) != 0 || freed != 0 {
-		t.Errorf("DeleteObservedRuns reported %v deleted, %d bytes, want nothing", deleted, freed)
 	}
 }
 

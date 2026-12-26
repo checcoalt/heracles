@@ -53,7 +53,7 @@ func buildServerHandler(t *testing.T, cfg *config.AppConfig, githubAuth *githuba
 	orch := orchestration.New(cfg, &config.File{}, orchestration.Adapters{}, coord, logger)
 	vcsService := vcs.New(cfg, logger, orch, coord, opener, repos)
 	diag := diagnostics.New(diagnostics.Config{}, nil, nil, host.New())
-	lib := management.NewLibrary(cfg, logger, coord, vcsService, orch, &tutorial.Catalog{}, host.New(), diag)
+	lib := management.NewLibrary(cfg, logger, coord, vcsService, orch, &tutorial.Catalog{}, host.New())
 	svc := &services{
 		orch:      orch,
 		library:   lib,

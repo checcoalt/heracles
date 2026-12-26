@@ -37,3 +37,12 @@ test('My nodes asks which copy wins when the type changed on disk', async ({ pag
   await expect(page.getByText(/changed/i).first()).toBeVisible();
   await expect(page.getByText('Saved DVWA.')).toHaveCount(0);
 });
+
+test('My nodes shows the file of a type as it is on disk', async ({ page }) => {
+  await standInBackend(page, {});
+  await page.goto('/my-nodes/dvwa');
+  await page.getByRole('button', { name: 'View YAML' }).click();
+  const drawer = page.getByRole('dialog', { name: 'dvwa.yaml' });
+  await expect(drawer.getByText('# Written by hand')).toBeVisible();
+  await expect(drawer.getByText('/home/op/.heracles/nodes/custom/dvwa.yaml')).toBeVisible();
+});

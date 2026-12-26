@@ -10,6 +10,8 @@ next to the built-in ones. Two routes: the list at `/my-nodes`, and the editor a
 (`/my-nodes/new?runtime=image|vm` for a new type). Mockup and decisions: the My Nodes section of
 the frontend redesign brief.
 
+The scenario editor's Save to My nodes adds to the same library, so the type is in the list at once.
+
 ## List
 
 - One ListRow per type, sorted by name: icon, name (the link), id, description; the function as a
@@ -40,13 +42,15 @@ the frontend redesign brief.
   errors.
 - The id follows the name on a new type until edited, and is read-only after creation.
 - Leaving with unsaved changes asks first (in-app navigation and page unload).
+- The SaveBar says that a save writes the file whole, so comments put in it by hand are lost.
 - Other writers: a stale save offers Reload theirs, which reads the type again, or Overwrite with
   mine.
-- A package-list image is shown read-only, as its YAML. An unknown id says so; a built-in id
+- A package-list image is shown read-only, as its file. An unknown id says so; a built-in id
   offers Duplicate.
 
 ## Dialogs
 
-- Delete: asks once. A VM's disk stays in VM images.
+- Delete: asks once, and says that scenarios keep the copy of the type they carry. A VM's disk stays
+  in VM images. A refused delete reads the library again, so the next one is of the type as it is.
 - Duplicate: name and id (the id follows the name until edited); the copy opens in the editor.
-- View YAML: the file as saved, read-only, in a drawer.
+- View YAML: the file as it is on disk, comments included, under its path, read-only, in a drawer.

@@ -280,18 +280,16 @@ class MetricsRequest(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ..., node: _Optional[str] = ...) -> None: ...
 
 class NodeMetrics(_message.Message):
-    __slots__ = ("node", "cpu_percent", "mem_bytes", "mem_limit_bytes", "uptime_seconds")
-    NODE_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("cpu_percent", "mem_bytes", "mem_limit_bytes", "online_cpus")
     CPU_PERCENT_FIELD_NUMBER: _ClassVar[int]
     MEM_BYTES_FIELD_NUMBER: _ClassVar[int]
     MEM_LIMIT_BYTES_FIELD_NUMBER: _ClassVar[int]
-    UPTIME_SECONDS_FIELD_NUMBER: _ClassVar[int]
-    node: str
+    ONLINE_CPUS_FIELD_NUMBER: _ClassVar[int]
     cpu_percent: float
     mem_bytes: int
     mem_limit_bytes: int
-    uptime_seconds: int
-    def __init__(self, node: _Optional[str] = ..., cpu_percent: _Optional[float] = ..., mem_bytes: _Optional[int] = ..., mem_limit_bytes: _Optional[int] = ..., uptime_seconds: _Optional[int] = ...) -> None: ...
+    online_cpus: int
+    def __init__(self, cpu_percent: _Optional[float] = ..., mem_bytes: _Optional[int] = ..., mem_limit_bytes: _Optional[int] = ..., online_cpus: _Optional[int] = ...) -> None: ...
 
 class ReadSignalsRequest(_message.Message):
     __slots__ = ("scenario_id", "signal_ids")
@@ -381,18 +379,20 @@ class NodeTypeCount(_message.Message):
     def __init__(self, type: _Optional[str] = ..., category: _Optional[str] = ..., count: _Optional[int] = ...) -> None: ...
 
 class StatusResponse(_message.Message):
-    __slots__ = ("phase", "failure", "run_id", "nodes", "links")
+    __slots__ = ("phase", "failure", "run_id", "nodes", "pause_reason", "links")
     PHASE_FIELD_NUMBER: _ClassVar[int]
     FAILURE_FIELD_NUMBER: _ClassVar[int]
     RUN_ID_FIELD_NUMBER: _ClassVar[int]
     NODES_FIELD_NUMBER: _ClassVar[int]
+    PAUSE_REASON_FIELD_NUMBER: _ClassVar[int]
     LINKS_FIELD_NUMBER: _ClassVar[int]
     phase: Phase
     failure: str
     run_id: str
     nodes: _containers.RepeatedCompositeFieldContainer[NodeStatus]
+    pause_reason: str
     links: _containers.RepeatedCompositeFieldContainer[LinkState]
-    def __init__(self, phase: _Optional[_Union[Phase, str]] = ..., failure: _Optional[str] = ..., run_id: _Optional[str] = ..., nodes: _Optional[_Iterable[_Union[NodeStatus, _Mapping]]] = ..., links: _Optional[_Iterable[_Union[LinkState, _Mapping]]] = ...) -> None: ...
+    def __init__(self, phase: _Optional[_Union[Phase, str]] = ..., failure: _Optional[str] = ..., run_id: _Optional[str] = ..., nodes: _Optional[_Iterable[_Union[NodeStatus, _Mapping]]] = ..., pause_reason: _Optional[str] = ..., links: _Optional[_Iterable[_Union[LinkState, _Mapping]]] = ...) -> None: ...
 
 class LinkState(_message.Message):
     __slots__ = ("deployed", "current")
@@ -403,20 +403,22 @@ class LinkState(_message.Message):
     def __init__(self, deployed: _Optional[_Union[_topology_pb2.Link, _Mapping]] = ..., current: _Optional[_Union[_topology_pb2.Link, _Mapping]] = ...) -> None: ...
 
 class NodeStatus(_message.Message):
-    __slots__ = ("name", "image", "state", "exit_code", "ip", "health")
+    __slots__ = ("name", "image", "state", "exit_code", "ip", "health", "uptime_seconds")
     NAME_FIELD_NUMBER: _ClassVar[int]
     IMAGE_FIELD_NUMBER: _ClassVar[int]
     STATE_FIELD_NUMBER: _ClassVar[int]
     EXIT_CODE_FIELD_NUMBER: _ClassVar[int]
     IP_FIELD_NUMBER: _ClassVar[int]
     HEALTH_FIELD_NUMBER: _ClassVar[int]
+    UPTIME_SECONDS_FIELD_NUMBER: _ClassVar[int]
     name: str
     image: str
     state: str
     exit_code: int
     ip: str
     health: str
-    def __init__(self, name: _Optional[str] = ..., image: _Optional[str] = ..., state: _Optional[str] = ..., exit_code: _Optional[int] = ..., ip: _Optional[str] = ..., health: _Optional[str] = ...) -> None: ...
+    uptime_seconds: int
+    def __init__(self, name: _Optional[str] = ..., image: _Optional[str] = ..., state: _Optional[str] = ..., exit_code: _Optional[int] = ..., ip: _Optional[str] = ..., health: _Optional[str] = ..., uptime_seconds: _Optional[int] = ...) -> None: ...
 
 class Event(_message.Message):
     __slots__ = ("time", "level", "component", "message", "attrs")
@@ -440,11 +442,11 @@ class EventAttr(_message.Message):
     value: str
     def __init__(self, key: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
 
-class LogLine(_message.Message):
-    __slots__ = ("text",)
-    TEXT_FIELD_NUMBER: _ClassVar[int]
-    text: str
-    def __init__(self, text: _Optional[str] = ...) -> None: ...
+class LogsResponse(_message.Message):
+    __slots__ = ("chunk",)
+    CHUNK_FIELD_NUMBER: _ClassVar[int]
+    chunk: bytes
+    def __init__(self, chunk: _Optional[bytes] = ...) -> None: ...
 
 class DependencyUnavailable(_message.Message):
     __slots__ = ("dependency",)
@@ -583,12 +585,10 @@ class RemoveDockerResourceResponse(_message.Message):
     def __init__(self) -> None: ...
 
 class ListObservedRunsRequest(_message.Message):
-    __slots__ = ("scenario_id", "run_id")
+    __slots__ = ("scenario_id",)
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    RUN_ID_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
-    run_id: str
-    def __init__(self, scenario_id: _Optional[str] = ..., run_id: _Optional[str] = ...) -> None: ...
+    def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
 
 class ListObservedRunsResponse(_message.Message):
     __slots__ = ("runs",)
@@ -597,15 +597,14 @@ class ListObservedRunsResponse(_message.Message):
     def __init__(self, runs: _Optional[_Iterable[_Union[ObservedRun, _Mapping]]] = ...) -> None: ...
 
 class ObservedRun(_message.Message):
-    __slots__ = ("scenario_id", "run_id", "revision", "started", "closed", "close_reason", "in_progress", "truncated", "notes", "size_bytes", "format_version", "node_exits", "conditioning_changes", "source", "start", "node_actions", "pauses")
+    __slots__ = ("scenario_id", "run_id", "load_error", "started", "closed", "close_reason", "in_progress", "notes", "size_bytes", "format_version", "node_exits", "conditioning_changes", "source", "start", "node_actions", "pauses")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     RUN_ID_FIELD_NUMBER: _ClassVar[int]
-    REVISION_FIELD_NUMBER: _ClassVar[int]
+    LOAD_ERROR_FIELD_NUMBER: _ClassVar[int]
     STARTED_FIELD_NUMBER: _ClassVar[int]
     CLOSED_FIELD_NUMBER: _ClassVar[int]
     CLOSE_REASON_FIELD_NUMBER: _ClassVar[int]
     IN_PROGRESS_FIELD_NUMBER: _ClassVar[int]
-    TRUNCATED_FIELD_NUMBER: _ClassVar[int]
     NOTES_FIELD_NUMBER: _ClassVar[int]
     SIZE_BYTES_FIELD_NUMBER: _ClassVar[int]
     FORMAT_VERSION_FIELD_NUMBER: _ClassVar[int]
@@ -617,12 +616,11 @@ class ObservedRun(_message.Message):
     PAUSES_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     run_id: str
-    revision: str
+    load_error: str
     started: _timestamp_pb2.Timestamp
     closed: _timestamp_pb2.Timestamp
     close_reason: str
     in_progress: bool
-    truncated: bool
     notes: _containers.RepeatedScalarFieldContainer[str]
     size_bytes: int
     format_version: int
@@ -632,7 +630,7 @@ class ObservedRun(_message.Message):
     start: ObservedStart
     node_actions: _containers.RepeatedCompositeFieldContainer[NodeAction]
     pauses: _containers.RepeatedCompositeFieldContainer[PauseInterval]
-    def __init__(self, scenario_id: _Optional[str] = ..., run_id: _Optional[str] = ..., revision: _Optional[str] = ..., started: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., closed: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., close_reason: _Optional[str] = ..., in_progress: _Optional[bool] = ..., truncated: _Optional[bool] = ..., notes: _Optional[_Iterable[str]] = ..., size_bytes: _Optional[int] = ..., format_version: _Optional[int] = ..., node_exits: _Optional[_Iterable[_Union[NodeExit, _Mapping]]] = ..., conditioning_changes: _Optional[_Iterable[_Union[ConditioningChange, _Mapping]]] = ..., source: _Optional[_Union[ObservedSource, _Mapping]] = ..., start: _Optional[_Union[ObservedStart, _Mapping]] = ..., node_actions: _Optional[_Iterable[_Union[NodeAction, _Mapping]]] = ..., pauses: _Optional[_Iterable[_Union[PauseInterval, _Mapping]]] = ...) -> None: ...
+    def __init__(self, scenario_id: _Optional[str] = ..., run_id: _Optional[str] = ..., load_error: _Optional[str] = ..., started: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., closed: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., close_reason: _Optional[str] = ..., in_progress: _Optional[bool] = ..., notes: _Optional[_Iterable[str]] = ..., size_bytes: _Optional[int] = ..., format_version: _Optional[int] = ..., node_exits: _Optional[_Iterable[_Union[NodeExit, _Mapping]]] = ..., conditioning_changes: _Optional[_Iterable[_Union[ConditioningChange, _Mapping]]] = ..., source: _Optional[_Union[ObservedSource, _Mapping]] = ..., start: _Optional[_Union[ObservedStart, _Mapping]] = ..., node_actions: _Optional[_Iterable[_Union[NodeAction, _Mapping]]] = ..., pauses: _Optional[_Iterable[_Union[PauseInterval, _Mapping]]] = ...) -> None: ...
 
 class ObservedStart(_message.Message):
     __slots__ = ("monotonic_ns", "at")
@@ -691,16 +689,18 @@ class NodeAction(_message.Message):
     def __init__(self, node: _Optional[str] = ..., action: _Optional[str] = ..., start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., error: _Optional[str] = ...) -> None: ...
 
 class PauseInterval(_message.Message):
-    __slots__ = ("start", "end", "error")
+    __slots__ = ("start", "end", "error", "reason")
     START_FIELD_NUMBER: _ClassVar[int]
     END_FIELD_NUMBER: _ClassVar[int]
     ERROR_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
     start: _timestamp_pb2.Timestamp
     end: _timestamp_pb2.Timestamp
     error: str
-    def __init__(self, start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., error: _Optional[str] = ...) -> None: ...
+    reason: str
+    def __init__(self, start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., error: _Optional[str] = ..., reason: _Optional[str] = ...) -> None: ...
 
-class ListObservedFilesRequest(_message.Message):
+class GetObservedRunRequest(_message.Message):
     __slots__ = ("scenario_id", "run_id")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     RUN_ID_FIELD_NUMBER: _ClassVar[int]
@@ -708,11 +708,13 @@ class ListObservedFilesRequest(_message.Message):
     run_id: str
     def __init__(self, scenario_id: _Optional[str] = ..., run_id: _Optional[str] = ...) -> None: ...
 
-class ListObservedFilesResponse(_message.Message):
-    __slots__ = ("files",)
+class GetObservedRunResponse(_message.Message):
+    __slots__ = ("run", "files")
+    RUN_FIELD_NUMBER: _ClassVar[int]
     FILES_FIELD_NUMBER: _ClassVar[int]
+    run: ObservedRun
     files: _containers.RepeatedCompositeFieldContainer[ObservedFile]
-    def __init__(self, files: _Optional[_Iterable[_Union[ObservedFile, _Mapping]]] = ...) -> None: ...
+    def __init__(self, run: _Optional[_Union[ObservedRun, _Mapping]] = ..., files: _Optional[_Iterable[_Union[ObservedFile, _Mapping]]] = ...) -> None: ...
 
 class ObservedFile(_message.Message):
     __slots__ = ("path", "size_bytes")
@@ -723,14 +725,16 @@ class ObservedFile(_message.Message):
     def __init__(self, path: _Optional[str] = ..., size_bytes: _Optional[int] = ...) -> None: ...
 
 class DownloadObservedFileRequest(_message.Message):
-    __slots__ = ("scenario_id", "run_id", "path")
+    __slots__ = ("scenario_id", "run_id", "path", "offset")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     RUN_ID_FIELD_NUMBER: _ClassVar[int]
     PATH_FIELD_NUMBER: _ClassVar[int]
+    OFFSET_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     run_id: str
     path: str
-    def __init__(self, scenario_id: _Optional[str] = ..., run_id: _Optional[str] = ..., path: _Optional[str] = ...) -> None: ...
+    offset: int
+    def __init__(self, scenario_id: _Optional[str] = ..., run_id: _Optional[str] = ..., path: _Optional[str] = ..., offset: _Optional[int] = ...) -> None: ...
 
 class DownloadObservedFileResponse(_message.Message):
     __slots__ = ("chunk",)
@@ -761,20 +765,16 @@ class ObservedRunRef(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ..., run_id: _Optional[str] = ...) -> None: ...
 
 class DeleteObservedRunsRequest(_message.Message):
-    __slots__ = ("runs", "older_than")
+    __slots__ = ("runs",)
     RUNS_FIELD_NUMBER: _ClassVar[int]
-    OLDER_THAN_FIELD_NUMBER: _ClassVar[int]
     runs: _containers.RepeatedCompositeFieldContainer[ObservedRunRef]
-    older_than: _timestamp_pb2.Timestamp
-    def __init__(self, runs: _Optional[_Iterable[_Union[ObservedRunRef, _Mapping]]] = ..., older_than: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    def __init__(self, runs: _Optional[_Iterable[_Union[ObservedRunRef, _Mapping]]] = ...) -> None: ...
 
 class DeleteObservedRunsResponse(_message.Message):
-    __slots__ = ("deleted", "space_reclaimed_bytes")
-    DELETED_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("space_reclaimed_bytes",)
     SPACE_RECLAIMED_BYTES_FIELD_NUMBER: _ClassVar[int]
-    deleted: _containers.RepeatedCompositeFieldContainer[ObservedRunRef]
     space_reclaimed_bytes: int
-    def __init__(self, deleted: _Optional[_Iterable[_Union[ObservedRunRef, _Mapping]]] = ..., space_reclaimed_bytes: _Optional[int] = ...) -> None: ...
+    def __init__(self, space_reclaimed_bytes: _Optional[int] = ...) -> None: ...
 
 class DownloadDeployLogRequest(_message.Message):
     __slots__ = ("scenario_id",)

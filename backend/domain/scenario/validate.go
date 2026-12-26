@@ -156,8 +156,8 @@ func uniqueNonEmpty(what string, items []string) ([]string, error) {
 	return items, nil
 }
 
-// parsePositiveDuration parses a required, strictly positive duration of at
-// least one millisecond (the runner's resolution); field names it in errors.
+// parsePositiveDuration parses a required, strictly positive duration of whole
+// milliseconds (the runner's resolution); field names it in errors.
 func parsePositiveDuration(field, s string) (time.Duration, error) {
 	d, err := time.ParseDuration(s)
 	if err != nil {
@@ -166,8 +166,8 @@ func parsePositiveDuration(field, s string) (time.Duration, error) {
 	if d <= 0 {
 		return 0, fmt.Errorf("%s must be positive, got %s", field, d)
 	}
-	if d < time.Millisecond {
-		return 0, fmt.Errorf("%s must be at least 1ms, got %s", field, d)
+	if d%time.Millisecond != 0 {
+		return 0, fmt.Errorf("%s must be whole milliseconds, at least 1ms, got %s", field, d)
 	}
 	return d, nil
 }

@@ -53,7 +53,8 @@ classDiagram
     }
     class Observer {
         +ChunkBytes int64
-        +MaxRunBytes int64
+        +MinFreeBytes int64
+        +SpaceCheckInterval Duration
         +ModelProxy ModelProxy
     }
     class ModelProxy {

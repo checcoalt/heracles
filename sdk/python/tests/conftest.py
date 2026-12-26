@@ -72,6 +72,10 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         self.deployed: list[pb.DeployRequest] = []
         self.destroyed = 0
         self.deletes: list[pb.DeleteObservedRunsRequest] = []
+        #: Runs listed after the fixture's.
+        self.other_runs: list[pb.ObservedRun] = []
+        #: Why the observer paused the running scenario; empty when it did not.
+        self.pause_reason = ""
         #: Files served next to the fixture's, by path.
         self.extra_files: dict[str, bytes] = {}
         #: When set, a download waits for it between its two chunks.
@@ -95,6 +99,11 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         #: The snapshot each node was last restored to.
         self.restored: dict[str, str] = {}
         self.signal_reads = 0
+        #: The chunks of every node's log, and the requests that asked for one.
+        self.log: list[bytes] = []
+        self.log_requests: list[pb.LogsRequest] = []
+        #: Set when the RPC of a followed log terminates.
+        self.log_released = threading.Event()
 
     def List(self, request: pb.ListRequest, context: Ctx) -> pb.ListResponse:  # noqa: N802
         """List the one scenario at revision rev-7, after ``list_delay`` seconds."""
@@ -126,7 +135,8 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
             context.abort(grpc.StatusCode.NOT_FOUND, "no such scenario")
         if not self.running:
             return pb.StatusResponse(phase=self.stopped_phase)
-        return pb.StatusResponse(phase=pb.PHASE_RUNNING, run_id=self.run_id)
+        phase = pb.PHASE_PAUSED if self.pause_reason else pb.PHASE_RUNNING
+        return pb.StatusResponse(phase=phase, run_id=self.run_id, pause_reason=self.pause_reason)
 
     def Destroy(self, request: pb.DestroyRequest, context: Ctx) -> Iterator[pb.Event]:  # noqa: N802
         """Stop the scenario, or NOT_FOUND when it is already stopped; it may leave something."""
@@ -167,13 +177,26 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
     def ListObservedRuns(  # noqa: N802
         self, request: pb.ListObservedRunsRequest, context: Ctx
     ) -> pb.ListObservedRunsResponse:
-        """List the fixture run, in progress while the scenario runs."""
-        if request.run_id not in ("", self.run_id):
-            return pb.ListObservedRunsResponse()
+        """List the fixture run and ``other_runs``."""
+        return pb.ListObservedRunsResponse(runs=[self._run(), *self.other_runs])
+
+    def GetObservedRun(  # noqa: N802
+        self, request: pb.GetObservedRunRequest, context: Ctx
+    ) -> pb.GetObservedRunResponse:
+        """Return the fixture run and its files; NOT_FOUND for another run."""
+        if request.run_id != self.run_id:
+            context.abort(grpc.StatusCode.NOT_FOUND, "run not found")
+        files = self._files()
+        return pb.GetObservedRunResponse(
+            run=self._run(),
+            files=[pb.ObservedFile(path=p, size_bytes=len(files[p])) for p in sorted(files)],
+        )
+
+    def _run(self) -> pb.ObservedRun:
+        """Return the fixture run, in progress while the scenario runs."""
         run = pb.ObservedRun(
             scenario_id="demo",
             run_id=self.run_id,
-            revision="rev-1",
             close_reason="" if self.running else "destroy",
             in_progress=self.running,
             notes=self.notes,
@@ -198,7 +221,7 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
             if "end" in a:
                 action.end.FromJsonString(a["end"])
         for p in self.pauses:
-            pause = run.pauses.add(error=p.get("error", ""))
+            pause = run.pauses.add(error=p.get("error", ""), reason=p.get("reason", ""))
             pause.start.FromJsonString(p["start"])
             if "end" in p:
                 pause.end.FromJsonString(p["end"])
@@ -210,18 +233,7 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         run.started.FromSeconds(1_791_374_400)
         if not self.running:
             run.closed.FromSeconds(1_791_374_403)
-        return pb.ListObservedRunsResponse(runs=[run])
-
-    def ListObservedFiles(  # noqa: N802
-        self, request: pb.ListObservedFilesRequest, context: Ctx
-    ) -> pb.ListObservedFilesResponse:
-        """List the run's files, sorted by path; NOT_FOUND for another run."""
-        if request.run_id != self.run_id:
-            context.abort(grpc.StatusCode.NOT_FOUND, "run not found")
-        files = self._files()
-        return pb.ListObservedFilesResponse(
-            files=[pb.ObservedFile(path=p, size_bytes=len(files[p])) for p in sorted(files)]
-        )
+        return run
 
     def DownloadObservedFile(  # noqa: N802
         self, request: pb.DownloadObservedFileRequest, context: Ctx
@@ -241,9 +253,9 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
     def DeleteObservedRuns(  # noqa: N802
         self, request: pb.DeleteObservedRunsRequest, context: Ctx
     ) -> pb.DeleteObservedRunsResponse:
-        """Record the request and report the named runs deleted."""
+        """Record the request and report what the runs held."""
         self.deletes.append(request)
-        return pb.DeleteObservedRunsResponse(deleted=request.runs, space_reclaimed_bytes=10)
+        return pb.DeleteObservedRunsResponse(space_reclaimed_bytes=10)
 
     def CheckScenario(  # noqa: N802
         self, request: pb.CheckScenarioRequest, context: Ctx
@@ -304,7 +316,7 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         self._note("RestoreSnapshot", context)
         self._check_vm(request.node, request.name, context)
         if request.name not in self.snapshots.get(request.node, {}):
-            context.abort(grpc.StatusCode.INTERNAL, "no such snapshot")
+            context.abort(grpc.StatusCode.NOT_FOUND, "snapshot not found")
         self.restored[request.node] = request.name
         return pb.RestoreSnapshotResponse()
 
@@ -312,11 +324,22 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         self, request: pb.ListSnapshotsRequest, context: Ctx
     ) -> pb.ListSnapshotsResponse:
         """List node vm1's snapshots, each taken at the fixture run's start."""
+        self._note("ListSnapshots", context)
         response = pb.ListSnapshotsResponse()
         for name, size in sorted(self.snapshots.get(request.node, {}).items()):
             snap = response.snapshots.add(name=name, size_bytes=size)
             snap.taken.FromSeconds(1_791_374_400)
         return response
+
+    def Logs(self, request: pb.LogsRequest, context: Ctx) -> Iterator[pb.LogsResponse]:  # noqa: N802
+        """Record the request and stream ``log``'s chunks, holding a followed one open."""
+        self.log_requests.append(request)
+        for chunk in self.log:
+            yield pb.LogsResponse(chunk=chunk)
+        if request.follow:
+            self.log_released = threading.Event()
+            context.add_callback(self.log_released.set)
+            self.log_released.wait(10)
 
     def _check_vm(self, node: str, name: str, context: Ctx) -> None:
         """Abort like the backend for a node other than vm1 or an all-digit name."""

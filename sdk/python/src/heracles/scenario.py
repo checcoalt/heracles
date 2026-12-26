@@ -19,6 +19,8 @@ class Status:
     #: The run of the current deploy; empty when the scenario is not deployed or the
     #: deploy does not record.
     run_id: str
+    #: Why the observer paused the scenario, on a disk nearly full; empty otherwise.
+    pause_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -117,7 +119,7 @@ class Scenario:
         request = control_pb2.StatusRequest(scenario_id=self.id)
         r = self._conn.call(self._conn.control.Status, request)
         phase = _enum_word(control_pb2.Phase.Name(r.phase), "PHASE_")
-        return Status(phase=Phase(phase), run_id=r.run_id)
+        return Status(phase=Phase(phase), run_id=r.run_id, pause_reason=r.pause_reason)
 
     def check(self) -> list[Problem]:
         """Return what would stop the scenario from deploying; empty when nothing would."""
@@ -179,8 +181,12 @@ class Scenario:
         return Run(self._conn, self.id, run_id)
 
     def delete_runs(self, run_ids: list[str]) -> Pruned:
-        """Delete runs of the scenario by id; nothing is deleted if any is refused."""
-        return delete_runs(self._conn, [(self.id, run_id) for run_id in run_ids], None)
+        """Delete runs of the scenario by id.
+
+        Nothing is deleted if one is in progress (FailedPreconditionError); one already
+        gone counts as deleted.
+        """
+        return delete_runs(self._conn, [(self.id, run_id) for run_id in run_ids])
 
 
 def _enum_word(name: str, prefix: str) -> str:

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cpuStreak, impactOf, joinWords, split, toItem, verdictOf } from './diagnosis';
 import { PASSING_REPORT, SAMPLE_REPORT, sampleUsage } from './sampleDiagnostics';
-import type { CheckResult } from './types';
+import type { CheckResult } from '../../features/diagnostics/types';
 
 const byId = (id: string): CheckResult => {
   const r = SAMPLE_REPORT.find((x) => x.id === id);

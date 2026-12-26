@@ -3,6 +3,7 @@ import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
 import { Menu, type MenuEntry } from '../../../components';
 import {
   ActivityIcon,
+  AssistantIcon,
   CloseIcon,
   FailIcon,
   LogIcon,
@@ -22,6 +23,7 @@ const KIND_ICON: Readonly<Record<TerminalTab['kind'], IconComponent>> = {
   signals: ActivityIcon,
   logs: LogIcon,
   shell: TerminalIcon,
+  conversation: AssistantIcon,
 };
 
 /** The drag type of a terminal tab. */

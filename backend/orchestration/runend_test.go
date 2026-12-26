@@ -17,6 +17,7 @@ import (
 	"heracles/backend/adapters/docker"
 	"heracles/backend/domain/deployment"
 	"heracles/backend/orchestration/events"
+	"heracles/backend/orchestration/observer"
 	"heracles/backend/orchestration/session"
 )
 
@@ -247,8 +248,8 @@ func TestAStopWhileFailingKeepsTheFailure(t *testing.T) {
 	if phase, failure := listed(t, o); phase != session.PhaseFailed || !strings.Contains(failure, "node boom") {
 		t.Errorf("listed %v, %q; want the deploy's failure", phase, failure)
 	}
-	runs, err := o.ListObservedRuns(t.Context(), "demo", "")
-	if err != nil || len(runs) != 1 || runs[0].CloseReason != "failed" {
+	runs, err := o.ListObservedRuns(t.Context(), "demo")
+	if err != nil || len(runs) != 1 || runs[0].Closed == nil || runs[0].Closed.Reason != observer.CloseFailed {
 		t.Errorf("runs = %+v, %v; want one closed as failed", runs, err)
 	}
 	if err := stop.Err(); err != nil {

@@ -37,6 +37,8 @@ export interface EditorRunOptions {
 
 export interface EditorRun {
   run: RunState;
+  /** The run being recorded, or the last one recorded since the editor opened. */
+  runId: string | undefined;
   /** The Deploy and Build tabs, once there is something to show, and Signals while the scenario runs. */
   tabs: readonly TerminalTab[];
   actions: Omit<EditorActions, 'onRetryConnection'>;
@@ -60,10 +62,15 @@ function failureOf(r: Pick<ScenarioRun, 'phase' | 'failure'>): RunState['failure
     : undefined;
 }
 
-/** A run state with the phase and failure of `r` and the record switch kept. */
-function stateOf(r: Pick<ScenarioRun, 'phase' | 'failure'>, record: boolean): RunState {
+/** A run state with the phase of `r`, why it failed or was paused, and the record switch kept. */
+function stateOf(r: Pick<ScenarioRun, 'phase' | 'failure' | 'pauseReason'>, record: boolean): RunState {
   const failure = failureOf(r);
-  return { phase: r.phase, record, ...(failure && { failure }) };
+  return {
+    phase: r.phase,
+    record,
+    ...(failure && { failure }),
+    ...(r.pauseReason && { pauseReason: r.pauseReason }),
+  };
 }
 
 /** A Deploy or Build tab with these records, failed once one is an error. */
@@ -136,6 +143,7 @@ export function useEditorRun({
   const [run, setRun] = useState<RunState>(() => stateOf(initial, false));
   const [nodes, setNodes] = useState<readonly NodeState[]>([]);
   const [links, setLinks] = useState<readonly LiveLink[]>([]);
+  const [runId, setRunId] = useState<string>();
   const [deployTab, setDeployTab] = useState<TerminalTab>();
   const [buildTab, setBuildTab] = useState<TerminalTab>();
   const [problems, setProblems] = useState<ProblemCheck>({ status: 'checking', problems: [] });
@@ -172,6 +180,8 @@ export function useEditorRun({
       setRun((cur) => stateOf(r, cur.record));
       setNodes(r.nodes);
       setLinks(r.links);
+      // A run stays readable after its end
+      if (r.runId) setRunId(r.runId);
       return r.phase;
     } catch {
       // A read that fails keeps what is shown; the next one tries again.
@@ -370,6 +380,7 @@ export function useEditorRun({
   };
 
   return {
+    runId,
     run: actorNode === undefined ? run : { ...run, record: true, actorNode },
     tabs: [
       deployTab && run.phase === 'stopping' ? { ...deployTab, busy: true } : deployTab,

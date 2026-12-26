@@ -101,8 +101,9 @@ const (
 )
 
 // Detect tells the format and the roles of a file from header, its first
-// HeaderBytes (all of it when it is shorter).
+// HeaderBytes (all of it when it is shorter). It looks at no byte past those.
 func Detect(header []byte) Info {
+	header = header[:min(len(header), HeaderBytes)]
 	switch {
 	case len(header) == 0:
 		return unusable(FormatUnknown, "Empty file", "The file is empty: delete it and upload the image again.", FixNone)

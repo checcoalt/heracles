@@ -88,6 +88,7 @@ The control-plane HTTP server.
 | `read_header_timeout` | `"5s"` | Time a client may take to send its request headers. Positive. |
 | `shutdown_timeout` | `"10s"` | Grace for in-flight requests and streams at shutdown. Positive. |
 | `idle_timeout` | `"120s"` | Idle keep-alive connections are closed after this. Positive. |
+| `node_socket_timeout` | `"30s"` | Time a node's shell or display has to open, and to take each input; one that does not is closed. Positive. |
 | `allowed_origins` | `[]` | Exact browser origins the server accepts besides its own address. Any page served there can do everything the API can, a shell in a node included. |
 
 The server refuses with 403 any request that does not come from a page of its own or from a program on purpose, so that a web page open in the same browser cannot reach the API. The `Host` must be the IP address and port the request arrived at (or `localhost`, for a loopback address) or the host of an allowed origin, and an `Origin`, when there is one, must be that address or an allowed one. A link from another site to a page of Heracles still opens. The address follows `api.address` by itself; add an origin to reach Heracles by a host name, or through a tunnel or proxy on another port.
@@ -100,7 +101,7 @@ Node containers.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `openplc_step` | `"100ms"` | How often an `openplc` node's bridge syncs the field bus, unless the node sets its own step. Positive. |
+| `openplc_step` | `"100ms"` | How often an `openplc` node's bridge syncs the field bus, unless the node sets its own step. Whole milliseconds, at least 1. |
 | `openplc_compile_timeout` | `"120s"` | Budget of one OpenPLC Editor project compile; one with no result by then is a problem of its node. Positive. |
 | `openplc_project_max_bytes` | `67108864` | Bytes an OpenPLC Editor project archive may unpack to in the compile container. Positive. |
 | `opcua_key_bits` | `2048` | RSA key size of the scenario PKI behind secured OPC UA bindings. From 2048 to 4096. |
@@ -109,6 +110,8 @@ Node containers.
 | `cleanup_timeout` | `"15s"` | Time limit of each Docker call that stops, removes, starts again, freezes or thaws a container, in a teardown or on a running scenario. Must exceed `stop_timeout`. |
 | `readiness_timeout` | `"180s"` | Wait for a `vm` node's guest to become ready before the deploy fails. Positive. |
 | `readiness_interval` | `"2s"` | Interval between readiness probes. Positive. |
+| `vm_monitor_timeout` | `"30s"` | Wait of a snapshot call for a VM that is still booting. Positive. |
+| `vm_snapshot_timeout` | `"10m"` | Budget of a whole snapshot call: saving or loading a large guest takes minutes. Must exceed `vm_monitor_timeout`. |
 | `network_attach_timeout` | `"15s"` | Wait for Docker to report a started node's address on the scenario network. Positive. |
 | `network_attach_interval` | `"200ms"` | Interval between address probes. Positive. |
 | `failure_log_lines` | `20` | Trailing log lines of a container that died at deploy attached to the deploy error. Positive. |
@@ -172,9 +175,9 @@ The analog signal medium. All values positive.
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `max_connections` | `64` | Connections the bus socket serves at once. |
-| `exchange_timeout` | `"5s"` | Budget of one node's request and reply on the bus socket. |
+| `exchange_timeout` | `"5s"` | Budget of one node's request and reply on the bus socket. Whole milliseconds, at least 1. |
 | `start_margin` | `"200ms"` | Delay of the simulated nodes' common first step after the last of them is ready. |
-| `start_timeout` | `"60s"` | Wait for the simulated nodes to be ready; past it the start goes on without the late ones. |
+| `start_timeout` | `"60s"` | Wait for the simulated nodes to be ready; past it the start goes on without the late ones. A node that has exited is not waited for. |
 
 ## `[can]`
 
@@ -251,8 +254,8 @@ The integration runs only on a personal local installation: `api.address` must b
 | `session_idle_timeout` | `"2h"` | Idle time that ends a browser session. At most `session_max_lifetime`. |
 | `session_max_lifetime` | `"12h"` | Lifetime of a browser session. |
 | `max_sessions` | `32` | Browser sessions held at once. |
-| `session_poll_interval` | `"5s"` | How often a browser tab re-reads its session while an account is connected. At least `1ms`. |
-| `attempt_poll_interval` | `"2s"` | How often it re-reads during an authorization. At least `1ms`. |
+| `session_poll_interval` | `"5s"` | How often a browser tab re-reads its session while an account is connected. Whole milliseconds, at least 1. |
+| `attempt_poll_interval` | `"2s"` | How often it re-reads during an authorization. Whole milliseconds, at least 1. |
 | `fetch_max_bytes` | `268435456` | Bytes one remote Git operation reads from GitHub. |
 | `fetch_max_objects` | `200000` | Objects a received packfile may declare. |
 | `object_max_bytes` | `67108864` | Inflated size of one received object. |
@@ -265,16 +268,6 @@ The integration runs only on a personal local installation: `api.address` must b
 
 When enabled, every numeric and duration key is positive.
 
-## `[shell]` and `[display]`
-
-All values positive.
-
-| Key | Default | Description |
-| :--- | :--- | :--- |
-| `shell.read_buffer_bytes` | `4096` | Buffer a shell session's output is read into before forwarding. |
-| `shell.max_terminal_dimension` | `1000` | Rows and columns a resize frame may ask for. |
-| `display.read_buffer_bytes` | `65536` | Buffer a VM display session's framebuffer updates are read into. |
-
 ## `[diagnostics]`
 
 Settings of the host readiness checks.
@@ -282,7 +275,7 @@ Settings of the host readiness checks.
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `hwsim_module` | `"mac80211_hwsim"` | Kernel module a wifi scenario needs. Required. |
-| `min_free_bytes` | `21474836480` | Free space on the scenarios' filesystem below which the `disk_space` check warns. Positive. |
+| `min_free_bytes` | `21474836480` | Free space on the scenarios' filesystem below which the `disk_space` check warns, and a recorded scenario too. Positive. |
 | `check_timeout` | `"15s"` | Budget of each check; one that asks about a device starts a container. Positive. |
 
 ## `[host_usage]`
@@ -299,7 +292,7 @@ The host's inventory of real network ports and devices a scenario may attach by 
 | :--- | :--- | :--- |
 | `image` | `"alpine:3.20"` | Image of a hardware node's envelope container, which only owns the network namespace the real port is moved into. Required. |
 | `idle_cmd` | `["sleep", "infinity"]` | Command that keeps the envelope container alive; it must run on `image`. Required, without blank entries. |
-| `handshake_timeout` | `"5s"` | Wait for a hardware-in-the-loop board to identify itself after its serial line is opened. Positive. |
+| `handshake_timeout` | `"5s"` | Wait for a hardware-in-the-loop board to identify itself after its serial line is opened. Whole milliseconds, at least 1. |
 | `ports` | empty table | Logical port name to host interface or wiphy (`uplink-a = "enp3s0"`). A port absent from it cannot be attached. |
 | `devices` | empty table | Logical device name to absolute host device path (`mcu-a = "/dev/ttyACM0"`), with the same allowlist role. |
 
@@ -314,7 +307,7 @@ Shared by the backend's logger and compiled into every node's spec for the runne
 | `level` | `"info"` | Minimum level: `trace`, `debug`, `info`, `warn` or `error`. `trace` logs every instrumented function's passage. |
 | `format` | `"text"` | Line encoding: `text` (`key=value`) or `json`. |
 | `color` | `true` | ANSI colors on text output. Ignored with `json`; `NO_COLOR` turns it off. |
-| `io_snapshot_interval` | `"1s"` | How often a plant or controller node logs a snapshot of its I/O values. Positive. |
+| `io_snapshot_interval` | `"1s"` | How often a plant or controller node logs a snapshot of its I/O values. Whole milliseconds, at least 1. |
 
 ## `[observer]`
 
@@ -323,7 +316,8 @@ The experiment observer, which records a run of a deployed scenario. Always vali
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `chunk_bytes` | `47185920` | Size at which every append-only stream of a run (captures, logs, JSON lines) is split into numbered files. Positive. |
-| `max_run_bytes` | `10737418240` | Total a run may write; past it the run is marked truncated and the simulation goes on. At least `chunk_bytes`. |
+| `min_free_bytes` | `2147483648` | Free space on the scenarios' filesystem below which a recorded scenario is paused, so nothing goes unrecorded; it is resumed only above it. A run has no other limit. It leaves room for the teardown, which copies the nodes' files into the run. The scenario warns under `[diagnostics] min_free_bytes`, and again under twice this value. Positive. |
+| `space_check_interval` | `"1s"` | How often a recorded scenario checks that space. Positive. |
 | `signal_sample_interval` | `"100ms"` | How often signal values are recorded. Positive. |
 | `actor_workspace` | `"/home/agent/workspace"` | Directory inside every `actor` node copied into the run at teardown. A clean absolute path other than `/`, or empty for none. |
 | `media_queue_records` | `65536` | CAN records that may wait to be written; past it a record is dropped and counted. Positive. |

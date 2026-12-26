@@ -48,16 +48,17 @@ func teardownMedia(ctx context.Context, media []mediumEntry, emit func(slog.Leve
 	return errors.Join(errs...)
 }
 
-// signalBus runs the signal bus for the session's whole life.
-type signalBus struct {
-	// ended closes when the bus's run returns, with err set before.
+// background is work the session needs for its whole life: the signal bus, and the
+// watch of the run's disk.
+type background struct {
+	// ended closes when the work's run returns, with err set before.
 	ended chan struct{}
 	err   error
 }
 
-// runSignalBus starts run, the signal bus's, under ctx in the background.
-func runSignalBus(ctx context.Context, run func(context.Context) error) *signalBus {
-	b := &signalBus{ended: make(chan struct{})}
+// runBackground starts run under ctx in the background.
+func runBackground(ctx context.Context, run func(context.Context) error) *background {
+	b := &background{ended: make(chan struct{})}
 	go func() {
 		defer close(b.ended)
 		b.err = run(ctx)
@@ -65,8 +66,8 @@ func runSignalBus(ctx context.Context, run func(context.Context) error) *signalB
 	return b
 }
 
-// failed returns why the bus stopped, nil while it runs.
-func (b *signalBus) failed() error {
+// failed returns why the work ended, nil while it runs.
+func (b *background) failed() error {
 	select {
 	case <-b.ended:
 		return b.err

@@ -12,8 +12,10 @@ import {
 } from './conditioning';
 import { controlClient } from './client';
 import { dockerIsDown } from './docker';
-import { drain, saveBlob } from './download';
+import { collect, drain, saveBlob } from './download';
 import { ApiError, toApiError } from './errors';
+import { logLines } from './logLines';
+import { observedRunsApi } from './observedRuns';
 import {
   EventLevel,
   Phase,
@@ -112,7 +114,7 @@ export function problemFromWire(p: ScenarioProblem): Problem {
   };
 }
 
-/** One VM snapshot; one QEMU gave no time for sorts as the oldest. */
+/** One VM snapshot; the backend always gives its time, which the wire's type leaves optional. */
 export function snapshotFromWire(s: SnapshotInfo): Snapshot {
   return {
     name: s.name,
@@ -130,11 +132,21 @@ export interface NodeState {
   exitCode: number;
   ip: string;
   health: string;
+  /** How long the container has been running, 0 in any other state. */
+  uptimeSeconds: number;
 }
 
 /** One node of a Status answer. */
 export function nodeStateFromWire(n: NodeStatus): NodeState {
-  return { name: n.name, image: n.image, state: n.state, exitCode: n.exitCode, ip: n.ip, health: n.health };
+  return {
+    name: n.name,
+    image: n.image,
+    state: n.state,
+    exitCode: n.exitCode,
+    ip: n.ip,
+    health: n.health,
+    uptimeSeconds: Number(n.uptimeSeconds),
+  };
 }
 
 /** The scenario's run as the backend reports it: its phase, why it failed, and its nodes. */
@@ -142,6 +154,10 @@ export interface ScenarioRun {
   phase: RunPhase;
   /** Why the last run failed, while the phase is "failed". */
   failure?: string;
+  /** Why the observer paused the scenario, while the phase is "paused". */
+  pauseReason?: string;
+  /** The run being recorded, while the scenario is deployed and recorded. */
+  runId?: string;
   /** Empty unless the scenario is deployed. */
   nodes: NodeState[];
   /** Its wired links, as they were deployed and as they are now; empty before the nodes are up. */
@@ -166,11 +182,9 @@ export function uptime(seconds: number): string {
   return `Up ${String(Math.floor(min / 60))} h ${pad(min % 60)} min`;
 }
 
-const MIB = 1024 * 1024;
-
 /**
  * What the Runtime summary of a deployed node shows: the container's state, its address, image and
- * health, and its usage when sampled.
+ * health, and its usage when sampled; the sample of a stopped node is empty.
  */
 export function runtimeInfo(node: NodeState, metrics?: NodeMetrics): NodeRuntimeInfo {
   const word = node.state || 'starting';
@@ -184,15 +198,17 @@ export function runtimeInfo(node: NodeState, metrics?: NodeMetrics): NodeRuntime
   if (node.health) facts.push(['Health', node.health]);
   return {
     state,
-    ...(metrics &&
-      metrics.uptimeSeconds > 0n &&
-      word !== 'paused' && { since: uptime(Number(metrics.uptimeSeconds)) }),
+    ...(node.uptimeSeconds > 0 && { since: uptime(node.uptimeSeconds) }),
     facts,
-    ...(metrics && {
-      cpuPercent: metrics.cpuPercent,
-      memoryMib: Number(metrics.memBytes) / MIB,
-      ...(metrics.memLimitBytes > 0n && { memoryLimitMib: Number(metrics.memLimitBytes) / MIB }),
-    }),
+    ...(metrics &&
+      metrics.onlineCpus > 0 && {
+        usage: {
+          cpuPercent: metrics.cpuPercent,
+          cores: metrics.onlineCpus,
+          memoryBytes: Number(metrics.memBytes),
+          memoryLimitBytes: Number(metrics.memLimitBytes),
+        },
+      }),
   };
 }
 
@@ -229,7 +245,7 @@ async function* lines(stream: AsyncIterable<Event>): AsyncGenerator<LogLine> {
 
 /** The calls of the scenario editor's run and node operations, as useEditorRun and useNodeOps take them. */
 export interface RunCalls {
-  /** The scenario's phase, its failure, and its nodes while deployed. */
+  /** The scenario's phase, why it failed or was paused, and its run and nodes while deployed. */
   state: (scenario: string) => Promise<ScenarioRun>;
   /** Builds the images of the scenario as it is saved; the records stream in, and a failure throws. */
   build: (scenario: string, signal: AbortSignal) => AsyncIterable<LogLine>;
@@ -269,6 +285,8 @@ export interface RunCalls {
   metrics: (scenario: string, node: string) => Promise<NodeMetrics>;
   /** Follows a node's container log from its last `tail` lines, until `signal` aborts it. */
   logs: (scenario: string, node: string, tail: number, signal: AbortSignal) => AsyncIterable<string>;
+  /** Reads a file of a recorded run from its byte `offset` on. */
+  readRunFile: (scenario: string, runId: string, path: string, offset: number) => Promise<Uint8Array>;
   /** Saves a node's log, all of it or its last `tail` lines, as `<node>.log`. */
   downloadLogs: (scenario: string, node: string, tail: number | undefined) => Promise<void>;
 }
@@ -281,6 +299,8 @@ export const runApi: RunCalls = {
       return {
         phase: PHASES[status.phase],
         ...(status.failure && { failure: status.failure }),
+        ...(status.pauseReason && { pauseReason: status.pauseReason }),
+        ...(status.runId && { runId: status.runId }),
         nodes: status.nodes.map(nodeStateFromWire),
         links: status.links.flatMap((l) => {
           const [deployed] = l.deployed ? linkFromWire(l.deployed) : [];
@@ -351,20 +371,16 @@ export const runApi: RunCalls = {
   metrics: (scenario, node) => run(() => controlClient.metrics({ scenarioId: scenario, node })),
   logs: async function* (scenario, node, tail, signal) {
     try {
-      for await (const l of controlClient.logs(
-        { scenarioId: scenario, node, follow: true, tail },
-        { signal },
-      ))
-        yield l.text;
+      yield* logLines(controlClient.logs({ scenarioId: scenario, node, follow: true, tail }, { signal }));
     } catch (e) {
       throw runError(e);
     }
   },
+  readRunFile: (scenario, runId, path, offset) =>
+    observedRunsApi.readFrom({ scenarioId: scenario, runId }, path, offset),
   downloadLogs: (scenario, node, tail) =>
     run(async () => {
-      const text: string[] = [];
-      for await (const l of controlClient.logs({ scenarioId: scenario, node, tail: tail ?? 0 }))
-        text.push(l.text);
-      saveBlob(new Blob([text.map((t) => `${t}\n`).join('')], { type: 'text/plain' }), `${node}.log`);
+      const log = await collect(controlClient.logs({ scenarioId: scenario, node, tail: tail ?? 0 }));
+      saveBlob(log, `${node}.log`);
     }),
 };

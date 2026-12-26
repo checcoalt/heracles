@@ -2,9 +2,7 @@ package observer
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"net/url"
 	"sync"
@@ -46,7 +44,7 @@ type mediaRecord struct {
 // goroutine, and a record arriving at a full queue is dropped and counted.
 type MediaRecorder struct {
 	run   *Run
-	warn  func(string)
+	tell  func(string)
 	queue chan mediaRecord
 	done  chan struct{}
 
@@ -57,9 +55,9 @@ type MediaRecorder struct {
 }
 
 // NewMediaRecorder starts recording into run through a queue of queueLen
-// records; warn reports a stream that could not be written.
-func NewMediaRecorder(run *Run, queueLen int, warn func(string)) *MediaRecorder {
-	m := &MediaRecorder{run: run, warn: warn, queue: make(chan mediaRecord, queueLen), done: make(chan struct{})}
+// records; tell reports the records that could not be written.
+func NewMediaRecorder(run *Run, queueLen int, tell func(string)) *MediaRecorder {
+	m := &MediaRecorder{run: run, tell: tell, queue: make(chan mediaRecord, queueLen), done: make(chan struct{})}
 	go m.write()
 	return m
 }
@@ -93,40 +91,27 @@ func (m *MediaRecorder) send(rec mediaRecord) {
 }
 
 // write drains the queue into one chunked stream per (dir, name) until Close
-// closes the queue. A stream out of budget stops quietly and one that fails
-// stops with a warning; the others go on.
+// closes the queue.
 func (m *MediaRecorder) write() {
 	defer close(m.done)
 	writers := map[string]*chunkWriter{}
-	stopped := map[string]bool{}
 	for rec := range m.queue {
 		key := rec.dir + "/" + rec.name
-		if stopped[key] {
-			continue
-		}
 		w, ok := writers[key]
 		if !ok {
-			w = m.run.newChunkWriter(rec.dir, rec.name, pcapExt, canHeader)
+			w = m.run.newChunkWriter(rec.dir, rec.name, pcapExt, canHeader, m.tell)
 			writers[key] = w
 		}
-		if err := w.write(rec.data); err != nil {
-			stopped[key] = true
-			if !errors.Is(err, ErrTruncated) {
-				m.warn(fmt.Sprintf("observer: %s stopped: %v", key, err))
-			}
-		}
+		w.write(rec.data)
 	}
-	for key, w := range writers {
-		if err := w.close(); err != nil {
-			m.warn(fmt.Sprintf("observer: close %s: %v", key, err))
-		}
+	for _, w := range writers {
+		w.close()
 	}
 }
 
 // Close stops accepting records, writes what is queued, closes every stream
-// and notes in run.json how many records were dropped, if any. A second Close
-// does nothing. ctx carries the logger.
-func (m *MediaRecorder) Close(ctx context.Context) {
+// and tells how many records were dropped, if any. A second Close does nothing.
+func (m *MediaRecorder) Close() {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -137,9 +122,7 @@ func (m *MediaRecorder) Close(ctx context.Context) {
 	m.mu.Unlock()
 	<-m.done
 	if n := m.dropped.Load(); n > 0 {
-		if err := m.run.Note(ctx, fmt.Sprintf("%d CAN records dropped: the recorder fell behind the media", n)); err != nil {
-			m.warn(err.Error())
-		}
+		m.tell(fmt.Sprintf("%d CAN records dropped: the recorder fell behind the media", n))
 	}
 }
 

@@ -1,5 +1,5 @@
 import { count } from '../../format/plural';
-import type { Role, VMImage } from './types';
+import type { ImageUser, Role, VMImage } from './types';
 
 /** The roles in the order the page shows them, with their words. */
 export const ROLE_TEXT: Record<Role, { label: string; filter: string }> = {
@@ -19,19 +19,40 @@ export function needsWork(i: VMImage): boolean {
   return i.usableAs.length === 0;
 }
 
-/** The image passes the search and both filters. */
-export function shows(i: VMImage, search: string, usable: UsableFilter, use: UseFilter): boolean {
+/** Who uses one image. */
+export interface ImageUse {
+  users: readonly ImageUser[];
+  /** Every node type and scenario was read, so nobody else uses it. */
+  known: boolean;
+}
+
+/** Who among `all` names the image; `all` is undefined while it is not read. */
+export function usageOf(name: string, all: readonly ImageUser[] | undefined): ImageUse {
+  return {
+    users: all?.filter((u) => u.images.includes(name)) ?? [],
+    known: all !== undefined && !all.some((u) => u.loadError),
+  };
+}
+
+/** The image, used as `by` says, passes the search and both filters. */
+export function shows(
+  i: VMImage,
+  by: ImageUse,
+  search: string,
+  usable: UsableFilter,
+  use: UseFilter,
+): boolean {
   const q = search.trim().toLowerCase();
   if (q && !i.name.toLowerCase().includes(q) && !i.formatText.toLowerCase().includes(q)) return false;
   if (usable === 'none' ? !needsWork(i) : usable !== '' && !i.usableAs.includes(usable)) return false;
-  if (use === 'used' && i.usedBy.length === 0) return false;
-  return !(use === 'unused' && i.usedBy.length > 0);
+  if (use === '') return true;
+  return use === 'used' ? by.users.length > 0 : by.users.length === 0 && by.known;
 }
 
-/** "2 node types and 3 scenarios", what a delete breaks. */
-export function usersText(i: VMImage): string {
-  const types = i.usedBy.filter((u) => u.kind === 'nodeType').length;
-  const scenarios = i.usedBy.length - types;
+/** "2 node types and 3 scenarios". */
+export function usersText(users: readonly ImageUser[]): string {
+  const types = users.filter((u) => u.kind === 'nodeType').length;
+  const scenarios = users.length - types;
   return [types && count(types, 'node type'), scenarios && count(scenarios, 'scenario')]
     .filter(Boolean)
     .join(' and ');

@@ -1,16 +1,16 @@
 package observer
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-// openTestRun opens a run in a fresh scenario directory with limits.
-func openTestRun(t *testing.T, limits Limits) *Run {
+// openTestRun opens a run in a fresh scenario directory whose chunks hold chunkBytes.
+func openTestRun(t *testing.T, chunkBytes int64) *Run {
 	t.Helper()
-	r, err := Open(t.Context(), t.TempDir(), "plant", "r", nil, at, limits)
+	r, err := Open(t.Context(), t.TempDir(), "plant", nil, at, chunkBytes)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -31,16 +31,12 @@ func readChunk(t *testing.T, path string) string {
 // with the header and never past the chunk size unless one record alone is
 // larger.
 func TestChunkWriterRotates(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 10, MaxRunBytes: 1 << 20})
-	w := r.newChunkWriter("logs/plc", "plc", ".log", []byte("H\n"))
+	r := openTestRun(t, 10)
+	w := r.newChunkWriter("logs/plc", "plc", ".log", []byte("H\n"), func(m string) { t.Errorf("told %q", m) })
 	for _, rec := range []string{"aaaa\n", "bb\n", "cccc\n", "dddddddddddd\n"} {
-		if err := w.write([]byte(rec)); err != nil {
-			t.Fatalf("write %q: %v", rec, err)
-		}
+		w.write([]byte(rec))
 	}
-	if err := w.close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
+	w.close()
 
 	dir := filepath.Join(r.Dir, "logs", "plc")
 	want := map[string]string{
@@ -62,13 +58,11 @@ func TestChunkWriterRotates(t *testing.T) {
 // TestChunkWriterContinuesNumbering checks a second writer on the same
 // stream starts after the chunks already there instead of overwriting them.
 func TestChunkWriterContinuesNumbering(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 100, MaxRunBytes: 1 << 20})
+	r := openTestRun(t, 100)
 	for i := range 2 {
-		w := r.newChunkWriter("pcap/plc", "eth0", ".pcap", nil)
-		if err := w.write([]byte{byte('a' + i)}); err != nil {
-			t.Fatal(err)
-		}
-		_ = w.close()
+		w := r.newChunkWriter("pcap/plc", "eth0", ".pcap", nil, func(m string) { t.Errorf("told %q", m) })
+		w.write([]byte{byte('a' + i)})
+		w.close()
 	}
 	dir := filepath.Join(r.Dir, "pcap", "plc")
 	if a, b := readChunk(t, filepath.Join(dir, "eth0-000001.pcap")), readChunk(t, filepath.Join(dir, "eth0-000002.pcap")); a != "a" || b != "b" {
@@ -76,57 +70,40 @@ func TestChunkWriterContinuesNumbering(t *testing.T) {
 	}
 }
 
-// TestChunkWriterTruncatesRun checks the run's budget, header included, stops
-// a stream with ErrTruncated and marks the run truncated, which Close keeps.
-func TestChunkWriterTruncatesRun(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 100, MaxRunBytes: 6})
-	w := r.newChunkWriter("x", "s", ".log", []byte("H"))
-	if err := w.write([]byte("abcd")); err != nil {
-		t.Fatalf("first write: %v", err)
-	}
-	if err := w.write([]byte("efgh")); !errors.Is(err, ErrTruncated) {
-		t.Fatalf("second write = %v, want ErrTruncated", err)
-	}
-	if err := w.write([]byte("i")); !errors.Is(err, ErrTruncated) {
-		t.Fatalf("write after truncation = %v, want ErrTruncated", err)
-	}
-	if !mustReadRecord(t, r.Dir).Truncated {
-		t.Fatal("run.json not marked truncated")
-	}
-	if err := r.Close(t.Context(), CloseDestroy, at); err != nil {
-		t.Fatal(err)
-	}
-	if got := mustReadRecord(t, r.Dir); !got.Truncated || got.Closed == nil {
-		t.Fatalf("closed record = %+v, want truncated and closed", got)
-	}
-	_ = w.close()
-}
-
-// TestChunkWriterErrors checks a stream directory that cannot be created and
-// a closed file are reported.
-func TestChunkWriterErrors(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 100, MaxRunBytes: 1 << 20})
+// TestChunkWriterTellsWhatItCannotWrite checks a stream directory that cannot be created
+// and a chunk that fails under the writer are told, and the next chunk goes on.
+func TestChunkWriterTellsWhatItCannotWrite(t *testing.T) {
+	r := openTestRun(t, 100)
+	var told []string
+	tell := func(m string) { told = append(told, m) }
 	// A regular file where the stream directory belongs
 	if err := os.WriteFile(filepath.Join(r.Dir, "blocked"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.newChunkWriter("blocked", "s", ".log", nil).write([]byte("x")); err == nil {
-		t.Fatal("write succeeded under a regular file")
+	blocked := r.newChunkWriter("blocked", "s", ".log", nil, tell)
+	blocked.write([]byte("x"))
+	blocked.write([]byte("x"))
+	if len(told) != 1 || !strings.Contains(told[0], "blocked/s: records are missing from ") {
+		t.Fatalf("told %q, want the start of the loss once", told)
+	}
+	blocked.close()
+	if len(told) != 2 || !strings.Contains(told[1], "blocked/s: 2 records are missing") {
+		t.Fatalf("told %q, want the count at the close", told)
 	}
 
-	// A chunk file closed under the writer fails the next write
-	w := r.newChunkWriter("ok", "s", ".log", nil)
-	if err := w.write([]byte("x")); err != nil {
-		t.Fatal(err)
-	}
+	// A chunk file closed under the writer cannot even be cut back
+	w := r.newChunkWriter("ok", "s", ".log", nil, tell)
+	w.write([]byte("x"))
 	_ = w.file.Close()
-	if err := w.write([]byte("y")); err == nil {
-		t.Fatal("write succeeded on a closed chunk")
+	w.write([]byte("y"))
+	w.write([]byte("z"))
+	_ = w.file.Close()
+	told = nil
+	w.close()
+	if got := readChunk(t, filepath.Join(r.Dir, "ok", "s-000002.log")); got != "z" {
+		t.Fatalf("next chunk = %q", got)
 	}
-	if err := w.close(); err == nil {
-		t.Fatal("close of an already closed chunk reported no error")
-	}
-	if err := w.close(); err != nil {
-		t.Fatalf("close with no chunk = %v", err)
+	if len(told) != 2 || !strings.Contains(told[0], "the end may be missing") {
+		t.Fatalf("told %q, want the failed close and the loss", told)
 	}
 }

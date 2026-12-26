@@ -11,6 +11,7 @@ import (
 	"heracles/backend/domain/capture"
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/signalloop"
+	"heracles/backend/logging"
 	"heracles/backend/orchestration/observer"
 	"heracles/backend/schema"
 )
@@ -19,7 +20,7 @@ import (
 // no-op for a session with no run or a scenario with no signals.
 func (s *Session) startSampling() {
 	if s.run != nil && len(s.cfg.Scenario.Signals) > 0 {
-		sampler := s.run.StartSignalSampler(s.cfg.SignalSampleInterval, sampleClock, s.sampleSignals, s.observerWarning)
+		sampler := s.run.StartSignalSampler(s.cfg.SignalSampleInterval, sampleClock, s.sampleSignals, s.tellRun)
 		s.mu.Lock()
 		s.signals = sampler
 		s.mu.Unlock()
@@ -48,8 +49,12 @@ func sampleClock() (time.Time, time.Duration, error) {
 	return time.Now(), monotonic, err
 }
 
-// sampleSignals reads every signal of the scenario at one instant, keyed by id.
+// sampleSignals reads every signal of the scenario at one instant, keyed by id. A paused
+// scenario, whose signals stand still, gives nil.
 func (s *Session) sampleSignals() map[string]observer.SignalSample {
+	if s.Phase() == PhasePaused {
+		return nil
+	}
 	signals := s.sigMgr.Read()
 	out := make(map[string]observer.SignalSample, len(signals))
 	for id, sig := range signals {
@@ -140,9 +145,9 @@ func observedPaths(n schema.Node, workspace string) []string {
 
 // closeMedia writes out and closes the CAN recordings; a no-op for a
 // session with no run.
-func (s *Session) closeMedia(ctx context.Context) {
+func (s *Session) closeMedia() {
 	if s.mediaRec != nil {
-		s.mediaRec.Close(ctx)
+		s.mediaRec.Close()
 	}
 }
 
@@ -211,6 +216,11 @@ func (s *Session) noteSourceChanges(ctx context.Context, when string) {
 	if len(changed) > 0 {
 		s.observerFailure(ctx, fmt.Sprintf("sources changed in place since the deploy, %s: %s", when, strings.Join(changed, ", ")))
 	}
+}
+
+// tellRun is observerFailure for the observer's collectors, which work on their own.
+func (s *Session) tellRun(msg string) {
+	s.observerFailure(logging.IntoContext(context.Background(), s.cfg.Logger), msg)
 }
 
 // observerFailure reports something the observer could not collect, as a

@@ -19,8 +19,8 @@ import tty
 
 from qemu_runner.log import LOGGER_NAME, fields
 
-#: The Unix socket the console is broadcast on; the backend's deployment.ConsoleServed
-#: looks for it.
+#: The Unix socket the console is broadcast on, bridged by the backend's
+#: ``deployment.ConsoleBridge``.
 CONSOLE_SOCK_PATH = "/run/qemu-runner/console.sock"
 #: Pending connections the socket queues.
 _BACKLOG = 4

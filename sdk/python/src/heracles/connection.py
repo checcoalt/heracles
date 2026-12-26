@@ -13,7 +13,7 @@ from heracles.errors import translate
 #: Default deadline, in seconds, of a unary call.
 CALL_TIMEOUT = 30.0
 #: Default deadline, in seconds, of a call that builds, starts, stops or saves nodes:
-#: Deploy, Destroy, Snapshot and RestoreSnapshot.
+#: Deploy, Destroy and the snapshot calls.
 LIFECYCLE_TIMEOUT = 600.0
 
 #: A call's result type.

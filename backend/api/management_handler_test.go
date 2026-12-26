@@ -33,13 +33,6 @@ import (
 
 // fakeManagement is a scriptable orchestration.Management for handler tests.
 type fakeManagement struct {
-	// inspection and inspectErr script InspectVMImage; gotInspectName and
-	// gotInspectHeader are its last arguments.
-	inspection       management.VMImageInspection
-	inspectErr       error
-	gotInspectName   string
-	gotInspectHeader []byte
-
 	exportBody     string
 	exportErr      error
 	gotID          string
@@ -63,8 +56,6 @@ type fakeManagement struct {
 	createErr                                                      error
 	gotDuplicateSource                                             string
 	duplicateErr                                                   error
-	renderYAML                                                     string
-	renderErr                                                      error
 
 	tutorials   []management.TutorialSection
 	template    *schema.Scenario
@@ -100,6 +91,10 @@ type fakeManagement struct {
 	gotTypeID                                   string
 	gotTypeNode                                 schema.Node
 	createTypeErr, updateTypeErr, deleteTypeErr error
+	typeFile                                    []byte
+	typeFileErr                                 error
+	imageUsers                                  []management.VMImageUser
+	imageUsersErr                               error
 
 	protocolTypes []schema.ProtocolType
 
@@ -280,16 +275,15 @@ func (f *fakeManagement) WatchScenario(ctx context.Context, scenarioID string, e
 	return nil
 }
 
-func (f *fakeManagement) CreateNodeType(_ context.Context, id string, node schema.Node) error {
+func (f *fakeManagement) CreateNodeType(_ context.Context, id string, node schema.Node) (string, error) {
 	f.gotTypeID = id
 	f.gotTypeNode = node
-	return f.createTypeErr
+	return "t1", f.createTypeErr
 }
 
-func (f *fakeManagement) RenderNodeType(_ context.Context, id string, node schema.Node) (string, error) {
+func (f *fakeManagement) NodeTypeFile(_ context.Context, id string) (path string, text []byte, err error) {
 	f.gotTypeID = id
-	f.gotTypeNode = node
-	return f.renderYAML, f.renderErr
+	return "/custom/" + id + ".yaml", f.typeFile, f.typeFileErr
 }
 
 func (f *fakeManagement) UpdateNodeType(_ context.Context, id, expectedRevision string, node schema.Node) (string, error) {
@@ -348,9 +342,8 @@ func (f *fakeManagement) ListVMImages(_ context.Context) (management.VMImageList
 	return f.vmImages, nil
 }
 
-func (f *fakeManagement) InspectVMImage(_ context.Context, name string, header []byte) (management.VMImageInspection, error) {
-	f.gotInspectName, f.gotInspectHeader = name, header
-	return f.inspection, f.inspectErr
+func (f *fakeManagement) ListVMImageUsers(_ context.Context) ([]management.VMImageUser, error) {
+	return f.imageUsers, f.imageUsersErr
 }
 
 func (f *fakeManagement) DeleteVMImage(_ context.Context, name string) error {
@@ -1155,8 +1148,12 @@ func TestCreateNodeType(t *testing.T) {
 	mgmt := &fakeManagement{}
 	client := newMgmtClient(t, mgmt)
 	req := &heraclesv1.CreateNodeTypeRequest{Id: "my_box", Node: refImageNode("debian:12-slim")}
-	if _, err := client.CreateNodeType(context.Background(), connect.NewRequest(req)); err != nil {
+	resp, err := client.CreateNodeType(context.Background(), connect.NewRequest(req))
+	if err != nil {
 		t.Fatalf("CreateNodeType: %v", err)
+	}
+	if resp.Msg.GetRevision() != "t1" {
+		t.Fatalf("revision = %q, want the new type's", resp.Msg.GetRevision())
 	}
 	if mgmt.gotTypeID != "my_box" || mgmt.gotTypeNode.Image == nil ||
 		mgmt.gotTypeNode.Image.Ref != "debian:12-slim" {
@@ -1181,6 +1178,21 @@ func TestCreateNodeTypeBadBodyIsInvalid(t *testing.T) {
 	_, err := client.CreateNodeType(context.Background(), connect.NewRequest(req))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("code = %v, want InvalidArgument", connect.CodeOf(err))
+	}
+}
+
+// TestNodeTypeOfABadNodeNamesTheType checks a create and an update whose node
+// does not convert are refused naming the type, which is all such a node has.
+func TestNodeTypeOfABadNodeNamesTheType(t *testing.T) {
+	client := newMgmtClient(t, &fakeManagement{})
+	node := refImageNode("x")
+	node.PublishedPorts = []string{"not a port"}
+	_, createErr := client.CreateNodeType(t.Context(), connect.NewRequest(&heraclesv1.CreateNodeTypeRequest{Id: "my_box", Node: node}))
+	_, updateErr := client.UpdateNodeType(t.Context(), connect.NewRequest(&heraclesv1.UpdateNodeTypeRequest{Id: "my_box", Node: node, ExpectedRevision: "t1"}))
+	for _, err := range []error{createErr, updateErr} {
+		if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), `node type "my_box": `) {
+			t.Errorf("err = %v, want InvalidArgument naming the type", err)
+		}
 	}
 }
 
@@ -1246,10 +1258,7 @@ func TestDeleteNodeTypeMissingIsNotFound(t *testing.T) {
 func TestListVMImages(t *testing.T) {
 	modified := time.Unix(1700000000, 0)
 	mgmt := &fakeManagement{vmImages: management.VMImageListing{
-		Images: []management.VMImage{{Name: "debian12.qcow2", File: orchestration.VMImageFile{SizeBytes: 1024, ModifiedAt: modified}, UsedBy: []management.VMImageUser{
-			{Kind: management.VMImageUserNodeType, ID: "debian_vm", Name: "Debian VM"},
-			{Kind: management.VMImageUserScenario, ID: "demo", Name: "Demo"},
-		}}},
+		Images:         []management.VMImage{{Name: "debian12.qcow2", File: orchestration.VMImageFile{SizeBytes: 1024, ModifiedAt: modified}}},
 		FreeBytes:      math.MaxUint64,
 		MaxUploadBytes: 4096,
 	}}
@@ -1265,21 +1274,40 @@ func TestListVMImages(t *testing.T) {
 	if img.GetSizeBytes() != 1024 || !img.GetModifiedAt().AsTime().Equal(modified) {
 		t.Fatalf("image = %v, want 1024 bytes modified at %v", img, modified)
 	}
-	users := img.GetUsedBy()
-	if len(users) != 2 ||
-		users[0].GetKind() != heraclesv1.VMImageUserKind_VM_IMAGE_USER_KIND_NODE_TYPE || users[0].GetId() != "debian_vm" || users[0].GetName() != "Debian VM" ||
-		users[1].GetKind() != heraclesv1.VMImageUserKind_VM_IMAGE_USER_KIND_SCENARIO || users[1].GetId() != "demo" || users[1].GetName() != "Demo" {
-		t.Fatalf("used_by = %v, want the node type then the scenario", users)
-	}
 	// A free space past int64 is clamped, never wrapped negative.
 	if resp.Msg.GetFreeBytes() != math.MaxInt64 || resp.Msg.GetMaxUploadBytes() != 4096 {
 		t.Fatalf("free = %d, max upload = %d; want MaxInt64 and 4096", resp.Msg.GetFreeBytes(), resp.Msg.GetMaxUploadBytes())
 	}
 }
 
+// TestListVMImageUsers checks who uses the images reaches the wire in
+// Management's order, with the images or the reason they are not known, and that
+// a failure is Internal.
+func TestListVMImageUsers(t *testing.T) {
+	client := newMgmtClient(t, &fakeManagement{imageUsers: []management.VMImageUser{
+		{Kind: management.VMImageUserNodeType, ID: "debian_vm", Name: "Debian VM", Images: []string{"a.qcow2", "b.img"}},
+		{Kind: management.VMImageUserScenario, ID: "demo", LoadError: "does not parse"},
+	}})
+	resp, err := client.ListVMImageUsers(t.Context(), connect.NewRequest(&heraclesv1.ListVMImageUsersRequest{}))
+	if err != nil {
+		t.Fatalf("ListVMImageUsers: %v", err)
+	}
+	want := &heraclesv1.ListVMImageUsersResponse{Users: []*heraclesv1.VMImageUser{
+		{Kind: heraclesv1.VMImageUserKind_VM_IMAGE_USER_KIND_NODE_TYPE, Id: "debian_vm", Name: "Debian VM", Images: []string{"a.qcow2", "b.img"}},
+		{Kind: heraclesv1.VMImageUserKind_VM_IMAGE_USER_KIND_SCENARIO, Id: "demo", LoadError: "does not parse"},
+	}}
+	if !proto.Equal(resp.Msg, want) {
+		t.Fatalf("users = %v, want %v", resp.Msg, want)
+	}
+	client = newMgmtClient(t, &fakeManagement{imageUsersErr: errors.New("read failed")})
+	if _, err := client.ListVMImageUsers(t.Context(), connect.NewRequest(&heraclesv1.ListVMImageUsersRequest{})); connect.CodeOf(err) != connect.CodeInternal {
+		t.Fatalf("code = %v, want Internal", connect.CodeOf(err))
+	}
+}
+
 // TestListVMImagesDetection checks each image's format, roles, problem, fix
-// and unreadable flag reach the wire, with the library's folder, disk size
-// and KVM answer, and that every format, role and fix has a wire value.
+// and unreadable flag reach the wire, with the library's folder and disk size,
+// and that every format, role and fix has a wire value.
 func TestListVMImagesDetection(t *testing.T) {
 	mgmt := &fakeManagement{vmImages: management.VMImageListing{
 		Images: []management.VMImage{
@@ -1294,28 +1322,27 @@ func TestListVMImagesDetection(t *testing.T) {
 		},
 		TotalBytes: 8192,
 		Folder:     "/srv/heracles/vm",
-		KVMUsable:  true,
 	}}
 	resp, err := newMgmtClient(t, mgmt).ListVMImages(context.Background(), connect.NewRequest(&heraclesv1.ListVMImagesRequest{}))
 	if err != nil {
 		t.Fatalf("ListVMImages: %v", err)
 	}
-	if resp.Msg.GetTotalBytes() != 8192 || resp.Msg.GetFolder() != "/srv/heracles/vm" || !resp.Msg.GetKvmUsable() {
-		t.Fatalf("response = %v, want 8192 total bytes, the folder and a usable KVM", resp.Msg)
+	if resp.Msg.GetTotalBytes() != 8192 || resp.Msg.GetFolder() != "/srv/heracles/vm" {
+		t.Fatalf("response = %v, want 8192 total bytes and the folder", resp.Msg)
 	}
 	images := resp.Msg.GetImages()
 	wantRoles := []heraclesv1.VMImageRole{heraclesv1.VMImageRole_VM_IMAGE_ROLE_DISK, heraclesv1.VMImageRole_VM_IMAGE_ROLE_KERNEL, heraclesv1.VMImageRole_VM_IMAGE_ROLE_USB}
 	// A virtual size past int64 is clamped, never wrapped negative.
-	if a := images[0]; a.GetFormat() != heraclesv1.VMImageFormat_VM_IMAGE_FORMAT_QCOW2 || a.GetFormatText() != "qcow2 v3" ||
+	if a := images[0].GetVerdict(); a.GetFormat() != heraclesv1.VMImageFormat_VM_IMAGE_FORMAT_QCOW2 || a.GetFormatText() != "qcow2 v3" ||
 		a.GetVirtualSizeBytes() != math.MaxInt64 || !slices.Equal(a.GetUsableAs(), wantRoles) ||
-		a.GetProblem() != "" || a.GetFix() != heraclesv1.VMImageFix_VM_IMAGE_FIX_UNSPECIFIED || a.GetUnreadable() {
+		a.GetProblem() != "" || a.GetFix() != heraclesv1.VMImageFix_VM_IMAGE_FIX_UNSPECIFIED || images[0].GetUnreadable() {
 		t.Fatalf("a.qcow2 = %v, want a qcow2 usable in every role with no problem", a)
 	}
-	if b := images[1]; b.GetFormat() != heraclesv1.VMImageFormat_VM_IMAGE_FORMAT_VMDK || len(b.GetUsableAs()) != 0 ||
+	if b := images[1].GetVerdict(); b.GetFormat() != heraclesv1.VMImageFormat_VM_IMAGE_FORMAT_VMDK || len(b.GetUsableAs()) != 0 ||
 		b.GetProblem() != "Convert it." || b.GetFix() != heraclesv1.VMImageFix_VM_IMAGE_FIX_CONVERT {
 		t.Fatalf("b.vmdk = %v, want a vmdk to convert", b)
 	}
-	if c := images[2]; c.GetFormat() != heraclesv1.VMImageFormat_VM_IMAGE_FORMAT_UNKNOWN || !c.GetUnreadable() || c.GetProblem() != "Cannot read." {
+	if c := images[2]; c.GetVerdict().GetFormat() != heraclesv1.VMImageFormat_VM_IMAGE_FORMAT_UNKNOWN || !c.GetUnreadable() || c.GetVerdict().GetProblem() != "Cannot read." {
 		t.Fatalf("c.img = %v, want an unreadable image of unknown format", c)
 	}
 	if len(vmImageFormatToProto) != len(heraclesv1.VMImageFormat_name)-1 || len(vmImageRoleToProto) != len(heraclesv1.VMImageRole_name)-1 ||
@@ -1324,55 +1351,14 @@ func TestListVMImagesDetection(t *testing.T) {
 	}
 }
 
-// TestInspectVMImage checks the name and the header reach Management and
-// the verdict comes back as a listed image's would, without the facts only
-// a stored file has, next to the name's problem.
+// TestInspectVMImage checks the header's verdict comes back.
 func TestInspectVMImage(t *testing.T) {
-	mgmt := &fakeManagement{inspection: management.VMImageInspection{
-		Info: orchestration.VMImageInfo{
-			Format: orchestration.VMImageFormatLinux, FormatText: "Linux kernel (bzImage, boot protocol 2.15)",
-			UsableAs: []orchestration.VMImageRole{orchestration.VMImageRoleKernel}, Problem: "It needs its own initramfs.",
-		},
-		NameProblem: "taken",
-	}}
-	resp, err := newMgmtClient(t, mgmt).InspectVMImage(context.Background(), connect.NewRequest(&heraclesv1.InspectVMImageRequest{Name: "vmlinuz", Header: []byte("first bytes")}))
+	resp, err := newMgmtClient(t, &fakeManagement{}).InspectVMImage(t.Context(), connect.NewRequest(&heraclesv1.InspectVMImageRequest{Header: []byte("KDMV and more")}))
 	if err != nil {
 		t.Fatalf("InspectVMImage: %v", err)
 	}
-	if mgmt.gotInspectName != "vmlinuz" || string(mgmt.gotInspectHeader) != "first bytes" {
-		t.Fatalf("Management got %q and %q, want the request's name and header", mgmt.gotInspectName, mgmt.gotInspectHeader)
-	}
-	img := resp.Msg.GetImage()
-	if img.GetName() != "vmlinuz" || img.GetFormat() != heraclesv1.VMImageFormat_VM_IMAGE_FORMAT_LINUX_KERNEL ||
-		img.GetFormatText() != "Linux kernel (bzImage, boot protocol 2.15)" || img.GetProblem() != "It needs its own initramfs." ||
-		!slices.Equal(img.GetUsableAs(), []heraclesv1.VMImageRole{heraclesv1.VMImageRole_VM_IMAGE_ROLE_KERNEL}) {
-		t.Fatalf("image = %v, want the Linux kernel verdict under the request's name", img)
-	}
-	if img.GetModifiedAt() != nil || img.GetSizeBytes() != 0 || len(img.GetUsedBy()) != 0 || img.GetUnreadable() {
-		t.Fatalf("image = %v, want no fact of a stored file", img)
-	}
-	if resp.Msg.GetNameProblem() != "taken" {
-		t.Fatalf("name problem = %q, want Management's", resp.Msg.GetNameProblem())
-	}
-}
-
-// TestInspectVMImageErrors checks a header longer than a verdict reads is
-// InvalidArgument and any other failure Internal.
-func TestInspectVMImageErrors(t *testing.T) {
-	cases := []struct {
-		err  error
-		want connect.Code
-	}{
-		{fmt.Errorf("%w: got 70000 bytes", management.ErrInvalidContent), connect.CodeInvalidArgument},
-		{errors.New("stat failed"), connect.CodeInternal},
-		{context.Canceled, connect.CodeCanceled},
-	}
-	for _, c := range cases {
-		client := newMgmtClient(t, &fakeManagement{inspectErr: c.err})
-		_, err := client.InspectVMImage(context.Background(), connect.NewRequest(&heraclesv1.InspectVMImageRequest{Name: "a.img"}))
-		if connect.CodeOf(err) != c.want {
-			t.Errorf("InspectVMImage failing with %v: code = %v, want %v", c.err, connect.CodeOf(err), c.want)
-		}
+	if v := resp.Msg.GetVerdict(); v.GetFormat() != heraclesv1.VMImageFormat_VM_IMAGE_FORMAT_VMDK || v.GetFix() != heraclesv1.VMImageFix_VM_IMAGE_FIX_CONVERT || v.GetProblem() == "" {
+		t.Fatalf("verdict = %v, want a vmdk to convert", v)
 	}
 }
 
@@ -1420,35 +1406,21 @@ func TestDuplicateScenarioErrors(t *testing.T) {
 	}
 }
 
-// TestRenderNodeType checks the id and node reach Management and its YAML
-// comes back verbatim.
-func TestRenderNodeType(t *testing.T) {
-	mgmt := &fakeManagement{renderYAML: "runtime: image\n"}
-	client := newMgmtClient(t, mgmt)
-	req := &heraclesv1.RenderNodeTypeRequest{Id: "my_box", Node: refImageNode("alpine:3.20")}
-	resp, err := client.RenderNodeType(context.Background(), connect.NewRequest(req))
+// TestGetNodeTypeFile checks a type's file comes back with its path, what is no
+// UTF-8 in it replaced, and that an unknown type is NotFound.
+func TestGetNodeTypeFile(t *testing.T) {
+	client := newMgmtClient(t, &fakeManagement{typeFile: []byte("# by hand \xff\nruntime: image\n")})
+	req := connect.NewRequest(&heraclesv1.GetNodeTypeFileRequest{Id: "my_box"})
+	resp, err := client.GetNodeTypeFile(t.Context(), req)
 	if err != nil {
-		t.Fatalf("RenderNodeType: %v", err)
+		t.Fatalf("GetNodeTypeFile: %v", err)
 	}
-	if mgmt.gotTypeID != "my_box" || mgmt.gotTypeNode.Image == nil || mgmt.gotTypeNode.Image.Ref != "alpine:3.20" {
-		t.Fatalf("got = %q/%+v, want the authored id and node", mgmt.gotTypeID, mgmt.gotTypeNode)
+	if resp.Msg.GetYaml() != "# by hand \uFFFD\nruntime: image\n" || resp.Msg.GetPath() != "/custom/my_box.yaml" {
+		t.Fatalf("file = %q at %q", resp.Msg.GetYaml(), resp.Msg.GetPath())
 	}
-	if resp.Msg.GetYaml() != "runtime: image\n" {
-		t.Fatalf("yaml = %q", resp.Msg.GetYaml())
-	}
-}
-
-// TestRenderNodeTypeInvalid checks a blank id and a definition a save would
-// refuse are both INVALID_ARGUMENT, the second with the save's message.
-func TestRenderNodeTypeInvalid(t *testing.T) {
-	client := newMgmtClient(t, &fakeManagement{})
-	if _, err := client.RenderNodeType(context.Background(), connect.NewRequest(&heraclesv1.RenderNodeTypeRequest{Node: refImageNode("x")})); connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("blank id: code = %v, want InvalidArgument", connect.CodeOf(err))
-	}
-	client = newMgmtClient(t, &fakeManagement{renderErr: fmt.Errorf("%w: invalid node type id %q", management.ErrInvalidContent, "Bad")})
-	_, err := client.RenderNodeType(context.Background(), connect.NewRequest(&heraclesv1.RenderNodeTypeRequest{Id: "Bad", Node: refImageNode("x")}))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), `invalid node type id "Bad"`) {
-		t.Fatalf("invalid type = %v, want InvalidArgument with the save's message", err)
+	client = newMgmtClient(t, &fakeManagement{typeFileErr: fmt.Errorf("node type %q: %w", "my_box", management.ErrNodeTypeNotFound)})
+	if _, err := client.GetNodeTypeFile(t.Context(), req); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("code = %v, want NotFound", connect.CodeOf(err))
 	}
 }
 
@@ -1461,14 +1433,16 @@ func TestListVMImagesError(t *testing.T) {
 	}
 }
 
+// TestDeleteVMImage checks the name reaches Management untouched: a space is part
+// of a file's name.
 func TestDeleteVMImage(t *testing.T) {
 	mgmt := &fakeManagement{}
 	client := newMgmtClient(t, mgmt)
-	if _, err := client.DeleteVMImage(context.Background(), connect.NewRequest(&heraclesv1.DeleteVMImageRequest{Name: "debian12.qcow2"})); err != nil {
+	if _, err := client.DeleteVMImage(context.Background(), connect.NewRequest(&heraclesv1.DeleteVMImageRequest{Name: " debian12.qcow2"})); err != nil {
 		t.Fatalf("DeleteVMImage: %v", err)
 	}
-	if mgmt.gotDeleteName != "debian12.qcow2" {
-		t.Fatalf("gotDeleteName = %q, want debian12.qcow2", mgmt.gotDeleteName)
+	if mgmt.gotDeleteName != " debian12.qcow2" {
+		t.Fatalf("gotDeleteName = %q, want the name as it was asked", mgmt.gotDeleteName)
 	}
 }
 
@@ -1681,8 +1655,8 @@ func TestNodeTypeEditsRequireIDAndRevision(t *testing.T) {
 			_, err := client.CreateNodeType(ctx, connect.NewRequest(&heraclesv1.CreateNodeTypeRequest{Node: refImageNode("x")}))
 			return err
 		},
-		"vm image without name": func() error {
-			_, err := client.DeleteVMImage(ctx, connect.NewRequest(&heraclesv1.DeleteVMImageRequest{}))
+		"file without id": func() error {
+			_, err := client.GetNodeTypeFile(ctx, connect.NewRequest(&heraclesv1.GetNodeTypeFileRequest{}))
 			return err
 		},
 	} {
@@ -1690,8 +1664,8 @@ func TestNodeTypeEditsRequireIDAndRevision(t *testing.T) {
 			t.Errorf("%s: code = %v, want InvalidArgument", name, connect.CodeOf(err))
 		}
 	}
-	if mgmt.gotTypeID != "" || mgmt.gotDeleteName != "" {
-		t.Fatalf("the library was reached: type %q, image %q", mgmt.gotTypeID, mgmt.gotDeleteName)
+	if mgmt.gotTypeID != "" {
+		t.Fatalf("the library was reached: type %q", mgmt.gotTypeID)
 	}
 }
 

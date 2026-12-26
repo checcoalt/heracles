@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"heracles/backend/adapters/docker"
 	"heracles/backend/schema"
@@ -39,7 +40,7 @@ func TestStatus(t *testing.T) {
 		s, mgr := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
 		s.run = openTestRun(t, t.TempDir())
 		id, _ := mgr.ContainerID("plc1")
-		want := NodeStatus{Name: "plc1", Image: "image of " + id, State: string(docker.StatusRunning), IP: "172.30.0.2"}
+		want := NodeStatus{Name: "plc1", Image: "image of " + id, State: string(docker.StatusRunning), Uptime: time.Minute, IP: "172.30.0.2"}
 		if st := statusOf(t, s); st.Phase != PhaseRunning || st.RunID != s.run.ID || st.Nodes[0] != want {
 			t.Fatalf("Status = %+v, want running in its run, with %+v", st, want)
 		}
@@ -76,15 +77,14 @@ func TestStatus(t *testing.T) {
 	})
 }
 
-// TestMetrics checks a node's container stats come back under its name, and
-// that a stats failure and an unknown node are errors.
+// TestMetrics checks a node's container stats come back, and that a stats failure,
+// a container that vanished and an unknown node are errors.
 func TestMetrics(t *testing.T) {
-	dep := &recordingDeployer{stats: docker.ContainerMetrics{CPUPercent: 12.5, MemBytes: 1 << 20, MemLimitBytes: 1 << 30, UptimeSeconds: 42}}
+	dep := &recordingDeployer{stats: docker.ContainerMetrics{CPUPercent: 12.5, MemBytes: 1 << 20, MemLimitBytes: 1 << 30}}
 	s, _ := deployedSession(t, dep, &recordingLinker{})
 	got, err := s.Metrics(t.Context(), "plc1")
-	want := NodeMetrics{Node: "plc1", CPUPercent: 12.5, MemBytes: 1 << 20, MemLimitBytes: 1 << 30, UptimeSeconds: 42}
-	if err != nil || got != want {
-		t.Fatalf("Metrics = %+v, %v; want %+v", got, err, want)
+	if err != nil || got != dep.stats {
+		t.Fatalf("Metrics = %+v, %v; want %+v", got, err, dep.stats)
 	}
 	if _, err := s.Metrics(t.Context(), "ghost"); !errors.Is(err, ErrNodeNotFound) {
 		t.Fatalf("Metrics of an unknown node = %v, want ErrNodeNotFound", err)
@@ -92,6 +92,10 @@ func TestMetrics(t *testing.T) {
 	dep.statsErr = errors.New("stats boom")
 	if _, err := s.Metrics(t.Context(), "plc1"); !errors.Is(err, dep.statsErr) {
 		t.Fatalf("Metrics = %v, want the stats error", err)
+	}
+	dep.statsErr = cerrdefs.ErrNotFound
+	if _, err := s.Metrics(t.Context(), "plc1"); !errors.Is(err, ErrNodeNotRunning) {
+		t.Fatalf("Metrics of a vanished container = %v, want ErrNodeNotRunning", err)
 	}
 }
 
