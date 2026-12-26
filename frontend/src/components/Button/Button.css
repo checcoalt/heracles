@@ -57,7 +57,7 @@
 
 .hs-btn--secondary:active,
 .hs-btn--secondary.is-active {
-  background: color-mix(in srgb, var(--bg-hover) 88%, var(--text-primary));
+  background: var(--bg-pressed);
   border-color: var(--border-control-hover);
 }
 
@@ -66,20 +66,17 @@
   color: var(--text-primary);
 }
 
-/*
- * Ghost washes are translucent, so hover and pressed show on any surface, a hovered row
- * included. An open menu keeps its trigger pressed.
- */
+/* An open menu keeps its trigger pressed. */
 .hs-btn--ghost:hover,
 .hs-btn--ghost.is-hover {
-  background: var(--bg-control-hover);
+  background: var(--bg-hover);
 }
 
 .hs-btn--ghost:active,
 .hs-btn--ghost.is-active,
 .hs-btn--ghost[aria-expanded='true'],
 .hs-btn--ghost[aria-pressed='true'] {
-  background: var(--bg-control-pressed);
+  background: var(--bg-pressed);
 }
 
 .hs-btn--danger {

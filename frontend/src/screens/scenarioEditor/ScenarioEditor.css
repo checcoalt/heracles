@@ -197,7 +197,6 @@
 }
 
 .sc-ed__notices > * {
-  box-shadow: var(--shadow-md);
   pointer-events: auto;
 }
 
@@ -334,7 +333,9 @@
   width: fit-content;
 }
 
-/* A banner's tint lets what is under it show: over the canvas it needs a ground. */
+/* Banners and their buttons are translucent: over the canvas they need a ground. */
+.sc-ed__notices:has(> .hs-banner),
+.sc-ed__failure,
 .sc-ed__corner:has(> .hs-banner) {
   border-radius: var(--radius-md);
   background: var(--bg-surface);

@@ -23,6 +23,12 @@ function blend(fg: string, bg: string, alpha: number): Rgb {
   ];
 }
 
+/** Lays a translucent #RRGGBBAA color over an opaque one. */
+function wash(color: string, bg: string): Rgb {
+  if (!/^#[0-9A-F]{8}$/i.test(color)) throw new Error(`Not translucent: ${color}`);
+  return blend(color, bg, Number.parseInt(color.slice(7, 9), 16) / 255);
+}
+
 function luminance([r, g, b]: Rgb): number {
   const chan = (c: number) => {
     const s = c / 255;
@@ -79,20 +85,49 @@ describe('theme token contrast', () => {
     }
   });
 
+  it('shows hover on every surface, pressed over hover, and keeps text readable on a hovered one', () => {
+    for (const [name, t] of Object.entries(themes)) {
+      const readable = name === 'highContrast' ? 7 : 4.5;
+      for (const surface of ['--bg-canvas', '--bg-surface', '--bg-raised', '--bg-selected']) {
+        const ground = t[surface] ?? '';
+        const hovered = wash(t['--bg-hover'] ?? '', ground);
+        const pressed = wash(t['--bg-pressed'] ?? '', ground);
+        expect(contrast(hovered, ground), `${name} hover on ${surface}`).toBeGreaterThanOrEqual(1.15);
+        expect(contrast(pressed, hovered), `${name} pressed on ${surface}`).toBeGreaterThanOrEqual(1.15);
+      }
+      for (const surface of ['--bg-canvas', '--bg-surface', '--bg-raised']) {
+        const hovered = wash(t['--bg-hover'] ?? '', t[surface] ?? '');
+        for (const text of [
+          '--text-primary',
+          '--text-secondary',
+          '--text-link',
+          '--accent-fg',
+          '--danger-fg',
+          '--warning-fg',
+          '--success-fg',
+        ]) {
+          expect(
+            contrast(t[text] ?? '', hovered),
+            `${name} ${text} on ${surface} hovered`,
+          ).toBeGreaterThanOrEqual(readable);
+        }
+      }
+    }
+  });
+
   it('keeps light-mode control borders >= 3:1 on all interactive surfaces and diff deleted >= 4.5:1', () => {
     const light = themes.light;
     const border = light['--border-control'] ?? '';
-    for (const surface of [
-      '--bg-canvas',
-      '--bg-surface',
-      '--bg-raised',
-      '--bg-sunken',
-      '--bg-hover',
-      '--bg-selected',
-    ]) {
+    for (const surface of ['--bg-canvas', '--bg-surface', '--bg-raised', '--bg-sunken', '--bg-selected']) {
       expect(
         contrast(border, light[surface] ?? ''),
         `light border-control on ${surface}`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+    for (const surface of ['--bg-canvas', '--bg-surface', '--bg-raised']) {
+      expect(
+        contrast(border, wash(light['--bg-hover'] ?? '', light[surface] ?? '')),
+        `light border-control on ${surface} hovered`,
       ).toBeGreaterThanOrEqual(3);
     }
     const deleted = light['--syntax-deleted'] ?? '';

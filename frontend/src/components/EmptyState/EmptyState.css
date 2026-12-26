@@ -42,7 +42,7 @@
   max-width: 100%;
   height: calc(var(--type-data-line) * 1em * 0.7);
   border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, var(--bg-sunken) 30%, var(--bg-hover) 50%, var(--bg-sunken) 70%);
+  background: linear-gradient(90deg, var(--bg-sunken) 30%, var(--bg-code) 50%, var(--bg-sunken) 70%);
   background-size: 300% 100%;
   animation: hs-skeleton calc(var(--duration-spin) * 2) linear infinite;
 }

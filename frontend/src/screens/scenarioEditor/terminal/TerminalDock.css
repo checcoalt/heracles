@@ -262,7 +262,7 @@
 }
 
 .sc-term-tab__close:hover {
-  background: var(--bg-control-hover);
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 

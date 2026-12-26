@@ -162,7 +162,7 @@ span.sc-files__git {
 }
 
 .sc-files__git:not(span):hover {
-  background: var(--bg-control-hover);
+  background: var(--bg-hover);
 }
 
 .sc-files__git:not(span):focus-visible {

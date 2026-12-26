@@ -81,7 +81,7 @@
 
 .hs-iconpicker__option:hover,
 .hs-iconpicker__option.is-active {
-  background: var(--bg-control-hover);
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
