@@ -1,8 +1,9 @@
 import { useCopied } from '../../hooks/useCopied';
-import { useId, useMemo } from 'react';
+import { useId } from 'react';
 import { CopyIcon, TickIcon } from '../../icons';
 import { Button } from '../Button';
-import { highlight, LANGUAGE_LABEL, type CodeLanguage } from './highlight';
+import { CodeLines } from './CodeLines';
+import { LANGUAGE_LABEL, type CodeLanguage } from './highlight';
 import './CodeBlock.css';
 
 export interface CodeBlockProps {
@@ -29,7 +30,6 @@ export function CodeBlock({ code, variant = 'code', language, caption }: CodeBlo
   const shell = variant === 'shell';
   const lang = language ?? (shell ? 'shell' : 'plain');
   const title = caption ?? (shell ? SHELL_CAPTION : LANGUAGE_LABEL[lang]);
-  const lines = useMemo(() => highlight(code, lang), [code, lang]);
   return (
     <figure className={shell ? 'hs-code hs-code--shell' : 'hs-code'}>
       <figcaption className="hs-code__bar">
@@ -53,20 +53,7 @@ export function CodeBlock({ code, variant = 'code', language, caption }: CodeBlo
       {/* Focusable, so a keyboard can scroll a long line. */}
       <pre className="hs-code__text" tabIndex={0} role="group" aria-labelledby={captionId}>
         <code>
-          {lines.map((line, i) => (
-            <span key={i}>
-              {line.map((t, j) =>
-                t.kind ? (
-                  <span key={j} className={`hs-code__tok hs-code__tok--${t.kind}`}>
-                    {t.text}
-                  </span>
-                ) : (
-                  t.text
-                ),
-              )}
-              {i < lines.length - 1 && '\n'}
-            </span>
-          ))}
+          <CodeLines code={code} language={lang} />
         </code>
       </pre>
       <span className="hs-visually-hidden" role="status">

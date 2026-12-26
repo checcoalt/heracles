@@ -48,56 +48,8 @@
   outline-offset: var(--size-focus-inset);
 }
 
-.hs-code__tok--keyword {
-  color: var(--syntax-keyword);
-}
-
-.hs-code__tok--string {
-  color: var(--syntax-string);
-}
-
-.hs-code__tok--number {
-  color: var(--syntax-number);
-}
-
-/* Comments are italic too, so they read as comments without color. */
-.hs-code__tok--comment {
-  color: var(--syntax-comment);
-  font-style: italic;
-}
-
-.hs-code__tok--key {
-  color: var(--syntax-key);
-}
-
-.hs-code__tok--variable {
-  color: var(--syntax-variable);
-}
-
-.hs-code__tok--function {
-  color: var(--syntax-function);
-}
-
-.hs-code__tok--punctuation {
-  color: var(--syntax-punctuation);
-}
-
-/* Diff lines also keep their - and + signs. */
-.hs-code__tok--deleted {
-  color: var(--syntax-deleted);
-}
-
-.hs-code__tok--inserted {
-  color: var(--syntax-inserted);
-}
-
 @media (forced-colors: active) {
   .hs-code {
     border-color: CanvasText;
-  }
-
-  /* System colors only: the code reads as plain text, comments still italic. */
-  .hs-code__tok {
-    color: CanvasText;
   }
 }

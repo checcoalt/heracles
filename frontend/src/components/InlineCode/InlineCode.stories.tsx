@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { InlineCode } from './InlineCode';
 
 const meta = {
-  title: 'Catalog/InlineCode',
+  title: 'Content/InlineCode',
   component: InlineCode,
 } satisfies Meta<typeof InlineCode>;
 
