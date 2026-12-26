@@ -291,9 +291,6 @@ export function ScenarioEditorScreen({
           ),
           vcs: <VersionControlPanel {...vcs.panel} />,
         }}
-        onOpenTutorial={() => {
-          void navigate('/tutorials');
-        }}
         {...(startPanel && { initial: { panel: startPanel } })}
       />
       <LeaveDialog

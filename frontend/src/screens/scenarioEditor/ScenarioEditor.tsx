@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type R
 import {
   Banner,
   Button,
+  ButtonLink,
   EmptyState,
   Pane,
   ResizeHandle,
@@ -176,7 +177,6 @@ export interface ScenarioEditorProps {
   pictures?: Readonly<Record<string, string>>;
   /** Takes one host usage sample, for the View menu's Host resources. */
   sampleHost: Sample<HostUsage>;
-  onOpenTutorial?: () => void;
   /** How the editor starts: for returning users and for stories. */
   initial?: {
     libraryOpen?: boolean;
@@ -264,7 +264,6 @@ export function ScenarioEditor({
   onMore,
   pictures,
   sampleHost,
-  onOpenTutorial,
   initial = {},
 }: ScenarioEditorProps) {
   const toast = useToast();
@@ -709,9 +708,7 @@ export function ScenarioEditor({
                   icon={ScenariosIcon}
                   title="Start the topology"
                   actions={
-                    onOpenTutorial && (
-                      <Button label="Open the first tutorial" icon={TutorialsIcon} onClick={onOpenTutorial} />
-                    )
+                    <ButtonLink label="Open the first tutorial" to="/tutorials" icon={TutorialsIcon} />
                   }
                 >
                   Drag a node type from the library onto the canvas, or open one in the library and choose Add

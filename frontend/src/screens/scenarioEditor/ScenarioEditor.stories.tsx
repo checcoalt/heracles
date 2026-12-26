@@ -16,7 +16,7 @@ const PANELS = {
   vcs: <SampleVcsPanel github="octo-lab/swat-s1" scenario="swat-s1" />,
 };
 
-const BASE: SampleEditorProps = { panels: PANELS, onOpenTutorial: () => undefined };
+const BASE: SampleEditorProps = { panels: PANELS };
 
 /** A scenario with nothing on its canvas. */
 const NOTHING: CanvasModel = { nodes: [], links: [], buses: [], drawings: [] };

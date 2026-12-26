@@ -536,8 +536,10 @@ describe('ScenarioEditor run', () => {
 
   it('shows how to start an empty scenario', () => {
     const model = { nodes: [], links: [], buses: [], drawings: [] };
-    renderEditor({ model, onOpenTutorial: () => undefined });
+    renderEditor({ model });
     expect(screen.getByText('Start the topology')).toBeTruthy();
+    const tutorial = screen.getByRole('link', { name: 'Open the first tutorial' });
+    expect(tutorial.getAttribute('href')).toBe('/tutorials');
   });
 
   it('shows the keyboard shortcuts from the More menu and on ?', async () => {
