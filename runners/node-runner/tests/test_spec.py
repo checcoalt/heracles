@@ -141,7 +141,7 @@ def test_load_protocol_only_controller() -> None:
 
 @pytest.mark.parametrize(
     ("payload", "message"),
-    [("not json {", "not valid JSON"), ("[1, 2, 3]", "spec must be a JSON object")],
+    [("not json {", "not valid JSON"), ("[1, 2, 3]", "spec must be an object")],
 )
 def test_load_rejects_what_is_not_a_json_object(payload: str, message: str) -> None:
     """Text that is not a JSON object is refused."""
@@ -150,24 +150,25 @@ def test_load_rejects_what_is_not_a_json_object(payload: str, message: str) -> N
 
 
 @pytest.mark.parametrize(
-    ("block", "message"),
+    ("path", "key"),
     [
-        ({"plant": {"sensors": ["s"], "step_ms": 1}}, "exactly one source"),
-        ({"plant": {"script": "x", "step_ms": 1}}, "at least one sensor or actuator"),
-        (
-            {"plant": {"device": "mcu-a", "sensors": ["s"], "step_ms": 1}},
-            "plant.handshake_timeout_ms must be a positive integer",
-        ),
-        ({"controller": {"step_ms": 1}}, "controller.script must be a non-empty string"),
+        ((), "name"),
+        ((), "logging"),
+        ((), "bus"),
+        (("plant",), "step_ms"),
+        (("protocols", 0), "role"),
+        (("logging",), "level"),
     ],
-    ids=["no-source", "no-signal", "device-without-timeout", "no-script"],
 )
-def test_load_rejects_an_incomplete_block(block: dict[str, object], message: str) -> None:
-    """A runtime block that lacks what its node needs is refused."""
-    data = _plant_json()
-    del data["plant"]
-    with pytest.raises(spec.SpecError, match=message):
-        spec.load(json.dumps({**data, **block}))
+def test_load_requires_a_field_without_a_default(path: tuple[str | int, ...], key: str) -> None:
+    """A spec lacking a field the backend always writes is refused, naming the field."""
+    payload = copy.deepcopy(_plant_json())
+    target: Any = payload
+    for step in path:
+        target = target[step]
+    del target[key]
+    with pytest.raises(spec.SpecError, match=rf"{key} is required"):
+        spec.load(json.dumps(payload))
 
 
 def test_load_logging_block() -> None:
@@ -225,21 +226,11 @@ def test_a_spec_carries_exactly_one_runtime_block(blocks: tuple[str, ...]) -> No
         spec.load(json.dumps(data))
 
 
-def test_openplc_field_bus_signals_need_an_io_entry() -> None:
-    """A field-bus input or output with no variable behind it is inconsistent."""
-    data = _openplc_json()
-    block = data["openplc"]
-    assert isinstance(block, dict)
-    block["outputs"] = ["inflow", "valve"]
-    with pytest.raises(spec.SpecError, match=r"\['valve'\] have no io entry"):
-        spec.load(json.dumps(data))
-
-
 def test_load_file_rejects_non_utf8(tmp_path: Path) -> None:
     """A spec file that is not UTF-8 is a SpecError, not a decode traceback."""
     path = tmp_path / "spec.json"
-    path.write_bytes(b"\xff\xfe{}")
-    with pytest.raises(spec.SpecError, match="not UTF-8"):
+    path.write_bytes(b'{"name": "\xff"}')
+    with pytest.raises(spec.SpecError, match="not valid JSON"):
         spec.load_file(str(path))
 
 
@@ -256,11 +247,11 @@ def _with(path: tuple[str | int, ...], key: str, value: object) -> str:
 @pytest.mark.parametrize(
     ("path", "message"),
     [
-        ((), "spec: unknown key 'colour'"),
-        (("plant",), "plant: unknown key 'colour'"),
-        (("logging",), "logging: unknown key 'colour'"),
-        (("bus",), "bus: unknown key 'colour'"),
-        (("protocols", 0), r"protocols\[0\]: unknown key 'colour'"),
+        ((), "unknown key colour"),
+        (("plant",), r"unknown key plant\.colour"),
+        (("logging",), r"unknown key logging\.colour"),
+        (("bus",), r"unknown key bus\.colour"),
+        (("protocols", 0), r"unknown key protocols\[0\]\.colour"),
     ],
 )
 def test_load_rejects_an_unknown_key(path: tuple[str | int, ...], message: str) -> None:
@@ -272,23 +263,19 @@ def test_load_rejects_an_unknown_key(path: tuple[str | int, ...], message: str) 
 @pytest.mark.parametrize(
     ("path", "key", "value", "message"),
     [
-        ((), "name", "", "name must be a non-empty string"),
+        ((), "name", None, "name must be a string"),
         ((), "protocols", "nope", "protocols must be a list"),
-        (("plant",), "step_ms", 0, "plant.step_ms must be a positive integer"),
-        (("plant",), "step_ms", True, "plant.step_ms must be a positive integer"),
-        (("plant",), "fmu", 123, "plant.fmu must be a string"),
-        (("plant",), "device", 123, "plant.device must be a string"),
-        (("plant",), "fmu", "m", "exactly one source"),
-        (("plant",), "device", "mcu-a", "exactly one source"),
-        (("plant",), "sensors", "level", "plant.sensors must be a list"),
-        (("logging",), "format", "xml", "logging.format must be one of"),
-        (("logging",), "io_snapshot_interval_ms", 0, "io_snapshot_interval_ms must be a positive"),
-        (("protocols", 0), "protocol", None, r"protocols\[0\].protocol must be a non-empty string"),
-        (("logging",), "level", "loud", "logging.level must be one of"),
-        (("bus",), "exchange_timeout_ms", "5", "bus.exchange_timeout_ms must be a positive"),
-        (("protocols", 0), "role", "", r"protocols\[0\].role must be a non-empty string"),
-        (("protocols", 0), "config", {"port": 502}, r"protocols\[0\].config must be an object"),
-        (("plant",), "sensors", ["level", ""], "plant.sensors must be a list of non-empty strings"),
+        ((), "protocols", ["nope"], r"protocols\[0\] must be an object"),
+        ((), "plant", None, "plant must be an object"),
+        ((), "bus", [], "bus must be an object"),
+        (("plant",), "script", 123, r"plant\.script must be a string"),
+        (("plant",), "step_ms", "5", r"plant\.step_ms must be an integer"),
+        (("plant",), "step_ms", 1.5, r"plant\.step_ms must be an integer"),
+        (("plant",), "step_ms", True, r"plant\.step_ms must be an integer"),
+        (("plant",), "sensors", "level", r"plant\.sensors must be a list"),
+        (("plant",), "sensors", ["level", 1], r"plant\.sensors\[1\] must be a string"),
+        (("protocols", 0), "config", [], r"protocols\[0\]\.config must be an object"),
+        (("protocols", 0), "config", {"port": 5}, r"protocols\[0\]\.config\.port must be a string"),
     ],
 )
 def test_load_names_the_field_it_refuses(

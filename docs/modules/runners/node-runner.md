@@ -97,9 +97,11 @@ It is JSON in UTF-8, with durations as integer milliseconds:
 | `bus` | `exchange_timeout_ms`. |
 
 The spec carries exactly one of the `plant`, `controller` and `openplc` blocks, and that block is what
-tells the node's kind. The reader is strict: a spec with none or several is a `SpecError`, and so is
-an unknown key or a wrong type, named by its path (`plant.step_ms`, `protocols[0].role`).
-Semantic rules (signal names, addresses, the scenario graph) stay with the backend.
+tells the node's kind. `spec.py` declares the spec as dataclasses and reads it from their annotations: a
+key no field has, a missing field without a default or a value of another type is a `SpecError` that
+names the key by its path (`plant.step_ms`, `protocols[0].role`), so a runner image that does not match
+the backend fails at once. What the values may be (one plant source, a positive step, known log levels,
+signal names, addresses) the backend checks before it writes the spec.
 
 ## Data flows
 
