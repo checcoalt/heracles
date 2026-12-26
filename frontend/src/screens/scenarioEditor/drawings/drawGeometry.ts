@@ -1,4 +1,4 @@
-import { GRID } from '../topology/geometry';
+import { GRID, snap } from '../topology/geometry';
 import type { Box, Drawing, DrawingKind, DrawTool, FlowDrawing, FlowEnd, NodeBox, Side } from './types';
 
 export type Point = readonly [number, number];
@@ -44,11 +44,6 @@ export const DEFAULT_SIZE: Record<DrawTool, { width: number; height: number }> =
   label: { width: 120, height: 40 },
   image: { width: 240, height: 160 },
 };
-
-/** Snaps `v` to the grid. */
-export function snap(v: number): number {
-  return Math.round(v / GRID) * GRID;
-}
 
 /** How many other areas wholly contain an area: a nested area paints over its container. */
 function depth(d: Drawing, drawings: readonly Drawing[]): number {

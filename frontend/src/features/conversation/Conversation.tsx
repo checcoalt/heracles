@@ -1,3 +1,4 @@
+import { atEnd } from '../../hooks/atEnd';
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Banner, Button, EmptyState, Skeleton, Tag, formatFull } from '../../components';
 import { clock } from '../../format/clock';
@@ -31,9 +32,6 @@ const FOLD_CHARS = 1200;
 
 /** A request that brings more messages than this shows the last ones, with a button for the rest. */
 const FOLD_TURNS = 6;
-
-/** How close to the end, in px, still counts as at the end. */
-const SLACK = 8;
 
 /** Who speaks, by the role of the message. */
 const SPEAKERS: Readonly<Record<string, { label: string; icon: IconComponent }>> = {
@@ -272,13 +270,13 @@ export function Conversation({ action, ...options }: ConversationProps) {
   const { actor, live } = options;
   const { conversation, failure, busy, onEarlier, onRetry } = useConversation(options);
   const scroller = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
+  const following = useRef(true);
   const exchanges = conversation?.exchanges;
 
   // New calls keep a reader at the end there, and leave alone one who scrolled away or unfolded a text.
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && atEnd.current) el.scrollTop = el.scrollHeight;
+    if (el && following.current) el.scrollTop = el.scrollHeight;
   }, [exchanges, options.visible]);
 
   if (!conversation)
@@ -297,7 +295,7 @@ export function Conversation({ action, ...options }: ConversationProps) {
     );
 
   const stopFollowing = () => {
-    atEnd.current = false;
+    following.current = false;
   };
   const { earlier, unreadable } = conversation;
   const total = earlier + conversation.exchanges.length;
@@ -339,8 +337,7 @@ export function Conversation({ action, ...options }: ConversationProps) {
           aria-label={`Model calls of ${actor}`}
           tabIndex={0}
           onScroll={(e) => {
-            const el = e.currentTarget;
-            atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < SLACK;
+            following.current = atEnd(e.currentTarget);
           }}
         >
           {earlier > 0 && (

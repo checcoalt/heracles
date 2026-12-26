@@ -1,3 +1,4 @@
+import { wholePercent } from '../../format/percent';
 import { Meter } from '../../components';
 import { formatBytes } from '../../format/bytes';
 import { CpuIcon, WarningIcon } from '../../icons';
@@ -15,8 +16,6 @@ export interface HostSectionProps {
   failed?: boolean;
   readAt?: Date | undefined;
 }
-
-const pct = (n: number) => `${String(Math.round(n))}%`;
 
 /** Host load: CPU with its per-core bars, memory, and the free space of the scenarios folder. */
 export function HostSection({ usage, cpuHigh, failed: stale = false, readAt }: HostSectionProps) {
@@ -47,7 +46,7 @@ export function HostSection({ usage, cpuHigh, failed: stale = false, readAt }: H
           max={100}
           warnAt={HIGH_PERCENT}
           warning={cpuHigh}
-          valueText={usage ? pct(usage.cpuPercent) : ''}
+          valueText={usage ? wholePercent(usage.cpuPercent) : ''}
           detail={usage ? `of ${String(usage.cores.length)} cores` : undefined}
         >
           {usage && <CoreBars cores={usage.cores} />}
@@ -62,7 +61,7 @@ export function HostSection({ usage, cpuHigh, failed: stale = false, readAt }: H
           valueText={usage ? formatBytes(usage.memUsedBytes) : ''}
           detail={
             usage
-              ? `used of ${formatBytes(usage.memTotalBytes)} (${pct((usage.memUsedBytes / usage.memTotalBytes) * 100)})`
+              ? `used of ${formatBytes(usage.memTotalBytes)} (${wholePercent((usage.memUsedBytes / usage.memTotalBytes) * 100)})`
               : undefined
           }
         />

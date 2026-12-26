@@ -377,10 +377,12 @@
   white-space: nowrap;
 }
 
-.sc-ed-canvasbar__sep {
+/* The line between two groups of a bar over the canvas. */
+.sc-ed-sep {
   flex: none;
+  align-self: stretch;
   width: var(--size-border-thin);
-  height: var(--space-5);
+  margin: var(--space-1) var(--space-half);
   background: var(--border-divider);
 }
 

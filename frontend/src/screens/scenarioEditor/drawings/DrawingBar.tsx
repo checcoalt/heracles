@@ -193,7 +193,7 @@ export function DrawingBar({
           ]}
         />
       )}
-      <span className="sc-draw-bar__sep" aria-hidden />
+      <span className="sc-ed-sep" aria-hidden />
       {d.kind === 'area' && canFit && !d.locked && (
         <Button label="Fit to nodes" icon={FitIcon} iconOnly variant="ghost" onClick={onFit} />
       )}

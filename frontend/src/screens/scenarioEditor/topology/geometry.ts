@@ -118,7 +118,7 @@ function out(edge: Edge): -1 | 1 {
 }
 
 /** Snaps `v` to the grid. */
-function snap(v: number): number {
+export function snap(v: number): number {
   return Math.round(v / GRID) * GRID;
 }
 

@@ -1,6 +1,7 @@
 import { count } from '../../../format/plural';
 import { useState } from 'react';
-import { boxOf, fitAround, snap } from '../drawings/drawGeometry';
+import { boxOf, fitAround } from '../drawings/drawGeometry';
+import { snap } from '../topology/geometry';
 import type { Box, Drawing, DrawTool } from '../drawings/types';
 import type { Conditioning } from '../../../api/conditioning';
 import {

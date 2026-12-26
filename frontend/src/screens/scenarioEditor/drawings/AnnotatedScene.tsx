@@ -8,7 +8,7 @@ import {
   useContext,
 } from 'react';
 import { ViewportContext } from '../canvas/viewportStore';
-import { NODE_SIZE, GRID, formOffset } from '../topology/geometry';
+import { NODE_SIZE, GRID, formOffset, snap } from '../topology/geometry';
 import { TopologyScene, type TopologySceneProps } from '../topology/TopologyScene';
 import { DrawingBar } from './DrawingBar';
 import { DrawingItem, type DrawingPart } from './DrawingItem';
@@ -32,7 +32,6 @@ import {
   reorder,
   resizeBox,
   settle,
-  snap,
   stepResize,
   type Band,
   type Guide,

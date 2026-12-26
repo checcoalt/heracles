@@ -83,13 +83,6 @@
   font: var(--type-label);
 }
 
-.sc-canvas__sep {
-  align-self: stretch;
-  width: var(--size-border-thin);
-  margin: var(--space-1) var(--space-half);
-  background: var(--border-divider);
-}
-
 .sc-canvas__picker {
   position: absolute;
   top: var(--space-4);

@@ -433,13 +433,6 @@
   white-space: nowrap;
 }
 
-.sc-draw-bar__sep {
-  align-self: stretch;
-  width: var(--size-border-thin);
-  margin: var(--space-1) var(--space-half);
-  background: var(--border-divider);
-}
-
 .sc-draw-bar__note {
   padding: 0 var(--space-2);
   font: var(--type-data);

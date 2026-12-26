@@ -90,7 +90,7 @@ export function CanvasBar({
         aria-keyshortcuts="N"
         onClick={onToggleLibrary}
       />
-      <span className="sc-ed-canvasbar__sep" aria-hidden />
+      <span className="sc-ed-sep" aria-hidden />
       <Button
         label={locked ? `Undo is off. ${locked}` : (undoLabel ?? 'Nothing to undo')}
         icon={UndoIcon}
@@ -109,7 +109,7 @@ export function CanvasBar({
         aria-keyshortcuts="Control+Shift+Z"
         onClick={onRedo}
       />
-      <span className="sc-ed-canvasbar__sep" aria-hidden />
+      <span className="sc-ed-sep" aria-hidden />
       <Button
         label="Zoom out"
         icon={ZoomOutIcon}
@@ -141,7 +141,7 @@ export function CanvasBar({
         }}
       />
       <Button label="Fit to content" icon={FitIcon} iconOnly variant="ghost" size="sm" onClick={onFit} />
-      <span className="sc-ed-canvasbar__sep" aria-hidden />
+      <span className="sc-ed-sep" aria-hidden />
       <Menu label="Draw" icon={DrawIcon} iconOnly={compact} variant="ghost" size="sm" entries={draw} />
       <Menu
         label="View"
