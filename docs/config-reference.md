@@ -162,7 +162,7 @@ Wireless links on `mac80211_hwsim`. All durations and sizes positive.
 | `work_dir` | `"var/wireless"` | Where the `hostapd` and `wpa_supplicant` daemons' configurations, secrets and logs are written, one subdirectory per radio. Required. |
 | `daemon_stop_timeout` | `"3s"` | Grace a daemon gets on `SIGTERM` before it is killed. |
 | `radio_rename_timeout` | `"5s"` | Wait for a moved radio's interface to appear in its new network namespace, and for the radios of a stopped node to return to the host. |
-| `radio_rename_poll_interval` | `"50ms"` | Interval of that check. |
+| `radio_rename_poll_interval` | `"50ms"` | How often a moved radio's interface is looked for in its new network namespace. |
 | `daemon_start_grace` | `"500ms"` | Time a started daemon must stay alive to count as started. |
 | `daemon_log_tail_bytes` | `2048` | Bytes of the daemon log quoted when it fails to start. |
 
@@ -219,13 +219,13 @@ A scenario's local version control. All limits positive.
 | `import_max_bytes` | `268435456` | Object bytes replicated from a source repository. |
 | `import_max_objects` | `200000` | Objects replicated from a source repository. |
 | `subtree_max_files` | `5000` | Files of a scenario imported from a repository or an archive, applied or committed. In an archive, folders count too. |
-| `subtree_max_file_bytes` | `67108864` | Size of one file of such a scenario. |
-| `subtree_max_bytes` | `268435456` | Total size of its files. |
-| `subtree_max_path_bytes` | `1024` | Length of one path in it, relative to `src/`. |
+| `subtree_max_file_bytes` | `67108864` | Size of one file of a scenario imported, applied or committed. |
+| `subtree_max_bytes` | `268435456` | Total size of the files of a scenario imported, applied or committed. |
+| `subtree_max_path_bytes` | `1024` | Length of the path, relative to `src/`, of a file of a scenario imported, applied or committed. |
 | `branch_name_max_bytes` | `200` | Length of a branch name. |
 | `diff_max_bytes` | `262144` | Text of the diff shown for one file, and for all the files of a commit review together. A file that does not fit is shown without its diff; the commit records it whole. |
 | `diff_max_file_bytes` | `1048576` | Largest file that gets a textual diff. |
-| `diff_timeout` | `"2s"` | Time spent computing that text. Past it a file rewritten from top to bottom shows as removed and added whole, and the remaining files of a review show no diff. |
+| `diff_timeout` | `"2s"` | Time spent computing the text of a diff. Past it a file rewritten from top to bottom shows as removed and added whole, and the remaining files of a review show no diff. |
 | `operation_timeout` | `"120s"` | Budget of one local version-control operation. |
 | `preparation_ttl` | `"15m"` | Validity of a commit preparation. A scenario has one: a new one replaces it. |
 | `commit_message_max_bytes` | `65536` | Length of a commit message. |
@@ -252,7 +252,7 @@ The integration runs only on a personal local installation: `api.address` must b
 | `session_max_lifetime` | `"12h"` | Lifetime of a browser session. |
 | `max_sessions` | `32` | Browser sessions held at once. |
 | `session_poll_interval` | `"5s"` | How often a browser tab re-reads its session while an account is connected. Whole milliseconds, at least 1. |
-| `attempt_poll_interval` | `"2s"` | How often it re-reads during an authorization. Whole milliseconds, at least 1. |
+| `attempt_poll_interval` | `"2s"` | How often a browser tab re-reads its session during an authorization. Whole milliseconds, at least 1. |
 | `fetch_max_bytes` | `268435456` | Bytes one remote Git operation reads from GitHub. |
 | `fetch_max_objects` | `200000` | Objects a received packfile may declare. |
 | `object_max_bytes` | `67108864` | Inflated size of one received object. |
@@ -314,7 +314,7 @@ The experiment observer, which records a run of a deployed scenario. Always vali
 | :--- | :--- | :--- |
 | `chunk_bytes` | `47185920` | Size at which every append-only stream of a run (captures, logs, JSON lines) is split into numbered files. Positive. |
 | `min_free_bytes` | `2147483648` | Free space on the scenarios' filesystem below which a recorded scenario is paused, so nothing goes unrecorded; it is resumed only above it. A run has no other limit. It leaves room for the teardown, which copies the nodes' files into the run. The scenario warns under `[diagnostics] min_free_bytes`, and again under twice this value. Positive. |
-| `space_check_interval` | `"1s"` | How often a recorded scenario checks that space. Positive. |
+| `space_check_interval` | `"1s"` | How often a recorded scenario checks the free space on the scenarios' filesystem. Positive. |
 | `signal_sample_interval` | `"100ms"` | How often signal values are recorded. Positive. |
 | `actor_workspace` | `"/home/agent/workspace"` | Directory inside every `actor` node copied into the run at teardown. A clean absolute path other than `/`, or empty for none. |
 | `media_queue_records` | `65536` | CAN records that may wait to be written; past it a record is dropped and counted. Positive. |

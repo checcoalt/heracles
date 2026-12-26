@@ -36,7 +36,7 @@ import { GitHubAccount } from './parts/GitHubAccount';
 import { HardwareMaps } from './parts/HardwareMaps';
 import { ImagePins } from './parts/ImagePins';
 import { SettingField } from './SettingField';
-import { SETTINGS } from './settingsSchema';
+import { SETTINGS } from './catalogue';
 import { toToml } from './toml';
 import {
   ConfigRejectedError,

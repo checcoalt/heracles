@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkKey, checkMap, mapEntryErrors } from './checks';
 import { GROUPS, groupOfKey } from './groups';
-import { SETTINGS } from './settingsSchema';
+import { SETTINGS } from './catalogue';
 import { toToml } from './toml';
 import type { ConfigValue } from './types';
 import { checkDuration } from './validate';
