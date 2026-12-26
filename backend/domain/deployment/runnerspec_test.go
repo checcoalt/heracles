@@ -260,8 +260,7 @@ func TestResolveSrcPathRejectsSymlinkEscape(t *testing.T) {
 // TestCompileCanopenSlaveResolvesIfaceAndNodeID checks a slave binding's
 // authored "bus" resolves into the vcan interface canbus.Manager actually
 // creates (vcan0 for the first CAN bus) and "node_id" into the node's
-// 1-indexed position among the bus's members. "interval", an unrelated
-// config key, must survive untouched.
+// 1-indexed position among the bus's members.
 func TestCompileCanopenSlaveResolvesIfaceAndNodeID(t *testing.T) {
 	buses := []schema.Bus{
 		{Name: "canbus-01", Kind: schema.BusKindCAN, Members: []string{"plc1", "plc2"}},
@@ -272,7 +271,7 @@ func TestCompileCanopenSlaveResolvesIfaceAndNodeID(t *testing.T) {
 		Protocols: []schema.ProtocolBinding{{
 			Protocol: scenario.CanopenProtocol,
 			Role:     scenario.CanopenRoleSlave,
-			Config:   map[string]string{"bus": "canbus-01", "interval": "2.0"},
+			Config:   map[string]string{"bus": "canbus-01"},
 			Signals:  map[string]string{"level": "sdo:0x2000"},
 		}},
 	}
@@ -291,9 +290,6 @@ func TestCompileCanopenSlaveResolvesIfaceAndNodeID(t *testing.T) {
 	}
 	if cfg["node_id"] != "2" {
 		t.Fatalf("config[node_id] = %v, want 2 (plc2's position on the bus)", cfg["node_id"])
-	}
-	if cfg["interval"] != "2.0" {
-		t.Fatalf("config[interval] = %v, want it carried through unchanged", cfg["interval"])
 	}
 	if _, ok := cfg["bus"]; ok {
 		t.Fatalf("config[bus] must not reach the runner: %v", cfg)

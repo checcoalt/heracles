@@ -792,6 +792,56 @@ def test_a_controller_publishes_nothing_before_its_first_scan(
         thread.join(timeout=5)
 
 
+def test_a_server_shows_and_takes_values_at_its_nodes_step(bus_front: FakeFront) -> None:
+    """A client reads what the last step left, and what it writes reaches the next steps."""
+    port = _free_port()
+    script = (
+        "n = [0]\n"
+        "def scan(io, dt):\n"
+        "    n[0] += 1\n"
+        "    io.data.write('count', n[0])\n"
+        "    io.data.write('echo', io.data.read('command'))\n"
+    )
+    points = {"count": "hr:0:uint16", "echo": "hr:1:uint16", "command": "hr:2:uint16:output"}
+    server = {
+        "protocol": "modbus_tcp",
+        "role": "server",
+        "config": {"host": "127.0.0.1", "port": str(port)},
+        "signals": points,
+    }
+    controller = {"script": script, "step_ms": 20}
+    spec = {**_IDLE_JSON, "controller": controller, "protocols": [server]}
+    runtime = NodeRuntime(load(json.dumps(spec)))
+    thread = threading.Thread(target=runtime.run, daemon=True)
+    thread.start()
+    try:
+        assert _wait_until(lambda: runtime._stacks[0].is_running)
+        with ModbusTcpClient("127.0.0.1", port=port) as client:
+            first = client.read_holding_registers(0, count=1).registers[0]
+            client.write_register(2, 7)
+            # Sooner than the 1 s a client waits between two polls
+            assert _wait_until(
+                lambda: client.read_holding_registers(0, count=2).registers >= [first + 10, 7], 0.8
+            )
+            assert client.read_holding_registers(1, count=1).registers == [7]
+    finally:
+        runtime.stop()
+        thread.join(timeout=5)
+
+
+def test_a_client_keeps_its_own_interval() -> None:
+    """A client polls at the interval its binding sets, whatever its node's step."""
+    client = {
+        "protocol": "modbus_tcp",
+        "role": "client",
+        "config": {"host": "127.0.0.1", "port": "502", "interval": "0.5"},
+    }
+    runtime = NodeRuntime(load(json.dumps({**_IDLE_JSON, "protocols": [client]})))
+    stack = runtime._stacks[0]
+    assert isinstance(stack, ModbusStack)
+    assert stack._interval == 0.5
+
+
 def test_a_late_node_joins_on_the_grid(bus_front: FakeFront) -> None:
     """A node asking for its start after it passed steps at the next grid instant."""
     bus_front.start_ns = time.monotonic_ns() - 1_050_000_000

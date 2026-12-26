@@ -256,6 +256,22 @@ def _hex_or_decimal(raw: str) -> int:
     return int(raw, 0)
 
 
+#: The roles that hold the node's values for others to read and write. Not a DNP3
+#: outstation: its interval is how often it looks for events, which its buffer bounds.
+_SERVING_ROLES = frozenset({"server", "slave"})
+
+
+def _at_node_step(binding: ProtocolBinding, step_s: float) -> ProtocolBinding:
+    """Return a serving binding with the node's step as its interval, any other as it is.
+
+    A device answers with the values of its last scan, so how often a server
+    exchanges them with the node is not a setting; how often a client polls is.
+    """
+    if binding.role not in _SERVING_ROLES:
+        return binding
+    return replace(binding, config={**binding.config, "interval": str(step_s)})
+
+
 def _build_stack(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
     """Build the protocol stack a binding describes.
 
@@ -637,7 +653,8 @@ class NodeRuntime:
         try:
             self._bus = _build_bus(spec, self._backend)
             self._stacks: list[ProtocolStack] = [
-                _build_stack(b, self._backend) for b in spec.protocols
+                _build_stack(_at_node_step(b, self._stepper.dt), self._backend)
+                for b in spec.protocols
             ]
         except BaseException:
             # The stepper may hold a serial port or an FMU instance.
