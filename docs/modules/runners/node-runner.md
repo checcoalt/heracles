@@ -120,6 +120,7 @@ sequenceDiagram
     Main->>RT: run()
     RT->>Stacks: prepare()
     RT->>Bus: connect()
+    RT->>Bus: SET_ALL (a simulated plant's initial sensors)
     RT->>Bus: WAIT_START node
     Bus-->>RT: START start_ns
     loop every grid instant start_ns + k*dt
@@ -137,9 +138,10 @@ sequenceDiagram
 
 `main` loads the spec and configures logging from it; a usage error exits 2 and a spec
 error exits 1, each with one line on stderr. `run` prepares the stacks (a slow server is built
-before the start instant), connects to the bus and blocks in `WAIT_START` until the backend sets the
-scenario's start instant on CLOCK_MONOTONIC. The loop then runs pull, step and push on the grid
-`start_ns + k * dt`. The first step is the first grid instant not yet passed, so a late or restarted
+before the start instant), connects to the bus, publishes the initial sensors of a script or FMU
+plant, and blocks in `WAIT_START` until the backend sets the scenario's start instant on
+CLOCK_MONOTONIC. A controller's first step therefore reads the initial sensors, not zeros, of every
+plant ready by the start. The loop then runs pull, step and push on the grid `start_ns + k * dt`. The first step is the first grid instant not yet passed, so a late or restarted
 node keeps the scenario's phase; an overrun skips the instants it missed instead of bursting. Stacks
 start right after the first step, so no client ever reads a value the runtime has not computed.
 Every part is released however `run` ends, and a failing release is a WARN line, not an error.

@@ -119,6 +119,8 @@ class PlantSim(Stepper):
     Identical updates require identical model state, behavior, and input samples.
     """
 
+    has_initial_outputs = True
+
     def __init__(
         self,
         model: PlantModel,

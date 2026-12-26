@@ -188,6 +188,8 @@ class FmuPlant(Stepper):
     The FMU-backed counterpart of `runtimes.plant.PlantSim`.
     """
 
+    has_initial_outputs = True
+
     def __init__(
         self,
         path: str,

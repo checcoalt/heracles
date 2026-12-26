@@ -748,6 +748,50 @@ def test_nodes_with_different_steps_tick_together_from_the_start(
             assert (at - start_ns) % period_ns < tolerance_ns
 
 
+@pytest.mark.parametrize("source", ["script", "fmu"])
+def test_a_plants_initial_sensors_reach_the_bus_before_the_start(
+    fake_front: Callable[..., FakeFront],
+    tmp_path: Path,
+    tank_fmu: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+) -> None:
+    """A plant publishes its initial sensors, then waits, so every first step reads them."""
+    monkeypatch.setattr("runner.node._BUS_SOCKET", str(tmp_path / "bus.sock"))
+    front = fake_front(hold=True)
+    script = _PLANT_SCRIPT.replace("'level': 0.0", "'level': 50.0")
+    plant = _plant_spec(script=script) if source == "script" else _plant_spec(fmu=str(tank_fmu))
+    runtime = NodeRuntime(load(plant))
+    initial = runtime._backend.read_point(PointRef("level"))
+    thread = threading.Thread(target=runtime.run, daemon=True)
+    thread.start()
+    try:
+        assert _wait_until(lambda: bool(front.waiting))
+        assert front.requests == [f"SET_ALL level={initial}", "WAIT_START tank"]
+    finally:
+        runtime.stop()
+        thread.join(timeout=5)
+
+
+def test_a_controller_publishes_nothing_before_its_first_scan(
+    fake_front: Callable[..., FakeFront], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A controller, which may restart mid-run, does not zero its outputs while it waits."""
+    monkeypatch.setattr("runner.node._BUS_SOCKET", str(tmp_path / "bus.sock"))
+    front = fake_front(hold=True)
+    script = "OUTPUTS = ('pump',)\ndef scan(io, dt):\n    io.bus.write('pump', 1.0)\n"
+    controller = {"script": script, "outputs": ["pump"], "step_ms": 10}
+    runtime = NodeRuntime(load(json.dumps({**_IDLE_JSON, "controller": controller})))
+    thread = threading.Thread(target=runtime.run, daemon=True)
+    thread.start()
+    try:
+        assert _wait_until(lambda: bool(front.waiting))
+        assert front.requests == ["WAIT_START plc"]
+    finally:
+        runtime.stop()
+        thread.join(timeout=5)
+
+
 def test_a_late_node_joins_on_the_grid(bus_front: FakeFront) -> None:
     """A node asking for its start after it passed steps at the next grid instant."""
     bus_front.start_ns = time.monotonic_ns() - 1_050_000_000

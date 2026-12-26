@@ -2,9 +2,9 @@
 
 `NodeRuntime` builds the node's process memory, stepper (a PLC scan, a plant
 integrator or an idle step), field-bus client and protocol stacks. `run`
-registers with the bus, waits for the scenario's start instant, then pulls,
-steps and pushes on the grid ``start + k * dt`` until stopped; the stacks start
-right after the first step. Each protocol's module, and the FMU and serial
+publishes a simulated plant's initial sensors, waits for the scenario's start
+instant, then pulls, steps and pushes on the grid ``start + k * dt`` until
+stopped; the stacks start right after the first step. Each protocol's module, and the FMU and serial
 ones, are imported by the function that builds that part, so a node loads only
 the libraries it uses. An openplc node runs the same parts inside the
 OpenPLC runtime (`runner.openplc`) over the PLC's image table.
@@ -679,12 +679,15 @@ class NodeRuntime:
             self._teardown()
 
     def _prepare(self) -> None:
-        """Prepare every stack, then connect the bus."""
+        """Prepare every stack, connect the bus and publish the outputs that have initial values."""
         for stack in self._stacks:
             stack.prepare()
             self._logger.log(TRACE, "stack prepared", extra={"stack": type(stack).__name__})
         self._bus.connect()
         self._logger.log(TRACE, "field bus connected", extra={"node": self._name})
+        # Before it asks for the start, so a controller's first step finds no sensor still at zero
+        if self._stepper.has_initial_outputs:
+            self._bus.push()
 
     def _start_stacks(self) -> None:
         """Start every stack: open its transport and begin serving or polling."""
