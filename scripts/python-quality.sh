@@ -48,12 +48,12 @@ if [[ -n "$CHECK_DIR" ]]; then
 else
     while IFS= read -r -d '' file; do
         PROJECTS+=("$(dirname "$file")")
-    done < <(find "$REPO_ROOT" -name pyproject.toml -not -path "${REPO_ROOT}/tools/*" -not -path '*/.*' \
+    done < <(find "$REPO_ROOT" -name pyproject.toml -not -path "${REPO_ROOT}/tools/*" -not -path "${REPO_ROOT}/.*" -not -path "${REPO_ROOT}/*/.*" \
         -not -path '*/node_modules/*' -not -path '*/target/*' -print0 | sort -z)
 fi
 if [[ ${#PROJECTS[@]} -eq 0 ]]; then
-    _log_info "No Python projects found."
-    exit 0
+    _log_failed "No Python projects found."
+    exit 1
 fi
 
 BASE="$(_diff_base)"
