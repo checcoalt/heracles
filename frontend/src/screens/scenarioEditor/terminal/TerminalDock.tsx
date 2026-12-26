@@ -1,16 +1,7 @@
 import type { Sample } from '../../../hooks/useSampled';
 import { count } from '../../../format/plural';
-import {
-  Fragment,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type DragEvent,
-  type KeyboardEvent,
-  type PointerEvent,
-} from 'react';
-import { Banner, Button, EmptyState, logText, Tag, type MenuEntry } from '../../../components';
+import { Fragment, useEffect, useId, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { Banner, Button, EmptyState, logText, ResizeHandle, Tag, type MenuEntry } from '../../../components';
 import {
   AssistantIcon,
   ChevronDownIcon,
@@ -24,7 +15,7 @@ import {
 } from '../../../icons';
 import { Conversation } from '../../../features/conversation/Conversation';
 import type { TerminalTab } from '../types';
-import { afterClose, clampSplit, isFixed, shownIn, splitAfterKey, splitGroups } from './layout';
+import { afterClose, isFixed, shownIn, splitGroups } from './layout';
 import { problemCounts } from './logFilter';
 import { PlainLogPanel, StructuredLogPanel } from './LogPanels';
 import { logFileName, saveText } from './logText';
@@ -117,14 +108,13 @@ export function TerminalDock({
   initial = {},
 }: TerminalDockProps) {
   const base = useId();
-  const groupsBox = useRef<HTMLDivElement>(null);
   const [second, setSecond] = useState<readonly string[]>(initial.second ?? []);
   const [wanted, setWanted] = useState<readonly [string | undefined, string | undefined]>([
     selected,
     initial.second?.[0],
   ]);
   const [focusGroup, setFocusGroup] = useState<Group>(0);
-  const [split, setSplit] = useState(clampSplit(initial.split ?? 50));
+  const [split, setSplit] = useState(initial.split ?? 50);
   const [views, setViews] = useState<Readonly<Record<string, Partial<LogViewState>>>>(initial.views ?? {});
   // Why each shell's connection closed, until it is reconnected or its tab closes.
   const [shellClosed, setShellClosed] = useState<Readonly<Record<string, string>>>(initial.shellClosed ?? {});
@@ -354,19 +344,6 @@ export function TerminalDock({
     }
   };
 
-  const onSplitKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const next = splitAfterKey(split, e.key, e.shiftKey);
-    if (next === undefined) return;
-    e.preventDefault();
-    setSplit(next);
-  };
-  const onSplitPointer = (e: PointerEvent<HTMLDivElement>) => {
-    const box = groupsBox.current;
-    if (!box || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-    const r = box.getBoundingClientRect();
-    if (r.width > 0) setSplit(clampSplit(((e.clientX - r.left) / r.width) * 100));
-  };
-
   // Where a dragged tab can go: beside the only group, or into the other one.
   const dragTab = tabs.find((t) => t.id === dragging);
   const dropTo: Group | undefined =
@@ -442,28 +419,24 @@ export function TerminalDock({
 
   return (
     <section className={sectionClass} aria-label="Terminal" {...sized}>
-      <div className="sc-term__groups" ref={groupsBox}>
+      <div className="sc-term__groups">
         {([0, 1] as const)
           .filter((g) => g === 0 || two)
           .map((g) => (
             <Fragment key={g}>
-              {/* Between the groups: drag or arrow keys to share the width */}
+              {/* Between the groups, which share the width */}
               {g === 1 && (
-                <div
-                  className="sc-term__splitter"
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="Resize the groups"
-                  aria-valuenow={split}
-                  aria-valuemin={20}
-                  aria-valuemax={80}
-                  aria-controls={`${base}-group-0`}
-                  tabIndex={0}
-                  onKeyDown={onSplitKey}
-                  onPointerDown={(e) => {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  }}
-                  onPointerMove={onSplitPointer}
+                <ResizeHandle
+                  label="Resize the groups"
+                  controls={`${base}-group-0`}
+                  axis="x"
+                  grow={1}
+                  percent
+                  size={split}
+                  min={20}
+                  max={80}
+                  initial={50}
+                  onChange={setSplit}
                 />
               )}
               <div

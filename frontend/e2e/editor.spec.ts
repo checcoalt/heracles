@@ -227,3 +227,20 @@ test('An empty scenario says how to start, and leads to the first tutorial', asy
   await page.getByRole('link', { name: 'Open the first tutorial' }).click({ timeout: 5000 });
   await expect(page).toHaveURL(/\/tutorials$/);
 });
+
+test('The edge of the node library is grabbed from the canvas side, not over its scrollbar', async ({
+  page,
+}) => {
+  await standInBackend(page, {});
+  await page.goto('/scenarios/modbus-lab');
+  const edge = await page.getByRole('separator', { name: 'Resize the node library' }).boundingBox();
+  if (!edge) throw new Error('the library has no edge to grab');
+  /** Whether the pointer would grab the edge at `x` px from it. */
+  const grabs = (x: number) =>
+    page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.getAttribute('role') === 'separator', [
+      edge.x + x,
+      edge.y + edge.height / 2,
+    ] as const);
+  expect(await grabs(-5)).toBe(false);
+  expect(await grabs(8)).toBe(true);
+});

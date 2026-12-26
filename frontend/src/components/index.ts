@@ -36,7 +36,7 @@ export { Progress, Steps } from './Progress';
 export type { ProgressProps, StepItem, StepState, StepsProps } from './Progress';
 export { Table } from './Table';
 export type { Column, SortDirection, TableProps } from './Table';
-export { Tabs } from './Tabs';
+export { Tab, Tabs } from './Tabs';
 export type { TabItem, TabsProps } from './Tabs';
 export { Accordion } from './Accordion';
 export type { AccordionProps, AccordionSection } from './Accordion';

@@ -68,6 +68,16 @@
   background: var(--accent-fg);
 }
 
+/* Small: as high as its row, whose lower edge the line follows. */
+.hs-tab--sm {
+  min-height: 0;
+  font: var(--type-label);
+}
+
+.hs-tab--sm::after {
+  bottom: 0;
+}
+
 /* A count after the label, such as the number of nodes or open problems. */
 .hs-tab__count {
   min-width: var(--size-icon-md);

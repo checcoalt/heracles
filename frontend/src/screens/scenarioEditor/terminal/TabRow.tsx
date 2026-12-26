@@ -1,6 +1,6 @@
 import { count } from '../../../format/plural';
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
-import { Menu, type MenuEntry } from '../../../components';
+import { Menu, Tab, type MenuEntry } from '../../../components';
 import {
   ActivityIcon,
   AssistantIcon,
@@ -111,16 +111,14 @@ export function TabRow({
           const fixed = isFixed(t);
           const KindIcon = KIND_ICON[t.kind];
           return (
-            <button
+            <Tab
               key={t.id}
-              type="button"
-              role="tab"
               id={tabId(t.id)}
               className="sc-term-tab"
-              aria-selected={selected}
+              selected={selected}
+              size="sm"
               aria-controls={panelId(t.id)}
               aria-describedby={p.text || !fixed ? `${tabId(t.id)}-desc` : undefined}
-              tabIndex={selected ? 0 : -1}
               draggable={!fixed}
               onClick={() => {
                 onSelect(t.id);
@@ -170,7 +168,7 @@ export function TabRow({
                   <CloseIcon className="hs-icon" />
                 </span>
               )}
-            </button>
+            </Tab>
           );
         })}
       </div>

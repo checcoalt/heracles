@@ -150,17 +150,20 @@ describe('TerminalDock tabs', () => {
     );
   });
 
-  it('resizes the groups from the splitter with the arrows, Shift for a larger step', async () => {
-    render(<Dock initial={{ second: ['plc-1-shell'] }} />);
-    const splitter = screen.getByRole('separator', { name: 'Resize the groups' });
-    expect(splitter.getAttribute('aria-valuenow')).toBe('50');
-    splitter.focus();
+  it('shares the width between the groups from the line between them, and halves it on a double click', async () => {
+    render(<Dock initial={{ second: ['plc-1-shell'], split: 40 }} />);
+    const handle = screen.getByRole('separator', { name: 'Resize the groups' });
+    expect(handle.getAttribute('aria-valuenow')).toBe('40');
+    handle.focus();
+    // In percent of the dock, not in pixels.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
     await userEvent.keyboard('{ArrowRight}');
-    expect(splitter.getAttribute('aria-valuenow')).toBe('52');
-    await userEvent.keyboard('{Shift>}{ArrowLeft}{/Shift}');
-    expect(splitter.getAttribute('aria-valuenow')).toBe('42');
+    expect(handle.getAttribute('aria-valuenow')).toBe('42');
+    vi.restoreAllMocks();
     await userEvent.keyboard('{End}');
-    expect(splitter.getAttribute('aria-valuenow')).toBe('80');
+    expect(handle.getAttribute('aria-valuenow')).toBe('80');
+    fireEvent.doubleClick(handle);
+    expect(handle.getAttribute('aria-valuenow')).toBe('50');
   });
 
   it('drops a dragged node tab beside the only group', () => {

@@ -1,5 +1,5 @@
 import { fireEvent, render, renderHook, act, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clampSize, sizeAfterKey } from './resize';
 import { ResizeHandle } from './ResizeHandle';
 import { usePanelSize } from './usePanelSize';
@@ -48,6 +48,65 @@ describe('ResizeHandle', () => {
     expect(size).toBe(272);
     fireEvent.doubleClick(handle);
     expect(size).toBe(256);
+  });
+});
+
+describe('ResizeHandle between two parts', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('counts in percent of what the parts share, by key and by drag', () => {
+    // 1000 px wide: 16 px are 1.6 percent.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    HTMLElement.prototype.hasPointerCapture = () => true;
+    const onChange = vi.fn();
+    render(
+      <ResizeHandle
+        label="Resize the groups"
+        controls="first"
+        axis="x"
+        grow={1}
+        percent
+        size={50}
+        min={20}
+        max={80}
+        initial={50}
+        onChange={onChange}
+      />,
+    );
+    const handle = screen.getByRole('separator', { name: 'Resize the groups' });
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenLastCalledWith(52);
+    fireEvent.keyDown(handle, { key: 'ArrowLeft', shiftKey: true });
+    expect(onChange).toHaveBeenLastCalledWith(44);
+    fireEvent.pointerDown(handle, { button: 0, clientX: 500 });
+    fireEvent.pointerMove(handle, { clientX: 620 });
+    expect(onChange).toHaveBeenLastCalledWith(62);
+    fireEvent.pointerMove(handle, { clientX: 990 });
+    expect(onChange).toHaveBeenLastCalledWith(80);
+  });
+
+  it('moves by at least one percent, however wide the parent', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(4000);
+    const onChange = vi.fn();
+    render(
+      <ResizeHandle
+        label="Resize the groups"
+        controls="first"
+        axis="x"
+        grow={1}
+        percent
+        size={50}
+        min={20}
+        max={80}
+        initial={50}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole('separator'), { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenLastCalledWith(51);
   });
 });
 

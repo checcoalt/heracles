@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { useState } from 'react';
+import { Tab } from './Tab';
 import { Tabs, type TabItem } from './Tabs';
 
 const TABS: readonly TabItem[] = [
@@ -43,4 +44,18 @@ export const Narrow: Story = {
       </div>
     ),
   ],
+};
+
+/** One tab alone, in the small size: a tool panel builds its own row with it. */
+export const SmallTabs: Story = {
+  render: () => (
+    <div role="tablist" aria-label="Logs" style={{ display: 'flex', height: 'var(--size-control-lg)' }}>
+      <Tab selected size="sm">
+        Deploy
+      </Tab>
+      <Tab selected={false} size="sm">
+        plc-1 logs
+      </Tab>
+    </div>
+  ),
 };

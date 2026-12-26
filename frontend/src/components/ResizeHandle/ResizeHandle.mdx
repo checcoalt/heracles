@@ -7,15 +7,18 @@ import * as Stories from './ResizeHandle.stories';
 
 In code: `ResizeHandle` with `label`, `controls` (the panel's id), `axis` (`x` sets a width, `y` a
 height), `grow` (1 when moving right or down enlarges the panel, -1 otherwise), `size`, `min`,
-`max`, `initial` and `onChange`; and `usePanelSize(key, initial, min, max)`, which keeps the size
+`max`, `initial` and `onChange`, and `percent` for a line between two parts, whose sizes are percents
+of their parent; and `usePanelSize(key, initial, min, max)`, which keeps the size
 in this browser between visits.
 
 The edge of every panel that opens beside or under the main area: the node library, files, the
-YAML and details panels, version control, problems, the terminal dock.
+YAML and details panels, version control, problems, the terminal dock; and the line between the two
+groups of the terminal.
 
 ## Anatomy
 
-A thin line in the divider color along the panel's edge, with a grab area 8 px wider than the line.
+A thin line in the divider color along the panel's edge, with a grab area 12 px wide beside it,
+away from the panel, whose scrollbar stays free.
 On hover, while dragging and on focus it turns to the accent; on focus it also shows the focus
 ring. The cursor says which way it moves.
 
@@ -23,7 +26,7 @@ ring. The cursor says which way it moves.
 
 - **Pointer:** drag to resize; the panel follows the pointer and stops at its bounds.
 - **Keyboard:** Tab reaches the handle (`role="separator"`, with its size as the value). The arrows
-  along its axis move it 16 px, 64 px with Shift; Home and End go to the bounds; Enter returns to
+  along its axis move it 16 px, 64 px with Shift, never less than one percent when it counts in `percent`; Home and End go to the bounds; Enter returns to
   the default.
 - **Double click:** returns to the default.
 - **Memory:** with `usePanelSize`, each panel keeps its size in this browser; a saved size outside
