@@ -91,7 +91,7 @@ func TestGetTreeListsRecursivelyWithinItsOwnLimit(t *testing.T) {
 		t.Fatalf("tree URL = %q", got)
 	}
 	// The listing has its own byte limit, separate from the client's.
-	cl.listingMaxBytes = 16
+	cl, _ = newTestClient(t, http.StatusOK, strings.Repeat(" ", maxListingBytes)+body)
 	if _, err := cl.GetTree(context.Background(), testAccessToken, "alice", "scenarios", "main"); !errors.Is(err, ErrInvalidResponse) {
 		t.Fatalf("GetTree over its limit = %v", err)
 	}

@@ -25,6 +25,7 @@ const CTX = {
   ),
   buses: [{ name: 'can-a', members: ['plc-1', 'ecu-1'] }],
   files: ['files/plc/plc1.st', 'files/plc/plant.py'],
+  fileUsers: new Map(),
   dnsNodes: [],
   protocols: SAMPLE_PROTOCOLS,
   networkScript: () => Promise.resolve(SCRIPT),
@@ -98,6 +99,7 @@ export const FromProblem: Story = {
 export const Deployed: Story = {
   args: {
     deployed: true,
+    locked: 'Stop the scenario to change the topology.',
     onStop: () => undefined,
     runtime: {
       state: 'Running',

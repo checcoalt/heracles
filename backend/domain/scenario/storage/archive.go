@@ -150,8 +150,8 @@ func extractArchive(src io.Reader, srcDir string, limits vcs.SubtreeLimits) ([]s
 				return nil, err
 			}
 		}
-		if len(rel) > limits.MaxPathBytes {
-			return nil, fmt.Errorf("an archive entry's path is longer than %d bytes: it starts with %.80q", limits.MaxPathBytes, rel)
+		if len(rel) > vcs.MaxPathBytes {
+			return nil, fmt.Errorf("an archive entry's path is longer than %d bytes: it starts with %.80q", vcs.MaxPathBytes, rel)
 		}
 		if hdr.Size > limits.MaxFileBytes {
 			return nil, fmt.Errorf("%q is %d bytes, over the %d-byte limit", hdr.Name, hdr.Size, limits.MaxFileBytes)

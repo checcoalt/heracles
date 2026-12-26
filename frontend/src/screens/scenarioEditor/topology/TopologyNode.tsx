@@ -1,21 +1,8 @@
 import { useRef, useState, type RefObject } from 'react';
 import { Button, StatusBadge, colorCategory, type Status } from '../../../components';
-import {
-  AssistantIcon,
-  ExternalIcon,
-  LogIcon,
-  MonitorIcon,
-  RerunIcon,
-  RestoreIcon,
-  SnapshotIcon,
-  PlayIcon,
-  StopIcon,
-  SettingsIcon,
-  TerminalIcon,
-  WarningIcon,
-} from '../../../icons';
+import { AssistantIcon, SettingsIcon, WarningIcon } from '../../../icons';
 import { edgeCapacity, edgeSlots, visiblePins } from './geometry';
-import { displayOpens, isLive } from './nodeDisplay';
+import { runActions, type NodeActions } from './nodeActions';
 import { interfaceFacts, mediumLabel, signalFacts } from './interfaceFacts';
 import { NodePin, type PinTarget } from './NodePin';
 import type { Edge, NodeInterface, NodeZoom, SignalGroup, TopologyNodeData } from './types';
@@ -82,21 +69,6 @@ function SignalFan({
 
 const NO_LINKS: ReadonlyMap<string, string> = new Map();
 
-/** The run actions of a node card, each called with the node's name; an absent one is not offered. */
-export interface NodeActions {
-  onLogs?: (node: string) => void;
-  onShell?: (node: string) => void;
-  /** A running VM with a graphical display: open its screen. */
-  onDisplay?: (node: string) => void;
-  /** Stop or restart a running node, or start a stopped one, while the scenario keeps running. */
-  onStop?: (node: string) => void;
-  onStart?: (node: string) => void;
-  onRestart?: (node: string) => void;
-  /** A running VM: take or restore a snapshot. */
-  onSnapshot?: (node: string) => void;
-  onRestore?: (node: string) => void;
-}
-
 const NO_ACTIONS: NodeActions = {};
 
 export interface TopologyNodeProps {
@@ -121,6 +93,7 @@ export interface TopologyNodeProps {
   onOpen?: () => void;
   /** Double click or Enter on a pin: open that interface's configuration. */
   onOpenInterface?: (name: string) => void;
+  /** The run actions, offered in the bar while it is deployed. */
   actions?: NodeActions;
 }
 
@@ -155,15 +128,12 @@ export function TopologyNode({
   onOpenInterface,
   actions = NO_ACTIONS,
 }: TopologyNodeProps) {
-  const { onLogs, onShell, onDisplay, onStop, onStart, onRestart, onSnapshot, onRestore } = actions;
   const nodeRef = useRef<HTMLDivElement>(null);
   // The signal labels are inside the node's element, so the pointer over them is over the node.
   const hover = useHover<true>({ owns: (el) => nodeRef.current?.contains(el) === true });
   const [focus, setFocus] = useState(false);
   const card = zoom === 'card';
   const deployed = status !== undefined;
-  // A node whose container runs, so its shell opens and it can be stopped.
-  const live = isLive(status);
   const Icon = node.icon;
   // Keyboard users get what the pointer gets: focus inside the node counts as hover.
   const active = hover.value === true || focus || selected;
@@ -339,132 +309,23 @@ export function TopologyNode({
         </span>
       )}
 
-      {/* Actions of the node, on hover or selection. They repeat the node's menu for the pointer, so
+      {/* The actions used most, on hover or selection. They repeat the node's menu for the pointer, so
           they are not Tab stops: the keyboard opens the menu on the node itself. */}
       {showActions && (
         <div className="sc-topo-node__actions" role="group" aria-label={`${node.name} actions`}>
-          {deployed && onShell && (
-            <Button
-              tabIndex={-1}
-              label="Shell"
-              icon={TerminalIcon}
-              iconOnly
-              variant="ghost"
-              size="sm"
-              {...(!live && {
-                disabledReason:
-                  status === 'paused'
-                    ? 'Resume the scenario to open a shell.'
-                    : 'Start the node to open a shell.',
-              })}
-              onClick={() => {
-                onShell(node.name);
-              }}
-            />
-          )}
-          {deployed && onLogs && (
-            <Button
-              tabIndex={-1}
-              label="Logs"
-              icon={LogIcon}
-              iconOnly
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                onLogs(node.name);
-              }}
-            />
-          )}
-          {displayOpens(node, status) && onDisplay && (
-            <Button
-              tabIndex={-1}
-              label="Open display"
-              icon={MonitorIcon}
-              iconOnly
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                onDisplay(node.name);
-              }}
-            />
-          )}
-          {live && node.wire.url && (
-            <Button
-              tabIndex={-1}
-              label="Open web GUI"
-              icon={ExternalIcon}
-              iconOnly
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                window.open(node.wire.url, '_blank', 'noopener');
-              }}
-            />
-          )}
-          {live && node.wire.runtime === 'vm' && onSnapshot && (
-            <Button
-              tabIndex={-1}
-              label="Snapshot"
-              icon={SnapshotIcon}
-              iconOnly
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                onSnapshot(node.name);
-              }}
-            />
-          )}
-          {live && node.wire.runtime === 'vm' && onRestore && (
-            <Button
-              tabIndex={-1}
-              label="Restore snapshot"
-              icon={RestoreIcon}
-              iconOnly
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                onRestore(node.name);
-              }}
-            />
-          )}
-          {live && onStop && (
-            <Button
-              tabIndex={-1}
-              label={`Stop ${node.name}`}
-              icon={StopIcon}
-              iconOnly
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                onStop(node.name);
-              }}
-            />
-          )}
-          {live && onRestart && (
-            <Button
-              tabIndex={-1}
-              label={`Restart ${node.name}`}
-              icon={RerunIcon}
-              iconOnly
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                onRestart(node.name);
-              }}
-            />
-          )}
-          {(status === 'stopped' || status === 'failed') && onStart && (
-            <Button
-              tabIndex={-1}
-              label={`Start ${node.name}`}
-              icon={PlayIcon}
-              iconOnly
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                onStart(node.name);
-              }}
-            />
+          {runActions(node, status, actions).map(
+            ({ onCard, onSelect, ...action }) =>
+              onCard && (
+                <Button
+                  key={action.label}
+                  tabIndex={-1}
+                  {...action}
+                  iconOnly
+                  variant="ghost"
+                  size="sm"
+                  onClick={onSelect}
+                />
+              ),
           )}
           {onOpen && (
             <Button

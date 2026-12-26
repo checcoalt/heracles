@@ -121,16 +121,6 @@ func TestRawEgressValidateAllowOutsideAllowlistMode(t *testing.T) {
 	}
 }
 
-// TestRawNetworkDeviceValidateNil checks a nil receiver
-// domain value with no error, the same no-block-authored convention every
-// other optional raw type follows.
-func TestRawNetworkDeviceValidateNil(t *testing.T) {
-	got, err := (*rawNetworkDevice)(nil).validate()
-	if err != nil || got != nil {
-		t.Fatalf("validate() of a nil receiver = %+v, %v, want nil, nil", got, err)
-	}
-}
-
 // TestRawNetworkDeviceValidateRejects checks each network_device field rule
 // rejects its invalid input (vlans, mirrors, routes, forward_allow,
 // rate_limit, dnat and vpn) on a firewall, which takes every field.
@@ -388,32 +378,6 @@ func TestRawNetworkDeviceValidateForwardAllowAccepts(t *testing.T) {
 	}
 }
 
-// TestValidateResolver checks a resolver must be a well-formed target, and is
-// refused on runtimes with nothing to resolve names: a vm takes one, for its
-// guest's DHCP.
-func TestValidateResolver(t *testing.T) {
-	if err := validateResolver(schema.RuntimeImage, ""); err != nil {
-		t.Fatalf("empty resolver: %v", err)
-	}
-	for _, runtime := range []schema.Runtime{schema.RuntimeImage, schema.RuntimeNetwork, schema.RuntimePlant, schema.RuntimeOpenPLC, schema.RuntimeProxy, schema.RuntimeVM} {
-		for _, ok := range []string{"1.1.1.1", "dns-1", "dns-1.eth0"} {
-			if err := validateResolver(runtime, ok); err != nil {
-				t.Errorf("runtime %q, resolver %q: %v", runtime, ok, err)
-			}
-		}
-	}
-	for _, bad := range []string{"2606:4700::1111", "dns,1", "dns 1"} {
-		if err := validateResolver(schema.RuntimeImage, bad); err == nil {
-			t.Errorf("resolver %q: expected an error", bad)
-		}
-	}
-	for _, runtime := range []schema.Runtime{schema.RuntimeHardware, schema.RuntimeBus} {
-		if err := validateResolver(runtime, "1.1.1.1"); err == nil {
-			t.Errorf("runtime %q: expected an error", runtime)
-		}
-	}
-}
-
 // TestRawProxyValidate checks a proxy block needs a hostname or IPv4
 // upstream and at least one distinct port in range.
 func TestRawProxyValidate(t *testing.T) {
@@ -568,12 +532,28 @@ func TestRawContainerSecurityValidate(t *testing.T) {
 // endpoint.
 func TestVPNAccepts(t *testing.T) {
 	for _, p := range []rawWireguardPeer{
-		{PublicKey: "p", AllowedIPs: "0.0.0.0/0"},
+		{PublicKey: "p", AllowedIPs: "0.0.0.0/1, 128.0.0.0/1"},
 		{PublicKey: "p", AllowedIPs: "10.9.0.2, 10.1.0.0/24,10.2.0.0/24", Endpoint: "10.0.0.2:51820"},
 		{PublicKey: "p", AllowedIPs: "10.9.0.2/32", Endpoint: "vpn.example.org:51820"},
 	} {
 		if _, err := validateVPN(&rawVpnConfig{ListenPort: 51820, Address: "10.9.0.1/24", PrivateKey: "k", Peers: []rawWireguardPeer{p}}); err != nil {
 			t.Errorf("%+v: %v", p, err)
+		}
+	}
+}
+
+// TestVPNRefusesADefaultRoute checks a peer allowed a /0, which wg-quick cannot
+// apply in a node, is refused by an error that says what to write instead.
+func TestVPNRefusesADefaultRoute(t *testing.T) {
+	for allowed, want := range map[string]string{
+		"0.0.0.0/0":              "0.0.0.0/1, 128.0.0.0/1",
+		"10.9.0.2/32, 0.0.0.0/0": "0.0.0.0/1, 128.0.0.0/1",
+		"::/0":                   "must be IPv4",
+	} {
+		peer := rawWireguardPeer{PublicKey: "p", AllowedIPs: allowed}
+		_, err := validateVPN(&rawVpnConfig{ListenPort: 51820, Address: "10.9.0.1/24", PrivateKey: "k", Peers: []rawWireguardPeer{peer}})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error = %v, want one with %q", allowed, err, want)
 		}
 	}
 }

@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { Banner, Dialog, Identifier, TextField, focusFirstError } from '../../components';
-import { CodeDrawer, LoadedCode, type LoadedCodeProps } from '../../features/code/CodeDrawer';
+import { CodeDrawer } from '../../features/code/CodeDrawer';
 import { idFromName, typeIdError } from '../../features/nodeTypes/nodeTypeForm';
 import type { CustomNodeType, NodeTypeFile } from '../../features/nodeTypes/types';
 import { useSubmit } from '../../hooks/useSubmit';
@@ -124,31 +124,26 @@ export function DuplicateNodeTypeDialog({
   );
 }
 
-interface TypeFileProps {
+/** The type's file as it is on disk, read-only, in a drawer. */
+export function YamlDrawer({
+  id,
+  read,
+  onClose,
+}: {
   id: string;
   read: (id: string) => Promise<NodeTypeFile>;
-}
-
-/** What a view of the type's file shows, as it is on disk. */
-function useTypeFile({ id, read }: TypeFileProps): LoadedCodeProps {
+  onClose: () => void;
+}) {
   const load = useCallback(async () => {
     const { yaml, path } = await read(id);
     return { text: yaml, caption: path };
   }, [read, id]);
-  return { what: 'the file', language: 'yaml', load };
-}
-
-/** The type's file, read-only. */
-export function TypeFile(p: TypeFileProps) {
-  return <LoadedCode {...useTypeFile(p)} />;
-}
-
-/** The type's file, in a drawer. */
-export function YamlDrawer({ onClose, ...p }: TypeFileProps & { onClose: () => void }) {
   return (
     <CodeDrawer
-      {...useTypeFile(p)}
-      title={`${p.id}.yaml`}
+      what="the file"
+      language="yaml"
+      load={load}
+      title={`${id}.yaml`}
       meta="As saved. Edits show here after Save."
       onClose={onClose}
     />

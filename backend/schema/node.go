@@ -65,23 +65,6 @@ func (r Runtime) RunsProtocols() bool {
 	return false
 }
 
-// HardwareKind is what a hardware node attaches.
-type HardwareKind string
-
-const (
-	// HardwareKindEthernet attaches a wired port. A real radio is not a
-	// hardware node but an interface's radio (Radio.Port).
-	HardwareKindEthernet HardwareKind = "ethernet"
-)
-
-// allHardwareKinds lists every HardwareKind value.
-var allHardwareKinds = []HardwareKind{HardwareKindEthernet}
-
-// Valid reports whether k is one of the known hardware kinds.
-func (k HardwareKind) Valid() bool {
-	return slices.Contains(allHardwareKinds, k)
-}
-
 // HardwareMode is how a wired port is claimed from the host.
 type HardwareMode string
 
@@ -100,10 +83,9 @@ func (m HardwareMode) Valid() bool {
 	return slices.Contains(allHardwareModes, m)
 }
 
-// HardwareSpec is a hardware-attachment spec for RuntimeHardware: a host
-// port, claimed by Mode.
+// HardwareSpec is a hardware-attachment spec for RuntimeHardware: a wired host
+// port, claimed by Mode. A real radio is an interface's (Radio.Port).
 type HardwareSpec struct {
-	Kind HardwareKind `yaml:"kind,omitempty"`
 	Port string       `yaml:"port,omitempty"`
 	Mode HardwareMode `yaml:"mode,omitempty"`
 }
@@ -138,8 +120,6 @@ type Node struct {
 	Protocols      []ProtocolBinding
 	// UI is the node type's: how an editor shows its nodes.
 	UI *NodeUI
-	// URL is an editor-only link shown on the node.
-	URL string
 	// Interfaces are the node's network interfaces, wired and wireless; each
 	// owns its address and MAC.
 	Interfaces []Interface
@@ -245,8 +225,7 @@ type ContainerSecurity struct {
 	// default and 0 means no limit.
 	PidsLimit *int64 `yaml:"pids_limit,omitempty"`
 	// CapAdd grants capabilities on top of those the node's runtime grants.
-	CapAdd     []Capability `yaml:"cap_add,omitempty"`
-	UsernsMode string       `yaml:"userns_mode,omitempty"`
+	CapAdd []Capability `yaml:"cap_add,omitempty"`
 	// AllowNewPrivileges, when true, drops the default "no-new-privileges"
 	// security option; it is that option's only switch.
 	AllowNewPrivileges *bool `yaml:"allow_new_privileges,omitempty"`
@@ -297,19 +276,20 @@ type VMSource struct {
 	Disk      string
 	CPU       int
 	MemoryMiB int
-	Firmware  Firmware
 	NIC       VMNIC
 	Ready     VMReady
 	// USBImage is an optional USB mass-storage image, resolved like Disk;
 	// empty attaches none.
 	USBImage string
-	// Boot, DiskBus, Display, Accel and Arch are the launch traits; an
-	// empty one means its default (see WithDefaults).
-	Boot    VMBoot
-	DiskBus VMDiskBus
-	Display VMDisplay
-	Accel   VMAccel
-	Arch    VMArch
+	// Boot, Firmware, DiskBus, Display, Accel and Arch are the launch traits;
+	// an empty one means its default (see WithDefaults).
+	Boot VMBoot
+	// Firmware starts a disk boot; a kernel boot goes through none.
+	Firmware Firmware
+	DiskBus  VMDiskBus
+	Display  VMDisplay
+	Accel    VMAccel
+	Arch     VMArch
 	// KernelArgs is the kernel command line of a kernel boot; empty passes none.
 	KernelArgs string
 	// Initrd is the optional initial ramdisk of a kernel boot, a file
@@ -322,6 +302,7 @@ type VMSource struct {
 // WithDefaults returns v with every empty launch trait set to its default.
 func (v VMSource) WithDefaults() VMSource {
 	v.Boot = cmp.Or(v.Boot, DefaultVMBoot)
+	v.Firmware = cmp.Or(v.Firmware, DefaultFirmware)
 	v.DiskBus = cmp.Or(v.DiskBus, DefaultVMDiskBus)
 	v.Display = cmp.Or(v.Display, DefaultVMDisplay)
 	v.Accel = cmp.Or(v.Accel, DefaultVMAccel)
@@ -492,6 +473,9 @@ const (
 	// FirmwareBIOS boots with BIOS firmware.
 	FirmwareBIOS Firmware = "bios"
 )
+
+// DefaultFirmware is the firmware of a VM whose spec names none.
+const DefaultFirmware = FirmwareBIOS
 
 // allFirmwares lists every Firmware value.
 var allFirmwares = []Firmware{FirmwareUEFI, FirmwareBIOS}

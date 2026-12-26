@@ -34,9 +34,9 @@ func TestSetPathScalarKinds(t *testing.T) {
 				t.Fatalf("Logging.Level = %q, want debug", cfg.Logging.Level)
 			}
 		}},
-		{"bool", "logging.color", "true", func(t *testing.T, cfg *AppConfig) {
-			if !cfg.Logging.Color {
-				t.Fatal("Logging.Color = false, want true")
+		{"bool", "deployment.pull_always", "true", func(t *testing.T, cfg *AppConfig) {
+			if !cfg.Deployment.PullAlways {
+				t.Fatal("Deployment.PullAlways = false, want true")
 			}
 		}},
 		{"int", "vcs.history_page_size", "3", func(t *testing.T, cfg *AppConfig) {
@@ -44,9 +44,9 @@ func TestSetPathScalarKinds(t *testing.T) {
 				t.Fatalf("VCS.HistoryPageSize = %d, want 3", cfg.VCS.HistoryPageSize)
 			}
 		}},
-		{"int64", "management.import_max_bytes", "1024", func(t *testing.T, cfg *AppConfig) {
-			if cfg.Management.ImportMaxBytes != 1024 {
-				t.Fatalf("Management.ImportMaxBytes = %d, want 1024", cfg.Management.ImportMaxBytes)
+		{"int64", "management.max_file_bytes", "1024", func(t *testing.T, cfg *AppConfig) {
+			if cfg.Management.MaxFileBytes != 1024 {
+				t.Fatalf("Management.MaxFileBytes = %d, want 1024", cfg.Management.MaxFileBytes)
 			}
 		}},
 		{"duration", "deployment.stop_timeout", "3s", func(t *testing.T, cfg *AppConfig) {
@@ -70,17 +70,17 @@ func TestSetPathScalarKinds(t *testing.T) {
 func TestSetListPath(t *testing.T) {
 	cfg := baseSetPathConfig(t)
 	// Each entry is taken whole: a comma inside one does not split it.
-	if err := SetListPath(cfg, "hardware.idle_cmd", []string{"iw", "a,b"}); err != nil {
+	if err := SetListPath(cfg, "vcs.local_repository_roots", []string{"/r", "/a,b"}); err != nil {
 		t.Fatalf("SetListPath(strings): %v", err)
 	}
-	if got := cfg.Hardware.IdleCmd; len(got) != 2 || got[0] != "iw" || got[1] != "a,b" {
-		t.Fatalf("Hardware.IdleCmd = %q, want [iw a,b]", got)
+	if got := cfg.VCS.LocalRepositoryRoots; len(got) != 2 || got[0] != "/r" || got[1] != "/a,b" {
+		t.Fatalf("VCS.LocalRepositoryRoots = %q, want [/r /a,b]", got)
 	}
-	if err := SetListPath(cfg, "hardware.idle_cmd", nil); err != nil {
+	if err := SetListPath(cfg, "vcs.local_repository_roots", nil); err != nil {
 		t.Fatalf("SetListPath(empty): %v", err)
 	}
-	if len(cfg.Hardware.IdleCmd) != 0 {
-		t.Fatalf("Hardware.IdleCmd = %v, want empty", cfg.Hardware.IdleCmd)
+	if len(cfg.VCS.LocalRepositoryRoots) != 0 {
+		t.Fatalf("VCS.LocalRepositoryRoots = %v, want empty", cfg.VCS.LocalRepositoryRoots)
 	}
 }
 
@@ -114,13 +114,13 @@ func TestSetPathInvalid(t *testing.T) {
 		{"unknown top-level section", "nope.level", "x"},
 		{"unknown leaf field", "logging.nope", "x"},
 		{"path into a non-struct scalar", "logging.level.nope", "x"},
-		{"invalid bool", "logging.color", "not-a-bool"},
+		{"invalid bool", "deployment.pull_always", "not-a-bool"},
 		{"invalid int", "vcs.history_page_size", "not-a-number"},
 		{"invalid duration", "deployment.stop_timeout", "not-a-duration"},
 		{"map field is not editable", "hardware.ports", "x=y"},
-		{"invalid duration in a section", "host_usage.sample_window", "soon"},
+		{"invalid duration in a section", "logging.io_snapshot_interval", "soon"},
 		{"empty path", "", "x"},
-		{"list field takes a list", "hardware.idle_cmd", "iw"},
+		{"list field takes a list", "vcs.local_repository_roots", "/r"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -259,17 +259,17 @@ func TestRemovePathInvalid(t *testing.T) {
 // removed by its dotted path, image table then ARG name.
 func TestSetPathBuildArg(t *testing.T) {
 	next := *baseSetPathConfig(t)
-	if err := SetPath(&next, "deployment.images.frr.build_args.FRR_VERSION", "frr-10.7.2"); err != nil {
+	if err := SetPath(&next, "deployment.images.network.build_args.FRR_VERSION", "frr-10.7.2"); err != nil {
 		t.Fatalf("SetPath: %v", err)
 	}
-	if got := next.Deployment.Images.FRR.BuildArgs["FRR_VERSION"]; got != "frr-10.7.2" {
-		t.Fatalf("images.frr.build_args[FRR_VERSION] = %q, want frr-10.7.2", got)
+	if got := next.Deployment.Images.Network.BuildArgs["FRR_VERSION"]; got != "frr-10.7.2" {
+		t.Fatalf("images.network.build_args[FRR_VERSION] = %q, want frr-10.7.2", got)
 	}
-	if err := RemovePath(&next, "deployment.images.frr.build_args.FRR_VERSION"); err != nil {
+	if err := RemovePath(&next, "deployment.images.network.build_args.FRR_VERSION"); err != nil {
 		t.Fatalf("RemovePath: %v", err)
 	}
-	if _, ok := next.Deployment.Images.FRR.BuildArgs["FRR_VERSION"]; ok {
-		t.Fatal("images.frr.build_args[FRR_VERSION] still set after RemovePath")
+	if _, ok := next.Deployment.Images.Network.BuildArgs["FRR_VERSION"]; ok {
+		t.Fatal("images.network.build_args[FRR_VERSION] still set after RemovePath")
 	}
 }
 
@@ -287,8 +287,8 @@ func TestFlattenIsWhatSetPathTakesBack(t *testing.T) {
 
 	values, lists := Flatten(cfg)
 	for path, want := range map[string]string{
-		"deployment.stop_timeout": cfg.Deployment.StopTimeout.String(), "logging.color": strconv.FormatBool(cfg.Logging.Color),
-		"hardware.ports.uplink.a": "enp3s0", "deployment.images.frr.build_args.VERSION": "1", "observer.model_proxy.listen": cfg.Observer.ModelProxy.Listen,
+		"deployment.stop_timeout": cfg.Deployment.StopTimeout.String(), "deployment.pull_always": strconv.FormatBool(cfg.Deployment.PullAlways),
+		"hardware.ports.uplink.a": "enp3s0", "deployment.images.network.build_args.VERSION": "1", "observer.model_proxy.listen": cfg.Observer.ModelProxy.Listen,
 	} {
 		if got, ok := values[path]; !ok || got != want {
 			t.Errorf("values[%q] = %q, %v; want %q", path, got, ok, want)

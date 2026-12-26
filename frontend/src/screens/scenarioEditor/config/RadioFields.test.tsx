@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import type { NodeInterface } from '../topology/types';
@@ -32,6 +33,14 @@ describe('the bridge of an access point', () => {
     for (const bridge of ['br 0', 'a-bridge-too-long']) expect(check(radio(bridge))).toMatch(/15 letters/);
     for (const bridge of ['', 'br0']) expect(check(radio(bridge))).toBeUndefined();
     expect(check({ ...radio('eth1'), role: 'station' })).toBeUndefined();
+  });
+
+  it('gives a station that becomes another radio the default channel', async () => {
+    const onChange = vi.fn();
+    const station: NodeInterface = { name: 'wlan0', medium: 'wifi', edge: 'top', role: 'station' };
+    render(<RadioFields radio={station} onChange={onChange} errorOf={() => undefined} aps={[]} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Mesh/ }));
+    expect(onChange).toHaveBeenCalledWith({ ...station, role: 'mesh', frequencyMhz: 2412 });
   });
 
   it('shows what is wrong on its field', () => {

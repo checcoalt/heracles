@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"sync/atomic"
 
-	"heracles/backend/config"
 	"heracles/backend/logging"
 	"heracles/backend/orchestration/session"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
@@ -17,30 +16,28 @@ import (
 )
 
 // Request size bounds: a request message is read whole into memory, so it
-// is refused with ResourceExhausted past the largest of minReadMaxBytes and
-// the biggest payload management accepts in one call, plus envelopeBytes for
-// the message around it.
+// is refused with ResourceExhausted past the larger of minReadMaxBytes, which
+// holds an upload chunk, and one scenario file, plus envelopeBytes for the
+// message around it.
 const (
 	minReadMaxBytes = 16 << 20
 	envelopeBytes   = 64 << 10
 )
 
 // HandlerOptions are the options every Connect service is built with: the
-// request read limit for the management limits m, and the request logging
-// over logger.
-func HandlerOptions(m config.Management, logger *slog.Logger) []connect.HandlerOption {
+// request read limit for scenario files of up to maxFileBytes, and the request
+// logging over logger.
+func HandlerOptions(maxFileBytes int64, logger *slog.Logger) []connect.HandlerOption {
 	return []connect.HandlerOption{
-		connect.WithReadMaxBytes(readMaxBytes(m)),
+		connect.WithReadMaxBytes(readMaxBytes(maxFileBytes)),
 		connect.WithInterceptors(newRequestLogging(logger)),
 	}
 }
 
 // readMaxBytes is the largest request message a handler reads: big enough
-// for one upload chunk or one whole scenario file, never below
-// minReadMaxBytes.
-func readMaxBytes(m config.Management) int {
-	largest := max(int64(minReadMaxBytes), int64(m.UploadChunkBytes), m.MaxFileBytes)
-	return int(min(largest+envelopeBytes, math.MaxInt))
+// for a scenario file of maxFileBytes, never below minReadMaxBytes.
+func readMaxBytes(maxFileBytes int64) int {
+	return int(min(max(minReadMaxBytes, maxFileBytes)+envelopeBytes, math.MaxInt))
 }
 
 // requestLogging is the interceptor that gives each request a logger, in

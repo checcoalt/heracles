@@ -3,7 +3,6 @@ package docker
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"heracles/backend/logging"
 
@@ -33,24 +32,18 @@ func (c *Client) ImageExists(ctx context.Context, ref string) (bool, error) {
 }
 
 // Build builds the image spec.Tag from spec's on-disk context or from its
-// inline Dockerfile and files, handing each output line to spec.Output; the
+// inline Dockerfile, handing each output line to spec.Output; the
 // daemon's layer cache makes an unchanged rebuild a cache hit.
 func (c *Client) Build(ctx context.Context, spec BuildSpec) error {
 	if err := spec.Validate(); err != nil {
 		return err
 	}
-	contextDir := spec.ContextDir
-	if contextDir == "" {
-		dir, err := materializeContext(spec.Dockerfile, spec.Files)
-		if err != nil {
+	buildContext := inlineContext(spec.Dockerfile)
+	if spec.ContextDir != "" {
+		var err error
+		if buildContext, err = tarDir(spec.ContextDir, spec.dockerfile()); err != nil {
 			return err
 		}
-		defer func() { _ = os.RemoveAll(dir) }()
-		contextDir = dir
-	}
-	buildContext, err := tarDir(contextDir, spec.dockerfile())
-	if err != nil {
-		return err
 	}
 
 	res, err := c.api.ImageBuild(ctx, buildContext, client.ImageBuildOptions{

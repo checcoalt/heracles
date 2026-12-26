@@ -16,8 +16,8 @@ import (
 
 // deployNetworkNode deploys one network node running device's generated
 // script, with no links, and returns a function running a shell command in
-// it (trimmed output). Teardown is registered on t. The image is debian with
-// iproute2 and ping. Needs Docker and network access to build it, not root;
+// it (trimmed output). Teardown is registered on t. Needs Docker
+// and network access to build the network image, not root;
 // it skips when Docker is unavailable.
 func deployNetworkNode(t *testing.T, device *schema.NetworkDeviceConfig) func(cmd string) string {
 	t.Helper()
@@ -41,11 +41,8 @@ func deployNetworkNode(t *testing.T, device *schema.NetworkDeviceConfig) func(cm
 
 	m := NewManager(cli, scenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
 	node := schema.Node{
-		Name:    "net-1",
-		Runtime: schema.RuntimeNetwork,
-		Image: &schema.ImageSource{Build: &schema.ImageBuild{
-			Dockerfile: "FROM debian:12-slim\nRUN apt-get update && apt-get install -y --no-install-recommends iproute2 iputils-ping && rm -rf /var/lib/apt/lists/*\n",
-		}},
+		Name:          "net-1",
+		Runtime:       schema.RuntimeNetwork,
 		NetworkDevice: device,
 	}
 	if err := m.Deploy(ctx, []schema.Node{node}, nil, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {

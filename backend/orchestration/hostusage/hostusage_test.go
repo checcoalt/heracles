@@ -34,7 +34,7 @@ func (f *fakeProbe) DiskUsage(_ context.Context, path string) (total, free uint6
 }
 
 // testConfig is the configuration of every test.
-var testConfig = Config{SampleWindow: 250 * time.Millisecond, ScenariosDir: "/srv/scenarios", MinFreeBytes: 20}
+var testConfig = Config{ScenariosDir: "/srv/scenarios", MinFreeBytes: 20}
 
 // TestSample checks a snapshot joins the three probes, its cores in number
 // order with their gaps, and leaves out only a disk that cannot be read.
@@ -48,8 +48,8 @@ func TestSample(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Sample = %+v, %v; want %+v", got, err, want)
 	}
-	if probe.gotWindow != testConfig.SampleWindow || probe.gotPath != testConfig.ScenariosDir {
-		t.Fatalf("probed %s over %s, want the configured ones", probe.gotPath, probe.gotWindow)
+	if probe.gotWindow != sampleWindow || probe.gotPath != testConfig.ScenariosDir {
+		t.Fatalf("probed %s over %s, want the configured directory and %s", probe.gotPath, probe.gotWindow, sampleWindow)
 	}
 
 	probe.diskErr, want.Disk = errors.New("statfs failed"), nil

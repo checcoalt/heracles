@@ -15,7 +15,7 @@ import (
 // Dockerfile's error with them.
 func TestToProtoBuildArgs(t *testing.T) {
 	got := toProtoBuildArgs([]orchestration.FrameworkBuildArgs{
-		{Image: "frr", Args: []orchestration.BuildArg{
+		{Image: "network", Args: []orchestration.BuildArg{
 			{Name: "FRR_VERSION", Default: "frr-1", HasDefault: true},
 			{Name: "EMPTY", HasDefault: true},
 			{Name: "BASE"},
@@ -23,7 +23,7 @@ func TestToProtoBuildArgs(t *testing.T) {
 		{Image: "qemu", Err: errors.New("open runners/qemu-runner/Dockerfile: no such file")},
 	})
 	want := []*heraclesv1.FrameworkImageBuildArgs{
-		{Image: "frr", Args: []*heraclesv1.BuildArg{
+		{Image: "network", Args: []*heraclesv1.BuildArg{
 			{Name: "FRR_VERSION", DefaultValue: proto.String("frr-1")},
 			{Name: "EMPTY", DefaultValue: proto.String("")},
 			{Name: "BASE"},

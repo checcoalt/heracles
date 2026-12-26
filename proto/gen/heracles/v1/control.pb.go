@@ -5334,7 +5334,7 @@ func (x *PutConfigResponse) GetConfig() *ConfigView {
 // FrameworkImageBuildArgs is one framework image's build arguments.
 type FrameworkImageBuildArgs struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// image is the image's table: "frr", "openplc", "runner" or "qemu".
+	// image is the image's table: "network", "openplc", "runner" or "qemu".
 	Image string `protobuf:"bytes,1,opt,name=image,proto3" json:"image,omitempty"`
 	// args are the ARGs the image's Dockerfile declares, in its order.
 	Args []*BuildArg `protobuf:"bytes,2,rep,name=args,proto3" json:"args,omitempty"`

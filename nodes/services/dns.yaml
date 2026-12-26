@@ -6,11 +6,6 @@
 # to "node.iface". Any other name is NXDOMAIN, never forwarded, so the scenario
 # stays closed. A node uses the server by naming it as its resolver.
 runtime: dns
-image:
-  packages:
-    base: debian:12.15-slim
-    apt:
-      - dnsmasq
 dns:
   records: {}
 ui:

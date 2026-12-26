@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Status } from '../../../components';
 import { HMI, PLC } from '../topology/sampleTopology';
 import type { TopologyNodeData } from '../topology/types';
+import { runActions, type NodeActions } from '../topology/nodeActions';
 import { canvasMenus } from './menus';
 import type { CanvasApi } from './useCanvas';
 
@@ -14,22 +15,34 @@ const vm = (display: string): TopologyNodeData => ({
 /** The labels of a node's menu while it is in `status`; deployed when there is one. */
 function labels(node: TopologyNodeData, status: Status | undefined) {
   const run = vi.fn();
+  const nodeActions: Required<NodeActions> = {
+    onLogs: run,
+    onDownloadLogs: run,
+    onShell: run,
+    onConversation: run,
+    onDisplay: run,
+    onSnapshot: run,
+    onRestore: run,
+    onStop: run,
+    onStart: run,
+    onRestart: run,
+    onReset: run,
+  };
   const { nodeMenu } = canvasMenus({
     canvas: {
       model: { nodes: [{ node, x: 0, y: 0 }], links: [], buses: [], drawings: [] },
     } as unknown as CanvasApi,
     nodeStates: status && { [node.name]: status },
-    onLogs: run,
-    onShell: run,
-    onConversation: run,
-    onSnapshot: run,
-    onRestore: run,
-    onDisplay: run,
-    onRestartNode: run,
+    nodeActions,
+    onLink: run,
   });
-  return nodeMenu(node.name, { nodes: [node.name], drawings: [] }).flatMap((e) =>
+  const menu = nodeMenu(node.name, { nodes: [node.name], drawings: [] }).flatMap((e) =>
     e.kind === 'item' ? [e.label] : [],
   );
+  const listed = runActions(node, status, nodeActions).map((a) => a.label);
+  expect(menu.slice(1, 1 + listed.length)).toEqual(listed);
+  expect(menu[1 + listed.length]).toBe('Link to...');
+  return menu;
 }
 
 describe('the run actions of a node menu', () => {
@@ -50,6 +63,16 @@ describe('the run actions of a node menu', () => {
     expect(labels(PLC, 'running')).toContain('Restart node');
     for (const status of ['starting', 'paused', 'stopped', undefined] as const)
       expect(labels(PLC, status), String(status)).not.toContain('Restart node');
+  });
+
+  it('offers Stop on a node that runs and Start on one that does not', () => {
+    expect(labels(PLC, 'running')).toContain('Stop node');
+    expect(labels(PLC, 'running')).not.toContain('Start node');
+    for (const status of ['stopped', 'failed'] as const) {
+      expect(labels(PLC, status)).toContain('Start node');
+      expect(labels(PLC, status)).not.toContain('Stop node');
+    }
+    expect(labels(PLC, undefined)).not.toContain('Start node');
   });
 
   it('offers display and snapshots only while the vm runs', () => {

@@ -65,6 +65,9 @@ function passphraseError(mode: string, key: string): string | undefined {
   return undefined;
 }
 
+/** The channel of a new radio, in MHz: channel 1. */
+export const DEFAULT_FREQUENCY_MHZ = 2412;
+
 /** Whether a frequency is a Wi-Fi channel's. */
 function isChannel(mhz: number): boolean {
   return (
@@ -88,12 +91,15 @@ export function radioErrors(i: NodeInterface): Partial<Record<RadioField, string
     if (value?.includes('"')) e[field] = 'It cannot hold a double quote.';
     else if (new TextEncoder().encode(value).length > limit) e[field] = `Use at most ${String(limit)} bytes.`;
   };
-  if (role === 'station' && (!i.ssid || !i.frequencyMhz)) e.ssid = 'Choose the network it joins.';
-  else {
-    if (role !== 'monitor') needText('ssid', i.ssid, 'Enter a name for the network.');
-    if (!isChannel(i.frequencyMhz ?? 0))
-      e.frequency = 'Use a channel of 2.4 GHz (2412 to 2472, or 2484) or 5 GHz (5160 to 5885).';
-  }
+  if (role !== 'monitor')
+    needText(
+      'ssid',
+      i.ssid,
+      role === 'station' ? 'Choose the network it joins.' : 'Enter a name for the network.',
+    );
+  // A station follows its access point's channel.
+  if (role !== 'station' && !isChannel(i.frequencyMhz ?? 0))
+    e.frequency = 'Use a channel of 2.4 GHz (2412 to 2472, or 2484) or 5 GHz (5160 to 5885).';
   if (role === 'monitor') return e;
   const wrongKey = passphraseError(mode, i.passphrase ?? '');
   if (wrongKey) e.passphrase = wrongKey;
@@ -119,11 +125,11 @@ export function radioErrors(i: NodeInterface): Partial<Record<RadioField, string
 /** What both ends of a Wi-Fi link must agree on. */
 type Network = Pick<NodeInterface, 'ssid' | 'frequencyMhz' | 'security' | 'pmf'>;
 
-/** The network a radio is on. */
+/** The network a radio is on; the channel is part of it on a mesh, whose radios all name it. */
 export function networkOf(i: NodeInterface): Network {
   return {
     ssid: i.ssid ?? '',
-    ...(i.frequencyMhz !== undefined && { frequencyMhz: i.frequencyMhz }),
+    ...(roleOf(i) === 'mesh' && i.frequencyMhz !== undefined && { frequencyMhz: i.frequencyMhz }),
     security: securityOf(i),
     pmf: pmfOf(i),
   };

@@ -48,7 +48,6 @@ func TestInterfaceNamesTheRendererTakes(t *testing.T) {
 nodes:
   - name: r
     runtime: network
-    image: img
     interfaces: [{name: eth1}, {name: wg0}, {name: eth1.10}, {name: eth1.20}]
     network_device:
       mode: router
@@ -90,14 +89,10 @@ func TestInterfaceUnknown(t *testing.T) {
 		"vrrp":                        {"mode: router, routing: {vrrp: [{iface: eth9, vrid: 7, virtual_ips: [10.0.0.254/24]}]}", []string{"eth9 (routing.vrrp)"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			image := "img"
-			if strings.Contains(tc.device, "routing") {
-				image = "{packages: {apt: [iproute2]}}"
-			}
 			sc := parseScenario(t, fmt.Sprintf(`
 nodes:
-  - {name: gw, runtime: network, image: %s, interfaces: [{name: eth1}, {name: eth2}, {name: wlan0, radio: {role: ap, ssid: p, frequency_mhz: 2412, bridge: br-lan}}], network_device: {%s}}
-`, image, tc.device))
+  - {name: gw, runtime: network, interfaces: [{name: eth1}, {name: eth2}, {name: wlan0, radio: {role: ap, ssid: p, frequency_mhz: 2412, bridge: br-lan}}], network_device: {%s}}
+`, tc.device))
 			var got []string
 			for _, p := range DeployProblems(sc, nil) {
 				if p.Code != CodeInterfaceUnknown || p.Section != SectionNetwork || p.Severity() != SeverityError || p.Remedy == "" ||

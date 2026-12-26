@@ -83,8 +83,8 @@ nodes:
   - {name: guest, runtime: vm, vm: {disk: gone.qcow2, cpu: 1, memory_mib: 1024, firmware: bios}}
   - {name: web, image: img, binds: ["/srv/data:/data", "files/gone:/g"], published_ports: ["8086:8086"]}
   - {name: agent, image: img, actor: true, model_providers: [{name: local, base_url: "http://localhost:11434/v1", model: m}]}
-  - {name: uplink, runtime: hardware, hardware: {kind: ethernet, port: nosuch, mode: macvlan}}
-  - {name: gateway, runtime: hardware, hardware: {kind: ethernet, port: lab, mode: macvlan}}
+  - {name: uplink, runtime: hardware, hardware: {port: nosuch, mode: macvlan}}
+  - {name: gateway, runtime: hardware, hardware: {port: lab, mode: macvlan}}
   - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, ssid: s, frequency_mhz: 2412}}]}
 buses:
   - {name: canbus-01, kind: can, members: [plc]}

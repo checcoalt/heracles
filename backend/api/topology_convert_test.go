@@ -89,7 +89,7 @@ func TestNodeRoundTrip(t *testing.T) {
 			Name: "repeater", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"},
 			Interfaces: []schema.Interface{
 				{
-					Name: "wlan0", Radio: &schema.Radio{Role: schema.RadioRoleStation, SSID: "backhaul", FrequencyMHz: 2412,
+					Name: "wlan0", Radio: &schema.Radio{Role: schema.RadioRoleStation, SSID: "backhaul",
 						Security: schema.RadioSecurity{Mode: schema.SecurityOpen}},
 				},
 				{
@@ -111,7 +111,7 @@ func TestNodeRoundTrip(t *testing.T) {
 		},
 		{
 			Name: "hw-wired", Runtime: schema.RuntimeHardware,
-			Hardware: &schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "uplink-a", Mode: schema.HardwareModeMacvlan},
+			Hardware: &schema.HardwareSpec{Port: "uplink-a", Mode: schema.HardwareModeMacvlan},
 		},
 		{
 			// A real radio names the host port it claims, on an ordinary node.
@@ -301,7 +301,6 @@ func baseFullNode(name string) schema.Node {
 			Step:    100 * time.Millisecond,
 		},
 		Hardware: &schema.HardwareSpec{
-			Kind: schema.HardwareKindEthernet,
 			Port: "uplink-a",
 			Mode: schema.HardwareModeMacvlan,
 		},
@@ -332,14 +331,12 @@ func baseFullNode(name string) schema.Node {
 		Gateway:   "10.0.0.1",
 		Category:  "attack",
 		Resources: &schema.Resources{CPU: 1.5, MemoryMiB: 512, CPUSet: "0-1"},
-		URL:       "http://localhost:3000",
 		Security: &schema.ContainerSecurity{
 			User:               "1000:1000",
 			ReadonlyRootfs:     true,
 			SecurityOpt:        []string{"no-new-privileges:true"},
 			PidsLimit:          &pidsLimit,
 			CapAdd:             []schema.Capability{schema.CapabilityNetAdmin},
-			UsernsMode:         "host",
 			AllowNewPrivileges: &allowNewPrivileges,
 		},
 		Egress:   &schema.Egress{Mode: schema.EgressAllowlist, Allow: []string{"api.example.com:443"}},
@@ -540,7 +537,6 @@ func TestAnnotationRoundTripsAnchorsLockedDashedAndAlt(t *testing.T) {
 		{ID: "a4", Kind: schema.AnnotationKindSubnetLabel, Locked: true},
 		{ID: "a5", Kind: schema.AnnotationKindText, Locked: true},
 		{ID: "a6", Kind: schema.AnnotationKindImage, Path: "files/p.png", Alt: "the pump room", Locked: true},
-		{ID: "a7", Kind: schema.AnnotationKindShape, Geometry: schema.ShapeGeometryEllipse, Locked: true},
 	}
 	for _, want := range cases {
 		got, err := fromProtoAnnotation(toProtoAnnotation(want))

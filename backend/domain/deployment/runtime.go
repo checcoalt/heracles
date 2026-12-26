@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"time"
 
 	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
@@ -42,7 +43,7 @@ type runtimeProfile struct {
 // real-time scheduling.
 var openplcCaps = []string{"SYS_NICE", "SYS_RESOURCE"}
 
-// dnsCaps let dnsmasq drop from root to its own user after binding port 53.
+// dnsCaps let dnsmasq drop from root to nobody after binding port 53.
 var dnsCaps = []string{"SETUID", "SETGID"}
 
 // runtimeProfiles holds one profile per schema.Runtime. A proxy needs no
@@ -50,9 +51,9 @@ var dnsCaps = []string{"SETUID", "SETGID"}
 // none either: its attachment is done from the host.
 var runtimeProfiles = map[schema.Runtime]runtimeProfile{
 	schema.RuntimeImage:   {sysctls: endpointSysctls},
-	schema.RuntimeNetwork: {caps: networkCaps, sysctls: networkSysctls, stage: stageNetworkScript},
-	schema.RuntimeProxy:   {sysctls: endpointSysctls, stage: stageProxyScript},
-	schema.RuntimeDNS:     {caps: dnsCaps, sysctls: endpointSysctls, stage: stageDNSScript},
+	schema.RuntimeNetwork: {framework: FrameworkNetwork, caps: networkCaps, sysctls: networkSysctls, stage: stageNetworkScript},
+	schema.RuntimeProxy:   {framework: FrameworkNetwork, sysctls: endpointSysctls, stage: stageProxyScript},
+	schema.RuntimeDNS:     {framework: FrameworkNetwork, caps: dnsCaps, sysctls: endpointSysctls, stage: stageDNSScript},
 	schema.RuntimeVM: {
 		framework: FrameworkQemu,
 		caps:      vmCaps,
@@ -67,13 +68,17 @@ var runtimeProfiles = map[schema.Runtime]runtimeProfile{
 		stage:     stageOpenPLC,
 	},
 	schema.RuntimeHardware:   {framework: FrameworkHardware, sysctls: endpointSysctls},
-	schema.RuntimePlant:      {sysctls: endpointSysctls, stage: stageRunner},
-	schema.RuntimeController: {sysctls: endpointSysctls, stage: stageRunner},
+	schema.RuntimePlant:      {framework: FrameworkRunner, sysctls: endpointSysctls, stage: stageRunner},
+	schema.RuntimeController: {framework: FrameworkRunner, sysctls: endpointSysctls, stage: stageRunner},
 }
+
+// openPLCStep is how often an openplc node's bridge syncs the field bus when the
+// node sets no step of its own.
+const openPLCStep = 100 * time.Millisecond
 
 // stageOpenPLC writes an openplc node's bridge spec and mounts it with its
 // protocol files. A node with no io map gets nothing, and its bridge stays
-// idle; a node with no step syncs at OpenPLCStep. The image's own command
+// idle; a node with no step syncs at openPLCStep. The image's own command
 // starts the runtime.
 func stageOpenPLC(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, buses []schema.Bus, layout Layout) (staged, error) {
 	if !node.RunsNodeRunner() {
@@ -81,7 +86,7 @@ func stageOpenPLC(ctx context.Context, m *Manager, node schema.Node, _ []schema.
 	}
 	if node.OpenPLC.Step == 0 {
 		o := *node.OpenPLC
-		o.Step = m.cfg.OpenPLCStep
+		o.Step = openPLCStep
 		node.OpenPLC = &o
 	}
 	specBind, err := m.stageRunnerSpec(ctx, node, buses, layout)
@@ -95,12 +100,8 @@ func stageOpenPLC(ctx context.Context, m *Manager, node schema.Node, _ []schema.
 	return staged{Binds: append([]string{specBind}, protocolBinds...)}, nil
 }
 
-// stageNetworkScript stages the script of a network node's NetworkDevice; a
-// node without one runs its own Cmd.
+// stageNetworkScript stages the script of a network node's NetworkDevice.
 func stageNetworkScript(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, _ []schema.Bus, layout Layout) (staged, error) {
-	if node.NetworkDevice == nil {
-		return staged{}, nil
-	}
 	return m.stageScript(ctx, node, render.NetworkScript(node.NetworkDevice), layout)
 }
 
@@ -273,18 +274,4 @@ func gooseIcdModelBinds(node schema.Node, srcDir string) ([]string, error) {
 		binds = append(binds, modelHostPath+":"+gooseIcdModelMount(i)+":ro")
 	}
 	return binds, nil
-}
-
-// imageFor resolves the image node runs under profile p: the framework image
-// p names, or the node's own (imagePlan).
-func (m *Manager) imageFor(node schema.Node, p runtimeProfile) (string, error) {
-	if p.framework == "" {
-		ref, _, err := m.imagePlan(node)
-		return ref, err
-	}
-	img, ok := m.cfg.Framework[p.framework]
-	if !ok || img.Ref == "" {
-		return "", fmt.Errorf("node %q: no framework image configured for runtime %q", node.Name, node.Runtime)
-	}
-	return img.Ref, nil
 }

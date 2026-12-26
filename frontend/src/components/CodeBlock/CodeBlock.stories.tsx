@@ -80,7 +80,7 @@ export const Toml: Story = {
   args: {
     language: 'toml',
     caption: 'config.toml',
-    code: '# Where the API listens\n[api]\naddress = "127.0.0.1:8090"\n\n[host_usage]\nsample_window = "1s"\nenabled = true',
+    code: '# Where the API listens\n[api]\naddress = "127.0.0.1:8090"\n\n[github]\nrequest_timeout = "15s"\nenabled = true',
   },
 };
 

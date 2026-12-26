@@ -26,7 +26,7 @@ import {
   UndoIcon,
   UploadIcon,
 } from '../../../icons';
-import { FileEditorLoader } from './FileEditorLoader';
+import { ScenarioFileEditor, type FileEditorCalls } from './FileEditorLoader';
 import {
   baseName,
   buildTree,
@@ -44,7 +44,8 @@ import {
   usageSentence,
   visibleRows,
 } from './tree';
-import type { BufferState, ScenarioFile, TreeNode } from './types';
+import type { ScenarioFile, TreeNode } from './types';
+import { useUpload, type UploadCalls } from './useUpload';
 import './FilesPanel.css';
 import { NoMatches } from '../../../features/lists/NoMatches';
 import { useSlow } from '../../../hooks/useSlow';
@@ -53,7 +54,7 @@ import { LoadFailedNotice } from '../../../features/loading/LoadFailed';
 /** The type a row carries while dragged inside the tree. */
 const DRAG_TYPE = 'application/x-heracles-scenario-file';
 
-export interface FilesPanelProps {
+export interface FilesPanelProps extends FileEditorCalls, UploadCalls {
   /** The files under src/files, as ListScenarioFiles reports them. */
   files: readonly ScenarioFile[];
   /** Folders that exist on their own, empty ones included. */
@@ -64,15 +65,8 @@ export interface FilesPanelProps {
   onRetry?: () => void;
   /** The scenario is deployed: the editor says when the nodes see an edit. */
   deployed?: boolean;
-  /** The largest file an upload takes, in bytes; without it only the backend refuses one. */
-  maxUploadBytes?: number;
-  /** Reads the text of a file for the editor (GetScenarioFile); a rejection shows its reason. */
-  readFile: (path: string) => Promise<string>;
-  /** Writes a file's text (PutScenarioFile). */
-  onSave: (path: string, content: string) => Promise<void> | void;
-  /** Uploads files into a folder, replacing those of the same name; a rejection was told already. */
-  onUpload: (folder: string, files: readonly File[]) => Promise<void> | void;
-  onCreateFile: (path: string) => void;
+  /** Creates a file, empty unless its text is given; a rejection was told already. */
+  onCreateFile: (path: string, content?: string) => Promise<void> | void;
   onCreateFolder: (path: string) => void;
   /** Renames or moves a file or folder, which the nodes that name it follow (RenameScenarioFile). */
   onRename: (from: string, to: string) => void;
@@ -84,12 +78,6 @@ export interface FilesPanelProps {
   onDownload: (path: string) => void;
   /** The Git letter of a file: open its change in Version control. */
   onShowChange: (path: string) => void;
-  /** The other version of the open file, when a save met a change made elsewhere. */
-  theirs?: { path: string; content: string };
-  /** The user chose between the two versions: `theirs` goes. */
-  onConflictSettled?: () => void;
-  /** The unsaved work of the open file changed; undefined once clean or closed. */
-  onBufferChange?: (path: string, state: BufferState | undefined) => void;
   /** How the panel starts, for returning users and stories. */
   initial?: { open?: readonly string[]; filter?: string; editing?: string };
 }
@@ -104,13 +92,6 @@ interface DropTarget {
   folder: string;
   /** Files from the computer; absent for a move inside the tree. */
   count?: number;
-}
-
-/** An upload waiting for the user to confirm it replaces files. */
-interface PendingUpload {
-  folder: string;
-  files: readonly File[];
-  conflicts: readonly string[];
 }
 
 /** The accessible name of a row: its name, its users, its size and its Git state. */
@@ -143,7 +124,7 @@ export function FilesPanel({
   error,
   onRetry,
   deployed = false,
-  maxUploadBytes = Infinity,
+  maxUploadBytes,
   readFile,
   onSave,
   onUpload,
@@ -173,7 +154,6 @@ export function FilesPanel({
   const [editError, setEditError] = useState<string>();
   const [drop, setDrop] = useState<DropTarget>();
   const [confirmDelete, setConfirmDelete] = useState<ScenarioFile>();
-  const [pendingUpload, setPendingUpload] = useState<PendingUpload>();
   const [editing, setEditing] = useState<string | undefined>(initial.editing);
   const slow = useSlow(loading);
 
@@ -271,7 +251,7 @@ export function FilesPanel({
     }
     const path = joinPath(parent, name);
     if (edit.mode === 'rename') onRename(edit.path, path);
-    else if (edit.kind === 'file') onCreateFile(path);
+    else if (edit.kind === 'file') Promise.resolve(onCreateFile(path)).catch(() => undefined);
     else onCreateFolder(path);
     endEdit(path);
   };
@@ -311,37 +291,14 @@ export function FilesPanel({
     else deleteNow(node.path, node.path);
   };
 
-  const upload = (folder: string, list: readonly File[]) => {
-    if (list.length === 0) return;
-    const tooBig = list.filter((f) => f.size > maxUploadBytes);
-    if (tooBig.length > 0)
-      toast({
-        tone: 'danger',
-        text:
-          tooBig.length === 1
-            ? `${tooBig[0]?.name ?? ''} is too large to upload.`
-            : `${String(tooBig.length)} files are too large to upload.`,
-        detail: `The limit is ${formatBytes(maxUploadBytes)} a file${
-          tooBig.length === 1
-            ? `; it is ${formatBytes(tooBig[0]?.size ?? 0)}`
-            : `: ${tooBig.map((f) => f.name).join(', ')}`
-        }.`,
-      });
-    const ok = list.filter((f) => f.size <= maxUploadBytes);
-    if (ok.length === 0) return;
-    const taken = namesIn(tree, folder);
-    const conflicts = ok.map((f) => f.name).filter((n) => taken.includes(n));
-    if (conflicts.length > 0) setPendingUpload({ folder, files: ok, conflicts });
-    else finishUpload(folder, ok);
-  };
-
-  const finishUpload = (folder: string, list: readonly File[]) => {
-    toggle(folder, true);
-    const uploaded = () => {
-      toast({ tone: 'success', text: `Uploaded ${count(list.length, 'file')} to ${folderLabel(folder)}` });
-    };
-    void Promise.resolve(onUpload(folder, list)).then(uploaded, () => undefined);
-  };
+  const { upload, confirmation } = useUpload({
+    ...(maxUploadBytes !== undefined && { maxUploadBytes }),
+    onUpload,
+    taken: (folder) => namesIn(tree, folder),
+    onUploaded: (folder) => {
+      toggle(folder, true);
+    },
+  });
 
   const move = (from: string, folder: string) => {
     const name = baseName(from);
@@ -774,48 +731,24 @@ export function FilesPanel({
         </Dialog>
       )}
 
-      {pendingUpload && (
-        <Dialog
-          open
-          size="sm"
-          title={
-            pendingUpload.conflicts.length === 1
-              ? `Replace ${pendingUpload.conflicts[0] ?? ''}?`
-              : `Replace ${String(pendingUpload.conflicts.length)} files?`
-          }
-          onClose={() => {
-            setPendingUpload(undefined);
-          }}
-          action={{
-            label: 'Replace',
-            onClick: () => {
-              const p = pendingUpload;
-              setPendingUpload(undefined);
-              finishUpload(p.folder, p.files);
-            },
-          }}
-        >
-          <p>
-            {folderLabel(pendingUpload.folder)} already has {pendingUpload.conflicts.join(', ')}. The upload
-            replaces {pendingUpload.conflicts.length === 1 ? 'it' : 'them'}.
-          </p>
-        </Dialog>
-      )}
+      {confirmation}
 
       {editingFile && (
-        <FileEditorLoader
+        <ScenarioFileEditor
           key={editingFile.path}
           file={editingFile}
-          readFile={readFile}
           deployed={deployed}
-          {...(theirs?.path === editingFile.path && { theirs: theirs.content })}
+          calls={{
+            readFile,
+            onSave,
+            ...(theirs && { theirs }),
+            ...(onConflictSettled && { onConflictSettled }),
+            ...(onBufferChange && { onBufferChange }),
+          }}
           onClose={() => {
             pendingFocus.current = editingFile.path;
             setEditing(undefined);
           }}
-          onSave={(content) => onSave(editingFile.path, content)}
-          {...(onConflictSettled && { onConflictSettled })}
-          onWorkChange={(state) => onBufferChange?.(editingFile.path, state)}
         />
       )}
     </div>

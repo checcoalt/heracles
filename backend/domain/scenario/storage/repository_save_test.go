@@ -38,10 +38,9 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 			Interfaces: []schema.Interface{{Name: "eth0", Address: "10.0.0.2/24", MAC: "02:00:00:00:00:02"}},
 		},
 		{
-			Name:    "sw1",
-			Runtime: schema.RuntimeNetwork,
-			Image:   &schema.ImageSource{Packages: &schema.ImagePackages{Base: "debian:12-slim", Apt: []string{"iproute2"}}},
-			Cmd:     []string{"sleep", "infinity"},
+			Name:          "sw1",
+			Runtime:       schema.RuntimeNetwork,
+			NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch},
 		},
 	}
 	links := []schema.Link{
@@ -83,7 +82,7 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 	}
 }
 
-// TestSaveTopologyRoundTripsAnnotations checks that every one of the seven
+// TestSaveTopologyRoundTripsAnnotations checks that every one of the six
 // drawing-layer annotation kinds -- and every field each one carries --
 // survives a Save+Load, the same canvas-only persistence Layout already has.
 func TestSaveTopologyRoundTripsAnnotations(t *testing.T) {
@@ -99,7 +98,6 @@ func TestSaveTopologyRoundTripsAnnotations(t *testing.T) {
 		{ID: "a4", Kind: schema.AnnotationKindSubnetLabel, X: 30, Y: 40, W: 80, H: 30, Color: "yellow", Label: "10.0.0.0/24", Sublabel: "plant floor"},
 		{ID: "a5", Kind: schema.AnnotationKindText, X: 50, Y: 60, W: 200, H: 80, Color: "white", Text: "remember to check the firewall rules"},
 		{ID: "a6", Kind: schema.AnnotationKindImage, X: 70, Y: 80, W: 120, H: 90, Path: "files/photo.png"},
-		{ID: "a7", Kind: schema.AnnotationKindShape, X: 90, Y: 100, W: 60, H: 40, Color: "orange", Geometry: schema.ShapeGeometryTriangle, Filled: true, Dashed: true, Label: "PLC cell"},
 	}
 	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Annotations: annotations}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
@@ -143,7 +141,6 @@ func TestSaveTopologyRoundTripsEveryNodeField(t *testing.T) {
 			Runtime:   schema.RuntimeImage,
 			Image:     &schema.ImageSource{Ref: "telegraf:latest"},
 			Binds:     []schema.Bind{{Source: "files/telegraf.conf", Path: "/etc/telegraf/telegraf.conf", Mode: schema.BindCopy}},
-			URL:       "http://10.0.0.30:8086",
 			UI:        &schema.NodeUI{Icon: "activity", Label: "Telegraf", Description: "metrics collector"},
 			Resources: &schema.Resources{CPU: 1.5, MemoryMiB: 512, CPUSet: "0-1"},
 		},
@@ -177,9 +174,6 @@ func TestSaveTopologyRoundTripsEveryNodeField(t *testing.T) {
 	tg := sc.Nodes[0]
 	if len(tg.Binds) != 1 || tg.Binds[0].String() != "files/telegraf.conf:/etc/telegraf/telegraf.conf:copy" {
 		t.Fatalf("Binds = %v, want the saved relative bind", tg.Binds)
-	}
-	if tg.URL != "http://10.0.0.30:8086" {
-		t.Fatalf("URL = %q, want the saved dashboard URL", tg.URL)
 	}
 	// A node's ui is its type's: one sent with the topology is never written
 	if tg.UI != nil {

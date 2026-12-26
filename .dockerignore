@@ -26,8 +26,8 @@
 !runners/node-runner/**
 !runners/qemu-runner
 !runners/qemu-runner/**
-!runners/frr
-!runners/frr/**
+!runners/network
+!runners/network/**
 !runners/openplc-runner
 !runners/openplc-runner/**
 

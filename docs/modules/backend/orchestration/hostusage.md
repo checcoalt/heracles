@@ -14,7 +14,6 @@ classDiagram
         +Sample(ctx) Usage
     }
     class Config {
-        +Duration SampleWindow
         +string ScenariosDir
         +uint64 MinFreeBytes
     }
@@ -50,7 +49,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Service` | Holds the settings and the probe; `Sample` is its only operation. |
-| `Config` | The sample window, the scenarios directory and the free-space threshold, read from `config.toml`. |
+| `Config` | The scenarios directory and the free-space threshold, read from `config.toml`. |
 | `Usage` | One snapshot. `CPUPercent` is the share of the whole host: 100 means every core busy. |
 | `CPUCore` | One core's share, with the core's own number: an offline core leaves a gap. |
 | `Disk` | The filesystem of the scenarios directory: its size, what an unprivileged writer can still use, and the threshold below which the `disk_space` [check](diagnostics.md) warns. Nil when it cannot be read. |
@@ -63,17 +62,17 @@ sequenceDiagram
     participant S as hostusage Service
     participant P as Probe
     A->>S: Sample(ctx)
-    S->>P: CPU(ctx, SampleWindow)
+    S->>P: CPU(ctx, sampleWindow)
     S->>P: Memory(ctx)
     S->>P: DiskUsage(ctx, ScenariosDir)
     S-->>A: Usage, or a wrapped error
 ```
 
-`Sample` blocks while the probe measures the CPU over the configured window, then reads memory and disk, and orders the cores by number. A CPU or memory failure returns a zero `Usage` and the probe's error, wrapped. A disk that cannot be read only leaves `Disk` nil, with a `DEBUG` line: CPU and memory are still known, and the `disk_space` check says why. The probe traces each reading at `TRACE`, and the API handler logs the failed requests.
+`Sample` blocks while the probe measures the CPU over `sampleWindow`, then reads memory and disk, and orders the cores by number. A CPU or memory failure returns a zero `Usage` and the probe's error, wrapped. A disk that cannot be read only leaves `Disk` nil, with a `DEBUG` line: CPU and memory are still known, and the `disk_space` check says why. The probe traces each reading at `TRACE`, and the API handler logs the failed requests.
 
 ## Boundaries
 
-- **Configuration:** `sample_window` in [`[host_usage]`](../../../config-reference.md#host_usage), `scenarios_dir` in [`[paths]`](../../../config-reference.md#paths) and `min_free_bytes` in [`[diagnostics]`](../../../config-reference.md#diagnostics), copied into `Config` by `cmd/heracles`. How often a panel samples is the web client's choice.
+- **Configuration:** `scenarios_dir` in [`[paths]`](../../../config-reference.md#paths) and `min_free_bytes` in [`[diagnostics]`](../../../config-reference.md#diagnostics), copied into `Config` by `cmd/heracles`. How often a panel samples is the web client's choice.
 - **Host resources:** none directly. The adapter behind the port reads `/proc/stat` and `/proc/meminfo`, and calls `statfs`.
 
 ## Invariants and errors

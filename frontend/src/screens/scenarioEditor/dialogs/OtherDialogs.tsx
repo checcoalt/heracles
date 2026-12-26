@@ -236,7 +236,7 @@ const SHORTCUTS: readonly { title: string; keys: readonly Shortcut[] }[] = [
       { keys: ['Alt', 'ArrowRight'], what: 'Go to the nearest node that way' },
       { keys: ['PageDown'], what: 'Go to the next node or drawing; Page Up, the previous' },
       { keys: ['Home'], what: 'Go to the first node or drawing; End, the last' },
-      { keys: ['L'], what: 'Link the node in focus from its first free port' },
+      { keys: ['L'], what: 'Link the selected node to another' },
       { keys: ['Enter'], what: 'Open the settings of the selected link' },
       { keys: ['Space'], what: 'Hold and drag to pan' },
       { keys: ['='], what: 'Zoom canvas in; - zooms out' },

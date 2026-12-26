@@ -147,9 +147,9 @@ flowchart TD
     I --> E
 ```
 
-A browser cannot stream a request body, so a large upload is a session of unary calls staged on disk: an archive in `upload_dir`, a disk image beside its library in `vm_dir`, under a hidden name (`.upload-`) the listing leaves out, so its commit is one link. The begin call takes the payload's exact size, so an upload that could never commit fails before any byte is sent: a target that is not valid or is taken, an image over `vm_image_max_bytes` or an archive over `import_max_bytes` (`ErrInvalidContent`), a disk without room (`ErrNoSpace`). The target is checked again at commit, where a scenario created meanwhile makes the import fail with `ErrScenarioExists`.
+A browser cannot stream a request body, so a large upload is a session of unary calls staged on disk: an archive in `upload_dir`, a disk image beside its library in `vm_dir`, under a hidden name (`.upload-`) the listing leaves out, so its commit is one link. The begin call takes the payload's exact size, so an upload that could never commit fails before any byte is sent: a target that is not valid or is taken, an image over `vm_image_max_bytes` or an archive over `vcs.subtree_max_bytes` (`ErrInvalidContent`), a disk without room (`ErrNoSpace`). The target is checked again at commit, where a scenario created meanwhile makes the import fail with `ErrScenarioExists`.
 
-An upload that fails starts again: a chunk that is refused or cannot be written, a commit, whatever its outcome, and an abort each end the session and delete its bytes. So does a timer once the session has been idle for `upload_ttl`. One lock guards the registry and its sessions, so chunks are written one at a time; a commit runs outside it. Sessions live in memory: `NewLibrary` deletes what an earlier run staged in either directory.
+An upload that fails starts again: a chunk that is refused or cannot be written, a commit, whatever its outcome, and an abort each end the session and delete its bytes. So does a timer once the session has been idle for `uploadTTL`. One lock guards the registry and its sessions, so chunks are written one at a time; a commit runs outside it. Sessions live in memory: `NewLibrary` deletes what an earlier run staged in either directory.
 
 What an archive may unpack to has the limits of any scenario's source, `[vcs]` `subtree_max_*`; in an archive, folders count as files. `CommitUpload` returns the names of the entries the import left out.
 
@@ -216,7 +216,7 @@ A file the backend cannot judge never fails the listing. A link that dangles or 
 
 ## Boundaries
 
-- `config.toml`: [`[paths]`](../../../config-reference.md#paths) `scenarios_dir`, `node_types_dir`, `custom_node_types_dir` and `vm_dir`; [`[management]`](../../../config-reference.md#management) `import_max_bytes`, `max_file_bytes`, `node_code_max_bytes`, `vm_image_max_bytes`, `upload_dir`, `upload_chunk_bytes`, `upload_ttl` and `max_upload_sessions`; [`[vcs]`](../../../config-reference.md#vcs) `subtree_max_*` (the limits of an import).
+- `config.toml`: [`[paths]`](../../../config-reference.md#paths) `scenarios_dir`, `node_types_dir`, `custom_node_types_dir` and `vm_dir`; [`[management]`](../../../config-reference.md#management) `max_file_bytes`, `node_code_max_bytes`, `vm_image_max_bytes`, `upload_dir` and `max_upload_sessions`; [`[vcs]`](../../../config-reference.md#vcs) `subtree_max_*` (the limits of an import).
 - Host resources: the staged files under `upload_dir` and `vm_dir` (mode 0600) and the images under `vm_dir` (published by hard link, mode 0644 so the QEMU process in the vm container can read them). The scenario directories are reached only through `storage`.
 - Logging: the package traces its own I/O at TRACE through the context logger, logs at DEBUG an expired upload session, and at WARN a staged file it cannot remove. The api handlers log each request's outcome.
 

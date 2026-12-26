@@ -59,7 +59,7 @@ func buildServerHandler(t *testing.T, cfg *config.AppConfig, githubAuth *githuba
 		library:   lib,
 		vcs:       vcsService,
 		diag:      diag,
-		hostUsage: hostusage.New(hostusage.Config{SampleWindow: time.Second}, nil),
+		hostUsage: hostusage.New(hostusage.Config{}, nil),
 		github:    gitHubIntegration{auth: githubAuth},
 	}
 	return newServerHandler(cfg, svc, newStreamScope(), logger)
@@ -74,7 +74,6 @@ func servicesConfig(t *testing.T) *config.AppConfig {
 	cfg.Paths.NodeTypesDir = t.TempDir()
 	cfg.Paths.CustomNodeTypesDir = t.TempDir()
 	cfg.Paths.TutorialsDir = filepath.Join("..", "..", "..", "tutorials")
-	cfg.HostUsage.SampleWindow = time.Second
 	return cfg
 }
 

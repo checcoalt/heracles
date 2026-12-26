@@ -100,13 +100,13 @@ sequenceDiagram
     W->>S: publishAuthorized
 ```
 
-`StartAuthorization` starts an attempt or joins the one in progress, and in both cases rotates the session's cookie and CSRF token. The old cookie is answered with `ErrSessionRotated` for the rotation grace. It does not wait for GitHub: the attempt is requesting its code until the user code, or the failure of the request, shows in the snapshots that follow, and it can be cancelled from the start. The worker polls at GitHub's interval: it slows down on `slow_down`, waits out rate limits, and retries transient failures up to `retry_limit`. A failed device-code request ends the attempt without a retry. After a token arrives, the worker reads the user's identity and only then makes the session authorized. While an account is being connected again, the snapshots keep showing it. A logout forgets the last attempt. A result reaches the session only if its attempt is still the session's current one, so a response that arrives after a cancel, logout or new attempt is dropped.
+`StartAuthorization` starts an attempt or joins the one in progress, and in both cases rotates the session's cookie and CSRF token. The old cookie is answered with `ErrSessionRotated` for the rotation grace. It does not wait for GitHub: the attempt is requesting its code until the user code, or the failure of the request, shows in the snapshots that follow, and it can be cancelled from the start. The worker polls at GitHub's interval: it slows down on `slow_down`, waits out rate limits, and retries transient failures up to `retryLimit`. A failed device-code request ends the attempt without a retry. After a token arrives, the worker reads the user's identity and only then makes the session authorized. While an account is being connected again, the snapshots keep showing it. A logout forgets the last attempt. A result reaches the session only if its attempt is still the session's current one, so a response that arrives after a cancel, logout or new attempt is dropped.
 
 ### Access tokens and refresh
 
 ```mermaid
 flowchart TD
-    A["Grant.Token"] --> B{"expires within refresh_margin, or refused with a 401?"}
+    A["Grant.Token"] --> B{"expires within refreshMargin, or refused with a 401?"}
     B -- no --> T["use current token"]
     B -- yes --> C{"refresh token usable, and no rate limit in force?"}
     C -- yes --> F["join or start the authorization's one refresh"]
@@ -133,7 +133,7 @@ At most one refresh runs per authorization. Concurrent callers wait for the same
 
 ## Boundaries
 
-- **Configuration:** `SettingsFrom` reads the [`[github]`](../../../config-reference.md#github) section (`enabled`, `app_slug`, `request_timeout`, `retry_limit`, `retry_backoff`, `refresh_margin`, `session_idle_timeout`, `session_max_lifetime`, `max_sessions`, `session_poll_interval`, `attempt_poll_interval`). The integration is ready only when `enabled` is true and [`config`](../config.md)'s `GitHubExposureProblems` reports nothing: a loopback `api.address` and only loopback `api.allowed_origins`. Otherwise `OpenSession` reports the integration's state and creates no session, every other session operation fails with `ErrIntegrationDisabled` or `ErrInsecureConfiguration`, and the provider is never called.
+- **Configuration:** `SettingsFrom` reads the [`[github]`](../../../config-reference.md#github) section (`enabled`, `app_slug`, `request_timeout`, `session_idle_timeout`, `session_max_lifetime`, `max_sessions`). How often a tab reads its session again is a constant, sent to it (`SessionPollInterval`, `AttemptPollInterval`). The integration is ready only when `enabled` is true and [`config`](../config.md)'s `GitHubExposureProblems` reports nothing: a loopback `api.address` and only loopback `api.allowed_origins`. Otherwise `OpenSession` reports the integration's state and creates no session, every other session operation fails with `ErrIntegrationDisabled` or `ErrInsecureConfiguration`, and the provider is never called.
 - **Host resources:** none. All state is in memory; the only outside contact is GitHub, through the provider.
 - **Logging:** the service's root context carries its component logger, so the provider calls made by the attempt and refresh workers log through it ([`logging`](../logging.md)). The API handler logs a start, a cancellation and a logout. The attempt's worker, which no request drives, logs its own outcome at INFO, or at WARN when the device-code request fails. Lost credentials are logged at WARN, other decisions at DEBUG. No line carries a token, device code, user code, cookie or CSRF token.
 

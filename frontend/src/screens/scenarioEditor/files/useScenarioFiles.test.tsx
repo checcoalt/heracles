@@ -168,7 +168,8 @@ describe('useScenarioFiles writes', () => {
     const b = new File(['b'], 'b.st');
     act(() => {
       void result.current.panel.onUpload('files/plc', [a, b]);
-      result.current.panel.onCreateFile('files/notes.md');
+      void result.current.panel.onCreateFile('files/notes.md');
+      void result.current.panel.onCreateFile('files/plant.py', 'SENSORS = ()');
       result.current.panel.onCreateFolder('files/docs');
       result.current.panel.onRename('files/plc', 'files/control');
     });
@@ -178,6 +179,7 @@ describe('useScenarioFiles writes', () => {
     expect(api.save).toHaveBeenCalledWith('files/plc/a.st', a, 'r1');
     expect(api.save).toHaveBeenLastCalledWith('files/plc/b.st', b, 'r1');
     expect(api.save).toHaveBeenCalledWith('files/notes.md', '', 'r1');
+    expect(api.save).toHaveBeenCalledWith('files/plant.py', 'SENSORS = ()', 'r1');
     expect(api.makeFolder).toHaveBeenCalledWith('files/docs', 'r1');
     expect(api.rename).toHaveBeenCalledWith('files/plc', 'files/control', 'r1');
   });
@@ -228,15 +230,17 @@ describe('useScenarioFiles writes', () => {
     expect(api.rename).not.toHaveBeenCalled();
   });
 
-  it('rejects an upload and a deletion that failed, once it told why', async () => {
+  it('rejects an upload, a new file and a deletion that failed, once it told why', async () => {
     const stale = () => Promise.reject(new StaleRevisionError('changed'));
     const api = standIn({ save: vi.fn(stale), remove: vi.fn(stale) });
     const { result } = await ready(api);
     await act(async () => {
       await expect(result.current.panel.onUpload('files', [new File(['a'], 'a.st')])).rejects.toThrow();
+      await expect(result.current.panel.onCreateFile('files/a.py')).rejects.toThrow();
       await expect(result.current.panel.onDelete('files/empty')).rejects.toThrow();
     });
     expect(screen.getByText('Could not upload to src/files/.')).toBeTruthy();
+    expect(screen.getByText('Could not create files/a.py.')).toBeTruthy();
     expect(screen.getByText('Could not delete files/empty.')).toBeTruthy();
     act(() => {
       result.current.panel.onUndoDelete('files/empty');

@@ -3,6 +3,9 @@ package logging
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
+	"os"
 	"strings"
 	"testing"
 )
@@ -27,7 +30,7 @@ func TestNewEncodesByFormat(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out := captureStdout(t, func() { New("info", tc.format, false).Info("hello") })
+			out := captureStdout(t, func() { New("info", tc.format).Info("hello") })
 			if !strings.Contains(out, tc.want) {
 				t.Fatalf("output %q does not contain %q", out, tc.want)
 			}
@@ -53,7 +56,7 @@ func TestNewFiltersBelowConfiguredLevel(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.level, func(t *testing.T) {
 			out := captureStdout(t, func() {
-				logger := New(tc.level, "text", false)
+				logger := New(tc.level, "text")
 				logger.Log(context.Background(), LevelTrace, "m")
 				logger.Debug("m")
 				logger.Info("m")
@@ -74,7 +77,7 @@ func TestNewFiltersBelowConfiguredLevel(t *testing.T) {
 // info lines, drops debug ones and logs the substitution.
 func TestNewUnknownLevelFallsBackToInfoWithWarning(t *testing.T) {
 	out := captureStdout(t, func() {
-		logger := New("verbose", "text", false)
+		logger := New("verbose", "text")
 		logger.Debug("dropped")
 		logger.Info("kept")
 	})
@@ -99,7 +102,7 @@ func TestNewRecordsSourceOnlyAtDebugAndBelow(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.level, func(t *testing.T) {
-			out := captureStdout(t, func() { New(tc.level, "text", false).Error("m") })
+			out := captureStdout(t, func() { New(tc.level, "text").Error("m") })
 			if got := strings.Contains(out, "source="); got != tc.want {
 				t.Fatalf("source present=%v, want %v in %q", got, tc.want, out)
 			}
@@ -107,32 +110,32 @@ func TestNewRecordsSourceOnlyAtDebugAndBelow(t *testing.T) {
 	}
 }
 
-// TestNewSelectsColorOnStdout checks stdout is colorized only for text format
-// with color on and NO_COLOR unset.
-func TestNewSelectsColorOnStdout(t *testing.T) {
+// TestConsoleHandlerColorsATerminal checks text is colorized on a terminal alone,
+// unless NO_COLOR is set, and JSON never is. The null device stands for a terminal: it
+// is a character device too.
+func TestConsoleHandlerColorsATerminal(t *testing.T) {
+	terminal, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = terminal.Close() }()
 	cases := []struct {
 		name    string
 		format  string
-		color   bool
+		w       io.Writer
 		noColor string
 		want    bool
 	}{
-		{"text with color", "text", true, "", true},
-		{"color off", "text", false, "", false},
-		{"json ignores color", "json", true, "", false},
-		{"NO_COLOR overrides color", "text", true, "1", false},
+		{"text on a terminal", "text", terminal, "", true},
+		{"text elsewhere", "text", io.Discard, "", false},
+		{"json on a terminal", "json", terminal, "", false},
+		{"NO_COLOR on a terminal", "text", terminal, "1", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("NO_COLOR", tc.noColor)
-			out := captureStdout(t, func() {
-				New("info", tc.format, tc.color).Info("hello")
-			})
-			if !strings.Contains(out, "hello") {
-				t.Fatalf("stdout missing the line: %q", out)
-			}
-			if got := strings.Contains(out, "\033["); got != tc.want {
-				t.Fatalf("ANSI present=%v, want %v in %q", got, tc.want, out)
+			if _, got := consoleHandler(tc.format, tc.w, handlerOptions(slog.LevelInfo)).(*colorHandler); got != tc.want {
+				t.Fatalf("colorized = %v, want %v", got, tc.want)
 			}
 		})
 	}

@@ -378,11 +378,14 @@ func (m *Manager) attached(ctx context.Context, id string) (docker.ContainerStat
 	return state, nil
 }
 
+// failureLogLines is how many trailing log lines of a failed container an error quotes.
+const failureLogLines = 20
+
 // exitedError reports a container that stopped before it got an address,
 // with its exit code and the tail of its log.
 func (m *Manager) exitedError(ctx context.Context, id string, state docker.ContainerState) error {
 	err := fmt.Errorf("container %s %s with code %d before getting an address on network %q", id, state.State, state.ExitCode, m.networkName())
-	if logs, logsErr := readLogs(ctx, m.dep, id, m.cfg.FailureLogLines); logsErr == nil && logs != "" {
+	if logs, logsErr := readLogs(ctx, m.dep, id, failureLogLines); logsErr == nil && logs != "" {
 		return fmt.Errorf("%w\ncontainer logs:\n%s", err, logs)
 	}
 	return err

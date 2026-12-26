@@ -67,7 +67,7 @@ const (
 	RemoteFreshness_REMOTE_FRESHNESS_UNSPECIFIED RemoteFreshness = 0
 	// Never verified.
 	RemoteFreshness_REMOTE_FRESHNESS_UNKNOWN RemoteFreshness = 1
-	// The last verification succeeded within github.remote_stale_after.
+	// The last verification succeeded within the last 15 minutes.
 	RemoteFreshness_REMOTE_FRESHNESS_CURRENT RemoteFreshness = 2
 	// The last verification succeeded longer ago.
 	RemoteFreshness_REMOTE_FRESHNESS_STALE RemoteFreshness = 3
@@ -1678,7 +1678,7 @@ type Change struct {
 	// patch is this path's unified diff, in a preparation or a file's diff.
 	Patch string `protobuf:"bytes,7,opt,name=patch,proto3" json:"patch,omitempty"`
 	// no_patch is why there is no patch: "binary" for a side that is not text,
-	// "too-large" for a file over vcs.diff_max_file_bytes and for a diff over
+	// "too-large" for a file over management.max_file_bytes and for a diff over
 	// vcs.diff_max_bytes or vcs.diff_timeout, counted over a whole preparation.
 	NoPatch       string `protobuf:"bytes,8,opt,name=no_patch,json=noPatch,proto3" json:"no_patch,omitempty"`
 	unknownFields protoimpl.UnknownFields

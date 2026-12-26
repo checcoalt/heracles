@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"heracles/backend/config"
 	"heracles/backend/logging"
 )
 
@@ -38,6 +37,13 @@ var (
 // leaves out the names that start with a dot.
 const stagedPrefix = ".upload-"
 
+const (
+	// uploadChunkBytes is the largest slice one AppendUpload call may send.
+	uploadChunkBytes = 4 << 20
+	// uploadTTL is the idle time after which a session is deleted with its bytes.
+	uploadTTL = time.Hour
+)
+
 // commitFunc hands an upload's staged payload to its target. It returns the
 // names of what it left out of it.
 type commitFunc func(ctx context.Context, staged *os.File) ([]string, error)
@@ -52,13 +58,13 @@ type uploadSession struct {
 	expiry         *time.Timer
 }
 
-// uploads is the registry of open upload sessions under the [management]
-// limits. mu guards the sessions and their fields: chunks are written one at a
-// time. A session taken out of the registry belongs to who took it.
+// uploads is the registry of open upload sessions, at most limit. mu guards
+// the sessions and their fields: chunks are written one at a time. A session taken
+// out of the registry belongs to who took it.
 type uploads struct {
 	mu       sync.Mutex
 	sessions map[string]*uploadSession
-	limits   config.Management
+	limit    int
 }
 
 // removeLeftoverUploads deletes the files an earlier run staged in dirs: a
@@ -99,7 +105,7 @@ func (o *Library) BeginImport(ctx context.Context, id string, size int64) (strin
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", 0, fmt.Errorf("create upload directory %q: %w", dir, err)
 	}
-	return o.beginUpload(ctx, dir, size, o.cfg.Management.ImportMaxBytes, func(ctx context.Context, staged *os.File) ([]string, error) {
+	return o.beginUpload(ctx, dir, size, o.cfg.VCS.SubtreeMaxBytes, func(ctx context.Context, staged *os.File) ([]string, error) {
 		return o.importArchive(ctx, id, staged)
 	})
 }
@@ -134,7 +140,7 @@ func (o *Library) beginUpload(ctx context.Context, dir string, size, limit int64
 		return "", 0, fmt.Errorf("%w: %q has %d bytes free and the upload has %d", ErrNoSpace, dir, free, size)
 	}
 	id, err := o.uploads.open(ctx, dir, size, commit)
-	return id, o.uploads.limits.UploadChunkBytes, err
+	return id, uploadChunkBytes, err
 }
 
 // open registers a new session with its empty staged file in dir, and returns
@@ -142,8 +148,8 @@ func (o *Library) beginUpload(ctx context.Context, dir string, size, limit int64
 func (u *uploads) open(ctx context.Context, dir string, size int64, commit commitFunc) (string, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if limit := u.limits.MaxUploadSessions; len(u.sessions) >= limit {
-		return "", fmt.Errorf("%w (%d)", ErrTooManyUploads, limit)
+	if len(u.sessions) >= u.limit {
+		return "", fmt.Errorf("%w (%d)", ErrTooManyUploads, u.limit)
 	}
 	id := rand.Text()
 	path := filepath.Join(dir, stagedPrefix+id)
@@ -154,7 +160,7 @@ func (u *uploads) open(ctx context.Context, dir string, size int64, commit commi
 		return "", fmt.Errorf("create staged upload: %w", err)
 	}
 	expired := context.WithoutCancel(ctx)
-	u.sessions[id] = &uploadSession{file: f, size: size, commit: commit, expiry: time.AfterFunc(u.limits.UploadTTL, func() {
+	u.sessions[id] = &uploadSession{file: f, size: size, commit: commit, expiry: time.AfterFunc(uploadTTL, func() {
 		logging.FromContext(expired, nil).Debug("upload session expired", "upload_id", id)
 		u.mu.Lock()
 		s := u.sessions[id]
@@ -201,20 +207,20 @@ func (o *Library) AppendUpload(ctx context.Context, id string, offset int64, chu
 		return err
 	}
 	logging.Trace(ctx, nil, "stage upload chunk", "upload_id", id, "offset", offset, "bytes", len(chunk))
-	if err := s.append(offset, chunk, u.limits.UploadChunkBytes); err != nil {
+	if err := s.append(offset, chunk); err != nil {
 		delete(u.sessions, id)
 		s.discard(ctx)
 		return fmt.Errorf("upload %q: %w", id, err)
 	}
-	s.expiry.Reset(u.limits.UploadTTL)
+	s.expiry.Reset(uploadTTL)
 	return nil
 }
 
-// append writes chunk, at most limit bytes that start at offset, at the end of
+// append writes chunk, at most uploadChunkBytes that start at offset, at the end of
 // the staged payload.
-func (s *uploadSession) append(offset int64, chunk []byte, limit int) error {
-	if len(chunk) > limit {
-		return fmt.Errorf("%w: upload chunk of %d bytes exceeds the %d byte limit", ErrInvalidContent, len(chunk), limit)
+func (s *uploadSession) append(offset int64, chunk []byte) error {
+	if len(chunk) > uploadChunkBytes {
+		return fmt.Errorf("%w: upload chunk of %d bytes exceeds the %d byte limit", ErrInvalidContent, len(chunk), uploadChunkBytes)
 	}
 	if offset != s.received {
 		return fmt.Errorf("chunk at offset %d, want %d: %w", offset, s.received, ErrUploadOffset)

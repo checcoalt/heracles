@@ -2,7 +2,7 @@ package schema
 
 import "slices"
 
-// AnnotationKind is which of the seven drawing-layer shapes an Annotation carries.
+// AnnotationKind is which of the six drawing-layer shapes an Annotation carries.
 type AnnotationKind string
 
 const (
@@ -18,36 +18,14 @@ const (
 	AnnotationKindText AnnotationKind = "text"
 	// AnnotationKindImage is a photo placed on the canvas.
 	AnnotationKindImage AnnotationKind = "image"
-	// AnnotationKindShape is a basic geometric shape (rectangle, ellipse, triangle).
-	AnnotationKindShape AnnotationKind = "shape"
 )
 
 // allAnnotationKinds lists every AnnotationKind value.
-var allAnnotationKinds = []AnnotationKind{AnnotationKindArrow, AnnotationKindBoundary, AnnotationKindZone, AnnotationKindSubnetLabel, AnnotationKindText, AnnotationKindImage, AnnotationKindShape}
+var allAnnotationKinds = []AnnotationKind{AnnotationKindArrow, AnnotationKindBoundary, AnnotationKindZone, AnnotationKindSubnetLabel, AnnotationKindText, AnnotationKindImage}
 
-// Valid reports whether k is one of the seven known annotation kinds.
+// Valid reports whether k is one of the six known annotation kinds.
 func (k AnnotationKind) Valid() bool {
 	return slices.Contains(allAnnotationKinds, k)
-}
-
-// ShapeGeometry is the outline a shape annotation draws.
-type ShapeGeometry string
-
-const (
-	// ShapeGeometryRectangle is an axis-aligned rectangle filling the box.
-	ShapeGeometryRectangle ShapeGeometry = "rectangle"
-	// ShapeGeometryEllipse is the ellipse inscribed in the box.
-	ShapeGeometryEllipse ShapeGeometry = "ellipse"
-	// ShapeGeometryTriangle is an isosceles triangle, apex at the box's top centre.
-	ShapeGeometryTriangle ShapeGeometry = "triangle"
-)
-
-// allShapeGeometries lists every ShapeGeometry value.
-var allShapeGeometries = []ShapeGeometry{ShapeGeometryRectangle, ShapeGeometryEllipse, ShapeGeometryTriangle}
-
-// Valid reports whether g is one of the three known shape geometries.
-func (g ShapeGeometry) Valid() bool {
-	return slices.Contains(allShapeGeometries, g)
 }
 
 // AnchorSide is the side of a node an arrow end attaches to.
@@ -85,7 +63,7 @@ type AnnotationAnchor struct {
 type Annotation struct {
 	ID   string         `yaml:"id,omitempty"`
 	Kind AnnotationKind `yaml:"kind,omitempty"`
-	// Box-shaped kinds (zone, subnetLabel, text, image, shape): position and size.
+	// Box-shaped kinds (zone, subnetLabel, text, image): position and size.
 	X float64 `yaml:"x,omitempty"`
 	Y float64 `yaml:"y,omitempty"`
 	W float64 `yaml:"w,omitempty"`
@@ -96,7 +74,7 @@ type Annotation struct {
 	X2    float64 `yaml:"x2,omitempty"`
 	Y2    float64 `yaml:"y2,omitempty"`
 	Color string  `yaml:"color,omitempty"`
-	// Label is a zone's, boundary's or shape's caption; Sublabel is a subnetLabel's
+	// Label is a zone's or boundary's caption; Sublabel is a subnetLabel's
 	// optional second line.
 	Label    string `yaml:"label,omitempty"`
 	Sublabel string `yaml:"sublabel,omitempty"`
@@ -107,13 +85,9 @@ type Annotation struct {
 	Path string `yaml:"path,omitempty"`
 	// Alt is an image annotation's text alternative.
 	Alt string `yaml:"alt,omitempty"`
-	// Dashed styles an arrow's shaft or a zone's or shape's outline;
-	// DoubleHeaded an arrow.
+	// Dashed styles an arrow's shaft or a zone's outline; DoubleHeaded an arrow.
 	Dashed       bool `yaml:"dashed,omitempty"`
 	DoubleHeaded bool `yaml:"double_headed,omitempty"`
-	// Geometry is a shape's outline; Filled tints its interior.
-	Geometry ShapeGeometry `yaml:"geometry,omitempty"`
-	Filled   bool          `yaml:"filled,omitempty"`
 	// Protocol is an arrow's protocol label.
 	Protocol string `yaml:"protocol,omitempty"`
 	// BendX, BendY are a line-shaped annotation's drag-to-bend offset from

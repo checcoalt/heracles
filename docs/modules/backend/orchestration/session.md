@@ -166,7 +166,7 @@ The run records each pause as an interval, from before the first node froze unti
 
 ### The disk of the run
 
-A run has no size limit: it may take the disk down to a reserve, `[observer] min_free_bytes`. While a recorded session lives, `watchSpace` reads the free space of the disk that holds the run's directory, which may be another than the scenario's, every `space_check_interval`, the first time as soon as the run is opened, so a deploy on a disk already short says so among its first events.
+A run has no size limit: it may take the disk down to a reserve, `[observer] min_free_bytes`. While a recorded session lives, `watchSpace` reads the free space of the disk that holds the run's directory, which may be another than the scenario's, every second, the first time as soon as the run is opened, so a deploy on a disk already short says so among its first events.
 
 ```mermaid
 flowchart TD
@@ -249,10 +249,9 @@ flowchart LR
 ```
 
 - **Configuration.** The orchestrator passes these values from `config.toml` through `Config`:
-    - [`[deployment]`](../../../config-reference.md#deployment) `readiness_timeout`, `readiness_interval`, `vm_monitor_timeout` and `vm_snapshot_timeout`;
+    - [`[deployment]`](../../../config-reference.md#deployment) `readiness_timeout`, `vm_monitor_timeout` and `vm_snapshot_timeout`;
     - [`[signal]`](../../../config-reference.md#signal) `max_connections`, `start_margin` and `start_timeout`;
-    - [`[can]`](../../../config-reference.md#can) `tx_queue_frames` and `restart`;
-    - [`[observer]`](../../../config-reference.md#observer) `signal_sample_interval`, `actor_workspace`, `media_queue_records`, `min_free_bytes` and `space_check_interval`;
+    - [`[observer]`](../../../config-reference.md#observer) `signal_sample_interval`, `actor_workspace`, `media_queue_records` and `min_free_bytes`;
     - [`[diagnostics]`](../../../config-reference.md#diagnostics) `min_free_bytes`;
     - [`[orchestration]`](../../../config-reference.md#orchestration) `evidence_timeout`;
     - [`[paths]`](../../../config-reference.md#paths) `vm_dir`.

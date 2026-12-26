@@ -47,9 +47,8 @@ class HostUsageServiceServicer:
     """
 
     def Sample(self, request, context):
-        """Sample takes one snapshot. It blocks for the configured
-        CPU sample window (host_usage.sample_window) between two /proc/stat
-        reads; clients poll it.
+        """Sample takes one snapshot. It blocks for half a second,
+        between the two /proc/stat reads of the CPU figures; clients poll it.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

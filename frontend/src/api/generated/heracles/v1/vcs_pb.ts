@@ -743,7 +743,7 @@ export type Change = Message<"heracles.v1.Change"> & {
 
   /**
    * no_patch is why there is no patch: "binary" for a side that is not text,
-   * "too-large" for a file over vcs.diff_max_file_bytes and for a diff over
+   * "too-large" for a file over management.max_file_bytes and for a diff over
    * vcs.diff_max_bytes or vcs.diff_timeout, counted over a whole preparation.
    *
    * @generated from field: string no_patch = 8;
@@ -1732,7 +1732,7 @@ export enum RemoteFreshness {
   UNKNOWN = 1,
 
   /**
-   * The last verification succeeded within github.remote_stale_after.
+   * The last verification succeeded within the last 15 minutes.
    *
    * @generated from enum value: REMOTE_FRESHNESS_CURRENT = 2;
    */
@@ -2310,7 +2310,7 @@ export const VersionControlService: GenService<{
    * repository tree with the scenario's src/ subtree replaced and everything
    * else preserved (the rest of the repository for a scenario at its root
    * included), and renders a bounded diff against the branch's head. The
-   * preparation id must be presented to Commit within vcs.preparation_ttl; a
+   * preparation id must be presented to Commit within 15 minutes; a
    * newer preparation of the scenario, or a backend restart, invalidates it.
    * Requires something to commit
    * (NOTHING_TO_COMMIT). A client saves every editor buffer before calling:

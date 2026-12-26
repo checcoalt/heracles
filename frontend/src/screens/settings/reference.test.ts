@@ -90,7 +90,7 @@ describe('SETTINGS', () => {
       label: 'VM snapshot timeout',
       advanced: true,
     });
-    expect(setting('management.import_max_bytes')).toMatchObject({ kind: 'bytes', label: 'Import max size' });
+    expect(setting('vcs.diff_max_bytes')).toMatchObject({ kind: 'bytes', label: 'Diff max size' });
     expect(setting('api.allowed_origins')?.kind).toBe('list');
     expect(setting('logging.level')?.options).toContain('trace');
     expect(setting('api.address')?.advanced).toBeUndefined();

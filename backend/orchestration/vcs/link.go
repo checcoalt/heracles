@@ -35,7 +35,7 @@ func (s *Service) InspectRepository(ctx context.Context, path string) (Repositor
 // ListRepositoryScenarios lists the scenario paths committed on branch of the
 // local repository at path (domainvcs.ScenarioPaths).
 func (s *Service) ListRepositoryScenarios(ctx context.Context, path, branch string) ([]string, error) {
-	if err := s.validateBranch(branch); err != nil {
+	if err := domainvcs.ValidateBranchName(branch); err != nil {
 		return nil, err
 	}
 	resolved, err := s.resolveRepositoryPath(path)
@@ -112,7 +112,7 @@ func (s *Service) localHistory(path, branch string) historySource {
 			return history{}, repositoryError(err)
 		}
 		v := s.cfg.VCS
-		head, err := s.opener.Replicate(ctx, resolved, area.RepositoryDir(), branch, domainvcs.ReplicationLimits{MaxObjects: v.ImportMaxObjects, MaxBytes: v.ImportMaxBytes})
+		head, err := s.opener.Replicate(ctx, resolved, area.RepositoryDir(), branch, domainvcs.ReplicationLimits{MaxObjects: v.TransferMaxObjects, MaxBytes: v.TransferMaxBytes})
 		if err != nil {
 			return history{}, repositoryError(err)
 		}
@@ -135,7 +135,7 @@ func (s *Service) localHistory(path, branch string) historySource {
 // the previous instance to the trash first. Nothing is left behind
 // on failure.
 func (s *Service) importScenario(ctx context.Context, id, path, branch string, replacement *ImportReplacement, source historySource) (BindingResult, error) {
-	if err := s.validateBranch(branch); err != nil {
+	if err := domainvcs.ValidateBranchName(branch); err != nil {
 		return BindingResult{}, err
 	}
 	if err := domainvcs.ValidateScenarioPath(path); err != nil {
@@ -231,7 +231,7 @@ func (s *Service) LinkScenario(ctx context.Context, id, expectedRevision string,
 // which are taken out as a save does. It requires expectedRevision; a running
 // deploy is allowed.
 func (s *Service) link(ctx context.Context, id, expectedRevision, path, branch string, source historySource) (BindingResult, error) {
-	if err := s.validateBranch(branch); err != nil {
+	if err := domainvcs.ValidateBranchName(branch); err != nil {
 		return BindingResult{}, err
 	}
 	if err := domainvcs.ValidateScenarioPath(path); err != nil {

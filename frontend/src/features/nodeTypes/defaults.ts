@@ -3,9 +3,13 @@ import { DEFAULT_TRAITS } from './vmTraits';
 
 /** A container image spec with nothing set: the start of a new type and the base of a partial one. */
 export const EMPTY_IMAGE: ImageSpec = {
+  wireRuntime: 'image',
   source: 'ref',
   ref: '',
   dockerfile: '',
+  base: '',
+  apt: [],
+  pip: [],
   ports: [],
   binds: [],
   actor: false,
@@ -26,7 +30,7 @@ export const EMPTY_IMAGE: ImageSpec = {
 export const EMPTY_VM: VmSpec = {
   ...DEFAULT_TRAITS,
   disk: '',
-  firmware: 'uefi',
+  firmware: 'bios',
   nic: 'e1000',
   usbImage: '',
   cpu: 2,

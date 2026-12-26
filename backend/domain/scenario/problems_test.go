@@ -170,11 +170,11 @@ func TestProblemSeverity(t *testing.T) {
 // TestLinkAddressMissing checks an end without an address opposite one that has
 // it is saved and reported at deploy, unless it is a port of a switch.
 func TestLinkAddressMissing(t *testing.T) {
-	const router = "runtime: network, image: img, network_device: {mode: router}"
+	const router = "runtime: network, network_device: {mode: router}"
 	for _, tc := range []struct{ name, a, b, bRuns, on string }{
 		{"neither addressed", "", "", "image: img", ""},
 		{"one subnet", "10.0.0.1/24", "10.0.0.2/24", "image: img", ""},
-		{"opposite a switch", "10.0.0.1/24", "", "runtime: network, image: img, network_device: {mode: switch}", ""},
+		{"opposite a switch", "10.0.0.1/24", "", "runtime: network, network_device: {mode: switch}", ""},
 		{"b unaddressed", "10.0.0.1/24", "", "image: img", "b"},
 		{"a unaddressed", "", "10.0.0.2/24", "image: img", "a"},
 		{"opposite a router", "10.0.0.1/24", "", router, "b"},

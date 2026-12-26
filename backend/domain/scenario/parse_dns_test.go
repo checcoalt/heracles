@@ -58,7 +58,7 @@ func TestParseProxyRules(t *testing.T) {
 	const block = "    proxy:\n      upstream: github.com\n      ports: [443]\n"
 	for name, y := range map[string]string{
 		"proxy without block":  proxyScenario("proxy", ""),
-		"block on image node":  proxyScenario("image", block),
+		"block on image node":  proxyScenario("image", "    image: img\n"+block),
 		"authored egress":      proxyScenario("proxy", block+"    egress:\n      mode: internet\n"),
 		"protocols on a proxy": proxyScenario("proxy", block+"    protocols:\n      - protocol: modbus\n        role: server\n"),
 	} {
@@ -79,7 +79,6 @@ func TestParseProxyTakesAGateway(t *testing.T) {
 nodes:
     - name: vendor
       runtime: proxy
-      image: alpine/socat
       proxy: {upstream: github.com, ports: [443]}
       interfaces:
         - name: eth1
@@ -122,8 +121,8 @@ func TestParseDNSScenarioRoundTrips(t *testing.T) {
 func TestParseDNSRules(t *testing.T) {
 	for name, y := range map[string]string{
 		"dns without block": strings.Replace(dnsScenario, "    dns:\n      records:\n        hmi.plant.local: hmi-1\n", "", 1),
-		"block on image":    strings.Replace(dnsScenario, "runtime: dns", "runtime: image", 1),
-		"protocols on dns":  strings.Replace(dnsScenario, "    image: img\n    dns:", "    image: img\n    protocols:\n      - protocol: modbus\n        role: server\n    dns:", 1),
+		"block on image":    strings.Replace(dnsScenario, "runtime: dns", "runtime: image\n    image: img", 1),
+		"protocols on dns":  strings.Replace(dnsScenario, "    dns:", "    protocols:\n      - protocol: modbus\n        role: server\n    dns:", 1),
 	} {
 		if _, err := Parse([]byte(y)); err == nil {
 			t.Errorf("%s: expected a parse error", name)
@@ -132,9 +131,9 @@ func TestParseDNSRules(t *testing.T) {
 }
 
 // proxyScenario is a one-node scenario whose node carries body under its
-// name, image and runtime lines.
+// name and runtime lines.
 func proxyScenario(runtime, body string) string {
-	return "nodes:\n  - name: gh\n    runtime: " + runtime + "\n    image: img\n" + body
+	return "nodes:\n  - name: gh\n    runtime: " + runtime + "\n" + body
 }
 
 // dnsScenario is a dns node and a consumer on one link, the consumer
@@ -143,7 +142,6 @@ const dnsScenario = `
 nodes:
   - name: dns-1
     runtime: dns
-    image: img
     dns:
       records:
         hmi.plant.local: hmi-1

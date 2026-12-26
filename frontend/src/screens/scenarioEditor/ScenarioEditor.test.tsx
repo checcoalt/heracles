@@ -99,7 +99,7 @@ describe('ScenarioEditor vm actions', () => {
     const onRestartNode = vi.fn();
     renderEditor({ ...running, onRestartNode });
     fireEvent.focus(screen.getByRole('button', { name: /^vm-a\s*,/ }));
-    await userEvent.click(screen.getByRole('button', { name: 'Restart vm-a' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Restart node' }));
     expect(screen.getByRole('dialog', { name: 'Restart vm-a?' }).textContent).toMatch(/disk.*snapshots/);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel', hidden: true }));
     expect(onRestartNode).not.toHaveBeenCalled();
@@ -192,6 +192,28 @@ describe('ScenarioEditor node tabs and restart', () => {
     expect(screen.getByRole('tab', { name: 'plc-1 logs', selected: true })).toBeTruthy();
     await choose('Shell');
     expect(screen.getAllByRole('tab', { name: /^plc-1 shell/ })).toHaveLength(1);
+  });
+
+  it('offers Stop and Start only while the scenario runs', () => {
+    const ops = { onStopNode: vi.fn(), onStartNode: vi.fn() };
+    const offered = () =>
+      within(plcMenu())
+        .getAllByRole('menuitem', { hidden: true })
+        .flatMap((i) => /(Stop|Start) node/.exec(i.textContent)?.[0] ?? []);
+    const at = (phase: 'running' | 'paused' | 'stopping', running: boolean) => {
+      const { unmount } = renderRunning({
+        ...ops,
+        run: { phase, record: false },
+        terminalNodes: [{ name: 'plc-1', running }],
+      });
+      const items = offered();
+      unmount();
+      return items;
+    };
+    expect(at('running', true)).toEqual(['Stop node']);
+    expect(at('running', false)).toEqual(['Start node']);
+    for (const phase of ['paused', 'stopping'] as const)
+      expect([...at(phase, true), ...at(phase, false)], phase).toEqual([]);
   });
 
   it('restarts a node from its menu, only while the scenario runs', async () => {

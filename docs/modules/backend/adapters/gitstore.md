@@ -49,10 +49,7 @@ classDiagram
     }
     class TransferLimits {
         +MaxBytes int64
-        +MaxPushBytes int64
         +MaxObjects int64
-        +MaxObjectBytes int64
-        +MaxMessageBytes int64
     }
     class TreeEntry {
         +Path string
@@ -131,7 +128,7 @@ flowchart TD
     there -- yes --> same["done, nothing sent"]
     there -- no --> ff{"branch absent, or the commit descends from its head?"}
     ff -- no --> ahead["ErrRemoteAhead, nothing sent"]
-    ff -- yes --> pack["pack of what the advertised heads lack, within MaxPushBytes"]
+    ff -- yes --> pack["pack of what the advertised heads lack, within MaxBytes"]
     pack --> send["send one non-forced command"]
     send --> answer{"answer"}
     answer -- "report ok" --> ok["pushed"]
@@ -152,7 +149,7 @@ A push sends one command and never deletes a branch. A remote head the store doe
 
 ## Boundaries
 
-- **Configuration.** The package reads no configuration; callers pass limits as values. They come from [`[vcs]`](../../../config-reference.md#vcs) (`import_max_bytes`, `import_max_objects`, `diff_max_bytes`, `diff_max_file_bytes`, `diff_timeout`, and `subtree_max_bytes` for ignore files) and [`[github]`](../../../config-reference.md#github) (`fetch_max_bytes`, `fetch_max_objects`, `object_max_bytes`, `push_max_bytes`, `remote_message_max_bytes`).
+- **Configuration.** The package reads no configuration; callers pass limits as values. They come from [`[vcs]`](../../../config-reference.md#vcs) (`transfer_max_bytes`, `transfer_max_objects`, `subtree_max_bytes` for ignore files, `diff_max_bytes`, `diff_timeout`) and [`[management]`](../../../config-reference.md#management) (`max_file_bytes` for a file that gets a diff). The largest object of a received pack is a constant, 64 MiB: it bounds the memory indexing takes.
 - **Host resources.** Bare repositories on disk; pack files under a caller's staging directory; read-only access to local source repositories; HTTPS connections through the caller's `http.Client`, whose transport decides where requests go.
 - **Credentials.** A `Remote` sends its token only as the HTTP Basic password (user `x-access-token`) of requests to its own URL and refuses every redirect (`ErrRemoteMoved`). The token and server bodies never reach an error or a log line: a transport failure is reduced to its sentinel and a short kind.
 - **Logging.** Operations trace their outcome at `TRACE`. `Remote` methods, `ChangedFiles`, `Replicate`, `Inspect`, `ListPaths` and the constructors log on the context's logger; the other `Store` methods take no context and log on the logger of the context the store was opened with (`Init`, `Open`), for its whole life. `DEBUG` marks a fetch skipped because every head is local, a push skipped because the branch is there, and a move `ApplyRefMoves` finds already done.

@@ -112,7 +112,7 @@ func mediumProblems(l schema.Link, a, b linkEnd) []Problem {
 
 // radioProblems reports what keeps the two radios of a wireless link from
 // associating: one that takes no link, roles that do not pair, or another
-// network, channel or security scheme. Credentials are each end's own, so a
+// network, security scheme or, between mesh radios, channel. Credentials are each end's own, so a
 // station with a wrong passphrase is an experiment, which fails at run time.
 func radioProblems(a, b linkEnd) []Problem {
 	var out []Problem
@@ -140,7 +140,7 @@ func radioProblems(a, b linkEnd) []Problem {
 	if ra.SSID != rb.SSID {
 		differs("ssid", rb.SSID, ra.SSID, "Give the two radios one ssid.")
 	}
-	if ra.FrequencyMHz != rb.FrequencyMHz {
+	if ra.Role == rb.Role && ra.FrequencyMHz != rb.FrequencyMHz {
 		differs("frequency", rb.FrequencyMHz, ra.FrequencyMHz, "Put the two radios on one channel.")
 	}
 	if ra.Security.Mode != rb.Security.Mode {

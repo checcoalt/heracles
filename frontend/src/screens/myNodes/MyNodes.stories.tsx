@@ -51,7 +51,6 @@ const LONG: CustomNodeType = {
   icon: '',
   category: 'mystery',
   runtime: 'image',
-  url: '',
   resolver: '',
   image: {
     ...EMPTY_IMAGE,
@@ -143,8 +142,9 @@ export const NewVirtualMachine: Story = { args: { at: '/my-nodes/new?runtime=vm'
 export const NewVmFromDisk: Story = { args: { at: '/my-nodes/new?vm=win10-hmi.qcow2' } };
 /** Change something and save: the save is refused as stale, with Reload and Overwrite. */
 export const SaveConflict: Story = { args: { at: '/my-nodes/dvwa', changed: true } };
-export const ReadOnlyPackages: Story = {
-  args: { at: '/my-nodes/snort_sensor', types: [...SAMPLE_NODE_TYPES, SAMPLE_PACKAGES_TYPE] },
+/** An image built from apt and pip packages. */
+export const PackageList: Story = {
+  args: { at: '/my-nodes/snort_sensor?tab=image', types: [...SAMPLE_NODE_TYPES, SAMPLE_PACKAGES_TYPE] },
 };
 export const NotFound: Story = { args: { at: '/my-nodes/plc_old' } };
 export const BuiltIn: Story = { args: { at: '/my-nodes/kali' } };

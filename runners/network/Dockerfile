@@ -1,25 +1,26 @@
-# The heracles/frr image: FRR compiled from a pinned upstream tag, the base of
-# every network node whose packages layer names no base. A node that runs FRR
-# (static routes or a routing block) writes /etc/frr/frr.conf from its
-# generated script and starts the daemons with /usr/lib/frr/frrinit.sh.
+# The heracles/network image, which every network, proxy and dns node runs: FRR
+# compiled from a pinned upstream tag, and Debian's packages for everything else
+# their generated scripts call. A node that runs FRR (static routes or a routing
+# block) writes /etc/frr/frr.conf from its script and starts the daemons with
+# /usr/lib/frr/frrinit.sh.
 #
 # FRR is compiled instead of installed from apt: the Debian daemons are built
 # with libcap and need capabilities a network node does not have. Built with
 # --disable-capabilities and run as root, they need only NET_ADMIN and NET_RAW.
 #
-# Two stages: the builder compiles FRR; the runtime carries the installed tree,
-# FRR's license and the shared libraries it links against.
+# Two stages: the builder compiles FRR; the runtime carries the tools, FRR's
+# installed tree, its license and the shared libraries it links against.
 #
-# Every pinned input is an ARG; [deployment.images.frr.build_args] in config.toml
+# Every pinned input is an ARG; [deployment.images.network.build_args] in config.toml
 # overrides any of them.
 
 # The Debian base of both stages, by index digest.
-ARG FRR_BASE_IMAGE=debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG DEBIAN_IMAGE=debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 # The FRR release tag, and the commit it must resolve to.
 ARG FRR_VERSION=frr-10.7.1
 ARG FRR_COMMIT=f8c0b08dcb0c78f9e42b9b86ae70b049e4e617c1
 
-FROM ${FRR_BASE_IMAGE} AS builder
+FROM ${DEBIAN_IMAGE} AS builder
 
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
@@ -95,10 +96,26 @@ RUN find /out -type f \( -perm -u+x -o -name '*.so*' \) \
         | sort -u > /out-packages \
     && test -s /out-packages
 
-FROM ${FRR_BASE_IMAGE}
+FROM ${DEBIAN_IMAGE}
 
-# The shared libraries the FRR binaries link against, and nothing else: a
-# node's own packages layer adds its diagnostic tools (iproute2, tcpdump, ...).
+# What the scripts call (ip, bridge and tc of iproute2, iptables, wg-quick, dnsmasq,
+# socat), and the tools to look at the network from the node itself.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends \
+        dnsmasq \
+        iproute2 \
+        iptables \
+        socat \
+        wireguard-tools \
+        arping \
+        bind9-dnsutils \
+        curl \
+        iputils-ping \
+        tcpdump \
+        traceroute \
+    && rm -rf /var/lib/apt/lists/*
+
+# The shared libraries the FRR binaries link against.
 COPY --from=builder /out-packages /tmp/frr-packages
 RUN apt-get update \
     && xargs -a /tmp/frr-packages apt-get install --yes --no-install-recommends \

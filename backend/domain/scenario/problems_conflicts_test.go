@@ -10,6 +10,15 @@ import (
 // bus with the field it is on.
 type conflict struct{ code, name, field string }
 
+// onChannel returns the YAML fields of a radio with a channel, unless it is a
+// station, which has none of its own.
+func onChannel(radio string) string {
+	if strings.Contains(radio, "role: station") {
+		return radio
+	}
+	return radio + ", frequency_mhz: 2412"
+}
+
 // TestConflictsBetweenNodesAreSaved checks each conflict between nodes, links
 // or buses is read as a scenario, and is a deploy problem on the element to
 // change.
@@ -20,7 +29,7 @@ func TestConflictsBetweenNodesAreSaved(t *testing.T) {
   - {name: c, image: img, interfaces: [{name: eth1}]}
 `
 	radio := func(name, body string) string {
-		return "  - {name: " + name + ", image: img, interfaces: [{name: wlan0, radio: {frequency_mhz: 2412, " + body + "}}]}\n"
+		return "  - {name: " + name + ", image: img, interfaces: [{name: wlan0, radio: {" + onChannel(body) + "}}]}\n"
 	}
 	const air = "links: [{endpoints: [{node: ap, iface: wlan0}, {node: sta, iface: wlan0}]}]\n"
 	ap := radio("ap", "role: ap, ssid: plant")
@@ -48,21 +57,22 @@ func TestConflictsBetweenNodesAreSaved(t *testing.T) {
 			"nodes:\n" + ap + radio("sta", "role: station, ssid: plant") + "links: [{endpoints: [{node: ap, iface: wlan0}, {node: sta, iface: wlan0}], conditioning: {a_to_b: {delay: 10ms}}}]\n",
 			[]conflict{{CodeLinkMediumMismatch, "sta", "wlan0"}},
 		},
-		"another ssid":        {"nodes:\n" + ap + radio("sta", "role: station, ssid: office") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
-		"another channel":     {"nodes:\n" + radio("ap", "role: ap, ssid: plant") + "  - {name: sta, image: img, interfaces: [{name: wlan0, radio: {frequency_mhz: 2437, role: station, ssid: plant}}]}\n" + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
-		"another security":    {"nodes:\n" + ap + radio("sta", "role: station, ssid: plant, security: {mode: wpa2-psk, passphrase: longenough}") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
-		"pmf on one radio":    {"nodes:\n" + radio("ap", "role: ap, ssid: plant, security: {mode: wpa2-psk, passphrase: longenough, pmf: true}") + radio("sta", "role: station, ssid: plant, security: {mode: wpa2-psk, passphrase: longenough}") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
-		"two access points":   {"nodes:\n" + ap + radio("sta", "role: ap, ssid: plant") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
-		"a mesh and an ap":    {"nodes:\n" + ap + radio("sta", "role: mesh, ssid: plant") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
-		"a linked monitor":    {"nodes:\n" + ap + radio("sta", "role: monitor") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
-		"a linked real radio": {"nodes:\n" + radio("ap", "role: ap, ssid: plant, port: uplink, security: {mode: wpa2-psk, passphrase: longenough}") + radio("sta", "role: station, ssid: plant, security: {mode: wpa2-psk, passphrase: longenough}") + air, []conflict{{CodeRadioMismatch, "ap", "wlan0"}}},
+		"another ssid":          {"nodes:\n" + ap + radio("sta", "role: station, ssid: office") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
+		"another channel":       {"nodes:\n" + radio("ap", "role: mesh, ssid: plant") + "  - {name: sta, image: img, interfaces: [{name: wlan0, radio: {frequency_mhz: 2437, role: mesh, ssid: plant}}]}\n" + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
+		"an associated station": {"nodes:\n" + ap + radio("sta", "role: station, ssid: plant") + air, nil},
+		"another security":      {"nodes:\n" + ap + radio("sta", "role: station, ssid: plant, security: {mode: wpa2-psk, passphrase: longenough}") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
+		"pmf on one radio":      {"nodes:\n" + radio("ap", "role: ap, ssid: plant, security: {mode: wpa2-psk, passphrase: longenough, pmf: true}") + radio("sta", "role: station, ssid: plant, security: {mode: wpa2-psk, passphrase: longenough}") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
+		"two access points":     {"nodes:\n" + ap + radio("sta", "role: ap, ssid: plant") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
+		"a mesh and an ap":      {"nodes:\n" + ap + radio("sta", "role: mesh, ssid: plant") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
+		"a linked monitor":      {"nodes:\n" + ap + radio("sta", "role: monitor") + air, []conflict{{CodeRadioMismatch, "sta", "wlan0"}}},
+		"a linked real radio":   {"nodes:\n" + radio("ap", "role: ap, ssid: plant, port: uplink, security: {mode: wpa2-psk, passphrase: longenough}") + radio("sta", "role: station, ssid: plant, security: {mode: wpa2-psk, passphrase: longenough}") + air, []conflict{{CodeRadioMismatch, "ap", "wlan0"}}},
 		"a vm on a bus": {
-			"nodes:\n  - {name: a, image: img}\n  - {name: g, runtime: vm, vm: {disk: d.qcow2, cpu: 1, memory_mib: 64, firmware: uefi}}\nbuses: [{name: can0, kind: can, members: [a, g]}]\n",
+			"nodes:\n  - {name: a, image: img}\n  - {name: g, runtime: vm, vm: {disk: d.qcow2, cpu: 1, memory_mib: 64}}\nbuses: [{name: can0, kind: can, members: [a, g]}]\n",
 			[]conflict{{CodeBusMemberUnsupported, "can0", "g"}},
 		},
 		"a resolver that is gone":     {"nodes:\n  - {name: a, image: img, resolver: ns}\n", []conflict{{CodeNameTargetUnresolved, "a", "resolver"}}},
 		"a resolver that is no dns":   {"nodes:\n  - {name: a, image: img, resolver: b}\n  - {name: b, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}]}\n", []conflict{{CodeNameTargetUnresolved, "a", "resolver"}}},
-		"a dns record that is broken": {"nodes:\n  - {name: ns, runtime: dns, image: img, dns: {records: {hmi: gone, plc: gone}}}\n", []conflict{{CodeNameTargetUnresolved, "ns", "hmi"}, {CodeNameTargetUnresolved, "ns", "plc"}}},
+		"a dns record that is broken": {"nodes:\n  - {name: ns, runtime: dns, dns: {records: {hmi: gone, plc: gone}}}\n", []conflict{{CodeNameTargetUnresolved, "ns", "hmi"}, {CodeNameTargetUnresolved, "ns", "plc"}}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

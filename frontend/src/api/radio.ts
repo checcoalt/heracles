@@ -53,7 +53,7 @@ export function radioFields(r: Radio): Partial<NodeInterface> {
 export function radioToWire(i: NodeInterface): Radio {
   const role = roleOf(i);
   const ap = role === 'ap';
-  const r = create(RadioSchema, { role, frequencyMhz: i.frequencyMhz ?? 0 });
+  const r = create(RadioSchema, { role, frequencyMhz: role === 'station' ? 0 : (i.frequencyMhz ?? 0) });
   if (role === 'monitor') return r;
   r.ssid = i.ssid ?? '';
   if (ap) {

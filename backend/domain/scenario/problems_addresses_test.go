@@ -14,12 +14,12 @@ func host(name, address, more string) string {
 
 // switchNode writes a switch with ports p1 to p4, device being other settings of it.
 func switchNode(name, device string) string {
-	return "  - {name: " + name + ", runtime: network, image: img, interfaces: [{name: p1}, {name: p2}, {name: p3}, {name: p4}], network_device: {mode: switch" + device + "}}\n"
+	return "  - {name: " + name + ", runtime: network, interfaces: [{name: p1}, {name: p2}, {name: p3}, {name: p4}], network_device: {mode: switch" + device + "}}\n"
 }
 
 // routerNode writes a router with the addresses of its interfaces eth1 and eth2.
 func routerNode(name, one, two string) string {
-	return "  - {name: " + name + ", runtime: network, image: img, interfaces: [{name: eth1, address: \"" + one + "\"}, {name: eth2, address: \"" + two + "\"}], network_device: {mode: router}}\n"
+	return "  - {name: " + name + ", runtime: network, interfaces: [{name: eth1, address: \"" + one + "\"}, {name: eth2, address: \"" + two + "\"}], network_device: {mode: router}}\n"
 }
 
 // cables writes the links of a scenario, each "node.iface node.iface".
@@ -47,11 +47,11 @@ func TestAddressProblems(t *testing.T) {
 	all := cables("a.eth1 sw.p1", "b.eth1 sw.p2", "c.eth1 sw.p3")
 	twins, unjoined, unknown := []string{"address_duplicate b.eth1"}, []string{"subnets_unjoined b.eth1"}, []string{"gateway_unknown a.gateway"}
 	radio := func(name, role, address string) string {
-		return "  - {name: " + name + ", image: img, interfaces: [{name: wlan0, address: " + address + ", radio: {frequency_mhz: 2412, ssid: plant, role: " + role + "}}]}\n"
+		return "  - {name: " + name + ", image: img, interfaces: [{name: wlan0, address: " + address + ", radio: {" + onChannel("ssid: plant, role: "+role) + "}}]}\n"
 	}
 	// ap is a router with an access point and a gateway
 	ap := func(option string) string {
-		return "  - {name: c, runtime: network, image: img, gateway: 10.0.0.254, network_device: {mode: router}, interfaces: [{name: wlan0, address: 10.0.0.3/24, radio: {frequency_mhz: 2412, ssid: plant, role: ap, " + option + "}}]}\n"
+		return "  - {name: c, runtime: network, gateway: 10.0.0.254, network_device: {mode: router}, interfaces: [{name: wlan0, address: 10.0.0.3/24, radio: {frequency_mhz: 2412, ssid: plant, role: ap, " + option + "}}]}\n"
 	}
 	vrrp := strings.Replace(strings.Replace(routerNode("r", "10.0.0.253/24", ""), "mode: router", "mode: router, routing: {vrrp: [{iface: eth1, vrid: 7, virtual_ips: [10.0.0.254/24]}]}", 1), "image: img", "image: {packages: {apt: [iproute2]}}", 1)
 
@@ -71,7 +71,7 @@ func TestAddressProblems(t *testing.T) {
 		"beside a node without an address":     {a + twin + host("c", "", "") + sw + all, twins},
 		"two subnets beside such a node":       {a + stranger + host("c", "", "") + sw + all, nil},
 		"a gateway beside such a node":         {lost + b + host("c", "", "") + sw + all, nil},
-		"beside a real segment":                {a + twin + "  - {name: c, runtime: hardware, hardware: {kind: ethernet, port: uplink}, interfaces: [{name: eth1}]}\n" + sw + all, twins},
+		"beside a real segment":                {a + twin + "  - {name: c, runtime: hardware, hardware: {port: uplink}, interfaces: [{name: eth1}]}\n" + sw + all, twins},
 		"two subnets on a cable":               {a + stranger + cable, unjoined},
 		"two subnets, said once":               {a + stranger + second + sw + all, unjoined},
 		"two subnets a node joins":             {a + stranger + sw + strings.Replace(host("c", "10.0.0.3/24", ""), "}]}", "}, {name: eth2, address: 10.0.1.3/24}]}", 1) + cables("a.eth1 sw.p1", "b.eth1 sw.p2", "c.eth1 sw.p3", "c.eth2 sw.p4"), nil},
@@ -82,8 +82,7 @@ func TestAddressProblems(t *testing.T) {
 		"on a real radio":                      {ap("port: uplink, security: {mode: wpa2-psk, passphrase: longenough}"), nil},
 		"a gateway beside a switch with vlans": {lost + b + switchNode("sw", ", vlans: [{iface: p1, mode: access, vlan_ids: [10]}]") + cables("a.eth1 sw.p1"), nil},
 		"a gateway beside custom lines":        {lost + b + switchNode("sw", ", custom_lines: [\"true\"]") + cables("a.eth1 sw.p1"), nil},
-		"a gateway beside a real segment":      {lost + b + "  - {name: c, runtime: hardware, hardware: {kind: ethernet, port: uplink}, interfaces: [{name: eth1, address: 10.0.0.3/24}]}\n" + sw + all, nil},
-		"beside a node that runs a command":    {lost + b + "  - {name: c, runtime: network, image: img, cmd: [sh], interfaces: [{name: eth1, address: 10.0.0.3/24}]}\n" + sw + all, nil},
+		"a gateway beside a real segment":      {lost + b + "  - {name: c, runtime: hardware, hardware: {port: uplink}, interfaces: [{name: eth1, address: 10.0.0.3/24}]}\n" + sw + all, nil},
 		"a gateway by vrrp":                    {lost + vrrp + cables("a.eth1 r.eth1"), nil},
 		"a gateway nobody has":                 {lost + b + c + sw + all, unknown},
 		"a gateway on another segment":         {lost + b + router + cable, unknown},

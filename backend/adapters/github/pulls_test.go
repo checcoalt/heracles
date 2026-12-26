@@ -99,7 +99,7 @@ func TestCreatePullRequestSendsThePairAndReadsTheAnswer(t *testing.T) {
 
 // TestCreatePullRequestRefusals covers: create pull request refusals.
 func TestCreatePullRequestRefusals(t *testing.T) {
-	long := strings.Repeat("x", 500)
+	long := strings.Repeat("x", maxMessageBytes+1)
 	cases := []struct {
 		name   string
 		status int
@@ -113,7 +113,7 @@ func TestCreatePullRequestRefusals(t *testing.T) {
 		}},
 		{"validation bounded, later reasons dropped", http.StatusUnprocessableEntity, `{"message": "` + long + `", "errors": [{"message": "dropped"}]}`, nil, func(err error) bool {
 			var v *ValidationError
-			return errors.As(err, &v) && len(v.Messages) == 1 && len(v.Messages[0]) == 200
+			return errors.As(err, &v) && len(v.Messages) == 1 && len(v.Messages[0]) == maxMessageBytes
 		}},
 		{"validation not JSON", http.StatusUnprocessableEntity, `<html>`, nil, func(err error) bool {
 			var v *ValidationError
@@ -158,8 +158,7 @@ func TestCreatePullRequestRefusals(t *testing.T) {
 		t.Fatalf("%d requests sent for refused calls", n)
 	}
 	// A 422 larger than the response limit keeps no reason
-	cl, _ = newTestClient(t, http.StatusUnprocessableEntity, `{"message": "Validation Failed"}`)
-	cl.pullRequestMaxBytes = 8
+	cl, _ = newTestClient(t, http.StatusUnprocessableEntity, `{"message": "Validation Failed"}`+strings.Repeat(" ", maxPullRequestBytes))
 	var v *ValidationError
 	if _, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Head: "me:work", Base: "trunk"}); !errors.As(err, &v) || len(v.Messages) != 0 {
 		t.Fatalf("oversized 422 = %v", err)
@@ -183,7 +182,7 @@ func newPipeClient(t *testing.T, dial func() (net.Conn, error)) *Client {
 	t.Helper()
 	tr := &http.Transport{DialTLSContext: func(context.Context, string, string) (net.Conn, error) { return dial() }}
 	t.Cleanup(tr.CloseIdleConnections)
-	c := New(Options{ClientID: testClientID, RequestTimeout: 5 * time.Second, MaxResponseBytes: 4096, ListingMaxBytes: 1, PullRequestMaxBytes: 1 << 20, MessageMaxBytes: 1, Transport: tr})
+	c := New(Options{ClientID: testClientID, RequestTimeout: 5 * time.Second, Transport: tr})
 	return c
 }
 

@@ -14,14 +14,9 @@ type API struct {
 	// Address is the host:port the server listens on (e.g. "127.0.0.1:8080"):
 	// an IP literal, or an empty host for every interface.
 	Address string `toml:"address"`
-	// ReadHeaderTimeout bounds how long a client may take to send its
-	// request headers.
-	ReadHeaderTimeout time.Duration `toml:"read_header_timeout"`
 	// ShutdownTimeout bounds the graceful shutdown of in-flight requests and
 	// streams.
 	ShutdownTimeout time.Duration `toml:"shutdown_timeout"`
-	// IdleTimeout closes a keep-alive connection idle this long.
-	IdleTimeout time.Duration `toml:"idle_timeout"`
 	// NodeSocketTimeout bounds the opening of a node's shell or display, and each
 	// write of a client's input to it.
 	NodeSocketTimeout time.Duration `toml:"node_socket_timeout"`
@@ -35,9 +30,7 @@ type API struct {
 func (a API) validate() error {
 	return cmp.Or(
 		validateListenAddress(a.Address),
-		positive("api.read_header_timeout", a.ReadHeaderTimeout),
 		positive("api.shutdown_timeout", a.ShutdownTimeout),
-		positive("api.idle_timeout", a.IdleTimeout),
 		positive("api.node_socket_timeout", a.NodeSocketTimeout),
 		validateAllowedOrigins(a.AllowedOrigins),
 	)

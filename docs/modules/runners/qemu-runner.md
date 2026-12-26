@@ -123,7 +123,7 @@ sequenceDiagram
     participant B as backend WaitReady
     participant R as python -m qemu_runner.ready
     participant G as guest
-    loop every readiness_interval until readiness_timeout
+    loop every 2 s until readiness_timeout
         B->>R: docker exec with the spec path
         alt the spec sets ready.port
             R->>G: TCP connect to each guest address, 1 s each
@@ -211,7 +211,7 @@ flowchart LR
 
 - **Configuration.** The launcher reads no `config.toml` key; its timeouts and limits are
   constants. The backend's keys that concern it are `images.qemu`,
-  `readiness_timeout`, `readiness_interval` and `stop_timeout` in
+  `readiness_timeout` and `stop_timeout` in
   [`[deployment]`](../../config-reference.md#deployment).
 - **Inputs from the backend.** The spec at `/heracles/spec.json`, the disk or kernel at
   `/vm/<name>`, the USB image at `/vm/usb/<name>` and a kernel boot's initrd at

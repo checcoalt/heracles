@@ -1,10 +1,19 @@
-import { isEnterprise, joined, radioErrors, roleOf, sameNetwork, securityOf } from '../topology/radio';
+import {
+  DEFAULT_FREQUENCY_MHZ,
+  isEnterprise,
+  joined,
+  radioErrors,
+  roleOf,
+  sameNetwork,
+  securityOf,
+} from '../topology/radio';
 import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
-import type { Medium, NodeInterface } from '../topology/types';
+import { NODE_SIZE } from '../topology/geometry';
+import type { Edge, Medium, NodeInterface } from '../topology/types';
 import { linkAt } from './links';
 import type { CanvasModel } from './model';
 
-/** The port a link is drawn from. */
+/** The port a link is drawn from; one the node lacks is created with the link. */
 export interface LinkStart {
   node: string;
   iface: string;
@@ -13,17 +22,15 @@ export interface LinkStart {
 
 /**
  * Where a link being drawn can end on a node, or why it cannot. `start` and `end` are the two
- * interfaces as the link leaves them: a new one, or a station that takes its access point's network.
+ * interfaces as the link leaves them: a new one (`isNewStart`, `isNew` for the end), or a station that
+ * takes its access point's network.
  */
 export type LinkTarget =
-  | { node: string; ok: true; start: NodeInterface; end: NodeInterface; isNew: boolean }
+  | { node: string; ok: true; start: NodeInterface; end: NodeInterface; isNew: boolean; isNewStart: boolean }
   | { node: string; ok: false; reason: string };
 
 /** Interface name prefixes per medium, as new interfaces get them ("eth3", "wlan1", "can0"). */
 const PREFIX: Record<Medium, string> = { ethernet: 'eth', wifi: 'wlan', can: 'can' };
-
-/** The medium words for a refusal: "no Ethernet". */
-const WORD: Record<Medium, string> = { ethernet: 'Ethernet', wifi: 'Wi-Fi', can: 'CAN' };
 
 /** The next interface name of a medium on a node: the lowest free number after the prefix. */
 export function nextIfaceName(interfaces: readonly NodeInterface[], medium: Medium): string {
@@ -47,6 +54,14 @@ export function linkRefusal(links: readonly SceneLink[], node: string, i: NodeIn
   return !shared && linkAt(links, node, i.name) ? `${i.name} is linked already` : undefined;
 }
 
+/** The edge of `node` that faces `other`: across the wider of the gaps between the two cards. */
+function edgeFacing(node: PlacedNode, other: PlacedNode): Edge {
+  const [dx, dy] = [other.x - node.x, other.y - node.y];
+  if (Math.abs(dx) - NODE_SIZE.card.width > Math.abs(dy) - NODE_SIZE.card.height)
+    return dx > 0 ? 'right' : 'left';
+  return dy > 0 ? 'bottom' : 'top';
+}
+
 /** Whether two radios can share a link: an access point and a station, or two mesh radios. */
 function radiosPair(a: NodeInterface, b: NodeInterface): boolean {
   const roles = [roleOf(a), roleOf(b)].sort().join(' ');
@@ -54,10 +69,10 @@ function radiosPair(a: NodeInterface, b: NodeInterface): boolean {
 }
 
 /**
- * Where a link from `from` can end on `to`: its first port of that medium that takes one, or a new
- * interface when the node can grow one, else the reason. A node cannot link to itself; hardware
- * nodes take no new interfaces; a vm has no radio. The backend must take both radios of a Wi-Fi
- * link, so one that still misses something is refused.
+ * Where a link from `from` can end on `to`: its first port of that medium that takes one, else a new
+ * one, or the reason it cannot. A port that either end lacks is on the edge that faces the other
+ * node. A node cannot link to itself; a vm and a real device get no radio. The backend must take both
+ * radios of a Wi-Fi link, so one that still misses something is refused.
  */
 export function linkTarget(
   { nodes, links }: Pick<CanvasModel, 'nodes' | 'links'>,
@@ -67,10 +82,14 @@ export function linkTarget(
   const name = to.node.name;
   const no = (reason: string): LinkTarget => ({ node: name, ok: false, reason });
   if (name === from.node) return no('the same node');
-  const start = nodes
-    .find((n) => n.node.name === from.node)
-    ?.node.interfaces.find((i) => i.name === from.iface);
-  if (!start) return no('no such port');
+  const near = nodes.find((n) => n.node.name === from.node);
+  if (!near) return no('no such node');
+  const own = near.node.interfaces.find((i) => i.name === from.iface);
+  const start = own ?? {
+    name: from.iface,
+    medium: from.medium,
+    edge: edgeFacing(near, to),
+  };
   const refusal = linkRefusal(links, from.node, start);
   if (refusal) return no(refusal);
   const wifi = from.medium === 'wifi';
@@ -86,17 +105,19 @@ export function linkTarget(
       (!mesh || !linkAt(links, name, i.name) || sameNetwork(start, i)),
   );
   const runtime = to.node.wire.runtime;
-  if (!port && runtime === 'hardware') return no('no free port');
-  if (!port && wifi && runtime === 'vm') return no(`no ${WORD.wifi}`);
+  if (!port && wifi && (runtime === 'vm' || runtime === 'hardware')) return no('no Wi-Fi');
   if (!port && wifi && isEnterprise(securityOf(start)))
     return no('a new radio needs its own credentials: add it in the node, then link it');
   const end: NodeInterface = port ?? {
     name: nextIfaceName(to.node.interfaces, from.medium),
     medium: from.medium,
-    edge: 'top',
-    ...(wifi && { role: mesh ? 'mesh' : roleOf(start) === 'ap' ? 'station' : 'ap' }),
+    edge: edgeFacing(to, near),
+    ...(wifi &&
+      (roleOf(start) === 'station'
+        ? { role: 'ap', frequencyMhz: DEFAULT_FREQUENCY_MHZ }
+        : { role: mesh ? 'mesh' : 'station' })),
   };
-  if (!wifi) return { node: name, ok: true, start, end, isNew: !port };
+  if (!wifi) return { node: name, ok: true, start, end, isNew: !port, isNewStart: !own };
 
   // The station takes the access point's network; a new radio, the network it is linked from.
   const follows = port && roleOf(start) === 'station';
@@ -106,7 +127,27 @@ export function linkTarget(
     [name, ends.end],
   ] as const)
     if (Object.keys(radioErrors(i)).length > 0) return no(`configure ${node} ${i.name} first`);
-  return { node: name, ok: true, ...ends, isNew: !port };
+  return { node: name, ok: true, ...ends, isNew: !port, isNewStart: !own };
+}
+
+/**
+ * Where a link from the node `from` can end on `to` when no port is named: from its first port that
+ * reaches it, a radio only one already there, else from a new Ethernet port.
+ */
+export function linkBetween(
+  model: Pick<CanvasModel, 'nodes' | 'links'>,
+  from: PlacedNode,
+  to: PlacedNode,
+): LinkTarget {
+  const { name: node, interfaces } = from.node;
+  const start = (iface: string, medium: Medium) => linkTarget(model, { node, iface, medium }, to);
+  return (
+    interfaces
+      .filter((i) => i.medium !== 'can')
+      .map((i) => start(i.name, i.medium))
+      .find((t) => t.ok && (t.start.medium === 'ethernet' || !t.isNew)) ??
+    start(nextIfaceName(interfaces, 'ethernet'), 'ethernet')
+  );
 }
 
 /** Whether a link joins `from`'s port to the node `to`. */
@@ -151,8 +192,7 @@ export function alignRadios(model: CanvasModel, node: string): CanvasModel {
   };
 }
 
-/** "eth1 free", "new eth5", "no Ethernet": what the keyboard link list says about a target. */
-export function targetNote(t: LinkTarget): string {
-  if (!t.ok) return t.reason;
-  return t.isNew ? `new ${t.end.name}` : `${t.end.name} free`;
+/** "eth2 to new eth1": the two ports of a link, as the list of nodes says them. */
+export function linkEnds({ start, end, isNew, isNewStart }: Extract<LinkTarget, { ok: true }>): string {
+  return `${isNewStart ? 'new ' : ''}${start.name} to ${isNew ? 'new ' : ''}${end.name}`;
 }

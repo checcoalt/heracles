@@ -167,7 +167,7 @@ func (f *fakeHost) InterfaceForAddress(_ context.Context, ip string) (string, er
 const (
 	runnerImage  = "heracles/node-runner:latest"
 	qemuImage    = "heracles/qemu-runner:latest"
-	frrImage     = "heracles/frr:latest"
+	networkImage = "heracles/network:latest"
 	openplcImage = "heracles/openplc:latest"
 )
 
@@ -176,12 +176,11 @@ func healthyConfig() Config {
 	return Config{
 		RunnerImage:  runnerImage,
 		QEMUImage:    qemuImage,
-		FRRImage:     frrImage,
+		NetworkImage: networkImage,
 		OpenPLCImage: openplcImage,
 		APIAddress:   "0.0.0.0:8080",
 		ScenariosDir: "/srv/scenarios",
 		VMDir:        "/srv/vm",
-		HwsimModule:  "mac80211_hwsim",
 		MinFreeBytes: 20 << 30,
 		CheckTimeout: time.Minute,
 	}
@@ -191,7 +190,7 @@ func healthyConfig() Config {
 func healthyDocker() *fakeDocker {
 	return &fakeDocker{
 		version: "27.3.1",
-		exists:  map[string]bool{runnerImage: true, qemuImage: true, frrImage: true, openplcImage: true},
+		exists:  map[string]bool{runnerImage: true, qemuImage: true, networkImage: true, openplcImage: true},
 	}
 }
 
@@ -666,11 +665,11 @@ func TestCheckHardwareDetailIsSorted(t *testing.T) {
 // when an image cannot be inspected.
 func TestCheckImages(t *testing.T) {
 	runCases(t, "images", []checkCase{
-		{name: "all present", wantStatus: StatusInfo, wantDetail: []string{runnerImage + ", " + qemuImage + ", " + frrImage + ", " + openplcImage + " present"}, notInDetail: []string{"absent"}},
+		{name: "all present", wantStatus: StatusInfo, wantDetail: []string{runnerImage + ", " + qemuImage + ", " + networkImage + ", " + openplcImage + " present"}, notInDetail: []string{"absent"}},
 		{name: "all absent", docker: func(d *fakeDocker) { d.exists = nil }, wantStatus: StatusInfo, wantDetail: []string{"absent, built on next deploy"}, notInDetail: []string{"present"}},
 		{
 			name: "mixed", docker: func(d *fakeDocker) { d.exists = map[string]bool{runnerImage: true} },
-			wantStatus: StatusInfo, wantDetail: []string{runnerImage + " present; " + qemuImage + ", " + frrImage + ", " + openplcImage + " absent"},
+			wantStatus: StatusInfo, wantDetail: []string{runnerImage + " present; " + qemuImage + ", " + networkImage + ", " + openplcImage + " absent"},
 		},
 		{name: "inspect error is not absence", docker: func(d *fakeDocker) { d.existsErr = errors.New("daemon error") }, wantStatus: StatusWarning, wantDetail: []string{"could not check", "daemon error"}},
 	})

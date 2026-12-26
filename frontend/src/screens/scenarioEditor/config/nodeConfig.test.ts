@@ -3,7 +3,7 @@ import { NodeSchema, type NetworkDeviceConfigSchema } from '../../../api/generat
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { renameNode } from '../canvas/rename';
-import { checkNode, summaryRows, tabOfKey, tabsFor } from './nodeConfig';
+import { checkNode, summaryRows, tabOfKey, tabsFor, type NodeConfig } from './nodeConfig';
 import { configFromWire } from '../../../api/nodeConfig';
 import { busTaps } from '../topology/wiring';
 
@@ -28,15 +28,6 @@ describe('nodeConfig', () => {
     ).toContain('actor');
   });
 
-  it('has no rules to set for a network node with a program of its own', () => {
-    const node = (init: MessageInitShape<typeof NodeSchema>) =>
-      configFromWire(create(NodeSchema, { runtime: 'network', ...init }));
-    expect(tabsFor(node({ networkDevice: { mode: 'switch' } }))).toContain('network');
-    const own = node({ cmd: ['sh', '/sw.sh'] });
-    expect(tabsFor(own)).not.toContain('network');
-    expect(summaryRows([], own, () => undefined, [])).toEqual([]);
-  });
-
   it('sums up a network device by its mode, whatever it sets', () => {
     const summary = (networkDevice: MessageInitShape<typeof NetworkDeviceConfigSchema>) =>
       summaryRows(
@@ -44,6 +35,7 @@ describe('nodeConfig', () => {
         configFromWire(create(NodeSchema, { runtime: 'network', networkDevice })),
         () => undefined,
         [],
+        { inputs: 0, outputs: 0 },
       );
     expect(summary({ mode: 'switch' })).toEqual([{ tab: 'network', text: 'switch' }]);
     expect(
@@ -125,7 +117,15 @@ describe('nodeConfig', () => {
     const http = {
       ...cfg,
       providers: [
-        { name: 'local', model: 'm', baseUrl: 'http://x', key: '', exportKey: false, allowHttp: false },
+        {
+          id: '0',
+          name: 'local',
+          model: 'm',
+          baseUrl: 'http://x',
+          key: '',
+          exportKey: false,
+          allowHttp: false,
+        },
       ],
     };
     expect(checkNode('plc-1', [], http, new Set(), [])['provider.0.baseUrl']).toMatch(/https/);
@@ -165,9 +165,38 @@ describe('nodeConfig', () => {
     });
   });
 
+  it('wants the plant to name its model, and the signals of a real device written once a side', () => {
+    const cfg = configFromWire(plc.wire);
+    const check = (change: Partial<NodeConfig['plant']>) =>
+      checkNode('p', [], { ...cfg, runner: 'plant', plant: { ...cfg.plant, ...change } }, new Set(), []);
+    const files = { script: 'files/plant.py', fmu: '', device: '' };
+    const signals = { sensors: ['level', '', 'level'], actuators: ['level'] };
+    expect(check({ model: 'device', files, ...signals })).toEqual({
+      'plant.file': 'Enter the name of the device.',
+      'signals.sensors.1': 'Fill this in, or remove it.',
+      'signals.sensors.2': 'Another sensor has this name.',
+    });
+    const device = { ...files, device: '/dev/ttyACM0' };
+    expect(check({ model: 'device', files: device })['plant.file']).toMatch(/not its path/);
+    expect(check({ model: 'script', files, ...signals })).toEqual({});
+  });
+
+  it('wants the script of a controller and the port of a real device', () => {
+    const cfg = configFromWire(plc.wire);
+    expect(checkNode('c', [], { ...cfg, runner: 'controller' }, new Set(), [])).toEqual({
+      'controller.script': 'Choose the script.',
+    });
+    const device = configFromWire(create(NodeSchema, { runtime: 'hardware' }));
+    expect(checkNode('h', [], device, new Set(), [])).toEqual({
+      'hardware.port': 'Enter the name of the port.',
+    });
+    expect([tabOfKey('controller.script'), tabOfKey('hardware.port')]).toEqual(['controller', 'hardware']);
+  });
+
   it('summarizes only what is set', () => {
     const cfg = { ...configFromWire(plc.wire), openplc: { program: 'files/plc/plc1.st', stepMs: 100 } };
-    const rows = summaryRows(plc.interfaces, cfg, () => undefined, []);
+    const rows = summaryRows(plc.interfaces, cfg, () => undefined, [], { inputs: 6, outputs: 3 });
+    expect(rows.find((r) => r.tab === 'signals')?.text).toBe('6 inputs, 3 outputs');
     expect(rows.find((r) => r.tab === 'openplc')?.text).toBe('files/plc/plc1.st, step 100 ms');
     expect(rows.some((r) => r.tab === 'container')).toBe(false);
   });

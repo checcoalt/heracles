@@ -20,13 +20,9 @@ func githubConfig() *config.AppConfig {
 		Paths: config.Paths{ProtocolTypesDir: filepath.Join("..", "..", "..", "protocols")},
 		API:   config.API{Address: "127.0.0.1:8080"},
 		GitHub: config.GitHub{
-			Enabled: true, ClientID: "Iv23liComposition1", RequestTimeout: 15 * time.Second, MaxResponseBytes: 65536,
-			RetryLimit: 3, RetryBackoff: 2 * time.Second, RefreshMargin: 5 * time.Minute,
+			Enabled: true, ClientID: "Iv23liComposition1", RequestTimeout: 15 * time.Second,
 			SessionIdleTimeout: 2 * time.Hour, SessionMaxLifetime: 12 * time.Hour, MaxSessions: 32,
-			SessionPollInterval: 5 * time.Second, AttemptPollInterval: 2 * time.Second,
-			FetchMaxBytes: 64 << 20, FetchMaxObjects: 10_000, ObjectMaxBytes: 16 << 20, PushMaxBytes: 64 << 20,
-			ListingMaxBytes: 1 << 20, RemoteOperationTimeout: 30 * time.Second, RemoteStaleAfter: 15 * time.Minute,
-			RemoteMessageMaxBytes: 512, PullRequestResponseMaxBytes: 1 << 20,
+			RemoteOperationTimeout: 30 * time.Second,
 		},
 	}
 }

@@ -11,16 +11,12 @@ import (
 // TestOptionsSetWhatStartReads checks each Option sets the field Start and
 // writeConfig read.
 func TestOptionsSetWhatStartReads(t *testing.T) {
-	edit := func(text string) string { return text + "x" }
 	var o options
-	for _, opt := range []Option{WithGitHub(), AsBrowser(), WithTutorials("e2e/x"), EditConfig(edit)} {
+	for _, opt := range []Option{WithGitHub(), AsBrowser(), WithTutorials("e2e/x"), Setting("a.b = 1")} {
 		opt(&o)
 	}
-	if !o.github || !o.browser || o.editConfig == nil || o.editConfig("a") != "ax" {
-		t.Errorf("options = %+v, want github, browser, home and the edit set", o)
-	}
-	if !slices.Equal(o.values, [][2]string{{"tutorials_dir", "e2e/x"}}) {
-		t.Errorf("values = %q, want tutorials_dir e2e/x", o.values)
+	if !o.github || !o.browser || !slices.Equal(o.settings, []string{`paths.tutorials_dir = "e2e/x"`, "a.b = 1"}) {
+		t.Errorf("options = %+v, want github, browser and both settings", o)
 	}
 }
 

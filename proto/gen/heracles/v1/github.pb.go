@@ -671,8 +671,7 @@ type GitHubSession struct {
 	// The connection lasts only as long as the session.
 	SessionExpiresAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=session_expires_at,json=sessionExpiresAt,proto3" json:"session_expires_at,omitempty"`
 	// How often the client should re-read the session while an account is
-	// connected (github session_poll_interval), and while an attempt is in
-	// progress (attempt_poll_interval).
+	// connected, and while an attempt is in progress.
 	SessionPollIntervalMs int64 `protobuf:"varint,9,opt,name=session_poll_interval_ms,json=sessionPollIntervalMs,proto3" json:"session_poll_interval_ms,omitempty"`
 	AttemptPollIntervalMs int64 `protobuf:"varint,10,opt,name=attempt_poll_interval_ms,json=attemptPollIntervalMs,proto3" json:"attempt_poll_interval_ms,omitempty"`
 	unknownFields         protoimpl.UnknownFields

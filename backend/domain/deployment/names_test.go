@@ -263,7 +263,6 @@ func proxyNode(name, upstream string, ports ...int) schema.Node {
 	return schema.Node{
 		Name:    name,
 		Runtime: schema.RuntimeProxy,
-		Image:   &schema.ImageSource{Ref: "img"},
 		Proxy:   &schema.ProxyConfig{Upstream: upstream, Ports: ports},
 	}
 }
@@ -394,7 +393,7 @@ func TestDeployDNSNodeServesResolvedRecords(t *testing.T) {
 	m := namesManager(dep, &fakeEgressRules{}, &fakeResolver{})
 	specDir := t.TempDir()
 	dns := schema.Node{
-		Name: "dns-1", Runtime: schema.RuntimeDNS, Image: &schema.ImageSource{Ref: "img"},
+		Name: "dns-1", Runtime: schema.RuntimeDNS,
 		DNS:        &schema.DNSConfig{Records: map[string]string{"hmi.plant.local": "hmi-1", "update.vendor.com": "203.0.113.9"}},
 		Interfaces: []schema.Interface{{Name: "eth1", Address: "10.0.9.2/24"}},
 	}

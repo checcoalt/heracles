@@ -17,10 +17,9 @@ import (
 func testClient(t *testing.T) (*Client, string) {
 	t.Helper()
 	dir := t.TempDir()
-	return NewClient(Options{
-		WorkDir: dir, HwsimModule: "mac80211_hwsim", StopTimeout: time.Second,
-		StartGrace: 50 * time.Millisecond, LogTailBytes: 256,
-	}), dir
+	c := NewClient(dir, time.Second)
+	c.stopTimeout, c.startGrace = time.Second, 50*time.Millisecond
+	return c, dir
 }
 
 // TestResetRemovesStaleWorkDirs removes the daemons' dirs a crash left, and
@@ -95,6 +94,9 @@ func TestClientFailureLeavesNothing(t *testing.T) {
 // the module's removal, which the caller's cancellation does not stop, and that the
 // error is the cancellation's when that is why.
 func TestLoadUndoesWhatItBegan(t *testing.T) {
+	if _, err := os.Stat(filepath.Join("/sys/module", HwsimModule)); err == nil {
+		t.Skip("this host has " + HwsimModule + " loaded")
+	}
 	for name, script := range map[string]string{
 		"fails":     `[ "$1" = -r ] || exit 1`,
 		"no module": `exit 1`,
@@ -118,7 +120,8 @@ func TestLoadUndoesWhatItBegan(t *testing.T) {
 					time.Sleep(time.Millisecond)
 				}
 			}()
-			err := NewClient(Options{HwsimModule: "no_such_radio"}).Load(ctx, 2)
+			c, _ := testClient(t)
+			err := c.Load(ctx, 2)
 			if err == nil || errors.Is(err, context.Canceled) != (name == "cut short") {
 				t.Errorf("Load = %v", err)
 			}
@@ -126,7 +129,7 @@ func TestLoadUndoesWhatItBegan(t *testing.T) {
 				t.Errorf("Load = %v, of a module that is not in the kernel", err)
 			}
 			log, readErr := os.ReadFile(modprobe + ".log") // #nosec G304 -- the test's own file
-			if want := "no_such_radio radios=2\n-r no_such_radio\n"; readErr != nil || string(log) != want {
+			if want := HwsimModule + " radios=2\n-r " + HwsimModule + "\n"; readErr != nil || string(log) != want {
 				t.Errorf("modprobe ran with %q, %v; want %q", log, readErr, want)
 			}
 		})

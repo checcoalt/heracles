@@ -9,6 +9,15 @@ import (
 	"heracles/backend/logging"
 )
 
+const (
+	// retryLimit is how many consecutive transient failures polling and identity
+	// verification tolerate.
+	retryLimit = 3
+	// retryBackoff is the least wait after a transient failure that came with no
+	// indication from GitHub.
+	retryBackoff = 2 * time.Second
+)
+
 // attempt is one device-flow attempt, guarded by its session's mu. The
 // device code is not among its fields: it stays in the worker's variables.
 type attempt struct {
@@ -161,8 +170,8 @@ func (s *Service) publishCode(ctx context.Context, sess *session, att *attempt, 
 
 // pollToken polls until the user completes the flow, the code expires, or
 // the attempt ends. It honours the interval and every slow_down, waits as
-// long as a rate limit asks, and retries transient failures up to the
-// configured limit.
+// long as a rate limit asks, and retries transient failures up to
+// retryLimit.
 func (s *Service) pollToken(ctx context.Context, sess *session, att *attempt, deviceCode string, interval time.Duration, deadline time.Time) (domain.Token, bool) {
 	wait, failures := interval, 0
 	for {
@@ -192,12 +201,12 @@ func (s *Service) pollToken(ctx context.Context, sess *session, att *attempt, de
 			// Retry after the longer of the interval, the back-off and the
 			// rate limit's wait, until the retry limit.
 			failures++
-			if failures > s.settings.RetryLimit {
+			if failures > retryLimit {
 				s.failAttempt(ctx, sess, att, AttemptFailed, serviceError(err))
 				return domain.Token{}, false
 			}
 			s.setRetrying(sess, att, true)
-			wait = domain.RetryWait(err, max(interval, s.settings.RetryBackoff))
+			wait = domain.RetryWait(err, max(interval, retryBackoff))
 			logging.FromContext(ctx, nil).Debug("github token poll retried", "attempt_id", att.id, "failures", failures, "wait", wait, "error", serviceError(err))
 		case errors.Is(err, domain.ErrAccessDenied):
 			s.failAttempt(ctx, sess, att, AttemptDenied, nil)
@@ -213,15 +222,15 @@ func (s *Service) pollToken(ctx context.Context, sess *session, att *attempt, de
 }
 
 // verifyIdentity reads the user a fresh access token belongs to, retrying
-// transient failures up to the configured limit. A retry whose wait would
+// transient failures up to retryLimit. A retry whose wait would
 // reach deadline, the code's expiry, is not made.
 func (s *Service) verifyIdentity(ctx context.Context, accessToken string, deadline time.Time) (domain.User, error) {
 	for failures := 0; ; failures++ {
 		user, err := s.provider.AuthenticatedUser(ctx, accessToken)
-		if err == nil || !domain.Transient(err) || ctx.Err() != nil || failures >= s.settings.RetryLimit {
+		if err == nil || !domain.Transient(err) || ctx.Err() != nil || failures >= retryLimit {
 			return user, err
 		}
-		wait := domain.RetryWait(err, s.settings.RetryBackoff)
+		wait := domain.RetryWait(err, retryBackoff)
 		if !s.clock.Now().Add(wait).Before(deadline) {
 			return user, err
 		}

@@ -77,7 +77,7 @@ func (c *Client) OpenPullRequests(ctx context.Context, accessToken, owner, name 
 		return nil, err
 	}
 	params := url.Values{"state": {"open"}, "head": {q.Head}, "base": {q.Base}}
-	body, err := c.restCall(ctx, accessToken, http.MethodGet, "https://"+apiHost+pullsPath(owner, name)+"?"+params.Encode(), nil, c.pullRequestMaxBytes, http.StatusOK)
+	body, err := c.restCall(ctx, accessToken, http.MethodGet, "https://"+apiHost+pullsPath(owner, name)+"?"+params.Encode(), nil, maxPullRequestBytes, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func (c *Client) CreatePullRequest(ctx context.Context, accessToken, owner, name
 	if err != nil {
 		return PullRequest{}, fmt.Errorf("github: encode pull request: %w", err)
 	}
-	body, err := c.restCall(ctx, accessToken, http.MethodPost, "https://"+apiHost+pullsPath(owner, name), data, c.pullRequestMaxBytes, http.StatusCreated)
+	body, err := c.restCall(ctx, accessToken, http.MethodPost, "https://"+apiHost+pullsPath(owner, name), data, maxPullRequestBytes, http.StatusCreated)
 	if err != nil {
 		return PullRequest{}, err
 	}
@@ -226,7 +226,7 @@ func (c *Client) classifyREST(resp *http.Response, want int, write bool, maxByte
 }
 
 // validationError reads GitHub's 422 answer into a ValidationError, its
-// reasons kept within the configured bytes in all.
+// reasons kept within maxMessageBytes in all.
 func (c *Client) validationError(resp *http.Response, maxBytes int64) error {
 	out := &ValidationError{}
 	body, err := readBodyLimit(resp, maxBytes)
@@ -243,7 +243,7 @@ func (c *Client) validationError(resp *http.Response, maxBytes int64) error {
 	if json.Unmarshal(body, &r) != nil {
 		return out
 	}
-	left := c.messageMaxBytes
+	left := int64(maxMessageBytes)
 	add := func(s string) {
 		s = printableMessage(s, left)
 		if s == "" {

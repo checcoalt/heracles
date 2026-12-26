@@ -2,22 +2,22 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ControlBox } from '../../../components';
 import { SearchIcon } from '../../../icons';
 import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
-import { linkTarget, targetNote, type LinkStart } from './linking';
+import { linkBetween, linkEnds, type LinkStart } from './linking';
 
 export interface LinkPickerProps {
-  /** The port the link starts from. */
-  from: LinkStart;
+  /** The node the link starts from. */
+  from: PlacedNode;
   nodes: readonly PlacedNode[];
   /** The links already drawn: their ports are taken. */
   links: readonly SceneLink[];
-  onChoose: (node: string) => void;
+  /** The port the link starts from, and the node it ends on. */
+  onChoose: (start: LinkStart, to: string) => void;
   onCancel: () => void;
 }
 
 /**
- * The keyboard way to draw a link (L on a node): a filter and the nodes the link can end on, each
- * with its free port or the new one it would get; the nodes that cannot take it stay listed with
- * the reason, and cannot be chosen.
+ * Draws a link from a node without the pointer (L, or Link to... in its menu): a filter and the other
+ * nodes, each with the two ports the link would join, free or new.
  */
 export function LinkPicker({ from, nodes, links, onChoose, onCancel }: LinkPickerProps) {
   const [filter, setFilter] = useState('');
@@ -28,23 +28,27 @@ export function LinkPicker({ from, nodes, links, onChoose, onCancel }: LinkPicke
     inputRef.current?.focus();
   }, []);
 
+  const { name } = from.node;
   const rows = nodes
-    .filter(
-      (n) => n.node.name !== from.node && n.node.name.toLowerCase().includes(filter.trim().toLowerCase()),
-    )
-    .map((n) => ({ name: n.node.name, target: linkTarget({ nodes, links }, from, n) }));
-  const choosable = rows.filter((r) => r.target.ok);
-  const current = choosable[Math.min(active, choosable.length - 1)];
+    .filter((n) => n.node.name !== name && n.node.name.toLowerCase().includes(filter.trim().toLowerCase()))
+    .flatMap((n) => {
+      const link = linkBetween({ nodes, links }, from, n);
+      return link.ok ? [link] : [];
+    });
+  const current = rows[Math.min(active, rows.length - 1)];
+  const choose = ({ start, node }: (typeof rows)[number]) => {
+    onChoose({ node: name, iface: start.name, medium: start.medium }, node);
+  };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     e.stopPropagation();
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      const n = choosable.length;
+      const n = rows.length;
       if (n > 0) setActive((a) => (Math.min(a, n - 1) + (e.key === 'ArrowDown' ? 1 : n - 1)) % n);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (current) onChoose(current.name);
+      if (current) choose(current);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       onCancel();
@@ -55,14 +59,14 @@ export function LinkPicker({ from, nodes, links, onChoose, onCancel }: LinkPicke
     <div
       className="sc-canvas__picker"
       role="dialog"
-      aria-label={`Link ${from.node} ${from.iface}`}
+      aria-label={`Link ${name}`}
       onMouseDown={(e) => {
         // A press beside the field leaves it the focus: losing it closes the list.
         if (e.target !== inputRef.current) e.preventDefault();
       }}
     >
       <p className="sc-canvas__picker-title">
-        Link <span className="sc-canvas__mono">{`${from.node} ${from.iface}`}</span> to
+        Link <span className="sc-canvas__mono">{name}</span> to
       </p>
       <ControlBox size="sm">
         <span className="hs-control__affix">
@@ -76,7 +80,7 @@ export function LinkPicker({ from, nodes, links, onChoose, onCancel }: LinkPicke
           role="combobox"
           aria-expanded
           aria-controls={listId}
-          aria-activedescendant={current ? `${listId}-${current.name}` : undefined}
+          aria-activedescendant={current ? `${listId}-${current.node}` : undefined}
           value={filter}
           onChange={(e) => {
             setFilter(e.target.value);
@@ -91,18 +95,17 @@ export function LinkPicker({ from, nodes, links, onChoose, onCancel }: LinkPicke
       <ul className="sc-canvas__options" role="listbox" id={listId} aria-label="Nodes">
         {rows.map((r) => (
           <li
-            key={r.name}
-            id={`${listId}-${r.name}`}
+            key={r.node}
+            id={`${listId}-${r.node}`}
             role="option"
-            aria-selected={r.name === current?.name}
-            aria-disabled={!r.target.ok || undefined}
-            className={`hs-option hs-option--plain${r.name === current?.name ? ' is-active' : ''}`}
+            aria-selected={r.node === current?.node}
+            className={`hs-option hs-option--plain${r.node === current?.node ? ' is-active' : ''}`}
             onClick={() => {
-              if (r.target.ok) onChoose(r.name);
+              choose(r);
             }}
           >
-            <span className="hs-option__label">{r.name}</span>
-            <span className="hs-option__meta">{targetNote(r.target)}</span>
+            <span className="hs-option__label">{r.node}</span>
+            <span className="hs-option__meta">{linkEnds(r)}</span>
           </li>
         ))}
         {rows.length === 0 && <li className="hs-listbox__note">No node matches.</li>}

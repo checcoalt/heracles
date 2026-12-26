@@ -10,6 +10,10 @@ import (
 	"heracles/backend/schema"
 )
 
+// HwsimModule is the kernel module a scenario's simulated radios need,
+// re-exported so callers above the domain need not reach the adapter.
+const HwsimModule = dot11.HwsimModule
+
 // Driver manages the mac80211_hwsim radios and their 802.11 daemons;
 // adapters/dot11.Client satisfies it.
 type Driver interface {

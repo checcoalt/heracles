@@ -8,9 +8,10 @@ type Radio struct {
 	// Port is the logical name of a real host radio, resolved through the
 	// host's [hardware.ports]; empty for a simulated mac80211_hwsim radio. A
 	// real radio is an access point serving real clients over the air.
-	Port         string
-	Role         RadioRole
-	SSID         string
+	Port string
+	Role RadioRole
+	SSID string
+	// FrequencyMHz is the channel; zero on a station, which follows its access point.
 	FrequencyMHz float64
 	Security     RadioSecurity
 	Bridge       string

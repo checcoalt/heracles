@@ -66,6 +66,9 @@ function clipOrigin(clip: Clip): [number, number] {
   return [xs.length > 0 ? Math.min(...xs) : 0, ys.length > 0 ? Math.min(...ys) : 0];
 }
 
+/** What the undo history calls a clearing of the canvas. */
+export const CLEARING = 'clear of the canvas';
+
 /** How far a paste lands from the original, so the copy does not cover it. */
 const PASTE_OFFSET = 40;
 
@@ -328,7 +331,7 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
     },
     /** Removes every node, link, bus and drawing as one undo step. */
     clearAll: () => {
-      change(() => ({ nodes: [], links: [], buses: [], drawings: [] }), 'clear of the canvas');
+      change(() => ({ nodes: [], links: [], buses: [], drawings: [] }), CLEARING);
       setSelection(EMPTY);
     },
     /** Deletes the selected nodes with their links and the selected drawings not locked, or those of `target`. */
@@ -402,35 +405,35 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
     },
 
     /**
-     * Links `from`'s interface to `to`: its free port of the medium, or a new interface; returns the
-     * label of the step, or the reason it cannot.
+     * Links `from`'s interface to `to`, creating the port either end lacks, as one undo step; returns
+     * the label of the step, or the reason it cannot.
      */
     link: (from: LinkStart, to: string): { ok: boolean; text: string } => {
       const node = model.nodes.find((n) => n.node.name === to);
       if (!node) return { ok: false, text: 'no such node' };
       const target = linkTarget(model, from, node);
       if (!target.ok) return { ok: false, text: target.reason };
-      const { start: near, end: far, isNew } = target;
+      const { start: near, end: far } = target;
       const link: SceneLink = {
         a: { node: from.node, iface: from.iface },
         b: { node: to, iface: far.name },
       };
       const label = `link of ${from.node} ${from.iface} to ${to} ${far.name}`;
-      const put = (n: PlacedNode, i: NodeInterface): PlacedNode => ({
-        ...n,
-        node: { ...n.node, interfaces: n.node.interfaces.map((x) => (x.name === i.name ? i : x)) },
-      });
+      /** The node with `i` in place of its interface of that name, or added when it has none. */
+      const put = (n: PlacedNode, i: NodeInterface): PlacedNode => {
+        const all = n.node.interfaces;
+        const interfaces = all.some((x) => x.name === i.name)
+          ? all.map((x) => (x.name === i.name ? i : x))
+          : [...all, i];
+        return { ...n, node: { ...n.node, interfaces } };
+      };
       change(
         (m) => ({
           ...m,
           links: [...m.links, link],
-          nodes: m.nodes.map((n) => {
-            if (n.node.name === from.node) return put(n, near);
-            if (n.node.name !== to) return n;
-            return isNew
-              ? { ...n, node: { ...n.node, interfaces: [...n.node.interfaces, far] } }
-              : put(n, far);
-          }),
+          nodes: m.nodes.map((n) =>
+            n.node.name === from.node ? put(n, near) : n.node.name === to ? put(n, far) : n,
+          ),
         }),
         label,
       );

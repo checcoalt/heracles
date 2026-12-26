@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"log"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -86,14 +85,10 @@ func newTestClientFunc(t *testing.T, respond func(*http.Request) (*http.Response
 	t.Helper()
 	ft := &fakeTransport{respond: respond}
 	c := New(Options{
-		ClientID:            testClientID,
-		RequestTimeout:      time.Second,
-		MaxResponseBytes:    4096,
-		ListingMaxBytes:     1 << 20,
-		PullRequestMaxBytes: 1 << 20,
-		MessageMaxBytes:     200,
-		Transport:           ft,
-		Now:                 func() time.Time { return time.Unix(1_700_000_000, 0) },
+		ClientID:       testClientID,
+		RequestTimeout: time.Second,
+		Transport:      ft,
+		Now:            func() time.Time { return time.Unix(1_700_000_000, 0) },
 	})
 	return c, ft
 }
@@ -440,7 +435,7 @@ func TestTransportFailures(t *testing.T) {
 
 // TestResponseLimit covers: response limit.
 func TestResponseLimit(t *testing.T) {
-	big := `{"access_token":"` + strings.Repeat("a", 5000) + `"}`
+	big := `{"access_token":"` + strings.Repeat("a", maxResponseBytes) + `"}`
 	cl, _ := newTestClient(t, 200, big)
 	if _, err := cl.PollAccessToken(context.Background(), testDeviceCode); !errors.Is(err, ErrInvalidResponse) {
 		t.Fatalf("oversized body = %v", err)
@@ -457,8 +452,8 @@ func TestResponseLimit(t *testing.T) {
 	}
 }
 
-// TestReadBodyLimitBoundaries reads a body of exactly the limit, refuses one
-// byte more, and keeps the whole body under the largest limit.
+// TestReadBodyLimitBoundaries reads a body of exactly the limit and refuses one
+// byte more.
 func TestReadBodyLimitBoundaries(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -468,7 +463,6 @@ func TestReadBodyLimitBoundaries(t *testing.T) {
 	}{
 		{"exactly the limit", "{}", 2, nil},
 		{"one byte over", "{}x", 2, ErrInvalidResponse},
-		{"largest limit", "{}", math.MaxInt64, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -547,7 +541,7 @@ func TestCertificateVerificationIsEnforced(t *testing.T) {
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	srv.StartTLS()
 	defer srv.Close()
-	c := New(Options{ClientID: testClientID, RequestTimeout: 5 * time.Second, MaxResponseBytes: 4096, ListingMaxBytes: 1, PullRequestMaxBytes: 1, MessageMaxBytes: 1})
+	c := New(Options{ClientID: testClientID, RequestTimeout: 5 * time.Second})
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, http.NoBody)
 	if err != nil {
 		t.Fatal(err)

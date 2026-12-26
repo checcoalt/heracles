@@ -19,7 +19,6 @@ func TestFirewallFilters(t *testing.T) {
 	fw := schema.Node{
 		Name:    "fw",
 		Runtime: schema.RuntimeNetwork,
-		Image:   &schema.ImageSource{Packages: &schema.ImagePackages{Apt: []string{"iproute2", "iptables"}}},
 		NetworkDevice: &schema.NetworkDeviceConfig{
 			Mode: schema.NetworkModeFirewall,
 			ForwardAllow: []schema.ForwardAllowRule{

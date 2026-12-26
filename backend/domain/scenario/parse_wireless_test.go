@@ -26,7 +26,7 @@ nodes:
       image: img
       interfaces:
         - name: wlan0
-          radio: {role: station, ssid: plant-wifi, frequency_mhz: 2412}
+          radio: {role: station, ssid: plant-wifi}
 links:
     - endpoints:
         - node: ap
@@ -82,7 +82,7 @@ func TestParseRadioLink(t *testing.T) {
 	sc, err := Parse([]byte(`
 nodes:
     - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, ssid: net, frequency_mhz: 2412}}]}
-    - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, ssid: net, frequency_mhz: 2412}}]}
+    - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, ssid: net}}]}
 links:
     - endpoints:
         - node: ap
@@ -124,7 +124,6 @@ nodes:
           radio:
             role: station
             ssid: corp-wifi
-            frequency_mhz: 2412
             security:
                 mode: wpa2-enterprise
                 enterprise:
@@ -144,7 +143,7 @@ links:
 	_, err = Parse([]byte(`
 nodes:
     - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, ssid: net, frequency_mhz: 2412, security: {mode: wpa2-psk, passphrase: labpass1}}}]}
-    - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, ssid: net, frequency_mhz: 2412, security: {mode: wpa2-psk, passphrase: wrongpass}}}]}
+    - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, ssid: net, security: {mode: wpa2-psk, passphrase: wrongpass}}}]}
 links:
     - endpoints:
         - node: ap
@@ -275,8 +274,8 @@ func TestParseRadioACLRejectsNonAP(t *testing.T) {
 		radio  string
 		errSub string
 	}{
-		{"hidden_ssid on station", `{role: station, ssid: net, frequency_mhz: 2412, hidden_ssid: true}`, "hidden_ssid is only valid for role ap"},
-		{"mac_allowlist on station", `{role: station, ssid: net, frequency_mhz: 2412, mac_allowlist: ["aa:bb:cc:dd:ee:01"]}`, "mac_allowlist/mac_denylist are only valid for role ap"},
+		{"hidden_ssid on station", `{role: station, ssid: net, hidden_ssid: true}`, "hidden_ssid is only valid for role ap"},
+		{"mac_allowlist on station", `{role: station, ssid: net, mac_allowlist: ["aa:bb:cc:dd:ee:01"]}`, "mac_allowlist/mac_denylist are only valid for role ap"},
 		{"both allow and deny lists", `{role: ap, ssid: net, frequency_mhz: 2412, mac_allowlist: ["aa:bb:cc:dd:ee:01"], mac_denylist: ["aa:bb:cc:dd:ee:02"]}`, "mutually exclusive"},
 		{"malformed mac", `{role: ap, ssid: net, frequency_mhz: 2412, mac_allowlist: ["not-a-mac"]}`, "invalid mac address"},
 	}
@@ -319,7 +318,7 @@ func TestParseRadioSecurity(t *testing.T) {
 			sc, err := Parse([]byte(`
 nodes:
   - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, ssid: net, frequency_mhz: 2412` + tc.block + `}}]}
-  - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, ssid: net, frequency_mhz: 2412` + tc.block + `}}]}
+  - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, ssid: net` + tc.block + `}}]}
 links:
   - endpoints: [{node: ap, iface: wlan0}, {node: sta, iface: wlan0}]
 `))

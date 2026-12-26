@@ -143,7 +143,7 @@ func TestRestartNodeRestartsTheSameContainer(t *testing.T) {
 // hardware, with their sentinels.
 func TestNodeOperationsRefuse(t *testing.T) {
 	hardwareNode := schema.Node{Name: "plc-real", Runtime: schema.RuntimeHardware,
-		Hardware:   &schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "uplink-a", Mode: schema.HardwareModeMacvlan},
+		Hardware:   &schema.HardwareSpec{Port: "uplink-a", Mode: schema.HardwareModeMacvlan},
 		Interfaces: []schema.Interface{{Name: "eth1", Address: "10.0.0.2/24"}}}
 	radioNode := schema.Node{Name: "maint-router", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"},
 		Interfaces: []schema.Interface{{Name: "wlan0", Address: "10.30.2.1/24", Radio: &schema.Radio{Port: "lab-radio", Role: schema.RadioRoleAP, SSID: "plant-wifi", FrequencyMHz: 2437}}}}
@@ -220,7 +220,7 @@ func canSession(t *testing.T, dep deployment.Deployer, medium canbus.Medium, nod
 		sc.Nodes = append(sc.Nodes, imageNode(n))
 	}
 	c := testSessionConfig(sc, t.TempDir(), dep, &recordingLinker{})
-	c.CANMedium, c.CANTxQueueFrames, c.CANRestart = medium, 16, 100*time.Millisecond
+	c.CANMedium = medium
 	s, _ := runningWith(t, c, Prepared{Scenario: sc, WifiMgr: noWifi(), HardwareMgr: noHardware()})
 	return s
 }
@@ -271,7 +271,7 @@ func TestNodeReleasesEveryMediumBeforeItsRadioReturns(t *testing.T) {
 	var held int
 	radio.onFind = func() { _, removed := medium.snapshot(); held = 1 - len(removed) }
 	c := testSessionConfig(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
-	c.CANMedium, c.CANTxQueueFrames, c.CANRestart = medium, 16, 100*time.Millisecond
+	c.CANMedium = medium
 	s, _ := runningWith(t, c, Prepared{Scenario: sc, WifiMgr: wifi.NewManager(radio, radio, wifi.BuildPlan(sc.Nodes)), HardwareMgr: noHardware()})
 	if err := s.RestartNode(t.Context(), "gw"); err != nil {
 		t.Fatalf("RestartNode: %v", err)
@@ -338,7 +338,7 @@ func TestNodeThatCannotBeIsolatedIsStopped(t *testing.T) {
 // the bridge that carries the port again.
 func TestNeighbourOfAHardwareNode(t *testing.T) {
 	lender := schema.Node{Name: "real", Runtime: schema.RuntimeHardware, Interfaces: []schema.Interface{{Name: "eth1", Address: "10.0.0.2/24"}},
-		Hardware: &schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "uplink-a", Mode: schema.HardwareModeMacvlan}}
+		Hardware: &schema.HardwareSpec{Port: "uplink-a", Mode: schema.HardwareModeMacvlan}}
 	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{imageNode("plc", schema.Interface{Name: "eth1", Address: "10.0.0.1/24"}), lender}, Links: []schema.Link{wiredLink("plc:eth1", "real:eth1")}}}
 	lnk := &recordingLinker{}
 	s, mgr := runningSession(t, sc, &recordingDeployer{}, lnk)

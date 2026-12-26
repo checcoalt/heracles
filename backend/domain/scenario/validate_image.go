@@ -68,61 +68,24 @@ func validateImagePackages(rp *schema.ImagePackages) (*schema.ImagePackages, err
 	return &out, nil
 }
 
-// validateImageForRuntime enforces which image sources each runtime allows:
-// opaque runtimes bring a ref or build (packages need a base), a network node
-// may also build on the FRR image, and a framework runtime only layers packages
-// on the runner image.
+// validateImageForRuntime enforces who brings a node's image: an image node its
+// own (packages need a base), a plant or a controller at most packages added to
+// the framework's, and any other runtime nothing.
 func validateImageForRuntime(runtime schema.Runtime, src *schema.ImageSource) error {
-	switch runtime {
-	case schema.RuntimeNetwork:
-		if src == nil {
-			return fmt.Errorf("runtime %q requires an image", runtime)
-		}
-	case schema.RuntimeImage, schema.RuntimeProxy, schema.RuntimeDNS:
-		if src == nil {
-			return fmt.Errorf("runtime %q requires an image", runtime)
-		}
+	switch {
+	case runtime == schema.RuntimeImage && src == nil:
+		return fmt.Errorf("runtime %q requires an image", runtime)
+	case runtime == schema.RuntimeImage:
 		if src.Packages != nil && src.Packages.Base == "" {
 			return fmt.Errorf("runtime %q packages need a base image", runtime)
 		}
-	case schema.RuntimeVM:
-		if src != nil {
-			return fmt.Errorf("runtime %q must not set an image; the framework supplies the qemu-runner", runtime)
-		}
-	case schema.RuntimeOpenPLC:
-		if src != nil {
-			return fmt.Errorf("runtime %q must not set an image; the framework supplies the pinned OpenPLC image", runtime)
-		}
-	case schema.RuntimeHardware:
-		if src != nil {
-			return fmt.Errorf("runtime %q must not set an image; the framework supplies the envelope image", runtime)
-		}
-	case schema.RuntimeBus:
-		if src != nil {
-			return fmt.Errorf("runtime %q must not set an image; it is a shared medium, not a container", runtime)
+	case src == nil:
+	case runtime == schema.RuntimePlant || runtime == schema.RuntimeController:
+		if src.Packages == nil || src.Packages.Base != "" {
+			return fmt.Errorf("runtime %q takes an image of packages alone: remove its ref, build or base", runtime)
 		}
 	default:
-		if src == nil {
-			return nil
-		}
-		if src.Ref != "" || src.Build != nil {
-			return fmt.Errorf("runtime %q must not set a ref or build image; it runs the framework runner (use packages to add to it)", runtime)
-		}
-		if src.Packages != nil && src.Packages.Base != "" {
-			return fmt.Errorf("runtime %q packages must not set a base; they layer on the runner image", runtime)
-		}
-	}
-	return nil
-}
-
-// validateFRRImage requires a network node that runs FRR to build on the
-// framework FRR image, the only one whose FRR runs with its capabilities.
-func validateFRRImage(src *schema.ImageSource, nd *schema.NetworkDeviceConfig) error {
-	if nd == nil || !nd.RunsFRR() {
-		return nil
-	}
-	if src == nil || src.Packages == nil || src.Packages.Base != "" {
-		return errors.New("network_device routes and routing run on FRR: set image.packages without a base, so the node builds on the framework FRR image")
+		return fmt.Errorf("runtime %q takes no image: remove image", runtime)
 	}
 	return nil
 }

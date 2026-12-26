@@ -257,7 +257,6 @@ func TestLoadValidatesFilledSecrets(t *testing.T) {
 	writeDescriptorFile(t, root, "demo", `nodes:
   - name: fw
     runtime: network
-    image: {packages: {apt: [wireguard-tools]}}
     network_device:
       mode: router
       vpn: {listen_port: 51820, address: 10.9.0.1/24, private_key: "`+schema.RedactedSecret+`"}

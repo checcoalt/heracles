@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/config` turns `config.toml`, the single source of every configurable value of the backend, into the typed `AppConfig`, and keeps that file in a state the backend can start from. It holds the user data home for one process, prepares it on first run, reads the home's file over the shipped defaults, validates the result, writes back only what differs from the defaults, and applies the dotted-path edits of the Settings page. It is a leaf of the backend: it imports only the Go standard library and a TOML library. The composition root (`cmd/heracles`) locks the home and opens the file at startup, and passes the values to every constructor. `orchestration` applies `PutConfig` edits through `SetPath`, `SetListPath`, `RemovePath`, `Validate`, `Paths.CheckDirectories` and `File.Save`. `api` and `orchestration/githubauth` read the API exposure helpers. No other layer imports the package: domain and adapters receive plain values.
+`backend/config` turns `config.toml`, what a user has a reason to change of the backend, into the typed `AppConfig`, and keeps that file in a state the backend can start from. It holds the user data home for one process, prepares it on first run, reads the home's file over the shipped defaults, validates the result, writes back only what differs from the defaults, and applies the dotted-path edits of the Settings page. It is a leaf of the backend: it imports only the Go standard library and a TOML library. The composition root (`cmd/heracles`) locks the home and opens the file at startup, and passes the values to every constructor. `orchestration` applies `PutConfig` edits through `SetPath`, `SetListPath`, `RemovePath`, `Validate`, `Paths.CheckDirectories` and `File.Save`. `api` and `orchestration/githubauth` read the API exposure helpers. No other layer imports the package: domain and adapters receive plain values.
 
 Every key, its default and its bounds are listed in the [configuration reference](../../config-reference.md).
 
@@ -27,12 +27,12 @@ classDiagram
     }
     class Deployment {
         +Images Images
-        +Other 20 keys
+        +Other 12 keys
     }
     class Images {
         +Runner Image
         +QEMU Image
-        +FRR Image
+        +Network Image
         +OpenPLC Image
         +All() map
     }
@@ -52,9 +52,8 @@ classDiagram
         +Close()
     }
     class Observer {
-        +ChunkBytes int64
         +MinFreeBytes int64
-        +SpaceCheckInterval Duration
+        +SignalSampleInterval Duration
         +ModelProxy ModelProxy
     }
     class ModelProxy {

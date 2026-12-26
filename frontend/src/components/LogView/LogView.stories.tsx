@@ -14,7 +14,7 @@ const LINES: LogLine[] = [
     level: 'debug',
     component: 'deployment',
     message: 'pulling image',
-    attrs: { image: 'heracles/frr:10.7.1' },
+    attrs: { image: 'heracles/network:latest' },
   },
   {
     time: '14:02:31.640',

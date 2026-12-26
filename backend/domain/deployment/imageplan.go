@@ -17,54 +17,42 @@ const builtRepository = "heracles/node"
 // runnerUser is the unprivileged user of the runner image.
 const runnerUser = "runner"
 
-// imagePlan resolves node's image source to the reference it runs and, when
-// it must be built, the build spec. A ref is pulled; no source runs the
-// runner image, a framework one; a build or packages source is built and tagged by its content, a
-// packages layer with no base building on frameworkBase's image.
+// imagePlan resolves node to the reference it runs and, when that is built from
+// the node's own source, the build spec. A runtime with a framework image runs
+// it, or the node's packages on top of it; an image node runs a ref, which is
+// pulled, a build, or packages on a base of its own. What is built is tagged by
+// its content.
 func (m *Manager) imagePlan(node schema.Node) (string, *docker.BuildSpec, error) {
+	framework := runtimeProfiles[node.Runtime].framework
+	base := m.cfg.Framework[framework].Ref
 	src := node.Image
+	if src == nil && base != "" {
+		return base, nil, nil
+	}
+	var dockerfile string
 	switch {
 	case src == nil:
-		return m.cfg.Framework[FrameworkRunner].Ref, nil, nil
+		return "", nil, fmt.Errorf("node %q: no image for runtime %q", node.Name, node.Runtime)
 	case src.Ref != "":
 		return src.Ref, nil, nil
 	case src.Build != nil:
-		tag := builtTag(src.Build.Dockerfile)
-		return tag, &docker.BuildSpec{Tag: tag, Dockerfile: src.Build.Dockerfile}, nil
+		dockerfile = src.Build.Dockerfile
 	case src.Packages != nil:
-		base := src.Packages.Base
-		key := frameworkBase(node)
-		if key != "" {
-			base = m.cfg.Framework[key].Ref
+		if framework == "" {
+			base = src.Packages.Base
 		}
-		dockerfile := packagesDockerfile(base, src.Packages, key == FrameworkRunner)
-		tag := builtTag(dockerfile)
-		return tag, &docker.BuildSpec{Tag: tag, Dockerfile: dockerfile}, nil
+		dockerfile = packagesDockerfile(base, src.Packages, framework == FrameworkRunner)
 	default:
 		return "", nil, fmt.Errorf("node %q has no image source", node.Name)
 	}
-}
-
-// frameworkBase names the framework image node's own image derives from, or
-// "": FRR for a network node's packages layer with no base, the runner for
-// any other such layer or for a node with no image source.
-func frameworkBase(node schema.Node) FrameworkImageKey {
-	src := node.Image
-	packagesOnly := src != nil && src.Packages != nil && src.Packages.Base == ""
-	switch {
-	case node.Runtime == schema.RuntimeNetwork && packagesOnly:
-		return FrameworkFRR
-	case src == nil || packagesOnly:
-		return FrameworkRunner
-	default:
-		return ""
-	}
+	tag := builtTag(dockerfile)
+	return tag, &docker.BuildSpec{Tag: tag, Dockerfile: dockerfile}, nil
 }
 
 // packagesDockerfile is the Dockerfile of a packages layer on base: apt
-// packages, then pip packages. On the runner it installs as root and returns
-// to the runner user; on any other base pip passes --break-system-packages,
-// since a system Python refuses plain installs (PEP 668).
+// packages, then pip packages, which a distribution's Python refuses (PEP 668)
+// without --break-system-packages. On the runner it installs as root and
+// returns to the runner user.
 func packagesDockerfile(base string, p *schema.ImagePackages, onRunner bool) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "FROM %s\n", base)
@@ -76,11 +64,7 @@ func packagesDockerfile(base string, p *schema.ImagePackages, onRunner bool) str
 			strings.Join(p.Apt, " "))
 	}
 	if len(p.Pip) > 0 {
-		pipFlags := "--no-cache-dir"
-		if !onRunner {
-			pipFlags += " --break-system-packages"
-		}
-		fmt.Fprintf(&sb, "RUN pip install %s %s\n", pipFlags, strings.Join(p.Pip, " "))
+		fmt.Fprintf(&sb, "RUN pip install --no-cache-dir --break-system-packages %s\n", strings.Join(p.Pip, " "))
 	}
 	if onRunner {
 		fmt.Fprintf(&sb, "USER %s\n", runnerUser)

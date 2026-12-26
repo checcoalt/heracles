@@ -52,7 +52,11 @@ func (rr rawRadio) validate() (schema.Radio, error) {
 		return schema.Radio{}, err
 	}
 	// Channel, bridge and AP-only options.
-	if err := dot11.ValidateFrequency(rr.FrequencyMHz); err != nil {
+	if role == schema.RadioRoleStation {
+		if rr.FrequencyMHz != 0 {
+			return schema.Radio{}, errors.New("frequency_mhz is not valid for role station: it follows its access point's channel")
+		}
+	} else if err := dot11.ValidateFrequency(rr.FrequencyMHz); err != nil {
 		return schema.Radio{}, fmt.Errorf("frequency_mhz: %w", err)
 	}
 	if rr.Bridge != "" && role != schema.RadioRoleAP {

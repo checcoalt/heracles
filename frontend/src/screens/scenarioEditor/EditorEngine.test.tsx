@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -339,6 +339,97 @@ describe('ScenarioEditor with the canvas engine', { timeout: 15_000 }, () => {
     expect(screen.getByRole('menuitem', { name: /^Area/, hidden: true }).getAttribute('aria-disabled')).toBe(
       'true',
     );
+  });
+
+  it('opens the node, link and bus dialogs read only while locked, and says why', async () => {
+    const user = userEvent.setup();
+    const reason = 'Turn off Lock canvas in the View menu to change the topology.';
+    renderFrame({ initial: { view: { locked: true }, libraryOpen: false } });
+    const button = (name: RegExp) => screen.getByRole('button', { name });
+    const open = [
+      () => fireEvent.doubleClick(button(/^plc-1\s*,/)),
+      () => {
+        fireEvent.keyDown(button(/^eth1, Ethernet, linked to sw-1 eth1/), { key: 'ContextMenu' });
+        fireEvent.click(screen.getByRole('menuitem', { name: /^Configure link/, hidden: true }));
+      },
+      () => fireEvent.click(button(/^can-a, CAN bus/)),
+    ];
+    for (const show of open) {
+      show();
+      const dialog = within(screen.getByRole('dialog'));
+      expect(dialog.getAllByText(reason).length).toBeGreaterThan(0);
+      expect(dialog.queryByRole('button', { name: 'Save' })).toBeNull();
+      expect(dialog.queryByRole('button', { name: 'Stop' })).toBeNull();
+      const [close] = dialog.getAllByRole('button', { name: 'Close' }).slice(-1);
+      if (!close) throw new Error('no Close');
+      await user.click(close);
+    }
+  });
+
+  /** Clears the canvas from the More menu. */
+  const clearCanvas = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Clear canvas', hidden: true }));
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear canvas', hidden: true }),
+    );
+  };
+
+  /** Drops a new OpenPLC on the canvas. */
+  const dropPlc = () => {
+    fireEvent.drop(screen.getByRole('region', { name: 'Topology canvas' }), {
+      dataTransfer: { types: [NODE_TYPE_DRAG], getData: () => 'openplc' },
+      clientX: 400,
+      clientY: 300,
+    });
+  };
+
+  it('undoes the clearing from its toast', async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    const before = names();
+    await clearCanvas(user);
+    expect(names()).toEqual(['']);
+    await user.click(screen.getByRole('button', { name: 'Undo', hidden: true }));
+    expect(names()).toEqual(before);
+    expect(screen.getByRole('button', { name: 'Redo clear of the canvas' })).toBeTruthy();
+  });
+
+  it('does not clear an empty canvas, and says why', async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await clearCanvas(user);
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    const clear = screen.getByRole('menuitem', { name: /^Clear canvas/, hidden: true });
+    expect(clear.getAttribute('aria-disabled')).toBe('true');
+    expect(clear.textContent).toContain('The canvas is empty.');
+  });
+
+  it('closes the toast of the clearing at the next change', async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await clearCanvas(user);
+    expect(screen.getByText('Canvas cleared.', { selector: 'p' })).toBeTruthy();
+    dropPlc();
+    await waitFor(() => {
+      expect(screen.queryByText('Canvas cleared.', { selector: 'p' })).toBeNull();
+    });
+    expect(names()).toEqual(['openplc-1']);
+  });
+
+  it('changes nothing from the Undo of a toast on a canvas deployed since, and says why', async () => {
+    const user = userEvent.setup();
+    const { rerenderWith } = renderFrame();
+    dropPlc();
+    await clearCanvas(user);
+    const undos = screen.getAllByRole('button', { name: 'Undo', hidden: true });
+    expect(undos).toHaveLength(2);
+    rerenderWith({ run: { phase: 'running', record: false } });
+    const reason = 'Stop the scenario to change the topology.';
+    const said = screen.getAllByText(reason).length;
+    for (const undo of undos) await user.click(undo);
+    expect(names()).toEqual(['']);
+    expect(screen.getAllByText(reason).length).toBeGreaterThan(said);
   });
 
   it('places an image of src/files, and shows its picture', async () => {

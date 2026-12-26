@@ -48,7 +48,7 @@ classDiagram
     class BuildSpec {
         Tag
         ContextDir, DockerfilePath
-        Dockerfile, Files
+        Dockerfile
         Args
         Output
         +Validate() error
@@ -84,7 +84,7 @@ classDiagram
 | `Client` | Wraps the SDK client and the stop grace period (whole seconds, rounded up from the duration given to `New`). Every method logs on the logger its context carries. |
 | `ContainerSpec` | One container to deploy: plain data, every field supplied by the caller. `Validate` checks names, image, user syntax, `hostPath:containerPath[:ro]` binds, `hostPath:containerPath` devices, copied file paths, non-empty list entries, non-negative limits and published ports. |
 | `ContainerFile` | A file copied into a created container before it starts, owned by the container's user. |
-| `BuildSpec` | One image build: either an on-disk context directory or an inline Dockerfile with extra files, never both, the build arguments passed to the daemon (`Args`, by `ARG` name), and an optional `Output` that receives each line of build output. |
+| `BuildSpec` | One image build: either an on-disk context directory or an inline Dockerfile alone, never both, the build arguments passed to the daemon (`Args`, by `ARG` name), and an optional `Output` that receives each line of build output. |
 | `ShellSession` | An open TTY exec: reads give terminal output, writes go to stdin, and closing it ends the shell. |
 | `ContainerState`, `ContainerMetrics` | Observed snapshots of one container: lifecycle, uptime while it runs, health, exit code and IP; CPU, the host's cores and memory. |
 | `Network` | A scenario's network: its id, IPv4 subnet, gateway and bridge interface. |
@@ -117,7 +117,7 @@ Nothing reaches the daemon for an invalid spec. A bind goes to the daemon as a m
 
 ### Building an image
 
-`Build` packs the build context into an in-memory tar and sends it to the daemon. An inline build is first written into a temporary directory, refusing any file path that would leave it. An on-disk context honours its `.dockerignore` by Docker's own rules: a pattern is anchored at the context root and takes everything under a directory it matches, `**` stands for any number of directories, `!` lets back in what an earlier line excludes, the last matching line decides, and the ignore file and the Dockerfile are always sent. Only regular files are packed; symlinks are skipped. Each line of the daemon's build output is handed to the spec's `Output`, when set, and traced with the image tag; a failed step is returned with the last 15 lines.
+`Build` packs the build context into an in-memory tar and sends it to the daemon. The context of an inline build holds its Dockerfile alone. An on-disk context honours its `.dockerignore` by Docker's own rules: a pattern is anchored at the context root and takes everything under a directory it matches, `**` stands for any number of directories, `!` lets back in what an earlier line excludes, the last matching line decides, and the ignore file and the Dockerfile are always sent. Only regular files are packed; symlinks are skipped. Each line of the daemon's build output is handed to the spec's `Output`, when set, and traced with the image tag; a failed step is returned with the last 15 lines.
 
 ### Running commands and shells
 
@@ -207,18 +207,16 @@ flowchart LR
     subgraph host["Host"]
         D["Docker daemon"]
         P["/proc/self/mountinfo, /proc/PID/status"]
-        T["temporary build directories"]
     end
     DEP --> CL
     ORC --> CL
     CMD --> CL
     CL -->|"SDK, DOCKER_HOST"| D
     CL --> P
-    CL --> T
 ```
 
 - **Configuration.** The package reads no configuration itself. `cmd/heracles` passes `deployment.stop_timeout` to `New`; `domain/deployment` fills `PublishAddress` from `deployment.published_port_address` and the `always` flag of `EnsureImage` from `deployment.pull_always` (see [`[deployment]`](../../../config-reference.md#deployment)). The daemon address comes from the standard Docker environment (`DOCKER_HOST` and related variables).
-- **Host resources.** Containers, images, networks and volumes on the daemon; one temporary directory per inline build, removed afterwards; `/proc/self/mountinfo`, and the `/proc/<pid>/status` of the shells it opens.
+- **Host resources.** Containers, images, networks and volumes on the daemon; `/proc/self/mountinfo`, and the `/proc/<pid>/status` of the shells it opens.
 - **Logging.** Each operation is traced at `TRACE` on the logger the context carries (see [logging](../logging.md)), a started container, a created network and each build output line included. The deploy progress shown to the user comes from the callers: build output through `BuildSpec.Output`, the rest from [deployment](../domain/deployment.md). Failures are returned, never logged here.
 
 ## Invariants and errors

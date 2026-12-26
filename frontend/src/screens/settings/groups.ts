@@ -79,7 +79,7 @@ export const GROUPS: readonly GroupDef[] = [
       table('deployment'),
       table('deployment.images.runner', 'Node runner image'),
       table('deployment.images.qemu', 'QEMU image'),
-      table('deployment.images.frr', 'FRR router image'),
+      table('deployment.images.network', 'Network image'),
       table('deployment.images.openplc', 'OpenPLC image'),
     ],
   },
@@ -87,14 +87,9 @@ export const GROUPS: readonly GroupDef[] = [
     id: 'media',
     label: 'Network media',
     icon: NetworkIcon,
-    summary: 'Wireless, CAN, Ethernet conditioning and the signal loop.',
+    summary: 'Wireless, Ethernet conditioning and the signal loop.',
     parts: [],
-    sections: [
-      table('wireless', 'Wireless'),
-      table('can', 'CAN bus'),
-      table('ethernet', 'Ethernet'),
-      table('signal', 'Signal loop'),
-    ],
+    sections: [table('wireless', 'Wireless'), table('ethernet', 'Ethernet'), table('signal', 'Signal loop')],
   },
   {
     id: 'hardware',
@@ -132,9 +127,9 @@ export const GROUPS: readonly GroupDef[] = [
     id: 'diagnostics',
     label: 'Diagnostics',
     icon: ActivityIcon,
-    summary: 'What the host checks look for, and how host usage is sampled.',
+    summary: 'What the host checks look for.',
     parts: [],
-    sections: [table('diagnostics', 'Host checks'), table('host_usage', 'Host usage')],
+    sections: [table('diagnostics', 'Host checks')],
   },
 ];
 

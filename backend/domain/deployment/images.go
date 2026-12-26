@@ -75,12 +75,8 @@ func (m *Manager) imageNeeds(nodes []schema.Node) (map[string]docker.BuildSpec, 
 		if !ok {
 			return nil, nil, nil, fmt.Errorf("node %q: unknown runtime %q", node.Name, node.Runtime)
 		}
-		if key := nodeFramework(node, p); key != "" {
-			framework[key] = true
-		}
-		// Both run a framework image as it is
-		if p.framework != "" || node.Image == nil {
-			continue
+		if p.framework != "" {
+			framework[p.framework] = true
 		}
 		ref, build, err := m.imagePlan(node)
 		if err != nil {
@@ -88,18 +84,9 @@ func (m *Manager) imageNeeds(nodes []schema.Node) (map[string]docker.BuildSpec, 
 		}
 		if build != nil {
 			builds[build.Tag] = *build
-		} else {
+		} else if p.framework == "" {
 			pulls[ref] = true
 		}
 	}
 	return builds, pulls, framework, nil
-}
-
-// nodeFramework names the framework image node needs, or "": its runtime's
-// own image (profile p), else the one its image derives from.
-func nodeFramework(node schema.Node, p runtimeProfile) FrameworkImageKey {
-	if p.framework != "" {
-		return p.framework
-	}
-	return frameworkBase(node)
 }

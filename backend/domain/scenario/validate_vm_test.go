@@ -10,7 +10,7 @@ import (
 // vmScenario returns a one-node scenario whose vm block holds the base
 // fields plus extra, a YAML flow fragment such as "boot: kernel".
 func vmScenario(extra string) string {
-	block := "disk: d.qcow2, cpu: 1, memory_mib: 256, firmware: bios"
+	block := "disk: d.qcow2, cpu: 1, memory_mib: 256"
 	if extra != "" {
 		block += ", " + extra
 	}
@@ -30,14 +30,14 @@ func parseVM(t *testing.T, extra string) schema.VMSource {
 // traitsOf returns the launch traits of vm, the rest zeroed.
 func traitsOf(vm schema.VMSource) schema.VMSource {
 	return schema.VMSource{
-		Boot: vm.Boot, DiskBus: vm.DiskBus, Display: vm.Display, Accel: vm.Accel,
+		Boot: vm.Boot, Firmware: vm.Firmware, DiskBus: vm.DiskBus, Display: vm.Display, Accel: vm.Accel,
 		Arch: vm.Arch, KernelArgs: vm.KernelArgs, CPUModel: vm.CPUModel,
 	}
 }
 
 // defaultTraits are the launch traits of a vm block that names none.
 var defaultTraits = schema.VMSource{
-	Boot: schema.VMBootDisk, DiskBus: schema.VMDiskBusVirtio, Display: schema.VMDisplaySerial,
+	Boot: schema.VMBootDisk, Firmware: schema.FirmwareBIOS, DiskBus: schema.VMDiskBusVirtio, Display: schema.VMDisplaySerial,
 	Accel: schema.VMAccelKVM, Arch: schema.VMArchAMD64,
 }
 
@@ -56,7 +56,8 @@ func TestParseVMTraits(t *testing.T) {
 		want        schema.VMSource
 	}{
 		{"none", "", defaultTraits},
-		{"explicit defaults", "boot: disk, disk_bus: virtio, display: serial, accel: kvm, arch: x86_64", defaultTraits},
+		{"explicit defaults", "boot: disk, firmware: bios, disk_bus: virtio, display: serial, accel: kvm, arch: x86_64", defaultTraits},
+		{"uefi", "firmware: uefi", with(func(v *schema.VMSource) { v.Firmware = schema.FirmwareUEFI })},
 		{"graphical sata disk", "disk_bus: sata, display: graphical", with(func(v *schema.VMSource) {
 			v.DiskBus, v.Display = schema.VMDiskBusSATA, schema.VMDisplayGraphical
 		})},
@@ -117,7 +118,7 @@ func TestParseVMTraitRefusals(t *testing.T) {
 // TestVMTraitsRoundTrip checks a vm type's traits are written back and decode
 // to the same source.
 func TestVMTraitsRoundTrip(t *testing.T) {
-	const body = "runtime: vm\nvm:\n  disk: rtems.exe\n  boot: kernel\n  arch: i386\n  kernel_args: --console=/dev/com1\n  cpu: 1\n  memory_mib: 128\n  firmware: bios\n"
+	const body = "runtime: vm\nvm:\n  disk: rtems.exe\n  boot: kernel\n  arch: i386\n  kernel_args: --console=/dev/com1\n  cpu: 1\n  memory_mib: 128\n"
 	typ, err := DecodeType([]byte(body), "rtems", "control")
 	if err != nil {
 		t.Fatalf("DecodeType: %v", err)

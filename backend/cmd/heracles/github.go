@@ -31,10 +31,6 @@ func newGitHubIntegration(cfg *config.AppConfig, logger *slog.Logger) gitHubInte
 	client := github.New(github.Options{
 		ClientID:            cfg.GitHub.ClientID,
 		RequestTimeout:      cfg.GitHub.RequestTimeout,
-		MaxResponseBytes:    cfg.GitHub.MaxResponseBytes,
-		ListingMaxBytes:     cfg.GitHub.ListingMaxBytes,
-		PullRequestMaxBytes: cfg.GitHub.PullRequestResponseMaxBytes,
-		MessageMaxBytes:     cfg.GitHub.RemoteMessageMaxBytes,
 		UseEnvironmentProxy: cfg.GitHub.UseEnvironmentProxy,
 	})
 	return gitHubIntegration{

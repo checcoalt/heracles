@@ -10,11 +10,6 @@
 # TLS keeps working: a client dials the service's own name, which a dns node's
 # record or the client's /etc/hosts points here.
 runtime: proxy
-image:
-  packages:
-    base: debian:12.15-slim
-    apt:
-      - socat
 proxy:
   upstream: github.com
   ports: [443]

@@ -15,9 +15,8 @@ const (
 	FrameworkRunner FrameworkImageKey = "runner"
 	// FrameworkQemu is the QEMU launcher every vm node runs.
 	FrameworkQemu FrameworkImageKey = "qemu"
-	// FrameworkFRR is the base image of routing network nodes, and of a
-	// network node's packages layer that names no base.
-	FrameworkFRR FrameworkImageKey = "frr"
+	// FrameworkNetwork is what every network, proxy and dns node runs.
+	FrameworkNetwork FrameworkImageKey = "network"
 	// FrameworkOpenPLC is the OpenPLC runtime with the Heracles bridge.
 	FrameworkOpenPLC FrameworkImageKey = "openplc"
 	// FrameworkHardware is the envelope image a hardware node's container runs.
@@ -66,10 +65,6 @@ type ManagerConfig struct {
 	Framework map[FrameworkImageKey]FrameworkImage
 	Hardware  HardwareConfig
 	Logging   LoggingConfig
-	// FailureLogLines is how many log lines of a failed container an error quotes.
-	FailureLogLines int
-	// OpenPLCStep is an openplc node's bus sync step when it sets none.
-	OpenPLCStep time.Duration
 	// BusExchangeTimeout bounds a runner's request to the field bus.
 	BusExchangeTimeout time.Duration
 	// OpenPLCCompiler compiles Editor projects; every scenario shares it.

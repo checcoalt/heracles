@@ -15,14 +15,9 @@ import (
 // Observer holds the settings of the experiment observer, the host-side
 // collectors that record a run.
 type Observer struct {
-	// ChunkBytes is the size at which every append-only stream of a run is
-	// split into numbered files.
-	ChunkBytes int64 `toml:"chunk_bytes"`
 	// MinFreeBytes is the free space on the scenarios' filesystem below which a
 	// recorded scenario is paused.
 	MinFreeBytes int64 `toml:"min_free_bytes"`
-	// SpaceCheckInterval is how often a recorded scenario checks that space.
-	SpaceCheckInterval time.Duration `toml:"space_check_interval"`
 	// SignalSampleInterval is how often signal values are recorded.
 	SignalSampleInterval time.Duration `toml:"signal_sample_interval"`
 	// ActorWorkspace is the directory inside every actor node copied into
@@ -35,12 +30,10 @@ type Observer struct {
 	ModelProxy ModelProxy `toml:"model_proxy"`
 }
 
-// validate checks the sizes and the intervals, the actor workspace and the model proxy.
+// validate checks the limits and the interval, the actor workspace and the model proxy.
 func (o Observer) validate() error {
 	if err := cmp.Or(
-		positive("observer.chunk_bytes", o.ChunkBytes),
 		positive("observer.min_free_bytes", o.MinFreeBytes),
-		positive("observer.space_check_interval", o.SpaceCheckInterval),
 		positive("observer.signal_sample_interval", o.SignalSampleInterval),
 		positive("observer.media_queue_records", o.MediaQueueRecords),
 	); err != nil {
@@ -60,13 +53,6 @@ type ModelProxy struct {
 	// Listen is the proxy's "host:port", with a wildcard host so every
 	// scenario gateway reaches it.
 	Listen string `toml:"listen"`
-	// ReadHeaderTimeout bounds how long the listener waits for a request's
-	// headers.
-	ReadHeaderTimeout time.Duration `toml:"read_header_timeout"`
-	// ReadTimeout bounds reading a whole request, body included.
-	ReadTimeout time.Duration `toml:"read_timeout"`
-	// IdleTimeout closes a keep-alive connection idle this long.
-	IdleTimeout time.Duration `toml:"idle_timeout"`
 	// AllowedPaths are the request paths, relative to a provider's base URL,
 	// an actor may call.
 	AllowedPaths []string `toml:"allowed_paths"`
@@ -83,9 +69,6 @@ func (m ModelProxy) validate() error {
 		return fmt.Errorf("config: observer.model_proxy.listen: %w", err)
 	}
 	if err := cmp.Or(
-		positive("observer.model_proxy.read_header_timeout", m.ReadHeaderTimeout),
-		positive("observer.model_proxy.read_timeout", m.ReadTimeout),
-		positive("observer.model_proxy.idle_timeout", m.IdleTimeout),
 		positive("observer.model_proxy.failover_errors", m.FailoverErrors),
 		positive("observer.model_proxy.max_request_bytes", m.MaxRequestBytes),
 	); err != nil {

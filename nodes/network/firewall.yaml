@@ -1,16 +1,6 @@
 # Layer-3 firewall: a router that forwards only what its rules allow, and the
-# replies to it. The image builds on the framework's FRR, like the router's.
+# replies to it.
 runtime: network
-image:
-  packages:
-    apt:
-      - iproute2
-      - iptables
-      - wireguard-tools
-      - iputils-ping
-      - tcpdump
-      - traceroute
-      - arping
 network_device:
   mode: firewall
 ui:

@@ -3,6 +3,7 @@ package githubauth
 import (
 	"context"
 	"errors"
+	"time"
 
 	domain "heracles/backend/domain/github"
 	"heracles/backend/logging"
@@ -85,6 +86,10 @@ func (s *Service) requireReauthLocked(sess *session, ph *authorizedPhase) {
 	logging.FromContext(sess.ctx, nil).Warn("github credentials dropped; a new authorization is required", "login", ph.account.Login)
 }
 
+// refreshMargin is how long before its expiry an access token is refreshed ahead of
+// use.
+const refreshMargin = 5 * time.Minute
+
 // accessToken returns a usable access token of authorization ph and its
 // credential version. It refreshes first when the token expires within the
 // margin, or when GitHub refused the version refused (0 for none) and it is
@@ -95,7 +100,7 @@ func (s *Service) accessToken(ctx context.Context, sess *session, ph *authorized
 	if !sess.holds(ph) {
 		return "", 0, phaseError(sess)
 	}
-	if ph.credVer == refused || ph.creds.NeedsRefresh(s.clock.Now(), s.settings.RefreshMargin) {
+	if ph.credVer == refused || ph.creds.NeedsRefresh(s.clock.Now(), refreshMargin) {
 		err := s.refreshLocked(ctx, sess, ph)
 		switch {
 		case !sess.holds(ph):

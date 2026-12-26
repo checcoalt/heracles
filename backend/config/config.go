@@ -32,16 +32,12 @@ type AppConfig struct {
 	Wireless Wireless `toml:"wireless"`
 	// Diagnostics holds settings for the host-readiness checks.
 	Diagnostics Diagnostics `toml:"diagnostics"`
-	// HostUsage holds settings for the host-wide CPU/memory usage panel.
-	HostUsage HostUsage `toml:"host_usage"`
 	// Hardware holds the real ports and devices a scenario may attach.
 	Hardware Hardware `toml:"hardware"`
 	// Logging holds settings for the backend's and the runner's structured logs.
 	Logging Logging `toml:"logging"`
 	// Signal bounds the analog signal medium's bus socket.
 	Signal Signal `toml:"signal"`
-	// CAN holds host-side defaults for the CAN bus medium.
-	CAN CAN `toml:"can"`
 	// Ethernet holds host-side settings of the wired link medium.
 	Ethernet Ethernet `toml:"ethernet"`
 	// VCS holds the limits and defaults of a scenario's local version control.
@@ -88,7 +84,7 @@ func unknownKeysError(unknown []toml.Key) error {
 	for i, key := range unknown {
 		names[i] = key.String()
 		if imageKey.MatchString(names[i]) {
-			hint = "; the keys of an image are image, context, dockerfile and build_args, in [deployment.images.<image>] for runner, qemu, frr and openplc"
+			hint = "; the keys of an image are image, context, dockerfile and build_args, in [deployment.images.<image>] for runner, qemu, network and openplc"
 		}
 	}
 	return fmt.Errorf("config: unknown keys: %s%s (docs/config-reference.md lists every key)", strings.Join(names, ", "), hint)
@@ -146,9 +142,7 @@ func Validate(cfg *AppConfig) error {
 		cfg.Management.validate(),
 		cfg.Wireless.validate(),
 		cfg.Diagnostics.validate(),
-		cfg.HostUsage.validate(),
 		cfg.Signal.validate(),
-		cfg.CAN.validate(),
 		cfg.Ethernet.validate(),
 		cfg.Hardware.validate(),
 		cfg.Logging.validate(),
@@ -178,7 +172,7 @@ func positive[T number](key string, value T) error {
 }
 
 // wholeMilliseconds refuses a duration of key that is not a positive number of
-// milliseconds, which is what its reader, a node or the browser, receives.
+// milliseconds, which is what its reader, a node, receives.
 func wholeMilliseconds(key string, d time.Duration) error {
 	if d < time.Millisecond || d%time.Millisecond != 0 {
 		return fmt.Errorf("config: %s must be whole milliseconds, at least 1ms", key)

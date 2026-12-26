@@ -29,7 +29,7 @@ func TestSiteDNSDeploymentFixture(t *testing.T) {
 	if err = os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	m := NewManager(nil, "site-dns-fixture", ManagerConfig{Framework: map[FrameworkImageKey]FrameworkImage{FrameworkFRR: {Ref: "heracles/frr:latest"}, FrameworkRunner: {Ref: "heracles/node-runner:latest"}}})
+	m := NewManager(nil, "site-dns-fixture", ManagerConfig{Framework: map[FrameworkImageKey]FrameworkImage{FrameworkNetwork: {Ref: "heracles/network:latest"}, FrameworkRunner: {Ref: "heracles/node-runner:latest"}}})
 	write := func(name string, data []byte) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
@@ -56,7 +56,7 @@ func TestSiteDNSDeploymentFixture(t *testing.T) {
 				t.Fatal("DNS script missing")
 			}
 		}
-		if node.Name == "site-dns" || node.Name == "site-mqtt-broker" || node.Name == "eng-workstation" || node.Name == "vendor-proxy" || node.Name == "dam-edge-fw" || node.Name == "dispatch-fw" || node.Name == "isp-a" || node.Name == "isp-b" || node.Name == "internet" {
+		if node.Name == "site-mqtt-broker" || node.Name == "eng-workstation" {
 			_, build, err := m.imagePlan(node)
 			if err != nil || build == nil {
 				t.Fatalf("image plan for %s: %v", node.Name, err)

@@ -135,11 +135,11 @@ func TestImportRefusals(t *testing.T) {
 	}
 	_ = os.Remove(filepath.Join(path, "shallow"))
 	// Limits are enforced during the copy, and a cancelled context stops it.
-	f.cfg.VCS.ImportMaxObjects = 2
+	f.cfg.VCS.TransferMaxObjects = 2
 	if _, err := f.svc.ImportScenario(ctx, ImportRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: "x9"}); !errors.Is(err, ErrLimitExceeded) {
 		t.Fatalf("object limit = %v", err)
 	}
-	f.cfg.VCS.ImportMaxObjects = 100000
+	f.cfg.VCS.TransferMaxObjects = 100000
 	f.cfg.VCS.SubtreeMaxFiles = 1
 	if _, err := f.svc.ImportScenario(ctx, ImportRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: "x10"}); !errors.Is(err, ErrLimitExceeded) {
 		t.Fatalf("file limit = %v", err)

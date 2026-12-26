@@ -23,7 +23,6 @@ const station = (enterprise: MessageInitShape<typeof EnterpriseSecuritySchema>) 
   create(RadioSchema, {
     role: 'station',
     ssid: 'plant',
-    frequencyMhz: 2437,
     security: { mode: 'wpa3-enterprise', enterprise },
   });
 const TLS = station({
@@ -87,7 +86,13 @@ describe('radio', () => {
     const monitor = radioToWire({ ...PSK, role: 'monitor' });
     expect(monitor).toEqual(create(RadioSchema, { role: 'monitor', frequencyMhz: 2437 }));
     const joined = radioToWire({ ...PSK, role: 'station', hostRadio: 'wlp2s0' });
-    expect(joined).toMatchObject({ bridge: '', hiddenSsid: false, port: '', macAllowlist: [] });
+    expect(joined).toMatchObject({
+      frequencyMhz: 0,
+      bridge: '',
+      hiddenSsid: false,
+      port: '',
+      macAllowlist: [],
+    });
     expect(radioToWire({ ...PSK, role: 'mesh', security: 'wep' }).security?.mode).toBe('open');
     // Changing the EAP method leaves the other one's credentials behind.
     const both = iface(TLS);

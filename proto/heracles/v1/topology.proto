@@ -84,7 +84,8 @@ message VmSource {
   int32 cpu = 3;
   // memory_mib is the guest RAM in MiB.
   int32 memory_mib = 4;
-  // firmware is the guest firmware, "uefi" or "bios".
+  // firmware is the guest firmware of a disk boot, "uefi" or "bios"; empty
+  // means bios.
   string firmware = 5;
   // nic is the emulated network card, "e1000" or "virtio"; empty means e1000.
   string nic = 6;
@@ -310,27 +311,6 @@ message ImageAnnotation {
   bool locked = 9;
 }
 
-// ShapeAnnotation is a basic geometric shape (rectangle, ellipse, triangle)
-// with an optional centred caption.
-message ShapeAnnotation {
-  string id = 1;
-  double x = 2;
-  double y = 3;
-  double w = 4;
-  double h = 5;
-  string color = 6;
-  // geometry is "rectangle", "ellipse" or "triangle".
-  string geometry = 7;
-  // filled tints the shape's interior; otherwise only the outline is drawn.
-  bool filled = 8;
-  // dashed draws the outline dashed instead of solid.
-  bool dashed = 9;
-  string label = 10;
-  // locked marks a drawing the editor must not move or edit; the backend only
-  // stores it.
-  bool locked = 11;
-}
-
 // Annotation is one canvas drawing-layer shape. Carried in
 // `Topology.annotations` rather than on `Node`/`Link`: like NodeLayout, it
 // drives nothing about deployment, validation, or node resolution. Mirrors
@@ -343,7 +323,6 @@ message Annotation {
     SubnetLabelAnnotation subnet_label = 4;
     TextAnnotation text = 5;
     ImageAnnotation image = 6;
-    ShapeAnnotation basic_shape = 7;
   }
 }
 
@@ -379,13 +358,14 @@ message Node {
   // the type has it, and another value is INVALID_ARGUMENT. Unused on a node
   // without a type.
   repeated string configured = 39;
-  // image is set on an image node (required) and may be set for the
-  // framework runtimes to layer packages on the runner image.
+  // image is required on an image node; a plant or a controller may set it to
+  // add packages to the runner image, and any other node must not set it.
   ImageSource image = 3;
-  // cmd overrides the image's default command; only an image or network node
-  // sets it.
+  // cmd overrides the image's default command; only an image node sets it.
   repeated string cmd = 4;
-  // env passes environment variables as "KEY=value" entries.
+  // env passes environment variables as "KEY=value" entries. env, binds,
+  // published_ports, security and egress reach only software of the node's own
+  // in its container, so on a vm or hardware node each is INVALID_ARGUMENT.
   repeated string env = 5;
   // plant is set only on a plant node.
   Plant plant = 6;
@@ -410,9 +390,9 @@ message Node {
   // node may do with it: "ro", the default, only read it; "copy", for a
   // scenario file alone, change its own copy, owned by the container's user,
   // which a restart keeps and each deploy makes again from the scenario's file;
-  // "rw", for a host path alone, write the source in place. A vm or hardware
-  // node has none. An entry of another shape, a container path given twice, or
-  // a copy inside a host folder is INVALID_ARGUMENT. Mirrors schema.Node.Binds.
+  // "rw", for a host path alone, write the source in place. An entry of another
+  // shape, a container path given twice, or a copy inside a host folder is
+  // INVALID_ARGUMENT. Mirrors schema.Node.Binds.
   repeated string binds = 16;
   // published_ports publish a container port on the deployment host,
   // "hostPort:containerPort[/proto]" -- an out-of-band operator channel
@@ -420,18 +400,15 @@ message Node {
   repeated string published_ports = 18;
   // openplc is set only on an openplc node, and optional even there.
   OpenPlcSource openplc = 19;
-  // resources defines a node's hardware resource constraints (CPU & RAM).
+  // resources defines a node's hardware resource constraints (CPU & RAM); on a
+  // hardware node, which runs nothing, it is INVALID_ARGUMENT.
   Resources resources = 20;
-  // url is an optional external web service or dashboard URL (e.g. "http://localhost:3000"),
-  // carried as authoring metadata for the graphical editor. It carries no
-  // deployment or validation meaning.
-  string url = 21;
   // hardware is set only on a hardware node: the real device or network
-  // segment this node attaches through one of the host's ports.
+  // segment this node attaches through one of the host's wired ports.
   HardwareSpec hardware = 24;
-  // network_device is a network node's structured
-  // bridging/routing/firewall/VPN behavior, mutually exclusive with cmd: the
-  // node runs the shell script generated from these fields.
+  // network_device is set only on a network node, which requires it: its
+  // structured bridging/routing/firewall/VPN behavior. The node runs the shell
+  // script generated from these fields.
   NetworkDeviceConfig network_device = 25;
   // security tunes the container's isolation posture; unset means the
   // deployer's secure defaults apply unmodified. Mirrors
@@ -490,11 +467,10 @@ message Node {
 // resolves it, which is what keeps a scenario referring to real hardware
 // portable across hosts.
 message HardwareSpec {
-  // kind is "ethernet": a wired port, behind which is a real device (a PLC) or
-  // a whole segment reached through a real router, switch or firewall. A real
-  // radio is not a hardware node but an interface's Radio.port.
-  string kind = 1;
-  // port is the logical port name, a key of the host's [hardware.ports].
+  // port is the logical name of a wired port, a key of the host's
+  // [hardware.ports], behind which is a real device (a PLC) or a whole segment
+  // reached through a real router, switch or firewall. A real radio is not a
+  // hardware node but an interface's Radio.port.
   string port = 2;
   // mode is how the port is claimed: "macvlan" moves a macvlan sub-interface
   // of it into the node, so the host keeps the port and several nodes may share
@@ -535,10 +511,6 @@ message ContainerSecurity {
   // pids_limit caps the container's process count; 0 lifts the cap, and unset
   // applies the deployer's configured secure default.
   optional int64 pids_limit = 4;
-  // userns_mode remaps the container's root to an unprivileged host uid;
-  // empty leaves the daemon's own default (no secure default is forced: it
-  // requires daemon-level --userns-remap configuration).
-  string userns_mode = 6;
   // cap_add grants Linux capabilities on top of the runtime's own, spelled as
   // Docker's --cap-add takes them ("NET_ADMIN", no "CAP_" prefix); every node
   // drops them all by default, so there is no cap_drop.
@@ -834,6 +806,8 @@ message MirrorRule {
 // WireguardPeer is one WireGuard peer. Mirrors schema.WireguardPeer.
 message WireguardPeer {
   string public_key = 1;
+  // allowed_ips are IPv4 addresses and prefixes, separated by commas, never a
+  // /0: "0.0.0.0/1, 128.0.0.0/1" sends everything through the tunnel.
   string allowed_ips = 2;
   string endpoint = 3;
   int32 persistent_keepalive = 4;
@@ -888,6 +862,8 @@ message Radio {
   // ssid is the network name; required but for a monitor, and must match the
   // SSID of the radio at the other end of any link this one terminates.
   string ssid = 3;
+  // frequency_mhz is the radio's channel; 0 on a station, which follows its
+  // access point.
   double frequency_mhz = 4;
   // security is the network's authentication and encryption; an unset block
   // is an open network.

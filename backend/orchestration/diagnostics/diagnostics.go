@@ -17,6 +17,7 @@ import (
 
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/hardware"
+	"heracles/backend/domain/medium/wifi"
 	"heracles/backend/logging"
 
 	"golang.org/x/sys/unix"
@@ -121,11 +122,11 @@ type HostProbe interface {
 
 // Config carries the values the checks read, from config.toml.
 type Config struct {
-	// RunnerImage, QEMUImage, FRRImage and OpenPLCImage are the runtime
+	// RunnerImage, QEMUImage, NetworkImage and OpenPLCImage are the runtime
 	// image tags checked for presence.
 	RunnerImage  string
 	QEMUImage    string
-	FRRImage     string
+	NetworkImage string
 	OpenPLCImage string
 	// APIAddress is the control plane's listen address (host:port); the
 	// interface holding its host cannot be lent to a hardware node.
@@ -134,8 +135,6 @@ type Config struct {
 	// the first stops every scenario.
 	ScenariosDir string
 	VMDir        string
-	// HwsimModule is the kernel module that provides the simulated radios.
-	HwsimModule string
 	// HardwarePorts and HardwareDevices are the host's hardware inventory,
 	// keyed by the logical name a scenario refers to; both may be empty.
 	HardwarePorts   map[string]string
@@ -266,7 +265,7 @@ func (s *Service) checkDocker(ctx context.Context) outcome {
 	case hasSecurityOption(options, "userns"):
 		return outcome{status: StatusWarning,
 			detail:  "Docker " + version + " remaps user namespaces: a container's root is not the host's, so vm nodes cannot use /dev/kvm and bind-mounted scenario files are not owned by it",
-			fixHint: "Remove \"userns-remap\" from /etc/docker/daemon.json and restart Docker;\na node can still opt in with userns_mode"}
+			fixHint: "Remove \"userns-remap\" from /etc/docker/daemon.json and restart Docker."}
 	}
 	return outcome{status: StatusOK, detail: "Docker " + version + ", daemon reachable"}
 }
@@ -574,10 +573,10 @@ func (s *Service) checkCAN(ctx context.Context) outcome {
 // module unavailable, not loadable by this process or already loaded, or a
 // program missing from PATH.
 func (s *Service) checkWireless(ctx context.Context) outcome {
-	problems, _ := s.moduleProblems(ctx, []string{s.cfg.HwsimModule})
-	if s.host.ModuleLoaded(ctx, s.cfg.HwsimModule) {
-		problems = append(problems, problem{s.cfg.HwsimModule + " is loaded, and another wifi scenario cannot start until it is unloaded",
-			"A running wifi scenario unloads it when it stops. If none runs: sudo modprobe -r " + s.cfg.HwsimModule})
+	problems, _ := s.moduleProblems(ctx, []string{wifi.HwsimModule})
+	if s.host.ModuleLoaded(ctx, wifi.HwsimModule) {
+		problems = append(problems, problem{wifi.HwsimModule + " is loaded, and another wifi scenario cannot start until it is unloaded",
+			"A running wifi scenario unloads it when it stops. If none runs: sudo modprobe -r " + wifi.HwsimModule})
 	}
 	if missing := s.missingBinaries(ctx); len(missing) > 0 {
 		problems = append(problems, problem{"missing programs: " + strings.Join(missing, ", "),
@@ -592,7 +591,7 @@ func (s *Service) checkWireless(ctx context.Context) outcome {
 	if len(problems) > 0 {
 		return failed(StatusWarning, problems)
 	}
-	return outcome{status: StatusOK, detail: fmt.Sprintf("%s available; %s present", s.cfg.HwsimModule, strings.Join(wirelessBinaries, ", "))}
+	return outcome{status: StatusOK, detail: fmt.Sprintf("%s available; %s present", wifi.HwsimModule, strings.Join(wirelessBinaries, ", "))}
 }
 
 // missingBinaries returns, in order, the wireless programs not found in PATH.
@@ -692,7 +691,7 @@ func (s *Service) deviceProblems(ctx context.Context) (problems []problem, unver
 // cannot be inspected is a warning.
 func (s *Service) checkImages(ctx context.Context) outcome {
 	var present, absent, unreadable []string
-	for _, ref := range []string{s.cfg.RunnerImage, s.cfg.QEMUImage, s.cfg.FRRImage, s.cfg.OpenPLCImage} {
+	for _, ref := range []string{s.cfg.RunnerImage, s.cfg.QEMUImage, s.cfg.NetworkImage, s.cfg.OpenPLCImage} {
 		switch exists, err := s.docker.ImageExists(ctx, ref); {
 		case err != nil:
 			unreadable = append(unreadable, fmt.Sprintf("%s: %v", ref, err))

@@ -122,9 +122,8 @@ func newAuthServerWith(t *testing.T, state githubauth.IntegrationState, svc vcs.
 	s.url = "http://" + s.addr
 	logger := slog.New(slog.NewTextHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	s.svc = githubauth.New(githubauth.Settings{
-		State: state, Problems: problems, RetryLimit: 2, RetryBackoff: 2 * time.Second, RefreshMargin: 5 * time.Minute,
-		SessionIdleTimeout: 2 * time.Hour, SessionMaxLifetime: 12 * time.Hour, MaxSessions: 8,
-		SessionPollInterval: 5 * time.Second, AttemptPollInterval: 2 * time.Second, RotationGrace: 20 * time.Second,
+		State: state, Problems: problems, SessionIdleTimeout: 2 * time.Hour, SessionMaxLifetime: 12 * time.Hour, MaxSessions: 8,
+		RotationGrace:   20 * time.Second,
 		InstallationURL: "https://github.com/apps/heracles-example/installations/new",
 	}, s.provider, s.clock, logger)
 	ctrl := &fakeControl{

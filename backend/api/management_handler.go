@@ -29,8 +29,7 @@ type ManagementHandler struct {
 }
 
 // NewManagementHandler builds a handler over mgmt whose downloads leave in
-// chunkBytes frames (management.download_chunk_bytes); logger is the fallback
-// of its success lines.
+// chunkBytes frames; logger is the fallback of its success lines.
 func NewManagementHandler(mgmt management.Management, chunkBytes int, logger *slog.Logger) *ManagementHandler {
 	return &ManagementHandler{mgmt: mgmt, chunkBytes: chunkBytes, logger: logging.WithComponent(logger, "api")}
 }

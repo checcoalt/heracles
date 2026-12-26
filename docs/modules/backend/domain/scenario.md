@@ -70,9 +70,17 @@ flowchart TD
 
 A node in `scenario.yaml` names its type in `type:` and holds only the fields it configures. Any other field has the default of the type, whose descriptor the scenario carries in `src/nodes/<type>.yaml`. The rule is one: a key present in the node is the node's, whole and even when it is empty (`env: []` is no variable, `resources: null` no limit); an absent key is the type's. Nothing is merged inside a field. `ui`, `category` and the `mode` of `network_device` belong to the type and a node may not set them: a node that configures its `network_device` writes it without a mode and has the one of its type. A node without a type has no defaults and sets everything itself; one naming a type the scenario has no descriptor of does not load. `schema.Node` is the whole node, and `Configured` lists the keys it set. The whole node passes its rules in a fixed order: identity (a Docker-safe name, a known runtime), host access (binds, published ports), command and image, the block its runtime requires, protocol bindings, interfaces and gateway, and posture (resources, security, egress, actor, resolver). `cmd`, `env` and `security.user` apply to every image alike, over what its Dockerfile sets. A node's `id` is checked after its rules: a node without one takes its name, then the id must match the id rule and be unique among the nodes (`duplicate node id "x"` otherwise). Links are checked against the validated nodes: each end names an interface its node declares, on two different nodes. An interface with no link is fine: it belongs to the node, and deploys without a cable. Whether the two ends fit each other is a deploy rule (below).
 
+### The image of a node
+
+A node of runtime `image` brings its image: a `ref`, a `build` or `packages`, which need a `base`. Every other
+runtime runs an image of Heracles, and a node of one that names an `image` is refused at save, except that a plant or
+a controller may add `packages`, with no `base`. `cmd` replaces the default command of the image of an `image` node, and
+no other node takes one.
+
 ### Network devices
 
-A `network_device` has a required `mode`, and nothing else implies it. Each mode takes its own settings; any other is
+A node of runtime `network` requires a `network_device`, and runs the script generated from it; `custom_lines` adds
+shell lines to that script. A `network_device` has a required `mode`, and nothing else implies it. Each mode takes its own settings; any other is
 refused at save by an error that names the setting and the mode (`a switch takes no nat`):
 
 | Setting | `switch` | `router` | `firewall` |
@@ -83,6 +91,11 @@ refused at save by an error that names the setting and the mode (`a switch takes
 
 A switch joins its links into one layer-2 segment. A router routes between them and forwards everything. A firewall is a
 router that drops what no `forward_allow` rule accepts, but for the return traffic of accepted connections.
+
+The `allowed_ips` of a `vpn` peer are IPv4 addresses and prefixes, separated by commas. A /0 is refused at save:
+`wg-quick` routes one through a sysctl, and a container's `/proc/sys` is read-only. `0.0.0.0/1, 128.0.0.0/1` sends
+everything through the tunnel instead. When the peer's `endpoint` is not on a subnet of the node, that includes the
+tunnel's own packets, unless `routes` has a more specific route to the endpoint.
 
 ### Files and folders of a node
 
@@ -106,9 +119,13 @@ binds:
 `schema.ParseBinds` is the one parser. It refuses `:rw` on a scenario file and `:copy` on a host folder, a path with
 `..`, a container path that is relative, the root, or taken by another bind of the node, a copy placed inside a host
 folder of the node, which it would be written into, and, for a scenario file, a container path that ends with `/`. A `:copy` needs a writable root filesystem, so it is refused beside
-`security.readonly_rootfs`. A `vm` has no binds, since its guest does not see the files of its container; neither has a
-`hardware` node. A source is a single file of the scenario, never one of its folders: like a file that is
+`security.readonly_rootfs`. A source is a single file of the scenario, never one of its folders: like a file that is
 missing, a folder is a problem of the deploy.
+
+`env`, `binds`, `published_ports`, `security` and `egress` reach only software running in the node's container. A `vm`,
+whose guest sees none of them, and a `hardware` node, whose container is an empty envelope, are refused each one that is
+set. `resources` and a `resolver` are refused on a `hardware` node alone: the first limit QEMU, and a guest gets the
+second by DHCP. `cmd` is an `image` node's alone, since every other runtime brings its own command.
 
 ### Save: write a topology back
 
@@ -120,20 +137,19 @@ The `annotations` list of `scenario.yaml` is the canvas drawing layer. Every kin
 
 | Key | Kinds | Meaning |
 | :--- | :--- | :--- |
-| `id`, `kind` | all | The drawing's id and its kind: `arrow`, `boundary`, `zone`, `subnetLabel`, `text`, `image` or `shape`. |
-| `x`, `y`, `w`, `h` | zone, subnetLabel, text, image, shape | Position and size. |
+| `id`, `kind` | all | The drawing's id and its kind: `arrow`, `boundary`, `zone`, `subnetLabel`, `text` or `image`. |
+| `x`, `y`, `w`, `h` | zone, subnetLabel, text, image | Position and size. |
 | `x1`, `y1`, `x2`, `y2` | arrow, boundary | Start and end points. |
 | `bend_x`, `bend_y` | arrow, boundary | The bend offset from the straight midpoint. |
 | `color` | all but image | A free string the editor interprets; the backend stores it unchecked. |
-| `label`, `sublabel`, `text`, `protocol` | per kind | The captions: `label` on a boundary, zone, subnetLabel or shape, `sublabel` on a subnetLabel, `text` on a text, `protocol` on an arrow. |
-| `dashed` | arrow, zone, shape | A dashed shaft or outline. |
+| `label`, `sublabel`, `text`, `protocol` | per kind | The captions: `label` on a boundary, zone or subnetLabel, `sublabel` on a subnetLabel, `text` on a text, `protocol` on an arrow. |
+| `dashed` | arrow, zone | A dashed shaft or outline. |
 | `double_headed` | arrow | An arrowhead at both ends. |
-| `geometry`, `filled` | shape | `rectangle`, `ellipse` or `triangle`, and a tinted interior. |
 | `path`, `alt` | image | The picture, relative to `src/` like every file `scenario.yaml` names (`files/panel.png`), and its text alternative. |
 | `start_anchor`, `end_anchor` | arrow | `{node: <node name>, side: top \| right \| bottom \| left}`: the end follows that side of the node in the editor. |
 | `locked` | all | The editor must not move or edit the drawing; the backend only stores it. |
 
-Validation rejects an unknown `kind`, a shape's unknown `geometry`, and an anchor whose `node` is not a node of the scenario or whose `side` is not one of the four. Texts and `color` have no rule and no length limit. An anchored arrow keeps `x1`, `y1`, `x2`, `y2` as its last drawn position, so a reader that ignores anchors still draws it.
+Validation rejects an unknown `kind` and an anchor whose `node` is not a node of the scenario or whose `side` is not one of the four. Texts and `color` have no rule and no length limit. An anchored arrow keeps `x1`, `y1`, `x2`, `y2` as its last drawn position, so a reader that ignores anchors still draws it.
 
 Anchors follow the rule of the layout entries, not the rule of links. On a save, `SetTopology` drops an anchor whose node is not in the topology being written, and that end becomes a free point where it was last drawn: deleting a node never fails a save because an arrow pointed at it. Nothing in the backend renames a node (a client writes the whole topology), so a client that renames a node rewrites the anchors with it, or loses them at the next save. A descriptor edited by hand that anchors an arrow to a missing node does not load.
 
@@ -141,7 +157,7 @@ Anchors follow the rule of the layout entries, not the rule of links. On a save,
 
 ### Deploy readiness
 
-A save refuses only what could not be written and read back: an invalid or repeated name, an unknown type, value or reference, a field out of its shape. An unfinished scenario is saved (a plant with no signals yet, a bus with one member, a client binding with no host), and so is one whose nodes, links or buses conflict with each other: each is written one at a time, and the conflict is a deploy problem. The same holds for a scenario that is imported or copied. `DeployProblems` runs the rules that matter only when the scenario runs and returns every problem found, not just the first, so an editor can list them all: no secret is still `schema.RedactedSecret` (a value this host does not hold); no field-bus signal has two publishing nodes, and no field-bus input is also written by the node's own protocol bindings; every bus has at least two members, each running in its container; every protocol binding agrees with its protocol's descriptor (`protocols/*.yaml`), so its role is one the protocol offers, each setting is one the role has, with a value of the right kind, in range, among the options and matching the pattern (the problem never quotes a secret), and it has every setting its role requires; every CANopen binding names a CAN bus its node is on and, for a master, another member of it; no two published ports open the same host port and protocol (every node binds the one publish address, so Docker could start only the first); no interface has a name its node's container already has, and no setting of a network device names an interface the node lacks (below); no two interfaces have the same MAC, authored or derived; every link joins two wired interfaces, each with that cable alone, or two radios that associate (an access point and a station, or two mesh radios, simulated, on one SSID, channel and security scheme, without link conditions), and an end opposite one with an address has one too, unless it is a port of a switch or of a hardware node; the addresses of the nodes let them talk (below); every resolver and DNS record designates an address of the scenario, and a resolver naming a node a dns node. `orchestration` runs it for the check before a deploy and for the deploy, with the rules other packages own.
+A save refuses only what could not be written and read back: an invalid or repeated name, an unknown type, value or reference, a field out of its shape. An unfinished scenario is saved (a plant with no signals yet, a bus with one member, a client binding with no host), and so is one whose nodes, links or buses conflict with each other: each is written one at a time, and the conflict is a deploy problem. The same holds for a scenario that is imported or copied. `DeployProblems` runs the rules that matter only when the scenario runs and returns every problem found, not just the first, so an editor can list them all: no secret is still `schema.RedactedSecret` (a value this host does not hold); no field-bus signal has two publishing nodes, and no field-bus input is also written by the node's own protocol bindings; every bus has at least two members, each running in its container; every protocol binding agrees with its protocol's descriptor (`protocols/*.yaml`), so its role is one the protocol offers, each setting is one the role has, with a value of the right kind, in range, among the options and matching the pattern (the problem never quotes a secret), and it has every setting its role requires; every CANopen binding names a CAN bus its node is on and, for a master, another member of it; no two published ports open the same host port and protocol (every node binds the one publish address, so Docker could start only the first); no interface has a name its node's container already has, and no setting of a network device names an interface the node lacks (below); no two interfaces have the same MAC, authored or derived; every link joins two wired interfaces, each with that cable alone, or two radios that associate (an access point and a station, or two mesh radios on one channel, simulated, on one SSID and security scheme, without link conditions), and an end opposite one with an address has one too, unless it is a port of a switch or of a hardware node; the addresses of the nodes let them talk (below); every resolver and DNS record designates an address of the scenario, and a resolver naming a node a dns node. `orchestration` runs it for the check before a deploy and for the deploy, with the rules other packages own.
 
 Each `Problem` carries a stable `Code`, a `Target` (kind, name, optional field), the configuration `Section` it is fixed in, a one-sentence `Message` naming the target (followed by the compiler's lines, for an OpenPLC project that does not compile) and a one-sentence `Remedy`. The texts live next to each rule, so clients never copy one. Its `Severity` follows from the code: `SeverityError`, which a deploy is refused for, or `SeverityWarning`, for the rules in `warningCodes` (`signal_unwritten` and the four on addresses: `address_not_host`, `address_duplicate`, `subnets_unjoined`, `gateway_unknown`), which a deploy goes on with. The codes, one per rule:
 
@@ -231,12 +247,12 @@ A segment is the interfaces that links, wired or wireless, and switches join; a 
 - A node id is 1 to 128 characters among letters, digits, `_`, `.` and `-`, not starting with `.` (a client generates it, a UUID or a nanoid fits), unique among the scenario's nodes; a missing one is the node's name. The bound covers every deployable name, whose container hostname Linux limits to 64 bytes. An id is identity only: links, buses, layout, annotations and signal bindings name the node, and deploy never reads the id.
 - Scenario networks are IPv4 only: interface, routing, firewall and VPN addresses, name targets and upstreams refuse IPv6 and an IPv4 address in IPv6 form.
 - Values that land verbatim in generated files are refused at save: interface names the kernel would not accept, non-canonical prefixes, routing secrets that are not one `frr.conf` token, WireGuard values with a line break, MACs outside colon-hex.
-- A radio's settings are what `hostapd` and `wpa_supplicant` take, since the [dot11](../adapters/dot11.md) adapter writes them as they are. An SSID or mesh ID has 1 to 32 bytes; a RADIUS secret, an identity and a password have 1 to 253; none holds a newline, carriage return, NUL or double quote. A WEP key has 5 or 13 characters and a WPA passphrase 8 to 63, all printable ASCII without a double quote. A mesh is open or `wpa3-sae`. The frequency is one the adapter has a channel for (`dot11.ValidateFrequency`).
+- A radio's settings are what `hostapd` and `wpa_supplicant` take, since the [dot11](../adapters/dot11.md) adapter writes them as they are. An SSID or mesh ID has 1 to 32 bytes; a RADIUS secret, an identity and a password have 1 to 253; none holds a newline, carriage return, NUL or double quote. A WEP key has 5 or 13 characters and a WPA passphrase 8 to 63, all printable ASCII without a double quote. A mesh is open or `wpa3-sae`. The frequency is one the adapter has a channel for (`dot11.ValidateFrequency`); a station has none, since it follows its access point's channel, and one set on it is refused.
 - An access point's `bridge` names a bridge: `br0` on a switch, one the node's own commands make, or a new one that `hostapd` makes, with only the radio in it. The name of an interface the node declares, or of one `containerIfaces` lists that is no bridge (`eth0`, `lo`, `wg0`, a VLAN's sub-interface, a VRRP instance), is refused: `hostapd` would start and leave the radio out of any bridge.
 - `schema.RedactedSecret` passes save-time validation in place of a secret (a WEP key, an MQTT or OPC UA user list): it stands for a value the store keeps out of `src/`, validated once filled (`FillSecrets`, before `Scenario`). The raw types carry the `secret` tags of the schema's, so a secret has the same path in a descriptor and in a topology. A provider `api_key` is accepted in clear without `export_key` too: the store takes it out of `src/` on write.
 - `DecodeType` refuses a type that sets a name, an id or a provider's `api_key`: a type is a shared template with public values, and a key belongs on each node that uses it.
 - Every failure is an error naming the offending element (node, interface, link index, field); the first failure ends save-time validation. Deploy-time rules collect every problem instead. Errors name a secret's field or position, never its value.
-- A `vm` block names its launch traits (`boot`, `kernel_args`, `disk_bus`, `display`, `accel`, `cpu_model`, `arch`), each optional with its default. A save leaves the defaults out. A kernel boot may name an `initrd`, a file under the same name rules as `disk` (relative, no `..`; `files/` for one of the scenario's own files): validation refuses it with any other boot. It has no "unusable" problem, because any file can be an initrd (`VMImageInitrd`). Validation also refuses `kernel_args` without `boot: kernel`, a `disk_bus` on a kernel boot (it attaches no disk), a kernel command line that is not printable ASCII of at most 2048 bytes, and a `cpu_model` that is not a QEMU model name followed by `+flag`, `-flag` or `key=value` properties, or is `help`: both reach QEMU's command line.
+- A `vm` block names its launch traits (`boot`, `firmware`, `kernel_args`, `disk_bus`, `display`, `accel`, `cpu_model`, `arch`), each optional with its default. A save leaves the defaults out. A kernel boot may name an `initrd`, a file under the same name rules as `disk` (relative, no `..`; `files/` for one of the scenario's own files): validation refuses it with any other boot. It has no "unusable" problem, because any file can be an initrd (`VMImageInitrd`). Validation also refuses `kernel_args` without `boot: kernel`, a `disk_bus` on a kernel boot (it attaches no disk), a kernel command line that is not printable ASCII of at most 2048 bytes, and a `cpu_model` that is not a QEMU model name followed by `+flag`, `-flag` or `key=value` properties, or is `help`: both reach QEMU's command line.
 - Signal lists are read from the code (see [nodesignals](nodesignals.md)). `sensors` and `actuators` on a script or FMU plant, and `inputs` and `outputs` on a controller, are refused; a device plant lists its own, and an openplc node's `io` map, `inputs` and `outputs` are written back as read, since they rename the program's variables. An openplc binding is checked against the `io` map only when the node has one; without it the names are the program's variables, checked by `nodesignals`. An openplc `step` needs no `io` map.
 - Map-keyed blocks (protocol signals, DNS records, the OpenPLC `io` map) are checked in key order, so the same input always reports the same error.
 

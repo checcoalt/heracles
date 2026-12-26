@@ -11,7 +11,8 @@ Every public method takes a `context.Context` and traces its outcome at `TRACE` 
 ```mermaid
 classDiagram
     class Client {
-        -opts Options
+        -workDir string
+        -moveTimeout Duration
         +Reset(ctx) error
         +Load(ctx, n) error
         +Unload(ctx) error
@@ -43,7 +44,7 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Options`, `Client` | The driver, built once by `cmd/heracles` with the work dir, the module name, the daemon timings and the wait for a moved radio. |
+| `Client` | The driver, built once by `cmd/heracles` with the work dir and the wait for a moved radio. |
 | `Radio` | A wiphy as seen in sysfs: its name (`phy3`), its index (its identity in nl80211, kept across a namespace move), its first interface and its permanent MAC. |
 | `daemon`, `Stop` | A running daemon, and the function its start returns to end it. The caller keeps the `Stop`; the client tracks nothing, so equal node and interface names in two scenarios never meet. |
 
@@ -60,7 +61,7 @@ flowchart TD
     E -- error --> R["remove the daemon's dir"]
     E --> F["fork the daemon from a thread inside the node namespace"]
     F -- error --> R
-    F --> G{"alive after daemon_start_grace?"}
+    F --> G{"alive after startGrace?"}
     G -- "no: exited" --> R2["error quoting the daemon log tail"] --> R
     G -- yes --> H["return its Stop"]
     R --> X[error]
@@ -68,7 +69,7 @@ flowchart TD
 
 The daemon's dir holds the rendered config, the MAC allow or deny list, the EAP certificates and key, and the daemon's log, all owner-only. A daemon is a child process with an empty environment, its own process group, `SIGKILL` if the backend dies, and `CAP_NET_ADMIN` and `CAP_NET_RAW` raised into its ambient set: a capability set on the `heracles` binary is not inherited across `exec`. A daemon that exits within the start grace rejected its config, and the error quotes the printable tail of its log. For a 5 GHz access point the error adds that the host's Wi-Fi country must be set (`iw reg set`): without one the kernel forbids transmitting there. The driver never sets it, because it applies to every radio of the host.
 
-The `Stop` sends `SIGTERM`, kills the daemon after `daemon_stop_timeout`, waits until it is reaped, then removes its dir. It is safe to call again: a daemon already gone is no error. `Reset`, called once at startup, removes the dirs a crashed run left.
+The `Stop` sends `SIGTERM`, kills the daemon after `stopTimeout`, waits until it is reaped, then removes its dir. It is safe to call again: a daemon already gone is no error. `Reset`, called once at startup, removes the dirs a crashed run left.
 
 ### Placing a radio in a node
 
@@ -98,7 +99,7 @@ sequenceDiagram
 
 ## Boundaries
 
-- **Configuration:** the caller passes the [`[wireless]`](../../../config-reference.md#wireless) keys `work_dir`, `daemon_stop_timeout`, `daemon_start_grace`, `daemon_log_tail_bytes`, `radio_rename_timeout` and `radio_rename_poll_interval`, and the [`[diagnostics]`](../../../config-reference.md#diagnostics) key `hwsim_module`. 
+- **Configuration:** the caller passes the [`[wireless]`](../../../config-reference.md#wireless) keys `work_dir` and `radio_rename_timeout`. The module (`HwsimModule`) and the timings of the daemons are constants of the package. 
 - **Host resources:** the `mac80211_hwsim` module (host-global: one wifi scenario at a time); wiphys moved between namespaces; `hostapd` and `wpa_supplicant` processes; `/sys/module` and `/sys/class/ieee80211`; files under `work_dir`.
 - **Capabilities:** `iw` gets `CAP_NET_ADMIN` and `modprobe` gets `CAP_SYS_MODULE` in their ambient set only when the backend holds them, so a missing grant fails the command with its own error.
 

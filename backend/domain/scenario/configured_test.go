@@ -15,7 +15,7 @@ category: endpoints
 image: debian:12-slim
 env: [LOG=info]
 resources: {cpu: 1, memory_mib: 256}
-url: http://localhost:3000
+resolver: 10.0.0.53
 `
 
 // decodeWithLinux decodes a scenario of the one node line, over linuxType.
@@ -40,15 +40,15 @@ func TestConfiguredFieldsReplaceTheDefaults(t *testing.T) {
 		node       string
 		env        []string
 		memory     int
-		url        string
+		resolver   string
 		configured []string
 	}{
-		"nothing configured": {node: "{id: a, name: a, type: linux}", env: []string{"LOG=info"}, memory: 256, url: "http://localhost:3000"},
-		"a list":             {node: "{id: a, name: a, type: linux, env: [X=1]}", env: []string{"X=1"}, memory: 256, url: "http://localhost:3000", configured: []string{"env"}},
-		"an emptied list":    {node: "{id: a, name: a, type: linux, env: []}", memory: 256, url: "http://localhost:3000", configured: []string{"env"}},
-		"a block, whole":     {node: "{id: a, name: a, type: linux, resources: {cpu: 2}}", env: []string{"LOG=info"}, url: "http://localhost:3000", configured: []string{"resources"}},
-		"an emptied block":   {node: "{id: a, name: a, type: linux, resources: null}", env: []string{"LOG=info"}, url: "http://localhost:3000", configured: []string{"resources"}},
-		"an emptied text":    {node: `{id: a, name: a, type: linux, url: ""}`, env: []string{"LOG=info"}, memory: 256, configured: []string{"url"}},
+		"nothing configured": {node: "{id: a, name: a, type: linux}", env: []string{"LOG=info"}, memory: 256, resolver: "10.0.0.53"},
+		"a list":             {node: "{id: a, name: a, type: linux, env: [X=1]}", env: []string{"X=1"}, memory: 256, resolver: "10.0.0.53", configured: []string{"env"}},
+		"an emptied list":    {node: "{id: a, name: a, type: linux, env: []}", memory: 256, resolver: "10.0.0.53", configured: []string{"env"}},
+		"a block, whole":     {node: "{id: a, name: a, type: linux, resources: {cpu: 2}}", env: []string{"LOG=info"}, resolver: "10.0.0.53", configured: []string{"resources"}},
+		"an emptied block":   {node: "{id: a, name: a, type: linux, resources: null}", env: []string{"LOG=info"}, resolver: "10.0.0.53", configured: []string{"resources"}},
+		"an emptied text":    {node: `{id: a, name: a, type: linux, resolver: ""}`, env: []string{"LOG=info"}, memory: 256, configured: []string{"resolver"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -63,8 +63,8 @@ func TestConfiguredFieldsReplaceTheDefaults(t *testing.T) {
 				if n.Resources != nil {
 					memory = n.Resources.MemoryMiB
 				}
-				if !slices.Equal(n.Env, tc.env) || memory != tc.memory || n.URL != tc.url || !slices.Equal(n.Configured, tc.configured) {
-					t.Fatalf("env %v, memory %d, url %q, configured %v; want %+v", n.Env, memory, n.URL, n.Configured, tc)
+				if !slices.Equal(n.Env, tc.env) || memory != tc.memory || n.Resolver != tc.resolver || !slices.Equal(n.Configured, tc.configured) {
+					t.Fatalf("env %v, memory %d, resolver %q, configured %v; want %+v", n.Env, memory, n.Resolver, n.Configured, tc)
 				}
 				if n.UI == nil || n.UI.Label != "Linux" || n.Category != "endpoints" {
 					t.Fatalf("ui %+v, category %q, want the type's", n.UI, n.Category)

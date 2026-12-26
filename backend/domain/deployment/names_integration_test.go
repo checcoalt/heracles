@@ -44,7 +44,7 @@ import (
 //
 // The pin for the allowlist comes from a fixed-answer resolver, so the
 // /etc/hosts check does not depend on the host's DNS either. Needs Docker
-// and a daemon that can build the dns node's packages image (apt); the
+// and a daemon that can build the network image (apt, git); the
 // first subtest additionally needs outbound DNS on the host, the second
 // root. It skips when Docker is unavailable.
 func TestNameResolutionFollowsEgressMode(t *testing.T) {
@@ -64,9 +64,6 @@ func TestNameResolutionFollowsEgressMode(t *testing.T) {
 	const dnsAnswer = "203.0.113.77"
 	const resolverAddr, customAddr = "10.99.0.1", "10.99.0.2"
 
-	// One suffix for the scenario and for the dns node: the node's derived
-	// image is tagged with the node's name, so a per-run name keeps that
-	// image this run's own (see claimDerivedImage).
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	scenarioID := "dns" + suffix
 	defer func() {
@@ -87,7 +84,6 @@ func TestNameResolutionFollowsEgressMode(t *testing.T) {
 	dnsNode := schema.Node{
 		Name:    "dns" + suffix,
 		Runtime: schema.RuntimeDNS,
-		Image:   &schema.ImageSource{Packages: &schema.ImagePackages{Base: "debian:12-slim", Apt: []string{"dnsmasq"}}},
 		DNS:     &schema.DNSConfig{Records: map[string]string{allowed: dnsAnswer}},
 	}
 	var w wiring
@@ -107,22 +103,6 @@ func TestNameResolutionFollowsEgressMode(t *testing.T) {
 	cfg.Resolver = &fakeResolver{answers: []string{pinned}}
 	cfg.DNSBlackhole = netip.MustParseAddr("192.0.2.1")
 	m := NewManager(cli, scenarioID, cfg)
-	// The dns node's derived image: removed afterwards only if this run built
-	// it, without force (claimDerivedImage), after the containers using it are
-	// gone (defers run last to first, so this one runs after Teardown).
-	derivedRef, _, err := m.imagePlan(dnsNode)
-	if err != nil {
-		t.Fatalf("imagePlan: %v", err)
-	}
-	releaseImage, err := claimDerivedImage(ctx, cli, derivedRef)
-	if err != nil {
-		t.Fatalf("claimDerivedImage: %v", err)
-	}
-	defer func() {
-		if err := releaseImage(); err != nil {
-			t.Errorf("derived image cleanup: %v", err)
-		}
-	}()
 	if err := m.Deploy(ctx, nodes, links, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}

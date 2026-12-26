@@ -109,19 +109,6 @@ func validateEgress(rr *schema.Egress) (*schema.Egress, error) {
 	return &schema.Egress{Mode: mode, Allow: rr.Allow}, nil
 }
 
-// validateResolver checks a node's resolver: empty, or a well-formed target
-// on a runtime that resolves names -- one whose container does, or a vm,
-// whose guest is handed the resolver by the runner's DHCP.
-func validateResolver(runtime schema.Runtime, resolver string) error {
-	if resolver == "" {
-		return nil
-	}
-	if !runtime.RunsInContainer() && runtime != schema.RuntimeVM {
-		return fmt.Errorf("runtime %q must not set a resolver", runtime)
-	}
-	return validateTargetSyntax(resolver)
-}
-
 // validateEgressAllowEntry checks one Egress.Allow entry is "host:port" with
 // host a hostname, an IPv4 address or an IPv4 CIDR.
 func validateEgressAllowEntry(entry string) error {
@@ -138,12 +125,9 @@ func validateEgressAllowEntry(entry string) error {
 	return nil
 }
 
-// validateHardware checks a hardware attachment: the closed kind,
-// a logical port name, and a claim mode defaulting to macvlan.
+// validateHardware checks a hardware attachment: a logical port name, and a
+// claim mode defaulting to macvlan.
 func validateHardware(rh schema.HardwareSpec) (schema.HardwareSpec, error) {
-	if !rh.Kind.Valid() {
-		return schema.HardwareSpec{}, fmt.Errorf("unknown kind %q; want ethernet (a real radio is an interface's radio.port)", rh.Kind)
-	}
 	if rh.Port == "" {
 		return schema.HardwareSpec{}, errors.New("port is required: the logical name a host's [hardware.ports] resolves")
 	}
@@ -156,15 +140,16 @@ func validateHardware(rh schema.HardwareSpec) (schema.HardwareSpec, error) {
 	return rh, nil
 }
 
-// validate turns a decoded node into a Node: its identity, then host
-// access, command, runtime blocks, protocols, radios and posture.
+// validate turns a decoded node into a Node: its identity, then the
+// fields its runtime uses, host access, command, runtime blocks, protocols, radios and posture.
 func (rn rawNode) validate() (schema.Node, error) {
 	runtime, err := rn.validateIdentity()
 	if err != nil {
 		return schema.Node{}, err
 	}
-	node := schema.Node{ID: rn.ID, Name: rn.Name, Type: rn.Type, Runtime: runtime, Env: rn.Env, Category: rn.Category, UI: rn.UI, URL: rn.URL}
+	node := schema.Node{ID: rn.ID, Name: rn.Name, Type: rn.Type, Runtime: runtime, Env: rn.Env, Category: rn.Category, UI: rn.UI}
 	for _, step := range []func(*schema.Node) error{
+		rn.validateUsedFields,
 		rn.validateHostAccess,
 		rn.validateCommand,
 		rn.validateRuntimeBlocks,
@@ -198,8 +183,34 @@ func (rn rawNode) validateIdentity() (schema.Runtime, error) {
 	return runtime, nil
 }
 
-// validateHostAccess checks the node's binds and published ports, none of
-// which a hardware envelope or a bus can use, nor a vm the binds.
+// validateUsedFields refuses the fields a runtime has no use for: those that reach
+// only software running in the node's container, where the runtime has none there,
+// and a command where the runtime brings its own. A vm keeps its resolver, which
+// its guest gets by DHCP, and its resources, which limit QEMU.
+func (rn rawNode) validateUsedFields(node *schema.Node) error {
+	r := node.Runtime
+	software := r.RunsInContainer()
+	for _, f := range []struct {
+		set, used bool
+		name      string
+	}{
+		{len(rn.Cmd) > 0, r == schema.RuntimeImage, "cmd"},
+		{len(rn.Env) > 0, software, "env"},
+		{len(rn.Binds) > 0, software, "binds"},
+		{len(rn.PublishedPorts) > 0, software, "published_ports"},
+		{rn.Security != nil, software, "security"},
+		{rn.Egress != nil, software, "egress"},
+		{rn.Resources != nil, software || r == schema.RuntimeVM, "resources"},
+		{rn.Resolver != "", software || r == schema.RuntimeVM, "resolver"},
+	} {
+		if f.set && !f.used {
+			return fmt.Errorf("runtime %s must not set %s: nothing in a %s node would use it", r, f.name, r)
+		}
+	}
+	return nil
+}
+
+// validateHostAccess checks the node's binds and published ports.
 func (rn rawNode) validateHostAccess(node *schema.Node) error {
 	binds, err := schema.ParseBinds(rn.Binds)
 	if err != nil {
@@ -209,25 +220,11 @@ func (rn rawNode) validateHostAccess(node *schema.Node) error {
 	if err != nil {
 		return err
 	}
-	if !node.Runtime.RunsInContainer() {
-		what := map[schema.Runtime]string{
-			schema.RuntimeHardware: "its container is an empty envelope", schema.RuntimeBus: "it is a shared medium",
-			schema.RuntimeVM: "its guest does not see the files of its container",
-		}[node.Runtime]
-		switch {
-		case len(binds) > 0:
-			return fmt.Errorf("runtime %s must not set binds; %s", node.Runtime, what)
-		case len(ports) > 0 && node.Runtime != schema.RuntimeVM:
-			return fmt.Errorf("runtime %s must not set published_ports; %s", node.Runtime, what)
-		}
-	}
 	node.Binds, node.PublishedPorts = binds, ports
 	return nil
 }
 
-// validateCommand checks the image source and what the node runs: cmd only
-// on image and network nodes, and on a network node not beside a
-// network_device, which needs an FRR image for some of its rules.
+// validateCommand checks the image source, and that the runtime takes one.
 func (rn rawNode) validateCommand(node *schema.Node) error {
 	src, err := rn.Image.validate()
 	if err != nil {
@@ -236,32 +233,7 @@ func (rn rawNode) validateCommand(node *schema.Node) error {
 	if err := validateImageForRuntime(node.Runtime, src); err != nil {
 		return err
 	}
-	node.Image = src
-	cmd := rn.Cmd
-	switch node.Runtime {
-	case schema.RuntimeImage, schema.RuntimeNetwork:
-		node.Cmd = cmd
-	default:
-		if len(cmd) > 0 {
-			return fmt.Errorf("runtime %q must not set cmd", node.Runtime)
-		}
-	}
-	switch {
-	case node.Runtime == schema.RuntimeNetwork:
-		if len(cmd) > 0 && rn.NetworkDevice != nil {
-			return errors.New("a network node must not set both cmd and network_device")
-		}
-		nd, err := rn.NetworkDevice.validate()
-		if err != nil {
-			return fmt.Errorf("network_device: %w", err)
-		}
-		if err := validateFRRImage(node.Image, nd); err != nil {
-			return err
-		}
-		node.NetworkDevice = nd
-	case rn.NetworkDevice != nil:
-		return fmt.Errorf("runtime %q must not set network_device", node.Runtime)
-	}
+	node.Image, node.Cmd = src, rn.Cmd
 	return nil
 }
 
@@ -286,8 +258,8 @@ func blockMatchesRuntime(present bool, runtime, want schema.Runtime, name string
 }
 
 // validateRuntimeBlocks checks the block each runtime requires and every
-// other runtime forbids: plant, controller, vm, hardware, proxy, dns, and
-// the optional openplc block.
+// other runtime forbids: plant, controller, vm, hardware, network_device,
+// proxy, dns, and the optional openplc block.
 func (rn rawNode) validateRuntimeBlocks(node *schema.Node) error {
 	r := node.Runtime
 	for _, b := range []struct {
@@ -299,6 +271,7 @@ func (rn rawNode) validateRuntimeBlocks(node *schema.Node) error {
 		{rn.Controller != nil, schema.RuntimeController, "controller"},
 		{rn.VM != nil, schema.RuntimeVM, "vm"},
 		{rn.Hardware != nil, schema.RuntimeHardware, "hardware"},
+		{rn.NetworkDevice != nil, schema.RuntimeNetwork, "network_device"},
 		{rn.Proxy != nil, schema.RuntimeProxy, "proxy"},
 		{rn.DNS != nil, schema.RuntimeDNS, "dns"},
 	} {
@@ -323,6 +296,10 @@ func (rn rawNode) validateRuntimeBlocks(node *schema.Node) error {
 		node.OpenPLC, err = validated("openplc", rn.OpenPLC.validate)
 	case rn.Hardware != nil:
 		node.Hardware, err = validated("hardware", func() (schema.HardwareSpec, error) { return validateHardware(*rn.Hardware) })
+	case rn.NetworkDevice != nil:
+		if node.NetworkDevice, err = rn.NetworkDevice.validate(); err != nil {
+			err = fmt.Errorf("network_device: %w", err)
+		}
 	case rn.Proxy != nil:
 		node.Proxy, err = validated("proxy", func() (schema.ProxyConfig, error) { return validateProxy(*rn.Proxy) })
 	case rn.DNS != nil:
@@ -420,8 +397,10 @@ func (rn rawNode) validatePosture(node *schema.Node) error {
 	if node.Egress, err = validateEgress(rn.Egress); err != nil {
 		return fmt.Errorf("egress: %w", err)
 	}
-	if err := validateResolver(node.Runtime, rn.Resolver); err != nil {
-		return fmt.Errorf("resolver: %w", err)
+	if rn.Resolver != "" {
+		if err := validateTargetSyntax(rn.Resolver); err != nil {
+			return fmt.Errorf("resolver: %w", err)
+		}
 	}
 	node.Resolver = rn.Resolver
 	return nil

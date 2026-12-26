@@ -26,9 +26,6 @@ func TestControlVlanAddressesEndToEnd(t *testing.T) {
 		return &heraclesv1.Node{
 			Name:    name,
 			Runtime: "network",
-			Image: &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Packages{
-				Packages: &heraclesv1.ImagePackages{Base: "debian:12.15-slim", Apt: []string{"iproute2", "iputils-ping"}},
-			}},
 			NetworkDevice: &heraclesv1.NetworkDeviceConfig{
 				Mode: "router",
 				Vlans: []*heraclesv1.VlanRule{{
@@ -71,9 +68,6 @@ func TestControlWireguardTunnelEndToEnd(t *testing.T) {
 		return &heraclesv1.Node{
 			Name:    name,
 			Runtime: "network",
-			Image: &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Packages{
-				Packages: &heraclesv1.ImagePackages{Base: "debian:12.15-slim", Apt: []string{"iproute2", "iptables", "iputils-ping", "wireguard-tools"}},
-			}},
 			NetworkDevice: &heraclesv1.NetworkDeviceConfig{
 				Mode: "router",
 				Vpn:  &heraclesv1.VpnConfig{ListenPort: 51820, Address: tunnel, PrivateKey: key, Peers: []*heraclesv1.WireguardPeer{peer}},

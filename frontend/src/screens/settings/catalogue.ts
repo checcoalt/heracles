@@ -23,7 +23,6 @@ export const EVERYDAY: ReadonlySet<string> = new Set([
   'wireless.work_dir',
   'signal.max_connections',
   'ethernet.netem_limit',
-  'management.import_max_bytes',
   'management.vm_image_max_bytes',
   'management.upload_dir',
   'vcs.local_repository_roots',
@@ -34,13 +33,10 @@ export const EVERYDAY: ReadonlySet<string> = new Set([
   'github.app_slug',
   'github.use_environment_proxy',
   'diagnostics.min_free_bytes',
-  'host_usage.sample_window',
   'hardware.image',
-  'hardware.idle_cmd',
   'hardware.handshake_timeout',
   'logging.level',
   'logging.format',
-  'logging.color',
   'observer.min_free_bytes',
   'observer.model_proxy.enabled',
   'observer.model_proxy.listen',
@@ -63,12 +59,8 @@ export const LABELS: Readonly<Record<string, string>> = {
   'github.client_id': 'GitHub App client ID',
   'github.app_slug': 'GitHub App slug',
   'diagnostics.min_free_bytes': 'Minimum free disk space',
-  'host_usage.sample_window': 'CPU sample window',
   'hardware.image': 'Envelope image',
-  'hardware.idle_cmd': 'Envelope command',
-  'logging.color': 'Colored output',
   'observer.min_free_bytes': 'Free space kept while recording',
-  'observer.space_check_interval': 'Free space check interval',
   'observer.model_proxy.enabled': 'Model proxy on',
   'observer.model_proxy.listen': 'Listen address',
 };
@@ -76,13 +68,9 @@ export const LABELS: Readonly<Record<string, string>> = {
 /** The words of a key that are written their own way. */
 const WORDS: Readonly<Record<string, string>> = {
   bytes: 'size',
-  cpu: 'CPU',
   dns: 'DNS',
   io: 'I/O',
-  opcua: 'OPC UA',
   openplc: 'OpenPLC',
-  ttl: 'TTL',
-  tx: 'TX',
   vm: 'VM',
 };
 

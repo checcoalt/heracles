@@ -13,7 +13,7 @@ import (
 	"heracles/backend/adapters/gitstore/gitstoretest"
 )
 
-var limits = gitstore.TransferLimits{MaxBytes: 64 << 20, MaxPushBytes: 64 << 20, MaxObjects: 10_000, MaxObjectBytes: 16 << 20, MaxMessageBytes: 512}
+var limits = gitstore.TransferLimits{MaxBytes: 64 << 20, MaxObjects: 10_000}
 
 // seeded is a server with owner/repo holding branch main at a commit of
 // one regular and one executable file; it returns the commit.
@@ -262,7 +262,7 @@ func TestServerAfterApplyRunsOnceTheReferenceMoved(t *testing.T) {
 func TestServerEndlessPackStopsWhenTheClientDoes(t *testing.T) {
 	srv, _ := seeded(t)
 	srv.SetEndless(true)
-	small := gitstore.TransferLimits{MaxBytes: 1 << 20, MaxObjects: 10, MaxObjectBytes: 1 << 30}
+	small := gitstore.TransferLimits{MaxBytes: 1 << 20, MaxObjects: 10}
 	if _, err := remote(srv).Fetch(context.Background(), []string{"main"}, nil, filepath.Join(t.TempDir(), "in.pack"), small); err == nil {
 		t.Fatal("an endless pack was accepted")
 	}

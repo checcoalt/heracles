@@ -25,7 +25,7 @@ func TestInterfaceValidate(t *testing.T) {
 			t.Errorf("%q on %s: %v", tc.name, tc.runtime, err)
 		}
 	}
-	radio := &rawRadio{Role: "station", SSID: "net", FrequencyMHz: 2412}
+	radio := &rawRadio{Role: "station", SSID: "net"}
 	if got, err := (rawInterface{Name: "wlan0", Radio: radio}).validate(schema.RuntimeImage); err != nil || !got.Wireless() {
 		t.Fatalf("wireless interface = %+v, %v", got, err)
 	}

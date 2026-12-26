@@ -104,8 +104,6 @@ type ContainerSpec struct {
 	PidsLimit int64
 	// CapDrop are Linux capabilities removed before CapAdd is applied.
 	CapDrop []string
-	// UsernsMode sets the user-namespace mode; empty keeps the daemon's.
-	UsernsMode string
 	// NetworkName attaches the container to this network; empty means the
 	// daemon's default bridge.
 	NetworkName string
@@ -267,7 +265,6 @@ func toCreateConfig(spec ContainerSpec) (*container.Config, *container.HostConfi
 		Sysctls:        spec.Sysctls,
 		ReadonlyRootfs: spec.ReadonlyRootfs,
 		SecurityOpt:    spec.SecurityOpt,
-		UsernsMode:     container.UsernsMode(spec.UsernsMode),
 		NetworkMode:    container.NetworkMode(spec.NetworkName),
 		DNS:            spec.DNS,
 		ExtraHosts:     spec.ExtraHosts,

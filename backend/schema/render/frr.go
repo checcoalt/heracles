@@ -27,10 +27,7 @@ func frrBlock(c *schema.NetworkDeviceConfig) []string {
 	if !c.RunsFRR() {
 		return nil
 	}
-	// Fail the script on an image without FRR.
-	lines := []string{
-		`[ -x /usr/lib/frr/frrinit.sh ] || { echo "heracles: routing needs FRR: build this node on the framework FRR image (image.packages without a base)" >&2; exit 1; }`,
-	}
+	var lines []string
 	for _, d := range frrDaemons(c.Routing) {
 		lines = append(lines, fmt.Sprintf("sed -i 's/^%s=no$/%s=yes/' /etc/frr/daemons", d, d))
 	}

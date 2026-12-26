@@ -390,7 +390,6 @@ nodes:
       disk: vyos.qcow2
       cpu: 1
       memory_mib: 1024
-      firmware: bios
 `
 	sc, err := Parse([]byte(y))
 	if err != nil {
@@ -447,7 +446,6 @@ nodes:
       - {name: eth1, address: 10.32.0.1/24}
   - name: site-dns
     runtime: dns
-    image: alpine:3.20
     interfaces:
       - {name: eth1, address: 10.31.0.53/24}
     dns: {records: {broker.dam.lan: 10.31.0.10}}
@@ -835,13 +833,6 @@ nodes:
     image: img
     controller: {script: x.py, step: 1ms}
 `, "a controller block is required for runtime controller and forbidden otherwise"},
-		{"non-image runtime sets image", `
-nodes:
-  - name: a
-    runtime: plant
-    image: img
-    plant: {script: x.py, sensors: [s], step: 1ms}
-`, "runtime \"plant\" must not set a ref or build image; it runs the framework runner (use"},
 		{"a type without its descriptor", `
 nodes:
   - {name: a, type: kali}
@@ -888,25 +879,11 @@ nodes:
 nodes:
   - {name: a, runtime: image, image: {packages: {apt: [curl]}}}
 `, "runtime \"image\" packages need a base image"},
-		{"framework packages with base", `
-nodes:
-  - name: a
-    runtime: plant
-    plant: {script: p.py, sensors: [s], actuators: [a], step: 10ms}
-    image: {packages: {base: b, apt: [curl]}}
-`, "runtime \"plant\" packages must not set a base; they layer on the runner image"},
 		{"bus as a node runtime", `
 nodes:
   - name: a
     runtime: bus
 `, "runtime \"bus\" is a shared medium, not a node; declare it under the scenario's `buses:`"},
-		{"framework runtime sets build", `
-nodes:
-  - name: a
-    runtime: plant
-    plant: {script: p.py, sensors: [s], actuators: [a], step: 10ms}
-    image: {build: {dockerfile: "FROM x"}}
-`, "runtime \"plant\" must not set a ref or build image; it runs the framework runner (use"},
 		{"plant with no source", `
 nodes:
   - name: a
@@ -1049,20 +1026,13 @@ nodes:
 nodes:
   - name: a
     image: img
-    vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios}
+    vm: {disk: d.qcow2, cpu: 1, memory_mib: 512}
 `, "a vm block is required for runtime vm and forbidden otherwise"},
-		{"vm sets an image", `
-nodes:
-  - name: a
-    runtime: vm
-    image: img
-    vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios}
-`, "runtime \"vm\" must not set an image; the framework supplies the qemu-runner"},
 		{"vm sets protocols", `
 nodes:
   - name: a
     runtime: vm
-    vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios}
+    vm: {disk: d.qcow2, cpu: 1, memory_mib: 512}
     protocols:
       - {protocol: modbus_tcp, role: server}
 `, "runtime \"vm\" must not set protocols"},
@@ -1070,21 +1040,17 @@ nodes:
 nodes:
     - name: a
       runtime: vm
-      vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios}
+      vm: {disk: d.qcow2, cpu: 1, memory_mib: 512}
       interfaces:
         - name: wlan0
           mac: 52:54:00:72:dc:9a
           radio: {role: ap, ssid: plant-wifi, frequency_mhz: 2412}
 `, "interface 0: interface \"wlan0\": a vm guest cannot reach the simulated wifi medium, so it"},
-		{"network missing image", `
-nodes:
-  - {name: a, runtime: network}
-`, "runtime \"network\" requires an image"},
 		{"network sets protocols", `
 nodes:
   - name: a
     runtime: network
-    image: {ref: bridge-img}
+    network_device: {mode: switch}
     protocols:
       - {protocol: modbus_tcp, role: server}
 `, "runtime \"network\" must not set protocols"},
@@ -1092,31 +1058,31 @@ nodes:
 nodes:
   - name: a
     runtime: vm
-    vm: {cpu: 1, memory_mib: 512, firmware: bios}
+    vm: {cpu: 1, memory_mib: 512}
 `, "vm: disk is required"},
 		{"vm disk with parent traversal", `
 nodes:
   - name: a
     runtime: vm
-    vm: {disk: ../../etc/shadow, cpu: 1, memory_mib: 512, firmware: bios}
+    vm: {disk: ../../etc/shadow, cpu: 1, memory_mib: 512}
 `, "vm: disk \"../../etc/shadow\" must not contain \"..\""},
 		{"vm disk absolute path", `
 nodes:
   - name: a
     runtime: vm
-    vm: {disk: /etc/shadow, cpu: 1, memory_mib: 512, firmware: bios}
+    vm: {disk: /etc/shadow, cpu: 1, memory_mib: 512}
 `, "vm: disk \"/etc/shadow\" must be a relative path"},
 		{"vm non-positive cpu", `
 nodes:
   - name: a
     runtime: vm
-    vm: {disk: d.qcow2, cpu: 0, memory_mib: 512, firmware: bios}
+    vm: {disk: d.qcow2, cpu: 0, memory_mib: 512}
 `, "vm: cpu must be between 1 and 2147483647, got 0"},
 		{"vm non-positive memory", `
 nodes:
   - name: a
     runtime: vm
-    vm: {disk: d.qcow2, cpu: 1, memory_mib: 0, firmware: bios}
+    vm: {disk: d.qcow2, cpu: 1, memory_mib: 0}
 `, "vm: memory_mib must be between 1 and 2147483647, got 0"},
 		{"vm unknown firmware", `
 nodes:
@@ -1128,21 +1094,21 @@ nodes:
 nodes:
   - name: a
     runtime: vm
-    vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios, nic: rtl8139}
+    vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, nic: rtl8139}
 `, "vm: unknown nic \"rtl8139\", want e1000 or virtio"},
 		{"vm ready port out of range", `
 nodes:
   - name: a
     runtime: vm
-    vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios, ready: {port: 70000}}
+    vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, ready: {port: 70000}}
 `, "vm: ready.port must be in [0, 65535], got 70000"},
 		{"vm sets cmd", `
 nodes:
   - name: a
     runtime: vm
     cmd: [boot]
-    vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios}
-`, "runtime \"vm\" must not set cmd"},
+    vm: {disk: d.qcow2, cpu: 1, memory_mib: 512}
+`, "runtime vm must not set cmd"},
 		{"radio non-positive frequency", `
 nodes:
     - name: ap
@@ -1173,7 +1139,7 @@ nodes:
       image: img
       interfaces:
         - name: wlan0
-          radio: {role: station, ssid: net, frequency_mhz: 2412, bridge: br0}
+          radio: {role: station, ssid: net, bridge: br0}
 `, "interface 0: interface \"wlan0\" radio: bridge is only valid for role ap, got role \"station\""},
 		{"radio monitor with ssid", `
 nodes:
@@ -1231,7 +1197,7 @@ nodes:
         - name: wlan0
           radio: {role: ap, ssid: downstream, frequency_mhz: 5180}
         - name: wlan0
-          radio: {role: station, ssid: upstream, frequency_mhz: 2412}
+          radio: {role: station, ssid: upstream}
 `, "interface 1: duplicate interface name \"wlan0\" on node \"repeater\""},
 		{"endpoint sets neither iface nor radio", `
 nodes:
@@ -1273,12 +1239,6 @@ nodes:
   - {name: a, image: img, published_ports: ["8080:80/quic"]}
 `, "published port \"8080:80/quic\": proto must be \"tcp\" or \"udp\""},
 		{"malformed yaml", `id: : :`, "mapping values are not allowed"},
-		{"openplc with image", `
-nodes:
-  - name: plc1
-    runtime: openplc
-    image: {ref: alpine:3.20}
-`, "runtime \"openplc\" must not set an image; the framework supplies the pinned OpenPLC image"},
 		{"openplc binding a signal outside its io map", `
 nodes:
   - name: plc1
@@ -1324,7 +1284,7 @@ nodes:
   - name: plc1
     runtime: openplc
     cmd: ["/bin/sh"]
-`, "runtime \"openplc\" must not set cmd"},
+`, "runtime openplc must not set cmd"},
 		{"openplc block on wrong runtime", `
 nodes:
   - name: a
@@ -1337,18 +1297,7 @@ annotations:
   - id: note-1
     kind: sticky
     text: hello
-`, "unknown kind \"sticky\"; want arrow, boundary, zone, subnetLabel, text, image, or shape"},
-		{"shape annotation unknown geometry", `
-annotations:
-  - id: shape-1
-    kind: shape
-    geometry: hexagon
-`, "unknown shape geometry \"hexagon\"; want rectangle, ellipse, or triangle"},
-		{"shape annotation without geometry", `
-annotations:
-  - id: shape-1
-    kind: shape
-`, "unknown shape geometry \"\"; want rectangle, ellipse, or triangle"},
+`, "unknown kind \"sticky\"; want arrow, boundary, zone, subnetLabel, text, or image"},
 		{"arrow anchored to an unknown node", `
 annotations:
   - {id: a1, kind: arrow, start_anchor: {node: ghost, side: top}}

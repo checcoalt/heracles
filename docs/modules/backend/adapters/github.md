@@ -32,10 +32,6 @@ classDiagram
     class Options {
         +ClientID
         +RequestTimeout
-        +MaxResponseBytes
-        +ListingMaxBytes
-        +PullRequestMaxBytes
-        +MessageMaxBytes
         +UseEnvironmentProxy
     }
     class gitHostGuard {
@@ -161,8 +157,7 @@ A redirect is refused with `ErrMoved`. `GitURL` builds the one Git URL shape the
 ## Boundaries
 
 - **Configuration.** The package reads no configuration itself. `cmd/heracles` fills `Options` from
-  `github.client_id`, `github.request_timeout`, `github.max_response_bytes`, `github.listing_max_bytes`,
-  `github.pull_request_response_max_bytes`, `github.remote_message_max_bytes` and
+  `github.client_id`, `github.request_timeout` and
   `github.use_environment_proxy`, and the Git client's response-header timeout from
   `github.remote_operation_timeout`. See
   [`[github]`](../../../config-reference.md#github).
@@ -178,7 +173,7 @@ A redirect is refused with `ErrMoved`. `GitURL` builds the one Git URL shape the
 - A credential is sent only in a header or a form body, never in a URL, and only to the two GitHub hosts.
 - Owner and repository names are validated before any request; a refusal (`ErrInvalidRepositoryName`) sends
   nothing. A branch name is sent as one escaped path segment.
-- At most the configured number of bytes is read from a response; a longer one is `ErrInvalidResponse`.
+- At most `maxResponseBytes` are read from a response (`maxListingBytes` from a tree listing, `maxPullRequestBytes` from a pull request); a longer one is `ErrInvalidResponse`.
 - Error messages never carry a token, a device code, the client ID, or GitHub's own error text; only
   `ValidationError` keeps GitHub's reasons, reduced to printable ASCII within `MessageMaxBytes`.
 - A failure caused by GitHub's answer or by the transport matches a sentinel with `errors.Is` or a typed

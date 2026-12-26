@@ -62,7 +62,7 @@ func segmentPorts(sc *schema.Scenario) []port {
 			case i.RealRadio() || i.Wireless() && i.Radio.Bridge != "":
 				p.vague = true
 			case n.Runtime == schema.RuntimeNetwork:
-				p.vague = d == nil || len(d.Vlans) > 0 || len(d.CustomLines) > 0
+				p.vague = len(d.Vlans) > 0 || len(d.CustomLines) > 0
 			default:
 				p.vague = n.Hardware != nil || i.Address == "" ||
 					!slices.ContainsFunc(sc.Links, func(l schema.Link) bool { return l.A == e || l.B == e })

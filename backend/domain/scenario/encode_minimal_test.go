@@ -35,7 +35,7 @@ func TestNodeToRawWritesOnlyWhatIsSet(t *testing.T) {
 	for _, absent := range []string{
 		"image:", "cmd:", "script:", "binds:", "published_ports:", "protocols:",
 		"interfaces:", "gateway:", "vm:", "openplc:", "hardware:", "security:",
-		"egress:", "resources:", "url:", "type:", "step:",
+		"egress:", "resources:", "type:", "step:",
 	} {
 		if topLevel[absent] {
 			t.Errorf("encoded node carries %q, which the node never set:\n%s", absent, got)

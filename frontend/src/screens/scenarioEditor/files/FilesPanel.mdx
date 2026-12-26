@@ -60,7 +60,7 @@ state, and opens text files in the file editor.
 ## File editor
 
 A double click or Enter on a text file opens `FileEditorDialog`, a large Dialog; on a binary file it
-calls `onDownload(path)` instead.
+calls `onDownload(path)` instead. The script field of a node opens the same editor (`ScenarioFileEditor`).
 
 - **Title:** the path, in the code font, with a dot after it while edits are unsaved. The line under
   it gives the language, the size and who uses it, and "Unsaved edits" in words.
@@ -88,7 +88,7 @@ The panel reads `ListScenarioFiles` (paths as `scenario.yaml` writes them, `file
 sizes and the write limit), the nodes that use each file and their role, and the pictures shown, from the
 canvas (`fileUsers`), and the Git state of each file from version control. Its callbacks map to
 the management API: `onUpload` to `PutScenarioFile`, `onCreateFile` to it with
-empty content, `onCreateFolder` to `MakeScenarioDirectory`, `onRename` (renames and moves) to
+the text given or none, `onCreateFolder` to `MakeScenarioDirectory`, `onRename` (renames and moves) to
 `RenameScenarioFile`, `onDelete` to `DeleteScenarioFile`, `readFile` and `onSave` to
 `GetScenarioFile` and `PutScenarioFile`, `onDownload` to `DownloadScenarioFile`. `useScenarioFiles`
 wires them for a scenario, every write at the scenario's shared source revision; the backend cannot

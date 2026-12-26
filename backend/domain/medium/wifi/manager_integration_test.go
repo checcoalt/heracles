@@ -181,11 +181,7 @@ func TestManagerAssociationIntegration(t *testing.T) {
 
 			workDir := t.TempDir()
 			defer dumpDaemonLogsOnFailure(t, workDir)
-			driver := dot11.NewClient(dot11.Options{
-				WorkDir: workDir, HwsimModule: "mac80211_hwsim", StopTimeout: 2 * time.Second,
-				StartGrace: 500 * time.Millisecond, LogTailBytes: 2048,
-				MoveTimeout: 5 * time.Second, MovePoll: 50 * time.Millisecond,
-			})
+			driver := dot11.NewClient(workDir, 5*time.Second)
 			mgr := NewManager(driver, netlink.New(0), plan)
 
 			if err := mgr.Prepare(t.Context()); err != nil {

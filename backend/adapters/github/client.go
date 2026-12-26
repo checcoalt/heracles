@@ -161,6 +161,17 @@ type User struct {
 	ProfileURL string
 }
 
+const (
+	// maxResponseBytes caps the bytes read from one response.
+	maxResponseBytes = 64 << 10
+	// maxListingBytes caps those of a tree listing, which GitHub cuts at 7 MB.
+	maxListingBytes = 8 << 20
+	// maxPullRequestBytes caps those of a pull request response.
+	maxPullRequestBytes = 4 << 20
+	// maxMessageBytes caps the text of a refusal kept in an error.
+	maxMessageBytes = 512
+)
+
 // Options configure a Client. Every value comes from config.toml's [github]
 // section except Transport and Now, which tests replace. The client traces
 // on the logger of each call's context.
@@ -169,13 +180,6 @@ type Options struct {
 	ClientID string
 	// RequestTimeout bounds one request, from dial to the last byte read.
 	RequestTimeout time.Duration
-	// MaxResponseBytes caps the bytes read from one response, ListingMaxBytes
-	// from a tree listing and PullRequestMaxBytes from a pull request response.
-	MaxResponseBytes    int64
-	ListingMaxBytes     int64
-	PullRequestMaxBytes int64
-	// MessageMaxBytes caps the text of a refusal kept in an error.
-	MessageMaxBytes int64
 	// UseEnvironmentProxy routes requests through the environment's
 	// HTTPS_PROXY; false connects directly whatever the environment says.
 	UseEnvironmentProxy bool
@@ -189,13 +193,9 @@ type Options struct {
 // Client calls GitHub's device flow, token, user, repository and pull
 // request endpoints.
 type Client struct {
-	clientID            string
-	http                *http.Client
-	maxBytes            int64
-	listingMaxBytes     int64
-	pullRequestMaxBytes int64
-	messageMaxBytes     int64
-	now                 func() time.Time
+	clientID string
+	http     *http.Client
+	now      func() time.Time
 }
 
 // New builds a Client. The production transport is a clone of Go's default
@@ -218,11 +218,7 @@ func New(opts Options) *Client {
 			// Return a 3xx as is; do refuses it
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		maxBytes:            opts.MaxResponseBytes,
-		listingMaxBytes:     opts.ListingMaxBytes,
-		pullRequestMaxBytes: opts.PullRequestMaxBytes,
-		messageMaxBytes:     opts.MessageMaxBytes,
-		now:                 now,
+		now: now,
 	}
 }
 
@@ -293,7 +289,7 @@ func (c *Client) RefreshAccessToken(ctx context.Context, refreshToken string) (T
 // ErrUnauthorized, ErrForbidden, *RateLimitError, ErrUnavailable or
 // ErrInvalidResponse.
 func (c *Client) AuthenticatedUser(ctx context.Context, accessToken string) (User, error) {
-	body, err := c.restGet(ctx, accessToken, userURL, c.maxBytes)
+	body, err := c.restGet(ctx, accessToken, userURL, maxResponseBytes)
 	if err != nil {
 		return User{}, err
 	}
@@ -465,7 +461,7 @@ func (c *Client) postForm(ctx context.Context, endpoint string, form url.Values)
 	if resp.StatusCode >= http.StatusInternalServerError {
 		return nil, fmt.Errorf("%w: server error", ErrUnavailable)
 	}
-	body, err := readBodyLimit(resp, c.maxBytes)
+	body, err := readBodyLimit(resp, maxResponseBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -523,17 +519,13 @@ func transportFailure(err error) string {
 // readBodyLimit reads at most maxBytes of resp's body; a longer body is
 // ErrInvalidResponse, a failed read ErrUnavailable.
 func readBodyLimit(resp *http.Response, maxBytes int64) ([]byte, error) {
-	// Read one byte past the limit to detect a longer body, without overflowing
-	window := maxBytes
-	if window < math.MaxInt64 {
-		window++
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, window))
+	// Read one byte past the limit to detect a longer body
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("%w: reading the response failed", ErrUnavailable)
 	}
 	if int64(len(body)) > maxBytes {
-		return nil, invalid("response exceeds the configured limit")
+		return nil, invalid("response exceeds the size limit")
 	}
 	return body, nil
 }

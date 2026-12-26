@@ -4,7 +4,6 @@ import {
   Checkbox,
   Combobox,
   EntryList,
-  Facts,
   FieldGroup,
   IconPicker,
   MultiCombobox,
@@ -29,10 +28,10 @@ import {
   splitEnv,
   splitPort,
 } from '../../format/entryParts';
-import { functionOptions, type Draft, type TabId } from './nodeTypeForm';
+import { functionOptions, imageSources, type Draft, type TabId } from './nodeTypeForm';
 import { formatBytes } from '../../format/bytes';
 import { useVmImageChoices } from './vmImageChoices';
-import type { Egress, ImageSpec, VmSpec, VmTraits } from './types';
+import type { Egress, ImageSource, ImageSpec, VmSpec, VmTraits } from './types';
 import { defaultCpuModel } from './vmTraits';
 import './editorTabs.css';
 
@@ -183,36 +182,91 @@ function setImage(p: PanelProps, change: Partial<ImageSpec>) {
   p.set({ image: { ...p.draft.image, ...change } });
 }
 
-/** The image source: a registry reference or a Dockerfile, which can be loaded from a file. */
+/** The choices of the image source, by source. */
+const SOURCE_CHOICES: Readonly<Record<ImageSource, { label: string; description: string }>> = {
+  ref: { label: 'Registry image', description: 'Pulled at deploy, such as nginx:1.27' },
+  dockerfile: { label: 'Dockerfile', description: 'Built at deploy' },
+  packages: { label: 'Package list', description: 'Built at deploy, on a base image' },
+};
+
+/** The packages installed with one tool. */
+function PackageList({ p, tool, hint }: { p: PanelProps; tool: 'apt' | 'pip'; hint: string }) {
+  const key = `image.${tool}`;
+  const values = p.draft.image[tool];
+  return (
+    <At k={key}>
+      <EntryList
+        label={`${tool} packages`}
+        noun={`${tool} package`}
+        optional
+        mono
+        hint={hint}
+        values={values}
+        error={p.errorOf(key)}
+        errors={entryErrors(p, key, values.length)}
+        onChange={(next) => {
+          setImage(p, { [tool]: next });
+        }}
+        onBlurEntry={(n) => {
+          p.blur(`${key}.${String(n)}`);
+        }}
+      />
+    </At>
+  );
+}
+
+/** The packages added to a base image, or to the image of Heracles where the node always runs that one. */
+function Packages(p: PanelProps & { ownBase: boolean }) {
+  const i = p.draft.image;
+  return (
+    <>
+      {p.ownBase ? (
+        <At k="image.base">
+          <TextField
+            label="Base image"
+            mono
+            value={i.base}
+            placeholder="e.g. debian:12-slim"
+            hint="A Debian or Ubuntu image: the packages are installed with apt."
+            error={p.errorOf('image.base')}
+            onChange={(e) => {
+              setImage(p, { base: e.target.value });
+            }}
+            onBlur={() => {
+              p.blur('image.base');
+            }}
+          />
+        </At>
+      ) : (
+        <p className="hs-field__hint">It runs the image of Heracles; these packages are added to it.</p>
+      )}
+      <PackageList p={p} tool="apt" hint="System packages, such as nmap." />
+      <PackageList p={p} tool="pip" hint="Python packages, such as scapy or numpy==2.4.0." />
+    </>
+  );
+}
+
+/** The image source: a registry reference, a Dockerfile, which can be loaded from a file, or a package list. */
 function ImageTab(p: PanelProps) {
   const i = p.draft.image;
   const file = useRef<HTMLInputElement>(null);
+  const sources = imageSources(i.wireRuntime);
+  if (sources.length === 0)
+    return <p className="hs-field__hint">It runs the image of Heracles, which cannot be changed.</p>;
   return (
     <>
-      <RadioGroup
-        legend="Source"
-        inline
-        value={i.source}
-        options={[
-          { value: 'ref', label: 'Registry image', description: 'Pulled at deploy, such as nginx:1.27' },
-          { value: 'dockerfile', label: 'Dockerfile', description: 'Built at deploy' },
-          // A package list is written in the type's file: here it can only be kept or replaced.
-          ...(i.packages
-            ? [{ value: 'packages', label: 'Package list', description: 'Built at deploy, from the type' }]
-            : []),
-        ]}
-        onChange={(v) => {
-          setImage(p, { source: v as ImageSpec['source'] });
-        }}
-      />
-      {i.source === 'packages' && i.packages && (
-        <Facts
-          rows={[
-            ['Base image', i.packages.base],
-            ['Packages', i.packages.list.join(', ')],
-          ]}
+      {sources.length > 1 && (
+        <RadioGroup
+          legend="Source"
+          inline
+          value={i.source}
+          options={sources.map((value) => ({ value, ...SOURCE_CHOICES[value] }))}
+          onChange={(v) => {
+            setImage(p, { source: v as ImageSource });
+          }}
         />
       )}
+      {i.source === 'packages' && <Packages {...p} ownBase={sources.length > 1} />}
       {i.source === 'ref' && (
         <At k="image.ref">
           <TextField
@@ -271,50 +325,56 @@ function ImageTab(p: PanelProps) {
   );
 }
 
-/** Dashboard URL and resolver, shared by both runtimes. */
-function Address(p: PanelProps) {
+/** The DNS resolver, shared by both runtimes. */
+function Resolver(p: PanelProps) {
   const d = p.draft;
   return (
-    <>
-      <At k="url">
-        <TextField
-          label="Dashboard URL"
-          optional
-          mono
-          value={d.url}
-          placeholder="e.g. http://localhost:8888"
-          hint="Opens from the placed node."
-          error={p.errorOf('url')}
-          onChange={(e) => {
-            p.set({ url: e.target.value });
-          }}
-          onBlur={() => {
-            p.blur('url');
-          }}
-        />
-      </At>
-      <At k="resolver">
-        <TextField
-          label="DNS resolver"
-          optional
-          mono
-          value={d.resolver}
-          placeholder="1.1.1.1 or a dns node"
-          hint={
-            d.runtime === 'vm'
-              ? 'Handed to the guest with its DHCP lease.'
-              : 'Empty keeps the resolver Docker gives the container.'
-          }
-          error={p.errorOf('resolver')}
-          onChange={(e) => {
-            p.set({ resolver: e.target.value });
-          }}
-          onBlur={() => {
-            p.blur('resolver');
-          }}
-        />
-      </At>
-    </>
+    <At k="resolver">
+      <TextField
+        label="DNS resolver"
+        optional
+        mono
+        value={d.resolver}
+        placeholder="1.1.1.1 or a dns node"
+        hint={
+          d.runtime === 'vm'
+            ? 'Handed to the guest with its DHCP lease.'
+            : 'Empty keeps the resolver Docker gives the container.'
+        }
+        error={p.errorOf('resolver')}
+        onChange={(e) => {
+          p.set({ resolver: e.target.value });
+        }}
+        onBlur={() => {
+          p.blur('resolver');
+        }}
+      />
+    </At>
+  );
+}
+
+/** The hosts a node reaches with an allow list, in the forms of a type and of a node. */
+export function AllowedDestinations(p: PanelProps) {
+  const { allow } = p.draft.image;
+  return (
+    <At k="image.allow">
+      <EntryList
+        label="Allowed destinations"
+        noun="destination"
+        mono
+        hint="A host or a subnet, a colon, then a port: updates.example.org:443"
+        placeholder="e.g. host:443"
+        values={allow}
+        error={p.errorOf('image.allow')}
+        errors={entryErrors(p, 'image.allow', allow.length)}
+        onChange={(next) => {
+          setImage(p, { allow: next });
+        }}
+        onBlurEntry={(n) => {
+          p.blur(`image.allow.${String(n)}`);
+        }}
+      />
+    </At>
   );
 }
 
@@ -360,27 +420,8 @@ function ImageNetwork(p: PanelProps) {
           }}
         />
       )}
-      {!i.actor && i.egress === 'allowlist' && (
-        <At k="image.allow">
-          <EntryList
-            label="Allowed destinations"
-            noun="destination"
-            mono
-            hint="A host, a colon, then a port: updates.example.org:443"
-            placeholder="e.g. host:443"
-            values={i.allow}
-            error={p.errorOf('image.allow')}
-            errors={entryErrors(p, 'image.allow', i.allow.length)}
-            onChange={(allow) => {
-              setImage(p, { allow });
-            }}
-            onBlurEntry={(n) => {
-              p.blur(`image.allow.${String(n)}`);
-            }}
-          />
-        </At>
-      )}
-      <Address {...p} />
+      {!i.actor && i.egress === 'allowlist' && <AllowedDestinations {...p} />}
+      <Resolver {...p} />
     </>
   );
 }
@@ -555,17 +596,23 @@ function Security(p: PanelProps) {
         }}
       />
       <FieldGroup columns={2}>
-        <TextField
-          label="User"
-          optional
-          mono
-          value={i.user}
-          placeholder="The image's user"
-          hint="A name or uid:gid."
-          onChange={(e) => {
-            setImage(p, { user: e.target.value });
-          }}
-        />
+        <At k="image.user">
+          <TextField
+            label="User"
+            optional
+            mono
+            value={i.user}
+            placeholder="The image's user"
+            hint="A name or uid:gid."
+            error={p.errorOf('image.user')}
+            onChange={(e) => {
+              setImage(p, { user: e.target.value });
+            }}
+            onBlur={() => {
+              p.blur('image.user');
+            }}
+          />
+        </At>
         <NumberField
           label="Process limit"
           optional
@@ -573,7 +620,7 @@ function Security(p: PanelProps) {
           max={1000000}
           steppers={false}
           value={i.pidsLimit}
-          hint="0 or empty applies the safe default."
+          hint="Empty: the default limit. 0: no limit."
           onChange={(pidsLimit) => {
             setImage(p, { pidsLimit });
           }}
@@ -583,12 +630,12 @@ function Security(p: PanelProps) {
   );
 }
 
-/** Command and environment. */
+/** The command, of a node with an image of its own, and the environment. */
 function Execution(p: PanelProps) {
   const i = p.draft.image;
   return (
     <>
-      {!i.networkDevice && (
+      {imageSources(i.wireRuntime).includes('ref') && (
         <At k="image.cmd">
           <EntryList
             label="Command"
@@ -876,7 +923,7 @@ export function panelOf(tab: TabId, p: PanelProps): ReactNode {
     case 'image':
       return <ImageTab {...p} />;
     case 'network':
-      return vm ? <Address {...p} /> : <ImageNetwork {...p} />;
+      return vm ? <Resolver {...p} /> : <ImageNetwork {...p} />;
     case 'storage':
       return <Storage {...p} />;
     case 'resources':

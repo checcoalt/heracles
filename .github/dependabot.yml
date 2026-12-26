@@ -23,7 +23,7 @@ updates:
   - package-ecosystem: docker
     directories:
       - /
-      - /runners/frr
+      - /runners/network
       - /runners/node-runner
       - /runners/openplc-runner
       - /runners/qemu-runner

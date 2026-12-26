@@ -20,9 +20,7 @@ import (
 	"heracles/backend/schema"
 )
 
-// OpcuaPKIConfig sizes the certificates of a scenario's OPC UA PKI
-// (config.toml's deployment.opcua_key_bits and
-// deployment.opcua_certificate_validity).
+// OpcuaPKIConfig sizes the certificates of a scenario's OPC UA PKI.
 type OpcuaPKIConfig struct {
 	// KeyBits is the RSA modulus of the CA and of every application
 	// instance key; the Basic256Sha256 and Aes profiles take 2048 to 4096.

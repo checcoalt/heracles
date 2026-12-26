@@ -41,10 +41,12 @@ describe('LinkDialog', () => {
     expect(screen.getByText('Jitter needs a delay.')).toBeTruthy();
   });
 
-  it('is read only while the scenario starts or stops', () => {
-    render(<LinkDialog link={LINK} readOnly onSave={() => undefined} onClose={() => undefined} />);
+  it('is read only while locked, with the reason', () => {
+    render(
+      <LinkDialog link={LINK} locked="Stop it first." onSave={() => undefined} onClose={() => undefined} />,
+    );
     expect(screen.queryByRole('button', { name: 'Save', hidden: true })).toBeNull();
-    expect(screen.getAllByText(/stop it to change them/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Stop it first.').length).toBeGreaterThan(0);
   });
 });
 
@@ -187,7 +189,7 @@ describe('BusDialog', () => {
         bus={BUS}
         taps={TAPS}
         nameError={() => undefined}
-        readOnly
+        locked="Stop the scenario to change the bus."
         onDelete={() => undefined}
         onSave={() => undefined}
         onClose={() => undefined}

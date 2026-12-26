@@ -39,7 +39,6 @@ nodes:
     image: {build: {dockerfile: Dockerfile}}
     egress: {mode: allowlist, allow: ["example.com:443"]}
     security: {readonly_rootfs: true, pids_limit: 100, cap_add: [NET_ADMIN]}
-    url: http://builder.local
   - name: pkgs
     image: {packages: {base: "debian:12", apt: [curl], pip: [requests]}}
     binds: ["data:/data", "notes.txt:/root/notes.txt:copy"]
@@ -48,7 +47,6 @@ nodes:
     cmd: [sleep, infinity]
   - name: fw
     runtime: network
-    image: {packages: {apt: [frr]}}
     interfaces: [{name: eth1}, {name: eth2}]
     network_device:
       mode: firewall
@@ -68,7 +66,7 @@ bus_layout:
   can0: {x: 3, y: 4}
 annotations:
   - {id: a1, kind: text, x: 1, y: 2, text: hi}
-  - {id: a2, kind: shape, x: 0, y: 0, w: 5, h: 5, geometry: ellipse, filled: true, color: red}
+  - {id: a2, kind: subnetLabel, x: 0, y: 0, w: 5, h: 5, label: LAN, sublabel: plant, color: red}
   - {id: a3, kind: arrow, x1: 0, y1: 0, x2: 1, y2: 1, double_headed: true, dashed: true, bend_x: 0.5, bend_y: 0.5, protocol: modbus}
   - {id: a4, kind: arrow, x1: 0, y1: 0, x2: 1, y2: 1, start_anchor: {node: tank, side: right}, end_anchor: {node: ctl, side: left}, locked: true}
   - {id: a5, kind: zone, x: 0, y: 0, w: 5, h: 5, dashed: true, locked: true}

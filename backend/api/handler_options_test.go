@@ -16,7 +16,6 @@ import (
 	"heracles/backend/orchestration/events"
 	"heracles/backend/orchestration/session"
 
-	"heracles/backend/config"
 	"heracles/backend/logging"
 	"heracles/backend/orchestration"
 	"heracles/backend/orchestration/githubauth"
@@ -52,27 +51,26 @@ func newOptionsControlClient(t *testing.T, ctrl orchestration.Control, logs *loc
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	mux := http.NewServeMux()
-	mux.Handle(heraclesv1connect.NewControlServiceHandler(NewControlHandler(ctrl, 64, logger), HandlerOptions(config.Management{}, logger)...))
+	mux.Handle(heraclesv1connect.NewControlServiceHandler(NewControlHandler(ctrl, 64, logger), HandlerOptions(0, logger)...))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return heraclesv1connect.NewControlServiceClient(srv.Client(), srv.URL)
 }
 
-// TestReadMaxBytes checks the read limit covers the largest payload
-// management accepts in one call, never below the fixed floor.
+// TestReadMaxBytes checks the read limit covers the largest scenario
+// file, never below the fixed floor.
 func TestReadMaxBytes(t *testing.T) {
 	cases := []struct {
-		name string
-		m    config.Management
-		want int
+		name    string
+		maxFile int64
+		want    int
 	}{
-		{"floor", config.Management{UploadChunkBytes: 4 << 20, MaxFileBytes: 1 << 20}, minReadMaxBytes + envelopeBytes},
-		{"upload chunk", config.Management{UploadChunkBytes: 32 << 20, MaxFileBytes: 1 << 20}, 32<<20 + envelopeBytes},
-		{"scenario file", config.Management{UploadChunkBytes: 4 << 20, MaxFileBytes: 40 << 20}, 40<<20 + envelopeBytes},
+		{"floor", 1 << 20, minReadMaxBytes + envelopeBytes},
+		{"scenario file", 40 << 20, 40<<20 + envelopeBytes},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := readMaxBytes(c.m); got != c.want {
+			if got := readMaxBytes(c.maxFile); got != c.want {
 				t.Fatalf("readMaxBytes = %d, want %d", got, c.want)
 			}
 		})

@@ -16,7 +16,7 @@ const SAVED = withMapLists({
   'deployment.bind_mount_allowlist': [],
   'hardware.ports.uplink-a': 'enp3s0',
   'hardware.ports.uplink-b': 'enp4s0',
-  'deployment.images.frr.build_args.FRR_VERSION': 'frr-10.7.0',
+  'deployment.images.network.build_args.FRR_VERSION': 'frr-10.7.0',
 });
 const NONE: Drafts = new Map();
 
@@ -31,17 +31,17 @@ describe('drafts', () => {
   it('builds scalar, list and removal updates', () => {
     let d = withDraft(SAVED, NONE, 'deployment.stop_timeout', '10s');
     d = withDraft(SAVED, d, 'deployment.bind_mount_allowlist', ['/srv/data']);
-    d = withDraft(SAVED, d, 'deployment.images.frr.build_args.FRR_VERSION', null);
+    d = withDraft(SAVED, d, 'deployment.images.network.build_args.FRR_VERSION', null);
     expect(toUpdate(d, SAVED)).toEqual({
       updates: { 'deployment.stop_timeout': '10s' },
       listUpdates: { 'deployment.bind_mount_allowlist': ['/srv/data'] },
-      removals: ['deployment.images.frr.build_args.FRR_VERSION'],
+      removals: ['deployment.images.network.build_args.FRR_VERSION'],
     });
   });
 
   it('lists the entry ids under a prefix, saved ones first', () => {
-    const d = withDraft(SAVED, NONE, 'deployment.images.frr.build_args.EXTRA', 'x');
-    expect(entryIds(SAVED, d, 'deployment.images.frr.build_args.')).toEqual(['FRR_VERSION', 'EXTRA']);
+    const d = withDraft(SAVED, NONE, 'deployment.images.network.build_args.EXTRA', 'x');
+    expect(entryIds(SAVED, d, 'deployment.images.network.build_args.')).toEqual(['FRR_VERSION', 'EXTRA']);
     expect(withoutDrafts(d, ['deployment.images.']).size).toBe(0);
   });
 

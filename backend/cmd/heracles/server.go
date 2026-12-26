@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"time"
 
 	"heracles/backend/config"
 	"heracles/backend/logging"
@@ -117,6 +118,15 @@ func listenAll(ctx context.Context, servers []*http.Server) ([]net.Listener, err
 	return listeners, nil
 }
 
+const (
+	// readHeaderTimeout is how long a client may take to send its request headers.
+	readHeaderTimeout = 5 * time.Second
+	// readTimeout bounds the reading of a whole request to the model proxy.
+	readTimeout = 30 * time.Second
+	// idleTimeout closes a keep-alive connection idle this long.
+	idleTimeout = 2 * time.Minute
+)
+
 // newAPIServer builds the control-plane server, speaking HTTP/1.1 for
 // browsers and HTTP/2 without TLS for gRPC clients such as the Python SDK.
 func newAPIServer(cfg *config.AppConfig, handler http.Handler) *http.Server {
@@ -126,8 +136,8 @@ func newAPIServer(cfg *config.AppConfig, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              cfg.API.Address,
 		Handler:           handler,
-		ReadHeaderTimeout: cfg.API.ReadHeaderTimeout,
-		IdleTimeout:       cfg.API.IdleTimeout,
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
 		Protocols:         &protocols,
 	}
 }
@@ -135,12 +145,11 @@ func newAPIServer(cfg *config.AppConfig, handler http.Handler) *http.Server {
 // newModelProxyServer builds the model proxy's server; its clients are
 // guest actor nodes, so every read is bounded.
 func newModelProxyServer(cfg *config.AppConfig, modelProxy http.Handler) *http.Server {
-	mp := cfg.Observer.ModelProxy
 	return &http.Server{
-		Addr:              mp.Listen,
+		Addr:              cfg.Observer.ModelProxy.Listen,
 		Handler:           modelProxy,
-		ReadHeaderTimeout: mp.ReadHeaderTimeout,
-		ReadTimeout:       mp.ReadTimeout,
-		IdleTimeout:       mp.IdleTimeout,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		IdleTimeout:       idleTimeout,
 	}
 }

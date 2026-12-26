@@ -151,7 +151,7 @@ starts it by itself (`plc_main` ends its boot with the transition to running).
 Since `Bridge.start` returns only at the node's first step on the scenario's start grid, the PLC's
 first scan follows the scenario's common start instant. The scan itself stays OpenPLC's: the
 bridge's own loop only syncs the field bus and the protocol stacks with the image table, every
-`openplc.step` of the node, or `deployment.openplc_step` by default. The bridge's documented
+`openplc.step` of the node, or 100 ms by default. The bridge's documented
 errors (a bad spec, unusable buffers, a failed assembly) never propagate into the runtime: they
 become return values and a line on the runtime's standard error, prefixed `heracles_bridge:`.
 
@@ -245,7 +245,7 @@ flowchart TB
 ```
 
 - **Configuration.** The image reads no `config.toml` key itself. The backend builds it from
-  `[deployment.images.openplc]` and passes `openplc_step` into each node's spec; see [`[deployment]`](../../config-reference.md#deployment).
+  `[deployment.images.openplc]` and writes the step into each node's spec; see [`[deployment]`](../../config-reference.md#deployment).
 - **Contract with the backend.** The spec path (`/heracles/spec.json`), the REST API's port
   (8443), the bridge venv's interpreter (`/workdir/venvs/heracles_bridge/bin/python`) and the
   Editor's path (`/opt/openplc-editor/open-plc-editor`) are fixed in the image and mirrored by

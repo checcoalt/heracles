@@ -16,13 +16,6 @@ import (
 	"heracles/backend/schema"
 )
 
-// testQueueFrames and testRestart are the [can] defaults every test Manager is
-// built with.
-const (
-	testQueueFrames = 16
-	testRestart     = 100 * time.Millisecond
-)
-
 // errRemove is the error fakeMedium.RemoveInterface returns when told to fail.
 var errRemove = errors.New("remove failed")
 
@@ -201,11 +194,6 @@ func twoBuses() []schema.Bus {
 // netnsABC maps nodes a, b, c and d to their namespaces.
 var netnsABC = map[string]string{"a": "/ns/a", "b": "/ns/b", "c": "/ns/c", "d": "/ns/d"}
 
-// newTestManager returns a Manager over host and buses with the test defaults.
-func newTestManager(host Medium, buses []schema.Bus, rec Recorder) *Manager {
-	return NewManager(host, buses, testQueueFrames, testRestart, rec)
-}
-
 // discard is a report nobody reads.
 func discard(string) {}
 
@@ -213,7 +201,7 @@ func discard(string) {}
 // one socket per member, numbered by bus, and reports each bus wired.
 func TestAttachCreatesInterfaceAndOpensSocketPerMember(t *testing.T) {
 	host := newFakeMedium()
-	mgr := newTestManager(host, twoBuses(), nil)
+	mgr := NewManager(host, twoBuses(), nil)
 	var reported []string
 	if err := faultErr(mgr.Attach(t.Context(), netnsABC, func(msg string) { reported = append(reported, msg) })); err != nil {
 		t.Fatalf("Attach: %v", err)
@@ -276,7 +264,7 @@ func TestTeardownAfterAFailedAttach(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			host := newFakeMedium()
 			tc.fail(host)
-			mgr := newTestManager(host, twoBuses(), nil)
+			mgr := NewManager(host, twoBuses(), nil)
 
 			err := faultErr(mgr.Attach(t.Context(), netnsABC, discard))
 			if err == nil || err.Error() != tc.wantErr {
@@ -314,7 +302,7 @@ func TestAttachReportsRollbackFailure(t *testing.T) {
 			host := newFakeMedium()
 			host.openErrs[key("/ns/c", "vcan1")] = true
 			host.removeErrs[tc.remove] = true
-			mgr := newTestManager(host, twoBuses(), nil)
+			mgr := NewManager(host, twoBuses(), nil)
 
 			err := faultErr(mgr.Attach(t.Context(), netnsABC, discard))
 			if !errors.Is(err, errRemove) || !strings.Contains(err.Error(), "open failed") {
@@ -329,7 +317,7 @@ func TestAttachReportsRollbackFailure(t *testing.T) {
 // second time.
 func TestTeardownReleasesInReverseOnce(t *testing.T) {
 	host := newFakeMedium()
-	mgr := newTestManager(host, twoBuses(), nil)
+	mgr := NewManager(host, twoBuses(), nil)
 	if err := faultErr(mgr.Attach(t.Context(), netnsABC, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
@@ -363,7 +351,7 @@ func TestTeardownReleasesInReverseOnce(t *testing.T) {
 func TestTeardownReturnsReleaseError(t *testing.T) {
 	host := newFakeMedium()
 	host.removeErrs[key("/ns/b", "vcan1")] = true
-	mgr := newTestManager(host, twoBuses(), nil)
+	mgr := NewManager(host, twoBuses(), nil)
 	if err := faultErr(mgr.Attach(t.Context(), netnsABC, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
@@ -382,7 +370,7 @@ func TestAttachedBusCarriesFrames(t *testing.T) {
 	host := newFakeMedium()
 	rec := newFrameRecorder()
 	buses := []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"a", "b"}}}
-	mgr := newTestManager(host, buses, rec)
+	mgr := NewManager(host, buses, rec)
 	if err := faultErr(mgr.Attach(t.Context(), netnsABC, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
@@ -416,7 +404,7 @@ func TestDetachNodeTakesItOffItsBuses(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			host := newFakeMedium()
-			mgr := newTestManager(host, twoBuses(), nil)
+			mgr := NewManager(host, twoBuses(), nil)
 			if err := faultErr(mgr.Attach(t.Context(), netnsABC, discard)); err != nil {
 				t.Fatalf("Attach: %v", err)
 			}
@@ -444,7 +432,7 @@ func TestDetachNodeTakesItOffItsBuses(t *testing.T) {
 func TestDetachFailureIsRetried(t *testing.T) {
 	host := newFakeMedium()
 	host.removeErrs[key("/ns/a", "vcan0")] = true
-	mgr := newTestManager(host, twoBuses(), nil)
+	mgr := NewManager(host, twoBuses(), nil)
 	if err := faultErr(mgr.Attach(t.Context(), netnsABC, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
@@ -473,7 +461,7 @@ func TestDetachFailureIsRetried(t *testing.T) {
 // when it cannot be read, stays on a bus that another joins.
 func TestAttachKeepsAMemberNobodyDetached(t *testing.T) {
 	host := newFakeMedium()
-	mgr := newTestManager(host, twoBuses(), nil)
+	mgr := NewManager(host, twoBuses(), nil)
 	t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
 	if err := faultErr(mgr.Attach(t.Context(), map[string]string{"b": "/ns/b", "c": "/ns/c"}, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
@@ -498,7 +486,7 @@ func TestNodeBackOnItsBus(t *testing.T) {
 		host := newFakeMedium()
 		rec := newFrameRecorder()
 		buses := []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"a", "b"}}}
-		mgr := newTestManager(host, buses, rec)
+		mgr := NewManager(host, buses, rec)
 		t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
 		if err := faultErr(mgr.Attach(t.Context(), netnsABC, discard)); err != nil {
 			t.Fatalf("Attach: %v", err)
@@ -538,7 +526,7 @@ func TestAttachWithAMemberDown(t *testing.T) {
 		{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"a", "b", "c"}},
 		{Name: "can1", Kind: schema.BusKindCAN, Members: []string{"a", "d"}},
 	}
-	mgr := newTestManager(host, buses, rec)
+	mgr := NewManager(host, buses, rec)
 	t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
 
 	if err := faultErr(mgr.Attach(t.Context(), map[string]string{"b": "/ns/b", "c": "/ns/c"}, discard)); err != nil {
@@ -566,7 +554,7 @@ func TestFailedMemberLeavesTheOthersOnTheBus(t *testing.T) {
 	host.createErrs[key("/ns/b", "vcan0")] = true
 	rec := newFrameRecorder()
 	buses := []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"a", "b", "c"}}}
-	mgr := newTestManager(host, buses, rec)
+	mgr := NewManager(host, buses, rec)
 	t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
 	faults := mgr.Attach(t.Context(), netnsABC, discard)
 	if len(faults) != 1 || faults[0].Err.Error() != `bus 0: node "b": create failed` || !reflect.DeepEqual(faults[0].Nodes, []string{"b"}) {
@@ -607,10 +595,10 @@ func TestBitrateAuthoredOrDefault(t *testing.T) {
 func TestTapReportsSenderByName(t *testing.T) {
 	rec := newFrameRecorder()
 	bus := schema.Bus{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"ecu1", "ecu2"}}
-	newTestManager(newFakeMedium(), nil, rec).tap(bus)(time.Now(), 1, [socketcan.FrameSize]byte{})
+	NewManager(newFakeMedium(), nil, rec).tap(bus)(time.Now(), 1, [socketcan.FrameSize]byte{})
 	expectFrame(t, rec, "ecu2")
 
-	if newTestManager(newFakeMedium(), nil, nil).tap(bus) != nil {
+	if NewManager(newFakeMedium(), nil, nil).tap(bus) != nil {
 		t.Fatal("a manager without a recorder built a tap")
 	}
 }

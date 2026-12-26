@@ -133,7 +133,7 @@ func (c *Client) GetRepository(ctx context.Context, accessToken, owner, name str
 	if err := ValidateRepositoryName(owner, name); err != nil {
 		return Repository{}, err
 	}
-	body, err := c.restGet(ctx, accessToken, reposURL+url.PathEscape(owner)+"/"+url.PathEscape(name), c.maxBytes)
+	body, err := c.restGet(ctx, accessToken, reposURL+url.PathEscape(owner)+"/"+url.PathEscape(name), maxResponseBytes)
 	if err != nil {
 		return Repository{}, err
 	}
@@ -181,7 +181,7 @@ func (c *Client) GetTree(ctx context.Context, accessToken, owner, name, branch s
 	if err := ValidateRepositoryName(owner, name); err != nil {
 		return Tree{}, err
 	}
-	body, err := c.restGet(ctx, accessToken, treeEndpoint(owner, name, branch), c.listingMaxBytes)
+	body, err := c.restGet(ctx, accessToken, treeEndpoint(owner, name, branch), maxListingBytes)
 	if err != nil {
 		return Tree{}, err
 	}

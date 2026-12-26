@@ -138,10 +138,6 @@ type Config struct {
 	// the session waits for them to be ready.
 	SignalStartMargin  time.Duration
 	SignalStartTimeout time.Duration
-	CANTxQueueFrames   int
-	// CANRestart is how long a bus-off CAN controller waits before it
-	// restarts.
-	CANRestart time.Duration
 	// Logger takes everything the session tells; its records are the scenario's
 	// events.
 	Logger *slog.Logger
@@ -188,7 +184,7 @@ func (s *Session) adopt(p Prepared) {
 	sc := s.cfg.Scenario
 	s.sigMgr = signalloop.Build(sc, s.socketPath, s.cfg.SignalMaxConns)
 	s.ethernetMgr = ethernet.NewManager(s.cfg.Linker, sc.Links, sc.Nodes, deployment.GuestBridges(sc.Nodes), captureCable)
-	s.canMgr = canbus.NewManager(s.cfg.CANMedium, canBuses(sc), s.cfg.CANTxQueueFrames, s.cfg.CANRestart, canRec)
+	s.canMgr = canbus.NewManager(s.cfg.CANMedium, canBuses(sc), canRec)
 	s.media = []mediumEntry{
 		{Name: "wifi", LeftBehind: "radios/daemons", wirer: s.wifiMgr},
 		{Name: "links", LeftBehind: "links", wirer: s.ethernetMgr},

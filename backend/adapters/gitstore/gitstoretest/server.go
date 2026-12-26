@@ -386,10 +386,11 @@ func (s *Server) uploadPack(w http.ResponseWriter, r *http.Request, repo *git.Re
 }
 
 // endlessPackHeader is a version 2 pack header declaring one object,
-// followed by that object's header: a blob of 2 GiB.
-var endlessPackHeader = []byte("PACK\x00\x00\x00\x02\x00\x00\x00\x01\xb0\x80\x80\x80\x40")
+// followed by that object's header: a blob of 64 MiB, the
+// largest a client takes, so its byte limit is what stops it.
+var endlessPackHeader = []byte("PACK\x00\x00\x00\x02\x00\x00\x00\x01\xb0\x80\x80\x80\x02")
 
-// writeEndlessPack streams a pack declaring one 2 GiB blob and keeps
+// writeEndlessPack streams a pack declaring one blob and keeps
 // sending its compressed random content until the client stops reading.
 func (s *Server) writeEndlessPack(w http.ResponseWriter) error {
 	flusher, _ := w.(http.Flusher)

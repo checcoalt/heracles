@@ -28,7 +28,7 @@ export interface NodeInterface {
   bridge?: string;
   /** CAN: the bus it taps. */
   bus?: string;
-  /** Wi-Fi: the channel's frequency, in MHz. */
+  /** Wi-Fi: the channel's frequency, in MHz; a station has none, following its access point. */
   frequencyMhz?: number;
   /** Wi-Fi access point: the SSID is not broadcast. */
   hidden?: boolean;

@@ -7,7 +7,6 @@ image:
   ref: influxdb:2.7.12
 published_ports:
   - 8086:8086/tcp
-url: "http://localhost:8086"
 security:
   user: influxdb
 ui:

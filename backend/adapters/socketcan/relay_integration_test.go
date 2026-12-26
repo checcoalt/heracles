@@ -20,12 +20,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// busBitrate is the bus these tests run at: the high-speed CAN standard,
-// and the default config.toml ships.
+// busBitrate is the bus these tests run at: the high-speed CAN standard.
 const busBitrate = 500_000
 
-// busRestart is the bus-off restart delay these tests run with, the default
-// config.toml ships.
+// busRestart is the bus-off restart delay these tests run with.
 const busRestart = 100 * time.Millisecond
 
 // floodInterval paces a flooding sender well above the bus's capacity (an

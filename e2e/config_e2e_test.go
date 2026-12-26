@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -21,18 +20,16 @@ import (
 )
 
 // TestStartupKeepsTheUsersConfig starts the binary on a home whose config.toml
-// lacks keys: the file and its directory stay as they are, what is missing comes
-// from the checkout with the home's layout (a repository in the home imports),
-// and saving a setting leaves in the file only what differs from the defaults.
+// sets a few keys, one to its default: the file and its directory stay as they are,
+// what is missing comes from the checkout with the home's layout (a repository in the
+// home imports), and saving a setting leaves in the file only what differs from the
+// defaults.
 func TestStartupKeepsTheUsersConfig(t *testing.T) {
-	var written string
-	srv := harness.Start(t, harness.EditConfig(func(text string) string {
-		written = regexp.MustCompile(`(?m)^(local_repository_roots|sample_window)\s*=.*\n`).ReplaceAllString(text, "")
-		return written
-	}))
+	const unchanged = "signal.max_connections = 64"
+	srv := harness.Start(t, harness.Setting(unchanged))
 	ctx := context.Background()
 	home := filepath.Dir(srv.ConfigPath())
-	if now, err := os.ReadFile(srv.ConfigPath()); err != nil || !bytes.Equal(now, []byte(written)) {
+	if now, err := os.ReadFile(srv.ConfigPath()); err != nil || !bytes.Contains(now, []byte(unchanged)) {
 		t.Fatalf("the startup changed config.toml (%v):\n%s", err, now)
 	}
 	if files, _ := filepath.Glob(srv.ConfigPath() + "*"); len(files) != 1 {
@@ -43,9 +40,9 @@ func TestStartupKeepsTheUsersConfig(t *testing.T) {
 		t.Fatalf("GetConfig: %v", err)
 	}
 	cfg := got.Msg.GetConfig().GetSaved()
-	roots, window := cfg.GetLists()["vcs.local_repository_roots"].GetItems(), cfg.GetValues()["host_usage.sample_window"]
-	if len(roots) != 1 || roots[0] != filepath.Join(home, "repositories") || window == "" {
-		t.Fatalf("defaults = roots %v, sample_window %q", roots, window)
+	roots, level := cfg.GetLists()["vcs.local_repository_roots"].GetItems(), cfg.GetValues()["logging.level"]
+	if len(roots) != 1 || roots[0] != filepath.Join(home, "repositories") || level != "info" {
+		t.Fatalf("defaults = roots %v, logging.level %q", roots, level)
 	}
 	repoDir, _ := localRepository(t, srv)
 	if _, err := srv.VersionControl.ImportScenario(ctx, connect.NewRequest(&heraclesv1.ImportScenarioRequest{RepositoryPath: repoDir, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioId: "e2e-home"})); err != nil {
@@ -61,7 +58,7 @@ func TestStartupKeepsTheUsersConfig(t *testing.T) {
 		t.Fatalf("PutConfig: %v", err)
 	}
 	saved, err := os.ReadFile(srv.ConfigPath())
-	if err != nil || !bytes.Contains(saved, []byte("address = ")) || !bytes.Contains(saved, []byte(`level = "debug"`)) || bytes.Contains(saved, []byte("scenarios_dir")) {
+	if err != nil || !bytes.Contains(saved, []byte("address = ")) || !bytes.Contains(saved, []byte(`level = "debug"`)) || bytes.Contains(saved, []byte("max_connections")) {
 		t.Fatalf("the saved file does not hold the changes alone (%v):\n%s", err, saved)
 	}
 }

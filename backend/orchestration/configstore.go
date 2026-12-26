@@ -96,8 +96,8 @@ type BuildArg = deployment.DockerfileArg
 
 // FrameworkBuildArgs is one framework image's build arguments.
 type FrameworkBuildArgs struct {
-	// Image is the image's [deployment.images] table: frr, openplc, runner or
-	// qemu.
+	// Image is the image's [deployment.images] table: network, openplc, runner
+	// or qemu.
 	Image string
 	// Args are the ARGs its Dockerfile declares.
 	Args []BuildArg

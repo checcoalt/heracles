@@ -19,9 +19,10 @@ type SubtreeLimits struct {
 	MaxFileBytes int64
 	// MaxTotalBytes is the largest sum of file sizes.
 	MaxTotalBytes int64
-	// MaxPathBytes is the longest slash path within the subtree.
-	MaxPathBytes int
 }
+
+// MaxPathBytes is the longest slash path of a scenario's file, relative to src/.
+const MaxPathBytes = 1024
 
 // maxComponentLen bounds one path component (NAME_MAX on Linux and the
 // macOS default).
@@ -138,8 +139,8 @@ func CheckPortability(entries []TreeEntry, limits SubtreeLimits) error {
 		if total > limits.MaxTotalBytes {
 			return overLimit(fmt.Sprintf("the subtree exceeds %d bytes", limits.MaxTotalBytes))
 		}
-		if len(e.Path) > limits.MaxPathBytes {
-			return overLimit(fmt.Sprintf("%q is longer than %d bytes", e.Path, limits.MaxPathBytes))
+		if len(e.Path) > MaxPathBytes {
+			return overLimit(fmt.Sprintf("%q is longer than %d bytes", e.Path, MaxPathBytes))
 		}
 		if why := PathProblem(e.Path); why != "" {
 			return fail(fmt.Sprintf("%q: %s", e.Path, why))

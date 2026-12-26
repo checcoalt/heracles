@@ -53,12 +53,14 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
   });
 
   it.each([
-    ['a command to a container', false, 1],
-    ['no command to a network device', true, 0],
-  ])('offers %s', (_, networkDevice, commands) => {
+    ['image', 1],
+    ['network', 0],
+    ['proxy', 0],
+    ['dns', 0],
+  ])('offers a type of runtime %s %i commands', (wireRuntime, commands) => {
     const [first] = SAMPLE_NODE_TYPES.filter((t) => t.runtime === 'image');
     if (!first?.image) throw new Error('no sample');
-    const type = { ...first, image: { ...first.image, networkDevice } };
+    const type = { ...first, image: { ...first.image, wireRuntime } };
     renderMyNodes(`/my-nodes/${type.id}?tab=execution`, { types: [type] });
     expect(screen.getByRole('button', { name: 'Add variable' })).toBeTruthy();
     expect(screen.queryAllByRole('button', { name: 'Add argument' })).toHaveLength(commands);
@@ -330,11 +332,34 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 
-  it('shows a package-list image read-only, as its file', async () => {
-    renderMyNodes('/my-nodes/snort_sensor', { types: [...SAMPLE_NODE_TYPES, SAMPLE_PACKAGES_TYPE] });
-    expect(screen.getByText('Read-only here.')).toBeTruthy();
-    expect(await screen.findByText('snort_sensor.yaml', { exact: false })).toBeTruthy();
-    expect(document.querySelector('pre')?.textContent).toContain('label: "Snort sensor"');
-    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  it.each(['network', 'proxy', 'dns'])('offers no image to a type of runtime %s', (wireRuntime) => {
+    const [first] = SAMPLE_NODE_TYPES.filter((t) => t.runtime === 'image');
+    if (!first?.image) throw new Error('no sample');
+    const type = { ...first, image: { ...first.image, wireRuntime } };
+    renderMyNodes(`/my-nodes/${type.id}?tab=image`, { types: [type] });
+    expect(screen.getByText('It runs the image of Heracles, which cannot be changed.')).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: /^Package list/ })).toBeNull();
+  });
+
+  it('edits the apt and pip packages of a type built from them', async () => {
+    const { store } = renderMyNodes('/my-nodes/snort_sensor?tab=image', {
+      types: [...SAMPLE_NODE_TYPES, SAMPLE_PACKAGES_TYPE],
+    });
+    const base = screen.getByRole('textbox', { name: /^Base image/ });
+    expect(base).toHaveProperty('value', 'debian:12-slim');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove apt package 2' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add pip package' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'pip package 1' }), 'scapy==2.6.1');
+    await userEvent.clear(base);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Image: base image' }));
+    await userEvent.type(base, 'debian:13-slim');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findAllByText(/Saved Snort sensor/);
+    expect(store.snapshot().types.find((t) => t.id === 'snort_sensor')?.image).toMatchObject({
+      base: 'debian:13-slim',
+      apt: ['snort', 'iproute2'],
+      pip: ['scapy==2.6.1'],
+    });
   });
 });

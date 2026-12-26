@@ -1,6 +1,6 @@
 import { clone, create } from '@bufbuild/protobuf';
 import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
-import { trimImage, trimVm } from '../features/nodeTypes/nodeTypeForm';
+import { imageSources, trimImage, trimVm } from '../features/nodeTypes/nodeTypeForm';
 import type {
   CustomNodeType,
   ImageSpec,
@@ -21,6 +21,7 @@ import {
   NodeUISchema,
   ResourcesSchema,
   VmSourceSchema,
+  type ImageSource,
   type Node,
 } from './generated/heracles/v1/topology_pb';
 
@@ -28,13 +29,18 @@ import {
 export function imageFromWire(n: Node): ImageSpec {
   const src = n.image?.source;
   const sec = n.security;
+  // With no image yet, the first source its runtime takes.
+  const [first = 'ref'] = imageSources(n.runtime);
   return {
     ...EMPTY_IMAGE,
-    source: src?.case === 'build' ? 'dockerfile' : src?.case === 'packages' ? 'packages' : 'ref',
+    wireRuntime: n.runtime,
+    source: src?.case === 'build' ? 'dockerfile' : (src?.case ?? first),
     ref: src?.case === 'ref' ? src.value : '',
     dockerfile: src?.case === 'build' ? src.value.dockerfile : '',
     ...(src?.case === 'packages' && {
-      packages: { base: src.value.base, list: [...src.value.apt, ...src.value.pip] },
+      base: src.value.base,
+      apt: src.value.apt,
+      pip: src.value.pip,
     }),
     ports: n.publishedPorts,
     binds: n.binds,
@@ -47,9 +53,8 @@ export function imageFromWire(n: Node): ImageSpec {
     readonlyRootfs: sec?.readonlyRootfs ?? false,
     capAdd: sec?.capAdd ?? [],
     user: sec?.user ?? '',
-    pidsLimit: sec?.pidsLimit ? Number(sec.pidsLimit) : null,
+    pidsLimit: sec?.pidsLimit === undefined ? null : Number(sec.pidsLimit),
     cmd: n.cmd,
-    ...(n.networkDevice && { networkDevice: true }),
     env: n.env,
   };
 }
@@ -89,12 +94,21 @@ export function typeFromWire(t: NodeType): CustomNodeType {
     icon: n.ui?.icon ?? '',
     category: n.category,
     runtime: vm ? 'vm' : 'image',
-    url: n.url,
     resolver: n.resolver,
     ...(vm ? { vm: vmFromWire(n) } : { image: imageFromWire(n) }),
     revision: t.revision,
     ...(t.loadError && { loadError: t.loadError }),
   };
+}
+
+/** The image a container part asks for; undefined when it adds nothing to the one of Heracles. */
+function imageToWire(i: ImageSpec): ImageSource | undefined {
+  if (i.source === 'ref') return create(ImageSourceSchema, { source: { case: 'ref', value: i.ref } });
+  if (i.source === 'dockerfile')
+    return create(ImageSourceSchema, { source: { case: 'build', value: { dockerfile: i.dockerfile } } });
+  if (i.apt.length + i.pip.length === 0) return undefined;
+  const value = { base: i.base, apt: [...i.apt], pip: [...i.pip] };
+  return create(ImageSourceSchema, { source: { case: 'packages', value } });
 }
 
 /**
@@ -105,14 +119,11 @@ export function writeImage(n: Node, part: ImageSpec): void {
   const was = trimImage(imageFromWire(n));
   const i = trimImage(part);
   const edited = (...keys: (keyof ImageSpec)[]) => keys.some((k) => !same(was[k], i[k]));
-  // A package list is read-only here: the node keeps the one it came with.
-  if (i.source !== 'packages' && edited('source', 'ref', 'dockerfile'))
-    n.image = create(ImageSourceSchema, {
-      source:
-        i.source === 'dockerfile'
-          ? { case: 'build', value: { dockerfile: i.dockerfile } }
-          : { case: 'ref', value: i.ref },
-    });
+  if (edited('source', 'ref', 'dockerfile', 'base', 'apt', 'pip')) {
+    const image = imageToWire(i);
+    if (image) n.image = image;
+    else delete n.image;
+  }
   if (edited('ports')) n.publishedPorts = [...i.ports];
   if (edited('binds')) n.binds = [...i.binds];
   if (edited('cmd')) n.cmd = [...i.cmd];
@@ -132,11 +143,8 @@ export function writeImage(n: Node, part: ImageSpec): void {
     n.security ??= create(ContainerSecuritySchema);
     n.security.user = i.user;
     n.security.readonlyRootfs = i.readonlyRootfs;
-    // Left alone, a cap lifted in the file (0), which the form shows as none, stays.
-    if (edited('pidsLimit')) {
-      if (i.pidsLimit === null) delete n.security.pidsLimit;
-      else n.security.pidsLimit = BigInt(i.pidsLimit);
-    }
+    if (i.pidsLimit === null) delete n.security.pidsLimit;
+    else n.security.pidsLimit = BigInt(i.pidsLimit);
     n.security.capAdd = [...i.capAdd];
   }
 }
@@ -167,13 +175,12 @@ export function writeVm(n: Node, part: VmSpec): void {
 
 /**
  * The wire node of an edited type. It starts from the node the backend last sent (`base`), so what
- * the page does not edit (its runtime, protocols, a package list) is sent back as it was.
+ * the page does not edit (its runtime, protocols) is sent back as it was.
  */
 export function nodeToWire(t: CustomNodeType, base?: Node): Node {
   const n = base ? clone(NodeSchema, base) : create(NodeSchema, { runtime: t.runtime });
   n.ui = create(NodeUISchema, { icon: t.icon, label: t.name, description: t.description });
   n.category = t.category;
-  n.url = t.url;
   n.resolver = t.resolver;
   if (t.runtime === 'vm') writeVm(n, t.vm ?? EMPTY_VM);
   else writeImage(n, t.image ?? EMPTY_IMAGE);

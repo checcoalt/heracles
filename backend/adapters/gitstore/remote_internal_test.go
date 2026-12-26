@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -37,7 +38,7 @@ func TestScanPackRefusesOversizedDeltaTargets(t *testing.T) {
 	_, _ = zw.Write(delta)
 	_ = zw.Close()
 	pack.Write(bytes.Repeat([]byte{0}, 20))
-	if _, _, err := scanPack(&pack, TransferLimits{MaxObjects: 10, MaxObjectBytes: 1 << 20}); !errors.Is(err, ErrLimitExceeded) {
+	if _, _, err := scanPack(&pack, TransferLimits{MaxObjects: 10}); !errors.Is(err, ErrLimitExceeded) {
 		t.Fatalf("scanPack = %v, want ErrLimitExceeded", err)
 	}
 	if _, err := deltaTargetSize([]byte{0x80}); err == nil {
@@ -48,13 +49,13 @@ func TestScanPackRefusesOversizedDeltaTargets(t *testing.T) {
 // TestScanPackRefusesDeltasWhoseOwnDataIsOversized refuses delta data over
 // the limit before inflating it.
 func TestScanPackRefusesDeltasWhoseOwnDataIsOversized(t *testing.T) {
-	// A REF delta that claims to rebuild five bytes but declares 2 MiB of
+	// A REF delta that claims to rebuild five bytes but declares 128 MiB of
 	// delta data: its own size is refused before any of it is inflated.
 	var pack bytes.Buffer
 	pack.WriteString("PACK")
 	_ = binary.Write(&pack, binary.BigEndian, uint32(2))
 	_ = binary.Write(&pack, binary.BigEndian, uint32(1))
-	size := uint64(2 << 20)
+	size := uint64(2 * maxObjectBytes)
 	pack.WriteByte(byte(7<<4) | byte(size&0x0f) | 0x80)
 	for size >>= 4; size > 0; size >>= 7 {
 		b := byte(size & 0x7f)
@@ -64,7 +65,7 @@ func TestScanPackRefusesDeltasWhoseOwnDataIsOversized(t *testing.T) {
 		pack.WriteByte(b)
 	}
 	pack.Write(bytes.Repeat([]byte{0xab}, 20))
-	if _, _, err := scanPack(&pack, TransferLimits{MaxObjects: 10, MaxObjectBytes: 1 << 20}); !errors.Is(err, ErrLimitExceeded) {
+	if _, _, err := scanPack(&pack, TransferLimits{MaxObjects: 10}); !errors.Is(err, ErrLimitExceeded) {
 		t.Fatalf("scanPack = %v, want ErrLimitExceeded", err)
 	}
 }
@@ -82,11 +83,11 @@ func TestDefiniteRefusalSeparatesRefusalsFromUncertainty(t *testing.T) {
 	if definiteRefusal(errors.New("connection reset")) {
 		t.Fatal("definiteRefusal accepted a transport failure")
 	}
-	if got := printable("ok\x07 \x00x", 512); got != "ok   x" {
+	if got := printable("ok\x07 \x00x"); got != "ok   x" {
 		t.Fatalf("printable = %q", got)
 	}
-	if got := printable("protected branch hook declined", 9); got != "protected" {
-		t.Fatalf("printable cut at 9 = %q", got)
+	if got := printable(strings.Repeat("x", maxMessageBytes+1)); len(got) != maxMessageBytes {
+		t.Fatalf("printable kept %d bytes, want %d", len(got), maxMessageBytes)
 	}
 }
 
@@ -126,7 +127,7 @@ func TestReceivePackDropsTrailingBytes(t *testing.T) {
 	want := int64(pack.Len())
 	stream := io.MultiReader(bytes.NewReader(pack.Bytes()), bytes.NewReader(bytes.Repeat([]byte("junk"), 4096)))
 	dest := filepath.Join(t.TempDir(), "in.pack")
-	n, err := receivePack(stream, dest, TransferLimits{MaxObjects: 100, MaxObjectBytes: 1 << 20})
+	n, err := receivePack(stream, dest, TransferLimits{MaxObjects: 100})
 	if err != nil || n != int64(len(hashes)) {
 		t.Fatalf("receivePack = %d, %v", n, err)
 	}

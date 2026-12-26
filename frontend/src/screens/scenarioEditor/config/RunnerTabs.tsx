@@ -1,96 +1,140 @@
-import {
-  EntryList,
-  EntryTable,
-  FieldGroup,
-  NumberField,
-  RadioGroup,
-  Select,
-  TextField,
-} from '../../../components';
+import { useId, type ReactNode } from 'react';
+import { EntryList, EntryTable, FieldGroup, NumberField, RadioGroup, TextField } from '../../../components';
+import { settingsApi } from '../../../api/settings';
+import { useResource } from '../../../hooks/useResource';
+import { FilePick, type FilePickProps } from './FilePick';
+import controllerExample from './controllerExample.py?raw';
+import type { NodeConfig, PlantModel } from './configTypes';
+import plantExample from './plantExample.py?raw';
 import type { SectionProps } from './sectionProps';
 
-/** A file of src/files to pick, with "None" first. */
-function FilePick({
+/**
+ * A port or a device of the host, by the name its settings give it, with the names this host has offered:
+ * one it lacks can be written, as the scenario may run on another.
+ */
+function HardwareName({
   label,
+  table,
   value,
-  files,
-  hint,
+  error,
   onChange,
+  onBlur,
 }: {
   label: string;
+  /** Where the settings name it: "ports" of [hardware.ports]. */
+  table: 'ports' | 'devices';
   value: string;
-  files: readonly string[];
-  hint: string;
-  onChange: (v: string) => void;
+  error?: string | undefined;
+  onChange: (name: string) => void;
+  onBlur: () => void;
 }) {
+  const listId = useId();
+  const running = useResource(settingsApi.load).data?.running;
+  const prefix = `hardware.${table}.`;
+  const names = Object.keys(running ?? {}).flatMap((k) =>
+    k.startsWith(prefix) ? [k.slice(prefix.length)] : [],
+  );
+  const here = names.length > 0 ? `This host has ${names.join(', ')}.` : 'This host has none.';
   return (
-    <Select
-      label={label}
-      mono
-      value={value}
-      hint={hint}
-      options={[
-        { value: '', label: 'Choose a file of src/files' },
-        ...files.map((f) => ({ value: f, label: f })),
-      ]}
-      onChange={(e) => {
-        onChange(e.target.value);
-      }}
-    />
+    <>
+      <TextField
+        label={label}
+        mono
+        list={listId}
+        value={value}
+        hint={`Its name under hardware.${table} in Settings.${running ? ` ${here}` : ''}`}
+        error={error}
+        onChange={(e) => {
+          onChange(e.target.value.trim());
+        }}
+        onBlur={onBlur}
+      />
+      <datalist id={listId}>
+        {names.map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+    </>
   );
 }
 
-/** A step in milliseconds; `optional`, empty takes the host default. */
-function Step({
-  value,
+/** What a node runs, then its step in milliseconds; `optional`, an empty one takes the host default. */
+function RunFields({
+  p,
+  runner,
   hint,
   optional = false,
-  onChange,
+  children,
 }: {
-  value: number | null;
+  p: SectionProps;
+  runner: 'openplc' | 'plant' | 'controller';
   hint?: string;
   optional?: boolean;
-  onChange: (v: number | null) => void;
+  children: ReactNode;
 }) {
   return (
-    <NumberField
-      label="Step"
-      unit="ms"
-      unitName="milliseconds"
-      min={1}
-      max={60000}
-      optional={optional}
-      value={value}
-      {...(hint && { hint })}
-      onChange={onChange}
+    <FieldGroup columns={2}>
+      {children}
+      <NumberField
+        label="Step"
+        unit="ms"
+        unitName="milliseconds"
+        min={1}
+        max={60000}
+        optional={optional}
+        value={p.cfg[runner].stepMs}
+        {...(hint && { hint })}
+        onChange={(stepMs) => {
+          p.set((now) => ({ [runner]: { ...now[runner], stepMs } }));
+        }}
+      />
+    </FieldGroup>
+  );
+}
+
+/** The file a node runs: `read` finds it in the draft, undefined where the draft asks for none, and `write` sets it. */
+function RunFile({
+  p,
+  read,
+  write,
+  ...pick
+}: Omit<FilePickProps, 'value' | 'ctx' | 'onChange'> & {
+  p: SectionProps;
+  read: (cfg: NodeConfig) => string | undefined;
+  write: (cfg: NodeConfig, path: string) => Partial<NodeConfig>;
+}) {
+  return (
+    <FilePick
+      {...pick}
+      value={read(p.cfg) ?? ''}
+      ctx={p.ctx}
+      onChange={(path, was) => {
+        // An upload that ends after another file or model was chosen changes nothing.
+        p.set((now) => (read(now) === was ? write(now, path) : {}));
+      }}
     />
   );
 }
 
 /** An OpenPLC node: its program and step. */
 export function OpenPlcTab(p: SectionProps) {
-  const o = p.cfg.openplc;
   return (
     <div className="sc-cfg-tab">
-      <FieldGroup columns={2}>
-        <FilePick
+      <RunFields
+        p={p}
+        runner="openplc"
+        optional
+        hint="The I/O map syncs every step. Empty takes the host default."
+      >
+        <RunFile
+          p={p}
           label="Program"
-          value={o.program}
-          files={p.ctx.files}
-          hint="Structured Text, compiled at deploy."
-          onChange={(program) => {
-            p.set({ openplc: { ...o, program } });
-          }}
+          hint="A zip of the project or of the program, from the OpenPLC Editor."
+          accept=".zip"
+          read={(c) => c.openplc.program}
+          write={(c, program) => ({ openplc: { ...c.openplc, program } })}
         />
-        <Step
-          value={o.stepMs}
-          optional
-          hint="The I/O map syncs every step. Empty takes the host default."
-          onChange={(stepMs) => {
-            p.set({ openplc: { ...o, stepMs } });
-          }}
-        />
-      </FieldGroup>
+      </RunFields>
       <p className="sc-cfg-hint">Which signal sits at which located variable is in Signals.</p>
     </div>
   );
@@ -98,7 +142,10 @@ export function OpenPlcTab(p: SectionProps) {
 
 /** A plant model: a Python script, an FMU or a real device, and its step. */
 export function PlantTab(p: SectionProps) {
-  const o = p.cfg.plant;
+  const { model, files } = p.cfg.plant;
+  const write = (c: NodeConfig, file: string) => ({
+    plant: { ...c.plant, files: { ...c.plant.files, [model]: file } },
+  });
   return (
     <div className="sc-cfg-tab">
       <RadioGroup
@@ -109,70 +156,62 @@ export function PlantTab(p: SectionProps) {
           { value: 'fmu', label: 'FMU' },
           { value: 'device', label: 'Real device' },
         ]}
-        value={o.model}
+        value={model}
         onChange={(v) => {
-          p.set({ plant: { ...o, model: v as typeof o.model } });
+          p.set((now) => ({ plant: { ...now.plant, model: v as PlantModel } }));
         }}
       />
-      <FieldGroup columns={2}>
-        {o.model === 'device' ? (
-          <TextField
+      <RunFields p={p} runner="plant">
+        {model === 'device' ? (
+          <HardwareName
             label="Device"
-            mono
-            value={o.file}
-            hint="The host device the plant reads and writes."
-            onChange={(e) => {
-              p.set({ plant: { ...o, file: e.target.value.trim() } });
+            table="devices"
+            value={files.device}
+            error={p.errorOf('plant.file')}
+            onChange={(name) => {
+              p.set((now) => write(now, name));
+            }}
+            onBlur={() => {
+              p.blur('plant.file');
             }}
           />
         ) : (
-          <FilePick
-            label={o.model === 'fmu' ? 'FMU' : 'Script'}
-            value={o.file}
-            files={p.ctx.files}
-            hint={
-              o.model === 'fmu'
-                ? 'A co-simulation FMU of src/files.'
-                : 'initial() and derivatives() in Python.'
-            }
-            onChange={(file) => {
-              p.set({ plant: { ...o, file } });
-            }}
+          <RunFile
+            p={p}
+            {...(model === 'fmu'
+              ? { label: 'FMU', hint: 'A co-simulation FMU of src/files.', accept: '.fmu' }
+              : {
+                  label: 'Script',
+                  hint: 'initial(), derivatives() and outputs() in Python.',
+                  accept: '.py',
+                  script: { template: plantExample, name: `${p.name}.py` },
+                })}
+            error={p.errorOf('plant.file')}
+            read={(c) => (c.plant.model === model ? c.plant.files[model] : undefined)}
+            write={write}
           />
         )}
-        <Step
-          value={o.stepMs}
-          onChange={(stepMs) => {
-            p.set({ plant: { ...o, stepMs } });
-          }}
-        />
-      </FieldGroup>
+      </RunFields>
     </div>
   );
 }
 
 /** A controller: its Python logic and step. */
 export function ControllerTab(p: SectionProps) {
-  const o = p.cfg.controller;
   return (
     <div className="sc-cfg-tab">
-      <FieldGroup columns={2}>
-        <FilePick
+      <RunFields p={p} runner="controller">
+        <RunFile
+          p={p}
           label="Script"
-          value={o.script}
-          files={p.ctx.files}
-          hint="Python control logic."
-          onChange={(script) => {
-            p.set({ controller: { ...o, script } });
-          }}
+          hint="scan(io, dt) in Python, run every step."
+          accept=".py"
+          script={{ template: controllerExample, name: `${p.name}.py` }}
+          error={p.errorOf('controller.script')}
+          read={(c) => c.controller.script}
+          write={(c, script) => ({ controller: { ...c.controller, script } })}
         />
-        <Step
-          value={o.stepMs}
-          onChange={(stepMs) => {
-            p.set({ controller: { ...o, stepMs } });
-          }}
-        />
-      </FieldGroup>
+      </RunFields>
     </div>
   );
 }
@@ -250,14 +289,16 @@ export function HardwareTab(p: SectionProps) {
   return (
     <div className="sc-cfg-tab">
       <FieldGroup columns={2}>
-        <TextField
+        <HardwareName
           label="Host port"
-          mono
+          table="ports"
           value={o.port}
-          hint="An Ethernet port of this host."
-          placeholder="e.g. enp3s0"
-          onChange={(e) => {
-            p.set({ hardware: { ...o, port: e.target.value.trim() } });
+          error={p.errorOf('hardware.port')}
+          onChange={(port) => {
+            p.set({ hardware: { ...o, port } });
+          }}
+          onBlur={() => {
+            p.blur('hardware.port');
           }}
         />
         <RadioGroup

@@ -18,7 +18,7 @@ const noNewPrivileges = "no-new-privileges:true"
 // applySecurity applies node's security posture to spec: every capability
 // dropped, no-new-privileges unless allowed, the authored options and
 // grantedCaps on top, and the process limit (DefaultPidsLimit when unset, 0
-// for none). User, read-only root and user namespace apply as authored.
+// for none). User and read-only root apply as authored.
 func applySecurity(spec *docker.ContainerSpec, node schema.Node, defaultPidsLimit int64) {
 	spec.CapDrop = append([]string(nil), secureCapDrop...)
 	spec.CapAdd = append(spec.CapAdd, toDockerCaps(grantedCaps(node))...)
@@ -38,7 +38,6 @@ func applySecurity(spec *docker.ContainerSpec, node schema.Node, defaultPidsLimi
 	}
 	spec.User = sec.User
 	spec.ReadonlyRootfs = sec.ReadonlyRootfs
-	spec.UsernsMode = sec.UsernsMode
 }
 
 // grantedCaps returns the capabilities node gets on top of its runtime's: those

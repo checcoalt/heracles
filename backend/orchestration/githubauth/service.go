@@ -171,10 +171,6 @@ type Snapshot struct {
 	// SessionExpiresAt is when the session ends at the latest (its idle
 	// timeout may end it earlier).
 	SessionExpiresAt time.Time
-	// SessionPollInterval and AttemptPollInterval tell the tab how often
-	// to re-read the session.
-	SessionPollInterval time.Duration
-	AttemptPollInterval time.Duration
 }
 
 // Opened is a resumed or created session.
@@ -196,6 +192,15 @@ type Started struct {
 	NewCookie string
 }
 
+const (
+	// SessionPollInterval is how often each browser tab re-reads its session
+	// while an account is connected.
+	SessionPollInterval = 5 * time.Second
+	// AttemptPollInterval is how often a tab re-reads its session while an
+	// authorization attempt is in progress.
+	AttemptPollInterval = 2 * time.Second
+)
+
 // Settings configure the Service. SettingsFrom derives them from config.
 type Settings struct {
 	State    IntegrationState
@@ -203,19 +208,10 @@ type Settings struct {
 	// InstallationURL is the GitHub App's installation page, from its
 	// configured slug.
 	InstallationURL string
-	// RetryLimit and RetryBackoff bound transient failures during polling
-	// and identity verification.
-	RetryLimit   int
-	RetryBackoff time.Duration
-	// RefreshMargin is how early an access token is refreshed.
-	RefreshMargin time.Duration
 	// Session limits.
 	SessionIdleTimeout time.Duration
 	SessionMaxLifetime time.Duration
 	MaxSessions        int
-	// Poll intervals served to the tabs.
-	SessionPollInterval time.Duration
-	AttemptPollInterval time.Duration
 	// RotationGrace is how long a cookie replaced by a rotation is answered
 	// with ErrSessionRotated instead of being treated as unknown: the
 	// longest a tab's request sent with the old cookie can still arrive.
@@ -229,16 +225,11 @@ type Settings struct {
 func SettingsFrom(cfg *config.AppConfig) Settings {
 	g := cfg.GitHub
 	s := Settings{
-		RetryLimit:          g.RetryLimit,
-		RetryBackoff:        g.RetryBackoff,
-		RefreshMargin:       g.RefreshMargin,
-		SessionIdleTimeout:  g.SessionIdleTimeout,
-		SessionMaxLifetime:  g.SessionMaxLifetime,
-		MaxSessions:         g.MaxSessions,
-		SessionPollInterval: g.SessionPollInterval,
-		AttemptPollInterval: g.AttemptPollInterval,
-		RotationGrace:       g.RequestTimeout + g.SessionPollInterval,
-		InstallationURL:     domain.InstallationURL(g.AppSlug),
+		SessionIdleTimeout: g.SessionIdleTimeout,
+		SessionMaxLifetime: g.SessionMaxLifetime,
+		MaxSessions:        g.MaxSessions,
+		RotationGrace:      g.RequestTimeout + SessionPollInterval,
+		InstallationURL:    domain.InstallationURL(g.AppSlug),
 	}
 	switch problems := config.GitHubExposureProblems(cfg); {
 	case !g.Enabled:
@@ -361,10 +352,8 @@ func (s *Service) readyLocked() error {
 // baseSnapshot is the session-independent part of every snapshot.
 func (s *Service) baseSnapshot() Snapshot {
 	return Snapshot{
-		Epoch:               s.epoch,
-		Integration:         s.Integration(),
-		SessionPollInterval: s.settings.SessionPollInterval,
-		AttemptPollInterval: s.settings.AttemptPollInterval,
+		Epoch:       s.epoch,
+		Integration: s.Integration(),
 	}
 }
 

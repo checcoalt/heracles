@@ -1,14 +1,6 @@
 # Layer-2 switch: a Linux bridge of the node's interfaces, one port per link. A
 # port needs no address.
 runtime: network
-image:
-  packages:
-    base: debian:12.15-slim
-    # tcpdump and arping are for looking at a port from the switch itself.
-    apt:
-      - iproute2
-      - tcpdump
-      - arping
 network_device:
   mode: switch
 ui:

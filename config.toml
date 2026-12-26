@@ -1,8 +1,8 @@
 # =============================================================================
 #  Heracles - Root Configuration
-#  Single source of truth for tuneable values: timeouts, image tags, paths,
-#  and numeric thresholds. Service code reads these instead of hardcoding
-#  literals.
+#  Every value a user has a reason to change: image tags, paths, addresses,
+#  limits, and the timeouts a slower host may need longer. Service code reads
+#  these; what nobody would tune is a constant beside its use.
 #
 #  These are the defaults. The config.toml of a home (~/.heracles) holds
 #  only the keys its user changed. docs/config-reference.md documents every key.
@@ -23,34 +23,21 @@ tutorials_dir = "tutorials"
 [orchestration]
 teardown_timeout = "60s"
 evidence_timeout = "30s"
-# An operation waiting this long for a scenario's sources (or the node-type
-# library) logs a warning naming who holds them.
-source_lock_warn_after = "5s"
 
 [api]
 address = "127.0.0.1:8080"
-read_header_timeout = "5s"
 shutdown_timeout = "10s"
-idle_timeout = "120s"
 node_socket_timeout = "30s"
 allowed_origins = []
 
 [deployment]
-openplc_step = "100ms"
 openplc_compile_timeout = "120s"
 openplc_project_max_bytes = 67108864
-# The scenario PKI behind secured OPC UA bindings, issued into the scenario's
-# .heracles/pki at deploy and reused afterwards: RSA key size (2048 to 4096, as the
-# Basic256Sha256 and Aes profiles require) and certificate validity.
-opcua_key_bits = 2048
-opcua_certificate_validity = "87600h"
 stop_timeout = "5s"
 cleanup_timeout = "15s"
 readiness_timeout = "180s"
-readiness_interval = "2s"
 vm_monitor_timeout = "30s"
 vm_snapshot_timeout = "10m"
-failure_log_lines = 20
 default_pids_limit = 512
 bind_mount_allowlist = []
 dns_blackhole = "192.0.2.1"
@@ -58,7 +45,7 @@ published_port_address = "127.0.0.1"
 pull_always = false
 
 # The images Heracles builds, one table each. A build_args table in the home's
-# file, such as [deployment.images.frr.build_args], replaces the default of an
+# file, such as [deployment.images.network.build_args], replaces the default of an
 # ARG of the image's Dockerfile, a pinned input; Settings lists them.
 [deployment.images.runner]
 image = "heracles/node-runner:latest"
@@ -70,9 +57,9 @@ image = "heracles/qemu-runner:latest"
 context = "runners/qemu-runner"
 dockerfile = ""
 
-[deployment.images.frr]
-image = "heracles/frr:latest"
-context = "runners/frr"
+[deployment.images.network]
+image = "heracles/network:latest"
+context = "runners/network"
 dockerfile = ""
 
 [deployment.images.openplc]
@@ -84,11 +71,7 @@ dockerfile = "openplc-runner/Dockerfile"
 # Written by the server. A relative default is resolved under the home, like the
 # vcs repository roots.
 work_dir = "var/wireless"
-daemon_stop_timeout = "3s"
 radio_rename_timeout = "5s"
-radio_rename_poll_interval = "50ms"
-daemon_start_grace = "500ms"
-daemon_log_tail_bytes = 2048
 
 [signal]
 max_connections = 64
@@ -100,41 +83,28 @@ exchange_timeout = "5s"
 start_margin = "200ms"
 start_timeout = "60s"
 
-[can]
-tx_queue_frames = 64
-restart = "100ms"
-
 [ethernet]
 netem_limit = 1000
 
 [management]
-import_max_bytes = 67108864
-download_chunk_bytes = 65536
 max_file_bytes = 1048576
 node_code_max_bytes = 67108864
 vm_image_max_bytes = 17179869184
 upload_dir = "var/uploads"
-upload_chunk_bytes = 4194304
-upload_ttl = "1h"
 max_upload_sessions = 8
 
 [vcs]
 local_repository_roots = ["repositories"]
 author_name = ""
 author_email = ""
-import_max_bytes = 268435456
-import_max_objects = 200000
+transfer_max_bytes = 268435456
+transfer_max_objects = 200000
 subtree_max_files = 5000
 subtree_max_file_bytes = 67108864
 subtree_max_bytes = 268435456
-subtree_max_path_bytes = 1024
-branch_name_max_bytes = 200
 diff_max_bytes = 262144
-diff_max_file_bytes = 1048576
 diff_timeout = "2s"
 operation_timeout = "120s"
-preparation_ttl = "15m"
-commit_message_max_bytes = 65536
 history_page_size = 50
 
 [github]
@@ -143,37 +113,18 @@ client_id = "Iv23li8W5uhAcLkCqPyi"
 app_slug = "heracles-cps"
 use_environment_proxy = false
 request_timeout = "15s"
-max_response_bytes = 65536
-retry_limit = 3
-retry_backoff = "2s"
-refresh_margin = "5m"
 session_idle_timeout = "2h"
 session_max_lifetime = "12h"
 max_sessions = 32
-session_poll_interval = "5s"
-attempt_poll_interval = "2s"
-fetch_max_bytes = 268435456
-fetch_max_objects = 200000
-object_max_bytes = 67108864
-push_max_bytes = 268435456
-listing_max_bytes = 8388608
 remote_operation_timeout = "300s"
-remote_stale_after = "15m"
-remote_message_max_bytes = 512
-pull_request_response_max_bytes = 4194304
 
 [diagnostics]
-hwsim_module = "mac80211_hwsim"
 min_free_bytes = 21474836480
 # Each check's budget. One that asks about a device starts a container.
 check_timeout = "15s"
 
-[host_usage]
-sample_window = "500ms"
-
 [hardware]
 image = "alpine:3.20"
-idle_cmd = ["sleep", "infinity"]
 handshake_timeout = "5s"
 
 # The home's file declares the host's own ports and devices:
@@ -185,13 +136,10 @@ handshake_timeout = "5s"
 [logging]
 level = "info"
 format = "text"
-color = true
 io_snapshot_interval = "1s"
 
 [observer]
-chunk_bytes = 47185920
 min_free_bytes = 2147483648
-space_check_interval = "1s"
 signal_sample_interval = "100ms"
 actor_workspace = "/home/agent/workspace"
 media_queue_records = 65536
@@ -199,9 +147,6 @@ media_queue_records = 65536
 [observer.model_proxy]
 enabled = false
 listen = "0.0.0.0:8090"
-read_header_timeout = "5s"
-read_timeout = "30s"
-idle_timeout = "120s"
 allowed_paths = ["/chat/completions", "/completions", "/embeddings", "/models"]
 failover_errors = 3
 max_request_bytes = 8388608

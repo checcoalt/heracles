@@ -69,9 +69,9 @@ export function useLocalFiles(
       }));
       setFiles((fs) => [...fs.filter((f) => !added.some((a) => a.path === f.path)), ...added]);
     },
-    onCreateFile: (path) => {
-      setFiles((fs) => [...fs, { path, size: 0, git: 'added' }]);
-      setContents((c) => ({ ...c, [path]: '' }));
+    onCreateFile: (path, content = '') => {
+      setFiles((fs) => [...fs, { path, size: new Blob([content]).size, git: 'added' }]);
+      setContents((c) => ({ ...c, [path]: content }));
     },
     onCreateFolder: (path) => {
       setFolders((ds) => [...ds, path]);

@@ -11,7 +11,6 @@ export type {
   ModelProviderConfig,
   NetworkConfig,
   NodeConfig,
-  NodeSignal,
   ProtocolConfig,
   ProtocolSignal,
   RoutingProtocol,
@@ -70,8 +69,7 @@ export function tabsFor(cfg: NodeConfig): TabId[] {
   if (cfg.runtime === 'vm') return [...tabs, 'vm'];
   if (cfg.runtime === 'hardware') return [...tabs, 'hardware'];
   tabs.push('container', 'security');
-  // A network node may run a program of its own, which leaves no rules to set.
-  if (cfg.runner && (cfg.runner !== 'network' || cfg.network.mode)) tabs.push(cfg.runner);
+  if (cfg.runner) tabs.push(cfg.runner);
   if (cfg.runner === 'openplc' || cfg.runner === 'plant' || cfg.runner === 'controller')
     tabs.push('signals', 'protocols');
   if (cfg.draft.image.actor) tabs.push('actor');
@@ -85,6 +83,9 @@ export function tabOfKey(key: string): TabId {
   if (key.startsWith('image.')) return 'container';
   if (key.startsWith('iface.') || key === 'gateway' || key === 'resolver') return 'interfaces';
   if (key.startsWith('network.')) return 'network';
+  if (key.startsWith('plant.')) return 'plant';
+  if (key.startsWith('controller.')) return 'controller';
+  if (key.startsWith('hardware.')) return 'hardware';
   if (key.startsWith('proxy.')) return 'proxy';
   if (key.startsWith('dns.')) return 'dns';
   if (key.startsWith('provider')) return 'actor';
@@ -100,6 +101,29 @@ const RESERVED = /^(htx-|vrrp4-|(vmbr|vmtap)\d+$)/;
 /** A unicast MAC: the first byte is even. */
 const MAC = /^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$/i;
 
+/** What the model of a plant lacks when none is chosen. */
+const NO_MODEL = {
+  script: 'Choose the script.',
+  fmu: 'Choose the FMU.',
+  device: 'Enter the name of the device.',
+};
+
+/** What is wrong in a plant: its model, and the signals a real device lists. */
+function plantErrors(plant: NodeConfig['plant']): Record<string, string> {
+  const e: Record<string, string> = {};
+  const file = plant.files[plant.model];
+  if (!file) e['plant.file'] = NO_MODEL[plant.model];
+  if (plant.model !== 'device') return e;
+  if (file.startsWith('/')) e['plant.file'] = 'Enter its name in Settings, not its path.';
+  for (const side of ['sensors', 'actuators'] as const)
+    plant[side].forEach((name, n) => {
+      if (!name) e[`signals.${side}.${String(n)}`] = 'Fill this in, or remove it.';
+      else if (plant[side].indexOf(name) < n)
+        e[`signals.${side}.${String(n)}`] = `Another ${side.slice(0, -1)} has this name.`;
+    });
+  return e;
+}
+
 /** The problems of a draft, keyed by field; `taken` holds the other nodes' names, `library` the protocols. */
 export function checkNode(
   name: string,
@@ -112,7 +136,6 @@ export function checkNode(
   if (name === '') e.name = 'Enter a name.';
   else if (!NAME.test(name)) e.name = NAME_ERROR;
   else if (taken.has(name)) e.name = `A node is already named ${name}.`;
-  if (cfg.url && !/^https?:\/\/\S+$/.test(cfg.url)) e.url = 'Use an http or https address.';
   const names = new Set<string>();
   interfaces.forEach((i, n) => {
     if (!IFACE.test(i.name))
@@ -146,6 +169,9 @@ export function checkNode(
       if (!isPort(port)) e[`proxy.ports.${String(n)}`] = 'Enter a port, from 1 to 65535.';
     });
   }
+  if (cfg.runner === 'controller' && !cfg.controller.script) e['controller.script'] = NO_MODEL.script;
+  if (cfg.runtime === 'hardware' && !cfg.hardware.port) e['hardware.port'] = 'Enter the name of the port.';
+  if (cfg.runner === 'plant') Object.assign(e, plantErrors(cfg.plant));
   Object.assign(e, networkErrors(cfg.network));
   if (cfg.runner === 'dns')
     Object.assign(
@@ -178,12 +204,13 @@ function ifaceText(i: NodeInterface, linkedTo: string | undefined): string {
   return [i.name, i.address, where].filter(Boolean).join(' ');
 }
 
-/** Only what differs from the defaults, one row per tab; a row opens its tab. */
+/** Only what differs from the defaults, one row per tab; a row opens its tab. `signals` counts those of its code. */
 export function summaryRows(
   interfaces: readonly NodeInterface[],
   cfg: NodeConfig,
   farEnd: (iface: string) => string | undefined,
   protocols: readonly ProtocolType[],
+  signals: { inputs: number; outputs: number },
 ): SummaryRow[] {
   const rows: SummaryRow[] = [];
   const parts = interfaces.map((i) => ifaceText(i, farEnd(i.name)));
@@ -196,22 +223,23 @@ export function summaryRows(
         .filter(Boolean)
         .join(', '),
     });
-  if (cfg.runner === 'plant' && cfg.plant.file) rows.push({ tab: 'plant', text: cfg.plant.file });
+  const model = cfg.plant.files[cfg.plant.model];
+  if (cfg.runner === 'plant' && model) rows.push({ tab: 'plant', text: model });
   if (cfg.runner === 'controller' && cfg.controller.script)
     rows.push({ tab: 'controller', text: cfg.controller.script });
   if (cfg.runner === 'proxy' && cfg.proxy.upstream)
     rows.push({ tab: 'proxy', text: `${cfg.proxy.upstream} on ${cfg.proxy.ports.join(', ') || 'no port'}` });
   if (cfg.runner === 'dns' && cfg.dns.length > 0)
     rows.push({ tab: 'dns', text: `${String(cfg.dns.length)} records` });
-  if (cfg.runner === 'network' && cfg.network.mode) {
+  if (cfg.runner === 'network') {
     const n = cfg.network;
     const on = [n.mode, ...n.protocols, n.nat ? `NAT out of ${n.nat}` : '', n.wireguard ? 'WireGuard' : ''];
     rows.push({ tab: 'network', text: on.filter(Boolean).join(', ') });
   }
-  if (cfg.inputs.length + cfg.outputs.length > 0)
+  if (signals.inputs + signals.outputs > 0)
     rows.push({
       tab: 'signals',
-      text: `${String(cfg.inputs.length)} inputs, ${String(cfg.outputs.length)} outputs`,
+      text: `${count(signals.inputs, 'input')}, ${count(signals.outputs, 'output')}`,
     });
   if (cfg.protocols.length > 0)
     rows.push({

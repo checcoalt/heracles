@@ -78,7 +78,6 @@ const NODES: Record<string, Node> = {
     resources: { cpu: 2, memoryMib: 2048 },
     security: {
       capAdd: ['NET_ADMIN'],
-      usernsMode: 'host',
       securityOpt: ['seccomp=unconfined'],
       allowNewPrivileges: true,
     },
@@ -92,7 +91,6 @@ const NODES: Record<string, Node> = {
         allowInsecureHttp: true,
       },
     ],
-    url: 'http://{ip}:8080',
   }),
   vm: create(NodeSchema, {
     name: 'hmi-1',
@@ -139,10 +137,9 @@ describe('configFromWire and configured', () => {
     expect(out.vm).toBeUndefined();
   });
 
-  it('reads the runner, signals and protocol settings the dialog shows', () => {
+  it('reads the runner and protocol settings the dialog shows', () => {
     const cfg = configFromWire(NODES.openplc ?? create(NodeSchema));
     expect(cfg.runner).toBe('openplc');
-    expect(cfg.inputs).toEqual([{ signal: 'LIT101', at: '%IW0' }]);
     expect(cfg.protocols[0]).toMatchObject({
       protocol: 'modbus_tcp',
       settings: { port: '502', byte_order: 'big' },
@@ -203,6 +200,45 @@ describe('configFromWire and configured', () => {
       expect(out.egress).toBeUndefined();
       expect(out.configured).toEqual(['actor', 'egress']);
     }
+  });
+
+  it('writes the signals of a real device, and none for a model that declares its own', () => {
+    const plant = create(NodeSchema, {
+      runtime: 'plant',
+      plant: { source: { case: 'device', value: 'mcu-a' }, sensors: ['level'] },
+    });
+    const cfg = configFromWire(plant);
+    expect(cfg.plant).toMatchObject({ model: 'device', sensors: ['level'], actuators: [] });
+    const own = configured(plant, { ...cfg, plant: { ...cfg.plant, actuators: ['valve'] } });
+    expect(own.plant).toMatchObject({ sensors: ['level'], actuators: ['valve'] });
+    expect(own.configured).toEqual(['plant']);
+    const files = { ...cfg.plant.files, script: 'files/plant.py' };
+    const script = configured(plant, { ...cfg, plant: { ...cfg.plant, model: 'script', files } });
+    expect(script.plant).toMatchObject({
+      source: { case: 'script', value: 'files/plant.py' },
+      sensors: [],
+      actuators: [],
+    });
+  });
+
+  it('adds packages to the image of a plant, and takes the image away with the last one', () => {
+    const plant = create(NodeSchema, { runtime: 'plant' });
+    const added = configured(plant, withImage(configFromWire(plant), { pip: ['numpy'] }));
+    expect(added.image?.source).toMatchObject({ case: 'packages', value: { base: '', pip: ['numpy'] } });
+    expect(added.configured).toEqual(['image']);
+    const none = configured(added, withImage(configFromWire(added), { pip: [] }));
+    expect(none.image).toBeUndefined();
+  });
+
+  it('writes the model providers in the order they are tried', () => {
+    const actor = create(NodeSchema, {
+      runtime: 'image',
+      actor: true,
+      modelProviders: [{ name: 'a' }, { name: 'b' }],
+    });
+    const cfg = configFromWire(actor);
+    const out = configured(actor, { ...cfg, providers: cfg.providers.toReversed() });
+    expect(out.modelProviders.map((p) => p.name)).toEqual(['b', 'a']);
   });
 
   it('knows the runner of a node with no settings yet, and writes its first', () => {

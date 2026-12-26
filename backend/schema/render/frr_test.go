@@ -116,7 +116,7 @@ func TestFRRConfFull(t *testing.T) {
 	}
 }
 
-// TestFRRBlock checks FRR is guarded, its daemons enabled, the config
+// TestFRRBlock checks FRR's daemons are enabled, the config
 // written through a quoted heredoc and its log followed.
 func TestFRRBlock(t *testing.T) {
 	if got := frrBlock(&schema.NetworkDeviceConfig{}); got != nil {
@@ -124,7 +124,6 @@ func TestFRRBlock(t *testing.T) {
 	}
 	got := strings.Join(frrBlock(fullRoutingDevice()), "\n")
 	for _, want := range []string{
-		"[ -x /usr/lib/frr/frrinit.sh ] ||",
 		"sed -i 's/^ospfd=no$/ospfd=yes/' /etc/frr/daemons",
 		"sed -i 's/^vrrpd=no$/vrrpd=yes/' /etc/frr/daemons",
 		"cat > /etc/frr/frr.conf <<'EOF'\nfrr defaults traditional",

@@ -1,7 +1,7 @@
 /** How a custom node type runs: a container from an image, or a QEMU guest. */
 export type Runtime = 'image' | 'vm';
 
-/** Where a container image comes from; `packages` is read-only here. */
+/** Where a container image comes from: a registry, a Dockerfile, or packages added to a base image. */
 export type ImageSource = 'ref' | 'dockerfile' | 'packages';
 
 /** Outbound access beyond the simulation. */
@@ -27,13 +27,17 @@ export interface VmTraits {
 
 /** The container part of a type. */
 export interface ImageSpec {
+  /** The runtime the backend gives the node, which says what sources it takes (see imageSources). */
+  wireRuntime: string;
   source: ImageSource;
   /** A registry reference, for `ref`. */
   ref: string;
   /** The Dockerfile text, for `dockerfile`. */
   dockerfile: string;
-  /** For `packages`: the base image and the package list, shown read-only. */
-  packages?: { base: string; list: readonly string[] };
+  /** For `packages`: the image they are added to, empty for the one of Heracles, and what is installed. */
+  base: string;
+  apt: readonly string[];
+  pip: readonly string[];
   ports: readonly string[];
   /** Files and folders the container gets: "files/app.conf:/etc/app.conf:copy", "/srv/data:/data:rw". */
   binds: readonly string[];
@@ -49,8 +53,6 @@ export interface ImageSpec {
   user: string;
   pidsLimit: number | null;
   cmd: readonly string[];
-  /** Set on a network device: it runs the script of its settings, so it takes no command. */
-  networkDevice?: boolean;
   env: readonly string[];
 }
 
@@ -78,7 +80,6 @@ export interface CustomNodeType {
   /** What it does (network, control...): its color and its place in the canvas palette; empty for none. */
   category: string;
   runtime: Runtime;
-  url: string;
   resolver: string;
   image?: ImageSpec;
   vm?: VmSpec;

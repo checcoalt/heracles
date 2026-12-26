@@ -83,7 +83,7 @@ topology fails only on what the model cannot hold: a malformed bind or published
 a shape. A `PutTopology` without a `topology` is InvalidArgument; an empty one is saved.
 A node type that cannot be used is listed with a `load_error` and no node; `custom` marks the user's own.
 A node's empty repeated field (cmd, env, binds, published ports, protocols, interfaces,
-model providers) arrives as an unset list and an empty `url` as an unset url: the node has none. Whether that is its
+model providers) arrives as an unset list: the node has none. Whether that is its
 own choice or its type's default is in `configured`.
 
 ## Data flows
@@ -159,7 +159,7 @@ that ends cleanly is an operation that succeeded, or a deploy that was stopped. 
 as when the backend stops, ends with that error. `DownloadDeployLog`
 sends the events of the last deploy as the other streams do.
 `sendChunks` sends a file the client reads (`DownloadObservedFile`, `DownloadScenarioFile`, `Logs`)
-in frames of `management.download_chunk_bytes`, each full but the last, none for an empty file; a read
+in frames of 64 KiB, each full but the last, none for an empty file; a read
 failure is mapped like any error, a send failure ends the stream as it is. A log that is followed is
 the exception: each frame leaves as soon as the node has written something. The bytes are the node's
 own, cut anywhere, so a client that shows lines joins them.
@@ -242,14 +242,13 @@ booting, whose display page asks again every moment, and at `WARN` for any other
 
 ## Boundaries
 
-- **Configuration.** `HandlerOptions` reads `management.upload_chunk_bytes` and
-  `management.max_file_bytes`; the size of a frame or a write of a file is `management.download_chunk_bytes`
+- **Configuration.** `HandlerOptions` takes `management.max_file_bytes`
   ([`[management]`](../../config-reference.md#management)). `OriginPolicy` takes
   `api.allowed_origins` ([`[api]`](../../config-reference.md#api)), and the node WebSockets
   `api.node_socket_timeout`, the limit on opening their session and on each write to it. The static site serves `paths.frontend_dist_dir`
   ([`[paths]`](../../config-reference.md#paths)).
-- **Fixed bounds.** A request message is read up to the largest of 16 MiB,
-  `management.upload_chunk_bytes` and `management.max_file_bytes`, plus 64 KiB. A node WebSocket takes
+- **Fixed bounds.** A request message is read up to the larger of 16 MiB
+  and `management.max_file_bytes`, plus 64 KiB. A node WebSocket takes
   and sends at most 32 KiB in one message.
 - **Host resources.** None directly: every host effect goes through the orchestration services. The
   static site reads files under `paths.frontend_dist_dir`, which a browser keeps when they are named

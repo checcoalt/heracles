@@ -233,8 +233,8 @@ class ManagementServiceServicer:
         equal the number of bytes the session already holds, so a repeated or
         reordered call is refused instead of corrupting the payload. A slice that
         is refused or cannot be written ends the session: the upload starts again
-        from BeginUpload. A session with no AppendUpload for
-        management.upload_ttl is deleted with its bytes.
+        from BeginUpload. A session with no AppendUpload for an
+        hour is deleted with its bytes.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

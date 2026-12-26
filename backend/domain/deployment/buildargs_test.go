@@ -58,7 +58,7 @@ func buildContext(t *testing.T, dockerfile string) string {
 // are marked, and an override the Dockerfile lacks is listed last.
 func TestDeclaredArgs(t *testing.T) {
 	img := FrameworkImage{
-		Ref:        "heracles/frr:test",
+		Ref:        "heracles/network:test",
 		ContextDir: buildContext(t, "ARG B=2\nARG A=1\nARG C\nFROM scratch\n"),
 		BuildArgs:  map[string]string{"A": "9", "Z": "x", "Y": "y"},
 	}
@@ -101,21 +101,20 @@ func TestCheckBuildArgs(t *testing.T) {
 // image is built with its overrides, and an override its Dockerfile does not
 // declare fails before anything is built.
 func TestBuildImagesPassesOverridesAndRefusesUndeclared(t *testing.T) {
-	node := schema.Node{Name: "r1", Runtime: schema.RuntimeNetwork,
-		Image: &schema.ImageSource{Packages: &schema.ImagePackages{Apt: []string{"iproute2"}}}}
+	node := schema.Node{Name: "r1", Runtime: schema.RuntimeNetwork}
 	dir := buildContext(t, "ARG FRR_VERSION=frr-1\nFROM scratch\n")
 
 	cfg := testManagerConfig()
-	cfg.Framework[FrameworkFRR] = FrameworkImage{Ref: testFRRImage, ContextDir: dir, BuildArgs: map[string]string{"FRR_VERSION": "frr-2"}}
+	cfg.Framework[FrameworkNetwork] = FrameworkImage{Ref: testNetworkImage, ContextDir: dir, BuildArgs: map[string]string{"FRR_VERSION": "frr-2"}}
 	f := &fakeDeployer{}
 	if err := NewManager(f, testScenarioID, cfg).BuildImages(context.Background(), []schema.Node{node}, quiet); err != nil {
 		t.Fatalf("BuildImages: %v", err)
 	}
-	if f.buildSpecs[0].Tag != testFRRImage || !reflect.DeepEqual(f.buildSpecs[0].Args, map[string]string{"FRR_VERSION": "frr-2"}) {
-		t.Fatalf("first build = %+v, want the FRR image with its override", f.buildSpecs[0])
+	if f.buildSpecs[0].Tag != testNetworkImage || !reflect.DeepEqual(f.buildSpecs[0].Args, map[string]string{"FRR_VERSION": "frr-2"}) {
+		t.Fatalf("first build = %+v, want the network image with its override", f.buildSpecs[0])
 	}
 
-	cfg.Framework[FrameworkFRR] = FrameworkImage{Ref: testFRRImage, ContextDir: dir, BuildArgs: map[string]string{"FRR_VERSON": "frr-2"}}
+	cfg.Framework[FrameworkNetwork] = FrameworkImage{Ref: testNetworkImage, ContextDir: dir, BuildArgs: map[string]string{"FRR_VERSON": "frr-2"}}
 	f = &fakeDeployer{}
 	err := NewManager(f, testScenarioID, cfg).BuildImages(context.Background(), []schema.Node{node}, quiet)
 	if err == nil || !strings.Contains(err.Error(), "FRR_VERSON") || len(f.built) != 0 {
@@ -128,7 +127,7 @@ func TestBuildImagesPassesOverridesAndRefusesUndeclared(t *testing.T) {
 func TestOpenPLCCompilerRefusesUndeclaredBuildArg(t *testing.T) {
 	f := &fakeDeployer{}
 	image := FrameworkImage{Ref: testOpenPLCImage, ContextDir: buildContext(t, "ARG UV_IMAGE=uv\n"), BuildArgs: map[string]string{"NOPE": "x"}}
-	_, err := NewOpenPLCCompiler(f, testHomeID, image, time.Second, testOpenPLCProjectMaxBytes, 512, 20).Program(context.Background(), openPLCProject(t, "a"))
+	_, err := NewOpenPLCCompiler(f, testHomeID, image, time.Second, testOpenPLCProjectMaxBytes, 512).Program(context.Background(), openPLCProject(t, "a"))
 	if err == nil || !strings.Contains(err.Error(), "NOPE") || len(f.built) != 0 || len(f.deployed) != 0 {
 		t.Fatalf("Program = %v, built %v, deployed %d; want a refusal first", err, f.built, len(f.deployed))
 	}
@@ -140,7 +139,7 @@ var repoRoot = filepath.Join("..", "..", "..")
 // buildArgImages names each [deployment.images.<image>] table and the
 // image's build context and Dockerfile.
 var buildArgImages = []struct{ table, context, dockerfile string }{
-	{"frr", "runners/frr", ""},
+	{"network", "runners/network", ""},
 	{"openplc", "runners", "openplc-runner/Dockerfile"},
 	{"runner", "runners/node-runner", ""},
 	{"qemu", "runners/qemu-runner", ""},

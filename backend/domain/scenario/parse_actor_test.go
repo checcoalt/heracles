@@ -30,7 +30,7 @@ nodes:
 	}
 
 	cases := map[string]string{
-		"non-image runtime": strings.Replace(y, "    image: img\n", "    runtime: network\n    image: frr\n", 1),
+		"non-image runtime": strings.Replace(y, "    image: img\n", "    runtime: network\n    network_device: {mode: switch}\n", 1),
 		"authored egress":   y + "    egress:\n      mode: internet\n",
 	}
 	for name, doc := range cases {

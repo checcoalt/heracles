@@ -17,6 +17,7 @@ const CTX = {
   aps: [],
   buses: [{ name: 'can-a', members: ['plc-1', 'ecu-1'] }],
   files: ['files/plc/plc1.st'],
+  fileUsers: new Map(),
   dnsNodes: [],
   protocols: SAMPLE_PROTOCOLS,
   networkScript: () => Promise.resolve(''),
@@ -174,7 +175,6 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(next.interfaces[0]).toMatchObject({
       role: 'station',
       ssid: 'plant',
-      frequencyMhz: 5180,
       security: 'wpa2-enterprise',
       enterprise: { eap: 'peap-mschapv2', identity: 'plc-1', password: 'pw' },
     });
@@ -272,7 +272,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     const onSaveType = vi.fn();
-    const linux = { runtime: 'image', env: ['LOG=info'], url: 'http://localhost:3000' };
+    const linux = { runtime: 'image', env: ['LOG=info'], resolver: '10.10.0.53' };
     const descriptor = create(NodeTypeSchema, { id: 'linux', node: linux });
     const wire = create(NodeSchema, { ...linux, type: 'linux', env: ['LOG=debug'], configured: ['env'] });
     const node = { ...plc, name: 'box', type: 'Linux', wire, descriptor };
@@ -288,21 +288,41 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     );
     await user.click(screen.getByRole('button', { name: 'Save to My nodes', hidden: true }));
     expect(onSaveType).toHaveBeenCalledOnce();
-    const url = screen.getByRole('textbox', { name: /^Web GUI/, hidden: true });
-    await user.clear(url);
-    await user.type(url, 'http://localhost:9000');
+    await user.click(tab('Interfaces'));
+    const resolver = screen.getByLabelText(/^DNS resolver/);
+    await user.clear(resolver);
+    await user.type(resolver, '10.10.0.54');
+    await user.click(tab('Overview'));
     const reset = (field: string) =>
       screen.queryByRole('button', { name: `Reset ${field} to default`, hidden: true });
-    expect(reset('Web GUI')).not.toBeNull();
+    expect(reset('Resolver')).not.toBeNull();
     const env = reset('Environment variables');
     if (!env) throw new Error('env is not listed as changed');
     await user.click(env);
     expect(reset('Environment variables')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof node];
-    expect(next.wire).toMatchObject({ env: ['LOG=info'], configured: ['url'] });
+    expect(next.wire).toMatchObject({ env: ['LOG=info'], configured: ['resolver'] });
     expect(configFromWire(next.wire).draft.image.env).toEqual(['LOG=info']);
-    expect(configFromWire(next.wire).url).toBe('http://localhost:9000');
+    expect(configFromWire(next.wire).resolver).toBe('10.10.0.54');
+  });
+
+  it('links the web address its first published port gives a node', () => {
+    const dialog = (publishedPorts: string[]) => (
+      <NodeConfigDialog
+        node={{ ...plc, wire: create(NodeSchema, { runtime: 'image', publishedPorts }) }}
+        taken={new Set()}
+        ctx={CTX}
+        onSave={vi.fn()}
+        onClose={() => undefined}
+      />
+    );
+    const { unmount } = render(dialog(['514:514/udp', '8080:80/tcp']));
+    const link = screen.getByRole('link', { name: 'http://localhost:8080', hidden: true });
+    expect(link.getAttribute('href')).toBe('http://localhost:8080');
+    unmount();
+    render(dialog([]));
+    expect(screen.queryByText('Web GUI')).toBeNull();
   });
 
   it('keeps what was saved elsewhere while it was open, writing only its own edits', async () => {
@@ -312,17 +332,17 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
       <NodeConfigDialog node={node} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />
     );
     const { rerender } = render(dialog(plc));
-    const url = screen.getByRole('textbox', { name: /^Web GUI/, hidden: true });
-    await user.type(url, 'http://localhost:9000');
+    await user.click(tab('Interfaces'));
+    await user.type(screen.getByLabelText(/^DNS resolver/), '10.10.0.54');
     const wire = create(NodeSchema, { ...plc.wire, gateway: '10.10.0.1', configured: ['gateway'] });
     rerender(dialog({ ...plc, name: 'plc-9', interfaces: [], wire }));
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
     expect(next).toMatchObject({ name: 'plc-9', interfaces: [] });
     expect(next.wire).toMatchObject({
-      url: 'http://localhost:9000',
+      resolver: '10.10.0.54',
       gateway: '10.10.0.1',
-      configured: ['gateway', 'url'],
+      configured: ['gateway', 'resolver'],
     });
   });
 
@@ -349,7 +369,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     screen.getByText('Enter an image, such as nginx:1.27.');
   });
 
-  it('shows the package list of an image, and wants the image that replaces it', async () => {
+  it('shows the packages of an image, and wants the image that replaces it', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     const wire = create(NodeSchema, {
@@ -366,12 +386,28 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
       />,
     );
     await user.click(tab('Container'));
-    screen.getByText('debian:12');
+    screen.getByDisplayValue('debian:12');
+    screen.getByDisplayValue('nmap');
     expect(screen.queryByRole('textbox', { name: 'Dockerfile', hidden: true })).toBeNull();
     await user.click(screen.getByRole('radio', { name: /^Dockerfile/, hidden: true }));
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     expect(onSave).not.toHaveBeenCalled();
     screen.getByText('Write the Dockerfile, or load one from a file.');
+  });
+
+  it.each(['network', 'proxy', 'dns'])('offers no image to a %s node', async (runtime) => {
+    render(
+      <NodeConfigDialog
+        node={{ ...plc, wire: create(NodeSchema, { runtime }) }}
+        taken={new Set()}
+        ctx={CTX}
+        onSave={vi.fn()}
+        onClose={() => undefined}
+      />,
+    );
+    await userEvent.click(tab('Container'));
+    screen.getByText('It runs the image of Heracles, which cannot be changed.');
+    expect(screen.queryByRole('radio', { name: /^Package list/, hidden: true })).toBeNull();
   });
 
   it('offers what the backend takes: AI actor on plain containers, a resolver set by address', async () => {
@@ -530,6 +566,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
         taken={new Set()}
         ctx={CTX}
         deployed
+        locked="Stop the scenario to change the topology."
         runtime={{ state: 'Running', facts: [['eth1', '10.10.0.11/24']] }}
         onSave={() => undefined}
         onClose={() => undefined}
@@ -538,7 +575,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(tab('Overview').getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('Running')).toBeTruthy();
     expect(screen.queryByRole('tab', { name: /^Runtime/, hidden: true })).toBeNull();
-    expect(screen.getByText('Running. Stop the scenario to change the configuration.')).toBeTruthy();
+    expect(screen.getByText('Stop the scenario to change the topology.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save', hidden: true })).toBeNull();
   });
 
@@ -562,6 +599,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
         ctx={CTX}
         links={link ? [link] : []}
         deployed
+        locked="Stop the scenario to change the topology."
         onSave={() => undefined}
         onClose={() => undefined}
       />,
@@ -576,6 +614,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
       expect(cfgLink.hasAttribute('disabled')).toBe(false);
       await user.click(cfgLink);
       expect(cfgLink.getAttribute('aria-expanded')).toBe('true');
+      expect(screen.getByText(/dialog of a running link changes those in force/)).toBeTruthy();
     }
     unmount();
 

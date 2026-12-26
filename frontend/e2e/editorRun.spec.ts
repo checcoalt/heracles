@@ -158,7 +158,7 @@ test('A node restarts in one click, from its card and from its menu', async ({ p
   });
   const plc = page.locator('[data-node="plc-1"] .sc-topo-node__body');
   await plc.hover();
-  await page.getByRole('button', { name: 'Restart plc-1' }).click();
+  await page.getByRole('button', { name: 'Restart node' }).click();
   await expect(toast(page, 'Restarted plc-1.')).toBeVisible();
   await plc.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Restart node' }).click();

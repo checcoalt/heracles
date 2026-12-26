@@ -314,7 +314,7 @@ func TestControlHandlerConfigView(t *testing.T) {
 		API:   config.API{Address: "0.0.0.0:9090", AllowedOrigins: []string{"http://a", "http://b"}},
 	}
 	running := &config.AppConfig{Paths: config.Paths{ScenariosDir: "boot_scenarios"}}
-	client := newTestClient(t, &fakeControl{configView: orchestration.ConfigView{Saved: saved, Running: running, BuildArgs: []orchestration.FrameworkBuildArgs{{Image: "frr"}}}})
+	client := newTestClient(t, &fakeControl{configView: orchestration.ConfigView{Saved: saved, Running: running, BuildArgs: []orchestration.FrameworkBuildArgs{{Image: "network"}}}})
 
 	got, err := client.GetConfig(context.Background(), connect.NewRequest(&heraclesv1.GetConfigRequest{}))
 	if err != nil {
@@ -328,7 +328,7 @@ func TestControlHandlerConfigView(t *testing.T) {
 	if keys.GetValues()["api.address"] != "0.0.0.0:9090" || !slices.Equal(keys.GetLists()["api.allowed_origins"].GetItems(), []string{"http://a", "http://b"}) {
 		t.Fatalf("saved = %v", keys)
 	}
-	if args := view.GetBuildArgs(); len(args) != 1 || args[0].GetImage() != "frr" {
+	if args := view.GetBuildArgs(); len(args) != 1 || args[0].GetImage() != "network" {
 		t.Fatalf("build args = %v", args)
 	}
 	put, err := client.PutConfig(context.Background(), connect.NewRequest(&heraclesv1.PutConfigRequest{}))
@@ -356,7 +356,7 @@ func TestControlHandlerPutConfig(t *testing.T) {
 	_, err := client.PutConfig(context.Background(), connect.NewRequest(&heraclesv1.PutConfigRequest{
 		Updates: map[string]string{"logging.level": "debug"},
 		ListUpdates: map[string]*heraclesv1.ConfigList{
-			"hardware.idle_cmd": {Items: []string{"iw", "a,b"}},
+			"vcs.local_repository_roots": {Items: []string{"/r", "/a,b"}},
 		},
 		Removals: []string{"hardware.ports.old"},
 	}))
@@ -366,8 +366,8 @@ func TestControlHandlerPutConfig(t *testing.T) {
 	if gotUpdates["logging.level"] != "debug" {
 		t.Fatalf("Control.PutConfig received updates = %v, want logging.level=debug", gotUpdates)
 	}
-	if got := gotLists["hardware.idle_cmd"]; len(got) != 2 || got[1] != "a,b" {
-		t.Fatalf("Control.PutConfig received lists = %v, want [iw a,b]", gotLists)
+	if got := gotLists["vcs.local_repository_roots"]; len(got) != 2 || got[1] != "/a,b" {
+		t.Fatalf("Control.PutConfig received lists = %v, want [/r /a,b]", gotLists)
 	}
 	if len(gotRemovals) != 1 || gotRemovals[0] != "hardware.ports.old" {
 		t.Fatalf("Control.PutConfig received removals = %v, want [hardware.ports.old]", gotRemovals)

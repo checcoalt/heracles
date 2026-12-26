@@ -371,7 +371,7 @@ func TestDamagedScenarioIsDeleted(t *testing.T) {
 			f.importPlant("plant", path)
 			writeFile(t, filepath.Join(f.root, "plant", ".heracles", filepath.FromSlash(damage)), "{")
 			// Read as the listing reads it, in a process that recovers it first.
-			coord, err := sources.New(t.Context(), f.repo, gitOpener{}, slog.New(slog.DiscardHandler), time.Hour)
+			coord, err := sources.New(t.Context(), f.repo, gitOpener{}, slog.New(slog.DiscardHandler))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -432,7 +432,7 @@ func TestAFailedRecoveryCanBeUnlinked(t *testing.T) {
 	path, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	writeFile(t, filepath.Join(f.root, "plant", ".heracles", "git", "transactions", "tx-1", "journal.json"), "{")
-	coord, err := sources.New(t.Context(), f.repo, gitOpener{}, slog.New(slog.DiscardHandler), time.Hour)
+	coord, err := sources.New(t.Context(), f.repo, gitOpener{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

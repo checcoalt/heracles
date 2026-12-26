@@ -177,7 +177,7 @@ func NewLibrary(cfg *config.AppConfig, logger *slog.Logger, coord *sources.Coord
 		guard:     guard,
 		compiler:  compiler,
 		disk:      disk,
-		uploads:   &uploads{sessions: map[string]*uploadSession{}, limits: cfg.Management},
+		uploads:   &uploads{sessions: map[string]*uploadSession{}, limit: cfg.Management.MaxUploadSessions},
 		tutorials: tutorials,
 	}
 }

@@ -15,7 +15,7 @@ import type { ImageBuildArgs } from '../types';
 
 const IMAGE_LABEL: Record<string, string> = {
   runner: 'Node runner',
-  frr: 'FRR router',
+  network: 'Network',
   openplc: 'OpenPLC',
   qemu: 'QEMU',
 };

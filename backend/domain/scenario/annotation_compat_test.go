@@ -66,17 +66,6 @@ annotations:
       w: 120
       h: 90
       path: files/photo.png
-    - id: a7
-      kind: shape
-      x: 90
-      "y": 100
-      w: 60
-      h: 40
-      color: orange
-      label: PLC cell
-      dashed: true
-      geometry: triangle
-      filled: true
 `
 
 // TestLegacyAnnotationsAreWrittenUnchanged checks a descriptor written before
@@ -90,8 +79,8 @@ func TestLegacyAnnotationsAreWrittenUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if len(sc.Annotations) != 7 || sc.Annotations[0].Protocol != "Modbus" || !sc.Annotations[2].Dashed {
-		t.Fatalf("annotations = %+v, want the seven authored ones", sc.Annotations)
+	if len(sc.Annotations) != 6 || sc.Annotations[0].Protocol != "Modbus" || !sc.Annotations[2].Dashed {
+		t.Fatalf("annotations = %+v, want the six authored ones", sc.Annotations)
 	}
 	d := NewDescriptor(sc.Name)
 	d.SetTopology(schema.Topology{Annotations: sc.Annotations})

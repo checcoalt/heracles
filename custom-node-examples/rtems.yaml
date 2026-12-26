@@ -6,7 +6,6 @@ vm:
     kernel_args: "--console=/dev/com1"
     cpu: 1
     memory_mib: 128
-    firmware: bios
     nic: e1000
 ui:
     label: RTEMS RTOS PLC

@@ -144,7 +144,7 @@ func deployGooseOpenPLC(t *testing.T) gooseOpenPLCEnv {
 
 	config := itestConfig(itestImage, runnerDir(t), "", "", openplcItestImage)
 	config.Logging.IOSnapshotIntervalMs = 100
-	config.OpenPLCCompiler = NewOpenPLCCompiler(cli, itestHome, config.Framework[FrameworkOpenPLC], 120*time.Second, 64<<20, 0, 20)
+	config.OpenPLCCompiler = NewOpenPLCCompiler(cli, itestHome, config.Framework[FrameworkOpenPLC], 120*time.Second, 64<<20, 0)
 	mgr := NewManager(cli, testScenarioID, config)
 	layout := Layout{Mounts: startedSignalBus(t, []schema.Node{plc, ctl}), SrcDir: srcDir, SpecDir: t.TempDir()}
 	// Registered before Deploy: a partial deploy is torn down too.

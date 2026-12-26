@@ -96,7 +96,7 @@ Each core's ticks split into busy (user, nice, system, irq, softirq, steal) and 
 
 ## Boundaries
 
-- **Configuration keys:** none read directly. The callers pass values from `config.toml`: the simulated-radio module in [`[diagnostics]`](../../../config-reference.md#diagnostics) and the window in [`[host_usage]`](../../../config-reference.md#host_usage).
+- **Configuration keys:** none read directly. The callers pass the kernel module to look for and the window of a CPU sample.
 - **Host resources:** read-only access to the files in `paths`, `statfs`, `adjtimex(2)` with no modes set, and the interface list. One probe has a side effect: `PortInUse` binds the port it checks and closes it at once.
 - **Privileges:** none required.
 

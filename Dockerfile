@@ -73,7 +73,7 @@ COPY tutorials/ ./tutorials/
 COPY runners/.dockerignore ./runners/.dockerignore
 COPY runners/node-runner/ ./runners/node-runner/
 COPY runners/qemu-runner/ ./runners/qemu-runner/
-COPY runners/frr/ ./runners/frr/
+COPY runners/network/ ./runners/network/
 COPY runners/openplc-runner/ ./runners/openplc-runner/
 COPY --from=frontend /src/frontend/dist/ ./frontend/dist/
 COPY --from=backend /out/heracles /usr/local/bin/heracles

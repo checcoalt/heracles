@@ -42,7 +42,7 @@ func (r *remoteFixture) create(req PullRequestRequest) (PullRequestResult, error
 // a restart of the backend does: only what is on disk survives.
 func (r *remoteFixture) restart() {
 	r.t.Helper()
-	coord, err := sources.New(context.Background(), r.repo, gitOpener{}, slog.New(slog.DiscardHandler), time.Hour)
+	coord, err := sources.New(context.Background(), r.repo, gitOpener{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		r.t.Fatal(err)
 	}

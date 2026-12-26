@@ -184,7 +184,7 @@ func TestOpenReadsTheChangesOverTheDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(shipped, append(data, "\n[hardware.ports]\ntheirs = \"eth9\"\n[deployment.images.frr.build_args]\nFRR_VERSION = \"theirs\"\n"...), 0o600); err != nil {
+	if err := os.WriteFile(shipped, append(data, "\n[hardware.ports]\ntheirs = \"eth9\"\n[deployment.images.network.build_args]\nFRR_VERSION = \"theirs\"\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
@@ -196,7 +196,7 @@ PYTHON = "mine"
 [vcs]
 local_repository_roots = []
 [hardware]
-idle_cmd = ["tail"]
+image = "mine:1"
 [hardware.ports]
 mine = "eth1"
 `
@@ -218,7 +218,7 @@ mine = "eth1"
 	want.Paths.ScenariosDir = "/srv/lab"
 	want.Deployment.Images.Runner.BuildArgs = map[string]string{"PYTHON": "mine"}
 	want.VCS.LocalRepositoryRoots = []string{}
-	want.Hardware.IdleCmd, want.Hardware.Ports = []string{"tail"}, map[string]string{"mine": "eth1"}
+	want.Hardware.Image, want.Hardware.Ports = "mine:1", map[string]string{"mine": "eth1"}
 	if !reflect.DeepEqual(*cfg, want) {
 		t.Fatalf("Open = %+v\nwant %+v", *cfg, want)
 	}

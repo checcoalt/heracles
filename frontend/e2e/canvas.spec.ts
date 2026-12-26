@@ -119,6 +119,48 @@ test('the editor opens on the whole topology, a cable dropped beside a node link
   await expect(bodies).toHaveCount(0);
 });
 
+test('two nodes just placed are linked from the menu of one, and one undo takes the link and its ports back', async ({
+  page,
+}) => {
+  const node = { runtime: 'hardware', category: 'field', ui: { label: 'Real device' } };
+  await standInBackend(page, {
+    'ManagementService/GetScenario': scenarioAt({ nodes: [], links: [], layout: {} }),
+    'ManagementService/ListNodeTypes': { types: [{ id: 'real-device', node }] },
+  });
+  await page.goto('/scenarios/modbus-lab');
+  const type = page.getByRole('button', { name: 'Real device', exact: true });
+  await type.dragTo(page.locator('.sc-canvas'), { targetPosition: { x: 200, y: 300 } });
+  await type.dragTo(page.locator('.sc-canvas'), { targetPosition: { x: 600, y: 300 } });
+  await expect(page.locator('[data-pin]')).toHaveCount(0);
+
+  const first = page.locator('[data-node="real-device-1"] .sc-topo-node__body');
+  await first.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Link to/ }).click();
+  await expect(page.getByRole('combobox', { name: 'Filter nodes' })).toBeFocused();
+  await expect(page.getByRole('option', { name: /real-device-2/ })).toContainText('new eth1 to new eth1');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-link]')).toHaveCount(1);
+  await expect(first).toBeFocused();
+  const box = async (selector: string) => {
+    const b = await page.locator(selector).boundingBox();
+    if (!b) throw new Error(`no ${selector}`);
+    return b;
+  };
+  // The two ports face each other.
+  const [near, far] = [
+    await box('[data-node="real-device-1"] [data-pin]'),
+    await box('[data-node="real-device-2"] [data-pin]'),
+  ];
+  const [a, b] = [await box('[data-node="real-device-1"]'), await box('[data-node="real-device-2"]')];
+  expect(near.x).toBeGreaterThan(a.x + a.width / 2);
+  expect(far.x).toBeLessThan(b.x + b.width / 2);
+
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('[data-link], [data-pin]')).toHaveCount(0);
+  await page.keyboard.press('l');
+  await expect(page.getByRole('dialog', { name: 'Link real-device-1' })).toBeVisible();
+});
+
 test('the View menu shows the host and locks the canvas, and an image of the files is drawn', async ({
   page,
 }) => {
@@ -156,4 +198,8 @@ test('the View menu shows the host and locks the canvas, and an image of the fil
   await page.locator('[data-node="plc-1"] .sc-topo-node__body').click();
   await page.keyboard.press('Delete');
   await expect(page.locator('[data-node="plc-1"]')).toBeVisible();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Turn off Lock canvas in the View menu')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Save' })).toHaveCount(0);
 });

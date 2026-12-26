@@ -65,7 +65,7 @@ The control plane wires links into node containers and programs the host's packe
 | `-v <home>:<home>`, `-e HERACLES_HOME=<home>` | The home at the same path inside and outside: node bind sources are paths the host daemon resolves. The startup `home_path` check refuses to start when they differ. |
 | `--mount /lib/modules`, read-only | The kernel module checks read the host's module tree; with `--wireless`, `modprobe` loads from it. |
 | `--cap-add SYS_MODULE`, entrypoint `heracles-wireless` (`--wireless`) | A copy of the binary whose grant adds `cap_sys_module`, raised into `modprobe` to load and unload `mac80211_hwsim` per wifi scenario. It can load any module, so it is opt-in. |
-| `--tty` | The startup banner and checks are colored only on a terminal, so `docker logs` shows them like the log lines. |
+| `--tty` | Output is colored only on a terminal; with it, `docker logs` shows the colors. |
 | `--restart unless-stopped`, `--stop-timeout 90` | Restarts with the daemon, set once the server has answered; leaves time for the teardown. |
 
 The Docker socket is root-equivalent: the container is the trusted control plane, not a sandbox. Do not add `--security-opt no-new-privileges`: it makes the kernel ignore the binary's file capabilities, and the preflight then fails.
@@ -87,7 +87,7 @@ The binary prints a banner and its startup stages ([CLI output conventions](cli-
 
 Modules need only be available: the kernel or the binary loads them when a scenario uses them. On Ubuntu, `mac80211_hwsim` and `vcan` come with `linux-modules-extra-$(uname -r)`.
 
-The first deploy of a scenario builds the node images it needs (`heracles/node-runner`, `heracles/frr`, `heracles/openplc-runner`, `heracles/qemu-runner`) from the framework's `runners/` directory, through the host's daemon. It takes several minutes and needs network access.
+The first deploy of a scenario builds the node images it needs (`heracles/node-runner`, `heracles/network`, `heracles/openplc-runner`, `heracles/qemu-runner`) from the framework's `runners/` directory, through the host's daemon. It takes several minutes and needs network access.
 
 ## Several instances on one host
 

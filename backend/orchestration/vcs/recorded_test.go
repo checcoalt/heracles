@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/orchestration/sources"
@@ -277,7 +276,7 @@ func TestASwitchSucceedsWhenTheOldSourcesCannotBeRemoved(t *testing.T) {
 	f.switchTo("plant", "main")
 	f.switchTo("plant", "feature")
 	want := f.status("plant").Binding
-	coord, err := sources.New(t.Context(), f.repo, gitOpener{}, discardLogger, time.Hour)
+	coord, err := sources.New(t.Context(), f.repo, gitOpener{}, discardLogger)
 	if err != nil {
 		t.Fatal(err)
 	}

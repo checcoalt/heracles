@@ -230,25 +230,21 @@ func newFixture(t *testing.T) *fixture {
 	f.cfg = &config.AppConfig{
 		Paths: config.Paths{ScenariosDir: f.root, NodeTypesDir: t.TempDir(), CustomNodeTypesDir: t.TempDir()},
 		VCS: config.VCS{
-			LocalRepositoryRoots:  []string{f.repos},
-			ImportMaxBytes:        1 << 30,
-			ImportMaxObjects:      100000,
-			SubtreeMaxFiles:       500,
-			SubtreeMaxFileBytes:   1 << 20,
-			SubtreeMaxBytes:       1 << 24,
-			SubtreeMaxPathBytes:   1024,
-			BranchNameMaxBytes:    200,
-			DiffMaxBytes:          1 << 20,
-			DiffMaxFileBytes:      1 << 20,
-			DiffTimeout:           time.Second,
-			OperationTimeout:      30 * time.Second,
-			PreparationTTL:        time.Hour,
-			CommitMessageMaxBytes: 4096,
-			HistoryPageSize:       10,
+			LocalRepositoryRoots: []string{f.repos},
+			TransferMaxBytes:     1 << 30,
+			TransferMaxObjects:   100000,
+			SubtreeMaxFiles:      500,
+			SubtreeMaxFileBytes:  1 << 20,
+			SubtreeMaxBytes:      1 << 24,
+			DiffMaxBytes:         1 << 20,
+			DiffTimeout:          time.Second,
+			OperationTimeout:     30 * time.Second,
+			HistoryPageSize:      10,
 		},
+		Management: config.Management{MaxFileBytes: 1 << 20},
 	}
 	f.repo = storage.NewRepository(f.root, f.cfg.Paths.NodeTypesDir, f.cfg.Paths.CustomNodeTypesDir, nil)
-	coord, err := sources.New(t.Context(), f.repo, gitOpener{}, slog.New(slog.DiscardHandler), time.Hour)
+	coord, err := sources.New(t.Context(), f.repo, gitOpener{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,7 +479,7 @@ func TestRecoveryRunsBeforeFirstAccess(t *testing.T) {
 	f.importPlant("plant", path)
 	// A new process: a fresh coordinator over the same root completes a source
 	// replacement interrupted with src/ moved aside, before the first status read.
-	coord, err := sources.New(t.Context(), f.repo, gitOpener{}, slog.New(slog.DiscardHandler), time.Hour)
+	coord, err := sources.New(t.Context(), f.repo, gitOpener{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

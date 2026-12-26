@@ -24,9 +24,7 @@ import (
 
 // allowBinds lets the nodes of a server bind the host paths under dir.
 func allowBinds(dir string) harness.Option {
-	return harness.EditConfig(func(text string) string {
-		return strings.Replace(text, "bind_mount_allowlist = []", "bind_mount_allowlist = ["+strconv.Quote(dir)+"]", 1)
-	})
+	return harness.Setting("deployment.bind_mount_allowlist = [" + strconv.Quote(dir) + "]")
 }
 
 // putFile writes path of scenario id at its current revision.

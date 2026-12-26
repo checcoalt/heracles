@@ -200,8 +200,9 @@ flowchart LR
     N --> X[applySecurity]
 ```
 
-The image is the profile's framework image or the node's own (`imagePlan`: a registry reference,
-a Dockerfile, or a packages layer tagged by a hash of its Dockerfile). The stage function writes
+The image (`imagePlan`) is the profile's framework image, with the node's packages on top when it has some, or an
+image node's own: a registry reference, a Dockerfile, or packages on a base. What is built from the node is tagged by
+a hash of its Dockerfile. The stage function writes
 the runtime's files under `Layout.SpecDir`: the runner JSON spec for plant, controller and
 openplc nodes (`compileSpec`), the qemu-runner spec and disk mounts for vm nodes
 (`compileVMSpec`, which writes every launch trait explicitly, defaults and the effective CPU
@@ -308,11 +309,10 @@ flowchart TB
 
 - **Configuration.** The package reads no file. The orchestrator fills `ManagerConfig` from
   [`[deployment]`](../../../config-reference.md#deployment) (`images`,
-  `failure_log_lines`, `openplc_step`, `openplc_compile_timeout`, `openplc_project_max_bytes`,
+  `openplc_compile_timeout`, `openplc_project_max_bytes`,
   `default_pids_limit`, `bind_mount_allowlist`, `dns_blackhole`, `published_port_address`,
-  `pull_always`, `cleanup_timeout`, and
-  `opcua_key_bits` and `opcua_certificate_validity` for `EnsureOpcuaPKI`),
-  [`[hardware]`](../../../config-reference.md#hardware) (image, idle command, devices, handshake
+  `pull_always` and `cleanup_timeout`),
+  [`[hardware]`](../../../config-reference.md#hardware) (image, devices, handshake
   timeout), [`[logging]`](../../../config-reference.md#logging) (compiled into every runner spec)
   and [`[signal]`](../../../config-reference.md#signal) (`exchange_timeout`).
 - **Host resources.** Containers, images, one bridge network per scenario and one-shot probe and

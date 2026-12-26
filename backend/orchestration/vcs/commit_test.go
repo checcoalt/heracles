@@ -230,7 +230,7 @@ func TestCommitPreconditions(t *testing.T) {
 	if _, err := f.svc.PrepareCommit(ctx, "plant2", "stale", st.Binding.State, false); !errors.Is(err, sources.ErrStaleRevision) {
 		t.Fatalf("prepare at a stale revision = %v", err)
 	}
-	long := strings.Repeat("m", f.cfg.VCS.CommitMessageMaxBytes+1)
+	long := strings.Repeat("m", maxCommitMessageBytes+1)
 	if _, err := f.svc.Commit(ctx, "plant2", prep.ID, long); !errors.Is(err, ErrLimitExceeded) {
 		t.Fatalf("commit with a long message = %v", err)
 	}
@@ -244,7 +244,7 @@ func TestAReviewLeavesOutOnlyThePatchesThatDoNotFit(t *testing.T) {
 	f.importPlant("plant", path)
 	f.cfg.VCS.DiffTimeout = time.Minute
 	f.cfg.VCS.DiffMaxBytes = 400
-	f.cfg.VCS.DiffMaxFileBytes = 1000
+	f.cfg.Management.MaxFileBytes = 1000
 	writeFile(t, f.src("plant", "files/a-long.txt"), strings.Repeat("a line of text\n", 60))
 	writeFile(t, f.src("plant", "files/b-huge.txt"), strings.Repeat("a line of text\n", 100))
 	writeFile(t, f.src("plant", "files/data.bin"), "\x00\x09")

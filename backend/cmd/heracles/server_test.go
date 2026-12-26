@@ -92,7 +92,6 @@ func TestServeEndsGitHubBeforeDraining(t *testing.T) {
 
 	cfg := githubConfig()
 	cfg.API.Address = addr
-	cfg.API.ReadHeaderTimeout = time.Second
 	cfg.API.ShutdownTimeout = 5 * time.Second
 	logger := slog.New(slog.DiscardHandler)
 	settings := githubauth.SettingsFrom(cfg)
@@ -164,13 +163,12 @@ func TestServeEndsGitHubBeforeDraining(t *testing.T) {
 
 // TestAPIServerKeepsHTTP2StreamsPastReadHeaderTimeout holds an unencrypted
 // HTTP/2 stream -- the gRPC transport of the Python SDK -- open well past the
-// configured ReadHeaderTimeout. Before Go 1.26 net/http left that header
+// ReadHeaderTimeout. Before Go 1.26 net/http left that header
 // deadline armed on a prior-knowledge HTTP/2 connection, so every stream on it
 // died that long after the connection opened, cutting a Deploy mid-build.
 func TestAPIServerKeepsHTTP2StreamsPastReadHeaderTimeout(t *testing.T) {
 	const headerTimeout = 200 * time.Millisecond
-	cfg := &config.AppConfig{API: config.API{ReadHeaderTimeout: headerTimeout}}
-	srv := newAPIServer(cfg, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := newAPIServer(&config.AppConfig{}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		flusher := w.(http.Flusher)
 		for range 10 {
 			_, _ = io.WriteString(w, "tick\n")
@@ -178,6 +176,7 @@ func TestAPIServerKeepsHTTP2StreamsPastReadHeaderTimeout(t *testing.T) {
 			time.Sleep(headerTimeout / 2)
 		}
 	}))
+	srv.ReadHeaderTimeout = headerTimeout
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -324,7 +323,6 @@ func TestShutdownDrainsUnaryRequests(t *testing.T) {
 // breaks one off while its client does not read.
 func TestServerDownloadsAreNotCachedAndEndWithTheStreams(t *testing.T) {
 	cfg := servicesConfig(t)
-	cfg.Management.DownloadChunkBytes = 65536
 	run := filepath.Join(cfg.Paths.ScenariosDir, "demo", "observed", "r1")
 	if err := os.MkdirAll(run, 0o700); err != nil {
 		t.Fatal(err)
@@ -396,7 +394,6 @@ func getOnceListening(url string) *http.Response {
 func serveConfig() *config.AppConfig {
 	cfg := &config.AppConfig{}
 	cfg.API.Address = "127.0.0.1:0"
-	cfg.API.ReadHeaderTimeout = time.Second
 	cfg.API.ShutdownTimeout = time.Second
 	cfg.API.NodeSocketTimeout = time.Second
 	cfg.Paths.ProtocolTypesDir = filepath.Join("..", "..", "..", "protocols")
@@ -419,7 +416,6 @@ func TestServeStartsAndShutsDown(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := serveConfig()
 			cfg.Observer.ModelProxy.Listen = "127.0.0.1:0"
-			cfg.Observer.ModelProxy.ReadHeaderTimeout = time.Second
 			if c.modelProxy != nil {
 				cfg.Paths.FrontendDistDir = t.TempDir()
 			}

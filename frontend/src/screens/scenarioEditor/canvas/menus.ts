@@ -1,25 +1,9 @@
 import type { MenuEntry } from '../../../components';
-import {
-  AssistantIcon,
-  DownloadIcon,
-  DuplicateIcon,
-  FitIcon,
-  LogIcon,
-  MonitorIcon,
-  PlusIcon,
-  RerunIcon,
-  RestoreIcon,
-  SettingsIcon,
-  SnapshotIcon,
-  TerminalIcon,
-  TrashIcon,
-  UndoIcon,
-  type IconComponent,
-} from '../../../icons';
+import { DuplicateIcon, FitIcon, LinkIcon, PlusIcon, SettingsIcon, TrashIcon } from '../../../icons';
 import { findLink, linkMedium } from './links';
 import type { Selection } from './selection';
 import type { TopologyCanvasProps } from './canvasProps';
-import { displayOpens, isLive } from '../topology/nodeDisplay';
+import { runActions } from '../topology/nodeActions';
 import { hasClip } from './useCanvas';
 
 /** What the menus read and call: the canvas and the callbacks of the editor around it. */
@@ -28,75 +12,42 @@ type Callbacks =
   | 'onNotice'
   | 'onOpenNode'
   | 'onOpenLink'
-  | 'onLogs'
-  | 'onDownloadLogs'
-  | 'onSnapshot'
-  | 'onRestore'
-  | 'onShell'
-  | 'onConversation'
-  | 'onDisplay'
-  | 'onRestartNode'
-  | 'onResetNode'
   | 'onSaveToMyNodes'
   | 'foreign'
   | 'onAddNodeAt'
-  | 'nodeStates';
+  | 'nodeStates'
+  | 'nodeActions';
 
 export type MenuContext = Pick<TopologyCanvasProps, 'canvas'> & {
   // The canvas passes its optional props on as they came, absent ones included.
   [K in Callbacks]?: TopologyCanvasProps[K] | undefined;
+} & {
+  /** Asks for the node to link this one to. */
+  onLink: (name: string) => void;
 };
 
 /**
- * The context menus of the canvas: of a node, of a link and of the empty canvas. Each offers the
- * same actions as the keys and buttons, nothing only here, so the keyboard reaches all of them.
+ * The context menus of the canvas: of a node, of a link and of the empty canvas. The keyboard opens
+ * them too, so it reaches every action.
  */
 export function canvasMenus({
   canvas,
   locked,
   nodeStates,
+  nodeActions = {},
+  onLink,
   onNotice,
   onOpenNode,
   onOpenLink,
-  onLogs,
-  onDownloadLogs,
-  onSnapshot,
-  onRestore,
-  onShell,
-  onConversation,
-  onDisplay,
-  onRestartNode,
-  onResetNode,
   onSaveToMyNodes,
   foreign,
   onAddNodeAt,
 }: MenuContext) {
   const { model } = canvas;
 
-  /** A node's menu: the same actions as its keys and buttons, nothing only here. */
+  /** A node's menu: every action of the node, the run actions as `runActions` lists them. */
   const nodeMenu = (name: string, target: Selection): MenuEntry[] => {
-    /** An entry that calls `run` with the node; none when the action is not offered. */
-    const item = (
-      run: ((node: string) => void) | false | undefined,
-      label: string,
-      icon?: IconComponent,
-    ): MenuEntry[] =>
-      run
-        ? [
-            {
-              kind: 'item',
-              label,
-              ...(icon && { icon }),
-              onSelect: () => {
-                run(name);
-              },
-            },
-          ]
-        : [];
-    const deployed = nodeStates !== undefined;
-    const status = nodeStates?.[name];
     const node = model.nodes.find((n) => n.node.name === name)?.node;
-    const vm = isLive(status) && node?.wire.runtime === 'vm';
     return [
       {
         kind: 'item',
@@ -105,15 +56,20 @@ export function canvasMenus({
         shortcut: 'Enter',
         onSelect: () => onOpenNode?.(name),
       },
-      ...item(deployed && onLogs, 'Logs', LogIcon),
-      ...item(deployed && onDownloadLogs, 'Download logs', DownloadIcon),
-      ...item(vm && onSnapshot, 'Snapshot', SnapshotIcon),
-      ...item(vm && onRestore, 'Restore snapshot', RestoreIcon),
-      ...item(deployed && onShell, 'Shell', TerminalIcon),
-      ...item(deployed && node?.wire.actor && onConversation, 'Conversation', AssistantIcon),
-      ...item(node && displayOpens(node, status) && onDisplay, 'Open display', MonitorIcon),
-      ...item(isLive(status) && onRestartNode, 'Restart node', RerunIcon),
-      ...item(deployed && onResetNode, 'Reset node', UndoIcon),
+      ...(node ? runActions(node, nodeStates?.[name], nodeActions) : []).map((action) => ({
+        kind: 'item' as const,
+        ...action,
+      })),
+      {
+        kind: 'item',
+        label: 'Link to...',
+        icon: LinkIcon,
+        shortcut: 'L',
+        onSelect: () => {
+          onLink(name);
+        },
+        ...(locked && { disabledReason: locked }),
+      },
       { kind: 'separator' },
       {
         kind: 'item',
@@ -134,7 +90,17 @@ export function canvasMenus({
           canvas.copy(target);
         },
       },
-      ...item(foreign?.has(name) && onSaveToMyNodes, 'Save to My nodes'),
+      ...(foreign?.has(name) && onSaveToMyNodes
+        ? [
+            {
+              kind: 'item' as const,
+              label: 'Save to My nodes',
+              onSelect: () => {
+                onSaveToMyNodes(name);
+              },
+            },
+          ]
+        : []),
       { kind: 'separator' },
       {
         kind: 'item',

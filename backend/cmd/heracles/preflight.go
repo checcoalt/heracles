@@ -16,12 +16,11 @@ func diagnosticsConfig(cfg *config.AppConfig) diagnostics.Config {
 	return diagnostics.Config{
 		RunnerImage:  cfg.Deployment.Images.Runner.Image,
 		QEMUImage:    cfg.Deployment.Images.QEMU.Image,
-		FRRImage:     cfg.Deployment.Images.FRR.Image,
+		NetworkImage: cfg.Deployment.Images.Network.Image,
 		OpenPLCImage: cfg.Deployment.Images.OpenPLC.Image,
 		APIAddress:   cfg.API.Address,
 		ScenariosDir: cfg.Paths.ScenariosDir,
 		VMDir:        cfg.Paths.VMDir,
-		HwsimModule:  cfg.Diagnostics.HwsimModule,
 		// #nosec G115 -- validated positive.
 		MinFreeBytes:    uint64(cfg.Diagnostics.MinFreeBytes),
 		HardwarePorts:   cfg.Hardware.Ports,

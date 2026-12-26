@@ -11,9 +11,6 @@ import (
 	"heracles/backend/adapters/gitstore"
 )
 
-// branchMax is the branch-name limit the tests validate against.
-const branchMax = 200
-
 // TestValidateBranchName checks git's branch rules, the refs/ prefix and
 // the length limit, each refusal wrapping ErrInvalidBranchName.
 func TestValidateBranchName(t *testing.T) {
@@ -26,10 +23,10 @@ func TestValidateBranchName(t *testing.T) {
 		{"nested", "feature/water-plant", true},
 		{"dots inside", "exp_2026.10", true},
 		{"lower-case head", "head", true},
-		{"at the length limit", strings.Repeat("n", branchMax), true},
+		{"at the length limit", strings.Repeat("n", maxBranchNameBytes), true},
 		{"component ending in a dot", "a./b", true},
 		{"empty", "", false},
-		{"over the length limit", strings.Repeat("n", branchMax+1), false},
+		{"over the length limit", strings.Repeat("n", maxBranchNameBytes+1), false},
 		{"lone at sign", "@", false},
 		{"HEAD", "HEAD", false},
 		{"leading dash", "-x", false},
@@ -57,7 +54,7 @@ func TestValidateBranchName(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := ValidateBranchName(tc.branch, branchMax)
+			err := ValidateBranchName(tc.branch)
 			if tc.valid != (err == nil) || (err != nil && !errors.Is(err, ErrInvalidBranchName)) {
 				t.Fatalf("ValidateBranchName(%q) = %v, want valid %v", tc.branch, err, tc.valid)
 			}
@@ -121,7 +118,7 @@ func TestSrcPrefix(t *testing.T) {
 }
 
 // limits is a small bound for the portability tests.
-var limits = SubtreeLimits{MaxFiles: 10, MaxFileBytes: 100, MaxTotalBytes: 500, MaxPathBytes: 64}
+var limits = SubtreeLimits{MaxFiles: 10, MaxFileBytes: 100, MaxTotalBytes: 500}
 
 // regular is a regular file entry of the given size.
 func regular(path string, size int64) TreeEntry {
@@ -132,7 +129,7 @@ func regular(path string, size int64) TreeEntry {
 // exactly at every limit pass.
 func TestCheckPortabilityAccepts(t *testing.T) {
 	// MaxFiles entries, one at MaxFileBytes with a MaxPathBytes path, MaxTotalBytes in all
-	atLimits := []TreeEntry{regular(strings.Repeat("p", limits.MaxPathBytes), limits.MaxFileBytes)}
+	atLimits := []TreeEntry{regular(strings.Repeat("p/", MaxPathBytes/2-1)+"pp", limits.MaxFileBytes)}
 	for i := range limits.MaxFiles - 2 {
 		atLimits = append(atLimits, regular("f"+strings.Repeat("x", i), 50))
 	}
@@ -176,7 +173,7 @@ func TestCheckPortabilityRefuses(t *testing.T) {
 		{"too many files", many, "files exceed", true},
 		{"file too large", []TreeEntry{regular("x", 101)}, "byte limit", true},
 		{"total too large", []TreeEntry{regular("a", 100), regular("b", 100), regular("c", 100), regular("d", 100), regular("e", 100), regular("f", 1)}, "subtree exceeds", true},
-		{"path too long", []TreeEntry{regular(strings.Repeat("a", limits.MaxPathBytes+1), 0)}, "longer than 64 bytes", true},
+		{"path too long", []TreeEntry{regular(strings.Repeat("a", MaxPathBytes+1), 0)}, "longer than 1024 bytes", true},
 		{"symlink", []TreeEntry{{Path: "link", Mode: ModeSymlink}}, `"link" is a link`, false},
 		{"submodule", []TreeEntry{{Path: "mod", Mode: ModeSubmodule}}, "only files and directories", false},
 		{"unknown mode", []TreeEntry{{Path: "x", Mode: 0}}, "only files and directories", false},

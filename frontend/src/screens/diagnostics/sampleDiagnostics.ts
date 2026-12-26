@@ -116,7 +116,7 @@ export const SAMPLE_REPORT: readonly CheckResult[] = [
     id: 'images',
     label: 'Node runtime images',
     status: 'info',
-    detail: 'node-runner, frr present; qemu-runner absent: built on next deploy.',
+    detail: 'node-runner, network present; qemu-runner absent: built on next deploy.',
     fixHint: '',
     scope: '',
   },

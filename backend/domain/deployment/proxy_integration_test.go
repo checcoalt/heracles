@@ -26,7 +26,7 @@ import (
 // against the real address -- which also exercises Reset re-staging a
 // proxy's script.
 //
-// Needs Docker and network access to build the proxy image (alpine + socat),
+// Needs Docker and network access to build the network image,
 // not root: no link and no nftables rule is involved. It skips when Docker is
 // unavailable.
 func TestProxyForwardsToUpstream(t *testing.T) {
@@ -56,10 +56,7 @@ func TestProxyForwardsToUpstream(t *testing.T) {
 	gateway := schema.Node{
 		Name:    "gateway",
 		Runtime: schema.RuntimeProxy,
-		Image: &schema.ImageSource{Build: &schema.ImageBuild{
-			Dockerfile: "FROM alpine:3.20\nRUN apk add --no-cache socat\n",
-		}},
-		Proxy: &schema.ProxyConfig{Upstream: "192.0.2.10", Ports: []int{80}},
+		Proxy:   &schema.ProxyConfig{Upstream: "192.0.2.10", Ports: []int{80}},
 	}
 	nodes := []schema.Node{
 		{

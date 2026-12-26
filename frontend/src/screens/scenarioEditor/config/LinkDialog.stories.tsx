@@ -23,8 +23,8 @@ type Story = StoryObj<typeof meta>;
 /** A wired link with one direction conditioned. */
 export const Link: Story = {};
 
-/** While the scenario starts or stops: every field read only, with the reason. */
-export const LinkDeployed: Story = { args: { readOnly: true } };
+/** While the topology cannot change: every field read only, with the reason. */
+export const LinkLocked: Story = { args: { locked: 'Stop the scenario to change the topology.' } };
 
 /** A running link that has the scenario's values. */
 export const RunningLink: Story = {

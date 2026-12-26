@@ -32,7 +32,7 @@ func NewSourceCoordinator(ctx context.Context, cfg *config.AppConfig, stores dom
 		return nil, fmt.Errorf("resolve the scenarios directory: %w", err)
 	}
 	repo := storage.NewRepository(root, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir, protocols)
-	return sources.New(ctx, repo, stores, logger, cfg.Orchestration.SourceLockWarnAfter)
+	return sources.New(ctx, repo, stores, logger)
 }
 
 // ValidScenarioID reports whether id is a valid scenario identifier.

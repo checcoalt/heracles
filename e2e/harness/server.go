@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -29,7 +30,7 @@ import (
 // readyTimeout bounds how long Start waits for the server's first answer.
 const readyTimeout = 30 * time.Second
 
-// stopTimeout bounds a server's graceful stop after SIGTERM: the template's
+// stopTimeout bounds a server's graceful stop after SIGTERM: the default
 // api.shutdown_timeout (10s) plus orchestration.teardown_timeout (60s), with
 // margin. Past it the process is killed.
 const stopTimeout = 90 * time.Second
@@ -78,24 +79,22 @@ type Option func(*options)
 
 // options collects the Start adjustments.
 type options struct {
-	github     bool
-	browser    bool
-	editConfig func(text string) string
-	// values are the config.toml keys to set, each with its value.
-	values [][2]string
+	github  bool
+	browser bool
+	// settings are the lines added to the home's config.toml.
+	settings []string
 }
 
-// EditConfig rewrites the text of the home's config.toml before the start, to
-// stand for one its user wrote.
-func EditConfig(edit func(text string) string) Option {
-	return func(o *options) { o.editConfig = edit }
+// Setting adds line, a dotted key and its value in TOML, to the home's config.toml.
+func Setting(line string) Option {
+	return func(o *options) { o.settings = append(o.settings, line) }
 }
 
 // WithTutorials points paths.tutorials_dir at dir, a directory of the
 // checkout given relative to its root, so a test creates scenarios from
 // templates of its own rather than from the catalog the checkout ships.
 func WithTutorials(dir string) Option {
-	return func(o *options) { o.values = append(o.values, [2]string{"tutorials_dir", dir}) }
+	return Setting("paths.tutorials_dir = " + strconv.Quote(dir))
 }
 
 // WithGitHub enables the GitHub integration. No GitHub traffic happens unless a test starts an
@@ -139,7 +138,7 @@ func Start(t testing.TB, opts ...Option) *Server {
 	root := RepoRoot(t)
 	bin := Build(t, root)
 	home := newHome(t)
-	address, err := writeConfig(root, home, o)
+	address, err := writeConfig(home, o)
 	if err != nil {
 		t.Fatalf("harness: write config: %v", err)
 	}

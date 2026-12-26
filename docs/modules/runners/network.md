@@ -1,33 +1,35 @@
-# runners/frr
+# runners/network
 
 ## Purpose
 
-`runners/frr` is a single `Dockerfile` that builds `heracles/frr`, the framework image routing
-`network` nodes run on. It holds the FRR routing suite, compiled from a pinned upstream tag, and
-nothing else: no Heracles code runs inside it. The backend's
+`runners/network` is a single `Dockerfile` that builds `heracles/network`, the image every `network`,
+`proxy` and `dns` node runs. It holds the FRR routing suite, compiled from a pinned upstream tag, the
+Debian packages of the other programs the nodes' scripts call, and the tools to look at the network
+from the node itself; no Heracles code runs inside it. The backend's
 [`domain/deployment`](../backend/domain/deployment.md) builds it from the context named in
-`config.toml` and uses it as the base of every `network` node whose `image.packages` names no
-`base`, passing any override of `[deployment.images.frr.build_args]` as a build argument. The node's
-script, rendered by [`schema/render`](../backend/schema/render.md), writes the
-FRR configuration and starts the daemons. The image calls nothing in Heracles.
+`config.toml`, passing any override of `[deployment.images.network.build_args]` as a build argument. The
+node's script, rendered by [`schema/render`](../backend/schema/render.md), configures and starts what
+the node's settings need. The image calls nothing in Heracles.
 
 ## Image contents
 
-The image is a two-stage build on `FRR_BASE_IMAGE` (Debian 13): the builder compiles FRR, and the
-runtime stage copies the installed tree and adds only the Debian packages that own the shared
-libraries the binaries load. The builder finds those packages itself, from `ldd` and `dpkg -S`, so
-the runtime list follows the Debian release without being written by hand.
+The image is a two-stage build on `DEBIAN_IMAGE` (Debian 13): the builder compiles FRR, and the
+runtime stage installs the tools, copies FRR's installed tree and adds the Debian packages that own the
+shared libraries its binaries load. The builder finds those packages itself, from `ldd` and `dpkg -S`,
+so that list follows the Debian release without being written by hand. A change of the tools leaves the
+builder's layers, and so the compiled FRR, as they are.
 
 ```mermaid
 flowchart LR
-    subgraph builder["builder: FRR_BASE_IMAGE"]
+    subgraph builder["builder: DEBIAN_IMAGE"]
         A["apt: toolchain and -dev libraries"] --> B["git clone FRR_VERSION, check FRR_COMMIT"]
         B --> C["bootstrap.sh, configure, make"]
         C --> D["make install-strip DESTDIR=/out, no headers"]
         D --> P["ldd and dpkg -S: runtime package list"]
     end
-    subgraph runtime["runtime: FRR_BASE_IMAGE"]
-        E["apt: the listed packages"] --> F["copy /out, COPYING, rt_protos.d/frr.conf"]
+    subgraph runtime["runtime: DEBIAN_IMAGE"]
+        T["apt: the tools"] --> E["apt: the listed packages"]
+        E --> F["copy /out, COPYING, rt_protos.d/frr.conf"]
         F --> G["mkdir /var/log/frr /var/run/frr, ldconfig"]
     end
     P --> E
@@ -36,6 +38,9 @@ flowchart LR
 
 | Path in the image | Role |
 | :--- | :--- |
+| `ip`, `bridge`, `tc`, `iptables`, `wg-quick` | What the script of a `network` node calls for its interfaces, bridge, mirrors, rate limits, NAT, firewall and VPN. |
+| `dnsmasq`, `socat` | What the script of a `dns` and of a `proxy` node runs. |
+| `ping`, `arping`, `traceroute`, `tcpdump`, `dig`, `curl` | For whoever works inside the node; the backend never calls them. |
 | `/usr/lib/frr/` | The daemons (`zebra`, `mgmtd`, `staticd`, `ospfd`, `bgpd`, `ripd`, `isisd`, `vrrpd`, ...) and `frrinit.sh`, which starts them. |
 | `/usr/bin/vtysh` | FRR's shell, for whoever works inside the node; the backend never calls it. |
 | `/etc/frr/daemons` | Upstream's default daemon list, every protocol daemon off; the node's script turns on the ones it needs. |
@@ -45,7 +50,7 @@ flowchart LR
 | `/var/log/frr/`, `/var/run/frr/` | Log and state directories (sockets, pid files). |
 | `/usr/share/doc/frr/COPYING` | FRR's license. |
 
-The image declares no `USER`, `CMD` or `ENTRYPOINT`: the daemons run as root, and the command comes
+The image declares no `USER`, `CMD` or `ENTRYPOINT`: the script runs as root, and the command comes
 from the node's container spec.
 
 ### Why FRR is compiled
@@ -67,11 +72,11 @@ Every input the build downloads by name is an `ARG` with a pinned default:
 
 | `ARG` | Pinned value | Role |
 | :--- | :--- | :--- |
-| `FRR_BASE_IMAGE` | `debian:13-slim@sha256:8aa5a7bf...` | Base of both stages, by index digest. |
+| `DEBIAN_IMAGE` | `debian:13-slim@sha256:8aa5a7bf...` | Base of both stages, by index digest. |
 | `FRR_VERSION` | `frr-10.7.1` | Upstream git tag cloned. |
 | `FRR_COMMIT` | `f8c0b08dcb0c...` | Commit the tag must resolve to; the build fails otherwise. |
 
-The `Dockerfile` is the source of truth. An entry in `[deployment.images.frr.build_args]` overrides one
+The `Dockerfile` is the source of truth. An entry in `[deployment.images.network.build_args]` overrides one
 default when the backend builds the image, so a pin can be tried without editing the
 `Dockerfile`; an entry naming no `ARG` fails the build. `GetConfig` reports each `ARG` with
 its default. Debian's apt
@@ -88,33 +93,27 @@ sequenceDiagram
     participant K as Docker
     participant S as node script
     participant F as FRR daemons
-    D->>K: build heracles/frr from its context
-    D->>K: build the node's packages layer FROM heracles/frr
+    D->>K: build heracles/network from its context
     D->>K: create the container, NET_ADMIN and NET_RAW, sysctls
     K->>S: run the rendered network script
-    S->>S: check /usr/lib/frr/frrinit.sh exists
     S->>S: enable the needed daemons in /etc/frr/daemons
     S->>S: write /etc/frr/frr.conf
     S->>F: frrinit.sh start
     S->>S: tail -F /var/log/frr/frr.log onto the node's output
 ```
 
-A deploy that has a node on this image builds it before any node layer; Docker's layer cache makes
+A deploy that has a node on this image builds it before any node starts; Docker's layer cache makes
 the build fast while the `Dockerfile` and the build arguments are unchanged, and a changed argument
-rebuilds from the first step that uses it. The first build compiles FRR and takes minutes. The node's packages layer adds the tools listed in its type, such as
-`iproute2`, `iptables` and `tcpdump` for the library's `router`; those packages come from the
-base's Debian release.
+rebuilds from the first step that uses it. The first build compiles FRR and takes minutes.
 
 A node runs FRR when its `network_device` has static routes or a `routing` block: `zebra`, `mgmtd`
-and `staticd` always run, and each configured protocol or VRRP instance adds its daemon. When the image
-has no `frrinit.sh`, the script prints an error and exits, so the node fails visibly. Validation in
-[`domain/scenario`](../backend/domain/scenario.md) refuses such a node unless it builds on this
-image (`image.packages` without a `base`).
+and `staticd` always run, and each configured protocol or VRRP instance adds its daemon. [`domain/scenario`](../backend/domain/scenario.md) refuses a
+node of these runtimes that names an image, so whatever its settings need is there.
 
 ## Boundaries
 
-- **Configuration:** `[deployment.images.frr]` (see [`[deployment]`](../../config-reference.md#deployment)):
-  `image` (the tag, `heracles/frr:latest`), `context` (`runners/frr`) and the overrides of `build_args`. The startup diagnostics report whether
+- **Configuration:** `[deployment.images.network]` (see [`[deployment]`](../../config-reference.md#deployment)):
+  `image` (the tag, `heracles/network:latest`), `context` (`runners/network`) and the overrides of `build_args`. The startup diagnostics report whether
   the image is present or will be built on the next deploy.
 - **Upstream sources:** the Debian base from Docker Hub (by digest), Debian's apt repositories, and
   `https://github.com/FRRouting/frr.git` at the pinned tag and commit.
@@ -126,8 +125,8 @@ image (`image.packages` without a `base`).
 
 ## Invariants and errors
 
-- The daemons run as root with only the capabilities of the `network` runtime; the image grants
-  nothing on its own.
+- The programs run with only the capabilities of the node's runtime; the image grants nothing on its
+  own.
 - FRR's paths match Debian's package, so configuration and tools written for a packaged FRR apply.
 - A build fails when the tag does not exist upstream, resolves to another commit than
   `FRR_COMMIT`, or a build dependency is missing; the deploy then fails at its image step, before
@@ -141,9 +140,9 @@ image (`image.packages` without a `base`).
    FRR's build requirements (the minimum `libyang` in particular) against the base's Debian release.
 2. Find the commit the new tag points to (`git ls-remote https://github.com/FRRouting/frr.git
    'refs/tags/<tag>^{}'`) and, for a new base, its index digest.
-3. To try the new pins, override them in `[deployment.images.frr.build_args]` of the configuration in use,
+3. To try the new pins, override them in `[deployment.images.network.build_args]` of the configuration in use,
    restart Heracles and deploy, or build by hand with `docker build --build-arg FRR_VERSION=... --build-arg
-   FRR_COMMIT=... -t heracles/frr:latest runners/frr`.
+   FRR_COMMIT=... -t heracles/network:latest runners/network`.
 4. To adopt them, change the `ARG` defaults in the `Dockerfile`, then run the integration tests
    below, which build them.
 5. Update the values named on this page.
@@ -151,9 +150,9 @@ image (`image.packages` without a `base`).
 ## Tests
 
 T4 tests in `backend/domain/deployment` (build tag `integration`) build the image from its
-`Dockerfile` defaults as `heracles/frr:itest` and deploy real routers: `routing_integration_test.go`
-(OSPF, BGP, RIP, IS-IS, authentication keys, BGP filters and maximum-prefix) and
-`vrrp_integration_test.go` (VRRP failover). T1 tests there check that a `network` packages layer
-builds on the image and that the image is built first, with its overrides, refusing one that
-names no `ARG`; `buildargs_test.go` there checks the defaults the checkout's `config.toml` and
+`Dockerfile` defaults as `heracles/network:itest` and deploy real nodes on it: routers (`routing_integration_test.go`: OSPF, BGP,
+RIP, IS-IS, authentication keys, BGP filters and maximum-prefix; `vrrp_integration_test.go`: VRRP failover),
+switches and their settings (`netdevice_integration_test.go`), a firewall, a proxy and a dns node. T1 tests
+there check that these runtimes run the image and need no other, and that it is built with its overrides,
+refusing one that names no `ARG`; `buildargs_test.go` there checks the defaults the checkout's `config.toml` and
 `docs/config-reference.md` list against the `Dockerfile`.

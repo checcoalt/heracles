@@ -37,7 +37,7 @@ interface Toast extends ToastInput {
   sticky: boolean;
 }
 
-const ToastContext = createContext<((toast: ToastInput) => void) | null>(null);
+const ToastContext = createContext<((toast: ToastInput) => () => void) | null>(null);
 const ToastAnnouncementContext = createContext<{ polite: string; urgent: string }>({
   polite: '',
   urgent: '',
@@ -48,8 +48,8 @@ export function useToastAnnouncement(): { polite: string; urgent: string } {
   return useContext(ToastAnnouncementContext);
 }
 
-/** Shows a toast; errors and toasts with an action stay until they are closed. */
-export function useToast(): (toast: ToastInput) => void {
+/** Shows a toast and returns what closes it; errors and toasts with an action stay until they are closed. */
+export function useToast(): (toast: ToastInput) => () => void {
   const show = useContext(ToastContext);
   if (!show) throw new Error('useToast needs a ToastProvider above it');
   return show;
@@ -98,7 +98,8 @@ export function ToastProvider({ keepAll = false, children }: ToastProviderProps)
     (input: ToastInput) => {
       const tone = input.tone ?? 'info';
       const sticky = keepAll || tone === 'danger' || input.action !== undefined;
-      setToasts((list) => [...list, { ...input, tone, id: nextId.current++, sticky }]);
+      const id = nextId.current++;
+      setToasts((list) => [...list, { ...input, tone, id, sticky }]);
       // A new toast folds the list again, so the newest three are the ones in view.
       setExpanded(false);
       // Clear first, so the same text is announced again.
@@ -107,8 +108,11 @@ export function ToastProvider({ keepAll = false, children }: ToastProviderProps)
       window.setTimeout(() => {
         say(input.detail ? `${input.text} ${input.detail}` : input.text);
       }, 50);
+      return () => {
+        leave(id);
+      };
     },
-    [keepAll],
+    [keepAll, leave],
   );
 
   const hidden = expanded ? 0 : Math.max(0, toasts.length - MAX_VISIBLE);

@@ -147,7 +147,7 @@ A relay runs from `NewRelay` to `Stop`, with any number of members, none include
 
 ## Boundaries
 
-- **Configuration.** The package reads no configuration itself. `canbus` passes the bus's bitrate, `[can] tx_queue_frames` and `[can] restart` to `NewRelay`; see [`[can]`](../../../config-reference.md#can). The fault-confinement constants come from the CAN specification and are not configurable.
+- **Configuration.** The package reads no configuration itself. `canbus` passes the bus's bitrate, the length of a member's transmit queue and the bus-off restart delay to `NewRelay`. The fault-confinement constants come from the CAN specification and are not configurable.
 - **Host resources.** `vcan` interfaces inside node namespaces, created and removed through netlink (needs `CAP_NET_ADMIN` and the `vcan` module); one `CAN_RAW` socket per member, opened through a namespace switch; one reader goroutine per member on the bus plus one deliverer per relay.
 - **Logging.** `Client` methods trace their outcome at `TRACE` on the context's logger, and a relay logs through the logger of the context it was built in. When a context carries none, they fall back to `slog.Default()`.
 

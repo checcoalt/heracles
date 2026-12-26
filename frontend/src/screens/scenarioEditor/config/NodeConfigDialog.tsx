@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import {
   Banner,
   Button,
@@ -10,11 +10,10 @@ import {
   PartsTable,
   RadioGroup,
   Tabs,
-  TextField,
   focusFirstError,
   useFormValidator,
 } from '../../../components';
-import { panelOf, type PanelProps } from '../../../features/nodeTypes/editorTabs';
+import { AllowedDestinations, panelOf, type PanelProps } from '../../../features/nodeTypes/editorTabs';
 import { errorColumn, joinPort, splitPort } from '../../../format/entryParts';
 import { checkDraft, type Draft } from '../../../features/nodeTypes/nodeTypeForm';
 import type { NodeInterface, TopologyNodeData } from '../topology/types';
@@ -30,6 +29,7 @@ import { sameConditioning, type Conditioning } from '../../../api/conditioning';
 import { OverviewTab } from './OverviewTab';
 import { ControllerTab, DnsTab, HardwareTab, OpenPlcTab, PlantTab, ProxyTab } from './RunnerTabs';
 import { ProtocolsTab } from './ProtocolsTab';
+import { NodeSourcesContext } from './configContext';
 import type { ConfigContext, SectionProps } from './sectionProps';
 import { configFromWire, configured } from '../../../api/nodeConfig';
 import { withDefault } from '../../../api/configured';
@@ -42,8 +42,10 @@ export interface NodeConfigDialogProps {
   /** The other nodes' names, which this one cannot take. */
   taken: ReadonlySet<string>;
   ctx: ConfigContext;
-  /** While deployed: read only, with Runtime first. */
+  /** While deployed: Overview opens with the running node. */
   deployed?: boolean;
+  /** Why nothing can change now: read only, with this reason above the tabs. */
+  locked?: string | undefined;
   runtime?: NodeRuntimeInfo | undefined;
   /** The scenario check's problems of this node; their section marks its tab. */
   problems?: readonly Problem[];
@@ -75,7 +77,9 @@ export interface LinkChange {
  * dialog frames it; a showcase can lay every tab out at once.
  */
 export function useNodeConfig(props: NodeConfigDialogProps) {
-  const { taken, ctx, deployed = false, problems = [], onSave, onClose } = props;
+  const { taken, deployed = false, problems = [], onSave, onClose } = props;
+  const ctx = { ...props.ctx, ...useContext(NodeSourcesContext) };
+  const readOnly = props.locked !== undefined;
   // The node as it was opened: a change saved elsewhere meanwhile joins this draft on Save only.
   const [opened] = useState(props.node);
   // The same node, with the fields reset to their defaults since: what the draft is read from.
@@ -105,15 +109,15 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   const current = tabs.includes(tab) ? tab : (tabs[0] ?? 'overview');
 
   // Only the draft fields this node shows are checked; its image, once it was changed.
-  const imageEdited = (['source', 'ref', 'dockerfile'] as const).some(
-    (k) => cfg.draft.image[k] !== initialCfg.draft.image[k],
+  const imageEdited = (['source', 'ref', 'dockerfile', 'base', 'apt', 'pip'] as const).some(
+    (k) => !same(cfg.draft.image[k], initialCfg.draft.image[k]),
   );
   const shown = (k: string) =>
     cfg.runtime === 'vm'
       ? k.startsWith('vm.')
       : cfg.runtime === 'container' &&
         k.startsWith('image.') &&
-        (imageEdited || !/^image\.(ref|dockerfile)$/.test(k));
+        (imageEdited || !/^image\.(ref|dockerfile|base|apt|pip)/.test(k));
   const draftErrors = Object.fromEntries(
     Object.entries(checkDraft(cfg.draft, { isNew: false, taken: new Set() })).filter(([k]) => shown(k)),
   );
@@ -187,7 +191,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     setInterfaces,
     cfg,
     set: (change) => {
-      setCfg((c) => ({ ...c, ...change }));
+      setCfg((c) => ({ ...c, ...(typeof change === 'function' ? change(c) : change) }));
     },
     errorOf,
     blur,
@@ -202,7 +206,8 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     },
     linkErrors: (l) => (tried ? linkErrors[linkKey(l)] : undefined),
     problemsByTab,
-    readOnly: deployed,
+    readOnly,
+    deployed,
     ...(node.descriptor && {
       reset: (field) => {
         resetField(field);
@@ -273,13 +278,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
       case 'container':
         return (
           <div className="sc-cfg-tab">
-            {cfg.runner ? (
-              <p className="sc-cfg-hint">
-                {name} runs the {tabLabel(cfg.runner)} runner image; what follows is added to it.
-              </p>
-            ) : (
-              panelOf('image', panel)
-            )}
+            {panelOf('image', panel)}
             {panelOf('execution', panel)}
             {panelOf('storage', panel)}
             <PartsTable
@@ -307,17 +306,6 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
         return (
           <div className="sc-cfg-tab">
             {panelOf('security', panel)}
-            <TextField
-              label="User namespace"
-              mono
-              optional
-              hint="Empty takes the host default."
-              value={cfg.usernsMode}
-              onChange={(e) => {
-                const usernsMode = e.target.value.trim();
-                setCfg((c) => ({ ...c, usernsMode }));
-              }}
-            />
             <Checkbox
               label="Allow new privileges"
               description="Off keeps no-new-privileges."
@@ -355,19 +343,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
                     setImage({ egress: v === 'internet' || v === 'allowlist' ? v : 'none' });
                   }}
                 />
-                {img.egress === 'allowlist' && (
-                  <EntryList
-                    label="Allowed destinations"
-                    noun="destination"
-                    mono
-                    placeholder="e.g. pypi.org:443"
-                    hint="A host or a subnet, then its port."
-                    values={img.allow}
-                    onChange={(allow) => {
-                      setImage({ allow });
-                    }}
-                  />
-                )}
+                {img.egress === 'allowlist' && <AllowedDestinations {...panel} />}
               </FieldGroup>
             )}
           </div>
@@ -376,9 +352,9 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   };
 
   const body = (id: TabId) =>
-    // Overview, Interfaces and Network keep read-only navigation/inspection buttons operable while deployed.
-    deployed && id !== 'overview' && id !== 'interfaces' && id !== 'network' ? (
-      // Read only while deployed: every control inside is disabled, the banner says why.
+    // Overview, Interfaces and Network keep read-only navigation/inspection buttons operable while locked.
+    readOnly && id !== 'overview' && id !== 'interfaces' && id !== 'network' ? (
+      // Read only while locked: every control inside is disabled, the banner says why.
       <fieldset disabled className="sc-cfg-tab">
         {content(id)}
       </fieldset>
@@ -391,11 +367,11 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
 
 /**
  * A node's configuration, one tab per part: a draft until Save, checked on leaving a field and on
- * Save, each tab marked with its errors and the scenario check's problems. While deployed it is
- * read only, with the reason and Stop.
+ * Save, each tab marked with its errors and the scenario check's problems. While locked it is
+ * read only, with the reason, and Stop while deployed.
  */
 export function NodeConfigDialog(props: NodeConfigDialogProps) {
-  const { node, deployed = false, onClose } = props;
+  const { node, deployed = false, locked, onClose } = props;
   const { tabs, current, setTab, body, dirty, save, errorsByTab, problemsByTab, validator } =
     useNodeConfig(props);
   return (
@@ -416,18 +392,19 @@ export function NodeConfigDialog(props: NodeConfigDialogProps) {
       }
       dirty={dirty}
       dirtyName={node.name}
-      {...(deployed ? {} : { onSaveAndClose: save })}
+      {...(locked ? {} : { onSaveAndClose: save })}
       onClose={onClose}
-      action={deployed ? undefined : { label: 'Save', onClick: save }}
+      action={locked ? undefined : { label: 'Save', onClick: save }}
     >
       <div className="sc-cfg-dialog">
-        {deployed && (
+        {locked && (
           <Banner
             tone="info"
-            title="Running. Stop the scenario to change the configuration."
-            {...(props.onStop && {
-              actions: <Button label="Stop" size="sm" onClick={props.onStop} />,
-            })}
+            title={locked}
+            {...(deployed &&
+              props.onStop && {
+                actions: <Button label="Stop" size="sm" onClick={props.onStop} />,
+              })}
           />
         )}
         <FormValidationScope validator={validator}>
