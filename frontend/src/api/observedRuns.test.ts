@@ -123,10 +123,12 @@ describe('actorsOf', () => {
         { path: 'run.json', sizeBytes: 1 },
         { path: 'model/red-team/exchanges.jsonl', sizeBytes: 9 },
         { path: 'model/blue-team/exchanges.jsonl', sizeBytes: 9 },
+        { path: 'model/red-10/exchanges.jsonl', sizeBytes: 9 },
+        { path: 'model/red-2/exchanges.jsonl', sizeBytes: 9 },
         { path: 'model/blue-team/bodies/1.json', sizeBytes: 9 },
         { path: 'nodes/plc-1/exchanges.jsonl', sizeBytes: 9 },
       ]),
-    ).toEqual(['blue-team', 'red-team']);
+    ).toEqual(['blue-team', 'red-2', 'red-10', 'red-team']);
   });
 });
 

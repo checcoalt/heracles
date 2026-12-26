@@ -73,7 +73,7 @@ export function containerColumns(scenario: Lookup): readonly Column<HostContaine
           isHeracles={c.isHeracles}
         />
       ),
-      sortValue: (c) => scenario(c.scenarioId)?.name ?? '~',
+      sortValue: (c) => scenario(c.scenarioId)?.name,
     },
     {
       id: 'state',
@@ -169,7 +169,7 @@ export function networkColumns(scenario: Lookup): readonly Column<HostNetwork>[]
       cell: (n) => (
         <ScenarioCell scenario={scenario(n.scenarioId)} id={n.scenarioId} isHeracles={n.isHeracles} />
       ),
-      sortValue: (n) => scenario(n.scenarioId)?.name ?? '~',
+      sortValue: (n) => scenario(n.scenarioId)?.name,
     },
     {
       id: 'driver',

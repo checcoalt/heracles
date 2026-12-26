@@ -38,6 +38,14 @@ describe('SignalsPanel', () => {
     });
   });
 
+  it('sorts by writer with the signals no node writes last', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<SignalsPanel read={() => Promise.resolve(SAMPLE_SIGNALS)} active />);
+    await screen.findByText('level');
+    await user.click(screen.getByRole('button', { name: 'Written by' }));
+    expect(Object.keys(rows()).at(-1)).toBe('spare');
+  });
+
   it('reads about once a second while it is on screen, and not otherwise', async () => {
     const read = vi.fn(() => Promise.resolve(SAMPLE_SIGNALS));
     const { rerender } = render(<SignalsPanel read={read} active={false} />);

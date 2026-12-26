@@ -250,7 +250,7 @@ export function ObservedRunsPage({
     {
       id: 'started',
       header: 'Started',
-      sortValue: (r) => r.started,
+      sortValue: (r) => r.started || undefined,
       cell: (r) => (
         <span className="sc-runs-named">
           <Link className="sc-runs-open" to={runPath(r)}>

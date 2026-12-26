@@ -127,6 +127,22 @@ describe('RunPage', { timeout: 60_000 }, () => {
     expect(readFrom).toHaveBeenCalledTimes(2);
   });
 
+  it('orders the calls by the moment they started, however its fractions are written', async () => {
+    const line = (status: number, started: string) => JSON.stringify({ id: String(status), started, status });
+    const text = [line(202, '2026-12-15T10:15:00.5Z'), line(201, '2026-12-15T10:15:00.45Z')].join('\n');
+    const run: ObservedRun = { ...swat, actors: ['attacker'] };
+    renderRun(run, { readFrom: () => Promise.resolve(new TextEncoder().encode(text)) }, 'model');
+    const table = await screen.findByRole('table', { name: 'Model calls of attacker' });
+    await userEvent.click(within(table).getByRole('button', { name: 'Time' }));
+    const time = within(table).getByRole('columnheader', { name: 'Time' });
+    if (time.ariaSort !== 'ascending') await userEvent.click(within(time).getByRole('button'));
+    const codes = within(table)
+      .getAllByRole('row')
+      .map((r) => /20[12]/.exec(r.textContent)?.[0])
+      .filter(Boolean);
+    expect(codes).toEqual(['201', '202']);
+  });
+
   it('keeps the failure of one actor to itself', async () => {
     const { readFrom: sample } = sampleRunCalls();
     const readFrom: RunPageProps['readFrom'] = (ref, path, offset) =>

@@ -58,6 +58,7 @@ import { useCopy } from '../../hooks/useCopy';
 import { useResource } from '../../hooks/useResource';
 import { useReturnFocus } from '../../hooks/useReturnFocus';
 import { NoMatches } from '../../features/lists/NoMatches';
+import { compareNames } from '../../format/names';
 
 export interface VMImagesPageProps {
   /** Lists the library and the disk it lives on. */
@@ -122,7 +123,7 @@ function sorted(images: readonly VMImage[], sort: Sort): VMImage[] {
   const out = [...images];
   if (sort === 'size') out.sort((a, b) => b.sizeBytes - a.sizeBytes);
   else if (sort === 'recent') out.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
-  else out.sort((a, b) => a.name.localeCompare(b.name));
+  else out.sort((a, b) => compareNames(a.name, b.name));
   return out;
 }
 

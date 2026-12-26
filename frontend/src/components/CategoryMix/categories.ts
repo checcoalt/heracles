@@ -1,3 +1,4 @@
+import { compareNames } from '../../format/names';
 /** The categories a node type can have, in display order: the plant first, then IT, attack, defense and tools. */
 export const CATEGORIES = [
   'field',
@@ -36,6 +37,6 @@ export function compareCategories(a: string, b: string): number {
   const order: readonly string[] = CATEGORIES;
   const ia = order.indexOf(a);
   const ib = order.indexOf(b);
-  if (ia < 0 || ib < 0) return ia < 0 && ib < 0 ? a.localeCompare(b) : ia < 0 ? 1 : -1;
+  if (ia < 0 || ib < 0) return ia < 0 && ib < 0 ? compareNames(a, b) : ia < 0 ? 1 : -1;
   return ia - ib;
 }

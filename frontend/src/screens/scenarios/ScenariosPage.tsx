@@ -54,6 +54,7 @@ import type { Removal } from '../../features/scenarios/dialogs/Confirm';
 import type { ImportCalls } from '../../features/scenarios/dialogs/repositories';
 import { errorMessage } from '../../format/errorMessage';
 import { count } from '../../format/plural';
+import { compareNames } from '../../format/names';
 
 const PHASES: readonly { value: '' | ScenarioPhase; label: string }[] = [
   { value: '', label: 'Any state' },
@@ -78,7 +79,7 @@ const ALLOWED = { state: PHASES.map((p) => p.value), sort: SORTS.map((o) => o.va
 function typeOptions(scenarios: readonly ScenarioSummary[]): ComboOption[] {
   const types = new Map(scenarios.flatMap((s) => s.nodeTypes).map((t) => [t.type, t]));
   return [...types.values()]
-    .sort((a, b) => compareCategories(a.category, b.category) || a.label.localeCompare(b.label))
+    .sort((a, b) => compareCategories(a.category, b.category) || compareNames(a.label, b.label))
     .map((t) => ({ id: t.type, label: t.label, group: categoryLabel(t.category) }));
 }
 

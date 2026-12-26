@@ -1,3 +1,4 @@
+import { compareNames } from '../format/names';
 import { timestampDate, type Timestamp } from '@bufbuild/protobuf/wkt';
 import { conditioningFromWire } from './conditioning';
 import type { DownloadRun } from '../screens/observedRuns/downloads';
@@ -67,7 +68,7 @@ export function runFromWire(r: WireRun): ObservedRun {
 
 /** The actors of a run: the nodes whose model calls its files record, by name. */
 export function actorsOf(files: readonly ObservedFile[]): string[] {
-  return files.flatMap((f) => EXCHANGES.exec(f.path)?.[1] ?? []).sort();
+  return files.flatMap((f) => EXCHANGES.exec(f.path)?.[1] ?? []).sort(compareNames);
 }
 
 /** One file of a run, from its byte `offset` on. */

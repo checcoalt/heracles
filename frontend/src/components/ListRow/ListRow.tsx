@@ -48,9 +48,11 @@ function useClampMark<T extends HTMLElement>(text: unknown, tip?: string) {
 
 export interface ListRowProps {
   title: string;
-  /** Opens the item. The title is the link, and a click anywhere on the row follows it. */
-  /** The item's address. With `onOpen` too, a plain click calls `onOpen` (app routing) and the
-   * address still serves new tabs, copying and middle clicks. */
+  /**
+   * The item's address: the title is the link, and a click anywhere on the row follows it. With
+   * `onOpen` too, a plain click calls `onOpen` (app routing) and the address still serves new tabs,
+   * copying and middle clicks.
+   */
   href?: string;
   onOpen?: () => void;
   icon?: IconComponent;

@@ -1,5 +1,6 @@
 import { icons, type LucideIcon } from 'lucide-react';
 import tags from 'lucide-static/tags.json';
+import { compareNames } from '../format/names';
 import { BRAND_PREFIX, brandIcon } from './brand';
 import { BRAND_ICONS } from './brandList';
 
@@ -61,7 +62,7 @@ export const ICON_CATALOG: readonly CatalogIcon[] = (() => {
         icon,
       };
     })
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => compareNames(a.name, b.name));
 })();
 
 /** The technology logos, by title; "logo" and "brand" are search words of every one. */
@@ -71,7 +72,7 @@ export const LOGO_CATALOG: readonly CatalogIcon[] = BRAND_ICONS.map((si) => ({
   kind: 'logo' as const,
   words: [...new Set([si.title.toLowerCase(), si.slug, 'logo', 'brand'])].join(' '),
   icon: brandIcon(si),
-})).sort((a, b) => a.label.localeCompare(b.label));
+})).sort((a, b) => compareNames(a.label, b.label));
 
 const LOGOS = new Map(LOGO_CATALOG.map((l) => [l.name, l]));
 

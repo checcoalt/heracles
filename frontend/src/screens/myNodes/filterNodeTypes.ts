@@ -1,4 +1,5 @@
 import type { CustomNodeType, Runtime } from '../../features/nodeTypes/types';
+import { compareNames } from '../../format/names';
 
 /** The function filter that hides nothing; an empty one selects the types without a category. */
 export const ANY_FUNCTION = 'any';
@@ -23,5 +24,5 @@ export function filterNodeTypes(types: readonly CustomNodeType[], f: NodeTypeFil
       const text = `${t.name} ${t.id} ${t.description}`.toLowerCase();
       return words.every((w) => text.includes(w));
     })
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => compareNames(a.name, b.name));
 }

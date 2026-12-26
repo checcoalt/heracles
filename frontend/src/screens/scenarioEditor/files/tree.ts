@@ -1,5 +1,6 @@
 import { count } from '../../../format/plural';
 import type { FileUser, ScenarioFile, TreeNode } from './types';
+import { compareNames } from '../../../format/names';
 
 /** The path of src/files itself, the top of the tree. */
 export const ROOT = 'files';
@@ -27,7 +28,7 @@ export function folderLabel(folder: string): string {
 /** Folders first, then files, each by name as people sort them. */
 function compareNodes(a: TreeNode, b: TreeNode): number {
   if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
-  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  return compareNames(a.name, b.name);
 }
 
 /**

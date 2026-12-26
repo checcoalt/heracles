@@ -7,13 +7,14 @@ import { Skeleton } from '../EmptyState';
 import { Menu, type MenuEntry } from '../Menu';
 import './Table.css';
 import { useSlow } from '../../hooks/useSlow';
+import { compareNames } from '../../format/names';
 
 export interface Column<T> {
   id: string;
   header: string;
   cell: (row: T) => ReactNode;
-  /** Makes the column sortable. */
-  sortValue?: (row: T) => string | number;
+  /** Makes the column sortable; a row without a value comes last in both directions. */
+  sortValue?: (row: T) => string | number | undefined;
   /** Numbers align right, so their digits line up. */
   numeric?: boolean;
   /** In a narrow table low columns leave first (under 40em), then medium (under 28em). */
@@ -85,8 +86,9 @@ export function Table<T>({
     return [...rows].sort((a, b) => {
       const x = key(a);
       const y = key(b);
+      if (x === undefined || y === undefined) return Number(x === undefined) - Number(y === undefined);
       return (
-        (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))) * dir
+        (typeof x === 'number' && typeof y === 'number' ? x - y : compareNames(String(x), String(y))) * dir
       );
     });
   }, [rows, columns, sort]);
