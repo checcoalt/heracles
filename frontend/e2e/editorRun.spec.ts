@@ -1,4 +1,4 @@
-import { expect, test, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route, type WebSocketRoute } from '@playwright/test';
 import { standInBackend, streamBody } from './backend';
 
 // The run of the editor through ControlService: these journeys need the screen wired to
@@ -106,6 +106,95 @@ test('The problems CheckScenario reports block the deploy', async ({ page }) => 
   expect(deploys).toBe(0);
 });
 
+/** Opens the editor on a running scenario, whose plc-1 runs. */
+async function openRunning(page: Page, answers: Parameters<typeof standInBackend>[1] = {}): Promise<void> {
+  await standInBackend(page, {
+    'ControlService/CheckScenario': { problems: [] },
+    'ControlService/Status': { phase: 'PHASE_RUNNING', nodes: [{ name: 'plc-1', state: 'running' }] },
+    ...answers,
+  });
+  await page.route('**/heracles.v1.ControlService/Events', (route) => stream(route, [event('running')]));
+  await page.goto('/scenarios/modbus-lab');
+  await expect(page.getByRole('button', { name: 'Stop scenario' })).toBeVisible();
+}
+
+test('A node restarts in one click, from its card and from its menu', async ({ page }) => {
+  const restarts: unknown[] = [];
+  await openRunning(page, {
+    'ControlService/RestartNode': {
+      fromBody: (body) => {
+        restarts.push(body);
+        return {};
+      },
+    },
+  });
+  const plc = page.locator('[data-node="plc-1"] .sc-topo-node__body');
+  await plc.hover();
+  await page.getByRole('button', { name: 'Restart plc-1' }).click();
+  await expect(page.locator('.hs-toast__text', { hasText: 'Restarted plc-1.' })).toBeVisible();
+  await plc.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Restart node' }).click();
+  const restart = { scenarioId: 'modbus-lab', node: 'plc-1' };
+  await expect.poll(() => restarts).toEqual([restart, restart]);
+});
+
+test('Two shells of one node are two sessions, each ended by closing its tab', async ({ page }) => {
+  const shells: { socket: WebSocketRoute; typed: string; closed: boolean }[] = [];
+  await page.routeWebSocket(/\/nodes\/plc-1\/shell$/, (socket) => {
+    const shell = { socket, typed: '', closed: false };
+    shells.push(shell);
+    socket.send(Buffer.from(`shell ${String(shells.length)} is open`));
+    // Input is binary; the terminal's size comes as text
+    socket.onMessage((m) => {
+      if (typeof m !== 'string') shell.typed += m.toString();
+    });
+    socket.onClose(() => {
+      shell.closed = true;
+    });
+  });
+  await openRunning(page);
+  await page.locator('[data-node="plc-1"] .sc-topo-node__body').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Shell' }).click();
+  await expect(page.getByRole('group', { name: 'plc-1 shell', exact: true })).toContainText(
+    'shell 1 is open',
+  );
+  await page.getByRole('button', { name: 'Open for a node' }).click();
+  await page.getByRole('menuitem', { name: 'New plc-1 shell' }).click();
+  const second = page.getByRole('group', { name: 'plc-1 shell 2' });
+  await expect(second).toContainText('shell 2 is open');
+  await second.locator('textarea').pressSequentially('id');
+  await expect.poll(() => shells.map((s) => s.typed)).toEqual(['', 'id']);
+
+  await page.getByRole('tab', { name: 'plc-1 shell', exact: true }).click();
+  await page.keyboard.press('Delete');
+  await expect.poll(() => shells.map((s) => s.closed)).toEqual([true, false]);
+  await expect(second).toContainText('shell 2 is open');
+});
+
+test('A failed run shows whether Deploy again records', async ({ page }) => {
+  await standInBackend(page, {
+    'ControlService/CheckScenario': { problems: [] },
+    'ControlService/Status': { phase: 'PHASE_FAILED', failure: 'plc-1 did not start' },
+  });
+  await page.goto('/scenarios/modbus-lab');
+  await expect(page.getByRole('button', { name: 'Deploy again' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Record run' })).toBeVisible();
+});
+
+test('Record run stays as it was left when the editor opens again', async ({ page }) => {
+  await standInBackend(page, {
+    'ControlService/CheckScenario': { problems: [] },
+    'ControlService/Status': { phase: 'PHASE_STOPPED' },
+  });
+  await page.goto('/scenarios/modbus-lab');
+  const record = page.getByRole('switch', { name: 'Record run' });
+  await expect(record).not.toBeChecked();
+  // The label covers the switch
+  await page.getByText('Record run').click();
+  await page.reload();
+  await expect(record).toBeChecked();
+});
+
 test('Reset node asks first, saying what is erased, then resets the node', async ({ page }) => {
   const resets: unknown[] = [];
   await standInBackend(page, {
@@ -127,7 +216,7 @@ test('Reset node asks first, saying what is erased, then resets the node', async
   await expect(dialog.getByText(/What it wrote is erased/)).toBeVisible();
   expect(resets).toEqual([]);
   await dialog.getByRole('button', { name: 'Reset node' }).click();
-  await expect(page.getByText('Reset plc-1.')).toBeVisible();
+  await expect(page.locator('.hs-toast__text', { hasText: 'Reset plc-1.' })).toBeVisible();
   expect(resets).toEqual([{ scenarioId: 'modbus-lab', node: 'plc-1' }]);
 });
 

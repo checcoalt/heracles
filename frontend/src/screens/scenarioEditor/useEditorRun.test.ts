@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
 import type { LogLine } from '../../components';
 import { sampleRunCalls } from './sampleRun';
@@ -38,6 +38,10 @@ async function* failing(lines: LogLine[], e: unknown): AsyncGenerator<LogLine> {
 }
 
 describe('useEditorRun', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it('shows the phase and failure the editor opened with, then the run the backend reports', async () => {
     const calls = sampleRunCalls(0, NODES);
     calls.held.phase = 'failed';
@@ -81,6 +85,63 @@ describe('useEditorRun', () => {
       'node historian started',
     ]);
     expect(result.current.nodes.map((n) => n.name)).toEqual(NODES);
+  });
+
+  it('remembers the record switch for the next time an editor opens', () => {
+    const first = setup();
+    expect(first.result.current.run.record).toBe(false);
+    act(() => {
+      first.result.current.actions.onRecordChange(true);
+    });
+    first.unmount();
+    expect(setup({ scenario: 'dam' }).result.current.run.record).toBe(true);
+  });
+
+  it('says while a deploy starts whether it records, as the switch was set for it', async () => {
+    const { result } = setup();
+    act(() => {
+      result.current.actions.onRecordChange(true);
+    });
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    expect(result.current.run).toMatchObject({ phase: 'starting', record: true });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('running');
+    });
+    act(() => {
+      result.current.actions.onStop();
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('stopped');
+    });
+    act(() => {
+      result.current.actions.onRecordChange(false);
+    });
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    expect(result.current.run).toMatchObject({ phase: 'starting', record: false });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('running');
+    });
+  });
+
+  it('says of a deployed run whether it is recorded, not what the switch is set to', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    calls.held.phase = 'running';
+    const { result } = setup({ initial: { phase: 'running' } }, calls);
+    act(() => {
+      result.current.actions.onRecordChange(true);
+    });
+    await waitFor(() => {
+      expect(result.current.nodes).not.toEqual([]);
+    });
+    expect(result.current.run.record).toBe(false);
+    calls.held.runId = '20261213T101455Z';
+    localStorage.clear();
+    await act(() => result.current.refresh());
+    expect(result.current.run.record).toBe(true);
   });
 
   it('says that the runs of a scenario with an actor node are recorded, in every phase', async () => {

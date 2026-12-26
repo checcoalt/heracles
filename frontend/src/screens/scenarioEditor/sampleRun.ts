@@ -95,9 +95,11 @@ export function sampleRunCalls(
         yield { ...l, time: logTime(new Date()) };
       }
     },
-    deploy: async function* (_scenario, _revision, _record, signal) {
+    deploy: async function* (_scenario, _revision, record, signal) {
       s.phase = 'starting';
       delete s.failure;
+      delete s.runId;
+      if (record) s.runId = '20261213T101455Z';
       s.events = [];
       // Read through a call: a Stop meanwhile changes the phase behind this loop's back.
       const stopped = () => signal.aborted || s.phase !== 'starting';
@@ -146,7 +148,7 @@ export function sampleRunCalls(
       await pretend(stepMs);
       s.stopped.add(node);
     },
-    startNode: async (_scenario, node) => {
+    restartNode: async (_scenario, node) => {
       await pretend(stepMs);
       s.stopped.delete(node);
     },

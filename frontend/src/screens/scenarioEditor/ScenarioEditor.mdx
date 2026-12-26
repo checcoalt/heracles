@@ -33,14 +33,17 @@ toolbars" canvas.
 
 ## Actions by phase
 
-| Phase    | Header actions                                                                    |
-| :------- | :-------------------------------------------------------------------------------- |
-| stopped  | Record run (switch), Build images, Deploy scenario (primary)                      |
-| starting | progress "5 of 8 nodes", Cancel deploy                                            |
-| running  | Snapshot, Pause, Stop scenario                                                    |
-| paused   | Snapshot, Resume (primary), Stop scenario                                         |
-| stopping | none: the badge says Stopping                                                     |
-| failed   | Show log, Deploy again (primary); the failure over the canvas offers Build images |
+| Phase    | Header actions                                                                                         |
+| :------- | :----------------------------------------------------------------------------------------------------- |
+| stopped  | Record run (switch), Build images, Deploy scenario (primary)                                           |
+| starting | progress "5 of 8 nodes", Cancel deploy                                                                 |
+| running  | Snapshot, Pause, Stop scenario                                                                         |
+| paused   | Snapshot, Resume (primary), Stop scenario                                                              |
+| stopping | none: the badge says Stopping                                                                          |
+| failed   | Record run (switch), Show log, Deploy again (primary); the failure over the canvas offers Build images |
+
+The Record run switch is remembered in this browser, for every scenario. While a scenario is deployed the
+header says Recording when the backend records its run, whoever deployed it.
 
 A scenario with an actor node always records: "Always recorded" with a lock replaces the switch,
 and its reason is the tooltip and the accessible text. The More menu holds Edit details,
@@ -125,8 +128,12 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
 - **Problems** (`problems/`): the header counts the problems `problems` carries; Deploy opens the
   list instead of starting; each row selects its node or bus and offers Configure at its section. An
   image that is not built yet is no problem: a deploy builds it.
+- **Node operations** (`useNodeOps`): Stop, Start, Restart and Reset act on one node while the others go on;
+  a toast says how each ended. Restart keeps the files the node wrote, but for a VM, whose disk starts again
+  from its image, without its snapshots. Reset, and Restart on a VM, ask first.
 - **Short dialogs** (`dialogs/`): VM snapshot and restore, reset a node (a node's menu, while the
-  scenario runs; it says that what the node wrote is erased), download logs, save canvas as SVG, clear
+  scenario runs; it says that what the node wrote is erased), restart a VM (it says that its disk and its
+  snapshots are lost), download logs, save canvas as SVG, clear
   canvas; Record canvas video shows its time and Stop in the header. Edit details and Export are the
   Scenarios page's dialogs, opened by the screen.
 

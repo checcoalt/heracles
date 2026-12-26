@@ -5,6 +5,7 @@ import {
   ExternalIcon,
   LogIcon,
   MonitorIcon,
+  RerunIcon,
   RestoreIcon,
   SnapshotIcon,
   PlayIcon,
@@ -87,9 +88,10 @@ export interface NodeActions {
   onShell?: (node: string) => void;
   /** A running VM with a graphical display: open its screen. */
   onDisplay?: (node: string) => void;
-  /** Stop a running node, or start a stopped one, while the scenario keeps running. */
+  /** Stop or restart a running node, or start a stopped one, while the scenario keeps running. */
   onStop?: (node: string) => void;
   onStart?: (node: string) => void;
+  onRestart?: (node: string) => void;
   /** A running VM: take or restore a snapshot. */
   onSnapshot?: (node: string) => void;
   onRestore?: (node: string) => void;
@@ -153,7 +155,7 @@ export function TopologyNode({
   onOpenInterface,
   actions = NO_ACTIONS,
 }: TopologyNodeProps) {
-  const { onLogs, onShell, onDisplay, onStop, onStart, onSnapshot, onRestore } = actions;
+  const { onLogs, onShell, onDisplay, onStop, onStart, onRestart, onSnapshot, onRestore } = actions;
   const nodeRef = useRef<HTMLDivElement>(null);
   // The signal labels are inside the node's element, so the pointer over them is over the node.
   const hover = useHover<true>({ owns: (el) => nodeRef.current?.contains(el) === true });
@@ -435,6 +437,19 @@ export function TopologyNode({
               size="sm"
               onClick={() => {
                 onStop(node.name);
+              }}
+            />
+          )}
+          {live && onRestart && (
+            <Button
+              tabIndex={-1}
+              label={`Restart ${node.name}`}
+              icon={RerunIcon}
+              iconOnly
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                onRestart(node.name);
               }}
             />
           )}

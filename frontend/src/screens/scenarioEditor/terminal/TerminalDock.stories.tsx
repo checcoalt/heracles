@@ -113,10 +113,22 @@ export const ClosedWithCounts: Story = {
   args: { tabs: FAILED_TABS, open: false, summary: 'Deploy failed at plc-1. Open the terminal for the log.' },
 };
 
-/** The + menu: each running node's logs and shell; eng-ws is a VM, listed with its reasons. */
+/** The + menu: each running node's logs and shell, and another shell on plc-1, which has one open. */
 export const OpenForANode: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open for a node' }));
+  },
+};
+
+/** Two shells of plc-1, told apart by a number, and one of eng-ws, a VM that has no other. */
+export const SeveralShells: Story = {
+  args: {
+    tabs: [
+      ...RUNNING_TABS,
+      nodeTab('plc-1', 'shell', { id: 'plc-1-shell-2', label: 'plc-1 shell 2' }),
+      nodeTab('eng-ws', 'shell'),
+    ],
+    selected: 'plc-1-shell-2',
   },
 };
 

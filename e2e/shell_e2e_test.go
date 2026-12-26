@@ -115,6 +115,40 @@ func TestShellEndsWithItsClient(t *testing.T) {
 	}
 }
 
+// awaitShellOutput reads conn's shell until its output holds want.
+func awaitShellOutput(t *testing.T, conn *websocket.Conn, want string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), socketTimeout)
+	defer cancel()
+	var output strings.Builder
+	for !strings.Contains(output.String(), want) {
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatalf("shell output = %q, then %v; want %q", output.String(), err, want)
+		}
+		output.Write(data)
+	}
+}
+
+// TestShellsOfOneNodeAreIndependent checks two shells open on one node at the same time
+// each keep their own state and output, and one goes on when the other is closed.
+func TestShellsOfOneNodeAreIndependent(t *testing.T) {
+	srv := harness.Start(t)
+	const id, node = "e2e-shell-two", boxNode
+	createAndDeploy(t, srv, id)
+
+	first, second := dialNodeSocket(t, srv.ShellURL(id, node)), dialNodeSocket(t, srv.ShellURL(id, node))
+	typeInShell(t, first, "who=first\n")
+	typeInShell(t, second, "who=second\n")
+	typeInShell(t, first, "echo i-am-$who\n")
+	awaitShellOutput(t, first, "i-am-first")
+	if err := first.CloseNow(); err != nil {
+		t.Fatalf("close the first shell's socket: %v", err)
+	}
+	typeInShell(t, second, "echo i-am-$who\n")
+	awaitShellOutput(t, second, "i-am-second")
+}
+
 // TestShellRefusals checks an unknown node and a stopped one answer with an error, not
 // a hang.
 func TestShellRefusals(t *testing.T) {

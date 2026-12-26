@@ -2,16 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { REOPEN_MS, follow } from '../../../api/follow';
 import type { RunCalls } from '../../../api/run';
 import { errorMessage } from '../../../format/errorMessage';
-import type { NodeTabKind, TerminalTab } from '../types';
-import { nodeTabId } from './layout';
+import type { TerminalTab } from '../types';
 
 /** The most lines a node's log tab keeps; older ones go, as in a terminal's scrollback. */
 export const MAX_LOG_LINES = 10_000;
-
-/** A node's tab, empty until its stream or its shell writes to it. */
-function emptyTab(node: string, kind: NodeTabKind): TerminalTab {
-  return { id: nodeTabId(node, kind), label: `${node} ${kind}`, kind, node, lines: [], text: [] };
-}
 
 /** `text` with `more` after it, keeping the last `max` lines. */
 export function appendCapped(text: readonly string[], more: readonly string[], max: number): string[] {
@@ -21,7 +15,8 @@ export function appendCapped(text: readonly string[], more: readonly string[], m
 
 export interface NodeTerminal {
   tabs: readonly TerminalTab[];
-  onOpenTab: (node: string, kind: NodeTabKind) => void;
+  /** Adds a node's tab; one that is there stays as it is. */
+  onOpenTab: (tab: TerminalTab) => void;
   onCloseTab: (id: string) => void;
   /** The tabs on screen now: only their logs are followed. */
   onShowTabs: (ids: readonly string[]) => void;
@@ -120,8 +115,7 @@ export function useNodeTerminal(
 
   return {
     tabs: [...base, ...opened].map((t) => (t.node && !running(t.node) ? { ...t, stopped: true } : t)),
-    onOpenTab: (node, kind) => {
-      const tab = emptyTab(node, kind);
+    onOpenTab: (tab) => {
       setOpened((all) => (all.some((t) => t.id === tab.id) ? all : [...all, tab]));
     },
     onCloseTab: (id) => {

@@ -13,6 +13,7 @@ import {
   SnapshotIcon,
   TerminalIcon,
   TrashIcon,
+  UndoIcon,
   type IconComponent,
 } from '../../../icons';
 import { findLink, linkMedium } from './links';
@@ -34,6 +35,7 @@ type Callbacks =
   | 'onShell'
   | 'onConversation'
   | 'onDisplay'
+  | 'onRestartNode'
   | 'onResetNode'
   | 'onSaveToMyNodes'
   | 'foreign'
@@ -63,6 +65,7 @@ export function canvasMenus({
   onShell,
   onConversation,
   onDisplay,
+  onRestartNode,
   onResetNode,
   onSaveToMyNodes,
   foreign,
@@ -109,7 +112,8 @@ export function canvasMenus({
       ...item(deployed && onShell, 'Shell', TerminalIcon),
       ...item(deployed && node?.wire.actor && onConversation, 'Conversation', AssistantIcon),
       ...item(node && displayOpens(node, status) && onDisplay, 'Open display', MonitorIcon),
-      ...item(deployed && onResetNode, 'Reset node', RerunIcon),
+      ...item(isLive(status) && onRestartNode, 'Restart node', RerunIcon),
+      ...item(deployed && onResetNode, 'Reset node', UndoIcon),
       { kind: 'separator' },
       {
         kind: 'item',

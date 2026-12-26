@@ -123,6 +123,27 @@ describe('TopologyNode', () => {
     expect(screen.queryByRole('button', { name: 'Open display' })).toBeNull();
   });
 
+  it('restarts a node that runs, and starts one that does not', async () => {
+    const onRestart = vi.fn();
+    const card = (status: 'running' | 'paused' | 'stopped') => (
+      <TopologyNode
+        node={PLC}
+        zoom="card"
+        status={status}
+        selected
+        actions={{ onRestart, onStart: vi.fn() }}
+      />
+    );
+    const { rerender } = render(card('running'));
+    await userEvent.click(screen.getByRole('button', { name: 'Restart plc-1' }));
+    expect(onRestart).toHaveBeenCalledExactlyOnceWith('plc-1');
+    rerender(card('paused'));
+    expect(screen.queryByRole('button', { name: 'Restart plc-1' })).toBeNull();
+    rerender(card('stopped'));
+    expect(screen.queryByRole('button', { name: 'Restart plc-1' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start plc-1' })).toBeTruthy();
+  });
+
   it('shows the state in place of the type while deployed', () => {
     render(<TopologyNode node={PLC} zoom="card" status="failed" />);
     expect(screen.getByText('Failed')).toBeTruthy();

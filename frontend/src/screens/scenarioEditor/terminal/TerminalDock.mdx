@@ -20,7 +20,9 @@ editor. With no tabs the open dock says "No deployment yet" and what will appear
 ## Tabs and groups (`TabRow`, `layout.ts`)
 
 - **Order:** Deploy, Build and Signals first, in the first group; they cannot be closed or moved. Node tabs
-  (`<node> logs`, `<node> shell`, `<node> conversation`, ids from `nodeTabId`) follow in the order they were opened.
+  (`<node> logs`, `<node> shell`, `<node> conversation`) follow in the order they were opened. The shells of
+  one node are told apart by a number, from the second on: `plc-1 shell`, `plc-1 shell 2`; a new one takes the
+  first number that is free.
 - **A tab** shows its state (spinner while running, a danger x when failed, otherwise its kind), the
   label and, on build and deploy logs, tinted badges "2 warnings", "1 error". Its accessible name is
   the label and the state, "Deploy (failed)"; the badges are its description. Node tabs close with
@@ -35,7 +37,9 @@ editor. With no tabs the open dock says "No deployment yet" and what will appear
   and use the arrows (2 percent), Shift and the arrows (10), Home and End.
 - **+ ("Open for a node"):** each running node with its logs and shell, and an actor with its
   conversation. With no node running
-  one unavailable entry says to deploy first. A tab already open is selected instead.
+  one unavailable entry says to deploy first. A tab already open is selected instead. A node with a shell
+  open also has "New plc-1 shell", which opens another; on a VM it is unavailable and says why: the guest
+  has one console, so two shells would show the same.
 - **Dock buttons**, at the end of the last group's row: Download the full log (of the tab that last
   had focus; none for a conversation), Maximize or Restore, Hide.
 
@@ -79,8 +83,8 @@ removing the chip, or choosing the step again, clears it.
 
 ## Shells (`ShellView`, `shellSessions.ts`)
 
-An xterm.js terminal on the node's shell connection (`ShellConnector`: the backend WebSocket, a
-fake one in Storybook). xterm.js loads with the first shell. A session outlives its panel: switching
+An xterm.js terminal on a shell connection of its own (`ShellConnector`: the backend WebSocket, a
+fake one in Storybook), so the shells of one node have nothing in common. xterm.js loads with the first shell. A session outlives its panel: switching
 tabs, moving the tab or closing the dock keeps the output and the connection; closing the tab ends
 it, and with it the shell and the program in its foreground, as a terminal does. Tab completes in the shell; Shift+Tab leaves the terminal, as the hint over it says.
 
@@ -113,5 +117,6 @@ the page of the run. Before a run is recorded the tab says so.
 The screen gives the tabs (`TerminalTab`: id, label, kind, busy, failed, the records of a build or
 deploy, the node, the text of a container log or a shell's earlier output, the closed reason, stopped),
 the nodes with what they can open (`TerminalNode`), the planned node names for the steps, the
-shell connector, the reader of the signals and where the conversations are read (`ConversationSource`). Opening a node tab calls `onOpenTab(node, kind)`: the screen adds a tab with the id
-`nodeTabId(node, kind)`, wired to `Logs(scenario_id, node, follow, tail)` or the node's shell socket.
+shell connector, the reader of the signals and where the conversations are read (`ConversationSource`). Opening a node tab calls `onOpenTab(tab)`
+with the tab made by `newTab`, and the screen adds it, wired to `Logs(scenario_id, node, follow, tail)` or to a
+shell socket of the node, one for each shell. The open tabs last as long as the page.

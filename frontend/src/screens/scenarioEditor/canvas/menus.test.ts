@@ -25,6 +25,7 @@ function labels(node: TopologyNodeData, status: Status | undefined) {
     onSnapshot: run,
     onRestore: run,
     onDisplay: run,
+    onRestartNode: run,
   });
   return nodeMenu(node.name, { nodes: [node.name], drawings: [] }).flatMap((e) =>
     e.kind === 'item' ? [e.label] : [],
@@ -43,6 +44,12 @@ describe('the run actions of a node menu', () => {
     expect(labels(actor, 'paused')).toContain('Conversation');
     expect(labels(actor, undefined)).not.toContain('Conversation');
     expect(labels(PLC, 'running')).not.toContain('Conversation');
+  });
+
+  it('offers Restart only on a node that runs', () => {
+    expect(labels(PLC, 'running')).toContain('Restart node');
+    for (const status of ['starting', 'paused', 'stopped', undefined] as const)
+      expect(labels(PLC, status), String(status)).not.toContain('Restart node');
   });
 
   it('offers display and snapshots only while the vm runs', () => {
