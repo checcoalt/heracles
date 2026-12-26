@@ -26,7 +26,7 @@ const imageNode = `
 nodes:
   - name: r1
     runtime: network
-    image: {packages: {apt: [tcpdump]}}
+    network_device: {mode: switch}
     interfaces: [{name: eth1}]
 `
 

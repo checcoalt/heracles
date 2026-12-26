@@ -2660,7 +2660,7 @@ export const PutConfigResponseSchema: GenMessage<PutConfigResponse> = /*@__PURE_
  */
 export type FrameworkImageBuildArgs = Message<"heracles.v1.FrameworkImageBuildArgs"> & {
   /**
-   * image is the image's table: "frr", "openplc", "runner" or "qemu".
+   * image is the image's table: "network", "openplc", "runner" or "qemu".
    *
    * @generated from field: string image = 1;
    */

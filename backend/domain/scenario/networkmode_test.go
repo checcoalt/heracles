@@ -58,8 +58,8 @@ func TestNetworkModeIsRequired(t *testing.T) {
 func decodeWithRouter(t *testing.T, node string) *Descriptor {
 	t.Helper()
 	types, err := DecodeTypes(map[string][]byte{
-		"router": []byte("runtime: network\nimage: {packages: {apt: [iproute2]}}\nnetwork_device: {mode: router, stp: true}\n"),
-		"bare":   []byte("runtime: network\nimage: {packages: {apt: [iproute2]}}\n"),
+		"router": []byte("runtime: network\nnetwork_device: {mode: router, stp: true}\n"),
+		"bare":   []byte("runtime: image\nimage: img\n"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestNodeCannotSetItsMode(t *testing.T) {
 	for node, want := range map[string]string{
 		"{name: a, type: router, network_device: {mode: firewall}}": "network_device.mode is not a field a node configures",
 		"{name: a, type: router, network_device: {mode: router}}":   "network_device.mode is not a field a node configures",
-		"{name: a, type: bare, network_device: {nat: eth0}}":        "mode must be switch, router or firewall",
+		"{name: a, type: bare, network_device: {nat: eth0}}":        "network_device block is required for runtime network",
 	} {
 		if _, err := decodeWithRouter(t, node).Scenario(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: error = %v, want %q", node, err, want)

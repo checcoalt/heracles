@@ -115,7 +115,7 @@ export const RemoveSelection: Story = {
         {
           kind: 'images',
           id: 'c',
-          label: 'heracles/frr:10.7.1',
+          label: 'heracles/network:latest',
           isHeracles: true,
           blocked: 'A container uses this image. Remove that container first.',
         },

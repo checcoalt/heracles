@@ -27,7 +27,7 @@ func testManagerConfig() ManagerConfig {
 		Framework: map[FrameworkImageKey]FrameworkImage{
 			FrameworkRunner:   {Ref: testRunnerImage, ContextDir: testRunnerContext},
 			FrameworkQemu:     {Ref: testQemuImage, ContextDir: testQemuContext},
-			FrameworkFRR:      {Ref: testFRRImage, ContextDir: testFRRContext},
+			FrameworkNetwork:  {Ref: testNetworkImage, ContextDir: testNetworkContext},
 			FrameworkOpenPLC:  {Ref: testOpenPLCImage, ContextDir: testOpenPLCContext, Dockerfile: testOpenPLCDockerfile},
 			FrameworkHardware: {Ref: testHardwareImage, Cmd: testHardwareIdleCmd},
 		},

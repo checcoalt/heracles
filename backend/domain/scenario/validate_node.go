@@ -225,9 +225,8 @@ func (rn rawNode) validateHostAccess(node *schema.Node) error {
 	return nil
 }
 
-// validateCommand checks the image source and what the node runs: cmd only
-// on image and network nodes, and on a network node not beside a
-// network_device, which needs an FRR image for some of its rules.
+// validateCommand checks the image source and that only an image node sets
+// cmd: any other runs what its runtime's own block says.
 func (rn rawNode) validateCommand(node *schema.Node) error {
 	src, err := rn.Image.validate()
 	if err != nil {
@@ -236,32 +235,10 @@ func (rn rawNode) validateCommand(node *schema.Node) error {
 	if err := validateImageForRuntime(node.Runtime, src); err != nil {
 		return err
 	}
-	node.Image = src
-	cmd := rn.Cmd
-	switch node.Runtime {
-	case schema.RuntimeImage, schema.RuntimeNetwork:
-		node.Cmd = cmd
-	default:
-		if len(cmd) > 0 {
-			return fmt.Errorf("runtime %q must not set cmd", node.Runtime)
-		}
+	if len(rn.Cmd) > 0 && node.Runtime != schema.RuntimeImage {
+		return fmt.Errorf("runtime %q must not set cmd", node.Runtime)
 	}
-	switch {
-	case node.Runtime == schema.RuntimeNetwork:
-		if len(cmd) > 0 && rn.NetworkDevice != nil {
-			return errors.New("a network node must not set both cmd and network_device")
-		}
-		nd, err := rn.NetworkDevice.validate()
-		if err != nil {
-			return fmt.Errorf("network_device: %w", err)
-		}
-		if err := validateFRRImage(node.Image, nd); err != nil {
-			return err
-		}
-		node.NetworkDevice = nd
-	case rn.NetworkDevice != nil:
-		return fmt.Errorf("runtime %q must not set network_device", node.Runtime)
-	}
+	node.Image, node.Cmd = src, rn.Cmd
 	return nil
 }
 
@@ -286,8 +263,8 @@ func blockMatchesRuntime(present bool, runtime, want schema.Runtime, name string
 }
 
 // validateRuntimeBlocks checks the block each runtime requires and every
-// other runtime forbids: plant, controller, vm, hardware, proxy, dns, and
-// the optional openplc block.
+// other runtime forbids: plant, controller, vm, hardware, network_device,
+// proxy, dns, and the optional openplc block.
 func (rn rawNode) validateRuntimeBlocks(node *schema.Node) error {
 	r := node.Runtime
 	for _, b := range []struct {
@@ -299,6 +276,7 @@ func (rn rawNode) validateRuntimeBlocks(node *schema.Node) error {
 		{rn.Controller != nil, schema.RuntimeController, "controller"},
 		{rn.VM != nil, schema.RuntimeVM, "vm"},
 		{rn.Hardware != nil, schema.RuntimeHardware, "hardware"},
+		{rn.NetworkDevice != nil, schema.RuntimeNetwork, "network_device"},
 		{rn.Proxy != nil, schema.RuntimeProxy, "proxy"},
 		{rn.DNS != nil, schema.RuntimeDNS, "dns"},
 	} {
@@ -323,6 +301,10 @@ func (rn rawNode) validateRuntimeBlocks(node *schema.Node) error {
 		node.OpenPLC, err = validated("openplc", rn.OpenPLC.validate)
 	case rn.Hardware != nil:
 		node.Hardware, err = validated("hardware", func() (schema.HardwareSpec, error) { return validateHardware(*rn.Hardware) })
+	case rn.NetworkDevice != nil:
+		if node.NetworkDevice, err = rn.NetworkDevice.validate(); err != nil {
+			err = fmt.Errorf("network_device: %w", err)
+		}
 	case rn.Proxy != nil:
 		node.Proxy, err = validated("proxy", func() (schema.ProxyConfig, error) { return validateProxy(*rn.Proxy) })
 	case rn.DNS != nil:

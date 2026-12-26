@@ -1,11 +1,4 @@
 runtime: network
-image:
-    packages:
-        base: debian:12.15-slim
-        apt:
-            - iproute2
-            - tcpdump
-            - arping
 network_device:
     mode: switch
 ui:

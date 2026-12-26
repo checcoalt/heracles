@@ -380,9 +380,9 @@ const testQemuImage = "heracles/qemu-runner:test"
 
 const testQemuContext = "runners/qemu-runner"
 
-const testFRRImage = "heracles/frr:test"
+const testNetworkImage = "heracles/network:test"
 
-const testFRRContext = "runners/frr"
+const testNetworkContext = "runners/network"
 
 const testOpenPLCImage = "heracles/openplc-runner:test"
 
@@ -586,36 +586,32 @@ func TestSpecForImageNodeConfig(t *testing.T) {
 	}
 }
 
-// TestSpecForNetworkNode checks a network node runs its own image with the
-// node's cmd/env passed through, NET_ADMIN/NET_RAW granted, and no bus mount
-// and no spec mount (it is as opaque as a vm node).
+// TestSpecForNetworkNode checks a network node runs the network image with the
+// node's env passed through, NET_ADMIN/NET_RAW granted, and no mount but its
+// script.
 func TestSpecForNetworkNode(t *testing.T) {
 	node := schema.Node{
-		Name:    "sw1",
-		Runtime: schema.RuntimeNetwork,
-		Image:   &schema.ImageSource{Ref: "bridge-img"},
-		Cmd:     []string{"/bin/sh", "-c", "bridge-setup"},
-		Env:     []string{"NAT_IFACE=eth1"},
+		Name:          "sw1",
+		Runtime:       schema.RuntimeNetwork,
+		Env:           []string{"TZ=UTC"},
+		NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch},
 	}
 	m := testManager(&fakeDeployer{})
-	// Hand it a layout that *does* carry a mount, so "want none" is a real
+	// Hand it a layout that *does* carry a mount, so "want no bus" is a real
 	// assertion about the branch rather than a restatement of the input.
-	layout := Layout{Mounts: map[string][]medium.Mount{"plc-real": {{HostPath: "/tmp/bus", ContainerPath: "/bus"}}}}
+	layout := Layout{SpecDir: t.TempDir(), Mounts: map[string][]medium.Mount{"plc-real": {{HostPath: "/tmp/bus", ContainerPath: "/bus"}}}}
 	spec, err := m.specFor(t.Context(), node, nil, nil, nil, layout)
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
-	if spec.Image != "bridge-img" {
-		t.Fatalf("image = %q, want the node's own image", spec.Image)
+	if spec.Image != testNetworkImage {
+		t.Fatalf("image = %q, want the network image", spec.Image)
 	}
-	if len(spec.Cmd) != 3 || spec.Cmd[2] != "bridge-setup" {
-		t.Fatalf("cmd = %v, want the node's cmd passed through", spec.Cmd)
-	}
-	if len(spec.Env) != 1 || spec.Env[0] != "NAT_IFACE=eth1" {
+	if len(spec.Env) != 1 || spec.Env[0] != "TZ=UTC" {
 		t.Fatalf("env = %v, want the node's env passed through", spec.Env)
 	}
-	if len(spec.Binds) != 0 {
-		t.Fatalf("binds = %v, want none: a network node does not touch the field bus", spec.Binds)
+	if len(spec.Binds) != 1 || strings.Contains(spec.Binds[0], "/bus") {
+		t.Fatalf("binds = %v, want its script alone: a network node does not touch the field bus", spec.Binds)
 	}
 	if len(spec.CapAdd) != 2 || spec.CapAdd[0] != "NET_ADMIN" || spec.CapAdd[1] != "NET_RAW" {
 		t.Fatalf("capAdd = %v, want [NET_ADMIN NET_RAW]", spec.CapAdd)

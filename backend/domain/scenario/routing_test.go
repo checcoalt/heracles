@@ -24,7 +24,6 @@ func parseDevice(t *testing.T, device string) (*schema.NetworkDeviceConfig, erro
 nodes:
   - name: r1
     runtime: network
-    image: {packages: {apt: [iproute2]}}
     network_device:
 ` + device
 	sc, err := Parse([]byte(y))

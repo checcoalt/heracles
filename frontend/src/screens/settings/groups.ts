@@ -79,7 +79,7 @@ export const GROUPS: readonly GroupDef[] = [
       table('deployment'),
       table('deployment.images.runner', 'Node runner image'),
       table('deployment.images.qemu', 'QEMU image'),
-      table('deployment.images.frr', 'FRR router image'),
+      table('deployment.images.network', 'Network image'),
       table('deployment.images.openplc', 'OpenPLC image'),
     ],
   },

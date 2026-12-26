@@ -1,19 +1,6 @@
-# Layer-3 router between the subnets of its interfaces. The image builds on the
-# framework's FRR (runners/frr/Dockerfile), which runs static routes and routing
-# protocols with no more than NET_ADMIN and NET_RAW.
+# Layer-3 router between the subnets of its interfaces. FRR runs its static
+# routes and routing protocols, with no more than NET_ADMIN and NET_RAW.
 runtime: network
-image:
-  packages:
-    # wireguard-tools carries the vpn setting; ping, tcpdump, traceroute and
-    # arping are for looking at the network from the router itself.
-    apt:
-      - iproute2
-      - iptables
-      - iputils-ping
-      - tcpdump
-      - traceroute
-      - arping
-      - wireguard-tools
 network_device:
   mode: router
 ui:

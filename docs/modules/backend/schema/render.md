@@ -91,7 +91,7 @@ The deployer wires a node's links after its container starts, so the bridge port
 
 ### FRR
 
-`frrBlock` fails the script when the image has no FRR, enables in `/etc/frr/daemons` the daemons the configured protocols need (zebra and staticd always run), writes `frr.conf`, starts FRR and follows its log onto the script's output. `frr.conf` holds the static routes for `staticd`, then the shared filters and one section per protocol. Every `redistribute connected` goes through the route map `HERACLES-CONNECTED`, which keeps Docker's management subnet on `eth0` out of the routing domain. BGP neighbors are filtered by exact-match prefix lists. A VRRP instance answers on a macvlan with the virtual MAC of RFC 5798 (`00:00:5e:00:01:<vrid>`). When a static route is a default route, Docker's default via `eth0` is removed first, because the kernel route would otherwise outrank the one from `staticd`.
+`frrBlock` enables in `/etc/frr/daemons` the daemons the configured protocols need (zebra and staticd always run), writes `frr.conf`, starts FRR and follows its log onto the script's output. `frr.conf` holds the static routes for `staticd`, then the shared filters and one section per protocol. Every `redistribute connected` goes through the route map `HERACLES-CONNECTED`, which keeps Docker's management subnet on `eth0` out of the routing domain. BGP neighbors are filtered by exact-match prefix lists. A VRRP instance answers on a macvlan with the virtual MAC of RFC 5798 (`00:00:5e:00:01:<vrid>`). When a static route is a default route, Docker's default via `eth0` is removed first, because the kernel route would otherwise outrank the one from `staticd`.
 
 ### Deploy and preview
 
@@ -122,7 +122,7 @@ A proxy script runs one `socat` listener per port, each dialing the upstream add
 - The FORWARD chain is default-drop on a firewall, and never on a router or a switch.
 - Mirrors take the lowest `tc` priorities and end in `continue`, so a rate limit on the same port still sees the packet. A policer's burst is one second of traffic in bytes, at least one Ethernet frame (1514 bytes).
 - A node with both NAT and a VPN is masqueraded once, by the NAT rule: `wg0.conf` has no `PostUp` or `PostDown`.
-- Nothing returns an error. A script that cannot apply (an image without FRR, a step the kernel refuses) fails or retries inside the container, where its output reaches the node's log.
+- Nothing returns an error. A script that cannot apply (a step the kernel refuses) fails or retries inside the container, where its output reaches the node's log.
 
 ## Tests
 

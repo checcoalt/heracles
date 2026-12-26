@@ -58,7 +58,7 @@ published_port_address = "127.0.0.1"
 pull_always = false
 
 # The images Heracles builds, one table each. A build_args table in the home's
-# file, such as [deployment.images.frr.build_args], replaces the default of an
+# file, such as [deployment.images.network.build_args], replaces the default of an
 # ARG of the image's Dockerfile, a pinned input; Settings lists them.
 [deployment.images.runner]
 image = "heracles/node-runner:latest"
@@ -70,9 +70,9 @@ image = "heracles/qemu-runner:latest"
 context = "runners/qemu-runner"
 dockerfile = ""
 
-[deployment.images.frr]
-image = "heracles/frr:latest"
-context = "runners/frr"
+[deployment.images.network]
+image = "heracles/network:latest"
+context = "runners/network"
 dockerfile = ""
 
 [deployment.images.openplc]

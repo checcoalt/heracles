@@ -38,10 +38,9 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 			Interfaces: []schema.Interface{{Name: "eth0", Address: "10.0.0.2/24", MAC: "02:00:00:00:00:02"}},
 		},
 		{
-			Name:    "sw1",
-			Runtime: schema.RuntimeNetwork,
-			Image:   &schema.ImageSource{Packages: &schema.ImagePackages{Base: "debian:12-slim", Apt: []string{"iproute2"}}},
-			Cmd:     []string{"sleep", "infinity"},
+			Name:          "sw1",
+			Runtime:       schema.RuntimeNetwork,
+			NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch},
 		},
 	}
 	links := []schema.Link{

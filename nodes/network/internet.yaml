@@ -4,16 +4,6 @@
 # detecting exfiltration through a real uplink. A node narrows it with its own
 # egress; without any, the host's firewall would drop all it forwards.
 runtime: network
-image:
-  packages:
-    apt:
-      - iproute2
-      - iptables
-      - iputils-ping
-      - tcpdump
-      - traceroute
-      - bind9-dnsutils
-      - curl
 network_device:
   mode: router
   nat: eth0

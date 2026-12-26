@@ -447,7 +447,6 @@ nodes:
       - {name: eth1, address: 10.32.0.1/24}
   - name: site-dns
     runtime: dns
-    image: alpine:3.20
     interfaces:
       - {name: eth1, address: 10.31.0.53/24}
     dns: {records: {broker.dam.lan: 10.31.0.10}}
@@ -835,13 +834,6 @@ nodes:
     image: img
     controller: {script: x.py, step: 1ms}
 `, "a controller block is required for runtime controller and forbidden otherwise"},
-		{"non-image runtime sets image", `
-nodes:
-  - name: a
-    runtime: plant
-    image: img
-    plant: {script: x.py, sensors: [s], step: 1ms}
-`, "runtime \"plant\" must not set a ref or build image; it runs the framework runner (use"},
 		{"a type without its descriptor", `
 nodes:
   - {name: a, type: kali}
@@ -888,25 +880,11 @@ nodes:
 nodes:
   - {name: a, runtime: image, image: {packages: {apt: [curl]}}}
 `, "runtime \"image\" packages need a base image"},
-		{"framework packages with base", `
-nodes:
-  - name: a
-    runtime: plant
-    plant: {script: p.py, sensors: [s], actuators: [a], step: 10ms}
-    image: {packages: {base: b, apt: [curl]}}
-`, "runtime \"plant\" packages must not set a base; they layer on the runner image"},
 		{"bus as a node runtime", `
 nodes:
   - name: a
     runtime: bus
 `, "runtime \"bus\" is a shared medium, not a node; declare it under the scenario's `buses:`"},
-		{"framework runtime sets build", `
-nodes:
-  - name: a
-    runtime: plant
-    plant: {script: p.py, sensors: [s], actuators: [a], step: 10ms}
-    image: {build: {dockerfile: "FROM x"}}
-`, "runtime \"plant\" must not set a ref or build image; it runs the framework runner (use"},
 		{"plant with no source", `
 nodes:
   - name: a
@@ -1051,13 +1029,6 @@ nodes:
     image: img
     vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios}
 `, "a vm block is required for runtime vm and forbidden otherwise"},
-		{"vm sets an image", `
-nodes:
-  - name: a
-    runtime: vm
-    image: img
-    vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios}
-`, "runtime \"vm\" must not set an image; the framework supplies the qemu-runner"},
 		{"vm sets protocols", `
 nodes:
   - name: a
@@ -1076,15 +1047,11 @@ nodes:
           mac: 52:54:00:72:dc:9a
           radio: {role: ap, ssid: plant-wifi, frequency_mhz: 2412}
 `, "interface 0: interface \"wlan0\": a vm guest cannot reach the simulated wifi medium, so it"},
-		{"network missing image", `
-nodes:
-  - {name: a, runtime: network}
-`, "runtime \"network\" requires an image"},
 		{"network sets protocols", `
 nodes:
   - name: a
     runtime: network
-    image: {ref: bridge-img}
+    network_device: {mode: switch}
     protocols:
       - {protocol: modbus_tcp, role: server}
 `, "runtime \"network\" must not set protocols"},
@@ -1273,12 +1240,6 @@ nodes:
   - {name: a, image: img, published_ports: ["8080:80/quic"]}
 `, "published port \"8080:80/quic\": proto must be \"tcp\" or \"udp\""},
 		{"malformed yaml", `id: : :`, "mapping values are not allowed"},
-		{"openplc with image", `
-nodes:
-  - name: plc1
-    runtime: openplc
-    image: {ref: alpine:3.20}
-`, "runtime \"openplc\" must not set an image; the framework supplies the pinned OpenPLC image"},
 		{"openplc binding a signal outside its io map", `
 nodes:
   - name: plc1

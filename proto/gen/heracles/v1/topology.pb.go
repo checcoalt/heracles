@@ -2161,11 +2161,10 @@ type Node struct {
 	// the type has it, and another value is INVALID_ARGUMENT. Unused on a node
 	// without a type.
 	Configured []string `protobuf:"bytes,39,rep,name=configured,proto3" json:"configured,omitempty"`
-	// image is set on an image node (required) and may be set for the
-	// framework runtimes to layer packages on the runner image.
+	// image is required on an image node; a plant or a controller may set it to
+	// add packages to the runner image, and any other node must not set it.
 	Image *ImageSource `protobuf:"bytes,3,opt,name=image,proto3" json:"image,omitempty"`
-	// cmd overrides the image's default command; only an image or network node
-	// sets it.
+	// cmd overrides the image's default command; only an image node sets it.
 	Cmd []string `protobuf:"bytes,4,rep,name=cmd,proto3" json:"cmd,omitempty"`
 	// env passes environment variables as "KEY=value" entries.
 	Env []string `protobuf:"bytes,5,rep,name=env,proto3" json:"env,omitempty"`
@@ -2211,9 +2210,9 @@ type Node struct {
 	// hardware is set only on a hardware node: the real device or network
 	// segment this node attaches through one of the host's ports.
 	Hardware *HardwareSpec `protobuf:"bytes,24,opt,name=hardware,proto3" json:"hardware,omitempty"`
-	// network_device is a network node's structured
-	// bridging/routing/firewall/VPN behavior, mutually exclusive with cmd: the
-	// node runs the shell script generated from these fields.
+	// network_device is set only on a network node, which requires it: its
+	// structured bridging/routing/firewall/VPN behavior. The node runs the shell
+	// script generated from these fields.
 	NetworkDevice *NetworkDeviceConfig `protobuf:"bytes,25,opt,name=network_device,json=networkDevice,proto3" json:"network_device,omitempty"`
 	// security tunes the container's isolation posture; unset means the
 	// deployer's secure defaults apply unmodified. Mirrors
@@ -4504,11 +4503,13 @@ func (x *MirrorRule) GetDirection() string {
 
 // WireguardPeer is one WireGuard peer. Mirrors schema.WireguardPeer.
 type WireguardPeer struct {
-	state               protoimpl.MessageState `protogen:"open.v1"`
-	PublicKey           string                 `protobuf:"bytes,1,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
-	AllowedIps          string                 `protobuf:"bytes,2,opt,name=allowed_ips,json=allowedIps,proto3" json:"allowed_ips,omitempty"`
-	Endpoint            string                 `protobuf:"bytes,3,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
-	PersistentKeepalive int32                  `protobuf:"varint,4,opt,name=persistent_keepalive,json=persistentKeepalive,proto3" json:"persistent_keepalive,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	PublicKey string                 `protobuf:"bytes,1,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	// allowed_ips are IPv4 addresses and prefixes, separated by commas, never a
+	// /0: "0.0.0.0/1, 128.0.0.0/1" sends everything through the tunnel.
+	AllowedIps          string `protobuf:"bytes,2,opt,name=allowed_ips,json=allowedIps,proto3" json:"allowed_ips,omitempty"`
+	Endpoint            string `protobuf:"bytes,3,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
+	PersistentKeepalive int32  `protobuf:"varint,4,opt,name=persistent_keepalive,json=persistentKeepalive,proto3" json:"persistent_keepalive,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }

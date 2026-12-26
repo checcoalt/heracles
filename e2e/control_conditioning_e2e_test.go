@@ -204,13 +204,11 @@ func TestControlSwitchCaptureCountsBroadcasts(t *testing.T) {
 	end := func(node, iface string) *heraclesv1.Endpoint {
 		return &heraclesv1.Endpoint{Node: node, Iface: iface}
 	}
-	// The image of the library's switch: the script needs iproute2's bridge
-	image := &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Packages{Packages: &heraclesv1.ImagePackages{Base: "debian:12.15-slim", Apt: []string{"iproute2"}}}}
 	deployTopology(t, srv, id, &heraclesv1.Topology{
 		Nodes: []*heraclesv1.Node{
 			alpineNode("a", &heraclesv1.Interface{Name: "eth1", Address: "10.80.0.1/24"}),
 			alpineNode("b", &heraclesv1.Interface{Name: "eth1", Address: "10.80.0.2/24"}),
-			{Name: "sw", Runtime: "network", Image: image, NetworkDevice: &heraclesv1.NetworkDeviceConfig{Mode: "switch"}, Interfaces: []*heraclesv1.Interface{{Name: "eth1"}, {Name: "eth2"}}},
+			{Name: "sw", Runtime: "network", NetworkDevice: &heraclesv1.NetworkDeviceConfig{Mode: "switch"}, Interfaces: []*heraclesv1.Interface{{Name: "eth1"}, {Name: "eth2"}}},
 		},
 		Links: []*heraclesv1.Link{{A: end("a", "eth1"), B: end("sw", "eth1")}, {A: end("b", "eth1"), B: end("sw", "eth2")}},
 	})

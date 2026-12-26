@@ -26,7 +26,7 @@ import (
 // address on the scenario network instead, which is only known once it runs,
 // so the consumer is deployed against a placeholder and then reset.
 //
-// Needs Docker and network access to build the dns image (debian + dnsmasq),
+// Needs Docker and network access to build the network image,
 // not root. It skips when Docker is unavailable.
 func TestDNSNodeServesItsZone(t *testing.T) {
 	cli, err := docker.New(2 * time.Second)
@@ -63,10 +63,7 @@ func TestDNSNodeServesItsZone(t *testing.T) {
 		{
 			Name:    "dns-1",
 			Runtime: schema.RuntimeDNS,
-			Image: &schema.ImageSource{Build: &schema.ImageBuild{
-				Dockerfile: "FROM debian:12-slim\nRUN apt-get update && apt-get install -y --no-install-recommends dnsmasq && rm -rf /var/lib/apt/lists/*\n",
-			}},
-			DNS: &schema.DNSConfig{Records: map[string]string{record: recordAddr}},
+			DNS:     &schema.DNSConfig{Records: map[string]string{record: recordAddr}},
 		},
 		consumer,
 	}
@@ -115,8 +112,8 @@ func TestDNSNodeServesItsZone(t *testing.T) {
 	if logs := logsOf(ctx, m, dnsID); !strings.Contains(logs, "query[A] "+record) {
 		t.Errorf("dns logs = %q, want the consumer's query logged", logs)
 	}
-	_, status, err := cli.Exec(ctx, dnsID, []string{"grep", "^Uid:", "/proc/1/status"})
-	if err != nil || strings.Contains(status, "\t0\t") {
+	_, status, err := cli.Exec(ctx, dnsID, []string{"sh", "-c", "grep ^Uid: $(grep -l ^Name:.dnsmasq /proc/[0-9]*/status)"})
+	if err != nil || !strings.HasPrefix(status, "Uid:") || strings.Contains(status, "\t0\t") {
 		t.Errorf("dnsmasq Uid line = %q, %v, want a non-root user", status, err)
 	}
 }

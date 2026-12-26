@@ -2,7 +2,7 @@ import type { ConfigUpdate, ConfigValue } from './types';
 
 /**
  * Unsaved edits by dotted key. null removes a map entry (hardware.ports.uplink-a,
- * deployment.images.frr.build_args.FRR_VERSION).
+ * deployment.images.network.build_args.FRR_VERSION).
  */
 export type Drafts = ReadonlyMap<string, ConfigValue | null>;
 
@@ -44,7 +44,7 @@ export function withoutDrafts(drafts: Drafts, keys: readonly string[]): Drafts {
   return next;
 }
 
-/** The saved or drafted keys under a prefix such as deployment.images.frr.build_args. */
+/** The saved or drafted keys under a prefix such as deployment.images.network.build_args. */
 function keysUnder(saved: Readonly<Record<string, ConfigValue>>, drafts: Drafts, prefix: string): string[] {
   return [...new Set([...Object.keys(saved), ...drafts.keys()])].filter((k) => k.startsWith(prefix));
 }

@@ -24,7 +24,7 @@ var optionalKeys = map[string]bool{
 	"api.allowed_origins":                  true,
 	"deployment.images.runner.dockerfile":  true,
 	"deployment.images.qemu.dockerfile":    true,
-	"deployment.images.frr.dockerfile":     true,
+	"deployment.images.network.dockerfile": true,
 	"deployment.images.openplc.dockerfile": true,
 	"deployment.bind_mount_allowlist":      true,
 	"vcs.local_repository_roots":           true,

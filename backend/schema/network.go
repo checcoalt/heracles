@@ -275,7 +275,8 @@ type MirrorRule struct {
 	Direction MirrorDirection `yaml:"direction,omitempty"`
 }
 
-// WireguardPeer is one WireGuard peer.
+// WireguardPeer is one WireGuard peer. AllowedIPs holds IPv4 addresses and
+// prefixes, separated by commas, never a /0.
 type WireguardPeer struct {
 	PublicKey           string `yaml:"public_key,omitempty"`
 	AllowedIPs          string `yaml:"allowed_ips,omitempty"`

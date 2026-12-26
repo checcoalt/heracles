@@ -67,7 +67,7 @@ func (m *Manager) specFor(ctx context.Context, node schema.Node, nodes []schema.
 // baseSpec is node's spec before staging: identity, image, the node's own
 // command and environment, the mediums' mounts and the profile's fixed grants.
 func (m *Manager) baseSpec(node schema.Node, p runtimeProfile, layout Layout) (docker.ContainerSpec, error) {
-	ref, err := m.imageFor(node, p)
+	ref, _, err := m.imagePlan(node)
 	if err != nil {
 		return docker.ContainerSpec{}, err
 	}

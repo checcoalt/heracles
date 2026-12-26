@@ -12,7 +12,6 @@ func TestParseRefusesWithReason(t *testing.T) {
 	const router = `
   - name: r
     runtime: network
-    image: {packages: {apt: [frr]}}
     interfaces: [{name: eth1}]
 `
 	radio := func(r string) string {
@@ -24,7 +23,7 @@ func TestParseRefusesWithReason(t *testing.T) {
 		{"unknown field seed_files", "nodes:\n  - {name: a, image: img, seed_files: [{src: a, dst: /x}]}\n", "seed_files"},
 		{"unknown egress mode", "nodes:\n  - {name: a, image: img, egress: {mode: bogus}}\n", "egress mode"},
 		{"resolver on hardware", "nodes:\n  - {name: a, runtime: hardware, hardware: {kind: ethernet, port: p}, resolver: 1.1.1.1}\n", "must not set a resolver"},
-		{"image on a bus runtime", "nodes:\n  - {name: b, runtime: bus, image: img}\n", "shared medium"},
+		{"image on a bus runtime", "nodes:\n  - {name: b, runtime: bus, image: img}\n", "takes no image"},
 		{"openplc io without a name", "nodes:\n  - {name: p, runtime: openplc, openplc: {io: {'': '%ID0'}}}\n", "io entry needs a signal name"},
 		{"openplc duplicate input", "nodes:\n  - {name: p, runtime: openplc, openplc: {io: {a: '%ID0'}, inputs: [a, a]}}\n", "duplicate input"},
 		{"openplc duplicate output", "nodes:\n  - {name: p, runtime: openplc, openplc: {io: {a: '%QD0'}, outputs: [a, a]}}\n", "duplicate output"},

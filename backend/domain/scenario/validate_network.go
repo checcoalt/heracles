@@ -29,9 +29,6 @@ func nilIfEmpty[T any](s []T) []T {
 // validate converts rd into a NetworkDeviceConfig: its mode, each rule group on
 // its own, then that the mode takes what is set.
 func (rd *rawNetworkDevice) validate() (*schema.NetworkDeviceConfig, error) {
-	if rd == nil {
-		return nil, nil
-	}
 	if !rd.Mode.Valid() {
 		return nil, fmt.Errorf("mode must be switch, router or firewall, got %q", rd.Mode)
 	}
@@ -304,6 +301,10 @@ func validateVPN(rv *schema.VpnConfig) (*schema.VpnConfig, error) {
 		for _, allowed := range strings.Split(p.AllowedIPs, ",") {
 			if !isIPv4OrPrefix(strings.TrimSpace(allowed)) {
 				return nil, fmt.Errorf("network_device vpn peer: allowed_ips %q must be IPv4 addresses or prefixes, separated by commas", p.AllowedIPs)
+			}
+			// wg-quick routes a /0 through a sysctl, which a container cannot write
+			if prefix, err := parseIPv4Prefix(strings.TrimSpace(allowed)); err == nil && prefix.Bits() == 0 {
+				return nil, fmt.Errorf("network_device vpn peer: allowed_ips %q: a node cannot apply a /0; write \"0.0.0.0/1, 128.0.0.0/1\" to send everything through the tunnel", p.AllowedIPs)
 			}
 		}
 		if p.Endpoint != "" && !isHostPort(p.Endpoint) {

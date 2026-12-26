@@ -1082,7 +1082,7 @@ message PutConfigResponse {
 
 // FrameworkImageBuildArgs is one framework image's build arguments.
 message FrameworkImageBuildArgs {
-  // image is the image's table: "frr", "openplc", "runner" or "qemu".
+  // image is the image's table: "network", "openplc", "runner" or "qemu".
   string image = 1;
   // args are the ARGs the image's Dockerfile declares, in its order.
   repeated BuildArg args = 2;

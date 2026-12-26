@@ -65,9 +65,9 @@ context = "runners/node-runner"
 [deployment.images.qemu]
 image = "heracles/qemu-runner:latest"
 context = "runners/qemu-runner"
-[deployment.images.frr]
-image = "heracles/frr:latest"
-context = "runners/frr"
+[deployment.images.network]
+image = "heracles/network:latest"
+context = "runners/network"
 [deployment.images.openplc]
 image = "heracles/openplc-runner:latest"
 context = "runners"
@@ -196,8 +196,8 @@ func TestUnknownKeysAreRefused(t *testing.T) {
 		"foreign table":       {validBase + "[foreign_tool]\nsetting = 80.0\n", []string{"foreign_tool.setting"}, false},
 		"foreign key":         {mutated(t, "[diagnostics]\n", "[diagnostics]\nqemu_binary = \"qemu\"\n"), []string{"diagnostics.qemu_binary"}, false},
 		"deployment typo":     {mutated(t, "[deployment]\n", "[deployment]\nstop_timout = \"5s\"\n"), []string{"deployment.stop_timout"}, false},
-		"image beside others": {mutated(t, "[deployment]\n", "[deployment]\nfrr_image = \"x\"\nfrr_context = \"y\"\n"), []string{"deployment.frr_image", "deployment.frr_context"}, true},
-		"build arguments":     {validBase + "[deployment.build_args.frr]\nFRR_VERSION = \"x\"\n", []string{"deployment.build_args.frr.FRR_VERSION"}, true},
+		"image beside others": {mutated(t, "[deployment]\n", "[deployment]\nnetwork_image = \"x\"\nnetwork_context = \"y\"\n"), []string{"deployment.network_image", "deployment.network_context"}, true},
+		"build arguments":     {validBase + "[deployment.build_args.network]\nFRR_VERSION = \"x\"\n", []string{"deployment.build_args.network.FRR_VERSION"}, true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -263,7 +263,7 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"zero header timeout", `read_header_timeout = "5s"`, `read_header_timeout = "0s"`, "api.read_header_timeout"},
 		{"spaces as a scenarios dir", `scenarios_dir = "scenarios"`, `scenarios_dir = "   "`, "paths.scenarios_dir"},
 		{"blank runner image", `image = "heracles/node-runner:latest"`, `image = ""`, "deployment.images.runner.image"},
-		{"blank frr context", `context = "runners/frr"`, `context = " "`, "deployment.images.frr.context"},
+		{"blank network context", `context = "runners/network"`, `context = " "`, "deployment.images.network.context"},
 		{"zero openplc step", `openplc_step = "100ms"`, `openplc_step = "0s"`, "deployment.openplc_step"},
 		{"opcua key below the profiles", "opcua_key_bits = 2048", "opcua_key_bits = 1024", "deployment.opcua_key_bits"},
 		{"opcua key above the profiles", "opcua_key_bits = 2048", "opcua_key_bits = 8192", "deployment.opcua_key_bits"},
@@ -551,13 +551,13 @@ func TestAPIAddressAcceptsIPLiterals(t *testing.T) {
 // TestParseBuildArgs checks an image's build arguments reach its own map, and
 // no table means none.
 func TestParseBuildArgs(t *testing.T) {
-	cfg, err := parse([]byte(validBase + "\n[deployment.images.frr.build_args]\nFRR_VERSION = \"frr-10.7.1\"\n"))
+	cfg, err := parse([]byte(validBase + "\n[deployment.images.network.build_args]\nFRR_VERSION = \"frr-10.7.1\"\n"))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
 	images := cfg.Deployment.Images
-	if want := map[string]string{"FRR_VERSION": "frr-10.7.1"}; !reflect.DeepEqual(images.FRR.BuildArgs, want) || images.OpenPLC.BuildArgs != nil {
-		t.Fatalf("build arguments = %v and %v, want only frr's %v", images.FRR.BuildArgs, images.OpenPLC.BuildArgs, want)
+	if want := map[string]string{"FRR_VERSION": "frr-10.7.1"}; !reflect.DeepEqual(images.Network.BuildArgs, want) || images.OpenPLC.BuildArgs != nil {
+		t.Fatalf("build arguments = %v and %v, want only network's %v", images.Network.BuildArgs, images.OpenPLC.BuildArgs, want)
 	}
 }
 
@@ -568,12 +568,12 @@ func TestParseBuildArgsInvalid(t *testing.T) {
 	cases := []struct {
 		name, table, line, key string
 	}{
-		{"lower-case name", "frr", `frr_version = "x"`, "deployment.images.frr.build_args.frr_version"},
+		{"lower-case name", "network", `frr_version = "x"`, "deployment.images.network.build_args.frr_version"},
 		{"name starting with a digit", "runner", `1ARG = "x"`, "deployment.images.runner.build_args.1ARG"},
 		{"name with a dash", "qemu", `"QEMU-VERSION" = "x"`, "deployment.images.qemu.build_args.QEMU-VERSION"},
 		{"empty value", "openplc", `UV_IMAGE = ""`, "deployment.images.openplc.build_args.UV_IMAGE"},
-		{"value with a newline", "frr", `FRR_VERSION = "frr-10\nRUN x"`, "deployment.images.frr.build_args.FRR_VERSION"},
-		{"value with a carriage return", "frr", `FRR_VERSION = "frr-10\r"`, "deployment.images.frr.build_args.FRR_VERSION"},
+		{"value with a newline", "network", `FRR_VERSION = "frr-10\nRUN x"`, "deployment.images.network.build_args.FRR_VERSION"},
+		{"value with a carriage return", "network", `FRR_VERSION = "frr-10\r"`, "deployment.images.network.build_args.FRR_VERSION"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

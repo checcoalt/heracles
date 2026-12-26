@@ -87,7 +87,7 @@ The binary prints a banner and its startup stages ([CLI output conventions](cli-
 
 Modules need only be available: the kernel or the binary loads them when a scenario uses them. On Ubuntu, `mac80211_hwsim` and `vcan` come with `linux-modules-extra-$(uname -r)`.
 
-The first deploy of a scenario builds the node images it needs (`heracles/node-runner`, `heracles/frr`, `heracles/openplc-runner`, `heracles/qemu-runner`) from the framework's `runners/` directory, through the host's daemon. It takes several minutes and needs network access.
+The first deploy of a scenario builds the node images it needs (`heracles/node-runner`, `heracles/network`, `heracles/openplc-runner`, `heracles/qemu-runner`) from the framework's `runners/` directory, through the host's daemon. It takes several minutes and needs network access.
 
 ## Several instances on one host
 

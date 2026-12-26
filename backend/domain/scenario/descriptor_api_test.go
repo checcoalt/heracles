@@ -48,7 +48,6 @@ nodes:
     cmd: [sleep, infinity]
   - name: fw
     runtime: network
-    image: {packages: {apt: [frr]}}
     interfaces: [{name: eth1}, {name: eth2}]
     network_device:
       mode: firewall

@@ -3,7 +3,7 @@
 # the node-runner's source and lock. Only those and openplc-runner/ are needed;
 # the other runners and every host-side tooling output stay out.
 qemu-runner
-frr
+network
 node-runner/.venv
 node-runner/target
 node-runner/tests

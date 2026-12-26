@@ -32,7 +32,7 @@ classDiagram
     class Images {
         +Runner Image
         +QEMU Image
-        +FRR Image
+        +Network Image
         +OpenPLC Image
         +All() map
     }

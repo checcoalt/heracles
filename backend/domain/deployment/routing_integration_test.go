@@ -17,8 +17,8 @@ import (
 	"heracles/backend/schema"
 )
 
-// Tier-4 tests for dynamic routing: real routers built on the framework FRR
-// image, wired by real veths, converging, failing over and filtering the way
+// Tier-4 tests for dynamic routing: real routers on the network image,
+// wired by real veths, converging, failing over and filtering the way
 // their scenario's routing block says. Convergence is timing-dependent, so each
 // check polls until a deadline instead of asserting at a fixed instant -- the
 // tier promises an outcome distribution, not a bit-exact replay.
@@ -58,16 +58,6 @@ func deployRoutedLab(t *testing.T, nodes []schema.Node, w wiring) *routedLab {
 
 	scenarioID := fmt.Sprintf("routing%d", time.Now().UnixNano())
 	mgr := NewManager(cli, scenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
-	for _, n := range nodes {
-		if n.Runtime != schema.RuntimeNetwork {
-			continue
-		}
-		ref, _, err := mgr.imagePlan(n)
-		if err != nil {
-			t.Fatalf("imagePlan(%s): %v", n.Name, err)
-		}
-		t.Cleanup(func() { _ = cli.RemoveResource(context.Background(), docker.KindImages, ref) })
-	}
 	t.Cleanup(func() {
 		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {
 			t.Errorf("final sweep: %v", err)
@@ -178,13 +168,11 @@ func (l *routedLab) adjacencies(protocol schema.RouteSource) int {
 	return len(seen)
 }
 
-// frrRouter is a network node building on the framework FRR image and running
-// routing.
+// frrRouter is a network node running routing.
 func frrRouter(name string, routing *schema.RoutingConfig) schema.Node {
 	return schema.Node{
 		Name:          name,
 		Runtime:       schema.RuntimeNetwork,
-		Image:         &schema.ImageSource{Packages: &schema.ImagePackages{Apt: []string{"iproute2", "iputils-ping"}}},
 		NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter, Routing: routing},
 	}
 }
@@ -243,7 +231,6 @@ func bridge(name string) schema.Node {
 	return schema.Node{
 		Name:          name,
 		Runtime:       schema.RuntimeNetwork,
-		Image:         &schema.ImageSource{Packages: &schema.ImagePackages{Base: "debian:12-slim", Apt: []string{"iproute2"}}},
 		NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch},
 	}
 }

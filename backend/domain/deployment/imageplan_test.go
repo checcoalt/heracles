@@ -18,15 +18,6 @@ func TestImagePlanRef(t *testing.T) {
 	}
 }
 
-func TestImagePlanRunner(t *testing.T) {
-	m := testManager(&fakeDeployer{})
-	node := schema.Node{Name: "n", Runtime: schema.RuntimePlant}
-	ref, build, err := m.imagePlan(node)
-	if err != nil || ref != testRunnerImage || build != nil {
-		t.Fatalf("runner plan wrong: ref=%q build=%+v err=%v", ref, build, err)
-	}
-}
-
 func TestImagePlanPackagesOnRunner(t *testing.T) {
 	m := testManager(&fakeDeployer{})
 	node := schema.Node{
@@ -43,7 +34,7 @@ func TestImagePlanPackagesOnRunner(t *testing.T) {
 	}
 	df := build.Dockerfile
 	if !strings.Contains(df, "FROM "+testRunnerImage) || !strings.Contains(df, "USER root") ||
-		!strings.Contains(df, "pip install --no-cache-dir numpy") || !strings.Contains(df, "USER "+runnerUser) {
+		!strings.Contains(df, "pip install --no-cache-dir --break-system-packages numpy") || !strings.Contains(df, "USER "+runnerUser) {
 		t.Fatalf("runner package Dockerfile wrong:\n%s", df)
 	}
 }
@@ -70,57 +61,22 @@ func TestImagePlanPackagesOnBase(t *testing.T) {
 	}
 }
 
-// TestImagePlanNetworkPackagesOnFRR checks a network node's packages layer with
-// no base of its own builds on the FRR framework image as a plain system base:
-// no switch to and from the runner's unprivileged user.
-func TestImagePlanNetworkPackagesOnFRR(t *testing.T) {
+// TestImagePlanOfFrameworkRuntimes checks a node with no image source runs its
+// runtime's framework image as it is, and an image node with none is refused.
+func TestImagePlanOfFrameworkRuntimes(t *testing.T) {
 	m := testManager(&fakeDeployer{})
-	node := schema.Node{
-		Name:    "router-1",
-		Runtime: schema.RuntimeNetwork,
-		Image:   &schema.ImageSource{Packages: &schema.ImagePackages{Apt: []string{"iproute2"}}},
+	for runtime, want := range map[schema.Runtime]string{
+		schema.RuntimePlant: testRunnerImage, schema.RuntimeController: testRunnerImage,
+		schema.RuntimeNetwork: testNetworkImage, schema.RuntimeProxy: testNetworkImage, schema.RuntimeDNS: testNetworkImage,
+		schema.RuntimeVM: testQemuImage, schema.RuntimeOpenPLC: testOpenPLCImage, schema.RuntimeHardware: testHardwareImage,
+	} {
+		ref, build, err := m.imagePlan(schema.Node{Name: "n", Runtime: runtime})
+		if err != nil || ref != want || build != nil {
+			t.Errorf("%s runs %q (build %v, err %v), want %q as it is", runtime, ref, build, err, want)
+		}
 	}
-	ref, build, err := m.imagePlan(node)
-	if err != nil || build == nil {
-		t.Fatalf("packages plan wrong: %v", err)
-	}
-	if !strings.HasPrefix(ref, builtRepository+":") || build.Tag != ref {
-		t.Fatalf("packages tag wrong: ref=%q", ref)
-	}
-	df := build.Dockerfile
-	if !strings.HasPrefix(df, "FROM "+testFRRImage+"\n") || strings.Contains(df, "USER ") ||
-		!strings.Contains(df, "apt-get install -y --no-install-recommends iproute2") {
-		t.Fatalf("FRR package Dockerfile wrong:\n%s", df)
-	}
-}
-
-// TestFrameworkBase checks which framework image each image source derives
-// from: the runtime's own for a packages layer without a base, the runner for a
-// runner runtime with no source, and none for anything that names its image.
-func TestFrameworkBase(t *testing.T) {
-	pkgs := func(base string) *schema.ImageSource {
-		return &schema.ImageSource{Packages: &schema.ImagePackages{Base: base, Apt: []string{"x"}}}
-	}
-	cases := []struct {
-		name    string
-		runtime schema.Runtime
-		image   *schema.ImageSource
-		want    FrameworkImageKey
-	}{
-		{"network packages without base", schema.RuntimeNetwork, pkgs(""), FrameworkFRR},
-		{"network packages on a base", schema.RuntimeNetwork, pkgs("debian:12-slim"), ""},
-		{"network ref", schema.RuntimeNetwork, &schema.ImageSource{Ref: "alpine"}, ""},
-		{"runner runtime without source", schema.RuntimePlant, nil, FrameworkRunner},
-		{"runner runtime packages", schema.RuntimeController, pkgs(""), FrameworkRunner},
-		{"image packages on a base", schema.RuntimeImage, pkgs("kali"), ""},
-		{"image build", schema.RuntimeImage, &schema.ImageSource{Build: &schema.ImageBuild{Dockerfile: "FROM x"}}, ""},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := frameworkBase(schema.Node{Runtime: c.runtime, Image: c.image}); got != c.want {
-				t.Fatalf("frameworkBase = %q, want %q", got, c.want)
-			}
-		})
+	if ref, _, err := m.imagePlan(schema.Node{Name: "n", Runtime: schema.RuntimeImage}); err == nil {
+		t.Errorf("an image node with no image runs %q, want an error", ref)
 	}
 }
 
@@ -240,37 +196,22 @@ func TestBuildImagesPullsRegistryImagesBeforeAnyNodeStarts(t *testing.T) {
 	}
 }
 
-// TestBuildImagesFRRBeforeRoutingLayer checks the FRR framework image is built
-// before a network node's packages layer that derives from it, and only when
-// some node derives from it.
-func TestBuildImagesFRRBeforeRoutingLayer(t *testing.T) {
+// TestBuildImagesOneForEveryNetworkDevice checks a switch, a router, a firewall,
+// a proxy and a dns node together need the network image and no other.
+func TestBuildImagesOneForEveryNetworkDevice(t *testing.T) {
 	f := &fakeDeployer{}
-	m := testManager(f)
 	nodes := []schema.Node{
-		{Name: "router-1", Runtime: schema.RuntimeNetwork,
-			Image: &schema.ImageSource{Packages: &schema.ImagePackages{Apt: []string{"iproute2"}}}},
-		{Name: "switch-1", Runtime: schema.RuntimeNetwork,
-			Image: &schema.ImageSource{Packages: &schema.ImagePackages{Base: "debian:12-slim", Apt: []string{"iproute2"}}}},
+		{Name: "switch-1", Runtime: schema.RuntimeNetwork, NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch}},
+		{Name: "router-1", Runtime: schema.RuntimeNetwork, NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter}},
+		{Name: "firewall-1", Runtime: schema.RuntimeNetwork, NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeFirewall}},
+		{Name: "proxy-1", Runtime: schema.RuntimeProxy},
+		{Name: "dns-1", Runtime: schema.RuntimeDNS},
 	}
-	if err := m.BuildImages(context.Background(), nodes, quiet); err != nil {
+	if err := testManager(f).BuildImages(t.Context(), nodes, quiet); err != nil {
 		t.Fatalf("BuildImages: %v", err)
 	}
-	if len(f.built) != 3 || f.built[0] != testFRRImage {
-		t.Fatalf("built = %v, want the FRR image first, then the two node layers", f.built)
-	}
-	for _, tag := range f.built {
-		if tag == testRunnerImage {
-			t.Fatalf("built = %v: no node derives from the runner", f.built)
-		}
-	}
-
-	f = &fakeDeployer{}
-	m = testManager(f)
-	if err := m.BuildImages(context.Background(), nodes[1:], quiet); err != nil {
-		t.Fatalf("BuildImages: %v", err)
-	}
-	if len(f.built) != 1 || f.built[0] == testFRRImage {
-		t.Fatalf("built = %v, want only the switch layer: nothing derives from FRR", f.built)
+	if !slices.Equal(f.built, []string{testNetworkImage}) || len(f.pulled) != 0 {
+		t.Fatalf("built %v, pulled %v; want the network image alone", f.built, f.pulled)
 	}
 }
 

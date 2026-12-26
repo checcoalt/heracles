@@ -231,8 +231,8 @@
           "title": "Runners",
           "pages": [
             {
-              "file": "modules/runners/frr.md",
-              "label": "frr"
+              "file": "modules/runners/network.md",
+              "label": "network"
             },
             {
               "file": "modules/runners/node-runner.md",

@@ -89,7 +89,7 @@ describe('DockerPage', { timeout: 20_000 }, () => {
   it('refuses to remove an image a container uses, saying why', async () => {
     renderPage();
     await userEvent.click(await screen.findByRole('tab', { name: /Images/ }));
-    const menu = await openMenu('heracles/frr:10.7.1');
+    const menu = await openMenu('heracles/network:latest');
     const item = menu.getByRole('menuitem', { name: /Remove image/, hidden: true });
     expect(item.getAttribute('aria-disabled')).toBe('true');
     expect(item.textContent).toContain('A container uses this image.');
@@ -190,7 +190,7 @@ describe('DockerPage', { timeout: 20_000 }, () => {
     renderPage({ ...calls, remove });
     await userEvent.click(await screen.findByRole('tab', { name: /Images/ }));
     await userEvent.click(screen.getByRole('checkbox', { name: /heracles\/qemu-runner:latest/ }));
-    await userEvent.click(screen.getByRole('checkbox', { name: /heracles\/frr:10.7.1/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /heracles\/network:latest/ }));
     expect(screen.getByText('2 selected')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Remove 2' }));
     const dialog = screen.getByRole('dialog', { name: 'Remove 1 image?' });

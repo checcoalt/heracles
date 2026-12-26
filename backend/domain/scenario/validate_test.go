@@ -121,16 +121,6 @@ func TestRawEgressValidateAllowOutsideAllowlistMode(t *testing.T) {
 	}
 }
 
-// TestRawNetworkDeviceValidateNil checks a nil receiver
-// domain value with no error, the same no-block-authored convention every
-// other optional raw type follows.
-func TestRawNetworkDeviceValidateNil(t *testing.T) {
-	got, err := (*rawNetworkDevice)(nil).validate()
-	if err != nil || got != nil {
-		t.Fatalf("validate() of a nil receiver = %+v, %v, want nil, nil", got, err)
-	}
-}
-
 // TestRawNetworkDeviceValidateRejects checks each network_device field rule
 // rejects its invalid input (vlans, mirrors, routes, forward_allow,
 // rate_limit, dnat and vpn) on a firewall, which takes every field.
@@ -568,12 +558,28 @@ func TestRawContainerSecurityValidate(t *testing.T) {
 // endpoint.
 func TestVPNAccepts(t *testing.T) {
 	for _, p := range []rawWireguardPeer{
-		{PublicKey: "p", AllowedIPs: "0.0.0.0/0"},
+		{PublicKey: "p", AllowedIPs: "0.0.0.0/1, 128.0.0.0/1"},
 		{PublicKey: "p", AllowedIPs: "10.9.0.2, 10.1.0.0/24,10.2.0.0/24", Endpoint: "10.0.0.2:51820"},
 		{PublicKey: "p", AllowedIPs: "10.9.0.2/32", Endpoint: "vpn.example.org:51820"},
 	} {
 		if _, err := validateVPN(&rawVpnConfig{ListenPort: 51820, Address: "10.9.0.1/24", PrivateKey: "k", Peers: []rawWireguardPeer{p}}); err != nil {
 			t.Errorf("%+v: %v", p, err)
+		}
+	}
+}
+
+// TestVPNRefusesADefaultRoute checks a peer allowed a /0, which wg-quick cannot
+// apply in a node, is refused by an error that says what to write instead.
+func TestVPNRefusesADefaultRoute(t *testing.T) {
+	for allowed, want := range map[string]string{
+		"0.0.0.0/0":              "0.0.0.0/1, 128.0.0.0/1",
+		"10.9.0.2/32, 0.0.0.0/0": "0.0.0.0/1, 128.0.0.0/1",
+		"::/0":                   "must be IPv4",
+	} {
+		peer := rawWireguardPeer{PublicKey: "p", AllowedIPs: allowed}
+		_, err := validateVPN(&rawVpnConfig{ListenPort: 51820, Address: "10.9.0.1/24", PrivateKey: "k", Peers: []rawWireguardPeer{peer}})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error = %v, want one with %q", allowed, err, want)
 		}
 	}
 }

@@ -379,11 +379,10 @@ message Node {
   // the type has it, and another value is INVALID_ARGUMENT. Unused on a node
   // without a type.
   repeated string configured = 39;
-  // image is set on an image node (required) and may be set for the
-  // framework runtimes to layer packages on the runner image.
+  // image is required on an image node; a plant or a controller may set it to
+  // add packages to the runner image, and any other node must not set it.
   ImageSource image = 3;
-  // cmd overrides the image's default command; only an image or network node
-  // sets it.
+  // cmd overrides the image's default command; only an image node sets it.
   repeated string cmd = 4;
   // env passes environment variables as "KEY=value" entries.
   repeated string env = 5;
@@ -429,9 +428,9 @@ message Node {
   // hardware is set only on a hardware node: the real device or network
   // segment this node attaches through one of the host's ports.
   HardwareSpec hardware = 24;
-  // network_device is a network node's structured
-  // bridging/routing/firewall/VPN behavior, mutually exclusive with cmd: the
-  // node runs the shell script generated from these fields.
+  // network_device is set only on a network node, which requires it: its
+  // structured bridging/routing/firewall/VPN behavior. The node runs the shell
+  // script generated from these fields.
   NetworkDeviceConfig network_device = 25;
   // security tunes the container's isolation posture; unset means the
   // deployer's secure defaults apply unmodified. Mirrors
@@ -834,6 +833,8 @@ message MirrorRule {
 // WireguardPeer is one WireGuard peer. Mirrors schema.WireguardPeer.
 message WireguardPeer {
   string public_key = 1;
+  // allowed_ips are IPv4 addresses and prefixes, separated by commas, never a
+  // /0: "0.0.0.0/1, 128.0.0.0/1" sends everything through the tunnel.
   string allowed_ips = 2;
   string endpoint = 3;
   int32 persistent_keepalive = 4;

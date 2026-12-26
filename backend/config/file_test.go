@@ -47,7 +47,7 @@ func TestSaveWritesOnlyTheChanges(t *testing.T) {
 	}
 	for path, value := range map[string]string{
 		"logging.level": "debug", "deployment.stop_timeout": "9s", "deployment.dns_blackhole": "192.0.2.9",
-		"hardware.ports.uplink-a": "enp3s0", "deployment.images.frr.build_args.FRR_VERSION": "2",
+		"hardware.ports.uplink-a": "enp3s0", "deployment.images.network.build_args.FRR_VERSION": "2",
 	} {
 		if err := SetPath(cfg, path, value); err != nil {
 			t.Fatal(err)
@@ -63,8 +63,8 @@ func TestSaveWritesOnlyTheChanges(t *testing.T) {
   dns_blackhole = "192.0.2.9"
   stop_timeout = "9s"
   [deployment.images]
-    [deployment.images.frr]
-      [deployment.images.frr.build_args]
+    [deployment.images.network]
+      [deployment.images.network.build_args]
         FRR_VERSION = "2"
 
 [hardware]

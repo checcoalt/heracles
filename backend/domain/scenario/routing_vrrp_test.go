@@ -146,7 +146,6 @@ func TestLinkRejectsVRRPInterfaceNames(t *testing.T) {
 nodes:
   - name: r1
     runtime: network
-    image: {packages: {apt: [iproute2]}}
     network_device: {mode: router}
     interfaces: [{name: ` + iface + `, address: 10.0.1.1/24}]
   - name: h1

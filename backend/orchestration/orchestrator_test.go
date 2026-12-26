@@ -569,7 +569,11 @@ func testOrchConfig(scenariosDir string) *config.AppConfig {
 		Paths:         config.Paths{ScenariosDir: scenariosDir},
 		Orchestration: config.Orchestration{EvidenceTimeout: time.Second, SourceLockWarnAfter: time.Minute},
 		Deployment: config.Deployment{
-			Images: config.Images{Runner: config.Image{Image: "heracles/node-runner:test", Context: "runners/node-runner"}}, OpcuaKeyBits: 1024, OpcuaCertificateValidity: time.Hour,
+			Images: config.Images{
+				Runner:  config.Image{Image: "heracles/node-runner:test", Context: "runners/node-runner"},
+				Network: config.Image{Image: "heracles/network:test", Context: "runners/network"},
+			},
+			OpcuaKeyBits: 1024, OpcuaCertificateValidity: time.Hour,
 			PublishedPortAddress: netip.MustParseAddr("127.0.0.1"),
 			CleanupTimeout:       time.Minute, FailureLogLines: 20, ReadinessTimeout: time.Second, ReadinessInterval: time.Millisecond,
 		},
@@ -1237,7 +1241,7 @@ func fullTestConfig(root string) *config.AppConfig {
 			Images: config.Images{
 				Runner:  config.Image{Image: "heracles/node-runner:test", Context: "runners/node-runner"},
 				QEMU:    config.Image{Image: "heracles/qemu-runner:test", Context: "runners/qemu-runner"},
-				FRR:     config.Image{Image: "heracles/frr:test", Context: "runners/frr"},
+				Network: config.Image{Image: "heracles/network:test", Context: "runners/network"},
 				OpenPLC: config.Image{Image: "openplc:test", Context: "runners"},
 			},
 			OpenPLCStep: time.Second, OpenPLCCompileTimeout: time.Second, OpenPLCProjectMaxBytes: 1 << 20, StopTimeout: time.Second, CleanupTimeout: 2 * time.Second, ReadinessTimeout: time.Second,
@@ -1338,7 +1342,7 @@ func TestABuildSaysThatItWaitsForAnImagePrune(t *testing.T) {
 	for _, name := range []string{"build", "deploy"} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
-			writeScenario(t, root, "demo", "nodes:\n  - {name: r1, runtime: network, image: {packages: {apt: [tcpdump]}}, interfaces: [{name: eth1}]}\n")
+			writeScenario(t, root, "demo", "nodes:\n  - {name: r1, runtime: network, network_device: {mode: switch}, interfaces: [{name: eth1}]}\n")
 			o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 			if !o.images.TryAcquire(allImages) {
 				t.Fatal("something holds the images")
@@ -1392,7 +1396,7 @@ func TestPruneDockerSparesTheImagesOfADeploy(t *testing.T) {
 	for name, begin := range start {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
-			writeScenario(t, root, "demo", "nodes:\n  - {name: r1, runtime: network, image: {packages: {apt: [tcpdump]}}, interfaces: [{name: eth1}]}\n")
+			writeScenario(t, root, "demo", "nodes:\n  - {name: r1, runtime: network, network_device: {mode: switch}, interfaces: [{name: eth1}]}\n")
 			dep := &recordingDeployer{buildGate: make(chan struct{}), buildBegan: make(chan struct{}, 8)}
 			o := newTestOrch(t, root, dep, &recordingLinker{})
 			progress, err := begin(o, "demo")

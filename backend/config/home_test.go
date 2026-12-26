@@ -184,7 +184,7 @@ func TestOpenReadsTheChangesOverTheDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(shipped, append(data, "\n[hardware.ports]\ntheirs = \"eth9\"\n[deployment.images.frr.build_args]\nFRR_VERSION = \"theirs\"\n"...), 0o600); err != nil {
+	if err := os.WriteFile(shipped, append(data, "\n[hardware.ports]\ntheirs = \"eth9\"\n[deployment.images.network.build_args]\nFRR_VERSION = \"theirs\"\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	home := t.TempDir()

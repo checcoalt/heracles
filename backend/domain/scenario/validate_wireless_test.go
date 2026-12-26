@@ -126,7 +126,6 @@ func TestBridgeIsNoInterfaceTheNodeMakes(t *testing.T) {
 nodes:
   - name: gw
     runtime: network
-    image: {packages: {apt: [iproute2]}}
     interfaces: [{name: eth1, address: 10.0.0.1/24}, {name: wlan0, radio: {role: ap, ssid: net, frequency_mhz: 2412, bridge: ` + c.bridge + `}}]
     network_device: {` + c.device + "}\n"))
 		if c.ok && err != nil || !c.ok && (err == nil || !strings.Contains(err.Error(), "is an interface")) {

@@ -135,7 +135,7 @@ jobs:
           sources are at https://sources.debian.org. The web interface bundles noVNC 1.7.0,
           unmodified, under the MPL-2.0: https://github.com/novnc/noVNC/tree/v1.7.0.
 
-          The node images (node-runner, qemu-runner, frr, openplc-runner) are not published:
+          The node images (node-runner, qemu-runner, network, openplc-runner) are not published:
           every host builds them from \`runners/\` on first use. They include GPL components:
           OpenPLC Runtime (GPLv3), FRR (GPL-2.0-or-later) and libiec61850 (GPLv3), each pinned
           by version and digest or commit in its Dockerfile or build script, with its upstream

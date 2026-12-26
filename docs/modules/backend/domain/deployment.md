@@ -200,8 +200,9 @@ flowchart LR
     N --> X[applySecurity]
 ```
 
-The image is the profile's framework image or the node's own (`imagePlan`: a registry reference,
-a Dockerfile, or a packages layer tagged by a hash of its Dockerfile). The stage function writes
+The image (`imagePlan`) is the profile's framework image, with the node's packages on top when it has some, or an
+image node's own: a registry reference, a Dockerfile, or packages on a base. What is built from the node is tagged by
+a hash of its Dockerfile. The stage function writes
 the runtime's files under `Layout.SpecDir`: the runner JSON spec for plant, controller and
 openplc nodes (`compileSpec`), the qemu-runner spec and disk mounts for vm nodes
 (`compileVMSpec`, which writes every launch trait explicitly, defaults and the effective CPU

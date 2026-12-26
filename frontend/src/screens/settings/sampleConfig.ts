@@ -24,9 +24,9 @@ const SAVED: Record<string, string | string[]> = {
   'deployment.images.qemu.image': 'heracles/qemu-runner:latest',
   'deployment.images.qemu.context': 'runners/qemu-runner',
   'deployment.images.qemu.dockerfile': '',
-  'deployment.images.frr.image': 'heracles/frr:latest',
-  'deployment.images.frr.context': 'runners/frr',
-  'deployment.images.frr.dockerfile': '',
+  'deployment.images.network.image': 'heracles/network:latest',
+  'deployment.images.network.context': 'runners/network',
+  'deployment.images.network.dockerfile': '',
   'deployment.images.openplc.image': 'heracles/openplc-runner:latest',
   'deployment.images.openplc.context': 'runners',
   'deployment.images.openplc.dockerfile': 'openplc-runner/Dockerfile',
@@ -213,10 +213,10 @@ const IMAGES: ConfigSnapshot['images'] = [
     ],
   },
   {
-    image: 'frr',
+    image: 'network',
     args: [
       {
-        name: 'FRR_BASE_IMAGE',
+        name: 'DEBIAN_IMAGE',
         defaultValue:
           'debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0',
       },

@@ -314,7 +314,7 @@ func TestControlHandlerConfigView(t *testing.T) {
 		API:   config.API{Address: "0.0.0.0:9090", AllowedOrigins: []string{"http://a", "http://b"}},
 	}
 	running := &config.AppConfig{Paths: config.Paths{ScenariosDir: "boot_scenarios"}}
-	client := newTestClient(t, &fakeControl{configView: orchestration.ConfigView{Saved: saved, Running: running, BuildArgs: []orchestration.FrameworkBuildArgs{{Image: "frr"}}}})
+	client := newTestClient(t, &fakeControl{configView: orchestration.ConfigView{Saved: saved, Running: running, BuildArgs: []orchestration.FrameworkBuildArgs{{Image: "network"}}}})
 
 	got, err := client.GetConfig(context.Background(), connect.NewRequest(&heraclesv1.GetConfigRequest{}))
 	if err != nil {
@@ -328,7 +328,7 @@ func TestControlHandlerConfigView(t *testing.T) {
 	if keys.GetValues()["api.address"] != "0.0.0.0:9090" || !slices.Equal(keys.GetLists()["api.allowed_origins"].GetItems(), []string{"http://a", "http://b"}) {
 		t.Fatalf("saved = %v", keys)
 	}
-	if args := view.GetBuildArgs(); len(args) != 1 || args[0].GetImage() != "frr" {
+	if args := view.GetBuildArgs(); len(args) != 1 || args[0].GetImage() != "network" {
 		t.Fatalf("build args = %v", args)
 	}
 	put, err := client.PutConfig(context.Background(), connect.NewRequest(&heraclesv1.PutConfigRequest{}))

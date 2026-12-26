@@ -121,11 +121,11 @@ type HostProbe interface {
 
 // Config carries the values the checks read, from config.toml.
 type Config struct {
-	// RunnerImage, QEMUImage, FRRImage and OpenPLCImage are the runtime
+	// RunnerImage, QEMUImage, NetworkImage and OpenPLCImage are the runtime
 	// image tags checked for presence.
 	RunnerImage  string
 	QEMUImage    string
-	FRRImage     string
+	NetworkImage string
 	OpenPLCImage string
 	// APIAddress is the control plane's listen address (host:port); the
 	// interface holding its host cannot be lent to a hardware node.
@@ -692,7 +692,7 @@ func (s *Service) deviceProblems(ctx context.Context) (problems []problem, unver
 // cannot be inspected is a warning.
 func (s *Service) checkImages(ctx context.Context) outcome {
 	var present, absent, unreadable []string
-	for _, ref := range []string{s.cfg.RunnerImage, s.cfg.QEMUImage, s.cfg.FRRImage, s.cfg.OpenPLCImage} {
+	for _, ref := range []string{s.cfg.RunnerImage, s.cfg.QEMUImage, s.cfg.NetworkImage, s.cfg.OpenPLCImage} {
 		switch exists, err := s.docker.ImageExists(ctx, ref); {
 		case err != nil:
 			unreadable = append(unreadable, fmt.Sprintf("%s: %v", ref, err))

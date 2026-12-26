@@ -188,15 +188,15 @@ type Images struct {
 	Runner Image `toml:"runner"`
 	// QEMU runs every vm node.
 	QEMU Image `toml:"qemu"`
-	// FRR is the base of routing network nodes.
-	FRR Image `toml:"frr"`
+	// Network runs every network, proxy and dns node.
+	Network Image `toml:"network"`
 	// OpenPLC runs every openplc node.
 	OpenPLC Image `toml:"openplc"`
 }
 
 // All returns every image by the name of its table.
 func (i *Images) All() map[string]*Image {
-	return map[string]*Image{"runner": &i.Runner, "qemu": &i.QEMU, "frr": &i.FRR, "openplc": &i.OpenPLC}
+	return map[string]*Image{"runner": &i.Runner, "qemu": &i.QEMU, "network": &i.Network, "openplc": &i.OpenPLC}
 }
 
 // Image is one image Heracles builds when the daemon lacks it.

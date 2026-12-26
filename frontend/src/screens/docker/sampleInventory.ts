@@ -85,7 +85,7 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     {
       id: 'c6f4b8e52c76',
       name: 'heracles-dam-testbed-router1',
-      image: 'heracles/frr:10.7.1',
+      image: 'heracles/network:latest',
       state: 'running',
       status: 'Up 2 hours',
       createdAt: ago(2 * HOUR),
@@ -144,7 +144,7 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     },
     {
       id: 'sha256:e19a6d07c2b8c1',
-      tags: ['heracles/frr:10.7.1'],
+      tags: ['heracles/network:latest'],
       sizeBytes: 1.4 * GIB,
       createdAt: ago(4 * DAY),
       isHeracles: true,

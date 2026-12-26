@@ -15,7 +15,7 @@ describe('snapshotFromWire', () => {
         },
         running: { values: { 'deployment.stop_timeout': '5s' } },
         buildArgs: [
-          { image: 'frr', args: [{ name: 'FRR_VERSION', defaultValue: '10.7.1' }, { name: 'BASE' }] },
+          { image: 'network', args: [{ name: 'FRR_VERSION', defaultValue: '10.7.1' }, { name: 'BASE' }] },
           { image: 'qemu', error: 'Dockerfile not found' },
         ],
       }),
@@ -29,7 +29,7 @@ describe('snapshotFromWire', () => {
       running: { 'deployment.stop_timeout': '5s' },
       images: [
         {
-          image: 'frr',
+          image: 'network',
           args: [
             { name: 'FRR_VERSION', defaultValue: '10.7.1' },
             { name: 'BASE', defaultValue: undefined },

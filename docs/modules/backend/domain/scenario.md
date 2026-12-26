@@ -70,9 +70,17 @@ flowchart TD
 
 A node in `scenario.yaml` names its type in `type:` and holds only the fields it configures. Any other field has the default of the type, whose descriptor the scenario carries in `src/nodes/<type>.yaml`. The rule is one: a key present in the node is the node's, whole and even when it is empty (`env: []` is no variable, `resources: null` no limit); an absent key is the type's. Nothing is merged inside a field. `ui`, `category` and the `mode` of `network_device` belong to the type and a node may not set them: a node that configures its `network_device` writes it without a mode and has the one of its type. A node without a type has no defaults and sets everything itself; one naming a type the scenario has no descriptor of does not load. `schema.Node` is the whole node, and `Configured` lists the keys it set. The whole node passes its rules in a fixed order: identity (a Docker-safe name, a known runtime), host access (binds, published ports), command and image, the block its runtime requires, protocol bindings, interfaces and gateway, and posture (resources, security, egress, actor, resolver). `cmd`, `env` and `security.user` apply to every image alike, over what its Dockerfile sets. A node's `id` is checked after its rules: a node without one takes its name, then the id must match the id rule and be unique among the nodes (`duplicate node id "x"` otherwise). Links are checked against the validated nodes: each end names an interface its node declares, on two different nodes. An interface with no link is fine: it belongs to the node, and deploys without a cable. Whether the two ends fit each other is a deploy rule (below).
 
+### The image of a node
+
+A node of runtime `image` brings its image: a `ref`, a `build` or `packages`, which need a `base`. Every other
+runtime runs an image of Heracles, and a node of one that names an `image` is refused at save, except that a plant or
+a controller may add `packages`, with no `base`. `cmd` replaces the default command of the image of an `image` node, and
+no other node takes one.
+
 ### Network devices
 
-A `network_device` has a required `mode`, and nothing else implies it. Each mode takes its own settings; any other is
+A node of runtime `network` requires a `network_device`, and runs the script generated from it; `custom_lines` adds
+shell lines to that script. A `network_device` has a required `mode`, and nothing else implies it. Each mode takes its own settings; any other is
 refused at save by an error that names the setting and the mode (`a switch takes no nat`):
 
 | Setting | `switch` | `router` | `firewall` |
@@ -83,6 +91,11 @@ refused at save by an error that names the setting and the mode (`a switch takes
 
 A switch joins its links into one layer-2 segment. A router routes between them and forwards everything. A firewall is a
 router that drops what no `forward_allow` rule accepts, but for the return traffic of accepted connections.
+
+The `allowed_ips` of a `vpn` peer are IPv4 addresses and prefixes, separated by commas. A /0 is refused at save:
+`wg-quick` routes one through a sysctl, and a container's `/proc/sys` is read-only. `0.0.0.0/1, 128.0.0.0/1` sends
+everything through the tunnel instead. When the peer's `endpoint` is not on a subnet of the node, that includes the
+tunnel's own packets, unless `routes` has a more specific route to the endpoint.
 
 ### Files and folders of a node
 

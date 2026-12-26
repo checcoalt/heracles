@@ -259,17 +259,17 @@ func TestRemovePathInvalid(t *testing.T) {
 // removed by its dotted path, image table then ARG name.
 func TestSetPathBuildArg(t *testing.T) {
 	next := *baseSetPathConfig(t)
-	if err := SetPath(&next, "deployment.images.frr.build_args.FRR_VERSION", "frr-10.7.2"); err != nil {
+	if err := SetPath(&next, "deployment.images.network.build_args.FRR_VERSION", "frr-10.7.2"); err != nil {
 		t.Fatalf("SetPath: %v", err)
 	}
-	if got := next.Deployment.Images.FRR.BuildArgs["FRR_VERSION"]; got != "frr-10.7.2" {
-		t.Fatalf("images.frr.build_args[FRR_VERSION] = %q, want frr-10.7.2", got)
+	if got := next.Deployment.Images.Network.BuildArgs["FRR_VERSION"]; got != "frr-10.7.2" {
+		t.Fatalf("images.network.build_args[FRR_VERSION] = %q, want frr-10.7.2", got)
 	}
-	if err := RemovePath(&next, "deployment.images.frr.build_args.FRR_VERSION"); err != nil {
+	if err := RemovePath(&next, "deployment.images.network.build_args.FRR_VERSION"); err != nil {
 		t.Fatalf("RemovePath: %v", err)
 	}
-	if _, ok := next.Deployment.Images.FRR.BuildArgs["FRR_VERSION"]; ok {
-		t.Fatal("images.frr.build_args[FRR_VERSION] still set after RemovePath")
+	if _, ok := next.Deployment.Images.Network.BuildArgs["FRR_VERSION"]; ok {
+		t.Fatal("images.network.build_args[FRR_VERSION] still set after RemovePath")
 	}
 }
 
@@ -288,7 +288,7 @@ func TestFlattenIsWhatSetPathTakesBack(t *testing.T) {
 	values, lists := Flatten(cfg)
 	for path, want := range map[string]string{
 		"deployment.stop_timeout": cfg.Deployment.StopTimeout.String(), "logging.color": strconv.FormatBool(cfg.Logging.Color),
-		"hardware.ports.uplink.a": "enp3s0", "deployment.images.frr.build_args.VERSION": "1", "observer.model_proxy.listen": cfg.Observer.ModelProxy.Listen,
+		"hardware.ports.uplink.a": "enp3s0", "deployment.images.network.build_args.VERSION": "1", "observer.model_proxy.listen": cfg.Observer.ModelProxy.Listen,
 	} {
 		if got, ok := values[path]; !ok || got != want {
 			t.Errorf("values[%q] = %q, %v; want %q", path, got, ok, want)

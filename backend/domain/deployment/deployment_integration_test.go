@@ -43,7 +43,7 @@ func itestConfig(runnerImage, runnerContext, qemuImage, qemuContext, openplcImag
 			FrameworkRunner:  {Ref: runnerImage, ContextDir: runnerContext},
 			FrameworkQemu:    {Ref: qemuImage, ContextDir: qemuContext},
 			FrameworkOpenPLC: {Ref: openplcImage, ContextDir: runnersDir(), Dockerfile: "openplc-runner/Dockerfile"},
-			FrameworkFRR:     {Ref: itestFRRImage, ContextDir: frrDir()},
+			FrameworkNetwork: {Ref: itestNetworkImage, ContextDir: networkDir()},
 		},
 		Logging:            LoggingConfig{Level: "info", Format: "text", IOSnapshotIntervalMs: 1000},
 		BusExchangeTimeout: testBusExchangeTimeout,
@@ -74,19 +74,19 @@ func runnersDir() string {
 	return filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "runners")
 }
 
-// itestFRRImage is the tag the integration tests build the FRR framework image
-// under; its layers are shared with any other build of runners/frr.
-const itestFRRImage = "heracles/frr:itest"
+// itestNetworkImage is the tag the integration tests build the network image
+// under; its layers are shared with any other build of runners/network.
+const itestNetworkImage = "heracles/network:itest"
 
-// frrDir returns the FRR image's build context, derived from this test file's
+// networkDir returns the network image's build context, derived from this test file's
 // own path like runnerDir; empty when the path cannot be resolved, which fails
 // the build of any test that needs the image.
-func frrDir() string {
+func networkDir() string {
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {
 		return ""
 	}
-	return filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "runners", "frr")
+	return filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "runners", "network")
 }
 
 // runnerDir returns the runner project directory, derived from this test file's
@@ -649,13 +649,12 @@ func TestBootVMReachable(t *testing.T) {
 }
 
 // TestBridgeConnectsTwoPeersThroughSwitch is a Tier-4 test for RuntimeNetwork:
-// it deploys a switch node shaped like nodes/network/switch.yaml -- a
-// debian+iproute2 packages image in switch mode, so the bridging script is the
-// one the product generates and stages
+// it deploys a node like nodes/network/switch.yaml, in switch mode, so the
+// bridging script is the one the product generates and stages
 // (render.NetworkScript, stageNetworkScript) -- between two
 // alpine peers, wires 2 point-to-point links to it (giving it 2 ports), and
 // checks the peers can ping each other through the kernel bridge. It proves the
-// whole feature end to end: NET_ADMIN/NET_RAW granted, the packages image
+// whole feature end to end: NET_ADMIN/NET_RAW granted, the network image
 // built, the generated script enslaving ports that only appear after the
 // container has started (links are wired after the node runs), and the bridge
 // itself forwarding real traffic. It needs root (netlink) and Docker;
@@ -681,7 +680,6 @@ func TestBridgeConnectsTwoPeersThroughSwitch(t *testing.T) {
 	swNode := schema.Node{
 		Name:          swName,
 		Runtime:       schema.RuntimeNetwork,
-		Image:         &schema.ImageSource{Packages: &schema.ImagePackages{Base: "debian:12-slim", Apt: []string{"iproute2"}}},
 		NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch},
 	}
 	peerA := schema.Node{
@@ -704,22 +702,6 @@ func TestBridgeConnectsTwoPeersThroughSwitch(t *testing.T) {
 	links := w.links
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
-	// The switch's derived image carries the per-run node name; it is removed
-	// afterwards only if this run built it, without force (claimDerivedImage),
-	// after Teardown has removed the containers using it.
-	derivedRef, _, err := mgr.imagePlan(swNode)
-	if err != nil {
-		t.Fatalf("imagePlan: %v", err)
-	}
-	releaseImage, err := claimDerivedImage(ctx, cli, derivedRef)
-	if err != nil {
-		t.Fatalf("claimDerivedImage: %v", err)
-	}
-	defer func() {
-		if err := releaseImage(); err != nil {
-			t.Errorf("derived image cleanup: %v", err)
-		}
-	}()
 
 	layout := Layout{SpecDir: t.TempDir()}
 	nodes := w.addressed([]schema.Node{swNode, peerA, peerB})
@@ -1190,7 +1172,6 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 	routerNode := schema.Node{
 		Name:    routerName,
 		Runtime: schema.RuntimeNetwork,
-		Image:   &schema.ImageSource{Packages: &schema.ImagePackages{Base: "debian:12-slim", Apt: []string{"iproute2", "iptables"}}},
 		NetworkDevice: &schema.NetworkDeviceConfig{
 			Mode:         schema.NetworkModeFirewall,
 			ForwardAllow: []schema.ForwardAllowRule{{InIface: "eth1", OutIface: "eth2"}},
@@ -1212,15 +1193,6 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 	links := w.links
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
-	// The router's derived image is tagged by a content hash; remove it on cleanup.
-	derivedRef, _, err := mgr.imagePlan(routerNode)
-	if err != nil {
-		t.Fatalf("imagePlan: %v", err)
-	}
-	defer func() {
-		// #nosec G204 -- test-only cleanup of a resolved, hash-tagged image.
-		_ = exec.CommandContext(ctx, "docker", "rmi", "-f", derivedRef).Run()
-	}()
 
 	layout := Layout{SpecDir: t.TempDir()}
 	nodes := w.addressed([]schema.Node{routerNode, peerA, peerB})
@@ -1328,8 +1300,8 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 // all. Confirms real multi-hop L3 routing via `ip route get`'s own
 // resolution on both peer A and router A (see
 // TestRouterConnectsTwoSeparateSubnetsWithoutVlan's own comment for why a
-// reply's TTL is not used here instead). Both routers build on the framework
-// FRR image: the route must be installed by FRR's staticd (kernel proto
+// reply's TTL is not used here instead). Both routers run the network
+// image: the route must be installed by FRR's staticd (kernel proto
 // static), with the router holding only the network runtime's NET_ADMIN and
 // NET_RAW -- the capability set FRR was rebuilt to run under.
 func TestStaticRouteAcrossTwoRouters(t *testing.T) {
@@ -1352,16 +1324,15 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 	peerAName := "heraclesr2pa" + suffix
 	peerCName := "heraclesr2pc" + suffix
 
-	img := &schema.ImageSource{Packages: &schema.ImagePackages{Apt: []string{"iproute2"}}}
 	routerA := schema.Node{
-		Name: routerAName, Runtime: schema.RuntimeNetwork, Image: img,
+		Name: routerAName, Runtime: schema.RuntimeNetwork,
 		NetworkDevice: &schema.NetworkDeviceConfig{
 			Mode:   schema.NetworkModeRouter,
 			Routes: []schema.RouteRule{{Destination: "10.97.12.0/24", Via: "10.97.19.2"}},
 		},
 	}
 	routerB := schema.Node{
-		Name: routerBName, Runtime: schema.RuntimeNetwork, Image: img,
+		Name: routerBName, Runtime: schema.RuntimeNetwork,
 		NetworkDevice: &schema.NetworkDeviceConfig{
 			Mode:   schema.NetworkModeRouter,
 			Routes: []schema.RouteRule{{Destination: "10.97.10.0/24", Via: "10.97.19.1"}},
@@ -1384,19 +1355,6 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 	links := w.links
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
-	// Each router's derived image is tagged by its own node name plus a
-	// content hash (imagePlan's repo is per-node, not shared even for
-	// identical Packages specs) -- both need their own cleanup.
-	for _, n := range []schema.Node{routerA, routerB} {
-		derivedRef, _, err := mgr.imagePlan(n)
-		if err != nil {
-			t.Fatalf("imagePlan(%s): %v", n.Name, err)
-		}
-		defer func() {
-			// #nosec G204 -- test-only cleanup of a resolved, hash-tagged image.
-			_ = exec.CommandContext(ctx, "docker", "rmi", "-f", derivedRef).Run()
-		}()
-	}
 
 	layout := Layout{SpecDir: t.TempDir()}
 	nodes := w.addressed([]schema.Node{routerA, routerB, peerA, peerC})

@@ -102,7 +102,7 @@ flowchart LR
     R --> G["GitHub release: notes, generated changes, SDK files"]
 ```
 
-The image is tagged with the version, the `major.minor` series and `latest`; a pre-release tag (with a hyphen) gets only its version. The SDK's `pyproject.toml` holds `0.0.0`; the job replaces it with the tag's version before building, and the release job publishes it to PyPI only when the `PYPI_API_TOKEN` secret exists. The release notes name the image, the source of the tag, and where the sources of the GPL components are. The node images are not published: every host builds them from `runners/` on its first deploy ([frr](runners/frr.md), [node-runner](runners/node-runner.md), [openplc-runner](runners/openplc-runner.md), [qemu-runner](runners/qemu-runner.md)).
+The image is tagged with the version, the `major.minor` series and `latest`; a pre-release tag (with a hyphen) gets only its version. The SDK's `pyproject.toml` holds `0.0.0`; the job replaces it with the tag's version before building, and the release job publishes it to PyPI only when the `PYPI_API_TOKEN` secret exists. The release notes name the image, the source of the tag, and where the sources of the GPL components are. The node images are not published: every host builds them from `runners/` on its first deploy ([network](runners/network.md), [node-runner](runners/node-runner.md), [openplc-runner](runners/openplc-runner.md), [qemu-runner](runners/qemu-runner.md)).
 
 ### Documentation site
 

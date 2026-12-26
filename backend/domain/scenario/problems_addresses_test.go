@@ -14,12 +14,12 @@ func host(name, address, more string) string {
 
 // switchNode writes a switch with ports p1 to p4, device being other settings of it.
 func switchNode(name, device string) string {
-	return "  - {name: " + name + ", runtime: network, image: img, interfaces: [{name: p1}, {name: p2}, {name: p3}, {name: p4}], network_device: {mode: switch" + device + "}}\n"
+	return "  - {name: " + name + ", runtime: network, interfaces: [{name: p1}, {name: p2}, {name: p3}, {name: p4}], network_device: {mode: switch" + device + "}}\n"
 }
 
 // routerNode writes a router with the addresses of its interfaces eth1 and eth2.
 func routerNode(name, one, two string) string {
-	return "  - {name: " + name + ", runtime: network, image: img, interfaces: [{name: eth1, address: \"" + one + "\"}, {name: eth2, address: \"" + two + "\"}], network_device: {mode: router}}\n"
+	return "  - {name: " + name + ", runtime: network, interfaces: [{name: eth1, address: \"" + one + "\"}, {name: eth2, address: \"" + two + "\"}], network_device: {mode: router}}\n"
 }
 
 // cables writes the links of a scenario, each "node.iface node.iface".
@@ -51,7 +51,7 @@ func TestAddressProblems(t *testing.T) {
 	}
 	// ap is a router with an access point and a gateway
 	ap := func(option string) string {
-		return "  - {name: c, runtime: network, image: img, gateway: 10.0.0.254, network_device: {mode: router}, interfaces: [{name: wlan0, address: 10.0.0.3/24, radio: {frequency_mhz: 2412, ssid: plant, role: ap, " + option + "}}]}\n"
+		return "  - {name: c, runtime: network, gateway: 10.0.0.254, network_device: {mode: router}, interfaces: [{name: wlan0, address: 10.0.0.3/24, radio: {frequency_mhz: 2412, ssid: plant, role: ap, " + option + "}}]}\n"
 	}
 	vrrp := strings.Replace(strings.Replace(routerNode("r", "10.0.0.253/24", ""), "mode: router", "mode: router, routing: {vrrp: [{iface: eth1, vrid: 7, virtual_ips: [10.0.0.254/24]}]}", 1), "image: img", "image: {packages: {apt: [iproute2]}}", 1)
 
@@ -83,7 +83,6 @@ func TestAddressProblems(t *testing.T) {
 		"a gateway beside a switch with vlans": {lost + b + switchNode("sw", ", vlans: [{iface: p1, mode: access, vlan_ids: [10]}]") + cables("a.eth1 sw.p1"), nil},
 		"a gateway beside custom lines":        {lost + b + switchNode("sw", ", custom_lines: [\"true\"]") + cables("a.eth1 sw.p1"), nil},
 		"a gateway beside a real segment":      {lost + b + "  - {name: c, runtime: hardware, hardware: {kind: ethernet, port: uplink}, interfaces: [{name: eth1, address: 10.0.0.3/24}]}\n" + sw + all, nil},
-		"beside a node that runs a command":    {lost + b + "  - {name: c, runtime: network, image: img, cmd: [sh], interfaces: [{name: eth1, address: 10.0.0.3/24}]}\n" + sw + all, nil},
 		"a gateway by vrrp":                    {lost + vrrp + cables("a.eth1 r.eth1"), nil},
 		"a gateway nobody has":                 {lost + b + c + sw + all, unknown},
 		"a gateway on another segment":         {lost + b + router + cable, unknown},

@@ -9,67 +9,24 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestParseNetwork checks a network-runtime node accepts its own image and a
-// cmd override, like an image/agent node, and mounts no bus.
-func TestParseNetwork(t *testing.T) {
-	const y = `
-nodes:
-  - name: sw1
-    runtime: network
-    image: {packages: {base: debian:12-slim, apt: [iproute2]}}
-    cmd: ["/bin/sh", "-c", "bridge-setup"]
-    env: ["NAT_IFACE=eth1"]
-`
-	sc, err := Parse([]byte(y))
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if len(sc.Nodes) != 1 {
-		t.Fatalf("got %d nodes, want 1", len(sc.Nodes))
-	}
-	sw := sc.Nodes[0]
-	if sw.Runtime != schema.RuntimeNetwork || sw.Image == nil || sw.Image.Packages == nil {
-		t.Fatalf("network node mapped wrong: %+v", sw)
-	}
-	if sw.Image.Packages.Base != "debian:12-slim" {
-		t.Fatalf("image base = %q, want debian:12-slim", sw.Image.Packages.Base)
-	}
-	if len(sw.Cmd) != 3 || sw.Cmd[2] != "bridge-setup" {
-		t.Fatalf("cmd = %v, want the parsed cmd override", sw.Cmd)
-	}
-	if len(sw.Env) != 1 || sw.Env[0] != "NAT_IFACE=eth1" {
-		t.Fatalf("env = %v, want the parsed env", sw.Env)
-	}
-}
-
-// TestParseNetworkDeviceAndCmdRejected checks a network node cannot combine
-// network_device with cmd: it runs the script of the first or the second.
-func TestParseNetworkDeviceAndCmdRejected(t *testing.T) {
-	const y = `
-nodes:
-  - name: sw1
-    runtime: network
-    image: {packages: {base: debian:12-slim, apt: [iproute2]}}
-    cmd: ["/bin/sh", "-c", "x"]
-    network_device: {mode: switch, stp: true}
-`
-	if _, err := Parse([]byte(y)); err == nil {
-		t.Fatal("expected an error setting both network_device and cmd on a network node")
-	}
-}
-
-// TestParseNetworkDeviceOnNonNetworkRejected checks network_device is
-// forbidden outside runtime network.
-func TestParseNetworkDeviceOnNonNetworkRejected(t *testing.T) {
-	const y = `
-nodes:
-  - name: box
-    runtime: image
-    image: {ref: "alpine:3.20"}
-    network_device: {mode: switch, stp: true}
-`
-	if _, err := Parse([]byte(y)); err == nil {
-		t.Fatal("expected an error setting network_device on a non-network runtime")
+// TestNetworkDeviceIsWhatANetworkNodeRuns checks a network node has a
+// network_device and no command of its own, and no other node has the first.
+func TestNetworkDeviceIsWhatANetworkNodeRuns(t *testing.T) {
+	const device = ", network_device: {mode: switch}"
+	const block = "a network_device block is required for runtime network and forbidden otherwise"
+	for fields, want := range map[string]string{
+		"runtime: network" + device:                                   "",
+		"runtime: network" + device + ", env: [A=1]":                  "",
+		"runtime: network":                                            block,
+		"runtime: network, cmd: [sh]":                                 `runtime "network" must not set cmd`,
+		"runtime: network, cmd: [sh]" + device:                        `runtime "network" must not set cmd`,
+		"runtime: image, image: img" + device:                         block,
+		"runtime: proxy, proxy: {upstream: a.b, ports: [1]}" + device: block,
+	} {
+		_, err := Parse([]byte("nodes:\n  - {name: n, " + fields + "}\n"))
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: Parse = %v, want %q", fields, err, want)
+		}
 	}
 }
 
@@ -80,7 +37,6 @@ func TestParseNetworkDeviceRoundTrips(t *testing.T) {
 nodes:
   - name: fw1
     runtime: network
-    image: {packages: {apt: [iproute2, iptables]}}
     network_device:
       mode: firewall
       vlans:
@@ -145,7 +101,6 @@ func TestParseVlanTrunkAddressesRoundTrips(t *testing.T) {
 nodes:
   - name: r1
     runtime: network
-    image: {packages: {base: debian:12-slim, apt: [iproute2]}}
     network_device:
       mode: router
       vlans:
@@ -187,7 +142,6 @@ func TestParseVlanAddressesRejectsAccessMode(t *testing.T) {
 nodes:
   - name: r1
     runtime: network
-    image: {packages: {base: debian:12-slim, apt: [iproute2]}}
     network_device:
       mode: router
       vlans:
@@ -210,7 +164,6 @@ func TestParseVlanAddressesRejectsUnlistedVlanID(t *testing.T) {
 nodes:
   - name: r1
     runtime: network
-    image: {packages: {base: debian:12-slim, apt: [iproute2]}}
     network_device:
       mode: router
       vlans:
@@ -232,7 +185,6 @@ func TestParseVlanAddressesRejectsDuplicateVlanID(t *testing.T) {
 nodes:
   - name: r1
     runtime: network
-    image: {packages: {base: debian:12-slim, apt: [iproute2]}}
     network_device:
       mode: router
       vlans:
@@ -256,7 +208,6 @@ func TestParseVlanAddressesRejectsBadCIDR(t *testing.T) {
 nodes:
   - name: r1
     runtime: network
-    image: {packages: {base: debian:12-slim, apt: [iproute2]}}
     network_device:
       mode: router
       vlans:
@@ -318,7 +269,6 @@ nodes:
     - {name: host, image: img, interfaces: [{name: eth1, address: 10.0.0.10/24}]}
     - name: sw
       runtime: network
-      image: {packages: {base: 'debian:12-slim', apt: [iproute2]}}
       network_device: {mode: switch}
       interfaces:
         - name: eth1

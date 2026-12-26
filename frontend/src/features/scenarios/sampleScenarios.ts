@@ -27,7 +27,7 @@ export const SAMPLE_DEPLOY_LOG: readonly LogLine[] = [
     level: 'info',
     component: 'deployment',
     message: 'image built',
-    attrs: { image: 'heracles/frr:10.7.1' },
+    attrs: { image: 'heracles/network:latest' },
   },
   {
     time: '14:02:31.207',

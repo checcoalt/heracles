@@ -143,8 +143,8 @@ export const SETTINGS: readonly SettingDef[] = [
   ...imageSettings('runner', 'Image of plant and controller nodes. Required.'),
   ...imageSettings('qemu', 'Image of vm nodes. Required.'),
   ...imageSettings(
-    'frr',
-    'Base image of routing network nodes: FRR built without POSIX capabilities. Required.',
+    'network',
+    'Image of network, proxy and dns nodes: FRR built without POSIX capabilities, and the programs their settings need. Required.',
   ),
   ...imageSettings(
     'openplc',

@@ -136,14 +136,14 @@ The tables and their defaults:
 | :--- | :--- | :--- | :--- | :--- |
 | `runner` | `"heracles/node-runner:latest"` | `"runners/node-runner"` | `""` | plant and controller nodes |
 | `qemu` | `"heracles/qemu-runner:latest"` | `"runners/qemu-runner"` | `""` | `vm` nodes |
-| `frr` | `"heracles/frr:latest"` | `"runners/frr"` | `""` | routing `network` nodes, as their base image: FRR built without POSIX capabilities |
+| `network` | `"heracles/network:latest"` | `"runners/network"` | `""` | `network`, `proxy` and `dns` nodes: FRR built without POSIX capabilities, and the programs their settings need |
 | `openplc` | `"heracles/openplc-runner:latest"` | `"runners"` | `"openplc-runner/Dockerfile"` | `openplc` nodes: OpenPLC Runtime v4 with the Heracles bridge. Always built, never pulled |
 
 The pins of an image are the `ARG` defaults of its Dockerfile (base images by digest, upstream versions with their commit or checksum). A key of `[deployment.images.<image>.build_args]` names one of those `ARG`s and replaces its default when the image is built; nothing else.
 
 | Table | `ARG`s with a pinned default |
 | :--- | :--- |
-| `frr` | `FRR_BASE_IMAGE`, `FRR_VERSION`, `FRR_COMMIT` |
+| `network` | `DEBIAN_IMAGE`, `FRR_VERSION`, `FRR_COMMIT` |
 | `openplc` | `OPENPLC_RUNTIME`, `UV_IMAGE`, `DEBIAN_IMAGE`, `OPENPLC_EDITOR_VERSION`, `OPENPLC_EDITOR_SHA256`, `LIBIEC61850_VERSION`, `LIBIEC61850_COMMIT`, `MBEDTLS_VERSION`, `MBEDTLS_COMMIT` |
 | `runner` | `UV_IMAGE`, `DEBIAN_IMAGE`, `PYTHON_RELEASE`, `PYTHON_VERSION`, `PYTHON_SHA256_X86_64`, `PYTHON_SHA256_AARCH64`, `SWIG_VERSION`, `SWIG_SHA256_X86_64`, `SWIG_SHA256_AARCH64`, `CMAKE_VERSION`, `CMAKE_SHA256_X86_64`, `CMAKE_SHA256_AARCH64`, `LIBIEC61850_VERSION`, `LIBIEC61850_COMMIT`, `MBEDTLS_VERSION`, `MBEDTLS_COMMIT` |
 | `qemu` | `DEBIAN_IMAGE`, `PYTHON_RELEASE`, `PYTHON_VERSION`, `PYTHON_SHA256_X86_64`, `PYTHON_SHA256_AARCH64` |

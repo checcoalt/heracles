@@ -464,5 +464,5 @@ func hostPortProblems(nodes []schema.Node) []Problem {
 // links join the real port (or radio) in its bridge.
 func bridges(n schema.Node) bool {
 	return n.Runtime == schema.RuntimeHardware ||
-		n.Runtime == schema.RuntimeNetwork && n.NetworkDevice != nil && n.NetworkDevice.Mode == schema.NetworkModeSwitch
+		n.NetworkDevice != nil && n.NetworkDevice.Mode == schema.NetworkModeSwitch
 }

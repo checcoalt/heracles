@@ -1223,16 +1223,15 @@ export type Node = Message<"heracles.v1.Node"> & {
   configured: string[];
 
   /**
-   * image is set on an image node (required) and may be set for the
-   * framework runtimes to layer packages on the runner image.
+   * image is required on an image node; a plant or a controller may set it to
+   * add packages to the runner image, and any other node must not set it.
    *
    * @generated from field: heracles.v1.ImageSource image = 3;
    */
   image?: ImageSource | undefined;
 
   /**
-   * cmd overrides the image's default command; only an image or network node
-   * sets it.
+   * cmd overrides the image's default command; only an image node sets it.
    *
    * @generated from field: repeated string cmd = 4;
    */
@@ -1348,9 +1347,9 @@ export type Node = Message<"heracles.v1.Node"> & {
   hardware?: HardwareSpec | undefined;
 
   /**
-   * network_device is a network node's structured
-   * bridging/routing/firewall/VPN behavior, mutually exclusive with cmd: the
-   * node runs the shell script generated from these fields.
+   * network_device is set only on a network node, which requires it: its
+   * structured bridging/routing/firewall/VPN behavior. The node runs the shell
+   * script generated from these fields.
    *
    * @generated from field: heracles.v1.NetworkDeviceConfig network_device = 25;
    */
@@ -2576,6 +2575,9 @@ export type WireguardPeer = Message<"heracles.v1.WireguardPeer"> & {
   publicKey: string;
 
   /**
+   * allowed_ips are IPv4 addresses and prefixes, separated by commas, never a
+   * /0: "0.0.0.0/1, 128.0.0.0/1" sends everything through the tunnel.
+   *
    * @generated from field: string allowed_ips = 2;
    */
   allowedIps: string;

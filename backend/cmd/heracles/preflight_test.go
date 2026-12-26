@@ -150,7 +150,7 @@ func TestDiagnosticsConfig(t *testing.T) {
 	cfg.Hardware.Ports = map[string]string{"lab": "eth9"}
 	cfg.Hardware.Devices = map[string]string{"board": "/dev/ttyUSB0"}
 	want := diagnostics.Config{
-		RunnerImage: "runner:1", QEMUImage: "qemu:1", FRRImage: "frr:1", OpenPLCImage: "openplc:1",
+		RunnerImage: "runner:1", QEMUImage: "qemu:1", NetworkImage: "network:1", OpenPLCImage: "openplc:1",
 		APIAddress: "127.0.0.1:8080", ScenariosDir: "/s", VMDir: "/vm",
 		HwsimModule: "mac80211_hwsim", CheckTimeout: time.Second,
 		MinFreeBytes: 1 << 30, HardwarePorts: map[string]string{"lab": "eth9"}, HardwareDevices: map[string]string{"board": "/dev/ttyUSB0"},

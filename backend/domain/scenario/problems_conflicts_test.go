@@ -62,7 +62,7 @@ func TestConflictsBetweenNodesAreSaved(t *testing.T) {
 		},
 		"a resolver that is gone":     {"nodes:\n  - {name: a, image: img, resolver: ns}\n", []conflict{{CodeNameTargetUnresolved, "a", "resolver"}}},
 		"a resolver that is no dns":   {"nodes:\n  - {name: a, image: img, resolver: b}\n  - {name: b, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}]}\n", []conflict{{CodeNameTargetUnresolved, "a", "resolver"}}},
-		"a dns record that is broken": {"nodes:\n  - {name: ns, runtime: dns, image: img, dns: {records: {hmi: gone, plc: gone}}}\n", []conflict{{CodeNameTargetUnresolved, "ns", "hmi"}, {CodeNameTargetUnresolved, "ns", "plc"}}},
+		"a dns record that is broken": {"nodes:\n  - {name: ns, runtime: dns, dns: {records: {hmi: gone, plc: gone}}}\n", []conflict{{CodeNameTargetUnresolved, "ns", "hmi"}, {CodeNameTargetUnresolved, "ns", "plc"}}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

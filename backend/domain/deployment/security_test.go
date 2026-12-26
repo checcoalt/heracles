@@ -247,11 +247,11 @@ func TestGrantedCaps(t *testing.T) {
 // compose rather than the drop defeating the runtime's own grant.
 func TestSpecForNetworkNodeKeepsCapAddWithCapDrop(t *testing.T) {
 	node := schema.Node{
-		Name:    "router1",
-		Runtime: schema.RuntimeNetwork,
-		Image:   &schema.ImageSource{Ref: "img1"},
+		Name:          "router1",
+		Runtime:       schema.RuntimeNetwork,
+		NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter},
 	}
-	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{})
+	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}

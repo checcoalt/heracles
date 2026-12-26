@@ -88,7 +88,7 @@ func unknownKeysError(unknown []toml.Key) error {
 	for i, key := range unknown {
 		names[i] = key.String()
 		if imageKey.MatchString(names[i]) {
-			hint = "; the keys of an image are image, context, dockerfile and build_args, in [deployment.images.<image>] for runner, qemu, frr and openplc"
+			hint = "; the keys of an image are image, context, dockerfile and build_args, in [deployment.images.<image>] for runner, qemu, network and openplc"
 		}
 	}
 	return fmt.Errorf("config: unknown keys: %s%s (docs/config-reference.md lists every key)", strings.Join(names, ", "), hint)
