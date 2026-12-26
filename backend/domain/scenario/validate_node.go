@@ -359,9 +359,6 @@ func (rn rawNode) validateProtocols(node *schema.Node) error {
 				return fmt.Errorf("protocol binding %d: %w", i, err)
 			}
 		}
-		if err := validateRegisterMap(rb, node.Runtime); err != nil {
-			return fmt.Errorf("protocol binding %d: %w", i, err)
-		}
 		node.Protocols = append(node.Protocols, rb)
 	}
 	return validateModbusIdentity(node.Protocols)
@@ -496,25 +493,6 @@ func validateOpenPLCBinding(b schema.ProtocolBinding, o *schema.OpenPLCSource) e
 		if o == nil || o.IO[name] == "" {
 			return fmt.Errorf("signal %q is not a PLC variable: add it to the openplc io map", name)
 		}
-	}
-	return nil
-}
-
-// validateRegisterMap checks a binding's register_map: only a Modbus server
-// of an openplc node may ask for OpenPLC's native map, which replaces its
-// signals, so it maps none of its own.
-func validateRegisterMap(b schema.ProtocolBinding, runtime schema.Runtime) error {
-	value, ok := b.Config[ModbusConfigRegisterMap]
-	if !ok || value == "" {
-		return nil
-	}
-	switch {
-	case b.Protocol != "modbus_tcp", b.Role != "server":
-		return fmt.Errorf("%s applies only to a modbus server binding", ModbusConfigRegisterMap)
-	case runtime != schema.RuntimeOpenPLC:
-		return fmt.Errorf("%s %q needs an openplc node", ModbusConfigRegisterMap, value)
-	case len(b.Signals) > 0:
-		return fmt.Errorf("%s %q derives the signals from the io map; remove the binding's own signals", ModbusConfigRegisterMap, value)
 	}
 	return nil
 }

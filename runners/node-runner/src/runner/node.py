@@ -57,12 +57,6 @@ _BUS_SOCKET = "/bus/signalloop.sock"
 #: The serial line of a hardware-in-the-loop plant inside its node (the backend's hilDeviceMount).
 _HIL_DEVICE = "/dev/heracles-hil"
 
-#: The Modbus config key asking for a device's own register map, and its one
-#: value, OpenPLC's map, which only the OpenPLC bridge resolves (`runner.openplc`).
-MODBUS_REGISTER_MAP = "register_map"
-OPENPLC_REGISTER_MAP = "openplc"
-
-
 #: How long, in seconds, a node that is its own process waits for all its stacks
 #: to stop: less than the backend's default ``deployment.stop_timeout``, 5 s,
 #: after which it is killed.
@@ -301,16 +295,9 @@ def _interval(binding: ProtocolBinding) -> float:
 
 
 def _modbus_tcp(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
-    """Build a Modbus TCP stack.
-
-    Raises:
-        ValueError: if the binding still asks for a register map, which only
-            the OpenPLC bridge resolves into signals.
-    """
+    """Build a Modbus TCP stack."""
     from runner.protocols.modbus import DeviceIdentity, ModbusStack
 
-    if MODBUS_REGISTER_MAP in binding.config:
-        raise ValueError(f"{MODBUS_REGISTER_MAP!r} is only served by an openplc node")
     return ModbusStack(
         _ip_medium(binding),
         backend,

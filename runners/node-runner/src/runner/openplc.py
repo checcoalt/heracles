@@ -26,16 +26,16 @@ import struct
 import threading
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
 from runner import logging_setup
-from runner.node import MODBUS_REGISTER_MAP, OPENPLC_REGISTER_MAP, NodeRuntime
+from runner.node import NodeRuntime
 from runner.process_memory import SignalValue
 from runner.protocols.backend import IoBackend, PointRef, SignalDType, coerce_read, zero
 from runner.protocols.base import Faults, saturate, to_float32
-from runner.spec import NodeSpec, OpenPLC, ProtocolBinding, SpecError, load_file
+from runner.spec import OpenPLC, SpecError, load_file
 
 #: Where the backend mounts a node's compiled spec, in every container that reads
 #: one (mirrors the backend's specMount).
@@ -319,86 +319,6 @@ def _format(address: IecAddress) -> str:
     return f"%{address.area}{address.size}{address.index}{suffix}"
 
 
-#: OpenPLC Runtime v4's own Modbus server map (its modbus_slave plugin,
-#: simple_modbus.py): each served area's Modbus space and first address.
-_NATIVE_SPACES: dict[tuple[Area, Size], tuple[str, int]] = {
-    ("I", "X"): ("di", 0),
-    ("Q", "X"): ("coil", 0),
-    ("I", "W"): ("ir", 0),
-    ("Q", "W"): ("hr", 0),
-    ("M", "W"): ("hr", 1024),
-    ("M", "D"): ("hr", 2048),
-}
-#: How many variables of each served size the native map holds: 8192 bits
-#: (1024 bytes), 1024 words, 1024 double words.
-_NATIVE_COUNT = 1024
-#: The Modbus register type of each IEC type the native map serves as words.
-_NATIVE_TYPES = {
-    "INT": "int16",
-    "UINT": "uint16",
-    "WORD": "uint16",
-    "DINT": "int32",
-    "UDINT": "uint32",
-    "DWORD": "uint32",
-    "REAL": "float32",
-}
-#: The spaces a client may write, served as `output` points: a write reaches
-#: the image table and the PLC's own changes reach the wire, as in OpenPLC.
-_NATIVE_WRITABLE = frozenset({"coil", "hr"})
-
-
-def native_modbus_signals(io: Mapping[str, str]) -> tuple[dict[str, str], list[str]]:
-    """Map an io map onto OpenPLC's native Modbus addresses.
-
-    Returns the Modbus address of every variable the native map serves, and
-    the names it does not serve (64-bit and byte variables, %QD/%ID, and
-    indexes past the map's 1024 slots), which a real OpenPLC leaves off the wire.
-
-    Raises:
-        OpenPLCError: if an io address is not a supported located variable.
-    """
-    signals: dict[str, str] = {}
-    unserved: list[str] = []
-    for name, text in io.items():
-        address = parse_address(text)
-        native = _NATIVE_SPACES.get((address.area, address.size))
-        if native is None or address.index >= _NATIVE_COUNT:
-            unserved.append(name)
-            continue
-        space, base = native
-        direction = "output" if space in _NATIVE_WRITABLE else "input"
-        if address.size == "X":
-            offset = base + address.index * _BITS_PER_BYTE + address.bit
-            signals[name] = f"{space}:{offset}:{direction}"
-            continue
-        # A double word spans two registers, high word first by default.
-        offset = base + address.index * (2 if address.size == "D" else 1)
-        signals[name] = f"{space}:{offset}:{direction}:{_NATIVE_TYPES[address.iec_type]}"
-    return signals, unserved
-
-
-def _with_native_maps(spec: NodeSpec, io: Mapping[str, str]) -> NodeSpec:
-    """Replace every Modbus binding asking for OpenPLC's register map with its derived signals.
-
-    Raises:
-        OpenPLCError: if an io address is not a supported located variable.
-    """
-    bindings: list[ProtocolBinding] = []
-    for binding in spec.protocols:
-        if binding.config.get(MODBUS_REGISTER_MAP) != OPENPLC_REGISTER_MAP:
-            bindings.append(binding)
-            continue
-        signals, unserved = native_modbus_signals(io)
-        if unserved:
-            _logger.info(
-                "variables outside the native modbus map are not served",
-                extra={"node": spec.name, "signals": ", ".join(sorted(unserved))},
-            )
-        config = {k: v for k, v in binding.config.items() if k != MODBUS_REGISTER_MAP}
-        bindings.append(replace(binding, config=config, signals=signals))
-    return replace(spec, protocols=tuple(bindings))
-
-
 class Bridge:
     """The plugin's lifecycle: a fresh `NodeRuntime` between each start and stop.
 
@@ -448,7 +368,7 @@ class Bridge:
                 raise OpenPLCError(str(self._failure)) from self._failure
             return
         backend = OpenPLCBackend(self._table, self._io)
-        runtime = NodeRuntime(_with_native_maps(self._spec, self._io), backend)
+        runtime = NodeRuntime(self._spec, backend)
         runtime.on_step = self._record_step
         self._failure = None
         self._runtime = runtime

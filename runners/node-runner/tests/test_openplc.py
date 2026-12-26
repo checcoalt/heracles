@@ -23,7 +23,6 @@ from runner.openplc import (
     NativeImageReader,
     OpenPLCBackend,
     OpenPLCError,
-    native_modbus_signals,
     parse_address,
 )
 from runner.protocols.backend import PointRef
@@ -562,77 +561,3 @@ def test_bridge_logs_an_unexpected_runtime_failure(
     bridge._thread.join(timeout=5)
     assert 'msg="bridge failed" node=plc error="scan divided by zero"' in capsys.readouterr().out
     bridge.stop()
-
-
-def test_native_modbus_signals_follow_openplc_v4_map() -> None:
-    """Each served area lands where OpenPLC v4's modbus_slave plugin puts it, typed by IEC type.
-
-    Bits pack 8 per byte; %QW, %MW and %MD share the holding registers at 0,
-    1024 and 2048 (two registers per double word); writable spaces are outputs.
-    """
-    signals, unserved = native_modbus_signals(
-        {
-            "start": "%IX1.2",
-            "pump": "%QX0.3",
-            "level_raw": "%IW5",
-            "flow": "%IW6:UINT",
-            "speed": "%QW2",
-            "setpoint": "%MW10",
-            "total": "%MD3:DINT",
-            "ratio": "%MD4",
-            "counter": "%ML0",
-            "level": "%ID0",
-            "big": "%MW1024",
-        }
-    )
-    assert signals == {
-        "start": "di:10:input",
-        "pump": "coil:3:output",
-        "level_raw": "ir:5:input:int16",
-        "flow": "ir:6:input:uint16",
-        "speed": "hr:2:output:int16",
-        "setpoint": "hr:1034:output:int16",
-        "total": "hr:2054:output:int32",
-        "ratio": "hr:2056:output:float32",
-    }
-    assert sorted(unserved) == ["big", "counter", "level"]
-
-
-@pytest.mark.usefixtures("bus_front")
-def test_bridge_serves_the_native_register_map(tmp_path: Path) -> None:
-    """A Modbus server asking for OpenPLC's register map serves the PLC at its native addresses."""
-    port = _free_port()
-    table = FakeTable()
-    data = _openplc_spec(io={"pump": "%QX0.1", "speed": "%QW3", "setpoint": "%MD0"})
-    data["protocols"] = [
-        {
-            "protocol": "modbus_tcp",
-            "role": "server",
-            "config": {"host": "127.0.0.1", "port": str(port), "register_map": "openplc"},
-            "signals": {},
-        }
-    ]
-    table.raw[parse_address("%QX0.1")] = 1
-    table.raw[parse_address("%QW3")] = 1500
-    bridge = Bridge(table, _write_spec(tmp_path, data))
-    bridge.start()
-    client = ModbusTcpClient("127.0.0.1", port=port)
-    try:
-
-        def speed_served() -> bool:
-            if not client.connected and not client.connect():
-                return False
-            regs = client.read_holding_registers(3, count=1)
-            return not regs.isError() and regs.registers == [1500]
-
-        assert _wait_until(speed_served)
-        assert client.read_coils(0, count=2).bits[:2] == [False, True]
-        high, low = struct.unpack(">HH", struct.pack(">f", 6.25))
-        client.write_registers(2048, [high, low])
-        setpoint = parse_address("%MD0")
-        assert _wait_until(
-            lambda: table.raw.get(setpoint) == struct.unpack("<I", struct.pack("<f", 6.25))[0]
-        )
-    finally:
-        client.close()
-        bridge.stop()

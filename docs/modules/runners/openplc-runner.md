@@ -257,9 +257,8 @@ flowchart TB
 - **What the bridge exposes.** Only the located variables the spec's `io` map names, through the
   protocol bindings of its spec. The backend derives that map from the program (every supported
   located variable, under its name in lower case, typed `address:TYPE`) unless the node
-  authors its own; a Modbus binding with `register_map: openplc` serves them at
-  OpenPLC's own Modbus addresses. The runtime's REST API stays reachable on the scenario
-  network, as upstream ships it.
+  authors its own. The runtime's REST API stays reachable on the scenario network, as upstream
+  ships it.
 - **Host resources.** None directly: the container runs as root with the capabilities the backend
   grants an openplc node. Inside it the image writes `/run/heracles-bridge-health.json` and logs to
   the runtime's standard error.

@@ -34,7 +34,6 @@ func TestBindingFaults(t *testing.T) {
 		{"modbus_tcp", "server", "port", "5e2", "a whole number"},
 		{"modbus_tcp", "client", "device_id", "0", ""},
 		{"modbus_tcp", "server", "byte_order", "abcd", "want ABCD, CDAB, BADC, DCBA"},
-		{"modbus_tcp", "server", "register_map", "s7", "register_map"},
 		{"canopen", "master", "interval", "0.5", ""},
 		{"canopen", "master", "interval", "0", "at least 0.001"},
 		{"canopen", "master", "interval", "-1", "at least 0.001"},

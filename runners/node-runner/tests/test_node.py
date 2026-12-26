@@ -1377,18 +1377,6 @@ def test_sleep_until_resumes_a_wait_that_ended_early(monkeypatch: pytest.MonkeyP
     assert clock.waits == [100 * _MS, 50 * _MS]
 
 
-def test_build_stack_rejects_a_register_map_outside_openplc() -> None:
-    """Only the OpenPLC bridge resolves a register map; any other node refuses it."""
-    binding = ProtocolBinding(
-        protocol="modbus_tcp",
-        role="server",
-        config={"port": "502", "register_map": "openplc"},
-        signals={},
-    )
-    with pytest.raises(NodeError, match="register_map"):
-        _build_stack(binding, ProcessMemoryBackend(ProcessMemory()))
-
-
 def test_build_stack_reads_the_opcua_security() -> None:
     """A secured opcua binding carries its policy, PKI paths, switches and users to the stack."""
     binding = ProtocolBinding(

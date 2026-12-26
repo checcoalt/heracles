@@ -68,16 +68,6 @@ config:
         label: "BADC (byte swap)"
       - value: DCBA
         label: "DCBA (little-endian)"
-  - key: register_map
-    # Serves an openplc node at OpenPLC Runtime v4's own Modbus addresses,
-    # derived from its io map, instead of the binding's signals (which must
-    # then be empty); the backend refuses it anywhere else.
-    label: "Register map"
-    kind: enum
-    roles: [server]
-    options:
-      - value: openplc
-        label: "OpenPLC native map (openplc nodes only)"
   # Read Device Identification (function 43/14): what the server answers
   # when a scanner or an engineering tool asks which device it is. Unset,
   # the runner answers as a generic device, never as the library.

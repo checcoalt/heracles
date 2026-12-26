@@ -49,15 +49,6 @@ const (
 	GooseIcdConfigModel = "model_config"
 )
 
-// ModbusConfigRegisterMap is a Modbus server binding's config key asking for
-// a device's own register map instead of explicit signals, and
-// ModbusRegisterMapOpenPLC its one value: OpenPLC's native map, which the
-// runner's OpenPLC bridge derives from the node's io map.
-const (
-	ModbusConfigRegisterMap  = "register_map"
-	ModbusRegisterMapOpenPLC = "openplc"
-)
-
 // OPC UA security: the protocol id, the config keys an author sets, and
 // their values, mirroring the runner's protocols/opcua.py. The scenario PKI
 // domain/deployment issues stands behind every policy but None.
