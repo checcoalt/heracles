@@ -2,10 +2,6 @@
 # host's own ports. The container is only the envelope of the network namespace
 # the port is claimed into: nothing runs inside it.
 #
-# port is a logical name, which the host that runs the scenario resolves under
-# [hardware.ports] of its config.toml: the scenario stays portable, and a name the
-# host does not declare cannot be claimed.
-#
 # A real Wi-Fi access point is not a hardware node: it is an access-point radio
 # with a port, on an interface of any node.
 runtime: hardware

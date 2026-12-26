@@ -204,7 +204,7 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 		t.Fatalf("PutConfig(author) = %v", err)
 	}
 	first, err := srv.VersionControl.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: id, PreparationId: prep.Msg.GetPreparationId(), Message: "Edit run.py"}))
-	if err != nil || first.Msg.GetCommit().GetParents()[0] != head || first.Msg.GetCommit().GetMessage() != "Edit run.py\n" || first.Msg.GetCommit().GetAuthorEmail() != "e2e@example.org" {
+	if err != nil || first.Msg.GetCommit().GetParents()[0] != head || first.Msg.GetCommit().GetMessage() != "Edit run.py\n" || first.Msg.GetCommit().GetAuthorName() != "E2E" {
 		t.Fatalf("Commit = %+v, %v", first, err)
 	}
 	// A retry returns the same commit.

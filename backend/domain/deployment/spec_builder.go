@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 
 	"heracles/backend/adapters/docker"
-	"heracles/backend/domain/medium"
 	"heracles/backend/schema"
 )
 
@@ -15,6 +14,8 @@ import (
 const (
 	// specMount is a runner or vm node's compiled spec.
 	specMount = "/heracles/spec.json"
+	// busGuestDir is the directory of the signal bus's socket.
+	busGuestDir = "/bus"
 	// scriptMount is the generated script of a network, proxy or dns node.
 	scriptMount = "/heracles/script.sh"
 	// hilDeviceMount is a hardware-in-the-loop plant's serial line.
@@ -65,7 +66,7 @@ func (m *Manager) specFor(ctx context.Context, node schema.Node, nodes []schema.
 }
 
 // baseSpec is node's spec before staging: identity, image, the node's own
-// command and environment, the mediums' mounts and the profile's fixed grants.
+// command and environment, the signal bus and the profile's fixed grants.
 func (m *Manager) baseSpec(node schema.Node, p runtimeProfile, layout Layout) (docker.ContainerSpec, error) {
 	ref, _, err := m.imagePlan(node)
 	if err != nil {
@@ -78,7 +79,6 @@ func (m *Manager) baseSpec(node schema.Node, p runtimeProfile, layout Layout) (d
 		Image:       ref,
 		Cmd:         node.Cmd,
 		Env:         node.Env,
-		Binds:       mountBinds(layout.Mounts[node.Name]),
 		CapAdd:      append([]string(nil), p.caps...),
 		Devices:     append([]string(nil), p.devices...),
 		Sysctls:     p.sysctls,
@@ -86,6 +86,10 @@ func (m *Manager) baseSpec(node schema.Node, p runtimeProfile, layout Layout) (d
 	}
 	if img := m.cfg.Framework[p.framework]; p.framework != "" && len(img.Cmd) > 0 {
 		spec.Cmd = img.Cmd
+	}
+	// No other node reaches the bus: it answers with the process ground truth
+	if node.RunsNodeRunner() {
+		spec.Binds = []string{layout.BusDir + ":" + busGuestDir}
 	}
 	return spec, nil
 }
@@ -142,18 +146,6 @@ func (m *Manager) applyNodeSettings(ctx context.Context, spec *docker.ContainerS
 		spec.Binds = append(spec.Binds, resolverBind)
 	}
 	return nil
-}
-
-// mountBinds renders the mediums' mounts as host:container binds.
-func mountBinds(mounts []medium.Mount) []string {
-	if len(mounts) == 0 {
-		return nil
-	}
-	binds := make([]string, len(mounts))
-	for i, mnt := range mounts {
-		binds[i] = mnt.HostPath + ":" + mnt.ContainerPath
-	}
-	return binds
 }
 
 // applyHostAccess adds node's published ports and resource limits to spec.

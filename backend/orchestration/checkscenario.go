@@ -42,9 +42,8 @@ const (
 
 // Problem target kinds re-exported from domain/scenario.
 const (
-	ProblemTargetUnspecified = scenario.TargetUnspecified
-	ProblemTargetNode        = scenario.TargetNode
-	ProblemTargetBus         = scenario.TargetBus
+	ProblemTargetNode = scenario.TargetNode
+	ProblemTargetBus  = scenario.TargetBus
 )
 
 // CheckScenario returns every problem of scenario id, those Deploy would refuse it

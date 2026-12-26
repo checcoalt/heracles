@@ -129,4 +129,4 @@ Heracles is AGPL-3.0-or-later; the image carries `LICENSE` in `/opt/heracles`, a
 
 ## Tests
 
-The repo-wide gate runs shellcheck on `docker-run.sh` and builds this site in strict mode. No automated test builds or runs the image: the release workflow builds it on every tag, and `docker-run.sh --help` and `bash -n` are the checks a change can run without a daemon.
+The repo-wide gate runs shellcheck on `docker-run.sh` and checks the pages, links and images of this site. No automated test builds or runs the image: the release workflow builds it on every tag, and `docker-run.sh --help` and `bash -n` are the checks a change can run without a daemon.

@@ -863,7 +863,6 @@ class _ImplicitAdapter:
         self.assemblies = AdapterAssemblies(
             io.input_assembly,
             io.output_assembly,
-            io.config_assembly,
             AssemblyLayout.of((t, c) for t, c, d in tags if d == "input"),
             AssemblyLayout.of((t, c) for t, c, d in tags if d == "output"),
         )
@@ -954,8 +953,7 @@ class EnipIdentity:
         return self.serial_number or (zlib.crc32(node.encode()) or 1)
 
 
-#: An SSTRING's longest content, and the Identity object's operational state.
-_SSTRING_MAX = 255
+#: The Identity object's operational state.
 _STATE_OPERATIONAL = 3
 
 

@@ -160,7 +160,7 @@ func TestUniqueListsWhatOnlyOneSideReaches(t *testing.T) {
 	if err != nil || more || len(got) != 2 || got[0].Hash != c2 || got[1].Hash != c1 {
 		t.Fatalf("Unique = %+v, %v, %v", got, more, err)
 	}
-	got, more, err = s.Unique(c2, "", 1)
+	got, more, err = s.Unique(c2, root, 1)
 	if err != nil || !more || len(got) != 1 {
 		t.Fatalf("Unique capped = %+v, %v, %v", got, more, err)
 	}
@@ -266,13 +266,13 @@ func TestHistoryWalksReportMissingCommits(t *testing.T) {
 	if _, err := s.Unpublished([]string{c2}, nil); !errors.Is(err, ErrIncompleteHistory) {
 		t.Fatalf("Unpublished = %v, want ErrIncompleteHistory", err)
 	}
-	if _, _, err := s.Unique(c2, "", 10); !errors.Is(err, ErrIncompleteHistory) {
+	other := commitFiles(t, s, "", "", map[string]string{"b": "3"})
+	if _, _, err := s.Unique(c2, other, 10); !errors.Is(err, ErrIncompleteHistory) {
 		t.Fatalf("Unique = %v, want ErrIncompleteHistory", err)
 	}
 	if _, _, err := s.Log(c2, nil, 10); !errors.Is(err, ErrIncompleteHistory) {
 		t.Fatalf("Log = %v, want ErrIncompleteHistory", err)
 	}
-	other := commitFiles(t, s, "", "", map[string]string{"b": "3"})
 	if _, err := s.Contains(c2, other); !errors.Is(err, ErrIncompleteHistory) {
 		t.Fatalf("Contains = %v, want ErrIncompleteHistory", err)
 	}

@@ -2,10 +2,9 @@
 
 ## Purpose
 
-`domain/medium` holds what the scenario's media share, in the domain layer: the bind `Mount` one
-declares, the `Ledger` on which a `Manager` records the host resources it acquired, and
+`domain/medium` holds what the scenario's media share, in the domain layer: the `Ledger` on which a `Manager` records the host resources it acquired, and
 the `Claims` that keep an exclusive host resource to one scenario at a time. It
-holds no logic of a single medium. The five medium packages under it (`signalloop`, `canbus`,
+holds no logic of a single medium. The packages of the four media that wire nodes (`canbus`,
 `ethernet`, `wifi`, `hardware`) use it; `orchestration/session` drives them. The
 package imports no other backend package, does no I/O of its own and
 does not log.
@@ -14,10 +13,6 @@ does not log.
 
 ```mermaid
 classDiagram
-    class Mount {
-        +string HostPath
-        +string ContainerPath
-    }
     class Ledger {
         +Add(r Resource)
         +ReleaseAll(ctx) error
@@ -45,7 +40,6 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Mount` | One bind mount: the `Manager`'s host path and the fixed path the guest-side runner expects. |
 | `Resource` | One acquired host resource: the `Release` that undoes it, and an optional `Tag` for selective release. |
 | `Ledger` | The ordered record of a `Manager`'s `Resource`s, safe for concurrent use; the zero value is ready. |
 | `Claims`, `Claim`, `Conflict` | The host resources each scenario holds in this process: the simulated radios, real ports and radios, hardware-in-the-loop devices, published ports. A claim conflicts with another scenario's on the same resource when either side is exclusive. `Take` records a scenario's claims, or none and returns every `Conflict`, the claim with the scenario that holds the resource; `Conflicts` returns them without claiming anything, for the check before a deploy; `Held` tells whether any scenario holds a resource. Separate backend processes are not coordinated. |
@@ -73,7 +67,6 @@ sequenceDiagram
     participant M as Manager
     participant L as Ledger
     participant A as adapter
-    S->>M: GuestMounts(node), once per node
     S->>M: Attach(runCtx, netnsByNode, report)
     M->>A: acquire a host resource
     M->>L: Add(Resource)
@@ -86,8 +79,7 @@ sequenceDiagram
     L->>A: each Release, newest first
 ```
 
-The session asks `signalloop` for each node's mounts while it builds the node containers. Once
-the nodes exist it calls `Attach` on each `Manager` that wires them, with a context that carries the session
+Once the nodes exist the session calls `Attach` on each `Manager` that wires them, with a context that carries the session
 logger down to the adapters' TRACE lines and a `report` function: each Manager reports there every
 resource it wires (a link, a radio, a claimed host resource, a CAN bus), and the session publishes
 each line as an event of the deploy. It starts `signalloop`'s `Run` before the nodes are
@@ -105,23 +97,20 @@ flowchart TD
     loop -- selected --> rel["call Release"]
     rel -- ok --> drop["forget it"]
     rel -- error --> note["remember the first error"]
-    note --> which{"which call?"}
-    which -- ReleaseAll --> drop
-    which -- ReleaseMatching --> keep
+    note --> keep
     keep --> loop
     drop --> loop
 ```
 
 Both calls try every selected resource, newest first, and return the first error. `ReleaseAll`
-empties the ledger, failures included, so a second teardown is a no-op. `ReleaseMatching`
-releases only the resources whose `Tag` satisfies the predicate, for example the links of one
-node that ended, and keeps the others and its own failures in acquisition order, so a later call
-retries them. `Holds` tells whether a tracked resource satisfies the predicate. A `Release` always runs with the caller's context values but never its
+selects them all; `ReleaseMatching` those whose `Tag` satisfies the predicate, for example the links
+of one node that ended. The others and the failures stay in acquisition order, so a later call
+retries the failures. `Holds` tells whether a tracked resource satisfies the predicate. A `Release` always runs with the caller's context values but never its
 cancellation, so a cancelled operation still frees the host.
 
 ## Boundaries
 
-- **Callers:** the five media (`domain/medium/*`), which use the
+- **Callers:** the four media that wire nodes, which use the
   `Ledger`, `orchestration/session`, which drives them, and `orchestration`, which
   owns the `Claims`.
 - **Configuration:** none. The package reads no key of
@@ -135,7 +124,7 @@ cancellation, so a cancelled operation still frees the host.
   at teardown.
 - Resources are released in reverse acquisition order, best-effort; the first error is returned
   and none stops the others.
-- A failed release is retried by a later `ReleaseMatching`, but forgotten by `ReleaseAll`.
+- A failed release stays on the ledger, and a later call retries it.
 
 ## Tests
 

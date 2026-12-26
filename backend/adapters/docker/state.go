@@ -17,9 +17,6 @@ const (
 	StatusPaused ContainerStatus = "paused"
 	// StatusExited is the status of a container whose process has ended.
 	StatusExited ContainerStatus = "exited"
-	// StatusDead is the status of a container the daemon failed to remove
-	// or stop cleanly; its process is gone as well.
-	StatusDead ContainerStatus = "dead"
 )
 
 // ContainerState is an observed snapshot of one container.

@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/adapters/docker"
 	"heracles/backend/schema"
 )
 
@@ -29,23 +28,11 @@ import (
 // Needs Docker and network access to build the network image,
 // not root. It skips when Docker is unavailable.
 func TestDNSNodeServesItsZone(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
-
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	scenarioID := fmt.Sprintf("dnsnode%d", time.Now().UnixNano())
-	defer func() {
-		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {
-			t.Errorf("final sweep: %v", err)
-		}
-	}()
+	sweepAfter(t, cli, scenarioID)
 
 	cfg := itestConfig(itestImage, runnerDir(t), "", "", "")
 	cfg.DNSBlackhole = netip.MustParseAddr("192.0.2.1")

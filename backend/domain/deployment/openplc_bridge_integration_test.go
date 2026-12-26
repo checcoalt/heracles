@@ -17,8 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/adapters/docker"
-	"heracles/backend/domain/medium"
 	"heracles/backend/domain/medium/signalloop"
 	"heracles/backend/schema"
 )
@@ -39,15 +37,8 @@ const bridgeModbusPort = "5020"
 func TestOpenPLCBridgeRealImage(t *testing.T) {
 	srcDir := t.TempDir()
 	zipProject(t, filepath.Join("testdata", "openplc", "tank_control"), filepath.Join(srcDir, "files", "tank_control.zip"))
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	// The bus directory is world-traversable, as the session makes it: the
 	// runtime runs as root without DAC_OVERRIDE.
@@ -90,11 +81,10 @@ func TestOpenPLCBridgeRealImage(t *testing.T) {
 			Signals:  map[string]string{"level": "ir:0:float32", "inflow": "ir:2:float32", "pump_on": "di:0"},
 		}},
 	}
-	mounts := sigMgr.GuestMounts(node)
 	cfg := itestConfig(itestImage, runnerDir(t), "", "", openplcItestImage)
 	cfg.OpenPLCCompiler = NewOpenPLCCompiler(cli, itestHome, cfg.Framework[FrameworkOpenPLC], 120*time.Second, 64<<20, 0)
 	mgr := NewManager(cli, testScenarioID, cfg)
-	layout := Layout{Mounts: map[string][]medium.Mount{name: mounts}, SpecDir: t.TempDir()}
+	layout := Layout{BusDir: busDir, SpecDir: t.TempDir()}
 	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}

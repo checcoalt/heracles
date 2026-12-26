@@ -44,9 +44,6 @@ dns_blackhole = "192.0.2.1"
 published_port_address = "127.0.0.1"
 pull_always = false
 
-# The images Heracles builds, one table each. A build_args table in the home's
-# file, such as [deployment.images.network.build_args], replaces the default of an
-# ARG of the image's Dockerfile, a pinned input; Settings lists them.
 [deployment.images.runner]
 image = "heracles/node-runner:latest"
 context = "runners/node-runner"
@@ -68,18 +65,12 @@ context = "runners"
 dockerfile = "openplc-runner/Dockerfile"
 
 [wireless]
-# Written by the server. A relative default is resolved under the home, like the
-# vcs repository roots.
 work_dir = "var/wireless"
 radio_rename_timeout = "5s"
 
 [signal]
 max_connections = 64
 exchange_timeout = "5s"
-# The simulated nodes (plant, controller, openplc) take their common first
-# step start_margin after the last of them is ready, the time to hand them the
-# instant; past start_timeout the start goes without the late ones, which join
-# its grid when ready.
 start_margin = "200ms"
 start_timeout = "60s"
 
@@ -120,7 +111,6 @@ remote_operation_timeout = "300s"
 
 [diagnostics]
 min_free_bytes = 21474836480
-# Each check's budget. One that asks about a device starts a container.
 check_timeout = "15s"
 
 [hardware]

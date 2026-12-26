@@ -374,7 +374,6 @@ class AdapterAssemblies:
 
     input_instance: int
     output_instance: int
-    config_instance: int
     inputs: AssemblyLayout
     outputs: AssemblyLayout
 

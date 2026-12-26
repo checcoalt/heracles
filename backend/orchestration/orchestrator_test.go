@@ -712,7 +712,7 @@ func TestDeployRunsAndServes(t *testing.T) {
 // TestDeployDeploysNodes checks Deploy deploys the scenario's nodes with the bus
 // mount, and Destroy tears them down. plc1 is a controller because only a
 // runner runtime (plant/controller) receives the signal-bus mount; an image
-// node deliberately does not (see signalloop.Manager.GuestMounts).
+// node deliberately does not.
 func TestDeployDeploysNodes(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
@@ -739,8 +739,7 @@ nodes:
 			if deployed[0].Name != demoContainer(o, "plc1") {
 				t.Fatalf("deployed node = %q, want %q", deployed[0].Name, demoContainer(o, "plc1"))
 			}
-			// A controller gets the bus mount first (mountBinds runs before
-			// stageRunner appends the spec mount), so the bus bind is Binds[0].
+			// A controller gets the bus mount before its spec, so the bus bind is Binds[0].
 			if len(deployed[0].Binds) == 0 || deployed[0].Binds[0] != wantBind {
 				t.Fatalf("node bind = %v, want %s present", deployed[0].Binds, wantBind)
 			}

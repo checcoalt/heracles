@@ -404,7 +404,6 @@ message Commit {
   string hash = 1;
   repeated string parents = 2;
   string author_name = 3;
-  string author_email = 4;
   google.protobuf.Timestamp authored_at = 5;
   // message is the full commit message.
   string message = 6;
@@ -421,23 +420,12 @@ enum ChangeKind {
   CHANGE_KIND_MODIFIED = 3;
 }
 
-// FileMode is a tree entry's Git mode.
-enum FileMode {
-  FILE_MODE_UNSPECIFIED = 0;
-  FILE_MODE_REGULAR = 1;
-  FILE_MODE_EXECUTABLE = 2;
-  FILE_MODE_SYMLINK = 3;
-  FILE_MODE_SUBMODULE = 4;
-}
-
 // Change is one path's difference between two trees, with what a client
-// can show for a binary file too: path, sizes, modes, and kind.
+// can show for a binary file too: path, sizes and kind.
 message Change {
   // path is relative to the scenario's src/.
   string path = 1;
   ChangeKind kind = 2;
-  FileMode from_mode = 3;
-  FileMode to_mode = 4;
   int64 from_size = 5;
   int64 to_size = 6;
   // patch is this path's unified diff, in a preparation or a file's diff.

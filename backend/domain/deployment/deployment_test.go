@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"heracles/backend/adapters/docker"
-	"heracles/backend/domain/medium"
 	"heracles/backend/domain/openplc"
 	"heracles/backend/domain/scenario"
 	"heracles/backend/logging"
@@ -411,21 +410,8 @@ var sampleNodes = []schema.Node{
 	{Name: "sim1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img2"}},
 }
 
-// busMount is the fixed bus-mount fixture deployment tests supply as literal
-// Layout.Mounts data, in place of a real medium's GuestMounts call --
-// deployment's own tests stay ignorant of which medium declared a mount, the
-// same way they already supplied a bare host path via the old Layout.BusDir.
-func busMount() medium.Mount { return medium.Mount{HostPath: "/srv/var/bus", ContainerPath: "/bus"} }
-
-// mountsFor builds a Layout.Mounts map giving each named node the fixed bus
-// mount, for tests that assert on its presence.
-func mountsFor(nodes ...string) map[string][]medium.Mount {
-	m := make(map[string][]medium.Mount, len(nodes))
-	for _, n := range nodes {
-		m[n] = []medium.Mount{busMount()}
-	}
-	return m
-}
+// testBusDir is the signal bus's directory on the host.
+const testBusDir = "/srv/var/bus"
 
 // TestSpecForRunsACommandUnderInit checks a node given a command runs it under
 // Docker's init, and an image left to its own command stays PID 1.
@@ -434,7 +420,7 @@ func TestSpecForRunsACommandUnderInit(t *testing.T) {
 	node := sampleNodes[0]
 	for _, cmd := range [][]string{nil, {"sleep", "infinity"}} {
 		node.Cmd = cmd
-		spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{Mounts: mountsFor("plc1")})
+		spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -476,10 +462,10 @@ func TestSpecForRunnerIsPID1(t *testing.T) {
 }
 
 // TestSpecForImageNode checks an image node maps onto a spec running the author's
-// image with the bus bind mount added and no spec mount.
+// image with no mount.
 func TestSpecForImageNode(t *testing.T) {
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), sampleNodes[0], nil, nil, nil, Layout{Mounts: mountsFor("plc1")})
+	spec, err := m.specFor(t.Context(), sampleNodes[0], nil, nil, nil, Layout{BusDir: testBusDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -492,34 +478,46 @@ func TestSpecForImageNode(t *testing.T) {
 	if spec.Labels[docker.ScenarioLabel] != testScenarioID || spec.Labels[docker.NodeLabel] != "plc1" {
 		t.Fatalf("labels = %v, want ownership labels", spec.Labels)
 	}
-	if len(spec.Binds) != 1 || spec.Binds[0] != "/srv/var/bus:/bus" {
-		t.Fatalf("bind = %v, want only the bus mount", spec.Binds)
+	if len(spec.Binds) != 0 {
+		t.Fatalf("bind = %v, want none", spec.Binds)
 	}
 }
 
-// TestSpecForNodeGetsExtraDeclaredMounts checks a node whose Layout.Mounts
-// entry declares more than the shared bus mount (a domain/medium.GuestMounter
-// contributing its own control socket, e.g.) gets every one of them
-// bind-mounted, in order.
-func TestSpecForNodeGetsExtraDeclaredMounts(t *testing.T) {
-	node := schema.Node{
-		Name:    "ctl1",
-		Runtime: schema.RuntimeImage,
-		Image:   &schema.ImageSource{Ref: "img1"},
-	}
+// TestSpecForMountsTheBusOnlyIntoRunnerNodes checks the signal bus reaches the nodes
+// that run the node-runner, never one that could read the process ground truth around
+// the network, an openplc node with no io map included.
+func TestSpecForMountsTheBusOnlyIntoRunnerNodes(t *testing.T) {
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{Mounts: map[string][]medium.Mount{"ctl1": {busMount(), {HostPath: "/srv/var/ctl/ctl1.sock", ContainerPath: "/ctl.sock"}}}})
-	if err != nil {
-		t.Fatalf("specFor: %v", err)
+	tests := map[string]struct {
+		node      schema.Node
+		wantMount bool
+	}{
+		"plant":              {schema.Node{Runtime: schema.RuntimePlant}, true},
+		"controller":         {schema.Node{Runtime: schema.RuntimeController}, true},
+		"openplc":            {schema.Node{Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{IO: map[string]string{"level": "%ID0"}}}, true},
+		"openplc without io": {schema.Node{Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}}, false},
+		"network":            {schema.Node{Runtime: schema.RuntimeNetwork}, false},
+		"image":              {sampleNodes[0], false},
 	}
-	wantBinds := []string{"/srv/var/bus:/bus", "/srv/var/ctl/ctl1.sock:/ctl.sock"}
-	if len(spec.Binds) != len(wantBinds) || spec.Binds[0] != wantBinds[0] || spec.Binds[1] != wantBinds[1] {
-		t.Fatalf("binds = %v, want %v", spec.Binds, wantBinds)
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			spec, err := m.baseSpec(tt.node, runtimeProfiles[tt.node.Runtime], Layout{BusDir: testBusDir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			if tt.wantMount {
+				want = []string{testBusDir + ":/bus"}
+			}
+			if !slices.Equal(spec.Binds, want) {
+				t.Errorf("binds = %v, want %v", spec.Binds, want)
+			}
+		})
 	}
 }
 
 // TestSpecForHostAccess checks a node's Binds and PublishedPorts reach the
-// ContainerSpec on top of the runtime's own fixed mounts.
+// ContainerSpec.
 func TestSpecForHostAccess(t *testing.T) {
 	node := schema.Node{
 		Name:           "custom1",
@@ -531,12 +529,12 @@ func TestSpecForHostAccess(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.BindMountAllowlist = []string{"/opt/plugin"}
 	m := NewManager(&fakeDeployer{}, testScenarioID, cfg)
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{Mounts: mountsFor("custom1")})
+	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
-	wantBinds := []string{"/srv/var/bus:/bus", "/opt/plugin:/opt/plugin:ro"}
-	if len(spec.Binds) != len(wantBinds) || spec.Binds[0] != wantBinds[0] || spec.Binds[1] != wantBinds[1] {
+	wantBinds := []string{"/opt/plugin:/opt/plugin:ro"}
+	if !slices.Equal(spec.Binds, wantBinds) {
 		t.Fatalf("binds = %v, want %v", spec.Binds, wantBinds)
 	}
 	if len(spec.PublishedPorts) != 1 || spec.PublishedPorts[0] != "8888:8888" {
@@ -566,14 +564,14 @@ func TestSpecForImageNodeConfig(t *testing.T) {
 		Binds:   binds("files/telegraf.conf:/etc/telegraf/telegraf.conf"),
 	}
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{Mounts: mountsFor("telegraf1"), SrcDir: srcDir, SpecDir: specDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: specDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
-	if len(spec.Binds) != 2 || !strings.HasSuffix(spec.Binds[1], ":/etc/telegraf/telegraf.conf:ro") {
+	if len(spec.Binds) != 1 || !strings.HasSuffix(spec.Binds[0], ":/etc/telegraf/telegraf.conf:ro") {
 		t.Fatalf("binds = %v, want the config mounted read-only at /etc/telegraf/telegraf.conf", spec.Binds)
 	}
-	hostPath := strings.TrimSuffix(spec.Binds[1], ":/etc/telegraf/telegraf.conf:ro")
+	hostPath := strings.TrimSuffix(spec.Binds[0], ":/etc/telegraf/telegraf.conf:ro")
 	data, err := os.ReadFile(hostPath)
 	if err != nil {
 		t.Fatalf("read materialized config: %v", err)
@@ -594,9 +592,7 @@ func TestSpecForNetworkNode(t *testing.T) {
 		NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch},
 	}
 	m := testManager(&fakeDeployer{})
-	// Hand it a layout that *does* carry a mount, so "want no bus" is a real
-	// assertion about the branch rather than a restatement of the input.
-	layout := Layout{SpecDir: t.TempDir(), Mounts: map[string][]medium.Mount{"plc-real": {{HostPath: "/tmp/bus", ContainerPath: "/bus"}}}}
+	layout := Layout{SpecDir: t.TempDir(), BusDir: testBusDir}
 	spec, err := m.specFor(t.Context(), node, nil, nil, nil, layout)
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
@@ -709,7 +705,7 @@ func TestSpecForRunnerNode(t *testing.T) {
 	}
 
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{Mounts: mountsFor("plc"), SrcDir: srcDir, SpecDir: specDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{BusDir: testBusDir, SrcDir: srcDir, SpecDir: specDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -1076,7 +1072,7 @@ func TestWaitVMsReadyStopsAtFirstFailure(t *testing.T) {
 func deployedPair(t *testing.T, f *fakeDeployer) *Manager {
 	t.Helper()
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{SpecDir: t.TempDir(), Mounts: mountsFor("plc1", "sim1")}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	return m
@@ -1420,7 +1416,7 @@ func TestSpecForOpenPLCNode(t *testing.T) {
 
 // TestSpecForOpenPLCBridgeNode checks an openplc node with an io map gets its
 // compiled spec mounted where the bridge plugin reads it, alongside the bus
-// mount its medium declared, still with the image's own command: the spec
+// mount, still with the image's own command: the spec
 // carries the io map, the field-bus I/O, the step and the protocols.
 func TestSpecForOpenPLCBridgeNode(t *testing.T) {
 	specDir := t.TempDir()
@@ -1436,7 +1432,7 @@ func TestSpecForOpenPLCBridgeNode(t *testing.T) {
 		Protocols: []schema.ProtocolBinding{{Protocol: "modbus_tcp", Role: "server", Config: map[string]string{"port": "502"}, Signals: map[string]string{"level": "ir:0"}}},
 	}
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{Mounts: mountsFor("plc1"), SpecDir: specDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{BusDir: testBusDir, SpecDir: specDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -1494,11 +1490,12 @@ func TestSpecForOpenPLCGooseNode(t *testing.T) {
 		},
 	}
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: specDir, SrcDir: srcDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{BusDir: testBusDir, SpecDir: specDir, SrcDir: srcDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
 	wantBinds := []string{
+		testBusDir + ":/bus",
 		filepath.Join(specDir, "plc1.json") + ":" + specMount + ":ro",
 		filepath.Join(srcDir, "model.cfg") + ":" + gooseIcdModelMount(1) + ":ro",
 	}
@@ -1555,10 +1552,7 @@ func TestSpecForOpenPLCBridgeNodeDefaultStep(t *testing.T) {
 func TestSpecForOpenPLCNodeHostAccess(t *testing.T) {
 	node := schema.Node{Name: "plc1", Runtime: schema.RuntimeOpenPLC, PublishedPorts: []schema.PublishedPort{{HostPort: 8443, ContainerPort: 8443, Proto: schema.PortTCP}}}
 	m := testManager(&fakeDeployer{})
-	// Hand it a layout that *does* carry a mount, so "want none" is a real
-	// assertion about the branch rather than a restatement of the input.
-	layout := Layout{Mounts: map[string][]medium.Mount{"plc-real": {{HostPath: "/tmp/bus", ContainerPath: "/bus"}}}}
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, layout)
+	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -1567,21 +1561,15 @@ func TestSpecForOpenPLCNodeHostAccess(t *testing.T) {
 	}
 }
 
-// TestDeploySuccess checks every node is deployed with the bus mount and the ids
-// are remembered for teardown.
+// TestDeploySuccess checks every node is deployed and the ids are remembered for teardown.
 func TestDeploySuccess(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{Mounts: mountsFor("plc1", "sim1")}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if len(f.deployed) != 2 {
 		t.Fatalf("deployed %d nodes, want 2", len(f.deployed))
-	}
-	for _, spec := range f.deployed {
-		if len(spec.Binds) != 1 || spec.Binds[0] != "/srv/var/bus:/bus" {
-			t.Fatalf("node %q missing bus mount: %v", spec.Name, spec.Binds)
-		}
 	}
 	if len(m.containerIDs()) != 2 {
 		t.Fatalf("tracked %d ids, want 2", len(m.containerIDs()))
@@ -1892,11 +1880,7 @@ func TestResetDeployFailure(t *testing.T) {
 // container is exactly that: the framework image, kept alive, with no
 // capability. Everything the attachment does happens from the host entering
 // this namespace, so a node exposed to real hardware must not also be a
-// privileged container. Unlike capabilities, a medium-declared mount is
-// applied the same way it is for every other runtime (mountBinds runs
-// unconditionally in specFor); in practice it is always empty for a hardware
-// node, since signalloop.Manager.GuestMounts already excludes it -- this
-// package does not repeat that exclusion.
+// privileged container.
 func TestHardwareSpecForIsAnUnprivilegedEnvelope(t *testing.T) {
 	m := testManager(&fakeDeployer{})
 	node := schema.Node{
@@ -1905,8 +1889,7 @@ func TestHardwareSpecForIsAnUnprivilegedEnvelope(t *testing.T) {
 		Hardware: &schema.HardwareSpec{Port: "uplink-a", Mode: schema.HardwareModeMacvlan},
 	}
 
-	layout := Layout{Mounts: map[string][]medium.Mount{"plc-real": {{HostPath: "/tmp/bus", ContainerPath: "/bus"}}}}
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, layout)
+	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{BusDir: testBusDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -1916,8 +1899,8 @@ func TestHardwareSpecForIsAnUnprivilegedEnvelope(t *testing.T) {
 	if len(spec.CapAdd) != 0 {
 		t.Fatalf("CapAdd = %v, want none: the container does no privileged work", spec.CapAdd)
 	}
-	if len(spec.Binds) != 1 || spec.Binds[0] != "/tmp/bus:/bus" {
-		t.Fatalf("Binds = %v, want the layout's mount applied like every other runtime", spec.Binds)
+	if len(spec.Binds) != 0 {
+		t.Fatalf("Binds = %v, want none", spec.Binds)
 	}
 	if len(spec.Cmd) == 0 {
 		t.Fatal("Cmd is empty; the envelope would exit and take its namespace with it")
@@ -1943,7 +1926,7 @@ func TestSpecForHILPlantGrantsTheDevice(t *testing.T) {
 
 	dep := hilProbeDeployer()
 	m := testManager(dep)
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: specDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{BusDir: testBusDir, SpecDir: specDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}

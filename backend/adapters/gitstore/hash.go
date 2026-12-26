@@ -20,7 +20,7 @@ func HashBlob(r io.Reader, size int64) (string, error) {
 }
 
 // HashTree returns the root tree id ReplaceSubtree("", "", files) would
-// produce, without storing anything; no files yields EmptyTreeHash.
+// produce, without storing anything; no files yields the id of the empty tree.
 func HashTree(files []TreeEntry) (string, error) {
 	node, err := buildDirNode(files)
 	if err != nil {

@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/adapters/docker"
 	"heracles/backend/schema"
 )
 
@@ -34,22 +33,11 @@ import (
 // its recording is covered by its own tests, so the stand-in only checks the
 // token. It skips when Docker is unavailable.
 func TestActorReachesModelProxyOnly(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	scenarioID := fmt.Sprintf("actor%d", time.Now().UnixNano())
-	defer func() {
-		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {
-			t.Errorf("final sweep: %v", err)
-		}
-	}()
+	sweepAfter(t, cli, scenarioID)
 
 	// Stand-in proxy: answers only the minted token
 	const reply = "proxy-ok"

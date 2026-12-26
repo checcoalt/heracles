@@ -382,7 +382,7 @@ func (s *Session) prepareMedia(ctx context.Context) error {
 func (s *Session) deployNodes(ctx context.Context, mgr *deployment.Manager) error {
 	s.Emit(slog.LevelInfo, "deploying nodes")
 	sc := s.cfg.Scenario
-	if err := mgr.Deploy(ctx, sc.Nodes, sc.Links, sc.Buses, s.layout(sc.Nodes), s.progress); err != nil {
+	if err := mgr.Deploy(ctx, sc.Nodes, sc.Links, sc.Buses, s.layout(), s.progress); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -492,11 +492,10 @@ func (s *Session) deploymentConfig() deployment.ManagerConfig {
 	return cfg
 }
 
-// layout is where nodes' deployment artifacts live, with the bind mounts
-// the media declare for them.
-func (s *Session) layout(nodes []schema.Node) deployment.Layout {
+// layout is where the nodes' deployment artifacts live.
+func (s *Session) layout() deployment.Layout {
 	return deployment.Layout{
-		Mounts:  s.nodeMounts(nodes),
+		BusDir:  filepath.Dir(s.socketPath),
 		SrcDir:  s.cfg.SrcDir,
 		SpecDir: s.specDir,
 		VMDir:   s.cfg.VMDir,

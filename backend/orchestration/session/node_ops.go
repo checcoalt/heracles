@@ -143,7 +143,7 @@ func (s *Session) ResetNode(ctx context.Context, node string) error {
 		// The new container reads its files from the snapshot again
 		s.noteSourceChanges(ctx, "resetting "+node)
 		sc, nodes := s.cfg.Scenario, []schema.Node{target}
-		id, lost, err := mgr.Reset(ctx, target, sc.Nodes, sc.Links, sc.Buses, s.layout(nodes))
+		id, lost, err := mgr.Reset(ctx, target, sc.Nodes, sc.Links, sc.Buses, s.layout())
 		s.followLog(node, id)
 		if err := errors.Join(err, s.faultsOf(ctx, node, lost)); err != nil {
 			return err

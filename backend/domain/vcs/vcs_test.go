@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"heracles/backend/adapters/gitstore"
 )
 
 // TestValidateBranchName checks git's branch rules, the refs/ prefix and
@@ -328,7 +326,7 @@ func TestHashBlobMatchesGit(t *testing.T) {
 // TestHashTreeMatchesGit checks the empty tree and a one-file tree against
 // git mktree's ids, and that a dot-dot path is refused.
 func TestHashTreeMatchesGit(t *testing.T) {
-	if h, err := HashTree(nil); err != nil || h != gitstore.EmptyTreeHash {
+	if h, err := HashTree(nil); err != nil || h != "4b825dc642cb6eb9a060e54bf8d69288fbee4904" {
 		t.Fatalf("HashTree(nil) = %q, %v", h, err)
 	}
 	h, err := HashTree([]TreeEntry{{Path: "a.txt", Mode: ModeRegular, Hash: emptyBlob}})

@@ -6,23 +6,14 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"heracles/backend/adapters/docker"
 )
 
 // TestDeviceProbeAgainstTheDaemon checks what the daemon really answers for a
 // device it can hand to a container and for one its host lacks. /dev/null
 // stands for a device that is there; its group is root's, which no node may join.
 func TestDeviceProbeAgainstTheDaemon(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := t.Context()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 	const image = "alpine:3.20"
 	probe := NewDeviceProbe(cli, itestHome, 64, 10*time.Second)
 	if err := probe.Present(ctx, image, "/dev/null"); err != nil {

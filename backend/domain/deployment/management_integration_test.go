@@ -60,22 +60,11 @@ func openNetwork(t *testing.T, m *Manager) {
 //     new management port, the host reaches it again and the client still does
 //     not, with the port isolated. Needs root.
 func TestManagementNetworkIsolatesNodes(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	scenarioID := fmt.Sprintf("mgmt%d", time.Now().UnixNano())
-	defer func() {
-		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {
-			t.Errorf("final sweep: %v", err)
-		}
-	}()
+	sweepAfter(t, cli, scenarioID)
 
 	cfg := itestConfig(itestImage, runnerDir(t), "", "", "")
 	var enforced bool

@@ -98,7 +98,6 @@ type VMImageFix = vmimage.Fix
 
 // VM image fixes re-exported from the vmimage package.
 const (
-	VMImageFixNone       = vmimage.FixNone
 	VMImageFixConvert    = vmimage.FixConvert
 	VMImageFixFlatten    = vmimage.FixFlatten
 	VMImageFixDecompress = vmimage.FixDecompress

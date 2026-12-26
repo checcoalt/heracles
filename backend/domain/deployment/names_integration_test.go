@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/adapters/docker"
 	"heracles/backend/adapters/netlink"
 	"heracles/backend/domain/medium/ethernet"
 	"heracles/backend/schema"
@@ -48,16 +47,8 @@ import (
 // first subtest additionally needs outbound DNS on the host, the second
 // root. It skips when Docker is unavailable.
 func TestNameResolutionFollowsEgressMode(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
-
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 	const allowed, other = "github.com", "huggingface.co"
 	const attempts = 3
 	// The dns node's one record, and the link the custom node reaches it over.
@@ -66,11 +57,7 @@ func TestNameResolutionFollowsEgressMode(t *testing.T) {
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	scenarioID := "dns" + suffix
-	defer func() {
-		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {
-			t.Errorf("final sweep: %v", err)
-		}
-	}()
+	sweepAfter(t, cli, scenarioID)
 
 	node := func(name string, egress *schema.Egress) schema.Node {
 		return schema.Node{

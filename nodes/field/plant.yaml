@@ -1,8 +1,5 @@
 # Physical process integrating the author's script on a fixed step: initial() is
 # the state, derivatives() how it evolves, outputs() what the sensors measure.
-#
-# The type ships no script: write it at files/plant.py. It declares its field-bus
-# signals as the SENSORS and ACTUATORS constants.
 runtime: plant
 plant:
   script: files/plant.py

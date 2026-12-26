@@ -42,8 +42,6 @@ type (
 	Change = domainvcs.Change
 	// ChangeKind is domainvcs.ChangeKind.
 	ChangeKind = domainvcs.ChangeKind
-	// Mode is domainvcs.Mode.
-	Mode = domainvcs.Mode
 	// Ref is domainvcs.Ref.
 	Ref = domainvcs.Ref
 	// SourceInfo is domainvcs.SourceInfo.
@@ -54,15 +52,11 @@ type (
 	Freshness = domainvcs.Freshness
 )
 
-// Change kinds and modes, named through this package for the api layer.
+// Change kinds, named through this package for the api layer.
 const (
 	ChangeAdded    = domainvcs.ChangeAdded
 	ChangeDeleted  = domainvcs.ChangeDeleted
 	ChangeModified = domainvcs.ChangeModified
-	ModeRegular    = domainvcs.ModeRegular
-	ModeExecutable = domainvcs.ModeExecutable
-	ModeSymlink    = domainvcs.ModeSymlink
-	ModeSubmodule  = domainvcs.ModeSubmodule
 
 	FreshnessUnknown      = domainvcs.FreshnessUnknown
 	FreshnessCurrent      = domainvcs.FreshnessCurrent

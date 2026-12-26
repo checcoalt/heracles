@@ -2,13 +2,13 @@
 
 ## Purpose
 
-`backend/orchestration/registry` records which scenarios are running, keyed by scenario id. It belongs to the orchestration layer: beside the Go standard library it imports only [`events`](events.md), for the bus of an entry. It does no I/O, starts no goroutine and does not log. Its only caller is the orchestrator (`backend/orchestration/orchestrator.go`), which registers a scenario when its session starts, looks it up to stop or address it, and removes it once the teardown is over. The registry is generic over the session type, so it knows nothing about sessions themselves.
+`backend/orchestration/registry` records which scenarios are running, keyed by scenario id. It belongs to the orchestration layer: beside the Go standard library it imports only [`events`](events.md) and [`session`](session.md), for the bus and the session of an entry. It does no I/O, starts no goroutine and does not log. Its only caller is the orchestrator (`backend/orchestration/orchestrator.go`), which registers a scenario when its session starts, looks it up to stop or address it, and removes it once the teardown is over. It calls no method of a session.
 
 ## Data model
 
 ```mermaid
 classDiagram
-    class Registry~S~ {
+    class Registry {
         -mu Mutex
         -run map of id to RunningScenario
         +Add(id, rs) bool
@@ -17,8 +17,8 @@ classDiagram
         +Remove(id)
         +Entries() RunningScenario[]
     }
-    class RunningScenario~S~ {
-        +Session S
+    class RunningScenario {
+        +Session Session
         +Events EventBus
         +Cancel CancelCauseFunc
         +Done channel
@@ -28,8 +28,8 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Registry[S]` | Mutex-guarded map from scenario id to its running entry; at most one entry per id. |
-| `RunningScenario[S]` | One live scenario: its session, the bus its events are on, the `context.CancelCauseFunc` that stops it, and a `Done` channel its owner closes once the entry has left the registry. |
+| `Registry` | Mutex-guarded map from scenario id to its running entry; at most one entry per id. |
+| `RunningScenario` | One live scenario: its session, the bus its events are on, the `context.CancelCauseFunc` that stops it, and a `Done` channel its owner closes once the entry has left the registry. |
 
 The registry stores the entry pointer as given: it never calls `Cancel` and never closes `Done` or the bus. They belong to the orchestrator.
 

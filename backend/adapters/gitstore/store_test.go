@@ -19,6 +19,9 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 )
 
+// emptyTreeHash is the id of the tree with no entries.
+const emptyTreeHash = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
 // author is the signature every test commit carries.
 var author = Signature{Name: "Test", Email: "test@example.org", When: time.Unix(1_700_000_000, 0).UTC()}
 
@@ -243,7 +246,7 @@ func TestBlobRoundTripAndHash(t *testing.T) {
 	if ok, err := s.HasObject(h); err != nil || !ok {
 		t.Fatalf("HasObject = %v, %v", ok, err)
 	}
-	if ok, _ := s.HasObject(EmptyTreeHash); ok {
+	if ok, _ := s.HasObject(emptyTreeHash); ok {
 		t.Fatal("an unwritten object was reported present")
 	}
 	rc, size, err := s.OpenBlob(h)
@@ -340,7 +343,7 @@ func TestReplaceSubtreePreservesOtherContent(t *testing.T) {
 		t.Fatalf("whole-tree listing = %v", got)
 	}
 	empty, err := s.ReplaceSubtree("", "", nil)
-	if err != nil || empty != EmptyTreeHash {
+	if err != nil || empty != emptyTreeHash {
 		t.Fatalf("empty root tree = %q, %v", empty, err)
 	}
 }
@@ -471,7 +474,7 @@ func TestHashTreeMatchesTheStoredTree(t *testing.T) {
 	if other, err := HashTree(changed); err != nil || other == stored {
 		t.Fatalf("HashTree(mode change) = %q, %v: kept the tree id", other, err)
 	}
-	if empty, err := HashTree(nil); err != nil || empty != EmptyTreeHash {
+	if empty, err := HashTree(nil); err != nil || empty != emptyTreeHash {
 		t.Fatalf("HashTree(nil) = %q, %v", empty, err)
 	}
 	for name, bad := range map[string][]TreeEntry{
@@ -573,7 +576,7 @@ func TestBranchesCommitsAndLog(t *testing.T) {
 	if _, _, err := s.Log(strings.Repeat("c", 40), nil, 1); !errors.Is(err, ErrObjectNotFound) {
 		t.Fatalf("Log(missing) = %v", err)
 	}
-	if _, err := s.WriteCommit(EmptyTreeHash, []string{first}, author, "no tree"); !errors.Is(err, ErrObjectNotFound) {
+	if _, err := s.WriteCommit(emptyTreeHash, []string{first}, author, "no tree"); !errors.Is(err, ErrObjectNotFound) {
 		t.Fatalf("WriteCommit(unwritten tree) = %v", err)
 	}
 	if _, err := s.WriteCommit(first, nil, author, "tree is a commit"); !errors.Is(err, ErrObjectNotFound) {

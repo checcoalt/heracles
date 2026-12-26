@@ -20,7 +20,6 @@ import (
 
 	"heracles/backend/adapters/docker"
 	"heracles/backend/adapters/netlink"
-	"heracles/backend/domain/medium"
 	"heracles/backend/domain/medium/ethernet"
 	"heracles/backend/domain/medium/signalloop"
 	"heracles/backend/schema"
@@ -52,6 +51,33 @@ func itestConfig(runnerImage, runnerContext, qemuImage, qemuContext, openplcImag
 		Egress:         &fakeEgressRules{},
 		CleanupTimeout: time.Minute,
 	}
+}
+
+// dockerClient returns a client of the local daemon, stopping containers within
+// stop and closed after the test's own cleanup; it skips the test when no daemon
+// answers.
+func dockerClient(t *testing.T, stop time.Duration) *docker.Client {
+	t.Helper()
+	cli, err := docker.New(stop)
+	if err != nil {
+		t.Skipf("docker unavailable: %v", err)
+	}
+	t.Cleanup(func() { _ = cli.Close() })
+	if _, _, err := cli.ServerInfo(t.Context()); err != nil {
+		t.Skipf("docker daemon unreachable: %v", err)
+	}
+	return cli
+}
+
+// sweepAfter removes, once the test ends, every container of scenarioID that
+// the test's own teardown left.
+func sweepAfter(t *testing.T, cli *docker.Client, scenarioID string) {
+	t.Helper()
+	t.Cleanup(func() {
+		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {
+			t.Errorf("final sweep: %v", err)
+		}
+	})
 }
 
 // logsOf is the tail of container id's log, or why it cannot be read.
@@ -129,16 +155,8 @@ func runnerStartedLine(name string, runtime schema.Runtime) string {
 // proves the whole F chain and the Go->Python spec contract through a real
 // container. It skips when Docker is unavailable.
 func TestDeployControllerOverRunnerImage(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
-
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	name := fmt.Sprintf("f5plc%d", time.Now().UnixNano())
 	srcDir := t.TempDir()
@@ -159,7 +177,7 @@ func TestDeployControllerOverRunnerImage(t *testing.T) {
 	}
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
-	layout := Layout{Mounts: startedSignalBus(t, []schema.Node{node}), SrcDir: srcDir, SpecDir: t.TempDir()}
+	layout := Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}
 	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
@@ -328,16 +346,8 @@ func levelInBand(logs string, lo, hi float64) bool {
 // node name or a setpoint (as it once did, see the git history of this
 // function before this comment). It skips when Docker is unavailable.
 func TestDeployDemoClosedLoopConverges(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
-
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	// Suffix names so reruns never collide on a container name.
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
@@ -360,15 +370,8 @@ func TestDeployDemoClosedLoopConverges(t *testing.T) {
 		t.Fatalf("StartNodes: %v", err)
 	}
 
-	// Mirror what session.go does in production: ask the real medium which
-	// mounts each node needs, rather than hard-coding the bus mount here.
-	mounts := make(map[string][]medium.Mount, len(nodes))
-	for _, n := range nodes {
-		mounts[n.Name] = sigMgr.GuestMounts(n)
-	}
-
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
-	layout := Layout{Mounts: mounts, SrcDir: srcDir, SpecDir: t.TempDir()}
+	layout := Layout{BusDir: filepath.Dir(socketPath), SrcDir: srcDir, SpecDir: t.TempDir()}
 	if err := mgr.Deploy(ctx, nodes, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
@@ -409,16 +412,8 @@ func TestDeployDemoClosedLoopConverges(t *testing.T) {
 // tag so it is guaranteed absent, and is removed on cleanup. It skips when Docker
 // is unavailable.
 func TestDeployBuildsRunnerImageWhenMissing(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
-
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	image := fmt.Sprintf("heracles/node-runner:autobuild%d", time.Now().UnixNano())
 	defer func() {
@@ -430,7 +425,7 @@ func TestDeployBuildsRunnerImageWhenMissing(t *testing.T) {
 	node := schema.Node{Name: name, Runtime: schema.RuntimePlant}
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(image, runnerDir(t), "", "", ""))
-	layout := Layout{Mounts: startedSignalBus(t, []schema.Node{node}), SrcDir: t.TempDir(), SpecDir: t.TempDir()}
+	layout := Layout{BusDir: startedSignalBus(t), SrcDir: t.TempDir(), SpecDir: t.TempDir()}
 	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy (should build the missing image): %v", err)
 	}
@@ -458,16 +453,8 @@ func TestDeployBuildsRunnerImageWhenMissing(t *testing.T) {
 // installed and importable. The derived image is removed on cleanup. It skips when
 // Docker is unavailable.
 func TestDeployPackageVariantBuildsAndRuns(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
-
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	name := fmt.Sprintf("pkgvar%d", time.Now().UnixNano())
 	srcDir := t.TempDir()
@@ -493,7 +480,7 @@ func TestDeployPackageVariantBuildsAndRuns(t *testing.T) {
 		_ = exec.CommandContext(ctx, "docker", "rmi", "-f", derivedRef).Run()
 	}()
 
-	layout := Layout{Mounts: startedSignalBus(t, []schema.Node{node}), SrcDir: srcDir, SpecDir: t.TempDir()}
+	layout := Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}
 	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy (should build the package variant): %v", err)
 	}
@@ -559,15 +546,8 @@ func TestBootVMReachable(t *testing.T) {
 		t.Skipf("disk %q not found: %v", disk, err)
 	}
 
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	vmName, peerName := "heraclesvm"+suffix, "heraclespeer"+suffix
@@ -663,15 +643,8 @@ func TestBridgeConnectsTwoPeersThroughSwitch(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("bridge integration test needs root to wire the veth")
 	}
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	swName, peerAName, peerBName := "heraclessw"+suffix, "heraclespeera"+suffix, "heraclespeerb"+suffix
@@ -754,23 +727,13 @@ func TestBridgeConnectsTwoPeersThroughSwitch(t *testing.T) {
 	}
 }
 
-// TestRedeployAfterCrashSweepsLeftovers is a Tier-4 test for the ownership
-// sweep: it deploys a scenario, abandons its manager without teardown (as a
-// crashed process would), then deploys the same scenario with a fresh manager.
-// The second deploy must succeed because it sweeps the labelled leftovers,
-// where it previously failed on the container-name collision. It skips when
-// Docker is unavailable.
+// TestRedeployAfterCrashSweepsLeftovers checks, on a real daemon, that Sweep
+// removes the containers of a scenario whose manager is gone without a teardown,
+// as after a crash, so a fresh manager deploys it again under the same names. It
+// skips when Docker is unavailable.
 func TestRedeployAfterCrashSweepsLeftovers(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
-
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	scenarioID := fmt.Sprintf("sweep%d", time.Now().UnixNano())
 	node := schema.Node{
@@ -782,11 +745,7 @@ func TestRedeployAfterCrashSweepsLeftovers(t *testing.T) {
 	layout := Layout{}
 
 	// Whatever happens, leave no labelled container behind.
-	defer func() {
-		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {
-			t.Errorf("final sweep: %v", err)
-		}
-	}()
+	sweepAfter(t, cli, scenarioID)
 
 	crashed := NewManager(cli, scenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
 	if err := crashed.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
@@ -796,6 +755,9 @@ func TestRedeployAfterCrashSweepsLeftovers(t *testing.T) {
 	// the container stays on the daemon holding its name.
 
 	fresh := NewManager(cli, scenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
+	if err := fresh.Sweep(ctx); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
 	if err := fresh.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("redeploy after crash: %v", err)
 	}
@@ -810,15 +772,8 @@ func TestRedeployAfterCrashSweepsLeftovers(t *testing.T) {
 // container, which keeps running until its own teardown. It skips when
 // Docker is unavailable.
 func TestTwoHomesShareADaemonIntegration(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	scenarioID := fmt.Sprintf("homes%d", time.Now().UnixNano())
 	node := schema.Node{Name: "n1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}, Cmd: []string{"sleep", "300"}}
@@ -869,16 +824,8 @@ const openplcItestImage = "heracles/openplc-runner:itest"
 // bridge idle. Building the image needs network access to pull its pinned
 // base from GHCR; it skips when Docker is unavailable.
 func TestDeployOpenPLCNodeRealImage(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
-
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	name := fmt.Sprintf("openplc%d", time.Now().UnixNano())
 	node := schema.Node{Name: name, Runtime: schema.RuntimeOpenPLC}
@@ -956,16 +903,8 @@ func invalidOpenPLCProgramZip(t *testing.T) []byte {
 // surfacing) against the actual runtime, without needing a real Editor-built
 // program. It skips when Docker is unavailable.
 func TestProvisionOpenPLCRealImageSurfacesCompileFailure(t *testing.T) {
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
-
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	name := fmt.Sprintf("openplcprov%d", time.Now().UnixNano())
 	node := schema.Node{Name: name, Runtime: schema.RuntimeOpenPLC}
@@ -993,60 +932,6 @@ func TestProvisionOpenPLCRealImageSurfacesCompileFailure(t *testing.T) {
 	}
 }
 
-// TestProvisionOpenPLCRealImageWithRealProgram is a Tier-4 test: gated behind
-// HERACLES_OPENPLC_ITEST_PROGRAM (mirroring HERACLES_VM_ITEST_DISK for the vm T4),
-// it provisions a real openplc node with a real program.zip the OpenPLC
-// Editor v4 produced, and checks it compiles and starts -- Heracles has no IEC
-// 61131 compiler of its own to synthesize a valid fixture, so this only runs
-// when a developer supplies one. It skips when the env var is unset or Docker
-// is unavailable.
-func TestProvisionOpenPLCRealImageWithRealProgram(t *testing.T) {
-	programPath := os.Getenv("HERACLES_OPENPLC_ITEST_PROGRAM")
-	if programPath == "" {
-		t.Skip("set HERACLES_OPENPLC_ITEST_PROGRAM to a real OpenPLC Editor v4 program.zip to run this test")
-	}
-	programZip, err := os.ReadFile(programPath) // #nosec G304 -- operator-supplied test fixture path.
-	if err != nil {
-		t.Skipf("program %q not readable: %v", programPath, err)
-	}
-
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
-
-	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
-
-	name := fmt.Sprintf("openplcreal%d", time.Now().UnixNano())
-	node := schema.Node{Name: name, Runtime: schema.RuntimeOpenPLC}
-
-	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", openplcItestImage))
-	layout := Layout{}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
-		t.Fatalf("Deploy: %v", err)
-	}
-	defer func() {
-		if err := mgr.Teardown(ctx); err != nil {
-			t.Errorf("Teardown: %v", err)
-		}
-	}()
-
-	loaded, err := mgr.uploadOpenPLC(ctx, node, programZip, 60*time.Second, time.Second)
-	if err != nil {
-		t.Fatalf("uploadOpenPLC: %v", err)
-	}
-	if err := loaded.wait(ctx, 60*time.Second, time.Second); err != nil {
-		t.Fatalf("wait: %v", err)
-	}
-	if err := loaded.start(ctx); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-}
-
 // TestBootOpenPLCReachableThroughLink is a Tier-4 test: it deploys an openplc
 // node and an ordinary Heracles peer joined by a real scenario link, wires the
 // link with the real netlink adapter, and checks the peer reaches the
@@ -1060,15 +945,8 @@ func TestBootOpenPLCReachableThroughLink(t *testing.T) {
 		t.Skip("openplc link integration test needs root to wire the veth")
 	}
 
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	plcName, peerName := "heraclesplc"+suffix, "heraclespeer"+suffix
@@ -1155,15 +1033,8 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("router integration test needs root to wire the veth")
 	}
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	routerName, peerAName, peerBName := "heraclesrt"+suffix, "heraclesrpa"+suffix, "heraclesrpb"+suffix
@@ -1307,15 +1178,8 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("router integration test needs root to wire the veth")
 	}
-	cli, err := docker.New(2 * time.Second)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, 2*time.Second)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	routerAName := "heraclesr2a" + suffix

@@ -76,14 +76,7 @@ func deployGooseOpenPLC(t *testing.T) gooseOpenPLCEnv {
 	if os.Geteuid() != 0 {
 		t.Skip("goose openplc integration test needs root to wire the scenario.Link veth pair")
 	}
-	cli, err := docker.New(gooseStopTimeout)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	t.Cleanup(func() { _ = cli.Close() })
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
+	cli := dockerClient(t, gooseStopTimeout)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano()%1_000_000, 10)
 	srcDir := t.TempDir()
@@ -146,7 +139,7 @@ func deployGooseOpenPLC(t *testing.T) gooseOpenPLCEnv {
 	config.Logging.IOSnapshotIntervalMs = 100
 	config.OpenPLCCompiler = NewOpenPLCCompiler(cli, itestHome, config.Framework[FrameworkOpenPLC], 120*time.Second, 64<<20, 0)
 	mgr := NewManager(cli, testScenarioID, config)
-	layout := Layout{Mounts: startedSignalBus(t, []schema.Node{plc, ctl}), SrcDir: srcDir, SpecDir: t.TempDir()}
+	layout := Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}
 	// Registered before Deploy: a partial deploy is torn down too.
 	t.Cleanup(func() {
 		if err := mgr.Teardown(ctx); err != nil {
@@ -289,15 +282,8 @@ func TestGooseSubscriberStopsUnderTraffic(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("goose integration test needs root to wire the scenario.Link veth pair")
 	}
-	cli, err := docker.New(gooseStopTimeout)
-	if err != nil {
-		t.Skipf("docker unavailable: %v", err)
-	}
-	defer func() { _ = cli.Close() }()
+	cli := dockerClient(t, gooseStopTimeout)
 	ctx := context.Background()
-	if _, _, err := cli.ServerInfo(ctx); err != nil {
-		t.Skipf("docker daemon unreachable: %v", err)
-	}
 
 	suffix := strconv.FormatInt(time.Now().UnixNano()%1_000_000, 10)
 	pubName, subName := "floodpub"+suffix, "floodsub"+suffix
@@ -326,7 +312,7 @@ func TestGooseSubscriberStopsUnderTraffic(t *testing.T) {
 	config := itestConfig(itestImage, runnerDir(t), "", "", "")
 	config.Logging.IOSnapshotIntervalMs = 100
 	mgr := NewManager(cli, testScenarioID, config)
-	if err := mgr.Deploy(ctx, nodes, links, nil, Layout{Mounts: startedSignalBus(t, nodes), SrcDir: srcDir, SpecDir: t.TempDir()}, quiet); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, nil, Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {

@@ -72,38 +72,6 @@ func TestManagerRunServesTheSignals(t *testing.T) {
 	}
 }
 
-// TestGuestMounts checks the socket directory is mounted at /bus only into a node
-// that runs the node-runner, never into one that could read the process ground
-// truth around the network, an openplc node with no io map included.
-func TestGuestMounts(t *testing.T) {
-	sock := filepath.Join(t.TempDir(), "var", "bus", "m.sock")
-	m := Build(&schema.Scenario{}, sock, testMaxConns)
-
-	tests := map[string]struct {
-		node      schema.Node
-		wantMount bool
-	}{
-		"plant":              {schema.Node{Runtime: schema.RuntimePlant}, true},
-		"openplc":            {schema.Node{Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{IO: map[string]string{"level": "%ID0"}}}, true},
-		"openplc without io": {schema.Node{Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}}, false},
-		"image":              {schema.Node{Runtime: schema.RuntimeImage}, false},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			mounts := m.GuestMounts(tt.node)
-			if !tt.wantMount {
-				if mounts != nil {
-					t.Fatalf("GuestMounts = %+v, want none", mounts)
-				}
-				return
-			}
-			if len(mounts) != 1 || mounts[0].ContainerPath != "/bus" || mounts[0].HostPath != filepath.Dir(sock) {
-				t.Fatalf("GuestMounts = %+v, want one mount at /bus from %q", mounts, filepath.Dir(sock))
-			}
-		})
-	}
-}
-
 // TestStartNodesWithNoNodeIsMarginFromNow checks, with no node to wait for,
 // the start falls margin after the call on both clocks, and a later call
 // keeps it.

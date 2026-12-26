@@ -126,7 +126,7 @@ def test_check_forward_open(
 ) -> None:
     """A Forward Open must name the assemblies, size them, ask no RPI below 10 ms, find room."""
     assemblies = AdapterAssemblies(
-        100, 150, 151, AssemblyLayout.of([("Level", "REAL")]), AssemblyLayout.of([("Speed", "INT")])
+        100, 150, AssemblyLayout.of([("Level", "REAL")]), AssemblyLayout.of([("Speed", "INT")])
     )
     fo = _forward_open(points, o_t_size, 2 + 4, rpi=rpi)
     assert check_forward_open(fo, assemblies, connections) == want

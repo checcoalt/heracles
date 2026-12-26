@@ -6,7 +6,7 @@
 
 ## Data model
 
-Nine services share one package. Each file holds one service and its messages, except `topology.proto`, which holds only the scenario model the others reuse. The diagram shows a few methods of three services; `Deploy`, `Events` and `Chat` stream their responses.
+Seven services share one package. Each file holds one service and its messages, except `topology.proto`, which holds only the scenario model the others reuse. The diagram shows a few methods of two services; `Deploy`, `Events` and `WatchScenario` stream their responses.
 
 ```mermaid
 classDiagram

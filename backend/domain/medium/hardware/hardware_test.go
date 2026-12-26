@@ -587,7 +587,7 @@ func TestDetachNodeGivesBackItsPort(t *testing.T) {
 }
 
 // TestTeardownReturnsTheFirstReleaseError checks Teardown tries every
-// release, reports the first failure, and leaves nothing for a second call.
+// release, reports the first failure, and leaves only that one for a second call.
 func TestTeardownReturnsTheFirstReleaseError(t *testing.T) {
 	p := &fakePort{}
 	m := newManager(p, healthyHost(), &fakeRadio{}, wiredPlan(schema.HardwareModePassthrough))
@@ -606,8 +606,9 @@ func TestTeardownReturnsTheFirstReleaseError(t *testing.T) {
 	if last := p.calls[len(p.calls)-1]; last != "move-out hw0->enp3s0@"+nsOne {
 		t.Fatalf("last call = %q, want the port handed back despite the earlier failure", last)
 	}
-	if err := m.Teardown(t.Context()); err != nil {
-		t.Fatalf("second Teardown = %v, want a no-op", err)
+	p.failOn, p.calls = "", nil
+	if err := m.Teardown(t.Context()); err != nil || len(p.calls) != 1 {
+		t.Fatalf("second Teardown = %v with calls %q, want the failed removal alone", err, p.calls)
 	}
 }
 
