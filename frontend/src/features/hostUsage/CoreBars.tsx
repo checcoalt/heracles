@@ -14,7 +14,7 @@ export function CoreBars({ cores }: { cores: readonly CoreUsage[] }) {
           <span
             key={c.index}
             className="sc-cores__bar"
-            title={`Core ${String(c.index)}: ${wholePercent(c.percent)}`}
+            data-tip={`Core ${String(c.index)}: ${wholePercent(c.percent)}`}
           >
             <span className="sc-cores__fill" style={{ height: wholePercent(c.percent) }} />
           </span>

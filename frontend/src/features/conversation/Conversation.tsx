@@ -215,7 +215,7 @@ function ExchangeView({
         <Remark icon={FlowIcon}>{`Moved from ${before.call.provider} to ${call.provider}.`}</Remark>
       )}
       <p className="sc-convo__facts">
-        <time dateTime={call.started} title={formatFull(started)}>
+        <time dateTime={call.started} data-tip={formatFull(started)}>
           {clock(started, true)}
         </time>
         <span className="sc-convo__name">{call.provider}</span>

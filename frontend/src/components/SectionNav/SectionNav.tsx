@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useClampMark } from '../../hooks/useClampMark';
 import type { IconComponent } from '../../icons';
 import './SectionNav.css';
 
@@ -43,6 +44,16 @@ function groupItems(items: readonly SectionNavItem[]): Group[] {
   return groups;
 }
 
+/** An item's name; when it is cut, the whole name is its tooltip. */
+function ItemLabel({ text }: { text: string }) {
+  const ref = useClampMark<HTMLSpanElement>(text, text);
+  return (
+    <span className="hs-section-nav__label" ref={ref}>
+      {text}
+    </span>
+  );
+}
+
 /** A vertical list of the sections of a page or a document, with the current one marked. */
 export function SectionNav({
   label,
@@ -65,9 +76,7 @@ export function SectionNav({
               const body = (
                 <>
                   {Icon && <Icon className="hs-icon" aria-hidden />}
-                  <span className="hs-section-nav__label" title={item.label}>
-                    {item.label}
-                  </span>
+                  <ItemLabel text={item.label} />
                   {/* The space keeps the label and the count apart in the accessible name. */}
                   {item.count ? (
                     <>

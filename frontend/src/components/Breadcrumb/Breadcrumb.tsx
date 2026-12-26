@@ -47,9 +47,12 @@ export function Breadcrumb({ trail, current }: BreadcrumbProps) {
         n += 1;
       }
       list.classList.remove('is-measuring');
-      // Names longer than their slot fade at the end and keep the full name as a title.
+      // Names longer than their slot fade at the end, with the full name as their tooltip.
       for (const el of list.querySelectorAll<HTMLElement>('.hs-crumbs__link, .hs-crumbs__current')) {
-        el.classList.toggle('is-long', el.scrollWidth > el.clientWidth + 1);
+        const long = el.scrollWidth > el.clientWidth + 1;
+        el.classList.toggle('is-long', long);
+        if (long) el.dataset.tip = el.textContent;
+        else delete el.dataset.tip;
       }
       setHidden(n);
     };
@@ -64,7 +67,7 @@ export function Breadcrumb({ trail, current }: BreadcrumbProps) {
   const [first, ...rest] = trail;
   const folded = rest.slice(0, hidden);
   const link = (c: Crumb) => (
-    <Link className="hs-crumbs__link" to={c.href} title={c.label}>
+    <Link className="hs-crumbs__link" to={c.href}>
       {c.label}
     </Link>
   );
@@ -105,7 +108,7 @@ export function Breadcrumb({ trail, current }: BreadcrumbProps) {
           </li>
         ))}
         <li className="hs-crumbs__item">
-          <span className="hs-crumbs__current" aria-current="page" title={current}>
+          <span className="hs-crumbs__current" aria-current="page">
             {current}
           </span>
         </li>
