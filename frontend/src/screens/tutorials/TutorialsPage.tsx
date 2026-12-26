@@ -23,7 +23,7 @@ import {
 import { RestoreIcon, TutorialsIcon } from '../../icons';
 import { countDone, nextChapter, readingState } from './catalog';
 import { allTopics, filterChapters, isUnfiltered, type ProgressFilter } from './filterChapters';
-import { useTutorialProgress, type ProgressStorage } from './progress';
+import { resetProgress, setOpenSections, useTutorialProgress } from './progress';
 import type { ChapterProgress, TutorialSectionMeta } from './types';
 import { useResource } from '../../hooks/useResource';
 import './TutorialsPage.css';
@@ -40,8 +40,6 @@ const PROGRESS_FILTERS: readonly { value: ProgressFilter; label: string }[] = [
 export interface TutorialsPageProps {
   /** Loads the catalog (TutorialService.ListTutorials). */
   load: () => Promise<TutorialSectionMeta[]>;
-  /** Where progress is kept; the browser's localStorage by default. */
-  storage?: ProgressStorage;
 }
 
 /** The filters as the address holds them, and the values the progress control accepts. */
@@ -52,11 +50,11 @@ const ALLOWED = { progress: ['all', 'not-done', 'done'] };
  * The tutorials landing: every section as a drop-down holding its chapters as a path. The section
  * of the chapter in progress opens on arrival; a search or a filter opens the sections it matches.
  */
-export function TutorialsPage({ load, storage }: TutorialsPageProps) {
+export function TutorialsPage({ load }: TutorialsPageProps) {
   const catalog = useResource(load);
   const sections = catalog.data;
   const failure = catalog.status === 'failed' ? catalog.failure : undefined;
-  const progress = useTutorialProgress(storage);
+  const progress = useTutorialProgress();
   // The filters live in the address, so a reload, Back or a shared link shows the same list.
   const [query, setQuery] = useQueryFilters(NO_FILTERS, ALLOWED);
   const search = query.q;
@@ -102,7 +100,7 @@ export function TutorialsPage({ load, storage }: TutorialsPageProps) {
   ];
 
   const reset = () => {
-    progress.reset();
+    resetProgress();
     setConfirmReset(false);
     toast({ tone: 'success', text: 'Progress reset', detail: 'Every chapter reads Not started again.' });
   };
@@ -138,11 +136,11 @@ export function TutorialsPage({ load, storage }: TutorialsPageProps) {
         }
       />
 
-      {/* Storage blocked or corrupt: the pages work, progress only lasts for this visit. */}
-      {!progress.available && (
+      {/* Storage refused: the pages work, progress only lasts for this visit. */}
+      {!progress.saved && (
         <Banner tone="info" title="Progress is not saved in this browser">
-          The browser blocks local storage, or what it held could not be read. Chapters you open or finish are
-          remembered until you close this tab.
+          The browser blocks local storage. Chapters you open or finish are remembered until you close this
+          tab.
         </Banner>
       )}
 
@@ -200,7 +198,7 @@ export function TutorialsPage({ load, storage }: TutorialsPageProps) {
               filtered={!isUnfiltered(filter)}
               progress={progress.chapters}
               openSections={progress.openSections}
-              onOpenChange={progress.setOpenSections}
+              onOpenChange={setOpenSections}
             />
           )}
         </>
@@ -261,10 +259,11 @@ interface SectionListProps {
 /** The sections as one accordion, each holding its chapters as a path. */
 function SectionList({ sections, all, filtered, progress, openSections, onOpenChange }: SectionListProps) {
   // On arrival: the sections the reader left open, else the one with the chapter to continue.
-  const continueIn =
-    all.find((s) => s.chapters.some((c) => readingState(progress[c.slug]) === 'current')) ??
-    all.find((s) => countDone(s.chapters, progress) < s.chapters.length) ??
-    all[0];
+  const onward = nextChapter(
+    all.flatMap((s) => s.chapters),
+    progress,
+  );
+  const continueIn = all.find((s) => onward && s.chapters.includes(onward)) ?? all[0];
   const remembered = openSections ?? (continueIn ? [continueIn.id] : []);
   const open = filtered ? sections.map((s) => s.id) : remembered;
 

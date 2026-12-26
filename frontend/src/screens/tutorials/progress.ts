@@ -1,6 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
-import type { ChapterProgress } from './types';
+import { useMemo } from 'react';
+import { saveStored, useStored } from '../../hooks/useStored';
 import { STORAGE_KEYS } from '../../storage/keys';
+import { isSaved, parseJson, readStoredJson } from '../../storage/local';
+import type { ChapterProgress } from './types';
 
 /** The localStorage key; the version moves when the shape changes, so old data is ignored. */
 export const PROGRESS_KEY = STORAGE_KEYS.tutorialProgress;
@@ -12,16 +14,9 @@ export interface ProgressData {
   openSections?: string[] | undefined;
 }
 
-const EMPTY: ProgressData = { chapters: {} };
-
-/** A storage the hook reads and writes; window.localStorage in the app, a fake in tests. */
-export type ProgressStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-
-/** Parses stored progress, dropping anything that is not the expected shape. */
-export function parseProgress(raw: string | null): ProgressData {
-  if (!raw) return EMPTY;
-  const value: unknown = JSON.parse(raw);
-  if (typeof value !== 'object' || value === null) throw new Error('progress is not an object');
+/** The progress in a stored value, dropping anything that is not the expected shape. */
+export function progressFrom(value: unknown): ProgressData {
+  if (typeof value !== 'object' || value === null) return { chapters: {} };
   const v = value as { chapters?: unknown; openSections?: unknown };
   const chapters: Record<string, ChapterProgress> = {};
   if (typeof v.chapters === 'object' && v.chapters !== null) {
@@ -40,86 +35,41 @@ export function parseProgress(raw: string | null): ProgressData {
   return { chapters, openSections };
 }
 
-/** The browser's storage, or undefined when it is blocked (private mode, a policy). */
-function defaultStorage(): ProgressStorage | undefined {
-  try {
-    return window.localStorage;
-  } catch {
-    return undefined;
-  }
+/** The reader's progress, and whether this browser saves it or it lasts for the visit only. */
+export function useTutorialProgress(): ProgressData & { saved: boolean } {
+  const text = useStored(PROGRESS_KEY);
+  const data = useMemo(() => progressFrom(parseJson(text)), [text]);
+  return { ...data, saved: isSaved(PROGRESS_KEY) };
 }
 
-/** Reads the stored progress; available is false when storage is blocked or holds bad data. */
-function load(storage: ProgressStorage | undefined): { data: ProgressData; available: boolean } {
-  if (!storage) return { data: EMPTY, available: false };
-  try {
-    return { data: parseProgress(storage.getItem(PROGRESS_KEY)), available: true };
-  } catch {
-    return { data: EMPTY, available: false };
-  }
+/** Changes the progress as it is stored now, which another tab may have changed. */
+function update(change: (d: ProgressData) => ProgressData): void {
+  saveStored(PROGRESS_KEY, JSON.stringify(change(progressFrom(readStoredJson(PROGRESS_KEY)))));
 }
 
-/**
- * The reader's progress, kept in the browser. When storage is blocked or corrupt the pages still
- * work, progress lasts only for the visit, and `available` is false so they can say so.
- */
-export function useTutorialProgress(storage: ProgressStorage | undefined = defaultStorage()) {
-  const [state, setState] = useState(() => load(storage));
-  // The latest state, so a change can be written to storage outside React's state updater.
-  const latest = useRef(state);
+/** Records that the chapter was opened now. */
+export function markOpened(slug: string): void {
+  update((d) => ({
+    ...d,
+    chapters: { ...d.chapters, [slug]: { ...d.chapters[slug], opened: Date.now() } },
+  }));
+}
 
-  const update = useCallback(
-    (change: (d: ProgressData) => ProgressData) => {
-      const s = latest.current;
-      const data = change(s.data);
-      let available = s.available;
-      if (available && storage) {
-        try {
-          storage.setItem(PROGRESS_KEY, JSON.stringify(data));
-        } catch {
-          available = false;
-        }
-      }
-      latest.current = { data, available };
-      setState(latest.current);
-    },
-    [storage],
-  );
+/** Marks the chapter done, or not done; not done keeps it opened. */
+export function setDone(slug: string, done: boolean): void {
+  update((d) => {
+    const p = d.chapters[slug] ?? {};
+    const next = done ? { ...p, done: Date.now() } : { opened: p.opened ?? Date.now() };
+    return { ...d, chapters: { ...d.chapters, [slug]: next } };
+  });
+}
 
-  const setChapter = useCallback(
-    (slug: string, change: (p: ChapterProgress) => ChapterProgress) => {
-      update((d) => ({ ...d, chapters: { ...d.chapters, [slug]: change(d.chapters[slug] ?? {}) } }));
-    },
-    [update],
-  );
+/** Keeps the landing's open sections. */
+export function setOpenSections(ids: string[]): void {
+  update((d) => ({ ...d, openSections: ids }));
+}
 
-  return {
-    chapters: state.data.chapters,
-    openSections: state.data.openSections,
-    available: state.available,
-    /** Records that the chapter was opened now. */
-    markOpened: useCallback(
-      (slug: string) => {
-        setChapter(slug, (p) => ({ ...p, opened: Date.now() }));
-      },
-      [setChapter],
-    ),
-    /** Marks the chapter done, or not done; not done keeps it opened. */
-    setDone: useCallback(
-      (slug: string, done: boolean) => {
-        setChapter(slug, (p) => (done ? { ...p, done: Date.now() } : { opened: p.opened ?? Date.now() }));
-      },
-      [setChapter],
-    ),
-    setOpenSections: useCallback(
-      (ids: string[]) => {
-        update((d) => ({ ...d, openSections: ids }));
-      },
-      [update],
-    ),
-    /** Forgets every chapter's progress and the open sections. */
-    reset: useCallback(() => {
-      update(() => EMPTY);
-    }, [update]),
-  };
+/** Forgets every chapter's progress and the open sections. */
+export function resetProgress(): void {
+  saveStored(PROGRESS_KEY, JSON.stringify({ chapters: {} }));
 }

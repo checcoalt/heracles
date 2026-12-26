@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { PROGRESS_KEY } from './progress';
-import { TEST_CONTENT, TEST_SECTIONS, TEST_TEMPLATE, blockedStorage, memoryStorage } from './testData';
+import { TEST_CONTENT, TEST_SECTIONS, TEST_TEMPLATE, blockStorage, keepProgress } from './testData';
 import { TutorialChapterPage } from './TutorialChapterPage';
 import { sampleTutorialCalls } from './sampleContent';
 
@@ -12,7 +11,12 @@ const meta = {
   title: 'Screens/Tutorials/TutorialChapterPage',
   component: TutorialChapterPage,
   parameters: { layout: 'fullscreen' },
-  args: { ...chapterCalls, slug: 'closing-the-loop', storage: memoryStorage() },
+  // The stories share the browser's storage, so they cannot stand together on one page.
+  tags: ['!autodocs'],
+  args: { ...chapterCalls, slug: 'closing-the-loop' },
+  beforeEach: () => {
+    keepProgress({ chapters: {} });
+  },
   decorators: [
     (S) => (
       <MemoryRouter initialEntries={['/tutorials/x']}>
@@ -32,10 +36,8 @@ export const Default: Story = {};
 
 /** A chapter already done: the header says so and the end offers Mark as not done. */
 export const Done: Story = {
-  args: {
-    storage: memoryStorage({
-      [PROGRESS_KEY]: JSON.stringify({ chapters: { 'closing-the-loop': { opened: 1, done: 2 } } }),
-    }),
+  beforeEach: () => {
+    keepProgress({ chapters: { 'closing-the-loop': { opened: 1, done: 2 } } });
   },
 };
 
@@ -95,4 +97,10 @@ export const LoadFailed: Story = {
 export const NotFound: Story = { args: { slug: 'no-such-chapter' } };
 
 /** Storage blocked: a short note under the subtitle. */
-export const StorageBlocked: Story = { args: { storage: blockedStorage } };
+export const StorageBlocked: Story = {
+  beforeEach: () => {
+    const unblock = blockStorage();
+    keepProgress({ chapters: {} });
+    return unblock;
+  },
+};

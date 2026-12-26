@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { MemoryRouter } from 'react-router-dom';
-import { PROGRESS_KEY } from './progress';
-import { TEST_SECTIONS, blockedStorage, memoryStorage } from './testData';
+import { TEST_SECTIONS, blockStorage, keepProgress } from './testData';
 import { TutorialsPage } from './TutorialsPage';
 import { sampleTutorialCalls } from './sampleContent';
 
@@ -18,7 +17,12 @@ const meta = {
   title: 'Screens/Tutorials/TutorialsPage',
   component: TutorialsPage,
   parameters: { layout: 'fullscreen' },
-  args: { load: sampleTutorialCalls().load, storage: memoryStorage() },
+  // The stories share the browser's storage, so they cannot stand together on one page.
+  tags: ['!autodocs'],
+  args: { load: sampleTutorialCalls().load },
+  beforeEach: () => {
+    keepProgress({ chapters: {} });
+  },
   decorators: [
     (S) => (
       <MemoryRouter initialEntries={['/tutorials']}>
@@ -36,40 +40,36 @@ export const FirstVisit: Story = {};
 
 /** A returning reader: the section in progress opens, with Continue on the chapter opened. */
 export const Returning: Story = {
-  args: { storage: memoryStorage({ [PROGRESS_KEY]: JSON.stringify(RETURNING) }) },
+  beforeEach: () => {
+    keepProgress(RETURNING);
+  },
 };
 
 /** The reader left two sections open; they open again. */
 export const RememberedSections: Story = {
-  args: {
-    storage: memoryStorage({
-      [PROGRESS_KEY]: JSON.stringify({ ...RETURNING, openSections: ['processes', 'wireless'] }),
-    }),
+  beforeEach: () => {
+    keepProgress({ ...RETURNING, openSections: ['processes', 'wireless'] });
   },
 };
 
 /** Every chapter done: the bar turns green, no section offers a next chapter. */
 export const AllDone: Story = {
-  args: {
-    load: () => Promise.resolve(TEST_SECTIONS),
-    storage: memoryStorage({
-      [PROGRESS_KEY]: JSON.stringify({
-        chapters: Object.fromEntries(
-          TEST_SECTIONS.flatMap((s) => s.chapters).map((c) => [c.slug, { opened: 1, done: 2 }]),
-        ),
-        openSections: ['basics', 'wireless'],
-      }),
-    }),
+  args: { load: () => Promise.resolve(TEST_SECTIONS) },
+  beforeEach: () => {
+    keepProgress({
+      chapters: Object.fromEntries(
+        TEST_SECTIONS.flatMap((s) => s.chapters).map((c) => [c.slug, { opened: 1, done: 2 }]),
+      ),
+      openSections: ['basics', 'wireless'],
+    });
   },
 };
 
 /** A long chapter title wraps. */
 export const LongContent: Story = {
-  args: {
-    load: () => Promise.resolve(TEST_SECTIONS),
-    storage: memoryStorage({
-      [PROGRESS_KEY]: JSON.stringify({ chapters: {}, openSections: ['basics', 'wireless'] }),
-    }),
+  args: { load: () => Promise.resolve(TEST_SECTIONS) },
+  beforeEach: () => {
+    keepProgress({ chapters: {}, openSections: ['basics', 'wireless'] });
   },
 };
 
@@ -85,4 +85,10 @@ export const LoadFailed: Story = {
 export const Empty: Story = { args: { load: () => Promise.resolve([]) } };
 
 /** The browser blocks storage: a note says progress lasts for the visit only. */
-export const StorageBlocked: Story = { args: { storage: blockedStorage } };
+export const StorageBlocked: Story = {
+  beforeEach: () => {
+    const unblock = blockStorage();
+    keepProgress({ chapters: {} });
+    return unblock;
+  },
+};

@@ -22,11 +22,21 @@ export function writeStored(key: string, value: string): void {
   }
 }
 
-/** The JSON value kept under `key`; undefined when there is none, or it cannot be read. */
-export function readStoredJson(key: string): unknown {
+/** False when the browser refused the value kept under `key`, which then lasts for this visit only. */
+export function isSaved(key: string): boolean {
+  return !visit.has(key);
+}
+
+/** The JSON value of a stored text; undefined when there is none, or it cannot be read. */
+export function parseJson(text: string | null): unknown {
   try {
-    return JSON.parse(readStored(key) ?? '') as unknown;
+    return JSON.parse(text ?? '') as unknown;
   } catch {
     return undefined;
   }
+}
+
+/** The JSON value kept under `key`; undefined when there is none, or it cannot be read. */
+export function readStoredJson(key: string): unknown {
+  return parseJson(readStored(key));
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readStored, readStoredJson, writeStored } from './local';
+import { isSaved, readStored, readStoredJson, writeStored } from './local';
 
 const KEY = 'heracles.test';
 
@@ -28,8 +28,10 @@ describe('the choices kept in this browser', () => {
     expect(readStored('heracles.never')).toBeNull();
     writeStored(KEY, 'light');
     expect(readStored(KEY)).toBe('light');
+    expect(isSaved(KEY)).toBe(false);
     vi.restoreAllMocks();
     writeStored(KEY, 'dark');
+    expect(isSaved(KEY)).toBe(true);
     localStorage.setItem(KEY, 'system');
     expect(readStored(KEY)).toBe('system');
   });
