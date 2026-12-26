@@ -5,7 +5,7 @@ import * as Stories from './SearchResults.stories';
 
 # SearchResults
 
-In code: `SearchResults` with `groups` (`id`, `title`, `context`, `hits`) and `renderLink`; each hit
+In code: `SearchResults` with `groups` (`id`, `title`, `context`, `hits`) and `onOpen`, called when a hit is followed; each hit
 has an `href`, a `heading` and a `snippet` as runs of text (`TextRun`), the matches marked.
 
 The results of a full-text search, grouped by where they are: the pages of the user guide.
@@ -29,4 +29,4 @@ matching words are `mark` elements on the accent tint (Mark in forced colors).
 
 ## The consumer provides
 
-The groups and hits (the search itself), the count, the empty and failed states, and router links.
+The groups and hits (the search itself), the count, and the empty and failed states.

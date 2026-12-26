@@ -1,4 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { render as renderPlain, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { MarkdownSubsetError, parseMarkdown, slugify } from './parse';
 import { Prose } from './Prose';
@@ -156,7 +158,16 @@ describe('parseMarkdown', () => {
   });
 });
 
+/** The content inside the app's router. */
+const render = (content: ReactElement) => renderPlain(content, { wrapper: MemoryRouter });
+
 describe('Prose', () => {
+  it('captions code by the name of its language, and an unknown one by its info string', () => {
+    render(<Prose blocks={parseMarkdown('```python\nx = 1\n```\n\n```text\nplain\n```\n').blocks} />);
+    expect(screen.getByText('Python')).toBeTruthy();
+    expect(screen.getByText('Text')).toBeTruthy();
+  });
+
   it('renders headings with anchors, callouts, tables and code', () => {
     render(<Prose blocks={parseMarkdown(SAMPLE_MARKDOWN).blocks} anchors />);
     expect(screen.getByRole('heading', { level: 2, name: /What a deploy does/ }).id).toBe(
@@ -179,16 +190,18 @@ describe('Prose', () => {
     expect(link.textContent).toContain('(opens in a new tab)');
   });
 
-  it('hands internal links to renderLink and code to renderCode', () => {
-    const blocks = parseMarkdown('[Setup](/docs/setup)\n\n```diagram\nA -> B\n```\n').blocks;
+  it('keeps internal links in the app and hands code to renderCode', () => {
+    const blocks = parseMarkdown(
+      '[Setup](/docs/setup) and [below](#limits)\n\n```diagram\nA -> B\n```\n',
+    ).blocks;
     render(
       <Prose
         blocks={blocks}
-        renderLink={({ href, children }) => <a href={`#router${href}`}>{children}</a>}
         renderCode={(lang, code) => (lang === 'diagram' ? <p>drawn: {code}</p> : undefined)}
       />,
     );
-    expect(screen.getByRole('link', { name: 'Setup' }).getAttribute('href')).toBe('#router/docs/setup');
+    expect(screen.getByRole('link', { name: 'Setup' }).getAttribute('href')).toBe('/docs/setup');
+    expect(screen.getByRole('link', { name: 'below' }).getAttribute('href')).toBe('/#limits');
     expect(screen.getByText('drawn: A -> B')).toBeTruthy();
   });
 

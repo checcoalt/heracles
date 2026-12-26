@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { ExternalIcon, LinkIcon } from '../../icons';
 import { Callout } from '../Callout';
 import { CodeBlock, type CodeLanguage } from '../CodeBlock';
@@ -9,18 +10,9 @@ import { tableColumns } from './tableLayout';
 import type { ProseBlock, ProseInline } from './types';
 import './Prose.css';
 
-/** A link to render: the app passes its router link for the hrefs that stay inside it. */
-export interface ProseLink {
-  href: string;
-  external: boolean;
-  children: ReactNode;
-}
-
 export interface ProseProps {
   /** The content, from parseMarkdown. */
   blocks: readonly ProseBlock[];
-  /** Renders a link that stays in the app, such as a router Link; a plain anchor otherwise. */
-  renderLink?: (link: ProseLink) => ReactNode;
   /** Renders a code block of a given language, such as a diagram; undefined falls back to CodeBlock. */
   renderCode?: (lang: string, code: string) => ReactNode;
   /** Headings get a "Link to this section" anchor, for content with its own address. */
@@ -44,24 +36,15 @@ const LANGUAGE: Record<string, CodeLanguage> = {
   diff: 'diff',
   patch: 'diff',
 };
-/** Captions for the languages the guide uses; others show in capitals. */
-const CAPTION: Record<string, string> = {
-  toml: 'TOML',
-  yaml: 'YAML',
-  yml: 'YAML',
-  json: 'JSON',
-  text: 'Text',
-  go: 'Go',
-};
-
-/** A plain anchor; an external one opens a new tab and says so. */
-function DefaultLink({ href, external, children }: ProseLink) {
-  return external ? (
+/** A link of the text: one that leaves the app opens a new tab and says so. */
+function ProseAnchor({ href, external, children }: { href: string; external: boolean; children: ReactNode }) {
+  if (!external) return <Link to={href}>{children}</Link>;
+  return (
     <a href={href} target="_blank" rel="noreferrer">
       {children}
+      <ExternalIcon className="hs-icon hs-prose__external" aria-hidden />
+      <span className="hs-visually-hidden"> (opens in a new tab)</span>
     </a>
-  ) : (
-    <a href={href}>{children}</a>
   );
 }
 
@@ -80,24 +63,10 @@ function numberTables(blocks: readonly ProseBlock[]): Map<ProseBlock, number> {
 }
 
 /**
- * Reading content compiled from Markdown, in Signal type: headings, paragraphs, lists, tables,
+ * Reading content compiled from Markdown: headings, paragraphs, lists, tables,
  * code through CodeBlock and admonitions through Callout. Lines stay within the reading measure.
  */
-export function Prose({ blocks, renderLink, renderCode, anchors = false }: ProseProps) {
-  const link = (l: ProseLink): ReactNode => {
-    const body = l.external ? (
-      <>
-        {l.children}
-        <ExternalIcon className="hs-icon hs-prose__external" aria-hidden />
-        <span className="hs-visually-hidden"> (opens in a new tab)</span>
-      </>
-    ) : (
-      l.children
-    );
-    const target = { ...l, children: body };
-    return !l.external && renderLink ? renderLink(target) : DefaultLink(target);
-  };
-
+export function Prose({ blocks, renderCode, anchors = false }: ProseProps) {
   const inlines = (nodes: readonly ProseInline[]): ReactNode[] =>
     nodes.map((n, i) => {
       switch (n.type) {
@@ -117,7 +86,9 @@ export function Prose({ blocks, renderLink, renderCode, anchors = false }: Prose
           return <br key={i} />;
         case 'link':
           return (
-            <span key={i}>{link({ href: n.href, external: n.external, children: inlines(n.children) })}</span>
+            <ProseAnchor key={i} href={n.href} external={n.external}>
+              {inlines(n.children)}
+            </ProseAnchor>
           );
       }
     });
@@ -159,8 +130,11 @@ export function Prose({ blocks, renderLink, renderCode, anchors = false }: Prose
         if (custom !== undefined && custom !== null) return <div key={i}>{custom}</div>;
         const lang = b.lang.toLowerCase();
         if (SHELL.has(lang)) return <CodeBlock key={i} variant="shell" code={b.value} />;
-        const caption = lang === '' ? undefined : (CAPTION[lang] ?? lang.toUpperCase());
-        return <CodeBlock key={i} code={b.value} language={LANGUAGE[lang] ?? 'plain'} caption={caption} />;
+        const language = LANGUAGE[lang];
+        // A colored language names itself; any other is captioned with its info string.
+        const caption =
+          language || lang === '' ? undefined : `${lang.charAt(0).toUpperCase()}${lang.slice(1)}`;
+        return <CodeBlock key={i} code={b.value} language={language} caption={caption} />;
       }
       case 'callout':
         return (

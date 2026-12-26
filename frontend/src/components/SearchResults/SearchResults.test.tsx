@@ -1,11 +1,15 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
 import { SearchResults } from './SearchResults';
 
 describe('SearchResults', () => {
-  it('groups hits under a heading and marks the matches', () => {
+  it('groups hits under a heading, marks the matches and says when one is followed', async () => {
+    const onOpen = vi.fn();
     const { container } = render(
       <SearchResults
+        onOpen={onOpen}
         groups={[
           {
             id: 'p',
@@ -25,9 +29,12 @@ describe('SearchResults', () => {
           },
         ]}
       />,
+      { wrapper: MemoryRouter },
     );
     expect(screen.getByRole('region', { name: 'Page in Chapter' })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Heading a match/ }).getAttribute('href')).toBe('/docs/p#h');
     expect(container.querySelector('mark')?.textContent).toBe('match');
+    await userEvent.click(screen.getByRole('link'));
+    expect(onOpen).toHaveBeenCalledOnce();
   });
 });

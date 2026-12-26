@@ -1,9 +1,17 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { MemoryRouter } from 'react-router-dom';
 import { Pager } from './Pager';
 
 const meta = {
   title: 'Navigation/Pager',
   component: Pager,
+  decorators: [
+    (Story) => (
+      <MemoryRouter>
+        <Story />
+      </MemoryRouter>
+    ),
+  ],
   args: {
     previous: { href: '#hardware', label: 'Hardware in the loop' },
     next: { href: '#recording', label: 'Recording runs and snapshots' },

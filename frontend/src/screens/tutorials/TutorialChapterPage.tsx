@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   Breadcrumb,
   Button,
@@ -240,12 +240,7 @@ function ChapterBody({ doc, images, loadTemplate, onTry }: ChapterBodyProps) {
           <TableOfContents items={toc} current={current} collapsible />
         </div>
         <article className="sc-tut-chapter__prose">
-          <Prose
-            blocks={doc.blocks}
-            anchors
-            renderCode={renderCode}
-            renderLink={({ href, children }) => <Link to={href}>{children}</Link>}
-          />
+          <Prose blocks={doc.blocks} anchors renderCode={renderCode} />
         </article>
         {/* Wide: the scenario repeated short, then the contents following the scroll. */}
         <aside className="sc-tut-chapter__side" aria-label="Chapter tools">
@@ -298,11 +293,6 @@ function ChapterEnd({ chapter, done, onDone }: ChapterEndProps) {
         label="Other chapters"
         previous={chapter.prev && { href: `/tutorials/${chapter.prev.slug}`, label: chapter.prev.title }}
         next={chapter.next && { href: `/tutorials/${chapter.next.slug}`, label: chapter.next.title }}
-        renderLink={({ href, className, children }) => (
-          <Link className={className} to={href}>
-            {children}
-          </Link>
-        )}
       />
     </footer>
   );

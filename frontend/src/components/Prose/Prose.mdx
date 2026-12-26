@@ -6,7 +6,7 @@ import * as Stories from './Prose.stories';
 # Prose
 
 In code: `parseMarkdown(source, options)` turns Markdown into a `ProseDocument` (`title`, `blocks`,
-`headings`); `Prose` renders the `blocks`, with `renderLink` for links that stay in the app,
+`headings`); `Prose` renders the `blocks`, with
 `renderCode` for a code language the consumer draws itself, and `anchors` for section links.
 
 Reading content written in Markdown: the pages of the user guide (compiled at build time) and the
@@ -47,7 +47,7 @@ a surface with an accent bar. Table headings are small and secondary, and rows h
 
 - External links open a new tab, with an icon and the words "(opens in a new tab)" for screen
   readers.
-- Internal links go through `renderLink`, so the app can use its router.
+- Internal links go through the app's router.
 - A level-1 heading on the first line is the document's title: the consumer shows it, Prose does
   not.
 
@@ -59,5 +59,5 @@ a surface with an accent bar. Table headings are small and secondary, and rows h
 
 ## The consumer provides
 
-The parsed blocks, a router link for internal links, the drawing of any special code language, and
+The parsed blocks, the drawing of any special code language, and
 the title and the table of contents around it.

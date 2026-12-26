@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Banner,
   Breadcrumb,
@@ -73,21 +73,6 @@ function useLayout(): [Layout, (el: HTMLElement | null) => void] {
   }, [el]);
   return [layout, setEl];
 }
-
-/** A router link with the given class, for Prose, Pager and SearchResults. */
-const routerLink = ({
-  href,
-  className,
-  children,
-}: {
-  href: string;
-  className?: string;
-  children: ReactNode;
-}) => (
-  <Link to={href} className={className}>
-    {children}
-  </Link>
-);
 
 /** Whether a key press comes from a place that takes text. */
 const isEditable = (target: EventTarget | null) =>
@@ -370,20 +355,6 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
       snippet: h.snippet,
     })),
   }));
-  const resultLink = ({
-    href,
-    className,
-    children,
-  }: {
-    href: string;
-    className: string;
-    children: ReactNode;
-  }) => (
-    <Link to={href} className={className} onClick={clearSearch}>
-      {children}
-    </Link>
-  );
-
   const searchView = (
     <div className="sc-docs-results">
       {status === 'failed' ? (
@@ -418,7 +389,7 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
               onClick={clearSearch}
             />
           </div>
-          <SearchResults groups={groups} renderLink={resultLink} />
+          <SearchResults groups={groups} onOpen={clearSearch} />
         </>
       )}
     </div>
@@ -467,10 +438,10 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
       ) : (
         <>
           {layout !== 'wide' && <TableOfContents items={toc} current={current} collapsible />}
-          <Prose blocks={body.blocks} anchors renderLink={routerLink} renderCode={renderDiagrams} />
+          <Prose blocks={body.blocks} anchors renderCode={renderDiagrams} />
         </>
       )}
-      <Pager previous={target(order[index - 1])} next={target(order[index + 1])} renderLink={routerLink} />
+      <Pager previous={target(order[index - 1])} next={target(order[index + 1])} />
     </article>
   ) : (
     <>
