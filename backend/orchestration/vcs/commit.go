@@ -37,11 +37,15 @@ type preparation struct {
 	committed *CommitInfo
 }
 
+// preparationTTL is how long a commit preparation stays valid without being
+// committed.
+const preparationTTL = 15 * time.Minute
+
 // PrepareCommit stages a commit of scenario id's sources on the selected
 // branch: it writes the changed files, and renders the changes. The descriptor
 // is written by Commit, so a review given up leaves no secret it showed.
 // It replaces the scenario's previous preparation and is valid for
-// vcs.preparation_ttl. The commit records no clear secret unless
+// preparationTTL. The commit records no clear secret unless
 // includeSecrets asks for the values the scenario stores. It requires
 // expectedRevision and expectedBinding; a running deploy is allowed.
 func (s *Service) PrepareCommit(ctx context.Context, id, expectedRevision, expectedBinding string, includeSecrets bool) (Preparation, error) {
@@ -51,7 +55,7 @@ func (s *Service) PrepareCommit(ctx context.Context, id, expectedRevision, expec
 	if err != nil {
 		return Preparation{}, err
 	}
-	p := &preparation{id: prepID, binding: expectedBinding, expires: s.now().Add(s.cfg.VCS.PreparationTTL)}
+	p := &preparation{id: prepID, binding: expectedBinding, expires: s.now().Add(preparationTTL)}
 	var changes []Change
 	if _, err := s.sources.ReadAt(ctx, id, expectedRevision, func() error {
 		changes, err = s.stageCommit(ctx, id, includeSecrets, p)
@@ -182,6 +186,9 @@ func readText(store domainvcs.Store, hash string, size int64, limits domainvcs.P
 	return readBlob(store, hash)
 }
 
+// maxCommitMessageBytes bounds a commit message.
+const maxCommitMessageBytes = 64 << 10
+
 // Commit records preparation prepID as a commit on its branch with message and
 // the configured author, and advances the branch, which must be as it was
 // prepared. It records what was reviewed: a later edit of the sources is an
@@ -189,12 +196,11 @@ func readText(store domainvcs.Store, hash string, size int64, limits domainvcs.P
 // commit instead of writing a second one.
 func (s *Service) Commit(ctx context.Context, id, prepID, message string) (CommitInfo, error) {
 	message = strings.TrimSpace(message)
-	limit := s.cfg.VCS.CommitMessageMaxBytes
 	switch {
 	case message == "":
 		return CommitInfo{}, ErrMessageRequired
-	case len(message) > limit:
-		return CommitInfo{}, fmt.Errorf("a commit message of %d bytes is over vcs.commit_message_max_bytes (%d): %w", len(message), limit, ErrLimitExceeded)
+	case len(message) > maxCommitMessageBytes:
+		return CommitInfo{}, fmt.Errorf("a commit message of %d bytes is over the limit of %d: %w", len(message), maxCommitMessageBytes, ErrLimitExceeded)
 	}
 	name, email := s.runtime.CommitAuthor()
 	if name == "" || email == "" {

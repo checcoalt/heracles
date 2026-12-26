@@ -170,8 +170,8 @@ type ManagementServiceClient interface {
 	// equal the number of bytes the session already holds, so a repeated or
 	// reordered call is refused instead of corrupting the payload. A slice that
 	// is refused or cannot be written ends the session: the upload starts again
-	// from BeginUpload. A session with no AppendUpload for
-	// management.upload_ttl is deleted with its bytes.
+	// from BeginUpload. A session with no AppendUpload for an
+	// hour is deleted with its bytes.
 	AppendUpload(context.Context, *connect.Request[v1.AppendUploadRequest]) (*connect.Response[v1.AppendUploadResponse], error)
 	// CommitUpload closes a session and hands its payload, which must have the
 	// size BeginUpload was given, to the target:
@@ -789,8 +789,8 @@ type ManagementServiceHandler interface {
 	// equal the number of bytes the session already holds, so a repeated or
 	// reordered call is refused instead of corrupting the payload. A slice that
 	// is refused or cannot be written ends the session: the upload starts again
-	// from BeginUpload. A session with no AppendUpload for
-	// management.upload_ttl is deleted with its bytes.
+	// from BeginUpload. A session with no AppendUpload for an
+	// hour is deleted with its bytes.
 	AppendUpload(context.Context, *connect.Request[v1.AppendUploadRequest]) (*connect.Response[v1.AppendUploadResponse], error)
 	// CommitUpload closes a session and hands its payload, which must have the
 	// size BeginUpload was given, to the target:

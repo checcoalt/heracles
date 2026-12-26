@@ -220,7 +220,7 @@ func TestRemoteImportFailuresLeaveNothing(t *testing.T) {
 		{"missing branch", nil, RemoteImportRequest{Branch: "gone"}, ErrBranchNotFound},
 		{"missing repository", nil, RemoteImportRequest{Name: "nope"}, ErrRemoteNotFound},
 		{"invalid name", nil, RemoteImportRequest{Name: "../x"}, ErrInvalidRemoteName},
-		{"limits", func(r *remoteFixture) { r.cfg.GitHub.FetchMaxObjects = 1 }, RemoteImportRequest{}, ErrLimitExceeded},
+		{"limits", func(r *remoteFixture) { r.cfg.VCS.TransferMaxObjects = 1 }, RemoteImportRequest{}, ErrLimitExceeded},
 		{"authorization ends during the download", func(r *remoteFixture) {
 			r.svc.opener = gitOpener{srv: r.srv, onFetch: r.auth.cancel}
 		}, RemoteImportRequest{}, errAuthEnded},

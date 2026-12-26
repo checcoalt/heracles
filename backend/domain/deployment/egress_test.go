@@ -211,9 +211,7 @@ func TestDeployGoesOnWithoutANodeThatExited(t *testing.T) {
 // exited container's log is text a message can carry.
 func TestAttachedQuotesALogThatIsNotUTF8(t *testing.T) {
 	code := 1
-	cfg := testManagerConfig()
-	cfg.FailureLogLines = 5
-	m := NewManager(&fakeDeployer{inspectExit: &code, logsOut: "citt\xe0 missing\n"}, testScenarioID, cfg)
+	m := NewManager(&fakeDeployer{inspectExit: &code, logsOut: "citt\xe0 missing\n"}, testScenarioID, testManagerConfig())
 	_, err := m.attached(t.Context(), "abc")
 	if err == nil || !strings.HasSuffix(err.Error(), "container logs:\ncitt\uFFFD missing") {
 		t.Fatalf("attached = %q", err)

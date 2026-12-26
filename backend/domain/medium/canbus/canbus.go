@@ -38,7 +38,6 @@ type Manager struct {
 	host          Medium
 	buses         []schema.Bus
 	txQueueFrames int
-	restart       time.Duration
 	rec           Recorder
 	// relays holds each bus's relay by bus index; nil until the first Attach.
 	relays []*socketcan.Relay
@@ -65,12 +64,19 @@ type Recorder interface {
 	CANFrame(bus, sender string, at time.Time, frame [FrameSize]byte)
 }
 
-// NewManager returns a Manager wiring buses through host once Attach runs. Every
-// member queues at most txQueueFrames frames, and a bus-off member's controller
-// restarts after restart; rec, when not nil, is told every frame and controller
-// event.
-func NewManager(host Medium, buses []schema.Bus, txQueueFrames int, restart time.Duration, rec Recorder) *Manager {
-	return &Manager{host: host, buses: buses, txQueueFrames: txQueueFrames, restart: restart, rec: rec, wired: map[part]string{}}
+const (
+	// txQueueFrames is how many frames each member may have waiting to transmit; a
+	// frame past a full queue is dropped.
+	txQueueFrames = 64
+	// restart is how long a bus-off controller waits before it restarts, like
+	// SocketCAN's restart-ms.
+	restart = 100 * time.Millisecond
+)
+
+// NewManager returns a Manager wiring buses through host once Attach runs; rec, when
+// not nil, is told every frame and controller event.
+func NewManager(host Medium, buses []schema.Bus, rec Recorder) *Manager {
+	return &Manager{host: host, buses: buses, txQueueFrames: txQueueFrames, rec: rec, wired: map[part]string{}}
 }
 
 // tap returns the relay tap reporting bus's frames to the recorder by
@@ -91,7 +97,7 @@ func (m *Manager) tap(bus schema.Bus) socketcan.Tap {
 func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) (faults []medium.Fault) {
 	if m.relays == nil {
 		for _, bus := range m.buses {
-			m.relays = append(m.relays, socketcan.NewRelay(ctx, len(bus.Members), bitrate(bus), m.txQueueFrames, m.restart, m.tap(bus)))
+			m.relays = append(m.relays, socketcan.NewRelay(ctx, len(bus.Members), bitrate(bus), m.txQueueFrames, restart, m.tap(bus)))
 		}
 	}
 	for i, bus := range m.buses {

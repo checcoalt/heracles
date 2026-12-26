@@ -26,7 +26,7 @@ var testLimits = withLimits(testMaxBytes, testMaxEntries)
 
 // withLimits returns import limits of maxBytes in all and maxEntries entries.
 func withLimits(maxBytes int64, maxEntries int) vcs.SubtreeLimits {
-	return vcs.SubtreeLimits{MaxFiles: maxEntries, MaxFileBytes: testMaxBytes, MaxTotalBytes: maxBytes, MaxPathBytes: 1024}
+	return vcs.SubtreeLimits{MaxFiles: maxEntries, MaxFileBytes: testMaxBytes, MaxTotalBytes: maxBytes}
 }
 
 // readArchive drains an Export reader into a name->content map of its regular

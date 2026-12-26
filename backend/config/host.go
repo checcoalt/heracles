@@ -116,9 +116,6 @@ type Orchestration struct {
 	// EvidenceTimeout bounds the copy of a scenario's observed files out of
 	// its containers at teardown.
 	EvidenceTimeout time.Duration `toml:"evidence_timeout"`
-	// SourceLockWarnAfter is how long an operation may wait for a scenario's
-	// sources, or the node-type library, before a warning names the holder.
-	SourceLockWarnAfter time.Duration `toml:"source_lock_warn_after"`
 }
 
 // validate checks every budget is positive.
@@ -126,7 +123,6 @@ func (o Orchestration) validate() error {
 	return cmp.Or(
 		positive("orchestration.teardown_timeout", o.TeardownTimeout),
 		positive("orchestration.evidence_timeout", o.EvidenceTimeout),
-		positive("orchestration.source_lock_warn_after", o.SourceLockWarnAfter),
 	)
 }
 
@@ -134,20 +130,11 @@ func (o Orchestration) validate() error {
 type Deployment struct {
 	// Images are the images Heracles builds the nodes from.
 	Images Images `toml:"images"`
-	// OpenPLCStep is how often an openplc node's bridge syncs the field bus,
-	// unless the node sets its own step.
-	OpenPLCStep time.Duration `toml:"openplc_step"`
 	// OpenPLCCompileTimeout bounds one compile of an OpenPLC Editor project.
 	OpenPLCCompileTimeout time.Duration `toml:"openplc_compile_timeout"`
 	// OpenPLCProjectMaxBytes caps what an OpenPLC Editor project archive may
 	// unpack to inside the compile container.
 	OpenPLCProjectMaxBytes int64 `toml:"openplc_project_max_bytes"`
-	// OpcuaKeyBits is the RSA key size of the scenario PKI behind secured
-	// OPC UA bindings.
-	OpcuaKeyBits int `toml:"opcua_key_bits"`
-	// OpcuaCertificateValidity is how long a certificate of the scenario PKI
-	// is valid.
-	OpcuaCertificateValidity time.Duration `toml:"opcua_certificate_validity"`
 	// StopTimeout is the grace a container gets on SIGTERM before the kill.
 	StopTimeout time.Duration `toml:"stop_timeout"`
 	// CleanupTimeout bounds each Docker call that stops, removes, starts again,
@@ -155,17 +142,12 @@ type Deployment struct {
 	CleanupTimeout time.Duration `toml:"cleanup_timeout"`
 	// ReadinessTimeout bounds the wait for a vm node's guest to be ready.
 	ReadinessTimeout time.Duration `toml:"readiness_timeout"`
-	// ReadinessInterval is how often a vm node's guest is re-probed.
-	ReadinessInterval time.Duration `toml:"readiness_interval"`
 	// VMMonitorTimeout bounds how long a snapshot call waits for a vm that is
 	// still booting.
 	VMMonitorTimeout time.Duration `toml:"vm_monitor_timeout"`
 	// VMSnapshotTimeout bounds a whole snapshot call, minutes for a large guest; it
 	// must exceed VMMonitorTimeout.
 	VMSnapshotTimeout time.Duration `toml:"vm_snapshot_timeout"`
-	// FailureLogLines is how many trailing log lines of a container that died
-	// at deploy are attached to the deploy error.
-	FailureLogLines int `toml:"failure_log_lines"`
 	// DefaultPidsLimit caps a container's processes when its node sets no
 	// pids_limit.
 	DefaultPidsLimit int64 `toml:"default_pids_limit"`
@@ -241,16 +223,8 @@ func (i Image) validate(table string) error {
 	return nil
 }
 
-// opcuaMinKeyBits and opcuaMaxKeyBits bound an RSA key of the OPC UA
-// Basic256Sha256 and Aes security profiles.
-const (
-	opcuaMinKeyBits = 2048
-	opcuaMaxKeyBits = 4096
-)
-
-// validate checks every image, that every timing and
-// limit is positive, the OPC UA key size fits its profiles, and the
-// addresses and paths are well formed.
+// validate checks every image, that every timing and limit is positive, and that
+// the addresses and paths are well formed.
 func (d Deployment) validate() error {
 	images := d.Images.All()
 	for _, name := range slices.Sorted(maps.Keys(images)) {
@@ -259,22 +233,15 @@ func (d Deployment) validate() error {
 		}
 	}
 	if err := cmp.Or(
-		wholeMilliseconds("deployment.openplc_step", d.OpenPLCStep),
 		positive("deployment.openplc_compile_timeout", d.OpenPLCCompileTimeout),
 		positive("deployment.openplc_project_max_bytes", d.OpenPLCProjectMaxBytes),
-		positive("deployment.opcua_certificate_validity", d.OpcuaCertificateValidity),
 		positive("deployment.stop_timeout", d.StopTimeout),
 		positive("deployment.cleanup_timeout", d.CleanupTimeout),
 		positive("deployment.readiness_timeout", d.ReadinessTimeout),
-		positive("deployment.readiness_interval", d.ReadinessInterval),
 		positive("deployment.vm_monitor_timeout", d.VMMonitorTimeout),
-		positive("deployment.failure_log_lines", d.FailureLogLines),
 		positive("deployment.default_pids_limit", d.DefaultPidsLimit),
 	); err != nil {
 		return err
-	}
-	if d.OpcuaKeyBits < opcuaMinKeyBits || d.OpcuaKeyBits > opcuaMaxKeyBits {
-		return fmt.Errorf("config: deployment.opcua_key_bits %d must be %d to %d, as the OPC UA RSA security profiles require", d.OpcuaKeyBits, opcuaMinKeyBits, opcuaMaxKeyBits)
 	}
 	if d.CleanupTimeout <= d.StopTimeout {
 		return errors.New("config: deployment.cleanup_timeout must exceed deployment.stop_timeout")
@@ -305,13 +272,8 @@ func (d Deployment) validate() error {
 
 // Management holds settings for scenario import, export and file uploads.
 type Management struct {
-	// ImportMaxBytes caps an archive uploaded to be imported; what it unpacks to
-	// has the limits of any scenario (VCS.SubtreeMax*).
-	ImportMaxBytes int64 `toml:"import_max_bytes"`
-	// DownloadChunkBytes is the size of each chunk of a streamed download, and of
-	// the longest line of a node's log sent whole.
-	DownloadChunkBytes int `toml:"download_chunk_bytes"`
-	// MaxFileBytes caps one scenario file written through the API.
+	// MaxFileBytes caps one scenario file written through the API, or read as
+	// text to be edited or compared.
 	MaxFileBytes int64 `toml:"max_file_bytes"`
 	// NodeCodeMaxBytes caps the file a node's signals are read from: its script,
 	// FMU or OpenPLC program, and each file read out of that program.
@@ -321,11 +283,6 @@ type Management struct {
 	// UploadDir is where uploaded archives are staged, one file each. A disk image
 	// is staged in the vm library.
 	UploadDir string `toml:"upload_dir"`
-	// UploadChunkBytes is the largest slice one AppendUpload call may send.
-	UploadChunkBytes int `toml:"upload_chunk_bytes"`
-	// UploadTTL is the idle time after which an upload session is deleted with
-	// its bytes.
-	UploadTTL time.Duration `toml:"upload_ttl"`
 	// MaxUploadSessions caps the upload sessions open at once.
 	MaxUploadSessions int `toml:"max_upload_sessions"`
 }
@@ -333,14 +290,10 @@ type Management struct {
 // validate checks every limit is positive and the upload directory is named.
 func (m Management) validate() error {
 	return cmp.Or(
-		positive("management.import_max_bytes", m.ImportMaxBytes),
-		positive("management.download_chunk_bytes", m.DownloadChunkBytes),
 		positive("management.max_file_bytes", m.MaxFileBytes),
 		positive("management.node_code_max_bytes", m.NodeCodeMaxBytes),
 		positive("management.vm_image_max_bytes", m.VMImageMaxBytes),
 		required("management.upload_dir", m.UploadDir),
-		positive("management.upload_chunk_bytes", m.UploadChunkBytes),
-		positive("management.upload_ttl", m.UploadTTL),
 		positive("management.max_upload_sessions", m.MaxUploadSessions),
 	)
 }
@@ -349,11 +302,8 @@ func (m Management) validate() error {
 // scenario may attach by logical name. Both maps are optional.
 type Hardware struct {
 	// Image is the image of a hardware node's envelope container, which only
-	// owns the network namespace the real port is moved into.
+	// owns the network namespace the real port is moved into; it must have sleep.
 	Image string `toml:"image"`
-	// IdleCmd is the command that keeps the envelope container alive; it must
-	// run on Image.
-	IdleCmd []string `toml:"idle_cmd"`
 	// Ports maps a logical port name to a host interface or wiphy. A port
 	// absent from it cannot be attached.
 	Ports map[string]string `toml:"ports"`
@@ -375,9 +325,6 @@ func (h Hardware) validate() error {
 		validateInventory("devices", h.Devices),
 	); err != nil {
 		return err
-	}
-	if len(h.IdleCmd) == 0 || slices.Contains(h.IdleCmd, "") {
-		return errors.New("config: hardware.idle_cmd must name a command, without a blank entry")
 	}
 	// A device is opened by absolute path inside a node's container
 	for _, name := range slices.Sorted(maps.Keys(h.Devices)) {
@@ -404,8 +351,6 @@ func validateInventory(section string, inventory map[string]string) error {
 
 // Diagnostics holds the settings of the host-readiness checks.
 type Diagnostics struct {
-	// HwsimModule is the kernel module a wifi scenario needs loaded.
-	HwsimModule string `toml:"hwsim_module"`
 	// MinFreeBytes is the free space on the scenarios' filesystem below
 	// which the disk_space check warns, and a recorded scenario too.
 	MinFreeBytes int64 `toml:"min_free_bytes"`
@@ -413,25 +358,12 @@ type Diagnostics struct {
 	CheckTimeout time.Duration `toml:"check_timeout"`
 }
 
-// validate checks the module is named and the bounds are positive.
+// validate checks both bounds are positive.
 func (d Diagnostics) validate() error {
 	return cmp.Or(
-		required("diagnostics.hwsim_module", d.HwsimModule),
 		positive("diagnostics.min_free_bytes", d.MinFreeBytes),
 		positive("diagnostics.check_timeout", d.CheckTimeout),
 	)
-}
-
-// HostUsage holds settings for the host CPU and memory usage panel.
-type HostUsage struct {
-	// SampleWindow is the interval between the two /proc/stat reads a CPU
-	// percentage is derived from.
-	SampleWindow time.Duration `toml:"sample_window"`
-}
-
-// validate checks the sample window is positive.
-func (h HostUsage) validate() error {
-	return positive("host_usage.sample_window", h.SampleWindow)
 }
 
 // Logging holds the structured-logging settings of the backend, also
@@ -441,8 +373,6 @@ type Logging struct {
 	Level string `toml:"level"`
 	// Format is the line encoding: text (key=value) or json.
 	Format string `toml:"format"`
-	// Color enables ANSI colors on text output.
-	Color bool `toml:"color"`
 	// IOSnapshotInterval is how often a plant or controller node logs a
 	// snapshot of its I/O values.
 	IOSnapshotInterval time.Duration `toml:"io_snapshot_interval"`

@@ -52,7 +52,7 @@ const testOpenPLCProjectMaxBytes = 1 << 20
 // testCompiler is a compiler over f with the test openplc-runner image.
 func testCompiler(f *fakeDeployer, timeout time.Duration) *OpenPLCCompiler {
 	image := FrameworkImage{Ref: testOpenPLCImage, ContextDir: testOpenPLCContext, Dockerfile: testOpenPLCDockerfile}
-	return NewOpenPLCCompiler(f, testHomeID, image, timeout, testOpenPLCProjectMaxBytes, 512, 20)
+	return NewOpenPLCCompiler(f, testHomeID, image, timeout, testOpenPLCProjectMaxBytes, 512)
 }
 
 // TestOpenPLCCompilerCompiles checks a compile builds the image, runs the

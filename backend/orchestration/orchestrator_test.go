@@ -567,18 +567,17 @@ func newTestOrch(t *testing.T, root string, dep *recordingDeployer, lnk *recordi
 func testOrchConfig(scenariosDir string) *config.AppConfig {
 	return &config.AppConfig{
 		Paths:         config.Paths{ScenariosDir: scenariosDir},
-		Orchestration: config.Orchestration{EvidenceTimeout: time.Second, SourceLockWarnAfter: time.Minute},
+		Orchestration: config.Orchestration{EvidenceTimeout: time.Second},
 		Deployment: config.Deployment{
 			Images: config.Images{
 				Runner:  config.Image{Image: "heracles/node-runner:test", Context: "runners/node-runner"},
 				Network: config.Image{Image: "heracles/network:test", Context: "runners/network"},
 			},
-			OpcuaKeyBits: 1024, OpcuaCertificateValidity: time.Hour,
 			PublishedPortAddress: netip.MustParseAddr("127.0.0.1"),
-			CleanupTimeout:       time.Minute, FailureLogLines: 20, ReadinessTimeout: time.Second, ReadinessInterval: time.Millisecond,
+			CleanupTimeout:       time.Minute, ReadinessTimeout: time.Second,
 		},
 		Management: config.Management{MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
-		Observer:   config.Observer{ChunkBytes: 1 << 20, MinFreeBytes: 1, SpaceCheckInterval: time.Second, SignalSampleInterval: 10 * time.Millisecond, MediaQueueRecords: 1024},
+		Observer:   config.Observer{MinFreeBytes: 1, SignalSampleInterval: 10 * time.Millisecond, MediaQueueRecords: 1024},
 		Ethernet:   config.Ethernet{NetemLimit: 1000},
 		Signal:     config.Signal{MaxConnections: 64},
 	}
@@ -1235,8 +1234,8 @@ func fullTestConfig(root string) *config.AppConfig {
 			VMDir:              filepath.Join(root, "vm"),
 			TutorialsDir:       filepath.Join(root, "tutorials"),
 		},
-		Orchestration: config.Orchestration{TeardownTimeout: time.Second, EvidenceTimeout: time.Second, SourceLockWarnAfter: time.Second},
-		API:           config.API{Address: "127.0.0.1:0", ReadHeaderTimeout: time.Second, ShutdownTimeout: time.Second, IdleTimeout: time.Minute, NodeSocketTimeout: time.Minute},
+		Orchestration: config.Orchestration{TeardownTimeout: time.Second, EvidenceTimeout: time.Second},
+		API:           config.API{Address: "127.0.0.1:0", ShutdownTimeout: time.Second, NodeSocketTimeout: time.Minute},
 		Deployment: config.Deployment{
 			Images: config.Images{
 				Runner:  config.Image{Image: "heracles/node-runner:test", Context: "runners/node-runner"},
@@ -1244,47 +1243,38 @@ func fullTestConfig(root string) *config.AppConfig {
 				Network: config.Image{Image: "heracles/network:test", Context: "runners/network"},
 				OpenPLC: config.Image{Image: "openplc:test", Context: "runners"},
 			},
-			OpenPLCStep: time.Second, OpenPLCCompileTimeout: time.Second, OpenPLCProjectMaxBytes: 1 << 20, StopTimeout: time.Second, CleanupTimeout: 2 * time.Second, ReadinessTimeout: time.Second,
-			ReadinessInterval: time.Second, VMMonitorTimeout: time.Second, VMSnapshotTimeout: time.Minute, FailureLogLines: 20, DefaultPidsLimit: 512,
+			OpenPLCCompileTimeout: time.Second, OpenPLCProjectMaxBytes: 1 << 20, StopTimeout: time.Second, CleanupTimeout: 2 * time.Second, ReadinessTimeout: time.Second,
+			VMMonitorTimeout: time.Second, VMSnapshotTimeout: time.Minute, DefaultPidsLimit: 512,
 			DNSBlackhole: netip.MustParseAddr("192.0.2.1"), PublishedPortAddress: netip.MustParseAddr("127.0.0.1"),
-			OpcuaKeyBits: 2048, OpcuaCertificateValidity: time.Hour,
 		},
 		Management: config.Management{
-			ImportMaxBytes: 1 << 20, DownloadChunkBytes: 4096, MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20, VMImageMaxBytes: 1 << 30,
-			UploadDir: filepath.Join(root, "uploads"), UploadChunkBytes: 1 << 20, UploadTTL: time.Hour, MaxUploadSessions: 8,
+			MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20, VMImageMaxBytes: 1 << 30,
+			UploadDir: filepath.Join(root, "uploads"), MaxUploadSessions: 8,
 		},
 		Wireless: config.Wireless{
-			WorkDir: filepath.Join(root, "wireless"), DaemonStopTimeout: time.Second,
-			RadioRenameTimeout: time.Second, RadioRenamePollInterval: time.Millisecond,
-			DaemonStartGrace: time.Second, DaemonLogTailBytes: 4096,
+			WorkDir: filepath.Join(root, "wireless"), RadioRenameTimeout: time.Second,
 		},
 		Diagnostics: config.Diagnostics{
-			HwsimModule: "mac80211_hwsim", MinFreeBytes: 1 << 30, CheckTimeout: time.Second,
+			MinFreeBytes: 1 << 30, CheckTimeout: time.Second,
 		},
-		HostUsage: config.HostUsage{SampleWindow: time.Second},
-		Hardware:  config.Hardware{Image: "alpine:3.20", IdleCmd: []string{"sleep", "infinity"}, HandshakeTimeout: time.Second},
+		Hardware: config.Hardware{Image: "alpine:3.20", HandshakeTimeout: time.Second},
 		Observer: config.Observer{
-			ChunkBytes: 1 << 20, MinFreeBytes: 1, SpaceCheckInterval: time.Second, SignalSampleInterval: time.Second, MediaQueueRecords: 1024,
+			MinFreeBytes: 1, SignalSampleInterval: time.Second, MediaQueueRecords: 1024,
 			ModelProxy: config.ModelProxy{
-				Listen: ":8090", ReadHeaderTimeout: time.Second, ReadTimeout: time.Second, IdleTimeout: time.Second,
-				AllowedPaths: []string{"/models"}, FailoverErrors: 1, MaxRequestBytes: 1 << 20,
+				Listen: ":8090", AllowedPaths: []string{"/models"}, FailoverErrors: 1, MaxRequestBytes: 1 << 20,
 			},
 		},
 		GitHub: config.GitHub{
-			RequestTimeout: time.Second, MaxResponseBytes: 1, RetryLimit: 1, RetryBackoff: time.Second, RefreshMargin: time.Second,
-			SessionIdleTimeout: time.Second, SessionMaxLifetime: time.Second, MaxSessions: 1, SessionPollInterval: time.Second, AttemptPollInterval: time.Second,
-			FetchMaxBytes: 1, FetchMaxObjects: 1, ObjectMaxBytes: 1, PushMaxBytes: 1, ListingMaxBytes: 1, RemoteOperationTimeout: time.Second,
-			RemoteStaleAfter: time.Second, RemoteMessageMaxBytes: 1, PullRequestResponseMaxBytes: 1,
+			RequestTimeout: time.Second, RemoteOperationTimeout: time.Second,
+			SessionIdleTimeout: time.Second, SessionMaxLifetime: time.Second, MaxSessions: 1,
 		},
-
 		Signal:   config.Signal{MaxConnections: 64, ExchangeTimeout: 5 * time.Second, StartMargin: time.Second, StartTimeout: time.Minute},
-		CAN:      config.CAN{TxQueueFrames: 64, Restart: 100 * time.Millisecond},
 		Ethernet: config.Ethernet{NetemLimit: 1000},
 		Logging:  config.Logging{Level: "info", Format: "text", IOSnapshotInterval: 500 * time.Millisecond},
 		VCS: config.VCS{
-			ImportMaxBytes: 1 << 20, ImportMaxObjects: 1000, SubtreeMaxFiles: 100, SubtreeMaxFileBytes: 1 << 20,
-			SubtreeMaxBytes: 1 << 24, SubtreeMaxPathBytes: 1024, BranchNameMaxBytes: 200, DiffMaxBytes: 1 << 16, DiffMaxFileBytes: 1 << 16, DiffTimeout: time.Second, OperationTimeout: time.Second,
-			PreparationTTL: time.Minute, CommitMessageMaxBytes: 4096, HistoryPageSize: 10,
+			TransferMaxBytes: 1 << 20, TransferMaxObjects: 1000, SubtreeMaxFiles: 100, SubtreeMaxFileBytes: 1 << 20,
+			SubtreeMaxBytes: 1 << 24, DiffMaxBytes: 1 << 16, DiffTimeout: time.Second, OperationTimeout: time.Second,
+			HistoryPageSize: 10,
 		},
 	}
 }

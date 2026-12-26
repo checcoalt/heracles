@@ -103,8 +103,9 @@ func TestMembersKeepTheirSocketsWhileAnotherLeavesAndJoins(t *testing.T) {
 	const every = 500 * time.Microsecond
 	running := map[string]string{"a": createNetns(t, "heracles-it-can-a"), "b": createNetns(t, "heracles-it-can-b"), "c": createNetns(t, "heracles-it-can-c")}
 	buses := []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"c", "a", "b"}}}
+	mgr := NewManager(&socketcan.Client{}, buses, nil)
 	// Queues no stall of the host can fill, so a frame that is missing was lost by the bus
-	mgr := NewManager(&socketcan.Client{}, buses, 1<<16, testRestart, nil)
+	mgr.txQueueFrames = 1 << 16
 	t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
 	if err := faultErr(mgr.Attach(t.Context(), running, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)

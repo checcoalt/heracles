@@ -309,11 +309,10 @@ flowchart TB
 
 - **Configuration.** The package reads no file. The orchestrator fills `ManagerConfig` from
   [`[deployment]`](../../../config-reference.md#deployment) (`images`,
-  `failure_log_lines`, `openplc_step`, `openplc_compile_timeout`, `openplc_project_max_bytes`,
+  `openplc_compile_timeout`, `openplc_project_max_bytes`,
   `default_pids_limit`, `bind_mount_allowlist`, `dns_blackhole`, `published_port_address`,
-  `pull_always`, `cleanup_timeout`, and
-  `opcua_key_bits` and `opcua_certificate_validity` for `EnsureOpcuaPKI`),
-  [`[hardware]`](../../../config-reference.md#hardware) (image, idle command, devices, handshake
+  `pull_always` and `cleanup_timeout`),
+  [`[hardware]`](../../../config-reference.md#hardware) (image, devices, handshake
   timeout), [`[logging]`](../../../config-reference.md#logging) (compiled into every runner spec)
   and [`[signal]`](../../../config-reference.md#signal) (`exchange_timeout`).
 - **Host resources.** Containers, images, one bridge network per scenario and one-shot probe and

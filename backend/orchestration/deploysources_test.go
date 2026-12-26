@@ -2,6 +2,8 @@ package orchestration
 
 import (
 	"context"
+	"crypto/rsa"
+	"crypto/x509"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -390,6 +392,17 @@ func TestDeployKeepsTheOpcuaPKIOutOfTheSources(t *testing.T) {
 	}
 	if want := filepath.Join(pki, "nodes", "plc1.der"); certBind != want {
 		t.Fatalf("certificate mounted from %s, want %s", certBind, want)
+	}
+	der, err := os.ReadFile(certBind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key, ok := cert.PublicKey.(*rsa.PublicKey); !ok || key.N.BitLen() < 2048 {
+		t.Fatalf("certificate key = %T, want RSA of at least 2048 bits, as the security profiles do", cert.PublicKey)
 	}
 	keys := func() string {
 		t.Helper()

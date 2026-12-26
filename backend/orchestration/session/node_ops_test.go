@@ -220,7 +220,7 @@ func canSession(t *testing.T, dep deployment.Deployer, medium canbus.Medium, nod
 		sc.Nodes = append(sc.Nodes, imageNode(n))
 	}
 	c := testSessionConfig(sc, t.TempDir(), dep, &recordingLinker{})
-	c.CANMedium, c.CANTxQueueFrames, c.CANRestart = medium, 16, 100*time.Millisecond
+	c.CANMedium = medium
 	s, _ := runningWith(t, c, Prepared{Scenario: sc, WifiMgr: noWifi(), HardwareMgr: noHardware()})
 	return s
 }
@@ -271,7 +271,7 @@ func TestNodeReleasesEveryMediumBeforeItsRadioReturns(t *testing.T) {
 	var held int
 	radio.onFind = func() { _, removed := medium.snapshot(); held = 1 - len(removed) }
 	c := testSessionConfig(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
-	c.CANMedium, c.CANTxQueueFrames, c.CANRestart = medium, 16, 100*time.Millisecond
+	c.CANMedium = medium
 	s, _ := runningWith(t, c, Prepared{Scenario: sc, WifiMgr: wifi.NewManager(radio, radio, wifi.BuildPlan(sc.Nodes)), HardwareMgr: noHardware()})
 	if err := s.RestartNode(t.Context(), "gw"); err != nil {
 		t.Fatalf("RestartNode: %v", err)

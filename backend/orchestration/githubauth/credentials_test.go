@@ -677,13 +677,13 @@ func TestSettingsFrom(t *testing.T) {
 	cfg := &config.AppConfig{
 		API: config.API{Address: "127.0.0.1:8080", AllowedOrigins: []string{"http://127.0.0.1:8080"}},
 		GitHub: config.GitHub{
-			Enabled: true, ClientID: "Iv23liX", AppSlug: "heracles-example", RequestTimeout: 15 * time.Second, RetryLimit: 3, RetryBackoff: 2 * time.Second,
-			RefreshMargin: 5 * time.Minute, SessionIdleTimeout: 2 * time.Hour, SessionMaxLifetime: 12 * time.Hour,
-			MaxSessions: 32, SessionPollInterval: 5 * time.Second, AttemptPollInterval: 2 * time.Second,
+			Enabled: true, ClientID: "Iv23liX", AppSlug: "heracles-example", RequestTimeout: 15 * time.Second,
+			SessionIdleTimeout: 2 * time.Hour, SessionMaxLifetime: 12 * time.Hour,
+			MaxSessions: 32,
 		},
 	}
 	s := githubauth.SettingsFrom(cfg)
-	if s.State != githubauth.IntegrationReady || len(s.Problems) != 0 || s.RotationGrace != 20*time.Second || s.MaxSessions != 32 || s.AttemptPollInterval != 2*time.Second {
+	if s.State != githubauth.IntegrationReady || len(s.Problems) != 0 || s.RotationGrace != 20*time.Second || s.MaxSessions != 32 {
 		t.Fatalf("ready settings = %+v", s)
 	}
 	cfg.API.Address = "0.0.0.0:8080"

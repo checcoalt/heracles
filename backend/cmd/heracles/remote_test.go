@@ -172,8 +172,9 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	cfg := githubConfig()
 	cfg.API.Address = addr
 	cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir = t.TempDir(), t.TempDir(), t.TempDir()
-	cfg.VCS = config.VCS{ImportMaxBytes: 1 << 30, ImportMaxObjects: 100_000, SubtreeMaxFiles: 500, SubtreeMaxFileBytes: 1 << 20, SubtreeMaxBytes: 1 << 24, SubtreeMaxPathBytes: 1024, BranchNameMaxBytes: 200,
-		DiffMaxBytes: 1 << 20, DiffMaxFileBytes: 1 << 20, DiffTimeout: time.Second, AuthorName: "Tester", AuthorEmail: "tester@example.org", OperationTimeout: 30 * time.Second, PreparationTTL: time.Hour, CommitMessageMaxBytes: 4096, HistoryPageSize: 10}
+	cfg.VCS = config.VCS{TransferMaxBytes: 1 << 30, TransferMaxObjects: 100_000, SubtreeMaxFiles: 500, SubtreeMaxFileBytes: 1 << 20, SubtreeMaxBytes: 1 << 24,
+		DiffMaxBytes: 1 << 20, DiffTimeout: time.Second, AuthorName: "Tester", AuthorEmail: "tester@example.org", OperationTimeout: 30 * time.Second, HistoryPageSize: 10}
+	cfg.Management.MaxFileBytes = 1 << 20
 	logs := &syncLog{}
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	provider := githubauthtest.NewProvider()
@@ -361,7 +362,7 @@ func TestGitRemoteRefusesAForeignStore(t *testing.T) {
 	// The opener's remote delegates to the adapter: an unreachable host
 	// reports the adapter's error, not a panic.
 	unreachable := gitOpener{http: &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) { return nil, io.ErrUnexpectedEOF })}}.Remote("https://github.com/o/r.git", "t")
-	limits := domainvcs.TransferLimits{MaxBytes: 1 << 20, MaxObjects: 10, MaxObjectBytes: 1 << 20, MaxMessageBytes: 512}
+	limits := domainvcs.TransferLimits{MaxBytes: 1 << 20, MaxObjects: 10}
 	if _, err := unreachable.Branches(context.Background(), limits); !errors.Is(err, gitstore.ErrRemoteUnavailable) {
 		t.Fatalf("Branches = %v", err)
 	}

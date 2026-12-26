@@ -47,7 +47,6 @@ type OpenPLCCompiler struct {
 	timeout         time.Duration
 	maxProjectBytes int64
 	pidsLimit       int64
-	logLines        int
 
 	// compiling holds the one compile that may run.
 	compiling chan struct{}
@@ -69,10 +68,9 @@ type openplcCompile struct {
 
 // NewOpenPLCCompiler builds the compiler of the instance home (HomeID), which
 // owns its containers: it runs image through dep, bounding each compile by timeout, the project it unpacks by maxProjectBytes and its
-// container by pidsLimit, and quoting the last logLines lines of a failed
-// compile.
-func NewOpenPLCCompiler(dep Deployer, home string, image FrameworkImage, timeout time.Duration, maxProjectBytes, pidsLimit int64, logLines int) *OpenPLCCompiler {
-	return &OpenPLCCompiler{dep: dep, home: home, image: image, timeout: timeout, maxProjectBytes: maxProjectBytes, pidsLimit: pidsLimit, logLines: logLines, compiling: make(chan struct{}, 1)}
+// container by pidsLimit.
+func NewOpenPLCCompiler(dep Deployer, home string, image FrameworkImage, timeout time.Duration, maxProjectBytes, pidsLimit int64) *OpenPLCCompiler {
+	return &OpenPLCCompiler{dep: dep, home: home, image: image, timeout: timeout, maxProjectBytes: maxProjectBytes, pidsLimit: pidsLimit, compiling: make(chan struct{}, 1)}
 }
 
 // Program returns the program the OpenPLC runtime runs out of archive, an
@@ -195,7 +193,7 @@ func (c *OpenPLCCompiler) run(ctx context.Context, project []byte) ([]byte, erro
 
 // tail is the end of a failed compile's output: the Editor's error lines.
 func (c *OpenPLCCompiler) tail(ctx context.Context, id string) string {
-	out, err := readLogs(ctx, c.dep, id, c.logLines)
+	out, err := readLogs(ctx, c.dep, id, failureLogLines)
 	if err != nil {
 		return fmt.Sprintf("(no output: %v)", err)
 	}

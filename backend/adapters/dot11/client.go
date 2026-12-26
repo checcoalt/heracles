@@ -26,58 +26,61 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Options configures a Client.
-type Options struct {
-	// WorkDir holds each daemon's config, secrets and log, one directory per
-	// daemon, removed when it stops.
-	WorkDir string
-	// HwsimModule is the kernel module that provides simulated radios.
-	HwsimModule string
-	// StopTimeout is the SIGTERM grace period before a daemon is killed.
-	StopTimeout time.Duration
-	// StartGrace is how long a fresh daemon must survive to count as started.
-	StartGrace time.Duration
-	// LogTailBytes bounds the daemon log quoted when it dies at start.
-	LogTailBytes int
-	// MoveTimeout bounds the wait for a moved radio's interface to appear in
-	// its new namespace, and for a radio to return to the host's, looked for
-	// every MovePoll.
-	MoveTimeout, MovePoll time.Duration
-}
+// HwsimModule is the kernel module that provides the simulated radios.
+const HwsimModule = "mac80211_hwsim"
+
+const (
+	// stopTimeout is the SIGTERM grace period before a daemon is killed.
+	stopTimeout = 3 * time.Second
+	// startGrace is how long a fresh daemon must survive to count as started.
+	startGrace = 500 * time.Millisecond
+	// logTailBytes bounds the daemon log quoted when it dies at start.
+	logTailBytes = 2048
+	// movePoll is how often a moved radio is looked for.
+	movePoll = 50 * time.Millisecond
+)
 
 // Client drives host 802.11 radios and the hostapd/wpa_supplicant daemons
 // that run on them. Every method traces through the logger ctx carries.
 type Client struct {
-	opts Options
+	// workDir holds each daemon's config, secrets and log, one directory per
+	// daemon, removed when it stops.
+	workDir string
+	// moveTimeout bounds the wait for a moved radio's interface to appear in
+	// its new namespace, and for a radio to return to the host's.
+	moveTimeout time.Duration
+	stopTimeout time.Duration
+	startGrace  time.Duration
 }
 
-// NewClient returns a Client configured by opts.
-func NewClient(opts Options) *Client {
-	return &Client{opts: opts}
+// NewClient returns a Client of HwsimModule's radios, whose daemons work under
+// workDir and which waits up to moveTimeout for a radio to change namespace.
+func NewClient(workDir string, moveTimeout time.Duration) *Client {
+	return &Client{workDir: workDir, moveTimeout: moveTimeout, stopTimeout: stopTimeout, startGrace: startGrace}
 }
 
 // Load loads the hwsim module with n radios; it fails if the module is
 // already resident or modprobe fails. A modprobe that fails or that ctx cuts short may
 // have loaded it, so it is then removed, whatever became of ctx.
 func (c *Client) Load(ctx context.Context, n int) error {
-	err := checkModuleNotLoaded(os.DirFS("/sys/module"), c.opts.HwsimModule)
+	err := checkModuleNotLoaded(os.DirFS("/sys/module"))
 	if err == nil {
-		err = runHost(ctx, []uintptr{unix.CAP_SYS_MODULE}, "modprobe", c.opts.HwsimModule, "radios="+strconv.Itoa(n))
+		err = runHost(ctx, []uintptr{unix.CAP_SYS_MODULE}, "modprobe", HwsimModule, "radios="+strconv.Itoa(n))
 		if err != nil {
 			left := c.Unload(context.WithoutCancel(ctx))
-			if left != nil && errors.Is(checkModuleNotLoaded(os.DirFS("/sys/module"), c.opts.HwsimModule), errModuleResident) {
+			if left != nil && errors.Is(checkModuleNotLoaded(os.DirFS("/sys/module")), errModuleResident) {
 				err = fmt.Errorf("%s; it may be left loaded: %w", err.Error(), left)
 			}
 		}
 	}
-	logging.Trace(ctx, nil, "load radio module", "module", c.opts.HwsimModule, "radios", n, "failed", err != nil)
+	logging.Trace(ctx, nil, "load radio module", "module", HwsimModule, "radios", n, "failed", err != nil)
 	return err
 }
 
 // Unload removes the hwsim module, destroying every simulated radio.
 func (c *Client) Unload(ctx context.Context) error {
-	err := runHost(ctx, []uintptr{unix.CAP_SYS_MODULE}, "modprobe", "-r", c.opts.HwsimModule)
-	logging.Trace(ctx, nil, "unload radio module", "module", c.opts.HwsimModule, "failed", err != nil)
+	err := runHost(ctx, []uintptr{unix.CAP_SYS_MODULE}, "modprobe", "-r", HwsimModule)
+	logging.Trace(ctx, nil, "unload radio module", "module", HwsimModule, "failed", err != nil)
 	return err
 }
 
@@ -90,12 +93,12 @@ func (c *Client) DiscoverRadios(ctx context.Context) ([]Radio, error) {
 
 // FindRadios returns, by MAC, the radios in the caller's namespace once those with macs
 // are all there. The kernel returns a radio some time after the namespace it was in
-// dies, so those missing are waited for, up to MoveTimeout; past it the others are
+// dies, so those missing are waited for, up to moveTimeout; past it the others are
 // returned with an error naming them.
 func (c *Client) FindRadios(ctx context.Context, macs []string) (map[string]Radio, error) {
-	ctx, cancel := context.WithTimeoutCause(ctx, c.opts.MoveTimeout, errors.New("not in the host's namespace"))
+	ctx, cancel := context.WithTimeoutCause(ctx, c.moveTimeout, errors.New("not in the host's namespace"))
 	defer cancel()
-	return findRadios(ctx, macs, c.opts.MovePoll, func() ([]Radio, error) { return c.DiscoverRadios(ctx) })
+	return findRadios(ctx, macs, movePoll, func() ([]Radio, error) { return c.DiscoverRadios(ctx) })
 }
 
 // findRadios calls discover every poll until it lists every radio of macs, or ctx
@@ -141,7 +144,7 @@ func (c *Client) placeRadio(ctx context.Context, radio Radio, netnsPath, iface s
 	if err := runHost(ctx, []uintptr{unix.CAP_NET_ADMIN}, "iw", "phy", radio.Phy, "set", "netns", strconv.Itoa(pid)); err != nil {
 		return fmt.Errorf("move radio %q: %w", radio.Phy, err)
 	}
-	current, err := waitRadioIface(ctx, netnsPath, radio, c.opts.MoveTimeout, c.opts.MovePoll)
+	current, err := waitRadioIface(ctx, netnsPath, radio, c.moveTimeout, movePoll)
 	if err != nil {
 		return fmt.Errorf("find radio %q after its move: %w", radio.Phy, err)
 	}
@@ -266,7 +269,7 @@ const workDirPrefix = "radio-"
 // Reset removes the work dirs, secrets included, that a crashed previous run
 // left; its daemons died with it. Call it before any daemon starts.
 func (c *Client) Reset(ctx context.Context) error {
-	stale, err := filepath.Glob(filepath.Join(c.opts.WorkDir, workDirPrefix+"*"))
+	stale, err := filepath.Glob(filepath.Join(c.workDir, workDirPrefix+"*"))
 	for _, dir := range stale {
 		err = errors.Join(err, os.RemoveAll(dir))
 	}
@@ -278,10 +281,10 @@ func (c *Client) Reset(ctx context.Context) error {
 // return its argv, then starts it in netnsPath and returns how to stop it. A
 // failure removes the work dir.
 func (c *Client) runDaemon(ctx context.Context, node, iface, netnsPath, confName string, prepare func(dir string) ([]string, error)) (Stop, error) {
-	if err := os.MkdirAll(c.opts.WorkDir, 0o750); err != nil {
+	if err := os.MkdirAll(c.workDir, 0o750); err != nil {
 		return nil, fmt.Errorf("prepare work dir: %w", err)
 	}
-	dir, err := os.MkdirTemp(c.opts.WorkDir, workDirPrefix+node+"-"+iface+"-")
+	dir, err := os.MkdirTemp(c.workDir, workDirPrefix+node+"-"+iface+"-")
 	if err != nil {
 		return nil, fmt.Errorf("prepare work dir: %w", err)
 	}

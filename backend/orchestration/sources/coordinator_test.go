@@ -47,10 +47,11 @@ func newFixture(t *testing.T) *fixture {
 func newCoordinator(t *testing.T, repo *storage.Repository, slowWait time.Duration) (*Coordinator, *syncBuffer) {
 	t.Helper()
 	logs := &syncBuffer{}
-	coord, err := New(t.Context(), repo, nil, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: logging.LevelTrace})), slowWait)
+	coord, err := New(t.Context(), repo, nil, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: logging.LevelTrace})))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	coord.slowWait = slowWait
 	return coord, logs
 }
 
@@ -775,7 +776,7 @@ func TestNewRecoversStaging(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := New(t.Context(), storage.NewRepository(tt.root, "", "", nil), nil, slog.New(slog.DiscardHandler), time.Hour)
+			_, err := New(t.Context(), storage.NewRepository(tt.root, "", "", nil), nil, slog.New(slog.DiscardHandler))
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("New = %v, want error %v", err, tt.wantErr)
 			}

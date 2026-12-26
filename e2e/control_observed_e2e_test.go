@@ -123,9 +123,7 @@ func TestControlPausesARecordedScenarioOnAFullDisk(t *testing.T) {
 	if free < 4*filler {
 		t.Skipf("%s has %d bytes free: too few to try", os.TempDir(), free)
 	}
-	srv := harness.Start(t, harness.EditConfig(func(text string) string {
-		return strings.Replace(text, "min_free_bytes = 2147483648\n", fmt.Sprintf("min_free_bytes = %d\n", free-margin), 1)
-	}))
+	srv := harness.Start(t, harness.Setting(fmt.Sprintf("observer.min_free_bytes = %d", free-margin)))
 	ctx := context.Background()
 	const id = "e2e-full-disk"
 	createAndDeploy(t, srv, id)

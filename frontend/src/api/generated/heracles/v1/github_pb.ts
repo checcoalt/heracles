@@ -276,8 +276,7 @@ export type GitHubSession = Message<"heracles.v1.GitHubSession"> & {
 
   /**
    * How often the client should re-read the session while an account is
-   * connected (github session_poll_interval), and while an attempt is in
-   * progress (attempt_poll_interval).
+   * connected, and while an attempt is in progress.
    *
    * @generated from field: int64 session_poll_interval_ms = 9;
    */

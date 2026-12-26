@@ -56,7 +56,7 @@ Color is off when `NO_COLOR` is set to a non-empty value (<https://no-color.org>
 
 - **Bash.** `scripts/utils.sh` blanks every palette variable once, when it is sourced, if `NO_COLOR` is non-empty or `[[ ! -t 1 ]]`. Every call site then prints plain text with no change.
 - **Go.** `logging.ColorsEnabled(w)` returns false when `NO_COLOR` is non-empty, when `w` is not an `*os.File`, or when the file is not a character device.
-- **Console log.** `logging.New` follows the `color` key of the [`[logging]` section](config-reference.md#logging), overridden only by `NO_COLOR`, and has no terminal detection: the operator's choice stands. Extra writers never receive ANSI codes.
+- **Console log.** `logging.New` colors text output by the same rule, asked of standard output; JSON is never colored. Extra writers never receive ANSI codes.
 
 ## Tags
 

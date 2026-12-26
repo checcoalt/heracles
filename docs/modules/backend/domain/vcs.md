@@ -48,7 +48,6 @@ classDiagram
         +MaxFiles int
         +MaxFileBytes int64
         +MaxTotalBytes int64
-        +MaxPathBytes int
     }
     class Provenance {
         +Tree string
@@ -152,13 +151,13 @@ flowchart LR
     vcs -- "types, sentinels, hashes" --> gitstore
 ```
 
-- **Configuration.** The package reads no configuration; callers pass the values. They come from [`[vcs]`](../../../config-reference.md#vcs) (`subtree_max_files`, `subtree_max_file_bytes`, `subtree_max_bytes` and `subtree_max_path_bytes` for `SubtreeLimits`, `branch_name_max_bytes` for `ValidateBranchName`) and [`[github]`](../../../config-reference.md#github) (`remote_stale_after` for `RemoteFreshness`).
+- **Configuration.** The package reads no configuration; callers pass the values. They come from [`[vcs]`](../../../config-reference.md#vcs) (`subtree_max_files`, `subtree_max_file_bytes` and `subtree_max_bytes` for `SubtreeLimits`). The longest path (`MaxPathBytes`) and branch name are constants.
 - **Host resources.** None directly. `ApplyRefMovesAt` opens a bare repository on disk through the opener it is given.
 - **Logging.** None. The rules are pure, and the store operations behind the interfaces trace in the adapter.
 
 ## Invariants and errors
 
-- A branch name accepted by `ValidateBranchName` passes git's `check-ref-format --branch` rules, does not start with `refs/` and fits the configured length; a refusal wraps `ErrInvalidBranchName`.
+- A branch name accepted by `ValidateBranchName` passes git's `check-ref-format --branch` rules, does not start with `refs/` and has at most 200 bytes; a refusal wraps `ErrInvalidBranchName`.
 - A scenario path is `.` or a clean relative slash path that every supported filesystem accepts; `""` is never the root. A refusal wraps `ErrInvalidScenarioPath`.
 - A subtree accepted by `CheckPortability` holds only regular and executable files, can be checked out on ext4, APFS and NTFS without two entries merging, and can be hashed and stored by the adapter's tree builder; a refusal wraps `ErrUnsupportedContent`.
 - `IsLFSPointer` recognises a Git LFS pointer from its first `LFSProbeBytes` bytes, so `domain/scenario/storage` refuses a pointer with `ErrUnsupportedContent` when it stages a subtree, instead of importing it as the file's content.

@@ -38,16 +38,11 @@ type fixture struct {
 // readySettings are the settings every test starts from.
 func readySettings() githubauth.Settings {
 	return githubauth.Settings{
-		State:               githubauth.IntegrationReady,
-		RetryLimit:          2,
-		RetryBackoff:        2 * time.Second,
-		RefreshMargin:       5 * time.Minute,
-		SessionIdleTimeout:  2 * time.Hour,
-		SessionMaxLifetime:  12 * time.Hour,
-		MaxSessions:         4,
-		SessionPollInterval: 5 * time.Second,
-		AttemptPollInterval: 2 * time.Second,
-		RotationGrace:       20 * time.Second,
+		State:              githubauth.IntegrationReady,
+		SessionIdleTimeout: 2 * time.Hour,
+		SessionMaxLifetime: 12 * time.Hour,
+		MaxSessions:        4,
+		RotationGrace:      20 * time.Second,
 	}
 }
 
@@ -274,7 +269,7 @@ func TestSessionsAreCreatedResumedAndIsolated(t *testing.T) {
 	if oa.NewCookie == "" || oa.CSRFToken == "" || oa.Snapshot.Status != githubauth.StatusUnauthenticated || oa.Snapshot.Integration.State != githubauth.IntegrationReady {
 		t.Fatalf("first open = %+v", oa)
 	}
-	if oa.Snapshot.SessionPollInterval != 5*time.Second || oa.Snapshot.AttemptPollInterval != 2*time.Second || !oa.Snapshot.SessionExpiresAt.Equal(start.Add(12*time.Hour)) {
+	if !oa.Snapshot.SessionExpiresAt.Equal(start.Add(12 * time.Hour)) {
 		t.Fatalf("served intervals and expiry = %+v", oa.Snapshot)
 	}
 	// A second tab of the same profile resumes the same session.
@@ -639,7 +634,7 @@ func TestPollingGivesUpAfterTheRetryLimit(t *testing.T) {
 	})
 	b := f.newBrowser()
 	f.start(b)
-	for i := 0; i < 3; i++ {
+	for i := range 4 {
 		f.tick(5 * time.Second)
 		f.waitCall(githubauthtest.MethodPoll)
 		if i == 0 {
@@ -735,7 +730,7 @@ func TestIdentityVerificationRetriesTransientFailures(t *testing.T) {
 	if snap := f.waitFor(b, "verifying", func(s githubauth.Snapshot) bool { return s.Attempt.Status == githubauth.AttemptVerifying }); snap.Status != githubauth.StatusAuthorizing {
 		t.Fatalf("verifying = %+v", snap)
 	}
-	f.tick(2 * time.Second) // the configured back-off
+	f.tick(2 * time.Second) // the back-off
 	f.waitCall(githubauthtest.MethodUser)
 	f.tick(3 * time.Second) // the rate limit's wait, longer than the back-off
 	f.waitCall(githubauthtest.MethodUser)

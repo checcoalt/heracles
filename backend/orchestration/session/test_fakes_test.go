@@ -823,7 +823,6 @@ func testDeployment() deployment.ManagerConfig {
 			deployment.FrameworkOpenPLC:  {Ref: "ghcr.io/autonomy-logic/openplc-runtime:test"},
 			deployment.FrameworkHardware: {Ref: "alpine:test", Cmd: []string{"sleep", "infinity"}},
 		},
-		FailureLogLines:  20,
 		DefaultPidsLimit: 512,
 
 		Egress:         openBoundary{},

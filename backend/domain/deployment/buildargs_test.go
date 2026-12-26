@@ -127,7 +127,7 @@ func TestBuildImagesPassesOverridesAndRefusesUndeclared(t *testing.T) {
 func TestOpenPLCCompilerRefusesUndeclaredBuildArg(t *testing.T) {
 	f := &fakeDeployer{}
 	image := FrameworkImage{Ref: testOpenPLCImage, ContextDir: buildContext(t, "ARG UV_IMAGE=uv\n"), BuildArgs: map[string]string{"NOPE": "x"}}
-	_, err := NewOpenPLCCompiler(f, testHomeID, image, time.Second, testOpenPLCProjectMaxBytes, 512, 20).Program(context.Background(), openPLCProject(t, "a"))
+	_, err := NewOpenPLCCompiler(f, testHomeID, image, time.Second, testOpenPLCProjectMaxBytes, 512).Program(context.Background(), openPLCProject(t, "a"))
 	if err == nil || !strings.Contains(err.Error(), "NOPE") || len(f.built) != 0 || len(f.deployed) != 0 {
 		t.Fatalf("Program = %v, built %v, deployed %d; want a refusal first", err, f.built, len(f.deployed))
 	}

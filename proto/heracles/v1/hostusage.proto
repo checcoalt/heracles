@@ -9,9 +9,8 @@ package heracles.v1;
 
 // HostUsageService reports host-wide CPU, memory and disk usage.
 service HostUsageService {
-  // Sample takes one snapshot. It blocks for the configured
-  // CPU sample window (host_usage.sample_window) between two /proc/stat
-  // reads; clients poll it.
+  // Sample takes one snapshot. It blocks for half a second,
+  // between the two /proc/stat reads of the CPU figures; clients poll it.
   rpc Sample(SampleRequest) returns (HostUsage);
 }
 

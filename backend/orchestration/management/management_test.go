@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"heracles/backend/config"
 	"heracles/backend/domain/scenario/storage"
@@ -42,8 +41,8 @@ func testMgmtConfig(scenariosDir, nodeTypesDir, customNodeTypesDir string) *conf
 			NodeTypesDir:       nodeTypesDir,
 			CustomNodeTypesDir: customNodeTypesDir,
 		},
-		Management: config.Management{ImportMaxBytes: 1 << 20, DownloadChunkBytes: 4096, MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
-		VCS:        config.VCS{SubtreeMaxFiles: 1000, SubtreeMaxFileBytes: 1 << 20, SubtreeMaxBytes: 1 << 20, SubtreeMaxPathBytes: 1024},
+		Management: config.Management{MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
+		VCS:        config.VCS{SubtreeMaxFiles: 1000, SubtreeMaxFileBytes: 1 << 20, SubtreeMaxBytes: 1 << 20},
 	}
 }
 
@@ -70,7 +69,7 @@ func newLibrary(t *testing.T, cfg *config.AppConfig) *Library {
 		t.Fatalf("ReadProtocols: %v", err)
 	}
 	repo := storage.NewRepository(cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir, protocols)
-	coord, err := sources.New(t.Context(), repo, nil, slog.New(slog.DiscardHandler), time.Hour)
+	coord, err := sources.New(t.Context(), repo, nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("sources.New: %v", err)
 	}
@@ -78,7 +77,7 @@ func newLibrary(t *testing.T, cfg *config.AppConfig) *Library {
 }
 
 // testFreeBytes is the free space the test libraries' disk probe reports.
-const testFreeBytes = 4096
+const testFreeBytes = 16 << 20
 
 // fakeDisk is a DiskProbe answering every path with free and err.
 type fakeDisk struct {

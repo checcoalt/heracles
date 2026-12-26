@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,13 +83,13 @@ func TestPutConfigListsAndRemovals(t *testing.T) {
 	cfg.Hardware.Devices = map[string]string{"mcu-a": "/dev/ttyACM0"}
 	o, _ := configOrchestrator(t, cfg)
 	view, err := o.PutConfig(t.Context(), map[string]string{"hardware.devices.mcu-b": "/dev/ttyACM1"},
-		map[string][]string{"hardware.idle_cmd": {"iw", "a,b"}}, []string{"hardware.devices.mcu-a"})
+		map[string][]string{"vcs.local_repository_roots": {"/r", "/a,b"}}, []string{"hardware.devices.mcu-a"})
 	if err != nil {
 		t.Fatalf("PutConfig: %v", err)
 	}
-	want := config.Hardware{Image: cfg.Hardware.Image, IdleCmd: []string{"iw", "a,b"}, Devices: map[string]string{"mcu-b": "/dev/ttyACM1"}, HandshakeTimeout: time.Second}
-	if !reflect.DeepEqual(view.Saved.Hardware, want) {
-		t.Fatalf("saved hardware = %+v, want %+v", view.Saved.Hardware, want)
+	want := config.Hardware{Image: cfg.Hardware.Image, Devices: map[string]string{"mcu-b": "/dev/ttyACM1"}, HandshakeTimeout: time.Second}
+	if roots := view.Saved.VCS.LocalRepositoryRoots; !reflect.DeepEqual(view.Saved.Hardware, want) || !slices.Equal(roots, []string{"/r", "/a,b"}) {
+		t.Fatalf("saved = %+v and roots %q, want %+v and both roots", view.Saved.Hardware, roots, want)
 	}
 }
 
@@ -107,7 +108,7 @@ func TestPutConfigRefusals(t *testing.T) {
 	}{
 		{"invalid value", map[string]string{"logging.level": "loud"}, nil, nil, "config: logging.level"},
 		{"unknown path", map[string]string{"logging.nope": "x"}, nil, nil, "logging.nope"},
-		{"a list given as a value and as a list", map[string]string{"hardware.idle_cmd": "iw"}, map[string][]string{"hardware.idle_cmd": {"iw"}}, nil, "hardware.idle_cmd"},
+		{"a list given as a value and as a list", map[string]string{"api.allowed_origins": "x"}, map[string][]string{"api.allowed_origins": {"x"}}, nil, "api.allowed_origins"},
 		{"unknown entry", nil, nil, []string{"hardware.devices.missing"}, "hardware.devices.missing"},
 		{"scenarios on a disk not mounted", map[string]string{"paths.scenarios_dir": "/nonexistent/disk/scenarios"}, nil, nil, "config: paths.scenarios_dir"},
 		{"a missing catalog", map[string]string{"paths.tutorials_dir": "/nonexistent"}, nil, nil, "config: paths.tutorials_dir"},
@@ -170,7 +171,8 @@ func TestPutConfigScenariosDirDoesNotReachLibrary(t *testing.T) {
 }
 
 // TestDeploymentConfigCarriesTheImages checks each [deployment.images] table
-// reaches the framework image the deployment knows by the same name.
+// reaches the framework image the deployment knows by the same name, and that the
+// container of a hardware node gets a command that keeps it alive.
 func TestDeploymentConfigCarriesTheImages(t *testing.T) {
 	image := func(name string) config.Image {
 		return config.Image{Image: name + ":1", Context: "runners/" + name, Dockerfile: name + "/Dockerfile", BuildArgs: map[string]string{"A": name}}
@@ -186,6 +188,10 @@ func TestDeploymentConfigCarriesTheImages(t *testing.T) {
 		if !reflect.DeepEqual(framework[key], want) {
 			t.Errorf("%s image = %+v, want %+v", key, framework[key], want)
 		}
+	}
+	want := deployment.FrameworkImage{Ref: cfg.Hardware.Image, Cmd: []string{"sleep", "infinity"}}
+	if got := framework[deployment.FrameworkHardware]; !reflect.DeepEqual(got, want) {
+		t.Errorf("hardware image = %+v, want %+v", got, want)
 	}
 }
 

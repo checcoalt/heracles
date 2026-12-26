@@ -17,7 +17,6 @@ var optionalKeys = map[string]bool{
 	"deployment.pull_always":       true,
 	"github.enabled":               true,
 	"github.use_environment_proxy": true,
-	"logging.color":                true,
 	"observer.model_proxy.enabled": true,
 	// Lists, paths and names whose absence means none or a default.
 	"paths.frontend_dist_dir":              true,

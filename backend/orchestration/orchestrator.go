@@ -153,7 +153,7 @@ func New(cfg *config.AppConfig, configFile *config.File, a Adapters, coord *sour
 		radioLinks: a.RadioLinks,
 		portProbe:  a.PortProbe,
 		compiler: deployment.NewOpenPLCCompiler(a.Deployer, home, builtImages(cfg)[deployment.FrameworkOpenPLC], cfg.Deployment.OpenPLCCompileTimeout,
-			cfg.Deployment.OpenPLCProjectMaxBytes, cfg.Deployment.DefaultPidsLimit, cfg.Deployment.FailureLogLines),
+			cfg.Deployment.OpenPLCProjectMaxBytes, cfg.Deployment.DefaultPidsLimit),
 		canMedium: a.CANMedium,
 		egress:    a.Egress,
 		resolver:  a.Resolver,
@@ -324,11 +324,12 @@ func builtImages(cfg *config.AppConfig) map[deployment.FrameworkImageKey]deploym
 	return built
 }
 
-// deploymentConfig maps the configuration onto a deployment manager's.
+// deploymentConfig maps the configuration onto a deployment manager's. A hardware
+// node's container only holds the network namespace of its port, so it sleeps.
 func (o *Orchestrator) deploymentConfig() deployment.ManagerConfig {
 	cfg := o.cfg
 	framework := builtImages(cfg)
-	framework[deployment.FrameworkHardware] = deployment.FrameworkImage{Ref: cfg.Hardware.Image, Cmd: cfg.Hardware.IdleCmd}
+	framework[deployment.FrameworkHardware] = deployment.FrameworkImage{Ref: cfg.Hardware.Image, Cmd: []string{"sleep", "infinity"}}
 	return deployment.ManagerConfig{
 		Home:      o.home,
 		Framework: framework,
@@ -341,8 +342,6 @@ func (o *Orchestrator) deploymentConfig() deployment.ManagerConfig {
 			Format:               cfg.Logging.Format,
 			IOSnapshotIntervalMs: cfg.Logging.IOSnapshotInterval.Milliseconds(),
 		},
-		FailureLogLines:    cfg.Deployment.FailureLogLines,
-		OpenPLCStep:        cfg.Deployment.OpenPLCStep,
 		BusExchangeTimeout: cfg.Signal.ExchangeTimeout,
 		OpenPLCCompiler:    o.compiler,
 		DefaultPidsLimit:   cfg.Deployment.DefaultPidsLimit,
@@ -519,6 +518,14 @@ func (o *Orchestrator) deployBus(ctx context.Context, d *deploy) *events.EventBu
 	return events.NewEventBus(file)
 }
 
+const (
+	// opcuaKeyBits is the RSA key size of the scenario PKI behind secured OPC UA
+	// bindings, which Basic256Sha256 and the Aes profiles want of 2048 to 4096 bits.
+	opcuaKeyBits = 2048
+	// opcuaValidity is how long a certificate of that PKI is valid.
+	opcuaValidity = 10 * 365 * 24 * time.Hour
+)
+
 // prepare is the first step of d's startup (session.Config.Prepare): it refuses a
 // scenario that cannot run, claims what it takes on the host (admit), and opens its
 // observer run, last, so a refused deploy leaves none.
@@ -536,7 +543,7 @@ func (o *Orchestrator) prepare(ctx context.Context, d *deploy) (session.Prepared
 	if err != nil {
 		return session.Prepared{}, err
 	}
-	pki := deployment.OpcuaPKIConfig{KeyBits: o.cfg.Deployment.OpcuaKeyBits, Validity: o.cfg.Deployment.OpcuaCertificateValidity}
+	pki := deployment.OpcuaPKIConfig{KeyBits: opcuaKeyBits, Validity: opcuaValidity}
 	if err := deployment.EnsureOpcuaPKI(d.pkiDir(), sc.Nodes, pki, time.Now()); err != nil {
 		return session.Prepared{}, fmt.Errorf("opcua pki: %w", err)
 	}
@@ -585,10 +592,14 @@ func (o *Orchestrator) admit(ctx context.Context, d *deploy) (*schema.Scenario, 
 	return &sc, plan, cmp.Or(err, notDeployable(problems))
 }
 
+// observerChunkBytes is the size at which every append-only stream of a run is split
+// into numbered files.
+const observerChunkBytes = 45 << 20
+
 // openRun opens d's observer run on source, noting in it, when sourceErr says so,
 // that its sources could not be fully identified, which never refuses the deploy.
 func (o *Orchestrator) openRun(ctx context.Context, d *deploy, source *observer.Source, sourceErr error) (*observer.Run, error) {
-	run, err := observer.Open(ctx, d.dir, d.id, source, time.Now(), o.cfg.Observer.ChunkBytes)
+	run, err := observer.Open(ctx, d.dir, d.id, source, time.Now(), observerChunkBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -597,6 +608,14 @@ func (o *Orchestrator) openRun(ctx context.Context, d *deploy, source *observer.
 	}
 	return run, nil
 }
+
+const (
+	// readyInterval is how often a vm node's guest is probed until it is ready.
+	readyInterval = 2 * time.Second
+	// spaceCheckInterval is how often a recorded scenario checks the free space of
+	// its disk.
+	spaceCheckInterval = time.Second
+)
 
 // sessionConfig assembles d's session from the configuration, logging to logger.
 func (o *Orchestrator) sessionConfig(d *deploy, logger *slog.Logger) session.Config {
@@ -615,7 +634,7 @@ func (o *Orchestrator) sessionConfig(d *deploy, logger *slog.Logger) session.Con
 		VMDir:                cfg.Paths.VMDir,
 		PKIDir:               d.pkiDir(),
 		ReadyTimeout:         cfg.Deployment.ReadinessTimeout,
-		ReadyInterval:        cfg.Deployment.ReadinessInterval,
+		ReadyInterval:        readyInterval,
 		VMMonitorTimeout:     cfg.Deployment.VMMonitorTimeout,
 		VMSnapshotTimeout:    cfg.Deployment.VMSnapshotTimeout,
 		Capturer:             o.capturer,
@@ -630,13 +649,11 @@ func (o *Orchestrator) sessionConfig(d *deploy, logger *slog.Logger) session.Con
 			},
 			// #nosec G115 -- validated positive.
 			Low: uint64(cfg.Diagnostics.MinFreeBytes), Reserve: uint64(cfg.Observer.MinFreeBytes),
-			CheckInterval: cfg.Observer.SpaceCheckInterval,
+			CheckInterval: spaceCheckInterval,
 		},
 		SignalMaxConns:     cfg.Signal.MaxConnections,
 		SignalStartMargin:  cfg.Signal.StartMargin,
 		SignalStartTimeout: cfg.Signal.StartTimeout,
-		CANTxQueueFrames:   cfg.CAN.TxQueueFrames,
-		CANRestart:         cfg.CAN.Restart,
 		Logger:             logger,
 	}
 }

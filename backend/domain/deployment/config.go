@@ -65,10 +65,6 @@ type ManagerConfig struct {
 	Framework map[FrameworkImageKey]FrameworkImage
 	Hardware  HardwareConfig
 	Logging   LoggingConfig
-	// FailureLogLines is how many log lines of a failed container an error quotes.
-	FailureLogLines int
-	// OpenPLCStep is an openplc node's bus sync step when it sets none.
-	OpenPLCStep time.Duration
 	// BusExchangeTimeout bounds a runner's request to the field bus.
 	BusExchangeTimeout time.Duration
 	// OpenPLCCompiler compiles Editor projects; every scenario shares it.

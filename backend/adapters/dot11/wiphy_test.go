@@ -81,15 +81,15 @@ func TestRadioIfaceNeedsExactlyOne(t *testing.T) {
 // TestCheckModuleNotLoaded allows a Load only while the module is absent and
 // reports a sysfs read failure instead of taking it as absence.
 func TestCheckModuleNotLoaded(t *testing.T) {
-	if err := checkModuleNotLoaded(fstest.MapFS{"vcan/refcnt": {Data: []byte("0\n")}}, "mac80211_hwsim"); err != nil {
+	if err := checkModuleNotLoaded(fstest.MapFS{"vcan/refcnt": {Data: []byte("0\n")}}); err != nil {
 		t.Fatalf("absent module = %v, want nil", err)
 	}
 	resident := fstest.MapFS{"mac80211_hwsim/parameters/radios": {Data: []byte("2\n")}}
-	err := checkModuleNotLoaded(resident, "mac80211_hwsim")
+	err := checkModuleNotLoaded(resident)
 	if !errors.Is(err, errModuleResident) || !strings.Contains(err.Error(), "modprobe -r mac80211_hwsim") {
 		t.Fatalf("resident module = %v, want errModuleResident naming the module", err)
 	}
-	if err := checkModuleNotLoaded(errFS{}, "mac80211_hwsim"); err == nil || errors.Is(err, errModuleResident) {
+	if err := checkModuleNotLoaded(errFS{}); err == nil || errors.Is(err, errModuleResident) {
 		t.Fatalf("unreadable sysfs = %v, want a read error", err)
 	}
 }

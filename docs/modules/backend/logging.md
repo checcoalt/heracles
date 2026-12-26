@@ -91,7 +91,7 @@ An adapter keeps its own default logger, built at startup, and passes it as the 
 
 ## Boundaries
 
-- **Configuration:** the caller passes the [`[logging]`](../../config-reference.md#logging) keys `level`, `format` and `color` to `New`. The package does not read `config.toml` itself, and it does not use `io_snapshot_interval` (that key goes to the node runner).
+- **Configuration:** the caller passes the [`[logging]`](../../config-reference.md#logging) keys `level` and `format` to `New`; color follows standard output (`ColorsEnabled`). The package does not read `config.toml` itself, and it does not use `io_snapshot_interval` (that key goes to the node runner).
 - **Environment:** a non-empty `NO_COLOR` disables color in `New` and in `ColorsEnabled`.
 - **Host resources:** writes to the process's stdout. `ColorsEnabled` runs `Stat` on the writer it is given.
 - **Level conventions:** which layer logs at which level is set out in the [CLI output conventions](../../cli-output.md).

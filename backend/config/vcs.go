@@ -20,36 +20,26 @@ type VCS struct {
 	// is empty no commit is recorded.
 	AuthorName  string `toml:"author_name"`
 	AuthorEmail string `toml:"author_email"`
-	// ImportMaxBytes caps the object bytes replicated from a source
-	// repository.
-	ImportMaxBytes int64 `toml:"import_max_bytes"`
-	// ImportMaxObjects caps the objects replicated the same way.
-	ImportMaxObjects int64 `toml:"import_max_objects"`
+	// TransferMaxBytes caps the bytes one Git operation moves: those of the
+	// objects copied from a local repository, read from GitHub or pushed to it.
+	TransferMaxBytes int64 `toml:"transfer_max_bytes"`
+	// TransferMaxObjects caps the objects copied or fetched the same way.
+	TransferMaxObjects int64 `toml:"transfer_max_objects"`
 	// SubtreeMaxFiles caps the files of a scenario imported, applied to src/, or
 	// committed, and the entries of an imported archive.
 	SubtreeMaxFiles int `toml:"subtree_max_files"`
 	// SubtreeMaxFileBytes caps one file of such a scenario.
 	SubtreeMaxFileBytes int64 `toml:"subtree_max_file_bytes"`
-	// SubtreeMaxBytes caps the sum of the sizes of its files.
+	// SubtreeMaxBytes caps the sum of the sizes of its files, and an archive
+	// uploaded to be imported.
 	SubtreeMaxBytes int64 `toml:"subtree_max_bytes"`
-	// SubtreeMaxPathBytes caps one slash path in it, relative to src/.
-	SubtreeMaxPathBytes int `toml:"subtree_max_path_bytes"`
-	// BranchNameMaxBytes caps a branch name, which becomes a file path.
-	BranchNameMaxBytes int `toml:"branch_name_max_bytes"`
 	// DiffMaxBytes caps the unified diff text shown for one file, and for all
 	// those of a commit preparation together.
 	DiffMaxBytes int64 `toml:"diff_max_bytes"`
-	// DiffMaxFileBytes is the largest file that gets a textual diff.
-	DiffMaxFileBytes int64 `toml:"diff_max_file_bytes"`
 	// DiffTimeout caps the time spent computing that text.
 	DiffTimeout time.Duration `toml:"diff_timeout"`
 	// OperationTimeout bounds one local version-control operation.
 	OperationTimeout time.Duration `toml:"operation_timeout"`
-	// PreparationTTL is how long a commit preparation stays valid without
-	// being committed.
-	PreparationTTL time.Duration `toml:"preparation_ttl"`
-	// CommitMessageMaxBytes caps a commit message.
-	CommitMessageMaxBytes int `toml:"commit_message_max_bytes"`
 	// HistoryPageSize caps the commits a history lists.
 	HistoryPageSize int `toml:"history_page_size"`
 }
@@ -69,19 +59,14 @@ func (v VCS) validate() error {
 		}
 	}
 	return cmp.Or(
-		positive("vcs.import_max_bytes", v.ImportMaxBytes),
-		positive("vcs.import_max_objects", v.ImportMaxObjects),
+		positive("vcs.transfer_max_bytes", v.TransferMaxBytes),
+		positive("vcs.transfer_max_objects", v.TransferMaxObjects),
 		positive("vcs.subtree_max_files", v.SubtreeMaxFiles),
 		positive("vcs.subtree_max_file_bytes", v.SubtreeMaxFileBytes),
 		positive("vcs.subtree_max_bytes", v.SubtreeMaxBytes),
-		positive("vcs.subtree_max_path_bytes", v.SubtreeMaxPathBytes),
-		positive("vcs.branch_name_max_bytes", v.BranchNameMaxBytes),
 		positive("vcs.diff_max_bytes", v.DiffMaxBytes),
-		positive("vcs.diff_max_file_bytes", v.DiffMaxFileBytes),
 		positive("vcs.diff_timeout", v.DiffTimeout),
 		positive("vcs.operation_timeout", v.OperationTimeout),
-		positive("vcs.preparation_ttl", v.PreparationTTL),
-		positive("vcs.commit_message_max_bytes", v.CommitMessageMaxBytes),
 		positive("vcs.history_page_size", v.HistoryPageSize),
 	)
 }

@@ -93,8 +93,8 @@ func (s *Service) onGitHub(ctx context.Context, auth RemoteAuthorization, call f
 
 // transferLimits are the configured bounds of one remote transfer.
 func (s *Service) transferLimits() domainvcs.TransferLimits {
-	g := s.cfg.GitHub
-	return domainvcs.TransferLimits{MaxBytes: g.FetchMaxBytes, MaxPushBytes: g.PushMaxBytes, MaxObjects: g.FetchMaxObjects, MaxObjectBytes: g.ObjectMaxBytes, MaxMessageBytes: g.RemoteMessageMaxBytes}
+	v := s.cfg.VCS
+	return domainvcs.TransferLimits{MaxBytes: v.TransferMaxBytes, MaxObjects: v.TransferMaxObjects}
 }
 
 // withGit runs call on the Git endpoint of repo, with the authorization's token
@@ -224,7 +224,7 @@ func (s *Service) InspectRemoteRepository(ctx context.Context, auth RemoteAuthor
 // ListRemoteScenarios lists the scenarios committed on branch of a GitHub
 // repository, from the branch's tree listing; nothing is downloaded.
 func (s *Service) ListRemoteScenarios(ctx context.Context, auth RemoteAuthorization, owner, name, branch string) (RemoteScenarioList, error) {
-	if err := s.validateBranch(branch); err != nil {
+	if err := domainvcs.ValidateBranchName(branch); err != nil {
 		return RemoteScenarioList{}, err
 	}
 	var tree domaingithub.Tree

@@ -26,15 +26,14 @@ classDiagram
     class options {
         github bool
         browser bool
-        editing editingTimings
-        editConfig func
+        settings string[]
     }
     class Option {
         <<function>>
         WithGitHub()
         AsBrowser()
-        WithUnreachableAfter(duration)
-        EditConfig(edit)
+        WithTutorials(dir)
+        Setting(line)
     }
     class harness {
         <<package>>
@@ -51,7 +50,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Server` | One running backend process: a Connect client per service, its origin, its home, and everything it printed. |
-| `Option` | Adjusts one `Start`: GitHub integration on, browser Origin on every call, short editing timings, or an edit of the home's `config.toml`. |
+| `Option` | Adjusts one `Start`: GitHub integration on, browser Origin on every call, another tutorial catalog, or a key of the home's `config.toml`. |
 | `options` | What the options set; `writeConfig` turns it into the server's `config.toml`. |
 | `syncBuffer` | The process's stdout and stderr, safe for concurrent writes and reads. |
 
@@ -70,7 +69,7 @@ sequenceDiagram
     T->>H: Start(t, opts)
     H->>G: prebuilt binary, or build backend/cmd/heracles (once per test binary)
     H->>H: new home under the OS temp dir
-    H->>H: writeConfig: checkout config.toml, test keys patched
+    H->>H: writeConfig: the keys of a test server
     H->>B: exec with HERACLES_HOME
     loop every 200 ms, up to 30 s
         H->>B: ControlService.GetConfig
@@ -90,15 +89,14 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    T["config.toml of the checkout"] --> P["patchConfig"]
-    P -->|"storage and work dirs under home"| C["home/config.toml"]
+    P["writeConfig"] -->|"images tagged e2e"| C["home/config.toml"]
     P -->|"api.address on a free loopback port"| C
     P -->|"github.enabled false, or true with a client ID of its own"| C
-    P -->|"tutorial catalog and editing timings, when asked"| C
-    P -->|"EditConfig, last"| C
+    P -->|"Setting, WithTutorials"| C
+    C -->|"read over"| T["config.toml of the checkout"]
 ```
 
-Every other key keeps its shipped value, so the suite runs the real defaults: image tags, timeouts, the node, protocol and tutorial libraries of the checkout. `WithTutorials` points the tutorial catalog at a directory of the checkout instead: the synchronized-start and catalog tests use `e2e/testdata/tutorials`, one chapter embedding the templates they deploy, so they never depend on the catalog the checkout ships. A key the harness sets that the template lacks is an error; `harness/config_test.go` runs that check against the checkout's `config.toml` without root, so a renamed key fails the standard test pass.
+Every other key has its default, so the suite runs the real ones: timeouts, storage in the home, the node, protocol and tutorial libraries of the checkout. `WithTutorials` points the tutorial catalog at a directory of the checkout instead: the synchronized-start and catalog tests use `e2e/testdata/tutorials`, one chapter embedding the templates they deploy, so they never depend on the catalog the checkout ships.
 
 ### A test
 
@@ -137,7 +135,7 @@ Not covered here: the GitHub device flow and remote Git operations (they need re
 
 ## Boundaries
 
-- **Configuration:** the harness rewrites, in the [configuration](../config-reference.md) template, `[paths]` `scenarios_dir`, `custom_node_types_dir`, `vm_dir`; `[api]` `address`; `[management]` `upload_dir`; `[vcs]` `local_repository_roots`; `[wireless]` `work_dir`; `[github]` `enabled`, `client_id`; and with `WithTutorials` `[paths]` `tutorials_dir`.
+- **Configuration:** the home's [`config.toml`](../config-reference.md) sets the `image` of each `[deployment.images.<image>]`, `[api]` `address`, `[github]` `enabled` and `client_id`, and what the options add.
 - **Environment variables:** `HERACLES_E2E_HOST_PRUNE=1` enables the prune test; the backend inherits the test's environment.
 - **Host resources:** every server labels its containers and networks `heracles.home=<id>` (the first 8 hex digits of the SHA-256 of its absolute scenarios directory), names them `heracles-<home>-<scenario>-<node>` and owns the nftables table `heracles-<home>`; its startup sweep removes only its own home's leftovers. Each test's home is new, so the suite can run beside a live Heracles on the same host, and the tests look up their containers through their `scenario_id`, which only this instance's carry. Tests still run one at a time. Containers, veths, namespaces and captures belong to the server and go with its stop. The prune test, when enabled, removes every stopped container and unused network of the Docker host that no scenario owns.
 
@@ -165,7 +163,7 @@ Without the `.backend` file, the harness compiles one itself, which needs `go` o
 
 - Every server has its own home, port and configuration; nothing of the checkout's `scenarios/` or the operator's home is touched.
 - A server is always stopped with SIGTERM; a non-zero exit, or one past the 90 s stop limit, fails the test, and the backend's output is logged for every failed test.
-- A key the harness patches missing from `config.toml` fails `Start`, and the harness unit tests, rather than starting a server on an unpatched configuration.
+- A key of the harness or of a test that the backend does not know stops the server's start, which fails the test.
 - A binary the harness compiled is removed after the run; a prebuilt one is left alone.
 
 ## Tests

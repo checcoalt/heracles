@@ -165,7 +165,7 @@ The collectors tell what they could not record through the `tell` callback they 
 
 ## Boundaries
 
-- Configuration: the package receives its values as parameters. The orchestrator passes `chunk_bytes` to `Open`; the session passes `signal_sample_interval` and `media_queue_records`. All three are in [`[observer]`](../../../config-reference.md#observer).
+- Configuration: the package receives its values as parameters. The orchestrator passes the size of a stream's files to `Open`; the session passes `signal_sample_interval` and `media_queue_records`, both in [`[observer]`](../../../config-reference.md#observer).
 - Logging: `Open`, `Close`, `Note`, the `Record*` functions, `CollectFiles` and the readers of recorded runs take a `ctx` first and trace their outcome at TRACE through the logger it carries ([logging](../logging.md)); the log followers trace through the `ctx` given to `NewLogFollowers`. The streaming collectors report problems to their `tell` callback instead, and the package logs nothing above TRACE.
 - Host resources: the scenario's `observed/` tree, with directories `0750` and files `0600`; the packet sockets the `capture.Opener` opens inside node namespaces; the containers' log streams and tar copies, through the functions the session passes in.
 

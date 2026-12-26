@@ -230,7 +230,7 @@ for event in h.control.Events(request, timeout=60):
 
 ## Boundaries
 
-The SDK reads no configuration of its own. Backend keys that shape what it sees: [`api.address`](../../config-reference.md#api), [`management.max_file_bytes`](../../config-reference.md#management) (the largest `put_file`), [`observer.chunk_bytes`](../../config-reference.md#observer) (the size at which run streams split into numbered files) and [`observer.actor_workspace`](../../config-reference.md#observer) (what a run copies out of an `actor` node at teardown). On the controller's host it writes only where `Run.download` is told to. It does not print and does not configure logging; two decision points log at DEBUG through `logging.getLogger(__name__)`.
+The SDK reads no configuration of its own. Backend keys that shape what it sees: [`api.address`](../../config-reference.md#api), [`management.max_file_bytes`](../../config-reference.md#management) (the largest `put_file`) and [`observer.actor_workspace`](../../config-reference.md#observer) (what a run copies out of an `actor` node at teardown). On the controller's host it writes only where `Run.download` is told to. It does not print and does not configure logging; two decision points log at DEBUG through `logging.getLogger(__name__)`.
 
 ## Invariants and errors
 

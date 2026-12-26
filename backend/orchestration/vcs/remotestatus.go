@@ -45,6 +45,9 @@ type cachedRelation struct {
 	rel           domainvcs.Relation
 }
 
+// remoteStaleAfter is how long a verified remote state is shown as current.
+const remoteStaleAfter = 15 * time.Minute
+
 // remoteStatus reads scenario id's remote state, with the selected branch of
 // binding at commit head. The caller holds the scenario lock.
 func (s *Service) remoteStatus(ctx context.Context, id string, binding Binding, store domainvcs.Store, head string) (*RemoteStatus, error) {
@@ -55,7 +58,7 @@ func (s *Service) remoteStatus(ctx context.Context, id string, binding Binding, 
 	rs := &RemoteStatus{
 		VerifiedAt: state.VerifiedAt,
 		FailedAt:   state.FailedAt,
-		Freshness:  domainvcs.RemoteFreshness(state.VerifiedAt, state.FailedAt, s.now(), s.cfg.GitHub.RemoteStaleAfter),
+		Freshness:  domainvcs.RemoteFreshness(state.VerifiedAt, state.FailedAt, s.now(), remoteStaleAfter),
 	}
 	compare := func(branch string) (*Comparison, error) {
 		c, err := s.compare(id, store, head, branch)

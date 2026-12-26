@@ -54,11 +54,12 @@ type Probe interface {
 	DiskUsage(ctx context.Context, path string) (total, free uint64, err error)
 }
 
+// sampleWindow is the interval between the two CPU counter reads a percentage is
+// derived from.
+const sampleWindow = 500 * time.Millisecond
+
 // Config carries the service's settings from config.toml.
 type Config struct {
-	// SampleWindow is the interval between the two CPU counter reads a
-	// percentage is derived from.
-	SampleWindow time.Duration
 	// ScenariosDir is the directory whose filesystem is measured.
 	ScenariosDir string
 	// MinFreeBytes is the free space on it below which diagnostics warns.
@@ -76,11 +77,11 @@ func New(cfg Config, probe Probe) *Service {
 	return &Service{cfg: cfg, probe: probe}
 }
 
-// Sample returns one host-wide snapshot, blocking for the configured sample
-// window. A CPU or memory probe failure, including a cancelled ctx, is
-// returned wrapped; a disk that cannot be read only leaves its figures out.
+// Sample returns one host-wide snapshot, blocking for sampleWindow. A CPU or
+// memory probe failure, including a cancelled ctx, is returned wrapped; a disk
+// that cannot be read only leaves its figures out.
 func (s *Service) Sample(ctx context.Context) (Usage, error) {
-	percent, cores, err := s.probe.CPU(ctx, s.cfg.SampleWindow)
+	percent, cores, err := s.probe.CPU(ctx, sampleWindow)
 	if err != nil {
 		return Usage{}, fmt.Errorf("sample host cpu: %w", err)
 	}

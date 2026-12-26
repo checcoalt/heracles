@@ -88,12 +88,15 @@ type state struct {
 	refs int
 }
 
+// slowWait is how long an operation waits for a scenario's sources, or the node-type
+// library, before a warning names who holds them.
+const slowWait = 5 * time.Second
+
 // New builds a Coordinator over repo, with stores for the branch moves a
-// recovery replays, logging on logger when ctx carries no logger, and
-// warning whenever an operation waits longer than slowWait for a lock. It
-// first removes what a previous run left half created or half purged, so it must
-// run before anything of this process creates or purges a scenario.
-func New(ctx context.Context, repo *storage.Repository, stores vcs.StoreOpener, logger *slog.Logger, slowWait time.Duration) (*Coordinator, error) {
+// recovery replays, logging on logger when ctx carries no logger. It first
+// removes what a previous run left half created or half purged, so it must run
+// before anything of this process creates or purges a scenario.
+func New(ctx context.Context, repo *storage.Repository, stores vcs.StoreOpener, logger *slog.Logger) (*Coordinator, error) {
 	if err := repo.RecoverStaging(ctx); err != nil {
 		return nil, err
 	}

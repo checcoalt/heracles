@@ -5,10 +5,13 @@ import (
 	"strings"
 )
 
+// maxBranchNameBytes bounds a branch name, which becomes a file path.
+const maxBranchNameBytes = 200
+
 // ValidateBranchName checks name against git's check-ref-format rules for a
-// branch, refuses a "refs/" prefix and any name longer than maxBytes;
+// branch, refuses a "refs/" prefix and any name longer than maxBranchNameBytes;
 // failures wrap ErrInvalidBranchName.
-func ValidateBranchName(name string, maxBytes int) error {
+func ValidateBranchName(name string) error {
 	fail := func(why string) error {
 		return fmt.Errorf("branch %q: %s: %w", name, why, ErrInvalidBranchName)
 	}
@@ -16,7 +19,7 @@ func ValidateBranchName(name string, maxBytes int) error {
 	switch {
 	case name == "":
 		return fail("empty")
-	case len(name) > maxBytes:
+	case len(name) > maxBranchNameBytes:
 		return fail("too long")
 	case name == "@", name == "HEAD":
 		return fail("reserved")

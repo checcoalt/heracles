@@ -47,7 +47,6 @@ func buildServices(ctx context.Context, cfg *config.AppConfig, file *config.File
 		return nil, fmt.Errorf("source coordinator: %w", err)
 	}
 	usage := hostusage.New(hostusage.Config{
-		SampleWindow: cfg.HostUsage.SampleWindow,
 		ScenariosDir: cfg.Paths.ScenariosDir,
 		// #nosec G115 -- validated positive.
 		MinFreeBytes: uint64(cfg.Diagnostics.MinFreeBytes),
@@ -103,16 +102,19 @@ func (s *services) Close() {
 	_ = s.github.auth.Shutdown(ctx)
 }
 
+// downloadChunkBytes is the size of each chunk of a streamed download, and of the
+// longest line of a node's log sent whole.
+const downloadChunkBytes = 64 << 10
+
 // newServerHandler is the server's whole HTTP surface: every Connect
 // service, both node WebSockets, the downloads and the built frontend on one mux,
 // behind the origin policy, which judges every request. Streams, WebSockets and
 // downloads end with streams.
 func newServerHandler(cfg *config.AppConfig, svc *services, streams *streamScope, logger *slog.Logger) http.Handler {
-	chunk := cfg.Management.DownloadChunkBytes
-	opts := append(api.HandlerOptions(cfg.Management, logger), connect.WithInterceptors(streams))
+	opts := append(api.HandlerOptions(cfg.Management.MaxFileBytes, logger), connect.WithInterceptors(streams))
 	mux := http.NewServeMux()
-	mux.Handle(heraclesv1connect.NewControlServiceHandler(api.NewControlHandler(svc.orch, chunk, logger), opts...))
-	mux.Handle(heraclesv1connect.NewManagementServiceHandler(api.NewManagementHandler(svc.library, chunk, logger), opts...))
+	mux.Handle(heraclesv1connect.NewControlServiceHandler(api.NewControlHandler(svc.orch, downloadChunkBytes, logger), opts...))
+	mux.Handle(heraclesv1connect.NewManagementServiceHandler(api.NewManagementHandler(svc.library, downloadChunkBytes, logger), opts...))
 	mux.Handle(heraclesv1connect.NewTutorialServiceHandler(api.NewTutorialHandler(svc.library), opts...))
 	mux.Handle(heraclesv1connect.NewDiagnosticsServiceHandler(api.NewDiagnosticsHandler(svc.diag), opts...))
 	mux.Handle(heraclesv1connect.NewHostUsageServiceHandler(api.NewHostUsageHandler(svc.hostUsage), opts...))
@@ -122,7 +124,7 @@ func newServerHandler(cfg *config.AppConfig, svc *services, streams *streamScope
 	mux.Handle(shellPath, streams.Wrap(shell))
 	displayPath, display := api.NewDisplayHandler(svc.orch, cfg.API.NodeSocketTimeout, logger)
 	mux.Handle(displayPath, streams.Wrap(display))
-	downloadPath, downloads := api.NoStore(api.NewDownloadHandler(svc.orch, svc.library, chunk, logger))
+	downloadPath, downloads := api.NoStore(api.NewDownloadHandler(svc.orch, svc.library, downloadChunkBytes, logger))
 	mux.Handle(downloadPath, streams.Wrap(downloads))
 	mux.Handle(api.NewStaticSiteHandler(cfg.Paths.FrontendDistDir, logger))
 	origins, hosts := cfg.API.AllowedOriginSet()

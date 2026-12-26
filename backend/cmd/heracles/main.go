@@ -47,7 +47,7 @@ func run(args []string, stdout io.Writer) error {
 		return err
 	}
 	defer lock.Close()
-	rootLogger := logging.New(cfg.Logging.Level, cfg.Logging.Format, cfg.Logging.Color)
+	rootLogger := logging.New(cfg.Logging.Level, cfg.Logging.Format)
 	// Work no request drives logs on cmd's logger, carried by ctx
 	ctx := logging.IntoContext(context.Background(), logging.WithComponent(rootLogger, "cmd/heracles"))
 
@@ -144,15 +144,7 @@ func buildAdapters(cfg *config.AppConfig) (hostAdapters, error) {
 		return hostAdapters{}, err
 	}
 	linker := netlink.New(uint32(cfg.Ethernet.NetemLimit)) // #nosec G115 -- config validation bounds it to uint32
-	radio := dot11.NewClient(dot11.Options{
-		WorkDir:      cfg.Wireless.WorkDir,
-		HwsimModule:  cfg.Diagnostics.HwsimModule,
-		StopTimeout:  cfg.Wireless.DaemonStopTimeout,
-		StartGrace:   cfg.Wireless.DaemonStartGrace,
-		LogTailBytes: cfg.Wireless.DaemonLogTailBytes,
-		MoveTimeout:  cfg.Wireless.RadioRenameTimeout,
-		MovePoll:     cfg.Wireless.RadioRenamePollInterval,
-	})
+	radio := dot11.NewClient(cfg.Wireless.WorkDir, cfg.Wireless.RadioRenameTimeout)
 	return hostAdapters{
 		home:      home,
 		deployer:  deployer,

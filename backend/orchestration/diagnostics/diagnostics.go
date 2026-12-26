@@ -17,6 +17,7 @@ import (
 
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/hardware"
+	"heracles/backend/domain/medium/wifi"
 	"heracles/backend/logging"
 
 	"golang.org/x/sys/unix"
@@ -134,8 +135,6 @@ type Config struct {
 	// the first stops every scenario.
 	ScenariosDir string
 	VMDir        string
-	// HwsimModule is the kernel module that provides the simulated radios.
-	HwsimModule string
 	// HardwarePorts and HardwareDevices are the host's hardware inventory,
 	// keyed by the logical name a scenario refers to; both may be empty.
 	HardwarePorts   map[string]string
@@ -574,10 +573,10 @@ func (s *Service) checkCAN(ctx context.Context) outcome {
 // module unavailable, not loadable by this process or already loaded, or a
 // program missing from PATH.
 func (s *Service) checkWireless(ctx context.Context) outcome {
-	problems, _ := s.moduleProblems(ctx, []string{s.cfg.HwsimModule})
-	if s.host.ModuleLoaded(ctx, s.cfg.HwsimModule) {
-		problems = append(problems, problem{s.cfg.HwsimModule + " is loaded, and another wifi scenario cannot start until it is unloaded",
-			"A running wifi scenario unloads it when it stops. If none runs: sudo modprobe -r " + s.cfg.HwsimModule})
+	problems, _ := s.moduleProblems(ctx, []string{wifi.HwsimModule})
+	if s.host.ModuleLoaded(ctx, wifi.HwsimModule) {
+		problems = append(problems, problem{wifi.HwsimModule + " is loaded, and another wifi scenario cannot start until it is unloaded",
+			"A running wifi scenario unloads it when it stops. If none runs: sudo modprobe -r " + wifi.HwsimModule})
 	}
 	if missing := s.missingBinaries(ctx); len(missing) > 0 {
 		problems = append(problems, problem{"missing programs: " + strings.Join(missing, ", "),
@@ -592,7 +591,7 @@ func (s *Service) checkWireless(ctx context.Context) outcome {
 	if len(problems) > 0 {
 		return failed(StatusWarning, problems)
 	}
-	return outcome{status: StatusOK, detail: fmt.Sprintf("%s available; %s present", s.cfg.HwsimModule, strings.Join(wirelessBinaries, ", "))}
+	return outcome{status: StatusOK, detail: fmt.Sprintf("%s available; %s present", wifi.HwsimModule, strings.Join(wirelessBinaries, ", "))}
 }
 
 // missingBinaries returns, in order, the wireless programs not found in PATH.

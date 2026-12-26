@@ -25,17 +25,6 @@ type GitHub struct {
 	UseEnvironmentProxy bool `toml:"use_environment_proxy"`
 	// RequestTimeout bounds one HTTP request to GitHub.
 	RequestTimeout time.Duration `toml:"request_timeout"`
-	// MaxResponseBytes caps the bytes read from one GitHub response.
-	MaxResponseBytes int64 `toml:"max_response_bytes"`
-	// RetryLimit is how many consecutive transient failures device-flow
-	// polling and identity verification tolerate.
-	RetryLimit int `toml:"retry_limit"`
-	// RetryBackoff is the least wait after a transient failure that came
-	// with no indication from GitHub.
-	RetryBackoff time.Duration `toml:"retry_backoff"`
-	// RefreshMargin is how long before its expiry an access token is
-	// refreshed ahead of use.
-	RefreshMargin time.Duration `toml:"refresh_margin"`
 	// SessionIdleTimeout ends a browser session that sees no request for
 	// this long.
 	SessionIdleTimeout time.Duration `toml:"session_idle_timeout"`
@@ -44,31 +33,8 @@ type GitHub struct {
 	SessionMaxLifetime time.Duration `toml:"session_max_lifetime"`
 	// MaxSessions caps the browser sessions held at once.
 	MaxSessions int `toml:"max_sessions"`
-	// SessionPollInterval is how often each browser tab re-reads its session
-	// while an account is connected.
-	SessionPollInterval time.Duration `toml:"session_poll_interval"`
-	// AttemptPollInterval is how often a tab re-reads its session while an
-	// authorization attempt is in progress.
-	AttemptPollInterval time.Duration `toml:"attempt_poll_interval"`
-	// FetchMaxBytes caps the bytes one remote Git operation reads from GitHub.
-	FetchMaxBytes int64 `toml:"fetch_max_bytes"`
-	// FetchMaxObjects caps the objects one received packfile may declare.
-	FetchMaxObjects int64 `toml:"fetch_max_objects"`
-	// ObjectMaxBytes caps one inflated object of a received packfile.
-	ObjectMaxBytes int64 `toml:"object_max_bytes"`
-	// PushMaxBytes caps the packfile one push sends.
-	PushMaxBytes int64 `toml:"push_max_bytes"`
-	// ListingMaxBytes caps the REST tree listing read to find the scenarios
-	// of a remote branch.
-	ListingMaxBytes int64 `toml:"listing_max_bytes"`
 	// RemoteOperationTimeout bounds one remote operation as a whole.
 	RemoteOperationTimeout time.Duration `toml:"remote_operation_timeout"`
-	// RemoteStaleAfter is how long a verified remote state is shown as current.
-	RemoteStaleAfter time.Duration `toml:"remote_stale_after"`
-	// RemoteMessageMaxBytes caps a Git server's refusal text kept in an error.
-	RemoteMessageMaxBytes int64 `toml:"remote_message_max_bytes"`
-	// PullRequestResponseMaxBytes caps one pull request response read.
-	PullRequestResponseMaxBytes int64 `toml:"pull_request_response_max_bytes"`
 }
 
 // clientIDPattern is the form of a GitHub client ID.
@@ -90,33 +56,17 @@ func (g GitHub) validate() error {
 	}
 	if err := cmp.Or(
 		positive("github.request_timeout", g.RequestTimeout),
-		positive("github.max_response_bytes", g.MaxResponseBytes),
-		positive("github.retry_limit", g.RetryLimit),
-		positive("github.retry_backoff", g.RetryBackoff),
-		positive("github.refresh_margin", g.RefreshMargin),
 		positive("github.session_idle_timeout", g.SessionIdleTimeout),
 		positive("github.session_max_lifetime", g.SessionMaxLifetime),
 		positive("github.max_sessions", g.MaxSessions),
-		positive("github.fetch_max_bytes", g.FetchMaxBytes),
-		positive("github.fetch_max_objects", g.FetchMaxObjects),
-		positive("github.object_max_bytes", g.ObjectMaxBytes),
-		positive("github.push_max_bytes", g.PushMaxBytes),
-		positive("github.listing_max_bytes", g.ListingMaxBytes),
 		positive("github.remote_operation_timeout", g.RemoteOperationTimeout),
-		positive("github.remote_stale_after", g.RemoteStaleAfter),
-		positive("github.remote_message_max_bytes", g.RemoteMessageMaxBytes),
-		positive("github.pull_request_response_max_bytes", g.PullRequestResponseMaxBytes),
 	); err != nil {
 		return err
 	}
 	if g.SessionIdleTimeout > g.SessionMaxLifetime {
 		return errors.New("config: github.session_idle_timeout must not exceed github.session_max_lifetime")
 	}
-	// The tab receives the poll intervals in whole milliseconds.
-	return cmp.Or(
-		wholeMilliseconds("github.session_poll_interval", g.SessionPollInterval),
-		wholeMilliseconds("github.attempt_poll_interval", g.AttemptPollInterval),
-	)
+	return nil
 }
 
 // GitHubExposureProblems lists what keeps cfg's API exposure outside the

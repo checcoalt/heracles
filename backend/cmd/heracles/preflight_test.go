@@ -144,7 +144,6 @@ func TestDiagnosticsConfig(t *testing.T) {
 	}
 	cfg.API.Address = "127.0.0.1:8080"
 	cfg.Paths.ScenariosDir, cfg.Paths.VMDir = "/s", "/vm"
-	cfg.Diagnostics.HwsimModule = "mac80211_hwsim"
 	cfg.Diagnostics.CheckTimeout = time.Second
 	cfg.Diagnostics.MinFreeBytes = 1 << 30
 	cfg.Hardware.Ports = map[string]string{"lab": "eth9"}
@@ -152,8 +151,7 @@ func TestDiagnosticsConfig(t *testing.T) {
 	want := diagnostics.Config{
 		RunnerImage: "runner:1", QEMUImage: "qemu:1", NetworkImage: "network:1", OpenPLCImage: "openplc:1",
 		APIAddress: "127.0.0.1:8080", ScenariosDir: "/s", VMDir: "/vm",
-		HwsimModule: "mac80211_hwsim", CheckTimeout: time.Second,
-		MinFreeBytes: 1 << 30, HardwarePorts: map[string]string{"lab": "eth9"}, HardwareDevices: map[string]string{"board": "/dev/ttyUSB0"},
+		CheckTimeout: time.Second, MinFreeBytes: 1 << 30, HardwarePorts: map[string]string{"lab": "eth9"}, HardwareDevices: map[string]string{"board": "/dev/ttyUSB0"},
 	}
 	if got := diagnosticsConfig(cfg); !reflect.DeepEqual(got, want) {
 		t.Fatalf("diagnosticsConfig = %+v, want %+v", got, want)

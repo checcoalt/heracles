@@ -90,14 +90,6 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'orchestration.source_lock_warn_after',
-    label: 'Source lock warn after',
-    description:
-      "Wait for a scenario's sources (or the node-type library) after which a WARN names the holder.",
-    kind: 'duration',
-    advanced: true,
-  },
-  {
     key: 'api.address',
     label: 'Listen address',
     description:
@@ -105,23 +97,9 @@ export const SETTINGS: readonly SettingDef[] = [
     kind: 'text',
   },
   {
-    key: 'api.read_header_timeout',
-    label: 'Read header timeout',
-    description: 'Time a client may take to send its request headers. Positive.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
     key: 'api.shutdown_timeout',
     label: 'Shutdown timeout',
     description: 'Grace for in-flight requests and streams at shutdown. Positive.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'api.idle_timeout',
-    label: 'Idle timeout',
-    description: 'Idle keep-alive connections are closed after this. Positive.',
     kind: 'duration',
     advanced: true,
   },
@@ -151,14 +129,6 @@ export const SETTINGS: readonly SettingDef[] = [
     'Image of openplc nodes: OpenPLC Runtime v4 with the Heracles bridge. Always built, never pulled. Required.',
   ),
   {
-    key: 'deployment.openplc_step',
-    label: 'OpenPLC step',
-    description:
-      "How often an openplc node's bridge syncs the field bus, unless the node sets its own step. Whole milliseconds, at least 1.",
-    kind: 'duration',
-    advanced: true,
-  },
-  {
     key: 'deployment.openplc_compile_timeout',
     label: 'OpenPLC compile timeout',
     description: 'Budget of one OpenPLC Editor project compile. Positive.',
@@ -170,20 +140,6 @@ export const SETTINGS: readonly SettingDef[] = [
     label: 'OpenPLC project max size',
     description: 'Bytes an OpenPLC Editor project archive may unpack to in the compile container. Positive.',
     kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'deployment.opcua_key_bits',
-    label: 'OPC UA key bits',
-    description: 'RSA key size of the scenario PKI behind secured OPC UA bindings. From 2048 to 4096.',
-    kind: 'number',
-    advanced: true,
-  },
-  {
-    key: 'deployment.opcua_certificate_validity',
-    label: 'OPC UA certificate validity',
-    description: 'Validity of a certificate the scenario PKI issues. Positive.',
-    kind: 'duration',
     advanced: true,
   },
   {
@@ -206,13 +162,6 @@ export const SETTINGS: readonly SettingDef[] = [
     kind: 'duration',
   },
   {
-    key: 'deployment.readiness_interval',
-    label: 'Readiness interval',
-    description: 'Interval between readiness probes. Positive.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
     key: 'deployment.vm_monitor_timeout',
     label: 'VM monitor timeout',
     description: 'Wait of a snapshot call for a VM that is still booting. Positive.',
@@ -225,14 +174,6 @@ export const SETTINGS: readonly SettingDef[] = [
     description:
       'Budget of a whole snapshot call: saving or loading a large guest takes minutes. Must exceed vm_monitor_timeout.',
     kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'deployment.failure_log_lines',
-    label: 'Failure log lines',
-    description:
-      'Trailing log lines of a container that died at deploy attached to the deploy error. Positive.',
-    kind: 'number',
     advanced: true,
   },
   {
@@ -277,38 +218,10 @@ export const SETTINGS: readonly SettingDef[] = [
     kind: 'text',
   },
   {
-    key: 'wireless.daemon_stop_timeout',
-    label: 'Daemon stop timeout',
-    description: 'Grace a daemon gets on SIGTERM before it is killed.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
     key: 'wireless.radio_rename_timeout',
     label: 'Radio rename timeout',
     description: "Wait for a moved radio's interface to appear in its new network namespace.",
     kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'wireless.radio_rename_poll_interval',
-    label: 'Radio rename poll interval',
-    description: 'Interval of that check.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'wireless.daemon_start_grace',
-    label: 'Daemon start grace',
-    description: 'Time a started daemon must stay alive to count as started.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'wireless.daemon_log_tail_bytes',
-    label: 'Daemon log tail size',
-    description: 'Bytes of the daemon log quoted when it fails to start.',
-    kind: 'bytes',
     advanced: true,
   },
   {
@@ -340,22 +253,6 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'can.tx_queue_frames',
-    label: 'TX queue frames',
-    description:
-      'Frames each bus member may have waiting to transmit; a frame past a full queue is dropped. Positive.',
-    kind: 'number',
-    advanced: true,
-  },
-  {
-    key: 'can.restart',
-    label: 'Restart',
-    description:
-      "How long a bus-off controller waits before it restarts, like SocketCAN's restart-ms. Positive; an older restart_ms in milliseconds is migrated.",
-    kind: 'duration',
-    advanced: true,
-  },
-  {
     key: 'ethernet.netem_limit',
     label: 'Netem limit',
     description:
@@ -363,23 +260,9 @@ export const SETTINGS: readonly SettingDef[] = [
     kind: 'number',
   },
   {
-    key: 'management.import_max_bytes',
-    label: 'Import max size',
-    description: 'Size of an archive uploaded to be imported.',
-    kind: 'bytes',
-  },
-  {
-    key: 'management.download_chunk_bytes',
-    label: 'Download chunk size',
-    description:
-      "Size of each chunk of a streamed download, and of the longest line of a node's log sent whole.",
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
     key: 'management.max_file_bytes',
     label: 'Max file size',
-    description: 'Size of one scenario file written through the API.',
+    description: 'Size of one scenario file written, or read as text to be edited or to show its diff.',
     kind: 'bytes',
     advanced: true,
   },
@@ -403,20 +286,6 @@ export const SETTINGS: readonly SettingDef[] = [
     description:
       'Where an uploaded archive is staged; a disk image is staged beside the VM library. Moved into the home on first run.',
     kind: 'text',
-  },
-  {
-    key: 'management.upload_chunk_bytes',
-    label: 'Upload chunk size',
-    description: 'Largest slice one AppendUpload call may send; BeginUpload hands it to the client.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'management.upload_ttl',
-    label: 'Upload TTL',
-    description: 'Idle time after which an upload session is deleted with its bytes.',
-    kind: 'duration',
-    advanced: true,
   },
   {
     key: 'management.max_upload_sessions',
@@ -447,16 +316,17 @@ export const SETTINGS: readonly SettingDef[] = [
     kind: 'text',
   },
   {
-    key: 'vcs.import_max_bytes',
-    label: 'Import max size',
-    description: 'Object bytes replicated from a source repository.',
+    key: 'vcs.transfer_max_bytes',
+    label: 'Transfer max size',
+    description:
+      'Bytes one Git operation moves: those of the objects copied from a local repository, read from GitHub or pushed to it.',
     kind: 'bytes',
     advanced: true,
   },
   {
-    key: 'vcs.import_max_objects',
-    label: 'Import max objects',
-    description: 'Objects replicated from a source repository.',
+    key: 'vcs.transfer_max_objects',
+    label: 'Transfer max objects',
+    description: 'Objects copied from a local repository, or in what GitHub sends.',
     kind: 'number',
     advanced: true,
   },
@@ -477,21 +347,8 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'vcs.subtree_max_bytes',
     label: 'Subtree max size',
-    description: 'Total size of the files of a scenario imported, applied or committed.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'vcs.subtree_max_path_bytes',
-    label: 'Subtree max path size',
-    description: 'Length of one path in it, relative to src/.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'vcs.branch_name_max_bytes',
-    label: 'Branch name max size',
-    description: 'Length of a branch name.',
+    description:
+      'Total size of the files of a scenario imported, applied or committed, and size of an uploaded archive.',
     kind: 'bytes',
     advanced: true,
   },
@@ -499,13 +356,6 @@ export const SETTINGS: readonly SettingDef[] = [
     key: 'vcs.diff_max_bytes',
     label: 'Diff max size',
     description: 'Text of the diffs a commit review shows, or of one file.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'vcs.diff_max_file_bytes',
-    label: 'Diff max file size',
-    description: 'Largest file that gets a textual diff.',
     kind: 'bytes',
     advanced: true,
   },
@@ -521,20 +371,6 @@ export const SETTINGS: readonly SettingDef[] = [
     label: 'Operation timeout',
     description: 'Budget of one local version-control operation.',
     kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'vcs.preparation_ttl',
-    label: 'Preparation TTL',
-    description: 'Validity of an uncommitted commit preparation.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'vcs.commit_message_max_bytes',
-    label: 'Commit message max size',
-    description: 'Length of a commit message.',
-    kind: 'bytes',
     advanced: true,
   },
   {
@@ -578,34 +414,6 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'github.max_response_bytes',
-    label: 'Max response size',
-    description: 'Bytes read from one response.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'github.retry_limit',
-    label: 'Retry limit',
-    description: 'Consecutive transient failures device-flow polling and identity checks tolerate.',
-    kind: 'number',
-    advanced: true,
-  },
-  {
-    key: 'github.retry_backoff',
-    label: 'Retry backoff',
-    description: 'Least wait after a transient failure.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'github.refresh_margin',
-    label: 'Refresh margin',
-    description: 'How long before expiry an access token is refreshed.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
     key: 'github.session_idle_timeout',
     label: 'Session idle timeout',
     description: 'Idle time that ends a browser session. At most session_max_lifetime.',
@@ -627,88 +435,10 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'github.session_poll_interval',
-    label: 'Session poll interval',
-    description:
-      'How often a browser tab re-reads its session while an account is connected. Whole milliseconds, at least 1.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'github.attempt_poll_interval',
-    label: 'Attempt poll interval',
-    description: 'How often it re-reads during an authorization. Whole milliseconds, at least 1.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'github.fetch_max_bytes',
-    label: 'Fetch max size',
-    description: 'Bytes one remote Git operation reads from GitHub.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'github.fetch_max_objects',
-    label: 'Fetch max objects',
-    description: 'Objects a received packfile may declare.',
-    kind: 'number',
-    advanced: true,
-  },
-  {
-    key: 'github.object_max_bytes',
-    label: 'Object max size',
-    description: 'Inflated size of one received object.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'github.push_max_bytes',
-    label: 'Push max size',
-    description: 'Size of the packfile one push sends.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'github.listing_max_bytes',
-    label: 'Listing max size',
-    description: 'Bytes of a branch tree listing.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
     key: 'github.remote_operation_timeout',
     label: 'Remote operation timeout',
     description: 'Budget of one remote operation.',
     kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'github.remote_stale_after',
-    label: 'Remote stale after',
-    description: 'Age after which a verified remote state is shown as possibly stale.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'github.remote_message_max_bytes',
-    label: 'Remote message max size',
-    description: "Bytes of a server's refusal text kept in an error.",
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'github.pull_request_response_max_bytes',
-    label: 'Pull request response max size',
-    description: 'Bytes of one pull request response.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'diagnostics.hwsim_module',
-    label: 'Hwsim module',
-    description: 'Kernel module a wifi scenario needs. Required.',
-    kind: 'text',
     advanced: true,
   },
   {
@@ -726,24 +456,11 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'host_usage.sample_window',
-    label: 'CPU sample window',
-    description: 'Interval between the two /proc/stat reads a CPU percentage is derived from. Positive.',
-    kind: 'duration',
-  },
-  {
     key: 'hardware.image',
     label: 'Envelope image',
     description:
       "Image of a hardware node's envelope container, which only owns the network namespace the real port is moved into. Required once a port is declared.",
     kind: 'text',
-  },
-  {
-    key: 'hardware.idle_cmd',
-    label: 'Envelope command',
-    description:
-      'Command that keeps the envelope container alive; it must run on image. Required, without blank entries, once a port is declared.',
-    kind: 'list',
   },
   {
     key: 'hardware.handshake_timeout',
@@ -768,12 +485,6 @@ export const SETTINGS: readonly SettingDef[] = [
     options: ['text', 'json'],
   },
   {
-    key: 'logging.color',
-    label: 'Colored output',
-    description: 'ANSI colors on text output. Ignored with json; NO_COLOR turns it off.',
-    kind: 'switch',
-  },
-  {
     key: 'logging.io_snapshot_interval',
     label: 'I/O snapshot interval',
     description:
@@ -782,26 +493,11 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'observer.chunk_bytes',
-    label: 'Chunk size',
-    description:
-      'Size at which every append-only stream of a run (captures, logs, JSON lines) is split into numbered files. Positive.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
     key: 'observer.min_free_bytes',
     label: 'Free space kept while recording',
     description:
       "Free space on the scenarios' filesystem below which a recorded scenario is paused, so nothing goes unrecorded; it is resumed only above it. Positive.",
     kind: 'bytes',
-  },
-  {
-    key: 'observer.space_check_interval',
-    label: 'Free space check interval',
-    description: 'How often a recorded scenario checks that space. Positive.',
-    kind: 'duration',
-    advanced: true,
   },
   {
     key: 'observer.signal_sample_interval',
@@ -838,27 +534,6 @@ export const SETTINGS: readonly SettingDef[] = [
     description:
       "host:port with a wildcard host (0.0.0.0, :: or empty), so every scenario's gateway reaches it, and a port from 1 to 65535.",
     kind: 'text',
-  },
-  {
-    key: 'observer.model_proxy.read_header_timeout',
-    label: 'Read header timeout',
-    description: "Wait for a request's headers. Positive.",
-    kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'observer.model_proxy.read_timeout',
-    label: 'Read timeout',
-    description: 'Budget for reading a whole request. Positive.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
-    key: 'observer.model_proxy.idle_timeout',
-    label: 'Idle timeout',
-    description: 'Idle keep-alive connections are closed after this. Positive.',
-    kind: 'duration',
-    advanced: true,
   },
   {
     key: 'observer.model_proxy.allowed_paths',

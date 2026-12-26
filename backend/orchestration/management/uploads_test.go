@@ -40,15 +40,11 @@ func newUploadTestEnv(t *testing.T) *uploadTestEnv {
 			VMDir:              env.vmDir,
 		},
 		Management: config.Management{
-			ImportMaxBytes:     2048,
-			DownloadChunkBytes: 4096,
-			VMImageMaxBytes:    16,
-			UploadDir:          env.uploadDir,
-			UploadChunkBytes:   8,
-			UploadTTL:          time.Hour,
-			MaxUploadSessions:  2,
+			VMImageMaxBytes:   2 * uploadChunkBytes,
+			UploadDir:         env.uploadDir,
+			MaxUploadSessions: 2,
 		},
-		VCS: config.VCS{SubtreeMaxFiles: 1000, SubtreeMaxFileBytes: 1 << 20, SubtreeMaxBytes: 1 << 20, SubtreeMaxPathBytes: 1024},
+		VCS: config.VCS{SubtreeMaxFiles: 1000, SubtreeMaxFileBytes: 1 << 20, SubtreeMaxBytes: 2048},
 	}
 	env.o = newLibrary(t, cfg)
 	return env
@@ -95,10 +91,10 @@ func TestUploadVMImageSessionStoresPayload(t *testing.T) {
 	env := newUploadTestEnv(t)
 	ctx := t.Context()
 	id, chunk, err := env.o.BeginVMImageUpload(ctx, "disk.qcow2", 11)
-	if err != nil || chunk != 8 {
-		t.Fatalf("BeginVMImageUpload = chunk %d, %v; want the configured 8", chunk, err)
+	if err != nil || chunk != uploadChunkBytes {
+		t.Fatalf("BeginVMImageUpload = chunk %d, %v; want %d", chunk, err, uploadChunkBytes)
 	}
-	appendAll(t, env.o, id, []byte("hello world"), chunk)
+	appendAll(t, env.o, id, []byte("hello world"), 8)
 	if staged := env.stagedFiles(t); len(staged) != 1 || filepath.Dir(staged[0]) != env.vmDir {
 		t.Fatalf("staged files = %v, want one in the vm/ library", staged)
 	}
@@ -183,7 +179,7 @@ func TestBeginUploadRefusesDoomedUploads(t *testing.T) {
 		{"archive over the free space", env.o.BeginImport, "new", 1025, ErrNoSpace},
 		{"existing vm image", env.o.BeginVMImageUpload, "taken.qcow2", 1, ErrVMImageExists},
 		{"vm image path", env.o.BeginVMImageUpload, "a/b.qcow2", 1, ErrInvalidContent},
-		{"vm image over the limit", env.o.BeginVMImageUpload, "disk.qcow2", 17, ErrInvalidContent},
+		{"vm image over the limit", env.o.BeginVMImageUpload, "disk.qcow2", 2*uploadChunkBytes + 1, ErrInvalidContent},
 		{"nothing", env.o.BeginVMImageUpload, "disk.qcow2", 0, ErrInvalidContent},
 		{"less than nothing", env.o.BeginVMImageUpload, "disk.qcow2", -1, ErrInvalidContent},
 	} {
@@ -214,7 +210,7 @@ func TestFailedChunkEndsTheSession(t *testing.T) {
 		broken bool
 		want   error
 	}{
-		{name: "over upload_chunk_bytes", offset: 2, chunk: "123456789", want: ErrInvalidContent},
+		{name: "over the chunk limit", offset: 2, chunk: strings.Repeat("x", uploadChunkBytes+1), want: ErrInvalidContent},
 		{name: "repeated", offset: 0, chunk: "ab", want: ErrUploadOffset},
 		{name: "past the size", offset: 2, chunk: "abc", want: ErrInvalidContent},
 		{name: "not written", offset: 2, chunk: "ab", broken: true, want: os.ErrClosed},
@@ -222,9 +218,9 @@ func TestFailedChunkEndsTheSession(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			env := newUploadTestEnv(t)
 			size := int64(4)
-			if len(c.chunk) > 8 {
+			if len(c.chunk) > uploadChunkBytes {
 				// Within the size, so only the chunk limit refuses it
-				size = 16
+				size = 2 * uploadChunkBytes
 			}
 			id := env.begin(t, "disk.qcow2", size)
 			appendAll(t, env.o, id, []byte("ab"), 8)

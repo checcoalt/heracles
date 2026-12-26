@@ -16,19 +16,16 @@ import (
 // only after everything was downloaded.
 type TransferLimits struct {
 	// MaxBytes caps every response byte the operation reads, the reference
-	// advertisement included.
+	// advertisement included, and the packfile a push sends.
 	MaxBytes int64
-	// MaxPushBytes caps the packfile a push sends.
-	MaxPushBytes int64
 	// MaxObjects caps the objects a received packfile may declare.
 	MaxObjects int64
-	// MaxObjectBytes caps one object of a received packfile -- its
-	// inflated size, or for a delta the size of the object it rebuilds --
-	// which bounds the memory indexing it takes.
-	MaxObjectBytes int64
-	// MaxMessageBytes caps a remote's refusal text kept in an error.
-	MaxMessageBytes int64
 }
+
+// maxObjectBytes caps one object of a received packfile -- its inflated size, or
+// for a delta the size of the object it rebuilds -- which bounds the memory
+// indexing it takes.
+const maxObjectBytes = 64 << 20
 
 // deltaHeaderBytes is enough of a delta's inflated data to hold its two
 // size varints (source and target, at most ten bytes each).
@@ -86,8 +83,8 @@ func scanPack(r io.Reader, limits TransferLimits) (int64, int64, error) {
 		}
 		// A delta's own data counts too: indexing inflates it whole, whatever
 		// small object it claims to rebuild.
-		if h.Length > limits.MaxObjectBytes {
-			return 0, 0, fmt.Errorf("an object of %d bytes exceeds the limit of %d: %w", h.Length, limits.MaxObjectBytes, ErrLimitExceeded)
+		if h.Length > maxObjectBytes {
+			return 0, 0, fmt.Errorf("an object of %d bytes exceeds the limit of %d: %w", h.Length, maxObjectBytes, ErrLimitExceeded)
 		}
 		delta := h.Type == plumbing.OFSDeltaObject || h.Type == plumbing.REFDeltaObject
 		probe.reset()
@@ -99,8 +96,8 @@ func scanPack(r io.Reader, limits TransferLimits) (int64, int64, error) {
 			if err != nil {
 				return 0, 0, err
 			}
-			if target > limits.MaxObjectBytes {
-				return 0, 0, fmt.Errorf("a delta rebuilds an object of %d bytes, over the limit of %d: %w", target, limits.MaxObjectBytes, ErrLimitExceeded)
+			if target > maxObjectBytes {
+				return 0, 0, fmt.Errorf("a delta rebuilds an object of %d bytes, over the limit of %d: %w", target, maxObjectBytes, ErrLimitExceeded)
 			}
 		}
 	}

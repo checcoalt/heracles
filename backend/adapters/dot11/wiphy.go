@@ -61,17 +61,17 @@ func discoverRadios(sysClassIEEE80211 fs.FS) ([]Radio, error) {
 // count cannot be set.
 var errModuleResident = errors.New("radio module is already loaded")
 
-// checkModuleNotLoaded refuses a Load while module is already in the kernel:
+// checkModuleNotLoaded refuses a Load while HwsimModule is in the kernel:
 // modprobe would keep the resident copy's radio count and exit 0.
-func checkModuleNotLoaded(sysModule fs.FS, module string) error {
-	_, err := fs.Stat(sysModule, module)
+func checkModuleNotLoaded(sysModule fs.FS) error {
+	_, err := fs.Stat(sysModule, HwsimModule)
 	switch {
 	case err == nil:
-		return fmt.Errorf("%w: %s (another tool, a boot-time autoload or an interrupted session loaded it); run 'sudo modprobe -r %s' and deploy again", errModuleResident, module, module)
+		return fmt.Errorf("%w: %s (another tool, a boot-time autoload or an interrupted session loaded it); run 'sudo modprobe -r %s' and deploy again", errModuleResident, HwsimModule, HwsimModule)
 	case errors.Is(err, fs.ErrNotExist):
 		return nil
 	default:
-		return fmt.Errorf("check whether %s is loaded: %w", module, err)
+		return fmt.Errorf("check whether %s is loaded: %w", HwsimModule, err)
 	}
 }
 

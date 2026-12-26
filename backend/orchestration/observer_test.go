@@ -805,7 +805,7 @@ func TestARecordedScenarioPausesOnAFullDisk(t *testing.T) {
 	root := t.TempDir()
 	imageScenario(t, root)
 	cfg := testOrchConfig(root)
-	cfg.Diagnostics.MinFreeBytes, cfg.Observer.MinFreeBytes, cfg.Observer.SpaceCheckInterval = 1000, 100, time.Millisecond
+	cfg.Diagnostics.MinFreeBytes, cfg.Observer.MinFreeBytes = 1000, 100
 	disk := newFakeDisk(1 << 30)
 	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, Disk: disk}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	id := deployedRunID(t, o)

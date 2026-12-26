@@ -263,7 +263,7 @@ class VersionControlServiceServicer:
         repository tree with the scenario's src/ subtree replaced and everything
         else preserved (the rest of the repository for a scenario at its root
         included), and renders a bounded diff against the branch's head. The
-        preparation id must be presented to Commit within vcs.preparation_ttl; a
+        preparation id must be presented to Commit within 15 minutes; a
         newer preparation of the scenario, or a backend restart, invalidates it.
         Requires something to commit
         (NOTHING_TO_COMMIT). A client saves every editor buffer before calling:

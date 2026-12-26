@@ -29,7 +29,7 @@ func (o *Library) Export(ctx context.Context, id string, includeSecrets bool) (i
 // returns the names of the archive's entries it left out.
 func (o *Library) importArchive(ctx context.Context, id string, src io.Reader) ([]string, error) {
 	v := o.cfg.VCS
-	limits := vcs.SubtreeLimits{MaxFiles: v.SubtreeMaxFiles, MaxFileBytes: v.SubtreeMaxFileBytes, MaxTotalBytes: v.SubtreeMaxBytes, MaxPathBytes: v.SubtreeMaxPathBytes}
+	limits := vcs.SubtreeLimits{MaxFiles: v.SubtreeMaxFiles, MaxFileBytes: v.SubtreeMaxFileBytes, MaxTotalBytes: v.SubtreeMaxBytes}
 	var ignored []string
 	err := o.sources.Create(ctx, id, func() error {
 		var err error

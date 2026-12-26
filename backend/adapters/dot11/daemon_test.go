@@ -29,7 +29,7 @@ func TestDaemonStop(t *testing.T) {
 	for script, wantKill := range map[string]bool{"sleep 30": false, `trap "" TERM; sleep 30`: true} {
 		t.Run(script, func(t *testing.T) {
 			c, _ := testClient(t)
-			c.opts.StopTimeout = 200 * time.Millisecond
+			c.stopTimeout = 200 * time.Millisecond
 			d, err := startShell(t, c, script)
 			if err != nil {
 				t.Fatalf("start: %v", err)
@@ -56,7 +56,7 @@ func TestStartDaemonEarlyExit(t *testing.T) {
 	// A long grace keeps a loaded machine from counting the dying shell as
 	// started; the start still returns as soon as the shell exits.
 	c, _ := testClient(t)
-	c.opts.StartGrace = 10 * time.Second
+	c.startGrace = 10 * time.Second
 	_, err := startShell(t, c, "echo 'invalid ssid length'; exit 1")
 	if !errors.Is(err, errExitedAtStart) || !strings.Contains(err.Error(), "invalid ssid length") {
 		t.Fatalf("start = %v, want the log tail", err)

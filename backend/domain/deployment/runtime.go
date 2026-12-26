@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"time"
 
 	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
@@ -71,9 +72,13 @@ var runtimeProfiles = map[schema.Runtime]runtimeProfile{
 	schema.RuntimeController: {framework: FrameworkRunner, sysctls: endpointSysctls, stage: stageRunner},
 }
 
+// openPLCStep is how often an openplc node's bridge syncs the field bus when the
+// node sets no step of its own.
+const openPLCStep = 100 * time.Millisecond
+
 // stageOpenPLC writes an openplc node's bridge spec and mounts it with its
 // protocol files. A node with no io map gets nothing, and its bridge stays
-// idle; a node with no step syncs at OpenPLCStep. The image's own command
+// idle; a node with no step syncs at openPLCStep. The image's own command
 // starts the runtime.
 func stageOpenPLC(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, buses []schema.Bus, layout Layout) (staged, error) {
 	if !node.RunsNodeRunner() {
@@ -81,7 +86,7 @@ func stageOpenPLC(ctx context.Context, m *Manager, node schema.Node, _ []schema.
 	}
 	if node.OpenPLC.Step == 0 {
 		o := *node.OpenPLC
-		o.Step = m.cfg.OpenPLCStep
+		o.Step = openPLCStep
 		node.OpenPLC = &o
 	}
 	specBind, err := m.stageRunnerSpec(ctx, node, buses, layout)

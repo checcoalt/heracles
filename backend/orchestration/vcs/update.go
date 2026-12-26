@@ -23,7 +23,7 @@ type UpdateResult struct {
 // and needs a scenario that is not deployed. It requires a current
 // expectedRevision and expectedBinding.
 func (s *Service) UpdateBranch(ctx context.Context, id, expectedRevision, expectedBinding, source string) (UpdateResult, error) {
-	if err := s.validateBranch(source); err != nil {
+	if err := domainvcs.ValidateBranchName(source); err != nil {
 		return UpdateResult{}, err
 	}
 	ctx, cancel := s.withTimeout(ctx)

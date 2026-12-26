@@ -16,24 +16,10 @@ client_id = "Iv23liExampleClient1"
 app_slug = "heracles-example"
 use_environment_proxy = false
 request_timeout = "15s"
-max_response_bytes = 65536
-retry_limit = 3
-retry_backoff = "2s"
-refresh_margin = "5m"
 session_idle_timeout = "2h"
 session_max_lifetime = "12h"
 max_sessions = 32
-session_poll_interval = "5s"
-attempt_poll_interval = "2s"
-fetch_max_bytes = 268435456
-fetch_max_objects = 200000
-object_max_bytes = 67108864
-push_max_bytes = 268435456
-listing_max_bytes = 8388608
 remote_operation_timeout = "300s"
-remote_stale_after = "15m"
-remote_message_max_bytes = 512
-pull_request_response_max_bytes = 4194304
 `
 
 // TestParseOriginCanonicalizes checks every accepted spelling of an origin
@@ -149,13 +135,9 @@ func TestParseGitHub(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 	want := GitHub{
-		Enabled: true, ClientID: "Iv23liExampleClient1", AppSlug: "heracles-example", RequestTimeout: 15 * time.Second, MaxResponseBytes: 65536,
-		RetryLimit: 3, RetryBackoff: 2 * time.Second, RefreshMargin: 5 * time.Minute,
+		Enabled: true, ClientID: "Iv23liExampleClient1", AppSlug: "heracles-example", RequestTimeout: 15 * time.Second,
 		SessionIdleTimeout: 2 * time.Hour, SessionMaxLifetime: 12 * time.Hour, MaxSessions: 32,
-		SessionPollInterval: 5 * time.Second, AttemptPollInterval: 2 * time.Second,
-		FetchMaxBytes: 268435456, FetchMaxObjects: 200000, ObjectMaxBytes: 67108864, PushMaxBytes: 268435456,
-		ListingMaxBytes: 8388608, RemoteOperationTimeout: 300 * time.Second, RemoteStaleAfter: 15 * time.Minute,
-		RemoteMessageMaxBytes: 512, PullRequestResponseMaxBytes: 4194304,
+		RemoteOperationTimeout: 300 * time.Second,
 	}
 	if !reflect.DeepEqual(cfg.GitHub, want) {
 		t.Fatalf("GitHub = %+v, want %+v", cfg.GitHub, want)
@@ -178,33 +160,19 @@ func TestParseGitHubWithoutAppSlug(t *testing.T) {
 // key it refuses.
 func TestParseInvalidGitHub(t *testing.T) {
 	cases := map[string]struct{ from, to, key string }{
-		"client id missing":    {`client_id = "Iv23liExampleClient1"`, `client_id = ""`, "github.client_id"},
-		"client id spaces":     {`client_id = "Iv23liExampleClient1"`, `client_id = "Iv23 li"`, "github.client_id"},
-		"client id slash":      {`client_id = "Iv23liExampleClient1"`, `client_id = "Iv23li/../x"`, "github.client_id"},
-		"client id too long":   {`client_id = "Iv23liExampleClient1"`, `client_id = "` + strings.Repeat("a", 129) + `"`, "github.client_id"},
-		"app slug uppercase":   {`app_slug = "heracles-example"`, `app_slug = "Heracles"`, "github.app_slug"},
-		"app slug slash":       {`app_slug = "heracles-example"`, `app_slug = "x/../y"`, "github.app_slug"},
-		"app slug too long":    {`app_slug = "heracles-example"`, `app_slug = "` + strings.Repeat("a", 35) + `"`, "github.app_slug"},
-		"request timeout":      {`request_timeout = "15s"`, `request_timeout = "0s"`, "github.request_timeout"},
-		"max response bytes":   {`max_response_bytes = 65536`, `max_response_bytes = 0`, "github.max_response_bytes"},
-		"retry limit":          {`retry_limit = 3`, `retry_limit = 0`, "github.retry_limit"},
-		"retry backoff":        {`retry_backoff = "2s"`, `retry_backoff = "-1s"`, "github.retry_backoff"},
-		"refresh margin":       {`refresh_margin = "5m"`, `refresh_margin = "0s"`, "github.refresh_margin"},
-		"idle timeout":         {`session_idle_timeout = "2h"`, `session_idle_timeout = "0s"`, "github.session_idle_timeout"},
-		"max lifetime":         {`session_max_lifetime = "12h"`, `session_max_lifetime = "0s"`, "github.session_max_lifetime"},
-		"idle above lifetime":  {`session_idle_timeout = "2h"`, `session_idle_timeout = "13h"`, "github.session_idle_timeout"},
-		"max sessions":         {`max_sessions = 32`, `max_sessions = 0`, "github.max_sessions"},
-		"session poll sub-ms":  {`session_poll_interval = "5s"`, `session_poll_interval = "100us"`, "github.session_poll_interval"},
-		"attempt poll missing": {`attempt_poll_interval = "2s"`, `attempt_poll_interval = "0s"`, "github.attempt_poll_interval"},
-		"fetch bytes missing":  {`fetch_max_bytes = 268435456`, `fetch_max_bytes = 0`, "github.fetch_max_bytes"},
-		"fetch objects":        {`fetch_max_objects = 200000`, `fetch_max_objects = 0`, "github.fetch_max_objects"},
-		"object bytes":         {`object_max_bytes = 67108864`, `object_max_bytes = -1`, "github.object_max_bytes"},
-		"push bytes":           {`push_max_bytes = 268435456`, `push_max_bytes = 0`, "github.push_max_bytes"},
-		"listing bytes":        {`listing_max_bytes = 8388608`, `listing_max_bytes = 0`, "github.listing_max_bytes"},
-		"remote timeout":       {`remote_operation_timeout = "300s"`, `remote_operation_timeout = "0s"`, "github.remote_operation_timeout"},
-		"stale after":          {`remote_stale_after = "15m"`, `remote_stale_after = "0s"`, "github.remote_stale_after"},
-		"message bytes":        {`remote_message_max_bytes = 512`, `remote_message_max_bytes = 0`, "github.remote_message_max_bytes"},
-		"pr response":          {`pull_request_response_max_bytes = 4194304`, `pull_request_response_max_bytes = -1`, "github.pull_request_response_max_bytes"},
+		"client id missing":   {`client_id = "Iv23liExampleClient1"`, `client_id = ""`, "github.client_id"},
+		"client id spaces":    {`client_id = "Iv23liExampleClient1"`, `client_id = "Iv23 li"`, "github.client_id"},
+		"client id slash":     {`client_id = "Iv23liExampleClient1"`, `client_id = "Iv23li/../x"`, "github.client_id"},
+		"client id too long":  {`client_id = "Iv23liExampleClient1"`, `client_id = "` + strings.Repeat("a", 129) + `"`, "github.client_id"},
+		"app slug uppercase":  {`app_slug = "heracles-example"`, `app_slug = "Heracles"`, "github.app_slug"},
+		"app slug slash":      {`app_slug = "heracles-example"`, `app_slug = "x/../y"`, "github.app_slug"},
+		"app slug too long":   {`app_slug = "heracles-example"`, `app_slug = "` + strings.Repeat("a", 35) + `"`, "github.app_slug"},
+		"request timeout":     {`request_timeout = "15s"`, `request_timeout = "0s"`, "github.request_timeout"},
+		"idle timeout":        {`session_idle_timeout = "2h"`, `session_idle_timeout = "0s"`, "github.session_idle_timeout"},
+		"max lifetime":        {`session_max_lifetime = "12h"`, `session_max_lifetime = "0s"`, "github.session_max_lifetime"},
+		"idle above lifetime": {`session_idle_timeout = "2h"`, `session_idle_timeout = "13h"`, "github.session_idle_timeout"},
+		"max sessions":        {`max_sessions = 32`, `max_sessions = 0`, "github.max_sessions"},
+		"remote timeout":      {`remote_operation_timeout = "300s"`, `remote_operation_timeout = "0s"`, "github.remote_operation_timeout"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

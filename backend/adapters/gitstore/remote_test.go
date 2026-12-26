@@ -20,7 +20,7 @@ import (
 )
 
 // generous are limits no test history comes close to.
-var generous = gitstore.TransferLimits{MaxBytes: 64 << 20, MaxPushBytes: 64 << 20, MaxObjects: 10_000, MaxObjectBytes: 16 << 20, MaxMessageBytes: 512}
+var generous = gitstore.TransferLimits{MaxBytes: 64 << 20, MaxObjects: 10_000}
 
 // localStore inits a bare store under t's temp dir.
 func localStore(t *testing.T) *gitstore.Store {
@@ -216,15 +216,15 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 // RoundTrip implements http.RoundTripper.
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// TestFetchLimitsApplyWhileTheTransferRuns checks that object-count, byte and
-// object-size limits stop a fetch while it arrives and leave no pack behind.
+// TestFetchLimitsApplyWhileTheTransferRuns checks that the object-count and
+// byte limits stop a fetch while it arrives and leave no pack behind.
 func TestFetchLimitsApplyWhileTheTransferRuns(t *testing.T) {
 	srv := gitstoretest.New(t)
 	remoteRepo(t, srv, "main", map[string]string{"scenario.yaml": "x"})
 	ctx := context.Background()
 	dest := filepath.Join(t.TempDir(), "p.pack")
 	// Declared object count over the limit: refused from the header.
-	if _, err := remote(srv, gitstoretest.AccessValue).Fetch(ctx, []string{"main"}, nil, dest, gitstore.TransferLimits{MaxBytes: 1 << 20, MaxObjects: 1, MaxObjectBytes: 1 << 20}); !errors.Is(err, gitstore.ErrLimitExceeded) {
+	if _, err := remote(srv, gitstoretest.AccessValue).Fetch(ctx, []string{"main"}, nil, dest, gitstore.TransferLimits{MaxBytes: 1 << 20, MaxObjects: 1}); !errors.Is(err, gitstore.ErrLimitExceeded) {
 		t.Fatalf("Fetch(object count) = %v, want ErrLimitExceeded", err)
 	}
 	if _, err := os.Stat(dest); !errors.Is(err, os.ErrNotExist) {
@@ -233,7 +233,7 @@ func TestFetchLimitsApplyWhileTheTransferRuns(t *testing.T) {
 	// A remote that never stops sending: the byte budget stops the download
 	// long before the server is done, and the server sees its writes fail.
 	srv.SetEndless(true)
-	_, err := remote(srv, gitstoretest.AccessValue).Fetch(ctx, []string{"main"}, nil, dest, gitstore.TransferLimits{MaxBytes: 1 << 20, MaxObjects: 10, MaxObjectBytes: 4 << 30})
+	_, err := remote(srv, gitstoretest.AccessValue).Fetch(ctx, []string{"main"}, nil, dest, gitstore.TransferLimits{MaxBytes: 1 << 20, MaxObjects: 10})
 	if !errors.Is(err, gitstore.ErrLimitExceeded) {
 		t.Fatalf("Fetch(endless) = %v, want ErrLimitExceeded", err)
 	}
@@ -252,18 +252,6 @@ func TestFetchLimitsApplyWhileTheTransferRuns(t *testing.T) {
 	}
 	if _, err := os.Stat(dest); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the interrupted pack left %s behind: %v", dest, err)
-	}
-	// One object declared over the per-object limit: refused at its header.
-	_, err = remote(srv, gitstoretest.AccessValue).Fetch(ctx, []string{"main"}, nil, dest, gitstore.TransferLimits{MaxBytes: 64 << 20, MaxObjects: 10, MaxObjectBytes: 1 << 20})
-	if !errors.Is(err, gitstore.ErrLimitExceeded) {
-		t.Fatalf("Fetch(object size) = %v, want ErrLimitExceeded", err)
-	}
-	if _, err := os.Stat(dest); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the refused pack left %s behind: %v", dest, err)
-	}
-	// The server must see its writes fail once the client hangs up
-	if serr := <-srv.EndlessDone(); serr == nil || strings.Contains(serr.Error(), "read to its end") {
-		t.Fatalf("server finished sending: %v", serr)
 	}
 }
 
@@ -450,7 +438,13 @@ func TestPushRefusalsAreCertain(t *testing.T) {
 	})
 	t.Run("pack over the limit", func(t *testing.T) {
 		srv, local, base, next := pushSetup(t)
-		err := remote(srv, gitstoretest.AccessValue).Push(ctx, local, "main", next, gitstore.TransferLimits{MaxBytes: 1 << 20, MaxPushBytes: 16, MaxMessageBytes: 512})
+		// Random text, which the pack cannot compress under the limit
+		var text strings.Builder
+		for text.Len() < 64<<10 {
+			text.WriteString(rand.Text())
+		}
+		next = gitstoretest.Commit(t, local, next, "scenarios/a/src", map[string]string{"data.txt": text.String()}, "large")
+		err := remote(srv, gitstoretest.AccessValue).Push(ctx, local, "main", next, gitstore.TransferLimits{MaxBytes: 32 << 10})
 		if !errors.Is(err, gitstore.ErrLimitExceeded) {
 			t.Fatalf("Push = %v, want ErrLimitExceeded", err)
 		}

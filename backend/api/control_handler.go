@@ -40,8 +40,7 @@ type ControlHandler struct {
 }
 
 // NewControlHandler builds a handler over the given control plane. chunkBytes
-// (management.download_chunk_bytes) is the frame size of every download, a
-// node's log included.
+// is the frame size of every download, a node's log included.
 func NewControlHandler(control orchestration.Control, chunkBytes int, logger *slog.Logger) *ControlHandler {
 	return &ControlHandler{control: control, chunkBytes: chunkBytes, logger: logging.WithComponent(logger, "api")}
 }

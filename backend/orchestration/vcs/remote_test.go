@@ -15,8 +15,8 @@ import (
 
 	"heracles/backend/adapters/gitstore"
 	"heracles/backend/adapters/gitstore/gitstoretest"
-	"heracles/backend/config"
 	domaingithub "heracles/backend/domain/github"
+	domainvcs "heracles/backend/domain/vcs"
 )
 
 // errAuthEnded is what a fake authorization reports once it ended.
@@ -249,17 +249,22 @@ var baseFiles = map[string]string{
 func newRemoteFixture(t *testing.T) *remoteFixture {
 	t.Helper()
 	f := newFixture(t)
-	f.cfg.GitHub = config.GitHub{
-		FetchMaxBytes: 64 << 20, FetchMaxObjects: 10_000, ObjectMaxBytes: 16 << 20, PushMaxBytes: 64 << 20,
-		RemoteOperationTimeout: 30 * time.Second, RemoteStaleAfter: 15 * time.Minute,
-		RemoteMessageMaxBytes: 512,
-	}
+	f.cfg.GitHub.RemoteOperationTimeout = 30 * time.Second
 	srv := gitstoretest.New(t)
 	gh := &fakeGitHub{srv: srv, repos: map[string]domaingithub.Repository{}}
 	gh.add(base)
 	f.svc.opener = gitOpener{srv: srv}
 	f.svc.repos = gh
 	return &remoteFixture{fixture: f, srv: srv, gh: gh, auth: newAuth()}
+}
+
+// TestTransferLimits checks each limit of a remote transfer comes from its key.
+func TestTransferLimits(t *testing.T) {
+	f := newFixture(t)
+	f.cfg.VCS.TransferMaxBytes, f.cfg.VCS.TransferMaxObjects = 11, 22
+	if got, want := f.svc.transferLimits(), (domainvcs.TransferLimits{MaxBytes: 11, MaxObjects: 22}); got != want {
+		t.Fatalf("transferLimits = %+v, want %+v", got, want)
+	}
 }
 
 func TestGitignoreRemoteUpdateAndPush(t *testing.T) {

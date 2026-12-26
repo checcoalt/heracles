@@ -390,9 +390,6 @@ const testOpenPLCContext = "runners"
 
 const testOpenPLCDockerfile = "openplc-runner/Dockerfile"
 
-// testOpenPLCStep is the host's default openplc bridge step.
-const testOpenPLCStep = 250 * time.Millisecond
-
 const testHardwareImage = "alpine:test"
 
 var testHardwareIdleCmd = []string{"sleep", "infinity"}
@@ -1545,8 +1542,8 @@ func TestSpecForOpenPLCBridgeNodeDefaultStep(t *testing.T) {
 			StepMs int64 `json:"step_ms"`
 		} `json:"openplc"`
 	}
-	if err := json.Unmarshal(data, &got); err != nil || got.OpenPLC.StepMs != testOpenPLCStep.Milliseconds() {
-		t.Fatalf("spec = %s (%v), want the host step of %v", data, err, testOpenPLCStep)
+	if err := json.Unmarshal(data, &got); err != nil || got.OpenPLC.StepMs != 100 {
+		t.Fatalf("spec = %s (%v), want the default step", data, err)
 	}
 	if node.OpenPLC.Step != 0 {
 		t.Fatalf("specFor changed the node's own step to %v", node.OpenPLC.Step)

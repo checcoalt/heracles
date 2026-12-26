@@ -203,8 +203,8 @@ func toProtoGitHubSession(s githubauth.Snapshot) *heraclesv1.GitHubSession {
 		Attempt:               toProtoGitHubAttempt(s.Attempt),
 		AuthorizedAt:          optionalTimestamp(s.AuthorizedAt),
 		SessionExpiresAt:      optionalTimestamp(s.SessionExpiresAt),
-		SessionPollIntervalMs: s.SessionPollInterval.Milliseconds(),
-		AttemptPollIntervalMs: s.AttemptPollInterval.Milliseconds(),
+		SessionPollIntervalMs: githubauth.SessionPollInterval.Milliseconds(),
+		AttemptPollIntervalMs: githubauth.AttemptPollInterval.Milliseconds(),
 	}
 	if s.Account != nil {
 		out.Account = &heraclesv1.GitHubAccount{

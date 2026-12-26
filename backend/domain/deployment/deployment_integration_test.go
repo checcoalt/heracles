@@ -47,7 +47,6 @@ func itestConfig(runnerImage, runnerContext, qemuImage, qemuContext, openplcImag
 		},
 		Logging:            LoggingConfig{Level: "info", Format: "text", IOSnapshotIntervalMs: 1000},
 		BusExchangeTimeout: testBusExchangeTimeout,
-		FailureLogLines:    20,
 
 		// No host rules: these tests run without the privileges they take
 		Egress:         &fakeEgressRules{},
@@ -57,7 +56,7 @@ func itestConfig(runnerImage, runnerContext, qemuImage, qemuContext, openplcImag
 
 // logsOf is the tail of container id's log, or why it cannot be read.
 func logsOf(ctx context.Context, m *Manager, id string) string {
-	logs, err := readLogs(ctx, m.dep, id, m.cfg.FailureLogLines)
+	logs, err := readLogs(ctx, m.dep, id, failureLogLines)
 	if err != nil {
 		return err.Error()
 	}

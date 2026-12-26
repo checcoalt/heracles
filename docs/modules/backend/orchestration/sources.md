@@ -143,7 +143,7 @@ Every observation of a scenario's sources, by any operation, publishes its revis
 
 ## Boundaries
 
-- **Config keys:** the coordinator receives `orchestration.source_lock_warn_after` (see [`[orchestration]`](../../../config-reference.md#orchestration)), the wait after which a `WARN` names the operation holding the lock. Its caller builds the repository from the [`[paths]`](../../../config-reference.md#paths) directories.
+- **Config keys:** none. After `slowWait` a `WARN` names the operation holding a lock. The coordinator's caller builds the repository from the [`[paths]`](../../../config-reference.md#paths) directories.
 - **Host resources:** the scenarios root, through storage only. It reads the metadata of `src/`, and creates and removes snapshots under each scenario's `.heracles/snapshots/`.
 - **Logging:** WARN for a slow lock wait and for a replayed half-applied transaction, DEBUG for a pending replay retried, TRACE for each lock, observation and snapshot. Lines go to the context's logger, with the one passed to `New` as fallback (see [`logging`](../logging.md)).
 

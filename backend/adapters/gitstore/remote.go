@@ -318,7 +318,7 @@ func (r *Remote) Push(ctx context.Context, store *Store, branch, commit string, 
 		logging.FromContext(ctx, nil).Debug("push skipped: the remote branch is at the commit", "url", r.url, "branch", branch, "commit", commit)
 		return nil
 	}
-	pack, err := encodePack(store, newH, haves, adv, limits.MaxPushBytes)
+	pack, err := encodePack(store, newH, haves, adv, limits.MaxBytes)
 	if err != nil {
 		return err
 	}
@@ -326,7 +326,7 @@ func (r *Remote) Push(ctx context.Context, store *Store, branch, commit string, 
 	req.Commands = []*packp.Command{cmd}
 	req.Packfile = io.NopCloser(bytes.NewReader(pack))
 	status, wrote, err := sendTraced(ctx, sess, req)
-	err = classifyPush(ctx, op, status, wrote, err, limits.MaxMessageBytes)
+	err = classifyPush(ctx, op, status, wrote, err)
 	logging.Trace(ctx, nil, "pushed branch", "url", r.url, "branch", branch, "old", cmd.Old.String(), "new", commit, "pack_bytes", len(pack), "wrote", wrote, "error", err)
 	return err
 }
@@ -376,8 +376,8 @@ func sendTraced(ctx context.Context, sess transport.ReceivePackSession, req *pac
 
 // classifyPush maps a push's answer: a refusal and a failure before the
 // request was written are certain, anything after it is ErrOutcomeUnknown.
-func classifyPush(ctx context.Context, op *operation, status *packp.ReportStatus, wrote bool, err error, maxMessage int64) error {
-	if rejected := rejection(status, maxMessage); rejected != nil {
+func classifyPush(ctx context.Context, op *operation, status *packp.ReportStatus, wrote bool, err error) error {
+	if rejected := rejection(status); rejected != nil {
 		return rejected
 	}
 	if err == nil {
@@ -435,18 +435,18 @@ func encodePack(store *Store, tip plumbing.Hash, haves []plumbing.Hash, adv *pac
 }
 
 // rejection returns the certain refusal a report status carries -- an
-// unpack failure or a refused command, its text cut at maxMessage bytes --
+// unpack failure or a refused command, its text cut at maxMessageBytes --
 // or nil.
-func rejection(status *packp.ReportStatus, maxMessage int64) error {
+func rejection(status *packp.ReportStatus) error {
 	if status == nil {
 		return nil
 	}
 	if status.UnpackStatus != "" && status.UnpackStatus != "ok" {
-		return &PushRejectedError{Reason: printable("unpack "+status.UnpackStatus, maxMessage)}
+		return &PushRejectedError{Reason: printable("unpack " + status.UnpackStatus)}
 	}
 	for _, c := range status.CommandStatuses {
 		if c.Status != "ok" {
-			return &PushRejectedError{Reason: printable(c.Status, maxMessage)}
+			return &PushRejectedError{Reason: printable(c.Status)}
 		}
 	}
 	return nil
@@ -559,12 +559,15 @@ func branchesOf(adv *packp.AdvRefs) ([]Ref, error) {
 // error message.
 var unprintable = regexp.MustCompile(`[^\x20-\x7e]`)
 
-// printable keeps a remote's short refusal text readable and within limit
-// bytes.
-func printable(s string, limit int64) string {
+// maxMessageBytes caps a remote's refusal text kept in an error.
+const maxMessageBytes = 512
+
+// printable keeps a remote's short refusal text readable and within
+// maxMessageBytes.
+func printable(s string) string {
 	s = strings.TrimSpace(unprintable.ReplaceAllString(s, " "))
-	if int64(len(s)) > limit {
-		s = s[:limit]
+	if len(s) > maxMessageBytes {
+		s = s[:maxMessageBytes]
 	}
 	return s
 }

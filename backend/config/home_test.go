@@ -196,7 +196,7 @@ PYTHON = "mine"
 [vcs]
 local_repository_roots = []
 [hardware]
-idle_cmd = ["tail"]
+image = "mine:1"
 [hardware.ports]
 mine = "eth1"
 `
@@ -218,7 +218,7 @@ mine = "eth1"
 	want.Paths.ScenariosDir = "/srv/lab"
 	want.Deployment.Images.Runner.BuildArgs = map[string]string{"PYTHON": "mine"}
 	want.VCS.LocalRepositoryRoots = []string{}
-	want.Hardware.IdleCmd, want.Hardware.Ports = []string{"tail"}, map[string]string{"mine": "eth1"}
+	want.Hardware.Image, want.Hardware.Ports = "mine:1", map[string]string{"mine": "eth1"}
 	if !reflect.DeepEqual(*cfg, want) {
 		t.Fatalf("Open = %+v\nwant %+v", *cfg, want)
 	}

@@ -356,7 +356,7 @@ func TestControlHandlerPutConfig(t *testing.T) {
 	_, err := client.PutConfig(context.Background(), connect.NewRequest(&heraclesv1.PutConfigRequest{
 		Updates: map[string]string{"logging.level": "debug"},
 		ListUpdates: map[string]*heraclesv1.ConfigList{
-			"hardware.idle_cmd": {Items: []string{"iw", "a,b"}},
+			"vcs.local_repository_roots": {Items: []string{"/r", "/a,b"}},
 		},
 		Removals: []string{"hardware.ports.old"},
 	}))
@@ -366,8 +366,8 @@ func TestControlHandlerPutConfig(t *testing.T) {
 	if gotUpdates["logging.level"] != "debug" {
 		t.Fatalf("Control.PutConfig received updates = %v, want logging.level=debug", gotUpdates)
 	}
-	if got := gotLists["hardware.idle_cmd"]; len(got) != 2 || got[1] != "a,b" {
-		t.Fatalf("Control.PutConfig received lists = %v, want [iw a,b]", gotLists)
+	if got := gotLists["vcs.local_repository_roots"]; len(got) != 2 || got[1] != "/a,b" {
+		t.Fatalf("Control.PutConfig received lists = %v, want [/r /a,b]", gotLists)
 	}
 	if len(gotRemovals) != 1 || gotRemovals[0] != "hardware.ports.old" {
 		t.Fatalf("Control.PutConfig received removals = %v, want [hardware.ports.old]", gotRemovals)

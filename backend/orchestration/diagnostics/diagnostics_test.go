@@ -181,7 +181,6 @@ func healthyConfig() Config {
 		APIAddress:   "0.0.0.0:8080",
 		ScenariosDir: "/srv/scenarios",
 		VMDir:        "/srv/vm",
-		HwsimModule:  "mac80211_hwsim",
 		MinFreeBytes: 20 << 30,
 		CheckTimeout: time.Minute,
 	}

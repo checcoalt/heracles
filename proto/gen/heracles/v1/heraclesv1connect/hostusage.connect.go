@@ -45,9 +45,8 @@ const (
 
 // HostUsageServiceClient is a client for the heracles.v1.HostUsageService service.
 type HostUsageServiceClient interface {
-	// Sample takes one snapshot. It blocks for the configured
-	// CPU sample window (host_usage.sample_window) between two /proc/stat
-	// reads; clients poll it.
+	// Sample takes one snapshot. It blocks for half a second,
+	// between the two /proc/stat reads of the CPU figures; clients poll it.
 	Sample(context.Context, *connect.Request[v1.SampleRequest]) (*connect.Response[v1.HostUsage], error)
 }
 
@@ -83,9 +82,8 @@ func (c *hostUsageServiceClient) Sample(ctx context.Context, req *connect.Reques
 
 // HostUsageServiceHandler is an implementation of the heracles.v1.HostUsageService service.
 type HostUsageServiceHandler interface {
-	// Sample takes one snapshot. It blocks for the configured
-	// CPU sample window (host_usage.sample_window) between two /proc/stat
-	// reads; clients poll it.
+	// Sample takes one snapshot. It blocks for half a second,
+	// between the two /proc/stat reads of the CPU figures; clients poll it.
 	Sample(context.Context, *connect.Request[v1.SampleRequest]) (*connect.Response[v1.HostUsage], error)
 }
 

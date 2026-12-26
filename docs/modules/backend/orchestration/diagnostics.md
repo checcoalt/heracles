@@ -59,7 +59,7 @@ classDiagram
 | `outcome` | What a check decides: status, detail and fix hint. `failed` builds one from a list of `problem`s, each a text with a remedy of its own. |
 | `Result` | What callers see: the registered fields joined with the outcome. |
 | `Status` | What the outcome blocks. `error`: no scenario deploys. `warning`: the scenarios the scope names cannot start or, with no scope, scenarios run but something is wrong. `info`: nothing, such as a fact that could not be verified. `ok`: nothing, the prerequisite is there. |
-| `Config` | Image tags, the API address, the scenario and VM directories, the simulated-radio module, the hardware inventory, the free-space threshold and the budget of a check, all from `config.toml`. |
+| `Config` | Image tags, the API address, the scenario and VM directories, the hardware inventory, the free-space threshold and the budget of a check, all from `config.toml`. |
 | `DockerProbe`, `DeviceProbe`, `HostProbe` | The ports to the Docker daemon, to the devices it opens for the nodes, and to the host's facts. Every method takes a `ctx`. |
 
 The checks, in the order `RunAll` returns them:
@@ -170,7 +170,7 @@ flowchart LR
     S -->|HostProbe| H
 ```
 
-- **Configuration.** `cmd/heracles` maps the keys into `Config`: the images from [`[deployment]`](../../../config-reference.md#deployment), `address` from [`[api]`](../../../config-reference.md#api), `scenarios_dir` and `vm_dir` from [`[paths]`](../../../config-reference.md#paths), `hwsim_module`, `min_free_bytes` and `check_timeout` from [`[diagnostics]`](../../../config-reference.md#diagnostics), and `ports` and `devices` from [`[hardware]`](../../../config-reference.md#hardware). The kernel modules of the links and the programs of the radios are constants of this package: the code that uses them is fixed too.
+- **Configuration.** `cmd/heracles` maps the keys into `Config`: the images from [`[deployment]`](../../../config-reference.md#deployment), `address` from [`[api]`](../../../config-reference.md#api), `scenarios_dir` and `vm_dir` from [`[paths]`](../../../config-reference.md#paths), `min_free_bytes` and `check_timeout` from [`[diagnostics]`](../../../config-reference.md#diagnostics), and `ports` and `devices` from [`[hardware]`](../../../config-reference.md#hardware). The kernel modules of the links and the programs of the radios are constants of this package: the code that uses them is fixed too.
 - **Host resources.** Through the probes, the checks read the host and the Docker daemon, and change neither: a directory that is missing is reported, not created (`cmd/heracles` creates the configured ones before the checks). The device probes start one-shot containers and remove them.
 - **Logging.** The service logs nothing. The probes trace at `TRACE` through the logger in `ctx` (see [logging](../logging.md)). The callers print or return the results.
 

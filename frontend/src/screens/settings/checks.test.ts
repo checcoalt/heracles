@@ -61,16 +61,17 @@ describe('toToml', () => {
   it('writes tables, quoted text and lists', () => {
     const t = toToml({
       'logging.level': 'info',
-      'logging.color': 'true',
+      'github.enabled': 'true',
       'deployment.default_pids_limit': '512',
       'hardware.ports.uplink-a': 'enp3s0',
       'deployment.bind_mount_allowlist': ['/srv/a', '/srv/b'],
       'hardware.ports': ['uplink-a=enp3s0'],
     });
-    expect(t).toContain('[logging]\ncolor = true\nlevel = "info"');
+    expect(t).toContain('[logging]\nlevel = "info"');
     expect(t).toContain(
       '[deployment]\nbind_mount_allowlist = ["/srv/a", "/srv/b"]\ndefault_pids_limit = 512',
     );
+    expect(t).toContain('[github]\nenabled = true');
     expect(t).toContain('[hardware.ports]\nuplink-a = "enp3s0"');
   });
 });

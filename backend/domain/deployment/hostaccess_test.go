@@ -36,9 +36,7 @@ func testManagerConfig() ManagerConfig {
 			HandshakeMs: testHilHandshakeMs,
 		},
 		Logging:            LoggingConfig{Level: "info", Format: "text", IOSnapshotIntervalMs: 1000},
-		OpenPLCStep:        testOpenPLCStep,
 		BusExchangeTimeout: testBusExchangeTimeout,
-		FailureLogLines:    20,
 		DefaultPidsLimit:   512,
 
 		Egress:         &fakeEgressRules{},
@@ -53,7 +51,7 @@ func quiet(string) {}
 // testManager builds a Manager over dep with the standard test fixtures.
 func testManager(dep Deployer) *Manager {
 	cfg := testManagerConfig()
-	cfg.OpenPLCCompiler = NewOpenPLCCompiler(dep, testHomeID, cfg.Framework[FrameworkOpenPLC], time.Second, testOpenPLCProjectMaxBytes, cfg.DefaultPidsLimit, cfg.FailureLogLines)
+	cfg.OpenPLCCompiler = NewOpenPLCCompiler(dep, testHomeID, cfg.Framework[FrameworkOpenPLC], time.Second, testOpenPLCProjectMaxBytes, cfg.DefaultPidsLimit)
 	return NewManager(dep, testScenarioID, cfg)
 }
 

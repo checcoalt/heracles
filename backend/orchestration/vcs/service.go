@@ -232,18 +232,13 @@ func (s *Service) repo() *storage.Repository {
 // subtreeLimits are the configured bounds of one scenario subtree.
 func (s *Service) subtreeLimits() domainvcs.SubtreeLimits {
 	v := s.cfg.VCS
-	return domainvcs.SubtreeLimits{MaxFiles: v.SubtreeMaxFiles, MaxFileBytes: v.SubtreeMaxFileBytes, MaxTotalBytes: v.SubtreeMaxBytes, MaxPathBytes: v.SubtreeMaxPathBytes}
-}
-
-// validateBranch checks name as a branch name within the configured length.
-func (s *Service) validateBranch(name string) error {
-	return domainvcs.ValidateBranchName(name, s.cfg.VCS.BranchNameMaxBytes)
+	return domainvcs.SubtreeLimits{MaxFiles: v.SubtreeMaxFiles, MaxFileBytes: v.SubtreeMaxFileBytes, MaxTotalBytes: v.SubtreeMaxBytes}
 }
 
 // patchLimits are the configured bounds of a rendered diff.
 func (s *Service) patchLimits() domainvcs.PatchLimits {
 	v := s.cfg.VCS
-	return domainvcs.PatchLimits{MaxPatchBytes: v.DiffMaxBytes, MaxFileBytes: v.DiffMaxFileBytes, Timeout: v.DiffTimeout}
+	return domainvcs.PatchLimits{MaxPatchBytes: v.DiffMaxBytes, MaxFileBytes: s.cfg.Management.MaxFileBytes, Timeout: v.DiffTimeout}
 }
 
 // cache returns scenario id's blob cache, creating it.

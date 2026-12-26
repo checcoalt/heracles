@@ -54,10 +54,10 @@ func (c *Client) startDaemon(dir, logPath string, cmd *exec.Cmd, launch func(*ex
 
 	select {
 	case <-reaped:
-		return nil, fmt.Errorf("%s %w: %s", filepath.Base(cmd.Path), errExitedAtStart, logTail(logPath, c.opts.LogTailBytes))
-	case <-time.After(c.opts.StartGrace):
+		return nil, fmt.Errorf("%s %w: %s", filepath.Base(cmd.Path), errExitedAtStart, logTail(logPath, logTailBytes))
+	case <-time.After(c.startGrace):
 	}
-	return &daemon{proc: cmd.Process, reaped: reaped, dir: dir, stopTimeout: c.opts.StopTimeout}, nil
+	return &daemon{proc: cmd.Process, reaped: reaped, dir: dir, stopTimeout: c.stopTimeout}, nil
 }
 
 // stop sends SIGTERM to the daemon, kills it after stopTimeout, waits until it

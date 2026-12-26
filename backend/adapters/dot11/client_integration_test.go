@@ -38,11 +38,7 @@ func hwsimClient(t *testing.T, n int) (*Client, string, []Radio) {
 		}
 	}
 	workDir := t.TempDir()
-	c := NewClient(Options{
-		WorkDir: workDir, HwsimModule: "mac80211_hwsim", StopTimeout: 2 * time.Second,
-		StartGrace: 500 * time.Millisecond, LogTailBytes: 2048,
-		MoveTimeout: time.Second, MovePoll: 10 * time.Millisecond,
-	})
+	c := NewClient(workDir, time.Second)
 	if err := c.Load(t.Context(), n); err != nil {
 		t.Skipf("load mac80211_hwsim (is the module available?): %v", err)
 	}
@@ -299,7 +295,7 @@ func TestRealDaemonsIntegration(t *testing.T) {
 		t.Skip("needs root")
 	}
 	c, dir := testClient(t)
-	c.opts.StartGrace, c.opts.LogTailBytes = 5*time.Second, 4096
+	c.startGrace = 5 * time.Second
 	peap := &schema.EnterpriseSecurity{EAPMethod: schema.EAPMethodPEAPMSCHAPv2, Identity: "alice", Password: "pw", RadiusServerAddr: "10.0.0.2:1812", RadiusSharedSecret: "s"}
 	sec := schema.RadioSecurity{Mode: schema.SecurityWPA3Enterprise, Enterprise: peap}
 

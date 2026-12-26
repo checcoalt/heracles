@@ -621,8 +621,7 @@ type BeginUploadResponse struct {
 	// upload_id names the session in AppendUpload, CommitUpload and
 	// AbortUpload.
 	UploadId string `protobuf:"bytes,1,opt,name=upload_id,json=uploadId,proto3" json:"upload_id,omitempty"`
-	// chunk_bytes is the largest chunk AppendUpload accepts
-	// (management.upload_chunk_bytes).
+	// chunk_bytes is the largest chunk AppendUpload accepts.
 	ChunkBytes    int64 `protobuf:"varint,2,opt,name=chunk_bytes,json=chunkBytes,proto3" json:"chunk_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

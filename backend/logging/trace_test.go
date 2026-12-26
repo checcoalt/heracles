@@ -22,7 +22,7 @@ func TestTraceEmitsOnlyAtTraceLevel(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.level, func(t *testing.T) {
 			out := captureStdout(t, func() {
-				Trace(context.Background(), New(tc.level, "text", false), "did the thing", "node", "plc1")
+				Trace(context.Background(), New(tc.level, "text"), "did the thing", "node", "plc1")
 			})
 			got := strings.Contains(out, "level=TRACE ") && strings.Contains(out, `msg="did the thing" node=plc1`)
 			if got != tc.want {
@@ -35,7 +35,7 @@ func TestTraceEmitsOnlyAtTraceLevel(t *testing.T) {
 // TestTraceRecordsTheCallersSource checks the source points at the caller of
 // Trace, not at trace.go.
 func TestTraceRecordsTheCallersSource(t *testing.T) {
-	out := captureStdout(t, func() { Trace(context.Background(), New("trace", "text", false), "traced") })
+	out := captureStdout(t, func() { Trace(context.Background(), New("trace", "text"), "traced") })
 	if strings.Contains(out, "trace.go") || !strings.Contains(out, "trace_test.go") {
 		t.Fatalf("want the source in trace_test.go, got %q", out)
 	}

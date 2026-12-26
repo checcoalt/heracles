@@ -13,7 +13,6 @@ classDiagram
         -host Medium
         -buses Bus[]
         -txQueueFrames int
-        -restart Duration
         -rec Recorder
         -relays Relay[]
         -wired map
@@ -96,7 +95,7 @@ A member's interface lives as long as its node runs, whatever the other members 
 
 ## Boundaries
 
-- **Configuration:** the session passes the [`[can]`](../../../../config-reference.md#can) keys `tx_queue_frames` and `restart` to `NewManager`; the package reads no file itself.
+- **Configuration:** none. The bitrate is the bus's own; the transmit queue of a member (`txQueueFrames`) and the bus-off restart delay (`restart`) are constants, the same on every host.
 - **Host resources:** one `vcan` interface per bus member, in the member's network namespace, and one raw CAN socket on it, all through the `Medium` port. A relay runs one goroutine per member on the bus and one delivery goroutine.
 
 ## Invariants and errors

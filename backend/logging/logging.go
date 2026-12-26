@@ -24,14 +24,14 @@ var levels = map[string]slog.Level{
 
 // New builds a logger at level ("trace", "debug", "info", "warn", "error")
 // encoded as format ("json", anything else is text) on stdout, colorized when
-// color is set and NO_COLOR is not. An unknown level falls back to info and logs a
+// ColorsEnabled says so. An unknown level falls back to info and logs a
 // warning; call-site source is recorded at debug and trace only.
-func New(level, format string, color bool) *slog.Logger {
+func New(level, format string) *slog.Logger {
 	lvl, known := levels[level]
 	if !known {
 		lvl = slog.LevelInfo
 	}
-	logger := slog.New(consoleHandler(format, color, handlerOptions(lvl)))
+	logger := slog.New(consoleHandler(format, os.Stdout, handlerOptions(lvl)))
 	if !known {
 		logger.Warn("unrecognized logging level, defaulting to info", "level", level)
 	}
@@ -65,20 +65,15 @@ func LevelName(level slog.Level) string {
 	return level.String()
 }
 
-// consoleHandler returns the stdout handler: colorized text when color is set,
-// format is not json and NO_COLOR is unset, plain otherwise.
-func consoleHandler(format string, color bool, opts *slog.HandlerOptions) slog.Handler {
-	if color && format != "json" && !noColor() {
-		return newColorHandler(os.Stdout, opts)
-	}
-	return plainHandler(format, os.Stdout, opts)
-}
-
-// plainHandler returns a JSON handler on w when format is json, a text handler
-// otherwise.
-func plainHandler(format string, w io.Writer, opts *slog.HandlerOptions) slog.Handler {
-	if format == "json" {
+// consoleHandler returns the handler of w: JSON when format is json, else text,
+// colorized when ColorsEnabled(w).
+func consoleHandler(format string, w io.Writer, opts *slog.HandlerOptions) slog.Handler {
+	switch {
+	case format == "json":
 		return slog.NewJSONHandler(w, opts)
+	case ColorsEnabled(w):
+		return newColorHandler(w, opts)
+	default:
+		return slog.NewTextHandler(w, opts)
 	}
-	return slog.NewTextHandler(w, opts)
 }

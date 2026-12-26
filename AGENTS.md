@@ -90,7 +90,8 @@ industrial protocols, networks and virtual machines, deployed as containers on o
 - **Layers.** Imports go down only: `api` translates, `orchestration` coordinates, `domain` decides, `adapters` touch
   the host; every layer uses `schema`, a leaf. `backend/.golangci.yml` and `frontend/.dependency-cruiser.cjs` enforce
   it. The SDK reaches the backend only through its public API.
-- **Configuration.** Timeouts, image tags, paths and thresholds live in `config.toml`, gate thresholds in
+- **Configuration.** What a user has a reason to change (image tags, paths, limits, a slow host's timeouts) lives in
+  `config.toml`; any other value is a named constant beside its use, with a doc comment. Gate thresholds live in
   `quality.toml`, not in the code.
 - **Privileges.** A privileged child process needs its own capability grant (the ambient set, as in
   `backend/adapters/dot11`): a file capability on the binary is not inherited.

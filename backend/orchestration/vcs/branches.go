@@ -16,7 +16,7 @@ import (
 // requires expectedBinding and returns the binding written. When a write after
 // the creation fails the branch exists and is not selected: a switch selects it.
 func (s *Service) CreateBranch(ctx context.Context, id, expectedBinding, name string) (Binding, error) {
-	if err := s.validateBranch(name); err != nil {
+	if err := domainvcs.ValidateBranchName(name); err != nil {
 		return Binding{}, err
 	}
 	var written Binding
@@ -46,7 +46,7 @@ func (s *Service) CreateBranch(ctx context.Context, id, expectedBinding, name st
 // replaces the sources with its tree in one critical section. It requires no
 // deploy, a current expectedRevision and expectedBinding, and clean sources.
 func (s *Service) SwitchBranch(ctx context.Context, id, expectedRevision, expectedBinding, name string) (BindingResult, error) {
-	if err := s.validateBranch(name); err != nil {
+	if err := domainvcs.ValidateBranchName(name); err != nil {
 		return BindingResult{}, err
 	}
 	ctx, cancel := s.withTimeout(ctx)
