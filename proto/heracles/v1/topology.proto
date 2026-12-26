@@ -474,8 +474,8 @@ message Node {
   repeated Interface interfaces = 36;
   // gateway is the node's router into the scenario, a bare IP inside the
   // subnet of one of its interfaces: its default route, or, on a node granted
-  // egress, only the scenario's other subnets. Empty keeps the management
-  // network's default route.
+  // egress and on a proxy, only the scenario's other subnets. Empty keeps the
+  // management network's default route.
   string gateway = 37;
   // id is the node's identity within its topology, distinct from name so a
   // rename keeps it: a client merging concurrent edits matches nodes by id.
@@ -609,29 +609,23 @@ message DnsConfig {
 
 // NetworkDeviceConfig is a network node's structured
 // bridging/routing/firewall/VPN behavior. Mirrors schema.NetworkDeviceConfig.
-// Every field group is independently optional -- a real Linux box can
-// legitimately bridge, route, and firewall at once.
 message NetworkDeviceConfig {
+  // mode is "switch", which joins the node's links into one layer-2 segment;
+  // "router", which routes between them; or "firewall", a router whose FORWARD
+  // chain drops what no forward_allow rule accepts, but for the return traffic
+  // of accepted connections. Required, and the node type's: a node cannot
+  // change it. A switch takes no VLAN address, routes, nat, dnat, vpn or
+  // routing, and only a firewall takes forward_allow and log_drops.
+  string mode = 12;
   repeated VlanRule vlans = 1;
   bool stp = 2;
   repeated MirrorRule mirrors = 3;
-  // router turns on IP forwarding and keeps this node's ports individually
-  // addressed at layer 3 instead of bridged, even with no routes/nat/dnat
-  // authored -- a plain router between directly-attached subnets needs
-  // nothing more than forwarding turned on. Implied by firewall.
-  bool router = 12;
   repeated RouteRule routes = 4;
   // nat is the egress interface to masquerade traffic through, if any.
   string nat = 5;
   repeated DnatRule dnat = 6;
   repeated ForwardAllowRule forward_allow = 7;
   repeated RateLimitRule rate_limit = 8;
-  // firewall sets the FORWARD chain's default policy to DROP (established/
-  // related always accepted) even with no forward_allow/log_drops rule
-  // authored -- the secure-by-default starting point for a firewall
-  // preset before an operator adds specific allow rules. rate_limit plays no
-  // part in this: it is an independent tc policer, not a FORWARD-chain rule.
-  bool firewall = 13;
   bool log_drops = 9;
   VpnConfig vpn = 10;
   // custom_lines are raw shell lines appended as their own block, after vpn,
@@ -641,8 +635,8 @@ message NetworkDeviceConfig {
   // stops the node.
   repeated string custom_lines = 11;
   // routing is the node's dynamic routing (OSPF, BGP), run by FRR beside
-  // routes; like routes it makes the node a router. Unset means none.
-  RoutingConfig routing = 14;
+  // routes. Unset means none.
+  RoutingConfig routing = 13;
 }
 
 // RoutingConfig is a network node's dynamic routing protocols. At least one
@@ -781,7 +775,7 @@ message VlanRule {
   repeated int32 vlan_ids = 3;
   // addresses gives some (or all) of vlan_ids their own routed 802.1Q
   // sub-interface address -- the "router-on-a-stick" pattern. Only valid on
-  // a trunk rule on a router node; a bridging switch's VLANs carry no
+  // a trunk rule on a router or a firewall; a switch's VLANs carry no
   // address. Mirrors schema.VlanRule.Addresses.
   repeated VlanAddress addresses = 4;
 }

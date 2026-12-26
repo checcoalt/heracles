@@ -6,6 +6,7 @@ import "heracles/backend/schema"
 // a VRRP instance.
 func fullRoutingDevice() *schema.NetworkDeviceConfig {
 	return &schema.NetworkDeviceConfig{
+		Mode:   schema.NetworkModeRouter,
 		Routes: []schema.RouteRule{{Destination: "10.9.0.0/24", Via: "10.0.1.2"}},
 		Routing: &schema.RoutingConfig{
 			RouterID: "1.1.1.1",

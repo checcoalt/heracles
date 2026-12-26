@@ -3,8 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_ICON } from '../icons/namedIcon';
 import { copy, paste } from '../screens/scenarioEditor/canvas/clipboard';
 import { nodeFromType } from '../screens/scenarioEditor/canvas/editorData';
-import { configuredFields, withDefault } from './configured';
-import { NodeSchema, NodeTypeSchema, TopologySchema, type Node } from './generated/heracles/v1/topology_pb';
+import { configuredFields, overType, withDefault } from './configured';
+import {
+  NetworkDeviceConfigSchema,
+  NodeSchema,
+  NodeTypeSchema,
+  TopologySchema,
+  type Node,
+} from './generated/heracles/v1/topology_pb';
 import { configFromWire, configured } from './nodeConfig';
 import { libraryFromWire, modelFromWire, modelToWire } from './topology';
 import { mergeTopology } from './topologyMerge';
@@ -48,6 +54,24 @@ describe('withDefault', () => {
   it('gives one field back to the type and leaves the others', () => {
     const back = withDefault(node({ env: [], url: '' }, ['env', 'url']), LINUX, 'env');
     expect(back).toMatchObject({ env: ['LOG=info'], url: '', configured: ['url'] });
+  });
+});
+
+describe('overType', () => {
+  it('gives a network device the mode of the type, and keeps its own settings', () => {
+    const type = create(NodeTypeSchema, {
+      id: 'edge',
+      node: { runtime: 'network', networkDevice: { mode: 'firewall' } },
+    });
+    const pasted = (networkDevice: Node['networkDevice'], configured: string[]) =>
+      overType(create(NodeSchema, { type: 'edge', runtime: 'network', networkDevice, configured }), type);
+    const device = (nat = '') => create(NetworkDeviceConfigSchema, { mode: 'router', nat });
+    expect(pasted(device('eth0'), ['network_device'])).toMatchObject({
+      networkDevice: { mode: 'firewall', nat: 'eth0' },
+      configured: ['network_device'],
+    });
+    // Another mode alone is not a setting of the node.
+    expect(pasted(device(), [])).toMatchObject({ networkDevice: { mode: 'firewall' }, configured: [] });
   });
 });
 

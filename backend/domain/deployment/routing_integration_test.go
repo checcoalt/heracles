@@ -185,7 +185,7 @@ func frrRouter(name string, routing *schema.RoutingConfig) schema.Node {
 		Name:          name,
 		Runtime:       schema.RuntimeNetwork,
 		Image:         &schema.ImageSource{Packages: &schema.ImagePackages{Apt: []string{"iproute2", "iputils-ping"}}},
-		NetworkDevice: &schema.NetworkDeviceConfig{Routing: routing},
+		NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter, Routing: routing},
 	}
 }
 
@@ -244,7 +244,7 @@ func bridge(name string) schema.Node {
 		Name:          name,
 		Runtime:       schema.RuntimeNetwork,
 		Image:         &schema.ImageSource{Packages: &schema.ImagePackages{Base: "debian:12-slim", Apt: []string{"iproute2"}}},
-		NetworkDevice: &schema.NetworkDeviceConfig{},
+		NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeSwitch},
 	}
 }
 

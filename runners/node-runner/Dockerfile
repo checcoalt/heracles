@@ -113,7 +113,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
 # a file capability, and no-new-privileges refuses to exec such a file for every other
 # node, so a separate copy of the interpreter carries it. The copy lives in the venv's
 # bin, where it still finds the venv; the backend makes it the Entrypoint of the nodes
-# that add CAP_NET_RAW (gooseInterpreter in backend/domain/deployment).
+# with a GOOSE binding or CAP_NET_RAW of their own (gooseInterpreter in backend/domain/deployment).
 RUN cp /opt/python/bin/python3.14t /app/.venv/bin/python-goose \
     && setcap cap_net_raw+eip /app/.venv/bin/python-goose \
     && apt-get purge -y --auto-remove libcap2-bin

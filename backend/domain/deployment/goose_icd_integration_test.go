@@ -79,15 +79,16 @@ func TestGooseIcdPublisherReachesSubscriberOverMMS(t *testing.T) {
 	if err := os.MkdirAll(filesDir, 0o750); err != nil {
 		t.Fatalf("create fixture files dir: %v", err)
 	}
-	const pubScript = `"""Toggles a boolean every scan; served over the model's GOOSE/MMS server."""
+	// It turns every 7 steps: a client that reads every 10 sees both values
+	const pubScript = `"""Toggles a boolean, served over the model's GOOSE/MMS server."""
 
-_trip = False
+_steps = 0
 
 
 def scan(io, dt):
-    global _trip
-    _trip = not _trip
-    io.data.write("trip", _trip)
+    global _steps
+    _steps += 1
+    io.data.write("trip", _steps // 7 % 2 == 1)
 `
 	if err := os.WriteFile(filepath.Join(filesDir, "pub.py"), []byte(pubScript), 0o640); err != nil {
 		t.Fatalf("write pub.py fixture: %v", err)
@@ -109,13 +110,12 @@ def scan(io, dt):
 		t.Fatalf("write model.cfg fixture: %v", err)
 	}
 
-	capNetRaw := &schema.ContainerSecurity{CapAdd: []schema.Capability{schema.CapabilityNetRaw}}
 	nodes := []schema.Node{
 		{
 			Name:       pubName,
+			Interfaces: []schema.Interface{{Name: "eth1", Address: "10.94.0.1/24"}},
 			Runtime:    schema.RuntimeController,
 			Controller: &schema.Controller{Script: "files/pub.py", Step: 100 * time.Millisecond},
-			Security:   capNetRaw,
 			Protocols: []schema.ProtocolBinding{{
 				Protocol: scenario.GooseIcdProtocol,
 				Role:     "publisher",
@@ -125,12 +125,13 @@ def scan(io, dt):
 		},
 		{
 			Name:       subName,
+			Interfaces: []schema.Interface{{Name: "eth1", Address: "10.94.0.2/24"}},
 			Runtime:    schema.RuntimeController,
 			Controller: &schema.Controller{Script: "files/sub.py", Step: 100 * time.Millisecond},
 			Protocols: []schema.ProtocolBinding{{
 				Protocol: scenario.MmsProtocol,
 				Role:     scenario.MmsRoleClient,
-				Config:   map[string]string{"host": pubName, "port": "102"},
+				Config:   map[string]string{"host": "10.94.0.1", "port": "102"},
 				Signals:  map[string]string{"trip": mmsRef},
 			}},
 		},

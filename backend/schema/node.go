@@ -147,7 +147,7 @@ type Node struct {
 	Interfaces []Interface
 	// Gateway is the node's router into the scenario: an IP inside the subnet
 	// of one of its interfaces. It is the default route, except on a node
-	// granted egress (GatewayRoutes). Empty keeps the management network's.
+	// granted egress and on a proxy (GatewayRoutes). Empty keeps the management network's.
 	Gateway   string
 	Category  string
 	Resources *Resources

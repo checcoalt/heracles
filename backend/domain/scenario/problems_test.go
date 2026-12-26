@@ -87,11 +87,6 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 			want: problemKey{CodeInterfaceNameReserved, ProblemTarget{TargetNode, "n", "eth0"}, SectionInterfaces},
 		},
 		{
-			name: "goose without a raw socket",
-			yaml: "nodes:\n  - {name: relay, runtime: controller, controller: {script: c.py, step: 10ms}, security: {cap_add: [NET_ADMIN]}, protocols: [{protocol: goose, role: subscriber, config: {iface: eth1, dst_mac: \"01:0c:cd:01:00:01\", appid: \"0x1000\", gocbref: g, dataset_ref: d}, signals: {trip: \"goose:0:bool\"}}]}\n",
-			want: problemKey{CodeGooseWithoutRawSocket, ProblemTarget{TargetNode, "relay", "security.cap_add"}, SectionContainer},
-		},
-		{
 			name: "secret unset",
 			yaml: "nodes:\n  - {name: n, image: img, env: [\"TOKEN=" + schema.RedactedSecret + "\"]}\n",
 			want: problemKey{CodeSecretUnset, ProblemTarget{TargetNode, "n", "Env[TOKEN#0]"}, SectionSecrets},
@@ -172,19 +167,17 @@ func TestProblemSeverity(t *testing.T) {
 	}
 }
 
-// TestLinkAddressProblems checks a link whose ends' addresses disagree is
-// saved and reported at deploy, on the end to change.
-func TestLinkAddressProblems(t *testing.T) {
-	const router = "runtime: network, image: img, network_device: {router: true}"
+// TestLinkAddressMissing checks an end without an address opposite one that has
+// it is saved and reported at deploy, unless it is a port of a switch.
+func TestLinkAddressMissing(t *testing.T) {
+	const router = "runtime: network, image: img, network_device: {mode: router}"
 	for _, tc := range []struct{ name, a, b, bRuns, on string }{
 		{"neither addressed", "", "", "image: img", ""},
 		{"one subnet", "10.0.0.1/24", "10.0.0.2/24", "image: img", ""},
-		{"opposite a switch", "10.0.0.1/24", "", "runtime: network, image: img, network_device: {stp: true}", ""},
+		{"opposite a switch", "10.0.0.1/24", "", "runtime: network, image: img, network_device: {mode: switch}", ""},
 		{"b unaddressed", "10.0.0.1/24", "", "image: img", "b"},
 		{"a unaddressed", "", "10.0.0.2/24", "image: img", "a"},
 		{"opposite a router", "10.0.0.1/24", "", router, "b"},
-		{"one address", "10.0.0.1/24", "10.0.0.1/24", "image: img", "b"},
-		{"two subnets", "10.0.0.1/24", "10.1.0.2/24", "image: img", "b"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sc := parseScenario(t, fmt.Sprintf(`
@@ -196,7 +189,7 @@ links:
 `, tc.a, tc.bRuns, tc.b))
 			var want []problemKey
 			if tc.on != "" {
-				want = []problemKey{{CodeLinkAddressMismatch, ProblemTarget{TargetNode, tc.on, "eth1"}, SectionInterfaces}}
+				want = []problemKey{{CodeLinkAddressMissing, ProblemTarget{TargetNode, tc.on, "eth1"}, SectionInterfaces}}
 			}
 			if got := keysOf(DeployProblems(sc, libraryProtocolTypes(t))); !slices.Equal(got, want) {
 				t.Fatalf("DeployProblems = %+v, want %+v", got, want)
@@ -235,7 +228,7 @@ func TestDeployProblemsNoneOnAReadyScenario(t *testing.T) {
 	const y = `
 nodes:
   - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}
-  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, security: {cap_add: [NET_RAW]}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: tank}}, {protocol: goose, role: publisher, config: {iface: eth1, dst_mac: "01:0c:cd:01:00:01", appid: "0x1000", gocbref: g, dataset_ref: d}, signals: {level: "goose:0:real"}}]}
+  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, interfaces: [{name: eth1}], protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: tank}}, {protocol: goose, role: publisher, config: {iface: eth1, dst_mac: "01:0c:cd:01:00:01", appid: "0x1000", gocbref: g, dataset_ref: d}, signals: {level: "goose:0:real"}}]}
 buses:
   - {name: canbus-01, kind: can, members: [tank, plc]}
 `
@@ -299,29 +292,6 @@ func TestVMImageProblems(t *testing.T) {
 		}
 		if p.Message != c.message || p.Remedy == "" || p.Error() != p.Message+" "+p.Remedy {
 			t.Errorf("texts = %q / %q, want the message %q and a remedy", p.Message, p.Remedy, c.message)
-		}
-	}
-}
-
-// TestReservedIfaceHolder checks which names a node's container already has:
-// the loopback and Docker's interface everywhere, br0 on a switch only, the
-// lent port's names on a hardware node only.
-func TestReservedIfaceHolder(t *testing.T) {
-	plain := schema.Node{Name: "n"}
-	bridge := schema.Node{Name: "sw", NetworkDevice: &schema.NetworkDeviceConfig{}}
-	router := schema.Node{Name: "r", NetworkDevice: &schema.NetworkDeviceConfig{Router: true}}
-	hardware := schema.Node{Name: "hw", Hardware: &schema.HardwareSpec{}}
-	for _, tc := range []struct {
-		node schema.Node
-		name string
-		want bool
-	}{
-		{plain, "lo", true}, {plain, "eth0", true}, {plain, "eth1", false}, {plain, "br0", false}, {plain, "hw0", false},
-		{bridge, "br0", true}, {router, "br0", false},
-		{hardware, "hw0", true}, {hardware, "hwbr0", true},
-	} {
-		if got := reservedIfaceHolder(tc.node, tc.name); (got != "") != tc.want {
-			t.Errorf("%s on %s: holder %q, want taken %v", tc.name, tc.node.Name, got, tc.want)
 		}
 	}
 }

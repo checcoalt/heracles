@@ -291,39 +291,49 @@ type VpnConfig struct {
 	Peers      []WireguardPeer `yaml:"peers,omitempty"`
 }
 
+// NetworkMode is what a network device does with the traffic between its links.
+type NetworkMode string
+
+const (
+	// NetworkModeSwitch joins the links into one layer-2 segment.
+	NetworkModeSwitch NetworkMode = "switch"
+	// NetworkModeRouter routes between the links and forwards everything.
+	NetworkModeRouter NetworkMode = "router"
+	// NetworkModeFirewall routes between the links and forwards only what
+	// ForwardAllow lets through.
+	NetworkModeFirewall NetworkMode = "firewall"
+)
+
+// allNetworkModes lists every NetworkMode value.
+var allNetworkModes = []NetworkMode{NetworkModeSwitch, NetworkModeRouter, NetworkModeFirewall}
+
+// Valid reports whether m is one of the known modes.
+func (m NetworkMode) Valid() bool {
+	return slices.Contains(allNetworkModes, m)
+}
+
 // NetworkDeviceConfig is the structured description of a RuntimeNetwork
-// node's behavior. The node bridges its links (a switch) unless a routing
-// field asks it to route between them (see Bridges).
+// node's behavior.
 type NetworkDeviceConfig struct {
-	Vlans   []VlanRule
-	STP     bool
-	Mirrors []MirrorRule
-	// Router routes between the node's links even with no route authored.
-	Router       bool
+	// Mode is the node type's, and says which of the other fields may be set:
+	// a switch has no VLAN address, Routes, NAT, Dnat, VPN or Routing, and only
+	// a firewall has ForwardAllow and LogDrops.
+	Mode         NetworkMode
+	Vlans        []VlanRule
+	STP          bool
+	Mirrors      []MirrorRule
 	Routes       []RouteRule
 	NAT          string
 	Dnat         []DnatRule
 	ForwardAllow []ForwardAllowRule
 	RateLimit    []RateLimitRule
 	LogDrops     bool
-	// Firewall sets the FORWARD chain's default policy to DROP; it implies
-	// Router.
-	Firewall bool
-	VPN      *VpnConfig
-	// Routing is the node's dynamic routing and VRRP, run by FRR; it implies
-	// Router.
+	VPN          *VpnConfig
+	// Routing is the node's dynamic routing and VRRP, run by FRR.
 	Routing *RoutingConfig
 	// CustomLines are shell lines run at the end of the node's script, before
 	// its links are wired; one that fails stops the node.
 	CustomLines []string
-}
-
-// Bridges reports whether c enslaves its links into one layer-2 segment
-// (a switch) rather than routing between them: true unless Router,
-// Firewall, Routes, Routing, NAT or Dnat is set.
-func (c *NetworkDeviceConfig) Bridges() bool {
-	routes := c.Router || c.Firewall || len(c.Routes) > 0 || c.Routing != nil || c.NAT != "" || len(c.Dnat) > 0
-	return !routes
 }
 
 // RunsFRR reports whether c needs the FRR routing suite: for a static route

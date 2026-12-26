@@ -55,12 +55,12 @@ func capturedSession(t *testing.T, sc *schema.Scenario, dep deployment.Deployer,
 	c := testSessionConfig(sc, t.TempDir(), dep, lnk)
 	c.Capturer = opener
 	s, _ := runningWith(t, c, Prepared{Scenario: sc, WifiMgr: noWifi(), HardwareMgr: noHardware(), Run: run})
-	t.Cleanup(s.captures.Stop)
 	return s
 }
 
 // runningWith is a hand-built running session over c and what its preparation
-// gave: p's nodes deployed and attached to every medium.
+// gave: p's nodes deployed and attached to every medium. What it writes into its run
+// ends with the test, as a teardown ends it.
 func runningWith(t *testing.T, c Config, p Prepared) (*Session, *deployment.Manager) {
 	t.Helper()
 	specDir := t.TempDir()
@@ -70,6 +70,10 @@ func runningWith(t *testing.T, c Config, p Prepared) (*Session, *deployment.Mana
 	s.specDir = specDir
 	s.adopt(p)
 	s.ph, s.mgr = PhaseRunning, mgr
+	t.Cleanup(func() {
+		s.stopObserving()
+		s.stopLogs()
+	})
 	if faults := s.attachNodes(t.Context(), mgr); len(faults) != 0 {
 		t.Fatalf("attach: %+v", faults)
 	}

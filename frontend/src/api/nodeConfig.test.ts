@@ -1,4 +1,4 @@
-import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf';
 import { durationFromMs } from '@bufbuild/protobuf/wkt';
 import { describe, expect, it } from 'vitest';
 import { NodeSchema, type Node } from './generated/heracles/v1/topology_pb';
@@ -64,7 +64,11 @@ const NODES: Record<string, Node> = {
   router: create(NodeSchema, {
     name: 'r1',
     runtime: 'network',
-    networkDevice: { router: true, routes: [{ destination: '10.20.0.0/24', via: '10.10.0.2' }], nat: 'eth0' },
+    networkDevice: {
+      mode: 'router',
+      routes: [{ destination: '10.20.0.0/24', via: '10.10.0.2' }],
+      nat: 'eth0',
+    },
   }),
   container: create(NodeSchema, {
     // An actor's traffic leaves through its model proxy only: its egress is none.
@@ -207,14 +211,6 @@ describe('configFromWire and configured', () => {
     expect(cfg.runner).toBe('openplc');
     const out = configured(plc, { ...cfg, openplc: { program: 'plc.st', stepMs: null } });
     expect(out.openplc?.program).toBe('plc.st');
-  });
-
-  it('tells a network node with a program of its own from one with rules', () => {
-    const own = (n: MessageInitShape<typeof NodeSchema>) =>
-      configFromWire(create(NodeSchema, { runtime: 'network', ...n })).ownProgram;
-    expect(own({ script: 'ip link' })).toBe(true);
-    expect(own({ cmd: ['sleep', '9'] })).toBe(true);
-    expect(own({})).toBe(false);
   });
 
   it('keeps the located variables that are no signal when the step changes', () => {

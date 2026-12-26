@@ -23,7 +23,6 @@ func observedSession(t *testing.T, dep *recordingDeployer) (*Session, func() obs
 	c := testSessionConfig(sc, dir, dep, &recordingLinker{})
 	run := openTestRun(t, dir)
 	s, _ := runningWith(t, c, Prepared{Scenario: sc, WifiMgr: noWifi(), HardwareMgr: noHardware(), Run: run})
-	t.Cleanup(s.stopLogs)
 	if err := os.MkdirAll(filepath.Join(c.SrcDir, "files"), 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +88,6 @@ func TestRunHoldsAnActionFromItsStart(t *testing.T) {
 	dep := &blockingRestartDeployer{recordingDeployer: &recordingDeployer{}, entered: make(chan struct{})}
 	run := openTestRun(t, dir)
 	s, _ := runningWith(t, testSessionConfig(sc, dir, dep, &recordingLinker{}), Prepared{Scenario: sc, WifiMgr: noWifi(), HardwareMgr: noHardware(), Run: run})
-	t.Cleanup(s.stopLogs)
 	ctx, cancel := context.WithCancel(t.Context())
 	s.watchCtx = ctx
 	ended := make(chan struct{})

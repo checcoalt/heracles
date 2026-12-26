@@ -32,6 +32,7 @@ const (
 	SectionContainer  = "container"
 	SectionActor      = "actor"
 	SectionDNS        = "dns"
+	SectionNetwork    = "network"
 )
 
 // Problem codes: one stable id per deploy rule.
@@ -47,13 +48,18 @@ const (
 	CodeCanopenTargetNotOnBus  = "canopen_target_not_on_bus"
 	CodeHostPortDuplicate      = "host_port_duplicate"
 	CodeInterfaceNameReserved  = "interface_name_reserved"
+	CodeInterfaceUnknown       = "interface_unknown"
 	CodeMACDuplicate           = "mac_duplicate"
 	CodeInterfaceTwoLinks      = "interface_two_links"
 	CodeLinkMediumMismatch     = "link_medium_mismatch"
 	CodeRadioMismatch          = "radio_mismatch"
-	CodeLinkAddressMismatch    = "link_address_mismatch"
+	CodeLinkAddressMissing     = "link_address_missing"
+	CodeAddressNotHost         = "address_not_host"
+	CodeAddressDuplicate       = "address_duplicate"
+	CodeSubnetsUnjoined        = "subnets_unjoined"
+	CodeGatewayUnknown         = "gateway_unknown"
+	CodeGatewayRefused         = "gateway_refused"
 	CodeNameTargetUnresolved   = "name_target_unresolved"
-	CodeGooseWithoutRawSocket  = "goose_without_raw_socket"
 	CodeProtocolSettingInvalid = "protocol_setting_invalid"
 	CodeProtocolSettingMissing = "protocol_setting_missing"
 
@@ -98,7 +104,11 @@ const (
 
 // warningCodes are the rules whose problems only warn.
 var warningCodes = map[string]bool{
-	CodeSignalUnwritten: true,
+	CodeSignalUnwritten:  true,
+	CodeAddressNotHost:   true,
+	CodeAddressDuplicate: true,
+	CodeSubnetsUnjoined:  true,
+	CodeGatewayUnknown:   true,
 }
 
 // VMImageUse is what a vm node uses an image file as.
@@ -175,10 +185,11 @@ func DeployProblems(sc *schema.Scenario, protocols []schema.ProtocolType) []Prob
 	out = append(out, canopenProblems(sc.Nodes, sc.Buses)...)
 	out = append(out, hostPortProblems(sc.Nodes)...)
 	out = append(out, interfaceNameProblems(sc.Nodes)...)
+	out = append(out, unknownInterfaceProblems(sc.Nodes)...)
 	out = append(out, macProblems(sc.Nodes)...)
 	out = append(out, linkProblems(sc.Nodes, sc.Links)...)
+	out = append(out, addressProblems(sc)...)
 	out = append(out, nameTargetProblems(sc.Nodes)...)
-	out = append(out, gooseProblems(sc.Nodes)...)
 	return out
 }
 
@@ -448,70 +459,10 @@ func hostPortProblems(nodes []schema.Node) []Problem {
 	return out
 }
 
-// interfaceNameProblems reports each declared interface named like one its
-// node's container already has, which the deploy could not create.
-func interfaceNameProblems(nodes []schema.Node) []Problem {
-	var out []Problem
-	for _, n := range nodes {
-		for _, i := range n.Interfaces {
-			holder := reservedIfaceHolder(n, i.Name)
-			if holder == "" {
-				continue
-			}
-			out = append(out, Problem{
-				Code:    CodeInterfaceNameReserved,
-				Target:  ProblemTarget{Kind: TargetNode, Name: n.Name, Field: i.Name},
-				Section: SectionInterfaces,
-				Message: fmt.Sprintf("Node %q: interface name %s is already taken in the container by %s.", n.Name, i.Name, holder),
-				Remedy:  "Rename the interface.",
-			})
-		}
-	}
-	return out
-}
-
 // bridges reports whether n joins its links into one layer-2 segment instead of
 // routing between them: a switching network node, or a hardware node, whose
 // links join the real port (or radio) in its bridge.
 func bridges(n schema.Node) bool {
 	return n.Runtime == schema.RuntimeHardware ||
-		n.Runtime == schema.RuntimeNetwork && n.NetworkDevice != nil && n.NetworkDevice.Bridges()
-}
-
-// gooseProblems reports each node that speaks GOOSE without NET_RAW: GOOSE
-// frames need a raw socket, so its runner would stop right after the start.
-func gooseProblems(nodes []schema.Node) []Problem {
-	var out []Problem
-	for _, n := range nodes {
-		speaks := slices.ContainsFunc(n.Protocols, func(b schema.ProtocolBinding) bool {
-			return b.Protocol == GooseProtocol || b.Protocol == GooseIcdProtocol
-		})
-		if !speaks || n.Security != nil && slices.Contains(n.Security.CapAdd, schema.CapabilityNetRaw) {
-			continue
-		}
-		out = append(out, Problem{
-			Code:    CodeGooseWithoutRawSocket,
-			Target:  ProblemTarget{Kind: TargetNode, Name: n.Name, Field: "security.cap_add"},
-			Section: SectionContainer,
-			Message: fmt.Sprintf("Node %q speaks GOOSE without the NET_RAW capability its raw socket needs.", n.Name),
-			Remedy:  "Add NET_RAW to the node's capabilities.",
-		})
-	}
-	return out
-}
-
-// reservedIfaceHolder says what holds the interface name in n's container
-// before any declared interface is created, or "" when the name is free.
-func reservedIfaceHolder(n schema.Node, name string) string {
-	switch {
-	case name == "lo":
-		return "the loopback"
-	case name == "eth0":
-		return "Docker's management interface"
-	case name == "br0" && n.NetworkDevice != nil && n.NetworkDevice.Bridges():
-		return "the switch's own bridge"
-	case (name == "hw0" || name == "hwbr0") && n.Hardware != nil:
-		return "the lent host port and its bridge"
-	}
-	return ""
+		n.Runtime == schema.RuntimeNetwork && n.NetworkDevice != nil && n.NetworkDevice.Mode == schema.NetworkModeSwitch
 }

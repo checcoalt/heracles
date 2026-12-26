@@ -588,24 +588,26 @@ function Execution(p: PanelProps) {
   const i = p.draft.image;
   return (
     <>
-      <At k="image.cmd">
-        <EntryList
-          label="Command"
-          noun="argument"
-          optional
-          mono
-          hint="Replaces the image's default command, one argument per entry."
-          placeholder="e.g. /usr/sbin/sshd"
-          values={i.cmd}
-          errors={entryErrors(p, 'image.cmd', i.cmd.length)}
-          onChange={(cmd) => {
-            setImage(p, { cmd });
-          }}
-          onBlurEntry={(n) => {
-            p.blur(`image.cmd.${String(n)}`);
-          }}
-        />
-      </At>
+      {!i.networkDevice && (
+        <At k="image.cmd">
+          <EntryList
+            label="Command"
+            noun="argument"
+            optional
+            mono
+            hint="Replaces the image's default command, one argument per entry."
+            placeholder="e.g. /usr/sbin/sshd"
+            values={i.cmd}
+            errors={entryErrors(p, 'image.cmd', i.cmd.length)}
+            onChange={(cmd) => {
+              setImage(p, { cmd });
+            }}
+            onBlurEntry={(n) => {
+              p.blur(`image.cmd.${String(n)}`);
+            }}
+          />
+        </At>
+      )}
       <ImageParts
         p={p}
         list="env"

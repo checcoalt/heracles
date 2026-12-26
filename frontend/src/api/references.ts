@@ -6,7 +6,9 @@ import { same } from './same';
 
 /*
  * The settings of a node that name another node or a bus: its resolver, its DNS records and its
- * CANopen bindings. They follow a rename, and go with what they name.
+ * CANopen bindings. They follow a rename, and go with what they name. The rules of a network device
+ * and the GOOSE bindings name the node's own interfaces: they follow a rename, and stay when an
+ * interface goes, for the check to report.
  */
 
 /**
@@ -63,7 +65,51 @@ export function mapReferences(node: Node, nodes: Names, buses: Names = NONE): No
 
 /** `node` after a rename or a removal: a reference that changed is a setting of the node's own. */
 export function withReferences(node: Node, nodes: Names, buses: Names = NONE): Node {
-  const out = mapReferences(node, nodes, buses);
+  return ownChanges(node, mapReferences(node, nodes, buses));
+}
+
+/**
+ * `node` with its rules and GOOSE bindings following the interfaces renamed from `before` to `after`:
+ * an old name that is gone for a new one in its place. Lists of another length tell no rename.
+ */
+export function withInterfaces(
+  node: Node,
+  before: readonly { name: string }[],
+  after: readonly { name: string }[],
+): Node {
+  if (before.length !== after.length) return node;
+  const has = (list: readonly { name: string }[], name = '') => list.some((i) => i.name === name);
+  const names: Names = new Map(
+    before.map(({ name }, k) => {
+      const next = after[k]?.name;
+      return [name, has(after, name) || has(before, next) ? name : next] as const;
+    }),
+  );
+  // A VLAN's sub-interface ("eth1.10") follows the interface it is on.
+  const to = (iface: string) => follow(iface, names) ?? iface;
+  const out = clone(NodeSchema, node);
+  for (const { protocol, config } of out.protocols)
+    if (['goose', 'goose_icd'].includes(protocol) && config.iface) config.iface = to(config.iface);
+  const d = out.networkDevice;
+  if (!d) return ownChanges(node, out);
+  d.nat = to(d.nat);
+  for (const m of d.mirrors) [m.from, m.to] = [to(m.from), to(m.to)];
+  for (const f of d.forwardAllow) [f.inIface, f.outIface] = [to(f.inIface), to(f.outIface)];
+  const r = d.routing;
+  const rules: { iface: string }[] = [
+    ...d.vlans,
+    ...d.rateLimit,
+    ...(r?.ospf?.interfaces ?? []),
+    ...(r?.rip?.interfaces ?? []),
+    ...(r?.isis?.interfaces ?? []),
+    ...(r?.vrrp ?? []),
+  ];
+  for (const rule of rules) rule.iface = to(rule.iface);
+  return ownChanges(node, out);
+}
+
+/** `out`, a changed copy of `node`, with what changed marked as the node's own; `node` when nothing did. */
+function ownChanges(node: Node, out: Node): Node {
   if (same(node, out)) return node;
   out.configured = configuredFields(node, out);
   return out;

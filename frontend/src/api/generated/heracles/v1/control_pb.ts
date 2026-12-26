@@ -170,7 +170,7 @@ export type ScenarioProblem = Message<"heracles.v1.ScenarioProblem"> & {
   /**
    * section is the configuration section the problem is fixed in: one of
    * general, interfaces, signals, plant, protocols, secrets, bus, container,
-   * actor, dns.
+   * actor, dns, network.
    *
    * @generated from field: string section = 3;
    */

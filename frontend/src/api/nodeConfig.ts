@@ -83,8 +83,7 @@ export function configFromWire(n: Node): NodeConfig {
     controller: { script: n.controller?.script ?? '', stepMs: stepOf(n.controller?.step) },
     proxy: { upstream: n.proxy?.upstream ?? '', ports: (n.proxy?.ports ?? []).map(String) },
     dns: Object.entries(n.dns?.records ?? {}).map(([name, target]) => ({ name, target })),
-    network: networkFromWire(n.networkDevice, runner === 'network'),
-    ownProgram: n.script !== '' || (n.cmd.length > 0 && !n.networkDevice),
+    network: networkFromWire(n.networkDevice),
     hardware: {
       port: n.hardware?.port ?? '',
       mode: n.hardware?.mode === 'passthrough' ? 'passthrough' : 'macvlan',

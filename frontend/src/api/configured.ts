@@ -34,13 +34,16 @@ export function configuredFields(before: Node, after: Node): string[] {
 }
 
 /**
- * The node over another version of its type, keeping every value it has: a field whose value is not
- * that version's default becomes the node's own.
+ * The node over another version of its type, keeping every value it has but the mode of its network
+ * device, which is the type's: a field whose value is not that version's default becomes the node's own.
  */
 export function overType(node: Node, type: NodeType): Node {
   const defaults = clone(NodeSchema, type.node ?? create(NodeSchema));
   defaults.configured = node.configured;
-  return create(NodeSchema, { ...clone(NodeSchema, node), configured: configuredFields(defaults, node) });
+  const out = clone(NodeSchema, node);
+  if (out.networkDevice) out.networkDevice.mode = defaults.networkDevice?.mode ?? '';
+  out.configured = configuredFields(defaults, out);
+  return out;
 }
 
 /** The node with field `name` back to the default of its type. */

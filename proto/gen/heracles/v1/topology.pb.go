@@ -2256,8 +2256,8 @@ type Node struct {
 	Interfaces []*Interface `protobuf:"bytes,36,rep,name=interfaces,proto3" json:"interfaces,omitempty"`
 	// gateway is the node's router into the scenario, a bare IP inside the
 	// subnet of one of its interfaces: its default route, or, on a node granted
-	// egress, only the scenario's other subnets. Empty keeps the management
-	// network's default route.
+	// egress and on a proxy, only the scenario's other subnets. Empty keeps the
+	// management network's default route.
 	Gateway string `protobuf:"bytes,37,opt,name=gateway,proto3" json:"gateway,omitempty"`
 	// id is the node's identity within its topology, distinct from name so a
 	// rename keeps it: a client merging concurrent edits matches nodes by id.
@@ -3039,32 +3039,26 @@ func (x *DnsConfig) GetRecords() map[string]string {
 
 // NetworkDeviceConfig is a network node's structured
 // bridging/routing/firewall/VPN behavior. Mirrors schema.NetworkDeviceConfig.
-// Every field group is independently optional -- a real Linux box can
-// legitimately bridge, route, and firewall at once.
 type NetworkDeviceConfig struct {
-	state   protoimpl.MessageState `protogen:"open.v1"`
-	Vlans   []*VlanRule            `protobuf:"bytes,1,rep,name=vlans,proto3" json:"vlans,omitempty"`
-	Stp     bool                   `protobuf:"varint,2,opt,name=stp,proto3" json:"stp,omitempty"`
-	Mirrors []*MirrorRule          `protobuf:"bytes,3,rep,name=mirrors,proto3" json:"mirrors,omitempty"`
-	// router turns on IP forwarding and keeps this node's ports individually
-	// addressed at layer 3 instead of bridged, even with no routes/nat/dnat
-	// authored -- a plain router between directly-attached subnets needs
-	// nothing more than forwarding turned on. Implied by firewall.
-	Router bool         `protobuf:"varint,12,opt,name=router,proto3" json:"router,omitempty"`
-	Routes []*RouteRule `protobuf:"bytes,4,rep,name=routes,proto3" json:"routes,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// mode is "switch", which joins the node's links into one layer-2 segment;
+	// "router", which routes between them; or "firewall", a router whose FORWARD
+	// chain drops what no forward_allow rule accepts, but for the return traffic
+	// of accepted connections. Required, and the node type's: a node cannot
+	// change it. A switch takes no VLAN address, routes, nat, dnat, vpn or
+	// routing, and only a firewall takes forward_allow and log_drops.
+	Mode    string        `protobuf:"bytes,12,opt,name=mode,proto3" json:"mode,omitempty"`
+	Vlans   []*VlanRule   `protobuf:"bytes,1,rep,name=vlans,proto3" json:"vlans,omitempty"`
+	Stp     bool          `protobuf:"varint,2,opt,name=stp,proto3" json:"stp,omitempty"`
+	Mirrors []*MirrorRule `protobuf:"bytes,3,rep,name=mirrors,proto3" json:"mirrors,omitempty"`
+	Routes  []*RouteRule  `protobuf:"bytes,4,rep,name=routes,proto3" json:"routes,omitempty"`
 	// nat is the egress interface to masquerade traffic through, if any.
 	Nat          string              `protobuf:"bytes,5,opt,name=nat,proto3" json:"nat,omitempty"`
 	Dnat         []*DnatRule         `protobuf:"bytes,6,rep,name=dnat,proto3" json:"dnat,omitempty"`
 	ForwardAllow []*ForwardAllowRule `protobuf:"bytes,7,rep,name=forward_allow,json=forwardAllow,proto3" json:"forward_allow,omitempty"`
 	RateLimit    []*RateLimitRule    `protobuf:"bytes,8,rep,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
-	// firewall sets the FORWARD chain's default policy to DROP (established/
-	// related always accepted) even with no forward_allow/log_drops rule
-	// authored -- the secure-by-default starting point for a firewall
-	// preset before an operator adds specific allow rules. rate_limit plays no
-	// part in this: it is an independent tc policer, not a FORWARD-chain rule.
-	Firewall bool       `protobuf:"varint,13,opt,name=firewall,proto3" json:"firewall,omitempty"`
-	LogDrops bool       `protobuf:"varint,9,opt,name=log_drops,json=logDrops,proto3" json:"log_drops,omitempty"`
-	Vpn      *VpnConfig `protobuf:"bytes,10,opt,name=vpn,proto3" json:"vpn,omitempty"`
+	LogDrops     bool                `protobuf:"varint,9,opt,name=log_drops,json=logDrops,proto3" json:"log_drops,omitempty"`
+	Vpn          *VpnConfig          `protobuf:"bytes,10,opt,name=vpn,proto3" json:"vpn,omitempty"`
 	// custom_lines are raw shell lines appended as their own block, after vpn,
 	// before the generated script's final "exec sleep infinity" -- the escape
 	// hatch for anything the structured fields above cannot represent. They run
@@ -3072,8 +3066,8 @@ type NetworkDeviceConfig struct {
 	// stops the node.
 	CustomLines []string `protobuf:"bytes,11,rep,name=custom_lines,json=customLines,proto3" json:"custom_lines,omitempty"`
 	// routing is the node's dynamic routing (OSPF, BGP), run by FRR beside
-	// routes; like routes it makes the node a router. Unset means none.
-	Routing       *RoutingConfig `protobuf:"bytes,14,opt,name=routing,proto3" json:"routing,omitempty"`
+	// routes. Unset means none.
+	Routing       *RoutingConfig `protobuf:"bytes,13,opt,name=routing,proto3" json:"routing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3108,6 +3102,13 @@ func (*NetworkDeviceConfig) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_topology_proto_rawDescGZIP(), []int{30}
 }
 
+func (x *NetworkDeviceConfig) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
 func (x *NetworkDeviceConfig) GetVlans() []*VlanRule {
 	if x != nil {
 		return x.Vlans
@@ -3127,13 +3128,6 @@ func (x *NetworkDeviceConfig) GetMirrors() []*MirrorRule {
 		return x.Mirrors
 	}
 	return nil
-}
-
-func (x *NetworkDeviceConfig) GetRouter() bool {
-	if x != nil {
-		return x.Router
-	}
-	return false
 }
 
 func (x *NetworkDeviceConfig) GetRoutes() []*RouteRule {
@@ -3169,13 +3163,6 @@ func (x *NetworkDeviceConfig) GetRateLimit() []*RateLimitRule {
 		return x.RateLimit
 	}
 	return nil
-}
-
-func (x *NetworkDeviceConfig) GetFirewall() bool {
-	if x != nil {
-		return x.Firewall
-	}
-	return false
 }
 
 func (x *NetworkDeviceConfig) GetLogDrops() bool {
@@ -4075,7 +4062,7 @@ type VlanRule struct {
 	VlanIds []int32 `protobuf:"varint,3,rep,packed,name=vlan_ids,json=vlanIds,proto3" json:"vlan_ids,omitempty"`
 	// addresses gives some (or all) of vlan_ids their own routed 802.1Q
 	// sub-interface address -- the "router-on-a-stick" pattern. Only valid on
-	// a trunk rule on a router node; a bridging switch's VLANs carry no
+	// a trunk rule on a router or a firewall; a switch's VLANs carry no
 	// address. Mirrors schema.VlanRule.Addresses.
 	Addresses     []*VlanAddress `protobuf:"bytes,4,rep,name=addresses,proto3" json:"addresses,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -5937,24 +5924,23 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\arecords\x18\x01 \x03(\v2#.heracles.v1.DnsConfig.RecordsEntryR\arecords\x1a:\n" +
 	"\fRecordsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc7\x04\n" +
-	"\x13NetworkDeviceConfig\x12+\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa7\x04\n" +
+	"\x13NetworkDeviceConfig\x12\x12\n" +
+	"\x04mode\x18\f \x01(\tR\x04mode\x12+\n" +
 	"\x05vlans\x18\x01 \x03(\v2\x15.heracles.v1.VlanRuleR\x05vlans\x12\x10\n" +
 	"\x03stp\x18\x02 \x01(\bR\x03stp\x121\n" +
-	"\amirrors\x18\x03 \x03(\v2\x17.heracles.v1.MirrorRuleR\amirrors\x12\x16\n" +
-	"\x06router\x18\f \x01(\bR\x06router\x12.\n" +
+	"\amirrors\x18\x03 \x03(\v2\x17.heracles.v1.MirrorRuleR\amirrors\x12.\n" +
 	"\x06routes\x18\x04 \x03(\v2\x16.heracles.v1.RouteRuleR\x06routes\x12\x10\n" +
 	"\x03nat\x18\x05 \x01(\tR\x03nat\x12)\n" +
 	"\x04dnat\x18\x06 \x03(\v2\x15.heracles.v1.DnatRuleR\x04dnat\x12B\n" +
 	"\rforward_allow\x18\a \x03(\v2\x1d.heracles.v1.ForwardAllowRuleR\fforwardAllow\x129\n" +
 	"\n" +
-	"rate_limit\x18\b \x03(\v2\x1a.heracles.v1.RateLimitRuleR\trateLimit\x12\x1a\n" +
-	"\bfirewall\x18\r \x01(\bR\bfirewall\x12\x1b\n" +
+	"rate_limit\x18\b \x03(\v2\x1a.heracles.v1.RateLimitRuleR\trateLimit\x12\x1b\n" +
 	"\tlog_drops\x18\t \x01(\bR\blogDrops\x12(\n" +
 	"\x03vpn\x18\n" +
 	" \x01(\v2\x16.heracles.v1.VpnConfigR\x03vpn\x12!\n" +
 	"\fcustom_lines\x18\v \x03(\tR\vcustomLines\x124\n" +
-	"\arouting\x18\x0e \x01(\v2\x1a.heracles.v1.RoutingConfigR\arouting\"\x89\x02\n" +
+	"\arouting\x18\r \x01(\v2\x1a.heracles.v1.RoutingConfigR\arouting\"\x89\x02\n" +
 	"\rRoutingConfig\x12\x1b\n" +
 	"\trouter_id\x18\x01 \x01(\tR\brouterId\x12+\n" +
 	"\x04ospf\x18\x02 \x01(\v2\x17.heracles.v1.OspfConfigR\x04ospf\x12(\n" +

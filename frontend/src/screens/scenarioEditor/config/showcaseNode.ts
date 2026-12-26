@@ -110,7 +110,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       records: { 'historian.plant.lan': 'historian.eth1', 'scada.plant.lan': '10.10.0.21' },
     },
     networkDevice: {
-      router: true,
+      mode: 'firewall',
       vlans: [
         { iface: 'eth1', mode: 'access', vlanIds: [10] },
         {
@@ -161,7 +161,6 @@ export const SHOWCASE_NODE: TopologyNodeData = {
         ],
       },
       customLines: ['ip route add blackhole 10.99.0.0/16'],
-      firewall: true,
       forwardAllow: [
         { inIface: 'eth1', outIface: 'eth2', protocol: 'tcp', srcIp: '10.10.0.0/24', dstPort: 502 },
         { inIface: 'eth2', outIface: 'eth1', protocol: 'tcp', dstIp: '10.10.0.21', dstPort: 443 },

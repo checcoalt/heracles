@@ -10,12 +10,14 @@ import (
 func TestNetworkNodeImageForFRR(t *testing.T) {
 	const routes = `
     network_device:
+      mode: router
       routes: [{destination: 10.0.9.0/24, via: 10.0.1.2}]`
 	const routing = `
     network_device:
+      mode: router
       routing: {ospf: {interfaces: [{iface: eth1, area: 0}]}}`
 	const router = `
-    network_device: {router: true}`
+    network_device: {mode: router}`
 	cases := []struct {
 		name, image, device string
 		wantErr             string
@@ -55,7 +57,7 @@ func TestNetworkNodeWithoutImageRejected(t *testing.T) {
 nodes:
   - name: r1
     runtime: network
-    network_device: {router: true}
+    network_device: {mode: router}
 `
 	if _, err := Parse([]byte(y)); err == nil || !strings.Contains(err.Error(), "requires an image") {
 		t.Fatalf("Parse err = %v, want the missing-image error", err)

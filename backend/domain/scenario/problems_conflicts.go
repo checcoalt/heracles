@@ -3,7 +3,6 @@ package scenario
 import (
 	"fmt"
 	"maps"
-	"net"
 	"slices"
 	"strings"
 
@@ -65,7 +64,7 @@ func (e linkEnd) problem(code string, other linkEnd, wrong, remedy string) Probl
 
 // linkProblems reports what keeps each link from joining its two ends: a wired
 // interface with another cable, a radio at one end alone, radios that do not
-// associate, addresses that do not agree.
+// associate, an end without the address the other has.
 func linkProblems(nodes []schema.Node, links []schema.Link) []Problem {
 	byName := make(map[string]schema.Node, len(nodes))
 	for _, n := range nodes {
@@ -92,7 +91,7 @@ func linkProblems(nodes []schema.Node, links []schema.Link) []Problem {
 		if l.Wireless {
 			out = append(out, radioProblems(a, b)...)
 		}
-		out = append(out, addressProblems(a, b)...)
+		out = append(out, missingAddressProblems(a, b)...)
 	}
 	return out
 }
@@ -152,30 +151,14 @@ func radioProblems(a, b linkEnd) []Problem {
 	return out
 }
 
-// addressProblems reports a link whose ends' addresses do not agree, on the end
-// to change: both must have distinct addresses of one subnet, or neither any.
-// Opposite an address, only a bridge port may have none.
-func addressProblems(a, b linkEnd) []Problem {
-	one := func(at, other linkEnd, wrong, remedy string) []Problem {
-		return []Problem{at.problem(CodeLinkAddressMismatch, other, wrong, remedy)}
-	}
-	switch {
-	case a.iface.Address == "" && b.iface.Address == "":
-		return nil
-	case a.iface.Address == "" && !bridges(a.node):
-		return one(a, b, "has no address", "Give it an address in the subnet of "+b.iface.Address+".")
-	case b.iface.Address == "" && !bridges(b.node):
-		return one(b, a, "has no address", "Give it an address in the subnet of "+a.iface.Address+".")
-	case a.iface.Address == "" || b.iface.Address == "":
-		return nil
-	}
-	ipA, netA, _ := net.ParseCIDR(a.iface.Address)
-	ipB, netB, _ := net.ParseCIDR(b.iface.Address)
-	switch {
-	case ipA.Equal(ipB):
-		return one(b, a, "has the same address, "+ipB.String(), "Give the two ends distinct addresses.")
-	case netA.String() != netB.String():
-		return one(b, a, "has "+b.iface.Address+", in another subnet than "+a.iface.Address, "Give the two ends addresses of one subnet.")
+// missingAddressProblems reports an end of a link without an address opposite
+// one that has it: only a bridge port may have none.
+func missingAddressProblems(a, b linkEnd) []Problem {
+	for _, ends := range [][2]linkEnd{{a, b}, {b, a}} {
+		at, other := ends[0], ends[1]
+		if at.iface.Address == "" && other.iface.Address != "" && !bridges(at.node) {
+			return []Problem{at.problem(CodeLinkAddressMissing, other, "has no address", "Give it an address in the subnet of "+other.iface.Address+".")}
+		}
 	}
 	return nil
 }

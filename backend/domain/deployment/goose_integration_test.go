@@ -115,13 +115,11 @@ def scan(io, dt):
 	// Both endpoints need an address or neither (scenario.go's rule); GOOSE
 	// is pure L2, so neither -- the link exists only to give each container a
 	// real, host-created "eth1" with a sane txqueuelen.
-	capNetRaw := &schema.ContainerSecurity{CapAdd: []schema.Capability{schema.CapabilityNetRaw}}
 	nodes := []schema.Node{
 		{
 			Name:       pubName,
 			Runtime:    schema.RuntimeController,
 			Controller: &schema.Controller{Script: "files/pub.py", Step: 100 * time.Millisecond},
-			Security:   capNetRaw,
 			Protocols: []schema.ProtocolBinding{{
 				Protocol: "goose",
 				Role:     "publisher",
@@ -133,7 +131,6 @@ def scan(io, dt):
 			Name:       subName,
 			Runtime:    schema.RuntimeController,
 			Controller: &schema.Controller{Script: "files/sub.py", Step: 100 * time.Millisecond},
-			Security:   capNetRaw,
 			Protocols: []schema.ProtocolBinding{{
 				Protocol: "goose",
 				Role:     "subscriber",

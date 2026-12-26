@@ -99,8 +99,9 @@ The card shows only the fields the type sets:
   Wi-Fi role after a comma).
 - **In this scenario:** "Not on the canvas yet." or "2 nodes: plc-1, plc-2", counted by
   type id.
-- **Footer:** "Or drag it onto the canvas." and Add to canvas; while the canvas is
-  locked, the reason instead.
+- **Footer:** "Or drag it." and Add to canvas; while the canvas is
+  locked, the reason instead. A built-in type also has Duplicate, a link to its My nodes page, which
+  makes a type of the user's own from it.
 
 **Add to canvas** names the node with the type id and the first free number (`nextNodeName`: the
 first OpenPLC is `openplc-1`) and puts it at the middle of the view, on the nearest free grid place
@@ -116,11 +117,11 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
 
 - **Node configuration** (`config/NodeConfigDialog`): tabs by node kind, a draft until Save, read
   only while deployed with Runtime first. Container, Security and VM reuse the My nodes panels.
-  Network shows the settings the device's role takes, which its type fixes (switch, router or
-  firewall), and those it carries of another; each routing protocol has a card of its own beside them,
-  added and removed there. What is wrong or missing is marked, and neither saves nor renders; an empty
-  rule is left out. **View script** opens a drawer with the script a deploy would run for the node as it
-  is being edited, rendered by the backend, the secrets of its fields hidden; it works while deployed too.
+  Network shows the settings the device's mode takes, which its type fixes (switch, router or
+  firewall); each routing protocol has a card of its own beside them, added and removed there. What is
+  wrong or missing is marked, and neither saves nor renders; an empty rule is left out. **View script**
+  opens a drawer with the script a deploy would run for the node as it is being edited, rendered by the
+  backend, the secrets of its fields hidden; it works while deployed too.
 - **Link and bus** (`config/LinkDialog`, `config/BusDialog`): conditioning per direction; a bus's
   name, bitrate and members. A bus whose bitrate nobody chose shows 500k, the default, and saves none.
 - **Running link** (`config/LiveLinkDialog`), in place of the link dialog while the scenario runs or is

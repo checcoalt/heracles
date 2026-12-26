@@ -196,8 +196,8 @@ func codeProblem(n schema.Node, err error) (scenario.Problem, bool) {
 		message = fmt.Sprintf("the signals of %s cannot be read: %s.", file, err)
 		remedy = "Assign each constant once, at module level, a tuple or list of string literals: " + constantsHint(n) + "."
 	case errors.Is(err, ErrNotFMU):
-		message = fmt.Sprintf("the signals of %s cannot be read: %s.", file, err)
-		remedy = "Use an FMI 2.0 or 3.0 FMU with a readable modelDescription.xml."
+		message = fmt.Sprintf("%s cannot run: %s.", file, err)
+		remedy = "Use an FMI 2.0 FMU with a readable modelDescription.xml, whose inputs and outputs are Real, Integer, Enumeration or Boolean."
 	case errors.Is(err, openplc.ErrNotProgram):
 		message = fmt.Sprintf("%s cannot run: %s.", file, err)
 		remedy = "Use an OpenPLC Editor v4.3 project, or the program it compiled."

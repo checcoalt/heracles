@@ -5,6 +5,7 @@ import { copy, paste } from '../screens/scenarioEditor/canvas/clipboard';
 import { removeBus, removeNodes, renameBus } from '../screens/scenarioEditor/canvas/links';
 import { renameNode, saveNodeData } from '../screens/scenarioEditor/canvas/rename';
 import { NodeSchema, TopologySchema, type Topology } from './generated/heracles/v1/topology_pb';
+import { withInterfaces } from './references';
 import { modelFromWire } from './topology';
 import { mergeTopology } from './topologyMerge';
 
@@ -110,6 +111,84 @@ describe('the settings that name a bus', () => {
     const bus = (m: ReturnType<typeof model>) => wires(m)[2]?.protocols[0]?.config.bus;
     expect(bus(renameBus(model(), 'can-a', 'can-b'))).toBe('can-b');
     expect(bus(removeBus(model(), 'can-a'))).toBeUndefined();
+  });
+});
+
+describe('the rules that name an interface of their node', () => {
+  const named = (iface: string) => [{ iface }];
+  const firewall = create(NodeSchema, {
+    name: 'fw',
+    networkDevice: {
+      nat: 'eth1',
+      vlans: named('eth1'),
+      mirrors: [{ from: 'eth1', to: 'eth2' }],
+      forwardAllow: [{ inIface: 'eth1.10', outIface: 'wg0' }],
+      rateLimit: named('eth2'),
+      routing: {
+        ospf: { interfaces: named('eth1') },
+        rip: { interfaces: named('eth1') },
+        isis: { interfaces: named('eth1') },
+        vrrp: named('eth1'),
+      },
+    },
+  });
+  const list = (...names: string[]) => names.map((name) => ({ name }));
+
+  it('follow its rename, a VLAN of it too, and become settings of the node', () => {
+    const out = withInterfaces(firewall, list('eth1', 'eth2'), list('wan', 'eth2'));
+    expect(out).toMatchObject({
+      configured: ['network_device'],
+      networkDevice: {
+        nat: 'wan',
+        vlans: named('wan'),
+        mirrors: [{ from: 'wan', to: 'eth2' }],
+        forwardAllow: [{ inIface: 'wan.10', outIface: 'wg0' }],
+        rateLimit: named('eth2'),
+        routing: {
+          ospf: { interfaces: named('wan') },
+          rip: { interfaces: named('wan') },
+          isis: { interfaces: named('wan') },
+          vrrp: named('wan'),
+        },
+      },
+    });
+    expect(firewall.networkDevice?.nat).toBe('eth1');
+  });
+
+  it('follow it into the GOOSE bindings, and into no other protocol', () => {
+    const relay = create(NodeSchema, {
+      protocols: ['goose', 'goose_icd', 'mqtt'].map((protocol) => ({ protocol, config: { iface: 'eth1' } })),
+    });
+    const out = withInterfaces(relay, list('eth1'), list('lan'));
+    expect(out.protocols.map((p) => p.config.iface)).toEqual(['lan', 'lan', 'eth1']);
+    expect(out.configured).toEqual(['protocols']);
+  });
+
+  it('follow a rename made in the dialog of the node', () => {
+    const t = create(TopologySchema, {
+      nodes: [{ id: '1', name: 'fw', interfaces: list('eth1', 'eth2'), networkDevice: { nat: 'eth1' } }],
+    });
+    const m = modelFromWire(t, () => DEFAULT_ICON);
+    const fw = m.nodes[0]?.node;
+    if (!fw) throw new Error('no node');
+    const interfaces = fw.interfaces.map((i) => (i.name === 'eth1' ? { ...i, name: 'wan' } : i));
+    expect(wires(saveNodeData(m, 'fw', { ...fw, interfaces }))[0]?.networkDevice?.nat).toBe('wan');
+  });
+
+  it('stay as they are when no interface is renamed, one goes or comes, or one takes the name of another', () => {
+    for (const after of [
+      list('eth1', 'eth2'),
+      list('eth2'),
+      list('eth1', 'eth2', 'eth3'),
+      // eth1 removed, then another added, with its name or a new one
+      list('eth2', 'eth1'),
+      list('eth2', 'eth3'),
+      // eth1 removed, and eth2 renamed
+      list('eth3'),
+    ])
+      expect(withInterfaces(firewall, list('eth1', 'eth2'), after)).toBe(firewall);
+    const plain = create(NodeSchema, { name: 'pc' });
+    expect(withInterfaces(plain, list('eth1'), list('lan'))).toBe(plain);
   });
 });
 

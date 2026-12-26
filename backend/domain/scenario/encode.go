@@ -70,16 +70,15 @@ func networkDeviceToRaw(c *schema.NetworkDeviceConfig) *rawNetworkDevice {
 		return nil
 	}
 	return &rawNetworkDevice{
+		Mode:         c.Mode,
 		Vlans:        c.Vlans,
 		STP:          c.STP,
 		Mirrors:      c.Mirrors,
-		Router:       c.Router,
 		Routes:       c.Routes,
 		NAT:          c.NAT,
 		Dnat:         c.Dnat,
 		ForwardAllow: c.ForwardAllow,
 		RateLimit:    c.RateLimit,
-		Firewall:     c.Firewall,
 		LogDrops:     c.LogDrops,
 		VPN:          c.VPN,
 		Routing:      routingToRaw(c.Routing),

@@ -445,16 +445,17 @@ func TestSpecForRunsACommandUnderInit(t *testing.T) {
 	}
 }
 
-// TestSpecForRunnerIsPID1 checks a node granted NET_RAW starts the runner
-// itself: an init in between, not root, would lose the capability, and
-// no-new-privileges refuses the interpreter's own grant after that.
+// TestSpecForRunnerIsPID1 checks a GOOSE node starts the runner itself, with
+// NET_RAW and the interpreter that carries it, and nothing authored: an init in
+// between, not root, would lose the capability, and no-new-privileges refuses the
+// interpreter's own grant after that.
 func TestSpecForRunnerIsPID1(t *testing.T) {
 	m := testManager(&fakeDeployer{})
 	node := schema.Node{
 		Name:       "rtu",
 		Runtime:    schema.RuntimeController,
 		Controller: &schema.Controller{Script: "files/rtu.py", Step: 100 * time.Millisecond},
-		Security:   &schema.ContainerSecurity{CapAdd: []schema.Capability{schema.CapabilityNetRaw}},
+		Protocols:  []schema.ProtocolBinding{{Protocol: scenario.GooseProtocol, Role: "subscriber", Config: map[string]string{"iface": "eth1"}}},
 	}
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "files"), 0o750); err != nil {
@@ -469,6 +470,9 @@ func TestSpecForRunnerIsPID1(t *testing.T) {
 	}
 	if spec.Init || !slices.Equal(spec.Entrypoint, []string{gooseInterpreter, "-m", "runner"}) {
 		t.Fatalf("Init = %v, entrypoint = %v; want the capable interpreter as PID 1", spec.Init, spec.Entrypoint)
+	}
+	if !slices.Equal(spec.CapAdd, []string{"NET_RAW"}) || !slices.Equal(spec.SecurityOpt, []string{noNewPrivileges}) {
+		t.Errorf("capAdd = %v, security options = %v; want NET_RAW alone and no new privileges", spec.CapAdd, spec.SecurityOpt)
 	}
 }
 
@@ -710,7 +714,7 @@ func TestSpecForNetworkNodeNetworkDevice(t *testing.T) {
 		Name:          "fw1",
 		Runtime:       schema.RuntimeNetwork,
 		Image:         &schema.ImageSource{Ref: "bridge-img"},
-		NetworkDevice: &schema.NetworkDeviceConfig{NAT: "eth0"},
+		NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter, NAT: "eth0"},
 	}
 	m := testManager(&fakeDeployer{})
 	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: specDir})
@@ -1529,9 +1533,9 @@ func TestSpecForOpenPLCBridgeNode(t *testing.T) {
 }
 
 // TestSpecForOpenPLCGooseNode checks an openplc node's GOOSE bindings: the
-// goose_icd model is mounted beside the spec, NET_RAW comes only from the
-// node's security block on top of the runtime's own capabilities, and the
-// image's entrypoint is kept, since the runtime runs as root.
+// goose_icd model is mounted beside the spec, NET_RAW is on top of the runtime's
+// own capabilities with nothing authored, and the image's entrypoint is kept,
+// since the runtime runs as root.
 func TestSpecForOpenPLCGooseNode(t *testing.T) {
 	srcDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(srcDir, "model.cfg"), []byte("model"), 0o600); err != nil {
@@ -1539,9 +1543,8 @@ func TestSpecForOpenPLCGooseNode(t *testing.T) {
 	}
 	specDir := t.TempDir()
 	node := schema.Node{
-		Name:     "plc1",
-		Runtime:  schema.RuntimeOpenPLC,
-		Security: &schema.ContainerSecurity{CapAdd: []schema.Capability{schema.CapabilityNetRaw}},
+		Name:    "plc1",
+		Runtime: schema.RuntimeOpenPLC,
 		OpenPLC: &schema.OpenPLCSource{
 			IO:   map[string]string{"trip": "%QX0.0"},
 			Step: 100 * time.Millisecond,

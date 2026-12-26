@@ -5,17 +5,15 @@
 # field bus; NET_ADMIN/NET_RAW and IP forwarding are granted automatically for
 # this runtime.
 #
-# network_device: {router: true} -- router forces routing (forwarding on, no
-# bridge) even though nothing else is authored yet: an otherwise-empty
-# network_device would bridge instead (see backend/schema/network.go's
-# routes()), and a plain router between directly-attached subnets needs
-# nothing more than forwarding turned on -- every link's endpoint address
-# already puts an IP on the matching interface, so there is nothing left to
-# do for routing between them. A subnet that is NOT directly attached does
-# need a static route, authored per instance from the Network tab (which
-# FRR's staticd installs, see the image note below); NAT is likewise opt-in and
-# authored there (the `nat` field). Convention: do not name a scenario link's
-# iface "eth0" -- reserved for Docker's own management interface.
+# network_device: {mode: router} -- a plain router between directly-attached
+# subnets needs nothing more than forwarding turned on -- every link's
+# endpoint address already puts an IP on the matching interface, so there is
+# nothing left to do for routing between them. A subnet that is NOT directly
+# attached does need a static route, authored per instance from the Network
+# tab (which FRR's staticd installs, see the image note below); NAT is
+# likewise opt-in and authored there (the `nat` field). Convention: do not
+# name a scenario link's iface "eth0" -- reserved for Docker's own management
+# interface.
 #
 # image: packages without a base -- builds on the framework FRR image
 # (runners/frr/Dockerfile, deployment.images.frr in config.toml). A static route
@@ -31,7 +29,7 @@ image:
     # endpoints either side of it.
     # wireguard-tools: a plain router is just as likely a site-to-site VPN
     # gateway as a firewall.yaml instance -- vpn: is a generic
-    # NetworkDeviceConfig field, not tied to the firewall role, and without
+    # NetworkDeviceConfig field, not tied to the firewall mode, and without
     # this package `wg-quick up wg0` fails with "command not found".
     apt:
       - iproute2
@@ -42,7 +40,7 @@ image:
       - arping
       - wireguard-tools
 network_device:
-  router: true
+  mode: router
 ui:
   icon: router
   label: "Linux Router"

@@ -55,11 +55,11 @@ classDiagram
         CAN CANBus
     }
     class NetworkDeviceConfig {
+        Mode NetworkMode
         Vlans, Mirrors, Routes, NAT, Dnat
-        ForwardAllow, RateLimit, Firewall
+        ForwardAllow, RateLimit
         VPN VpnConfig
         Routing RoutingConfig
-        +Bridges() bool
         +RunsFRR() bool
     }
     class Runtime {
@@ -90,7 +90,7 @@ classDiagram
 | `Interface` | One interface of a node, sole owner of its name, address and MAC, whether or not a link plugs into it; a `Radio` makes it wireless, and a radio with a `Port` is a real host radio. |
 | `Link`, `Endpoint`, `Conditioning` | A cable between two declared interfaces, named by node and interface, with per-direction delay, jitter, loss, corruption and rate, whose limits `Conditioning.Validate` checks for the YAML, the API and the netlink adapter. `Wireless` is set by validation, never authored. |
 | `Bus`, `CANBus` | A shared medium joining several nodes; the only kind is CAN. |
-| `NetworkDeviceConfig`, `RoutingConfig` | A `network` node's behavior: bridge or router, VLANs, mirrors, NAT, firewall, rate limits, WireGuard, and the FRR protocols (OSPF, BGP, RIP, IS-IS) and VRRP. |
+| `NetworkDeviceConfig`, `RoutingConfig` | A `network` node's behavior: its mode (switch, router or firewall), VLANs, mirrors, NAT, allow rules, rate limits, WireGuard, and the FRR protocols (OSPF, BGP, RIP, IS-IS) and VRRP. |
 | `NodeType` | A reusable node body, of the shared library or carried by a scenario. On a type listed from the library, `Custom` marks the user's own, `Revision` is what an update must name and `LoadError` why it cannot be used. |
 | `ProtocolType`, `ProtocolRole`, `FieldSpec` | A protocol library entry: the label, the roles, the settings with their kind, range, pattern and default, which the editor renders and `domain/scenario` checks, and the format of a signal's address. |
 | `Annotation`, `AnnotationAnchor` | A canvas-only drawing (arrow, boundary, zone, subnet label, text, image, shape); it drives nothing at deploy. The kinds share one struct, each using the fields named for it: `Dashed` styles an arrow, a zone or a shape, `Alt` is an image's text alternative, `Locked` marks any drawing the editor must not move or edit, and `StartAnchor` and `EndAnchor` attach an arrow's ends to a side (`AnchorSide`: `top`, `right`, `bottom`, `left`) of a node, nil for a free point. |
@@ -121,7 +121,7 @@ The hash walks the names as UTF-16 code units. The first byte `02` makes the add
 flowchart TD
     A["GatewayRoutes(address, nodes)"] --> B{"gateway in the subnet of address?"}
     B -- no --> C["nil, false: no gateway route"]
-    B -- yes --> D{"egress granted (internet or allowlist)?"}
+    B -- yes --> D{"egress granted (internet or allowlist), or a proxy?"}
     D -- no --> E["nil, true: the gateway is the default route"]
     D -- yes --> F["subnets of every node's addressed interfaces, sorted and deduplicated"]
     F --> G[drop the subnets the node is on itself]
@@ -130,7 +130,7 @@ flowchart TD
     H -- no --> C
 ```
 
-A node granted egress reaches beyond the scenario through its management network, which must keep the default route. Its scenario gateway therefore carries only the scenario subnets it cannot reach directly. The ethernet, wifi and hardware mediums use the result to configure each interface on the gateway's subnet.
+A node granted egress, and a proxy, whose upstream is outside, reach beyond the scenario through their management network, which must keep the default route. The scenario gateway of such a node therefore carries only the scenario subnets it cannot reach directly, so a proxy answers clients of other networks. The ethernet, wifi and hardware mediums use the result to configure each interface on the gateway's subnet.
 
 ### Secrets
 

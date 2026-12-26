@@ -104,11 +104,10 @@ func deployGooseOpenPLC(t *testing.T) gooseOpenPLCEnv {
 		t.Fatalf("write model.cfg fixture: %v", err)
 	}
 
-	capNetRaw := &schema.ContainerSecurity{CapAdd: []schema.Capability{schema.CapabilityNetRaw}}
 	plc := schema.Node{
-		Name:     "gooseplc" + suffix,
-		Runtime:  schema.RuntimeOpenPLC,
-		Security: capNetRaw,
+		Name:       "gooseplc" + suffix,
+		Interfaces: []schema.Interface{{Name: "eth1", Address: "10.94.1.1/24"}},
+		Runtime:    schema.RuntimeOpenPLC,
 		OpenPLC: &schema.OpenPLCSource{
 			Program: "files/tank_control.zip",
 			IO:      map[string]string{"level": "%ID0", "pump_on": "%QX0.0"},
@@ -127,16 +126,16 @@ func deployGooseOpenPLC(t *testing.T) gooseOpenPLCEnv {
 	}
 	ctl := schema.Node{
 		Name:       "goosectl" + suffix,
+		Interfaces: []schema.Interface{{Name: "eth1", Address: "10.94.1.2/24"}},
 		Runtime:    schema.RuntimeController,
 		Controller: &schema.Controller{Script: "files/ctl.py", Step: 100 * time.Millisecond},
-		Security:   capNetRaw,
 		Protocols: []schema.ProtocolBinding{
 			{Protocol: scenario.GooseProtocol, Role: "publisher", Config: ctlGoCB, Signals: map[string]string{"level": "goose:0:real"}},
 			{Protocol: scenario.GooseProtocol, Role: "subscriber", Config: plcGoCB, Signals: map[string]string{"pump_on": "goose:0:bool"}},
 			{
 				Protocol: scenario.MmsProtocol,
 				Role:     scenario.MmsRoleClient,
-				Config:   map[string]string{"host": plc.Name, "port": "102"},
+				Config:   map[string]string{"host": "10.94.1.1", "port": "102"},
 				Signals:  map[string]string{"pump_icd": mmsRef},
 			},
 		},
@@ -204,7 +203,7 @@ func waitPumpExchange(t *testing.T, env gooseOpenPLCEnv) {
 // openplc node: provisioned as a deploy does, the PLC's bridge subscribes to
 // the controller's level over GOOSE, the tank program drives the pump, and
 // the bridge publishes the pump over GOOSE and serves it over MMS from its
-// goose_icd model, with NET_RAW from the node's own security block. It needs
+// goose_icd model, with no capability authored. It needs
 // root to wire the link and skips without Docker.
 func TestGooseOpenPLCExchangesWithController(t *testing.T) {
 	ctx := context.Background()
@@ -315,13 +314,12 @@ func TestGooseSubscriberStopsUnderTraffic(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filesDir, "sub.py"), []byte("def scan(io, dt):\n    pass\n"), 0o640); err != nil {
 		t.Fatalf("write sub.py fixture: %v", err)
 	}
-	capNetRaw := &schema.ContainerSecurity{CapAdd: []schema.Capability{schema.CapabilityNetRaw}}
 	binding := func(role string) []schema.ProtocolBinding {
 		return []schema.ProtocolBinding{{Protocol: scenario.GooseProtocol, Role: role, Config: gooseConfig(), Signals: map[string]string{"count": "goose:0:int"}}}
 	}
 	nodes := []schema.Node{
-		{Name: pubName, Runtime: schema.RuntimeController, Controller: &schema.Controller{Script: "files/pub.py", Step: 5 * time.Millisecond}, Security: capNetRaw, Protocols: binding("publisher")},
-		{Name: subName, Runtime: schema.RuntimeController, Controller: &schema.Controller{Script: "files/sub.py", Step: 100 * time.Millisecond}, Security: capNetRaw, Protocols: binding("subscriber")},
+		{Name: pubName, Runtime: schema.RuntimeController, Controller: &schema.Controller{Script: "files/pub.py", Step: 5 * time.Millisecond}, Protocols: binding("publisher")},
+		{Name: subName, Runtime: schema.RuntimeController, Controller: &schema.Controller{Script: "files/sub.py", Step: 100 * time.Millisecond}, Protocols: binding("subscriber")},
 	}
 	links := []schema.Link{{A: schema.Endpoint{Node: pubName, Iface: "eth1"}, B: schema.Endpoint{Node: subName, Iface: "eth1"}}}
 

@@ -114,10 +114,8 @@ export function withWire<T extends Sample>(sample: T): T & { wire: Node } {
   const wire = create(NodeSchema, {
     runtime,
     category: sample.category ?? '',
-    // The library type fixes what the device is: a switch bridges, a router routes, a firewall
-    // also filters what it forwards.
     ...(runtime === 'network' && {
-      networkDevice: { router: !type.includes('switch'), firewall: type.includes('firewall') },
+      networkDevice: { mode: ['switch', 'firewall'].find((mode) => type.includes(mode)) ?? 'router' },
     }),
   });
   return { ...sample, wire };

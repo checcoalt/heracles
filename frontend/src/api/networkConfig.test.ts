@@ -1,13 +1,12 @@
-import { create, type DescMessage, type Message, type MessageInitShape } from '@bufbuild/protobuf';
+import { create, type DescMessage, type Message } from '@bufbuild/protobuf';
 import { reflect } from '@bufbuild/protobuf/reflect';
 import { describe, expect, it } from 'vitest';
 import { NetworkDeviceConfigSchema } from './generated/heracles/v1/topology_pb';
-import { networkFromWire, networkToWire, routes } from './networkConfig';
+import { networkFromWire, networkToWire } from './networkConfig';
 
 /** A device with every field the contract has, each at something else than its default. */
 const DEVICE = create(NetworkDeviceConfigSchema, {
-  router: true,
-  firewall: true,
+  mode: 'firewall',
   stp: true,
   logDrops: true,
   nat: 'eth0',
@@ -110,7 +109,7 @@ function unset(schema: DescMessage, messages: readonly Message[], at = ''): stri
 
 describe('networkFromWire', () => {
   it('shows each rule as the row the Network tab edits', () => {
-    const n = networkFromWire(DEVICE, true);
+    const n = networkFromWire(DEVICE);
     expect(n.vlans).toEqual([
       { iface: 'eth3', mode: 'trunk', ids: '10,20,30', addresses: '20:10.0.20.1/24, 10:10.0.10.1/24' },
     ]);
@@ -156,19 +155,19 @@ describe('networkFromWire', () => {
     });
   });
 
-  it('gives a node without a device its runtime default', () => {
-    expect(networkFromWire(undefined, false).router).toBe(false);
+  it('gives a node without a device no mode', () => {
+    expect(networkFromWire(undefined).mode).toBe('');
   });
 });
 
 describe('networkToWire', () => {
   it('gives back a device with every setting unchanged', () => {
     expect(unset(NetworkDeviceConfigSchema, [DEVICE])).toEqual([]);
-    expect(networkToWire(networkFromWire(DEVICE, true))).toEqual(DEVICE);
+    expect(networkToWire(networkFromWire(DEVICE))).toEqual(DEVICE);
   });
 
   it('keeps what the table does not show of a rule edited, or left after a removal', () => {
-    const n = networkFromWire(DEVICE, true);
+    const n = networkFromWire(DEVICE);
     const out = networkToWire({
       ...n,
       forwardAllow: n.forwardAllow.slice(1).map((f) => ({ ...f, in: 'eth9' })),
@@ -177,7 +176,7 @@ describe('networkToWire', () => {
   });
 
   it('reads the address of each VLAN of a trunk, and lets the backend judge one that is not complete', () => {
-    const n = networkFromWire(DEVICE, true);
+    const n = networkFromWire(DEVICE);
     const addresses = (cell: string) =>
       networkToWire({ ...n, vlans: [{ iface: 'eth3', mode: 'trunk', ids: '10, 20', addresses: cell }] })
         .vlans[0]?.addresses;
@@ -190,7 +189,7 @@ describe('networkToWire', () => {
   });
 
   it('keeps every cell in its place when one is empty, and leaves out a row with nothing in it', () => {
-    const n = networkFromWire(DEVICE, true);
+    const n = networkFromWire(DEVICE);
     const out = networkToWire({
       ...n,
       dnat: [
@@ -204,7 +203,7 @@ describe('networkToWire', () => {
   });
 
   it('drops a protocol switched off and its rules', () => {
-    const n = networkFromWire(DEVICE, true);
+    const n = networkFromWire(DEVICE);
     const out = networkToWire({ ...n, protocols: ['ospf'] });
     expect(out.routes).toEqual([]);
     expect(out.routing?.bgp).toBeUndefined();
@@ -213,7 +212,7 @@ describe('networkToWire', () => {
   });
 
   it('stores a key typed in, and clears the authentication of an empty one', () => {
-    const n = networkFromWire(DEVICE, true);
+    const n = networkFromWire(DEVICE);
     expect(networkToWire({ ...n, ospfKey: 'k2' }).routing?.ospf?.auth).toMatchObject({ keyId: 7, key: 'k2' });
     const cleared = networkToWire({
       ...n,
@@ -229,24 +228,7 @@ describe('networkToWire', () => {
   });
 
   it('sends a router id only beside a protocol that takes it', () => {
-    const n = networkFromWire(DEVICE, true);
+    const n = networkFromWire(DEVICE);
     expect(networkToWire({ ...n, protocols: ['static'] }).routing).toBeUndefined();
-  });
-});
-
-describe('routes', () => {
-  it('follows the backend: a flag, a route, routing, NAT or a forwarded port makes a router', () => {
-    const device = (d: MessageInitShape<typeof NetworkDeviceConfigSchema>) =>
-      routes(create(NetworkDeviceConfigSchema, d));
-    expect(device({ stp: true, vpn: {} })).toBe(false);
-    for (const d of [
-      { router: true },
-      { firewall: true },
-      { routes: [{ via: '10.0.0.1' }] },
-      { routing: {} },
-      { nat: 'eth0' },
-      { dnat: [{ port: 80 }] },
-    ])
-      expect(device(d)).toBe(true);
   });
 });

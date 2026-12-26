@@ -234,7 +234,7 @@ flowchart LR
 - **Host resources:** the spec file `/heracles/spec.json`, the bus socket `/bus/signalloop.sock`, an
   FMU at `/heracles/plant.fmu`, the serial board at `/dev/heracles-hil`, the OPC UA PKI under
   `/heracles/pki`, the node's network interfaces and, for `canopen`, its SocketCAN interface. GOOSE
-  needs a raw socket: the node gets `CAP_NET_RAW` and runs the interpreter copy
+  needs a raw socket: a node with a `goose` or `goose_icd` binding gets `CAP_NET_RAW` and runs the interpreter copy
   `/app/.venv/bin/python-goose`, which carries that file capability.
 - **Logging:** stdout, one line per record, in the same text or JSON encoding as the backend's
   [`logging`](../backend/logging.md) with color off (`time=... level=INFO msg=... key=value`). Node

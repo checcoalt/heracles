@@ -2,6 +2,7 @@ package scenario
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -44,9 +45,17 @@ func configurable(key string) bool {
 	return !slices.Contains(identityKeys, key) && !slices.Contains(typeKeys, key)
 }
 
+// mode returns rd's mode, none without a device. A node's is its type's alone.
+func (rd *rawNetworkDevice) mode() schema.NetworkMode {
+	if rd == nil {
+		return ""
+	}
+	return rd.Mode
+}
+
 // placeNode returns n as a scenario.yaml holds it: without the values it takes
-// from its type. A node without a type has no defaults, so every field it sets is
-// configured.
+// from its type, its network device's mode included. A node without a type has
+// no defaults, so every field it sets is configured.
 func placeNode(n schema.Node) placedNode {
 	p := placedNode{rawNode: nodeToRaw(n), configured: n.Configured}
 	if n.Type == "" {
@@ -61,29 +70,39 @@ func placeNode(n schema.Node) placedNode {
 			v.Field(i).SetZero()
 		}
 	}
+	if n.Type != "" && p.NetworkDevice != nil {
+		p.NetworkDevice.Mode = ""
+	}
 	return p
 }
 
 // CheckDefaults refuses a node of one of types that carries, in a field it does
-// not configure, another value than its type's: the node could not hold it. An
-// unset field reads as the type's.
+// not configure, another value than its type's, or a network device in another
+// mode: the node could not hold it. An unset field or mode reads as the type's.
 func CheckDefaults(nodes []schema.Node, types []schema.NodeType) error {
-	defaults := make(map[string]reflect.Value, len(types))
+	defaults := make(map[string]rawNode, len(types))
 	for _, t := range types {
-		defaults[t.ID] = reflect.ValueOf(typeToRaw(t.Node))
+		defaults[t.ID] = typeToRaw(t.Node)
 	}
 	for _, n := range nodes {
 		if n.Type == "" {
 			continue
 		}
-		sent := reflect.ValueOf(nodeToRaw(n))
+		raw, def := nodeToRaw(n), defaults[n.Type]
+		if d, mode := raw.NetworkDevice, def.NetworkDevice.mode(); d != nil {
+			if d.Mode != "" && d.Mode != mode {
+				return fmt.Errorf("node %q: network_device.mode %q is not the mode of type %q, which a node cannot change", n.Name, d.Mode, n.Type)
+			}
+			d.Mode = mode
+		}
+		sent, unset := reflect.ValueOf(raw), reflect.ValueOf(def)
 		for i, key := range nodeKeys {
 			if sent.Field(i).IsZero() || !configurable(key) || slices.Contains(n.Configured, key) {
 				continue
 			}
 			// As YAML, where an empty list and an absent one are the same
 			got, errGot := yaml.Marshal(sent.Field(i).Interface())
-			want, errWant := yaml.Marshal(defaults[n.Type].Field(i).Interface())
+			want, errWant := yaml.Marshal(unset.Field(i).Interface())
 			if errGot != nil || errWant != nil || !bytes.Equal(got, want) {
 				return fmt.Errorf("node %q: %s is not the default of type %q, and the node does not configure it", n.Name, key, n.Type)
 			}
@@ -131,8 +150,8 @@ func readConfigured(data []byte, nodes []placedNode) error {
 }
 
 // resolve returns the whole node: each configured field is the node's, any
-// other its type's. It refuses a type the scenario holds no descriptor of and
-// a configured key that is not configurable.
+// other its type's, and so is the mode of a network device. It refuses a type the
+// scenario holds no descriptor of and a configured key that is not configurable.
 func (p placedNode) resolve(types Types) (rawNode, error) {
 	out, ok := types[p.Type]
 	if !ok && p.Type != "" {
@@ -146,6 +165,14 @@ func (p placedNode) resolve(types Types) (rawNode, error) {
 			return rawNode{}, fmt.Errorf("%q is not a field a node configures", key)
 		}
 		to.Field(i).Set(from.Field(i))
+	}
+	if p.Type != "" && p.NetworkDevice != nil {
+		if p.NetworkDevice.Mode != "" {
+			return rawNode{}, errors.New("network_device.mode is not a field a node configures: its type has it")
+		}
+		device := *p.NetworkDevice
+		device.Mode = types[p.Type].NetworkDevice.mode()
+		out.NetworkDevice = &device
 	}
 	return out, nil
 }

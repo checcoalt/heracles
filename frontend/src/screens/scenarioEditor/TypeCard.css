@@ -7,7 +7,7 @@
   margin: 0;
   padding: 0;
   overflow: visible;
-  border: var(--size-border-thin) solid var(--border-divider);
+  border: var(--size-border-thin) solid var(--border-control);
   border-radius: var(--radius-md);
   background: var(--bg-raised);
   box-shadow: var(--shadow-md);
@@ -17,25 +17,35 @@
   line-height: var(--type-data-line);
 }
 
+/* The focus ring is the card's own edge, notch included: an outline would cut the notch off. */
 .sc-ed-tcard:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
+  border: var(--size-focus-width) solid var(--border-focus);
+  outline: var(--size-focus-width) solid transparent;
+  box-shadow: var(--shadow-md);
 }
 
-/* The notch on the start edge, level with the row's middle. */
+/* The notch on the start edge, level with the row's middle: the outer half of a square turned on
+   its corner, centered on the edge's inner side so that the two borders meet in one line. Between them
+   the clip reaches a pixel further, over the seam. */
 .sc-ed-tcard::before {
   position: absolute;
-  top: calc(var(--sc-notch, var(--space-5)) - var(--space-1) - var(--space-half));
-  left: calc(-1 * var(--space-1) - var(--space-half));
-  width: var(--space-3);
-  height: var(--space-3);
+  top: calc(var(--sc-notch, var(--space-5)) - var(--space-2));
+  left: calc(-1 * var(--space-2));
+  width: var(--space-4);
+  height: var(--space-4);
   box-sizing: border-box;
-  border: var(--size-border-thin) solid var(--border-divider);
+  border: var(--size-border-thin) solid var(--border-control);
   border-top: 0;
   border-right: 0;
   background: var(--bg-raised);
+  clip-path: polygon(0 0, 13% 13%, 23% 13%, 87% 77%, 87% 87%, 100% 100%, 0 100%);
   content: '';
   transform: rotate(45deg);
+}
+
+.sc-ed-tcard:focus-visible::before {
+  border-color: var(--border-focus);
+  border-width: 0 0 var(--size-focus-width) var(--size-focus-width);
 }
 
 .sc-ed-tcard__head {

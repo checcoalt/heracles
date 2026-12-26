@@ -1,5 +1,5 @@
-import { create } from '@bufbuild/protobuf';
-import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { NodeSchema, type NetworkDeviceConfigSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { renameNode } from '../canvas/rename';
@@ -29,9 +29,38 @@ describe('nodeConfig', () => {
   });
 
   it('has no rules to set for a network node with a program of its own', () => {
-    const cfg = configFromWire(create(NodeSchema, { runtime: 'network' }));
-    expect(tabsFor(cfg)).toContain('network');
-    expect(tabsFor({ ...cfg, ownProgram: true })).not.toContain('network');
+    const node = (init: MessageInitShape<typeof NodeSchema>) =>
+      configFromWire(create(NodeSchema, { runtime: 'network', ...init }));
+    expect(tabsFor(node({ networkDevice: { mode: 'switch' } }))).toContain('network');
+    const own = node({ script: 'files/sw.sh' });
+    expect(tabsFor(own)).not.toContain('network');
+    expect(summaryRows([], own, () => undefined, [])).toEqual([]);
+  });
+
+  it('sums up a network device by its mode, whatever it sets', () => {
+    const summary = (networkDevice: MessageInitShape<typeof NetworkDeviceConfigSchema>) =>
+      summaryRows(
+        [],
+        configFromWire(create(NodeSchema, { runtime: 'network', networkDevice })),
+        () => undefined,
+        [],
+      );
+    expect(summary({ mode: 'switch' })).toEqual([{ tab: 'network', text: 'switch' }]);
+    expect(
+      summary({ mode: 'firewall', nat: 'eth0', routes: [{ destination: '10.1.0.0/16', via: '10.0.0.1' }] }),
+    ).toEqual([{ tab: 'network', text: 'firewall, static, NAT out of eth0' }]);
+  });
+
+  it('takes a gateway on a proxy', () => {
+    const cfg = configFromWire(
+      create(NodeSchema, {
+        runtime: 'proxy',
+        gateway: '10.30.0.1',
+        proxy: { upstream: 'github.com', ports: [443] },
+      }),
+    );
+    const eth1 = { name: 'eth1', medium: 'ethernet', edge: 'top', address: '10.30.0.20/24' } as const;
+    expect(checkNode('a', [eth1], cfg, new Set(), [])).toEqual({});
   });
 
   it('checks what a proxy and a DNS server need', () => {

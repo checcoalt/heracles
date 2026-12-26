@@ -381,7 +381,7 @@ describe('ScenarioEditor type card', () => {
     expect(within(c).getByText('Runtime').nextElementSibling?.textContent).toBe('Container');
     expect(within(c).getByText('openplc-runner:3.0').tagName).toBe('CODE');
     expect(c.textContent).toContain('1 node: plc-1');
-    expect(within(c).getByText('Or drag it onto the canvas.')).toBeTruthy();
+    expect(within(c).getByText('Or drag it.')).toBeTruthy();
   });
 
   it('opens on Enter, and Esc closes it and returns focus to the row', async () => {
@@ -424,6 +424,15 @@ describe('ScenarioEditor type card', () => {
     expect(document.activeElement).toBe(row);
   });
 
+  it('leads to a copy of a built-in type, and offers none of a type of the user', async () => {
+    renderEditor();
+    await userEvent.click(screen.getByRole('button', { name: 'Router' }));
+    const copy = within(card('Router')).getByRole('link', { name: 'Duplicate', hidden: true });
+    expect(copy.getAttribute('href')).toBe('/my-nodes/router');
+    await userEvent.click(screen.getByRole('button', { name: 'Lab router' }));
+    expect(within(card('Lab router')).queryByRole('link', { hidden: true })).toBeNull();
+  });
+
   it('says why nothing can be added while deployed, and a type without a description', async () => {
     renderEditor({ run: { phase: 'running', record: false } });
     await userEvent.click(screen.getByRole('button', { name: 'Caldera' }));
@@ -432,7 +441,7 @@ describe('ScenarioEditor type card', () => {
     expect(c.textContent).toContain('No description yet. Add one in My nodes.');
     expect(within(c).getByText('Stop the scenario to change the topology.')).toBeTruthy();
     expect(within(c).queryByRole('button', { name: 'Add to canvas', hidden: true })).toBeNull();
-    expect(within(c).queryByText('Or drag it onto the canvas.')).toBeNull();
+    expect(within(c).queryByText('Or drag it.')).toBeNull();
   });
 });
 

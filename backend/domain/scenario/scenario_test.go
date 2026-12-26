@@ -675,13 +675,12 @@ nodes:
 }
 
 // TestParseOpenPLCGoose checks an openplc node binds goose and goose_icd over
-// its io map, with NET_RAW from its own security block.
+// its io map.
 func TestParseOpenPLCGoose(t *testing.T) {
 	const y = `
 nodes:
   - name: plc1
     runtime: openplc
-    security: {cap_add: [NET_RAW]}
     openplc:
       io: {trip: "%QX0.0", level: "%ID0"}
       step: 100ms

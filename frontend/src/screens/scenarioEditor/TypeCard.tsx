@@ -1,6 +1,7 @@
 import { MEDIUM, ROLE } from './topology/interfaceFacts';
 import { count } from '../../format/plural';
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { Link } from 'react-router-dom';
 import { Button, Facts, InlineCode, categoryLabel, colorCategory } from '../../components';
 import { CloseIcon, PlusIcon } from '../../icons';
 import { PinMark } from './topology/NodePin';
@@ -196,13 +197,11 @@ export function TypeCard({ id, type, usage, locked, anchor, onClose, onAdd }: Ty
       </div>
 
       <div className="sc-ed-tcard__foot">
-        {locked ? (
-          <p className="sc-ed-tcard__reason">{locked}</p>
-        ) : (
-          <>
-            <p className="sc-ed-tcard__hint">Or drag it onto the canvas.</p>
-            <Button label="Add to canvas" variant="primary" size="sm" icon={PlusIcon} onClick={onAdd} />
-          </>
+        <p className={locked ? 'sc-ed-tcard__reason' : 'sc-ed-tcard__hint'}>{locked ?? 'Or drag it.'}</p>
+        {/* The page of a built-in type offers its copy. */}
+        {!type.custom && <Link to={`/my-nodes/${encodeURIComponent(type.id)}`}>Duplicate</Link>}
+        {!locked && (
+          <Button label="Add to canvas" variant="primary" size="sm" icon={PlusIcon} onClick={onAdd} />
         )}
       </div>
     </div>

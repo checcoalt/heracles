@@ -78,6 +78,7 @@ func deployNetworkNode(t *testing.T, device *schema.NetworkDeviceConfig) func(cm
 // peer, so they cannot close a layer-2 loop through the bridge.
 func TestNetworkNodeKeepsManualChanges(t *testing.T) {
 	sh := deployNetworkNode(t, &schema.NetworkDeviceConfig{
+		Mode:      schema.NetworkModeSwitch,
 		Vlans:     []schema.VlanRule{{Iface: "p3", Mode: "access", VlanIDs: []int{10}}},
 		Mirrors:   []schema.MirrorRule{{From: "p1", To: "p2"}, {From: "p1", To: "p3"}},
 		RateLimit: []schema.RateLimitRule{{Iface: "p1", Rate: "1mbit"}},
@@ -148,7 +149,7 @@ func TestNetworkNodeKeepsManualChanges(t *testing.T) {
 // exchange in between, and no reply comes back to blur the count.
 func TestNetworkNodeMirrorsEachDirection(t *testing.T) {
 	sh := deployNetworkNode(t, &schema.NetworkDeviceConfig{
-		Router: true,
+		Mode: schema.NetworkModeRouter,
 		Mirrors: []schema.MirrorRule{
 			{From: "p1", To: "d1", Direction: schema.MirrorBoth},
 			{From: "p2", To: "d2", Direction: schema.MirrorIngress},

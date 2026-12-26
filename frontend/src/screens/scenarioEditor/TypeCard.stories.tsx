@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { useRef } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { Pane, colorCategory } from '../../components';
 import { SAMPLE_LIBRARY, SAMPLE_USAGE } from './sampleEditor';
 import { TypeCard } from './TypeCard';
@@ -49,6 +50,13 @@ const meta = {
   title: 'Screens/Scenario editor/TypeCard',
   component: Stage,
   parameters: { layout: 'fullscreen' },
+  decorators: [
+    (Story) => (
+      <MemoryRouter>
+        <Story />
+      </MemoryRouter>
+    ),
+  ],
 } satisfies Meta<typeof Stage>;
 
 export default meta;

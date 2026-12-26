@@ -255,7 +255,7 @@ message ScenarioProblem {
   ProblemTarget target = 2;
   // section is the configuration section the problem is fixed in: one of
   // general, interfaces, signals, plant, protocols, secrets, bus, container,
-  // actor, dns.
+  // actor, dns, network.
   string section = 3;
   // message states the problem in one sentence, naming its target; that of an
   // OpenPLC project that does not compile goes on with the compiler's lines.

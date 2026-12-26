@@ -51,7 +51,7 @@ nodes:
     image: {packages: {apt: [frr]}}
     interfaces: [{name: eth1}, {name: eth2}]
     network_device:
-      router: true
+      mode: firewall
       routes: [{destination: 10.2.0.0/16, via: 10.1.0.254}]
       dnat: [{port: 8080, dest_ip: 10.1.0.5, dest_port: 80}]
       forward_allow: [{in_iface: eth1, out_iface: eth2, protocol: tcp, dst_port: 502}]

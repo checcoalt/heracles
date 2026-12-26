@@ -16,8 +16,8 @@ const NOT_FILES = `
   image.packages.pip cmd env plant.device plant.sensors plant.actuators vm.firmware vm.nic vm.boot
   vm.kernelArgs vm.diskBus vm.display vm.accel vm.cpuModel vm.arch protocols.protocol protocols.role
   ui.icon ui.label ui.description category publishedPorts openplc.inputs openplc.outputs
-  resources.cpuset url hardware.kind hardware.port hardware.mode networkDevice.vlans.iface
-  networkDevice.vlans.mode networkDevice.vlans.addresses.address networkDevice.mirrors.from
+  resources.cpuset url hardware.kind hardware.port hardware.mode networkDevice.mode
+  networkDevice.vlans.iface networkDevice.vlans.mode networkDevice.vlans.addresses.address networkDevice.mirrors.from
   networkDevice.mirrors.to networkDevice.mirrors.direction networkDevice.routes.destination
   networkDevice.routes.via networkDevice.nat networkDevice.dnat.destIp
   networkDevice.forwardAllow.inIface networkDevice.forwardAllow.outIface

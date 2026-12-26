@@ -259,6 +259,7 @@ func TestLoadValidatesFilledSecrets(t *testing.T) {
     runtime: network
     image: {packages: {apt: [wireguard-tools]}}
     network_device:
+      mode: router
       vpn: {listen_port: 51820, address: 10.9.0.1/24, private_key: "`+schema.RedactedSecret+`"}
 `)
 	writeStoreFile(t, root, `{"Nodes[Name=fw].NetworkDevice.VPN.PrivateKey": "k\nEOF\ntouch /pwned"}`)

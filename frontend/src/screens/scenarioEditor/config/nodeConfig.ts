@@ -1,7 +1,6 @@
 import { count } from '../../../format/plural';
 import type { ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
 import { radioErrors } from '../topology/radio';
-import { networkToWire, routes } from '../../../api/networkConfig';
 import { networkErrors } from './networkRows';
 import { rowErrors } from './rowErrors';
 import { protocolErrors, protocolLabel } from './protocolSettings';
@@ -71,7 +70,8 @@ export function tabsFor(cfg: NodeConfig): TabId[] {
   if (cfg.runtime === 'vm') return [...tabs, 'vm'];
   if (cfg.runtime === 'hardware') return [...tabs, 'hardware'];
   tabs.push('container', 'security');
-  if (cfg.runner && !(cfg.runner === 'network' && cfg.ownProgram)) tabs.push(cfg.runner);
+  // A network node may run a program of its own, which leaves no rules to set.
+  if (cfg.runner && (cfg.runner !== 'network' || cfg.network.mode)) tabs.push(cfg.runner);
   if (cfg.runner === 'openplc' || cfg.runner === 'plant' || cfg.runner === 'controller')
     tabs.push('signals', 'protocols');
   if (cfg.draft.image.actor) tabs.push('actor');
@@ -129,7 +129,6 @@ export function checkNode(
         e[`iface.${String(n)}.${field}`] = message;
   });
   if (cfg.gateway && !isIpv4(cfg.gateway)) e.gateway = 'Use an IPv4 address, as in 10.10.0.1.';
-  else if (cfg.gateway && cfg.runner === 'proxy') e.gateway = 'A proxy takes no gateway: clear it.';
   else if (cfg.gateway && !interfaces.some((i) => holds(i.address ?? '', cfg.gateway)))
     e.gateway = 'Use an address in the subnet of one of its interfaces.';
   const resolver = resolverError(cfg.resolver);
@@ -141,7 +140,7 @@ export function checkNode(
       if (!isPort(port)) e[`proxy.ports.${String(n)}`] = 'Enter a port, from 1 to 65535.';
     });
   }
-  if (cfg.runner === 'network' && !cfg.ownProgram) Object.assign(e, networkErrors(cfg.network));
+  Object.assign(e, networkErrors(cfg.network));
   if (cfg.runner === 'dns')
     Object.assign(
       e,
@@ -198,15 +197,9 @@ export function summaryRows(
     rows.push({ tab: 'proxy', text: `${cfg.proxy.upstream} on ${cfg.proxy.ports.join(', ') || 'no port'}` });
   if (cfg.runner === 'dns' && cfg.dns.length > 0)
     rows.push({ tab: 'dns', text: `${String(cfg.dns.length)} records` });
-  if (cfg.runner === 'network' && !cfg.ownProgram) {
+  if (cfg.runner === 'network' && cfg.network.mode) {
     const n = cfg.network;
-    const on = [
-      routes(networkToWire(n)) ? 'router' : 'switch',
-      ...n.protocols,
-      n.firewall ? 'firewall' : '',
-      n.nat ? `NAT out of ${n.nat}` : '',
-      n.wireguard ? 'WireGuard' : '',
-    ];
+    const on = [n.mode, ...n.protocols, n.nat ? `NAT out of ${n.nat}` : '', n.wireguard ? 'WireGuard' : ''];
     rows.push({ tab: 'network', text: on.filter(Boolean).join(', ') });
   }
   if (cfg.inputs.length + cfg.outputs.length > 0)

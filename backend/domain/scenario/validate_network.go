@@ -26,18 +26,19 @@ func nilIfEmpty[T any](s []T) []T {
 	return s
 }
 
-// validate converts rd into a NetworkDeviceConfig: each rule group is
-// checked on its own, then the rules that depend on whether the device
-// bridges or routes are checked on the result.
+// validate converts rd into a NetworkDeviceConfig: its mode, each rule group on
+// its own, then that the mode takes what is set.
 func (rd *rawNetworkDevice) validate() (*schema.NetworkDeviceConfig, error) {
 	if rd == nil {
 		return nil, nil
 	}
+	if !rd.Mode.Valid() {
+		return nil, fmt.Errorf("mode must be switch, router or firewall, got %q", rd.Mode)
+	}
 	cfg := &schema.NetworkDeviceConfig{
+		Mode:        rd.Mode,
 		STP:         rd.STP,
-		Router:      rd.Router,
 		NAT:         rd.NAT,
-		Firewall:    rd.Firewall,
 		LogDrops:    rd.LogDrops,
 		CustomLines: rd.CustomLines,
 	}
@@ -71,7 +72,7 @@ func (rd *rawNetworkDevice) validate() (*schema.NetworkDeviceConfig, error) {
 	if cfg.Routing, err = rd.Routing.validate(); err != nil {
 		return nil, fmt.Errorf("network_device routing: %w", err)
 	}
-	if err := checkBridgeRules(cfg); err != nil {
+	if err := checkMode(cfg); err != nil {
 		return nil, err
 	}
 	return cfg, nil
@@ -87,18 +88,25 @@ func ValidateNetworkDevice(c schema.NetworkDeviceConfig) (*schema.NetworkDeviceC
 	return valid, nil
 }
 
-// checkBridgeRules refuses, on a bridging device, the fields only a routing
-// device uses: FORWARD rules and VLAN sub-interface addresses.
-func checkBridgeRules(cfg *schema.NetworkDeviceConfig) error {
-	if !cfg.Bridges() {
-		return nil
-	}
-	if len(cfg.ForwardAllow) > 0 || cfg.LogDrops {
-		return errors.New("network_device: forward_allow and log_drops filter routed traffic; set router or firewall")
-	}
-	for _, v := range cfg.Vlans {
-		if len(v.Addresses) > 0 {
-			return fmt.Errorf("network_device vlan %q: addresses require a routing device (router, firewall, routes, routing, nat or dnat); a switch's VLANs carry no address", v.Iface)
+// checkMode refuses, naming it, a setting that cfg's mode does not take.
+func checkMode(cfg *schema.NetworkDeviceConfig) error {
+	routes, filters := cfg.Mode != schema.NetworkModeSwitch, cfg.Mode == schema.NetworkModeFirewall
+	addressed := slices.ContainsFunc(cfg.Vlans, func(v schema.VlanRule) bool { return len(v.Addresses) > 0 })
+	for _, s := range []struct {
+		name       string
+		set, taken bool
+	}{
+		{"vlans addresses", addressed, routes},
+		{"routes", len(cfg.Routes) > 0, routes},
+		{"routing", cfg.Routing != nil, routes},
+		{"nat", cfg.NAT != "", routes},
+		{"dnat", len(cfg.Dnat) > 0, routes},
+		{"vpn", cfg.VPN != nil, routes},
+		{"forward_allow", len(cfg.ForwardAllow) > 0, filters},
+		{"log_drops", cfg.LogDrops, filters},
+	} {
+		if s.set && !s.taken {
+			return fmt.Errorf("a %s takes no %s", cfg.Mode, s.name)
 		}
 	}
 	return nil

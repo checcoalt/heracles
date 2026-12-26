@@ -2,9 +2,11 @@ package deployment
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"heracles/backend/adapters/docker"
+	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
 )
 
@@ -14,7 +16,7 @@ import (
 // User/ReadonlyRootfs/UsernsMode left at their unset zero values.
 func TestApplySecurityDefaults(t *testing.T) {
 	var spec docker.ContainerSpec
-	applySecurity(&spec, nil, 512)
+	applySecurity(&spec, schema.Node{}, 512)
 
 	if !reflect.DeepEqual(spec.CapDrop, []string{"ALL"}) {
 		t.Errorf("CapDrop = %v, want [ALL]", spec.CapDrop)
@@ -38,13 +40,13 @@ func TestApplySecurityDefaults(t *testing.T) {
 func TestApplySecurityAuthorOverrides(t *testing.T) {
 	var spec docker.ContainerSpec
 	authoredPidsLimit := int64(64)
-	applySecurity(&spec, &schema.ContainerSecurity{
+	applySecurity(&spec, schema.Node{Security: &schema.ContainerSecurity{
 		User:           "1000:1000",
 		ReadonlyRootfs: true,
 		SecurityOpt:    []string{"seccomp=unconfined"},
 		PidsLimit:      &authoredPidsLimit,
 		UsernsMode:     "host",
-	}, 512)
+	}}, 512)
 
 	if spec.User != "1000:1000" {
 		t.Errorf("User = %q, want 1000:1000", spec.User)
@@ -71,7 +73,7 @@ func TestApplySecurityAuthorOverrides(t *testing.T) {
 // allow_new_privileges alone can lift no-new-privileges.
 func TestApplySecurityEmptySecurityOptKeepsTheDefault(t *testing.T) {
 	var spec docker.ContainerSpec
-	applySecurity(&spec, &schema.ContainerSecurity{SecurityOpt: []string{}}, 512)
+	applySecurity(&spec, schema.Node{Security: &schema.ContainerSecurity{SecurityOpt: []string{}}}, 512)
 
 	if !reflect.DeepEqual(spec.SecurityOpt, []string{"no-new-privileges:true"}) {
 		t.Errorf("SecurityOpt = %v, want the secure default kept", spec.SecurityOpt)
@@ -85,7 +87,7 @@ func TestApplySecurityEmptySecurityOptKeepsTheDefault(t *testing.T) {
 func TestApplySecurityExplicitZeroPidsLimit(t *testing.T) {
 	var spec docker.ContainerSpec
 	explicitZero := int64(0)
-	applySecurity(&spec, &schema.ContainerSecurity{PidsLimit: &explicitZero}, 512)
+	applySecurity(&spec, schema.Node{Security: &schema.ContainerSecurity{PidsLimit: &explicitZero}}, 512)
 
 	if spec.PidsLimit != 0 {
 		t.Errorf("PidsLimit = %d, want 0 (the author's explicit unconstrained request), not 512 (the configured default)", spec.PidsLimit)
@@ -102,7 +104,7 @@ func TestApplySecurityExplicitZeroPidsLimit(t *testing.T) {
 func TestApplySecurityAllowNewPrivilegesDropsTheDefaultOpt(t *testing.T) {
 	var spec docker.ContainerSpec
 	allow := true
-	applySecurity(&spec, &schema.ContainerSecurity{AllowNewPrivileges: &allow}, 512)
+	applySecurity(&spec, schema.Node{Security: &schema.ContainerSecurity{AllowNewPrivileges: &allow}}, 512)
 
 	if len(spec.SecurityOpt) != 0 {
 		t.Errorf("SecurityOpt = %v, want no-new-privileges:true removed", spec.SecurityOpt)
@@ -118,7 +120,7 @@ func TestApplySecurityAllowNewPrivilegesDropsTheDefaultOpt(t *testing.T) {
 func TestApplySecurityAllowNewPrivilegesFalseKeepsTheDefaultOpt(t *testing.T) {
 	var spec docker.ContainerSpec
 	deny := false
-	applySecurity(&spec, &schema.ContainerSecurity{AllowNewPrivileges: &deny}, 512)
+	applySecurity(&spec, schema.Node{Security: &schema.ContainerSecurity{AllowNewPrivileges: &deny}}, 512)
 
 	if !reflect.DeepEqual(spec.SecurityOpt, []string{"no-new-privileges:true"}) {
 		t.Errorf("SecurityOpt = %v, want the secure default kept", spec.SecurityOpt)
@@ -130,10 +132,10 @@ func TestApplySecurityAllowNewPrivilegesFalseKeepsTheDefaultOpt(t *testing.T) {
 func TestApplySecurityAllowNewPrivilegesComposesWithAuthoredSecurityOpt(t *testing.T) {
 	var spec docker.ContainerSpec
 	allow := true
-	applySecurity(&spec, &schema.ContainerSecurity{
+	applySecurity(&spec, schema.Node{Security: &schema.ContainerSecurity{
 		SecurityOpt:        []string{"seccomp=unconfined"},
 		AllowNewPrivileges: &allow,
-	}, 512)
+	}}, 512)
 
 	if !reflect.DeepEqual(spec.SecurityOpt, []string{"seccomp=unconfined"}) {
 		t.Errorf("SecurityOpt = %v, want only seccomp=unconfined left", spec.SecurityOpt)
@@ -169,7 +171,7 @@ func TestSpecForAppliesSecureDefaults(t *testing.T) {
 // regardless of whether sec is otherwise empty.
 func TestApplySecurityCapAddComposesWithRuntimeCapAdd(t *testing.T) {
 	spec := docker.ContainerSpec{CapAdd: []string{"NET_ADMIN", "NET_RAW"}}
-	applySecurity(&spec, &schema.ContainerSecurity{CapAdd: []schema.Capability{schema.CapabilitySysPtrace}}, 512)
+	applySecurity(&spec, schema.Node{Security: &schema.ContainerSecurity{CapAdd: []schema.Capability{schema.CapabilitySysPtrace}}}, 512)
 
 	want := []string{"NET_ADMIN", "NET_RAW", "SYS_PTRACE"}
 	if !reflect.DeepEqual(spec.CapAdd, want) {
@@ -182,7 +184,7 @@ func TestApplySecurityCapAddComposesWithRuntimeCapAdd(t *testing.T) {
 // own CapAdd untouched.
 func TestApplySecurityNilCapAddAddsNothing(t *testing.T) {
 	spec := docker.ContainerSpec{CapAdd: []string{"NET_ADMIN"}}
-	applySecurity(&spec, &schema.ContainerSecurity{ReadonlyRootfs: true}, 512)
+	applySecurity(&spec, schema.Node{Security: &schema.ContainerSecurity{ReadonlyRootfs: true}}, 512)
 
 	if !reflect.DeepEqual(spec.CapAdd, []string{"NET_ADMIN"}) {
 		t.Errorf("CapAdd = %v, want the runtime's own grant untouched", spec.CapAdd)
@@ -198,13 +200,44 @@ func TestApplySecurityNilCapAddAddsNothing(t *testing.T) {
 // an early hand-authored scenario both made before settling on this).
 func TestApplySecurityCapAddAloneIsLeastPrivilege(t *testing.T) {
 	var spec docker.ContainerSpec
-	applySecurity(&spec, &schema.ContainerSecurity{CapAdd: []schema.Capability{schema.CapabilityNetRaw}}, 512)
+	applySecurity(&spec, schema.Node{Security: &schema.ContainerSecurity{CapAdd: []schema.Capability{schema.CapabilityNetRaw}}}, 512)
 
 	if !reflect.DeepEqual(spec.CapDrop, []string{"ALL"}) {
 		t.Errorf("CapDrop = %v, want [ALL] (untouched secure default)", spec.CapDrop)
 	}
 	if !reflect.DeepEqual(spec.CapAdd, []string{"NET_RAW"}) {
 		t.Errorf("CapAdd = %v, want exactly [NET_RAW], nothing more", spec.CapAdd)
+	}
+}
+
+// TestGrantedCaps checks which capabilities a node gets beside its runtime's:
+// those it authors, and NET_RAW once when a binding speaks GOOSE.
+func TestGrantedCaps(t *testing.T) {
+	speaks := func(protocols ...string) (out []schema.ProtocolBinding) {
+		for _, p := range protocols {
+			out = append(out, schema.ProtocolBinding{Protocol: p})
+		}
+		return out
+	}
+	authored := func(caps ...schema.Capability) *schema.ContainerSecurity {
+		return &schema.ContainerSecurity{CapAdd: caps}
+	}
+	for name, tc := range map[string]struct {
+		node schema.Node
+		want []schema.Capability
+	}{
+		"nothing":            {schema.Node{}, nil},
+		"another protocol":   {schema.Node{Protocols: speaks(scenario.MmsProtocol)}, nil},
+		"goose":              {schema.Node{Protocols: speaks(scenario.MmsProtocol, scenario.GooseProtocol)}, []schema.Capability{schema.CapabilityNetRaw}},
+		"goose of a model":   {schema.Node{Protocols: speaks(scenario.GooseIcdProtocol)}, []schema.Capability{schema.CapabilityNetRaw}},
+		"two goose bindings": {schema.Node{Protocols: speaks(scenario.GooseProtocol, scenario.GooseIcdProtocol)}, []schema.Capability{schema.CapabilityNetRaw}},
+		"goose and another":  {schema.Node{Protocols: speaks(scenario.GooseProtocol), Security: authored(schema.CapabilityNetAdmin)}, []schema.Capability{schema.CapabilityNetAdmin, schema.CapabilityNetRaw}},
+		"goose and itself":   {schema.Node{Protocols: speaks(scenario.GooseProtocol), Security: authored(schema.CapabilityNetRaw)}, []schema.Capability{schema.CapabilityNetRaw}},
+		"authored alone":     {schema.Node{Security: authored(schema.CapabilityNetRaw)}, []schema.Capability{schema.CapabilityNetRaw}},
+	} {
+		if got := grantedCaps(tc.node); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
 	}
 }
 

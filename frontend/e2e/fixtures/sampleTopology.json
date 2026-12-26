@@ -4,7 +4,9 @@
       "name": "sw-1",
       "runtime": "network",
       "category": "network",
-      "networkDevice": {},
+      "networkDevice": {
+        "mode": "switch"
+      },
       "interfaces": [
         {
           "name": "eth1"

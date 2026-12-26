@@ -70,6 +70,7 @@ func enumValues() map[reflect.Type][]string {
 		reflect.TypeFor[HardwareKind]():    enumStrings(allHardwareKinds),
 		reflect.TypeFor[HardwareMode]():    enumStrings(allHardwareModes),
 		reflect.TypeFor[MirrorDirection](): enumStrings(allMirrorDirections),
+		reflect.TypeFor[NetworkMode]():     enumStrings(allNetworkModes),
 		reflect.TypeFor[RadioRole]():       enumStrings(allRadioRoles),
 		reflect.TypeFor[Runtime]():         enumStrings(NodeRuntimes()),
 		reflect.TypeFor[SecurityMode]():    enumStrings(allSecurityModes),

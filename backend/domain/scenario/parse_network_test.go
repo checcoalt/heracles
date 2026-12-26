@@ -106,7 +106,7 @@ nodes:
     runtime: network
     image: {packages: {base: debian:12-slim, apt: [iproute2]}}
     cmd: ["/bin/sh", "-c", "x"]
-    network_device: {stp: true}
+    network_device: {mode: switch, stp: true}
 `
 	if _, err := Parse([]byte(y)); err == nil {
 		t.Fatal("expected an error setting both network_device and cmd on a network node")
@@ -121,7 +121,7 @@ nodes:
   - name: box
     runtime: image
     image: {ref: "alpine:3.20"}
-    network_device: {stp: true}
+    network_device: {mode: switch, stp: true}
 `
 	if _, err := Parse([]byte(y)); err == nil {
 		t.Fatal("expected an error setting network_device on a non-network runtime")
@@ -137,6 +137,7 @@ nodes:
     runtime: network
     image: {packages: {apt: [iproute2, iptables]}}
     network_device:
+      mode: firewall
       vlans:
         - {iface: eth1, mode: access, vlan_ids: [10]}
         - {iface: eth2, mode: trunk, vlan_ids: [20, 30]}
@@ -201,7 +202,7 @@ nodes:
     runtime: network
     image: {packages: {base: debian:12-slim, apt: [iproute2]}}
     network_device:
-      router: true
+      mode: router
       vlans:
         - iface: eth1
           mode: trunk
@@ -243,7 +244,7 @@ nodes:
     runtime: network
     image: {packages: {base: debian:12-slim, apt: [iproute2]}}
     network_device:
-      router: true
+      mode: router
       vlans:
         - iface: eth1
           mode: access
@@ -253,27 +254,6 @@ nodes:
 `
 	if _, err := Parse([]byte(y)); err == nil || !strings.Contains(err.Error(), "trunk mode") {
 		t.Fatalf("Parse error = %v, want a trunk-mode-only complaint", err)
-	}
-}
-
-// TestParseVlanAddressesRejectsNonRouter checks a VLAN address is refused on
-// a bridging switch, where it would do nothing.
-func TestParseVlanAddressesRejectsNonRouter(t *testing.T) {
-	const y = `
-nodes:
-  - name: sw1
-    runtime: network
-    image: {packages: {base: debian:12-slim, apt: [iproute2]}}
-    network_device:
-      vlans:
-        - iface: eth1
-          mode: trunk
-          vlan_ids: [10]
-          addresses:
-            - {vlan_id: 10, address: 10.0.10.1/24}
-`
-	if _, err := Parse([]byte(y)); err == nil || !strings.Contains(err.Error(), "router") {
-		t.Fatalf("Parse error = %v, want a router-required complaint", err)
 	}
 }
 
@@ -287,7 +267,7 @@ nodes:
     runtime: network
     image: {packages: {base: debian:12-slim, apt: [iproute2]}}
     network_device:
-      router: true
+      mode: router
       vlans:
         - iface: eth1
           mode: trunk
@@ -309,7 +289,7 @@ nodes:
     runtime: network
     image: {packages: {base: debian:12-slim, apt: [iproute2]}}
     network_device:
-      router: true
+      mode: router
       vlans:
         - iface: eth1
           mode: trunk
@@ -333,7 +313,7 @@ nodes:
     runtime: network
     image: {packages: {base: debian:12-slim, apt: [iproute2]}}
     network_device:
-      router: true
+      mode: router
       vlans:
         - iface: eth1
           mode: trunk
@@ -394,7 +374,7 @@ nodes:
     - name: sw
       runtime: network
       image: {packages: {base: 'debian:12-slim', apt: [iproute2]}}
-      network_device: {}
+      network_device: {mode: switch}
       interfaces:
         - name: eth1
 links:

@@ -524,36 +524,34 @@ class DnsConfig(_message.Message):
     def __init__(self, records: _Optional[_Mapping[str, str]] = ...) -> None: ...
 
 class NetworkDeviceConfig(_message.Message):
-    __slots__ = ("vlans", "stp", "mirrors", "router", "routes", "nat", "dnat", "forward_allow", "rate_limit", "firewall", "log_drops", "vpn", "custom_lines", "routing")
+    __slots__ = ("mode", "vlans", "stp", "mirrors", "routes", "nat", "dnat", "forward_allow", "rate_limit", "log_drops", "vpn", "custom_lines", "routing")
+    MODE_FIELD_NUMBER: _ClassVar[int]
     VLANS_FIELD_NUMBER: _ClassVar[int]
     STP_FIELD_NUMBER: _ClassVar[int]
     MIRRORS_FIELD_NUMBER: _ClassVar[int]
-    ROUTER_FIELD_NUMBER: _ClassVar[int]
     ROUTES_FIELD_NUMBER: _ClassVar[int]
     NAT_FIELD_NUMBER: _ClassVar[int]
     DNAT_FIELD_NUMBER: _ClassVar[int]
     FORWARD_ALLOW_FIELD_NUMBER: _ClassVar[int]
     RATE_LIMIT_FIELD_NUMBER: _ClassVar[int]
-    FIREWALL_FIELD_NUMBER: _ClassVar[int]
     LOG_DROPS_FIELD_NUMBER: _ClassVar[int]
     VPN_FIELD_NUMBER: _ClassVar[int]
     CUSTOM_LINES_FIELD_NUMBER: _ClassVar[int]
     ROUTING_FIELD_NUMBER: _ClassVar[int]
+    mode: str
     vlans: _containers.RepeatedCompositeFieldContainer[VlanRule]
     stp: bool
     mirrors: _containers.RepeatedCompositeFieldContainer[MirrorRule]
-    router: bool
     routes: _containers.RepeatedCompositeFieldContainer[RouteRule]
     nat: str
     dnat: _containers.RepeatedCompositeFieldContainer[DnatRule]
     forward_allow: _containers.RepeatedCompositeFieldContainer[ForwardAllowRule]
     rate_limit: _containers.RepeatedCompositeFieldContainer[RateLimitRule]
-    firewall: bool
     log_drops: bool
     vpn: VpnConfig
     custom_lines: _containers.RepeatedScalarFieldContainer[str]
     routing: RoutingConfig
-    def __init__(self, vlans: _Optional[_Iterable[_Union[VlanRule, _Mapping]]] = ..., stp: _Optional[bool] = ..., mirrors: _Optional[_Iterable[_Union[MirrorRule, _Mapping]]] = ..., router: _Optional[bool] = ..., routes: _Optional[_Iterable[_Union[RouteRule, _Mapping]]] = ..., nat: _Optional[str] = ..., dnat: _Optional[_Iterable[_Union[DnatRule, _Mapping]]] = ..., forward_allow: _Optional[_Iterable[_Union[ForwardAllowRule, _Mapping]]] = ..., rate_limit: _Optional[_Iterable[_Union[RateLimitRule, _Mapping]]] = ..., firewall: _Optional[bool] = ..., log_drops: _Optional[bool] = ..., vpn: _Optional[_Union[VpnConfig, _Mapping]] = ..., custom_lines: _Optional[_Iterable[str]] = ..., routing: _Optional[_Union[RoutingConfig, _Mapping]] = ...) -> None: ...
+    def __init__(self, mode: _Optional[str] = ..., vlans: _Optional[_Iterable[_Union[VlanRule, _Mapping]]] = ..., stp: _Optional[bool] = ..., mirrors: _Optional[_Iterable[_Union[MirrorRule, _Mapping]]] = ..., routes: _Optional[_Iterable[_Union[RouteRule, _Mapping]]] = ..., nat: _Optional[str] = ..., dnat: _Optional[_Iterable[_Union[DnatRule, _Mapping]]] = ..., forward_allow: _Optional[_Iterable[_Union[ForwardAllowRule, _Mapping]]] = ..., rate_limit: _Optional[_Iterable[_Union[RateLimitRule, _Mapping]]] = ..., log_drops: _Optional[bool] = ..., vpn: _Optional[_Union[VpnConfig, _Mapping]] = ..., custom_lines: _Optional[_Iterable[str]] = ..., routing: _Optional[_Union[RoutingConfig, _Mapping]] = ...) -> None: ...
 
 class RoutingConfig(_message.Message):
     __slots__ = ("router_id", "ospf", "bgp", "rip", "isis", "vrrp")

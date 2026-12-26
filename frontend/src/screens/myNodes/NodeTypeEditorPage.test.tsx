@@ -52,6 +52,18 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     expect(store.snapshot().types.find((t) => t.id === 'weak-ssh-host')?.image?.env).toEqual(['MODE=test']);
   });
 
+  it.each([
+    ['a command to a container', false, 1],
+    ['no command to a network device', true, 0],
+  ])('offers %s', (_, networkDevice, commands) => {
+    const [first] = SAMPLE_NODE_TYPES.filter((t) => t.runtime === 'image');
+    if (!first?.image) throw new Error('no sample');
+    const type = { ...first, image: { ...first.image, networkDevice } };
+    renderMyNodes(`/my-nodes/${type.id}?tab=execution`, { types: [type] });
+    expect(screen.getByRole('button', { name: 'Add variable' })).toBeTruthy();
+    expect(screen.queryAllByRole('button', { name: 'Add argument' })).toHaveLength(commands);
+  });
+
   it('picks capabilities from a searchable list and saves them as cap_add', async () => {
     const { store } = renderMyNodes('/my-nodes/weak-ssh-host?tab=security');
     const box = screen.getByRole('combobox', { name: 'Added capabilities' });
