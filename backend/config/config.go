@@ -177,11 +177,11 @@ func positive[T number](key string, value T) error {
 	return nil
 }
 
-// atLeastMillisecond refuses a duration of key below 1ms, which a client
-// receiving whole milliseconds would see as zero.
-func atLeastMillisecond(key string, d time.Duration) error {
-	if d < time.Millisecond {
-		return fmt.Errorf("config: %s must be at least 1ms", key)
+// wholeMilliseconds refuses a duration of key that is not a positive number of
+// milliseconds, which is what its reader, a node or the browser, receives.
+func wholeMilliseconds(key string, d time.Duration) error {
+	if d < time.Millisecond || d%time.Millisecond != 0 {
+		return fmt.Errorf("config: %s must be whole milliseconds, at least 1ms", key)
 	}
 	return nil
 }

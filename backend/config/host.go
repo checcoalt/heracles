@@ -264,7 +264,7 @@ func (d Deployment) validate() error {
 		}
 	}
 	if err := cmp.Or(
-		positive("deployment.openplc_step", d.OpenPLCStep),
+		wholeMilliseconds("deployment.openplc_step", d.OpenPLCStep),
 		positive("deployment.openplc_compile_timeout", d.OpenPLCCompileTimeout),
 		positive("deployment.openplc_project_max_bytes", d.OpenPLCProjectMaxBytes),
 		positive("deployment.opcua_certificate_validity", d.OpcuaCertificateValidity),
@@ -377,7 +377,7 @@ type Hardware struct {
 func (h Hardware) validate() error {
 	if err := cmp.Or(
 		required("hardware.image", h.Image),
-		positive("hardware.handshake_timeout", h.HandshakeTimeout),
+		wholeMilliseconds("hardware.handshake_timeout", h.HandshakeTimeout),
 		validateInventory("ports", h.Ports),
 		validateInventory("devices", h.Devices),
 	); err != nil {
@@ -464,7 +464,7 @@ func (l Logging) validate() error {
 	if !validLogFormats[l.Format] {
 		return errors.New("config: logging.format must be one of text, json")
 	}
-	return positive("logging.io_snapshot_interval", l.IOSnapshotInterval)
+	return wholeMilliseconds("logging.io_snapshot_interval", l.IOSnapshotInterval)
 }
 
 // validLogLevels are the levels logging.level accepts.

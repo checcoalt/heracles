@@ -154,7 +154,7 @@ export const SETTINGS: readonly SettingDef[] = [
     key: 'deployment.openplc_step',
     label: 'OpenPLC step',
     description:
-      "How often an openplc node's bridge syncs the field bus, unless the node sets its own step. Positive.",
+      "How often an openplc node's bridge syncs the field bus, unless the node sets its own step. Whole milliseconds, at least 1.",
     kind: 'duration',
     advanced: true,
   },
@@ -334,7 +334,7 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'signal.exchange_timeout',
     label: 'Exchange timeout',
-    description: "Budget of one node's request and reply on the bus socket.",
+    description: "Budget of one node's request and reply on the bus socket. Whole milliseconds, at least 1.",
     kind: 'duration',
     advanced: true,
   },
@@ -348,7 +348,8 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'signal.start_timeout',
     label: 'Start timeout',
-    description: 'Wait for the simulated nodes to be ready; past it the start goes on without the late ones.',
+    description:
+      'Wait for the simulated nodes to be ready; past it the start goes on without the late ones. A node that has exited is not waited for.',
     kind: 'duration',
     advanced: true,
   },
@@ -648,14 +649,15 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'github.session_poll_interval',
     label: 'Session poll interval',
-    description: 'How often a browser tab re-reads its session while an account is connected. At least 1ms.',
+    description:
+      'How often a browser tab re-reads its session while an account is connected. Whole milliseconds, at least 1.',
     kind: 'duration',
     advanced: true,
   },
   {
     key: 'github.attempt_poll_interval',
     label: 'Attempt poll interval',
-    description: 'How often it re-reads during an authorization. At least 1ms.',
+    description: 'How often it re-reads during an authorization. Whole milliseconds, at least 1.',
     kind: 'duration',
     advanced: true,
   },
@@ -767,7 +769,7 @@ export const SETTINGS: readonly SettingDef[] = [
     key: 'hardware.handshake_timeout',
     label: 'Handshake timeout',
     description:
-      'Wait for a hardware-in-the-loop board to identify itself after its serial line is opened. Positive once a device is declared.',
+      'Wait for a hardware-in-the-loop board to identify itself after its serial line is opened. Whole milliseconds, at least 1.',
     kind: 'duration',
   },
   {
@@ -794,7 +796,8 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'logging.io_snapshot_interval',
     label: 'I/O snapshot interval',
-    description: 'How often a plant or controller node logs a snapshot of its I/O values. Positive.',
+    description:
+      'How often a plant or controller node logs a snapshot of its I/O values. Whole milliseconds, at least 1.',
     kind: 'duration',
     advanced: true,
   },

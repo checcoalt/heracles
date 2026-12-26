@@ -101,7 +101,7 @@ Node containers.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `openplc_step` | `"100ms"` | How often an `openplc` node's bridge syncs the field bus, unless the node sets its own step. Positive. |
+| `openplc_step` | `"100ms"` | How often an `openplc` node's bridge syncs the field bus, unless the node sets its own step. Whole milliseconds, at least 1. |
 | `openplc_compile_timeout` | `"120s"` | Budget of one OpenPLC Editor project compile; one with no result by then is a problem of its node. Positive. |
 | `openplc_project_max_bytes` | `67108864` | Bytes an OpenPLC Editor project archive may unpack to in the compile container. Positive. |
 | `opcua_key_bits` | `2048` | RSA key size of the scenario PKI behind secured OPC UA bindings. From 2048 to 4096. |
@@ -175,9 +175,9 @@ The analog signal medium. All values positive.
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `max_connections` | `64` | Connections the bus socket serves at once. |
-| `exchange_timeout` | `"5s"` | Budget of one node's request and reply on the bus socket. |
+| `exchange_timeout` | `"5s"` | Budget of one node's request and reply on the bus socket. Whole milliseconds, at least 1. |
 | `start_margin` | `"200ms"` | Delay of the simulated nodes' common first step after the last of them is ready. |
-| `start_timeout` | `"60s"` | Wait for the simulated nodes to be ready; past it the start goes on without the late ones. |
+| `start_timeout` | `"60s"` | Wait for the simulated nodes to be ready; past it the start goes on without the late ones. A node that has exited is not waited for. |
 
 ## `[can]`
 
@@ -254,8 +254,8 @@ The integration runs only on a personal local installation: `api.address` must b
 | `session_idle_timeout` | `"2h"` | Idle time that ends a browser session. At most `session_max_lifetime`. |
 | `session_max_lifetime` | `"12h"` | Lifetime of a browser session. |
 | `max_sessions` | `32` | Browser sessions held at once. |
-| `session_poll_interval` | `"5s"` | How often a browser tab re-reads its session while an account is connected. At least `1ms`. |
-| `attempt_poll_interval` | `"2s"` | How often it re-reads during an authorization. At least `1ms`. |
+| `session_poll_interval` | `"5s"` | How often a browser tab re-reads its session while an account is connected. Whole milliseconds, at least 1. |
+| `attempt_poll_interval` | `"2s"` | How often it re-reads during an authorization. Whole milliseconds, at least 1. |
 | `fetch_max_bytes` | `268435456` | Bytes one remote Git operation reads from GitHub. |
 | `fetch_max_objects` | `200000` | Objects a received packfile may declare. |
 | `object_max_bytes` | `67108864` | Inflated size of one received object. |
@@ -292,7 +292,7 @@ The host's inventory of real network ports and devices a scenario may attach by 
 | :--- | :--- | :--- |
 | `image` | `"alpine:3.20"` | Image of a hardware node's envelope container, which only owns the network namespace the real port is moved into. Required. |
 | `idle_cmd` | `["sleep", "infinity"]` | Command that keeps the envelope container alive; it must run on `image`. Required, without blank entries. |
-| `handshake_timeout` | `"5s"` | Wait for a hardware-in-the-loop board to identify itself after its serial line is opened. Positive. |
+| `handshake_timeout` | `"5s"` | Wait for a hardware-in-the-loop board to identify itself after its serial line is opened. Whole milliseconds, at least 1. |
 | `ports` | empty table | Logical port name to host interface or wiphy (`uplink-a = "enp3s0"`). A port absent from it cannot be attached. |
 | `devices` | empty table | Logical device name to absolute host device path (`mcu-a = "/dev/ttyACM0"`), with the same allowlist role. |
 
@@ -307,7 +307,7 @@ Shared by the backend's logger and compiled into every node's spec for the runne
 | `level` | `"info"` | Minimum level: `trace`, `debug`, `info`, `warn` or `error`. `trace` logs every instrumented function's passage. |
 | `format` | `"text"` | Line encoding: `text` (`key=value`) or `json`. |
 | `color` | `true` | ANSI colors on text output. Ignored with `json`; `NO_COLOR` turns it off. |
-| `io_snapshot_interval` | `"1s"` | How often a plant or controller node logs a snapshot of its I/O values. Positive. |
+| `io_snapshot_interval` | `"1s"` | How often a plant or controller node logs a snapshot of its I/O values. Whole milliseconds, at least 1. |
 
 ## `[observer]`
 

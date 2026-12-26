@@ -103,7 +103,7 @@ flowchart TD
     R --> X["phase failed, or stopped when a stop cut the startup short"]
 ```
 
-Each step emits an event, so the interface shows the deploy's progress. The domain steps report finer progress through a `report` callback, which the session turns into `INFO` events: `deployment.Manager.Deploy` reports the network, each image it builds or pulls and each started node, and each medium's `Attach` reports every link, uncabled interface, radio, host resource and CAN bus it wires. `Up` closes when the scenario runs. The media are wired between the nodes that run: one that has exited stays without its interfaces, its exit a warning, and the scenario comes up without it. The guests of the vm nodes are awaited together. The start instant is set by the signal bus once every simulated node is ready, or once `[signal] start_timeout` expires; late nodes join the instant's grid when they become ready.
+Each step emits an event, so the interface shows the deploy's progress. The domain steps report finer progress through a `report` callback, which the session turns into `INFO` events: `deployment.Manager.Deploy` reports the network, each image it builds or pulls and each started node, and each medium's `Attach` reports every link, uncabled interface, radio, host resource and CAN bus it wires. `Up` closes when the scenario runs. The media are wired between the nodes that run: one that has exited stays without its interfaces, its exit a warning, and the scenario comes up without it. The guests of the vm nodes are awaited together. The start instant is set by the signal bus once every simulated node is ready or has exited, or once `[signal] start_timeout` expires; late nodes join the instant's grid when they become ready.
 
 ### Supervise and teardown
 

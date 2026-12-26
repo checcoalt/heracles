@@ -139,6 +139,31 @@ func TestSessionStartsOnceEveryNodeIsReady(t *testing.T) {
 	}
 }
 
+// TestSessionDoesNotWaitForANodeThatExited checks a simulated node that ends
+// before it is ready holds the start no longer than its exit.
+func TestSessionDoesNotWaitForANodeThatExited(t *testing.T) {
+	dir := t.TempDir()
+	dep := &recordingDeployer{}
+	s := newTestSession(simulatedScenario(t, dir), dir, dep, &recordingLinker{})
+	s.cfg.SignalStartMargin = time.Millisecond
+	s.cfg.SignalStartTimeout = time.Minute
+	evs, _ := follow(t, s)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- runToEnd(ctx, s) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Run: %v", err)
+		}
+	}()
+
+	waitEvent(t, evs, "waiting for 1 simulated nodes to be ready")
+	dep.exit(containerOf("plc"), 1)
+	waitPhase(t, s)
+	waitEvent(t, evs, "simulated nodes start at")
+}
+
 // TestSessionStartsWithoutANodeNotReadyInTime checks a node that never asks
 // for the start does not hold the scenario: past startTimeout the start is
 // set, a warning names the node, and it gets the same instant when it asks.

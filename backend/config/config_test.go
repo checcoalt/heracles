@@ -293,6 +293,9 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"zero radio rename poll", `radio_rename_poll_interval = "50ms"`, `radio_rename_poll_interval = "0s"`, "wireless.radio_rename_poll_interval"},
 		{"zero signal connections", "max_connections = 64", "max_connections = 0", "signal.max_connections"},
 		{"zero signal exchange", `exchange_timeout = "5s"`, `exchange_timeout = "0s"`, "signal.exchange_timeout"},
+		{"signal exchange under a millisecond", `exchange_timeout = "5s"`, `exchange_timeout = "500us"`, "signal.exchange_timeout"},
+		{"openplc step under a millisecond", `openplc_step = "100ms"`, `openplc_step = "500us"`, "deployment.openplc_step"},
+		{"openplc step with a fraction", `openplc_step = "100ms"`, `openplc_step = "2.5ms"`, "deployment.openplc_step"},
 		{"zero signal start margin", `start_margin = "200ms"`, `start_margin = "0s"`, "signal.start_margin"},
 		{"zero signal start timeout", `start_timeout = "60s"`, `start_timeout = "0s"`, "signal.start_timeout"},
 		{"zero can bitrate", "default_bitrate = 500000", "default_bitrate = 0", "can.default_bitrate"},
@@ -327,6 +330,7 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"port out of range", `address = "127.0.0.1:8080"`, `address = "127.0.0.1:80800"`, "api.address"},
 		{"unknown log level", `level = "info"`, `level = "verbose"`, "logging.level"},
 		{"unknown log format", `format = "text"`, `format = "xml"`, "logging.format"},
+		{"snapshot interval under a millisecond", `io_snapshot_interval = "1000ms"`, `io_snapshot_interval = "500us"`, "logging.io_snapshot_interval"},
 		{"negative snapshot interval", `io_snapshot_interval = "1000ms"`, `io_snapshot_interval = "-1ms"`, "logging.io_snapshot_interval"},
 	}
 	for _, tc := range cases {
@@ -410,6 +414,7 @@ func TestParseHardwareInvalid(t *testing.T) {
 		{"no idle command", "[hardware]\nidle_cmd = []\n", "hardware.idle_cmd"},
 		{"idle command with a blank entry", "[hardware]\nimage = \"alpine:3.20\"\nidle_cmd = [\"sleep\", \"\"]\n[hardware.ports]\nuplink-a = \"enp3s0\"\n", "hardware.idle_cmd"},
 		{"no handshake timeout", "[hardware]\nhandshake_timeout = \"0s\"\n", "hardware.handshake_timeout"},
+		{"handshake timeout under a millisecond", "[hardware]\nhandshake_timeout = \"500us\"\n", "hardware.handshake_timeout"},
 		{"device with no host resource", "[hardware]\nhandshake_timeout = \"5s\"\n[hardware.devices]\nmcu-a = \"\"\n", "hardware.devices"},
 		{"device with a blank logical name", "[hardware]\nhandshake_timeout = \"5s\"\n[hardware.devices]\n\"\" = \"/dev/ttyACM0\"\n", "hardware.devices"},
 		{"relative device path", "[hardware]\nhandshake_timeout = \"5s\"\n[hardware.devices]\nmcu-a = \"dev/ttyACM0\"\n", "hardware.devices"},

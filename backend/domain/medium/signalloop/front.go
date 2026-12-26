@@ -41,8 +41,8 @@ type front struct {
 	started   chan struct{}
 	start     Start
 
-	// waiting holds the nodes that asked for the start before it was set;
-	// arrived is signalled on every such request.
+	// waiting holds the nodes the start need not wait for: those that asked for it
+	// before it was set, and those that exited; arrived is signalled on each.
 	waitMu  sync.Mutex
 	waiting map[string]struct{}
 	arrived chan struct{}
@@ -321,7 +321,7 @@ func (f *front) waitStart(node string) string {
 	}
 }
 
-// register records node as waiting for the start and wakes awaitNodes.
+// register records that the start need not wait for node and wakes awaitNodes.
 func (f *front) register(node string) {
 	f.waitMu.Lock()
 	f.waiting[node] = struct{}{}

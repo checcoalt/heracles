@@ -21,6 +21,7 @@ classDiagram
         +Run(ctx) error
         +GuestMounts(node) List~Mount~
         +StartNodes(ctx, nodes, margin, timeout) Start
+        +NodeExited(node)
     }
     class front {
         -string path
@@ -101,7 +102,7 @@ sequenceDiagram
     N->>F: WAIT_START tank
     F->>F: record tank as waiting
     S->>M: StartNodes(ctx, nodes, margin, timeout)
-    M->>F: wait until every node is waiting, or timeout
+    M->>F: wait until every node is waiting or has exited, or timeout
     M->>M: read CLOCK_MONOTONIC and the wall clock
     M->>F: set the start once, now plus margin
     F-->>N: START ns
@@ -111,8 +112,8 @@ sequenceDiagram
 A started container is not yet a ready node, so the session waits for the nodes themselves. When
 the timeout passes first, `StartNodes` still sets the start and returns the nodes that never
 asked. The start is set once: a later `StartNodes` returns the same instant, and a node that asks
-late, or again after a restart, is answered with it at once. Nodes are recorded only before the
-start is set. The containers share the host's CLOCK_MONOTONIC, so one instant aligns every node's
+late, or again after a restart, is answered with it at once. `NodeExited` names a node whose container has
+stopped, which the start does not wait for. The containers share the host's CLOCK_MONOTONIC, so one instant aligns every node's
 step grid; `MonotonicNow` is the one reader of that clock, also used by the session's signal
 sampler.
 
@@ -155,7 +156,7 @@ flowchart LR
         runner["node-runner: plant, controller"]
         bridge["openplc bridge"]
     end
-    session -- "Build, Run, StartNodes, Read" --> sl
+    session -- "Build, Run, StartNodes, NodeExited, Read" --> sl
     sl -. implements .-> med
     session -- "mounts from GuestMounts" --> dep
     runner -- "Unix socket at /bus" --> sl

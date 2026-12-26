@@ -432,7 +432,7 @@ func (s *Session) awaitNodes(ctx context.Context, mgr *deployment.Manager) error
 }
 
 // setStart waits, up to startTimeout, for every node-runner node to be ready
-// on the signal bus, then sets the instant they take their first step at,
+// on the signal bus or to have exited, then sets the instant they take their first step at,
 // startMargin later, and records it in the run. A node not ready in time is
 // named in a warning and joins the instant's grid when it is.
 func (s *Session) setStart(ctx context.Context) error {
