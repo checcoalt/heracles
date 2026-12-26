@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { NumberField, formatNumber, parseNumber } from './NumberField';
 
 function Harness({ initial = 250, step }: { initial?: number | null; step?: number }) {
@@ -70,6 +70,16 @@ describe('NumberField', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
     expect(input.value).toBe('20');
     expect(input.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('tells the value as it is typed, and that there is none while the text is wrong', async () => {
+    const onTyping = vi.fn();
+    render(<NumberField label="Age" min={1} max={99} value={12} onChange={vi.fn()} onTyping={onTyping} />);
+    const input = screen.getByRole('textbox', { name: 'Age' });
+    await userEvent.clear(input);
+    expect(onTyping).toHaveBeenLastCalledWith(undefined);
+    await userEvent.type(input, '7');
+    expect(onTyping).toHaveBeenLastCalledWith(7);
   });
 
   it('says nothing when an empty field is only passed over', async () => {

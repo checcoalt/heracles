@@ -29,8 +29,11 @@ export interface NumberFieldProps {
   decimals?: number;
   /** What the arrow keys and buttons step by, ten times that with Shift or the Page keys; one unit of the last digit by default. */
   step?: number;
-  /** Reports whether the currently typed text is invalid so parent forms can prevent stale submits. */
-  onInvalidChange?: (invalid: boolean) => void;
+  /**
+   * Told the value the text stands for while it is typed, before `onChange` takes it on leaving the
+   * field: for a preview of what it selects. Undefined while the text is not valid.
+   */
+  onTyping?: (value: number | null | undefined) => void;
 }
 
 /**
@@ -69,7 +72,7 @@ export function NumberField({
   disabledReason,
   decimals = 0,
   step = 10 ** -decimals,
-  onInvalidChange,
+  onTyping,
 }: NumberFieldProps) {
   const show = (n: number) => formatNumber(n, decimals);
   const controlId = useId();
@@ -117,10 +120,11 @@ export function NumberField({
     return { valid: true, next: n };
   };
 
-  const liveInvalid = disabledReason === undefined && !checkText(text).valid;
+  const typed = checkText(text);
+  const typing = typed.valid ? typed.next : undefined;
   useEffect(() => {
-    onInvalidChange?.(liveInvalid);
-  }, [liveInvalid, onInvalidChange]);
+    onTyping?.(typing);
+  }, [typing, onTyping]);
 
   const validateNow = (): boolean => {
     if (disabledReason !== undefined) return true;
