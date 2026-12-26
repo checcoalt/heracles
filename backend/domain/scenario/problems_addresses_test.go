@@ -83,7 +83,7 @@ func TestAddressProblems(t *testing.T) {
 		"a gateway beside a switch with vlans": {lost + b + switchNode("sw", ", vlans: [{iface: p1, mode: access, vlan_ids: [10]}]") + cables("a.eth1 sw.p1"), nil},
 		"a gateway beside custom lines":        {lost + b + switchNode("sw", ", custom_lines: [\"true\"]") + cables("a.eth1 sw.p1"), nil},
 		"a gateway beside a real segment":      {lost + b + "  - {name: c, runtime: hardware, hardware: {kind: ethernet, port: uplink}, interfaces: [{name: eth1, address: 10.0.0.3/24}]}\n" + sw + all, nil},
-		"beside a node that runs a script":     {lost + b + "  - {name: c, runtime: network, image: img, script: files/c.sh, interfaces: [{name: eth1, address: 10.0.0.3/24}]}\n" + sw + all, nil},
+		"beside a node that runs a command":    {lost + b + "  - {name: c, runtime: network, image: img, cmd: [sh], interfaces: [{name: eth1, address: 10.0.0.3/24}]}\n" + sw + all, nil},
 		"a gateway by vrrp":                    {lost + vrrp + cables("a.eth1 r.eth1"), nil},
 		"a gateway nobody has":                 {lost + b + c + sw + all, unknown},
 		"a gateway on another segment":         {lost + b + router + cable, unknown},

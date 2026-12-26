@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -36,6 +37,101 @@ func TestRadioValidateNamesAndChannel(t *testing.T) {
 				t.Fatalf("validate = %v, want an error naming %s", err, c.want)
 			}
 		})
+	}
+}
+
+// TestSaveRefusesWhatTheRadioDaemonsRefuse checks a value hostapd or wpa_supplicant
+// would refuse is refused with its node, its interface, its field and the reason, never
+// with the value of a secret.
+func TestSaveRefusesWhatTheRadioDaemonsRefuse(t *testing.T) {
+	const (
+		text = "newline, carriage return, NUL, or double quote"
+		long = "at most 253 bytes"
+	)
+	psk := func(mode, key string) string {
+		return fmt.Sprintf("role: ap, ssid: net, security: {mode: %s, passphrase: %q}", mode, key)
+	}
+	radius := func(secret string) string {
+		return fmt.Sprintf(`role: ap, ssid: net, security: {mode: wpa2-enterprise, enterprise: {radius_server_addr: "10.0.0.2:1812", radius_shared_secret: %q}}`, secret)
+	}
+	peap := func(identity, password string) string {
+		return fmt.Sprintf(`role: station, ssid: net, security: {mode: wpa2-enterprise, enterprise: {eap_method: peap-mschapv2, identity: %q, password: %q}}`, identity, password)
+	}
+	cases := map[string]struct{ radio, field, reason string }{
+		"wpa2 passphrase with an accent":        {psk("wpa2-psk", "exampl\u00e9-key"), "passphrase", "printable ASCII"},
+		"wpa2 passphrase with a quote":          {psk("wpa2-psk", `example"key`), "passphrase", text},
+		"wpa3 passphrase with a control":        {psk("wpa3-sae", "example\x01key"), "passphrase", "printable ASCII"},
+		"wpa3 passphrase with a newline":        {psk("wpa3-sae", "example\nkey"), "passphrase", text},
+		"wep key with an accent":                {psk("wep", "exa\u00e9"), "key", "printable ASCII"},
+		"ssid with a quote":                     {`role: ap, ssid: 'n"et'`, "ssid", text},
+		"radius secret with a newline":          {radius("example\nssid=x"), "radius_shared_secret", text},
+		"radius secret with a quote":            {radius(`example"s`), "radius_shared_secret", text},
+		"radius secret too long":                {radius(strings.Repeat("x", 254)), "radius_shared_secret", long},
+		"identity with a quote":                 {peap(`example"id`, "example"), "identity", text},
+		"identity too long":                     {peap(strings.Repeat("x", 254), "example"), "identity", long},
+		"password with a carriage return":       {peap("id", "example\r"), "password", text},
+		"password too long":                     {peap("id", strings.Repeat("x", 254)), "password", long},
+		"mesh with wpa2-psk, which has no mesh": {"role: mesh, ssid: net, security: {mode: wpa2-psk, passphrase: example-key}", "wpa2-psk", "not valid for role mesh"},
+		"bridge to a wired interface":           {"role: ap, ssid: net, bridge: eth1", "bridge", "is an interface"},
+		"bridge to the radio itself":            {"role: ap, ssid: net, bridge: wlan0", "bridge", "is an interface"},
+		"bridge to the management interface":    {"role: ap, ssid: net, bridge: eth0", "bridge", "is an interface"},
+		"bridge to the loopback":                {"role: ap, ssid: net, bridge: lo", "bridge", "is an interface"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse([]byte("nodes:\n  - {name: air-1, image: img, interfaces: [{name: wlan0, radio: {frequency_mhz: 2412, " + c.radio + "}}, {name: eth1}]}\n"))
+			if err == nil {
+				t.Fatal("Parse accepted it")
+			}
+			for _, want := range []string{`"air-1"`, `"wlan0"`, c.field, c.reason} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("Parse = %v, want it to say %s", err, want)
+				}
+			}
+			if strings.Contains(err.Error(), "exampl") || strings.Contains(err.Error(), "xxxx") {
+				t.Errorf("Parse = %v, which shows the value", err)
+			}
+		})
+	}
+	for name, radio := range map[string]string{
+		"the longest credentials":     peap(strings.Repeat("x", 253), strings.Repeat("x", 253)),
+		"credentials with an accent":  peap("op\u00e9rateur", "caf\u00e9"),
+		"a passphrase of every sort":  psk("wpa3-sae", "a b#c|mac='~"),
+		"a bridge the node will have": "role: ap, ssid: net, bridge: br0",
+	} {
+		if _, err := Parse([]byte("nodes:\n  - {name: air-1, image: img, interfaces: [{name: wlan0, radio: {frequency_mhz: 2412, " + radio + "}}]}\n")); err != nil {
+			t.Errorf("%s: Parse = %v", name, err)
+		}
+	}
+}
+
+// TestBridgeIsNoInterfaceTheNodeMakes checks an access point of a network node is
+// bridged to a bridge of the node or a new one, never to a tunnel, a VLAN's
+// sub-interface or a VRRP instance, which are no bridges.
+func TestBridgeIsNoInterfaceTheNodeMakes(t *testing.T) {
+	const router = `mode: router, vpn: {listen_port: 51820, address: 10.9.0.1/24, private_key: k},
+      vlans: [{iface: eth1, mode: trunk, vlan_ids: [10], addresses: [{vlan_id: 10, address: 10.0.10.1/24}]}],
+      routing: {vrrp: [{vrid: 7, iface: eth1, priority: 100, virtual_ips: [10.0.0.254/24]}]}`
+	for _, c := range []struct {
+		device, bridge string
+		ok             bool
+	}{
+		{router, "wg0", false},
+		{router, "eth1.10", false},
+		{router, "vrrp4-7", false},
+		{router, "br-lan", true},
+		{"mode: switch", "br0", true},
+	} {
+		_, err := Parse([]byte(`
+nodes:
+  - name: gw
+    runtime: network
+    image: {packages: {apt: [iproute2]}}
+    interfaces: [{name: eth1, address: 10.0.0.1/24}, {name: wlan0, radio: {role: ap, ssid: net, frequency_mhz: 2412, bridge: ` + c.bridge + `}}]
+    network_device: {` + c.device + "}\n"))
+		if c.ok && err != nil || !c.ok && (err == nil || !strings.Contains(err.Error(), "is an interface")) {
+			t.Errorf("bridge %s: Parse = %v, want ok=%v", c.bridge, err, c.ok)
+		}
 	}
 }
 

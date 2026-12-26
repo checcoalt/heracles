@@ -12,6 +12,7 @@ export const RADIO_FIELDS = [
   'ssid',
   'frequency',
   'passphrase',
+  'bridge',
   'hostRadio',
   'radius',
   'radiusSecret',
@@ -38,9 +39,9 @@ export function usesPassphrase(mode: string): boolean {
   return mode === 'wep' || mode === 'wpa2-psk' || mode === 'wpa3-sae';
 }
 
-/** Whether a radio of `role` can use a mode: a mesh has no WEP and no RADIUS. */
+/** Whether a radio of `role` can use a mode: a mesh is open or authenticates by SAE. */
 export function modeAllowed(role: WifiRole, mode: string): boolean {
-  return role !== 'mesh' || (mode !== 'wep' && !isEnterprise(mode));
+  return role !== 'mesh' || mode === 'open' || mode === 'wpa3-sae';
 }
 
 /** The security mode a radio uses: open when it sets none, or one its role cannot use. */
@@ -59,6 +60,8 @@ function passphraseError(mode: string, key: string): string | undefined {
   if (mode === 'wep' && key.length !== 5 && key.length !== 13) return 'A WEP key has 5 or 13 characters.';
   if ((mode === 'wpa2-psk' || mode === 'wpa3-sae') && (key.length < 8 || key.length > 63))
     return 'Use 8 to 63 characters.';
+  if (usesPassphrase(mode) && /[^ !#-~]/.test(key))
+    return 'Use letters, digits and symbols, without double quotes or accents.';
   return undefined;
 }
 
@@ -71,7 +74,7 @@ function isChannel(mhz: number): boolean {
   );
 }
 
-/** What is wrong with a radio, by field; empty when the backend takes it. */
+/** What is wrong with a radio, by field, but its bridge, which `checkNode` compares with the node's interfaces. */
 export function radioErrors(i: NodeInterface): Partial<Record<RadioField, string>> {
   const role = roleOf(i);
   const mode = securityOf(i);
@@ -79,9 +82,15 @@ export function radioErrors(i: NodeInterface): Partial<Record<RadioField, string
   const need = (field: RadioField, value: string | undefined, message: string) => {
     if (!value) e[field] = message;
   };
+  const needText = (field: RadioField, value: string | undefined, message: string) => {
+    const limit = field === 'ssid' ? 32 : 253;
+    need(field, value, message);
+    if (value?.includes('"')) e[field] = 'It cannot hold a double quote.';
+    else if (new TextEncoder().encode(value).length > limit) e[field] = `Use at most ${String(limit)} bytes.`;
+  };
   if (role === 'station' && (!i.ssid || !i.frequencyMhz)) e.ssid = 'Choose the network it joins.';
   else {
-    if (role !== 'monitor') need('ssid', i.ssid, 'Enter a name for the network.');
+    if (role !== 'monitor') needText('ssid', i.ssid, 'Enter a name for the network.');
     if (!isChannel(i.frequencyMhz ?? 0))
       e.frequency = 'Use a channel of 2.4 GHz (2412 to 2472, or 2484) or 5 GHz (5160 to 5885).';
   }
@@ -95,15 +104,15 @@ export function radioErrors(i: NodeInterface): Partial<Record<RadioField, string
     const [host = '', port, ...rest] = (ent?.radius ?? '').split(':');
     if (!isIpv4(host) || !isPort(port) || rest.length > 0)
       e.radius = 'Use an IPv4 address and a port, as in 10.10.0.5:1812.';
-    need('radiusSecret', i.radiusSecret, 'Enter the secret shared with the RADIUS server.');
+    needText('radiusSecret', i.radiusSecret, 'Enter the secret shared with the RADIUS server.');
     return e;
   }
-  need('identity', ent?.identity, 'Enter the identity it presents.');
+  needText('identity', ent?.identity, 'Enter the identity it presents.');
   if ((ent?.eap ?? 'tls') === 'tls') {
     need('clientCert', ent?.clientCert, 'Paste its certificate.');
     need('clientKey', ent?.clientKey, 'Paste the key of its certificate.');
     need('caCert', ent?.caCert, 'Paste the certificate of the authority it trusts.');
-  } else need('password', ent?.password, 'Enter its password.');
+  } else needText('password', ent?.password, 'Enter its password.');
   return e;
 }
 

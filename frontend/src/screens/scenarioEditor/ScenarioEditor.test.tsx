@@ -670,7 +670,7 @@ describe('ScenarioEditorScreen', () => {
   it('saves a type of the scenario to My nodes, with the files it needs, and offers it at once', async () => {
     const type = create(NodeTypeSchema, {
       id: 'field_probe',
-      node: { runtime: 'image', script: 'files/probe.py', ui: { label: 'Field probe' } },
+      node: { runtime: 'image', binds: ['files/probe.py:/probe.py'], ui: { label: 'Field probe' } },
     });
     const nodes = SAMPLE_MODEL.nodes.map((n) =>
       n.node.name === 'plc-1' ? { ...n, node: { ...n.node, descriptor: type } } : n,

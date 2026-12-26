@@ -19,7 +19,6 @@ func nodeToRaw(n schema.Node) rawNode {
 		Runtime:        string(n.Runtime),
 		Image:          imageSourceToRaw(n.Image),
 		Cmd:            n.Cmd,
-		Script:         n.Script,
 		NetworkDevice:  networkDeviceToRaw(n.NetworkDevice),
 		Env:            n.Env,
 		Binds:          schema.BindEntries(n.Binds),

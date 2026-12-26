@@ -7,7 +7,7 @@ const PATH = 'files/x';
 
 /** The string fields of a node that name a file. */
 const FILES = `
-  plant.script plant.fmu controller.script vm.disk vm.usbImage vm.initrd script binds openplc.program
+  plant.script plant.fmu controller.script vm.disk vm.usbImage vm.initrd binds openplc.program
 `;
 
 /** Every other one. */
@@ -68,7 +68,6 @@ function* stringFields(desc: DescMessage): Generator<[path: string, json: JsonVa
 describe('fileUsers', () => {
   it('finds the node of every field that names a file, and what the file is to it', () => {
     const nodes = [
-      create(NodeSchema, { name: 'router', script: 'files/router.sh' }),
       create(NodeSchema, { name: 'tank', plant: { source: { case: 'script', value: 'files/tank.py' } } }),
       create(NodeSchema, { name: 'pump', plant: { source: { case: 'fmu', value: 'files/pump.fmu' } } }),
       create(NodeSchema, { name: 'ctl', controller: { script: 'files/ctl.py' } }),
@@ -86,7 +85,6 @@ describe('fileUsers', () => {
       ([path, [u]]) => `${path}: ${u?.node ?? ''} ${u?.verb ?? ''} ${u?.as ?? ''}`,
     );
     expect(uses).toEqual([
-      'files/router.sh: router runs start script',
       'files/tank.py: tank runs plant script',
       'files/pump.fmu: pump loads plant FMU',
       'files/ctl.py: ctl runs controller script',

@@ -1,17 +1,4 @@
-# Generic Linux endpoint.
-#
-# runtime: image on a `packages` source -- a debian:12.15-slim base with a small
-# toolset layered on. The framework tags the result by content hash
-# (heracles/<nodename>:<hash>): the same package set is reused across scenarios, and
-# changing the set rebuilds a new tag. A reusable host to place anywhere in a
-# scenario (a victim workstation, a jump host, a traffic source), whose installed
-# tools are picked in the Container tab.
-#
-# cmd is required here: debian:12.15-slim's own default command is an interactive
-# shell, which exits the instant it starts with no TTY attached (see kali.yaml's
-# comment for the same reason on a different base) -- without a long-running
-# cmd the container exits before Docker assigns it an address, which fails
-# deploy with "no address on network".
+# Generic Linux host with basic network tools.
 runtime: image
 image:
   packages:
@@ -23,12 +10,11 @@ image:
       - dnsutils
       - curl
       - ca-certificates
+# Debian's own command is a shell, which ends at once with no terminal.
 cmd:
   - sleep
   - infinity
-# NET_RAW on top of the secure "drop everything" default: the whole point of
-# this node is standing in as a host on the simulated network, and ping/other
-# raw-socket tools need it.
+# For ping and the other raw-socket tools.
 security:
   cap_add:
     - NET_RAW

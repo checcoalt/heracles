@@ -42,6 +42,7 @@ const (
 // changed. Compiles run one at a time; safe for concurrent use.
 type OpenPLCCompiler struct {
 	dep             Deployer
+	home            string
 	image           FrameworkImage
 	timeout         time.Duration
 	maxProjectBytes int64
@@ -66,12 +67,12 @@ type openplcCompile struct {
 	err     error
 }
 
-// NewOpenPLCCompiler builds a compiler that runs image through dep, bounding
-// each compile by timeout, the project it unpacks by maxProjectBytes and its
+// NewOpenPLCCompiler builds the compiler of the instance home (HomeID), which
+// owns its containers: it runs image through dep, bounding each compile by timeout, the project it unpacks by maxProjectBytes and its
 // container by pidsLimit, and quoting the last logLines lines of a failed
 // compile.
-func NewOpenPLCCompiler(dep Deployer, image FrameworkImage, timeout time.Duration, maxProjectBytes, pidsLimit int64, logLines int) *OpenPLCCompiler {
-	return &OpenPLCCompiler{dep: dep, image: image, timeout: timeout, maxProjectBytes: maxProjectBytes, pidsLimit: pidsLimit, logLines: logLines, compiling: make(chan struct{}, 1)}
+func NewOpenPLCCompiler(dep Deployer, home string, image FrameworkImage, timeout time.Duration, maxProjectBytes, pidsLimit int64, logLines int) *OpenPLCCompiler {
+	return &OpenPLCCompiler{dep: dep, home: home, image: image, timeout: timeout, maxProjectBytes: maxProjectBytes, pidsLimit: pidsLimit, logLines: logLines, compiling: make(chan struct{}, 1)}
 }
 
 // Program returns the program the OpenPLC runtime runs out of archive, an
@@ -156,7 +157,8 @@ func (c *OpenPLCCompiler) remembered(ctx context.Context, key [sha256.Size]byte)
 // run compiles project in a one-shot container of the image.
 func (c *OpenPLCCompiler) run(ctx context.Context, project []byte) ([]byte, error) {
 	id, err := c.dep.Deploy(ctx, docker.ContainerSpec{
-		Name:        "heracles-openplc-compile-" + strings.ToLower(rand.Text()),
+		Name:        docker.NamePrefix + "-" + c.home + "-openplc-compile-" + strings.ToLower(rand.Text()),
+		Labels:      map[string]string{docker.HomeLabel: c.home},
 		Image:       c.image.Ref,
 		Entrypoint:  []string{openplcCompilePython, "-m", "runner.openplc_compile", openplcCompileProject, openplcCompileProgram, strconv.FormatInt(c.maxProjectBytes, 10)},
 		Files:       []docker.ContainerFile{{Path: openplcCompileProject, Content: project, Mode: openplcCompileFileMode}},

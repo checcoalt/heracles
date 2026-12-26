@@ -61,7 +61,7 @@ func TestEveryStringFieldIsAFileOrNot(t *testing.T) {
 	})
 	wantFiles := []string{
 		"Annotation.Path", "Node.Binds.Source", "Node.Controller.Script", "Node.OpenPLC.Program", "Node.Plant.FMU",
-		"Node.Plant.Script", "Node.Script", "Node.VM.Disk", "Node.VM.Initrd",
+		"Node.Plant.Script", "Node.VM.Disk", "Node.VM.Initrd",
 		"Node.VM.USBImage",
 	}
 	wantOthers := []string{

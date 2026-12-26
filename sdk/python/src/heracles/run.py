@@ -371,8 +371,7 @@ class Run:
         """Return the files the deploy compiled for the nodes, as each node received them.
 
         A node's spec (``<node>.json``), its generated network, proxy or DNS
-        script (``<node>.sh``, ``<node>.proxy.sh``, ``<node>.dns.sh``), its
-        resolver file and the scenario files it mounts read-only.
+        script (``<node>.sh``), its resolver file and the scenario files it mounts read-only.
 
         Returns:
             Each file's name mapped to its bytes.

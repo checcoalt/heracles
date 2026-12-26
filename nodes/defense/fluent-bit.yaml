@@ -14,9 +14,10 @@ cmd:
   - sh
   - -c
   - |
+    parser=${SYSLOG_PARSER:?set it to syslog-rfc5424 or syslog-rfc3164}
     set -- -R /fluent-bit/etc/parsers.conf \
-      -i syslog -p mode=udp -p listen=0.0.0.0 -p port=514 -p parser="$SYSLOG_PARSER" \
-      -i syslog -p mode=tcp -p listen=0.0.0.0 -p port=514 -p parser="$SYSLOG_PARSER"
+      -i syslog -p mode=udp -p listen=0.0.0.0 -p port=514 -p parser="$parser" \
+      -i syslog -p mode=tcp -p listen=0.0.0.0 -p port=514 -p parser="$parser"
     if [ -n "$LOKI_URL" ]; then
       # Loki output: split LOKI_URL into host and port (3100 when absent).
       hostport=${LOKI_URL#*://}; hostport=${hostport%%/*}

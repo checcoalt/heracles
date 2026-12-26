@@ -2185,10 +2185,6 @@ type Node struct {
 	// node type's: read-only on a scenario's node, and without deployment or
 	// validation meaning.
 	Category string `protobuf:"bytes,13,opt,name=category,proto3" json:"category,omitempty"`
-	// script names a shell script, relative to the scenario's src/ directory
-	// (e.g. "files/switch-01.sh"), that a network node runs in place
-	// of cmd. Mutually exclusive with cmd.
-	Script string `protobuf:"bytes,15,opt,name=script,proto3" json:"script,omitempty"`
 	// binds are the files and folders the node gets, each
 	// "source:containerPath[:mode]". A relative source is a file of the
 	// scenario's src/, never a folder; an absolute one is a path of the host,
@@ -2216,10 +2212,8 @@ type Node struct {
 	// segment this node attaches through one of the host's ports.
 	Hardware *HardwareSpec `protobuf:"bytes,24,opt,name=hardware,proto3" json:"hardware,omitempty"`
 	// network_device is a network node's structured
-	// bridging/routing/firewall/VPN behavior -- a third alternative to cmd and
-	// script, mutually exclusive with both. When set, the deployer runs the
-	// shell script generated from these fields verbatim, never a hand-edited
-	// one.
+	// bridging/routing/firewall/VPN behavior, mutually exclusive with cmd: the
+	// node runs the shell script generated from these fields.
 	NetworkDevice *NetworkDeviceConfig `protobuf:"bytes,25,opt,name=network_device,json=networkDevice,proto3" json:"network_device,omitempty"`
 	// security tunes the container's isolation posture; unset means the
 	// deployer's secure defaults apply unmodified. Mirrors
@@ -2392,13 +2386,6 @@ func (x *Node) GetUi() *NodeUI {
 func (x *Node) GetCategory() string {
 	if x != nil {
 		return x.Category
-	}
-	return ""
-}
-
-func (x *Node) GetScript() string {
-	if x != nil {
-		return x.Script
 	}
 	return ""
 }
@@ -5846,7 +5833,7 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x06NodeUI\x12\x12\n" +
 	"\x04icon\x18\x01 \x01(\tR\x04icon\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xb4\t\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\x9c\t\n" +
 	"\x04Node\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aruntime\x18\x02 \x01(\tR\aruntime\x12\x12\n" +
@@ -5864,8 +5851,7 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x02vm\x18\b \x01(\v2\x15.heracles.v1.VmSourceR\x02vm\x12:\n" +
 	"\tprotocols\x18\t \x03(\v2\x1c.heracles.v1.ProtocolBindingR\tprotocols\x12#\n" +
 	"\x02ui\x18\f \x01(\v2\x13.heracles.v1.NodeUIR\x02ui\x12\x1a\n" +
-	"\bcategory\x18\r \x01(\tR\bcategory\x12\x16\n" +
-	"\x06script\x18\x0f \x01(\tR\x06script\x12\x14\n" +
+	"\bcategory\x18\r \x01(\tR\bcategory\x12\x14\n" +
 	"\x05binds\x18\x10 \x03(\tR\x05binds\x12'\n" +
 	"\x0fpublished_ports\x18\x12 \x03(\tR\x0epublishedPorts\x124\n" +
 	"\aopenplc\x18\x13 \x01(\v2\x1a.heracles.v1.OpenPlcSourceR\aopenplc\x124\n" +

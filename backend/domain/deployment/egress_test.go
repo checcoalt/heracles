@@ -86,7 +86,7 @@ func (f *fakeEgressRules) ApplyScenarioRules(_ context.Context, scenarioID strin
 }
 
 // egressRule builds the NodeEgress the deployment layer should produce.
-func egressRule(t *testing.T, mode nftables.EgressMode, allow, host []string) nftables.NodeEgress {
+func egressRule(t *testing.T, mode schema.EgressMode, allow, host []string) nftables.NodeEgress {
 	t.Helper()
 	const ip = "10.0.0.1"
 	parse := func(entries []string) []nftables.Destination {
@@ -102,7 +102,7 @@ func egressRule(t *testing.T, mode nftables.EgressMode, allow, host []string) nf
 	}
 	rule := nftables.NodeEgress{IP: netip.MustParseAddr(ip), Mode: mode, Allow: parse(allow), HostAccess: parse(host)}
 	// A granted node carries the veth the fake resolver returns for its IP.
-	if mode != nftables.EgressNone {
+	if mode != schema.EgressNone {
 		rule.Veth = "veth-" + ip
 	}
 	return rule
@@ -174,53 +174,20 @@ func TestDeployAppliesEgressRulesWithNodeIPs(t *testing.T) {
 		t.Errorf("appliedNetwork = %+v, want the fake deployer's subnet and bridge %+v", egress.appliedNetwork, wantNet)
 	}
 	want := []nftables.NodeEgress{
-		egressRule(t, nftables.EgressNone, nil, nil),
-		egressRule(t, nftables.EgressAllowlist, []string{"203.0.113.7:443"}, nil),
+		egressRule(t, schema.EgressNone, nil, nil),
+		egressRule(t, schema.EgressAllowlist, []string{"203.0.113.7:443"}, nil),
 	}
 	if !reflect.DeepEqual(egress.appliedNodes, want) {
 		t.Fatalf("appliedNodes = %+v, want %+v", egress.appliedNodes, want)
 	}
 }
 
-// TestDeployRetriesInspectUntilAddressAppears checks a node whose address is
-// not yet visible on the first few Inspect calls after it started -- the
-// "Docker hasn't caught up yet" race waitForAddress exists for -- still
-// deploys successfully once NetworkAttachInterval/Timeout give it room to
-// retry, instead of failing on the first empty-IP read.
-func TestDeployRetriesInspectUntilAddressAppears(t *testing.T) {
-	dep := &fakeDeployer{inspectNoIPCalls: 2}
-	egress := &fakeEgressRules{}
-	cfg := testManagerConfig()
-	cfg.Egress = egress
-	cfg.NetworkAttachTimeout = time.Second
-	cfg.NetworkAttachInterval = time.Millisecond
-	m := NewManager(dep, testScenarioID, cfg)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
-		t.Fatalf("Deploy() = %v, want it to succeed once Inspect eventually reports an address", err)
-	}
-	if dep.inspectCalls < 2 {
-		t.Fatalf("inspectCalls = %d, want at least the 2 scripted empty reads", dep.inspectCalls)
-	}
-}
-
-// TestDeployGivesUpWaitingForAddressAfterTimeout checks a node whose address
-// never appears still fails Deploy -- waitForAddress is a bounded retry, not
-// an unconditional one -- and that the failure rolls the deploy back like
-// any other egress-application error.
-func TestDeployGivesUpWaitingForAddressAfterTimeout(t *testing.T) {
-	dep := &fakeDeployer{inspectNoIP: true}
-	egress := &fakeEgressRules{}
-	cfg := testManagerConfig()
-	cfg.Egress = egress
-	cfg.NetworkAttachTimeout = 20 * time.Millisecond
-	cfg.NetworkAttachInterval = 5 * time.Millisecond
-	m := NewManager(dep, testScenarioID, cfg)
-	err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet)
-	if err == nil {
-		t.Fatal("expected an error once NetworkAttachTimeout elapses without an address")
-	}
-	if !strings.Contains(err.Error(), "no address on network") {
-		t.Fatalf("error = %v, want it to name the no-address condition", err)
+// TestDeployFailsWithoutAnAddress checks a node that runs and has no address on
+// the scenario's network fails the deploy.
+func TestDeployFailsWithoutAnAddress(t *testing.T) {
+	err := testManager(&fakeDeployer{inspectNoIP: true}).Deploy(t.Context(), sampleNodes, nil, nil, Layout{}, quiet)
+	if err == nil || !strings.Contains(err.Error(), "no address on network") {
+		t.Fatalf("Deploy = %v, want it to name the missing address", err)
 	}
 }
 
@@ -240,28 +207,28 @@ func TestDeployGoesOnWithoutANodeThatExited(t *testing.T) {
 	}
 }
 
-// TestWaitForAddressQuotesALogThatIsNotUTF8 checks the error quoting an
+// TestAttachedQuotesALogThatIsNotUTF8 checks the error quoting an
 // exited container's log is text a message can carry.
-func TestWaitForAddressQuotesALogThatIsNotUTF8(t *testing.T) {
+func TestAttachedQuotesALogThatIsNotUTF8(t *testing.T) {
 	code := 1
 	cfg := testManagerConfig()
 	cfg.FailureLogLines = 5
 	m := NewManager(&fakeDeployer{inspectExit: &code, logsOut: "citt\xe0 missing\n"}, testScenarioID, cfg)
-	_, err := m.waitForAddress(t.Context(), "abc")
+	_, err := m.attached(t.Context(), "abc")
 	if err == nil || !strings.HasSuffix(err.Error(), "container logs:\ncitt\uFFFD missing") {
-		t.Fatalf("waitForAddress = %q", err)
+		t.Fatalf("attached = %q", err)
 	}
 }
 
-// TestWaitForAddressExitedWithoutLogs checks an exited container with no log
+// TestAttachedExitedWithoutLogs checks an exited container with no log
 // to quote still reports its exit, without a dangling log header.
-func TestWaitForAddressExitedWithoutLogs(t *testing.T) {
+func TestAttachedExitedWithoutLogs(t *testing.T) {
 	code := 137
 	cfg := testManagerConfig()
 	m := NewManager(&fakeDeployer{inspectExit: &code, logsErr: true}, testScenarioID, cfg)
-	state, err := m.waitForAddress(t.Context(), "abc")
+	state, err := m.attached(t.Context(), "abc")
 	if err == nil || !strings.Contains(err.Error(), "container abc exited with code 137") {
-		t.Fatalf("waitForAddress = %v, want the exit reported", err)
+		t.Fatalf("attached = %v, want the exit reported", err)
 	}
 	if strings.Contains(err.Error(), "container logs") {
 		t.Fatalf("error = %v, want no log section when nothing is quoted", err)
@@ -583,15 +550,6 @@ func TestRestartRefreshesEgressRules(t *testing.T) {
 	}
 }
 
-// TestBridgeOf follows Docker's bridge naming and leaves an unknown network empty.
-func TestBridgeOf(t *testing.T) {
-	for id, want := range map[string]string{"": "", "net-id": "br-net-id", "0123456789abcdef": "br-0123456789ab"} {
-		if got := bridgeOf(id); got != want {
-			t.Errorf("bridgeOf(%q) = %q, want %q", id, got, want)
-		}
-	}
-}
-
 // TestNodeEgressRejects refuses a node address or a resolved entry the
 // firewall cannot express.
 func TestNodeEgressRejects(t *testing.T) {
@@ -629,7 +587,7 @@ func TestDeployWithoutTheNodesNamespace(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dep := &fakeDeployer{exited: map[string]bool{}}
 			cfg := testManagerConfig()
-			cfg.NetworkAttachTimeout, cfg.NetworkAttachInterval = 200*time.Millisecond, time.Millisecond
+			cfg.CleanupTimeout = 200 * time.Millisecond
 			cfg.Egress = &fakeEgressRules{onVeth: func(netns string) error {
 				time.AfterFunc(10*time.Millisecond, func() {
 					dep.mu.Lock()

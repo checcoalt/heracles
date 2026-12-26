@@ -96,8 +96,8 @@ func TestDeployWiresActorToModelProxy(t *testing.T) {
 		t.Fatalf("issued providers = %+v, want the actor's chain", creds.providers)
 	}
 	want := []nftables.NodeEgress{
-		egressRule(t, nftables.EgressAllowlist, nil, []string{"172.30.0.1:8090"}),
-		egressRule(t, nftables.EgressNone, nil, nil),
+		egressRule(t, schema.EgressAllowlist, nil, []string{"172.30.0.1:8090"}),
+		egressRule(t, schema.EgressNone, nil, nil),
 	}
 	if !reflect.DeepEqual(egress.appliedNodes, want) {
 		t.Fatalf("appliedNodes = %+v, want %+v", egress.appliedNodes, want)

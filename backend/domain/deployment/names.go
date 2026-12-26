@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"heracles/backend/adapters/docker"
 	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
 )
@@ -103,43 +104,37 @@ func isAddressLiteral(host string) bool {
 // address this deploy pinned for it otherwise.
 func (m *Manager) addressFor(host string) (string, error) {
 	if isAddressLiteral(host) {
-		return m.containerView(host)
+		return m.containerView(host), nil
 	}
 	return m.pinnedAddress(host)
 }
 
-// hostGateway returns the host's address on the scenario network: the
-// subnet's first address, which Docker gives the bridge.
-func (m *Manager) hostGateway() (string, error) {
+// scenarioNetwork returns the scenario's network, zero before prepare.
+func (m *Manager) scenarioNetwork() docker.Network {
 	m.mu.RLock()
-	subnet := m.networkSubnet
-	m.mu.RUnlock()
-	prefix, err := netip.ParsePrefix(subnet)
-	if err != nil || !prefix.Addr().Is4() {
-		return "", fmt.Errorf("no IPv4 scenario subnet to derive the host address from (%q)", subnet)
-	}
-	return prefix.Masked().Addr().Next().String(), nil
+	defer m.mu.RUnlock()
+	return m.network
 }
 
 // containerView returns the address a node dials to reach host: a loopback
 // address becomes the host's gateway address, any other stays.
-func (m *Manager) containerView(host string) (string, error) {
+func (m *Manager) containerView(host string) string {
 	addr, err := netip.ParseAddr(host)
 	if err != nil || !addr.IsLoopback() {
-		return host, nil
+		return host
 	}
-	return m.hostGateway()
+	return m.scenarioNetwork().Gateway.String()
 }
 
 // pinnedAddress returns the address this deploy pinned for host.
 func (m *Manager) pinnedAddress(host string) (string, error) {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
 	ip, ok := m.pinned[host]
+	m.mu.RUnlock()
 	if !ok {
 		return "", fmt.Errorf("egress allow host %q was never resolved for this deploy", host)
 	}
-	return m.containerView(ip)
+	return m.containerView(ip), nil
 }
 
 // resolvedAllow rewrites allowlist entries onto the addresses a node dials
@@ -208,7 +203,7 @@ func (m *Manager) resolverBind(ctx context.Context, node schema.Node, nodes []sc
 		return "", fmt.Errorf("resolver: %w", err)
 	}
 	content := "nameserver " + addr + "\n"
-	hostPath, err := m.writeArtifact(ctx, specDir, node.Name+".resolv.conf", []byte(content), specFilePerm)
+	hostPath, err := m.writeArtifact(ctx, specDir, node.Name+".resolv.conf", []byte(content))
 	if err != nil {
 		return "", err
 	}

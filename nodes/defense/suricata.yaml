@@ -6,8 +6,8 @@
 # A rules file bound at /opt/suricata/etc/rules/local.rules loads with ET Open.
 # Suricata runs as root without dropping to its user, so the tree is root's.
 #
-# It listens on CAPTURE_IFACE, eth1 unless the node sets another. Alerts go to
-# /opt/suricata/log/eve.json and fast.log.
+# The container starts before its links exist: the command waits for CAPTURE_IFACE.
+# Alerts go to /opt/suricata/log/eve.json and fast.log.
 runtime: image
 image:
   build:
@@ -32,7 +32,7 @@ cmd:
   - sh
   - -c
   - |
-    iface=${CAPTURE_IFACE:-eth1}
+    iface=${CAPTURE_IFACE:?set it to the interface to listen on, such as eth1}
     until [ -e "/sys/class/net/$iface" ]; do sleep 1; done
     exec suricata -c /opt/suricata/etc/suricata.yaml -i "$iface" -k none --set unix-command.enabled=no
 # Packet capture in promiscuous mode; SYS_NICE for its worker threads.

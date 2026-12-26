@@ -15,7 +15,7 @@ cmd:
   - sh
   - -c
   - |
-    printf 'local stratum %s\nallow all\ncmdport 0\n' "$NTP_STRATUM" > /run/chrony.conf
+    printf 'local stratum %s\nallow all\ncmdport 0\n' "${NTP_STRATUM:?set it from 1 to 15}" > /run/chrony.conf
     exec chronyd -d -x -u root -f /run/chrony.conf
 ui:
   icon: Clock3

@@ -42,63 +42,8 @@ nodes:
 	}
 }
 
-// TestParseNetworkScript checks a network-runtime node accepts a script path
-// instead of cmd.
-func TestParseNetworkScript(t *testing.T) {
-	const y = `
-nodes:
-  - name: sw1
-    runtime: network
-    image: {packages: {base: debian:12-slim, apt: [iproute2]}}
-    script: files/sw1.sh
-`
-	sc, err := Parse([]byte(y))
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	sw := sc.Nodes[0]
-	if sw.Script != "files/sw1.sh" {
-		t.Fatalf("Script = %q, want files/sw1.sh", sw.Script)
-	}
-	if len(sw.Cmd) != 0 {
-		t.Fatalf("Cmd = %v, want none alongside script", sw.Cmd)
-	}
-}
-
-// TestParseNetworkScriptAndCmdRejected checks a network node cannot set both
-// script and cmd — exactly one execution channel is allowed at a time.
-func TestParseNetworkScriptAndCmdRejected(t *testing.T) {
-	const y = `
-nodes:
-  - name: sw1
-    runtime: network
-    image: {packages: {base: debian:12-slim, apt: [iproute2]}}
-    script: files/sw1.sh
-    cmd: ["/bin/sh", "-c", "x"]
-`
-	if _, err := Parse([]byte(y)); err == nil {
-		t.Fatal("expected an error setting both script and cmd on a network node")
-	}
-}
-
-// TestParseScriptOnNonNetworkRejected checks script is forbidden outside
-// runtime network, mirroring plant/controller/vm's own runtime-scoped blocks.
-func TestParseScriptOnNonNetworkRejected(t *testing.T) {
-	const y = `
-nodes:
-  - name: box
-    runtime: image
-    image: {ref: "alpine:3.20"}
-    script: files/box.sh
-`
-	if _, err := Parse([]byte(y)); err == nil {
-		t.Fatal("expected an error setting script on a non-network runtime")
-	}
-}
-
 // TestParseNetworkDeviceAndCmdRejected checks a network node cannot combine
-// network_device with cmd — NetworkDevice is a third execution channel,
-// mutually exclusive with the other two the same way script and cmd are.
+// network_device with cmd: it runs the script of the first or the second.
 func TestParseNetworkDeviceAndCmdRejected(t *testing.T) {
 	const y = `
 nodes:
@@ -114,7 +59,7 @@ nodes:
 }
 
 // TestParseNetworkDeviceOnNonNetworkRejected checks network_device is
-// forbidden outside runtime network, mirroring script's own gating.
+// forbidden outside runtime network.
 func TestParseNetworkDeviceOnNonNetworkRejected(t *testing.T) {
 	const y = `
 nodes:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,10 +35,10 @@ type fakeRadio struct {
 	moved       map[string]string              // phy -> netns path
 	named       map[string]string              // phy -> interface name
 	assigned    map[string]netlink.AddressSpec // netns path/iface -> spec
-	startedAPs  map[string]dot11.HostapdConfig // daemonKey -> cfg
-	startedStas map[string]dot11.StationConfig // daemonKey -> cfg
+	startedAPs  map[string]schema.Radio        // daemonKey -> cfg
+	startedStas map[string]schema.Radio        // daemonKey -> cfg
 	monitors    map[string]float64             // netns path/iface -> MHz
-	joinedMesh  map[string]dot11.MeshConfig    // daemonKey -> cfg
+	joinedMesh  map[string]schema.Radio        // daemonKey -> cfg
 	calls       []string                       // mesh-point, assign, join-mesh, in order
 	stopped     []string                       // daemonKey, in order
 
@@ -96,7 +97,7 @@ func (f *fakeRadio) AssignAddress(_ context.Context, spec netlink.AddressSpec) e
 }
 
 // StartAP records the access point's configuration.
-func (f *fakeRadio) StartAP(_ context.Context, node, _, iface string, cfg dot11.HostapdConfig) (dot11.Stop, error) {
+func (f *fakeRadio) StartAP(_ context.Context, node, _, iface string, cfg schema.Radio) (dot11.Stop, error) {
 	if f.startAPErr != nil {
 		return nil, f.startAPErr
 	}
@@ -105,7 +106,7 @@ func (f *fakeRadio) StartAP(_ context.Context, node, _, iface string, cfg dot11.
 }
 
 // StartStation records the station's configuration.
-func (f *fakeRadio) StartStation(_ context.Context, node, _, iface string, cfg dot11.StationConfig) (dot11.Stop, error) {
+func (f *fakeRadio) StartStation(_ context.Context, node, _, iface string, cfg schema.Radio) (dot11.Stop, error) {
 	if f.startStationErr != nil {
 		return nil, f.startStationErr
 	}
@@ -132,7 +133,7 @@ func (f *fakeRadio) SetMeshPoint(context.Context, string, string) error {
 }
 
 // JoinMesh records the mesh configuration.
-func (f *fakeRadio) JoinMesh(_ context.Context, node, _, iface string, cfg dot11.MeshConfig) (dot11.Stop, error) {
+func (f *fakeRadio) JoinMesh(_ context.Context, node, _, iface string, cfg schema.Radio) (dot11.Stop, error) {
 	if f.joinMeshErr != nil {
 		return nil, f.joinMeshErr
 	}
@@ -288,7 +289,7 @@ func TestManagerAttachPlacesEveryRole(t *testing.T) {
 	if freq := radio.monitors["/proc/3/ns/net/wlan0"]; freq != 2412 {
 		t.Errorf("monitor frequency = %v, want 2412", freq)
 	}
-	if cfg := radio.joinedMesh["mp/wlan0"]; cfg.MeshID != "net" || cfg.FrequencyMHz != 2412 {
+	if cfg := radio.joinedMesh["mp/wlan0"]; cfg.SSID != "net" || cfg.FrequencyMHz != 2412 {
 		t.Errorf("mesh config = %+v, want mesh ID net at 2412 MHz", cfg)
 	}
 	if len(radio.startedAPs) != 1 || len(radio.startedStas) != 1 || len(radio.joinedMesh) != 1 {
@@ -334,15 +335,8 @@ func TestManagerAttachCarriesTheAccessPointSettings(t *testing.T) {
 	if err := faultErr(w.Attach(t.Context(), map[string]string{"ap": "/proc/1/ns/net"}, discard)); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
-	cfg := radio.startedAPs["ap/wlan0"]
-	if !cfg.HiddenSSID || !slices.Equal(cfg.MACAllowlist, []string{"aa:bb:cc:dd:ee:01"}) || len(cfg.MACDenylist) != 0 {
-		t.Fatalf("access lists = %+v, want hidden SSID and the authored allowlist", cfg)
-	}
-	ent := cfg.Security.Enterprise
-	if cfg.Security.Mode != dot11.SecurityWPA2Enterprise || ent == nil ||
-		ent.RadiusServerAddr != "10.0.0.9:1812" || ent.RadiusSharedSecret != "example-secret" ||
-		ent.EAPMethod != dot11.EAPMethodPEAPMSCHAPv2 || ent.Identity != "tech1" || ent.Password != "example-password" {
-		t.Fatalf("security = %+v (enterprise %+v), want the authored RADIUS settings", cfg.Security, ent)
+	if got := radio.startedAPs["ap/wlan0"]; !reflect.DeepEqual(got, ap.Radio) {
+		t.Fatalf("access point = %+v, want the authored radio %+v", got, ap.Radio)
 	}
 }
 

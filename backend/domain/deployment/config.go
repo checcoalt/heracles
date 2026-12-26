@@ -97,11 +97,7 @@ type ManagerConfig struct {
 	Actor *ActorConfig
 	// Recorder receives the copied and staged files; nil records nothing.
 	Recorder Recorder
-	// NetworkAttachTimeout and NetworkAttachInterval bound the wait for a
-	// started container's address.
-	NetworkAttachTimeout  time.Duration
-	NetworkAttachInterval time.Duration
 	// CleanupTimeout bounds each Docker call that stops, removes, starts again,
-	// freezes or thaws a container.
+	// freezes or thaws a container, and the wait for one found ending to end.
 	CleanupTimeout time.Duration
 }

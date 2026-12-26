@@ -90,10 +90,7 @@ func TestActorReachesModelProxyOnly(t *testing.T) {
 		}
 	}()
 	id, _ := m.ContainerID("attacker")
-	gateway, err := m.hostGateway()
-	if err != nil {
-		t.Fatalf("hostGateway: %v", err)
-	}
+	gateway := m.scenarioNetwork().Gateway.String()
 
 	t.Run("reaches the proxy with its identity", func(t *testing.T) {
 		script := `wget -q -T 3 -O - --header "Authorization: Bearer $OPENAI_API_KEY" "$OPENAI_BASE_URL/chat/completions"`

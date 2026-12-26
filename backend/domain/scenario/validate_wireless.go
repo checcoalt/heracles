@@ -10,14 +10,25 @@ import (
 	"heracles/backend/schema"
 )
 
-// validateSSID checks an SSID fits 802.11's 32 bytes and cannot break out
-// of a daemon config line.
-func validateSSID(ssid string) error {
-	if len(ssid) > 32 {
-		return fmt.Errorf("ssid must be at most 32 bytes, got %d", len(ssid))
+// maxSSIDBytes is 802.11's limit on an SSID or mesh ID; maxCredentialBytes is what a
+// RADIUS attribute carries, well within the config line the daemons read.
+const (
+	maxSSIDBytes       = 32
+	maxCredentialBytes = 253
+)
+
+// validateDaemonText checks the value of field is 1 to limit bytes that stay one value
+// on a line of a hostapd or wpa_supplicant config. The error never holds the value,
+// which may be a secret.
+func validateDaemonText(field, value string, limit int) error {
+	if value == "" {
+		return fmt.Errorf("%s is required", field)
 	}
-	if strings.ContainsAny(ssid, "\n\r\x00\"") {
-		return errors.New("ssid must not contain a newline, carriage return, NUL, or double quote")
+	if len(value) > limit {
+		return fmt.Errorf("%s must be at most %d bytes, got %d", field, limit, len(value))
+	}
+	if strings.ContainsAny(value, "\n\r\x00\"") {
+		return fmt.Errorf("%s must not contain a newline, carriage return, NUL, or double quote", field)
 	}
 	return nil
 }
@@ -37,13 +48,8 @@ func (rr rawRadio) validate() (schema.Radio, error) {
 		if rr.Security != nil {
 			return schema.Radio{}, errors.New("security is not valid for role monitor")
 		}
-	} else {
-		if rr.SSID == "" {
-			return schema.Radio{}, errors.New("ssid is required")
-		}
-		if err := validateSSID(rr.SSID); err != nil {
-			return schema.Radio{}, err
-		}
+	} else if err := validateDaemonText("ssid", rr.SSID, maxSSIDBytes); err != nil {
+		return schema.Radio{}, err
 	}
 	// Channel, bridge and AP-only options.
 	if err := dot11.ValidateFrequency(rr.FrequencyMHz); err != nil {
@@ -71,16 +77,6 @@ func (rr rawRadio) validate() (schema.Radio, error) {
 	}
 	if err := validateMACList("mac_denylist", rr.MACDenylist); err != nil {
 		return schema.Radio{}, err
-	}
-	// 802.11s mesh peering has no WEP.
-	if role == schema.RadioRoleMesh && rr.Security != nil && rr.Security.Mode == schema.SecurityWEP {
-		return schema.Radio{}, errors.New("wep is not valid for role mesh")
-	}
-	// 802.11s mesh peering authenticates by SAE, never 802.1X.
-	if role == schema.RadioRoleMesh && rr.Security != nil {
-		if m := rr.Security.Mode; m == schema.SecurityWPA2Enterprise || m == schema.SecurityWPA3Enterprise {
-			return schema.Radio{}, fmt.Errorf("%s is not valid for role mesh", m)
-		}
 	}
 	security, err := validateRadioSecurity(rr.Security, role)
 	if err != nil {
@@ -122,6 +118,23 @@ func validateMACList(field string, macs []string) error {
 	return nil
 }
 
+// validateBridges checks no access point of node is bridged to an interface: hostapd
+// adds the radio to a bridge, or makes the one it does not find, and leaves the radio
+// out of anything else.
+func validateBridges(node *schema.Node) error {
+	held := containerIfaces(*node)
+	for _, i := range node.Interfaces {
+		if !i.Wireless() || i.Radio.Bridge == "" {
+			continue
+		}
+		name := i.Radio.Bridge
+		if _, declared := node.Interface(name); declared || !held[name].bridge {
+			return fmt.Errorf("interface %q radio: bridge: %q is an interface: name a bridge of the node, such as a switch's br0", i.Name, name)
+		}
+	}
+	return nil
+}
+
 // wepKey40Length and wepKey104Length are the WEP ASCII key lengths;
 // wpaPassphraseMin/Max bound a WPA2/WPA3 passphrase.
 const (
@@ -147,7 +160,12 @@ func validateRadioSecurity(rs *schema.RadioSecurity, role schema.RadioRole) (sch
 		return schema.RadioSecurity{}, fmt.Errorf("unknown mode %q; want open, wep, wpa2-psk, wpa3-sae, wpa2-enterprise or wpa3-enterprise", rs.Mode)
 	}
 
-	// Apply the key length each mode's standard mandates.
+	// 802.11s peers authenticate by SAE or not at all.
+	if role == schema.RadioRoleMesh && mode != schema.SecurityOpen && mode != schema.SecurityWPA3SAE {
+		return schema.RadioSecurity{}, fmt.Errorf("%s is not valid for role mesh; want open or wpa3-sae", mode)
+	}
+
+	// Apply the key length and alphabet each mode's standard mandates.
 	switch mode {
 	case schema.SecurityOpen:
 		if rs.Passphrase != "" {
@@ -158,9 +176,15 @@ func validateRadioSecurity(rs *schema.RadioSecurity, role schema.RadioRole) (sch
 		if n := len(rs.Passphrase); n != wepKey40Length && n != wepKey104Length && rs.Passphrase != schema.RedactedSecret {
 			return schema.RadioSecurity{}, fmt.Errorf("wep key must be %d or %d ASCII characters, got %d", wepKey40Length, wepKey104Length, n)
 		}
+		if err := validateKeyText("wep key", rs.Passphrase); err != nil {
+			return schema.RadioSecurity{}, err
+		}
 	case schema.SecurityWPA2PSK, schema.SecurityWPA3SAE:
 		if n := len(rs.Passphrase); n < wpaPassphraseMin || n > wpaPassphraseMax {
 			return schema.RadioSecurity{}, fmt.Errorf("%s passphrase must be %d-%d characters, got %d", mode, wpaPassphraseMin, wpaPassphraseMax, n)
+		}
+		if err := validateKeyText("passphrase", rs.Passphrase); err != nil {
+			return schema.RadioSecurity{}, err
 		}
 	case schema.SecurityWPA2Enterprise, schema.SecurityWPA3Enterprise:
 		if rs.Passphrase != "" {
@@ -179,6 +203,18 @@ func validateRadioSecurity(rs *schema.RadioSecurity, role schema.RadioRole) (sch
 	}
 
 	return schema.RadioSecurity{Mode: mode, Passphrase: rs.Passphrase, Pmf: rs.Pmf, Enterprise: enterprise}, nil
+}
+
+// validateKeyText checks a WEP key or WPA passphrase of valid length: printable ASCII,
+// the alphabet of 802.11, that stays one value in a daemon's config.
+func validateKeyText(field, key string) error {
+	if err := validateDaemonText(field, key, wpaPassphraseMax); err != nil {
+		return err
+	}
+	if strings.ContainsFunc(key, func(r rune) bool { return r < ' ' || r > '~' }) {
+		return fmt.Errorf("%s must be printable ASCII", field)
+	}
+	return nil
 }
 
 // validateEnterprise checks an optional 802.1X/RADIUS block for mode on a radio in
@@ -223,8 +259,8 @@ func validateAuthenticator(re *schema.EnterpriseSecurity) error {
 	if _, err := schema.ParsePort(port); err != nil {
 		return fmt.Errorf("radius_server_addr %q: %w", re.RadiusServerAddr, err)
 	}
-	if re.RadiusSharedSecret == "" {
-		return errors.New("radius_shared_secret is required")
+	if err := validateDaemonText("radius_shared_secret", re.RadiusSharedSecret, maxCredentialBytes); err != nil {
+		return err
 	}
 	if re.EAPMethod != "" || re.Identity != "" || re.Password != "" || re.ClientCert != "" || re.ClientKey != "" || re.CACert != "" {
 		return errors.New("eap_method, identity, password and certificates are a station's credentials: an access point only relays EAP to its RADIUS server")
@@ -239,8 +275,8 @@ func validateSupplicant(re *schema.EnterpriseSecurity) error {
 	if re.RadiusServerAddr != "" || re.RadiusSharedSecret != "" {
 		return errors.New("radius_server_addr and radius_shared_secret belong to the access point: a station never reaches the RADIUS server itself")
 	}
-	if re.Identity == "" {
-		return errors.New("identity is required")
+	if err := validateDaemonText("identity", re.Identity, maxCredentialBytes); err != nil {
+		return err
 	}
 	switch re.EAPMethod {
 	case schema.EAPMethodTLS:
@@ -257,8 +293,8 @@ func validateSupplicant(re *schema.EnterpriseSecurity) error {
 			return errors.New("ca_cert is required for eap_method \"tls\"")
 		}
 	case schema.EAPMethodPEAPMSCHAPv2, schema.EAPMethodTTLSMSCHAPv2:
-		if re.Password == "" {
-			return fmt.Errorf("password is required for eap_method %q", re.EAPMethod)
+		if err := validateDaemonText("password", re.Password, maxCredentialBytes); err != nil {
+			return err
 		}
 		if re.ClientCert != "" || re.ClientKey != "" {
 			return fmt.Errorf("client_cert/client_key are not valid for eap_method %q: client authentication is by password", re.EAPMethod)

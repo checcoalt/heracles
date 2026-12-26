@@ -25,15 +25,15 @@ type Driver interface {
 	// interface iface there.
 	PlaceRadio(ctx context.Context, radio dot11.Radio, netnsPath, iface string) error
 	// StartAP starts hostapd on iface and returns how to stop it.
-	StartAP(ctx context.Context, node, netnsPath, iface string, cfg dot11.HostapdConfig) (dot11.Stop, error)
+	StartAP(ctx context.Context, node, netnsPath, iface string, r schema.Radio) (dot11.Stop, error)
 	// StartStation starts a station wpa_supplicant and returns how to stop it.
-	StartStation(ctx context.Context, node, netnsPath, iface string, cfg dot11.StationConfig) (dot11.Stop, error)
+	StartStation(ctx context.Context, node, netnsPath, iface string, r schema.Radio) (dot11.Stop, error)
 	// SetMonitor puts iface in monitor mode on freqMHz; it starts no daemon.
 	SetMonitor(ctx context.Context, netnsPath, iface string, freqMHz float64) error
 	// SetMeshPoint makes a down iface a mesh point.
 	SetMeshPoint(ctx context.Context, netnsPath, iface string) error
 	// JoinMesh starts a mesh wpa_supplicant and returns how to stop it.
-	JoinMesh(ctx context.Context, node, netnsPath, iface string, cfg dot11.MeshConfig) (dot11.Stop, error)
+	JoinMesh(ctx context.Context, node, netnsPath, iface string, r schema.Radio) (dot11.Stop, error)
 }
 
 // Links addresses a radio's interface inside its node's namespace;
@@ -179,15 +179,13 @@ func (w *Manager) start(ctx context.Context, r RadioSpec, netnsPath string) erro
 	var err error
 	switch r.Radio.Role {
 	case schema.RadioRoleAP:
-		stop, err = w.driver.StartAP(ctx, r.Node, netnsPath, r.Name, medium.AccessPoint(r.Radio))
+		stop, err = w.driver.StartAP(ctx, r.Node, netnsPath, r.Name, r.Radio)
 	case schema.RadioRoleStation:
-		cfg := dot11.StationConfig{SSID: r.Radio.SSID, Security: medium.Security(r.Radio.Security)}
-		stop, err = w.driver.StartStation(ctx, r.Node, netnsPath, r.Name, cfg)
+		stop, err = w.driver.StartStation(ctx, r.Node, netnsPath, r.Name, r.Radio)
 	case schema.RadioRoleMonitor:
 		err = w.driver.SetMonitor(ctx, netnsPath, r.Name, r.Radio.FrequencyMHz)
 	case schema.RadioRoleMesh:
-		cfg := dot11.MeshConfig{MeshID: r.Radio.SSID, FrequencyMHz: r.Radio.FrequencyMHz, Security: medium.Security(r.Radio.Security)}
-		stop, err = w.driver.JoinMesh(ctx, r.Node, netnsPath, r.Name, cfg)
+		stop, err = w.driver.JoinMesh(ctx, r.Node, netnsPath, r.Name, r.Radio)
 	}
 	if err != nil {
 		return fmt.Errorf("start %s: %w", r.Radio.Role, err)

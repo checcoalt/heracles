@@ -52,7 +52,7 @@ type Radio interface {
 	PlaceRadio(ctx context.Context, radio dot11.Radio, netnsPath, iface string) error
 	// StartAP runs hostapd on iface inside a namespace and returns how to stop
 	// it.
-	StartAP(ctx context.Context, node, netnsPath, iface string, cfg dot11.HostapdConfig) (dot11.Stop, error)
+	StartAP(ctx context.Context, node, netnsPath, iface string, r schema.Radio) (dot11.Stop, error)
 }
 
 // Host is the slice of host facts the lending guards read; the host adapter's
@@ -433,7 +433,7 @@ func (m *Manager) attachRadio(ctx context.Context, a Attachment, netns string, r
 	}
 
 	// Run the authored access point and record how to stop it
-	stop, err := m.radio.StartAP(ctx, a.Node, netns, c.Iface, medium.AccessPoint(c.Radio))
+	stop, err := m.radio.StartAP(ctx, a.Node, netns, c.Iface, c.Radio)
 	if err != nil {
 		return fmt.Errorf("attach hardware: node %q: start access point: %w", a.Node, err)
 	}

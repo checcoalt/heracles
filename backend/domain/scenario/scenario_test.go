@@ -1214,7 +1214,7 @@ nodes:
       interfaces:
         - name: wlan0
           radio: {role: mesh, ssid: backhaul, frequency_mhz: 2412, security: {mode: wep, passphrase: abcde}}
-`, "interface 0: interface \"wlan0\" radio: wep is not valid for role mesh"},
+`, "interface 0: interface \"wlan0\" radio: security: wep is not valid for role mesh"},
 		{"radio mesh with no ssid", `
 nodes:
     - name: mp1
@@ -1325,12 +1325,6 @@ nodes:
     runtime: openplc
     cmd: ["/bin/sh"]
 `, "runtime \"openplc\" must not set cmd"},
-		{"openplc with script", `
-nodes:
-  - name: plc1
-    runtime: openplc
-    script: files/plc1.sh
-`, "runtime \"openplc\" must not set script"},
 		{"openplc block on wrong runtime", `
 nodes:
   - name: a

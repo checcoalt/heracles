@@ -218,7 +218,7 @@ func TestCheckScenarioOpenPLCProgram(t *testing.T) {
 		{"missing", "", "", "files/p.zip does not exist"},
 		{"missing with an io map", `, io: {level: "%ID0"}`, "", "files/p.zip does not exist"},
 		{"not a program", "", "text", "files/p.zip cannot run"},
-		{"does not compile", "", openPLCProject(t), "the OpenPLC project does not compile:\nlog id-heracles-openplc-compile"},
+		{"does not compile", "", openPLCProject(t), "the OpenPLC project does not compile:\nlog id-heracles-"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

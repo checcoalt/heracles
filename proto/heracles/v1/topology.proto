@@ -403,10 +403,6 @@ message Node {
   // node type's: read-only on a scenario's node, and without deployment or
   // validation meaning.
   string category = 13;
-  // script names a shell script, relative to the scenario's src/ directory
-  // (e.g. "files/switch-01.sh"), that a network node runs in place
-  // of cmd. Mutually exclusive with cmd.
-  string script = 15;
   // binds are the files and folders the node gets, each
   // "source:containerPath[:mode]". A relative source is a file of the
   // scenario's src/, never a folder; an absolute one is a path of the host,
@@ -434,10 +430,8 @@ message Node {
   // segment this node attaches through one of the host's ports.
   HardwareSpec hardware = 24;
   // network_device is a network node's structured
-  // bridging/routing/firewall/VPN behavior -- a third alternative to cmd and
-  // script, mutually exclusive with both. When set, the deployer runs the
-  // shell script generated from these fields verbatim, never a hand-edited
-  // one.
+  // bridging/routing/firewall/VPN behavior, mutually exclusive with cmd: the
+  // node runs the shell script generated from these fields.
   NetworkDeviceConfig network_device = 25;
   // security tunes the container's isolation posture; unset means the
   // deployer's secure defaults apply unmodified. Mirrors

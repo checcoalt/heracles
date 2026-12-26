@@ -13,6 +13,7 @@ import (
 	"heracles/backend/adapters/dot11"
 	"heracles/backend/adapters/netlink"
 	"heracles/backend/orchestration/session"
+	"heracles/backend/schema"
 )
 
 // wireDeployer wraps recordingDeployer with a namespace path wifi.Manager's
@@ -89,14 +90,14 @@ func (f *fakeRadio) stop(node string) dot11.Stop {
 	}
 }
 
-func (f *fakeRadio) StartAP(_ context.Context, node, _, _ string, _ dot11.HostapdConfig) (dot11.Stop, error) {
+func (f *fakeRadio) StartAP(_ context.Context, node, _, _ string, _ schema.Radio) (dot11.Stop, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.startedAPs = append(f.startedAPs, node)
 	return f.stop(node), nil
 }
 
-func (f *fakeRadio) StartStation(_ context.Context, node, _, _ string, _ dot11.StationConfig) (dot11.Stop, error) {
+func (f *fakeRadio) StartStation(_ context.Context, node, _, _ string, _ schema.Radio) (dot11.Stop, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.startedSta = append(f.startedSta, node)
@@ -111,7 +112,7 @@ func (f *fakeRadio) SetMeshPoint(context.Context, string, string) error {
 	return nil
 }
 
-func (f *fakeRadio) JoinMesh(context.Context, string, string, string, dot11.MeshConfig) (dot11.Stop, error) {
+func (f *fakeRadio) JoinMesh(context.Context, string, string, string, schema.Radio) (dot11.Stop, error) {
 	return nil, nil
 }
 

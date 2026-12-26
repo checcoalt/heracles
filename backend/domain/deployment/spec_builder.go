@@ -15,12 +15,8 @@ import (
 const (
 	// specMount is a runner or vm node's compiled spec.
 	specMount = "/heracles/spec.json"
-	// networkScriptMount is a network node's script.
-	networkScriptMount = "/heracles/script.sh"
-	// proxyScriptMount is a proxy node's socat script.
-	proxyScriptMount = "/heracles/proxy.sh"
-	// dnsScriptMount is a dns node's dnsmasq script.
-	dnsScriptMount = "/heracles/dns.sh"
+	// scriptMount is the generated script of a network, proxy or dns node.
+	scriptMount = "/heracles/script.sh"
 	// hilDeviceMount is a hardware-in-the-loop plant's serial line.
 	hilDeviceMount = "/dev/heracles-hil"
 	// fmuMount is a plant's FMU model.
@@ -40,10 +36,8 @@ func gooseIcdModelMount(index int) string {
 const (
 	// specDirPerm is the mode of the spec directory.
 	specDirPerm os.FileMode = 0o755
-	// specFilePerm is the mode of a staged data file.
+	// specFilePerm is the mode of a staged file.
 	specFilePerm os.FileMode = 0o644
-	// scriptFilePerm is the mode of a staged script.
-	scriptFilePerm os.FileMode = 0o755
 )
 
 // specFor compiles node into its container spec, staging the files it
@@ -66,7 +60,7 @@ func (m *Manager) specFor(ctx context.Context, node schema.Node, nodes []schema.
 	applySecurity(&spec, node, m.cfg.DefaultPidsLimit)
 	// An image that runs its own command may bring its own init. The runner stops
 	// on SIGTERM, and behind an init it would lose the NET_RAW of a GOOSE node
-	spec.Init = len(spec.Cmd) > 0 && !node.RunsNodeRunner()
+	spec.Init = len(spec.Entrypoint)+len(spec.Cmd) > 0 && !node.RunsNodeRunner()
 	return spec, nil
 }
 
@@ -177,16 +171,16 @@ func (m *Manager) applyHostAccess(spec *docker.ContainerSpec, node schema.Node) 
 	}
 }
 
-// writeArtifact writes data to filename under specDir with perm, creating
-// specDir if needed, and hands the file to the recorder.
-func (m *Manager) writeArtifact(ctx context.Context, specDir, filename string, data []byte, perm os.FileMode) (string, error) {
+// writeArtifact writes data to filename under specDir, creating specDir if
+// needed, and hands the file to the recorder.
+func (m *Manager) writeArtifact(ctx context.Context, specDir, filename string, data []byte) (string, error) {
 	// #nosec G703 -- specDir is the framework's per-scenario spec directory, never authored.
 	if err := os.MkdirAll(specDir, specDirPerm); err != nil {
 		return "", fmt.Errorf("prepare spec dir: %w", err)
 	}
 	hostPath := filepath.Join(specDir, filename)
 	// #nosec G703 -- filename is a node name with a fixed suffix or an escaped relative path, with no separator.
-	if err := os.WriteFile(hostPath, data, perm); err != nil {
+	if err := os.WriteFile(hostPath, data, specFilePerm); err != nil {
 		return "", fmt.Errorf("write %s: %w", filename, err)
 	}
 	if m.cfg.Recorder != nil {

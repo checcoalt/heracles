@@ -13,7 +13,8 @@ import (
 )
 
 // validateInterfaces checks the node's network interfaces, each on its own
-// and with unique names, and its gateway, inside one interface's subnet.
+// and with unique names, the bridges of its radios, and its gateway, inside one
+// interface's subnet.
 func (rn rawNode) validateInterfaces(node *schema.Node) error {
 	names := map[string]bool{}
 	for i, ri := range rn.Interfaces {
@@ -26,6 +27,9 @@ func (rn rawNode) validateInterfaces(node *schema.Node) error {
 		}
 		names[iface.Name] = true
 		node.Interfaces = append(node.Interfaces, iface)
+	}
+	if err := validateBridges(node); err != nil {
+		return err
 	}
 	if rn.Gateway == "" {
 		return nil

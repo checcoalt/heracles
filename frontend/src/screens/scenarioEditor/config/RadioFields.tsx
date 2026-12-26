@@ -51,14 +51,12 @@ export interface RadioFieldsProps {
   errorOf: (field: RadioField) => string | undefined;
   /** The access points a station can join. */
   aps: readonly WifiNetwork[];
-  /** The node's wired interfaces, which an access point can bridge to. */
-  wired: readonly string[];
   /** What the radio is linked to: both ends of a link share its network, so it is not changed here. */
   linkedTo?: string | undefined;
 }
 
 /** The fields of a Wi-Fi interface: its role, its network, and what the role and the security mode admit. */
-export function RadioFields({ radio: i, onChange, errorOf, aps, wired, linkedTo }: RadioFieldsProps) {
+export function RadioFields({ radio: i, onChange, errorOf, aps, linkedTo }: RadioFieldsProps) {
   const role = roleOf(i);
   const mode = securityOf(i);
   const update = (change: Partial<NodeInterface>) => {
@@ -189,13 +187,16 @@ export function RadioFields({ radio: i, onChange, errorOf, aps, wired, linkedTo 
           {role === 'ap' && (
             <FieldGroup legend="Access">
               <FieldGroup columns={2}>
-                <Select
+                <TextField
                   label="Bridge to"
+                  mono
                   optional
+                  placeholder="e.g. br0"
+                  hint="A bridge of the node: br0 on a switch."
                   value={i.bridge ?? ''}
-                  options={[{ value: '', label: 'None' }, ...wired.map((w) => ({ value: w, label: w }))]}
+                  error={errorOf('bridge')}
                   onChange={(e) => {
-                    update({ bridge: e.target.value });
+                    update({ bridge: e.target.value.trim() });
                   }}
                 />
                 <TextField

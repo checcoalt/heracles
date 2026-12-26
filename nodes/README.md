@@ -8,35 +8,35 @@ This page says how the library works; each type file documents itself. The node 
 
 ## What a type file is
 
-A type file is a **node definition without `name` and `links`** - the same shape a
-scenario node has, minus the two things that are inherently per-instance. In domain
-terms it is a `rawNode`: `runtime`, `image`, `cmd`, `env`, `plant`, `controller`,
-`vm`, `protocols`, plus the optional `category` (see [Categories](#categories)) and `ui` below. The filename (without
+A type file is a **node definition without what each placed node has of its own**: its `id`, its `name` and its
+`type`. It has the fields of a scenario's node (`runtime`, `image`, `cmd`, `env`, `plant`, `interfaces`...), plus the
+optional `category` (see [Categories](#categories)) and the `ui` below. The filename (without
 `.yaml`) is the type id: a lowercase letter, then lowercase letters, digits, `_` and `-`, at most 63 characters.
 
 The `ui` block is presentational metadata (icon, label, description) for the node library and the node's
 configuration. The backend validates its shape and never reads it for a deploy.
 
-Minimal example - an attacker workstation defined by a public image:
+Minimal example, a dashboard server defined by a public image:
 
 ```yaml
-# nodes/attack/kali.yaml
+# nodes/engineering/grafana.yaml
 runtime: image
 image:
-  ref: kalilinux/kali-rolling@sha256:007d88a0c53beea522372fcb259cf07e2134e1fbeb10ac5dcfdaf2b56a3ee8cd
-cmd: [sleep, infinity]
+  ref: grafana/grafana:13.3.3
+published_ports:
+  - 3000:3000/tcp
 ui:
-  icon: Terminal
-  label: "Kali Attacker"
+  icon: layout-dashboard
+  label: Grafana
 ```
 
 A node of this type names it and holds only what it configures; here its variables, the rest being the type's:
 
 ```yaml
 nodes:
-  - name: attacker
-    type: kali
-    env: [TARGET=10.0.0.5]
+  - name: dashboards
+    type: grafana
+    env: [GF_SECURITY_ADMIN_PASSWORD=lab]
 ```
 
 ## Types and placed nodes
@@ -44,7 +44,9 @@ nodes:
 - **A scenario carries its types.** The first node of a type copies its file to the scenario's `src/nodes/`, so the
   scenario runs the same over time and on another host. Changing or deleting the library's type does not reach it.
 - **A field has one owner.** What a node configures is the node's, whole and even when empty; any other field is the
-  type's default. In the editor, *Reset to default* gives a field back to the type.
+  type's default. In the editor, *Reset to default* gives a field back to the type. `env` is one field: a node that
+  sets one variable repeats the others it needs. The `env` of a type lists every variable its script reads, and the
+  script stops, naming it, when one it needs is empty (`${VAR:?message}`).
 - **An imported type can be kept.** *Save to My nodes*, on a node whose type the library lacks, adds it to the library.
 
 ## Categories

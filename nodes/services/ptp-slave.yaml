@@ -19,8 +19,9 @@ cmd:
   - sh
   - -c
   - |
-    until [ -e "/sys/class/net/$PTP_IFACE" ]; do sleep 1; done
-    exec ptp4l -i "$PTP_IFACE" -m -2 -E -S -s --free_running=1 --summary_interval=2
+    iface=${PTP_IFACE:?set it to the interface to run PTP on, such as eth1}
+    until [ -e "/sys/class/net/$iface" ]; do sleep 1; done
+    exec ptp4l -i "$iface" -m -2 -E -S -s --free_running=1 --summary_interval=2
 # Raw L2 frames.
 security:
   cap_add:

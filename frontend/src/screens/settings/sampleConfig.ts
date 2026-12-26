@@ -41,8 +41,6 @@ const SAVED: Record<string, string | string[]> = {
   'deployment.readiness_interval': '2s',
   'deployment.vm_monitor_timeout': '30s',
   'deployment.vm_snapshot_timeout': '10m',
-  'deployment.network_attach_timeout': '15s',
-  'deployment.network_attach_interval': '200ms',
   'deployment.failure_log_lines': '20',
   'deployment.default_pids_limit': '512',
   'deployment.bind_mount_allowlist': [],

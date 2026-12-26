@@ -226,8 +226,8 @@ func (rn rawNode) validateHostAccess(node *schema.Node) error {
 }
 
 // validateCommand checks the image source and what the node runs: cmd only
-// on image and network nodes, and on a network node at most one of cmd,
-// script and network_device, on an FRR image when the device needs one.
+// on image and network nodes, and on a network node not beside a
+// network_device, which needs an FRR image for some of its rules.
 func (rn rawNode) validateCommand(node *schema.Node) error {
 	src, err := rn.Image.validate()
 	if err != nil {
@@ -248,8 +248,8 @@ func (rn rawNode) validateCommand(node *schema.Node) error {
 	}
 	switch {
 	case node.Runtime == schema.RuntimeNetwork:
-		if countSet(len(cmd) > 0, rn.Script != "", rn.NetworkDevice != nil) > 1 {
-			return errors.New("a network node must set at most one of cmd, script, network_device")
+		if len(cmd) > 0 && rn.NetworkDevice != nil {
+			return errors.New("a network node must not set both cmd and network_device")
 		}
 		nd, err := rn.NetworkDevice.validate()
 		if err != nil {
@@ -258,9 +258,7 @@ func (rn rawNode) validateCommand(node *schema.Node) error {
 		if err := validateFRRImage(node.Image, nd); err != nil {
 			return err
 		}
-		node.Script, node.NetworkDevice = rn.Script, nd
-	case rn.Script != "":
-		return fmt.Errorf("runtime %q must not set script", node.Runtime)
+		node.NetworkDevice = nd
 	case rn.NetworkDevice != nil:
 		return fmt.Errorf("runtime %q must not set network_device", node.Runtime)
 	}

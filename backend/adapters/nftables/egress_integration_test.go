@@ -14,6 +14,8 @@ import (
 
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
+
+	"heracles/backend/schema"
 )
 
 // The egress test's topology: a scenario bridge holding two nodes, and an
@@ -43,8 +45,8 @@ func TestEgressGrantForwardsTrafficIntegration(t *testing.T) {
 	c := integrationClient(t)
 	buildEgressTopology(t)
 	nodes := []NodeEgress{
-		{IP: grantedIP, Veth: grantedVeth, Mode: EgressInternet},
-		{IP: otherIP, Mode: EgressNone},
+		{IP: grantedIP, Veth: grantedVeth, Mode: schema.EgressInternet},
+		{IP: otherIP, Mode: schema.EgressNone},
 	}
 	network := ScenarioNetwork{Subnet: netip.MustParsePrefix("203.0.113.0/24"), Bridge: egressBridge}
 	if err := c.ApplyScenarioRules(context.Background(), egressScenario, network, nodes); err != nil {

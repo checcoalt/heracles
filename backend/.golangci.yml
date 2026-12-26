@@ -60,16 +60,16 @@ linters:
               desc: orchestration never imports the composition root
             - pkg: heracles/proto
               desc: the wire contract belongs to api
-        adapters-are-leaves:
+        adapters-never-import-up:
           files:
             - "**/adapters/**"
           deny:
             - pkg: heracles/backend/domain
-              desc: adapters (L1) are leaves; they hold no domain logic
+              desc: adapters (L1) hold no domain logic; the types they share with it are in schema
             - pkg: heracles/backend/orchestration
-              desc: adapters (L1) are leaves; they never import up
+              desc: adapters (L1) never import up
             - pkg: heracles/backend/api
-              desc: adapters (L1) are leaves; they never import up
+              desc: adapters (L1) never import up
             - pkg: heracles/backend/config
               desc: adapters receive configured values as parameters, not the config package
         config-imports-only-schema:

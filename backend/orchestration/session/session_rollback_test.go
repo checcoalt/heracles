@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/adapters/docker"
 	"heracles/backend/domain/medium"
 	"heracles/backend/domain/medium/hardware"
 	"heracles/backend/domain/medium/wifi"
@@ -207,10 +208,10 @@ type causeDeployer struct {
 	stop func()
 }
 
-func (d causeDeployer) EnsureNetwork(ctx context.Context, _ string, _ map[string]string) (id, subnet string, err error) {
+func (d causeDeployer) EnsureNetwork(ctx context.Context, _ string, _ map[string]string) (docker.Network, error) {
 	d.stop()
 	<-ctx.Done()
-	return "", "", context.Cause(ctx)
+	return docker.Network{}, context.Cause(ctx)
 }
 
 // TestAStopReportedByItsCauseIsAStop checks a call that a Stop cut short does not

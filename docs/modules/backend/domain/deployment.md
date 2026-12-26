@@ -141,7 +141,8 @@ pulled, two at a time within each group. Every node's spec is compiled in turn (
 to 8 containers start at once, each one's port of the management bridge isolated right after its start. After a
 failure no other start begins, the ones under way are cancelled, and `Deploy` returns once they have ended: the caller calls
 `Teardown`, as it does after a run. The egress rules are written last, in one batch. A container that has
-exited by then is no failure: it gets no address, no isolation and no grant, and the others run without it.
+exited by then is no failure: it gets no address, no isolation and no grant, and the others run without it. One whose
+network namespace is gone while Docker still calls it running is waited for, within `cleanup_timeout`.
 
 `Sweep` removes the containers an earlier run of the scenario left on the host. The caller runs it before
 it looks for the ports the scenario needs, which such a container would still hold.
@@ -206,7 +207,9 @@ openplc nodes (`compileSpec`), the qemu-runner spec and disk mounts for vm nodes
 (`compileVMSpec`, which writes every launch trait explicitly, defaults and the effective CPU
 model resolved, and `kernel_args` and `initrd` only when set; its interfaces are the node's wired
 interfaces with an address, cabled or not, in declaration order, and `GuestBridges` names the bridge
-the launcher gives each), the generated script of network, proxy and dns nodes. A device the node's own
+the launcher gives each), the generated script of a network device, a proxy or a dns node (`stageScript`):
+`<node>.sh`, mounted read-only at `/heracles/script.sh` and run by `/bin/sh` in place of the image's own
+entrypoint. A device the node's own
 unprivileged process opens (a hardware-in-the-loop serial line) has its owning gid read by a
 one-shot probe container (`DeviceProbe.Group`), since the daemon's `/dev` may differ from the backend's.
 `DeviceProbe.Present` only tells whether such a container can be given a device; neither opens it. The [diagnostics](../orchestration/diagnostics.md#devices)
@@ -255,7 +258,7 @@ Each Docker call of these operations is bounded by `CleanupTimeout`, but for the
 
 `Teardown` revokes the actor tokens, then stops and removes the containers all at once, each
 Docker call bounded by `CleanupTimeout`, so it takes as long as the slowest one. A node
-given a command, by the scenario or by Heracles, runs it under Docker's init, which ends it at once
+given a command or a script, by the scenario or by Heracles, runs it under Docker's init, which ends it at once
 on a stop. An image left to its own command keeps PID 1, since it may bring its own init, and so does the
 runner, which ends on SIGTERM: started by an init that is not root, it would lose the `NET_RAW` of a GOOSE
 node. Docker thaws a frozen container as it stops it, so its processes get the stop's grace period too. A stop that fails before a removal that succeeds is a `WARN`. If a container cannot be removed, the error says how many survive,
@@ -307,7 +310,7 @@ flowchart TB
   [`[deployment]`](../../../config-reference.md#deployment) (`images`,
   `failure_log_lines`, `openplc_step`, `openplc_compile_timeout`, `openplc_project_max_bytes`,
   `default_pids_limit`, `bind_mount_allowlist`, `dns_blackhole`, `published_port_address`,
-  `pull_always`, `network_attach_timeout`, `network_attach_interval`, `cleanup_timeout`, and
+  `pull_always`, `cleanup_timeout`, and
   `opcua_key_bits` and `opcua_certificate_validity` for `EnsureOpcuaPKI`),
   [`[hardware]`](../../../config-reference.md#hardware) (image, idle command, devices, handshake
   timeout), [`[logging]`](../../../config-reference.md#logging) (compiled into every runner spec)
@@ -338,14 +341,15 @@ as a native run of that home; copying a home never duplicates it. A moved home, 
 `paths.scenarios_dir`, gets a new id, and its old resources become another home's: the Docker page
 shows them, and they can be removed there.
 
-The id goes into every name and label the `Manager` creates:
+The id goes into every name and label:
 
 | Resource | Name | Labels |
 | :--- | :--- | :--- |
 | Node container | `heracles-<home>-<scenario>-<node>` | `heracles.home`, `heracles.scenario`, `heracles.node` |
-| Scenario network | `heracles-<home>-<scenario>-net` | `heracles.home`, `heracles.scenario` (and `heracles.network`, set by the adapter) |
+| Scenario network | `heracles-<home>-<scenario>-net` | `heracles.home`, `heracles.scenario` |
 | Device probe of a deploy | `heracles-<home>-<scenario>-device-probe-<random>` | `heracles.home`, `heracles.scenario` |
 | Device probe of the diagnostics | `heracles-<home>-device-probe-<random>` | `heracles.home` |
+| OpenPLC compile | `heracles-<home>-openplc-compile-<random>` | `heracles.home` |
 
 `Sweep` removes only the containers carrying both this home's and this
 scenario's labels, so a deploy never removes another home's scenario of the same id; a `Manager`
@@ -353,8 +357,7 @@ with no home id refuses to sweep, since that would match every home. The Docker 
 scenario network is named by the daemon after the network id (`br-<id>`), and every veth, bridge,
 tap and vcan interface the media create lives inside a node's network namespace, so no kernel
 interface name depends on the scenario id. The firewall rules live in the home's own nftables table
-(see [adapters/nftables](../adapters/nftables.md)). The OpenPLC compile container keeps a random name
-and no label.
+(see [adapters/nftables](../adapters/nftables.md)).
 
 ## Invariants and errors
 

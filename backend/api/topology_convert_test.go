@@ -272,7 +272,6 @@ func baseFullNode(name string) schema.Node {
 		Configured:     []string{"env", "cmd"},
 		Runtime:        schema.RuntimeController,
 		Cmd:            []string{"sh", "-c", "true"},
-		Script:         "files/switch.sh",
 		NetworkDevice:  fullOrchestrationNetworkDevice(),
 		Env:            []string{"LEVEL=debug"},
 		Binds:          []schema.Bind{{Source: "/srv/data", Path: "/data", Mode: schema.BindReadWrite}, {Source: "files/notebook.md", Path: "/home/agent/notebook.md", Mode: schema.BindCopy}},

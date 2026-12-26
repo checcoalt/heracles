@@ -193,7 +193,6 @@ func TestHardwareNodeRules(t *testing.T) {
 		{name: "runtime without the block", node: "{name: n, runtime: hardware}"},
 		{name: "authored image", node: "{name: n, runtime: hardware, image: img, hardware: {kind: ethernet, port: uplink-a}}"},
 		{name: "command override", node: "{name: n, runtime: hardware, cmd: [sh], hardware: {kind: ethernet, port: uplink-a}}"},
-		{name: "script", node: "{name: n, runtime: hardware, script: files/x.sh, hardware: {kind: ethernet, port: uplink-a}}"},
 		{name: "protocol binding", node: "{name: n, runtime: hardware, hardware: {kind: ethernet, port: uplink-a}, protocols: [{protocol: modbus_tcp, role: server}]}"},
 	}
 	for _, tc := range cases {

@@ -26,7 +26,7 @@ classDiagram
     class NodeEgress {
         +IP Addr
         +Veth string
-        +Mode EgressMode
+        +Mode schema.EgressMode
         +Allow Destination[]
         +HostAccess Destination[]
         -validate() error
@@ -34,12 +34,6 @@ classDiagram
     class Destination {
         +Prefix Prefix
         +Port uint16
-    }
-    class EgressMode {
-        <<enumeration>>
-        none
-        internet
-        allowlist
     }
     class scenarioRules {
         +Forward
@@ -60,7 +54,6 @@ classDiagram
     Client ..> scenarioRules : builds
     Client ..> baseChain : writes into
     NodeEgress *-- Destination
-    NodeEgress --> EgressMode
     scenarioRules ..> baseChain : one list per chain
 ```
 

@@ -107,7 +107,7 @@ Each instance has a home id, `deployment.HomeID` of its scenarios directory (8 h
 | Step | Removes | On failure |
 | :--- | :--- | :--- |
 | Containers | every container labelled `heracles.home=<this home>` | startup fails |
-| Networks | every network labelled `heracles.network` and `heracles.home=<this home>` | warning |
+| Networks | every network labelled `heracles.home=<this home>` | warning |
 | Live homes | nothing: lists the homes that own a container or a network (`LiveHomes`) | warning; the next step keeps every other home's table |
 | Firewall tables | `heracles-<this home>`, and the table of each home that owns no container or network, in every family (`DropStale`) | warning |
 

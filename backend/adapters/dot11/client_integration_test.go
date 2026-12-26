@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/schema"
+
 	nl "github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
 )
@@ -85,7 +87,7 @@ func iwOutput(args ...string) (string, error) {
 func TestStartAPStopIntegration(t *testing.T) {
 	c, workDir, radios := hwsimClient(t, 1)
 	iface := radios[0].Iface
-	cfg := HostapdConfig{SSID: "heracles-it", FrequencyMHz: 2412, Security: Security{Mode: SecurityOpen}}
+	cfg := schema.Radio{SSID: "heracles-it", FrequencyMHz: 2412, Security: schema.RadioSecurity{Mode: schema.SecurityOpen}}
 
 	const node = "it-node"
 	stop, err := c.StartAP(t.Context(), node, selfNetns, iface, cfg)
@@ -111,8 +113,8 @@ func TestStartAPStopIntegration(t *testing.T) {
 func TestStartAPMACAllowlistIntegration(t *testing.T) {
 	c, workDir, radios := hwsimClient(t, 1)
 	iface := radios[0].Iface
-	cfg := HostapdConfig{
-		SSID: "heracles-acl-it", FrequencyMHz: 2412, Security: Security{Mode: SecurityOpen},
+	cfg := schema.Radio{
+		SSID: "heracles-acl-it", FrequencyMHz: 2412, Security: schema.RadioSecurity{Mode: schema.SecurityOpen},
 		MACAllowlist: []string{"aa:bb:cc:dd:ee:01"},
 	}
 
@@ -298,12 +300,17 @@ func TestRealDaemonsIntegration(t *testing.T) {
 	}
 	c, dir := testClient(t)
 	c.opts.StartGrace, c.opts.LogTailBytes = 5*time.Second, 4096
-	peap := &EnterpriseSecurity{EAPMethod: EAPMethodPEAPMSCHAPv2, Identity: "alice", Password: "pw", RadiusServerAddr: "10.0.0.2:1812", RadiusSharedSecret: "s"}
-	sec := Security{Mode: SecurityWPA3Enterprise, Enterprise: peap}
+	peap := &schema.EnterpriseSecurity{EAPMethod: schema.EAPMethodPEAPMSCHAPv2, Identity: "alice", Password: "pw", RadiusServerAddr: "10.0.0.2:1812", RadiusSharedSecret: "s"}
+	sec := schema.RadioSecurity{Mode: schema.SecurityWPA3Enterprise, Enterprise: peap}
 
-	_, apErr := c.StartAP(t.Context(), "ap", selfNetns, "lo", HostapdConfig{SSID: "s", FrequencyMHz: 5180, Security: sec})
-	_, staErr := c.StartStation(t.Context(), "sta", selfNetns, "lo", StationConfig{SSID: "s", Security: sec})
-	for name, err := range map[string]error{"hostapd": apErr, "wpa_supplicant": staErr} {
+	// hostapd reads |mac= as an option in an SAE password of its own
+	sae := schema.RadioSecurity{Mode: schema.SecurityWPA3SAE, Passphrase: "a b#c|mac='~"}
+
+	_, apErr := c.StartAP(t.Context(), "ap", selfNetns, "lo", schema.Radio{SSID: "s", FrequencyMHz: 5180, Security: sec})
+	_, staErr := c.StartStation(t.Context(), "sta", selfNetns, "lo", schema.Radio{SSID: "s", Security: sec})
+	_, saeAPErr := c.StartAP(t.Context(), "ap", selfNetns, "lo", schema.Radio{SSID: "s", FrequencyMHz: 2412, Security: sae})
+	_, saeStaErr := c.StartStation(t.Context(), "sta", selfNetns, "lo", schema.Radio{SSID: "s", Security: sae})
+	for name, err := range map[string]error{"hostapd": apErr, "wpa_supplicant": staErr, "hostapd with sae": saeAPErr, "wpa_supplicant with sae": saeStaErr} {
 		if !errors.Is(err, errExitedAtStart) {
 			t.Errorf("%s = %v, want it to exit at start", name, err)
 			continue
@@ -329,7 +336,7 @@ func TestStationWrongPassphraseIntegration(t *testing.T) {
 	apIface, staIface := radios[0].Iface, radios[1].Iface
 
 	const apNode, staNode = "it-wrongpass-ap", "it-wrongpass-sta"
-	apCfg := HostapdConfig{SSID: "heracles-it-wrongpass", FrequencyMHz: 2412, Security: Security{Mode: SecurityWPA2PSK, Passphrase: "correctpassphrase1"}}
+	apCfg := schema.Radio{SSID: "heracles-it-wrongpass", FrequencyMHz: 2412, Security: schema.RadioSecurity{Mode: schema.SecurityWPA2PSK, Passphrase: "correctpassphrase1"}}
 	stop, err := c.StartAP(t.Context(), apNode, selfNetns, apIface, apCfg)
 	if err != nil {
 		t.Fatalf("StartAP() = %v", err)
@@ -337,7 +344,7 @@ func TestStationWrongPassphraseIntegration(t *testing.T) {
 	stopAtEnd(t, stop)
 	waitUp(t, apIface)
 
-	staCfg := StationConfig{SSID: "heracles-it-wrongpass", Security: Security{Mode: SecurityWPA2PSK, Passphrase: "wrongpassphrase1"}}
+	staCfg := schema.Radio{SSID: "heracles-it-wrongpass", Security: schema.RadioSecurity{Mode: schema.SecurityWPA2PSK, Passphrase: "wrongpassphrase1"}}
 	stopSta, err := c.StartStation(t.Context(), staNode, selfNetns, staIface, staCfg)
 	if err != nil {
 		t.Fatalf("StartStation() = %v", err)
@@ -357,7 +364,7 @@ func TestStationWrongPassphraseIntegration(t *testing.T) {
 func TestJoinMeshIntegration(t *testing.T) {
 	c, _, radios := hwsimClient(t, 2)
 	iface1, iface2 := radios[0].Iface, radios[1].Iface
-	cfg := MeshConfig{MeshID: "heracles-it-mesh", FrequencyMHz: 2412, Security: Security{Mode: SecurityOpen}}
+	cfg := schema.Radio{SSID: "heracles-it-mesh", FrequencyMHz: 2412, Security: schema.RadioSecurity{Mode: schema.SecurityOpen}}
 
 	const node1, node2 = "it-mesh-1", "it-mesh-2"
 	for _, r := range []struct{ node, iface string }{{node1, iface1}, {node2, iface2}} {

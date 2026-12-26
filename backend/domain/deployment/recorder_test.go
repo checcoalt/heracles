@@ -119,10 +119,10 @@ func TestWriteArtifactRecordsSpecs(t *testing.T) {
 	cfg.Recorder = rec
 	m := NewManager(&fakeDeployer{}, testScenarioID, cfg)
 	dir := t.TempDir()
-	if _, err := m.writeArtifact(t.Context(), dir, "plc.json", []byte(`{"a":1}`), specFilePerm); err != nil {
+	if _, err := m.writeArtifact(t.Context(), dir, "plc.json", []byte(`{"a":1}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.writeArtifact(t.Context(), dir, "fw.sh", []byte("iptables -L\n"), scriptFilePerm); err != nil {
+	if _, err := m.writeArtifact(t.Context(), dir, "fw.sh", []byte("iptables -L\n")); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{"plc.json": `{"a":1}`, "fw.sh": "iptables -L\n"}
@@ -131,7 +131,7 @@ func TestWriteArtifactRecordsSpecs(t *testing.T) {
 	}
 	// A spec directory that cannot be created writes, and records, nothing
 	blocked := filepath.Join(dir, "plc.json", "sub")
-	if _, err := m.writeArtifact(t.Context(), blocked, "x.json", []byte("x"), specFilePerm); err == nil {
+	if _, err := m.writeArtifact(t.Context(), blocked, "x.json", []byte("x")); err == nil {
 		t.Fatal("writeArtifact under a regular file succeeded")
 	}
 	if _, ok := rec.specs["x.json"]; ok {

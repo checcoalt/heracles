@@ -1,18 +1,9 @@
-# Simulated Wi-Fi access point: a generic Linux host carrying one wireless
-# interface whose radio is in role `ap`, ready to be associated to by a
-# station node's own radio.
+# Simulated Wi-Fi access point: a Linux host whose radio stations associate to.
+# hostapd runs on the host's side, inside the node's network namespace, so the
+# container needs no Wi-Fi tool. Its clients reach a wired network through the
+# bridge its radio names, which hostapd makes when it is missing.
 #
-# runtime: image on a debian:12.15-slim base -- the AP's radio is entirely
-# host-side (backend/adapters/dot11 runs hostapd against the node's netns),
-# so the container itself needs no
-# special tooling, only enough to be a useful place to shell into (traffic
-# capture, routing). To bridge the AP's wireless clients onto a wired
-# segment, set the radio's `bridge` to the name formed by the node's own
-# wired links (a scenario-specific decision, so it is not authored here).
-#
-# This is the SIMULATED counterpart to `real-device`'s "Wi-Fi access point"
-# hardware mode, which claims one of the host's own radios instead --
-# see nodes/field/real-device.yaml.
+# With a port, the radio is one of the host's own instead.
 runtime: image
 image:
   packages:
@@ -20,6 +11,10 @@ image:
     apt:
       - iproute2
       - iputils-ping
+# Debian's own command is a shell, which ends at once with no terminal.
+cmd:
+  - sleep
+  - infinity
 interfaces:
   - name: wlan0
     radio:

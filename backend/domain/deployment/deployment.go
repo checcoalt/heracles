@@ -46,7 +46,7 @@ type Deployer interface {
 	Deploy(ctx context.Context, spec docker.ContainerSpec) (string, error)
 	// EnsureNetwork returns the bridge network name, creating it with labels
 	// when missing.
-	EnsureNetwork(ctx context.Context, name string, labels map[string]string) (id string, subnet string, err error)
+	EnsureNetwork(ctx context.Context, name string, labels map[string]string) (docker.Network, error)
 	RemoveNetwork(ctx context.Context, id string) error
 	Stop(ctx context.Context, id string) error
 	Restart(ctx context.Context, id string) error
@@ -135,11 +135,10 @@ type Manager struct {
 	scenarioID string
 	cfg        ManagerConfig
 
-	mu            sync.RWMutex
-	containers    []container // in deployment order
-	networkID     string
-	networkSubnet string
-	pinned        map[string]string // egress allow hostname -> the IPv4 address this deploy pinned
+	mu         sync.RWMutex
+	containers []container // in deployment order
+	network    docker.Network
+	pinned     map[string]string // egress allow hostname -> the IPv4 address this deploy pinned
 }
 
 // NewManager builds a manager over dep for scenario scenarioID.
@@ -187,14 +186,14 @@ func (m *Manager) prepare(ctx context.Context, nodes []schema.Node, report func(
 	if err := m.pinHosts(ctx, nodes); err != nil {
 		return fmt.Errorf("resolve egress hosts: %w", err)
 	}
-	netID, subnet, err := m.dep.EnsureNetwork(ctx, m.networkName(), m.ownerLabels())
+	network, err := m.dep.EnsureNetwork(ctx, m.networkName(), m.ownerLabels())
 	if err != nil {
 		return fmt.Errorf("ensure network: %w", err)
 	}
 	m.mu.Lock()
-	m.networkID, m.networkSubnet = netID, subnet
+	m.network = network
 	m.mu.Unlock()
-	report("network " + m.networkName() + " ready (" + subnet + ")")
+	report("network " + m.networkName() + " ready (" + network.Subnet.String() + ")")
 	return nil
 }
 
@@ -239,17 +238,7 @@ func (m *Manager) startNodes(ctx context.Context, nodes []schema.Node, links []s
 // outlives it at an address another node may take. With a node named required, that
 // one must run, and another whose rule cannot be made loses its grant, and is returned.
 func (m *Manager) applyEgressRules(ctx context.Context, nodes []schema.Node, required string) (lost []medium.Fault, err error) {
-	m.mu.RLock()
-	subnet, networkID := m.networkSubnet, m.networkID
-	m.mu.RUnlock()
-	prefix, err := netip.ParsePrefix(subnet)
-	if err != nil {
-		return nil, fmt.Errorf("scenario subnet %q: %w", subnet, err)
-	}
-	gateway, err := m.hostGateway()
-	if err != nil {
-		return nil, err
-	}
+	network := m.scenarioNetwork()
 	rules := make([]nftables.NodeEgress, 0, len(nodes))
 	for _, node := range nodes {
 		id, ok := m.ContainerID(node.Name)
@@ -258,7 +247,7 @@ func (m *Manager) applyEgressRules(ctx context.Context, nodes []schema.Node, req
 		}
 		var rule nftables.NodeEgress
 		grant := func() (err error) {
-			rule, err = m.nodeRule(ctx, node, id, gateway)
+			rule, err = m.nodeRule(ctx, node, id, network.Gateway.String())
 			return err
 		}
 		running := true
@@ -280,7 +269,7 @@ func (m *Manager) applyEgressRules(ctx context.Context, nodes []schema.Node, req
 		}
 		rules = append(rules, rule)
 	}
-	return lost, m.cfg.Egress.ApplyScenarioRules(ctx, m.scenarioID, nftables.ScenarioNetwork{Subnet: prefix, Bridge: bridgeOf(networkID)}, rules)
+	return lost, m.cfg.Egress.ApplyScenarioRules(ctx, m.scenarioID, nftables.ScenarioNetwork{Subnet: network.Subnet, Bridge: network.Bridge}, rules)
 }
 
 // ifRunning calls do, which needs container id to run, and reports whether it
@@ -294,14 +283,15 @@ func (m *Manager) ifRunning(ctx context.Context, id string, do func() error) (ru
 		return true, nil
 	}
 	// The namespace of a process that ended goes before the daemon says so: with it
-	// missing, wait for the daemon's word
-	stopped, missing := false, errors.Is(err, fs.ErrNotExist)
-	_ = poll(ctx, m.cfg.NetworkAttachTimeout, m.cfg.NetworkAttachInterval, func(ctx context.Context) (bool, error) {
-		netns, stateErr := m.netns(ctx, id)
-		stopped = stateErr == nil && netns == ""
-		return stopped || !missing, nil
-	})
-	if stopped {
+	// missing, wait for the daemon's word, which the state below then holds
+	if errors.Is(err, fs.ErrNotExist) {
+		_ = m.bounded(ctx, id, func(ctx context.Context, id string) error {
+			_, err := m.dep.Wait(ctx, id)
+			return err
+		})
+	}
+	netns, stateErr := m.netns(ctx, id)
+	if stateErr == nil && netns == "" {
 		return false, nil
 	}
 	return true, err
@@ -320,12 +310,12 @@ func (m *Manager) netns(ctx context.Context, id string) (string, error) {
 // nodeRule is node's egress grant at its container's current address. A
 // granted node's rule is anchored to its host-side veth.
 func (m *Manager) nodeRule(ctx context.Context, node schema.Node, id, gateway string) (nftables.NodeEgress, error) {
-	state, err := m.waitForAddress(ctx, id)
+	state, err := m.attached(ctx, id)
 	if err != nil {
 		return nftables.NodeEgress{}, err
 	}
 	rule, err := m.nodeEgress(node, state.IP, gateway)
-	if err != nil || rule.Mode == nftables.EgressNone {
+	if err != nil || rule.Mode == schema.EgressNone {
 		return rule, err
 	}
 	rule.Veth, err = m.cfg.Egress.HostVeth(ctx, state.Netns, rule.IP)
@@ -339,12 +329,12 @@ func (m *Manager) nodeEgress(node schema.Node, ip, gateway string) (nftables.Nod
 	if err != nil {
 		return nftables.NodeEgress{}, fmt.Errorf("address %q: %w", ip, err)
 	}
-	rule := nftables.NodeEgress{IP: addr, Mode: nftables.EgressNone}
+	rule := nftables.NodeEgress{IP: addr, Mode: schema.EgressNone}
 	egress := m.egressOf(node)
 	if egress == nil {
 		return rule, nil
 	}
-	rule.Mode = nftables.EgressMode(egress.Mode)
+	rule.Mode = egress.Mode
 	allow, err := m.resolvedAllow(egress.Allow)
 	if err != nil {
 		return nftables.NodeEgress{}, err
@@ -372,34 +362,20 @@ func destinations(entries []string) ([]nftables.Destination, error) {
 	return out, nil
 }
 
-// bridgeOf names the host bridge Docker creates for a user-defined bridge
-// network: "br-" and the first 12 characters of its id.
-func bridgeOf(networkID string) string {
-	if networkID == "" {
-		return ""
+// attached returns the state of container id, which has its address on the
+// scenario's network: the daemon gives it before it starts the process. A
+// container that has exited is an error quoting its log tail.
+func (m *Manager) attached(ctx context.Context, id string) (docker.ContainerState, error) {
+	state, err := m.dep.Inspect(ctx, id)
+	switch {
+	case err != nil:
+		return state, err
+	case state.Netns == "":
+		return state, m.exitedError(ctx, id, state)
+	case state.IP == "":
+		return state, fmt.Errorf("no address on network %q", m.networkName())
 	}
-	return "br-" + networkID[:min(12, len(networkID))]
-}
-
-// waitForAddress polls Inspect until the container has an address on the
-// scenario's network, for up to NetworkAttachTimeout. A container that exits
-// meanwhile fails at once, quoting its log tail.
-func (m *Manager) waitForAddress(ctx context.Context, id string) (docker.ContainerState, error) {
-	var state docker.ContainerState
-	err := poll(ctx, m.cfg.NetworkAttachTimeout, m.cfg.NetworkAttachInterval, func(ctx context.Context) (bool, error) {
-		var err error
-		if state, err = m.dep.Inspect(ctx, id); err != nil || state.IP != "" {
-			return state.IP != "", err
-		}
-		if state.Netns == "" {
-			return false, m.exitedError(ctx, id, state)
-		}
-		return false, nil
-	})
-	if errors.Is(err, errTimedOut) {
-		err = fmt.Errorf("no address on network %q", m.networkName())
-	}
-	return state, err
+	return state, nil
 }
 
 // exitedError reports a container that stopped before it got an address,
@@ -592,7 +568,7 @@ func (m *Manager) refreshEgressRules(ctx context.Context, nodes []schema.Node, r
 // a container that does not run has none.
 func (m *Manager) isolate(ctx context.Context, id string) error {
 	_, err := m.ifRunning(ctx, id, func() error {
-		state, err := m.waitForAddress(ctx, id)
+		state, err := m.attached(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -661,16 +637,12 @@ func (m *Manager) removeContainer(ctx context.Context, id string) error {
 // releaseScenario removes the boundary and network that confined the
 // containers.
 func (m *Manager) releaseScenario(ctx context.Context) error {
-	m.mu.RLock()
-	networkID := m.networkID
-	m.mu.RUnlock()
-
 	var errs []error
 	if err := m.cfg.Egress.Teardown(ctx, m.scenarioID); err != nil {
 		errs = append(errs, err)
 	}
-	if networkID != "" {
-		if err := m.bounded(ctx, networkID, m.dep.RemoveNetwork); err != nil {
+	if network := m.scenarioNetwork(); network.ID != "" {
+		if err := m.bounded(ctx, network.ID, m.dep.RemoveNetwork); err != nil {
 			errs = append(errs, err)
 		}
 	}

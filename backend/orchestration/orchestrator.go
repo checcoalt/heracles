@@ -139,10 +139,11 @@ type Disk interface {
 // New builds an orchestrator over the frozen configuration (saved in
 // configFile), the host adapters, and the process's source coordinator.
 func New(cfg *config.AppConfig, configFile *config.File, a Adapters, coord *sources.Coordinator, logger *slog.Logger) *Orchestrator {
+	home := deployment.HomeID(cfg.Paths.ScenariosDir)
 	o := &Orchestrator{
 		sources:    coord,
 		cfg:        cfg,
-		home:       deployment.HomeID(cfg.Paths.ScenariosDir),
+		home:       home,
 		configFile: configFile,
 		deployer:   a.Deployer,
 		linker:     a.Linker,
@@ -151,7 +152,7 @@ func New(cfg *config.AppConfig, configFile *config.File, a Adapters, coord *sour
 		radio:      a.Radio,
 		radioLinks: a.RadioLinks,
 		portProbe:  a.PortProbe,
-		compiler: deployment.NewOpenPLCCompiler(a.Deployer, builtImages(cfg)[deployment.FrameworkOpenPLC], cfg.Deployment.OpenPLCCompileTimeout,
+		compiler: deployment.NewOpenPLCCompiler(a.Deployer, home, builtImages(cfg)[deployment.FrameworkOpenPLC], cfg.Deployment.OpenPLCCompileTimeout,
 			cfg.Deployment.OpenPLCProjectMaxBytes, cfg.Deployment.DefaultPidsLimit, cfg.Deployment.FailureLogLines),
 		canMedium: a.CANMedium,
 		egress:    a.Egress,
@@ -340,22 +341,20 @@ func (o *Orchestrator) deploymentConfig() deployment.ManagerConfig {
 			Format:               cfg.Logging.Format,
 			IOSnapshotIntervalMs: cfg.Logging.IOSnapshotInterval.Milliseconds(),
 		},
-		FailureLogLines:       cfg.Deployment.FailureLogLines,
-		OpenPLCStep:           cfg.Deployment.OpenPLCStep,
-		BusExchangeTimeout:    cfg.Signal.ExchangeTimeout,
-		OpenPLCCompiler:       o.compiler,
-		DefaultPidsLimit:      cfg.Deployment.DefaultPidsLimit,
-		BindMountAllowlist:    cfg.Deployment.BindMountAllowlist,
-		OwnDirs:               []string{filepath.Dir(o.configFile.Path), cfg.Paths.ScenariosDir, o.sources.Repo().TrashDir()},
-		Egress:                o.egress,
-		Resolver:              o.resolver,
-		DNSBlackhole:          cfg.Deployment.DNSBlackhole,
-		PublishAddress:        cfg.Deployment.PublishedPortAddress,
-		PullAlways:            cfg.Deployment.PullAlways,
-		Actor:                 o.actorConfig(),
-		NetworkAttachTimeout:  cfg.Deployment.NetworkAttachTimeout,
-		NetworkAttachInterval: cfg.Deployment.NetworkAttachInterval,
-		CleanupTimeout:        cfg.Deployment.CleanupTimeout,
+		FailureLogLines:    cfg.Deployment.FailureLogLines,
+		OpenPLCStep:        cfg.Deployment.OpenPLCStep,
+		BusExchangeTimeout: cfg.Signal.ExchangeTimeout,
+		OpenPLCCompiler:    o.compiler,
+		DefaultPidsLimit:   cfg.Deployment.DefaultPidsLimit,
+		BindMountAllowlist: cfg.Deployment.BindMountAllowlist,
+		OwnDirs:            []string{filepath.Dir(o.configFile.Path), cfg.Paths.ScenariosDir, o.sources.Repo().TrashDir()},
+		Egress:             o.egress,
+		Resolver:           o.resolver,
+		DNSBlackhole:       cfg.Deployment.DNSBlackhole,
+		PublishAddress:     cfg.Deployment.PublishedPortAddress,
+		PullAlways:         cfg.Deployment.PullAlways,
+		Actor:              o.actorConfig(),
+		CleanupTimeout:     cfg.Deployment.CleanupTimeout,
 	}
 }
 

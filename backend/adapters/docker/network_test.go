@@ -7,35 +7,27 @@ import (
 	"github.com/moby/moby/api/types/network"
 )
 
-// TestFirstIPv4Subnet checks the IPAM subnet extraction: no config entries,
-// an IPv6-only entry (skipped), and an IPv4 entry.
-func TestFirstIPv4Subnet(t *testing.T) {
-	if got := firstIPv4Subnet(network.IPAM{}); got != "" {
-		t.Errorf("firstIPv4Subnet(no config) = %q, want empty", got)
-	}
-	v6Only := network.IPAM{Config: []network.IPAMConfig{{Subnet: netip.MustParsePrefix("fd00::/64")}}}
-	if got := firstIPv4Subnet(v6Only); got != "" {
-		t.Errorf("firstIPv4Subnet(ipv6 only) = %q, want empty", got)
-	}
-	mixed := network.IPAM{Config: []network.IPAMConfig{
-		{Subnet: netip.MustParsePrefix("fd00::/64")},
-		{Subnet: netip.MustParsePrefix("172.20.0.0/16")},
-	}}
-	if got := firstIPv4Subnet(mixed); got != "172.20.0.0/16" {
-		t.Errorf("firstIPv4Subnet(mixed) = %q, want 172.20.0.0/16", got)
-	}
-}
-
-// TestCheckedSubnet adopts only a bridge network with an IPv4 subnet.
-func TestCheckedSubnet(t *testing.T) {
-	v4 := network.IPAM{Config: []network.IPAMConfig{{Subnet: netip.MustParsePrefix("172.20.0.0/16")}}}
-	if got, err := checkedSubnet("n", "bridge", v4); err != nil || got != "172.20.0.0/16" {
-		t.Errorf("checkedSubnet(bridge, v4) = %q, %v", got, err)
-	}
-	if _, err := checkedSubnet("n", "macvlan", v4); err == nil {
-		t.Error("checkedSubnet(macvlan) = nil error, want refusal")
-	}
-	if _, err := checkedSubnet("n", "bridge", network.IPAM{}); err == nil {
-		t.Error("checkedSubnet(no subnet) = nil error, want refusal")
+// TestScenarioNetwork checks a network is usable only as a bridge with an IPv4
+// subnet and gateway, which are found past an IPv6 one.
+func TestScenarioNetwork(t *testing.T) {
+	v6 := network.IPAMConfig{Subnet: netip.MustParsePrefix("fd00::/64"), Gateway: netip.MustParseAddr("fd00::1")}
+	v4 := network.IPAMConfig{Subnet: netip.MustParsePrefix("172.20.0.0/16"), Gateway: netip.MustParseAddr("172.20.0.1")}
+	for name, tc := range map[string]struct {
+		driver string
+		ipam   []network.IPAMConfig
+		ok     bool
+	}{
+		"both families": {"bridge", []network.IPAMConfig{v6, v4}, true},
+		"macvlan":       {"macvlan", []network.IPAMConfig{v4}, false},
+		"no subnet":     {"bridge", nil, false},
+		"ipv6 only":     {"bridge", []network.IPAMConfig{v6}, false},
+		"no gateway":    {"bridge", []network.IPAMConfig{{Subnet: v4.Subnet}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := scenarioNetwork(network.Network{ID: "n1", Driver: tc.driver, IPAM: network.IPAM{Config: tc.ipam}})
+			if (err == nil) != tc.ok || tc.ok && got != (Network{ID: "n1", Subnet: v4.Subnet, Gateway: v4.Gateway, Bridge: "br-n1"}) {
+				t.Fatalf("scenarioNetwork = %+v, %v", got, err)
+			}
+		})
 	}
 }

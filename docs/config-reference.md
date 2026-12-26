@@ -112,8 +112,6 @@ Node containers.
 | `readiness_interval` | `"2s"` | Interval between readiness probes. Positive. |
 | `vm_monitor_timeout` | `"30s"` | Wait of a snapshot call for a VM that is still booting. Positive. |
 | `vm_snapshot_timeout` | `"10m"` | Budget of a whole snapshot call: saving or loading a large guest takes minutes. Must exceed `vm_monitor_timeout`. |
-| `network_attach_timeout` | `"15s"` | Wait for Docker to report a started node's address on the scenario network. Positive. |
-| `network_attach_interval` | `"200ms"` | Interval between address probes. Positive. |
 | `failure_log_lines` | `20` | Trailing log lines of a container that died at deploy attached to the deploy error. Positive. |
 | `default_pids_limit` | `512` | Process limit of a container whose node sets no `pids_limit`. Positive. |
 | `bind_mount_allowlist` | `[]` | Host path prefixes an authored bind mount may target. Empty denies every authored bind mount; the folders of Heracles are always denied. Each entry absolute and not `/`. |
