@@ -15,6 +15,12 @@ from runner.runtimes.blocks import (
     TimerOff,
     TimerOn,
 )
+from runner.runtimes.stepper import StepperError
+
+
+class ScriptError(StepperError):
+    """An authored script that does not load, lacks what its node needs, or fails while it runs."""
+
 
 #: The block library every script sees, by the name it is written with.
 BLOCK_LIBRARY: dict[str, object] = {
@@ -28,23 +34,23 @@ BLOCK_LIBRARY: dict[str, object] = {
 }
 
 
-def load_script(source: str, what: str, filename: str, error: type[Exception]) -> dict[str, object]:
+def load_script(source: str, what: str, filename: str) -> dict[str, object]:
     """Compile and run source once; return the namespace its top level leaves.
 
     ``what`` names the script in error messages ("PLC script").
 
     Raises:
-        error: if the source does not compile, or its top level raises or exits.
+        ScriptError: if the source does not compile, or its top level raises or exits.
     """
     namespace = dict(BLOCK_LIBRARY)
     try:
         code = compile(source, filename, "exec")
     except SyntaxError as cause:
-        raise error(f"{what} does not compile: {cause}") from cause
+        raise ScriptError(f"{what} does not compile: {cause}") from cause
     try:
         exec(code, namespace)  # nosemgrep  # noqa: S102 -- the node's own script, by design
     except (Exception, SystemExit) as cause:
-        raise error(failure(f"{what} failed to load", filename, cause)) from cause
+        raise ScriptError(failure(f"{what} failed to load", filename, cause)) from cause
     return namespace
 
 
@@ -64,20 +70,18 @@ def failure(what: str, filename: str, cause: BaseException) -> str:
     return f"{what}{where}: {cause!r}"
 
 
-def declared_names(
-    namespace: dict[str, object], name: str, what: str, error: type[Exception]
-) -> tuple[str, ...]:
+def declared_names(namespace: dict[str, object], name: str, what: str) -> tuple[str, ...]:
     """Return the script's signal constant ``name`` (``SENSORS``), empty if it defines none.
 
     The backend reads the same constant from the source to wire the node, so
     it must stay a tuple or list of strings once the script has run.
 
     Raises:
-        error: if the constant is not a tuple or list of strings.
+        ScriptError: if the constant is not a tuple or list of strings.
     """
     value = namespace.get(name, ())
     if not isinstance(value, tuple | list) or not all(isinstance(v, str) for v in value):
-        raise error(f"{what}'s {name} must be a tuple or list of strings, got {value!r}")
+        raise ScriptError(f"{what}'s {name} must be a tuple or list of strings, got {value!r}")
     return tuple(value)
 
 
@@ -86,7 +90,6 @@ def check_declared(
     wired: tuple[str, ...],
     name: str,
     what: str,
-    error: type[Exception],
 ) -> None:
     """Fail unless the script's constant names exactly the signals the spec wires.
 
@@ -94,8 +97,9 @@ def check_declared(
     constant at run time would otherwise drift from its own wiring.
 
     Raises:
-        error: if the two differ, naming both.
+        ScriptError: if the two differ, naming both.
     """
     if set(declared) != set(wired):
-        wiring = list(wired)
-        raise error(f"{what}'s {name} is {list(declared)}, but the node is wired with {wiring}")
+        raise ScriptError(
+            f"{what}'s {name} is {list(declared)}, but the node is wired with {list(wired)}"
+        )

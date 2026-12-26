@@ -19,15 +19,11 @@ from collections.abc import Callable
 from typing import cast
 
 from runner.process_memory import ProcessMemory, SignalValue
-from runner.runtimes.script import check_declared, declared_names, failure, load_script
+from runner.runtimes.script import ScriptError, check_declared, declared_names, failure, load_script
 from runner.runtimes.stepper import Stepper, StepperError
 
 #: The name the PLC script is compiled under, which locates its lines in a traceback.
 _FILENAME = "<plc-script>"
-
-
-class ProgramError(StepperError):
-    """A PLC script that does not compile or does not define a usable ``scan``."""
 
 
 class PinError(StepperError):
@@ -144,31 +140,31 @@ class PlcProgram:
         ``OUTPUTS``.
 
         Raises:
-            ProgramError: if the source does not compile, its top-level code
+            ScriptError: if the source does not compile, its top-level code
                 raises, it defines no callable ``scan``, or a pin constant is
                 not a tuple or list of strings.
         """
-        namespace = load_script(source, "PLC script", _FILENAME, ProgramError)
+        namespace = load_script(source, "PLC script", _FILENAME)
         scan = namespace.get("scan")
         if not callable(scan):
-            raise ProgramError("PLC script must define a callable 'scan(io, dt)'")
+            raise ScriptError("PLC script must define a callable 'scan(io, dt)'")
         self._scan = cast("Callable[[ScanIo, float], None]", scan)
-        self.inputs = declared_names(namespace, "INPUTS", "PLC script", ProgramError)
-        self.outputs = declared_names(namespace, "OUTPUTS", "PLC script", ProgramError)
+        self.inputs = declared_names(namespace, "INPUTS", "PLC script")
+        self.outputs = declared_names(namespace, "OUTPUTS", "PLC script")
 
     def run(self, io: ScanIo, dt: float) -> None:
         """Run one scan of the program against the I/O for a cycle of ``dt``.
 
         Raises:
             PinError: if the scan reached a name through the wrong view.
-            ProgramError: if the scan raised anything else or exited, with its line.
+            ScriptError: if the scan raised anything else or exited, with its line.
         """
         try:
             self._scan(io, dt)
         except PinError:
             raise
         except (Exception, SystemExit) as cause:
-            raise ProgramError(failure("PLC script's scan() failed", _FILENAME, cause)) from cause
+            raise ScriptError(failure("PLC script's scan() failed", _FILENAME, cause)) from cause
 
 
 class PlcScan(Stepper):
@@ -190,12 +186,12 @@ class PlcScan(Stepper):
         """Wire the engine to its program, memory and field-bus pins at a fixed ``step_ms``.
 
         Raises:
-            ProgramError: if the script's ``INPUTS`` or ``OUTPUTS`` differ
+            ScriptError: if the script's ``INPUTS`` or ``OUTPUTS`` differ
                 from the wiring.
         """
         super().__init__(step_ms)
-        check_declared(program.inputs, inputs, "INPUTS", "PLC script", ProgramError)
-        check_declared(program.outputs, outputs, "OUTPUTS", "PLC script", ProgramError)
+        check_declared(program.inputs, inputs, "INPUTS", "PLC script")
+        check_declared(program.outputs, outputs, "OUTPUTS", "PLC script")
         self._program = program
         self._io = ScanIo(memory, inputs=inputs, outputs=outputs)
 
