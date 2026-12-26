@@ -120,7 +120,8 @@ export function TooltipLayer() {
     };
     const onFocusIn = (e: FocusEvent) => {
       const el = owner(e.target);
-      if (el?.matches(':focus-visible')) show(el);
+      // The focus may be on a control inside the owner, such as the radio of a segment.
+      if (el && e.target instanceof Element && e.target.matches(':focus-visible')) show(el);
     };
     const onFocusOut = (e: FocusEvent) => {
       if (owner(e.target)) hide();

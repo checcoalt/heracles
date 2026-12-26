@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ArrowUpIcon } from '../../icons';
+import { SegmentedControl } from '../SegmentedControl';
 import { TooltipLayer } from './TooltipLayer';
 
 /** A trigger with a tooltip and an icon inside, as an icon-only button has. */
@@ -53,5 +55,23 @@ describe('TooltipLayer', () => {
     });
     expect(tip.classList.contains('is-open')).toBe(false);
     expect(tip.matches(':popover-open')).toBe(false);
+  });
+
+  it('names a segment that shows only its icon when the keyboard reaches its radio', () => {
+    const { container } = render(
+      <>
+        <TooltipLayer />
+        <SegmentedControl
+          label="Side"
+          segments={[{ value: 'top', label: 'Top', icon: ArrowUpIcon }]}
+          value="top"
+          onChange={() => undefined}
+        />
+      </>,
+    );
+    act(() => {
+      screen.getByRole('radio', { name: 'Top' }).focus();
+    });
+    expect(container.querySelector('.hs-tooltip.is-open')?.textContent).toBe('Top');
   });
 });

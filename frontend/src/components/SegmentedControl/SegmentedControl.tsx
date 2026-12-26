@@ -15,7 +15,7 @@ export interface SegmentedControlProps {
   hideLabel?: boolean;
   segments: readonly Segment[];
   value: string;
-  /** Applies at once: a segmented control never waits for Save. */
+  /** Called at each choice: a view changes at once, a form keeps it until Save. */
   onChange: (value: string) => void;
 }
 
@@ -39,7 +39,12 @@ export function SegmentedControl({
         {segments.map((s) => {
           const Icon = s.icon;
           return (
-            <label key={s.value} className="hs-segment">
+            <label
+              key={s.value}
+              className="hs-segment"
+              data-tip={Icon ? s.label : undefined}
+              data-tip-when={Icon ? 'collapsed' : undefined}
+            >
               <input
                 type="radio"
                 name={name}
@@ -50,11 +55,7 @@ export function SegmentedControl({
                   onChange(s.value);
                 }}
               />
-              <span
-                className="hs-segment__face"
-                data-tip={Icon ? s.label : undefined}
-                data-tip-when={Icon ? 'collapsed' : undefined}
-              >
+              <span className="hs-segment__face">
                 {Icon && <Icon className="hs-icon" aria-hidden />}
                 <span className="hs-segment__label">{s.label}</span>
               </span>
