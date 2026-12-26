@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { LogLine } from '../../../components';
 import type { NodeTabKind, TerminalTab } from '../types';
-import { nodeTabId } from './layout';
+import { newTab } from './layout';
 import type { ShellConnector, TerminalNode } from './types';
 
 /** A record of the sample logs. */
@@ -29,7 +29,7 @@ export const SAMPLE_NODES: readonly TerminalNode[] = [
   { name: 'hmi-1', running: true },
   { name: 'plc-1', running: true },
   { name: 'historian', running: true },
-  { name: 'eng-ws', running: true },
+  { name: 'eng-ws', running: true, vm: true },
   { name: 'kali-1', running: true },
 ];
 
@@ -149,12 +149,8 @@ export function sampleShellHistory(node: string): string[] {
 /** A node's tab, with sample content. */
 export function nodeTab(node: string, kind: NodeTabKind, extra: Partial<TerminalTab> = {}): TerminalTab {
   return {
-    id: nodeTabId(node, kind),
-    label: `${node} ${kind}`,
-    kind,
-    node,
-    lines: [],
-    text: kind === 'logs' ? sampleLogs(node) : [],
+    ...newTab([], node, kind),
+    ...(kind === 'logs' && { text: sampleLogs(node) }),
     ...extra,
   };
 }
@@ -240,17 +236,18 @@ export const fakeShell: ShellConnector = (node, { onOutput, onClose }) => {
  */
 export function useSampleTerminal(base: readonly TerminalTab[]): {
   tabs: readonly TerminalTab[];
-  onOpenTab: (node: string, kind: NodeTabKind) => void;
+  onOpenTab: (tab: TerminalTab) => void;
   onCloseTab: (id: string) => void;
 } {
   const [opened, setOpened] = useState<readonly TerminalTab[]>([]);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   return {
     tabs: [...base.filter((t) => !closed.has(t.id)), ...opened],
-    onOpenTab: (node, kind) => {
-      const id = nodeTabId(node, kind);
-      setClosed((c) => new Set([...c].filter((x) => x !== id)));
-      if (!base.some((t) => t.id === id)) setOpened((o) => [...o, nodeTab(node, kind)]);
+    onOpenTab: (tab) => {
+      setClosed((c) => new Set([...c].filter((x) => x !== tab.id)));
+      const filled = tab.kind === 'logs' ? { ...tab, text: sampleLogs(tab.node ?? '') } : tab;
+      if (!base.some((t) => t.id === tab.id))
+        setOpened((o) => (o.some((t) => t.id === tab.id) ? o : [...o, filled]));
     },
     onCloseTab: (id) => {
       setOpened((o) => o.filter((t) => t.id !== id));

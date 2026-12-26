@@ -45,6 +45,8 @@ export interface TopologyCanvasProps {
   /** While deployed: stop a running node, or start a stopped one. */
   onStopNode?: (name: string) => void;
   onStartNode?: (name: string) => void;
+  /** While the scenario runs: stop a running node and start it again, a VM once confirmed. */
+  onRestartNode?: (name: string) => void;
   /** While the scenario runs: ask to start a node again from its image. */
   onResetNode?: (name: string) => void;
   /** Double click or Enter on a pin: open the node's configuration at that interface. */

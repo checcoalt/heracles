@@ -249,6 +249,7 @@ export function ScenarioEditorScreen({
           name: n.node.name,
           running: ops.running(n.node.name),
           actor: n.node.wire.actor,
+          vm: n.node.wire.runtime === 'vm',
         }))}
         onOpenTerminalTab={terminal.onOpenTab}
         onCloseTerminalTab={terminal.onCloseTab}
@@ -263,6 +264,7 @@ export function ScenarioEditorScreen({
         {...(runId && { conversation })}
         onStopNode={ops.onStopNode}
         onStartNode={ops.onStartNode}
+        onRestartNode={ops.onRestartNode}
         onResetNode={ops.onResetNode}
         engine={{ ...engine, model: shown }}
         snapshots={ops.snapshots}

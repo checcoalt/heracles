@@ -268,8 +268,11 @@ export interface RunCalls {
   /** Every problem that blocks a deploy; empty when it may deploy. */
   check: (scenario: string) => Promise<Problem[]>;
   stopNode: (scenario: string, node: string) => Promise<void>;
-  /** Starts a stopped node again: RestartNode restarts its container. */
-  startNode: (scenario: string, node: string) => Promise<void>;
+  /**
+   * Starts a node's container again, stopping it first when it runs: with the files it wrote, but for a
+   * VM, whose disk starts again from its image.
+   */
+  restartNode: (scenario: string, node: string) => Promise<void>;
   /** Starts a node again from its image, without what it wrote. */
   resetNode: (scenario: string, node: string) => Promise<void>;
   /**
@@ -330,7 +333,7 @@ export const runApi: RunCalls = {
     run(async () => {
       await controlClient.stopNode({ scenarioId: scenario, node });
     }),
-  startNode: (scenario, node) =>
+  restartNode: (scenario, node) =>
     run(async () => {
       await controlClient.restartNode({ scenarioId: scenario, node });
     }),

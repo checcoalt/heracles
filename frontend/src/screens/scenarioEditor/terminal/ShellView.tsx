@@ -82,7 +82,7 @@ export function ShellView({ tab, sessions, connect, closed, onClosed, onReconnec
           <Kbd keys={['Shift', 'Tab']} /> leaves the terminal
         </p>
       )}
-      <div ref={host} className="sc-term-shell__host" aria-label={`${node} shell`} role="group" />
+      <div ref={host} className="sc-term-shell__host" aria-label={tab.label} role="group" />
     </div>
   );
 }

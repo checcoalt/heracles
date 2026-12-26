@@ -10,6 +10,7 @@ import {
   PutScenarioFileResponseSchema,
 } from '../../api/generated/heracles/v1/management_pb';
 import { NodeSchema, NodeTypeSchema, type NodeType } from '../../api/generated/heracles/v1/topology_pb';
+import type { RunCalls } from '../../api/run';
 import { libraryFromWire, type DeclaredSignals, type OpenScenario } from '../../api/topology';
 import { DEFAULT_ICON } from '../../icons/namedIcon';
 import { SAMPLE_MODEL } from './canvas/sampleModel';
@@ -19,7 +20,7 @@ import type { Snapshot } from './dialogs/snapshots';
 import { SampleEditor, type SampleEditorProps } from './SampleEditor';
 import { ScenarioEditorScreen, type ScenarioManageCalls } from './ScenarioEditorScreen';
 import { sampleRunCalls } from './sampleRun';
-import { fakeShell } from './terminal/sampleTerminal';
+import { fakeShell, useSampleTerminal } from './terminal/sampleTerminal';
 import { AUTOSAVE_MS } from './useAutosave';
 import { sampleOpened } from './sampleEditor';
 import { sampleScenarioCalls } from '../../features/scenarios/sampleScenarios';
@@ -94,6 +95,23 @@ describe('ScenarioEditor vm actions', () => {
     open.mockRestore();
   });
 
+  it('asks before it restarts a vm, from its card and from its menu, saying what is lost', async () => {
+    const onRestartNode = vi.fn();
+    renderEditor({ ...running, onRestartNode });
+    fireEvent.focus(screen.getByRole('button', { name: /^vm-a\s*,/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Restart vm-a' }));
+    expect(screen.getByRole('dialog', { name: 'Restart vm-a?' }).textContent).toMatch(/disk.*snapshots/);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel', hidden: true }));
+    expect(onRestartNode).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(nodeMenu('vm-b')).getByRole('menuitem', { name: 'Restart node', hidden: true }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Restart vm-b?' });
+    expect(onRestartNode).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Restart node', hidden: true }));
+    expect(onRestartNode).toHaveBeenCalledExactlyOnceWith('vm-b');
+  });
+
   it('keeps a late list of snapshots, or its failure, out of the dialog of another vm', async () => {
     const answers = new Map<string, { resolve: (l: Snapshot[]) => void; reject: (e: Error) => void }>();
     const list = (node: string) =>
@@ -125,6 +143,69 @@ describe('ScenarioEditor vm actions', () => {
   });
 });
 
+describe('ScenarioEditor node tabs and restart', () => {
+  /** The editor on a running scenario, with node tabs that open and close. */
+  function Running(props: Partial<SampleEditorProps>) {
+    const { tabs, onOpenTab, onCloseTab } = useSampleTerminal(RUNNING_TABS.slice(0, 1));
+    return (
+      <SampleEditor
+        run={{ phase: 'running', record: false }}
+        terminalNodes={[{ name: 'plc-1', running: true }]}
+        terminalTabs={tabs}
+        onOpenTerminalTab={onOpenTab}
+        onCloseTerminalTab={onCloseTab}
+        initial={{ terminalOpen: true }}
+        {...props}
+      />
+    );
+  }
+  const renderRunning = (props: Partial<SampleEditorProps> = {}) =>
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <Running {...props} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+  /** The menu of plc-1, whose label also starts the names of its pins. */
+  const plcMenu = () => {
+    const canvas = within(screen.getByRole('region', { name: 'Topology canvas' }));
+    const [body] = canvas.getAllByRole('button', { name: /^plc-1/ });
+    if (!body) throw new Error('no plc-1');
+    fireEvent.contextMenu(body, { clientX: 320, clientY: 300 });
+    return screen.getByRole('menu', { name: 'Actions for plc-1', hidden: true });
+  };
+  const choose = async (name: string) => {
+    await userEvent.click(within(plcMenu()).getByRole('menuitem', { name, hidden: true }));
+  };
+
+  it('shows the shell or the log asked for on the canvas, also after its tab was closed', async () => {
+    renderRunning();
+    await choose('Shell');
+    expect(screen.getByRole('tab', { name: 'plc-1 shell', selected: true })).toBeTruthy();
+    await choose('Logs');
+    expect(screen.getByRole('tab', { name: 'plc-1 logs', selected: true })).toBeTruthy();
+    screen.getByRole('tab', { name: 'plc-1 logs' }).focus();
+    await userEvent.keyboard('{Delete}');
+    expect(screen.queryByRole('tab', { name: 'plc-1 logs' })).toBeNull();
+    await choose('Logs');
+    expect(screen.getByRole('tab', { name: 'plc-1 logs', selected: true })).toBeTruthy();
+    await choose('Shell');
+    expect(screen.getAllByRole('tab', { name: /^plc-1 shell/ })).toHaveLength(1);
+  });
+
+  it('restarts a node from its menu, only while the scenario runs', async () => {
+    const onRestartNode = vi.fn();
+    const { unmount } = renderRunning({ onRestartNode });
+    await choose('Restart node');
+    expect(onRestartNode).toHaveBeenCalledExactlyOnceWith('plc-1');
+    expect(screen.queryByRole('dialog', { name: 'Restart plc-1?' })).toBeNull();
+    unmount();
+    renderRunning({ onRestartNode, run: { phase: 'stopping', record: false } });
+    expect(within(plcMenu()).queryByRole('menuitem', { name: 'Restart node', hidden: true })).toBeNull();
+  });
+});
+
 describe('ScenarioEditor header', () => {
   it('names the scenario as the page heading and offers the stopped actions', async () => {
     const onDeploy = vi.fn();
@@ -139,8 +220,18 @@ describe('ScenarioEditor header', () => {
     expect(screen.getByRole('button', { name: 'Build images' })).toBeTruthy();
   });
 
-  it('replaces the switch with a fixed mark when an actor node records every run', () => {
-    renderEditor({ run: { phase: 'stopped', record: true, actorNode: 'kali-agent' } });
+  it('shows after a failed run whether Deploy again records, and lets it change', async () => {
+    const onRecordChange = vi.fn();
+    renderEditor({ run: { phase: 'failed', record: true }, actions: { ...NO_ACTIONS, onRecordChange } });
+    expect(screen.getByRole('button', { name: 'Deploy again' })).toBeTruthy();
+    const record = screen.getByRole<HTMLInputElement>('switch', { name: 'Record run' });
+    expect(record.checked).toBe(true);
+    await userEvent.click(record);
+    expect(onRecordChange).toHaveBeenCalledWith(false);
+  });
+
+  it.each(['stopped', 'failed'] as const)('says that an actor node records every run, when %s', (phase) => {
+    renderEditor({ run: { phase, record: true, actorNode: 'kali-agent' } });
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.getByText('Always recorded')).toBeTruthy();
   });
@@ -517,6 +608,7 @@ describe('ScenarioEditorScreen', () => {
     manage: ScenarioManageCalls = sampleScenarioCalls(),
     at = '/scenarios/swat-s1',
     over: Partial<OpenScenario> = {},
+    runCalls: RunCalls = sampleRunCalls(),
   ) => {
     const opened = {
       ...sampleOpened({ id: 'swat-s1', name: 'Water treatment, stage 1', phase: 'stopped' }),
@@ -527,7 +619,7 @@ describe('ScenarioEditorScreen', () => {
         opened={opened}
         onReload={() => undefined}
         manage={manage}
-        runCalls={sampleRunCalls()}
+        runCalls={runCalls}
         connectShell={fakeShell}
       />
     );
@@ -582,6 +674,27 @@ describe('ScenarioEditorScreen', () => {
     // The library has it, so there is nothing left to save.
     fireEvent.contextMenu(body, { clientX: 320, clientY: 300 });
     expect(screen.queryByRole('menuitem', { name: 'Save to My nodes' })).toBeNull();
+  });
+
+  it('offers no second shell on a running vm, and says why', async () => {
+    const [first] = SAMPLE_MODEL.nodes;
+    if (!first) throw new Error('no sample node');
+    const wire = create(NodeSchema, { name: 'vm-a', runtime: 'vm', vm: { disk: 'a.qcow2' } });
+    const model = {
+      ...SAMPLE_MODEL,
+      links: [],
+      nodes: [{ ...first, node: { ...first.node, name: 'vm-a', wire } }],
+    };
+    const calls = sampleRunCalls(0, ['vm-a']);
+    calls.held.phase = 'running';
+    renderScreen(undefined, undefined, { model }, calls);
+    expect(await screen.findByRole('button', { name: 'Stop scenario' })).toBeTruthy();
+    await userEvent.click(within(nodeMenu('vm-a')).getByRole('menuitem', { name: 'Shell', hidden: true }));
+    expect(screen.getByRole('tab', { name: 'vm-a shell', selected: true })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
+    const entry = screen.getByRole('menuitem', { name: /^New vm-a shell/, hidden: true });
+    expect(entry.getAttribute('aria-disabled')).toBe('true');
+    expect(entry.textContent).toContain('A VM has one console');
   });
 
   it('saves the canvas before it leaves for another page', async () => {

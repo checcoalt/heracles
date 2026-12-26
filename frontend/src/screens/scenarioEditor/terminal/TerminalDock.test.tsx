@@ -40,9 +40,9 @@ function Dock({
       summary="Running, 4 tabs"
       nodes={SAMPLE_NODES}
       deployNodes={SAMPLE_DEPLOY_NODES}
-      onOpenTab={(node, kind) => {
-        sample.onOpenTab(node, kind);
-        onOpenTab?.(node, kind);
+      onOpenTab={(tab) => {
+        sample.onOpenTab(tab);
+        onOpenTab?.(tab);
       }}
       onCloseTab={(id) => {
         sample.onCloseTab(id);
@@ -200,8 +200,39 @@ describe('TerminalDock open for a node', () => {
     render(<Dock onOpenTab={onOpenTab} />);
     await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
     await userEvent.click(screen.getByRole('menuitem', { name: 'hmi-1 logs', hidden: true }));
-    expect(onOpenTab).toHaveBeenCalledWith('hmi-1', 'logs');
+    expect(onOpenTab).toHaveBeenCalledWith(expect.objectContaining({ node: 'hmi-1', kind: 'logs' }));
     expect(screen.getByRole('tab', { name: 'hmi-1 logs', selected: true })).toBeTruthy();
+  });
+
+  it('opens another shell on a node that has one, and closes each on its own', async () => {
+    render(<Dock />);
+    const choose = async (name: string) => {
+      await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
+      await userEvent.click(screen.getByRole('menuitem', { name, hidden: true }));
+    };
+    await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
+    expect(screen.queryByRole('menuitem', { name: 'New hmi-1 shell', hidden: true })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await choose('New plc-1 shell');
+    expect(screen.getByRole('tab', { name: 'plc-1 shell 2', selected: true })).toBeTruthy();
+    // The plain entry shows the shell that is open
+    await choose('plc-1 shell');
+    expect(screen.getByRole('tab', { name: 'plc-1 shell', selected: true })).toBeTruthy();
+    await userEvent.keyboard('{Delete}');
+    expect(screen.queryByRole('tab', { name: 'plc-1 shell' })).toBeNull();
+    await choose('plc-1 shell');
+    expect(screen.getByRole('tab', { name: 'plc-1 shell 2', selected: true })).toBeTruthy();
+  });
+
+  it('says why a vm has no second shell', async () => {
+    const onOpenTab = vi.fn();
+    render(<Dock onOpenTab={onOpenTab} nodes={[{ name: 'plc-1', running: true, vm: true }]} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
+    const entry = screen.getByRole('menuitem', { name: /^New plc-1 shell/, hidden: true });
+    expect(entry.getAttribute('aria-disabled')).toBe('true');
+    expect(entry.textContent).toContain('A VM has one console');
+    await userEvent.click(entry);
+    expect(onOpenTab).not.toHaveBeenCalled();
   });
 
   it('offers the conversation of an actor, and shows it in its tab', async () => {

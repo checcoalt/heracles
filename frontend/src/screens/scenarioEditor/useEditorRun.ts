@@ -5,6 +5,8 @@ import { follow } from '../../api/follow';
 import { oneAtATime } from '../../api/oneAtATime';
 import { errorMessage } from '../../format/errorMessage';
 import { isDeployed, isRunning } from '../../features/scenarios/phase';
+import { useStoredFlag } from '../../hooks/useStoredFlag';
+import { STORAGE_KEYS } from '../../storage/keys';
 import type { LiveLink } from '../../api/conditioning';
 import type { EditorActions, ProblemCheck, RunPhase, RunState, TerminalTab } from './types';
 
@@ -62,12 +64,14 @@ function failureOf(r: Pick<ScenarioRun, 'phase' | 'failure'>): RunState['failure
     : undefined;
 }
 
-/** A run state with the phase of `r`, why it failed or was paused, and the record switch kept. */
-function stateOf(r: Pick<ScenarioRun, 'phase' | 'failure' | 'pauseReason'>, record: boolean): RunState {
+/** The phase of a run and what goes with it; whether it is recorded is kept apart. */
+type PhaseState = Omit<RunState, 'record'>;
+
+/** The phase of `r`, and why it failed or was paused. */
+function stateOf(r: Pick<ScenarioRun, 'phase' | 'failure' | 'pauseReason'>): PhaseState {
   const failure = failureOf(r);
   return {
     phase: r.phase,
-    record,
     ...(failure && { failure }),
     ...(r.pauseReason && { pauseReason: r.pauseReason }),
   };
@@ -140,7 +144,10 @@ export function useEditorRun({
   notify,
   pollMs = RUN_POLL_MS,
 }: EditorRunOptions): EditorRun {
-  const [run, setRun] = useState<RunState>(() => stateOf(initial, false));
+  const [run, setRun] = useState<PhaseState>(() => stateOf(initial));
+  // The record switch, remembered in this browser, and whether the run that is deployed is recorded.
+  const [record, setRecord] = useStoredFlag(STORAGE_KEYS.recordRun, false);
+  const [recorded, setRecorded] = useState(false);
   const [nodes, setNodes] = useState<readonly NodeState[]>([]);
   const [links, setLinks] = useState<readonly LiveLink[]>([]);
   const [runId, setRunId] = useState<string>();
@@ -158,9 +165,9 @@ export function useEditorRun({
   const newestCheck = useRef(0);
   const live = useRef(true);
   const streams = useRef(new Set<AbortController>());
-  const latest = useRef({ calls, revision, notify, record: run.record });
+  const latest = useRef({ calls, revision, notify });
   useEffect(() => {
-    latest.current = { calls, revision, notify, record: run.record };
+    latest.current = { calls, revision, notify };
   });
   useEffect(() => {
     live.current = true;
@@ -177,7 +184,8 @@ export function useEditorRun({
     try {
       const r = await latest.current.calls.state(scenario);
       if (!live.current || op.current) return undefined;
-      setRun((cur) => stateOf(r, cur.record));
+      setRun(stateOf(r));
+      setRecorded(r.runId !== undefined);
       setNodes(r.nodes);
       setLinks(r.links);
       // A run stays readable after its end
@@ -283,9 +291,10 @@ export function useEditorRun({
   const deploy = () => {
     if (op.current) return;
     op.current = 'deploy';
-    const { calls: c, revision: rev, record } = latest.current;
+    const { calls: c, revision: rev } = latest.current;
     const total = nodeCount;
-    setRun((r) => ({ phase: 'starting', progress: { done: 0, total }, record: r.record }));
+    setRun({ phase: 'starting', progress: { done: 0, total } });
+    setRecorded(record);
     setDeployTab(logTab('deploy', true));
     setDeploying(true);
     const waiting = {};
@@ -323,13 +332,13 @@ export function useEditorRun({
       saving.current = undefined;
       setDeployTab(undefined);
       setDeploying(false);
-      setRun((r) => ({ phase: 'stopped', record: r.record }));
+      setRun({ phase: 'stopped' });
       void settle('deploy');
       return;
     }
     op.current = 'stop';
     const c = latest.current.calls;
-    setRun((r) => ({ phase: 'stopping', record: r.record }));
+    setRun({ phase: 'stopping' });
     void (async () => {
       let cut: unknown;
       try {
@@ -381,7 +390,10 @@ export function useEditorRun({
 
   return {
     runId,
-    run: actorNode === undefined ? run : { ...run, record: true, actorNode },
+    run:
+      actorNode === undefined
+        ? { ...run, record: isDeployed(run.phase) ? recorded : record }
+        : { ...run, record: true, actorNode },
     tabs: [
       deployTab && run.phase === 'stopping' ? { ...deployTab, busy: true } : deployTab,
       buildTab,
@@ -399,9 +411,7 @@ export function useEditorRun({
         toggle('resume');
       },
       // A scenario-wide snapshot has no backend call; VM snapshots are taken per node.
-      onRecordChange: (record) => {
-        setRun((r) => ({ ...r, record }));
-      },
+      onRecordChange: setRecord,
     },
     nodes,
     links,

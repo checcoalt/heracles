@@ -24,6 +24,8 @@ export interface TerminalNode {
   running: boolean;
   /** An AI actor, whose conversation with its models is recorded. */
   actor?: boolean;
+  /** A virtual machine: its shell is the console of the guest, which has only one. */
+  vm?: boolean;
 }
 
 /** How the dock reads the conversations of the scenario's actors. */

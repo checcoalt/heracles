@@ -128,7 +128,7 @@ Every node of a test comes from a library node type, as the backend requires: pl
 | `config_e2e_test.go` | A home's `config.toml` left as it is at startup, its missing keys taking their defaults; a saved setting, which leaves only the differences in the file, and refused ones; a second start on the same home, which stops. |
 | `diagnostics_e2e_test.go` | RunAll: every check, and none in error after a startup. |
 | `hostusage_e2e_test.go` | Sample. |
-| `shell_e2e_test.go`, `display_e2e_test.go` | The shell and display WebSockets, their error paths, and the end of a shell and of its foreground program with its client. |
+| `shell_e2e_test.go`, `display_e2e_test.go` | The shell and display WebSockets, their error paths, two independent shells on one node, and the end of a shell and of its foreground program with its client. |
 | `tutorial_catalog_e2e_test.go` | The tutorial catalog on the wire: a chapter, its text and its embedded template, NotFound for a template no chapter embeds. |
 
 Not covered here: the GitHub device flow and remote Git operations (they need real external services).

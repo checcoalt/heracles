@@ -174,29 +174,32 @@ export function EditorHeader({
         </span>
       )}
 
+      {/* Whether the deploy offered next records its run */}
+      {(phase === 'stopped' || phase === 'failed') &&
+        (run.actorNode === undefined ? (
+          <span className="sc-ed-header__record">
+            <Switch
+              label={medium ? 'Record' : 'Record run'}
+              checked={run.record}
+              onToggle={actions.onRecordChange}
+            />
+          </span>
+        ) : (
+          <span
+            className="sc-ed-header__tip"
+            tabIndex={0}
+            data-tip={`${run.actorNode} is an actor node: its model calls are written into every run`}
+          >
+            <Tag label="Always recorded" icon={LockIcon} tone="muted" />
+            <span className="hs-visually-hidden">
+              , because {run.actorNode} is an actor node and its model calls are written into every run
+            </span>
+          </span>
+        ))}
+
       {/* Actions of the phase */}
       {phase === 'stopped' && (
         <>
-          {run.actorNode === undefined ? (
-            <span className="sc-ed-header__record">
-              <Switch
-                label={medium ? 'Record' : 'Record run'}
-                checked={run.record}
-                onToggle={actions.onRecordChange}
-              />
-            </span>
-          ) : (
-            <span
-              className="sc-ed-header__tip"
-              tabIndex={0}
-              data-tip={`${run.actorNode} is an actor node: its model calls are written into every run`}
-            >
-              <Tag label="Always recorded" icon={LockIcon} tone="muted" />
-              <span className="hs-visually-hidden">
-                , because {run.actorNode} is an actor node and its model calls are written into every run
-              </span>
-            </span>
-          )}
           {online && !medium && (
             <Button
               label="Build images"
@@ -243,9 +246,9 @@ export function EditorHeader({
       )}
       {phase === 'failed' && (
         <>
-          <Button label="Show log" icon={LogIcon} size="sm" iconOnly={compact} onClick={onOpenLog} />
+          <Button label="Show log" icon={LogIcon} size="sm" iconOnly={!wide} onClick={onOpenLog} />
           <Button
-            label="Deploy again"
+            label={medium ? 'Deploy' : 'Deploy again'}
             variant="primary"
             size="sm"
             icon={DeployIcon}

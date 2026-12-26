@@ -24,7 +24,12 @@ const meta = {
     farEnds: farEnds(LINKS),
     zoom: 'card',
     onOpen: () => undefined,
-    actions: { onLogs: () => undefined, onShell: () => undefined },
+    actions: {
+      onLogs: () => undefined,
+      onShell: () => undefined,
+      onStop: () => undefined,
+      onRestart: () => undefined,
+    },
   },
 } satisfies Meta<typeof TopologyNode>;
 

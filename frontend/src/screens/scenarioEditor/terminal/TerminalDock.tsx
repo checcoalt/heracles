@@ -23,8 +23,8 @@ import {
   TerminalIcon,
 } from '../../../icons';
 import { Conversation } from '../../../features/conversation/Conversation';
-import type { NodeTabKind, TerminalTab } from '../types';
-import { afterClose, clampSplit, isFixed, nodeTabId, shownIn, splitAfterKey, splitGroups } from './layout';
+import type { TerminalTab } from '../types';
+import { afterClose, clampSplit, isFixed, shownIn, splitAfterKey, splitGroups } from './layout';
 import { problemCounts } from './logFilter';
 import { PlainLogPanel, StructuredLogPanel } from './LogPanels';
 import { logFileName, saveText } from './logText';
@@ -65,8 +65,8 @@ export interface TerminalDockProps {
   nodes?: readonly TerminalNode[];
   /** The nodes the deploy will start, so the steps column lists those not reached yet. */
   deployNodes?: readonly string[];
-  /** Opens a node's logs or shell: the screen adds a tab with the id `nodeTabId(node, kind)`. */
-  onOpenTab?: (node: string, kind: NodeTabKind) => void;
+  /** A node's logs, shell or conversation was opened: the screen adds its tab. */
+  onOpenTab?: (tab: TerminalTab) => void;
   /** A node tab was closed: the screen removes it. */
   onCloseTab?: (id: string) => void;
   /** The tabs on screen, one per group, none while the dock is closed. */
@@ -201,22 +201,18 @@ export function TerminalDock({
     if (from === undefined || from === to || !tab || isFixed(tab)) return;
     if (shown[from]?.id === id) want(from, afterClose(groups[from], id));
     setSecond((s) => (to === 1 ? [...s.filter((x) => x !== id), id] : s.filter((x) => x !== id)));
-    want(to, id);
-    setFocusGroup(to);
+    select(to, id);
     focusTab(id);
   };
-  const openFor = (g: Group, node: string, kind: NodeTabKind) => {
-    const id = nodeTabId(node, kind);
-    const at = groupOf(id);
-    if (at !== undefined) {
-      select(at, id);
-      focusTab(id);
-      return;
+  /** Shows a node's tab, adding it to group `g` when it is not open. */
+  const show = (g: Group, tab: TerminalTab) => {
+    const at = groupOf(tab.id);
+    if (at === undefined) {
+      onOpenTab?.(tab);
+      if (g === 1) setSecond((s) => [...s, tab.id]);
     }
-    onOpenTab?.(node, kind);
-    if (g === 1) setSecond((s) => [...s, id]);
-    select(g, id);
-    focusTab(id);
+    select(at ?? g, tab.id);
+    focusTab(tab.id);
   };
   const viewOf = (id: string): LogViewState => ({ ...DEFAULT_VIEW, ...views[id] });
   const setView = (id: string, patch: Partial<LogViewState>) => {
@@ -498,8 +494,8 @@ export function TerminalDock({
                   onDragEnd={() => {
                     setDragging(undefined);
                   }}
-                  openEntries={nodeMenuEntries(nodes, (node, kind) => {
-                    openFor(g, node, kind);
+                  openEntries={nodeMenuEntries(nodes, tabs, (tab) => {
+                    show(g, tab);
                   })}
                   tabEntries={tabEntries(g)}
                   actions={

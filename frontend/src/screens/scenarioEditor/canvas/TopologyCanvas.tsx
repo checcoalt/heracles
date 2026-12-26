@@ -101,6 +101,7 @@ export function TopologyCanvas({
   nodeStates,
   onStopNode,
   onStartNode,
+  onRestartNode,
   onResetNode,
   onSnapshot,
   onRestore,
@@ -354,6 +355,7 @@ export function TopologyCanvas({
     onShell,
     onConversation,
     onDisplay,
+    onRestartNode,
     onResetNode,
     onSaveToMyNodes,
     foreign,
@@ -710,6 +712,7 @@ export function TopologyCanvas({
               ...(onDisplay && { onDisplay }),
               ...(onStopNode && { onStop: onStopNode }),
               ...(onStartNode && { onStart: onStartNode }),
+              ...(onRestartNode && { onRestart: onRestartNode }),
               ...(onSnapshot && { onSnapshot }),
               ...(onRestore && { onRestore }),
             }}

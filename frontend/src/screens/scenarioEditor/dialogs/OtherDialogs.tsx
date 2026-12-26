@@ -185,6 +185,22 @@ export function ResetNodeDialog({ node, onReset, onClose }: ResetNodeDialogProps
   );
 }
 
+export interface RestartVMDialogProps {
+  node: string;
+  onRestart: () => void;
+  onClose: () => void;
+}
+
+/** Confirms restarting a VM, saying what is lost; any other node keeps its files and is not asked about. */
+export function RestartVMDialog({ node, onRestart, onClose }: RestartVMDialogProps) {
+  return (
+    <ConfirmDialog title={`Restart ${node}?`} confirm="Restart node" onConfirm={onRestart} onClose={onClose}>
+      The VM starts again from its image while the others go on. What it wrote to its disk and its snapshots
+      are lost.
+    </ConfirmDialog>
+  );
+}
+
 export interface ClearCanvasDialogProps {
   scenario: string;
   /** "12 nodes, 15 links and 6 drawings". */

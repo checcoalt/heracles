@@ -28,7 +28,7 @@ import { isDeployed, isRunning } from '../../features/scenarios/phase';
 import { libraryShown, nodeStatus, terminalSummary } from './editorRun';
 import { nearestFreeSlot, nextNodeName } from './insertion';
 import { NODE_TYPE_DRAG, NodeLibrary } from './NodeLibrary';
-import { nodeTabId } from './terminal/layout';
+import { tabFor } from './terminal/layout';
 import { TerminalDock } from './terminal/TerminalDock';
 import type { ConversationSource, ShellConnector, TerminalNode } from './terminal/types';
 import { NODE_SIZE } from './topology/geometry';
@@ -49,6 +49,7 @@ import { savedSingleKeyShortcuts } from '../../hooks/useSingleKeyShortcuts';
 import {
   ClearCanvasDialog,
   ResetNodeDialog,
+  RestartVMDialog,
   DownloadLogsDialog,
   ShortcutsDialog,
   SvgDialog,
@@ -116,8 +117,8 @@ export interface ScenarioEditorProps {
    * tab's steps list those not started yet.
    */
   terminalNodes?: readonly TerminalNode[];
-  /** Opens a node's logs, shell or conversation: add a tab with the id `nodeTabId(node, kind)`. */
-  onOpenTerminalTab?: (node: string, kind: NodeTabKind) => void;
+  /** Opens a node's logs, shell or conversation: add this tab, unless it is there. */
+  onOpenTerminalTab?: (tab: TerminalTab) => void;
   /** A node tab was closed: remove it. */
   onCloseTerminalTab?: (id: string) => void;
   /** The terminal tabs on screen, whose logs are followed. */
@@ -164,6 +165,8 @@ export interface ScenarioEditorProps {
   /** While deployed: stop one running node, or start one stopped, the scenario going on. */
   onStopNode?: (node: string) => void;
   onStartNode?: (node: string) => void;
+  /** While running: stops a node and starts it again; a VM once confirmed. */
+  onRestartNode?: (node: string) => void;
   /** Starts a node of the running scenario again from its image, once confirmed. */
   onResetNode?: (node: string) => void;
   /** The content of each right-hand panel. */
@@ -255,6 +258,7 @@ export function ScenarioEditor({
   runtimeOf,
   onStopNode,
   onStartNode,
+  onRestartNode,
   onResetNode,
   panels = {},
   onMore,
@@ -367,7 +371,7 @@ export function ScenarioEditor({
   // The short dialog open now, with the snapshots it shows (undefined while loading).
   const [dialog, setDialog] = useState<
     | { kind: 'snapshot' | 'restore'; node: string; list?: Snapshot[] }
-    | { kind: 'logs' | 'reset'; node: string }
+    | { kind: 'logs' | 'reset' | 'restart'; node: string }
     | { kind: 'svg' | 'clear' | 'shortcuts' }
   >();
   const shownDialog = useRef(dialog);
@@ -504,6 +508,21 @@ export function ScenarioEditor({
   const openLog = () => {
     setTerminalOpen(true);
     setTab(terminalTabs.find((t) => t.kind === 'deploy')?.id);
+  };
+
+  /** Shows a node's tab of `kind` in the terminal, opening it when the node has none. */
+  const showNodeTab = (kind: NodeTabKind) => (node: string) => {
+    const shown = tabFor(terminalTabs, node, kind);
+    onOpenTerminalTab?.(shown);
+    setTerminalOpen(true);
+    setTab(shown.id);
+  };
+
+  /** Restarts a node; a VM, which loses its disk and its snapshots, once confirmed. */
+  const restart = (name: string) => {
+    const node = engine.model.nodes.find((n) => n.node.name === name)?.node;
+    if (node?.wire.runtime === 'vm') setDialog({ kind: 'restart', node: name });
+    else onRestartNode?.(name);
   };
 
   const more: MenuEntry[] = [
@@ -714,19 +733,9 @@ export function ScenarioEditor({
                 configure(node, 'Interfaces', iface);
               }}
               {...(onOpenTerminalTab && {
-                onLogs: (name: string) => {
-                  setTerminalOpen(true);
-                  onOpenTerminalTab(name, 'logs');
-                },
-                onShell: (name: string) => {
-                  setTerminalOpen(true);
-                  onOpenTerminalTab(name, 'shell');
-                },
-                onConversation: (name: string) => {
-                  setTerminalOpen(true);
-                  onOpenTerminalTab(name, 'conversation');
-                  setTab(nodeTabId(name, 'conversation'));
-                },
+                onLogs: showNodeTab('logs'),
+                onShell: showNodeTab('shell'),
+                onConversation: showNodeTab('conversation'),
               })}
               onDisplay={(name) => {
                 window.open(displayPath(scenario.id, name), '_blank', 'noopener');
@@ -737,6 +746,7 @@ export function ScenarioEditor({
               {...(nodeStates && { nodeStates })}
               {...(onStopNode && { onStopNode })}
               {...(onStartNode && { onStartNode })}
+              {...(onRestartNode && run.phase === 'running' && { onRestartNode: restart })}
               {...(onResetNode &&
                 run.phase === 'running' && {
                   onResetNode: (name: string) => {
@@ -809,6 +819,17 @@ export function ScenarioEditor({
                 node={dialog.node}
                 onReset={() => {
                   onResetNode(dialog.node);
+                }}
+                onClose={() => {
+                  setDialog(undefined);
+                }}
+              />
+            )}
+            {dialog?.kind === 'restart' && onRestartNode && (
+              <RestartVMDialog
+                node={dialog.node}
+                onRestart={() => {
+                  onRestartNode(dialog.node);
                 }}
                 onClose={() => {
                   setDialog(undefined);
@@ -1039,7 +1060,11 @@ export function ScenarioEditor({
             nodes={terminalNodes}
             deployNodes={terminalNodes.map((n) => n.name)}
             {...(onOpenTerminalTab && { onOpenTab: onOpenTerminalTab })}
-            {...(onCloseTerminalTab && { onCloseTab: onCloseTerminalTab })}
+            onCloseTab={(id) => {
+              // Opened again, it is asked for anew
+              if (id === tab) setTab(undefined);
+              onCloseTerminalTab?.(id);
+            }}
             {...(onShowTerminalTabs && { onShowTabs: onShowTerminalTabs })}
             {...(connectShell && { connectShell })}
             {...(readSignals && { readSignals })}

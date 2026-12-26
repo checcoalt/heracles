@@ -2,7 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { consoleLine, logText, type LogLine } from '../../../components';
 import type { TerminalTab } from '../types';
 import { deriveSteps } from './deploySteps';
-import { afterClose, clampSplit, isFixed, nodeTabId, shownIn, splitAfterKey, splitGroups } from './layout';
+import {
+  afterClose,
+  clampSplit,
+  isFixed,
+  newTab,
+  shownIn,
+  splitAfterKey,
+  splitGroups,
+  tabFor,
+} from './layout';
 import { componentsOf, filterLines, inStep, problemCounts } from './logFilter';
 import { findIn, findMatches, matchLabel, searchParts, stepMatch } from './logSearch';
 import { logFileName } from './logText';
@@ -178,11 +187,28 @@ describe('layout', () => {
   ];
 
   it('keeps Deploy and Build first in the first group, and moves node tabs to the second', () => {
-    expect(nodeTabId('plc-1', 'shell')).toBe('plc-1-shell');
     expect(isFixed(tab('deploy', 'deploy'))).toBe(true);
     const [left, right] = splitGroups(TABS, ['a-shell', 'deploy', 'gone']);
     expect(left.map((t) => t.id)).toEqual(['deploy', 'build', 'a-logs']);
     expect(right.map((t) => t.id)).toEqual(['a-shell']);
+  });
+
+  it('gives the shells of one node the first number that is free', () => {
+    const one = newTab([], 'plc-1', 'shell');
+    expect(one).toMatchObject({ id: 'plc-1-shell', label: 'plc-1 shell', kind: 'shell', node: 'plc-1' });
+    const two = newTab([one], 'plc-1', 'shell');
+    expect(two).toMatchObject({ id: 'plc-1-shell-2', label: 'plc-1 shell 2', kind: 'shell', node: 'plc-1' });
+    expect(newTab([one, two], 'plc-1', 'shell').label).toBe('plc-1 shell 3');
+    expect(newTab([two], 'plc-1', 'shell').label).toBe('plc-1 shell');
+    expect(newTab([one, two], 'hmi-1', 'shell').label).toBe('hmi-1 shell');
+  });
+
+  it('gives the tab a node has open, whatever its number, and a new one when there is none', () => {
+    const one = newTab([], 'plc-1', 'shell');
+    const two = newTab([one], 'plc-1', 'shell');
+    expect(tabFor([one, two], 'plc-1', 'shell')).toBe(one);
+    expect(tabFor([two], 'plc-1', 'shell')).toBe(two);
+    expect(tabFor([one, two], 'plc-1', 'logs').id).toBe('plc-1-logs');
   });
 
   it('makes a lone second group the only one', () => {
@@ -212,24 +238,34 @@ describe('layout', () => {
 });
 
 describe('nodeMenuEntries', () => {
-  it('offers logs and shell per running node', () => {
+  it('offers logs and shell per running node, and another shell once it has one', () => {
     const onOpen = vi.fn();
+    const shell = newTab([], 'plc-1', 'shell');
     const entries = nodeMenuEntries(
       [
         { name: 'plc-1', running: true },
-        { name: 'vm', running: true },
+        { name: 'vm', running: true, vm: true },
         { name: 'off', running: false },
       ],
+      [shell],
       onOpen,
     );
     const items = entries.filter((e) => e.kind === 'item');
-    expect(items.map((e) => e.label)).toEqual(['plc-1 logs', 'plc-1 shell', 'vm logs', 'vm shell']);
+    expect(items.map((e) => e.label)).toEqual([
+      'plc-1 logs',
+      'plc-1 shell',
+      'New plc-1 shell',
+      'vm logs',
+      'vm shell',
+    ]);
     items[1]?.onSelect?.();
-    expect(onOpen).toHaveBeenCalledWith('plc-1', 'shell');
+    expect(onOpen).toHaveBeenLastCalledWith(shell);
+    items[2]?.onSelect?.();
+    expect(onOpen).toHaveBeenLastCalledWith(newTab([shell], 'plc-1', 'shell'));
   });
 
   it('says why nothing opens while no node runs', () => {
-    const [only] = nodeMenuEntries([{ name: 'a', running: false }], () => undefined);
+    const [only] = nodeMenuEntries([{ name: 'a', running: false }], [], () => undefined);
     expect(only).toMatchObject({ kind: 'item', disabledReason: NO_NODE_RUNNING });
   });
 });
