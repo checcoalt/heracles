@@ -36,17 +36,36 @@ def test_pid_integral_accumulates() -> None:
     assert second == pytest.approx(2.0)
 
 
-def test_pid_anti_windup_stops_integral_charge() -> None:
-    """While saturated the integrator does not wind past the clamp.
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+def test_pid_does_not_charge_the_integral_at_a_limit(sign: float) -> None:
+    """However long the output is at a limit, it leaves it as soon as the error turns."""
+    pid = Pid(1.0, 1.0, 0.0, out_min=-1.0, out_max=1.0)
+    for _ in range(100):
+        assert pid.update(sign * 10.0, 0.0, 0.1) == sign
+    assert pid.update(sign * -0.5, 0.0, 0.1) == pytest.approx(sign * -0.55)
 
-    With anti-windup, removing the error lets the output recover within one
-    step; without it the wound-up integral would hold the output saturated.
-    """
-    pid = Pid(0.0, 1.0, 0.0, out_min=-1.0, out_max=1.0)
-    for _ in range(10):
-        pid.update(10.0, 0.0, 1.0)  # drive hard into saturation
-    recovered = pid.update(0.0, 0.0, 1.0)  # error gone
-    assert recovered == pytest.approx(1.0)
+
+def test_pid_holds_the_limit_while_the_proportional_term_asks_for_it() -> None:
+    """A measure on its way to the setpoint does not pull the output off its limit early."""
+    pid = Pid(2.0, 0.5, 0.0, out_min=0.0, out_max=100.0)
+    # The proportional term alone asks for 200 down to 100
+    assert [pid.update(100.0, y, 0.1) for y in (0.0, 20.0, 40.0, 50.0)] == [100.0] * 4
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0], ids=["direct", "reverse"])
+def test_pid_leaves_a_limit_the_error_brings_it_back_from(sign: float) -> None:
+    """At a limit, an error that reduces the excess still moves the integral, or it would lock."""
+    pid = Pid(0.0, sign, 0.0, out_min=1.0, out_max=2.0)
+    outputs = [pid.update(sign * 0.4, 0.0, 1.0) for _ in range(3)]
+    assert outputs == pytest.approx([1.0, 1.0, 1.2])
+
+
+def test_pid_derivative_kick_leaves_the_integral_alone() -> None:
+    """A setpoint step that saturates through the derivative does not empty the integral."""
+    pid = Pid(1.0, 1.0, 1.0, out_min=0.0, out_max=10.0)
+    pid.update(5.0, 0.0, 1.0)  # charges the integral to 5
+    assert pid.update(8.0, 0.0, 0.1) == 10.0  # the kick
+    assert pid.update(8.0, 0.0, 0.1) == 10.0  # the kick is over
 
 
 def test_pid_derivative_reacts_to_change() -> None:

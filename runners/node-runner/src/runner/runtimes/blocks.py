@@ -40,12 +40,12 @@ def _clamp(value: float, low: float, high: float) -> float:
 
 
 class Pid:
-    """A clamped PID controller with back-calculation anti-windup.
+    """A clamped PID controller with conditional integration.
 
     Computes ``Kp*e + Ki*integral(e) + Kd*de/dt`` on the error ``setpoint -
-    measured`` and clamps the output to ``[out_min, out_max]``. Anti-windup is by
-    back-calculation: when the raw output saturates, the integrator is pulled back
-    by the clamped excess, so it never charges past what the actuator can deliver.
+    measured`` and clamps the output to ``[out_min, out_max]``. While the output
+    is at a limit the integral stands still, unless the error brings the output
+    back from it, so it never winds up.
     """
 
     def __init__(
@@ -73,13 +73,13 @@ class Pid:
         """Step the controller for one cycle and return the clamped output."""
         _require_positive("dt", dt)
         error = setpoint - measured
-        self._integral += error * dt
+        integral = self._integral + error * dt
         derivative = 0.0 if not self._seen else (error - self._prev_error) / dt
-        raw = self._kp * error + self._ki * self._integral + self._kd * derivative
+        raw = self._kp * error + self._ki * integral + self._kd * derivative
         output = _clamp(raw, self._out_min, self._out_max)
-        if self._ki != 0.0 and raw != output:
-            # Back-calculation: undo the integral charge the clamp discarded.
-            self._integral += (output - raw) / self._ki
+        # Past a limit, keep the new integral only if this error reduces the excess
+        if (raw - output) * self._ki * error <= 0:
+            self._integral = integral
         self._prev_error = error
         self._seen = True
         return output
