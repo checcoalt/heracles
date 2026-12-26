@@ -20,8 +20,7 @@
   cursor: pointer;
 }
 
-.hs-select select:invalid,
-.hs-select select.is-placeholder {
+.hs-select select:invalid {
   color: var(--text-secondary);
 }
 

@@ -122,11 +122,6 @@
   grid-area: 1 / 1;
 }
 
-.hs-check__hint {
-  grid-column: 2;
-  margin: 0;
-}
-
 @media (forced-colors: active) {
   .hs-check__box {
     border-color: CanvasText;

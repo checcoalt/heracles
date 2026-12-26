@@ -262,11 +262,6 @@
         "$value": "{color.neutral.150}",
         "$description": "Dot grid of the topology canvas."
       },
-      "link": {
-        "$type": "color",
-        "$value": "{color.neutral.500}",
-        "$description": "Topology links at rest; the medium is told by color plus line style (solid Ethernet, dashed Wi-Fi, double CAN)."
-      },
       "ethernet": {
         "$type": "color",
         "$value": "#123E9C",
@@ -319,10 +314,6 @@
       "cyan": {
         "$type": "color",
         "$value": "{color.cyan.700}"
-      },
-      "header": {
-        "$type": "color",
-        "$value": "{color.violet.600}"
       }
     },
     "syntax": {

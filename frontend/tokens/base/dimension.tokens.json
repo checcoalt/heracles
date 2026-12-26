@@ -1,12 +1,5 @@
 {
   "space": {
-    "0": {
-      "$type": "dimension",
-      "$value": {
-        "value": 0,
-        "unit": "px"
-      }
-    },
     "half": {
       "$type": "dimension",
       "$value": {
@@ -86,13 +79,6 @@
     }
   },
   "radius": {
-    "none": {
-      "$type": "dimension",
-      "$value": {
-        "value": 0,
-        "unit": "px"
-      }
-    },
     "sm": {
       "$type": "dimension",
       "$value": {
@@ -111,13 +97,6 @@
       "$type": "dimension",
       "$value": {
         "value": 10,
-        "unit": "px"
-      }
-    },
-    "xl": {
-      "$type": "dimension",
-      "$value": {
-        "value": 14,
         "unit": "px"
       }
     },
@@ -259,22 +238,6 @@
         "unit": "rem"
       },
       "$description": "Minimum width of a menu."
-    },
-    "node": {
-      "$type": "dimension",
-      "$value": {
-        "value": 16,
-        "unit": "rem"
-      },
-      "$description": "Width of a node card on the canvas at 100% zoom."
-    },
-    "node-compact": {
-      "$type": "dimension",
-      "$value": {
-        "value": 11,
-        "unit": "rem"
-      },
-      "$description": "Width of a node card in the compact form (canvas zoom under 60%)."
     },
     "crumb-max": {
       "$type": "dimension",

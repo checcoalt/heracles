@@ -1,9 +1,5 @@
 {
   "z": {
-    "base": {
-      "$type": "number",
-      "$value": 0
-    },
     "raised": {
       "$type": "number",
       "$value": 10
