@@ -157,7 +157,8 @@ the exception: each frame leaves as soon as the node has written something. The 
 own, cut anywhere, so a client that shows lines joins them.
 `DownloadObservedRun` identifies the run like `DownloadObservedFile` and streams the gzip-compressed
 tar `orchestration` builds; an unknown scenario or run is NotFound, and a failure while archiving
-reaches the client as the stream's error.
+reaches the client as the stream's error. Only `io.EOF` itself ends a download: a failure that wraps
+one, as a file cut short while it is archived, is an error like any other.
 
 `List` and `Status` answer a scenario's phase with one closed enum (`Phase`), never unspecified, and why
 it failed in `failure` while the phase is `PHASE_FAILED`, for a scenario with a session as for one

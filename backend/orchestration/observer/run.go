@@ -1,7 +1,8 @@
 // Package observer records executions of a scenario: a recorded deploy opens
 // a Run, a directory under the scenario's observed/ tree, and the collectors
 // (packet captures, container logs, CAN frames, signal samples, copied files)
-// write into it within one byte budget until the teardown closes it.
+// write into it until the teardown closes it. What one of them could not write is
+// told in the run.
 package observer
 
 import (
@@ -9,12 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"heracles/backend/logging"
@@ -26,6 +26,13 @@ const (
 	DirName = "observed"
 	// runFile is the metadata file at the root of every run directory.
 	runFile = "run.json"
+	// runTempPrefix starts the name of the temporary file run.json is rewritten
+	// through, never part of the run.
+	runTempPrefix = runFile + ".tmp-"
+	// spareFile holds spareBytes of the disk while the run is open, given back for the
+	// last rewrite of run.json: without its closing a run reads as cut short.
+	spareFile  = runTempPrefix + "spare"
+	spareBytes = 1 << 20
 	// idLayout is a run id's timestamp format: UTC, to the second, so ids
 	// sort in deploy order.
 	idLayout = "20060102T150405Z"
@@ -50,30 +57,43 @@ const (
 	CloseFailed CloseReason = "failed"
 )
 
-// closing is when and why a run ended.
-type closing struct {
+// Closing is when and why a run ended.
+type Closing struct {
 	At     time.Time   `json:"at"`
 	Reason CloseReason `json:"reason"`
+	// FilesBytes is the total size of the run's files but run.json, which are
+	// complete by then.
+	FilesBytes int64 `json:"files_bytes"`
 }
 
-// record is run.json's content; RunInfo documents its fields.
-type record struct {
-	FormatVersion       int                  `json:"format_version"`
-	ID                  string               `json:"id"`
-	Scenario            string               `json:"scenario"`
-	Revision            string               `json:"revision"`
-	Source              *Source              `json:"source,omitempty"`
-	Started             time.Time            `json:"started"`
-	Start               *RunStart            `json:"start,omitempty"`
-	Truncated           bool                 `json:"truncated,omitempty"`
-	Notes               []string             `json:"notes,omitempty"`
-	NodeExits           []NodeExit           `json:"node_exits,omitempty"`
+// Record is run.json's content.
+type Record struct {
+	// FormatVersion is the layout version the run was written with.
+	FormatVersion int `json:"format_version"`
+	// ID and Scenario name the run.
+	ID       string `json:"id"`
+	Scenario string `json:"scenario"`
+	// Source identifies the deployed sources by content and commit; nil for
+	// a run recorded without it.
+	Source *Source `json:"source,omitempty"`
+	// Started is when the deploy opened the run.
+	Started time.Time `json:"started"`
+	// Start is the instant the simulated nodes took their first step at;
+	// nil for a run that ended before the scenario was ready.
+	Start *RunStart `json:"start,omitempty"`
+	// Notes are what the observer could not collect, one line each.
+	Notes []string `json:"notes,omitempty"`
+	// NodeExits are the containers that stopped on their own, in order.
+	NodeExits []NodeExit `json:"node_exits,omitempty"`
+	// ConditioningChanges are the links' conditioning changes, in order.
 	ConditioningChanges []ConditioningChange `json:"conditioning_changes,omitempty"`
-	Closed              *closing             `json:"closed,omitempty"`
+	// Closed is the orderly teardown that ended the run; nil for one in progress or
+	// cut short by a crash.
+	Closed *Closing `json:"closed,omitempty"`
 }
 
 // Source identifies the sources a run deployed durably, by content and
-// commit, unlike the revision, which is valid only in the process.
+// commit.
 type Source struct {
 	// Tree is the git tree id of the deploy snapshot's src/.
 	Tree string `json:"tree"`
@@ -120,14 +140,6 @@ type LinkConditioning struct {
 	RateBitsPerSec uint64        `json:"rate_bits_per_sec,omitempty"`
 }
 
-// Limits bound what one run writes, from config.toml's [observer] section.
-type Limits struct {
-	// ChunkBytes is the size an append-only stream's file is split at.
-	ChunkBytes int64
-	// MaxRunBytes is the most every stream of the run writes together.
-	MaxRunBytes int64
-}
-
 // Run is one execution of a scenario: its directory under observed/ and its
 // run.json, rewritten whole on every change.
 type Run struct {
@@ -136,31 +148,33 @@ type Run struct {
 	// Dir is the run's directory.
 	Dir string
 
-	limits Limits
-	// used counts the bytes reserved against limits.MaxRunBytes; it is
-	// pinned at math.MaxInt64 once a reservation is refused.
-	used atomic.Int64
+	// chunkBytes is the size an append-only stream's file is split at.
+	chunkBytes int64
 
 	mu     sync.Mutex
-	record record
+	record Record
 }
 
-// Open creates the run of one deploy of scenario at revision, whose sources
-// source identifies (nil when unknown), under scenarioDir's observed/ tree,
-// bounded by limits, and writes its run.json. The id is now's UTC second; a
-// second deploy within the same second gets a numeric suffix. ctx carries the
-// logger.
-func Open(ctx context.Context, scenarioDir, scenario, revision string, source *Source, now time.Time, limits Limits) (*Run, error) {
+// Open creates the run of one deploy of scenario, whose sources source identifies
+// (nil when unknown), under scenarioDir's observed/ tree, with its streams split into
+// files of chunkBytes, and writes its run.json; on failure it leaves nothing. The id
+// is now's UTC second; a second deploy within the same second gets a numeric suffix.
+// ctx carries the logger.
+func Open(ctx context.Context, scenarioDir, scenario string, source *Source, now time.Time, chunkBytes int64) (*Run, error) {
 	started := now.UTC()
 	id, dir, err := claimRunDir(filepath.Join(scenarioDir, DirName), started.Format(idLayout))
 	if err != nil {
 		return nil, err
 	}
-	r := &Run{ID: id, Dir: dir, limits: limits}
-	r.record = record{FormatVersion: FormatVersion, ID: id, Scenario: scenario, Revision: revision, Source: source, Started: started}
+	r := &Run{ID: id, Dir: dir, chunkBytes: chunkBytes}
+	r.record = Record{FormatVersion: FormatVersion, ID: id, Scenario: scenario, Source: source, Started: started}
 	// No other goroutine sees r yet: mu is not needed
-	if err := r.writeLocked(); err != nil {
-		return nil, err
+	err = r.writeLocked()
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, spareFile), make([]byte, spareBytes), 0o600)
+	}
+	if err != nil {
+		return nil, errors.Join(err, os.RemoveAll(dir))
 	}
 	logging.Trace(ctx, nil, "observer run opened", "scenario", scenario, "run", id, "dir", dir)
 	return r, nil
@@ -190,8 +204,8 @@ func claimRunDir(root, base string) (string, string, error) {
 	}
 }
 
-// Close records in run.json that an orderly teardown ended the run at now,
-// for reason. Only the first Close counts: a later one
+// Close records in run.json that an orderly teardown ended the run at now, for
+// reason, with the size of its files. Only the first Close counts: a later one
 // changes nothing and returns nil. ctx carries the logger.
 func (r *Run) Close(ctx context.Context, reason CloseReason, now time.Time) error {
 	r.mu.Lock()
@@ -199,47 +213,26 @@ func (r *Run) Close(ctx context.Context, reason CloseReason, now time.Time) erro
 	if r.record.Closed != nil {
 		return nil
 	}
-	r.record.Closed = &closing{At: now.UTC(), Reason: reason}
-	if err := r.writeLocked(); err != nil {
+	// Best-effort: the closing may well fit without it
+	_ = os.Remove(filepath.Join(r.Dir, spareFile))
+	// A size that cannot be read must not leave the run without its end
+	size, sizeErr := filesSize(r.Dir)
+	r.record.Closed = &Closing{At: now.UTC(), Reason: reason, FilesBytes: size}
+	if err := errors.Join(sizeErr, r.writeLocked()); err != nil {
 		return err
 	}
 	logging.Trace(ctx, nil, "observer run closed", "run", r.ID, "reason", reason)
 	return nil
 }
 
-// Reserve claims n bytes of the run's budget before they are written. It
-// refuses a negative n or one past what is left; the first refusal marks
-// the run truncated in run.json, and every later reservation is refused.
-func (r *Run) Reserve(n int64) bool {
-	for {
-		used := r.used.Load()
-		if n < 0 || n > r.limits.MaxRunBytes-used {
-			break
-		}
-		if r.used.CompareAndSwap(used, used+n) {
-			return true
-		}
-	}
-	r.used.Store(math.MaxInt64)
-	r.markTruncated()
-	return false
-}
-
-// markTruncated marks the run truncated in run.json, once. A failed rewrite
-// is not reported: the flag stays in memory and the next rewrite carries it.
-func (r *Run) markTruncated() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.record.Truncated {
-		r.record.Truncated = true
-		_ = r.writeLocked()
-	}
-}
-
-// Note records in run.json something the observer could not collect. ctx
-// carries the logger.
+// Note records in run.json something the observer could not collect, once: a note
+// already there is not repeated. ctx carries the logger.
 func (r *Run) Note(ctx context.Context, msg string) error {
-	if err := r.update(func(rec *record) { rec.Notes = append(rec.Notes, msg) }); err != nil {
+	if err := r.update(func(rec *Record) {
+		if !slices.Contains(rec.Notes, msg) {
+			rec.Notes = append(rec.Notes, msg)
+		}
+	}); err != nil {
 		return err
 	}
 	logging.Trace(ctx, nil, "observer note recorded", "run", r.ID, "note", msg)
@@ -250,7 +243,7 @@ func (r *Run) Note(ctx context.Context, msg string) error {
 // on CLOCK_MONOTONIC and at on the wall clock. ctx carries the logger.
 func (r *Run) RecordStart(ctx context.Context, monotonic time.Duration, at time.Time) error {
 	start := &RunStart{Monotonic: monotonic, At: at.UTC()}
-	if err := r.update(func(rec *record) { rec.Start = start }); err != nil {
+	if err := r.update(func(rec *Record) { rec.Start = start }); err != nil {
 		return err
 	}
 	logging.Trace(ctx, nil, "observer start recorded", "run", r.ID, "monotonic_ns", int64(monotonic), "at", start.At)
@@ -258,14 +251,10 @@ func (r *Run) RecordStart(ctx context.Context, monotonic time.Duration, at time.
 }
 
 // RecordNodeExit records in run.json that node's container stopped on its
-// own at at, with exitCode. The entry counts against the run's budget; past
-// it nothing is recorded and ErrTruncated is returned. ctx carries the logger.
+// own at at, with exitCode. ctx carries the logger.
 func (r *Run) RecordNodeExit(ctx context.Context, node string, exitCode int, at time.Time) error {
 	exit := NodeExit{Node: node, ExitCode: exitCode, At: at.UTC()}
-	if !r.reserveEntry(exit) {
-		return ErrTruncated
-	}
-	if err := r.update(func(rec *record) { rec.NodeExits = append(rec.NodeExits, exit) }); err != nil {
+	if err := r.update(func(rec *Record) { rec.NodeExits = append(rec.NodeExits, exit) }); err != nil {
 		return err
 	}
 	logging.Trace(ctx, nil, "observer node exit recorded", "run", r.ID, "node", node, "exit_code", exitCode)
@@ -273,34 +262,23 @@ func (r *Run) RecordNodeExit(ctx context.Context, node string, exitCode int, at 
 }
 
 // RecordConditioning records in run.json a change of a link's
-// conditioning, with At in UTC. The entry counts against the run's budget;
-// past it nothing is recorded and ErrTruncated is returned. ctx carries the
-// logger.
+// conditioning, with At in UTC. ctx carries the logger.
 func (r *Run) RecordConditioning(ctx context.Context, change ConditioningChange) error {
 	change.At = change.At.UTC()
-	if !r.reserveEntry(change) {
-		return ErrTruncated
-	}
-	if err := r.update(func(rec *record) { rec.ConditioningChanges = append(rec.ConditioningChanges, change) }); err != nil {
+	if err := r.update(func(rec *Record) { rec.ConditioningChanges = append(rec.ConditioningChanges, change) }); err != nil {
 		return err
 	}
 	logging.Trace(ctx, nil, "observer conditioning recorded", "run", r.ID, "node", change.Node, "iface", change.Iface)
 	return nil
 }
 
-// update applies change to the record under mu and rewrites run.json.
-func (r *Run) update(change func(*record)) error {
+// update applies change to the record under mu and rewrites run.json. A change whose
+// rewrite fails, on a full disk, stays in the record: the next rewrite carries it.
+func (r *Run) update(change func(*Record)) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	change(&r.record)
 	return r.writeLocked()
-}
-
-// reserveEntry claims the encoded size of one run.json entry against the
-// run's budget.
-func (r *Run) reserveEntry(entry any) bool {
-	data, err := json.Marshal(entry)
-	return err == nil && r.Reserve(int64(len(data)))
 }
 
 // writeLocked rewrites run.json through a temporary file and a rename, so a
@@ -310,7 +288,7 @@ func (r *Run) writeLocked() error {
 	if err != nil {
 		return fmt.Errorf("observer: encode %s: %w", runFile, err)
 	}
-	tmp, err := os.CreateTemp(r.Dir, runFile+".tmp-*")
+	tmp, err := os.CreateTemp(r.Dir, runTempPrefix+"*")
 	if err != nil {
 		return fmt.Errorf("observer: write %s: %w", runFile, err)
 	}

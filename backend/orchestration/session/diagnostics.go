@@ -10,7 +10,7 @@ import (
 	"heracles/backend/schema"
 )
 
-// Status returns a snapshot of the scenario: its phase, why it failed, its run and
+// Status returns a snapshot of the scenario: its phase, why it failed or the observer paused it, its run and
 // its nodes, each with its container's state once deployed; a node whose container
 // is missing is "gone". A container that cannot be inspected for any other reason
 // is the error.
@@ -19,6 +19,9 @@ func (s *Session) Status(ctx context.Context) (Status, error) {
 	st, mgr := Status{Phase: s.ph}, s.mgr
 	if s.ph == PhaseFailed {
 		st.Failure = s.failure.Error()
+	}
+	if s.ph == PhasePaused {
+		st.PauseReason = s.pauseReason
 	}
 	if s.run != nil {
 		st.RunID = s.run.ID

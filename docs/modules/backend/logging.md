@@ -39,6 +39,7 @@ classDiagram
 | `colorHandler` | Console handler: one colorized line per record, with lower-trust text quoted. Bound attributes share the parent's writer and lock. |
 | `ctxKey` | Unexported key under which `IntoContext` stores a logger and `FromContext` finds it. |
 | `Color*` constants | The console palette's ANSI codes, shared by `colorHandler` and the `cmd/heracles` preflight, and equal to the palette variables of `scripts/utils.sh`. |
+| `FormatBytes` | A number of bytes for a message, in the largest binary unit that keeps it at least 1 (`1.5 GiB`). |
 
 ## Data flows
 

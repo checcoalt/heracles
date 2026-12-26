@@ -68,14 +68,14 @@ type fakeControl struct {
 	pruneFn        func(context.Context, orchestration.DockerResourceKind) (orchestration.PruneResult, error)
 	removeDockerFn func(context.Context, orchestration.DockerResourceKind, string) error
 	downloadLogFn  func(context.Context, string) ([]events.Event, error)
-	// listRunsFn, listFilesFn, downloadFileFn and deleteRunsFn script the
+	// listRunsFn, getRunFn, downloadFileFn and deleteRunsFn script the
 	// observer-run methods.
-	listRunsFn     func(context.Context, string, string) ([]orchestration.ObservedRun, error)
-	listFilesFn    func(context.Context, string, string) ([]observer.FileInfo, error)
-	downloadFileFn func(context.Context, string, string, string) (io.ReadCloser, error)
+	listRunsFn     func(context.Context, string) ([]orchestration.ObservedRun, error)
+	getRunFn       func(context.Context, string, string) (orchestration.ObservedRun, []observer.FileInfo, error)
+	downloadFileFn func(context.Context, string, string, string, int64) (io.ReadCloser, error)
 	// downloadRunFn scripts DownloadObservedRun.
 	downloadRunFn func(context.Context, string, string) (io.ReadCloser, error)
-	deleteRunsFn  func(context.Context, []orchestration.ObservedRunRef, time.Time) ([]orchestration.ObservedRunRef, int64, error)
+	deleteRunsFn  func(context.Context, []orchestration.ObservedRunRef) (int64, error)
 }
 
 func (f *fakeControl) List(ctx context.Context) ([]session.Summary, error) {
@@ -250,25 +250,25 @@ func (f *fakeControl) DownloadDeployLog(ctx context.Context, id string) ([]event
 }
 
 // ListObservedRuns runs listRunsFn, or lists nothing.
-func (f *fakeControl) ListObservedRuns(ctx context.Context, id, run string) ([]orchestration.ObservedRun, error) {
+func (f *fakeControl) ListObservedRuns(ctx context.Context, id string) ([]orchestration.ObservedRun, error) {
 	if f.listRunsFn != nil {
-		return f.listRunsFn(ctx, id, run)
+		return f.listRunsFn(ctx, id)
 	}
 	return nil, nil
 }
 
-// ListObservedFiles runs listFilesFn, or lists nothing.
-func (f *fakeControl) ListObservedFiles(ctx context.Context, id, run string) ([]observer.FileInfo, error) {
-	if f.listFilesFn != nil {
-		return f.listFilesFn(ctx, id, run)
+// GetObservedRun runs getRunFn, or returns an empty run.
+func (f *fakeControl) GetObservedRun(ctx context.Context, id, run string) (orchestration.ObservedRun, []observer.FileInfo, error) {
+	if f.getRunFn != nil {
+		return f.getRunFn(ctx, id, run)
 	}
-	return nil, nil
+	return orchestration.ObservedRun{}, nil, nil
 }
 
 // DownloadObservedFile runs downloadFileFn, or serves an empty file.
-func (f *fakeControl) DownloadObservedFile(ctx context.Context, id, run, path string) (io.ReadCloser, error) {
+func (f *fakeControl) DownloadObservedFile(ctx context.Context, id, run, path string, offset int64) (io.ReadCloser, error) {
 	if f.downloadFileFn != nil {
-		return f.downloadFileFn(ctx, id, run, path)
+		return f.downloadFileFn(ctx, id, run, path, offset)
 	}
 	return io.NopCloser(strings.NewReader("")), nil
 }
@@ -282,11 +282,11 @@ func (f *fakeControl) DownloadObservedRun(ctx context.Context, id, run string) (
 }
 
 // DeleteObservedRuns runs deleteRunsFn, or deletes nothing.
-func (f *fakeControl) DeleteObservedRuns(ctx context.Context, refs []orchestration.ObservedRunRef, olderThan time.Time) ([]orchestration.ObservedRunRef, int64, error) {
+func (f *fakeControl) DeleteObservedRuns(ctx context.Context, refs []orchestration.ObservedRunRef) (int64, error) {
 	if f.deleteRunsFn != nil {
-		return f.deleteRunsFn(ctx, refs, olderThan)
+		return f.deleteRunsFn(ctx, refs)
 	}
-	return nil, 0, nil
+	return 0, nil
 }
 
 func (f *fakeControl) GetConfig() orchestration.ConfigView {
@@ -646,7 +646,7 @@ func TestListOverWire(t *testing.T) {
 func TestStatusOverWire(t *testing.T) {
 	ctrl := &fakeControl{statusFn: func(context.Context, string) (session.Status, error) {
 		return session.Status{
-			Phase: session.PhaseFailed, Failure: "image not found", RunID: "r1",
+			Phase: session.PhaseFailed, Failure: "image not found", RunID: "r1", PauseReason: "disk full",
 			Nodes: []session.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "exited", Health: "unhealthy", ExitCode: 3, IP: "172.20.0.5"}, {Name: "hmi", State: "running", Uptime: 90 * time.Second}},
 		}, nil
 	}}
@@ -655,7 +655,7 @@ func TestStatusOverWire(t *testing.T) {
 		t.Fatalf("Status() = %v", err)
 	}
 	want := &heraclesv1.StatusResponse{
-		Phase: heraclesv1.Phase_PHASE_FAILED, Failure: "image not found", RunId: "r1",
+		Phase: heraclesv1.Phase_PHASE_FAILED, Failure: "image not found", RunId: "r1", PauseReason: "disk full",
 		Nodes: []*heraclesv1.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "exited", Health: "unhealthy", ExitCode: 3, Ip: "172.20.0.5"}, {Name: "hmi", State: "running", UptimeSeconds: 90}},
 	}
 	if !proto.Equal(resp.Msg, want) {
@@ -1308,6 +1308,7 @@ func TestControlErrorMapping(t *testing.T) {
 		{fmt.Errorf("x: %w", session.ErrNotRunning), connect.CodeNotFound},
 		{fmt.Errorf("x: %w", session.ErrAlreadyRunning), connect.CodeAlreadyExists},
 		{fmt.Errorf("x: %w", session.ErrNotPaused), connect.CodeFailedPrecondition},
+		{fmt.Errorf("x: %w", session.ErrNoSpace), connect.CodeFailedPrecondition},
 		{fmt.Errorf("x: %w", session.ErrNodeNotFound), connect.CodeNotFound},
 		{fmt.Errorf("x: %w", session.ErrHardwareNode), connect.CodeFailedPrecondition},
 		{fmt.Errorf("x: %w", session.ErrLinkNotWired), connect.CodeFailedPrecondition},

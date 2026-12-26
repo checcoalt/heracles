@@ -36,7 +36,7 @@ classDiagram
         +string AttachMsg
         +wirer
     }
-    class signalBus {
+    class background {
         -chan ended
         -error err
         +failed() error
@@ -56,7 +56,7 @@ classDiagram
         +Run
     }
     Session *-- mediumEntry
-    Session ..> signalBus : Run
+    Session ..> background : signal bus, disk watch
     Session ..> Config : New
     Config ..> Prepared : Prepare gives
     Session --> DeploymentManager : mgr
@@ -72,7 +72,8 @@ classDiagram
 | `Phase` | `starting`, `running`, `pausing`, `paused`, `stopping`, `stopped`, `failed`. `State` returns the phase and, when it is `failed`, why, the text of the error event; `Phase` and `Failure` return one of the two. `LeftBehind` returns what the teardown could not undo. |
 | `ErrDockerUnreachable`, `ErrDockerRefused`, `DockerError` | The sentinels of an operation that failed because the Docker daemon could not be reached at all, and of one the daemon refused in the resource's present state, and the one helper that puts them over such an error (`deployment.DaemonUnreachable`, `deployment.DaemonRefused`), once; nil and any other error pass unchanged. The orchestrator applies it to what its public methods return. |
 | `mediumEntry` | One medium in attach and teardown order, with the name used in events and errors and the manager that attaches it and tears it down. |
-| `signalBus` | The signal bus while it runs: the scenario ends when it stops. |
+| `background` | Work that lasts as long as the session: the signal bus, whose stop ends the scenario, and the watch of the run's disk. |
+| `SpaceConfig` | How the disk of the run is watched: how to read its free space, the two thresholds and the interval. |
 | `Status`, `NodeMetrics`, `SignalDiagnostics`, `Summary` | Snapshots returned to the API. `Summarize` fills a `Summary` from the descriptor; its `Revision`, `GitHubRepository`, `Phase` (that of the scenario's session; without one `stopped`, or `failed` while its last run is recorded as failed), `Failure` (why the phase is `failed`, in one line) and `UpdatedAt` (when the sources last changed, zero when unknown) are set by the orchestrator, which owns the sources and the live sessions. |
 | `NodeTypeCount` | A `Summary`'s breakdown of its nodes by library node type (with the category of the type's first node, empty for a type without one), most numerous first, ties by name. `Summarize` computes it from the resolved scenario at each listing; it is never stored. |
 
@@ -111,7 +112,7 @@ Each step emits an event, so the interface shows the deploy's progress. The doma
 sequenceDiagram
     participant O as orchestrator
     participant S as Session
-    participant R as signalBus
+    participant R as signal bus
     participant D as deployment.Manager
     O->>S: cancel the Run ctx
     R-->>S: or the signal bus stops
@@ -126,7 +127,7 @@ sequenceDiagram
     S->>S: phase stopped or failed
 ```
 
-A run ends when the orchestrator cancels its context, when the signal bus stops or when the startup fails. Why it ended is decided once, as the end begins, by what ended it: a stop asked for while a failed scenario is being torn down, or as a failure of its own ends it, changes neither its failure nor its run's close reason, and a stop that cuts the startup short is a stop, not a failure. `Run` returns the cause its context was cancelled with, nil for a scenario that broke by itself. The run context is cancelled first, so a node operation in flight gives up the `ops` lock that the teardown waits for.
+A run ends when the orchestrator cancels its context, when the signal bus stops, when a scenario on a full disk [cannot be paused](#the-disk-of-the-run) or when the startup fails. Why it ended is decided once, as the end begins, by what ended it: a stop asked for while a failed scenario is being torn down, or as a failure of its own ends it, changes neither its failure nor its run's close reason, and a stop that cuts the startup short is a stop, not a failure. `Run` returns the cause its context was cancelled with, nil for a scenario that broke by itself. The run context is cancelled first, so a node operation in flight gives up the `ops` lock that the teardown waits for.
 
 The teardown is the same for a startup that failed, one that was stopped and a scenario that ran. It undoes what was brought up, tries every step and joins the errors; when the scenario had come up, the observed files (the files copied into the nodes and, for an `actor` node, its workspace) are first copied out within `[orchestration] evidence_timeout`. What it could not undo is `LeftBehind`. The session ends `stopped`, or `failed` when it broke or left something behind.
 
@@ -140,7 +141,26 @@ Before stopping a node, the session marks the stop as its own (`quietExit`), so 
 
 ### Pause and resume
 
-`Pause` freezes every running container through `deployment.Manager.PauseAll` (Docker's `pause`, the cgroup freezer), and `Resume` thaws them. A frozen container keeps its network namespace, so the links, radios, CAN interfaces, lent ports and captures stay in place, and the exit watchers and log followers stay open: a frozen container still counts as running. While the scenario is paused, the captures record no frames, because the nodes send none, and the signal sampler keeps recording the values the nodes left on the bus. The run notes the moment of each pause and resume, so a reader can tell the frozen interval apart. A container that had already exited is not paused. Stopping a paused scenario thaws each container before stopping and removing it.
+`Pause` freezes every running container through `deployment.Manager.PauseAll` (Docker's `pause`, the cgroup freezer), and `Resume` thaws them. A frozen container keeps its network namespace, so the links, radios, CAN interfaces, lent ports and captures stay in place, and the exit watchers and log followers stay open: a frozen container still counts as running. While the scenario is paused the nodes send nothing and the signals, which stand still, are not sampled; what a real device on a lent port sends is still captured, unless the disk is [under its reserve](#the-disk-of-the-run). The run notes the moment of each pause, with the observer's reason when it has one, and of each resume, so a reader can tell the frozen interval apart. A container that had already exited is not paused. Stopping a paused scenario thaws each container before stopping and removing it.
+
+### The disk of the run
+
+A run has no size limit: it may take the disk down to a reserve, `[observer] min_free_bytes`. While a recorded session lives, `watchSpace` reads the free space of the disk that holds the run's directory, which may be another than the scenario's, every `space_check_interval`, the first time as soon as the run is opened, so a deploy on a disk already short says so among its first events.
+
+```mermaid
+flowchart TD
+    C["read the free space"] --> L{"how much?"}
+    L -->|"under [diagnostics] min_free_bytes"| W1["warning, once"]
+    L -->|"under twice the reserve"| W2["warning, once more"]
+    L -->|"under the reserve, running"| P["Pause"]
+    L -->|"under the reserve, paused by the user"| E["captures end until the resume"]
+    P -- done --> T["captures end; reason in the status, an event and the pause's note"]
+    P -- fails --> S["the scenario is stopped, its run closed"]
+```
+
+The frozen nodes write nothing, so nothing of theirs goes unrecorded: the user frees space and resumes, or stops the scenario, whose teardown writes into the reserve. Two things do not stop with the nodes. Their network stays up, so a real device could go on filling the disk: under the reserve the captures of a paused scenario end, whoever paused it, and start again before the nodes do, and the run of a scenario with host hardware notes that what the devices send meanwhile is missing. A model's answer already on its way to an actor is recorded to its end. `Resume` refuses with `ErrNoSpace` while the space is under the reserve, whoever paused the scenario. `Status` gives the reason as `PauseReason`.
+
+When the pause fails, the session stops the scenario. The reserve is still there, so the files are copied out and the run is closed, complete up to its end and with the reason; going on would lose records without end, and trying again would freeze and thaw the nodes at every check. A free space that cannot be read is a warning, and the scenario goes on. A disk that another program fills faster than the check sees leaves the run readable, with what is missing [in its notes](observer.md#writing-a-stream).
 
 ### Exits
 
@@ -207,7 +227,8 @@ flowchart LR
     - [`[deployment]`](../../../config-reference.md#deployment) `readiness_timeout`, `readiness_interval`, `vm_monitor_timeout` and `vm_snapshot_timeout`;
     - [`[signal]`](../../../config-reference.md#signal) `max_connections`, `start_margin` and `start_timeout`;
     - [`[can]`](../../../config-reference.md#can) `default_bitrate`, `tx_queue_frames` and `restart`;
-    - [`[observer]`](../../../config-reference.md#observer) `signal_sample_interval`, `actor_workspace` and `media_queue_records`;
+    - [`[observer]`](../../../config-reference.md#observer) `signal_sample_interval`, `actor_workspace`, `media_queue_records`, `min_free_bytes` and `space_check_interval`;
+    - [`[diagnostics]`](../../../config-reference.md#diagnostics) `min_free_bytes`;
     - [`[orchestration]`](../../../config-reference.md#orchestration) `evidence_timeout`;
     - [`[paths]`](../../../config-reference.md#paths) `vm_dir`.
 - **Host resources.** Under the scenario's directory, the session creates `var/bus/signal/` (the signal bus socket) and `var/specs/` (the compiled node specs). Containers, namespaces, links, radios, CAN interfaces and lent ports are created through the domain managers; the session never calls an adapter directly.
@@ -221,10 +242,10 @@ flowchart LR
 - A failure is marked by `DockerError` before its message is built, so when the Docker daemon could not be reached the error event and `Failure` start with "the docker daemon cannot be reached" and `Failure` is `ErrDockerUnreachable`. A rebuilt node's error event is marked the same way.
 - An exit the session caused (stop, restart, rebuild, teardown) is never reported as a node exit. A pause causes none.
 - `Status` returns an error when Docker cannot tell the containers' states: a node is `gone` only when Docker says it has no container. It gives a node's uptime only while its container runs.
-- Operations return `ErrNotRunning`, `ErrNotPaused`, `ErrNodeNotFound`, `ErrNodeNotRunning` (a node that is stopped, paused or without a container), `ErrHardwareNode`, `ErrNotAVMNode`, `ErrNoDisplay`, `ErrVMNotReady`, `ErrInvalidSnapshotName`, `ErrSnapshotNotFound`, `ErrSignalNotFound`, `ErrLinkNotFound`, `ErrLinkNotWired` (a link whose cable is out because one of its nodes is down) or `ErrInvalidConditioning`, wrapped with the scenario and the node, for the API to map.
+- Operations return `ErrNotRunning`, `ErrNotPaused`, `ErrNoSpace`, `ErrNodeNotFound`, `ErrNodeNotRunning` (a node that is stopped, paused or without a container), `ErrHardwareNode`, `ErrNotAVMNode`, `ErrNoDisplay`, `ErrVMNotReady`, `ErrInvalidSnapshotName`, `ErrSnapshotNotFound`, `ErrSignalNotFound`, `ErrLinkNotFound`, `ErrLinkNotWired` (a link whose cable is out because one of its nodes is down) or `ErrInvalidConditioning`, wrapped with the scenario and the node, for the API to map.
 - A problem in the observer (a capture, a log, a copied file) is a warning and a note in the run, never a scenario failure.
 
 ## Tests
 
-- T1 and T2 next to the sources, against fakes of the deployer, the linker, the CAN medium and a QMP guest (`test_fakes_test.go`): the startup and the teardown (`session_*_test.go`), node operations (`node_ops_test.go`, and `node_lifecycle_test.go` for interfaces and buses with a neighbour down, a client that leaves, and an OpenPLC rebuild), access and snapshots (`access_test.go`), diagnostics (`diagnostics_test.go`) and observation into a real observer run (`observe_test.go`).
+- T1 and T2 next to the sources, against fakes of the deployer, the linker, the CAN medium and a QMP guest (`test_fakes_test.go`): the startup and the teardown (`session_*_test.go`), node operations (`node_ops_test.go`, and `node_lifecycle_test.go` for interfaces and buses with a neighbour down, a client that leaves, and an OpenPLC rebuild), access and snapshots (`access_test.go`), diagnostics (`diagnostics_test.go`), observation into a real observer run (`observe_test.go`) and a disk that fills up (`space_test.go`).
 - T3 lives in the `*_integration_test.go` files (`//go:build integration`): they deploy real scenarios on Docker and need a privileged host.

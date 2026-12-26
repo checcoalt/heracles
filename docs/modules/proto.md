@@ -15,6 +15,7 @@ classDiagram
         +Events(EventsRequest) Event
         +Status(StatusRequest) StatusResponse
         +ListObservedRuns(ListObservedRunsRequest) ListObservedRunsResponse
+        +GetObservedRun(GetObservedRunRequest) GetObservedRunResponse
         +PutConfig(PutConfigRequest) PutConfigResponse
     }
     class ManagementService {

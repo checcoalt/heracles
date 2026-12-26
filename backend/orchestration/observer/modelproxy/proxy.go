@@ -227,10 +227,12 @@ func withModel(body []byte, model string) []byte {
 
 // retarget is the reverse proxy's Rewrite hook: it aims the call at its
 // provider's base URL and swaps the identity token for the provider's key,
-// or drops it for a provider without one.
+// or drops it for a provider without one. The answer is asked for uncompressed, since
+// it is recorded as it comes.
 func retarget(pr *httputil.ProxyRequest) {
 	c := callOf(pr.In.Context())
 	pr.SetURL(c.upstream.base)
+	pr.Out.Header.Set("Accept-Encoding", "identity")
 	pr.Out.Header.Del("Authorization")
 	if c.upstream.APIKey != "" {
 		pr.Out.Header.Set("Authorization", "Bearer "+c.upstream.APIKey)

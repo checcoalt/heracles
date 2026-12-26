@@ -179,6 +179,7 @@ func (a hostAdapters) ports() orchestration.Adapters {
 		Resolver:   net.DefaultResolver,
 		Capturer:   a.capture,
 		PortProbe:  host.PortProber{},
+		Disk:       a.probe,
 	}
 }
 

@@ -67,6 +67,8 @@ type Orchestrator struct {
 
 	egress   deployment.EgressRules
 	resolver deployment.HostResolver
+	// disk tells the free space recorded runs have left.
+	disk Disk
 	// capturer is the port a recorded scenario's link captures open through.
 	capturer capture.Opener
 	// provenance identifies the sources each deploy snapshotted, for its run
@@ -117,6 +119,14 @@ type Adapters struct {
 	Resolver   deployment.HostResolver
 	Capturer   capture.Opener
 	PortProbe  deployment.PortProbe
+	Disk       Disk
+}
+
+// Disk reads the size of a filesystem. host.Probe satisfies it.
+type Disk interface {
+	// DiskUsage reports the size of the filesystem holding path and the
+	// bytes an unprivileged writer can still use on it.
+	DiskUsage(ctx context.Context, path string) (total, free uint64, err error)
 }
 
 // New builds an orchestrator over the frozen configuration (saved in
@@ -140,6 +150,7 @@ func New(cfg *config.AppConfig, configFile *config.File, a Adapters, coord *sour
 		egress:    a.Egress,
 		resolver:  a.Resolver,
 		capturer:  a.Capturer,
+		disk:      a.Disk,
 		registry:  registry.New[*session.Session](),
 		images:    semaphore.NewWeighted(allImages),
 		console:   logger,
@@ -386,12 +397,8 @@ func (o *Orchestrator) Build(ctx context.Context, id string) (Progress, error) {
 		failure = o.build(ctx, id, sc.Nodes, o.scenarioLogger(id, bus))
 	}()
 	return NewProgress(bus.Follow(ctx, 0, nil), func() error {
-		select {
-		case <-done:
-			return failure
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+		<-done
+		return failure
 	}), nil
 }
 
@@ -570,8 +577,7 @@ func (o *Orchestrator) admit(ctx context.Context, d *deploy) (*schema.Scenario, 
 // openRun opens d's observer run on source, noting in it, when sourceErr says so,
 // that its sources could not be fully identified, which never refuses the deploy.
 func (o *Orchestrator) openRun(ctx context.Context, d *deploy, source *observer.Source, sourceErr error) (*observer.Run, error) {
-	limits := observer.Limits{ChunkBytes: o.cfg.Observer.ChunkBytes, MaxRunBytes: o.cfg.Observer.MaxRunBytes}
-	run, err := observer.Open(ctx, d.dir, d.id, d.revision, source, time.Now(), limits)
+	run, err := observer.Open(ctx, d.dir, d.id, source, time.Now(), o.cfg.Observer.ChunkBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -606,13 +612,22 @@ func (o *Orchestrator) sessionConfig(d *deploy, logger *slog.Logger) session.Con
 		ActorWorkspace:       cfg.Observer.ActorWorkspace,
 		EvidenceTimeout:      cfg.Orchestration.EvidenceTimeout,
 		MediaQueueRecords:    cfg.Observer.MediaQueueRecords,
-		SignalMaxConns:       cfg.Signal.MaxConnections,
-		SignalStartMargin:    cfg.Signal.StartMargin,
-		SignalStartTimeout:   cfg.Signal.StartTimeout,
-		CANDefaultBitrate:    cfg.CAN.DefaultBitrate,
-		CANTxQueueFrames:     cfg.CAN.TxQueueFrames,
-		CANRestart:           cfg.CAN.Restart,
-		Logger:               logger,
+		Space: session.SpaceConfig{
+			Free: func(ctx context.Context, dir string) (uint64, error) {
+				_, free, err := o.disk.DiskUsage(ctx, dir)
+				return free, err
+			},
+			// #nosec G115 -- validated positive.
+			Low: uint64(cfg.Diagnostics.MinFreeBytes), Reserve: uint64(cfg.Observer.MinFreeBytes),
+			CheckInterval: cfg.Observer.SpaceCheckInterval,
+		},
+		SignalMaxConns:     cfg.Signal.MaxConnections,
+		SignalStartMargin:  cfg.Signal.StartMargin,
+		SignalStartTimeout: cfg.Signal.StartTimeout,
+		CANDefaultBitrate:  cfg.CAN.DefaultBitrate,
+		CANTxQueueFrames:   cfg.CAN.TxQueueFrames,
+		CANRestart:         cfg.CAN.Restart,
+		Logger:             logger,
 	}
 }
 

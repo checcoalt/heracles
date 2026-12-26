@@ -26,7 +26,7 @@ import { checkNode, tabLabel, tabOfKey, tabsFor, type NodeConfig, type TabId } f
 import { conditioningErrors } from '../canvas/links';
 import { farEnds } from '../topology/wiring';
 import { linkKey, type SceneLink } from '../topology/TopologyScene';
-import type { Conditioning } from '../topology/types';
+import type { Conditioning } from '../../../api/conditioning';
 import { sameConditioning } from './LinkFields';
 import { OverviewTab } from './OverviewTab';
 import { ControllerTab, DnsTab, HardwareTab, OpenPlcTab, PlantTab, ProxyTab } from './RunnerTabs';

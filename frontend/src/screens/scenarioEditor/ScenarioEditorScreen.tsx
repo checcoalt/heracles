@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
 import { Banner, Button, useToast } from '../../components';
 import { DuplicateDialog, EditDetailsDialog, ExportDialog } from '../../features/scenarios/dialogs';
 import type { ScenarioDetails, ScenarioRef, ScenarioSummary } from '../../features/scenarios/types';
@@ -201,6 +201,22 @@ export function ScenarioEditorScreen({
   });
   // Node logs and shells open as terminal tabs beside the Deploy and Build logs.
   const terminal = useNodeTerminal(scenario.id, editorRun.tabs, runCalls.logs, ops.running);
+  // What the actors say is read from the run that is recorded, or was last.
+  const { runId } = editorRun;
+  const { readRunFile } = runCalls;
+  const readRun = useCallback(
+    (path: string, offset: number) => readRunFile(scenario.id, runId ?? '', path, offset),
+    [readRunFile, scenario.id, runId],
+  );
+  const conversation = {
+    read: readRun,
+    live: isDeployed(run.phase),
+    action: (
+      <Link to={`/observed-runs/${encodeURIComponent(scenario.id)}/${runId ?? ''}?tab=conversation`}>
+        Open the run
+      </Link>
+    ),
+  };
   // The tab names the scenario; the next page sets its own title, so nothing is restored.
   usePageTitle(scenario.name || scenario.id);
   const close = () => {
@@ -228,11 +244,13 @@ export function ScenarioEditorScreen({
         terminalNodes={engine.model.nodes.map((n) => ({
           name: n.node.name,
           running: ops.running(n.node.name),
+          actor: n.node.wire.actor,
         }))}
         onOpenTerminalTab={terminal.onOpenTab}
         onCloseTerminalTab={terminal.onCloseTab}
         onShowTerminalTabs={terminal.onShowTabs}
         connectShell={connectShell}
+        {...(runId && { conversation })}
         onStopNode={ops.onStopNode}
         onStartNode={ops.onStartNode}
         engine={{ ...engine, model: shown }}

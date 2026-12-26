@@ -21,7 +21,7 @@ func (f fakeSources) Changed(context.Context) ([]string, error) { return f.chang
 // openTestRun opens an observer run under dir.
 func openTestRun(t *testing.T, dir string) *observer.Run {
 	t.Helper()
-	run, err := observer.Open(t.Context(), dir, "demo", "rev", nil, time.Now(), observer.Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	run, err := observer.Open(t.Context(), dir, "demo", nil, time.Now(), 1<<20)
 	if err != nil {
 		t.Fatalf("observer.Open: %v", err)
 	}

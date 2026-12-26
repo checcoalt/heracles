@@ -1,5 +1,6 @@
 import type { MenuEntry } from '../../../components';
 import {
+  AssistantIcon,
   DownloadIcon,
   DuplicateIcon,
   FitIcon,
@@ -30,6 +31,7 @@ type Callbacks =
   | 'onSnapshot'
   | 'onRestore'
   | 'onShell'
+  | 'onConversation'
   | 'onDisplay'
   | 'onSaveToMyNodes'
   | 'foreign'
@@ -57,6 +59,7 @@ export function canvasMenus({
   onSnapshot,
   onRestore,
   onShell,
+  onConversation,
   onDisplay,
   onSaveToMyNodes,
   foreign,
@@ -101,6 +104,7 @@ export function canvasMenus({
       ...item(vm && onSnapshot, 'Snapshot', SnapshotIcon),
       ...item(vm && onRestore, 'Restore snapshot', RestoreIcon),
       ...item(deployed && onShell, 'Shell', TerminalIcon),
+      ...item(deployed && node?.wire.actor && onConversation, 'Conversation', AssistantIcon),
       ...item(node && displayOpens(node, status) && onDisplay, 'Open display', MonitorIcon),
       { kind: 'separator' },
       {

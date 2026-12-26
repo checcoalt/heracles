@@ -72,6 +72,9 @@ canvas; Clear canvas stays listed while the canvas is locked, unavailable with t
   time (`oneAtATime`, as for the check of the problems): both can wait for a compile, and saves made
   meanwhile share the one that follows. A node whose code does not say its signals carries a
   warning with the reason (see Topology).
+- **Paused by the observer:** when the disk of the recorded runs is nearly full, a warning Banner over
+  the canvas says how much is free and what to do: delete runs or free space, then Resume, or Stop. A
+  Resume without space is refused with the reason.
 - **Offline:** a warning Banner under the header says the backend is not reachable, how many edits
   wait in this tab, and that Deploy and Build need the backend, which leave the header until it is
   back; the save state reads Not saved.
@@ -144,7 +147,7 @@ The frame measures its own width, in em of its text, so 200% text moves it to a 
 
 ## Data
 
-The header reads the scenario's name and id, the run (phase, deploy progress, failure, `record`,
+The header reads the scenario's name and id, the run (phase, deploy progress, failure, why the observer paused it, `record`,
 the actor node) and the branch; Deploy sends `record` with the request. The Deploy
 tab holds the run's events from its deploy's first for as long as the scenario is deployed, whoever
 deployed it, while the page is visible; the Build tab holds a build's. Events have a level, a component

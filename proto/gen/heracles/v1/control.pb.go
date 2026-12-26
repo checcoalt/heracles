@@ -2404,7 +2404,11 @@ type StatusResponse struct {
 	// recorded and for a scenario that is not deployed.
 	RunId string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// nodes is the scenario's nodes; empty for a scenario that is not deployed.
-	Nodes         []*NodeStatus `protobuf:"bytes,4,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	Nodes []*NodeStatus `protobuf:"bytes,4,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	// pause_reason is why the observer paused the scenario: the disk of its run is
+	// nearly full. One line; empty in any other phase and for a pause a client asked
+	// for.
+	PauseReason   string `protobuf:"bytes,5,opt,name=pause_reason,json=pauseReason,proto3" json:"pause_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2465,6 +2469,13 @@ func (x *StatusResponse) GetNodes() []*NodeStatus {
 		return x.Nodes
 	}
 	return nil
+}
+
+func (x *StatusResponse) GetPauseReason() string {
+	if x != nil {
+		return x.PauseReason
+	}
+	return ""
 }
 
 // NodeStatus describes one node in a scenario: its name, and what its container is
@@ -3594,10 +3605,7 @@ type ListObservedRunsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// scenario_id is the scenario whose runs to list; empty lists every
 	// scenario's.
-	ScenarioId string `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
-	// run_id keeps only the run of that id; empty keeps them all. A run that
-	// does not exist leaves the list empty.
-	RunId         string `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	ScenarioId    string `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3635,13 +3643,6 @@ func (*ListObservedRunsRequest) Descriptor() ([]byte, []int) {
 func (x *ListObservedRunsRequest) GetScenarioId() string {
 	if x != nil {
 		return x.ScenarioId
-	}
-	return ""
-}
-
-func (x *ListObservedRunsRequest) GetRunId() string {
-	if x != nil {
-		return x.RunId
 	}
 	return ""
 }
@@ -3698,10 +3699,10 @@ type ObservedRun struct {
 	// scenario_id and run_id name the run; run_id is a timestamp id.
 	ScenarioId string `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
 	RunId      string `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	// revision is the scenario source revision the run deployed: a
-	// concurrency token, valid only within the backend process that issued
-	// it. source identifies the same sources durably.
-	Revision string `protobuf:"bytes,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	// load_error is why the run's record, run.json, could not be read, in one line;
+	// the fields it fills are then empty, but for started. Its files can still be
+	// downloaded, and the run deleted.
+	LoadError string `protobuf:"bytes,3,opt,name=load_error,json=loadError,proto3" json:"load_error,omitempty"`
 	// started is when the deploy opened the run.
 	Started *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=started,proto3" json:"started,omitempty"`
 	// closed and close_reason record the orderly teardown that ended the run
@@ -3711,15 +3712,13 @@ type ObservedRun struct {
 	CloseReason string                 `protobuf:"bytes,6,opt,name=close_reason,json=closeReason,proto3" json:"close_reason,omitempty"`
 	// in_progress marks the run a running scenario is still writing.
 	InProgress bool `protobuf:"varint,7,opt,name=in_progress,json=inProgress,proto3" json:"in_progress,omitempty"`
-	// truncated marks a run that hit the observer's per-run byte budget.
-	Truncated bool `protobuf:"varint,8,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	// notes are what the observer could not collect, one line each.
 	Notes []string `protobuf:"bytes,9,rep,name=notes,proto3" json:"notes,omitempty"`
-	// size_bytes is the total size of the run's files.
+	// size_bytes is the total size of the run's files; for a closed run, as it was at
+	// the close.
 	SizeBytes int64 `protobuf:"varint,10,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
 	// format_version is the version of the run's on-disk layout and record
-	// formats; 0 for a run written before versions existed. A reader refuses
-	// a version it does not know.
+	// formats. A reader refuses a version it does not know.
 	FormatVersion uint32 `protobuf:"varint,11,opt,name=format_version,json=formatVersion,proto3" json:"format_version,omitempty"`
 	// node_exits are the nodes whose container stopped on its own during the
 	// run -- not through a stop, restart, redeploy, pause or teardown -- in
@@ -3782,9 +3781,9 @@ func (x *ObservedRun) GetRunId() string {
 	return ""
 }
 
-func (x *ObservedRun) GetRevision() string {
+func (x *ObservedRun) GetLoadError() string {
 	if x != nil {
-		return x.Revision
+		return x.LoadError
 	}
 	return ""
 }
@@ -3813,13 +3812,6 @@ func (x *ObservedRun) GetCloseReason() string {
 func (x *ObservedRun) GetInProgress() bool {
 	if x != nil {
 		return x.InProgress
-	}
-	return false
-}
-
-func (x *ObservedRun) GetTruncated() bool {
-	if x != nil {
-		return x.Truncated
 	}
 	return false
 }
@@ -4143,8 +4135,8 @@ func (x *NodeExit) GetAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// ListObservedFilesRequest names the run whose files to list.
-type ListObservedFilesRequest struct {
+// GetObservedRunRequest names the run to read.
+type GetObservedRunRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ScenarioId    string                 `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
 	RunId         string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
@@ -4152,20 +4144,20 @@ type ListObservedFilesRequest struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ListObservedFilesRequest) Reset() {
-	*x = ListObservedFilesRequest{}
+func (x *GetObservedRunRequest) Reset() {
+	*x = GetObservedRunRequest{}
 	mi := &file_heracles_v1_control_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ListObservedFilesRequest) String() string {
+func (x *GetObservedRunRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ListObservedFilesRequest) ProtoMessage() {}
+func (*GetObservedRunRequest) ProtoMessage() {}
 
-func (x *ListObservedFilesRequest) ProtoReflect() protoreflect.Message {
+func (x *GetObservedRunRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_heracles_v1_control_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -4177,47 +4169,49 @@ func (x *ListObservedFilesRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ListObservedFilesRequest.ProtoReflect.Descriptor instead.
-func (*ListObservedFilesRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use GetObservedRunRequest.ProtoReflect.Descriptor instead.
+func (*GetObservedRunRequest) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_control_proto_rawDescGZIP(), []int{61}
 }
 
-func (x *ListObservedFilesRequest) GetScenarioId() string {
+func (x *GetObservedRunRequest) GetScenarioId() string {
 	if x != nil {
 		return x.ScenarioId
 	}
 	return ""
 }
 
-func (x *ListObservedFilesRequest) GetRunId() string {
+func (x *GetObservedRunRequest) GetRunId() string {
 	if x != nil {
 		return x.RunId
 	}
 	return ""
 }
 
-// ListObservedFilesResponse carries the run's files, sorted by path.
-type ListObservedFilesResponse struct {
+// GetObservedRunResponse carries the run and its files, directory by directory in
+// name order.
+type GetObservedRunResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Files         []*ObservedFile        `protobuf:"bytes,1,rep,name=files,proto3" json:"files,omitempty"`
+	Run           *ObservedRun           `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	Files         []*ObservedFile        `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ListObservedFilesResponse) Reset() {
-	*x = ListObservedFilesResponse{}
+func (x *GetObservedRunResponse) Reset() {
+	*x = GetObservedRunResponse{}
 	mi := &file_heracles_v1_control_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ListObservedFilesResponse) String() string {
+func (x *GetObservedRunResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ListObservedFilesResponse) ProtoMessage() {}
+func (*GetObservedRunResponse) ProtoMessage() {}
 
-func (x *ListObservedFilesResponse) ProtoReflect() protoreflect.Message {
+func (x *GetObservedRunResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_heracles_v1_control_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -4229,12 +4223,19 @@ func (x *ListObservedFilesResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ListObservedFilesResponse.ProtoReflect.Descriptor instead.
-func (*ListObservedFilesResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use GetObservedRunResponse.ProtoReflect.Descriptor instead.
+func (*GetObservedRunResponse) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_control_proto_rawDescGZIP(), []int{62}
 }
 
-func (x *ListObservedFilesResponse) GetFiles() []*ObservedFile {
+func (x *GetObservedRunResponse) GetRun() *ObservedRun {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+func (x *GetObservedRunResponse) GetFiles() []*ObservedFile {
 	if x != nil {
 		return x.Files
 	}
@@ -4244,7 +4245,8 @@ func (x *ListObservedFilesResponse) GetFiles() []*ObservedFile {
 // ObservedFile is one file of an observer run.
 type ObservedFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// path is relative to the run directory (e.g. "pcap/plc1/eth0-000001.pcap").
+	// path is relative to the run directory (e.g. "pcap/plc1/eth0-000001.pcap"). A name
+	// a node gave that is not UTF-8 has each such byte as %XX.
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	// size_bytes is the file's size.
 	SizeBytes     int64 `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
@@ -4301,8 +4303,11 @@ type DownloadObservedFileRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	ScenarioId string                 `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
 	RunId      string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	// path is the file's path, exactly as ListObservedFiles returned it.
-	Path          string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	// path is the file's path, exactly as GetObservedRun returned it.
+	Path string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	// offset is the first byte to stream: the size already read of a file that grows.
+	// Past the end there is nothing.
+	Offset        uint64 `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4356,6 +4361,13 @@ func (x *DownloadObservedFileRequest) GetPath() string {
 		return x.Path
 	}
 	return ""
+}
+
+func (x *DownloadObservedFileRequest) GetOffset() uint64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
 }
 
 // DownloadObservedFileResponse carries one ordered slice of the file's bytes.
@@ -4555,13 +4567,10 @@ func (x *ObservedRunRef) GetRunId() string {
 	return ""
 }
 
-// DeleteObservedRunsRequest selects the runs to delete: the ones named in
-// runs, or, when runs is empty, every run not in progress that started
-// before older_than. A request with neither is invalid.
+// DeleteObservedRunsRequest names the runs to delete; none deletes nothing.
 type DeleteObservedRunsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Runs          []*ObservedRunRef      `protobuf:"bytes,1,rep,name=runs,proto3" json:"runs,omitempty"`
-	OlderThan     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=older_than,json=olderThan,proto3" json:"older_than,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4603,18 +4612,10 @@ func (x *DeleteObservedRunsRequest) GetRuns() []*ObservedRunRef {
 	return nil
 }
 
-func (x *DeleteObservedRunsRequest) GetOlderThan() *timestamppb.Timestamp {
-	if x != nil {
-		return x.OlderThan
-	}
-	return nil
-}
-
-// DeleteObservedRunsResponse reports what was deleted.
+// DeleteObservedRunsResponse says how much the deleted runs held.
 type DeleteObservedRunsResponse struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
-	Deleted             []*ObservedRunRef      `protobuf:"bytes,1,rep,name=deleted,proto3" json:"deleted,omitempty"`
-	SpaceReclaimedBytes int64                  `protobuf:"varint,2,opt,name=space_reclaimed_bytes,json=spaceReclaimedBytes,proto3" json:"space_reclaimed_bytes,omitempty"`
+	SpaceReclaimedBytes int64                  `protobuf:"varint,1,opt,name=space_reclaimed_bytes,json=spaceReclaimedBytes,proto3" json:"space_reclaimed_bytes,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -4647,13 +4648,6 @@ func (x *DeleteObservedRunsResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DeleteObservedRunsResponse.ProtoReflect.Descriptor instead.
 func (*DeleteObservedRunsResponse) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_control_proto_rawDescGZIP(), []int{70}
-}
-
-func (x *DeleteObservedRunsResponse) GetDeleted() []*ObservedRunRef {
-	if x != nil {
-		return x.Deleted
-	}
-	return nil
 }
 
 func (x *DeleteObservedRunsResponse) GetSpaceReclaimedBytes() int64 {
@@ -5332,12 +5326,13 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\rNodeTypeCount\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x1a\n" +
 	"\bcategory\x18\x02 \x01(\tR\bcategory\x12\x14\n" +
-	"\x05count\x18\x03 \x01(\x05R\x05count\"\x9a\x01\n" +
+	"\x05count\x18\x03 \x01(\x05R\x05count\"\xbd\x01\n" +
 	"\x0eStatusResponse\x12(\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x12.heracles.v1.PhaseR\x05phase\x12\x18\n" +
 	"\afailure\x18\x02 \x01(\tR\afailure\x12\x15\n" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12-\n" +
-	"\x05nodes\x18\x04 \x03(\v2\x17.heracles.v1.NodeStatusR\x05nodes\"\xb8\x01\n" +
+	"\x05nodes\x18\x04 \x03(\v2\x17.heracles.v1.NodeStatusR\x05nodes\x12!\n" +
+	"\fpause_reason\x18\x05 \x01(\tR\vpauseReason\"\xb8\x01\n" +
 	"\n" +
 	"NodeStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
@@ -5430,24 +5425,23 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x1bRemoveDockerResourceRequest\x123\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1f.heracles.v1.DockerResourceKindR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x1e\n" +
-	"\x1cRemoveDockerResourceResponse\"Q\n" +
+	"\x1cRemoveDockerResourceResponse\":\n" +
 	"\x17ListObservedRunsRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
-	"scenarioId\x12\x15\n" +
-	"\x06run_id\x18\x02 \x01(\tR\x05runId\"H\n" +
+	"scenarioId\"H\n" +
 	"\x18ListObservedRunsResponse\x12,\n" +
-	"\x04runs\x18\x01 \x03(\v2\x18.heracles.v1.ObservedRunR\x04runs\"\xfa\x04\n" +
+	"\x04runs\x18\x01 \x03(\v2\x18.heracles.v1.ObservedRunR\x04runs\"\xdf\x04\n" +
 	"\vObservedRun\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12\x15\n" +
-	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1a\n" +
-	"\brevision\x18\x03 \x01(\tR\brevision\x124\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1d\n" +
+	"\n" +
+	"load_error\x18\x03 \x01(\tR\tloadError\x124\n" +
 	"\astarted\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\astarted\x122\n" +
 	"\x06closed\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x06closed\x12!\n" +
 	"\fclose_reason\x18\x06 \x01(\tR\vcloseReason\x12\x1f\n" +
 	"\vin_progress\x18\a \x01(\bR\n" +
-	"inProgress\x12\x1c\n" +
-	"\ttruncated\x18\b \x01(\bR\ttruncated\x12\x14\n" +
+	"inProgress\x12\x14\n" +
 	"\x05notes\x18\t \x03(\tR\x05notes\x12\x1d\n" +
 	"\n" +
 	"size_bytes\x18\n" +
@@ -5474,22 +5468,24 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\bNodeExit\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x1b\n" +
 	"\texit_code\x18\x02 \x01(\x05R\bexitCode\x12*\n" +
-	"\x02at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\"R\n" +
-	"\x18ListObservedFilesRequest\x12\x1f\n" +
+	"\x02at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\"O\n" +
+	"\x15GetObservedRunRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12\x15\n" +
-	"\x06run_id\x18\x02 \x01(\tR\x05runId\"L\n" +
-	"\x19ListObservedFilesResponse\x12/\n" +
-	"\x05files\x18\x01 \x03(\v2\x19.heracles.v1.ObservedFileR\x05files\"A\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\"u\n" +
+	"\x16GetObservedRunResponse\x12*\n" +
+	"\x03run\x18\x01 \x01(\v2\x18.heracles.v1.ObservedRunR\x03run\x12/\n" +
+	"\x05files\x18\x02 \x03(\v2\x19.heracles.v1.ObservedFileR\x05files\"A\n" +
 	"\fObservedFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"i\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\x81\x01\n" +
 	"\x1bDownloadObservedFileRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x12\n" +
-	"\x04path\x18\x03 \x01(\tR\x04path\"4\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x16\n" +
+	"\x06offset\x18\x04 \x01(\x04R\x06offset\"4\n" +
 	"\x1cDownloadObservedFileResponse\x12\x14\n" +
 	"\x05chunk\x18\x01 \x01(\fR\x05chunk\"T\n" +
 	"\x1aDownloadObservedRunRequest\x12\x1f\n" +
@@ -5501,14 +5497,11 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x0eObservedRunRef\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12\x15\n" +
-	"\x06run_id\x18\x02 \x01(\tR\x05runId\"\x87\x01\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\"L\n" +
 	"\x19DeleteObservedRunsRequest\x12/\n" +
-	"\x04runs\x18\x01 \x03(\v2\x1b.heracles.v1.ObservedRunRefR\x04runs\x129\n" +
-	"\n" +
-	"older_than\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tolderThan\"\x87\x01\n" +
-	"\x1aDeleteObservedRunsResponse\x125\n" +
-	"\adeleted\x18\x01 \x03(\v2\x1b.heracles.v1.ObservedRunRefR\adeleted\x122\n" +
-	"\x15space_reclaimed_bytes\x18\x02 \x01(\x03R\x13spaceReclaimedBytes\";\n" +
+	"\x04runs\x18\x01 \x03(\v2\x1b.heracles.v1.ObservedRunRefR\x04runs\"P\n" +
+	"\x1aDeleteObservedRunsResponse\x122\n" +
+	"\x15space_reclaimed_bytes\x18\x01 \x01(\x03R\x13spaceReclaimedBytes\";\n" +
 	"\x18DownloadDeployLogRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\"\x12\n" +
@@ -5583,7 +5576,7 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x1bDOCKER_RESOURCE_KIND_IMAGES\x10\x02\x12$\n" +
 	" DOCKER_RESOURCE_KIND_BUILD_CACHE\x10\x03\x12 \n" +
 	"\x1cDOCKER_RESOURCE_KIND_VOLUMES\x10\x04\x12!\n" +
-	"\x1dDOCKER_RESOURCE_KIND_NETWORKS\x10\x052\x9b\x13\n" +
+	"\x1dDOCKER_RESOURCE_KIND_NETWORKS\x10\x052\x92\x13\n" +
 	"\x0eControlService\x12;\n" +
 	"\x04List\x12\x18.heracles.v1.ListRequest\x1a\x19.heracles.v1.ListResponse\x128\n" +
 	"\x05Build\x12\x19.heracles.v1.BuildRequest\x1a\x12.heracles.v1.Event0\x01\x12:\n" +
@@ -5609,8 +5602,8 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\vPruneDocker\x12\x1f.heracles.v1.PruneDockerRequest\x1a .heracles.v1.PruneDockerResponse\x12k\n" +
 	"\x14RemoveDockerResource\x12(.heracles.v1.RemoveDockerResourceRequest\x1a).heracles.v1.RemoveDockerResourceResponse\x12P\n" +
 	"\x11DownloadDeployLog\x12%.heracles.v1.DownloadDeployLogRequest\x1a\x12.heracles.v1.Event0\x01\x12_\n" +
-	"\x10ListObservedRuns\x12$.heracles.v1.ListObservedRunsRequest\x1a%.heracles.v1.ListObservedRunsResponse\x12b\n" +
-	"\x11ListObservedFiles\x12%.heracles.v1.ListObservedFilesRequest\x1a&.heracles.v1.ListObservedFilesResponse\x12m\n" +
+	"\x10ListObservedRuns\x12$.heracles.v1.ListObservedRunsRequest\x1a%.heracles.v1.ListObservedRunsResponse\x12Y\n" +
+	"\x0eGetObservedRun\x12\".heracles.v1.GetObservedRunRequest\x1a#.heracles.v1.GetObservedRunResponse\x12m\n" +
 	"\x14DownloadObservedFile\x12(.heracles.v1.DownloadObservedFileRequest\x1a).heracles.v1.DownloadObservedFileResponse0\x01\x12j\n" +
 	"\x13DownloadObservedRun\x12'.heracles.v1.DownloadObservedRunRequest\x1a(.heracles.v1.DownloadObservedRunResponse0\x01\x12e\n" +
 	"\x12DeleteObservedRuns\x12&.heracles.v1.DeleteObservedRunsRequest\x1a'.heracles.v1.DeleteObservedRunsResponse\x12J\n" +
@@ -5699,8 +5692,8 @@ var file_heracles_v1_control_proto_goTypes = []any{
 	(*ObservedSource)(nil),               // 63: heracles.v1.ObservedSource
 	(*ConditioningChange)(nil),           // 64: heracles.v1.ConditioningChange
 	(*NodeExit)(nil),                     // 65: heracles.v1.NodeExit
-	(*ListObservedFilesRequest)(nil),     // 66: heracles.v1.ListObservedFilesRequest
-	(*ListObservedFilesResponse)(nil),    // 67: heracles.v1.ListObservedFilesResponse
+	(*GetObservedRunRequest)(nil),        // 66: heracles.v1.GetObservedRunRequest
+	(*GetObservedRunResponse)(nil),       // 67: heracles.v1.GetObservedRunResponse
 	(*ObservedFile)(nil),                 // 68: heracles.v1.ObservedFile
 	(*DownloadObservedFileRequest)(nil),  // 69: heracles.v1.DownloadObservedFileRequest
 	(*DownloadObservedFileResponse)(nil), // 70: heracles.v1.DownloadObservedFileResponse
@@ -5768,87 +5761,86 @@ var file_heracles_v1_control_proto_depIdxs = []int32{
 	90, // 37: heracles.v1.ConditioningChange.inbound:type_name -> heracles.v1.LinkConditioning
 	91, // 38: heracles.v1.ConditioningChange.at:type_name -> google.protobuf.Timestamp
 	91, // 39: heracles.v1.NodeExit.at:type_name -> google.protobuf.Timestamp
-	68, // 40: heracles.v1.ListObservedFilesResponse.files:type_name -> heracles.v1.ObservedFile
-	73, // 41: heracles.v1.DeleteObservedRunsRequest.runs:type_name -> heracles.v1.ObservedRunRef
-	91, // 42: heracles.v1.DeleteObservedRunsRequest.older_than:type_name -> google.protobuf.Timestamp
-	73, // 43: heracles.v1.DeleteObservedRunsResponse.deleted:type_name -> heracles.v1.ObservedRunRef
-	79, // 44: heracles.v1.GetConfigResponse.config:type_name -> heracles.v1.ConfigView
-	80, // 45: heracles.v1.ConfigView.saved:type_name -> heracles.v1.AppConfig
-	80, // 46: heracles.v1.ConfigView.running:type_name -> heracles.v1.AppConfig
-	84, // 47: heracles.v1.ConfigView.build_args:type_name -> heracles.v1.FrameworkImageBuildArgs
-	86, // 48: heracles.v1.AppConfig.values:type_name -> heracles.v1.AppConfig.ValuesEntry
-	87, // 49: heracles.v1.AppConfig.lists:type_name -> heracles.v1.AppConfig.ListsEntry
-	88, // 50: heracles.v1.PutConfigRequest.updates:type_name -> heracles.v1.PutConfigRequest.UpdatesEntry
-	89, // 51: heracles.v1.PutConfigRequest.list_updates:type_name -> heracles.v1.PutConfigRequest.ListUpdatesEntry
-	79, // 52: heracles.v1.PutConfigResponse.config:type_name -> heracles.v1.ConfigView
-	85, // 53: heracles.v1.FrameworkImageBuildArgs.args:type_name -> heracles.v1.BuildArg
-	82, // 54: heracles.v1.AppConfig.ListsEntry.value:type_name -> heracles.v1.ConfigList
-	82, // 55: heracles.v1.PutConfigRequest.ListUpdatesEntry.value:type_name -> heracles.v1.ConfigList
-	5,  // 56: heracles.v1.ControlService.List:input_type -> heracles.v1.ListRequest
-	6,  // 57: heracles.v1.ControlService.Build:input_type -> heracles.v1.BuildRequest
-	7,  // 58: heracles.v1.ControlService.Deploy:input_type -> heracles.v1.DeployRequest
-	8,  // 59: heracles.v1.ControlService.CheckScenario:input_type -> heracles.v1.CheckScenarioRequest
-	12, // 60: heracles.v1.ControlService.Destroy:input_type -> heracles.v1.DestroyRequest
-	13, // 61: heracles.v1.ControlService.Pause:input_type -> heracles.v1.PauseRequest
-	15, // 62: heracles.v1.ControlService.Resume:input_type -> heracles.v1.ResumeRequest
-	17, // 63: heracles.v1.ControlService.Status:input_type -> heracles.v1.StatusRequest
-	18, // 64: heracles.v1.ControlService.Events:input_type -> heracles.v1.EventsRequest
-	38, // 65: heracles.v1.ControlService.Logs:input_type -> heracles.v1.LogsRequest
-	19, // 66: heracles.v1.ControlService.RestartNode:input_type -> heracles.v1.RestartNodeRequest
-	21, // 67: heracles.v1.ControlService.StopNode:input_type -> heracles.v1.StopNodeRequest
-	25, // 68: heracles.v1.ControlService.RemoveNode:input_type -> heracles.v1.RemoveNodeRequest
-	27, // 69: heracles.v1.ControlService.Snapshot:input_type -> heracles.v1.SnapshotRequest
-	29, // 70: heracles.v1.ControlService.RestoreSnapshot:input_type -> heracles.v1.RestoreSnapshotRequest
-	31, // 71: heracles.v1.ControlService.ListSnapshots:input_type -> heracles.v1.ListSnapshotsRequest
-	34, // 72: heracles.v1.ControlService.Metrics:input_type -> heracles.v1.MetricsRequest
-	23, // 73: heracles.v1.ControlService.ConditionLink:input_type -> heracles.v1.ConditionLinkRequest
-	36, // 74: heracles.v1.ControlService.SignalDiagnostics:input_type -> heracles.v1.SignalDiagnosticsRequest
-	48, // 75: heracles.v1.ControlService.ListDockerResources:input_type -> heracles.v1.ListDockerResourcesRequest
-	55, // 76: heracles.v1.ControlService.PruneDocker:input_type -> heracles.v1.PruneDockerRequest
-	57, // 77: heracles.v1.ControlService.RemoveDockerResource:input_type -> heracles.v1.RemoveDockerResourceRequest
-	76, // 78: heracles.v1.ControlService.DownloadDeployLog:input_type -> heracles.v1.DownloadDeployLogRequest
-	59, // 79: heracles.v1.ControlService.ListObservedRuns:input_type -> heracles.v1.ListObservedRunsRequest
-	66, // 80: heracles.v1.ControlService.ListObservedFiles:input_type -> heracles.v1.ListObservedFilesRequest
-	69, // 81: heracles.v1.ControlService.DownloadObservedFile:input_type -> heracles.v1.DownloadObservedFileRequest
-	71, // 82: heracles.v1.ControlService.DownloadObservedRun:input_type -> heracles.v1.DownloadObservedRunRequest
-	74, // 83: heracles.v1.ControlService.DeleteObservedRuns:input_type -> heracles.v1.DeleteObservedRunsRequest
-	77, // 84: heracles.v1.ControlService.GetConfig:input_type -> heracles.v1.GetConfigRequest
-	81, // 85: heracles.v1.ControlService.PutConfig:input_type -> heracles.v1.PutConfigRequest
-	39, // 86: heracles.v1.ControlService.List:output_type -> heracles.v1.ListResponse
-	44, // 87: heracles.v1.ControlService.Build:output_type -> heracles.v1.Event
-	44, // 88: heracles.v1.ControlService.Deploy:output_type -> heracles.v1.Event
-	9,  // 89: heracles.v1.ControlService.CheckScenario:output_type -> heracles.v1.CheckScenarioResponse
-	44, // 90: heracles.v1.ControlService.Destroy:output_type -> heracles.v1.Event
-	14, // 91: heracles.v1.ControlService.Pause:output_type -> heracles.v1.PauseResponse
-	16, // 92: heracles.v1.ControlService.Resume:output_type -> heracles.v1.ResumeResponse
-	42, // 93: heracles.v1.ControlService.Status:output_type -> heracles.v1.StatusResponse
-	44, // 94: heracles.v1.ControlService.Events:output_type -> heracles.v1.Event
-	46, // 95: heracles.v1.ControlService.Logs:output_type -> heracles.v1.LogsResponse
-	20, // 96: heracles.v1.ControlService.RestartNode:output_type -> heracles.v1.RestartNodeResponse
-	22, // 97: heracles.v1.ControlService.StopNode:output_type -> heracles.v1.StopNodeResponse
-	26, // 98: heracles.v1.ControlService.RemoveNode:output_type -> heracles.v1.RemoveNodeResponse
-	28, // 99: heracles.v1.ControlService.Snapshot:output_type -> heracles.v1.SnapshotResponse
-	30, // 100: heracles.v1.ControlService.RestoreSnapshot:output_type -> heracles.v1.RestoreSnapshotResponse
-	32, // 101: heracles.v1.ControlService.ListSnapshots:output_type -> heracles.v1.ListSnapshotsResponse
-	35, // 102: heracles.v1.ControlService.Metrics:output_type -> heracles.v1.NodeMetrics
-	24, // 103: heracles.v1.ControlService.ConditionLink:output_type -> heracles.v1.ConditionLinkResponse
-	37, // 104: heracles.v1.ControlService.SignalDiagnostics:output_type -> heracles.v1.SignalDiagnosticsResponse
-	49, // 105: heracles.v1.ControlService.ListDockerResources:output_type -> heracles.v1.ListDockerResourcesResponse
-	56, // 106: heracles.v1.ControlService.PruneDocker:output_type -> heracles.v1.PruneDockerResponse
-	58, // 107: heracles.v1.ControlService.RemoveDockerResource:output_type -> heracles.v1.RemoveDockerResourceResponse
-	44, // 108: heracles.v1.ControlService.DownloadDeployLog:output_type -> heracles.v1.Event
-	60, // 109: heracles.v1.ControlService.ListObservedRuns:output_type -> heracles.v1.ListObservedRunsResponse
-	67, // 110: heracles.v1.ControlService.ListObservedFiles:output_type -> heracles.v1.ListObservedFilesResponse
-	70, // 111: heracles.v1.ControlService.DownloadObservedFile:output_type -> heracles.v1.DownloadObservedFileResponse
-	72, // 112: heracles.v1.ControlService.DownloadObservedRun:output_type -> heracles.v1.DownloadObservedRunResponse
-	75, // 113: heracles.v1.ControlService.DeleteObservedRuns:output_type -> heracles.v1.DeleteObservedRunsResponse
-	78, // 114: heracles.v1.ControlService.GetConfig:output_type -> heracles.v1.GetConfigResponse
-	83, // 115: heracles.v1.ControlService.PutConfig:output_type -> heracles.v1.PutConfigResponse
-	86, // [86:116] is the sub-list for method output_type
-	56, // [56:86] is the sub-list for method input_type
-	56, // [56:56] is the sub-list for extension type_name
-	56, // [56:56] is the sub-list for extension extendee
-	0,  // [0:56] is the sub-list for field type_name
+	61, // 40: heracles.v1.GetObservedRunResponse.run:type_name -> heracles.v1.ObservedRun
+	68, // 41: heracles.v1.GetObservedRunResponse.files:type_name -> heracles.v1.ObservedFile
+	73, // 42: heracles.v1.DeleteObservedRunsRequest.runs:type_name -> heracles.v1.ObservedRunRef
+	79, // 43: heracles.v1.GetConfigResponse.config:type_name -> heracles.v1.ConfigView
+	80, // 44: heracles.v1.ConfigView.saved:type_name -> heracles.v1.AppConfig
+	80, // 45: heracles.v1.ConfigView.running:type_name -> heracles.v1.AppConfig
+	84, // 46: heracles.v1.ConfigView.build_args:type_name -> heracles.v1.FrameworkImageBuildArgs
+	86, // 47: heracles.v1.AppConfig.values:type_name -> heracles.v1.AppConfig.ValuesEntry
+	87, // 48: heracles.v1.AppConfig.lists:type_name -> heracles.v1.AppConfig.ListsEntry
+	88, // 49: heracles.v1.PutConfigRequest.updates:type_name -> heracles.v1.PutConfigRequest.UpdatesEntry
+	89, // 50: heracles.v1.PutConfigRequest.list_updates:type_name -> heracles.v1.PutConfigRequest.ListUpdatesEntry
+	79, // 51: heracles.v1.PutConfigResponse.config:type_name -> heracles.v1.ConfigView
+	85, // 52: heracles.v1.FrameworkImageBuildArgs.args:type_name -> heracles.v1.BuildArg
+	82, // 53: heracles.v1.AppConfig.ListsEntry.value:type_name -> heracles.v1.ConfigList
+	82, // 54: heracles.v1.PutConfigRequest.ListUpdatesEntry.value:type_name -> heracles.v1.ConfigList
+	5,  // 55: heracles.v1.ControlService.List:input_type -> heracles.v1.ListRequest
+	6,  // 56: heracles.v1.ControlService.Build:input_type -> heracles.v1.BuildRequest
+	7,  // 57: heracles.v1.ControlService.Deploy:input_type -> heracles.v1.DeployRequest
+	8,  // 58: heracles.v1.ControlService.CheckScenario:input_type -> heracles.v1.CheckScenarioRequest
+	12, // 59: heracles.v1.ControlService.Destroy:input_type -> heracles.v1.DestroyRequest
+	13, // 60: heracles.v1.ControlService.Pause:input_type -> heracles.v1.PauseRequest
+	15, // 61: heracles.v1.ControlService.Resume:input_type -> heracles.v1.ResumeRequest
+	17, // 62: heracles.v1.ControlService.Status:input_type -> heracles.v1.StatusRequest
+	18, // 63: heracles.v1.ControlService.Events:input_type -> heracles.v1.EventsRequest
+	38, // 64: heracles.v1.ControlService.Logs:input_type -> heracles.v1.LogsRequest
+	19, // 65: heracles.v1.ControlService.RestartNode:input_type -> heracles.v1.RestartNodeRequest
+	21, // 66: heracles.v1.ControlService.StopNode:input_type -> heracles.v1.StopNodeRequest
+	25, // 67: heracles.v1.ControlService.RemoveNode:input_type -> heracles.v1.RemoveNodeRequest
+	27, // 68: heracles.v1.ControlService.Snapshot:input_type -> heracles.v1.SnapshotRequest
+	29, // 69: heracles.v1.ControlService.RestoreSnapshot:input_type -> heracles.v1.RestoreSnapshotRequest
+	31, // 70: heracles.v1.ControlService.ListSnapshots:input_type -> heracles.v1.ListSnapshotsRequest
+	34, // 71: heracles.v1.ControlService.Metrics:input_type -> heracles.v1.MetricsRequest
+	23, // 72: heracles.v1.ControlService.ConditionLink:input_type -> heracles.v1.ConditionLinkRequest
+	36, // 73: heracles.v1.ControlService.SignalDiagnostics:input_type -> heracles.v1.SignalDiagnosticsRequest
+	48, // 74: heracles.v1.ControlService.ListDockerResources:input_type -> heracles.v1.ListDockerResourcesRequest
+	55, // 75: heracles.v1.ControlService.PruneDocker:input_type -> heracles.v1.PruneDockerRequest
+	57, // 76: heracles.v1.ControlService.RemoveDockerResource:input_type -> heracles.v1.RemoveDockerResourceRequest
+	76, // 77: heracles.v1.ControlService.DownloadDeployLog:input_type -> heracles.v1.DownloadDeployLogRequest
+	59, // 78: heracles.v1.ControlService.ListObservedRuns:input_type -> heracles.v1.ListObservedRunsRequest
+	66, // 79: heracles.v1.ControlService.GetObservedRun:input_type -> heracles.v1.GetObservedRunRequest
+	69, // 80: heracles.v1.ControlService.DownloadObservedFile:input_type -> heracles.v1.DownloadObservedFileRequest
+	71, // 81: heracles.v1.ControlService.DownloadObservedRun:input_type -> heracles.v1.DownloadObservedRunRequest
+	74, // 82: heracles.v1.ControlService.DeleteObservedRuns:input_type -> heracles.v1.DeleteObservedRunsRequest
+	77, // 83: heracles.v1.ControlService.GetConfig:input_type -> heracles.v1.GetConfigRequest
+	81, // 84: heracles.v1.ControlService.PutConfig:input_type -> heracles.v1.PutConfigRequest
+	39, // 85: heracles.v1.ControlService.List:output_type -> heracles.v1.ListResponse
+	44, // 86: heracles.v1.ControlService.Build:output_type -> heracles.v1.Event
+	44, // 87: heracles.v1.ControlService.Deploy:output_type -> heracles.v1.Event
+	9,  // 88: heracles.v1.ControlService.CheckScenario:output_type -> heracles.v1.CheckScenarioResponse
+	44, // 89: heracles.v1.ControlService.Destroy:output_type -> heracles.v1.Event
+	14, // 90: heracles.v1.ControlService.Pause:output_type -> heracles.v1.PauseResponse
+	16, // 91: heracles.v1.ControlService.Resume:output_type -> heracles.v1.ResumeResponse
+	42, // 92: heracles.v1.ControlService.Status:output_type -> heracles.v1.StatusResponse
+	44, // 93: heracles.v1.ControlService.Events:output_type -> heracles.v1.Event
+	46, // 94: heracles.v1.ControlService.Logs:output_type -> heracles.v1.LogsResponse
+	20, // 95: heracles.v1.ControlService.RestartNode:output_type -> heracles.v1.RestartNodeResponse
+	22, // 96: heracles.v1.ControlService.StopNode:output_type -> heracles.v1.StopNodeResponse
+	26, // 97: heracles.v1.ControlService.RemoveNode:output_type -> heracles.v1.RemoveNodeResponse
+	28, // 98: heracles.v1.ControlService.Snapshot:output_type -> heracles.v1.SnapshotResponse
+	30, // 99: heracles.v1.ControlService.RestoreSnapshot:output_type -> heracles.v1.RestoreSnapshotResponse
+	32, // 100: heracles.v1.ControlService.ListSnapshots:output_type -> heracles.v1.ListSnapshotsResponse
+	35, // 101: heracles.v1.ControlService.Metrics:output_type -> heracles.v1.NodeMetrics
+	24, // 102: heracles.v1.ControlService.ConditionLink:output_type -> heracles.v1.ConditionLinkResponse
+	37, // 103: heracles.v1.ControlService.SignalDiagnostics:output_type -> heracles.v1.SignalDiagnosticsResponse
+	49, // 104: heracles.v1.ControlService.ListDockerResources:output_type -> heracles.v1.ListDockerResourcesResponse
+	56, // 105: heracles.v1.ControlService.PruneDocker:output_type -> heracles.v1.PruneDockerResponse
+	58, // 106: heracles.v1.ControlService.RemoveDockerResource:output_type -> heracles.v1.RemoveDockerResourceResponse
+	44, // 107: heracles.v1.ControlService.DownloadDeployLog:output_type -> heracles.v1.Event
+	60, // 108: heracles.v1.ControlService.ListObservedRuns:output_type -> heracles.v1.ListObservedRunsResponse
+	67, // 109: heracles.v1.ControlService.GetObservedRun:output_type -> heracles.v1.GetObservedRunResponse
+	70, // 110: heracles.v1.ControlService.DownloadObservedFile:output_type -> heracles.v1.DownloadObservedFileResponse
+	72, // 111: heracles.v1.ControlService.DownloadObservedRun:output_type -> heracles.v1.DownloadObservedRunResponse
+	75, // 112: heracles.v1.ControlService.DeleteObservedRuns:output_type -> heracles.v1.DeleteObservedRunsResponse
+	78, // 113: heracles.v1.ControlService.GetConfig:output_type -> heracles.v1.GetConfigResponse
+	83, // 114: heracles.v1.ControlService.PutConfig:output_type -> heracles.v1.PutConfigResponse
+	85, // [85:115] is the sub-list for method output_type
+	55, // [55:85] is the sub-list for method input_type
+	55, // [55:55] is the sub-list for extension type_name
+	55, // [55:55] is the sub-list for extension extendee
+	0,  // [0:55] is the sub-list for field type_name
 }
 
 func init() { file_heracles_v1_control_proto_init() }

@@ -1,7 +1,7 @@
 import { Button, FieldGroup, NumberField } from '../../../components';
 import { CopyIcon } from '../../../icons';
 import type { SceneLink } from '../topology/TopologyScene';
-import type { Conditioning } from '../topology/types';
+import type { Conditioning } from '../../../api/conditioning';
 
 const LOCKED = 'Stop the scenario to change the conditioning.';
 

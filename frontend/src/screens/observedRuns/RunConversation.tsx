@@ -1,0 +1,31 @@
+import { useState } from 'react';
+import { Conversation } from '../../features/conversation/Conversation';
+import type { ReadRunFile } from '../../features/conversation/reader';
+import { ActorChoice } from './ActorChoice';
+import type { ObservedRun } from './types';
+
+export interface RunConversationProps {
+  run: ObservedRun;
+  /** Reads one file of the run from a byte on. */
+  read: ReadRunFile;
+  /** Whether the tab is the one on screen. */
+  visible: boolean;
+}
+
+/** What the actors of a run said to their models and were answered, one actor at a time. */
+export function RunConversation({ run, read, visible }: RunConversationProps) {
+  const [actor, setActor] = useState(run.actors[0] ?? '');
+  return (
+    <div className="sc-runs-panel">
+      <div className="sc-runs-toolbar">
+        <ActorChoice
+          actors={run.actors}
+          value={actor}
+          onChange={setActor}
+          alone={`Conversation of ${actor}`}
+        />
+      </div>
+      <Conversation actor={actor} read={read} live={run.inProgress} visible={visible} />
+    </div>
+  );
+}

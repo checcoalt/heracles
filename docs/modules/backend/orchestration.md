@@ -17,7 +17,8 @@ classDiagram
         +Destroy(ctx, id) Progress
         +Status(ctx, id) Status
         +Events(ctx, id) Event stream
-        +ListObservedRuns(ctx, id, run) ObservedRun[]
+        +ListObservedRuns(ctx, id) ObservedRun[]
+        +GetObservedRun(ctx, id, run) ObservedRun, FileInfo[]
         +DownloadDeployLog(ctx, id) Event[]
         +PutConfig(ctx, updates, lists, removals) ConfigView, error
     }
@@ -44,6 +45,8 @@ classDiagram
         +Egress
         +Resolver
         +Capturer
+        +PortProbe
+        +Disk
     }
     class RunningScenario {
         +Session
@@ -185,7 +188,9 @@ The record is on disk, so the failure is still there after a backend restart.
 
 ### Observer runs and configuration
 
-`ListObservedRuns` lists the runs of one scenario, or of every scenario, newest first, and marks the one a running scenario still writes. The listing of every scenario leaves out, with a WARN line, one whose directory it may not read. With a run id it reads only that run, without walking the files of the others. `DownloadObservedFile` opens one file of a run and `DownloadObservedRun` the whole run as a gzip-compressed tar (`observer.ArchiveRun`), a snapshot when the run is in progress; both readers close when the request's context ends. `DeleteObservedRuns` refuses the whole request when a named run is in progress; without names, it deletes the runs older than a given time that are not in progress. `PutConfig` applies the edits to a copy of the saved configuration, validates it, and saves it to `config.toml`. The running process keeps its boot configuration until restart.
+`ListObservedRuns` lists the runs of one scenario, or of every scenario, newest first, and `GetObservedRun` returns one with its files. Both say whether a running scenario still writes the run. They ask the registry before they read the run and again after, so a run that ends or is opened meanwhile is reported in progress, never as cut short by a crash. The listing of every scenario leaves out, with a WARN line, one whose directory it may not read. `DownloadObservedFile` opens one file of a run, from any byte on, and `DownloadObservedRun` the whole run as a gzip-compressed tar (`observer.ArchiveRun`), a snapshot when the run is in progress; the caller closes both readers. `DeleteObservedRuns` refuses the whole request when a named run is in progress, and counts one already gone as deleted.
+
+`PutConfig` applies the edits to a copy of the saved configuration, validates it, and saves it to `config.toml`. The running process keeps its boot configuration until restart.
 
 ## Boundaries
 
@@ -218,7 +223,7 @@ flowchart LR
     SC --> ST
 ```
 
-- **Config keys:** it reads, at construction and per deploy, [`[orchestration]`](../../config-reference.md#orchestration) (`evidence_timeout`, `source_lock_warn_after`), [`[deployment]`](../../config-reference.md#deployment), [`[hardware]`](../../config-reference.md#hardware), [`[wireless]`](../../config-reference.md#wireless) (`radio_rename_timeout`, `radio_rename_poll_interval`), [`[signal]`](../../config-reference.md#signal), [`[can]`](../../config-reference.md#can), [`[observer]`](../../config-reference.md#observer), [`[observer.model_proxy]`](../../config-reference.md#observermodel_proxy) (`enabled`, `listen`), and from [`[paths]`](../../config-reference.md#paths) the scenario, node-type and VM directories. `api.address` reaches the hardware manager. The configuration is fixed at boot; `PutConfig` changes only the saved copy.
+- **Config keys:** it reads, at construction and per deploy, [`[orchestration]`](../../config-reference.md#orchestration) (`evidence_timeout`, `source_lock_warn_after`), [`[deployment]`](../../config-reference.md#deployment), [`[hardware]`](../../config-reference.md#hardware), [`[wireless]`](../../config-reference.md#wireless) (`radio_rename_timeout`, `radio_rename_poll_interval`), [`[signal]`](../../config-reference.md#signal), [`[can]`](../../config-reference.md#can), [`[observer]`](../../config-reference.md#observer), [`[diagnostics]`](../../config-reference.md#diagnostics) (`min_free_bytes`), [`[observer.model_proxy]`](../../config-reference.md#observermodel_proxy) (`enabled`, `listen`), and from [`[paths]`](../../config-reference.md#paths) the scenario, node-type and VM directories. `api.address` reaches the hardware manager. The configuration is fixed at boot; `PutConfig` changes only the saved copy.
 - **Host resources:** `var/deploy.log` and `var/failure.json` under each scenario directory, the OPC UA certificates a deploy issues in its `.heracles/pki/`, which leaves the sources and their revision as they are, the observer runs under `observed/`, `config.toml` on `PutConfig`, only the keys that differ from the defaults, and, through the injected ports, Docker, the host's network namespaces, radios, CAN interfaces and hardware ports. `CheckScenario` and `Deploy` probe each published host port through the injected `PortProbe`, which binds it and closes it at once.
 
 ## Invariants and errors
@@ -226,7 +231,7 @@ flowchart LR
 - At most one session per scenario id. The registry check and the registration happen under the scenario's source lock.
 - What a deploy holds (its claims, its snapshot, its observer run) is released before the scenario leaves the registry, but for the claims of one whose teardown left something on the host, which its next deploy takes over.
 - An operation that addresses a running scenario fails with `ErrNotRunning` when it is not running; a second deploy fails with `ErrAlreadyRunning`; a scenario that is not ready fails with `ErrNotDeployable`; a deploy once `Shutdown` has started fails with `ErrShuttingDown`.
-- Operations that start with I/O return the context's error once it has ended; an invalid scenario id is refused before any file is touched.
+- A build, a deploy and a listing return the context's error once it has ended; an invalid scenario id is refused before any file is touched.
 - Every operation that goes through the Docker daemon and fails because the daemon could not be reached at all returns `session.ErrDockerUnreachable` over the adapter's error, as `deployment.DaemonUnreachable` tells it, and one the daemon refused in the resource's present state returns `session.ErrDockerRefused` (`deployment.DaemonRefused`); any other failure, and a context's error, pass unchanged. One helper, `session.DockerError`, marks the error where it enters a public method: the Docker Manager operations (`ListDockerResources`, `PruneDocker`, `RemoveDockerResource`), `OpenPLCProgram` (and through it a check, a deploy's preparation, and the management library's signal listing), and the operations on a running scenario (`Pause`, `Resume`, `RestartNode`, `StopNode`, `RemoveNode`, `ConditionLink`, `Snapshot`, `RestoreSnapshot`, `ListSnapshots`, `Shell`, `Display`, `Logs`, `Metrics`, `Status`). `Build`, `Deploy` and `Destroy` report it as their `Progress`'s `Err`. The text of an unreachable daemon's error starts with "the docker daemon cannot be reached", so a failed session's error event, and the reason `var/failure.json` keeps, name Docker before the step that met it. The startup preflight and sweep belong to `cmd/heracles`, which fails the start naming Docker.
 - `CheckScenario` fails with `ErrScenarioNotFound` for an id with no scenario. `ListSnapshots` fails like `Snapshot`, with `session`'s errors: `ErrNotRunning`, `ErrNodeNotFound`, `ErrNodeNotRunning`, `ErrNotAVMNode`, and `ErrVMNotReady` when the vm's QMP monitor did not answer within `[deployment] vm_monitor_timeout`.
 - `PutConfig` returns `ErrConfigSaveFailed` for a write fault, and a plain error for an invalid edit, so the two can be told apart.

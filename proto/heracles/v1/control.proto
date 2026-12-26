@@ -73,7 +73,8 @@ service ControlService {
   // reversible with Resume.
   rpc Pause(PauseRequest) returns (PauseResponse);
   // Resume restarts every node's container in a paused scenario, bringing it
-  // back to running.
+  // back to running. It answers FAILED_PRECONDITION while the disk of the scenario's
+  // observer run has less free space than observer.min_free_bytes.
   rpc Resume(ResumeRequest) returns (ResumeResponse);
   // Status reports a scenario's phase and, while it is deployed, its run and its
   // nodes. NOT_FOUND for a scenario that does not exist.
@@ -155,23 +156,26 @@ service ControlService {
   rpc DownloadDeployLog(DownloadDeployLogRequest) returns (stream Event);
   // ListObservedRuns lists the observer runs (one per deploy) recorded for
   // one scenario, or for every scenario the backend may read when scenario_id
-  // is empty, newest first.
+  // is empty, newest first. A run whose record cannot be read is among them, with
+  // the reason.
   rpc ListObservedRuns(ListObservedRunsRequest) returns (ListObservedRunsResponse);
-  // ListObservedFiles lists every file of one observer run.
-  rpc ListObservedFiles(ListObservedFilesRequest) returns (ListObservedFilesResponse);
-  // DownloadObservedFile streams one file ListObservedFiles listed, in the
-  // same chunked shape as ManagementService.Export.
+  // GetObservedRun returns one observer run with its files. NOT_FOUND for an unknown
+  // scenario or run.
+  rpc GetObservedRun(GetObservedRunRequest) returns (GetObservedRunResponse);
+  // DownloadObservedFile streams one file GetObservedRun listed, whole or from a
+  // byte on, in the same chunked shape as ManagementService.Export.
   rpc DownloadObservedFile(DownloadObservedFileRequest) returns (stream DownloadObservedFileResponse);
   // DownloadObservedRun streams one observer run's whole directory as a
   // gzip-compressed tar archive, in the same chunked shape as
   // DownloadObservedFile. The archive holds the run's regular files, with
   // paths relative to the run directory. A run still in progress may be
   // downloaded: the archive is then a snapshot of what was on disk when each
-  // file was read. NotFound for an unknown scenario or run.
+  // file was read. A run deleted meanwhile fails the stream. NOT_FOUND for an unknown
+  // scenario or run.
   rpc DownloadObservedRun(DownloadObservedRunRequest) returns (stream DownloadObservedRunResponse);
-  // DeleteObservedRuns deletes observer runs: the ones named, refusing the
-  // whole request when one is still in progress, or, with none named, every
-  // run not in progress that started before older_than.
+  // DeleteObservedRuns deletes the observer runs named, refusing the whole request
+  // with FAILED_PRECONDITION when one is still in progress. One already gone counts
+  // as deleted.
   rpc DeleteObservedRuns(DeleteObservedRunsRequest) returns (DeleteObservedRunsResponse);
   // GetConfig returns the backend's saved configuration (config.toml) and the
   // one the running process uses.
@@ -558,6 +562,10 @@ message StatusResponse {
   string run_id = 3;
   // nodes is the scenario's nodes; empty for a scenario that is not deployed.
   repeated NodeStatus nodes = 4;
+  // pause_reason is why the observer paused the scenario: the disk of its run is
+  // nearly full. One line; empty in any other phase and for a pause a client asked
+  // for.
+  string pause_reason = 5;
 }
 
 // NodeStatus describes one node in a scenario: its name, and what its container is
@@ -779,9 +787,6 @@ message ListObservedRunsRequest {
   // scenario_id is the scenario whose runs to list; empty lists every
   // scenario's.
   string scenario_id = 1;
-  // run_id keeps only the run of that id; empty keeps them all. A run that
-  // does not exist leaves the list empty.
-  string run_id = 2;
 }
 
 // ListObservedRunsResponse carries the runs, newest first.
@@ -795,10 +800,10 @@ message ObservedRun {
   // scenario_id and run_id name the run; run_id is a timestamp id.
   string scenario_id = 1;
   string run_id = 2;
-  // revision is the scenario source revision the run deployed: a
-  // concurrency token, valid only within the backend process that issued
-  // it. source identifies the same sources durably.
-  string revision = 3;
+  // load_error is why the run's record, run.json, could not be read, in one line;
+  // the fields it fills are then empty, but for started. Its files can still be
+  // downloaded, and the run deleted.
+  string load_error = 3;
   // started is when the deploy opened the run.
   google.protobuf.Timestamp started = 4;
   // closed and close_reason record the orderly teardown that ended the run
@@ -808,15 +813,13 @@ message ObservedRun {
   string close_reason = 6;
   // in_progress marks the run a running scenario is still writing.
   bool in_progress = 7;
-  // truncated marks a run that hit the observer's per-run byte budget.
-  bool truncated = 8;
   // notes are what the observer could not collect, one line each.
   repeated string notes = 9;
-  // size_bytes is the total size of the run's files.
+  // size_bytes is the total size of the run's files; for a closed run, as it was at
+  // the close.
   int64 size_bytes = 10;
   // format_version is the version of the run's on-disk layout and record
-  // formats; 0 for a run written before versions existed. A reader refuses
-  // a version it does not know.
+  // formats. A reader refuses a version it does not know.
   uint32 format_version = 11;
   // node_exits are the nodes whose container stopped on its own during the
   // run -- not through a stop, restart, redeploy, pause or teardown -- in
@@ -880,20 +883,23 @@ message NodeExit {
   google.protobuf.Timestamp at = 3;
 }
 
-// ListObservedFilesRequest names the run whose files to list.
-message ListObservedFilesRequest {
+// GetObservedRunRequest names the run to read.
+message GetObservedRunRequest {
   string scenario_id = 1;
   string run_id = 2;
 }
 
-// ListObservedFilesResponse carries the run's files, sorted by path.
-message ListObservedFilesResponse {
-  repeated ObservedFile files = 1;
+// GetObservedRunResponse carries the run and its files, directory by directory in
+// name order.
+message GetObservedRunResponse {
+  ObservedRun run = 1;
+  repeated ObservedFile files = 2;
 }
 
 // ObservedFile is one file of an observer run.
 message ObservedFile {
-  // path is relative to the run directory (e.g. "pcap/plc1/eth0-000001.pcap").
+  // path is relative to the run directory (e.g. "pcap/plc1/eth0-000001.pcap"). A name
+  // a node gave that is not UTF-8 has each such byte as %XX.
   string path = 1;
   // size_bytes is the file's size.
   int64 size_bytes = 2;
@@ -903,8 +909,11 @@ message ObservedFile {
 message DownloadObservedFileRequest {
   string scenario_id = 1;
   string run_id = 2;
-  // path is the file's path, exactly as ListObservedFiles returned it.
+  // path is the file's path, exactly as GetObservedRun returned it.
   string path = 3;
+  // offset is the first byte to stream: the size already read of a file that grows.
+  // Past the end there is nothing.
+  uint64 offset = 4;
 }
 
 // DownloadObservedFileResponse carries one ordered slice of the file's bytes.
@@ -930,18 +939,14 @@ message ObservedRunRef {
   string run_id = 2;
 }
 
-// DeleteObservedRunsRequest selects the runs to delete: the ones named in
-// runs, or, when runs is empty, every run not in progress that started
-// before older_than. A request with neither is invalid.
+// DeleteObservedRunsRequest names the runs to delete; none deletes nothing.
 message DeleteObservedRunsRequest {
   repeated ObservedRunRef runs = 1;
-  google.protobuf.Timestamp older_than = 2;
 }
 
-// DeleteObservedRunsResponse reports what was deleted.
+// DeleteObservedRunsResponse says how much the deleted runs held.
 message DeleteObservedRunsResponse {
-  repeated ObservedRunRef deleted = 1;
-  int64 space_reclaimed_bytes = 2;
+  int64 space_reclaimed_bytes = 1;
 }
 
 // DownloadDeployLogRequest names the scenario whose deploy log to download.

@@ -1,7 +1,7 @@
-import type { TerminalTab } from '../types';
+import type { NodeTabKind, TerminalTab } from '../types';
 
-/** The id of a node's logs or shell tab: the screen opens tabs under these ids. */
-export function nodeTabId(node: string, kind: 'logs' | 'shell'): string {
+/** The id of a node's tab: the screen opens tabs under these ids. */
+export function nodeTabId(node: string, kind: NodeTabKind): string {
   return `${node}-${kind}`;
 }
 
@@ -10,7 +10,13 @@ export function isFixed(tab: TerminalTab): boolean {
   return tab.kind === 'deploy' || tab.kind === 'build';
 }
 
-const FIXED_ORDER: Record<TerminalTab['kind'], number> = { deploy: 0, build: 1, logs: 2, shell: 2 };
+const FIXED_ORDER: Record<TerminalTab['kind'], number> = {
+  deploy: 0,
+  build: 1,
+  logs: 2,
+  shell: 2,
+  conversation: 2,
+};
 
 /**
  * The two groups: the tabs moved to the second group, in the order they were moved, and the

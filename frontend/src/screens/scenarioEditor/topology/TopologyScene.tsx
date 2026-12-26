@@ -16,7 +16,8 @@ import {
 } from './geometry';
 import type { PinTarget } from './NodePin';
 import { TopologyNode, type NodeActions } from './TopologyNode';
-import type { Conditioning, Medium, NodeZoom, TopologyNodeData } from './types';
+import type { Conditioning } from '../../../api/conditioning';
+import type { Medium, NodeZoom, TopologyNodeData } from './types';
 import { bitrateText, busTaps, farEnds } from './wiring';
 import { useHover } from './useHover';
 import './Topology.css';

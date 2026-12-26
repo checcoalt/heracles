@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"sync"
 
 	"heracles/backend/domain/capture"
@@ -36,7 +38,7 @@ var pcapHeader = func() []byte {
 type Captures struct {
 	run    *Run
 	opener capture.Opener
-	warn   func(string)
+	tell   func(string)
 
 	mu      sync.Mutex
 	streams map[string]*stream
@@ -50,24 +52,27 @@ type stream struct {
 	// goroutines still writing to w, including sources already replaced.
 	sources []capture.Source
 	live    int
+	// ended closes when the last of them is done.
+	ended chan struct{}
 }
 
 // NewCaptures returns an empty capture set recording into run through
-// opener; warn reports a capture that could not start or broke off.
-func NewCaptures(run *Run, opener capture.Opener, warn func(string)) *Captures {
-	return &Captures{run: run, opener: opener, warn: warn, streams: map[string]*stream{}}
+// opener; tell reports a capture that could not start or broke off, and the frames
+// that are missing.
+func NewCaptures(run *Run, opener capture.Opener, tell func(string)) *Captures {
+	return &Captures{run: run, opener: opener, tell: tell, streams: map[string]*stream{}}
 }
 
 // Start opens the captures of every target and records them until Stop. An
 // endpoint already captured keeps its stream: the new sources start before
-// the old ones close, so a change of conditioning loses no frame. A target
+// the old ones stop, so a change of conditioning loses no frame. A target
 // that cannot be opened is reported and skipped. ctx carries the logger the
 // sources trace through.
 func (c *Captures) Start(ctx context.Context, targets []capture.Target) {
 	for _, t := range targets {
 		srcs, err := c.open(ctx, t)
 		if err != nil {
-			c.warn(fmt.Sprintf("observer: cannot capture %s/%s: %v", t.Node, t.Iface, err))
+			c.tell(fmt.Sprintf("%s/%s cannot be captured: %v", t.Node, t.Iface, err))
 			continue
 		}
 		key, st, old := c.attach(t, srcs)
@@ -77,11 +82,11 @@ func (c *Captures) Start(ctx context.Context, targets []capture.Target) {
 			go func(src capture.Source) {
 				defer c.wg.Done()
 				c.record(t, src, st)
-				c.noteDropped(ctx, t, src)
+				c.tellDropped(t, src)
 				c.release(key, st)
 			}(src)
 		}
-		closeAll(old)
+		stopAll(old)
 	}
 }
 
@@ -94,7 +99,7 @@ func (c *Captures) attach(t capture.Target, srcs []capture.Source) (string, *str
 	defer c.mu.Unlock()
 	st, ok := c.streams[key]
 	if !ok {
-		st = &stream{w: c.run.newChunkWriter(pcapDir+"/"+t.Node, t.Iface, pcapExt, pcapHeader)}
+		st = &stream{w: c.run.newChunkWriter(pcapDir+"/"+t.Node, t.Iface, pcapExt, pcapHeader, c.tell), ended: make(chan struct{})}
 		c.streams[key] = st
 	}
 	old := st.sources
@@ -134,31 +139,24 @@ func (c *Captures) release(key string, st *stream) {
 	if st.live > 0 {
 		return
 	}
-	if err := st.w.close(); err != nil {
-		c.warn(err.Error())
-	}
+	st.w.close()
+	close(st.ended)
 	if c.streams[key] == st {
 		delete(c.streams, key)
 	}
 }
 
-// noteDropped closes src and notes in run.json how many of t's frames the
-// kernel discarded before they were read, if any.
-func (c *Captures) noteDropped(ctx context.Context, t capture.Target, src capture.Source) {
+// tellDropped closes src and tells how many of t's frames the kernel discarded before
+// they were read, if any.
+func (c *Captures) tellDropped(t capture.Target, src capture.Source) {
 	_ = src.Close()
-	n := src.Dropped()
-	if n == 0 {
-		return
-	}
-	msg := fmt.Sprintf("%d frames missing from the capture of %s/%s: they came faster than they could be recorded", n, t.Node, t.Iface)
-	c.warn("observer: " + msg)
-	if err := c.run.Note(ctx, msg); err != nil {
-		c.warn(err.Error())
+	if n := src.Dropped(); n > 0 {
+		c.tell(fmt.Sprintf("%d frames missing from the capture of %s/%s: they came faster than they could be recorded", n, t.Node, t.Iface))
 	}
 }
 
-// record copies frames from src to st's pcap until src fails or the run's
-// budget is spent. A source that ends without being closed is reported.
+// record copies frames from src to st's pcap until src fails. A source that ends
+// without being closed is reported.
 func (c *Captures) record(t capture.Target, src capture.Source, st *stream) {
 	var buf bytes.Buffer
 	pw := pcapgo.NewWriterNanos(&buf)
@@ -166,7 +164,7 @@ func (c *Captures) record(t capture.Target, src capture.Source, st *stream) {
 		p, err := src.ReadPacket()
 		if err != nil {
 			if !errors.Is(err, os.ErrClosed) {
-				c.warn(fmt.Sprintf("observer: capture %s/%s ended: %v", t.Node, t.Iface, err))
+				c.tell(fmt.Sprintf("the capture of %s/%s ended: %v", t.Node, t.Iface, err))
 			}
 			return
 		}
@@ -174,48 +172,52 @@ func (c *Captures) record(t capture.Target, src capture.Source, st *stream) {
 		buf.Reset()
 		ci := gopacket.CaptureInfo{Timestamp: p.Timestamp, CaptureLength: len(p.Data), Length: p.Length}
 		if err := pw.WritePacket(ci, p.Data); err != nil {
-			c.warn(fmt.Sprintf("observer: encode frame of %s/%s: %v", t.Node, t.Iface, err))
+			c.tell(fmt.Sprintf("a frame of %s/%s cannot be encoded: %v", t.Node, t.Iface, err))
 			continue
 		}
-		if err := st.w.write(buf.Bytes()); err != nil {
-			if !errors.Is(err, ErrTruncated) {
-				c.warn(fmt.Sprintf("observer: capture %s/%s stopped: %v", t.Node, t.Iface, err))
-			}
-			return
-		}
+		st.w.write(buf.Bytes())
 	}
 }
 
-// StopTargets closes the sources of the targets' endpoints, so the observer
-// holds no socket in a namespace about to go away.
+// StopTargets ends the captures of the targets' endpoints and waits until what they
+// received is written, so the observer holds no socket in a namespace about to go away.
 func (c *Captures) StopTargets(targets []capture.Target) {
 	c.mu.Lock()
-	var sources []capture.Source
+	var streams []*stream
 	for _, t := range targets {
 		if st := c.streams[t.Node+"/"+t.Iface]; st != nil {
-			sources = append(sources, st.sources...)
-			st.sources = nil
+			streams = append(streams, st)
 		}
 	}
 	c.mu.Unlock()
-	closeAll(sources)
+	c.end(streams)
 }
 
-// Stop closes every capture and waits for its writer to finish.
+// Stop ends every capture and waits until what they received is written.
 func (c *Captures) Stop() {
 	c.mu.Lock()
-	var sources []capture.Source
-	for _, st := range c.streams {
-		sources = append(sources, st.sources...)
-	}
+	streams := slices.Collect(maps.Values(c.streams))
 	c.mu.Unlock()
-	closeAll(sources)
+	c.end(streams)
 	c.wg.Wait()
 }
 
-// closeAll closes every source; a close error leaves nothing to undo.
-func closeAll(sources []capture.Source) {
+// end stops the sources of streams, all at once, and waits for their writers.
+func (c *Captures) end(streams []*stream) {
+	for _, st := range streams {
+		c.mu.Lock()
+		sources := st.sources
+		c.mu.Unlock()
+		stopAll(sources)
+	}
+	for _, st := range streams {
+		<-st.ended
+	}
+}
+
+// stopAll stops every source; its recording goroutine closes it once it is read out.
+func stopAll(sources []capture.Source) {
 	for _, src := range sources {
-		_ = src.Close()
+		src.Stop()
 	}
 }

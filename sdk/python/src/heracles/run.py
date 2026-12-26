@@ -12,7 +12,6 @@ from heracles.connection import Connection
 from heracles.errors import (
     HeraclesError,
     InvalidArgumentError,
-    NotFoundError,
     UnsupportedFormatError,
 )
 from heracles.signals import SignalSeries
@@ -52,9 +51,8 @@ class NodeExit:
 class Source:
     """What a run deployed, by content and commit.
 
-    Unlike the revision, a token valid only within the backend process that
-    issued it, a source compares across processes and machines: the same
-    content always has the same tree.
+    A source compares across processes and machines: the same content always
+    has the same tree.
     """
 
     #: Git tree id of the deployed sources, the shared node types inlined.
@@ -98,11 +96,13 @@ class RunInfo:
 
     scenario_id: str
     run_id: str
-    #: The scenario source revision the run deployed: an opaque token.
-    revision: str
+    #: Why the run's record could not be read, and what it fills is empty; empty when
+    #: it could.
+    load_error: str
     #: What the run deployed, by content and commit; None when not identified.
     source: Source | None
-    started: datetime
+    #: None for a run whose record cannot be read and whose id tells no time.
+    started: datetime | None
     #: When the simulated nodes took their first step; None for a run that
     #: ended before the scenario was ready.
     start: Start | None
@@ -112,12 +112,11 @@ class RunInfo:
     close_reason: str
     #: True while the scenario is still writing the run.
     in_progress: bool
-    #: True once the run hit the observer's byte budget and its streams stopped.
-    truncated: bool
     #: What the observer could not collect, one line each.
     notes: tuple[str, ...]
+    #: The total size of the run's files; of a closed run, as it was at the close.
     size_bytes: int
-    #: The run's layout version; 0 for a run recorded before versions existed.
+    #: The run's layout version.
     format_version: int
     #: The nodes whose container stopped on its own, in the order they stopped.
     node_exits: tuple[NodeExit, ...]
@@ -130,14 +129,13 @@ class RunInfo:
         return cls(
             scenario_id=msg.scenario_id,
             run_id=msg.run_id,
-            revision=msg.revision,
+            load_error=msg.load_error,
             source=Source.from_proto(msg.source) if msg.HasField("source") else None,
-            started=msg.started.ToDatetime(tzinfo=UTC),
+            started=msg.started.ToDatetime(tzinfo=UTC) if msg.HasField("started") else None,
             start=Start.from_proto(msg.start) if msg.HasField("start") else None,
             closed=msg.closed.ToDatetime(tzinfo=UTC) if msg.HasField("closed") else None,
             close_reason=msg.close_reason,
             in_progress=msg.in_progress,
-            truncated=msg.truncated,
             notes=tuple(msg.notes),
             size_bytes=msg.size_bytes,
             format_version=msg.format_version,
@@ -161,38 +159,24 @@ class FileInfo:
 class Pruned:
     """What a deletion of runs removed."""
 
-    #: Each deleted run as ``(scenario_id, run_id)``.
+    #: Each deleted run as ``(scenario_id, run_id)``; one already gone counts.
     deleted: tuple[tuple[str, str], ...]
     bytes_freed: int
 
-    @classmethod
-    def from_proto(cls, msg: control_pb2.DeleteObservedRunsResponse) -> Pruned:
-        """Build the result from a ``DeleteObservedRunsResponse``."""
-        deleted = tuple((ref.scenario_id, ref.run_id) for ref in msg.deleted)
-        return cls(deleted=deleted, bytes_freed=msg.space_reclaimed_bytes)
 
-
-def delete_runs(
-    conn: Connection,
-    refs: Iterable[tuple[str, str]],
-    older_than: datetime | None,
-) -> Pruned:
-    """Delete the named runs, or every closed run older than a time, on any scenario."""
+def delete_runs(conn: Connection, refs: Iterable[tuple[str, str]]) -> Pruned:
+    """Delete the runs named as ``(scenario_id, run_id)``, on any scenario."""
+    deleted = tuple(refs)
     request = control_pb2.DeleteObservedRunsRequest(
-        runs=[control_pb2.ObservedRunRef(scenario_id=s, run_id=r) for s, r in refs]
+        runs=[control_pb2.ObservedRunRef(scenario_id=s, run_id=r) for s, r in deleted]
     )
-    if older_than is not None:
-        # protobuf would read a datetime without a zone as UTC
-        request.older_than.FromDatetime(older_than.astimezone(UTC))
-    return Pruned.from_proto(conn.call(conn.control.DeleteObservedRuns, request))
+    freed = conn.call(conn.control.DeleteObservedRuns, request).space_reclaimed_bytes
+    return Pruned(deleted=deleted, bytes_freed=freed)
 
 
-def list_runs(conn: Connection, scenario_id: str, run_id: str = "") -> list[Run]:
-    """List the runs of one scenario, or of every scenario for an empty id, newest first.
-
-    A ``run_id`` keeps only that run.
-    """
-    request = control_pb2.ListObservedRunsRequest(scenario_id=scenario_id, run_id=run_id)
+def list_runs(conn: Connection, scenario_id: str) -> list[Run]:
+    """List the runs of one scenario, or of every scenario for an empty id, newest first."""
+    request = control_pb2.ListObservedRunsRequest(scenario_id=scenario_id)
     runs = conn.call(conn.control.ListObservedRuns, request).runs
     return [Run(conn, msg.scenario_id, msg.run_id, RunInfo.from_proto(msg)) for msg in runs]
 
@@ -224,20 +208,25 @@ class Run:
         """Read the run's metadata again, e.g. once its scenario was destroyed.
 
         Raises:
-            NotFoundError: When the backend lists no such run.
+            NotFoundError: When the backend has no such run.
         """
-        for run in list_runs(self._conn, self.scenario_id, self.run_id):
-            self._info = run.info
-            return run.info
-        raise NotFoundError(f"run {self.run_id!r} of scenario {self.scenario_id!r} not found")
+        self._info = RunInfo.from_proto(self._read().run)
+        return self._info
 
     def files(self, prefix: str = "") -> list[FileInfo]:
-        """List the run's files whose path starts with ``prefix``, sorted by path."""
-        request = control_pb2.ListObservedFilesRequest(
+        """List the run's files whose path starts with ``prefix``, directory by directory."""
+        listing = self._read().files
+        return [FileInfo(f.path, f.size_bytes) for f in listing if f.path.startswith(prefix)]
+
+    def _read(self) -> control_pb2.GetObservedRunResponse:
+        """Read the run's metadata and files from the backend."""
+        request = control_pb2.GetObservedRunRequest(
             scenario_id=self.scenario_id, run_id=self.run_id
         )
-        listing = self._conn.call(self._conn.control.ListObservedFiles, request).files
-        return [FileInfo(f.path, f.size_bytes) for f in listing if f.path.startswith(prefix)]
+        response: control_pb2.GetObservedRunResponse = self._conn.call(
+            self._conn.control.GetObservedRun, request
+        )
+        return response
 
     def stream(self, path: str) -> Generator[bytes, None, None]:
         """Yield one file of the run in chunks; closing the iterator early cancels the download."""
@@ -330,7 +319,7 @@ class Run:
 
     def delete(self) -> Pruned:
         """Delete the run; the run of a running scenario is refused (FailedPreconditionError)."""
-        return delete_runs(self._conn, [(self.scenario_id, self.run_id)], None)
+        return delete_runs(self._conn, [(self.scenario_id, self.run_id)])
 
     def _require_format(self) -> None:
         """Refuse to parse a run recorded in a layout this SDK does not read."""

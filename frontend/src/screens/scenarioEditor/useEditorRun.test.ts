@@ -434,6 +434,26 @@ describe('useEditorRun', () => {
     expect(calls.check).toHaveBeenCalledTimes(2);
   });
 
+  it('tells why the observer paused the run, and keeps the id of the last run after its end', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    calls.held.phase = 'paused';
+    calls.held.pauseReason = 'the disk has 1.9 GiB free';
+    calls.held.runId = '20261213T101455Z';
+    const { result } = setup({ initial: { phase: 'paused' } }, calls);
+    await waitFor(() => {
+      expect(result.current.run.pauseReason).toBe('the disk has 1.9 GiB free');
+    });
+    expect(result.current.runId).toBe('20261213T101455Z');
+    calls.held.phase = 'stopped';
+    delete calls.held.pauseReason;
+    delete calls.held.runId;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.run).not.toHaveProperty('pauseReason');
+    expect(result.current.runId).toBe('20261213T101455Z');
+  });
+
   it('keeps what it shows when a read fails', async () => {
     const calls = sampleRunCalls(0, NODES);
     calls.state = () => Promise.reject(new Error('offline'));

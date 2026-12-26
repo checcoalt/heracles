@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,13 +17,17 @@ import (
 // at is the fixed instant every run test opens at.
 var at = time.Date(2026, 10, 7, 15, 30, 12, 0, time.UTC)
 
-// testLimits are generous limits no run test reaches.
-var testLimits = Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30}
+// testChunk is a chunk size no run test reaches.
+const testChunk = 1 << 20
 
 // mustReadRecord parses dir's run.json.
-func mustReadRecord(t *testing.T, dir string) record {
+func mustReadRecord(t *testing.T, dir string) Record {
 	t.Helper()
-	rec, err := readRecord(dir)
+	var rec Record
+	data, err := os.ReadFile(filepath.Join(dir, runFile))
+	if err == nil {
+		err = json.Unmarshal(data, &rec)
+	}
 	if err != nil {
 		t.Fatalf("read %s: %v", runFile, err)
 	}
@@ -36,7 +38,7 @@ func mustReadRecord(t *testing.T, dir string) record {
 // observed/, and a run.json with no closing yet.
 func TestOpenWritesRun(t *testing.T) {
 	scenarioDir := t.TempDir()
-	r, err := Open(t.Context(), scenarioDir, "plant", "rev-1", nil, at, testLimits)
+	r, err := Open(t.Context(), scenarioDir, "plant", nil, at, testChunk)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -44,8 +46,8 @@ func TestOpenWritesRun(t *testing.T) {
 		t.Fatalf("run = %q at %q", r.ID, r.Dir)
 	}
 	got := mustReadRecord(t, r.Dir)
-	want := record{FormatVersion: FormatVersion, ID: r.ID, Scenario: "plant", Revision: "rev-1", Started: at}
-	if got.FormatVersion != want.FormatVersion || got.ID != want.ID || got.Scenario != want.Scenario || got.Revision != want.Revision || !got.Started.Equal(at) || got.Closed != nil {
+	want := Record{FormatVersion: FormatVersion, ID: r.ID, Scenario: "plant", Started: at}
+	if got.FormatVersion != want.FormatVersion || got.ID != want.ID || got.Scenario != want.Scenario || !got.Started.Equal(at) || got.Closed != nil {
 		t.Fatalf("record = %+v, want %+v", got, want)
 	}
 }
@@ -56,7 +58,7 @@ func TestOpenWritesRun(t *testing.T) {
 func TestOpenRecordsSource(t *testing.T) {
 	scenarioDir := t.TempDir()
 	source := &Source{Tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904", Commit: "0123456789abcdef0123456789abcdef01234567", Clean: true}
-	r, err := Open(t.Context(), scenarioDir, "plant", "rev-1", source, at, testLimits)
+	r, err := Open(t.Context(), scenarioDir, "plant", source, at, testChunk)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -67,7 +69,7 @@ func TestOpenRecordsSource(t *testing.T) {
 	if err != nil || len(runs) != 1 || runs[0].Source == nil || *runs[0].Source != *source {
 		t.Fatalf("ListRuns = %+v, %v", runs, err)
 	}
-	bare, err := Open(t.Context(), t.TempDir(), "plant", "rev-1", nil, at, testLimits)
+	bare, err := Open(t.Context(), t.TempDir(), "plant", nil, at, testChunk)
 	if err != nil {
 		t.Fatalf("Open without a source: %v", err)
 	}
@@ -85,15 +87,15 @@ func TestOpenRecordsSource(t *testing.T) {
 // ids, the second suffixed.
 func TestOpenSameSecondGetsSuffix(t *testing.T) {
 	scenarioDir := t.TempDir()
-	first, err := Open(t.Context(), scenarioDir, "plant", "r", nil, at, testLimits)
+	first, err := Open(t.Context(), scenarioDir, "plant", nil, at, testChunk)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := Open(t.Context(), scenarioDir, "plant", "r", nil, at, testLimits)
+	second, err := Open(t.Context(), scenarioDir, "plant", nil, at, testChunk)
 	if err != nil {
 		t.Fatal(err)
 	}
-	third, err := Open(t.Context(), scenarioDir, "plant", "r", nil, at, testLimits)
+	third, err := Open(t.Context(), scenarioDir, "plant", nil, at, testChunk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +107,7 @@ func TestOpenSameSecondGetsSuffix(t *testing.T) {
 // TestCloseRecordsReason checks Close writes when and why the run ended, and
 // leaves no temporary file behind.
 func TestCloseRecordsReason(t *testing.T) {
-	r, err := Open(t.Context(), t.TempDir(), "plant", "r", nil, at, testLimits)
+	r, err := Open(t.Context(), t.TempDir(), "plant", nil, at, testChunk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +129,7 @@ func TestCloseRecordsReason(t *testing.T) {
 // run.json, in order, and reads back through ReadRun.
 func TestRecordNodeExitKeepsEveryExit(t *testing.T) {
 	scenarioDir := t.TempDir()
-	r, err := Open(t.Context(), scenarioDir, "plant", "r", nil, at, testLimits)
+	r, err := Open(t.Context(), scenarioDir, "plant", nil, at, testChunk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +163,7 @@ func TestRecordNodeExitKeepsEveryExit(t *testing.T) {
 // through ReadRun, and is absent from a run that never recorded one.
 func TestRecordStartWritesBothClocks(t *testing.T) {
 	scenarioDir := t.TempDir()
-	r, err := Open(t.Context(), scenarioDir, "plant", "r", nil, at, testLimits)
+	r, err := Open(t.Context(), scenarioDir, "plant", nil, at, testChunk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +201,7 @@ func TestRecordStartWritesBothClocks(t *testing.T) {
 // ReadRun.
 func TestRecordConditioningKeepsEveryChange(t *testing.T) {
 	scenarioDir := t.TempDir()
-	r, err := Open(t.Context(), scenarioDir, "plant", "r", nil, at, testLimits)
+	r, err := Open(t.Context(), scenarioDir, "plant", nil, at, testChunk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +238,7 @@ func TestOpenErrors(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(t.Context(), file, "plant", "r", nil, at, testLimits); err == nil {
+	if _, err := Open(t.Context(), file, "plant", nil, at, testChunk); err == nil {
 		t.Fatal("Open succeeded under a regular file")
 	}
 
@@ -246,7 +248,7 @@ func TestOpenErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	if os.Geteuid() != 0 {
-		if _, err := Open(t.Context(), dir, "plant", "r", nil, at, testLimits); err == nil {
+		if _, err := Open(t.Context(), dir, "plant", nil, at, testChunk); err == nil {
 			t.Fatal("Open succeeded in a read-only observed/")
 		}
 	}
@@ -254,7 +256,7 @@ func TestOpenErrors(t *testing.T) {
 
 // TestCloseWriteError checks Close reports a run.json it cannot rewrite.
 func TestCloseWriteError(t *testing.T) {
-	r, err := Open(t.Context(), t.TempDir(), "plant", "r", nil, at, testLimits)
+	r, err := Open(t.Context(), t.TempDir(), "plant", nil, at, testChunk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,51 +265,6 @@ func TestCloseWriteError(t *testing.T) {
 	}
 	if err := r.Close(t.Context(), CloseFailed, at); err == nil {
 		t.Fatal("Close succeeded without its directory")
-	}
-}
-
-// TestRecordNodeExitCountsAgainstTheBudget stops recording run.json entries
-// once the run's budget is spent.
-func TestRecordNodeExitCountsAgainstTheBudget(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 100})
-	at := time.Unix(1_700_000_000, 0)
-	if err := r.RecordNodeExit(t.Context(), "plc", 1, at); err != nil {
-		t.Fatalf("first exit: %v", err)
-	}
-	var err error
-	for range 10 {
-		if err = r.RecordNodeExit(t.Context(), "plc", 1, at); err != nil {
-			break
-		}
-	}
-	if !errors.Is(err, ErrTruncated) {
-		t.Fatalf("exits past the budget = %v, want ErrTruncated", err)
-	}
-	if err := r.RecordConditioning(t.Context(), ConditioningChange{Node: "plc", Iface: "eth0", At: at}); !errors.Is(err, ErrTruncated) {
-		t.Fatalf("change past the budget = %v, want ErrTruncated", err)
-	}
-}
-
-// TestReserveRefusesWhatCannotFit checks a reservation larger than what is
-// left, or negative, is refused and marks the run truncated, even when its
-// size would overflow the byte counter.
-func TestReserveRefusesWhatCannotFit(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 100})
-	if !r.Reserve(10) {
-		t.Fatal("a reservation within the budget was refused")
-	}
-	if r.Reserve(math.MaxInt64) {
-		t.Fatal("a reservation overflowing the counter was granted")
-	}
-	if r.Reserve(1) {
-		t.Fatal("a reservation after the budget ran out was granted")
-	}
-	if !mustReadRecord(t, r.Dir).Truncated {
-		t.Fatal("run.json not marked truncated")
-	}
-	fresh := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 100})
-	if fresh.Reserve(-50) {
-		t.Fatal("a negative reservation was granted")
 	}
 }
 
@@ -326,7 +283,7 @@ func TestRewriteFailsWhenRunJSONIsBlocked(t *testing.T) {
 	}
 	for name, record := range records {
 		t.Run(name, func(t *testing.T) {
-			r := openTestRun(t, testLimits)
+			r := openTestRun(t, testChunk)
 			target := filepath.Join(r.Dir, runFile)
 			if err := os.Remove(target); err != nil {
 				t.Fatal(err)
@@ -344,7 +301,7 @@ func TestRewriteFailsWhenRunJSONIsBlocked(t *testing.T) {
 // TestCloseFirstWins checks a second Close leaves run.json's closing as the
 // first one wrote it and returns nil.
 func TestCloseFirstWins(t *testing.T) {
-	r := openTestRun(t, testLimits)
+	r := openTestRun(t, testChunk)
 	if err := r.Close(t.Context(), CloseDestroy, at); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -364,7 +321,7 @@ func TestTracesThroughTheContextLogger(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: logging.LevelTrace}))
 	ctx := logging.IntoContext(t.Context(), logger)
 	scenarioDir := t.TempDir()
-	r, err := Open(ctx, scenarioDir, "plant", "r", nil, at, testLimits)
+	r, err := Open(ctx, scenarioDir, "plant", nil, at, testChunk)
 	if err != nil {
 		t.Fatal(err)
 	}

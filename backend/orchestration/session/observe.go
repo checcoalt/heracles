@@ -11,6 +11,7 @@ import (
 	"heracles/backend/domain/capture"
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/signalloop"
+	"heracles/backend/logging"
 	"heracles/backend/orchestration/observer"
 	"heracles/backend/schema"
 )
@@ -24,7 +25,7 @@ func (s *Session) startObserving(ctx context.Context, links []schema.Link, netns
 		s.captures.Start(ctx, capture.Targets(links, netnsByNode))
 	}
 	if s.run != nil && len(s.cfg.Scenario.Signals) > 0 {
-		sampler := s.run.StartSignalSampler(s.cfg.SignalSampleInterval, sampleClock, s.sampleSignals, s.observerWarning)
+		sampler := s.run.StartSignalSampler(s.cfg.SignalSampleInterval, sampleClock, s.sampleSignals, s.tellRun)
 		s.mu.Lock()
 		s.signals = sampler
 		s.mu.Unlock()
@@ -54,8 +55,12 @@ func sampleClock() (time.Time, time.Duration, error) {
 }
 
 // sampleSignals reads every declared signal from the medium, keyed by id; a
-// signal the medium does not hold yet is left out of the tick.
+// signal the medium does not hold yet is left out of the tick. A paused scenario,
+// whose signals stand still, gives nil.
 func (s *Session) sampleSignals() map[string]observer.SignalSample {
+	if s.Phase() == PhasePaused {
+		return nil
+	}
 	out := make(map[string]observer.SignalSample, len(s.cfg.Scenario.Signals))
 	for _, sig := range s.cfg.Scenario.Signals {
 		if value, seq, ok := s.sigMgr.Read(sig.ID); ok {
@@ -68,9 +73,9 @@ func (s *Session) sampleSignals() map[string]observer.SignalSample {
 // recapture starts the captures of links again after they were rewired or
 // their conditioning changed, which moves an endpoint's transmissions onto
 // its tap or back; netnsByNode holds the namespaces of the links' nodes now.
-// Each endpoint's stream continues.
+// Each endpoint's stream continues. Captures that wait for a resume stay stopped.
 func (s *Session) recapture(ctx context.Context, links []schema.Link, netnsByNode map[string]string) {
-	if s.captures != nil {
+	if s.captures != nil && !s.uncaptured {
 		s.captures.Start(ctx, capture.Targets(links, netnsByNode))
 	}
 }
@@ -140,9 +145,9 @@ func observedPaths(n schema.Node, workspace string) []string {
 
 // closeMedia writes out and closes the CAN recordings; a no-op for a
 // session with no run.
-func (s *Session) closeMedia(ctx context.Context) {
+func (s *Session) closeMedia() {
 	if s.mediaRec != nil {
-		s.mediaRec.Close(ctx)
+		s.mediaRec.Close()
 	}
 }
 
@@ -222,6 +227,11 @@ func (s *Session) noteInRun(ctx context.Context, msg string) {
 	if err := s.run.Note(ctx, msg); err != nil {
 		s.observerWarning(err.Error())
 	}
+}
+
+// tellRun is observerFailure for the observer's collectors, which work on their own.
+func (s *Session) tellRun(msg string) {
+	s.observerFailure(logging.IntoContext(context.Background(), s.cfg.Logger), msg)
 }
 
 // observerFailure reports something the observer could not collect, as a

@@ -376,6 +376,16 @@ describe('ScenarioEditor run', () => {
     expect(onBuild).toHaveBeenCalledOnce();
   });
 
+  it('says why the observer paused the scenario, with the way to free space', () => {
+    const paused = { phase: 'paused', record: true } as const;
+    const { rerenderWith } = renderEditor({ run: { ...paused, pauseReason: 'the disk has 1.9 GiB free' } });
+    const canvas = screen.getByRole('region', { name: 'Topology canvas' });
+    expect(within(canvas).getByText('Paused: the disk of the recorded runs is nearly full.')).toBeTruthy();
+    expect(within(canvas).getByText(/the disk has 1.9 GiB free/)).toBeTruthy();
+    rerenderWith({ run: paused });
+    expect(within(canvas).queryByText(/nearly full/)).toBeNull();
+  });
+
   it('keeps edits locally when the backend is down, and retries on request', async () => {
     const onRetryConnection = vi.fn();
     renderEditor({ online: false, actions: { ...NO_ACTIONS, onRetryConnection } });

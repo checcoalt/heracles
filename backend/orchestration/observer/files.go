@@ -3,6 +3,7 @@ package observer
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,13 +11,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
+	"unicode/utf8"
 
 	"heracles/backend/logging"
 )
-
-// tarBlock is the size of a tar header block, charged to the budget for
-// every archive entry so empty entries are not free.
-const tarBlock = 512
 
 // filesDir holds what was copied out of the containers:
 // files/<node>/<the path inside the container>.
@@ -32,9 +31,8 @@ const specsDir = "specs"
 
 // RecordSeed records content, the exact bytes copied into node's container at
 // containerPath, under seeds/<node>/ at the same path. The first copy to a
-// path wins; a later one of different bytes is noted in run.json. The content
-// counts against the run's budget; past it the result is ErrTruncated. ctx
-// carries the logger.
+// path wins; a later one of different bytes is noted in run.json. ctx carries the
+// logger.
 func (r *Run) RecordSeed(ctx context.Context, node, containerPath string, content []byte) error {
 	target, ok := entryTarget(filepath.Join(r.Dir, seedsDir, node), containerPath)
 	if !ok {
@@ -45,9 +43,7 @@ func (r *Run) RecordSeed(ctx context.Context, node, containerPath string, conten
 
 // RecordSpec records content, a file the deploy compiled for a node, under
 // specs/ with the name it has in var/specs/. As for seeds, the first version
-// wins and a different later one is noted in run.json. The content counts
-// against the run's budget; past it the result is ErrTruncated. ctx carries
-// the logger.
+// wins and a different later one is noted in run.json. ctx carries the logger.
 func (r *Run) RecordSpec(ctx context.Context, name string, content []byte) error {
 	target, ok := entryTarget(filepath.Join(r.Dir, specsDir), name)
 	if !ok {
@@ -67,9 +63,6 @@ func (r *Run) recordFirst(ctx context.Context, target string, content []byte, ch
 		}
 		return r.Note(ctx, changed)
 	}
-	if !r.Reserve(int64(len(content))) {
-		return ErrTruncated
-	}
 	if err := writeEntry(target, bytes.NewReader(content)); err != nil {
 		return err
 	}
@@ -81,48 +74,81 @@ func (r *Run) recordFirst(ctx context.Context, target string, content []byte, ch
 // (entries named under the path's base name, as Docker's archive API makes
 // them), into files/<node>/ at the same path. Only regular files and
 // directories are written, links and devices are skipped, and every entry
-// name is confined under the copied path's parent. Every written entry counts
-// against the run's budget; past it the copy stops with ErrTruncated. ctx
-// carries the logger.
+// name is confined under the copied path's parent. A name that is not UTF-8, which
+// the API cannot carry, is escaped and noted in run.json; one taken already is not
+// written. An entry that cannot be
+// written does not keep the others out: the error counts them and gives the first
+// one's. ctx carries the logger.
 func (r *Run) CollectFiles(ctx context.Context, node, containerPath string, archive io.Reader) error {
 	// Entries are relative to the copied path's parent directory
 	parent := path.Dir(path.Clean("/" + containerPath))
 	base := filepath.Join(r.Dir, filesDir, node, filepath.FromSlash(parent))
 	tr := tar.NewReader(archive)
-	entries := 0
+	entries, escaped, failed := 0, 0, 0
+	// The files written, by name: one that is escaped may take another's
+	written := map[string]bool{}
+	var firstErr error
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			logging.Trace(ctx, nil, "observer files collected", "node", node, "path", containerPath, "entries", entries)
-			return nil
+			break
 		}
 		if err != nil {
-			return fmt.Errorf("observer: read copy of %s:%s: %w", node, containerPath, err)
+			firstErr = errors.Join(firstErr, fmt.Errorf("observer: read copy of %s:%s: %w", node, containerPath, err))
+			break
 		}
-		target, ok := entryTarget(base, hdr.Name)
+		name := escapeName(hdr.Name)
+		target, ok := entryTarget(base, name)
 		if !ok {
 			continue
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if !r.Reserve(tarBlock) {
-				return ErrTruncated
-			}
-			if err := os.MkdirAll(target, dirPerm); err != nil {
-				return fmt.Errorf("observer: create %s: %w", target, err)
-			}
+			err = os.MkdirAll(target, dirPerm)
 		case tar.TypeReg:
-			if !r.Reserve(hdr.Size + tarBlock) {
-				return ErrTruncated
+			if written[name] {
+				err = fmt.Errorf("observer: the name %q is taken by another file, once escaped", name)
+				break
 			}
-			if err := writeEntry(target, tr); err != nil {
-				return err
-			}
+			written[name] = true
+			err = writeEntry(target, tr)
 		default:
 			continue
 		}
 		entries++
+		if name != hdr.Name {
+			escaped++
+		}
+		if err != nil {
+			failed++
+			firstErr = cmp.Or(firstErr, err)
+		}
 	}
+	if escaped > 0 {
+		firstErr = errors.Join(firstErr, r.Note(ctx, fmt.Sprintf("%d names under %s:%s are not UTF-8: each byte that is not is written as %%XX", escaped, node, containerPath)))
+	}
+	logging.Trace(ctx, nil, "observer files collected", "node", node, "path", containerPath, "entries", entries, "failed", failed)
+	if failed > 0 {
+		return fmt.Errorf("observer: %d of %d entries not written: %w", failed, entries, firstErr)
+	}
+	return firstErr
+}
+
+// escapeName returns name with every byte that is not part of a UTF-8 character
+// written as %XX.
+func escapeName(name string) string {
+	if utf8.ValidString(name) {
+		return name
+	}
+	var b strings.Builder
+	for i, c := range name {
+		if _, size := utf8.DecodeRuneInString(name[i:]); c == utf8.RuneError && size == 1 {
+			fmt.Fprintf(&b, "%%%02X", name[i])
+			continue
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
 }
 
 // entryTarget resolves an entry name under base. The name is cleaned as a
@@ -137,7 +163,7 @@ func entryTarget(base, name string) (string, bool) {
 }
 
 // writeEntry writes content to the regular file target, creating its parents
-// and replacing a file already there.
+// and replacing a file already there. A file it cannot write whole is removed.
 func writeEntry(target string, content io.Reader) error {
 	if err := os.MkdirAll(filepath.Dir(target), dirPerm); err != nil {
 		return fmt.Errorf("observer: create %s: %w", filepath.Dir(target), err)
@@ -147,11 +173,9 @@ func writeEntry(target string, content io.Reader) error {
 	if err != nil {
 		return fmt.Errorf("observer: create %s: %w", target, err)
 	}
-	if _, err := io.Copy(f, content); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("observer: write %s: %w", target, err)
-	}
-	if err := f.Close(); err != nil {
+	_, err = io.Copy(f, content)
+	if err := errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(target)
 		return fmt.Errorf("observer: write %s: %w", target, err)
 	}
 	return nil

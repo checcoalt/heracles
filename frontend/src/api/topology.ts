@@ -1,5 +1,6 @@
 import { clone, create } from '@bufbuild/protobuf';
-import { durationOf, msOf } from './duration';
+import { conditioningFromWire, type Conditioning } from './conditioning';
+import { durationOf } from './duration';
 import { nodeBox, type CanvasModel } from '../screens/scenarioEditor/canvas/useCanvas';
 import {
   ANNOTATION_COLORS,
@@ -11,7 +12,6 @@ import {
 import type { PlacedNode, SceneBus, SceneLink } from '../screens/scenarioEditor/topology/TopologyScene';
 import { busTaps } from '../screens/scenarioEditor/topology/wiring';
 import type {
-  Conditioning,
   Edge,
   NodeInterface,
   TopologyNodeData,
@@ -102,19 +102,6 @@ export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): L
       descriptor: t,
     };
   });
-}
-
-/** A direction of a wire link's conditioning; undefined when it does nothing. */
-function conditioningFromWire(c: LinkConditioning | undefined): Conditioning | undefined {
-  if (!c) return undefined;
-  const out: Conditioning = {
-    ...(c.delay && { delayMs: msOf(c.delay) }),
-    ...(c.jitter && { jitterMs: msOf(c.jitter) }),
-    ...(c.lossPercent > 0 && { lossPercent: c.lossPercent }),
-    ...(c.corruptPercent > 0 && { corruptPercent: c.corruptPercent }),
-    ...(c.rateBitsPerSec > 0n && { rateBitsPerSec: Number(c.rateBitsPerSec) }),
-  };
-  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /** A canvas direction of conditioning on the wire. */

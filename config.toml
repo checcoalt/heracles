@@ -193,7 +193,8 @@ io_snapshot_interval = "1s"
 
 [observer]
 chunk_bytes = 47185920
-max_run_bytes = 10737418240
+min_free_bytes = 2147483648
+space_check_interval = "1s"
 signal_sample_interval = "100ms"
 actor_workspace = "/home/agent/workspace"
 media_queue_records = 65536

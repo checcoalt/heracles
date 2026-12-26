@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -493,12 +494,35 @@ func newOrch(cfg *config.AppConfig, file *config.File, a Adapters, coord *source
 	if a.PortProbe == nil {
 		a.PortProbe = &fakePortProbe{}
 	}
+	if a.Disk == nil {
+		a.Disk = newFakeDisk(1 << 40)
+	}
 	if a.Capturer == nil {
 		a.Capturer = &recordingOpener{}
 	}
 	o := New(cfg, file, a, coord, logger)
 	o.UseSourceProvenance(&fakeProvenance{})
 	return o
+}
+
+// fakeDisk is a disk with free bytes left, which a test may change.
+type fakeDisk struct {
+	free atomic.Uint64
+	// dir is the directory last asked about, a string.
+	dir atomic.Value
+}
+
+// DiskUsage reports the free bytes left.
+func (d *fakeDisk) DiskUsage(_ context.Context, dir string) (total, free uint64, err error) {
+	d.dir.Store(dir)
+	return 1 << 41, d.free.Load(), nil
+}
+
+// newFakeDisk returns a disk with free bytes left.
+func newFakeDisk(free uint64) *fakeDisk {
+	d := &fakeDisk{}
+	d.free.Store(free)
+	return d
 }
 
 // openBoundary is a host boundary that programs nothing.
@@ -538,7 +562,7 @@ func testOrchConfig(scenariosDir string) *config.AppConfig {
 			CleanupTimeout: time.Minute, FailureLogLines: 20, ReadinessTimeout: time.Second, ReadinessInterval: time.Millisecond,
 		},
 		Management: config.Management{MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
-		Observer:   config.Observer{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30, SignalSampleInterval: 10 * time.Millisecond, MediaQueueRecords: 1024},
+		Observer:   config.Observer{ChunkBytes: 1 << 20, MinFreeBytes: 1, SpaceCheckInterval: time.Second, SignalSampleInterval: 10 * time.Millisecond, MediaQueueRecords: 1024},
 		Ethernet:   config.Ethernet{NetemLimit: 1000},
 		Signal:     config.Signal{MaxConnections: 64},
 	}
@@ -1237,7 +1261,7 @@ func fullTestConfig(root string) *config.AppConfig {
 		HostUsage: config.HostUsage{SampleWindow: time.Second},
 		Hardware:  config.Hardware{Image: "alpine:3.20", IdleCmd: []string{"sleep", "infinity"}, HandshakeTimeout: time.Second},
 		Observer: config.Observer{
-			ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30, SignalSampleInterval: time.Second, MediaQueueRecords: 1024,
+			ChunkBytes: 1 << 20, MinFreeBytes: 1, SpaceCheckInterval: time.Second, SignalSampleInterval: time.Second, MediaQueueRecords: 1024,
 			ModelProxy: config.ModelProxy{
 				Listen: ":8090", ReadHeaderTimeout: time.Second, ReadTimeout: time.Second, IdleTimeout: time.Second,
 				AllowedPaths: []string{"/models"}, FailoverErrors: 1, MaxRequestBytes: 1 << 20,

@@ -8,6 +8,7 @@ import { dockerIsDown } from './docker';
 import { collect, drain, saveBlob } from './download';
 import { ApiError, toApiError } from './errors';
 import { logLines } from './logLines';
+import { observedRunsApi } from './observedRuns';
 import {
   EventLevel,
   Phase,
@@ -147,6 +148,10 @@ export interface ScenarioRun {
   phase: RunPhase;
   /** Why the last run failed, while the phase is "failed". */
   failure?: string;
+  /** Why the observer paused the scenario, while the phase is "paused". */
+  pauseReason?: string;
+  /** The run being recorded, while the scenario is deployed and recorded. */
+  runId?: string;
   /** Empty unless the scenario is deployed. */
   nodes: NodeState[];
 }
@@ -222,7 +227,7 @@ async function* lines(stream: AsyncIterable<Event>): AsyncGenerator<LogLine> {
 
 /** The calls of the scenario editor's run and node operations, as useEditorRun and useNodeOps take them. */
 export interface RunCalls {
-  /** The scenario's phase, its failure, and its nodes while deployed. */
+  /** The scenario's phase, why it failed or was paused, and its run and nodes while deployed. */
   state: (scenario: string) => Promise<ScenarioRun>;
   /** Builds the images of the scenario as it is saved; the records stream in, and a failure throws. */
   build: (scenario: string, signal: AbortSignal) => AsyncIterable<LogLine>;
@@ -253,6 +258,8 @@ export interface RunCalls {
   metrics: (scenario: string, node: string) => Promise<NodeMetrics>;
   /** Follows a node's container log from its last `tail` lines, until `signal` aborts it. */
   logs: (scenario: string, node: string, tail: number, signal: AbortSignal) => AsyncIterable<string>;
+  /** Reads a file of a recorded run from its byte `offset` on. */
+  readRunFile: (scenario: string, runId: string, path: string, offset: number) => Promise<Uint8Array>;
   /** Saves a node's log, all of it or its last `tail` lines, as `<node>.log`. */
   downloadLogs: (scenario: string, node: string, tail: number | undefined) => Promise<void>;
 }
@@ -265,6 +272,8 @@ export const runApi: RunCalls = {
       return {
         phase: PHASES[status.phase],
         ...(status.failure && { failure: status.failure }),
+        ...(status.pauseReason && { pauseReason: status.pauseReason }),
+        ...(status.runId && { runId: status.runId }),
         nodes: status.nodes.map(nodeStateFromWire),
       };
     }),
@@ -313,6 +322,8 @@ export const runApi: RunCalls = {
       throw runError(e);
     }
   },
+  readRunFile: (scenario, runId, path, offset) =>
+    observedRunsApi.readFrom({ scenarioId: scenario, runId }, path, offset),
   downloadLogs: (scenario, node, tail) =>
     run(async () => {
       const log = await collect(controlClient.logs({ scenarioId: scenario, node, tail: tail ?? 0 }));

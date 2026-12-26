@@ -74,7 +74,7 @@ test('A deploy Docker cannot serve says so', async ({ page }) => {
   );
   await page.goto('/scenarios/modbus-lab');
   await page.getByRole('button', { name: /^Deploy/ }).click();
-  await expect(page.getByText('Could not deploy modbus-lab.')).toBeVisible();
+  await expect(page.locator('.hs-toast__text', { hasText: 'Could not deploy modbus-lab.' })).toBeVisible();
   await expect(
     page.locator('.hs-toast').getByText(/Docker is not reachable: Cannot connect to the Docker daemon/),
   ).toBeVisible();

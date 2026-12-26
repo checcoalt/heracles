@@ -150,15 +150,19 @@ func TestArchiveRunStopsWhenClosedEarly(t *testing.T) {
 // archive, so none of them races the rename.
 func TestRunTempFileIsNeverPartOfTheRun(t *testing.T) {
 	scenarioDir, _, newer := newScenarioWithRuns(t)
-	dir, err := runDir(scenarioDir, newer.ID)
+	before, err := ReadRun(t.Context(), scenarioDir, newer.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := dirSize(dir)
-	if err != nil {
+	if err := os.WriteFile(filepath.Join(newer.Dir, runTempPrefix+"123"), []byte("half"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, runFile+".tmp-123"), []byte("half"), 0o600); err != nil {
+	// A file a node wrote may have any name
+	copied := "files/plc/data/" + runTempPrefix + "old"
+	if err := os.MkdirAll(filepath.Join(newer.Dir, filepath.Dir(copied)), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(newer.Dir, copied), []byte("mine"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -166,13 +170,11 @@ func TestRunTempFileIsNeverPartOfTheRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListFiles: %v", err)
 	}
-	for _, f := range files {
-		if isRunTemp(filepath.Base(f.Path)) {
-			t.Errorf("ListFiles lists %q", f.Path)
-		}
+	if len(files) != 2 || files[0].Path != copied || files[1].Path != runFile {
+		t.Errorf("ListFiles = %v, want the copied file and run.json", files)
 	}
-	if after, err := dirSize(dir); err != nil || after != before {
-		t.Errorf("dirSize = %d, %v; want %d without the temporary file", after, err, before)
+	if after, err := ReadRun(t.Context(), scenarioDir, newer.ID); err != nil || after.SizeBytes != before.SizeBytes+4 {
+		t.Errorf("size = %d, %v; want %d with the copied file alone", after.SizeBytes, err, before.SizeBytes+4)
 	}
 	rc, err := ArchiveRun(t.Context(), scenarioDir, newer.ID)
 	if err != nil {
@@ -180,16 +182,32 @@ func TestRunTempFileIsNeverPartOfTheRun(t *testing.T) {
 	}
 	defer func() { _ = rc.Close() }()
 	archived, _ := readArchive(t, rc)
-	if _, ok := archived[runFile+".tmp-123"]; ok {
-		t.Error("the archive holds the temporary file")
+	if len(archived) != 2 || archived[copied] != "mine" {
+		t.Errorf("archive = %v, want the copied file and run.json", archived)
 	}
 }
 
-// TestWalkRunFailsWithoutTheRunDirectory checks the directory itself missing is
-// an error, unlike an entry gone while the walk runs.
-func TestWalkRunFailsWithoutTheRunDirectory(t *testing.T) {
-	err := walkRun(filepath.Join(t.TempDir(), "gone"), func(string, int64) error { return nil })
-	if !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("walkRun(no directory) = %v, want ErrNotExist", err)
+// TestArchiveRunFailsOnAFileThatGoes checks a file that goes while the run is archived is
+// the reader's error, never a shorter archive.
+func TestArchiveRunFailsOnAFileThatGoes(t *testing.T) {
+	scenarioDir, older, _ := newScenarioWithRuns(t)
+	root, err := openRun(scenarioDir, older.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	// The first file waits in the pipe while the run is deleted
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- writeArchive(root, pw) }()
+	if _, err := pr.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DeleteRun(t.Context(), scenarioDir, older.ID); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = io.Copy(io.Discard, pr) }()
+	if err := <-done; !errors.Is(err, os.ErrNotExist) && !errors.Is(err, ErrFileNotFound) {
+		t.Fatalf("archive of a run deleted meanwhile = %v, want an error", err)
 	}
 }

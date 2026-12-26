@@ -22,7 +22,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** One run recording, the others ended, failed, cut short, truncated or of a newer format. */
+/** One run recording, the others ended, failed, cut short, unreadable or of a newer format. */
 export const Default: Story = {};
 
 /** The first listing has not come back yet. */

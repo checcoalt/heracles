@@ -22,6 +22,7 @@ classDiagram
     class Source {
         <<alias of packetcap.Source>>
         +ReadPacket() Packet
+        +Stop()
         +Close() error
         +Dropped() uint64
     }

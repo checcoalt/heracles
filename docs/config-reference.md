@@ -275,7 +275,7 @@ Settings of the host readiness checks.
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `hwsim_module` | `"mac80211_hwsim"` | Kernel module a wifi scenario needs. Required. |
-| `min_free_bytes` | `21474836480` | Free space on the scenarios' filesystem below which the `disk_space` check warns. Positive. |
+| `min_free_bytes` | `21474836480` | Free space on the scenarios' filesystem below which the `disk_space` check warns, and a recorded scenario too. Positive. |
 | `check_timeout` | `"15s"` | Budget of each check; one that asks about a device starts a container. Positive. |
 
 ## `[host_usage]`
@@ -316,7 +316,8 @@ The experiment observer, which records a run of a deployed scenario. Always vali
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `chunk_bytes` | `47185920` | Size at which every append-only stream of a run (captures, logs, JSON lines) is split into numbered files. Positive. |
-| `max_run_bytes` | `10737418240` | Total a run may write; past it the run is marked truncated and the simulation goes on. At least `chunk_bytes`. |
+| `min_free_bytes` | `2147483648` | Free space on the scenarios' filesystem below which a recorded scenario is paused, so nothing goes unrecorded; it is resumed only above it. A run has no other limit. It leaves room for the teardown, which copies the nodes' files into the run. The scenario warns under `[diagnostics] min_free_bytes`, and again under twice this value. Positive. |
+| `space_check_interval` | `"1s"` | How often a recorded scenario checks that space. Positive. |
 | `signal_sample_interval` | `"100ms"` | How often signal values are recorded. Positive. |
 | `actor_workspace` | `"/home/agent/workspace"` | Directory inside every `actor` node copied into the run at teardown. A clean absolute path other than `/`, or empty for none. |
 | `media_queue_records` | `65536` | CAN records that may wait to be written; past it a record is dropped and counted. Positive. |

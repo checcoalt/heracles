@@ -732,7 +732,8 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'diagnostics.min_free_bytes',
     label: 'Minimum free disk space',
-    description: "Free space on the scenarios' filesystem below which the disk_space check warns. Positive.",
+    description:
+      "Free space on the scenarios' filesystem below which the disk_space check warns, and a recorded scenario too. Positive.",
     kind: 'bytes',
   },
   {
@@ -806,11 +807,18 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'observer.max_run_bytes',
-    label: 'Recording budget per run',
+    key: 'observer.min_free_bytes',
+    label: 'Free space kept while recording',
     description:
-      'Total a run may write; past it the run is marked truncated and the simulation goes on. At least chunk_bytes.',
+      "Free space on the scenarios' filesystem below which a recorded scenario is paused, so nothing goes unrecorded; it is resumed only above it. Positive.",
     kind: 'bytes',
+  },
+  {
+    key: 'observer.space_check_interval',
+    label: 'Free space check interval',
+    description: 'How often a recorded scenario checks that space. Positive.',
+    kind: 'duration',
+    advanced: true,
   },
   {
     key: 'observer.signal_sample_interval',

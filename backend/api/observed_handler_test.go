@@ -14,7 +14,6 @@ import (
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // started and closed are the fixed instants the observed-run tests use.
@@ -25,36 +24,40 @@ var (
 
 // TestListObservedRunsOverWire checks the runs reach the client with every
 // field, a closed run carrying its closing, source and start instant and an
-// open one none of them, and the filters reaching Control, the scenario trimmed.
+// open one none of them, and the scenario reaching Control trimmed.
 func TestListObservedRunsOverWire(t *testing.T) {
-	var gotID, gotRun string
-	ctrl := &fakeControl{listRunsFn: func(_ context.Context, id, run string) ([]orchestration.ObservedRun, error) {
-		gotID, gotRun = id, run
+	var gotID string
+	ctrl := &fakeControl{listRunsFn: func(_ context.Context, id string) ([]orchestration.ObservedRun, error) {
+		gotID = id
 		return []orchestration.ObservedRun{
-			{RunInfo: observer.RunInfo{Scenario: "demo", ID: "r2", Revision: "rev-2", Started: closed}, InProgress: true},
-			{RunInfo: observer.RunInfo{Scenario: "demo", ID: "r1", Revision: "rev-1", Source: &observer.Source{Tree: "t1", Commit: "c1", Clean: true}, Started: started, Closed: closed,
-				Start: &observer.RunStart{Monotonic: 4761299449337 * time.Nanosecond, At: started.Add(time.Second)}, CloseReason: observer.CloseDestroy, Truncated: true, Notes: []string{"n"}, SizeBytes: 42, FormatVersion: 1,
+			{RunInfo: observer.RunInfo{Record: observer.Record{Scenario: "demo", ID: "r2", Started: closed}}, InProgress: true},
+			{RunInfo: observer.RunInfo{SizeBytes: 42, Record: observer.Record{Scenario: "demo", ID: "r1", Source: &observer.Source{Tree: "t1", Commit: "c1", Clean: true}, Started: started, Closed: &observer.Closing{At: closed, Reason: observer.CloseDestroy},
+				Start: &observer.RunStart{Monotonic: 4761299449337 * time.Nanosecond, At: started.Add(time.Second)}, Notes: []string{"n"}, FormatVersion: 1,
 				NodeExits: []observer.NodeExit{{Node: "tank", ExitCode: 1, At: closed}},
 				ConditioningChanges: []observer.ConditioningChange{{Node: "rtu", Iface: "eth1",
-					Outbound: observer.LinkConditioning{Delay: time.Second, Jitter: time.Millisecond, LossPercent: 1, CorruptPercent: 2, RateBitsPerSec: 8000}, At: closed}}}},
+					Outbound: observer.LinkConditioning{Delay: time.Second, Jitter: time.Millisecond, LossPercent: 1, CorruptPercent: 2, RateBitsPerSec: 8000}, At: closed}}}}},
+			{RunInfo: observer.RunInfo{LoadError: "run.json cannot be read", Record: observer.Record{Scenario: "demo", ID: "hand made"}}},
 		}, nil
 	}}
 	client := newTestClient(t, ctrl)
 
-	resp, err := client.ListObservedRuns(context.Background(), connect.NewRequest(&heraclesv1.ListObservedRunsRequest{ScenarioId: " demo ", RunId: "r1"}))
+	resp, err := client.ListObservedRuns(context.Background(), connect.NewRequest(&heraclesv1.ListObservedRunsRequest{ScenarioId: " demo "}))
 	if err != nil {
 		t.Fatalf("ListObservedRuns: %v", err)
 	}
-	if gotID != "demo" || gotRun != "r1" {
-		t.Fatalf("filter = %q, %q", gotID, gotRun)
+	if gotID != "demo" {
+		t.Fatalf("scenario = %q", gotID)
 	}
 	runs := resp.Msg.GetRuns()
-	if len(runs) != 2 || !runs[0].GetInProgress() || runs[0].GetClosed() != nil || runs[0].GetSource() != nil || runs[0].GetStart() != nil {
+	if len(runs) != 3 || !runs[0].GetInProgress() || runs[0].GetClosed() != nil || runs[0].GetSource() != nil || runs[0].GetStart() != nil {
 		t.Fatalf("open run = %+v", runs[0])
 	}
+	if runs[2].GetLoadError() != "run.json cannot be read" || runs[2].GetStarted() != nil {
+		t.Fatalf("unreadable run = %+v", runs[2])
+	}
 	r := runs[1]
-	if r.GetRunId() != "r1" || r.GetScenarioId() != "demo" || r.GetRevision() != "rev-1" || !r.GetStarted().AsTime().Equal(started) ||
-		!r.GetClosed().AsTime().Equal(closed) || r.GetCloseReason() != "destroy" || !r.GetTruncated() || r.GetSizeBytes() != 42 || len(r.GetNotes()) != 1 || r.GetFormatVersion() != 1 {
+	if r.GetRunId() != "r1" || r.GetScenarioId() != "demo" || !r.GetStarted().AsTime().Equal(started) ||
+		!r.GetClosed().AsTime().Equal(closed) || r.GetCloseReason() != "destroy" || r.GetSizeBytes() != 42 || len(r.GetNotes()) != 1 || r.GetFormatVersion() != 1 {
 		t.Fatalf("closed run = %+v", r)
 	}
 	if src := r.GetSource(); src.GetTree() != "t1" || src.GetCommit() != "c1" || !src.GetClean() {
@@ -76,28 +79,34 @@ func TestListObservedRunsOverWire(t *testing.T) {
 	}
 }
 
-// TestListObservedFilesOverWire checks a run's files reach the client, and
-// a missing run is NotFound.
-func TestListObservedFilesOverWire(t *testing.T) {
-	ctrl := &fakeControl{listFilesFn: func(_ context.Context, _, run string) ([]observer.FileInfo, error) {
+// TestGetObservedRunOverWire checks a run reaches the client with its files, a missing one
+// is NotFound, and a request that names none is refused.
+func TestGetObservedRunOverWire(t *testing.T) {
+	ctrl := &fakeControl{getRunFn: func(_ context.Context, id, run string) (orchestration.ObservedRun, []observer.FileInfo, error) {
 		if run == "missing" {
-			return nil, observer.ErrRunNotFound
+			return orchestration.ObservedRun{}, nil, observer.ErrRunNotFound
 		}
-		return []observer.FileInfo{{Path: "run.json", SizeBytes: 3}}, nil
+		return orchestration.ObservedRun{RunInfo: observer.RunInfo{Record: observer.Record{Scenario: id, ID: run}}, InProgress: true}, []observer.FileInfo{{Path: "run.json", SizeBytes: 3}}, nil
 	}}
 	client := newTestClient(t, ctrl)
-
-	resp, err := client.ListObservedFiles(context.Background(), connect.NewRequest(&heraclesv1.ListObservedFilesRequest{ScenarioId: "demo", RunId: "r1"}))
-	if err != nil || len(resp.Msg.GetFiles()) != 1 || resp.Msg.GetFiles()[0].GetPath() != "run.json" {
-		t.Fatalf("ListObservedFiles = %v, %v", resp, err)
+	get := func(scenario, run string) (*connect.Response[heraclesv1.GetObservedRunResponse], error) {
+		return client.GetObservedRun(t.Context(), connect.NewRequest(&heraclesv1.GetObservedRunRequest{ScenarioId: scenario, RunId: run}))
 	}
-	_, err = client.ListObservedFiles(context.Background(), connect.NewRequest(&heraclesv1.ListObservedFilesRequest{ScenarioId: "demo", RunId: "missing"}))
-	if connect.CodeOf(err) != connect.CodeNotFound {
+
+	resp, err := get("demo", " r1 ")
+	if err != nil {
+		t.Fatalf("GetObservedRun: %v", err)
+	}
+	if r, files := resp.Msg.GetRun(), resp.Msg.GetFiles(); r.GetRunId() != "r1" || !r.GetInProgress() || len(files) != 1 || files[0].GetPath() != "run.json" || files[0].GetSizeBytes() != 3 {
+		t.Fatalf("GetObservedRun = %+v", resp.Msg)
+	}
+	if _, err := get("demo", "missing"); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("missing run = %v, want NotFound", err)
 	}
-	_, err = client.ListObservedFiles(context.Background(), connect.NewRequest(&heraclesv1.ListObservedFilesRequest{RunId: "r1"}))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("no scenario = %v, want InvalidArgument", err)
+	for _, ref := range [][2]string{{"", "r1"}, {"demo", " "}} {
+		if _, err := get(ref[0], ref[1]); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("GetObservedRun(%q) = %v, want InvalidArgument", ref, err)
+		}
 	}
 }
 
@@ -105,8 +114,10 @@ func TestListObservedFilesOverWire(t *testing.T) {
 // client, and a missing one is NotFound.
 func TestDownloadObservedFileStreams(t *testing.T) {
 	var got [3]string
-	ctrl := &fakeControl{downloadFileFn: func(_ context.Context, id, run, path string) (io.ReadCloser, error) {
+	var gotOffset int64
+	ctrl := &fakeControl{downloadFileFn: func(_ context.Context, id, run, path string, offset int64) (io.ReadCloser, error) {
 		got = [3]string{id, run, path}
+		gotOffset = offset
 		if path == "missing" {
 			return nil, observer.ErrFileNotFound
 		}
@@ -114,7 +125,7 @@ func TestDownloadObservedFileStreams(t *testing.T) {
 	}}
 	client := newTestClient(t, ctrl)
 
-	stream, err := client.DownloadObservedFile(context.Background(), connect.NewRequest(&heraclesv1.DownloadObservedFileRequest{ScenarioId: "demo", RunId: "r1", Path: "pcap/a/eth1-000001.pcap"}))
+	stream, err := client.DownloadObservedFile(context.Background(), connect.NewRequest(&heraclesv1.DownloadObservedFileRequest{ScenarioId: "demo", RunId: "r1", Path: "pcap/a/eth1-000001.pcap", Offset: 7}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,8 +133,8 @@ func TestDownloadObservedFileStreams(t *testing.T) {
 	for stream.Receive() {
 		data = append(data, stream.Msg().GetChunk()...)
 	}
-	if err := stream.Err(); err != nil || string(data) != "capture bytes" || got != [3]string{"demo", "r1", "pcap/a/eth1-000001.pcap"} {
-		t.Fatalf("download = %q (%v), args %v", data, err, got)
+	if err := stream.Err(); err != nil || string(data) != "capture bytes" || got != [3]string{"demo", "r1", "pcap/a/eth1-000001.pcap"} || gotOffset != 7 {
+		t.Fatalf("download = %q (%v), args %v from %d", data, err, got, gotOffset)
 	}
 
 	missing, err := client.DownloadObservedFile(context.Background(), connect.NewRequest(&heraclesv1.DownloadObservedFileRequest{ScenarioId: "demo", RunId: "r1", Path: "missing"}))
@@ -194,52 +205,32 @@ func TestDownloadObservedRunStreams(t *testing.T) {
 	}
 }
 
-// TestDeleteObservedRunsOverWire checks named runs and an age reach Control,
-// the result comes back, and Control's refusals map to the right codes.
+// TestDeleteObservedRunsOverWire checks the named runs reach Control and the bytes freed
+// come back, a run in progress is a failed precondition, and one with no id is refused.
 func TestDeleteObservedRunsOverWire(t *testing.T) {
-	var gotRefs []orchestration.ObservedRunRef
-	var gotAge time.Time
-	ctrl := &fakeControl{deleteRunsFn: func(_ context.Context, refs []orchestration.ObservedRunRef, olderThan time.Time) ([]orchestration.ObservedRunRef, int64, error) {
-		gotRefs, gotAge = refs, olderThan
-		switch {
-		case len(refs) == 1 && refs[0].RunID == "live":
-			return nil, 0, orchestration.ErrRunInProgress
-		case len(refs) == 0 && olderThan.IsZero():
-			return nil, 0, orchestration.ErrNothingToDelete
+	var got []orchestration.ObservedRunRef
+	ctrl := &fakeControl{deleteRunsFn: func(_ context.Context, refs []orchestration.ObservedRunRef) (int64, error) {
+		got = refs
+		if refs[0].RunID == "live" {
+			return 0, orchestration.ErrRunInProgress
 		}
-		return refs, 64, nil
+		return 64, nil
 	}}
 	client := newTestClient(t, ctrl)
-	ctx := context.Background()
-
-	resp, err := client.DeleteObservedRuns(ctx, connect.NewRequest(&heraclesv1.DeleteObservedRunsRequest{
-		Runs: []*heraclesv1.ObservedRunRef{{ScenarioId: "demo", RunId: "r1"}},
-	}))
-	if err != nil || resp.Msg.GetSpaceReclaimedBytes() != 64 || len(resp.Msg.GetDeleted()) != 1 || resp.Msg.GetDeleted()[0].GetRunId() != "r1" {
-		t.Fatalf("delete named = %v, %v", resp, err)
-	}
-	if len(gotRefs) != 1 || gotRefs[0] != (orchestration.ObservedRunRef{Scenario: "demo", RunID: "r1"}) || !gotAge.IsZero() {
-		t.Fatalf("Control got %v, %v", gotRefs, gotAge)
+	remove := func(run string) (*connect.Response[heraclesv1.DeleteObservedRunsResponse], error) {
+		return client.DeleteObservedRuns(t.Context(), connect.NewRequest(&heraclesv1.DeleteObservedRunsRequest{Runs: []*heraclesv1.ObservedRunRef{{ScenarioId: "demo", RunId: run}}}))
 	}
 
-	if _, err := client.DeleteObservedRuns(ctx, connect.NewRequest(&heraclesv1.DeleteObservedRunsRequest{OlderThan: timestamppb.New(started)})); err != nil || !gotAge.Equal(started) {
-		t.Fatalf("delete by age = %v, age %v", err, gotAge)
+	if resp, err := remove("r1"); err != nil || resp.Msg.GetSpaceReclaimedBytes() != 64 {
+		t.Fatalf("DeleteObservedRuns = %v, %v", resp, err)
 	}
-
-	cases := map[string]struct {
-		req  *heraclesv1.DeleteObservedRunsRequest
-		code connect.Code
-	}{
-		"in progress": {&heraclesv1.DeleteObservedRunsRequest{Runs: []*heraclesv1.ObservedRunRef{{ScenarioId: "demo", RunId: "live"}}}, connect.CodeFailedPrecondition},
-		"nothing":     {&heraclesv1.DeleteObservedRunsRequest{}, connect.CodeInvalidArgument},
+	if len(got) != 1 || got[0] != (orchestration.ObservedRunRef{Scenario: "demo", RunID: "r1"}) {
+		t.Fatalf("Control got %v", got)
 	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			_, err := client.DeleteObservedRuns(ctx, connect.NewRequest(tc.req))
-			var ce *connect.Error
-			if !errors.As(err, &ce) || ce.Code() != tc.code {
-				t.Fatalf("err = %v, want %s", err, tc.code)
-			}
-		})
+	if _, err := remove("live"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("live run = %v, want FailedPrecondition", err)
+	}
+	if _, err := remove(""); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("no run id = %v, want InvalidArgument", err)
 	}
 }

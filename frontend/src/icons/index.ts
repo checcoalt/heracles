@@ -70,6 +70,7 @@ export {
   Lightbulb as TipIcon,
   Link as LinkIcon,
   Usb as UsbIcon,
+  User as UserIcon,
   Wrench as FixIcon,
   GraduationCap as TutorialsIcon,
 } from 'lucide-react';

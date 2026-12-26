@@ -27,12 +27,14 @@ import { EditorHeader } from './EditorHeader';
 import { isDeployed, libraryShown, terminalSummary } from './editorRun';
 import { nearestFreeSlot, nextNodeName } from './insertion';
 import { NODE_TYPE_DRAG, NodeLibrary } from './NodeLibrary';
+import { nodeTabId } from './terminal/layout';
 import { TerminalDock } from './terminal/TerminalDock';
-import type { ShellConnector, TerminalNode } from './terminal/types';
+import type { ConversationSource, ShellConnector, TerminalNode } from './terminal/types';
 import { NODE_SIZE } from './topology/geometry';
 import type {
   EditorActions,
   LibraryType,
+  NodeTabKind,
   Problem,
   ProblemCheck,
   RunState,
@@ -108,14 +110,16 @@ export interface ScenarioEditorProps {
    * tab's steps list those not started yet.
    */
   terminalNodes?: readonly TerminalNode[];
-  /** Opens a node's logs or shell: add a tab with the id `nodeTabId(node, kind)`. */
-  onOpenTerminalTab?: (node: string, kind: 'logs' | 'shell') => void;
+  /** Opens a node's logs, shell or conversation: add a tab with the id `nodeTabId(node, kind)`. */
+  onOpenTerminalTab?: (node: string, kind: NodeTabKind) => void;
   /** A node tab was closed: remove it. */
   onCloseTerminalTab?: (id: string) => void;
   /** The terminal tabs on screen, whose logs are followed. */
   onShowTerminalTabs?: (ids: readonly string[]) => void;
   /** Opens node shells for the terminal's shell tabs. */
   connectShell?: ShellConnector;
+  /** Where the terminal reads the conversations of the actors; absent while no run is recorded. */
+  conversation?: ConversationSource;
   /** The backend answers; when false the editor keeps edits locally and says so. */
   online?: boolean;
   /** A notice above the canvas, such as a save that failed; shown while given. */
@@ -227,6 +231,7 @@ export function ScenarioEditor({
   onCloseTerminalTab,
   onShowTerminalTabs,
   connectShell,
+  conversation,
   online = true,
   notice,
   cornerNotice,
@@ -702,6 +707,11 @@ export function ScenarioEditor({
                   setTerminalOpen(true);
                   onOpenTerminalTab(name, 'shell');
                 },
+                onConversation: (name: string) => {
+                  setTerminalOpen(true);
+                  onOpenTerminalTab(name, 'conversation');
+                  setTab(nodeTabId(name, 'conversation'));
+                },
               })}
               onDisplay={(name) => {
                 window.open(displayPath(scenario.id, name), '_blank', 'noopener');
@@ -912,6 +922,14 @@ export function ScenarioEditor({
               </div>
             )}
 
+            {run.phase === 'paused' && run.pauseReason && (
+              <div className="sc-ed__failure">
+                <Banner tone="warning" live title="Paused: the disk of the recorded runs is nearly full.">
+                  {`${run.pauseReason}. Delete old runs in Observed runs, or free space on that disk, then Resume; or Stop the scenario, whose run then ends whole.`}
+                </Banner>
+              </div>
+            )}
+
             <div className="sc-ed__corner">{cornerNotice}</div>
 
             <CanvasBar
@@ -982,6 +1000,7 @@ export function ScenarioEditor({
             {...(onCloseTerminalTab && { onCloseTab: onCloseTerminalTab })}
             {...(onShowTerminalTabs && { onShowTabs: onShowTerminalTabs })}
             {...(connectShell && { connectShell })}
+            {...(conversation && { conversation })}
           />
         </div>
 

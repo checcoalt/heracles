@@ -157,15 +157,15 @@ func TestBroken(t *testing.T) {
 	close(ended)
 	boom := errors.New("accept boom")
 	for name, c := range map[string]struct {
-		bus  *signalBus
+		bus  *background
 		want error
 	}{
-		"broke before the stop": {&signalBus{ended: ended, err: boom}, boom},
-		"ended by the stop":     {&signalBus{ended: ended}, nil},
-		"still running":         {&signalBus{ended: make(chan struct{})}, nil},
+		"broke before the stop": {&background{ended: ended, err: boom}, boom},
+		"ended by the stop":     {&background{ended: ended}, nil},
+		"still running":         {&background{ended: make(chan struct{})}, nil},
 	} {
 		for range 20 {
-			if err := broken(stopped, c.bus); !errors.Is(err, c.want) || c.want == nil && err != nil {
+			if err := (&Session{}).broken(stopped, c.bus); !errors.Is(err, c.want) || c.want == nil && err != nil {
 				t.Fatalf("%s: broken() = %v, want %v", name, err, c.want)
 			}
 		}

@@ -16,7 +16,6 @@ describe('runFromWire', () => {
         started: at('2026-12-15T10:15:00Z'),
         closed: at('2026-12-15T11:00:00Z'),
         closeReason: 'destroy',
-        truncated: true,
         notes: ['manual stop'],
         sizeBytes: 2048n,
         formatVersion: 2,
@@ -28,6 +27,7 @@ describe('runFromWire', () => {
             outbound: {
               delay: { seconds: 0n, nanos: 20_000_000 },
               lossPercent: 1.5,
+              corruptPercent: 0.5,
               rateBitsPerSec: 1_000_000n,
             },
             at: at('2026-12-15T10:30:00Z'),
@@ -43,14 +43,26 @@ describe('runFromWire', () => {
       closed: '2026-12-15T11:00:00.000Z',
       closeReason: 'destroy',
       inProgress: false,
-      truncated: true,
       sizeBytes: 2048,
       simulationStart: '2026-12-15T10:15:02.000Z',
       actors: [],
     });
     expect(run.nodeExits).toEqual([{ node: 'plc-1', exitCode: 137, at: '2026-12-15T10:40:00.000Z' }]);
-    expect(run.conditioningChanges[0]?.outbound).toEqual({ delayMs: 20, lossPercent: 1.5, rateKbit: 1000 });
+    expect(run.conditioningChanges[0]?.outbound).toEqual({
+      delayMs: 20,
+      lossPercent: 1.5,
+      corruptPercent: 0.5,
+      rateBitsPerSec: 1_000_000,
+    });
     expect(run.conditioningChanges[0]).not.toHaveProperty('inbound');
+  });
+
+  it('keeps why a run cannot be read, and its unknown start empty', () => {
+    const run = runFromWire(
+      create(ObservedRunSchema, { scenarioId: 's', runId: 'r', loadError: 'not JSON' }),
+    );
+    expect(run.loadError).toBe('not JSON');
+    expect(run.started).toBe('');
   });
 
   it('leaves out what a recording run does not have, and a close reason it does not know', () => {

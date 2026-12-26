@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -43,7 +44,7 @@ func TestSendChunksSendsWhatIsThere(t *testing.T) {
 // handler's mapper, one that cuts the source short included, while one to send comes
 // back untouched.
 func TestSendChunksMapsOnlyReadFailures(t *testing.T) {
-	for _, broken := range []error{errors.New("disk"), io.ErrUnexpectedEOF} {
+	for _, broken := range []error{errors.New("disk"), io.ErrUnexpectedEOF, fmt.Errorf("a file cut short: %w", io.EOF)} {
 		err := sendChunks(io.NopCloser(&errReader{err: broken}), 3, false, asDataLoss, func([]byte) error { return nil })
 		if !errors.Is(err, broken) || connect.CodeOf(err) != connect.CodeDataLoss {
 			t.Fatalf("read failure = %v (%v), want it mapped", err, connect.CodeOf(err))

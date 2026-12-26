@@ -165,10 +165,10 @@ class ControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_control__pb2.ListObservedRunsRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_control__pb2.ListObservedRunsResponse.FromString,
                 _registered_method=True)
-        self.ListObservedFiles = channel.unary_unary(
-                '/heracles.v1.ControlService/ListObservedFiles',
-                request_serializer=heracles_dot_v1_dot_control__pb2.ListObservedFilesRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.ListObservedFilesResponse.FromString,
+        self.GetObservedRun = channel.unary_unary(
+                '/heracles.v1.ControlService/GetObservedRun',
+                request_serializer=heracles_dot_v1_dot_control__pb2.GetObservedRunRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_control__pb2.GetObservedRunResponse.FromString,
                 _registered_method=True)
         self.DownloadObservedFile = channel.unary_stream(
                 '/heracles.v1.ControlService/DownloadObservedFile',
@@ -289,7 +289,8 @@ class ControlServiceServicer:
 
     def Resume(self, request, context):
         """Resume restarts every node's container in a paused scenario, bringing it
-        back to running.
+        back to running. It answers FAILED_PRECONDITION while the disk of the scenario's
+        observer run has less free space than observer.min_free_bytes.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -456,22 +457,24 @@ class ControlServiceServicer:
     def ListObservedRuns(self, request, context):
         """ListObservedRuns lists the observer runs (one per deploy) recorded for
         one scenario, or for every scenario the backend may read when scenario_id
-        is empty, newest first.
+        is empty, newest first. A run whose record cannot be read is among them, with
+        the reason.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def ListObservedFiles(self, request, context):
-        """ListObservedFiles lists every file of one observer run.
+    def GetObservedRun(self, request, context):
+        """GetObservedRun returns one observer run with its files. NOT_FOUND for an unknown
+        scenario or run.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def DownloadObservedFile(self, request, context):
-        """DownloadObservedFile streams one file ListObservedFiles listed, in the
-        same chunked shape as ManagementService.Export.
+        """DownloadObservedFile streams one file GetObservedRun listed, whole or from a
+        byte on, in the same chunked shape as ManagementService.Export.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -483,16 +486,17 @@ class ControlServiceServicer:
         DownloadObservedFile. The archive holds the run's regular files, with
         paths relative to the run directory. A run still in progress may be
         downloaded: the archive is then a snapshot of what was on disk when each
-        file was read. NotFound for an unknown scenario or run.
+        file was read. A run deleted meanwhile fails the stream. NOT_FOUND for an unknown
+        scenario or run.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def DeleteObservedRuns(self, request, context):
-        """DeleteObservedRuns deletes observer runs: the ones named, refusing the
-        whole request when one is still in progress, or, with none named, every
-        run not in progress that started before older_than.
+        """DeleteObservedRuns deletes the observer runs named, refusing the whole request
+        with FAILED_PRECONDITION when one is still in progress. One already gone counts
+        as deleted.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -641,10 +645,10 @@ def add_ControlServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_control__pb2.ListObservedRunsRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_control__pb2.ListObservedRunsResponse.SerializeToString,
             ),
-            'ListObservedFiles': grpc.unary_unary_rpc_method_handler(
-                    servicer.ListObservedFiles,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.ListObservedFilesRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.ListObservedFilesResponse.SerializeToString,
+            'GetObservedRun': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetObservedRun,
+                    request_deserializer=heracles_dot_v1_dot_control__pb2.GetObservedRunRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_control__pb2.GetObservedRunResponse.SerializeToString,
             ),
             'DownloadObservedFile': grpc.unary_stream_rpc_method_handler(
                     servicer.DownloadObservedFile,
@@ -1342,7 +1346,7 @@ class ControlService:
             _registered_method=True)
 
     @staticmethod
-    def ListObservedFiles(request,
+    def GetObservedRun(request,
             target,
             options=(),
             channel_credentials=None,
@@ -1355,9 +1359,9 @@ class ControlService:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/heracles.v1.ControlService/ListObservedFiles',
-            heracles_dot_v1_dot_control__pb2.ListObservedFilesRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.ListObservedFilesResponse.FromString,
+            '/heracles.v1.ControlService/GetObservedRun',
+            heracles_dot_v1_dot_control__pb2.GetObservedRunRequest.SerializeToString,
+            heracles_dot_v1_dot_control__pb2.GetObservedRunResponse.FromString,
             options,
             channel_credentials,
             insecure,

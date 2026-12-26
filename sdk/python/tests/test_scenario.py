@@ -21,30 +21,54 @@ def test_client_lists_scenarios_and_runs(backend: Backend) -> None:
         assert [r.run_id for r in h.runs()] == ["20261007T120000Z"]
 
 
-def test_delete_runs_older_than_is_global(backend: Backend) -> None:
-    """A bulk delete by age names no run and carries the time."""
-    cutoff = datetime(2026, 10, 8, tzinfo=UTC)
+def test_delete_runs_older_than_names_the_old_ones(backend: Backend) -> None:
+    """The runs of every scenario started before the time go, but those in progress.
+
+    One whose start is not known stays.
+    """
+    live = pb.ObservedRun(scenario_id="other", run_id="live", in_progress=True)
+    live.started.FromSeconds(1_000_000_000)
+    crashed = pb.ObservedRun(scenario_id="other", run_id="crashed")
+    crashed.started.FromSeconds(1_000_000_000)
+    unknown = pb.ObservedRun(scenario_id="other", run_id="unknown", load_error="not JSON")
+    recent = pb.ObservedRun(scenario_id="other", run_id="recent")
+    recent.started.FromDatetime(datetime(2026, 10, 9, tzinfo=UTC))
+    backend.control.other_runs = [live, crashed, unknown, recent]
     with heracles.connect(backend.target) as h:
-        h.delete_runs_older_than(cutoff)
-    request = backend.control.deletes[0]
-    assert list(request.runs) == []
-    assert request.older_than.ToDatetime(tzinfo=UTC) == cutoff
+        pruned = h.delete_runs_older_than(datetime(2026, 10, 8, tzinfo=UTC))
+    assert pruned.deleted == (("demo", "20261007T120000Z"), ("other", "crashed"))
+    assert [(r.scenario_id, r.run_id) for r in backend.control.deletes[0].runs] == list(
+        pruned.deleted
+    )
 
 
+@pytest.mark.parametrize(("hour", "deleted"), [(6, 0), (8, 1)])
 def test_delete_runs_older_than_a_time_without_a_zone_is_local(
-    backend: Backend, monkeypatch: pytest.MonkeyPatch
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, hour: int, deleted: int
 ) -> None:
-    """A cutoff without a time zone is the user's local time, as in the standard library."""
+    """A cutoff without a time zone is the user's local time, as in the standard library.
+
+    The run started at 12:00 UTC, 7:00 there.
+    """
     monkeypatch.setenv("TZ", "UTC+5")
     time.tzset()
     try:
         with heracles.connect(backend.target) as h:
-            h.delete_runs_older_than(datetime(2026, 10, 8))
+            pruned = h.delete_runs_older_than(datetime(2026, 10, 7, hour))
     finally:
         monkeypatch.undo()
         time.tzset()
-    cutoff = backend.control.deletes[0].older_than.ToDatetime(tzinfo=UTC)
-    assert cutoff == datetime(2026, 10, 8, 5, tzinfo=UTC)
+    assert len(pruned.deleted) == deleted
+
+
+def test_status_tells_why_the_observer_paused(backend: Backend) -> None:
+    """A scenario paused on a full disk says so, also when it is deployed on one."""
+    backend.control.pause_reason = "the disk has 1.0 GiB free"
+    scenario = heracles.Heracles(backend.target).scenario("demo")
+    with pytest.raises(heracles.EpisodeFailedError, match=r"paused .*: the disk has"):
+        scenario.episode().__enter__()
+    backend.control.running = True
+    assert scenario.status().pause_reason == "the disk has 1.0 GiB free"
 
 
 def test_revision_and_unknown_scenario(backend: Backend) -> None:

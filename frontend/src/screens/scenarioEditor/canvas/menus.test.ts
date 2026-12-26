@@ -21,6 +21,7 @@ function labels(node: TopologyNodeData, status: Status | undefined) {
     nodeStates: status && { [node.name]: status },
     onLogs: run,
     onShell: run,
+    onConversation: run,
     onSnapshot: run,
     onRestore: run,
     onDisplay: run,
@@ -35,6 +36,13 @@ describe('the run actions of a node menu', () => {
     expect(labels(vm('graphical'), 'running')).toContain('Open display');
     expect(labels(vm('serial'), 'running')).not.toContain('Open display');
     expect(labels(PLC, 'running')).not.toContain('Open display');
+  });
+
+  it('offers the conversation of an actor while it is deployed', () => {
+    const actor = { ...PLC, wire: { ...PLC.wire, actor: {} } } as unknown as TopologyNodeData;
+    expect(labels(actor, 'paused')).toContain('Conversation');
+    expect(labels(actor, undefined)).not.toContain('Conversation');
+    expect(labels(PLC, 'running')).not.toContain('Conversation');
   });
 
   it('offers display and snapshots only while the vm runs', () => {

@@ -85,7 +85,7 @@ classDiagram
         +delete() Pruned
     }
     class RunInfo {
-        +revision
+        +load_error
         +source Source
         +start Start
         +closed
@@ -114,16 +114,16 @@ classDiagram
 | :--- | :--- |
 | `Heracles` | One connection; hands out scenario handles; lists and prunes every scenario's runs. `control` and `management` are the raw generated stubs. |
 | `Scenario` | A handle on one scenario id; reads nothing until asked. |
-| `Status`, `Phase` | A scenario's lifecycle phase, one of seven (`starting`, `running`, `pausing`, `paused`, `stopping`, `stopped`, `failed`) that compare equal to their words, and the run it writes, empty when it is not deployed or does not record. |
+| `Status`, `Phase` | A scenario's lifecycle phase, one of seven (`starting`, `running`, `pausing`, `paused`, `stopping`, `stopped`, `failed`) that compare equal to their words, the run it writes, empty when it is not deployed or does not record, and why the observer paused it, on a disk nearly full. |
 | `Problem` | One reason the scenario cannot deploy, from `Scenario.check`: rule code, target kind, name and field, section, message, remedy. |
 | `NodeSignal` | One signal a node's code declares, from `Scenario.node_signals`: name, direction (`input`, `output`, `memory`), address, type, source file. |
 | `Snapshot` | One saved state of a running vm node, from `Episode.snapshots`: name, time taken, size. |
 | `Episode` | One deploy, as a context manager: entry deploys and waits for the running phase, exit tears down. |
 | `Run` | One recorded run, read lazily: each file comes from the backend when asked for. |
-| `RunInfo`, `Source`, `Start`, `NodeExit` | The run's metadata: the revision and sources it deployed, the instant the simulated nodes took their first step, the nodes that stopped on their own. |
+| `RunInfo`, `Source`, `Start`, `NodeExit` | The run's metadata: the sources it deployed, the instant the simulated nodes took their first step, the nodes that stopped on their own, and why the record could not be read, when it could not. |
 | `Conditioning`, `ConditioningChange` | One direction of a wired link's delay, jitter, loss, corruption and rate; a change recorded during a run. |
 | `SignalSample`, `SignalSeries` | A live or recorded signal value; every recorded sample of a run. |
-| `FileInfo`, `Pruned` | One file of a run; what a deletion of runs removed. |
+| `FileInfo`, `Pruned` | One file of a run; what a deletion of runs removed, one already gone included. |
 
 ## Data flows
 
@@ -145,7 +145,7 @@ Entering an episode deploys the scenario at the revision it reads first, so a de
 
 `condition_link` changes a running wired link seen from one endpoint (`outbound` leaves `node`'s `iface`, `inbound` arrives at it) until teardown, and the run records each change in `RunInfo.conditioning_changes`. Losses and jitter are random and unseeded, so their effect is measured over repeated runs.
 
-`pause()` and `resume()` freeze and thaw every node of the running scenario. `snapshot(node, name)` saves a vm node's whole state and `restore(node, name)` returns the node to it, for a reset inside one deploy without a redeploy. A snapshot lives in QEMU's temporary overlay, so it vanishes when the node stops: it does not survive a teardown. A name must be one word, must not start with a quote, and must not be all digits (QEMU would read it as a snapshot id); a name already taken is overwritten. `restore` of a name the vm does not hold raises `NotFoundError` and leaves the vm running; if the load fails or QEMU gives no answer in time, the error says so and the node is stopped. While the vm is still booting, the backend waits up to its `deployment.vm_monitor_timeout`, then the snapshot calls (`snapshot`, `restore`, `snapshots`) raise `UnavailableError`, and a retry once the vm has booted succeeds. A snapshot or a restore goes on in the backend when the call's deadline passes.
+`pause()` and `resume()` freeze and thaw every node of the running scenario. The backend pauses a recorded scenario by itself when the disk of its run is nearly full: `running()` is then false and `Scenario.status().pause_reason` says why; `resume()` succeeds once there is space. `snapshot(node, name)` saves a vm node's whole state and `restore(node, name)` returns the node to it, for a reset inside one deploy without a redeploy. A snapshot lives in QEMU's temporary overlay, so it vanishes when the node stops: it does not survive a teardown. A name must be one word, must not start with a quote, and must not be all digits (QEMU would read it as a snapshot id); a name already taken is overwritten. `restore` of a name the vm does not hold raises `NotFoundError` and leaves the vm running; if the load fails or QEMU gives no answer in time, the error says so and the node is stopped. While the vm is still booting, the backend waits up to its `deployment.vm_monitor_timeout`, then the snapshot calls (`snapshot`, `restore`, `snapshots`) raise `UnavailableError`, and a retry once the vm has booted succeeds. A snapshot or a restore goes on in the backend when the call's deadline passes.
 
 `log(node)` yields the lines of a node's container log, stdout and stderr together, from its first or from its last `tail` ones. With `follow` it goes on as the node writes, until the node stops or the iterator is closed; it has no deadline. Bytes that are not UTF-8 are replaced, the carriage return a vm's serial console writes before a line end is dropped, and an unterminated last line comes at the end. A line that grows past `MAX_READ_BYTES` (64 MiB) without an end raises `HeraclesError`.
 
@@ -157,9 +157,9 @@ sequenceDiagram
     participant R as Run
     participant B as backend
     C->>R: run.info
-    R->>B: ListObservedRuns
+    R->>B: GetObservedRun
     C->>R: run.signals()
-    R->>B: ListObservedFiles
+    R->>B: GetObservedRun
     loop each signals-N.jsonl
         R->>B: DownloadObservedFile, chunks
         R->>R: keep whole lines only
@@ -168,6 +168,8 @@ sequenceDiagram
 ```
 
 A `Run` holds names, not data: `info` is fetched on first use (or taken from the listing that produced the handle) and `refresh()` reads it again. The typed readers `signals()`, `seeds()` and `specs()` first check `RunInfo.format_version` and raise `UnsupportedFormatError` for a layout other than the one the SDK reads, instead of misreading it. `signals()` parses the stream line by line as chunks arrive and leaves out a line still being written, so a run in progress can be read. `read()` returns a file whole up to `MAX_READ_BYTES` (64 MiB); `stream()` and `download()` have no limit, and `download()` writes each chunk to disk as it arrives, refusing, whatever the controller's OS, a listed path that is empty or absolute, holds a `..` part, a backslash or a colon (a Windows separator, drive or stream), or a Windows device name such as `NUL` or `COM1.log`.
+
+`Heracles.delete_runs_older_than(when)` lists every scenario's runs, picks those that started before `when` and are not in progress, and deletes them by name; a run whose start is not known stays.
 
 A recorded sample carries two clocks: `time` on the host's wall clock and `monotonic_ns` on its `CLOCK_MONOTONIC`, the clock of `RunInfo.start`. The wall clock can be slewed, so seconds since the start are `(monotonic_ns - start.monotonic_ns) / 1e9`.
 
@@ -180,7 +182,7 @@ Every failure the SDK raises is a `HeraclesError`. A gRPC status maps by code al
 | `NOT_FOUND` | `NotFoundError` (an unknown run, file, signal, link endpoint or scenario, or one that is not running where the call needs it to be) |
 | `ALREADY_EXISTS` | `AlreadyRunningError` |
 | `ABORTED` | `SourceConflictError` (the sources changed since their revision was read) |
-| `FAILED_PRECONDITION` | `FailedPreconditionError` (for example deleting the run in progress); `node_signals` raises it too, with the reason, for a node whose code does not say its signals |
+| `FAILED_PRECONDITION` | `FailedPreconditionError` (for example deleting the run in progress, or resuming a recorded scenario whose disk is still full); `node_signals` raises it too, with the reason, for a node whose code does not say its signals |
 | `INVALID_ARGUMENT` | `InvalidArgumentError` |
 | `UNAVAILABLE` | `UnavailableError` (the backend is unreachable or shutting down, or, for a snapshot call, a vm still booting: the error a retry loop catches) |
 | `DEADLINE_EXCEEDED` | `DeadlineExceededError` (a call ran past the client's deadline) |

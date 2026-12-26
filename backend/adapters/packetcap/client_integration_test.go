@@ -140,6 +140,30 @@ func TestDroppedCountsUnreadFrames(t *testing.T) {
 	}
 }
 
+// TestStopLosesNoQueuedFrame checks a capture stopped with frames waiting in its socket
+// gives them all. Needs root.
+func TestStopLosesNoQueuedFrame(t *testing.T) {
+	requireRoot(t)
+	src := openCapture(t, "lo", true)
+	payload := []byte("heracles-packetcap-queued")
+	const probes = 500
+	sendUDP(t, payload, probes)
+	src.Stop()
+	got := 0
+	for {
+		p, err := src.ReadPacket()
+		if err != nil {
+			break
+		}
+		if bytes.Contains(p.Data, payload) {
+			got++
+		}
+	}
+	if got != probes || src.Dropped() != 0 {
+		t.Fatalf("read %d of %d frames, dropped %d", got, probes, src.Dropped())
+	}
+}
+
 // TestOpenErrors reports a missing namespace path and a missing interface.
 // Needs root.
 func TestOpenErrors(t *testing.T) {

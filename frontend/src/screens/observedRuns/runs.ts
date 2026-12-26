@@ -13,10 +13,11 @@ import {
   WarningIcon,
   type IconComponent,
 } from '../../icons';
-import type { LinkConditioning, ModelExchange, ObservedFile, ObservedRun, RunRef } from './types';
+import type { Conditioning } from '../../api/conditioning';
+import type { ObservedFile, ObservedRun, RunRef } from './types';
 
 /** How a run ended, or that it has not. */
-export type Outcome = 'recording' | 'ended' | 'shutdown' | 'failed' | 'cut';
+export type Outcome = 'recording' | 'ended' | 'shutdown' | 'failed' | 'cut' | 'unreadable';
 
 /** The word, tone and icon of each outcome; the word always says it, so color is never alone. */
 export const OUTCOME: Record<Outcome, { label: string; tone: TagTone; icon: IconComponent }> = {
@@ -45,10 +46,16 @@ export const OUTCOME: Record<Outcome, { label: string; tone: TagTone; icon: Icon
     tone: 'warning',
     icon: WarningIcon,
   },
+  unreadable: {
+    label: 'Unreadable',
+    tone: 'danger',
+    icon: FailIcon,
+  },
 };
 
 /** The run's outcome. A run neither closed nor in progress was cut short by a backend crash. */
 export function outcomeOf(run: ObservedRun): Outcome {
+  if (run.loadError !== undefined) return 'unreadable';
   if (run.inProgress) return 'recording';
   switch (run.closeReason) {
     case 'destroy':
@@ -74,10 +81,9 @@ export interface RunFlag {
   icon: IconComponent;
 }
 
-/** Truncated, node exits, notes and actors, in that order. */
+/** Node exits, notes and actors, in that order. */
 export function flagsOf(run: ObservedRun): RunFlag[] {
   const flags: RunFlag[] = [];
-  if (run.truncated) flags.push({ label: 'Truncated', tone: 'warning', icon: WarningIcon });
   if (run.nodeExits.length > 0)
     flags.push({ label: count(run.nodeExits.length, 'node exit'), tone: 'warning', icon: WarningIcon });
   if (run.notes.length > 0)
@@ -87,10 +93,11 @@ export function flagsOf(run: ObservedRun): RunFlag[] {
   return flags;
 }
 
-/** Something went wrong: a failure, a crash, the budget, a node exit, or data not collected. */
+/** Something went wrong: a failure, a crash, a lost record, a node exit, or data not collected. */
 export function hasProblems(run: ObservedRun): boolean {
   const o = outcomeOf(run);
-  return o === 'failed' || o === 'cut' || run.truncated || run.nodeExits.length > 0 || run.notes.length > 0;
+  const wrong = o === 'failed' || o === 'cut' || o === 'unreadable';
+  return wrong || run.nodeExits.length > 0 || run.notes.length > 0;
 }
 
 const MINUTE_MS = 60_000;
@@ -180,13 +187,14 @@ export function totalBytes(runs: readonly ObservedRun[]): number {
 }
 
 /** One direction of a link's conditioning in words: "delay 50 ms, loss 2 percent", or "clean". */
-export function conditioningText(c: LinkConditioning | undefined): string {
+export function conditioningText(c: Conditioning | undefined): string {
   if (!c) return 'clean';
   const parts = [
     c.delayMs !== undefined && `delay ${String(c.delayMs)} ms`,
     c.jitterMs !== undefined && `jitter ${String(c.jitterMs)} ms`,
     c.lossPercent !== undefined && `loss ${String(c.lossPercent)} percent`,
-    c.rateKbit !== undefined && `rate ${String(c.rateKbit)} kbit/s`,
+    c.corruptPercent !== undefined && `corruption ${String(c.corruptPercent)} percent`,
+    c.rateBitsPerSec !== undefined && `rate ${String(c.rateBitsPerSec / 1000)} kbit/s`,
   ].filter((p): p is string => typeof p === 'string');
   return parts.length > 0 ? parts.join(', ') : 'clean';
 }
@@ -341,51 +349,6 @@ export function fileGroups(files: readonly ObservedFile[]): FileGroup[] {
   return [...groups.values()].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 }
 
-/** The model calls of one actor, read from its exchanges.jsonl; lines that do not parse are counted. */
-export function parseExchanges(text: string): { calls: ModelExchange[]; unreadable: number } {
-  const calls: ModelExchange[] = [];
-  let unreadable = 0;
-  for (const line of text.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const r = JSON.parse(line) as Record<string, unknown>;
-      if (typeof r.id !== 'string' || typeof r.started !== 'string') throw new Error('no id');
-      const str = (k: string) => (typeof r[k] === 'string' ? r[k] : '');
-      const num = (k: string) => (typeof r[k] === 'number' ? r[k] : 0);
-      calls.push({
-        id: r.id,
-        node: str('node'),
-        provider: str('provider'),
-        method: str('method'),
-        uri: str('uri'),
-        started: r.started,
-        finished: str('finished'),
-        status: num('status'),
-        requestBytes: num('request_bytes'),
-        responseBytes: num('response_bytes'),
-        ...(str('error') ? { error: str('error') } : {}),
-      });
-    } catch {
-      unreadable += 1;
-    }
-  }
-  return { calls, unreadable };
-}
-
-/** A call's outcome as a Tag: the HTTP status, or "No response". */
-export function callStatus(c: ModelExchange): { label: string; tone: TagTone } {
-  if (c.status === 0) return { label: 'No response', tone: 'danger' };
-  if (c.status >= 200 && c.status < 300) return { label: String(c.status), tone: 'success' };
-  return { label: String(c.status), tone: c.status >= 500 || c.status === 429 ? 'danger' : 'warning' };
-}
-
-/** How long a call took, "8.4 s"; unknown while it has no end. */
-export function callDuration(c: ModelExchange): string {
-  if (!c.finished) return 'Unknown';
-  const ms = new Date(c.finished).getTime() - new Date(c.started).getTime();
-  return ms < 1000 ? `${String(Math.max(0, ms))} ms` : `${(ms / 1000).toFixed(1)} s`;
-}
-
 /** The Python that opens the run with the SDK. */
 export function sdkSnippet(run: RunRef): string {
   return [
@@ -400,6 +363,7 @@ export function sdkSnippet(run: RunRef): string {
 
 /** The full date and time of a run's start: "13 Dec 2026, 10:14". */
 export function startedText(run: ObservedRun): string {
+  if (!run.started) return 'Unknown start';
   return formatFull(new Date(run.started));
 }
 

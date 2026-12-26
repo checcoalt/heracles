@@ -10,7 +10,7 @@ import {
 import { LinkFields, sameConditioning } from './LinkFields';
 import { conditioningErrors } from '../canvas/links';
 import type { SceneLink } from '../topology/TopologyScene';
-import type { Conditioning } from '../topology/types';
+import type { Conditioning } from '../../../api/conditioning';
 import './config.css';
 
 export interface LinkDialogProps {

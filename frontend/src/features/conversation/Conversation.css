@@ -1,0 +1,130 @@
+/* The conversation of an AI actor: its model calls in order, in a panel that scrolls or in a page. */
+.sc-convo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.sc-convo__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.sc-convo__quiet,
+.sc-convo__facts {
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.sc-convo__calls {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sc-convo__list {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-convo__call {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-bottom: var(--space-5);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-convo__call:last-child {
+  border-bottom: 0;
+}
+
+/* When, to whom, how long: figures of the same width, so they do not jump from call to call. */
+.sc-convo__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-convo__name {
+  color: var(--text-primary);
+  font-family: var(--type-code-family);
+  overflow-wrap: anywhere;
+}
+
+.sc-convo__turn,
+.sc-convo__said,
+.sc-convo__tool {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* What is said hangs under who says it, past the icon. */
+.sc-convo__said {
+  align-self: stretch;
+  padding-inline-start: var(--space-6);
+}
+
+.sc-convo__tool {
+  align-self: stretch;
+}
+
+.sc-convo__speaker,
+.sc-convo__remark {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  font-weight: var(--type-label-weight);
+}
+
+.sc-convo__remark {
+  align-items: flex-start;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sc-convo__speaker > .hs-icon,
+.sc-convo__remark > .hs-icon {
+  flex: none;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.sc-convo__text {
+  align-self: stretch;
+  max-width: 100%;
+  margin: 0;
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  line-height: var(--type-code-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -28,6 +28,9 @@ var (
 	// ErrInvalidSnapshotName and ErrSnapshotNotFound are qmp's.
 	ErrInvalidSnapshotName = qmp.ErrInvalidName
 	ErrSnapshotNotFound    = qmp.ErrSnapshotNotFound
+	// ErrNoSpace refuses the resume of a recorded scenario while the disk of its run has
+	// less free space than the observer keeps.
+	ErrNoSpace = errors.New("too little free space to record the run")
 	// ErrLinkNotFound reports an endpoint that terminates no wired link.
 	ErrLinkNotFound = ethernet.ErrNoWiredLink
 	// ErrLinkNotWired reports a wired link whose cable is out because one of
@@ -159,6 +162,9 @@ type Status struct {
 	Phase Phase
 	// Failure is why the scenario is in PhaseFailed; empty in any other phase.
 	Failure string
+	// PauseReason is why the observer paused the scenario; empty in any other phase and
+	// for a pause that was asked for.
+	PauseReason string
 	// RunID is the observer run this execution writes into; empty for a
 	// scenario with no session, one not recorded, or one that has not opened it
 	// yet.

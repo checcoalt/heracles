@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   ageCutoff,
-  callDuration,
-  callStatus,
   conditioningText,
   durationText,
   fileGroups,
@@ -13,19 +11,18 @@ import {
   matchesSearch,
   olderThan,
   outcomeOf,
-  parseExchanges,
   sdkSnippet,
   spaceByScenario,
+  startedText,
   timelineOf,
 } from './runs';
-import type { ModelExchange, ObservedRun } from './types';
+import type { ObservedRun } from './types';
 
 const base: ObservedRun = {
   scenarioId: 'swat',
   runId: '20261213T101455Z',
   started: '2026-12-13T10:14:55Z',
   inProgress: false,
-  truncated: false,
   notes: [],
   sizeBytes: 100,
   formatVersion: 2,
@@ -43,19 +40,19 @@ describe('outcomeOf', () => {
     expect(outcomeOf({ ...ended, closeReason: 'shutdown' })).toBe('shutdown');
     expect(outcomeOf({ ...ended, closeReason: 'failed' })).toBe('failed');
     expect(outcomeOf(base)).toBe('cut');
+    expect(outcomeOf({ ...base, loadError: 'not JSON' })).toBe('unreadable');
   });
 });
 
 describe('flags and problems', () => {
-  it('lists truncated, node exits, notes and actors in that order', () => {
+  it('lists node exits, notes and actors in that order', () => {
     const run = {
       ...ended,
-      truncated: true,
       nodeExits: [{ node: 'a', exitCode: 1, at: ended.started }],
       notes: ['x', 'y'],
       actors: ['attacker'],
     };
-    expect(flagsOf(run).map((f) => f.label)).toEqual(['Truncated', '1 node exit', '2 notes', '1 actor']);
+    expect(flagsOf(run).map((f) => f.label)).toEqual(['1 node exit', '2 notes', '1 actor']);
     expect(hasProblems(run)).toBe(true);
   });
 
@@ -64,6 +61,7 @@ describe('flags and problems', () => {
     expect(matchesOutcome(ended, 'clean')).toBe(true);
     expect(matchesOutcome({ ...base, inProgress: true }, 'clean')).toBe(false);
     expect(matchesOutcome(base, 'problems')).toBe(true);
+    expect(hasProblems({ ...base, inProgress: false, loadError: 'not JSON' })).toBe(true);
   });
 });
 
@@ -105,6 +103,12 @@ describe('space and clean-up', () => {
       { scenarioId: 'swat', runs: 3, bytes: 1014 },
       { scenarioId: 'dam', runs: 1, bytes: 50 },
     ]);
+  });
+
+  it('never picks a run whose start is not known', () => {
+    const unknown = { ...base, runId: 'e', started: '', loadError: 'not JSON' };
+    expect(olderThan([unknown], now, '')).toEqual([]);
+    expect(startedText(unknown)).toBe('Unknown start');
   });
 
   it('never picks a recording run, and keeps to the chosen scenario', () => {
@@ -150,7 +154,8 @@ describe('timelineOf', () => {
 
   it('writes a link with nothing set as clean', () => {
     expect(conditioningText({})).toBe('clean');
-    expect(conditioningText({ rateKbit: 512, jitterMs: 3 })).toBe('jitter 3 ms, rate 512 kbit/s');
+    expect(conditioningText({ rateBitsPerSec: 512_000, jitterMs: 3 })).toBe('jitter 3 ms, rate 512 kbit/s');
+    expect(conditioningText({ corruptPercent: 1.5 })).toBe('corruption 1.5 percent');
   });
 });
 
@@ -171,45 +176,6 @@ describe('fileGroups', () => {
       ['Signals', 1, 6],
       ['Other files', 1, 1],
     ]);
-  });
-});
-
-describe('model calls', () => {
-  it('parses the index and counts lines it cannot read', () => {
-    const text = [
-      JSON.stringify({
-        id: 'a',
-        node: 'n',
-        provider: 'p',
-        method: 'POST',
-        uri: '/v1',
-        started: '2026-12-13T10:00:00Z',
-        finished: '2026-12-13T10:00:08.400Z',
-        status: 200,
-        request_bytes: 10,
-        response_bytes: 20,
-      }),
-      '',
-      '{"id": "cut',
-      JSON.stringify({ id: 'b', started: '2026-12-13T10:01:00Z', status: 0, error: 'Read timeout' }),
-      JSON.stringify({ started: 'x' }),
-    ].join('\n');
-    const { calls, unreadable } = parseExchanges(text);
-    expect(calls.map((c) => c.id)).toEqual(['a', 'b']);
-    expect(unreadable).toBe(2);
-    expect(calls[1]?.error).toBe('Read timeout');
-    const [first, second] = calls;
-    if (!first || !second) throw new Error('not parsed');
-    expect(callDuration(first)).toBe('8.4 s');
-    expect(callDuration(second)).toBe('Unknown');
-  });
-
-  it('reads the status as success, warning or danger', () => {
-    const c = { status: 200 } as ModelExchange;
-    expect(callStatus(c)).toEqual({ label: '200', tone: 'success' });
-    expect(callStatus({ ...c, status: 0 }).label).toBe('No response');
-    expect(callStatus({ ...c, status: 529 }).tone).toBe('danger');
-    expect(callStatus({ ...c, status: 400 }).tone).toBe('warning');
   });
 });
 

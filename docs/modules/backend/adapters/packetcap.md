@@ -15,6 +15,7 @@ classDiagram
     class Source {
         <<interface>>
         +ReadPacket() Packet
+        +Stop()
         +Close() error
         +Dropped() uint64
     }
@@ -26,6 +27,7 @@ classDiagram
         -dropped atomic.Uint64
         -logger slog.Logger
         +ReadPacket() Packet
+        +Stop()
         +Close() error
         +Dropped() uint64
     }
@@ -49,7 +51,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Client` | Stateless opener; the zero value is ready. It satisfies `domain/capture.Opener`. |
-| `Source` | The capture contract: frames until closed; a closed source fails with `os.ErrClosed`, any other error means the capture ended on its own. |
+| `Source` | The capture contract: frames until stopped and read out, or closed; such a source fails with `os.ErrClosed`, any other error means the capture ended on its own. |
 | `socketSource` | The one `Source`: a bound packet socket, wrapped in an `*os.File` so the Go runtime poller parks its reads. One read buffer and one control buffer are reused by every read. |
 | `Packet` | One frame: its bytes (at most `SnapLen`, valid until the next read), the kernel's receive time, and its length on the wire. |
 | `frameInfo` | What the kernel reports next to a frame: timestamp, wire length, and a VLAN tag it stripped. |
@@ -86,7 +88,7 @@ The inbound filter is a four-instruction classic BPF program: it reads the packe
 
 ```mermaid
 flowchart TD
-    read["recvmsg with MSG_TRUNC into buf after the headroom"] --> closed{"source closed?"}
+    read["recvmsg with MSG_TRUNC into buf after the headroom"] --> closed{"closed, or stopped and empty?"}
     closed -- yes --> eclosed["fail with os.ErrClosed"]
     closed -- no --> err{"read error?"}
     err -- "ENETDOWN or EINTR" --> debug["log at DEBUG, read again"] --> read
@@ -100,9 +102,11 @@ flowchart TD
 
 `MSG_TRUNC` makes `recvmsg` report the frame's full length even when it did not fit; the auxdata's length takes precedence when the kernel reports it, because a frame the inbound filter trimmed to `SnapLen` reads back with only the trimmed length. A stripped 802.1Q tag is written back after the MAC addresses with the TPID the kernel reports, or `0x8100` when it reports none, and the wire length grows by four bytes. A frame with no kernel timestamp gets the read time. A link going down reports `ENETDOWN` once and the socket resumes when the link comes back, so the capture survives the cycle.
 
-### Closing
+### Stopping
 
-`Close` first reads the kernel's count of frames discarded because the socket buffer was full, which `Dropped` then returns. It marks the source closed and closes the file; the runtime poller wakes a pending `ReadPacket`, which then fails with `os.ErrClosed`. The observer closes a source on `Stop`, on `StopTargets` before a node stops, and when a newer `Start` replaces the endpoint's sources.
+`Stop` ends the capture at one moment without losing what it received: it reads the kernel's count of the frames discarded because the socket buffer was full, marks the moment and wakes a pending `ReadPacket` with a read deadline. From then on `ReadPacket` takes only what is already in the socket. It fails with `os.ErrClosed` when the socket is empty, or at the first frame the kernel received after the stop. Frames still queued two seconds after the stop are not given but counted. `Dropped` returns both counts.
+
+`Close` stops the capture and closes the socket with whatever it holds. The observer stops a source, reads it out and then closes it: at the end of a run, in `StopTargets` before a node stops, in a pause for space, and when a newer `Start` replaces the endpoint's sources.
 
 ## Boundaries
 
@@ -114,11 +118,12 @@ flowchart TD
 
 - `Packet.Data` never exceeds `SnapLen`, tag included; `Packet.Length` is the length on the wire and may exceed it.
 - `Packet.Data` is reused by the next `ReadPacket`; a source is read by one goroutine.
-- After `Close`, every `ReadPacket`, pending or later, fails with an error matching `os.ErrClosed`.
+- After `Close`, every `ReadPacket`, pending or later, fails with an error matching `os.ErrClosed`; after `Stop`, once the frames received before it are read.
+- Every frame received before `Stop` is given or counted in `Dropped`.
 - `ENETDOWN` and `EINTR` never end a capture; any other read error does, wrapped with the interface name.
 - `Open` fails, leaving nothing open, when the namespace or the interface is missing or a socket call is refused.
 
 ## Tests
 
-- T1 (`frame_test.go`, `filter_test.go`, `source_test.go`): control-message decoding, tag re-insertion and the capacity cut, the inbound filter interpreted on every packet type, and the read loop over an unprivileged socket pair and pipe (frame read, close unblocking a read, a fatal read error, the trace on close).
-- T4 (`client_integration_test.go`, `//go:build integration`, root): loopback capture, missing namespace and interface, the inbound filter on loopback, a VLAN tag captured on a veth, and a capture surviving its link going down and up. `client.go` is reachable only there.
+- T1 (`frame_test.go`, `filter_test.go`, `source_test.go`): control-message decoding, tag re-insertion and the capacity cut, the inbound filter interpreted on every packet type, and the read loop over an unprivileged socket pair and pipe (frame read, close unblocking a read, a fatal read error, the trace on close), and the stop over a loopback UDP socket (queued frames given, or counted past the time limit).
+- T4 (`client_integration_test.go`, `//go:build integration`, root): loopback capture, missing namespace and interface, the inbound filter on loopback, a VLAN tag captured on a veth, a capture surviving its link going down and up, and a stop that loses no queued frame. `client.go` is reachable only there.

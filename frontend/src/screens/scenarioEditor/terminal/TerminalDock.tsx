@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { Banner, Button, EmptyState, logText, Tag, type MenuEntry } from '../../../components';
 import {
+  AssistantIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   CloseIcon,
@@ -20,7 +21,8 @@ import {
   SplitIcon,
   TerminalIcon,
 } from '../../../icons';
-import type { TerminalTab } from '../types';
+import { Conversation } from '../../../features/conversation/Conversation';
+import type { NodeTabKind, TerminalTab } from '../types';
 import { afterClose, clampSplit, isFixed, nodeTabId, shownIn, splitAfterKey, splitGroups } from './layout';
 import { problemCounts } from './logFilter';
 import { PlainLogPanel, StructuredLogPanel } from './LogPanels';
@@ -29,7 +31,13 @@ import { nodeMenuEntries } from './nodeMenu';
 import { ShellSessions } from './shellSessions';
 import { ShellView } from './ShellView';
 import { TAB_DRAG_TYPE, TabRow } from './TabRow';
-import { DEFAULT_VIEW, type LogViewState, type ShellConnector, type TerminalNode } from './types';
+import {
+  DEFAULT_VIEW,
+  type ConversationSource,
+  type LogViewState,
+  type ShellConnector,
+  type TerminalNode,
+} from './types';
 import './TerminalDock.css';
 
 /** Which group: the first, or the one beside it. */
@@ -55,13 +63,15 @@ export interface TerminalDockProps {
   /** The nodes the deploy will start, so the steps column lists those not reached yet. */
   deployNodes?: readonly string[];
   /** Opens a node's logs or shell: the screen adds a tab with the id `nodeTabId(node, kind)`. */
-  onOpenTab?: (node: string, kind: 'logs' | 'shell') => void;
+  onOpenTab?: (node: string, kind: NodeTabKind) => void;
   /** A node tab was closed: the screen removes it. */
   onCloseTab?: (id: string) => void;
   /** The tabs on screen, one per group, none while the dock is closed. */
   onShowTabs?: (ids: readonly string[]) => void;
   /** Opens node shells. */
   connectShell?: ShellConnector;
+  /** Where the actors' conversations are read; absent while no run is recorded. */
+  conversation?: ConversationSource;
   /** Saves a download; the browser's download by default. */
   onDownload?: (fileName: string, text: string) => void;
   /** How the dock starts, for stories: the tabs of the second group, the split, each tab's view, why shells closed. */
@@ -74,8 +84,8 @@ export interface TerminalDockProps {
 }
 
 /**
- * The terminal under the canvas: build and deploy logs, node logs and shells, one tab each, in one
- * group or two side by side. Closed it is a bar with the state and the problem counts; it opens by
+ * The terminal under the canvas: build and deploy logs, node logs, shells and the conversations of
+ * the actors, one tab each, in one group or two side by side. Closed it is a bar with the state and the problem counts; it opens by
  * itself when a build or deploy starts (the editor decides) and can take the whole editor height.
  */
 export function TerminalDock({
@@ -95,6 +105,7 @@ export function TerminalDock({
   onCloseTab,
   onShowTabs,
   connectShell,
+  conversation,
   onDownload = saveText,
   initial = {},
 }: TerminalDockProps) {
@@ -187,7 +198,7 @@ export function TerminalDock({
     setFocusGroup(to);
     focusTab(id);
   };
-  const openFor = (g: Group, node: string, kind: 'logs' | 'shell') => {
+  const openFor = (g: Group, node: string, kind: NodeTabKind) => {
     const id = nodeTabId(node, kind);
     const at = groupOf(id);
     if (at !== undefined) {
@@ -373,7 +384,7 @@ export function TerminalDock({
     setDragging(undefined);
   };
 
-  /** A tab's panel: its log, its container log or its shell. */
+  /** A tab's panel: its log, its container log, its shell or its conversation. */
   const panel = (t: TerminalTab, visible: boolean) => {
     const note =
       t.stopped && t.kind === 'logs' ? (
@@ -381,6 +392,18 @@ export function TerminalDock({
           This tab keeps its lines; new ones come when the node runs again.
         </Banner>
       ) : undefined;
+    if (t.kind === 'conversation')
+      return (
+        <div className="sc-term-panel sc-term-panel--conversation">
+          {conversation ? (
+            <Conversation {...conversation} actor={t.node ?? ''} visible={visible} />
+          ) : (
+            <EmptyState compact icon={AssistantIcon} title="No run is recorded yet">
+              The conversation shows here once the deploy records its run.
+            </EmptyState>
+          )}
+        </div>
+      );
     const common = {
       tab: t,
       view: viewOf(t.id),
@@ -474,16 +497,18 @@ export function TerminalDock({
                   actions={
                     (g === 1 || !two) && (
                       <>
-                        <Button
-                          label="Download the full log"
-                          icon={DownloadIcon}
-                          iconOnly
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            if (focused) onDownload(logFileName(focused.label), fullText(focused));
-                          }}
-                        />
+                        {focused && focused.kind !== 'conversation' && (
+                          <Button
+                            label="Download the full log"
+                            icon={DownloadIcon}
+                            iconOnly
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              onDownload(logFileName(focused.label), fullText(focused));
+                            }}
+                          />
+                        )}
                         {sizeButtons}
                         {toggle}
                       </>

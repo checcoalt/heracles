@@ -378,6 +378,12 @@ func (s *Session) disconnectWired(ctx context.Context, node string, links []sche
 // ports and captures stay as they are; their exit watches and log streams
 // stay open. The run notes the moment.
 func (s *Session) Pause(ctx context.Context) error {
+	return s.pause(ctx, "")
+}
+
+// pause is Pause for reason, empty for a pause that was asked for. The reason is in the
+// status and in the run; a pause that has one, for space, also ends the captures.
+func (s *Session) pause(ctx context.Context, reason string) error {
 	end, err := s.beginChange(ctx)
 	if err != nil {
 		return err
@@ -396,13 +402,22 @@ func (s *Session) Pause(ctx context.Context) error {
 		s.fail(fmt.Errorf("paused with errors: %w", err))
 		return err
 	}
-	s.noteInRun(ctx, "scenario paused at "+time.Now().UTC().Format(time.RFC3339Nano))
+	note := "scenario paused at " + time.Now().UTC().Format(time.RFC3339Nano)
+	if reason != "" {
+		note += ": " + reason
+		s.stopCaptures(ctx)
+	}
+	s.noteInRun(ctx, note)
+	s.mu.Lock()
+	s.pauseReason = reason
+	s.mu.Unlock()
 	s.transition(PhasePaused, slog.LevelInfo, "paused")
 	return nil
 }
 
 // Resume thaws every container of a paused scenario; the run notes the
-// moment.
+// moment. A recorded scenario whose disk has no space for the run stays paused
+// (ErrNoSpace).
 func (s *Session) Resume(ctx context.Context) error {
 	end, err := s.beginChange(ctx)
 	if err != nil {
@@ -411,11 +426,17 @@ func (s *Session) Resume(ctx context.Context) error {
 	defer end()
 	ctx, cancel := s.changeContext(ctx)
 	defer cancel()
+	if s.Phase() == PhasePaused {
+		if err := s.checkSpace(ctx); err != nil {
+			return err
+		}
+	}
 	mgr, err := s.enter(PhasePaused, PhaseStarting, ErrNotPaused)
 	if err != nil {
 		return err
 	}
 	s.Emit(slog.LevelInfo, "resuming")
+	s.resumeCaptures(ctx, mgr)
 
 	if err := mgr.ResumeAll(ctx, s.warnPrefixed("resume: ")); err != nil {
 		err = DockerError(fmt.Errorf("scenario %q: resume: %w", s.cfg.ID, err))

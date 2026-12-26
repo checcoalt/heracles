@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"time"
 
 	"heracles/backend/orchestration/events"
 	"heracles/backend/orchestration/observer"
@@ -46,7 +45,8 @@ type Control interface {
 	// keeping its links, wireless radios and other media.
 	Pause(ctx context.Context, scenarioID string) error
 	// Resume thaws every node's container in a paused scenario, bringing it
-	// back to running.
+	// back to running; session.ErrNoSpace refuses it while the disk of the scenario's
+	// run is too full.
 	Resume(ctx context.Context, scenarioID string) error
 	// Status reports a scenario's phase and, while it runs, its nodes and its run.
 	Status(ctx context.Context, scenarioID string) (session.Status, error)
@@ -96,20 +96,20 @@ type Control interface {
 	// the next one.
 	DownloadDeployLog(ctx context.Context, scenarioID string) ([]events.Event, error)
 	// ListObservedRuns lists the observer runs of scenarioID, or of every
-	// scenario when it is empty, newest first; with a runID, only that run.
-	ListObservedRuns(ctx context.Context, scenarioID, runID string) ([]ObservedRun, error)
-	// ListObservedFiles lists every file of one observer run.
-	ListObservedFiles(ctx context.Context, scenarioID, runID string) ([]observer.FileInfo, error)
-	// DownloadObservedFile opens one file ListObservedFiles listed.
-	DownloadObservedFile(ctx context.Context, scenarioID, runID, path string) (io.ReadCloser, error)
+	// scenario when it is empty, newest first.
+	ListObservedRuns(ctx context.Context, scenarioID string) ([]ObservedRun, error)
+	// GetObservedRun returns one observer run with every file of it.
+	GetObservedRun(ctx context.Context, scenarioID, runID string) (ObservedRun, []observer.FileInfo, error)
+	// DownloadObservedFile opens one file GetObservedRun listed, from its byte offset
+	// on.
+	DownloadObservedFile(ctx context.Context, scenarioID, runID, path string, offset int64) (io.ReadCloser, error)
 	// DownloadObservedRun opens one run whole, as a gzip-compressed tar of
 	// its files; a run in progress yields a snapshot.
 	DownloadObservedRun(ctx context.Context, scenarioID, runID string) (io.ReadCloser, error)
 	// DeleteObservedRuns deletes the runs named in refs, refusing all of
-	// them when one is in progress; with no refs, it deletes every run that
-	// is not in progress and started before olderThan. It returns the runs
-	// deleted and the bytes freed.
-	DeleteObservedRuns(ctx context.Context, refs []ObservedRunRef, olderThan time.Time) ([]ObservedRunRef, int64, error)
+	// them when one is in progress, and returns the bytes freed. One already gone
+	// counts as deleted.
+	DeleteObservedRuns(ctx context.Context, refs []ObservedRunRef) (int64, error)
 	// GetConfig returns the backend's saved configuration and the one the
 	// running process uses.
 	GetConfig() ConfigView

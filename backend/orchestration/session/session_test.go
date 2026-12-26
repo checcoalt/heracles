@@ -42,6 +42,7 @@ func testSessionConfig(sc *schema.Scenario, dir string, dep deployment.Deployer,
 		Capturer:             &openerLog{},
 		EvidenceTimeout:      time.Second,
 		SignalMaxConns:       64,
+		Space:                SpaceConfig{Free: func(context.Context, string) (uint64, error) { return 1 << 40, nil }, Low: 2, Reserve: 1, CheckInterval: time.Second},
 		Logger:               slog.New(slog.DiscardHandler),
 	}
 }

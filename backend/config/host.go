@@ -414,7 +414,7 @@ type Diagnostics struct {
 	// HwsimModule is the kernel module a wifi scenario needs loaded.
 	HwsimModule string `toml:"hwsim_module"`
 	// MinFreeBytes is the free space on the scenarios' filesystem below
-	// which the disk_space check warns.
+	// which the disk_space check warns, and a recorded scenario too.
 	MinFreeBytes int64 `toml:"min_free_bytes"`
 	// CheckTimeout bounds each check.
 	CheckTimeout time.Duration `toml:"check_timeout"`

@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { REOPEN_MS, follow } from '../../../api/follow';
 import type { RunCalls } from '../../../api/run';
 import { errorMessage } from '../../../format/errorMessage';
-import type { TerminalTab } from '../types';
+import type { NodeTabKind, TerminalTab } from '../types';
 import { nodeTabId } from './layout';
 
 /** The most lines a node's log tab keeps; older ones go, as in a terminal's scrollback. */
 export const MAX_LOG_LINES = 10_000;
 
-/** A node's logs or shell tab, empty until its stream or its shell writes to it. */
-function emptyTab(node: string, kind: 'logs' | 'shell'): TerminalTab {
+/** A node's tab, empty until its stream or its shell writes to it. */
+function emptyTab(node: string, kind: NodeTabKind): TerminalTab {
   return { id: nodeTabId(node, kind), label: `${node} ${kind}`, kind, node, lines: [], text: [] };
 }
 
@@ -21,7 +21,7 @@ export function appendCapped(text: readonly string[], more: readonly string[], m
 
 export interface NodeTerminal {
   tabs: readonly TerminalTab[];
-  onOpenTab: (node: string, kind: 'logs' | 'shell') => void;
+  onOpenTab: (node: string, kind: NodeTabKind) => void;
   onCloseTab: (id: string) => void;
   /** The tabs on screen now: only their logs are followed. */
   onShowTabs: (ids: readonly string[]) => void;
@@ -31,6 +31,7 @@ export interface NodeTerminal {
  * The node tabs of the terminal dock beside `base` (the Deploy and Build tabs). A logs tab follows
  * the node's container log while it is on screen; shown again, or after the node restarted, it
  * reads the log's last lines anew. A shell tab is connected by the dock itself, through the `connectShell` it is given.
+ * A conversation tab reads the run's records by itself.
  * A node that is not running marks its tabs stopped: they keep their text and take no input.
  */
 export function useNodeTerminal(

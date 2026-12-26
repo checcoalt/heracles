@@ -17,6 +17,8 @@ export interface TopologyCanvasProps {
   /** While deployed: open the node's log or shell tab. */
   onLogs?: (name: string) => void;
   onShell?: (name: string) => void;
+  /** Opens the conversation of an AI actor with its models. */
+  onConversation?: (name: string) => void;
   /** On a running VM with a graphical display: open its screen. */
   onDisplay?: (name: string) => void;
   /** Saves the node's type to My nodes, offered on the `foreign` nodes: those whose type the library lacks. */

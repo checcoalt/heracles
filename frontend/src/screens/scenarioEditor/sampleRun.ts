@@ -3,6 +3,7 @@ import { pretend } from '../../api/pretend';
 import { logTime, type NodeState, type RunCalls } from '../../api/run';
 import { create } from '@bufbuild/protobuf';
 import { NodeMetricsSchema } from '../../api/generated/heracles/v1/control_pb';
+import { sampleReader } from '../../features/conversation/sampleConversation';
 import type { Snapshot } from './dialogs/snapshots';
 import { BUILD_TAB, SAMPLE_DEPLOY_NODES, sampleLogs } from './terminal/sampleTerminal';
 import { isDeployed } from './editorRun';
@@ -17,6 +18,8 @@ function line(level: LogLine['level'], message: string, attrs: Record<string, st
 export interface SampleRunState {
   phase: RunPhase;
   failure?: string;
+  pauseReason?: string;
+  runId?: string;
   /** Nodes stopped one by one. */
   stopped: Set<string>;
   snapshots: Map<string, Snapshot[]>;
@@ -64,7 +67,13 @@ export function sampleRunCalls(
     held: s,
     state: async () => {
       await pretend(stepMs);
-      return { phase: s.phase, ...(s.failure && { failure: s.failure }), nodes: nodeStates() };
+      return {
+        phase: s.phase,
+        ...(s.failure && { failure: s.failure }),
+        ...(s.pauseReason && { pauseReason: s.pauseReason }),
+        ...(s.runId && { runId: s.runId }),
+        nodes: nodeStates(),
+      };
     },
     build: async function* () {
       for (const l of BUILD_TAB.lines) {
@@ -113,6 +122,7 @@ export function sampleRunCalls(
       await pretend(stepMs);
       s.phase = 'running';
     },
+    readRunFile: (_scenario, _runId, path, offset) => sampleReader(path.split('/')[1] ?? '')(path, offset),
     check: async () => {
       await pretend(stepMs);
       return [...s.problems];

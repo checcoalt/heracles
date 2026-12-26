@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"io"
 
 	"connectrpc.com/connect"
@@ -57,7 +56,8 @@ func sendChunks(rc io.ReadCloser, size int, live bool, mapRead func(error) *conn
 				return err
 			}
 		}
-		if errors.Is(readErr, io.EOF) {
+		// A failure that wraps an EOF, such as a source cut short, is not the end
+		if readErr == io.EOF { //nolint:errorlint // see above; an io.Reader ends with io.EOF itself
 			return nil
 		}
 		if readErr != nil {

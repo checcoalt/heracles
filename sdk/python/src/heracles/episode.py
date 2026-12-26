@@ -115,8 +115,9 @@ class Episode:
             self._stop_after(err)
             raise
         if status.phase != Phase.RUNNING:
+            why = f": {status.pause_reason}" if status.pause_reason else ""
             failure = EpisodeFailedError(
-                f"scenario {self._scenario.id!r} is {status.phase} right after its deploy"
+                f"scenario {self._scenario.id!r} is {status.phase} right after its deploy{why}"
             )
             self._stop_after(failure)
             raise failure

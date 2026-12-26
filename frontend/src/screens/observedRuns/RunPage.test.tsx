@@ -13,8 +13,9 @@ const byId = (scenarioId: string, i = 0) => {
   return r;
 };
 const swat = byId('swat-stage-1', 1);
-const truncated = byId('swat-stage-1', 2);
-const newer = byId('modbus-basics', 1);
+const eventful = byId('swat-stage-1', 2);
+const unreadable = byId('modbus-basics', 1);
+const newer = byId('modbus-basics', 2);
 
 function renderRun(
   run: ObservedRun | { scenarioId: string; runId: string },
@@ -43,15 +44,15 @@ configure({ asyncUtilTimeout: 8000 });
 
 describe('RunPage', { timeout: 60_000 }, () => {
   it('shows the facts, the timeline and the SDK snippet', async () => {
-    renderRun(truncated);
+    renderRun(eventful);
     expect(await screen.findByRole('heading', { level: 1, name: /^SWaT Stage 1, / })).toBeTruthy();
-    expect(screen.getByText('Recording stopped at the byte budget.')).toBeTruthy();
     const timeline = screen.getByRole('list', { name: 'Run timeline' });
     expect(within(timeline).getByText('Node exit')).toBeTruthy();
     expect(within(timeline).getByText('Link conditioning changed')).toBeTruthy();
-    expect(screen.getByText('CAN bus can0: 1204 frames dropped at a full queue')).toBeTruthy();
+    expect(within(timeline).getByText(/loss 2 percent, corruption 1 percent/)).toBeTruthy();
+    expect(screen.getByText('1204 CAN records dropped: the recorder fell behind the media')).toBeTruthy();
     // The snippet is colored, so its text spans several elements: match the whole block.
-    expect(screen.getByLabelText('Python').textContent).toContain(`run("${truncated.runId}")`);
+    expect(screen.getByLabelText('Python').textContent).toContain(`run("${eventful.runId}")`);
     expect(screen.getByRole('link', { name: 'Observed runs' }).getAttribute('href')).toBe('/observed-runs');
   });
 
@@ -69,19 +70,23 @@ describe('RunPage', { timeout: 60_000 }, () => {
   });
 
   it('offers the download instead of listing an exchanges.jsonl too large for the browser', async () => {
-    const readText = vi.fn(() => Promise.resolve(''));
+    const readFrom = vi.fn(() => Promise.resolve(new Uint8Array()));
     const files = [{ path: 'model/attacker/exchanges.jsonl', sizeBytes: 64 * 1024 * 1024 }];
-    renderRun(swat, { loadRun: () => Promise.resolve({ run: swat, files }), readText }, 'model');
+    renderRun(swat, { loadRun: () => Promise.resolve({ run: swat, files }), readFrom }, 'model');
     expect(await screen.findByText('The calls of attacker are too many to list here.')).toBeTruthy();
     expect(screen.getByText(/Its exchanges.jsonl is 64(\.0)? MiB/)).toBeTruthy();
-    expect(readText).not.toHaveBeenCalled();
+    expect(readFrom).not.toHaveBeenCalled();
   });
 
   it('lists an actor model calls, failures included, and the unreadable lines', async () => {
-    renderRun(swat, {}, 'model');
+    const { readFrom: sample } = sampleRunCalls();
+    // A line cut short after the whole ones
+    const readFrom: RunPageProps['readFrom'] = async (...file) =>
+      new Uint8Array([...(await sample(...file)), ...new TextEncoder().encode('{"id": "2026')]);
+    renderRun(swat, { readFrom }, 'model');
     const table = await screen.findByRole('table', { name: 'Model calls of attacker' }, { timeout: 10_000 });
     await waitFor(() => {
-      expect(within(table).getAllByRole('row').length).toBe(13);
+      expect(within(table).getAllByRole('row').length).toBe(7);
     });
     expect(within(table).getByText('No response')).toBeTruthy();
     expect(screen.getByText('1 line of exchanges.jsonl could not be read.')).toBeTruthy();
@@ -103,27 +108,27 @@ describe('RunPage', { timeout: 60_000 }, () => {
         ],
       }),
     );
-    const readText = vi.fn(() =>
-      Promise.resolve(Array.from({ length: calls }, (_, i) => line(i)).join('\n')),
+    const readFrom = vi.fn(() =>
+      Promise.resolve(new TextEncoder().encode(Array.from({ length: calls }, (_, i) => line(i)).join('\n'))),
     );
-    renderRun(recording, { loadRun, readText, pollMs: 50 }, 'model');
+    renderRun(recording, { loadRun, readFrom, pollMs: 50 }, 'model');
     expect(await screen.findByText('1 call')).toBeTruthy();
     await waitFor(() => {
       expect(loadRun.mock.calls.length).toBeGreaterThan(2);
     });
     // Nothing new: the index is not read again.
-    expect(readText).toHaveBeenCalledOnce();
+    expect(readFrom).toHaveBeenCalledOnce();
     calls = 3;
     expect(await screen.findByText('3 calls')).toBeTruthy();
     expect(screen.getByRole('tab', { name: /Files/ }).textContent).toContain('4');
-    expect(readText).toHaveBeenCalledTimes(2);
+    expect(readFrom).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the failure of one actor to itself', async () => {
-    const { readText: sample } = sampleRunCalls();
-    const readText: RunPageProps['readText'] = (ref, path) =>
-      path.includes('attacker') ? Promise.reject(new Error('unreadable disk')) : sample(ref, path);
-    renderRun(swat, { readText }, 'model');
+    const { readFrom: sample } = sampleRunCalls();
+    const readFrom: RunPageProps['readFrom'] = (ref, path, offset) =>
+      path.includes('attacker') ? Promise.reject(new Error('unreadable disk')) : sample(ref, path, offset);
+    renderRun(swat, { readFrom }, 'model');
     expect(await screen.findByText('unreadable disk')).toBeTruthy();
     await userEvent.click(screen.getByRole('radio', { name: 'defender' }));
     expect(await screen.findByRole('table', { name: 'Model calls of defender' })).toBeTruthy();
@@ -133,10 +138,29 @@ describe('RunPage', { timeout: 60_000 }, () => {
   it('opens a run of a newer format on its files', async () => {
     renderRun(newer);
     expect(await screen.findByRole('tab', { name: /Files/, selected: true })).toBeTruthy();
+    expect(screen.getByText(/Recorded in format 3; this version reads 2/)).toBeTruthy();
+  });
+
+  it('opens on its files a run whose record cannot be read, and says why', async () => {
+    renderRun(unreadable);
+    expect(await screen.findByRole('tab', { name: /Files/, selected: true })).toBeTruthy();
+    expect(screen.getByText('Unreadable')).toBeTruthy();
+    expect(screen.getByText(/run.json cannot be read: .* The files are listed/)).toBeTruthy();
+  });
+
+  it('shows the conversation of an actor, read only while its tab is open', async () => {
+    const readFrom = vi.fn(sampleRunCalls().readFrom);
+    renderRun(swat, { readFrom });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Conversation' }));
+    expect(await screen.findByRole('log', { name: 'Model calls of attacker' })).toBeTruthy();
+    const ref = { scenarioId: swat.scenarioId, runId: swat.runId };
+    expect(readFrom.mock.calls[0]).toEqual([ref, 'model/attacker/exchanges.jsonl', 0]);
+    await userEvent.click(screen.getByRole('radio', { name: 'defender' }));
+    expect(await screen.findByRole('log', { name: 'Model calls of defender' })).toBeTruthy();
   });
 
   it('deletes the run and goes back to the list', async () => {
-    const deleteRuns = vi.fn(() => Promise.resolve({ deleted: [], reclaimedBytes: 0 }));
+    const deleteRuns = vi.fn(() => Promise.resolve(0));
     renderRun(swat, { deleteRuns });
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete 1 run' }));

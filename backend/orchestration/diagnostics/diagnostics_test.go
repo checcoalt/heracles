@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"math"
 	"strings"
 	"testing"
 	"time"
@@ -465,23 +464,6 @@ func TestCheckDiskSpace(t *testing.T) {
 		},
 		{name: "unreadable free space warns", host: func(h *fakeHost) { h.freeErr = errors.New("statfs failed") }, wantStatus: StatusWarning, wantDetail: []string{"statfs failed"}},
 	})
-}
-
-// TestFormatBytes renders bytes below 1 KiB as is and larger values in the
-// largest binary unit, up to EiB.
-func TestFormatBytes(t *testing.T) {
-	for n, want := range map[uint64]string{
-		0:              "0 B",
-		1023:           "1023 B",
-		1024:           "1.0 KiB",
-		1536:           "1.5 KiB",
-		1 << 30:        "1.0 GiB",
-		math.MaxUint64: "16.0 EiB",
-	} {
-		if got := formatBytes(n); got != want {
-			t.Errorf("formatBytes(%d) = %q, want %q", n, got, want)
-		}
-	}
 }
 
 // TestCheckHomePath requires, inside a container, that the scenarios sit

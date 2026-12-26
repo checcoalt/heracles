@@ -17,6 +17,7 @@ import (
 
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/hardware"
+	"heracles/backend/logging"
 
 	"golang.org/x/sys/unix"
 )
@@ -408,24 +409,10 @@ func (s *Service) checkDiskSpace(ctx context.Context) outcome {
 		return outcome{status: StatusWarning, detail: fmt.Sprintf("Could not read the free space of %s: %v", dir, err)}
 	case free < s.cfg.MinFreeBytes:
 		return outcome{status: StatusWarning,
-			detail:  fmt.Sprintf("%s has %s free, below the %s observed runs may need", dir, formatBytes(free), formatBytes(s.cfg.MinFreeBytes)),
+			detail:  fmt.Sprintf("%s has %s free, below the %s observed runs may need", dir, logging.FormatBytes(free), logging.FormatBytes(s.cfg.MinFreeBytes)),
 			fixHint: "Delete old observed runs, or free space on that filesystem"}
 	}
-	return outcome{status: StatusOK, detail: fmt.Sprintf("%s has %s free", dir, formatBytes(free))}
-}
-
-// formatBytes renders n in the largest binary unit that keeps it at least 1.
-func formatBytes(n uint64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := uint64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+	return outcome{status: StatusOK, detail: fmt.Sprintf("%s has %s free", dir, logging.FormatBytes(free))}
 }
 
 // checkHomePath verifies, when the backend runs in a container, that the

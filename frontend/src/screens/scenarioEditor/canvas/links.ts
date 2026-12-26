@@ -4,7 +4,8 @@ import { linkKey, type PlacedNode, type SceneBus, type SceneLink } from '../topo
 export { linkKey };
 import { namesOf, withReferences } from '../../../api/references';
 import type { FlowEnd } from '../drawings/types';
-import type { Conditioning, Medium } from '../topology/types';
+import type { Conditioning } from '../../../api/conditioning';
+import type { Medium } from '../topology/types';
 import type { CanvasModel } from './model';
 import { NAME, NAME_ERROR } from './names';
 

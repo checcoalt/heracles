@@ -82,7 +82,7 @@ func runSession(t *testing.T, s *Session) func() error {
 // scenario stays running.
 func TestNodeExitIsReportedAndRecorded(t *testing.T) {
 	dir := t.TempDir()
-	run, err := observer.Open(t.Context(), dir, "demo", "rev", nil, time.Now(), observer.Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	run, err := observer.Open(t.Context(), dir, "demo", nil, time.Now(), 1<<20)
 	if err != nil {
 		t.Fatalf("observer.Open: %v", err)
 	}

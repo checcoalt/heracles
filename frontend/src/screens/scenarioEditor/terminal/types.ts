@@ -1,3 +1,6 @@
+import type { ReactNode } from 'react';
+import type { ReadRunFile } from '../../../features/conversation/reader';
+
 /** The level filter of a structured log: everything, or a level and those above it. */
 export type LevelFilter = 'all' | 'info' | 'warn' | 'error';
 
@@ -19,6 +22,18 @@ export interface DeployStep {
 export interface TerminalNode {
   name: string;
   running: boolean;
+  /** An AI actor, whose conversation with its models is recorded. */
+  actor?: boolean;
+}
+
+/** How the dock reads the conversations of the scenario's actors. */
+export interface ConversationSource {
+  /** Reads a file of the run that is recorded, or was last. */
+  read: ReadRunFile;
+  /** The run is still written. */
+  live: boolean;
+  /** What a conversation offers beside its count, such as the link to the run. */
+  action?: ReactNode;
 }
 
 /** What a shell connection calls back with. */

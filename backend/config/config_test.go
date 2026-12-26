@@ -128,7 +128,8 @@ check_timeout = "15s"
 sample_window = "500ms"
 [observer]
 chunk_bytes = 47185920
-max_run_bytes = 10737418240
+min_free_bytes = 2147483648
+space_check_interval = "1s"
 signal_sample_interval = "100ms"
 actor_workspace = "/home/agent/workspace"
 media_queue_records = 65536
@@ -315,7 +316,8 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"zero check timeout", `check_timeout = "15s"`, `check_timeout = "0s"`, "diagnostics.check_timeout"},
 		{"negative sample window", `sample_window = "500ms"`, `sample_window = "-1s"`, "host_usage.sample_window"},
 		{"zero chunk", "chunk_bytes = 47185920", "chunk_bytes = 0", "observer.chunk_bytes"},
-		{"run budget below a chunk", "chunk_bytes = 47185920", "chunk_bytes = 99999999999", "observer.max_run_bytes"},
+		{"zero reserve", "min_free_bytes = 2147483648\nspace", "min_free_bytes = 0\nspace", "observer.min_free_bytes"},
+		{"zero space check", `space_check_interval = "1s"`, `space_check_interval = "0s"`, "observer.space_check_interval"},
 		{"zero signal sampling", `signal_sample_interval = "100ms"`, `signal_sample_interval = "0s"`, "observer.signal_sample_interval"},
 		{"zero media queue", "media_queue_records = 65536", "media_queue_records = 0", "observer.media_queue_records"},
 		{"relative actor workspace", `actor_workspace = "/home/agent/workspace"`, `actor_workspace = "workspace"`, "observer.actor_workspace"},

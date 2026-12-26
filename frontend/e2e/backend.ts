@@ -347,21 +347,18 @@ const ANSWERS: Record<string, Stub> = {
   'ManagementService/ListVMImageUsers': VM_IMAGE_USERS,
   'ManagementService/DeleteVMImage': {},
   'ControlService/ListObservedRuns': {
-    fromBody: (body) => {
-      const { runId } = body as { runId?: string };
-      return { runs: RUNS.filter((r) => !runId || r.runId === runId) };
-    },
+    runs: RUNS,
   },
-  'ControlService/ListObservedFiles': {
-    files: [
-      { path: 'run.json', sizeBytes: '512' },
-      { path: 'model/red-team/exchanges.jsonl', sizeBytes: '2048' },
-    ],
+  'ControlService/GetObservedRun': {
+    fromBody: (body) => ({
+      run: RUNS.find((r) => r.runId === (body as { runId?: string }).runId),
+      files: [
+        { path: 'run.json', sizeBytes: '512' },
+        { path: 'model/red-team/exchanges.jsonl', sizeBytes: '2048' },
+      ],
+    }),
   },
-  'ControlService/DeleteObservedRuns': {
-    deleted: [{ scenarioId: 'swat-stage1', runId: '20261215T101500Z' }],
-    spaceReclaimedBytes: '52428800',
-  },
+  'ControlService/DeleteObservedRuns': { spaceReclaimedBytes: '52428800' },
   'ControlService/PruneDocker': { deleted: 1, spaceReclaimedBytes: '120000000' },
   'ControlService/RemoveDockerResource': {},
 };

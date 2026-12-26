@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { LogLine } from '../../../components';
-import type { TerminalTab } from '../types';
+import type { NodeTabKind, TerminalTab } from '../types';
 import { nodeTabId } from './layout';
 import type { ShellConnector, TerminalNode } from './types';
 
@@ -146,8 +146,8 @@ export function sampleShellHistory(node: string): string[] {
   ];
 }
 
-/** A node's logs or shell tab, with sample content. */
-export function nodeTab(node: string, kind: 'logs' | 'shell', extra: Partial<TerminalTab> = {}): TerminalTab {
+/** A node's tab, with sample content. */
+export function nodeTab(node: string, kind: NodeTabKind, extra: Partial<TerminalTab> = {}): TerminalTab {
   return {
     id: nodeTabId(node, kind),
     label: `${node} ${kind}`,
@@ -240,7 +240,7 @@ export const fakeShell: ShellConnector = (node, { onOutput, onClose }) => {
  */
 export function useSampleTerminal(base: readonly TerminalTab[]): {
   tabs: readonly TerminalTab[];
-  onOpenTab: (node: string, kind: 'logs' | 'shell') => void;
+  onOpenTab: (node: string, kind: NodeTabKind) => void;
   onCloseTab: (id: string) => void;
 } {
   const [opened, setOpened] = useState<readonly TerminalTab[]>([]);
