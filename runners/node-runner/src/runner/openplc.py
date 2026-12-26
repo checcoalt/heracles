@@ -19,6 +19,7 @@ from __future__ import annotations
 import ctypes
 import json
 import logging
+import math
 import os
 import re
 import struct
@@ -32,7 +33,8 @@ from typing import Any, Literal, Protocol, cast
 from runner import logging_setup
 from runner.node import MODBUS_REGISTER_MAP, OPENPLC_REGISTER_MAP, NodeRuntime
 from runner.process_memory import SignalValue
-from runner.protocols.backend import IoBackend, PointRef, SignalDType, coerce, zero
+from runner.protocols.backend import IoBackend, PointRef, SignalDType, coerce_read, zero
+from runner.protocols.base import Faults, saturate, to_float32
 from runner.spec import NodeSpec, OpenPLC, ProtocolBinding, SpecError, load_file
 
 #: Where the backend mounts a node's compiled spec, in every container that reads
@@ -164,18 +166,23 @@ def _from_raw(address: IecAddress, raw: int) -> SignalValue:
     return raw
 
 
-def _to_raw(address: IecAddress, value: SignalValue) -> int:
-    """Turn a value, coerced to the variable's type, into its raw image-table form.
+def _to_raw(address: IecAddress, value: SignalValue) -> tuple[int, bool]:
+    """Turn a value into the variable's raw image-table form; return it and whether it did not fit.
 
-    An integer out of the type's range wraps, as the PLC's own store would.
+    A number stops at the limits of the variable's type, or overflows to infinity
+    in a REAL; an integer variable holds its whole part, and 0 for NaN.
     """
-    typed = coerce(value, address.dtype)
     if address.size == "X":
-        return int(bool(typed))
+        return int(bool(value)), False
     if address.iec_type in _FLOATS:
+        held, overflowed = to_float32(value) if address.size == "D" else (float(value), False)
         real, unsigned = _FLOATS[address.iec_type]
-        return int(struct.unpack(unsigned, struct.pack(real, float(typed)))[0])
-    return int(typed) & ((1 << _WIDTH[address.size]) - 1)
+        return int(struct.unpack(unsigned, struct.pack(real, held))[0]), overflowed
+    width = _WIDTH[address.size]
+    signed = address.iec_type in _SIGNED
+    low, high = (-(1 << (width - 1)), (1 << (width - 1)) - 1) if signed else (0, (1 << width) - 1)
+    held, saturated = saturate(int(value) if math.isfinite(value) else value, low, high)
+    return held & ((1 << width) - 1), saturated
 
 
 class OpenPLCBackend(IoBackend):
@@ -193,19 +200,24 @@ class OpenPLCBackend(IoBackend):
         """
         self._table = table
         self._points = {name: parse_address(address) for name, address in io.items()}
+        self._faults = Faults("openplc")
 
     def read_point(self, ref: PointRef) -> SignalValue:
         """Read ref's variable, typed to ref's dtype."""
         address = self._points.get(ref.name)
         if address is None:
             return zero(ref.dtype)
-        return coerce(_from_raw(address, self._table.read(address)), ref.dtype)
+        return coerce_read(_from_raw(address, self._table.read(address)), ref.dtype)
 
     def write_point(self, ref: PointRef, value: SignalValue) -> None:
-        """Write value to ref's variable, coerced to the variable's own type."""
+        """Write value to ref's variable, fitted to the variable's own type."""
         address = self._points.get(ref.name)
-        if address is not None:
-            self._table.write(address, _to_raw(address, value))
+        if address is None:
+            return
+        raw, past = _to_raw(address, value)
+        self._table.write(address, raw)
+        fault = f"value past the limits of {address.iec_type}" if past else None
+        self._faults.report(ref.name, fault)
 
     def snapshot(self) -> dict[str, SignalValue]:
         """Return every mapped variable, by signal name, in its own type."""

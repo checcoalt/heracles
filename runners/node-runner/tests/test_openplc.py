@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import socket
 import struct
 import threading
@@ -140,12 +141,48 @@ def test_backend_reads_each_type_from_its_raw_slot(
     assert backend.snapshot() == {"x": value}
 
 
-def test_backend_wraps_an_integer_out_of_its_range() -> None:
-    """An integer past its type's range wraps, as the PLC's own store would."""
-    table = FakeTable()
-    backend = OpenPLCBackend(table, {"x": "%IB0:SINT"})
-    backend.write_point(PointRef("x", "int"), 300)
-    assert backend.snapshot() == {"x": 44}
+@pytest.mark.parametrize(
+    ("address", "value", "held"),
+    [
+        ("%IW0", 32768.0, 32767),
+        ("%IW0", -40000.0, -32768),
+        ("%IW0:UINT", -1.0, 0),
+        ("%IB0:SINT", 300, 127),
+        ("%IL0:LINT", 2**70, 2**63 - 1),
+        ("%IL0:LINT", 2**63 - 1, 2**63 - 1),
+        ("%IW0", math.inf, 32767),
+        ("%IW0", math.nan, 0),
+        ("%ID0", 1e39, math.inf),
+        ("%ID0", -1e39, -math.inf),
+    ],
+)
+def test_backend_stops_a_value_at_its_types_limit(address: str, value: float, held: float) -> None:
+    """A value past the variable's type stops at its limit, as an analog module does."""
+    backend = OpenPLCBackend(FakeTable(), {"x": address})
+    backend.write_point(PointRef("x", "real" if isinstance(value, float) else "int"), value)
+    assert backend.snapshot() == {"x": held}
+
+
+@pytest.mark.parametrize("held", [math.inf, math.nan])
+def test_backend_reads_a_real_no_integer_holds_as_it_is(held: float) -> None:
+    """An integer point over a REAL holding infinity or NaN leaves the fitting to its stack."""
+    backend = OpenPLCBackend(FakeTable(), {"level": "%MD0"})
+    backend.write_point(PointRef("level"), held)
+    assert backend.read_point(PointRef("level", "int")) == pytest.approx(held, nan_ok=True)
+
+
+def test_backend_logs_a_value_past_its_type_once(caplog: pytest.LogCaptureFixture) -> None:
+    """The warning comes when the value leaves the range, and one line when it is back."""
+    backend = OpenPLCBackend(FakeTable(), {"level": "%IW0"})
+    with caplog.at_level("INFO", logger="runner"):
+        for value in (1.0, 40000.0, 50000.0, 2.0):
+            backend.write_point(PointRef("level"), value)
+    assert [r.getMessage() for r in caplog.records] == [
+        "openplc point failed",
+        "openplc point recovered",
+    ]
+    assert caplog.records[0].__dict__["point"] == "level"
+    assert caplog.records[0].__dict__["error"] == "value past the limits of INT"
 
 
 def test_backend_round_trips_every_type() -> None:

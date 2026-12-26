@@ -180,7 +180,9 @@ the PLC's scan; one C call holds it only for the pointer lookup and the copy. `N
 validates the address against the runtime's `buffer_size` before the call (a bit address indexes
 eight pointers per byte); the C function rejects a NULL callback, table or result, an index past
 `count` and a width other than 1, 2, 4 or 8 without taking the lock. Writes go through the
-runtime's own `SafeBufferAccess`.
+runtime's own `SafeBufferAccess`. A value from the field bus or from a client stops at the limits of
+the variable's IEC type, as an analog module's does, and a `REAL` overflows to infinity; an
+`openplc point failed` line says when that starts and `openplc point recovered` when it ends.
 
 ### Patching the runtime
 
