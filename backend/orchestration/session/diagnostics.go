@@ -10,10 +10,10 @@ import (
 	"heracles/backend/schema"
 )
 
-// Status returns a snapshot of the scenario: its phase, why it failed, its run and
-// its nodes, each with its container's state once deployed; a node whose container
-// is missing is "gone". A container that cannot be inspected for any other reason
-// is the error.
+// Status returns a snapshot of the scenario: its phase, why it failed, its run, its
+// wired links and its nodes, each with its container's state once deployed; a node whose
+// container is missing is "gone". A container that cannot be inspected for any other
+// reason is the error.
 func (s *Session) Status(ctx context.Context) (Status, error) {
 	s.mu.Lock()
 	st, mgr := Status{Phase: s.ph}, s.mgr
@@ -25,6 +25,9 @@ func (s *Session) Status(ctx context.Context) (Status, error) {
 	}
 	nodes := s.cfg.Scenario.Nodes
 	s.mu.Unlock()
+	if mgr != nil {
+		st.Links = s.ethernetMgr.Links()
+	}
 	for _, n := range nodes {
 		node := NodeStatus{Name: n.Name}
 		if mgr != nil {
@@ -71,18 +74,26 @@ func (s *Session) Metrics(ctx context.Context, node string) (NodeMetrics, error)
 	}, nil
 }
 
-// SignalDiagnostics reports the current value of the signal signalID on the
-// signal bus: ErrNotRunning before the nodes are deployed, ErrSignalNotFound for
-// one the scenario lacks.
-func (s *Session) SignalDiagnostics(signalID string) (SignalDiagnostics, error) {
+// ReadSignals returns the signals ids, every one of the scenario when there are none, by
+// id and all as they are at one instant: ErrNotRunning before the nodes are deployed,
+// ErrSignalNotFound for one the scenario lacks.
+func (s *Session) ReadSignals(ids []string) (map[string]Signal, error) {
 	if s.deployed() == nil {
-		return SignalDiagnostics{}, fmt.Errorf("scenario %q: %w", s.cfg.ID, ErrNotRunning)
+		return nil, fmt.Errorf("scenario %q: %w", s.cfg.ID, ErrNotRunning)
 	}
-	value, seq, ok := s.sigMgr.Read(signalID)
-	if !ok {
-		return SignalDiagnostics{}, fmt.Errorf("scenario %q signal %q: %w", s.cfg.ID, signalID, ErrSignalNotFound)
+	all := s.sigMgr.Read()
+	if len(ids) == 0 {
+		return all, nil
 	}
-	return SignalDiagnostics{Value: value, Seq: seq}, nil
+	asked := make(map[string]Signal, len(ids))
+	for _, id := range ids {
+		sig, ok := all[id]
+		if !ok {
+			return nil, fmt.Errorf("scenario %q signal %q: %w", s.cfg.ID, id, ErrSignalNotFound)
+		}
+		asked[id] = sig
+	}
+	return asked, nil
 }
 
 // Summarize builds the listing entry of scenario id from its descriptor;

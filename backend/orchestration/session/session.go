@@ -179,17 +179,19 @@ func (s *Session) adopt(p Prepared) {
 
 	// The observer's collectors report their problems as scenario warnings
 	var canRec canbus.Recorder
+	var captureCable ethernet.Capture
 	if s.run != nil {
 		s.mediaRec = observer.NewMediaRecorder(s.run, s.cfg.MediaQueueRecords, s.observerWarning)
 		canRec = s.mediaRec
 		s.logs = observer.NewLogFollowers(logging.IntoContext(context.Background(), s.cfg.Logger), s.run, s.openLog, s.observerWarning)
 		s.captures = observer.NewCaptures(s.run, s.cfg.Capturer, s.observerWarning)
+		captureCable = s.captureLink
 	}
 
 	// The media, those that reach into the nodes in attach order
 	sc := s.cfg.Scenario
 	s.sigMgr = signalloop.Build(sc, s.socketPath, s.cfg.SignalMaxConns)
-	s.ethernetMgr = ethernet.NewManager(s.cfg.Linker, sc.Links, sc.Nodes, deployment.GuestBridges(sc.Nodes))
+	s.ethernetMgr = ethernet.NewManager(s.cfg.Linker, sc.Links, sc.Nodes, deployment.GuestBridges(sc.Nodes), captureCable)
 	s.canMgr = canbus.NewManager(s.cfg.CANMedium, canBuses(sc), s.cfg.CANDefaultBitrate, s.cfg.CANTxQueueFrames, s.cfg.CANRestart, canRec)
 	s.media = []mediumEntry{
 		{Name: "wifi", LeftBehind: "radios/daemons", wirer: s.wifiMgr},

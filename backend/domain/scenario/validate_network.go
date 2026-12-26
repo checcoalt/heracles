@@ -364,7 +364,6 @@ func (rc *rawConditioning) validate() (schema.Conditioning, error) {
 		return schema.Conditioning{}, nil
 	}
 
-	// Durations, each within what netem can hold
 	delay, err := parseConditioningDuration("delay", rc.Delay)
 	if err != nil {
 		return schema.Conditioning{}, err
@@ -373,30 +372,12 @@ func (rc *rawConditioning) validate() (schema.Conditioning, error) {
 	if err != nil {
 		return schema.Conditioning{}, err
 	}
-	// Jitter varies the delay, so it needs one
-	if jitter > 0 && delay == 0 {
-		return schema.Conditioning{}, errors.New("jitter needs a delay")
-	}
-
-	// Probabilities are percentages; the negated form also rejects NaN
-	if !(rc.Loss >= 0 && rc.Loss <= 100) {
-		return schema.Conditioning{}, fmt.Errorf("loss %v must be a percentage between 0 and 100", rc.Loss)
-	}
-	if !(rc.Corrupt >= 0 && rc.Corrupt <= 100) {
-		return schema.Conditioning{}, fmt.Errorf("corrupt %v must be a percentage between 0 and 100", rc.Corrupt)
-	}
-
-	// The kernel caps in bytes per second: a lower rate would mean no cap
-	if rc.Rate > 0 && rc.Rate < 8 {
-		return schema.Conditioning{}, fmt.Errorf("rate %d must be at least 8 bit/s", rc.Rate)
-	}
-
-	return schema.Conditioning{Delay: delay, Jitter: jitter, LossPercent: rc.Loss, CorruptPercent: rc.Corrupt, RateBitsPerSec: rc.Rate}, nil
+	c := schema.Conditioning{Delay: delay, Jitter: jitter, LossPercent: rc.Loss, CorruptPercent: rc.Corrupt, RateBitsPerSec: rc.Rate}
+	return c, c.Validate()
 }
 
-// parseConditioningDuration parses an optional delay or jitter: empty is
-// zero, otherwise a duration between 0 and schema.MaxConditioningDuration.
-// field names the value for errors.
+// parseConditioningDuration parses an optional delay or jitter, empty being
+// zero; field names the value for errors.
 func parseConditioningDuration(field, s string) (time.Duration, error) {
 	if s == "" {
 		return 0, nil
@@ -404,9 +385,6 @@ func parseConditioningDuration(field, s string) (time.Duration, error) {
 	d, err := time.ParseDuration(s)
 	if err != nil {
 		return 0, fmt.Errorf("invalid %s %q: %w", field, s, err)
-	}
-	if d < 0 || d > schema.MaxConditioningDuration {
-		return 0, fmt.Errorf("%s %s must be between 0 and %s", field, d, schema.MaxConditioningDuration)
 	}
 	return d, nil
 }

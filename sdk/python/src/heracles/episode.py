@@ -152,41 +152,57 @@ class Episode:
         return self._scenario.status().phase == Phase.RUNNING
 
     def signal(self, signal_id: str) -> SignalSample:
-        """Read one signal of the running scenario's twin now."""
-        request = control_pb2.SignalDiagnosticsRequest(
-            scenario_id=self._scenario.id, signal_id=signal_id
-        )
-        r = self._conn.call(self._conn.control.SignalDiagnostics, request)
-        return SignalSample(value=r.value, seq=r.seq)
+        """Read one signal of the running scenario's twin now.
 
-    def signals(self, signal_ids: Iterable[str]) -> dict[str, SignalSample]:
-        """Read several signals now, by id."""
-        return {signal_id: self.signal(signal_id) for signal_id in signal_ids}
+        Raises:
+            NotFoundError: As ``signals``.
+        """
+        return self.signals([signal_id])[signal_id]
+
+    def signals(self, signal_ids: Iterable[str] = ()) -> dict[str, SignalSample]:
+        """Read signals now, by id: those named, or every one of the scenario.
+
+        The samples are of one instant: what a node writes together is read together.
+
+        Raises:
+            NotFoundError: When the scenario has no such signal, or is not running.
+        """
+        request = control_pb2.ReadSignalsRequest(
+            scenario_id=self._scenario.id, signal_ids=signal_ids
+        )
+        response = self._conn.call(self._conn.control.ReadSignals, request)
+        return {
+            signal_id: SignalSample(value=s.value, seq=s.seq)
+            for signal_id, s in response.signals.items()
+        }
 
     def condition_link(
         self,
         node: str,
         iface: str,
-        outbound: Conditioning = Conditioning(),  # noqa: B008 -- immutable
-        inbound: Conditioning = Conditioning(),  # noqa: B008 -- immutable
+        outbound: Conditioning | None = Conditioning(),  # noqa: B008 -- immutable
+        inbound: Conditioning | None = Conditioning(),  # noqa: B008 -- immutable
     ) -> None:
-        """Change the conditioning of the running wired link ending at ``node``'s ``iface``.
+        """Change the conditioning of the wired link ending at ``node``'s ``iface``.
 
-        ``outbound`` applies to the frames leaving that endpoint, ``inbound`` to
-        those arriving at it; a clean ``Conditioning()`` lifts a direction's
-        conditioning. The change lasts until teardown and the run records it.
+        The scenario runs or is paused. ``outbound`` applies to the frames leaving that
+        endpoint, ``inbound`` to those arriving at it; a clean ``Conditioning()``, the
+        default, lifts a direction's conditioning, and None leaves it as it is. The
+        values last until teardown, also when a node of the link is started again or
+        reset, and the run records what both directions are subjected to.
 
         Raises:
             NotFoundError: When the endpoint terminates no wired link, or the
                 scenario is not running.
-            InvalidArgumentError: When the link cannot take the values.
+            InvalidArgumentError: When no link can take the values.
+            FailedPreconditionError: When one of the link's nodes is down.
         """
         request = control_pb2.ConditionLinkRequest(
             scenario_id=self._scenario.id,
             node=node,
             iface=iface,
-            outbound=outbound.to_proto(),
-            inbound=inbound.to_proto(),
+            outbound=None if outbound is None else outbound.to_proto(),
+            inbound=None if inbound is None else inbound.to_proto(),
         )
         self._conn.call(self._conn.control.ConditionLink, request)
 

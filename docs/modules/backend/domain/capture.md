@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/domain/capture` decides what the experiment observer captures on a scenario's wired links, and defines the port it captures through. It sits in the domain layer and is pure: it computes a list of capture targets from the scenario's links and does no I/O, so it does not log (its callers do, see [logging](../logging.md)). `orchestration/session` calls `Targets` when the links are wired and again after every rewire or change of conditioning; `orchestration/observer` opens each target through the `Opener` port and writes the frames to pcap files. It imports [`schema`](../schema.md) for the links, [`adapters/netlink`](../adapters/netlink.md) for the name of a conditioned interface's tap, and [`adapters/packetcap`](../adapters/packetcap.md), whose capture types it re-exports so the observer never imports the adapter. The composition root, `cmd/heracles`, wires `packetcap.Client` as the `Opener`.
+`backend/domain/capture` decides what the experiment observer captures on a scenario's wired links, and defines the port it captures through. It sits in the domain layer and is pure: it computes a list of capture targets from the scenario's links and does no I/O, so it does not log (its callers do, see [logging](../logging.md)). `orchestration/session` calls `Targets` for each cable as it is wired, at the deploy and when a node comes back; `orchestration/observer` opens each target through the `Opener` port and writes the frames to pcap files. It imports [`schema`](../schema.md) for the links, [`adapters/netlink`](../adapters/netlink.md) for the name of an interface's tap, and [`adapters/packetcap`](../adapters/packetcap.md), whose capture types it re-exports so the observer never imports the adapter. The composition root, `cmd/heracles`, wires `packetcap.Client` as the `Opener`.
 
 
 ## Data model
@@ -11,7 +11,7 @@
 classDiagram
     class Opener {
         <<interface>>
-        +Open(ctx, netnsPath, iface, inbound) Source
+        +Open(ctx, netnsPath, iface, tap) Source
     }
     class Target {
         +string Node
@@ -34,44 +34,24 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Target` | One link endpoint to capture: the node and interface that name it, the node's network namespace path, and `Tap`, the interface that carries what the endpoint transmits before its conditioning, empty when its outgoing direction is not conditioned. |
-| `Opener` | The port the observer captures through: it opens a capture on an interface inside a namespace, of every frame or, with `inbound`, of the frames the interface receives only. |
+| `Target` | One link endpoint to capture: the node and interface that name it, the node's network namespace path, and `Tap`, the interface that carries what the endpoint transmits, before its conditioning. |
+| `Opener` | The port the observer captures through: it opens a capture inside a namespace of the frames an interface receives and of those copied to its tap, in one stream. |
 | `Source`, `Packet`, `SnapLen` | Aliases of the `adapters/packetcap` types and constant: a stream of frames from one interface, one captured frame, and the most bytes captured of a frame. |
 
 ## Data flows
 
 ### Choosing the targets
 
-```mermaid
-flowchart TD
-    L[next link] --> W{"wired?"}
-    W -- no --> L
-    W -- yes --> E["for endpoint A, then B"]
-    E --> N{"node has a namespace?"}
-    N -- no --> E
-    N -- yes --> C{"direction it transmits conditioned?"}
-    C -- yes --> T["Target with Tap = netlink.TapName(iface)"]
-    C -- no --> P[Target without Tap]
-    T --> E
-    P --> E
-```
+`Targets(link, netnsByNode)` returns the two endpoints of a wired link, endpoint A first, each with its node's namespace and its tap. Every link is captured at both ends on purpose: a run records what each node saw, and the two ends differ once a link drops or delays frames. Traffic a switch forwards likewise appears on every segment it crosses; deduplicating it is left to offline analysis.
 
-`Targets(links, netnsByNode)` walks the links in order and yields both endpoints of each wired link, endpoint A first. A wireless link is not a veth and is left out; so is an endpoint whose node has no entry in `netnsByNode`. Every link is captured at both ends on purpose: a run records what each node saw, and the two ends differ once a link drops or delays frames. Traffic a switch forwards likewise appears on every segment it crosses; deduplicating it is left to offline analysis.
+### What a capture sees
 
-### Capturing a conditioned endpoint
+A capture on an interface sees what it transmits only after the netem qdisc that conditions it: without the frames netem drops, and with the times it delayed the others to. Every end of a captured cable therefore has a tap, an interface `adapters/netlink` copies the transmitted frames to ahead of the qdisc. The capture of an endpoint holds:
 
-```mermaid
-sequenceDiagram
-    participant O as orchestration/observer
-    participant P as Opener
-    O->>P: Open(ctx, Netns, Iface, inbound=true)
-    P-->>O: reception Source
-    O->>P: Open(ctx, Netns, Tap, inbound=false)
-    P-->>O: transmission Source
-    O->>O: both sources into one pcap per endpoint
-```
+- what the endpoint transmits, as it leaves the node and before the link's conditioning: also the frames the link then drops, with the time they were sent;
+- what the endpoint receives, after the conditioning of the direction that brings it.
 
-A capture on an interface sees what it transmits only after the netem qdisc that conditions it. When a target names a tap, the observer therefore opens the interface for what it receives and the tap, which `adapters/netlink` mirrors the transmitted frames to ahead of the qdisc, for what it transmits. A target without a tap is opened once, for every frame. This package only names the tap; opening and recording belong to the observer.
+This is the same whatever the conditioning, none included. The capture opens before the ends of the cable go up, so it holds the first frame a node sends; it and the tap last as long as the cable, so a change of conditioning touches neither. Both parts come through one socket, so the frames of an endpoint are recorded in the order the kernel handled them. The tap sits in the node's namespace: a node that has `NET_ADMIN` and removes its own `clsact` qdisc or the tap takes what it transmits out of its capture.
 
 ## Boundaries
 
@@ -80,11 +60,10 @@ A capture on an interface sees what it transmits only after the netem qdisc that
 
 ## Invariants and errors
 
-- `Targets` returns nil for no links, and otherwise targets in link order, endpoint A before endpoint B.
-- Only wired links whose endpoint's node is in `netnsByNode` yield a target; the namespace path is copied as given, even when empty.
-- `Tap` is set exactly when the direction the endpoint transmits is conditioned, and it is the name `netlink.TapName` gives the endpoint's interface.
-- `Targets` never fails. `Opener.Open` returns the adapter's error when the namespace or interface cannot be captured.
+- `Targets` returns two targets, endpoint A before endpoint B, and never fails; it is given only wired links whose nodes both run.
+- `Tap` is the name `netlink.TapName` gives the endpoint's interface.
+- `Opener.Open` returns the adapter's error when the namespace, the interface or the tap cannot be captured.
 
 ## Tests
 
-- T1 (`capture_test.go`): a table-driven `TestTargets` covering wired and wireless links, link order, endpoints without a namespace, and taps on either or both directions, plus a compile-time check that `packetcap.Client` satisfies `Opener`.
+- T1 (`capture_test.go`): the two targets of a link, their order, namespaces and taps, plus a compile-time check that `packetcap.Client` satisfies `Opener`.

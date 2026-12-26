@@ -24,10 +24,10 @@ toolbars" canvas.
   image); the View menu turns on the grid and the three overlays (`ViewOverlays`), and is
   remembered in this browser. On a medium editor one overlay shows at a time.
 - **Terminal** (`TerminalDock`, piece 7, see its own guidelines): under the canvas, a bar with the
-  state and the problem counts when closed; open, the Deploy, Build and node tabs in one group or
-  two, with search, filters, deploy steps and node shells. It can take the whole height. The frame
-  passes it `terminalTabs`, `terminalNodes`, `onOpenTerminalTab`, `onCloseTerminalTab` and
-  `connectShell`.
+  state and the problem counts when closed; open, the Deploy, Build, Signals and node tabs in one group
+  or two, with search, filters, deploy steps, live signal values and node shells. It can take the whole height. The frame
+  passes it `terminalTabs`, `terminalNodes`, `onOpenTerminalTab`, `onCloseTerminalTab`,
+  `connectShell` and `readSignals`.
 - **Right-hand panels**: Scenario files and Version control, one at a time, in a Pane, opened from
   the activity bar on the end edge.
 
@@ -112,6 +112,13 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
   only while deployed with Runtime first. Container, Security and VM reuse the My nodes panels.
 - **Link and bus** (`config/LinkDialog`, `config/BusDialog`): conditioning per direction; a bus's
   name, bitrate and members.
+- **Running link** (`config/LiveLinkDialog`), in place of the link dialog while the scenario runs or is
+  paused: the conditioning in force, the deployed scenario's value under each field, Apply now and Back
+  to scenario values. Both change the running link alone, through ConditionLink, until Stop: the canvas,
+  its undo and its save are not involved. Everything it shows, and the marks on the links, come from the
+  poll of the run (`liveLinks`): the canvas may have been saved elsewhere since the deploy. A direction
+  follows the link, whoever changes it, until something is typed in it, and Apply now sends only the
+  typed ones. A link of the canvas that was not deployed opens the link dialog, read only.
 - **Problems** (`problems/`): the header counts the problems `problems` carries; Deploy opens the
   list instead of starting; each row selects its node or bus and offers Configure at its section. An
   image that is not built yet is no problem: a deploy builds it.

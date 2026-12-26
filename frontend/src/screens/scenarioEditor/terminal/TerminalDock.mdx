@@ -5,8 +5,8 @@ import * as Stories from './TerminalDock.stories';
 
 # Terminal dock
 
-The terminal under the scenario editor's canvas: the build and deploy logs, node container logs and
-node shells, one tab per stream. The brief is "Scenario editor, piece 7: terminal dock" of the
+The terminal under the scenario editor's canvas: the build and deploy logs, the live signals, node
+container logs and node shells, one tab each. The brief is "Scenario editor, piece 7: terminal dock" of the
 redesign brief. The frame (`ScenarioEditor`) owns whether it is open and maximized, and opens it on
 the Deploy tab when a deploy starts or fails; the screen owns the tabs and their data.
 
@@ -19,7 +19,7 @@ editor. With no tabs the open dock says "No deployment yet" and what will appear
 
 ## Tabs and groups (`TabRow`, `layout.ts`)
 
-- **Order:** Deploy and Build first, in the first group; they cannot be closed or moved. Node tabs
+- **Order:** Deploy, Build and Signals first, in the first group; they cannot be closed or moved. Node tabs
   (`<node> logs`, `<node> shell`, ids from `nodeTabId`) follow in the order they were opened.
 - **A tab** shows its state (spinner while running, a danger x when failed, otherwise its kind), the
   label and, on build and deploy logs, tinted badges "2 warnings", "1 error". Its accessible name is
@@ -29,7 +29,7 @@ editor. With no tabs the open dock says "No deployment yet" and what will appear
   closes a node tab and focus goes to the next tab.
 - **Two groups at most:** drag a node tab onto the right half ("Open beside"), or onto the other
   group ("Move here"); from the keyboard, the tab menu (the More button after +) has "Move to the
-  other group" and "Close tab", with the reason when the tab is Deploy or Build. A group left empty
+  other group" and "Close tab", with the reason when the tab is Deploy, Build or Signals. A group left empty
   goes away.
 - **Splitter:** `role="separator"` with `aria-valuenow` in percent (20 to 80). Drag it, or focus it
   and use the arrows (2 percent), Shift and the arrows (10), Home and End.
@@ -87,10 +87,20 @@ it. Tab completes in the shell; Shift+Tab leaves the terminal, as the hint over 
 - **Node stopped:** its logs and shell keep their text and lose input, under "plc-1 stopped." and
   what that means.
 
+## Signals (`SignalsPanel`)
+
+While the scenario runs or is paused, the Signals tab lists every signal of the scenario: its value
+with six significant digits, how many times it was written and the node that writes it. A signal
+without a write says "Never written", and one that no node writes "No node". The values are of one
+instant, and are read again about once a second while the tab is on screen and the page visible
+(`useSampled`). The search looks in signal and node names. When a read fails, or has no
+answer in 5 seconds, a warning says so and from when the values shown are. A tab shown again waits for
+its first read instead of showing the values of before. There is nothing to download: a recorded run keeps the series.
+
 ## Data
 
 The screen gives the tabs (`TerminalTab`: id, label, kind, busy, failed, the records of a build or
 deploy, the node, the text of a container log or a shell's earlier output, the closed reason, stopped),
 the nodes with what they can open (`TerminalNode`), the planned node names for the steps, and the
-shell connector. Opening a node tab calls `onOpenTab(node, kind)`: the screen adds a tab with the id
+shell connector and the reader of the signals. Opening a node tab calls `onOpenTab(node, kind)`: the screen adds a tab with the id
 `nodeTabId(node, kind)`, wired to `Logs(scenario_id, node, follow, tail)` or the node's shell socket.

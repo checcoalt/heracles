@@ -2,7 +2,7 @@ import { count } from '../../../format/plural';
 import { useState } from 'react';
 import { boxOf, fitAround, snap } from '../drawings/drawGeometry';
 import type { Box, Drawing, DrawTool } from '../drawings/types';
-import type { Conditioning } from '../topology/types';
+import type { Conditioning } from '../../../api/conditioning';
 import {
   addBus,
   findLink,

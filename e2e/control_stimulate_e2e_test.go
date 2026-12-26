@@ -83,12 +83,10 @@ def outputs(state, inputs):
     return {"level": state["level"]}
 `
 
-// TestControlSignalDiagnosticsTracksPlantState checks SignalDiagnostics
-// reflects a real, running physics process: a plant node's declared sensor
-// value actually decreases over successive samples and its sequence number
-// advances, rather than SignalDiagnostics only ever echoing the signal's
-// static declaration.
-func TestControlSignalDiagnosticsTracksPlantState(t *testing.T) {
+// TestControlReadSignalsTracksPlantState checks ReadSignals reflects a real, running
+// physics process: a plant node's declared sensor value actually decreases over
+// successive reads while the number of its writes grows.
+func TestControlReadSignalsTracksPlantState(t *testing.T) {
 	srv := harness.Start(t)
 	const id = "e2e-signal"
 	createScenario(t, srv, id)
@@ -97,16 +95,79 @@ func TestControlSignalDiagnosticsTracksPlantState(t *testing.T) {
 	deploy(t, srv, id)
 
 	first := firstLevel(t, srv, id)
+	if first.GetWriter() != "tank" {
+		t.Errorf("writer of level = %q, want tank", first.GetWriter())
+	}
 	if first.GetValue() > 10.0 || first.GetValue() <= 0 {
 		t.Errorf("first level = %v, want the script's tank, draining from 10.0", first.GetValue())
 	}
-	var last *heraclesv1.SignalDiagnosticsResponse
+	var last *heraclesv1.SignalValue
 	if !waitFor(10*time.Second, 100*time.Millisecond, func() bool {
 		last = signalValue(t, srv, id, "level")
 		return last.GetSeq() > first.GetSeq() && last.GetValue() < first.GetValue()
 	}) {
 		t.Fatalf("the level never fell below its first sample: first %+v, last %+v", first, last)
 	}
+}
+
+// twinPlantScript is a plant script whose two sensors are always equal within a step.
+const twinPlantScript = `SENSORS = ("level", "twin")
+ACTUATORS = ()
+
+
+def initial():
+    return {"level": 0.0}
+
+def derivatives(state, inputs):
+    return {"level": 1.0}
+
+def outputs(state, inputs):
+    return {"level": state["level"], "twin": state["level"]}
+`
+
+// TestControlSignalsOfOneInstant checks two signals a plant writes together are equal in
+// every answer of ReadSignals and in every line the run records.
+func TestControlSignalsOfOneInstant(t *testing.T) {
+	srv := harness.Start(t)
+	const id = "e2e-instant"
+	createScenario(t, srv, id)
+	putTankScript(t, srv, id, twinPlantScript)
+	topology := tankTopology()
+	topology.Signals = append(topology.Signals, &heraclesv1.Signal{Id: "twin"})
+	topology.Nodes[0].Plant.Step = durationpb.New(time.Millisecond)
+	putTopology(t, srv, id, topology)
+	deploy(t, srv, id)
+	runID := currentRunID(t, srv, id)
+	firstLevel(t, srv, id)
+
+	for i := range 2000 {
+		resp, err := srv.Control.ReadSignals(context.Background(), connect.NewRequest(&heraclesv1.ReadSignalsRequest{ScenarioId: id}))
+		if err != nil {
+			t.Fatalf("ReadSignals: %v", err)
+		}
+		level, twin := resp.Msg.GetSignals()["level"], resp.Msg.GetSignals()["twin"]
+		if level.GetValue() != twin.GetValue() || level.GetSeq() != twin.GetSeq() {
+			t.Fatalf("read %d: level %+v and twin %+v are of different steps", i, level, twin)
+		}
+	}
+	destroy(t, srv, id)
+
+	lines := strings.Split(strings.TrimSpace(string(download(t, srv, id, runID, "signals-000001.jsonl"))), "\n")
+	for _, line := range lines {
+		var tick struct {
+			Values map[string]struct {
+				Value float64
+				Seq   uint64
+			}
+		}
+		if err := json.Unmarshal([]byte(line), &tick); err != nil {
+			t.Fatalf("decode %q: %v", line, err)
+		}
+		if tick.Values["level"] != tick.Values["twin"] {
+			t.Fatalf("a recorded line holds two steps: %s", line)
+		}
+	}
+	t.Logf("%d recorded lines, each of one step", len(lines))
 }
 
 // tankTopology is one node of the plant library type, tank, running
@@ -139,9 +200,9 @@ func putTankScript(t *testing.T, srv *harness.Server, id, content string) {
 // firstLevel waits up to 10s for the level signal's first sample in
 // scenario id: a deploy ends when the containers start, before the plant's
 // first step.
-func firstLevel(t *testing.T, srv *harness.Server, id string) *heraclesv1.SignalDiagnosticsResponse {
+func firstLevel(t *testing.T, srv *harness.Server, id string) *heraclesv1.SignalValue {
 	t.Helper()
-	var resp *heraclesv1.SignalDiagnosticsResponse
+	var resp *heraclesv1.SignalValue
 	if !waitFor(10*time.Second, 100*time.Millisecond, func() bool {
 		resp = signalValue(t, srv, id, "level")
 		return resp.GetSeq() > 0

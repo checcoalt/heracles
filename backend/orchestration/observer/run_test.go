@@ -284,8 +284,8 @@ func TestRecordNodeExitCountsAgainstTheBudget(t *testing.T) {
 	if !errors.Is(err, ErrTruncated) {
 		t.Fatalf("exits past the budget = %v, want ErrTruncated", err)
 	}
-	if err := r.RecordConditioning(t.Context(), ConditioningChange{Node: "plc", Iface: "eth0", At: at}); !errors.Is(err, ErrTruncated) {
-		t.Fatalf("change past the budget = %v, want ErrTruncated", err)
+	if err := r.RecordConditioning(t.Context(), ConditioningChange{Node: "plc", Iface: "eth0", At: at}); err != nil || len(mustReadRecord(t, r.Dir).ConditioningChanges) != 1 {
+		t.Fatalf("change past the budget = %v, want it recorded", err)
 	}
 }
 

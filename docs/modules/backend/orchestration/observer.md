@@ -71,7 +71,7 @@ classDiagram
 | `Run` | One execution: its timestamp id, its directory, the byte budget every collector draws from, and `run.json`, rewritten whole on every change. |
 | `Limits` | The run's chunk size and total byte budget. |
 | `chunkWriter` | One append-only stream written as numbered chunk files, each begun with the stream's header; records are written whole. |
-| `Captures` | The packet captures of a run: one pcap stream per link endpoint, fed by one source, or by two for a conditioned endpoint. |
+| `Captures` | The packet captures of a run: one pcap stream per link endpoint, fed by the capture of its cable. |
 | `LogFollowers` | One live copy of each node's container log. |
 | `MediaRecorder` | The CAN frames of every bus, through a bounded queue and one writer goroutine. |
 | `Sampler` | The signals stream: one JSON line per tick. |
@@ -86,7 +86,7 @@ A run directory holds:
 | `pcap/<node>/<iface>-NNNNNN.pcap` | `Captures`: Ethernet frames, nanosecond timestamps. |
 | `can/<bus>/<sender>-NNNNNN.pcap` | `MediaRecorder`: link type 227 (SocketCAN), identifier in network byte order. |
 | `logs/<node>/<node>-NNNNNN.log` | `LogFollowers`. |
-| `signals-NNNNNN.jsonl` | `Sampler`: `time`, `monotonic_ns`, and `values` with a `SignalSample` per signal id. |
+| `signals-NNNNNN.jsonl` | `Sampler`: `time`, `monotonic_ns`, and `values` with a `SignalSample` per signal id: its value and `seq`, the number of writes that produced it. The values of a line are of one instant. |
 | `seeds/<node>/<container path>` | `RecordSeed`: the exact bytes of each file copied into the container before it started (a bind with `:copy`). |
 | `specs/<name>` | `RecordSpec`: the files the deploy compiled under `var/specs/`. |
 | `files/<node>/<container path>` | `CollectFiles`: the regular files and directories copied out of the node's last container, as the scenario stops. |
@@ -135,7 +135,7 @@ flowchart TD
     N --> A
 ```
 
-Every byte a collector writes is reserved first: stream records and chunk headers, seeds, specs, each copied file plus one tar block per archive entry, the node exits and conditioning changes appended to `run.json`, and the model proxy's writes. The operator's actions and the pauses are not counted, so a run out of budget still tells them: without them the rest of it would be misread. The first refusal marks the run truncated and every later reservation is refused, so all streams stop while the simulation goes on. A collector treats `ErrTruncated` as a quiet end, and any other failure as a warning on its `warn` callback, which the session turns into a scenario warning: observation never stops the scenario. A stream reopened later, such as the log of a node that was reset, continues the chunk numbering instead of overwriting.
+Every byte a collector writes is reserved first: stream records and chunk headers, seeds, specs, each copied file plus one tar block per archive entry, the node exits appended to `run.json`, and the model proxy's writes. The operator's actions, the pauses and the changes of conditioning are not counted, so a run out of budget still tells them: without them the rest of it would be misread. The first refusal marks the run truncated and every later reservation is refused, so all streams stop while the simulation goes on. A stream treats `ErrTruncated` as a quiet end, a node exit past the budget is a warning, and any other failure as a warning on its `warn` callback, which the session turns into a scenario warning: observation never stops the scenario. A stream reopened later, such as the log of a node that was reset, continues the chunk numbering instead of overwriting.
 
 ### What the operator did
 
@@ -143,7 +143,7 @@ Every byte a collector writes is reserved first: stream records and chunk header
 
 ### Collectors
 
-- **Captures.** `Start` opens each target through the `capture.Opener`: the whole interface, or, for a conditioned endpoint, the interface's reception and its tap, both into the same pcap. Starting an endpoint again attaches the new sources before closing the old ones, so a change of conditioning loses no frame. The last recording goroutine of a stream closes its pcap. A source that ends with frames discarded by the kernel, read too late, leaves their number and its endpoint in `run.json` and as a warning. `StopLinks` closes the sources of both ends of the links of a node that ended.
+- **Captures.** `Start` opens each target through the `capture.Opener`: what the interface receives and what it transmits, before the link's conditioning, in the order the kernel handled them. The capture opens before the cable carries anything and lasts as long as it, so a change of conditioning does not touch it; an endpoint cabled again goes on in the same stream. The last recording goroutine of a stream closes its pcap. A source that ends with frames discarded by the kernel, read too late, leaves their number and its endpoint in `run.json` and as a warning. `StopLinks` closes the sources of both ends of the links of a node that ended.
 - **Logs.** `Follow` ends the node's previous follower, then copies the container's log from the stream the session's opener returns. Following the same container again (a restart keeps its log) skips the bytes already written; a new container starts from its first byte. `Drain` waits until the log of a container that stopped is written whole, before the container is removed, and tells when it gave up. Lines longer than the reader's buffer are written in pieces, so a guest that never writes a newline does not grow the backend's memory.
 - **CAN.** The buses call `CANFrame` from their relay loops, so it never blocks: a record arriving at a full queue is dropped and counted, and `Close` notes the count in `run.json`. Bus and sender names are path-escaped.
 - **Signals.** The sampler reads the wall clock and `CLOCK_MONOTONIC` together on every tick, so a line can be placed against `RunStart` exactly even when the wall clock is slewed.

@@ -2,8 +2,6 @@ package packetcap
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
 	"testing"
 	"time"
 	"unsafe"
@@ -163,28 +161,6 @@ func TestDecodeFrame(t *testing.T) {
 func TestDecodeFrameRejectsMalformedControl(t *testing.T) {
 	if p, err := decodeFrame(frameBuf([]byte{1}, 64), 1, badLength(), time.Now()); err == nil {
 		t.Fatalf("decodeFrame = %+v, want an error", p)
-	}
-}
-
-// TestTransient keeps reading through a link-down or an interrupted call only.
-func TestTransient(t *testing.T) {
-	cases := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"link down", unix.ENETDOWN, true},
-		{"wrapped link down", fmt.Errorf("read: %w", unix.ENETDOWN), true},
-		{"interrupted call", unix.EINTR, true},
-		{"device gone", unix.ENODEV, false},
-		{"other error", errors.New("other"), false},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := transient(c.err); got != c.want {
-				t.Fatalf("transient(%v) = %v, want %v", c.err, got, c.want)
-			}
-		})
 	}
 }
 

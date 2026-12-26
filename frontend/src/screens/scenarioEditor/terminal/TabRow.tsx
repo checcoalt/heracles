@@ -1,10 +1,28 @@
 import { count } from '../../../format/plural';
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
 import { Menu, type MenuEntry } from '../../../components';
-import { CloseIcon, FailIcon, LogIcon, PlusIcon, SpinnerIcon, TerminalIcon } from '../../../icons';
+import {
+  ActivityIcon,
+  CloseIcon,
+  FailIcon,
+  LogIcon,
+  PlusIcon,
+  SpinnerIcon,
+  TerminalIcon,
+  type IconComponent,
+} from '../../../icons';
 import type { TerminalTab } from '../types';
 import { isFixed } from './layout';
 import { problemCounts } from './logFilter';
+
+/** The icon of each kind of tab. */
+const KIND_ICON: Readonly<Record<TerminalTab['kind'], IconComponent>> = {
+  build: LogIcon,
+  deploy: LogIcon,
+  signals: ActivityIcon,
+  logs: LogIcon,
+  shell: TerminalIcon,
+};
 
 /** The drag type of a terminal tab. */
 export const TAB_DRAG_TYPE = 'application/x-heracles-terminal-tab';
@@ -89,7 +107,7 @@ export function TabRow({
           const selected = t.id === shown;
           const p = problems(t);
           const fixed = isFixed(t);
-          const KindIcon = t.kind === 'shell' ? TerminalIcon : LogIcon;
+          const KindIcon = KIND_ICON[t.kind];
           return (
             <button
               key={t.id}

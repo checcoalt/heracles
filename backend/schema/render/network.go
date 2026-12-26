@@ -60,11 +60,12 @@ func bridgeSetup(c *schema.NetworkDeviceConfig) []string {
 // operator's later change to a port stays and a recreated one is configured
 // again.
 func bridgePortLoop(c *schema.NetworkDeviceConfig) []string {
-	// Skip eth0, Docker's management interface, and interfaces already done.
+	// Skip eth0, Docker's management interface, the captures' taps, which would record
+	// what the bridge floods into them, and interfaces already done.
 	loop := []string{
 		"(seen=; while :; do",
 		"  for n in $(ls /sys/class/net); do",
-		`    case "$n" in lo|eth0|br0) continue ;; esac`,
+		`    case "$n" in lo|eth0|br0|` + schema.TapPrefix + `*) continue ;; esac`,
 		`    i=$(` + ifaceInstance(`"$n"`) + `) || continue`,
 		`    case " $seen " in *" $n:$i "*) continue ;; esac`,
 	}

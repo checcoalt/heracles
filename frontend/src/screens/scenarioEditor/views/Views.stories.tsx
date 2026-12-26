@@ -79,7 +79,14 @@ export const Map: Story = {
 
 /** The media on the canvas, signal wires, and the pin states. */
 export const Legend: Story = {
-  render: () => <LinkLegend media={['ethernet', 'wifi', 'can']} signals onClose={noop} />,
+  render: () => (
+    <LinkLegend
+      media={['ethernet', 'wifi', 'can']}
+      signals
+      marks={['conditioned', 'altered']}
+      onClose={noop}
+    />
+  ),
 };
 
 /** A canvas with no links yet. */

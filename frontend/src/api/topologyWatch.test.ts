@@ -17,7 +17,9 @@ const backend = vi.hoisted(() => ({
 vi.mock('./client', async (real) => ({
   ...(await real<typeof import('./client')>()),
   managementClient: backend,
-  controlClient: { status: () => Promise.resolve({ phase: Phase.STOPPED, failure: '', nodes: [] }) },
+  controlClient: {
+    status: () => Promise.resolve({ phase: Phase.STOPPED, failure: '', nodes: [], links: [] }),
+  },
 }));
 
 const { openScenario } = await import('./topology');

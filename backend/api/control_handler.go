@@ -184,41 +184,42 @@ func (h *ControlHandler) Metrics(ctx context.Context, req *connect.Request[herac
 	return connect.NewResponse(toProtoMetrics(m)), nil
 }
 
-// ConditionLink changes, on a running scenario's wired link, what the frames
+// ConditionLink changes, on a running or paused scenario's wired link, what the frames
 // leaving and arriving at the named endpoint are subjected to.
 func (h *ControlHandler) ConditionLink(ctx context.Context, req *connect.Request[heraclesv1.ConditionLinkRequest]) (*connect.Response[heraclesv1.ConditionLinkResponse], error) {
 	id, node, err := scenarioAndNode(req.Msg.GetScenarioId(), req.Msg.GetNode())
 	if err != nil {
 		return nil, err
 	}
-	iface := strings.TrimSpace(req.Msg.GetIface())
-	if iface == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("iface is required"))
+	iface, err := requiredField("iface", req.Msg.GetIface())
+	if err != nil {
+		return nil, err
 	}
-	outbound := fromProtoConditioning(req.Msg.GetOutbound())
-	inbound := fromProtoConditioning(req.Msg.GetInbound())
-	if err := h.control.ConditionLink(ctx, id, node, iface, outbound, inbound); err != nil {
+	// An unset direction is left as it is, an empty one lifted
+	direction := func(c *heraclesv1.LinkConditioning) *schema.Conditioning {
+		if c == nil {
+			return nil
+		}
+		v := fromProtoConditioning(c)
+		return &v
+	}
+	if err := h.control.ConditionLink(ctx, id, node, iface, direction(req.Msg.GetOutbound()), direction(req.Msg.GetInbound())); err != nil {
 		return nil, mapControlError(err)
 	}
 	return connect.NewResponse(&heraclesv1.ConditionLinkResponse{}), nil
 }
 
-// SignalDiagnostics reports an electrical signal's current value
-// in a running scenario.
-func (h *ControlHandler) SignalDiagnostics(ctx context.Context, req *connect.Request[heraclesv1.SignalDiagnosticsRequest]) (*connect.Response[heraclesv1.SignalDiagnosticsResponse], error) {
+// ReadSignals returns signals of a running scenario as they are at one instant.
+func (h *ControlHandler) ReadSignals(ctx context.Context, req *connect.Request[heraclesv1.ReadSignalsRequest]) (*connect.Response[heraclesv1.ReadSignalsResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
 	}
-	signalID := strings.TrimSpace(req.Msg.GetSignalId())
-	if signalID == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("signal_id is required"))
-	}
-	d, err := h.control.SignalDiagnostics(ctx, id, signalID)
+	signals, err := h.control.ReadSignals(ctx, id, req.Msg.GetSignalIds())
 	if err != nil {
 		return nil, mapControlError(err)
 	}
-	return connect.NewResponse(toProtoSignalDiagnostics(d)), nil
+	return connect.NewResponse(toProtoSignals(signals)), nil
 }
 
 // RestartNode starts one node's container in a running scenario again.
@@ -489,10 +490,13 @@ func toProtoMetrics(m session.NodeMetrics) *heraclesv1.NodeMetrics {
 	}
 }
 
-// toProtoSignalDiagnostics maps a Control signal-diagnostics sample onto its
-// proto message.
-func toProtoSignalDiagnostics(d session.SignalDiagnostics) *heraclesv1.SignalDiagnosticsResponse {
-	return &heraclesv1.SignalDiagnosticsResponse{Value: d.Value, Seq: d.Seq}
+// toProtoSignals maps the signals read, by id, onto their proto message.
+func toProtoSignals(signals map[string]session.Signal) *heraclesv1.ReadSignalsResponse {
+	out := make(map[string]*heraclesv1.SignalValue, len(signals))
+	for id, s := range signals {
+		out[id] = &heraclesv1.SignalValue{Value: s.Value, Seq: s.Seq, Writer: s.Writer}
+	}
+	return &heraclesv1.ReadSignalsResponse{Signals: out}
 }
 
 // toProtoStatus maps a Control status snapshot onto its proto message.
@@ -507,7 +511,10 @@ func toProtoStatus(s session.Status) *heraclesv1.StatusResponse {
 			Ip:       n.IP,
 		}
 	})
-	return &heraclesv1.StatusResponse{Phase: phases[s.Phase], Failure: s.Failure, RunId: s.RunID, Nodes: nodes}
+	links := mapSlice(s.Links, func(l session.LinkState) *heraclesv1.LinkState {
+		return &heraclesv1.LinkState{Deployed: toProtoLink(l.Deployed), Current: toProtoLink(l.Current)}
+	})
+	return &heraclesv1.StatusResponse{Phase: phases[s.Phase], Failure: s.Failure, RunId: s.RunID, Nodes: nodes, Links: links}
 }
 
 // toProtoEvent maps a Control event onto its proto message: the message

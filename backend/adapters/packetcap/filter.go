@@ -5,21 +5,23 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// inboundFilter is the socket filter that keeps only the frames an interface
-// receives: it drops those the kernel marks as outgoing, and keeps the rest
-// whole, up to SnapLen. Its instructions are fixed, so an assembly failure is
-// a programming error and panics.
-func inboundFilter() []unix.SockFilter {
+// endFilter is the socket filter that keeps, of a namespace's frames, those the interface
+// at index received gets and every one on the interface at index transmitted, whole up to
+// SnapLen. Its instructions are fixed, so an assembly failure is a programming error and
+// panics.
+func endFilter(received, transmitted int) []unix.SockFilter {
 	raw, err := bpf.Assemble([]bpf.Instruction{
-		// The packet type the kernel gave the frame
+		bpf.LoadExtension{Num: bpf.ExtInterfaceIndex},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: uint32(transmitted), SkipTrue: 3}, //nolint:gosec // G115: a kernel ifindex is a positive int32
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: uint32(received), SkipFalse: 3},   //nolint:gosec // G115: likewise
+		// On the interface itself, the frames the kernel marks as outgoing are dropped
 		bpf.LoadExtension{Num: bpf.ExtType},
-		// Outgoing: skip to the drop
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: unix.PACKET_OUTGOING, SkipTrue: 1},
 		bpf.RetConstant{Val: SnapLen},
 		bpf.RetConstant{Val: 0},
 	})
 	if err != nil {
-		panic("packetcap: assemble inbound filter: " + err.Error())
+		panic("packetcap: assemble the capture filter: " + err.Error())
 	}
 	return sockFilters(raw)
 }

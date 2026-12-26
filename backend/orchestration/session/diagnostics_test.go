@@ -2,7 +2,9 @@ package session
 
 import (
 	"errors"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -93,18 +95,33 @@ func TestMetrics(t *testing.T) {
 	}
 }
 
-// TestSignalDiagnostics checks a declared signal is read from the signal
-// bus once the nodes are deployed, and an unknown one is ErrSignalNotFound.
-func TestSignalDiagnostics(t *testing.T) {
-	if _, err := newTestSession(oneSignalScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{}).SignalDiagnostics("s"); !errors.Is(err, ErrNotRunning) {
-		t.Fatalf("SignalDiagnostics before the deploy = %v, want ErrNotRunning", err)
+// TestReadSignals checks the signals of the scenario are read from the signal bus once
+// the nodes are deployed, all of them or those asked for, and an unknown one is
+// ErrSignalNotFound.
+func TestReadSignals(t *testing.T) {
+	sc := oneSignalScenario()
+	sc.Signals = append(sc.Signals, schema.Signal{ID: "other"})
+	if _, err := newTestSession(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{}).ReadSignals(nil); !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("ReadSignals before the deploy = %v, want ErrNotRunning", err)
 	}
-	s, _ := runningSession(t, oneSignalScenario(), &recordingDeployer{}, &recordingLinker{})
-	if got, err := s.SignalDiagnostics("s"); err != nil || got != (SignalDiagnostics{}) {
-		t.Fatalf("SignalDiagnostics(s) = %+v, %v; want its initial value", got, err)
+	s, _ := runningSession(t, sc, &recordingDeployer{}, &recordingLinker{})
+	for name, tc := range map[string]struct {
+		ids  []string
+		want []string
+	}{
+		"all":   {nil, []string{"other", "s"}},
+		"asked": {[]string{"s"}, []string{"s"}},
+	} {
+		got, err := s.ReadSignals(tc.ids)
+		if err != nil || !slices.Equal(slices.Sorted(maps.Keys(got)), tc.want) {
+			t.Fatalf("%s: ReadSignals(%v) = %+v, %v; want %v", name, tc.ids, got, err, tc.want)
+		}
+		if got["s"].Seq != 0 {
+			t.Fatalf("%s: s = %+v, want it never written", name, got["s"])
+		}
 	}
-	if _, err := s.SignalDiagnostics("ghost"); !errors.Is(err, ErrSignalNotFound) {
-		t.Fatalf("SignalDiagnostics(ghost) = %v, want ErrSignalNotFound", err)
+	if _, err := s.ReadSignals([]string{"s", "ghost"}); !errors.Is(err, ErrSignalNotFound) || !strings.Contains(err.Error(), "ghost") {
+		t.Fatalf("ReadSignals(s, ghost) = %v, want ErrSignalNotFound naming ghost", err)
 	}
 }
 

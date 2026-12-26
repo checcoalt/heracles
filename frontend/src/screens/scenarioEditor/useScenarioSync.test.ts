@@ -20,7 +20,7 @@ const backend = vi.hoisted(() => ({
 vi.mock('../../api/client', async (real) => ({
   ...(await real<typeof import('../../api/client')>()),
   managementClient: backend,
-  controlClient: { status: () => Promise.resolve({ phase: '', failure: '', nodes: [] }) },
+  controlClient: { status: () => Promise.resolve({ phase: '', failure: '', nodes: [], links: [] }) },
 }));
 
 const { openScenario } = await import('../../api/topology');

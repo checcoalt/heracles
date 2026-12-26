@@ -165,6 +165,34 @@ describe('TopologyScene', () => {
     expect(screen.getByRole('group', { name: 'scene' })).toBeTruthy();
   });
 
+  it('marks the links it is given a mark for, naming the mark and the ends', () => {
+    render(
+      <TopologyScene
+        label="scene"
+        zoom="card"
+        width={880}
+        height={620}
+        nodes={NEAR_NODES}
+        links={LINKS}
+        linkMarks={
+          new Map([
+            ['sw-1.eth1-plc-1.eth1', 'conditioned'],
+            ['sw-1.eth3-hmi-1.eth1', 'altered'],
+          ])
+        }
+      />,
+    );
+    expect(
+      screen
+        .getAllByRole('img')
+        .map((m) => m.getAttribute('aria-label'))
+        .filter((n) => n?.includes(' link')),
+    ).toEqual([
+      'Conditioned link, sw-1 eth1 to plc-1 eth1',
+      "Running link with other values than the scenario's, sw-1 eth3 to hmi-1 eth1",
+    ]);
+  });
+
   it('skips links whose interface does not exist', () => {
     const { container } = render(
       <TopologyScene

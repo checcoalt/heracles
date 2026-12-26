@@ -63,8 +63,8 @@ func TestRunUnloadsWifiWhenHardwarePrepareFails(t *testing.T) {
 type failingWirer struct{ err error }
 
 // Attach does nothing.
-func (failingWirer) Attach(context.Context, map[string]string, func(string)) ([]schema.Link, []medium.Fault) {
-	return nil, nil
+func (failingWirer) Attach(context.Context, map[string]string, func(string)) []medium.Fault {
+	return nil
 }
 
 // DetachNode does nothing.

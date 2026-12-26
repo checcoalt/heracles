@@ -130,3 +130,59 @@ test('Reset node asks first, saying what is erased, then resets the node', async
   await expect(page.getByText('Reset plc-1.')).toBeVisible();
   expect(resets).toEqual([{ scenarioId: 'modbus-lab', node: 'plc-1' }]);
 });
+
+test('A running link is changed from its dialog, marked on the canvas, and taken back', async ({ page }) => {
+  const ends = { a: { node: 'sw-1', iface: 'eth1' }, b: { node: 'plc-1', iface: 'eth1' } };
+  const sent: { outbound?: { lossPercent?: number } }[] = [];
+  await standInBackend(page, {
+    'ControlService/CheckScenario': { problems: [] },
+    'ControlService/Status': {
+      fromBody: () => ({
+        phase: 'PHASE_RUNNING',
+        nodes: [{ name: 'plc-1', state: 'running' }],
+        links: [{ deployed: ends, current: { ...ends, aToB: sent.at(-1)?.outbound } }],
+      }),
+    },
+    'ControlService/ConditionLink': {
+      fromBody: (body) => {
+        sent.push(body as (typeof sent)[number]);
+        return {};
+      },
+    },
+  });
+  await page.route('**/heracles.v1.ControlService/Events', (route) => stream(route, [event('running')]));
+  await page.goto('/scenarios/modbus-lab');
+  await expect(page.getByRole('button', { name: 'Stop scenario' })).toBeVisible();
+  await page.locator('[data-link="sw-1.eth1-plc-1.eth1"]').dispatchEvent('dblclick');
+  const dialog = page.getByRole('dialog', { name: /^Running link/ });
+  await dialog.getByRole('textbox', { name: /Loss/ }).first().fill('5');
+  await dialog.getByRole('button', { name: 'Apply now' }).click();
+  // The footer has a status of its own while the change is sent
+  const state = dialog.locator('.sc-cfg-hint[role=status]');
+  await expect(state).toContainText("other values than the scenario's");
+  await expect(
+    page.getByRole('img', { name: /^Running link with other values/, includeHidden: true }),
+  ).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Back to scenario values' }).click();
+  await expect(state).toContainText("has the scenario's values");
+  await expect(
+    page.getByRole('img', { name: /^Running link with other values/, includeHidden: true }),
+  ).toHaveCount(0);
+  expect(sent[0]).toMatchObject({ scenarioId: 'modbus-lab', node: 'sw-1', iface: 'eth1' });
+  expect(sent[0]?.outbound?.lossPercent).toBe(5);
+});
+
+test('The Signals tab shows the live values while the scenario runs', async ({ page }) => {
+  await standInBackend(page, {
+    'ControlService/CheckScenario': { problems: [] },
+    'ControlService/Status': { phase: 'PHASE_RUNNING', nodes: [{ name: 'plc-1', state: 'running' }] },
+  });
+  await page.route('**/heracles.v1.ControlService/Events', (route) => stream(route, [event('running')]));
+  await page.goto('/scenarios/modbus-lab');
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await page.getByRole('tab', { name: 'Signals' }).click();
+  await expect(page.getByRole('row', { name: /level/ })).toContainText('0.75');
+  await expect(page.getByRole('row', { name: /valve/ })).toContainText('Never written');
+  await page.getByRole('searchbox', { name: 'Search signals' }).fill('plant');
+  await expect(page.getByRole('row', { name: /valve/ })).toHaveCount(0);
+});

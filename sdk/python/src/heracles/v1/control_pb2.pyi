@@ -293,21 +293,36 @@ class NodeMetrics(_message.Message):
     uptime_seconds: int
     def __init__(self, node: _Optional[str] = ..., cpu_percent: _Optional[float] = ..., mem_bytes: _Optional[int] = ..., mem_limit_bytes: _Optional[int] = ..., uptime_seconds: _Optional[int] = ...) -> None: ...
 
-class SignalDiagnosticsRequest(_message.Message):
-    __slots__ = ("scenario_id", "signal_id")
+class ReadSignalsRequest(_message.Message):
+    __slots__ = ("scenario_id", "signal_ids")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    SIGNAL_ID_FIELD_NUMBER: _ClassVar[int]
+    SIGNAL_IDS_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
-    signal_id: str
-    def __init__(self, scenario_id: _Optional[str] = ..., signal_id: _Optional[str] = ...) -> None: ...
+    signal_ids: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, scenario_id: _Optional[str] = ..., signal_ids: _Optional[_Iterable[str]] = ...) -> None: ...
 
-class SignalDiagnosticsResponse(_message.Message):
-    __slots__ = ("value", "seq")
+class ReadSignalsResponse(_message.Message):
+    __slots__ = ("signals",)
+    class SignalsEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: SignalValue
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[_Union[SignalValue, _Mapping]] = ...) -> None: ...
+    SIGNALS_FIELD_NUMBER: _ClassVar[int]
+    signals: _containers.MessageMap[str, SignalValue]
+    def __init__(self, signals: _Optional[_Mapping[str, SignalValue]] = ...) -> None: ...
+
+class SignalValue(_message.Message):
+    __slots__ = ("value", "seq", "writer")
     VALUE_FIELD_NUMBER: _ClassVar[int]
     SEQ_FIELD_NUMBER: _ClassVar[int]
+    WRITER_FIELD_NUMBER: _ClassVar[int]
     value: float
     seq: int
-    def __init__(self, value: _Optional[float] = ..., seq: _Optional[int] = ...) -> None: ...
+    writer: str
+    def __init__(self, value: _Optional[float] = ..., seq: _Optional[int] = ..., writer: _Optional[str] = ...) -> None: ...
 
 class LogsRequest(_message.Message):
     __slots__ = ("scenario_id", "node", "follow", "tail")
@@ -366,16 +381,26 @@ class NodeTypeCount(_message.Message):
     def __init__(self, type: _Optional[str] = ..., category: _Optional[str] = ..., count: _Optional[int] = ...) -> None: ...
 
 class StatusResponse(_message.Message):
-    __slots__ = ("phase", "failure", "run_id", "nodes")
+    __slots__ = ("phase", "failure", "run_id", "nodes", "links")
     PHASE_FIELD_NUMBER: _ClassVar[int]
     FAILURE_FIELD_NUMBER: _ClassVar[int]
     RUN_ID_FIELD_NUMBER: _ClassVar[int]
     NODES_FIELD_NUMBER: _ClassVar[int]
+    LINKS_FIELD_NUMBER: _ClassVar[int]
     phase: Phase
     failure: str
     run_id: str
     nodes: _containers.RepeatedCompositeFieldContainer[NodeStatus]
-    def __init__(self, phase: _Optional[_Union[Phase, str]] = ..., failure: _Optional[str] = ..., run_id: _Optional[str] = ..., nodes: _Optional[_Iterable[_Union[NodeStatus, _Mapping]]] = ...) -> None: ...
+    links: _containers.RepeatedCompositeFieldContainer[LinkState]
+    def __init__(self, phase: _Optional[_Union[Phase, str]] = ..., failure: _Optional[str] = ..., run_id: _Optional[str] = ..., nodes: _Optional[_Iterable[_Union[NodeStatus, _Mapping]]] = ..., links: _Optional[_Iterable[_Union[LinkState, _Mapping]]] = ...) -> None: ...
+
+class LinkState(_message.Message):
+    __slots__ = ("deployed", "current")
+    DEPLOYED_FIELD_NUMBER: _ClassVar[int]
+    CURRENT_FIELD_NUMBER: _ClassVar[int]
+    deployed: _topology_pb2.Link
+    current: _topology_pb2.Link
+    def __init__(self, deployed: _Optional[_Union[_topology_pb2.Link, _Mapping]] = ..., current: _Optional[_Union[_topology_pb2.Link, _Mapping]] = ...) -> None: ...
 
 class NodeStatus(_message.Message):
     __slots__ = ("name", "image", "state", "exit_code", "ip", "health")

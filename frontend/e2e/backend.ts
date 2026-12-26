@@ -252,6 +252,13 @@ const ANSWERS: Record<string, Stub> = {
       return { phase: s?.phase, failure: s?.failure };
     },
   },
+  'ControlService/ConditionLink': {},
+  'ControlService/ReadSignals': {
+    signals: {
+      level: { value: 0.75, seq: '120', writer: 'plant-1' },
+      valve: { writer: 'plc-1' },
+    },
+  },
   'ControlService/ListDockerResources': DOCKER,
   'GitHubService/GetSession': {
     session: {

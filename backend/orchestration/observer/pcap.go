@@ -32,8 +32,7 @@ var pcapHeader = func() []byte {
 }()
 
 // Captures is the set of packet captures of one run: one pcap stream per
-// link endpoint, fed by one source, or by two when the endpoint is
-// conditioned (its reception, and its tap for what it transmits).
+// link endpoint, which goes on when the endpoint is cabled again.
 type Captures struct {
 	run    *Run
 	opener capture.Opener
@@ -44,13 +43,13 @@ type Captures struct {
 	wg      sync.WaitGroup
 }
 
-// stream is one endpoint's pcap and the sources writing into it.
+// stream is one endpoint's pcap and the source writing into it.
 type stream struct {
 	w *chunkWriter
-	// sources are the captures feeding w now; live counts the recording
-	// goroutines still writing to w, including sources already replaced.
-	sources []capture.Source
-	live    int
+	// source is the capture of the endpoint's cable, nil once closed; live counts the
+	// recording goroutines still writing to w, including those of closed sources.
+	source capture.Source
+	live   int
 }
 
 // NewCaptures returns an empty capture set recording into run through
@@ -59,37 +58,28 @@ func NewCaptures(run *Run, opener capture.Opener, warn func(string)) *Captures {
 	return &Captures{run: run, opener: opener, warn: warn, streams: map[string]*stream{}}
 }
 
-// Start opens the captures of every target and records them until Stop. An
-// endpoint already captured keeps its stream: the new sources start before
-// the old ones close, so a change of conditioning loses no frame. A target
-// that cannot be opened is reported and skipped. ctx carries the logger the
-// sources trace through.
+// Start opens the capture of every target, the end of a new cable, and records it
+// until StopLinks or Stop, or until the endpoint gets another cable. A target that cannot be opened is reported and
+// skipped. ctx carries the logger the sources trace through.
 func (c *Captures) Start(ctx context.Context, targets []capture.Target) {
 	for _, t := range targets {
-		srcs, err := c.open(ctx, t)
+		src, err := c.opener.Open(ctx, t.Netns, t.Iface, t.Tap)
 		if err != nil {
 			c.warn(fmt.Sprintf("observer: cannot capture %s/%s: %v", t.Node, t.Iface, err))
 			continue
 		}
-		key, st, old := c.attach(t, srcs)
-		// Record the new sources, then retire the old ones
-		for _, src := range srcs {
-			c.wg.Add(1)
-			go func(src capture.Source) {
-				defer c.wg.Done()
-				c.record(t, src, st)
-				c.noteDropped(ctx, t, src)
-				c.release(key, st)
-			}(src)
-		}
-		closeAll(old)
+		key, st := c.attach(t, src)
+		c.wg.Go(func() {
+			c.record(t, src, st)
+			c.noteDropped(ctx, t, src)
+			c.release(key, st)
+		})
 	}
 }
 
-// attach makes srcs the sources of t's stream, creating the stream when the
-// endpoint has none, and returns the stream's key, the stream and the
-// sources it had before.
-func (c *Captures) attach(t capture.Target, srcs []capture.Source) (string, *stream, []capture.Source) {
+// attach makes src the source of t's stream, creating the stream when the
+// endpoint has none, and returns the stream and its key.
+func (c *Captures) attach(t capture.Target, src capture.Source) (string, *stream) {
 	key := t.Node + "/" + t.Iface
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -98,32 +88,11 @@ func (c *Captures) attach(t capture.Target, srcs []capture.Source) (string, *str
 		st = &stream{w: c.run.newChunkWriter(pcapDir+"/"+t.Node, t.Iface, pcapExt, pcapHeader)}
 		c.streams[key] = st
 	}
-	old := st.sources
-	st.sources = srcs
-	st.live += len(srcs)
-	return key, st, old
-}
-
-// open opens t's sources: the whole interface, or, when t names a tap, the
-// interface's reception and the tap's every frame.
-func (c *Captures) open(ctx context.Context, t capture.Target) ([]capture.Source, error) {
-	if t.Tap == "" {
-		src, err := c.opener.Open(ctx, t.Netns, t.Iface, false)
-		if err != nil {
-			return nil, err
-		}
-		return []capture.Source{src}, nil
-	}
-	in, err := c.opener.Open(ctx, t.Netns, t.Iface, true)
-	if err != nil {
-		return nil, err
-	}
-	out, err := c.opener.Open(ctx, t.Netns, t.Tap, false)
-	if err != nil {
-		_ = in.Close()
-		return nil, fmt.Errorf("tap %s: %w", t.Tap, err)
-	}
-	return []capture.Source{in, out}, nil
+	// A cable that could not be wired after its capture opened leaves one behind
+	st.closeSource()
+	st.source = src
+	st.live++
+	return key, st
 }
 
 // release ends one recording goroutine on st; the last one closes st's pcap
@@ -187,38 +156,34 @@ func (c *Captures) record(t capture.Target, src capture.Source, st *stream) {
 	}
 }
 
-// StopLinks closes the sources of both ends of links, so the observer holds no socket
+// StopLinks closes the captures of both ends of links, so the observer holds no socket
 // on a cable about to go away.
 func (c *Captures) StopLinks(links []schema.Link) {
 	c.mu.Lock()
-	var sources []capture.Source
+	defer c.mu.Unlock()
 	for _, l := range links {
 		for _, e := range []schema.Endpoint{l.A, l.B} {
 			if st := c.streams[e.Node+"/"+e.Iface]; st != nil {
-				sources = append(sources, st.sources...)
-				st.sources = nil
+				st.closeSource()
 			}
 		}
 	}
-	c.mu.Unlock()
-	closeAll(sources)
 }
 
 // Stop closes every capture and waits for its writer to finish.
 func (c *Captures) Stop() {
 	c.mu.Lock()
-	var sources []capture.Source
 	for _, st := range c.streams {
-		sources = append(sources, st.sources...)
+		st.closeSource()
 	}
 	c.mu.Unlock()
-	closeAll(sources)
 	c.wg.Wait()
 }
 
-// closeAll closes every source; a close error leaves nothing to undo.
-func closeAll(sources []capture.Source) {
-	for _, src := range sources {
-		_ = src.Close()
+// closeSource closes st's source, if it has one; a close error leaves nothing to undo.
+func (st *stream) closeSource() {
+	if st.source != nil {
+		_ = st.source.Close()
+		st.source = nil
 	}
 }

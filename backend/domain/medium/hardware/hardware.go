@@ -356,20 +356,20 @@ func (m *Manager) lentIface(ctx context.Context, a Attachment, radios map[string
 // the bridges enslave. It re-runs the lending guards on them, then attaches each,
 // reporting it. It stops at the first failure: only a deploy claims hardware, and
 // fails with it.
-func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) ([]schema.Link, []medium.Fault) {
+func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) []medium.Fault {
 	todo := slices.DeleteFunc(slices.Clone(m.plan.Attachments), func(a Attachment) bool {
 		_, running := netnsByNode[a.Node]
 		return !running || m.ledger.Holds(func(tag any) bool { return tag == a.claim() })
 	})
 	if len(todo) == 0 {
-		return nil, nil
+		return nil
 	}
-	fail := func(err error, of ...Attachment) ([]schema.Link, []medium.Fault) {
+	fail := func(err error, of ...Attachment) []medium.Fault {
 		fault := medium.Fault{Err: err}
 		for _, a := range of {
 			fault.Nodes = append(fault.Nodes, a.Node)
 		}
-		return nil, []medium.Fault{fault}
+		return []medium.Fault{fault}
 	}
 	radios, err := m.hostRadios(ctx)
 	if err != nil {
@@ -384,7 +384,7 @@ func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 		}
 		report(attachedMessage(a))
 	}
-	return nil, nil
+	return nil
 }
 
 // DetachNode gives back what node, which does not run, had claimed.

@@ -1,10 +1,8 @@
 package netlink
 
 import (
-	"math"
 	"strings"
 	"testing"
-	"time"
 )
 
 // endpoint returns the unaddressed endpoint eth1 in netns.
@@ -80,106 +78,6 @@ func TestLinkSpecValidateRejects(t *testing.T) {
 				t.Fatalf("Validate() = %v, want an error containing %q", err, tc.want)
 			}
 		})
-	}
-}
-
-// conditioned is a valid conditioning setting every field, for the tests to
-// mutate.
-func conditioned() Conditioning {
-	return Conditioning{
-		Delay:          10 * time.Millisecond,
-		Jitter:         2 * time.Millisecond,
-		LossPercent:    1.5,
-		CorruptPercent: 0.1,
-		RateBitsPerSec: 1_000_000,
-	}
-}
-
-// TestConditioningValidateAccepts checks a conditioned direction, one at the
-// bounds and an unconditioned one all pass.
-func TestConditioningValidateAccepts(t *testing.T) {
-	cases := map[string]Conditioning{
-		"every field": conditioned(),
-		"zero":        {},
-		"bounds":      {Delay: MaxDuration, Jitter: MaxDuration, LossPercent: 100, CorruptPercent: 100, RateBitsPerSec: 8},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			s := validSpec()
-			s.A.Egress, s.B.Egress = c, c
-			if err := s.Validate(); err != nil {
-				t.Fatalf("Validate() = %v, want nil", err)
-			}
-		})
-	}
-}
-
-// TestConditioningValidateRejects checks each value netem could not take, or
-// would misread, is rejected with a message naming the direction.
-func TestConditioningValidateRejects(t *testing.T) {
-	cases := map[string]func(*Conditioning){
-		"negative delay":    func(c *Conditioning) { c.Delay = -time.Millisecond },
-		"delay overflow":    func(c *Conditioning) { c.Delay = MaxDuration + time.Microsecond },
-		"negative jitter":   func(c *Conditioning) { c.Jitter = -time.Millisecond },
-		"jitter overflow":   func(c *Conditioning) { c.Jitter = MaxDuration + time.Microsecond },
-		"jitter no delay":   func(c *Conditioning) { c.Delay = 0 },
-		"negative loss":     func(c *Conditioning) { c.LossPercent = -1 },
-		"loss over 100":     func(c *Conditioning) { c.LossPercent = 100.1 },
-		"loss NaN":          func(c *Conditioning) { c.LossPercent = math.NaN() },
-		"negative corrupt":  func(c *Conditioning) { c.CorruptPercent = -1 },
-		"corrupt over 100":  func(c *Conditioning) { c.CorruptPercent = 101 },
-		"corrupt NaN":       func(c *Conditioning) { c.CorruptPercent = math.NaN() },
-		"rate below a byte": func(c *Conditioning) { c.RateBitsPerSec = 7 },
-	}
-	for name, mutate := range cases {
-		t.Run(name, func(t *testing.T) {
-			s := validSpec()
-			s.B.Egress = conditioned()
-			mutate(&s.B.Egress)
-			err := s.Validate()
-			if err == nil || !strings.Contains(err.Error(), "endpoint B egress") {
-				t.Fatalf("Validate() = %v, want an error naming endpoint B egress", err)
-			}
-		})
-	}
-}
-
-// TestConditioningIsZero checks any set field makes a direction conditioned.
-func TestConditioningIsZero(t *testing.T) {
-	cases := map[string]struct {
-		c    Conditioning
-		want bool
-	}{
-		"zero":    {Conditioning{}, true},
-		"delay":   {Conditioning{Delay: time.Millisecond}, false},
-		"jitter":  {Conditioning{Jitter: time.Millisecond}, false},
-		"loss":    {Conditioning{LossPercent: 1}, false},
-		"corrupt": {Conditioning{CorruptPercent: 1}, false},
-		"rate":    {Conditioning{RateBitsPerSec: 8}, false},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			if got := tc.c.IsZero(); got != tc.want {
-				t.Fatalf("IsZero() = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-// TestLinkSpecConditioned checks a link counts as conditioned when either
-// direction is.
-func TestLinkSpecConditioned(t *testing.T) {
-	s := validSpec()
-	if s.conditioned() {
-		t.Fatal("bare link reported conditioned")
-	}
-	s.B.Egress = Conditioning{LossPercent: 1}
-	if !s.conditioned() {
-		t.Fatal("link with B conditioned reported clean")
-	}
-	s.A.Egress, s.B.Egress = Conditioning{Delay: time.Millisecond}, Conditioning{}
-	if !s.conditioned() {
-		t.Fatal("link with A conditioned reported clean")
 	}
 }
 

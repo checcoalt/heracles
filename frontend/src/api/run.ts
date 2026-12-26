@@ -3,6 +3,13 @@ import type { LogLevel, LogLine } from '../components';
 import type { NodeRuntimeInfo } from '../screens/scenarioEditor/config/MoreTabs';
 import type { Snapshot } from '../screens/scenarioEditor/dialogs/snapshots';
 import type { Problem, RunPhase } from '../screens/scenarioEditor/types';
+import {
+  conditioningToWire,
+  linkFromWire,
+  type ConditionedLink,
+  type Directions,
+  type LiveLink,
+} from './conditioning';
 import { controlClient } from './client';
 import { dockerIsDown } from './docker';
 import { drain, saveBlob } from './download';
@@ -137,6 +144,18 @@ export interface ScenarioRun {
   failure?: string;
   /** Empty unless the scenario is deployed. */
   nodes: NodeState[];
+  /** Its wired links, as they were deployed and as they are now; empty before the nodes are up. */
+  links: LiveLink[];
+}
+
+/** A signal of a deployed scenario as it is on the field bus. */
+export interface LiveSignal {
+  id: string;
+  value: number;
+  /** How many times it was written; 0 before the first. */
+  writes: number;
+  /** The node that writes it; empty when none does. */
+  writer: string;
 }
 
 /** "Up 42s", "Up 3 min", "Up 2 h 05 min". */
@@ -237,6 +256,13 @@ export interface RunCalls {
   startNode: (scenario: string, node: string) => Promise<void>;
   /** Starts a node again from its image, without what it wrote. */
   resetNode: (scenario: string, node: string) => Promise<void>;
+  /**
+   * Puts these directions in force on the running link that starts at `a`, until Stop; one left out
+   * stays as it is, an empty one is lifted.
+   */
+  conditionLink: (scenario: string, a: ConditionedLink['a'], change: Directions) => Promise<void>;
+  /** Every signal of the deployed scenario, by id, all as they are at one instant. */
+  readSignals: (scenario: string, signal?: AbortSignal) => Promise<LiveSignal[]>;
   listSnapshots: (scenario: string, node: string) => Promise<Snapshot[]>;
   takeSnapshot: (scenario: string, node: string, name: string) => Promise<void>;
   restoreSnapshot: (scenario: string, node: string, name: string) => Promise<void>;
@@ -256,6 +282,11 @@ export const runApi: RunCalls = {
         phase: PHASES[status.phase],
         ...(status.failure && { failure: status.failure }),
         nodes: status.nodes.map(nodeStateFromWire),
+        links: status.links.flatMap((l) => {
+          const [deployed] = l.deployed ? linkFromWire(l.deployed) : [];
+          const [current] = l.current ? linkFromWire(l.current) : [];
+          return deployed && current ? [{ deployed, current }] : [];
+        }),
       };
     }),
   build: (scenario, signal) => lines(controlClient.build({ scenarioId: scenario }, { signal })),
@@ -286,6 +317,24 @@ export const runApi: RunCalls = {
   resetNode: (scenario, node) =>
     run(async () => {
       await controlClient.resetNode({ scenarioId: scenario, node });
+    }),
+  conditionLink: (scenario, a, { aToB, bToA }) =>
+    run(async () => {
+      const [outbound, inbound] = [conditioningToWire(aToB), conditioningToWire(bToA)];
+      await controlClient.conditionLink({
+        scenarioId: scenario,
+        node: a.node,
+        iface: a.iface,
+        ...(outbound && { outbound }),
+        ...(inbound && { inbound }),
+      });
+    }),
+  readSignals: (scenario, signal) =>
+    run(async () => {
+      const { signals } = await controlClient.readSignals({ scenarioId: scenario }, signal && { signal });
+      return Object.entries(signals)
+        .map(([id, s]) => ({ id, value: s.value, writes: Number(s.seq), writer: s.writer }))
+        .sort((x, y) => x.id.localeCompare(y.id));
     }),
   listSnapshots: (scenario, node) =>
     run(async () =>

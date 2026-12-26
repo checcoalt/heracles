@@ -30,11 +30,17 @@ def test_episode_deploys_and_always_tears_down(backend: Backend) -> None:
 
 
 def test_episode_reads_signals_live(backend: Backend) -> None:
-    """A running episode reads one or several signals now."""
+    """A running episode reads one, several or all signals, each time in one request."""
     with scenario(backend).episode() as ep:
         level = ep.signal("level")
-        assert (level.value, level.seq, level.time) == (1.5, 9, None)
-        assert set(ep.signals(["level", "flow"])) == {"level", "flow"}
+        assert (level.value, level.seq, level.time) == (1.5, 1, None)
+        assert {i: s.seq for i, s in ep.signals(["level", "flow"]).items()} == {
+            "level": 2,
+            "flow": 2,
+        }
+        assert {i: s.seq for i, s in ep.signals().items()} == {"level": 3, "flow": 3, "valve": 3}
+        with pytest.raises(heracles.NotFoundError):
+            ep.signals(["level", "ghost"])
 
 
 def test_episode_run_is_readable_after_teardown(backend: Backend) -> None:
@@ -166,7 +172,17 @@ def test_episode_conditions_a_link(backend: Backend) -> None:
     sent = backend.control.conditioned[0]
     assert (sent.scenario_id, sent.node, sent.iface) == ("demo", "rtu", "eth1")
     assert heracles.Conditioning.from_proto(sent.outbound) == uplink
-    assert not sent.HasField("inbound")
+    assert sent.HasField("inbound")
+    assert heracles.Conditioning.from_proto(sent.inbound).is_clean()
+
+
+def test_a_direction_given_as_none_is_left_alone(backend: Backend) -> None:
+    """None leaves a direction out of the request, which the backend then does not touch."""
+    with scenario(backend).episode() as ep:
+        ep.condition_link("rtu", "eth1", outbound=None)
+    sent = backend.control.conditioned[0]
+    assert not sent.HasField("outbound")
+    assert sent.HasField("inbound")
 
 
 def test_conditioning_an_unknown_link_fails(backend: Backend) -> None:

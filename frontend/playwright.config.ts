@@ -10,8 +10,10 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   reporter: [['list']],
-  // The first page of a dev server just started takes about 5 seconds to open.
-  expect: { timeout: 15_000 },
+  // Every worker opens its first page at once on a dev server just started, which on a loaded
+  // machine takes tens of seconds.
+  timeout: 90_000,
+  expect: { timeout: 30_000 },
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     trace: 'on-first-retry',

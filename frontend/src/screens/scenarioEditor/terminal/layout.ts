@@ -5,16 +5,22 @@ export function nodeTabId(node: string, kind: 'logs' | 'shell'): string {
   return `${node}-${kind}`;
 }
 
-/** Deploy and Build: they stay first, in the first group, and cannot be closed. */
+/** Deploy, Build and Signals: they stay first, in the first group, and cannot be closed. */
 export function isFixed(tab: TerminalTab): boolean {
-  return tab.kind === 'deploy' || tab.kind === 'build';
+  return tab.kind === 'deploy' || tab.kind === 'build' || tab.kind === 'signals';
 }
 
-const FIXED_ORDER: Record<TerminalTab['kind'], number> = { deploy: 0, build: 1, logs: 2, shell: 2 };
+const FIXED_ORDER: Record<TerminalTab['kind'], number> = {
+  deploy: 0,
+  build: 1,
+  signals: 2,
+  logs: 3,
+  shell: 3,
+};
 
 /**
  * The two groups: the tabs moved to the second group, in the order they were moved, and the
- * others in the first, Deploy and Build leading. An empty second group means a single group.
+ * others in the first, Deploy, Build and Signals leading. An empty second group means a single group.
  */
 export function splitGroups(
   tabs: readonly TerminalTab[],

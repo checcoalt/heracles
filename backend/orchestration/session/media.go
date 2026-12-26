@@ -15,9 +15,8 @@ import (
 type wirer interface {
 	// Attach wires the nodes in netnsByNode, those running, that are not wired yet,
 	// each through its network namespace, and reports each resource it wires to
-	// report. It returns the cables it plugged in, and what kept it from a node, after
-	// trying the others.
-	Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) ([]schema.Link, []medium.Fault)
+	// report. It returns what kept it from a node, after trying the others.
+	Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) []medium.Fault
 	// DetachNode releases what was wired to node, which does not run, leaving the
 	// nodes in netnsByNode, those running, as they are with node off, and returns what
 	// it could not do.

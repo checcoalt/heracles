@@ -18,7 +18,7 @@ import (
 	"testing"
 
 	"heracles/backend/adapters/docker"
-	"heracles/backend/orchestration/observer"
+	"heracles/backend/adapters/netlink"
 	"heracles/backend/schema"
 )
 
@@ -166,11 +166,11 @@ func TestConditionLinkWithoutItsCable(t *testing.T) {
 	}
 	loss := schema.Conditioning{LossPercent: 5}
 	for _, node := range []string{"hub", "left"} {
-		if err := s.ConditionLink(t.Context(), node, "eth1", loss, schema.Conditioning{}); !errors.Is(err, ErrLinkNotWired) {
+		if err := s.ConditionLink(t.Context(), node, "eth1", &loss, nil); !errors.Is(err, ErrLinkNotWired) {
 			t.Errorf("ConditionLink(%s) = %v, want ErrLinkNotWired", node, err)
 		}
 	}
-	if err := s.ConditionLink(t.Context(), "hub", "eth2", loss, schema.Conditioning{}); err != nil {
+	if err := s.ConditionLink(t.Context(), "hub", "eth2", &loss, nil); err != nil {
 		t.Errorf("ConditionLink on the cabled link = %v", err)
 	}
 }
@@ -178,20 +178,18 @@ func TestConditionLinkWithoutItsCable(t *testing.T) {
 // TestRestartCapturesOnlyCabledLinks checks a restart opens the captures of
 // the links it wired and none on an interface left without a cable.
 func TestRestartCapturesOnlyCabledLinks(t *testing.T) {
-	s, _ := runningSession(t, starScenario(), &recordingDeployer{}, &recordingLinker{})
-	run := openTestRun(t, t.TempDir())
 	opener := &openerLog{}
-	s.captures = observer.NewCaptures(run, opener, s.observerWarning)
-	t.Cleanup(s.captures.Stop)
+	s := capturedSession(t, starScenario(), &recordingDeployer{}, &recordingLinker{}, openTestRun(t, t.TempDir()), opener)
 	if err := s.StopNode(t.Context(), "left"); err != nil {
 		t.Fatalf("StopNode: %v", err)
 	}
+	before := len(opener.snapshot())
 	if err := s.RestartNode(t.Context(), "hub"); err != nil {
 		t.Fatalf("RestartNode: %v", err)
 	}
-	got := opener.snapshot()
+	got := opener.snapshot()[before:]
 	slices.Sort(got)
-	if !slices.Equal(got, []string{"eth1", "eth2"}) {
+	if !slices.Equal(got, []string{"eth1|" + netlink.TapName("eth1"), "eth2|" + netlink.TapName("eth2")}) {
 		t.Fatalf("captures opened = %v, want hub's eth2 and right's eth1", got)
 	}
 }

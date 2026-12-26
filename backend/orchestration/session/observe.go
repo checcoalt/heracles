@@ -48,26 +48,21 @@ func sampleClock() (time.Time, time.Duration, error) {
 	return time.Now(), monotonic, err
 }
 
-// sampleSignals reads every declared signal from the medium, keyed by id; a
-// signal the medium does not hold yet is left out of the tick.
+// sampleSignals reads every signal of the scenario at one instant, keyed by id.
 func (s *Session) sampleSignals() map[string]observer.SignalSample {
-	out := make(map[string]observer.SignalSample, len(s.cfg.Scenario.Signals))
-	for _, sig := range s.cfg.Scenario.Signals {
-		if value, seq, ok := s.sigMgr.Read(sig.ID); ok {
-			out[sig.ID] = observer.SignalSample{Value: value, Seq: seq}
-		}
+	signals := s.sigMgr.Read()
+	out := make(map[string]observer.SignalSample, len(signals))
+	for id, sig := range signals {
+		out[id] = observer.SignalSample{Value: sig.Value, Seq: sig.Seq}
 	}
 	return out
 }
 
-// recapture starts the captures of links after they were wired or their conditioning
-// changed, which moves an endpoint's transmissions onto its tap or back;
-// netnsByNode holds the namespaces of the links' nodes now. The stream of an endpoint
-// already captured continues.
-func (s *Session) recapture(ctx context.Context, links []schema.Link, netnsByNode map[string]string) {
-	if s.captures != nil {
-		s.captures.Start(ctx, capture.Targets(links, netnsByNode))
-	}
+// captureLink starts the captures of the two ends of l, a cable of a recorded scenario;
+// netnsByNode holds the namespaces of its nodes. The stream of an endpoint cabled before
+// continues.
+func (s *Session) captureLink(ctx context.Context, l schema.Link, netnsByNode map[string]string) {
+	s.captures.Start(ctx, capture.Targets(l, netnsByNode))
 }
 
 // followLog follows node's log from containerID into the observer run; a

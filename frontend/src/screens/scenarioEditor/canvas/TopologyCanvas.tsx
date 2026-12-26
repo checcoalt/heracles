@@ -91,6 +91,7 @@ export function TopologyCanvas({
   onSaveToMyNodes,
   foreign,
   onAddNodeAt,
+  linkMarks,
   onOpenLink,
   onOpenBus,
   onDeleteBus,
@@ -670,6 +671,7 @@ export function TopologyCanvas({
                 ? model.links.map((l) => (linkKey(l) === canvas.selectedLink ? { ...l, selected: true } : l))
                 : model.links
             }
+            {...(linkMarks && { linkMarks })}
             buses={model.buses.map((b) => ({ ...b, tabStop: tabStop === `bus:${b.name}` }))}
             wires={signalWires(model)}
             zoom={form}

@@ -159,11 +159,11 @@ func TestNetworkScriptNATAndVPNMasqueradeOnce(t *testing.T) {
 }
 
 // bridgeLoopHead is the start of every bridge port loop: skip the
-// management interfaces and the ports already configured.
+// management interfaces, the captures' taps and the ports already configured.
 var bridgeLoopHead = []string{
 	"(seen=; while :; do",
 	"  for n in $(ls /sys/class/net); do",
-	`    case "$n" in lo|eth0|br0) continue ;; esac`,
+	`    case "$n" in lo|eth0|br0|htx-*) continue ;; esac`,
 	`    i=$(stat -L -c %i /sys/class/net/"$n" 2>/dev/null) || continue`,
 	`    case " $seen " in *" $n:$i "*) continue ;; esac`,
 }

@@ -68,8 +68,8 @@ func (ri rawInterface) validate(runtime schema.Runtime) (schema.Interface, error
 	}
 	// The netlink adapter names a conditioned link's tap with this prefix,
 	// inside the same node's namespace.
-	if strings.HasPrefix(ri.Name, netlink.TapPrefix) {
-		return schema.Interface{}, fmt.Errorf("interface %q: names starting with %s are reserved for the taps of conditioned links", ri.Name, netlink.TapPrefix)
+	if strings.HasPrefix(ri.Name, schema.TapPrefix) {
+		return schema.Interface{}, fmt.Errorf("interface %q: names starting with %s are reserved for the taps of captured links", ri.Name, schema.TapPrefix)
 	}
 	if ri.Address != "" {
 		if _, err := parseIPv4Prefix(ri.Address); err != nil {

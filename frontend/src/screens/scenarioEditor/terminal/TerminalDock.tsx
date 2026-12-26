@@ -1,3 +1,4 @@
+import type { Sample } from '../../../hooks/useSampled';
 import { count } from '../../../format/plural';
 import {
   Fragment,
@@ -28,6 +29,8 @@ import { logFileName, saveText } from './logText';
 import { nodeMenuEntries } from './nodeMenu';
 import { ShellSessions } from './shellSessions';
 import { ShellView } from './ShellView';
+import { SignalsPanel } from './SignalsPanel';
+import type { LiveSignal } from '../../../api/run';
 import { TAB_DRAG_TYPE, TabRow } from './TabRow';
 import { DEFAULT_VIEW, type LogViewState, type ShellConnector, type TerminalNode } from './types';
 import './TerminalDock.css';
@@ -62,6 +65,8 @@ export interface TerminalDockProps {
   onShowTabs?: (ids: readonly string[]) => void;
   /** Opens node shells. */
   connectShell?: ShellConnector;
+  /** Reads the signals of the running scenario, for the Signals tab. */
+  readSignals?: Sample<readonly LiveSignal[]>;
   /** Saves a download; the browser's download by default. */
   onDownload?: (fileName: string, text: string) => void;
   /** How the dock starts, for stories: the tabs of the second group, the split, each tab's view, why shells closed. */
@@ -74,7 +79,7 @@ export interface TerminalDockProps {
 }
 
 /**
- * The terminal under the canvas: build and deploy logs, node logs and shells, one tab each, in one
+ * The terminal under the canvas: build and deploy logs, the live signals, node logs and shells, one tab each, in one
  * group or two side by side. Closed it is a bar with the state and the problem counts; it opens by
  * itself when a build or deploy starts (the editor decides) and can take the whole editor height.
  */
@@ -95,6 +100,7 @@ export function TerminalDock({
   onCloseTab,
   onShowTabs,
   connectShell,
+  readSignals,
   onDownload = saveText,
   initial = {},
 }: TerminalDockProps) {
@@ -373,7 +379,7 @@ export function TerminalDock({
     setDragging(undefined);
   };
 
-  /** A tab's panel: its log, its container log or its shell. */
+  /** A tab's panel: its log, the signals, its container log or its shell. */
   const panel = (t: TerminalTab, visible: boolean) => {
     const note =
       t.stopped && t.kind === 'logs' ? (
@@ -409,6 +415,7 @@ export function TerminalDock({
           }}
         />
       );
+    if (t.kind === 'signals') return readSignals && <SignalsPanel read={readSignals} active={visible} />;
     if (t.kind === 'logs') return <PlainLogPanel {...common} />;
     return <StructuredLogPanel {...common} {...(deployNodes && { deployNodes })} />;
   };
@@ -474,16 +481,18 @@ export function TerminalDock({
                   actions={
                     (g === 1 || !two) && (
                       <>
-                        <Button
-                          label="Download the full log"
-                          icon={DownloadIcon}
-                          iconOnly
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            if (focused) onDownload(logFileName(focused.label), fullText(focused));
-                          }}
-                        />
+                        {focused && focused.kind !== 'signals' && (
+                          <Button
+                            label="Download the full log"
+                            icon={DownloadIcon}
+                            iconOnly
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              onDownload(logFileName(focused.label), fullText(focused));
+                            }}
+                          />
+                        )}
                         {sizeButtons}
                         {toggle}
                       </>

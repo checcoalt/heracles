@@ -41,10 +41,19 @@ func (c *frontClient) do(t *testing.T, req string) string {
 	return strings.TrimRight(line, "\n")
 }
 
+// zeros returns the signals ids, never written.
+func zeros(ids ...string) map[string]*Signal {
+	values := make(map[string]*Signal, len(ids))
+	for _, id := range ids {
+		values[id] = &Signal{}
+	}
+	return values
+}
+
 // tempFront returns a front over ids on a socket in a temporary directory.
 func tempFront(t *testing.T, ids []string, maxConns int) *front {
 	t.Helper()
-	return newFront(ids, filepath.Join(t.TempDir(), "front.sock"), maxConns)
+	return newFront(zeros(ids...), filepath.Join(t.TempDir(), "front.sock"), maxConns)
 }
 
 // logBuffer collects log lines from concurrent writers.
@@ -185,11 +194,10 @@ func TestFrontDispatch(t *testing.T) {
 			if got := f.dispatch(tt.req); got != tt.want {
 				t.Fatalf("dispatch(%q) = %q, want %q", tt.req, got, tt.want)
 			}
-			a, _ := f.read("a")
-			b, _ := f.read("b")
-			if a.value != tt.wantA || b.value != tt.wantB || a.seq != tt.wantSeqA {
+			a, b := f.read()["a"], f.read()["b"]
+			if a.Value != tt.wantA || b.Value != tt.wantB || a.Seq != tt.wantSeqA {
 				t.Fatalf("after %q: a=%v (seq %d), b=%v; want a=%v (seq %d), b=%v",
-					tt.req, a.value, a.seq, b.value, tt.wantA, tt.wantSeqA, tt.wantB)
+					tt.req, a.Value, a.Seq, b.Value, tt.wantA, tt.wantSeqA, tt.wantB)
 			}
 		})
 	}
@@ -388,10 +396,44 @@ func isClosed(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET)
 }
 
+// TestReadIsOfOneInstant checks read never returns signals of two images: those always
+// written together are always equal, value and writes.
+func TestReadIsOfOneInstant(t *testing.T) {
+	const signals = 40
+	ids, image := make([]string, signals), make([]string, signals)
+	for i := range ids {
+		ids[i] = "s" + strconv.Itoa(i)
+	}
+	f := newFront(zeros(ids...), "", testMaxConns)
+	stop := make(chan struct{})
+	go func() {
+		for v := 0; ; v++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			for i, id := range ids {
+				image[i] = id + "=" + strconv.Itoa(v)
+			}
+			f.setAll(strings.Join(image, " "))
+		}
+	}()
+	defer close(stop)
+	for range 5000 {
+		got := f.read()
+		for id, s := range got {
+			if s != got["s0"] {
+				t.Fatalf("read saw two images: s0=%+v %s=%+v", got["s0"], id, s)
+			}
+		}
+	}
+}
+
 // TestFrontSetAllIsAtomicForGet checks GET never shows a half-applied
 // image: two signals always written together are always read equal.
 func TestFrontSetAllIsAtomicForGet(t *testing.T) {
-	f := newFront([]string{"a", "b"}, "", testMaxConns)
+	f := newFront(zeros("a", "b"), "", testMaxConns)
 	stop := make(chan struct{})
 	go func() {
 		for i := 0; ; i++ {

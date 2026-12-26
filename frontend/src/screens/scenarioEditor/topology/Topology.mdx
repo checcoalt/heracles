@@ -24,6 +24,14 @@ interfaces" of the scenario editor canvas.
   (`signalsError`); the reason is its tooltip and its accessible name.
 - **Keyboard**: the body is a button; Enter or double click opens the configuration; then each pin.
 
+## Marks on links
+
+A round mark sits in the middle of a wired link's longest run, over the line and under the pointer's
+reach: sliders on a neutral ground for a link that the scenario conditions, a bolt in the warning color
+for a running link whose conditioning was changed since the deploy. `linkMarks` (`canvas/links.ts`) gives
+them, from the deployed scenario while it runs and from the canvas otherwise. Each has an accessible name
+with the link's two ends; the legend explains those on the canvas.
+
 ## Pins (`NodePin`)
 
 - Interfaces are 10 px circles in their medium color (`--canvas-ethernet`, `--canvas-wifi`,

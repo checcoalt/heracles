@@ -1,5 +1,5 @@
 import type { CheckResult } from './types';
-import type { HostUsage } from '../../hooks/useHostUsage';
+import type { HostUsage } from '../../features/hostUsage/types';
 import { pretend } from '../../api/pretend';
 
 const GIB = 1024 ** 3;

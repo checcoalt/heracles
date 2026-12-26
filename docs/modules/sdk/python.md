@@ -61,6 +61,7 @@ classDiagram
         +run_id
         +run Run
         +signal(id) SignalSample
+        +signals(ids) dict
         +condition_link(node, iface, outbound, inbound)
         +pause()
         +resume()
@@ -146,7 +147,9 @@ flowchart TD
 
 Entering an episode deploys the scenario at the revision it reads first, so a deploy never runs sources other than the ones the controller saw. The Deploy stream ends with the reason a startup failed for, once the backend has undone it, and `EpisodeFailedError` carries that reason. A refusal because the scenario is already running leaves it alone, since another client owns it. Any exit from the block tears the scenario down, which closes the run. A teardown that leaves something on the host, such as a container Docker did not remove, raises `HeraclesError` with what stayed; when the block itself raised, its exception goes on and the teardown's failure is a note on it. The next deploy of the scenario removes the containers left; a radio module or a host interface left is the operator's to clear. `stop()` tears down early and makes the exit a no-op; an episode can be entered again, and each entry is a new deploy.
 
-`condition_link` changes a running wired link seen from one endpoint (`outbound` leaves `node`'s `iface`, `inbound` arrives at it) until teardown, and the run records each change in `RunInfo.conditioning_changes`. Losses and jitter are random and unseeded, so their effect is measured over repeated runs.
+`signals` reads the signals named, or every one of the scenario, in one request: the samples are of one instant, so what a node writes together is read together. `signal` reads one. A sample's `seq` is the number of writes that produced the value, 0 for a signal never written.
+
+`condition_link` changes a wired link of the running or paused scenario seen from one endpoint (`outbound` leaves `node`'s `iface`, `inbound` arrives at it) until teardown, also when a node of the link is started again or reset. A clean `Conditioning()`, the default, lifts a direction, and `None` leaves it as it is. The run records what both directions are subjected to after each change in `RunInfo.conditioning_changes`. Losses and jitter are random and unseeded, so their effect is measured over repeated runs.
 
 `pause()` and `resume()` freeze and thaw every node of the running scenario, and the run records the interval in `RunInfo.pauses`: an analysis leaves out what was recorded within it, also within one whose `error` says that it was undone, when only some nodes were frozen. When a node cannot be frozen `pause()` raises and the scenario runs on; when one cannot be thawed `resume()` raises and the scenario stays paused, so it can be called again.
 

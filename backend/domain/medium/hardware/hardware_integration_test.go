@@ -58,7 +58,7 @@ func TestLendARealPortReal(t *testing.T) {
 		A: netlink.Endpoint{AddressSpec: netlink.AddressSpec{IfaceRef: netlink.IfaceRef{Netns: ns["dev"], Iface: "eth1"}}},
 		B: netlink.Endpoint{AddressSpec: netlink.AddressSpec{IfaceRef: netlink.IfaceRef{Netns: ns["peer"], Iface: "eth1"}, Address: peerAddress}},
 	}
-	if err := client.Create(context.Background(), link); err != nil {
+	if err := client.Create(context.Background(), link, nil); err != nil {
 		t.Fatalf("create link: %v", err)
 	}
 	t.Cleanup(func() {

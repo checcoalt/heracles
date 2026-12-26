@@ -165,8 +165,8 @@ def scan(io, dt):
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if _, faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil, nil)
+	if faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
 		t.Fatalf("wire link: %v", faults)
 	}
 	defer func() {

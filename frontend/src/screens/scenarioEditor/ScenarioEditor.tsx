@@ -1,3 +1,4 @@
+import type { Sample } from '../../hooks/useSampled';
 import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
   Banner,
@@ -23,7 +24,7 @@ import {
 import { CanvasBar, type ViewOptions } from './CanvasBar';
 import { TOOLS } from './drawings/types';
 import { EditorHeader } from './EditorHeader';
-import { isDeployed } from '../../features/scenarios/phase';
+import { isDeployed, isRunning } from '../../features/scenarios/phase';
 import { libraryShown, nodeStatus, terminalSummary } from './editorRun';
 import { nearestFreeSlot, nextNodeName } from './insertion';
 import { NODE_TYPE_DRAG, NodeLibrary } from './NodeLibrary';
@@ -58,13 +59,17 @@ import { canvasSvg, themeColors } from './dialogs/svgExport';
 import { useCapture } from './dialogs/useCapture';
 import { saveBlob } from '../../api/download';
 import { errorMessage } from '../../format/errorMessage';
-import { busNameError, findLink } from './canvas/links';
+import { busNameError, findLink, linkMarks } from './canvas/links';
 import { configContext } from './config/configContext';
 import type { ProtocolType } from '../../api/generated/heracles/v1/management_pb';
 import type { NodeRuntimeInfo } from './config/MoreTabs';
 import { NodeConfigDialog } from './config/NodeConfigDialog';
 import { BusDialog } from './config/BusDialog';
 import { LinkDialog } from './config/LinkDialog';
+import { LiveLinkDialog } from './config/LiveLinkDialog';
+import type { LiveSignal } from '../../api/run';
+import { linkKey } from './topology/TopologyScene';
+import type { Directions, LiveLink } from '../../api/conditioning';
 import { TopologyCanvas } from './canvas/TopologyCanvas';
 import {
   NEW_BUS_SIZE,
@@ -87,7 +92,7 @@ import { STORAGE_KEYS } from '../../storage/keys';
 import { isImagePath } from '../../api/scenarioFiles';
 import { libraryFromWire } from '../../api/topology';
 import type { NodeType } from '../../api/generated/heracles/v1/topology_pb';
-import type { HostUsage } from '../../hooks/useHostUsage';
+import type { HostUsage } from '../../features/hostUsage/types';
 
 /** The rare actions of the More menu. */
 export type MoreAction =
@@ -116,6 +121,12 @@ export interface ScenarioEditorProps {
   onShowTerminalTabs?: (ids: readonly string[]) => void;
   /** Opens node shells for the terminal's shell tabs. */
   connectShell?: ShellConnector;
+  /** Reads the signals of the running scenario, for the Signals tab. */
+  readSignals?: Sample<readonly LiveSignal[]>;
+  /** The wired links of the deployed scenario, as they were deployed and as they are now. */
+  liveLinks?: readonly LiveLink[];
+  /** Puts directions in force on the running link that starts at `a`, the scenario being left alone. */
+  onConditionLink?: (a: LiveLink['deployed']['a'], change: Directions) => Promise<void>;
   /** The backend answers; when false the editor keeps edits locally and says so. */
   online?: boolean;
   /** A notice above the canvas, such as a save that failed; shown while given. */
@@ -156,7 +167,7 @@ export interface ScenarioEditorProps {
   /** What the image drawings show, by the path of their file. */
   pictures?: Readonly<Record<string, string>>;
   /** Takes one host usage sample, for the View menu's Host resources. */
-  sampleHost: () => Promise<HostUsage>;
+  sampleHost: Sample<HostUsage>;
   onOpenTutorial?: () => void;
   /** How the editor starts: for returning users and for stories. */
   initial?: {
@@ -222,6 +233,9 @@ export function ScenarioEditor({
   onCloseTerminalTab,
   onShowTerminalTabs,
   connectShell,
+  readSignals,
+  liveLinks = [],
+  onConditionLink,
   online = true,
   notice,
   cornerNotice,
@@ -403,6 +417,10 @@ export function ScenarioEditor({
   const [openLink, setOpenLink] = useState<string>();
   const [openBus, setOpenBus] = useState<string>();
   const dialogLink = openLink ? findLink(engine.model, openLink) : undefined;
+  // While it runs a link is what was deployed: the canvas may have been saved elsewhere since.
+  const running = isRunning(run.phase) ? liveLinks : undefined;
+  const liveLink = running?.find((l) => linkKey(l.deployed) === openLink);
+  const marks = linkMarks(engine.model.links, running);
   const dialogBus = openBus ? engine.model.buses.find((b) => b.name === openBus) : undefined;
   // "Add node here" on the canvas: the next Add to canvas lands at that point.
   const [placeAt, setPlaceAt] = useState<readonly [number, number]>();
@@ -688,6 +706,7 @@ export function ScenarioEditor({
               })}
               {...(onSaveType && { onSaveToMyNodes: saveTypeOf, foreign })}
               onOpenLink={setOpenLink}
+              linkMarks={marks}
               {...(nodeStates && { nodeStates })}
               {...(onStopNode && { onStopNode })}
               {...(onStartNode && { onStartNode })}
@@ -835,7 +854,16 @@ export function ScenarioEditor({
                 onStop={actions.onStop}
               />
             )}
-            {dialogLink && openLink && (
+            {liveLink && onConditionLink && (
+              <LiveLinkDialog
+                link={liveLink}
+                onApply={(change) => onConditionLink(liveLink.deployed.a, change)}
+                onClose={() => {
+                  setOpenLink(undefined);
+                }}
+              />
+            )}
+            {dialogLink && openLink && !(liveLink && onConditionLink) && (
               <LinkDialog
                 link={dialogLink}
                 readOnly={deployed}
@@ -875,7 +903,7 @@ export function ScenarioEditor({
               onViewChange={setView}
               medium={medium}
               sampleHost={sampleHost}
-              legend={legendData(engine.model)}
+              legend={{ ...legendData(engine.model), marks: [...marks.values()] }}
               {...(minimap && {
                 minimap: {
                   ...minimap,
@@ -979,6 +1007,7 @@ export function ScenarioEditor({
             {...(onCloseTerminalTab && { onCloseTab: onCloseTerminalTab })}
             {...(onShowTerminalTabs && { onShowTabs: onShowTerminalTabs })}
             {...(connectShell && { connectShell })}
+            {...(readSignals && { readSignals })}
           />
         </div>
 

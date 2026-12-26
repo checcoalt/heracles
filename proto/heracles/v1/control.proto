@@ -130,15 +130,18 @@ service ControlService {
   // Metrics reports one node's observed resource usage (CPU, memory, network,
   // uptime). It blocks briefly while the daemon samples CPU.
   rpc Metrics(MetricsRequest) returns (NodeMetrics);
-  // ConditionLink changes, on a running scenario's wired link, what the
+  // ConditionLink changes, on a running or paused scenario's wired link, what the
   // frames leaving and arriving at one of its endpoints are subjected to,
-  // until teardown; the scenario's source is untouched. Each change is
-  // recorded in the observer run. A link that is out because one of its nodes
-  // is down answers FAILED_PRECONDITION.
+  // until teardown, also when a node of the link is started again or reset; the
+  // scenario's source is untouched. Status gives the values in force, and the
+  // observer run records each change. Values no link
+  // takes answer INVALID_ARGUMENT, naming the direction; a link that is out because
+  // one of its nodes is down, and any other phase, FAILED_PRECONDITION.
   rpc ConditionLink(ConditionLinkRequest) returns (ConditionLinkResponse);
-  // SignalDiagnostics reports an electrical signal's current value in a
-  // running scenario.
-  rpc SignalDiagnostics(SignalDiagnosticsRequest) returns (SignalDiagnosticsResponse);
+  // ReadSignals returns signals of a deployed scenario as they are at one instant: a
+  // node's outputs, which it writes together, are never seen half written. A signal
+  // the scenario lacks is NOT_FOUND.
+  rpc ReadSignals(ReadSignalsRequest) returns (ReadSignalsResponse);
   // ListDockerResources lists every host Docker container, image, volume and
   // network, with their sizes and the space each kind takes.
   rpc ListDockerResources(ListDockerResourcesRequest) returns (ListDockerResourcesResponse);
@@ -337,7 +340,8 @@ message ConditionLinkRequest {
   string node = 2;
   string iface = 3;
   // outbound conditions the frames leaving the endpoint, inbound those
-  // arriving at it; unset lifts a direction's conditioning.
+  // arriving at it; unset leaves a direction as it is, and an empty message lifts
+  // its conditioning.
   LinkConditioning outbound = 4;
   LinkConditioning inbound = 5;
 }
@@ -435,22 +439,29 @@ message NodeMetrics {
   int64 uptime_seconds = 5;
 }
 
-// SignalDiagnosticsRequest names the signal to sample in a running scenario.
-message SignalDiagnosticsRequest {
-  // scenario_id is the running scenario's identifier.
+// ReadSignalsRequest names the signals of a deployed scenario to read.
+message ReadSignalsRequest {
+  // scenario_id is the deployed scenario's identifier.
   string scenario_id = 1;
-  // signal_id is the signal's scenario-unique identifier.
-  string signal_id = 2;
+  // signal_ids are the signals to read; empty reads every one of the scenario.
+  repeated string signal_ids = 2;
 }
 
-// SignalDiagnosticsResponse is an electrical signal's current value.
-// Mirrors orchestration.SignalDiagnostics.
-message SignalDiagnosticsResponse {
-  // value is the signal's value on the field bus.
-  double value = 4;
-  // seq is the number of sampling steps applied so far, so a poller can
-  // tell a fresh sample from a repeat.
-  uint64 seq = 3;
+// ReadSignalsResponse holds the signals read, all as they were at one instant.
+message ReadSignalsResponse {
+  // signals is the signals by id.
+  map<string, SignalValue> signals = 1;
+}
+
+// SignalValue is one signal as it is on the field bus. Mirrors session.Signal.
+message SignalValue {
+  // value is the latest value written, zero before the first.
+  double value = 1;
+  // seq is the number of writes that produced the value: 0 tells a signal never
+  // written, and a higher one than before a fresh value from a repeat.
+  uint64 seq = 2;
+  // writer is the node that writes the signal.
+  string writer = 3;
 }
 
 // LogsRequest names the node whose container logs to stream and how.
@@ -564,6 +575,18 @@ message StatusResponse {
   string run_id = 3;
   // nodes is the scenario's nodes; empty for a scenario that is not deployed.
   repeated NodeStatus nodes = 4;
+  // links is every wired link of the deployed scenario; empty before the nodes are up.
+  repeated LinkState links = 5;
+}
+
+// LinkState is a wired link of a deployed scenario.
+message LinkState {
+  // deployed is the link as the scenario had it when it was deployed, whatever its
+  // source says since.
+  Link deployed = 1;
+  // current is the same link with the conditioning in force, which ConditionLink
+  // changes.
+  Link current = 2;
 }
 
 // NodeStatus describes one node in a scenario: its name, and what its container is

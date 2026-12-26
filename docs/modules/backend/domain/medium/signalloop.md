@@ -17,7 +17,7 @@ reads the clock through `golang.org/x/sys/unix`.
 ```mermaid
 classDiagram
     class Manager {
-        +Read(id) float64
+        +Read() Map~string,Signal~
         +Run(ctx) error
         +GuestMounts(node) List~Mount~
         +StartNodes(ctx, nodes, margin, timeout) Start
@@ -26,34 +26,35 @@ classDiagram
         -string path
         -int maxConns
         -RWMutex valuesMu
-        -Map~string,signal~ values
+        -Map~string,Signal~ values
         -Start start
         -Set~string~ waiting
         -Set~Conn~ conns
         -serve(ctx) error
         -dispatch(line) string
     }
-    class signal {
-        -float64 value
-        -uint64 seq
+    class Signal {
+        +float64 Value
+        +uint64 Seq
+        +string Writer
     }
     class Start {
         +Duration Monotonic
         +Time Wall
     }
     Manager *-- front
-    front *-- signal
+    front *-- Signal
     front o-- Start
 ```
 
 | Type | Role |
 | :--- | :--- |
-| `Manager` | The medium of one scenario, built by `Build` from its signals. |
+| `Manager` | The medium of one scenario, built by `Build` from its signals. `Read` returns all of them under one lock, so the values are of one instant. |
 | `front` | The Unix-socket server: every signal's value under one lock, the protocol, the connection cap, the start barrier's state. |
-| `signal` | One signal's latest value and the number of writes that produced it. |
+| `Signal` | One signal's latest value, the number of writes that produced it, and the node that writes it. |
 | `Start` | The start instant on CLOCK_MONOTONIC, with the wall-clock time it falls at. |
 
-Only `Manager`, `Build`, `CheckSocketPath`, `Start` and `MonotonicNow` are exported. Every signal starts
+Only `Manager`, `Build`, `Signal`, `CheckSocketPath`, `Start` and `MonotonicNow` are exported. Every signal starts
 at zero, with no writes.
 
 ## Data flows

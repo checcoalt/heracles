@@ -1,6 +1,7 @@
 package observer
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -39,7 +40,7 @@ func (failingSource) Dropped() uint64 { return 0 }
 type failingOpener struct{}
 
 // Open returns a failingSource.
-func (failingOpener) Open(context.Context, string, string, bool) (capture.Source, error) {
+func (failingOpener) Open(context.Context, string, string, string) (capture.Source, error) {
 	return failingSource{}, nil
 }
 
@@ -123,17 +124,12 @@ func TestCapturesNoteDroppedFrames(t *testing.T) {
 	}
 }
 
-// fakeOpener hands out one source per "netns|iface", suffixed "|in" for a
-// reception-only capture, failing for the others.
+// fakeOpener hands out one source per "netns|iface", failing for the others.
 type fakeOpener map[string]*fakeSource
 
-// Open returns the source registered for netns, iface and inbound.
-func (o fakeOpener) Open(_ context.Context, netns, iface string, inbound bool) (capture.Source, error) {
-	key := netns + "|" + iface
-	if inbound {
-		key += "|in"
-	}
-	src, ok := o[key]
+// Open returns the source registered for netns and iface.
+func (o fakeOpener) Open(_ context.Context, netns, iface, _ string) (capture.Source, error) {
+	src, ok := o[netns+"|"+iface]
 	if !ok {
 		return nil, errors.New("no such interface")
 	}
@@ -259,81 +255,35 @@ func waitDrained(t *testing.T, srcs ...*fakeSource) {
 	}
 }
 
-// TestCapturesConditionedEndpoint checks a target with a tap is captured as
-// its interface's reception plus its tap, both into the endpoint's one pcap.
-func TestCapturesConditionedEndpoint(t *testing.T) {
+// TestCapturesGoOnWithTheNextCable checks an endpoint cabled again, once the capture of
+// its first cable is closed, keeps writing the same pcap.
+func TestCapturesGoOnWithTheNextCable(t *testing.T) {
 	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
-	ts := time.Now()
-	rx := newFakeSource(capture.Packet{Data: []byte{1}, Timestamp: ts, Length: 1})
-	tx := newFakeSource(capture.Packet{Data: []byte{2}, Timestamp: ts, Length: 1}, capture.Packet{Data: []byte{3}, Timestamp: ts, Length: 1})
-	opener := fakeOpener{"/ns|eth1|in": rx, "/ns|htx-1": tx}
-	c := NewCaptures(r, opener, func(m string) { t.Errorf("unexpected warning: %s", m) })
+	first := newFakeSource(capture.Packet{Data: []byte{1}, Timestamp: time.Now(), Length: 1})
+	second := newFakeSource(capture.Packet{Data: []byte{2}, Timestamp: time.Now(), Length: 1})
+	// Both ends, so the stream of rtu outlives its first source
+	c := NewCaptures(r, fakeOpener{"/ns/1|eth1": first, "/ns/2|eth1": second}, func(m string) { t.Errorf("unexpected warning: %s", m) })
+	link := schema.Link{A: schema.Endpoint{Node: "rtu", Iface: "eth1"}, B: schema.Endpoint{Node: "scada", Iface: "eth1"}}
 
-	c.Start(t.Context(), []capture.Target{{Node: "rtu", Iface: "eth1", Netns: "/ns", Tap: "htx-1"}})
-	waitDrained(t, rx, tx)
+	c.Start(t.Context(), []capture.Target{{Node: "rtu", Iface: "eth1", Netns: "/ns/1"}})
+	waitDrained(t, first)
+	c.StopLinks([]schema.Link{link})
+	c.Start(t.Context(), []capture.Target{{Node: "rtu", Iface: "eth1", Netns: "/ns/2"}})
+	waitDrained(t, second)
 	c.Stop()
 
-	// Both directions land in the endpoint's pcap, in whatever interleaving
-	frames := readPcap(t, filepath.Join(r.Dir, pcapDir, "rtu", "eth1-000001.pcap"))
-	seen := map[byte]bool{}
-	for _, f := range frames {
-		seen[f[0]] = true
+	var frames []byte
+	chunks, err := filepath.Glob(filepath.Join(r.Dir, pcapDir, "rtu", "eth1-*.pcap"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(frames) != 3 || !seen[1] || !seen[2] || !seen[3] {
-		t.Fatalf("frames = %v, want the received one and both transmitted", frames)
+	for _, chunk := range chunks {
+		for _, f := range readPcap(t, chunk) {
+			frames = append(frames, f...)
+		}
 	}
-}
-
-// TestCapturesTapFailureKeepsNothingOpen checks a tap that cannot be opened
-// skips the target with a warning, closing the reception it had opened.
-func TestCapturesTapFailureKeepsNothingOpen(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
-	rx := newFakeSource()
-	var warned bool
-	c := NewCaptures(r, fakeOpener{"/ns|eth1|in": rx}, func(string) { warned = true })
-	c.Start(t.Context(), []capture.Target{{Node: "rtu", Iface: "eth1", Netns: "/ns", Tap: "htx-1"}})
-	select {
-	case <-rx.closed:
-	default:
-		t.Fatal("the reception capture was left open")
-	}
-	c.Stop()
-	if !warned {
-		t.Fatal("the missing tap was not reported")
-	}
-}
-
-// TestCapturesRestartKeepsStream checks starting an endpoint again, as a
-// change of conditioning does, closes its old source and keeps writing the
-// same pcap with the new ones.
-func TestCapturesRestartKeepsStream(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
-	ts := time.Now()
-	before := newFakeSource(capture.Packet{Data: []byte{1}, Timestamp: ts, Length: 1})
-	rx := newFakeSource(capture.Packet{Data: []byte{2}, Timestamp: ts, Length: 1})
-	tx := newFakeSource(capture.Packet{Data: []byte{3}, Timestamp: ts, Length: 1})
-	opener := fakeOpener{"/ns|eth1": before, "/ns|eth1|in": rx, "/ns|htx-1": tx}
-	c := NewCaptures(r, opener, func(m string) { t.Errorf("unexpected warning: %s", m) })
-
-	// Clean at first, then conditioned
-	c.Start(t.Context(), []capture.Target{{Node: "rtu", Iface: "eth1", Netns: "/ns"}})
-	waitDrained(t, before)
-	c.Start(t.Context(), []capture.Target{{Node: "rtu", Iface: "eth1", Netns: "/ns", Tap: "htx-1"}})
-	select {
-	case <-before.closed:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the replaced capture was not closed")
-	}
-	waitDrained(t, rx, tx)
-	c.Stop()
-
-	// One pcap holds the frames of both periods
-	frames := readPcap(t, filepath.Join(r.Dir, pcapDir, "rtu", "eth1-000001.pcap"))
-	if len(frames) != 3 || frames[0][0] != 1 {
-		t.Fatalf("frames = %v, want the clean period's first, then both new ones", frames)
-	}
-	if _, err := os.Stat(filepath.Join(r.Dir, pcapDir, "rtu", "eth1-000002.pcap")); err == nil {
-		t.Fatal("the restart opened a second chunk instead of continuing the stream")
+	if !bytes.Equal(frames, []byte{1, 2}) {
+		t.Fatalf("frames = %v in %v, want those of both cables in order", frames, chunks)
 	}
 }
 
@@ -366,7 +316,7 @@ func TestStopLinksOnlyClosesTheirSockets(t *testing.T) {
 	a := newFakeSource()
 	b := newFakeSource()
 	// Streams set up by hand: no recording goroutine runs
-	c := &Captures{streams: map[string]*stream{"a/eth1": {sources: []capture.Source{a}}, "b/eth2": {sources: []capture.Source{b}}}}
+	c := &Captures{streams: map[string]*stream{"a/eth1": {source: a}, "b/eth2": {source: b}}}
 	c.StopLinks([]schema.Link{{A: schema.Endpoint{Node: "ghost", Iface: "eth0"}, B: schema.Endpoint{Node: "a", Iface: "eth1"}}})
 	select {
 	case <-a.closed:

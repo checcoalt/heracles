@@ -273,6 +273,44 @@ describe('ScenarioEditor run', () => {
     ).toBeTruthy();
   });
 
+  /** Double clicks the first link of the sample canvas, which the canvas has clean. */
+  const openFirstLink = () => {
+    const link = document.querySelector('.sc-topo-hit');
+    if (!link) throw new Error('the sample has links');
+    fireEvent.doubleClick(link);
+  };
+
+  it('changes a running link from its dialog, by the deployed values and not the canvas ones', async () => {
+    const onConditionLink = vi.fn(() => Promise.resolve());
+    const ends = { a: { node: 'sw-1', iface: 'eth1' }, b: { node: 'plc-1', iface: 'eth1' } };
+    const deployed = { ...ends, aToB: { delayMs: 40 } };
+    renderEditor({
+      run: { phase: 'running', record: false },
+      onConditionLink,
+      liveLinks: [{ deployed, current: { ...deployed, bToA: { rateBitsPerSec: 64_000 } } }],
+    });
+    const undo = screen.getByRole('button', { name: /^Undo/ });
+    const before = undo.outerHTML;
+    openFirstLink();
+    const dialog = await screen.findByRole('dialog', { name: /^Running link/, hidden: true });
+    expect(within(dialog).getByText('Scenario: 40 ms')).toBeTruthy();
+    expect(within(dialog).getByText("The link has other values than the scenario's.")).toBeTruthy();
+    const [loss] = within(dialog).getAllByRole('textbox', { name: /Loss/, hidden: true });
+    if (!loss) throw new Error('the dialog has a Loss field');
+    await userEvent.type(loss, '5');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Apply now', hidden: true }));
+    expect(onConditionLink).toHaveBeenCalledWith(ends.a, { aToB: { delayMs: 40, lossPercent: 5 } });
+    // The scenario is untouched: Undo stays as it was
+    expect(undo.outerHTML).toBe(before);
+  });
+
+  it('shows a link the deployed scenario does not have as the canvas has it, read only', async () => {
+    renderEditor({ run: { phase: 'running', record: false }, onConditionLink: () => Promise.resolve() });
+    openFirstLink();
+    const dialog = await screen.findByRole('dialog', { name: /^Link sw-1/, hidden: true });
+    expect(within(dialog).queryByRole('button', { name: 'Apply now', hidden: true })).toBeNull();
+  });
+
   it('opens the terminal on the deploy log when a deploy starts', () => {
     const { rerenderWith } = renderEditor({ terminalTabs: RUNNING_TABS });
     expect(screen.queryByRole('tablist')).toBeNull();

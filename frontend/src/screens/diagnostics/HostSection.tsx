@@ -3,7 +3,7 @@ import { formatBytes } from '../../format/bytes';
 import { CpuIcon, WarningIcon } from '../../icons';
 import { CoreBars } from '../../features/hostUsage/CoreBars';
 import { HIGH_PERCENT } from './diagnosis';
-import type { HostUsage } from '../../hooks/useHostUsage';
+import type { HostUsage } from '../../features/hostUsage/types';
 import { clock } from '../../format/clock';
 
 export interface HostSectionProps {
@@ -11,15 +11,15 @@ export interface HostSectionProps {
   usage: HostUsage | null;
   /** CPU has stayed above the threshold long enough to warn. */
   cpuHigh: boolean;
-  /** The last sample failed: the figures are from this time. */
-  staleSince?: Date | undefined;
+  /** The last sample failed: the figures are those of `readAt`, or none were ever read. */
+  failed?: boolean;
+  readAt?: Date | undefined;
 }
 
 const pct = (n: number) => `${String(Math.round(n))}%`;
 
 /** Host load: CPU with its per-core bars, memory, and the free space of the scenarios folder. */
-export function HostSection({ usage, cpuHigh, staleSince }: HostSectionProps) {
-  const stale = staleSince !== undefined;
+export function HostSection({ usage, cpuHigh, failed: stale = false, readAt }: HostSectionProps) {
   const loading = usage === null;
   const disk = usage?.disk;
   return (
@@ -31,7 +31,7 @@ export function HostSection({ usage, cpuHigh, staleSince }: HostSectionProps) {
         {stale ? (
           <span className="sc-diag-note is-warning">
             <WarningIcon className="hs-icon" aria-hidden />
-            Not updated since {clock(staleSince, true)}, retrying
+            {readAt ? `Not updated since ${clock(readAt, true)}` : 'Cannot be read'}, retrying
           </span>
         ) : (
           <span className="sc-diag-note">Updated every second</span>

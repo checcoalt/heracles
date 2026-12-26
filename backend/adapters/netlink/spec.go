@@ -5,11 +5,11 @@ package netlink
 
 import (
 	"fmt"
-	"math"
 	"net"
 	"regexp"
 	"strings"
-	"time"
+
+	"heracles/backend/schema"
 )
 
 // ifacePattern is the interface-name shape this adapter accepts: an
@@ -18,10 +18,6 @@ var ifacePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 
 // maxIfaceLen is the kernel's interface-name limit: IFNAMSIZ less its NUL.
 const maxIfaceLen = 15
-
-// MaxDuration is the largest delay or jitter netem's fields can hold: they
-// count 64 ns ticks.
-const MaxDuration = time.Duration(math.MaxUint32) * 64 * time.Nanosecond
 
 // IfaceRef names one interface inside one network namespace.
 type IfaceRef struct {
@@ -90,7 +86,7 @@ type Endpoint struct {
 	Bridge string
 	// Egress is the conditioning of the frames leaving this endpoint; the zero
 	// value leaves the direction unconditioned.
-	Egress Conditioning
+	Egress schema.Conditioning
 }
 
 // validate reports the first malformed field of e, or nil; subject prefixes
@@ -104,7 +100,10 @@ func (e Endpoint) validate(subject string) error {
 			return err
 		}
 	}
-	return e.Egress.validate(subject + " egress")
+	if err := e.Egress.Validate(); err != nil {
+		return fmt.Errorf("%s egress: %w", subject, err)
+	}
+	return nil
 }
 
 // validateUnplugged reports the first reason e could not be created with no
@@ -115,57 +114,6 @@ func (e Endpoint) validateUnplugged() error {
 	}
 	if !e.Egress.IsZero() {
 		return fmt.Errorf("interface %q: an unplugged interface transmits nothing to condition", e.Iface)
-	}
-	return nil
-}
-
-// Conditioning is what a netem qdisc imposes on one direction of a link.
-// Every zero field means "none", so the zero Conditioning is a clean
-// direction. The netem queue length is the Client's.
-type Conditioning struct {
-	// Delay is the fixed latency added to every frame.
-	Delay time.Duration
-	// Jitter is the random variation around Delay; it requires Delay.
-	Jitter time.Duration
-	// LossPercent is the probability, from 0 to 100, that a frame is dropped.
-	LossPercent float64
-	// CorruptPercent is the probability, from 0 to 100, that a frame has a
-	// bit flipped.
-	CorruptPercent float64
-	// RateBitsPerSec caps the direction's bandwidth; 0 means line rate.
-	RateBitsPerSec uint64
-}
-
-// IsZero reports whether c imposes nothing.
-func (c Conditioning) IsZero() bool {
-	return c == Conditioning{}
-}
-
-// validate reports the first reason c could not be programmed into a netem
-// qdisc, or nil; subject prefixes the message.
-func (c Conditioning) validate(subject string) error {
-	// Durations must fit netem's unsigned fields
-	if c.Delay < 0 || c.Delay > MaxDuration {
-		return fmt.Errorf("%s: delay %s outside [0, %s]", subject, c.Delay, MaxDuration)
-	}
-	if c.Jitter < 0 || c.Jitter > MaxDuration {
-		return fmt.Errorf("%s: jitter %s outside [0, %s]", subject, c.Jitter, MaxDuration)
-	}
-	if c.Jitter > 0 && c.Delay == 0 {
-		return fmt.Errorf("%s: jitter needs a delay", subject)
-	}
-
-	// Probabilities are percentages; the negated form also rejects NaN
-	if !(c.LossPercent >= 0 && c.LossPercent <= 100) {
-		return fmt.Errorf("%s: loss %v%% outside [0, 100]", subject, c.LossPercent)
-	}
-	if !(c.CorruptPercent >= 0 && c.CorruptPercent <= 100) {
-		return fmt.Errorf("%s: corrupt %v%% outside [0, 100]", subject, c.CorruptPercent)
-	}
-
-	// The kernel takes bytes per second, and reads 0 as line rate
-	if c.RateBitsPerSec > 0 && c.RateBitsPerSec < 8 {
-		return fmt.Errorf("%s: rate %d bit/s is below 8 bit/s", subject, c.RateBitsPerSec)
 	}
 	return nil
 }
@@ -191,11 +139,6 @@ func (s LinkSpec) Validate() error {
 		return fmt.Errorf("link endpoints share namespace %q; a link must join two different namespaces", s.A.Netns)
 	}
 	return nil
-}
-
-// conditioned reports whether either endpoint of s has its egress conditioned.
-func (s LinkSpec) conditioned() bool {
-	return !s.A.Egress.IsZero() || !s.B.Egress.IsZero()
 }
 
 // MacvlanSpec describes a macvlan sub-interface to create over a host port and

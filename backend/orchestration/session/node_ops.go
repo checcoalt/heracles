@@ -31,19 +31,19 @@ func (s *Session) opContext(ctx context.Context) (context.Context, context.Cance
 	return ctx, func() { stop(); cancel() }
 }
 
-// begin starts an operation that changes the scenario, which must be in phase want: it
+// begin starts an operation that changes the scenario, which must be in a phase of want: it
 // takes the operation lock and returns the context to work with, the deployment
 // manager and what ends the operation. A client that left while waiting for the lock
 // is refused; one that leaves later is not waited for: once begun, only the session's
 // teardown cancels the operation, so no node is left half wired.
-func (s *Session) begin(ctx context.Context, want Phase) (context.Context, *deployment.Manager, func(), error) {
+func (s *Session) begin(ctx context.Context, want ...Phase) (context.Context, *deployment.Manager, func(), error) {
 	s.ops.Lock()
 	s.mu.Lock()
 	ph, mgr := s.ph, s.mgr
 	s.mu.Unlock()
 	err := ctx.Err()
-	if err == nil && ph != want {
-		err = fmt.Errorf("it is %s, not %s: %w", ph, want, ErrWrongPhase)
+	if err == nil && !slices.Contains(want, ph) {
+		err = fmt.Errorf("it is %s, not %s: %w", ph, want[0], ErrWrongPhase)
 	}
 	if err != nil {
 		s.ops.Unlock()
@@ -193,15 +193,12 @@ func (s *Session) nodeStarted(ctx context.Context, mgr *deployment.Manager, targ
 	return mgr.WaitVMsReady(ctx, []schema.Node{target}, s.cfg.ReadyTimeout, s.cfg.ReadyInterval, s.progress)
 }
 
-// attachNodes puts the nodes that run on every medium they are not on yet, and captures
-// the traffic of each cable it plugs in. A node that does not run stays off, its
+// attachNodes puts the nodes that run on every medium they are not on yet. A node that does not run stays off, its
 // neighbours' interfaces without a cable. Every medium and every node is tried.
 func (s *Session) attachNodes(ctx context.Context, mgr *deployment.Manager) []medium.Fault {
 	netnsByNode, faults := s.runningNodes(ctx, mgr)
 	for _, m := range s.media {
-		cabled, missed := m.Attach(ctx, netnsByNode, s.progress)
-		s.recapture(ctx, cabled, netnsByNode)
-		faults = append(faults, named("attach "+m.Name, missed)...)
+		faults = append(faults, named("attach "+m.Name, m.Attach(ctx, netnsByNode, s.progress))...)
 	}
 	return faults
 }

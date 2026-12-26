@@ -455,6 +455,26 @@ describe('useEditorRun', () => {
     expect(calls.check).toHaveBeenCalledTimes(2);
   });
 
+  it('has a Signals tab and the running links while the scenario is up, and neither once stopped', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    const link = { a: { node: 'plc-1', iface: 'eth1' }, b: { node: 'r2', iface: 'eth1' } };
+    calls.held.phase = 'paused';
+    calls.held.links = [{ deployed: link, current: { ...link, aToB: { lossPercent: 5 } } }];
+    const { result } = setup({}, calls);
+    await waitFor(() => {
+      expect(result.current.links).toEqual(calls.held.links);
+    });
+    expect(result.current.tabs.map((t) => t.id)).toContain('signals');
+    act(() => {
+      result.current.actions.onStop();
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('stopped');
+    });
+    expect(result.current.links).toEqual([]);
+    expect(result.current.tabs.map((t) => t.id)).not.toContain('signals');
+  });
+
   it('keeps what it shows when a read fails', async () => {
     const calls = sampleRunCalls(0, NODES);
     calls.state = () => Promise.reject(new Error('offline'));

@@ -1,17 +1,26 @@
 import type { LogLine } from '../../components';
 import { pretend } from '../../api/pretend';
-import { logTime, type NodeState, type RunCalls } from '../../api/run';
+import { logTime, type LiveSignal, type NodeState, type RunCalls } from '../../api/run';
 import { create } from '@bufbuild/protobuf';
 import { NodeMetricsSchema } from '../../api/generated/heracles/v1/control_pb';
 import type { Snapshot } from './dialogs/snapshots';
 import { BUILD_TAB, SAMPLE_DEPLOY_NODES, sampleLogs } from './terminal/sampleTerminal';
 import { isDeployed } from '../../features/scenarios/phase';
+import type { LiveLink } from '../../api/conditioning';
 import type { Problem, RunPhase } from './types';
 
 /** A record of the stand-in, stamped now, in the words the backend's deploy uses. */
 function line(level: LogLine['level'], message: string, attrs: Record<string, string> = {}): LogLine {
   return { time: logTime(new Date()), level, component: 'orchestration', message, attrs };
 }
+
+/** Signals of a small plant, one of them never written. */
+export const SAMPLE_SIGNALS: readonly LiveSignal[] = [
+  { id: 'alarm', value: 0, writes: 0, writer: 'plc-1' },
+  { id: 'inflow', value: 2.5, writes: 1204, writer: 'plc-1' },
+  { id: 'level', value: 0.812345678, writes: 12041, writer: 'plant-1' },
+  { id: 'spare', value: 0, writes: 0, writer: '' },
+];
 
 /** What the stand-in backend holds, for a test to read or set. */
 export interface SampleRunState {
@@ -20,6 +29,8 @@ export interface SampleRunState {
   /** Nodes stopped one by one. */
   stopped: Set<string>;
   snapshots: Map<string, Snapshot[]>;
+  /** The wired links of the deployed scenario. */
+  links: LiveLink[];
   problems: Problem[];
   /** The records of the current run, or of the last one. */
   events: LogLine[];
@@ -38,9 +49,11 @@ export function sampleRunCalls(
     phase: 'stopped',
     stopped: new Set(),
     snapshots: new Map(),
+    links: [],
     problems: [],
     events: [],
   };
+  let reads = 0;
   /** Adds one record to the run's, and gives it back. */
   const say = (message: string): LogLine => {
     const l = line('info', message);
@@ -63,7 +76,12 @@ export function sampleRunCalls(
     held: s,
     state: async () => {
       await pretend(stepMs);
-      return { phase: s.phase, ...(s.failure && { failure: s.failure }), nodes: nodeStates() };
+      return {
+        phase: s.phase,
+        ...(s.failure && { failure: s.failure }),
+        nodes: nodeStates(),
+        links: isDeployed(s.phase) ? [...s.links] : [],
+      };
     },
     build: async function* () {
       for (const l of BUILD_TAB.lines) {
@@ -96,6 +114,7 @@ export function sampleRunCalls(
       say('stopped');
       s.phase = 'stopped';
       s.stopped.clear();
+      s.links = s.links.map(({ deployed }) => ({ deployed, current: deployed }));
     },
     events: async function* (_scenario, signal) {
       for (let i = 0; !signal.aborted;) {
@@ -127,6 +146,19 @@ export function sampleRunCalls(
     resetNode: async (_scenario, node) => {
       await pretend(stepMs);
       s.stopped.delete(node);
+    },
+    conditionLink: async (_scenario, a, change) => {
+      await pretend(stepMs);
+      s.links = s.links.map((l) =>
+        l.deployed.a.node === a.node && l.deployed.a.iface === a.iface
+          ? { ...l, current: { ...l.current, ...change } }
+          : l,
+      );
+    },
+    readSignals: async () => {
+      await pretend(stepMs);
+      reads += 1;
+      return SAMPLE_SIGNALS.map((x) => (x.writes > 0 ? { ...x, writes: x.writes + 10 * reads } : x));
     },
     listSnapshots: async (_scenario, node) => {
       await pretend(stepMs);

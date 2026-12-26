@@ -192,8 +192,8 @@ func toProtoConditioning(c schema.Conditioning) *heraclesv1.LinkConditioning {
 }
 
 // fromProtoConditioning translates one direction from the wire; an unset
-// message or duration is zero, a clean direction. Range checks are left to
-// the scenario validation the topology goes through on save.
+// message or duration is zero, a clean direction. The values are not checked:
+// the save of a topology and ConditionLink do.
 func fromProtoConditioning(c *heraclesv1.LinkConditioning) schema.Conditioning {
 	return schema.Conditioning{
 		Delay:          c.GetDelay().AsDuration(),

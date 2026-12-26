@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { TerminalTab } from '../types';
+import { SAMPLE_SIGNALS } from '../sampleRun';
 import {
   BACKEND_RESTARTED,
   FAILED_TABS,
@@ -298,6 +299,29 @@ describe('TerminalDock log tools', () => {
     const [name, text] = onDownload.mock.calls[0] as [string, string];
     expect(name).toBe('deploy.log');
     expect(text.split('\n')[0]).toBe('14:02:11.204 INFO  [orchestration] "starting signal bus"');
+  });
+});
+
+describe('TerminalDock signals', () => {
+  const SIGNALS: TerminalTab = { id: 'signals', label: 'Signals', kind: 'signals', lines: [] };
+
+  it('keeps Signals before the node tabs, fixed, and reads them only while the tab is shown', async () => {
+    const read = vi.fn(() => Promise.resolve(SAMPLE_SIGNALS));
+    render(<Dock base={[...RUNNING_TABS, SIGNALS]} readSignals={read} />);
+    const list = screen.getByRole('tablist', { name: 'Terminal tabs' });
+    const names = within(list)
+      .getAllByRole('tab')
+      .map((t) => t.textContent);
+    expect(names.findIndex((n) => n.startsWith('Signals'))).toBeLessThan(
+      names.findIndex((n) => n.includes('logs')),
+    );
+    expect(read).not.toHaveBeenCalled();
+    const tab = within(list).getByRole('tab', { name: /Signals/ });
+    await userEvent.click(tab);
+    expect(await screen.findByText('level')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Download the full log' })).toBeNull();
+    await userEvent.keyboard('{Delete}');
+    expect(tab.isConnected).toBe(true);
   });
 });
 

@@ -770,13 +770,10 @@ func (o *Orchestrator) Metrics(ctx context.Context, id, node string) (session.No
 	return fromLive(o, id, func(s *session.Session) (session.NodeMetrics, error) { return s.Metrics(ctx, node) })
 }
 
-// SignalDiagnostics reports an electrical signal's current values.
-func (o *Orchestrator) SignalDiagnostics(_ context.Context, id, signalID string) (session.SignalDiagnostics, error) {
-	rs, err := o.live(id)
-	if err != nil {
-		return session.SignalDiagnostics{}, err
-	}
-	return rs.Session.SignalDiagnostics(signalID)
+// ReadSignals returns the signals ids of a running scenario, all of them when there are
+// none, as they are at one instant.
+func (o *Orchestrator) ReadSignals(_ context.Context, id string, ids []string) (map[string]session.Signal, error) {
+	return fromLive(o, id, func(s *session.Session) (map[string]session.Signal, error) { return s.ReadSignals(ids) })
 }
 
 // IsRunning reports whether scenario id is currently registered as running.
@@ -799,9 +796,9 @@ func (o *Orchestrator) ResetNode(ctx context.Context, id, node string) error {
 	return o.onLive(id, func(s *session.Session) error { return s.ResetNode(ctx, node) })
 }
 
-// ConditionLink changes the conditioning of a running scenario's wired link
+// ConditionLink changes the conditioning of a running or paused scenario's wired link
 // ending at node's iface, seen from that endpoint.
-func (o *Orchestrator) ConditionLink(ctx context.Context, id, node, iface string, outbound, inbound schema.Conditioning) error {
+func (o *Orchestrator) ConditionLink(ctx context.Context, id, node, iface string, outbound, inbound *schema.Conditioning) error {
 	return o.onLive(id, func(s *session.Session) error { return s.ConditionLink(ctx, node, iface, outbound, inbound) })
 }
 

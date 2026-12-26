@@ -615,8 +615,8 @@ func TestBootVMReachable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, GuestBridges(nodes))
-	if _, faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, GuestBridges(nodes), nil)
+	if faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
 		t.Fatalf("wire links: %v", faults)
 	}
 	defer func() {
@@ -742,8 +742,8 @@ func TestBridgeConnectsTwoPeersThroughSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if _, faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil, nil)
+	if faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
 		t.Fatalf("wire links: %v", faults)
 	}
 	defer func() {
@@ -1124,8 +1124,8 @@ func TestBootOpenPLCReachableThroughLink(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if _, faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil, nil)
+	if faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
 		t.Fatalf("wire links: %v", faults)
 	}
 	defer func() {
@@ -1245,8 +1245,8 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if _, faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil, nil)
+	if faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
 		t.Fatalf("wire links: %v", faults)
 	}
 	defer func() {
@@ -1421,8 +1421,8 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if _, faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil, nil)
+	if faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
 		t.Fatalf("wire links: %v", faults)
 	}
 	defer func() {

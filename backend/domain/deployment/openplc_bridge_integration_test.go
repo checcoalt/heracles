@@ -122,12 +122,10 @@ func TestOpenPLCBridgeRealImage(t *testing.T) {
 	} {
 		plant.set(t, "level", c.level)
 		waitUntil(t, fmt.Sprintf("inflow %v on the field bus at level %v", c.inflow, c.level), func() bool {
-			v, _, ok := sigMgr.Read("inflow")
-			return ok && v == c.inflow
+			return sigMgr.Read()["inflow"].Value == c.inflow
 		})
 		waitUntil(t, fmt.Sprintf("level_tenths %v (a DINT) on the field bus", c.level*10), func() bool {
-			v, _, ok := sigMgr.Read("level_tenths")
-			return ok && v == c.level*10
+			return sigMgr.Read()["level_tenths"].Value == c.level*10
 		})
 		waitUntil(t, fmt.Sprintf("level %v and pump %v over Modbus", c.level, c.pumpOn), func() bool {
 			level, pump, err := readTank(ctx, modbusAddr)

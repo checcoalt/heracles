@@ -23,10 +23,10 @@ func requireRoot(t *testing.T) {
 	}
 }
 
-// openCapture opens a capture and closes it when the test ends.
-func openCapture(t *testing.T, iface string, inbound bool) Source {
+// openCapture opens a capture of iface and tap, and closes it when the test ends.
+func openCapture(t *testing.T, iface, tap string) Source {
 	t.Helper()
-	src, err := Client{}.Open(context.Background(), "/proc/self/ns/net", iface, inbound)
+	src, err := Client{}.Open(context.Background(), "/proc/self/ns/net", iface, tap)
 	if err != nil {
 		t.Fatalf("Open %s: %v", iface, err)
 	}
@@ -82,7 +82,7 @@ func sendUDP(t *testing.T, payload []byte, count int) {
 // os.ErrClosed. Needs root.
 func TestCaptureLoopback(t *testing.T) {
 	requireRoot(t)
-	src := openCapture(t, "lo", false)
+	src := openCapture(t, "lo", "lo")
 	if got := len(src.(*socketSource).buf); got != vlanHeadroom+SnapLen {
 		t.Fatalf("read buffer holds %d bytes, want headroom plus SnapLen", got)
 	}
@@ -112,7 +112,7 @@ func TestCaptureLoopback(t *testing.T) {
 // also checks the buffer exceeds the kernel's default. Needs root.
 func TestDroppedCountsUnreadFrames(t *testing.T) {
 	requireRoot(t)
-	src := openCapture(t, "lo", false)
+	src := openCapture(t, "lo", "lo")
 	var size int
 	if err := src.(*socketSource).conn.Control(func(fd uintptr) {
 		size, _ = unix.GetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_RCVBUF)
@@ -132,7 +132,7 @@ func TestDroppedCountsUnreadFrames(t *testing.T) {
 		t.Error("Dropped = 0 after overflowing the buffer")
 	}
 
-	quiet := openCapture(t, "lo", false)
+	quiet := openCapture(t, "lo", "lo")
 	sendUDP(t, []byte("one"), 1)
 	_ = quiet.Close()
 	if got := quiet.Dropped(); got != 0 {
@@ -144,58 +144,54 @@ func TestDroppedCountsUnreadFrames(t *testing.T) {
 // Needs root.
 func TestOpenErrors(t *testing.T) {
 	requireRoot(t)
-	if src, err := (Client{}).Open(context.Background(), "/proc/0/ns/net", "lo", false); err == nil {
+	if src, err := (Client{}).Open(context.Background(), "/proc/0/ns/net", "lo", "lo"); err == nil {
 		_ = src.Close()
 		t.Fatal("Open succeeded on a missing namespace")
 	}
-	if src, err := (Client{}).Open(context.Background(), "/proc/self/ns/net", "nope0", false); err == nil {
+	if src, err := (Client{}).Open(context.Background(), "/proc/self/ns/net", "nope0", "lo"); err == nil {
 		_ = src.Close()
 		t.Fatal("Open succeeded on a missing interface")
 	}
+	if src, err := (Client{}).Open(context.Background(), "/proc/self/ns/net", "lo", "nope0"); err == nil {
+		_ = src.Close()
+		t.Fatal("Open succeeded on a missing tap")
+	}
 }
 
-// TestCaptureInboundOnly checks the inbound filter on loopback, where every
-// datagram crosses the interface twice: an inbound capture sees each probe
-// once, a full one twice. Needs root.
-func TestCaptureInboundOnly(t *testing.T) {
+// TestCaptureKeepsTheOrderOfBothInterfaces bounces a frame between the interface captured
+// and the one that stands for its tap, and finds every crossing once, in order: what the
+// interface transmits itself is left to the tap. Needs root.
+func TestCaptureKeepsTheOrderOfBothInterfaces(t *testing.T) {
 	requireRoot(t)
-	all := openCapture(t, "lo", false)
-	in := openCapture(t, "lo", true)
-
-	payload := []byte("heracles-packetcap-inbound")
-	const probes = 5
-	// count reads src until it has seen want probes or the deadline passes
-	count := func(src Source, want int, out chan<- int) {
-		n := 0
-		for n < want {
-			p, err := src.ReadPacket()
-			if err != nil {
-				break
-			}
-			if bytes.Contains(p.Data, payload) {
-				n++
-			}
-		}
-		out <- n
+	_, peer := vethPair(t)
+	tap := &nl.Dummy{LinkAttrs: nl.LinkAttrs{Name: "pcaptap0"}}
+	if err := nl.LinkAdd(tap); err != nil {
+		t.Fatalf("add tap: %v", err)
 	}
-	allN, inN := make(chan int, 1), make(chan int, 1)
-	go count(all, 2*probes, allN)
-	go count(in, probes+1, inN)
-	sendUDP(t, payload, probes)
-
-	select {
-	case got := <-allN:
-		if got != 2*probes {
-			t.Errorf("full capture saw %d probes, want %d (each out and in)", got, 2*probes)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("full capture did not see every probe")
+	t.Cleanup(func() { _ = nl.LinkDel(tap) })
+	if err := nl.LinkSetUp(tap); err != nil {
+		t.Fatalf("up tap: %v", err)
 	}
-	// The full capture has seen every crossing, so the inbound one has too
-	time.Sleep(100 * time.Millisecond)
-	_ = in.Close()
-	if got := <-inN; got != probes {
-		t.Errorf("inbound capture saw %d probes, want %d", got, probes)
+	src := openCapture(t, peer, "pcaptap0")
+
+	const rounds = 40
+	for i := range rounds {
+		sendRaw(t, "pcap0", []byte{0xaa, byte(i), 'r'})
+		sendRaw(t, peer, []byte{0xaa, byte(i), 'x'})
+		sendRaw(t, "pcaptap0", []byte{0xaa, byte(i), 't'})
+	}
+	for i := 0; i < 2*rounds; {
+		p, err := src.ReadPacket()
+		if err != nil {
+			t.Fatalf("ReadPacket: %v", err)
+		}
+		if len(p.Data) < 17 || p.Data[12] != 0x88 || p.Data[13] != 0xb5 || p.Data[14] != 0xaa {
+			continue
+		}
+		if want := []byte{byte(i / 2), "rt"[i%2]}; !bytes.Equal(p.Data[15:17], want) {
+			t.Fatalf("frame %d = %q, want %q", i, p.Data[15:17], want)
+		}
+		i++
 	}
 }
 
@@ -248,7 +244,7 @@ func sendRaw(t *testing.T, iface string, payload []byte) {
 func TestCaptureKeepsVlanTag(t *testing.T) {
 	requireRoot(t)
 	vlan, peer := vethPair(t)
-	src := openCapture(t, peer, false)
+	src := openCapture(t, peer, "lo")
 	payload := []byte("heracles-packetcap-vlan")
 	sendRaw(t, vlan, payload)
 	waitFor(t, src, 5*time.Second, func(p Packet) bool {
@@ -262,7 +258,7 @@ func TestCaptureKeepsVlanTag(t *testing.T) {
 func TestCaptureSurvivesLinkDown(t *testing.T) {
 	requireRoot(t)
 	_, peer := vethPair(t)
-	src := openCapture(t, peer, false)
+	src := openCapture(t, peer, "lo")
 	link, err := nl.LinkByName(peer)
 	if err != nil {
 		t.Fatal(err)

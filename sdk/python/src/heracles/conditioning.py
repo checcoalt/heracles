@@ -27,10 +27,8 @@ class Conditioning:
         """Return whether the direction imposes nothing."""
         return self == Conditioning()
 
-    def to_proto(self) -> topology_pb2.LinkConditioning | None:
-        """Build the wire message, or None for a clean direction, which stays unset."""
-        if self.is_clean():
-            return None
+    def to_proto(self) -> topology_pb2.LinkConditioning:
+        """Build the wire message; a clean direction is one that sets nothing."""
         msg = topology_pb2.LinkConditioning(
             loss_percent=self.loss_percent,
             corrupt_percent=self.corrupt_percent,

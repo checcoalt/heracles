@@ -99,6 +99,17 @@ describe('LinkLegend', () => {
     expect(rows).toEqual(['Ethernet', 'CAN bus', 'Linked interface', 'Free interface', 'Signal group']);
   });
 
+  it('explains the marks of the links that have one', () => {
+    const { rerender } = render(
+      <LinkLegend media={['ethernet']} marks={['conditioned']} onClose={vi.fn()} />,
+    );
+    expect(screen.getByText('Conditioned link')).toBeTruthy();
+    expect(screen.queryByText('Changed while running')).toBeNull();
+    rerender(<LinkLegend media={['ethernet']} marks={['altered']} onClose={vi.fn()} />);
+    expect(screen.queryByText('Conditioned link')).toBeNull();
+    expect(screen.getByText('Changed while running')).toBeTruthy();
+  });
+
   it('says when there are no links yet', () => {
     render(<LinkLegend media={[]} onClose={vi.fn()} />);
     expect(screen.getByText('No links yet.')).toBeTruthy();

@@ -9,6 +9,7 @@ import (
 
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/ethernet"
+	"heracles/backend/domain/medium/signalloop"
 	"heracles/backend/domain/scenario/storage"
 )
 
@@ -33,7 +34,7 @@ var (
 	// its nodes is down.
 	ErrLinkNotWired = ethernet.ErrNotWired
 	// ErrInvalidConditioning reports conditioning values a link cannot take.
-	ErrInvalidConditioning = ethernet.ErrInvalidConditioning
+	ErrInvalidConditioning = errors.New("invalid link conditioning")
 	// ErrDockerUnreachable reports an operation that failed because the
 	// Docker daemon could not be reached at all, not because it refused a
 	// request.
@@ -121,12 +122,8 @@ type NodeMetrics struct {
 	UptimeSeconds int64
 }
 
-// SignalDiagnostics is an electrical signal's current value and the
-// sampling step it comes from.
-type SignalDiagnostics struct {
-	Value float64
-	Seq   uint64
-}
+// Signal is one signal of the field bus as it is now.
+type Signal = signalloop.Signal
 
 // Summary is a light listing entry for one scenario.
 type Summary struct {
@@ -164,6 +161,9 @@ type NodeTypeCount struct {
 	Count    int
 }
 
+// LinkState is a wired link as it was deployed and as it is now.
+type LinkState = ethernet.LinkState
+
 // Status is a snapshot of one scenario.
 type Status struct {
 	Phase Phase
@@ -175,6 +175,8 @@ type Status struct {
 	RunID string
 	// Nodes are the scenario's nodes; none without a session.
 	Nodes []NodeStatus
+	// Links are the wired links, once the nodes are deployed.
+	Links []LinkState
 }
 
 // NodeStatus describes one node in a scenario, as its container is; every field

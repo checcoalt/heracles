@@ -135,10 +135,10 @@ class ControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_control__pb2.ConditionLinkRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_control__pb2.ConditionLinkResponse.FromString,
                 _registered_method=True)
-        self.SignalDiagnostics = channel.unary_unary(
-                '/heracles.v1.ControlService/SignalDiagnostics',
-                request_serializer=heracles_dot_v1_dot_control__pb2.SignalDiagnosticsRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.SignalDiagnosticsResponse.FromString,
+        self.ReadSignals = channel.unary_unary(
+                '/heracles.v1.ControlService/ReadSignals',
+                request_serializer=heracles_dot_v1_dot_control__pb2.ReadSignalsRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_control__pb2.ReadSignalsResponse.FromString,
                 _registered_method=True)
         self.ListDockerResources = channel.unary_unary(
                 '/heracles.v1.ControlService/ListDockerResources',
@@ -401,19 +401,22 @@ class ControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ConditionLink(self, request, context):
-        """ConditionLink changes, on a running scenario's wired link, what the
+        """ConditionLink changes, on a running or paused scenario's wired link, what the
         frames leaving and arriving at one of its endpoints are subjected to,
-        until teardown; the scenario's source is untouched. Each change is
-        recorded in the observer run. A link that is out because one of its nodes
-        is down answers FAILED_PRECONDITION.
+        until teardown, also when a node of the link is started again or reset; the
+        scenario's source is untouched. Status gives the values in force, and the
+        observer run records each change. Values no link
+        takes answer INVALID_ARGUMENT, naming the direction; a link that is out because
+        one of its nodes is down, and any other phase, FAILED_PRECONDITION.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def SignalDiagnostics(self, request, context):
-        """SignalDiagnostics reports an electrical signal's current value in a
-        running scenario.
+    def ReadSignals(self, request, context):
+        """ReadSignals returns signals of a deployed scenario as they are at one instant: a
+        node's outputs, which it writes together, are never seen half written. A signal
+        the scenario lacks is NOT_FOUND.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -616,10 +619,10 @@ def add_ControlServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_control__pb2.ConditionLinkRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_control__pb2.ConditionLinkResponse.SerializeToString,
             ),
-            'SignalDiagnostics': grpc.unary_unary_rpc_method_handler(
-                    servicer.SignalDiagnostics,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.SignalDiagnosticsRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.SignalDiagnosticsResponse.SerializeToString,
+            'ReadSignals': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReadSignals,
+                    request_deserializer=heracles_dot_v1_dot_control__pb2.ReadSignalsRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_control__pb2.ReadSignalsResponse.SerializeToString,
             ),
             'ListDockerResources': grpc.unary_unary_rpc_method_handler(
                     servicer.ListDockerResources,
@@ -1185,7 +1188,7 @@ class ControlService:
             _registered_method=True)
 
     @staticmethod
-    def SignalDiagnostics(request,
+    def ReadSignals(request,
             target,
             options=(),
             channel_credentials=None,
@@ -1198,9 +1201,9 @@ class ControlService:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/heracles.v1.ControlService/SignalDiagnostics',
-            heracles_dot_v1_dot_control__pb2.SignalDiagnosticsRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.SignalDiagnosticsResponse.FromString,
+            '/heracles.v1.ControlService/ReadSignals',
+            heracles_dot_v1_dot_control__pb2.ReadSignalsRequest.SerializeToString,
+            heracles_dot_v1_dot_control__pb2.ReadSignalsResponse.FromString,
             options,
             channel_credentials,
             insecure,

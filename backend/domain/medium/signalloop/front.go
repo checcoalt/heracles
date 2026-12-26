@@ -34,7 +34,7 @@ type front struct {
 	// The set of signals never changes; valuesMu guards what values holds for
 	// each, so a SET_ALL image and a GET read are whole.
 	valuesMu sync.RWMutex
-	values   map[string]*signal
+	values   map[string]*Signal
 
 	// started is closed once start is set; start never changes afterwards.
 	startOnce sync.Once
@@ -61,19 +61,19 @@ type front struct {
 	closed bool
 }
 
-// signal is one signal's latest value and the number of writes that produced it.
-type signal struct {
-	value float64
-	seq   uint64
+// Signal is one signal as it is now.
+type Signal struct {
+	// Value is the latest value written, zero before the first.
+	Value float64
+	// Seq is the number of writes that produced it.
+	Seq uint64
+	// Writer is the node that writes it.
+	Writer string
 }
 
-// newFront returns a front serving the signals ids, all zero, on the Unix
+// newFront returns a front serving values, by signal id, on the Unix
 // socket at path, with at most maxConns connections at once.
-func newFront(ids []string, path string, maxConns int) *front {
-	values := make(map[string]*signal, len(ids))
-	for _, id := range ids {
-		values[id] = &signal{}
-	}
+func newFront(values map[string]*Signal, path string, maxConns int) *front {
 	return &front{
 		values:   values,
 		path:     path,
@@ -237,14 +237,15 @@ func (f *front) dispatch(line string) string {
 	}
 }
 
-// read returns signal id's value and write count; ok is false for an unknown id.
-func (f *front) read(id string) (s signal, ok bool) {
+// read returns every signal by id, all as they are at one instant.
+func (f *front) read() map[string]Signal {
 	f.valuesMu.RLock()
 	defer f.valuesMu.RUnlock()
-	if v := f.values[id]; v != nil {
-		return *v, true
+	out := make(map[string]Signal, len(f.values))
+	for id, s := range f.values {
+		out[id] = *s
 	}
-	return signal{}, false
+	return out
 }
 
 // get returns `VALS id=v ...` with the latest value of each signal named in
@@ -262,7 +263,7 @@ func (f *front) get(ids string) string {
 		b.WriteByte(' ')
 		b.WriteString(id)
 		b.WriteByte('=')
-		b.WriteString(strconv.FormatFloat(s.value, 'g', -1, 64))
+		b.WriteString(strconv.FormatFloat(s.Value, 'g', -1, 64))
 	}
 	return b.String()
 }
@@ -272,7 +273,7 @@ func (f *front) get(ids string) string {
 // in which case nothing is written. The image is applied whole.
 func (f *front) setAll(payload string) string {
 	type update struct {
-		signal *signal
+		signal *Signal
 		value  float64
 	}
 	tokens := strings.Fields(payload)
@@ -298,8 +299,8 @@ func (f *front) setAll(payload string) string {
 	f.valuesMu.Lock()
 	defer f.valuesMu.Unlock()
 	for _, u := range updates {
-		u.signal.value = u.value
-		u.signal.seq++
+		u.signal.Value = u.value
+		u.signal.Seq++
 	}
 	return "OK"
 }

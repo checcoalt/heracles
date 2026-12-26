@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SceneLink } from '../topology/TopologyScene';
 import { BusDialog } from './BusDialog';
 import { LinkDialog } from './LinkDialog';
+import { LiveLinkDialog } from './LiveLinkDialog';
 
 const LINK: SceneLink = {
   a: { node: 'plc-1', iface: 'eth1' },
@@ -40,10 +41,95 @@ describe('LinkDialog', () => {
     expect(screen.getByText('Jitter needs a delay.')).toBeTruthy();
   });
 
-  it('is read only while deployed', () => {
+  it('is read only while the scenario starts or stops', () => {
     render(<LinkDialog link={LINK} readOnly onSave={() => undefined} onClose={() => undefined} />);
     expect(screen.queryByRole('button', { name: 'Save', hidden: true })).toBeNull();
-    expect(screen.getAllByText('Stop the scenario to change the conditioning.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/stop it to change them/).length).toBeGreaterThan(0);
+  });
+});
+
+describe('LiveLinkDialog', () => {
+  const field = (name: RegExp, n = 0) =>
+    screen.getAllByRole<HTMLInputElement>('textbox', { name, hidden: true })[n] ?? new HTMLInputElement();
+  const button = (name: string) => screen.getByRole('button', { name, hidden: true });
+  const isOff = (name: string) =>
+    button(name).getAttribute('aria-disabled') === 'true' || (button(name) as HTMLButtonElement).disabled;
+
+  it("shows the values in force, each with the scenario's under it", () => {
+    render(
+      <LiveLinkDialog
+        link={{ deployed: LINK, current: { ...LINK, aToB: { delayMs: 300, lossPercent: 2 } } }}
+        onApply={() => Promise.resolve()}
+        onClose={() => undefined}
+      />,
+    );
+    expect(field(/Delay/).value).toBe('300');
+    expect(screen.getByText('Scenario: 20 ms')).toBeTruthy();
+    expect(screen.getAllByText('Scenario: line rate')).toHaveLength(2);
+    expect(screen.getByRole('status', { hidden: true }).textContent).toContain('other values');
+    expect(isOff('Back to scenario values')).toBe(false);
+  });
+
+  it('applies what was typed, then follows the link again, whoever changes it', async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn(() => Promise.resolve());
+    const dialog = (current: SceneLink) => (
+      <LiveLinkDialog link={{ deployed: LINK, current }} onApply={onApply} onClose={() => undefined} />
+    );
+    const { rerender } = render(dialog(LINK));
+    expect(isOff('Back to scenario values')).toBe(true);
+    await user.type(field(/Loss/, 1), '5');
+    await user.click(button('Apply now'));
+    expect(onApply).toHaveBeenCalledWith({ bToA: { lossPercent: 5 } });
+    rerender(dialog({ ...LINK, bToA: { lossPercent: 7 } }));
+    expect(field(/Loss/, 1).value).toBe('7');
+  });
+
+  it("goes back to the scenario's values", async () => {
+    const onApply = vi.fn(() => Promise.resolve());
+    render(
+      <LiveLinkDialog
+        link={{ deployed: LINK, current: { a: LINK.a, b: LINK.b } }}
+        onApply={onApply}
+        onClose={() => undefined}
+      />,
+    );
+    await userEvent.click(button('Back to scenario values'));
+    expect(onApply).toHaveBeenCalledWith({ aToB: { delayMs: 20 }, bToA: {} });
+  });
+
+  it('says why the link was not changed, and keeps what was typed', async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn(() => Promise.reject(new Error('one of its nodes is not running')));
+    render(
+      <LiveLinkDialog link={{ deployed: LINK, current: LINK }} onApply={onApply} onClose={() => undefined} />,
+    );
+    await user.type(field(/Loss/), '5');
+    await user.click(button('Apply now'));
+    expect(await screen.findByText(/one of its nodes is not running/)).toBeTruthy();
+    expect(field(/Loss/).value).toBe('5');
+  });
+
+  it('changes nothing when the values are already in force, and says so', async () => {
+    const onApply = vi.fn(() => Promise.resolve());
+    render(
+      <LiveLinkDialog link={{ deployed: LINK, current: LINK }} onApply={onApply} onClose={() => undefined} />,
+    );
+    await userEvent.click(button('Apply now'));
+    expect(onApply).not.toHaveBeenCalled();
+    expect(screen.getByRole('status', { hidden: true }).textContent).toContain('already in force');
+  });
+
+  it('refuses jitter without a delay', async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn(() => Promise.resolve());
+    render(
+      <LiveLinkDialog link={{ deployed: LINK, current: LINK }} onApply={onApply} onClose={() => undefined} />,
+    );
+    await user.type(field(/Jitter/, 1), '5');
+    await user.click(button('Apply now'));
+    expect(onApply).not.toHaveBeenCalled();
+    expect(screen.getByText('Jitter needs a delay.')).toBeTruthy();
   });
 });
 

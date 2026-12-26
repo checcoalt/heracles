@@ -458,14 +458,17 @@ type recordingLinker struct {
 // conditionCall is one recorded SetConditioning call.
 type conditionCall struct {
 	nsPath, iface string
-	c             netlink.Conditioning
+	c             schema.Conditioning
 }
 
-func (l *recordingLinker) Create(_ context.Context, spec netlink.LinkSpec) error {
+func (l *recordingLinker) Create(_ context.Context, spec netlink.LinkSpec, tapped func()) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.createErr != nil {
 		return l.createErr
+	}
+	if tapped != nil {
+		tapped()
 	}
 	l.created = append(l.created, spec)
 	return nil
@@ -486,7 +489,7 @@ func (l *recordingLinker) RemoveInNetns(context.Context, netlink.IfaceRef) error
 
 // SetConditioning records each conditioning change, failing with
 // conditionErr when set.
-func (l *recordingLinker) SetConditioning(_ context.Context, ref netlink.IfaceRef, c netlink.Conditioning) error {
+func (l *recordingLinker) SetConditioning(_ context.Context, ref netlink.IfaceRef, c schema.Conditioning) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.conditionErr != nil {
@@ -1784,7 +1787,7 @@ links:
 	lnk := &recordingLinker{}
 	o := newTestOrch(t, root, &recordingDeployer{}, lnk)
 	ctx := context.Background()
-	if err := o.ConditionLink(ctx, "demo", "rtu", "eth1", schema.Conditioning{}, schema.Conditioning{}); !errors.Is(err, session.ErrNotRunning) {
+	if err := o.ConditionLink(ctx, "demo", "rtu", "eth1", nil, nil); !errors.Is(err, session.ErrNotRunning) {
 		t.Fatalf("ConditionLink before deploy = %v, want session.ErrNotRunning", err)
 	}
 	if _, err := o.Deploy(ctx, "demo", revisionFor(o, "demo"), true); err != nil {
@@ -1793,22 +1796,14 @@ links:
 	defer func() { _ = destroy(ctx, o) }()
 
 	// The authored direction is wired
-	deadline := time.After(2 * time.Second)
+	waitOrchPhase(t, o, session.PhaseRunning)
 	created, _ := lnk.snapshot()
-	for len(created) == 0 {
-		select {
-		case <-deadline:
-			t.Fatal("link was never wired")
-		case <-time.After(time.Millisecond):
-		}
-		created, _ = lnk.snapshot()
-	}
 	if e := created[0].A.Egress; e.Delay != 300*time.Millisecond || !created[0].B.Egress.IsZero() {
 		t.Fatalf("wired egress = %+v / %+v, want 300ms, then clean", e, created[0].B.Egress)
 	}
 
 	// A change from scada's side reaches both ends
-	if err := o.ConditionLink(ctx, "demo", "scada", "eth1", schema.Conditioning{LossPercent: 5}, schema.Conditioning{}); err != nil {
+	if err := o.ConditionLink(ctx, "demo", "scada", "eth1", &schema.Conditioning{LossPercent: 5}, &schema.Conditioning{}); err != nil {
 		t.Fatalf("ConditionLink() = %v", err)
 	}
 	lnk.mu.Lock()

@@ -4,7 +4,8 @@ import { startedNode, type NodeState, type RunCalls, type ScenarioRun } from '..
 import { follow } from '../../api/follow';
 import { oneAtATime } from '../../api/oneAtATime';
 import { errorMessage } from '../../format/errorMessage';
-import { isDeployed } from '../../features/scenarios/phase';
+import { isDeployed, isRunning } from '../../features/scenarios/phase';
+import type { LiveLink } from '../../api/conditioning';
 import type { EditorActions, ProblemCheck, RunPhase, RunState, TerminalTab } from './types';
 
 /** How often the run is read again while nothing happens here, so another client's changes show. */
@@ -36,16 +37,21 @@ export interface EditorRunOptions {
 
 export interface EditorRun {
   run: RunState;
-  /** The Deploy and Build tabs, once there is something to show. */
+  /** The Deploy and Build tabs, once there is something to show, and Signals while the scenario runs. */
   tabs: readonly TerminalTab[];
   actions: Omit<EditorActions, 'onRetryConnection'>;
   /** The nodes of the deployed scenario, as the backend last reported them. */
   nodes: readonly NodeState[];
+  /** The wired links of the deployed scenario, as the backend last reported them. */
+  links: readonly LiveLink[];
   problems: ProblemCheck;
   onRetryCheck: () => void;
   /** Reads the run again now, after an operation on one of its nodes. */
   refresh: () => Promise<void>;
 }
+
+/** The tab of the live signals, there while the scenario runs. */
+const SIGNALS_TAB: TerminalTab = { id: 'signals', label: 'Signals', kind: 'signals', lines: [] };
 
 /** The failure of a run the backend remembers, as the banner over the canvas shows it. */
 function failureOf(r: Pick<ScenarioRun, 'phase' | 'failure'>): RunState['failure'] {
@@ -129,6 +135,7 @@ export function useEditorRun({
 }: EditorRunOptions): EditorRun {
   const [run, setRun] = useState<RunState>(() => stateOf(initial, false));
   const [nodes, setNodes] = useState<readonly NodeState[]>([]);
+  const [links, setLinks] = useState<readonly LiveLink[]>([]);
   const [deployTab, setDeployTab] = useState<TerminalTab>();
   const [buildTab, setBuildTab] = useState<TerminalTab>();
   const [problems, setProblems] = useState<ProblemCheck>({ status: 'checking', problems: [] });
@@ -164,6 +171,7 @@ export function useEditorRun({
       if (!live.current || op.current) return undefined;
       setRun((cur) => stateOf(r, cur.record));
       setNodes(r.nodes);
+      setLinks(r.links);
       return r.phase;
     } catch {
       // A read that fails keeps what is shown; the next one tries again.
@@ -363,9 +371,11 @@ export function useEditorRun({
 
   return {
     run: actorNode === undefined ? run : { ...run, record: true, actorNode },
-    tabs: [deployTab && run.phase === 'stopping' ? { ...deployTab, busy: true } : deployTab, buildTab].filter(
-      (t) => t !== undefined,
-    ),
+    tabs: [
+      deployTab && run.phase === 'stopping' ? { ...deployTab, busy: true } : deployTab,
+      buildTab,
+      isRunning(run.phase) ? SIGNALS_TAB : undefined,
+    ].filter((t) => t !== undefined),
     actions: {
       onBuild: build,
       onDeploy: deploy,
@@ -383,6 +393,7 @@ export function useEditorRun({
       },
     },
     nodes,
+    links,
     problems,
     onRetryCheck: () => void check(),
     refresh,

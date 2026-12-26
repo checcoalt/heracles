@@ -46,22 +46,17 @@ func newSocketSource(ctx context.Context, fd int, iface string) (*socketSource, 
 	}, nil
 }
 
-// ReadPacket blocks for the next frame, riding out a link going down. It
-// fails with os.ErrClosed once closed, or with the socket's error.
+// ReadPacket blocks for the next frame. It fails with os.ErrClosed once closed, or with
+// the socket's error; no interface going down or away is one.
 func (s *socketSource) ReadPacket() (Packet, error) {
-	for {
-		n, oobn, err := s.recv()
-		if s.closed.Load() {
-			return Packet{}, fmt.Errorf("packetcap: read %q: %w", s.iface, os.ErrClosed)
-		}
-		if err == nil {
-			return decodeFrame(s.buf, n, s.oob[:oobn], time.Now())
-		}
-		if !transient(err) {
-			return Packet{}, fmt.Errorf("packetcap: read %q: %w", s.iface, err)
-		}
-		s.logger.Debug("capture link went down, waiting for it", "iface", s.iface, "error", err)
+	n, oobn, err := s.recv()
+	if s.closed.Load() {
+		return Packet{}, fmt.Errorf("packetcap: read %q: %w", s.iface, os.ErrClosed)
 	}
+	if err != nil {
+		return Packet{}, fmt.Errorf("packetcap: read %q: %w", s.iface, err)
+	}
+	return decodeFrame(s.buf, n, s.oob[:oobn], time.Now())
 }
 
 // recv waits for one datagram and reads it into buf after the headroom, with
@@ -70,7 +65,9 @@ func (s *socketSource) ReadPacket() (Packet, error) {
 func (s *socketSource) recv() (n, oobn int, err error) {
 	var recvErr error
 	err = s.conn.Read(func(fd uintptr) bool {
-		n, oobn, _, _, recvErr = unix.Recvmsg(int(fd), s.buf[vlanHeadroom:], s.oob, unix.MSG_TRUNC) //nolint:gosec // G115: fd is the socket's descriptor
+		for recvErr = unix.EINTR; recvErr == unix.EINTR; { //nolint:errorlint // Recvmsg returns a bare errno
+			n, oobn, _, _, recvErr = unix.Recvmsg(int(fd), s.buf[vlanHeadroom:], s.oob, unix.MSG_TRUNC) //nolint:gosec // G115: fd is the socket's descriptor
+		}
 		return recvErr != unix.EAGAIN
 	})
 	if err == nil {

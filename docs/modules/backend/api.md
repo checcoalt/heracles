@@ -239,8 +239,9 @@ fits the frame) and logged at `ERROR` only when the backend is at fault.
 - `ListNodeSignals` sends one entry per node, or the entry of the node the request names, in the
   service's order, each direction on its `SIGNAL_DIRECTION_*` value; code that does not say its
   signals is its node's `error`. A node the scenario lacks is NotFound.
-- `ConditionLink` on a link whose cable is out because one of its nodes is down is
-  FailedPrecondition; on an endpoint with no wired link, NotFound.
+- `ConditionLink` on a link whose cable is out because one of its nodes is down, or in a phase other
+  than running and paused, is FailedPrecondition; on an endpoint with no wired link, NotFound; with a
+  value no link takes, InvalidArgument, naming the direction.
 - A configuration edit that is refused is InvalidArgument; only a failure to save the validated
   file is Internal.
 

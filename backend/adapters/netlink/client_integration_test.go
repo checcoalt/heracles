@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/schema"
+
 	nl "github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
 	"golang.org/x/sys/unix"
@@ -70,7 +72,7 @@ func TestCreateRemoveIntegration(t *testing.T) {
 	}
 
 	c := New(1000)
-	if err := c.Create(context.Background(), spec); err != nil {
+	if err := c.Create(context.Background(), spec, nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 	defer func() { _ = c.Remove(context.Background(), spec) }()
@@ -222,7 +224,7 @@ func TestCreateLeavesNoOrphanOnANameCollision(t *testing.T) {
 	}
 
 	c := New(1000)
-	if err := c.Create(context.Background(), spec); err == nil {
+	if err := c.Create(context.Background(), spec, nil); err == nil {
 		t.Fatal("Create() with a name collision in nsA = nil error, want an error")
 	}
 
@@ -667,11 +669,11 @@ func TestIsolatePortIntegration(t *testing.T) {
 }
 
 // TestConditioningIntegration conditions one direction of a real link and
-// checks the kernel state (tap, filter, netem) and the traffic: the tap sees
-// every frame A transmits, B receives about half of them under 50% loss.
-// Applying the same conditioning again reuses what is there, and Remove
-// leaves no tap behind. Teardown is deferred, so a failure leaves nothing
-// on the host.
+// checks the kernel state (taps, filters, netem) and the traffic: the tap sees
+// every frame A transmits, B receives about half of them under 50% loss. Every
+// change afterwards leaves both taps as they were made, drops no frame that was on its
+// way and sets each value it no longer has to none; Remove leaves no tap behind.
+// Teardown is deferred, so a failure leaves nothing on the host.
 func TestConditioningIntegration(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("netlink integration test needs root")
@@ -702,14 +704,30 @@ func TestConditioningIntegration(t *testing.T) {
 	}
 
 	// A's egress is conditioned, B's is clean
-	egress := Conditioning{Delay: 20 * time.Millisecond, LossPercent: 50}
+	egress := schema.Conditioning{Delay: 20 * time.Millisecond, LossPercent: 50}
 	spec := LinkSpec{
 		A: Endpoint{AddressSpec: AddressSpec{IfaceRef: IfaceRef{Netns: filepath.Join("/run/netns", nameA), Iface: "vetha"}, Address: "10.124.0.1/24"}, Egress: egress},
 		B: Endpoint{AddressSpec: AddressSpec{IfaceRef: IfaceRef{Netns: filepath.Join("/run/netns", nameB), Iface: "vethb"}, Address: "10.124.0.2/24"}},
 	}
 	c := New(10000)
-	if err := c.Create(context.Background(), spec); err != nil {
-		t.Fatalf("Create() = %v", err)
+	// Both taps are there, and nothing is up yet, when the captures can open
+	calls := 0
+	tapped := func() {
+		calls++
+		for _, e := range []Endpoint{spec.A, spec.B} {
+			h := handleIn(t, e.Netns)
+			link, err := h.LinkByName(e.Iface)
+			if err != nil {
+				t.Fatalf("%s: %v", e.Iface, err)
+			}
+			assertTapped(t, h, link)
+			if link.Attrs().Flags&net.FlagUp != 0 {
+				t.Errorf("%s is up before its capture", e.Iface)
+			}
+		}
+	}
+	if err := c.Create(context.Background(), spec, tapped); err != nil || calls != 1 {
+		t.Fatalf("Create() = %v with %d calls of tapped, want one", err, calls)
 	}
 	defer func() { _ = c.Remove(context.Background(), spec) }()
 
@@ -720,24 +738,20 @@ func TestConditioningIntegration(t *testing.T) {
 		t.Fatalf("vetha: %v", err)
 	}
 
-	// Kernel state on A: tap, filter and netem; nothing on B
-	assertConditioned(t, hA, vetha, egress, c.netemLimit)
-	if _, err := hB.LinkByName(TapName("vethb")); err == nil {
-		t.Error("the unconditioned endpoint got a tap")
-	}
-
-	// Applying it again reuses the tap and the clsact qdisc
-	if err := c.condition(context.Background(), hA, vetha, egress); err != nil {
-		t.Fatalf("condition() again = %v", err)
-	}
-	assertConditioned(t, hA, vetha, egress, c.netemLimit)
-
-	// Pin the neighbours, so ARP is not itself lost to the conditioning
-	pinNeighbour(t, hA, vetha, "10.124.0.2", hB, "vethb")
 	vethb, err := hB.LinkByName("vethb")
 	if err != nil {
 		t.Fatalf("vethb: %v", err)
 	}
+
+	// Kernel state: a tap on both ends, and netem on A alone
+	tapA, tapB := assertTapped(t, hA, vetha), assertTapped(t, hB, vethb)
+	assertNetem(t, hA, vetha, egress, c.netemLimit)
+	if q := rootNetem(t, hB, vethb); q != nil {
+		t.Errorf("the unconditioned endpoint got a netem: %+v", q)
+	}
+
+	// Pin the neighbours, so ARP is not itself lost to the conditioning
+	pinNeighbour(t, hA, vetha, "10.124.0.2", hB, "vethb")
 	pinNeighbour(t, hB, vethb, "10.124.0.1", hA, "vetha")
 
 	// Send datagrams from A and compare what the tap saw with what B got
@@ -757,63 +771,57 @@ func TestConditioningIntegration(t *testing.T) {
 		t.Errorf("B received %d of %d frames, want about half", bGot, sent)
 	}
 
-	// Lifting A's conditioning removes its netem, filter and tap
-	if err := c.SetConditioning(context.Background(), IfaceRef{Netns: spec.A.Netns, Iface: "vetha"}, Conditioning{}); err != nil {
+	// Each change replaces every value, those it sets to none included
+	refA := IfaceRef{Netns: spec.A.Netns, Iface: "vetha"}
+	for _, next := range []schema.Conditioning{
+		{Delay: 300 * time.Millisecond, Jitter: time.Millisecond, LossPercent: 1, CorruptPercent: 10, RateBitsPerSec: 1_000_000},
+		{Delay: 300 * time.Millisecond},
+	} {
+		if err := c.SetConditioning(context.Background(), refA, next); err != nil {
+			t.Fatalf("SetConditioning(%+v) = %v", next, err)
+		}
+		assertNetem(t, hA, vetha, next, c.netemLimit)
+	}
+
+	// Lifting the delay leaves the frames under way to arrive
+	const waiting = 50
+	rxBefore = rxPackets(t, hB, "vethb")
+	sendUDP(t, orig, spec.A.Netns, "10.124.0.2:9", waiting)
+	if err := c.SetConditioning(context.Background(), refA, schema.Conditioning{}); err != nil {
 		t.Fatalf("SetConditioning(zero) = %v", err)
 	}
-	assertClean(t, hA, vetha)
+	assertNetem(t, hA, vetha, schema.Conditioning{}, c.netemLimit)
+	time.Sleep(600 * time.Millisecond)
+	if got := rxPackets(t, hB, "vethb") - rxBefore; got < waiting {
+		t.Errorf("B received %d frames, want the %d sent before the delay was lifted", got, waiting)
+	}
 
 	// Conditioning B while running gives it what creation would have
-	later := Conditioning{RateBitsPerSec: 1_000_000}
+	later := schema.Conditioning{RateBitsPerSec: 1_000_000}
 	if err := c.SetConditioning(context.Background(), IfaceRef{Netns: spec.B.Netns, Iface: "vethb"}, later); err != nil {
 		t.Fatalf("SetConditioning(B) = %v", err)
 	}
-	assertConditioned(t, hB, vethb, later, c.netemLimit)
-
-	// Invalid values are refused before touching the kernel
-	if err := c.SetConditioning(context.Background(), IfaceRef{Netns: spec.B.Netns, Iface: "vethb"}, Conditioning{LossPercent: 101}); err == nil {
-		t.Error("SetConditioning accepted a 101% loss")
+	assertNetem(t, hB, vethb, later, c.netemLimit)
+	if a, b := assertTapped(t, hA, vetha), assertTapped(t, hB, vethb); a != tapA || b != tapB {
+		t.Errorf("taps = %d and %d after the changes, want %d and %d, those of the creation", a, b, tapA, tapB)
 	}
 
-	// Remove takes every tap with the link, whenever it was made
+	// Remove takes both taps with the link
 	if err := c.Remove(context.Background(), spec); err != nil {
 		t.Fatalf("Remove() = %v", err)
 	}
-	if existsIn(t, spec.B.Netns, TapName("vethb")) {
-		t.Error("B's tap survived Remove")
+	if existsIn(t, spec.A.Netns, TapName("vetha")) || existsIn(t, spec.B.Netns, TapName("vethb")) {
+		t.Error("a tap survived Remove")
 	}
 }
 
-// assertClean checks link carries no conditioning: no tap, no egress
-// filter, no root netem.
-func assertClean(t *testing.T, h *nl.Handle, link nl.Link) {
+// assertTapped checks link has its tap, up and silent, and one egress filter, the
+// last, that copies to it; it returns the tap's index.
+func assertTapped(t *testing.T, h *nl.Handle, link nl.Link) int {
 	t.Helper()
-	if _, err := h.LinkByName(TapName(link.Attrs().Name)); err == nil {
-		t.Error("tap still present")
-	}
-	if filters, err := h.FilterList(link, nl.HANDLE_MIN_EGRESS); err != nil || len(filters) != 0 {
-		t.Errorf("egress filters = %v (%v), want none", filters, err)
-	}
-	qdiscs, err := h.QdiscList(link)
-	if err != nil {
-		t.Fatalf("list qdiscs: %v", err)
-	}
-	for _, q := range qdiscs {
-		if _, ok := q.(*nl.Netem); ok {
-			t.Errorf("netem still present: %+v", q)
-		}
-	}
-}
-
-// assertConditioned checks link carries c: a silent tap that is up, the
-// copy-to-tap filter last on egress, and a root netem with c's values and limit.
-func assertConditioned(t *testing.T, h *nl.Handle, link nl.Link, c Conditioning, limit uint32) {
-	t.Helper()
-
-	// The tap: present, up, and without IPv6 addresses to talk from
 	tap, err := h.LinkByName(TapName(link.Attrs().Name))
 	if err != nil {
-		t.Fatalf("tap: %v", err)
+		t.Fatalf("tap of %s: %v", link.Attrs().Name, err)
 	}
 	if tap.Attrs().Flags&net.FlagUp == 0 {
 		t.Error("tap is not up")
@@ -822,7 +830,6 @@ func assertConditioned(t *testing.T, h *nl.Handle, link nl.Link, c Conditioning,
 		t.Errorf("tap IPv6 addresses = %v (%v), want none", v6, err)
 	}
 
-	// The filter: exactly one, last on egress, mirroring to the tap
 	filters, err := h.FilterList(link, nl.HANDLE_MIN_EGRESS)
 	if err != nil {
 		t.Fatalf("list egress filters: %v", err)
@@ -837,22 +844,36 @@ func assertConditioned(t *testing.T, h *nl.Handle, link nl.Link, c Conditioning,
 	if m, ok := f.Actions[0].(*nl.MirredAction); !ok || m.Ifindex != tap.Attrs().Index || m.MirredAction != nl.TCA_EGRESS_MIRROR {
 		t.Fatalf("egress filter action = %+v, want a mirror to the tap", f.Actions[0])
 	}
+	return tap.Attrs().Index
+}
 
-	// The netem: at the root, with what c asks
+// rootNetem returns link's root netem, nil when it has none.
+func rootNetem(t *testing.T, h *nl.Handle, link nl.Link) *nl.Netem {
+	t.Helper()
 	qdiscs, err := h.QdiscList(link)
 	if err != nil {
 		t.Fatalf("list qdiscs: %v", err)
 	}
-	want := netemQdisc(link.Attrs().Index, c, limit)
 	for _, q := range qdiscs {
 		if n, ok := q.(*nl.Netem); ok && n.Parent == nl.HANDLE_ROOT {
-			if n.Latency != want.Latency || n.Loss != want.Loss || n.Limit != want.Limit {
-				t.Fatalf("netem = %+v, want latency %d loss %d limit %d", n, want.Latency, want.Loss, want.Limit)
-			}
-			return
+			return n
 		}
 	}
-	t.Fatalf("no root netem among %v", qdiscs)
+	return nil
+}
+
+// assertNetem checks link's root netem imposes c, and nothing else, with limit.
+func assertNetem(t *testing.T, h *nl.Handle, link nl.Link, c schema.Conditioning, limit uint32) {
+	t.Helper()
+	n := rootNetem(t, h, link)
+	if n == nil {
+		t.Fatalf("no root netem on %s", link.Attrs().Name)
+	}
+	want := nl.NewNetem(nl.QdiscAttrs{}, netemAttrs(c, limit))
+	got := []any{n.Latency, n.Jitter, n.Loss, n.CorruptProb, n.Rate64, n.Limit}
+	if exp := []any{want.Latency, want.Jitter, want.Loss, want.CorruptProb, want.Rate64, want.Limit}; !slices.Equal(got, exp) {
+		t.Fatalf("netem latency, jitter, loss, corruption, rate, limit = %v, want %v", got, exp)
+	}
 }
 
 // handleIn opens a netlink handle inside the namespace at nsPath, closed
@@ -981,7 +1002,7 @@ func TestRemoveSurvivingPeerWhenNamespacePathGone(t *testing.T) {
 	}
 	spec := LinkSpec{A: Endpoint{AddressSpec: AddressSpec{IfaceRef: IfaceRef{Netns: "/run/netns/" + a, Iface: "eth1"}, Address: "10.77.0.1/24"}}, B: Endpoint{AddressSpec: AddressSpec{IfaceRef: IfaceRef{Netns: "/run/netns/" + b, Iface: "eth1"}, Address: "10.77.0.2/24"}}}
 	client := New(1000)
-	if err = client.Create(context.Background(), spec); err != nil {
+	if err = client.Create(context.Background(), spec, nil); err != nil {
 		t.Fatal(err)
 	}
 	defer client.Remove(context.Background(), spec)
@@ -1114,7 +1135,7 @@ func TestUnpluggedInterfaceIntegration(t *testing.T) {
 		t.Fatalf("RemoveInNetns: %v", err)
 	}
 	link := LinkSpec{A: a, B: b}
-	if err := c.Create(ctx, link); err != nil {
+	if err := c.Create(ctx, link, nil); err != nil {
 		t.Fatalf("Create over a freed name: %v", err)
 	}
 	assertInterface(t, hA, a, true)
@@ -1164,7 +1185,7 @@ func TestBridgeRejoinIntegration(t *testing.T) {
 	a := Endpoint{AddressSpec: AddressSpec{IfaceRef: IfaceRef{Netns: nsA, Iface: "eth1"}}, Bridge: "vmbr0"}
 	link := LinkSpec{A: a, B: Endpoint{AddressSpec: AddressSpec{IfaceRef: IfaceRef{Netns: nsB, Iface: "eth1"}}}}
 
-	if err := c.Create(ctx, link); err != nil {
+	if err := c.Create(ctx, link, nil); err != nil {
 		t.Fatalf("Create before the bridge: %v", err)
 	}
 	if got := masterOf(t, nsA, "eth1"); got != 0 {
@@ -1182,7 +1203,7 @@ func TestBridgeRejoinIntegration(t *testing.T) {
 
 	for i, step := range []func() error{
 		func() error { return errors.Join(c.Remove(ctx, link), c.CreateUnplugged(ctx, a)) },
-		func() error { return errors.Join(c.RemoveInNetns(ctx, a.IfaceRef), c.Create(ctx, link)) },
+		func() error { return errors.Join(c.RemoveInNetns(ctx, a.IfaceRef), c.Create(ctx, link, nil)) },
 	} {
 		if err := step(); err != nil {
 			t.Fatalf("step %d: %v", i, err)

@@ -368,16 +368,11 @@ type recordingOpener struct {
 	sources []*oneFrameSource
 }
 
-// Open records netns and iface, suffixed "|in" for a reception-only
-// capture, and returns a fresh source.
-func (o *recordingOpener) Open(_ context.Context, netns, iface string, inbound bool) (capture.Source, error) {
+// Open records netns and iface, and returns a fresh source.
+func (o *recordingOpener) Open(_ context.Context, netns, iface, _ string) (capture.Source, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	key := netns + "|" + iface
-	if inbound {
-		key += "|in"
-	}
-	o.opened = append(o.opened, key)
+	o.opened = append(o.opened, netns+"|"+iface)
 	src := &oneFrameSource{closed: make(chan struct{})}
 	o.sources = append(o.sources, src)
 	return src, nil

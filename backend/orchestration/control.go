@@ -48,7 +48,8 @@ type Control interface {
 	// Resume thaws every node of a paused scenario, bringing it back to running; when
 	// one cannot be thawed the scenario stays paused.
 	Resume(ctx context.Context, scenarioID string) error
-	// Status reports a scenario's phase and, while it runs, its nodes and its run.
+	// Status reports a scenario's phase and, while it runs, its nodes, its run and its
+	// wired links.
 	Status(ctx context.Context, scenarioID string) (session.Status, error)
 	// Events streams the events of a scenario that is starting, runs or is
 	// stopping, from the first of its deploy; the channel closes when it has stopped.
@@ -63,11 +64,11 @@ type Control interface {
 	StopNode(ctx context.Context, scenarioID, node string) error
 	// ResetNode starts one node again from its image, erasing what it wrote.
 	ResetNode(ctx context.Context, scenarioID, node string) error
-	// ConditionLink changes, on a running scenario's wired link ending at
+	// ConditionLink changes, on a running or paused scenario's wired link ending at
 	// node's iface, what the frames leaving (outbound) and arriving at
-	// (inbound) that endpoint are subjected to, until teardown; a zero value
-	// lifts a direction's conditioning.
-	ConditionLink(ctx context.Context, scenarioID, node, iface string, outbound, inbound schema.Conditioning) error
+	// (inbound) that endpoint are subjected to, until teardown; nil leaves a
+	// direction as it is, and a zero value lifts its conditioning.
+	ConditionLink(ctx context.Context, scenarioID, node, iface string, outbound, inbound *schema.Conditioning) error
 	// Snapshot saves a vm node's running guest state under name (QEMU savevm).
 	Snapshot(ctx context.Context, scenarioID, node, name string) error
 	// RestoreSnapshot loads a vm node's snapshot previously written by
@@ -82,8 +83,9 @@ type Control interface {
 	Display(ctx context.Context, scenarioID, node string) (session.ShellSession, error)
 	// Metrics reports one node's observed resource usage.
 	Metrics(ctx context.Context, scenarioID, node string) (session.NodeMetrics, error)
-	// SignalDiagnostics reports an electrical signal's current value.
-	SignalDiagnostics(ctx context.Context, scenarioID, signalID string) (session.SignalDiagnostics, error)
+	// ReadSignals returns the signals signalIDs of a running scenario, all of them when
+	// there are none, by id and as they are at one instant.
+	ReadSignals(ctx context.Context, scenarioID string, signalIDs []string) (map[string]session.Signal, error)
 	// ListDockerResources lists every Docker resource on the host, with sizes.
 	ListDockerResources(ctx context.Context) (DockerInventory, error)
 	// PruneDocker removes the host's unused resources of kind.

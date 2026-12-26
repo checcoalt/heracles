@@ -161,8 +161,8 @@ func deployGooseOpenPLC(t *testing.T) gooseOpenPLCEnv {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, []schema.Node{plc, ctl}, nil)
-	if _, faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, []schema.Node{plc, ctl}, nil, nil)
+	if faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
 		t.Fatalf("wire link: %v", faults)
 	}
 	t.Cleanup(func() {
@@ -340,8 +340,8 @@ func TestGooseSubscriberStopsUnderTraffic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if _, faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil, nil)
+	if faults := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); len(faults) != 0 {
 		t.Fatalf("wire link: %v", faults)
 	}
 	defer func() {

@@ -55,6 +55,8 @@ export {
   PanelLeftClose as CollapseNavIcon,
   PanelLeftOpen as ExpandNavIcon,
   Activity as ActivityIcon,
+  SlidersHorizontal as ConditionedIcon,
+  Zap as AlteredIcon,
   Stethoscope as DiagnosticsNavIcon,
   ScanEye as ObservedRunsIcon,
   Bot as AssistantIcon,

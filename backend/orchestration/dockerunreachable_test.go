@@ -13,7 +13,6 @@ import (
 	"heracles/backend/orchestration/session"
 
 	"heracles/backend/adapters/docker"
-	"heracles/backend/schema"
 )
 
 // linkedDemo is a two-node scenario with one wired link, so every operation
@@ -90,7 +89,7 @@ func runningOperations() []runningOperation {
 		{name: "StopNode", call: func(ctx context.Context, o *Orchestrator) error { return o.StopNode(ctx, "demo", "rtu") }},
 		{name: "ResetNode", call: func(ctx context.Context, o *Orchestrator) error { return o.ResetNode(ctx, "demo", "rtu") }},
 		{name: "ConditionLink", call: func(ctx context.Context, o *Orchestrator) error {
-			return o.ConditionLink(ctx, "demo", "rtu", "eth1", schema.Conditioning{}, schema.Conditioning{})
+			return o.ConditionLink(ctx, "demo", "rtu", "eth1", nil, nil)
 		}},
 		{name: "Shell", call: func(ctx context.Context, o *Orchestrator) error {
 			_, err := o.Shell(ctx, "demo", "rtu")

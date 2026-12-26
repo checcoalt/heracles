@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { FAR_NODES, LINKS, NEAR_BUSES, NEAR_NODES, PLANT, PLC } from './sampleTopology';
-import { TopologyScene } from './TopologyScene';
+import { TopologyScene, linkKey } from './TopologyScene';
 
 const meta = {
   title: 'Screens/Scenario editor/Topology/TopologyScene',
@@ -30,6 +30,18 @@ export const SelectedLink: Story = {
   args: {
     links: LINKS.map((l, i) => (i === 0 ? { ...l, selected: true } : l)),
     nodes: NEAR_NODES.map((n) => ({ ...n, selected: false })),
+  },
+};
+
+/** Marks on links: one the scenario conditions, one changed while running. */
+export const ConditionedLinks: Story = {
+  args: {
+    linkMarks: new Map(
+      LINKS.slice(0, 2).map((l, i) => [
+        linkKey(l),
+        i === 0 ? ('conditioned' as const) : ('altered' as const),
+      ]),
+    ),
   },
 };
 

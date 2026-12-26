@@ -51,7 +51,7 @@ type fakeControl struct {
 	logsFn          func(context.Context, string, string, bool, int) (io.ReadCloser, error)
 	restartFn       func(context.Context, string, string) error
 	stopNodeFn      func(context.Context, string, string) error
-	conditionLinkFn func(context.Context, string, string, string, schema.Conditioning, schema.Conditioning) error
+	conditionLinkFn func(context.Context, string, string, string, *schema.Conditioning, *schema.Conditioning) error
 	resetNodeFn     func(context.Context, string, string) error
 	snapshotFn      func(context.Context, string, string, string) error
 	restoreFn       func(context.Context, string, string, string) error
@@ -60,7 +60,7 @@ type fakeControl struct {
 	shellFn         func(context.Context, string, string) (session.ShellSession, error)
 	displayFn       func(context.Context, string, string) (session.ShellSession, error)
 	metricsFn       func(context.Context, string, string) (session.NodeMetrics, error)
-	signalDiagFn    func(context.Context, string, string) (session.SignalDiagnostics, error)
+	readSignalsFn   func(context.Context, string, []string) (map[string]session.Signal, error)
 	// configView is GetConfig's answer, and PutConfig's unless putConfigFn fails
 	configView     orchestration.ConfigView
 	putConfigFn    func(context.Context, map[string]string, map[string][]string, []string) error
@@ -165,7 +165,7 @@ func (f *fakeControl) StopNode(ctx context.Context, id, node string) error {
 	return nil
 }
 
-func (f *fakeControl) ConditionLink(ctx context.Context, id, node, iface string, outbound, inbound schema.Conditioning) error {
+func (f *fakeControl) ConditionLink(ctx context.Context, id, node, iface string, outbound, inbound *schema.Conditioning) error {
 	if f.conditionLinkFn != nil {
 		return f.conditionLinkFn(ctx, id, node, iface, outbound, inbound)
 	}
@@ -214,11 +214,11 @@ func (f *fakeControl) Metrics(ctx context.Context, id, node string) (session.Nod
 	return session.NodeMetrics{}, nil
 }
 
-func (f *fakeControl) SignalDiagnostics(ctx context.Context, id, signalID string) (session.SignalDiagnostics, error) {
-	if f.signalDiagFn != nil {
-		return f.signalDiagFn(ctx, id, signalID)
+func (f *fakeControl) ReadSignals(ctx context.Context, id string, ids []string) (map[string]session.Signal, error) {
+	if f.readSignalsFn != nil {
+		return f.readSignalsFn(ctx, id, ids)
 	}
-	return session.SignalDiagnostics{}, nil
+	return nil, nil
 }
 
 func (f *fakeControl) ListDockerResources(ctx context.Context) (orchestration.DockerInventory, error) {
@@ -644,9 +644,11 @@ func TestListOverWire(t *testing.T) {
 }
 
 func TestStatusOverWire(t *testing.T) {
+	link := schema.Link{A: schema.Endpoint{Node: "plc", Iface: "eth1"}, B: schema.Endpoint{Node: "sw", Iface: "eth1"}, AToB: schema.Conditioning{LossPercent: 5}}
 	ctrl := &fakeControl{statusFn: func(context.Context, string) (session.Status, error) {
 		return session.Status{
 			Phase: session.PhaseFailed, Failure: "image not found", RunID: "r1",
+			Links: []session.LinkState{{Deployed: link, Current: schema.Link{A: link.A, B: link.B}}},
 			Nodes: []session.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "exited", Health: "unhealthy", ExitCode: 3, IP: "172.20.0.5"}},
 		}, nil
 	}}
@@ -656,6 +658,7 @@ func TestStatusOverWire(t *testing.T) {
 	}
 	want := &heraclesv1.StatusResponse{
 		Phase: heraclesv1.Phase_PHASE_FAILED, Failure: "image not found", RunId: "r1",
+		Links: []*heraclesv1.LinkState{{Deployed: toProtoLink(link), Current: toProtoLink(schema.Link{A: link.A, B: link.B})}},
 		Nodes: []*heraclesv1.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "exited", Health: "unhealthy", ExitCode: 3, Ip: "172.20.0.5"}},
 	}
 	if !proto.Equal(resp.Msg, want) {
@@ -802,12 +805,12 @@ func TestMetricsOverWire(t *testing.T) {
 }
 
 // TestConditionLinkOverWire checks a change reaches Control with both
-// directions converted, an unset direction as zero, a missing iface is
+// directions converted, an unset one as nil and an empty one as zero, a missing iface is
 // refused before it, and Control's refusals map to their codes.
 func TestConditionLinkOverWire(t *testing.T) {
 	var gotID, gotNode, gotIface string
-	var gotOut, gotIn schema.Conditioning
-	ctrl := &fakeControl{conditionLinkFn: func(_ context.Context, id, node, iface string, out, in schema.Conditioning) error {
+	var gotOut, gotIn *schema.Conditioning
+	ctrl := &fakeControl{conditionLinkFn: func(_ context.Context, id, node, iface string, out, in *schema.Conditioning) error {
 		gotID, gotNode, gotIface, gotOut, gotIn = id, node, iface, out, in
 		switch iface {
 		case "eth9":
@@ -826,8 +829,15 @@ func TestConditionLinkOverWire(t *testing.T) {
 		t.Fatalf("ConditionLink() = %v", err)
 	}
 	wantOut := schema.Conditioning{Delay: 300 * time.Millisecond, LossPercent: 2, RateBitsPerSec: 256000}
-	if gotID != "demo" || gotNode != "rtu" || gotIface != "eth1" || gotOut != wantOut || !gotIn.IsZero() {
+	if gotID != "demo" || gotNode != "rtu" || gotIface != "eth1" || gotOut == nil || *gotOut != wantOut || gotIn != nil {
 		t.Fatalf("args: id=%q node=%q iface=%q out=%+v in=%+v", gotID, gotNode, gotIface, gotOut, gotIn)
+	}
+
+	if _, err := client.ConditionLink(ctx, connect.NewRequest(&heraclesv1.ConditionLinkRequest{ScenarioId: "demo", Node: "rtu", Iface: "eth1", Inbound: &heraclesv1.LinkConditioning{}})); err != nil {
+		t.Fatalf("ConditionLink() = %v", err)
+	}
+	if gotOut != nil || gotIn == nil || !gotIn.IsZero() {
+		t.Fatalf("an empty inbound alone: out=%+v in=%+v, want nil and a clean direction", gotOut, gotIn)
 	}
 
 	// Refusals and their codes
@@ -847,39 +857,35 @@ func TestConditionLinkOverWire(t *testing.T) {
 	}
 }
 
-func TestSignalDiagnosticsOverWire(t *testing.T) {
-	var gotID, gotSignal string
-	ctrl := &fakeControl{signalDiagFn: func(_ context.Context, id, signalID string) (session.SignalDiagnostics, error) {
-		gotID, gotSignal = id, signalID
-		return session.SignalDiagnostics{Value: 3.5, Seq: 7}, nil
+// TestReadSignalsOverWire checks the ids asked for reach the control plane, every field
+// of a signal comes back under its id, and an unknown signal is NotFound.
+func TestReadSignalsOverWire(t *testing.T) {
+	var gotID string
+	var gotIDs []string
+	ctrl := &fakeControl{readSignalsFn: func(_ context.Context, id string, ids []string) (map[string]session.Signal, error) {
+		gotID, gotIDs = id, ids
+		return map[string]session.Signal{"temp": {Value: 3.5, Seq: 7, Writer: "boiler"}, "flow": {}}, nil
 	}}
 	client := newTestClient(t, ctrl)
 
-	resp, err := client.SignalDiagnostics(context.Background(), connect.NewRequest(&heraclesv1.SignalDiagnosticsRequest{ScenarioId: "demo", SignalId: "temp"}))
+	resp, err := client.ReadSignals(context.Background(), connect.NewRequest(&heraclesv1.ReadSignalsRequest{ScenarioId: "demo", SignalIds: []string{"temp", "flow"}}))
 	if err != nil {
-		t.Fatalf("SignalDiagnostics() = %v", err)
+		t.Fatalf("ReadSignals() = %v", err)
 	}
-	if gotID != "demo" || gotSignal != "temp" {
-		t.Errorf("args: id=%q signal=%q", gotID, gotSignal)
+	if gotID != "demo" || !slices.Equal(gotIDs, []string{"temp", "flow"}) {
+		t.Errorf("args: id=%q ids=%q", gotID, gotIDs)
 	}
-	d := resp.Msg
-	if d.GetValue() != 3.5 || d.GetSeq() != 7 {
-		t.Errorf("diagnostics = %+v", d)
-	}
-
-	// An empty signal_id is rejected before reaching the control plane.
-	_, err = client.SignalDiagnostics(context.Background(), connect.NewRequest(&heraclesv1.SignalDiagnosticsRequest{ScenarioId: "demo", SignalId: " "}))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Errorf("SignalDiagnostics empty signal_id: code = %v, want InvalidArgument", connect.CodeOf(err))
+	got := resp.Msg.GetSignals()
+	if temp := got["temp"]; len(got) != 2 || temp.GetValue() != 3.5 || temp.GetSeq() != 7 || temp.GetWriter() != "boiler" || got["flow"].GetSeq() != 0 {
+		t.Errorf("signals = %+v", got)
 	}
 
-	// ErrSignalNotFound maps to NotFound.
-	ctrl.signalDiagFn = func(context.Context, string, string) (session.SignalDiagnostics, error) {
-		return session.SignalDiagnostics{}, session.ErrSignalNotFound
+	ctrl.readSignalsFn = func(context.Context, string, []string) (map[string]session.Signal, error) {
+		return nil, session.ErrSignalNotFound
 	}
-	_, err = client.SignalDiagnostics(context.Background(), connect.NewRequest(&heraclesv1.SignalDiagnosticsRequest{ScenarioId: "demo", SignalId: "missing"}))
+	_, err = client.ReadSignals(context.Background(), connect.NewRequest(&heraclesv1.ReadSignalsRequest{ScenarioId: "demo", SignalIds: []string{"missing"}}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
-		t.Errorf("SignalDiagnostics unknown signal: code = %v, want NotFound", connect.CodeOf(err))
+		t.Errorf("ReadSignals unknown signal: code = %v, want NotFound", connect.CodeOf(err))
 	}
 }
 

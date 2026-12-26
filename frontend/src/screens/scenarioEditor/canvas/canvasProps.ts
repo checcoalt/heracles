@@ -1,5 +1,6 @@
 import { type Status } from '../../../components';
 import { type CanvasApi } from './useCanvas';
+import type { LinkMark } from '../topology/TopologyScene';
 
 export interface TopologyCanvasProps {
   canvas: CanvasApi;
@@ -8,6 +9,8 @@ export interface TopologyCanvasProps {
   /** The images of src/files, by path, and what those the drawings use show. */
   images?: readonly string[];
   pictures?: Readonly<Record<string, string>>;
+  /** The marks of the links, by `linkKey`. */
+  linkMarks?: ReadonlyMap<string, LinkMark>;
   /** Why nothing can change now: selection and navigation only. Absent while it can be edited. */
   locked?: string | undefined;
   /** Double click, Enter or Configure on a node. */

@@ -94,6 +94,7 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         self.snapshots: dict[str, dict[str, int]] = {}
         #: The snapshot each node was last restored to.
         self.restored: dict[str, str] = {}
+        self.signal_reads = 0
 
     def List(self, request: pb.ListRequest, context: Ctx) -> pb.ListResponse:  # noqa: N802
         """List the one scenario at revision rev-7, after ``list_delay`` seconds."""
@@ -140,13 +141,19 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
             context.abort(grpc.StatusCode.INTERNAL, self.left_behind)
         yield pb.Event(message="stopped")
 
-    def SignalDiagnostics(  # noqa: N802
-        self, request: pb.SignalDiagnosticsRequest, context: Ctx
-    ) -> pb.SignalDiagnosticsResponse:
-        """Report a fixed value for any signal of the running scenario."""
+    def ReadSignals(  # noqa: N802
+        self, request: pb.ReadSignalsRequest, context: Ctx
+    ) -> pb.ReadSignalsResponse:
+        """Report every signal, or those asked for, stamped with the count of this read."""
         if not self.running:
             context.abort(grpc.StatusCode.NOT_FOUND, "scenario not running")
-        return pb.SignalDiagnosticsResponse(value=1.5, seq=9)
+        self.signal_reads += 1
+        known = ("level", "flow", "valve")
+        for signal_id in request.signal_ids:
+            if signal_id not in known:
+                context.abort(grpc.StatusCode.NOT_FOUND, f"no signal {signal_id}")
+        read = pb.SignalValue(value=1.5, seq=self.signal_reads)
+        return pb.ReadSignalsResponse(signals=dict.fromkeys(request.signal_ids or known, read))
 
     def ConditionLink(  # noqa: N802
         self, request: pb.ConditionLinkRequest, context: Ctx

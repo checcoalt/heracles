@@ -374,6 +374,21 @@ export function roundedPath(points: readonly Point[], radius = LINK_RADIUS): str
   return d;
 }
 
+/** The middle of a route's longest run, where a mark of the link sits. */
+export function middleOf(points: readonly Point[]): Point {
+  let middle: Point = points[0] ?? [0, 0];
+  let longest = -1;
+  points.slice(1).forEach(([x, y], i) => {
+    const [px, py] = points[i] ?? [x, y];
+    const length = Math.abs(x - px) + Math.abs(y - py);
+    if (length > longest) {
+      longest = length;
+      middle = [(x + px) / 2, (y + py) / 2];
+    }
+  });
+  return middle;
+}
+
 /** The SVG path of the orthogonal link between two ends, its horizontal run on `laneAt` if given. */
 export function linkPath(a: LinkEnd, b: LinkEnd, laneAt?: number): string {
   return roundedPath(orthogonalPoints(a, b, laneAt));

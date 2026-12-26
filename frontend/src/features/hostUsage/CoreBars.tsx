@@ -1,4 +1,4 @@
-import type { CoreUsage } from '../../hooks/useHostUsage';
+import type { CoreUsage } from './types';
 import './CoreBars.css';
 
 const pct = (n: number) => `${String(Math.round(n))}%`;

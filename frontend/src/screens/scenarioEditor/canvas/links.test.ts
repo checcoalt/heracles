@@ -10,8 +10,8 @@ import {
   busNameError,
   conditioningErrors,
   findLink,
-  isConditioned,
   linkAt,
+  linkMarks,
   linkKey,
   linkLabel,
   removeBus,
@@ -47,8 +47,25 @@ describe('links', () => {
   it('keeps only the set fields of a conditioning', () => {
     const after = setConditioning(SAMPLE_MODEL, key, { delayMs: 20 }, {});
     expect(findLink(after, key)?.aToB).toEqual({ delayMs: 20 });
-    expect(isConditioned(findLink(after, key)?.aToB)).toBe(true);
-    expect(isConditioned(findLink(after, key)?.bToA)).toBe(false);
+    expect(findLink(after, key)?.aToB).not.toEqual({});
+    expect(findLink(after, key)?.bToA).toEqual({});
+  });
+
+  it('marks what the canvas conditions, and while it runs only what was deployed and what is in force', () => {
+    const [a, b, c] = SAMPLE_MODEL.links;
+    if (!a || !b || !c) throw new Error('the sample has three links');
+    const ends = ({ a: from, b: to }: typeof a) => ({ a: from, b: to });
+    const onCanvas = [{ ...ends(a), aToB: { delayMs: 20 } }, ends(b)];
+    expect([...linkMarks(onCanvas, undefined)]).toEqual([[linkKey(a), 'conditioned']]);
+    const live = [
+      { deployed: ends(a), current: ends(a) },
+      { deployed: ends(b), current: { ...ends(b), bToA: { lossPercent: 1 } } },
+      { deployed: { ...ends(c), aToB: { delayMs: 5 } }, current: { ...ends(c), aToB: { delayMs: 5 } } },
+    ];
+    expect([...linkMarks(onCanvas, live)]).toEqual([
+      [linkKey(b), 'altered'],
+      [linkKey(c), 'conditioned'],
+    ]);
   });
 
   it('refuses jitter without a delay', () => {

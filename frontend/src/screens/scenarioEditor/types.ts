@@ -15,16 +15,16 @@ export type SidePanelId = 'files' | 'vcs' | 'problems';
 
 export type { LibraryInterface, LibraryType, NodeRuntime } from './topology/types';
 
-/** A tab of the terminal dock: a build or deploy log, a node's log or shell. */
+/** A tab of the terminal dock: a build or deploy log, the live signals, a node's log or shell. */
 export interface TerminalTab {
   id: string;
   label: string;
-  kind: 'build' | 'deploy' | 'logs' | 'shell';
+  kind: 'build' | 'deploy' | 'signals' | 'logs' | 'shell';
   /** The process behind the tab is still running. */
   busy?: boolean;
   /** The process ended with an error. */
   failed?: boolean;
-  /** The records of a build or deploy log; empty for node tabs. */
+  /** The records of a build or deploy log; empty for the other tabs. */
   lines: readonly LogLine[];
   /** The node of a logs or shell tab. */
   node?: string;

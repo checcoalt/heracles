@@ -310,15 +310,11 @@ func (r *Run) RecordNodeExit(ctx context.Context, node string, exitCode int, at 
 	return nil
 }
 
-// RecordConditioning records in run.json a change of a link's
-// conditioning, with At in UTC. The entry counts against the run's budget;
-// past it nothing is recorded and ErrTruncated is returned. ctx carries the
-// logger.
+// RecordConditioning records in run.json a change of a link's conditioning, with At in
+// UTC. It does not count against the run's budget: without it the rest of the run would
+// be misread. ctx carries the logger.
 func (r *Run) RecordConditioning(ctx context.Context, change ConditioningChange) error {
 	change.At = change.At.UTC()
-	if !r.reserveEntry(change) {
-		return ErrTruncated
-	}
 	if err := r.update(func(rec *record) { rec.ConditioningChanges = append(rec.ConditioningChanges, change) }); err != nil {
 		return err
 	}

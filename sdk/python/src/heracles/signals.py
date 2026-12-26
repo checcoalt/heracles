@@ -11,11 +11,12 @@ from datetime import datetime
 
 @dataclass(frozen=True, slots=True)
 class SignalSample:
-    """One signal's value at one sampling step."""
+    """One signal's value at one instant."""
 
     #: The signal's value on the field bus.
     value: float
-    #: The sampling step the value comes from, to tell a fresh read from a repeat.
+    #: The number of writes that produced the value: 0 for a signal never written, and
+    #: the same as before for a repeat.
     seq: int
     #: When the run recorded it, on the wall clock; None for a live reading.
     time: datetime | None = None

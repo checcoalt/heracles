@@ -13,8 +13,6 @@ import (
 
 	"heracles/backend/orchestration/observer"
 	"heracles/backend/orchestration/session"
-
-	"heracles/backend/schema"
 )
 
 // TestOperationsOnAScenarioNotRunning checks every operation that addresses
@@ -32,12 +30,12 @@ func TestOperationsOnAScenarioNotRunning(t *testing.T) {
 		{"Events", func() error { _, err := o.Events(ctx, "ghost"); return err }},
 		{"Logs", func() error { _, err := o.Logs(ctx, "ghost", "n", false, 0); return err }},
 		{"Metrics", func() error { _, err := o.Metrics(ctx, "ghost", "n"); return err }},
-		{"SignalDiagnostics", func() error { _, err := o.SignalDiagnostics(ctx, "ghost", "s"); return err }},
+		{"ReadSignals", func() error { _, err := o.ReadSignals(ctx, "ghost", nil); return err }},
 		{"RestartNode", func() error { return o.RestartNode(ctx, "ghost", "n") }},
 		{"StopNode", func() error { return o.StopNode(ctx, "ghost", "n") }},
 		{"ResetNode", func() error { return o.ResetNode(ctx, "ghost", "n") }},
 		{"ConditionLink", func() error {
-			return o.ConditionLink(ctx, "ghost", "n", "eth0", schema.Conditioning{}, schema.Conditioning{})
+			return o.ConditionLink(ctx, "ghost", "n", "eth0", nil, nil)
 		}},
 		{"Snapshot", func() error { return o.Snapshot(ctx, "ghost", "n", "s1") }},
 		{"RestoreSnapshot", func() error { return o.RestoreSnapshot(ctx, "ghost", "n", "s1") }},
@@ -319,10 +317,10 @@ links:
 	defer func() { _ = destroy(context.Background(), o) }()
 	waitOrchPhase(t, o, session.PhaseRunning)
 
-	if _, err := o.SignalDiagnostics(context.Background(), "demo", "s"); err != nil {
-		t.Fatalf("SignalDiagnostics(s) = %v", err)
+	if _, err := o.ReadSignals(context.Background(), "demo", []string{"s"}); err != nil {
+		t.Fatalf("ReadSignals(s) = %v", err)
 	}
-	if _, err := o.SignalDiagnostics(context.Background(), "demo", "nope"); !errors.Is(err, session.ErrSignalNotFound) {
-		t.Fatalf("SignalDiagnostics(nope) = %v, want session.ErrSignalNotFound", err)
+	if _, err := o.ReadSignals(context.Background(), "demo", []string{"nope"}); !errors.Is(err, session.ErrSignalNotFound) {
+		t.Fatalf("ReadSignals(nope) = %v, want session.ErrSignalNotFound", err)
 	}
 }

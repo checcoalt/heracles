@@ -18,7 +18,7 @@ const (
 type SignalSample struct {
 	// Value is the signal's value on the field bus.
 	Value float64 `json:"value"`
-	// Seq is the sampling step the value comes from.
+	// Seq is the number of writes that produced the value, 0 for a signal never written.
 	Seq uint64 `json:"seq"`
 }
 

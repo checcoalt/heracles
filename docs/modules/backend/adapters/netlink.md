@@ -11,7 +11,7 @@
 classDiagram
     class Client {
         -netemLimit uint32
-        +Create(ctx, LinkSpec) error
+        +Create(ctx, LinkSpec, tapped) error
         +Remove(ctx, LinkSpec) error
         +SetConditioning(ctx, IfaceRef, Conditioning) error
         +AssignAddress(ctx, AddressSpec) error
@@ -34,6 +34,7 @@ classDiagram
         +Routes string list
     }
     class Endpoint {
+        +Bridge string
         +Egress Conditioning
     }
     class LinkSpec {
@@ -41,12 +42,7 @@ classDiagram
         +B Endpoint
     }
     class Conditioning {
-        +Delay Duration
-        +Jitter Duration
-        +LossPercent float64
-        +CorruptPercent float64
-        +RateBitsPerSec uint64
-        +IsZero() bool
+        <<schema>>
     }
     AddressSpec *-- IfaceRef : embeds
     Endpoint *-- AddressSpec : embeds
@@ -59,15 +55,14 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Client` | Holds only the netem queue length (`[ethernet] netem_limit`) every conditioned direction uses; `0` refuses conditioning. |
+| `Client` | Holds only the netem queue length (`[ethernet] netem_limit`) every conditioned direction uses. |
 | `IfaceRef` | One interface in one namespace, named by the namespace's absolute path (`/proc/<pid>/ns/net`). |
 | `AddressSpec` | An `IfaceRef` plus an optional MAC, CIDR address, gateway, and the destinations routed through the gateway (the default route when none). |
-| `Endpoint` | One end of a veth link, or an interface with no cable: an `AddressSpec`, the `Conditioning` of the frames it transmits, and the `Bridge` in its namespace it joins, when that bridge exists. |
+| `Endpoint` | One end of a veth link, or an interface with no cable: an `AddressSpec`, the `schema.Conditioning` of the frames it transmits, and the `Bridge` in its namespace it joins, when that bridge exists. |
 | `LinkSpec` | A veth pair joining endpoints A and B in two different namespaces; A owns the pair. |
-| `Conditioning` | Delay, jitter, loss, corruption and rate of one direction; the zero value is a clean direction. |
 | `MacvlanSpec`, `MoveSpec`, `BridgeSpec` | The three ways of lending a host port: a macvlan over it, the whole interface moved into the node, a bridge inside the node joining it with the node's link veths. |
 
-Every spec has a `Validate` that checks interface names against the kernel's rules (at most 15 characters of alphanumerics, `_`, `.` and `-`, starting with an alphanumeric), absolute namespace paths, CIDRs, and a gateway inside the interface's subnet. `ValidateIfaceName`, `TapName`, `TapPrefix` and `MaxDuration` are exported for scenario validation, the wireless adapter and the capture domain.
+Every spec has a `Validate` that checks interface names against the kernel's rules (at most 15 characters of alphanumerics, `_`, `.` and `-`, starting with an alphanumeric), absolute namespace paths, CIDRs, and a gateway inside the interface's subnet. `ValidateIfaceName` and `TapName` are exported for scenario validation, the wireless adapter and the capture domain.
 
 ## Data flows
 
@@ -75,7 +70,7 @@ Every spec has a `Validate` that checks interface names against the kernel's rul
 
 ```mermaid
 flowchart TD
-    v{"Validate, netem queue configured"} -- fails --> e0["error, nothing created"]
+    v{"Validate"} -- fails --> e0["error, nothing created"]
     v -- ok --> open["open both namespaces"]
     open --> veth{"add the veth pair, each end in its namespace with its name and MAC"}
     veth -- "a name is taken" --> e0
@@ -86,7 +81,7 @@ flowchart TD
     b -- ok --> done["link up"]
 ```
 
-The pair is born with each end in its node's namespace, under its final name and MAC, so neither ever takes a name or an ifindex in the host namespace. Each end is then brought up, addressed and, when its egress is conditioned, conditioned. A failure at any step leaves no interface behind. `Remove` deletes both endpoints and their taps; an interface or a namespace already gone counts as removed, and both ends are tried, because a capture socket can keep a namespace alive after its path vanished.
+The pair is born with each end in its node's namespace, under its final name and MAC, so neither ever takes a name or an ifindex in the host namespace. For a captured link both ends then get a tap, and `Create` calls the `tapped` function it was given while they are still down, so the captures opened there miss no frame. Each end is brought up, addressed and, when its egress is conditioned, conditioned. A failure at any step leaves no interface behind. `Remove` deletes both endpoints and their taps; an interface or a namespace already gone counts as removed, and both ends are tried, because a capture socket can keep a namespace alive after its path vanished.
 
 ### An interface with no cable
 
@@ -102,7 +97,9 @@ flowchart LR
     netem --> wire["veth peer"]
 ```
 
-netem acts on egress only, so each direction is conditioned on the endpoint it leaves from. A capture on the veth would see frames only after netem, so a conditioned endpoint also gets a tap: a dummy interface named `TapName(iface)`, up, with IPv6 address generation off so it never sends frames of its own, fed by a `matchall` mirror on the egress hook. The mirror takes the last filter priority, after the rules a network node's own script adds to clsact. `SetConditioning` replaces a direction's conditioning in place and keeps an existing tap and filter, so no frame is missed; the zero value removes the netem qdisc, the filter and the tap, and leaves clsact to the node's rules.
+netem acts on egress only, so each direction is conditioned on the endpoint it leaves from. A capture on the veth would see frames only after netem, so the ends of a captured link get a tap when they are created: a dummy interface named `TapName(iface)`, which starts with `schema.TapPrefix`, up, with IPv6 address generation off so it never sends frames of its own, fed by a `matchall` mirror on the egress hook. The mirror takes the last filter priority, after the rules a network node's own script adds to clsact. The tap lasts as long as the cable, whatever the conditioning. It costs one copy of each frame's descriptor: nothing measurable up to a few thousand frames per second, and up to a third of the highest rate of small frames a veth reaches.
+
+`SetConditioning` is one request that puts all the values of the direction in its root netem, creating it when there is none. An absent corruption or rate would leave the old one in the kernel, so each is always sent, also as none. The frames already waiting in the netem keep the time they were due at: none is lost, and those sent after a delay was shortened may overtake them. A direction lifted while the link runs keeps a netem that imposes nothing. The first conditioning of a direction that has no netem is the one change that can lose a frame on the cable: the kernel holds the interface's transmission for an instant while it puts the qdisc in, and a frame sent then is dropped, after the tap has recorded it. A netem on every clean cable would avoid it, at a cost on every frame of the run (about a fifth of the highest rate of small frames), so there is none.
 
 ### Lending a host port
 
@@ -120,7 +117,7 @@ A macvlan is born in the node. A passthrough port is moved whole: it travels und
 
 ## Invariants and errors
 
-- Every public method validates its input before any kernel call, and refuses conditioning when the netem queue length is 0.
+- Every public method validates its input before any kernel call; the values given to `SetConditioning` are validated by its caller (`schema.Conditioning.Validate`).
 - `Create`, `CreateUnplugged`, `Macvlan` and `Bridge` leave nothing behind on failure; a host port moved into a node is returned under its original name if its placement fails.
 - `Remove` and `RemoveInNetns` are idempotent: an interface or namespace already gone counts as removed.
 - A gateway route brings a down interface up first; an interface without a gateway keeps its state, so a radio still to be retyped is not raised early.
@@ -129,5 +126,5 @@ A macvlan is born in the node. A passthrough port is moved whole: it travels und
 ## Tests
 
 - T1: `spec_test.go`, `conditioning_test.go` and `links_test.go` cover spec validation, the netlink objects conditioning installs, and the pure helpers (temporary names, address lookups, routes); `client_test.go` checks, without privileges, that every method refuses bad input and that a missing namespace fails or counts as removed.
-- T4: `client_integration_test.go` (`//go:build integration`, root) runs real links with addresses and routes, nothing left behind by a name already taken, conditioning with traffic and the tap, the uncabled interface (address, MAC, no carrier, nothing left behind, replaced by a cable), joining a bridge again, hardware attachment, two lent ports coming back under each other's names, bridge port isolation, and removal after the namespace path vanished.
+- T4: `client_integration_test.go` (`//go:build integration`, root) runs real links with addresses and routes, nothing left behind by a name already taken, conditioning with traffic and the taps, each change replacing every value and losing no frame under way, the uncabled interface (address, MAC, no carrier, nothing left behind, replaced by a cable), joining a bridge again, hardware attachment, two lent ports coming back under each other's names, bridge port isolation, and removal after the namespace path vanished.
 - `client.go` holds only kernel calls; its success paths run only in T4.

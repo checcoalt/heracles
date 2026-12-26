@@ -183,6 +183,10 @@ export function ScenarioEditorScreen({
     notify: toast,
   });
   const { run } = editorRun;
+  const readSignals = useCallback(
+    (signal: AbortSignal) => runCalls.readSignals(scenario.id, signal),
+    [runCalls, scenario.id],
+  );
   const ops = useNodeOps({
     scenario: scenario.id,
     calls: runCalls,
@@ -225,6 +229,12 @@ export function ScenarioEditorScreen({
         onCloseTerminalTab={terminal.onCloseTab}
         onShowTerminalTabs={terminal.onShowTabs}
         connectShell={connectShell}
+        readSignals={readSignals}
+        liveLinks={editorRun.links}
+        onConditionLink={async (a, change) => {
+          await runCalls.conditionLink(scenario.id, a, change);
+          await editorRun.refresh();
+        }}
         onStopNode={ops.onStopNode}
         onStartNode={ops.onStartNode}
         onResetNode={ops.onResetNode}

@@ -84,9 +84,9 @@ const (
 	// ControlServiceConditionLinkProcedure is the fully-qualified name of the ControlService's
 	// ConditionLink RPC.
 	ControlServiceConditionLinkProcedure = "/heracles.v1.ControlService/ConditionLink"
-	// ControlServiceSignalDiagnosticsProcedure is the fully-qualified name of the ControlService's
-	// SignalDiagnostics RPC.
-	ControlServiceSignalDiagnosticsProcedure = "/heracles.v1.ControlService/SignalDiagnostics"
+	// ControlServiceReadSignalsProcedure is the fully-qualified name of the ControlService's
+	// ReadSignals RPC.
+	ControlServiceReadSignalsProcedure = "/heracles.v1.ControlService/ReadSignals"
 	// ControlServiceListDockerResourcesProcedure is the fully-qualified name of the ControlService's
 	// ListDockerResources RPC.
 	ControlServiceListDockerResourcesProcedure = "/heracles.v1.ControlService/ListDockerResources"
@@ -228,15 +228,18 @@ type ControlServiceClient interface {
 	// Metrics reports one node's observed resource usage (CPU, memory, network,
 	// uptime). It blocks briefly while the daemon samples CPU.
 	Metrics(context.Context, *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error)
-	// ConditionLink changes, on a running scenario's wired link, what the
+	// ConditionLink changes, on a running or paused scenario's wired link, what the
 	// frames leaving and arriving at one of its endpoints are subjected to,
-	// until teardown; the scenario's source is untouched. Each change is
-	// recorded in the observer run. A link that is out because one of its nodes
-	// is down answers FAILED_PRECONDITION.
+	// until teardown, also when a node of the link is started again or reset; the
+	// scenario's source is untouched. Status gives the values in force, and the
+	// observer run records each change. Values no link
+	// takes answer INVALID_ARGUMENT, naming the direction; a link that is out because
+	// one of its nodes is down, and any other phase, FAILED_PRECONDITION.
 	ConditionLink(context.Context, *connect.Request[v1.ConditionLinkRequest]) (*connect.Response[v1.ConditionLinkResponse], error)
-	// SignalDiagnostics reports an electrical signal's current value in a
-	// running scenario.
-	SignalDiagnostics(context.Context, *connect.Request[v1.SignalDiagnosticsRequest]) (*connect.Response[v1.SignalDiagnosticsResponse], error)
+	// ReadSignals returns signals of a deployed scenario as they are at one instant: a
+	// node's outputs, which it writes together, are never seen half written. A signal
+	// the scenario lacks is NOT_FOUND.
+	ReadSignals(context.Context, *connect.Request[v1.ReadSignalsRequest]) (*connect.Response[v1.ReadSignalsResponse], error)
 	// ListDockerResources lists every host Docker container, image, volume and
 	// network, with their sizes and the space each kind takes.
 	ListDockerResources(context.Context, *connect.Request[v1.ListDockerResourcesRequest]) (*connect.Response[v1.ListDockerResourcesResponse], error)
@@ -407,10 +410,10 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(controlServiceMethods.ByName("ConditionLink")),
 			connect.WithClientOptions(opts...),
 		),
-		signalDiagnostics: connect.NewClient[v1.SignalDiagnosticsRequest, v1.SignalDiagnosticsResponse](
+		readSignals: connect.NewClient[v1.ReadSignalsRequest, v1.ReadSignalsResponse](
 			httpClient,
-			baseURL+ControlServiceSignalDiagnosticsProcedure,
-			connect.WithSchema(controlServiceMethods.ByName("SignalDiagnostics")),
+			baseURL+ControlServiceReadSignalsProcedure,
+			connect.WithSchema(controlServiceMethods.ByName("ReadSignals")),
 			connect.WithClientOptions(opts...),
 		),
 		listDockerResources: connect.NewClient[v1.ListDockerResourcesRequest, v1.ListDockerResourcesResponse](
@@ -502,7 +505,7 @@ type controlServiceClient struct {
 	listSnapshots        *connect.Client[v1.ListSnapshotsRequest, v1.ListSnapshotsResponse]
 	metrics              *connect.Client[v1.MetricsRequest, v1.NodeMetrics]
 	conditionLink        *connect.Client[v1.ConditionLinkRequest, v1.ConditionLinkResponse]
-	signalDiagnostics    *connect.Client[v1.SignalDiagnosticsRequest, v1.SignalDiagnosticsResponse]
+	readSignals          *connect.Client[v1.ReadSignalsRequest, v1.ReadSignalsResponse]
 	listDockerResources  *connect.Client[v1.ListDockerResourcesRequest, v1.ListDockerResourcesResponse]
 	pruneDocker          *connect.Client[v1.PruneDockerRequest, v1.PruneDockerResponse]
 	removeDockerResource *connect.Client[v1.RemoveDockerResourceRequest, v1.RemoveDockerResourceResponse]
@@ -606,9 +609,9 @@ func (c *controlServiceClient) ConditionLink(ctx context.Context, req *connect.R
 	return c.conditionLink.CallUnary(ctx, req)
 }
 
-// SignalDiagnostics calls heracles.v1.ControlService.SignalDiagnostics.
-func (c *controlServiceClient) SignalDiagnostics(ctx context.Context, req *connect.Request[v1.SignalDiagnosticsRequest]) (*connect.Response[v1.SignalDiagnosticsResponse], error) {
-	return c.signalDiagnostics.CallUnary(ctx, req)
+// ReadSignals calls heracles.v1.ControlService.ReadSignals.
+func (c *controlServiceClient) ReadSignals(ctx context.Context, req *connect.Request[v1.ReadSignalsRequest]) (*connect.Response[v1.ReadSignalsResponse], error) {
+	return c.readSignals.CallUnary(ctx, req)
 }
 
 // ListDockerResources calls heracles.v1.ControlService.ListDockerResources.
@@ -772,15 +775,18 @@ type ControlServiceHandler interface {
 	// Metrics reports one node's observed resource usage (CPU, memory, network,
 	// uptime). It blocks briefly while the daemon samples CPU.
 	Metrics(context.Context, *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error)
-	// ConditionLink changes, on a running scenario's wired link, what the
+	// ConditionLink changes, on a running or paused scenario's wired link, what the
 	// frames leaving and arriving at one of its endpoints are subjected to,
-	// until teardown; the scenario's source is untouched. Each change is
-	// recorded in the observer run. A link that is out because one of its nodes
-	// is down answers FAILED_PRECONDITION.
+	// until teardown, also when a node of the link is started again or reset; the
+	// scenario's source is untouched. Status gives the values in force, and the
+	// observer run records each change. Values no link
+	// takes answer INVALID_ARGUMENT, naming the direction; a link that is out because
+	// one of its nodes is down, and any other phase, FAILED_PRECONDITION.
 	ConditionLink(context.Context, *connect.Request[v1.ConditionLinkRequest]) (*connect.Response[v1.ConditionLinkResponse], error)
-	// SignalDiagnostics reports an electrical signal's current value in a
-	// running scenario.
-	SignalDiagnostics(context.Context, *connect.Request[v1.SignalDiagnosticsRequest]) (*connect.Response[v1.SignalDiagnosticsResponse], error)
+	// ReadSignals returns signals of a deployed scenario as they are at one instant: a
+	// node's outputs, which it writes together, are never seen half written. A signal
+	// the scenario lacks is NOT_FOUND.
+	ReadSignals(context.Context, *connect.Request[v1.ReadSignalsRequest]) (*connect.Response[v1.ReadSignalsResponse], error)
 	// ListDockerResources lists every host Docker container, image, volume and
 	// network, with their sizes and the space each kind takes.
 	ListDockerResources(context.Context, *connect.Request[v1.ListDockerResourcesRequest]) (*connect.Response[v1.ListDockerResourcesResponse], error)
@@ -947,10 +953,10 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 		connect.WithSchema(controlServiceMethods.ByName("ConditionLink")),
 		connect.WithHandlerOptions(opts...),
 	)
-	controlServiceSignalDiagnosticsHandler := connect.NewUnaryHandler(
-		ControlServiceSignalDiagnosticsProcedure,
-		svc.SignalDiagnostics,
-		connect.WithSchema(controlServiceMethods.ByName("SignalDiagnostics")),
+	controlServiceReadSignalsHandler := connect.NewUnaryHandler(
+		ControlServiceReadSignalsProcedure,
+		svc.ReadSignals,
+		connect.WithSchema(controlServiceMethods.ByName("ReadSignals")),
 		connect.WithHandlerOptions(opts...),
 	)
 	controlServiceListDockerResourcesHandler := connect.NewUnaryHandler(
@@ -1057,8 +1063,8 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 			controlServiceMetricsHandler.ServeHTTP(w, r)
 		case ControlServiceConditionLinkProcedure:
 			controlServiceConditionLinkHandler.ServeHTTP(w, r)
-		case ControlServiceSignalDiagnosticsProcedure:
-			controlServiceSignalDiagnosticsHandler.ServeHTTP(w, r)
+		case ControlServiceReadSignalsProcedure:
+			controlServiceReadSignalsHandler.ServeHTTP(w, r)
 		case ControlServiceListDockerResourcesProcedure:
 			controlServiceListDockerResourcesHandler.ServeHTTP(w, r)
 		case ControlServicePruneDockerProcedure:
@@ -1162,8 +1168,8 @@ func (UnimplementedControlServiceHandler) ConditionLink(context.Context, *connec
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.ConditionLink is not implemented"))
 }
 
-func (UnimplementedControlServiceHandler) SignalDiagnostics(context.Context, *connect.Request[v1.SignalDiagnosticsRequest]) (*connect.Response[v1.SignalDiagnosticsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.SignalDiagnostics is not implemented"))
+func (UnimplementedControlServiceHandler) ReadSignals(context.Context, *connect.Request[v1.ReadSignalsRequest]) (*connect.Response[v1.ReadSignalsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.ReadSignals is not implemented"))
 }
 
 func (UnimplementedControlServiceHandler) ListDockerResources(context.Context, *connect.Request[v1.ListDockerResourcesRequest]) (*connect.Response[v1.ListDockerResourcesResponse], error) {

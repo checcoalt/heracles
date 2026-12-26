@@ -5,7 +5,8 @@ import { RerunIcon } from '../../icons';
 import { cpuStreak, HIGH_CPU_SAMPLES, split, toItem, verdictOf } from './diagnosis';
 import { HostSection } from './HostSection';
 import type { CheckResult } from './types';
-import { useHostUsage, type HostUsage } from '../../hooks/useHostUsage';
+import { useSampled, type Sample } from '../../hooks/useSampled';
+import type { HostUsage } from '../../features/hostUsage/types';
 import './DiagnosticsPage.css';
 import { errorMessage } from '../../format/errorMessage';
 import { clock } from '../../format/clock';
@@ -16,7 +17,7 @@ export interface DiagnosticsPageProps {
   /** Runs every host check (DiagnosticsService.RunAll). */
   runAll: () => Promise<readonly CheckResult[]>;
   /** Takes one host usage sample (HostUsageService.Sample); it blocks for the sample window. */
-  sampleHost: () => Promise<HostUsage>;
+  sampleHost: Sample<HostUsage>;
 }
 
 /** Placeholders show only when the first run takes longer than this. */
@@ -115,7 +116,7 @@ export function DiagnosticsPage({ runAll, sampleHost }: DiagnosticsPageProps) {
 
   // Host usage while the page is open and the backend answers, with how long the CPU has been high.
   const down = phase === 'backend';
-  const { usage, staleSince } = useHostUsage(sampleHost, !down);
+  const { value: usage, readAt, state } = useSampled(sampleHost, !down);
   const [counted, setCounted] = useState(usage);
   if (usage && usage !== counted) {
     setCounted(usage);
@@ -171,7 +172,12 @@ export function DiagnosticsPage({ runAll, sampleHost }: DiagnosticsPageProps) {
       ) : (
         <Banner title="Checking the host.">It takes a few seconds. Nothing here changes the host.</Banner>
       )}
-      <HostSection usage={usage} cpuHigh={cpuHighFor >= HIGH_CPU_SAMPLES} staleSince={staleSince} />
+      <HostSection
+        usage={usage}
+        cpuHigh={cpuHighFor >= HIGH_CPU_SAMPLES}
+        failed={state === 'failed'}
+        readAt={readAt}
+      />
       {groups === null ? (
         skeleton && (
           <section className="sc-diag-group" aria-label="Checks" aria-busy="true">

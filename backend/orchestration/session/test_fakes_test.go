@@ -447,10 +447,10 @@ type recordingLinker struct {
 // conditionCall is one recorded SetConditioning call.
 type conditionCall struct {
 	nsPath, iface string
-	c             netlink.Conditioning
+	c             schema.Conditioning
 }
 
-func (l *recordingLinker) Create(_ context.Context, spec netlink.LinkSpec) error {
+func (l *recordingLinker) Create(_ context.Context, spec netlink.LinkSpec, tapped func()) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.onCreate != nil {
@@ -461,6 +461,9 @@ func (l *recordingLinker) Create(_ context.Context, spec netlink.LinkSpec) error
 	}
 	if err := errors.Join(l.plug(spec.A.IfaceRef, "cable"), l.plug(spec.B.IfaceRef, "cable")); err != nil {
 		return err
+	}
+	if tapped != nil {
+		tapped()
 	}
 	l.created = append(l.created, spec)
 	return nil
@@ -525,7 +528,7 @@ func (l *recordingLinker) Remove(_ context.Context, spec netlink.LinkSpec) error
 
 // SetConditioning records each conditioning change, failing with
 // conditionErr when set.
-func (l *recordingLinker) SetConditioning(_ context.Context, ref netlink.IfaceRef, c netlink.Conditioning) error {
+func (l *recordingLinker) SetConditioning(_ context.Context, ref netlink.IfaceRef, c schema.Conditioning) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.conditionErr != nil {
@@ -636,16 +639,16 @@ type fakeAttacher struct {
 	netnses   map[string]string
 }
 
-func (f *fakeAttacher) Attach(_ context.Context, netnsByNode map[string]string, report func(string)) ([]schema.Link, []medium.Fault) {
+func (f *fakeAttacher) Attach(_ context.Context, netnsByNode map[string]string, report func(string)) []medium.Fault {
 	f.called = true
 	f.netnses = netnsByNode
 	if f.progress != "" {
 		report(f.progress)
 	}
 	if f.err != nil {
-		return nil, []medium.Fault{{Err: f.err}}
+		return []medium.Fault{{Err: f.err}}
 	}
-	return nil, nil
+	return nil
 }
 
 // DetachNode fails with detachErr, if set.
