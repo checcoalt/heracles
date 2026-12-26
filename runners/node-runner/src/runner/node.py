@@ -721,8 +721,9 @@ class NodeRuntime:
         """Pull, step and push on the grid ``start_ns + k * dt`` until stopped.
 
         The first step is the first grid instant not yet passed, so a late or
-        restarted node keeps the scenario's phase. An overrun skips the grid
-        instants it missed instead of bursting to catch up.
+        restarted node keeps the scenario's phase. An overrun, or a wait a pause
+        makes too long, skips the grid instants it missed instead of bursting to
+        catch up.
         """
         period_ns = round(self._stepper.dt * _NS_PER_SECOND)
         timing = StepTiming(start_ns, period_ns)
@@ -735,6 +736,8 @@ class NodeRuntime:
         next_log = 0
         while True:
             woke = time.monotonic_ns()
+            # Woken more than a period late, by a pause say, it takes the step of the last instant
+            deadline += (woke - deadline) // period_ns * period_ns
             self._bus.pull()
             read = time.monotonic_ns()
             self._stepper.step()

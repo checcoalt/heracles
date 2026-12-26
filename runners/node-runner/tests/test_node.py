@@ -1240,6 +1240,30 @@ def test_loop_logs_each_step_timing_against_the_grid(
     assert all(line["period_us"] == 100_000 for line in lines)
 
 
+def test_a_step_frozen_past_its_instant_belongs_to_the_last_one_passed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A wait a pause makes long ends in a step of the last instant passed; the rest are missed."""
+
+    class _FrozenClock(_SteppedClock):
+        def get(self, timeout: float) -> None:
+            super().get(timeout)
+            if len(self.waits) == 2:
+                self.now_ns += 930 * _MS
+
+    clock = _FrozenClock(now_ns=1000 * _MS, waits=3)
+    monkeypatch.setattr("runner.node.time.monotonic_ns", clock.monotonic_ns)
+    runtime = _timed_runtime(clock, [10, 10, 10])
+    runtime._io_interval_ns = 0
+    with caplog.at_level("INFO", logger="runner.controller"):
+        runtime._loop(1050 * _MS, None)
+    lines = [r.__dict__ for r in caplog.records if r.getMessage() == "step timing"]
+    # due at 1150 (k 1), it wakes at 2080: a step of 2050 (k 10), then 2150 (k 11)
+    assert [line["k0"] for line in lines] == [0, 10, 11]
+    assert [line["late_us"] for line in lines] == [[0], [30_000], [0]]
+    assert [line["missed"] for line in lines] == [0, 9, 0]
+
+
 def test_loop_stopped_before_the_start_never_steps(monkeypatch: pytest.MonkeyPatch) -> None:
     """A stop during the wait for the first step ends the loop with no step taken."""
     clock = _SteppedClock(now_ns=1000 * _MS, waits=0)

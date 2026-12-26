@@ -142,7 +142,10 @@ before the start instant), connects to the bus, publishes the initial sensors of
 plant, and blocks in `WAIT_START` until the backend sets the scenario's start instant on
 CLOCK_MONOTONIC. A controller's first step therefore reads the initial sensors, not zeros, of every
 plant ready by the start. The loop then runs pull, step and push on the grid `start_ns + k * dt`. The first step is the first grid instant not yet passed, so a late or restarted
-node keeps the scenario's phase; an overrun skips the instants it missed instead of bursting. Stacks
+node keeps the scenario's phase; an overrun skips the instants it missed instead of bursting. A node
+frozen while it waits, by a pause or by the host, takes one step as soon as it wakes, that of the last
+instant passed; after its first step, `step timing` counts the instants in between as `missed`, a
+pause's included. Stacks
 start right after the first step, so no client ever reads a value the runtime has not computed.
 Every part is released however `run` ends, and a failing release is a WARN line, not an error.
 
