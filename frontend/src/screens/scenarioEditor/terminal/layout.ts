@@ -1,20 +1,46 @@
-import type { TerminalTab } from '../types';
+import type { NodeTabKind, TerminalTab } from '../types';
 
-/** The id of a node's logs or shell tab: the screen opens tabs under these ids. */
-export function nodeTabId(node: string, kind: 'logs' | 'shell'): string {
-  return `${node}-${kind}`;
+/**
+ * A new tab of `kind` for a node, empty until its stream or its shell writes to it: "plc-1 shell", or
+ * "plc-1 shell 2" beside one that is open, the first number that is free.
+ */
+export function newTab(tabs: readonly TerminalTab[], node: string, kind: NodeTabKind): TerminalTab {
+  const first: TerminalTab = {
+    id: `${node}-${kind}`,
+    label: `${node} ${kind}`,
+    kind,
+    node,
+    lines: [],
+    text: [],
+  };
+  let tab = first;
+  for (let n = 2; tabs.some((t) => t.id === tab.id); n += 1)
+    tab = { ...first, id: `${first.id}-${String(n)}`, label: `${first.label} ${String(n)}` };
+  return tab;
 }
 
-/** Deploy and Build: they stay first, in the first group, and cannot be closed. */
+/** The tab of `kind` a node has open, the first of several shells, or a new one. */
+export function tabFor(tabs: readonly TerminalTab[], node: string, kind: NodeTabKind): TerminalTab {
+  return tabs.find((t) => t.node === node && t.kind === kind) ?? newTab(tabs, node, kind);
+}
+
+/** Deploy, Build and Signals: they stay first, in the first group, and cannot be closed. */
 export function isFixed(tab: TerminalTab): boolean {
-  return tab.kind === 'deploy' || tab.kind === 'build';
+  return tab.kind === 'deploy' || tab.kind === 'build' || tab.kind === 'signals';
 }
 
-const FIXED_ORDER: Record<TerminalTab['kind'], number> = { deploy: 0, build: 1, logs: 2, shell: 2 };
+const FIXED_ORDER: Record<TerminalTab['kind'], number> = {
+  deploy: 0,
+  build: 1,
+  signals: 2,
+  logs: 3,
+  shell: 3,
+  conversation: 3,
+};
 
 /**
  * The two groups: the tabs moved to the second group, in the order they were moved, and the
- * others in the first, Deploy and Build leading. An empty second group means a single group.
+ * others in the first, Deploy, Build and Signals leading. An empty second group means a single group.
  */
 export function splitGroups(
   tabs: readonly TerminalTab[],

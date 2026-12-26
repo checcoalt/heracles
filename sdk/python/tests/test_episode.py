@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 
 import grpc
@@ -10,6 +11,7 @@ import pytest
 import heracles
 from conftest import Backend
 from heracles import EpisodeFailedError
+from heracles.run import split_lines
 
 
 def scenario(backend: Backend) -> heracles.Scenario:
@@ -30,11 +32,17 @@ def test_episode_deploys_and_always_tears_down(backend: Backend) -> None:
 
 
 def test_episode_reads_signals_live(backend: Backend) -> None:
-    """A running episode reads one or several signals now."""
+    """A running episode reads one, several or all signals, each time in one request."""
     with scenario(backend).episode() as ep:
         level = ep.signal("level")
-        assert (level.value, level.seq, level.time) == (1.5, 9, None)
-        assert set(ep.signals(["level", "flow"])) == {"level", "flow"}
+        assert (level.value, level.seq, level.time) == (1.5, 1, None)
+        assert {i: s.seq for i, s in ep.signals(["level", "flow"]).items()} == {
+            "level": 2,
+            "flow": 2,
+        }
+        assert {i: s.seq for i, s in ep.signals().items()} == {"level": 3, "flow": 3, "valve": 3}
+        with pytest.raises(heracles.NotFoundError):
+            ep.signals(["level", "ghost"])
 
 
 def test_episode_run_is_readable_after_teardown(backend: Backend) -> None:
@@ -166,7 +174,17 @@ def test_episode_conditions_a_link(backend: Backend) -> None:
     sent = backend.control.conditioned[0]
     assert (sent.scenario_id, sent.node, sent.iface) == ("demo", "rtu", "eth1")
     assert heracles.Conditioning.from_proto(sent.outbound) == uplink
-    assert not sent.HasField("inbound")
+    assert sent.HasField("inbound")
+    assert heracles.Conditioning.from_proto(sent.inbound).is_clean()
+
+
+def test_a_direction_given_as_none_is_left_alone(backend: Backend) -> None:
+    """None leaves a direction out of the request, which the backend then does not touch."""
+    with scenario(backend).episode() as ep:
+        ep.condition_link("rtu", "eth1", outbound=None)
+    sent = backend.control.conditioned[0]
+    assert not sent.HasField("outbound")
+    assert sent.HasField("inbound")
 
 
 def test_conditioning_an_unknown_link_fails(backend: Backend) -> None:
@@ -241,7 +259,7 @@ def test_snapshot_restore_and_list(backend: Backend) -> None:
             )
         ]
     assert backend.control.restored == {"vm1": "clean"}
-    for rpc in ("Snapshot", "RestoreSnapshot"):
+    for rpc in ("Snapshot", "RestoreSnapshot", "ListSnapshots"):
         assert backend.control.deadlines[rpc] == pytest.approx(heracles.LIFECYCLE_TIMEOUT, abs=2)
 
 
@@ -259,3 +277,69 @@ def test_snapshot_refusals(
     """An all-digit name and a node that is not a vm are refused with their own errors."""
     with scenario(backend).episode() as ep, pytest.raises(error):
         ep.snapshot(node, name)
+
+
+def test_restore_of_an_unknown_snapshot_is_not_found(backend: Backend) -> None:
+    """Restoring a name the guest does not hold says so."""
+    with scenario(backend).episode() as ep, pytest.raises(heracles.NotFoundError):
+        ep.restore("vm1", "typo")
+
+
+def test_log_yields_lines(backend: Backend) -> None:
+    """Lines and characters cut between two chunks arrive whole, and so does an open last line."""
+    text = "one\n\ncitt\u00e0 two\nlast"
+    data = text.encode()
+    backend.control.log = [data[i : i + 1] for i in range(len(data))]
+    with scenario(backend).episode() as ep:
+        assert list(ep.log("plc", tail=5)) == ["one", "", "citt\u00e0 two", "last"]
+    request = backend.control.log_requests[0]
+    assert (request.scenario_id, request.node, request.follow, request.tail) == (
+        "demo",
+        "plc",
+        False,
+        5,
+    )
+
+
+def test_log_drops_the_carriage_return_of_a_serial_console(backend: Backend) -> None:
+    """One carriage return before a line end goes, wherever the log is cut; any other stays."""
+    backend.control.log = [b"boot\r", b"\n50%\r60%\r\n", b"two\r\r\nlogin:\r"]
+    with scenario(backend).episode() as ep:
+        assert list(ep.log("vm1")) == ["boot", "50%\r60%", "two\r", "login:"]
+
+
+def test_log_refuses_a_line_past_the_limit(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A line that never ends is an error once it is past the limit, after the lines before it."""
+    monkeypatch.setattr("heracles.run.MAX_READ_BYTES", 8)
+    backend.control.log = [b"one\n1234", b"5678", b"9"]
+    with scenario(backend).episode() as ep:
+        lines = ep.log("plc")
+        assert next(lines) == "one"
+        with pytest.raises(heracles.HeraclesError, match="a line exceeds 8 bytes"):
+            next(lines)
+
+
+def test_log_joins_a_long_line_in_linear_time() -> None:
+    """A long line in many chunks is not copied and searched again at each of them."""
+    start = time.monotonic()
+    assert [len(line) for line in split_lines([b"x" * 1024] * 40_000)] == [40_000 * 1024]
+    assert time.monotonic() - start < 5
+
+
+def test_log_replaces_what_is_not_utf8(backend: Backend) -> None:
+    """A byte that is no character is shown as one, not an error."""
+    backend.control.log = [b"citt\xe0 ok\nnext\n"]
+    with scenario(backend).episode() as ep:
+        assert list(ep.log("plc")) == ["citt\ufffd ok", "next"]
+
+
+def test_followed_log_is_live_and_ends_with_its_iterator(backend: Backend) -> None:
+    """A followed log yields each line as it comes; closing the iterator ends the call."""
+    backend.control.log = [b"one\n", b"two\n"]
+    with scenario(backend).episode() as ep:
+        lines = ep.log("plc", follow=True)
+        assert [next(lines), next(lines)] == ["one", "two"]
+        lines.close()
+        assert backend.control.log_released.wait(10)

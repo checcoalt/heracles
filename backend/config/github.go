@@ -114,8 +114,8 @@ func (g GitHub) validate() error {
 	}
 	// The tab receives the poll intervals in whole milliseconds.
 	return cmp.Or(
-		atLeastMillisecond("github.session_poll_interval", g.SessionPollInterval),
-		atLeastMillisecond("github.attempt_poll_interval", g.AttemptPollInterval),
+		wholeMilliseconds("github.session_poll_interval", g.SessionPollInterval),
+		wholeMilliseconds("github.attempt_poll_interval", g.AttemptPollInterval),
 	)
 }
 

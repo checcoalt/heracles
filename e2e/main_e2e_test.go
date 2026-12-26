@@ -234,20 +234,20 @@ func waitFor(timeout, interval time.Duration, check func() bool) bool {
 }
 
 // signalValue reads signal's current value in scenario id.
-func signalValue(t *testing.T, srv *harness.Server, id, signal string) *heraclesv1.SignalDiagnosticsResponse {
+func signalValue(t *testing.T, srv *harness.Server, id, signal string) *heraclesv1.SignalValue {
 	t.Helper()
-	resp, err := srv.Control.SignalDiagnostics(context.Background(), connect.NewRequest(&heraclesv1.SignalDiagnosticsRequest{ScenarioId: id, SignalId: signal}))
+	resp, err := srv.Control.ReadSignals(context.Background(), connect.NewRequest(&heraclesv1.ReadSignalsRequest{ScenarioId: id, SignalIds: []string{signal}}))
 	if err != nil {
-		t.Fatalf("SignalDiagnostics(%s): %v", signal, err)
+		t.Fatalf("ReadSignals(%s): %v", signal, err)
 	}
-	return resp.Msg
+	return resp.Msg.GetSignals()[signal]
 }
 
 // waitSignal waits up to timeout for signal in scenario id to satisfy ok,
 // failing the test with the last value otherwise.
 func waitSignal(t *testing.T, srv *harness.Server, id, signal string, timeout time.Duration, ok func(float64) bool) {
 	t.Helper()
-	var last *heraclesv1.SignalDiagnosticsResponse
+	var last *heraclesv1.SignalValue
 	if !waitFor(timeout, 500*time.Millisecond, func() bool {
 		last = signalValue(t, srv, id, signal)
 		return last.GetSeq() > 0 && ok(last.GetValue())
@@ -270,8 +270,10 @@ func nodeLog(t *testing.T, srv *harness.Server, id, node string) string {
 	}
 	var sb strings.Builder
 	for stream.Receive() {
-		sb.WriteString(stream.Msg().GetText())
-		sb.WriteString("\n")
+		sb.Write(stream.Msg().GetChunk())
+	}
+	if err := stream.Err(); err != nil {
+		t.Fatalf("Logs(%s): %v", node, err)
 	}
 	return sb.String()
 }

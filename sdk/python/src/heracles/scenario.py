@@ -19,11 +19,13 @@ class Status:
     #: The run of the current deploy; empty when the scenario is not deployed or the
     #: deploy does not record.
     run_id: str
+    #: Why the observer paused the scenario, on a disk nearly full; empty otherwise.
+    pause_reason: str = ""
 
 
 @dataclass(frozen=True)
 class Problem:
-    """One reason the scenario cannot deploy as it stands, from ``Scenario.check``."""
+    """One error or warning about the scenario as it stands, from ``Scenario.check``."""
 
     #: The stable snake_case id of the rule, such as ``secret_unset`` or ``host_port_taken``.
     code: str
@@ -39,6 +41,8 @@ class Problem:
     message: str
     #: What to do, in one sentence.
     remedy: str
+    #: ``error``, which a deploy is refused for, or ``warning``, which it goes on with.
+    severity: str
 
     @classmethod
     def from_proto(cls, msg: control_pb2.ScenarioProblem) -> Problem:
@@ -52,6 +56,9 @@ class Problem:
             section=msg.section,
             message=msg.message,
             remedy=msg.remedy,
+            severity=_enum_word(
+                control_pb2.ProblemSeverity.Name(msg.severity), "PROBLEM_SEVERITY_"
+            ),
         )
 
 
@@ -117,16 +124,18 @@ class Scenario:
         request = control_pb2.StatusRequest(scenario_id=self.id)
         r = self._conn.call(self._conn.control.Status, request)
         phase = _enum_word(control_pb2.Phase.Name(r.phase), "PHASE_")
-        return Status(phase=Phase(phase), run_id=r.run_id)
+        return Status(phase=Phase(phase), run_id=r.run_id, pause_reason=r.pause_reason)
 
     def check(self) -> list[Problem]:
-        """Return what would stop the scenario from deploying; empty when nothing would."""
+        """Return the errors a deploy would be refused for, then the warnings it goes on with."""
         request = control_pb2.CheckScenarioRequest(scenario_id=self.id)
         response = self._conn.call(self._conn.control.CheckScenario, request)
         return [Problem.from_proto(p) for p in response.problems]
 
     def node_signals(self, node: str) -> list[NodeSignal]:
         """Return the signals ``node`` declares in its code, read from the sources at rest.
+
+        An input that a binding of the node writes is left out: it is not read from the field bus.
 
         Raises:
             NotFoundError: When the scenario has no such node.
@@ -179,8 +188,12 @@ class Scenario:
         return Run(self._conn, self.id, run_id)
 
     def delete_runs(self, run_ids: list[str]) -> Pruned:
-        """Delete runs of the scenario by id; nothing is deleted if any is refused."""
-        return delete_runs(self._conn, [(self.id, run_id) for run_id in run_ids], None)
+        """Delete runs of the scenario by id.
+
+        Nothing is deleted if one is in progress (FailedPreconditionError); one already
+        gone counts as deleted.
+        """
+        return delete_runs(self._conn, [(self.id, run_id) for run_id in run_ids])
 
 
 def _enum_word(name: str, prefix: str) -> str:

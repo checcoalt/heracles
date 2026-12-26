@@ -29,8 +29,8 @@ export const GENERATE = {
   passphrase: () => randomSecret(24),
   /** WEP-104 takes exactly 13 characters. */
   wepKey: () => randomSecret(13),
-  /** An OSPF MD5 key holds at most 16 characters. */
-  ospfKey: () => randomSecret(16),
+  /** An OSPF MD5 key and a RIP password hold at most 16 characters. */
+  routingKey: () => randomSecret(16),
   radiusSecret: () => randomSecret(32),
   /** A WireGuard private key is 32 random bytes; wg clamps them when it reads the key. */
   wireguardKey: () => randomBase64(32),

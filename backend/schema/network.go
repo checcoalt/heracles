@@ -1,6 +1,8 @@
 package schema
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -24,6 +26,11 @@ type Link struct {
 func (l Link) Conditioned() bool {
 	return !l.AToB.IsZero() || !l.BToA.IsZero()
 }
+
+// TapPrefix starts the name of the interfaces the captures of a run read what a node
+// sends from (netlink.TapName). They live beside the node's own, whose names must not
+// start with it, and are no part of its network.
+const TapPrefix = "htx-"
 
 // Kind reports which medium owns l: wifi when it joins two radios, ethernet
 // otherwise.
@@ -57,6 +64,33 @@ type Conditioning struct {
 // IsZero reports whether c imposes nothing.
 func (c Conditioning) IsZero() bool {
 	return c == Conditioning{}
+}
+
+// Validate returns the first reason a direction cannot impose c, or nil.
+func (c Conditioning) Validate() error {
+	if c.Delay < 0 || c.Delay > MaxConditioningDuration {
+		return fmt.Errorf("delay %s must be between 0 and %s", c.Delay, MaxConditioningDuration)
+	}
+	if c.Jitter < 0 || c.Jitter > MaxConditioningDuration {
+		return fmt.Errorf("jitter %s must be between 0 and %s", c.Jitter, MaxConditioningDuration)
+	}
+	if c.Jitter > 0 && c.Delay == 0 {
+		return errors.New("jitter needs a delay")
+	}
+
+	// Probabilities are percentages; the negated form also rejects NaN
+	if !(c.LossPercent >= 0 && c.LossPercent <= 100) {
+		return fmt.Errorf("loss %v must be a percentage between 0 and 100", c.LossPercent)
+	}
+	if !(c.CorruptPercent >= 0 && c.CorruptPercent <= 100) {
+		return fmt.Errorf("corrupt %v must be a percentage between 0 and 100", c.CorruptPercent)
+	}
+
+	// The kernel caps in bytes per second: a lower rate would mean no cap
+	if c.RateBitsPerSec > 0 && c.RateBitsPerSec < 8 {
+		return fmt.Errorf("rate %d must be at least 8 bit/s", c.RateBitsPerSec)
+	}
+	return nil
 }
 
 // LinkKind identifies which domain medium package owns a link.
@@ -274,7 +308,9 @@ type NetworkDeviceConfig struct {
 	VPN      *VpnConfig
 	// Routing is the node's dynamic routing and VRRP, run by FRR; it implies
 	// Router.
-	Routing     *RoutingConfig
+	Routing *RoutingConfig
+	// CustomLines are shell lines run at the end of the node's script, before
+	// its links are wired; one that fails stops the node.
 	CustomLines []string
 }
 

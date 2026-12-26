@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 	"heracles/backend/adapters/nftables"
 	"heracles/backend/adapters/socketcan"
 	"heracles/backend/config"
+	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/logging"
 	"heracles/backend/orchestration/sources"
@@ -68,10 +70,6 @@ type recordingDeployer struct {
 	execCalls      int
 	execReadyAfter int
 	execFatal      bool
-	// noShell makes every FindShell candidate probe (a distinct Exec shape,
-	// `test -x <path>`) report "not present", independent of the vm-readiness
-	// scripting above.
-	noShell bool
 	// OpenShell scripting: openShellErr fails every call; otherwise each call
 	// returns a fresh fakeShellSession, recorded in shellSessions/shellArgv.
 	openShellErr  error
@@ -272,21 +270,12 @@ func (d *recordingDeployer) RemoveByLabels(ctx context.Context, labels map[strin
 	return 0, d.daemon()
 }
 
-func (d *recordingDeployer) Exec(_ context.Context, _ string, argv []string) (int, string, error) {
+func (d *recordingDeployer) Exec(context.Context, string, []string) (int, string, error) {
 	if err := d.daemon(); err != nil {
 		return 0, "", err
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(argv) == 3 && argv[0] == "test" && argv[1] == "-x" {
-		// A FindShell candidate probe, independent of the vm-readiness
-		// scripting below: the first candidate always "exists" unless
-		// noShell is set.
-		if d.noShell {
-			return 1, "", nil
-		}
-		return 0, "", nil
-	}
 	d.execCalls++
 	if d.execFatal {
 		return 2, "broken spec", nil
@@ -302,7 +291,7 @@ func (d *recordingDeployer) OpenShell(_ context.Context, _ string, argv []string
 }
 
 // OpenBridge opens a session like OpenShell's.
-func (d *recordingDeployer) OpenBridge(_ context.Context, _, _ string, argv []string) (docker.ShellSession, error) {
+func (d *recordingDeployer) OpenBridge(_ context.Context, _, _ string, argv []string) (io.ReadWriteCloser, error) {
 	return d.openSession(argv)
 }
 
@@ -364,7 +353,7 @@ func (d *recordingDeployer) Stats(_ context.Context, _ string) (docker.Container
 	if err := d.daemon(); err != nil {
 		return docker.ContainerMetrics{}, err
 	}
-	return docker.ContainerMetrics{CPUPercent: 12.5, MemBytes: 4096, MemLimitBytes: 8192, UptimeSeconds: 42}, nil
+	return docker.ContainerMetrics{CPUPercent: 12.5, MemBytes: 4096, MemLimitBytes: 8192}, nil
 }
 
 func (d *recordingDeployer) HostInventory(context.Context) (docker.HostInventory, error) {
@@ -458,14 +447,17 @@ type recordingLinker struct {
 // conditionCall is one recorded SetConditioning call.
 type conditionCall struct {
 	nsPath, iface string
-	c             netlink.Conditioning
+	c             schema.Conditioning
 }
 
-func (l *recordingLinker) Create(_ context.Context, spec netlink.LinkSpec) error {
+func (l *recordingLinker) Create(_ context.Context, spec netlink.LinkSpec, tapped func()) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.createErr != nil {
 		return l.createErr
+	}
+	if tapped != nil {
+		tapped()
 	}
 	l.created = append(l.created, spec)
 	return nil
@@ -486,7 +478,7 @@ func (l *recordingLinker) RemoveInNetns(context.Context, netlink.IfaceRef) error
 
 // SetConditioning records each conditioning change, failing with
 // conditionErr when set.
-func (l *recordingLinker) SetConditioning(_ context.Context, ref netlink.IfaceRef, c netlink.Conditioning) error {
+func (l *recordingLinker) SetConditioning(_ context.Context, ref netlink.IfaceRef, c schema.Conditioning) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.conditionErr != nil {
@@ -514,12 +506,35 @@ func newOrch(cfg *config.AppConfig, file *config.File, a Adapters, coord *source
 	if a.PortProbe == nil {
 		a.PortProbe = &fakePortProbe{}
 	}
+	if a.Disk == nil {
+		a.Disk = newFakeDisk(1 << 40)
+	}
 	if a.Capturer == nil {
 		a.Capturer = &recordingOpener{}
 	}
 	o := New(cfg, file, a, coord, logger)
 	o.UseSourceProvenance(&fakeProvenance{})
 	return o
+}
+
+// fakeDisk is a disk with free bytes left, which a test may change.
+type fakeDisk struct {
+	free atomic.Uint64
+	// dir is the directory last asked about, a string.
+	dir atomic.Value
+}
+
+// DiskUsage reports the free bytes left.
+func (d *fakeDisk) DiskUsage(_ context.Context, dir string) (total, free uint64, err error) {
+	d.dir.Store(dir)
+	return 1 << 41, d.free.Load(), nil
+}
+
+// newFakeDisk returns a disk with free bytes left.
+func newFakeDisk(free uint64) *fakeDisk {
+	d := &fakeDisk{}
+	d.free.Store(free)
+	return d
 }
 
 // openBoundary is a host boundary that programs nothing.
@@ -559,7 +574,7 @@ func testOrchConfig(scenariosDir string) *config.AppConfig {
 			CleanupTimeout: time.Minute, FailureLogLines: 20, ReadinessTimeout: time.Second, ReadinessInterval: time.Millisecond,
 		},
 		Management: config.Management{MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
-		Observer:   config.Observer{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30, SignalSampleInterval: 10 * time.Millisecond, MediaQueueRecords: 1024},
+		Observer:   config.Observer{ChunkBytes: 1 << 20, MinFreeBytes: 1, SpaceCheckInterval: time.Second, SignalSampleInterval: 10 * time.Millisecond, MediaQueueRecords: 1024},
 		Ethernet:   config.Ethernet{NetemLimit: 1000},
 		Signal:     config.Signal{MaxConnections: 64},
 	}
@@ -622,6 +637,16 @@ func writeScenario(t *testing.T, root, id, yaml string) {
 	}
 }
 
+// writeSignalScenario writes under root the scenario demo, of one controller, plc1,
+// that writes signal.
+func writeSignalScenario(t *testing.T, root, signal string) {
+	t.Helper()
+	writeScenario(t, root, "demo", "nodes: [{name: plc1, runtime: controller, controller: {script: c.py, step: 10ms}}]\n")
+	if err := os.WriteFile(filepath.Join(root, "demo", "src", "c.py"), []byte("INPUTS = ()\nOUTPUTS = ('"+signal+"',)\n"), 0o600); err != nil {
+		t.Fatalf("write controller script: %v", err)
+	}
+}
+
 // ask dials the front at sock (retrying until up) and performs one request.
 func ask(t *testing.T, sock, req string) string {
 	t.Helper()
@@ -656,13 +681,7 @@ func ask(t *testing.T, sock, req string) string {
 // up and the front answers, then Destroy stops it cleanly.
 func TestDeployRunsAndServes(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-signals:
-  - id: s
-nodes:
-  - name: plc1
-    image: python:3.12-slim
-`)
+	writeSignalScenario(t, root, "s")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
@@ -694,8 +713,6 @@ nodes:
 func TestDeployDeploysNodes(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - name: plc1
     runtime: controller
@@ -746,8 +763,6 @@ nodes:
 func TestDeployWiresLinks(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-    - id: s
 nodes:
     - {name: a, image: img, interfaces: [{name: eth1}]}
     - {name: b, image: img, interfaces: [{name: eth1}]}
@@ -865,8 +880,6 @@ func (m *recordingCanMedium) snapshot() (created, opened, removed []string) {
 func TestDeployWiresCANBus(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: a, image: img}
   - {name: b, image: img}
@@ -915,8 +928,6 @@ func TestDeployBindIsAbsolute(t *testing.T) {
 	t.Chdir(root)
 	scenarios := filepath.Join(root, "scenarios")
 	writeScenario(t, scenarios, "demo", `
-signals:
-  - id: s
 nodes:
   - name: plc1
     runtime: controller
@@ -959,7 +970,7 @@ nodes:
 // could escape the root, and a malformed descriptor, before running anything.
 func TestDeployRejectsBadInput(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "broken", "signals:\n  - {}\n")
+	writeScenario(t, root, "broken", "nodes:\n  - {}\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	if _, err := o.Deploy(context.Background(), "absent", revisionFor(o, "absent"), true); err == nil {
@@ -979,10 +990,7 @@ func TestDeployRejectsBadInput(t *testing.T) {
 // and that after Destroy it can be deployed again.
 func TestDeployAlreadyRunning(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-signals:
-  - id: s
-`)
+	writeScenario(t, root, "demo", "nodes: []\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
@@ -1014,8 +1022,6 @@ signals:
 func TestDeployEventStreamClosesOnceRunning(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -1093,8 +1099,6 @@ func TestDeployStreamsWhetherItRecords(t *testing.T) {
 func TestStatusReportsRunning(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -1135,8 +1139,6 @@ func TestShutdownStopsEveryScenario(t *testing.T) {
 	root := t.TempDir()
 	for _, id := range []string{"alpha", "bravo"} {
 		writeScenario(t, root, id, `
-signals:
-  - id: s
 nodes:
   - {name: n, image: img}
 `)
@@ -1230,7 +1232,7 @@ func fullTestConfig(root string) *config.AppConfig {
 			TutorialsDir:       filepath.Join(root, "tutorials"),
 		},
 		Orchestration: config.Orchestration{TeardownTimeout: time.Second, EvidenceTimeout: time.Second, SourceLockWarnAfter: time.Second},
-		API:           config.API{Address: "127.0.0.1:0", ReadHeaderTimeout: time.Second, ShutdownTimeout: time.Second, IdleTimeout: time.Minute},
+		API:           config.API{Address: "127.0.0.1:0", ReadHeaderTimeout: time.Second, ShutdownTimeout: time.Second, IdleTimeout: time.Minute, NodeSocketTimeout: time.Minute},
 		Deployment: config.Deployment{
 			Images: config.Images{
 				Runner:  config.Image{Image: "heracles/node-runner:test", Context: "runners/node-runner"},
@@ -1239,7 +1241,7 @@ func fullTestConfig(root string) *config.AppConfig {
 				OpenPLC: config.Image{Image: "openplc:test", Context: "runners"},
 			},
 			OpenPLCStep: time.Second, OpenPLCCompileTimeout: time.Second, OpenPLCProjectMaxBytes: 1 << 20, StopTimeout: time.Second, CleanupTimeout: 2 * time.Second, ReadinessTimeout: time.Second,
-			ReadinessInterval: time.Second, NetworkAttachTimeout: time.Second, NetworkAttachInterval: time.Second, FailureLogLines: 20, DefaultPidsLimit: 512,
+			ReadinessInterval: time.Second, VMMonitorTimeout: time.Second, VMSnapshotTimeout: time.Minute, NetworkAttachTimeout: time.Second, NetworkAttachInterval: time.Second, FailureLogLines: 20, DefaultPidsLimit: 512,
 			DNSBlackhole: netip.MustParseAddr("192.0.2.1"), PublishedPortAddress: netip.MustParseAddr("127.0.0.1"),
 			OpcuaKeyBits: 2048, OpcuaCertificateValidity: time.Hour,
 		},
@@ -1252,15 +1254,13 @@ func fullTestConfig(root string) *config.AppConfig {
 			RadioRenameTimeout: time.Second, RadioRenamePollInterval: time.Millisecond,
 			DaemonStartGrace: time.Second, DaemonLogTailBytes: 4096,
 		},
-		Shell:   config.Shell{ReadBufferBytes: 4096, MaxTerminalDimension: 1000},
-		Display: config.Display{ReadBufferBytes: 65536},
 		Diagnostics: config.Diagnostics{
 			HwsimModule: "mac80211_hwsim", MinFreeBytes: 1 << 30, CheckTimeout: time.Second,
 		},
 		HostUsage: config.HostUsage{SampleWindow: time.Second},
 		Hardware:  config.Hardware{Image: "alpine:3.20", IdleCmd: []string{"sleep", "infinity"}, HandshakeTimeout: time.Second},
 		Observer: config.Observer{
-			ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30, SignalSampleInterval: time.Second, MediaQueueRecords: 1024,
+			ChunkBytes: 1 << 20, MinFreeBytes: 1, SpaceCheckInterval: time.Second, SignalSampleInterval: time.Second, MediaQueueRecords: 1024,
 			ModelProxy: config.ModelProxy{
 				Listen: ":8090", ReadHeaderTimeout: time.Second, ReadTimeout: time.Second, IdleTimeout: time.Second,
 				AllowedPaths: []string{"/models"}, FailoverErrors: 1, MaxRequestBytes: 1 << 20,
@@ -1435,8 +1435,8 @@ func TestPruneDockerSparesTheImagesOfADeploy(t *testing.T) {
 // TestList checks List summarises every scenario under the root, sorted by id.
 func TestList(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "bravo", "signals:\n  - id: s\n")
-	writeScenario(t, root, "alpha", "name: Alpha\ndescription: The alpha scenario.\nicon: Gauge\nsignals:\n  - id: s\nnodes:\n  - {name: n, image: img}\n")
+	writeScenario(t, root, "bravo", "nodes: []\n")
+	writeScenario(t, root, "alpha", "name: Alpha\ndescription: The alpha scenario.\nicon: Gauge\nnodes:\n  - {name: n, image: img}\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	summaries, err := o.List(context.Background())
@@ -1569,7 +1569,7 @@ func addSourceFile(t *testing.T, dir string, n int) {
 func TestListCarriesPhaseAndUpdatedAt(t *testing.T) {
 	root := t.TempDir()
 	for _, id := range []string{"idle", "live"} {
-		writeScenario(t, root, id, "signals:\n  - id: s\nnodes:\n  - {name: n, image: img}\n")
+		writeScenario(t, root, id, "nodes:\n  - {name: n, image: img}\n")
 	}
 	// Later than every file the fixture writes now, so it dates the scenario
 	edited := time.Date(2099, 3, 4, 5, 6, 7, 0, time.UTC)
@@ -1687,8 +1687,6 @@ func TestListCarriesTheGitHubRemote(t *testing.T) {
 func TestBuild(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - name: plc
     runtime: plant
@@ -1724,8 +1722,6 @@ nodes:
 func TestBuildFailure(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - name: plc
     runtime: plant
@@ -1767,8 +1763,6 @@ func TestBuildUnknownScenario(t *testing.T) {
 func TestConditionLinkThroughOrchestrator(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-    - id: s
 nodes:
     - {name: rtu, image: img, interfaces: [{name: eth1}]}
     - {name: scada, image: img, interfaces: [{name: eth1}]}
@@ -1784,7 +1778,7 @@ links:
 	lnk := &recordingLinker{}
 	o := newTestOrch(t, root, &recordingDeployer{}, lnk)
 	ctx := context.Background()
-	if err := o.ConditionLink(ctx, "demo", "rtu", "eth1", schema.Conditioning{}, schema.Conditioning{}); !errors.Is(err, session.ErrNotRunning) {
+	if err := o.ConditionLink(ctx, "demo", "rtu", "eth1", nil, nil); !errors.Is(err, session.ErrNotRunning) {
 		t.Fatalf("ConditionLink before deploy = %v, want session.ErrNotRunning", err)
 	}
 	if _, err := o.Deploy(ctx, "demo", revisionFor(o, "demo"), true); err != nil {
@@ -1793,22 +1787,14 @@ links:
 	defer func() { _ = destroy(ctx, o) }()
 
 	// The authored direction is wired
-	deadline := time.After(2 * time.Second)
+	waitOrchPhase(t, o, session.PhaseRunning)
 	created, _ := lnk.snapshot()
-	for len(created) == 0 {
-		select {
-		case <-deadline:
-			t.Fatal("link was never wired")
-		case <-time.After(time.Millisecond):
-		}
-		created, _ = lnk.snapshot()
-	}
 	if e := created[0].A.Egress; e.Delay != 300*time.Millisecond || !created[0].B.Egress.IsZero() {
 		t.Fatalf("wired egress = %+v / %+v, want 300ms, then clean", e, created[0].B.Egress)
 	}
 
 	// A change from scada's side reaches both ends
-	if err := o.ConditionLink(ctx, "demo", "scada", "eth1", schema.Conditioning{LossPercent: 5}, schema.Conditioning{}); err != nil {
+	if err := o.ConditionLink(ctx, "demo", "scada", "eth1", &schema.Conditioning{LossPercent: 5}, &schema.Conditioning{}); err != nil {
 		t.Fatalf("ConditionLink() = %v", err)
 	}
 	lnk.mu.Lock()
@@ -1824,8 +1810,6 @@ links:
 func TestLogs(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -1865,14 +1849,11 @@ nodes:
 }
 
 // TestShell checks a running scenario's node opens a real interactive shell
-// through the orchestrator: the resolved shell path reaches OpenShell,
-// writes/resizes reach the session, and output produced by the session
+// through the orchestrator: writes/resizes reach the session, and output produced by the session
 // reaches the caller's Read. It also checks the not-deployed guard.
 func TestShell(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -1903,8 +1884,8 @@ nodes:
 	}
 
 	dep.mu.Lock()
-	if len(dep.shellArgv) != 1 || dep.shellArgv[0][0] != "/bin/bash" {
-		t.Fatalf("shellArgv = %v, want the resolved shell as argv[0]", dep.shellArgv)
+	if len(dep.shellArgv) != 1 || !slices.Equal(dep.shellArgv[0], deployment.ShellCommand) {
+		t.Fatalf("shellArgv = %v, want one shell", dep.shellArgv)
 	}
 	fake := dep.shellSessions[0]
 	dep.mu.Unlock()
@@ -1927,37 +1908,11 @@ nodes:
 	}
 }
 
-// TestShellNoUsableShell checks a container with none of the candidate
-// shells fails Shell with a clear error, not a session opened against a
-// nonexistent binary.
-func TestShellNoUsableShell(t *testing.T) {
-	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-signals:
-  - id: s
-nodes:
-  - {name: plc1, image: img}
-`)
-	dep := &recordingDeployer{noShell: true}
-	o := newTestOrch(t, root, dep, &recordingLinker{})
-	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
-		t.Fatalf("Deploy() = %v", err)
-	}
-	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, session.PhaseRunning)
-
-	if _, err := o.Shell(context.Background(), "demo", "plc1"); err == nil {
-		t.Fatal("Shell() = nil, want an error (no usable shell)")
-	}
-}
-
 // TestDisplayNotAVMNode checks an ordinary node fails Display with session.ErrNotAVMNode, since it has no guest
 // framebuffer to bridge.
 func TestDisplayNotAVMNode(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -1978,8 +1933,6 @@ nodes:
 func TestSnapshotNotAVMNode(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -2007,8 +1960,6 @@ nodes:
 func TestNodeActions(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -2066,7 +2017,7 @@ nodes:
 	if err != nil {
 		t.Fatalf("Metrics() = %v", err)
 	}
-	if m.Node != "plc1" || m.CPUPercent != 12.5 || m.MemBytes != 4096 || m.UptimeSeconds != 42 {
+	if m.CPUPercent != 12.5 || m.MemBytes != 4096 || m.MemLimitBytes != 8192 {
 		t.Errorf("metrics = %+v", m)
 	}
 	if _, err := o.Metrics(context.Background(), "demo", "ghost"); !errors.Is(err, session.ErrNodeNotFound) {
@@ -2103,8 +2054,6 @@ func waitOrchPhase(t *testing.T, o *Orchestrator, phase session.Phase) {
 func TestPauseResume(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
   - {name: sim1, image: img}
@@ -2162,8 +2111,6 @@ nodes:
 func TestPauseAndResumeFailures(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -2210,8 +2157,6 @@ nodes:
 func TestResetNode(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-    - id: s
 nodes:
     - {name: plc1, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}]}
     - {name: sim1, image: img, interfaces: [{name: eth1, address: 10.0.0.2/24}]}
@@ -2248,10 +2193,7 @@ links:
 // stream and that cancelling the caller's context unsubscribes (closing it).
 func TestEventsStreamsAndUnsubscribes(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-signals:
-  - id: s
-`)
+	writeScenario(t, root, "demo", "nodes: []\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy() = %v", err)

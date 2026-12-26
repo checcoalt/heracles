@@ -99,6 +99,10 @@ func TestDetectKernels(t *testing.T) {
 	straddlingFound := make([]byte, HeaderBytes)
 	copy(straddlingFound, segmentedFixture(2, HeaderBytes-64, 128))
 	copy(straddlingFound[HeaderBytes-64:], noteFixture(elfNotePVH))
+	// The notes lie past HeaderBytes, in bytes a verdict does not look at
+	tooLong := make([]byte, HeaderBytes+128)
+	copy(tooLong, segmentedFixture(2, HeaderBytes+64, 64))
+	copy(tooLong[HeaderBytes+64:], noteFixture(elfNotePVH))
 	farTable := make([]byte, HeaderBytes)
 	copy(farTable, elfFixture(2, elfMachineAMD64, false, false))
 	binary.LittleEndian.PutUint64(farTable[32:], 1<<20)
@@ -135,6 +139,7 @@ func TestDetectKernels(t *testing.T) {
 		{name: "64-bit ELF with program headers too short to read", header: shortEntries, format: FormatELF, text: "ELF 64-bit x86-64", problem: "no PVH note"},
 		{name: "64-bit ELF with a note that overruns its segment", header: overrunning, format: FormatELF, text: "ELF 64-bit x86-64", problem: "no PVH note"},
 		{name: "64-bit ELF with notes past the header", header: farNotesFixture(2), format: FormatELF, text: "ELF 64-bit x86-64", roles: kernel, problem: "cannot confirm"},
+		{name: "64-bit ELF with notes in bytes past the header", header: tooLong, format: FormatELF, text: "ELF 64-bit x86-64", roles: kernel, problem: "cannot confirm"},
 		{name: "32-bit ELF with notes past the header", header: farNotesFixture(elfClass32), format: FormatELF, text: "ELF 32-bit i386", roles: kernel, problem: "cannot confirm"},
 		{name: "64-bit ELF with notes straddling the header", header: straddling, format: FormatELF, text: "ELF 64-bit x86-64", roles: kernel, problem: "cannot confirm"},
 		{name: "64-bit ELF with its PVH note before the header ends", header: straddlingFound, format: FormatELF, text: "ELF 64-bit x86-64, PVH", roles: kernel, problem: "arch is x86_64"},

@@ -1,6 +1,6 @@
 // Heracles scenario topology contract, version 1.
 //
-// The wire shape of a scenario's authored nodes, links, signals, buses and
+// The wire shape of a scenario's authored nodes, links, buses and
 // canvas layout: what scenario.yaml records, before deployment adds anything
 // host-side. It mirrors the data model in backend/schema field by field; a
 // oneof stands wherever the model allows exactly one of several sources, and a
@@ -138,9 +138,9 @@ message OpenPlcSource {
   // own signal names, which Structured Text may not be able to hold,
   // inputs are pulled into the PLC each step, outputs pushed from it. A node
   // without them takes its signals from the program: every supported
-  // located variable under its name in lower case, a %I one a field-bus
-  // input and a %Q one an output when the scenario declares that signal (see
-  // ListNodeSignals).
+  // located variable under its name in lower case (see ListNodeSignals). One
+  // is on the field bus, a %I as an input and a %Q as an output, when another
+  // node names it, except a %I that a binding of the node writes.
   map<string, string> io = 2;
   repeated string inputs = 3;
   repeated string outputs = 4;
@@ -487,7 +487,7 @@ message Node {
   // id, and a PutTopology writes that id, so a rename keeps it. Links,
   // buses, layout, annotations and signal bindings still name the node, not
   // its id. A node type's body has none: NodeType.node leaves it empty, and
-  // CreateNodeType, UpdateNodeType and RenderNodeType ignore it.
+  // CreateNodeType and UpdateNodeType ignore it.
   string id = 38;
 }
 
@@ -636,7 +636,9 @@ message NetworkDeviceConfig {
   VpnConfig vpn = 10;
   // custom_lines are raw shell lines appended as their own block, after vpn,
   // before the generated script's final "exec sleep infinity" -- the escape
-  // hatch for anything the structured fields above cannot represent.
+  // hatch for anything the structured fields above cannot represent. They run
+  // once, before the node's links are wired, under "set -e": a line that fails
+  // stops the node.
   repeated string custom_lines = 11;
   // routing is the node's dynamic routing (OSPF, BGP), run by FRR beside
   // routes; like routes it makes the node a router. Unset means none.
@@ -998,13 +1000,6 @@ message LinkConditioning {
   uint64 rate_bits_per_sec = 5;
 }
 
-// Signal is an analog value carried on the field bus. Mirrors schema.Signal.
-message Signal {
-  // id is the scenario-unique identifier a node's sensors/actuators/inputs/
-  // outputs reference by name.
-  string id = 1;
-}
-
 // CanBus is a CAN bus's line settings. Mirrors schema.CANBus.
 message CanBus {
   // bitrate is the bus's bit rate in bits per second, at most 1000000.
@@ -1054,8 +1049,8 @@ message Scenario {
   Topology topology = 4;
 }
 
-// Topology is the editable part of a scenario: its node types, nodes, links,
-// signals and buses, and the canvas's layout and annotations.
+// Topology is the editable part of a scenario: its node types, nodes, links
+// and buses, and the canvas's layout and annotations.
 message Topology {
   // types are the descriptors of the node types the nodes name, held by the
   // scenario itself: a change to the library's type of the same id does not
@@ -1064,7 +1059,6 @@ message Topology {
   repeated NodeType types = 9;
   repeated Node nodes = 1;
   repeated Link links = 2;
-  repeated Signal signals = 3;
   // layout maps a node's name to its canvas-only screen position. An entry
   // for a node absent from `nodes` is dropped on save.
   map<string, NodeLayout> layout = 4;

@@ -1,6 +1,7 @@
 package orchestration
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,6 +31,15 @@ type ProblemTarget = scenario.ProblemTarget
 // ProblemTargetKind aliases scenario.TargetKind.
 type ProblemTargetKind = scenario.TargetKind
 
+// ProblemSeverity aliases scenario.Severity.
+type ProblemSeverity = scenario.Severity
+
+// Problem severities re-exported from domain/scenario.
+const (
+	ProblemSeverityError   = scenario.SeverityError
+	ProblemSeverityWarning = scenario.SeverityWarning
+)
+
 // Problem target kinds re-exported from domain/scenario.
 const (
 	ProblemTargetUnspecified = scenario.TargetUnspecified
@@ -37,8 +47,8 @@ const (
 	ProblemTargetBus         = scenario.TargetBus
 )
 
-// CheckScenario returns every problem that keeps scenario id from deploying,
-// as Deploy would refuse it (deployProblems). The sources are read under the
+// CheckScenario returns every problem of scenario id, those Deploy would refuse it
+// for first, then the warnings (deployProblems). The sources are read under the
 // scenario's lock and judged after it is released, since an OpenPLC project the
 // check does not remember is compiled first, which may build the openplc-runner
 // image. A Docker daemon the compile cannot reach fails it with
@@ -88,8 +98,8 @@ func (o *Orchestrator) readNodeFiles(ctx context.Context, srcDir string, nodes [
 	return nodeFiles{code: code, problems: append(problems, deployment.FileProblems(srcDir, nodes)...)}, err
 }
 
-// deployProblems returns what sc takes on this host and every problem that keeps it
-// from deploying as scenario id: its nodes' code's, whose signals it writes into sc
+// deployProblems returns what sc takes on this host and every problem of its
+// deploy as scenario id, the errors before the warnings: its nodes' code's, whose signals it writes into sc
 // (nodesignals.Resolve), the descriptor's (scenario.DeployProblems), those of files,
 // then what this host refuses (deployment.HostProblems, the hardware inventory, the
 // ports open on it) or another running scenario holds. claim says which claims other
@@ -106,7 +116,7 @@ func (o *Orchestrator) deployProblems(ctx context.Context, id string, sc *schema
 	if err != nil {
 		return hostPlan{}, nil, err
 	}
-	return plan, slices.Concat(
+	problems := slices.Concat(
 		codeProblems,
 		scenario.DeployProblems(sc, o.sources.Repo().Protocols()),
 		files.problems,
@@ -114,18 +124,22 @@ func (o *Orchestrator) deployProblems(ctx context.Context, id string, sc *schema
 		hardwareProblems,
 		plan.conflictProblems(claim(id, plan.claims)),
 		portProblems,
-	), nil
+	)
+	slices.SortStableFunc(problems, func(a, b ScenarioProblem) int { return cmp.Compare(a.Severity(), b.Severity()) })
+	return plan, problems, nil
 }
 
-// notDeployable returns the refusal of a deploy with problems, each problem
-// joined under ErrNotDeployable, or nil without any.
+// notDeployable returns the refusal of a deploy with problems, each error among them
+// joined under ErrNotDeployable, or nil when they are only warnings.
 func notDeployable(problems []ScenarioProblem) error {
-	if len(problems) == 0 {
-		return nil
+	var errs []error
+	for _, p := range problems {
+		if p.Severity() == ProblemSeverityError {
+			errs = append(errs, p)
+		}
 	}
-	errs := make([]error, len(problems))
-	for i, p := range problems {
-		errs[i] = p
+	if len(errs) == 0 {
+		return nil
 	}
 	return fmt.Errorf("%w: %w", ErrNotDeployable, errors.Join(errs...))
 }

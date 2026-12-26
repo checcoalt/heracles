@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -34,6 +34,26 @@ describe('EntryTable', () => {
     await new Promise((r) => requestAnimationFrame(r));
     expect(screen.queryByRole('table')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add record' }));
+  });
+
+  it('scrolls its table with the keyboard, by the name of the list', () => {
+    render(<Harness initial={[{ name: 'a', target: '1' }]} />);
+    const areas = screen.getAllByRole('group', { name: 'DNS records' }).filter((g) => g.tabIndex === 0);
+    expect(areas.map((g) => within(g).queryByRole('table') !== null)).toEqual([true]);
+  });
+
+  it('shows a problem of the whole list', () => {
+    render(
+      <EntryTable
+        label="DNS records"
+        noun="record"
+        columns={COLUMNS}
+        rows={[]}
+        onChange={() => undefined}
+        error="Add at least one record."
+      />,
+    );
+    expect(screen.getByRole('alert').textContent).toBe('Add at least one record.');
   });
 
   it('marks wrong cells and lists their messages by row', () => {

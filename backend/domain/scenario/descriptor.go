@@ -76,7 +76,6 @@ func (d *Descriptor) SetTopology(t schema.Topology) {
 		nodes[i].ID = nodeID(n)
 	}
 	d.setTypes(t)
-	d.raw.Signals = t.Signals
 	d.raw.Nodes = nodes
 	d.raw.Links = toRawLinks(t.Links)
 	d.raw.Buses = toRawBuses(t.Buses)
@@ -186,9 +185,12 @@ func ValidateTypeBody(id string, body []byte) error {
 	return nil
 }
 
-// ValidTypeID reports whether id can name a node type.
-func ValidTypeID(id string) bool {
-	return typeIDPattern.MatchString(id)
+// CheckTypeID refuses an id that cannot name a node type, saying the rule.
+func CheckTypeID(id string) error {
+	if !typeIDPattern.MatchString(id) {
+		return fmt.Errorf("invalid node type id %q: it is a lowercase letter, then lowercase letters, digits, '_' and '-', at most 63 characters", id)
+	}
+	return nil
 }
 
 // DecodeType turns the file of node type id into its validated node, the
@@ -208,8 +210,8 @@ func DecodeType(data []byte, id, category string) (schema.Node, error) {
 // validateType turns the decoded file of type id into its node, as DecodeType
 // says.
 func validateType(rn rawNode, id string) (schema.Node, error) {
-	if !ValidTypeID(id) {
-		return schema.Node{}, fmt.Errorf("invalid node type id %q", id)
+	if err := CheckTypeID(id); err != nil {
+		return schema.Node{}, err
 	}
 	if rn.Name != "" || rn.ID != "" {
 		return schema.Node{}, fmt.Errorf("node type %q: a type must not set name or id; the referencing node supplies them", id)

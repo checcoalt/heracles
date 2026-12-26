@@ -32,9 +32,13 @@ type Source interface {
 	// os.ErrClosed once the source is closed; any other error means the
 	// capture ended on its own. Packet.Data is reused by the next call.
 	ReadPacket() (Packet, error)
-	// Close releases the socket and unblocks a pending ReadPacket.
+	// Stop ends the capture at this moment: ReadPacket goes on to give the frames
+	// already received, for a limited time, and then fails as for a closed source.
+	Stop()
+	// Close releases the socket, with the frames not read, and unblocks a pending
+	// ReadPacket.
 	Close() error
-	// Dropped is how many frames the kernel discarded because they were not
-	// read in time. It is known once the source is closed.
+	// Dropped is how many frames of the capture were discarded because they were not
+	// read in time. It is known once ReadPacket has failed or the source is closed.
 	Dropped() uint64
 }

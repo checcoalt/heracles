@@ -31,40 +31,70 @@ func (s *Session) opContext(ctx context.Context) (context.Context, context.Cance
 	return ctx, func() { stop(); cancel() }
 }
 
-// begin starts an operation that changes the scenario, which must be in phase want: it
-// takes the operation lock and returns the context to work with, the deployment
-// manager and what ends the operation. A client that left while waiting for the lock
-// is refused; one that leaves later is not waited for: once begun, only the session's
-// teardown cancels the operation, so no node is left half wired.
-func (s *Session) begin(ctx context.Context, want Phase) (context.Context, *deployment.Manager, func(), error) {
+// changeContext is opContext for an operation that changes the running scenario, which
+// the client that asked for it does not wait for: once begun, only the session's
+// teardown cancels it, so no node is left half wired.
+func (s *Session) changeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return s.opContext(context.WithoutCancel(ctx))
+}
+
+// takeTurn takes the operation lock for the client's ctx and returns its release. It
+// refuses a client that left while waiting for the lock.
+func (s *Session) takeTurn(ctx context.Context) (func(), error) {
 	s.ops.Lock()
+	if err := ctx.Err(); err != nil {
+		s.ops.Unlock()
+		return nil, fmt.Errorf("scenario %q: %w", s.cfg.ID, err)
+	}
+	return s.ops.Unlock, nil
+}
+
+// begin starts an operation that changes the scenario, which must be in a phase of want: it
+// takes the operation lock and returns the context to work with (changeContext), the
+// deployment manager and what ends the operation.
+func (s *Session) begin(ctx context.Context, want ...Phase) (context.Context, *deployment.Manager, func(), error) {
+	release, err := s.takeTurn(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	s.mu.Lock()
 	ph, mgr := s.ph, s.mgr
 	s.mu.Unlock()
-	err := ctx.Err()
-	if err == nil && ph != want {
-		err = fmt.Errorf("it is %s, not %s: %w", ph, want, ErrWrongPhase)
+	if !slices.Contains(want, ph) {
+		release()
+		return nil, nil, nil, fmt.Errorf("scenario %q: it is %s, not %s: %w", s.cfg.ID, ph, want[0], ErrWrongPhase)
 	}
-	if err != nil {
-		s.ops.Unlock()
-		return nil, nil, nil, fmt.Errorf("scenario %q: %w", s.cfg.ID, err)
-	}
-	ctx, cancel := s.opContext(context.WithoutCancel(ctx))
-	return ctx, mgr, func() { cancel(); s.ops.Unlock() }, nil
+	ctx, cancel := s.changeContext(ctx)
+	return ctx, mgr, func() { cancel(); release() }, nil
 }
 
 // containerID returns node's container id: ErrNotRunning before the deploy,
-// ErrNodeNotFound for a node without a container.
+// ErrNodeNotFound for a node the scenario lacks, and ErrNodeNotRunning for one
+// without a container.
 func (s *Session) containerID(node string) (string, error) {
 	mgr := s.deployed()
 	if mgr == nil {
 		return "", fmt.Errorf("scenario %q: %w", s.cfg.ID, ErrNotRunning)
 	}
-	id, ok := mgr.ContainerID(node)
-	if !ok {
+	if _, ok := schema.FindNode(s.cfg.Scenario.Nodes, node); !ok {
 		return "", s.nodeErr(node, ErrNodeNotFound)
 	}
+	id, ok := mgr.ContainerID(node)
+	if !ok {
+		return "", s.nodeErr(node, ErrNodeNotRunning)
+	}
 	return id, nil
+}
+
+// containerErr is nodeErr for err, what the Deployer answered about node's
+// container: one that is stopped, frozen or gone, so that the daemon has nothing to
+// run a command in or to read from, is ErrNodeNotRunning.
+func (s *Session) containerErr(node string, err error) error {
+	if deployment.ContainerGone(err) || deployment.DaemonRefused(err) {
+		// Not wrapped: the refusal is the node's state, not Docker's failure
+		err = fmt.Errorf("%w (%v)", ErrNodeNotRunning, err) //nolint:errorlint // see above
+	}
+	return s.nodeErr(node, err)
 }
 
 // nodeErr wraps err with the scenario and node it concerns.
@@ -193,15 +223,12 @@ func (s *Session) nodeStarted(ctx context.Context, mgr *deployment.Manager, targ
 	return mgr.WaitVMsReady(ctx, []schema.Node{target}, s.cfg.ReadyTimeout, s.cfg.ReadyInterval, s.progress)
 }
 
-// attachNodes puts the nodes that run on every medium they are not on yet, and captures
-// the traffic of each cable it plugs in. A node that does not run stays off, its
+// attachNodes puts the nodes that run on every medium they are not on yet. A node that does not run stays off, its
 // neighbours' interfaces without a cable. Every medium and every node is tried.
 func (s *Session) attachNodes(ctx context.Context, mgr *deployment.Manager) []medium.Fault {
 	netnsByNode, faults := s.runningNodes(ctx, mgr)
 	for _, m := range s.media {
-		cabled, missed := m.Attach(ctx, netnsByNode, s.progress)
-		s.recapture(ctx, cabled, netnsByNode)
-		faults = append(faults, named("attach "+m.Name, missed)...)
+		faults = append(faults, named("attach "+m.Name, m.Attach(ctx, netnsByNode, s.progress))...)
 	}
 	return faults
 }
@@ -273,17 +300,29 @@ func (s *Session) runningNodes(ctx context.Context, mgr *deployment.Manager) (ma
 // frozen the others are thawed and the scenario runs on; it is paused only when a node
 // stays frozen. The run records the interval, and why a pause was undone.
 func (s *Session) Pause(ctx context.Context) error {
+	return s.pause(ctx, "")
+}
+
+// pause is Pause for reason, empty for a pause that was asked for. The reason is in the
+// status and in the run; a pause that has one, for space, also ends the captures.
+func (s *Session) pause(ctx context.Context, reason string) error {
 	ctx, mgr, end, err := s.begin(ctx, PhaseRunning)
 	if err != nil {
 		return err
 	}
 	defer end()
+	s.mu.Lock()
+	s.pauseReason = reason
+	s.mu.Unlock()
 	s.progress("freezing the nodes")
 	if s.run != nil {
-		s.warnObserver(s.run.StartPause(ctx, time.Now()))
+		s.warnObserver(s.run.StartPause(ctx, time.Now(), reason))
 	}
 	frozen, err := mgr.PauseAll(ctx)
 	if err == nil {
+		if reason != "" {
+			s.stopCaptures(ctx)
+		}
 		s.transition(PhasePaused, slog.LevelInfo, "paused")
 		return nil
 	}
@@ -303,14 +342,19 @@ func (s *Session) Pause(ctx context.Context) error {
 }
 
 // Resume thaws every node of a paused scenario, all at once. When one cannot be thawed
-// the scenario stays paused, and can be resumed again.
+// the scenario stays paused, and can be resumed again. A recorded scenario whose disk has
+// no space for the run stays paused too (ErrNoSpace).
 func (s *Session) Resume(ctx context.Context) error {
 	ctx, mgr, end, err := s.begin(ctx, PhasePaused)
 	if err != nil {
 		return err
 	}
 	defer end()
+	if err := s.checkSpace(ctx); err != nil {
+		return err
+	}
 	s.progress("thawing the nodes")
+	s.resumeCaptures(ctx, mgr)
 	if err := mgr.ResumeAll(ctx); err != nil {
 		return s.tellFailure(ctx, "resume", DockerError(fmt.Errorf("the scenario stays paused: %w", err)))
 	}

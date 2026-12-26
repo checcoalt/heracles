@@ -9,6 +9,7 @@ import {
   EventSchema,
   NodeMetricsSchema,
   NodeStatusSchema,
+  ProblemSeverity,
   ProblemTargetKind,
   ScenarioProblemSchema,
   SnapshotInfoSchema,
@@ -81,6 +82,7 @@ describe('problemFromWire', () => {
           section: 'plant',
           message: 'plant-1 has no sensor or actuator.',
           remedy: 'Add one in its Plant section.',
+          severity: ProblemSeverity.ERROR,
         }),
       ),
     ).toEqual({
@@ -89,6 +91,7 @@ describe('problemFromWire', () => {
       section: 'Plant',
       problem: 'plant-1 has no sensor or actuator.',
       remedy: 'Add one in its Plant section.',
+      severity: 'error',
     });
     const general = problemFromWire(
       create(ScenarioProblemSchema, {
@@ -100,6 +103,14 @@ describe('problemFromWire', () => {
     const port = create(ScenarioProblemSchema, { code: 'host_port_taken', section: 'container' });
     expect(problemFromWire(port).section).toBe('Container');
     expect(general.target.kind).toBe('bus');
+  });
+
+  it('tells a warning, which a deploy goes on with, from an error', () => {
+    const warning = create(ScenarioProblemSchema, {
+      code: 'signal_unwritten',
+      severity: ProblemSeverity.WARNING,
+    });
+    expect(problemFromWire(warning).severity).toBe('warning');
   });
 
   it('gives no section for one without a tab, and the AI actor tab for the actor', () => {
@@ -134,14 +145,13 @@ describe('problemFromWire', () => {
 });
 
 describe('snapshotFromWire', () => {
-  it('turns the time into a Date and the size into a number; no time is the epoch', () => {
+  it('turns the time into a Date and the size into a number', () => {
     const at = new Date('2026-12-16T10:00:00Z');
     expect(
       snapshotFromWire(
         create(SnapshotInfoSchema, { name: 'clean', taken: timestampFromDate(at), sizeBytes: 2048n }),
       ),
     ).toEqual({ name: 'clean', taken: at, sizeBytes: 2048 });
-    expect(snapshotFromWire(create(SnapshotInfoSchema, { name: 'x' })).taken.getTime()).toBe(0);
   });
 });
 
@@ -161,13 +171,14 @@ describe('runtimeInfo', () => {
       state: 'running',
       ip: '10.0.0.2',
       health: 'healthy',
+      uptimeSeconds: 90n,
     }),
   );
   const metrics = create(NodeMetricsSchema, {
-    cpuPercent: 12.5,
+    cpuPercent: 112.5,
+    onlineCpus: 8,
     memBytes: 64n * 1024n * 1024n,
     memLimitBytes: 256n * 1024n * 1024n,
-    uptimeSeconds: 90n,
   });
 
   it('shows the state, the facts and the usage of a running node', () => {
@@ -179,29 +190,37 @@ describe('runtimeInfo', () => {
         ['Image', 'openplc:3'],
         ['Health', 'healthy'],
       ],
-      cpuPercent: 12.5,
-      memoryMib: 64,
-      memoryLimitMib: 256,
+      usage: {
+        cpuPercent: 112.5,
+        cores: 8,
+        memoryBytes: 64 * 1024 * 1024,
+        memoryLimitBytes: 256 * 1024 * 1024,
+      },
     });
   });
 
   it('shows a paused node as paused, with no uptime', () => {
-    const info = runtimeInfo({ ...node, state: 'paused' }, metrics);
+    const info = runtimeInfo({ ...node, state: 'paused', uptimeSeconds: 0 }, metrics);
     expect(info.state).toBe('Paused');
     expect(info.since).toBeUndefined();
   });
 
   it('names the exit code of an exited node and leaves out what is not known', () => {
-    const exited = { ...node, state: 'exited', exitCode: 137, ip: '', image: '', health: '' };
+    const exited = {
+      ...node,
+      state: 'exited',
+      exitCode: 137,
+      ip: '',
+      image: '',
+      health: '',
+      uptimeSeconds: 0,
+    };
     expect(runtimeInfo(exited)).toEqual({ state: 'Exited with code 137', facts: [] });
     expect(runtimeInfo({ ...exited, state: '' }).state).toBe('Starting');
   });
 
-  it('leaves out a memory limit the daemon does not report', () => {
-    const info = runtimeInfo(node, create(NodeMetricsSchema, { memBytes: 1024n * 1024n }));
-    expect(info.memoryMib).toBe(1);
-    expect(info.memoryLimitMib).toBeUndefined();
-    expect(info.since).toBeUndefined();
+  it('leaves out the empty usage of a stopped node', () => {
+    expect(runtimeInfo({ ...node, state: 'exited' }, create(NodeMetricsSchema)).usage).toBeUndefined();
   });
 });
 

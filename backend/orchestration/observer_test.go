@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -52,7 +53,6 @@ func archivedFiles(t *testing.T, r io.Reader) map[string][]byte {
 type runJSON struct {
 	ID       string           `json:"id"`
 	Scenario string           `json:"scenario"`
-	Revision string           `json:"revision"`
 	Source   *observer.Source `json:"source"`
 	Notes    []string         `json:"notes"`
 	Closed   *struct {
@@ -123,17 +123,16 @@ func deployedRunID(t *testing.T, o *Orchestrator) string {
 }
 
 // TestDeployOpensRunAndDestroyClosesIt checks a deploy opens a run that
-// Status reports, records the scenario and revision, and a Destroy closes it
+// Status reports, records the scenario, and a Destroy closes it
 // with reason destroy.
 func TestDeployOpensRunAndDestroyClosesIt(t *testing.T) {
 	root := t.TempDir()
 	imageScenario(t, root)
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
-	rev := revisionFor(o, "demo")
 	id := deployedRunID(t, o)
 
-	if r := readRun(t, root, id); r.Scenario != "demo" || r.Revision != rev || r.Closed != nil {
-		t.Fatalf("open run = %+v, want demo at %s, not closed", r, rev)
+	if r := readRun(t, root, id); r.Scenario != "demo" || r.Closed != nil {
+		t.Fatalf("open run = %+v, want demo, not closed", r)
 	}
 	if run := o.CurrentRun("demo"); run == nil || run.ID != id {
 		t.Fatalf("CurrentRun = %v, want %s", run, id)
@@ -199,7 +198,7 @@ nodes:
 	for range progress.Events {
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
-	runs, err := o.ListObservedRuns(context.Background(), "demo", "")
+	runs, err := o.ListObservedRuns(context.Background(), "demo")
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("ListObservedRuns() = %+v, %v; want the actor's run", runs, err)
 	}
@@ -351,6 +350,9 @@ func (s *oneFrameSource) ReadPacket() (capture.Packet, error) {
 	return capture.Packet{}, os.ErrClosed
 }
 
+// Stop unblocks ReadPacket.
+func (s *oneFrameSource) Stop() { _ = s.Close() }
+
 // Close unblocks ReadPacket.
 func (s *oneFrameSource) Close() error {
 	s.once.Do(func() { close(s.closed) })
@@ -368,16 +370,11 @@ type recordingOpener struct {
 	sources []*oneFrameSource
 }
 
-// Open records netns and iface, suffixed "|in" for a reception-only
-// capture, and returns a fresh source.
-func (o *recordingOpener) Open(_ context.Context, netns, iface string, inbound bool) (capture.Source, error) {
+// Open records netns and iface, and returns a fresh source.
+func (o *recordingOpener) Open(_ context.Context, netns, iface, _ string) (capture.Source, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	key := netns + "|" + iface
-	if inbound {
-		key += "|in"
-	}
-	o.opened = append(o.opened, key)
+	o.opened = append(o.opened, netns+"|"+iface)
 	src := &oneFrameSource{closed: make(chan struct{})}
 	o.sources = append(o.sources, src)
 	return src, nil
@@ -479,13 +476,7 @@ links:
 // CLOCK_MONOTONIC.
 func TestDeploySamplesSignals(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-signals:
-  - id: level
-nodes:
-  - name: n1
-    image: alpine:3.20
-`)
+	writeSignalScenario(t, root, "level")
 	before := monotonicNow(t)
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	id := deployedRunID(t, o)
@@ -634,22 +625,22 @@ nodes:
 	}
 }
 
-// TestSeedOverBudgetIsNoted checks a seed the run's budget cannot hold
-// leaves the deploy running and is recorded as a note in run.json.
-func TestSeedOverBudgetIsNoted(t *testing.T) {
+// TestASeedThatIsNotRecordedIsNoted checks a copied file the run cannot take leaves the
+// deploy running and is recorded as a note in run.json.
+func TestASeedThatIsNotRecordedIsNoted(t *testing.T) {
 	root := t.TempDir()
+	// A name longer than any file's cannot be recorded
+	long := strings.Repeat("x", 300)
 	writeScenario(t, root, "demo", `
 nodes:
   - name: plc
     image: img
-    binds: ["notes.md:/srv/notes.md:copy"]
+    binds: ["notes.md:/srv/`+long+`:copy"]
 `)
-	if err := os.WriteFile(filepath.Join(root, "demo", "src", "notes.md"), []byte("larger than the budget"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "demo", "src", "notes.md"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := testOrchConfig(root)
-	cfg.Observer.MaxRunBytes = 4
-	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	id := deployedRunID(t, o)
 	waitOrchPhase(t, o, session.PhaseRunning)
 	if err := destroy(context.Background(), o); err != nil {
@@ -659,14 +650,14 @@ nodes:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(data, []byte("plc:/srv/notes.md seed not recorded")) {
+	if !bytes.Contains(data, []byte("plc:/srv/"+long+" seed not recorded")) {
 		t.Fatalf("run.json has no note for the unrecorded seed:\n%s", data)
 	}
 }
 
 // TestObservedRunsLifecycle checks Control lists a running scenario's run
 // as in progress, refuses to delete it, serves its files, and once the
-// scenario is destroyed deletes it by name or by age.
+// scenario is destroyed deletes it.
 func TestObservedRunsLifecycle(t *testing.T) {
 	root := t.TempDir()
 	imageScenario(t, root)
@@ -674,24 +665,23 @@ func TestObservedRunsLifecycle(t *testing.T) {
 	ctx := context.Background()
 	first := deployedRunID(t, o)
 
-	runs, err := o.ListObservedRuns(ctx, "", "")
+	runs, err := o.ListObservedRuns(ctx, "")
 	if err != nil || len(runs) != 1 || runs[0].ID != first || !runs[0].InProgress || runs[0].Scenario != "demo" {
 		t.Fatalf("ListObservedRuns = %+v, %v", runs, err)
 	}
 	ref := []ObservedRunRef{{Scenario: "demo", RunID: first}}
-	if _, _, err := o.DeleteObservedRuns(ctx, ref, time.Time{}); !errors.Is(err, ErrRunInProgress) {
+	if _, err := o.DeleteObservedRuns(ctx, ref); !errors.Is(err, ErrRunInProgress) {
 		t.Fatalf("deleting the live run = %v, want ErrRunInProgress", err)
 	}
-	// A bulk delete skips the live run instead of failing
-	if deleted, _, err := o.DeleteObservedRuns(ctx, nil, time.Now().Add(time.Hour)); err != nil || len(deleted) != 0 {
-		t.Fatalf("bulk delete with only a live run = %v, %v", deleted, err)
-	}
 
-	files, err := o.ListObservedFiles(ctx, "demo", first)
-	if err != nil || len(files) == 0 {
-		t.Fatalf("ListObservedFiles = %v, %v", files, err)
+	run, files, err := o.GetObservedRun(ctx, "demo", first)
+	if err != nil || len(files) == 0 || run.ID != first || !run.InProgress {
+		t.Fatalf("GetObservedRun = %+v, %v, %v", run, files, err)
 	}
-	rc, err := o.DownloadObservedFile(ctx, "demo", first, "run.json")
+	if _, _, err := o.GetObservedRun(ctx, "demo", "missing"); !errors.Is(err, observer.ErrRunNotFound) {
+		t.Fatalf("GetObservedRun of a missing run = %v, want ErrRunNotFound", err)
+	}
+	rc, err := o.DownloadObservedFile(ctx, "demo", first, "run.json", 0)
 	if err != nil {
 		t.Fatalf("DownloadObservedFile: %v", err)
 	}
@@ -700,7 +690,14 @@ func TestObservedRunsLifecycle(t *testing.T) {
 	if !bytes.Contains(data, []byte(first)) {
 		t.Fatalf("run.json = %s", data)
 	}
-	if _, err := o.DownloadObservedFile(ctx, "demo", first, "../../src/scenario.yaml"); !errors.Is(err, observer.ErrFileNotFound) {
+	if rc, err = o.DownloadObservedFile(ctx, "demo", first, "run.json", int64(len(data)-2)); err != nil {
+		t.Fatal(err)
+	}
+	if tail, err := io.ReadAll(rc); err != nil || !bytes.Equal(tail, data[len(data)-2:]) {
+		t.Fatalf("run.json from its last bytes on = %q, %v", tail, err)
+	}
+	_ = rc.Close()
+	if _, err := o.DownloadObservedFile(ctx, "demo", first, "../../src/scenario.yaml", 0); !errors.Is(err, observer.ErrFileNotFound) {
 		t.Fatalf("escaping download = %v", err)
 	}
 	// The run in progress downloads whole, as a snapshot holding its run.json
@@ -726,55 +723,118 @@ func TestObservedRunsLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitClosed(t, root, first)
-	if runs, _ := o.ListObservedRuns(ctx, "demo", ""); len(runs) != 1 || runs[0].InProgress || runs[0].CloseReason != observer.CloseDestroy {
+	if runs, _ := o.ListObservedRuns(ctx, "demo"); len(runs) != 1 || runs[0].InProgress || runs[0].Closed == nil || runs[0].Closed.Reason != observer.CloseDestroy {
 		t.Fatalf("closed run = %+v", runs)
 	}
-	deleted, freed, err := o.DeleteObservedRuns(ctx, ref, time.Time{})
-	if err != nil || len(deleted) != 1 || freed <= 0 {
-		t.Fatalf("delete by name = %v, %d, %v", deleted, freed, err)
+	freed, err := o.DeleteObservedRuns(ctx, ref)
+	if err != nil || freed <= 0 {
+		t.Fatalf("delete by name = %d, %v", freed, err)
 	}
-	if runs, _ := o.ListObservedRuns(ctx, "demo", ""); len(runs) != 0 {
+	if runs, _ := o.ListObservedRuns(ctx, "demo"); len(runs) != 0 {
 		t.Fatalf("runs after delete = %+v", runs)
 	}
 }
 
-// TestDeleteObservedRunsByAge checks a bulk delete removes only runs started
-// before the cutoff, and a request with neither runs nor age is refused.
-func TestDeleteObservedRunsByAge(t *testing.T) {
+// TestDeleteObservedRuns checks a deletion removes the named runs, one named twice or
+// already gone counting as deleted, deletes nothing when one is in progress, and does
+// nothing for no name.
+func TestDeleteObservedRuns(t *testing.T) {
 	root := t.TempDir()
 	imageScenario(t, root)
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	ctx := context.Background()
-	limits := observer.Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30}
-	scenarioDir := filepath.Join(root, "demo")
-	old, err := observer.Open(ctx, scenarioDir, "demo", "r", nil, time.Now().Add(-48*time.Hour), limits)
-	if err != nil {
-		t.Fatal(err)
+	open := func(age time.Duration) ObservedRunRef {
+		run, err := observer.Open(ctx, filepath.Join(root, "demo"), "demo", nil, time.Now().Add(-age), 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ObservedRunRef{Scenario: "demo", RunID: run.ID}
 	}
-	recent, err := observer.Open(ctx, scenarioDir, "demo", "r", nil, time.Now(), limits)
-	if err != nil {
-		t.Fatal(err)
+	first, second, third := open(3*time.Hour), open(2*time.Hour), open(time.Hour)
+	live := ObservedRunRef{Scenario: "demo", RunID: deployedRunID(t, o)}
+	remaining := func() (ids []string) {
+		runs, err := o.ListObservedRuns(ctx, "demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range runs {
+			ids = append(ids, r.ID)
+		}
+		return ids
 	}
 
-	deleted, _, err := o.DeleteObservedRuns(ctx, nil, time.Now().Add(-24*time.Hour))
-	if err != nil || len(deleted) != 1 || deleted[0].RunID != old.ID {
-		t.Fatalf("bulk delete = %v, %v; want only %s", deleted, err, old.ID)
+	if _, err := o.DeleteObservedRuns(ctx, []ObservedRunRef{first, live}); !errors.Is(err, ErrRunInProgress) {
+		t.Fatalf("deleting the live run = %v, want ErrRunInProgress", err)
 	}
-	for run, want := range map[string]int{recent.ID: 1, old.ID: 0, "../" + recent.ID: 0} {
-		if runs, err := o.ListObservedRuns(ctx, "demo", run); err != nil || len(runs) != want || want == 1 && runs[0].ID != run {
-			t.Fatalf("run %q alone = %+v, %v; want %d", run, runs, err, want)
-		}
+	if freed, err := o.DeleteObservedRuns(ctx, nil); err != nil || freed != 0 || len(remaining()) != 4 {
+		t.Fatalf("after a refusal and an empty request = %v (%d, %v), want every run", remaining(), freed, err)
 	}
-	if runs, _ := o.ListObservedRuns(ctx, "demo", ""); len(runs) != 1 || runs[0].ID != recent.ID {
-		t.Fatalf("remaining = %+v", runs)
+	freed, err := o.DeleteObservedRuns(ctx, []ObservedRunRef{first, {Scenario: "demo", RunID: "gone"}, first, second})
+	if err != nil || freed <= 0 {
+		t.Fatalf("DeleteObservedRuns = %d, %v", freed, err)
 	}
-	if _, _, err := o.DeleteObservedRuns(ctx, nil, time.Time{}); !errors.Is(err, ErrNothingToDelete) {
-		t.Fatalf("empty delete = %v", err)
+	if got := remaining(); !slices.Equal(got, []string{live.RunID, third.RunID}) {
+		t.Fatalf("remaining = %v, want %v", got, []string{live.RunID, third.RunID})
 	}
-	if _, _, err := o.DeleteObservedRuns(ctx, []ObservedRunRef{{Scenario: "demo", RunID: "nope"}}, time.Time{}); !errors.Is(err, observer.ErrRunNotFound) {
-		t.Fatalf("deleting a missing run = %v", err)
-	}
-	if _, err := o.ListObservedRuns(ctx, "../bad", ""); err == nil {
+	if _, err := o.ListObservedRuns(ctx, "../bad"); err == nil {
 		t.Fatal("an invalid scenario id was accepted")
 	}
+}
+
+// TestARunThatEndsWhileItIsReadIsNotCutShort checks a run whose scenario leaves the
+// registry between the read of its run.json and the answer is reported in progress.
+func TestARunThatEndsWhileItIsReadIsNotCutShort(t *testing.T) {
+	o := newTestOrch(t, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
+	read := observer.RunInfo{Record: observer.Record{ID: "r1"}}
+	if got := o.observedRun("demo", read, "r1"); !got.InProgress || got.Scenario != "demo" {
+		t.Errorf("run being written before the read = %+v, want it in progress", got)
+	}
+	if got := o.observedRun("demo", read, ""); got.InProgress {
+		t.Errorf("run nobody writes = %+v, want it not in progress", got)
+	}
+	read.Closed = &observer.Closing{Reason: observer.CloseDestroy}
+	if got := o.observedRun("demo", read, "r1"); got.InProgress {
+		t.Errorf("closed run = %+v, want it not in progress", got)
+	}
+}
+
+// TestARecordedScenarioPausesOnAFullDisk checks the configured thresholds reach the
+// scenario: it warns under diagnostics.min_free_bytes and is paused under
+// observer.min_free_bytes, told in its status, and only a recorded one is.
+func TestARecordedScenarioPausesOnAFullDisk(t *testing.T) {
+	root := t.TempDir()
+	imageScenario(t, root)
+	cfg := testOrchConfig(root)
+	cfg.Diagnostics.MinFreeBytes, cfg.Observer.MinFreeBytes, cfg.Observer.SpaceCheckInterval = 1000, 100, time.Millisecond
+	disk := newFakeDisk(1 << 30)
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, Disk: disk}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	id := deployedRunID(t, o)
+	waitOrchPhase(t, o, session.PhaseRunning)
+	if got := disk.dir.Load(); got != o.CurrentRun("demo").Dir {
+		t.Fatalf("disk watched = that of %v, want the run's", got)
+	}
+	// Between the two thresholds of the configuration: told, not paused
+	disk.free.Store(500)
+	evs, err := o.Events(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for e := range evs {
+		if strings.Contains(e.Message, "500 B free; the scenario is paused under 100 B") {
+			break
+		}
+	}
+	disk.free.Store(50)
+	waitOrchPhase(t, o, session.PhasePaused)
+	st, err := o.Status(t.Context(), "demo")
+	if err != nil || !strings.Contains(st.PauseReason, "less than 100 B free") {
+		t.Fatalf("status = %+v, %v; want the reason of the pause", st, err)
+	}
+	if err := o.Resume(t.Context(), "demo"); !errors.Is(err, session.ErrNoSpace) {
+		t.Fatalf("Resume = %v, want ErrNoSpace", err)
+	}
+	if err := destroy(t.Context(), o); err != nil {
+		t.Fatal(err)
+	}
+	waitClosed(t, root, id)
 }

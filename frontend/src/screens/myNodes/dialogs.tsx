@@ -1,26 +1,16 @@
 import { useState, useCallback } from 'react';
-import {
-  Banner,
-  Button,
-  CodeBlock,
-  Dialog,
-  Identifier,
-  Skeleton,
-  TextField,
-  focusFirstError,
-} from '../../components';
-import { TYPE_ID, idFromName } from '../../features/nodeTypes/nodeTypeForm';
-import type { CustomNodeType } from '../../features/nodeTypes/types';
-import { LoadFailedNotice } from '../../features/loading/LoadFailed';
+import { Banner, Button, Dialog, Identifier, TextField, focusFirstError } from '../../components';
+import { CodeDrawer, LoadedCode, type LoadedCodeProps } from '../../features/code/CodeDrawer';
+import { idFromName, typeIdError } from '../../features/nodeTypes/nodeTypeForm';
+import type { CustomNodeType, NodeTypeFile } from '../../features/nodeTypes/types';
 import { useSubmit } from '../../hooks/useSubmit';
-import { useResource } from '../../hooks/useResource';
 
 interface TypeDialogProps {
   type: CustomNodeType;
   onClose: () => void;
 }
 
-/** Deletes a type, after saying what it does to the nodes placed from it. */
+/** Deletes a type, after saying what it does to the scenarios that use it. */
 export function DeleteNodeTypeDialog({
   type,
   onClose,
@@ -56,18 +46,10 @@ export function DeleteNodeTypeDialog({
       )}
       <p className="sc-mn-dialog-text">
         <Identifier value={`${type.id}.yaml`} copy={false} /> is removed from the library; there is no undo.
-        Nodes already placed keep working, with a generic icon.{disk}
+        Scenarios keep the copy they carry.{disk}
       </p>
     </Dialog>
   );
-}
-
-/** Why `id` cannot name a new type, or undefined when it can. */
-function idError(id: string, taken: ReadonlySet<string>): string | undefined {
-  if (!id) return 'Enter an id.';
-  if (!TYPE_ID.test(id)) return 'Start with a lowercase letter; then use lowercase letters, digits, _ and -.';
-  if (taken.has(id)) return `A type with this id already exists. Pick another, such as ${id}_copy.`;
-  return undefined;
 }
 
 /** Copies a type under a new name and id; the copy opens in the editor. */
@@ -90,7 +72,7 @@ export function DuplicateNodeTypeDialog({
   const { busy, failure, run } = useSubmit();
   const dirty = name !== initialName || id !== initialId;
   const nameError = name.trim() ? undefined : 'Enter a name.';
-  const idProblem = idError(id, taken);
+  const idProblem = typeIdError(id, taken);
   const submit = async () => {
     setShown({ name: true, id: true });
     if (nameError || idProblem) {
@@ -152,38 +134,33 @@ export function DuplicateNodeTypeDialog({
   );
 }
 
-/** The type's library file as the backend writes it, read-only. */
-export function TypeFile({
-  type,
-  render,
-}: {
-  type: CustomNodeType;
-  render: (t: CustomNodeType) => Promise<string>;
-}) {
-  const load = useCallback(() => render(type), [render, type]);
-  const yaml = useResource(load);
-  if (yaml.status === 'failed')
-    return <LoadFailedNotice what="the file" reason={yaml.failure} onRetry={yaml.reload} />;
-  if (yaml.data === undefined) return <Skeleton />;
-  return <CodeBlock language="yaml" code={yaml.data} caption={`~/.heracles/nodes/custom/${type.id}.yaml`} />;
+interface TypeFileProps {
+  id: string;
+  read: (id: string) => Promise<NodeTypeFile>;
 }
 
-/** The type's library file, in a drawer. */
-export function YamlDrawer({
-  type,
-  render,
-  onClose,
-}: TypeDialogProps & { render: (t: CustomNodeType) => Promise<string> }) {
+/** What a view of the type's file shows, as it is on disk. */
+function useTypeFile({ id, read }: TypeFileProps): LoadedCodeProps {
+  const load = useCallback(async () => {
+    const { yaml, path } = await read(id);
+    return { text: yaml, caption: path };
+  }, [read, id]);
+  return { what: 'the file', language: 'yaml', load };
+}
+
+/** The type's file, read-only. */
+export function TypeFile(p: TypeFileProps) {
+  return <LoadedCode {...useTypeFile(p)} />;
+}
+
+/** The type's file, in a drawer. */
+export function YamlDrawer({ onClose, ...p }: TypeFileProps & { onClose: () => void }) {
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={`${type.id}.yaml`}
-      variant="drawer"
+    <CodeDrawer
+      {...useTypeFile(p)}
+      title={`${p.id}.yaml`}
       meta="As saved. Edits show here after Save."
-      footer={(close) => <Button label="Close" onClick={close} />}
-    >
-      <TypeFile type={type} render={render} />
-    </Dialog>
+      onClose={onClose}
+    />
   );
 }

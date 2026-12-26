@@ -11,8 +11,6 @@ import (
 )
 
 const validYAML = `
-signals:
-    - id: temperatura_caldaia
 nodes:
     - name: plc1
       image: python:3.12-slim
@@ -61,20 +59,12 @@ func TestParseMetadata(t *testing.T) {
 }
 
 // TestParseValid checks a well-formed descriptor parses into the expected
-// typed values, including the duration.
+// typed values.
 func TestParseValid(t *testing.T) {
 	sc, err := Parse([]byte(validYAML))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if len(sc.Signals) != 1 {
-		t.Fatalf("got %d signals, want 1", len(sc.Signals))
-	}
-	s := sc.Signals[0]
-	if s.ID != "temperatura_caldaia" {
-		t.Fatalf("signal ID = %q", s.ID)
-	}
-
 	if len(sc.Nodes) != 2 {
 		t.Fatalf("got %d nodes, want 2", len(sc.Nodes))
 	}
@@ -241,7 +231,6 @@ func TestDeployProblems(t *testing.T) {
 
 	t.Run("accepts a plant with at least a sensor", func(t *testing.T) {
 		const y = `
-signals: [{id: level}]
 nodes:
   - name: tank
     runtime: plant
@@ -256,37 +245,8 @@ nodes:
 		}
 	})
 
-	// The field bus carries only the scenario's declared signals: a runner
-	// asking it for any other name fails at its first exchange, so each
-	// field-bus list a node names is checked here, before anything starts.
-	undeclared := []struct {
-		name, node string
-		signals    []string
-	}{
-		{"plant sensor", `{name: tank, runtime: plant, plant: {script: x.py, step: 10ms}}`, []string{"tank writes level flow", "tank reads inflow"}},
-		{"plant actuator", `{name: tank, runtime: plant, plant: {script: x.py, step: 10ms}}`, []string{"tank writes level", "tank reads inflow valve"}},
-		{"controller input", `{name: plc, runtime: controller, controller: {script: x.py, step: 10ms}}`, []string{"plc reads level flow", "plc writes inflow"}},
-		{"controller output", `{name: plc, runtime: controller, controller: {script: x.py, step: 10ms}}`, []string{"plc reads level", "plc writes inflow valve"}},
-		{"openplc input", `{name: plc, runtime: openplc, openplc: {io: {level: "%ID0", flow: "%ID1"}, inputs: [level, flow], step: 10ms}}`, nil},
-		{"openplc output", `{name: plc, runtime: openplc, openplc: {io: {inflow: "%QD0", valve: "%QX0.0"}, outputs: [inflow, valve], step: 10ms}}`, nil},
-	}
-	for _, c := range undeclared {
-		t.Run("rejects an undeclared "+c.name, func(t *testing.T) {
-			y := "signals: [{id: level}, {id: inflow}]\nnodes:\n  - " + c.node + "\n"
-			sc, err := Parse([]byte(y))
-			if err != nil {
-				t.Fatalf("Parse: %v", err)
-			}
-			err = refusal(DeployProblems(withSignals(t, sc, c.signals...), nil))
-			if err == nil || !strings.Contains(err.Error(), "not a declared signal") {
-				t.Fatalf("DeployProblems = %v, want an undeclared-signal error", err)
-			}
-		})
-	}
-
-	t.Run("accepts field-bus lists that name only declared signals", func(t *testing.T) {
+	t.Run("accepts signals each with one writer", func(t *testing.T) {
 		const y = `
-signals: [{id: level}, {id: inflow}]
 nodes:
   - {name: tank, runtime: plant, plant: {script: x.py, step: 10ms}}
   - {name: plc, runtime: controller, controller: {script: x.py, step: 10ms}}
@@ -723,25 +683,13 @@ func TestParseErrors(t *testing.T) {
 		{"scenario id", `
 id: s
 `, "field id not found"},
-		{"missing signal id", `
-signals:
-  - {}
-`, "id is required"},
-		{"removed period field", `
-signals:
-  - id: a
-    period: 1s
-`, "field period not found"},
-		{"duplicate signal id", `
-signals:
-  - id: a
-  - id: a
-`, "duplicate signal id \"a\""},
+		{"a list of signals", `
+signals: [{id: level}]
+`, "field signals not found"},
 		{"unknown field (typo)", `
-signals:
-  - id: a
-    perood: 1s
-`, "field perood not found"},
+nodes:
+  - naem: plc1
+`, "field naem not found"},
 		{"node missing name", `
 nodes:
   - image: img
@@ -1035,7 +983,13 @@ nodes:
   - name: a
     runtime: plant
     plant: {script: x.py, step: 500us}
-`, "plant: step must be at least 1ms, got 500µs"},
+`, "plant: step must be whole milliseconds, at least 1ms, got 500µs"},
+		{"plant step with a fraction", `
+nodes:
+  - name: a
+    runtime: plant
+    plant: {script: x.py, step: 2.5ms}
+`, "plant: step must be whole milliseconds, at least 1ms, got 2.5ms"},
 		{"controller missing script", `
 nodes:
   - name: a

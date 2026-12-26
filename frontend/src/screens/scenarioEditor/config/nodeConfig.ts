@@ -1,8 +1,11 @@
 import { count } from '../../../format/plural';
 import type { ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
 import { radioErrors } from '../topology/radio';
+import { networkToWire, routes } from '../../../api/networkConfig';
+import { networkErrors } from './networkRows';
+import { rowErrors } from './rowErrors';
 import { protocolErrors, protocolLabel } from './protocolSettings';
-import type { NetworkConfig, NodeConfig, RunnerKind } from './configTypes';
+import type { NodeConfig, RunnerKind } from './configTypes';
 
 export { ROUTING } from './configTypes';
 export type {
@@ -16,39 +19,10 @@ export type {
   RunnerKind,
 } from './configTypes';
 import { isCidr, isIpv4 } from '../../../format/ip';
-import { isPort } from '../../../features/nodeTypes/nodeTypeForm';
+import { isPort, resolverError } from '../../../features/nodeTypes/nodeTypeForm';
 import { holds } from '../canvas/ipv4';
 import { NAME, NAME_ERROR } from '../canvas/names';
 import type { NodeInterface } from '../topology/types';
-
-export const EMPTY_NETWORK: NetworkConfig = {
-  router: false,
-  vlans: [],
-  stp: false,
-  mirrors: [],
-  routerId: '',
-  protocols: [],
-  routes: [],
-  interfaces: {},
-  redistribute: {},
-  ospfKey: '',
-  bgpAsn: null,
-  bgpNeighbors: [],
-  isisNet: '',
-  vrrp: [],
-  customLines: [],
-  firewall: false,
-  forwardAllow: [],
-  nat: '',
-  dnat: [],
-  rateLimits: [],
-  logDrops: false,
-  wireguard: false,
-  wgPort: null,
-  wgAddress: '',
-  wgKey: '',
-  wgPeers: [],
-};
 
 /** The tabs of the dialog, by id. */
 export type TabId =
@@ -110,6 +84,7 @@ export function tabOfKey(key: string): TabId {
   if (/^image\.(readonlyRootfs|capAdd|user|pidsLimit|egress|allow|actor)/.test(key)) return 'security';
   if (key.startsWith('image.')) return 'container';
   if (key.startsWith('iface.') || key === 'gateway' || key === 'resolver') return 'interfaces';
+  if (key.startsWith('network.')) return 'network';
   if (key.startsWith('proxy.')) return 'proxy';
   if (key.startsWith('dns.')) return 'dns';
   if (key.startsWith('provider')) return 'actor';
@@ -157,6 +132,8 @@ export function checkNode(
   else if (cfg.gateway && cfg.runner === 'proxy') e.gateway = 'A proxy takes no gateway: clear it.';
   else if (cfg.gateway && !interfaces.some((i) => holds(i.address ?? '', cfg.gateway)))
     e.gateway = 'Use an address in the subnet of one of its interfaces.';
+  const resolver = resolverError(cfg.resolver);
+  if (resolver) e.resolver = resolver;
   if (cfg.runner === 'proxy') {
     if (!cfg.proxy.upstream) e['proxy.upstream'] = 'Enter the host it reaches.';
     if (cfg.proxy.ports.length === 0) e['proxy.ports'] = 'Add at least one port.';
@@ -164,10 +141,19 @@ export function checkNode(
       if (!isPort(port)) e[`proxy.ports.${String(n)}`] = 'Enter a port, from 1 to 65535.';
     });
   }
+  if (cfg.runner === 'network' && !cfg.ownProgram) Object.assign(e, networkErrors(cfg.network));
   if (cfg.runner === 'dns')
-    cfg.dns.forEach((r, n) => {
-      if (r.name && !r.target) e[`dns.${String(n)}.target`] = 'Enter what the name resolves to.';
-    });
+    Object.assign(
+      e,
+      rowErrors(
+        'dns',
+        [
+          { key: 'name', required: 'Enter the name.', unique: true },
+          { key: 'target', required: 'Enter what the name resolves to.' },
+        ],
+        cfg.dns.map((r) => ({ ...r })),
+      ),
+    );
   cfg.providers.forEach((p, n) => {
     if (p.baseUrl && !p.baseUrl.startsWith('https://') && !(p.allowHttp && p.baseUrl.startsWith('http://')))
       e[`provider.${String(n)}.baseUrl`] = 'Use https, or allow plain http for this provider.';
@@ -215,7 +201,7 @@ export function summaryRows(
   if (cfg.runner === 'network' && !cfg.ownProgram) {
     const n = cfg.network;
     const on = [
-      n.router ? 'router' : 'switch',
+      routes(networkToWire(n)) ? 'router' : 'switch',
       ...n.protocols,
       n.firewall ? 'firewall' : '',
       n.nat ? `NAT out of ${n.nat}` : '',

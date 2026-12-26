@@ -1,7 +1,9 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LINKS, NEAR_BUSES, NEAR_NODES, PLC, SWITCH } from './sampleTopology';
+import { create } from '@bufbuild/protobuf';
+import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
+import { HMI, LINKS, NEAR_BUSES, NEAR_NODES, PLC, SWITCH } from './sampleTopology';
 import { TopologyNode } from './TopologyNode';
 import { TopologyScene } from './TopologyScene';
 import { farEnds } from './wiring';
@@ -103,6 +105,45 @@ describe('TopologyNode', () => {
     expect(screen.getByText('+9 more')).toBeTruthy();
   });
 
+  it('opens the display of a vm that runs and has a graphical one', async () => {
+    const onDisplay = vi.fn();
+    const vm = (display: string) => ({
+      ...HMI,
+      wire: create(NodeSchema, { runtime: 'vm', vm: { display } }),
+    });
+    const card = (display: string, status: 'running' | 'paused') => (
+      <TopologyNode node={vm(display)} zoom="card" status={status} selected actions={{ onDisplay }} />
+    );
+    const { rerender } = render(card('graphical', 'running'));
+    await userEvent.click(screen.getByRole('button', { name: 'Open display' }));
+    expect(onDisplay).toHaveBeenCalledWith('hmi-1');
+    rerender(card('graphical', 'paused'));
+    expect(screen.queryByRole('button', { name: 'Open display' })).toBeNull();
+    rerender(card('serial', 'running'));
+    expect(screen.queryByRole('button', { name: 'Open display' })).toBeNull();
+  });
+
+  it('restarts a node that runs, and starts one that does not', async () => {
+    const onRestart = vi.fn();
+    const card = (status: 'running' | 'paused' | 'stopped') => (
+      <TopologyNode
+        node={PLC}
+        zoom="card"
+        status={status}
+        selected
+        actions={{ onRestart, onStart: vi.fn() }}
+      />
+    );
+    const { rerender } = render(card('running'));
+    await userEvent.click(screen.getByRole('button', { name: 'Restart plc-1' }));
+    expect(onRestart).toHaveBeenCalledExactlyOnceWith('plc-1');
+    rerender(card('paused'));
+    expect(screen.queryByRole('button', { name: 'Restart plc-1' })).toBeNull();
+    rerender(card('stopped'));
+    expect(screen.queryByRole('button', { name: 'Restart plc-1' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start plc-1' })).toBeTruthy();
+  });
+
   it('shows the state in place of the type while deployed', () => {
     render(<TopologyNode node={PLC} zoom="card" status="failed" />);
     expect(screen.getByText('Failed')).toBeTruthy();
@@ -163,6 +204,34 @@ describe('TopologyScene', () => {
     expect(container.querySelectorAll('.sc-topo-link--wifi')).toHaveLength(1);
     expect(container.querySelectorAll('.sc-topo-link--can')).toHaveLength(2);
     expect(screen.getByRole('group', { name: 'scene' })).toBeTruthy();
+  });
+
+  it('marks the links it is given a mark for, naming the mark and the ends', () => {
+    render(
+      <TopologyScene
+        label="scene"
+        zoom="card"
+        width={880}
+        height={620}
+        nodes={NEAR_NODES}
+        links={LINKS}
+        linkMarks={
+          new Map([
+            ['sw-1.eth1-plc-1.eth1', 'conditioned'],
+            ['sw-1.eth3-hmi-1.eth1', 'altered'],
+          ])
+        }
+      />,
+    );
+    expect(
+      screen
+        .getAllByRole('img')
+        .map((m) => m.getAttribute('aria-label'))
+        .filter((n) => n?.includes(' link')),
+    ).toEqual([
+      'Conditioned link, sw-1 eth1 to plc-1 eth1',
+      "Running link with other values than the scenario's, sw-1 eth3 to hmi-1 eth1",
+    ]);
   });
 
   it('skips links whose interface does not exist', () => {

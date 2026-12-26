@@ -18,7 +18,7 @@ const DOWN: ReadonlySet<string> = new Set(['exited', 'dead', 'gone']);
 export type NodeOpsCalls = Pick<
   RunCalls,
   | 'stopNode'
-  | 'startNode'
+  | 'restartNode'
   | 'resetNode'
   | 'listSnapshots'
   | 'takeSnapshot'
@@ -30,7 +30,12 @@ export type NodeOpsCalls = Pick<
 /** The operations on a node: the call of each and what is said once it is done. */
 const NODE_OPS = {
   stop: { call: 'stopNode', done: 'Stopped', detail: 'The rest of the scenario keeps running.' },
-  start: { call: 'startNode', done: 'Started', detail: undefined },
+  start: { call: 'restartNode', done: 'Started', detail: undefined },
+  restart: {
+    call: 'restartNode',
+    done: 'Restarted',
+    detail: 'It keeps the files it had written; a VM starts again from its image.',
+  },
   reset: { call: 'resetNode', done: 'Reset', detail: 'It runs from its image, without what it had written.' },
 } as const;
 
@@ -51,6 +56,7 @@ export interface NodeOps {
   running: (node: string) => boolean;
   onStopNode: (node: string) => void;
   onStartNode: (node: string) => void;
+  onRestartNode: (node: string) => void;
   onResetNode: (node: string) => void;
   snapshots: {
     list: (node: string) => Promise<Snapshot[]>;
@@ -63,8 +69,8 @@ export interface NodeOps {
 }
 
 /**
- * The operations on one node of the deployed scenario, through the backend: stop, start and
- * reset, VM snapshots, log downloads, and the runtime facts of a node's configuration. Usage is sampled only
+ * The operations on one node of the deployed scenario, through the backend: stop, start,
+ * restart and reset, VM snapshots, log downloads, and the runtime facts of a node's configuration. Usage is sampled only
  * for the nodes the editor asked about since the last sample, so a closed dialog stops the polling.
  */
 export function useNodeOps({
@@ -141,6 +147,7 @@ export function useNodeOps({
     running: (node) => deployed && !DOWN.has(nodes.find((n) => n.name === node)?.state ?? ''),
     onStopNode: (node) => void nodeOp(node, 'stop'),
     onStartNode: (node) => void nodeOp(node, 'start'),
+    onRestartNode: (node) => void nodeOp(node, 'restart'),
     onResetNode: (node) => void nodeOp(node, 'reset'),
     snapshots: {
       list: (node) => calls.listSnapshots(scenario, node),

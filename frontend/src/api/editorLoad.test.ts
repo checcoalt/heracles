@@ -7,6 +7,7 @@ import {
   ListNodeSignalsResponseSchema,
   SignalDirection,
 } from './generated/heracles/v1/management_pb';
+import { NodeTypeSchema } from './generated/heracles/v1/topology_pb';
 
 // The backend clients, with no List: opening one scenario never reads the others.
 const backend = vi.hoisted(() => ({
@@ -38,11 +39,22 @@ describe('opening the editor', () => {
         revision: 'r1',
       }),
     );
-    const opened = await editorApi.load('lab');
+    const opened = await editorApi.load('lab', vi.fn());
     expect(opened?.scenario).toEqual({ id: 'lab', name: 'Lab', icon: 'Gauge' });
     expect(opened?.run.phase).toBe('running');
     expect(opened?.model.nodes.map((n) => n.node.name)).toEqual(['a']);
     expect(await opened?.revision()).toBe('r1');
+  });
+
+  it('saves a type of the scenario to My nodes, and gives it as the library offers it', async () => {
+    backend.management.getScenario.mockResolvedValue(create(GetScenarioResponseSchema, { scenario: {} }));
+    const adopt = vi.fn(() => Promise.resolve());
+    const opened = await editorApi.load('lab', adopt);
+    const type = create(NodeTypeSchema, { id: 'probe', node: { runtime: 'image', ui: { label: 'Probe' } } });
+    expect(await opened?.saveType(type)).toMatchObject({ id: 'probe', name: 'Probe', custom: true });
+    expect(adopt).toHaveBeenCalledWith(type);
+    adopt.mockRejectedValueOnce(new Error('taken'));
+    await expect(opened?.saveType(type)).rejects.toThrow('taken');
   });
 
   it('opens without its signals, which are read apart: the field bus ones by node id, and why a node has none', async () => {
@@ -51,7 +63,7 @@ describe('opening the editor', () => {
         scenario: { topology: { nodes: [{ id: 'id-plc', name: 'plc' }, { name: 'tank' }] } },
       }),
     );
-    const opened = await editorApi.load('lab');
+    const opened = await editorApi.load('lab', vi.fn());
     expect(backend.management.listNodeSignals).not.toHaveBeenCalled();
     backend.management.listNodeSignals.mockResolvedValue(
       create(ListNodeSignalsResponseSchema, {
@@ -90,20 +102,20 @@ describe('opening the editor', () => {
 
   it('finds no scenario when none has or can have the id, and passes any other failure on', async () => {
     backend.management.getScenario.mockRejectedValue(new ConnectError('no such scenario', Code.NotFound));
-    expect(await editorApi.load('ghost')).toBeUndefined();
+    expect(await editorApi.load('ghost', vi.fn())).toBeUndefined();
     const invalid = new ConnectError('invalid scenario id "a b"', Code.InvalidArgument);
     backend.management.getScenario.mockRejectedValue(invalid);
     backend.control.status.mockRejectedValue(invalid);
-    expect(await editorApi.load('a b')).toBeUndefined();
+    expect(await editorApi.load('a b', vi.fn())).toBeUndefined();
     backend.management.getScenario.mockRejectedValue(
       new ConnectError('source is not valid', Code.FailedPrecondition),
     );
-    await expect(editorApi.load('broken')).rejects.toMatchObject({ failure: 'refused' });
+    await expect(editorApi.load('broken', vi.fn())).rejects.toMatchObject({ failure: 'refused' });
   });
 
   it('fails when the protocol library cannot be read, rather than opening without it', async () => {
     backend.management.getScenario.mockResolvedValue(create(GetScenarioResponseSchema, { scenario: {} }));
     backend.management.listProtocolTypes.mockRejectedValueOnce(new ConnectError('gone', Code.Internal));
-    await expect(editorApi.load('lab')).rejects.toThrow('gone');
+    await expect(editorApi.load('lab', vi.fn())).rejects.toThrow('gone');
   });
 });

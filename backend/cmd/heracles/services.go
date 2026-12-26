@@ -68,7 +68,7 @@ func buildServices(ctx context.Context, cfg *config.AppConfig, file *config.File
 	if err != nil {
 		return nil, err
 	}
-	svc.library = management.NewLibrary(cfg, logger, coord, svc.vcs, svc.orch, tutorials, probe, diag)
+	svc.library = management.NewLibrary(cfg, logger, coord, svc.vcs, svc.orch, tutorials, probe)
 	// Each actor brings its own provider chain, bound to its identity token at deploy
 	if identities := svc.orch.ActorIdentities(); identities != nil {
 		mp := cfg.Observer.ModelProxy
@@ -117,9 +117,9 @@ func newServerHandler(cfg *config.AppConfig, svc *services, streams *streamScope
 	mux.Handle(heraclesv1connect.NewHostUsageServiceHandler(api.NewHostUsageHandler(svc.hostUsage), opts...))
 	mux.Handle(heraclesv1connect.NewVersionControlServiceHandler(api.NewVersionControlHandler(svc.vcs, svc.github.auth, logger), opts...))
 	mux.Handle(api.NoStore(heraclesv1connect.NewGitHubServiceHandler(api.NewGitHubHandler(svc.github.auth, logger), opts...)))
-	shellPath, shell := api.NewShellHandler(svc.orch, cfg.Shell, logger)
+	shellPath, shell := api.NewShellHandler(svc.orch, cfg.API.NodeSocketTimeout, logger)
 	mux.Handle(shellPath, streams.Wrap(shell))
-	displayPath, display := api.NewDisplayHandler(svc.orch, cfg.Display, logger)
+	displayPath, display := api.NewDisplayHandler(svc.orch, cfg.API.NodeSocketTimeout, logger)
 	mux.Handle(displayPath, streams.Wrap(display))
 	mux.Handle(api.NewStaticSiteHandler(cfg.Paths.FrontendDistDir, logger))
 	origins, hosts := cfg.API.AllowedOriginSet()

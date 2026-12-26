@@ -1,0 +1,43 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './DisplayPage.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Display page
+
+The screen of a VM with a graphical display, in a browser tab of its own: Open display on the VM's
+card or menu opens it, at `/scenarios/<scenario>/nodes/<node>/display`. It has no app shell, so the
+screen takes the whole window under one bar.
+
+## Structure
+
+- **Bar:** the VM's name, the state of the connection (an icon and a word) and, while connected, the
+  keys that leave the screen and Ctrl+Alt+Del, which the browser or the desktop keeps for itself.
+- **Screen:** the VM's framebuffer, scaled to the window, with an outline while it has the keyboard.
+- The browser tab is titled with the VM's name, then the scenario's id.
+
+## Behavior
+
+- **Connecting**, then **Connected**: the screen takes the keyboard at once.
+- **Starting:** the VM does not serve its display yet. The page says so with the backend's reason and
+  opens the display again every two seconds until it answers.
+- **Not connected:** the display was refused or its connection ended, with the reason and Connect
+  again. Nothing connects by itself: the VM may have been stopped on purpose.
+
+## Keyboard
+
+Every key goes to the VM while the screen has the focus, Tab and Esc included. Ctrl+Alt+Shift+G alone
+is the page's: it lets go of the keys the VM holds down and moves the focus to the bar, from where Tab
+reaches Ctrl+Alt+Del and then the screen. The G is the key that writes it, or the one in its place on a
+US keyboard; the hint in the bar describes the screen to a screen reader. The combination takes three modifiers so that it stays clear
+of the shortcuts of a guest.
+
+## Pointer
+
+The backend gives a graphical VM a USB tablet, an absolute pointer, so the VM's pointer is under the
+browser's in every guest, Windows included. A dot stands in for a guest that draws no pointer.
+
+## Data
+
+`DisplayConnector`: `openDisplay` (`api/display.ts`) runs noVNC on the node's display WebSocket; stories
+and tests pass a stand-in. The page and noVNC load on the first visit to the route.

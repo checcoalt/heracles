@@ -15,7 +15,7 @@ classDiagram
         +HasActor() bool
     }
     class Topology {
-        Types, Signals, Nodes, Links, Buses
+        Types, Nodes, Links, Buses
         Layout, BusLayout, Annotations
     }
     class Node {
@@ -28,6 +28,8 @@ classDiagram
         +GatewayRoutes(address, nodes) routes
         +HoldsHostHardware() bool
         +RunsNodeRunner() bool
+        +ReadSignals() string[]
+        +WrittenSignals() string[]
     }
     class Interface {
         Name, Address, MAC
@@ -86,7 +88,7 @@ classDiagram
 | `Bind`, `BindMode` | A file of the scenario or a folder of the host a node gets, where, and what it may do with it: read it (`ro`), change a copy of its own (`copy`) or write it in place (`rw`). `ParseBinds` reads and checks the entries of `scenario.yaml` and of the wire, `BindEntries` writes them. |
 | `FileUse` | What a file is to the node that names it: its code, the source of a bind or a vm image. `Node.EachFile` visits every field that names a file, the one list of them, and `Topology.RenameFile` makes them follow a renamed file or folder. |
 | `Interface` | One interface of a node, sole owner of its name, address and MAC, whether or not a link plugs into it; a `Radio` makes it wireless, and a radio with a `Port` is a real host radio. |
-| `Link`, `Endpoint`, `Conditioning` | A cable between two declared interfaces, named by node and interface, with per-direction delay, jitter, loss, corruption and rate. `Wireless` is set by validation, never authored. |
+| `Link`, `Endpoint`, `Conditioning` | A cable between two declared interfaces, named by node and interface, with per-direction delay, jitter, loss, corruption and rate, whose limits `Conditioning.Validate` checks for the YAML, the API and the netlink adapter. `Wireless` is set by validation, never authored. |
 | `Bus`, `CANBus` | A shared medium joining several nodes; the only kind is CAN. |
 | `NetworkDeviceConfig`, `RoutingConfig` | A `network` node's behavior: bridge or router, VLANs, mirrors, NAT, firewall, rate limits, WireGuard, and the FRR protocols (OSPF, BGP, RIP, IS-IS) and VRRP. |
 | `NodeType` | A reusable node body, of the shared library or carried by a scenario. On a type listed from the library, `Custom` marks the user's own, `Revision` is what an update must name and `LoadError` why it cannot be used. |

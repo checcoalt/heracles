@@ -126,6 +126,14 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
+    key: 'api.node_socket_timeout',
+    label: 'Shell and display timeout',
+    description:
+      "Time a node's shell or display has to open, and to take each input; one that does not is closed. Positive.",
+    kind: 'duration',
+    advanced: true,
+  },
+  {
     key: 'api.allowed_origins',
     label: 'Allowed origins',
     description:
@@ -146,7 +154,7 @@ export const SETTINGS: readonly SettingDef[] = [
     key: 'deployment.openplc_step',
     label: 'OpenPLC step',
     description:
-      "How often an openplc node's bridge syncs the field bus, unless the node sets its own step. Positive.",
+      "How often an openplc node's bridge syncs the field bus, unless the node sets its own step. Whole milliseconds, at least 1.",
     kind: 'duration',
     advanced: true,
   },
@@ -201,6 +209,21 @@ export const SETTINGS: readonly SettingDef[] = [
     key: 'deployment.readiness_interval',
     label: 'Readiness interval',
     description: 'Interval between readiness probes. Positive.',
+    kind: 'duration',
+    advanced: true,
+  },
+  {
+    key: 'deployment.vm_monitor_timeout',
+    label: 'VM monitor timeout',
+    description: 'Wait of a snapshot call for a VM that is still booting. Positive.',
+    kind: 'duration',
+    advanced: true,
+  },
+  {
+    key: 'deployment.vm_snapshot_timeout',
+    label: 'VM snapshot timeout',
+    description:
+      'Budget of a whole snapshot call: saving or loading a large guest takes minutes. Must exceed vm_monitor_timeout.',
     kind: 'duration',
     advanced: true,
   },
@@ -311,7 +334,7 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'signal.exchange_timeout',
     label: 'Exchange timeout',
-    description: "Budget of one node's request and reply on the bus socket.",
+    description: "Budget of one node's request and reply on the bus socket. Whole milliseconds, at least 1.",
     kind: 'duration',
     advanced: true,
   },
@@ -325,7 +348,8 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'signal.start_timeout',
     label: 'Start timeout',
-    description: 'Wait for the simulated nodes to be ready; past it the start goes on without the late ones.',
+    description:
+      'Wait for the simulated nodes to be ready; past it the start goes on without the late ones. A node that has exited is not waited for.',
     kind: 'duration',
     advanced: true,
   },
@@ -625,14 +649,15 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'github.session_poll_interval',
     label: 'Session poll interval',
-    description: 'How often a browser tab re-reads its session while an account is connected. At least 1ms.',
+    description:
+      'How often a browser tab re-reads its session while an account is connected. Whole milliseconds, at least 1.',
     kind: 'duration',
     advanced: true,
   },
   {
     key: 'github.attempt_poll_interval',
     label: 'Attempt poll interval',
-    description: 'How often it re-reads during an authorization. At least 1ms.',
+    description: 'How often it re-reads during an authorization. Whole milliseconds, at least 1.',
     kind: 'duration',
     advanced: true,
   },
@@ -700,27 +725,6 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'shell.read_buffer_bytes',
-    label: 'Read buffer size',
-    description: "Buffer a shell session's output is read into before forwarding.",
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'shell.max_terminal_dimension',
-    label: 'Max terminal dimension',
-    description: 'Rows and columns a resize frame may ask for.',
-    kind: 'number',
-    advanced: true,
-  },
-  {
-    key: 'display.read_buffer_bytes',
-    label: 'Read buffer size',
-    description: "Buffer a VM display session's framebuffer updates are read into.",
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
     key: 'diagnostics.hwsim_module',
     label: 'Hwsim module',
     description: 'Kernel module a wifi scenario needs. Required.',
@@ -730,7 +734,8 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'diagnostics.min_free_bytes',
     label: 'Minimum free disk space',
-    description: "Free space on the scenarios' filesystem below which the disk_space check warns. Positive.",
+    description:
+      "Free space on the scenarios' filesystem below which the disk_space check warns, and a recorded scenario too. Positive.",
     kind: 'bytes',
   },
   {
@@ -764,7 +769,7 @@ export const SETTINGS: readonly SettingDef[] = [
     key: 'hardware.handshake_timeout',
     label: 'Handshake timeout',
     description:
-      'Wait for a hardware-in-the-loop board to identify itself after its serial line is opened. Positive once a device is declared.',
+      'Wait for a hardware-in-the-loop board to identify itself after its serial line is opened. Whole milliseconds, at least 1.',
     kind: 'duration',
   },
   {
@@ -791,7 +796,8 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'logging.io_snapshot_interval',
     label: 'I/O snapshot interval',
-    description: 'How often a plant or controller node logs a snapshot of its I/O values. Positive.',
+    description:
+      'How often a plant or controller node logs a snapshot of its I/O values. Whole milliseconds, at least 1.',
     kind: 'duration',
     advanced: true,
   },
@@ -804,11 +810,18 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'observer.max_run_bytes',
-    label: 'Recording budget per run',
+    key: 'observer.min_free_bytes',
+    label: 'Free space kept while recording',
     description:
-      'Total a run may write; past it the run is marked truncated and the simulation goes on. At least chunk_bytes.',
+      "Free space on the scenarios' filesystem below which a recorded scenario is paused, so nothing goes unrecorded; it is resumed only above it. Positive.",
     kind: 'bytes',
+  },
+  {
+    key: 'observer.space_check_interval',
+    label: 'Free space check interval',
+    description: 'How often a recorded scenario checks that space. Positive.',
+    kind: 'duration',
+    advanced: true,
   },
   {
     key: 'observer.signal_sample_interval',

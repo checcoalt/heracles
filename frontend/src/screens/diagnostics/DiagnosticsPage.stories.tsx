@@ -4,8 +4,8 @@ import { userEvent, within } from 'storybook/test';
 import { MemoryRouter } from 'react-router-dom';
 import { DiagnosticsPage } from './DiagnosticsPage';
 import { PASSING_REPORT, SAMPLE_REPORT, sampleCalls, sampleUsage } from './sampleDiagnostics';
-import type { CheckResult } from './types';
-import type { HostUsage } from '../../hooks/useHostUsage';
+import type { CheckResult } from '../../features/diagnostics/types';
+import type { HostUsage } from '../../features/hostUsage/types';
 
 const never = <T,>() => new Promise<T>(() => undefined);
 const busyHost = (): Promise<HostUsage> => {

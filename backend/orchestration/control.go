@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"time"
 
 	"heracles/backend/orchestration/events"
 	"heracles/backend/orchestration/observer"
@@ -14,7 +13,7 @@ import (
 
 // Control's lifecycle errors, sentinels the api layer maps to status codes.
 var (
-	// ErrNotDeployable ends the deploy of a scenario with any of the problems
+	// ErrNotDeployable ends the deploy of a scenario with any of the errors
 	// CheckScenario lists.
 	ErrNotDeployable = errors.New("scenario is not deployable")
 	// ErrShuttingDown refuses a deploy once the backend's shutdown started.
@@ -35,8 +34,9 @@ type Control interface {
 	// check on, close once it is fully up, or has failed or been stopped and its
 	// startup is undone.
 	Deploy(ctx context.Context, scenarioID, expectedRevision string, record bool) (Progress, error)
-	// CheckScenario returns every problem that keeps a scenario from
-	// deploying; none means it may deploy. Unknown ids are ErrScenarioNotFound.
+	// CheckScenario returns every problem of a scenario, the errors before the
+	// warnings; it may deploy when none is an error. Unknown ids are
+	// ErrScenarioNotFound.
 	CheckScenario(ctx context.Context, scenarioID string) ([]ScenarioProblem, error)
 	// Destroy stops a scenario, running or still starting, and releases its host
 	// resources; its events close when the scenario can be deployed again. The
@@ -46,14 +46,16 @@ type Control interface {
 	// wireless radios and other media; when one cannot be frozen, none stays frozen.
 	Pause(ctx context.Context, scenarioID string) error
 	// Resume thaws every node of a paused scenario, bringing it back to running; when
-	// one cannot be thawed the scenario stays paused.
+	// one cannot be thawed the scenario stays paused. session.ErrNoSpace refuses it while
+	// the disk of the scenario's run is too full.
 	Resume(ctx context.Context, scenarioID string) error
-	// Status reports a scenario's phase and, while it runs, its nodes and its run.
+	// Status reports a scenario's phase and, while it runs, its nodes, its run and its
+	// wired links.
 	Status(ctx context.Context, scenarioID string) (session.Status, error)
 	// Events streams the events of a scenario that is starting, runs or is
 	// stopping, from the first of its deploy; the channel closes when it has stopped.
 	Events(ctx context.Context, scenarioID string) (<-chan events.Event, error)
-	// Logs streams one node's container logs as plain text.
+	// Logs streams one node's container log, as the node wrote it.
 	Logs(ctx context.Context, scenarioID, node string, follow bool, tail int) (io.ReadCloser, error)
 	// RestartNode starts one node's container again, after a stop if it runs, and puts
 	// the node back on its links, radios and buses.
@@ -63,27 +65,32 @@ type Control interface {
 	StopNode(ctx context.Context, scenarioID, node string) error
 	// ResetNode starts one node again from its image, erasing what it wrote.
 	ResetNode(ctx context.Context, scenarioID, node string) error
-	// ConditionLink changes, on a running scenario's wired link ending at
+	// ConditionLink changes, on a running or paused scenario's wired link ending at
 	// node's iface, what the frames leaving (outbound) and arriving at
-	// (inbound) that endpoint are subjected to, until teardown; a zero value
-	// lifts a direction's conditioning.
-	ConditionLink(ctx context.Context, scenarioID, node, iface string, outbound, inbound schema.Conditioning) error
-	// Snapshot saves a vm node's running guest state under name (QEMU savevm).
+	// (inbound) that endpoint are subjected to, until teardown; nil leaves a
+	// direction as it is, and a zero value lifts its conditioning.
+	ConditionLink(ctx context.Context, scenarioID, node, iface string, outbound, inbound *schema.Conditioning) error
+	// Snapshot saves a vm node's running guest state under name (QEMU savevm);
+	// session.ErrInvalidSnapshotName refuses a name QEMU would misread.
 	Snapshot(ctx context.Context, scenarioID, node, name string) error
 	// RestoreSnapshot loads a vm node's snapshot previously written by
-	// Snapshot, replacing its current running state with it.
+	// Snapshot, replacing its current running state with it;
+	// session.ErrSnapshotNotFound answers a name the guest does not hold. A load
+	// that fails leaves the node stopped.
 	RestoreSnapshot(ctx context.Context, scenarioID, node, name string) error
 	// ListSnapshots lists a vm node's snapshots, newest first. They live in
 	// the node's temporary disk overlay, so they end when the node stops.
 	ListSnapshots(ctx context.Context, scenarioID, node string) ([]session.SnapshotInfo, error)
-	// Shell opens an interactive shell inside a node's container.
+	// Shell opens an interactive shell inside a node's container, or a vm's serial
+	// console; closing it ends what runs in the shell, as a terminal does.
 	Shell(ctx context.Context, scenarioID, node string) (session.ShellSession, error)
 	// Display opens an interactive bridge onto a vm node's guest framebuffer.
-	Display(ctx context.Context, scenarioID, node string) (session.ShellSession, error)
+	Display(ctx context.Context, scenarioID, node string) (io.ReadWriteCloser, error)
 	// Metrics reports one node's observed resource usage.
 	Metrics(ctx context.Context, scenarioID, node string) (session.NodeMetrics, error)
-	// SignalDiagnostics reports an electrical signal's current value.
-	SignalDiagnostics(ctx context.Context, scenarioID, signalID string) (session.SignalDiagnostics, error)
+	// ReadSignals returns the signals signalIDs of a running scenario, all of them when
+	// there are none, by id and as they are at one instant.
+	ReadSignals(ctx context.Context, scenarioID string, signalIDs []string) (map[string]session.Signal, error)
 	// ListDockerResources lists every Docker resource on the host, with sizes.
 	ListDockerResources(ctx context.Context) (DockerInventory, error)
 	// PruneDocker removes the host's unused resources of kind.
@@ -94,20 +101,20 @@ type Control interface {
 	// the next one.
 	DownloadDeployLog(ctx context.Context, scenarioID string) ([]events.Event, error)
 	// ListObservedRuns lists the observer runs of scenarioID, or of every
-	// scenario when it is empty, newest first; with a runID, only that run.
-	ListObservedRuns(ctx context.Context, scenarioID, runID string) ([]ObservedRun, error)
-	// ListObservedFiles lists every file of one observer run.
-	ListObservedFiles(ctx context.Context, scenarioID, runID string) ([]observer.FileInfo, error)
-	// DownloadObservedFile opens one file ListObservedFiles listed.
-	DownloadObservedFile(ctx context.Context, scenarioID, runID, path string) (io.ReadCloser, error)
+	// scenario when it is empty, newest first.
+	ListObservedRuns(ctx context.Context, scenarioID string) ([]ObservedRun, error)
+	// GetObservedRun returns one observer run with every file of it.
+	GetObservedRun(ctx context.Context, scenarioID, runID string) (ObservedRun, []observer.FileInfo, error)
+	// DownloadObservedFile opens one file GetObservedRun listed, from its byte offset
+	// on.
+	DownloadObservedFile(ctx context.Context, scenarioID, runID, path string, offset int64) (io.ReadCloser, error)
 	// DownloadObservedRun opens one run whole, as a gzip-compressed tar of
 	// its files; a run in progress yields a snapshot.
 	DownloadObservedRun(ctx context.Context, scenarioID, runID string) (io.ReadCloser, error)
 	// DeleteObservedRuns deletes the runs named in refs, refusing all of
-	// them when one is in progress; with no refs, it deletes every run that
-	// is not in progress and started before olderThan. It returns the runs
-	// deleted and the bytes freed.
-	DeleteObservedRuns(ctx context.Context, refs []ObservedRunRef, olderThan time.Time) ([]ObservedRunRef, int64, error)
+	// them when one is in progress, and returns the bytes freed. One already gone
+	// counts as deleted.
+	DeleteObservedRuns(ctx context.Context, refs []ObservedRunRef) (int64, error)
 	// GetConfig returns the backend's saved configuration and the one the
 	// running process uses.
 	GetConfig() ConfigView

@@ -89,7 +89,7 @@ func monotonicNanos(t *testing.T) int64 {
 // and keeps the instant for the node restarted later.
 func TestSessionStartsOnceEveryNodeIsReady(t *testing.T) {
 	dir := t.TempDir()
-	run, err := observer.Open(t.Context(), dir, "demo", "rev", nil, time.Now(), observer.Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	run, err := observer.Open(t.Context(), dir, "demo", nil, time.Now(), 1<<20)
 	if err != nil {
 		t.Fatalf("observer.Open: %v", err)
 	}
@@ -137,6 +137,31 @@ func TestSessionStartsOnceEveryNodeIsReady(t *testing.T) {
 	if again := waitStart(t, s, "plc"); again != start {
 		t.Fatalf("start after a restart = %d, want the same %d", again, start)
 	}
+}
+
+// TestSessionDoesNotWaitForANodeThatExited checks a simulated node that ends
+// before it is ready holds the start no longer than its exit.
+func TestSessionDoesNotWaitForANodeThatExited(t *testing.T) {
+	dir := t.TempDir()
+	dep := &recordingDeployer{}
+	s := newTestSession(simulatedScenario(t, dir), dir, dep, &recordingLinker{})
+	s.cfg.SignalStartMargin = time.Millisecond
+	s.cfg.SignalStartTimeout = time.Minute
+	evs, _ := follow(t, s)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- runToEnd(ctx, s) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Run: %v", err)
+		}
+	}()
+
+	waitEvent(t, evs, "waiting for 1 simulated nodes to be ready")
+	dep.exit(containerOf("plc"), 1)
+	waitPhase(t, s)
+	waitEvent(t, evs, "simulated nodes start at")
 }
 
 // TestSessionStartsWithoutANodeNotReadyInTime checks a node that never asks

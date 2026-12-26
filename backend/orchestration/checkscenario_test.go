@@ -15,6 +15,8 @@ import (
 
 	"heracles/backend/domain/medium"
 	"heracles/backend/domain/scenario"
+	"heracles/backend/orchestration/events"
+	"heracles/backend/orchestration/session"
 )
 
 // compileDeployer is a recordingDeployer whose one-shot compile containers end
@@ -141,6 +143,42 @@ func TestCheckScenarioListsWhatADeployRefuses(t *testing.T) {
 	o.claims.Release("other")
 	if left := o.claims.Conflicts("third", []medium.Claim{{Resource: "port enp3s0", Exclusive: true}}); left != nil {
 		t.Errorf("a refused deploy left the port claimed: %+v", left)
+	}
+}
+
+// TestWarningsDoNotBlockADeploy checks a lone plant, whose actuator nobody writes, is
+// warned about, after the problems that block, and deploys once those are fixed, with
+// the warning in its events and deploy log, its actuator read at 0.
+func TestWarningsDoNotBlockADeploy(t *testing.T) {
+	const plant = "nodes:\n  - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}\n"
+	root := t.TempDir()
+	writeScenario(t, root, "demo", plant+"buses:\n  - {name: can0, kind: can, members: [tank]}\n")
+	writeSource(t, root, "t.py", "SENSORS = ('level',)\nACTUATORS = ('inflow',)\n")
+	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
+	if got, want := problemsOf(t, o), []string{"bus_too_few_members can0", "signal_unwritten tank"}; !slices.Equal(got, want) {
+		t.Fatalf("problems = %q, want %q", got, want)
+	}
+	if err := failedDeploy(t, o); !errors.Is(err, ErrNotDeployable) || !strings.Contains(err.Error(), "can0") || strings.Contains(err.Error(), "inflow") {
+		t.Fatalf("Deploy = %v, want a refusal for the bus alone", err)
+	}
+
+	writeScenario(t, root, "demo", plant)
+	if got, want := problemsOf(t, o), []string{"signal_unwritten tank"}; !slices.Equal(got, want) {
+		t.Fatalf("problems = %q, want %q", got, want)
+	}
+	if _, err := o.Deploy(t.Context(), "demo", revisionFor(o, "demo"), false); err != nil {
+		t.Fatalf("Deploy = %v, want warnings not to block it", err)
+	}
+	defer func() { _ = destroy(context.Background(), o) }()
+	waitOrchPhase(t, o, session.PhaseRunning)
+	if got, err := o.ReadSignals(t.Context(), "demo", []string{"inflow"}); err != nil || got["inflow"] != (session.Signal{}) {
+		t.Errorf("ReadSignals(inflow) = %+v, %v; want 0, never written", got, err)
+	}
+	logged, err := o.DownloadDeployLog(t.Context(), "demo")
+	if err != nil || !slices.ContainsFunc(logged, func(e events.Event) bool {
+		return e.Level == slog.LevelWarn && strings.Contains(e.Message, `"inflow"`)
+	}) {
+		t.Errorf("deploy log = %+v, %v; want a WARN naming inflow", logged, err)
 	}
 }
 

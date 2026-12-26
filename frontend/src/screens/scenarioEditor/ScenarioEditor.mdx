@@ -24,23 +24,26 @@ toolbars" canvas.
   image); the View menu turns on the grid and the three overlays (`ViewOverlays`), and is
   remembered in this browser. On a medium editor one overlay shows at a time.
 - **Terminal** (`TerminalDock`, piece 7, see its own guidelines): under the canvas, a bar with the
-  state and the problem counts when closed; open, the Deploy, Build and node tabs in one group or
-  two, with search, filters, deploy steps and node shells. It can take the whole height. The frame
-  passes it `terminalTabs`, `terminalNodes`, `onOpenTerminalTab`, `onCloseTerminalTab` and
-  `connectShell`.
+  state and the problem counts when closed; open, the Deploy, Build, Signals and node tabs in one group
+  or two, with search, filters, deploy steps, live signal values and node shells. It can take the whole height. The frame
+  passes it `terminalTabs`, `terminalNodes`, `onOpenTerminalTab`, `onCloseTerminalTab`,
+  `connectShell` and `readSignals`.
 - **Right-hand panels**: Scenario files and Version control, one at a time, in a Pane, opened from
   the activity bar on the end edge.
 
 ## Actions by phase
 
-| Phase    | Header actions                                                                    |
-| :------- | :-------------------------------------------------------------------------------- |
-| stopped  | Record run (switch), Build images, Deploy scenario (primary)                      |
-| starting | progress "5 of 8 nodes", Cancel deploy                                            |
-| running  | Snapshot, Pause, Stop scenario                                                    |
-| paused   | Snapshot, Resume (primary), Stop scenario                                         |
-| stopping | none: the badge says Stopping                                                     |
-| failed   | Show log, Deploy again (primary); the failure over the canvas offers Build images |
+| Phase    | Header actions                                                                                         |
+| :------- | :----------------------------------------------------------------------------------------------------- |
+| stopped  | Record run (switch), Build images, Deploy scenario (primary)                                           |
+| starting | progress "5 of 8 nodes", Cancel deploy                                                                 |
+| running  | Snapshot, Pause, Stop scenario                                                                         |
+| paused   | Snapshot, Resume (primary), Stop scenario                                                              |
+| stopping | none: the badge says Stopping                                                                          |
+| failed   | Record run (switch), Show log, Deploy again (primary); the failure over the canvas offers Build images |
+
+The Record run switch is remembered in this browser, for every scenario. While a scenario is deployed the
+header says Recording when the backend records its run, whoever deployed it.
 
 A scenario with an actor node always records: "Always recorded" with a lock replaces the switch,
 and its reason is the tooltip and the accessible text. The More menu holds Edit details,
@@ -71,6 +74,9 @@ canvas; Clear canvas stays listed while the canvas is locked, unavailable with t
   time (`oneAtATime`, as for the check of the problems): both can wait for a compile, and saves made
   meanwhile share the one that follows. A node whose code does not say its signals carries a
   warning with the reason (see Topology).
+- **Paused by the observer:** when the disk of the recorded runs is nearly full, a warning Banner over
+  the canvas says how much is free and what to do: delete runs or free space, then Resume, or Stop. A
+  Resume without space is refused with the reason.
 - **Offline:** a warning Banner under the header says the backend is not reachable, how many edits
   wait in this tab, and that Deploy and Build need the backend, which leave the header until it is
   back; the save state reads Not saved.
@@ -110,13 +116,30 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
 
 - **Node configuration** (`config/NodeConfigDialog`): tabs by node kind, a draft until Save, read
   only while deployed with Runtime first. Container, Security and VM reuse the My nodes panels.
+  Network shows the settings the device's role takes, which its type fixes (switch, router or
+  firewall), and those it carries of another; each routing protocol has a card of its own beside them,
+  added and removed there. What is wrong or missing is marked, and neither saves nor renders; an empty
+  rule is left out. **View script** opens a drawer with the script a deploy would run for the node as it
+  is being edited, rendered by the backend, the secrets of its fields hidden; it works while deployed too.
 - **Link and bus** (`config/LinkDialog`, `config/BusDialog`): conditioning per direction; a bus's
   name, bitrate and members.
-- **Problems** (`problems/`): the header counts the problems `problems` carries; Deploy opens the
-  list instead of starting; each row selects its node or bus and offers Configure at its section. An
+- **Running link** (`config/LiveLinkDialog`), in place of the link dialog while the scenario runs or is
+  paused: the conditioning in force, the deployed scenario's value under each field, Apply now and Back
+  to scenario values. Both change the running link alone, through ConditionLink, until Stop: the canvas,
+  its undo and its save are not involved. Everything it shows, and the marks on the links, come from the
+  poll of the run (`liveLinks`): the canvas may have been saved elsewhere since the deploy. A direction
+  follows the link, whoever changes it, until something is typed in it, and Apply now sends only the
+  typed ones. A link of the canvas that was not deployed opens the link dialog, read only.
+- **Problems** (`problems/`): the header counts the problems `problems` carries, the warnings apart;
+  with one that blocks the deploy, Deploy opens the list instead of starting, while warnings alone let it
+  start and mark no tab of the node's dialog; each row selects its node or bus and offers Configure at its section. An
   image that is not built yet is no problem: a deploy builds it.
+- **Node operations** (`useNodeOps`): Stop, Start, Restart and Reset act on one node while the others go on;
+  a toast says how each ended. Restart keeps the files the node wrote, but for a VM, whose disk starts again
+  from its image, without its snapshots. Reset, and Restart on a VM, ask first.
 - **Short dialogs** (`dialogs/`): VM snapshot and restore, reset a node (a node's menu, while the
-  scenario runs; it says that what the node wrote is erased), download logs, save canvas as SVG, clear
+  scenario runs; it says that what the node wrote is erased), restart a VM (it says that its disk and its
+  snapshots are lost), download logs, save canvas as SVG, clear
   canvas; Record canvas video shows its time and Stop in the header. Edit details and Export are the
   Scenarios page's dialogs, opened by the screen.
 
@@ -144,7 +167,7 @@ The frame measures its own width, in em of its text, so 200% text moves it to a 
 
 ## Data
 
-The header reads the scenario's name and id, the run (phase, deploy progress, failure, `record`,
+The header reads the scenario's name and id, the run (phase, deploy progress, failure, why the observer paused it, `record`,
 the actor node) and the branch; Deploy sends `record` with the request. The Deploy
 tab holds the run's events from its deploy's first for as long as the scenario is deployed, whoever
 deployed it, while the page is visible; the Build tab holds a build's. Events have a level, a component

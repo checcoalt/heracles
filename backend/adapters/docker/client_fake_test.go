@@ -13,10 +13,13 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -844,13 +847,44 @@ func TestBuildPassesArgs(t *testing.T) {
 	}
 }
 
-// TestOpenShellSession checks a shell session reads, writes, resizes and closes.
+// shellFake serves a shell's exec over the first connection, whose process is the
+// test's own, and the exec that ends the shell over the second.
+func shellFake(shell, ending net.Conn) *fakeAPI {
+	conns := []net.Conn{shell, ending}
+	inspects := []client.ExecInspectResult{{}, {Running: true}, {Running: true, PID: os.Getpid()}}
+	return &fakeAPI{
+		execAttach: func() (net.Conn, error) {
+			conn := conns[0]
+			conns = conns[1:]
+			return conn, nil
+		},
+		execInspect: func() (client.ExecInspectResult, error) {
+			r := inspects[0]
+			inspects = inspects[1:]
+			return r, nil
+		},
+	}
+}
+
+// TestOpenShellSession checks a shell session reads, writes, resizes and, on
+// Close, ends the stdin of the exec that hangs up the shell's process, named
+// by its id inside the container.
 func TestOpenShellSession(t *testing.T) {
 	server, conn := net.Pipe()
-	f := &fakeAPI{execAttach: func() (net.Conn, error) { return conn, nil }}
-	sess, err := newFakeClient(f).OpenShell(context.Background(), "c1", []string{"sh"})
+	_, endingConn := net.Pipe()
+	ending := &halfCloseConn{Conn: endingConn, closedWrite: make(chan struct{})}
+	f := shellFake(conn, ending)
+	sess, err := newFakeClient(f).OpenShell(t.Context(), "c1", []string{"sh"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(f.execOptions) != 2 {
+		t.Fatalf("execs = %+v, want the shell and the one that ends it", f.execOptions)
+	}
+	hangup := f.execOptions[1]
+	pid := hangup.Cmd[len(hangup.Cmd)-1]
+	if !f.execOptions[0].TTY || hangup.TTY || !hangup.AttachStdin || pid != strconv.Itoa(os.Getpid()) {
+		t.Fatalf("execs = %+v, want a TTY shell and an exec on stdin naming process %d", f.execOptions, os.Getpid())
 	}
 	go func() {
 		buf := make([]byte, 2)
@@ -864,14 +898,90 @@ func TestOpenShellSession(t *testing.T) {
 	if _, err := io.ReadFull(sess, got); err != nil || string(got) != "hi" {
 		t.Fatalf("Read = %q, %v", got, err)
 	}
-	if err := sess.Resize(context.Background(), 24, 80); err != nil {
+	if err := sess.Resize(t.Context(), 24, 80); err != nil {
 		t.Fatal(err)
 	}
 	if err := sess.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := (&execShellSession{api: &fakeAPI{fail: errDaemon}}).Resize(context.Background(), 1, 1); !errors.Is(err, errDaemon) {
+	select {
+	case <-ending.closedWrite:
+	default:
+		t.Fatal("Close did not hang up the shell")
+	}
+	if err := (&execShellSession{api: &fakeAPI{fail: errDaemon}}).Resize(t.Context(), 1, 1); !errors.Is(err, errDaemon) {
 		t.Fatalf("Resize = %v", err)
+	}
+}
+
+// TestPIDInContainer checks the id is the last on the NSpid line, the innermost
+// namespace's, and that a status without one is an error.
+func TestPIDInContainer(t *testing.T) {
+	for status, want := range map[string]string{
+		"Name:\tsh\nPid:\t4021\nNSpid:\t4021\t17\nNSpgid:\t4021\t17\n": "17",
+		"NSpid: 4021 300 17\n": "17",
+		"NSpid:\t4021\n":       "4021",
+		"NSpid:\n":             "",
+		"Name:\tsh\n":          "",
+	} {
+		got, err := pidInContainer(status)
+		if got != want || (err == nil) != (want != "") {
+			t.Errorf("pidInContainer(%q) = %q, %v; want %q", status, got, err, want)
+		}
+	}
+}
+
+// TestHangupScript checks the script ends a shell once its stdin ends, not
+// before, and leaves a program the shell started with nohup.
+func TestHangupScript(t *testing.T) {
+	dir := t.TempDir()
+	// setsid gives the shell a session of its own, as an exec has
+	shell := exec.CommandContext(t.Context(), "setsid", "--wait", "sh", "-c",
+		`echo $$ > leader; nohup sleep 60 >/dev/null 2>&1 & echo $! > kept; wait`)
+	shell.Dir = dir
+	if err := shell.Start(); err != nil {
+		t.Skipf("setsid: %v", err)
+	}
+	pid := func(name string) int {
+		for range 500 {
+			if text, err := os.ReadFile(filepath.Join(dir, name)); err == nil && len(text) > 0 { // #nosec G304 -- the test's own directory
+				id, err := strconv.Atoi(strings.TrimSpace(string(text)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return id
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("the shell never wrote %s", name)
+		return 0
+	}
+	leader, kept := pid("leader"), pid("kept")
+	defer func() { _ = syscall.Kill(kept, syscall.SIGKILL) }()
+
+	hangup := hangupCommand(strconv.Itoa(leader))
+	ending := exec.CommandContext(t.Context(), hangup[0], hangup[1:]...) // #nosec G204 -- the command under test
+	stdin, err := ending.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ending.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if syscall.Kill(leader, 0) != nil {
+		t.Fatal("the shell ended while its session was open")
+	}
+	if err := stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := ending.Wait(); err != nil {
+		t.Fatalf("hangup = %v", err)
+	}
+	if err := shell.Wait(); err == nil {
+		t.Fatal("the shell ended by itself, want it hung up")
+	}
+	if syscall.Kill(kept, 0) != nil {
+		t.Fatal("the program under nohup ended with the shell")
 	}
 }
 
@@ -889,9 +999,8 @@ func (c *halfCloseConn) CloseWrite() error {
 }
 
 // TestOpenBridge checks a bridge runs without a TTY as the given user,
-// reads stdout and stderr as one stream with the frames stripped, takes
-// writes on stdin, ignores Resize, and on Close ends stdin before the
-// connection, so the bridge process sees EOF and exits.
+// reads stdout with the frames stripped, takes writes on stdin, and on Close
+// ends stdin before the connection, so the bridge process sees EOF and exits.
 func TestOpenBridge(t *testing.T) {
 	server, conn := net.Pipe()
 	hc := &halfCloseConn{Conn: conn, closedWrite: make(chan struct{})}
@@ -907,19 +1016,14 @@ func TestOpenBridge(t *testing.T) {
 	go func() {
 		buf := make([]byte, 2)
 		_, _ = io.ReadFull(server, buf)
-		errFrame := frame("E:")
-		errFrame[0] = 2
-		_, _ = server.Write(append(frame(string(buf)), errFrame...))
+		_, _ = server.Write(frame(string(buf)))
 	}()
 	if _, err := sess.Write([]byte("hi")); err != nil {
 		t.Fatal(err)
 	}
-	got := make([]byte, 4)
-	if _, err := io.ReadFull(sess, got); err != nil || string(got) != "hiE:" {
-		t.Fatalf("Read = %q, %v; want stdout then stderr", got, err)
-	}
-	if err := sess.Resize(context.Background(), 24, 80); err != nil {
-		t.Fatalf("Resize = %v, want a no-op", err)
+	got := make([]byte, 2)
+	if _, err := io.ReadFull(sess, got); err != nil || string(got) != "hi" {
+		t.Fatalf("Read = %q, %v; want the bridge's output", got, err)
 	}
 	if err := sess.Close(); err != nil {
 		t.Fatal(err)
@@ -931,6 +1035,38 @@ func TestOpenBridge(t *testing.T) {
 	}
 	if _, err := sess.Read(got); err == nil {
 		t.Fatal("Read after Close = nil, want the stream ended")
+	}
+}
+
+// TestOpenBridgeReportsItsComplaint checks what a bridge writes to stderr never
+// mixes with its output and is the error its stream ends with.
+func TestOpenBridgeReportsItsComplaint(t *testing.T) {
+	complaint := frame("E connect: Connection refused\n")
+	complaint[0] = 2
+	for name, tc := range map[string]struct{ sent, output, failure string }{
+		"complaint": {string(frame("RFB")) + string(complaint), "RFB", "E connect: Connection refused"},
+		"plain end": {string(frame("RFB")), "RFB", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server, conn := net.Pipe()
+			f := &fakeAPI{execAttach: func() (net.Conn, error) { return conn, nil }}
+			sess, err := newFakeClient(f).OpenBridge(t.Context(), "c1", "", []string{"socat"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			go func() {
+				_, _ = io.WriteString(server, tc.sent)
+				_ = server.Close()
+			}()
+			output, err := io.ReadAll(sess)
+			failure := ""
+			if err != nil {
+				failure = err.Error()
+			}
+			if string(output) != tc.output || failure != tc.failure {
+				t.Fatalf("bridge = %q, %q; want %q, %q", output, failure, tc.output, tc.failure)
+			}
+		})
 	}
 }
 
@@ -949,21 +1085,20 @@ func TestOpenBridgeFailures(t *testing.T) {
 	}
 }
 
-// TestStats checks one sample is decoded and a malformed body is an error.
+// TestStats checks one daemon call answers the sample, and a malformed body or a
+// failed call is an error.
 func TestStats(t *testing.T) {
-	f := &fakeAPI{
-		containerInspect: func(string) (container.InspectResponse, error) {
-			return container.InspectResponse{State: &container.State{StartedAt: time.Now().Add(-time.Minute).Format(time.RFC3339Nano)}}, nil
-		},
-		statsBody: `{"memory_stats":{"usage":100,"limit":200}}`,
-	}
-	m, err := newFakeClient(f).Stats(context.Background(), "c1")
-	if err != nil || m.MemBytes != 100 || m.MemLimitBytes != 200 || m.UptimeSeconds < 59 {
-		t.Fatalf("Stats = %+v, %v", m, err)
+	f := &fakeAPI{statsBody: `{"memory_stats":{"usage":100,"limit":200}}`}
+	m, err := newFakeClient(f).Stats(t.Context(), "c1")
+	if err != nil || m.MemBytes != 100 || m.MemLimitBytes != 200 || f.called() != "stats" {
+		t.Fatalf("Stats = %+v, %v, calls %q", m, err, f.called())
 	}
 	f.statsBody = "{"
-	if _, err := newFakeClient(f).Stats(context.Background(), "c1"); err == nil {
+	if _, err := newFakeClient(f).Stats(t.Context(), "c1"); err == nil {
 		t.Fatal("Stats(malformed) = nil error")
+	}
+	if _, err := newFakeClient(&fakeAPI{fail: errDaemon}).Stats(t.Context(), "c1"); !errors.Is(err, errDaemon) {
+		t.Fatalf("Stats = %v, want the daemon failure", err)
 	}
 }
 
@@ -1088,203 +1223,34 @@ func TestInspectReportsHealthAndExitCode(t *testing.T) {
 	}
 }
 
-// TestInspectingCallsReportDaemonFailures checks every method that starts
-// with a container inspect returns the daemon's failure.
-func TestInspectingCallsReportDaemonFailures(t *testing.T) {
-	ctx := context.Background()
-	calls := map[string]func(*Client) error{
-		"inspect": func(c *Client) error { _, err := c.Inspect(ctx, "c1"); return err },
-		"stats":   func(c *Client) error { _, err := c.Stats(ctx, "c1"); return err },
-	}
-	for name, call := range calls {
-		t.Run(name, func(t *testing.T) {
-			f := &fakeAPI{containerInspect: func(string) (container.InspectResponse, error) { return container.InspectResponse{}, errDaemon }}
-			if err := call(newFakeClient(f)); !errors.Is(err, errDaemon) {
-				t.Fatalf("%s = %v, want the daemon failure", name, err)
-			}
-		})
+// TestInspectReportsTheDaemonFailure checks a failed inspect is returned.
+func TestInspectReportsTheDaemonFailure(t *testing.T) {
+	f := &fakeAPI{containerInspect: func(string) (container.InspectResponse, error) { return container.InspectResponse{}, errDaemon }}
+	if _, err := newFakeClient(f).Inspect(t.Context(), "c1"); !errors.Is(err, errDaemon) {
+		t.Fatalf("Inspect = %v, want the daemon failure", err)
 	}
 }
 
-// TestStatsSampleFailure checks a failed stats request is returned.
-func TestStatsSampleFailure(t *testing.T) {
-	f := &fakeAPI{
-		containerInspect: func(string) (container.InspectResponse, error) { return container.InspectResponse{}, nil },
-		fail:             errDaemon,
-	}
-	if _, err := newFakeClient(f).Stats(context.Background(), "c1"); !errors.Is(err, errDaemon) {
-		t.Fatalf("Stats = %v, want the daemon failure", err)
+// TestInspectReportsUptimeWhileRunning checks only a running container has an
+// uptime: the daemon keeps the start time of one that is frozen or has ended.
+func TestInspectReportsUptimeWhileRunning(t *testing.T) {
+	started := time.Now().Add(-time.Minute).Format(time.RFC3339Nano)
+	for status, running := range map[container.ContainerState]bool{"running": true, "paused": false, "exited": false} {
+		f := &fakeAPI{containerInspect: func(string) (container.InspectResponse, error) {
+			return container.InspectResponse{State: &container.State{Status: status, StartedAt: started}}, nil
+		}}
+		st, err := newFakeClient(f).Inspect(t.Context(), "c1")
+		if err != nil || (st.Uptime >= time.Minute) != running || (st.Uptime == 0) == running {
+			t.Errorf("%s: uptime = %v, %v; want about a minute only while running", status, st.Uptime, err)
+		}
 	}
 }
 
-// TestLogsFailureAndCancel checks a refused log request is returned, and an
-// idle follow is released when its context ends.
-func TestLogsFailureAndCancel(t *testing.T) {
+// TestLogsFailure checks a refused log request is returned.
+func TestLogsFailure(t *testing.T) {
 	f := &fakeAPI{containerLogs: func(string) (io.ReadCloser, error) { return nil, errDaemon }}
-	if _, err := newFakeClient(f).Logs(context.Background(), "c1", true, 0); !errors.Is(err, errDaemon) {
+	if _, err := newFakeClient(f).Logs(t.Context(), "c1", true, 0); !errors.Is(err, errDaemon) {
 		t.Fatalf("Logs = %v, want the daemon failure", err)
-	}
-
-	idle := &blockingStream{closed: make(chan struct{})}
-	f.containerLogs = func(string) (io.ReadCloser, error) { return idle, nil }
-	ctx, cancel := context.WithCancel(context.Background())
-	rc, err := newFakeClient(f).Logs(ctx, "c1", true, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rc.Close() }()
-	cancel()
-	select {
-	case <-idle.closed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("cancelling the context left the daemon stream open")
-	}
-}
-
-// failingReader fails every read.
-type failingReader struct{}
-
-// Read fails with errDaemon.
-func (failingReader) Read([]byte) (int, error) { return 0, errDaemon }
-
-// Close does nothing.
-func (failingReader) Close() error { return nil }
-
-// TestPullStreamFailure checks a pull whose progress stream breaks is a failure.
-func TestPullStreamFailure(t *testing.T) {
-	f := &fakeAPI{
-		imageInspect: func(string) error { return cerrdefs.ErrNotFound },
-		imagePull:    func(string) (io.ReadCloser, error) { return failingReader{}, nil },
-	}
-	if err := newFakeClient(f).EnsureImage(context.Background(), "img", false); !errors.Is(err, errDaemon) {
-		t.Fatalf("EnsureImage = %v, want the stream failure", err)
-	}
-}
-
-// TestPullReportsAFailureInsideTheStream checks a pull the daemon accepts and
-// then reports as failed in its progress stream is a failure, through the SDK's
-// own client.
-func TestPullReportsAFailureInsideTheStream(t *testing.T) {
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/images/create") {
-			_, _ = w.Write([]byte(`{"status":"Pulling"}` + "\n" + `{"error":"unexpected EOF","errorDetail":{"message":"unexpected EOF"}}` + "\n"))
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer daemon.Close()
-	api, err := client.New(client.WithHost("tcp://"+daemon.Listener.Addr().String()), client.WithAPIVersion("1.44"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := (&Client{api: api}).EnsureImage(t.Context(), "alpine:3", false); err == nil || !strings.Contains(err.Error(), "unexpected EOF") {
-		t.Fatalf("EnsureImage = %v, want the failure the stream reports", err)
-	}
-}
-
-// TestBuildContextFailures checks a context that cannot be written or read
-// fails the build before the daemon is called.
-func TestBuildContextFailures(t *testing.T) {
-	cases := map[string]BuildSpec{
-		"inline file escapes": {Tag: "t", Dockerfile: "FROM scratch", Files: map[string]string{"../x": "y"}},
-		"context dir is gone": {Tag: "t", ContextDir: filepath.Join(t.TempDir(), "missing")},
-	}
-	for name, spec := range cases {
-		t.Run(name, func(t *testing.T) {
-			f := &fakeAPI{}
-			if err := newFakeClient(f).Build(context.Background(), spec); err == nil || f.called() != "" {
-				t.Fatalf("Build = %v, calls %q; want an error and no daemon call", err, f.called())
-			}
-		})
-	}
-}
-
-// TestEnsureNetworkFailures checks each failing step of adopting or creating
-// a network is returned, and a created network without an IPv4 subnet is refused.
-func TestEnsureNetworkFailures(t *testing.T) {
-	missingThen := func(second client.NetworkInspectResult, err error) func(string) (client.NetworkInspectResult, error) {
-		first := true
-		return func(string) (client.NetworkInspectResult, error) {
-			if first {
-				first = false
-				return client.NetworkInspectResult{}, cerrdefs.ErrNotFound
-			}
-			return second, err
-		}
-	}
-	created := func(string) (string, error) { return "n2", nil }
-	cases := map[string]struct {
-		inspect func(string) (client.NetworkInspectResult, error)
-		create  func(string) (string, error)
-		daemon  bool
-	}{
-		"inspect fails": {func(string) (client.NetworkInspectResult, error) {
-			return client.NetworkInspectResult{}, errDaemon
-		}, nil, true},
-		"create fails":        {missingThen(client.NetworkInspectResult{}, nil), func(string) (string, error) { return "", errDaemon }, true},
-		"re-inspect fails":    {missingThen(client.NetworkInspectResult{}, errDaemon), created, true},
-		"created has no IPv4": {missingThen(inspected("n2", "bridge", network.IPAM{}), nil), created, false},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			f := &fakeAPI{networkInspect: tc.inspect, networkCreate: tc.create}
-			id, subnet, err := newFakeClient(f).EnsureNetwork(context.Background(), "net", demoLabels)
-			if err == nil || id != "" || subnet != "" || (tc.daemon && !errors.Is(err, errDaemon)) {
-				t.Fatalf("EnsureNetwork = %q, %q, %v", id, subnet, err)
-			}
-		})
-	}
-}
-
-// TestRemoveNetworkFailure checks a network the daemon refuses to remove is reported.
-func TestRemoveNetworkFailure(t *testing.T) {
-	f := &fakeAPI{networkRemove: func(string) error { return errDaemon }}
-	if err := newFakeClient(f).RemoveNetwork(context.Background(), "n1"); !errors.Is(err, errDaemon) {
-		t.Fatalf("RemoveNetwork = %v, want the daemon failure", err)
-	}
-}
-
-// TestExecFailures checks a failed create, attach, output read or exit
-// inspect is returned with no output.
-func TestExecFailures(t *testing.T) {
-	attachFails := func() (net.Conn, error) { return nil, errDaemon }
-	garbled := func() (net.Conn, error) {
-		server, conn := net.Pipe()
-		go func() {
-			_, _ = server.Write([]byte{9, 0, 0, 0, 0, 0, 0, 1, 'x'})
-			_ = server.Close()
-		}()
-		return conn, nil
-	}
-	inspectFails := execFake("ok")
-	inspectFails.execInspect = func() (client.ExecInspectResult, error) { return client.ExecInspectResult{}, errDaemon }
-	cases := map[string]struct {
-		f      *fakeAPI
-		daemon bool
-	}{
-		"create fails":       {&fakeAPI{fail: errDaemon}, true},
-		"attach fails":       {&fakeAPI{execAttach: attachFails}, true},
-		"output is garbled":  {&fakeAPI{execAttach: garbled}, false},
-		"exit inspect fails": {inspectFails, true},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			code, out, err := newFakeClient(tc.f).Exec(context.Background(), "c1", []string{"true"})
-			if err == nil || code != 0 || out != "" || (tc.daemon && !errors.Is(err, errDaemon)) {
-				t.Fatalf("Exec = %d, %q, %v", code, out, err)
-			}
-		})
-	}
-}
-
-// TestWaitExecExitHonoursContext checks an exec the daemon keeps reporting as
-// running is abandoned when ctx ends.
-func TestWaitExecExitHonoursContext(t *testing.T) {
-	f := &fakeAPI{execInspect: func() (client.ExecInspectResult, error) { return client.ExecInspectResult{Running: true}, nil }}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	defer cancel()
-	if _, err := newFakeClient(f).waitExecExit(ctx, "exec1"); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("waitExecExit = %v, want deadline exceeded", err)
 	}
 }
 
@@ -1300,5 +1266,51 @@ func TestOpenShellFailures(t *testing.T) {
 				t.Fatalf("OpenShell = %v, %v; want no session and the daemon failure", sess, err)
 			}
 		})
+	}
+}
+
+// TestOpenShellOfAShellThatDoesNotStart checks a shell the container cannot start
+// is an error with the daemon's words, and one whose process cannot be read, or
+// that no exec could end, leaves no session.
+func TestOpenShellOfAShellThatDoesNotStart(t *testing.T) {
+	cases := map[string]struct {
+		inspect func() (client.ExecInspectResult, error)
+		want    string
+	}{
+		"no shell in the image": {func() (client.ExecInspectResult, error) { return client.ExecInspectResult{ExitCode: 127}, nil }, "exit code 127: no such file"},
+		"exec not readable":     {func() (client.ExecInspectResult, error) { return client.ExecInspectResult{}, errDaemon }, errDaemon.Error()},
+		"process already gone":  {func() (client.ExecInspectResult, error) { return client.ExecInspectResult{PID: 1 << 30}, nil }, "no such file"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			server, conn := net.Pipe()
+			go func() {
+				_, _ = io.WriteString(server, "no such file\r\n")
+				_ = server.Close()
+			}()
+			f := &fakeAPI{execAttach: func() (net.Conn, error) { return conn, nil }, execInspect: tc.inspect}
+			sess, err := newFakeClient(f).OpenShell(t.Context(), "c1", []string{"/bin/sh"})
+			if sess != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("OpenShell = %v, %v; want no session and %q", sess, err, tc.want)
+			}
+			if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, io.ErrClosedPipe) {
+				t.Fatalf("connection read = %v, want it closed", err)
+			}
+		})
+	}
+}
+
+// TestOpenShellHonoursContext checks a shell that never starts is released when
+// ctx ends.
+func TestOpenShellHonoursContext(t *testing.T) {
+	_, conn := net.Pipe()
+	f := &fakeAPI{
+		execAttach:  func() (net.Conn, error) { return conn, nil },
+		execInspect: func() (client.ExecInspectResult, error) { return client.ExecInspectResult{Running: true}, nil },
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := newFakeClient(f).OpenShell(ctx, "c1", []string{"sh"}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("OpenShell = %v, want its context's deadline", err)
 	}
 }

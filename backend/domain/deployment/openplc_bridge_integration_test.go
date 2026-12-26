@@ -58,7 +58,10 @@ func TestOpenPLCBridgeRealImage(t *testing.T) {
 	socketPath := filepath.Join(busDir, "signalloop.sock")
 	busCtx, busCancel := context.WithCancel(ctx)
 	defer busCancel()
-	sigMgr := signalloop.Build(&schema.Scenario{Topology: schema.Topology{Signals: []schema.Signal{{ID: "level"}, {ID: "inflow"}, {ID: "level_tenths"}}}}, socketPath, 64)
+	sigMgr := signalloop.Build(&schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{
+		{Name: "tank", Plant: &schema.Plant{Sensors: []string{"level"}}},
+		{Name: "plc", OpenPLC: &schema.OpenPLCSource{Outputs: []string{"inflow", "level_tenths"}}},
+	}}}, socketPath, 64)
 	go func() { _ = sigMgr.Run(busCtx) }()
 	waitUntil(t, "bus front listening", func() bool {
 		_, err := os.Stat(socketPath)
@@ -122,12 +125,10 @@ func TestOpenPLCBridgeRealImage(t *testing.T) {
 	} {
 		plant.set(t, "level", c.level)
 		waitUntil(t, fmt.Sprintf("inflow %v on the field bus at level %v", c.inflow, c.level), func() bool {
-			v, _, ok := sigMgr.Read("inflow")
-			return ok && v == c.inflow
+			return sigMgr.Read()["inflow"].Value == c.inflow
 		})
 		waitUntil(t, fmt.Sprintf("level_tenths %v (a DINT) on the field bus", c.level*10), func() bool {
-			v, _, ok := sigMgr.Read("level_tenths")
-			return ok && v == c.level*10
+			return sigMgr.Read()["level_tenths"].Value == c.level*10
 		})
 		waitUntil(t, fmt.Sprintf("level %v and pump %v over Modbus", c.level, c.pumpOn), func() bool {
 			level, pump, err := readTank(ctx, modbusAddr)

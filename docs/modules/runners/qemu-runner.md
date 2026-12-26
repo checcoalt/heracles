@@ -144,7 +144,7 @@ sequenceDiagram
     participant S as backend session
     participant C as console socket
     participant Q as QEMU serial pty
-    S->>C: docker exec test -S, is it served yet?
+    S->>C: docker exec socat, does something answer?
     S->>C: docker exec socat onto the socket
     Q-->>C: guest output, to every client and to stdout
     C->>Q: client input
@@ -153,8 +153,9 @@ sequenceDiagram
 A pty hands each byte to one reader only, so one launcher thread owns the serial pty, mirrors it
 to the container's stdout, and broadcasts it over `/run/qemu-runner/console.sock` to at most 8
 clients; a client that cannot take a chunk at once is dropped rather than stalling the others.
-Until the socket exists, the backend opens a shell in the launcher's container instead. QEMU itself serves VNC on the container's loopback (`127.0.0.1:5900`) and
-QMP on `/run/qemu-runner/qmp.sock`; the backend bridges onto both with `socat` in the same way.
+Until the socket exists, the backend answers that the vm is not ready. QEMU itself serves VNC on the container's loopback (`127.0.0.1:5900`) and
+QMP on `/run/qemu-runner/qmp.sock`; the backend bridges onto both with `socat` in the same way. The web interface shows the VNC screen of
+a `graphical` vm on its display page; a `serial` one has no adapter behind VNC, and the backend refuses it.
 The QMP client and the `savevm` and `loadvm` checkpoints are described in
 [`domain/deployment/qmp`](../backend/domain/deployment/qmp.md).
 

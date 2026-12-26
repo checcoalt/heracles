@@ -141,7 +141,17 @@ export function idFromName(name: string): string {
 }
 
 // The backend's rule for the id of a type.
-export const TYPE_ID = /^[a-z][a-z0-9_-]{0,62}$/;
+const TYPE_ID = /^[a-z][a-z0-9_-]{0,62}$/;
+
+/** Why `id` cannot name a new type, or undefined when it can. */
+export function typeIdError(id: string, taken: ReadonlySet<string>): string | undefined {
+  if (!id) return 'Enter an id.';
+  if (!TYPE_ID.test(id))
+    return 'Start with a lowercase letter; then use lowercase letters, digits, _ and -, at most 63 in all.';
+  if (taken.has(id)) return `A type with this id already exists. Pick another, such as ${id}_copy.`;
+  return undefined;
+}
+
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const CPUSET_RE = /^\d+(-\d+)?(,\d+(-\d+)?)*$/;
 
@@ -203,10 +213,8 @@ export function checkDraft(d: Draft, ctx: CheckContext): Record<string, string> 
   };
   if (!d.name.trim()) e.name = 'Enter a name.';
   if (ctx.isNew) {
-    if (!d.id) e.id = 'Enter an id.';
-    else if (!TYPE_ID.test(d.id))
-      e.id = 'Start with a lowercase letter; then use lowercase letters, digits, _ and -.';
-    else if (ctx.taken.has(d.id)) e.id = 'A type with this id already exists.';
+    const id = typeIdError(d.id, ctx.taken);
+    if (id) e.id = id;
   }
   if (d.url.trim() && !/^https?:\/\/\S+$/.test(d.url.trim()))
     e.url = 'Start the address with http:// or https://.';

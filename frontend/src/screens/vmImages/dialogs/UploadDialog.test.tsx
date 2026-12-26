@@ -3,108 +3,81 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../../components';
 import type { Verdict } from '../types';
-import { UploadDialog } from './UploadDialog';
+import { UploadDialog, type UploadDialogProps } from './UploadDialog';
 
 const disk: Verdict = { format: 'qcow2', formatText: 'qcow2 v3', usableAs: ['disk'] };
+const file = new File(['x'], 'disk.qcow2');
+
+/** The dialog on disk.qcow2. */
+function open(props: Partial<UploadDialogProps>) {
+  const onUpload = vi.fn(() => Promise.resolve());
+  render(
+    <ToastProvider>
+      <UploadDialog
+        open
+        onClose={vi.fn()}
+        initialFile={file}
+        maxBytes={1024}
+        inspect={() => Promise.resolve(disk)}
+        onUpload={onUpload}
+        {...props}
+      />
+    </ToastProvider>,
+  );
+  return { onUpload, dialog: screen.getByRole('dialog') };
+}
 
 describe('UploadDialog', () => {
-  it('uploads only under a name the backend takes, and shows its reason for any other', async () => {
-    const inspect = vi.fn((_file: File, name: string) =>
-      Promise.resolve(name === 'free.qcow2' ? disk : { ...disk, nameProblem: `${name} is taken` }),
-    );
-    const onUpload = vi.fn();
-    const file = new File(['x'], 'taken.qcow2');
-    render(
-      <ToastProvider>
-        <UploadDialog
-          open
-          onClose={vi.fn()}
-          initialFile={file}
-          maxBytes={1024}
-          inspect={inspect}
-          onUpload={onUpload}
-        />
-      </ToastProvider>,
-    );
-    const dialog = within(screen.getByRole('dialog'));
-    expect(await dialog.findByText('taken.qcow2 is taken')).toBeTruthy();
-    await userEvent.click(dialog.getByRole('button', { name: 'Upload' }));
-    expect(onUpload).not.toHaveBeenCalled();
-    const name = dialog.getByRole('textbox', { name: 'Name in the library' });
+  it('uploads under the name typed, with the verdict it has, asked once', async () => {
+    const inspect = vi.fn(() => Promise.resolve(disk));
+    const { onUpload, dialog } = open({ inspect });
+    expect(await within(dialog).findByText('qcow2 v3')).toBeTruthy();
+    const name = within(dialog).getByRole('textbox', { name: 'Name in the library' });
     await userEvent.clear(name);
     await userEvent.type(name, 'free.qcow2');
-    expect(dialog.queryByText(/is taken/)).toBeNull();
-    await userEvent.click(dialog.getByRole('button', { name: 'Upload' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Upload' }));
     expect(onUpload).toHaveBeenCalledWith(file, 'free.qcow2', disk);
+    expect(inspect).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows why the backend refuses the upload, until the name changes', async () => {
+    const onUpload = vi.fn(() => Promise.reject(new Error('the library already has an image of this name')));
+    const { dialog } = open({ onUpload });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Upload' }));
+    expect(await within(dialog).findByText(/already has an image of this name/)).toBeTruthy();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name in the library' }), '2');
+    expect(within(dialog).queryByText(/already has an image of this name/)).toBeNull();
   });
 
   it('leaves a file it could not check to the upload', async () => {
-    const onUpload = vi.fn();
-    const file = new File(['x'], 'disk.qcow2');
-    render(
-      <ToastProvider>
-        <UploadDialog
-          open
-          onClose={vi.fn()}
-          initialFile={file}
-          maxBytes={1024}
-          inspect={() => Promise.reject(new Error('offline'))}
-          onUpload={onUpload}
-        />
-      </ToastProvider>,
-    );
-    const dialog = within(screen.getByRole('dialog'));
-    expect(await dialog.findByText('Heracles could not check this file yet.')).toBeTruthy();
-    await userEvent.click(dialog.getByRole('button', { name: /^Upload/ }));
+    const { onUpload, dialog } = open({ inspect: () => Promise.reject(new Error('offline')) });
+    expect(await within(dialog).findByText('Heracles could not check this file yet.')).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Upload/ }));
     expect(onUpload).toHaveBeenCalledWith(file, 'disk.qcow2', undefined);
   });
 
-  /** The dialog on disk.qcow2, with each question to the backend left for the test to answer. */
-  const asked = () => {
-    const answers: ((v: Verdict) => void)[] = [];
-    const onUpload = vi.fn();
-    const view = render(
-      <ToastProvider>
-        <UploadDialog
-          open
-          onClose={vi.fn()}
-          initialFile={new File(['x'], 'disk.qcow2')}
-          maxBytes={1024}
-          inspect={() => new Promise((r) => answers.push(r))}
-          onUpload={onUpload}
-        />
-      </ToastProvider>,
-    );
-    const answer = (n: number, v: Verdict) =>
-      act(async () => {
-        answers[n]?.(v);
-        await Promise.resolve();
-      });
-    return { ...view, answer, onUpload, dialog: within(screen.getByRole('dialog')) };
-  };
-
-  it('starts one upload, however often it is asked while the name is checked', async () => {
-    const { answer, onUpload, dialog } = asked();
-    await userEvent.dblClick(dialog.getByRole('button', { name: /^Upload/ }));
-    await answer(1, disk);
-    await answer(2, disk);
+  it('does not wait for the verdict, and starts one upload however often it is asked', async () => {
+    const onUpload = vi.fn(() => new Promise<void>(() => undefined));
+    const { dialog } = open({ inspect: () => new Promise(() => undefined), onUpload });
+    await userEvent.dblClick(within(dialog).getByRole('button', { name: /^Upload/ }));
     expect(onUpload).toHaveBeenCalledTimes(1);
+    expect(onUpload).toHaveBeenCalledWith(file, 'disk.qcow2', undefined);
   });
 
-  it('starts none once it is gone', async () => {
-    const { answer, onUpload, dialog, unmount } = asked();
-    await userEvent.click(dialog.getByRole('button', { name: /^Upload/ }));
-    unmount();
-    await answer(1, disk);
-    expect(onUpload).not.toHaveBeenCalled();
-  });
-
-  it('shows the newest answer, whichever comes last', async () => {
-    const { answer, dialog } = asked();
-    await userEvent.click(dialog.getByRole('textbox', { name: 'Name in the library' }));
-    await userEvent.tab();
-    await answer(1, { ...disk, nameProblem: 'taken' });
-    await answer(0, disk);
-    expect(dialog.getByText('taken')).toBeTruthy();
+  it('shows the verdict of the file chosen last, whichever answer comes last', async () => {
+    const answers: ((v: Verdict) => void)[] = [];
+    const { dialog } = open({ inspect: () => new Promise((r) => answers.push(r)) });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove disk.qcow2' }));
+    await userEvent.upload(
+      within(dialog).getByLabelText(/File/, { selector: 'input' }),
+      new File(['y'], 'b.img'),
+    );
+    await act(async () => {
+      answers[1]?.({ format: 'raw', formatText: 'Raw', usableAs: ['usb'] });
+      answers[0]?.(disk);
+      await Promise.resolve();
+    });
+    expect(within(dialog).getByText('Raw')).toBeTruthy();
+    expect(within(dialog).queryByText('qcow2 v3')).toBeNull();
   });
 });

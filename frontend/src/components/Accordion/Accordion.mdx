@@ -5,7 +5,7 @@ import * as Stories from './Accordion.stories';
 
 # Accordion
 
-In code: `Accordion` with `sections` (`id`, `title`, `description`, `tag`, `aside`, `errors`, `children`), `defaultOpen` or the controlled `open` with `onOpenChange`, `expandAll`, and `variant` (`plain`, `card`, `section` or `compact`).
+In code: `Accordion` with `sections` (`id`, `title`, `description`, `tag`, `aside`, `errors`, `children`), `defaultOpen` or the controlled `open` with `onOpenChange`, `openAdded`, `expandAll`, and `variant` (`plain`, `card`, `section` or `compact`).
 
 Sections that the user opens and closes, to keep a long form or a long page scannable: node
 settings, advanced options, groups of facts.
@@ -23,7 +23,8 @@ indented under the title. An optional Expand all / Collapse all button sits abov
   open at once; opening one never closes another.
 - **Errors:** on submit every section is checked. Sections with errors open, their headers count
   the errors with an icon and a word, and focus moves to the first wrong field. Side text returns
-  to its summary when the errors are fixed.
+  to its summary when the errors are fixed, and the section stays open.
+- **Added:** with `openAdded` a section the user just made, such as an added protocol, opens by itself.
 - **Find in page:** content of closed sections is still found by the browser's search, which opens
   them (native `details`).
 - **Expand all:** the button says what it will do and changes to Collapse all when every section is

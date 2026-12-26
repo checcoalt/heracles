@@ -1,13 +1,14 @@
 import { Meter, formatBytes } from '../../../components';
 import { clock } from '../../../format/clock';
 import { CoreBars } from '../../../features/hostUsage/CoreBars';
-import { useHostUsage, type HostUsage } from '../../../hooks/useHostUsage';
+import { useSampled, type Sample } from '../../../hooks/useSampled';
+import type { HostUsage } from '../../../features/hostUsage/types';
 import { CpuIcon, MemoryIcon } from '../../../icons';
 import { ViewCard } from './ViewCard';
 
 export interface HostResourcesProps {
   /** Takes one host usage sample; it blocks for the sample window. */
-  sampleHost: () => Promise<HostUsage>;
+  sampleHost: Sample<HostUsage>;
   onClose: () => void;
 }
 
@@ -20,12 +21,13 @@ const WARN_SHARE = 0.9;
  * keeps the last values and says since when.
  */
 export function HostResources({ sampleHost, onClose }: HostResourcesProps) {
-  const { usage, staleSince } = useHostUsage(sampleHost);
+  const { value: usage, readAt, state } = useSampled(sampleHost);
+  const failed = state === 'failed';
   const common = {
     variant: 'compact' as const,
-    stale: staleSince !== undefined,
+    stale: failed,
     loading: usage === null,
-    note: staleSince && `Not updated since ${clock(staleSince, true)}`,
+    note: failed ? (readAt ? `Not updated since ${clock(readAt, true)}` : 'Cannot be read') : undefined,
   };
   const share = usage ? Math.round((usage.memUsedBytes / usage.memTotalBytes) * 100) : 0;
   return (

@@ -10,45 +10,44 @@ import (
 	"heracles/backend/schema"
 )
 
-// ConditionLink changes, on the running wired link ending at node's iface,
-// what the frames leaving that endpoint (outbound) and arriving at it
-// (inbound) are subjected to; a zero value lifts a direction's conditioning.
-// The link keeps the new values until teardown, through a rewire of either
-// node too; the scenario's source is untouched. The change is recorded in
-// the run, and the link's captures follow it. A link whose cable is out
-// because one of its nodes is down is refused with ErrLinkNotWired.
-func (s *Session) ConditionLink(ctx context.Context, node, iface string, outbound, inbound schema.Conditioning) error {
-	ctx, cancel := s.opContext(ctx)
-	defer cancel()
-	s.ops.Lock()
-	defer s.ops.Unlock()
-	mgr := s.deployed()
-	if mgr == nil {
-		return fmt.Errorf("scenario %q: %w", s.cfg.ID, ErrNotRunning)
+// ConditionLink changes, on the wired link of a running or paused scenario that ends at
+// node's iface, what the frames leaving that endpoint (outbound) and arriving at it
+// (inbound) are subjected to: nil leaves a direction as it is, and the zero value lifts
+// its conditioning. The link keeps the new values until teardown, also when either node
+// is stopped and started or reset; the scenario's source is untouched. The run records
+// what both directions are subjected to from then on. Values no link takes are refused
+// with ErrInvalidConditioning, and a link whose cable is out because one of its nodes is
+// down with ErrLinkNotWired.
+func (s *Session) ConditionLink(ctx context.Context, node, iface string, outbound, inbound *schema.Conditioning) error {
+	for _, d := range []struct {
+		name string
+		c    *schema.Conditioning
+	}{{"outbound", outbound}, {"inbound", inbound}} {
+		if d.c == nil {
+			continue
+		}
+		if err := d.c.Validate(); err != nil {
+			return fmt.Errorf("%w: %s: %w", ErrInvalidConditioning, d.name, err)
+		}
 	}
-
-	// Locate the link's two nodes
-	link, ok := s.ethernetMgr.LinkAt(node, iface)
-	if !ok {
-		return fmt.Errorf("scenario %q endpoint %s:%s: %w", s.cfg.ID, node, iface, ErrLinkNotFound)
-	}
-	netns, err := mgr.RunningNamespaces(ctx, []string{link.A.Node, link.B.Node})
+	ctx, mgr, end, err := s.begin(ctx, PhaseRunning, PhasePaused)
 	if err != nil {
-		return fmt.Errorf("scenario %q: condition %s:%s: %w", s.cfg.ID, node, iface, err)
+		return err
 	}
-
-	// Apply the change; the medium keeps the link as it was on failure
-	changed, err := s.ethernetMgr.Condition(ctx, node, iface, outbound, inbound, netns)
+	defer end()
+	e := schema.Endpoint{Node: node, Iface: iface}
+	link, err := s.ethernetMgr.Condition(ctx, e, outbound, inbound, mgr.RunningNamespaces)
 	if err != nil {
 		return fmt.Errorf("scenario %q: condition %s:%s: %w", s.cfg.ID, node, iface, err)
 	}
 	at := time.Now()
 
-	// Follow the taps the change made or removed, and record it
-	s.recapture(ctx, []schema.Link{changed}, netns)
 	s.Emit(slog.LevelInfo, fmt.Sprintf("link %s:%s: conditioning changed", node, iface))
 	if s.run != nil {
-		change := observer.ConditioningChange{Node: node, Iface: iface, Outbound: observer.LinkConditioning(outbound), Inbound: observer.LinkConditioning(inbound), At: at}
+		change := observer.ConditioningChange{Node: node, Iface: iface, Outbound: observer.LinkConditioning(link.AToB), Inbound: observer.LinkConditioning(link.BToA), At: at}
+		if link.B == e {
+			change.Outbound, change.Inbound = change.Inbound, change.Outbound
+		}
 		s.warnObserver(s.run.RecordConditioning(ctx, change))
 	}
 	return nil

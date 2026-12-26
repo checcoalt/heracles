@@ -16,9 +16,11 @@ import {
   RepositoryIcon,
   SpinnerIcon,
   StopIcon,
+  WarningIcon,
 } from '../../icons';
 import { isDeployed } from '../../features/scenarios/phase';
 import { clock } from './dialogs/canvasCounts';
+import { bySeverity, errorsNote, warningsNote } from './problems/problems';
 import type { EditorActions, ProblemCheck, RunState, SaveState, WidthClass } from './types';
 
 export interface EditorHeaderProps {
@@ -78,7 +80,8 @@ export function EditorHeader({
   onRetryCheck,
   capture,
 }: EditorHeaderProps) {
-  const blocking = problems?.problems.length ?? 0;
+  const { errors, warnings } = bySeverity(problems?.problems ?? []);
+  const checking = problems?.status === 'checking';
   const { phase } = run;
   const compact = widthClass === 'compact';
   // Medium and compact move the secondary actions into More; compact also shows icons alone.
@@ -114,7 +117,7 @@ export function EditorHeader({
         {wide && saved.word}
       </span>
 
-      {/* Problems that block the deploy: nothing when clean; the count opens the list */}
+      {/* The problems, and the warnings apart: nothing when clean; the count opens the list */}
       {problems?.status === 'error' ? (
         <span className="sc-ed-header__check sc-ed-header__check--error" role="status">
           <OfflineIcon className="hs-icon" aria-hidden />
@@ -122,14 +125,26 @@ export function EditorHeader({
           {onRetryCheck && <Button label="Retry" variant="ghost" size="sm" onClick={onRetryCheck} />}
         </span>
       ) : (
-        blocking > 0 && (
+        errors.length + warnings.length > 0 && (
           <Button
-            label={count(blocking, 'problem')}
+            label={[
+              errors.length > 0 && count(errors.length, 'problem'),
+              warnings.length > 0 && count(warnings.length, 'warning'),
+            ]
+              .filter(Boolean)
+              .join(', ')}
             variant="ghost"
             size="sm"
-            icon={problems?.status === 'checking' ? SpinnerIcon : AlertIcon}
-            className="sc-ed-header__problems"
-            aria-label={`${count(blocking, 'problem')} block the deploy${problems?.status === 'checking' ? ', checking again' : ''}, show them`}
+            icon={checking ? SpinnerIcon : errors.length > 0 ? AlertIcon : WarningIcon}
+            className={`sc-ed-header__problems${errors.length > 0 ? '' : ' sc-ed-header__problems--warning'}`}
+            aria-label={[
+              errors.length > 0 && errorsNote(errors.length),
+              warnings.length > 0 && warningsNote(warnings.length),
+              checking && 'checking again',
+              'show them',
+            ]
+              .filter(Boolean)
+              .join(', ')}
             onClick={onOpenProblems}
           />
         )
@@ -174,29 +189,32 @@ export function EditorHeader({
         </span>
       )}
 
+      {/* Whether the deploy offered next records its run */}
+      {(phase === 'stopped' || phase === 'failed') &&
+        (run.actorNode === undefined ? (
+          <span className="sc-ed-header__record">
+            <Switch
+              label={medium ? 'Record' : 'Record run'}
+              checked={run.record}
+              onToggle={actions.onRecordChange}
+            />
+          </span>
+        ) : (
+          <span
+            className="sc-ed-header__tip"
+            tabIndex={0}
+            data-tip={`${run.actorNode} is an actor node: its model calls are written into every run`}
+          >
+            <Tag label="Always recorded" icon={LockIcon} tone="muted" />
+            <span className="hs-visually-hidden">
+              , because {run.actorNode} is an actor node and its model calls are written into every run
+            </span>
+          </span>
+        ))}
+
       {/* Actions of the phase */}
       {phase === 'stopped' && (
         <>
-          {run.actorNode === undefined ? (
-            <span className="sc-ed-header__record">
-              <Switch
-                label={medium ? 'Record' : 'Record run'}
-                checked={run.record}
-                onToggle={actions.onRecordChange}
-              />
-            </span>
-          ) : (
-            <span
-              className="sc-ed-header__tip"
-              tabIndex={0}
-              data-tip={`${run.actorNode} is an actor node: its model calls are written into every run`}
-            >
-              <Tag label="Always recorded" icon={LockIcon} tone="muted" />
-              <span className="hs-visually-hidden">
-                , because {run.actorNode} is an actor node and its model calls are written into every run
-              </span>
-            </span>
-          )}
           {online && !medium && (
             <Button
               label="Build images"
@@ -243,9 +261,9 @@ export function EditorHeader({
       )}
       {phase === 'failed' && (
         <>
-          <Button label="Show log" icon={LogIcon} size="sm" iconOnly={compact} onClick={onOpenLog} />
+          <Button label="Show log" icon={LogIcon} size="sm" iconOnly={!wide} onClick={onOpenLog} />
           <Button
-            label="Deploy again"
+            label={medium ? 'Deploy' : 'Deploy again'}
             variant="primary"
             size="sm"
             icon={DeployIcon}

@@ -649,6 +649,27 @@
   transform: translate(-50%, -50%);
 }
 
+/* On a wired link: what it does to its frames is the scenario's, or was changed while it runs. */
+.sc-topo-scene__mark {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  border: var(--size-border-thin) solid var(--canvas-ethernet);
+  border-radius: var(--radius-full);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.sc-topo-scene__mark--altered {
+  border-color: var(--warning-fg);
+  background: var(--warning-tint);
+  color: var(--warning-fg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sc-topo-node__body,
   .sc-topo-mark {

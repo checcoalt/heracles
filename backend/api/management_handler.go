@@ -3,13 +3,15 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
-
-	"heracles/backend/orchestration/management"
-	"heracles/backend/orchestration/sources"
+	"strings"
 
 	"heracles/backend/logging"
 	"heracles/backend/orchestration"
+	"heracles/backend/orchestration/management"
+	"heracles/backend/orchestration/sources"
+	"heracles/backend/schema"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
 
@@ -49,7 +51,7 @@ func (h *ManagementHandler) Export(ctx context.Context, req *connect.Request[her
 	if err != nil {
 		return mapManagementError(err)
 	}
-	return sendChunks(rc, h.chunkBytes, mapManagementError, func(chunk []byte) error {
+	return sendChunks(rc, h.chunkBytes, false, mapManagementError, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.ExportResponse{Chunk: chunk})
 	})
 }
@@ -270,15 +272,16 @@ func (h *ManagementHandler) CreateNodeType(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, err
 	}
-	node, err := fromProtoNode(req.Msg.GetNode())
+	node, err := fromProtoTypeNode(id, req.Msg.GetNode())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, err
 	}
-	if err := h.mgmt.CreateNodeType(ctx, id, node); err != nil {
+	rev, err := h.mgmt.CreateNodeType(ctx, id, node)
+	if err != nil {
 		return nil, mapManagementError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("node type created", "id", id)
-	return connect.NewResponse(&heraclesv1.CreateNodeTypeResponse{}), nil
+	logging.FromContext(ctx, h.logger).Info("node type created", "id", id, "revision", rev)
+	return connect.NewResponse(&heraclesv1.CreateNodeTypeResponse{Revision: rev}), nil
 }
 
 // UpdateNodeType replaces a user-authored node type's definition, provided
@@ -288,9 +291,9 @@ func (h *ManagementHandler) UpdateNodeType(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, err
 	}
-	node, err := fromProtoNode(req.Msg.GetNode())
+	node, err := fromProtoTypeNode(id, req.Msg.GetNode())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, err
 	}
 	rev, err := h.mgmt.UpdateNodeType(ctx, id, expected, node)
 	if err != nil {
@@ -300,22 +303,28 @@ func (h *ManagementHandler) UpdateNodeType(ctx context.Context, req *connect.Req
 	return connect.NewResponse(&heraclesv1.UpdateNodeTypeResponse{Revision: rev}), nil
 }
 
-// RenderNodeType returns the YAML a save of the request's node type would
-// store; it writes nothing.
-func (h *ManagementHandler) RenderNodeType(ctx context.Context, req *connect.Request[heraclesv1.RenderNodeTypeRequest]) (*connect.Response[heraclesv1.RenderNodeTypeResponse], error) {
+// fromProtoTypeNode converts the node of type id; what it cannot hold is
+// InvalidArgument naming the type, as the node has no name.
+func fromProtoTypeNode(id string, n *heraclesv1.Node) (schema.Node, error) {
+	node, err := fromProtoNode(n)
+	if err != nil {
+		return schema.Node{}, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("node type %q: %w", id, err))
+	}
+	return node, nil
+}
+
+// GetNodeTypeFile returns the file of a user-authored node type as it is on
+// disk.
+func (h *ManagementHandler) GetNodeTypeFile(ctx context.Context, req *connect.Request[heraclesv1.GetNodeTypeFileRequest]) (*connect.Response[heraclesv1.GetNodeTypeFileResponse], error) {
 	id, err := requiredField("id", req.Msg.GetId())
 	if err != nil {
 		return nil, err
 	}
-	node, err := fromProtoNode(req.Msg.GetNode())
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
-	}
-	yaml, err := h.mgmt.RenderNodeType(ctx, id, node)
+	path, text, err := h.mgmt.NodeTypeFile(ctx, id)
 	if err != nil {
 		return nil, mapManagementError(err)
 	}
-	return connect.NewResponse(&heraclesv1.RenderNodeTypeResponse{Yaml: yaml}), nil
+	return connect.NewResponse(&heraclesv1.GetNodeTypeFileResponse{Yaml: strings.ToValidUTF8(string(text), "\uFFFD"), Path: path}), nil
 }
 
 // DeleteNodeType removes a user-authored node type, provided the request's
@@ -375,7 +384,7 @@ func (h *ManagementHandler) DownloadScenarioFile(ctx context.Context, req *conne
 	if err != nil {
 		return mapManagementError(err)
 	}
-	return sendChunks(rc, h.chunkBytes, mapManagementError, func(chunk []byte) error {
+	return sendChunks(rc, h.chunkBytes, false, mapManagementError, func(chunk []byte) error {
 		return stream.Send(&heraclesv1.DownloadScenarioFileResponse{Chunk: chunk})
 	})
 }
@@ -433,6 +442,20 @@ func (h *ManagementHandler) ListNodeSignals(ctx context.Context, req *connect.Re
 		return nil, mapManagementError(err)
 	}
 	return connect.NewResponse(&heraclesv1.ListNodeSignalsResponse{Nodes: mapSlice(nodes, toProtoNodeSignals)}), nil
+}
+
+// RenderNetworkScript returns the script a deploy would run on a network node
+// with the request's device configuration, its secret fields redacted.
+func (h *ManagementHandler) RenderNetworkScript(_ context.Context, req *connect.Request[heraclesv1.RenderNetworkScriptRequest]) (*connect.Response[heraclesv1.RenderNetworkScriptResponse], error) {
+	device := fromProtoNetworkDevice(req.Msg.GetNetworkDevice())
+	if device == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("network_device is required"))
+	}
+	script, err := h.mgmt.NetworkScript(*device)
+	if err != nil {
+		return nil, mapManagementError(err)
+	}
+	return connect.NewResponse(&heraclesv1.RenderNetworkScriptResponse{Script: script}), nil
 }
 
 // toProtoNodeSignals maps a node's signals onto their proto message.
@@ -493,7 +516,7 @@ func (h *ManagementHandler) RenameScenarioFile(ctx context.Context, req *connect
 	return connect.NewResponse(&heraclesv1.RenameScenarioFileResponse{Revision: rev}), nil
 }
 
-// vmImageUserKindToProto maps what uses a disk image to its wire enum.
+// vmImageUserKindToProto maps what uses disk images to its wire enum.
 var vmImageUserKindToProto = map[management.VMImageUserKind]heraclesv1.VMImageUserKind{
 	management.VMImageUserNodeType: heraclesv1.VMImageUserKind_VM_IMAGE_USER_KIND_NODE_TYPE,
 	management.VMImageUserScenario: heraclesv1.VMImageUserKind_VM_IMAGE_USER_KIND_SCENARIO,
@@ -532,49 +555,43 @@ var vmImageFixToProto = map[orchestration.VMImageFix]heraclesv1.VMImageFix{
 
 // vmImageToProto converts one library image to its wire message.
 func vmImageToProto(img management.VMImage) *heraclesv1.VMImage {
-	users := make([]*heraclesv1.VMImageUser, len(img.UsedBy))
-	for i, u := range img.UsedBy {
-		users[i] = &heraclesv1.VMImageUser{Kind: vmImageUserKindToProto[u.Kind], Id: u.ID, Name: u.Name}
-	}
-	var roles []heraclesv1.VMImageRole
-	for _, r := range img.UsableAs {
-		roles = append(roles, vmImageRoleToProto[r])
-	}
 	return &heraclesv1.VMImage{
-		Name:             img.Name,
-		SizeBytes:        img.SizeBytes,
-		ModifiedAt:       timestamppb.New(img.ModifiedAt),
-		UsedBy:           users,
-		Format:           vmImageFormatToProto[img.Format],
-		FormatText:       img.FormatText,
-		VirtualSizeBytes: clampToInt64(img.VirtualBytes),
-		UsableAs:         roles,
-		Problem:          img.Problem,
-		Fix:              vmImageFixToProto[img.Fix],
-		Unreadable:       img.Unreadable,
+		Name:       img.Name,
+		SizeBytes:  img.SizeBytes,
+		ModifiedAt: timestamppb.New(img.ModifiedAt),
+		Verdict:    vmImageVerdictToProto(img.Info),
+		Unreadable: img.Unreadable,
 	}
+}
+
+// vmImageVerdictToProto converts what a file's first bytes say to its wire
+// message.
+func vmImageVerdictToProto(i orchestration.VMImageInfo) *heraclesv1.VMImageVerdict {
+	return &heraclesv1.VMImageVerdict{
+		Format:           vmImageFormatToProto[i.Format],
+		FormatText:       i.FormatText,
+		VirtualSizeBytes: clampToInt64(i.VirtualBytes),
+		UsableAs:         mapSlice(i.UsableAs, func(r orchestration.VMImageRole) heraclesv1.VMImageRole { return vmImageRoleToProto[r] }),
+		Problem:          i.Problem,
+		Fix:              vmImageFixToProto[i.Fix],
+	}
+}
+
+// vmImageUserToProto converts one user of the images to its wire message.
+func vmImageUserToProto(u management.VMImageUser) *heraclesv1.VMImageUser {
+	return &heraclesv1.VMImageUser{Kind: vmImageUserKindToProto[u.Kind], Id: u.ID, Name: u.Name, Images: u.Images, LoadError: u.LoadError}
 }
 
 // InspectVMImage returns the verdict on a file before it is uploaded, from
-// its first bytes, and whether the library can take it under its name.
-func (h *ManagementHandler) InspectVMImage(ctx context.Context, req *connect.Request[heraclesv1.InspectVMImageRequest]) (*connect.Response[heraclesv1.InspectVMImageResponse], error) {
-	name := req.Msg.GetName()
-	verdict, err := h.mgmt.InspectVMImage(ctx, name, req.Msg.GetHeader())
-	if err != nil {
-		return nil, mapManagementError(err)
-	}
-	image := vmImageToProto(management.VMImage{Name: name, File: orchestration.VMImageFile{Info: verdict.Info}})
-	// No file is stored yet, so there is no modification time to send
-	image.ModifiedAt = nil
-	return connect.NewResponse(&heraclesv1.InspectVMImageResponse{
-		Image:       image,
-		NameProblem: verdict.NameProblem,
-	}), nil
+// its first bytes.
+func (h *ManagementHandler) InspectVMImage(_ context.Context, req *connect.Request[heraclesv1.InspectVMImageRequest]) (*connect.Response[heraclesv1.InspectVMImageResponse], error) {
+	verdict := orchestration.DetectVMImage(req.Msg.GetHeader())
+	return connect.NewResponse(&heraclesv1.InspectVMImageResponse{Verdict: vmImageVerdictToProto(verdict)}), nil
 }
 
 // ListVMImages returns every disk image in the shared vm/ library with what
-// it is, what it can be used as and its users, then the library's folder,
-// disk size and free space, the upload size limit and the host's KVM.
+// it is and what it can be used as, then the library's folder, disk size and
+// free space and the upload size limit.
 func (h *ManagementHandler) ListVMImages(ctx context.Context, _ *connect.Request[heraclesv1.ListVMImagesRequest]) (*connect.Response[heraclesv1.ListVMImagesResponse], error) {
 	listing, err := h.mgmt.ListVMImages(ctx)
 	if err != nil {
@@ -586,17 +603,23 @@ func (h *ManagementHandler) ListVMImages(ctx context.Context, _ *connect.Request
 		MaxUploadBytes: listing.MaxUploadBytes,
 		TotalBytes:     clampToInt64(listing.TotalBytes),
 		Folder:         listing.Folder,
-		KvmUsable:      listing.KVMUsable,
 	}
 	return connect.NewResponse(out), nil
 }
 
+// ListVMImageUsers returns the node types and scenarios that use images of the
+// shared vm/ library, and those that could not be read.
+func (h *ManagementHandler) ListVMImageUsers(ctx context.Context, _ *connect.Request[heraclesv1.ListVMImageUsersRequest]) (*connect.Response[heraclesv1.ListVMImageUsersResponse], error) {
+	users, err := h.mgmt.ListVMImageUsers(ctx)
+	if err != nil {
+		return nil, mapManagementError(err)
+	}
+	return connect.NewResponse(&heraclesv1.ListVMImageUsersResponse{Users: mapSlice(users, vmImageUserToProto)}), nil
+}
+
 // DeleteVMImage removes a disk image from the shared vm/ library.
 func (h *ManagementHandler) DeleteVMImage(ctx context.Context, req *connect.Request[heraclesv1.DeleteVMImageRequest]) (*connect.Response[heraclesv1.DeleteVMImageResponse], error) {
-	name, err := requiredField("name", req.Msg.GetName())
-	if err != nil {
-		return nil, err
-	}
+	name := req.Msg.GetName()
 	if err := h.mgmt.DeleteVMImage(ctx, name); err != nil {
 		return nil, mapManagementError(err)
 	}

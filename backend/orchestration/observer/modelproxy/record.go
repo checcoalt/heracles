@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"heracles/backend/logging"
@@ -82,36 +83,53 @@ type exchange struct {
 
 // open starts recording one exchange of c with provider: it finds the open
 // run of c's scenario and writes body, the request to send, into c's directory
-// there, within the run's budget. It fails, leaving no file, when the scenario
-// has no open run or the body cannot be recorded.
+// there. It fails, leaving no file, when the scenario has no open run or the body cannot
+// be recorded, which the run then tells.
 func (r *recorder) open(ctx context.Context, c Caller, provider, method, uri string, body []byte) (*exchange, error) {
 	run := r.runOf(c.Scenario)
 	if run == nil {
 		return nil, fmt.Errorf("modelproxy: scenario %q has no open observer run", c.Scenario)
 	}
-	if !run.Reserve(int64(len(body))) {
-		return nil, observer.ErrTruncated
-	}
 	dir := filepath.Join(run.Dir, modelDir, c.Node)
-	if err := os.MkdirAll(dir, dirPerm); err != nil {
-		return nil, fmt.Errorf("modelproxy: create record dir: %w", err)
-	}
 	started := r.now().UTC()
 	id := fmt.Sprintf("%s-%06d", started.Format(idTimeLayout), r.seq.Add(1))
-	file, err := createBodyFile(dir, id+requestSuffix)
-	if err != nil {
-		return nil, err
-	}
-	_, err = file.Write(body)
-	if err := errors.Join(err, file.Close()); err != nil {
-		_ = os.Remove(file.Name())
-		return nil, fmt.Errorf("modelproxy: record request: %w", err)
+	if err := writeRequest(dir, id, body); err != nil {
+		// Without the id and the path the note is the same for every refused call
+		note := fmt.Sprintf("model calls of %s were refused: their requests could not be recorded: %v", c.Node, cause(err))
+		return nil, errors.Join(err, run.Note(ctx, note))
 	}
 	ex := &exchange{rec: r, run: run, dir: dir, meta: record{
 		ID: id, Scenario: c.Scenario, Node: c.Node, Provider: provider, Method: method, URI: uri, Started: started, RequestBytes: int64(len(body)),
 	}}
 	logging.Trace(ctx, nil, "model call record opened", "run", run.ID, "id", ex.meta.ID, "provider", provider, "uri", uri)
 	return ex, nil
+}
+
+// writeRequest writes body as the request of exchange id in dir, leaving no file when it
+// cannot.
+func writeRequest(dir, id string, body []byte) error {
+	if err := os.MkdirAll(dir, dirPerm); err != nil {
+		return fmt.Errorf("modelproxy: create record dir: %w", err)
+	}
+	file, err := createBodyFile(dir, id+requestSuffix)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(body)
+	if err := errors.Join(err, file.Close()); err != nil {
+		_ = os.Remove(file.Name())
+		return fmt.Errorf("modelproxy: record request: %w", err)
+	}
+	return nil
+}
+
+// cause returns the system's error behind err, such as a full disk, or err itself.
+func cause(err error) error {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return errno
+	}
+	return err
 }
 
 // teeResponse records the upstream status and content type, creates the
@@ -162,7 +180,7 @@ func (e *exchange) recordBroken() bool {
 }
 
 // close closes the response file and appends the exchange's record to the node's
-// index. A body read arriving after close fails on the closed file instead of
+// index; the run tells an exchange the index lacks. A body read arriving after close fails on the closed file instead of
 // relaying unrecorded bytes.
 func (e *exchange) close(ctx context.Context) error {
 	e.mu.Lock()
@@ -173,20 +191,20 @@ func (e *exchange) close(ctx context.Context) error {
 	}
 	meta := e.meta
 	e.mu.Unlock()
-	errs = append(errs, e.rec.appendIndex(e.run, e.dir, meta))
+	if err := e.rec.appendIndex(e.dir, meta); err != nil {
+		note := fmt.Sprintf("model call %s of %s is missing from its %s: %v", meta.ID, meta.Node, indexName, err)
+		errs = append(errs, err, e.run.Note(ctx, note))
+	}
 	logging.Trace(ctx, nil, "model call recorded", "id", meta.ID, "status", meta.Status, "request_bytes", meta.RequestBytes, "response_bytes", meta.ResponseBytes)
 	return errors.Join(errs...)
 }
 
-// appendIndex appends meta as one JSON line to the index in dir, within
-// run's byte budget.
-func (r *recorder) appendIndex(run *observer.Run, dir string, meta record) error {
+// appendIndex appends meta as one JSON line to the index in dir. A line it cannot write
+// whole is taken away, so the next one starts on its own.
+func (r *recorder) appendIndex(dir string, meta record) error {
 	line, err := json.Marshal(meta)
 	if err != nil {
 		return fmt.Errorf("modelproxy: encode record: %w", err)
-	}
-	if !run.Reserve(int64(len(line)) + 1) {
-		return observer.ErrTruncated
 	}
 	r.indexMu.Lock()
 	defer r.indexMu.Unlock()
@@ -195,15 +213,22 @@ func (r *recorder) appendIndex(run *observer.Run, dir string, meta record) error
 	if err != nil {
 		return fmt.Errorf("modelproxy: open index: %w", err)
 	}
-	_, werr := f.Write(append(line, '\n'))
-	return errors.Join(werr, f.Close())
+	defer func() { _ = f.Close() }()
+	end, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return fmt.Errorf("modelproxy: open index: %w", err)
+	}
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		return errors.Join(fmt.Errorf("modelproxy: write index: %w", err), f.Truncate(end))
+	}
+	return nil
 }
 
 // createBodyFile creates the body file name in dir, refusing to overwrite an
 // existing one.
 func createBodyFile(dir, name string) (*os.File, error) {
 	// #nosec G304 -- dir is built from the run directory and registry-validated caller names.
-	f, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, filePerm)
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL|os.O_APPEND, filePerm)
 	if err != nil {
 		return nil, fmt.Errorf("modelproxy: create body file: %w", err)
 	}
@@ -234,17 +259,15 @@ func (t *teeBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// record writes data to the body file within the run's budget and counts it.
-// A failure breaks the exchange's record.
+// record writes data to the body file and counts it. A failure breaks the exchange's
+// record, whose body ends with the data before.
 func (t *teeBody) record(data []byte) error {
 	t.ex.mu.Lock()
 	defer t.ex.mu.Unlock()
-	if !t.ex.run.Reserve(int64(len(data))) {
-		t.ex.breakLocked(observer.ErrTruncated)
-		return observer.ErrTruncated
-	}
 	if _, err := t.file.Write(data); err != nil {
 		err = fmt.Errorf("modelproxy: record body: %w", err)
+		// Best-effort: response_bytes says how much of the file was relayed
+		_ = t.file.Truncate(t.ex.meta.ResponseBytes)
 		t.ex.breakLocked(err)
 		return err
 	}

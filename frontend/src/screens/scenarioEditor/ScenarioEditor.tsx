@@ -1,4 +1,5 @@
-import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import type { Sample } from '../../hooks/useSampled';
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
   Banner,
   Button,
@@ -23,16 +24,18 @@ import {
 import { CanvasBar, type ViewOptions } from './CanvasBar';
 import { TOOLS } from './drawings/types';
 import { EditorHeader } from './EditorHeader';
-import { isDeployed } from '../../features/scenarios/phase';
+import { isDeployed, isRunning } from '../../features/scenarios/phase';
 import { libraryShown, nodeStatus, terminalSummary } from './editorRun';
 import { nearestFreeSlot, nextNodeName } from './insertion';
 import { NODE_TYPE_DRAG, NodeLibrary } from './NodeLibrary';
+import { tabFor } from './terminal/layout';
 import { TerminalDock } from './terminal/TerminalDock';
-import type { ShellConnector, TerminalNode } from './terminal/types';
+import type { ConversationSource, ShellConnector, TerminalNode } from './terminal/types';
 import { NODE_SIZE } from './topology/geometry';
 import type {
   EditorActions,
   LibraryType,
+  NodeTabKind,
   Problem,
   ProblemCheck,
   RunState,
@@ -46,6 +49,7 @@ import { savedSingleKeyShortcuts } from '../../hooks/useSingleKeyShortcuts';
 import {
   ClearCanvasDialog,
   ResetNodeDialog,
+  RestartVMDialog,
   DownloadLogsDialog,
   ShortcutsDialog,
   SvgDialog,
@@ -54,17 +58,22 @@ import {
 import { RestoreDialog, SnapshotDialog } from './dialogs/SnapshotDialogs';
 import { contentWords } from './dialogs/canvasCounts';
 import type { Snapshot } from './dialogs/snapshots';
+import { displayPath } from '../../features/display/displayPath';
 import { canvasSvg, themeColors } from './dialogs/svgExport';
 import { useCapture } from './dialogs/useCapture';
 import { saveBlob } from '../../api/download';
 import { errorMessage } from '../../format/errorMessage';
-import { busNameError, findLink } from './canvas/links';
+import { busNameError, findLink, linkMarks } from './canvas/links';
 import { configContext } from './config/configContext';
 import type { ProtocolType } from '../../api/generated/heracles/v1/management_pb';
 import type { NodeRuntimeInfo } from './config/MoreTabs';
 import { NodeConfigDialog } from './config/NodeConfigDialog';
 import { BusDialog } from './config/BusDialog';
 import { LinkDialog } from './config/LinkDialog';
+import { LiveLinkDialog } from './config/LiveLinkDialog';
+import type { LiveSignal } from '../../api/run';
+import { linkKey } from './topology/TopologyScene';
+import type { Directions, LiveLink } from '../../api/conditioning';
 import { TopologyCanvas } from './canvas/TopologyCanvas';
 import {
   NEW_BUS_SIZE,
@@ -87,7 +96,7 @@ import { STORAGE_KEYS } from '../../storage/keys';
 import { isImagePath } from '../../api/scenarioFiles';
 import { libraryFromWire } from '../../api/topology';
 import type { NodeType } from '../../api/generated/heracles/v1/topology_pb';
-import type { HostUsage } from '../../hooks/useHostUsage';
+import type { HostUsage } from '../../features/hostUsage/types';
 
 /** The rare actions of the More menu. */
 export type MoreAction =
@@ -108,14 +117,22 @@ export interface ScenarioEditorProps {
    * tab's steps list those not started yet.
    */
   terminalNodes?: readonly TerminalNode[];
-  /** Opens a node's logs or shell: add a tab with the id `nodeTabId(node, kind)`. */
-  onOpenTerminalTab?: (node: string, kind: 'logs' | 'shell') => void;
+  /** Opens a node's logs, shell or conversation: add this tab, unless it is there. */
+  onOpenTerminalTab?: (tab: TerminalTab) => void;
   /** A node tab was closed: remove it. */
   onCloseTerminalTab?: (id: string) => void;
   /** The terminal tabs on screen, whose logs are followed. */
   onShowTerminalTabs?: (ids: readonly string[]) => void;
   /** Opens node shells for the terminal's shell tabs. */
   connectShell?: ShellConnector;
+  /** Reads the signals of the running scenario, for the Signals tab. */
+  readSignals?: Sample<readonly LiveSignal[]>;
+  /** The wired links of the deployed scenario, as they were deployed and as they are now. */
+  liveLinks?: readonly LiveLink[];
+  /** Puts directions in force on the running link that starts at `a`, the scenario being left alone. */
+  onConditionLink?: (a: LiveLink['deployed']['a'], change: Directions) => Promise<void>;
+  /** Where the terminal reads the conversations of the actors; absent while no run is recorded. */
+  conversation?: ConversationSource;
   /** The backend answers; when false the editor keeps edits locally and says so. */
   online?: boolean;
   /** A notice above the canvas, such as a save that failed; shown while given. */
@@ -125,8 +142,8 @@ export interface ScenarioEditorProps {
   /** The canvas: the topology, its history and its view. */
   engine: CanvasApi;
   /**
-   * The backend's last check of the scenario. Its problems block the deploy: the header counts
-   * them, the Problems panel lists them, and Deploy opens the list instead of starting.
+   * The backend's last check of the scenario: the header counts its problems, the Problems panel
+   * lists them, and with one that blocks the deploy Deploy opens the list instead of starting.
    */
   problems?: ProblemCheck;
   /** Runs the check again after it could not run. */
@@ -148,6 +165,8 @@ export interface ScenarioEditorProps {
   /** While deployed: stop one running node, or start one stopped, the scenario going on. */
   onStopNode?: (node: string) => void;
   onStartNode?: (node: string) => void;
+  /** While running: stops a node and starts it again; a VM once confirmed. */
+  onRestartNode?: (node: string) => void;
   /** Starts a node of the running scenario again from its image, once confirmed. */
   onResetNode?: (node: string) => void;
   /** The content of each right-hand panel. */
@@ -156,7 +175,7 @@ export interface ScenarioEditorProps {
   /** What the image drawings show, by the path of their file. */
   pictures?: Readonly<Record<string, string>>;
   /** Takes one host usage sample, for the View menu's Host resources. */
-  sampleHost: () => Promise<HostUsage>;
+  sampleHost: Sample<HostUsage>;
   onOpenTutorial?: () => void;
   /** How the editor starts: for returning users and for stories. */
   initial?: {
@@ -222,6 +241,10 @@ export function ScenarioEditor({
   onCloseTerminalTab,
   onShowTerminalTabs,
   connectShell,
+  readSignals,
+  liveLinks = [],
+  onConditionLink,
+  conversation,
   online = true,
   notice,
   cornerNotice,
@@ -235,6 +258,7 @@ export function ScenarioEditor({
   runtimeOf,
   onStopNode,
   onStartNode,
+  onRestartNode,
   onResetNode,
   panels = {},
   onMore,
@@ -311,11 +335,11 @@ export function ScenarioEditor({
   };
   // Deploy refused because of problems: the panel says so until it closes or they are fixed.
   const [deployRefused, setDeployRefused] = useState(false);
-  const problemCount = problems?.problems.length ?? 0;
-  if (deployRefused && (panel !== 'problems' || problemCount === 0)) setDeployRefused(false);
+  const blocked = problems?.problems.some((p) => p.severity === 'error') ?? false;
+  if (deployRefused && (panel !== 'problems' || !blocked)) setDeployRefused(false);
   /** Deploys, or opens the problems instead when some block it. */
   const deploy = () => {
-    if (problemCount > 0) {
+    if (blocked) {
       openPanel('problems');
       setDeployRefused(true);
     } else actions.onDeploy();
@@ -344,23 +368,36 @@ export function ScenarioEditor({
     else configure(target.name, section, iface);
   };
 
-  // The short dialog open now, and the snapshots it shows (undefined while loading).
+  // The short dialog open now, with the snapshots it shows (undefined while loading).
   const [dialog, setDialog] = useState<
-    | { kind: 'snapshot' | 'restore' | 'logs' | 'reset'; node: string }
+    | { kind: 'snapshot' | 'restore'; node: string; list?: Snapshot[] }
+    | { kind: 'logs' | 'reset' | 'restart'; node: string }
     | { kind: 'svg' | 'clear' | 'shortcuts' }
   >();
-  const [snapList, setSnapList] = useState<Snapshot[]>();
+  const shownDialog = useRef(dialog);
+  useEffect(() => {
+    shownDialog.current = dialog;
+  });
   const openSnapshots = (kind: 'snapshot' | 'restore', node: string) => {
-    setSnapList(undefined);
-    setDialog({ kind, node });
-    snapshots?.list(node).then(setSnapList, (e: unknown) => {
-      setDialog(undefined);
-      toast({
-        tone: 'danger',
-        text: `Could not list the snapshots of ${node}.`,
-        detail: errorMessage(e),
-      });
-    });
+    const opened = { kind, node };
+    setDialog(opened);
+    shownDialog.current = opened;
+    // A booting VM may answer late, when this dialog was closed or gave way to another
+    const current = () => shownDialog.current === opened;
+    snapshots?.list(node).then(
+      (list) => {
+        if (current()) setDialog({ ...opened, list });
+      },
+      (e: unknown) => {
+        if (!current()) return;
+        setDialog(undefined);
+        toast({
+          tone: 'danger',
+          text: `Could not list the snapshots of ${node}.`,
+          detail: errorMessage(e),
+        });
+      },
+    );
   };
   const capture = useCapture(scenario.id, (text) => {
     toast({ tone: 'danger', text });
@@ -403,6 +440,10 @@ export function ScenarioEditor({
   const [openLink, setOpenLink] = useState<string>();
   const [openBus, setOpenBus] = useState<string>();
   const dialogLink = openLink ? findLink(engine.model, openLink) : undefined;
+  // While it runs a link is what was deployed: the canvas may have been saved elsewhere since.
+  const running = isRunning(run.phase) ? liveLinks : undefined;
+  const liveLink = running?.find((l) => linkKey(l.deployed) === openLink);
+  const marks = linkMarks(engine.model.links, running);
   const dialogBus = openBus ? engine.model.buses.find((b) => b.name === openBus) : undefined;
   // "Add node here" on the canvas: the next Add to canvas lands at that point.
   const [placeAt, setPlaceAt] = useState<readonly [number, number]>();
@@ -467,6 +508,21 @@ export function ScenarioEditor({
   const openLog = () => {
     setTerminalOpen(true);
     setTab(terminalTabs.find((t) => t.kind === 'deploy')?.id);
+  };
+
+  /** Shows a node's tab of `kind` in the terminal, opening it when the node has none. */
+  const showNodeTab = (kind: NodeTabKind) => (node: string) => {
+    const shown = tabFor(terminalTabs, node, kind);
+    onOpenTerminalTab?.(shown);
+    setTerminalOpen(true);
+    setTab(shown.id);
+  };
+
+  /** Restarts a node; a VM, which loses its disk and its snapshots, once confirmed. */
+  const restart = (name: string) => {
+    const node = engine.model.nodes.find((n) => n.node.name === name)?.node;
+    if (node?.wire.runtime === 'vm') setDialog({ kind: 'restart', node: name });
+    else onRestartNode?.(name);
   };
 
   const more: MenuEntry[] = [
@@ -677,20 +733,20 @@ export function ScenarioEditor({
                 configure(node, 'Interfaces', iface);
               }}
               {...(onOpenTerminalTab && {
-                onLogs: (name: string) => {
-                  setTerminalOpen(true);
-                  onOpenTerminalTab(name, 'logs');
-                },
-                onShell: (name: string) => {
-                  setTerminalOpen(true);
-                  onOpenTerminalTab(name, 'shell');
-                },
+                onLogs: showNodeTab('logs'),
+                onShell: showNodeTab('shell'),
+                onConversation: showNodeTab('conversation'),
               })}
+              onDisplay={(name) => {
+                window.open(displayPath(scenario.id, name), '_blank', 'noopener');
+              }}
               {...(onSaveType && { onSaveToMyNodes: saveTypeOf, foreign })}
               onOpenLink={setOpenLink}
+              linkMarks={marks}
               {...(nodeStates && { nodeStates })}
               {...(onStopNode && { onStopNode })}
               {...(onStartNode && { onStartNode })}
+              {...(onRestartNode && run.phase === 'running' && { onRestartNode: restart })}
               {...(onResetNode &&
                 run.phase === 'running' && {
                   onResetNode: (name: string) => {
@@ -721,7 +777,7 @@ export function ScenarioEditor({
             {dialog?.kind === 'snapshot' && snapshots && (
               <SnapshotDialog
                 node={dialog.node}
-                snapshots={snapList}
+                snapshots={dialog.list}
                 onTake={async (name) => {
                   await snapshots.take(dialog.node, name);
                   toast({ tone: 'success', text: `Took the snapshot ${name} of ${dialog.node}.` });
@@ -734,7 +790,7 @@ export function ScenarioEditor({
             {dialog?.kind === 'restore' && snapshots && (
               <RestoreDialog
                 node={dialog.node}
-                snapshots={snapList}
+                snapshots={dialog.list}
                 onRestore={async (name) => {
                   await snapshots.restore(dialog.node, name);
                   toast({ tone: 'success', text: `Restored ${dialog.node} to ${name}.` });
@@ -763,6 +819,17 @@ export function ScenarioEditor({
                 node={dialog.node}
                 onReset={() => {
                   onResetNode(dialog.node);
+                }}
+                onClose={() => {
+                  setDialog(undefined);
+                }}
+              />
+            )}
+            {dialog?.kind === 'restart' && onRestartNode && (
+              <RestartVMDialog
+                node={dialog.node}
+                onRestart={() => {
+                  onRestartNode(dialog.node);
                 }}
                 onClose={() => {
                   setDialog(undefined);
@@ -810,7 +877,8 @@ export function ScenarioEditor({
                 {...(runtimeOf && { runtime: runtimeOf(openNode.name) })}
                 problems={
                   problems?.problems.filter(
-                    (p) => p.target.kind === 'node' && p.target.name === openNode.name,
+                    (p) =>
+                      p.severity === 'error' && p.target.kind === 'node' && p.target.name === openNode.name,
                   ) ?? []
                 }
                 {...(openNode.section && { initialTab: openNode.section })}
@@ -835,7 +903,16 @@ export function ScenarioEditor({
                 onStop={actions.onStop}
               />
             )}
-            {dialogLink && openLink && (
+            {liveLink && onConditionLink && (
+              <LiveLinkDialog
+                link={liveLink}
+                onApply={(change) => onConditionLink(liveLink.deployed.a, change)}
+                onClose={() => {
+                  setOpenLink(undefined);
+                }}
+              />
+            )}
+            {dialogLink && openLink && !(liveLink && onConditionLink) && (
               <LinkDialog
                 link={dialogLink}
                 readOnly={deployed}
@@ -875,7 +952,7 @@ export function ScenarioEditor({
               onViewChange={setView}
               medium={medium}
               sampleHost={sampleHost}
-              legend={legendData(engine.model)}
+              legend={{ ...legendData(engine.model), marks: [...marks.values()] }}
               {...(minimap && {
                 minimap: {
                   ...minimap,
@@ -905,6 +982,14 @@ export function ScenarioEditor({
                   actions={<Button label="Build images" size="sm" onClick={actions.onBuild} />}
                 >
                   {run.failure.detail}
+                </Banner>
+              </div>
+            )}
+
+            {run.phase === 'paused' && run.pauseReason && (
+              <div className="sc-ed__failure">
+                <Banner tone="warning" live title="Paused: the disk of the recorded runs is nearly full.">
+                  {`${run.pauseReason}. Delete old runs in Observed runs, or free space on that disk, then Resume; or Stop the scenario, whose run then ends whole.`}
                 </Banner>
               </div>
             )}
@@ -976,9 +1061,15 @@ export function ScenarioEditor({
             nodes={terminalNodes}
             deployNodes={terminalNodes.map((n) => n.name)}
             {...(onOpenTerminalTab && { onOpenTab: onOpenTerminalTab })}
-            {...(onCloseTerminalTab && { onCloseTab: onCloseTerminalTab })}
+            onCloseTab={(id) => {
+              // Opened again, it is asked for anew
+              if (id === tab) setTab(undefined);
+              onCloseTerminalTab?.(id);
+            }}
             {...(onShowTerminalTabs && { onShowTabs: onShowTerminalTabs })}
             {...(connectShell && { connectShell })}
+            {...(readSignals && { readSignals })}
+            {...(conversation && { conversation })}
           />
         </div>
 

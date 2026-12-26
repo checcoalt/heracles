@@ -124,8 +124,6 @@ func (f *fakeRadio) snapshot() (loaded int, unloaded bool, moved, ap, sta, stopp
 }
 
 const wirelessScenarioYAML = `
-signals:
-    - id: s
 nodes:
     - name: ap
       image: img

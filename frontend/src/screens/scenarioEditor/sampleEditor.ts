@@ -11,7 +11,7 @@ import {
   ZapIcon,
 } from '../../icons';
 import type { EditorActions, LibraryType } from './types';
-import type { HostUsage } from '../../hooks/useHostUsage';
+import type { HostUsage } from '../../features/hostUsage/types';
 import { pretend } from '../../api/pretend';
 import type { OpenScenario } from '../../api/topology';
 import { SAMPLE_SCENARIOS } from '../../features/scenarios/sampleScenarios';

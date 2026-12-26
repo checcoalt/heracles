@@ -44,7 +44,7 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     if (!first) throw new Error('no rows');
     const link = within(first).getAllByRole('link')[0];
     expect(link?.getAttribute('href')).toBe(`/observed-runs/swat-stage-1/${recording.runId}`);
-    expect(screen.getByText(/9 runs in 4 scenarios/)).toBeTruthy();
+    expect(screen.getByText(/10 runs in 4 scenarios/)).toBeTruthy();
   });
 
   it('filters by scenario from the space bar, and by outcome', async () => {
@@ -69,9 +69,7 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
   });
 
   it('deletes a selection but keeps the recording run in it', async () => {
-    const deleteRuns = vi.fn((refs: readonly RunRef[]) =>
-      Promise.resolve({ deleted: refs, reclaimedBytes: 1024 }),
-    );
+    const deleteRuns = vi.fn<ObservedRunsPageProps['deleteRuns']>(() => Promise.resolve(1024));
     renderPage({ deleteRuns });
     await screen.findByRole('table');
     await userEvent.click(screen.getByRole('checkbox', { name: `Select run ${recording.runId}` }));
@@ -100,19 +98,21 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
   });
 
   it('cleans up by age, sending exactly the previewed runs', async () => {
-    const deleteRuns = vi.fn((refs: readonly RunRef[]) =>
-      Promise.resolve({ deleted: refs, reclaimedBytes: 0 }),
-    );
+    const deleteRuns = vi.fn<ObservedRunsPageProps['deleteRuns']>(() => Promise.resolve(0));
     renderPage({ deleteRuns });
     await screen.findByRole('table');
     await userEvent.click(screen.getByRole('button', { name: 'Clean up' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/^2 runs go/)).toBeTruthy();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete 2 runs' }));
+    expect(within(dialog).getByText(/^3 runs go/)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete 3 runs' }));
     await waitFor(() => {
       expect(deleteRuns).toHaveBeenCalledTimes(1);
     });
-    expect(deleteRuns.mock.calls[0]?.[0].map((r) => r.scenarioId)).toEqual(['swat-stage-1', 'modbus-basics']);
+    expect(deleteRuns.mock.calls[0]?.[0].map((r) => r.scenarioId)).toEqual([
+      'swat-stage-1',
+      'modbus-basics',
+      'modbus-basics',
+    ]);
   });
 
   it('says how to get runs when there are none', async () => {
@@ -148,6 +148,9 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     await userEvent.click(menu.getByRole('menuitem', { name: /Download run/, hidden: true }));
     const downloads = await screen.findByRole('region', { name: 'Downloads' });
     expect(within(downloads).getByText(`Downloading dam-testbed-${dam.runId}.tar.gz`)).toBeTruthy();
+    // The size of a compressed archive is not known before its end
+    expect(within(downloads).getByText('1.0 KiB received')).toBeTruthy();
+    expect(within(downloads).getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false);
     await userEvent.click(within(downloads).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => {
       expect(screen.queryByRole('region', { name: 'Downloads' })).toBeNull();

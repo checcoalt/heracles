@@ -1,10 +1,17 @@
 import { MEDIUM } from '../topology/interfaceFacts';
-import { linkKey, type PlacedNode, type SceneBus, type SceneLink } from '../topology/TopologyScene';
+import {
+  linkKey,
+  type LinkMark,
+  type PlacedNode,
+  type SceneBus,
+  type SceneLink,
+} from '../topology/TopologyScene';
 
 export { linkKey };
 import { namesOf, withReferences } from '../../../api/references';
 import type { FlowEnd } from '../drawings/types';
-import type { Conditioning, Medium } from '../topology/types';
+import type { Medium } from '../topology/types';
+import { isConditioned, sameConditioning, type Conditioning, type LiveLink } from '../../../api/conditioning';
 import type { CanvasModel } from './model';
 import { NAME, NAME_ERROR } from './names';
 
@@ -71,9 +78,21 @@ function clean(c: Conditioning): Conditioning {
   return Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined && v !== null));
 }
 
-/** Whether a direction does anything to its frames. */
-export function isConditioned(c: Conditioning | undefined): boolean {
-  return c !== undefined && Object.values(c).some((v) => v !== undefined && v !== 0);
+/**
+ * The mark of each link that has one, by `linkKey`: from the deployed scenario and what is in force
+ * on it while it runs, whatever the canvas has become since, and from the canvas otherwise.
+ */
+export function linkMarks(
+  links: readonly SceneLink[],
+  live: readonly LiveLink[] | undefined,
+): ReadonlyMap<string, LinkMark> {
+  const states = live ?? links.map((l) => ({ deployed: l, current: l }));
+  const marks = new Map<string, LinkMark>();
+  for (const { deployed, current } of states) {
+    if (!sameConditioning(deployed, current)) marks.set(linkKey(deployed), 'altered');
+    else if (isConditioned(deployed)) marks.set(linkKey(deployed), 'conditioned');
+  }
+  return marks;
 }
 
 /** What is wrong with a direction, field by field; empty when it is valid. */

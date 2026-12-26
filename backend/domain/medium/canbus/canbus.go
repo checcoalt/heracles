@@ -96,7 +96,7 @@ func (m *Manager) tap(bus schema.Bus, members []string) socketcan.Tap {
 // bus is taken down and wired again whole, its members off it for a moment. A member
 // that cannot be reached does not keep the others off their bus; it is tried again when
 // the bus is next wired.
-func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) (_ []schema.Link, faults []medium.Fault) {
+func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) (faults []medium.Fault) {
 	for i, bus := range m.buses {
 		// One missing from netnsByNode stays on the bus until its DetachNode
 		members := maps.Clone(m.wired[i])
@@ -110,7 +110,7 @@ func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 		}
 		faults = append(faults, m.rewire(ctx, i, members, report)...)
 	}
-	return nil, faults
+	return faults
 }
 
 // DetachNode takes node, which does not run, off its buses: each goes on between its

@@ -12,14 +12,14 @@
 # nothing more than forwarding turned on -- every link's endpoint address
 # already puts an IP on the matching interface, so there is nothing left to
 # do for routing between them. A subnet that is NOT directly attached does
-# need a static route, authored per instance from the Networking tab (which
+# need a static route, authored per instance from the Network tab (which
 # FRR's staticd installs, see the image note below); NAT is likewise opt-in and
 # authored there (the `nat` field). Convention: do not name a scenario link's
 # iface "eth0" -- reserved for Docker's own management interface.
 #
 # image: packages without a base -- builds on the framework FRR image
 # (runners/frr/Dockerfile, deployment.images.frr in config.toml). A static route
-# authored from the Device tab is installed by FRR's staticd, which this image
+# authored from the Network tab is installed by FRR's staticd, which this image
 # carries built to run with only NET_ADMIN/NET_RAW; validation requires this
 # image for any node with routes, so the preset starts on it.
 runtime: network
@@ -46,4 +46,4 @@ network_device:
 ui:
   icon: router
   label: "Linux Router"
-  description: "Layer-3 router: forwards traffic between the subnets its links attach to. Configure NAT, static routes (installed by FRR) and DNAT from the node config modal's Networking tab."
+  description: "Layer-3 router: forwards traffic between the subnets its links attach to. Configure VLAN addresses, static routes, OSPF, BGP, RIP, IS-IS, VRRP, NAT, port forwarding and WireGuard from the node config modal's Network tab."

@@ -44,7 +44,8 @@ func NewRepository(root, nodeTypesDir, customNodeTypesDir string, protocols []sc
 
 // IDs returns the identifiers of every scenario under the root, each immediate
 // subdirectory with a valid id for a name that holds a descriptor, sorted for a
-// stable listing.
+// stable listing. One that cannot be looked into is among them: reading it says
+// why.
 func (r *Repository) IDs(ctx context.Context) ([]string, error) {
 	logging.Trace(ctx, nil, "list scenario ids", "root", r.root)
 	entries, err := os.ReadDir(r.root)
@@ -56,7 +57,7 @@ func (r *Repository) IDs(ctx context.Context) ([]string, error) {
 		if !e.IsDir() || !scenario.ValidID(e.Name()) {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(r.root, e.Name(), descriptorRel)); err == nil {
+		if _, err := os.Stat(filepath.Join(r.root, e.Name(), descriptorRel)); !errors.Is(err, fs.ErrNotExist) {
 			ids = append(ids, e.Name())
 		}
 	}
@@ -515,8 +516,8 @@ func (r *Repository) ListTypes(ctx context.Context) ([]schema.NodeType, error) {
 // still has its revision, which deleting it takes.
 func readType(f typeFile) (schema.NodeType, error) {
 	nt := schema.NodeType{ID: f.id, Custom: f.category == ""}
-	if !scenario.ValidTypeID(f.id) {
-		return nt, fmt.Errorf("invalid node type id %q", f.id)
+	if err := scenario.CheckTypeID(f.id); err != nil {
+		return nt, err
 	}
 	data, err := readTypeFile(f.path, f.id)
 	if err != nil {
@@ -531,16 +532,12 @@ func readType(f typeFile) (schema.NodeType, error) {
 // anywhere in the shared library, by UpdateType when it names a built-in one.
 var ErrTypeExists = errors.New("node type already exists")
 
-// ErrTypeNotFound is returned by UpdateType and DeleteType when the id does
-// not name a user-authored type, framework types included.
+// ErrTypeNotFound is returned by TypeFile, UpdateType and DeleteType when the id
+// does not name a user-authored type, framework types included.
 var ErrTypeNotFound = errors.New("node type not found")
 
-// ErrTypeRevisionRequired is returned by UpdateType when the caller names no
-// expected revision.
-var ErrTypeRevisionRequired = errors.New("an expected node type revision is required")
-
-// ErrTypeStale is returned by UpdateType when the type changed since the
-// caller read the expected revision.
+// ErrTypeStale is returned by UpdateType and DeleteType when the expected
+// revision is not the type's current one.
 var ErrTypeStale = errors.New("node type changed since the given revision")
 
 // typeRevision is the revision of a type file holding data: a digest of its
@@ -551,37 +548,56 @@ func typeRevision(data []byte) string {
 }
 
 // CreateType validates body as a node-type definition and writes it verbatim
-// and atomically as <customNodeTypesDir>/<id>.yaml. It returns ErrTypeExists
-// when any library type already has the id, scenario.ErrInvalidContent for a
-// body or an id that is not valid.
-func (r *Repository) CreateType(ctx context.Context, id string, body []byte) error {
+// and atomically as <customNodeTypesDir>/<id>.yaml, returning its revision. It
+// returns ErrTypeExists when any library type already has the id,
+// scenario.ErrInvalidContent for a body or an id that is not valid.
+func (r *Repository) CreateType(ctx context.Context, id string, body []byte) (string, error) {
 	logging.Trace(ctx, nil, "create node type", "type_id", id)
 	if err := scenario.ValidateTypeBody(id, body); err != nil {
-		return err
+		return "", err
 	}
 	files, err := r.typeFiles()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if slices.ContainsFunc(files, func(f typeFile) bool { return f.id == id }) {
-		return fmt.Errorf("node type %q: %w", id, ErrTypeExists)
+		return "", fmt.Errorf("node type %q: %w", id, ErrTypeExists)
 	}
 	if err := os.MkdirAll(r.customNodeTypesDir, dirPerm); err != nil {
-		return fmt.Errorf("prepare node types dir %q: %w", r.customNodeTypesDir, err)
+		return "", fmt.Errorf("prepare node types dir %q: %w", r.customNodeTypesDir, err)
 	}
-	return writeFileAtomic(r.customNodeTypesDir, filepath.Join(r.customNodeTypesDir, id+".yaml"), body, filePerm)
+	if err := writeFileAtomic(r.customNodeTypesDir, filepath.Join(r.customNodeTypesDir, id+".yaml"), body, filePerm); err != nil {
+		return "", err
+	}
+	return typeRevision(body), nil
+}
+
+// TypeFile returns the path and the text of the user-authored type id's file as
+// it is on disk, valid or not; ErrTypeNotFound when there is none,
+// scenario.ErrInvalidContent for an id that is not valid.
+func (r *Repository) TypeFile(ctx context.Context, id string) (path string, text []byte, err error) {
+	logging.Trace(ctx, nil, "read node type file", "type_id", id)
+	if err := scenario.CheckTypeID(id); err != nil {
+		return "", nil, fmt.Errorf("%w: %w", scenario.ErrInvalidContent, err)
+	}
+	path = filepath.Join(r.customNodeTypesDir, id+".yaml")
+	text, err = readTypeFile(path, id)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil, fmt.Errorf("node type %q: %w", id, ErrTypeNotFound)
+	}
+	return path, text, err
 }
 
 // UpdateType validates body and atomically replaces the user-authored type
-// id when expectedRevision is current (ErrTypeRevisionRequired, ErrTypeStale
-// otherwise), returning the new revision. An id a built-in type has is
-// ErrTypeExists. The caller serializes writes.
+// id when expectedRevision is current (ErrTypeStale otherwise), returning the
+// new revision. An id a built-in type has is ErrTypeExists. The caller
+// serializes writes.
 func (r *Repository) UpdateType(ctx context.Context, id, expectedRevision string, body []byte) (string, error) {
 	logging.Trace(ctx, nil, "update node type", "type_id", id)
 	if err := scenario.ValidateTypeBody(id, body); err != nil {
 		return "", err
 	}
-	path, err := r.currentCustomType(id, expectedRevision)
+	path, err := r.currentCustomType(ctx, id, expectedRevision)
 	if err != nil {
 		return "", err
 	}
@@ -599,13 +615,11 @@ func (r *Repository) UpdateType(ctx context.Context, id, expectedRevision string
 }
 
 // DeleteType removes the user-authored type id from customNodeTypesDir when
-// expectedRevision is current, without touching scenarios that reference it.
+// expectedRevision is current (ErrTypeStale otherwise). The caller serializes
+// writes.
 func (r *Repository) DeleteType(ctx context.Context, id, expectedRevision string) error {
 	logging.Trace(ctx, nil, "delete node type", "type_id", id)
-	if !scenario.ValidTypeID(id) {
-		return fmt.Errorf("%w: invalid node type id %q", scenario.ErrInvalidContent, id)
-	}
-	path, err := r.currentCustomType(id, expectedRevision)
+	path, err := r.currentCustomType(ctx, id, expectedRevision)
 	if err != nil {
 		return err
 	}
@@ -615,17 +629,11 @@ func (r *Repository) DeleteType(ctx context.Context, id, expectedRevision string
 	return nil
 }
 
-// currentCustomType returns the path of the user-authored type id, provided
-// expectedRevision names its current content; ErrTypeNotFound when there is none.
-func (r *Repository) currentCustomType(id, expectedRevision string) (string, error) {
-	if expectedRevision == "" {
-		return "", ErrTypeRevisionRequired
-	}
-	path := filepath.Join(r.customNodeTypesDir, id+".yaml")
-	current, err := readTypeFile(path, id)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("node type %q: %w", id, ErrTypeNotFound)
-	}
+// currentCustomType returns the path of the user-authored type id, with
+// TypeFile's errors, or ErrTypeStale when expectedRevision is not that of its
+// content.
+func (r *Repository) currentCustomType(ctx context.Context, id, expectedRevision string) (string, error) {
+	path, current, err := r.TypeFile(ctx, id)
 	if err != nil {
 		return "", err
 	}

@@ -267,9 +267,9 @@ func subscriberFeeds(role, _ string) bool {
 	return role == "subscriber"
 }
 
-// protocolFed returns, for each signal one of n's protocol bindings writes
+// ProtocolFed returns, for each signal one of n's protocol bindings writes
 // into its data table, the protocol writing it.
-func protocolFed(n schema.Node) map[string]string {
+func ProtocolFed(n schema.Node) map[string]string {
 	fed := make(map[string]string)
 	for _, b := range n.Protocols {
 		meta, ok := knownProtocols[b.Protocol]

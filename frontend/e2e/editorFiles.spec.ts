@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { scenarioAt, standInBackend, TOPOLOGY } from './backend';
+import { toast } from './pages';
 
 // The Files panel of a stopped scenario on the stand-in backend. It passes once the editor screen
 // renders the panel through useScenarioFiles.
@@ -44,7 +45,7 @@ test('The Files panel lists what the backend reports and saves an edit at the re
   await editor.press('End');
   await editor.pressSequentially('# tuned');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Saved files/plc/plant.py')).toBeVisible();
+  await expect(toast(page, 'Saved files/plc/plant.py')).toBeVisible();
   expect(puts).toHaveLength(1);
   expect(puts[0]?.path).toBe('files/plc/plant.py');
   expect(puts[0]?.expectedRevision).toBe('r1');
@@ -113,7 +114,7 @@ test('The Files panel names the nodes of a used file, and asks before deleting i
   await expect(dialog.getByText('plc-1 reads it as its read-only file.')).toBeVisible();
   expect(deletes).toBe(0);
   await dialog.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByText('Deleted files/historian.sql')).toBeVisible();
+  await expect(toast(page, 'Deleted files/historian.sql')).toBeVisible();
   expect(deletes).toBe(1);
 });
 

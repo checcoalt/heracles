@@ -2,7 +2,9 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { sampleReader } from '../../../features/conversation/sampleConversation';
 import type { TerminalTab } from '../types';
+import { SAMPLE_SIGNALS } from '../sampleRun';
 import {
   BACKEND_RESTARTED,
   FAILED_TABS,
@@ -38,9 +40,9 @@ function Dock({
       summary="Running, 4 tabs"
       nodes={SAMPLE_NODES}
       deployNodes={SAMPLE_DEPLOY_NODES}
-      onOpenTab={(node, kind) => {
-        sample.onOpenTab(node, kind);
-        onOpenTab?.(node, kind);
+      onOpenTab={(tab) => {
+        sample.onOpenTab(tab);
+        onOpenTab?.(tab);
       }}
       onCloseTab={(id) => {
         sample.onCloseTab(id);
@@ -94,9 +96,7 @@ describe('TerminalDock tabs', () => {
     const tab = screen.getByRole('tab', { name: 'Deploy (failed)' });
     expect(tab.textContent).toContain('2 warnings');
     expect(tab.textContent).toContain('1 error');
-    expect(document.getElementById(tab.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
-      '2 warnings, 1 error',
-    );
+    expect(screen.getByText('2 warnings, 1 error').id).toBe(tab.getAttribute('aria-describedby'));
   });
 
   it('closes a node tab with Delete or its x, never Deploy, and moves focus to the next tab', async () => {
@@ -200,8 +200,72 @@ describe('TerminalDock open for a node', () => {
     render(<Dock onOpenTab={onOpenTab} />);
     await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
     await userEvent.click(screen.getByRole('menuitem', { name: 'hmi-1 logs', hidden: true }));
-    expect(onOpenTab).toHaveBeenCalledWith('hmi-1', 'logs');
+    expect(onOpenTab).toHaveBeenCalledWith(expect.objectContaining({ node: 'hmi-1', kind: 'logs' }));
     expect(screen.getByRole('tab', { name: 'hmi-1 logs', selected: true })).toBeTruthy();
+  });
+
+  it('opens another shell on a node that has one, and closes each on its own', async () => {
+    render(<Dock />);
+    const choose = async (name: string) => {
+      await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
+      await userEvent.click(screen.getByRole('menuitem', { name, hidden: true }));
+    };
+    await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
+    expect(screen.queryByRole('menuitem', { name: 'New hmi-1 shell', hidden: true })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await choose('New plc-1 shell');
+    expect(screen.getByRole('tab', { name: 'plc-1 shell 2', selected: true })).toBeTruthy();
+    // The plain entry shows the shell that is open
+    await choose('plc-1 shell');
+    expect(screen.getByRole('tab', { name: 'plc-1 shell', selected: true })).toBeTruthy();
+    await userEvent.keyboard('{Delete}');
+    expect(screen.queryByRole('tab', { name: 'plc-1 shell' })).toBeNull();
+    await choose('plc-1 shell');
+    expect(screen.getByRole('tab', { name: 'plc-1 shell 2', selected: true })).toBeTruthy();
+  });
+
+  it('says why a vm has no second shell', async () => {
+    const onOpenTab = vi.fn();
+    render(<Dock onOpenTab={onOpenTab} nodes={[{ name: 'plc-1', running: true, vm: true }]} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
+    const entry = screen.getByRole('menuitem', { name: /^New plc-1 shell/, hidden: true });
+    expect(entry.getAttribute('aria-disabled')).toBe('true');
+    expect(entry.textContent).toContain('A VM has one console');
+    await userEvent.click(entry);
+    expect(onOpenTab).not.toHaveBeenCalled();
+  });
+
+  it('offers the conversation of an actor, and shows it in its tab', async () => {
+    const read = sampleReader('defender', undefined);
+    render(
+      <Dock
+        base={RUNNING_TABS.slice(0, 1)}
+        nodes={[
+          { name: 'defender', running: true, actor: true },
+          { name: 'plc-1', running: true },
+        ]}
+        conversation={{ read, live: false, action: <a href="/run">Open the run</a> }}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /Open for a node/ }));
+    expect(screen.queryByRole('menuitem', { name: 'plc-1 conversation', hidden: true })).toBeNull();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'defender conversation', hidden: true }));
+    expect(screen.getByRole('tab', { name: 'defender conversation', selected: true })).toBeTruthy();
+    expect(await screen.findByRole('log', { name: 'Model calls of defender' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open the run' })).toBeTruthy();
+    // It is no log to download
+    expect(screen.queryByRole('button', { name: 'Download the full log' })).toBeNull();
+  });
+
+  it('reads a conversation only while its tab is the one shown', async () => {
+    const read = vi.fn(sampleReader('defender', []));
+    const base = [...RUNNING_TABS.slice(0, 1), nodeTab('defender', 'conversation')];
+    render(<Dock base={base} conversation={{ read, live: true }} />);
+    expect(screen.getByRole('tab', { name: 'Deploy', selected: true })).toBeTruthy();
+    expect(read).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('tab', { name: 'defender conversation' }));
+    expect(await screen.findByText('defender has made no model call yet')).toBeTruthy();
+    expect(read).toHaveBeenCalled();
   });
 
   it('selects a tab already open instead of opening it again', async () => {
@@ -298,6 +362,29 @@ describe('TerminalDock log tools', () => {
     const [name, text] = onDownload.mock.calls[0] as [string, string];
     expect(name).toBe('deploy.log');
     expect(text.split('\n')[0]).toBe('14:02:11.204 INFO  [orchestration] "starting signal bus"');
+  });
+});
+
+describe('TerminalDock signals', () => {
+  const SIGNALS: TerminalTab = { id: 'signals', label: 'Signals', kind: 'signals', lines: [] };
+
+  it('keeps Signals before the node tabs, fixed, and reads them only while the tab is shown', async () => {
+    const read = vi.fn(() => Promise.resolve(SAMPLE_SIGNALS));
+    render(<Dock base={[...RUNNING_TABS, SIGNALS]} readSignals={read} />);
+    const list = screen.getByRole('tablist', { name: 'Terminal tabs' });
+    const names = within(list)
+      .getAllByRole('tab')
+      .map((t) => t.textContent);
+    expect(names.findIndex((n) => n.startsWith('Signals'))).toBeLessThan(
+      names.findIndex((n) => n.includes('logs')),
+    );
+    expect(read).not.toHaveBeenCalled();
+    const tab = within(list).getByRole('tab', { name: /Signals/ });
+    await userEvent.click(tab);
+    expect(await screen.findByText('level')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Download the full log' })).toBeNull();
+    await userEvent.keyboard('{Delete}');
+    expect(tab.isConnected).toBe(true);
   });
 });
 

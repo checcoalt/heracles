@@ -26,8 +26,7 @@ import { checkNode, tabLabel, tabOfKey, tabsFor, type NodeConfig, type TabId } f
 import { conditioningErrors } from '../canvas/links';
 import { farEnds } from '../topology/wiring';
 import { linkKey, type SceneLink } from '../topology/TopologyScene';
-import type { Conditioning } from '../topology/types';
-import { sameConditioning } from './LinkFields';
+import { sameConditioning, type Conditioning } from '../../../api/conditioning';
 import { OverviewTab } from './OverviewTab';
 import { ControllerTab, DnsTab, HardwareTab, OpenPlcTab, PlantTab, ProxyTab } from './RunnerTabs';
 import { ProtocolsTab } from './ProtocolsTab';
@@ -90,9 +89,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   const links = props.links ?? [];
   const changedLinks: LinkChange[] = links.flatMap((l) => {
     const d = linkDrafts[linkKey(l)];
-    return d && (!sameConditioning(d.aToB, l.aToB ?? {}) || !sameConditioning(d.bToA, l.bToA ?? {}))
-      ? [{ key: linkKey(l), ...d }]
-      : [];
+    return d && !sameConditioning(d, l) ? [{ key: linkKey(l), ...d }] : [];
   });
   const linkErrors = Object.fromEntries(
     changedLinks.map((c) => [c.key, { aToB: conditioningErrors(c.aToB), bToA: conditioningErrors(c.bToA) }]),
@@ -379,8 +376,8 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   };
 
   const body = (id: TabId) =>
-    // Overview and Interfaces keep read-only navigation/inspection buttons operable while deployed.
-    deployed && id !== 'overview' && id !== 'interfaces' ? (
+    // Overview, Interfaces and Network keep read-only navigation/inspection buttons operable while deployed.
+    deployed && id !== 'overview' && id !== 'interfaces' && id !== 'network' ? (
       // Read only while deployed: every control inside is disabled, the banner says why.
       <fieldset disabled className="sc-cfg-tab">
         {content(id)}

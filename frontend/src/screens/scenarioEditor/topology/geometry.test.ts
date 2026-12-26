@@ -12,6 +12,7 @@ import {
   signalPoints,
   visiblePins,
   type LinkEnd,
+  middleOf,
 } from './geometry';
 
 describe('slotXs', () => {
@@ -236,6 +237,25 @@ describe('canTapPoints', () => {
     const bottomOutside = canTapPoints({ x: 100, y: 180, edge: 'bottom' }, bus, 260);
     expect(bottomOutside[1]?.[1]).toBe(200);
     expect(bottomOutside.at(-1)).toEqual([200, 260]);
+  });
+});
+
+describe('middleOf', () => {
+  it('is halfway along the longest run', () => {
+    expect(
+      middleOf([
+        [0, 0],
+        [0, 20],
+        [100, 20],
+        [100, 60],
+      ]),
+    ).toEqual([50, 20]);
+    expect(
+      middleOf([
+        [10, 0],
+        [10, 40],
+      ]),
+    ).toEqual([10, 20]);
   });
 });
 

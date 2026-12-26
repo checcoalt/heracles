@@ -4,7 +4,6 @@ import {
   Banner,
   Button,
   EmptyState,
-  SegmentedControl,
   Select,
   Table,
   Tag,
@@ -13,16 +12,25 @@ import {
 } from '../../components';
 import { formatBytes } from '../../format/bytes';
 import { CheckIcon, CopyIcon, CpuIcon, DownloadIcon, FailIcon } from '../../icons';
-import { callDuration, callStatus, eventTime, parseExchanges } from './runs';
-import type { ModelExchange, ObservedRun } from './types';
+import {
+  callDuration,
+  callStatus,
+  indexPath,
+  parseExchanges,
+  type ModelExchange,
+} from '../../features/conversation/exchanges';
+import type { ReadRunFile } from '../../features/conversation/reader';
+import { ActorChoice } from './ActorChoice';
+import { eventTime } from './runs';
+import type { ObservedRun } from './types';
 import { NoMatches } from '../../features/lists/NoMatches';
 import { LoadFailedNotice, StaleNotice } from '../../features/loading/LoadFailed';
 import { useResource } from '../../hooks/useResource';
 
 export interface RunModelCallsProps {
   run: ObservedRun;
-  /** Reads one file of the run as text. */
-  readText: (path: string) => Promise<string>;
+  /** Reads one file of the run from a byte on. */
+  read: ReadRunFile;
   /** The size of one file of the run; undefined when it has no such file. */
   sizeOf: (path: string) => number | undefined;
   onDownload: (path: string) => void;
@@ -41,16 +49,11 @@ const STATUSES: readonly SelectOption[] = [
   { value: 'failed', label: 'Failed' },
 ];
 
-/** The index file of one actor's calls. */
-function indexPath(node: string): string {
-  return `model/${node}/exchanges.jsonl`;
-}
-
 /**
  * Every model call an actor made during the run, read from its exchanges.jsonl: when, which
  * provider, the status, how long and how big. The bodies stay as recorded; each one downloads.
  */
-export function RunModelCalls({ run, readText, sizeOf, onDownload, onCopy }: RunModelCallsProps) {
+export function RunModelCalls({ run, read, sizeOf, onDownload, onCopy }: RunModelCallsProps) {
   const [actor, setActor] = useState(run.actors[0] ?? '');
   const [status, setStatus] = useState('');
   const size = sizeOf(indexPath(actor)) ?? 0;
@@ -58,20 +61,15 @@ export function RunModelCalls({ run, readText, sizeOf, onDownload, onCopy }: Run
   return (
     <div className="sc-runs-panel">
       <div className="sc-runs-toolbar">
-        {run.actors.length > 1 ? (
-          <SegmentedControl
-            label="Actor"
-            hideLabel
-            value={actor}
-            onChange={(v) => {
-              setActor(v);
-              setStatus('');
-            }}
-            segments={run.actors.map((a) => ({ value: a, label: a }))}
-          />
-        ) : (
-          <p className="sc-runs-text">{`Calls of ${actor}`}</p>
-        )}
+        <ActorChoice
+          actors={run.actors}
+          value={actor}
+          onChange={(v) => {
+            setActor(v);
+            setStatus('');
+          }}
+          alone={`Calls of ${actor}`}
+        />
         <div className="sc-runs-meta">
           <Select
             label="Status"
@@ -116,7 +114,7 @@ export function RunModelCalls({ run, readText, sizeOf, onDownload, onCopy }: Run
           onClearStatus={() => {
             setStatus('');
           }}
-          readText={readText}
+          read={read}
           onDownload={onDownload}
           onCopy={onCopy}
         />
@@ -125,7 +123,7 @@ export function RunModelCalls({ run, readText, sizeOf, onDownload, onCopy }: Run
   );
 }
 
-interface ActorCallsProps extends Pick<RunModelCallsProps, 'readText' | 'onDownload' | 'onCopy'> {
+interface ActorCallsProps extends Pick<RunModelCallsProps, 'read' | 'onDownload' | 'onCopy'> {
   actor: string;
   /** The size of the actor's index: the calls are read again when it grows. */
   size: number;
@@ -143,15 +141,15 @@ function ActorCalls({
   started,
   status,
   onClearStatus,
-  readText,
+  read,
   onDownload,
   onCopy,
 }: ActorCallsProps) {
   const load = useCallback(
-    async () => parseExchanges(await readText(indexPath(actor))),
+    async () => parseExchanges(new TextDecoder().decode(await read(indexPath(actor), 0))),
     // A larger file is a new one to read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [readText, actor, size],
+    [read, actor, size],
   );
   const { data, failure, stale, refreshing, reload } = useResource(load);
   const calls = data?.calls ?? [];
@@ -235,7 +233,7 @@ function ActorCalls({
       )}
       {data && calls.length > 0 && (
         <p className="sc-runs-text sc-runs-sub">
-          {`${count(calls.length, 'call')} to ${count(providers.size, 'provider')}, ${String(failed.length)} failed. ${formatBytes(sent)} sent, ${formatBytes(received)} received. The bodies are kept as the provider sent them; Heracles does not read them.`}
+          {`${count(calls.length, 'call')} to ${count(providers.size, 'provider')}, ${String(failed.length)} failed. ${formatBytes(sent)} sent, ${formatBytes(received)} received.`}
         </p>
       )}
       <Table

@@ -27,7 +27,7 @@ type LogOpener func(ctx context.Context, containerID string) (io.ReadCloser, err
 type LogFollowers struct {
 	run  *Run
 	open LogOpener
-	warn func(string)
+	tell func(string)
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -43,18 +43,18 @@ type LogFollowers struct {
 // follow is one node's current log follower and how far it got.
 type follow struct {
 	container string
-	// written counts the bytes of the container's log copied into the run.
+	// written counts the bytes of the container's log the run has, or tells are missing.
 	written int64
 	cancel  context.CancelFunc
 	done    chan struct{}
 }
 
 // NewLogFollowers returns followers writing into run through open, until
-// ctx ends or Stop; ctx carries the logger. warn reports a log that could
-// not be opened or written.
-func NewLogFollowers(ctx context.Context, run *Run, open LogOpener, warn func(string)) *LogFollowers {
+// ctx ends or Stop; ctx carries the logger. tell reports what of a log could not be
+// recorded.
+func NewLogFollowers(ctx context.Context, run *Run, open LogOpener, tell func(string)) *LogFollowers {
 	ctx, cancel := context.WithCancel(ctx)
-	return &LogFollowers{run: run, open: open, warn: warn, ctx: ctx, cancel: cancel, nodes: map[string]*follow{}}
+	return &LogFollowers{run: run, open: open, tell: tell, ctx: ctx, cancel: cancel, nodes: map[string]*follow{}}
 }
 
 // Follow starts copying node's log from containerID, ending any follower
@@ -110,12 +110,12 @@ func (l *LogFollowers) Drain(ctx context.Context, node string) bool {
 }
 
 // copyLog copies the follower's container log into logs/<node>/, after its
-// first skip bytes, until the stream ends, fails or the budget runs out.
+// first skip bytes, until the stream ends or fails.
 func (l *LogFollowers) copyLog(ctx context.Context, node string, f *follow, skip int64) {
 	rc, err := l.open(ctx, f.container)
 	if err != nil {
 		if ctx.Err() == nil {
-			l.warn(fmt.Sprintf("observer: cannot follow the log of %s: %v", node, err))
+			l.tell(fmt.Sprintf("the log of %s cannot be followed: %v", node, err))
 		}
 		return
 	}
@@ -124,31 +124,26 @@ func (l *LogFollowers) copyLog(ctx context.Context, node string, f *follow, skip
 		return
 	}
 	logging.Trace(ctx, nil, "observer following log", "node", node, "container", f.container, "skip_bytes", skip)
-	w := l.run.newChunkWriter(logsDir+"/"+node, node, logExt, nil)
-	defer func() {
-		if err := w.close(); err != nil {
-			l.warn(err.Error())
-		}
-	}()
+	w := l.run.newChunkWriter(logsDir+"/"+node, node, logExt, nil, l.tell)
+	defer w.close()
 	// Lines are written whole up to the reader's buffer; a longer one goes
 	// in pieces, so a guest writing without newlines never grows memory
 	r := bufio.NewReader(rc)
 	for {
 		piece, readErr := r.ReadSlice('\n')
 		if len(piece) > 0 {
-			if err := w.write(piece); err != nil {
-				if !errors.Is(err, ErrTruncated) {
-					l.warn(fmt.Sprintf("observer: log of %s stopped: %v", node, err))
-				}
-				return
-			}
+			w.write(piece)
 			l.mu.Lock()
 			f.written += int64(len(piece))
 			l.mu.Unlock()
 		}
-		if readErr != nil && !errors.Is(readErr, bufio.ErrBufferFull) {
-			return
+		if readErr == nil || errors.Is(readErr, bufio.ErrBufferFull) {
+			continue
 		}
+		if !errors.Is(readErr, io.EOF) && ctx.Err() == nil {
+			l.tell(fmt.Sprintf("the log of %s ended before its container: %v", node, readErr))
+		}
+		return
 	}
 }
 

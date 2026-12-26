@@ -55,6 +55,8 @@ export {
   PanelLeftClose as CollapseNavIcon,
   PanelLeftOpen as ExpandNavIcon,
   Activity as ActivityIcon,
+  SlidersHorizontal as ConditionedIcon,
+  Zap as AlteredIcon,
   Stethoscope as DiagnosticsNavIcon,
   ScanEye as ObservedRunsIcon,
   Bot as AssistantIcon,
@@ -70,6 +72,7 @@ export {
   Lightbulb as TipIcon,
   Link as LinkIcon,
   Usb as UsbIcon,
+  User as UserIcon,
   Wrench as FixIcon,
   GraduationCap as TutorialsIcon,
 } from 'lucide-react';

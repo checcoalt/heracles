@@ -22,11 +22,11 @@ type (
 // SnapLen is the most bytes captured of one frame, re-exported likewise.
 const SnapLen = packetcap.SnapLen
 
-// Opener opens a frame capture on an interface inside a network namespace:
-// every frame, or only those it receives when inbound is set; ctx carries the
+// Opener opens a frame capture inside a network namespace: the frames iface receives
+// and those copied to tap, in the order the kernel handled them; ctx carries the
 // logger. packetcap.Client satisfies it.
 type Opener interface {
-	Open(ctx context.Context, netnsPath, iface string, inbound bool) (Source, error)
+	Open(ctx context.Context, netnsPath, iface, tap string) (Source, error)
 }
 
 // Target is one link endpoint to capture.
@@ -37,37 +37,16 @@ type Target struct {
 	Iface string
 	// Netns is the node's network namespace path.
 	Netns string
-	// Tap, when set, is the interface carrying what Iface transmits before
-	// its conditioning; Iface then contributes only what it receives.
+	// Tap is the interface that carries what Iface transmits, before its
+	// conditioning.
 	Tap string
 }
 
-// Targets returns both endpoints of every wired link whose node has a
-// namespace in netnsByNode, in link order, endpoint A first; an endpoint
-// whose outgoing direction is conditioned names its tap. Wireless links are
-// left out, and no links give nil.
-func Targets(links []schema.Link, netnsByNode map[string]string) []Target {
-	var out []Target
-	for _, l := range links {
-		if l.Kind() != schema.LinkKindEthernet {
-			continue
-		}
-		// Each endpoint with the direction it transmits
-		ends := []struct {
-			e   schema.Endpoint
-			out schema.Conditioning
-		}{{l.A, l.AToB}, {l.B, l.BToA}}
-		for _, end := range ends {
-			ns, ok := netnsByNode[end.e.Node]
-			if !ok {
-				continue
-			}
-			t := Target{Node: end.e.Node, Iface: end.e.Iface, Netns: ns}
-			if !end.out.IsZero() {
-				t.Tap = netlink.TapName(end.e.Iface)
-			}
-			out = append(out, t)
-		}
+// Targets returns the two endpoints of l, a wired link whose nodes netnsByNode locates,
+// A first.
+func Targets(l schema.Link, netnsByNode map[string]string) []Target {
+	target := func(e schema.Endpoint) Target {
+		return Target{Node: e.Node, Iface: e.Iface, Netns: netnsByNode[e.Node], Tap: netlink.TapName(e.Iface)}
 	}
-	return out
+	return []Target{target(l.A), target(l.B)}
 }

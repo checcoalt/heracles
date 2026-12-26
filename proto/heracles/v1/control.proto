@@ -41,11 +41,12 @@ service ControlService {
   // revisions"): the revision is checked, and the sources snapshotted, before
   // anything is read, so a scenario changed by another client meanwhile is refused
   // (ABORTED with a SourceConflict detail) instead of deployed unseen. A scenario
-  // with any of the problems CheckScenario lists fails with FAILED_PRECONDITION.
+  // with any of the errors CheckScenario lists fails with FAILED_PRECONDITION; its
+  // warnings do not stop it.
   rpc Deploy(DeployRequest) returns (stream Event);
-  // CheckScenario returns every problem that keeps a scenario from
-  // deploying, all at once, from its current sources: the same Deploy refuses
-  // it with. They are the nodes' code (signals it does not declare, an
+  // CheckScenario returns every problem of a scenario, all at once, from its
+  // current sources: the errors, the same Deploy refuses it with, then the
+  // warnings, which a deploy goes on with. They are the nodes' code (signals it does not declare, an
   // OpenPLC program that is missing, is not one or does not compile), the
   // descriptor's rules (unset secrets, field-bus signals, bus members,
   // binding settings, CANopen, host ports published twice, interface names,
@@ -79,7 +80,8 @@ service ControlService {
   // Resume thaws every node of a paused scenario, all at once, bringing it back to
   // running. When a node cannot be thawed the scenario stays paused, the error names
   // every such node, and Resume can be called again. In any phase but paused it
-  // answers FAILED_PRECONDITION naming the phase.
+  // answers FAILED_PRECONDITION naming the phase, and while the disk of the scenario's
+  // observer run has less free space than observer.min_free_bytes.
   rpc Resume(ResumeRequest) returns (ResumeResponse);
   // Status reports a scenario's phase and, while it is deployed, its run and its
   // nodes. NOT_FOUND for a scenario that does not exist.
@@ -88,10 +90,12 @@ service ControlService {
   // through what happens while it runs to the end of its teardown, when the stream
   // ends; none is ever left out. NOT_FOUND for a scenario that is not deployed.
   rpc Events(EventsRequest) returns (stream Event);
-  // Logs streams one node's container logs. With follow set the stream stays
-  // open and new lines arrive live; otherwise it ends once the existing logs are
-  // sent. The client cancels the call to stop following.
-  rpc Logs(LogsRequest) returns (stream LogLine);
+  // Logs streams one node's container log, stdout and stderr as the node wrote
+  // them. With follow set the stream stays open and carries what the node writes as
+  // it does; otherwise it ends once the existing log is sent. The client cancels
+  // the call to stop following. A node whose container is gone answers
+  // FAILED_PRECONDITION.
+  rpc Logs(LogsRequest) returns (stream LogsResponse);
   // RestartNode starts one node's container again, stopping it first if it runs: the
   // node keeps the files it wrote, except a vm, whose disk starts again from its image.
   // It ends once the node is on its links, radios and buses again and, for a vm node,
@@ -116,10 +120,17 @@ service ControlService {
   // Snapshot saves a vm node's full running guest state (RAM and device
   // state) under name, via QEMU's QMP-driven savevm -- an episode reset far
   // cheaper than ResetNode's new container. RestoreSnapshot later
-  // brings the guest straight back to it.
+  // brings the guest straight back to it. Snapshot, RestoreSnapshot and
+  // ListSnapshots wait their turn behind the scenario's other changes and, for a
+  // while, for a guest still booting, then answer UNAVAILABLE; a node that is not a
+  // vm, or that is stopped or paused, answers FAILED_PRECONDITION. A snapshot
+  // or a restore goes on when its client leaves.
   rpc Snapshot(SnapshotRequest) returns (SnapshotResponse);
   // RestoreSnapshot loads a vm node's snapshot previously written by
-  // Snapshot, replacing its current running state with it.
+  // Snapshot, replacing its current running state with it. A name the guest does
+  // not hold answers NOT_FOUND and leaves the guest as it is. When the load
+  // fails or QEMU gives no answer in time, the guest may be half restored: the error
+  // says so and the node is stopped, until RestartNode or ResetNode.
   rpc RestoreSnapshot(RestoreSnapshotRequest) returns (RestoreSnapshotResponse);
   // ListSnapshots lists a running vm node's snapshots, newest first, as
   // QEMU reports them (query-block). The disks run on a temporary overlay,
@@ -127,18 +138,22 @@ service ControlService {
   // started again or reset, and a redeploy, starts with none. Errors map as
   // Snapshot's.
   rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
-  // Metrics reports one node's observed resource usage (CPU, memory, network,
-  // uptime). It blocks briefly while the daemon samples CPU.
+  // Metrics reports one node's observed CPU and memory usage. It blocks briefly
+  // while the daemon samples CPU. A node whose container is gone answers
+  // FAILED_PRECONDITION.
   rpc Metrics(MetricsRequest) returns (NodeMetrics);
-  // ConditionLink changes, on a running scenario's wired link, what the
+  // ConditionLink changes, on a running or paused scenario's wired link, what the
   // frames leaving and arriving at one of its endpoints are subjected to,
-  // until teardown; the scenario's source is untouched. Each change is
-  // recorded in the observer run. A link that is out because one of its nodes
-  // is down answers FAILED_PRECONDITION.
+  // until teardown, also when a node of the link is started again or reset; the
+  // scenario's source is untouched. Status gives the values in force, and the
+  // observer run records each change. Values no link
+  // takes answer INVALID_ARGUMENT, naming the direction; a link that is out because
+  // one of its nodes is down, and any other phase, FAILED_PRECONDITION.
   rpc ConditionLink(ConditionLinkRequest) returns (ConditionLinkResponse);
-  // SignalDiagnostics reports an electrical signal's current value in a
-  // running scenario.
-  rpc SignalDiagnostics(SignalDiagnosticsRequest) returns (SignalDiagnosticsResponse);
+  // ReadSignals returns signals of a deployed scenario as they are at one instant: a
+  // node's outputs, which it writes together, are never seen half written. A signal
+  // the scenario lacks is NOT_FOUND.
+  rpc ReadSignals(ReadSignalsRequest) returns (ReadSignalsResponse);
   // ListDockerResources lists every host Docker container, image, volume and
   // network, with their sizes and the space each kind takes.
   rpc ListDockerResources(ListDockerResourcesRequest) returns (ListDockerResourcesResponse);
@@ -159,24 +174,27 @@ service ControlService {
   // scenario never deployed.
   rpc DownloadDeployLog(DownloadDeployLogRequest) returns (stream Event);
   // ListObservedRuns lists the observer runs (one per deploy) recorded for
-  // one scenario, or for every scenario when scenario_id is empty, newest
-  // first.
+  // one scenario, or for every scenario the backend may read when scenario_id
+  // is empty, newest first. A run whose record cannot be read is among them, with
+  // the reason.
   rpc ListObservedRuns(ListObservedRunsRequest) returns (ListObservedRunsResponse);
-  // ListObservedFiles lists every file of one observer run.
-  rpc ListObservedFiles(ListObservedFilesRequest) returns (ListObservedFilesResponse);
-  // DownloadObservedFile streams one file ListObservedFiles listed, in the
-  // same chunked shape as ManagementService.Export.
+  // GetObservedRun returns one observer run with its files. NOT_FOUND for an unknown
+  // scenario or run.
+  rpc GetObservedRun(GetObservedRunRequest) returns (GetObservedRunResponse);
+  // DownloadObservedFile streams one file GetObservedRun listed, whole or from a
+  // byte on, in the same chunked shape as ManagementService.Export.
   rpc DownloadObservedFile(DownloadObservedFileRequest) returns (stream DownloadObservedFileResponse);
   // DownloadObservedRun streams one observer run's whole directory as a
   // gzip-compressed tar archive, in the same chunked shape as
   // DownloadObservedFile. The archive holds the run's regular files, with
   // paths relative to the run directory. A run still in progress may be
   // downloaded: the archive is then a snapshot of what was on disk when each
-  // file was read. NotFound for an unknown scenario or run.
+  // file was read. A run deleted meanwhile fails the stream. NOT_FOUND for an unknown
+  // scenario or run.
   rpc DownloadObservedRun(DownloadObservedRunRequest) returns (stream DownloadObservedRunResponse);
-  // DeleteObservedRuns deletes observer runs: the ones named, refusing the
-  // whole request when one is still in progress, or, with none named, every
-  // run not in progress that started before older_than.
+  // DeleteObservedRuns deletes the observer runs named, refusing the whole request
+  // with FAILED_PRECONDITION when one is still in progress. One already gone counts
+  // as deleted.
   rpc DeleteObservedRuns(DeleteObservedRunsRequest) returns (DeleteObservedRunsResponse);
   // GetConfig returns the backend's saved configuration (config.toml) and the
   // one the running process uses.
@@ -218,14 +236,15 @@ message CheckScenarioRequest {
   string scenario_id = 1;
 }
 
-// CheckScenarioResponse lists every deploy-blocking problem, in the order of
-// the rules CheckScenario names, then in the scenario's; empty when the scenario
-// may deploy.
+// CheckScenarioResponse lists every problem, the errors before the warnings, each
+// in the order of the rules CheckScenario names, then in the scenario's. The
+// scenario may deploy when none is an error.
 message CheckScenarioResponse {
   repeated ScenarioProblem problems = 1;
 }
 
-// ScenarioProblem is one reason a scenario cannot deploy. A client leads
+// ScenarioProblem is one reason a scenario cannot deploy, or may not do what its
+// author expects once deployed, as its severity says. A client leads
 // its user to the fix by the target's kind alone; the texts are written by
 // the backend next to each rule.
 message ScenarioProblem {
@@ -243,6 +262,18 @@ message ScenarioProblem {
   string message = 4;
   // remedy says what to do, in one sentence.
   string remedy = 5;
+  // severity is whether the problem stops a deploy, which its rule decides.
+  ProblemSeverity severity = 6;
+}
+
+// ProblemSeverity is whether a problem stops a deploy.
+enum ProblemSeverity {
+  // PROBLEM_SEVERITY_UNSPECIFIED is the zero value; never sent.
+  PROBLEM_SEVERITY_UNSPECIFIED = 0;
+  // PROBLEM_SEVERITY_ERROR stops a deploy.
+  PROBLEM_SEVERITY_ERROR = 1;
+  // PROBLEM_SEVERITY_WARNING does not: the scenario runs with it.
+  PROBLEM_SEVERITY_WARNING = 2;
 }
 
 // ProblemTarget is what a ScenarioProblem is about.
@@ -337,7 +368,8 @@ message ConditionLinkRequest {
   string node = 2;
   string iface = 3;
   // outbound conditions the frames leaving the endpoint, inbound those
-  // arriving at it; unset lifts a direction's conditioning.
+  // arriving at it; unset leaves a direction as it is, and an empty message lifts
+  // its conditioning.
   LinkConditioning outbound = 4;
   LinkConditioning inbound = 5;
 }
@@ -365,8 +397,8 @@ message SnapshotRequest {
   // node is the scenario-unique name of the vm node to snapshot.
   string node = 2;
   // name identifies the snapshot for a later RestoreSnapshot: one word, not
-  // starting with a quote and not all digits (QEMU would match an all-digit
-  // name against snapshot ids); a name already taken is overwritten.
+  // starting with a quote and not all digits, which QEMU takes for a snapshot's
+  // id; a name already taken is overwritten.
   string name = 3;
 }
 
@@ -380,8 +412,7 @@ message RestoreSnapshotRequest {
   string scenario_id = 1;
   // node is the scenario-unique name of the vm node to restore.
   string node = 2;
-  // name is the snapshot previously written by Snapshot; an all-digit name is
-  // refused, as on Snapshot.
+  // name is the snapshot previously written by Snapshot.
   string name = 3;
 }
 
@@ -408,8 +439,7 @@ message SnapshotInfo {
   string name = 1;
   // taken is when it was written, by the host's clock.
   google.protobuf.Timestamp taken = 2;
-  // size_bytes is the size of the saved guest state (RAM and devices); 0
-  // when QEMU does not report it.
+  // size_bytes is the size of the saved guest state (RAM and devices).
   int64 size_bytes = 3;
 }
 
@@ -421,36 +451,44 @@ message MetricsRequest {
   string node = 2;
 }
 
-// NodeMetrics is one node's observed resource usage. Mirrors
-// orchestration.NodeMetrics.
+// NodeMetrics is one node's observed resource usage, in the numbers of
+// docker stats. Mirrors session.NodeMetrics.
 message NodeMetrics {
-  // node is the node's scenario-unique name.
-  string node = 1;
-  // cpu_percent is CPU usage as a percentage of all online CPUs (100 = one core).
-  double cpu_percent = 2;
-  // mem_bytes is current memory usage; mem_limit_bytes is its limit.
-  uint64 mem_bytes = 3;
-  uint64 mem_limit_bytes = 4;
-  // uptime_seconds is how long the container has been running.
-  int64 uptime_seconds = 5;
+  // cpu_percent is CPU usage as a percentage of one core: two full cores are 200.
+  double cpu_percent = 1;
+  // mem_bytes is the current memory usage, without the file cache the kernel can
+  // reclaim.
+  uint64 mem_bytes = 2;
+  // mem_limit_bytes is the node's memory limit, the host's memory when it has none.
+  uint64 mem_limit_bytes = 3;
+  // online_cpus is how many cores the host has: cpu_percent reaches 100 times it. It is 0
+  // for a node that is stopped.
+  uint32 online_cpus = 4;
 }
 
-// SignalDiagnosticsRequest names the signal to sample in a running scenario.
-message SignalDiagnosticsRequest {
-  // scenario_id is the running scenario's identifier.
+// ReadSignalsRequest names the signals of a deployed scenario to read.
+message ReadSignalsRequest {
+  // scenario_id is the deployed scenario's identifier.
   string scenario_id = 1;
-  // signal_id is the signal's scenario-unique identifier.
-  string signal_id = 2;
+  // signal_ids are the signals to read; empty reads every one of the scenario.
+  repeated string signal_ids = 2;
 }
 
-// SignalDiagnosticsResponse is an electrical signal's current value.
-// Mirrors orchestration.SignalDiagnostics.
-message SignalDiagnosticsResponse {
-  // value is the signal's value on the field bus.
-  double value = 4;
-  // seq is the number of sampling steps applied so far, so a poller can
-  // tell a fresh sample from a repeat.
-  uint64 seq = 3;
+// ReadSignalsResponse holds the signals read, all as they were at one instant.
+message ReadSignalsResponse {
+  // signals is the signals by id.
+  map<string, SignalValue> signals = 1;
+}
+
+// SignalValue is one signal as it is on the field bus. Mirrors session.Signal.
+message SignalValue {
+  // value is the latest value written, zero before the first.
+  double value = 1;
+  // seq is the number of writes that produced the value: 0 tells a signal never
+  // written, and a higher one than before a fresh value from a repeat.
+  uint64 seq = 2;
+  // writer is the node that writes the signal.
+  string writer = 3;
 }
 
 // LogsRequest names the node whose container logs to stream and how.
@@ -460,7 +498,7 @@ message LogsRequest {
   // node is the scenario-unique name of the node whose logs to stream.
   string node = 2;
   // follow keeps the stream open so new lines arrive as the container writes
-  // them; when false the stream ends once the existing logs are sent.
+  // them; when false the stream ends once the existing log is sent.
   bool follow = 3;
   // tail, when positive, starts the stream from only the last tail lines;
   // otherwise the whole log is sent.
@@ -564,6 +602,22 @@ message StatusResponse {
   string run_id = 3;
   // nodes is the scenario's nodes; empty for a scenario that is not deployed.
   repeated NodeStatus nodes = 4;
+  // pause_reason is why the observer paused the scenario: the disk of its run is
+  // nearly full. One line; empty in any other phase and for a pause a client asked
+  // for.
+  string pause_reason = 5;
+  // links is every wired link of the deployed scenario; empty before the nodes are up.
+  repeated LinkState links = 6;
+}
+
+// LinkState is a wired link of a deployed scenario.
+message LinkState {
+  // deployed is the link as the scenario had it when it was deployed, whatever its
+  // source says since.
+  Link deployed = 1;
+  // current is the same link with the conditioning in force, which ConditionLink
+  // changes.
+  Link current = 2;
 }
 
 // NodeStatus describes one node in a scenario: its name, and what its container is
@@ -584,6 +638,8 @@ message NodeStatus {
   string ip = 5;
   // health is the application healthcheck status, empty if no check exists.
   string health = 6;
+  // uptime_seconds is how long the container has been running, 0 in any other state.
+  int64 uptime_seconds = 7;
 }
 
 // EventLevel is an event's severity.
@@ -622,10 +678,11 @@ message EventAttr {
   string value = 2;
 }
 
-// LogLine is one line of a node's container logs, carried over the Logs stream.
-message LogLine {
-  // text is the log line, without its trailing newline.
-  string text = 1;
+// LogsResponse carries one slice of a node's log.
+message LogsResponse {
+  // chunk is the next bytes of the log, in order. It may end anywhere, inside a line
+  // or a UTF-8 character included.
+  bytes chunk = 1;
 }
 
 // Dependency names something outside the backend that an RPC needs.
@@ -782,9 +839,6 @@ message ListObservedRunsRequest {
   // scenario_id is the scenario whose runs to list; empty lists every
   // scenario's.
   string scenario_id = 1;
-  // run_id keeps only the run of that id; empty keeps them all. A run that
-  // does not exist leaves the list empty.
-  string run_id = 2;
 }
 
 // ListObservedRunsResponse carries the runs, newest first.
@@ -798,10 +852,10 @@ message ObservedRun {
   // scenario_id and run_id name the run; run_id is a timestamp id.
   string scenario_id = 1;
   string run_id = 2;
-  // revision is the scenario source revision the run deployed: a
-  // concurrency token, valid only within the backend process that issued
-  // it. source identifies the same sources durably.
-  string revision = 3;
+  // load_error is why the run's record, run.json, could not be read, in one line;
+  // the fields it fills are then empty, but for started. Its files can still be
+  // downloaded, and the run deleted.
+  string load_error = 3;
   // started is when the deploy opened the run.
   google.protobuf.Timestamp started = 4;
   // closed and close_reason record the orderly teardown that ended the run
@@ -811,16 +865,14 @@ message ObservedRun {
   string close_reason = 6;
   // in_progress marks the run a running scenario is still writing.
   bool in_progress = 7;
-  // truncated marks a run that hit the observer's per-run byte budget.
-  bool truncated = 8;
   // notes are what the observer could not collect, and the faults that took a node off
   // a medium or its egress, one line each.
   repeated string notes = 9;
-  // size_bytes is the total size of the run's files.
+  // size_bytes is the total size of the run's files; for a closed run, as it was at
+  // the close.
   int64 size_bytes = 10;
   // format_version is the version of the run's on-disk layout and record
-  // formats; 0 for a run written before versions existed. A reader refuses
-  // a version it does not know.
+  // formats. A reader refuses a version it does not know.
   uint32 format_version = 11;
   // node_exits are the nodes whose container stopped on its own during the
   // run, not through an operation of node_actions or the teardown, in the order
@@ -914,22 +966,28 @@ message PauseInterval {
   // error is why the pause failed and was undone, empty for one that did not: some of
   // the nodes were frozen until end, never all.
   string error = 3;
+  // reason is why the observer asked for the pause, empty for one the operator asked
+  // for.
+  string reason = 4;
 }
 
-// ListObservedFilesRequest names the run whose files to list.
-message ListObservedFilesRequest {
+// GetObservedRunRequest names the run to read.
+message GetObservedRunRequest {
   string scenario_id = 1;
   string run_id = 2;
 }
 
-// ListObservedFilesResponse carries the run's files, sorted by path.
-message ListObservedFilesResponse {
-  repeated ObservedFile files = 1;
+// GetObservedRunResponse carries the run and its files, directory by directory in
+// name order.
+message GetObservedRunResponse {
+  ObservedRun run = 1;
+  repeated ObservedFile files = 2;
 }
 
 // ObservedFile is one file of an observer run.
 message ObservedFile {
-  // path is relative to the run directory (e.g. "pcap/plc1/eth0-000001.pcap").
+  // path is relative to the run directory (e.g. "pcap/plc1/eth0-000001.pcap"). A name
+  // a node gave that is not UTF-8 has each such byte as %XX.
   string path = 1;
   // size_bytes is the file's size.
   int64 size_bytes = 2;
@@ -939,8 +997,11 @@ message ObservedFile {
 message DownloadObservedFileRequest {
   string scenario_id = 1;
   string run_id = 2;
-  // path is the file's path, exactly as ListObservedFiles returned it.
+  // path is the file's path, exactly as GetObservedRun returned it.
   string path = 3;
+  // offset is the first byte to stream: the size already read of a file that grows.
+  // Past the end there is nothing.
+  uint64 offset = 4;
 }
 
 // DownloadObservedFileResponse carries one ordered slice of the file's bytes.
@@ -966,18 +1027,14 @@ message ObservedRunRef {
   string run_id = 2;
 }
 
-// DeleteObservedRunsRequest selects the runs to delete: the ones named in
-// runs, or, when runs is empty, every run not in progress that started
-// before older_than. A request with neither is invalid.
+// DeleteObservedRunsRequest names the runs to delete; none deletes nothing.
 message DeleteObservedRunsRequest {
   repeated ObservedRunRef runs = 1;
-  google.protobuf.Timestamp older_than = 2;
 }
 
-// DeleteObservedRunsResponse reports what was deleted.
+// DeleteObservedRunsResponse says how much the deleted runs held.
 message DeleteObservedRunsResponse {
-  repeated ObservedRunRef deleted = 1;
-  int64 space_reclaimed_bytes = 2;
+  int64 space_reclaimed_bytes = 1;
 }
 
 // DownloadDeployLogRequest names the scenario whose deploy log to download.

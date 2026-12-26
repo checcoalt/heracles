@@ -40,21 +40,9 @@ type Session struct {
 	socketPath string
 	specDir    string
 
-	// vmMonitorTimeout bounds how long a QMP operation waits for a vm's
-	// monitor to come up, qmpGreetingTimeout how long a connected bridge
-	// waits for the greeting, and qmpCallLimit a whole QMP call; they are
-	// vmMonitorWait, qmpGreetingWait and qmpCallBound outside tests.
-	vmMonitorTimeout   time.Duration
-	qmpGreetingTimeout time.Duration
-	qmpCallLimit       time.Duration
-	// qmpMu guards qmpTurns, which holds one token per vm node: a QMP call
-	// holds its node's token while it runs.
-	qmpMu    sync.Mutex
-	qmpTurns map[string]chan struct{}
-
-	// ops serialises the wiring of the nodes, node operations, pause, resume, link
-	// conditioning and teardown: each reads and rewires shared media state across
-	// several calls.
+	// ops serialises the wiring of the nodes, node operations, a vm's snapshots,
+	// pause, resume, link conditioning and teardown: each reads and rewires shared
+	// media state across several calls, or needs the node to stay as it is.
 	ops sync.Mutex
 
 	// The media and the observer, made by adopt once the scenario is prepared and
@@ -72,11 +60,17 @@ type Session struct {
 	logs        *observer.LogFollowers
 	signals     *observer.Sampler
 	mediaRec    *observer.MediaRecorder
+	// uncaptured says that the captures wait for a resume; under ops.
+	uncaptured bool
+	// space watches the run's disk; nil to observe nothing.
+	space *background
 
-	// mu guards ph, failure, leftBehind, mgr, run and the scenario of cfg while the
-	// session starts, signals, watchCtx and exitGen.
+	// mu guards ph, pauseReason, failure, leftBehind, mgr, run and the scenario of cfg
+	// while the session starts, signals, watchCtx and exitGen.
 	mu sync.Mutex
 	ph Phase
+	// pauseReason is Status.PauseReason, while the session is in PhasePaused.
+	pauseReason string
 	// failure is why the session is in PhaseFailed.
 	failure error
 	// leftBehind is what the teardown could not undo.
@@ -120,6 +114,10 @@ type Config struct {
 	PKIDir        string
 	ReadyTimeout  time.Duration
 	ReadyInterval time.Duration
+	// VMMonitorTimeout is how long a snapshot call waits for a vm's monitor, and
+	// VMSnapshotTimeout how long the whole call may take.
+	VMMonitorTimeout  time.Duration
+	VMSnapshotTimeout time.Duration
 	// Capturer is the port the link captures of a recorded session open through.
 	Capturer capture.Opener
 	// SignalSampleInterval is how often the signals are recorded into the run.
@@ -132,7 +130,9 @@ type Config struct {
 	// EvidenceTimeout bounds the copy of observed files out of the
 	// containers at teardown.
 	EvidenceTimeout time.Duration
-	SignalMaxConns  int
+	// Space keeps a recorded session from filling the disk its run is on.
+	Space          SpaceConfig
+	SignalMaxConns int
 	// SignalStartMargin is how long after the last node-runner node is
 	// ready their common first step falls, and SignalStartTimeout how long
 	// the session waits for them to be ready.
@@ -161,13 +161,10 @@ type Prepared struct {
 // New creates a Session for c's scenario, in PhaseStarting; Run starts it.
 func New(c Config) *Session {
 	return &Session{
-		cfg:                c,
-		socketPath:         filepath.Join(c.Dir, socketRel),
-		specDir:            filepath.Join(c.Dir, specDirRel),
-		vmMonitorTimeout:   vmMonitorWait,
-		qmpGreetingTimeout: qmpGreetingWait,
-		qmpCallLimit:       qmpCallBound,
-		up:                 make(chan struct{}),
+		cfg:        c,
+		socketPath: filepath.Join(c.Dir, socketRel),
+		specDir:    filepath.Join(c.Dir, specDirRel),
+		up:         make(chan struct{}),
 	}
 }
 
@@ -177,19 +174,21 @@ func (s *Session) adopt(p Prepared) {
 	defer s.mu.Unlock()
 	s.cfg.Scenario, s.wifiMgr, s.hwMgr, s.run = p.Scenario, p.WifiMgr, p.HardwareMgr, p.Run
 
-	// The observer's collectors report their problems as scenario warnings
+	// The collectors tell in the run what they could not record
 	var canRec canbus.Recorder
+	var captureCable ethernet.Capture
 	if s.run != nil {
-		s.mediaRec = observer.NewMediaRecorder(s.run, s.cfg.MediaQueueRecords, s.observerWarning)
+		s.mediaRec = observer.NewMediaRecorder(s.run, s.cfg.MediaQueueRecords, s.tellRun)
 		canRec = s.mediaRec
-		s.logs = observer.NewLogFollowers(logging.IntoContext(context.Background(), s.cfg.Logger), s.run, s.openLog, s.observerWarning)
-		s.captures = observer.NewCaptures(s.run, s.cfg.Capturer, s.observerWarning)
+		s.logs = observer.NewLogFollowers(logging.IntoContext(context.Background(), s.cfg.Logger), s.run, s.openLog, s.tellRun)
+		s.captures = observer.NewCaptures(s.run, s.cfg.Capturer, s.tellRun)
+		captureCable = s.captureLink
 	}
 
 	// The media, those that reach into the nodes in attach order
 	sc := s.cfg.Scenario
 	s.sigMgr = signalloop.Build(sc, s.socketPath, s.cfg.SignalMaxConns)
-	s.ethernetMgr = ethernet.NewManager(s.cfg.Linker, sc.Links, sc.Nodes, deployment.GuestBridges(sc.Nodes))
+	s.ethernetMgr = ethernet.NewManager(s.cfg.Linker, sc.Links, sc.Nodes, deployment.GuestBridges(sc.Nodes), captureCable)
 	s.canMgr = canbus.NewManager(s.cfg.CANMedium, canBuses(sc), s.cfg.CANDefaultBitrate, s.cfg.CANTxQueueFrames, s.cfg.CANRestart, canRec)
 	s.media = []mediumEntry{
 		{Name: "wifi", LeftBehind: "radios/daemons", wirer: s.wifiMgr},
@@ -240,10 +239,10 @@ func (s *Session) Recording() *observer.Run {
 	return s.run
 }
 
-// Run brings the scenario up, keeps it running until ctx is cancelled or the
-// signal bus stops, then tears it down. It returns why it ended: the cause ctx was
-// cancelled with, also when that cut the startup short, or nil when the scenario
-// broke by itself. The session ends in PhaseStopped, or in PhaseFailed when it
+// Run brings the scenario up, keeps it running until ctx is cancelled, the
+// signal bus stops or the scenario cannot be paused on a full disk, then tears it
+// down. It returns why it ended: the cause ctx was cancelled with, also when that cut
+// the startup short, or nil when the scenario broke by itself. The session ends in PhaseStopped, or in PhaseFailed when it
 // broke or left something behind.
 func (s *Session) Run(ctx context.Context) (cause error) {
 	ctx = logging.IntoContext(ctx, s.cfg.Logger)
@@ -257,7 +256,7 @@ func (s *Session) Run(ctx context.Context) (cause error) {
 	if ran {
 		s.transition(PhaseRunning, slog.LevelInfo, "running")
 		close(s.up)
-		err = broken(runCtx, bus)
+		err = s.broken(runCtx, bus)
 	}
 
 	// Decided once, as the end begins: a stop asked for from here on changes nothing,
@@ -268,19 +267,30 @@ func (s *Session) Run(ctx context.Context) (cause error) {
 	// Cancelled first: a node operation in flight gives up the lock teardown waits for
 	cancel()
 	left := DockerError(s.teardown(context.WithoutCancel(ctx), mgr, ran))
-	if bus != nil {
-		<-bus.ended
+	for _, b := range []*background{bus, s.space} {
+		if b != nil {
+			<-b.ended
+		}
 	}
 	s.finish(err, left)
 	return cause
 }
 
-// broken blocks until ctx ends or bus stops. A bus that stopped by itself is the
-// failure that ends the scenario, also when ctx has ended since.
-func broken(ctx context.Context, bus *signalBus) error {
+// broken blocks until ctx ends, bus stops or the watch of the run's disk asks for the end
+// of the scenario. A bus that stopped by itself is the failure that ends the scenario,
+// also when ctx has ended since.
+func (s *Session) broken(ctx context.Context, bus *background) error {
+	var full <-chan struct{}
+	if s.space != nil {
+		full = s.space.ended
+	}
 	select {
 	case <-ctx.Done():
 	case <-bus.ended:
+	case <-full:
+		if s.space.err != nil {
+			return s.space.err
+		}
 	}
 	if ctx.Err() != nil && bus.failed() == nil {
 		return nil
@@ -308,7 +318,7 @@ func (s *Session) finish(err, left error) {
 // and the host hardware check, the nodes, every medium attached to them, then the
 // start instant. Whatever it returns is for the caller to end: the signal bus and
 // the deployment manager are nil when it did not get that far.
-func (s *Session) start(ctx context.Context) (bus *signalBus, mgr *deployment.Manager, err error) {
+func (s *Session) start(ctx context.Context) (bus *background, mgr *deployment.Manager, err error) {
 	if err := signalloop.CheckSocketPath(s.socketPath); err != nil {
 		return nil, nil, err
 	}
@@ -317,11 +327,14 @@ func (s *Session) start(ctx context.Context) (bus *signalBus, mgr *deployment.Ma
 		return nil, nil, err
 	}
 	s.adopt(prepared)
+	if s.run != nil {
+		s.space = runBackground(ctx, s.watchSpace)
+	}
 	if err := os.MkdirAll(filepath.Dir(s.socketPath), busDirPerm); err != nil {
 		return nil, nil, fmt.Errorf("prepare bus dir: %w", err)
 	}
 	s.Emit(slog.LevelInfo, "starting signal bus")
-	bus = runSignalBus(ctx, s.sigMgr.Run)
+	bus = runBackground(ctx, s.sigMgr.Run)
 	if err := s.prepareMedia(ctx); err != nil {
 		return bus, nil, err
 	}
@@ -421,7 +434,7 @@ func (s *Session) awaitNodes(ctx context.Context, mgr *deployment.Manager) error
 }
 
 // setStart waits, up to startTimeout, for every node-runner node to be ready
-// on the signal bus, then sets the instant they take their first step at,
+// on the signal bus or to have exited, then sets the instant they take their first step at,
 // startMargin later, and records it in the run. A node not ready in time is
 // named in a warning and joins the instant's grid when it is.
 func (s *Session) setStart(ctx context.Context) error {
@@ -472,7 +485,7 @@ func (s *Session) teardown(ctx context.Context, mgr *deployment.Manager, ran boo
 	}
 	// The log followers end with the containers, the CAN recordings with the bus
 	s.stopLogs()
-	s.closeMedia(ctx)
+	s.closeMedia()
 	return err
 }
 

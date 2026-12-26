@@ -418,7 +418,7 @@ func TestDetachNodeTakesItOffItsBuses(t *testing.T) {
 				t.Fatalf("Attach: %v", err)
 			}
 			t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
-			if err := faultErr(nil, mgr.DetachNode(t.Context(), tc.node, without(tc.node))); err != nil {
+			if err := faultErr(mgr.DetachNode(t.Context(), tc.node, without(tc.node))); err != nil {
 				t.Fatalf("DetachNode: %v", err)
 			}
 			if got := host.opsFor("remove"); !reflect.DeepEqual(got, tc.wantRemoved) {
@@ -474,7 +474,7 @@ func TestAttachKeepsAMemberNobodyDetached(t *testing.T) {
 		t.Fatalf("wired = %+v, want a and b on the first bus alone", got)
 	}
 	before := len(host.calls)
-	if err := faultErr(nil, mgr.DetachNode(t.Context(), "d", nil)); err != nil || len(host.calls) != before {
+	if err := faultErr(mgr.DetachNode(t.Context(), "d", nil)); err != nil || len(host.calls) != before {
 		t.Fatalf("DetachNode(d) = %v with calls %+v, want nothing touched", err, host.calls[before:])
 	}
 }
@@ -490,7 +490,7 @@ func TestNodeBackOnItsBus(t *testing.T) {
 		t.Fatalf("Attach: %v", err)
 	}
 	t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
-	if err := faultErr(nil, mgr.DetachNode(t.Context(), "a", without("a"))); err != nil {
+	if err := faultErr(mgr.DetachNode(t.Context(), "a", without("a"))); err != nil {
 		t.Fatalf("DetachNode: %v", err)
 	}
 	for range 2 {
@@ -546,14 +546,14 @@ func TestFailedMemberLeavesTheOthersOnTheBus(t *testing.T) {
 	buses := []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"a", "b", "c"}}}
 	mgr := newTestManager(host, buses, rec)
 	t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
-	_, faults := mgr.Attach(t.Context(), netnsABC, discard)
+	faults := mgr.Attach(t.Context(), netnsABC, discard)
 	if len(faults) != 1 || faults[0].Err.Error() != `bus 0: node "b": create failed` || !reflect.DeepEqual(faults[0].Nodes, []string{"b"}) {
 		t.Fatalf("Attach = %+v, want b's fault", faults)
 	}
 	host.conn(1).in <- [socketcan.FrameSize]byte{}
 	expectFrame(t, rec, "c")
 	before := len(host.calls)
-	if _, again := mgr.Attach(t.Context(), netnsABC, discard); len(again) != 0 || len(host.calls) != before {
+	if again := mgr.Attach(t.Context(), netnsABC, discard); len(again) != 0 || len(host.calls) != before {
 		t.Fatalf("second Attach = %+v, calls %+v; want the bus left alone", again, host.calls[before:])
 	}
 }
@@ -593,7 +593,7 @@ func TestTapReportsSenderByName(t *testing.T) {
 }
 
 // faultErr returns the errors of faults, joined, as the caller of a medium reads them.
-func faultErr(_ []schema.Link, faults []medium.Fault) error {
+func faultErr(faults []medium.Fault) error {
 	var errs []error
 	for _, f := range faults {
 		errs = append(errs, f.Err)

@@ -16,7 +16,6 @@ const everyBlockScenario = `
 name: Round trip
 description: every block
 icon: factory
-signals: [{id: level}, {id: valve}]
 nodes:
   - name: tank
     runtime: plant
@@ -92,7 +91,7 @@ func TestDescriptorRoundTripsEveryBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.SetTopology(schema.Topology{
-		Signals: want.Signals, Nodes: want.Nodes, Links: want.Links, Buses: want.Buses,
+		Nodes: want.Nodes, Links: want.Links, Buses: want.Buses,
 		Layout: want.Layout, BusLayout: want.BusLayout, Annotations: want.Annotations,
 	})
 	out, err := d.Marshal()
@@ -202,8 +201,8 @@ func TestSetTopologyDropsLayoutOfAbsentNodes(t *testing.T) {
 	}
 }
 
-// TestValidTypeID covers the authored node-type id rule.
-func TestValidTypeID(t *testing.T) {
+// TestCheckTypeID covers the node type id rule, which a refusal states.
+func TestCheckTypeID(t *testing.T) {
 	for id, want := range map[string]bool{
 		"plc":                         true,
 		"plc_2":                       true,
@@ -214,8 +213,9 @@ func TestValidTypeID(t *testing.T) {
 		"Plc":                         false,
 		"plc-2":                       true,
 	} {
-		if got := ValidTypeID(id); got != want {
-			t.Errorf("ValidTypeID(%q) = %v, want %v", id, got, want)
+		err := CheckTypeID(id)
+		if (err == nil) != want || (err != nil && !strings.Contains(err.Error(), "a lowercase letter, then")) {
+			t.Errorf("CheckTypeID(%q) = %v, want valid %v, or the rule", id, err, want)
 		}
 	}
 }

@@ -128,10 +128,10 @@ class ManagementServiceStub:
                 request_serializer=heracles_dot_v1_dot_management__pb2.UpdateNodeTypeRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_management__pb2.UpdateNodeTypeResponse.FromString,
                 _registered_method=True)
-        self.RenderNodeType = channel.unary_unary(
-                '/heracles.v1.ManagementService/RenderNodeType',
-                request_serializer=heracles_dot_v1_dot_management__pb2.RenderNodeTypeRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_management__pb2.RenderNodeTypeResponse.FromString,
+        self.GetNodeTypeFile = channel.unary_unary(
+                '/heracles.v1.ManagementService/GetNodeTypeFile',
+                request_serializer=heracles_dot_v1_dot_management__pb2.GetNodeTypeFileRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_management__pb2.GetNodeTypeFileResponse.FromString,
                 _registered_method=True)
         self.DeleteNodeType = channel.unary_unary(
                 '/heracles.v1.ManagementService/DeleteNodeType',
@@ -157,6 +157,11 @@ class ManagementServiceStub:
                 '/heracles.v1.ManagementService/ListNodeSignals',
                 request_serializer=heracles_dot_v1_dot_management__pb2.ListNodeSignalsRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_management__pb2.ListNodeSignalsResponse.FromString,
+                _registered_method=True)
+        self.RenderNetworkScript = channel.unary_unary(
+                '/heracles.v1.ManagementService/RenderNetworkScript',
+                request_serializer=heracles_dot_v1_dot_management__pb2.RenderNetworkScriptRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_management__pb2.RenderNetworkScriptResponse.FromString,
                 _registered_method=True)
         self.DownloadScenarioFile = channel.unary_stream(
                 '/heracles.v1.ManagementService/DownloadScenarioFile',
@@ -187,6 +192,11 @@ class ManagementServiceStub:
                 '/heracles.v1.ManagementService/ListVMImages',
                 request_serializer=heracles_dot_v1_dot_management__pb2.ListVMImagesRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_management__pb2.ListVMImagesResponse.FromString,
+                _registered_method=True)
+        self.ListVMImageUsers = channel.unary_unary(
+                '/heracles.v1.ManagementService/ListVMImageUsers',
+                request_serializer=heracles_dot_v1_dot_management__pb2.ListVMImageUsersRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_management__pb2.ListVMImageUsersResponse.FromString,
                 _registered_method=True)
         self.InspectVMImage = channel.unary_unary(
                 '/heracles.v1.ManagementService/InspectVMImage',
@@ -393,7 +403,7 @@ class ManagementServiceServicer:
 
     def CreateNodeType(self, request, context):
         """CreateNodeType adds a node type of the user's own to the shared library,
-        validated whole before anything is written.
+        validated whole before anything is written, and returns its revision.
         It refuses an id any library type already has, built-in types
         included: types resolve by id alone.
         """
@@ -409,17 +419,16 @@ class ManagementServiceServicer:
         client read it) fails with ABORTED and writes nothing. Only a type of
         the user's own can be updated: a built-in type is reported as not found,
         never modified, and the user's file with a built-in type's id fails with
-        ALREADY_EXISTS. Scenarios keep the definition they carry.
+        ALREADY_EXISTS. Scenarios keep the definition they carry. The file is
+        written whole: comments and key order put in it by hand are lost.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def RenderNodeType(self, request, context):
-        """RenderNodeType returns the YAML a CreateNodeType or UpdateNodeType of
-        the same id and node would store, and writes nothing. It refuses what
-        they refuse as invalid, with the same INVALID_ARGUMENT messages; it does
-        not check that the id is free or that a revision is current.
+    def GetNodeTypeFile(self, request, context):
+        """GetNodeTypeFile returns the file of a node type of the user's own as it is
+        on disk, valid or not. A built-in type is reported as not found.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -474,12 +483,25 @@ class ManagementServiceServicer:
         them, declare in their code, read from the scenario's sources at rest: a
         script's SENSORS and ACTUATORS or INPUTS and OUTPUTS constants, an FMU's
         input and output variables, an OpenPLC program's supported located
-        variables (or the node's authored io map). Code that does not say (a
+        variables (or the node's authored io map). An input that a binding of the
+        node writes is left out, as the node does not take it from the field bus.
+        Code that does not say (a
         missing file, no constants, a malformed literal, an unreadable FMU, an
         OpenPLC project that does not compile) is that node's error. An OpenPLC
         Editor project is compiled, unless its result is remembered, which may
         build the openplc-runner image first. A node the scenario lacks is
         NOT_FOUND; a Docker daemon the compile cannot reach is UNAVAILABLE.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RenderNetworkScript(self, request, context):
+        """RenderNetworkScript returns the script a deploy would run on a network node
+        with the device configuration of the request, which need not be saved. The
+        keys and passwords of its fields are "[REDACTED]" in it; custom_lines are as
+        written. A configuration PutTopology would refuse is
+        INVALID_ARGUMENT.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -535,36 +557,40 @@ class ManagementServiceServicer:
         [paths] vm_dir): the flat, global directory a vm node's `disk` field
         names by file name. Each image says what it is (its format, read from
         its first bytes), what a vm node can use it as and, when a use is
-        missing, why and what fixes it, then the node types and scenarios that
-        use it. An image that cannot be read is listed as unreadable and never
-        fails the listing. The response also carries the library's folder, its
-        filesystem's size and free space, the largest image an upload may store
-        and whether the host can run vm nodes under KVM.
+        missing, why and what fixes it. An image that cannot be read is listed as
+        unreadable and never fails the listing. The response also carries the
+        library's folder, its filesystem's size and free space and the largest
+        image an upload may store.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListVMImageUsers(self, request, context):
+        """ListVMImageUsers returns every node type of the shared library and every
+        scenario whose vm nodes name images of the vm/ library. One that does not
+        load is listed with the reason: whether it uses an image is not known. It
+        reads every scenario as it is saved, without the trash: an image that a
+        running scenario mounts and its saved sources do not name has no user.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def InspectVMImage(self, request, context):
-        """InspectVMImage judges a file before it is uploaded to the vm/ library:
-        from its first bytes it returns the verdict ListVMImages gives a stored
-        image (format, virtual size, uses, problem, fix), and from the name the
-        upload would get, whether BeginUpload would accept it. A name that is
-        invalid or taken is reported in the response, never as an error, so a
-        client shows the verdict and the name's problem together. The header
-        is at most 65536 bytes (64 KiB), all a verdict reads: the first 64 KiB
-        of the file, or the whole file when it is shorter; a longer one fails
-        with INVALID_ARGUMENT. Nothing is stored.
+        """InspectVMImage judges a file before it is uploaded to the vm/ library: from
+        its first bytes it returns the verdict ListVMImages gives a stored image.
+        Nothing is stored; BeginUpload is what accepts or refuses the image's name.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def DeleteVMImage(self, request, context):
-        """DeleteVMImage removes a disk image from the shared vm/ library. It does
-        not chase references: a scenario with a node still naming the image is
-        refused its next deploy, and ControlService.CheckScenario reports it
-        (vm_image_missing).
+        """DeleteVMImage removes a disk image ListVMImages lists; any other name is
+        NOT_FOUND. It does not chase references: a scenario with a node still
+        naming the image is refused its next deploy, and
+        ControlService.CheckScenario reports it (vm_image_missing).
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -663,10 +689,10 @@ def add_ManagementServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_management__pb2.UpdateNodeTypeRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_management__pb2.UpdateNodeTypeResponse.SerializeToString,
             ),
-            'RenderNodeType': grpc.unary_unary_rpc_method_handler(
-                    servicer.RenderNodeType,
-                    request_deserializer=heracles_dot_v1_dot_management__pb2.RenderNodeTypeRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_management__pb2.RenderNodeTypeResponse.SerializeToString,
+            'GetNodeTypeFile': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetNodeTypeFile,
+                    request_deserializer=heracles_dot_v1_dot_management__pb2.GetNodeTypeFileRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_management__pb2.GetNodeTypeFileResponse.SerializeToString,
             ),
             'DeleteNodeType': grpc.unary_unary_rpc_method_handler(
                     servicer.DeleteNodeType,
@@ -692,6 +718,11 @@ def add_ManagementServiceServicer_to_server(servicer, server):
                     servicer.ListNodeSignals,
                     request_deserializer=heracles_dot_v1_dot_management__pb2.ListNodeSignalsRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_management__pb2.ListNodeSignalsResponse.SerializeToString,
+            ),
+            'RenderNetworkScript': grpc.unary_unary_rpc_method_handler(
+                    servicer.RenderNetworkScript,
+                    request_deserializer=heracles_dot_v1_dot_management__pb2.RenderNetworkScriptRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_management__pb2.RenderNetworkScriptResponse.SerializeToString,
             ),
             'DownloadScenarioFile': grpc.unary_stream_rpc_method_handler(
                     servicer.DownloadScenarioFile,
@@ -722,6 +753,11 @@ def add_ManagementServiceServicer_to_server(servicer, server):
                     servicer.ListVMImages,
                     request_deserializer=heracles_dot_v1_dot_management__pb2.ListVMImagesRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_management__pb2.ListVMImagesResponse.SerializeToString,
+            ),
+            'ListVMImageUsers': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListVMImageUsers,
+                    request_deserializer=heracles_dot_v1_dot_management__pb2.ListVMImageUsersRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_management__pb2.ListVMImageUsersResponse.SerializeToString,
             ),
             'InspectVMImage': grpc.unary_unary_rpc_method_handler(
                     servicer.InspectVMImage,
@@ -1235,7 +1271,7 @@ class ManagementService:
             _registered_method=True)
 
     @staticmethod
-    def RenderNodeType(request,
+    def GetNodeTypeFile(request,
             target,
             options=(),
             channel_credentials=None,
@@ -1248,9 +1284,9 @@ class ManagementService:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/heracles.v1.ManagementService/RenderNodeType',
-            heracles_dot_v1_dot_management__pb2.RenderNodeTypeRequest.SerializeToString,
-            heracles_dot_v1_dot_management__pb2.RenderNodeTypeResponse.FromString,
+            '/heracles.v1.ManagementService/GetNodeTypeFile',
+            heracles_dot_v1_dot_management__pb2.GetNodeTypeFileRequest.SerializeToString,
+            heracles_dot_v1_dot_management__pb2.GetNodeTypeFileResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -1386,6 +1422,33 @@ class ManagementService:
             '/heracles.v1.ManagementService/ListNodeSignals',
             heracles_dot_v1_dot_management__pb2.ListNodeSignalsRequest.SerializeToString,
             heracles_dot_v1_dot_management__pb2.ListNodeSignalsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RenderNetworkScript(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/heracles.v1.ManagementService/RenderNetworkScript',
+            heracles_dot_v1_dot_management__pb2.RenderNetworkScriptRequest.SerializeToString,
+            heracles_dot_v1_dot_management__pb2.RenderNetworkScriptResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -1548,6 +1611,33 @@ class ManagementService:
             '/heracles.v1.ManagementService/ListVMImages',
             heracles_dot_v1_dot_management__pb2.ListVMImagesRequest.SerializeToString,
             heracles_dot_v1_dot_management__pb2.ListVMImagesResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListVMImageUsers(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/heracles.v1.ManagementService/ListVMImageUsers',
+            heracles_dot_v1_dot_management__pb2.ListVMImageUsersRequest.SerializeToString,
+            heracles_dot_v1_dot_management__pb2.ListVMImageUsersResponse.FromString,
             options,
             channel_credentials,
             insecure,

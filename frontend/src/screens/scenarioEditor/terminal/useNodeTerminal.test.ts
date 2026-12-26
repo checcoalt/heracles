@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/errors';
 import type { RunCalls } from '../../../api/run';
 import type { TerminalTab } from '../types';
+import { newTab } from './layout';
 import { MAX_LOG_LINES, appendCapped, useNodeTerminal } from './useNodeTerminal';
 
 const DEPLOY: TerminalTab = { id: 'deploy', label: 'Deploy', kind: 'deploy', lines: [] };
@@ -32,7 +33,7 @@ describe('appendCapped', () => {
 function following(logs: RunCalls['logs'], running: (node: string) => boolean = () => true) {
   const view = renderHook(() => useNodeTerminal('swat', [DEPLOY], logs, running));
   act(() => {
-    view.result.current.onOpenTab('plc-1', 'logs');
+    view.result.current.onOpenTab(newTab([], 'plc-1', 'logs'));
     view.result.current.onShowTabs(['plc-1-logs']);
   });
   return view;
@@ -63,7 +64,7 @@ describe('useNodeTerminal', () => {
     const logs = vi.fn(logsOf([]));
     const { result } = following(logs);
     act(() => {
-      result.current.onOpenTab('plc-1', 'logs');
+      result.current.onOpenTab(newTab([], 'plc-1', 'logs'));
     });
     expect(result.current.tabs).toHaveLength(2);
     expect(logs).toHaveBeenCalledTimes(1);
@@ -133,13 +134,26 @@ describe('useNodeTerminal', () => {
     expect(result.current.tabs[1]?.text).toEqual(['last', 'back']);
   });
 
+  it('keeps two shells of one node side by side, each closed on its own', () => {
+    const { result } = renderHook(() => useNodeTerminal('swat', [DEPLOY], logsOf([]), () => true));
+    for (let i = 0; i < 2; i += 1)
+      act(() => {
+        result.current.onOpenTab(newTab(result.current.tabs, 'plc-1', 'shell'));
+      });
+    expect(result.current.tabs.map((t) => t.label)).toEqual(['Deploy', 'plc-1 shell', 'plc-1 shell 2']);
+    act(() => {
+      result.current.onCloseTab('plc-1-shell');
+    });
+    expect(result.current.tabs.map((t) => t.id)).toEqual(['deploy', 'plc-1-shell-2']);
+  });
+
   it('opens a shell tab without a log stream, and marks the tabs of a node that stopped', () => {
     const logs = vi.fn(logsOf([]));
     const { result, rerender } = renderHook(({ up }) => useNodeTerminal('swat', [DEPLOY], logs, () => up), {
       initialProps: { up: true },
     });
     act(() => {
-      result.current.onOpenTab('plc-1', 'shell');
+      result.current.onOpenTab(newTab([], 'plc-1', 'shell'));
     });
     expect(logs).not.toHaveBeenCalled();
     expect(result.current.tabs[1]).toMatchObject({ id: 'plc-1-shell', kind: 'shell', text: [] });

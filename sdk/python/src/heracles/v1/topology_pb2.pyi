@@ -896,12 +896,6 @@ class LinkConditioning(_message.Message):
     rate_bits_per_sec: int
     def __init__(self, delay: _Optional[_Union[datetime.timedelta, _duration_pb2.Duration, _Mapping]] = ..., jitter: _Optional[_Union[datetime.timedelta, _duration_pb2.Duration, _Mapping]] = ..., loss_percent: _Optional[float] = ..., corrupt_percent: _Optional[float] = ..., rate_bits_per_sec: _Optional[int] = ...) -> None: ...
 
-class Signal(_message.Message):
-    __slots__ = ("id",)
-    ID_FIELD_NUMBER: _ClassVar[int]
-    id: str
-    def __init__(self, id: _Optional[str] = ...) -> None: ...
-
 class CanBus(_message.Message):
     __slots__ = ("bitrate",)
     BITRATE_FIELD_NUMBER: _ClassVar[int]
@@ -947,7 +941,7 @@ class Scenario(_message.Message):
     def __init__(self, name: _Optional[str] = ..., description: _Optional[str] = ..., icon: _Optional[str] = ..., topology: _Optional[_Union[Topology, _Mapping]] = ...) -> None: ...
 
 class Topology(_message.Message):
-    __slots__ = ("types", "nodes", "links", "signals", "layout", "buses", "bus_layout", "annotations")
+    __slots__ = ("types", "nodes", "links", "layout", "buses", "bus_layout", "annotations")
     class LayoutEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -965,7 +959,6 @@ class Topology(_message.Message):
     TYPES_FIELD_NUMBER: _ClassVar[int]
     NODES_FIELD_NUMBER: _ClassVar[int]
     LINKS_FIELD_NUMBER: _ClassVar[int]
-    SIGNALS_FIELD_NUMBER: _ClassVar[int]
     LAYOUT_FIELD_NUMBER: _ClassVar[int]
     BUSES_FIELD_NUMBER: _ClassVar[int]
     BUS_LAYOUT_FIELD_NUMBER: _ClassVar[int]
@@ -973,9 +966,8 @@ class Topology(_message.Message):
     types: _containers.RepeatedCompositeFieldContainer[NodeType]
     nodes: _containers.RepeatedCompositeFieldContainer[Node]
     links: _containers.RepeatedCompositeFieldContainer[Link]
-    signals: _containers.RepeatedCompositeFieldContainer[Signal]
     layout: _containers.MessageMap[str, NodeLayout]
     buses: _containers.RepeatedCompositeFieldContainer[Bus]
     bus_layout: _containers.MessageMap[str, BusLayout]
     annotations: _containers.RepeatedCompositeFieldContainer[Annotation]
-    def __init__(self, types: _Optional[_Iterable[_Union[NodeType, _Mapping]]] = ..., nodes: _Optional[_Iterable[_Union[Node, _Mapping]]] = ..., links: _Optional[_Iterable[_Union[Link, _Mapping]]] = ..., signals: _Optional[_Iterable[_Union[Signal, _Mapping]]] = ..., layout: _Optional[_Mapping[str, NodeLayout]] = ..., buses: _Optional[_Iterable[_Union[Bus, _Mapping]]] = ..., bus_layout: _Optional[_Mapping[str, BusLayout]] = ..., annotations: _Optional[_Iterable[_Union[Annotation, _Mapping]]] = ...) -> None: ...
+    def __init__(self, types: _Optional[_Iterable[_Union[NodeType, _Mapping]]] = ..., nodes: _Optional[_Iterable[_Union[Node, _Mapping]]] = ..., links: _Optional[_Iterable[_Union[Link, _Mapping]]] = ..., layout: _Optional[_Mapping[str, NodeLayout]] = ..., buses: _Optional[_Iterable[_Union[Bus, _Mapping]]] = ..., bus_layout: _Optional[_Mapping[str, BusLayout]] = ..., annotations: _Optional[_Iterable[_Union[Annotation, _Mapping]]] = ...) -> None: ...

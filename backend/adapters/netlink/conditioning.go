@@ -6,17 +6,12 @@ import (
 	"math"
 	"time"
 
+	"heracles/backend/schema"
+
 	nl "github.com/vishvananda/netlink"
+	nlattr "github.com/vishvananda/netlink/nl"
 	"golang.org/x/sys/unix"
 )
-
-// TapPrefix starts the name of every tap interface, so a scenario can keep
-// its own interface names out of the range taps use.
-const TapPrefix = "htx-"
-
-// tapFilterHandle identifies the tap's filter within its priority, so it can
-// be deleted on its own.
-const tapFilterHandle = 1
 
 // tapFilterPriority places the tap's filter last on the egress hook: it sees
 // the frames the node's own clsact rules let through, and a network node's
@@ -24,12 +19,12 @@ const tapFilterHandle = 1
 const tapFilterPriority = math.MaxUint16
 
 // TapName returns the name of the tap interface that records what iface
-// transmits before its conditioning: derived from iface alone, so a capture
+// transmits, before its conditioning: derived from iface alone, so a capture
 // can find it, and always a valid interface name.
 func TapName(iface string) string {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(iface))
-	return fmt.Sprintf("%s%08x", TapPrefix, h.Sum32())
+	return fmt.Sprintf("%s%08x", schema.TapPrefix, h.Sum32())
 }
 
 // tapDummy describes the tap interface named name: a dummy device, which
@@ -51,28 +46,11 @@ func tapFilter(linkIndex, tapIndex int) *nl.MatchAll {
 		FilterAttrs: nl.FilterAttrs{
 			LinkIndex: linkIndex,
 			Parent:    nl.HANDLE_MIN_EGRESS,
-			Handle:    tapFilterHandle,
 			Priority:  tapFilterPriority,
 			Protocol:  unix.ETH_P_ALL,
 		},
 		Actions: []nl.Action{mirror},
 	}
-}
-
-// hasTapFilter reports whether filters, the egress filters of one interface,
-// already hold the tap's filter mirroring to the tap at tapIndex.
-func hasTapFilter(filters []nl.Filter, tapIndex int) bool {
-	for _, f := range filters {
-		m, ok := f.(*nl.MatchAll)
-		// Only the tap's own priority counts
-		if !ok || m.Priority != tapFilterPriority || len(m.Actions) != 1 {
-			continue
-		}
-		if a, ok := m.Actions[0].(*nl.MirredAction); ok && a.MirredAction == nl.TCA_EGRESS_MIRROR && a.Ifindex == tapIndex {
-			return true
-		}
-	}
-	return false
 }
 
 // clsactQdisc describes the clsact qdisc on the interface at linkIndex, the
@@ -87,16 +65,30 @@ func clsactQdisc(linkIndex int) *nl.Clsact {
 
 // netemQdisc describes the root netem qdisc imposing c on the interface at
 // linkIndex, queueing up to limit frames.
-func netemQdisc(linkIndex int, c Conditioning, limit uint32) *nl.Netem {
+func netemQdisc(linkIndex int, c schema.Conditioning, limit uint32) *nl.Netem {
 	return nl.NewNetem(
 		nl.QdiscAttrs{LinkIndex: linkIndex, Parent: nl.HANDLE_ROOT},
 		netemAttrs(c, limit),
 	)
 }
 
+// netemOptions encodes q's options, each of them present: an absent one would keep the
+// value the interface's netem has.
+func netemOptions(q *nl.Netem) *nlattr.RtAttr {
+	qopt := nlattr.TcNetemQopt{Latency: q.Latency, Limit: q.Limit, Loss: q.Loss, Jitter: q.Jitter}
+	corrupt := nlattr.TcNetemCorrupt{Probability: q.CorruptProb}
+	options := nlattr.NewRtAttr(nlattr.TCA_OPTIONS, qopt.Serialize())
+	options.AddRtAttr(nlattr.TCA_NETEM_CORRUPT, corrupt.Serialize())
+	// The kernel takes the larger of the two rates
+	rate := nlattr.TcNetemRate{Rate: uint32(min(q.Rate64, math.MaxUint32))} //nolint:gosec // G115: capped to 32 bits
+	options.AddRtAttr(nlattr.TCA_NETEM_RATE64, nlattr.Uint64Attr(q.Rate64))
+	options.AddRtAttr(nlattr.TCA_NETEM_RATE, rate.Serialize())
+	return options
+}
+
 // netemAttrs converts c to netem's units: microseconds for the durations,
 // bytes per second for the rate. c must be valid, so the durations fit.
-func netemAttrs(c Conditioning, limit uint32) nl.NetemQdiscAttrs {
+func netemAttrs(c schema.Conditioning, limit uint32) nl.NetemQdiscAttrs {
 	return nl.NetemQdiscAttrs{
 		Latency:     micros(c.Delay),
 		Jitter:      micros(c.Jitter),
@@ -107,7 +99,7 @@ func netemAttrs(c Conditioning, limit uint32) nl.NetemQdiscAttrs {
 	}
 }
 
-// micros returns d in whole microseconds; d must be within [0, MaxDuration].
+// micros returns d in whole microseconds; d must be within [0, schema.MaxConditioningDuration].
 func micros(d time.Duration) uint32 {
-	return uint32(d / time.Microsecond) //nolint:gosec // G115: Conditioning.validate bounds d to [0, MaxDuration]
+	return uint32(d / time.Microsecond) //nolint:gosec // G115: schema.Conditioning.Validate bounds d
 }

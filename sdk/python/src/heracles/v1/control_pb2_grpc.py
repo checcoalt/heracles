@@ -93,7 +93,7 @@ class ControlServiceStub:
         self.Logs = channel.unary_stream(
                 '/heracles.v1.ControlService/Logs',
                 request_serializer=heracles_dot_v1_dot_control__pb2.LogsRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.LogLine.FromString,
+                response_deserializer=heracles_dot_v1_dot_control__pb2.LogsResponse.FromString,
                 _registered_method=True)
         self.RestartNode = channel.unary_unary(
                 '/heracles.v1.ControlService/RestartNode',
@@ -135,10 +135,10 @@ class ControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_control__pb2.ConditionLinkRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_control__pb2.ConditionLinkResponse.FromString,
                 _registered_method=True)
-        self.SignalDiagnostics = channel.unary_unary(
-                '/heracles.v1.ControlService/SignalDiagnostics',
-                request_serializer=heracles_dot_v1_dot_control__pb2.SignalDiagnosticsRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.SignalDiagnosticsResponse.FromString,
+        self.ReadSignals = channel.unary_unary(
+                '/heracles.v1.ControlService/ReadSignals',
+                request_serializer=heracles_dot_v1_dot_control__pb2.ReadSignalsRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_control__pb2.ReadSignalsResponse.FromString,
                 _registered_method=True)
         self.ListDockerResources = channel.unary_unary(
                 '/heracles.v1.ControlService/ListDockerResources',
@@ -165,10 +165,10 @@ class ControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_control__pb2.ListObservedRunsRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_control__pb2.ListObservedRunsResponse.FromString,
                 _registered_method=True)
-        self.ListObservedFiles = channel.unary_unary(
-                '/heracles.v1.ControlService/ListObservedFiles',
-                request_serializer=heracles_dot_v1_dot_control__pb2.ListObservedFilesRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.ListObservedFilesResponse.FromString,
+        self.GetObservedRun = channel.unary_unary(
+                '/heracles.v1.ControlService/GetObservedRun',
+                request_serializer=heracles_dot_v1_dot_control__pb2.GetObservedRunRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_control__pb2.GetObservedRunResponse.FromString,
                 _registered_method=True)
         self.DownloadObservedFile = channel.unary_stream(
                 '/heracles.v1.ControlService/DownloadObservedFile',
@@ -237,16 +237,17 @@ class ControlServiceServicer:
         revisions"): the revision is checked, and the sources snapshotted, before
         anything is read, so a scenario changed by another client meanwhile is refused
         (ABORTED with a SourceConflict detail) instead of deployed unseen. A scenario
-        with any of the problems CheckScenario lists fails with FAILED_PRECONDITION.
+        with any of the errors CheckScenario lists fails with FAILED_PRECONDITION; its
+        warnings do not stop it.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def CheckScenario(self, request, context):
-        """CheckScenario returns every problem that keeps a scenario from
-        deploying, all at once, from its current sources: the same Deploy refuses
-        it with. They are the nodes' code (signals it does not declare, an
+        """CheckScenario returns every problem of a scenario, all at once, from its
+        current sources: the errors, the same Deploy refuses it with, then the
+        warnings, which a deploy goes on with. They are the nodes' code (signals it does not declare, an
         OpenPLC program that is missing, is not one or does not compile), the
         descriptor's rules (unset secrets, field-bus signals, bus members,
         binding settings, CANopen, host ports published twice, interface names,
@@ -295,7 +296,8 @@ class ControlServiceServicer:
         """Resume thaws every node of a paused scenario, all at once, bringing it back to
         running. When a node cannot be thawed the scenario stays paused, the error names
         every such node, and Resume can be called again. In any phase but paused it
-        answers FAILED_PRECONDITION naming the phase.
+        answers FAILED_PRECONDITION naming the phase, and while the disk of the scenario's
+        observer run has less free space than observer.min_free_bytes.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -319,9 +321,11 @@ class ControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Logs(self, request, context):
-        """Logs streams one node's container logs. With follow set the stream stays
-        open and new lines arrive live; otherwise it ends once the existing logs are
-        sent. The client cancels the call to stop following.
+        """Logs streams one node's container log, stdout and stderr as the node wrote
+        them. With follow set the stream stays open and carries what the node writes as
+        it does; otherwise it ends once the existing log is sent. The client cancels
+        the call to stop following. A node whose container is gone answers
+        FAILED_PRECONDITION.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -367,7 +371,11 @@ class ControlServiceServicer:
         """Snapshot saves a vm node's full running guest state (RAM and device
         state) under name, via QEMU's QMP-driven savevm -- an episode reset far
         cheaper than ResetNode's new container. RestoreSnapshot later
-        brings the guest straight back to it.
+        brings the guest straight back to it. Snapshot, RestoreSnapshot and
+        ListSnapshots wait their turn behind the scenario's other changes and, for a
+        while, for a guest still booting, then answer UNAVAILABLE; a node that is not a
+        vm, or that is stopped or paused, answers FAILED_PRECONDITION. A snapshot
+        or a restore goes on when its client leaves.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -375,7 +383,10 @@ class ControlServiceServicer:
 
     def RestoreSnapshot(self, request, context):
         """RestoreSnapshot loads a vm node's snapshot previously written by
-        Snapshot, replacing its current running state with it.
+        Snapshot, replacing its current running state with it. A name the guest does
+        not hold answers NOT_FOUND and leaves the guest as it is. When the load
+        fails or QEMU gives no answer in time, the guest may be half restored: the error
+        says so and the node is stopped, until RestartNode or ResetNode.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -393,27 +404,31 @@ class ControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Metrics(self, request, context):
-        """Metrics reports one node's observed resource usage (CPU, memory, network,
-        uptime). It blocks briefly while the daemon samples CPU.
+        """Metrics reports one node's observed CPU and memory usage. It blocks briefly
+        while the daemon samples CPU. A node whose container is gone answers
+        FAILED_PRECONDITION.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def ConditionLink(self, request, context):
-        """ConditionLink changes, on a running scenario's wired link, what the
+        """ConditionLink changes, on a running or paused scenario's wired link, what the
         frames leaving and arriving at one of its endpoints are subjected to,
-        until teardown; the scenario's source is untouched. Each change is
-        recorded in the observer run. A link that is out because one of its nodes
-        is down answers FAILED_PRECONDITION.
+        until teardown, also when a node of the link is started again or reset; the
+        scenario's source is untouched. Status gives the values in force, and the
+        observer run records each change. Values no link
+        takes answer INVALID_ARGUMENT, naming the direction; a link that is out because
+        one of its nodes is down, and any other phase, FAILED_PRECONDITION.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def SignalDiagnostics(self, request, context):
-        """SignalDiagnostics reports an electrical signal's current value in a
-        running scenario.
+    def ReadSignals(self, request, context):
+        """ReadSignals returns signals of a deployed scenario as they are at one instant: a
+        node's outputs, which it writes together, are never seen half written. A signal
+        the scenario lacks is NOT_FOUND.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -460,23 +475,25 @@ class ControlServiceServicer:
 
     def ListObservedRuns(self, request, context):
         """ListObservedRuns lists the observer runs (one per deploy) recorded for
-        one scenario, or for every scenario when scenario_id is empty, newest
-        first.
+        one scenario, or for every scenario the backend may read when scenario_id
+        is empty, newest first. A run whose record cannot be read is among them, with
+        the reason.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def ListObservedFiles(self, request, context):
-        """ListObservedFiles lists every file of one observer run.
+    def GetObservedRun(self, request, context):
+        """GetObservedRun returns one observer run with its files. NOT_FOUND for an unknown
+        scenario or run.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def DownloadObservedFile(self, request, context):
-        """DownloadObservedFile streams one file ListObservedFiles listed, in the
-        same chunked shape as ManagementService.Export.
+        """DownloadObservedFile streams one file GetObservedRun listed, whole or from a
+        byte on, in the same chunked shape as ManagementService.Export.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -488,16 +505,17 @@ class ControlServiceServicer:
         DownloadObservedFile. The archive holds the run's regular files, with
         paths relative to the run directory. A run still in progress may be
         downloaded: the archive is then a snapshot of what was on disk when each
-        file was read. NotFound for an unknown scenario or run.
+        file was read. A run deleted meanwhile fails the stream. NOT_FOUND for an unknown
+        scenario or run.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def DeleteObservedRuns(self, request, context):
-        """DeleteObservedRuns deletes observer runs: the ones named, refusing the
-        whole request when one is still in progress, or, with none named, every
-        run not in progress that started before older_than.
+        """DeleteObservedRuns deletes the observer runs named, refusing the whole request
+        with FAILED_PRECONDITION when one is still in progress. One already gone counts
+        as deleted.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -574,7 +592,7 @@ def add_ControlServiceServicer_to_server(servicer, server):
             'Logs': grpc.unary_stream_rpc_method_handler(
                     servicer.Logs,
                     request_deserializer=heracles_dot_v1_dot_control__pb2.LogsRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.LogLine.SerializeToString,
+                    response_serializer=heracles_dot_v1_dot_control__pb2.LogsResponse.SerializeToString,
             ),
             'RestartNode': grpc.unary_unary_rpc_method_handler(
                     servicer.RestartNode,
@@ -616,10 +634,10 @@ def add_ControlServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_control__pb2.ConditionLinkRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_control__pb2.ConditionLinkResponse.SerializeToString,
             ),
-            'SignalDiagnostics': grpc.unary_unary_rpc_method_handler(
-                    servicer.SignalDiagnostics,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.SignalDiagnosticsRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.SignalDiagnosticsResponse.SerializeToString,
+            'ReadSignals': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReadSignals,
+                    request_deserializer=heracles_dot_v1_dot_control__pb2.ReadSignalsRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_control__pb2.ReadSignalsResponse.SerializeToString,
             ),
             'ListDockerResources': grpc.unary_unary_rpc_method_handler(
                     servicer.ListDockerResources,
@@ -646,10 +664,10 @@ def add_ControlServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_control__pb2.ListObservedRunsRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_control__pb2.ListObservedRunsResponse.SerializeToString,
             ),
-            'ListObservedFiles': grpc.unary_unary_rpc_method_handler(
-                    servicer.ListObservedFiles,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.ListObservedFilesRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.ListObservedFilesResponse.SerializeToString,
+            'GetObservedRun': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetObservedRun,
+                    request_deserializer=heracles_dot_v1_dot_control__pb2.GetObservedRunRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_control__pb2.GetObservedRunResponse.SerializeToString,
             ),
             'DownloadObservedFile': grpc.unary_stream_rpc_method_handler(
                     servicer.DownloadObservedFile,
@@ -957,7 +975,7 @@ class ControlService:
             target,
             '/heracles.v1.ControlService/Logs',
             heracles_dot_v1_dot_control__pb2.LogsRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.LogLine.FromString,
+            heracles_dot_v1_dot_control__pb2.LogsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -1185,7 +1203,7 @@ class ControlService:
             _registered_method=True)
 
     @staticmethod
-    def SignalDiagnostics(request,
+    def ReadSignals(request,
             target,
             options=(),
             channel_credentials=None,
@@ -1198,9 +1216,9 @@ class ControlService:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/heracles.v1.ControlService/SignalDiagnostics',
-            heracles_dot_v1_dot_control__pb2.SignalDiagnosticsRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.SignalDiagnosticsResponse.FromString,
+            '/heracles.v1.ControlService/ReadSignals',
+            heracles_dot_v1_dot_control__pb2.ReadSignalsRequest.SerializeToString,
+            heracles_dot_v1_dot_control__pb2.ReadSignalsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -1347,7 +1365,7 @@ class ControlService:
             _registered_method=True)
 
     @staticmethod
-    def ListObservedFiles(request,
+    def GetObservedRun(request,
             target,
             options=(),
             channel_credentials=None,
@@ -1360,9 +1378,9 @@ class ControlService:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/heracles.v1.ControlService/ListObservedFiles',
-            heracles_dot_v1_dot_control__pb2.ListObservedFilesRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.ListObservedFilesResponse.FromString,
+            '/heracles.v1.ControlService/GetObservedRun',
+            heracles_dot_v1_dot_control__pb2.GetObservedRunRequest.SerializeToString,
+            heracles_dot_v1_dot_control__pb2.GetObservedRunResponse.FromString,
             options,
             channel_credentials,
             insecure,

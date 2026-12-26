@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import grpc
@@ -72,8 +72,14 @@ class Heracles:
         return list_runs(self._conn, "")
 
     def delete_runs_older_than(self, when: datetime) -> Pruned:
-        """Delete every closed run of every scenario started before ``when``.
+        """Delete every run of every scenario started before ``when``, but those in progress.
 
         A time without a zone is local time.
         """
-        return delete_runs(self._conn, [], when)
+        # A run whose start is not known is not known to be old
+        old = [
+            (r.scenario_id, r.run_id)
+            for r in self.runs()
+            if not r.info.in_progress and r.info.started and r.info.started < when.astimezone(UTC)
+        ]
+        return delete_runs(self._conn, old)

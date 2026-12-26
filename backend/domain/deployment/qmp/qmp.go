@@ -6,6 +6,7 @@ package qmp
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,32 +21,20 @@ import (
 	"heracles/backend/logging"
 )
 
-// ErrNoGreeting reports a stream whose first line is not QEMU's greeting:
-// the bridge's own complaint (socat could not connect), or nothing at all.
-// Negotiate returns it as a *GreetingError.
-var ErrNoGreeting = errors.New("qmp: no QMP greeting")
-
-// GreetingError is the ErrNoGreeting failure of Negotiate, with the line
-// that came instead, for a caller that tells socat's complaints apart.
-type GreetingError struct {
-	// Line is the stream's first line, trimmed, at most maxGreetingBytes
-	// long; empty when the stream ended before any output.
-	Line string
-	// problem says what is wrong with Line, for Error.
-	problem string
-}
-
-// Error names ErrNoGreeting, the problem and, when there is one, the line,
-// quoted and cut to maxQuotedBytes.
-func (e *GreetingError) Error() string {
-	if e.Line == "" {
-		return ErrNoGreeting.Error() + ": " + e.problem
-	}
-	return ErrNoGreeting.Error() + ": " + e.problem + " " + quote(e.Line)
-}
-
-// Is reports target as ErrNoGreeting, so errors.Is sees the sentinel.
-func (e *GreetingError) Is(target error) bool { return target == ErrNoGreeting }
+var (
+	// ErrNoGreeting reports a stream whose first line is not QEMU's greeting,
+	// or that ended without one: the bridge could not connect, or QEMU serves
+	// another client.
+	ErrNoGreeting = errors.New("qmp: no QMP greeting")
+	// ErrInvalidName reports a snapshot name CheckName refuses.
+	ErrInvalidName = errors.New("invalid snapshot name")
+	// ErrSnapshotNotFound reports the restore of a snapshot the guest does not
+	// hold; the guest runs on.
+	ErrSnapshotNotFound = errors.New("snapshot not found")
+	// ErrRestoreFailed reports a loadvm that failed or gave no answer, which may
+	// leave the guest stopped, its state half loaded.
+	ErrRestoreFailed = errors.New("the snapshot was not restored")
+)
 
 const (
 	// maxGreetingBytes bounds the first line read for the greeting, which
@@ -69,7 +58,7 @@ type Client struct {
 // New wraps rw, an open stream onto a QMP socket, as a Client. Call
 // Negotiate before any other method.
 func New(rw io.ReadWriter) *Client {
-	in := bufio.NewReader(rw)
+	in := bufio.NewReaderSize(rw, maxGreetingBytes)
 	return &Client{enc: json.NewEncoder(rw), in: in, dec: json.NewDecoder(in)}
 }
 
@@ -84,22 +73,42 @@ func (c *Client) Negotiate(ctx context.Context) error {
 	return c.execute(ctx, "qmp_capabilities", nil, nil)
 }
 
-// Snapshot saves the guest's running state (RAM and devices) under name
-// with HMP savevm. It fails on an invalid name, a QMP error, or any HMP
+// Snapshot saves the guest's running state (RAM and devices) under name,
+// which CheckName accepts, with HMP savevm. It fails on a QMP error or any HMP
 // output, which is how savevm reports a failure.
 func (c *Client) Snapshot(ctx context.Context, name string) error {
-	return c.snapshotCommand(ctx, "savevm", name)
+	complaint, err := c.humanCommand(ctx, "savevm "+name)
+	if err == nil && complaint != "" {
+		err = fmt.Errorf("savevm %s: %s", name, complaint)
+	}
+	return err
 }
 
 // Restore replaces the guest's running state with the snapshot saved under
-// name, with HMP loadvm. It fails like Snapshot.
+// name, with HMP loadvm. loadvm stops the guest before it looks for the
+// snapshot, so one Snapshots does not list is ErrSnapshotNotFound before QEMU
+// is asked. From loadvm on, any failure is ErrRestoreFailed: HMP output, which is how
+// loadvm reports one, a QMP error or a lost answer.
 func (c *Client) Restore(ctx context.Context, name string) error {
-	return c.snapshotCommand(ctx, "loadvm", name)
+	held, err := c.Snapshots(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(held, func(s SnapshotInfo) bool { return s.Name == name }) {
+		return fmt.Errorf("%w: %q", ErrSnapshotNotFound, name)
+	}
+	complaint, err := c.humanCommand(ctx, "loadvm "+name)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w: %w", ErrRestoreFailed, err)
+	case complaint != "":
+		return fmt.Errorf("%w: loadvm %s: %s", ErrRestoreFailed, name, complaint)
+	}
+	return nil
 }
 
 // SnapshotInfo is one snapshot of the guest: its name, when it was written
-// (by the host's clock), and the size of the saved guest state, 0 when
-// QEMU reports none.
+// (by the host's clock), and the size of the saved guest state.
 type SnapshotInfo struct {
 	Name      string
 	Taken     time.Time
@@ -123,119 +132,68 @@ type blockInfo struct {
 }
 
 // Snapshots lists the guest's snapshots, newest first (then by name), from
-// query-block. savevm writes one snapshot on every writable disk and the
-// guest state on one of them, so a name met on several disks is listed once,
-// with its largest guest-state size and latest date.
+// query-block. savevm writes one snapshot on every writable disk and the guest
+// state, without which loadvm refuses it, on one of them: that one is listed.
 func (c *Client) Snapshots(ctx context.Context) ([]SnapshotInfo, error) {
 	var blocks []blockInfo
 	if err := c.execute(ctx, "query-block", nil, &blocks); err != nil {
 		return nil, err
 	}
-	byName := make(map[string]SnapshotInfo)
+	var out []SnapshotInfo
 	for _, b := range blocks {
 		if b.Inserted == nil {
 			continue
 		}
 		for _, sn := range b.Inserted.Image.Snapshots {
-			info := byName[sn.Name]
-			info.Name = sn.Name
-			if taken := time.Unix(sn.DateSec, sn.DateNsec).UTC(); taken.After(info.Taken) {
-				info.Taken = taken
+			if sn.VMStateSize > 0 {
+				out = append(out, SnapshotInfo{Name: sn.Name, Taken: time.Unix(sn.DateSec, sn.DateNsec).UTC(), SizeBytes: sn.VMStateSize})
 			}
-			info.SizeBytes = max(info.SizeBytes, sn.VMStateSize)
-			byName[sn.Name] = info
 		}
-	}
-	out := make([]SnapshotInfo, 0, len(byName))
-	for _, info := range byName {
-		out = append(out, info)
 	}
 	slices.SortFunc(out, func(a, b SnapshotInfo) int {
-		if c := b.Taken.Compare(a.Taken); c != 0 {
-			return c
-		}
-		return strings.Compare(a.Name, b.Name)
+		return cmp.Or(b.Taken.Compare(a.Taken), strings.Compare(a.Name, b.Name))
 	})
 	return out, nil
 }
 
-// snapshotCommand runs the HMP snapshot command verb on name and turns
-// non-empty output into an error.
-func (c *Client) snapshotCommand(ctx context.Context, verb, name string) error {
-	if err := checkSnapshotName(name); err != nil {
-		return err
+// CheckName refuses, as ErrInvalidName, a snapshot name HMP would not read as
+// one literal argument: empty (savevm would pick a name of its own), holding a
+// space or control character, or starting with a quote. It also refuses one made
+// only of digits, since loadvm would take the disks of the snapshot with that id.
+func CheckName(name string) error {
+	if name == "" || strings.HasPrefix(name, `"`) ||
+		strings.ContainsFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return fmt.Errorf("%w %q: it must be one word not starting with a quote", ErrInvalidName, name)
 	}
-	out, err := c.humanCommand(ctx, verb+" "+name)
-	if err != nil {
-		return err
-	}
-	if msg := strings.TrimSpace(out); msg != "" {
-		return fmt.Errorf("qmp %s %s: %s", verb, name, msg)
-	}
-	return nil
-}
-
-// checkSnapshotName rejects a name HMP would not read as one literal
-// argument: empty (savevm would pick a name of its own), holding a space or
-// control character, or starting with a quote.
-func checkSnapshotName(name string) error {
-	if name == "" {
-		return errors.New("qmp: snapshot name is empty")
-	}
-	if strings.HasPrefix(name, `"`) || strings.ContainsFunc(name, isSpaceOrControl) {
-		return fmt.Errorf("qmp: snapshot name %q must be one word not starting with a quote", name)
+	if strings.Trim(name, "0123456789") == "" {
+		return fmt.Errorf("%w %q: it is all digits, which QEMU takes for a snapshot's id; use a name with a letter", ErrInvalidName, name)
 	}
 	return nil
-}
-
-// isSpaceOrControl reports whether r would split or corrupt an HMP argument.
-func isSpaceOrControl(r rune) bool {
-	return unicode.IsSpace(r) || unicode.IsControl(r)
 }
 
 // humanCommand runs line through human-monitor-command and returns the HMP
-// text output.
+// text output, trimmed.
 func (c *Client) humanCommand(ctx context.Context, line string) (string, error) {
 	var out string
 	err := c.execute(ctx, "human-monitor-command", map[string]any{"command-line": line}, &out)
-	return out, err
+	return strings.TrimSpace(out), err
 }
 
 // readGreeting consumes the {"QMP": ...} line QEMU sends on connect. Any
-// other first line, an over-long one or none is ErrNoGreeting quoting it.
+// other first line is ErrNoGreeting quoting it, and an over-long one or none is
+// ErrNoGreeting with the read's error, which holds the bridge's own complaint.
 func (c *Client) readGreeting() error {
-	line, err := readLine(c.in, maxGreetingBytes)
-	trimmed := string(bytes.TrimSpace(line))
-	switch {
-	case errors.Is(err, bufio.ErrBufferFull):
-		return &GreetingError{Line: trimmed, problem: fmt.Sprintf("no line end within %d bytes:", maxGreetingBytes)}
-	case trimmed == "" && err != nil:
-		return &GreetingError{problem: fmt.Sprintf("the stream ended before any output (%v)", err)}
+	line, err := c.in.ReadSlice('\n')
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNoGreeting, err)
 	}
 	var greeting struct {
 		QMP json.RawMessage `json:"QMP"`
 	}
 	if json.Unmarshal(line, &greeting) != nil || greeting.QMP == nil {
-		return &GreetingError{Line: trimmed, problem: "the stream opened with"}
+		return fmt.Errorf("%w: the stream opened with %s", ErrNoGreeting, quote(string(bytes.TrimSpace(line))))
 	}
 	return nil
-}
-
-// readLine reads from r up to and including the next newline, or to the
-// stream's end, with the read error. A line longer than limit is cut short
-// with bufio.ErrBufferFull.
-func readLine(r *bufio.Reader, limit int) ([]byte, error) {
-	var line []byte
-	for {
-		chunk, err := r.ReadSlice('\n')
-		line = append(line, chunk...)
-		if len(line) > limit {
-			return line, bufio.ErrBufferFull
-		}
-		if !errors.Is(err, bufio.ErrBufferFull) {
-			return line, err
-		}
-	}
 }
 
 // quote returns line, cut to maxQuotedBytes, as a Go string literal, so

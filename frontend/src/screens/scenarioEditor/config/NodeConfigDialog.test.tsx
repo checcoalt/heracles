@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { configFromWire } from '../../../api/nodeConfig';
 import { NodeSchema, NodeTypeSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
+import { RunningSummary } from './MoreTabs';
 import { NodeConfigDialog } from './NodeConfigDialog';
 import { SAMPLE_PROTOCOLS } from './sampleConfig';
 import { SecretField } from './SecretField';
@@ -18,6 +19,7 @@ const CTX = {
   files: ['files/plc/plc1.st'],
   dnsNodes: [],
   protocols: SAMPLE_PROTOCOLS,
+  networkScript: () => Promise.resolve(''),
 };
 const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(`^${name}`), hidden: true });
 
@@ -459,6 +461,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
             section: 'Signals',
             problem: 'x',
             remedy: 'y',
+            severity: 'error',
           },
         ]}
         onSave={() => undefined}
@@ -544,6 +547,16 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(screen.queryByRole('tab', { name: /^Runtime/, hidden: true })).toBeNull();
     expect(screen.getByText('Running. Stop the scenario to change the configuration.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save', hidden: true })).toBeNull();
+  });
+
+  it('draws the CPU of a deployed node against the cores of the host, in rounded figures', () => {
+    const usage = { cpuPercent: 142.33333, cores: 8, memoryBytes: 39_321_600, memoryLimitBytes: 536_870_912 };
+    render(<RunningSummary info={{ state: 'Running', facts: [], usage }} />);
+    const cpu = screen.getByRole('meter', { name: 'CPU' });
+    expect(cpu.getAttribute('aria-valuetext')).toBe('142.3%, of 800%, 100% per core');
+    expect(cpu.getAttribute('aria-valuemax')).toBe('800');
+    const memory = screen.getByRole('meter', { name: 'Memory' });
+    expect(memory.getAttribute('aria-valuetext')).toBe('37.5 MiB, of 512 MiB');
   });
 
   it('keeps What is set jumps and Configure link operable while deployed, and blocks invalid NumberField saves', async () => {

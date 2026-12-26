@@ -15,12 +15,13 @@ def step(level: float, inflow: float, outflow: float, dt: float) -> float:
     return max(0.0, min(level, 1.2))
 `;
 
-const YAML = `name: plant-1
-image: node-runner:latest
-signals:
-  - name: LIT101
-    kind: analog
-    period: 100ms
+const YAML = `name: Tank
+nodes:
+  - name: plant-1
+    type: plant
+    plant:
+      script: files/plant.py
+      step: 100ms
 `;
 
 /** The editor with its own state, and the caret position under it as an app shows it. */

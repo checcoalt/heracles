@@ -88,9 +88,12 @@ export function TopologyCanvas({
   onNotice,
   onLogs,
   onShell,
+  onConversation,
+  onDisplay,
   onSaveToMyNodes,
   foreign,
   onAddNodeAt,
+  linkMarks,
   onOpenLink,
   onOpenBus,
   onDeleteBus,
@@ -98,6 +101,7 @@ export function TopologyCanvas({
   nodeStates,
   onStopNode,
   onStartNode,
+  onRestartNode,
   onResetNode,
   onSnapshot,
   onRestore,
@@ -340,7 +344,7 @@ export function TopologyCanvas({
   const { nodeMenu, canvasMenu, linkMenu } = canvasMenus({
     canvas,
     locked,
-    deployed: nodeStates !== undefined,
+    nodeStates,
     onNotice,
     onOpenNode,
     onOpenLink,
@@ -349,6 +353,9 @@ export function TopologyCanvas({
     onSnapshot,
     onRestore,
     onShell,
+    onConversation,
+    onDisplay,
+    onRestartNode,
     onResetNode,
     onSaveToMyNodes,
     foreign,
@@ -670,6 +677,7 @@ export function TopologyCanvas({
                 ? model.links.map((l) => (linkKey(l) === canvas.selectedLink ? { ...l, selected: true } : l))
                 : model.links
             }
+            {...(linkMarks && { linkMarks })}
             buses={model.buses.map((b) => ({ ...b, tabStop: tabStop === `bus:${b.name}` }))}
             wires={signalWires(model)}
             zoom={form}
@@ -701,8 +709,10 @@ export function TopologyCanvas({
             nodeActions={{
               ...(onLogs && { onLogs }),
               ...(onShell && { onShell }),
+              ...(onDisplay && { onDisplay }),
               ...(onStopNode && { onStop: onStopNode }),
               ...(onStartNode && { onStart: onStartNode }),
+              ...(onRestartNode && { onRestart: onRestartNode }),
               ...(onSnapshot && { onSnapshot }),
               ...(onRestore && { onRestore }),
             }}

@@ -1,3 +1,4 @@
+import type { CheckResult } from '../../features/diagnostics/types';
 import type { ImageUser, VMImage, VMLibrary, Verdict } from './types';
 import { pretend } from '../../api/pretend';
 
@@ -9,13 +10,26 @@ function ago(days: number): string {
   return new Date(Date.now() - days * 86_400_000).toISOString();
 }
 
-const type = (id: string): ImageUser => ({ kind: 'nodeType', id, name: id });
-const scenario = (id: string, name: string, running = false): ImageUser => ({
+const type = (id: string, ...images: string[]): ImageUser => ({ kind: 'nodeType', id, name: id, images });
+const scenario = (id: string, name: string, images: string[], running = false): ImageUser => ({
   kind: 'scenario',
   id,
   name,
+  images,
   ...(running ? { running } : {}),
 });
+
+/** Who uses the sample images. */
+export const SAMPLE_USERS: readonly ImageUser[] = [
+  type('eng-workstation', 'windows10-hmi.qcow2'),
+  type('kali-desktop', 'kali-overlay.qcow2'),
+  type('vyos-router', 'vyos-1.4.qcow2'),
+  type('windows-hmi', 'windows10-hmi.qcow2'),
+  type('zephyr-plc', 'zephyr-plc.elf'),
+  scenario('dam', 'Dam testbed', ['windows10-hmi.qcow2', 'vyos-1.4.qcow2'], true),
+  scenario('hmi-lab', 'HMI lab', ['windows10-hmi.qcow2']),
+  scenario('swat', 'SWaT stage 1', ['windows10-hmi.qcow2', 'firmware-update.img']),
+];
 
 /** A library of every kind: disks, kernels, USB images and three files that need work. */
 export const SAMPLE_IMAGES: readonly VMImage[] = [
@@ -27,13 +41,6 @@ export const SAMPLE_IMAGES: readonly VMImage[] = [
     virtualBytes: 64 * GIB,
     usableAs: ['disk'],
     modifiedAt: ago(92),
-    usedBy: [
-      type('windows-hmi'),
-      type('eng-workstation'),
-      scenario('dam', 'Dam testbed', true),
-      scenario('swat', 'SWaT stage 1'),
-      scenario('hmi-lab', 'HMI lab'),
-    ],
   },
   {
     name: 'vyos-1.4.qcow2',
@@ -43,7 +50,6 @@ export const SAMPLE_IMAGES: readonly VMImage[] = [
     virtualBytes: 4 * GIB,
     usableAs: ['disk'],
     modifiedAt: ago(40),
-    usedBy: [type('vyos-router'), scenario('dam', 'Dam testbed', true)],
   },
   {
     name: 'pfsense-2.7.qcow2',
@@ -53,7 +59,6 @@ export const SAMPLE_IMAGES: readonly VMImage[] = [
     virtualBytes: 16 * GIB,
     usableAs: ['disk'],
     modifiedAt: ago(15),
-    usedBy: [],
   },
   {
     name: 'zephyr-plc.elf',
@@ -62,7 +67,6 @@ export const SAMPLE_IMAGES: readonly VMImage[] = [
     formatText: 'ELF 32-bit i386, multiboot',
     usableAs: ['kernel'],
     modifiedAt: ago(6),
-    usedBy: [type('zephyr-plc')],
   },
   {
     name: 'rtems-rtu.exe',
@@ -71,7 +75,6 @@ export const SAMPLE_IMAGES: readonly VMImage[] = [
     formatText: 'ELF 32-bit i386, multiboot',
     usableAs: ['kernel'],
     modifiedAt: ago(30),
-    usedBy: [],
   },
   {
     name: 'firmware-update.img',
@@ -80,7 +83,6 @@ export const SAMPLE_IMAGES: readonly VMImage[] = [
     formatText: 'Raw',
     usableAs: ['usb'],
     modifiedAt: ago(3),
-    usedBy: [scenario('swat', 'SWaT stage 1')],
   },
   {
     name: 'debian-12-netinst.iso',
@@ -90,7 +92,6 @@ export const SAMPLE_IMAGES: readonly VMImage[] = [
     usableAs: ['usb'],
     problem: 'An ISO boots nothing here: attach it as a USB stick, or install it to a qcow2 disk first.',
     modifiedAt: ago(60),
-    usedBy: [],
   },
   {
     name: 'opnsense-24.7.vmdk',
@@ -101,7 +102,6 @@ export const SAMPLE_IMAGES: readonly VMImage[] = [
     problem: 'VMware disk (vmdk) is not a format QEMU boots here. Convert it to qcow2.',
     fix: 'convert',
     modifiedAt: ago(1),
-    usedBy: [],
   },
   {
     name: 'kali-overlay.qcow2',
@@ -113,7 +113,6 @@ export const SAMPLE_IMAGES: readonly VMImage[] = [
     problem: 'It depends on a backing file. Flatten it into one file with qemu-img convert.',
     fix: 'flatten',
     modifiedAt: ago(20),
-    usedBy: [type('kali-desktop')],
   },
   {
     name: 'mikrotik-chr-7.15.img.xz',
@@ -124,7 +123,6 @@ export const SAMPLE_IMAGES: readonly VMImage[] = [
     problem: 'Compressed (xz). Decompress it, then upload the file inside.',
     fix: 'decompress',
     modifiedAt: ago(2),
-    usedBy: [],
   },
 ];
 
@@ -135,11 +133,20 @@ export const SAMPLE_LIBRARY: VMLibrary = {
   diskTotalBytes: 476 * GIB,
   folder: '~/.heracles/vm',
   maxUploadBytes: 16 * GIB,
-  kvm: true,
 };
 
 /** Nothing uploaded yet. */
 export const EMPTY_LIBRARY: VMLibrary = { ...SAMPLE_LIBRARY, images: [], diskFreeBytes: 346 * GIB };
+
+/** The check on KVM of a host that has it. */
+export const KVM_FOUND: CheckResult = {
+  id: 'kvm',
+  label: 'Virtualization (/dev/kvm)',
+  status: 'ok',
+  fixHint: '',
+  scope: 'KVM-accelerated vm nodes',
+  detail: '/dev/kvm is present where the Docker daemon runs',
+};
 
 /**
  * Stand-in calls for stories, tests and demos: `library` at once, an upload that advances in ten
@@ -148,21 +155,14 @@ export const EMPTY_LIBRARY: VMLibrary = { ...SAMPLE_LIBRARY, images: [], diskFre
 export function sampleImageCalls(library: VMLibrary = SAMPLE_LIBRARY) {
   return {
     load: () => Promise.resolve(library),
-    /** Tells a qcow2 and a vmdk by their first bytes, and a taken name, as the backend would; any other file is raw. */
-    inspect: async (file: File, name: string): Promise<Verdict> => {
-      const taken = library.images.some((i) => i.name === name) && {
-        nameProblem: `vm image "${name}": the library already has an image of this name`,
-      };
+    loadUsers: () => Promise.resolve(SAMPLE_USERS),
+    checkKvm: () => Promise.resolve(KVM_FOUND),
+    /** Tells a qcow2 and a vmdk by their first bytes, as the backend would; any other file is raw. */
+    inspect: async (file: File): Promise<Verdict> => {
       const b = new Uint8Array(await file.slice(0, 4).arrayBuffer());
       const magic = String.fromCharCode(...b);
       if (magic === 'QFI\xfb')
-        return {
-          format: 'qcow2',
-          formatText: 'qcow2 v3',
-          usableAs: ['disk'],
-          virtualBytes: 64 * 1024 ** 3,
-          ...taken,
-        };
+        return { format: 'qcow2', formatText: 'qcow2 v3', usableAs: ['disk'], virtualBytes: 64 * GIB };
       if (magic === 'KDMV')
         return {
           format: 'vmdk',
@@ -170,16 +170,21 @@ export function sampleImageCalls(library: VMLibrary = SAMPLE_LIBRARY) {
           usableAs: [],
           problem: 'QEMU boots only qcow2 disks here: convert this one first.',
           fix: 'convert',
-          ...taken,
         };
-      return { format: 'raw', formatText: 'Raw', usableAs: ['usb'], ...taken };
+      return { format: 'raw', formatText: 'Raw', usableAs: ['usb'] };
     },
-    upload: async (_file: File, _name: string, progress: (share: number) => void, signal: AbortSignal) => {
-      for (let i = 1; i <= 10; i += 1) {
-        await pretend(300);
-        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-        progress(i / 10);
-      }
+    /** Refuses a taken name, as the backend would. */
+    upload: async (_file: File, name: string) => {
+      await pretend(100);
+      if (library.images.some((i) => i.name === name))
+        throw new Error(`vm image "${name}": the library already has an image of this name`);
+      return async (progress: (share: number) => void, signal: AbortSignal) => {
+        for (let i = 1; i <= 10; i += 1) {
+          await pretend(300);
+          if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+          progress(i / 10);
+        }
+      };
     },
     remove: () => pretend(700),
   };

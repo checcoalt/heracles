@@ -86,6 +86,12 @@ export interface CustomNodeType {
   loadError?: string;
 }
 
+/** The file of a type as it is on disk. */
+export interface NodeTypeFile {
+  yaml: string;
+  path: string;
+}
+
 /** The node types as the backend lists them: the user's own, and the ids of the built-in ones. */
 export interface NodeTypeLibrary {
   types: readonly CustomNodeType[];

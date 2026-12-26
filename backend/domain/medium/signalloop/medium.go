@@ -22,22 +22,28 @@ type Manager struct {
 }
 
 // Build returns the medium of a validated scenario: one zero-valued signal
-// per sc.Signals entry, its front listening on socketPath with at most
+// per signal a node reads or writes, its front listening on socketPath with at most
 // maxConns connections. GuestMounts mounts socketPath's directory, so that
 // directory must hold only this socket.
 func Build(sc *schema.Scenario, socketPath string, maxConns int) *Manager {
-	ids := make([]string, len(sc.Signals))
-	for i, s := range sc.Signals {
-		ids[i] = s.ID
+	values := make(map[string]*Signal)
+	for _, n := range sc.Nodes {
+		for _, id := range n.ReadSignals() {
+			values[id] = &Signal{}
+		}
 	}
-	return &Manager{front: newFront(ids, socketPath, maxConns), busDir: filepath.Dir(socketPath)}
+	for _, n := range sc.Nodes {
+		for _, id := range n.WrittenSignals() {
+			values[id] = &Signal{Writer: n.Name}
+		}
+	}
+	return &Manager{front: newFront(values, socketPath, maxConns), busDir: filepath.Dir(socketPath)}
 }
 
-// Read returns signal id's current value and the number of writes that
-// produced it, read together; ok is false for an unknown id.
-func (m *Manager) Read(id string) (value float64, seq uint64, ok bool) {
-	s, ok := m.front.read(id)
-	return s.value, s.seq, ok
+// Read returns every signal of the scenario by id. The values are of one instant: a
+// node's outputs, which it writes whole, are never seen half written.
+func (m *Manager) Read() map[string]Signal {
+	return m.front.read()
 }
 
 // Run serves the front until ctx ends, and returns once it has stopped: nil

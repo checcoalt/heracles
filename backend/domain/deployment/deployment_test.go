@@ -96,8 +96,7 @@ type fakeDeployer struct {
 	execOut     string
 	execErr     bool
 	// execFn, when set, computes Exec's result per-argv instead of the fixed
-	// execCode/execOut/execErr fields - used to script a probe sequence (e.g.
-	// FindShell trying several candidate shells).
+	// execCode/execOut/execErr fields.
 	execFn func(argv []string) (int, string, error)
 	// waitCode, when set, makes Wait answer at once with that exit status, as
 	// for a one-shot container; copyOut and copyErr answer CopyFrom.
@@ -350,7 +349,7 @@ func (f *fakeDeployer) OpenShell(context.Context, string, []string) (docker.Shel
 	return nil, errors.New("fakeDeployer.OpenShell not implemented")
 }
 
-func (f *fakeDeployer) OpenBridge(context.Context, string, string, []string) (docker.ShellSession, error) {
+func (f *fakeDeployer) OpenBridge(context.Context, string, string, []string) (io.ReadWriteCloser, error) {
 	return nil, errors.New("fakeDeployer.OpenBridge not implemented")
 }
 

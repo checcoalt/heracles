@@ -71,7 +71,7 @@ flowchart TD
     C --> S[exec sleep infinity]
 ```
 
-Each section renders nothing when its fields are empty, so an empty config is a plain switch. The order follows the dependencies between sections: the loops creating the VLAN sub-interfaces and the VRRP macvlans, which may stack on them, start before FRR, whose routes and VRRP instances use them. The custom lines come last, before the sleep that keeps the container alive. Authored values that reach a command line pass through `shQuote` and stay one shell word. The `frr.conf` and `wg0.conf` contents go through quoted heredocs, which the shell does not expand.
+Each section renders nothing when its fields are empty, so an empty config is a plain switch. The order follows the dependencies between sections: the loops creating the VLAN sub-interfaces and the VRRP macvlans, which may stack on them, start before FRR, whose routes and VRRP instances use them. The custom lines come last, before the sleep that keeps the container alive: they are shell, not FRR configuration, they run before the node's links are wired, and one that fails stops the node, since the script runs under `set -e`. Authored values that reach a command line pass through `shQuote` and stay one shell word. The `frr.conf` and `wg0.conf` contents go through quoted heredocs, which the shell does not expand.
 
 ### Applying configuration as links appear
 

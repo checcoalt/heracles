@@ -12,6 +12,7 @@ import (
 
 	"heracles/backend/adapters/internal/nsthread"
 	"heracles/backend/logging"
+	"heracles/backend/schema"
 
 	nl "github.com/vishvananda/netlink"
 	nlattr "github.com/vishvananda/netlink/nl"
@@ -23,14 +24,10 @@ import (
 // nsthread's locked threads ever leave it.
 const hostNetnsPath = "/proc/self/ns/net"
 
-// errNoNetemLimit refuses conditioning on a Client built without a netem queue.
-var errNoNetemLimit = errors.New("netem queue limit is not configured")
-
 // Client drives namespace networking through netlink. It is stateless beyond
 // the netem queue length, and traces each operation on the logger ctx carries.
 type Client struct {
-	// netemLimit is the queue, in frames, of every netem qdisc; 0 refuses
-	// conditioning.
+	// netemLimit is the queue, in frames, of every netem qdisc.
 	netemLimit uint32
 }
 
@@ -39,11 +36,12 @@ func New(netemLimit uint32) *Client {
 	return &Client{netemLimit: netemLimit}
 }
 
-// Create realises spec: a veth pair born with each end in its namespace, then
-// brought up, addressed and conditioned. On failure no interface is left
-// behind.
-func (c *Client) Create(ctx context.Context, spec LinkSpec) error {
-	err := c.create(ctx, spec)
+// Create realises spec: a veth pair born with each end in its namespace, then brought
+// up, addressed and conditioned. With tapped not nil both ends get a tap (TapName)
+// first, and tapped is called while they are still down, so a capture it opens misses
+// nothing. On failure no interface is left behind.
+func (c *Client) Create(ctx context.Context, spec LinkSpec, tapped func()) error {
+	err := c.create(ctx, spec, tapped)
 	logging.Trace(ctx, nil, "create link", "iface_a", spec.A.Iface, "netns_a", spec.A.Netns,
 		"iface_b", spec.B.Iface, "netns_b", spec.B.Netns, "failed", err != nil)
 	if err != nil {
@@ -53,12 +51,9 @@ func (c *Client) Create(ctx context.Context, spec LinkSpec) error {
 }
 
 // create validates spec, creates the pair, then configures each end.
-func (c *Client) create(ctx context.Context, spec LinkSpec) (err error) {
+func (c *Client) create(ctx context.Context, spec LinkSpec, tapped func()) (err error) {
 	if err := spec.Validate(); err != nil {
 		return err
-	}
-	if spec.conditioned() && c.netemLimit == 0 {
-		return errNoNetemLimit
 	}
 	hA, err := handleAt(spec.A.Netns)
 	if err != nil {
@@ -79,12 +74,17 @@ func (c *Client) create(ctx context.Context, spec LinkSpec) (err error) {
 	if err := addVeth(hA, nsB, spec); err != nil {
 		return err
 	}
-	// Deleting one end deletes its peer
 	defer func() {
 		if err != nil {
-			_ = removeEndpoint(spec.A)
+			_ = errors.Join(removeEndpoint(spec.A), removeEndpoint(spec.B))
 		}
 	}()
+	if tapped != nil {
+		if err := errors.Join(addTap(hA, spec.A.Iface), addTap(hB, spec.B.Iface)); err != nil {
+			return err
+		}
+		tapped()
+	}
 	if err := c.configure(ctx, hA, spec.A); err != nil {
 		return fmt.Errorf("configure endpoint A: %w", err)
 	}
@@ -125,7 +125,7 @@ func (c *Client) configure(ctx context.Context, h *nl.Handle, e Endpoint) error 
 		return err
 	}
 	if !e.Egress.IsZero() {
-		if err := c.condition(ctx, h, link, e.Egress); err != nil {
+		if err := replaceNetem(ctx, e.Netns, netemQdisc(link.Attrs().Index, e.Egress, c.netemLimit)); err != nil {
 			return err
 		}
 	}
@@ -247,9 +247,11 @@ func removeEndpoint(e Endpoint) error {
 	return errors.Join(deleteInNetns(e.IfaceRef), deleteInNetns(IfaceRef{Netns: e.Netns, Iface: TapName(e.Iface)}))
 }
 
-// SetConditioning imposes cond on the frames ref transmits, replacing what it
-// imposed before; the zero cond removes the conditioning and its tap.
-func (c *Client) SetConditioning(ctx context.Context, ref IfaceRef, cond Conditioning) error {
+// SetConditioning imposes cond, which must be valid, on the frames ref transmits, in
+// place of what it imposed before; the zero cond lifts it. The kernel applies the change
+// whole: the frames already waiting in the netem keep the time they were due at, and the
+// tap goes on.
+func (c *Client) SetConditioning(ctx context.Context, ref IfaceRef, cond schema.Conditioning) error {
 	err := c.setConditioning(ctx, ref, cond)
 	logging.Trace(ctx, nil, "set conditioning", "iface", ref.Iface, "netns", ref.Netns, "delay", cond.Delay,
 		"jitter", cond.Jitter, "loss_percent", cond.LossPercent, "corrupt_percent", cond.CorruptPercent,
@@ -260,113 +262,53 @@ func (c *Client) SetConditioning(ctx context.Context, ref IfaceRef, cond Conditi
 	return nil
 }
 
-// setConditioning validates ref and cond, then conditions or unconditions
-// ref's interface.
-func (c *Client) setConditioning(ctx context.Context, ref IfaceRef, cond Conditioning) error {
+// setConditioning validates ref, then replaces its interface's netem.
+func (c *Client) setConditioning(ctx context.Context, ref IfaceRef, cond schema.Conditioning) error {
 	if err := ref.Validate(); err != nil {
 		return err
-	}
-	if err := cond.validate("conditioning"); err != nil {
-		return err
-	}
-	if !cond.IsZero() && c.netemLimit == 0 {
-		return errNoNetemLimit
 	}
 	h, link, err := linkIn(ref)
 	if err != nil {
 		return err
 	}
 	defer h.Close()
-	if cond.IsZero() {
-		return uncondition(ctx, h, link)
-	}
-	return c.condition(ctx, h, link, cond)
+	return replaceNetem(ctx, ref.Netns, netemQdisc(link.Attrs().Index, cond, c.netemLimit))
 }
 
-// condition imposes cond on the frames link transmits, through h: a tap
-// records them as transmitted, then a root netem conditions them. A tap it
-// creates is removed again if a later step fails.
-func (c *Client) condition(ctx context.Context, h *nl.Handle, link nl.Link, cond Conditioning) (err error) {
-	// Create the tap, unless an earlier call already did
-	name := TapName(link.Attrs().Name)
-	tap, err := h.LinkByName(name)
-	if err != nil {
-		if tap, err = newTap(h, name); err != nil {
-			return err
-		}
-		defer func() {
-			if err != nil {
-				_ = h.LinkDel(tap)
-			}
-		}()
-	} else {
-		logging.FromContext(ctx, nil).Debug("tap reused", "iface", link.Attrs().Name, "tap", name)
-	}
-
-	// Hang the mirror filter off the egress hook; clsact may already be there
-	idx := link.Attrs().Index
-	if err = h.QdiscAdd(clsactQdisc(idx)); err != nil && !errors.Is(err, unix.EEXIST) {
-		return fmt.Errorf("add clsact qdisc: %w", err)
-	}
-	if err = ensureTapFilter(ctx, h, link, tap.Attrs().Index); err != nil {
+// replaceNetem makes q its interface's root qdisc in the namespace at path; a netem
+// already there takes every value of q and keeps its queue. The request is built here,
+// since the netlink library leaves out a corruption or a rate of none, which the kernel
+// reads as unchanged.
+func replaceNetem(ctx context.Context, path string, q *nl.Netem) error {
+	err := nsthread.In(ctx, path, func() error {
+		req := nlattr.NewNetlinkRequest(unix.RTM_NEWQDISC, unix.NLM_F_CREATE|unix.NLM_F_REPLACE|unix.NLM_F_ACK)
+		req.AddData(&nlattr.TcMsg{Family: unix.AF_UNSPEC, Ifindex: int32(q.LinkIndex), Parent: q.Parent}) //nolint:gosec // G115: a kernel ifindex is an int32
+		req.AddData(nlattr.NewRtAttr(nlattr.TCA_KIND, nlattr.ZeroTerminated(q.Type())))
+		req.AddData(netemOptions(q))
+		_, err := req.Execute(unix.NETLINK_ROUTE, 0)
 		return err
-	}
-
-	// Condition the frames after the tap has seen them
-	if err = h.QdiscReplace(netemQdisc(idx, cond, c.netemLimit)); err != nil {
-		return fmt.Errorf("add netem qdisc: %w", err)
+	})
+	if err != nil {
+		return fmt.Errorf("replace netem qdisc: %w", err)
 	}
 	return nil
 }
 
-// uncondition lifts what condition imposed on link through h: the root netem,
-// the tap's filter and the tap. clsact stays, since a network node's own rules
-// may hang off it; whatever is already gone is skipped.
-func uncondition(ctx context.Context, h *nl.Handle, link nl.Link) error {
-	// Drop the root netem
-	qdiscs, err := consistentDump(ctx, "qdiscs", func() ([]nl.Qdisc, error) { return h.QdiscList(link) })
+// addTap gives iface its tap through h: a new interface and the egress filter that copies
+// to it every frame iface transmits, ahead of the root qdisc.
+func addTap(h *nl.Handle, iface string) error {
+	link, err := h.LinkByName(iface)
 	if err != nil {
-		return fmt.Errorf("list qdiscs: %w", err)
+		return err
 	}
-	for _, q := range qdiscs {
-		if n, ok := q.(*nl.Netem); ok && n.Parent == nl.HANDLE_ROOT {
-			if err := h.QdiscDel(n); err != nil {
-				return fmt.Errorf("delete netem qdisc: %w", err)
-			}
-		}
-	}
-
-	// Drop the tap's filter and the tap
-	tap, err := h.LinkByName(TapName(link.Attrs().Name))
+	tap, err := newTap(h, TapName(iface))
 	if err != nil {
-		logging.FromContext(ctx, nil).Debug("no tap to remove", "iface", link.Attrs().Name)
-		return nil
+		return err
 	}
-	if err := h.FilterDel(tapFilter(link.Attrs().Index, tap.Attrs().Index)); err != nil && !errors.Is(err, unix.ENOENT) {
-		return fmt.Errorf("delete tap filter: %w", err)
+	if err := h.QdiscAdd(clsactQdisc(link.Attrs().Index)); err != nil {
+		return fmt.Errorf("add clsact qdisc: %w", err)
 	}
-	return h.LinkDel(tap)
-}
-
-// ensureTapFilter makes link's egress filter mirror to the tap at tapIndex. A
-// filter already doing so is kept, so no frame is missed; any other filter at
-// the tap's priority is replaced, since matchall cannot be updated in place.
-func ensureTapFilter(ctx context.Context, h *nl.Handle, link nl.Link, tapIndex int) error {
-	filters, err := consistentDump(ctx, "egress filters", func() ([]nl.Filter, error) { return h.FilterList(link, nl.HANDLE_MIN_EGRESS) })
-	if err != nil {
-		return fmt.Errorf("list egress filters: %w", err)
-	}
-	if hasTapFilter(filters, tapIndex) {
-		logging.FromContext(ctx, nil).Debug("tap filter kept", "iface", link.Attrs().Name)
-		return nil
-	}
-
-	// Clear the priority and add the filter
-	f := tapFilter(link.Attrs().Index, tapIndex)
-	if err := h.FilterDel(f); err != nil && !errors.Is(err, unix.ENOENT) {
-		return fmt.Errorf("delete stale tap filter: %w", err)
-	}
-	if err := h.FilterAdd(f); err != nil {
+	if err := h.FilterAdd(tapFilter(link.Attrs().Index, tap.Attrs().Index)); err != nil {
 		return fmt.Errorf("add tap filter: %w", err)
 	}
 	return nil
@@ -374,25 +316,18 @@ func ensureTapFilter(ctx context.Context, h *nl.Handle, link nl.Link, tapIndex i
 
 // newTap creates the tap interface named name through h, up and with IPv6
 // address generation off, so it never transmits frames of its own.
-func newTap(h *nl.Handle, name string) (tap nl.Link, err error) {
-	if err = h.LinkAdd(tapDummy(name)); err != nil {
+func newTap(h *nl.Handle, name string) (nl.Link, error) {
+	if err := h.LinkAdd(tapDummy(name)); err != nil {
 		return nil, fmt.Errorf("create tap %q: %w", name, err)
 	}
-	tap, err = h.LinkByName(name)
+	tap, err := h.LinkByName(name)
 	if err != nil {
 		return nil, err
 	}
-
-	// Remove it again if it cannot be made silent and up
-	defer func() {
-		if err != nil {
-			_ = h.LinkDel(tap)
-		}
-	}()
-	if err = h.LinkSetIP6AddrGenMode(tap, nlattr.IN6_ADDR_GEN_MODE_NONE); err != nil {
+	if err := h.LinkSetIP6AddrGenMode(tap, nlattr.IN6_ADDR_GEN_MODE_NONE); err != nil {
 		return nil, fmt.Errorf("disable IPv6 addresses on tap %q: %w", name, err)
 	}
-	if err = h.LinkSetUp(tap); err != nil {
+	if err := h.LinkSetUp(tap); err != nil {
 		return nil, fmt.Errorf("bring tap %q up: %w", name, err)
 	}
 	return tap, nil

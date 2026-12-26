@@ -84,9 +84,9 @@ const (
 	// ControlServiceConditionLinkProcedure is the fully-qualified name of the ControlService's
 	// ConditionLink RPC.
 	ControlServiceConditionLinkProcedure = "/heracles.v1.ControlService/ConditionLink"
-	// ControlServiceSignalDiagnosticsProcedure is the fully-qualified name of the ControlService's
-	// SignalDiagnostics RPC.
-	ControlServiceSignalDiagnosticsProcedure = "/heracles.v1.ControlService/SignalDiagnostics"
+	// ControlServiceReadSignalsProcedure is the fully-qualified name of the ControlService's
+	// ReadSignals RPC.
+	ControlServiceReadSignalsProcedure = "/heracles.v1.ControlService/ReadSignals"
 	// ControlServiceListDockerResourcesProcedure is the fully-qualified name of the ControlService's
 	// ListDockerResources RPC.
 	ControlServiceListDockerResourcesProcedure = "/heracles.v1.ControlService/ListDockerResources"
@@ -102,9 +102,9 @@ const (
 	// ControlServiceListObservedRunsProcedure is the fully-qualified name of the ControlService's
 	// ListObservedRuns RPC.
 	ControlServiceListObservedRunsProcedure = "/heracles.v1.ControlService/ListObservedRuns"
-	// ControlServiceListObservedFilesProcedure is the fully-qualified name of the ControlService's
-	// ListObservedFiles RPC.
-	ControlServiceListObservedFilesProcedure = "/heracles.v1.ControlService/ListObservedFiles"
+	// ControlServiceGetObservedRunProcedure is the fully-qualified name of the ControlService's
+	// GetObservedRun RPC.
+	ControlServiceGetObservedRunProcedure = "/heracles.v1.ControlService/GetObservedRun"
 	// ControlServiceDownloadObservedFileProcedure is the fully-qualified name of the ControlService's
 	// DownloadObservedFile RPC.
 	ControlServiceDownloadObservedFileProcedure = "/heracles.v1.ControlService/DownloadObservedFile"
@@ -139,11 +139,12 @@ type ControlServiceClient interface {
 	// revisions"): the revision is checked, and the sources snapshotted, before
 	// anything is read, so a scenario changed by another client meanwhile is refused
 	// (ABORTED with a SourceConflict detail) instead of deployed unseen. A scenario
-	// with any of the problems CheckScenario lists fails with FAILED_PRECONDITION.
+	// with any of the errors CheckScenario lists fails with FAILED_PRECONDITION; its
+	// warnings do not stop it.
 	Deploy(context.Context, *connect.Request[v1.DeployRequest]) (*connect.ServerStreamForClient[v1.Event], error)
-	// CheckScenario returns every problem that keeps a scenario from
-	// deploying, all at once, from its current sources: the same Deploy refuses
-	// it with. They are the nodes' code (signals it does not declare, an
+	// CheckScenario returns every problem of a scenario, all at once, from its
+	// current sources: the errors, the same Deploy refuses it with, then the
+	// warnings, which a deploy goes on with. They are the nodes' code (signals it does not declare, an
 	// OpenPLC program that is missing, is not one or does not compile), the
 	// descriptor's rules (unset secrets, field-bus signals, bus members,
 	// binding settings, CANopen, host ports published twice, interface names,
@@ -177,7 +178,8 @@ type ControlServiceClient interface {
 	// Resume thaws every node of a paused scenario, all at once, bringing it back to
 	// running. When a node cannot be thawed the scenario stays paused, the error names
 	// every such node, and Resume can be called again. In any phase but paused it
-	// answers FAILED_PRECONDITION naming the phase.
+	// answers FAILED_PRECONDITION naming the phase, and while the disk of the scenario's
+	// observer run has less free space than observer.min_free_bytes.
 	Resume(context.Context, *connect.Request[v1.ResumeRequest]) (*connect.Response[v1.ResumeResponse], error)
 	// Status reports a scenario's phase and, while it is deployed, its run and its
 	// nodes. NOT_FOUND for a scenario that does not exist.
@@ -186,10 +188,12 @@ type ControlServiceClient interface {
 	// through what happens while it runs to the end of its teardown, when the stream
 	// ends; none is ever left out. NOT_FOUND for a scenario that is not deployed.
 	Events(context.Context, *connect.Request[v1.EventsRequest]) (*connect.ServerStreamForClient[v1.Event], error)
-	// Logs streams one node's container logs. With follow set the stream stays
-	// open and new lines arrive live; otherwise it ends once the existing logs are
-	// sent. The client cancels the call to stop following.
-	Logs(context.Context, *connect.Request[v1.LogsRequest]) (*connect.ServerStreamForClient[v1.LogLine], error)
+	// Logs streams one node's container log, stdout and stderr as the node wrote
+	// them. With follow set the stream stays open and carries what the node writes as
+	// it does; otherwise it ends once the existing log is sent. The client cancels
+	// the call to stop following. A node whose container is gone answers
+	// FAILED_PRECONDITION.
+	Logs(context.Context, *connect.Request[v1.LogsRequest]) (*connect.ServerStreamForClient[v1.LogsResponse], error)
 	// RestartNode starts one node's container again, stopping it first if it runs: the
 	// node keeps the files it wrote, except a vm, whose disk starts again from its image.
 	// It ends once the node is on its links, radios and buses again and, for a vm node,
@@ -214,10 +218,17 @@ type ControlServiceClient interface {
 	// Snapshot saves a vm node's full running guest state (RAM and device
 	// state) under name, via QEMU's QMP-driven savevm -- an episode reset far
 	// cheaper than ResetNode's new container. RestoreSnapshot later
-	// brings the guest straight back to it.
+	// brings the guest straight back to it. Snapshot, RestoreSnapshot and
+	// ListSnapshots wait their turn behind the scenario's other changes and, for a
+	// while, for a guest still booting, then answer UNAVAILABLE; a node that is not a
+	// vm, or that is stopped or paused, answers FAILED_PRECONDITION. A snapshot
+	// or a restore goes on when its client leaves.
 	Snapshot(context.Context, *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error)
 	// RestoreSnapshot loads a vm node's snapshot previously written by
-	// Snapshot, replacing its current running state with it.
+	// Snapshot, replacing its current running state with it. A name the guest does
+	// not hold answers NOT_FOUND and leaves the guest as it is. When the load
+	// fails or QEMU gives no answer in time, the guest may be half restored: the error
+	// says so and the node is stopped, until RestartNode or ResetNode.
 	RestoreSnapshot(context.Context, *connect.Request[v1.RestoreSnapshotRequest]) (*connect.Response[v1.RestoreSnapshotResponse], error)
 	// ListSnapshots lists a running vm node's snapshots, newest first, as
 	// QEMU reports them (query-block). The disks run on a temporary overlay,
@@ -225,18 +236,22 @@ type ControlServiceClient interface {
 	// started again or reset, and a redeploy, starts with none. Errors map as
 	// Snapshot's.
 	ListSnapshots(context.Context, *connect.Request[v1.ListSnapshotsRequest]) (*connect.Response[v1.ListSnapshotsResponse], error)
-	// Metrics reports one node's observed resource usage (CPU, memory, network,
-	// uptime). It blocks briefly while the daemon samples CPU.
+	// Metrics reports one node's observed CPU and memory usage. It blocks briefly
+	// while the daemon samples CPU. A node whose container is gone answers
+	// FAILED_PRECONDITION.
 	Metrics(context.Context, *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error)
-	// ConditionLink changes, on a running scenario's wired link, what the
+	// ConditionLink changes, on a running or paused scenario's wired link, what the
 	// frames leaving and arriving at one of its endpoints are subjected to,
-	// until teardown; the scenario's source is untouched. Each change is
-	// recorded in the observer run. A link that is out because one of its nodes
-	// is down answers FAILED_PRECONDITION.
+	// until teardown, also when a node of the link is started again or reset; the
+	// scenario's source is untouched. Status gives the values in force, and the
+	// observer run records each change. Values no link
+	// takes answer INVALID_ARGUMENT, naming the direction; a link that is out because
+	// one of its nodes is down, and any other phase, FAILED_PRECONDITION.
 	ConditionLink(context.Context, *connect.Request[v1.ConditionLinkRequest]) (*connect.Response[v1.ConditionLinkResponse], error)
-	// SignalDiagnostics reports an electrical signal's current value in a
-	// running scenario.
-	SignalDiagnostics(context.Context, *connect.Request[v1.SignalDiagnosticsRequest]) (*connect.Response[v1.SignalDiagnosticsResponse], error)
+	// ReadSignals returns signals of a deployed scenario as they are at one instant: a
+	// node's outputs, which it writes together, are never seen half written. A signal
+	// the scenario lacks is NOT_FOUND.
+	ReadSignals(context.Context, *connect.Request[v1.ReadSignalsRequest]) (*connect.Response[v1.ReadSignalsResponse], error)
 	// ListDockerResources lists every host Docker container, image, volume and
 	// network, with their sizes and the space each kind takes.
 	ListDockerResources(context.Context, *connect.Request[v1.ListDockerResourcesRequest]) (*connect.Response[v1.ListDockerResourcesResponse], error)
@@ -257,24 +272,27 @@ type ControlServiceClient interface {
 	// scenario never deployed.
 	DownloadDeployLog(context.Context, *connect.Request[v1.DownloadDeployLogRequest]) (*connect.ServerStreamForClient[v1.Event], error)
 	// ListObservedRuns lists the observer runs (one per deploy) recorded for
-	// one scenario, or for every scenario when scenario_id is empty, newest
-	// first.
+	// one scenario, or for every scenario the backend may read when scenario_id
+	// is empty, newest first. A run whose record cannot be read is among them, with
+	// the reason.
 	ListObservedRuns(context.Context, *connect.Request[v1.ListObservedRunsRequest]) (*connect.Response[v1.ListObservedRunsResponse], error)
-	// ListObservedFiles lists every file of one observer run.
-	ListObservedFiles(context.Context, *connect.Request[v1.ListObservedFilesRequest]) (*connect.Response[v1.ListObservedFilesResponse], error)
-	// DownloadObservedFile streams one file ListObservedFiles listed, in the
-	// same chunked shape as ManagementService.Export.
+	// GetObservedRun returns one observer run with its files. NOT_FOUND for an unknown
+	// scenario or run.
+	GetObservedRun(context.Context, *connect.Request[v1.GetObservedRunRequest]) (*connect.Response[v1.GetObservedRunResponse], error)
+	// DownloadObservedFile streams one file GetObservedRun listed, whole or from a
+	// byte on, in the same chunked shape as ManagementService.Export.
 	DownloadObservedFile(context.Context, *connect.Request[v1.DownloadObservedFileRequest]) (*connect.ServerStreamForClient[v1.DownloadObservedFileResponse], error)
 	// DownloadObservedRun streams one observer run's whole directory as a
 	// gzip-compressed tar archive, in the same chunked shape as
 	// DownloadObservedFile. The archive holds the run's regular files, with
 	// paths relative to the run directory. A run still in progress may be
 	// downloaded: the archive is then a snapshot of what was on disk when each
-	// file was read. NotFound for an unknown scenario or run.
+	// file was read. A run deleted meanwhile fails the stream. NOT_FOUND for an unknown
+	// scenario or run.
 	DownloadObservedRun(context.Context, *connect.Request[v1.DownloadObservedRunRequest]) (*connect.ServerStreamForClient[v1.DownloadObservedRunResponse], error)
-	// DeleteObservedRuns deletes observer runs: the ones named, refusing the
-	// whole request when one is still in progress, or, with none named, every
-	// run not in progress that started before older_than.
+	// DeleteObservedRuns deletes the observer runs named, refusing the whole request
+	// with FAILED_PRECONDITION when one is still in progress. One already gone counts
+	// as deleted.
 	DeleteObservedRuns(context.Context, *connect.Request[v1.DeleteObservedRunsRequest]) (*connect.Response[v1.DeleteObservedRunsResponse], error)
 	// GetConfig returns the backend's saved configuration (config.toml) and the
 	// one the running process uses.
@@ -353,7 +371,7 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(controlServiceMethods.ByName("Events")),
 			connect.WithClientOptions(opts...),
 		),
-		logs: connect.NewClient[v1.LogsRequest, v1.LogLine](
+		logs: connect.NewClient[v1.LogsRequest, v1.LogsResponse](
 			httpClient,
 			baseURL+ControlServiceLogsProcedure,
 			connect.WithSchema(controlServiceMethods.ByName("Logs")),
@@ -407,10 +425,10 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(controlServiceMethods.ByName("ConditionLink")),
 			connect.WithClientOptions(opts...),
 		),
-		signalDiagnostics: connect.NewClient[v1.SignalDiagnosticsRequest, v1.SignalDiagnosticsResponse](
+		readSignals: connect.NewClient[v1.ReadSignalsRequest, v1.ReadSignalsResponse](
 			httpClient,
-			baseURL+ControlServiceSignalDiagnosticsProcedure,
-			connect.WithSchema(controlServiceMethods.ByName("SignalDiagnostics")),
+			baseURL+ControlServiceReadSignalsProcedure,
+			connect.WithSchema(controlServiceMethods.ByName("ReadSignals")),
 			connect.WithClientOptions(opts...),
 		),
 		listDockerResources: connect.NewClient[v1.ListDockerResourcesRequest, v1.ListDockerResourcesResponse](
@@ -443,10 +461,10 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(controlServiceMethods.ByName("ListObservedRuns")),
 			connect.WithClientOptions(opts...),
 		),
-		listObservedFiles: connect.NewClient[v1.ListObservedFilesRequest, v1.ListObservedFilesResponse](
+		getObservedRun: connect.NewClient[v1.GetObservedRunRequest, v1.GetObservedRunResponse](
 			httpClient,
-			baseURL+ControlServiceListObservedFilesProcedure,
-			connect.WithSchema(controlServiceMethods.ByName("ListObservedFiles")),
+			baseURL+ControlServiceGetObservedRunProcedure,
+			connect.WithSchema(controlServiceMethods.ByName("GetObservedRun")),
 			connect.WithClientOptions(opts...),
 		),
 		downloadObservedFile: connect.NewClient[v1.DownloadObservedFileRequest, v1.DownloadObservedFileResponse](
@@ -493,7 +511,7 @@ type controlServiceClient struct {
 	resume               *connect.Client[v1.ResumeRequest, v1.ResumeResponse]
 	status               *connect.Client[v1.StatusRequest, v1.StatusResponse]
 	events               *connect.Client[v1.EventsRequest, v1.Event]
-	logs                 *connect.Client[v1.LogsRequest, v1.LogLine]
+	logs                 *connect.Client[v1.LogsRequest, v1.LogsResponse]
 	restartNode          *connect.Client[v1.RestartNodeRequest, v1.RestartNodeResponse]
 	stopNode             *connect.Client[v1.StopNodeRequest, v1.StopNodeResponse]
 	resetNode            *connect.Client[v1.ResetNodeRequest, v1.ResetNodeResponse]
@@ -502,13 +520,13 @@ type controlServiceClient struct {
 	listSnapshots        *connect.Client[v1.ListSnapshotsRequest, v1.ListSnapshotsResponse]
 	metrics              *connect.Client[v1.MetricsRequest, v1.NodeMetrics]
 	conditionLink        *connect.Client[v1.ConditionLinkRequest, v1.ConditionLinkResponse]
-	signalDiagnostics    *connect.Client[v1.SignalDiagnosticsRequest, v1.SignalDiagnosticsResponse]
+	readSignals          *connect.Client[v1.ReadSignalsRequest, v1.ReadSignalsResponse]
 	listDockerResources  *connect.Client[v1.ListDockerResourcesRequest, v1.ListDockerResourcesResponse]
 	pruneDocker          *connect.Client[v1.PruneDockerRequest, v1.PruneDockerResponse]
 	removeDockerResource *connect.Client[v1.RemoveDockerResourceRequest, v1.RemoveDockerResourceResponse]
 	downloadDeployLog    *connect.Client[v1.DownloadDeployLogRequest, v1.Event]
 	listObservedRuns     *connect.Client[v1.ListObservedRunsRequest, v1.ListObservedRunsResponse]
-	listObservedFiles    *connect.Client[v1.ListObservedFilesRequest, v1.ListObservedFilesResponse]
+	getObservedRun       *connect.Client[v1.GetObservedRunRequest, v1.GetObservedRunResponse]
 	downloadObservedFile *connect.Client[v1.DownloadObservedFileRequest, v1.DownloadObservedFileResponse]
 	downloadObservedRun  *connect.Client[v1.DownloadObservedRunRequest, v1.DownloadObservedRunResponse]
 	deleteObservedRuns   *connect.Client[v1.DeleteObservedRunsRequest, v1.DeleteObservedRunsResponse]
@@ -562,7 +580,7 @@ func (c *controlServiceClient) Events(ctx context.Context, req *connect.Request[
 }
 
 // Logs calls heracles.v1.ControlService.Logs.
-func (c *controlServiceClient) Logs(ctx context.Context, req *connect.Request[v1.LogsRequest]) (*connect.ServerStreamForClient[v1.LogLine], error) {
+func (c *controlServiceClient) Logs(ctx context.Context, req *connect.Request[v1.LogsRequest]) (*connect.ServerStreamForClient[v1.LogsResponse], error) {
 	return c.logs.CallServerStream(ctx, req)
 }
 
@@ -606,9 +624,9 @@ func (c *controlServiceClient) ConditionLink(ctx context.Context, req *connect.R
 	return c.conditionLink.CallUnary(ctx, req)
 }
 
-// SignalDiagnostics calls heracles.v1.ControlService.SignalDiagnostics.
-func (c *controlServiceClient) SignalDiagnostics(ctx context.Context, req *connect.Request[v1.SignalDiagnosticsRequest]) (*connect.Response[v1.SignalDiagnosticsResponse], error) {
-	return c.signalDiagnostics.CallUnary(ctx, req)
+// ReadSignals calls heracles.v1.ControlService.ReadSignals.
+func (c *controlServiceClient) ReadSignals(ctx context.Context, req *connect.Request[v1.ReadSignalsRequest]) (*connect.Response[v1.ReadSignalsResponse], error) {
+	return c.readSignals.CallUnary(ctx, req)
 }
 
 // ListDockerResources calls heracles.v1.ControlService.ListDockerResources.
@@ -636,9 +654,9 @@ func (c *controlServiceClient) ListObservedRuns(ctx context.Context, req *connec
 	return c.listObservedRuns.CallUnary(ctx, req)
 }
 
-// ListObservedFiles calls heracles.v1.ControlService.ListObservedFiles.
-func (c *controlServiceClient) ListObservedFiles(ctx context.Context, req *connect.Request[v1.ListObservedFilesRequest]) (*connect.Response[v1.ListObservedFilesResponse], error) {
-	return c.listObservedFiles.CallUnary(ctx, req)
+// GetObservedRun calls heracles.v1.ControlService.GetObservedRun.
+func (c *controlServiceClient) GetObservedRun(ctx context.Context, req *connect.Request[v1.GetObservedRunRequest]) (*connect.Response[v1.GetObservedRunResponse], error) {
+	return c.getObservedRun.CallUnary(ctx, req)
 }
 
 // DownloadObservedFile calls heracles.v1.ControlService.DownloadObservedFile.
@@ -683,11 +701,12 @@ type ControlServiceHandler interface {
 	// revisions"): the revision is checked, and the sources snapshotted, before
 	// anything is read, so a scenario changed by another client meanwhile is refused
 	// (ABORTED with a SourceConflict detail) instead of deployed unseen. A scenario
-	// with any of the problems CheckScenario lists fails with FAILED_PRECONDITION.
+	// with any of the errors CheckScenario lists fails with FAILED_PRECONDITION; its
+	// warnings do not stop it.
 	Deploy(context.Context, *connect.Request[v1.DeployRequest], *connect.ServerStream[v1.Event]) error
-	// CheckScenario returns every problem that keeps a scenario from
-	// deploying, all at once, from its current sources: the same Deploy refuses
-	// it with. They are the nodes' code (signals it does not declare, an
+	// CheckScenario returns every problem of a scenario, all at once, from its
+	// current sources: the errors, the same Deploy refuses it with, then the
+	// warnings, which a deploy goes on with. They are the nodes' code (signals it does not declare, an
 	// OpenPLC program that is missing, is not one or does not compile), the
 	// descriptor's rules (unset secrets, field-bus signals, bus members,
 	// binding settings, CANopen, host ports published twice, interface names,
@@ -721,7 +740,8 @@ type ControlServiceHandler interface {
 	// Resume thaws every node of a paused scenario, all at once, bringing it back to
 	// running. When a node cannot be thawed the scenario stays paused, the error names
 	// every such node, and Resume can be called again. In any phase but paused it
-	// answers FAILED_PRECONDITION naming the phase.
+	// answers FAILED_PRECONDITION naming the phase, and while the disk of the scenario's
+	// observer run has less free space than observer.min_free_bytes.
 	Resume(context.Context, *connect.Request[v1.ResumeRequest]) (*connect.Response[v1.ResumeResponse], error)
 	// Status reports a scenario's phase and, while it is deployed, its run and its
 	// nodes. NOT_FOUND for a scenario that does not exist.
@@ -730,10 +750,12 @@ type ControlServiceHandler interface {
 	// through what happens while it runs to the end of its teardown, when the stream
 	// ends; none is ever left out. NOT_FOUND for a scenario that is not deployed.
 	Events(context.Context, *connect.Request[v1.EventsRequest], *connect.ServerStream[v1.Event]) error
-	// Logs streams one node's container logs. With follow set the stream stays
-	// open and new lines arrive live; otherwise it ends once the existing logs are
-	// sent. The client cancels the call to stop following.
-	Logs(context.Context, *connect.Request[v1.LogsRequest], *connect.ServerStream[v1.LogLine]) error
+	// Logs streams one node's container log, stdout and stderr as the node wrote
+	// them. With follow set the stream stays open and carries what the node writes as
+	// it does; otherwise it ends once the existing log is sent. The client cancels
+	// the call to stop following. A node whose container is gone answers
+	// FAILED_PRECONDITION.
+	Logs(context.Context, *connect.Request[v1.LogsRequest], *connect.ServerStream[v1.LogsResponse]) error
 	// RestartNode starts one node's container again, stopping it first if it runs: the
 	// node keeps the files it wrote, except a vm, whose disk starts again from its image.
 	// It ends once the node is on its links, radios and buses again and, for a vm node,
@@ -758,10 +780,17 @@ type ControlServiceHandler interface {
 	// Snapshot saves a vm node's full running guest state (RAM and device
 	// state) under name, via QEMU's QMP-driven savevm -- an episode reset far
 	// cheaper than ResetNode's new container. RestoreSnapshot later
-	// brings the guest straight back to it.
+	// brings the guest straight back to it. Snapshot, RestoreSnapshot and
+	// ListSnapshots wait their turn behind the scenario's other changes and, for a
+	// while, for a guest still booting, then answer UNAVAILABLE; a node that is not a
+	// vm, or that is stopped or paused, answers FAILED_PRECONDITION. A snapshot
+	// or a restore goes on when its client leaves.
 	Snapshot(context.Context, *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error)
 	// RestoreSnapshot loads a vm node's snapshot previously written by
-	// Snapshot, replacing its current running state with it.
+	// Snapshot, replacing its current running state with it. A name the guest does
+	// not hold answers NOT_FOUND and leaves the guest as it is. When the load
+	// fails or QEMU gives no answer in time, the guest may be half restored: the error
+	// says so and the node is stopped, until RestartNode or ResetNode.
 	RestoreSnapshot(context.Context, *connect.Request[v1.RestoreSnapshotRequest]) (*connect.Response[v1.RestoreSnapshotResponse], error)
 	// ListSnapshots lists a running vm node's snapshots, newest first, as
 	// QEMU reports them (query-block). The disks run on a temporary overlay,
@@ -769,18 +798,22 @@ type ControlServiceHandler interface {
 	// started again or reset, and a redeploy, starts with none. Errors map as
 	// Snapshot's.
 	ListSnapshots(context.Context, *connect.Request[v1.ListSnapshotsRequest]) (*connect.Response[v1.ListSnapshotsResponse], error)
-	// Metrics reports one node's observed resource usage (CPU, memory, network,
-	// uptime). It blocks briefly while the daemon samples CPU.
+	// Metrics reports one node's observed CPU and memory usage. It blocks briefly
+	// while the daemon samples CPU. A node whose container is gone answers
+	// FAILED_PRECONDITION.
 	Metrics(context.Context, *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error)
-	// ConditionLink changes, on a running scenario's wired link, what the
+	// ConditionLink changes, on a running or paused scenario's wired link, what the
 	// frames leaving and arriving at one of its endpoints are subjected to,
-	// until teardown; the scenario's source is untouched. Each change is
-	// recorded in the observer run. A link that is out because one of its nodes
-	// is down answers FAILED_PRECONDITION.
+	// until teardown, also when a node of the link is started again or reset; the
+	// scenario's source is untouched. Status gives the values in force, and the
+	// observer run records each change. Values no link
+	// takes answer INVALID_ARGUMENT, naming the direction; a link that is out because
+	// one of its nodes is down, and any other phase, FAILED_PRECONDITION.
 	ConditionLink(context.Context, *connect.Request[v1.ConditionLinkRequest]) (*connect.Response[v1.ConditionLinkResponse], error)
-	// SignalDiagnostics reports an electrical signal's current value in a
-	// running scenario.
-	SignalDiagnostics(context.Context, *connect.Request[v1.SignalDiagnosticsRequest]) (*connect.Response[v1.SignalDiagnosticsResponse], error)
+	// ReadSignals returns signals of a deployed scenario as they are at one instant: a
+	// node's outputs, which it writes together, are never seen half written. A signal
+	// the scenario lacks is NOT_FOUND.
+	ReadSignals(context.Context, *connect.Request[v1.ReadSignalsRequest]) (*connect.Response[v1.ReadSignalsResponse], error)
 	// ListDockerResources lists every host Docker container, image, volume and
 	// network, with their sizes and the space each kind takes.
 	ListDockerResources(context.Context, *connect.Request[v1.ListDockerResourcesRequest]) (*connect.Response[v1.ListDockerResourcesResponse], error)
@@ -801,24 +834,27 @@ type ControlServiceHandler interface {
 	// scenario never deployed.
 	DownloadDeployLog(context.Context, *connect.Request[v1.DownloadDeployLogRequest], *connect.ServerStream[v1.Event]) error
 	// ListObservedRuns lists the observer runs (one per deploy) recorded for
-	// one scenario, or for every scenario when scenario_id is empty, newest
-	// first.
+	// one scenario, or for every scenario the backend may read when scenario_id
+	// is empty, newest first. A run whose record cannot be read is among them, with
+	// the reason.
 	ListObservedRuns(context.Context, *connect.Request[v1.ListObservedRunsRequest]) (*connect.Response[v1.ListObservedRunsResponse], error)
-	// ListObservedFiles lists every file of one observer run.
-	ListObservedFiles(context.Context, *connect.Request[v1.ListObservedFilesRequest]) (*connect.Response[v1.ListObservedFilesResponse], error)
-	// DownloadObservedFile streams one file ListObservedFiles listed, in the
-	// same chunked shape as ManagementService.Export.
+	// GetObservedRun returns one observer run with its files. NOT_FOUND for an unknown
+	// scenario or run.
+	GetObservedRun(context.Context, *connect.Request[v1.GetObservedRunRequest]) (*connect.Response[v1.GetObservedRunResponse], error)
+	// DownloadObservedFile streams one file GetObservedRun listed, whole or from a
+	// byte on, in the same chunked shape as ManagementService.Export.
 	DownloadObservedFile(context.Context, *connect.Request[v1.DownloadObservedFileRequest], *connect.ServerStream[v1.DownloadObservedFileResponse]) error
 	// DownloadObservedRun streams one observer run's whole directory as a
 	// gzip-compressed tar archive, in the same chunked shape as
 	// DownloadObservedFile. The archive holds the run's regular files, with
 	// paths relative to the run directory. A run still in progress may be
 	// downloaded: the archive is then a snapshot of what was on disk when each
-	// file was read. NotFound for an unknown scenario or run.
+	// file was read. A run deleted meanwhile fails the stream. NOT_FOUND for an unknown
+	// scenario or run.
 	DownloadObservedRun(context.Context, *connect.Request[v1.DownloadObservedRunRequest], *connect.ServerStream[v1.DownloadObservedRunResponse]) error
-	// DeleteObservedRuns deletes observer runs: the ones named, refusing the
-	// whole request when one is still in progress, or, with none named, every
-	// run not in progress that started before older_than.
+	// DeleteObservedRuns deletes the observer runs named, refusing the whole request
+	// with FAILED_PRECONDITION when one is still in progress. One already gone counts
+	// as deleted.
 	DeleteObservedRuns(context.Context, *connect.Request[v1.DeleteObservedRunsRequest]) (*connect.Response[v1.DeleteObservedRunsResponse], error)
 	// GetConfig returns the backend's saved configuration (config.toml) and the
 	// one the running process uses.
@@ -947,10 +983,10 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 		connect.WithSchema(controlServiceMethods.ByName("ConditionLink")),
 		connect.WithHandlerOptions(opts...),
 	)
-	controlServiceSignalDiagnosticsHandler := connect.NewUnaryHandler(
-		ControlServiceSignalDiagnosticsProcedure,
-		svc.SignalDiagnostics,
-		connect.WithSchema(controlServiceMethods.ByName("SignalDiagnostics")),
+	controlServiceReadSignalsHandler := connect.NewUnaryHandler(
+		ControlServiceReadSignalsProcedure,
+		svc.ReadSignals,
+		connect.WithSchema(controlServiceMethods.ByName("ReadSignals")),
 		connect.WithHandlerOptions(opts...),
 	)
 	controlServiceListDockerResourcesHandler := connect.NewUnaryHandler(
@@ -983,10 +1019,10 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 		connect.WithSchema(controlServiceMethods.ByName("ListObservedRuns")),
 		connect.WithHandlerOptions(opts...),
 	)
-	controlServiceListObservedFilesHandler := connect.NewUnaryHandler(
-		ControlServiceListObservedFilesProcedure,
-		svc.ListObservedFiles,
-		connect.WithSchema(controlServiceMethods.ByName("ListObservedFiles")),
+	controlServiceGetObservedRunHandler := connect.NewUnaryHandler(
+		ControlServiceGetObservedRunProcedure,
+		svc.GetObservedRun,
+		connect.WithSchema(controlServiceMethods.ByName("GetObservedRun")),
 		connect.WithHandlerOptions(opts...),
 	)
 	controlServiceDownloadObservedFileHandler := connect.NewServerStreamHandler(
@@ -1057,8 +1093,8 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 			controlServiceMetricsHandler.ServeHTTP(w, r)
 		case ControlServiceConditionLinkProcedure:
 			controlServiceConditionLinkHandler.ServeHTTP(w, r)
-		case ControlServiceSignalDiagnosticsProcedure:
-			controlServiceSignalDiagnosticsHandler.ServeHTTP(w, r)
+		case ControlServiceReadSignalsProcedure:
+			controlServiceReadSignalsHandler.ServeHTTP(w, r)
 		case ControlServiceListDockerResourcesProcedure:
 			controlServiceListDockerResourcesHandler.ServeHTTP(w, r)
 		case ControlServicePruneDockerProcedure:
@@ -1069,8 +1105,8 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 			controlServiceDownloadDeployLogHandler.ServeHTTP(w, r)
 		case ControlServiceListObservedRunsProcedure:
 			controlServiceListObservedRunsHandler.ServeHTTP(w, r)
-		case ControlServiceListObservedFilesProcedure:
-			controlServiceListObservedFilesHandler.ServeHTTP(w, r)
+		case ControlServiceGetObservedRunProcedure:
+			controlServiceGetObservedRunHandler.ServeHTTP(w, r)
 		case ControlServiceDownloadObservedFileProcedure:
 			controlServiceDownloadObservedFileHandler.ServeHTTP(w, r)
 		case ControlServiceDownloadObservedRunProcedure:
@@ -1126,7 +1162,7 @@ func (UnimplementedControlServiceHandler) Events(context.Context, *connect.Reque
 	return connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.Events is not implemented"))
 }
 
-func (UnimplementedControlServiceHandler) Logs(context.Context, *connect.Request[v1.LogsRequest], *connect.ServerStream[v1.LogLine]) error {
+func (UnimplementedControlServiceHandler) Logs(context.Context, *connect.Request[v1.LogsRequest], *connect.ServerStream[v1.LogsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.Logs is not implemented"))
 }
 
@@ -1162,8 +1198,8 @@ func (UnimplementedControlServiceHandler) ConditionLink(context.Context, *connec
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.ConditionLink is not implemented"))
 }
 
-func (UnimplementedControlServiceHandler) SignalDiagnostics(context.Context, *connect.Request[v1.SignalDiagnosticsRequest]) (*connect.Response[v1.SignalDiagnosticsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.SignalDiagnostics is not implemented"))
+func (UnimplementedControlServiceHandler) ReadSignals(context.Context, *connect.Request[v1.ReadSignalsRequest]) (*connect.Response[v1.ReadSignalsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.ReadSignals is not implemented"))
 }
 
 func (UnimplementedControlServiceHandler) ListDockerResources(context.Context, *connect.Request[v1.ListDockerResourcesRequest]) (*connect.Response[v1.ListDockerResourcesResponse], error) {
@@ -1186,8 +1222,8 @@ func (UnimplementedControlServiceHandler) ListObservedRuns(context.Context, *con
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.ListObservedRuns is not implemented"))
 }
 
-func (UnimplementedControlServiceHandler) ListObservedFiles(context.Context, *connect.Request[v1.ListObservedFilesRequest]) (*connect.Response[v1.ListObservedFilesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.ListObservedFiles is not implemented"))
+func (UnimplementedControlServiceHandler) GetObservedRun(context.Context, *connect.Request[v1.GetObservedRunRequest]) (*connect.Response[v1.GetObservedRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.GetObservedRun is not implemented"))
 }
 
 func (UnimplementedControlServiceHandler) DownloadObservedFile(context.Context, *connect.Request[v1.DownloadObservedFileRequest], *connect.ServerStream[v1.DownloadObservedFileResponse]) error {

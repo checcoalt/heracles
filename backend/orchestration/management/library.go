@@ -32,8 +32,9 @@ var (
 	ErrNodeTypeExists = storage.ErrTypeExists
 	// ErrNodeNotInScenario is returned when a scenario has no node of that name.
 	ErrNodeNotInScenario = errors.New("no such node in the scenario")
-	// ErrNodeTypeNotFound is returned when a node type is not found.
-	ErrNodeTypeNotFound = errors.New("node type not found")
+	// ErrNodeTypeNotFound re-exports storage.ErrTypeNotFound: no node type of
+	// the user's own has the id.
+	ErrNodeTypeNotFound = storage.ErrTypeNotFound
 	// ErrNodeTypeStale re-exports storage.ErrTypeStale: an expected revision
 	// that is no longer the type's current one.
 	ErrNodeTypeStale = storage.ErrTypeStale
@@ -99,14 +100,6 @@ type DiskProbe interface {
 	DiskUsage(ctx context.Context, path string) (total, free uint64, err error)
 }
 
-// KVMProbe tells whether the host can run vm nodes under KVM (the
-// diagnostics service, through its kvm check).
-type KVMProbe interface {
-	// KVMUsable reports whether a vm node finds the KVM device, as the last run
-	// of the check found it.
-	KVMUsable() bool
-}
-
 // Management is the surface for authoring and cataloging scenarios. Every
 // read of a scenario's sources returns the revision its content belongs to;
 // every mutation requires the revision the caller last saw and returns the
@@ -132,21 +125,22 @@ type Management interface {
 	UpdateMetadata(ctx context.Context, scenarioID, expectedRevision, description, icon string) (string, error)
 	WatchScenario(ctx context.Context, scenarioID string, emit func(revision string) error) error
 	ListNodeTypes(ctx context.Context) ([]schema.NodeType, error)
-	CreateNodeType(ctx context.Context, id string, node schema.Node) error
+	CreateNodeType(ctx context.Context, id string, node schema.Node) (string, error)
 	UpdateNodeType(ctx context.Context, id, expectedRevision string, node schema.Node) (string, error)
-	RenderNodeType(ctx context.Context, id string, node schema.Node) (string, error)
+	NodeTypeFile(ctx context.Context, id string) (path string, text []byte, err error)
 	DeleteNodeType(ctx context.Context, id, expectedRevision string) error
 	ProtocolTypes() []schema.ProtocolType
 	GetScenarioFile(ctx context.Context, scenarioID, path string) (string, string, error)
 	PutScenarioFile(ctx context.Context, scenarioID, expectedRevision, path string, content []byte) (string, error)
 	DownloadScenarioFile(ctx context.Context, scenarioID, path string) (io.ReadCloser, error)
 	ListNodeSignals(ctx context.Context, scenarioID, node string) ([]NodeSignals, error)
+	NetworkScript(device schema.NetworkDeviceConfig) (string, error)
 	ListScenarioFiles(ctx context.Context, scenarioID string) (FileListing, string, error)
 	DeleteScenarioFile(ctx context.Context, scenarioID, expectedRevision, path string) (string, error)
 	MakeScenarioDirectory(ctx context.Context, scenarioID, expectedRevision, path string) (string, error)
 	RenameScenarioFile(ctx context.Context, scenarioID, expectedRevision, oldPath, newPath string) (string, error)
 	ListVMImages(ctx context.Context) (VMImageListing, error)
-	InspectVMImage(ctx context.Context, name string, header []byte) (VMImageInspection, error)
+	ListVMImageUsers(ctx context.Context) ([]VMImageUser, error)
 	DeleteVMImage(ctx context.Context, name string) error
 }
 
@@ -160,7 +154,6 @@ type Library struct {
 	guard    RemovalGuard
 	compiler OpenPLCCompiler
 	disk     DiskProbe
-	kvm      KVMProbe
 	uploads  *uploads
 	// types serializes the writes to the custom node types.
 	types sync.Mutex
@@ -172,10 +165,10 @@ var _ Management = (*Library)(nil)
 
 // NewLibrary builds a Library over cfg, the shared source coordinator, the
 // guard of a scenario's removal, the OpenPLC project compiler, the tutorial
-// catalog whose templates a scenario can be created from, the probe of the
-// disks uploads are staged on and the probe of the host's KVM. It removes the
-// uploads an earlier run left, so one Library at a time serves a home.
-func NewLibrary(cfg *config.AppConfig, logger *slog.Logger, coord *sources.Coordinator, guard RemovalGuard, compiler OpenPLCCompiler, tutorials *tutorial.Catalog, disk DiskProbe, kvm KVMProbe) *Library {
+// catalog whose templates a scenario can be created from and the probe of the
+// disks uploads are staged on. It removes the uploads an earlier run left, so
+// one Library at a time serves a home.
+func NewLibrary(cfg *config.AppConfig, logger *slog.Logger, coord *sources.Coordinator, guard RemovalGuard, compiler OpenPLCCompiler, tutorials *tutorial.Catalog, disk DiskProbe) *Library {
 	removeLeftoverUploads(logger, cfg.Management.UploadDir, cfg.Paths.VMDir)
 	return &Library{
 		cfg:       cfg,
@@ -184,7 +177,6 @@ func NewLibrary(cfg *config.AppConfig, logger *slog.Logger, coord *sources.Coord
 		guard:     guard,
 		compiler:  compiler,
 		disk:      disk,
-		kvm:       kvm,
 		uploads:   &uploads{sessions: map[string]*uploadSession{}, limits: cfg.Management},
 		tutorials: tutorials,
 	}

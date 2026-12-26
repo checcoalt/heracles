@@ -43,7 +43,7 @@ func TestRunUnloadsWifiWhenHardwarePrepareFails(t *testing.T) {
 		Name: "wlan0", Radio: schema.Radio{Role: schema.RadioRoleAP, SSID: "net", FrequencyMHz: 2412}}}}
 	hwPlan := hardware.Plan{Attachments: []hardware.Attachment{{Node: "plc", Port: "enp3s0", Mode: schema.HardwareModeMacvlan}}}
 
-	sc := oneSignalScenario()
+	sc := &schema.Scenario{}
 	c := testSessionConfig(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 	c.Prepare = ready(Prepared{Scenario: sc, WifiMgr: wifi.NewManager(radio, radio, plan), HardwareMgr: hardware.NewManager(nil, failingHost{}, nil, hwPlan, "")})
 	s := New(c)
@@ -63,8 +63,8 @@ func TestRunUnloadsWifiWhenHardwarePrepareFails(t *testing.T) {
 type failingWirer struct{ err error }
 
 // Attach does nothing.
-func (failingWirer) Attach(context.Context, map[string]string, func(string)) ([]schema.Link, []medium.Fault) {
-	return nil, nil
+func (failingWirer) Attach(context.Context, map[string]string, func(string)) []medium.Fault {
+	return nil
 }
 
 // DetachNode does nothing.
@@ -100,7 +100,6 @@ func TestTeardownMediaJoinsEveryFailure(t *testing.T) {
 // rollback leaves containers behind returns both errors.
 func TestRunJoinsTheRollbackErrorToTheCause(t *testing.T) {
 	sc := linkedScenario()
-	sc.Signals = oneSignalScenario().Signals
 	dep := &recordingDeployer{removeErr: errors.New("remove boom")}
 	s := newTestSession(sc, t.TempDir(), dep, &recordingLinker{createErr: errors.New("veth boom")})
 
@@ -163,15 +162,15 @@ func TestBroken(t *testing.T) {
 	close(ended)
 	boom := errors.New("accept boom")
 	for name, c := range map[string]struct {
-		bus  *signalBus
+		bus  *background
 		want error
 	}{
-		"broke before the stop": {&signalBus{ended: ended, err: boom}, boom},
-		"ended by the stop":     {&signalBus{ended: ended}, nil},
-		"still running":         {&signalBus{ended: make(chan struct{})}, nil},
+		"broke before the stop": {&background{ended: ended, err: boom}, boom},
+		"ended by the stop":     {&background{ended: ended}, nil},
+		"still running":         {&background{ended: make(chan struct{})}, nil},
 	} {
 		for range 20 {
-			if err := broken(stopped, c.bus); !errors.Is(err, c.want) || c.want == nil && err != nil {
+			if err := (&Session{}).broken(stopped, c.bus); !errors.Is(err, c.want) || c.want == nil && err != nil {
 				t.Fatalf("%s: broken() = %v, want %v", name, err, c.want)
 			}
 		}

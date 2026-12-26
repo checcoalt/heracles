@@ -9,13 +9,18 @@ import {
   ListScenarioFilesResponseSchema,
   PutScenarioFileResponseSchema,
 } from '../../api/generated/heracles/v1/management_pb';
-import type { DeclaredSignals, OpenScenario } from '../../api/topology';
+import { NodeSchema, NodeTypeSchema, type NodeType } from '../../api/generated/heracles/v1/topology_pb';
+import type { RunCalls } from '../../api/run';
+import { libraryFromWire, type DeclaredSignals, type OpenScenario } from '../../api/topology';
+import { DEFAULT_ICON } from '../../icons/namedIcon';
+import { SAMPLE_MODEL } from './canvas/sampleModel';
 import { ToastProvider } from '../../components';
 import { FAILED_TABS, NO_ACTIONS, RUNNING_TABS } from './sampleEditor';
+import type { Snapshot } from './dialogs/snapshots';
 import { SampleEditor, type SampleEditorProps } from './SampleEditor';
 import { ScenarioEditorScreen, type ScenarioManageCalls } from './ScenarioEditorScreen';
 import { sampleRunCalls } from './sampleRun';
-import { fakeShell } from './terminal/sampleTerminal';
+import { fakeShell, useSampleTerminal } from './terminal/sampleTerminal';
 import { AUTOSAVE_MS } from './useAutosave';
 import { sampleOpened } from './sampleEditor';
 import { sampleScenarioCalls } from '../../features/scenarios/sampleScenarios';
@@ -49,6 +54,158 @@ beforeEach(() => {
   localStorage.clear();
 });
 
+/** An open menu by its label; jsdom never shows a popover, so its accessible name is not computed. */
+function nodeMenu(name: string): HTMLElement {
+  fireEvent.contextMenu(screen.getByRole('button', { name: new RegExp(`^${name}\\s*,`) }), {
+    clientX: 300,
+    clientY: 300,
+  });
+  const menus = screen.getAllByRole('menu', { hidden: true });
+  const el = menus.find((m) => m.getAttribute('aria-label') === `Actions for ${name}`);
+  if (!el) throw new Error(`no menu for ${name}`);
+  return el;
+}
+
+describe('ScenarioEditor vm actions', () => {
+  /** The sample topology with two running vms, each with a graphical display. */
+  const VMS = ['vm-a', 'vm-b'];
+  const first = SAMPLE_MODEL.nodes.slice(0, 2);
+  const model = {
+    ...SAMPLE_MODEL,
+    links: [],
+    buses: [],
+    nodes: first.map((n, i) => {
+      const name = VMS[i] ?? '';
+      const wire = create(NodeSchema, { name, runtime: 'vm', vm: { disk: 'a.qcow2', display: 'graphical' } });
+      return { ...n, node: { ...n.node, name, wire } };
+    }),
+  };
+  const running = {
+    model,
+    run: { phase: 'running' as const, record: false },
+    terminalNodes: VMS.map((name) => ({ name, running: true })),
+  };
+
+  it('opens the display of a vm in its own browser tab', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    renderEditor(running);
+    const item = within(nodeMenu('vm-a')).getByRole('menuitem', { name: 'Open display', hidden: true });
+    await userEvent.click(item);
+    expect(open).toHaveBeenCalledWith('/scenarios/swat-s1/nodes/vm-a/display', '_blank', 'noopener');
+    open.mockRestore();
+  });
+
+  it('asks before it restarts a vm, from its card and from its menu, saying what is lost', async () => {
+    const onRestartNode = vi.fn();
+    renderEditor({ ...running, onRestartNode });
+    fireEvent.focus(screen.getByRole('button', { name: /^vm-a\s*,/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Restart vm-a' }));
+    expect(screen.getByRole('dialog', { name: 'Restart vm-a?' }).textContent).toMatch(/disk.*snapshots/);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel', hidden: true }));
+    expect(onRestartNode).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(nodeMenu('vm-b')).getByRole('menuitem', { name: 'Restart node', hidden: true }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Restart vm-b?' });
+    expect(onRestartNode).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Restart node', hidden: true }));
+    expect(onRestartNode).toHaveBeenCalledExactlyOnceWith('vm-b');
+  });
+
+  it('keeps a late list of snapshots, or its failure, out of the dialog of another vm', async () => {
+    const answers = new Map<string, { resolve: (l: Snapshot[]) => void; reject: (e: Error) => void }>();
+    const list = (node: string) =>
+      new Promise<Snapshot[]>((resolve, reject) => {
+        answers.set(node, { resolve, reject });
+      });
+    renderEditor({ ...running, snapshots: { list, take: vi.fn(), restore: vi.fn() } });
+    const restore = async (name: string) => {
+      const item = within(nodeMenu(name)).getByRole('menuitem', { name: 'Restore snapshot', hidden: true });
+      await userEvent.click(item);
+    };
+    const snap = (name: string): Snapshot[] => [{ name, taken: new Date(0), sizeBytes: 1 }];
+
+    await restore('vm-a');
+    const a = answers.get('vm-a');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel', hidden: true }));
+    await restore('vm-b');
+    await act(async () => {
+      a?.reject(new Error('not ready'));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('heading', { name: 'Restore vm-b', hidden: true })).toBeTruthy();
+    expect(screen.queryByText('Could not list the snapshots of vm-a.')).toBeNull();
+    await act(async () => {
+      answers.get('vm-b')?.resolve(snap('of-b'));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('radio', { name: /of-b/, hidden: true })).toBeTruthy();
+  });
+});
+
+describe('ScenarioEditor node tabs and restart', () => {
+  /** The editor on a running scenario, with node tabs that open and close. */
+  function Running(props: Partial<SampleEditorProps>) {
+    const { tabs, onOpenTab, onCloseTab } = useSampleTerminal(RUNNING_TABS.slice(0, 1));
+    return (
+      <SampleEditor
+        run={{ phase: 'running', record: false }}
+        terminalNodes={[{ name: 'plc-1', running: true }]}
+        terminalTabs={tabs}
+        onOpenTerminalTab={onOpenTab}
+        onCloseTerminalTab={onCloseTab}
+        initial={{ terminalOpen: true }}
+        {...props}
+      />
+    );
+  }
+  const renderRunning = (props: Partial<SampleEditorProps> = {}) =>
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <Running {...props} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+  /** The menu of plc-1, whose label also starts the names of its pins. */
+  const plcMenu = () => {
+    const canvas = within(screen.getByRole('region', { name: 'Topology canvas' }));
+    const [body] = canvas.getAllByRole('button', { name: /^plc-1/ });
+    if (!body) throw new Error('no plc-1');
+    fireEvent.contextMenu(body, { clientX: 320, clientY: 300 });
+    return screen.getByRole('menu', { name: 'Actions for plc-1', hidden: true });
+  };
+  const choose = async (name: string) => {
+    await userEvent.click(within(plcMenu()).getByRole('menuitem', { name, hidden: true }));
+  };
+
+  it('shows the shell or the log asked for on the canvas, also after its tab was closed', async () => {
+    renderRunning();
+    await choose('Shell');
+    expect(screen.getByRole('tab', { name: 'plc-1 shell', selected: true })).toBeTruthy();
+    await choose('Logs');
+    expect(screen.getByRole('tab', { name: 'plc-1 logs', selected: true })).toBeTruthy();
+    screen.getByRole('tab', { name: 'plc-1 logs' }).focus();
+    await userEvent.keyboard('{Delete}');
+    expect(screen.queryByRole('tab', { name: 'plc-1 logs' })).toBeNull();
+    await choose('Logs');
+    expect(screen.getByRole('tab', { name: 'plc-1 logs', selected: true })).toBeTruthy();
+    await choose('Shell');
+    expect(screen.getAllByRole('tab', { name: /^plc-1 shell/ })).toHaveLength(1);
+  });
+
+  it('restarts a node from its menu, only while the scenario runs', async () => {
+    const onRestartNode = vi.fn();
+    const { unmount } = renderRunning({ onRestartNode });
+    await choose('Restart node');
+    expect(onRestartNode).toHaveBeenCalledExactlyOnceWith('plc-1');
+    expect(screen.queryByRole('dialog', { name: 'Restart plc-1?' })).toBeNull();
+    unmount();
+    renderRunning({ onRestartNode, run: { phase: 'stopping', record: false } });
+    expect(within(plcMenu()).queryByRole('menuitem', { name: 'Restart node', hidden: true })).toBeNull();
+  });
+});
+
 describe('ScenarioEditor header', () => {
   it('names the scenario as the page heading and offers the stopped actions', async () => {
     const onDeploy = vi.fn();
@@ -63,8 +220,18 @@ describe('ScenarioEditor header', () => {
     expect(screen.getByRole('button', { name: 'Build images' })).toBeTruthy();
   });
 
-  it('replaces the switch with a fixed mark when an actor node records every run', () => {
-    renderEditor({ run: { phase: 'stopped', record: true, actorNode: 'kali-agent' } });
+  it('shows after a failed run whether Deploy again records, and lets it change', async () => {
+    const onRecordChange = vi.fn();
+    renderEditor({ run: { phase: 'failed', record: true }, actions: { ...NO_ACTIONS, onRecordChange } });
+    expect(screen.getByRole('button', { name: 'Deploy again' })).toBeTruthy();
+    const record = screen.getByRole<HTMLInputElement>('switch', { name: 'Record run' });
+    expect(record.checked).toBe(true);
+    await userEvent.click(record);
+    expect(onRecordChange).toHaveBeenCalledWith(false);
+  });
+
+  it.each(['stopped', 'failed'] as const)('says that an actor node records every run, when %s', (phase) => {
+    renderEditor({ run: { phase, record: true, actorNode: 'kali-agent' } });
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.getByText('Always recorded')).toBeTruthy();
   });
@@ -127,28 +294,32 @@ describe('ScenarioEditor panels', () => {
 });
 
 describe('ScenarioEditor library', () => {
+  /** The groups of the library, in order. */
+  const groups = () =>
+    within(screen.getByRole('complementary', { name: 'Node library' })).getAllByRole<HTMLDetailsElement>(
+      'group',
+    );
+  /** Whether the group titled Control is open. */
+  const controlOpen = () => groups().find((g) => within(g).queryByText('Control'))?.open;
+
   it('groups types by category, with My nodes last, and remembers closed groups', async () => {
     const { unmount } = renderEditor();
     const library = screen.getByRole('complementary', { name: 'Node library' });
-    const groups = [...library.querySelectorAll('summary')].map((g) => g.textContent);
-    expect(groups[0]).toMatch(/^Field/);
-    expect(groups[groups.length - 1]).toMatch(/^My nodes/);
+    const titles = groups().map((g) => g.textContent);
+    expect(titles[0]).toMatch(/^Field/);
+    expect(titles.at(-1)).toMatch(/^My nodes/);
     expect(within(library).getByRole('button', { name: 'OpenPLC' })).toBeTruthy();
     // A type of the user's own with a category sits with its peers; one without, in My nodes.
     const groupOf = (name: string) =>
-      within(library)
-        .getAllByRole('group')
-        .find((g) => within(g).queryByRole('button', { name }))?.textContent;
+      groups().find((g) => within(g).queryByRole('button', { name }))?.textContent;
     expect(groupOf('Lab router')).toMatch(/^Network/);
     expect(groupOf('Caldera')).toMatch(/^My nodes/);
     // Closing Control hides its types and survives a remount.
-    const control = within(library).getByText('Control').closest('summary');
-    if (!control) throw new Error('no Control summary');
-    await userEvent.click(control);
+    expect(controlOpen()).toBe(true);
+    await userEvent.click(within(library).getByText('Control'));
     unmount();
     renderEditor();
-    const details = screen.getByText('Control').closest('details');
-    expect(details?.open).toBe(false);
+    expect(controlOpen()).toBe(false);
   });
 
   it('searches every group, closed ones included, and offers to clear a search with no match', async () => {
@@ -156,7 +327,7 @@ describe('ScenarioEditor library', () => {
     renderEditor();
     const search = screen.getByRole('searchbox', { name: 'Search node types' });
     await userEvent.type(search, 'openplc');
-    expect(screen.getByText('Control').closest('details')?.open).toBe(true);
+    expect(controlOpen()).toBe(true);
     await userEvent.clear(search);
     await userEvent.type(search, 'zzz');
     expect(screen.getByText('No node types match "zzz"')).toBeTruthy();
@@ -273,6 +444,44 @@ describe('ScenarioEditor run', () => {
     ).toBeTruthy();
   });
 
+  /** Double clicks the first link of the sample canvas, which the canvas has clean. */
+  const openFirstLink = () => {
+    const link = document.querySelector('.sc-topo-hit');
+    if (!link) throw new Error('the sample has links');
+    fireEvent.doubleClick(link);
+  };
+
+  it('changes a running link from its dialog, by the deployed values and not the canvas ones', async () => {
+    const onConditionLink = vi.fn(() => Promise.resolve());
+    const ends = { a: { node: 'sw-1', iface: 'eth1' }, b: { node: 'plc-1', iface: 'eth1' } };
+    const deployed = { ...ends, aToB: { delayMs: 40 } };
+    renderEditor({
+      run: { phase: 'running', record: false },
+      onConditionLink,
+      liveLinks: [{ deployed, current: { ...deployed, bToA: { rateBitsPerSec: 64_000 } } }],
+    });
+    const undo = screen.getByRole('button', { name: /^Undo/ });
+    const before = undo.outerHTML;
+    openFirstLink();
+    const dialog = await screen.findByRole('dialog', { name: /^Running link/, hidden: true });
+    expect(within(dialog).getByText('Scenario: 40 ms')).toBeTruthy();
+    expect(within(dialog).getByText("The link has other values than the scenario's.")).toBeTruthy();
+    const [loss] = within(dialog).getAllByRole('textbox', { name: /Loss/, hidden: true });
+    if (!loss) throw new Error('the dialog has a Loss field');
+    await userEvent.type(loss, '5');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Apply now', hidden: true }));
+    expect(onConditionLink).toHaveBeenCalledWith(ends.a, { aToB: { delayMs: 40, lossPercent: 5 } });
+    // The scenario is untouched: Undo stays as it was
+    expect(undo.outerHTML).toBe(before);
+  });
+
+  it('shows a link the deployed scenario does not have as the canvas has it, read only', async () => {
+    renderEditor({ run: { phase: 'running', record: false }, onConditionLink: () => Promise.resolve() });
+    openFirstLink();
+    const dialog = await screen.findByRole('dialog', { name: /^Link sw-1/, hidden: true });
+    expect(within(dialog).queryByRole('button', { name: 'Apply now', hidden: true })).toBeNull();
+  });
+
   it('opens the terminal on the deploy log when a deploy starts', () => {
     const { rerenderWith } = renderEditor({ terminalTabs: RUNNING_TABS });
     expect(screen.queryByRole('tablist')).toBeNull();
@@ -298,6 +507,16 @@ describe('ScenarioEditor run', () => {
     const canvas = screen.getByRole('region', { name: 'Topology canvas' });
     await userEvent.click(within(canvas).getByRole('button', { name: 'Build images' }));
     expect(onBuild).toHaveBeenCalledOnce();
+  });
+
+  it('says why the observer paused the scenario, with the way to free space', () => {
+    const paused = { phase: 'paused', record: true } as const;
+    const { rerenderWith } = renderEditor({ run: { ...paused, pauseReason: 'the disk has 1.9 GiB free' } });
+    const canvas = screen.getByRole('region', { name: 'Topology canvas' });
+    expect(within(canvas).getByText('Paused: the disk of the recorded runs is nearly full.')).toBeTruthy();
+    expect(within(canvas).getByText(/the disk has 1.9 GiB free/)).toBeTruthy();
+    rerenderWith({ run: paused });
+    expect(within(canvas).queryByText(/nearly full/)).toBeNull();
   });
 
   it('keeps edits locally when the backend is down, and retries on request', async () => {
@@ -345,10 +564,7 @@ describe('ScenarioEditor drawing and view', () => {
   it('offers the six drawing tools with their keys, and says why Image is not available', async () => {
     renderEditor({ files: ['plc/main.st'] });
     await userEvent.click(screen.getByRole('button', { name: 'Draw' }));
-    const menu = screen
-      .getByRole('menuitem', { name: /^Area/, hidden: true })
-      .closest<HTMLElement>('[role="menu"]');
-    if (!menu) throw new Error('no Draw menu');
+    const menu = screen.getByRole('menu', { name: 'Draw' });
     const items = within(menu).getAllByRole('menuitem', { hidden: true });
     expect(items.map((i) => i.querySelector('kbd')?.textContent)).toEqual(['A', 'B', 'F', 'T', 'G', 'I']);
     const image = screen.getByRole('menuitem', { name: /Image/, hidden: true });
@@ -359,11 +575,11 @@ describe('ScenarioEditor drawing and view', () => {
   });
 
   it('shows the overlays the View menu turns on and remembers the choice in the browser', async () => {
-    const first = renderEditor();
+    const { unmount } = renderEditor();
     await userEvent.click(screen.getByRole('button', { name: 'View' }));
     await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Link legend', hidden: true }));
     expect(screen.getByRole('region', { name: 'Legend' })).toBeTruthy();
-    first.unmount();
+    unmount();
     renderEditor();
     expect(screen.getByRole('region', { name: 'Legend' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Close legend' }));
@@ -392,6 +608,7 @@ describe('ScenarioEditorScreen', () => {
     manage: ScenarioManageCalls = sampleScenarioCalls(),
     at = '/scenarios/swat-s1',
     over: Partial<OpenScenario> = {},
+    runCalls: RunCalls = sampleRunCalls(),
   ) => {
     const opened = {
       ...sampleOpened({ id: 'swat-s1', name: 'Water treatment, stage 1', phase: 'stopped' }),
@@ -402,7 +619,7 @@ describe('ScenarioEditorScreen', () => {
         opened={opened}
         onReload={() => undefined}
         manage={manage}
-        runCalls={sampleRunCalls()}
+        runCalls={runCalls}
         connectShell={fakeShell}
       />
     );
@@ -436,6 +653,49 @@ describe('ScenarioEditorScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
     await userEvent.click(screen.getByRole('menuitem', { name: new RegExp(entry), hidden: true }));
   };
+
+  it('saves a type of the scenario to My nodes, with the files it needs, and offers it at once', async () => {
+    const type = create(NodeTypeSchema, {
+      id: 'field_probe',
+      node: { runtime: 'image', script: 'files/probe.py', ui: { label: 'Field probe' } },
+    });
+    const nodes = SAMPLE_MODEL.nodes.map((n) =>
+      n.node.name === 'plc-1' ? { ...n, node: { ...n.node, descriptor: type } } : n,
+    );
+    const saveType = vi.fn((t: NodeType) => Promise.resolve(libraryFromWire([t], () => DEFAULT_ICON)[0]));
+    renderScreen(undefined, undefined, { model: { ...SAMPLE_MODEL, nodes }, saveType });
+    const body = document.querySelector('[data-node="plc-1"] .sc-topo-node__body');
+    if (!body) throw new Error('no plc-1');
+    fireEvent.contextMenu(body, { clientX: 320, clientY: 300 });
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save to My nodes' }));
+    expect(saveType).toHaveBeenCalledWith(type);
+    expect((await screen.findAllByText('Saved Field probe to My nodes')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('A scenario that uses it needs files/probe.py.').length).toBeGreaterThan(0);
+    // The library has it, so there is nothing left to save.
+    fireEvent.contextMenu(body, { clientX: 320, clientY: 300 });
+    expect(screen.queryByRole('menuitem', { name: 'Save to My nodes' })).toBeNull();
+  });
+
+  it('offers no second shell on a running vm, and says why', async () => {
+    const [first] = SAMPLE_MODEL.nodes;
+    if (!first) throw new Error('no sample node');
+    const wire = create(NodeSchema, { name: 'vm-a', runtime: 'vm', vm: { disk: 'a.qcow2' } });
+    const model = {
+      ...SAMPLE_MODEL,
+      links: [],
+      nodes: [{ ...first, node: { ...first.node, name: 'vm-a', wire } }],
+    };
+    const calls = sampleRunCalls(0, ['vm-a']);
+    calls.held.phase = 'running';
+    renderScreen(undefined, undefined, { model }, calls);
+    expect(await screen.findByRole('button', { name: 'Stop scenario' })).toBeTruthy();
+    await userEvent.click(within(nodeMenu('vm-a')).getByRole('menuitem', { name: 'Shell', hidden: true }));
+    expect(screen.getByRole('tab', { name: 'vm-a shell', selected: true })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
+    const entry = screen.getByRole('menuitem', { name: /^New vm-a shell/, hidden: true });
+    expect(entry.getAttribute('aria-disabled')).toBe('true');
+    expect(entry.textContent).toContain('A VM has one console');
+  });
 
   it('saves the canvas before it leaves for another page', async () => {
     const save = vi.fn(() => Promise.resolve());
@@ -688,7 +948,7 @@ describe('ScenarioEditorScreen', () => {
 
   it('saves the details at the newest revision and records the one the write made', async () => {
     const edit = vi.fn(() => Promise.resolve('r2'));
-    const opened = renderScreen({ ...sampleScenarioCalls(), edit });
+    const { revisions } = renderScreen({ ...sampleScenarioCalls(), edit });
     await more('Edit details');
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(/Description/), 'Intake');
@@ -700,7 +960,7 @@ describe('ScenarioEditorScreen', () => {
       description: 'Intake',
       icon: '',
     });
-    expect(opened.revisions.latest('r1')).toBe('r2');
+    expect(revisions.latest('r1')).toBe('r2');
   });
 
   it('exports with the secrets only when asked, and duplicates under a new id', async () => {

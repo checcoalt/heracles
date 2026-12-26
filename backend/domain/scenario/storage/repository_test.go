@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,7 +21,7 @@ func writeScenarioDir(t *testing.T, root, id string) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	body := "signals:\n  - id: s\n"
+	body := "nodes:\n  - {name: solo, image: \"alpine:3.20\"}\n"
 	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(body), 0o600); err != nil {
 		t.Fatalf("write descriptor: %v", err)
 	}
@@ -48,6 +49,24 @@ func TestIDs(t *testing.T) {
 	}
 	if len(ids) != 2 || ids[0] != "alpha" || ids[1] != "bravo" {
 		t.Fatalf("IDs() = %v, want [alpha bravo]", ids)
+	}
+}
+
+// TestIDsKeepsAnUnreadableScenario checks a scenario whose descriptor cannot be
+// looked at, for any reason but its absence, keeps its place.
+func TestIDsKeepsAnUnreadableScenario(t *testing.T) {
+	root := t.TempDir()
+	writeScenarioDir(t, root, "locked")
+	if err := os.MkdirAll(filepath.Join(root, "odd"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "odd", "src"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer chmodRestore(t, filepath.Join(root, "locked"), 0)()
+	ids, err := NewRepository(root, t.TempDir(), t.TempDir(), nil).IDs(t.Context())
+	if err != nil || !slices.Equal(ids, []string{"locked", "odd"}) {
+		t.Fatalf("IDs() = %v, %v, want [locked odd]", ids, err)
 	}
 }
 
@@ -93,8 +112,8 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load(demo) = %v", err)
 	}
-	if len(sc.Signals) != 1 {
-		t.Fatalf("loaded scenario = %+v, want its signal", sc)
+	if len(sc.Nodes) != 1 {
+		t.Fatalf("loaded scenario = %+v, want its node", sc)
 	}
 
 	if _, err := r.Load(t.Context(), "../evil"); err == nil {
@@ -289,13 +308,14 @@ func TestShippedTypes(t *testing.T) {
 const minimalTypeBody = "# my box\nruntime: image\nimage: debian:12-slim\n"
 
 // TestCreateType checks CreateType persists the body verbatim in the custom
-// directory and that ListTypes immediately reports the new type.
+// directory and returns the revision ListTypes then reports the new type at.
 func TestCreateType(t *testing.T) {
 	typesDir := t.TempDir()
 	customDir := t.TempDir()
 	r := NewRepository(t.TempDir(), typesDir, customDir, nil)
 
-	if err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
+	rev, err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody))
+	if err != nil {
 		t.Fatalf("CreateType() = %v", err)
 	}
 	got, err := os.ReadFile(filepath.Join(customDir, "my_box.yaml"))
@@ -310,8 +330,8 @@ func TestCreateType(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTypes() = %v", err)
 	}
-	if len(types) != 1 || types[0].ID != "my_box" || !types[0].Custom {
-		t.Fatalf("ListTypes() = %+v, want [my_box, the user's]", types)
+	if len(types) != 1 || types[0].ID != "my_box" || !types[0].Custom || types[0].Revision != rev || rev == "" {
+		t.Fatalf("ListTypes() = %+v, want [my_box, the user's, at %q]", types, rev)
 	}
 }
 
@@ -321,12 +341,12 @@ func TestCreateTypeDuplicate(t *testing.T) {
 	typesDir := t.TempDir()
 	writeNodeType(t, filepath.Join(typesDir, "attack"), "kali.yaml", minimalTypeBody)
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir(), nil)
-	if err := r.CreateType(t.Context(), "mine", []byte(minimalTypeBody)); err != nil {
+	if _, err := r.CreateType(t.Context(), "mine", []byte(minimalTypeBody)); err != nil {
 		t.Fatalf("CreateType(mine) = %v", err)
 	}
 
 	for _, id := range []string{"kali", "mine"} {
-		if err := r.CreateType(t.Context(), id, []byte(minimalTypeBody)); !errors.Is(err, ErrTypeExists) {
+		if _, err := r.CreateType(t.Context(), id, []byte(minimalTypeBody)); !errors.Is(err, ErrTypeExists) {
 			t.Errorf("CreateType(%q) = %v, want ErrTypeExists", id, err)
 		}
 	}
@@ -341,7 +361,7 @@ func TestCreateTypeInvalid(t *testing.T) {
 
 	longID := strings.Repeat("a", 64)
 	for _, id := range []string{"", "9box", "My_Box", "-ab", "../evil", "a/b", longID} {
-		if err := r.CreateType(t.Context(), id, []byte(minimalTypeBody)); !errors.Is(err, scenario.ErrInvalidContent) {
+		if _, err := r.CreateType(t.Context(), id, []byte(minimalTypeBody)); !errors.Is(err, scenario.ErrInvalidContent) {
 			t.Errorf("CreateType(%q) should reject the id", id)
 		}
 	}
@@ -355,7 +375,7 @@ func TestCreateTypeInvalid(t *testing.T) {
 		"type reference":  "type: kali\n",
 	}
 	for what, body := range badBodies {
-		if err := r.CreateType(t.Context(), "my_box", []byte(body)); !errors.Is(err, scenario.ErrInvalidContent) {
+		if _, err := r.CreateType(t.Context(), "my_box", []byte(body)); !errors.Is(err, scenario.ErrInvalidContent) {
 			t.Errorf("CreateType with %s should be rejected", what)
 		}
 	}
@@ -370,7 +390,7 @@ func TestUpdateType(t *testing.T) {
 	typesDir := t.TempDir()
 	customDir := t.TempDir()
 	r := NewRepository(t.TempDir(), typesDir, customDir, nil)
-	if err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
+	if _, err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
 		t.Fatalf("CreateType() = %v", err)
 	}
 
@@ -415,7 +435,7 @@ func TestUpdateTypeInvalidBody(t *testing.T) {
 	typesDir := t.TempDir()
 	customDir := t.TempDir()
 	r := NewRepository(t.TempDir(), typesDir, customDir, nil)
-	if err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
+	if _, err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
 		t.Fatalf("CreateType() = %v", err)
 	}
 
@@ -428,13 +448,13 @@ func TestUpdateTypeInvalidBody(t *testing.T) {
 	}
 }
 
-// TestUpdateTypeRevision checks UpdateType refuses a missing or stale
+// TestUpdateTypeRevision checks UpdateType refuses an empty or stale
 // expected revision without touching the file, and that ListTypes reports
 // the revision an update must name.
 func TestUpdateTypeRevision(t *testing.T) {
 	customDir := t.TempDir()
 	r := NewRepository(t.TempDir(), t.TempDir(), customDir, nil)
-	if err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
+	if _, err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
 		t.Fatalf("CreateType() = %v", err)
 	}
 	types, err := r.ListTypes(t.Context())
@@ -443,11 +463,10 @@ func TestUpdateTypeRevision(t *testing.T) {
 	}
 
 	updated := []byte("runtime: image\nimage: alpine:3.20\n")
-	if _, err := r.UpdateType(t.Context(), "my_box", "", updated); !errors.Is(err, ErrTypeRevisionRequired) {
-		t.Fatalf("UpdateType(no revision) = %v, want ErrTypeRevisionRequired", err)
-	}
-	if _, err := r.UpdateType(t.Context(), "my_box", "stale", updated); !errors.Is(err, ErrTypeStale) {
-		t.Fatalf("UpdateType(stale revision) = %v, want ErrTypeStale", err)
+	for _, rev := range []string{"", "stale"} {
+		if _, err := r.UpdateType(t.Context(), "my_box", rev, updated); !errors.Is(err, ErrTypeStale) {
+			t.Fatalf("UpdateType(revision %q) = %v, want ErrTypeStale", rev, err)
+		}
 	}
 	got, err := os.ReadFile(filepath.Join(customDir, "my_box.yaml"))
 	if err != nil || string(got) != minimalTypeBody {
@@ -464,21 +483,20 @@ func TestTypeRevision(t *testing.T) {
 	}
 }
 
-// TestDeleteType checks DeleteType refuses a missing or stale revision and
+// TestDeleteType checks DeleteType refuses an empty or stale revision and
 // removes a custom type at its current one, after which ListTypes
 // no longer reports it and the id is free for re-creation.
 func TestDeleteType(t *testing.T) {
 	typesDir := t.TempDir()
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir(), nil)
-	if err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
+	if _, err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
 		t.Fatalf("CreateType() = %v", err)
 	}
 
-	if err := r.DeleteType(t.Context(), "my_box", ""); !errors.Is(err, ErrTypeRevisionRequired) {
-		t.Fatalf("DeleteType() without revision = %v, want ErrTypeRevisionRequired", err)
-	}
-	if err := r.DeleteType(t.Context(), "my_box", "stale"); !errors.Is(err, ErrTypeStale) {
-		t.Fatalf("DeleteType() with a stale revision = %v, want ErrTypeStale", err)
+	for _, rev := range []string{"", "stale"} {
+		if err := r.DeleteType(t.Context(), "my_box", rev); !errors.Is(err, ErrTypeStale) {
+			t.Fatalf("DeleteType(revision %q) = %v, want ErrTypeStale", rev, err)
+		}
 	}
 	if err := r.DeleteType(t.Context(), "my_box", typeRevision([]byte(minimalTypeBody))); err != nil {
 		t.Fatalf("DeleteType() = %v", err)
@@ -490,8 +508,31 @@ func TestDeleteType(t *testing.T) {
 	if len(types) != 0 {
 		t.Fatalf("ListTypes() after delete = %+v, want empty", types)
 	}
-	if err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
+	if _, err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
 		t.Fatalf("CreateType after delete = %v, want the id to be free again", err)
+	}
+}
+
+// TestTypeFile checks the file of a user's type is returned as it is on disk,
+// valid or not, and that an id that is no user's type is refused.
+func TestTypeFile(t *testing.T) {
+	typesDir, customDir := t.TempDir(), t.TempDir()
+	writeNodeType(t, filepath.Join(typesDir, "attack"), "kali.yaml", minimalTypeBody)
+	const byHand = "# written by hand\nui: {label: Mine}   # last things first\nruntime: [\n"
+	writeNodeType(t, customDir, "mine.yaml", byHand)
+	r := NewRepository(t.TempDir(), typesDir, customDir, nil)
+
+	path, text, err := r.TypeFile(t.Context(), "mine")
+	if err != nil || string(text) != byHand || path != filepath.Join(customDir, "mine.yaml") {
+		t.Fatalf("TypeFile(mine) = %q, %q, %v; want the file as written", path, text, err)
+	}
+	for _, id := range []string{"absent", "kali"} {
+		if _, _, err := r.TypeFile(t.Context(), id); !errors.Is(err, ErrTypeNotFound) {
+			t.Errorf("TypeFile(%q) = %v, want ErrTypeNotFound", id, err)
+		}
+	}
+	if _, _, err := r.TypeFile(t.Context(), "../mine"); !errors.Is(err, scenario.ErrInvalidContent) {
+		t.Errorf("TypeFile(../mine) = %v, want ErrInvalidContent", err)
 	}
 }
 

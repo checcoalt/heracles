@@ -133,7 +133,7 @@ service ManagementService {
   // is a built-in type's. A type is a shared template: its values are public.
   rpc ListNodeTypes(ListNodeTypesRequest) returns (ListNodeTypesResponse);
   // CreateNodeType adds a node type of the user's own to the shared library,
-  // validated whole before anything is written.
+  // validated whole before anything is written, and returns its revision.
   // It refuses an id any library type already has, built-in types
   // included: types resolve by id alone.
   rpc CreateNodeType(CreateNodeTypeRequest) returns (CreateNodeTypeResponse);
@@ -144,13 +144,12 @@ service ManagementService {
   // client read it) fails with ABORTED and writes nothing. Only a type of
   // the user's own can be updated: a built-in type is reported as not found,
   // never modified, and the user's file with a built-in type's id fails with
-  // ALREADY_EXISTS. Scenarios keep the definition they carry.
+  // ALREADY_EXISTS. Scenarios keep the definition they carry. The file is
+  // written whole: comments and key order put in it by hand are lost.
   rpc UpdateNodeType(UpdateNodeTypeRequest) returns (UpdateNodeTypeResponse);
-  // RenderNodeType returns the YAML a CreateNodeType or UpdateNodeType of
-  // the same id and node would store, and writes nothing. It refuses what
-  // they refuse as invalid, with the same INVALID_ARGUMENT messages; it does
-  // not check that the id is free or that a revision is current.
-  rpc RenderNodeType(RenderNodeTypeRequest) returns (RenderNodeTypeResponse);
+  // GetNodeTypeFile returns the file of a node type of the user's own as it is
+  // on disk, valid or not. A built-in type is reported as not found.
+  rpc GetNodeTypeFile(GetNodeTypeFileRequest) returns (GetNodeTypeFileResponse);
   // DeleteNodeType removes a user-authored node type, provided
   // expected_revision is the type's current revision, with UpdateNodeType's
   // errors, except that the user's file with a built-in type's id is removed.
@@ -180,13 +179,21 @@ service ManagementService {
   // them, declare in their code, read from the scenario's sources at rest: a
   // script's SENSORS and ACTUATORS or INPUTS and OUTPUTS constants, an FMU's
   // input and output variables, an OpenPLC program's supported located
-  // variables (or the node's authored io map). Code that does not say (a
+  // variables (or the node's authored io map). An input that a binding of the
+  // node writes is left out, as the node does not take it from the field bus.
+  // Code that does not say (a
   // missing file, no constants, a malformed literal, an unreadable FMU, an
   // OpenPLC project that does not compile) is that node's error. An OpenPLC
   // Editor project is compiled, unless its result is remembered, which may
   // build the openplc-runner image first. A node the scenario lacks is
   // NOT_FOUND; a Docker daemon the compile cannot reach is UNAVAILABLE.
   rpc ListNodeSignals(ListNodeSignalsRequest) returns (ListNodeSignalsResponse);
+  // RenderNetworkScript returns the script a deploy would run on a network node
+  // with the device configuration of the request, which need not be saved. The
+  // keys and passwords of its fields are "[REDACTED]" in it; custom_lines are as
+  // written. A configuration PutTopology would refuse is
+  // INVALID_ARGUMENT.
+  rpc RenderNetworkScript(RenderNetworkScriptRequest) returns (RenderNetworkScriptResponse);
   // DownloadScenarioFile streams the bytes of one file of any size, in fixed
   // chunks like Export; an empty file has none.
   rpc DownloadScenarioFile(DownloadScenarioFileRequest) returns (stream DownloadScenarioFileResponse);
@@ -211,26 +218,25 @@ service ManagementService {
   // [paths] vm_dir): the flat, global directory a vm node's `disk` field
   // names by file name. Each image says what it is (its format, read from
   // its first bytes), what a vm node can use it as and, when a use is
-  // missing, why and what fixes it, then the node types and scenarios that
-  // use it. An image that cannot be read is listed as unreadable and never
-  // fails the listing. The response also carries the library's folder, its
-  // filesystem's size and free space, the largest image an upload may store
-  // and whether the host can run vm nodes under KVM.
+  // missing, why and what fixes it. An image that cannot be read is listed as
+  // unreadable and never fails the listing. The response also carries the
+  // library's folder, its filesystem's size and free space and the largest
+  // image an upload may store.
   rpc ListVMImages(ListVMImagesRequest) returns (ListVMImagesResponse);
-  // InspectVMImage judges a file before it is uploaded to the vm/ library:
-  // from its first bytes it returns the verdict ListVMImages gives a stored
-  // image (format, virtual size, uses, problem, fix), and from the name the
-  // upload would get, whether BeginUpload would accept it. A name that is
-  // invalid or taken is reported in the response, never as an error, so a
-  // client shows the verdict and the name's problem together. The header
-  // is at most 65536 bytes (64 KiB), all a verdict reads: the first 64 KiB
-  // of the file, or the whole file when it is shorter; a longer one fails
-  // with INVALID_ARGUMENT. Nothing is stored.
+  // ListVMImageUsers returns every node type of the shared library and every
+  // scenario whose vm nodes name images of the vm/ library. One that does not
+  // load is listed with the reason: whether it uses an image is not known. It
+  // reads every scenario as it is saved, without the trash: an image that a
+  // running scenario mounts and its saved sources do not name has no user.
+  rpc ListVMImageUsers(ListVMImageUsersRequest) returns (ListVMImageUsersResponse);
+  // InspectVMImage judges a file before it is uploaded to the vm/ library: from
+  // its first bytes it returns the verdict ListVMImages gives a stored image.
+  // Nothing is stored; BeginUpload is what accepts or refuses the image's name.
   rpc InspectVMImage(InspectVMImageRequest) returns (InspectVMImageResponse);
-  // DeleteVMImage removes a disk image from the shared vm/ library. It does
-  // not chase references: a scenario with a node still naming the image is
-  // refused its next deploy, and ControlService.CheckScenario reports it
-  // (vm_image_missing).
+  // DeleteVMImage removes a disk image ListVMImages lists; any other name is
+  // NOT_FOUND. It does not chase references: a scenario with a node still
+  // naming the image is refused its next deploy, and
+  // ControlService.CheckScenario reports it (vm_image_missing).
   rpc DeleteVMImage(DeleteVMImageRequest) returns (DeleteVMImageResponse);
 }
 
@@ -500,15 +506,17 @@ message CreateNodeTypeRequest {
   // field references and the name of its file in custom_node_types_dir.
   string id = 1;
   // node is the complete type definition: runtime, image source, runtime
-  // blocks, ui metadata. Its name is ignored -- a type file carries none, the
-  // referencing scenario node supplies it -- and the server renders the stored
-  // YAML, so the on-disk format has one author.
-  Node node = 3;
+  // blocks, ui metadata. Its id, name, type and configured are ignored: they
+  // belong to a placed node. A path under files/ is one of the scenario that
+  // uses the type, which must have the file.
+  Node node = 2;
 }
 
-// CreateNodeTypeResponse is the (empty) reply for CreateNodeType; success is
-// the absence of an error, and ListNodeTypes then lists the new type.
-message CreateNodeTypeResponse {}
+// CreateNodeTypeResponse is the reply for CreateNodeType.
+message CreateNodeTypeResponse {
+  // revision is the new type's revision.
+  string revision = 1;
+}
 
 // UpdateNodeTypeRequest names the user-authored type to replace and carries
 // its full new definition; this is a whole-document replace, not a patch.
@@ -517,9 +525,9 @@ message UpdateNodeTypeRequest {
   string id = 1;
   // node is the complete replacement definition; same rules as
   // CreateNodeTypeRequest.node.
-  Node node = 3;
+  Node node = 2;
   // expected_revision is the NodeType.revision the client last saw; required.
-  string expected_revision = 4;
+  string expected_revision = 3;
 }
 
 // UpdateNodeTypeResponse is the reply for UpdateNodeType.
@@ -528,21 +536,19 @@ message UpdateNodeTypeResponse {
   string revision = 1;
 }
 
-// RenderNodeTypeRequest carries the type definition to render.
-message RenderNodeTypeRequest {
-  // id is the type's identifier, under CreateNodeTypeRequest.id's rules. When
-  // it names an existing user-authored type the answer is what an
-  // UpdateNodeType of it would store, otherwise what a CreateNodeType would.
+// GetNodeTypeFileRequest names the user-authored type whose file to read.
+message GetNodeTypeFileRequest {
+  // id is the type's identifier.
   string id = 1;
-  // node is the complete type definition; same rules as
-  // CreateNodeTypeRequest.node.
-  Node node = 2;
 }
 
-// RenderNodeTypeResponse carries the rendered type file.
-message RenderNodeTypeResponse {
-  // yaml is the text of the type's <id>.yaml file as a save would write it.
+// GetNodeTypeFileResponse is a node type's file as it is on disk.
+message GetNodeTypeFileResponse {
+  // yaml is the file's text, comments included.
   string yaml = 1;
+  // path is where the file is, under custom_node_types_dir as the
+  // configuration names it.
+  string path = 2;
 }
 
 // DeleteNodeTypeRequest names the user-authored type to remove.
@@ -762,10 +768,6 @@ message ListVMImagesResponse {
   // folder is the vm/ library's directory on the host, as the configuration
   // names it ([paths] vm_dir), for the commands a client shows.
   string folder = 5;
-  // kvm_usable reports whether this host can run a vm node under KVM, as the
-  // last run of the diagnostics' kvm check found the KVM device; true before a
-  // run could tell. When false, a vm node starts only with `accel: emulated`.
-  bool kvm_usable = 6;
 }
 
 // VMImage is one disk image file in the shared vm/ library, referenced by a
@@ -773,41 +775,41 @@ message ListVMImagesResponse {
 message VMImage {
   // name is the image's file name under the vm/ library, e.g. "debian12.qcow2".
   string name = 1;
-  // size_bytes is the file's size on disk.
+  // size_bytes is the file's length.
   int64 size_bytes = 2;
   // modified_at is when the file was last modified.
   google.protobuf.Timestamp modified_at = 3;
-  // used_by lists what names this image as a vm disk, usb image or initrd: the node
-  // types of the shared library first, then the scenarios, each sorted by
-  // id. A scenario is listed when one of its nodes, as it resolves against
-  // its type, names the image.
-  repeated VMImageUser used_by = 4;
-  // format is what the file is, read from its first bytes and never from
-  // its name; VM_IMAGE_FORMAT_UNKNOWN when it is too short to tell or could
-  // not be read.
-  VMImageFormat format = 5;
+  // verdict is what the file is and what a vm node can use it as.
+  VMImageVerdict verdict = 4;
+  // unreadable is set when the backend could not read the file at all
+  // (permissions, a link that leaves the library, not a regular file); the
+  // verdict's problem then says which.
+  bool unreadable = 5;
+}
+
+// VMImageVerdict is what a file's first bytes say it is, never its name.
+message VMImageVerdict {
+  // format is VM_IMAGE_FORMAT_UNKNOWN when the file is too short to tell or
+  // could not be read.
+  VMImageFormat format = 1;
   // format_text names the format for a person, e.g. "qcow2 v3",
   // "ELF 32-bit i386, multiboot" or
   // "Linux kernel (bzImage, boot protocol 2.15)".
-  string format_text = 6;
+  string format_text = 2;
   // virtual_size_bytes is the guest's disk size, for a qcow2; 0 when the
   // format has none.
-  int64 virtual_size_bytes = 7;
+  int64 virtual_size_bytes = 3;
   // usable_as lists what a vm node can use the file as; empty when nothing.
-  repeated VMImageRole usable_as = 8;
+  repeated VMImageRole usable_as = 4;
   // problem is one English sentence on why a use is missing, with the
   // remedy, or on what a use the file has still needs from the node; empty
   // when nothing needs saying. It can be set next to a non-empty usable_as
   // (an ISO is a USB stick, never a disk; a Linux kernel needs its own
   // initramfs).
-  string problem = 9;
+  string problem = 5;
   // fix is the operation that repairs problem; unspecified when there is no
   // problem or no single command repairs it.
-  VMImageFix fix = 10;
-  // unreadable is set when the backend could not read the file at all
-  // (permissions, a link that leaves the library, not a regular file);
-  // problem then says which.
-  bool unreadable = 11;
+  VMImageFix fix = 6;
 }
 
 // VMImageFormat is the format of a vm/ library file.
@@ -866,6 +868,15 @@ enum VMImageFix {
   VM_IMAGE_FIX_DECOMPRESS = 3;
 }
 
+// ListVMImageUsersRequest takes no parameters: the answer covers every image.
+message ListVMImageUsersRequest {}
+
+// ListVMImageUsersResponse is who uses the images of the vm/ library.
+message ListVMImageUsersResponse {
+  // users are the node types, then the scenarios, each sorted by id.
+  repeated VMImageUser users = 1;
+}
+
 // VMImageUserKind is what kind of object uses a disk image.
 enum VMImageUserKind {
   VM_IMAGE_USER_KIND_UNSPECIFIED = 0;
@@ -877,7 +888,8 @@ enum VMImageUserKind {
   VM_IMAGE_USER_KIND_SCENARIO = 2;
 }
 
-// VMImageUser is one node type or scenario that uses a disk image.
+// VMImageUser is one node type or scenario that uses disk images, or that
+// could not be read.
 message VMImageUser {
   VMImageUserKind kind = 1;
   // id is the node type's or the scenario's identifier.
@@ -885,30 +897,24 @@ message VMImageUser {
   // name is the display name: a node type's ui label, a scenario's name;
   // empty when it has none.
   string name = 3;
+  // images are the names it gives as a vm disk, usb image or initrd, once
+  // each; a scenario's are those of its nodes, as they resolve against their
+  // types. A path under files/ is not one: it is the scenario's own file.
+  repeated string images = 4;
+  // load_error says why it could not be read; it then has no images.
+  string load_error = 5;
 }
 
 // InspectVMImageRequest carries what an upload preview knows of a file.
 message InspectVMImageRequest {
-  // name is the file name the upload would store the image under; it may
-  // be empty or invalid, which the response then says.
-  string name = 1;
   // header is the file's first bytes: its first 65536 (64 KiB), or the
-  // whole file when it is shorter. More is INVALID_ARGUMENT.
-  bytes header = 2;
+  // whole file when it is shorter. Bytes after those are not looked at.
+  bytes header = 1;
 }
 
 // InspectVMImageResponse is the verdict on a file not uploaded yet.
 message InspectVMImageResponse {
-  // image is the verdict, as ListVMImages would give it once the file is
-  // stored: name (the request's), format, format_text, virtual_size_bytes,
-  // usable_as, problem and fix are set; size_bytes, modified_at, used_by
-  // and unreadable are not, since no file is stored.
-  VMImage image = 1;
-  // name_problem is why BeginUpload would refuse the name, in the words of
-  // its error: empty, not a bare file name, starting with ".", with spaces at
-  // its ends or control characters, or already an image's. Empty when the name
-  // is valid and free.
-  string name_problem = 2;
+  VMImageVerdict verdict = 1;
 }
 
 // DeleteVMImageRequest names the disk image to remove.
@@ -955,6 +961,18 @@ message ListNodeSignalsRequest {
 message ListNodeSignalsResponse {
   // nodes has one entry per node asked for, in the scenario's order.
   repeated NodeSignals nodes = 1;
+}
+
+// RenderNetworkScriptRequest carries the device configuration to render.
+message RenderNetworkScriptRequest {
+  // network_device is the node's Node.network_device; required.
+  NetworkDeviceConfig network_device = 1;
+}
+
+// RenderNetworkScriptResponse carries the rendered script.
+message RenderNetworkScriptResponse {
+  // script is the /bin/sh script.
+  string script = 1;
 }
 
 // NodeSignals is the signals of one node of a scenario.

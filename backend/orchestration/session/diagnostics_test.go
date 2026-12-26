@@ -2,9 +2,12 @@ package session
 
 import (
 	"errors"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"heracles/backend/adapters/docker"
 	"heracles/backend/schema"
@@ -37,7 +40,7 @@ func TestStatus(t *testing.T) {
 		s, mgr := deployedSession(t, &recordingDeployer{}, &recordingLinker{})
 		s.run = openTestRun(t, t.TempDir())
 		id, _ := mgr.ContainerID("plc1")
-		want := NodeStatus{Name: "plc1", Image: "image of " + id, State: string(docker.StatusRunning), IP: "172.30.0.2"}
+		want := NodeStatus{Name: "plc1", Image: "image of " + id, State: string(docker.StatusRunning), Uptime: time.Minute, IP: "172.30.0.2"}
 		if st := statusOf(t, s); st.Phase != PhaseRunning || st.RunID != s.run.ID || st.Nodes[0] != want {
 			t.Fatalf("Status = %+v, want running in its run, with %+v", st, want)
 		}
@@ -74,15 +77,14 @@ func TestStatus(t *testing.T) {
 	})
 }
 
-// TestMetrics checks a node's container stats come back under its name, and
-// that a stats failure and an unknown node are errors.
+// TestMetrics checks a node's container stats come back, and that a stats failure,
+// a container that vanished and an unknown node are errors.
 func TestMetrics(t *testing.T) {
-	dep := &recordingDeployer{stats: docker.ContainerMetrics{CPUPercent: 12.5, MemBytes: 1 << 20, MemLimitBytes: 1 << 30, UptimeSeconds: 42}}
+	dep := &recordingDeployer{stats: docker.ContainerMetrics{CPUPercent: 12.5, MemBytes: 1 << 20, MemLimitBytes: 1 << 30}}
 	s, _ := deployedSession(t, dep, &recordingLinker{})
 	got, err := s.Metrics(t.Context(), "plc1")
-	want := NodeMetrics{Node: "plc1", CPUPercent: 12.5, MemBytes: 1 << 20, MemLimitBytes: 1 << 30, UptimeSeconds: 42}
-	if err != nil || got != want {
-		t.Fatalf("Metrics = %+v, %v; want %+v", got, err, want)
+	if err != nil || got != dep.stats {
+		t.Fatalf("Metrics = %+v, %v; want %+v", got, err, dep.stats)
 	}
 	if _, err := s.Metrics(t.Context(), "ghost"); !errors.Is(err, ErrNodeNotFound) {
 		t.Fatalf("Metrics of an unknown node = %v, want ErrNodeNotFound", err)
@@ -91,20 +93,41 @@ func TestMetrics(t *testing.T) {
 	if _, err := s.Metrics(t.Context(), "plc1"); !errors.Is(err, dep.statsErr) {
 		t.Fatalf("Metrics = %v, want the stats error", err)
 	}
+	dep.statsErr = cerrdefs.ErrNotFound
+	if _, err := s.Metrics(t.Context(), "plc1"); !errors.Is(err, ErrNodeNotRunning) {
+		t.Fatalf("Metrics of a vanished container = %v, want ErrNodeNotRunning", err)
+	}
 }
 
-// TestSignalDiagnostics checks a declared signal is read from the signal
-// bus once the nodes are deployed, and an unknown one is ErrSignalNotFound.
-func TestSignalDiagnostics(t *testing.T) {
-	if _, err := newTestSession(oneSignalScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{}).SignalDiagnostics("s"); !errors.Is(err, ErrNotRunning) {
-		t.Fatalf("SignalDiagnostics before the deploy = %v, want ErrNotRunning", err)
+// TestReadSignals checks the signals of the scenario are read from the signal bus once
+// the nodes are deployed, all of them or those asked for, and an unknown one is
+// ErrSignalNotFound.
+func TestReadSignals(t *testing.T) {
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{
+		Name: "plc", Runtime: schema.RuntimeOpenPLC,
+		OpenPLC: &schema.OpenPLCSource{IO: map[string]string{"s": "%QD0", "other": "%QD1"}, Outputs: []string{"s", "other"}},
+	}}}}
+	if _, err := newTestSession(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{}).ReadSignals(nil); !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("ReadSignals before the deploy = %v, want ErrNotRunning", err)
 	}
-	s, _ := runningSession(t, oneSignalScenario(), &recordingDeployer{}, &recordingLinker{})
-	if got, err := s.SignalDiagnostics("s"); err != nil || got != (SignalDiagnostics{}) {
-		t.Fatalf("SignalDiagnostics(s) = %+v, %v; want its initial value", got, err)
+	s, _ := runningSession(t, sc, &recordingDeployer{}, &recordingLinker{})
+	for name, tc := range map[string]struct {
+		ids  []string
+		want []string
+	}{
+		"all":   {nil, []string{"other", "s"}},
+		"asked": {[]string{"s"}, []string{"s"}},
+	} {
+		got, err := s.ReadSignals(tc.ids)
+		if err != nil || !slices.Equal(slices.Sorted(maps.Keys(got)), tc.want) {
+			t.Fatalf("%s: ReadSignals(%v) = %+v, %v; want %v", name, tc.ids, got, err, tc.want)
+		}
+		if got["s"].Seq != 0 {
+			t.Fatalf("%s: s = %+v, want it never written", name, got["s"])
+		}
 	}
-	if _, err := s.SignalDiagnostics("ghost"); !errors.Is(err, ErrSignalNotFound) {
-		t.Fatalf("SignalDiagnostics(ghost) = %v, want ErrSignalNotFound", err)
+	if _, err := s.ReadSignals([]string{"s", "ghost"}); !errors.Is(err, ErrSignalNotFound) || !strings.Contains(err.Error(), "ghost") {
+		t.Fatalf("ReadSignals(s, ghost) = %v, want ErrSignalNotFound naming ghost", err)
 	}
 }
 
@@ -115,7 +138,6 @@ func TestSummarize(t *testing.T) {
 	sc := &schema.Scenario{
 
 		Topology: schema.Topology{
-			Signals: []schema.Signal{{ID: "s1"}, {ID: "s2"}},
 			Nodes: []schema.Node{
 				{Name: "a", Type: "plant", Category: "field", Runtime: schema.RuntimePlant},
 				{Name: "b", Type: "plant", Category: "tools", Runtime: schema.RuntimePlant},
@@ -150,7 +172,7 @@ func TestSummarize(t *testing.T) {
 // TestStatusOfAStoppedSession checks a status after the session ended names
 // its final phase.
 func TestStatusOfAStoppedSession(t *testing.T) {
-	s := newTestSession(oneSignalScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{})
+	s := newTestSession(&schema.Scenario{}, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 	stop := runSession(t, s)
 	if err := stop(); err != nil {
 		t.Fatalf("Run: %v", err)

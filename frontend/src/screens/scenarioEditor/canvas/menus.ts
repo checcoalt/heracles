@@ -1,9 +1,11 @@
 import type { MenuEntry } from '../../../components';
 import {
+  AssistantIcon,
   DownloadIcon,
   DuplicateIcon,
   FitIcon,
   LogIcon,
+  MonitorIcon,
   PlusIcon,
   RerunIcon,
   RestoreIcon,
@@ -11,11 +13,13 @@ import {
   SnapshotIcon,
   TerminalIcon,
   TrashIcon,
+  UndoIcon,
   type IconComponent,
 } from '../../../icons';
 import { findLink, linkMedium } from './links';
 import type { Selection } from './selection';
 import type { TopologyCanvasProps } from './canvasProps';
+import { displayOpens, isLive } from '../topology/nodeDisplay';
 import { hasClip } from './useCanvas';
 
 /** What the menus read and call: the canvas and the callbacks of the editor around it. */
@@ -29,15 +33,19 @@ type Callbacks =
   | 'onSnapshot'
   | 'onRestore'
   | 'onShell'
+  | 'onConversation'
+  | 'onDisplay'
+  | 'onRestartNode'
   | 'onResetNode'
   | 'onSaveToMyNodes'
   | 'foreign'
-  | 'onAddNodeAt';
+  | 'onAddNodeAt'
+  | 'nodeStates';
 
 export type MenuContext = Pick<TopologyCanvasProps, 'canvas'> & {
   // The canvas passes its optional props on as they came, absent ones included.
   [K in Callbacks]?: TopologyCanvasProps[K] | undefined;
-} & { deployed?: boolean };
+};
 
 /**
  * The context menus of the canvas: of a node, of a link and of the empty canvas. Each offers the
@@ -46,7 +54,7 @@ export type MenuContext = Pick<TopologyCanvasProps, 'canvas'> & {
 export function canvasMenus({
   canvas,
   locked,
-  deployed = false,
+  nodeStates,
   onNotice,
   onOpenNode,
   onOpenLink,
@@ -55,6 +63,9 @@ export function canvasMenus({
   onSnapshot,
   onRestore,
   onShell,
+  onConversation,
+  onDisplay,
+  onRestartNode,
   onResetNode,
   onSaveToMyNodes,
   foreign,
@@ -82,7 +93,10 @@ export function canvasMenus({
             },
           ]
         : [];
-    const vm = deployed && model.nodes.find((n) => n.node.name === name)?.node.wire.runtime === 'vm';
+    const deployed = nodeStates !== undefined;
+    const status = nodeStates?.[name];
+    const node = model.nodes.find((n) => n.node.name === name)?.node;
+    const vm = isLive(status) && node?.wire.runtime === 'vm';
     return [
       {
         kind: 'item',
@@ -96,7 +110,10 @@ export function canvasMenus({
       ...item(vm && onSnapshot, 'Snapshot', SnapshotIcon),
       ...item(vm && onRestore, 'Restore snapshot', RestoreIcon),
       ...item(deployed && onShell, 'Shell', TerminalIcon),
-      ...item(deployed && onResetNode, 'Reset node', RerunIcon),
+      ...item(deployed && node?.wire.actor && onConversation, 'Conversation', AssistantIcon),
+      ...item(node && displayOpens(node, status) && onDisplay, 'Open display', MonitorIcon),
+      ...item(isLive(status) && onRestartNode, 'Restart node', RerunIcon),
+      ...item(deployed && onResetNode, 'Reset node', UndoIcon),
       { kind: 'separator' },
       {
         kind: 'item',

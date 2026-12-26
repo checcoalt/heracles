@@ -303,13 +303,34 @@ func TestOfOpenPLC(t *testing.T) {
 	}
 }
 
+// TestOfLeavesOutAFedInput checks an input the node's own binding writes is no signal
+// the node takes from the field bus, while one it only serves is.
+func TestOfLeavesOutAFedInput(t *testing.T) {
+	files := map[string]string{"files/p.zip": compiledProgram(t)}
+	for role, want := range map[string][]string{"client": {"inflow", "count"}, "server": {"level", "inflow", "count"}} {
+		node := schema.Node{OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}, Protocols: []schema.ProtocolBinding{
+			{Protocol: "modbus_tcp", Role: role, Signals: map[string]string{"level": "ir:0:input"}},
+		}}
+		signals, err := Of(t.Context(), node, readCode(t, files, asIs, node))
+		if err != nil {
+			t.Fatalf("Of: %v", err)
+		}
+		var got []string
+		for _, s := range signals {
+			got = append(got, s.Name)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: signals = %q, want %q", role, got, want)
+		}
+	}
+}
+
 // TestResolve checks a whole scenario: lists filled from the code, the
-// openplc io map and its declared field-bus pins, one problem per node whose
+// openplc io map and its field-bus pins, one problem per node whose
 // code does not say, and a plant that declares nothing.
 func TestResolve(t *testing.T) {
 	sc := &schema.Scenario{
 		Topology: schema.Topology{
-			Signals: []schema.Signal{{ID: "level"}, {ID: "inflow"}, {ID: "raw"}},
 			Nodes: []schema.Node{
 				plantNode(nil, nil),
 				{Name: "plc", Controller: &schema.Controller{Script: "files/plc.py"}},
@@ -372,10 +393,9 @@ func TestResolve(t *testing.T) {
 		"nolists script_signals_missing general",
 		"broken script_signals_missing general",
 		"fmu script_signals_missing plant",
-		"openplc openplc_variable_unsupported signals",
-		"openplc openplc_variable_unsupported protocols",
 		"silent plant_without_io plant",
 		"gone openplc_program_unusable general",
+		"openplc openplc_variable_unsupported protocols",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

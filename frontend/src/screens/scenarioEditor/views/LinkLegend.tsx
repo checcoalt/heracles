@@ -1,4 +1,6 @@
+import { ConditionedIcon, AlteredIcon } from '../../../icons';
 import { PinMark } from '../topology/NodePin';
+import type { LinkMark } from '../topology/TopologyScene';
 import type { Medium } from '../topology/types';
 import { ViewCard } from './ViewCard';
 
@@ -7,6 +9,8 @@ export interface LinkLegendProps {
   media: readonly Medium[];
   /** Whether grouped signal wires are on the canvas. */
   signals?: boolean;
+  /** The marks of the links on the canvas. */
+  marks?: readonly LinkMark[];
   onClose: () => void;
 }
 
@@ -33,7 +37,7 @@ function Sample({ kind }: { kind: Medium | 'signal' }) {
  * What the canvas's lines and pins mean, in the bottom-left corner: each link medium on the
  * canvas with its color and line, signal wires, and the pin states.
  */
-export function LinkLegend({ media, signals = false, onClose }: LinkLegendProps) {
+export function LinkLegend({ media, signals = false, marks = [], onClose }: LinkLegendProps) {
   const shown = ORDER.filter((m) => media.includes(m));
   return (
     <ViewCard title="Legend" corner="bottom-start" onClose={onClose}>
@@ -48,6 +52,26 @@ export function LinkLegend({ media, signals = false, onClose }: LinkLegendProps)
           <li className="sc-legend__row">
             <Sample kind="signal" />
             Signals
+          </li>
+        )}
+        {marks.includes('conditioned') && (
+          <li className="sc-legend__row">
+            <span className="sc-legend__pin">
+              <span className="sc-topo-scene__mark">
+                <ConditionedIcon className="hs-icon" aria-hidden />
+              </span>
+            </span>
+            Conditioned link
+          </li>
+        )}
+        {marks.includes('altered') && (
+          <li className="sc-legend__row">
+            <span className="sc-legend__pin">
+              <span className="sc-topo-scene__mark sc-topo-scene__mark--altered">
+                <AlteredIcon className="hs-icon" aria-hidden />
+              </span>
+            </span>
+            Changed while running
           </li>
         )}
         {shown.length === 0 && !signals && <li className="sc-legend__none">No links yet.</li>}

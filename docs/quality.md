@@ -42,7 +42,8 @@ flowchart LR
   (unused parameters), `perfsprint` (avoidable formatting and concatenation), `sloglint` (structured
   logs: key-value pairs, `snake_case` keys, constant messages), `revive`, `gocritic`, `errorlint`,
   `bodyclose`, `noctx`, `copyloopvar`, and `depguard`. `depguard` enforces the top-down layering of the
-  backend.
+  backend. The files behind the `integration` and `e2e` build tags are linted with the rest, though the
+  gate does not run them.
 - **Coverage.** Statement coverage has three floors, set in `quality.toml`:
   - the whole module;
   - **every package**, so a weak package cannot hide behind a strong average;
@@ -131,7 +132,7 @@ instead:
 ## Repository
 
 - **No emoji** in tracked text files.
-- **Secrets.** `gitleaks` scans the git history.
+- **Secrets.** `gitleaks` scans the git history. `.gitleaksignore` lists the findings that are not secrets, one by one.
 - **Local denylist.** `.git/info/denylist` lists literal values that must never be published, such as
   lab host names, user names and passwords, one per line. The file lives outside the repository and is
   never committed. The gate searches the files and the history for these values, and reports matches by
@@ -164,7 +165,7 @@ The Python tools that need no project environment share one locked uv project; `
 `import-linter` run in each project's environment, pinned by its `uv.lock`.
 `shellcheck` is pinned in the `[tools]` section of `quality.toml`; the TypeScript gate and the
 documentation check run from the frontend's locked dependencies. Dependabot proposes version bumps
-for the tool modules, the backend and proto modules, the Python projects, the frontend, the runner
+for the tool modules, the backend, proto and `e2e` modules, the Python projects, the frontend, the runner
 images' base images and the CI actions.
 
 ## Running it
@@ -188,9 +189,10 @@ bash scripts/repo-quality.sh         # full repo-wide gate
   - `govulncheck`, `pip-audit` and `npm audit` are skipped;
   - history checks cover only the new commits.
 - **The hook.** `git config core.hooksPath .githooks` enables the `pre-push` hook. It runs the fast gates
-  for the parts of the repository that the pushed commits touch; the TypeScript gate also runs when
-  `docs/` or `tutorials/` change, since the frontend's tests read them. CI runs the full gates
-  on every push to `main` and on every pull request.
+  that cover the paths the pushed commits change: a gate covers its own code and the files its tests
+  read elsewhere, such as `nodes/`, `config.toml` and the runners' Dockerfiles for Go, `docs/` and
+  `tutorials/` for TypeScript. The hook holds the map, one pattern per gate; the repo-wide gate
+  always runs. CI runs the full gates on every push to `main` and on every pull request.
 - **Output.** Every gate prints in the shared style of the [CLI output conventions](cli-output.md): one
   tag per outcome, a `>` line per step in progress, and a closing summary with the counts and the tagged
   list of checks.

@@ -60,15 +60,17 @@ type Deployer interface {
 	// CopyFrom returns a path inside a container as a tar stream.
 	CopyFrom(ctx context.Context, id, path string) (io.ReadCloser, error)
 	Inspect(ctx context.Context, id string) (docker.ContainerState, error)
-	Stats(ctx context.Context, id string) (docker.ContainerMetrics, error)
+	Stats(ctx context.Context, id string) (ContainerMetrics, error)
 	// RemoveByLabels force-removes every container carrying all of labels.
 	RemoveByLabels(ctx context.Context, labels map[string]string) (int, error)
 	Exec(ctx context.Context, id string, argv []string) (int, string, error)
-	OpenShell(ctx context.Context, id string, argv []string) (docker.ShellSession, error)
+	// OpenShell opens a TTY exec session running argv, a shell, which ends with
+	// its foreground program when the session closes.
+	OpenShell(ctx context.Context, id string, argv []string) (ShellSession, error)
 	// OpenBridge opens an exec session without a TTY running argv as user,
 	// or as the image's default user when user is empty; the process sees
 	// EOF on stdin when the session closes.
-	OpenBridge(ctx context.Context, id, user string, argv []string) (docker.ShellSession, error)
+	OpenBridge(ctx context.Context, id, user string, argv []string) (io.ReadWriteCloser, error)
 	HostInventory(ctx context.Context) (docker.HostInventory, error)
 	// RemoveResource removes one of the host's resources by id, whoever made it.
 	RemoveResource(ctx context.Context, kind docker.ResourceKind, id string) error
@@ -76,8 +78,12 @@ type Deployer interface {
 	Prune(ctx context.Context, kind docker.ResourceKind) (docker.PruneResult, error)
 }
 
-// The host's Docker resources, as orchestration names them.
+// What a Deployer answers with, as orchestration names it.
 type (
+	// ShellSession is docker.ShellSession.
+	ShellSession = docker.ShellSession
+	// ContainerMetrics is docker.ContainerMetrics.
+	ContainerMetrics = docker.ContainerMetrics
 	// HostInventory is docker.HostInventory.
 	HostInventory = docker.HostInventory
 	// PruneResult is docker.PruneResult.

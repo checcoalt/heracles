@@ -1,5 +1,5 @@
-import type { CheckResult } from '../screens/diagnostics/types';
-import type { HostUsage } from '../hooks/useHostUsage';
+import type { CheckResult } from '../features/diagnostics/types';
+import type { HostUsage } from '../features/hostUsage/types';
 import { diagnosticsClient, hostUsageClient } from './client';
 import { call } from './errors';
 import { CheckStatus, type CheckResult as WireCheckResult } from './generated/heracles/v1/diagnostics_pb';
@@ -49,5 +49,6 @@ export const diagnosticsApi = {
   runAll: (): Promise<CheckResult[]> =>
     call(async () => (await diagnosticsClient.runAll({})).checks.map(checkFromWire)),
   /** Takes one host usage sample; resolves after the backend's sample window. */
-  sampleHost: (): Promise<HostUsage> => call(async () => hostUsageFromWire(await hostUsageClient.sample({}))),
+  sampleHost: (signal: AbortSignal): Promise<HostUsage> =>
+    call(async () => hostUsageFromWire(await hostUsageClient.sample({}, { signal }))),
 };

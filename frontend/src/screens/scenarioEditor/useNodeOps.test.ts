@@ -12,6 +12,7 @@ const node = (name: string, state: string): NodeState => ({
   exitCode: state === 'exited' ? 1 : 0,
   ip: '10.0.0.2',
   health: '',
+  uptimeSeconds: state === 'running' ? 185 : 0,
 });
 
 /** The hook over the in-memory backend. */
@@ -67,6 +68,40 @@ describe('useNodeOps', () => {
       expect(notify).toHaveBeenCalledWith({ tone: 'success', text: 'Started plc-1.' });
     });
     expect(calls.held.stopped.has('plc-1')).toBe(false);
+  });
+
+  it('restarts a running node in one call and says what it keeps', async () => {
+    const { result, calls, notify, refresh } = setup();
+    const restart = vi.spyOn(calls, 'restartNode');
+    const stop = vi.spyOn(calls, 'stopNode');
+    act(() => {
+      result.current.onRestartNode('plc-1');
+    });
+    await waitFor(() => {
+      expect(notify).toHaveBeenCalledWith({
+        tone: 'success',
+        text: 'Restarted plc-1.',
+        detail: 'It keeps the files it had written; a VM starts again from its image.',
+      });
+    });
+    expect(restart).toHaveBeenCalledExactlyOnceWith('swat', 'plc-1');
+    expect(stop).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why a restart failed', async () => {
+    const { result, calls, notify } = setup();
+    calls.restartNode = () => Promise.reject(new ApiError('it holds host hardware', 'failed'));
+    act(() => {
+      result.current.onRestartNode('plc-1');
+    });
+    await waitFor(() => {
+      expect(notify).toHaveBeenCalledWith({
+        tone: 'danger',
+        text: 'Could not restart plc-1.',
+        detail: 'it holds host hardware',
+      });
+    });
   });
 
   it('resets a node through its own call and says so', async () => {
@@ -141,7 +176,7 @@ describe('useNodeOps', () => {
       ],
     });
     await waitFor(() => {
-      expect(result.current.runtimeOf('plc-1')?.cpuPercent).toBe(4.2);
+      expect(result.current.runtimeOf('plc-1')?.usage?.cpuPercent).toBe(4.2);
     });
     expect(metrics).toHaveBeenCalledWith('swat', 'plc-1');
     expect(result.current.runtimeOf('plc-1')?.since).toBe('Up 3 min');

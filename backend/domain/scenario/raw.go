@@ -21,7 +21,6 @@ type rawScenario struct {
 	Name        string       `yaml:"name,omitempty"`
 	Description string       `yaml:"description,omitempty"`
 	Icon        string       `yaml:"icon,omitempty"`
-	Signals     []rawSignal  `yaml:"signals,omitempty"`
 	Nodes       []placedNode `yaml:"nodes,omitempty"`
 	Links       []rawLink    `yaml:"links,omitempty"`
 	Buses       []rawBus     `yaml:"buses,omitempty"`
@@ -64,7 +63,6 @@ type (
 	rawRadioSecurity      = schema.RadioSecurity
 	rawEnterpriseSecurity = schema.EnterpriseSecurity
 	rawEndpoint           = schema.Endpoint
-	rawSignal             = schema.Signal
 )
 
 // rawNode mirrors one node as scenario.yaml writes it, and a node type file,

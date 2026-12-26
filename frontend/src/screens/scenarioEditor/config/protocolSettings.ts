@@ -1,4 +1,5 @@
 import type { FieldSpec, ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
+import { rowErrors } from './rowErrors';
 import type { ProtocolConfig } from './configTypes';
 
 /*
@@ -81,7 +82,7 @@ export function settingError(f: FieldSpec, value: string): string | undefined {
   return undefined;
 }
 
-/** The wrong settings of a node's bindings, by field key: "protocol.0.port". */
+/** What is wrong in a node's bindings: a setting by "protocol.0.port", a mapped signal by "protocol.0.signals.1.signal". */
 export function protocolErrors(
   bindings: readonly ProtocolConfig[],
   library: readonly ProtocolType[],
@@ -95,6 +96,14 @@ export function protocolErrors(
       const error = settingError(f, b.settings[f.key] ?? '');
       if (error) errors[`protocol.${String(i)}.${f.key}`] = error;
     }
+    Object.assign(
+      errors,
+      rowErrors(
+        `protocol.${String(i)}.signals`,
+        [{ key: 'signal', required: 'Enter the signal.', unique: true }],
+        b.signals.map((s) => ({ ...s })),
+      ),
+    );
   });
   return errors;
 }

@@ -3,6 +3,7 @@ package signalloop
 import (
 	"context"
 	"errors"
+	"maps"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -12,43 +13,42 @@ import (
 	"heracles/backend/schema"
 )
 
-// testManager builds a medium over sc's signals on a temporary socket.
+// testManager builds a medium over the signals sc's nodes write on a temporary socket.
 func testManager(t *testing.T, sc *schema.Scenario) *Manager {
 	t.Helper()
 	return Build(sc, filepath.Join(t.TempDir(), "m.sock"), testMaxConns)
 }
 
-// TestManagerRead checks Build registers every scenario signal at zero, and
-// Read reports a signal's value with its write count, or ok=false.
+// TestManagerRead checks Read returns every signal a node reads or writes with its value, how
+// many times it was written and the node that writes it, zero before the first write, for ever
+// and with no writer for one that nodes only read.
 func TestManagerRead(t *testing.T) {
-	m := testManager(t, &schema.Scenario{Topology: schema.Topology{Signals: []schema.Signal{{ID: "a"}, {ID: "b"}}}})
-	m.front.setAll("a=4.5")
-
-	tests := []struct {
-		id        string
-		wantValue float64
-		wantSeq   uint64
-		wantOK    bool
-	}{
-		{id: "a", wantValue: 4.5, wantSeq: 1, wantOK: true},
-		{id: "b", wantOK: true},
-		{id: "missing"},
+	m := testManager(t, &schema.Scenario{Topology: schema.Topology{
+		Nodes: []schema.Node{
+			{Name: "tank", Plant: &schema.Plant{Sensors: []string{"level", "spare"}, Actuators: []string{"valve", "unwritten"}}},
+			{Name: "ctl", Controller: &schema.Controller{Inputs: []string{"level"}, Outputs: []string{"valve"}}},
+			{Name: "plc", OpenPLC: &schema.OpenPLCSource{Inputs: []string{"unwritten", "level"}, Outputs: []string{"alarm"}}},
+			{Name: "sw"},
+		},
+	}})
+	m.front.setAll("level=4")
+	m.front.setAll("level=4.5")
+	want := map[string]Signal{
+		"level":     {Value: 4.5, Seq: 2, Writer: "tank"},
+		"valve":     {Writer: "ctl"},
+		"alarm":     {Writer: "plc"},
+		"spare":     {Writer: "tank"},
+		"unwritten": {},
 	}
-	for _, tt := range tests {
-		t.Run(tt.id, func(t *testing.T) {
-			value, seq, ok := m.Read(tt.id)
-			if value != tt.wantValue || seq != tt.wantSeq || ok != tt.wantOK {
-				t.Fatalf("Read(%q) = (%v, %d, %v), want (%v, %d, %v)",
-					tt.id, value, seq, ok, tt.wantValue, tt.wantSeq, tt.wantOK)
-			}
-		})
+	if got := m.Read(); !maps.Equal(got, want) {
+		t.Fatalf("Read() = %+v, want %+v", got, want)
 	}
 }
 
 // TestManagerRunServesTheSignals checks a value written through the running
 // front is what Read returns, and Run returns nil once its context ends.
 func TestManagerRunServesTheSignals(t *testing.T) {
-	m := testManager(t, &schema.Scenario{Topology: schema.Topology{Signals: []schema.Signal{{ID: "s"}}}})
+	m := testManager(t, &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "tank", Plant: &schema.Plant{Sensors: []string{"s"}}}}}})
 	ctx, cancel := context.WithCancel(context.Background())
 	runDone := make(chan error, 1)
 	go func() { runDone <- m.Run(ctx) }()
@@ -57,8 +57,8 @@ func TestManagerRunServesTheSignals(t *testing.T) {
 	if got := client.do(t, "SET_ALL s=10"); got != "OK" {
 		t.Fatalf("SET_ALL = %q, want OK", got)
 	}
-	if value, seq, _ := m.Read("s"); value != 10 || seq != 1 {
-		t.Fatalf("Read(s) = (%v, %d), want (10, 1)", value, seq)
+	if got := m.Read()["s"]; got.Value != 10 || got.Seq != 1 {
+		t.Fatalf("Read()[s] = %+v, want 10 written once", got)
 	}
 
 	cancel()
@@ -174,6 +174,23 @@ func startNodes(m *Manager, nodes []string, timeout time.Duration) <-chan startR
 		out <- startResult{start, missing, err}
 	}()
 	return out
+}
+
+// TestStartNodesDoesNotWaitForAnExitedNode checks a node that exited holds the
+// start no longer and is not missing, and that it gets the same instant when it
+// asks after being started again.
+func TestStartNodesDoesNotWaitForAnExitedNode(t *testing.T) {
+	m := testManager(t, &schema.Scenario{})
+	waitStart := serveManager(t, m)
+	result := startNodes(m, []string{"tank"}, time.Minute)
+	m.NodeExited("tank")
+	r := <-result
+	if r.err != nil || r.missing != nil {
+		t.Fatalf("StartNodes = %+v, want no node missing", r)
+	}
+	if got, want := <-waitStart("tank"), "START "+strconv.FormatInt(int64(r.start.Monotonic), 10); got != want {
+		t.Errorf("answer after the restart = %q, want %q", got, want)
+	}
 }
 
 // TestStartNodesWaitsForEveryNode checks the start is set only once every

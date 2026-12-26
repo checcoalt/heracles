@@ -157,6 +157,12 @@ type Deployment struct {
 	ReadinessTimeout time.Duration `toml:"readiness_timeout"`
 	// ReadinessInterval is how often a vm node's guest is re-probed.
 	ReadinessInterval time.Duration `toml:"readiness_interval"`
+	// VMMonitorTimeout bounds how long a snapshot call waits for a vm that is
+	// still booting.
+	VMMonitorTimeout time.Duration `toml:"vm_monitor_timeout"`
+	// VMSnapshotTimeout bounds a whole snapshot call, minutes for a large guest; it
+	// must exceed VMMonitorTimeout.
+	VMSnapshotTimeout time.Duration `toml:"vm_snapshot_timeout"`
 	// NetworkAttachTimeout bounds the wait for Docker to report a started
 	// node's address on the scenario network.
 	NetworkAttachTimeout time.Duration `toml:"network_attach_timeout"`
@@ -258,7 +264,7 @@ func (d Deployment) validate() error {
 		}
 	}
 	if err := cmp.Or(
-		positive("deployment.openplc_step", d.OpenPLCStep),
+		wholeMilliseconds("deployment.openplc_step", d.OpenPLCStep),
 		positive("deployment.openplc_compile_timeout", d.OpenPLCCompileTimeout),
 		positive("deployment.openplc_project_max_bytes", d.OpenPLCProjectMaxBytes),
 		positive("deployment.opcua_certificate_validity", d.OpcuaCertificateValidity),
@@ -266,6 +272,7 @@ func (d Deployment) validate() error {
 		positive("deployment.cleanup_timeout", d.CleanupTimeout),
 		positive("deployment.readiness_timeout", d.ReadinessTimeout),
 		positive("deployment.readiness_interval", d.ReadinessInterval),
+		positive("deployment.vm_monitor_timeout", d.VMMonitorTimeout),
 		positive("deployment.network_attach_timeout", d.NetworkAttachTimeout),
 		positive("deployment.network_attach_interval", d.NetworkAttachInterval),
 		positive("deployment.failure_log_lines", d.FailureLogLines),
@@ -278,6 +285,9 @@ func (d Deployment) validate() error {
 	}
 	if d.CleanupTimeout <= d.StopTimeout {
 		return errors.New("config: deployment.cleanup_timeout must exceed deployment.stop_timeout")
+	}
+	if d.VMSnapshotTimeout <= d.VMMonitorTimeout {
+		return errors.New("config: deployment.vm_snapshot_timeout must exceed deployment.vm_monitor_timeout")
 	}
 	if !d.PublishedPortAddress.IsValid() {
 		return errors.New("config: deployment.published_port_address must be an IP address")
@@ -367,7 +377,7 @@ type Hardware struct {
 func (h Hardware) validate() error {
 	if err := cmp.Or(
 		required("hardware.image", h.Image),
-		positive("hardware.handshake_timeout", h.HandshakeTimeout),
+		wholeMilliseconds("hardware.handshake_timeout", h.HandshakeTimeout),
 		validateInventory("ports", h.Ports),
 		validateInventory("devices", h.Devices),
 	); err != nil {
@@ -404,7 +414,7 @@ type Diagnostics struct {
 	// HwsimModule is the kernel module a wifi scenario needs loaded.
 	HwsimModule string `toml:"hwsim_module"`
 	// MinFreeBytes is the free space on the scenarios' filesystem below
-	// which the disk_space check warns.
+	// which the disk_space check warns, and a recorded scenario too.
 	MinFreeBytes int64 `toml:"min_free_bytes"`
 	// CheckTimeout bounds each check.
 	CheckTimeout time.Duration `toml:"check_timeout"`
@@ -454,7 +464,7 @@ func (l Logging) validate() error {
 	if !validLogFormats[l.Format] {
 		return errors.New("config: logging.format must be one of text, json")
 	}
-	return positive("logging.io_snapshot_interval", l.IOSnapshotInterval)
+	return wholeMilliseconds("logging.io_snapshot_interval", l.IOSnapshotInterval)
 }
 
 // validLogLevels are the levels logging.level accepts.

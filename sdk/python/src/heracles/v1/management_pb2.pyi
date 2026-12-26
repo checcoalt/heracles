@@ -340,8 +340,10 @@ class CreateNodeTypeRequest(_message.Message):
     def __init__(self, id: _Optional[str] = ..., node: _Optional[_Union[_topology_pb2.Node, _Mapping]] = ...) -> None: ...
 
 class CreateNodeTypeResponse(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
+    __slots__ = ("revision",)
+    REVISION_FIELD_NUMBER: _ClassVar[int]
+    revision: str
+    def __init__(self, revision: _Optional[str] = ...) -> None: ...
 
 class UpdateNodeTypeRequest(_message.Message):
     __slots__ = ("id", "node", "expected_revision")
@@ -359,19 +361,19 @@ class UpdateNodeTypeResponse(_message.Message):
     revision: str
     def __init__(self, revision: _Optional[str] = ...) -> None: ...
 
-class RenderNodeTypeRequest(_message.Message):
-    __slots__ = ("id", "node")
+class GetNodeTypeFileRequest(_message.Message):
+    __slots__ = ("id",)
     ID_FIELD_NUMBER: _ClassVar[int]
-    NODE_FIELD_NUMBER: _ClassVar[int]
     id: str
-    node: _topology_pb2.Node
-    def __init__(self, id: _Optional[str] = ..., node: _Optional[_Union[_topology_pb2.Node, _Mapping]] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ...) -> None: ...
 
-class RenderNodeTypeResponse(_message.Message):
-    __slots__ = ("yaml",)
+class GetNodeTypeFileResponse(_message.Message):
+    __slots__ = ("yaml", "path")
     YAML_FIELD_NUMBER: _ClassVar[int]
+    PATH_FIELD_NUMBER: _ClassVar[int]
     yaml: str
-    def __init__(self, yaml: _Optional[str] = ...) -> None: ...
+    path: str
+    def __init__(self, yaml: _Optional[str] = ..., path: _Optional[str] = ...) -> None: ...
 
 class DeleteNodeTypeRequest(_message.Message):
     __slots__ = ("id", "expected_revision")
@@ -582,72 +584,84 @@ class ListVMImagesRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class ListVMImagesResponse(_message.Message):
-    __slots__ = ("images", "free_bytes", "max_upload_bytes", "total_bytes", "folder", "kvm_usable")
+    __slots__ = ("images", "free_bytes", "max_upload_bytes", "total_bytes", "folder")
     IMAGES_FIELD_NUMBER: _ClassVar[int]
     FREE_BYTES_FIELD_NUMBER: _ClassVar[int]
     MAX_UPLOAD_BYTES_FIELD_NUMBER: _ClassVar[int]
     TOTAL_BYTES_FIELD_NUMBER: _ClassVar[int]
     FOLDER_FIELD_NUMBER: _ClassVar[int]
-    KVM_USABLE_FIELD_NUMBER: _ClassVar[int]
     images: _containers.RepeatedCompositeFieldContainer[VMImage]
     free_bytes: int
     max_upload_bytes: int
     total_bytes: int
     folder: str
-    kvm_usable: bool
-    def __init__(self, images: _Optional[_Iterable[_Union[VMImage, _Mapping]]] = ..., free_bytes: _Optional[int] = ..., max_upload_bytes: _Optional[int] = ..., total_bytes: _Optional[int] = ..., folder: _Optional[str] = ..., kvm_usable: _Optional[bool] = ...) -> None: ...
+    def __init__(self, images: _Optional[_Iterable[_Union[VMImage, _Mapping]]] = ..., free_bytes: _Optional[int] = ..., max_upload_bytes: _Optional[int] = ..., total_bytes: _Optional[int] = ..., folder: _Optional[str] = ...) -> None: ...
 
 class VMImage(_message.Message):
-    __slots__ = ("name", "size_bytes", "modified_at", "used_by", "format", "format_text", "virtual_size_bytes", "usable_as", "problem", "fix", "unreadable")
+    __slots__ = ("name", "size_bytes", "modified_at", "verdict", "unreadable")
     NAME_FIELD_NUMBER: _ClassVar[int]
     SIZE_BYTES_FIELD_NUMBER: _ClassVar[int]
     MODIFIED_AT_FIELD_NUMBER: _ClassVar[int]
-    USED_BY_FIELD_NUMBER: _ClassVar[int]
+    VERDICT_FIELD_NUMBER: _ClassVar[int]
+    UNREADABLE_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    size_bytes: int
+    modified_at: _timestamp_pb2.Timestamp
+    verdict: VMImageVerdict
+    unreadable: bool
+    def __init__(self, name: _Optional[str] = ..., size_bytes: _Optional[int] = ..., modified_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., verdict: _Optional[_Union[VMImageVerdict, _Mapping]] = ..., unreadable: _Optional[bool] = ...) -> None: ...
+
+class VMImageVerdict(_message.Message):
+    __slots__ = ("format", "format_text", "virtual_size_bytes", "usable_as", "problem", "fix")
     FORMAT_FIELD_NUMBER: _ClassVar[int]
     FORMAT_TEXT_FIELD_NUMBER: _ClassVar[int]
     VIRTUAL_SIZE_BYTES_FIELD_NUMBER: _ClassVar[int]
     USABLE_AS_FIELD_NUMBER: _ClassVar[int]
     PROBLEM_FIELD_NUMBER: _ClassVar[int]
     FIX_FIELD_NUMBER: _ClassVar[int]
-    UNREADABLE_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    size_bytes: int
-    modified_at: _timestamp_pb2.Timestamp
-    used_by: _containers.RepeatedCompositeFieldContainer[VMImageUser]
     format: VMImageFormat
     format_text: str
     virtual_size_bytes: int
     usable_as: _containers.RepeatedScalarFieldContainer[VMImageRole]
     problem: str
     fix: VMImageFix
-    unreadable: bool
-    def __init__(self, name: _Optional[str] = ..., size_bytes: _Optional[int] = ..., modified_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., used_by: _Optional[_Iterable[_Union[VMImageUser, _Mapping]]] = ..., format: _Optional[_Union[VMImageFormat, str]] = ..., format_text: _Optional[str] = ..., virtual_size_bytes: _Optional[int] = ..., usable_as: _Optional[_Iterable[_Union[VMImageRole, str]]] = ..., problem: _Optional[str] = ..., fix: _Optional[_Union[VMImageFix, str]] = ..., unreadable: _Optional[bool] = ...) -> None: ...
+    def __init__(self, format: _Optional[_Union[VMImageFormat, str]] = ..., format_text: _Optional[str] = ..., virtual_size_bytes: _Optional[int] = ..., usable_as: _Optional[_Iterable[_Union[VMImageRole, str]]] = ..., problem: _Optional[str] = ..., fix: _Optional[_Union[VMImageFix, str]] = ...) -> None: ...
+
+class ListVMImageUsersRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class ListVMImageUsersResponse(_message.Message):
+    __slots__ = ("users",)
+    USERS_FIELD_NUMBER: _ClassVar[int]
+    users: _containers.RepeatedCompositeFieldContainer[VMImageUser]
+    def __init__(self, users: _Optional[_Iterable[_Union[VMImageUser, _Mapping]]] = ...) -> None: ...
 
 class VMImageUser(_message.Message):
-    __slots__ = ("kind", "id", "name")
+    __slots__ = ("kind", "id", "name", "images", "load_error")
     KIND_FIELD_NUMBER: _ClassVar[int]
     ID_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
+    IMAGES_FIELD_NUMBER: _ClassVar[int]
+    LOAD_ERROR_FIELD_NUMBER: _ClassVar[int]
     kind: VMImageUserKind
     id: str
     name: str
-    def __init__(self, kind: _Optional[_Union[VMImageUserKind, str]] = ..., id: _Optional[str] = ..., name: _Optional[str] = ...) -> None: ...
+    images: _containers.RepeatedScalarFieldContainer[str]
+    load_error: str
+    def __init__(self, kind: _Optional[_Union[VMImageUserKind, str]] = ..., id: _Optional[str] = ..., name: _Optional[str] = ..., images: _Optional[_Iterable[str]] = ..., load_error: _Optional[str] = ...) -> None: ...
 
 class InspectVMImageRequest(_message.Message):
-    __slots__ = ("name", "header")
-    NAME_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("header",)
     HEADER_FIELD_NUMBER: _ClassVar[int]
-    name: str
     header: bytes
-    def __init__(self, name: _Optional[str] = ..., header: _Optional[bytes] = ...) -> None: ...
+    def __init__(self, header: _Optional[bytes] = ...) -> None: ...
 
 class InspectVMImageResponse(_message.Message):
-    __slots__ = ("image", "name_problem")
-    IMAGE_FIELD_NUMBER: _ClassVar[int]
-    NAME_PROBLEM_FIELD_NUMBER: _ClassVar[int]
-    image: VMImage
-    name_problem: str
-    def __init__(self, image: _Optional[_Union[VMImage, _Mapping]] = ..., name_problem: _Optional[str] = ...) -> None: ...
+    __slots__ = ("verdict",)
+    VERDICT_FIELD_NUMBER: _ClassVar[int]
+    verdict: VMImageVerdict
+    def __init__(self, verdict: _Optional[_Union[VMImageVerdict, _Mapping]] = ...) -> None: ...
 
 class DeleteVMImageRequest(_message.Message):
     __slots__ = ("name",)
@@ -678,6 +692,18 @@ class ListNodeSignalsResponse(_message.Message):
     NODES_FIELD_NUMBER: _ClassVar[int]
     nodes: _containers.RepeatedCompositeFieldContainer[NodeSignals]
     def __init__(self, nodes: _Optional[_Iterable[_Union[NodeSignals, _Mapping]]] = ...) -> None: ...
+
+class RenderNetworkScriptRequest(_message.Message):
+    __slots__ = ("network_device",)
+    NETWORK_DEVICE_FIELD_NUMBER: _ClassVar[int]
+    network_device: _topology_pb2.NetworkDeviceConfig
+    def __init__(self, network_device: _Optional[_Union[_topology_pb2.NetworkDeviceConfig, _Mapping]] = ...) -> None: ...
+
+class RenderNetworkScriptResponse(_message.Message):
+    __slots__ = ("script",)
+    SCRIPT_FIELD_NUMBER: _ClassVar[int]
+    script: str
+    def __init__(self, script: _Optional[str] = ...) -> None: ...
 
 class NodeSignals(_message.Message):
     __slots__ = ("node", "signals", "error")

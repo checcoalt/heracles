@@ -8,7 +8,8 @@ import {
   edgeCapacity,
   edgeSlots,
   formOffset,
-  linkPath,
+  middleOf,
+  orthogonalPoints,
   roundedPath,
   signalPoints,
   visiblePins,
@@ -16,9 +17,11 @@ import {
 } from './geometry';
 import type { PinTarget } from './NodePin';
 import { TopologyNode, type NodeActions } from './TopologyNode';
-import type { Conditioning, Medium, NodeZoom, TopologyNodeData } from './types';
+import type { Medium, NodeZoom, TopologyNodeData } from './types';
 import { bitrateText, busTaps, farEnds } from './wiring';
 import { useHover } from './useHover';
+import type { ConditionedLink } from '../../../api/conditioning';
+import { AlteredIcon, ConditionedIcon } from '../../../icons';
 import './Topology.css';
 
 /** A node placed on the canvas, its top-left corner on the grid. */
@@ -35,13 +38,8 @@ export interface PlacedNode {
 }
 
 /** A link between two interfaces, by node and interface name. */
-export interface SceneLink {
-  a: { node: string; iface: string };
-  b: { node: string; iface: string };
+export interface SceneLink extends ConditionedLink {
   selected?: boolean;
-  /** What each direction of a wired link does to its frames; absent is clean. */
-  aToB?: Conditioning;
-  bToA?: Conditioning;
 }
 
 /** A link's stable id: its two ends. */
@@ -61,6 +59,15 @@ export interface SceneBus {
   tabStop?: boolean;
 }
 
+/** The mark of a link: the scenario conditions it, or the running link was changed since. */
+export type LinkMark = 'conditioned' | 'altered';
+
+/** What each mark shows and says. */
+const LINK_MARKS = {
+  conditioned: { icon: ConditionedIcon, words: 'Conditioned link' },
+  altered: { icon: AlteredIcon, words: "Running link with other values than the scenario's" },
+} as const satisfies Record<LinkMark, unknown>;
+
 /** The signals one node's outputs feed into another node's inputs, drawn as one grouped wire. */
 export interface SceneSignalWire {
   from: string;
@@ -71,6 +78,8 @@ export interface SceneSignalWire {
 export interface TopologySceneProps {
   nodes: readonly PlacedNode[];
   links?: readonly SceneLink[];
+  /** The marks of the links, by `linkKey`. */
+  linkMarks?: ReadonlyMap<string, LinkMark>;
   buses?: readonly SceneBus[];
   wires?: readonly SceneSignalWire[];
   zoom: NodeZoom;
@@ -142,6 +151,7 @@ export function signalWire(a: PlacedNode | undefined, b: PlacedNode | undefined,
 export function TopologyScene({
   nodes,
   links = [],
+  linkMarks,
   buses = [],
   wires = [],
   zoom,
@@ -172,12 +182,24 @@ export function TopologyScene({
   });
   // Links that would share a lane get one each, so none is drawn over another.
   const lanes = assignLanes(ended.map(({ a, b }) => [a, b] as const));
-  const drawn = ended.map(({ l, a, b }, i) => ({
-    key: linkKey(l),
-    d: linkPath(a, b, lanes[i]),
-    medium: a.medium,
-    selected: l.selected === true,
-  }));
+  const drawn = ended.map(({ l, a, b }, i) => {
+    const key = linkKey(l);
+    const points = orthogonalPoints(a, b, lanes[i]);
+    const mark = linkMarks?.get(key);
+    return {
+      key,
+      d: roundedPath(points),
+      medium: a.medium,
+      selected: l.selected === true,
+      ...(mark && {
+        mark: {
+          kind: mark,
+          at: middleOf(points),
+          ends: `${l.a.node} ${l.a.iface} to ${l.b.node} ${l.b.iface}`,
+        },
+      }),
+    };
+  });
   const taps = buses.flatMap((bus) =>
     busTaps(nodes, bus.name).flatMap((t) => {
       const p = byName.get(t.node);
@@ -289,6 +311,22 @@ export function TopologyScene({
           <path key={l.key} d={l.d} className="sc-topo-hit" data-link={l.key} {...linkHover.on(l.key)} />
         ))}
       </svg>
+      {/* Conditioned links: the pointer goes through the mark to the link under it */}
+      {drawn.map(({ key, mark }) => {
+        if (!mark) return null;
+        const { icon: Icon, words } = LINK_MARKS[mark.kind];
+        return (
+          <span
+            key={`${key}-mark`}
+            className={`sc-topo-scene__mark sc-topo-scene__mark--${mark.kind}`}
+            role="img"
+            aria-label={`${words}, ${mark.ends}`}
+            style={{ left: `${String(mark.at[0])}px`, top: `${String(mark.at[1])}px` }}
+          >
+            <Icon className="hs-icon" aria-hidden />
+          </span>
+        );
+      })}
       {layers.flows}
       {signalWires.map(
         ({ key, chip }) =>

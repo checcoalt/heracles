@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"heracles/backend/domain/openplc"
+	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
 )
 
@@ -56,7 +57,8 @@ type Signal struct {
 // script plant's SENSORS and ACTUATORS, an FMU plant's output and input
 // variables, a device plant's authored lists, a controller's INPUTS and
 // OUTPUTS, an openplc node's supported program variables (or its authored io
-// map).
+// map). An input the node's own binding writes is left out: the node does not take
+// it from the field bus.
 // An error the node's code is at fault for is the scenario.Problem that says
 // so; any other is the host's.
 func Of(ctx context.Context, node schema.Node, code Code) ([]Signal, error) {
@@ -64,9 +66,10 @@ func Of(ctx context.Context, node schema.Node, code Code) ([]Signal, error) {
 	if err != nil {
 		return nil, err
 	}
+	fed := scenario.ProtocolFed(node)
 	var out []Signal
 	for _, s := range all {
-		if s.reason == "" {
+		if s.reason == "" && (s.Direction != DirectionInput || fed[s.Name] == "") {
 			out = append(out, s.Signal)
 		}
 	}

@@ -6,36 +6,29 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"heracles/backend/schema"
 )
 
 // missingNetns is a namespace path that does not exist.
 const missingNetns = "/nonexistent/heracles/ns/net"
 
 // TestClientRefusesBeforeTouchingTheKernel checks every operation validates
-// its input, and refuses conditioning without a netem queue, before any
+// its input before any
 // kernel call; the error names the operation.
 func TestClientRefusesBeforeTouchingTheKernel(t *testing.T) {
 	ctx := context.Background()
 	c := New(0)
 	ref := IfaceRef{Netns: hostNetnsPath, Iface: "lo"}
 	conditionedLink := validSpec()
-	conditionedLink.A.Egress = Conditioning{Delay: time.Millisecond}
+	conditionedLink.A.Egress = schema.Conditioning{Delay: time.Millisecond}
 	cases := map[string]struct {
 		call func() error
 		want string
 	}{
-		"create invalid spec": {func() error { return c.Create(ctx, LinkSpec{}) }, "create link"},
-		"create conditioned without a queue": {
-			func() error { return c.Create(ctx, conditionedLink) }, errNoNetemLimit.Error(),
-		},
+		"create invalid spec": {func() error { return c.Create(ctx, LinkSpec{}, nil) }, "create link"},
 		"condition invalid ref": {
-			func() error { return c.SetConditioning(ctx, IfaceRef{Iface: "lo"}, Conditioning{}) }, "set conditioning",
-		},
-		"condition invalid value": {
-			func() error { return c.SetConditioning(ctx, ref, Conditioning{LossPercent: 101}) }, "loss",
-		},
-		"condition without a queue": {
-			func() error { return c.SetConditioning(ctx, ref, Conditioning{LossPercent: 1}) }, errNoNetemLimit.Error(),
+			func() error { return c.SetConditioning(ctx, IfaceRef{Iface: "lo"}, schema.Conditioning{}) }, "set conditioning",
 		},
 		"assign invalid spec": {
 			func() error { return c.AssignAddress(ctx, AddressSpec{IfaceRef: ref, Address: "10.0.0.1"}) }, "assign address",
@@ -71,7 +64,7 @@ func TestClientMissingNamespace(t *testing.T) {
 
 	link := validSpec()
 	link.A.Netns = missingNetns
-	if err := c.Create(ctx, link); err == nil || !strings.Contains(err.Error(), "open netns") {
+	if err := c.Create(ctx, link, nil); err == nil || !strings.Contains(err.Error(), "open netns") {
 		t.Fatalf("Create() = %v, want an open netns error", err)
 	}
 	if err := c.CreateUnplugged(ctx, Endpoint{AddressSpec: AddressSpec{IfaceRef: gone}}); err == nil || !strings.Contains(err.Error(), "open netns") {

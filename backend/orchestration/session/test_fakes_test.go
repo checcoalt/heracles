@@ -51,20 +51,23 @@ type recordingDeployer struct {
 	execCalls      int
 	execReadyAfter int
 	execFatal      bool
-	noShell        bool
-	// console makes the console probe find the guest's socket.
-	console bool
+	// unserved makes the probe of a guest's socket find nothing behind it.
+	unserved bool
 	// copied is the tar stream CopyFrom returns; nil fails the copy.
 	copied        []byte
 	openShellErr  error
+	execErr       error
 	shellSessions []*fakeShellSession
 	shellArgv     [][]string
 	// shellUsers are the users the exec sessions were opened as, and
 	// shellTTY whether each had a TTY (OpenShell) or not (OpenBridge).
 	shellUsers []string
 	shellTTY   []bool
-	// guest, when set, answers the exec sessions OpenShell opens.
+	// guest, when set, answers the exec sessions opened, but for the first
+	// refusals of them, or every one when it is negative, which fail with
+	// errRefusal.
 	guest      func(io.ReadWriter)
+	refusals   int
 	netnsEpoch map[string]int
 	// exited is closed, and replaced, each time the container it is keyed by
 	// stops; exitCode holds that stop's status for the Wait calls it wakes,
@@ -74,6 +77,10 @@ type recordingDeployer struct {
 	exitCode map[string]int
 	down     map[string]bool
 }
+
+// errRefusal is socat's complaint when the QMP socket does not exist yet, before
+// QEMU has created it.
+var errRefusal = errors.New(`socat[42] E connect(5, AF=1 "/run/qemu-runner/qmp.sock", 27): No such file or directory`)
 
 // fakeShellSession is an exec session that never answers unless a guest is
 // attached to its other end; Close ends it.
@@ -116,6 +123,10 @@ func (s *fakeShellSession) guestEnd() io.ReadWriter {
 		io.Closer
 	}{s.inR, s.outW, s.outW}
 }
+
+// guestFails ends what the session reads with err, as a bridge that could not
+// connect.
+func (s *fakeShellSession) guestFails(err error) { _ = s.outW.CloseWithError(err) }
 
 // Resize does nothing.
 func (s *fakeShellSession) Resize(context.Context, uint, uint) error { return nil }
@@ -342,14 +353,11 @@ func (d *recordingDeployer) Exec(_ context.Context, _ string, argv []string) (in
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.execCalls++
-	if slices.Equal(argv[:2], []string{"test", "-S"}) && !d.console {
-		return 1, "", nil
+	if d.execErr != nil {
+		return 0, "", d.execErr
 	}
-	if d.noShell && len(argv) == 3 && argv[0] == "test" && argv[1] == "-x" {
+	if argv[0] == "socat" && d.unserved {
 		return 1, "", nil
-	}
-	if len(argv) == 3 && argv[0] == "test" && argv[1] == "-x" {
-		return 0, "", nil
 	}
 	if d.execFatal {
 		return 2, "broken guest image", nil
@@ -380,20 +388,28 @@ func (d *recordingDeployer) Inspect(_ context.Context, id string) (docker.Contai
 	if d.frozen[id] {
 		state = docker.StatusPaused
 	}
-	return docker.ContainerState{State: state, IP: "172.30.0.2", Image: "image of " + id, Netns: netns}, nil
+	return docker.ContainerState{State: state, Uptime: time.Minute, IP: "172.30.0.2", Image: "image of " + id, Netns: netns}, nil
 }
 
 func (d *recordingDeployer) OpenShell(_ context.Context, _ string, argv []string) (docker.ShellSession, error) {
-	return d.openSession("", argv, true)
+	s, err := d.openSession("", argv, true)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // OpenBridge opens a session without a TTY, answered like OpenShell's.
-func (d *recordingDeployer) OpenBridge(_ context.Context, _, user string, argv []string) (docker.ShellSession, error) {
-	return d.openSession(user, argv, false)
+func (d *recordingDeployer) OpenBridge(_ context.Context, _, user string, argv []string) (io.ReadWriteCloser, error) {
+	s, err := d.openSession(user, argv, false)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // openSession records an exec session and attaches the guest, if any.
-func (d *recordingDeployer) openSession(user string, argv []string, tty bool) (docker.ShellSession, error) {
+func (d *recordingDeployer) openSession(user string, argv []string, tty bool) (*fakeShellSession, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.openShellErr != nil {
@@ -404,6 +420,11 @@ func (d *recordingDeployer) openSession(user string, argv []string, tty bool) (d
 	d.shellArgv = append(d.shellArgv, argv)
 	d.shellUsers = append(d.shellUsers, user)
 	d.shellTTY = append(d.shellTTY, tty)
+	if d.refusals != 0 {
+		d.refusals--
+		s.guestFails(errRefusal)
+		return s, nil
+	}
 	if d.guest != nil {
 		s.guest = true
 		go d.guest(s.guestEnd())
@@ -447,10 +468,10 @@ type recordingLinker struct {
 // conditionCall is one recorded SetConditioning call.
 type conditionCall struct {
 	nsPath, iface string
-	c             netlink.Conditioning
+	c             schema.Conditioning
 }
 
-func (l *recordingLinker) Create(_ context.Context, spec netlink.LinkSpec) error {
+func (l *recordingLinker) Create(_ context.Context, spec netlink.LinkSpec, tapped func()) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.onCreate != nil {
@@ -461,6 +482,9 @@ func (l *recordingLinker) Create(_ context.Context, spec netlink.LinkSpec) error
 	}
 	if err := errors.Join(l.plug(spec.A.IfaceRef, "cable"), l.plug(spec.B.IfaceRef, "cable")); err != nil {
 		return err
+	}
+	if tapped != nil {
+		tapped()
 	}
 	l.created = append(l.created, spec)
 	return nil
@@ -525,7 +549,7 @@ func (l *recordingLinker) Remove(_ context.Context, spec netlink.LinkSpec) error
 
 // SetConditioning records each conditioning change, failing with
 // conditionErr when set.
-func (l *recordingLinker) SetConditioning(_ context.Context, ref netlink.IfaceRef, c netlink.Conditioning) error {
+func (l *recordingLinker) SetConditioning(_ context.Context, ref netlink.IfaceRef, c schema.Conditioning) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.conditionErr != nil {
@@ -636,16 +660,16 @@ type fakeAttacher struct {
 	netnses   map[string]string
 }
 
-func (f *fakeAttacher) Attach(_ context.Context, netnsByNode map[string]string, report func(string)) ([]schema.Link, []medium.Fault) {
+func (f *fakeAttacher) Attach(_ context.Context, netnsByNode map[string]string, report func(string)) []medium.Fault {
 	f.called = true
 	f.netnses = netnsByNode
 	if f.progress != "" {
 		report(f.progress)
 	}
 	if f.err != nil {
-		return nil, []medium.Fault{{Err: f.err}}
+		return []medium.Fault{{Err: f.err}}
 	}
-	return nil, nil
+	return nil
 }
 
 // DetachNode fails with detachErr, if set.
@@ -749,17 +773,6 @@ func newDeploymentManagerForTest(t *testing.T, cfg deployment.ManagerConfig, dep
 // noHardware is a hardware medium with nothing to lend.
 func noHardware() *hardware.Manager {
 	return hardware.NewManager(nil, nil, nil, hardware.Plan{}, "")
-}
-
-// oneSignalScenario is a scenario with one signal and no nodes.
-func oneSignalScenario() *schema.Scenario {
-	return &schema.Scenario{
-		Topology: schema.Topology{
-			Signals: []schema.Signal{
-				{ID: "s"},
-			},
-		},
-	}
 }
 
 // waitPhase waits up to two seconds for s to reach phase want.

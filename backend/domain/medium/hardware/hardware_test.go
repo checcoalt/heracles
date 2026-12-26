@@ -575,7 +575,7 @@ func TestDetachNodeGivesBackItsPort(t *testing.T) {
 		t.Fatalf("Attach: %v", err)
 	}
 	p.calls = nil
-	if err := faultErr(nil, m.DetachNode(t.Context(), "gone", nil)); err != nil {
+	if err := faultErr(m.DetachNode(t.Context(), "gone", nil)); err != nil {
 		t.Fatalf("DetachNode: %v", err)
 	}
 	if err := faultErr(m.Attach(t.Context(), map[string]string{"up": nsSeven}, discard)); err != nil {
@@ -744,7 +744,7 @@ func TestAttachReportsARadioDiscoveryFailure(t *testing.T) {
 }
 
 // faultErr returns the errors of faults, joined, as the caller of a medium reads them.
-func faultErr(_ []schema.Link, faults []medium.Fault) error {
+func faultErr(faults []medium.Fault) error {
 	var errs []error
 	for _, f := range faults {
 		errs = append(errs, f.Err)

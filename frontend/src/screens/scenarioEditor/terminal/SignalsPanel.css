@@ -1,0 +1,20 @@
+/* The Signals tab: a search over a table, scrolling inside the dock. */
+.sc-signals {
+  /* A scroll container holds its positioned content: nothing escapes to scroll an outer box. */
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+}
+
+.sc-signals__id {
+  font-family: var(--type-code-family);
+}
+
+.sc-signals__none {
+  color: var(--text-secondary);
+}

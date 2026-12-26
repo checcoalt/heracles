@@ -1,21 +1,14 @@
 import { useState } from 'react';
-import {
-  Button,
-  Dialog,
-  Facts,
-  FormValidationScope,
-  focusFirstError,
-  useFormValidator,
-} from '../../../components';
-import { LinkFields, sameConditioning } from './LinkFields';
+import { Button, Dialog, FormValidationScope, focusFirstError, useFormValidator } from '../../../components';
+import { LinkFacts, LinkFields } from './LinkFields';
 import { conditioningErrors } from '../canvas/links';
 import type { SceneLink } from '../topology/TopologyScene';
-import type { Conditioning } from '../topology/types';
+import { sameConditioning, type Conditioning } from '../../../api/conditioning';
 import './config.css';
 
 export interface LinkDialogProps {
   link: SceneLink;
-  /** While deployed the fields are read only, with the reason. */
+  /** While the scenario starts or stops the fields are read only, with the reason. */
   readOnly?: boolean;
   onSave: (aToB: Conditioning, bToA: Conditioning) => void;
   onClose: () => void;
@@ -32,7 +25,7 @@ export function LinkDialog({ link, readOnly = false, onSave, onClose }: LinkDial
   const [bToA, setBToA] = useState<Conditioning>(initialB);
   const [tried, setTried] = useState(false);
   const validator = useFormValidator();
-  const dirty = !sameConditioning(aToB, initialA) || !sameConditioning(bToA, initialB);
+  const dirty = !sameConditioning({ aToB, bToA }, link);
   const errA = conditioningErrors(aToB);
   const errB = conditioningErrors(bToA);
   const valid = Object.keys(errA).length + Object.keys(errB).length === 0;
@@ -80,13 +73,7 @@ export function LinkDialog({ link, readOnly = false, onSave, onClose }: LinkDial
         )
       }
     >
-      <Facts
-        rows={[
-          ['A', <span className="sc-cfg-mono">{a}</span>],
-          ['B', <span className="sc-cfg-mono">{b}</span>],
-          ['Medium', 'Ethernet'],
-        ]}
-      />
+      <LinkFacts link={link} />
       <h3 className="sc-cfg-sub">Conditioning</h3>
       <p className="sc-cfg-hint">What each direction does to its frames; empty is clean.</p>
       <FormValidationScope validator={validator}>

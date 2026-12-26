@@ -103,13 +103,6 @@ func decodeFrame(buf []byte, n int, oob []byte, now time.Time) (Packet, error) {
 	return Packet{Data: data, Timestamp: info.timestamp, Length: wire}, nil
 }
 
-// transient reports whether a read error leaves the socket usable: a link
-// going down reports ENETDOWN once and the socket resumes when it comes up;
-// EINTR only interrupted the call.
-func transient(err error) bool {
-	return errors.Is(err, unix.ENETDOWN) || errors.Is(err, unix.EINTR)
-}
-
 // htons converts a 16-bit value to network byte order, as sockaddr_ll's
 // protocol field expects.
 func htons(v uint16) uint16 {

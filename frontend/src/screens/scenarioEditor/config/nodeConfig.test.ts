@@ -111,6 +111,31 @@ describe('nodeConfig', () => {
     ).toEqual({});
   });
 
+  it('asks for what a DNS record or a mapped signal lacks, and refuses a name given twice', () => {
+    const cfg = configFromWire(plc.wire);
+    const dns = [
+      { name: 'a.lan', target: '10.0.0.1' },
+      { name: 'a.lan', target: '' },
+      { name: '', target: '10.0.0.2' },
+      { name: '', target: '' },
+    ];
+    expect(checkNode('ns', [], { ...cfg, runner: 'dns', dns }, new Set(), [])).toEqual({
+      'dns.1.name': 'Another row has this value.',
+      'dns.1.target': 'Enter what the name resolves to.',
+      'dns.2.name': 'Enter the name.',
+    });
+    const signals = [
+      { signal: 'LIT101', address: 'hr:0' },
+      { signal: '', address: 'hr:1' },
+      { signal: 'LIT101', address: 'hr:2' },
+    ];
+    const protocols = [{ id: '0', protocol: 'x', role: 'server', settings: {}, signals }];
+    expect(checkNode('plc', [], { ...cfg, protocols }, new Set(), [])).toEqual({
+      'protocol.0.signals.1.signal': 'Enter the signal.',
+      'protocol.0.signals.2.signal': 'Another row has this value.',
+    });
+  });
+
   it('summarizes only what is set', () => {
     const cfg = { ...configFromWire(plc.wire), openplc: { program: 'files/plc/plc1.st', stepMs: 100 } };
     const rows = summaryRows(plc.interfaces, cfg, () => undefined, []);

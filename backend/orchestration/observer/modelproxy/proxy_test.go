@@ -46,23 +46,21 @@ func newProxyFixture(t *testing.T, upstream string) proxyFixture {
 	return newChainFixture(t, []schema.ModelProvider{{Name: "primary", BaseURL: upstream, Model: "pinned", APIKey: upstreamKey}})
 }
 
-// newChainFixture starts a proxy with testConfig and an ample run budget,
-// with a token for testCaller bound to providers.
+// newChainFixture starts a proxy with testConfig, with a token for testCaller bound to providers.
 func newChainFixture(t *testing.T, providers []schema.ModelProvider) proxyFixture {
 	t.Helper()
-	return startProxy(t, testConfig, 1<<30, providers)
+	return startProxy(t, testConfig, providers)
 }
 
-// startProxy starts a proxy with cfg, recording into a fresh run of budget
-// bytes, and mints a token for testCaller bound to providers.
-func startProxy(t *testing.T, cfg Config, budget int64, providers []schema.ModelProvider) proxyFixture {
+// startProxy starts a proxy with cfg, recording into a fresh run, and mints a token for testCaller bound to providers.
+func startProxy(t *testing.T, cfg Config, providers []schema.ModelProvider) proxyFixture {
 	t.Helper()
 	reg := NewRegistry()
 	token, err := reg.Issue(testCaller.Scenario, testCaller.Node, providers)
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
-	run := openTestRun(t, budget)
+	run := openTestRun(t)
 	p := New(cfg, reg, fakeRuns{testCaller.Scenario: run}.of, slog.New(slog.DiscardHandler))
 	srv := httptest.NewServer(p)
 	t.Cleanup(srv.Close)
@@ -390,21 +388,25 @@ func TestProxyRefusesAPathOutsideTheAllowlist(t *testing.T) {
 	}
 }
 
-// TestProxyNeverRelaysUnrecordedBytes checks a response past the run's
-// budget reaches the actor with none of its bytes, as none were recorded.
+// TestProxyNeverRelaysUnrecordedBytes checks a response the disk has no
+// room for reaches the actor with none of its bytes, as none were recorded.
 func TestProxyNeverRelaysUnrecordedBytes(t *testing.T) {
+	if !alone(t) {
+		return
+	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		_, _ = io.WriteString(w, "0123456789")
 	}))
 	t.Cleanup(upstream.Close)
-	// The budget admits the 2-byte request, not the 10-byte response
-	f := startProxy(t, testConfig, 4, []schema.ModelProvider{{Name: "p", BaseURL: upstream.URL, Model: "m"}})
+	f := startProxy(t, testConfig, []schema.ModelProvider{{Name: "p", BaseURL: upstream.URL, Model: "m"}})
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, f.proxy.URL+"/chat/completions", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+f.token)
+	// Room for the 2-byte request, not for the 10-byte response
+	lift := limitFileSize(t, 4)
 	// The proxy aborts the reply it cannot record: whether the actor sees
 	// the status line first or only a closed connection depends on timing,
 	// and both relay nothing.
@@ -413,6 +415,7 @@ func TestProxyNeverRelaysUnrecordedBytes(t *testing.T) {
 		relayed, _ = io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 	}
+	lift()
 	if len(relayed) != 0 {
 		t.Fatalf("actor received %q, none of it recorded", relayed)
 	}
@@ -425,14 +428,17 @@ func TestProxyNeverRelaysUnrecordedBytes(t *testing.T) {
 // record while it is relayed is answered 500 and never moves the caller off
 // a healthy provider, whatever the failover threshold.
 func TestProxyRecordFailureIsNotTheProviders(t *testing.T) {
+	if !alone(t) {
+		return
+	}
 	for _, tc := range []struct {
-		name   string
-		budget int64
-		// blockResponse makes the upstream create the response file first
-		blockResponse bool
+		name string
+		// blockResponse makes the upstream create the response file first, and
+		// fullDisk leaves no room for the request
+		blockResponse, fullDisk bool
 	}{
-		{name: "request past the run budget", budget: 1},
-		{name: "response file cannot be created", budget: 1 << 30, blockResponse: true},
+		{name: "request on a full disk", fullDisk: true},
+		{name: "response file cannot be created", blockResponse: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var dir string
@@ -450,11 +456,14 @@ func TestProxyRecordFailureIsNotTheProviders(t *testing.T) {
 			secondary, hits := fakeProvider(t, http.StatusOK)
 			cfg := testConfig
 			cfg.FailoverErrors = 1
-			f := startProxy(t, cfg, tc.budget, []schema.ModelProvider{
+			f := startProxy(t, cfg, []schema.ModelProvider{
 				{Name: "a", BaseURL: primary.URL, Model: "m"},
 				{Name: "b", BaseURL: secondary, Model: "m"},
 			})
 			dir = callerDir(f.root, testCaller)
+			if tc.fullDisk {
+				limitFileSize(t, 1)
+			}
 			if got := f.call(t); got != http.StatusInternalServerError {
 				t.Fatalf("status = %d, want 500", got)
 			}
@@ -691,7 +700,7 @@ func TestProxyBoundsConcurrentCalls(t *testing.T) {
 				}
 				tokens[i] = token
 			}
-			run := openTestRun(t, 1<<30)
+			run := openTestRun(t)
 			p := New(testConfig, reg, fakeRuns{testCaller.Scenario: run}.of, slog.New(slog.DiscardHandler))
 			srv := httptest.NewServer(p)
 			t.Cleanup(srv.Close)
@@ -765,4 +774,28 @@ func postWithin(ctx context.Context, url, token string) (*http.Response, error) 
 	_ = resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	return resp, err
+}
+
+// TestProxyRecordsAResponseReadable checks a provider that compresses for the clients that
+// accept it answers the proxy plainly, so the recorded body can be read.
+func TestProxyRecordsAResponseReadable(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Accept-Encoding"); got != "identity" {
+			t.Errorf("Accept-Encoding upstream = %q, want identity", got)
+		}
+		_, _ = io.WriteString(w, `{"plain": true}`)
+	}))
+	t.Cleanup(upstream.Close)
+	f := newProxyFixture(t, upstream.URL)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.proxy.URL+"/chat/completions", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+f.token)
+	req.Header.Set("Accept-Encoding", "gzip, br")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
 }

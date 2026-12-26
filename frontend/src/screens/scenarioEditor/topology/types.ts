@@ -126,20 +126,3 @@ export interface LibraryType {
   /** The backend's type, whose node a node added from it starts as. */
   descriptor: NodeType;
 }
-
-/**
- * What one direction of a wired link does to its frames; an absent field is "none", so an empty
- * object is a clean direction.
- */
-export interface Conditioning {
-  /** Fixed latency added to every frame. */
-  delayMs?: number;
-  /** Random variation around the delay; it needs a delay. */
-  jitterMs?: number;
-  /** Probability, 0 to 100, that a frame is dropped. */
-  lossPercent?: number;
-  /** Probability, 0 to 100, that a frame has a bit flipped. */
-  corruptPercent?: number;
-  /** Bandwidth cap; absent is line rate. */
-  rateBitsPerSec?: number;
-}

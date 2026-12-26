@@ -1,6 +1,7 @@
 package observer
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -29,6 +30,9 @@ func (failingSource) ReadPacket() (capture.Packet, error) {
 	return capture.Packet{}, errors.New("interface gone")
 }
 
+// Stop does nothing.
+func (failingSource) Stop() {}
+
 // Close does nothing.
 func (failingSource) Close() error { return nil }
 
@@ -39,14 +43,14 @@ func (failingSource) Dropped() uint64 { return 0 }
 type failingOpener struct{}
 
 // Open returns a failingSource.
-func (failingOpener) Open(context.Context, string, string, bool) (capture.Source, error) {
+func (failingOpener) Open(context.Context, string, string, string) (capture.Source, error) {
 	return failingSource{}, nil
 }
 
 // TestCapturesWarnWhenSourceEnds reports a capture that ends without being
 // closed, and stays quiet for one Stop closes.
 func TestCapturesWarnWhenSourceEnds(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	var mu sync.Mutex
 	var warnings []string
 	c := NewCaptures(r, failingOpener{}, func(m string) { mu.Lock(); warnings = append(warnings, m); mu.Unlock() })
@@ -91,6 +95,9 @@ func (f *fakeSource) ReadPacket() (capture.Packet, error) {
 	return capture.Packet{}, errClosed
 }
 
+// Stop unblocks ReadPacket.
+func (f *fakeSource) Stop() { _ = f.Close() }
+
 // Close unblocks ReadPacket.
 func (f *fakeSource) Close() error {
 	f.once.Do(func() { close(f.closed) })
@@ -100,10 +107,10 @@ func (f *fakeSource) Close() error {
 // Dropped returns the loss the test set.
 func (f *fakeSource) Dropped() uint64 { return f.dropped }
 
-// TestCapturesNoteDroppedFrames records in run.json, and warns of, the frames
-// one endpoint lost, and says nothing of a whole capture.
-func TestCapturesNoteDroppedFrames(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+// TestCapturesTellDroppedFrames tells the frames one endpoint lost, and says nothing of a
+// whole capture.
+func TestCapturesTellDroppedFrames(t *testing.T) {
+	r := openTestRun(t, 1<<20)
 	lossy := newFakeSource()
 	lossy.dropped = 7
 	var mu sync.Mutex
@@ -112,28 +119,19 @@ func TestCapturesNoteDroppedFrames(t *testing.T) {
 		func(m string) { mu.Lock(); warnings = append(warnings, m); mu.Unlock() })
 	c.Start(t.Context(), []capture.Target{{Node: "plc", Iface: "eth1", Netns: "/a"}, {Node: "hmi", Iface: "eth1", Netns: "/b"}})
 	c.Stop()
-	notes := mustReadRecord(t, r.Dir).Notes
-	if len(notes) != 1 || !strings.HasPrefix(notes[0], "7 frames missing from the capture of plc/eth1") {
-		t.Fatalf("notes = %q, want one for plc/eth1", notes)
-	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(warnings) != 1 || !strings.Contains(warnings[0], notes[0]) {
-		t.Fatalf("warnings = %q, want the note", warnings)
+	if len(warnings) != 1 || !strings.HasPrefix(warnings[0], "7 frames missing from the capture of plc/eth1") {
+		t.Fatalf("told %q, want the loss of plc/eth1", warnings)
 	}
 }
 
-// fakeOpener hands out one source per "netns|iface", suffixed "|in" for a
-// reception-only capture, failing for the others.
+// fakeOpener hands out one source per "netns|iface", failing for the others.
 type fakeOpener map[string]*fakeSource
 
-// Open returns the source registered for netns, iface and inbound.
-func (o fakeOpener) Open(_ context.Context, netns, iface string, inbound bool) (capture.Source, error) {
-	key := netns + "|" + iface
-	if inbound {
-		key += "|in"
-	}
-	src, ok := o[key]
+// Open returns the source registered for netns and iface.
+func (o fakeOpener) Open(_ context.Context, netns, iface, _ string) (capture.Source, error) {
+	src, ok := o[netns+"|"+iface]
 	if !ok {
 		return nil, errors.New("no such interface")
 	}
@@ -169,7 +167,7 @@ func readPcap(t *testing.T, path string) [][]byte {
 // pcap, a target that cannot be opened is reported and skipped, and Stop
 // ends the captures.
 func TestCapturesRecordFrames(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	ts := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
 	plc := newFakeSource(capture.Packet{Data: []byte{1, 2, 3}, Timestamp: ts, Length: 3}, capture.Packet{Data: []byte{4}, Timestamp: ts, Length: 60})
 	opener := fakeOpener{"/ns/plc|eth0": plc}
@@ -198,55 +196,6 @@ func TestCapturesRecordFrames(t *testing.T) {
 	}
 }
 
-// TestCapturesStopOnTruncation checks a capture stops quietly, closing its
-// source, once the run's budget is spent.
-func TestCapturesStopOnTruncation(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: int64(len(pcapHeader)) + 20})
-	big := capture.Packet{Data: make([]byte, 64), Timestamp: time.Now(), Length: 64}
-	src := newFakeSource(big)
-	var warned bool
-	c := NewCaptures(r, fakeOpener{"/ns|eth0": src}, func(string) { warned = true })
-	c.Start(t.Context(), []capture.Target{{Node: "n", Iface: "eth0", Netns: "/ns"}})
-
-	select {
-	case <-src.closed:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the capture did not close its source on truncation")
-	}
-	c.Stop()
-	if warned {
-		t.Fatal("truncation was reported as a warning")
-	}
-	if !mustReadRecord(t, r.Dir).Truncated {
-		t.Fatal("run not marked truncated")
-	}
-}
-
-// TestCapturesWarnOnWriteError checks a stream that cannot be written stops
-// its capture with a warning.
-func TestCapturesWarnOnWriteError(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
-	if err := os.WriteFile(filepath.Join(r.Dir, pcapDir), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	src := newFakeSource(capture.Packet{Data: []byte{1}, Timestamp: time.Now(), Length: 1})
-	var mu sync.Mutex
-	var warnings []string
-	c := NewCaptures(r, fakeOpener{"/ns|eth0": src}, func(m string) { mu.Lock(); warnings = append(warnings, m); mu.Unlock() })
-	c.Start(t.Context(), []capture.Target{{Node: "n", Iface: "eth0", Netns: "/ns"}})
-	select {
-	case <-src.closed:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the capture did not stop on a write error")
-	}
-	c.Stop()
-	mu.Lock()
-	defer mu.Unlock()
-	if len(warnings) == 0 {
-		t.Fatal("the write error was not reported")
-	}
-}
-
 // waitDrained waits until each source has handed out every frame.
 func waitDrained(t *testing.T, srcs ...*fakeSource) {
 	t.Helper()
@@ -259,88 +208,41 @@ func waitDrained(t *testing.T, srcs ...*fakeSource) {
 	}
 }
 
-// TestCapturesConditionedEndpoint checks a target with a tap is captured as
-// its interface's reception plus its tap, both into the endpoint's one pcap.
-func TestCapturesConditionedEndpoint(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
-	ts := time.Now()
-	rx := newFakeSource(capture.Packet{Data: []byte{1}, Timestamp: ts, Length: 1})
-	tx := newFakeSource(capture.Packet{Data: []byte{2}, Timestamp: ts, Length: 1}, capture.Packet{Data: []byte{3}, Timestamp: ts, Length: 1})
-	opener := fakeOpener{"/ns|eth1|in": rx, "/ns|htx-1": tx}
-	c := NewCaptures(r, opener, func(m string) { t.Errorf("unexpected warning: %s", m) })
+// TestCapturesGoOnWithTheNextCable checks an endpoint cabled again, once the capture of
+// its first cable has ended, keeps writing the same pcap, each frame once and in order.
+func TestCapturesGoOnWithTheNextCable(t *testing.T) {
+	r := openTestRun(t, 1<<20)
+	first := newFakeSource(capture.Packet{Data: []byte{1}, Timestamp: time.Now(), Length: 1})
+	second := newFakeSource(capture.Packet{Data: []byte{2}, Timestamp: time.Now(), Length: 1})
+	c := NewCaptures(r, fakeOpener{"/ns/1|eth1": first, "/ns/2|eth1": second}, func(m string) { t.Errorf("unexpected warning: %s", m) })
+	link := schema.Link{A: schema.Endpoint{Node: "rtu", Iface: "eth1"}, B: schema.Endpoint{Node: "scada", Iface: "eth1"}}
 
-	c.Start(t.Context(), []capture.Target{{Node: "rtu", Iface: "eth1", Netns: "/ns", Tap: "htx-1"}})
-	waitDrained(t, rx, tx)
+	c.Start(t.Context(), []capture.Target{{Node: "rtu", Iface: "eth1", Netns: "/ns/1"}})
+	waitDrained(t, first)
+	c.StopLinks([]schema.Link{link})
+	c.Start(t.Context(), []capture.Target{{Node: "rtu", Iface: "eth1", Netns: "/ns/2"}})
+	waitDrained(t, second)
 	c.Stop()
 
-	// Both directions land in the endpoint's pcap, in whatever interleaving
-	frames := readPcap(t, filepath.Join(r.Dir, pcapDir, "rtu", "eth1-000001.pcap"))
-	seen := map[byte]bool{}
-	for _, f := range frames {
-		seen[f[0]] = true
+	var frames []byte
+	chunks, err := filepath.Glob(filepath.Join(r.Dir, pcapDir, "rtu", "eth1-*.pcap"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(frames) != 3 || !seen[1] || !seen[2] || !seen[3] {
-		t.Fatalf("frames = %v, want the received one and both transmitted", frames)
+	for _, chunk := range chunks {
+		for _, f := range readPcap(t, chunk) {
+			frames = append(frames, f...)
+		}
 	}
-}
-
-// TestCapturesTapFailureKeepsNothingOpen checks a tap that cannot be opened
-// skips the target with a warning, closing the reception it had opened.
-func TestCapturesTapFailureKeepsNothingOpen(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
-	rx := newFakeSource()
-	var warned bool
-	c := NewCaptures(r, fakeOpener{"/ns|eth1|in": rx}, func(string) { warned = true })
-	c.Start(t.Context(), []capture.Target{{Node: "rtu", Iface: "eth1", Netns: "/ns", Tap: "htx-1"}})
-	select {
-	case <-rx.closed:
-	default:
-		t.Fatal("the reception capture was left open")
-	}
-	c.Stop()
-	if !warned {
-		t.Fatal("the missing tap was not reported")
-	}
-}
-
-// TestCapturesRestartKeepsStream checks starting an endpoint again, as a
-// change of conditioning does, closes its old source and keeps writing the
-// same pcap with the new ones.
-func TestCapturesRestartKeepsStream(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
-	ts := time.Now()
-	before := newFakeSource(capture.Packet{Data: []byte{1}, Timestamp: ts, Length: 1})
-	rx := newFakeSource(capture.Packet{Data: []byte{2}, Timestamp: ts, Length: 1})
-	tx := newFakeSource(capture.Packet{Data: []byte{3}, Timestamp: ts, Length: 1})
-	opener := fakeOpener{"/ns|eth1": before, "/ns|eth1|in": rx, "/ns|htx-1": tx}
-	c := NewCaptures(r, opener, func(m string) { t.Errorf("unexpected warning: %s", m) })
-
-	// Clean at first, then conditioned
-	c.Start(t.Context(), []capture.Target{{Node: "rtu", Iface: "eth1", Netns: "/ns"}})
-	waitDrained(t, before)
-	c.Start(t.Context(), []capture.Target{{Node: "rtu", Iface: "eth1", Netns: "/ns", Tap: "htx-1"}})
-	select {
-	case <-before.closed:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the replaced capture was not closed")
-	}
-	waitDrained(t, rx, tx)
-	c.Stop()
-
-	// One pcap holds the frames of both periods
-	frames := readPcap(t, filepath.Join(r.Dir, pcapDir, "rtu", "eth1-000001.pcap"))
-	if len(frames) != 3 || frames[0][0] != 1 {
-		t.Fatalf("frames = %v, want the clean period's first, then both new ones", frames)
-	}
-	if _, err := os.Stat(filepath.Join(r.Dir, pcapDir, "rtu", "eth1-000002.pcap")); err == nil {
-		t.Fatal("the restart opened a second chunk instead of continuing the stream")
+	if !bytes.Equal(frames, []byte{1, 2}) {
+		t.Fatalf("frames = %v in %v, want those of both cables in order", frames, chunks)
 	}
 }
 
 // TestCapturesSkipUnencodableFrame checks a frame whose captured length
 // exceeds its wire length is reported and skipped, and the capture goes on.
 func TestCapturesSkipUnencodableFrame(t *testing.T) {
-	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	r := openTestRun(t, 1<<20)
 	ts := time.Now()
 	src := newFakeSource(capture.Packet{Data: []byte{1, 2}, Timestamp: ts, Length: 1}, capture.Packet{Data: []byte{3}, Timestamp: ts, Length: 1})
 	var mu sync.Mutex
@@ -355,28 +257,52 @@ func TestCapturesSkipUnencodableFrame(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(warnings) != 1 || !strings.Contains(warnings[0], "encode frame of n/eth0") {
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "a frame of n/eth0 cannot be encoded") {
 		t.Fatalf("warnings = %q", warnings)
 	}
 }
 
-// TestStopLinksOnlyClosesTheirSockets checks StopLinks closes the sources of a link's
-// captured ends and leaves the others open.
-func TestStopLinksOnlyClosesTheirSockets(t *testing.T) {
-	a := newFakeSource()
+// TestStopLinksEndsOnlyTheirCaptures checks StopLinks returns once the captures of a
+// link's ends are written and closed, and leaves the others open.
+func TestStopLinksEndsOnlyTheirCaptures(t *testing.T) {
+	r := openTestRun(t, 1<<20)
+	a := &slowSource{fakeSource: newFakeSource()}
 	b := newFakeSource()
-	// Streams set up by hand: no recording goroutine runs
-	c := &Captures{streams: map[string]*stream{"a/eth1": {sources: []capture.Source{a}}, "b/eth2": {sources: []capture.Source{b}}}}
+	c := NewCaptures(r, sourceOpener{"/a": a, "/b": b}, func(m string) { t.Errorf("told %q", m) })
+	c.Start(t.Context(), []capture.Target{{Node: "a", Iface: "eth1", Netns: "/a"}, {Node: "b", Iface: "eth2", Netns: "/b"}})
 	c.StopLinks([]schema.Link{{A: schema.Endpoint{Node: "ghost", Iface: "eth0"}, B: schema.Endpoint{Node: "a", Iface: "eth1"}}})
-	select {
-	case <-a.closed:
-	default:
-		t.Fatal("the link's socket left open")
+	if n := countPackets(t, filepath.Join(r.Dir, pcapDir, "a", "eth1-000001.pcap")); n != 1 {
+		t.Fatalf("frames written when StopLinks returns = %d, want the one received", n)
 	}
 	select {
 	case <-b.closed:
 		t.Fatal("unrelated socket closed")
 	default:
 	}
-	_ = b.Close()
+	c.Stop()
+}
+
+// slowSource has one frame left when it is stopped, which takes a while to come.
+type slowSource struct {
+	*fakeSource
+	given bool
+}
+
+// ReadPacket gives the last frame once the source is stopped, then its end.
+func (s *slowSource) ReadPacket() (capture.Packet, error) {
+	<-s.closed
+	if s.given {
+		return capture.Packet{}, errClosed
+	}
+	s.given = true
+	time.Sleep(50 * time.Millisecond)
+	return capture.Packet{Data: []byte{1}, Timestamp: at, Length: 1}, nil
+}
+
+// sourceOpener hands out one source per namespace.
+type sourceOpener map[string]capture.Source
+
+// Open returns the source of netns.
+func (o sourceOpener) Open(_ context.Context, netns, _, _ string) (capture.Source, error) {
+	return o[netns], nil
 }

@@ -157,6 +157,11 @@
   width: var(--space-10);
 }
 
+.sc-legend__pin .sc-topo-scene__mark {
+  position: static;
+  transform: none;
+}
+
 .sc-legend__pin .sc-topo-mark {
   width: var(--space-3);
   height: var(--space-3);

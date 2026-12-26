@@ -520,6 +520,34 @@ type OpenPLCSource struct {
 	Step    time.Duration
 }
 
+// ReadSignals returns the field-bus signals n reads: a plant's actuators, a
+// controller's or an openplc node's inputs.
+func (n Node) ReadSignals() []string {
+	switch {
+	case n.Plant != nil:
+		return n.Plant.Actuators
+	case n.Controller != nil:
+		return n.Controller.Inputs
+	case n.OpenPLC != nil:
+		return n.OpenPLC.Inputs
+	}
+	return nil
+}
+
+// WrittenSignals returns the field-bus signals n writes: a plant's sensors, a
+// controller's or an openplc node's outputs.
+func (n Node) WrittenSignals() []string {
+	switch {
+	case n.Plant != nil:
+		return n.Plant.Sensors
+	case n.Controller != nil:
+		return n.Controller.Outputs
+	case n.OpenPLC != nil:
+		return n.OpenPLC.Outputs
+	}
+	return nil
+}
+
 // RunsNodeRunner reports whether n runs the node-runner's loop: a plant, a
 // controller, or an openplc node with an io map, whose bridge runs the loop
 // inside the PLC runtime.

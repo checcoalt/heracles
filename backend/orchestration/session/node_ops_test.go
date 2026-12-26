@@ -9,10 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/domain/capture"
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/canbus"
 	"heracles/backend/domain/medium/ethernet"
 	"heracles/backend/domain/medium/wifi"
+	"heracles/backend/orchestration/observer"
 	"heracles/backend/schema"
 )
 
@@ -47,6 +49,16 @@ func runningSession(t *testing.T, sc *schema.Scenario, dep deployment.Deployer, 
 	return runningWith(t, testSessionConfig(sc, t.TempDir(), dep, lnk), Prepared{Scenario: sc, WifiMgr: noWifi(), HardwareMgr: noHardware()})
 }
 
+// capturedSession is runningSession writing into run, its captures opened by opener.
+func capturedSession(t *testing.T, sc *schema.Scenario, dep deployment.Deployer, lnk *recordingLinker, run *observer.Run, opener capture.Opener) *Session {
+	t.Helper()
+	c := testSessionConfig(sc, t.TempDir(), dep, lnk)
+	c.Capturer = opener
+	s, _ := runningWith(t, c, Prepared{Scenario: sc, WifiMgr: noWifi(), HardwareMgr: noHardware(), Run: run})
+	t.Cleanup(s.captures.Stop)
+	return s
+}
+
 // runningWith is a hand-built running session over c and what its preparation
 // gave: p's nodes deployed and attached to every medium.
 func runningWith(t *testing.T, c Config, p Prepared) (*Session, *deployment.Manager) {
@@ -61,9 +73,6 @@ func runningWith(t *testing.T, c Config, p Prepared) (*Session, *deployment.Mana
 	if faults := s.attachNodes(t.Context(), mgr); len(faults) != 0 {
 		t.Fatalf("attach: %+v", faults)
 	}
-	s.vmMonitorTimeout = time.Second
-	s.qmpGreetingTimeout = time.Second
-	s.qmpCallLimit = 10 * time.Second
 	return s, mgr
 }
 
@@ -157,7 +166,7 @@ func TestNodeOperationsRefuse(t *testing.T) {
 				s := newTestSession(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 				s.ph = tc.phase
 				s.mgr = &deployment.Manager{}
-				s.ethernetMgr = ethernet.NewManager(&recordingLinker{}, nil, nil, nil)
+				s.ethernetMgr = ethernet.NewManager(&recordingLinker{}, nil, nil, nil, nil)
 				if err := op.call(s, tc.node); !errors.Is(err, tc.want) {
 					t.Fatalf("%s(%s) = %v, want %v", op.name, tc.node, err, tc.want)
 				}

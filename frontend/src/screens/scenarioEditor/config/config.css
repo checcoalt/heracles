@@ -88,6 +88,7 @@
 
 .sc-cfg-secret__set {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-block-size: var(--size-control-md);
@@ -95,9 +96,10 @@
   font-size: var(--type-label-size);
 }
 
-/* A tab's content: groups one under the other. */
+/* A tab's content: groups one under the other, none wider than the dialog. */
 .sc-cfg-tab {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   margin: 0;
   padding: 0;
@@ -193,13 +195,6 @@
   gap: var(--space-4);
 }
 
-/* Protocol switches in a responsive grid. */
-.sc-cfg-checks {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: var(--space-2) var(--space-4);
-}
-
 /* The type beside the node's name in the title: no note margin. */
 .sc-cfg-title .sc-cfg-hint {
   margin: 0;
@@ -268,7 +263,9 @@
 }
 
 /* A button in the grid keeps its own width, at the start like the fields above it. */
-.sc-cfg-linkbox > .hs-btn {
+.sc-cfg-linkbox > .hs-btn,
+.sc-cfg-tab > .hs-btn,
+.sc-cfg-tab .hs-fieldgroup__grid > .hs-btn {
   justify-self: start;
 }
 

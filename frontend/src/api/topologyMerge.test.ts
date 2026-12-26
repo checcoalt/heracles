@@ -147,11 +147,10 @@ describe('mergeTopology', () => {
       t.nodes.push(create(NodeSchema, { name: 'ids-1' }));
     });
     const theirs = edited((t) => {
-      t.signals.push({ $typeName: 'heracles.v1.Signal', id: 'LIT101' });
+      t.nodes.push(create(NodeSchema, { name: 'ap-1' }));
     });
     const merged = mergeTopology(BASE, mine, theirs);
-    expect(merged.nodes.map((n) => n.name)).toEqual(['plc-1', 'hmi-1', 'ids-1']);
-    expect(merged.signals.map((s) => s.id)).toEqual(['LIT101']);
+    expect(merged.nodes.map((n) => n.name)).toEqual(['plc-1', 'hmi-1', 'ids-1', 'ap-1']);
   });
 
   it('gives back theirs when mine did not change anything', () => {

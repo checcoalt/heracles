@@ -45,7 +45,7 @@ import {
   totalBytes,
   type OutcomeFilter,
 } from './runs';
-import type { DeleteResult, ObservedRun, RunRef, ScenarioRef } from './types';
+import type { ObservedRun, RunRef, ScenarioRef } from './types';
 import './ObservedRunsPage.css';
 import { useQueryFilters } from '../../hooks/useQueryFilters';
 import { LoadFailed, StaleNotice } from '../../features/loading/LoadFailed';
@@ -57,8 +57,8 @@ export interface ObservedRunsPageProps {
   load: () => Promise<readonly ObservedRun[]>;
   /** The scenarios, for the names shown next to their runs. */
   scenarios: readonly ScenarioRef[];
-  /** Deletes exactly these runs (DeleteObservedRuns with named refs). */
-  deleteRuns: (refs: readonly RunRef[]) => Promise<DeleteResult>;
+  /** Deletes exactly these runs (DeleteObservedRuns) and gives the bytes freed. */
+  deleteRuns: (refs: readonly RunRef[]) => Promise<number>;
   /** Streams one run as a tar.gz (DownloadObservedRun). */
   downloadRun: DownloadRun;
   /** How often the list refreshes while a run is recording. */
@@ -152,16 +152,16 @@ export function ObservedRunsPage({
     const keys = targets.map(runKey);
     setBusy((b) => new Set([...b, ...keys]));
     try {
-      const result = await deleteRuns(targets.map(({ scenarioId, runId }) => ({ scenarioId, runId })));
-      const gone = new Set(result.deleted.map(runKey));
+      const freed = await deleteRuns(targets.map(({ scenarioId, runId }) => ({ scenarioId, runId })));
+      const gone = new Set(keys);
       setRuns((cur) => cur?.filter((r) => !gone.has(runKey(r))) ?? cur);
       setSelected(new Set());
       setDeleting(null);
       setCleanUp(false);
       toast({
         tone: 'success',
-        text: `Deleted ${count(result.deleted.length, 'run')}.`,
-        detail: `${formatBytes(result.reclaimedBytes)} freed.`,
+        text: `Deleted ${count(targets.length, 'run')}.`,
+        detail: `${formatBytes(freed)} freed.`,
       });
     } finally {
       setBusy((b) => new Set([...b].filter((k) => !keys.includes(k))));

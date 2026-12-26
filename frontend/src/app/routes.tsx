@@ -5,6 +5,7 @@ import { settingsApi } from '../api/settings';
 import { tutorialsApi } from '../api/tutorials';
 import { vmImagesApi } from '../api/vmImages';
 import { DiagnosticsPage } from '../screens/diagnostics/DiagnosticsPage';
+import { DISPLAY_ROUTE } from '../features/display/displayPath';
 import { VmImageChoices } from '../features/nodeTypes/vmImageChoices';
 import { MyNodesPage } from '../screens/myNodes/MyNodesPage';
 import { NodeTypeEditorPage } from '../screens/myNodes/NodeTypeEditorPage';
@@ -15,7 +16,14 @@ import { SettingsPage } from '../screens/settings/SettingsPage';
 import { TutorialsPage } from '../screens/tutorials/TutorialsPage';
 import { VMImagesPage } from '../screens/vmImages/VMImagesPage';
 import { AppShell } from './AppShell/AppShell';
-import { DockerRoute, ObservedRunsRoute, RunRoute, TutorialChapterRoute, NodeTypesRoute } from './wired';
+import {
+  DockerRoute,
+  nodeTypeStore,
+  NodeTypesRoute,
+  ObservedRunsRoute,
+  RunRoute,
+  TutorialChapterRoute,
+} from './wired';
 
 /**
  * The pages of the app. The editor and the guide load on first visit, so the other pages do not pay
@@ -34,12 +42,13 @@ export const pages: RouteObject[] = [
         import('../api/run'),
         import('../api/shell'),
       ]);
+      const load = (id: string) => editorApi.load(id, nodeTypeStore.adopt);
       return {
         Component: function ScenarioEditorRoute() {
           return (
             <VmImageChoices value={vmImagesApi.choices}>
               <ScenarioEditorPage
-                load={editorApi.load}
+                load={load}
                 runCalls={runApi}
                 shells={shellConnector}
                 manage={scenariosApi}
@@ -84,6 +93,23 @@ export const pages: RouteObject[] = [
 // A page that fails keeps the navigation: its error shows inside the shell. The outer error
 // element is the last resort, for a failure of the shell itself.
 export const router = createBrowserRouter([
+  {
+    // A vm's screen fills a browser tab of its own, without the shell; noVNC loads with it.
+    path: DISPLAY_ROUTE,
+    errorElement: <ErrorPage />,
+    hydrateFallbackElement: <p className="hs-visually-hidden">Loading the display</p>,
+    lazy: async () => {
+      const [{ DisplayPage }, { openDisplay }] = await Promise.all([
+        import('../screens/display/DisplayPage'),
+        import('../api/display'),
+      ]);
+      return {
+        Component: function DisplayRoute() {
+          return <DisplayPage connect={openDisplay} />;
+        },
+      };
+    },
+  },
   {
     path: '/',
     element: <AppShell />,

@@ -88,7 +88,7 @@ func (w *Manager) Prepare(ctx context.Context) error {
 // namespace, taken from netnsByNode, starts its daemon and reports it. The radios
 // of a node that is not there stay on the host. Every radio is tried, once until its
 // node is detached.
-func (w *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) (_ []schema.Link, faults []medium.Fault) {
+func (w *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) (faults []medium.Fault) {
 	var todo []RadioSpec
 	var macs []string
 	for _, r := range w.plan.Radios {
@@ -100,7 +100,7 @@ func (w *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 		}
 	}
 	if len(todo) == 0 {
-		return nil, nil
+		return nil
 	}
 	byMAC, findErr := w.driver.FindRadios(ctx, macs)
 	for _, r := range todo {
@@ -115,7 +115,7 @@ func (w *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 		}
 		report(fmt.Sprintf("radio %s:%s started as %s", r.Node, r.Name, r.Radio.Role))
 	}
-	return nil, faults
+	return faults
 }
 
 // DetachNode stops the daemons on the radios of node, which does not run. They are

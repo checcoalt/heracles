@@ -1,5 +1,5 @@
 import { clone, create } from '@bufbuild/protobuf';
-import { durationOf, msOf } from './duration';
+import { conditioningToWire, linkFromWire } from './conditioning';
 import { nodeBox, type CanvasModel } from '../screens/scenarioEditor/canvas/useCanvas';
 import {
   ANNOTATION_COLORS,
@@ -8,10 +8,9 @@ import {
   type FlowEnd,
   type Side,
 } from '../screens/scenarioEditor/drawings/types';
-import type { PlacedNode, SceneBus, SceneLink } from '../screens/scenarioEditor/topology/TopologyScene';
+import type { PlacedNode, SceneBus } from '../screens/scenarioEditor/topology/TopologyScene';
 import { busTaps } from '../screens/scenarioEditor/topology/wiring';
 import type {
-  Conditioning,
   Edge,
   NodeInterface,
   TopologyNodeData,
@@ -44,7 +43,6 @@ import {
   TopologySchema,
   type Annotation,
   type Interface,
-  type LinkConditioning,
   type Topology,
 } from './generated/heracles/v1/topology_pb';
 
@@ -102,36 +100,6 @@ export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): L
       descriptor: t,
     };
   });
-}
-
-/** A direction of a wire link's conditioning; undefined when it does nothing. */
-function conditioningFromWire(c: LinkConditioning | undefined): Conditioning | undefined {
-  if (!c) return undefined;
-  const out: Conditioning = {
-    ...(c.delay && { delayMs: msOf(c.delay) }),
-    ...(c.jitter && { jitterMs: msOf(c.jitter) }),
-    ...(c.lossPercent > 0 && { lossPercent: c.lossPercent }),
-    ...(c.corruptPercent > 0 && { corruptPercent: c.corruptPercent }),
-    ...(c.rateBitsPerSec > 0n && { rateBitsPerSec: Number(c.rateBitsPerSec) }),
-  };
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
-/** A canvas direction of conditioning on the wire. */
-function conditioningToWire(c: Conditioning | undefined): LinkConditioning | undefined {
-  if (!c) return undefined;
-  return create(LinkSchema, {
-    aToB: {
-      ...(c.delayMs !== undefined && { delay: durationOf(c.delayMs) }),
-      ...(c.jitterMs !== undefined && { jitter: durationOf(c.jitterMs) }),
-      lossPercent: c.lossPercent ?? 0,
-      corruptPercent: c.corruptPercent ?? 0,
-      rateBitsPerSec:
-        c.rateBitsPerSec !== undefined && Number.isFinite(c.rateBitsPerSec) && c.rateBitsPerSec > 0
-          ? BigInt(Math.round(c.rateBitsPerSec))
-          : 0n,
-    },
-  }).aToB;
 }
 
 /** A wire annotation as a canvas drawing; undefined for a kind the canvas does not draw. */
@@ -408,19 +376,7 @@ export function modelFromWire(t: Topology, icon: IconFinder): CanvasModel {
     };
   });
 
-  const links: SceneLink[] = t.links.flatMap((l) => {
-    if (!l.a || !l.b) return [];
-    const aToB = conditioningFromWire(l.aToB);
-    const bToA = conditioningFromWire(l.bToA);
-    return [
-      {
-        a: { node: l.a.node, iface: l.a.iface },
-        b: { node: l.b.node, iface: l.b.iface },
-        ...(aToB && { aToB }),
-        ...(bToA && { bToA }),
-      },
-    ];
-  });
+  const links = t.links.flatMap(linkFromWire);
 
   const drawings = t.annotations.flatMap((a) => drawingFromWire(a, flowIsHorizontal) ?? []);
   return { nodes, links, buses, drawings };
@@ -509,7 +465,6 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
     types: typesOf(model.nodes.map((p) => p.node)),
     nodes,
     links,
-    signals: base.signals,
     layout,
     buses,
     busLayout,
@@ -655,11 +610,15 @@ export interface OpenScenario {
   watch: (changed: () => void, deleted: () => void) => () => void;
 }
 
+/** Adds a type a scenario carries to My nodes. */
+type Adopt = (type: NodeType) => Promise<unknown>;
+
 /**
  * Opens a scenario: its canvas and the node library. The result keeps what it needs to save: the
- * topology last read or written, its revision, and each node's backend body.
+ * topology last read or written, its revision, and each node's backend body. `adopt` adds a type to
+ * My nodes.
  */
-export async function openScenario(id: string): Promise<OpenScenario> {
+export async function openScenario(id: string, adopt: Adopt): Promise<OpenScenario> {
   return call(async () => {
     const [catalog, { types }, read, run, protocolTypes] = await Promise.all([
       loadIconCatalog(),
@@ -733,11 +692,10 @@ export async function openScenario(id: string): Promise<OpenScenario> {
       revisions,
       revision: () => revisions.settled(revision),
       library,
-      saveType: (type) =>
-        call(async () => {
-          await managementClient.createNodeType({ id: type.id, node: type.node });
-          return libraryFromWire([{ ...type, custom: true }], icon)[0];
-        }),
+      saveType: async (type) => {
+        await adopt(type);
+        return libraryFromWire([{ ...type, custom: true }], icon)[0];
+      },
       protocols: protocolTypes.types,
       model: modelFromWire(read.topology, icon),
       signals: () => call(() => declaredSignals(id, base)),
@@ -752,8 +710,8 @@ export async function openScenario(id: string): Promise<OpenScenario> {
 /** The calls of the scenario editor page. */
 export const editorApi = {
   /** Opens a scenario; undefined when no scenario has that id, or none can. */
-  load: (id: string): Promise<OpenScenario | undefined> =>
-    openScenario(id).catch((e: unknown) => {
+  load: (id: string, adopt: Adopt): Promise<OpenScenario | undefined> =>
+    openScenario(id, adopt).catch((e: unknown) => {
       if (e instanceof ApiError && (e.failure === 'not-found' || e.failure === 'invalid')) return undefined;
       throw e;
     }),

@@ -211,7 +211,7 @@ func TestManagerInactivePlanIsNoOp(t *testing.T) {
 	errs := []error{
 		w.Prepare(t.Context()),
 		faultErr(w.Attach(t.Context(), nil, discard)),
-		faultErr(nil, w.DetachNode(t.Context(), "ap", nil)),
+		faultErr(w.DetachNode(t.Context(), "ap", nil)),
 		w.Teardown(t.Context()),
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -430,7 +430,7 @@ func TestManagerDetachAndAttachAgain(t *testing.T) {
 		t.Fatalf("Attach: %v", err)
 	}
 	for _, node := range []string{"ap", "mon", "no-such-node"} {
-		if err := faultErr(nil, w.DetachNode(t.Context(), node, nil)); err != nil {
+		if err := faultErr(w.DetachNode(t.Context(), node, nil)); err != nil {
 			t.Fatalf("DetachNode(%s): %v", node, err)
 		}
 	}
@@ -469,18 +469,18 @@ func TestManagerDetachAndAttachAgain(t *testing.T) {
 func TestManagerAttachTriesEveryRadio(t *testing.T) {
 	radio := &fakeRadio{discovered: hostRadios(4)[1:], startStationErr: errFakeRadio}
 	w := NewManager(radio, radio, fourRolePlan())
-	_, faults := w.Attach(t.Context(), fourRoleNetns, discard)
+	faults := w.Attach(t.Context(), fourRoleNetns, discard)
 	if len(faults) != 2 || !slices.Equal(faults[0].Nodes, []string{"ap"}) || !slices.Equal(faults[1].Nodes, []string{"sta"}) {
 		t.Fatalf("faults = %+v, want one of ap and one of sta", faults)
 	}
 	if len(radio.monitors) != 1 || len(radio.joinedMesh) != 1 {
 		t.Fatalf("monitors %v, mesh points %v; want both working", radio.monitors, radio.joinedMesh)
 	}
-	if _, again := w.Attach(t.Context(), fourRoleNetns, discard); len(again) != 0 || len(radio.looked) != 1 {
+	if again := w.Attach(t.Context(), fourRoleNetns, discard); len(again) != 0 || len(radio.looked) != 1 {
 		t.Fatalf("second Attach: faults %+v, looks %d; want nothing tried again", again, len(radio.looked))
 	}
 	radio.discovered, radio.startStationErr = hostRadios(4), nil
-	if err := errors.Join(faultErr(nil, w.DetachNode(t.Context(), "ap", nil)), faultErr(w.Attach(t.Context(), fourRoleNetns, discard))); err != nil {
+	if err := errors.Join(faultErr(w.DetachNode(t.Context(), "ap", nil)), faultErr(w.Attach(t.Context(), fourRoleNetns, discard))); err != nil {
 		t.Fatalf("ap back: %v", err)
 	}
 	if _, ok := radio.startedAPs["ap/wlan0"]; !ok {
@@ -497,11 +497,11 @@ func TestManagerDetachFailureIsRetried(t *testing.T) {
 		t.Fatalf("Attach: %v", err)
 	}
 	radio.stopErr = errFakeRadio
-	if err := faultErr(nil, w.DetachNode(t.Context(), "ap", nil)); !errors.Is(err, errFakeRadio) {
+	if err := faultErr(w.DetachNode(t.Context(), "ap", nil)); !errors.Is(err, errFakeRadio) {
 		t.Fatalf("DetachNode = %v, want the stop error", err)
 	}
 	radio.stopErr = nil
-	if err := faultErr(nil, w.DetachNode(t.Context(), "ap", nil)); err != nil || len(radio.stopped) != 2 {
+	if err := faultErr(w.DetachNode(t.Context(), "ap", nil)); err != nil || len(radio.stopped) != 2 {
 		t.Fatalf("second DetachNode = %v, stopped %v; want the daemon stopped again", err, radio.stopped)
 	}
 }
@@ -567,7 +567,7 @@ func TestManagerTwoRadiosOnOneNode(t *testing.T) {
 }
 
 // faultErr returns the errors of faults, joined, as the caller of a medium reads them.
-func faultErr(_ []schema.Link, faults []medium.Fault) error {
+func faultErr(faults []medium.Fault) error {
 	var errs []error
 	for _, f := range faults {
 		errs = append(errs, f.Err)

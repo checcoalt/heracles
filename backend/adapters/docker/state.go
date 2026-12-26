@@ -26,6 +26,8 @@ const (
 type ContainerState struct {
 	// State is the daemon's lifecycle status.
 	State ContainerStatus
+	// Uptime is how long the container has been running, zero in any other state.
+	Uptime time.Duration
 	// Health is the daemon's application healthcheck result, empty if absent.
 	Health string
 	// ExitCode is the process's last exit status, as the daemon reports it.
@@ -37,6 +39,17 @@ type ContainerState struct {
 	// Netns is the host path of the container's network namespace
 	// (/proc/<pid>/ns/net), or "" when it has no running process, frozen or not.
 	Netns string
+}
+
+// uptime is how long a container in state st has been running at now: zero when it
+// does not run, though the daemon keeps its start time, and for a start time
+// that is not a past instant.
+func uptime(st *container.State, now time.Time) time.Duration {
+	started, err := time.Parse(time.RFC3339Nano, st.StartedAt)
+	if err != nil || ContainerStatus(st.Status) != StatusRunning {
+		return 0
+	}
+	return max(0, now.Sub(started))
 }
 
 // stopSeconds converts a stop grace period into the daemon's whole-second

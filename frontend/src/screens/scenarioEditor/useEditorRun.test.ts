@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
 import type { LogLine } from '../../components';
 import { sampleRunCalls } from './sampleRun';
@@ -38,6 +38,10 @@ async function* failing(lines: LogLine[], e: unknown): AsyncGenerator<LogLine> {
 }
 
 describe('useEditorRun', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it('shows the phase and failure the editor opened with, then the run the backend reports', async () => {
     const calls = sampleRunCalls(0, NODES);
     calls.held.phase = 'failed';
@@ -81,6 +85,63 @@ describe('useEditorRun', () => {
       'node historian started',
     ]);
     expect(result.current.nodes.map((n) => n.name)).toEqual(NODES);
+  });
+
+  it('remembers the record switch for the next time an editor opens', () => {
+    const first = setup();
+    expect(first.result.current.run.record).toBe(false);
+    act(() => {
+      first.result.current.actions.onRecordChange(true);
+    });
+    first.unmount();
+    expect(setup({ scenario: 'dam' }).result.current.run.record).toBe(true);
+  });
+
+  it('says while a deploy starts whether it records, as the switch was set for it', async () => {
+    const { result } = setup();
+    act(() => {
+      result.current.actions.onRecordChange(true);
+    });
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    expect(result.current.run).toMatchObject({ phase: 'starting', record: true });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('running');
+    });
+    act(() => {
+      result.current.actions.onStop();
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('stopped');
+    });
+    act(() => {
+      result.current.actions.onRecordChange(false);
+    });
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    expect(result.current.run).toMatchObject({ phase: 'starting', record: false });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('running');
+    });
+  });
+
+  it('says of a deployed run whether it is recorded, not what the switch is set to', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    calls.held.phase = 'running';
+    const { result } = setup({ initial: { phase: 'running' } }, calls);
+    act(() => {
+      result.current.actions.onRecordChange(true);
+    });
+    await waitFor(() => {
+      expect(result.current.nodes).not.toEqual([]);
+    });
+    expect(result.current.run.record).toBe(false);
+    calls.held.runId = '20261213T101455Z';
+    localStorage.clear();
+    await act(() => result.current.refresh());
+    expect(result.current.run.record).toBe(true);
   });
 
   it('says that the runs of a scenario with an actor node are recorded, in every phase', async () => {
@@ -389,7 +450,13 @@ describe('useEditorRun', () => {
   it('checks the problems when the sources are saved, and keeps the last ones while checking', async () => {
     const calls = sampleRunCalls(0, NODES);
     calls.held.problems = [
-      { code: 'bus_too_few_members', target: { kind: 'bus', name: 'can-a' }, problem: 'p', remedy: 'r' },
+      {
+        code: 'bus_too_few_members',
+        target: { kind: 'bus', name: 'can-a' },
+        problem: 'p',
+        remedy: 'r',
+        severity: 'error',
+      },
     ];
     const check = vi.spyOn(calls, 'check');
     const { result, rerender } = setup({ saved: true }, calls);
@@ -421,6 +488,7 @@ describe('useEditorRun', () => {
       target: { kind: 'node', name },
       problem: 'p',
       remedy: 'r',
+      severity: 'error',
     });
     act(() => {
       answers[0]?.([problem('old')]);
@@ -453,6 +521,46 @@ describe('useEditorRun', () => {
       result.current.onRetryCheck();
     });
     expect(calls.check).toHaveBeenCalledTimes(2);
+  });
+
+  it('has a Signals tab and the running links while the scenario is up, and neither once stopped', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    const link = { a: { node: 'plc-1', iface: 'eth1' }, b: { node: 'r2', iface: 'eth1' } };
+    calls.held.phase = 'paused';
+    calls.held.links = [{ deployed: link, current: { ...link, aToB: { lossPercent: 5 } } }];
+    const { result } = setup({}, calls);
+    await waitFor(() => {
+      expect(result.current.links).toEqual(calls.held.links);
+    });
+    expect(result.current.tabs.map((t) => t.id)).toContain('signals');
+    act(() => {
+      result.current.actions.onStop();
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('stopped');
+    });
+    expect(result.current.links).toEqual([]);
+    expect(result.current.tabs.map((t) => t.id)).not.toContain('signals');
+  });
+
+  it('tells why the observer paused the run, and keeps the id of the last run after its end', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    calls.held.phase = 'paused';
+    calls.held.pauseReason = 'the disk has 1.9 GiB free';
+    calls.held.runId = '20261213T101455Z';
+    const { result } = setup({ initial: { phase: 'paused' } }, calls);
+    await waitFor(() => {
+      expect(result.current.run.pauseReason).toBe('the disk has 1.9 GiB free');
+    });
+    expect(result.current.runId).toBe('20261213T101455Z');
+    calls.held.phase = 'stopped';
+    delete calls.held.pauseReason;
+    delete calls.held.runId;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.run).not.toHaveProperty('pauseReason');
+    expect(result.current.runId).toBe('20261213T101455Z');
   });
 
   it('keeps what it shows when a read fails', async () => {

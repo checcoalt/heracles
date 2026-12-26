@@ -7,3 +7,8 @@ import type { ScenarioPhase } from './types';
 export function isDeployed(phase: ScenarioPhase): boolean {
   return phase !== 'stopped' && phase !== 'failed';
 }
+
+/** Whether a scenario in this phase is up, frozen or not: its links and its signals are there to use. */
+export function isRunning(phase: ScenarioPhase): boolean {
+  return phase === 'running' || phase === 'paused';
+}

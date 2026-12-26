@@ -27,7 +27,7 @@ type Signal struct {
 func (s Signal) validate() error {
 	return cmp.Or(
 		positive("signal.max_connections", s.MaxConnections),
-		positive("signal.exchange_timeout", s.ExchangeTimeout),
+		wholeMilliseconds("signal.exchange_timeout", s.ExchangeTimeout),
 		positive("signal.start_margin", s.StartMargin),
 		positive("signal.start_timeout", s.StartTimeout),
 	)

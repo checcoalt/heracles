@@ -3,7 +3,7 @@
 ## Purpose
 
 `signalloop` is Medium A, the analog signal medium, in the domain layer. It holds the value of
-every signal a scenario declares inside the backend and serves them to the nodes over one Unix
+every signal a node of the scenario reads or writes inside the backend and serves them to the nodes over one Unix
 socket, the front, which is the only way a node reads or writes a signal. It also sets the start
 instant from which every simulated node takes its steps. `orchestration/session` builds it, runs
 it for the scenario's whole life, mounts its socket into the nodes, sets the start, and reads the values
@@ -17,43 +17,45 @@ reads the clock through `golang.org/x/sys/unix`.
 ```mermaid
 classDiagram
     class Manager {
-        +Read(id) float64
+        +Read() Map~string,Signal~
         +Run(ctx) error
         +GuestMounts(node) List~Mount~
         +StartNodes(ctx, nodes, margin, timeout) Start
+        +NodeExited(node)
     }
     class front {
         -string path
         -int maxConns
         -RWMutex valuesMu
-        -Map~string,signal~ values
+        -Map~string,Signal~ values
         -Start start
         -Set~string~ waiting
         -Set~Conn~ conns
         -serve(ctx) error
         -dispatch(line) string
     }
-    class signal {
-        -float64 value
-        -uint64 seq
+    class Signal {
+        +float64 Value
+        +uint64 Seq
+        +string Writer
     }
     class Start {
         +Duration Monotonic
         +Time Wall
     }
     Manager *-- front
-    front *-- signal
+    front *-- Signal
     front o-- Start
 ```
 
 | Type | Role |
 | :--- | :--- |
-| `Manager` | The medium of one scenario, built by `Build` from its signals. |
+| `Manager` | The medium of one scenario, built by `Build` from the signals its nodes read and write. `Read` returns all of them under one lock, so the values are of one instant. |
 | `front` | The Unix-socket server: every signal's value under one lock, the protocol, the connection cap, the start barrier's state. |
-| `signal` | One signal's latest value and the number of writes that produced it. |
+| `Signal` | One signal's latest value, the number of writes that produced it, and the node that writes it, empty for one no node writes. |
 | `Start` | The start instant on CLOCK_MONOTONIC, with the wall-clock time it falls at. |
 
-Only `Manager`, `Build`, `CheckSocketPath`, `Start` and `MonotonicNow` are exported. Every signal starts
+Only `Manager`, `Build`, `Signal`, `CheckSocketPath`, `Start` and `MonotonicNow` are exported. Every signal starts
 at zero, with no writes.
 
 ## Data flows
@@ -101,7 +103,7 @@ sequenceDiagram
     N->>F: WAIT_START tank
     F->>F: record tank as waiting
     S->>M: StartNodes(ctx, nodes, margin, timeout)
-    M->>F: wait until every node is waiting, or timeout
+    M->>F: wait until every node is waiting or has exited, or timeout
     M->>M: read CLOCK_MONOTONIC and the wall clock
     M->>F: set the start once, now plus margin
     F-->>N: START ns
@@ -111,8 +113,8 @@ sequenceDiagram
 A started container is not yet a ready node, so the session waits for the nodes themselves. When
 the timeout passes first, `StartNodes` still sets the start and returns the nodes that never
 asked. The start is set once: a later `StartNodes` returns the same instant, and a node that asks
-late, or again after a restart, is answered with it at once. Nodes are recorded only before the
-start is set. The containers share the host's CLOCK_MONOTONIC, so one instant aligns every node's
+late, or again after a restart, is answered with it at once. `NodeExited` names a node whose container has
+stopped, which the start does not wait for. The containers share the host's CLOCK_MONOTONIC, so one instant aligns every node's
 step grid; `MonotonicNow` is the one reader of that clock, also used by the session's signal
 sampler.
 
@@ -155,7 +157,7 @@ flowchart LR
         runner["node-runner: plant, controller"]
         bridge["openplc bridge"]
     end
-    session -- "Build, Run, StartNodes, Read" --> sl
+    session -- "Build, Run, StartNodes, NodeExited, Read" --> sl
     sl -. implements .-> med
     session -- "mounts from GuestMounts" --> dep
     runner -- "Unix socket at /bus" --> sl
