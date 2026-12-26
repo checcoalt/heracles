@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useParams } from 'react-router-dom';
 import {
   Banner,
   Breadcrumb,
   Button,
+  ButtonLink,
   Drawer,
   EmptyState,
   InlineCode,
@@ -23,6 +24,7 @@ import { hitCount, searchGuide, MIN_QUERY } from './search';
 import './DocsPage.css';
 import { useCopy } from '../../hooks/useCopy';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useSlow } from '../../hooks/useSlow';
 import { savedSingleKeyShortcuts } from '../../hooks/useSingleKeyShortcuts';
 import { NoMatches } from '../../features/lists/NoMatches';
 
@@ -78,6 +80,15 @@ function useLayout(): [Layout, (el: HTMLElement | null) => void] {
 const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+
+/** The id of the section a hash names, as it is written when it is not well formed. */
+function sectionId(hash: string): string {
+  try {
+    return decodeURIComponent(hash.slice(1));
+  } catch {
+    return hash.slice(1);
+  }
+}
 
 type PageState =
   | { status: 'loading'; slug: string }
@@ -136,7 +147,6 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
   // The page's address after /docs/: "modules/backend/api"; the static site may add a final "/".
   const slug = (params['*'] ?? params.slug ?? '').replace(/\/+$/, '') || undefined;
   const { hash } = useLocation();
-  const navigate = useNavigate();
   const copy = useCopy();
   const rootRef = useRef<HTMLDivElement>(null);
   const [layout, measureRoot] = useLayout();
@@ -149,25 +159,13 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
   const page: GuidePageMeta | undefined = slug ? guide.pages[slug] : undefined;
   const [pageState, retryPage] = usePageBody(page ? slug : undefined, loadPage);
   const body = pageState?.status === 'ready' ? pageState.body : undefined;
-  // "Loading the page" only when loading is slow: the slug that has waited past the delay.
-  const [slowSlug, setSlowSlug] = useState<string | null>(null);
-  const loadingSlug = pageState?.status === 'loading' ? pageState.slug : null;
-  useEffect(() => {
-    if (!loadingSlug) return;
-    const t = window.setTimeout(() => {
-      setSlowSlug(loadingSlug);
-    }, LOADING_NOTE_MS);
-    return () => {
-      window.clearTimeout(t);
-    };
-  }, [loadingSlug]);
-  const slowPage = loadingSlug !== null && slowSlug === loadingSlug;
+  const slowPage = useSlow(pageState?.status === 'loading', LOADING_NOTE_MS);
 
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [status, setStatus] = useState<SearchStatus>('idle');
   const [sections, setSections] = useState<SearchSection[]>([]);
-  const [slow, setSlow] = useState(false);
+  const slowSearch = useSlow(status === 'loading', LOADING_NOTE_MS);
   const [contentsOpen, setContentsOpen] = useState(false);
   // The section the contents show: the current page's, until the reader picks another.
   const [pickedSection, setPickedSection] = useState<{ slug: string | undefined; title: string } | null>(
@@ -178,7 +176,6 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
 
   const fetchSearch = useCallback(() => {
     setStatus('loading');
-    setSlow(false);
     loadSearch().then(
       (s) => {
         setSections(s);
@@ -203,17 +200,6 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
       window.clearTimeout(t);
     };
   }, [query]);
-
-  // "Loading search" only when loading is slow.
-  useEffect(() => {
-    if (status !== 'loading') return;
-    const t = window.setTimeout(() => {
-      setSlow(true);
-    }, LOADING_NOTE_MS);
-    return () => {
-      window.clearTimeout(t);
-    };
-  }, [status]);
 
   // Remembers where the reader was when results replace the page, and returns there after.
   const wasSearching = useRef(false);
@@ -250,7 +236,7 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
   useEffect(() => {
     // The headings exist once the text is in; until then the page waits.
     if (searching || !body) return;
-    const id = decodeURIComponent(hash.slice(1));
+    const id = sectionId(hash);
     const target = (id ? document.getElementById(id) : null) ?? document.getElementById('sc-docs-title');
     if (id) target?.scrollIntoView();
     // Arriving is not a move inside the guide, and /docs redirecting to its first page is still
@@ -281,19 +267,17 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
   const pageSection = page?.section ?? guide.sections[0]?.title ?? '';
   const shownSection = pickedSection && pickedSection.slug === slug ? pickedSection.title : pageSection;
   const contentsItems = (guide.sections.find((s) => s.title === shownSection)?.chapters ?? []).flatMap((c) =>
-    c.pages.map((p) => ({ id: p.slug, label: p.label, group: c.title })),
+    c.pages.map((p) => ({ id: p.slug, label: p.label, group: c.title, href: `/docs/${p.slug}` })),
   );
-  const openPage = (id: string) => {
-    clearSearch();
-    setContentsOpen(false);
-    void navigate(`/docs/${id}`);
-  };
   const contents = (
     <SectionNav
       label="Documentation contents"
       items={contentsItems}
       current={searching ? undefined : page?.slug}
-      onSelect={openPage}
+      onSelect={() => {
+        clearSearch();
+        setContentsOpen(false);
+      }}
       header={
         guide.sections.length > 1 && (
           // The parts of the documentation, one per line so long names never truncate; the pressed
@@ -367,7 +351,7 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
         </Banner>
       ) : status !== 'ready' ? (
         <p className="sc-docs-note" role="status">
-          {slow ? 'Loading search' : ''}
+          {slowSearch ? 'Loading search' : ''}
         </p>
       ) : groups.length === 0 ? (
         <NoMatches what="pages" query={debounced} onClear={clearSearch}>
@@ -451,12 +435,10 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
         title="This page is not in the documentation"
         actions={
           first ? (
-            <Button
+            <ButtonLink
               label={`Go to ${guide.pages[first]?.title ?? 'the guide'}`}
               variant="primary"
-              onClick={() => {
-                openPage(first);
-              }}
+              to={`/docs/${first}`}
             />
           ) : undefined
         }
@@ -510,21 +492,7 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
                 copy(window.location.href, 'Link copied.', 'Copy the address from the browser bar.');
               }}
             />
-            {webLink && (
-              <>
-                <Button
-                  label="Open on the web"
-                  icon={ExternalIcon}
-                  aria-describedby="sc-docs-web-note"
-                  onClick={() => {
-                    window.open(page.webUrl, '_blank', 'noopener');
-                  }}
-                />
-                <span id="sc-docs-web-note" className="hs-visually-hidden">
-                  Opens the documentation site in a new tab; needs internet.
-                </span>
-              </>
-            )}
+            {webLink && <ButtonLink label="Open on the web" icon={ExternalIcon} to={page.webUrl} />}
           </div>
         )}
       </div>

@@ -2,6 +2,7 @@ import type { ReactNode, RefObject } from 'react';
 import { useClampMark } from '../../hooks/useClampMark';
 import { WarningIcon, type IconComponent } from '../../icons';
 import { Skeleton } from '../EmptyState';
+import { isPlainClick } from '../plainClick';
 import './ListRow.css';
 
 export interface ListProps {
@@ -91,7 +92,7 @@ export function ListRow({
         onClick={
           onOpen &&
           ((e) => {
-            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            if (!isPlainClick(e)) return;
             e.preventDefault();
             onOpen();
           })

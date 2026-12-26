@@ -30,6 +30,14 @@ describe('ButtonLink', () => {
     expect(link.firstElementChild?.tagName).toBe('svg');
   });
 
+  it('opens an address outside the app in a new tab, and says so', () => {
+    render(<ButtonLink label="Open on the web" to="https://example.org/docs" />, { wrapper: MemoryRouter });
+    const link = screen.getByRole('link', { name: 'Open on the web (opens in a new tab)' });
+    expect(link.getAttribute('href')).toBe('https://example.org/docs');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener');
+  });
+
   it('has the small size of a button in a row or a banner', () => {
     render(<ButtonLink label="Open Diagnostics" to="/diagnostics" size="sm" />, { wrapper: MemoryRouter });
     expect(screen.getByRole('link').className).toBe('hs-btn hs-btn--secondary hs-btn--sm');

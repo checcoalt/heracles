@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -35,6 +35,9 @@ describe('SearchResults', () => {
     expect(screen.getByRole('link', { name: /Heading a match/ }).getAttribute('href')).toBe('/docs/p#h');
     expect(container.querySelector('mark')?.textContent).toBe('match');
     await userEvent.click(screen.getByRole('link'));
+    expect(onOpen).toHaveBeenCalledOnce();
+    // A click that opens a new tab leaves this one as it is.
+    fireEvent.click(screen.getByRole('link'), { ctrlKey: true });
     expect(onOpen).toHaveBeenCalledOnce();
   });
 });

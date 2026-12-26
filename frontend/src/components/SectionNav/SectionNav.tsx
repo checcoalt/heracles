@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { useClampMark } from '../../hooks/useClampMark';
 import type { IconComponent } from '../../icons';
+import { isPlainClick } from '../plainClick';
 import './SectionNav.css';
 
 export interface SectionNavItem {
@@ -11,7 +13,7 @@ export interface SectionNavItem {
   count?: number;
   /** Heading of the group the item belongs to; consecutive items with one heading share it. */
   group?: string;
-  /** Makes the item a link (for in-page anchors); otherwise it is a button calling onSelect. */
+  /** The page of the app it opens, as a link; without it the item is a button calling onSelect. */
   href?: string;
 }
 
@@ -89,14 +91,16 @@ export function SectionNav({
               return (
                 <li key={item.id}>
                   {item.href ? (
-                    <a
+                    <Link
                       className="hs-item hs-section-nav__item"
-                      href={item.href}
+                      to={item.href}
                       aria-current={isCurrent ? 'page' : undefined}
-                      onClick={() => onSelect?.(item.id)}
+                      onClick={(e) => {
+                        if (isPlainClick(e)) onSelect?.(item.id);
+                      }}
                     >
                       {body}
-                    </a>
+                    </Link>
                   ) : (
                     <button
                       type="button"

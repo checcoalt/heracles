@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { isPlainClick } from '../plainClick';
 import './SearchResults.css';
 
 /** A run of text, marked when it matches the search. */
@@ -78,7 +79,13 @@ export function SearchResults({ groups, onOpen }: SearchResultsProps) {
               );
               return (
                 <li key={h.id}>
-                  <Link to={h.href} className={className} onClick={onOpen}>
+                  <Link
+                    to={h.href}
+                    className={className}
+                    onClick={(e) => {
+                      if (isPlainClick(e)) onOpen?.();
+                    }}
+                  >
                     {children}
                   </Link>
                 </li>
