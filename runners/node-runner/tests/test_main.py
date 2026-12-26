@@ -3,8 +3,11 @@
 import json
 import os
 import signal
+import subprocess
+import sys
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -18,6 +21,15 @@ from runner.protocols.base import ProtocolStack
 _LOGGING_JSON = {"level": "info", "format": "text", "io_snapshot_interval_ms": 1000}
 #: A valid field-bus block, required by every well-shaped spec fixture below.
 _BUS_JSON = {"exchange_timeout_ms": 5000}
+
+
+@pytest.fixture(autouse=True)
+def _restore_stop_signals() -> Iterator[None]:
+    """Give the test process back the stop signals `main` takes over."""
+    handlers = {signum: signal.getsignal(signum) for signum in (signal.SIGTERM, signal.SIGINT)}
+    yield
+    for signum, handler in handlers.items():
+        signal.signal(signum, handler)
 
 
 def test_usage_error_without_one_argument() -> None:
@@ -95,16 +107,12 @@ def test_runs_until_sigterm(
         encoding="utf-8",
     )
 
-    old_term = signal.getsignal(signal.SIGTERM)
-    old_int = signal.getsignal(signal.SIGINT)
     timer = threading.Timer(0.2, lambda: os.kill(os.getpid(), signal.SIGTERM))
     timer.start()
     try:
         assert main([str(spec)]) == 0
     finally:
         timer.cancel()
-        signal.signal(signal.SIGTERM, old_term)
-        signal.signal(signal.SIGINT, old_int)
     line = f'msg="node running" node=plc runtime=controller gil_enabled={gil_enabled()}'
     assert line in capsys.readouterr().out
 
@@ -157,7 +165,6 @@ def test_a_script_that_ends_the_node_is_a_failure(
 ) -> None:
     """A script that raises or exits, at load or mid-run, exits 1 with one line naming its line."""
     monkeypatch.setattr("runner.node._BUS_SOCKET", str(tmp_path / "bus.sock"))
-    monkeypatch.setattr("runner.__main__.signal.signal", lambda *_: None)
     fake_front()
     assert main([_controller_spec(tmp_path, script)]) == 1
     out = capsys.readouterr().out
@@ -198,7 +205,6 @@ def test_an_unforeseen_error_is_one_line_with_its_trace(
         return Broken()
 
     monkeypatch.setitem(node._STACK_BUILDERS, "modbus_tcp", build)
-    monkeypatch.setattr("runner.__main__.signal.signal", lambda *_: None)
     path = _controller_spec(
         tmp_path,
         "def scan(io, dt):\n    pass\n",
@@ -212,3 +218,27 @@ def test_an_unforeseen_error_is_one_line_with_its_trace(
     assert 'trace="Traceback' in last
     assert "in build" in last if assembling else "in prepare" in last
     assert captured.err == ""
+
+
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+def test_a_stop_while_the_node_is_assembled_ends_it_at_once(
+    tmp_path: Path, stop: signal.Signals
+) -> None:
+    """A stop that lands while a slow script loads exits 0 at once, with no failure logged."""
+    loading = tmp_path / "loading"
+    script = f"import pathlib, time\npathlib.Path({str(loading)!r}).touch()\ntime.sleep(30)\n"
+    with subprocess.Popen(
+        [sys.executable, "-m", "runner", _controller_spec(tmp_path, script)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    ) as process:
+        try:
+            deadline = time.monotonic() + 20
+            while not loading.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            process.send_signal(stop)
+            output, _ = process.communicate(timeout=5)
+        finally:
+            process.kill()
+    assert (process.returncode, output) == (0, "")

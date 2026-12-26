@@ -279,8 +279,8 @@ OpenPLC runtime, where the bridge keeps the GIL until the end-to-end measurement
 - No protocol client sees a value before the first step has computed it.
 - Any failure after the spec is loaded, while the node is assembled or runs, ends a plant or
   controller node with one ERROR line, `node failed`, whose `error` is the cause, and exit code 1;
-  SIGTERM ends a running node with 0. An error of a kind the runner does not expect also carries its
-  traceback, in `trace`.
+  SIGTERM ends a node with 0, running or still being assembled. An error of a kind the runner does
+  not expect also carries its traceback, in `trace`.
 - Passwords in a binding's `config` never appear in a log line or an error.
 - Memory is bounded per peer and per message by the constants above; the data table holds one
   sample per declared signal.
