@@ -21,6 +21,7 @@ function backend(ms: number) {
       service(ControlService, {
         list: answer('list'),
         listDockerResources: answer('docker'),
+        listSnapshots: answer('snapshots'),
         pause: answer('pause'),
       });
     },
@@ -58,9 +59,9 @@ describe('readsAnswerInTime', () => {
 
   it('waits for a command, and for the reads that are slow by nature', async () => {
     const { client, cancelled } = backend(60_000);
-    const answers = Promise.all([client.pause({}), client.listDockerResources({})]);
+    const answers = Promise.all([client.pause({}), client.listDockerResources({}), client.listSnapshots({})]);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(await answers).toHaveLength(2);
+    expect(await answers).toHaveLength(3);
     expect(cancelled).toEqual([]);
   });
 
