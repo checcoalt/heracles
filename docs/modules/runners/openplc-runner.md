@@ -196,8 +196,7 @@ not already name the bridge.
 | :--- | :--- | :--- |
 | Remove the `modbus_slave`, `modbus_master` and `opcua` plugins; append the bridge, enabled, with an empty `heracles_bridge.json` | `plugins_default.conf` | The runtime loads every Python plugin into one interpreter, where their pinned libraries (a different pymodbus) would replace the bridge's. Heracles serves every protocol through the bridge. |
 | Skip the bridge when disabling plugins on a program upload | `webserver/plugin_config_model.py`, `webserver/plcapp_management.py` | The runtime disables every plugin whose configuration the uploaded project does not carry, and an Editor project never carries the bridge's. |
-| Time a stuck scan on the monotonic clock | `core/src/plc_app/plc_state_manager.cpp` | Upstream counts dispatcher ticks; after the host pauses the process (a paused virtual CPU), the dispatcher replays the missed ticks at once and stops a healthy PLC. The stop message reports the scan's age, the limit, the dispatcher's lateness and the worker's state. |
-| Record each worker's progress stage in a new `phase` field | `plc_state_manager.h`, `plc_state_manager.cpp` | Ten stages of the worker loop, reported by the watchdog's stop message. |
+| Time a stuck scan on the monotonic clock | `core/src/plc_app/plc_state_manager.cpp` | Upstream counts dispatcher ticks; after the host pauses the process (a paused virtual CPU), the dispatcher replays the missed ticks at once and stops a healthy PLC. The stop message reports the scan's age and the limit. |
 
 ### Health check
 
