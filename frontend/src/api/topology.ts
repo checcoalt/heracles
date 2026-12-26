@@ -465,7 +465,6 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
     types: typesOf(model.nodes.map((p) => p.node)),
     nodes,
     links,
-    signals: base.signals,
     layout,
     buses,
     busLayout,

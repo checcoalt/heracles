@@ -22,19 +22,19 @@ type Manager struct {
 }
 
 // Build returns the medium of a validated scenario: one zero-valued signal
-// per sc.Signals entry, its front listening on socketPath with at most
+// per signal a node reads or writes, its front listening on socketPath with at most
 // maxConns connections. GuestMounts mounts socketPath's directory, so that
 // directory must hold only this socket.
 func Build(sc *schema.Scenario, socketPath string, maxConns int) *Manager {
-	values := make(map[string]*Signal, len(sc.Signals))
-	for _, s := range sc.Signals {
-		values[s.ID] = &Signal{}
+	values := make(map[string]*Signal)
+	for _, n := range sc.Nodes {
+		for _, id := range n.ReadSignals() {
+			values[id] = &Signal{}
+		}
 	}
 	for _, n := range sc.Nodes {
 		for _, id := range n.WrittenSignals() {
-			if s := values[id]; s != nil {
-				s.Writer = n.Name
-			}
+			values[id] = &Signal{Writer: n.Name}
 		}
 	}
 	return &Manager{front: newFront(values, socketPath, maxConns), busDir: filepath.Dir(socketPath)}

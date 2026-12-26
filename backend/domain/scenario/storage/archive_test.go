@@ -303,7 +303,7 @@ func TestCreateScaffoldsEmptyScenario(t *testing.T) {
 	if sc.Description != "A demo plant." || sc.Icon != "Gauge" {
 		t.Fatalf("scenario = %+v, want the authored description and icon", sc)
 	}
-	if len(sc.Nodes) != 0 || len(sc.Links) != 0 || len(sc.Signals) != 0 {
+	if len(sc.Nodes) != 0 || len(sc.Links) != 0 {
 		t.Fatalf("scenario = %+v, want an empty topology", sc)
 	}
 }

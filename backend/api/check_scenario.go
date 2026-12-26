@@ -9,7 +9,7 @@ import (
 	"connectrpc.com/connect"
 )
 
-// CheckScenario returns every problem that keeps a scenario from deploying.
+// CheckScenario returns every problem of a scenario, errors and warnings.
 func (h *ControlHandler) CheckScenario(ctx context.Context, req *connect.Request[heraclesv1.CheckScenarioRequest]) (*connect.Response[heraclesv1.CheckScenarioResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -30,6 +30,12 @@ var problemTargetKinds = map[orchestration.ProblemTargetKind]heraclesv1.ProblemT
 	orchestration.ProblemTargetBus:  heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_BUS,
 }
 
+// problemSeverities maps each severity onto its wire value.
+var problemSeverities = map[orchestration.ProblemSeverity]heraclesv1.ProblemSeverity{
+	orchestration.ProblemSeverityError:   heraclesv1.ProblemSeverity_PROBLEM_SEVERITY_ERROR,
+	orchestration.ProblemSeverityWarning: heraclesv1.ProblemSeverity_PROBLEM_SEVERITY_WARNING,
+}
+
 // toProtoScenarioProblem maps one deploy problem onto its proto message.
 func toProtoScenarioProblem(p orchestration.ScenarioProblem) *heraclesv1.ScenarioProblem {
 	return &heraclesv1.ScenarioProblem{
@@ -39,8 +45,9 @@ func toProtoScenarioProblem(p orchestration.ScenarioProblem) *heraclesv1.Scenari
 			Name:  p.Target.Name,
 			Field: p.Target.Field,
 		},
-		Section: p.Section,
-		Message: p.Message,
-		Remedy:  p.Remedy,
+		Section:  p.Section,
+		Message:  p.Message,
+		Remedy:   p.Remedy,
+		Severity: problemSeverities[p.Severity()],
 	}
 }

@@ -97,20 +97,14 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 			want: problemKey{CodeSecretUnset, ProblemTarget{TargetNode, "n", "Env[TOKEN#0]"}, SectionSecrets},
 		},
 		{
-			name:    "signal undeclared",
-			yaml:    "nodes:\n  - {name: plc, runtime: controller, controller: {script: x.py, step: 10ms}}\n",
-			signals: []string{"plc reads level"},
-			want:    problemKey{CodeSignalUndeclared, ProblemTarget{TargetNode, "plc", "level"}, SectionSignals},
-		},
-		{
 			name:    "input also protocol fed",
-			yaml:    "signals: [{id: setpoint}]\nnodes:\n  - {name: plc, runtime: controller, controller: {script: x.py, step: 10ms}, protocols: [{protocol: modbus_tcp, role: server, config: {port: \"502\"}, signals: {setpoint: \"hr:0:output\"}}]}\n",
+			yaml:    "nodes:\n  - {name: plc, runtime: controller, controller: {script: x.py, step: 10ms}, protocols: [{protocol: modbus_tcp, role: server, config: {port: \"502\"}, signals: {setpoint: \"hr:0:output\"}}]}\n",
 			signals: []string{"plc reads setpoint"},
 			want:    problemKey{CodeInputAlsoProtocolFed, ProblemTarget{TargetNode, "plc", "setpoint"}, SectionSignals},
 		},
 		{
 			name:    "signal two writers",
-			yaml:    "signals: [{id: level}]\nnodes:\n  - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}\n  - {name: twin, runtime: plant, plant: {script: t.py, step: 10ms}}\n",
+			yaml:    "nodes:\n  - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}\n  - {name: twin, runtime: plant, plant: {script: t.py, step: 10ms}}\n",
 			signals: []string{"tank writes level", "twin writes level"},
 			want:    problemKey{CodeSignalTwoWriters, ProblemTarget{TargetNode, "twin", "level"}, SectionSignals},
 		},
@@ -164,6 +158,20 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 	}
 }
 
+// TestProblemSeverity checks a rule's problems block the deploy unless the rule only
+// warns.
+func TestProblemSeverity(t *testing.T) {
+	for code, want := range map[string]Severity{
+		CodeSignalUnwritten:  SeverityWarning,
+		CodeSignalTwoWriters: SeverityError,
+		CodeSecretUnset:      SeverityError,
+	} {
+		if got := (Problem{Code: code}).Severity(); got != want {
+			t.Errorf("severity of %s = %v, want %v", code, got, want)
+		}
+	}
+}
+
 // TestLinkAddressProblems checks a link whose ends' addresses disagree is
 // saved and reported at deploy, on the end to change.
 func TestLinkAddressProblems(t *testing.T) {
@@ -201,7 +209,6 @@ links:
 // gets every problem, in rule order.
 func TestDeployProblemsAllAtOnce(t *testing.T) {
 	const y = `
-signals: [{id: level}]
 nodes:
   - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, env: ["API_KEY=` + schema.RedactedSecret + `"], protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}}]}
   - {name: a, runtime: plant, plant: {script: t.py, step: 10ms}}
@@ -209,10 +216,9 @@ nodes:
 buses:
   - {name: canbus-01, kind: can, members: [plc]}
 `
-	sc := withSignals(t, parseScenario(t, y), "plc reads flow", "a writes level", "b writes level")
+	sc := withSignals(t, parseScenario(t, y), "a writes level", "b writes level")
 	want := []problemKey{
 		{CodeSecretUnset, ProblemTarget{TargetNode, "plc", "Env[API_KEY#0]"}, SectionSecrets},
-		{CodeSignalUndeclared, ProblemTarget{TargetNode, "plc", "flow"}, SectionSignals},
 		{CodeSignalTwoWriters, ProblemTarget{TargetNode, "b", "level"}, SectionSignals},
 		{CodeBusTooFewMembers, ProblemTarget{TargetBus, "canbus-01", ""}, SectionBus},
 		{CodeProtocolSettingMissing, ProblemTarget{TargetNode, "plc", "target"}, SectionProtocols},
@@ -227,7 +233,6 @@ buses:
 // problem.
 func TestDeployProblemsNoneOnAReadyScenario(t *testing.T) {
 	const y = `
-signals: [{id: level}]
 nodes:
   - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}
   - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, security: {cap_add: [NET_RAW]}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: tank}}, {protocol: goose, role: publisher, config: {iface: eth1, dst_mac: "01:0c:cd:01:00:01", appid: "0x1000", gocbref: g, dataset_ref: d}, signals: {level: "goose:0:real"}}]}

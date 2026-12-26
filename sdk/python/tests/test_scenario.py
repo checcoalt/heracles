@@ -118,7 +118,7 @@ def test_runs_and_delete_runs(backend: Backend) -> None:
 
 
 def test_check_returns_typed_problems(backend: Backend) -> None:
-    """Each problem carries its rule, its target, the section to fix and the remedy."""
+    """Each problem carries its rule, its target, the section to fix, remedy and severity."""
     problems = heracles.Heracles(backend.target).scenario("demo").check()
     assert problems == [
         heracles.Problem(
@@ -129,6 +129,7 @@ def test_check_returns_typed_problems(backend: Backend) -> None:
             section="secrets",
             message="plc has no value for env.TOKEN",
             remedy="Set the secret.",
+            severity="error",
         ),
         heracles.Problem(
             code="empty",
@@ -138,6 +139,7 @@ def test_check_returns_typed_problems(backend: Backend) -> None:
             section="",
             message="no nodes",
             remedy="Add a node.",
+            severity="warning",
         ),
     ]
 

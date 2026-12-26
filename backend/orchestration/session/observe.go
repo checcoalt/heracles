@@ -17,9 +17,9 @@ import (
 )
 
 // startSampling starts recording the twin's signal values into the observer run; a
-// no-op for a session with no run or a scenario with no signals.
+// no-op for a session with no run or a scenario whose nodes name no signal.
 func (s *Session) startSampling() {
-	if s.run != nil && len(s.cfg.Scenario.Signals) > 0 {
+	if s.run != nil && len(s.sigMgr.Read()) > 0 {
 		sampler := s.run.StartSignalSampler(s.cfg.SignalSampleInterval, sampleClock, s.sampleSignals, s.tellRun)
 		s.mu.Lock()
 		s.signals = sampler

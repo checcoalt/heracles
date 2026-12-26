@@ -7,6 +7,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -121,7 +122,6 @@ func TestControlSignalsOfOneInstant(t *testing.T) {
 	createScenario(t, srv, id)
 	putTankScript(t, srv, id, twinPlantScript)
 	topology := tankTopology()
-	topology.Signals = append(topology.Signals, &heraclesv1.Signal{Id: "twin"})
 	topology.Nodes[0].Plant.Step = durationpb.New(time.Millisecond)
 	putTopology(t, srv, id, topology)
 	deploy(t, srv, id)
@@ -158,11 +158,74 @@ func TestControlSignalsOfOneInstant(t *testing.T) {
 	t.Logf("%d recorded lines, each of one step", len(lines))
 }
 
+// drainedTankScript is a plant whose level falls unless its inflow is open, and
+// levelControlScript the controller that opens it, with the name it reads the level by left to fill.
+const (
+	drainedTankScript = `SENSORS = ("level",)
+ACTUATORS = ("inflow",)
+
+
+def initial():
+    return {"level": 1.0}
+
+def derivatives(state, inputs):
+    return {"level": inputs["inflow"] - 0.1}
+
+def outputs(state, inputs):
+    return {"level": state["level"]}
+`
+	levelControlScript = `INPUTS = ("%[1]s",)
+OUTPUTS = ("inflow",)
+
+
+def scan(io, dt):
+    io.bus.write("inflow", 1.0 if io.bus.read("%[1]s") < 2.0 else 0.0)
+`
+)
+
+// TestControlScriptsNameTheSignals checks a plant and its controller deploy with the
+// signals their scripts name and nothing else said: the check names the controller
+// whose script mistypes one, and once corrected each node writes its signal, the
+// controller moves the plant, and the run records both.
+func TestControlScriptsNameTheSignals(t *testing.T) {
+	srv := harness.Start(t)
+	const id = "e2e-script-signals"
+	createScenario(t, srv, id)
+	putTankScript(t, srv, id, drainedTankScript)
+	putFile(t, srv, id, "files/plc.py", fmt.Sprintf(levelControlScript, "levl"))
+	topology := tankTopology()
+	topology.Nodes = append(topology.Nodes, &heraclesv1.Node{
+		Name:       "plc",
+		Runtime:    "controller",
+		Controller: &heraclesv1.Controller{Script: "files/plc.py", Step: durationpb.New(100 * time.Millisecond)},
+	})
+	putTopology(t, srv, id, topology)
+	problems := checkScenario(t, srv, id)
+	if len(problems) != 1 || problems[0].GetCode() != "signal_unwritten" || problems[0].GetTarget().GetName() != "plc" ||
+		problems[0].GetTarget().GetField() != "levl" || problems[0].GetSeverity() != heraclesv1.ProblemSeverity_PROBLEM_SEVERITY_WARNING {
+		t.Fatalf("problems = %+v, want a warning about levl of plc, which no node writes", problems)
+	}
+
+	putFile(t, srv, id, "files/plc.py", fmt.Sprintf(levelControlScript, "level"))
+	deploy(t, srv, id)
+	runID := currentRunID(t, srv, id)
+	waitSignal(t, srv, id, "level", 20*time.Second, func(v float64) bool { return v > 1.5 })
+	for signal, writer := range map[string]string{"level": "tank", "inflow": "plc"} {
+		if got := signalValue(t, srv, id, signal); got.GetWriter() != writer || got.GetSeq() == 0 {
+			t.Errorf("%s = %+v, want it written by %s", signal, got, writer)
+		}
+	}
+	destroy(t, srv, id)
+	recorded := string(download(t, srv, id, runID, "signals-000001.jsonl"))
+	if !strings.Contains(recorded, `"level":`) || !strings.Contains(recorded, `"inflow":`) {
+		t.Errorf("the run records %q, want level and inflow", recorded[:min(len(recorded), 300)])
+	}
+}
+
 // tankTopology is one node of the plant library type, tank, running
-// files/tank.py every 100 ms, with the level signal declared.
+// files/tank.py every 100 ms.
 func tankTopology() *heraclesv1.Topology {
 	return &heraclesv1.Topology{
-		Signals: []*heraclesv1.Signal{{Id: "level"}},
 		Nodes: []*heraclesv1.Node{{
 			Name:    "tank",
 			Runtime: "plant",

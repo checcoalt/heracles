@@ -130,8 +130,9 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
   poll of the run (`liveLinks`): the canvas may have been saved elsewhere since the deploy. A direction
   follows the link, whoever changes it, until something is typed in it, and Apply now sends only the
   typed ones. A link of the canvas that was not deployed opens the link dialog, read only.
-- **Problems** (`problems/`): the header counts the problems `problems` carries; Deploy opens the
-  list instead of starting; each row selects its node or bus and offers Configure at its section. An
+- **Problems** (`problems/`): the header counts the problems `problems` carries, the warnings apart;
+  with one that blocks the deploy, Deploy opens the list instead of starting, while warnings alone let it
+  start and mark no tab of the node's dialog; each row selects its node or bus and offers Configure at its section. An
   image that is not built yet is no problem: a deploy builds it.
 - **Node operations** (`useNodeOps`): Stop, Start, Restart and Reset act on one node while the others go on;
   a toast says how each ended. Restart keeps the files the node wrote, but for a VM, whose disk starts again

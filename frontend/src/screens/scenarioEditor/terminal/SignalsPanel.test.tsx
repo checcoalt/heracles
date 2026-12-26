@@ -120,8 +120,8 @@ describe('SignalsPanel', () => {
     expect(screen.getByText('level')).toBeTruthy();
   });
 
-  it('says that a scenario has no signals', async () => {
+  it('says that the nodes exchange no signal, whatever their code names', async () => {
     render(<SignalsPanel read={() => Promise.resolve([])} active />);
-    expect(await screen.findByText('This scenario has no signals')).toBeTruthy();
+    expect(await screen.findByText('No signal is exchanged between nodes')).toBeTruthy();
   });
 });

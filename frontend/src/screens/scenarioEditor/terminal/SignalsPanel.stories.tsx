@@ -47,7 +47,7 @@ function readOnce() {
 /** The backend went away: the last values stay, with since when. */
 export const Stale: Story = { args: { read: readOnce() } };
 
-/** A scenario without a process: no node declares a signal. */
+/** A scenario without a process, or whose nodes exchange no signal. */
 export const NoSignals: Story = { args: { read: () => Promise.resolve([]) } };
 
 /** Before the first answer. */

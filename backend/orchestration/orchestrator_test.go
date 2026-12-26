@@ -637,6 +637,16 @@ func writeScenario(t *testing.T, root, id, yaml string) {
 	}
 }
 
+// writeSignalScenario writes under root the scenario demo, of one controller, plc1,
+// that writes signal.
+func writeSignalScenario(t *testing.T, root, signal string) {
+	t.Helper()
+	writeScenario(t, root, "demo", "nodes: [{name: plc1, runtime: controller, controller: {script: c.py, step: 10ms}}]\n")
+	if err := os.WriteFile(filepath.Join(root, "demo", "src", "c.py"), []byte("INPUTS = ()\nOUTPUTS = ('"+signal+"',)\n"), 0o600); err != nil {
+		t.Fatalf("write controller script: %v", err)
+	}
+}
+
 // ask dials the front at sock (retrying until up) and performs one request.
 func ask(t *testing.T, sock, req string) string {
 	t.Helper()
@@ -671,13 +681,7 @@ func ask(t *testing.T, sock, req string) string {
 // up and the front answers, then Destroy stops it cleanly.
 func TestDeployRunsAndServes(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-signals:
-  - id: s
-nodes:
-  - name: plc1
-    image: python:3.12-slim
-`)
+	writeSignalScenario(t, root, "s")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
@@ -709,8 +713,6 @@ nodes:
 func TestDeployDeploysNodes(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - name: plc1
     runtime: controller
@@ -761,8 +763,6 @@ nodes:
 func TestDeployWiresLinks(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-    - id: s
 nodes:
     - {name: a, image: img, interfaces: [{name: eth1}]}
     - {name: b, image: img, interfaces: [{name: eth1}]}
@@ -880,8 +880,6 @@ func (m *recordingCanMedium) snapshot() (created, opened, removed []string) {
 func TestDeployWiresCANBus(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: a, image: img}
   - {name: b, image: img}
@@ -930,8 +928,6 @@ func TestDeployBindIsAbsolute(t *testing.T) {
 	t.Chdir(root)
 	scenarios := filepath.Join(root, "scenarios")
 	writeScenario(t, scenarios, "demo", `
-signals:
-  - id: s
 nodes:
   - name: plc1
     runtime: controller
@@ -974,7 +970,7 @@ nodes:
 // could escape the root, and a malformed descriptor, before running anything.
 func TestDeployRejectsBadInput(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "broken", "signals:\n  - {}\n")
+	writeScenario(t, root, "broken", "nodes:\n  - {}\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	if _, err := o.Deploy(context.Background(), "absent", revisionFor(o, "absent"), true); err == nil {
@@ -994,10 +990,7 @@ func TestDeployRejectsBadInput(t *testing.T) {
 // and that after Destroy it can be deployed again.
 func TestDeployAlreadyRunning(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-signals:
-  - id: s
-`)
+	writeScenario(t, root, "demo", "nodes: []\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
@@ -1029,8 +1022,6 @@ signals:
 func TestDeployEventStreamClosesOnceRunning(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -1108,8 +1099,6 @@ func TestDeployStreamsWhetherItRecords(t *testing.T) {
 func TestStatusReportsRunning(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -1150,8 +1139,6 @@ func TestShutdownStopsEveryScenario(t *testing.T) {
 	root := t.TempDir()
 	for _, id := range []string{"alpha", "bravo"} {
 		writeScenario(t, root, id, `
-signals:
-  - id: s
 nodes:
   - {name: n, image: img}
 `)
@@ -1448,8 +1435,8 @@ func TestPruneDockerSparesTheImagesOfADeploy(t *testing.T) {
 // TestList checks List summarises every scenario under the root, sorted by id.
 func TestList(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "bravo", "signals:\n  - id: s\n")
-	writeScenario(t, root, "alpha", "name: Alpha\ndescription: The alpha scenario.\nicon: Gauge\nsignals:\n  - id: s\nnodes:\n  - {name: n, image: img}\n")
+	writeScenario(t, root, "bravo", "nodes: []\n")
+	writeScenario(t, root, "alpha", "name: Alpha\ndescription: The alpha scenario.\nicon: Gauge\nnodes:\n  - {name: n, image: img}\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	summaries, err := o.List(context.Background())
@@ -1582,7 +1569,7 @@ func addSourceFile(t *testing.T, dir string, n int) {
 func TestListCarriesPhaseAndUpdatedAt(t *testing.T) {
 	root := t.TempDir()
 	for _, id := range []string{"idle", "live"} {
-		writeScenario(t, root, id, "signals:\n  - id: s\nnodes:\n  - {name: n, image: img}\n")
+		writeScenario(t, root, id, "nodes:\n  - {name: n, image: img}\n")
 	}
 	// Later than every file the fixture writes now, so it dates the scenario
 	edited := time.Date(2099, 3, 4, 5, 6, 7, 0, time.UTC)
@@ -1700,8 +1687,6 @@ func TestListCarriesTheGitHubRemote(t *testing.T) {
 func TestBuild(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - name: plc
     runtime: plant
@@ -1737,8 +1722,6 @@ nodes:
 func TestBuildFailure(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - name: plc
     runtime: plant
@@ -1780,8 +1763,6 @@ func TestBuildUnknownScenario(t *testing.T) {
 func TestConditionLinkThroughOrchestrator(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-    - id: s
 nodes:
     - {name: rtu, image: img, interfaces: [{name: eth1}]}
     - {name: scada, image: img, interfaces: [{name: eth1}]}
@@ -1829,8 +1810,6 @@ links:
 func TestLogs(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -1875,8 +1854,6 @@ nodes:
 func TestShell(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -1936,8 +1913,6 @@ nodes:
 func TestDisplayNotAVMNode(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -1958,8 +1933,6 @@ nodes:
 func TestSnapshotNotAVMNode(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -1987,8 +1960,6 @@ nodes:
 func TestNodeActions(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -2083,8 +2054,6 @@ func waitOrchPhase(t *testing.T, o *Orchestrator, phase session.Phase) {
 func TestPauseResume(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
   - {name: sim1, image: img}
@@ -2142,8 +2111,6 @@ nodes:
 func TestPauseAndResumeFailures(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `)
@@ -2190,8 +2157,6 @@ nodes:
 func TestResetNode(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-    - id: s
 nodes:
     - {name: plc1, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}]}
     - {name: sim1, image: img, interfaces: [{name: eth1, address: 10.0.0.2/24}]}
@@ -2228,10 +2193,7 @@ links:
 // stream and that cancelling the caller's context unsubscribes (closing it).
 func TestEventsStreamsAndUnsubscribes(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-signals:
-  - id: s
-`)
+	writeScenario(t, root, "demo", "nodes: []\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy() = %v", err)

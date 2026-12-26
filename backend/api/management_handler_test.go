@@ -67,7 +67,6 @@ type fakeManagement struct {
 	scenario          schema.Scenario
 	getScenarioErr    error
 	putTopoErr        error
-	gotPutSignals     []schema.Signal
 	gotPutNodes       []schema.Node
 	gotPutLinks       []schema.Link
 	gotPutBuses       []schema.Bus
@@ -187,7 +186,7 @@ func (f *fakeManagement) GetScenario(_ context.Context, id string) (*schema.Scen
 // recordPut records the topology a put received.
 func (f *fakeManagement) recordPut(id string, t schema.Topology) {
 	f.gotID = id
-	f.gotPutSignals, f.gotPutNodes, f.gotPutLinks = t.Signals, t.Nodes, t.Links
+	f.gotPutNodes, f.gotPutLinks = t.Nodes, t.Links
 	f.gotPutBuses, f.gotPutLayout, f.gotPutBusLayout, f.gotPutAnnotations = t.Buses, t.Layout, t.BusLayout, t.Annotations
 }
 
@@ -671,7 +670,6 @@ func TestGetScenario(t *testing.T) {
 	mgmt := &fakeManagement{revision: "r1", scenario: schema.Scenario{
 		Name: "Demo", Description: "A plant.", Icon: "Gauge",
 		Topology: schema.Topology{
-			Signals:   []schema.Signal{{ID: "level"}},
 			Nodes:     []schema.Node{{Name: "plc1", Runtime: schema.RuntimeImage}},
 			Links:     []schema.Link{{A: schema.Endpoint{Node: "plc1", Iface: "eth0"}, B: schema.Endpoint{Node: "plc2", Iface: "eth0"}}},
 			Layout:    map[string]schema.NodeLayout{"plc1": {X: 10, Y: 20, Interfaces: []schema.InterfaceLayout{{Name: "eth0", Placement: "left", Bus: "can0"}}}},
@@ -691,9 +689,6 @@ func TestGetScenario(t *testing.T) {
 		t.Fatalf("scenario = %+v at %q", sc, resp.Msg.GetRevision())
 	}
 	topology := sc.GetTopology()
-	if len(topology.GetSignals()) != 1 || topology.GetSignals()[0].GetId() != "level" {
-		t.Fatalf("signals = %+v", topology.GetSignals())
-	}
 	if len(topology.GetNodes()) != 1 || topology.GetNodes()[0].GetName() != "plc1" {
 		t.Fatalf("nodes = %+v", topology.GetNodes())
 	}
@@ -721,7 +716,6 @@ func TestPutTopology(t *testing.T) {
 	req := &heraclesv1.PutTopologyRequest{
 		ScenarioId: "demo",
 		Topology: &heraclesv1.Topology{
-			Signals:   []*heraclesv1.Signal{{Id: "level"}},
 			Nodes:     []*heraclesv1.Node{{Name: "plc1", Runtime: "image"}},
 			Layout:    map[string]*heraclesv1.NodeLayout{"plc1": {X: 10, Y: 20}},
 			BusLayout: map[string]*heraclesv1.BusLayout{"can0": {X: 30, Y: 40}},
@@ -732,9 +726,6 @@ func TestPutTopology(t *testing.T) {
 	}
 	if mgmt.gotID != "demo" {
 		t.Fatalf("gotID = %q, want demo", mgmt.gotID)
-	}
-	if len(mgmt.gotPutSignals) != 1 || mgmt.gotPutSignals[0].ID != "level" {
-		t.Fatalf("gotPutSignals = %+v", mgmt.gotPutSignals)
 	}
 	if len(mgmt.gotPutNodes) != 1 || mgmt.gotPutNodes[0].Name != "plc1" {
 		t.Fatalf("gotPutNodes = %+v", mgmt.gotPutNodes)

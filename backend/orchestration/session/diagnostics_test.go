@@ -103,8 +103,10 @@ func TestMetrics(t *testing.T) {
 // the nodes are deployed, all of them or those asked for, and an unknown one is
 // ErrSignalNotFound.
 func TestReadSignals(t *testing.T) {
-	sc := oneSignalScenario()
-	sc.Signals = append(sc.Signals, schema.Signal{ID: "other"})
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{
+		Name: "plc", Runtime: schema.RuntimeOpenPLC,
+		OpenPLC: &schema.OpenPLCSource{IO: map[string]string{"s": "%QD0", "other": "%QD1"}, Outputs: []string{"s", "other"}},
+	}}}}
 	if _, err := newTestSession(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{}).ReadSignals(nil); !errors.Is(err, ErrNotRunning) {
 		t.Fatalf("ReadSignals before the deploy = %v, want ErrNotRunning", err)
 	}
@@ -136,7 +138,6 @@ func TestSummarize(t *testing.T) {
 	sc := &schema.Scenario{
 
 		Topology: schema.Topology{
-			Signals: []schema.Signal{{ID: "s1"}, {ID: "s2"}},
 			Nodes: []schema.Node{
 				{Name: "a", Type: "plant", Category: "field", Runtime: schema.RuntimePlant},
 				{Name: "b", Type: "plant", Category: "tools", Runtime: schema.RuntimePlant},
@@ -171,7 +172,7 @@ func TestSummarize(t *testing.T) {
 // TestStatusOfAStoppedSession checks a status after the session ended names
 // its final phase.
 func TestStatusOfAStoppedSession(t *testing.T) {
-	s := newTestSession(oneSignalScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{})
+	s := newTestSession(&schema.Scenario{}, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 	stop := runSession(t, s)
 	if err := stop(); err != nil {
 		t.Fatalf("Run: %v", err)

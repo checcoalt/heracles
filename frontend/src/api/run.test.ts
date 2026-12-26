@@ -9,6 +9,7 @@ import {
   EventSchema,
   NodeMetricsSchema,
   NodeStatusSchema,
+  ProblemSeverity,
   ProblemTargetKind,
   ScenarioProblemSchema,
   SnapshotInfoSchema,
@@ -81,6 +82,7 @@ describe('problemFromWire', () => {
           section: 'plant',
           message: 'plant-1 has no sensor or actuator.',
           remedy: 'Add one in its Plant section.',
+          severity: ProblemSeverity.ERROR,
         }),
       ),
     ).toEqual({
@@ -89,6 +91,7 @@ describe('problemFromWire', () => {
       section: 'Plant',
       problem: 'plant-1 has no sensor or actuator.',
       remedy: 'Add one in its Plant section.',
+      severity: 'error',
     });
     const general = problemFromWire(
       create(ScenarioProblemSchema, {
@@ -100,6 +103,14 @@ describe('problemFromWire', () => {
     const port = create(ScenarioProblemSchema, { code: 'host_port_taken', section: 'container' });
     expect(problemFromWire(port).section).toBe('Container');
     expect(general.target.kind).toBe('bus');
+  });
+
+  it('tells a warning, which a deploy goes on with, from an error', () => {
+    const warning = create(ScenarioProblemSchema, {
+      code: 'signal_unwritten',
+      severity: ProblemSeverity.WARNING,
+    });
+    expect(problemFromWire(warning).severity).toBe('warning');
   });
 
   it('gives no section for one without a tab, and the AI actor tab for the actor', () => {

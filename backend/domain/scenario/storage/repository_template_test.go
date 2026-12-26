@@ -13,8 +13,6 @@ import (
 const templateDescriptor = `name: Tank Template
 description: A draining tank.
 icon: Gauge
-signals:
-  - id: level
 nodes:
   - name: tank
     runtime: plant
@@ -57,8 +55,8 @@ func TestCreateFromTemplateCopiesSourceUnderNewIdentity(t *testing.T) {
 	if sc.Name != "My Tank" || sc.Description != "A draining tank." || sc.Icon != "Gauge" {
 		t.Errorf("metadata = %q %q %q", sc.Name, sc.Description, sc.Icon)
 	}
-	if len(sc.Nodes) != 2 || len(sc.Signals) != 1 {
-		t.Errorf("topology = %d nodes, %d signals", len(sc.Nodes), len(sc.Signals))
+	if len(sc.Nodes) != 2 {
+		t.Errorf("topology = %d nodes, want 2", len(sc.Nodes))
 	}
 	got, err := r.ReadFile(t.Context(), "my-tank", "files/tank.py", 1<<20)
 	if err != nil || !strings.Contains(got, "initial") {

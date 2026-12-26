@@ -21,8 +21,6 @@ import (
 
 // failureScenario is a one-node scenario for the failure tests.
 const failureScenario = `
-signals:
-  - id: s
 nodes:
   - {name: plc1, image: img}
 `
@@ -279,8 +277,6 @@ func TestListReportsAFailedDeployUntilANewAttempt(t *testing.T) {
 func TestFailedBuildLeavesNoRecord(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-signals:
-  - id: s
 nodes:
   - name: plc
     runtime: plant

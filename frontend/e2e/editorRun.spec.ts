@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route, type WebSocketRoute } from '@playwright/test';
 import { standInBackend, streamBody } from './backend';
+import { toast } from './pages';
 
 // The run of the editor through ControlService: these journeys need the screen wired to
 // useEditorRun, useNodeOps and useNodeTerminal over runApi; before that they fail.
@@ -74,10 +75,37 @@ test('A deploy Docker cannot serve says so', async ({ page }) => {
   );
   await page.goto('/scenarios/modbus-lab');
   await page.getByRole('button', { name: /^Deploy/ }).click();
-  await expect(page.locator('.hs-toast__text', { hasText: 'Could not deploy modbus-lab.' })).toBeVisible();
+  await expect(toast(page, 'Could not deploy modbus-lab.')).toBeVisible();
   await expect(
     page.locator('.hs-toast').getByText(/Docker is not reachable: Cannot connect to the Docker daemon/),
   ).toBeVisible();
+});
+
+test('A warning is counted and does not block the deploy', async ({ page }) => {
+  let deploys = 0;
+  await standInBackend(page, {
+    'ControlService/Status': { phase: 'PHASE_STOPPED' },
+    'ControlService/CheckScenario': {
+      problems: [
+        {
+          code: 'signal_unwritten',
+          target: { kind: 'PROBLEM_TARGET_KIND_NODE', name: 'tank', field: 'inflow' },
+          section: 'signals',
+          message: 'Node "tank": it reads signal "inflow", which no node writes, so its value stays at 0.',
+          remedy: 'Correct the name.',
+          severity: 'PROBLEM_SEVERITY_WARNING',
+        },
+      ],
+    },
+  });
+  await page.route('**/heracles.v1.ControlService/Deploy', async (route) => {
+    deploys += 1;
+    await stream(route, []);
+  });
+  await page.goto('/scenarios/modbus-lab');
+  await expect(page.getByRole('button', { name: /^1 warning does not block the deploy/ })).toBeVisible();
+  await page.getByRole('button', { name: /^Deploy/ }).click();
+  await expect.poll(() => deploys).toBe(1);
 });
 
 test('The problems CheckScenario reports block the deploy', async ({ page }) => {
@@ -131,7 +159,7 @@ test('A node restarts in one click, from its card and from its menu', async ({ p
   const plc = page.locator('[data-node="plc-1"] .sc-topo-node__body');
   await plc.hover();
   await page.getByRole('button', { name: 'Restart plc-1' }).click();
-  await expect(page.locator('.hs-toast__text', { hasText: 'Restarted plc-1.' })).toBeVisible();
+  await expect(toast(page, 'Restarted plc-1.')).toBeVisible();
   await plc.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Restart node' }).click();
   const restart = { scenarioId: 'modbus-lab', node: 'plc-1' };
@@ -216,7 +244,7 @@ test('Reset node asks first, saying what is erased, then resets the node', async
   await expect(dialog.getByText(/What it wrote is erased/)).toBeVisible();
   expect(resets).toEqual([]);
   await dialog.getByRole('button', { name: 'Reset node' }).click();
-  await expect(page.locator('.hs-toast__text', { hasText: 'Reset plc-1.' })).toBeVisible();
+  await expect(toast(page, 'Reset plc-1.')).toBeVisible();
   expect(resets).toEqual([{ scenarioId: 'modbus-lab', node: 'plc-1' }]);
 });
 

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { standInBackend } from './backend';
+import { toast } from './pages';
 
 const PATCH =
   'diff --git a/src/files/plc/plant.py b/src/files/plc/plant.py\n--- a/src/files/plc/plant.py\n+++ b/src/files/plc/plant.py\n@@ -1 +1 @@\n-INFLOW = 0.02\n+INFLOW = 0.025\n';
@@ -85,7 +86,7 @@ test('The editor shows the branch, and commits the reviewed changes with their d
   await review.getByRole('textbox', { name: 'Commit message' }).fill('Raise the inflow');
   await review.getByRole('button', { name: 'Commit 1 change' }).click();
   // The toast, not its copy in the live region that a screen reader hears.
-  await expect(page.locator('.hs-toast__text', { hasText: 'Committed 1 change to tune' })).toBeVisible();
+  await expect(toast(page, 'Committed 1 change to tune')).toBeVisible();
   expect(saved).toEqual({
     updates: { 'vcs.author_name': 'Octo', 'vcs.author_email': 'octo@example.org' },
   });
@@ -149,7 +150,7 @@ test('Version control opens a pull request with the title the preview suggests',
   const dialog = page.getByRole('dialog', { name: 'Open a pull request' });
   await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('Add the historian');
   await dialog.getByRole('button', { name: 'Open pull request' }).click();
-  await expect(page.locator('.hs-toast__text', { hasText: 'Opened pull request #9' })).toBeVisible();
+  await expect(toast(page, 'Opened pull request #9')).toBeVisible();
   expect(created).toMatchObject({ scenarioId: 'swat-stage1', expectedBinding: 'b1', headSha: 'hs' });
 });
 
@@ -218,6 +219,6 @@ test('Unlink names the commits that exist only here, and takes the scenario out 
   const dialog = page.getByRole('dialog', { name: 'Unlink from the repository?' });
   await expect(dialog.getByText('tune: 2 commits')).toBeVisible();
   await dialog.getByRole('button', { name: 'Unlink' }).click();
-  await expect(page.locator('.hs-toast__text', { hasText: 'Unlinked.' })).toBeVisible();
+  await expect(toast(page, 'Unlinked.')).toBeVisible();
   expect(unlinked).toEqual({ scenarioId: 'swat-stage1', expectedRevision: 'r1' });
 });

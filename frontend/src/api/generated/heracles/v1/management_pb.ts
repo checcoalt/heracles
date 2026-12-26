@@ -2953,7 +2953,9 @@ export const ManagementService: GenService<{
    * them, declare in their code, read from the scenario's sources at rest: a
    * script's SENSORS and ACTUATORS or INPUTS and OUTPUTS constants, an FMU's
    * input and output variables, an OpenPLC program's supported located
-   * variables (or the node's authored io map). Code that does not say (a
+   * variables (or the node's authored io map). An input that a binding of the
+   * node writes is left out, as the node does not take it from the field bus.
+   * Code that does not say (a
    * missing file, no constants, a malformed literal, an unreadable FMU, an
    * OpenPLC project that does not compile) is that node's error. An OpenPLC
    * Editor project is compiled, unless its result is remembered, which may

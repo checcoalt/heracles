@@ -9,7 +9,7 @@ import { useCanvas } from './canvas/useCanvas';
 import { useViewport } from './canvas/viewportStore';
 import { NODE_TYPE_DRAG } from './NodeLibrary';
 import { NO_ACTIONS, SAMPLE_HOST, SAMPLE_LIBRARY } from './sampleEditor';
-import { SAMPLE_CHECK } from './problems/sampleProblems';
+import { SAMPLE_CHECK, SAMPLE_WARNING } from './problems/sampleProblems';
 import { ScenarioEditor, type ScenarioEditorProps } from './ScenarioEditor';
 import { sampleType } from './config/sampleConfig';
 import type { LibraryType } from './types';
@@ -164,6 +164,43 @@ describe('ScenarioEditor with the canvas engine', { timeout: 15_000 }, () => {
     expect(onDeploy).toHaveBeenCalledOnce();
   });
 
+  it('deploys with warnings only, and counts them apart from the problems', async () => {
+    const user = userEvent.setup();
+    const onDeploy = vi.fn();
+    const actions = { ...NO_ACTIONS, onDeploy };
+    const { rerenderWith } = renderFrame({
+      problems: { status: 'done', problems: [SAMPLE_WARNING] },
+      actions,
+    });
+    expect(
+      screen.getByRole('button', { name: '1 warning does not block the deploy, show them' }),
+    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Deploy scenario' }));
+    expect(onDeploy).toHaveBeenCalledOnce();
+    rerenderWith({ problems: { ...SAMPLE_CHECK, problems: [...SAMPLE_CHECK.problems, SAMPLE_WARNING] } });
+    const both = screen.getByRole('button', {
+      name: '4 problems block the deploy, 1 warning does not block the deploy, show them',
+    });
+    expect(both.textContent).toBe('4 problems, 1 warning');
+  });
+
+  it('marks the tab of an error in the node dialog, not the tab of a warning', async () => {
+    const user = userEvent.setup();
+    const of = (severity: 'error' | 'warning', section: string) => ({
+      ...SAMPLE_WARNING,
+      target: { kind: 'node' as const, name: 'plc-1' },
+      severity,
+      section,
+    });
+    renderFrame({
+      problems: { status: 'done', problems: [of('error', 'Interfaces'), of('warning', 'Signals')] },
+      initial: { panel: 'problems' },
+    });
+    await user.click(screen.getAllByRole('button', { name: 'Configure plc-1' })[1] ?? document.body);
+    expect(screen.getByRole('tab', { name: /^Interfaces/, hidden: true }).textContent).toBe('Interfaces1');
+    expect(screen.getByRole('tab', { name: /^Signals/, hidden: true }).textContent).toBe('Signals');
+  });
+
   it('brings the target of a problem to the middle of the view', async () => {
     const user = userEvent.setup();
     renderFrame({
@@ -175,6 +212,7 @@ describe('ScenarioEditor with the canvas engine', { timeout: 15_000 }, () => {
             target: { kind: 'node', name: 'flow-3' },
             problem: 'It has no address.',
             remedy: 'Set one.',
+            severity: 'error',
           },
         ],
       },

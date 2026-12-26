@@ -75,7 +75,7 @@ export interface EditorActions {
   onRetryConnection: () => void;
 }
 
-/** A problem that blocks the deploy, as the backend's CheckScenario reports it. */
+/** A problem of the scenario, as the backend's CheckScenario reports it. */
 export interface Problem {
   /** Stable code, such as "secret_unset" or "bus_too_few_members". */
   code: string;
@@ -88,12 +88,15 @@ export interface Problem {
   problem: string;
   /** What to do about it, in a sentence. */
   remedy: string;
+  /** An error blocks the deploy; a warning does not. */
+  severity: 'error' | 'warning';
 }
 
 /** The last check of the scenario. */
 export interface ProblemCheck {
   /** "checking" keeps the last problems while a new check runs; "error" when it could not run. */
   status: 'done' | 'checking' | 'error';
+  /** The errors first, then the warnings. */
   problems: readonly Problem[];
   /** When the last check finished. */
   checkedAt?: Date;

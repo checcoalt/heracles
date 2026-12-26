@@ -108,7 +108,7 @@ func TestPhaseString(t *testing.T) {
 // TestSessionLifecycle runs a session, checks it reaches "running" with a status
 // that reflects the descriptor, then cancels and checks it stops cleanly.
 func TestSessionLifecycle(t *testing.T) {
-	s := newTestSession(oneSignalScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{})
+	s := newTestSession(&schema.Scenario{}, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 
 	evs, end := follow(t, s)
 	stopped := errors.New("asked to stop")
@@ -141,8 +141,7 @@ func TestSessionLifecycle(t *testing.T) {
 // TestSessionTeardownFailureIsVisible checks a teardown that leaves containers
 // behind is reported as a failed phase with a warning.
 func TestSessionTeardownFailureIsVisible(t *testing.T) {
-	sc := oneSignalScenario()
-	sc.Nodes = []schema.Node{{Name: "n", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}}
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "n", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}}}}
 	dep := &recordingDeployer{removeErr: errors.New("remove boom")}
 	s := newTestSession(sc, t.TempDir(), dep, &recordingLinker{})
 
@@ -279,7 +278,7 @@ func TestAttachNodesTriesEveryMedium(t *testing.T) {
 func TestSessionSignalBusFailureEndsScenario(t *testing.T) {
 	dir := t.TempDir()
 	breakSignalBus(t, dir)
-	s := newTestSession(oneSignalScenario(), dir, &recordingDeployer{}, &recordingLinker{})
+	s := newTestSession(&schema.Scenario{}, dir, &recordingDeployer{}, &recordingLinker{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if cause := s.Run(ctx); cause != nil {
@@ -293,7 +292,7 @@ func TestSessionSignalBusFailureEndsScenario(t *testing.T) {
 // TestSessionRunsACANBus checks a scenario with a CAN bus gets a vcan
 // interface in each member's namespace while it runs, removed at teardown.
 func TestSessionRunsACANBus(t *testing.T) {
-	sc := oneSignalScenario()
+	sc := &schema.Scenario{}
 	sc.Nodes = []schema.Node{
 		{Name: "ecu1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},
 		{Name: "ecu2", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},

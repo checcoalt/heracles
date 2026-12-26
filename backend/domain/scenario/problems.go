@@ -37,7 +37,6 @@ const (
 // Problem codes: one stable id per deploy rule.
 const (
 	CodeSecretUnset            = "secret_unset"
-	CodeSignalUndeclared       = "signal_undeclared"
 	CodeInputAlsoProtocolFed   = "input_also_protocol_fed"
 	CodeSignalTwoWriters       = "signal_two_writers"
 	CodeBusTooFewMembers       = "bus_too_few_members"
@@ -74,6 +73,8 @@ const (
 	// The node-signal rules, run by domain/nodesignals where the code is read.
 	CodePlantWithoutIO             = "plant_without_io"
 	CodeScriptSignalsMissing       = "script_signals_missing"
+	CodeSignalUnwritten            = "signal_unwritten"
+	CodeSignalNameInvalid          = "signal_name_invalid"
 	CodeOpenPLCProgramUnusable     = "openplc_program_unusable"
 	CodeOpenPLCVariableUnsupported = "openplc_variable_unsupported"
 
@@ -84,6 +85,21 @@ const (
 	CodeVMKernelUnusable   = "vm_kernel_unusable"
 	CodeVMUSBImageUnusable = "vm_usb_image_unusable"
 )
+
+// Severity is whether a problem stops a deploy.
+type Severity int
+
+const (
+	// SeverityError stops a deploy.
+	SeverityError Severity = iota + 1
+	// SeverityWarning does not: the scenario runs with it.
+	SeverityWarning
+)
+
+// warningCodes are the rules whose problems only warn.
+var warningCodes = map[string]bool{
+	CodeSignalUnwritten: true,
+}
 
 // VMImageUse is what a vm node uses an image file as.
 type VMImageUse int
@@ -119,7 +135,8 @@ type ProblemTarget struct {
 	Field string
 }
 
-// Problem is one reason a scenario cannot deploy: the rule's code, its
+// Problem is one reason a scenario cannot deploy, or may not do what its author
+// expects (Severity): the rule's code, its
 // target, the configuration section it is fixed in, the problem in one
 // sentence (with the compiler's own lines, for a program that does not
 // compile) and what to do about it.
@@ -129,6 +146,14 @@ type Problem struct {
 	Section string
 	Message string
 	Remedy  string
+}
+
+// Severity returns whether p stops a deploy, which its rule decides.
+func (p Problem) Severity() Severity {
+	if warningCodes[p.Code] {
+		return SeverityWarning
+	}
+	return SeverityError
 }
 
 // Error returns the problem and its remedy as one line.
@@ -249,67 +274,40 @@ func secretProblems(sc *schema.Scenario) []Problem {
 	return out
 }
 
-// fieldBusProblems checks every field-bus name is a declared signal with one
-// writer: one node publishing it, and no field-bus input also written by the
-// node's own protocol bindings, since the bus overwrites that input every cycle.
+// fieldBusProblems checks every signal has one writer: no two nodes write it to the
+// field bus, and no node's own protocol binding writes one it reads from the bus,
+// which overwrites it every cycle. One that no node writes is nodesignals.Resolve's.
 func fieldBusProblems(sc *schema.Scenario) []Problem {
-	declared := make(map[string]bool, len(sc.Signals))
-	for _, s := range sc.Signals {
-		declared[s.ID] = true
-	}
 	var out []Problem
-	publisher := make(map[string]string)
+	writer := make(map[string]string)
 	for _, n := range sc.Nodes {
-		fed := protocolFed(n)
-		for _, use := range fieldBusUses(n) {
-			for _, id := range use.ids {
-				if p, ok := signalUseProblem(n.Name, use, id, declared, fed); ok {
-					out = append(out, p)
-					continue
-				}
-				if use.input {
-					continue
-				}
-				if other, ok := publisher[id]; ok && other != n.Name {
-					out = append(out, Problem{
-						Code:    CodeSignalTwoWriters,
-						Target:  ProblemTarget{Kind: TargetNode, Name: n.Name, Field: id},
-						Section: SectionSignals,
-						Message: fmt.Sprintf("Signal %q is published by both node %q and node %q.", id, other, n.Name),
-						Remedy:  "Keep one writer: publish the signal from only one of the two nodes.",
-					})
-					continue
-				}
-				publisher[id] = n.Name
+		fed := ProtocolFed(n)
+		for _, id := range n.ReadSignals() {
+			if protocol, ok := fed[id]; ok {
+				out = append(out, Problem{
+					Code:    CodeInputAlsoProtocolFed,
+					Target:  ProblemTarget{Kind: TargetNode, Name: n.Name, Field: id},
+					Section: SectionSignals,
+					Message: fmt.Sprintf("Node %q: signal %q, which it reads from the field bus, is also written by the node's %s binding.", n.Name, id, protocol),
+					Remedy:  "Keep one writer: remove the signal from the field-bus inputs or from the binding.",
+				})
 			}
+		}
+		for _, id := range n.WrittenSignals() {
+			if other, ok := writer[id]; ok && other != n.Name {
+				out = append(out, Problem{
+					Code:    CodeSignalTwoWriters,
+					Target:  ProblemTarget{Kind: TargetNode, Name: n.Name, Field: id},
+					Section: SectionSignals,
+					Message: fmt.Sprintf("Signal %q is published by both node %q and node %q.", id, other, n.Name),
+					Remedy:  "Keep one writer: publish the signal from only one of the two nodes.",
+				})
+				continue
+			}
+			writer[id] = n.Name
 		}
 	}
 	return out
-}
-
-// signalUseProblem reports a field-bus name of node that is not a declared
-// signal, or an input the node's own binding (fed) also writes; ok is false
-// when the name passes both.
-func signalUseProblem(node string, use fieldBusUse, id string, declared map[string]bool, fed map[string]string) (Problem, bool) {
-	if !declared[id] {
-		return Problem{
-			Code:    CodeSignalUndeclared,
-			Target:  ProblemTarget{Kind: TargetNode, Name: node, Field: id},
-			Section: SectionSignals,
-			Message: fmt.Sprintf("Node %q: %s %q is not a declared signal.", node, use.kind, id),
-			Remedy:  "Declare the signal in the scenario's signals, or remove it from the node.",
-		}, true
-	}
-	if protocol, ok := fed[id]; ok && use.input {
-		return Problem{
-			Code:    CodeInputAlsoProtocolFed,
-			Target:  ProblemTarget{Kind: TargetNode, Name: node, Field: id},
-			Section: SectionSignals,
-			Message: fmt.Sprintf("Node %q: %s %q is also written by the node's %s binding.", node, use.kind, id, protocol),
-			Remedy:  "Keep one writer: remove the signal from the field-bus inputs or from the binding.",
-		}, true
-	}
-	return Problem{}, false
 }
 
 // busMemberProblems checks every bus has at least two members to carry

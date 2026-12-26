@@ -56,8 +56,7 @@ func TestGetTemplateReturnsMetadataAndTopology(t *testing.T) {
 	mgmt := &fakeManagement{template: &schema.Scenario{
 		Name: "Draining Tank", Description: "A tank.", Icon: "Gauge",
 		Topology: schema.Topology{
-			Signals: []schema.Signal{{ID: "level"}},
-			Nodes:   []schema.Node{{Name: "tank", Runtime: schema.RuntimePlant}},
+			Nodes: []schema.Node{{Name: "tank", Runtime: schema.RuntimePlant}},
 		},
 	}}
 	resp, err := newTutorialClient(t, mgmt).GetTemplate(context.Background(), connect.NewRequest(&heraclesv1.GetTemplateRequest{TemplateId: "tank"}))
@@ -71,8 +70,7 @@ func TestGetTemplateReturnsMetadataAndTopology(t *testing.T) {
 	if got.GetName() != "Draining Tank" || got.GetDescription() != "A tank." || got.GetIcon() != "Gauge" {
 		t.Errorf("metadata = %v", got)
 	}
-	if len(got.GetTopology().GetNodes()) != 1 || got.GetTopology().GetNodes()[0].GetName() != "tank" ||
-		len(got.GetTopology().GetSignals()) != 1 {
+	if len(got.GetTopology().GetNodes()) != 1 || got.GetTopology().GetNodes()[0].GetName() != "tank" {
 		t.Errorf("topology = %v", got.GetTopology())
 	}
 }

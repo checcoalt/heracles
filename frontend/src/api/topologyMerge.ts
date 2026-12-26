@@ -7,14 +7,12 @@ import {
   LinkSchema,
   NodeLayoutSchema,
   NodeSchema,
-  SignalSchema,
   TopologySchema,
   type Annotation,
   type Bus,
   type BusLayout,
   type Link,
   type Node,
-  type Signal,
   type NodeLayout,
   type Topology,
 } from './generated/heracles/v1/topology_pb';
@@ -25,7 +23,7 @@ import { same } from './same';
 /*
  * Three-way merge of a scenario's topology: the version both sides started from (base), this
  * client's (mine) and the latest saved by someone else (theirs). Elements are matched by identity:
- * nodes by id, links by their two ends, buses by name, drawings by id, signals by id. A change made
+ * nodes by id, links by their two ends, buses by name, drawings by id. A change made
  * on one side only is kept; a field changed on both sides takes mine, since this client saves last;
  * an element deleted on one side and changed on the other is kept, so no edit is lost to a delete.
  *
@@ -109,7 +107,6 @@ interface Normal {
   buses: Map<string, Bus>;
   busLayout: Map<string, BusLayout>;
   annotations: Map<string, Annotation>;
-  signals: Map<string, Signal>;
 }
 
 /** The annotation's id, whatever its kind. */
@@ -152,7 +149,6 @@ function normalize(t: Topology): Normal {
     buses: new Map(t.buses.map((b) => [b.name, create(BusSchema, { ...b, members: b.members.map(id) })])),
     busLayout: new Map(Object.entries(t.busLayout)),
     annotations: new Map(t.annotations.map((a) => [annotationId(a), withAnchors(a, id)])),
-    signals: new Map(t.signals.map((s) => [s.id, s])),
   };
 }
 
@@ -197,7 +193,6 @@ export function mergeTopology(base: Topology, mine: Topology, theirs: Topology):
   const annotations = [
     ...mergeKeyed(AnnotationSchema, b.annotations, m.annotations, t.annotations).values(),
   ].map((a) => withAnchors(a, (id) => name(id) ?? id));
-  const signals = [...mergeKeyed(SignalSchema, b.signals, m.signals, t.signals).values()];
 
   // Theirs first: the backend keeps the types it holds. One no node names is dropped on save.
   const types = [...theirs.types, ...mine.types.filter((x) => !theirs.types.some((y) => y.id === x.id))];
@@ -212,7 +207,6 @@ export function mergeTopology(base: Topology, mine: Topology, theirs: Topology):
     types,
     nodes: [...nodes.values()].map((n) => mapReferences(typed(n), names)),
     links,
-    signals,
     layout,
     buses,
     busLayout,

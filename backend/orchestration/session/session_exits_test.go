@@ -15,9 +15,7 @@ import (
 
 // exitScenario is one image node, n, whose container is id-heracles-testhome-demo-n.
 func exitScenario() *schema.Scenario {
-	sc := oneSignalScenario()
-	sc.Nodes = []schema.Node{{Name: "n", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}}
-	return sc
+	return &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "n", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}}}}
 }
 
 const exitNodeID = "id-heracles-testhome-demo-n"

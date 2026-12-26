@@ -23,8 +23,8 @@ with heracles.connect("127.0.0.1:8080") as h:
     scenario = h.scenario("plant-demo")
     scenario.put_file("files/attacker/policy.json", b'{"strategy": 2}')
 
-    for problem in scenario.check():            # what would stop a deploy
-        print(problem.target_name, problem.message, problem.remedy)
+    for problem in scenario.check():            # "error" stops a deploy, "warning" does not
+        print(problem.severity, problem.message, problem.remedy)
 
     with scenario.episode() as ep:              # deploy; tear down on exit
         level_now = ep.signal("level").value
@@ -119,7 +119,7 @@ classDiagram
 | `Heracles` | One connection; hands out scenario handles; lists and prunes every scenario's runs. `control` and `management` are the raw generated stubs. |
 | `Scenario` | A handle on one scenario id; reads nothing until asked. |
 | `Status`, `Phase` | A scenario's lifecycle phase, one of six (`starting`, `running`, `paused`, `stopping`, `stopped`, `failed`) that compare equal to their words, the run it writes, empty when it is not deployed or does not record, and why the observer paused it, on a disk nearly full. |
-| `Problem` | One reason the scenario cannot deploy, from `Scenario.check`: rule code, target kind, name and field, section, message, remedy. |
+| `Problem` | One problem of the scenario, from `Scenario.check`: rule code, target kind, name and field, section, message, remedy, and `severity`, `error` when a deploy is refused for it or `warning` when it goes on. The errors come first. |
 | `NodeSignal` | One signal a node's code declares, from `Scenario.node_signals`: name, direction (`input`, `output`, `memory`), address, type, source file. |
 | `Snapshot` | One saved state of a running vm node, from `Episode.snapshots`: name, time taken, size. |
 | `Episode` | One deploy, as a context manager: entry deploys and waits for the running phase, exit tears down. |

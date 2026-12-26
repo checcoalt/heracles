@@ -214,11 +214,10 @@ func TestGetPutTopologyRoundTrip(t *testing.T) {
 	writeScenario(t, scenarios, "nodes: []\nlinks: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 
-	signals := []schema.Signal{{ID: "level"}}
 	nodes := []schema.Node{{Name: "n1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}}}
 	layout := map[string]schema.NodeLayout{"n1": {X: 5, Y: 6}}
 	annotations := []schema.Annotation{{ID: "note-1", Kind: schema.AnnotationKindText, X: 1, Y: 2, W: 100, H: 50, Text: "hello"}}
-	written, err := o.PutTopology(context.Background(), "demo", revisionOf(t, o), schema.Topology{Signals: signals, Nodes: nodes, Layout: layout, Annotations: annotations})
+	written, err := o.PutTopology(context.Background(), "demo", revisionOf(t, o), schema.Topology{Nodes: nodes, Layout: layout, Annotations: annotations})
 	if err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
@@ -227,12 +226,9 @@ func TestGetPutTopologyRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetScenario: %v", err)
 	}
-	gotSignals, gotNodes, gotLinks, gotLayout, gotAnnotations := topology.Signals, topology.Nodes, topology.Links, topology.Layout, topology.Annotations
+	gotNodes, gotLinks, gotLayout, gotAnnotations := topology.Nodes, topology.Links, topology.Layout, topology.Annotations
 	if gotRev != written {
 		t.Fatalf("GetScenario revision = %q, want PutTopology's %q", gotRev, written)
-	}
-	if len(gotSignals) != 1 || gotSignals[0].ID != "level" {
-		t.Fatalf("GetScenario signals = %+v", gotSignals)
 	}
 	if len(gotNodes) != 1 || gotNodes[0].Name != "n1" {
 		t.Fatalf("GetScenario nodes = %+v", gotNodes)

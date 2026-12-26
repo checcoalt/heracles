@@ -274,10 +274,6 @@ def scan(io, dt):
 
 	sc = &schema.Scenario{
 		Topology: schema.Topology{
-			Signals: []schema.Signal{
-				{ID: "level"},
-				{ID: "inflow"},
-			},
 			Nodes: []schema.Node{
 				{
 					Name:    "plant" + suffix,

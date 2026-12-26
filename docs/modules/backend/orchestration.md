@@ -104,7 +104,7 @@ sequenceDiagram
 
 The scenario's source lock is held only while the sources are snapshotted and the session registered, so a save never waits for a compile, and a concurrent delete either finishes first or finds the scenario running. Everything else is the session's startup, in the background: its events stream, and `Destroy` stops it, from the first moment. The session reads only the snapshot, and the snapshot belongs to it once registered.
 
-`prepare` first removes the containers an earlier run left, which would hold the names and the ports this one needs, and only then gives back what that run held and drops the record of its failure: a deploy that cannot, or is stopped meanwhile, leaves both. It then refuses the scenario for any problem of [the check before a deploy](#check-before-deploy), and opens the observer run last, so a refused deploy leaves none. The run's provenance is computed outside the source lock; when the sources change in that moment, the run records the tree it ran and a note in place of the commit.
+`prepare` first removes the containers an earlier run left, which would hold the names and the ports this one needs, and only then gives back what that run held and drops the record of its failure: a deploy that cannot, or is stopped meanwhile, leaves both. It then refuses the scenario for any error of [the check before a deploy](#check-before-deploy), and opens the observer run last, so a refused deploy leaves none. The run's provenance is computed outside the source lock; when the sources change in that moment, the run records the tree it ran and a note in place of the commit.
 
 A deploy that is refused, fails or is stopped goes through the same teardown as a scenario that ran, then leaves the registry, and its stream ends.
 
@@ -133,7 +133,7 @@ flowchart TD
 
 ### Check before deploy
 
-`CheckScenario` returns every problem that keeps a scenario from deploying, and `Deploy` refuses it with the same list, joined under `ErrNotDeployable`: both call `deployProblems`, one on the current sources, the other on the deploy's snapshot. What the rules need of the files is read first (`readNodeFiles`): the nodes' code (`nodesignals.ReadCode`), the headers of the vm nodes' image files, and whether the other files they name are there. The check reads them under the scenario's lock, with the secrets this host holds filled in as a deploy would, and applies the rules after the lock is released, since an OpenPLC Editor project is compiled then, unless the compiler remembers its result: a save never waits for a compile. The list holds, in order:
+`CheckScenario` returns every problem of a scenario: the errors, which `Deploy` refuses it for, joined under `ErrNotDeployable`, then the warnings, which a deploy goes on with, each a `WARN` in its events and deploy log. A problem's [severity](domain/scenario.md#deploy-readiness) comes from its rule. Both call `deployProblems`, one on the current sources, the other on the deploy's snapshot. What the rules need of the files is read first (`readNodeFiles`): the nodes' code (`nodesignals.ReadCode`), the headers of the vm nodes' image files, and whether the other files they name are there. The check reads them under the scenario's lock, with the secrets this host holds filled in as a deploy would, and applies the rules after the lock is released, since an OpenPLC Editor project is compiled then, unless the compiler remembers its result: a save never waits for a compile. The errors, then the warnings, are in this order:
 
 1. the nodes' code's problems, from `nodesignals.Resolve`, which also fills in the signals the next rules check;
 2. the descriptor's, from `scenario.DeployProblems`;
@@ -150,7 +150,7 @@ The vm image rule (`vmimagecheck.go`) asks [`vmimage.Read`](domain/vmimage.md), 
 
 The host port rule turns the nodes' published ports into host bindings with `deployment.HostBindings`, all on `[deployment] published_port_address`, and reports each one that is taken as `host_port_taken` (target the node, field the binding such as `127.0.0.1:8086/tcp`, section `container`). A binding another scenario of this instance holds is named with that scenario; one no scenario holds is probed on the host through `Adapters.PortProbe` (`adapters/host.PortProber` in the composition root), and a port in use there is held by "another program on the host". A binding the scenario itself holds is neither reported nor probed, so checking a running scenario does not find its own ports. A probe that fails (an address the host does not have, a privileged port without the capability) is logged at `WARN` and the port reads as free: Docker still reports it when it cannot bind; a probe cut short by the context fails the check. Two nodes of one scenario on the same host port are `host_port_duplicate`, a rule of `scenario.DeployProblems`.
 
-`ScenarioProblem`, `ProblemTarget`, `ProblemTargetKind` and the `ProblemTarget*` kinds alias the domain's types, so the api layer never imports the domain.
+`ScenarioProblem`, `ProblemTarget`, `ProblemTargetKind` with its `ProblemTarget*` kinds and `ProblemSeverity` with its values alias the domain's types, so the api layer never imports the domain.
 
 ### Event streams
 

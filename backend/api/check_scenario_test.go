@@ -30,7 +30,7 @@ func (f *fakeControl) ListSnapshots(ctx context.Context, id, node string) ([]ses
 }
 
 // TestCheckScenarioOverWire checks every field of each problem reaches the
-// wire in order, each target kind on its enum value, and the errors map:
+// wire in order, each target kind and severity on its enum value, and the errors map:
 // an empty id InvalidArgument, an unknown scenario NotFound.
 func TestCheckScenarioOverWire(t *testing.T) {
 	var gotID string
@@ -39,6 +39,7 @@ func TestCheckScenarioOverWire(t *testing.T) {
 		return []orchestration.ScenarioProblem{
 			{Code: "secret_unset", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetNode, Name: "plc", Field: "Env[TOKEN#0]"}, Section: "secrets", Message: "m1", Remedy: "r1"},
 			{Code: "bus_too_few_members", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetBus, Name: "can0"}, Section: "bus", Message: "m2", Remedy: "r2"},
+			{Code: "signal_unwritten", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetNode, Name: "tank", Field: "inflow"}, Section: "signals", Message: "m3", Remedy: "r3"},
 			{Code: "odd", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetUnspecified}},
 		}, nil
 	}}
@@ -48,9 +49,10 @@ func TestCheckScenarioOverWire(t *testing.T) {
 		t.Fatalf("CheckScenario: %v", err)
 	}
 	want := &heraclesv1.CheckScenarioResponse{Problems: []*heraclesv1.ScenarioProblem{
-		{Code: "secret_unset", Target: &heraclesv1.ProblemTarget{Kind: heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_NODE, Name: "plc", Field: "Env[TOKEN#0]"}, Section: "secrets", Message: "m1", Remedy: "r1"},
-		{Code: "bus_too_few_members", Target: &heraclesv1.ProblemTarget{Kind: heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_BUS, Name: "can0"}, Section: "bus", Message: "m2", Remedy: "r2"},
-		{Code: "odd", Target: &heraclesv1.ProblemTarget{}},
+		{Code: "secret_unset", Target: &heraclesv1.ProblemTarget{Kind: heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_NODE, Name: "plc", Field: "Env[TOKEN#0]"}, Section: "secrets", Message: "m1", Remedy: "r1", Severity: heraclesv1.ProblemSeverity_PROBLEM_SEVERITY_ERROR},
+		{Code: "bus_too_few_members", Target: &heraclesv1.ProblemTarget{Kind: heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_BUS, Name: "can0"}, Section: "bus", Message: "m2", Remedy: "r2", Severity: heraclesv1.ProblemSeverity_PROBLEM_SEVERITY_ERROR},
+		{Code: "signal_unwritten", Target: &heraclesv1.ProblemTarget{Kind: heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_NODE, Name: "tank", Field: "inflow"}, Section: "signals", Message: "m3", Remedy: "r3", Severity: heraclesv1.ProblemSeverity_PROBLEM_SEVERITY_WARNING},
+		{Code: "odd", Target: &heraclesv1.ProblemTarget{}, Severity: heraclesv1.ProblemSeverity_PROBLEM_SEVERITY_ERROR},
 	}}
 	if gotID != "demo" || !proto.Equal(resp.Msg, want) {
 		t.Fatalf("CheckScenario(%q) = %v, want %v", gotID, resp.Msg, want)

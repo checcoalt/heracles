@@ -18,7 +18,6 @@ func toProtoScenario(sc *schema.Scenario) *heraclesv1.Scenario {
 func toProtoTopology(topo schema.Topology) *heraclesv1.Topology {
 	return &heraclesv1.Topology{
 		Types:       mapSlice(topo.Types, toProtoNodeType),
-		Signals:     mapSlice(topo.Signals, toProtoSignal),
 		Nodes:       mapSlice(topo.Nodes, toProtoNode),
 		Links:       mapSlice(topo.Links, toProtoLink),
 		Buses:       mapSlice(topo.Buses, toProtoBus),
@@ -34,7 +33,6 @@ func toProtoTopology(topo schema.Topology) *heraclesv1.Topology {
 func fromProtoTopology(t *heraclesv1.Topology) (schema.Topology, error) {
 	topo := schema.Topology{
 		Types:       make([]schema.NodeType, len(t.GetTypes())),
-		Signals:     mapSlice(t.GetSignals(), fromProtoSignal),
 		Nodes:       make([]schema.Node, len(t.GetNodes())),
 		Links:       mapSlice(t.GetLinks(), fromProtoLink),
 		Buses:       mapSlice(t.GetBuses(), fromProtoBus),
@@ -242,19 +240,5 @@ func fromProtoAnnotation(a *heraclesv1.Annotation) (schema.Annotation, error) {
 		}, nil
 	default:
 		return schema.Annotation{}, errors.New("no shape set")
-	}
-}
-
-// toProtoSignal converts a signal definition to its wire form.
-func toProtoSignal(s schema.Signal) *heraclesv1.Signal {
-	return &heraclesv1.Signal{
-		Id: s.ID,
-	}
-}
-
-// fromProtoSignal is the inverse of toProtoSignal.
-func fromProtoSignal(s *heraclesv1.Signal) schema.Signal {
-	return schema.Signal{
-		ID: s.GetId(),
 	}
 }

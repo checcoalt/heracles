@@ -247,8 +247,8 @@ booting, whose display page asks again every moment, and at `WARN` for any other
   file, and whoever reaches the API owns the scenarios.
 - `Status` of a scenario that is not running is an empty snapshot, not an error.
 - `CheckScenario` sends every problem in the order the service returns it, each target kind on
-  its `PROBLEM_TARGET_KIND_*` value (an unknown kind as UNSPECIFIED); an unknown scenario is
-  NotFound. `ListSnapshots` keeps the service's order (newest first), sends each date as a
+  its `PROBLEM_TARGET_KIND_*` value (an unknown kind as UNSPECIFIED) and its severity on its `PROBLEM_SEVERITY_*` value; an
+  unknown scenario is NotFound. `ListSnapshots` keeps the service's order (newest first), sends each date as a
   `Timestamp`, and maps errors as `Snapshot`: a scenario not running or an unknown node
   NotFound, a node that is not a vm or does not run FailedPrecondition.
 - `ListNodeSignals` sends one entry per node, or the entry of the node the request names, in the

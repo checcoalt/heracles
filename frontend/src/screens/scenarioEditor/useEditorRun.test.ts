@@ -450,7 +450,13 @@ describe('useEditorRun', () => {
   it('checks the problems when the sources are saved, and keeps the last ones while checking', async () => {
     const calls = sampleRunCalls(0, NODES);
     calls.held.problems = [
-      { code: 'bus_too_few_members', target: { kind: 'bus', name: 'can-a' }, problem: 'p', remedy: 'r' },
+      {
+        code: 'bus_too_few_members',
+        target: { kind: 'bus', name: 'can-a' },
+        problem: 'p',
+        remedy: 'r',
+        severity: 'error',
+      },
     ];
     const check = vi.spyOn(calls, 'check');
     const { result, rerender } = setup({ saved: true }, calls);
@@ -482,6 +488,7 @@ describe('useEditorRun', () => {
       target: { kind: 'node', name },
       problem: 'p',
       remedy: 'r',
+      severity: 'error',
     });
     act(() => {
       answers[0]?.([problem('old')]);

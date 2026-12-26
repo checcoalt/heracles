@@ -180,7 +180,6 @@ func TestOpcuaKeysStayOutOfTheSources(t *testing.T) {
 		}
 	}
 	putTopology(t, srv, id, &heraclesv1.Topology{
-		Signals: []*heraclesv1.Signal{{Id: "wanted"}, {Id: "setpoint"}},
 		Nodes: []*heraclesv1.Node{
 			controller("plc", "10.0.1.10/24", "server", "setpoint", map[string]string{"port": "4840"}),
 			controller("hmi", "10.0.1.20/24", "client", "wanted", map[string]string{"host": "10.0.1.10", "port": "4840"}),

@@ -9,14 +9,13 @@ import (
 	"heracles/backend/schema"
 )
 
-// TestSaveTopologyRoundTrip checks that signals, nodes and links written
+// TestSaveTopologyRoundTrip checks that nodes and links written
 // through SaveTopology come back unchanged through Load.
 func TestSaveTopologyRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
-	signals := []schema.Signal{{ID: "level"}}
 	nodes := []schema.Node{
 		{
 			Name:    "plc1",
@@ -55,16 +54,13 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 	}
 
 	layout := map[string]schema.NodeLayout{"plc1": {X: 10, Y: 20}, "tank": {X: 30, Y: 40}}
-	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Signals: signals, Nodes: nodes, Links: links, Layout: layout}); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Nodes: nodes, Links: links, Layout: layout}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 
 	sc, err := r.Load(t.Context(), "demo")
 	if err != nil {
 		t.Fatalf("Load after SaveTopology: %v", err)
-	}
-	if len(sc.Signals) != 1 || sc.Signals[0].ID != "level" {
-		t.Fatalf("Signals = %+v", sc.Signals)
 	}
 	if len(sc.Nodes) != 3 || sc.Nodes[0].Name != "plc1" || sc.Nodes[1].Name != "tank" || sc.Nodes[2].Name != "sw1" {
 		t.Fatalf("Nodes = %+v", sc.Nodes)
@@ -355,14 +351,13 @@ func TestSaveTopologyPrunesOrphanedLayout(t *testing.T) {
 	}
 }
 
-// TestSaveTopologyReplacesTheSignals checks a save replaces the signals whole.
-func TestSaveTopologyReplacesTheSignals(t *testing.T) {
+// TestSaveTopologyReplacesTheNodes checks a save replaces the nodes whole.
+func TestSaveTopologyReplacesTheNodes(t *testing.T) {
 	root := t.TempDir()
-	writeScenarioDir(t, root, "demo") // writes one signal "s"
+	writeScenarioDir(t, root, "demo") // writes one node, "solo"
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
-	newSignals := []schema.Signal{{ID: "level"}}
-	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Signals: newSignals, Nodes: []schema.Node{{Name: "n1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}}}}); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Nodes: []schema.Node{{Name: "n1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}}}}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 
@@ -370,8 +365,8 @@ func TestSaveTopologyReplacesTheSignals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if len(sc.Signals) != 1 || sc.Signals[0].ID != "level" {
-		t.Fatalf("Signals = %+v, want the new signal to have replaced the original", sc.Signals)
+	if len(sc.Nodes) != 1 || sc.Nodes[0].Name != "n1" {
+		t.Fatalf("Nodes = %+v, want the new node to have replaced the original", sc.Nodes)
 	}
 }
 
@@ -397,7 +392,7 @@ func TestSaveTopologyRejectsInvalid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load after: %v", err)
 	}
-	if len(after.Signals) != len(before.Signals) || len(after.Nodes) != len(before.Nodes) || len(after.Links) != len(before.Links) {
+	if len(after.Nodes) != len(before.Nodes) || len(after.Links) != len(before.Links) {
 		t.Fatalf("descriptor changed after a rejected SaveTopology: before=%+v after=%+v", before, after)
 	}
 }
@@ -436,7 +431,7 @@ func TestSaveMetadataRoundTrip(t *testing.T) {
 // scenario's id, name and topology untouched.
 func TestSaveMetadataPreservesTopologyAndID(t *testing.T) {
 	root := t.TempDir()
-	writeScenarioDir(t, root, "demo") // writes id "demo" and one signal "s"
+	writeScenarioDir(t, root, "demo") // writes one node, "solo"
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.SaveMetadata(t.Context(), "demo", "new description", ""); err != nil {
@@ -447,8 +442,8 @@ func TestSaveMetadataPreservesTopologyAndID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if len(sc.Signals) != 1 || sc.Signals[0].ID != "s" {
-		t.Fatalf("Signals = %+v, want the original topology to survive", sc.Signals)
+	if len(sc.Nodes) != 1 || sc.Nodes[0].Name != "solo" {
+		t.Fatalf("Nodes = %+v, want the original topology to survive", sc.Nodes)
 	}
 }
 

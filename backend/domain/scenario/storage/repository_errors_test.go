@@ -62,7 +62,7 @@ func TestCreateSucceeds(t *testing.T) {
 	if sc.Name != "Demo" || sc.Description != "a description" || sc.Icon != "flask" {
 		t.Fatalf("Load after Create = %+v, want the scaffolded metadata", sc)
 	}
-	if len(sc.Nodes) != 0 || len(sc.Links) != 0 || len(sc.Signals) != 0 {
+	if len(sc.Nodes) != 0 || len(sc.Links) != 0 {
 		t.Fatalf("Load after Create = %+v, want an empty topology", sc)
 	}
 }

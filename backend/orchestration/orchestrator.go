@@ -559,9 +559,9 @@ func (o *Orchestrator) prepare(ctx context.Context, d *deploy) (session.Prepared
 
 // admit clears what an earlier run of d's scenario left on the host, reads its
 // nodes' signals from their code, compiling the OpenPLC projects not compiled yet,
-// and refuses with ErrNotDeployable a scenario with any of the problems
-// CheckScenario lists. It returns the scenario with those signals and what it takes
-// on the host, claimed until its teardown.
+// and refuses with ErrNotDeployable a scenario with any of the errors
+// CheckScenario lists, logging the warnings. It returns the scenario with those
+// signals and what it takes on the host, claimed until its teardown.
 func (o *Orchestrator) admit(ctx context.Context, d *deploy) (*schema.Scenario, hostPlan, error) {
 	if err := o.clearLeftovers(ctx, d.id, d.dir); err != nil {
 		return nil, hostPlan{}, err
@@ -578,6 +578,11 @@ func (o *Orchestrator) admit(ctx context.Context, d *deploy) (*schema.Scenario, 
 		return nil, hostPlan{}, err
 	}
 	plan, problems, err := o.deployProblems(ctx, d.id, &sc, files, o.claims.Take)
+	for _, p := range problems {
+		if p.Severity() == ProblemSeverityWarning {
+			logging.FromContext(ctx, o.logger).Warn(p.Error(), "code", p.Code) //nolint:sloglint // progress text the clients show
+		}
+	}
 	return &sc, plan, cmp.Or(err, notDeployable(problems))
 }
 

@@ -15,7 +15,7 @@ classDiagram
         +HasActor() bool
     }
     class Topology {
-        Types, Signals, Nodes, Links, Buses
+        Types, Nodes, Links, Buses
         Layout, BusLayout, Annotations
     }
     class Node {
@@ -28,6 +28,7 @@ classDiagram
         +GatewayRoutes(address, nodes) routes
         +HoldsHostHardware() bool
         +RunsNodeRunner() bool
+        +ReadSignals() string[]
         +WrittenSignals() string[]
     }
     class Interface {

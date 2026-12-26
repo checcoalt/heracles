@@ -19,6 +19,7 @@ import { observedRunsApi } from './observedRuns';
 import {
   EventLevel,
   Phase,
+  ProblemSeverity,
   ProblemTargetKind,
   type Event,
   type NodeMetrics,
@@ -100,7 +101,7 @@ export function secretPlace(field: string): { section?: string; iface?: string }
   return {};
 }
 
-/** One deploy-blocking problem as the Problems panel reads it. */
+/** One problem of a scenario as the Problems panel reads it. */
 export function problemFromWire(p: ScenarioProblem): Problem {
   const place: { section?: string | undefined; iface?: string } =
     p.section === 'secrets' ? secretPlace(p.target?.field ?? '') : { section: SECTIONS[p.section] };
@@ -111,6 +112,7 @@ export function problemFromWire(p: ScenarioProblem): Problem {
     ...(place.iface && { iface: place.iface }),
     problem: p.message,
     remedy: p.remedy,
+    severity: p.severity === ProblemSeverity.WARNING ? 'warning' : 'error',
   };
 }
 
@@ -265,7 +267,7 @@ export interface RunCalls {
   events: (scenario: string, signal: AbortSignal) => AsyncIterable<LogLine>;
   pause: (scenario: string) => Promise<void>;
   resume: (scenario: string) => Promise<void>;
-  /** Every problem that blocks a deploy; empty when it may deploy. */
+  /** Every problem of the scenario, the errors first; it may deploy when none is an error. */
   check: (scenario: string) => Promise<Problem[]>;
   stopNode: (scenario: string, node: string) => Promise<void>;
   /**

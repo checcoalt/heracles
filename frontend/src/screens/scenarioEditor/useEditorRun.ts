@@ -129,7 +129,7 @@ async function readLines(
 /**
  * The run of the scenario open in the editor, through the backend: Deploy, Build, Pause, Resume,
  * Stop and Cancel, the run's events as the Deploy tab for as long as it is deployed, whoever
- * deployed it, and the build's as the Build tab, the problems that block a deploy, and the phase
+ * deployed it, and the build's as the Build tab, the problems of the scenario, and the phase
  * read again every `pollMs`. While an operation of this tab runs, its own phase shows
  * and the reads wait; when it ends the backend's phase is read at once.
  */

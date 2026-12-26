@@ -142,8 +142,8 @@ export interface ScenarioEditorProps {
   /** The canvas: the topology, its history and its view. */
   engine: CanvasApi;
   /**
-   * The backend's last check of the scenario. Its problems block the deploy: the header counts
-   * them, the Problems panel lists them, and Deploy opens the list instead of starting.
+   * The backend's last check of the scenario: the header counts its problems, the Problems panel
+   * lists them, and with one that blocks the deploy Deploy opens the list instead of starting.
    */
   problems?: ProblemCheck;
   /** Runs the check again after it could not run. */
@@ -335,11 +335,11 @@ export function ScenarioEditor({
   };
   // Deploy refused because of problems: the panel says so until it closes or they are fixed.
   const [deployRefused, setDeployRefused] = useState(false);
-  const problemCount = problems?.problems.length ?? 0;
-  if (deployRefused && (panel !== 'problems' || problemCount === 0)) setDeployRefused(false);
+  const blocked = problems?.problems.some((p) => p.severity === 'error') ?? false;
+  if (deployRefused && (panel !== 'problems' || !blocked)) setDeployRefused(false);
   /** Deploys, or opens the problems instead when some block it. */
   const deploy = () => {
-    if (problemCount > 0) {
+    if (blocked) {
       openPanel('problems');
       setDeployRefused(true);
     } else actions.onDeploy();
@@ -877,7 +877,8 @@ export function ScenarioEditor({
                 {...(runtimeOf && { runtime: runtimeOf(openNode.name) })}
                 problems={
                   problems?.problems.filter(
-                    (p) => p.target.kind === 'node' && p.target.name === openNode.name,
+                    (p) =>
+                      p.severity === 'error' && p.target.kind === 'node' && p.target.name === openNode.name,
                   ) ?? []
                 }
                 {...(openNode.section && { initialTab: openNode.section })}

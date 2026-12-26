@@ -43,7 +43,7 @@ func TestRunUnloadsWifiWhenHardwarePrepareFails(t *testing.T) {
 		Name: "wlan0", Radio: schema.Radio{Role: schema.RadioRoleAP, SSID: "net", FrequencyMHz: 2412}}}}
 	hwPlan := hardware.Plan{Attachments: []hardware.Attachment{{Node: "plc", Port: "enp3s0", Mode: schema.HardwareModeMacvlan}}}
 
-	sc := oneSignalScenario()
+	sc := &schema.Scenario{}
 	c := testSessionConfig(sc, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 	c.Prepare = ready(Prepared{Scenario: sc, WifiMgr: wifi.NewManager(radio, radio, plan), HardwareMgr: hardware.NewManager(nil, failingHost{}, nil, hwPlan, "")})
 	s := New(c)
@@ -100,7 +100,6 @@ func TestTeardownMediaJoinsEveryFailure(t *testing.T) {
 // rollback leaves containers behind returns both errors.
 func TestRunJoinsTheRollbackErrorToTheCause(t *testing.T) {
 	sc := linkedScenario()
-	sc.Signals = oneSignalScenario().Signals
 	dep := &recordingDeployer{removeErr: errors.New("remove boom")}
 	s := newTestSession(sc, t.TempDir(), dep, &recordingLinker{createErr: errors.New("veth boom")})
 

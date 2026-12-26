@@ -53,8 +53,8 @@ export function SignalsPanel({ read, active }: SignalsPanelProps) {
   if (state === 'current' && signals?.length === 0)
     return (
       <div className="sc-term__empty">
-        <EmptyState compact icon={ActivityIcon} title="This scenario has no signals">
-          Plants, controllers and PLCs exchange signals on the field bus; none here declares one.
+        <EmptyState compact icon={ActivityIcon} title="No signal is exchanged between nodes">
+          Plants, controllers and PLCs exchange signals on the field bus, by the names in their code.
         </EmptyState>
       </div>
     );
