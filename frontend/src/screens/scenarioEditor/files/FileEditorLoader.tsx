@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Button, Dialog, Skeleton } from '../../../components';
+import { Dialog, Skeleton } from '../../../components';
 import { LoadFailedNotice } from '../../../features/loading/LoadFailed';
 import { useResource } from '../../../hooks/useResource';
 import { useSlow } from '../../../hooks/useSlow';
@@ -21,13 +21,7 @@ export function FileEditorLoader({ readFile, ...props }: FileEditorLoaderProps) 
   if (text.data !== undefined) return <FileEditorDialog {...props} content={text.data} />;
 
   return (
-    <Dialog
-      open
-      size="lg"
-      title={file.path}
-      onClose={onClose}
-      footer={(requestClose) => <Button label="Close" onClick={requestClose} />}
-    >
+    <Dialog open size="lg" title={file.path} onClose={onClose}>
       {text.status === 'failed' ? (
         <LoadFailedNotice what={file.path} reason={text.failure} onRetry={text.reload} />
       ) : (

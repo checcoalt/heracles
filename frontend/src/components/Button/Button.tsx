@@ -26,7 +26,7 @@ export interface ButtonProps
    * Why the action is not available now. The button stays focusable (aria-disabled), ignores
    * clicks, and the reason shows under it as its description.
    */
-  disabledReason?: string;
+  disabledReason?: string | undefined;
   /** The reason on the button's line, before it, for a row of actions. */
   reasonBeside?: boolean;
 }

@@ -31,12 +31,7 @@ function Demo({ dirty = false }: { dirty?: boolean }) {
         }
         dirty={dirty}
         dirtyName="plc-1"
-        footer={(close) => (
-          <>
-            <Button label="Cancel" onClick={close} />
-            <Button label="Save" variant="primary" />
-          </>
-        )}
+        action={{ label: 'Save', onClick: () => undefined }}
       >
         <p>eth0 on control-net, 10.0.1.10/24.</p>
       </Drawer>

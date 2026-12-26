@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Banner, Button, Dialog, focusFirstError, IconPicker, Textarea } from '../../../components';
+import { Banner, Dialog, focusFirstError, IconPicker, Textarea } from '../../../components';
 import { useNameAndId } from './identity';
 import { useSubmit } from '../../../hooks/useSubmit';
 import { NameAndIdFields } from './NameAndIdFields';
@@ -41,12 +41,7 @@ export function NewScenarioDialog({ open, onClose, taken, onCreated }: NewScenar
       dirty={dirty}
       busy={busy}
       busyNote="Creating the scenario."
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={close} />
-          <Button label="Create scenario" variant="primary" busy={busy} onClick={() => void submit()} />
-        </>
-      )}
+      action={{ label: 'Create scenario', onClick: () => void submit() }}
     >
       {failure && (
         <Banner tone="danger" title={`Could not create ${ident.id}`} live>

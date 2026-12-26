@@ -4,6 +4,17 @@ import { Button } from '../Button';
 import { useToastAnnouncement } from '../Toast';
 import './Dialog.css';
 
+/** What a dialog does when confirmed. While the dialog is busy, its button shows it. */
+export interface DialogAction {
+  /** A verb and its object: "Delete scenario". */
+  label: string;
+  onClick: () => void;
+  /** It destroys something: the button is red and the dialog opens on Cancel. */
+  danger?: boolean | undefined;
+  /** Why it cannot run now, said beside the buttons. */
+  disabledReason?: string | undefined;
+}
+
 export interface DialogProps {
   open: boolean;
   /** Called when the user closes the dialog (Esc, the close button, the backdrop, Discard). */
@@ -23,12 +34,16 @@ export interface DialogProps {
   /** Saving: closing is refused and the note says what is happening. */
   busy?: boolean;
   busyNote?: string;
+  /** The one thing the dialog does, beside Cancel; without it there is only Close. */
+  action?: DialogAction | undefined;
+  /** What not doing it is called, where Cancel is unclear: "Keep running". */
+  cancel?: string | undefined;
   /**
-   * The buttons at the bottom; text only, the main action last. As a function it receives the
-   * guarded close, for Cancel: it asks before discarding changes and waits while busy.
+   * Buttons of another shape in place of `action`: text only, the main one last; null for none, as
+   * around an enlarged figure. As a function it receives the guarded close, for Cancel: it asks
+   * before discarding changes and waits while busy.
    */
-  /** The actions; null for a view with nothing to confirm, such as an enlarged figure. */
-  footer: ReactNode | ((requestClose: () => void) => ReactNode);
+  footer?: ReactNode | ((requestClose: () => void) => ReactNode);
   children: ReactNode;
   /** A drawer slides in from the end edge and opens on its title; Drawer sets it. */
   variant?: 'dialog' | 'drawer';
@@ -53,6 +68,8 @@ export function Dialog({
   onSaveAndClose,
   busy = false,
   busyNote,
+  action,
+  cancel = action ? 'Cancel' : 'Close',
   footer,
   children,
   variant = 'dialog',
@@ -61,6 +78,7 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const noteId = useId();
   const [guard, setGuard] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const toastAnnouncement = useToastAnnouncement();
@@ -128,6 +146,31 @@ export function Dialog({
     if (dirty) setGuard(true);
     else onClose();
   };
+
+  // The reason is in the note, not in the button's own: the button stays the same element, so it
+  // keeps the focus when the reason goes.
+  const blocked = !busy && action?.disabledReason !== undefined;
+  const note = busy ? busyNote : action?.disabledReason;
+  const buttons = (
+    <>
+      <Button
+        label={cancel}
+        aria-disabled={busy ? true : undefined}
+        onClick={requestClose}
+        {...(action?.danger && { 'data-autofocus': true })}
+      />
+      {action && (
+        <Button
+          label={action.label}
+          variant={action.danger ? 'danger' : 'primary'}
+          busy={busy}
+          aria-disabled={blocked ? true : undefined}
+          aria-describedby={blocked ? noteId : undefined}
+          onClick={action.onClick}
+        />
+      )}
+    </>
+  );
 
   return (
     <dialog
@@ -224,12 +267,12 @@ export function Dialog({
         </div>
       ) : footer === null && !busy ? null : (
         <div className="hs-dialog__footer">
-          {busy && busyNote && (
-            <p className="hs-dialog__footer-note" role="status">
-              {busyNote}
+          {note && (
+            <p className="hs-dialog__footer-note" id={noteId} role="status">
+              {note}
             </p>
           )}
-          {typeof footer === 'function' ? footer(requestClose) : footer}
+          {footer === undefined ? buttons : typeof footer === 'function' ? footer(requestClose) : footer}
         </div>
       )}
       {open && (

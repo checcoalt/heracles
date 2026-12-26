@@ -175,12 +175,8 @@ export function SignInDialog({ integration, attempt, starting, onRetry, onClose 
       size="sm"
       title="Connect your GitHub account"
       onClose={onClose}
-      footer={
-        <>
-          <Button label={canRetry ? 'Close' : 'Cancel'} variant="secondary" onClick={onClose} />
-          {canRetry && <Button label="Get a new code" variant="primary" onClick={onRetry} />}
-        </>
-      }
+      cancel={canRetry ? 'Close' : 'Cancel'}
+      action={canRetry ? { label: 'Get a new code', onClick: onRetry } : undefined}
     >
       <p className="sc-gh-intro">
         Heracles uses your GitHub account to import scenarios from GitHub, push changes and open pull

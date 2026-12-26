@@ -89,18 +89,11 @@ export function CommitReviewDialog({
       onClose={() => {
         onCancel(message);
       }}
-      footer={(close) => (
-        <>
-          <Button label="Cancel" onClick={close} />
-          <Button
-            label={`Commit ${count(n, 'change')}`}
-            variant="primary"
-            busy={busy}
-            {...(stale ? { disabledReason: 'Review the changes again first.' } : {})}
-            onClick={() => void submit()}
-          />
-        </>
-      )}
+      action={{
+        label: `Commit ${count(n, 'change')}`,
+        disabledReason: stale ? 'Review the changes again first.' : undefined,
+        onClick: () => void submit(),
+      }}
     >
       <p className="sc-vcs__hint">
         {hasRemote

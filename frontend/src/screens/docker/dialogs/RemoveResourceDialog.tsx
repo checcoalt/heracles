@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Banner, Button, Dialog, InlineCode } from '../../../components';
+import { Banner, Dialog, InlineCode } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
 import { KIND_TEXT } from '../inventory';
 import type { DockerKind, ScenarioRef } from '../types';
@@ -55,12 +55,7 @@ export function RemoveResourceDialog({ open, onClose, target: t, onConfirm }: Re
       onClose={onClose}
       title={`Remove ${t.label}?`}
       size="sm"
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
-          <Button label={`Remove ${one}`} variant="danger" onClick={onConfirm} />
-        </>
-      )}
+      action={{ label: `Remove ${one}`, danger: true, onClick: onConfirm }}
     >
       {t.live && t.scenario && (
         <>

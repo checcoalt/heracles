@@ -1,5 +1,5 @@
 import { count } from '../../../format/plural';
-import { Banner, Button, Dialog } from '../../../components';
+import { Banner, Dialog } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
 import { startedText, totalBytes } from '../runs';
 import type { ObservedRun } from '../types';
@@ -59,22 +59,10 @@ export function DeleteRunsDialog({ open, onClose, runs, nameOf, onConfirm }: Del
       busy={busy}
       busyNote="Deleting the runs."
       title={deletable.length > 0 ? `Delete ${what}?` : 'A recording run cannot be deleted'}
-      footer={(close) =>
-        deletable.length > 0 ? (
-          <>
-            <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
-            <Button
-              label={`Delete ${what}`}
-              variant="danger"
-              busy={busy}
-              onClick={() => {
-                void confirm();
-              }}
-            />
-          </>
-        ) : (
-          <Button label="Close" variant="primary" data-autofocus onClick={close} />
-        )
+      action={
+        deletable.length > 0
+          ? { label: `Delete ${what}`, danger: true, onClick: () => void confirm() }
+          : undefined
       }
     >
       {error && (

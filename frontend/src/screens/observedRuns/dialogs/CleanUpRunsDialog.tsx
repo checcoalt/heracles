@@ -2,7 +2,6 @@ import { count } from '../../../format/plural';
 import { useState } from 'react';
 import {
   Banner,
-  Button,
   Dialog,
   FieldGroup,
   FormValidationScope,
@@ -97,24 +96,18 @@ export function CleanUpRunsDialog({
       title="Clean up runs"
       busy={busy}
       busyNote="Deleting the runs."
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
-          <Button
-            label={going.length > 0 ? `Delete ${count(going.length, 'run')}` : 'Delete runs'}
-            variant="danger"
-            busy={busy}
-            {...(invalidAmount
-              ? { disabledReason: 'Fix the age amount first.' }
-              : going.length === 0
-                ? { disabledReason: 'No run matches: choose an earlier age or another scenario.' }
-                : {})}
-            onClick={() => {
-              void confirm();
-            }}
-          />
-        </>
-      )}
+      action={{
+        label: going.length > 0 ? `Delete ${count(going.length, 'run')}` : 'Delete runs',
+        danger: true,
+        disabledReason: invalidAmount
+          ? 'Fix the age amount first.'
+          : going.length === 0
+            ? 'No run matches: choose an earlier age or another scenario.'
+            : undefined,
+        onClick: () => {
+          void confirm();
+        },
+      }}
     >
       {error && (
         <Banner tone="danger" live title="Nothing was deleted.">

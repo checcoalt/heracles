@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Banner, Button, Dialog } from '../../../components';
+import { Banner, Dialog } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
 import { KIND_TEXT } from '../inventory';
 import type { RemoveTarget } from './RemoveResourceDialog';
@@ -51,21 +51,16 @@ export function BulkRemoveDialog({ open, onClose, targets, onConfirm }: BulkRemo
           : `None of these ${KIND_TEXT[kind].noun} can be removed`
       }
       size="sm"
-      footer={(close) =>
-        removable.length > 0 ? (
-          <>
-            <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
-            <Button
-              label={`Remove ${count(removable.length, first)}`}
-              variant="danger"
-              onClick={() => {
+      action={
+        removable.length > 0
+          ? {
+              label: `Remove ${count(removable.length, first)}`,
+              danger: true,
+              onClick: () => {
                 onConfirm(removable);
-              }}
-            />
-          </>
-        ) : (
-          <Button label="Close" variant="primary" data-autofocus onClick={close} />
-        )
+              },
+            }
+          : undefined
       }
     >
       {running.map((sc) => (

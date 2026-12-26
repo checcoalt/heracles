@@ -136,7 +136,7 @@ export function CleanUpDialog({ open, onClose, summary, initial, prune, onPruned
           <p className="hs-dialog__footer-note">
             {chosen.size === 1 ? '1 kind selected' : `${String(chosen.size)} kinds selected`}
           </p>
-          <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
+          <Button label="Cancel" data-autofocus onClick={close} />
           <Button
             label={total > 0 ? `Remove ${formatBytes(total)}` : 'Remove selected'}
             variant="danger"

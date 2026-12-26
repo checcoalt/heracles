@@ -216,7 +216,9 @@ describe('ShortcutsDialog', () => {
       expect(within(dialog).getByRole('region', { name: group })).toBeTruthy();
     expect(within(dialog).getByText('Show or hide the terminal')).toBeTruthy();
     expect(within(dialog).getByText('Area tool')).toBeTruthy();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    // The mark at the top, then the button at the bottom.
+    for (const close of within(dialog).getAllByRole('button', { name: 'Close' }).slice(1))
+      await userEvent.click(close);
     expect(onClose).toHaveBeenCalled();
   });
 });

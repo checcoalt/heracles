@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Banner, Button, Dialog, Skeleton, TextField, Textarea, focusFirstError } from '../../../components';
+import { Banner, Dialog, Skeleton, TextField, Textarea, focusFirstError } from '../../../components';
 import { errorMessage } from '../../../format/errorMessage';
 import { count } from '../../../format/plural';
 import { useSubmit } from '../../../hooks/useSubmit';
@@ -81,18 +81,11 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
       busy={busy}
       busyNote="Opening the pull request on GitHub."
       onClose={onCancel}
-      footer={(close) => (
-        <>
-          <Button label="Cancel" onClick={close} />
-          <Button
-            label="Open pull request"
-            variant="primary"
-            busy={busy}
-            {...(!preview || blocked ? { disabledReason: blocked ?? 'Reading GitHub.' } : {})}
-            onClick={() => void open()}
-          />
-        </>
-      )}
+      action={{
+        label: 'Open pull request',
+        disabledReason: !preview || blocked ? (blocked ?? 'Reading GitHub.') : undefined,
+        onClick: () => void open(),
+      }}
     >
       {failure && (
         <Banner tone="danger" live title="The pull request did not complete.">

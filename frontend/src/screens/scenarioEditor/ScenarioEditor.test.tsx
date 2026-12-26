@@ -547,7 +547,9 @@ describe('ScenarioEditor run', () => {
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
     await userEvent.click(screen.getByRole('menuitem', { name: /Keyboard shortcuts/, hidden: true }));
     const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    // The mark at the top, then the button at the bottom.
+    for (const close of within(dialog).getAllByRole('button', { name: 'Close' }).slice(1))
+      await userEvent.click(close);
     expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
     fireEvent.keyDown(screen.getByRole('button', { name: 'More actions' }), { key: '?' });
     expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy();

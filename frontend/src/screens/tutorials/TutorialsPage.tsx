@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom';
 import {
   Accordion,
   Banner,
-  Button,
   ButtonLink,
   Dialog,
   EmptyState,
@@ -214,12 +213,7 @@ export function TutorialsPage({ load, storage }: TutorialsPageProps) {
         }}
         title="Reset your progress?"
         size="sm"
-        footer={(close) => (
-          <>
-            <Button label="Cancel" variant="ghost" onClick={close} />
-            <Button label="Reset progress" variant="danger" onClick={reset} />
-          </>
-        )}
+        action={{ label: 'Reset progress', danger: true, onClick: reset }}
       >
         <p>
           Every chapter goes back to Not started, in this browser only. Scenarios you created from the

@@ -17,7 +17,7 @@ export type { CheckboxProps } from './Checkbox';
 export { ChoiceGroup } from './ChoiceGroup';
 export type { ChoiceGroupProps } from './ChoiceGroup';
 export { Dialog, focusFirstError } from './Dialog';
-export type { DialogProps } from './Dialog';
+export type { DialogAction, DialogProps } from './Dialog';
 export { Radio, RadioGroup } from './Radio';
 export type { RadioGroupProps, RadioOption, RadioProps } from './Radio';
 export { Switch } from './Switch';

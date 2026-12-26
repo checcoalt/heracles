@@ -9,6 +9,7 @@ import {
   RadioGroup,
   Skeleton,
   TextField,
+  type DialogAction,
 } from '../../../components';
 import { errorMessage } from '../../../format/errorMessage';
 import { useResource } from '../../../hooks/useResource';
@@ -169,19 +170,10 @@ function ImportIdField({ imp }: { imp: ImportId }) {
   );
 }
 
-function footer(busy: boolean, imp: ImportId, submit: () => void, label = 'Import') {
+/** What an import does: replacing a scenario destroys it. */
+function importAction(imp: ImportId, submit: () => void, label = 'Import'): DialogAction {
   const replacing = imp.exists && imp.replace;
-  return (close: () => void) => (
-    <>
-      <Button label="Cancel" variant="ghost" onClick={close} />
-      <Button
-        label={replacing ? `Replace ${imp.id}` : label}
-        variant={replacing ? 'danger' : 'primary'}
-        busy={busy}
-        onClick={submit}
-      />
-    </>
-  );
+  return { label: replacing ? `Replace ${imp.id}` : label, danger: replacing, onClick: submit };
 }
 
 /** Why the last attempt failed, above the form. */
@@ -258,7 +250,7 @@ export function ImportArchiveDialog({ open, onClose, taken, onImported, calls }:
       dirty={file !== null}
       busy={importing.busy}
       busyNote="Uploading and unpacking the archive."
-      footer={footer(importing.busy, imp, () => void submit())}
+      action={importAction(imp, () => void submit())}
     >
       <Failure text={importing.failure} what="import" />
       <FileDrop
@@ -345,11 +337,8 @@ function FromRepositoryDialog<S extends { scenarioPath: string }>({
       dirty={source !== undefined}
       busy={importing.busy}
       busyNote={busyNote}
-      footer={
-        gate
-          ? (close) => <Button label="Cancel" variant="ghost" onClick={close} />
-          : footer(importing.busy, imp, () => void submit())
-      }
+      cancel="Cancel"
+      action={gate ? undefined : importAction(imp, () => void submit())}
     >
       {gate ?? (
         <>
@@ -464,6 +453,7 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
       },
     );
   };
+  const restoring = importAction(imp, () => void restore(), 'Restore');
   return (
     <Dialog
       open={open}
@@ -472,13 +462,10 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
       busy={importing.busy}
       busyNote={purging ? 'Deleting it for good.' : 'Restoring the scenario.'}
       footer={
-        !chosen ? (
-          (close) => <Button label="Close" variant="ghost" onClick={close} />
-        ) : purging ? (
+        !chosen ? undefined : purging ? (
           <>
             <Button
               label="Keep it"
-              variant="ghost"
               onClick={() => {
                 setPurging(false);
               }}
@@ -500,7 +487,13 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
                   setPurging(true);
                 }}
               />
-              {footer(importing.busy, imp, () => void restore(), 'Restore')(close)}
+              <Button label="Cancel" onClick={close} />
+              <Button
+                label={restoring.label}
+                variant={restoring.danger ? 'danger' : 'primary'}
+                busy={importing.busy}
+                onClick={restoring.onClick}
+              />
             </>
           )
         )

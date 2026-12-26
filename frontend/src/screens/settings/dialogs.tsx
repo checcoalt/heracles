@@ -28,12 +28,8 @@ export function ReviewDrawer({ open, onClose, drafts, saved, onSave, onReset, bu
       title="Review changes"
       meta={`${String(drafts.size)} unsaved, saved to config.toml`}
       busy={busy}
-      footer={(requestClose) => (
-        <>
-          <Button label="Close" onClick={requestClose} />
-          <Button label="Save" variant="primary" busy={busy} onClick={onSave} />
-        </>
-      )}
+      action={{ label: 'Save', onClick: onSave }}
+      cancel="Close"
     >
       {drafts.size === 0 ? (
         <p className="sc-settings__note">Nothing left to save.</p>
@@ -87,7 +83,6 @@ export function TomlDrawer({ open, onClose, toml }: { open: boolean; onClose: ()
       onClose={onClose}
       title="Saved configuration"
       meta="Every value as saved, the defaults included: config.toml itself holds only the ones that differ."
-      footer={(requestClose) => <Button label="Close" onClick={requestClose} />}
     >
       <CodeBlock language="toml" code={toml} caption="TOML" />
     </Drawer>
@@ -112,12 +107,8 @@ export function DiscardDialog({
       onClose={onCancel}
       size="sm"
       title={`Discard ${String(count)} changes?`}
-      footer={
-        <>
-          <Button label="Keep editing" onClick={onCancel} />
-          <Button label="Discard changes" variant="danger" onClick={onDiscard} />
-        </>
-      }
+      action={{ label: 'Discard changes', danger: true, onClick: onDiscard }}
+      cancel="Keep editing"
     >
       <p>Every setting goes back to its saved value. This cannot be undone.</p>
     </Dialog>

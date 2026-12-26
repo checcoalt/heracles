@@ -49,6 +49,90 @@ function Unmounting() {
   );
 }
 
+describe('the buttons of a Dialog', () => {
+  const footer = () => screen.getAllByRole('button').slice(1);
+
+  it('are Cancel and the action, whose click runs it', async () => {
+    const onClick = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <Dialog open title="Duplicate dam" onClose={onClose} action={{ label: 'Duplicate', onClick }}>
+        text
+      </Dialog>,
+    );
+    expect(footer().map((b) => b.textContent)).toEqual(['Cancel', 'Duplicate']);
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    expect(onClick).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('open on Cancel when the action destroys something', () => {
+    render(
+      <Dialog
+        open
+        title="Stop dam?"
+        onClose={vi.fn()}
+        action={{ label: 'Stop scenario', danger: true, onClick: vi.fn() }}
+        cancel="Keep running"
+      >
+        <input aria-label="Reason" />
+      </Dialog>,
+    );
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep running' }));
+  });
+
+  it('say why the action cannot run, and show it running with the dialog', () => {
+    const { rerender } = render(
+      <Dialog
+        open
+        title="Restore"
+        onClose={vi.fn()}
+        action={{ label: 'Restore', disabledReason: 'Pick a snapshot first.', onClick: vi.fn() }}
+      >
+        text
+      </Dialog>,
+    );
+    expect(screen.getByText('Pick a snapshot first.')).toBeTruthy();
+    rerender(
+      <Dialog open busy title="Restore" onClose={vi.fn()} action={{ label: 'Restore', onClick: vi.fn() }}>
+        text
+      </Dialog>,
+    );
+    expect(screen.getByRole('button', { name: 'Restore' }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Cancel' }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('keep focus on the action when what blocked it is gone', () => {
+    const dialog = (disabledReason?: string) => (
+      <Dialog
+        open
+        title="Delete dam?"
+        onClose={vi.fn()}
+        action={{ label: 'Delete', danger: true, disabledReason, onClick: vi.fn() }}
+      >
+        text
+      </Dialog>
+    );
+    const { rerender } = render(dialog('Reading what would be lost.'));
+    const button = screen.getByRole('button', { name: 'Delete' });
+    expect(button.getAttribute('aria-describedby')).toBe(screen.getByText('Reading what would be lost.').id);
+    button.focus();
+    rerender(dialog());
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('are Close alone when there is nothing to do', () => {
+    render(
+      <Dialog open title="Log" onClose={vi.fn()}>
+        text
+      </Dialog>,
+    );
+    expect(footer().map((b) => b.textContent)).toEqual(['Close']);
+  });
+});
+
 describe('Dialog', () => {
   it('returns focus to its opener when the page unmounts it', async () => {
     render(<Unmounting />);

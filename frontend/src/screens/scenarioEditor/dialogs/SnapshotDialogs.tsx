@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  Button,
   Dialog,
   EmptyState,
   RadioGroup,
@@ -84,18 +83,11 @@ export function SnapshotDialog({ node, snapshots, onTake, onClose }: SnapshotDia
       busy={busy}
       busyNote={`Taking the snapshot ${name}`}
       onClose={onClose}
-      footer={(requestClose) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={requestClose} />
-          <Button
-            label="Take snapshot"
-            variant="primary"
-            busy={busy}
-            {...(!snapshots && { disabledReason: 'Wait for the list of snapshots.' })}
-            onClick={() => void take()}
-          />
-        </>
-      )}
+      action={{
+        label: 'Take snapshot',
+        disabledReason: !snapshots ? 'Wait for the list of snapshots.' : undefined,
+        onClick: () => void take(),
+      }}
     >
       <p className="sc-dlg__text">
         Saves the VM as it is now: memory, disk and devices. The scenario keeps running. {LIFETIME}
@@ -147,24 +139,15 @@ export function RestoreDialog({ node, snapshots, onRestore, onTakeSnapshot, onCl
       busy={busy}
       busyNote={`Restoring ${value}`}
       onClose={onClose}
-      footer={(requestClose) =>
-        empty ? (
-          <>
-            <Button label="Close" variant="ghost" onClick={requestClose} />
-            <Button label="Take snapshot" variant="primary" onClick={onTakeSnapshot} />
-          </>
-        ) : (
-          <>
-            <Button label="Cancel" variant="ghost" onClick={requestClose} />
-            <Button
-              label="Restore"
-              variant="danger"
-              busy={busy}
-              {...(snapshots ? {} : { disabledReason: 'Waiting for the list of snapshots.' })}
-              onClick={() => void restore()}
-            />
-          </>
-        )
+      action={
+        empty
+          ? { label: 'Take snapshot', onClick: onTakeSnapshot }
+          : {
+              label: 'Restore',
+              danger: true,
+              disabledReason: snapshots ? undefined : 'Waiting for the list of snapshots.',
+              onClick: () => void restore(),
+            }
       }
     >
       {empty ? (

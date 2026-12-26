@@ -1,4 +1,4 @@
-import { Banner, Button, Dialog, Progress } from '../../../components';
+import { Banner, Dialog, Progress } from '../../../components';
 import { useResource } from '../../../hooks/useResource';
 import { useSubmit } from '../../../hooks/useSubmit';
 import type { UnlinkCheck } from './types';
@@ -28,19 +28,12 @@ export function UnlinkDialog({ inspect, onCancel, onUnlink }: UnlinkDialogProps)
       busy={busy}
       busyNote="Unlinking"
       onClose={onCancel}
-      footer={(close) => (
-        <>
-          <Button label="Cancel" data-autofocus onClick={close} />
-          {found && !found.refusal && (
-            <Button
-              label="Unlink"
-              variant="danger"
-              busy={busy}
-              onClick={() => void run(() => onUnlink(found.revision))}
-            />
-          )}
-        </>
-      )}
+      cancel="Cancel"
+      action={
+        found && !found.refusal
+          ? { label: 'Unlink', danger: true, onClick: () => void run(() => onUnlink(found.revision)) }
+          : undefined
+      }
     >
       {failure && (
         <Banner tone="danger" title="Could not unlink the scenario." live>

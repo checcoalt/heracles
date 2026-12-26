@@ -671,12 +671,7 @@ export function VersionControlPanel({
           onClose={() => {
             setNewBranch(false);
           }}
-          footer={(close) => (
-            <>
-              <Button label="Cancel" onClick={close} />
-              <Button label="Create branch" variant="primary" onClick={() => void submitBranch()} />
-            </>
-          )}
+          action={{ label: 'Create branch', onClick: () => void submitBranch() }}
         >
           <p>The scenario then shows the new branch; {status.branch} stays as it is.</p>
           <TextField

@@ -757,20 +757,15 @@ export function FilesPanel({
           onClose={() => {
             setConfirmDelete(undefined);
           }}
-          footer={(close) => (
-            <>
-              <Button label="Cancel" onClick={close} data-autofocus />
-              <Button
-                label="Delete"
-                variant="danger"
-                onClick={() => {
-                  const f = confirmDelete;
-                  setConfirmDelete(undefined);
-                  deleteNow(f.path, f.path);
-                }}
-              />
-            </>
-          )}
+          action={{
+            label: 'Delete',
+            danger: true,
+            onClick: () => {
+              const f = confirmDelete;
+              setConfirmDelete(undefined);
+              deleteNow(f.path, f.path);
+            },
+          }}
         >
           {(confirmDelete.users ?? []).map((u) => (
             <p key={u.node}>{usageSentence(u)}</p>
@@ -790,20 +785,14 @@ export function FilesPanel({
           onClose={() => {
             setPendingUpload(undefined);
           }}
-          footer={(close) => (
-            <>
-              <Button label="Cancel" onClick={close} data-autofocus />
-              <Button
-                label="Replace"
-                variant="primary"
-                onClick={() => {
-                  const p = pendingUpload;
-                  setPendingUpload(undefined);
-                  finishUpload(p.folder, p.files);
-                }}
-              />
-            </>
-          )}
+          action={{
+            label: 'Replace',
+            onClick: () => {
+              const p = pendingUpload;
+              setPendingUpload(undefined);
+              finishUpload(p.folder, p.files);
+            },
+          }}
         >
           <p>
             {folderLabel(pendingUpload.folder)} already has {pendingUpload.conflicts.join(', ')}. The upload

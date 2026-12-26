@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Banner, Button, Dialog, TextField } from '../../../components';
+import { Banner, Dialog, TextField } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
 import { UserList } from '../UserList';
 import { usersText, type ImageUse } from '../library';
@@ -33,12 +33,7 @@ export function DeleteImageDialog({ open, onClose, image: i, use, onConfirm }: D
       onClose={onClose}
       title={`Delete ${i.name}?`}
       size={ask ? 'md' : 'sm'}
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
-          <Button label="Delete image" variant="danger" onClick={confirm} />
-        </>
-      )}
+      action={{ label: 'Delete image', danger: true, onClick: confirm }}
     >
       {used && (
         <>

@@ -597,7 +597,6 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
           onClose={() => {
             setContentsOpen(false);
           }}
-          footer={(close) => <Button label="Close" onClick={close} />}
         >
           {contents}
         </Drawer>
