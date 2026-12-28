@@ -20,6 +20,9 @@ updates:
       - /tools/python
     schedule:
       interval: weekly
+    # 5.8 refuses the class 1 connections that protocols/enip_io.py serves
+    ignore:
+      - dependency-name: cpppo
     groups:
       all:
         patterns: ["*"]

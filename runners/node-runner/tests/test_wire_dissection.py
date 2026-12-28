@@ -222,7 +222,7 @@ def test_ethernet_ip_class_1_io_is_dissected(lo_capture: Callable[[], Path]) -> 
         ProcessMemoryBackend(plant),
         signals,
         interval=0.05,
-        implicit=stacks.implicit_io(),
+        implicit=stacks.implicit_io(io_host="127.0.0.2"),
     )
     scada = ProcessMemory()
     scada.write("speed", 1200)
