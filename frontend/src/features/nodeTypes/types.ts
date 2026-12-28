@@ -1,3 +1,5 @@
+import type { Node } from '../../api/generated/heracles/v1/topology_pb';
+
 /** How a custom node type runs: a container from an image, or a QEMU guest. */
 export type Runtime = 'image' | 'vm';
 
@@ -70,8 +72,11 @@ export interface VmSpec extends VmTraits {
   readyPort: number;
 }
 
-/** A custom node type as the page shows and edits it. */
-export interface CustomNodeType {
+/**
+ * What the forms of a type and of a placed node edit. It holds both an image and a vm part, so nothing
+ * typed is lost while the form is open; only the part of its runtime is saved.
+ */
+export interface Draft {
   id: string;
   name: string;
   description: string;
@@ -81,8 +86,14 @@ export interface CustomNodeType {
   category: string;
   runtime: Runtime;
   resolver: string;
-  image?: ImageSpec;
-  vm?: VmSpec;
+  image: ImageSpec;
+  vm: VmSpec;
+}
+
+/** A node type of the library as the My nodes pages show and edit it. */
+export interface CustomNodeType extends Draft {
+  /** The node as the backend sent it: a save, or a copy, keeps what the form does not show. */
+  wire: Node;
   /** Changes on every save; a save against an older one is refused. */
   revision: string;
   /** Why it cannot be used: the type can only be deleted, or its file corrected. */
@@ -95,8 +106,8 @@ export interface NodeTypeFile {
   path: string;
 }
 
-/** The node types as the backend lists them: the user's own, and the ids of the built-in ones. */
+/** The node types as the backend lists them: the user's own, and the built-in ones, which are not editable. */
 export interface NodeTypeLibrary {
   types: readonly CustomNodeType[];
-  builtIn: ReadonlySet<string>;
+  builtIn: readonly CustomNodeType[];
 }

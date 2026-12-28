@@ -1,6 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { describe, expect, it, vi } from 'vitest';
 import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
+import { newType } from '../features/nodeTypes/nodeTypeForm';
 import type { CustomNodeType } from '../features/nodeTypes/types';
 import { NodeTypeSchema } from './generated/heracles/v1/topology_pb';
 import { DEFAULT_ICON } from '../icons/namedIcon';
@@ -21,6 +22,7 @@ const { nodeToWire, nodeTypesApi, typeFromWire } = await import('./nodeTypes');
 const { libraryFromWire } = await import('./topology');
 
 const DVWA: CustomNodeType = {
+  ...newType('image'),
   id: 'dvwa',
   name: 'DVWA',
   description: 'A vulnerable web app.',
@@ -51,20 +53,21 @@ describe('nodeToWire and typeFromWire', () => {
     expect(node.security?.capAdd).toEqual(['NET_ADMIN']);
     expect(node.resources?.cpu).toBe(1.5);
     const back = typeFromWire(create(NodeTypeSchema, { id: 'dvwa', custom: true, node, revision: 'r1' }));
-    expect(back).toEqual(DVWA);
+    expect(back).toEqual({ ...DVWA, wire: node });
   });
 
   it('carry a vm type there and back, unset traits reading as their defaults', () => {
     const vm: CustomNodeType = {
-      ...DVWA,
-      runtime: 'vm',
-      image: undefined as never,
+      ...newType('vm'),
+      id: 'zephyr',
+      name: 'Zephyr',
       vm: { ...EMPTY_VM, disk: 'zephyr.elf', boot: 'kernel', kernelArgs: 'console=ttyS0', accel: 'emulated' },
     };
-    delete (vm as { image?: unknown }).image;
     const node = nodeToWire(vm);
     expect(node.vm?.boot).toBe('kernel');
-    expect(typeFromWire(create(NodeTypeSchema, { id: 'dvwa', node, revision: 'r1' }))).toEqual(vm);
+    // The container part, which nothing shows for a vm, is not written.
+    expect(node.image).toBeUndefined();
+    expect(typeFromWire(create(NodeTypeSchema, { id: 'zephyr', node })).vm).toEqual(vm.vm);
     const bare = typeFromWire(
       create(NodeTypeSchema, { id: 'x', node: { runtime: 'vm', vm: { disk: 'd.qcow2' } } }),
     );
@@ -88,20 +91,19 @@ describe('nodeToWire and typeFromWire', () => {
       },
     });
     const shown = typeFromWire(base);
-    if (!shown.image) throw new Error('no image');
     expect(shown.image).toMatchObject({
       source: 'packages',
       base: 'kalilinux/kali-rolling',
       apt: ['nmap'],
       pip: ['scapy'],
     });
-    const node = nodeToWire({ ...shown, name: 'Kali 2' }, base.node);
+    const node = nodeToWire({ ...shown, name: ' Kali 2 ' });
     expect(node.ui?.label).toBe('Kali 2');
     expect(node.image).toEqual(base.node?.image);
     expect(node.protocols).toHaveLength(1);
     expect(node.security?.securityOpt).toEqual(['seccomp=unconfined']);
     const image = { ...shown.image, base: 'debian:12', apt: ['nmap', ' hydra ', ''], pip: [] };
-    expect(nodeToWire({ ...shown, image }, base.node).image?.source).toMatchObject({
+    expect(nodeToWire({ ...shown, image }).image?.source).toMatchObject({
       case: 'packages',
       value: { base: 'debian:12', apt: ['nmap', 'hydra'], pip: [] },
     });
@@ -109,7 +111,7 @@ describe('nodeToWire and typeFromWire', () => {
 
   it('keep the runtime of a type the form shows as a container, and set only what was edited', () => {
     const type = create(NodeTypeSchema, { id: 'px', node: { runtime: 'proxy' } });
-    const saved = nodeToWire(typeFromWire(type), type.node);
+    const saved = nodeToWire(typeFromWire(type));
     expect(saved.runtime).toBe('proxy');
     // A proxy with an egress is refused.
     expect(saved.egress).toBeUndefined();
@@ -117,21 +119,19 @@ describe('nodeToWire and typeFromWire', () => {
   });
 
   it('writes no process limit, a lifted one and a number, each as it is read', () => {
-    const node = nodeToWire(DVWA);
-    if (DVWA.image)
-      expect(
-        nodeToWire({ ...DVWA, image: { ...DVWA.image, pidsLimit: null } }, node).security?.pidsLimit,
-      ).toBeUndefined();
+    const wire = nodeToWire(DVWA);
+    expect(
+      nodeToWire({ ...DVWA, wire, image: { ...DVWA.image, pidsLimit: null } }).security?.pidsLimit,
+    ).toBeUndefined();
     const lifted = create(NodeTypeSchema, {
       id: 'x',
       node: { runtime: 'image', security: { pidsLimit: 0n } },
     });
     const shown = typeFromWire(lifted);
-    if (!shown.image) throw new Error('no image');
     expect(shown.image.pidsLimit).toBe(0);
-    const saved = nodeToWire({ ...shown, image: { ...shown.image, readonlyRootfs: true } }, lifted.node);
+    const saved = nodeToWire({ ...shown, image: { ...shown.image, readonlyRootfs: true } });
     expect(saved.security).toMatchObject({ pidsLimit: 0n, readonlyRootfs: true });
-    const limited = nodeToWire({ ...shown, image: { ...shown.image, pidsLimit: null } }, lifted.node);
+    const limited = nodeToWire({ ...shown, image: { ...shown.image, pidsLimit: null } });
     expect(limited.security?.pidsLimit).toBeUndefined();
   });
 
@@ -161,19 +161,20 @@ describe('nodeTypesApi', () => {
     });
     const { types, builtIn } = await nodeTypesApi.load();
     expect(types).toMatchObject([{ id: 'kali', revision: 'r1', loadError: 'the id is taken' }]);
-    expect([...builtIn]).toEqual(['kali']);
+    expect(builtIn).toMatchObject([{ id: 'kali', category: 'attack' }]);
     await nodeTypesApi.remove({ id: 'kali', revision: 'r1' });
-    // A copy of the built-in type still starts from all it is, its category included.
-    const seed = { ...DVWA, id: 'mine', name: 'Mine', category: '', image: EMPTY_IMAGE };
+    // A copy of the built-in type still starts from all it is.
+    const [kali] = builtIn;
+    if (!kali) throw new Error('no built-in type');
     management.listNodeTypes.mockClear();
-    const created = await nodeTypesApi.create(seed, 'kali');
+    const created = await nodeTypesApi.create({ ...kali, id: 'mine', name: 'Mine' });
     expect(management.createNodeType).toHaveBeenCalledWith({
       id: 'mine',
       node: expect.objectContaining({ category: 'attack', cmd: ['run'] }) as unknown,
     });
     // The answer is the type as it was written, at its revision: the library is not read again.
     expect(created).toMatchObject({ id: 'mine', name: 'Mine', category: 'attack', revision: 'n1' });
-    expect(created.image?.cmd).toEqual(['run']);
+    expect(created.image.cmd).toEqual(['run']);
     expect(management.listNodeTypes).not.toHaveBeenCalled();
     // The next save starts from it, with what the form does not show.
     await nodeTypesApi.update({ ...created, name: 'Mine 2' });

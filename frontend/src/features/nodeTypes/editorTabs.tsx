@@ -28,10 +28,10 @@ import {
   splitEnv,
   splitPort,
 } from '../../format/entryParts';
-import { functionOptions, imageSources, type Draft, type TabId } from './nodeTypeForm';
+import { functionOptions, imageSources, type TabId } from './nodeTypeForm';
 import { formatBytes } from '../../format/bytes';
 import { useVmImageChoices } from './vmImageChoices';
-import type { Egress, ImageSource, ImageSpec, VmSpec, VmTraits } from './types';
+import type { Draft, Egress, ImageSource, ImageSpec, VmSpec, VmTraits } from './types';
 import { defaultCpuModel } from './vmTraits';
 import './editorTabs.css';
 
@@ -355,8 +355,8 @@ function Resolver(p: PanelProps) {
   );
 }
 
-/** The hosts a node reaches with an allow list, in the forms of a type and of a node. */
-export function AllowedDestinations(p: PanelProps) {
+/** The hosts a node reaches with an allow list. */
+function AllowedDestinations(p: PanelProps) {
   const { allow } = p.draft.image;
   return (
     <At k="image.allow">
@@ -380,49 +380,64 @@ export function AllowedDestinations(p: PanelProps) {
   );
 }
 
-/** Published ports, AI actor, outbound access, then the address fields. */
-function ImageNetwork(p: PanelProps) {
-  const i = p.draft.image;
+/** The ports of the container that the host publishes, in the forms of a type and of a node. */
+export function PublishedPorts(p: PanelProps) {
+  return (
+    <ImageParts
+      p={p}
+      list="ports"
+      label="Published ports"
+      noun="port"
+      hint="The host port, the container port, then tcp or udp; tcp when empty."
+      columns={[
+        { key: 'host', label: 'Host', placeholder: '8080', mono: true },
+        { key: 'container', label: 'Container', placeholder: '80', mono: true },
+        { key: 'protocol', label: 'Protocol', placeholder: 'tcp', mono: true, width: '25%' },
+      ]}
+      split={splitPort}
+      join={joinPort}
+    />
+  );
+}
+
+/** What the container reaches beyond the simulation, in the forms of a type and of a node. */
+export function OutboundAccess(p: PanelProps) {
+  const { egress } = p.draft.image;
   return (
     <>
-      <ImageParts
-        p={p}
-        list="ports"
-        label="Published ports"
-        noun="port"
-        hint="The host port, the container port, then tcp or udp; tcp when empty."
-        columns={[
-          { key: 'host', label: 'Host', placeholder: '8080', mono: true },
-          { key: 'container', label: 'Container', placeholder: '80', mono: true },
-          { key: 'protocol', label: 'Protocol', placeholder: 'tcp', mono: true, width: '25%' },
+      <Select
+        label="Outbound access"
+        hint="Beyond the simulated network."
+        options={[
+          { value: 'none', label: 'None' },
+          { value: 'internet', label: 'Internet' },
+          { value: 'allowlist', label: 'Only listed destinations' },
         ]}
-        split={splitPort}
-        join={joinPort}
+        value={egress}
+        onChange={(e) => {
+          setImage(p, { egress: e.target.value as Egress });
+        }}
       />
+      {egress === 'allowlist' && <AllowedDestinations {...p} />}
+    </>
+  );
+}
+
+/** Published ports, AI actor, outbound access, then the address fields. */
+function ImageNetwork(p: PanelProps) {
+  const { actor } = p.draft.image;
+  return (
+    <>
+      <PublishedPorts {...p} />
       <Switch
         label="AI actor"
         description="An agent of the experiment. Its outbound access is set at deploy, to the model proxy only."
-        checked={i.actor}
-        onToggle={(actor) => {
-          setImage(p, { actor });
+        checked={actor}
+        onToggle={(on) => {
+          setImage(p, { actor: on });
         }}
       />
-      {!i.actor && (
-        <Select
-          label="Outbound access"
-          hint="Beyond the simulated network."
-          options={[
-            { value: 'none', label: 'None' },
-            { value: 'internet', label: 'Internet' },
-            { value: 'allowlist', label: 'Only listed destinations' },
-          ]}
-          value={i.egress}
-          onChange={(e) => {
-            setImage(p, { egress: e.target.value as Egress });
-          }}
-        />
-      )}
-      {!i.actor && i.egress === 'allowlist' && <AllowedDestinations {...p} />}
+      {!actor && <OutboundAccess {...p} />}
       <Resolver {...p} />
     </>
   );

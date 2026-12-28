@@ -49,7 +49,7 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Value, row 1' }), 'test');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findAllByText(/Saved Weak-Credential SSH Host/);
-    expect(store.snapshot().types.find((t) => t.id === 'weak-ssh-host')?.image?.env).toEqual(['MODE=test']);
+    expect(store.snapshot().types.find((t) => t.id === 'weak-ssh-host')?.image.env).toEqual(['MODE=test']);
   });
 
   it.each([
@@ -76,7 +76,7 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     expect(screen.getByText(/1 on\./)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findAllByText(/Saved Weak-Credential SSH Host/);
-    expect(store.snapshot().types.find((t) => t.id === 'weak-ssh-host')?.image?.capAdd).toEqual(['NET_RAW']);
+    expect(store.snapshot().types.find((t) => t.id === 'weak-ssh-host')?.image.capAdd).toEqual(['NET_RAW']);
   });
 
   it('edits ports, files and variables as columns, stored as the same strings', async () => {
@@ -118,7 +118,7 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Path in the container, row 1' }), '/data');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findAllByText(/Saved DVWA/);
-    expect(store.snapshot().types.find((t) => t.id === 'dvwa')?.image?.binds).toEqual(['/srv/data:/data']);
+    expect(store.snapshot().types.find((t) => t.id === 'dvwa')?.image.binds).toEqual(['/srv/data:/data']);
   });
 
   it('counts changes, saves them, and keeps them across tabs', async () => {
@@ -188,10 +188,13 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     expect(screen.getByText(/A type with this id already exists/)).toBeTruthy();
   });
 
-  it('refuses the id of a built-in type for a copy', async () => {
+  it('copies a built-in type from its own name, and refuses the id of another', async () => {
     renderMyNodes('/my-nodes/kali');
     await userEvent.click(screen.getByRole('button', { name: 'Duplicate as a custom type' }));
-    const id = within(screen.getByRole('dialog')).getByRole('textbox', { name: 'Id' });
+    const dialog = within(screen.getByRole('dialog', { name: 'Duplicate Kali Linux' }));
+    expect(dialog.getByRole<HTMLInputElement>('textbox', { name: 'Name' }).value).toBe('Kali Linux copy');
+    const id = dialog.getByRole<HTMLInputElement>('textbox', { name: 'Id' });
+    expect(id.value).toBe('kali_linux_copy');
     await userEvent.clear(id);
     await userEvent.type(id, 'openplc');
     await userEvent.tab();
@@ -239,9 +242,7 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Created Siemens HMI panel.');
     expect(router.state.location.pathname).toBe('/my-nodes/siemens_hmi_panel');
-    expect(store.snapshot().types.find((t) => t.id === 'siemens_hmi_panel')?.vm?.disk).toBe(
-      'win10-hmi.qcow2',
-    );
+    expect(store.snapshot().types.find((t) => t.id === 'siemens_hmi_panel')?.vm.disk).toBe('win10-hmi.qcow2');
   });
 
   it('starts a virtual machine on the disk VM images passes', () => {

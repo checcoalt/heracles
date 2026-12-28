@@ -5,17 +5,19 @@ import {
   Checkbox,
   Dialog,
   EntryList,
-  FieldGroup,
   FormValidationScope,
-  PartsTable,
-  RadioGroup,
   Tabs,
   focusFirstError,
   useFormValidator,
 } from '../../../components';
-import { AllowedDestinations, panelOf, type PanelProps } from '../../../features/nodeTypes/editorTabs';
-import { errorColumn, joinPort, splitPort } from '../../../format/entryParts';
-import { checkDraft, type Draft } from '../../../features/nodeTypes/nodeTypeForm';
+import {
+  OutboundAccess,
+  PublishedPorts,
+  panelOf,
+  type PanelProps,
+} from '../../../features/nodeTypes/editorTabs';
+import { checkDraft } from '../../../features/nodeTypes/nodeTypeForm';
+import type { Draft } from '../../../features/nodeTypes/types';
 import type { NodeInterface, TopologyNodeData } from '../topology/types';
 import type { Problem } from '../types';
 import { InterfacesTab } from './InterfacesTab';
@@ -232,11 +234,6 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
 
   // The VM panels branch on the draft's runtime: give them a VM draft whatever the node.
   const vmPanel: PanelProps = { ...panel, draft: { ...cfg.draft, runtime: 'vm' } };
-  const img = cfg.draft.image;
-  const setImage = (change: Partial<typeof img>) => {
-    setCfg((c) => ({ ...c, draft: { ...c.draft, image: { ...c.draft.image, ...change } } }));
-  };
-
   const content = (id: TabId): ReactNode => {
     switch (id) {
       case 'overview':
@@ -282,24 +279,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
             {panelOf('image', panel)}
             {panelOf('execution', panel)}
             {panelOf('storage', panel)}
-            <PartsTable
-              label="Published ports"
-              noun="port"
-              optional
-              columns={[
-                { key: 'host', label: 'Host', placeholder: '8080', mono: true },
-                { key: 'container', label: 'Container', placeholder: '80', mono: true },
-                { key: 'protocol', label: 'Protocol', placeholder: 'tcp', mono: true, width: '7rem' },
-              ]}
-              values={img.ports}
-              onChange={(ports) => {
-                setImage({ ports });
-              }}
-              split={splitPort}
-              join={joinPort}
-              errors={img.ports.map((_, i) => errorOf(`image.ports.${String(i)}`))}
-              errorColumn={(m) => errorColumn('ports', m)}
-            />
+            <PublishedPorts {...panel} />
             {panelOf('resources', panel)}
           </div>
         );
@@ -329,24 +309,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
               }}
             />
             {/* A proxy's and an actor's are set at deploy, from what they reach. */}
-            {cfg.runner !== 'proxy' && !img.actor && (
-              <FieldGroup legend="Egress">
-                <RadioGroup
-                  inline
-                  legend="Reaches outside the simulation"
-                  options={[
-                    { value: 'none', label: 'None' },
-                    { value: 'internet', label: 'Internet' },
-                    { value: 'allowlist', label: 'Allow list' },
-                  ]}
-                  value={img.egress}
-                  onChange={(v) => {
-                    setImage({ egress: v === 'internet' || v === 'allowlist' ? v : 'none' });
-                  }}
-                />
-                {img.egress === 'allowlist' && <AllowedDestinations {...panel} />}
-              </FieldGroup>
-            )}
+            {cfg.runner !== 'proxy' && !cfg.draft.image.actor && <OutboundAccess {...panel} />}
           </div>
         );
     }

@@ -25,7 +25,7 @@ export function DeleteNodeTypeDialog({
   const submit = async () => {
     await run(() => onDeleted());
   };
-  const disk = type.vm ? ` The disk ${type.vm.disk} stays in VM images.` : '';
+  const disk = type.runtime === 'vm' ? ` The disk ${type.vm.disk} stays in VM images.` : '';
   return (
     <Dialog
       open
@@ -72,7 +72,7 @@ export function DuplicateNodeTypeDialog({ type, onClose }: TypeDialogProps) {
     }
     await run(async () => {
       const copy = { ...type, id, name: name.trim() };
-      await store.put(copy, { create: true, from: type.id });
+      await store.put(copy, { create: true });
       onClose();
       toast({ tone: 'success', text: `Created ${copy.name}.` });
       void navigate(`/my-nodes/${id}`);

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Banner,
@@ -22,19 +22,15 @@ import { panelOf } from '../../features/nodeTypes/editorTabs';
 import {
   changedFields,
   checkDraft,
-  fromDraft,
   idFromName,
-  newDraft,
+  newType,
   tabLabel,
   tabOf,
   tabsOf,
-  toDraft,
-  type Draft,
   type TabId,
 } from '../../features/nodeTypes/nodeTypeForm';
 import { takenIds, useNodeTypes } from './store';
-import type { CustomNodeType, Runtime } from '../../features/nodeTypes/types';
-import { EMPTY_IMAGE } from '../../features/nodeTypes/defaults';
+import type { CustomNodeType, Draft, Runtime } from '../../features/nodeTypes/types';
 import './MyNodesPage.css';
 import { useUnloadWarning } from '../../features/leave/useUnloadWarning';
 import { ApiError } from '../../api/errors';
@@ -120,7 +116,7 @@ export function NodeTypeEditorPage() {
         <LoadFailed what="the node type" reason={library.failure} onRetry={() => void store.refresh()} />
       </div>
     );
-  if (!stored) return <Missing id={id} isBuiltIn={library.builtIn.has(id)} />;
+  if (!stored) return <Missing id={id} builtIn={library.builtIn.find((t) => t.id === id)} />;
   if (stored.loadError !== undefined)
     return (
       <div className="hs-page sc-mn-page">
@@ -136,28 +132,14 @@ export function NodeTypeEditorPage() {
 }
 
 /** A type id that is not in the library: built-in, or gone. */
-function Missing({ id, isBuiltIn }: { id: string; isBuiltIn: boolean }) {
+function Missing({ id, builtIn }: { id: string; builtIn: CustomNodeType | undefined }) {
   const [duplicating, setDuplicating] = useState(false);
-  const builtinSeed: CustomNodeType = useMemo(
-    () => ({
-      id,
-      name: id,
-      description: '',
-      icon: '',
-      category: '',
-      runtime: 'image',
-      resolver: '',
-      image: { ...EMPTY_IMAGE },
-      revision: '',
-    }),
-    [id],
-  );
   const back = <ButtonLink label="Back to My nodes" to="/my-nodes" />;
   return (
     <div className="hs-page sc-mn-page">
       <Breadcrumb trail={[{ label: 'My nodes', href: '/my-nodes' }]} current={id} />
-      <PageHeader title={id} summary={isBuiltIn ? 'Built-in node type.' : 'Custom node type not found.'} />
-      {isBuiltIn ? (
+      <PageHeader title={id} summary={builtIn ? 'Built-in node type.' : 'Custom node type not found.'} />
+      {builtIn ? (
         <EmptyState
           icon={BoxesIcon}
           title={`"${id}" is a built-in type`}
@@ -181,9 +163,9 @@ function Missing({ id, isBuiltIn }: { id: string; isBuiltIn: boolean }) {
           It may have been deleted or renamed on disk.
         </EmptyState>
       )}
-      {duplicating && (
+      {builtIn && duplicating && (
         <DuplicateNodeTypeDialog
-          type={builtinSeed}
+          type={builtIn}
           onClose={() => {
             setDuplicating(false);
           }}
@@ -206,18 +188,13 @@ interface EditorProps {
 
 type Dialog = 'yaml' | 'duplicate' | 'delete' | null;
 
-/** A stored type as the form starts from it. */
-const asSaved = (t: CustomNodeType) => ({ draft: toDraft(t), revision: t.revision });
-
 /** The form itself. */
 function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
   const navigate = useNavigate();
   const toast = useToast();
   const isNew = base === null;
-  // The type the draft started from, at its revision: the library, once read again, may hold a newer one.
-  const [{ draft: saved, revision }, setSaved] = useState(() =>
-    base ? asSaved(base) : { draft: newDraft(runtime), revision: '' },
-  );
+  // The type the draft started from: the library, once read again, may hold a newer one.
+  const [saved, setSaved] = useState(() => base ?? newType(runtime));
   const [draft, setDraft] = useState<Draft>(() => (disk ? { ...saved, vm: { ...saved.vm, disk } } : saved));
   const [idEdited, setIdEdited] = useState(!isNew);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
@@ -282,8 +259,8 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
     }
     const theirs = store.snapshot().types.find((t) => t.id === saved.id);
     if (!theirs) return;
-    setSaved(asSaved(theirs));
-    setDraft(toDraft(theirs));
+    setSaved(theirs);
+    setDraft(theirs);
     setConflict(false);
   };
   const save = async (force = false) => {
@@ -304,7 +281,7 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
     setBusy(true);
     let next: CustomNodeType;
     try {
-      next = await store.put(fromDraft(draft, { revision }), { create: isNew, force });
+      next = await store.put({ ...saved, ...draft }, { create: isNew, force });
     } catch (e) {
       // Someone saved the type since it was opened: the page asks which copy wins.
       if (e instanceof ApiError && e.failure === 'conflict' && !isNew) setConflict(true);
@@ -318,9 +295,8 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
     } finally {
       setBusy(false);
     }
-    const fresh = toDraft(next);
-    setSaved({ draft: fresh, revision: next.revision });
-    setDraft(fresh);
+    setSaved(next);
+    setDraft(next);
     setConflict(false);
     setSubmitted(false);
     setTouched(new Set());

@@ -35,9 +35,8 @@ export function FunctionLabel({ category }: { category: string }) {
 
 /** Where the type comes from, in a few words: the image, the first Dockerfile line, the disk. */
 export function sourceText(t: CustomNodeType): string {
-  if (t.vm) return t.vm.disk;
+  if (t.runtime === 'vm') return t.vm.disk;
   const i = t.image;
-  if (!i) return '';
   if (i.source === 'ref') return i.ref;
   if (i.source === 'packages') return count(i.apt.length + i.pip.length, 'package');
   return i.dockerfile.split('\n').find((l) => l.trim().toUpperCase().startsWith('FROM')) ?? 'Dockerfile';

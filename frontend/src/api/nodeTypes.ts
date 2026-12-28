@@ -95,7 +95,9 @@ export function typeFromWire(t: NodeType): CustomNodeType {
     category: n.category,
     runtime: vm ? 'vm' : 'image',
     resolver: n.resolver,
-    ...(vm ? { vm: vmFromWire(n) } : { image: imageFromWire(n) }),
+    image: imageFromWire(n),
+    vm: vmFromWire(n),
+    wire: n,
     revision: t.revision,
     ...(t.loadError && { loadError: t.loadError }),
   };
@@ -173,74 +175,44 @@ export function writeVm(n: Node, part: VmSpec): void {
   });
 }
 
-/**
- * The wire node of an edited type. It starts from the node the backend last sent (`base`), so what
- * the page does not edit (its runtime, protocols) is sent back as it was.
- */
-export function nodeToWire(t: CustomNodeType, base?: Node): Node {
-  const n = base ? clone(NodeSchema, base) : create(NodeSchema, { runtime: t.runtime });
-  n.ui = create(NodeUISchema, { icon: t.icon, label: t.name, description: t.description });
+/** The wire node of an edited type: the one it came with, with what the page edits written on it. */
+export function nodeToWire(t: CustomNodeType): Node {
+  const n = clone(NodeSchema, t.wire);
+  n.ui = create(NodeUISchema, { icon: t.icon, label: t.name.trim(), description: t.description.trim() });
   n.category = t.category;
-  n.resolver = t.resolver;
-  if (t.runtime === 'vm') writeVm(n, t.vm ?? EMPTY_VM);
-  else writeImage(n, t.image ?? EMPTY_IMAGE);
+  n.resolver = t.resolver.trim();
+  if (t.runtime === 'vm') writeVm(n, t.vm);
+  else writeImage(n, t.image);
   return n;
 }
 
-// The wire node of each type as last listed or written, so a save sends back what the page does not edit.
-const listed = new Map<string, Node>();
-
 /** The calls of the My nodes pages: the user's own types, read and written by id. */
 export const nodeTypesApi = {
-  /** Lists the custom types, and the ids of the built-in ones, which are not editable. */
+  /** Lists the custom types, and the built-in ones, which are not editable. */
   load: (): Promise<NodeTypeLibrary> =>
     call(async () => {
       const { types } = await managementClient.listNodeTypes({});
-      listed.clear();
-      for (const t of types) if (t.node) listed.set(t.id, t.node);
       return {
         types: types.filter((t) => t.custom).map(typeFromWire),
-        builtIn: new Set(types.filter((t) => !t.custom).map((t) => t.id)),
+        builtIn: types.filter((t) => !t.custom).map(typeFromWire),
       };
     }),
-  /** Creates a type; `from` names the type it copies, for what the page does not edit. */
-  create: (t: CustomNodeType, from?: string): Promise<CustomNodeType> =>
-    call(async () => {
-      const base = from === undefined ? undefined : listed.get(from);
-      // Duplicating a built-in type starts from its full wire definition and only changes its name.
-      const node =
-        base && t.runtime === 'image' && t.image?.source === 'ref' && !t.image.ref
-          ? (() => {
-              const copy = clone(NodeSchema, base);
-              copy.ui = {
-                $typeName: 'heracles.v1.NodeUI',
-                icon: copy.ui?.icon ?? t.icon,
-                label: t.name,
-                description: copy.ui?.description ?? t.description,
-              };
-              return copy;
-            })()
-          : nodeToWire(t, base);
-      return nodeTypesApi.adopt({ id: t.id, node });
-    }),
+  /** Creates a type. */
+  create: (t: CustomNodeType): Promise<CustomNodeType> =>
+    nodeTypesApi.adopt({ id: t.id, node: nodeToWire(t) }),
   /** Creates a type of `node` as it is, such as one a scenario carries. */
   adopt: ({ id, node }: Pick<NodeType, 'id' | 'node'>): Promise<CustomNodeType> =>
     call(async () => {
       const { revision } = await managementClient.createNodeType({ id, node });
-      if (node) listed.set(id, node);
       return typeFromWire(create(NodeTypeSchema, { id, node, revision }));
     }),
   /** Saves a type at the revision it was read at; a newer one on disk rejects as a conflict. */
   update: (t: CustomNodeType): Promise<CustomNodeType> =>
     call(async () => {
-      const node = nodeToWire(t, listed.get(t.id));
-      const { revision } = await managementClient.updateNodeType({
-        id: t.id,
-        node,
-        expectedRevision: t.revision,
-      });
-      listed.set(t.id, node);
-      return { ...t, revision };
+      const { id, revision: expectedRevision } = t;
+      const node = nodeToWire(t);
+      const { revision } = await managementClient.updateNodeType({ id, node, expectedRevision });
+      return typeFromWire(create(NodeTypeSchema, { id, node, revision }));
     }),
   /** Deletes a type at the revision it was read at. */
   remove: (t: Pick<CustomNodeType, 'id' | 'revision'>): Promise<void> =>

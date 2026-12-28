@@ -1,5 +1,5 @@
 import type { EntryTableRow } from '../../../components';
-import type { Draft } from '../../../features/nodeTypes/nodeTypeForm';
+import type { Draft } from '../../../features/nodeTypes/types';
 
 /** The framework runner a container node runs, which gives it its own tab. */
 export type RunnerKind = 'openplc' | 'plant' | 'controller' | 'proxy' | 'dns' | 'network';

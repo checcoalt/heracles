@@ -6,8 +6,7 @@ import { errorMessage } from '../../format/errorMessage';
 /** The calls the library needs: the real ones, or an in-memory stand-in. */
 export interface NodeTypeBackend {
   load: () => Promise<NodeTypeLibrary>;
-  /** `from` names the type a copy starts from, for what the page does not edit. */
-  create: (t: CustomNodeType, from?: string) => Promise<CustomNodeType>;
+  create: (t: CustomNodeType) => Promise<CustomNodeType>;
   /** Creates a type a scenario carries, as it is. */
   adopt: (type: Pick<NodeType, 'id' | 'node'>) => Promise<CustomNodeType>;
   /** Rejects when the type changed on disk since `t.revision`. */
@@ -25,10 +24,9 @@ export interface Library extends NodeTypeLibrary {
   failure: string;
 }
 
-/** How a type is written: a new one, a copy of another, or over a newer copy on disk. */
+/** How a type is written: a new one, or over a newer copy on disk. */
 export interface PutOptions {
   create?: boolean;
-  from?: string;
   /** Save over what changed on disk since the type was read. */
   force?: boolean;
 }
@@ -52,7 +50,7 @@ export interface NodeTypeStore {
 /** A store over `backend`; `initial` makes it ready at once, for tests and stories. */
 export function createNodeTypeStore(backend: NodeTypeBackend, initial?: NodeTypeLibrary): NodeTypeStore {
   let now: Library = {
-    ...(initial ?? { types: [], builtIn: new Set() }),
+    ...(initial ?? { types: [], builtIn: [] }),
     status: initial ? 'ready' : 'loading',
     failure: '',
   };
@@ -90,11 +88,13 @@ export function createNodeTypeStore(backend: NodeTypeBackend, initial?: NodeType
       void refresh();
     },
     put: async (t, how = {}) => {
-      if (how.create) return keep(await backend.create(t, how.from));
+      if (how.create) return keep(await backend.create(t));
       if (!how.force) return keep(await backend.update(t));
-      // Over a newer copy: the save carries the revision that copy has now.
+      // Over a newer copy: the save is of what the form edits, on that copy, at its revision.
       const current = (await backend.load()).types.find((x) => x.id === t.id);
-      return keep(await backend.update({ ...t, revision: current?.revision ?? t.revision }));
+      return keep(
+        await backend.update({ ...t, ...(current && { wire: current.wire, revision: current.revision }) }),
+      );
     },
     adopt: async (type) => keep(await backend.adopt(type)),
     remove: async (t) => {
@@ -112,7 +112,7 @@ export function createNodeTypeStore(backend: NodeTypeBackend, initial?: NodeType
 
 /** The ids a new type cannot take: those of the custom types and of the built-in ones. */
 export function takenIds({ types, builtIn }: NodeTypeLibrary): ReadonlySet<string> {
-  return new Set([...types.map((t) => t.id), ...builtIn]);
+  return new Set([...types, ...builtIn].map((t) => t.id));
 }
 
 /** The store pages read; the route, tests and stories each give one. */

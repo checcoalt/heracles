@@ -3,19 +3,16 @@ import {
   bindError,
   changedFields,
   checkDraft,
-  fromDraft,
   idFromName,
   newDraft,
   portError,
   resolverError,
   tabOf,
-  toDraft,
 } from './nodeTypeForm';
 import { SAMPLE_NODE_TYPES } from './sampleNodeTypes';
 import type { ImageSpec } from './types';
 
 const ctx = { isNew: true, taken: new Set(['dvwa']) };
-const base = { revision: '0' };
 
 describe('idFromName', () => {
   it('lowercases, joins words with _ and starts with a letter', () => {
@@ -82,7 +79,7 @@ describe('checkDraft', () => {
   it('a stored type keeps its legacy id unchecked', () => {
     const t = SAMPLE_NODE_TYPES.find((x) => x.id === 'weak-ssh-host');
     if (!t) throw new Error('sample missing');
-    expect(checkDraft(toDraft(t), { isNew: false, taken: new Set() })).toEqual({});
+    expect(checkDraft(t, { isNew: false, taken: new Set() })).toEqual({});
   });
   it('checks each entry and the allowlist as a whole', () => {
     const d = newDraft('image');
@@ -156,37 +153,9 @@ describe('tabOf', () => {
   });
 });
 
-describe('draft round trip', () => {
-  it('saves only the part of its runtime', () => {
-    const t = fromDraft({ ...newDraft('vm'), name: 'X', id: 'x' }, base);
-    expect(t.vm).toBeDefined();
-    expect(t.image).toBeUndefined();
-  });
-  it('a Dockerfile keeps command, environment and user beside it; lists lose empty entries', () => {
-    const d = newDraft('image');
-    const image = {
-      ...d.image,
-      source: 'dockerfile' as const,
-      dockerfile: 'FROM x',
-      ref: 'left:over',
-      cmd: ['a'],
-      env: ['A=1'],
-      user: 'root',
-      ports: [' 1:1 ', ''],
-      capAdd: ['net_raw'],
-    };
-    const t = fromDraft({ ...d, name: 'X', id: 'x', image }, base);
-    expect(t.image).toMatchObject({
-      ref: '',
-      cmd: ['a'],
-      env: ['A=1'],
-      user: 'root',
-      ports: ['1:1'],
-      capAdd: ['NET_RAW'],
-    });
-  });
+describe('changedFields', () => {
   it('counts the changed fields', () => {
-    const d = toDraft(SAMPLE_NODE_TYPES[0] ?? fromDraft(newDraft('image'), base));
+    const d = SAMPLE_NODE_TYPES[0] ?? newDraft('image');
     expect(changedFields(d, d)).toEqual([]);
     expect(changedFields(d, { ...d, name: 'Y', image: { ...d.image, ports: [] } })).toEqual([
       'name',

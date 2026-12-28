@@ -3,11 +3,10 @@ import { userEvent, within } from 'storybook/test';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { MyNodesPage } from './MyNodesPage';
 import { NodeTypeEditorPage } from './NodeTypeEditorPage';
-import { EMPTY_IMAGE } from '../../features/nodeTypes/defaults';
 import { SAMPLE_NODE_TYPES, SAMPLE_PACKAGES_TYPE } from '../../features/nodeTypes/sampleNodeTypes';
 import { createNodeTypeStore, NodeTypeStoreContext, type NodeTypeBackend } from './store';
 import type { CustomNodeType } from '../../features/nodeTypes/types';
-import { sampleLibrary, sampleNodeTypeBackend } from '../../features/nodeTypes/sampleNodeTypes';
+import { sampleLibrary, sampleNodeTypeBackend, sampleType } from '../../features/nodeTypes/sampleNodeTypes';
 import { VmImageChoices } from '../../features/nodeTypes/vmImageChoices';
 import { sampleVmChoices } from '../../features/nodeTypes/sampleNodeTypes';
 
@@ -44,16 +43,11 @@ function MyNodes({ at, types, load, changed = false }: PageArgs) {
 }
 
 /** A type with a long name, id and image, and no description. */
-const LONG: CustomNodeType = {
+const LONG = sampleType({
   id: 'schneider_modicon_m580_redundant_controller_with_ethernet_ip_gateway',
   name: 'Schneider Modicon M580 redundant controller with an EtherNet/IP gateway and a web HMI',
-  description: '',
-  icon: '',
   category: 'mystery',
-  runtime: 'image',
-  resolver: '',
   image: {
-    ...EMPTY_IMAGE,
     ref: 'registry.internal.example.org/plant/controllers/modicon-m580-redundant:2026.12.1-rc3',
     // A stored name the capability list no longer has: still listed, and can be removed.
     capAdd: ['NET_RAW', 'LEGACY_VENDOR_CAP'],
@@ -63,8 +57,7 @@ const LONG: CustomNodeType = {
     ],
     env: ['TZ=UTC', 'MODBUS_UNIT_IDS=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20', 'LOG_LEVEL=debug'],
   },
-  revision: '1',
-};
+});
 
 const meta = {
   title: 'Screens/My nodes',
