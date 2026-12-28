@@ -106,7 +106,16 @@ export function useAutosave<T>(
 
   useEffect(() => {
     latest.current = value;
-    if (value === saved.current) return;
+    if (value === saved.current) {
+      // An edit undone before it was saved, or after a refusal: nothing is left to save. A save that
+      // runs still sends that edit, and the loop saves this value after it.
+      if (!busy.current) {
+        stopped.current = undefined;
+        setProblem(undefined);
+        setSave('saved');
+      }
+      return;
+    }
     setSave((s) => (s === 'saving' ? s : 'unsaved'));
     if (stopped.current?.kind === 'offline') return;
     const t = window.setTimeout(() => void flush(), delayMs);

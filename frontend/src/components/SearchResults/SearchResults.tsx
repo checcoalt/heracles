@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { isPlainClick } from '../plainClick';
 import './SearchResults.css';
 
 /** A run of text, marked when it matches the search. */
@@ -25,8 +26,8 @@ export interface SearchResultGroup {
 
 export interface SearchResultsProps {
   groups: readonly SearchResultGroup[];
-  /** Renders a link inside the app, such as a router Link; a plain anchor otherwise. */
-  renderLink?: (link: { href: string; className: string; children: ReactNode }) => ReactNode;
+  /** A hit was followed: the page can close its search. */
+  onOpen?: () => void;
 }
 
 /** Text with its matches marked. */
@@ -47,7 +48,7 @@ function Runs({ runs }: { runs: readonly TextRun[] }) {
 }
 
 /** Search results grouped by where they are, each a link with its heading and a snippet, matches marked. */
-export function SearchResults({ groups, renderLink }: SearchResultsProps) {
+export function SearchResults({ groups, onOpen }: SearchResultsProps) {
   return (
     <div className="hs-results">
       {groups.map((g) => (
@@ -63,7 +64,7 @@ export function SearchResults({ groups, renderLink }: SearchResultsProps) {
           </h2>
           <ul className="hs-results__list">
             {g.hits.map((h) => {
-              const className = 'hs-results__hit';
+              const className = 'hs-item hs-results__hit';
               const children = (
                 <>
                   <span className="hs-results__heading">
@@ -78,13 +79,15 @@ export function SearchResults({ groups, renderLink }: SearchResultsProps) {
               );
               return (
                 <li key={h.id}>
-                  {renderLink ? (
-                    renderLink({ href: h.href, className, children })
-                  ) : (
-                    <a href={h.href} className={className}>
-                      {children}
-                    </a>
-                  )}
+                  <Link
+                    to={h.href}
+                    className={className}
+                    onClick={(e) => {
+                      if (isPlainClick(e)) onOpen?.();
+                    }}
+                  >
+                    {children}
+                  </Link>
                 </li>
               );
             })}

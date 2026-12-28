@@ -20,18 +20,12 @@
   font: inherit;
   text-align: inherit;
   cursor: zoom-in;
-  transition: border-color var(--duration-fast) var(--easing-standard);
+  transition: var(--transition-hover);
 }
 
 .hs-figure__frame:hover,
 .hs-figure__frame.is-hover {
   border-color: var(--border-control-hover);
-}
-
-.hs-figure__expand:focus-visible,
-.hs-figure__expand.is-focus {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
 }
 
 /* The drawing takes the full column width, keeping its proportions. */
@@ -63,7 +57,9 @@
   color: var(--text-secondary);
   cursor: zoom-in;
   opacity: 0.6;
-  transition: opacity var(--duration-fast) var(--easing-standard);
+  transition:
+    var(--transition-hover),
+    opacity var(--duration-fast) var(--easing-standard);
 }
 
 .hs-figure__frame:hover .hs-figure__expand,
@@ -98,13 +94,6 @@
   height: 100%;
   max-height: 100%;
   object-fit: contain;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hs-figure__frame,
-  .hs-figure__expand {
-    transition: none;
-  }
 }
 
 @media (forced-colors: active) {

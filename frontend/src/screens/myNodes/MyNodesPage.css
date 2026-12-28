@@ -87,8 +87,7 @@
 
 .sc-mn-runtime__source {
   overflow: hidden;
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
   color: var(--text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -101,7 +100,7 @@
 
 .sc-mn-dialog-hint {
   margin: 0;
-  font-size: var(--type-data-size);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 
@@ -126,10 +125,8 @@
   max-width: var(--size-measure);
 }
 
-/* The error summary takes focus on a failed save; the banner draws the ring. */
-.sc-mn-summary:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
+/* The error summary takes focus on a failed save: the ring follows its banner. */
+.sc-mn-summary {
   border-radius: var(--radius-md);
 }
 

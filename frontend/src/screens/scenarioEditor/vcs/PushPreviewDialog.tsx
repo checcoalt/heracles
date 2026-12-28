@@ -1,4 +1,4 @@
-import { Banner, Button, Dialog, RelativeTime } from '../../../components';
+import { Banner, Dialog, RelativeTime } from '../../../components';
 import type { VcsCommit } from './types';
 import './VersionControlPanel.css';
 import { count } from '../../../format/plural';
@@ -35,12 +35,7 @@ export function PushPreviewDialog({
       busy={busy}
       busyNote="Pushing"
       onClose={onCancel}
-      footer={(close) => (
-        <>
-          <Button label="Cancel" onClick={close} />
-          <Button label={label} variant="primary" busy={busy} onClick={() => void run(onPush)} />
-        </>
-      )}
+      action={{ label: label, onClick: () => void run(onPush) }}
     >
       {failure && (
         <Banner tone="danger" live title="The push did not complete.">

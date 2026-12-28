@@ -1,3 +1,5 @@
+import { writeStored } from '../../storage/local';
+import { PROGRESS_KEY, type ProgressData } from './progress';
 import type { ChapterContent, TutorialSectionMeta, TutorialTemplate } from './types';
 
 // Small, fixed data for tests and stories: two sections, a long title, a chapter with a diagram.
@@ -82,30 +84,22 @@ export const TEST_CONTENT: ChapterContent = {
   images: { 'loop.svg': TEST_SVG },
 };
 
-/** A storage kept in memory. */
-export function memoryStorage(initial: Record<string, string> = {}) {
-  const data = new Map(Object.entries(initial));
-  return {
-    getItem: (k: string) => data.get(k) ?? null,
-    setItem: (k: string, v: string) => {
-      data.set(k, v);
-    },
-    removeItem: (k: string) => {
-      data.delete(k);
-    },
-    data,
-  };
+/** Starts from the progress a reader left, for a test or a story. */
+export function keepProgress(progress: ProgressData): void {
+  writeStored(PROGRESS_KEY, JSON.stringify(progress));
 }
 
-/** A storage the browser refuses, as in some private modes. */
-export const blockedStorage = {
-  getItem: (): string | null => {
-    throw new Error('blocked');
-  },
-  setItem: () => {
-    throw new Error('blocked');
-  },
-  removeItem: () => {
-    throw new Error('blocked');
-  },
-};
+/** Makes the browser refuse its storage, as with cookies blocked; returns what allows it again. */
+export function blockStorage(): () => void {
+  const own = Object.getOwnPropertyDescriptor(window, 'localStorage');
+  Object.defineProperty(window, 'localStorage', {
+    configurable: true,
+    get: () => {
+      throw new DOMException('denied', 'SecurityError');
+    },
+  });
+  return () => {
+    if (own) Object.defineProperty(window, 'localStorage', own);
+    else Reflect.deleteProperty(window, 'localStorage');
+  };
+}

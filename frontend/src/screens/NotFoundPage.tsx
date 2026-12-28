@@ -1,5 +1,4 @@
-import { Link } from 'react-router-dom';
-import { EmptyState, PageHeader } from '../components';
+import { ButtonLink, EmptyState, PageHeader } from '../components';
 import { SearchIcon } from '../icons';
 
 /** Any address the app does not know. */
@@ -10,7 +9,7 @@ export function NotFoundPage() {
       <EmptyState
         icon={SearchIcon}
         title="This address is not a page of Heracles"
-        actions={<Link to="/scenarios">Go to scenarios</Link>}
+        actions={<ButtonLink label="Go to scenarios" to="/scenarios" />}
       >
         Check the address, or start again from the scenarios.
       </EmptyState>

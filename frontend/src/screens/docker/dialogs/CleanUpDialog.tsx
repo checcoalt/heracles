@@ -2,6 +2,7 @@ import { count as counted } from '../../../format/plural';
 import { useEffect, useRef, useState } from 'react';
 import { Banner, Button, Checkbox, ChoiceGroup, Dialog, Steps, type StepItem } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
+import { errorMessage } from '../../../format/errorMessage';
 import { KIND_TEXT, KINDS, type KindSummary } from '../inventory';
 import type { DockerKind, PruneResult } from '../types';
 import '../DockerPage.css';
@@ -43,11 +44,6 @@ function doneDetail(kind: DockerKind, r: PruneResult): string {
   return `${String(r.deleted)} removed, ${formatBytes(r.reclaimedBytes)} freed`;
 }
 
-/** The error's message, for a step's detail. */
-function reason(e: unknown): string {
-  return e instanceof Error ? e.message : 'Docker did not say why.';
-}
-
 /** Runs one prune and says how long it took, in whole seconds (at least 1). */
 async function timed(run: () => Promise<PruneResult>): Promise<{ result: PruneResult; secs: number }> {
   const started = performance.now();
@@ -67,6 +63,7 @@ export function CleanUpDialog({ open, onClose, summary, initial, prune, onPruned
   const [phase, setPhase] = useState<Phase>('choose');
   const [steps, setSteps] = useState<readonly StepItem[]>([]);
   const [freed, setFreed] = useState(0);
+  const [stopping, setStopping] = useState(false);
   const stopAfter = useRef(false);
   /** Read through a call, so the loop sees a Stop pressed while it awaited. */
   const stopRequested = () => stopAfter.current;
@@ -88,6 +85,7 @@ export function CleanUpDialog({ open, onClose, summary, initial, prune, onPruned
 
   const run = async (kinds: readonly DockerKind[]) => {
     stopAfter.current = false;
+    setStopping(false);
     setPhase('running');
     setSteps((list) => {
       const kept = list.filter((s) => !kinds.includes(s.id as DockerKind));
@@ -112,7 +110,7 @@ export function CleanUpDialog({ open, onClose, summary, initial, prune, onPruned
         patch(kind, { state: 'done', detail: doneDetail(kind, result), time: `${String(secs)} s` });
         setFreed((f) => f + result.reclaimedBytes);
       } catch (e) {
-        patch(kind, { state: 'failed', detail: reason(e) });
+        patch(kind, { state: 'failed', detail: errorMessage(e) });
       }
     }
     setPhase('done');
@@ -136,7 +134,7 @@ export function CleanUpDialog({ open, onClose, summary, initial, prune, onPruned
           <p className="hs-dialog__footer-note">
             {chosen.size === 1 ? '1 kind selected' : `${String(chosen.size)} kinds selected`}
           </p>
-          <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
+          <Button label="Cancel" data-autofocus onClick={close} />
           <Button
             label={total > 0 ? `Remove ${formatBytes(total)}` : 'Remove selected'}
             variant="danger"
@@ -149,8 +147,10 @@ export function CleanUpDialog({ open, onClose, summary, initial, prune, onPruned
         <Button
           label="Stop after this step"
           data-phase-focus
+          aria-disabled={stopping ? true : undefined}
           onClick={() => {
             stopAfter.current = true;
+            setStopping(true);
           }}
         />
       );
@@ -176,7 +176,7 @@ export function CleanUpDialog({ open, onClose, summary, initial, prune, onPruned
       title="Clean up Docker"
       size="md"
       busy={phase === 'running'}
-      busyNote="Cleaning up. The dialog closes when the current step ends."
+      busyNote={stopping ? 'Stopping when the current step ends.' : 'Cleaning up.'}
       footer={footer}
     >
       {phase === 'choose' ? (

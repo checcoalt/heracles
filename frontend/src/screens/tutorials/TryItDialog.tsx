@@ -1,4 +1,4 @@
-import { Banner, Button, Dialog, focusFirstError } from '../../components';
+import { Banner, Dialog, focusFirstError } from '../../components';
 import { idFromName, useNameAndId } from '../../features/scenarios/dialogs/identity';
 import { useSubmit } from '../../hooks/useSubmit';
 import { freeScenario } from './catalog';
@@ -48,12 +48,7 @@ export function TryItDialog({ open, onClose, template, taken, create, onCreated 
       title={`Try ${template.name}`}
       busy={busy}
       busyNote="Creating the scenario from the template."
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={close} />
-          <Button label="Create and open" variant="primary" busy={busy} onClick={() => void submit()} />
-        </>
-      )}
+      action={{ label: 'Create and open', onClick: () => void submit() }}
     >
       {failure && (
         <Banner tone="danger" title={`Could not create ${ident.id}`} live>

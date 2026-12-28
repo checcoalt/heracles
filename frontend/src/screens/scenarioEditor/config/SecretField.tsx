@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Textarea, TextField } from '../../../components';
+import { Button, FieldError, Textarea, TextField } from '../../../components';
 import { GenerateIcon, LockIcon } from '../../../icons';
 
 export interface SecretFieldProps {
@@ -112,7 +112,7 @@ export function SecretField({
           )}
           {make}
         </span>
-        {error && <span className="hs-field__error">{error}</span>}
+        {error && <FieldError>{error}</FieldError>}
         {hint && <span className="sc-cfg-hint">{hint}</span>}
       </div>
     );

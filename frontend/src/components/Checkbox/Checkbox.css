@@ -8,9 +8,7 @@
   align-items: start;
   min-height: var(--size-target-min);
   padding: var(--space-half) 0;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   color: var(--text-primary);
   cursor: pointer;
 }
@@ -37,9 +35,7 @@
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--text-on-accent);
-  transition:
-    background-color var(--duration-fast) var(--easing-standard),
-    border-color var(--duration-fast) var(--easing-standard);
+  transition: var(--transition-hover);
 }
 
 .hs-check__box svg {
@@ -67,9 +63,7 @@
 }
 
 .hs-check__desc {
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 
@@ -126,11 +120,6 @@
    the change is being applied. */
 .hs-check__box > * {
   grid-area: 1 / 1;
-}
-
-.hs-check__hint {
-  grid-column: 2;
-  margin: 0;
 }
 
 @media (forced-colors: active) {

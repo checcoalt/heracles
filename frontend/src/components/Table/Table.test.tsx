@@ -55,6 +55,31 @@ describe('Table', () => {
     expect(names()).toEqual(['charlie', 'bravo', 'alpha']);
   });
 
+  it('sorts names as people do, and rows without a value last in both directions', async () => {
+    const names = ['plc-10', undefined, 'plc-2'];
+    render(
+      <Table
+        caption="Containers"
+        columns={[
+          {
+            id: 'node',
+            header: 'Node',
+            cell: (r: { name?: string }) => r.name ?? 'none',
+            sortValue: (r) => r.name,
+          },
+        ]}
+        rows={names.map((name) => ({ ...(name && { name }) }))}
+        rowId={(r) => r.name ?? 'none'}
+        rowName={(r) => r.name ?? 'none'}
+      />,
+    );
+    const shown = () => screen.getAllByRole('cell').map((c) => c.textContent);
+    await userEvent.click(screen.getByRole('button', { name: 'Node' }));
+    expect(shown()).toEqual(['plc-2', 'plc-10', 'none']);
+    await userEvent.click(screen.getByRole('button', { name: 'Node' }));
+    expect(shown()).toEqual(['plc-10', 'plc-2', 'none']);
+  });
+
   it('draws a hundred rows at a time, sorted over all of them, when none can be selected', async () => {
     const rows = Array.from({ length: 250 }, (_, i) => ({ id: String(i), name: `n${String(i)}`, nodes: i }));
     render(

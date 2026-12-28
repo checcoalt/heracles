@@ -1,5 +1,6 @@
-import { useMemo, useRef, type SyntheticEvent } from 'react';
-import { highlight, LANGUAGE_LABEL, type CodeLanguage } from '../CodeBlock/highlight';
+import { useRef, type SyntheticEvent } from 'react';
+import { CodeLines } from '../CodeBlock/CodeLines';
+import { LANGUAGE_LABEL, type CodeLanguage } from '../CodeBlock/highlight';
 import './CodeEditor.css';
 
 /** Where the caret is, counted from 1 as editors show it. */
@@ -65,7 +66,7 @@ export function CodeEditor({
   onCursorChange,
   describedBy,
 }: CodeEditorProps) {
-  const lines = useMemo(() => highlight(value, language), [value, language]);
+  const lineCount = value.split('\n').length;
   const last = useRef<CursorPosition>({ line: 0, column: 0 });
 
   const report = (e: SyntheticEvent<HTMLTextAreaElement>) => {
@@ -81,26 +82,14 @@ export function CodeEditor({
   return (
     <div className="hs-editor">
       <div className="hs-editor__gutter" aria-hidden>
-        {lines.map((_, i) => (
+        {Array.from({ length: lineCount }, (_, i) => (
           <span key={i}>{i + 1}</span>
         ))}
       </div>
       <div className="hs-editor__area">
         <pre className="hs-editor__layer" aria-hidden>
-          {lines.map((line, i) => (
-            <span key={i}>
-              {line.map((t, j) =>
-                t.kind ? (
-                  <span key={j} className={`hs-editor__tok--${t.kind}`}>
-                    {t.text}
-                  </span>
-                ) : (
-                  t.text
-                ),
-              )}
-              {'\n'}
-            </span>
-          ))}
+          <CodeLines code={value} language={language} />
+          {'\n'}
         </pre>
         <textarea
           className="hs-editor__input"

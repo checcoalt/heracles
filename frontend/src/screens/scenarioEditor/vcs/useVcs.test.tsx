@@ -37,9 +37,12 @@ function calls(view: VcsView = VIEW): VcsCalls {
   };
 }
 
+/** A canvas with nothing to save. */
+const saved = () => Promise.resolve();
+
 describe('useVcs', () => {
   it('loads, then gives the panel its status and the header its branch and changes', async () => {
-    const { result } = renderHook(() => useVcs(calls()));
+    const { result } = renderHook(() => useVcs(calls(), saved));
     expect(result.current.panel.loading).toBe(true);
     expect(result.current.branch).toBeUndefined();
     await waitFor(() => {
@@ -50,7 +53,7 @@ describe('useVcs', () => {
 
   it('keeps the pull request calls through a new read, so an open dialog keeps its text', async () => {
     const all = calls();
-    const { result } = renderHook(() => useVcs(all));
+    const { result } = renderHook(() => useVcs(all, saved));
     const { pullRequests } = result.current.panel;
     act(() => {
       result.current.refresh();
@@ -62,7 +65,7 @@ describe('useVcs', () => {
   });
 
   it('has no branch badge for a scenario not linked', async () => {
-    const { result } = renderHook(() => useVcs(calls({ ...VIEW, status: NOT_LINKED })));
+    const { result } = renderHook(() => useVcs(calls({ ...VIEW, status: NOT_LINKED }), saved));
     await waitFor(() => {
       expect(result.current.panel.status).toBeDefined();
     });
@@ -72,7 +75,7 @@ describe('useVcs', () => {
   it('acts on the view shown, reports the source change, and reads the status again', async () => {
     const c = calls();
     const onSourcesChange = vi.fn();
-    const { result } = renderHook(() => useVcs(c, { onSourcesChange }));
+    const { result } = renderHook(() => useVcs(c, saved, { onSourcesChange }));
     await waitFor(() => {
       expect(result.current.panel.status).toBeDefined();
     });
@@ -87,7 +90,7 @@ describe('useVcs', () => {
   it('reads the status again after a failed action too, and rejects with its reason', async () => {
     const c = calls();
     c.update = vi.fn(() => Promise.reject(new Error('Diverged.')));
-    const { result } = renderHook(() => useVcs(c));
+    const { result } = renderHook(() => useVcs(c, saved));
     await waitFor(() => {
       expect(result.current.panel.status).toBeDefined();
     });
@@ -102,7 +105,7 @@ describe('useVcs', () => {
   it('reads the status again after a commit whose answer was lost', async () => {
     const c = calls();
     c.commit = vi.fn(() => Promise.reject(new Error('The connection was lost.')));
-    const { result } = renderHook(() => useVcs(c));
+    const { result } = renderHook(() => useVcs(c, saved));
     await waitFor(() => {
       expect(result.current.panel.status).toBeDefined();
     });
@@ -118,7 +121,7 @@ describe('useVcs', () => {
   it('creates a branch and unlinks without touching the sources, then reads the status again', async () => {
     const c = calls();
     const onSourcesChange = vi.fn();
-    const { result } = renderHook(() => useVcs(c, { onSourcesChange }));
+    const { result } = renderHook(() => useVcs(c, saved, { onSourcesChange }));
     await waitFor(() => {
       expect(result.current.panel.status).toBeDefined();
     });
@@ -132,10 +135,54 @@ describe('useVcs', () => {
     });
   });
 
+  it('saves the canvas before what reads or replaces the sources, and does nothing when it cannot', async () => {
+    const c = calls();
+    const order: string[] = [];
+    const saveCanvas = vi.fn(() => {
+      order.push('save');
+      return Promise.resolve();
+    });
+    const names = ['switchBranch', 'update', 'prepare', 'linkLocal', 'linkGitHub'] as const;
+    const spied = c as unknown as Record<(typeof names)[number], () => unknown>;
+    for (const name of names) {
+      const answer = spied[name];
+      spied[name] = () => {
+        order.push(name);
+        return answer();
+      };
+    }
+    const { result } = renderHook(() => useVcs(c, saveCanvas));
+    await waitFor(() => {
+      expect(result.current.panel.status).toBeDefined();
+    });
+    const { panel } = result.current;
+    const local = { path: '/srv/lab', branch: 'main', folder: '' } as never;
+    const actions = [
+      () => panel.onSwitchBranch('main'),
+      () => panel.onUpdate('main'),
+      () => panel.onPrepareCommit(false),
+      () => panel.onLinkLocal(local),
+      () => panel.onLinkGitHub(local),
+    ];
+    for (const run of actions)
+      await act(async () => {
+        await run();
+      });
+    expect(order).toEqual(names.flatMap((name) => ['save', name]));
+
+    order.length = 0;
+    saveCanvas.mockRejectedValue(new Error('The canvas could not be saved.'));
+    for (const run of actions)
+      await act(async () => {
+        await expect(run()).rejects.toThrow('The canvas could not be saved.');
+      });
+    expect(order).toEqual([]);
+  });
+
   it('says why the state could not be read', async () => {
     const c = calls();
     c.load = () => Promise.reject(new Error('The Heracles backend is not reachable.'));
-    const { result } = renderHook(() => useVcs(c));
+    const { result } = renderHook(() => useVcs(c, saved));
     await waitFor(() => {
       expect(result.current.panel.error).toBe('The Heracles backend is not reachable.');
     });

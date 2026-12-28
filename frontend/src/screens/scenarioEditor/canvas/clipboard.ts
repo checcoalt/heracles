@@ -7,6 +7,7 @@ import type { Drawing, FlowEnd } from '../drawings/types';
 import type { PlacedNode, SceneBus, SceneLink } from '../topology/TopologyScene';
 import { addressOf, nextFreeAddress } from './ipv4';
 import type { CanvasModel } from './model';
+import type { Selection } from './selection';
 
 /** A copied piece of a topology: the nodes, the links and buses among them and the drawings, as they were. */
 export interface Clip {
@@ -63,13 +64,6 @@ export function freeName(original: string, taken: ReadonlySet<string>): string {
   }
 }
 
-let pasteCount = 0;
-/** A drawing id unique in this page. */
-function newDrawingId(kind: string): string {
-  pasteCount += 1;
-  return `${kind}-paste-${String(Date.now())}-${String(pasteCount)}`;
-}
-
 /** Every address in use on the canvas, without prefix. */
 function usedAddresses(nodes: readonly PlacedNode[]): Set<string> {
   const used = new Set<string>();
@@ -92,7 +86,7 @@ export function paste(
   clip: Clip,
   dx: number,
   dy: number,
-): { content: CanvasModel; report: PasteReport; pasted: { nodes: string[]; drawings: string[] } } {
+): { content: CanvasModel; report: PasteReport; pasted: Selection } {
   const taken = new Set([...content.nodes.map((n) => n.node.name), ...content.buses.map((b) => b.name)]);
   const used = usedAddresses(content.nodes);
   const renamed = new Map<string, string>();
@@ -156,7 +150,7 @@ export function paste(
   }));
   const renameEnd = (e: FlowEnd): FlowEnd => ('x' in e ? e : { ...e, node: rename(e.node) });
   const drawings = clip.drawings.map((d) => {
-    const moved = moveDrawing({ ...d, id: newDrawingId(d.kind) }, dx, dy);
+    const moved = moveDrawing({ ...d, id: newId() }, dx, dy);
     return moved.kind === 'flow' ? { ...moved, from: renameEnd(moved.from), to: renameEnd(moved.to) } : moved;
   });
 
@@ -168,7 +162,11 @@ export function paste(
       drawings: [...content.drawings, ...drawings],
     },
     report: { renamed, readdressed },
-    pasted: { nodes: nodes.map((n) => n.node.name), drawings: drawings.map((d) => d.id) },
+    pasted: {
+      nodes: nodes.map((n) => n.node.name),
+      buses: buses.map((b) => b.name),
+      drawings: drawings.map((d) => d.id),
+    },
   };
 }
 

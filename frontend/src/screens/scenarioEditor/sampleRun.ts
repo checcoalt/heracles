@@ -194,6 +194,6 @@ export function sampleRunCalls(
         yield l;
       }
     },
-    downloadLogs: () => pretend(stepMs),
+    downloadLogs: () => undefined,
   };
 }

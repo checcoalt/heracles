@@ -28,6 +28,7 @@ export function Combobox({ label, options, value, onChange, noun, hint, error }:
 
   if (value !== shownValue) {
     setShownValue(value);
+    setOwn(undefined);
     setText(chosen?.label ?? '');
   }
 
@@ -65,7 +66,10 @@ export function Combobox({ label, options, value, onChange, noun, hint, error }:
       (o) => o.label.toLowerCase() === t.toLowerCase() && o.disabledReason === undefined,
     );
     if (!match) {
-      if (t === '' && value !== null) onChange(null);
+      if (t === '' && value !== null) {
+        setShownValue(null);
+        onChange(null);
+      }
       setOwn(t === '' ? `Choose a ${noun}.` : `No ${noun} named "${t}". Choose one from the list.`);
       return false;
     }
@@ -83,7 +87,10 @@ export function Combobox({ label, options, value, onChange, noun, hint, error }:
           {
             id: controlId,
             'aria-describedby': (err ?? hint) ? messageId(controlId) : undefined,
-            onBlur: validate,
+            onBlur: () => {
+              // A field that never had a value was only passed over: submit checks it.
+              if (text !== '' || value !== null || err !== undefined) validate();
+            },
           },
           err !== undefined,
         )}

@@ -1,3 +1,4 @@
+import { filled } from '../format/filled';
 import { create } from '@bufbuild/protobuf';
 import {
   isEnterprise,
@@ -60,8 +61,8 @@ export function radioToWire(i: NodeInterface): Radio {
     r.bridge = i.bridge ?? '';
     r.hiddenSsid = i.hidden ?? false;
     r.port = i.hostRadio ?? '';
-    r.macAllowlist = i.macFilter === 'allow' ? [...(i.macList ?? [])] : [];
-    r.macDenylist = i.macFilter === 'deny' ? [...(i.macList ?? [])] : [];
+    r.macAllowlist = i.macFilter === 'allow' ? filled(i.macList ?? []) : [];
+    r.macDenylist = i.macFilter === 'deny' ? filled(i.macList ?? []) : [];
   }
   if (i.security === undefined) return r;
   const mode = securityOf(i);

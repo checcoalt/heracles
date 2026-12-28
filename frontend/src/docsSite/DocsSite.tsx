@@ -1,4 +1,5 @@
 import { ToastProvider, TooltipLayer } from '../components';
+import { usePageScroll } from '../hooks/usePageScroll';
 import { ExternalIcon } from '../icons';
 import { DocsRoute } from '../screens/docs/DocsRoute';
 import './DocsSite.css';
@@ -8,6 +9,7 @@ const REPO_URL = 'https://github.com/checcoalt/heracles';
 
 /** The public site's frame: a top bar with the name and the repository, then the Docs page. */
 export function DocsSite() {
+  usePageScroll();
   return (
     <ToastProvider>
       <a className="sc-site-skip" href="#sc-site-main">

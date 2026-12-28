@@ -291,8 +291,9 @@ export function repositoryBrowse(client: VcsClient = vcsClient): RepositoryBrows
 
 /**
  * The version control calls of scenario `scenarioId`. Writes that change the sources go through
- * `revisions`, shared with the editor's other views, so the canvas's next save does not conflict
- * with a branch switch; remote calls carry the GitHub session's CSRF token.
+ * `revisions`, in line with the saves of the editor's other views; a save that waits behind one that
+ * replaced the sources, as a branch switch does, conflicts. Remote calls carry the GitHub session's
+ * CSRF token.
  */
 export function scenarioVcsApi(
   scenarioId: string,
@@ -307,11 +308,12 @@ export function scenarioVcsApi(
   ): Promise<SourcesChange> => {
     let replaced = false;
     try {
-      const revision = await revisions.write(view.revision, async (expected) => {
+      const noted = async (expected: string) => {
         const r = await run(expected);
         replaced = r.sourcesReplaced === true;
         return r.revision;
-      });
+      };
+      const revision = await revisions.write(view.revision, noted, () => replaced);
       return { revision, replaced };
     } catch (e) {
       throw toApiError(e);

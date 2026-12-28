@@ -27,6 +27,7 @@ import {
   type ScenarioProblem,
   type SnapshotInfo,
 } from './generated/heracles/v1/control_pb';
+import { compareNames } from '../format/names';
 
 /** The phases of the wire by the words the interface uses; the unspecified one is never sent. */
 export const PHASES: Readonly<Record<Phase, RunPhase>> = {
@@ -294,7 +295,7 @@ export interface RunCalls {
   /** Reads a file of a recorded run from its byte `offset` on. */
   readRunFile: (scenario: string, runId: string, path: string, offset: number) => Promise<Uint8Array>;
   /** Starts the download of a node's log, all of it or its last `tail` lines, as `<node>.log`. */
-  downloadLogs: (scenario: string, node: string, tail: number | undefined) => Promise<void>;
+  downloadLogs: (scenario: string, node: string, tail: number | undefined) => void;
 }
 
 /** The backend's answers to RunCalls, over ControlService. */
@@ -360,7 +361,7 @@ export const runApi: RunCalls = {
       const { signals } = await controlClient.readSignals({ scenarioId: scenario }, signal && { signal });
       return Object.entries(signals)
         .map(([id, s]) => ({ id, value: s.value, writes: Number(s.seq), writer: s.writer }))
-        .sort((x, y) => x.id.localeCompare(y.id));
+        .sort((x, y) => compareNames(x.id, y.id));
     }),
   listSnapshots: (scenario, node) =>
     run(async () =>
@@ -386,6 +387,5 @@ export const runApi: RunCalls = {
     observedRunsApi.readFrom({ scenarioId: scenario, runId }, path, offset),
   downloadLogs: (scenario, node, tail = 0) => {
     startDownload(['scenarios', scenario, 'nodes', node, 'log'], { tail: String(tail) });
-    return Promise.resolve();
   },
 };

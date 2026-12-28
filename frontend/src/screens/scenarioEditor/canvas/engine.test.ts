@@ -21,6 +21,7 @@ import {
   nearestInDirection,
   readingOrder,
   rectBetween,
+  itemsWord,
   selectionLabel,
   type Item,
 } from './selection';
@@ -42,27 +43,43 @@ describe('selection', () => {
   it('takes what lies wholly inside the box, from any starting corner', () => {
     expect(boxSelect(items, rectBetween([560, 360], [20, 40]))).toEqual({
       nodes: ['plc-1', 'hmi-1', 'lit-101'],
+      buses: [],
       drawings: [],
     });
-    expect(boxSelect(items, rectBetween([20, 40], [500, 160]))).toEqual({ nodes: ['plc-1'], drawings: [] });
+    expect(boxSelect(items, rectBetween([20, 40], [500, 160]))).toEqual({
+      nodes: ['plc-1'],
+      buses: [],
+      drawings: [],
+    });
   });
 
   it('adds with Shift and toggles with Ctrl', () => {
-    const cur = { nodes: ['plc-1'], drawings: [] };
-    expect(combine(cur, { nodes: ['plc-1', 'hmi-1'], drawings: [] }, 'add').nodes).toEqual([
+    const cur = { nodes: ['plc-1'], buses: [], drawings: [] };
+    expect(combine(cur, { nodes: ['plc-1', 'hmi-1'], buses: [], drawings: [] }, 'add').nodes).toEqual([
       'plc-1',
       'hmi-1',
     ]);
-    expect(combine(cur, { nodes: ['plc-1', 'hmi-1'], drawings: [] }, 'toggle').nodes).toEqual(['hmi-1']);
+    expect(combine(cur, { nodes: ['plc-1', 'hmi-1'], buses: [], drawings: [] }, 'toggle').nodes).toEqual([
+      'hmi-1',
+    ]);
     expect(combine(cur, EMPTY, 'replace')).toBe(EMPTY);
   });
 
   it('counts and names the selection in words', () => {
-    const sel = { nodes: ['plc-1', 'hmi-1'], drawings: ['note'] };
+    const sel = { nodes: ['plc-1', 'hmi-1'], buses: [], drawings: ['note'] };
     expect(count(sel)).toBe(3);
     expect(isSelected(sel, { id: 'note', kind: 'drawing' })).toBe(true);
     expect(selectionLabel(sel)).toBe('2 nodes and 1 drawing selected');
-    expect(selectionLabel({ nodes: ['a'], drawings: [] })).toBe('1 node selected');
+    expect(selectionLabel({ nodes: ['a'], buses: [], drawings: [] })).toBe('1 node selected');
+  });
+
+  it('names a selection with buses in it, and what the history calls it', () => {
+    const sel = { nodes: ['plc-1', 'hmi-1'], buses: ['can-a'], drawings: ['note'] };
+    expect(selectionLabel(sel)).toBe('2 nodes, 1 bus and 1 drawing selected');
+    expect(itemsWord(sel)).toBe('4 items');
+    expect(itemsWord({ ...EMPTY, buses: ['can-a'] })).toBe('can-a');
+    expect(itemsWord({ ...EMPTY, nodes: ['a', 'b'] })).toBe('2 nodes');
+    expect(itemsWord({ ...EMPTY, drawings: ['x'] })).toBe('1 drawing');
   });
 
   it('orders items as a page is read: rows from the top, left to right in a row', () => {

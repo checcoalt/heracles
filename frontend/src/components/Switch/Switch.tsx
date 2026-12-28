@@ -1,8 +1,8 @@
 import { errorMessage } from '../../format/errorMessage';
 import { useId, useState } from 'react';
-import { AlertIcon, SpinnerIcon } from '../../icons';
+import { SpinnerIcon } from '../../icons';
+import { FieldError } from '../Field';
 import '../Checkbox/Checkbox.css';
-import '../Field/Field.css';
 import './Switch.css';
 
 export interface SwitchProps {
@@ -74,10 +74,9 @@ export function Switch({ label, description, checked, onToggle }: SwitchProps) {
         </span>
       </label>
       {error && (
-        <p className="hs-field__error" id={errorId} role="alert">
-          <AlertIcon className="hs-icon" aria-hidden />
+        <FieldError id={errorId} live>
           {error}
-        </p>
+        </FieldError>
       )}
     </div>
   );

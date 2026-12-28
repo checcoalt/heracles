@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { STORAGE_KEYS } from '../storage/keys';
+import { readStored, writeStored } from '../storage/local';
 
 export type ThemeChoice = 'system' | 'dark' | 'light' | 'high-contrast';
 
@@ -8,7 +9,7 @@ const CHOICES: readonly ThemeChoice[] = ['system', 'dark', 'light', 'high-contra
 
 /** The saved choice; "system" follows the operating system's light, dark and contrast settings. */
 export function savedTheme(): ThemeChoice {
-  const v = localStorage.getItem(KEY);
+  const v = readStored(KEY);
   return CHOICES.find((c) => c === v) ?? 'system';
 }
 
@@ -25,7 +26,7 @@ export function useTheme(): [ThemeChoice, (choice: ThemeChoice) => void] {
     applyTheme(choice);
   }, [choice]);
   const set = useCallback((next: ThemeChoice) => {
-    localStorage.setItem(KEY, next);
+    writeStored(KEY, next);
     setChoice(next);
   }, []);
   return [choice, set];

@@ -6,9 +6,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--text-primary);
 }
 
@@ -35,7 +33,7 @@
 .hs-timeline__time {
   grid-area: time;
   color: var(--text-secondary);
-  font-family: var(--type-code-family);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }

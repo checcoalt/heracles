@@ -5,10 +5,7 @@
   gap: var(--space-1);
   padding: var(--space-half) var(--space-2);
   border-radius: var(--radius-sm);
-  font-family: var(--type-label-family);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
-  font-weight: var(--type-label-weight);
+  font: var(--type-label);
   white-space: nowrap;
 }
 
@@ -59,7 +56,7 @@
 /* A status slot (a table cell, a card corner) that keeps only the icon when it is narrow. */
 .hs-status-slot {
   container-type: inline-size;
-  font-size: var(--type-label-size);
+  font: var(--type-data);
 }
 
 @container (max-width: 7.5em) {

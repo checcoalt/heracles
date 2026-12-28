@@ -24,14 +24,13 @@
 
 .hs-row {
   position: relative;
+  transition: var(--transition-hover);
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   border-top: var(--size-border-thin) solid var(--border-divider);
   color: var(--text-primary);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
 }
 
 .hs-row:first-child {
@@ -45,7 +44,7 @@
 /* The title's focus ring is drawn on the whole row, which its click area covers. */
 .hs-row:has(.hs-row__open:focus-visible) {
   outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-row__grid {
@@ -146,8 +145,7 @@
   gap: var(--space-2);
   white-space: nowrap;
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
+  font: var(--type-data);
 }
 
 /* Meta stays on the title's line: an id keeps one line and the slot fades out where it is cut. */
@@ -158,9 +156,7 @@
 .hs-row__description {
   margin: 0;
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   overflow-wrap: anywhere;
 }
 
@@ -194,9 +190,7 @@
   align-items: center;
   gap: var(--space-2);
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .hs-row__detail-text {
@@ -249,8 +243,7 @@
 .hs-row__time {
   grid-column: time;
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
+  font: var(--type-data);
   white-space: nowrap;
 }
 

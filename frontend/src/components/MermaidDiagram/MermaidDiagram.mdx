@@ -18,7 +18,7 @@ with the source in a CodeBlock.
 ## Behavior
 
 - Mermaid loads on the first diagram of a session, as its own chunk; pages without one never load it.
-- Colors come from the Signal tokens of the theme the diagram sits in (`theme: 'base'`, rgb values),
+- Colors come from the design tokens of the theme the diagram sits in (`theme: 'base'`, rgb values),
   and the diagram is drawn again when the theme changes.
 - Mermaid runs with `securityLevel: 'strict'`: labels cannot carry HTML or scripts.
 - "Drawing the diagram" shows while it draws. When the source does not parse, the reason and the

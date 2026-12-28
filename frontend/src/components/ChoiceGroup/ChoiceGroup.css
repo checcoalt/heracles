@@ -11,9 +11,7 @@
 .hs-choices__legend {
   padding: 0;
   margin-bottom: var(--space-1);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   font-weight: var(--weight-medium);
   color: var(--text-primary);
 }

@@ -1,5 +1,5 @@
 import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
-import { Field, messageId } from '../Field';
+import { ControlBox, Field, messageId } from '../Field';
 
 export interface TextFieldProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
@@ -44,17 +44,6 @@ export function TextField({
   const autoId = useId();
   const controlId = id ?? autoId;
   const message = error ?? disabledReason ?? hint;
-  const classes = [
-    'hs-control',
-    mono && 'hs-control--mono',
-    size === 'sm' && 'hs-control--sm',
-    error && 'is-invalid',
-    disabledReason && 'is-disabled',
-    readOnly && 'is-readonly',
-    className,
-  ]
-    .filter(Boolean)
-    .join(' ');
   return (
     <Field
       controlId={controlId}
@@ -64,7 +53,14 @@ export function TextField({
       error={error}
       hideLabel={hideLabel}
     >
-      <div className={classes}>
+      <ControlBox
+        mono={mono}
+        size={size}
+        invalid={Boolean(error)}
+        disabled={disabledReason !== undefined}
+        readOnly={readOnly}
+        className={className}
+      >
         {prefix && <span className="hs-control__affix">{prefix}</span>}
         <input
           {...input}
@@ -79,7 +75,7 @@ export function TextField({
             {suffix}
           </span>
         )}
-      </div>
+      </ControlBox>
     </Field>
   );
 }

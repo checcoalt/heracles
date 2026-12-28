@@ -54,5 +54,6 @@ The scenario editor's Save to My nodes adds to the same library, so the type is 
 
 - Delete: asks once, and says that scenarios keep the copy of the type they carry. A VM's disk stays
   in VM images. A refused delete reads the library again, so the next one is of the type as it is.
-- Duplicate: name and id (the id follows the name until edited); the copy opens in the editor.
+- Duplicate: name and id (the id follows the name until edited); it copies the type as it is saved, and the
+  copy opens in the editor, which asks first about changes not saved yet.
 - View YAML: the file as it is on disk, comments included, under its path, read-only, in a drawer.

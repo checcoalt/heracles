@@ -33,8 +33,9 @@ trigger). Sortable headers hold one `hs-sort` button and carry `aria-sort`. Abov
 
 ## Behavior
 
-- **Sorting:** one column at a time. A click sorts ascending, a second click descending; text sorts
-  alphabetically, numbers and dates by value. The new order is announced once.
+- **Sorting:** one column at a time. A click sorts ascending, a second click descending; names sort
+  as people do (plc-2 before plc-10), numbers and dates by value, and rows without a value come last
+  in both directions.
 - **Selection:** a click on a box toggles one row; Shift+click selects the range from the last
   clicked row; the header box selects or clears all visible rows. Selection survives sorting; a
   row filtered out leaves the selection, so bulk actions never touch rows the user cannot see.

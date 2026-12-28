@@ -1,8 +1,10 @@
 import { useState, useCallback } from 'react';
-import { Banner, Button, Dialog, Identifier, TextField, focusFirstError } from '../../components';
+import { useNavigate } from 'react-router-dom';
+import { Banner, Dialog, Identifier, TextField, focusFirstError, useToast } from '../../components';
 import { CodeDrawer } from '../../features/code/CodeDrawer';
 import { idFromName, typeIdError } from '../../features/nodeTypes/nodeTypeForm';
 import type { CustomNodeType, NodeTypeFile } from '../../features/nodeTypes/types';
+import { takenIds, useNodeTypes } from './store';
 import { useSubmit } from '../../hooks/useSubmit';
 
 interface TypeDialogProps {
@@ -23,7 +25,7 @@ export function DeleteNodeTypeDialog({
   const submit = async () => {
     await run(() => onDeleted());
   };
-  const disk = type.vm ? ` The disk ${type.vm.disk} stays in VM images.` : '';
+  const disk = type.runtime === 'vm' ? ` The disk ${type.vm.disk} stays in VM images.` : '';
   return (
     <Dialog
       open
@@ -32,12 +34,7 @@ export function DeleteNodeTypeDialog({
       size="sm"
       busy={busy}
       busyNote="Deleting the type from the library."
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
-          <Button label="Delete type" variant="danger" busy={busy} onClick={() => void submit()} />
-        </>
-      )}
+      action={{ label: 'Delete type', danger: true, onClick: () => void submit() }}
     >
       {failure && (
         <Banner tone="danger" title={`Could not delete ${type.name}`} live>
@@ -52,17 +49,11 @@ export function DeleteNodeTypeDialog({
   );
 }
 
-/** Copies a type under a new name and id; the copy opens in the editor. */
-export function DuplicateNodeTypeDialog({
-  type,
-  taken,
-  onClose,
-  onDuplicated,
-}: TypeDialogProps & {
-  taken: ReadonlySet<string>;
-  /** Creates the copy; a rejection is shown in the dialog. */
-  onDuplicated: (v: { id: string; name: string }) => Promise<void>;
-}) {
+/** Copies a type, as it is saved, under a new name and id; the copy opens in the editor. */
+export function DuplicateNodeTypeDialog({ type, onClose }: TypeDialogProps) {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [, store, library] = useNodeTypes();
   const initialName = `${type.name} copy`;
   const initialId = idFromName(initialName);
   const [name, setName] = useState(initialName);
@@ -72,14 +63,20 @@ export function DuplicateNodeTypeDialog({
   const { busy, failure, run } = useSubmit();
   const dirty = name !== initialName || id !== initialId;
   const nameError = name.trim() ? undefined : 'Enter a name.';
-  const idProblem = typeIdError(id, taken);
+  const idProblem = typeIdError(id, takenIds(library));
   const submit = async () => {
     setShown({ name: true, id: true });
     if (nameError || idProblem) {
       focusFirstError();
       return;
     }
-    await run(() => onDuplicated({ id, name: name.trim() }));
+    await run(async () => {
+      const copy = { ...type, id, name: name.trim() };
+      await store.put(copy, { create: true });
+      onClose();
+      toast({ tone: 'success', text: `Created ${copy.name}.` });
+      void navigate(`/my-nodes/${id}`);
+    });
   };
   return (
     <Dialog
@@ -91,12 +88,7 @@ export function DuplicateNodeTypeDialog({
       dirtyName="the copy"
       busy={busy}
       busyNote="Copying the type."
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={close} />
-          <Button label="Duplicate type" variant="primary" busy={busy} onClick={() => void submit()} />
-        </>
-      )}
+      action={{ label: 'Duplicate type', onClick: () => void submit() }}
     >
       {failure && (
         <Banner tone="danger" title="Could not create the copy" live>

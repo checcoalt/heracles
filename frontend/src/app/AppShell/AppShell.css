@@ -29,8 +29,6 @@
 
 .hs-shell__skip:focus-visible {
   transform: none;
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
 }
 
 @media (max-width: 37.4375em) {

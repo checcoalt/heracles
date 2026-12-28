@@ -3,7 +3,7 @@ import type { LogLine, ToastInput } from '../../components';
 import { startedNode, type NodeState, type RunCalls, type ScenarioRun } from '../../api/run';
 import { follow } from '../../api/follow';
 import { oneAtATime } from '../../api/oneAtATime';
-import { errorMessage } from '../../format/errorMessage';
+import { errorMessage, NO_REASON } from '../../format/errorMessage';
 import { isDeployed, isRunning } from '../../features/scenarios/phase';
 import { useStoredFlag } from '../../hooks/useStoredFlag';
 import { STORAGE_KEYS } from '../../storage/keys';
@@ -59,9 +59,7 @@ const SIGNALS_TAB: TerminalTab = { id: 'signals', label: 'Signals', kind: 'signa
 
 /** The failure of a run the backend remembers, as the banner over the canvas shows it. */
 function failureOf(r: Pick<ScenarioRun, 'phase' | 'failure'>): RunState['failure'] {
-  return r.phase === 'failed'
-    ? { title: 'The last run failed.', detail: r.failure ?? 'The backend gave no reason.' }
-    : undefined;
+  return r.phase === 'failed' ? { title: 'The last run failed.', detail: r.failure ?? NO_REASON } : undefined;
 }
 
 /** The phase of a run and what goes with it; whether it is recorded is kept apart. */

@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   SAMPLE_NODE_TYPES,
   SAMPLE_PACKAGES_TYPE,
@@ -49,7 +49,7 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Value, row 1' }), 'test');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findAllByText(/Saved Weak-Credential SSH Host/);
-    expect(store.snapshot().types.find((t) => t.id === 'weak-ssh-host')?.image?.env).toEqual(['MODE=test']);
+    expect(store.snapshot().types.find((t) => t.id === 'weak-ssh-host')?.image.env).toEqual(['MODE=test']);
   });
 
   it.each([
@@ -76,7 +76,7 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     expect(screen.getByText(/1 on\./)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findAllByText(/Saved Weak-Credential SSH Host/);
-    expect(store.snapshot().types.find((t) => t.id === 'weak-ssh-host')?.image?.capAdd).toEqual(['NET_RAW']);
+    expect(store.snapshot().types.find((t) => t.id === 'weak-ssh-host')?.image.capAdd).toEqual(['NET_RAW']);
   });
 
   it('edits ports, files and variables as columns, stored as the same strings', async () => {
@@ -118,7 +118,7 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Path in the container, row 1' }), '/data');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findAllByText(/Saved DVWA/);
-    expect(store.snapshot().types.find((t) => t.id === 'dvwa')?.image?.binds).toEqual(['/srv/data:/data']);
+    expect(store.snapshot().types.find((t) => t.id === 'dvwa')?.image.binds).toEqual(['/srv/data:/data']);
   });
 
   it('counts changes, saves them, and keeps them across tabs', async () => {
@@ -161,6 +161,62 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     expect(screen.getByText('Enter a name.')).toBeTruthy();
   });
 
+  it('duplicates the type as it is saved, and asks about the changes that are not', async () => {
+    const { store, router } = renderMyNodes('/my-nodes/weak-ssh-host');
+    const was = store.snapshot().types.find((t) => t.id === 'weak-ssh-host');
+    await userEvent.type(screen.getByRole('textbox', { name: /^Description/ }), ' Edited.');
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate', hidden: true }));
+    const dialog = await screen.findByRole('dialog', { name: /^Duplicate/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Duplicate type' }));
+    const leave = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    const copy = store.snapshot().types.find((t) => t.id === 'weak_credential_ssh_host_copy');
+    expect(copy?.description).toBe(was?.description);
+    expect(copy?.image).toEqual(was?.image);
+    expect(router.state.location.pathname).toBe('/my-nodes/weak-ssh-host');
+    await userEvent.click(within(leave).getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/my-nodes/weak_credential_ssh_host_copy');
+    });
+  });
+
+  it('refuses the id of a built-in type for a new type', async () => {
+    renderMyNodes('/my-nodes/new');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Kali');
+    await userEvent.click(screen.getByRole('textbox', { name: 'Id' }));
+    await userEvent.tab();
+    expect(screen.getByText(/A type with this id already exists/)).toBeTruthy();
+  });
+
+  it('copies a built-in type from its own name, and refuses the id of another', async () => {
+    renderMyNodes('/my-nodes/kali');
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate as a custom type' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Duplicate Kali Linux' }));
+    expect(dialog.getByRole<HTMLInputElement>('textbox', { name: 'Name' }).value).toBe('Kali Linux copy');
+    const id = dialog.getByRole<HTMLInputElement>('textbox', { name: 'Id' });
+    expect(id.value).toBe('kali_linux_copy');
+    await userEvent.clear(id);
+    await userEvent.type(id, 'openplc');
+    await userEvent.tab();
+    expect(screen.getByText(/A type with this id already exists/)).toBeTruthy();
+  });
+
+  it('loads a Dockerfile again when the same file is chosen', async () => {
+    renderMyNodes('/my-nodes/weak-ssh-host?tab=image');
+    const input = document.querySelector<HTMLInputElement>('input[type=file]');
+    if (!input) throw new Error('no file input');
+    // The browser tells of a choice only when it differs from the one the input holds.
+    const cleared = vi.fn();
+    Object.defineProperty(input, 'value', { set: cleared, configurable: true });
+    fireEvent.change(input, { target: { files: [new File(['FROM alpine'], 'Dockerfile')] } });
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Dockerfile' }).value).toBe(
+        'FROM alpine',
+      );
+    });
+    expect(cleared).toHaveBeenCalledWith('');
+  });
+
   it('asks before leaving with unsaved changes', async () => {
     const { router } = renderMyNodes('/my-nodes/dvwa');
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
@@ -186,9 +242,7 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Created Siemens HMI panel.');
     expect(router.state.location.pathname).toBe('/my-nodes/siemens_hmi_panel');
-    expect(store.snapshot().types.find((t) => t.id === 'siemens_hmi_panel')?.vm?.disk).toBe(
-      'win10-hmi.qcow2',
-    );
+    expect(store.snapshot().types.find((t) => t.id === 'siemens_hmi_panel')?.vm.disk).toBe('win10-hmi.qcow2');
   });
 
   it('starts a virtual machine on the disk VM images passes', () => {
@@ -198,6 +252,16 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     return userEvent.click(screen.getByRole('tab', { name: 'Guest' })).then(() => {
       expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Disk' }).value).toBe('plc-s7.qcow2');
     });
+  });
+
+  it('starts the choice of the boot file over when the boot changes', async () => {
+    renderMyNodes('/my-nodes/rtems?tab=guest');
+    await userEvent.type(screen.getByRole('combobox', { name: 'Kernel file' }), 'x');
+    await userEvent.tab();
+    expect(screen.getByText(/^No kernel file named/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('radio', { name: /From a disk/ }));
+    expect(screen.getByRole('combobox', { name: 'Disk' })).toBeTruthy();
+    expect(screen.queryByText(/^No kernel file named/)).toBeNull();
   });
 
   it('edits the launch traits: kernel boot hides the disk controller and checks the arguments', async () => {
@@ -318,6 +382,7 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
   it('shows a built-in id without a form', () => {
     renderMyNodes('/my-nodes/kali');
     expect(screen.getByText('"kali" is a built-in type')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to My nodes' }).getAttribute('href')).toBe('/my-nodes');
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 

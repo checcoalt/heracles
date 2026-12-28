@@ -10,9 +10,7 @@
   background: var(--bg-surface);
   color: var(--text-secondary);
   text-align: center;
-  transition:
-    border-color var(--duration-fast) var(--easing-standard),
-    background var(--duration-fast) var(--easing-standard);
+  transition: var(--transition-hover);
 }
 
 .hs-filedrop.is-over {
@@ -65,23 +63,16 @@
 
 .hs-filedrop__name {
   overflow-wrap: anywhere;
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
 }
 
 .hs-filedrop__size {
   color: var(--text-secondary);
-  font-size: var(--type-data-size);
+  font: var(--type-data);
 }
 
 .hs-filedrop__progress {
   flex: 1 1 100%;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hs-filedrop {
-    transition: none;
-  }
 }
 
 @media (forced-colors: active) {

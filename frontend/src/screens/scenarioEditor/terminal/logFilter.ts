@@ -1,6 +1,7 @@
 import { startedNode } from '../../../api/run';
 import type { LogLevel, LogLine } from '../../../components';
 import type { LevelFilter } from './types';
+import { compareNames } from '../../../format/names';
 
 const RANK: Record<LogLevel, number> = { trace: 0, debug: 1, info: 2, warn: 3, error: 4 };
 const FLOOR: Record<LevelFilter, number> = { all: 0, info: 2, warn: 3, error: 4 };
@@ -55,7 +56,7 @@ export function filterLines(
 
 /** The components present in a log, sorted, for the component filter. */
 export function componentsOf(lines: readonly LogLine[]): string[] {
-  return [...new Set(lines.flatMap((l) => (l.component ? [l.component] : [])))].sort();
+  return [...new Set(lines.flatMap((l) => (l.component ? [l.component] : [])))].sort(compareNames);
 }
 
 /** The warnings and errors of a log, counted on its tab and on the closed bar. */

@@ -2,16 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { consoleLine, logText, type LogLine } from '../../../components';
 import type { TerminalTab } from '../types';
 import { deriveSteps } from './deploySteps';
-import {
-  afterClose,
-  clampSplit,
-  isFixed,
-  newTab,
-  shownIn,
-  splitAfterKey,
-  splitGroups,
-  tabFor,
-} from './layout';
+import { afterClose, isFixed, newTab, shownIn, splitGroups, tabFor } from './layout';
 import { componentsOf, filterLines, inStep, problemCounts } from './logFilter';
 import { findIn, findMatches, matchLabel, searchParts, stepMatch } from './logSearch';
 import { logFileName } from './logText';
@@ -223,17 +214,6 @@ describe('layout', () => {
     expect(afterClose(TABS, 'build')).toBe('deploy');
     expect(afterClose(TABS, 'a-shell')).toBe('deploy');
     expect(afterClose(TABS, 'nope')).toBeUndefined();
-  });
-
-  it('moves the splitter by key within its bounds', () => {
-    expect(clampSplit(5)).toBe(20);
-    expect(clampSplit(50.4)).toBe(50);
-    expect(splitAfterKey(50, 'ArrowRight', false)).toBe(52);
-    expect(splitAfterKey(50, 'ArrowLeft', true)).toBe(40);
-    expect(splitAfterKey(79, 'ArrowUp', true)).toBe(80);
-    expect(splitAfterKey(50, 'Home', false)).toBe(20);
-    expect(splitAfterKey(50, 'End', false)).toBe(80);
-    expect(splitAfterKey(50, 'Enter', false)).toBeUndefined();
   });
 });
 

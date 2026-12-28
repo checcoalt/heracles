@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { MemoryRouter } from 'react-router-dom';
 import { parseMarkdown } from './parse';
 import { Prose } from './Prose';
 import { SAMPLE_MARKDOWN } from '../../test/proseSample';
@@ -6,8 +7,15 @@ import { SAMPLE_MARKDOWN } from '../../test/proseSample';
 const meta = {
   title: 'Content/Prose',
   component: Prose,
+  decorators: [
+    (Story) => (
+      <MemoryRouter>
+        <Story />
+      </MemoryRouter>
+    ),
+  ],
   args: { blocks: parseMarkdown(SAMPLE_MARKDOWN).blocks, anchors: true },
-  argTypes: { blocks: { control: false }, renderLink: { control: false }, renderCode: { control: false } },
+  argTypes: { blocks: { control: false }, renderCode: { control: false } },
 } satisfies Meta<typeof Prose>;
 
 export default meta;

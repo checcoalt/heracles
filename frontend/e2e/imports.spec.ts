@@ -145,6 +145,6 @@ test('Restore lists the deleted scenarios and restores one under a free id', asy
   // ospf-lab is taken again in the list: it comes back under another id.
   await dialog.getByRole('textbox', { name: 'Id' }).fill('ospf-lab-2');
   await dialog.getByRole('button', { name: 'Restore' }).click();
-  await expect(toast(page, 'Imported ospf-lab-2 as ospf-lab-2.')).toBeVisible();
+  await expect(toast(page, 'Restored ospf-lab-2.')).toBeVisible();
   expect(sent).toEqual({ name, scenarioId: 'ospf-lab-2' });
 });

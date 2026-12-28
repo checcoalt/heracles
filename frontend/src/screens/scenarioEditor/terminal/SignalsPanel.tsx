@@ -29,7 +29,7 @@ const COLUMNS: readonly Column<LiveSignal>[] = [
     id: 'writer',
     header: 'Written by',
     cell: (s) => s.writer || <span className="sc-signals__none">No node</span>,
-    sortValue: (s) => s.writer,
+    sortValue: (s) => s.writer || undefined,
   },
 ];
 

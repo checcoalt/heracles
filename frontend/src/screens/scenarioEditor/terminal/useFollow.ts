@@ -1,7 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
-
-/** How close to the end, in px, still counts as at the end. */
-const SLACK = 8;
+import { atEnd } from '../../../hooks/atEnd';
 
 /** Scrolls a log to its end. */
 function scrollToEnd(el: HTMLElement): void {
@@ -41,8 +39,8 @@ export function useFollow(
     const el = selector ? host?.querySelector<HTMLElement>(selector) : host;
     if (!el) return;
     const onScroll = () => {
-      const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < SLACK;
-      if (atEnd !== latest.current.follow) latest.current.onFollow(atEnd);
+      const ended = atEnd(el);
+      if (ended !== latest.current.follow) latest.current.onFollow(ended);
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => {

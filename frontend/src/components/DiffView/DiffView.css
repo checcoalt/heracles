@@ -9,18 +9,11 @@
   background: var(--bg-sunken);
 }
 
-.hs-diff:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 .hs-diff__table {
   min-width: 100%;
   border-collapse: collapse;
   color: var(--text-primary);
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
-  line-height: var(--type-code-line);
+  font: var(--type-code);
 }
 
 .hs-diff__table td {

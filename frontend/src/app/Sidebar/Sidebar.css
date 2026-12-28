@@ -51,11 +51,7 @@
 }
 
 .hs-sidebar__name {
-  font-family: var(--type-h3-family);
-  font-size: var(--type-h3-size);
-  line-height: var(--type-h3-line);
-  font-weight: var(--type-h3-weight);
-  letter-spacing: var(--type-h3-tracking);
+  font: var(--type-h3);
 }
 
 .hs-sidebar__list {
@@ -78,17 +74,12 @@
   color: var(--text-secondary);
   font-weight: var(--weight-medium);
   text-decoration: none;
-  transition: background-color var(--duration-fast) var(--easing-standard);
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-sidebar__item:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
-}
-
-.hs-sidebar__item:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
 }
 
 .hs-sidebar__item[aria-current='page'] {
@@ -222,27 +213,7 @@
 
   .hs-sidebar__menu {
     display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--size-control-lg);
     margin-left: auto;
-    padding: var(--space-2) var(--space-3);
-    border: var(--size-border-thin) solid var(--border-control);
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--text-primary);
-    font: inherit;
-    font-weight: var(--weight-medium);
-    cursor: pointer;
-  }
-
-  .hs-sidebar__menu:hover {
-    background: var(--bg-hover);
-  }
-
-  .hs-sidebar__menu:focus-visible {
-    outline: var(--size-focus-width) solid var(--border-focus);
-    outline-offset: var(--size-focus-offset);
   }
 
   .hs-sidebar__list {

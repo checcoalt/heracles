@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { NextIcon, PrevIcon } from '../../icons';
 import './Pager.css';
 
@@ -10,14 +10,12 @@ export interface PagerTarget {
 export interface PagerProps {
   previous?: PagerTarget | undefined;
   next?: PagerTarget | undefined;
-  /** Renders a link inside the app, such as a router Link; a plain anchor otherwise. */
-  renderLink?: (link: { href: string; className: string; children: ReactNode }) => ReactNode;
   /** Names the navigation: "Previous and next page". */
   label?: string;
 }
 
 /** Links to the page before and the page after, at the end of a page in a sequence. */
-export function Pager({ previous, next, renderLink, label = 'Previous and next page' }: PagerProps) {
+export function Pager({ previous, next, label = 'Previous and next page' }: PagerProps) {
   if (!previous && !next) return null;
   const link = (target: PagerTarget, kind: 'previous' | 'next') => {
     const Icon = kind === 'previous' ? PrevIcon : NextIcon;
@@ -32,12 +30,10 @@ export function Pager({ previous, next, renderLink, label = 'Previous and next p
       </>
     );
     const className = `hs-pager__link hs-pager__link--${kind}`;
-    return renderLink ? (
-      renderLink({ href: target.href, className, children })
-    ) : (
-      <a href={target.href} className={className}>
+    return (
+      <Link to={target.href} className={className}>
         {children}
-      </a>
+      </Link>
     );
   };
   return (

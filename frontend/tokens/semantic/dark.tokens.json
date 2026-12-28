@@ -28,8 +28,8 @@
       },
       "hover": {
         "$type": "color",
-        "$value": "{color.neutral.850}",
-        "$description": "Hover fill of rows, menu items and ghost buttons."
+        "$value": "#A0A0D01F",
+        "$description": "Hover wash of whatever reacts to the pointer: rows, menu items, tabs, buttons. Translucent, so it shows on every surface."
       },
       "selected": {
         "$type": "color",
@@ -41,15 +41,10 @@
         "$value": "#05050AB8",
         "$description": "Scrim behind a modal dialog."
       },
-      "control-hover": {
+      "pressed": {
         "$type": "color",
-        "$value": "#FFFFFF14",
-        "$description": "Hover wash of a borderless control (ghost button, menu trigger); translucent, so it shows on any surface, a hovered row included."
-      },
-      "control-pressed": {
-        "$type": "color",
-        "$value": "#FFFFFF26",
-        "$description": "Pressed and open wash of a borderless control: stronger than its hover."
+        "$value": "#A0A0D03D",
+        "$description": "Pressed and open wash of a button: stronger than hover."
       }
     },
     "text": {
@@ -153,6 +148,11 @@
         "$type": "color",
         "$value": "{color.red.650}",
         "$description": "Destructive button on hover."
+      },
+      "fill-pressed": {
+        "$type": "color",
+        "$value": "{color.red.800}",
+        "$description": "Destructive button while pressed."
       },
       "tint": {
         "$type": "color",
@@ -262,11 +262,6 @@
         "$value": "{color.neutral.750}",
         "$description": "Dot grid of the topology canvas."
       },
-      "link": {
-        "$type": "color",
-        "$value": "{color.neutral.400}",
-        "$description": "Topology links at rest; the medium is told by color plus line style (solid Ethernet, dashed Wi-Fi, double CAN)."
-      },
       "ethernet": {
         "$type": "color",
         "$value": "#3B86F7",
@@ -319,10 +314,6 @@
       "cyan": {
         "$type": "color",
         "$value": "{color.cyan.400}"
-      },
-      "header": {
-        "$type": "color",
-        "$value": "{color.violet.300}"
       }
     },
     "syntax": {

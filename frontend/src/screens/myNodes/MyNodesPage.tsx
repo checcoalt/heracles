@@ -66,14 +66,14 @@ export function NewTypeMenu() {
   return <Menu label="New node type" icon={PlusIcon} variant="primary" entries={entries} />;
 }
 
-/**
- * My nodes: the custom node types of the library as rows that open the editor, with search and
- * runtime and function filters. New node type asks for the runtime first.
- */
 /** The filters as the address holds them, and the runtimes the select accepts. */
 const NO_FILTERS = { q: '', runtime: '', function: ANY_FUNCTION };
 const ALLOWED = { runtime: ['', 'image', 'vm'] };
 
+/**
+ * My nodes: the custom node types of the library as rows that open the editor, with search and
+ * runtime and function filters. New node type asks for the runtime first.
+ */
 export function MyNodesPage() {
   const navigate = useNavigate();
   const toast = useToast();
@@ -97,7 +97,6 @@ export function MyNodesPage() {
     () => filterNodeTypes(types, { search, runtime, category }),
     [types, search, runtime, category],
   );
-  const taken = useMemo(() => new Set(types.map((t) => t.id)), [types]);
   const current = open ? types.find((t) => t.id === open.id) : undefined;
   const close = () => {
     setOpen(null);
@@ -215,19 +214,7 @@ export function MyNodesPage() {
       <PageHeader title="My nodes" summary={summary} actions={<NewTypeMenu />} />
       {body()}
       {current && open?.kind === 'yaml' && <YamlDrawer id={current.id} read={store.file} onClose={close} />}
-      {current && open?.kind === 'duplicate' && (
-        <DuplicateNodeTypeDialog
-          type={current}
-          taken={taken}
-          onClose={close}
-          onDuplicated={async (v) => {
-            await store.put({ ...current, id: v.id, name: v.name }, { create: true, from: current.id });
-            close();
-            toast({ tone: 'success', text: `Created ${v.name}.` });
-            void navigate(`/my-nodes/${v.id}`);
-          }}
-        />
-      )}
+      {current && open?.kind === 'duplicate' && <DuplicateNodeTypeDialog type={current} onClose={close} />}
       {current && open?.kind === 'delete' && (
         <DeleteNodeTypeDialog
           type={current}

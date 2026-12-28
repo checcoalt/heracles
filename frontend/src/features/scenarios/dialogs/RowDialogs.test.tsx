@@ -37,6 +37,22 @@ describe('DeleteDialog', () => {
     expect(onDeleted).toHaveBeenCalledWith('r3');
   });
 
+  it('asks for no confirmation of a delete the backend would refuse', async () => {
+    render(
+      <DeleteDialog
+        open
+        onClose={vi.fn()}
+        scenario={scenario}
+        inspect={() => Promise.resolve({ risks: [], refusal: 'A push is being sent.', revision: 'r3' })}
+        onDeleted={vi.fn()}
+      />,
+    );
+    const dialog = within(screen.getByRole('dialog'));
+    expect(await dialog.findByText('A push is being sent.')).toBeTruthy();
+    expect(dialog.queryByRole('textbox')).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'Delete scenario' })).toBeNull();
+  });
+
   it('says that a scenario that still holds containers is stopped first, while it stops too', () => {
     render(
       <ToastProvider>

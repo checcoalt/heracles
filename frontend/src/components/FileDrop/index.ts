@@ -1,2 +1,2 @@
-export { FileDrop, checkFile, formatBytes } from './FileDrop';
+export { FileDrop, checkFile } from './FileDrop';
 export type { FileDropProps } from './FileDrop';

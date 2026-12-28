@@ -1,8 +1,10 @@
 import { useId, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { CloseIcon, CollapseNavIcon, ExpandNavIcon, MenuIcon, type IconComponent } from '../../icons';
+import { Button } from '../../components';
 import { Logo } from './Logo';
 import './Sidebar.css';
+import { useStoredFlag } from '../../hooks/useStoredFlag';
 import { STORAGE_KEYS } from '../../storage/keys';
 
 export interface NavItem {
@@ -32,17 +34,6 @@ function Item({ to, label, icon: ItemIcon }: NavItem) {
   );
 }
 
-const STORAGE_KEY = STORAGE_KEYS.sidebarCollapsed;
-
-/** The collapsed choice saved in this browser; false when storage is unavailable. */
-function savedCollapsed(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
 /**
  * The app's navigation. Large windows show icons and names, and a button at the foot collapses it
  * to a rail of icons (remembered in this browser); medium windows always show the rail, whose names
@@ -51,24 +42,13 @@ function savedCollapsed(): boolean {
  * the column is expanded or collapsed.
  */
 export function Sidebar({ items, footer = [], forceCollapsed = false }: SidebarProps) {
-  const [saved, setCollapsed] = useState(savedCollapsed);
+  const [saved, setCollapsed] = useStoredFlag(STORAGE_KEYS.sidebarCollapsed, false);
   const collapsed = forceCollapsed || saved;
-  const toggle = () => {
-    setCollapsed((c) => {
-      try {
-        localStorage.setItem(STORAGE_KEY, String(!c));
-      } catch {
-        // A browser without storage still collapses, for this visit only.
-      }
-      return !c;
-    });
-  };
   // The compact bar's menu; it has no effect on wider windows, where the links always show.
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
   const label = collapsed ? 'Expand navigation' : 'Collapse navigation';
   const Icon = collapsed ? ExpandNavIcon : CollapseNavIcon;
-  const MenuToggleIcon = menuOpen ? CloseIcon : MenuIcon;
   const classes = ['hs-sidebar', collapsed && 'hs-sidebar--collapsed', menuOpen && 'is-menu-open']
     .filter(Boolean)
     .join(' ');
@@ -87,18 +67,17 @@ export function Sidebar({ items, footer = [], forceCollapsed = false }: SidebarP
       <div className="hs-sidebar__brand">
         <Logo />
         <span className="hs-sidebar__name">Heracles</span>
-        <button
-          type="button"
+        <Button
+          label="Menu"
+          icon={menuOpen ? CloseIcon : MenuIcon}
+          size="lg"
           className="hs-sidebar__menu"
           aria-expanded={menuOpen}
           aria-controls={menuId}
           onClick={() => {
             setMenuOpen((o) => !o);
           }}
-        >
-          <MenuToggleIcon className="hs-icon" aria-hidden />
-          Menu
-        </button>
+        />
       </div>
       <ul className="hs-sidebar__list" id={menuId}>
         {items.map((item) => (
@@ -121,7 +100,9 @@ export function Sidebar({ items, footer = [], forceCollapsed = false }: SidebarP
           aria-expanded={!collapsed}
           data-tip={label}
           data-tip-when="collapsed"
-          onClick={toggle}
+          onClick={() => {
+            setCollapsed(!saved);
+          }}
         >
           <Icon className="hs-icon" aria-hidden />
           <span className="hs-sidebar__label">{collapsed ? 'Expand' : 'Collapse'}</span>

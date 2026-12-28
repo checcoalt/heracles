@@ -7,8 +7,8 @@ describe('errorMessage', () => {
   });
 
   it('falls back for an empty error and for a value that is not an error', () => {
-    expect(errorMessage(new Error(''))).toBe('The server gave no reason.');
-    expect(errorMessage('boom')).toBe('The server gave no reason.');
-    expect(errorMessage(undefined)).toBe('The server gave no reason.');
+    expect(errorMessage(new Error(''))).toBe('The backend gave no reason.');
+    expect(errorMessage('boom')).toBe('The backend gave no reason.');
+    expect(errorMessage(undefined)).toBe('The backend gave no reason.');
   });
 });

@@ -27,9 +27,19 @@ it('goes to a level inside the app, without loading the page again', async () =>
   const router = app();
   render(<RouterProvider router={router} />);
   const link = screen.getByRole('link', { name: 'Docs' });
-  expect(link.getAttribute('title')).toBe('Docs');
+  expect(link.dataset.tip).toBeUndefined();
   await userEvent.click(link);
   expect(router.state.location.pathname).toBe('/docs');
+});
+
+it('gives a name too long for its slot a tooltip with all of it', () => {
+  vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.matches('.hs-crumbs__current') ? 200 : 100;
+  });
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(100);
+  render(<RouterProvider router={app()} />);
+  expect(screen.getByText('Page').dataset.tip).toBe('Page');
+  expect(screen.getByRole('link', { name: 'Docs' }).dataset.tip).toBeUndefined();
 });
 
 it('goes to a level folded into More the same way', async () => {

@@ -1,4 +1,4 @@
-import { Button, CodeBlock, Dialog, Skeleton, type CodeLanguage } from '../../components';
+import { CodeBlock, Dialog, Skeleton, type CodeLanguage } from '../../components';
 import { useResource } from '../../hooks/useResource';
 import { LoadFailedNotice } from '../loading/LoadFailed';
 
@@ -33,14 +33,7 @@ export function CodeDrawer({
   ...code
 }: LoadedCodeProps & { title: string; meta: string; onClose: () => void }) {
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={title}
-      variant="drawer"
-      meta={meta}
-      footer={(close) => <Button label="Close" onClick={close} />}
-    >
+    <Dialog open onClose={onClose} title={title} variant="drawer" meta={meta}>
       <LoadedCode {...code} />
     </Dialog>
   );

@@ -1,17 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { FileDrop, checkFile, formatBytes } from './FileDrop';
+import { FileDrop, checkFile } from './FileDrop';
 
 const file = (name: string, size = 10) => new File([new Uint8Array(size)], name);
 
 describe('FileDrop', () => {
-  it('formats sizes in binary units', () => {
-    expect(formatBytes(512)).toBe('512 B');
-    expect(formatBytes(3 * 1024 * 1024)).toBe('3.0 MiB');
-    expect(formatBytes(20 * 1024 * 1024)).toBe('20.0 MiB');
-  });
-
   it('checks the ending case-insensitively and the size', () => {
     expect(checkFile(file('a.TAR.GZ'), ['.tar.gz'])).toBeUndefined();
     expect(checkFile(file('a.zip'), ['.tar.gz'])).toContain('is not an archive');
@@ -47,5 +41,24 @@ describe('FileDrop', () => {
     );
     expect(screen.queryByRole('button', { name: 'Remove lab.tar.gz' })).toBeNull();
     expect(screen.getByRole('progressbar')).toBeTruthy();
+  });
+
+  it('can be cancelled until every byte is sent', async () => {
+    const onCancel = vi.fn();
+    const sending = (progress: number) => (
+      <FileDrop
+        label="Archive"
+        accept={['.tar.gz']}
+        file={file('lab.tar.gz')}
+        onFile={() => undefined}
+        progress={progress}
+        onCancel={onCancel}
+      />
+    );
+    const { rerender } = render(sending(0.9));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel upload' }));
+    expect(onCancel).toHaveBeenCalledOnce();
+    rerender(sending(1));
+    expect(screen.queryByRole('button', { name: 'Cancel upload' })).toBeNull();
   });
 });

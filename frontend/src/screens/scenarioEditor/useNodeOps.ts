@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ToastInput } from '../../components';
 import { runtimeInfo, type NodeState, type RunCalls } from '../../api/run';
 import type { NodeMetrics } from '../../api/generated/heracles/v1/control_pb';
+import { downloading } from '../../format/downloading';
 import { errorMessage } from '../../format/errorMessage';
 import type { NodeRuntimeInfo } from './config/MoreTabs';
 import type { Snapshot } from './dialogs/snapshots';
@@ -155,14 +156,8 @@ export function useNodeOps({
       restore: (node, name) => calls.restoreSnapshot(scenario, node, name),
     },
     onDownloadLogs: (node, tail) => {
-      calls.downloadLogs(scenario, node, tail).catch((e: unknown) => {
-        if (live.current)
-          latest.current.notify({
-            tone: 'danger',
-            text: `Could not download the log of ${node}.`,
-            detail: errorMessage(e),
-          });
-      });
+      calls.downloadLogs(scenario, node, tail);
+      notify({ text: downloading(`${node}.log`) });
     },
     runtimeOf: (node) => {
       if (!deployed) return undefined;

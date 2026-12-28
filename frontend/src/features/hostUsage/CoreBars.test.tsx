@@ -10,9 +10,9 @@ describe('CoreBars', () => {
       { index: 2, percent: 64.6 },
       { index: 3, percent: 30 },
     ];
-    render(<CoreBars cores={cores} />);
-    const bars = screen.getAllByTitle(/^Core /);
-    expect(bars.map((b) => b.title)).toEqual(['Core 0: 10%', 'Core 2: 65%', 'Core 3: 30%']);
+    const { container } = render(<CoreBars cores={cores} />);
+    const bars = [...container.querySelectorAll<HTMLElement>('[data-tip]')];
+    expect(bars.map((b) => b.dataset.tip)).toEqual(['Core 0: 10%', 'Core 2: 65%', 'Core 3: 30%']);
     expect(bars.map((b) => /height: (\d+%)/.exec(b.innerHTML)?.[1])).toEqual(['10%', '65%', '30%']);
     expect(screen.getByText('Busiest: core 2, 65%')).toBeTruthy();
   });

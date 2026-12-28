@@ -16,11 +16,14 @@ brief; the approved mockup is layout C of the Docker Manager canvas.
 - Tabs with counts: Containers, Images, Build cache, Volumes, Networks. Each list is a FilterBar
   (search, Owner, a state or use filter) over a Table whose bar holds the count and the kind's
   Prune on one line; selecting rows turns that line into the selection count and Remove.
+- Images of Heracles, first in the Images tab: the images it builds and runs its nodes from, with what
+  each one runs and whether it is built.
 
 ## Behavior
 
-- Clean up prunes the chosen kinds one after the other; closing is refused while one runs, a
-  failed kind does not stop the others, and the page lists the host again when the run ends. It keeps
+- The address holds the open tab and its filters; opening another tab starts without filters.
+- Clean up prunes the chosen kinds one after the other; closing is refused while one runs, Stop after
+  this step skips the kinds that have not started, a failed kind does not stop the others, and the page lists the host again when the run ends. It keeps
   the containers and networks of every scenario, stopped nodes included, and refuses the images while
   a scenario is being deployed: that step fails with the reason and can be retried.
 - Remove asks first; for a node of a running scenario it warns that the scenario goes on without it and
@@ -33,7 +36,7 @@ brief; the approved mockup is layout C of the Docker Manager canvas.
 
 ## Data
 
-`ControlService`: `ListDockerResources`, `PruneDocker` and `RemoveDockerResource`. Sizes are the
+`ControlService`: `GetConfig` for the names of the images of Heracles, `ListDockerResources`, `PruneDocker` and `RemoveDockerResource`. Sizes are the
 daemon's totals, so a layer that several images share counts once. A container or a network links to
 its scenario only when it belongs to this Heracles; any other one a Heracles made, by another
 instance on the same daemon or by a check of the host, says "Heracles". A network is in use while a live container is attached, as Docker counts it.

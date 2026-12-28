@@ -1,0 +1,50 @@
+/* The colors of code, in a block and in an editor. */
+.hs-tok--keyword {
+  color: var(--syntax-keyword);
+}
+
+.hs-tok--string {
+  color: var(--syntax-string);
+}
+
+.hs-tok--number {
+  color: var(--syntax-number);
+}
+
+/* Comments are italic too, so they read as comments without color. */
+.hs-tok--comment {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+
+.hs-tok--key {
+  color: var(--syntax-key);
+}
+
+.hs-tok--variable {
+  color: var(--syntax-variable);
+}
+
+.hs-tok--function {
+  color: var(--syntax-function);
+}
+
+.hs-tok--punctuation {
+  color: var(--syntax-punctuation);
+}
+
+/* Diff lines also keep their - and + signs. */
+.hs-tok--deleted {
+  color: var(--syntax-deleted);
+}
+
+.hs-tok--inserted {
+  color: var(--syntax-inserted);
+}
+
+@media (forced-colors: active) {
+  /* System colors only: the code reads as plain text, comments still italic. */
+  .hs-tok {
+    color: CanvasText;
+  }
+}

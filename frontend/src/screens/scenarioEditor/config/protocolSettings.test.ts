@@ -5,6 +5,7 @@ import {
   fieldsOf,
   inRole,
   newBinding,
+  portOf,
   protocolErrors,
   protocolLabel,
   settingError,
@@ -35,9 +36,9 @@ describe('protocol settings', () => {
     expect(fieldsOf(undefined, 'client')).toEqual([]);
   });
 
-  it('starts a binding in the first role with what it requires', () => {
+  it('starts a binding in the first role, with nothing set: the backend fills the defaults', () => {
     expect(newBinding(sample('canopen'))).toMatchObject({ role: 'slave', settings: {}, signals: [] });
-    expect(newBinding(sample('mqtt'))).toMatchObject({ role: 'broker', settings: { port: '1883' } });
+    expect(newBinding(sample('mqtt'))).toMatchObject({ role: 'broker', settings: {} });
     // Over plain http from another host the browser has no randomUUID.
     vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
     expect(newBinding(sample('mqtt')).id).toMatch(/^[0-9a-f]{32}$/);
@@ -54,6 +55,16 @@ describe('protocol settings', () => {
       role: 'broker',
       settings: { port: '1884' },
     });
+  });
+
+  it('gives the port a binding uses: its own, or the default of its role', () => {
+    const binding = newBinding(sample('modbus_tcp'));
+    expect(portOf(binding, SAMPLE_PROTOCOLS)).toBe('502');
+    expect(portOf({ ...binding, settings: { port: '1502' } }, SAMPLE_PROTOCOLS)).toBe('1502');
+    // The backend takes an empty value as unset.
+    expect(portOf({ ...binding, settings: { port: '' } }, SAMPLE_PROTOCOLS)).toBe('502');
+    expect(portOf(newBinding(sample('canopen')), SAMPLE_PROTOCOLS)).toBe('');
+    expect(portOf(binding, [])).toBe('');
   });
 
   it('unsets a setting emptied', () => {

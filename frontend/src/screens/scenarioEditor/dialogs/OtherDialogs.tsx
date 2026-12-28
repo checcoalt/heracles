@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Button, Checkbox, Dialog, Kbd, RadioGroup } from '../../../components';
+import { Checkbox, Dialog, Kbd, RadioGroup } from '../../../components';
 import { TOOLS } from '../drawings/types';
 import './dialogs.css';
 
@@ -19,19 +19,13 @@ export function DownloadLogsDialog({ node, onDownload, onClose }: DownloadLogsDi
       size="sm"
       title={`Download logs of ${node}`}
       onClose={onClose}
-      footer={(requestClose) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={requestClose} />
-          <Button
-            label="Download"
-            variant="primary"
-            onClick={() => {
-              onDownload(tail === 'all' ? undefined : Number(tail));
-              onClose();
-            }}
-          />
-        </>
-      )}
+      action={{
+        label: 'Download',
+        onClick: () => {
+          onDownload(tail === 'all' ? undefined : Number(tail));
+          onClose();
+        },
+      }}
     >
       <p className="sc-dlg__text">
         Saves the container log as <span className="sc-dlg__mono">{node}.log</span>.
@@ -73,19 +67,13 @@ export function SvgDialog({ onSave, onClose }: SvgDialogProps) {
       size="sm"
       title="Save canvas as SVG"
       onClose={onClose}
-      footer={(requestClose) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={requestClose} />
-          <Button
-            label="Save SVG"
-            variant="primary"
-            onClick={() => {
-              onSave({ scope, colors, drawings });
-              onClose();
-            }}
-          />
-        </>
-      )}
+      action={{
+        label: 'Save SVG',
+        onClick: () => {
+          onSave({ scope, colors, drawings });
+          onClose();
+        },
+      }}
     >
       <div className="sc-dlg__stack">
         <RadioGroup
@@ -150,19 +138,14 @@ function ConfirmDialog({
       size="sm"
       title={title}
       onClose={onClose}
-      footer={(requestClose) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={requestClose} autoFocus />
-          <Button
-            label={confirm}
-            variant="danger"
-            onClick={() => {
-              onConfirm();
-              onClose();
-            }}
-          />
-        </>
-      )}
+      action={{
+        label: confirm,
+        danger: true,
+        onClick: () => {
+          onConfirm();
+          onClose();
+        },
+      }}
     >
       <p className="sc-dlg__text">{children}</p>
     </Dialog>
@@ -279,13 +262,7 @@ const SHORTCUTS: readonly { title: string; keys: readonly Shortcut[] }[] = [
 /** The keyboard shortcuts of the editor, by where they work. */
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   return (
-    <Dialog
-      open
-      size="md"
-      title="Keyboard shortcuts"
-      onClose={onClose}
-      footer={(requestClose) => <Button label="Done" onClick={requestClose} autoFocus />}
-    >
+    <Dialog open size="md" title="Keyboard shortcuts" onClose={onClose}>
       <div className="sc-dlg__stack">
         {SHORTCUTS.map((g) => (
           <section key={g.title} aria-label={g.title}>

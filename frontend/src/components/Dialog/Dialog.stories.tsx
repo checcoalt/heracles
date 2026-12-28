@@ -12,10 +12,9 @@ const meta = {
     title: 'Delete dam-testbed?',
     size: 'sm',
     onClose: () => undefined,
-    footer: null,
     children: null,
   },
-  argTypes: { footer: { control: false }, children: { control: false } },
+  argTypes: { action: { control: false }, footer: { control: false }, children: { control: false } },
   parameters: { layout: 'fullscreen' },
 } satisfies Meta<typeof Dialog>;
 
@@ -40,25 +39,13 @@ export const Confirm: Story = {
           onClose={() => {
             setOpen(false);
           }}
-          footer={
-            <>
-              <Button
-                label="Cancel"
-                variant="ghost"
-                data-autofocus
-                onClick={() => {
-                  setOpen(false);
-                }}
-              />
-              <Button
-                label="Delete scenario"
-                variant="danger"
-                onClick={() => {
-                  setOpen(false);
-                }}
-              />
-            </>
-          }
+          action={{
+            label: 'Delete scenario',
+            danger: true,
+            onClick: () => {
+              setOpen(false);
+            },
+          }}
         >
           <p>The scenario, its 36 nodes and its captures are deleted. This cannot be undone.</p>
         </Dialog>
@@ -89,18 +76,12 @@ export const Dirty: Story = {
           onClose={() => {
             setOpen(false);
           }}
-          footer={(close) => (
-            <>
-              <Button label="Cancel" variant="ghost" onClick={close} />
-              <Button
-                label="Save node"
-                variant="primary"
-                onClick={() => {
-                  setOpen(false);
-                }}
-              />
-            </>
-          )}
+          action={{
+            label: 'Save node',
+            onClick: () => {
+              setOpen(false);
+            },
+          }}
         >
           <TextField
             label="Address of eth0"
@@ -152,12 +133,7 @@ export const SaveAndClose: Story = {
           onClose={() => {
             setOpen(false);
           }}
-          footer={(close) => (
-            <>
-              <Button label="Cancel" variant="ghost" onClick={close} />
-              <Button label="Save node" variant="primary" busy={saving} onClick={save} />
-            </>
-          )}
+          action={{ label: 'Save node', onClick: save }}
         >
           <TextField
             label="Address of eth0"
@@ -179,7 +155,7 @@ export const RichTitle: Story = {
     size: 'md',
     title: (
       <>
-        <span style={{ fontFamily: 'var(--type-data-family)' }}>src/files/plc/program.st</span>
+        <span>src/files/plc/program.st</span>
         <span
           aria-label="unsaved changes"
           style={{ color: 'var(--accent-fg)', marginLeft: 'var(--space-2)' }}
@@ -188,7 +164,6 @@ export const RichTitle: Story = {
         </span>
       </>
     ),
-    footer: <Button label="Close" />,
     children: <p>The editor body.</p>,
   },
 };
@@ -202,25 +177,30 @@ export const Busy: Story = {
     busyNote: 'Saving. The dialog closes when the node is saved.',
   },
   render: (args) => (
-    <Dialog
-      {...args}
-      footer={
-        <>
-          <Button label="Cancel" variant="ghost" />
-          <Button label="Save node" variant="primary" busy />
-        </>
-      }
-    >
+    <Dialog {...args} action={{ label: 'Save node', onClick: () => undefined }}>
       <TextField label="Address of eth0" mono defaultValue="10.0.1.20" />
     </Dialog>
   ),
+};
+
+/** The action cannot run yet: the reason is beside the buttons. */
+export const Blocked: Story = {
+  args: {
+    title: 'Link to a repository',
+    action: {
+      label: 'Link',
+      disabledReason: 'Find the repository and pick a folder first.',
+      onClick: () => undefined,
+    },
+    children: <TextField label="Repository" mono defaultValue="octo-lab/testbeds" />,
+  },
 };
 
 /** Long content: only the body scrolls; title and buttons stay. */
 export const LongContent: Story = {
   args: { title: 'Import report', size: 'lg' },
   render: (args) => (
-    <Dialog {...args} footer={<Button label="Close" variant="primary" />}>
+    <Dialog {...args}>
       {Array.from({ length: 30 }, (_, i) => (
         <p key={i}>{`node-${String(i + 1)}: imported with its interfaces, signals and settings.`}</p>
       ))}

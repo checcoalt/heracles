@@ -72,25 +72,3 @@ export function afterClose(group: readonly TerminalTab[], id: string): string | 
   if (at === -1) return undefined;
   return (group[at + 1] ?? group[at - 1])?.id;
 }
-
-/** The narrowest a group gets, in percent of the dock. */
-export const SPLIT_MIN = 20;
-export const SPLIT_MAX = 80;
-
-/** A split kept within its bounds. */
-export function clampSplit(percent: number): number {
-  return Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, Math.round(percent)));
-}
-
-/**
- * The split after a key on the splitter: the arrows move 2 percent, 10 with Shift; Home and End go
- * to the bounds. Undefined for any other key.
- */
-export function splitAfterKey(split: number, key: string, shift: boolean): number | undefined {
-  const step = shift ? 10 : 2;
-  if (key === 'ArrowLeft' || key === 'ArrowDown') return clampSplit(split - step);
-  if (key === 'ArrowRight' || key === 'ArrowUp') return clampSplit(split + step);
-  if (key === 'Home') return SPLIT_MIN;
-  if (key === 'End') return SPLIT_MAX;
-  return undefined;
-}

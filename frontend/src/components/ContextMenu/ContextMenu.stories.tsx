@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { useState } from 'react';
+import { useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { CopyIcon, SettingsIcon, TrashIcon } from '../../icons';
 import type { MenuEntry } from '../Menu';
-import { useContextMenu } from './ContextMenu';
+import { isContextMenuKey, useContextMenu, type ContextMenuSpec } from './ContextMenu';
 
 /** A small canvas with a node, a link and the background, each with its own context menu. */
 function Canvas() {
@@ -11,6 +11,21 @@ function Canvas() {
   const pick = (what: string) => () => {
     setLast(what);
   };
+  /** Opens a target's menu at the pointer, or at its bottom-left from the keyboard. */
+  const target = (spec: () => ContextMenuSpec) => ({
+    onContextMenu: (e: MouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      ctx.openAt(spec(), { x: e.clientX, y: e.clientY }, e.currentTarget);
+    },
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      if (!isContextMenuKey(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const r = e.currentTarget.getBoundingClientRect();
+      ctx.openAt(spec(), { x: r.left, y: r.bottom }, e.currentTarget);
+    },
+  });
   const nodeEntries: MenuEntry[] = [
     {
       kind: 'item',
@@ -56,7 +71,7 @@ function Canvas() {
           gap: 'var(--space-6)',
           minHeight: '14rem',
         }}
-        {...ctx.trigger(() => ({
+        {...target(() => ({
           label: 'Canvas actions',
           entries: [
             { kind: 'item', label: 'Paste here', shortcut: 'Ctrl+V', onSelect: pick('Paste') },
@@ -69,14 +84,14 @@ function Canvas() {
         <button
           type="button"
           style={{ ...box, height: 'fit-content', color: 'var(--text-primary)', font: 'inherit' }}
-          {...ctx.trigger(() => ({ label: 'Actions for plc-1', entries: nodeEntries }))}
+          {...target(() => ({ label: 'Actions for plc-1', entries: nodeEntries }))}
         >
           plc-1
         </button>
         <button
           type="button"
           style={{ ...box, height: 'fit-content', color: 'var(--text-primary)', font: 'inherit' }}
-          {...ctx.trigger(() => ({
+          {...target(() => ({
             label: 'Actions for the link from plc-1 to sw-1',
             title: 'Ethernet, plc-1 eth1 to sw-1 eth2',
             entries: [

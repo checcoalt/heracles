@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   Breadcrumb,
   Button,
+  ButtonLink,
   EmptyState,
   PageHeader,
   Pager,
@@ -18,7 +19,7 @@ import {
 import { CheckIcon, TutorialsIcon } from '../../icons';
 import { flattenCatalog, readingState, templateId } from './catalog';
 import { ChapterDiagram } from './ChapterDiagram';
-import { useTutorialProgress, type ProgressStorage } from './progress';
+import { markOpened, setDone, useTutorialProgress } from './progress';
 import { TryItCard } from './TryItCard';
 import { TryItDialog } from './TryItDialog';
 import type { CatalogChapter, ChapterContent, TutorialSectionMeta, TutorialTemplate } from './types';
@@ -53,7 +54,6 @@ export interface TutorialChapterPageProps {
   create: (s: { id: string; name: string; templateId: string }) => Promise<void>;
   /** Ids of the user's scenarios, so Try it proposes a free one. */
   taken: ReadonlySet<string>;
-  storage?: ProgressStorage;
 }
 
 interface Loaded {
@@ -82,11 +82,9 @@ function Chapter({
   loadTemplate,
   create,
   taken,
-  storage,
 }: TutorialChapterPageProps & { slug: string }) {
   const [trying, setTrying] = useState<TutorialTemplate>();
-  const progress = useTutorialProgress(storage);
-  const { markOpened } = progress;
+  const progress = useTutorialProgress();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -103,7 +101,7 @@ function Chapter({
   const ready = state.status === 'ready' && state.data !== undefined;
   useEffect(() => {
     if (ready) markOpened(slug);
-  }, [ready, slug, markOpened]);
+  }, [ready, slug]);
 
   const crumbs = [{ label: 'Tutorials', href: '/tutorials' }];
   if (state.status === 'loading') {
@@ -125,7 +123,7 @@ function Chapter({
         <EmptyState
           icon={TutorialsIcon}
           title={`There is no chapter called ${slug}`}
-          actions={<Button label="All tutorials" onClick={() => void navigate('/tutorials')} />}
+          actions={<ButtonLink label="All tutorials" to="/tutorials" />}
         >
           It may have been renamed in a newer version of the tutorials.
         </EmptyState>
@@ -145,8 +143,8 @@ function Chapter({
   if (!state.data) return null;
   const { chapter, content, doc } = state.data;
   const done = readingState(progress.chapters[chapter.slug]) === 'done';
-  const setDone = (value: boolean) => {
-    progress.setDone(chapter.slug, value);
+  const changeDone = (value: boolean) => {
+    setDone(chapter.slug, value);
     if (value) {
       toast({
         tone: 'success',
@@ -154,7 +152,7 @@ function Chapter({
         action: {
           label: 'Undo',
           onClick: () => {
-            progress.setDone(chapter.slug, false);
+            setDone(chapter.slug, false);
           },
         },
       });
@@ -170,13 +168,13 @@ function Chapter({
         actions={done ? <Tag label="Done" tone="success" icon={CheckIcon} /> : undefined}
       />
       <p className="sc-tut-subtitle">{chapter.subtitle}</p>
-      {!progress.available && (
+      {!progress.saved && (
         <p className="sc-tut-note">
           Progress is not saved in this browser: it lasts until you close this tab.
         </p>
       )}
       <ChapterBody doc={doc} images={content.images} loadTemplate={loadTemplate} onTry={setTrying} />
-      <ChapterEnd chapter={chapter} done={done} onDone={setDone} />
+      <ChapterEnd chapter={chapter} done={done} onDone={changeDone} />
       {trying && (
         <TryItDialog
           open
@@ -239,12 +237,7 @@ function ChapterBody({ doc, images, loadTemplate, onTry }: ChapterBodyProps) {
           <TableOfContents items={toc} current={current} collapsible />
         </div>
         <article className="sc-tut-chapter__prose">
-          <Prose
-            blocks={doc.blocks}
-            anchors
-            renderCode={renderCode}
-            renderLink={({ href, children }) => <Link to={href}>{children}</Link>}
-          />
+          <Prose blocks={doc.blocks} anchors renderCode={renderCode} />
         </article>
         {/* Wide: the scenario repeated short, then the contents following the scroll. */}
         <aside className="sc-tut-chapter__side" aria-label="Chapter tools">
@@ -297,11 +290,6 @@ function ChapterEnd({ chapter, done, onDone }: ChapterEndProps) {
         label="Other chapters"
         previous={chapter.prev && { href: `/tutorials/${chapter.prev.slug}`, label: chapter.prev.title }}
         next={chapter.next && { href: `/tutorials/${chapter.next.slug}`, label: chapter.next.title }}
-        renderLink={({ href, className, children }) => (
-          <Link className={className} to={href}>
-            {children}
-          </Link>
-        )}
       />
     </footer>
   );

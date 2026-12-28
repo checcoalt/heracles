@@ -1,4 +1,3 @@
-import { filterChip } from '../../features/lists/filterChip';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -9,51 +8,28 @@ import {
   FilterBar,
   List,
   ListRowSkeleton,
-  Menu,
   MultiCombobox,
   PageHeader,
   Select,
   useToast,
   type ActiveFilter,
   type ComboOption,
-  type LogLine,
 } from '../../components';
-import {
-  ArchiveIcon,
-  FolderRepoIcon,
-  GitHubLogo,
-  PlusIcon,
-  RestoreIcon,
-  ScenariosIcon,
-  UploadIcon,
-} from '../../icons';
-import {
-  DeleteDialog,
-  DuplicateDialog,
-  EditDetailsDialog,
-  ExportDialog,
-  ImportArchiveDialog,
-  ImportGitHubDialog,
-  ImportRepositoryDialog,
-  LogDrawer,
-  NewScenarioDialog,
-  RestoreDialog,
-  StopDialog,
-} from '../../features/scenarios/dialogs';
-import { filterScenarios, type ScenarioSort } from './filterScenarios';
-import { ScenarioRow } from './ScenarioRow';
+import { ApiError } from '../../api/errors';
+import { filterChip } from '../../features/lists/filterChip';
+import { NoMatches } from '../../features/lists/NoMatches';
+import { LoadFailed, StaleNotice } from '../../features/loading/LoadFailed';
 import type { ScenarioActions, ScenarioPhase, ScenarioSummary } from '../../features/scenarios/types';
-import { useOptionalGitHub } from '../../features/github';
+import { errorMessage } from '../../format/errorMessage';
+import { compareNames } from '../../format/names';
+import { count } from '../../format/plural';
 import { joinList, splitList, useQueryFilters } from '../../hooks/useQueryFilters';
 import { useResource } from '../../hooks/useResource';
-import { LoadFailed, StaleNotice } from '../../features/loading/LoadFailed';
-import { NoMatches } from '../../features/lists/NoMatches';
-import { isDeployed } from '../../features/scenarios/phase';
-import { ApiError } from '../../api/errors';
-import type { Removal } from '../../features/scenarios/dialogs/Confirm';
-import type { ImportCalls } from '../../features/scenarios/dialogs/repositories';
-import { errorMessage } from '../../format/errorMessage';
-import { count } from '../../format/plural';
+import { PlusIcon, ScenariosIcon } from '../../icons';
+import { filterScenarios, type ScenarioSort } from './filterScenarios';
+import { ImportMenu } from './ImportMenu';
+import { ScenarioDialogs, type DialogCalls, type OpenDialog } from './ScenarioDialogs';
+import { ScenarioRow } from './ScenarioRow';
 
 const PHASES: readonly { value: '' | ScenarioPhase; label: string }[] = [
   { value: '', label: 'Any state' },
@@ -78,54 +54,18 @@ const ALLOWED = { state: PHASES.map((p) => p.value), sort: SORTS.map((o) => o.va
 function typeOptions(scenarios: readonly ScenarioSummary[]): ComboOption[] {
   const types = new Map(scenarios.flatMap((s) => s.nodeTypes).map((t) => [t.type, t]));
   return [...types.values()]
-    .sort((a, b) => compareCategories(a.category, b.category) || a.label.localeCompare(b.label))
+    .sort((a, b) => compareCategories(a.category, b.category) || compareNames(a.label, b.label))
     .map((t) => ({ id: t.type, label: t.label, group: categoryLabel(t.category) }));
 }
 
-/** A change to a scenario; an undefined value removes the field. */
-type Change = { [K in keyof ScenarioSummary]?: ScenarioSummary[K] | undefined };
-
-/** `s` with `change` applied, dropping fields set to undefined. */
-function apply(s: ScenarioSummary, change: Change): ScenarioSummary {
-  const merged = Object.entries({ ...s, ...change }).filter(([, v]) => v !== undefined);
-  return Object.fromEntries(merged) as unknown as ScenarioSummary;
-}
-
-/** Which dialog is open, and for which scenario. */
-type Open =
-  | { kind: 'new' | 'archive' | 'repository' | 'github' | 'restore' }
-  | { kind: 'edit' | 'duplicate' | 'export' | 'delete' | 'stop' | 'log'; id: string };
-
-export interface ScenariosPageProps {
+export interface ScenariosPageProps extends DialogCalls {
   /** Lists every scenario with its state (ControlService.List). */
   load: () => Promise<readonly ScenarioSummary[]>;
-  /** Creates an empty scenario. */
-  create: (s: { id: string; name: string; description: string; icon: string }) => Promise<void>;
-  /** Saves a scenario's description and icon. */
-  edit: (s: ScenarioSummary, v: { description: string; icon: string }) => Promise<unknown>;
-  /** Copies a scenario under a new id and name. */
-  duplicate: (id: string, copy: { id: string; name: string }) => Promise<void>;
-  /** Reads what deleting a scenario would lose. */
-  inspectRemoval: (id: string) => Promise<Removal>;
-  /** Moves a scenario to the trash at the revision confirmed. */
-  remove: (id: string, revision: string) => Promise<void>;
-  /** Downloads a scenario as an archive. */
-  exportArchive: (id: string, includeSecrets: boolean) => Promise<void>;
   /** Deploys a scenario; resolves when its start is over, however it went. */
   deploy: (s: ScenarioSummary) => Promise<void>;
-  /** Stops a scenario and removes its nodes; cancels a deploy that is starting. */
-  stop: (id: string) => Promise<void>;
   resume: (id: string) => Promise<void>;
-  /** Reads the log of a scenario's last deploy (DownloadDeployLog). */
-  deployLog: (id: string) => Promise<readonly LogLine[] | undefined>;
-  /** Saves a deploy log as a file. */
-  saveDeployLog: (id: string, log: readonly LogLine[]) => void;
-  /** The imports: an archive, a local repository, GitHub, the trash. */
-  imports: ImportCalls;
   /** How often the list refreshes, so a phase that changes elsewhere shows; 5 s when left out. */
   pollMs?: number;
-  /** Whether a GitHub account is signed in, for Import from GitHub. */
-  githubSignedIn?: boolean;
 }
 
 /**
@@ -133,42 +73,15 @@ export interface ScenariosPageProps {
  * filter, "contains all of" over node types, and sort. An action shows at once and the next read
  * of the list confirms it.
  */
-export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...calls }: ScenariosPageProps) {
-  const github = useOptionalGitHub();
+export function ScenariosPage({ load, pollMs = 5000, ...calls }: ScenariosPageProps) {
   const navigate = useNavigate();
   const toast = useToast();
   const list = useResource(load, pollMs);
   const scenarios = useMemo(() => list.data ?? [], [list.data]);
-  // What an action just did shows at once; the next read of the list confirms it.
-  const setScenarios = (change: (current: readonly ScenarioSummary[]) => readonly ScenarioSummary[]) => {
-    list.setData((current) => change(current ?? []));
-  };
-  const [open, setOpen] = useState<Open | null>(null);
-  const close = () => {
-    setOpen(null);
-  };
-  const taken = useMemo(() => new Set(scenarios.map((s) => s.id)), [scenarios]);
-  const current = open && 'id' in open ? scenarios.find((s) => s.id === open.id) : undefined;
-  const openScenario = (id: string) => ({
-    label: 'Open',
-    onClick: () => {
-      void navigate(`/scenarios/${id}`);
-    },
-  });
-  const add = (id: string, name: string, extra: Change = {}) => {
-    const fresh: ScenarioSummary = {
-      id,
-      name,
-      nodeTypes: [],
-      links: 0,
-      revision: 'r1',
-      phase: 'stopped',
-      updatedAt: new Date().toISOString(),
-    };
-    setScenarios((list) => [apply(fresh, extra), ...list.filter((s) => s.id !== id)]);
-  };
-  const patch = (id: string, change: Change) => {
-    setScenarios((list) => list.map((s) => (s.id === id ? apply(s, change) : s)));
+  const [open, setOpen] = useState<OpenDialog | null>(null);
+  /** Shows the phase an action leads to at once; the next read of the list confirms it. */
+  const showPhase = (id: string, phase: ScenarioPhase) => {
+    list.setData((current) => current?.map((s) => (s.id === id ? { ...s, phase } : s)));
   };
   // The filters live in the address, so a reload, Back or a shared link shows the same list.
   const [query, setQuery] = useQueryFilters(NO_FILTERS, ALLOWED);
@@ -233,7 +146,7 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
     onDeploy: (id) => {
       const s = scenarios.find((x) => x.id === id);
       if (!s) return;
-      patch(id, { phase: 'starting', failure: undefined });
+      showPhase(id, 'starting');
       say(`Deploying ${s.name}.`);
       run(calls.deploy(s), `Could not deploy ${s.name}.`, id);
     },
@@ -241,11 +154,11 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
       setOpen({ kind: 'stop', id });
     },
     onResume: (id) => {
-      patch(id, { phase: 'running' });
+      showPhase(id, 'running');
       run(calls.resume(id), `Could not resume ${name(id)}.`);
     },
     onCancel: (id) => {
-      patch(id, { phase: 'stopping', deploy: undefined });
+      showPhase(id, 'stopping');
       say(`Cancelling the deploy of ${name(id)}. Nodes already started are stopped.`);
       run(calls.stop(id), `Could not cancel the deploy of ${name(id)}.`);
     },
@@ -253,7 +166,8 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
       setOpen({ kind: 'log', id });
     },
     onEdit: (id) => {
-      setOpen({ kind: 'edit', id });
+      const scenario = scenarios.find((s) => s.id === id);
+      if (scenario) setOpen({ kind: 'edit', scenario });
     },
     onDuplicate: (id) => {
       setOpen({ kind: 'duplicate', id });
@@ -293,51 +207,13 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
     <div className="hs-page">
       <PageHeader
         title="Scenarios"
-        summary={`${count(scenarios.length, 'scenario')}, ${String(running)} running`}
+        summary={list.data && `${count(scenarios.length, 'scenario')}, ${String(running)} running`}
         actions={
           <>
-            <Menu
-              label="Import"
-              icon={UploadIcon}
-              entries={[
-                {
-                  kind: 'item',
-                  label: 'Archive',
-                  icon: ArchiveIcon,
-                  description: 'A .tar.gz exported from Heracles',
-                  onSelect: () => {
-                    setOpen({ kind: 'archive' });
-                  },
-                },
-                {
-                  kind: 'item',
-                  label: 'Git repository on this machine',
-                  icon: FolderRepoIcon,
-                  description: 'A scenario folder in a local clone',
-                  onSelect: () => {
-                    setOpen({ kind: 'repository' });
-                  },
-                },
-                {
-                  kind: 'item',
-                  label: 'GitHub',
-                  icon: GitHubLogo,
-                  description: 'A repository your account can read',
-                  onSelect: () => {
-                    setOpen({ kind: 'github' });
-                  },
-                },
-                { kind: 'separator' },
-                {
-                  kind: 'item',
-                  label: 'Restore a deleted scenario',
-                  icon: RestoreIcon,
-                  description: 'From the trash',
-                  onSelect: () => {
-                    setOpen({ kind: 'restore' });
-                  },
-                },
-              ]}
+            <ImportMenu
+              onChoose={(kind) => {
+                setOpen({ kind });
+              }}
             />
             {newButton}
           </>
@@ -424,162 +300,15 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
           )}
         </>
       )}
-      {open?.kind === 'new' && (
-        <NewScenarioDialog
-          open
-          onClose={close}
-          taken={taken}
-          onCreated={async (v) => {
-            await calls.create(v);
-            close();
-            list.reload();
-            add(v.id, v.name, { description: v.description || undefined, icon: v.icon || undefined });
-            toast({ tone: 'success', text: `Created ${v.name}.`, action: openScenario(v.id) });
+      {open && (
+        <ScenarioDialogs
+          open={open}
+          onClose={() => {
+            setOpen(null);
           }}
-        />
-      )}
-      {open &&
-        ['archive', 'repository', 'github', 'restore'].includes(open.kind) &&
-        (() => {
-          const props = {
-            open: true,
-            onClose: close,
-            taken,
-            calls: calls.imports,
-            onImported: (v: { id: string; name: string; replaced: boolean; ignored?: readonly string[] }) => {
-              close();
-              list.reload();
-              if (!v.replaced) add(v.id, v.name);
-              toast({
-                tone: 'success',
-                text: v.replaced
-                  ? `Replaced ${v.id} with the imported scenario.`
-                  : `Imported ${v.name} as ${v.id}.`,
-                ...(v.ignored?.length && {
-                  detail: `Left out ${count(v.ignored.length, 'file')} macOS added to the archive: ${v.ignored.join(', ')}.`,
-                }),
-                action: openScenario(v.id),
-              });
-            },
-          };
-          if (open.kind === 'archive') return <ImportArchiveDialog {...props} />;
-          if (open.kind === 'repository')
-            return <ImportRepositoryDialog {...props} inspect={calls.inspectRemoval} />;
-          if (open.kind === 'github')
-            return (
-              <ImportGitHubDialog
-                {...props}
-                inspect={calls.inspectRemoval}
-                signedIn={github ? github.session.status === 'authorized' : githubSignedIn}
-                {...(github
-                  ? {
-                      onSignIn: () => {
-                        github.signIn();
-                      },
-                    }
-                  : {})}
-              />
-            );
-          return <RestoreDialog {...props} />;
-        })()}
-      {current && open?.kind === 'edit' && (
-        <EditDetailsDialog
-          open
-          onClose={close}
-          scenario={current}
-          iconId={current.icon ?? ''}
-          onSaved={async (v) => {
-            await calls.edit(current, { description: v.description, icon: v.icon });
-            close();
-            list.reload();
-            patch(current.id, {
-              description: v.description || undefined,
-              icon: v.icon || undefined,
-            });
-            say(`Saved the details of ${v.name}.`);
-          }}
-        />
-      )}
-      {current && open?.kind === 'duplicate' && (
-        <DuplicateDialog
-          open
-          onClose={close}
-          scenario={current}
-          taken={taken}
-          onDuplicated={async (v) => {
-            await calls.duplicate(current.id, v);
-            close();
-            list.reload();
-            add(v.id, v.name, {
-              description: current.description,
-              icon: current.icon,
-              nodeTypes: current.nodeTypes,
-              links: current.links,
-              revision: 'r1',
-            });
-            toast({
-              tone: 'success',
-              text: `Duplicated ${current.name} as ${v.id}.`,
-              action: openScenario(v.id),
-            });
-          }}
-        />
-      )}
-      {current && open?.kind === 'export' && (
-        <ExportDialog
-          open
-          onClose={close}
-          scenario={current}
-          onExported={async (file, includeSecrets) => {
-            await calls.exportArchive(current.id, includeSecrets);
-            close();
-            toast({ text: `Downloading ${file}: your browser shows the progress.` });
-          }}
-        />
-      )}
-      {current && open?.kind === 'delete' && (
-        <DeleteDialog
-          open
-          onClose={close}
-          scenario={current}
-          inspect={calls.inspectRemoval}
-          onDeleted={async (revision) => {
-            // The backend deletes only what is not deployed: a live scenario is stopped first.
-            if (isDeployed(current.phase)) await calls.stop(current.id);
-            await calls.remove(current.id, revision);
-            close();
-            setScenarios((list) => list.filter((s) => s.id !== current.id));
-            toast({
-              tone: 'success',
-              text: `Deleted ${current.name}.`,
-              detail: 'Restore it from Import, Restore a deleted scenario.',
-            });
-          }}
-        />
-      )}
-      {current && open?.kind === 'stop' && (
-        <StopDialog
-          open
-          onClose={close}
-          scenario={current}
-          onStopped={async () => {
-            await calls.stop(current.id);
-            close();
-            list.reload();
-            patch(current.id, { phase: 'stopped' });
-            say(`Stopped ${current.name}.`);
-          }}
-        />
-      )}
-      {current && open?.kind === 'log' && (
-        <LogDrawer
-          open
-          onClose={close}
-          scenario={current}
-          load={calls.deployLog}
-          onDownload={(log) => {
-            calls.saveDeployLog(current.id, log);
-          }}
+          scenarios={scenarios}
+          calls={calls}
+          onChanged={list.reload}
         />
       )}
     </div>

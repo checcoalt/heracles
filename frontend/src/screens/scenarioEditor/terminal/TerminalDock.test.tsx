@@ -150,17 +150,20 @@ describe('TerminalDock tabs', () => {
     );
   });
 
-  it('resizes the groups from the splitter with the arrows, Shift for a larger step', async () => {
-    render(<Dock initial={{ second: ['plc-1-shell'] }} />);
-    const splitter = screen.getByRole('separator', { name: 'Resize the groups' });
-    expect(splitter.getAttribute('aria-valuenow')).toBe('50');
-    splitter.focus();
+  it('shares the width between the groups from the line between them, and halves it on a double click', async () => {
+    render(<Dock initial={{ second: ['plc-1-shell'], split: 40 }} />);
+    const handle = screen.getByRole('separator', { name: 'Resize the groups' });
+    expect(handle.getAttribute('aria-valuenow')).toBe('40');
+    handle.focus();
+    // In percent of the dock, not in pixels.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
     await userEvent.keyboard('{ArrowRight}');
-    expect(splitter.getAttribute('aria-valuenow')).toBe('52');
-    await userEvent.keyboard('{Shift>}{ArrowLeft}{/Shift}');
-    expect(splitter.getAttribute('aria-valuenow')).toBe('42');
+    expect(handle.getAttribute('aria-valuenow')).toBe('42');
+    vi.restoreAllMocks();
     await userEvent.keyboard('{End}');
-    expect(splitter.getAttribute('aria-valuenow')).toBe('80');
+    expect(handle.getAttribute('aria-valuenow')).toBe('80');
+    fireEvent.doubleClick(handle);
+    expect(handle.getAttribute('aria-valuenow')).toBe('50');
   });
 
   it('drops a dragged node tab beside the only group', () => {
@@ -362,6 +365,20 @@ describe('TerminalDock log tools', () => {
     const [name, text] = onDownload.mock.calls[0] as [string, string];
     expect(name).toBe('deploy.log');
     expect(text.split('\n')[0]).toBe('14:02:11.204 INFO  [orchestration] "starting signal bus"');
+  });
+
+  it('downloads the whole log of a node from the backend, or the lines kept once it is gone', async () => {
+    const onDownload = vi.fn();
+    const onDownloadNodeLog = vi.fn();
+    const { rerender } = render(<Dock onDownload={onDownload} onDownloadNodeLog={onDownloadNodeLog} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'plc-1 logs' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Download the full log' }));
+    expect(onDownloadNodeLog).toHaveBeenCalledExactlyOnceWith('plc-1');
+    expect(onDownload).not.toHaveBeenCalled();
+    rerender(<Dock onDownload={onDownload} />);
+    expect(screen.queryByRole('button', { name: 'Download the full log' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Download the lines kept' }));
+    expect(onDownload).toHaveBeenCalledExactlyOnceWith('plc-1-logs.log', expect.stringContaining('Modbus'));
   });
 });
 

@@ -18,6 +18,7 @@ import {
   useNamedIcon,
   type CatalogIcon,
 } from '../../icons';
+import { ControlBox } from '../Field';
 import { SegmentedControl } from '../SegmentedControl';
 import { Progress } from '../Progress';
 import './IconPicker.css';
@@ -187,7 +188,7 @@ export function IconPicker({ label, value, onChange }: IconPickerProps) {
         aria-label={`Choose the ${label.toLowerCase()}`}
         className="hs-iconpicker__layer"
       >
-        <div className="hs-control">
+        <ControlBox>
           <span className="hs-control__affix">
             <SearchIcon className="hs-icon" aria-hidden />
           </span>
@@ -208,7 +209,7 @@ export function IconPicker({ label, value, onChange }: IconPickerProps) {
             }}
             onKeyDown={onKey}
           />
-        </div>
+        </ControlBox>
         <SegmentedControl
           label="Show"
           hideLabel

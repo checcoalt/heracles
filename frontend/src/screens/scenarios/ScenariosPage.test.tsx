@@ -128,7 +128,72 @@ describe('ScenariosPage', { timeout: 20_000 }, () => {
   });
 });
 
+const plant: ScenarioSummary = {
+  id: 'plant',
+  name: 'Plant',
+  nodeTypes: [],
+  links: 0,
+  phase: 'stopped',
+  revision: 'r1',
+  updatedAt: '2026-12-25T10:00:00Z',
+};
+
+/** Chooses an action from a scenario's menu. */
+async function choose(scenario: string, action: string) {
+  await userEvent.click(screen.getByRole('button', { name: `Actions for ${scenario}` }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: action, hidden: true }));
+}
+
 describe('ScenariosPage and the backend', () => {
+  it('counts the scenarios only once it has read them', async () => {
+    const load = vi
+      .fn<() => Promise<readonly ScenarioSummary[]>>()
+      .mockRejectedValueOnce(new Error('Down.'))
+      .mockResolvedValue(SAMPLE_SCENARIOS);
+    await renderPage({ load });
+    expect(screen.queryByText(/^0 scenarios/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(
+      await screen.findByText(new RegExp(`^${String(SAMPLE_SCENARIOS.length)} scenarios, `), {
+        selector: 'p',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('saves the details at the revision they were opened at, not one read since', async () => {
+    const edit = vi.fn(() => Promise.resolve());
+    const load = vi.fn(() => Promise.resolve([{ ...plant, revision: `r${String(load.mock.calls.length)}` }]));
+    await renderPage({ load, edit, pollMs: 20 });
+    await choose('Plant', 'Edit details');
+    const reads = load.mock.calls.length;
+    await waitFor(() => {
+      expect(load.mock.calls.length).toBeGreaterThan(reads + 2);
+    });
+    const dialog = screen.getByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/^Description/), 'Mine');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save details' }));
+    const [at] = edit.mock.calls[0] as unknown as [ScenarioSummary];
+    expect(Number(at.revision.slice(1))).toBeLessThanOrEqual(reads);
+  });
+
+  it('stops a paused scenario from its menu', async () => {
+    const stop = vi.fn(() => Promise.resolve());
+    await renderPage({ load: () => Promise.resolve([{ ...plant, phase: 'paused' as const }]), stop });
+    await choose('Plant', 'Stop');
+    await userEvent.click(screen.getByRole('button', { name: 'Stop scenario' }));
+    expect(stop).toHaveBeenCalledWith('plant');
+  });
+
+  it('says a scenario taken from the trash was restored', async () => {
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Import' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Restore a deleted/, hidden: true }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(await within(dialog).findByRole('radio', { name: /mqtt-old/ }, { timeout: 3000 }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Restore' }));
+    expect(await screen.findByText('Restored mqtt-old.', { selector: 'p' }, { timeout: 3000 })).toBeTruthy();
+  });
+
   it('says why the list did not load and reads it again on Retry', async () => {
     const load = vi
       .fn<() => Promise<readonly ScenarioSummary[]>>()
@@ -207,5 +272,23 @@ describe('ScenariosPage and the backend', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Show problems' }));
     expect(router.state.location.pathname).toBe('/scenarios/dnp3-substation');
     expect(router.state.location.search).toBe('?panel=problems');
+  });
+
+  it('has the browser download an exported scenario, without its secrets unless asked', async () => {
+    const exportArchive = vi.fn();
+    await renderPage({ exportArchive });
+    const trigger = screen.getByRole('button', { name: 'Actions for DNP3 substation' });
+    await userEvent.click(trigger);
+    const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
+    if (!menu) throw new Error('no menu');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^Export/, hidden: true }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Export' }));
+    expect(exportArchive).toHaveBeenCalledExactlyOnceWith('dnp3-substation', false);
+    expect(
+      await screen.findByText('Downloading dnp3-substation.tar.gz: your browser shows the progress.', {
+        selector: 'p',
+      }),
+    ).toBeTruthy();
   });
 });

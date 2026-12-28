@@ -8,15 +8,12 @@
   padding: var(--space-3) var(--space-8);
   border-bottom: var(--size-border-thin) solid var(--border-divider);
   background: var(--bg-canvas);
-  font-family: var(--type-body-family);
 }
 
 .sc-site-bar__name {
   margin: 0;
   color: var(--text-primary);
-  font-size: var(--type-h3-size);
-  font-weight: var(--weight-semibold);
-  line-height: var(--type-h3-line);
+  font: var(--type-h3);
 }
 
 .sc-site-bar__part {
@@ -29,8 +26,7 @@
   align-items: center;
   gap: var(--space-1);
   color: var(--text-link);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .sc-site-bar__repo .hs-icon {

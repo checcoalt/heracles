@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { percent } from './percent';
+import { percent, wholePercent } from './percent';
 
 describe('percent', () => {
   it('writes the share of the maximum', () => {
@@ -14,5 +14,12 @@ describe('percent', () => {
   it('is 0% when there is no maximum', () => {
     expect(percent(3, 0)).toBe('0%');
     expect(percent(3, Number.NaN)).toBe('0%');
+  });
+});
+
+describe('wholePercent', () => {
+  it('rounds to a whole number', () => {
+    expect(wholePercent(41.6)).toBe('42%');
+    expect(wholePercent(0)).toBe('0%');
   });
 });

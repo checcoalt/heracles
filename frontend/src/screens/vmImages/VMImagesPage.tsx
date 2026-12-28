@@ -1,10 +1,10 @@
 import type { CheckResult } from '../../features/diagnostics/types';
 import { filterChip } from '../../features/lists/filterChip';
-import { useMemo, useRef, useState, type DragEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import {
   Banner,
   Button,
+  ButtonLink,
   EmptyState,
   FilterBar,
   List,
@@ -49,6 +49,7 @@ import {
   type UseFilter,
 } from './library';
 import type { ImageUser, Role, VMImage, VMLibrary, Verdict } from './types';
+import type { SendFile, Uploads } from './uploads';
 import { UserList } from './UserList';
 import './VMImagesPage.css';
 import { errorMessage } from '../../format/errorMessage';
@@ -58,6 +59,7 @@ import { useCopy } from '../../hooks/useCopy';
 import { useResource } from '../../hooks/useResource';
 import { useReturnFocus } from '../../hooks/useReturnFocus';
 import { NoMatches } from '../../features/lists/NoMatches';
+import { compareNames } from '../../format/names';
 
 export interface VMImagesPageProps {
   /** Lists the library and the disk it lives on. */
@@ -72,10 +74,9 @@ export interface VMImagesPageProps {
    * Asks the backend to take a file under a name, rejecting with why it does not; resolves to what
    * sends its bytes, reporting the share sent (0 to 1), until the signal cancels it.
    */
-  upload: (
-    file: File,
-    name: string,
-  ) => Promise<(progress: (share: number) => void, signal: AbortSignal) => Promise<unknown>>;
+  upload: (file: File, name: string) => Promise<SendFile>;
+  /** The uploads that run, kept while the app is open. */
+  uploads: Uploads;
   /** Deletes one image. */
   remove: (name: string) => Promise<void>;
 }
@@ -105,13 +106,6 @@ type Sort = 'name' | 'size' | 'recent';
 const NO_FILTERS = { q: '', usable: '', use: '', sort: 'name' };
 const ALLOWED = { use: ['', 'used', 'unused'], sort: ['name', 'size', 'recent'] };
 
-/** A running upload, shown above the list and as a row the listing does not have yet. */
-interface Job {
-  row: VMImage;
-  share: number;
-  abort: AbortController;
-}
-
 /** The My Nodes editor for a new vm type, with this file chosen as its disk or kernel. */
 export function newTypeHref(name: string): string {
   return `/my-nodes/new?vm=${encodeURIComponent(name)}`;
@@ -122,7 +116,7 @@ function sorted(images: readonly VMImage[], sort: Sort): VMImage[] {
   const out = [...images];
   if (sort === 'size') out.sort((a, b) => b.sizeBytes - a.sizeBytes);
   else if (sort === 'recent') out.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
-  else out.sort((a, b) => a.name.localeCompare(b.name));
+  else out.sort((a, b) => compareNames(a.name, b.name));
   return out;
 }
 
@@ -137,10 +131,17 @@ function placeholder(file: File, name: string, verdict: Verdict | undefined): VM
  * as, who uses it, and room on the disk for the next upload. Node types are made in My Nodes; a
  * row's New VM node type opens that editor with the file chosen.
  */
-export function VMImagesPage({ load, loadUsers, checkKvm, inspect, upload, remove }: VMImagesPageProps) {
+export function VMImagesPage({
+  load,
+  loadUsers,
+  checkKvm,
+  inspect,
+  upload,
+  uploads,
+  remove,
+}: VMImagesPageProps) {
   const toast = useToast();
   const copy = useCopy();
-  const navigate = useNavigate();
   const {
     data: lib = null,
     setData: setLib,
@@ -179,7 +180,7 @@ export function VMImagesPage({ load, loadUsers, checkKvm, inspect, upload, remov
   const setSort = (next: Sort) => {
     setQuery({ sort: next });
   };
-  const [jobs, setJobs] = useState<readonly Job[]>([]);
+  const jobs = useSyncExternalStore(uploads.subscribe, uploads.list);
   const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
   const [uploadFile, setUploadFile] = useState<File | null | undefined>(undefined);
   const [toDelete, setToDelete] = useState<VMImage | null>(null);
@@ -189,41 +190,40 @@ export function VMImagesPage({ load, loadUsers, checkKvm, inspect, upload, remov
 
   const { remember, restore } = useReturnFocus(() => listRef.current);
 
-  const setJob = (name: string, change: Partial<Job> | null) => {
-    setJobs((all) =>
-      change === null
-        ? all.filter((j) => j.row.name !== name)
-        : all.map((j) => (j.row.name === name ? { ...j, ...change } : j)),
-    );
-  };
-
   /** Has the backend take one file, rejecting with why it does not; then closes the dialog and sends it. */
   const startUpload = async (file: File, name: string, verdict: Verdict | undefined) => {
+    // The backend refuses only the names already in the library.
+    if (uploads.list().some((u) => u.row.name === name))
+      throw new Error(`${name} is being uploaded already.`);
     const send = await upload(file, name);
     setUploadFile(undefined);
     restore();
     void sendFile(send, placeholder(file, name, verdict));
   };
 
-  /** Sends one file; its row appears at once and the list is read again when it ends. */
-  const sendFile = async (send: Awaited<ReturnType<typeof upload>>, row: VMImage) => {
+  /** Sends one file and says how it went; its row is there from the start. */
+  const sendFile = async (send: SendFile, row: VMImage) => {
     const { name } = row;
-    const abort = new AbortController();
-    setJobs((all) => [...all, { row, share: 0, abort }]);
     try {
-      await send((share) => {
-        setJob(name, { share });
-      }, abort.signal);
+      const end = await uploads.start(row, send);
+      if (end === 'cancelled') {
+        toast({ text: `Upload of ${name} cancelled.` });
+        return;
+      }
+      // Its row stays until the next listing brings the real one.
+      setLib((l) => l && { ...l, images: [...l.images.filter((i) => i.name !== name), row] });
       toast({ tone: 'success', text: `Uploaded ${name}.` });
-      setLib((cur) => (cur ? { ...cur, images: [...cur.images.filter((i) => i.name !== name), row] } : cur));
-      reloadImages();
     } catch (e) {
-      if (abort.signal.aborted) toast({ text: `Upload of ${name} cancelled.` });
-      else toast({ tone: 'danger', text: `Could not upload ${name}.`, detail: errorMessage(e) });
-    } finally {
-      setJob(name, null);
+      toast({ tone: 'danger', text: `Could not upload ${name}.`, detail: errorMessage(e) });
     }
   };
+
+  // An upload that ended, started here or on an earlier visit, is in the listing.
+  const uploading = useRef(jobs.length);
+  useEffect(() => {
+    if (jobs.length < uploading.current) reloadImages();
+    uploading.current = jobs.length;
+  }, [jobs, reloadImages]);
 
   const startDelete = async (i: VMImage) => {
     setToDelete(null);
@@ -387,7 +387,7 @@ export function VMImagesPage({ load, loadUsers, checkKvm, inspect, upload, remov
         </span>
         <span
           className={first && !i.unreadable ? 'sc-vm-status__icon' : 'sc-vm-status__icon is-warning'}
-          title={word}
+          data-tip={word}
         >
           <StatusIcon className="hs-icon" aria-hidden />
           <span className="hs-visually-hidden">{word}</span>
@@ -407,15 +407,7 @@ export function VMImagesPage({ load, loadUsers, checkKvm, inspect, upload, remov
           }}
         />
       ) : bootable ? (
-        <Button
-          label="New VM node type"
-          size="sm"
-          icon={PlusIcon}
-          collapsible
-          onClick={() => {
-            void navigate(newTypeHref(i.name));
-          }}
-        />
+        <ButtonLink label="New VM node type" to={newTypeHref(i.name)} size="sm" icon={PlusIcon} collapsible />
       ) : null;
     const busyWord = uploading ? 'Uploading' : removing ? 'Deleting' : undefined;
     return (
@@ -511,9 +503,7 @@ export function VMImagesPage({ load, loadUsers, checkKvm, inspect, upload, remov
         <Banner
           tone={kvm.data?.status === 'warning' ? 'warning' : 'info'}
           title={kvm.data?.status === 'warning' ? 'vm nodes may not start with KVM.' : 'KVM is not verified.'}
-          actions={
-            <Button label="Open Diagnostics" size="sm" onClick={() => void navigate('/diagnostics')} />
-          }
+          actions={<ButtonLink label="Open Diagnostics" to="/diagnostics" size="sm" />}
         >
           {kvm.data?.detail ?? kvm.failure}
         </Banner>
@@ -579,7 +569,7 @@ export function VMImagesPage({ load, loadUsers, checkKvm, inspect, upload, remov
                   size="sm"
                   variant="ghost"
                   onClick={() => {
-                    j.abort.abort();
+                    uploads.cancel(j.row.name);
                   }}
                 />
               }

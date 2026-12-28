@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Menu } from '../Menu';
+import { Tab } from './Tab';
 import './Tabs.css';
 
 export interface TabItem {
@@ -108,15 +109,11 @@ export function Tabs({ label, tabs, selected, onSelect }: TabsProps) {
           {tabs.map((t) => {
             const isSel = t.id === selected;
             return (
-              <button
+              <Tab
                 key={t.id}
-                type="button"
-                role="tab"
                 id={`${base}-tab-${t.id}`}
-                className="hs-tab"
-                aria-selected={isSel}
+                selected={isSel}
                 aria-controls={`${base}-panel`}
-                tabIndex={isSel ? 0 : -1}
                 hidden={overflow.includes(t.id)}
                 onClick={() => {
                   onSelect(t.id);
@@ -132,7 +129,7 @@ export function Tabs({ label, tabs, selected, onSelect }: TabsProps) {
                     {t.count}
                   </span>
                 )}
-              </button>
+              </Tab>
             );
           })}
         </div>

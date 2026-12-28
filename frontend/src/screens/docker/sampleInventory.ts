@@ -117,6 +117,12 @@ export const SAMPLE_INVENTORY: DockerInventory = {
       node: 'attacker',
     },
   ],
+  ownImages: [
+    { id: 'runner', ref: 'heracles/node-runner:latest' },
+    { id: 'openplc', ref: 'heracles/openplc-runner:latest' },
+    { id: 'network', ref: 'heracles/network:latest' },
+    { id: 'qemu', ref: 'heracles/qemu-runner:latest' },
+  ],
   images: [
     {
       id: 'sha256:a41f0c92e7b1d3',
@@ -263,6 +269,7 @@ const NO_SPACE = { sizeBytes: 0, reclaimableBytes: 0 };
 export const EMPTY_INVENTORY: DockerInventory = {
   containers: [],
   images: [],
+  ownImages: SAMPLE_INVENTORY.ownImages,
   volumes: [],
   networks: SAMPLE_INVENTORY.networks.filter((n) => n.builtin),
   buildCacheRecords: 0,

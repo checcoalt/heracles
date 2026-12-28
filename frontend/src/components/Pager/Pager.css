@@ -4,9 +4,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
 }
 
 @container (max-width: 28rem) {
@@ -31,11 +29,6 @@
   background: var(--bg-hover);
 }
 
-.hs-pager__link:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 .hs-pager__link--next {
   align-items: flex-end;
   text-align: end;
@@ -46,8 +39,7 @@
   align-items: center;
   gap: var(--space-1);
   color: var(--text-secondary);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
+  font: var(--type-small);
 }
 
 .hs-pager__kind .hs-icon {

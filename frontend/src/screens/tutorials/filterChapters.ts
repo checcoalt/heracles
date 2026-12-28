@@ -1,4 +1,5 @@
 import type { ChapterProgress, TutorialSectionMeta } from './types';
+import { compareNames } from '../../format/names';
 
 /** The Progress filter: every chapter, those not done yet, or those done. */
 export type ProgressFilter = 'all' | 'not-done' | 'done';
@@ -45,7 +46,5 @@ export function filterChapters(
 
 /** Every topic of the catalog, sorted, each once. */
 export function allTopics(sections: readonly TutorialSectionMeta[]): string[] {
-  return [...new Set(sections.flatMap((s) => s.chapters.flatMap((c) => c.topics)))].sort((a, b) =>
-    a.localeCompare(b),
-  );
+  return [...new Set(sections.flatMap((s) => s.chapters.flatMap((c) => c.topics)))].sort(compareNames);
 }

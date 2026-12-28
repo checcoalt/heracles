@@ -292,11 +292,14 @@ describe('useScenarioFiles writes', () => {
     expect(api.download).not.toHaveBeenCalled();
   });
 
-  it('leaves a download to the browser, reading none of the file', async () => {
+  it('leaves a download to the browser, reading none of the file, and says so', async () => {
     const api = standIn();
     const { result } = await ready(api);
-    result.current.panel.onDownload('files/hmi/logo.png');
+    act(() => {
+      result.current.panel.onDownload('files/hmi/logo.png');
+    });
     expect(api.startDownload).toHaveBeenCalledWith('files/hmi/logo.png');
+    expect(screen.getByText('Downloading logo.png: your browser shows the progress.')).toBeTruthy();
     expect(api.download).not.toHaveBeenCalled();
   });
 });

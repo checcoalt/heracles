@@ -1,15 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-
-/** Every stylesheet of the app, by path. */
-function stylesheets(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) return stylesheets(p);
-    return e.name.endsWith('.css') ? [p] : [];
-  });
-}
+import { stylesheets } from '../test/stylesheets';
 
 describe('scroll containers', () => {
   // A scroll container that is not positioned lets absolutely positioned content (a hidden native

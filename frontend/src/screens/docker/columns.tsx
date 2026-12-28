@@ -3,7 +3,15 @@ import { Identifier, RelativeTime, StatusBadge, Tag, type Column } from '../../c
 import { formatBytes } from '../../format/bytes';
 import { WarningIcon } from '../../icons';
 import { containerStatus, imageLabel, isDangling, shortDigest } from './inventory';
-import type { HostContainer, HostImage, HostNetwork, HostVolume, ScenarioRef } from './types';
+import type {
+  HostContainer,
+  HostImage,
+  HostNetwork,
+  HostVolume,
+  OwnImage,
+  OwnImageId,
+  ScenarioRef,
+} from './types';
 
 /** A machine name with a secondary line under it: a container's image, an image's short id. */
 function Named({ name, sub }: { name: string; sub?: string }) {
@@ -73,7 +81,7 @@ export function containerColumns(scenario: Lookup): readonly Column<HostContaine
           isHeracles={c.isHeracles}
         />
       ),
-      sortValue: (c) => scenario(c.scenarioId)?.name ?? '~',
+      sortValue: (c) => scenario(c.scenarioId)?.name,
     },
     {
       id: 'state',
@@ -140,6 +148,56 @@ export const IMAGE_COLUMNS: readonly Column<HostImage>[] = [
   },
 ];
 
+/** The nodes each image of Heracles runs. */
+const RUNS: Record<OwnImageId, string> = {
+  runner: 'Plants and controllers',
+  openplc: 'OpenPLC nodes',
+  network: 'Switches, routers (FRR), proxies and DNS',
+  qemu: 'Virtual machines',
+};
+
+/** An image Heracles runs its nodes from, and the one of the host it is, once built. */
+export interface OwnImageRow extends OwnImage {
+  image: HostImage | undefined;
+}
+
+export const OWN_IMAGE_COLUMNS: readonly Column<OwnImageRow>[] = [
+  {
+    id: 'name',
+    header: 'Image',
+    cell: (o) => <Named name={o.ref} sub={RUNS[o.id]} />,
+    sortValue: (o) => o.ref,
+  },
+  {
+    id: 'state',
+    header: 'State',
+    cell: (o) =>
+      o.image ? (
+        <Tag label="Built" />
+      ) : (
+        <div className="sc-docker-named">
+          <Tag label="Not built" tone="muted" />
+          <span className="sc-docker-sub">Built by the first deploy that needs it</span>
+        </div>
+      ),
+    sortValue: (o) => String(!o.image),
+  },
+  {
+    id: 'size',
+    header: 'Size',
+    numeric: true,
+    cell: (o) => o.image && <Size bytes={o.image.sizeBytes} />,
+    sortValue: (o) => o.image?.sizeBytes,
+  },
+  {
+    id: 'created',
+    header: 'Created',
+    priority: 'low',
+    cell: (o) => o.image && <RelativeTime value={o.image.createdAt} />,
+    sortValue: (o) => o.image?.createdAt,
+  },
+];
+
 export const VOLUME_COLUMNS: readonly Column<HostVolume>[] = [
   { id: 'name', header: 'Volume', cell: (v) => <Named name={v.name} />, sortValue: (v) => v.name },
   {
@@ -155,7 +213,8 @@ export const VOLUME_COLUMNS: readonly Column<HostVolume>[] = [
     header: 'Size',
     numeric: true,
     cell: (v) => <Size bytes={v.sizeBytes} />,
-    sortValue: (v) => v.sizeBytes,
+    // The driver does not report it.
+    sortValue: (v) => (v.sizeBytes < 0 ? undefined : v.sizeBytes),
   },
 ];
 
@@ -169,7 +228,7 @@ export function networkColumns(scenario: Lookup): readonly Column<HostNetwork>[]
       cell: (n) => (
         <ScenarioCell scenario={scenario(n.scenarioId)} id={n.scenarioId} isHeracles={n.isHeracles} />
       ),
-      sortValue: (n) => scenario(n.scenarioId)?.name ?? '~',
+      sortValue: (n) => scenario(n.scenarioId)?.name,
     },
     {
       id: 'driver',

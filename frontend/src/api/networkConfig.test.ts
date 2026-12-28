@@ -231,4 +231,21 @@ describe('networkToWire', () => {
     const n = networkFromWire(DEVICE);
     expect(networkToWire({ ...n, protocols: ['static'] }).routing).toBeUndefined();
   });
+
+  it('leaves out the entries of its lists left empty', () => {
+    const cfg = networkFromWire(DEVICE);
+    const [neighbor] = cfg.bgpNeighbors;
+    if (!neighbor) throw new Error('no neighbor');
+    const gaps = networkToWire({
+      ...cfg,
+      customLines: [...cfg.customLines, ''],
+      bgpNetworks: ['', ...cfg.bgpNetworks],
+      redistribute: { ...cfg.redistribute, bgp: [...(cfg.redistribute.bgp ?? []), ' '] },
+      bgpNeighbors: [
+        { ...neighbor, prefixesIn: [...neighbor.prefixesIn, ''], prefixesOut: ['', ...neighbor.prefixesOut] },
+        ...cfg.bgpNeighbors.slice(1),
+      ],
+    });
+    expect(gaps).toEqual(networkToWire(cfg));
+  });
 });

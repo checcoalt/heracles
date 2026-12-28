@@ -15,21 +15,20 @@
   padding: var(--space-2) var(--space-4);
   border-bottom: var(--size-border-thin) solid var(--border-divider);
   background: var(--bg-surface);
+  outline-offset: var(--size-focus-inset);
 }
 
-/* It takes the keyboard back from the screen: the outline says where it went. */
-.sc-display__bar:focus-visible,
+/* The outline says where the keyboard goes: the screen, or the bar that takes it back. */
 .sc-display__screen:focus-within {
   outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
+  outline-offset: var(--size-focus-inset);
 }
 
 .sc-display__name {
   margin: 0;
   overflow-wrap: anywhere;
-  font-size: var(--type-body-size);
+  font: var(--type-body);
   font-weight: var(--weight-semibold);
-  line-height: var(--type-body-line);
 }
 
 .sc-display__state,
@@ -39,8 +38,7 @@
   gap: var(--space-2);
   margin: 0;
   color: var(--text-secondary);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
+  font: var(--type-small);
 }
 
 .sc-display__hint {

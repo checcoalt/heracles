@@ -5,7 +5,7 @@ import type { ProtocolConfig } from './configTypes';
 
 /*
  * A binding's settings, as the protocol's descriptor in the library declares them: which ones its
- * role has, what a new binding starts from and what a value may be. The backend checks the same
+ * role has, their defaults and what a value may be. The backend checks the same
  * descriptor before a deploy.
  */
 
@@ -20,32 +20,24 @@ export function fieldsOf(type: ProtocolType | undefined, role: string): FieldSpe
   return type?.config.filter((f) => f.roles.length === 0 || f.roles.includes(role)) ?? [];
 }
 
-/** The settings a binding needs, at the values the descriptor proposes. */
-function requiredDefaults(type: ProtocolType, role: string): Record<string, string> {
-  return Object.fromEntries(
-    fieldsOf(type, role)
-      .filter((f) => f.required && f.default !== '')
-      .map((f) => [f.key, f.default]),
-  );
+/** The port a binding uses: its own, or the default the backend fills in; empty when it has none. */
+export function portOf(binding: ProtocolConfig, library: readonly ProtocolType[]): string {
+  const type = library.find((t) => t.id === binding.protocol);
+  const field = fieldsOf(type, binding.role).find((f) => f.key === 'port');
+  const own = binding.settings.port ?? '';
+  return own === '' ? (field?.default ?? '') : own;
 }
 
-/** A new binding of the protocol, in its first role. */
+/** A new binding of the protocol, in its first role; what it does not set takes the descriptor's default. */
 export function newBinding(type: ProtocolType): ProtocolConfig {
-  const role = type.roles[0]?.id ?? '';
-  return {
-    id: newId(),
-    protocol: type.id,
-    role,
-    settings: requiredDefaults(type, role),
-    signals: [],
-  };
+  return { id: newId(), protocol: type.id, role: type.roles[0]?.id ?? '', settings: {}, signals: [] };
 }
 
-/** The binding in another role: it keeps the settings both roles have and gains the ones the new one needs. */
+/** The binding in another role: it keeps the settings both roles have. */
 export function inRole(binding: ProtocolConfig, type: ProtocolType, role: string): ProtocolConfig {
   const keys = new Set(fieldsOf(type, role).map((f) => f.key));
-  const kept = Object.fromEntries(Object.entries(binding.settings).filter(([k]) => keys.has(k)));
-  return { ...binding, role, settings: { ...requiredDefaults(type, role), ...kept } };
+  const settings = Object.fromEntries(Object.entries(binding.settings).filter(([k]) => keys.has(k)));
+  return { ...binding, role, settings };
 }
 
 /** The settings with one changed; an empty value unsets it. */

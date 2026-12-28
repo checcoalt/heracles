@@ -1,24 +1,11 @@
+import { create } from '@bufbuild/protobuf';
+import { NodeSchema } from '../../api/generated/heracles/v1/topology_pb';
+import { filled } from '../../format/filled';
 import { CATEGORIES, categoryLabel } from '../../components';
 import { EMPTY_IMAGE, EMPTY_VM } from './defaults';
-import type { CustomNodeType, ImageSource, ImageSpec, Runtime, VmSpec } from './types';
+import type { CustomNodeType, Draft, ImageSource, ImageSpec, Runtime, VmSpec } from './types';
 import { isCidr, isIpv4 } from '../../format/ip';
 import { kernelArgsError } from './vmTraits';
-
-/**
- * The editor's working copy of a type. It holds both an image and a vm part, so nothing typed
- * is lost while the form is open; only the part of its runtime is saved.
- */
-export interface Draft {
-  id: string;
-  name: string;
-  description: string;
-  icon: string;
-  category: string;
-  runtime: Runtime;
-  resolver: string;
-  image: ImageSpec;
-  vm: VmSpec;
-}
 
 /** The editor tabs, by runtime, in display order. */
 export const IMAGE_TABS = [
@@ -48,7 +35,7 @@ export function functionOptions(current = ''): { value: string; label: string }[
   return [...new Set([...CATEGORIES, '', current])].map((c) => ({ value: c, label: categoryLabel(c) }));
 }
 
-/** A blank draft for a new type of `runtime`. */
+/** A blank draft of `runtime`. */
 export function newDraft(runtime: Runtime): Draft {
   return {
     id: '',
@@ -63,19 +50,9 @@ export function newDraft(runtime: Runtime): Draft {
   };
 }
 
-/** The draft of a stored type. */
-export function toDraft(t: CustomNodeType): Draft {
-  return {
-    id: t.id,
-    name: t.name,
-    description: t.description,
-    icon: t.icon,
-    category: t.category,
-    runtime: t.runtime,
-    resolver: t.resolver,
-    image: t.image ?? EMPTY_IMAGE,
-    vm: t.vm ?? EMPTY_VM,
-  };
+/** A new type of `runtime`, not created yet. */
+export function newType(runtime: Runtime): CustomNodeType {
+  return { ...newDraft(runtime), wire: create(NodeSchema, { runtime }), revision: '' };
 }
 
 /** Where the image of a node can come from, by its runtime; any other takes every source. */
@@ -95,8 +72,6 @@ export function imageSources(wireRuntime: string): readonly ImageSource[] {
   return SOURCES[wireRuntime] ?? ['ref', 'dockerfile', 'packages'];
 }
 
-const clean = (list: readonly string[]) => list.map((s) => s.trim()).filter((s) => s !== '');
-
 /** The container part as it is saved: entries trimmed, empty rows left out. */
 export function trimImage(i: ImageSpec): ImageSpec {
   return {
@@ -104,18 +79,18 @@ export function trimImage(i: ImageSpec): ImageSpec {
     ref: i.source === 'ref' ? i.ref.trim() : '',
     dockerfile: i.source === 'dockerfile' ? i.dockerfile : '',
     base: i.source === 'packages' ? i.base.trim() : '',
-    apt: i.source === 'packages' ? clean(i.apt) : [],
-    pip: i.source === 'packages' ? clean(i.pip) : [],
-    ports: clean(i.ports),
-    binds: clean(i.binds),
-    allow: i.egress === 'allowlist' && !i.actor ? clean(i.allow) : [],
+    apt: i.source === 'packages' ? filled(i.apt) : [],
+    pip: i.source === 'packages' ? filled(i.pip) : [],
+    ports: filled(i.ports),
+    binds: filled(i.binds),
+    allow: i.egress === 'allowlist' && !i.actor ? filled(i.allow) : [],
     egress: i.actor ? 'none' : i.egress,
-    capAdd: clean(i.capAdd).map((c) => c.toUpperCase()),
+    capAdd: filled(i.capAdd).map((c) => c.toUpperCase()),
     cpu: i.cpu.trim(),
     cpuset: i.cpuset.trim(),
     user: i.user.trim(),
-    cmd: clean(i.cmd),
-    env: clean(i.env),
+    cmd: filled(i.cmd),
+    env: filled(i.env),
   };
 }
 
@@ -129,21 +104,6 @@ export function trimVm(v: VmSpec): VmSpec {
     diskBus: kernel ? 'virtio' : v.diskBus,
     cpuModel: v.cpuModel.trim(),
   };
-}
-
-/** The type a draft saves as: only its runtime's part, entries trimmed, empty rows left out. */
-export function fromDraft(d: Draft, base: Pick<CustomNodeType, 'revision'>): CustomNodeType {
-  const common = {
-    id: d.id.trim(),
-    name: d.name.trim(),
-    description: d.description.trim(),
-    icon: d.icon,
-    category: d.category,
-    runtime: d.runtime,
-    resolver: d.resolver.trim(),
-    revision: base.revision,
-  };
-  return d.runtime === 'vm' ? { ...common, vm: trimVm(d.vm) } : { ...common, image: trimImage(d.image) };
 }
 
 /** The id a name suggests: "Siemens HMI panel" gives "siemens_hmi_panel". */

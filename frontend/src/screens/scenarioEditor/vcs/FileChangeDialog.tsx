@@ -1,4 +1,4 @@
-import { Button, Dialog, DiffView, Skeleton } from '../../../components';
+import { Dialog, DiffView, Skeleton } from '../../../components';
 import { LoadFailedNotice } from '../../../features/loading/LoadFailed';
 import { useResource } from '../../../hooks/useResource';
 import { useSlow } from '../../../hooks/useSlow';
@@ -29,7 +29,6 @@ export function FileChangeDialog({ path, load, onClose }: FileChangeDialogProps)
       title={path}
       {...(change && { meta: `${CHANGE_KIND[change.kind].word}, ${change.summary}` })}
       onClose={onClose}
-      footer={(requestClose) => <Button label="Close" onClick={requestClose} />}
     >
       {read.status === 'failed' && (
         <LoadFailedNotice what={`the change of ${path}`} reason={read.failure} onRetry={read.reload} />

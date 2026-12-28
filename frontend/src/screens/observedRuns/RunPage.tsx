@@ -1,3 +1,4 @@
+import { downloading } from '../../format/downloading';
 import { count } from '../../format/plural';
 import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -5,6 +6,7 @@ import {
   Banner,
   Breadcrumb,
   Button,
+  ButtonLink,
   EmptyState,
   PageHeader,
   Skeleton,
@@ -15,13 +17,12 @@ import {
 import { formatBytes } from '../../format/bytes';
 import { CopyIcon, DownloadIcon, LogIcon, TrashIcon } from '../../icons';
 import { DeleteRunsDialog } from './dialogs';
-import { DownloadList, useRunDownloads, type DownloadRun } from './downloads';
 import { OutcomeTags } from './ObservedRunsPage';
 import { RunConversation } from './RunConversation';
 import { RunFiles } from './RunFiles';
 import { RunModelCalls } from './RunModelCalls';
 import { RunOverview } from './RunOverview';
-import { startedText } from './runs';
+import { archiveName, startedText } from './runs';
 import { KNOWN_FORMAT, type ObservedRun, type RunRef, type RunWithFiles, type ScenarioRef } from './types';
 import './ObservedRunsPage.css';
 import { useCopy } from '../../hooks/useCopy';
@@ -39,7 +40,7 @@ export interface RunPageProps {
   /** Starts the browser's download of one file. */
   downloadFile: (ref: RunRef, path: string) => void;
   /** Starts the browser's download of the run as a tar.gz. */
-  downloadRun: DownloadRun;
+  downloadRun: (ref: RunRef) => void;
   /** Deletes the run (DeleteObservedRuns) and gives the bytes freed. */
   deleteRuns: (refs: readonly RunRef[]) => Promise<number>;
   scenarios: readonly ScenarioRef[];
@@ -64,7 +65,6 @@ export function RunPage(props: RunPageProps) {
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
   const [deleting, setDeleting] = useState(false);
-  const { downloads, start, cancel } = useRunDownloads(downloadRun);
   const now = new Date();
   const scenarioName = scenarios.find((s) => s.id === scenarioId)?.name ?? scenarioId;
 
@@ -79,7 +79,7 @@ export function RunPage(props: RunPageProps) {
   const saveFile = (path: string) => {
     const name = path.split('/').pop() ?? path;
     downloadFile(ref, path);
-    toast({ text: `Downloading ${name}: your browser shows the progress.` });
+    toast({ text: downloading(name) });
   };
 
   const readOn = useCallback((path: string, offset: number) => readFrom(ref, path, offset), [readFrom, ref]);
@@ -128,15 +128,7 @@ export function RunPage(props: RunPageProps) {
         <EmptyState
           icon={LogIcon}
           title="This run does not exist"
-          actions={
-            <Button
-              label="All observed runs"
-              variant="primary"
-              onClick={() => {
-                void navigate('/observed-runs');
-              }}
-            />
-          }
+          actions={<ButtonLink label="All observed runs" to="/observed-runs" variant="primary" />}
         >
           {`No run ${runId} in ${scenarioName}. It may have been deleted.`}
         </EmptyState>
@@ -162,12 +154,16 @@ export function RunPage(props: RunPageProps) {
   };
 
   const tabs: TabItem[] = [
-    {
-      id: 'overview',
-      label: 'Overview',
-      ...(unreadable && { disabledReason: 'The record of the run cannot be read.' }),
-      panel: <RunOverview run={run} scenarioName={scenarioName} fileCount={files.length} now={now} />,
-    },
+    // What a run recorded about itself is all the overview shows.
+    ...(unreadable
+      ? []
+      : [
+          {
+            id: 'overview',
+            label: 'Overview',
+            panel: <RunOverview run={run} scenarioName={scenarioName} fileCount={files.length} now={now} />,
+          },
+        ]),
     {
       id: 'files',
       label: 'Files',
@@ -235,7 +231,8 @@ export function RunPage(props: RunPageProps) {
                 variant="primary"
                 icon={DownloadIcon}
                 onClick={() => {
-                  start(run);
+                  downloadRun(run);
+                  toast({ text: downloading(archiveName(run)) });
                 }}
               />
             </>
@@ -257,7 +254,6 @@ export function RunPage(props: RunPageProps) {
           {`${unreadable}. The files are listed, and download.`}
         </Banner>
       )}
-      <DownloadList downloads={downloads} onCancel={cancel} />
       <Tabs label="Run views" tabs={tabs} selected={tab} onSelect={select} />
       {deleting && (
         <DeleteRunsDialog

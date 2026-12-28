@@ -21,9 +21,9 @@
   cursor: pointer;
 }
 
-.hs-combo__toggle:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: 0;
+.hs-combo__toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .hs-listbox {
@@ -38,9 +38,7 @@
   background: var(--bg-raised);
   box-shadow: var(--shadow-md);
   color: var(--text-primary);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   max-height: calc(var(--size-control-md) * 8);
   overflow-y: auto;
 }
@@ -58,12 +56,6 @@
 
 .hs-listbox__group {
   padding: var(--space-2) var(--space-3) var(--space-1);
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-caption-weight);
-  letter-spacing: var(--type-caption-tracking);
-  text-transform: uppercase;
-  color: var(--text-secondary);
 }
 
 .hs-option {
@@ -76,6 +68,12 @@
   padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   cursor: pointer;
+}
+
+/* An option of a list where nothing stays chosen: no room for the tick. */
+.hs-option--plain {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-inline-start: var(--space-3);
 }
 
 .hs-option__label {
@@ -91,9 +89,7 @@
 }
 
 .hs-option__meta {
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-body-line);
+  font: var(--type-data);
   color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -115,7 +111,7 @@
 
 .hs-option.is-active {
   outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-option[aria-disabled='true'] {
@@ -130,9 +126,7 @@
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .hs-listbox__note[hidden],

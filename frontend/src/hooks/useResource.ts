@@ -41,6 +41,8 @@ export function useResource<T>(
   const [refreshing, setRefreshing] = useState(false);
   const [asOf, setAsOf] = useState<Date>();
   const newest = useRef(0);
+  // The newest read has not answered yet.
+  const reading = useRef(false);
   const had = useRef(false);
   const latest = useRef<T | undefined>(undefined);
   const pollWhile = useRef(keepPolling);
@@ -52,6 +54,7 @@ export function useResource<T>(
 
   const read = useCallback(async () => {
     const mine = ++newest.current;
+    reading.current = true;
     try {
       const next = await load();
       if (mine !== newest.current) return;
@@ -72,7 +75,10 @@ export function useResource<T>(
         setStatus('failed');
       }
     } finally {
-      if (mine === newest.current) setRefreshing(false);
+      if (mine === newest.current) {
+        reading.current = false;
+        setRefreshing(false);
+      }
     }
   }, [load]);
 
@@ -89,9 +95,10 @@ export function useResource<T>(
 
   useEffect(() => {
     if (pollMs === undefined) return;
-    // Quiet, and only while the page is seen and the page still wants it.
+    // Quiet, and only while the page is seen and the page still wants it. A read slower than the
+    // poll is waited for: starting over would never let one answer.
     const t = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
+      if (reading.current || document.visibilityState !== 'visible') return;
       if (latest.current !== undefined && pollWhile.current && !pollWhile.current(latest.current)) return;
       void read();
     }, pollMs);

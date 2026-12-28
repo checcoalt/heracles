@@ -1,7 +1,6 @@
 /* Observed Runs: the list page, the run page and their dialogs. */
 .sc-runs-panel,
-.sc-runs-section,
-.sc-runs-downloads {
+.sc-runs-section {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -9,9 +8,7 @@
 
 .sc-runs-section h2 {
   margin: 0;
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   font-weight: var(--weight-semibold);
 }
 
@@ -40,8 +37,7 @@
 
 .sc-runs-code {
   max-width: 100%;
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
   overflow-wrap: anywhere;
 }
 
@@ -53,9 +49,7 @@
 .sc-runs-sub {
   max-width: 100%;
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   overflow-wrap: anywhere;
 }
 
@@ -75,9 +69,7 @@
   margin: 0;
   padding-left: var(--space-5);
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .sc-runs-preview {
@@ -135,9 +127,7 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--space-3);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .sc-runs-file__size {

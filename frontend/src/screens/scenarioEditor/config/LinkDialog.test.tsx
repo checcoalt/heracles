@@ -222,6 +222,24 @@ describe('BusDialog', () => {
     expect(screen.queryByRole('button', { name: /Add member|Remove/, hidden: true })).toBeNull();
   });
 
+  it('only closes while the scenario runs', () => {
+    render(
+      <BusDialog
+        bus={BUS}
+        candidates={candidates}
+        nameError={() => undefined}
+        locked="Stop the scenario to change the bus."
+        onDelete={() => undefined}
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    // The one in the header and the one in the footer.
+    expect(screen.getAllByRole('button', { name: 'Close', hidden: true })).toHaveLength(2);
+    for (const name of ['Save', 'Cancel', 'Delete bus'])
+      expect(screen.queryByRole('button', { name, hidden: true })).toBeNull();
+  });
+
   it('shows why a name is refused', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();

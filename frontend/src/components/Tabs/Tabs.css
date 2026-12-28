@@ -4,7 +4,6 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  font-family: var(--type-body-family);
 }
 
 .hs-tabs__bar {
@@ -38,12 +37,11 @@
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   background: transparent;
   color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   font-weight: var(--weight-medium);
   white-space: nowrap;
   cursor: pointer;
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-tab::after {
@@ -62,18 +60,22 @@
   color: var(--text-primary);
 }
 
-.hs-tab:focus-visible,
-.hs-tab.is-focus {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
-}
-
 .hs-tab[aria-selected='true'] {
   color: var(--text-primary);
 }
 
 .hs-tab[aria-selected='true']::after {
   background: var(--accent-fg);
+}
+
+/* Small: as high as its row, whose lower edge the line follows. */
+.hs-tab--sm {
+  min-height: 0;
+  font: var(--type-label);
+}
+
+.hs-tab--sm::after {
+  bottom: 0;
 }
 
 /* A count after the label, such as the number of nodes or open problems. */
@@ -84,9 +86,7 @@
   border-radius: var(--radius-full);
   background: var(--bg-sunken);
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-label);
   text-align: center;
 }
 
@@ -105,13 +105,7 @@
 .hs-tabs__panel {
   padding: var(--space-4) 0;
   color: var(--text-primary);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
-}
-
-.hs-tabs__panel:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
+  font: var(--type-body);
 }
 
 @media (forced-colors: active) {

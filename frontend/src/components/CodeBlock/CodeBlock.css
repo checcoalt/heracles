@@ -21,9 +21,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--text-secondary);
-  font-family: var(--type-label-family);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
 }
 
 .hs-code__copy.is-copied .hs-icon {
@@ -34,9 +32,7 @@
   margin: 0;
   padding: var(--space-2) var(--space-3) 0;
   color: var(--warning-fg);
-  font-family: var(--type-label-family);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
 }
 
 .hs-code__text {
@@ -48,66 +44,12 @@
   white-space: pre;
   tab-size: 2;
   color: var(--text-primary);
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
-  line-height: var(--type-code-line);
-}
-
-.hs-code__text:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
-}
-
-.hs-code__tok--keyword {
-  color: var(--syntax-keyword);
-}
-
-.hs-code__tok--string {
-  color: var(--syntax-string);
-}
-
-.hs-code__tok--number {
-  color: var(--syntax-number);
-}
-
-/* Comments are italic too, so they read as comments without color. */
-.hs-code__tok--comment {
-  color: var(--syntax-comment);
-  font-style: italic;
-}
-
-.hs-code__tok--key {
-  color: var(--syntax-key);
-}
-
-.hs-code__tok--variable {
-  color: var(--syntax-variable);
-}
-
-.hs-code__tok--function {
-  color: var(--syntax-function);
-}
-
-.hs-code__tok--punctuation {
-  color: var(--syntax-punctuation);
-}
-
-/* Diff lines also keep their - and + signs. */
-.hs-code__tok--deleted {
-  color: var(--syntax-deleted);
-}
-
-.hs-code__tok--inserted {
-  color: var(--syntax-inserted);
+  font: var(--type-code);
+  outline-offset: var(--size-focus-inset);
 }
 
 @media (forced-colors: active) {
   .hs-code {
     border-color: CanvasText;
-  }
-
-  /* System colors only: the code reads as plain text, comments still italic. */
-  .hs-code__tok {
-    color: CanvasText;
   }
 }

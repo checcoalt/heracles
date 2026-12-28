@@ -23,7 +23,7 @@ button that shows every option, then a `listbox` with optional group headers, op
   announced.
 - **Keys:** Down and Up open the list and move the active option (`aria-activedescendant`); focus
   stays in the field. Enter chooses the active option. Esc closes the list; a second Esc clears the
-  text. Tab closes the list without choosing.
+  text; with neither, Esc is left to what is around the field, such as a dialog. Tab closes the list without choosing.
 - **Pointer:** a click on an option chooses it; the toggle button shows every option whatever the
   text says.
 - **Unavailable options:** stay in the list with their reason as meta text ("Not running"); choosing
@@ -31,7 +31,7 @@ button that shows every option, then a `listbox` with optional group headers, op
 - **No match:** the note names the text and says what to do ("No node matches "plcx". Check the
   name or clear the search.").
 - **Validation:** on leaving the field: text that matches no available option gets an error that
-  names it. Free text is accepted only when the consumer says so.
+  names it. An empty field that never had a value is checked on submit only. Free text is accepted only when the consumer says so.
 - **Layer:** the list is a manual popover in the top layer, placed under the field (above it when
   there is no room), as wide as the field. Scrolling the page closes it.
 - **Growth:** long option names wrap; the list scrolls after 8 rows.

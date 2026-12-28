@@ -4,6 +4,17 @@ import { Button } from '../Button';
 import { useToastAnnouncement } from '../Toast';
 import './Dialog.css';
 
+/** What a dialog does when confirmed. While the dialog is busy, its button shows it. */
+export interface DialogAction {
+  /** A verb and its object: "Delete scenario". */
+  label: string;
+  onClick: () => void;
+  /** It destroys something: the button is red and the dialog opens on Cancel. */
+  danger?: boolean | undefined;
+  /** Why it cannot run now, said beside the buttons. */
+  disabledReason?: string | undefined;
+}
+
 export interface DialogProps {
   open: boolean;
   /** Called when the user closes the dialog (Esc, the close button, the backdrop, Discard). */
@@ -23,12 +34,16 @@ export interface DialogProps {
   /** Saving: closing is refused and the note says what is happening. */
   busy?: boolean;
   busyNote?: string;
+  /** The one thing the dialog does, beside Cancel; without it there is only Close. */
+  action?: DialogAction | undefined;
+  /** What not doing it is called, where Cancel is unclear: "Keep running". */
+  cancel?: string | undefined;
   /**
-   * The buttons at the bottom; text only, the main action last. As a function it receives the
-   * guarded close, for Cancel: it asks before discarding changes and waits while busy.
+   * Buttons of another shape in place of `action`: text only, the main one last; null for none, as
+   * around an enlarged figure. As a function it receives the guarded close, for Cancel: it asks
+   * before discarding changes and waits while busy.
    */
-  /** The actions; null for a view with nothing to confirm, such as an enlarged figure. */
-  footer: ReactNode | ((requestClose: () => void) => ReactNode);
+  footer?: ReactNode | ((requestClose: () => void) => ReactNode);
   children: ReactNode;
   /** A drawer slides in from the end edge and opens on its title; Drawer sets it. */
   variant?: 'dialog' | 'drawer';
@@ -37,6 +52,16 @@ export interface DialogProps {
 }
 
 const FOCUSABLE = 'input, select, textarea, button, [href], [tabindex]:not([tabindex="-1"])';
+
+/** What takes focus as the dialog opens: a drawer shows an object first, a dialog its first field. */
+function firstFocus(d: HTMLElement): HTMLElement | null {
+  return (
+    d.querySelector<HTMLElement>('[data-autofocus]') ??
+    d.querySelector<HTMLElement>('.hs-dialog__title[tabindex]') ??
+    d.querySelector<HTMLElement>('.hs-dialog__body')?.querySelector<HTMLElement>(FOCUSABLE) ??
+    d.querySelector<HTMLElement>('.hs-dialog__footer button')
+  );
+}
 
 /**
  * A modal dialog on the native element: focus stays inside, the page behind is inert, and focus
@@ -53,6 +78,8 @@ export function Dialog({
   onSaveAndClose,
   busy = false,
   busyNote,
+  action,
+  cancel = action ? 'Cancel' : 'Close',
   footer,
   children,
   variant = 'dialog',
@@ -61,6 +88,7 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const noteId = useId();
   const [guard, setGuard] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const toastAnnouncement = useToastAnnouncement();
@@ -70,6 +98,8 @@ export function Dialog({
   const opener = useRef<HTMLElement | null>(null);
   // Set while the component closes the element itself, to tell that apart from the browser closing it.
   const closingRef = useRef(false);
+  // What had focus when the browser closed the element by itself.
+  const focusedAtClose = useRef<Element | null>(null);
   // Whether the last press began on the backdrop: a text selection dragged out of the dialog ends
   // there too, and must not close it.
   const pressedOutside = useRef(false);
@@ -86,21 +116,15 @@ export function Dialog({
     const d = ref.current;
     if (!d) return;
     if (open && !d.open) {
-      setGuard(false);
       opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       d.showModal();
-      // A drawer shows an object first, so it opens on its title; a dialog opens on its first field.
-      const target =
-        d.querySelector<HTMLElement>('[data-autofocus]') ??
-        (variant === 'drawer' ? d.querySelector<HTMLElement>('.hs-dialog__title') : null) ??
-        bodyRef.current?.querySelector<HTMLElement>(FOCUSABLE) ??
-        d.querySelector<HTMLElement>('.hs-dialog__footer button');
-      target?.focus();
+      firstFocus(d)?.focus();
     } else if (!open && d.open) {
       closingRef.current = true;
+      setGuard(false);
       d.close();
     }
-  }, [open, variant]);
+  }, [open]);
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -119,8 +143,17 @@ export function Dialog({
     };
   }, [open, children]);
 
+  // The guard takes focus and, when the user stays, gives it back.
   useEffect(() => {
-    if (guard) ref.current?.querySelector<HTMLElement>('.hs-dialog__guard button')?.focus();
+    const d = ref.current;
+    if (!guard || !d) return;
+    const before = document.activeElement;
+    d.querySelector<HTMLElement>('.hs-dialog__guard button')?.focus();
+    return () => {
+      if (!d.open) return;
+      const back = before instanceof HTMLElement && d.contains(before) ? before : firstFocus(d);
+      back?.focus();
+    };
   }, [guard]);
 
   const requestClose = () => {
@@ -128,6 +161,37 @@ export function Dialog({
     if (dirty) setGuard(true);
     else onClose();
   };
+
+  /** Esc asks to close; with the question already there, it stays. */
+  const answerEsc = () => {
+    if (guard) setGuard(false);
+    else requestClose();
+  };
+
+  // The reason is in the note, not in the button's own: the button stays the same element, so it
+  // keeps the focus when the reason goes.
+  const blocked = !busy && action?.disabledReason !== undefined;
+  const note = busy ? busyNote : action?.disabledReason;
+  const buttons = (
+    <>
+      <Button
+        label={cancel}
+        aria-disabled={busy ? true : undefined}
+        onClick={requestClose}
+        {...(action?.danger && { 'data-autofocus': true })}
+      />
+      {action && (
+        <Button
+          label={action.label}
+          variant={action.danger ? 'danger' : 'primary'}
+          busy={busy}
+          aria-disabled={blocked ? true : undefined}
+          aria-describedby={blocked ? noteId : undefined}
+          onClick={action.onClick}
+        />
+      )}
+    </>
+  );
 
   return (
     <dialog
@@ -144,21 +208,26 @@ export function Dialog({
           closingRef.current = false;
           return;
         }
-        // The browser may close the element without a cancelable cancel event (a repeated Esc, or
-        // Esc before any user activation): reopen it when closing must ask or wait, else report it.
+        // The browser closed the element by itself: reopen it when closing must ask or wait, else
+        // report it.
         const d = ref.current;
         if (d && (dirty || busy)) {
           d.showModal();
-          if (dirty && !busy) setGuard(true);
+          if (focusedAtClose.current instanceof HTMLElement) focusedAtClose.current.focus();
+          answerEsc();
         } else onClose();
       }}
       onCancel={(e) => {
         // A file field inside sends its own cancel, when its file chooser is dismissed.
         if (e.target !== e.currentTarget) return;
+        // The browser does not let a repeated Esc be stopped: it closes the element, and onClose answers.
+        if (!e.cancelable) {
+          focusedAtClose.current = document.activeElement;
+          return;
+        }
         // Esc: never close directly; the guard or the busy rule decides.
         e.preventDefault();
-        if (guard) setGuard(false);
-        else requestClose();
+        answerEsc();
       }}
       onPointerDown={(e) => {
         pressedOutside.current = e.target === e.currentTarget;
@@ -224,12 +293,12 @@ export function Dialog({
         </div>
       ) : footer === null && !busy ? null : (
         <div className="hs-dialog__footer">
-          {busy && busyNote && (
-            <p className="hs-dialog__footer-note" role="status">
-              {busyNote}
+          {note && (
+            <p className="hs-dialog__footer-note" id={noteId} role="status">
+              {note}
             </p>
           )}
-          {typeof footer === 'function' ? footer(requestClose) : footer}
+          {footer === undefined ? buttons : typeof footer === 'function' ? footer(requestClose) : footer}
         </div>
       )}
       {open && (

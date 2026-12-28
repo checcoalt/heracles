@@ -209,12 +209,7 @@ function NewScriptDialog({
       busy={busy}
       busyNote="Creating the script."
       onClose={onClose}
-      footer={(close) => (
-        <>
-          <Button label="Cancel" onClick={close} />
-          <Button label="Create" variant="primary" busy={busy} onClick={() => void submit()} />
-        </>
-      )}
+      action={{ label: 'Create', onClick: () => void submit() }}
     >
       <TextField
         label="Name"

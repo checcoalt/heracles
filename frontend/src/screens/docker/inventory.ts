@@ -45,6 +45,14 @@ export function imageLabel(img: HostImage): string {
   return img.tags.join(', ') || 'Untagged';
 }
 
+/** The image a reference names, among those of the host; one without a tag means `latest`, as for Docker. */
+export function imageOf(ref: string, images: readonly HostImage[]): HostImage | undefined {
+  // Docker lists the images of its own registry without its name.
+  const name = ref.replace(/^docker\.io\/(library\/)?/, '');
+  const tagged = /:[^/]*$/.test(name) ? name : `${name}:latest`;
+  return images.find((i) => i.tags.includes(tagged));
+}
+
 /** Docker's short id: the digest without `sha256:`, cut to 12 characters. */
 export function shortDigest(id: string): string {
   return id.replace(/^sha256:/, '').slice(0, 12);

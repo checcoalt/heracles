@@ -1,8 +1,8 @@
 import { useCallback, useMemo } from 'react';
 import type { RunCalls } from '../../api/run';
 import type { ShellConnector } from './terminal/types';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Button, EmptyState, PageHeader, Skeleton } from '../../components';
+import { useParams } from 'react-router-dom';
+import { ButtonLink, EmptyState, PageHeader, Skeleton } from '../../components';
 import { ScenariosIcon } from '../../icons';
 import { ScenarioEditorScreen, type ScenarioManageCalls } from './ScenarioEditorScreen';
 import type { OpenScenario } from '../../api/topology';
@@ -21,20 +21,18 @@ export interface ScenarioEditorPageProps {
 }
 
 /** Where a scenario row leads: the editor, or the way back to the list when it cannot open. */
-export function ScenarioEditorPage({ load, runCalls, shells, manage }: ScenarioEditorPageProps) {
+export function ScenarioEditorPage(props: ScenarioEditorPageProps) {
   const { id = '' } = useParams();
-  const navigate = useNavigate();
+  // Keyed by the scenario, so one never shows under the address of another while that loads.
+  return <Opening key={id} {...props} id={id} />;
+}
+
+/** One scenario, loaded and opened; another one is a new instance. */
+function Opening({ id, load, runCalls, shells, manage }: ScenarioEditorPageProps & { id: string }) {
   const read = useCallback(() => load(id), [load, id]);
   const shell = useMemo(() => shells(id), [shells, id]);
   const opened = useResource(read);
-  const back = (
-    <Button
-      label="Back to scenarios"
-      onClick={() => {
-        void navigate('/scenarios');
-      }}
-    />
-  );
+  const back = <ButtonLink label="Back to scenarios" to="/scenarios" />;
   if (opened.status === 'loading')
     return (
       <div className="hs-page" role="status" aria-busy="true" aria-label="Opening the scenario">

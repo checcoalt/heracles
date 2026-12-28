@@ -127,7 +127,9 @@ export function VersionControlPanel({
   const [message, setMessage] = useState(initial.message ?? '');
   // Why the check of GitHub made from here failed.
   const [checkFailure, setCheckFailure] = useState<string>();
-  const [refusal, setRefusal] = useState<string>();
+  // The branch a switch was refused to, until the changes that stopped it are committed.
+  const [refusedSwitch, setRefusedSwitch] = useState<string>();
+  if (refusedSwitch !== undefined && status?.changes.length === 0) setRefusedSwitch(undefined);
   const [newBranch, setNewBranch] = useState(false);
   const [branchName, setBranchName] = useState('');
   const [branchError, setBranchError] = useState<string>();
@@ -274,12 +276,9 @@ export function VersionControlPanel({
   const older = (remote?.ahead ?? 0) - unpushed.length;
   const switchTo = (name: string) => {
     if (pending > 0) {
-      setRefusal(
-        `${name} is not shown: switching needs the ${count(pending, 'change')} committed first. Commit them below, then switch.`,
-      );
+      setRefusedSwitch(name);
       return;
     }
-    setRefusal(undefined);
     void attempt(() => onSwitchBranch(name), `Could not switch to ${name}.`);
   };
   /** Prepares the commit and opens its review. */
@@ -603,10 +602,10 @@ export function VersionControlPanel({
           <Menu label={status.branch} icon={BranchIcon} size="sm" entries={branchEntries} />
           {!onBase && <span className="sc-vcs__from">from {status.base}</span>}
         </div>
-        {refusal && (
+        {refusedSwitch !== undefined && (
           <p className="sc-vcs__refusal" role="alert">
             <WarningIcon className="hs-icon" aria-hidden />
-            {refusal}
+            {`${refusedSwitch} is not shown: switching needs the ${count(pending, 'change')} committed first. Commit them below, then switch.`}
           </p>
         )}
         {remote && (
@@ -671,12 +670,7 @@ export function VersionControlPanel({
           onClose={() => {
             setNewBranch(false);
           }}
-          footer={(close) => (
-            <>
-              <Button label="Cancel" onClick={close} />
-              <Button label="Create branch" variant="primary" onClick={() => void submitBranch()} />
-            </>
-          )}
+          action={{ label: 'Create branch', onClick: () => void submitBranch() }}
         >
           <p>The scenario then shows the new branch; {status.branch} stays as it is.</p>
           <TextField

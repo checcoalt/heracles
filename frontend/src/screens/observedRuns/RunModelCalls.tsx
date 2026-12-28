@@ -164,7 +164,8 @@ function ActorCalls({
     {
       id: 'time',
       header: 'Time',
-      sortValue: (c) => c.started,
+      // The backend trims the fraction of a second, so the text does not sort as the time does.
+      sortValue: (c) => Date.parse(c.started) || undefined,
       cell: (c) => <span className="sc-runs-code sc-runs-nowrap">{eventTime(c.started, started)}</span>,
     },
     { id: 'provider', header: 'Provider', cell: (c) => <span className="sc-runs-code">{c.provider}</span> },

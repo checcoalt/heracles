@@ -1,5 +1,8 @@
+import { act, renderHook } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import { joinList, readFilters, splitList, writeFilters } from './useQueryFilters';
+import { joinList, readFilters, splitList, useQueryFilters, writeFilters } from './useQueryFilters';
 
 const DEFAULTS = { q: '', state: '', sort: 'updated' };
 
@@ -35,4 +38,31 @@ describe('lists', () => {
     expect(splitList(joinList(['plc', 'hmi']))).toEqual(['plc', 'hmi']);
     expect(splitList('')).toEqual([]);
   });
+});
+
+const TABS = { tab: 'first', q: '' };
+
+it('keeps every change of the address made before the page is drawn again', async () => {
+  let inside: ReactNode;
+  const router = createMemoryRouter([{ path: '*', Component: () => inside }], { initialEntries: ['/list'] });
+  const { result } = renderHook(() => useQueryFilters(TABS), {
+    wrapper: ({ children }) => {
+      inside = children;
+      return <RouterProvider router={router} />;
+    },
+  });
+  await act(async () => {
+    result.current[1]({ tab: 'images' });
+    result.current[1]({ q: 'a' });
+    await Promise.resolve();
+  });
+  expect(router.state.location.search).toBe('?tab=images&q=a');
+  expect(result.current[0]).toEqual({ tab: 'images', q: 'a' });
+  // A move the filters did not make is what they start from.
+  await act(() => router.navigate('/list?q=b'));
+  await act(async () => {
+    result.current[1]({ tab: 'last' });
+    await Promise.resolve();
+  });
+  expect(router.state.location.search).toBe('?q=b&tab=last');
 });

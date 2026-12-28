@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import manifest from '../../../../docs/docs.json';
 import { compileGuide } from '../../../build/guide/compile';
@@ -62,7 +63,7 @@ describe('the documentation in docs/', () => {
     for (const page of Object.values(guide.pages)) visit(page.slug, page.blocks);
     expect(tables.length).toBeGreaterThan(100);
 
-    render(createElement(Prose, { blocks: tables.map((t) => t.block) }));
+    render(createElement(Prose, { blocks: tables.map((t) => t.block) }), { wrapper: MemoryRouter });
     const rendered = screen.getAllByRole('table');
     expect(rendered).toHaveLength(tables.length);
     let checkedProto = false;

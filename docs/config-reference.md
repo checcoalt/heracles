@@ -194,10 +194,10 @@ A scenario's local version control. All limits positive.
 | `transfer_max_bytes` | `268435456` | Bytes one Git operation moves: those of the objects copied from a local repository, read from GitHub or pushed to it. |
 | `transfer_max_objects` | `200000` | Objects copied from a local repository, or in what GitHub sends. |
 | `subtree_max_files` | `5000` | Files of a scenario imported from a repository or an archive, applied or committed. In an archive, folders count too. |
-| `subtree_max_file_bytes` | `67108864` | Size of one file of such a scenario. |
-| `subtree_max_bytes` | `268435456` | Total size of its files, and size of an archive uploaded to be imported. |
+| `subtree_max_file_bytes` | `67108864` | Size of one file of a scenario imported, applied or committed. |
+| `subtree_max_bytes` | `268435456` | Total size of the files of a scenario imported, applied or committed, and size of an archive uploaded to be imported. |
 | `diff_max_bytes` | `262144` | Text of the diff shown for one file, and for all the files of a commit review together. A file that does not fit is shown without its diff; the commit records it whole. |
-| `diff_timeout` | `"2s"` | Time spent computing that text. Past it a file rewritten from top to bottom shows as removed and added whole, and the remaining files of a review show no diff. |
+| `diff_timeout` | `"2s"` | Time spent computing the text of a diff. Past it a file rewritten from top to bottom shows as removed and added whole, and the remaining files of a review show no diff. |
 | `operation_timeout` | `"120s"` | Budget of one local version-control operation. |
 | `history_page_size` | `50` | Commits the history of a branch lists. |
 

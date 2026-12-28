@@ -32,17 +32,13 @@
 }
 
 .hs-save-bar__count {
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
+  font: var(--type-body);
   font-weight: var(--weight-semibold);
-  line-height: var(--type-body-line);
   color: var(--text-primary);
 }
 
 .hs-save-bar__hint {
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 

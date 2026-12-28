@@ -10,19 +10,14 @@
   box-sizing: border-box;
   border: var(--size-border-thin) solid transparent;
   border-radius: var(--radius-md);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   font-weight: var(--weight-medium);
   text-align: center;
   text-decoration: none;
+  user-select: none;
   cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--easing-standard),
-    border-color var(--duration-fast) var(--easing-standard);
 }
 
-.hs-btn:focus-visible,
 .hs-btn.is-focus {
   outline: var(--size-focus-width) solid var(--border-focus);
   outline-offset: var(--size-focus-offset);
@@ -57,7 +52,7 @@
 
 .hs-btn--secondary:active,
 .hs-btn--secondary.is-active {
-  background: color-mix(in srgb, var(--bg-hover) 88%, var(--text-primary));
+  background: var(--bg-pressed);
   border-color: var(--border-control-hover);
 }
 
@@ -66,20 +61,16 @@
   color: var(--text-primary);
 }
 
-/*
- * Ghost washes are translucent, so hover and pressed show on any surface, a hovered row
- * included. An open menu keeps its trigger pressed.
- */
+/* An open menu keeps its trigger pressed. */
 .hs-btn--ghost:hover,
 .hs-btn--ghost.is-hover {
-  background: var(--bg-control-hover);
+  background: var(--bg-hover);
 }
 
 .hs-btn--ghost:active,
 .hs-btn--ghost.is-active,
-.hs-btn--ghost[aria-expanded='true'],
-.hs-btn--ghost[aria-pressed='true'] {
-  background: var(--bg-control-pressed);
+.hs-btn--ghost[aria-expanded='true'] {
+  background: var(--bg-pressed);
 }
 
 .hs-btn--danger {
@@ -88,10 +79,13 @@
 }
 
 .hs-btn--danger:hover,
-.hs-btn--danger.is-hover,
+.hs-btn--danger.is-hover {
+  background: var(--danger-fill-hover);
+}
+
 .hs-btn--danger:active,
 .hs-btn--danger.is-active {
-  background: var(--danger-fill-hover);
+  background: var(--danger-fill-pressed);
 }
 
 /* aria-disabled keeps the button focusable, so its reason is announced. */
@@ -110,7 +104,7 @@
 .hs-btn--sm {
   min-height: var(--size-control-sm);
   padding: var(--space-1) var(--space-3);
-  font-size: var(--type-label-size);
+  font: var(--type-label);
 }
 
 .hs-btn--sm .hs-icon {
@@ -144,9 +138,7 @@
   align-items: flex-start;
   gap: var(--space-1);
   margin-top: var(--space-1);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   color: var(--text-secondary);
 }
 

@@ -1,49 +1,85 @@
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { PROGRESS_KEY, parseProgress, useTutorialProgress } from './progress';
-import { blockedStorage, memoryStorage } from './testData';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  markOpened,
+  PROGRESS_KEY,
+  progressFrom,
+  resetProgress,
+  setDone,
+  setOpenSections,
+  useTutorialProgress,
+} from './progress';
+import { blockStorage, keepProgress } from './testData';
 
-describe('progress', { timeout: 20_000 }, () => {
+const saved = () => progressFrom(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? '{}'));
+
+afterEach(() => {
+  keepProgress({ chapters: {} });
+  localStorage.clear();
+});
+
+describe('progress', () => {
   it('keeps opened and done per chapter, and the open sections', () => {
-    const storage = memoryStorage();
-    const { result } = renderHook(() => useTutorialProgress(storage));
+    const { result } = renderHook(() => useTutorialProgress());
     act(() => {
-      result.current.markOpened('tour');
-    });
-    act(() => {
-      result.current.setDone('tour', true);
-      result.current.setOpenSections(['basics']);
+      markOpened('tour');
+      setDone('tour', true);
+      setOpenSections(['basics']);
     });
     expect(result.current.chapters.tour?.done).toBeTypeOf('number');
-    const saved = parseProgress(storage.data.get(PROGRESS_KEY) ?? null);
-    expect(saved.openSections).toEqual(['basics']);
-    expect(saved.chapters.tour?.opened).toBeTypeOf('number');
+    expect(result.current.saved).toBe(true);
+    expect(saved().openSections).toEqual(['basics']);
+    expect(saved().chapters.tour?.opened).toBeTypeOf('number');
     act(() => {
-      result.current.setDone('tour', false);
+      setDone('tour', false);
     });
     expect(result.current.chapters.tour).toEqual({ opened: expect.any(Number) as number });
     act(() => {
-      result.current.reset();
+      resetProgress();
     });
     expect(result.current.chapters).toEqual({});
   });
 
-  it('works for the visit when storage is blocked or corrupt', () => {
-    for (const storage of [blockedStorage, memoryStorage({ [PROGRESS_KEY]: '{not json' })]) {
-      const { result } = renderHook(() => useTutorialProgress(storage));
-      expect(result.current.available).toBe(false);
+  it('adds to what another tab saved meanwhile', () => {
+    renderHook(() => useTutorialProgress());
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ chapters: { elsewhere: { opened: 1, done: 2 } } }));
+    act(() => {
+      setDone('tour', true);
+    });
+    expect(Object.keys(saved().chapters).sort()).toEqual(['elsewhere', 'tour']);
+  });
+
+  it('starts over from a value that cannot be read, and saves again', () => {
+    localStorage.setItem(PROGRESS_KEY, '{not json');
+    const { result } = renderHook(() => useTutorialProgress());
+    expect(result.current).toMatchObject({ chapters: {}, saved: true });
+    act(() => {
+      markOpened('tour');
+    });
+    expect(saved().chapters.tour?.opened).toBeTypeOf('number');
+  });
+
+  it('lasts for the visit, from page to page, when the browser refuses its storage', () => {
+    const unblock = blockStorage();
+    try {
+      const first = renderHook(() => useTutorialProgress());
       act(() => {
-        result.current.markOpened('tour');
+        setDone('tour', true);
       });
-      expect(result.current.chapters.tour?.opened).toBeTypeOf('number');
+      expect(first.result.current.saved).toBe(false);
+      first.unmount();
+      const next = renderHook(() => useTutorialProgress());
+      expect(next.result.current.chapters.tour?.done).toBeTypeOf('number');
+      expect(next.result.current.saved).toBe(false);
+    } finally {
+      unblock();
     }
   });
 
   it('drops entries of the wrong shape', () => {
-    const p = parseProgress(
-      JSON.stringify({ chapters: { a: { opened: 'x', done: 3 }, b: 7 }, openSections: ['s', 1] }),
+    expect(progressFrom({ chapters: { a: { opened: 'x', done: 3 }, b: 7 }, openSections: ['s', 1] })).toEqual(
+      { chapters: { a: { done: 3 } }, openSections: ['s'] },
     );
-    expect(p).toEqual({ chapters: { a: { done: 3 } }, openSections: ['s'] });
-    expect(() => parseProgress('7')).toThrow();
+    for (const wrong of [undefined, null, 7, 'x']) expect(progressFrom(wrong)).toEqual({ chapters: {} });
   });
 });

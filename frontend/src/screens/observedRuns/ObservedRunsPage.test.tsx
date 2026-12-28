@@ -4,7 +4,6 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components';
 import { ObservedRunsPage, type ObservedRunsPageProps } from './ObservedRunsPage';
-import type { RunRef } from './types';
 import { SAMPLE_RUNS, sampleRunCalls } from './sampleRuns';
 
 function renderPage(props: Partial<ObservedRunsPageProps> = {}, address = '/observed-runs') {
@@ -121,6 +120,26 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     ]);
   });
 
+  it('cleans up what an age being typed selects, never more than it shows', async () => {
+    const deleteRuns = vi.fn<ObservedRunsPageProps['deleteRuns']>(() => Promise.resolve(0));
+    renderPage({ deleteRuns });
+    await screen.findByRole('table');
+    await userEvent.click(screen.getByRole('button', { name: 'Clean up' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.selectOptions(dialog.getByRole('combobox', { name: 'Older than' }), 'custom');
+    await userEvent.selectOptions(dialog.getByRole('combobox', { name: 'Unit' }), 'weeks');
+    const amount = dialog.getByRole('textbox', { name: 'Amount' });
+    await userEvent.clear(amount);
+    expect(dialog.getByRole('button', { name: 'Delete runs' }).ariaDisabled).toBe('true');
+    // The field still has the focus: nothing has told it that the typing ended.
+    await userEvent.type(amount, '1');
+    const button = dialog.getByRole('button', { name: /^Delete/ });
+    const shown = button.textContent;
+    await userEvent.click(button);
+    expect(shown).toBe(`Delete ${String(deleteRuns.mock.calls[0]?.[0].length)} runs`);
+    expect(shown).toBe('Delete 3 runs');
+  });
+
   it('says how to get runs when there are none', async () => {
     renderPage({ load: () => Promise.resolve([]) });
     expect(await screen.findByText('No runs recorded yet')).toBeTruthy();
@@ -138,28 +157,18 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     expect(await screen.findByRole('table')).toBeTruthy();
   });
 
-  it('shows a whole-run download with its progress, and cancels it', async () => {
-    const downloadRun = vi.fn(
-      (_r: RunRef, onProgress: (n: number) => void, signal: AbortSignal) =>
-        new Promise<void>((_resolve, reject) => {
-          onProgress(1024);
-          signal.addEventListener('abort', () => {
-            reject(new Error('aborted'));
-          });
-        }),
-    );
+  it('has the browser download a whole run, and says that it started', async () => {
+    const downloadRun = vi.fn();
     renderPage({ downloadRun });
     await screen.findByRole('table');
     const menu = await openMenu(`run ${dam.runId}`);
     await userEvent.click(menu.getByRole('menuitem', { name: /Download run/, hidden: true }));
-    const downloads = await screen.findByRole('region', { name: 'Downloads' });
-    expect(within(downloads).getByText(`Downloading dam-testbed-${dam.runId}.tar.gz`)).toBeTruthy();
-    // The size of a compressed archive is not known before its end
-    expect(within(downloads).getByText('1.0 KiB received')).toBeTruthy();
-    expect(within(downloads).getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false);
-    await userEvent.click(within(downloads).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => {
-      expect(screen.queryByRole('region', { name: 'Downloads' })).toBeNull();
-    });
+    expect(downloadRun).toHaveBeenCalledExactlyOnceWith(dam);
+    expect(
+      await screen.findByText(
+        `Downloading dam-testbed-${dam.runId}.tar.gz: your browser shows the progress.`,
+        { selector: 'p' },
+      ),
+    ).toBeTruthy();
   });
 });

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { MemoryRouter } from 'react-router-dom';
 import { SearchResults, type SearchResultGroup } from './SearchResults';
 
 const GROUPS: SearchResultGroup[] = [
@@ -47,6 +48,13 @@ const GROUPS: SearchResultGroup[] = [
 const meta = {
   title: 'Navigation/SearchResults',
   component: SearchResults,
+  decorators: [
+    (Story) => (
+      <MemoryRouter>
+        <Story />
+      </MemoryRouter>
+    ),
+  ],
   args: { groups: GROUPS },
 } satisfies Meta<typeof SearchResults>;
 

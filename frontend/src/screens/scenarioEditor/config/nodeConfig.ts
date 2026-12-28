@@ -3,7 +3,7 @@ import type { ProtocolType } from '../../../api/generated/heracles/v1/management
 import { radioErrors, roleOf } from '../topology/radio';
 import { networkErrors } from './networkRows';
 import { rowErrors } from './rowErrors';
-import { protocolErrors, protocolLabel } from './protocolSettings';
+import { portOf, protocolErrors, protocolLabel } from './protocolSettings';
 import type { NodeConfig, RunnerKind } from './configTypes';
 
 export { ROUTING } from './configTypes';
@@ -230,7 +230,7 @@ export function summaryRows(
   if (cfg.runner === 'proxy' && cfg.proxy.upstream)
     rows.push({ tab: 'proxy', text: `${cfg.proxy.upstream} on ${cfg.proxy.ports.join(', ') || 'no port'}` });
   if (cfg.runner === 'dns' && cfg.dns.length > 0)
-    rows.push({ tab: 'dns', text: `${String(cfg.dns.length)} records` });
+    rows.push({ tab: 'dns', text: count(cfg.dns.length, 'record') });
   if (cfg.runner === 'network') {
     const n = cfg.network;
     const on = [n.mode, ...n.protocols, n.nat ? `NAT out of ${n.nat}` : '', n.wireguard ? 'WireGuard' : ''];
@@ -245,10 +245,10 @@ export function summaryRows(
     rows.push({
       tab: 'protocols',
       text: cfg.protocols
-        .map(
-          (p) =>
-            `${protocolLabel(p.protocol, protocols)} ${p.role}${p.settings.port ? ` on ${p.settings.port}` : ''}`,
-        )
+        .map((p) => {
+          const port = portOf(p, protocols);
+          return `${protocolLabel(p.protocol, protocols)} ${p.role}${port ? ` on ${port}` : ''}`;
+        })
         .join('; '),
     });
   const img = cfg.draft.image;

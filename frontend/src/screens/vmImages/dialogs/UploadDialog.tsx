@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Banner, Button, CodeBlock, Dialog, FileDrop, Tag, TextField } from '../../../components';
+import { Banner, CodeBlock, Dialog, FileDrop, Tag, TextField } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
 import { useSubmit } from '../../../hooks/useSubmit';
 import { WarningIcon } from '../../../icons';
@@ -63,19 +63,15 @@ export function UploadDialog({
       dirtyName="this upload"
       busy={busy}
       busyNote="Starting the upload."
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={close} />
-          {file && (
-            <Button
-              label={found === null || usable ? 'Upload' : 'Upload anyway'}
-              variant="primary"
-              busy={busy}
-              onClick={() => void run(() => onUpload(file, name, verdict))}
-            />
-          )}
-        </>
-      )}
+      cancel="Cancel"
+      action={
+        file
+          ? {
+              label: found === null || usable ? 'Upload' : 'Upload anyway',
+              onClick: () => void run(() => onUpload(file, name, verdict)),
+            }
+          : undefined
+      }
     >
       {failure && (
         <Banner tone="danger" title="Could not start the upload" live>

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider, useToast, type ToastInput } from './ToastProvider';
 
@@ -54,6 +54,27 @@ describe('Toast', () => {
     });
     expect(screen.getByText('Deploy failed.', { selector: 'p' })).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toBe('Deploy failed.');
+  });
+
+  it('stays while the pointer is on it, whatever arrives meanwhile', () => {
+    act(() => {
+      show({ tone: 'success', text: 'Saved plc-1.' });
+    });
+    const toast = screen.getByText('Saved plc-1.', { selector: 'p' }).closest('li');
+    if (!toast) throw new Error('no toast');
+    fireEvent.pointerEnter(toast);
+    act(() => {
+      show({ tone: 'danger', text: 'Deploy failed.' });
+    });
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+    expect(toast.className).not.toContain('is-leaving');
+    fireEvent.pointerLeave(toast);
+    act(() => {
+      vi.advanceTimersByTime(6100);
+    });
+    expect(toast.className).toContain('is-leaving');
   });
 
   it('folds all but the newest three', () => {

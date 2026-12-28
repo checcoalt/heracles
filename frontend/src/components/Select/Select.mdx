@@ -20,14 +20,14 @@ the default size and a visible label.
 
 ## States
 
-| State          | How                                                                                                                                    |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Nothing chosen | A first `<option value="">` with a prompt ("Choose a protocol"); the select carries `is-placeholder` and shows it in `text-secondary`. |
-| Hover, focus   | `:hover`, `:focus-within` on the box, as in TextField.                                                                                 |
-| Error          | `is-invalid` on the box, `aria-invalid="true"` on the select, the message in `hs-field__error`.                                        |
-| Disabled       | `is-disabled` and `disabled`; the hint says why.                                                                                       |
-| Code values    | `hs-control--mono` when the options are identifiers or versions.                                                                       |
-| Optional       | "(optional)" in the label and a first option that names the default ("Use the default (Info)").                                        |
+| State          | How                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Nothing chosen | A first `<option value="">` with a prompt ("Choose a protocol"); a `required` select shows it in `text-secondary`. |
+| Hover, focus   | `:hover`, `:focus-within` on the box, as in TextField.                                                             |
+| Error          | `is-invalid` on the box, `aria-invalid="true"` on the select, the message in `hs-field__error`.                    |
+| Disabled       | `is-disabled` and `disabled`; the hint says why.                                                                   |
+| Code values    | `hs-control--mono` when the options are identifiers or versions.                                                   |
+| Optional       | "(optional)" in the label and a first option that names the default ("Use the default (Info)").                    |
 
 ## Behavior
 

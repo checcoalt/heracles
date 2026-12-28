@@ -116,7 +116,6 @@ export const SAMPLE_SCENARIOS: readonly ScenarioSummary[] = [
     revision: 'r1',
     phase: 'starting',
     updatedAt: ago(3 * HOUR),
-    deploy: { step: 'Building images', done: 3, total: 8 },
   },
   {
     id: 'dnp3-substation',
@@ -343,7 +342,7 @@ export function sampleScenarioCalls(initial: readonly ScenarioSummary[] = SAMPLE
       await pretend();
       scenarios = scenarios.filter((s) => s.id !== id);
     },
-    exportArchive: () => pretend(1200),
+    exportArchive: () => undefined,
     deploy: async (s: Pick<ScenarioSummary, 'id'>) => {
       await pretend(1500);
       set(s.id, { phase: 'running' });

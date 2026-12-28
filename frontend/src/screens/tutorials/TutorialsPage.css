@@ -10,12 +10,6 @@
   text-decoration: underline;
 }
 
-.sc-tut-step-link:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-  border-radius: var(--radius-sm);
-}
-
 /* A section header: the description, then where the reader stands in it. */
 .sc-tut-section-text {
   display: block;
@@ -24,8 +18,7 @@
 .sc-tut-section-next {
   display: block;
   margin-top: var(--space-1);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 .sc-tut-section-count {
@@ -56,15 +49,13 @@
   margin: calc(-1 * var(--space-4)) 0 0;
   max-width: var(--size-measure);
   color: var(--text-secondary);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
 }
 
 .sc-tut-note {
   margin: 0;
   color: var(--text-secondary);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
 }
 
 /* Chapter body: one column; from about 62rem of content width the side panel joins on the right. */

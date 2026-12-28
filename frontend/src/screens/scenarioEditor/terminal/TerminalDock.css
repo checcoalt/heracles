@@ -33,7 +33,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-secondary);
-  font-size: var(--type-label-size);
+  font: var(--type-data);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -43,8 +43,7 @@
   align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-2);
-  font-size: var(--type-label-size);
-  font-weight: var(--weight-medium);
+  font: var(--type-label);
 }
 
 .sc-term__empty {
@@ -85,48 +84,6 @@
   display: none;
 }
 
-.sc-term__splitter {
-  position: relative;
-  flex: none;
-  z-index: var(--z-raised);
-  width: var(--size-border-thin);
-  background: var(--border-divider);
-  cursor: col-resize;
-  touch-action: none;
-  transition: background-color var(--duration-fast) var(--easing-standard);
-}
-
-/* A wider pointer target than the line it draws. */
-.sc-term__splitter::before {
-  content: '';
-  position: absolute;
-  inset: 0 calc(-1 * var(--space-1));
-}
-
-.sc-term__splitter:hover,
-.sc-term__splitter:active,
-.sc-term__splitter:focus-visible {
-  background: var(--accent-fg);
-  box-shadow: 0 0 0 var(--size-border-thin) var(--accent-fg);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sc-term__splitter {
-    transition: none;
-  }
-}
-
-@media (forced-colors: active) {
-  .sc-term__splitter {
-    background: CanvasText;
-  }
-}
-
-.sc-term__splitter:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 /* Where a dragged tab lands. */
 .sc-term__drop {
   position: absolute;
@@ -145,8 +102,7 @@
   border-radius: var(--radius-md);
   background: var(--bg-raised);
   color: var(--text-primary);
-  font-size: var(--type-label-size);
-  font-weight: var(--weight-medium);
+  font: var(--type-label);
   pointer-events: none;
 }
 
@@ -175,52 +131,6 @@
   flex: 1;
 }
 
-.sc-term-tab {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-3);
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--type-label-size);
-  font-weight: var(--weight-medium);
-  line-height: var(--type-label-line);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.sc-term-tab::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: var(--size-border-thick);
-  background: transparent;
-}
-
-.sc-term-tab:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.sc-term-tab:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
-}
-
-.sc-term-tab[aria-selected='true'] {
-  color: var(--text-primary);
-}
-
-.sc-term-tab[aria-selected='true']::after {
-  background: var(--accent-fg);
-}
-
 .sc-term-tab[draggable='true'] {
   cursor: grab;
 }
@@ -236,9 +146,8 @@
 .sc-term-tab__badge {
   padding: 0 var(--space-1);
   border-radius: var(--radius-sm);
-  font-size: var(--type-caption-size);
+  font: var(--type-small);
   font-weight: var(--weight-medium);
-  line-height: var(--type-caption-line);
 }
 
 .sc-term-tab__badge--warning {
@@ -252,6 +161,7 @@
 }
 
 .sc-term-tab__close {
+  transition: var(--transition-hover);
   display: inline-grid;
   place-items: center;
   width: var(--size-target-min);
@@ -262,7 +172,7 @@
 }
 
 .sc-term-tab__close:hover {
-  background: var(--bg-control-hover);
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
@@ -339,7 +249,7 @@
 .sc-term-tools__count,
 .sc-term-tools__hidden {
   color: var(--text-secondary);
-  font-size: var(--type-label-size);
+  font: var(--type-data);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -374,30 +284,8 @@
   grid-template-columns: auto 1fr auto;
   align-items: center;
   column-gap: var(--space-2);
-  width: 100%;
   padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
-  text-align: left;
-  cursor: pointer;
-}
-
-.sc-term-step:hover {
-  background: var(--bg-hover);
-}
-
-.sc-term-step:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
-}
-
-.sc-term-step[aria-pressed='true'] {
-  background: var(--bg-selected);
+  font: var(--type-data);
 }
 
 .sc-term-step .hs-icon {
@@ -408,7 +296,7 @@
 .sc-term-step__name {
   min-width: 0;
   overflow: hidden;
-  font-family: var(--type-code-family);
+  font-family: var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -416,8 +304,7 @@
 .sc-term-step__state {
   grid-column: 2 / -1;
   color: var(--text-secondary);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
+  font: var(--type-small);
 }
 
 .sc-term-step--done .hs-icon {
@@ -487,14 +374,8 @@
   padding: var(--space-2) var(--space-3);
   background: var(--terminal-bg);
   color: var(--terminal-fg);
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
-  line-height: var(--type-code-line);
-}
-
-.sc-term-plain:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
+  font: var(--type-code);
+  outline-offset: var(--size-focus-inset);
 }
 
 .sc-term-plain__line {
@@ -541,8 +422,7 @@
   margin: 0;
   padding: var(--space-1) var(--space-3) 0;
   color: var(--terminal-dim);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
+  font: var(--type-small);
 }
 
 .sc-term-shell__host {
@@ -557,8 +437,7 @@
   min-width: 0;
   min-height: 0;
   color: var(--terminal-fg);
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
   white-space: pre-wrap;
 }
 
@@ -567,10 +446,6 @@
 }
 
 @media (forced-colors: active) {
-  .sc-term-tab[aria-selected='true']::after {
-    background: Highlight;
-  }
-
   .sc-term-mark--current {
     background: Highlight;
     color: HighlightText;

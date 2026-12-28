@@ -1,0 +1,26 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './InlineCode.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# InlineCode
+
+In code: `InlineCode` around the text; `className` for a place that adjusts it, such as Prose.
+
+A key, a command or a file name inside a sentence, set apart from the words around it.
+
+## When to use
+
+- In running text: help, hints, banners, documentation.
+- A value to copy, or alone in a cell, is an Identifier; several lines are a CodeBlock; keys to press
+  are a Kbd.
+
+## Anatomy
+
+`hs-inline-code`: a `code` element in the code font, on the code background with a thin border, so it
+reads on every surface. It takes the weight of the text around it.
+
+## Behavior
+
+- **Growth:** a long value wraps anywhere, so it never widens its line.
+- **Forced colors:** the border keeps it apart from the text.

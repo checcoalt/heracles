@@ -41,8 +41,7 @@
   padding: 0 var(--space-4) var(--space-3);
   border-bottom: var(--size-border-thin) solid var(--border-divider);
   color: var(--text-secondary);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
 }
 
 /* Pane: the same content placed beside the page instead of over it, on wide windows. */
@@ -79,11 +78,8 @@
 
 .hs-drawer > .hs-dialog__header > .hs-dialog__title,
 .hs-pane > .hs-dialog__header > .hs-dialog__title {
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
+  font: var(--type-body);
   font-weight: var(--weight-semibold);
-  letter-spacing: var(--type-body-tracking);
 }
 
 /* With a meta row, the divider moves under it, so title and meta read as one header. */

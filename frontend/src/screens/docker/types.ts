@@ -57,6 +57,15 @@ export interface HostNetwork {
   scenarioId?: string;
 }
 
+/** The images Heracles builds for its nodes, by their table in the configuration. */
+export type OwnImageId = 'runner' | 'openplc' | 'network' | 'qemu';
+
+/** One of them, with the `repository:tag` it is built as and run by. */
+export interface OwnImage {
+  id: OwnImageId;
+  ref: string;
+}
+
 /** The disk space one kind takes, as the daemon measures it: a shared layer counts once. */
 export interface DiskSpace {
   sizeBytes: number;
@@ -64,10 +73,11 @@ export interface DiskSpace {
   reclaimableBytes: number;
 }
 
-/** Everything ListDockerResources returns. */
+/** Everything ListDockerResources returns, and the images this Heracles runs its nodes from. */
 export interface DockerInventory {
   containers: readonly HostContainer[];
   images: readonly HostImage[];
+  ownImages: readonly OwnImage[];
   volumes: readonly HostVolume[];
   networks: readonly HostNetwork[];
   buildCacheRecords: number;

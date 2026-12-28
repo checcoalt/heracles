@@ -81,9 +81,9 @@ describe('DiagnosticsPage', { timeout: 20_000 }, () => {
     renderPage({ runAll });
     await verdict('1 problem blocks every deploy');
     await user.click(screen.getByRole('button', { name: 'Re-run all' }));
-    const title = await screen.findByText('The checks did not run.');
+    const title = await screen.findByText('Could not refresh.');
     expect(title.closest('[role="alert"]')?.textContent).toMatch(
-      /The checks did not run\. Timed out\. The results below are from/,
+      /Showing the results as of \d\d:\d\d\. Timed out\./,
     );
     expect(await verdict('1 problem blocks every deploy')).toBeTruthy();
   });

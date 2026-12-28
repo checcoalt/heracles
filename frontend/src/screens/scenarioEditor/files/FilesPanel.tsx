@@ -12,7 +12,8 @@ import {
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { Button, Dialog, EmptyState, Skeleton, TextField, formatBytes, useToast } from '../../../components';
+import { Button, Dialog, EmptyState, Skeleton, TextField, useToast } from '../../../components';
+import { formatBytes } from '../../../format/bytes';
 import {
   ChevronDownIcon,
   FileIcon,
@@ -714,20 +715,15 @@ export function FilesPanel({
           onClose={() => {
             setConfirmDelete(undefined);
           }}
-          footer={(close) => (
-            <>
-              <Button label="Cancel" onClick={close} data-autofocus />
-              <Button
-                label="Delete"
-                variant="danger"
-                onClick={() => {
-                  const f = confirmDelete;
-                  setConfirmDelete(undefined);
-                  deleteNow(f.path, f.path);
-                }}
-              />
-            </>
-          )}
+          action={{
+            label: 'Delete',
+            danger: true,
+            onClick: () => {
+              const f = confirmDelete;
+              setConfirmDelete(undefined);
+              deleteNow(f.path, f.path);
+            },
+          }}
         >
           {(confirmDelete.users ?? []).map((u) => (
             <p key={u.node}>{usageSentence(u)}</p>

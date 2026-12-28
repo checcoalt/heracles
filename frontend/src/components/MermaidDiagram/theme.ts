@@ -1,4 +1,4 @@
-/** Mermaid's theme variables and the Signal tokens that give them their color. */
+/** Mermaid's theme variables and the design tokens that give them their color. */
 const TOKENS = {
   background: '--bg-surface',
   mainBkg: '--bg-raised',
@@ -38,7 +38,7 @@ const TOKENS = {
 export type MermaidThemeVariables = Record<keyof typeof TOKENS | 'fontFamily', string>;
 
 /**
- * Mermaid's theme variables for the theme `el` sits in, read from the Signal tokens as rgb()
+ * Mermaid's theme variables for the theme `el` sits in, read from the design tokens as rgb()
  * colors (mermaid computes shades from them, so a var() reference would not do).
  */
 export function themeVariables(el: Element): MermaidThemeVariables {
@@ -50,7 +50,7 @@ export function themeVariables(el: Element): MermaidThemeVariables {
     return getComputedStyle(probe).color;
   };
   const vars = Object.fromEntries(Object.entries(TOKENS).map(([key, token]) => [key, color(token)]));
-  const fontFamily = getComputedStyle(el).getPropertyValue('--type-body-family').trim() || 'sans-serif';
+  const fontFamily = getComputedStyle(el).getPropertyValue('--font-sans').trim() || 'sans-serif';
   probe.remove();
   return { ...vars, fontFamily } as MermaidThemeVariables;
 }

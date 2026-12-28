@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BusSchema,
   InterfaceSchema,
+  LinkSchema,
   NodeLayoutSchema,
   NodeSchema,
   NodeTypeSchema,
@@ -169,6 +170,24 @@ describe('mergeTopology', () => {
       expect(members(add, free)).toEqual(['plc-1 can0', 'hmi-1 can0']);
     });
 
+    it('keep the one each side adds on the same node, each with its interface', () => {
+      const join = (iface: string, bus: string) => (t: Topology) => {
+        node(t, 'io-1')?.interfaces.push(create(InterfaceSchema, { name: iface, can: true }));
+        t.buses.push(create(BusSchema, { name: bus, members: [can('io-1', iface), can('plc-1')] }));
+      };
+      const merged = mergeTopology(
+        at(() => undefined),
+        at(join('can1', 'can-b')),
+        at(join('can2', 'can-c')),
+      );
+      expect(node(merged, 'io-1')?.interfaces.map((i) => i.name)).toEqual(['can0', 'can2', 'can1']);
+      expect(merged.buses.map((b) => [b.name, b.members[0]?.iface])).toEqual([
+        ['can-a', 'can0'],
+        ['can-b', 'can1'],
+        ['can-c', 'can2'],
+      ]);
+    });
+
     it('stay whole on a bus one side deleted and the other changed', () => {
       const remove = (t: Topology) => {
         t.buses = [];
@@ -232,6 +251,116 @@ describe('mergeTopology', () => {
     });
     const merged = mergeTopology(BASE, mine, theirs);
     expect(merged.nodes.map((n) => n.name)).toEqual(['plc-1', 'hmi-1', 'ids-1', 'ap-1']);
+  });
+
+  it('merges the interfaces of a node one by one, and marks them as its own', () => {
+    const mine = edited((t) => {
+      const n = node(t, 'plc-1');
+      if (n?.interfaces[0]) n.interfaces[0].mac = '02:00:00:00:00:01';
+      n?.interfaces.push(create(InterfaceSchema, { name: 'eth1' }));
+      if (n) n.configured = ['interfaces'];
+    });
+    const theirs = edited((t) => {
+      const n = node(t, 'plc-1');
+      if (n?.interfaces[0]) n.interfaces[0].address = '10.0.0.1/24';
+      n?.interfaces.push(create(InterfaceSchema, { name: 'eth2' }));
+      if (n) n.configured = ['interfaces'];
+    });
+    const plc = node(mergeTopology(BASE, mine, theirs), 'plc-1');
+    expect(plc?.interfaces).toEqual([
+      create(InterfaceSchema, { name: 'eth0', mac: '02:00:00:00:00:01', address: '10.0.0.1/24' }),
+      create(InterfaceSchema, { name: 'eth2' }),
+      create(InterfaceSchema, { name: 'eth1' }),
+    ]);
+    expect(plc?.configured).toEqual(['interfaces']);
+  });
+
+  it('keeps an interface one, renamed on one side and changed on the other', () => {
+    const at = (change: (t: Topology) => void) =>
+      edited((t) => {
+        node(t, 'plc-1')?.interfaces.push(create(InterfaceSchema, { name: 'eth1' }));
+        change(t);
+      });
+    const second = (t: Topology) => node(t, 'plc-1')?.interfaces[1];
+    const merged = mergeTopology(
+      at(() => undefined),
+      at((t) => {
+        Object.assign(second(t) ?? {}, { name: 'lan' });
+      }),
+      at((t) => {
+        Object.assign(second(t) ?? {}, { address: '10.0.0.1/24' });
+      }),
+    );
+    expect(node(merged, 'plc-1')?.interfaces.slice(1)).toEqual([
+      create(InterfaceSchema, { name: 'lan', address: '10.0.0.1/24' }),
+    ]);
+  });
+
+  describe('an interface renamed on one side', () => {
+    const at = (change: (t: Topology) => void) =>
+      edited((t) => {
+        for (const n of t.nodes) {
+          n.id = n.name;
+          n.interfaces.push(create(InterfaceSchema, { name: 'p1', can: true }));
+        }
+        change(t);
+      });
+    const rename = (to: string) => (t: Topology) => {
+      Object.assign(node(t, 'plc-1')?.interfaces[1] ?? {}, { name: to });
+    };
+    const ends = ['plc-1', 'hmi-1'].map((n) => ({ node: n, iface: 'p1' }));
+    const link = (t: Topology) => {
+      const [a, b] = ends;
+      t.links.push(create(LinkSchema, { ...(a && { a }), ...(b && { b }) }));
+    };
+    const join = (t: Topology) => {
+      t.buses.push(create(BusSchema, { name: 'can-a', members: ends }));
+    };
+    const base = at(() => undefined);
+
+    it('keeps the link and the bus membership the other side gives it', () => {
+      for (const [mine, theirs] of [
+        [rename('lan'), link],
+        [link, rename('lan')],
+      ] as const) {
+        const merged = mergeTopology(base, at(mine), at(theirs));
+        expect(merged.links.map((l) => `${l.a?.node ?? ''} ${l.a?.iface ?? ''}`)).toEqual([
+          'plc-1 eth0',
+          'plc-1 lan',
+        ]);
+      }
+      const merged = mergeTopology(base, at(rename('lan')), at(join));
+      expect(merged.buses[0]?.members.map((m) => `${m.node} ${m.iface}`)).toEqual(['plc-1 lan', 'hmi-1 p1']);
+    });
+
+    it('keeps its name when the other side gave the new one to another', () => {
+      const add = (t: Topology) => {
+        node(t, 'plc-1')?.interfaces.push(create(InterfaceSchema, { name: 'lan', mac: '02:00:00:00:00:09' }));
+      };
+      const names = (mine: (t: Topology) => void, theirs: (t: Topology) => void) =>
+        node(mergeTopology(base, at(mine), at(theirs)), 'plc-1')?.interfaces.map((i) => i.name);
+      expect(names(rename('lan'), add)).toEqual(['eth0', 'p1', 'lan']);
+      expect(names(add, rename('lan'))).toEqual(['eth0', 'p1', 'lan']);
+    });
+  });
+
+  it('drops a link to an interface the other side took away', () => {
+    const at = (change: (t: Topology) => void) =>
+      edited((t) => {
+        for (const n of t.nodes) n.interfaces.push(create(InterfaceSchema, { name: 'eth1' }));
+        change(t);
+      });
+    const merged = mergeTopology(
+      at(() => undefined),
+      at((t) => {
+        const [a, b] = ['plc-1', 'hmi-1'].map((n) => ({ node: n, iface: 'eth1' }));
+        t.links.push(create(LinkSchema, { ...(a && { a }), ...(b && { b }) }));
+      }),
+      at((t) => {
+        node(t, 'hmi-1')?.interfaces.pop();
+      }),
+    );
+    expect(merged.links.map((l) => l.a?.iface)).toEqual(['eth0']);
   });
 
   it('gives back theirs when mine did not change anything', () => {

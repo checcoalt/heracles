@@ -20,7 +20,8 @@ In code: `<FileDrop label="Archive" accept={['.tar.gz', '.tgz']} file={file} onF
 - The name ending and the size are checked at once; a refused file is never kept, and the reason
   says what to choose instead.
 - Once chosen, the zone becomes the file: its name in the code font, its size, and Remove.
-- While uploading, a progress bar replaces Remove and the file cannot change.
+- While uploading, a progress bar replaces Remove and the file cannot change. With `onCancel` it has
+  Cancel upload beside it, until every byte is sent.
 - An error from the form (submit without a file) wins over the zone's own checks.
 
 ## Content

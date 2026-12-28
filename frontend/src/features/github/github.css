@@ -24,7 +24,7 @@
 
 .sc-gh-steps__hint {
   color: var(--text-secondary);
-  font-size: var(--type-data-size);
+  font: var(--type-data);
 }
 
 /* The code is the one thing to read on this screen: large, spaced, in the code font. */
@@ -40,9 +40,7 @@
   border: var(--size-border-thin) solid var(--border-control);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
-  font-family: var(--type-data-family);
-  font-size: var(--type-h2-size);
-  line-height: var(--type-h2-line);
+  font: var(--type-h2);
   font-weight: var(--weight-medium);
 }
 
@@ -57,8 +55,7 @@
 .sc-gh-problems {
   margin: 0;
   padding-left: var(--space-5);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
+  font: var(--type-data);
 }
 
 .sc-gh-account {

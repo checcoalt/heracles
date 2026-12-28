@@ -20,7 +20,7 @@ describe('CodeEditor', () => {
     const area = screen.getByRole('textbox', { name: 'plant.py' });
     expect((area as HTMLTextAreaElement).value).toBe('import os\nx = 1');
     expect(container.querySelector('.hs-editor__gutter')?.textContent).toBe('12');
-    expect(container.querySelector('.hs-editor__tok--keyword')?.textContent).toBe('import');
+    expect(container.querySelector('.hs-tok--keyword')?.textContent).toBe('import');
   });
 
   it('reports typing and the caret position', async () => {

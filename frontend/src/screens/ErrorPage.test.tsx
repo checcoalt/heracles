@@ -17,7 +17,7 @@ describe('ErrorPage', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'This page stopped working' })).toBeTruthy();
     expect(screen.getByText(/The canvas model is not readable\./)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reload the page' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Go to scenarios' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Go to scenarios' }).getAttribute('href')).toBe('/scenarios');
     expect(document.title).toBe('This page stopped working - Heracles');
     quiet.mockRestore();
   });
@@ -26,6 +26,6 @@ describe('ErrorPage', () => {
 describe('routeErrorText', () => {
   it('reads an error, and falls back for anything else', () => {
     expect(routeErrorText(new Error('Boom.'))).toBe('Boom.');
-    expect(routeErrorText(42)).toBe('The server gave no reason.');
+    expect(routeErrorText(42)).toBe('The backend gave no reason.');
   });
 });

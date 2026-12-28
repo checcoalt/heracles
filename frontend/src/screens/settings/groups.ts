@@ -10,7 +10,7 @@ import {
   StorageIcon,
   type IconComponent,
 } from '../../icons';
-import { SETTINGS } from './settingsSchema';
+import { SETTINGS } from './catalogue';
 import type { SettingDef } from './types';
 
 /** A part of a group drawn by its own component, not from SETTINGS. */

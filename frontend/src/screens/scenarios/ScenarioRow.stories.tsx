@@ -40,7 +40,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Every phase: starting with its step, running, paused, stopped, failed with the reason, paused. */
+/** Every phase: starting, running, paused, stopped, failed with the reason, paused. */
 export const EveryPhase: Story = {};
 
 /** Under 60em the time leaves. */

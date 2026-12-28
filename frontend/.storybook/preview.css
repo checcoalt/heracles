@@ -17,6 +17,5 @@
 
 .sb-theme__name {
   color: var(--text-secondary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-data-size);
+  font: var(--type-data);
 }

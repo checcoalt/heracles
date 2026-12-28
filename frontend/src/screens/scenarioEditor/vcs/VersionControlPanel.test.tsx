@@ -38,6 +38,24 @@ const checkFailed = (status: VcsStatus): VcsStatus => ({
   ...(status.remote && { remote: { ...status.remote, freshness: 'failed' } }),
 });
 
+/** The panel's props with actions that do nothing. */
+const panelProps = (status: VcsStatus): VersionControlPanelProps => ({
+  status,
+  onSwitchBranch: noop,
+  onCreateBranch: noop,
+  onFetch: noop,
+  onUpdate: noop,
+  onPush: noop,
+  pullRequests: SAMPLE_PULL_REQUESTS,
+  browse: sampleRepositoryBrowse(),
+  onPrepareCommit: () => prepared(status.changes),
+  onCommit: () => 'committed',
+  onLinkGitHub: noop,
+  onLinkLocal: noop,
+  onInspectUnlink: () => Promise.resolve({ revision: 'r1', onlyHere: [] }),
+  onUnlink: noop,
+});
+
 function renderPanel(
   status: VcsStatus,
   props: Partial<VersionControlPanelProps> = {},
@@ -50,27 +68,7 @@ function renderPanel(
       </SampleGitHubProvider>
     </ToastProvider>
   );
-  return render(
-    wrap(
-      <VersionControlPanel
-        status={status}
-        onSwitchBranch={noop}
-        onCreateBranch={noop}
-        onFetch={noop}
-        onUpdate={noop}
-        onPush={noop}
-        pullRequests={SAMPLE_PULL_REQUESTS}
-        browse={sampleRepositoryBrowse()}
-        onPrepareCommit={() => prepared(status.changes)}
-        onCommit={() => 'committed'}
-        onLinkGitHub={noop}
-        onLinkLocal={noop}
-        onInspectUnlink={() => Promise.resolve({ revision: 'r1', onlyHere: [] })}
-        onUnlink={noop}
-        {...props}
-      />,
-    ),
-  );
+  return render(wrap(<VersionControlPanel {...panelProps(status)} {...props} />));
 }
 
 /** Opens the branch menu and waits for it to take focus. */
@@ -182,6 +180,23 @@ describe('VersionControlPanel steps', () => {
     expect(within(dialog).getByText('and 59 older')).toBeTruthy();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Push 60 commits' }));
     expect(await screen.findByText('Pushed 60 commits to octo-lab/swat-s1')).toBeTruthy();
+  });
+
+  it('says why the pull request could not be read, and reads it again on Retry', async () => {
+    const preview = vi
+      .fn(SAMPLE_PULL_REQUESTS.preview)
+      .mockRejectedValueOnce(new Error('GitHub is not reachable.'));
+    renderPanel(UP_TO_DATE, { pullRequests: { ...SAMPLE_PULL_REQUESTS, preview } });
+    await userEvent.click(screen.getByRole('button', { name: 'Open a pull request' }));
+    const dialog = screen.getByRole('dialog', { name: 'Open a pull request' });
+    expect(await within(dialog).findByText('GitHub is not reachable.')).toBeTruthy();
+    expect(within(dialog).queryByText('Reading GitHub.')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Open pull request' })).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    const title = await within(dialog).findByRole('textbox', { name: 'Title' });
+    expect(document.activeElement).toBe(title);
+    expect(within(dialog).queryByText('GitHub is not reachable.')).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Open pull request' })).toBeTruthy();
   });
 
   it('says that a pull request did not complete, with the reason', async () => {
@@ -339,6 +354,23 @@ describe('VersionControlPanel branches', () => {
     expect(screen.getByText(/switching needs the 4 changes committed first/).getAttribute('role')).toBe(
       'alert',
     );
+  });
+
+  it('takes the refusal to switch away once everything is committed', async () => {
+    const other = (props: Partial<VersionControlPanelProps>) => (
+      <ToastProvider>
+        <VersionControlPanel {...panelProps(AHEAD_WITH_CHANGES)} {...props} />
+      </ToastProvider>
+    );
+    const { rerender } = render(other({}));
+    const menu = await openBranchMenu('tune-valve');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^main/, hidden: true }));
+    expect(screen.getByText(/main is not shown/)).toBeTruthy();
+    rerender(other({ status: { ...AHEAD_WITH_CHANGES, changes: [] } }));
+    expect(screen.queryByText(/main is not shown/)).toBeNull();
+    // New changes do not bring it back.
+    rerender(other({}));
+    expect(screen.queryByText(/main is not shown/)).toBeNull();
   });
 
   it('switches when everything is committed', async () => {

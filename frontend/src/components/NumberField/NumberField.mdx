@@ -5,7 +5,7 @@ import * as Stories from './NumberField.stories';
 
 # NumberField
 
-In code: `NumberField` with `label`, `value`, `onChange`, `min`, `max`, `unit`, `unitName`, `steppers`, `optional`, `hint`, `error` and `disabledReason`; `parseNumber` reads what the user typed.
+In code: `NumberField` with `label`, `value`, `onChange`, `min`, `max`, `unit`, `unitName`, `steppers`, `optional`, `hint`, `error`, `disabledReason` and `onTyping` (the value while it is typed, for a preview); `parseNumber` reads what the user typed.
 
 A whole number with its unit: intervals, ports, MTU, retries, VLAN ids.
 
@@ -17,14 +17,13 @@ minus and plus stepper buttons. The range goes in the hint ("From 10 to 60000 ms
 
 ## Behavior
 
-- **Keys:** Up and Down step by one; Shift with an arrow, Page Up and Page Down step by ten; Home
+- **Keys:** Up and Down move by one step; Shift with an arrow, Page Up and Page Down by ten; Home
   and End jump to the minimum and the maximum. Steps never leave the range.
 - **Steppers:** for the pointer only (`tabindex="-1"`); the keys do the same from the field. At a
   limit the stepper stays visible, is marked `aria-disabled`, and its tooltip says why ("0 is the
   minimum").
 - **Decimals:** with `decimals` (default 0) the field takes up to that many fraction digits after
-  a dot ("0.5"); the arrows and steppers move by the last digit (0.1), or by `step`, and Shift by ten
-  times that. More digits than allowed is an error. A stored value with more digits shows rounded
+  a dot ("0.5"); one step is the last digit (0.1), or `step`. More digits than allowed is an error. A stored value with more digits shows rounded
   and stays as it is until the text is edited.
 - **Typing is forgiving:** spaces, thousands separators and the field's own unit are accepted
   ("1,000", "250 ms"). On leaving the field a valid value is written back in its plain form.

@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react';
-import { AlertIcon, CloseIcon, PlusIcon } from '../../icons';
+import { CloseIcon, PlusIcon } from '../../icons';
 import { Button } from '../Button';
+import { ControlBox, FieldError } from '../Field';
 import '../Textarea/Textarea.css';
 import './EntryList.css';
 
@@ -89,16 +90,7 @@ export function EntryList({
               // Entries have no stable id; the index is their identity while the list is edited.
               <li key={i} className="hs-entries__item">
                 <div className="hs-entries__row">
-                  <div
-                    className={[
-                      'hs-control',
-                      multiline && 'hs-control--multiline',
-                      mono && 'hs-control--mono',
-                      message && 'is-invalid',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                  >
+                  <ControlBox multiline={multiline} mono={mono} invalid={Boolean(message)}>
                     <Control
                       value={v}
                       aria-label={name}
@@ -112,7 +104,7 @@ export function EntryList({
                       }}
                       onBlur={() => onBlurEntry?.(i)}
                     />
-                  </div>
+                  </ControlBox>
                   <Button
                     label={`Remove ${name}`}
                     icon={CloseIcon}
@@ -123,12 +115,7 @@ export function EntryList({
                     }}
                   />
                 </div>
-                {message && (
-                  <p className="hs-field__error" id={msgId}>
-                    <AlertIcon className="hs-icon" aria-hidden />
-                    {message}
-                  </p>
-                )}
+                {message && <FieldError id={msgId}>{message}</FieldError>}
               </li>
             );
           })}
@@ -139,12 +126,7 @@ export function EntryList({
           {hint}
         </p>
       )}
-      {error && (
-        <p className="hs-field__error" role="alert">
-          <AlertIcon className="hs-icon" aria-hidden />
-          {error}
-        </p>
-      )}
+      {error && <FieldError live>{error}</FieldError>}
       <div className="hs-entries__add" ref={addRef}>
         <Button label={`Add ${noun}`} icon={PlusIcon} variant="ghost" size="sm" onClick={add} />
       </div>

@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { useClampMark } from '../../hooks/useClampMark';
 import type { IconComponent } from '../../icons';
+import { isPlainClick } from '../plainClick';
 import './SectionNav.css';
 
 export interface SectionNavItem {
@@ -10,7 +13,7 @@ export interface SectionNavItem {
   count?: number;
   /** Heading of the group the item belongs to; consecutive items with one heading share it. */
   group?: string;
-  /** Makes the item a link (for in-page anchors); otherwise it is a button calling onSelect. */
+  /** The page of the app it opens, as a link; without it the item is a button calling onSelect. */
   href?: string;
 }
 
@@ -43,6 +46,16 @@ function groupItems(items: readonly SectionNavItem[]): Group[] {
   return groups;
 }
 
+/** An item's name; when it is cut, the whole name is its tooltip. */
+function ItemLabel({ text }: { text: string }) {
+  const ref = useClampMark<HTMLSpanElement>(text, text);
+  return (
+    <span className="hs-section-nav__label" ref={ref}>
+      {text}
+    </span>
+  );
+}
+
 /** A vertical list of the sections of a page or a document, with the current one marked. */
 export function SectionNav({
   label,
@@ -57,7 +70,7 @@ export function SectionNav({
       {header}
       {groupItems(items).map((g, gi) => (
         <div className="hs-section-nav__group" key={g.heading ?? `group-${String(gi)}`}>
-          {g.heading && <p className="hs-section-nav__heading">{g.heading}</p>}
+          {g.heading && <p className="hs-overline">{g.heading}</p>}
           <ul className="hs-section-nav__list">
             {g.items.map((item) => {
               const Icon = item.icon;
@@ -65,9 +78,7 @@ export function SectionNav({
               const body = (
                 <>
                   {Icon && <Icon className="hs-icon" aria-hidden />}
-                  <span className="hs-section-nav__label" title={item.label}>
-                    {item.label}
-                  </span>
+                  <ItemLabel text={item.label} />
                   {/* The space keeps the label and the count apart in the accessible name. */}
                   {item.count ? (
                     <>
@@ -80,18 +91,20 @@ export function SectionNav({
               return (
                 <li key={item.id}>
                   {item.href ? (
-                    <a
-                      className="hs-section-nav__item"
-                      href={item.href}
+                    <Link
+                      className="hs-item hs-section-nav__item"
+                      to={item.href}
                       aria-current={isCurrent ? 'page' : undefined}
-                      onClick={() => onSelect?.(item.id)}
+                      onClick={(e) => {
+                        if (isPlainClick(e)) onSelect?.(item.id);
+                      }}
                     >
                       {body}
-                    </a>
+                    </Link>
                   ) : (
                     <button
                       type="button"
-                      className="hs-section-nav__item"
+                      className="hs-item hs-section-nav__item"
                       aria-current={isCurrent ? 'page' : undefined}
                       onClick={() => onSelect?.(item.id)}
                     >

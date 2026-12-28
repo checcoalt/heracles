@@ -27,16 +27,21 @@ export class SourceRevisions {
 
   /**
    * Runs a write once the writes before it have settled, at the newest revision of `read`, and
-   * records the revision it returns.
+   * records the revision it returns. One that `replaced` the sources, as a branch switch does, is not
+   * recorded: a view of the old ones conflicts, like one that has not read a change made elsewhere.
    */
-  write(read: string, run: (expected: string) => Promise<string>): Promise<string> {
+  write(
+    read: string,
+    run: (expected: string) => Promise<string>,
+    replaced: () => boolean = () => false,
+  ): Promise<string> {
     const done = this.queue.then(async () => {
       const expected = this.latest(read);
       const after = await run(expected);
       if (after !== expected) {
         // A write that brings back an older content brings back its revision: it is the newest again.
         this.produced.delete(after);
-        this.produced.set(expected, after);
+        if (!replaced()) this.produced.set(expected, after);
       }
       return after;
     });

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { Button, Dialog, formatBytes, useToast } from '../../../components';
+import { Dialog, useToast } from '../../../components';
+import { formatBytes } from '../../../format/bytes';
 import { count } from '../../../format/plural';
 import { folderLabel } from './tree';
 
@@ -80,19 +81,13 @@ export function useUpload({ maxUploadBytes = Infinity, onUpload, taken, onUpload
       onClose={() => {
         setPending(undefined);
       }}
-      footer={(close) => (
-        <>
-          <Button label="Cancel" onClick={close} data-autofocus />
-          <Button
-            label="Replace"
-            variant="primary"
-            onClick={() => {
-              setPending(undefined);
-              send(pending.folder, pending.files);
-            }}
-          />
-        </>
-      )}
+      action={{
+        label: 'Replace',
+        onClick: () => {
+          setPending(undefined);
+          send(pending.folder, pending.files);
+        },
+      }}
     >
       <p>
         {folderLabel(pending.folder)} already has {pending.conflicts.join(', ')}. The upload replaces{' '}

@@ -59,6 +59,9 @@ describe('RunPage', { timeout: 60_000 }, () => {
   it('says when the run does not exist', async () => {
     renderRun({ scenarioId: 'swat-stage-1', runId: '20200101T000000Z' });
     expect(await screen.findByText('This run does not exist')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All observed runs' }).getAttribute('href')).toBe(
+      '/observed-runs',
+    );
   });
 
   it('groups the files by kind and downloads one', async () => {
@@ -70,6 +73,17 @@ describe('RunPage', { timeout: 60_000 }, () => {
     expect(await screen.findAllByText('Downloading run.json: your browser shows the progress.')).not.toEqual(
       [],
     );
+  });
+
+  it('has the browser download the whole run', async () => {
+    const downloadRun = vi.fn();
+    renderRun(swat, { downloadRun });
+    await userEvent.click(await screen.findByRole('button', { name: 'Download run' }));
+    expect(downloadRun).toHaveBeenCalledOnce();
+    const file = `${swat.scenarioId}-${swat.runId}.tar.gz`;
+    expect(
+      await screen.findByText(`Downloading ${file}: your browser shows the progress.`, { selector: 'p' }),
+    ).toBeTruthy();
   });
 
   it('offers the download instead of listing an exchanges.jsonl too large for the browser', async () => {
@@ -127,6 +141,22 @@ describe('RunPage', { timeout: 60_000 }, () => {
     expect(readFrom).toHaveBeenCalledTimes(2);
   });
 
+  it('orders the calls by the moment they started, however its fractions are written', async () => {
+    const line = (status: number, started: string) => JSON.stringify({ id: String(status), started, status });
+    const text = [line(202, '2026-12-15T10:15:00.5Z'), line(201, '2026-12-15T10:15:00.45Z')].join('\n');
+    const run: ObservedRun = { ...swat, actors: ['attacker'] };
+    renderRun(run, { readFrom: () => Promise.resolve(new TextEncoder().encode(text)) }, 'model');
+    const table = await screen.findByRole('table', { name: 'Model calls of attacker' });
+    await userEvent.click(within(table).getByRole('button', { name: 'Time' }));
+    const time = within(table).getByRole('columnheader', { name: 'Time' });
+    if (time.ariaSort !== 'ascending') await userEvent.click(within(time).getByRole('button'));
+    const codes = within(table)
+      .getAllByRole('row')
+      .map((r) => /20[12]/.exec(r.textContent)?.[0])
+      .filter(Boolean);
+    expect(codes).toEqual(['201', '202']);
+  });
+
   it('keeps the failure of one actor to itself', async () => {
     const { readFrom: sample } = sampleRunCalls();
     const readFrom: RunPageProps['readFrom'] = (ref, path, offset) =>
@@ -149,6 +179,8 @@ describe('RunPage', { timeout: 60_000 }, () => {
     expect(await screen.findByRole('tab', { name: /Files/, selected: true })).toBeTruthy();
     expect(screen.getByText('Unreadable')).toBeTruthy();
     expect(screen.getByText(/run.json cannot be read: .* The files are listed/)).toBeTruthy();
+    // What the record would tell is not offered.
+    expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull();
   });
 
   it('shows the conversation of an actor, read only while its tab is open', async () => {

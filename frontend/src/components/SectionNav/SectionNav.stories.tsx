@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { useState } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { CpuIcon, DeployIcon, ExperimentIcon, MonitorIcon, SearchIcon, ServerIcon } from '../../icons';
 import { TextField } from '../TextField';
 import { SectionNav, type SectionNavItem } from './SectionNav';
@@ -23,9 +24,11 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <div style={{ width: 'var(--size-sidebar)' }}>
-        <Story />
-      </div>
+      <MemoryRouter>
+        <div style={{ width: 'var(--size-sidebar)' }}>
+          <Story />
+        </div>
+      </MemoryRouter>
     ),
   ],
 } satisfies Meta<typeof SectionNav>;
@@ -61,19 +64,19 @@ export const WithHeader: Story = {
 /** No current section, for example while search results replace the sections. */
 export const NoneCurrent: Story = { args: { current: undefined } };
 
-/** Headings group the items; each can be a link to an anchor. */
-export const GroupedAnchors: Story = {
+/** Headings group the items; each can be a link to a page. */
+export const GroupedLinks: Story = {
   args: {
     label: 'Contents',
     current: 'install',
     items: [
-      { id: 'intro', label: 'What Heracles is', href: '#intro', group: 'Getting started' },
-      { id: 'install', label: 'Installing on Linux', href: '#install', group: 'Getting started' },
-      { id: 'canvas', label: 'The topology canvas', href: '#canvas', group: 'Building a scenario' },
+      { id: 'intro', label: 'What Heracles is', href: '/docs/intro', group: 'Getting started' },
+      { id: 'install', label: 'Installing on Linux', href: '/docs/install', group: 'Getting started' },
+      { id: 'canvas', label: 'The topology canvas', href: '/docs/canvas', group: 'Building a scenario' },
       {
         id: 'nodes',
         label: 'Configuring a node whose name is too long for the pane',
-        href: '#nodes',
+        href: '/docs/nodes',
         group: 'Building a scenario',
       },
     ],

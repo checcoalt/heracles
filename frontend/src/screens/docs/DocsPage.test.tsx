@@ -35,9 +35,9 @@ describe('DocsPage', () => {
     renderAt('/docs/guide/deploy-and-watch');
     await screen.findByRole('link', { name: 'Follow the progress' });
     expect(screen.getByRole('heading', { level: 1, name: 'Deploy and watch' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Deploy and watch' }).getAttribute('aria-current')).toBe(
-      'page',
-    );
+    expect(
+      screen.getByRole('link', { name: 'Deploy and watch', current: 'page' }).getAttribute('aria-current'),
+    ).toBe('page');
     expect(screen.getByRole('link', { name: 'Follow the progress' }).getAttribute('href')).toBe(
       '#follow-the-progress',
     );
@@ -51,9 +51,9 @@ describe('DocsPage', () => {
   it('shows the current section in the contents, and switches to another', async () => {
     renderAt('/docs/guide/recording');
     expect(screen.getByRole('button', { name: 'Guide', pressed: true })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'orchestration/session' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'orchestration/session' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Reference' }));
-    await userEvent.click(screen.getByRole('button', { name: 'orchestration/session' }));
+    await userEvent.click(screen.getByRole('link', { name: 'orchestration/session' }));
     expect(screen.getByRole('heading', { level: 1, name: 'orchestration/session' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reference', pressed: true })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Reference' }).getAttribute('href')).toBe(
@@ -135,11 +135,24 @@ describe('DocsPage', () => {
     expect(await screen.findByRole('heading', { level: 2, name: /Take a snapshot/ })).toBeTruthy();
   });
 
+  it('offers the page on the web as a link that opens in a new tab', async () => {
+    renderAt('/docs/guide/recording');
+    const link = await screen.findByRole('link', { name: 'Open on the web (opens in a new tab)' });
+    expect(link.getAttribute('href')).toMatch(/^https:/);
+    expect(link.getAttribute('target')).toBe('_blank');
+  });
+
+  it('opens the page of an address whose section is not well formed', async () => {
+    renderAt('/docs/guide/recording#100%');
+    await screen.findByRole('navigation', { name: 'On this page' });
+    expect(screen.getByRole('heading', { level: 1 })).toBeTruthy();
+  });
+
   it('names a missing page and offers the first one', async () => {
     renderAt('/docs/guide/deploy-and-run');
     expect(screen.getByText('This page is not in the documentation')).toBeTruthy();
     expect(screen.getByText('/docs/guide/deploy-and-run')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Go to What Heracles is' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Go to What Heracles is' }));
     expect(screen.getByRole('heading', { level: 1, name: 'What Heracles is' })).toBeTruthy();
   });
 });

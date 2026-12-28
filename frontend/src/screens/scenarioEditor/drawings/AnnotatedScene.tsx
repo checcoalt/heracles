@@ -9,7 +9,7 @@ import {
   useContext,
 } from 'react';
 import { ViewportContext } from '../canvas/viewportStore';
-import { NODE_SIZE, GRID, formOffset } from '../topology/geometry';
+import { NODE_SIZE, GRID, busBox, formOffset, snap } from '../topology/geometry';
 import { TopologyScene, type TopologySceneProps } from '../topology/TopologyScene';
 import { DrawingBar } from './DrawingBar';
 import { DrawingItem, type DrawingPart } from './DrawingItem';
@@ -25,7 +25,7 @@ import {
   fitAround,
   flowRoute,
   labelWidth,
-  moveDrawing,
+  moveDrawings,
   nearestSide,
   nodeAt,
   overlaps,
@@ -33,7 +33,6 @@ import {
   reorder,
   resizeBox,
   settle,
-  snap,
   stepResize,
   type Band,
   type Guide,
@@ -43,6 +42,7 @@ import {
 import {
   KIND_LABEL,
   TOOLS,
+  toolFor,
   type AnnotationColor,
   type Box,
   type DrawTool,
@@ -52,6 +52,7 @@ import {
 } from './types';
 import './Drawings.css';
 import { px } from '../px';
+import { newId } from '../../../api/newId';
 import { savedSingleKeyShortcuts } from '../../../hooks/useSingleKeyShortcuts';
 import { typing } from '../typing';
 import { GuideLines } from './GuideLines';
@@ -73,6 +74,8 @@ export interface AnnotatedSceneProps extends Omit<TopologySceneProps, 'layers'> 
   images?: readonly string[];
   /** What the image drawings show, by path. */
   pictures?: Readonly<Record<string, string>>;
+  /** The middle of what is in view, where Enter places a drawing; the scene's by default. */
+  middle?: () => Point;
   /** The drawings can be selected and read, not changed, and no tool draws. */
   readOnly?: boolean;
   /**
@@ -122,13 +125,6 @@ function editLabel(verb: string, d: Drawing | undefined): string {
   return d ? `${verb} of ${KIND_LABEL[d.kind].toLowerCase()}` : verb;
 }
 
-let nextId = 0;
-/** A drawing id unique in this page. */
-function newId(kind: string): string {
-  nextId += 1;
-  return `${kind}-${String(Date.now())}-${String(nextId)}`;
-}
-
 /**
  * A topology with its drawings, and everything that edits them: the six tools (A, B, F, T, G, I
  * or the Draw menu), selection, moving with alignment guides (an area carries what lies wholly
@@ -149,9 +145,11 @@ export function AnnotatedScene({
   readOnly = false,
   tabStop,
   nodes,
+  buses = [],
   zoom,
   width,
   height,
+  middle = () => [width / 2, height / 2],
   label,
   ...scene
 }: AnnotatedSceneProps) {
@@ -185,6 +183,11 @@ export function AnnotatedScene({
     el?.focus();
   }, [focusTo]);
 
+  // A tool takes the focus, so Enter places it from wherever it was chosen.
+  useEffect(() => {
+    if (tool) rootRef.current?.focus({ preventScroll: true });
+  }, [tool]);
+
   const update = (id: string, fn: (d: Drawing) => Drawing) => {
     onChange(drawings.map((d) => (d.id === id ? fn(d) : d)));
   };
@@ -197,14 +200,27 @@ export function AnnotatedScene({
     dx: number,
     dy: number,
   ) => {
-    onChange(base.map((x) => (ids.has(x.id) ? moveDrawing(x, dx, dy) : x)));
+    const moved = moveDrawings(base, { nodes: [...corners.keys()], drawings: [...ids] }, dx, dy);
+    // What did not move stays as it is now: another client may have changed it since `base`.
+    const next = new Map(moved.filter((d, i) => d !== base[i]).map((d) => [d.id, d]));
+    onChange(drawings.map((x) => next.get(x.id) ?? x));
     if (corners.size > 0)
       onNodesMove(Object.fromEntries([...corners].map(([n, [x, y]]) => [n, [x + dx, y + dy]])));
   };
 
-  /** Where the named nodes are now. */
+  /** Where the named nodes and buses are now. */
   const cornersOf = (names: readonly string[]) =>
-    new Map(nodes.filter((p) => names.includes(p.node.name)).map((p) => [p.node.name, [p.x, p.y] as Point]));
+    new Map(
+      [...nodes.map((p) => ({ name: p.node.name, x: p.x, y: p.y })), ...buses]
+        .filter((p) => names.includes(p.name))
+        .map((p) => [p.name, [p.x, p.y] as Point]),
+    );
+
+  /** What moving a drawing carries: for an area, what is inside it. */
+  const carriedWith = (d: Drawing) =>
+    d.kind === 'area'
+      ? carriedBy(d, drawings, [...boxes, ...buses.map((b) => ({ name: b.name, ...busBox(b) }))])
+      : { drawings: [], nodes: [] };
 
   const focusItem = (id: string) => {
     setFocusTo({ id });
@@ -231,7 +247,7 @@ export function AnnotatedScene({
     const click = Math.hypot(b[0] - a[0], b[1] - a[1]) < GRID;
     const size = DEFAULT_SIZE[t];
     const color = colors[t];
-    const id = newId(t);
+    const id = newId();
     const box: Box = click
       ? { x: snap(a[0]), y: snap(a[1]), width: size.width, height: size.height }
       : {
@@ -310,8 +326,7 @@ export function AnnotatedScene({
       setDrag({ kind: 'mid', id: d.id, start });
       return;
     }
-    const carry =
-      d.kind === 'area' && !e.altKey ? carriedBy(d, drawings, boxes) : { drawings: [], nodes: [] };
+    const carry = e.altKey ? { drawings: [], nodes: [] } : carriedWith(d);
     setDrag({
       kind: 'move',
       id: d.id,
@@ -414,8 +429,9 @@ export function AnnotatedScene({
       }
     };
     const up = (ev: globalThis.PointerEvent) => {
-      if (drag.kind === 'create') create(drag.tool, drag.start, fromRoot(ev));
-      else {
+      if (drag.kind === 'create') {
+        if (ev.type === 'pointerup') create(drag.tool, drag.start, fromRoot(ev));
+      } else {
         const verb = { move: 'move', resize: 'resize', end: 'reroute', mid: 'reroute' }[drag.kind];
         onCommit(
           editLabel(
@@ -431,21 +447,20 @@ export function AnnotatedScene({
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
     return () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
     };
   });
 
   const onSceneKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-    const t =
-      !readOnly && savedSingleKeyShortcuts()
-        ? TOOLS.find((x) => x.key.toLowerCase() === e.key.toLowerCase())
-        : undefined;
-    if (t && (t.tool !== 'image' || images.length > 0)) {
+    const t = !readOnly && savedSingleKeyShortcuts() ? toolFor(e.key, images) : undefined;
+    if (t) {
       e.preventDefault();
-      onToolChange(tool === t.tool ? undefined : t.tool);
+      onToolChange(tool === t ? undefined : t);
       return;
     }
     if (e.key === 'Escape') {
@@ -455,12 +470,10 @@ export function AnnotatedScene({
         focusScene();
       }
     } else if (e.key === 'Enter' && tool && e.target === e.currentTarget) {
-      // The keyboard way to place: the tool's default size in the middle of the scene.
+      // The keyboard way to place: the tool's default size in the middle.
       e.preventDefault();
-      const c: Point = [
-        snap(width / 2 - DEFAULT_SIZE[tool].width / 2),
-        snap(height / 2 - DEFAULT_SIZE[tool].height / 2),
-      ];
+      const [x, y] = middle();
+      const c: Point = [snap(x - DEFAULT_SIZE[tool].width / 2), snap(y - DEFAULT_SIZE[tool].height / 2)];
       create(tool, c, c);
     }
   };
@@ -484,7 +497,7 @@ export function AnnotatedScene({
         return;
       }
       const step = GRID * (e.shiftKey ? 5 : 1);
-      const carry = d.kind === 'area' ? carriedBy(d, drawings, boxes) : { drawings: [], nodes: [] };
+      const carry = carriedWith(d);
       const ids = new Set([d.id, ...carry.drawings]);
       moveAll(drawings, cornersOf(carry.nodes), ids, dir[0] * step, dir[1] * step);
       onCommit(editLabel('move', d));
@@ -609,6 +622,8 @@ export function AnnotatedScene({
           const b =
             boxes.find((x) => x.name === key) ??
             (() => {
+              const bus = buses.find((x) => x.name === key);
+              if (bus) return busBox(bus);
               const d = drawings.find((x) => x.id === key);
               return d && boxOf(d, boxes);
             })();
@@ -762,16 +777,11 @@ export function AnnotatedScene({
       tabIndex={-1}
       style={{ width: px(width), height: px(height) }}
       onKeyDown={onSceneKey}
-      onPointerDown={(e) => {
-        // A press on the empty canvas clears the selection.
-        if (e.target === e.currentTarget || (e.target as HTMLElement).closest('.sc-draw-slot') === null) {
-          if (!tool) select(undefined);
-        }
-      }}
     >
       <TopologyScene
         {...scene}
         nodes={nodes}
+        buses={buses}
         zoom={zoom}
         width={width}
         height={height}

@@ -9,10 +9,12 @@ import {
   RadioGroup,
   Skeleton,
   TextField,
+  type DialogAction,
 } from '../../../components';
 import { errorMessage } from '../../../format/errorMessage';
 import { useResource } from '../../../hooks/useResource';
 import { useSubmit } from '../../../hooks/useSubmit';
+import { LoadFailedNotice } from '../../loading/LoadFailed';
 import { RiskList, TypeToConfirm, type Removal } from './Confirm';
 import { GitHubRepositoryFields, LocalRepositoryFields } from './RepositoryFields';
 import {
@@ -25,11 +27,20 @@ import {
 import { checkId, idFromName } from './identity';
 import './dialogs.css';
 
+/** A scenario a dialog of the Import menu brought in, and how. */
+export interface ImportedScenario {
+  id: string;
+  name: string;
+  how: 'imported' | 'replaced' | 'restored';
+  /** The files of the archive left out of the scenario. */
+  ignored?: readonly string[];
+}
+
 export interface ImportProps {
   open: boolean;
   onClose: () => void;
   taken: ReadonlySet<string>;
-  onImported: (v: { id: string; name: string; replaced: boolean; ignored?: readonly string[] }) => void;
+  onImported: (v: ImportedScenario) => void;
   calls: ImportCalls;
 }
 
@@ -51,8 +62,24 @@ function useImportId(taken: ReadonlySet<string>, inspect?: (id: string) => Promi
   const [replace, setReplaceRaw] = useState(false);
   const [typed, setTyped] = useState('');
   const [typedShown, setTypedShown] = useState(false);
-  const [removal, setRemoval] = useState<Removal>();
-  const [removalError, setRemovalError] = useState<string>();
+  // What replacing the scenario would lose, or why that could not be read.
+  const [{ removal, failure: removalError }, setAnswer] = useState<{ removal?: Removal; failure?: string }>(
+    {},
+  );
+  // The newest question: the answer to an older one is dropped.
+  const asked = useRef(0);
+  /** Chooses whether to replace, forgetting what was read for the choice before. */
+  const decide = (replacing: boolean) => {
+    asked.current += 1;
+    setReplaceRaw(replacing);
+    setAnswer({});
+  };
+  /** Moves to another id: whether to replace is asked again. */
+  const moveTo = (next: string) => {
+    setIdRaw(next);
+    setTyped('');
+    decide(false);
+  };
   const exists = taken.has(id);
   // Taken is not a format error: it offers to replace, or asks for another id.
   const problem = checkId(id, new Set());
@@ -69,24 +96,28 @@ function useImportId(taken: ReadonlySet<string>, inspect?: (id: string) => Promi
     removal,
     removalError,
     setReplace: (v: boolean) => {
-      setReplaceRaw(v);
-      setRemoval(undefined);
-      setRemovalError(undefined);
+      decide(v);
       if (!v || !inspect) return;
-      // What the replaced scenario would lose, read when the user considers replacing it.
-      inspect(id).then(setRemoval, (e: unknown) => {
-        setRemovalError(errorMessage(e));
-      });
+      // Read when the user considers replacing it.
+      const mine = asked.current;
+      const answered = (given: { removal: Removal } | { failure: string }) => {
+        if (asked.current === mine) setAnswer(given);
+      };
+      inspect(id).then(
+        (r) => {
+          answered({ removal: r });
+        },
+        (e: unknown) => {
+          answered({ failure: errorMessage(e) });
+        },
+      );
     },
     suggest: (v: string) => {
-      if (!edited) setIdRaw(idFromName(v));
+      if (!edited) moveTo(idFromName(v));
     },
     setId: (v: string) => {
-      setIdRaw(v);
       setEdited(true);
-      setReplaceRaw(false);
-      setRemoval(undefined);
-      setTyped('');
+      moveTo(v);
     },
     wellFormed: !problem,
     error: shown
@@ -169,19 +200,10 @@ function ImportIdField({ imp }: { imp: ImportId }) {
   );
 }
 
-function footer(busy: boolean, imp: ImportId, submit: () => void, label = 'Import') {
+/** What an import does: replacing a scenario destroys it. */
+function importAction(imp: ImportId, submit: () => void, label = 'Import'): DialogAction {
   const replacing = imp.exists && imp.replace;
-  return (close: () => void) => (
-    <>
-      <Button label="Cancel" variant="ghost" onClick={close} />
-      <Button
-        label={replacing ? `Replace ${imp.id}` : label}
-        variant={replacing ? 'danger' : 'primary'}
-        busy={busy}
-        onClick={submit}
-      />
-    </>
-  );
+  return { label: replacing ? `Replace ${imp.id}` : label, danger: replacing, onClick: submit };
 }
 
 /** Why the last attempt failed, above the form. */
@@ -197,23 +219,21 @@ function Failure({ text, what }: { text: string | undefined; what: string }) {
 const archiveName = (file: File) => file.name.replace(/\.(tar\.gz|tgz)$/i, '');
 
 /**
- * A signal for each upload, made when it starts; the one running is cancelled when the dialog goes
- * away. Made per upload, not once: a remount (React's dev double mount included) must not leave a
- * signal that starts out cancelled.
+ * The upload running: `start` gives its signal, `cancel` aborts it, as leaving the dialog does. The signal
+ * is made per upload, not once: a remount (React's dev double mount included) must not leave one that
+ * starts out cancelled.
  */
-function useCancelOnLeave(): () => AbortSignal {
+function useCancellable(): { start: () => AbortSignal; cancel: () => void } {
   const running = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
-      running.current?.abort();
-    },
-    [],
-  );
-  return useCallback(() => {
-    const c = new AbortController();
-    running.current = c;
-    return c.signal;
+  const cancel = useCallback(() => {
+    running.current?.abort();
   }, []);
+  useEffect(() => cancel, [cancel]);
+  const start = useCallback(() => {
+    running.current = new AbortController();
+    return running.current.signal;
+  }, []);
+  return { start, cancel };
 }
 
 /** Import an archive: one .tar.gz, uploaded with progress, under an id suggested by its name. */
@@ -223,8 +243,7 @@ export function ImportArchiveDialog({ open, onClose, taken, onImported, calls }:
   const [progress, setProgress] = useState<number>();
   const imp = useImportId(taken);
   const importing = useSubmit();
-  // An upload stops when the dialog goes away, so nothing keeps sending in the background.
-  const nextSignal = useCancelOnLeave();
+  const upload = useCancellable();
 
   const submit = async () => {
     const noFile = file ? undefined : 'Choose the archive to import.';
@@ -233,19 +252,22 @@ export function ImportArchiveDialog({ open, onClose, taken, onImported, calls }:
       focusFirstError();
       return;
     }
-    const signal = nextSignal();
+    const signal = upload.start();
     let ignored: readonly string[] = [];
     await importing.run(
       async () => {
         setProgress(0);
         try {
           ignored = await calls.importArchive(file, imp.id, setProgress, signal);
+        } catch (e) {
+          // Cancelled is not failed: the form is back as it was.
+          if (!signal.aborted) throw e;
         } finally {
           setProgress(undefined);
         }
       },
       () => {
-        onImported({ id: imp.id, name: archiveName(file), replaced: false, ignored });
+        if (!signal.aborted) onImported({ id: imp.id, name: archiveName(file), how: 'imported', ignored });
       },
     );
   };
@@ -258,7 +280,7 @@ export function ImportArchiveDialog({ open, onClose, taken, onImported, calls }:
       dirty={file !== null}
       busy={importing.busy}
       busyNote="Uploading and unpacking the archive."
-      footer={footer(importing.busy, imp, () => void submit())}
+      action={importAction(imp, () => void submit())}
     >
       <Failure text={importing.failure} what="import" />
       <FileDrop
@@ -266,7 +288,7 @@ export function ImportArchiveDialog({ open, onClose, taken, onImported, calls }:
         accept={['.tar.gz', '.tgz']}
         file={file}
         error={fileError}
-        {...(progress === undefined ? {} : { progress })}
+        {...(progress === undefined ? {} : { progress, onCancel: upload.cancel })}
         onFile={(f) => {
           setFile(f);
           setFileError(undefined);
@@ -330,7 +352,7 @@ function FromRepositoryDialog<S extends { scenarioPath: string }>({
         onImported({
           id: imp.id,
           name: scenarioName(source.scenarioPath, imp.id),
-          replaced: replacement !== undefined,
+          how: replacement ? 'replaced' : 'imported',
         });
       },
     );
@@ -345,11 +367,8 @@ function FromRepositoryDialog<S extends { scenarioPath: string }>({
       dirty={source !== undefined}
       busy={importing.busy}
       busyNote={busyNote}
-      footer={
-        gate
-          ? (close) => <Button label="Cancel" variant="ghost" onClick={close} />
-          : footer(importing.busy, imp, () => void submit())
-      }
+      cancel="Cancel"
+      action={gate ? undefined : importAction(imp, () => void submit())}
     >
       {gate ?? (
         <>
@@ -443,7 +462,7 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
     await importing.run(
       () => calls.restore(chosen.name, imp.id),
       () => {
-        onImported({ id: imp.id, name: imp.id, replaced: false });
+        onImported({ id: imp.id, name: imp.id, how: 'restored' });
       },
     );
   };
@@ -464,6 +483,7 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
       },
     );
   };
+  const restoring = importAction(imp, () => void restore(), 'Restore');
   return (
     <Dialog
       open={open}
@@ -472,13 +492,10 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
       busy={importing.busy}
       busyNote={purging ? 'Deleting it for good.' : 'Restoring the scenario.'}
       footer={
-        !chosen ? (
-          (close) => <Button label="Close" variant="ghost" onClick={close} />
-        ) : purging ? (
+        !chosen ? undefined : purging ? (
           <>
             <Button
               label="Keep it"
-              variant="ghost"
               onClick={() => {
                 setPurging(false);
               }}
@@ -500,19 +517,23 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
                   setPurging(true);
                 }}
               />
-              {footer(importing.busy, imp, () => void restore(), 'Restore')(close)}
+              <Button label="Cancel" onClick={close} />
+              <Button
+                label={restoring.label}
+                variant={restoring.danger ? 'danger' : 'primary'}
+                busy={importing.busy}
+                onClick={restoring.onClick}
+              />
             </>
           )
         )
       }
     >
       <Failure text={importing.failure} what={purging ? 'deletion' : 'restore'} />
-      {list.failure && (
-        <Banner tone="danger" title="Could not list the deleted scenarios.">
-          {list.failure}
-        </Banner>
+      {list.status === 'failed' && (
+        <LoadFailedNotice what="the deleted scenarios" reason={list.failure} onRetry={list.reload} />
       )}
-      {!list.data && !list.failure && <Skeleton width={0.8} />}
+      {list.status === 'loading' && <Skeleton width={0.8} />}
       {list.data?.length === 0 && <p>The trash is empty.</p>}
       {chosen && purging && (
         <Banner tone="warning" title={`Delete ${chosen.scenario} permanently?`}>

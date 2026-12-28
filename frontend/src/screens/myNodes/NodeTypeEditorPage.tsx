@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Banner,
   Breadcrumb,
   Button,
+  ButtonLink,
   EmptyState,
   FormValidationScope,
   Menu,
@@ -21,19 +22,15 @@ import { panelOf } from '../../features/nodeTypes/editorTabs';
 import {
   changedFields,
   checkDraft,
-  fromDraft,
   idFromName,
-  newDraft,
+  newType,
   tabLabel,
   tabOf,
   tabsOf,
-  toDraft,
-  type Draft,
   type TabId,
 } from '../../features/nodeTypes/nodeTypeForm';
-import { useNodeTypes } from './store';
-import type { CustomNodeType, Runtime } from '../../features/nodeTypes/types';
-import { EMPTY_IMAGE } from '../../features/nodeTypes/defaults';
+import { takenIds, useNodeTypes } from './store';
+import type { CustomNodeType, Draft, Runtime } from '../../features/nodeTypes/types';
 import './MyNodesPage.css';
 import { useUnloadWarning } from '../../features/leave/useUnloadWarning';
 import { ApiError } from '../../api/errors';
@@ -99,7 +96,7 @@ export function NodeTypeEditorPage() {
         base={null}
         runtime={runtime}
         disk={disk}
-        taken={types}
+        taken={takenIds(library)}
         store={store}
       />
     );
@@ -119,7 +116,7 @@ export function NodeTypeEditorPage() {
         <LoadFailed what="the node type" reason={library.failure} onRetry={() => void store.refresh()} />
       </div>
     );
-  if (!stored) return <Missing id={id} isBuiltIn={library.builtIn.has(id)} taken={types} store={store} />;
+  if (!stored) return <Missing id={id} builtIn={library.builtIn.find((t) => t.id === id)} />;
   if (stored.loadError !== undefined)
     return (
       <div className="hs-page sc-mn-page">
@@ -131,52 +128,18 @@ export function NodeTypeEditorPage() {
         />
       </div>
     );
-  return <Editor key={id} base={stored} runtime={stored.runtime} taken={types} store={store} />;
+  return <Editor key={id} base={stored} runtime={stored.runtime} taken={takenIds(library)} store={store} />;
 }
 
 /** A type id that is not in the library: built-in, or gone. */
-function Missing({
-  id,
-  isBuiltIn,
-  taken,
-  store,
-}: {
-  id: string;
-  isBuiltIn: boolean;
-  taken: readonly CustomNodeType[];
-  store: ReturnType<typeof useNodeTypes>[1];
-}) {
-  const navigate = useNavigate();
-  const toast = useToast();
+function Missing({ id, builtIn }: { id: string; builtIn: CustomNodeType | undefined }) {
   const [duplicating, setDuplicating] = useState(false);
-  const takenIds = useMemo(() => new Set(taken.map((t) => t.id)), [taken]);
-  const builtinSeed: CustomNodeType = useMemo(
-    () => ({
-      id,
-      name: id,
-      description: '',
-      icon: '',
-      category: '',
-      runtime: 'image',
-      resolver: '',
-      image: { ...EMPTY_IMAGE },
-      revision: '',
-    }),
-    [id],
-  );
-  const back = (
-    <Button
-      label="Back to My nodes"
-      onClick={() => {
-        void navigate('/my-nodes');
-      }}
-    />
-  );
+  const back = <ButtonLink label="Back to My nodes" to="/my-nodes" />;
   return (
     <div className="hs-page sc-mn-page">
       <Breadcrumb trail={[{ label: 'My nodes', href: '/my-nodes' }]} current={id} />
-      <PageHeader title={id} summary={isBuiltIn ? 'Built-in node type.' : 'Custom node type not found.'} />
-      {isBuiltIn ? (
+      <PageHeader title={id} summary={builtIn ? 'Built-in node type.' : 'Custom node type not found.'} />
+      {builtIn ? (
         <EmptyState
           icon={BoxesIcon}
           title={`"${id}" is a built-in type`}
@@ -200,18 +163,11 @@ function Missing({
           It may have been deleted or renamed on disk.
         </EmptyState>
       )}
-      {duplicating && (
+      {builtIn && duplicating && (
         <DuplicateNodeTypeDialog
-          type={builtinSeed}
-          taken={takenIds}
+          type={builtIn}
           onClose={() => {
             setDuplicating(false);
-          }}
-          onDuplicated={async (v) => {
-            await store.put({ ...builtinSeed, id: v.id, name: v.name }, { create: true, from: id });
-            setDuplicating(false);
-            toast({ tone: 'success', text: `Created ${v.name}.` });
-            void navigate(`/my-nodes/${v.id}`);
           }}
         />
       )}
@@ -225,24 +181,20 @@ interface EditorProps {
   /** The stored type; null for a new one. */
   base: CustomNodeType | null;
   runtime: Runtime;
-  taken: readonly CustomNodeType[];
+  /** The ids a new type cannot take. */
+  taken: ReadonlySet<string>;
   store: ReturnType<typeof useNodeTypes>[1];
 }
 
 type Dialog = 'yaml' | 'duplicate' | 'delete' | null;
-
-/** A stored type as the form starts from it. */
-const asSaved = (t: CustomNodeType) => ({ draft: toDraft(t), revision: t.revision });
 
 /** The form itself. */
 function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
   const navigate = useNavigate();
   const toast = useToast();
   const isNew = base === null;
-  // The type the draft started from, at its revision: the library, once read again, may hold a newer one.
-  const [{ draft: saved, revision }, setSaved] = useState(() =>
-    base ? asSaved(base) : { draft: newDraft(runtime), revision: '' },
-  );
+  // The type the draft started from: the library, once read again, may hold a newer one.
+  const [saved, setSaved] = useState(() => base ?? newType(runtime));
   const [draft, setDraft] = useState<Draft>(() => (disk ? { ...saved, vm: { ...saved.vm, disk } } : saved));
   const [idEdited, setIdEdited] = useState(!isNew);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
@@ -262,8 +214,7 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
   const validator = useFormValidator();
   const [controlInvalid, setControlInvalid] = useState(false);
 
-  const takenIds = useMemo(() => new Set(taken.map((t) => t.id)), [taken]);
-  const errors = useMemo(() => checkDraft(draft, { isNew, taken: takenIds }), [draft, isNew, takenIds]);
+  const errors = checkDraft(draft, { isNew, taken });
   const changes = changedFields(saved, draft).length;
   const dirty = isNew || changes > 0;
   const shownKeys = Object.keys(errors).filter((k) => submitted || touched.has(k));
@@ -272,7 +223,6 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
   const name = isNew
     ? `New ${runtime === 'vm' ? 'virtual machine' : 'container image'}`
     : saved.name || saved.id;
-  const current = base ? fromDraft(saved, base) : null;
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
     return dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname;
@@ -309,8 +259,8 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
     }
     const theirs = store.snapshot().types.find((t) => t.id === saved.id);
     if (!theirs) return;
-    setSaved(asSaved(theirs));
-    setDraft(toDraft(theirs));
+    setSaved(theirs);
+    setDraft(theirs);
     setConflict(false);
   };
   const save = async (force = false) => {
@@ -331,7 +281,7 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
     setBusy(true);
     let next: CustomNodeType;
     try {
-      next = await store.put(fromDraft(draft, { revision }), { create: isNew, force });
+      next = await store.put({ ...saved, ...draft }, { create: isNew, force });
     } catch (e) {
       // Someone saved the type since it was opened: the page asks which copy wins.
       if (e instanceof ApiError && e.failure === 'conflict' && !isNew) setConflict(true);
@@ -345,9 +295,8 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
     } finally {
       setBusy(false);
     }
-    const fresh = toDraft(next);
-    setSaved({ draft: fresh, revision: next.revision });
-    setDraft(fresh);
+    setSaved(next);
+    setDraft(next);
     setConflict(false);
     setSubmitted(false);
     setTouched(new Set());
@@ -401,7 +350,7 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
           hasError={(summary && shownKeys.length > 0) || controlInvalid}
           summary={summaryText}
           actions={
-            current && (
+            base && (
               <>
                 <Button
                   label="View YAML"
@@ -509,42 +458,32 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
           blocker.proceed?.();
         }}
       />
-      {current && dialog === 'yaml' && (
+      {base && dialog === 'yaml' && (
         <YamlDrawer
-          id={current.id}
+          id={base.id}
           read={store.file}
           onClose={() => {
             setDialog(null);
           }}
         />
       )}
-      {current && dialog === 'duplicate' && (
+      {base && dialog === 'duplicate' && (
         <DuplicateNodeTypeDialog
-          type={current}
-          taken={takenIds}
+          type={base}
           onClose={() => {
             setDialog(null);
           }}
-          onDuplicated={async (v) => {
-            await store.put(
-              { ...fromDraft(draft, current), id: v.id, name: v.name },
-              { create: true, from: current.id },
-            );
-            setDialog(null);
-            toast({ tone: 'success', text: `Created ${v.name}.` });
-            leave(`/my-nodes/${v.id}`);
-          }}
         />
       )}
-      {current && dialog === 'delete' && (
+      {base && dialog === 'delete' && (
         <DeleteNodeTypeDialog
-          type={current}
+          type={base}
           onClose={() => {
             setDialog(null);
           }}
           onDeleted={async () => {
-            await store.remove(current);
-            toast({ text: `Deleted ${current.name}.` });
+            await store.remove(base);
+            toast({ text: `Deleted ${base.name}.` });
             leave('/my-nodes');
           }}
         />

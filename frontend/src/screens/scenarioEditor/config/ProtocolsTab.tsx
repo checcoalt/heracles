@@ -13,7 +13,7 @@ import { count } from '../../../format/plural';
 import { PlusIcon, TrashIcon } from '../../../icons';
 import type { Medium } from '../topology/types';
 import type { ProtocolConfig } from './configTypes';
-import { fieldsOf, inRole, newBinding, protocolLabel, withSetting } from './protocolSettings';
+import { fieldsOf, inRole, newBinding, portOf, protocolLabel, withSetting } from './protocolSettings';
 import { SecretField } from './SecretField';
 import type { SectionProps } from './sectionProps';
 
@@ -95,6 +95,7 @@ export function ProtocolsTab(p: SectionProps) {
     const type = p.ctx.protocols.find((t) => t.id === x.protocol);
     const label = protocolLabel(x.protocol, p.ctx.protocols);
     const fields = fieldsOf(type, x.role);
+    const port = portOf(x, p.ctx.protocols);
     const setting = (f: FieldSpec) => {
       const key = `protocol.${String(index)}.${f.key}`;
       return (
@@ -122,7 +123,7 @@ export function ProtocolsTab(p: SectionProps) {
       id: x.id,
       title: label,
       tag: x.role,
-      ...(x.settings.port && { aside: `port ${x.settings.port}` }),
+      ...(port && { aside: `port ${port}` }),
       errors:
         fields.filter((f) => p.errorOf(`protocol.${String(index)}.${f.key}`)).length +
         x.signals.filter((_, row) => p.errorOf(signalKey(row))).length,

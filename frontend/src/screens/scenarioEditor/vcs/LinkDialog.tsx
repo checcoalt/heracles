@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Banner, Button, Dialog } from '../../../components';
+import { Banner, Dialog } from '../../../components';
 import {
   GitHubRepositoryFields,
   LocalRepositoryFields,
@@ -45,18 +45,11 @@ export function LinkDialog(props: LinkDialogProps) {
       busy={busy}
       busyNote="Copying the branch's history."
       onClose={onCancel}
-      footer={(close) => (
-        <>
-          <Button label="Cancel" onClick={close} />
-          <Button
-            label="Link"
-            variant="primary"
-            busy={busy}
-            {...(ready ? {} : { disabledReason: 'Find the repository and pick a folder first.' })}
-            onClick={() => void link()}
-          />
-        </>
-      )}
+      action={{
+        label: 'Link',
+        disabledReason: ready ? undefined : 'Find the repository and pick a folder first.',
+        onClick: () => void link(),
+      }}
     >
       <p>
         The branch&apos;s history is copied into the scenario. The folder must hold these same sources, or

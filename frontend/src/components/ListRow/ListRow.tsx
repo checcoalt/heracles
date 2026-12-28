@@ -1,6 +1,8 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
+import { useClampMark } from '../../hooks/useClampMark';
 import { WarningIcon, type IconComponent } from '../../icons';
 import { Skeleton } from '../EmptyState';
+import { isPlainClick } from '../plainClick';
 import './ListRow.css';
 
 export interface ListProps {
@@ -20,37 +22,13 @@ export function List({ label, children }: ListProps) {
   );
 }
 
-/**
- * Marks the element as cut while its text runs past its box, so its end fades out; with `tip`, the
- * full text becomes its tooltip while it is cut.
- */
-function useClampMark<T extends HTMLElement>(text: unknown, tip?: string) {
-  const ref = useRef<T>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const mark = () => {
-      const cut = el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
-      el.classList.toggle('is-clamped', cut);
-      if (tip === undefined) return;
-      if (cut) el.dataset.tip = tip;
-      else delete el.dataset.tip;
-    };
-    const observer = new ResizeObserver(mark);
-    observer.observe(el);
-    mark();
-    return () => {
-      observer.disconnect();
-    };
-  }, [text, tip]);
-  return ref;
-}
-
 export interface ListRowProps {
   title: string;
-  /** Opens the item. The title is the link, and a click anywhere on the row follows it. */
-  /** The item's address. With `onOpen` too, a plain click calls `onOpen` (app routing) and the
-   * address still serves new tabs, copying and middle clicks. */
+  /**
+   * The item's address: the title is the link, and a click anywhere on the row follows it. With
+   * `onOpen` too, a plain click calls `onOpen` (app routing) and the address still serves new tabs,
+   * copying and middle clicks.
+   */
   href?: string;
   onOpen?: () => void;
   icon?: IconComponent;
@@ -114,7 +92,7 @@ export function ListRow({
         onClick={
           onOpen &&
           ((e) => {
-            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            if (!isPlainClick(e)) return;
             e.preventDefault();
             onOpen();
           })

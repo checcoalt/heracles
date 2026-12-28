@@ -1,3 +1,4 @@
+import { compareNames } from '../format/names';
 import { timestampDate, type Timestamp } from '@bufbuild/protobuf/wkt';
 import { conditioningFromWire } from './conditioning';
 import type { ObservedFile, ObservedRun, RunRef, RunWithFiles } from '../screens/observedRuns/types';
@@ -66,7 +67,7 @@ export function runFromWire(r: WireRun): ObservedRun {
 
 /** The actors of a run: the nodes whose model calls its files record, by name. */
 export function actorsOf(files: readonly ObservedFile[]): string[] {
-  return files.flatMap((f) => EXCHANGES.exec(f.path)?.[1] ?? []).sort();
+  return files.flatMap((f) => EXCHANGES.exec(f.path)?.[1] ?? []).sort(compareNames);
 }
 
 /** The calls of the Observed runs list and of the page of one run, as their props name them. */
@@ -98,9 +99,8 @@ export const observedRunsApi = {
     startDownload(['scenarios', ref.scenarioId, 'runs', ref.runId, 'file'], { path });
   },
   /** Starts the download of the whole run as <scenario>-<run>.tar.gz. */
-  downloadRun: (ref: RunRef): Promise<void> => {
+  downloadRun: (ref: RunRef): void => {
     startDownload(['scenarios', ref.scenarioId, 'runs', ref.runId, 'archive']);
-    return Promise.resolve();
   },
   /** Deletes exactly these runs, one already gone included, and says how many bytes that freed. */
   deleteRuns: (refs: readonly RunRef[]): Promise<number> =>

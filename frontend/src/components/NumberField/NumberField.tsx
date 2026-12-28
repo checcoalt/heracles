@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { MinusIcon, PlusIcon } from '../../icons';
-import '../Button/Button.css';
-import { Field, messageId, useRegisterValidator } from '../Field';
+import { Button } from '../Button';
+import { ControlBox, Field, messageId, useRegisterValidator } from '../Field';
 import './NumberField.css';
 
 export interface NumberFieldProps {
@@ -27,10 +27,13 @@ export interface NumberFieldProps {
    * more digits shows rounded, and stays as it is until the text is edited.
    */
   decimals?: number;
-  /** What the arrow keys and buttons step by, ten times that with Shift; one unit of the last digit by default. */
+  /** What the arrow keys and buttons step by, ten times that with Shift or the Page keys; one unit of the last digit by default. */
   step?: number;
-  /** Reports whether the currently typed text is invalid so parent forms can prevent stale submits. */
-  onInvalidChange?: (invalid: boolean) => void;
+  /**
+   * Told the value the text stands for while it is typed, before `onChange` takes it on leaving the
+   * field: for a preview of what it selects. Undefined while the text is not valid.
+   */
+  onTyping?: (value: number | null | undefined) => void;
 }
 
 /**
@@ -69,16 +72,17 @@ export function NumberField({
   disabledReason,
   decimals = 0,
   step = 10 ** -decimals,
-  onInvalidChange,
+  onTyping,
 }: NumberFieldProps) {
   const show = (n: number) => formatNumber(n, decimals);
   const controlId = useId();
   const [text, setText] = useState(value === null ? '' : show(value));
   const [own, setOwn] = useState<string>();
   const [shown, setShown] = useState(value);
-  // A new value from outside replaces the text, as long as it is not the user's own edit.
+  // A new value from outside replaces the text and its error, as long as it is not the user's own edit.
   if (value !== shown) {
     setShown(value);
+    setOwn(undefined);
     setText(value === null ? '' : show(value));
   }
   const err = own ?? error;
@@ -116,10 +120,11 @@ export function NumberField({
     return { valid: true, next: n };
   };
 
-  const liveInvalid = disabledReason === undefined && !checkText(text).valid;
+  const typed = checkText(text);
+  const typing = typed.valid ? typed.next : undefined;
   useEffect(() => {
-    onInvalidChange?.(liveInvalid);
-  }, [liveInvalid, onInvalidChange]);
+    onTyping?.(typing);
+  }, [typing, onTyping]);
 
   const validateNow = (): boolean => {
     if (disabledReason !== undefined) return true;
@@ -144,12 +149,14 @@ export function NumberField({
   useRegisterValidator(controlId, validateNow);
 
   const onBlur = () => {
-    validateNow();
+    // A field that never had a value was only passed over: submit checks it.
+    if (text !== '' || value !== null || err) validateNow();
   };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    const big = e.shiftKey ? step * 10 : step;
-    const steps: Record<string, number> = { ArrowUp: big, ArrowDown: -big, PageUp: 10, PageDown: -10 };
+    const big = step * 10;
+    const small = e.shiftKey ? big : step;
+    const steps: Record<string, number> = { ArrowUp: small, ArrowDown: -small, PageUp: big, PageDown: -big };
     const by = steps[e.key];
     if (by !== undefined) commit(current + by);
     else if (e.key === 'Home') commit(min);
@@ -160,22 +167,21 @@ export function NumberField({
 
   const stepper = (by: number) => {
     const atLimit = by < 0 ? current <= min : current >= max;
-    const Icon = by < 0 ? MinusIcon : PlusIcon;
     const name = by < 0 ? 'Decrease' : 'Increase';
     return (
-      <button
-        type="button"
-        className="hs-btn hs-btn--ghost hs-btn--icon hs-btn--sm"
+      <Button
+        label={`${name} ${label}`}
+        icon={by < 0 ? MinusIcon : PlusIcon}
+        iconOnly
+        variant="ghost"
+        size="sm"
         tabIndex={-1}
-        aria-label={`${name} ${label}`}
         aria-disabled={atLimit || disabledReason !== undefined ? true : undefined}
         data-tip={atLimit ? `${String(by < 0 ? min : max)} is the ${by < 0 ? 'minimum' : 'maximum'}` : name}
         onClick={() => {
-          if (!atLimit && disabledReason === undefined) commit(current + by);
+          commit(current + by);
         }}
-      >
-        <Icon className="hs-icon" aria-hidden />
-      </button>
+      />
     );
   };
 
@@ -184,12 +190,9 @@ export function NumberField({
   const describedBy = [unit ? unitId : undefined, message ? messageId(controlId) : undefined]
     .filter(Boolean)
     .join(' ');
-  const classes = ['hs-control', 'hs-number', err && 'is-invalid', disabledReason && 'is-disabled']
-    .filter(Boolean)
-    .join(' ');
   return (
     <Field controlId={controlId} label={label} optional={optional} hint={disabledReason ?? hint} error={err}>
-      <div className={classes}>
+      <ControlBox className="hs-number" invalid={Boolean(err)} disabled={disabledReason !== undefined}>
         <input
           id={controlId}
           type="text"
@@ -221,7 +224,7 @@ export function NumberField({
             {stepper(step)}
           </span>
         )}
-      </div>
+      </ControlBox>
     </Field>
   );
 }

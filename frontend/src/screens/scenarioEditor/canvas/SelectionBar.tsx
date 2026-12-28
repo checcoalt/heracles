@@ -51,7 +51,7 @@ export function SelectionBar({
       style={{ left: px(Math.max(left, 8)), top: px(Math.max(top - 52, 8)) }}
     >
       <span className="sc-canvas__count">{selectionLabel(selection)}</span>
-      <span className="sc-canvas__sep" aria-hidden />
+      <span className="sc-ed-sep" aria-hidden />
       <Menu
         label="Align"
         icon={AlignIcon}

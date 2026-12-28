@@ -13,7 +13,7 @@ export interface Viewport {
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 2;
 
-/** The zoom steps the buttons and Ctrl+plus/minus go through. */
+/** The zoom steps the buttons and plus and minus go through. */
 export const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2] as const;
 
 /** How far, in screen pixels, a pressed pointer goes before a gesture starts: less is a click. */

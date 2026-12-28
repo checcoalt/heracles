@@ -8,8 +8,7 @@ import * as Stories from './ObservedRunsPage.stories';
 An inventory of what the observer recorded: every scenario's runs in one table, how each one
 ended, the space they take, and the way to download or delete them. The data already sits in the
 scenario folders; the page is for checking runs, downloading them when the backend runs on another
-machine, and freeing space. The brief is the "Screen: Observed Runs" section of the redesign brief;
-the approved mockup is layout A with the run page.
+machine, and freeing space.
 
 ## The list
 
@@ -33,18 +32,19 @@ the approved mockup is layout A with the run page.
   (Features/Conversation), read from the run's files while the tab is open.
 - Model calls, only for a run with actor nodes: a SegmentedControl per actor over a Table of its
   calls (time, provider, status, duration, bytes). The bodies download.
-- A run of another format, or whose record cannot be read, opens on Files, with a banner that says why.
+- A run of another format, or whose record cannot be read, opens on Files, with a banner that
+  says why and no Overview.
 
 ## Behavior
 
 - A run still recording is never deleted: its Delete carries the reason, and a selection with one
   deletes the others and names it in the dialog.
 - Clean up previews the runs older than an age (1, 7, 30 days or a typed amount) in all scenarios
-  or one, and deletes exactly those runs, so the result matches the preview.
+  or one, as the amount is typed, and deletes exactly those runs, so the result matches the preview.
 - A failed delete keeps the dialog open with the reason; nothing is deleted.
 - While a run records, the list and the run page, files included, refresh every 5 seconds when the
   page is seen; an actor's calls are read again when their index grew.
-- A whole-run download shows the bytes received, with Cancel, under the header: the size of the
-  archive is not known before its end. The outcome is a toast.
+- A download is the browser's own, from the backend's address: a toast says that it started, the
+  browser shows how it goes, and the page may be left.
 - A failed first load names the backend, with Retry focused; a failed refresh keeps the list and
   shows a warning banner with the time of the last listing.

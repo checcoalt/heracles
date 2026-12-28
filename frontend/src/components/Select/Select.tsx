@@ -1,6 +1,6 @@
 import { useId, type SelectHTMLAttributes } from 'react';
 import { ChevronDownIcon } from '../../icons';
-import { Field, messageId } from '../Field';
+import { ControlBox, Field, messageId } from '../Field';
 import './Select.css';
 
 export interface SelectOption {
@@ -40,16 +40,6 @@ export function Select({
   const autoId = useId();
   const controlId = id ?? autoId;
   const message = error ?? disabledReason ?? hint;
-  const classes = [
-    'hs-control',
-    'hs-select',
-    mono && 'hs-control--mono',
-    size === 'sm' && 'hs-control--sm',
-    error && 'is-invalid',
-    disabledReason && 'is-disabled',
-  ]
-    .filter(Boolean)
-    .join(' ');
   return (
     <Field
       controlId={controlId}
@@ -59,7 +49,13 @@ export function Select({
       error={error}
       hideLabel={hideLabel}
     >
-      <div className={classes}>
+      <ControlBox
+        className="hs-select"
+        mono={mono}
+        size={size}
+        invalid={Boolean(error)}
+        disabled={disabledReason !== undefined}
+      >
         <select
           {...select}
           id={controlId}
@@ -74,7 +70,7 @@ export function Select({
           ))}
         </select>
         <ChevronDownIcon className="hs-icon hs-select__chevron" aria-hidden />
-      </div>
+      </ControlBox>
     </Field>
   );
 }

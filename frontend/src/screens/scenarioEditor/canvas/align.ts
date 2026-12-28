@@ -1,4 +1,4 @@
-import { snap } from '../drawings/drawGeometry';
+import { snap } from '../topology/geometry';
 import type { Box } from '../drawings/types';
 
 export type AlignHow = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';

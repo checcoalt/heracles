@@ -65,12 +65,7 @@ export function EditDetailsDialog({
       dirtyName={scenario.name}
       busy={busy}
       busyNote="Saving the details."
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={close} />
-          <Button label="Save details" variant="primary" busy={busy} onClick={() => void save()} />
-        </>
-      )}
+      action={{ label: 'Save details', onClick: () => void save() }}
     >
       {failure && (
         <Banner tone="danger" title={`Could not save the details of ${scenario.name}`} live>
@@ -127,12 +122,7 @@ export function DuplicateDialog({
       size="sm"
       busy={busy}
       busyNote="Copying the scenario."
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={close} />
-          <Button label="Duplicate" variant="primary" busy={busy} onClick={() => void submit()} />
-        </>
-      )}
+      action={{ label: 'Duplicate', onClick: () => void submit() }}
     >
       {failure && (
         <Banner tone="danger" title={`Could not duplicate ${scenario.name}`} live>
@@ -155,14 +145,16 @@ export function ExportDialog({
   scenario,
   onExported,
 }: RowDialogProps & {
-  /** Downloads the archive, with the secrets only when asked. */
-  onExported: (file: string, includeSecrets: boolean) => Promise<void>;
+  /** Starts the download, with the secrets only when asked; a rejection is shown in the dialog. */
+  onExported: (file: string, includeSecrets: boolean) => Promise<void> | void;
 }) {
   const [secrets, setSecrets] = useState(false);
   const { busy, failure, run } = useSubmit();
   const file = `${scenario.id}.tar.gz`;
   const submit = async () => {
-    await run(() => onExported(file, secrets));
+    await run(async () => {
+      await onExported(file, secrets);
+    });
   };
   return (
     <Dialog
@@ -171,13 +163,8 @@ export function ExportDialog({
       title={`Export ${scenario.name}`}
       size="sm"
       busy={busy}
-      busyNote={`Packing ${file}.`}
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" onClick={close} />
-          <Button label="Export" variant="primary" busy={busy} onClick={() => void submit()} />
-        </>
-      )}
+      busyNote="Saving the canvas first."
+      action={{ label: 'Export', onClick: () => void submit() }}
     >
       {failure && (
         <Banner tone="danger" title={`Could not export ${scenario.name}`} live>
@@ -244,20 +231,17 @@ export function DeleteDialog({
       size="md"
       busy={busy}
       busyNote="Moving it to the trash."
-      footer={(close) => (
-        <>
-          <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
-          {/* A delete the backend would refuse is not offered: the reason is in the dialog. */}
-          {!removal?.refusal && (
-            <Button
-              label="Delete scenario"
-              variant="danger"
-              busy={busy || check.status === 'loading'}
-              onClick={() => void submit()}
-            />
-          )}
-        </>
-      )}
+      // A delete the backend would refuse is not offered: the reason is in the dialog.
+      action={
+        removal?.refusal
+          ? undefined
+          : {
+              label: 'Delete scenario',
+              danger: true,
+              disabledReason: check.status === 'loading' ? 'Reading what would be lost.' : undefined,
+              onClick: () => void submit(),
+            }
+      }
     >
       {failure && (
         <Banner tone="danger" title={`Could not delete ${scenario.name}`} live>
@@ -290,18 +274,22 @@ export function DeleteDialog({
           />
         </>
       )}
-      <p className="sc-dialog-text">
-        It moves to the trash with everything it holds: restore it, or delete it permanently, from Import.
-      </p>
-      <TypeToConfirm
-        id={scenario.id}
-        value={typed}
-        error={typedError}
-        onChange={(v) => {
-          setTyped(v);
-          if (v === scenario.id) setTypedError(undefined);
-        }}
-      />
+      {!removal?.refusal && (
+        <>
+          <p className="sc-dialog-text">
+            It moves to the trash with everything it holds: restore it, or delete it permanently, from Import.
+          </p>
+          <TypeToConfirm
+            id={scenario.id}
+            value={typed}
+            error={typedError}
+            onChange={(v) => {
+              setTyped(v);
+              if (v === scenario.id) setTypedError(undefined);
+            }}
+          />
+        </>
+      )}
     </Dialog>
   );
 }
@@ -325,12 +313,8 @@ export function StopDialog({
       size="sm"
       busy={busy}
       busyNote="Stopping the nodes."
-      footer={(close) => (
-        <>
-          <Button label="Keep running" variant="ghost" data-autofocus onClick={close} />
-          <Button label="Stop scenario" variant="danger" busy={busy} onClick={() => void submit()} />
-        </>
-      )}
+      action={{ label: 'Stop scenario', danger: true, onClick: () => void submit() }}
+      cancel="Keep it deployed"
     >
       {failure && (
         <Banner tone="danger" title={`Could not stop ${scenario.name}`} live>

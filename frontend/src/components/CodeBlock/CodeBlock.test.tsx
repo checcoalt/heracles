@@ -17,16 +17,16 @@ describe('CodeBlock', () => {
   it('captions a shell block and colors its comments', () => {
     const { container } = render(<CodeBlock code={'# note\nls'} variant="shell" />);
     expect(screen.getByText('Run on the host')).toBeTruthy();
-    const comments = [...container.querySelectorAll('.hs-code__tok--comment')].map((n) => n.textContent);
+    const comments = [...container.querySelectorAll('.hs-tok--comment')].map((n) => n.textContent);
     expect(comments).toEqual(['# note']);
   });
 
   it('colors YAML keys and strings, and names the language in the caption', () => {
     const { container } = render(<CodeBlock language="yaml" code={'id: openplc\nports: [502]'} />);
     expect(screen.getByText('YAML')).toBeTruthy();
-    const kinds = [...container.querySelectorAll('.hs-code__tok')].map((n) => [n.textContent, n.className]);
-    expect(kinds).toContainEqual(['id:', 'hs-code__tok hs-code__tok--key']);
-    expect(kinds).toContainEqual(['502', 'hs-code__tok hs-code__tok--number']);
+    const kinds = [...container.querySelectorAll('.hs-tok')].map((n) => [n.textContent, n.className]);
+    expect(kinds).toContainEqual(['id:', 'hs-tok hs-tok--key']);
+    expect(kinds).toContainEqual(['502', 'hs-tok hs-tok--number']);
   });
 
   it('keeps the text exactly, markup in the input included, and never renders it as HTML', () => {
@@ -44,7 +44,7 @@ describe('CodeBlock', () => {
 
   it('shows plain text when no language is given', () => {
     const { container } = render(<CodeBlock code="if x: y" />);
-    expect(container.querySelector('.hs-code__tok')).toBeNull();
+    expect(container.querySelector('.hs-tok')).toBeNull();
     expect(screen.getByText('Code')).toBeTruthy();
   });
 

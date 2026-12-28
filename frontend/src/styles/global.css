@@ -48,19 +48,36 @@ body {
   min-height: 100vh;
   background: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: var(--type-body-family);
-  font-size: var(--type-body-size);
-  line-height: var(--type-body-line);
-  font-weight: var(--type-body-weight);
+  font: var(--type-body);
+}
+
+/* How a color changes under the pointer. The durations are zero for who asks for less motion. */
+:root {
+  --transition-hover:
+    color var(--duration-fast) var(--easing-standard),
+    background-color var(--duration-fast) var(--easing-standard),
+    border-color var(--duration-fast) var(--easing-standard);
+}
+
+/* What is not one of these elements and reacts to the pointer sets the same transition. */
+:where(a, button, summary, [role='option'], tbody tr > *) {
+  transition: var(--transition-hover);
 }
 
 a {
   color: var(--text-link);
 }
 
-a:focus-visible {
+/*
+ * The focus ring of every element, outside its edge. An element whose container would cut it, or
+ * whose neighbors it would cover, sets outline-offset to --size-focus-inset.
+ */
+:where(:focus-visible) {
   outline: var(--size-focus-width) solid var(--border-focus);
   outline-offset: var(--size-focus-offset);
+}
+
+:where(a:focus-visible) {
   border-radius: var(--radius-sm);
 }
 
@@ -76,6 +93,46 @@ a:focus-visible {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+/* One line of a list that opens or chooses something: a section, a step, a changed file. */
+.hs-item {
+  display: flex;
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  outline-offset: var(--size-focus-inset);
+}
+
+.hs-item:hover {
+  background: var(--bg-hover);
+}
+
+.hs-item:is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [aria-expanded='true']) {
+  background: var(--bg-selected);
+  font-weight: var(--weight-medium);
+}
+
+@media (forced-colors: active) {
+  .hs-item:is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [aria-expanded='true']):not(
+      :focus-visible
+    ) {
+    outline: var(--size-border-thin) solid Highlight;
+  }
+}
+
+/* The small uppercase title over a group: of a menu, a list, some fields, an index. */
+.hs-overline {
+  margin: 0;
+  font: var(--type-caption);
+  letter-spacing: var(--type-caption-tracking);
+  text-transform: uppercase;
+  color: var(--text-secondary);
 }
 
 .hs-icon {

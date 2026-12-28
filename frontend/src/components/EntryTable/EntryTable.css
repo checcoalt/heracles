@@ -32,18 +32,14 @@
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  font-family: var(--type-label-family);
-  font-size: var(--type-label-size);
-  line-height: var(--type-label-line);
+  font: var(--type-data);
 }
 
 .hs-entrytable__table th {
   padding: var(--space-1) var(--space-2);
   border-bottom: var(--size-border-thin) solid var(--border-divider);
   text-align: left;
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
+  font: var(--type-small);
   font-weight: var(--weight-semibold);
   color: var(--text-secondary);
 }
@@ -66,7 +62,7 @@
 .hs-entrytable__table .hs-control {
   min-height: var(--size-control-sm);
   padding: 0 var(--space-2);
-  font-size: var(--type-label-size);
+  font: var(--type-data);
 }
 
 .hs-entrytable__table .hs-control:not(.is-invalid, :hover, :focus-within, .is-hover, .is-focus) {
@@ -75,8 +71,7 @@
 }
 
 .hs-entrytable__table .hs-control--mono input {
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
 }
 
 /* A select's text starts where an input's does, and leaves room for its longest choice. */
@@ -90,7 +85,7 @@
 }
 
 .hs-entrytable__table .hs-select:not(.hs-control--mono) select {
-  font-size: var(--type-label-size);
+  font: var(--type-data);
 }
 
 .hs-entrytable__table .hs-select__chevron {

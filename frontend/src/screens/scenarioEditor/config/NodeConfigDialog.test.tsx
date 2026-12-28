@@ -53,6 +53,43 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(configFromWire(next.wire).openplc).toEqual({ program: 'files/plc/plc1.st', stepMs: null });
   });
 
+  it('leaves out the entries of a list left empty', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <NodeConfigDialog node={plc} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
+    );
+    await user.click(tab('Security'));
+    const add = screen.getByRole('button', { name: 'Add option', hidden: true });
+    await user.click(add);
+    await user.click(add);
+    await user.type(screen.getByRole('textbox', { name: 'option 2', hidden: true }), 'seccomp=unconfined');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(configFromWire(next.wire).securityOpt).toEqual(['seccomp=unconfined']);
+  });
+
+  it('keeps an interface another client added while the dialog was open', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const dialog = (node: typeof plc) => (
+      <NodeConfigDialog node={node} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />
+    );
+    const { rerender } = render(dialog(plc));
+    await user.click(tab('Interfaces'));
+    const [address] = screen.getAllByRole('textbox', { name: /^Address/, hidden: true });
+    if (!address) throw new Error('no address');
+    await user.clear(address);
+    await user.type(address, '10.9.0.9/24');
+    rerender(
+      dialog({ ...plc, interfaces: [...plc.interfaces, { name: 'eth9', medium: 'ethernet', edge: 'top' }] }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.interfaces.map((i) => i.name)).toEqual([...plc.interfaces.map((i) => i.name), 'eth9']);
+    expect(next.interfaces[0]?.address).toBe('10.9.0.9/24');
+  });
+
   it('gives the node files and folders, each source with the modes it allows', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
@@ -218,17 +255,17 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Add protocol', hidden: true }));
     await user.click(screen.getByRole('menuitem', { name: 'MQTT', hidden: true }));
     expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Broker', hidden: true }).checked).toBe(true);
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /^Port/, hidden: true }).value).toBe('1883');
+    const port = screen.getByRole<HTMLInputElement>('textbox', { name: /^Port/, hidden: true });
+    expect([port.value, port.placeholder]).toEqual(['', '1883']);
+    expect(screen.getByText('port 1883')).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: /^Broker host/, hidden: true })).toBeNull();
     await user.click(screen.getByRole('radio', { name: 'Client', hidden: true }));
     await user.type(screen.getByRole('textbox', { name: /^Broker host/, hidden: true }), 'broker-1');
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
-    expect(configFromWire(next.wire).protocols[0]).toMatchObject({
-      protocol: 'mqtt',
-      role: 'client',
-      settings: { host: 'broker-1', port: '1883' },
-    });
+    const [saved] = configFromWire(next.wire).protocols;
+    expect(saved).toMatchObject({ protocol: 'mqtt', role: 'client' });
+    expect(saved?.settings).toEqual({ host: 'broker-1' });
   });
 
   it('refuses a setting out of its range, and offers a CANopen binding the CAN interfaces of its node', async () => {
@@ -476,19 +513,12 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     const first = plc.interfaces[0];
     if (!first) throw new Error('the sample PLC has no interfaces');
     const group = screen.getByRole('group', { name: `Pin side for ${first.name}`, hidden: true });
-    const top = within(group).getByRole('button', { name: 'Top', hidden: true });
-    const bottom = within(group).getByRole('button', { name: 'Bottom', hidden: true });
-    const left = within(group).getByRole('button', { name: 'Left', hidden: true });
-    const right = within(group).getByRole('button', { name: 'Right', hidden: true });
-    expect(top.getAttribute('aria-pressed')).toBe(String(first.edge === 'top'));
-    await user.click(left);
-    expect(left.getAttribute('aria-pressed')).toBe('true');
-    expect(top.getAttribute('aria-pressed')).toBe('false');
-    expect(bottom.getAttribute('aria-pressed')).toBe('false');
-    expect(right.getAttribute('aria-pressed')).toBe('false');
-    await user.click(right);
-    expect(right.getAttribute('aria-pressed')).toBe('true');
-    expect(left.getAttribute('aria-pressed')).toBe('false');
+    const side = (name: string) => within(group).getByRole<HTMLInputElement>('radio', { name, hidden: true });
+    expect(side('Top').checked).toBe(first.edge === 'top');
+    await user.click(side('Left'));
+    expect(['Top', 'Bottom', 'Left', 'Right'].filter((s) => side(s).checked)).toEqual(['Left']);
+    await user.click(side('Right'));
+    expect(['Top', 'Bottom', 'Left', 'Right'].filter((s) => side(s).checked)).toEqual(['Right']);
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
     expect(next.interfaces[0]?.edge).toBe('right');

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type R
 import {
   Banner,
   Button,
+  ButtonLink,
   EmptyState,
   Pane,
   ResizeHandle,
@@ -94,6 +95,7 @@ import { ViewOverlays, oneCardAtATime } from './views/ViewOverlays';
 import './ScenarioEditor.css';
 import { typing } from './typing';
 import { STORAGE_KEYS } from '../../storage/keys';
+import { readStoredJson, writeStored } from '../../storage/local';
 import { isImagePath } from '../../api/scenarioFiles';
 import { libraryFromWire } from '../../api/topology';
 import type { NodeType } from '../../api/generated/heracles/v1/topology_pb';
@@ -177,7 +179,6 @@ export interface ScenarioEditorProps {
   pictures?: Readonly<Record<string, string>>;
   /** Takes one host usage sample, for the View menu's Host resources. */
   sampleHost: Sample<HostUsage>;
-  onOpenTutorial?: () => void;
   /** How the editor starts: for returning users and for stories. */
   initial?: {
     libraryOpen?: boolean;
@@ -200,21 +201,13 @@ const DEFAULT_VIEW: ViewOptions = {
   locked: false,
 };
 
-/** Where the View menu's choices are remembered in this browser. */
-const VIEW_KEY = STORAGE_KEYS.editorView;
-
 /** The View menu's choices remembered in this browser; empty when none or unreadable. */
 function storedView(): Partial<ViewOptions> {
-  try {
-    const raw = localStorage.getItem(VIEW_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : {};
-    if (typeof parsed !== 'object' || parsed === null) return {};
-    return Object.fromEntries(
-      Object.entries(parsed).filter(([k, v]) => k in DEFAULT_VIEW && typeof v === 'boolean'),
-    );
-  } catch {
-    return {};
-  }
+  const stored = readStoredJson(STORAGE_KEYS.editorView);
+  if (typeof stored !== 'object' || stored === null) return {};
+  return Object.fromEntries(
+    Object.entries(stored).filter(([k, v]) => k in DEFAULT_VIEW && typeof v === 'boolean'),
+  );
 }
 
 /** Why the topology cannot change: the scenario is deployed, or the View menu locks the canvas. */
@@ -265,7 +258,6 @@ export function ScenarioEditor({
   onMore,
   pictures,
   sampleHost,
-  onOpenTutorial,
   initial = {},
 }: ScenarioEditorProps) {
   const toast = useToast();
@@ -304,11 +296,7 @@ export function ScenarioEditor({
     // On a medium editor the cards lie over a narrow canvas: one at a time.
     const value = medium ? oneCardAtATime(view, next) : next;
     setViewState(value);
-    try {
-      localStorage.setItem(VIEW_KEY, JSON.stringify(value));
-    } catch {
-      // Private browsing may refuse storage; the choice still holds for this visit.
-    }
+    writeStored(STORAGE_KEYS.editorView, JSON.stringify(value));
   };
 
   // A build or deploy that starts, or a deploy that fails, opens the terminal on its tab.
@@ -760,9 +748,7 @@ export function ScenarioEditor({
                   icon={ScenariosIcon}
                   title="Start the topology"
                   actions={
-                    onOpenTutorial && (
-                      <Button label="Open the first tutorial" icon={TutorialsIcon} onClick={onOpenTutorial} />
-                    )
+                    <ButtonLink label="Open the first tutorial" to="/tutorials" icon={TutorialsIcon} />
                   }
                 >
                   Drag a node type from the library onto the canvas, or open one in the library and choose Add
@@ -1089,6 +1075,12 @@ export function ScenarioEditor({
             {...(connectShell && { connectShell })}
             {...(readSignals && { readSignals })}
             {...(conversation && { conversation })}
+            {...(onDownloadLogs &&
+              isRunning(run.phase) && {
+                onDownloadNodeLog: (node) => {
+                  onDownloadLogs(node, undefined);
+                },
+              })}
           />
         </div>
 

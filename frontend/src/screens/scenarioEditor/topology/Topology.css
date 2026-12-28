@@ -45,7 +45,6 @@
 .sc-topo-node {
   position: relative;
   height: calc(var(--space-16) + var(--space-4));
-  font-family: var(--type-data-family);
   color: var(--text-primary);
 }
 
@@ -75,7 +74,7 @@
   text-align: left;
   cursor: pointer;
   transition:
-    border-color var(--duration-fast) var(--easing-standard),
+    var(--transition-hover),
     box-shadow var(--duration-fast) var(--easing-standard);
 }
 
@@ -85,15 +84,12 @@
 
 .sc-topo-node.is-selected .sc-topo-node__body {
   border-color: var(--sc-cat);
-  outline: var(--size-border-thin) solid var(--sc-cat);
-  outline-offset: 0;
   box-shadow: 0 0 var(--space-4) color-mix(in srgb, var(--sc-cat) 35%, transparent);
 }
 
-.sc-topo-node__body:focus-visible,
-.sc-topo-node.is-selected .sc-topo-node__body:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
+.sc-topo-node.is-selected .sc-topo-node__body:not(:focus-visible) {
+  outline: var(--size-border-thin) solid var(--sc-cat);
+  outline-offset: 0;
 }
 
 /* The icon tile: 40 px on the card; far away the whole symbol is the tile, twice as large. */
@@ -181,17 +177,14 @@
 
 .sc-topo-node__name {
   overflow: hidden;
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
   font-weight: var(--weight-medium);
-  line-height: var(--type-code-line);
   white-space: nowrap;
 }
 
 .sc-topo-node__type {
   color: var(--text-secondary);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-label-line);
+  font: var(--type-small);
   white-space: nowrap;
 }
 
@@ -216,8 +209,7 @@
   border-radius: var(--radius-sm);
   background: var(--bg-raised);
   color: var(--text-secondary);
-  font-family: var(--type-code-family);
-  font-size: var(--type-caption-size);
+  font: var(--type-code-small);
   transform: translate(-50%, -50%);
 }
 
@@ -269,9 +261,7 @@
   background: transparent;
   color: var(--text-primary);
   list-style: none;
-  font-family: var(--type-code-family);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
+  font: var(--type-code-small);
   white-space: nowrap;
 }
 
@@ -322,11 +312,7 @@
   border-radius: var(--radius-full);
   background: none;
   cursor: crosshair;
-}
-
-.sc-topo-pin:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: 0;
+  outline-offset: var(--size-focus-inset);
 }
 
 .sc-topo-mark {
@@ -402,9 +388,7 @@
   top: 50%;
   background: var(--bg-canvas);
   color: var(--text-secondary);
-  font-family: var(--type-code-family);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
+  font: var(--type-code-small);
   transform: translateY(-50%);
 }
 
@@ -429,8 +413,7 @@
   background: var(--bg-raised);
   box-shadow: var(--shadow-md);
   color: var(--text-primary);
-  font-family: var(--type-data-family);
-  font-size: var(--type-caption-size);
+  font: var(--type-small);
 }
 
 .sc-topo-card::after {
@@ -466,8 +449,7 @@
 }
 
 .sc-topo-card__name {
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
+  font: var(--type-code);
   font-weight: var(--weight-medium);
 }
 
@@ -502,7 +484,7 @@
 }
 
 .sc-topo-card__value {
-  font-family: var(--type-code-family);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 
@@ -567,6 +549,11 @@
   background: var(--canvas-can);
 }
 
+.sc-topo-bus.is-selected {
+  outline: var(--size-border-thin) solid var(--canvas-can);
+  outline-offset: var(--space-1);
+}
+
 .sc-topo-bus__label {
   position: absolute;
   margin: 0;
@@ -579,8 +566,7 @@
   display: flex;
   gap: var(--space-2);
   color: var(--text-secondary);
-  font-family: var(--type-code-family);
-  font-size: var(--type-caption-size);
+  font: var(--type-code-small);
   white-space: nowrap;
 }
 
@@ -644,8 +630,7 @@
   border: var(--size-border-thin) solid var(--border-control);
   border-radius: var(--radius-full);
   background: var(--bg-raised);
-  font-family: var(--type-code-family);
-  font-size: var(--type-caption-size);
+  font: var(--type-code-small);
   transform: translate(-50%, -50%);
 }
 
@@ -668,13 +653,6 @@
   border-color: var(--warning-fg);
   background: var(--warning-tint);
   color: var(--warning-fg);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sc-topo-node__body,
-  .sc-topo-mark {
-    transition: none;
-  }
 }
 
 @media (forced-colors: active) {
@@ -704,9 +682,4 @@
 
 .sc-topo-bus__label--button:hover {
   color: var(--text-primary);
-}
-
-.sc-topo-bus__label--button:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
 }

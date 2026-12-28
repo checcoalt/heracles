@@ -53,7 +53,7 @@ export function TableOfContents({ items, current, collapsible = false }: TableOf
   }
   return (
     <nav className="hs-toc" aria-label={LABEL}>
-      <p className="hs-toc__heading">{LABEL}</p>
+      <p className="hs-overline">{LABEL}</p>
       {list}
     </nav>
   );

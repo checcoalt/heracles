@@ -32,8 +32,6 @@ export interface ScenarioSummary {
   updatedAt: string;
   /** The linked GitHub repository, "owner/name". */
   github?: string;
-  /** While starting: the current step and how far it is. */
-  deploy?: { step: string; done: number; total: number };
   /** When failed: why, in one sentence. */
   failure?: string;
   /** Why its sources cannot be read, in one sentence: it can only be deleted. */

@@ -17,6 +17,7 @@ import { withSignals, type OpenScenario } from '../../api/topology';
 import { oneAtATime } from '../../api/oneAtATime';
 import { SignalsNotice } from './SignalsNotice';
 import type { NodeType } from '../../api/generated/heracles/v1/topology_pb';
+import { downloading } from '../../format/downloading';
 import { errorMessage } from '../../format/errorMessage';
 import type { LibraryType } from './types';
 import { FilesPanel } from './files/FilesPanel';
@@ -56,7 +57,7 @@ export interface ScenarioManageCalls {
   /** Copies the scenario as it is saved under a new id and name. */
   duplicate: (id: string, copy: { id: string; name: string }) => Promise<void>;
   /** Downloads the scenario as an archive, with its secrets only when asked. */
-  exportArchive: (id: string, includeSecrets: boolean) => Promise<void>;
+  exportArchive: (id: string, includeSecrets: boolean) => void;
 }
 
 /**
@@ -130,7 +131,7 @@ export function ScenarioEditorScreen({
     () => scenarioVcsApi(scenario.id, opened.revisions),
     [scenario.id, opened.revisions],
   );
-  const vcs = useVcs(vcsCalls, {
+  const vcs = useVcs(vcsCalls, saveCanvas, {
     // A branch switch, pull or link that replaced the sources makes everything shown stale.
     onSourcesChange: (c) => {
       if (c.replaced) onReload();
@@ -293,9 +294,6 @@ export function ScenarioEditorScreen({
             ),
             vcs: <VersionControlPanel {...vcs.panel} />,
           }}
-          onOpenTutorial={() => {
-            void navigate('/tutorials');
-          }}
           {...(startPanel && { initial: { panel: startPanel } })}
         />
       </NodeSourcesContext>
@@ -364,9 +362,10 @@ export function ScenarioEditorScreen({
           onClose={close}
           scenario={scenario}
           onExported={async (file, includeSecrets) => {
-            await manage.exportArchive(scenario.id, includeSecrets);
+            await saveCanvas();
+            manage.exportArchive(scenario.id, includeSecrets);
             close();
-            toast({ text: `Downloading ${file}: your browser shows the progress.` });
+            toast({ text: downloading(file) });
           }}
         />
       )}

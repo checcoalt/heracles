@@ -152,25 +152,20 @@ export function GitHubAccountSection() {
           onClose={() => {
             setConfirming(false);
           }}
-          footer={(close) => (
-            <>
-              <Button label="Keep connected" variant="secondary" data-autofocus onClick={close} />
-              <Button
-                label="Disconnect"
-                variant="danger"
-                busy={busy}
-                onClick={() => {
-                  setBusy(true);
-                  void disconnect().then((ok) => {
-                    setBusy(false);
-                    if (!ok) return;
-                    setConfirming(false);
-                    toast({ tone: 'info', text: `Disconnected ${account.login}.` });
-                  });
-                }}
-              />
-            </>
-          )}
+          action={{
+            label: 'Disconnect',
+            danger: true,
+            onClick: () => {
+              setBusy(true);
+              void disconnect().then((ok) => {
+                setBusy(false);
+                if (!ok) return;
+                setConfirming(false);
+                toast({ tone: 'info', text: `Disconnected ${account.login}.` });
+              });
+            },
+          }}
+          cancel="Keep connected"
         >
           <p className="sc-gh-account__text">
             Heracles forgets the credentials on this machine. The authorization stays on GitHub until you

@@ -1,7 +1,7 @@
 /** The component catalog: screens import from here, never from a file inside a component. */
-export { Button } from './Button';
+export { Button, ButtonLink } from './Button';
 export type { ButtonProps, ButtonVariant } from './Button';
-export { Field, FormValidationScope, FormValidator, useFormValidator } from './Field';
+export { ControlBox, Field, FieldError, FormValidationScope, FormValidator, useFormValidator } from './Field';
 export type { FieldProps, FormValidationScopeProps } from './Field';
 export { Select } from './Select';
 export type { SelectOption, SelectProps } from './Select';
@@ -17,7 +17,7 @@ export type { CheckboxProps } from './Checkbox';
 export { ChoiceGroup } from './ChoiceGroup';
 export type { ChoiceGroupProps } from './ChoiceGroup';
 export { Dialog, focusFirstError } from './Dialog';
-export type { DialogProps } from './Dialog';
+export type { DialogAction, DialogProps } from './Dialog';
 export { Radio, RadioGroup } from './Radio';
 export type { RadioGroupProps, RadioOption, RadioProps } from './Radio';
 export { Switch } from './Switch';
@@ -28,7 +28,7 @@ export { EmptyState, Skeleton } from './EmptyState';
 export type { EmptyStateProps, SkeletonProps } from './EmptyState';
 export { Menu } from './Menu';
 export { ContextMenu, isContextMenuKey, useContextMenu } from './ContextMenu';
-export type { ContextMenuProps, ContextMenuSpec, ContextMenuTriggerProps, MenuPoint } from './ContextMenu';
+export type { ContextMenuProps, ContextMenuSpec, MenuPoint } from './ContextMenu';
 export type { MenuEntry, MenuProps } from './Menu';
 export { Facts, Popover } from './Popover';
 export type { FactsProps, PopoverProps } from './Popover';
@@ -36,7 +36,7 @@ export { Progress, Steps } from './Progress';
 export type { ProgressProps, StepItem, StepState, StepsProps } from './Progress';
 export { Table } from './Table';
 export type { Column, SortDirection, TableProps } from './Table';
-export { Tabs } from './Tabs';
+export { Tab, Tabs } from './Tabs';
 export type { TabItem, TabsProps } from './Tabs';
 export { Accordion } from './Accordion';
 export type { AccordionProps, AccordionSection } from './Accordion';
@@ -81,7 +81,7 @@ export { ResizeHandle, usePanelSize } from './ResizeHandle';
 export type { ResizeHandleProps } from './ResizeHandle';
 export { RelativeTime, formatFull, formatRelative } from './RelativeTime';
 export type { RelativeTimeProps } from './RelativeTime';
-export { FileDrop, checkFile, formatBytes } from './FileDrop';
+export { FileDrop, checkFile } from './FileDrop';
 export type { FileDropProps } from './FileDrop';
 export { ICON_LIMIT, IconPicker, iconLabel, searchIcons } from './IconPicker';
 export type { IconPickerProps } from './IconPicker';
@@ -124,7 +124,6 @@ export type {
   ProseDocument,
   ProseHeading,
   ProseInline,
-  ProseLink,
   ProseProps,
   ResolvedLink,
 } from './Prose';

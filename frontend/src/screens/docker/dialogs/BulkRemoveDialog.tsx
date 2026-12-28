@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
-import { Banner, Button, Dialog } from '../../../components';
+import { Banner, Dialog } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
+import { count as counted } from '../../../format/plural';
 import { KIND_TEXT } from '../inventory';
 import type { RemoveTarget } from './RemoveResourceDialog';
 import '../DockerPage.css';
@@ -16,12 +17,7 @@ export interface BulkRemoveDialogProps {
 
 /** "3 images" or "1 image". */
 function count(n: number, t: RemoveTarget): string {
-  return `${String(n)} ${n === 1 ? KIND_TEXT[t.kind].one : KIND_TEXT[t.kind].noun}`;
-}
-
-/** The verb after a count: "1 image goes", "3 images go". */
-function verb(n: number, one: string, many: string): string {
-  return n === 1 ? one : many;
+  return counted(n, KIND_TEXT[t.kind].one, KIND_TEXT[t.kind].noun);
 }
 
 /**
@@ -51,21 +47,16 @@ export function BulkRemoveDialog({ open, onClose, targets, onConfirm }: BulkRemo
           : `None of these ${KIND_TEXT[kind].noun} can be removed`
       }
       size="sm"
-      footer={(close) =>
-        removable.length > 0 ? (
-          <>
-            <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
-            <Button
-              label={`Remove ${count(removable.length, first)}`}
-              variant="danger"
-              onClick={() => {
+      action={
+        removable.length > 0
+          ? {
+              label: `Remove ${count(removable.length, first)}`,
+              danger: true,
+              onClick: () => {
                 onConfirm(removable);
-              }}
-            />
-          </>
-        ) : (
-          <Button label="Close" variant="primary" data-autofocus onClick={close} />
-        )
+              },
+            }
+          : undefined
       }
     >
       {running.map((sc) => (
@@ -77,8 +68,8 @@ export function BulkRemoveDialog({ open, onClose, targets, onConfirm }: BulkRemo
       {removable.length > 0 && (
         <p className="sc-docker-text">
           {kind === 'networks'
-            ? `${count(removable.length, first)} ${verb(removable.length, 'goes', 'go')}. This cannot be undone.`
-            : `${count(removable.length, first)} ${verb(removable.length, 'goes', 'go')}, freeing ${formatBytes(bytes)}. ${kind === 'volumes' ? 'Their data is lost for good.' : 'This cannot be undone.'}`}
+            ? `${count(removable.length, first)} ${removable.length === 1 ? 'goes' : 'go'}. This cannot be undone.`
+            : `${count(removable.length, first)} ${removable.length === 1 ? 'goes' : 'go'}, freeing ${formatBytes(bytes)}. ${kind === 'volumes' ? 'Their data is lost for good.' : 'This cannot be undone.'}`}
           {others > 0 &&
             (removable.length === 1
               ? ' Heracles did not create it: anything outside Heracles that uses it loses it.'
@@ -87,7 +78,7 @@ export function BulkRemoveDialog({ open, onClose, targets, onConfirm }: BulkRemo
       )}
       {kept.length > 0 && (
         <>
-          <p className="sc-docker-text">{`${count(kept.length, first)} ${verb(kept.length, 'stays', 'stay')}:`}</p>
+          <p className="sc-docker-text">{`${count(kept.length, first)} ${kept.length === 1 ? 'stays' : 'stay'}:`}</p>
           <ul className="sc-docker-kept">
             {kept.map((t) => (
               <li key={t.id}>

@@ -23,3 +23,11 @@ for (const path of PAGES) {
     await expect.poll(() => sidewaysScroll(page), { timeout: 3000 }).toBe(0);
   });
 }
+
+test('a narrow window reaches the other pages through the Menu button', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page, '/scenarios');
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await expect(page).toHaveURL(/\/settings/);
+});

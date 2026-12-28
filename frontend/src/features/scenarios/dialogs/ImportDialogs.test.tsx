@@ -9,6 +9,7 @@ import {
   ImportRepositoryDialog,
   RestoreDialog,
 } from './ImportDialogs';
+import type { Removal } from './Confirm';
 import type { ImportCalls } from './repositories';
 
 const taken = new Set(['swat-stage1']);
@@ -61,7 +62,7 @@ describe('ImportRepositoryDialog', () => {
       'swat-stage2',
       undefined,
     );
-    expect(onImported).toHaveBeenCalledWith({ id: 'swat-stage2', name: 'swat-stage2', replaced: false });
+    expect(onImported).toHaveBeenCalledWith({ id: 'swat-stage2', name: 'swat-stage2', how: 'imported' });
   });
 
   it('imports from the branch chosen last, however late an older one answers', async () => {
@@ -157,6 +158,64 @@ describe('ImportRepositoryDialog', () => {
     await userEvent.type(within(dialog).getByLabelText('Type swat-stage1 to confirm'), 'swat-stage1');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Replace swat-stage1' }));
     expect(calls.importLocal).toHaveBeenCalledWith(expect.anything(), 'swat-stage1', { revision: 'r9' });
+  });
+
+  it('lists only what the scenario being replaced loses, however late another one answers', async () => {
+    const answers = new Map<string, (r: Removal) => void>();
+    const inspect = (id: string) => new Promise<Removal>((resolve) => answers.set(id, resolve));
+    wrap(
+      <ImportRepositoryDialog
+        open
+        onClose={vi.fn()}
+        taken={new Set(['water', 'tank'])}
+        onImported={vi.fn()}
+        calls={spied()}
+        inspect={inspect}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+    await find(dialog, 'Repository path', '/r');
+    const id = within(dialog).getByRole('textbox', { name: 'Id' });
+    for (const name of ['water', 'tank']) {
+      await userEvent.clear(id);
+      await userEvent.type(id, name);
+      await userEvent.click(within(dialog).getByRole('radio', { name: new RegExp(`^Replace ${name}`) }));
+    }
+    act(() =>
+      answers.get('tank')?.({ risks: [{ title: 'Unpublished branch', detail: 'x' }], revision: 't' }),
+    );
+    expect(await within(dialog).findByText('Unpublished branch')).toBeTruthy();
+    act(() => answers.get('water')?.({ risks: [], revision: 'w' }));
+    expect(within(dialog).getByText('Unpublished branch')).toBeTruthy();
+  });
+
+  it('asks again whether to replace when another scenario is picked', async () => {
+    const inspect = vi.fn(() =>
+      Promise.resolve({ risks: [{ title: 'Unpublished branch', detail: 'x' }], revision: 'r' }),
+    );
+    wrap(
+      <ImportRepositoryDialog
+        open
+        onClose={vi.fn()}
+        taken={new Set(['swat-stage2', 'modbus-lab'])}
+        onImported={vi.fn()}
+        calls={spied()}
+        inspect={inspect}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+    await find(dialog, 'Repository path', '/r');
+    await userEvent.click(within(dialog).getByRole('radio', { name: /^Replace swat-stage2/ }));
+    expect(await within(dialog).findByText('Unpublished branch')).toBeTruthy();
+    await userEvent.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Scenario' }),
+      'scenarios/modbus-lab',
+    );
+    expect(within(dialog).getByRole('radio', { name: /^Replace modbus-lab/ })).toHaveProperty(
+      'checked',
+      false,
+    );
+    expect(within(dialog).queryByText('Unpublished branch')).toBeNull();
   });
 
   it('keeps the dialog open with the reason when the import is refused', async () => {
@@ -319,21 +378,57 @@ describe('ImportArchiveDialog', () => {
     expect(onImported).toHaveBeenCalledWith({
       id: 'water-plant',
       name: 'water-plant',
-      replaced: false,
+      how: 'imported',
       ignored: ['src/._a'],
     });
+  });
+
+  it('stops an upload on Cancel upload, and keeps the archive chosen', async () => {
+    const onImported = vi.fn();
+    const importArchive = vi.fn<ImportCalls['importArchive']>(
+      (_file, _id, progress, signal) =>
+        new Promise((_resolve, reject) => {
+          progress(0.4);
+          signal?.addEventListener('abort', () => {
+            reject(new DOMException('Cancelled', 'AbortError'));
+          });
+        }),
+    );
+    const calls = { ...spied(), importArchive };
+    wrap(<ImportArchiveDialog open onClose={vi.fn()} taken={taken} onImported={onImported} calls={calls} />);
+    const dialog = screen.getByRole('dialog');
+    await userEvent.upload(within(dialog).getByLabelText('Archive'), new File(['x'], 'water-plant.tar.gz'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel upload' }));
+    expect(await within(dialog).findByRole('button', { name: 'Remove water-plant.tar.gz' })).toBeTruthy();
+    expect(within(dialog).queryByText('The import failed.')).toBeNull();
+    expect(onImported).not.toHaveBeenCalled();
   });
 });
 
 describe('RestoreDialog', () => {
   it('lists the deleted scenarios and restores the chosen one under its id', async () => {
     const calls = spied();
-    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const onImported = vi.fn();
+    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={onImported} calls={calls} />);
     const dialog = screen.getByRole('dialog');
     await within(dialog).findByRole('radio', { name: /ospf-routing/ }, { timeout: 3000 });
     await userEvent.click(within(dialog).getByRole('radio', { name: /mqtt-old/ }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Restore' }));
     expect(calls.restore).toHaveBeenCalledWith('mqtt-old-20261130T080000Z-4567cdef', 'mqtt-old');
+    expect(onImported).toHaveBeenCalledWith({ id: 'mqtt-old', name: 'mqtt-old', how: 'restored' });
+  });
+
+  it('says why the trash could not be read, and reads it again on Retry', async () => {
+    const calls = spied();
+    const trash = vi.fn(calls.trash).mockRejectedValueOnce(new Error('Disk error.'));
+    wrap(
+      <RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={{ ...calls, trash }} />,
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByText('Disk error.')).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    expect(await within(dialog).findByRole('radio', { name: /mqtt-old/ }, { timeout: 3000 })).toBeTruthy();
   });
 
   it('deletes one permanently only after asking, then lists what is left', async () => {

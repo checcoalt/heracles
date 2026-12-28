@@ -1,6 +1,7 @@
-import { useId, useRef, useState, type DragEvent } from 'react';
-import { AlertIcon, ArchiveIcon, CloseIcon, UploadIcon } from '../../icons';
+import { useId, useState, type DragEvent } from 'react';
+import { ArchiveIcon, CloseIcon, UploadIcon } from '../../icons';
 import { Button } from '../Button';
+import { FieldError } from '../Field';
 import { Progress } from '../Progress';
 import { formatBytes } from '../../format/bytes';
 import './FileDrop.css';
@@ -19,6 +20,8 @@ export interface FileDropProps {
   error?: string | undefined;
   /** Upload progress from 0 to 1 while the file is sent; the file cannot be changed meanwhile. */
   progress?: number;
+  /** Stops the upload; offered until every byte is sent. */
+  onCancel?: () => void;
 }
 
 /** Why `file` is refused, or undefined when it is fine. */
@@ -36,10 +39,19 @@ export function checkFile(file: File, accept: readonly string[], maxBytes?: numb
  * at once and says what is wrong; once a file is chosen it shows its name and size with Remove,
  * and while uploading a progress bar that locks the choice.
  */
-export function FileDrop({ label, accept, maxBytes, file, onFile, hint, error, progress }: FileDropProps) {
+export function FileDrop({
+  label,
+  accept,
+  maxBytes,
+  file,
+  onFile,
+  hint,
+  error,
+  progress,
+  onCancel,
+}: FileDropProps) {
   const inputId = useId();
   const messageId = useId();
-  const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [problem, setProblem] = useState<string>();
   const uploading = progress !== undefined;
@@ -71,7 +83,14 @@ export function FileDrop({ label, accept, maxBytes, file, onFile, hint, error, p
           </div>
           {uploading ? (
             <div className="hs-filedrop__progress">
-              <Progress label={`Uploading ${file.name}`} value={progress} />
+              <Progress
+                label={`Uploading ${file.name}`}
+                value={progress}
+                {...(onCancel &&
+                  progress < 1 && {
+                    action: <Button label="Cancel upload" variant="ghost" size="sm" onClick={onCancel} />,
+                  })}
+              />
             </div>
           ) : (
             <Button
@@ -107,7 +126,6 @@ export function FileDrop({ label, accept, maxBytes, file, onFile, hint, error, p
             </label>
           </p>
           <input
-            ref={input}
             id={inputId}
             type="file"
             className="hs-visually-hidden"
@@ -123,10 +141,7 @@ export function FileDrop({ label, accept, maxBytes, file, onFile, hint, error, p
         </div>
       )}
       {message ? (
-        <p className="hs-field__error" id={messageId}>
-          <AlertIcon className="hs-icon" aria-hidden />
-          {message}
-        </p>
+        <FieldError id={messageId}>{message}</FieldError>
       ) : (
         <p className="hs-field__hint" id={messageId}>
           {hint ??
@@ -136,5 +151,3 @@ export function FileDrop({ label, accept, maxBytes, file, onFile, hint, error, p
     </div>
   );
 }
-
-export { formatBytes };

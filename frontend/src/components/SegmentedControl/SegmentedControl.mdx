@@ -7,8 +7,9 @@ import * as Stories from './SegmentedControl.stories';
 
 In code: `SegmentedControl` with `label`, `hideLabel`, `segments` (`value`, `label`, `icon`, `disabled`), `value` and `onChange`.
 
-Two to five exclusive options shown side by side, for a choice that changes a view at once: the
-view of a scenario (graph, table, logs), a time range.
+Two to five exclusive options shown side by side: a choice that changes a view at once, such as the
+view of a scenario (graph, table, logs), or a compact choice between icons in a form, such as the side
+of a node an interface sits on.
 
 ## Anatomy
 
@@ -21,8 +22,8 @@ heavier weight, not only a color.
 
 - **Keys:** Tab reaches the group once, on the chosen option; Left and Right (Up and Down) move
   the choice and apply it at once, as radios do.
-- **Applying:** the change applies immediately, with no Save; if applying can take more than a
-  moment, the content below shows its own loading state.
+- **Applying:** a view changes immediately, with no Save; if that can take more than a moment, the
+  content below shows its own loading state. In a form the choice is saved with the rest.
 - **Unavailable option:** disabled.
 - **Narrow container:** the icon version keeps only its icons under 22em; each word moves into the
   tooltip and stays the accessible name. Words that do not fit their segment end with an ellipsis and
@@ -31,10 +32,10 @@ heavier weight, not only a color.
 
 ## Rules
 
-- Use it for 2 to 5 short options that switch a view. Settings saved with a form use a Radio group;
-  more options use a Select.
+- Use it for 2 to 5 short options that switch a view, or for a choice in a form that icons alone make
+  clear. Other settings saved with a form use a Radio group; more options use a Select.
 - Every option has a word; icons only add to it.
-- Do not use it for actions: a segment never does something, it shows something.
+- Do not use it for actions: a segment never does something, it chooses something.
 
 ## The consumer provides
 

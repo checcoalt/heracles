@@ -113,9 +113,8 @@ export const scenariosApi = {
       await managementClient.delete({ scenarioId: id, expectedRevision: revision });
     }),
   /** Starts the download of the scenario as <id>.tar.gz, with its secrets only when asked. */
-  exportArchive: (id: string, includeSecrets: boolean): Promise<void> => {
+  exportArchive: (id: string, includeSecrets: boolean): void => {
     startDownload(['scenarios', id, 'archive'], { include_secrets: String(includeSecrets) });
-    return Promise.resolve();
   },
   /**
    * Deploys a scenario and resolves when it is up, or when it was stopped meanwhile. A deploy that

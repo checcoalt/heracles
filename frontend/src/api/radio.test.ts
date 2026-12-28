@@ -127,3 +127,12 @@ describe('radio', () => {
     expect(iface(bare).radiusSecret).toBeUndefined();
   });
 });
+
+it('leaves out the stations of a MAC filter left empty', () => {
+  const ap: NodeInterface = { name: 'wlan0', medium: 'wifi', edge: 'top', role: 'ap', ssid: 'plant' };
+  const list = ['', '02:00:00:00:00:01', ' '];
+  expect(radioToWire({ ...ap, macFilter: 'allow', macList: list }).macAllowlist).toEqual([
+    '02:00:00:00:00:01',
+  ]);
+  expect(radioToWire({ ...ap, macFilter: 'deny', macList: list }).macDenylist).toEqual(['02:00:00:00:00:01']);
+});

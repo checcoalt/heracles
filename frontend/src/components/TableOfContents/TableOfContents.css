@@ -4,18 +4,6 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  font-family: var(--type-body-family);
-}
-
-.hs-toc__heading {
-  margin: 0;
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-caption-weight);
-  line-height: var(--type-caption-line);
-  letter-spacing: var(--type-caption-tracking);
-  text-transform: uppercase;
-  color: var(--text-secondary);
 }
 
 /* A rail on the left; the section in view lights its stretch of the rail in the accent. */
@@ -35,13 +23,10 @@
   border-inline-start: var(--size-border-thick) solid transparent;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   color: var(--text-secondary);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
+  font: var(--type-data);
   text-decoration: none;
   overflow-wrap: anywhere;
-  transition:
-    color var(--duration-fast) var(--easing-standard),
-    border-color var(--duration-fast) var(--easing-standard);
+  outline-offset: var(--size-focus-inset);
 }
 
 .hs-toc__item--3 .hs-toc__link {
@@ -54,11 +39,6 @@
   color: var(--text-primary);
 }
 
-.hs-toc__link:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
-}
-
 .hs-toc__link[aria-current='location'] {
   border-inline-start-color: var(--accent-fg);
   background: var(--bg-selected);
@@ -66,7 +46,9 @@
   font-weight: var(--weight-medium);
 }
 
+/* No gap: the browser would leave it under the summary of a closed one. */
 .hs-toc--collapsible {
+  gap: 0;
   border: var(--size-border-thin) solid var(--border-divider);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
@@ -77,21 +59,17 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  min-block-size: var(--size-target-min);
+  min-block-size: var(--size-control-sm);
   padding: 0 var(--space-3);
   cursor: pointer;
   font-weight: var(--weight-medium);
   list-style: none;
+  outline-offset: var(--size-focus-inset);
+  border-radius: var(--radius-md);
 }
 
 .hs-toc__summary::-webkit-details-marker {
   display: none;
-}
-
-.hs-toc__summary:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--size-focus-width));
-  border-radius: var(--radius-md);
 }
 
 .hs-toc__chevron {
@@ -106,13 +84,6 @@
 
 .hs-toc--collapsible .hs-toc__list {
   padding: 0 var(--space-3) var(--space-2);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hs-toc__chevron,
-  .hs-toc__link {
-    transition: none;
-  }
 }
 
 @media (forced-colors: active) {

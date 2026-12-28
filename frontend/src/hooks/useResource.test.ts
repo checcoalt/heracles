@@ -1,6 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useResource } from './useResource';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('useResource', () => {
   it('loads, then is ready with the data and the time it was read', async () => {
@@ -52,6 +56,22 @@ describe('useResource', () => {
     expect(result.current.status).toBe('ready');
     expect(result.current.data).toBe('first');
     expect(result.current.refreshing).toBe(false);
+  });
+
+  it('waits for a read slower than its poll instead of starting it over', async () => {
+    vi.useFakeTimers();
+    const load = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          window.setTimeout(resolve, 7000, 'late');
+        }),
+    );
+    const { result } = renderHook(() => useResource(load, 5000));
+    await act(() => vi.advanceTimersByTimeAsync(7500));
+    expect(result.current.data).toBe('late');
+    // The poll goes on once the read has answered.
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
   it('counts only the newest read when two overlap', async () => {

@@ -5,12 +5,12 @@ import {
   Button,
   CodeEditor,
   Dialog,
-  formatBytes,
   languageLabel,
   languageOf,
   useToast,
   type CursorPosition,
 } from '../../../components';
+import { formatBytes } from '../../../format/bytes';
 import type { BufferState, ScenarioFile } from './types';
 
 export interface FileEditorDialogProps {

@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import { HMI, LINKS, NEAR_BUSES, NEAR_NODES } from '../topology/sampleTopology';
+import type { Drawing } from '../drawings/types';
 import type { TopologyCanvasProps } from './canvasProps';
+import type { Selection } from './selection';
 import { TopologyCanvas } from './TopologyCanvas';
 import { useViewport } from './viewportStore';
 import { clearClipboard, useCanvas, type CanvasModel } from './useCanvas';
@@ -14,6 +16,18 @@ const MODEL: CanvasModel = {
   links: LINKS,
   buses: NEAR_BUSES,
   drawings: [],
+};
+
+/** A note beside the nodes. */
+const NOTE: Drawing = {
+  id: 'note',
+  kind: 'note',
+  color: 'neutral',
+  text: 'Read me',
+  x: 600,
+  y: 20,
+  width: 200,
+  height: 100,
 };
 
 /** The canvas with its state printed, so tests read positions, selection and history. */
@@ -31,6 +45,9 @@ function Harness({
       <output data-testid="state">
         {JSON.stringify({
           sel: canvas.selection.nodes,
+          all: canvas.selection,
+          drawn: canvas.model.drawings,
+          tool: canvas.tool ?? '',
           at: Object.fromEntries([
             ...canvas.model.nodes.map((n) => [n.node.name, [n.x, n.y]] as const),
             ...canvas.model.buses.map((b) => [b.name, [b.x, b.y]] as const),
@@ -43,12 +60,23 @@ function Harness({
           gesturing: canvas.gesturing,
         })}
       </output>
+      <button
+        type="button"
+        onClick={() => {
+          canvas.adopt({ ...canvas.model, drawings: [{ ...NOTE, id: 'theirs' }] }, true);
+        }}
+      >
+        Merge
+      </button>
     </>
   );
 }
 
 interface State {
   sel: string[];
+  all: Selection;
+  drawn: Drawing[];
+  tool: string;
   at: Record<string, [number, number]>;
   links: number;
   names: string[];
@@ -163,6 +191,169 @@ describe('TopologyCanvas', () => {
     expect(state().at['can-a']).toEqual([40, 420]);
   });
 
+  const MIXED: CanvasModel = { ...MODEL, drawings: [NOTE] };
+  const noteAt = () => state().drawn.map((d) => ('x' in d ? [d.x, d.y] : []));
+
+  it.each(['a node', 'a bus', 'a drawing'])(
+    'moves everything selected, buses and drawings included, by a drag of %s',
+    async (what) => {
+      const user = userEvent.setup();
+      render(<Harness model={MIXED} onOpenBus={vi.fn()} />);
+      body('flow-3').focus();
+      await user.keyboard('{Control>}a{/Control}');
+      const before = state();
+      const target =
+        what === 'a node'
+          ? body('flow-3')
+          : element(what === 'a bus' ? '.sc-topo-bus' : '[data-draw-id="note"]');
+      drag(target, [600, 500], [700, 600]);
+      const after = state();
+      const [x = 0, y = 0] = after.at['flow-3'] ?? [];
+      const [x0 = 0, y0 = 0] = before.at['flow-3'] ?? [];
+      const by = [x - x0, y - y0];
+      expect(by).not.toEqual([0, 0]);
+      for (const [name, [bx, by0]] of Object.entries(before.at))
+        expect(after.at[name], name).toEqual([bx + (by[0] ?? 0), by0 + (by[1] ?? 0)]);
+      expect(noteAt()).toEqual([[600 + (by[0] ?? 0), 20 + (by[1] ?? 0)]]);
+      expect(after.all).toEqual(before.all);
+      await user.keyboard('{Control>}z{/Control}');
+      expect(state().at).toEqual(before.at);
+      expect(noteAt()).toEqual([[600, 20]]);
+    },
+  );
+
+  it('keeps what another client saved between the press and the end of a move', () => {
+    render(<Harness />);
+    const at = { clientX: 600, clientY: 500 };
+    fireEvent.pointerDown(body('flow-3'), { button: 0, ...at });
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    fireEvent.pointerMove(window, { clientX: 700, clientY: 500 });
+    fireEvent.pointerMove(window, { clientX: 740, clientY: 500 });
+    fireEvent.pointerUp(window);
+    expect(state().drawn.map((d) => d.id)).toEqual(['theirs']);
+    expect(state().at['flow-3']?.[0]).toBeGreaterThan(580);
+  });
+
+  it('moves and deletes the whole selection from a drawing in focus, and from the canvas', async () => {
+    const user = userEvent.setup();
+    render(<Harness model={MIXED} />);
+    body('flow-3').focus();
+    await user.keyboard('{Control>}a{/Control}');
+    drag(element('[data-draw-id="note"]'), [600, 40], [601, 40]);
+    const note = element('[data-draw-id="note"]');
+    fireEvent.pointerDown(note, { button: 0, clientX: 600, clientY: 40 });
+    act(() => {
+      note.focus();
+    });
+    fireEvent.pointerUp(window);
+    await user.keyboard('{ArrowRight}');
+    expect(noteAt()).toEqual([[620, 20]]);
+    expect(state().at['flow-3']).toEqual([600, 480]);
+    act(() => {
+      screen.getByRole('region', { name: 'Topology' }).focus();
+    });
+    await user.keyboard('{ArrowLeft}');
+    expect(state().at['flow-3']).toEqual([580, 480]);
+    act(() => {
+      fireEvent.pointerDown(note, { button: 0 });
+      element('[data-draw-id="note"]').focus();
+      fireEvent.pointerUp(window);
+    });
+    await user.keyboard('{Delete}');
+    expect(state().names).toEqual([]);
+    expect(noteAt()).toEqual([]);
+  });
+
+  it('deletes the selection, not the drawing Ctrl took out of it, which has the focus', async () => {
+    const user = userEvent.setup();
+    render(<Harness model={MIXED} />);
+    body('flow-3').focus();
+    await user.keyboard('{Control>}a{/Control}');
+    const note = element('[data-draw-id="note"]');
+    fireEvent.pointerDown(note, { button: 0, ctrlKey: true });
+    act(() => {
+      note.focus();
+    });
+    fireEvent.pointerUp(window);
+    expect(state().all.drawings).toEqual([]);
+    await user.keyboard('{Delete}');
+    expect(state().names).toEqual([]);
+    expect(noteAt()).toEqual([[600, 20]]);
+  });
+
+  it('adds a drawing and a bus with Shift, opening nothing', () => {
+    const onOpenBus = vi.fn();
+    render(<Harness model={MIXED} onOpenBus={onOpenBus} />);
+    fireEvent.pointerDown(body('plc-1'), { button: 0 });
+    fireEvent.pointerUp(window);
+    for (const target of ['[data-draw-id="note"]', '[data-bus="can-a"]']) {
+      fireEvent.pointerDown(element(target), { button: 0, shiftKey: true });
+      fireEvent.pointerUp(window);
+      fireEvent.click(element(target), { detail: 1, shiftKey: true });
+    }
+    expect(state().all).toEqual({ nodes: ['plc-1'], buses: ['can-a'], drawings: ['note'] });
+    expect(onOpenBus).not.toHaveBeenCalled();
+  });
+
+  it('moves everything selected with the arrows, but not a locked drawing', async () => {
+    const user = userEvent.setup();
+    render(<Harness model={{ ...MODEL, drawings: [NOTE, { ...NOTE, id: 'pinned', locked: true }] }} />);
+    body('flow-3').focus();
+    await user.keyboard('{Control>}a{/Control}{ArrowRight}');
+    expect(noteAt()).toEqual([
+      [620, 20],
+      [600, 20],
+    ]);
+    expect(state().at['can-a']).toEqual([60, 420]);
+    expect(state().undo).toMatch(/^Undo move of \d+ items$/);
+  });
+
+  it('selects the bus in focus, and deletes it', async () => {
+    const user = userEvent.setup();
+    render(<Harness onOpenBus={vi.fn()} />);
+    act(() => {
+      element('[data-bus="can-a"]').focus();
+    });
+    expect(state().all.buses).toEqual(['can-a']);
+    await user.keyboard('{Delete}');
+    expect(state().at['can-a']).toBeUndefined();
+    expect(state().undo).toBe('Undo delete of can-a');
+  });
+
+  it('pans only while Space is held, wherever it is released', () => {
+    render(<Harness />);
+    const root = screen.getByRole('region', { name: 'Topology' });
+    fireEvent.keyDown(root, { key: ' ' });
+    expect(root.className).toContain('is-panning');
+    fireEvent.keyUp(document.body, { key: ' ' });
+    expect(root.className).not.toContain('is-panning');
+    fireEvent.keyDown(root, { key: ' ' });
+    fireEvent.blur(window);
+    expect(root.className).not.toContain('is-panning');
+  });
+
+  it('takes a tool by its key on the empty canvas, and Enter places it in the middle of the view', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    drag(element('.sc-topo-scene'), [10, 10], [11, 10]);
+    await user.keyboard('t');
+    expect(state().tool).toBe('note');
+    await user.keyboard('{Enter}');
+    // The view is 960 by 640 at the origin; a note is 200 by 100.
+    expect(noteAt()).toEqual([[380, 280]]);
+    expect(state().tool).toBe('');
+  });
+
+  it('selects with the keys again after a press while locked', () => {
+    render(<Harness locked="Running" />);
+    fireEvent.pointerDown(body('plc-1'), { button: 0 });
+    fireEvent.pointerUp(window);
+    act(() => {
+      body('hmi-1').focus();
+    });
+    expect(state().sel).toEqual(['hmi-1']);
+  });
+
   it('leaves no gesture and no undo step after a press that moves by one pixel', () => {
     render(<Harness />);
     drag(body('flow-3'), [600, 500], [601, 500]);
@@ -234,7 +425,10 @@ describe('TopologyCanvas', () => {
     await user.keyboard('l');
     const picker = screen.getByRole('dialog', { name: 'Link plc-1' });
     expect(picker.textContent).toContain('ecu-1');
-    await user.type(screen.getByRole('combobox', { name: 'Filter nodes' }), 'sw');
+    // A press beside the field leaves it the focus, so the list stays.
+    await user.click(within(picker).getByText(/^Link/));
+    expect(picker.isConnected).toBe(true);
+    await user.type(screen.getByRole('combobox', { name: 'Filter nodes' }), 'SW');
     await user.keyboard('{Enter}');
     expect(state().links).toBe(LINKS.length + 1);
     expect(state().undo).toMatch(/^Undo link of plc-1 eth2 to sw-1 /);

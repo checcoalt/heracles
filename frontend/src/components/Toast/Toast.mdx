@@ -12,10 +12,10 @@ announced without moving focus.
 
 ## Anatomy
 
-`hs-toasts` is an `<ol aria-label="Notifications">` fixed at the bottom right (full width with
+`hs-toasts` is an `<ol>` in a section named "Notifications", fixed at the bottom right (full width with
 `space-3` margins on compact windows), `size-toast` (24rem) wide. Each `hs-toast` has an icon,
 `hs-toast__content` (text, optional `hs-toast__detail`, optional action) and a Dismiss button. Two
-visually hidden live regions announce new toasts: `role="status"` for most, `role="alert"` for errors.
+visually hidden live regions announce new toasts: a polite one for most, `role="alert"` for errors.
 
 ## Variants and lifetime
 
@@ -32,12 +32,10 @@ A Settings option, "Keep notifications until I close them", turns off every time
 - **Focus:** a toast never takes focus. Its buttons are in the tab order at the end of the page,
   and every toast action is also reachable elsewhere (Undo is also Ctrl+Z; the log is also in the
   runtime bar).
-- **Stack:** newest at the bottom, at most 3 visible; older ones fold behind "Show N more". A toast
-  that repeats one already shown replaces it instead of stacking.
-- **Record:** a toast is never the only place a result appears; the notification history keeps
-  every toast of the session.
-- **Motion:** it fades and rises `space-2` in `duration-base` and leaves with a fade in
-  `duration-fast`; under reduced motion it only appears and disappears.
+- **Stack:** newest at the bottom, at most 3 visible; older ones fold behind "Show N more".
+- **Record:** a toast is never the only place a result appears; the page shows it too.
+- **Motion:** it fades and rises `space-2` in `duration-base`; leaving, it fades and gives its room
+  to the others; under reduced motion it only appears and disappears.
 - **Growth:** text wraps; the action moves under the text when the toast is narrow or text is at
   200%.
 
@@ -49,5 +47,5 @@ A Settings option, "Keep notifications until I close them", turns off every time
 
 ## The consumer provides
 
-The variant, the text and detail, the action and its handler, and whether it should stay. The
+The variant, the text and detail, and the action with its handler. The
 component owns the timer, the stack and the announcement.

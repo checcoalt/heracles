@@ -295,7 +295,7 @@ const ANSWERS: Record<string, Stub> = {
         ],
         config: [
           { key: 'host', label: 'Host', kind: 'string', required: true, roles: ['client'] },
-          { key: 'port', label: 'Port', kind: 'integer', required: true, default: '502', min: 1, max: 65535 },
+          { key: 'port', label: 'Port', kind: 'integer', default: '502', min: 1, max: 65535 },
         ],
         addressFormat: '{space}:{offset}:{direction}:{dtype}:{scale}',
       },
@@ -335,6 +335,10 @@ const ANSWERS: Record<string, Stub> = {
       running: {
         values: {
           'deployment.stop_timeout': '5s',
+          'deployment.images.runner.image': 'heracles/node-runner:latest',
+          'deployment.images.openplc.image': 'heracles/openplc-runner:latest',
+          'deployment.images.network.image': 'heracles/network:latest',
+          'deployment.images.qemu.image': 'heracles/qemu-runner:latest',
           'deployment.pull_always': 'true',
           'logging.level': 'info',
         },

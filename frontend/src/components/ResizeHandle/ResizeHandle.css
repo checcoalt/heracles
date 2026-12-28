@@ -5,7 +5,7 @@
   z-index: var(--z-raised);
   background: var(--border-divider);
   touch-action: none;
-  transition: background-color var(--duration-fast) var(--easing-standard);
+  transition: var(--transition-hover);
 }
 
 .hs-resize--x {
@@ -18,18 +18,27 @@
   cursor: row-resize;
 }
 
-/* A grab area wider than the line it draws. */
+/* A grab area wider than the line, away from the panel: over it, it would cover its scrollbar. */
 .hs-resize::before {
   content: '';
   position: absolute;
+  inset: 0;
 }
 
-.hs-resize--x::before {
-  inset: 0 calc(-1 * var(--space-3));
+.hs-resize--x.hs-resize--before::before {
+  right: calc(-1 * var(--space-3));
 }
 
-.hs-resize--y::before {
-  inset: calc(-1 * var(--space-3)) 0;
+.hs-resize--x.hs-resize--after::before {
+  left: calc(-1 * var(--space-3));
+}
+
+.hs-resize--y.hs-resize--before::before {
+  bottom: calc(-1 * var(--space-3));
+}
+
+.hs-resize--y.hs-resize--after::before {
+  top: calc(-1 * var(--space-3));
 }
 
 .hs-resize:hover,
@@ -37,17 +46,6 @@
 .hs-resize:focus-visible {
   background: var(--accent-fg);
   box-shadow: 0 0 0 var(--size-border-thin) var(--accent-fg);
-}
-
-.hs-resize:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hs-resize {
-    transition: none;
-  }
 }
 
 @media (forced-colors: active) {

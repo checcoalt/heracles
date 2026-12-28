@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ageCutoff,
   conditioningText,
+  durationMs,
   durationText,
   fileGroups,
   flagsOf,
@@ -232,4 +233,13 @@ describe('fileGroups', () => {
 
 it('writes an SDK snippet naming the run', () => {
   expect(sdkSnippet(ended)).toContain('client.scenario("swat").run("20261213T101455Z")');
+});
+
+describe('durationMs', () => {
+  it('measures a run to its close, or to now, and knows none for one cut short', () => {
+    const now = new Date('2026-12-13T10:16:55Z');
+    expect(durationMs({ ...base, closed: '2026-12-13T10:15:55Z' }, now)).toBe(60_000);
+    expect(durationMs({ ...base, inProgress: true }, now)).toBe(120_000);
+    expect(durationMs(base, now)).toBeUndefined();
+  });
 });

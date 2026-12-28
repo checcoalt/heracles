@@ -1,4 +1,5 @@
-import { Meter, formatBytes } from '../../../components';
+import { Meter } from '../../../components';
+import { formatBytes } from '../../../format/bytes';
 import { clock } from '../../../format/clock';
 import { CoreBars } from '../../../features/hostUsage/CoreBars';
 import { useSampled, type Sample } from '../../../hooks/useSampled';
