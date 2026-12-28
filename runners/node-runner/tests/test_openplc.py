@@ -15,6 +15,7 @@ import pytest
 from pymodbus.client import ModbusTcpClient
 
 from conftest import FakeFront
+from descriptors import with_defaults
 from runner.node import NodeError, NodeRuntime, _bus_io
 from runner.openplc import (
     Bridge,
@@ -352,13 +353,21 @@ def test_openplc_node_assembles_goose_stacks_over_the_image_table() -> None:
         {
             "protocol": "goose",
             "role": "subscriber",
-            "config": {**gocb, "gocbref": "P/LLN0$GO$g", "dataset_ref": "P/LLN0$ds"},
+            "config": with_defaults(
+                "goose",
+                "subscriber",
+                {**gocb, "gocbref": "P/LLN0$GO$g", "dataset_ref": "P/LLN0$ds"},
+            ),
             "signals": {"level": "goose:0:real"},
         },
         {
             "protocol": "goose_icd",
             "role": "publisher",
-            "config": {"iface": "eth1", "model_config": "/heracles/goose_icd-1.cfg"},
+            "config": with_defaults(
+                "goose_icd",
+                "publisher",
+                {"iface": "eth1", "model_config": "/heracles/goose_icd-1.cfg"},
+            ),
             "signals": {"pump": "goose_icd:simpleIOGenericIO/GGIO1.SPCSO1.stVal"},
         },
     ]
@@ -453,7 +462,9 @@ def test_modbus_server_serves_the_plc_image_table(tmp_path: Path) -> None:
         {
             "protocol": "modbus_tcp",
             "role": "server",
-            "config": {"host": "127.0.0.1", "port": str(port)},
+            "config": with_defaults(
+                "modbus_tcp", "server", {"host": "127.0.0.1", "port": str(port)}
+            ),
             "signals": {
                 "level": "ir:0:float32",
                 "pump": "di:0",

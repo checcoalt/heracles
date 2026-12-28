@@ -62,6 +62,7 @@ func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]Scenario
 		if sc, err = o.sources.Repo().Load(ctx, id); err != nil {
 			return err
 		}
+		sc.Nodes = scenario.WithProtocolDefaults(sc.Nodes, o.sources.Repo().Protocols())
 		srcDir, err := o.sources.Repo().SrcDir(id)
 		if err != nil {
 			return err

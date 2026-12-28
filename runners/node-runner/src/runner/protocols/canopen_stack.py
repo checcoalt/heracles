@@ -21,7 +21,6 @@ from canopen.objectdictionary import ObjectDictionary, ODVariable
 from runner.protocols.backend import IoBackend, PointRef
 from runner.protocols.base import (
     DEFAULT_DIRECTION,
-    DEFAULT_INTERVAL,
     DIRECTIONS,
     Faults,
     ProtocolStack,
@@ -143,7 +142,7 @@ class CanopenStack(ProtocolStack):
         backend: IoBackend,
         signals: Mapping[str, str],
         *,
-        interval: float = DEFAULT_INTERVAL,
+        interval: float,
     ) -> None:
         """Wire the stack to its endpoint, backend, and signal-to-address map.
 

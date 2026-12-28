@@ -383,8 +383,7 @@ interface name depends on the scenario id. The firewall rules live in the home's
 - After a failed `Deploy`, `Teardown` finds everything it started.
 - A vm needs a wired interface with an address, cabled or not, an address on every linked
   interface, a free address in each subnet for its DHCP server, and a gateway on a wired subnet.
-- Errors name the node and wrap the adapter's error; a container started again or reset that exits before
-  getting an address is reported with its exit code and the tail of its log.
+- Errors name the node and wrap the adapter's error; a container started again or reset that exits at once is reported with its exit code and the tail of its log.
 
 ## Tests
 

@@ -271,49 +271,21 @@ func TestReadOpenPLCProgram(t *testing.T) {
 	}
 }
 
-// TestProvisionOpenPLCUnknownNode checks provisioning refuses a node this
-// manager never deployed, rather than inspecting an empty container id.
-func TestProvisionOpenPLCUnknownNode(t *testing.T) {
-	node := schema.Node{Name: "plc1", Runtime: schema.RuntimeOpenPLC}
-	_, err := testManager(&fakeDeployer{}).uploadOpenPLC(context.Background(), node, nil, time.Second, time.Millisecond)
-	if err == nil {
-		t.Fatal("expected an error provisioning a node that was never deployed")
-	}
-}
-
-// TestProvisionOpenPLCInspectError checks an Inspect failure is surfaced named
-// by node, rather than being retried against a zero-value state.
-func TestProvisionOpenPLCInspectError(t *testing.T) {
-	f := &fakeDeployer{}
-	m := testManager(f)
-	node := schema.Node{Name: "plc1", Runtime: schema.RuntimeOpenPLC}
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, Layout{}, quiet); err != nil {
-		t.Fatalf("Deploy: %v", err)
-	}
-	f.inspectErr = true
-	_, err := m.uploadOpenPLC(context.Background(), node, nil, time.Second, time.Millisecond)
-	if err == nil {
-		t.Fatal("expected an error when the container cannot be inspected")
-	}
-	if !strings.Contains(err.Error(), "plc1") {
-		t.Errorf("error = %v, want it to name the node", err)
-	}
-}
-
-// TestProvisionOpenPLCNoAddress checks a running container that has not been
-// given an address yet is refused explicitly: the REST API is reached by IP,
-// so an empty one would otherwise produce an obscure dial error.
-func TestProvisionOpenPLCNoAddress(t *testing.T) {
-	f := &fakeDeployer{}
-	m := testManager(f)
-	node := schema.Node{Name: "plc1", Runtime: schema.RuntimeOpenPLC}
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, Layout{}, quiet); err != nil {
-		t.Fatalf("Deploy: %v", err)
-	}
-	f.inspectNoIP = true
-	_, err := m.uploadOpenPLC(context.Background(), node, nil, time.Second, time.Millisecond)
-	if err == nil || !strings.Contains(err.Error(), "no IP address") {
-		t.Fatalf("error = %v, want it to report the missing address", err)
+// TestProvisionOpenPLCNamesTheNode checks a container that cannot be inspected, or runs
+// with no address to reach the runtime at, fails the provisioning naming its node.
+func TestProvisionOpenPLCNamesTheNode(t *testing.T) {
+	src := openPLCArchive(t, "p.zip", map[string]string{"configuration.cpp": "x"})
+	nodes := []schema.Node{{Name: "plc1", Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}}}
+	for want, dep := range map[string]*fakeDeployer{
+		"inspect failed":        {inspectErr: true},
+		"no address on network": {inspectNoIP: true},
+	} {
+		m := testManager(dep)
+		m.containers = []container{{node: "plc1", id: "id-plc1"}}
+		err := m.ProvisionOpenPLCNodes(t.Context(), nodes, src, time.Second, time.Millisecond, quiet)
+		if err == nil || !strings.Contains(err.Error(), `"plc1"`) || !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %v, want it to name the node and %q", err, want)
+		}
 	}
 }
 

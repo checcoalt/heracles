@@ -31,9 +31,6 @@ _logger = logging.getLogger(__name__)
 DIRECTIONS = ("input", "output")
 DEFAULT_DIRECTION = "input"
 
-#: The poll or sync period, in seconds, of a stack whose binding sets none.
-DEFAULT_INTERVAL = 1.0
-
 #: How soon, in seconds, a client that could not reach its peer polls again,
 #: when sooner than its interval: the peer may start a moment after it.
 RETRY_INTERVAL = medium.CONNECT_INTERVAL_S

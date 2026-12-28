@@ -22,6 +22,8 @@ import (
 	"heracles/backend/adapters/netlink"
 	"heracles/backend/domain/medium/ethernet"
 	"heracles/backend/domain/medium/signalloop"
+	"heracles/backend/domain/scenario"
+	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/schema"
 )
 
@@ -51,6 +53,17 @@ func itestConfig(runnerImage, runnerContext, qemuImage, qemuContext, openplcImag
 		Egress:         &fakeEgressRules{},
 		CleanupTimeout: time.Minute,
 	}
+}
+
+// withProtocolDefaults returns nodes as a deploy hands them to Manager.Deploy: with the
+// defaults of the shipped protocol library in their bindings.
+func withProtocolDefaults(t *testing.T, nodes ...schema.Node) []schema.Node {
+	t.Helper()
+	protocols, err := storage.ReadProtocols(t.Context(), filepath.Join("..", "..", "..", "protocols"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return scenario.WithProtocolDefaults(nodes, protocols)
 }
 
 // dockerClient returns a client of the local daemon, stopping containers within
@@ -178,7 +191,7 @@ func TestDeployControllerOverRunnerImage(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
 	layout := Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, withProtocolDefaults(t, node), nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -920,7 +933,12 @@ func TestProvisionOpenPLCRealImageSurfacesCompileFailure(t *testing.T) {
 		}
 	}()
 
-	uploaded, err := mgr.uploadOpenPLC(ctx, node, invalidOpenPLCProgramZip(t), 30*time.Second, 500*time.Millisecond)
+	id, _ := mgr.ContainerID(name)
+	state, err := mgr.running(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploaded, err := uploadOpenPLCAt(ctx, "https://"+net.JoinHostPort(state.IP, openplcAPIPort), invalidOpenPLCProgramZip(t), 30*time.Second, 500*time.Millisecond)
 	if err == nil {
 		err = uploaded.wait(ctx, 30*time.Second, 500*time.Millisecond)
 	}

@@ -207,26 +207,35 @@ func TestDeployGoesOnWithoutANodeThatExited(t *testing.T) {
 	}
 }
 
-// TestAttachedQuotesALogThatIsNotUTF8 checks the error quoting an
+// TestRunningQuotesALogThatIsNotUTF8 checks the error quoting an
 // exited container's log is text a message can carry.
-func TestAttachedQuotesALogThatIsNotUTF8(t *testing.T) {
+func TestRunningQuotesALogThatIsNotUTF8(t *testing.T) {
 	code := 1
 	m := NewManager(&fakeDeployer{inspectExit: &code, logsOut: "citt\xe0 missing\n"}, testScenarioID, testManagerConfig())
-	_, err := m.attached(t.Context(), "abc")
+	_, err := m.running(t.Context(), "abc")
 	if err == nil || !strings.HasSuffix(err.Error(), "container logs:\ncitt\uFFFD missing") {
-		t.Fatalf("attached = %q", err)
+		t.Fatalf("running = %q", err)
 	}
 }
 
-// TestAttachedExitedWithoutLogs checks an exited container with no log
+// TestRunningKeepsThatAContainerIsGone checks a container the daemon no longer knows is
+// reported as such, not as one that exited.
+func TestRunningKeepsThatAContainerIsGone(t *testing.T) {
+	m := testManager(&fakeDeployer{gone: map[string]bool{"abc": true}})
+	if _, err := m.running(t.Context(), "abc"); !ContainerGone(err) {
+		t.Fatalf("running = %v, want the daemon's not found", err)
+	}
+}
+
+// TestRunningExitedWithoutLogs checks an exited container with no log
 // to quote still reports its exit, without a dangling log header.
-func TestAttachedExitedWithoutLogs(t *testing.T) {
+func TestRunningExitedWithoutLogs(t *testing.T) {
 	code := 137
 	cfg := testManagerConfig()
 	m := NewManager(&fakeDeployer{inspectExit: &code, logsErr: true}, testScenarioID, cfg)
-	state, err := m.attached(t.Context(), "abc")
+	state, err := m.running(t.Context(), "abc")
 	if err == nil || !strings.Contains(err.Error(), "container abc exited with code 137") {
-		t.Fatalf("attached = %v, want the exit reported", err)
+		t.Fatalf("running = %v, want the exit reported", err)
 	}
 	if strings.Contains(err.Error(), "container logs") {
 		t.Fatalf("error = %v, want no log section when nothing is quoted", err)

@@ -8,12 +8,14 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from pymodbus.client import ModbusTcpClient
 
 from conftest import FakeFront
+from descriptors import bind, with_defaults
 from runner.medium import BusError
 from runner.node import (
     _HIL_DEVICE,
@@ -84,7 +86,9 @@ def _controller_spec(port: int, *, value: float = 42.0) -> str:
                 {
                     "protocol": "modbus_tcp",
                     "role": "server",
-                    "config": {"host": "127.0.0.1", "port": str(port)},
+                    "config": with_defaults(
+                        "modbus_tcp", "server", {"host": "127.0.0.1", "port": str(port)}
+                    ),
                     "signals": {"out": "hr:0"},
                 }
             ],
@@ -289,14 +293,14 @@ def test_next_step_lands_on_the_grid(now: int, want: int) -> None:
 
 def test_build_stack_for_modbus_binding() -> None:
     """A modbus_tcp binding assembles into a ModbusStack."""
-    spec = load(_controller_spec(502))
+    binding = bind("modbus_tcp", "server", {"port": "502"}, {"out": "hr:0"})
     backend = ProcessMemoryBackend(ProcessMemory())
-    assert isinstance(_build_stack(spec.protocols[0], backend), ModbusStack)
+    assert isinstance(_build_stack(binding, backend), ModbusStack)
 
 
 def test_build_stack_for_ethernet_ip_binding() -> None:
     """An ethernet_ip binding assembles into an EthernetIpStack."""
-    binding = ProtocolBinding(
+    binding = bind(
         "ethernet_ip", "server", {"host": "0.0.0.0", "port": "44818"}, {"level": "Level"}
     )
     backend = ProcessMemoryBackend(ProcessMemory())
@@ -305,7 +309,7 @@ def test_build_stack_for_ethernet_ip_binding() -> None:
 
 def test_build_stack_for_opcua_binding() -> None:
     """An opcua binding assembles into an OpcuaStack."""
-    binding = ProtocolBinding(
+    binding = bind(
         "opcua",
         "server",
         {"host": "0.0.0.0", "port": "4840", "security_policy": "None"},
@@ -316,10 +320,10 @@ def test_build_stack_for_opcua_binding() -> None:
 
 
 def test_build_stack_for_opcua_binding_reads_path_and_namespace_uri() -> None:
-    """An opcua binding's path and namespace_uri reach the stack; both default when unset."""
+    """An opcua binding's path, namespace_uri and mode reach the stack."""
     backend = ProcessMemoryBackend(ProcessMemory())
     configured = _build_stack(
-        ProtocolBinding(
+        bind(
             "opcua",
             "server",
             {
@@ -336,7 +340,7 @@ def test_build_stack_for_opcua_binding_reads_path_and_namespace_uri() -> None:
     assert configured._endpoint_url() == "opc.tcp://0.0.0.0:4840/plc"
     assert configured._namespace_uri == "urn:plant:line1"
     default = _build_stack(
-        ProtocolBinding(
+        bind(
             "opcua",
             "server",
             {"port": "4840", "security_policy": "None"},
@@ -346,10 +350,9 @@ def test_build_stack_for_opcua_binding_reads_path_and_namespace_uri() -> None:
     )
     assert isinstance(default, OpcuaStack)
     assert default._endpoint_url() == "opc.tcp://0.0.0.0:4840"
-    assert default._namespace_uri == OpcuaStack.DEFAULT_NAMESPACE_URI
-    assert default._mode == "subscription"
+    assert default._namespace_uri == "urn:opcua:objects"
     polling = _build_stack(
-        ProtocolBinding(
+        bind(
             "opcua",
             "client",
             {"host": "plc", "port": "4840", "mode": "poll", "security_policy": "None"},
@@ -359,21 +362,11 @@ def test_build_stack_for_opcua_binding_reads_path_and_namespace_uri() -> None:
     )
     assert isinstance(polling, OpcuaStack)
     assert polling._mode == "poll"
-    with pytest.raises(NodeError, match="mode"):
-        _build_stack(
-            ProtocolBinding(
-                "opcua",
-                "client",
-                {"host": "plc", "port": "4840", "mode": "x", "security_policy": "None"},
-                {},
-            ),
-            backend,
-        )
 
 
 def test_build_stack_for_goose_binding() -> None:
     """A goose binding assembles into a GooseStack with the config's EthernetMedium."""
-    binding = ProtocolBinding(
+    binding = bind(
         "goose",
         "publisher",
         {
@@ -389,25 +382,71 @@ def test_build_stack_for_goose_binding() -> None:
     assert isinstance(_build_stack(binding, backend), GooseStack)
 
 
-def test_build_stack_rejects_goose_missing_config() -> None:
-    """A goose binding missing any required config key fails loudly, not silently."""
+#: What each protocol's bindings must set, in either role.
+_REQUIRED = {
+    "canopen": {"iface": "vcan0", "node_id": "2"},
+    "dnp3": {"host": "h"},
+    "ethernet_ip": {"host": "h", "implicit_io": "true"},
+    "goose": {"iface": "eth1", "gocbref": "IED/LLN0$GO$gcb", "dataset_ref": "IED/LLN0$ds"},
+    "goose_icd": {"iface": "eth1", "model_config": "/m.cfg", "gocb": "gcbEvents"},
+    "mms": {"host": "h"},
+    "modbus_tcp": {"host": "h"},
+    "mqtt": {
+        "host": "h",
+        "client_id": "c",
+        "format": "sparkplug",
+        "group_id": "g",
+        "edge_node_id": "e",
+    },
+    "opcua": {"host": "h", "certificate": "c", "private_key": "k", "trust_dir": "t"},
+}
+
+
+@pytest.mark.parametrize(
+    ("protocol", "role"),
+    [
+        ("canopen", "slave"),
+        ("canopen", "master"),
+        ("dnp3", "outstation"),
+        ("dnp3", "master"),
+        ("ethernet_ip", "server"),
+        ("ethernet_ip", "client"),
+        ("goose", "publisher"),
+        ("goose", "subscriber"),
+        ("goose_icd", "publisher"),
+        ("goose_icd", "subscriber"),
+        ("mms", "client"),
+        ("modbus_tcp", "server"),
+        ("modbus_tcp", "client"),
+        ("mqtt", "broker"),
+        ("mqtt", "client"),
+        ("opcua", "server"),
+        ("opcua", "client"),
+    ],
+)
+def test_the_runner_has_no_default_of_its_own(protocol: str, role: str) -> None:
+    """A binding with its descriptor's defaults assembles; without one of them it is refused."""
     backend = ProcessMemoryBackend(ProcessMemory())
-    base = {
-        "iface": "eth0",
-        "dst_mac": "01:0c:cd:01:00:01",
-        "appid": "1000",
-        "gocbref": "IED1LD0/LLN0$GO$gcb01",
-        "dataset_ref": "IED1LD0/LLN0$goose1",
-    }
-    for missing in base:
-        config = {k: v for k, v in base.items() if k != missing}
+    _build_stack(bind(protocol, role, _REQUIRED[protocol], {}), backend)
+    for missing in with_defaults(protocol, role, {}):
+        full = bind(protocol, role, _REQUIRED[protocol], {})
+        config = {k: v for k, v in full.config.items() if k != missing}
+        with pytest.raises(NodeError, match=f"needs '{missing}'"):
+            _build_stack(replace(full, config=config), backend)
+
+
+def test_build_stack_rejects_goose_missing_config() -> None:
+    """A goose binding missing any config key it must set fails loudly, not silently."""
+    backend = ProcessMemoryBackend(ProcessMemory())
+    for missing in _REQUIRED["goose"]:
+        config = {k: v for k, v in _REQUIRED["goose"].items() if k != missing}
         with pytest.raises(NodeError, match=missing):
-            _build_stack(ProtocolBinding("goose", "publisher", config, {}), backend)
+            _build_stack(bind("goose", "publisher", config, {}), backend)
 
 
 def test_build_stack_for_goose_icd_publisher_binding() -> None:
     """A goose_icd publisher binding assembles into a GooseIcdStack."""
-    binding = ProtocolBinding(
+    binding = bind(
         "goose_icd",
         "publisher",
         {"iface": "eth0", "model_config": "/heracles/model.cfg"},
@@ -419,7 +458,7 @@ def test_build_stack_for_goose_icd_publisher_binding() -> None:
 
 def test_build_stack_for_goose_icd_subscriber_binding() -> None:
     """A goose_icd subscriber binding assembles from its iface, the peer's model and gocb."""
-    binding = ProtocolBinding(
+    binding = bind(
         "goose_icd",
         "subscriber",
         {"iface": "eth1", "model_config": "/heracles/goose_icd-0.cfg", "gocb": "gcbEvents"},
@@ -436,24 +475,20 @@ def test_build_stack_rejects_goose_icd_publisher_missing_config() -> None:
     for missing in base:
         config = {k: v for k, v in base.items() if k != missing}
         with pytest.raises(NodeError, match=missing):
-            _build_stack(ProtocolBinding("goose_icd", "publisher", config, {}), backend)
+            _build_stack(bind("goose_icd", "publisher", config, {}), backend)
 
 
 def test_build_stack_rejects_goose_icd_subscriber_missing_gocb() -> None:
     """A goose_icd subscriber binding with no control block fails loudly, not silently."""
     backend = ProcessMemoryBackend(ProcessMemory())
-    binding = ProtocolBinding(
-        "goose_icd", "subscriber", {"iface": "eth1", "model_config": "/m.cfg"}, {}
-    )
+    binding = bind("goose_icd", "subscriber", {"iface": "eth1", "model_config": "/m.cfg"}, {})
     with pytest.raises(NodeError, match="gocb"):
         _build_stack(binding, backend)
 
 
 def test_build_stack_for_mms_client_binding() -> None:
     """An mms client binding assembles from host, the default port 102 and its interval."""
-    binding = ProtocolBinding(
-        "mms", "client", {"host": "10.0.5.30", "interval": "0.5"}, {"trip": "mms:a/b.c"}
-    )
+    binding = bind("mms", "client", {"host": "10.0.5.30", "interval": "0.5"}, {"trip": "mms:a/b.c"})
     stack = _build_stack(binding, ProcessMemoryBackend(ProcessMemory()))
     assert isinstance(stack, MmsClientStack)
     assert stack._endpoint == IpMedium("client", "10.0.5.30", 102)
@@ -462,14 +497,14 @@ def test_build_stack_for_mms_client_binding() -> None:
 def test_build_stack_rejects_mms_invalid_port() -> None:
     """An mms binding with a non-numeric port fails loudly, not silently."""
     backend = ProcessMemoryBackend(ProcessMemory())
-    binding = ProtocolBinding("mms", "client", {"host": "10.0.0.1", "port": "x"}, {})
+    binding = bind("mms", "client", {"host": "10.0.0.1", "port": "x"}, {})
     with pytest.raises(NodeError, match="invalid port"):
         _build_stack(binding, backend)
 
 
 def test_build_stack_forwards_device_id_and_interval() -> None:
     """A modbus_tcp binding's device_id/interval config reach the stack."""
-    binding = ProtocolBinding(
+    binding = bind(
         "modbus_tcp",
         "client",
         {"host": "127.0.0.1", "port": "502", "device_id": "9", "interval": "0.25"},
@@ -484,7 +519,7 @@ def test_build_stack_forwards_device_id_and_interval() -> None:
 
 def test_build_stack_defaults_device_id_and_interval_when_absent() -> None:
     """Without device_id/interval in config, the stack keeps its own defaults."""
-    binding = ProtocolBinding("modbus_tcp", "client", {"host": "127.0.0.1", "port": "502"}, {})
+    binding = bind("modbus_tcp", "client", {"host": "127.0.0.1", "port": "502"}, {})
     backend = ProcessMemoryBackend(ProcessMemory())
     stack = _build_stack(binding, backend)
     assert isinstance(stack, ModbusStack)
@@ -497,16 +532,12 @@ def test_build_stack_rejects_invalid_device_id_and_interval() -> None:
     backend = ProcessMemoryBackend(ProcessMemory())
     with pytest.raises(NodeError, match="invalid device_id"):
         _build_stack(
-            ProtocolBinding(
-                "modbus_tcp", "client", {"host": "h", "port": "1", "device_id": "x"}, {}
-            ),
+            bind("modbus_tcp", "client", {"host": "h", "port": "1", "device_id": "x"}, {}),
             backend,
         )
     with pytest.raises(NodeError, match="invalid interval"):
         _build_stack(
-            ProtocolBinding(
-                "modbus_tcp", "client", {"host": "h", "port": "1", "interval": "x"}, {}
-            ),
+            bind("modbus_tcp", "client", {"host": "h", "port": "1", "interval": "x"}, {}),
             backend,
         )
 
@@ -515,7 +546,7 @@ def test_build_stack_forwards_timeout_when_set() -> None:
     """A modbus binding's timeout config reaches the stack."""
     backend = ProcessMemoryBackend(ProcessMemory())
     tcp = _build_stack(
-        ProtocolBinding("modbus_tcp", "client", {"host": "h", "port": "1", "timeout": "0.2"}, {}),
+        bind("modbus_tcp", "client", {"host": "h", "port": "1", "timeout": "0.2"}, {}),
         backend,
     )
     assert isinstance(tcp, ModbusStack)
@@ -525,9 +556,7 @@ def test_build_stack_forwards_timeout_when_set() -> None:
 def test_build_stack_defaults_timeout_to_none_when_absent() -> None:
     """Without a timeout in config, the stack leaves pymodbus's own default in place."""
     backend = ProcessMemoryBackend(ProcessMemory())
-    stack = _build_stack(
-        ProtocolBinding("modbus_tcp", "client", {"host": "h", "port": "1"}, {}), backend
-    )
+    stack = _build_stack(bind("modbus_tcp", "client", {"host": "h", "port": "1"}, {}), backend)
     assert isinstance(stack, ModbusStack)
     assert stack._timeout is None
 
@@ -537,16 +566,14 @@ def test_build_stack_rejects_invalid_timeout() -> None:
     backend = ProcessMemoryBackend(ProcessMemory())
     with pytest.raises(NodeError, match="invalid timeout"):
         _build_stack(
-            ProtocolBinding("modbus_tcp", "client", {"host": "h", "port": "1", "timeout": "x"}, {}),
+            bind("modbus_tcp", "client", {"host": "h", "port": "1", "timeout": "x"}, {}),
             backend,
         )
 
 
 def test_build_stack_for_canopen_binding() -> None:
     """A canopen binding assembles into a CanopenStack."""
-    binding = ProtocolBinding(
-        "canopen", "slave", {"iface": "vcan0", "node_id": "2"}, {"level": "sdo:0x2000"}
-    )
+    binding = bind("canopen", "slave", {"iface": "vcan0", "node_id": "2"}, {"level": "sdo:0x2000"})
     backend = ProcessMemoryBackend(ProcessMemory())
     stack = _build_stack(binding, backend)
     assert isinstance(stack, CanopenStack)
@@ -559,18 +586,16 @@ def test_build_stack_rejects_canopen_binding_without_iface_or_node_id() -> None:
     """A canopen binding missing 'iface' or 'node_id' is a NodeError."""
     backend = ProcessMemoryBackend(ProcessMemory())
     with pytest.raises(NodeError, match="needs 'iface'"):
-        _build_stack(ProtocolBinding("canopen", "slave", {"node_id": "2"}, {}), backend)
+        _build_stack(bind("canopen", "slave", {"node_id": "2"}, {}), backend)
     with pytest.raises(NodeError, match="needs 'node_id'"):
-        _build_stack(ProtocolBinding("canopen", "slave", {"iface": "vcan0"}, {}), backend)
+        _build_stack(bind("canopen", "slave", {"iface": "vcan0"}, {}), backend)
 
 
 def test_build_stack_rejects_canopen_binding_with_invalid_node_id() -> None:
     """A canopen binding with a non-numeric node_id is a NodeError."""
     backend = ProcessMemoryBackend(ProcessMemory())
     with pytest.raises(NodeError, match="invalid node_id"):
-        _build_stack(
-            ProtocolBinding("canopen", "slave", {"iface": "vcan0", "node_id": "x"}, {}), backend
-        )
+        _build_stack(bind("canopen", "slave", {"iface": "vcan0", "node_id": "x"}, {}), backend)
 
 
 def test_build_stack_rejects_unknown_protocol() -> None:
@@ -590,7 +615,7 @@ def test_endpoint_requires_host_for_client_only() -> None:
     """
     backend = ProcessMemoryBackend(ProcessMemory())
     with pytest.raises(NodeError, match="needs 'host'"):
-        _build_stack(ProtocolBinding("modbus_tcp", "client", {"port": "1"}, {}), backend)
+        _build_stack(bind("modbus_tcp", "client", {"port": "1"}, {}), backend)
     assert _ip_medium(ProtocolBinding("modbus_tcp", "server", {"port": "502"}, {})) == IpMedium(
         "server", "0.0.0.0", 502
     )
@@ -806,7 +831,7 @@ def test_a_server_shows_and_takes_values_at_its_nodes_step(bus_front: FakeFront)
     server = {
         "protocol": "modbus_tcp",
         "role": "server",
-        "config": {"host": "127.0.0.1", "port": str(port)},
+        "config": with_defaults("modbus_tcp", "server", {"host": "127.0.0.1", "port": str(port)}),
         "signals": points,
     }
     controller = {"script": script, "step_ms": 20}
@@ -834,7 +859,9 @@ def test_a_goose_icd_publisher_publishes_at_its_nodes_step() -> None:
     publisher = {
         "protocol": "goose_icd",
         "role": "publisher",
-        "config": {"iface": "eth0", "model_config": "/heracles/model.cfg"},
+        "config": with_defaults(
+            "goose_icd", "publisher", {"iface": "eth0", "model_config": "/heracles/model.cfg"}
+        ),
     }
     runtime = NodeRuntime(load(json.dumps({**_IDLE_JSON, "protocols": [publisher]})))
     stack = runtime._stacks[0]
@@ -847,7 +874,9 @@ def test_a_client_keeps_its_own_interval() -> None:
     client = {
         "protocol": "modbus_tcp",
         "role": "client",
-        "config": {"host": "127.0.0.1", "port": "502", "interval": "0.5"},
+        "config": with_defaults(
+            "modbus_tcp", "client", {"host": "127.0.0.1", "port": "502", "interval": "0.5"}
+        ),
     }
     runtime = NodeRuntime(load(json.dumps({**_IDLE_JSON, "protocols": [client]})))
     stack = runtime._stacks[0]
@@ -1039,7 +1068,9 @@ def test_assembly_failure_closes_the_stepper(monkeypatch: pytest.MonkeyPatch) ->
                 {
                     "protocol": "modbus_tcp",
                     "role": "server",
-                    "config": {"host": "127.0.0.1", "port": "502"},
+                    "config": with_defaults(
+                        "modbus_tcp", "server", {"host": "127.0.0.1", "port": "502"}
+                    ),
                     "signals": {"out": "zz:0"},
                 }
             ],
@@ -1185,7 +1216,7 @@ def test_run_reports_a_script_failing_mid_run_as_a_node_error(
 def test_build_stack_never_quotes_a_password_in_a_bad_user(users: str) -> None:
     """A malformed users entry is refused without its password in the message."""
     config = {"port": "1883", "users": f"bob:s3cret,{users}"}
-    binding = ProtocolBinding("mqtt", "broker", config, {})
+    binding = bind("mqtt", "broker", config, {})
     with pytest.raises(NodeError) as raised:
         _build_stack(binding, ProcessMemoryBackend(ProcessMemory()))
     assert "user 2 of the users list must be name:password" in str(raised.value)
@@ -1338,18 +1369,15 @@ def test_loop_stopped_before_the_start_never_steps(monkeypatch: pytest.MonkeyPat
 
 
 def test_build_stack_reads_a_modbus_byte_order() -> None:
-    """A modbus binding's byte_order, in any case, reaches the stack; an unknown one is refused."""
+    """A modbus binding's byte_order reaches the stack."""
     backend = ProcessMemoryBackend(ProcessMemory())
-    config = {"host": "127.0.0.1", "port": "502", "byte_order": "cdab"}
-    stack = _build_stack(ProtocolBinding("modbus_tcp", "server", config, {}), backend)
+    config = {"host": "127.0.0.1", "port": "502", "byte_order": "CDAB"}
+    stack = _build_stack(bind("modbus_tcp", "server", config, {}), backend)
     assert isinstance(stack, ModbusStack)
     assert stack._byte_order == "CDAB"
-    config["byte_order"] = "ACBD"
-    with pytest.raises(NodeError, match="byte_order"):
-        _build_stack(ProtocolBinding("modbus_tcp", "server", config, {}), backend)
 
 
-@pytest.mark.parametrize(("raw", "error"), [("0.5", None), ("x", "invalid"), ("-1", "positive")])
+@pytest.mark.parametrize(("raw", "error"), [("0.5", None), ("x", "invalid")])
 def test_build_stack_reads_a_goose_analog_deadband(raw: str, error: str | None) -> None:
     """A goose binding's analog_deadband reaches the stack; a bad one is a NodeError."""
     config = {
@@ -1360,7 +1388,7 @@ def test_build_stack_reads_a_goose_analog_deadband(raw: str, error: str | None) 
         "dataset_ref": "IED1LD0/LLN0$goose1",
         "analog_deadband": raw,
     }
-    binding = ProtocolBinding("goose", "publisher", config, {"level": "goose:0:real"})
+    binding = bind("goose", "publisher", config, {"level": "goose:0:real"})
     backend = ProcessMemoryBackend(ProcessMemory())
     if error is None:
         stack = _build_stack(binding, backend)
@@ -1392,7 +1420,7 @@ def test_sleep_until_resumes_a_wait_that_ended_early(monkeypatch: pytest.MonkeyP
 
 def test_build_stack_reads_the_opcua_security() -> None:
     """A secured opcua binding carries its policy, PKI paths, switches and users to the stack."""
-    binding = ProtocolBinding(
+    binding = bind(
         "opcua",
         "server",
         {
@@ -1426,7 +1454,7 @@ def test_build_stack_reads_the_opcua_security() -> None:
 )
 def test_build_stack_rejects_bad_opcua_security(config: dict[str, str], match: str) -> None:
     """A secured binding without its PKI, or a bad user, is refused."""
-    binding = ProtocolBinding("opcua", "server", config, {})
+    binding = bind("opcua", "server", config, {})
     with pytest.raises(NodeError, match=match):
         _build_stack(binding, ProcessMemoryBackend(ProcessMemory()))
 
@@ -1435,12 +1463,12 @@ def test_build_stack_for_dnp3_bindings() -> None:
     """A dnp3 outstation binds the node; a master dials its host with the configured link."""
     backend = ProcessMemoryBackend(ProcessMemory())
     outstation = _build_stack(
-        ProtocolBinding("dnp3", "outstation", {"port": "20000"}, {"breaker": "bi:0"}), backend
+        bind("dnp3", "outstation", {"port": "20000"}, {"breaker": "bi:0"}), backend
     )
     assert isinstance(outstation, Dnp3Stack)
     assert outstation._link.host == "0.0.0.0"
     master = _build_stack(
-        ProtocolBinding(
+        bind(
             "dnp3",
             "master",
             {
@@ -1464,7 +1492,7 @@ def test_build_stack_reads_ethernet_ip_implicit_io() -> None:
     """implicit_io turns class 1 on with its assemblies, RPI and multiplier."""
     backend = ProcessMemoryBackend(ProcessMemory())
     stack = _build_stack(
-        ProtocolBinding(
+        bind(
             "ethernet_ip",
             "client",
             {
@@ -1488,7 +1516,7 @@ def test_build_stack_reads_ethernet_ip_implicit_io() -> None:
         stack._implicit.timeout_multiplier,
     ) == (101, 20.0, 2)
     plain = _build_stack(
-        ProtocolBinding("ethernet_ip", "client", {"host": "plc", "port": "44818"}, {}), backend
+        bind("ethernet_ip", "client", {"host": "plc", "port": "44818"}, {}), backend
     )
     assert isinstance(plain, EthernetIpStack) and plain._implicit is None
 
@@ -1497,7 +1525,7 @@ def test_build_stack_reads_modbus_identity() -> None:
     """A modbus server's identity keys reach the stack; unset ones keep the generic default."""
     backend = ProcessMemoryBackend(ProcessMemory())
     configured = _build_stack(
-        ProtocolBinding(
+        bind(
             "modbus_tcp",
             "server",
             {"port": "502", "vendor_name": "Acme", "revision": "2.1", "model_name": "M1"},
@@ -1510,7 +1538,7 @@ def test_build_stack_reads_modbus_identity() -> None:
         vendor_name="Acme", revision="2.1", model_name="M1"
     )
     default = _build_stack(
-        ProtocolBinding("modbus_tcp", "server", {"port": "502"}, {"level": "hr:0"}), backend
+        bind("modbus_tcp", "server", {"port": "502"}, {"level": "hr:0"}), backend
     )
     assert isinstance(default, ModbusStack) and default._identity == DeviceIdentity()
 
@@ -1521,7 +1549,7 @@ def test_build_stack_reads_ethernet_ip_identity() -> None:
 
     def build(extra: dict[str, str]) -> ProtocolStack:
         return _build_stack(
-            ProtocolBinding("ethernet_ip", "server", {"port": "44818", **extra}, {"l": "L"}),
+            bind("ethernet_ip", "server", {"port": "44818", **extra}, {"l": "L"}),
             backend,
         )
 
@@ -1559,7 +1587,7 @@ def test_build_stack_reads_opcua_identity() -> None:
 
     def build(extra: dict[str, str]) -> ProtocolStack:
         return _build_stack(
-            ProtocolBinding(
+            bind(
                 "opcua",
                 "server",
                 {"port": "4840", "security_policy": "None", **extra},
@@ -1587,7 +1615,7 @@ def test_build_stack_reads_goose_and_mms_identity() -> None:
     """Goose takes go_id and conf_rev; a goose_icd publisher takes its MMS identity."""
     backend = ProcessMemoryBackend(ProcessMemory())
     goose = _build_stack(
-        ProtocolBinding(
+        bind(
             "goose",
             "publisher",
             {
@@ -1606,7 +1634,7 @@ def test_build_stack_reads_goose_and_mms_identity() -> None:
     assert isinstance(goose, GooseStack)
     assert (goose._medium.go_id, goose._medium.conf_rev) == ("BAY1_TRIP", 3)
     icd = _build_stack(
-        ProtocolBinding(
+        bind(
             "goose_icd",
             "publisher",
             {"iface": "eth0", "model_config": "/m.cfg", "vendor_name": "Acme", "revision": "3.2"},
@@ -1639,8 +1667,8 @@ def test_a_stop_signal_never_hangs_the_waiting_thread() -> None:
 )
 def test_a_node_loads_only_the_libraries_it_uses(protocol: str | None, loaded: set[str]) -> None:
     """Assembling a node imports its own protocol's library and no other's."""
-    binding = f"""ProtocolBinding({protocol!r}, "client",
-        {{"host": "127.0.0.1", "port": "1", "client_id": "c"}}, {{}})"""
+    config = {"host": "127.0.0.1", "client_id": "c"}
+    binding = bind(protocol, "client", config, {}) if protocol else None
     program = f"""
 import sys
 from runner.node import _build_stack

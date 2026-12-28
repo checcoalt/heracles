@@ -11,10 +11,10 @@ import pytest
 from dnp3.core.flags import IIN, AnalogQuality, BinaryQuality, CounterQuality
 from dnp3.outstation.outstation import _serialize_analog_input
 
+import stacks
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import ProcessMemoryBackend
 from runner.protocols.dnp3_stack import (
-    Dnp3Link,
     Dnp3Point,
     Dnp3Stack,
     _command_fault,
@@ -98,8 +98,8 @@ def test_first_poll_is_an_integrity_poll_on_a_host_just_started(
             polls.append("class")
             return []
 
-    stack = Dnp3Stack(
-        Dnp3Link("master", "127.0.0.1", 1),
+    stack = stacks.dnp3(
+        stacks.dnp3_link("master", "127.0.0.1", 1),
         ProcessMemoryBackend(ProcessMemory()),
         {},
         integrity_interval=60.0,
@@ -116,8 +116,8 @@ def _pair(
     port: int, outstation_memory: ProcessMemory, master_memory: ProcessMemory, mode: str = "direct"
 ) -> tuple[Dnp3Stack, Dnp3Stack]:
     """Return an outstation and a master on the loopback port, both at 0.1 s."""
-    outstation = Dnp3Stack(
-        Dnp3Link("outstation", "127.0.0.1", port),
+    outstation = stacks.dnp3(
+        stacks.dnp3_link("outstation", "127.0.0.1", port),
         ProcessMemoryBackend(outstation_memory),
         {
             "breaker": "bi:0",
@@ -129,8 +129,8 @@ def _pair(
         },
         interval=0.1,
     )
-    master = Dnp3Stack(
-        Dnp3Link("master", "127.0.0.1", port),
+    master = stacks.dnp3(
+        stacks.dnp3_link("master", "127.0.0.1", port),
         ProcessMemoryBackend(master_memory),
         {
             "breaker": "bi:0",
@@ -213,8 +213,8 @@ def test_outstation_fails_to_start_on_a_taken_port() -> None:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
         port = int(taken.getsockname()[1])
-        stack = Dnp3Stack(
-            Dnp3Link("outstation", "127.0.0.1", port),
+        stack = stacks.dnp3(
+            stacks.dnp3_link("outstation", "127.0.0.1", port),
             ProcessMemoryBackend(ProcessMemory()),
             {"a": "bi:0"},
         )
@@ -229,8 +229,8 @@ def test_static_outstation_points_are_online_from_first_serve(group: str, value:
     """A valid initial value stays ONLINE even when no value change triggers sync."""
     memory = ProcessMemory()
     memory.write("static", value)
-    stack = Dnp3Stack(
-        Dnp3Link("outstation", "127.0.0.1", _free_port()),
+    stack = stacks.dnp3(
+        stacks.dnp3_link("outstation", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(memory),
         {"static": f"{group}:0"},
         interval=60.0,
@@ -268,8 +268,8 @@ def test_unchanged_outstation_sync_preserves_existing_quality(group: str) -> Non
     """An unchanged value must not be used as a reason to clear quality flags."""
     memory = ProcessMemory()
     memory.write("static", 7)
-    stack = Dnp3Stack(
-        Dnp3Link("outstation", "127.0.0.1", _free_port()),
+    stack = stacks.dnp3(
+        stacks.dnp3_link("outstation", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(memory),
         {"static": f"{group}:0"},
         interval=60.0,
@@ -336,10 +336,10 @@ def test_master_rereads_everything_when_events_were_dropped() -> None:
     signals = {"steady": "ai:0", "noisy": "ai:1"}
     for name in signals:
         plant.write(name, 0.0)
-    outstation = Dnp3Stack(
-        Dnp3Link("outstation", *link), ProcessMemoryBackend(plant), signals, interval=3600
+    outstation = stacks.dnp3(
+        stacks.dnp3_link("outstation", *link), ProcessMemoryBackend(plant), signals, interval=3600
     )
-    master = Dnp3Stack(Dnp3Link("master", *link), ProcessMemoryBackend(scada), signals)
+    master = stacks.dnp3(stacks.dnp3_link("master", *link), ProcessMemoryBackend(scada), signals)
     master._loop.start()
     outstation.start()
     try:

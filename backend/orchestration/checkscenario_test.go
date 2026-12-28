@@ -184,10 +184,10 @@ func TestWarningsDoNotBlockADeploy(t *testing.T) {
 
 // TestCheckScenarioReady checks a scenario with nothing to fix gets an empty
 // list, without asking Docker anything: images a deploy builds or pulls itself
-// are no problem.
+// are no problem, nor are protocol settings left to their defaults.
 func TestCheckScenarioReady(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}}\n")
+	writeScenario(t, root, "demo", "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: ethernet_ip, role: server}]}\n")
 	writeSource(t, root, "c.py", declaredScript)
 	o, _ := newOrchAndLibrary(t, root, &recordingDeployer{down: errors.New("daemon unreachable")})
 	if got := problemsOf(t, o); got != nil {

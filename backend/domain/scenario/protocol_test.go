@@ -326,6 +326,7 @@ func TestParseOpcuaAddress(t *testing.T) {
 		{"trailing colon is part of the identifier", "ns=2;s=T:", false},
 		{"empty", "", true},
 		{"empty node id", ":float", true},
+		{"numeric identifier that is no number", "ns=2;i=Level", true},
 		{"no identifier type", "ns=2;Level", true},
 		{"bare name", "Level:float", true},
 		{"duplicate type", "ns=2;s=T:int32:float", true},
@@ -372,9 +373,6 @@ func TestCheckOpcuaBinding(t *testing.T) {
 			}
 		})
 	}
-	if got := OpcuaPolicy(map[string]string{}); got != OpcuaDefaultPolicy {
-		t.Fatalf("OpcuaPolicy(default) = %q, want %q", got, OpcuaDefaultPolicy)
-	}
 	if got := OpcuaTrusted(map[string]string{"trusted": " a.der , ,b.pem"}); len(got) != 2 || got[0] != "a.der" || got[1] != "b.pem" {
 		t.Fatalf("OpcuaTrusted = %v", got)
 	}
@@ -408,6 +406,20 @@ func TestParseMqttAddress(t *testing.T) {
 	}
 }
 
+// TestCheckCanopenBinding checks a slave's address names no node id and a master's may.
+func TestCheckCanopenBinding(t *testing.T) {
+	signals := map[string]string{"own": "sdo:0x2000", "other": "sdo:6:0x2000:output"}
+	if err := checkCanopenBinding("master", nil, signals); err != nil {
+		t.Errorf("master = %v, want nil", err)
+	}
+	if err := checkCanopenBinding(CanopenRoleSlave, nil, signals); err == nil || !strings.Contains(err.Error(), `signal "other"`) {
+		t.Errorf("slave = %v, want the signal that names a node id", err)
+	}
+	if err := checkCanopenBinding(CanopenRoleSlave, nil, map[string]string{"own": "sdo:0x2000:output"}); err != nil {
+		t.Errorf("slave of its own objects = %v, want nil", err)
+	}
+}
+
 // TestCheckMqttBinding checks a broker's users and that it maps nothing, and
 // a client's credentials and Sparkplug namespace.
 func TestCheckMqttBinding(t *testing.T) {
@@ -426,6 +438,10 @@ func TestCheckMqttBinding(t *testing.T) {
 		{"username alone", "client", map[string]string{"username": "op"}, nil, "go together"},
 		{"sparkplug edge", "client", map[string]string{"format": "sparkplug", "group_id": "plant", "edge_node_id": "edge1"}, nil, ""},
 		{"sparkplug host", "client", map[string]string{"format": "sparkplug", "sparkplug_role": "host", "group_id": "plant", "edge_node_id": "edge1"}, nil, ""},
+		{"topic received twice", "client", nil, map[string]string{"a": "t:output", "b": "t:int32:output"}, `"a" and "b" share "t"`},
+		{"topic published twice", "client", nil, map[string]string{"a": "t", "b": "t:int32"}, ""},
+		{"sparkplug metric twice", "client", map[string]string{"format": "sparkplug", "group_id": "g", "edge_node_id": "e"}, map[string]string{"a": "m", "b": "m:output"}, `"a" and "b" share "m"`},
+		{"sparkplug reserved metric", "client", map[string]string{"format": "sparkplug", "group_id": "g", "edge_node_id": "e"}, map[string]string{"a": "Node Control/Rebirth"}, "reserved"},
 		{"sparkplug no group", "client", map[string]string{"format": "sparkplug", "edge_node_id": "e"}, nil, "group_id"},
 	}
 	for _, c := range cases {
@@ -503,17 +519,14 @@ func TestCheckDnp3Binding(t *testing.T) {
 	}
 }
 
-// TestCheckEnipBinding checks distinct assemblies and the Identity object.
-func TestCheckEnipBinding(t *testing.T) {
+// TestCheckEnipIdentity checks the settings of the Identity object.
+func TestCheckEnipIdentity(t *testing.T) {
 	cases := []struct {
 		name    string
 		config  map[string]string
 		wantErr string
 	}{
 		{"defaults", nil, ""},
-		{"all set", map[string]string{"implicit_io": "true", "input_assembly": "101", "output_assembly": "151", "config_assembly": "1", "rpi": "20", "timeout_multiplier": "3"}, ""},
-		{"shared assembly", map[string]string{"input_assembly": "150", "output_assembly": "150"}, "both assembly 150"},
-		{"assembly shared with a default", map[string]string{"input_assembly": "150"}, "both assembly 150"},
 		{"identity", map[string]string{"vendor_id": "1", "product_code": "0x00a6", "revision": "20.13", "serial_number": "0xc0ffee", "product_name": "1769-L33ER/A LOGIX5333ER"}, ""},
 		{"vendor not a number", map[string]string{"vendor_id": "acme"}, "vendor_id"},
 		{"serial with a leading zero", map[string]string{"serial_number": "0014"}, "leading zero"},
@@ -525,15 +538,15 @@ func TestCheckEnipBinding(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			err := checkEnipBinding("server", c.config, nil)
+			err := checkEnipIdentity("server", c.config, nil)
 			if c.wantErr == "" {
 				if err != nil {
-					t.Fatalf("checkEnipBinding() = %v, want nil", err)
+					t.Fatalf("checkEnipIdentity() = %v, want nil", err)
 				}
 				return
 			}
 			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
-				t.Fatalf("checkEnipBinding() = %v, want it to mention %q", err, c.wantErr)
+				t.Fatalf("checkEnipIdentity() = %v, want it to mention %q", err, c.wantErr)
 			}
 		})
 	}

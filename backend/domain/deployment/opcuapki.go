@@ -65,10 +65,10 @@ const (
 // opcuaTrustedDesc names a certificate of a binding's "trusted" list in errors.
 const opcuaTrustedDesc = "opcua trusted certificate"
 
-// opcuaSecured reports whether a binding is an OPC UA binding with a
-// security policy, the case that needs the node's certificate.
+// opcuaSecured reports whether a binding, its defaults written in it, is an OPC UA
+// binding with a security policy, the case that needs the node's certificate.
 func opcuaSecured(b schema.ProtocolBinding) bool {
-	return b.Protocol == scenario.OpcuaProtocol && scenario.OpcuaPolicy(b.Config) != scenario.OpcuaPolicyNone
+	return b.Protocol == scenario.OpcuaProtocol && b.Config[scenario.OpcuaConfigSecurityPolicy] != scenario.OpcuaPolicyNone
 }
 
 // opcuaPKIFiles are a node's PKI files on the host.

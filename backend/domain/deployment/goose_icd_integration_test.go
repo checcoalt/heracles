@@ -140,7 +140,7 @@ def scan(io, dt):
 	config.Logging.IOSnapshotIntervalMs = 100
 	mgr := NewManager(cli, testScenarioID, config)
 	layout := Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, nodes, links, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, withProtocolDefaults(t, nodes...), links, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {

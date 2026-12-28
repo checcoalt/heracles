@@ -139,7 +139,8 @@ func compileSpec(node schema.Node, srcDir string, cfg ManagerConfig) ([]byte, er
 
 // compileBindings maps a node's bindings to the spec, never nil.
 // goose_icd, OPC UA and MQTT client configs are resolved for the runner;
-// any other passes through.
+// any other passes through. The bindings carry every default of their protocol
+// (scenario.WithProtocolDefaults): the runner has none.
 func compileBindings(nodeName string, bindings []schema.ProtocolBinding) []runnerBinding {
 	out := make([]runnerBinding, 0, len(bindings))
 	for i, b := range bindings {

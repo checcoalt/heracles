@@ -347,7 +347,6 @@ nodes:
     protocols:
       - protocol: opcua
         role: server
-        config: {port: "4840"}
         signals: {s: "ns=2;s=S"}
 `
 
@@ -373,7 +372,7 @@ func TestDeployKeepsTheOpcuaPKIOutOfTheSources(t *testing.T) {
 		t.Fatalf("Deploy: %v", err)
 	}
 	pki := filepath.Join(root, "demo", ".heracles", "pki")
-	var certBind string
+	var certBind, specFile string
 	deadline := time.After(2 * time.Second)
 	for certBind == "" {
 		deployed, _ := dep.snapshot()
@@ -381,6 +380,9 @@ func TestDeployKeepsTheOpcuaPKIOutOfTheSources(t *testing.T) {
 			for _, b := range spec.Binds {
 				if strings.HasSuffix(b, ":/heracles/pki/node.der:ro") {
 					certBind = strings.TrimSuffix(b, ":/heracles/pki/node.der:ro")
+				}
+				if host, ok := strings.CutSuffix(b, ":"+spec.Cmd[0]+":ro"); ok {
+					specFile = host
 				}
 			}
 		}
@@ -392,6 +394,16 @@ func TestDeployKeepsTheOpcuaPKIOutOfTheSources(t *testing.T) {
 	}
 	if want := filepath.Join(pki, "nodes", "plc1.der"); certBind != want {
 		t.Fatalf("certificate mounted from %s, want %s", certBind, want)
+	}
+	// The runner has no default of its own: the spec carries the descriptor's
+	compiled, err := os.ReadFile(specFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, setting := range []string{`"port":"4840"`, `"security_policy":"Basic256Sha256"`} {
+		if !strings.Contains(string(compiled), setting) {
+			t.Errorf("runner spec = %s, want %s", compiled, setting)
+		}
 	}
 	der, err := os.ReadFile(certBind)
 	if err != nil {

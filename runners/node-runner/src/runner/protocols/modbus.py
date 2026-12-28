@@ -37,7 +37,6 @@ from runner.process_memory import SignalValue
 from runner.protocols.backend import IoBackend, PointRef, SignalDType, coerce
 from runner.protocols.base import (
     DEFAULT_DIRECTION,
-    DEFAULT_INTERVAL,
     DIRECTIONS,
     EventLoopThread,
     Faults,
@@ -57,7 +56,6 @@ _logger = logging.getLogger(__name__)
 #: stacks swap the word order (``CDAB``). A 16-bit value only sees the byte
 #: swap within its word (``BADC``/``DCBA``).
 ByteOrder = Literal["ABCD", "CDAB", "BADC", "DCBA"]
-BYTE_ORDERS: tuple[ByteOrder, ...] = ("ABCD", "CDAB", "BADC", "DCBA")
 
 #: For each byte order, the big-endian byte each wire byte takes, per value width.
 _BYTE_PERMUTATIONS: dict[ByteOrder, dict[int, tuple[int, ...]]] = {
@@ -474,22 +472,16 @@ def _read_spans(points: Mapping[str, _Point]) -> list[_Span]:
 class ModbusStack(ProtocolStack):
     """A Modbus TCP stack: serve the node's data, or poll a remote's, by role."""
 
-    #: Default for the ``device_id`` constructor kwarg, exposed so a caller
-    #: building one from an external config (e.g. `runner.node`) can fall back
-    #: to the same value without duplicating the literal.
-    DEFAULT_DEVICE_ID = 1
-    DEFAULT_BYTE_ORDER: ByteOrder = "ABCD"
-
     def __init__(
         self,
         medium: IpMedium,
         backend: IoBackend,
         signals: Mapping[str, str],
         *,
-        device_id: int = DEFAULT_DEVICE_ID,
-        interval: float = DEFAULT_INTERVAL,
+        device_id: int,
+        interval: float,
         timeout: float | None = None,
-        byte_order: str = DEFAULT_BYTE_ORDER,
+        byte_order: ByteOrder,
         identity: DeviceIdentity | None = None,
     ) -> None:
         """Wire the stack to its endpoint, backend, and signal-to-address map.
@@ -503,11 +495,8 @@ class ModbusStack(ProtocolStack):
         is what a server answers to Read Device Identification.
 
         Raises:
-            ValueError: if an address is invalid, two points overlap, or
-                ``byte_order`` is not one of `BYTE_ORDERS`.
+            ValueError: if an address is invalid or two points overlap.
         """
-        if byte_order not in BYTE_ORDERS:
-            raise ValueError(f"byte_order {byte_order!r} is not one of {BYTE_ORDERS}")
         self._medium = medium
         self._backend = backend
         self._points = {name: _parse_address(addr) for name, addr in signals.items()}
@@ -516,7 +505,7 @@ class ModbusStack(ProtocolStack):
         self._device_id = device_id
         self._interval = interval
         self._timeout = timeout
-        self._byte_order: ByteOrder = byte_order
+        self._byte_order = byte_order
         self._identity = identity or DeviceIdentity()
         # Server: per output point, the (wire cells, backend value) last agreed on.
         self._shared = SharedPoints()

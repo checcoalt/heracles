@@ -38,7 +38,6 @@ from runner import medium
 from runner.process_memory import SignalValue
 from runner.protocols.backend import IoBackend, PointRef, SignalDType
 from runner.protocols.base import (
-    DEFAULT_INTERVAL,
     Faults,
     ProtocolStack,
     saturate,
@@ -95,10 +94,11 @@ class EthernetMedium:
     ``dst_mac`` is the destination multicast MAC as ``"xx:xx:xx:xx:xx:xx"``;
     ``appid`` is the GOOSE APPID; ``gocbref``/``dataset_ref`` are the GoCB and
     dataset reference strings a publisher and its subscribers must share to be
-    the same GOOSE instance. ``vlan_id``/``vlan_priority`` fill the 802.1Q tag
-    a publisher puts on every frame (VLAN 0 is a priority-only tag).
-    ``go_id`` is the GoCB's GoID a publisher sends (empty: the gocbref, the
-    standard's default value) and ``conf_rev`` its configuration revision.
+    the same GOOSE instance. The rest is a publisher's, which a subscriber never
+    reads: ``vlan_id``/``vlan_priority`` fill the 802.1Q tag it puts on every
+    frame (VLAN 0 is a priority-only tag), ``conf_rev`` is its configuration
+    revision and ``go_id`` the GoCB's GoID it sends (empty: the gocbref, the
+    standard's default value).
     """
 
     role: GooseRole
@@ -107,10 +107,10 @@ class EthernetMedium:
     appid: int
     gocbref: str
     dataset_ref: str
-    vlan_id: int = 0
-    vlan_priority: int = 4
+    vlan_id: int
+    vlan_priority: int
+    conf_rev: int
     go_id: str = ""
-    conf_rev: int = 1
 
 
 def _parse_address(address: str) -> tuple[int, GooseType]:
@@ -299,12 +299,6 @@ class GooseStack(ProtocolStack):
     MIN_RETRANSMIT_MS = 4
     #: The heartbeat: the retransmit interval of an unchanged dataset.
     MAX_RETRANSMIT_MS = 5000
-    #: A `real` position must move by more than this to count as changed.
-    #: Zero (the default) is exact equality -- unsurprising for a `bool`/`int`
-    #: status dataset (the common GOOSE case), but a dataset that also carries
-    #: a continuously-drifting analog should set this above the simulation's
-    #: own noise floor; see `_changed`.
-    DEFAULT_ANALOG_DEADBAND = 0.0
 
     def __init__(
         self,
@@ -312,17 +306,14 @@ class GooseStack(ProtocolStack):
         backend: IoBackend,
         signals: Mapping[str, str],
         *,
-        analog_deadband: float = DEFAULT_ANALOG_DEADBAND,
+        analog_deadband: float,
     ) -> None:
         """Wire the stack to its endpoint, backend, and signal-to-address map.
 
         Raises:
-            ValueError: if a signal's address or ``dst_mac`` is invalid, the
-                dataset's positions are not contiguous from 0, ``analog_deadband``
-                is negative, or the VLAN id or priority is outside 802.1Q.
+            ValueError: if a signal's address or ``dst_mac`` is invalid,
+                or the dataset's positions are not contiguous from 0.
         """
-        if not analog_deadband >= 0:
-            raise ValueError(f"analog_deadband must be zero or positive, got {analog_deadband}")
         self._medium = medium
         self._dst_mac = _mac_octets(medium.dst_mac)
         self._backend = backend
@@ -605,8 +596,8 @@ class IcdMedium:
     role: GooseRole
     iface: str
     model_config: str
-    port: int = 102
-    gocb: str = ""
+    port: int
+    gocb: str
 
 
 @dataclass(frozen=True)
@@ -695,7 +686,7 @@ class GooseIcdStack(ProtocolStack):
         backend: IoBackend,
         signals: Mapping[str, str],
         *,
-        interval: float = DEFAULT_INTERVAL,
+        interval: float,
         identity: MmsIdentity | None = None,
     ) -> None:
         """Wire the stack to its endpoint, backend, signal-to-reference map and MMS identity.
@@ -838,8 +829,9 @@ class GooseIcdStack(ProtocolStack):
             dataset_ref=subscription.dataset_ref,
             vlan_id=subscription.vlan_id,
             vlan_priority=subscription.vlan_priority,
+            conf_rev=0,
         )
-        subscriber = GooseStack(medium, self._backend, signals)
+        subscriber = GooseStack(medium, self._backend, signals, analog_deadband=0)
         subscriber.start()
         self._subscriber = subscriber
 

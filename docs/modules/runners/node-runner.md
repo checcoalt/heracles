@@ -101,7 +101,9 @@ tells the node's kind. `spec.py` declares the spec as dataclasses and reads it f
 key no field has, a missing field without a default or a value of another type is a `SpecError` that
 names the key by its path (`plant.step_ms`, `protocols[0].role`), so a runner image that does not match
 the backend fails at once. What the values may be (one plant source, a positive step, known log levels,
-signal names, addresses) the backend checks before it writes the spec.
+signal names, addresses, protocol settings) the backend checks before it writes the spec. The runner has
+no default for a protocol setting: the backend writes into `config` those of the protocol's descriptor
+(`protocols/*.yaml`), and one that is missing ends the node with an error that names it.
 
 ## Data flows
 
@@ -197,7 +199,7 @@ outstation looks for changes, its events, every `interval` instead, and a `goose
 ms; a `goose_icd` one follows the step. An `output` point, which clients may write, is one variable
 for the node and its clients: a client's write goes to the node, any other change of the node's own
 value is served, and when both changed it the client's write stands. A client polls a peer every
-`interval` (1 s by default), counted from the start of a cycle, and writes what it reads into the
+`interval`, counted from the start of a cycle, and writes what it reads into the
 node's data table. A cycle longer than the interval is followed by the next one after 10 ms. Each
 stack owns its threads and reads its I/O through `IoBackend`, never through the step loop. Inputs
 from the network are bounded in code: Modbus frames by pymodbus's PDU limits, EtherNet/IP

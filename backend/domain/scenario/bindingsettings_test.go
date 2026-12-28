@@ -72,7 +72,9 @@ func TestBindingFaults(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.protocol+" "+c.role+" "+c.key+"="+c.value, func(t *testing.T) {
-			err := errors.Join(bindingFaults(schema.ProtocolBinding{Protocol: c.protocol, Role: c.role, Config: map[string]string{c.key: c.value}}, protocols)...)
+			node := schema.Node{Protocols: []schema.ProtocolBinding{{Protocol: c.protocol, Role: c.role, Config: map[string]string{c.key: c.value}}}}
+			filled := WithProtocolDefaults([]schema.Node{node}, protocols)
+			err := errors.Join(bindingFaults(filled[0].Protocols[0], protocols)...)
 			if c.wantErr == "" {
 				if err != nil {
 					t.Fatalf("bindingFaults() = %v, want none", err)
@@ -109,21 +111,52 @@ func TestBindingProblems(t *testing.T) {
 		binding schema.ProtocolBinding
 		want    []problemKey
 	}{
-		{"client without host or port", schema.ProtocolBinding{Protocol: "modbus_tcp", Role: "client"}, []problemKey{missing("host"), missing("port")}},
-		{"server needs no host", schema.ProtocolBinding{Protocol: "modbus_tcp", Role: "server", Config: map[string]string{"port": "502"}}, nil},
+		{"client without host", schema.ProtocolBinding{Protocol: "modbus_tcp", Role: "client"}, []problemKey{missing("host")}},
+		{"server needs no host", schema.ProtocolBinding{Protocol: "modbus_tcp", Role: "server"}, nil},
 		{"goose publisher", schema.ProtocolBinding{Protocol: "goose", Role: "publisher", Config: map[string]string{"iface": "eth1"}},
-			[]problemKey{missing("dst_mac"), missing("appid"), missing("gocbref"), missing("dataset_ref")}},
+			[]problemKey{missing("gocbref"), missing("dataset_ref")}},
 		{"icd subscriber needs its control block", schema.ProtocolBinding{Protocol: "goose_icd", Role: "subscriber", Config: map[string]string{"iface": "eth1", "model_config": "m.cfg"}},
 			[]problemKey{missing("gocb")}},
 		{"wrong value", schema.ProtocolBinding{Protocol: "modbus_tcp", Role: "server", Config: map[string]string{"port": "abc"}}, []problemKey{invalid}},
+		{"assembly shared with a default", schema.ProtocolBinding{Protocol: EthernetIPProtocol, Role: "server", Config: map[string]string{"input_assembly": "150"}}, []problemKey{invalid}},
+		{"distinct assemblies", schema.ProtocolBinding{Protocol: EthernetIPProtocol, Role: "server", Config: map[string]string{"input_assembly": "150", "output_assembly": "100"}}, nil},
 		{"unknown role", schema.ProtocolBinding{Protocol: "mms", Role: "server"}, []problemKey{invalid, missing("host")}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := bindingProblems([]schema.Node{{Name: "n", Protocols: []schema.ProtocolBinding{c.binding}}}, protocols)
+			nodes := []schema.Node{{Name: "n", Protocols: []schema.ProtocolBinding{c.binding}}}
+			got := bindingProblems(WithProtocolDefaults(nodes, protocols), protocols)
 			if keys := keysOf(got); len(keys) != len(c.want) || len(keys) > 0 && !reflect.DeepEqual(keys, c.want) {
 				t.Fatalf("bindingProblems() = %+v, want %+v", keys, c.want)
 			}
 		})
+	}
+}
+
+// TestWithProtocolDefaults checks a binding gets the default of each setting its role has
+// and leaves unset or empty, keeps the ones it sets, and that the given nodes, which
+// others read, stay as they are.
+func TestWithProtocolDefaults(t *testing.T) {
+	nodes := []schema.Node{{Name: "n", Protocols: []schema.ProtocolBinding{
+		{Protocol: "modbus_tcp", Role: "client", Config: map[string]string{"host": "plc", "interval": "0.5", "device_id": ""}},
+		{Protocol: "modbus_tcp", Role: "server"},
+		{Protocol: "not_in_the_library", Role: "x", Config: map[string]string{"y": "z"}},
+	}}, {Name: "bare"}}
+	got := WithProtocolDefaults(nodes, libraryProtocolTypes(t))
+	want := []map[string]string{
+		{"host": "plc", "interval": "0.5", "device_id": "1", "port": "502", "byte_order": "ABCD"},
+		{"port": "502", "byte_order": "ABCD"},
+		{"y": "z"},
+	}
+	for i, b := range got[0].Protocols {
+		if !reflect.DeepEqual(b.Config, want[i]) {
+			t.Errorf("binding %d config = %v, want %v", i, b.Config, want[i])
+		}
+	}
+	if given := nodes[0].Protocols; len(given[0].Config) != 3 || given[0].Config["device_id"] != "" || given[1].Config != nil {
+		t.Errorf("the given nodes changed: %v", given)
+	}
+	if len(got) != 2 || got[1].Name != "bare" || got[1].Protocols != nil {
+		t.Errorf("node without bindings = %+v", got[1:])
 	}
 }

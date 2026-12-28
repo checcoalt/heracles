@@ -30,7 +30,6 @@ config:
   - key: port
     label: "Port"
     kind: integer
-    required: true
     default: "4840"
     min: 1
     max: 65535

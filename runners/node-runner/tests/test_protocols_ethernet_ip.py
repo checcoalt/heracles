@@ -12,6 +12,8 @@ import pytest
 from cpppo.server.enip import client as enip_client
 from pycomm3 import LogixDriver
 
+import stacks
+from descriptors import bind
 from runner.node import NodeError, _build_stack
 from runner.process_memory import ProcessMemory, SignalValue
 from runner.protocols.backend import PointRef, ProcessMemoryBackend
@@ -21,7 +23,6 @@ from runner.protocols.ethernet_ip import (
     _LengthGuard,
     _route_options,
 )
-from runner.spec import ProtocolBinding
 
 
 def _free_port() -> int:
@@ -41,7 +42,7 @@ def _wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> bool:
 
 def test_start_is_idempotent_and_stop_safe() -> None:
     """A client stack starts once and stops cleanly, even called twice."""
-    stack = EthernetIpStack(
+    stack = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.1", 1), ProcessMemoryBackend(ProcessMemory()), {}
     )
     stack.start()
@@ -81,7 +82,7 @@ def test_start_server_stops_partial_server_when_start_fails(
     """
     _FailingServer.instances = []
     monkeypatch.setattr("runner.protocols.ethernet_ip._EnipServer", _FailingServer)
-    stack = EthernetIpStack(
+    stack = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.1", 1), ProcessMemoryBackend(ProcessMemory()), {}
     )
 
@@ -105,7 +106,7 @@ def test_server_publishes_to_client() -> None:
     server_memory = ProcessMemory()
     server_memory.write("level", 1.5)
     server_memory.write("inflow", 0.25)
-    server = EthernetIpStack(
+    server = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(server_memory),
         signals,
@@ -113,7 +114,7 @@ def test_server_publishes_to_client() -> None:
     )
 
     client_memory = ProcessMemory()
-    client = EthernetIpStack(
+    client = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         signals,
@@ -150,7 +151,7 @@ def test_client_writes_output_tag_to_server() -> None:
     signals = {"setpoint": "Setpoint:DINT:output"}
 
     server_memory = ProcessMemory()
-    server = EthernetIpStack(
+    server = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(server_memory),
         signals,
@@ -159,7 +160,7 @@ def test_client_writes_output_tag_to_server() -> None:
 
     client_memory = ProcessMemory()
     client_memory.write("setpoint", 42)
-    client = EthernetIpStack(
+    client = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         signals,
@@ -179,7 +180,7 @@ def test_server_output_tag_follows_the_backend_until_a_client_writes() -> None:
     """A setpoint the node holds is served; a client's write still reaches the node."""
     memory = ProcessMemory()
     memory.write("setpoint", 42)
-    stack = EthernetIpStack(
+    stack = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(memory),
         {"setpoint": "Setpoint:DINT:output"},
@@ -217,14 +218,14 @@ def test_client_keeps_one_session_across_polls(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(enip_client.connector, "register", counting_register)
     server_memory = ProcessMemory()
     server_memory.write("level", 1.5)
-    server = EthernetIpStack(
+    server = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(server_memory),
         {"level": "Level"},
         interval=0.05,
     )
     client_memory = ProcessMemory()
-    client = EthernetIpStack(
+    client = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         {"level": "Level"},
@@ -244,7 +245,7 @@ def test_client_keeps_one_session_across_polls(monkeypatch: pytest.MonkeyPatch) 
 
 def test_client_drops_a_failed_session_and_reconnects() -> None:
     """A poll against a peer that is gone drops the session; the next poll dials again."""
-    client = EthernetIpStack(
+    client = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "Level"},
@@ -276,7 +277,7 @@ class _BrokenSession:
 
 def test_client_failed_exchange_on_a_connected_session_keeps_the_interval() -> None:
     """A session that fails mid-exchange is dropped, but the peer was reached: no prompt retry."""
-    client = EthernetIpStack(
+    client = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "Level"},
@@ -291,7 +292,7 @@ def test_client_failed_exchange_on_a_connected_session_keeps_the_interval() -> N
 def test_client_drops_the_session_on_any_exchange_failure() -> None:
     """A malformed or missing reply (AssertionError, struct.error) drops the session too."""
     for error in (AssertionError("no reply"), struct.error("bad reply")):
-        client = EthernetIpStack(
+        client = stacks.ethernet_ip(
             IpMedium("client", "127.0.0.1", _free_port()),
             ProcessMemoryBackend(ProcessMemory()),
             {"level": "Level"},
@@ -325,15 +326,13 @@ def test_build_stack_forwards_ethernet_ip_timeout_and_route_path() -> None:
     """The ethernet_ip builder passes timeout and the raw route_path, empty included."""
     backend = ProcessMemoryBackend(ProcessMemory())
     config = {"host": "h", "port": "1", "timeout": "0.5", "route_path": ""}
-    stack = _build_stack(ProtocolBinding("ethernet_ip", "client", config, {}), backend)
+    stack = _build_stack(bind("ethernet_ip", "client", config, {}), backend)
     assert isinstance(stack, EthernetIpStack)
     assert stack._timeout == 0.5
     assert stack._route == {"route_path": False, "send_path": ""}
-    default = _build_stack(
-        ProtocolBinding("ethernet_ip", "client", {"host": "h", "port": "1"}, {}), backend
-    )
+    default = _build_stack(bind("ethernet_ip", "client", {"host": "h", "port": "1"}, {}), backend)
     assert isinstance(default, EthernetIpStack)
-    assert default._timeout == EthernetIpStack.DEFAULT_TIMEOUT
+    assert default._timeout == 5.0
     assert default._route == {}
 
 
@@ -343,7 +342,7 @@ def test_build_stack_rejects_an_invalid_ethernet_ip_option(key: str, value: str)
     config = {"host": "h", "port": "1", key: value}
     with pytest.raises(NodeError, match="ethernet_ip"):
         _build_stack(
-            ProtocolBinding("ethernet_ip", "client", config, {}),
+            bind("ethernet_ip", "client", config, {}),
             ProcessMemoryBackend(ProcessMemory()),
         )
 
@@ -353,14 +352,14 @@ def test_client_reads_without_a_route_path() -> None:
     port = _free_port()
     server_memory = ProcessMemory()
     server_memory.write("level", 2.5)
-    server = EthernetIpStack(
+    server = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(server_memory),
         {"level": "Level"},
         interval=0.05,
     )
     client_memory = ProcessMemory()
-    client = EthernetIpStack(
+    client = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         {"level": "Level"},
@@ -381,7 +380,7 @@ def test_client_stop_returns_against_a_silent_peer() -> None:
     with socket.socket() as silent:
         silent.bind(("127.0.0.1", 0))
         silent.listen(4)  # the kernel completes the handshake; nothing ever answers
-        client = EthernetIpStack(
+        client = stacks.ethernet_ip(
             IpMedium("client", "127.0.0.1", silent.getsockname()[1]),
             ProcessMemoryBackend(ProcessMemory()),
             {"level": "Level"},
@@ -405,7 +404,7 @@ def test_client_saturates_an_out_of_range_output_and_logs_once(
     port = _free_port()
     signals = {"big": "Big:DINT:output", "small": "Small:DINT:output"}
     server_memory = ProcessMemory()
-    server = EthernetIpStack(
+    server = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(server_memory),
         signals,
@@ -414,7 +413,7 @@ def test_client_saturates_an_out_of_range_output_and_logs_once(
     client_memory = ProcessMemory()
     client_memory.write("big", 2**31)
     client_memory.write("small", 7)
-    client = EthernetIpStack(
+    client = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         signals,
@@ -499,7 +498,7 @@ def served() -> Iterator[tuple[int, ProcessMemory]]:
     port = _free_port()
     memory = ProcessMemory()
     memory.write("a", 5)
-    stack = EthernetIpStack(
+    stack = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(memory),
         {"a": "A:DINT", "b": "B:DINT:output"},
@@ -653,7 +652,7 @@ def test_server_restarts_on_the_same_port_in_process() -> None:
     """stop() releases TCP and UDP, so a new server binds the same port; UDP discovery answers."""
     port = _free_port()
     for _ in range(2):
-        stack = EthernetIpStack(
+        stack = stacks.ethernet_ip(
             IpMedium("server", "127.0.0.1", port),
             ProcessMemoryBackend(ProcessMemory()),
             {"level": "Level"},
@@ -674,7 +673,7 @@ def test_server_restarts_on_the_same_port_in_process() -> None:
 def test_udp_list_identity_reports_the_interface_it_reached() -> None:
     """A server on every interface reports, over UDP, the address the request came in on."""
     port = _free_port()
-    stack = EthernetIpStack(
+    stack = stacks.ethernet_ip(
         IpMedium("server", "0.0.0.0", port), ProcessMemoryBackend(ProcessMemory()), {"l": "L"}
     )
     stack.start()
@@ -692,7 +691,7 @@ def test_udp_list_identity_reports_the_interface_it_reached() -> None:
 
 def _served_setpoint(memory: ProcessMemory, cip_type: str = "DINT") -> EthernetIpStack:
     """A server of one output tag, synced by hand."""
-    return EthernetIpStack(
+    return stacks.ethernet_ip(
         IpMedium("server", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(memory),
         {"setpoint": f"Setpoint:{cip_type}:output"},

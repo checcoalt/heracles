@@ -35,10 +35,6 @@ _logger = logging.getLogger(__name__)
 IO_PORT = 2222
 #: The assembly object's class.
 ASSEMBLY_CLASS = 0x04
-#: The assembly instances an adapter serves unless configured otherwise.
-DEFAULT_INPUT_ASSEMBLY = 100
-DEFAULT_OUTPUT_ASSEMBLY = 150
-DEFAULT_CONFIG_ASSEMBLY = 151
 #: The fastest RPI the Python stack honours, in microseconds; a faster
 #: request is refused rather than served late.
 MIN_RPI_US = 10_000
