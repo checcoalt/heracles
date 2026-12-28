@@ -110,6 +110,11 @@ export function createNodeTypeStore(backend: NodeTypeBackend, initial?: NodeType
   };
 }
 
+/** The ids a new type cannot take: those of the custom types and of the built-in ones. */
+export function takenIds({ types, builtIn }: NodeTypeLibrary): ReadonlySet<string> {
+  return new Set([...types.map((t) => t.id), ...builtIn]);
+}
+
 /** The store pages read; the route, tests and stories each give one. */
 export const NodeTypeStoreContext = createContext<NodeTypeStore | null>(null);
 

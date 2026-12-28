@@ -316,6 +316,8 @@ function ImageTab(p: PanelProps) {
                 void e.target.files?.[0]?.text().then((dockerfile) => {
                   setImage(p, { dockerfile });
                 });
+                // So that the same file, edited, can be chosen again.
+                e.target.value = '';
               }}
             />
           </div>
