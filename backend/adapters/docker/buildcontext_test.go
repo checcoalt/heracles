@@ -9,8 +9,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 // ignoreRules returns the patterns of a .dockerignore of these lines.
@@ -262,7 +264,7 @@ func TestDrainBuildSuccess(t *testing.T) {
 func TestDrainBuildReportsError(t *testing.T) {
 	var stream strings.Builder
 	for i := range 20 {
-		fmt.Fprintf(&stream, `{"stream":"line %02d"}`+"\n", i)
+		fmt.Fprintf(&stream, `{"stream":"line %02d\n"}`+"\n", i)
 	}
 	stream.WriteString(`{"error":"missing file"}` + "\n")
 	err := drainBuild(strings.NewReader(stream.String()), func(string) {})
@@ -271,6 +273,35 @@ func TestDrainBuildReportsError(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "line 04") || !strings.Contains(err.Error(), "line 05") || !strings.Contains(err.Error(), "line 19") {
 		t.Fatalf("drainBuild = %v, want exactly lines 05..19", err)
+	}
+}
+
+// TestDrainBuildJoinsLines checks a line that arrives in pieces is told once, whole and
+// without its colors, also when it is the last or a failure cuts it.
+func TestDrainBuildJoinsLines(t *testing.T) {
+	// The daemon sends what a step writes as it comes: a line in pieces, its errors in red
+	stream := `{"stream":"\u001b[91m + \u001b[0m"}{"stream":"\u001b[91murllib3==\u001b[0m"}{"stream":"2.8.0\n\u001b[0m"}` +
+		`{"stream":"\u001b[91mDownloading\rDownloaded\n\u001b[0m"}{"stream":"\n"}{"stream":"last"}`
+	var got []string
+	if err := drainBuild(strings.NewReader(stream), func(l string) { got = append(got, l) }); err != nil {
+		t.Fatalf("drainBuild() = %v", err)
+	}
+	if want := []string{"+ urllib3==2.8.0", "Downloading", "Downloaded", "last"}; !slices.Equal(got, want) {
+		t.Errorf("lines = %q, want %q", got, want)
+	}
+	got = nil
+	broken := io.MultiReader(strings.NewReader(`{"stream":"half"}`), iotest.ErrReader(errors.New("gone")))
+	if err := drainBuild(broken, func(l string) { got = append(got, l) }); err == nil || !slices.Equal(got, []string{"half"}) {
+		t.Errorf("a stream that breaks = %v with %q, want its error and the line it cut", err, got)
+	}
+	got = nil
+	dots := strings.Repeat(`{"stream":"."}`, maxBuildLine+2)
+	if err := drainBuild(strings.NewReader(dots), func(l string) { got = append(got, l) }); err != nil || len(got) != 2 {
+		t.Errorf("a line without an end = %d lines, %v; want it told in two", len(got), err)
+	}
+	err := drainBuild(strings.NewReader(`{"stream":"cut "}{"stream":"short"}{"error":"exit 1"}`), func(string) {})
+	if err == nil || !strings.HasSuffix(err.Error(), "\ncut short") {
+		t.Errorf("drainBuild() = %v, want the line the failure cut", err)
 	}
 }
 

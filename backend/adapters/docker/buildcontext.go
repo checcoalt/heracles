@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -138,48 +139,66 @@ func writeTarFile(tw *tar.Writer, fullPath, rel string, d fs.DirEntry) error {
 // the daemon's own error is often only a non-zero exit code.
 const buildTailLines = 15
 
+// maxBuildLine bounds the output held while waiting for the end of its line: a step that
+// prints dots without one is told in parts.
+const maxBuildLine = 16 << 10
+
+// ansiCode is a terminal's escape sequence, such as the red the daemon gives what a step
+// writes to its standard error.
+var ansiCode = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+
 // drainBuild reads the daemon's image build stream to completion, passing
-// each output line to onLine. The daemon reports a failed step inside the
-// stream rather than as an HTTP error, so that is returned with the last lines.
+// each output line to onLine: whole, though the daemon sends it in pieces,
+// trimmed, without colors, and never blank. The daemon reports a failed step
+// inside the stream rather than as an HTTP error, so that is returned with the
+// last lines.
 func drainBuild(stream io.Reader, onLine func(string)) error {
 	dec := json.NewDecoder(stream)
 	var tail []string
+	line := func(text string) {
+		if text = strings.TrimSpace(ansiCode.ReplaceAllString(text, "")); text == "" {
+			return
+		}
+		onLine(text)
+		tail = append(tail, text)
+		if len(tail) > buildTailLines {
+			tail = tail[1:]
+		}
+	}
+	var rest string // the line that has not ended yet
 	for {
 		var msg struct {
 			Stream string `json:"stream"`
 			Error  string `json:"error"`
 		}
-		if err := dec.Decode(&msg); err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
+		err := dec.Decode(&msg)
+		if err != nil && !errors.Is(err, io.EOF) {
+			line(rest)
 			return fmt.Errorf("read build progress: %w", err)
 		}
-		for _, l := range buildLines(msg.Stream) {
-			onLine(l)
-			tail = append(tail, l)
-			if len(tail) > buildTailLines {
-				tail = tail[1:]
-			}
+		// A progress bar goes back to the start of its line: each state is a line
+		lines := strings.Split(rest+strings.ReplaceAll(msg.Stream, "\r", "\n"), "\n")
+		rest = lines[len(lines)-1]
+		for _, l := range lines[:len(lines)-1] {
+			line(l)
 		}
-		if msg.Error != "" {
-			if len(tail) > 0 {
-				return fmt.Errorf("build failed: %s\n%s", msg.Error, strings.Join(tail, "\n"))
-			}
+		if len(rest) > maxBuildLine {
+			line(rest)
+			rest = ""
+		}
+		if err == nil && msg.Error == "" {
+			continue
+		}
+		line(rest)
+		switch {
+		case msg.Error == "":
+			return nil
+		case len(tail) > 0:
+			return fmt.Errorf("build failed: %s\n%s", msg.Error, strings.Join(tail, "\n"))
+		default:
 			return fmt.Errorf("build failed: %s", msg.Error)
 		}
 	}
-}
-
-// buildLines splits one stream chunk into its non-blank, trimmed lines.
-func buildLines(chunk string) []string {
-	var lines []string
-	for _, l := range strings.Split(chunk, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			lines = append(lines, l)
-		}
-	}
-	return lines
 }
 
 // ignorePattern is one line of a .dockerignore: the segments of its path, and
