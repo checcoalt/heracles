@@ -1075,6 +1075,12 @@ export function ScenarioEditor({
             {...(connectShell && { connectShell })}
             {...(readSignals && { readSignals })}
             {...(conversation && { conversation })}
+            {...(onDownloadLogs &&
+              isRunning(run.phase) && {
+                onDownloadNodeLog: (node) => {
+                  onDownloadLogs(node, undefined);
+                },
+              })}
           />
         </div>
 

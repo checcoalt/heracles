@@ -366,6 +366,20 @@ describe('TerminalDock log tools', () => {
     expect(name).toBe('deploy.log');
     expect(text.split('\n')[0]).toBe('14:02:11.204 INFO  [orchestration] "starting signal bus"');
   });
+
+  it('downloads the whole log of a node from the backend, or the lines kept once it is gone', async () => {
+    const onDownload = vi.fn();
+    const onDownloadNodeLog = vi.fn();
+    const { rerender } = render(<Dock onDownload={onDownload} onDownloadNodeLog={onDownloadNodeLog} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'plc-1 logs' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Download the full log' }));
+    expect(onDownloadNodeLog).toHaveBeenCalledExactlyOnceWith('plc-1');
+    expect(onDownload).not.toHaveBeenCalled();
+    rerender(<Dock onDownload={onDownload} />);
+    expect(screen.queryByRole('button', { name: 'Download the full log' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Download the lines kept' }));
+    expect(onDownload).toHaveBeenCalledExactlyOnceWith('plc-1-logs.log', expect.stringContaining('Modbus'));
+  });
 });
 
 describe('TerminalDock signals', () => {

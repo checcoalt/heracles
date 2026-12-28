@@ -37,15 +37,15 @@ describe('startDownload', () => {
     vi.restoreAllMocks();
   });
 
-  it('leaves every file of the backend to the browser, at the address of what it names', async () => {
+  it('leaves every file of the backend to the browser, at the address of what it names', () => {
     const run = { scenarioId: 'swat', runId: 'r 1' };
     observedRunsApi.downloadRun(run);
     observedRunsApi.downloadFile(run, 'files/plc/a&b #1.txt');
     scenarioFilesApi('swat', new SourceRevisions()).startDownload('files/plc/plant.py');
     scenariosApi.exportArchive('swat', true);
     scenariosApi.exportArchive('swat', false);
-    await runApi.downloadLogs('swat', 'plc-1', 50);
-    await runApi.downloadLogs('swat', 'plc-1', undefined);
+    runApi.downloadLogs('swat', 'plc-1', 50);
+    runApi.downloadLogs('swat', 'plc-1', undefined);
     expect(clicked).toEqual(
       [
         '/download/scenarios/swat/runs/r%201/archive',

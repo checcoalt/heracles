@@ -7,10 +7,11 @@ import {
   type FileText,
   type ScenarioFilesApi,
 } from '../../../api/scenarioFiles';
+import { downloading } from '../../../format/downloading';
 import { errorMessage } from '../../../format/errorMessage';
 import { useResource } from '../../../hooks/useResource';
 import type { FilesPanelProps } from './FilesPanel';
-import { folderLabel, joinPath } from './tree';
+import { baseName, folderLabel, joinPath } from './tree';
 import type { BufferState } from './types';
 
 /** What a deletion took, so Undo can put it back: a file's bytes, or an empty folder. */
@@ -191,7 +192,10 @@ export function useScenarioFiles(api: ScenarioFilesApi, saveCanvas: () => Promis
         back === 'folder' ? api.makeFolder(path, read) : api.save(path, back, read),
       );
     },
-    onDownload: api.startDownload,
+    onDownload: (path) => {
+      api.startDownload(path);
+      toast({ text: downloading(baseName(path)) });
+    },
   };
 
   const files = listing?.files;

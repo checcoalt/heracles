@@ -23,7 +23,12 @@ interface Session {
   fit?: FitAddon;
   connection?: ShellConnection | undefined;
   opts: ShellOptions;
-  stop: () => void;
+  /** The terminal is being loaded. */
+  loading: boolean;
+  /** The session is over: a terminal that loads later is dropped. */
+  ended: boolean;
+  /** Stops what follows the terminal's size, theme and input. */
+  cleanups: (() => void)[];
 }
 
 /** The terminal palette, read from the tokens where the terminal sits, so it follows the theme. */
@@ -84,13 +89,14 @@ export class ShellSessions {
     this.sessions.get(id)?.box.remove();
   }
 
-  /** Opens a new connection in the same terminal, under the kept output. */
+  /** Opens a new connection in the same terminal, under the kept output, or loads one that failed to. */
   reconnect(id: string, opts: ShellOptions): void {
     const s = this.sessions.get(id);
     if (!s) return;
     s.opts = { ...opts, closed: false };
     s.term?.write('\r\n\x1b[2m-- reconnected --\x1b[0m\r\n');
-    this.apply(s);
+    if (s.term) this.apply(s);
+    else this.load(s);
   }
 
   /** The terminal's text, for Download. */
@@ -109,7 +115,7 @@ export class ShellSessions {
   prune(keep: ReadonlySet<string>): void {
     for (const [id, s] of this.sessions) {
       if (!keep.has(id)) {
-        s.stop();
+        this.stop(s);
         this.sessions.delete(id);
       }
     }
@@ -124,71 +130,87 @@ export class ShellSessions {
     const box = document.createElement('div');
     box.className = 'sc-term-shell__screen';
     box.dataset.tab = id;
-    const s: Session = { box, opts, stop: () => undefined };
-    if (!canRunXterm()) {
-      // A read-only stand-in where xterm.js cannot run (tests): the output so far.
-      box.textContent = opts.history.join('\n');
-      return s;
-    }
-    let alive = true;
-    const cleanups: (() => void)[] = [];
-    s.stop = () => {
-      alive = false;
-      s.connection?.close();
-      s.connection = undefined;
-      for (const c of cleanups) c();
-      s.term?.dispose();
-      box.remove();
-    };
-    // xterm.js is large: it loads with the first shell.
-    void Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]).then(([x, f]) => {
-      if (!alive) return;
-      const term = new x.Terminal({
-        convertEol: true,
-        fontFamily: getComputedStyle(box).getPropertyValue('--font-mono').trim() || 'monospace',
-        fontSize: codeSizePx(box),
-        // Below 1.4 the mono face's descenders are clipped.
-        lineHeight: 1.4,
-        scrollback: 5000,
-        theme: themeOf(box, s.opts.closed),
-      });
-      const fit = new f.FitAddon();
-      term.loadAddon(fit);
-      term.open(box);
-      // Tab completes in the shell; Shift+Tab leaves the terminal, so the keyboard is never trapped.
-      term.attachCustomKeyEventHandler((e) => !(e.key === 'Tab' && e.shiftKey));
-      if (s.opts.history.length > 0) term.write(s.opts.history.join('\r\n') + '\r\n');
-      s.term = term;
-      s.fit = fit;
-      const data = term.onData((d) => s.connection?.send(d));
-      const resize = () => {
-        if (box.isConnected && box.clientWidth > 0) {
-          fit.fit();
-          s.connection?.resize(term.rows, term.cols);
-        }
-      };
-      const ro = new ResizeObserver(resize);
-      ro.observe(box);
-      // A theme switch changes the tokens under the terminal.
-      const mo = new MutationObserver(() => {
-        term.options.theme = themeOf(box, s.opts.closed);
-      });
-      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-      void document.fonts.ready.then(resize);
-      cleanups.push(
-        () => {
-          data.dispose();
-        },
-        () => {
-          ro.disconnect();
-        },
-        () => {
-          mo.disconnect();
-        },
-      );
-      this.apply(s);
-    });
+    const s: Session = { box, opts, loading: false, ended: false, cleanups: [] };
+    // A read-only stand-in where xterm.js cannot run (tests): the output so far.
+    if (!canRunXterm()) box.textContent = opts.history.join('\n');
+    else this.load(s);
     return s;
+  }
+
+  /** Ends a session: its connection and its terminal. */
+  private stop(s: Session): void {
+    s.ended = true;
+    s.connection?.close();
+    s.connection = undefined;
+    for (const c of s.cleanups) c();
+    s.term?.dispose();
+    s.box.remove();
+  }
+
+  /** Loads a session's terminal; a failure closes the shell with its reason, and Reconnect tries again. */
+  private load(s: Session): void {
+    if (s.loading || !canRunXterm()) return;
+    s.loading = true;
+    this.open(s)
+      .catch(() => {
+        if (!s.ended)
+          s.opts.onClose('The terminal did not load. If Reconnect does not help, reload the page.');
+      })
+      .finally(() => {
+        s.loading = false;
+      });
+  }
+
+  /** Makes the terminal in the session's box and connects it. */
+  private async open(s: Session): Promise<void> {
+    const { box } = s;
+    // xterm.js is large: it loads with the first shell.
+    const [x, f] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]);
+    if (s.ended) return;
+    const term = new x.Terminal({
+      convertEol: true,
+      fontFamily: getComputedStyle(box).getPropertyValue('--font-mono').trim() || 'monospace',
+      fontSize: codeSizePx(box),
+      // Below 1.4 the mono face's descenders are clipped.
+      lineHeight: 1.4,
+      scrollback: 5000,
+      theme: themeOf(box, s.opts.closed),
+    });
+    const fit = new f.FitAddon();
+    term.loadAddon(fit);
+    term.open(box);
+    // Tab completes in the shell; Shift+Tab leaves the terminal, so the keyboard is never trapped.
+    term.attachCustomKeyEventHandler((e) => !(e.key === 'Tab' && e.shiftKey));
+    if (s.opts.history.length > 0) term.write(s.opts.history.join('\r\n') + '\r\n');
+    s.term = term;
+    s.fit = fit;
+    const data = term.onData((d) => s.connection?.send(d));
+    const resize = () => {
+      if (box.isConnected && box.clientWidth > 0) {
+        fit.fit();
+        s.connection?.resize(term.rows, term.cols);
+      }
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(box);
+    // A theme switch changes the tokens under the terminal.
+    const mo = new MutationObserver(() => {
+      term.options.theme = themeOf(box, s.opts.closed);
+    });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    void document.fonts.ready.then(resize);
+    s.cleanups.push(
+      () => {
+        data.dispose();
+      },
+      () => {
+        ro.disconnect();
+      },
+      () => {
+        mo.disconnect();
+      },
+    );
+    this.apply(s);
   }
 
   /** Brings a session in line with its options: theme, input, connection. */

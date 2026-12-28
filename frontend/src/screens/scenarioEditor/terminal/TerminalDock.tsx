@@ -70,6 +70,8 @@ export interface TerminalDockProps {
   conversation?: ConversationSource;
   /** Saves a download; the browser's download by default. */
   onDownload?: (fileName: string, text: string) => void;
+  /** Downloads a node's whole log, of which its tab keeps the last lines; absent while the scenario is not up. */
+  onDownloadNodeLog?: ((node: string) => void) | undefined;
   /** How the dock starts, for stories: the tabs of the second group, the split, each tab's view, why shells closed. */
   initial?: {
     second?: readonly string[];
@@ -105,6 +107,7 @@ export function TerminalDock({
   readSignals,
   conversation,
   onDownload = saveText,
+  onDownloadNodeLog,
   initial = {},
 }: TerminalDockProps) {
   const base = useId();
@@ -476,13 +479,19 @@ export function TerminalDock({
                       <>
                         {focused && focused.kind !== 'signals' && focused.kind !== 'conversation' && (
                           <Button
-                            label="Download the full log"
+                            label={
+                              focused.kind === 'logs' && !onDownloadNodeLog
+                                ? 'Download the lines kept'
+                                : 'Download the full log'
+                            }
                             icon={DownloadIcon}
                             iconOnly
                             variant="ghost"
                             size="sm"
                             onClick={() => {
-                              onDownload(logFileName(focused.label), fullText(focused));
+                              if (focused.kind === 'logs' && focused.node && onDownloadNodeLog)
+                                onDownloadNodeLog(focused.node);
+                              else onDownload(logFileName(focused.label), fullText(focused));
                             }}
                           />
                         )}

@@ -148,19 +148,13 @@ describe('useNodeOps', () => {
     expect(restore).toHaveBeenCalledWith('swat', 'eng-ws', 'clean');
   });
 
-  it('downloads a log, and says why it could not', async () => {
+  it('leaves the download of a log to the browser, and says so', () => {
     const { result, calls, notify } = setup();
     const download = vi.spyOn(calls, 'downloadLogs');
     result.current.onDownloadLogs('plc-1', 200);
     expect(download).toHaveBeenCalledWith('swat', 'plc-1', 200);
-    calls.downloadLogs = () => Promise.reject(new ApiError('container gone', 'failed'));
-    result.current.onDownloadLogs('plc-1', undefined);
-    await waitFor(() => {
-      expect(notify).toHaveBeenCalledWith({
-        tone: 'danger',
-        text: 'Could not download the log of plc-1.',
-        detail: 'container gone',
-      });
+    expect(notify).toHaveBeenCalledExactlyOnceWith({
+      text: 'Downloading plc-1.log: your browser shows the progress.',
     });
   });
 
