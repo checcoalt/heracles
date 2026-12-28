@@ -1,21 +1,40 @@
 import { count as counted } from '../../../format/plural';
 import { inside } from '../drawings/drawGeometry';
 import type { Box } from '../drawings/types';
+import type { CanvasModel } from './model';
 
-/** Something the canvas can select and focus: a node by name or a drawing by id, with its world box. */
+/** Something the canvas can select and focus: a node or a CAN bus by name, a drawing by id, with its world box. */
 export interface Item {
   id: string;
-  kind: 'node' | 'drawing';
+  kind: 'node' | 'bus' | 'drawing';
   box: Box;
 }
 
-/** The selection: node names and drawing ids. */
+/** The selection: node names, bus names and drawing ids. */
 export interface Selection {
   nodes: readonly string[];
+  buses: readonly string[];
   drawings: readonly string[];
 }
 
-export const EMPTY: Selection = { nodes: [], drawings: [] };
+export const EMPTY: Selection = { nodes: [], buses: [], drawings: [] };
+
+/** One item as a selection. */
+export function only({ kind, id }: Pick<Item, 'id' | 'kind'>): Selection {
+  return { ...EMPTY, [LIST[kind]]: [id] };
+}
+
+/** The selection without what is no longer in the content, as after an undo. */
+export function present(sel: Selection, m: CanvasModel): Selection {
+  return {
+    nodes: sel.nodes.filter((name) => m.nodes.some((n) => n.node.name === name)),
+    buses: sel.buses.filter((name) => m.buses.some((b) => b.name === name)),
+    drawings: sel.drawings.filter((id) => m.drawings.some((d) => d.id === id)),
+  };
+}
+
+/** Which list of a selection holds each kind. */
+const LIST = { node: 'nodes', bus: 'buses', drawing: 'drawings' } as const;
 
 /** Two items are in one reading row when their tops are closer than this, in world px. */
 const ROW_TOLERANCE = 40;
@@ -33,10 +52,8 @@ export function rectBetween(a: readonly [number, number], b: readonly [number, n
 /** What a selection box takes: the items wholly inside it. */
 export function boxSelect(items: readonly Item[], rect: Box): Selection {
   const hit = items.filter((i) => inside(i.box, rect));
-  return {
-    nodes: hit.filter((i) => i.kind === 'node').map((i) => i.id),
-    drawings: hit.filter((i) => i.kind === 'drawing').map((i) => i.id),
-  };
+  const ids = (kind: Item['kind']) => hit.filter((i) => i.kind === kind).map((i) => i.id);
+  return { nodes: ids('node'), buses: ids('bus'), drawings: ids('drawing') };
 }
 
 /** A box selection with Shift adds to the current one; with Ctrl it toggles what it takes. */
@@ -51,26 +68,40 @@ export function combine(current: Selection, taken: Selection, mode: 'replace' | 
     }
     return [...set];
   };
-  return { nodes: merge(current.nodes, taken.nodes), drawings: merge(current.drawings, taken.drawings) };
+  return {
+    nodes: merge(current.nodes, taken.nodes),
+    buses: merge(current.buses, taken.buses),
+    drawings: merge(current.drawings, taken.drawings),
+  };
 }
 
 /** Whether an item is in the selection. */
 export function isSelected(sel: Selection, item: Pick<Item, 'id' | 'kind'>): boolean {
-  return (item.kind === 'node' ? sel.nodes : sel.drawings).includes(item.id);
+  return sel[LIST[item.kind]].includes(item.id);
 }
 
 /** How many things are selected. */
 export function count(sel: Selection): number {
-  return sel.nodes.length + sel.drawings.length;
+  return sel.nodes.length + sel.buses.length + sel.drawings.length;
 }
 
 /** "4 nodes selected", "1 node and 2 drawings selected". */
 export function selectionLabel(sel: Selection): string {
   const parts = [
     ...(sel.nodes.length > 0 ? [counted(sel.nodes.length, 'node')] : []),
+    ...(sel.buses.length > 0 ? [counted(sel.buses.length, 'bus', 'buses')] : []),
     ...(sel.drawings.length > 0 ? [counted(sel.drawings.length, 'drawing')] : []),
   ];
-  return `${parts.join(' and ')} selected`;
+  return `${parts.join(', ').replace(/, (?=[^,]*$)/, ' and ')} selected`;
+}
+
+/** What an edit of a selection is called in the undo history: "plc-1", "3 nodes", "2 drawings", "5 items". */
+export function itemsWord(sel: Selection): string {
+  const [name] = [...sel.nodes, ...sel.buses];
+  const all = count(sel);
+  if (all === 1 && name) return name;
+  if (all === sel.nodes.length) return counted(all, 'node');
+  return counted(all, all === sel.drawings.length ? 'drawing' : 'item');
 }
 
 /**

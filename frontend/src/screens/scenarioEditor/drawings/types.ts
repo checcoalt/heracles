@@ -123,6 +123,12 @@ export const TOOLS: readonly {
   { tool: 'image', label: 'Image', key: 'I', icon: ImageIcon, hint: 'A picture from src/files.' },
 ];
 
+/** The tool whose key this is; Image needs a picture to place. */
+export function toolFor(key: string, images: readonly string[] = []): DrawTool | undefined {
+  const tool = TOOLS.find((t) => t.key.toLowerCase() === key.toLowerCase())?.tool;
+  return tool === 'image' && images.length === 0 ? undefined : tool;
+}
+
 /** What a drawing is called in speech: "Area", "Flow". */
 export const KIND_LABEL: Record<DrawingKind, string> = {
   area: 'Area',

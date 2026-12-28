@@ -49,7 +49,7 @@ function Swatches({ value, onChange }: { value: AnnotationColor; onChange: (c: A
           role="radio"
           aria-checked={c === value}
           aria-label={COLOR_LABEL[c]}
-          title={COLOR_LABEL[c]}
+          data-tip={COLOR_LABEL[c]}
           tabIndex={c === value ? 0 : -1}
           className="sc-draw-swatch"
           style={{ '--sc-swatch': `var(--annotation-${c}-fg)` } as CSSProperties}

@@ -221,7 +221,7 @@ export function overlaps(a: Box, b: Box): boolean {
 }
 
 /**
- * What moving an area carries: the nodes and drawings wholly inside it. Flows attached to a
+ * What moving an area carries: the `nodes`, buses among them, and the drawings wholly inside it. Flows attached to a
  * node follow it on their own, so only free flows are carried.
  */
 export function carriedBy(
@@ -256,6 +256,27 @@ export function moveDrawing<T extends Drawing>(d: T, dx: number, dy: number): T 
     default:
       return { ...d, x: d.x + dx, y: d.y + dy };
   }
+}
+
+/**
+ * The drawings with those of `what` moved by (dx, dy). A flow follows the nodes it is attached to, and
+ * keeps its shape when both of its ends move: its middle goes with them, whether it is in `what` or not.
+ */
+export function moveDrawings(
+  drawings: readonly Drawing[],
+  what: { nodes: readonly string[]; drawings: readonly string[] },
+  dx: number,
+  dy: number,
+): Drawing[] {
+  return drawings.map((d) => {
+    const own = what.drawings.includes(d.id);
+    if (d.kind !== 'flow') return own ? moveDrawing(d, dx, dy) : d;
+    const moves = (e: FlowEnd) => ('x' in e ? own : what.nodes.includes(e.node));
+    const ends = [d.from, d.to].filter(moves).length;
+    if (ends === 0 || (!own && ends === 1)) return d;
+    const moved = moveDrawing(d, dx, dy);
+    return ends === 2 || d.mid === undefined ? moved : { ...moved, mid: d.mid };
+  });
 }
 
 /** A free flow's axis, judged from its ends alone. */

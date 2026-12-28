@@ -36,7 +36,7 @@ function labels(node: TopologyNodeData, status: Status | undefined) {
     nodeActions,
     onLink: run,
   });
-  const menu = nodeMenu(node.name, { nodes: [node.name], drawings: [] }).flatMap((e) =>
+  const menu = nodeMenu(node.name, { nodes: [node.name], buses: [], drawings: [] }).flatMap((e) =>
     e.kind === 'item' ? [e.label] : [],
   );
   const listed = runActions(node, status, nodeActions).map((a) => a.label);

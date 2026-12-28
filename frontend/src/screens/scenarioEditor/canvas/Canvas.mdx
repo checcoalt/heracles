@@ -29,9 +29,11 @@ engine"; the approved mockup is the page "7. Canvas engine" of the scenario edit
   Ctrl toggles. A click on the empty canvas clears the selection.
 - Space and drag, or the middle button, pans; the wheel or trackpad scrolls; Ctrl and the wheel zooms
   at the pointer.
-- A drag on a node moves it (and the rest of the selection) on the 20 px grid, snapping to other
-  nodes' edges and centers and to equal gaps, with accent guides; Alt moves off the grid. Links
-  follow. The move is one undo step ("move of plc-1").
+- A drag on a node, or on a CAN bus by its bar or its name, moves it and the rest of the selection,
+  drawings included, on the 20 px grid, snapping to other nodes' edges and centers and to equal gaps,
+  with accent guides; Alt moves off the grid. An area takes along what lies wholly inside it, and a
+  drawing locked in place stays. Links follow. The move is one undo step ("move of plc-1", "move of 5
+  items"). A drawing among other selected items moves with them; alone, it moves as the drawings do.
 - A drag from an Ethernet or Wi-Fi pin draws a link; the pins that can take it ring in accent.
   Dropped on a node, the link ends on its first free port of that medium or on a new one (eth3). A drop that cannot link says why; one on the empty canvas draws nothing.
 
@@ -90,11 +92,17 @@ While the canvas is locked the topology actions say why they are unavailable.
 A link is selected by a click on its line (a wide invisible stroke takes the pointer); Delete removes
 it and frees both interfaces, Enter or a double click opens the dialog of a wired link, Esc clears
 it. From the keyboard, the Menu key on a linked pin opens that link's menu. A bus's label is a
-button that opens its dialog. A bus moves by a drag of its bar or its label, alone, and with the arrows
-while its label has the focus. A copy of two or more of its members takes the bus along, with them on it.
+button that opens its dialog; a press or the focus on it selects the bus, which moves, pastes and is
+deleted with the rest of the selection. A copy of two or more of its members takes the bus along, with them on it.
 
-## Not here yet
+A node joins a bus from the bus's dialog: CAN pins draw no links.
 
-- The clipboard is shared by the editors of one browser tab, not across tabs.
-- CAN bus pins do not draw links: a node joins a bus from the bus's dialog.
-- A bus is in no selection: a box does not take it, and it does not move with the nodes selected.
+## Clipboard
+
+The editors of one browser tab share it. Each paste lands past the one before, two grid steps right
+and down.
+
+## Drawing
+
+A key (A, B, F, T, G, I) or the Draw menu takes a tool; a drag or a click places it, and Enter places it
+in the middle of the view.

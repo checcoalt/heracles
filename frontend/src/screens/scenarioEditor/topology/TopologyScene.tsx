@@ -59,6 +59,8 @@ export interface SceneBus {
   x: number;
   y: number;
   width: number;
+  /** Drawn selected. */
+  selected?: boolean;
   /** Whether Tab stops on the bus's name; a stop when absent. */
   tabStop?: boolean;
 }
@@ -249,7 +251,7 @@ export function TopologyScene({
       {buses.map((bus) => (
         <div
           key={bus.name}
-          className="sc-topo-bus"
+          className={bus.selected ? 'sc-topo-bus is-selected' : 'sc-topo-bus'}
           style={{ left: `${String(bus.x)}px`, top: `${String(bus.y)}px`, width: `${String(bus.width)}px` }}
         >
           {onBusOpen ? (

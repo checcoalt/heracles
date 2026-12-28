@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { linkKey } from './links';
 import type { CanvasModel } from './model';
 import { SAMPLE_MODEL } from './sampleModel';
-import { useCanvas } from './useCanvas';
+import { clearClipboard, hasClip, useCanvas } from './useCanvas';
 
 const EMPTY: CanvasModel = { nodes: [], links: [], buses: [], drawings: [] };
 const [first, second] = SAMPLE_MODEL.nodes;
@@ -64,6 +64,87 @@ describe('the opening view', () => {
   });
 });
 
+describe('the selection', () => {
+  it('drops what an undo took away, and has it again after a redo', () => {
+    const canvas = canvasOf(SAMPLE_MODEL);
+    act(() => {
+      canvas.current.select({ nodes: [first.node.name] });
+    });
+    act(() => {
+      canvas.current.duplicate();
+    });
+    const pasted = canvas.current.selection;
+    expect(pasted.nodes).toHaveLength(1);
+    act(() => {
+      canvas.current.undo();
+    });
+    expect(canvas.current.selection.nodes).toEqual([]);
+    act(() => {
+      canvas.current.redo();
+    });
+    expect(canvas.current.selection).toEqual(pasted);
+  });
+
+  it('takes the buses too, and deletes them with the rest', () => {
+    const canvas = canvasOf(SAMPLE_MODEL);
+    act(() => {
+      canvas.current.selectAll();
+    });
+    expect(canvas.current.selection.buses).toEqual(SAMPLE_MODEL.buses.map((b) => b.name));
+    act(() => {
+      canvas.current.deleteSelection();
+    });
+    expect(canvas.current.model.buses).toEqual([]);
+  });
+});
+
+describe('paste', () => {
+  it('puts each paste past the one before', () => {
+    clearClipboard();
+    const canvas = canvasOf({ ...EMPTY, nodes: [first] });
+    act(() => {
+      canvas.current.selectAll();
+    });
+    act(() => {
+      canvas.current.copy();
+    });
+    for (let i = 0; i < 2; i++)
+      act(() => {
+        canvas.current.paste();
+      });
+    expect(canvas.current.model.nodes.map((n) => [n.x - first.x, n.y - first.y])).toEqual([
+      [0, 0],
+      [40, 40],
+      [80, 80],
+    ]);
+  });
+
+  it('says in the history what was duplicated, drawings alone included', () => {
+    const canvas = canvasOf(SAMPLE_MODEL);
+    const [drawing] = SAMPLE_MODEL.drawings;
+    act(() => {
+      canvas.current.duplicate({ nodes: [], buses: [], drawings: [drawing?.id ?? ''] });
+    });
+    expect(canvas.current.undoLabel).toBe('Undo duplicate of 1 drawing');
+    act(() => {
+      canvas.current.duplicate({ nodes: ['plc-1', 'ecu-1'], buses: ['can-a'], drawings: [] });
+    });
+    expect(canvas.current.undoLabel).toBe('Undo duplicate of 2 nodes');
+  });
+
+  it('keeps what was copied when only a bus is', () => {
+    clearClipboard();
+    const canvas = canvasOf(SAMPLE_MODEL);
+    act(() => {
+      canvas.current.copy({ nodes: [first.node.name], buses: [], drawings: [] });
+    });
+    act(() => {
+      canvas.current.copy({ nodes: [], buses: ['can-a'], drawings: [] });
+    });
+    expect(hasClip()).toBe(true);
+  });
+});
+
 describe('deleteSelection', () => {
   const area = { kind: 'area', color: 'blue', label: '', x: 0, y: 0, width: 80, height: 80 } as const;
   const model: CanvasModel = {
@@ -89,7 +170,7 @@ describe('deleteSelection', () => {
   it('makes no undo step when nothing selected can go', () => {
     const canvas = canvasOf(model);
     act(() => {
-      canvas.current.deleteSelection({ nodes: ['gone'], drawings: ['kept'] });
+      canvas.current.deleteSelection({ nodes: ['gone'], buses: [], drawings: ['kept'] });
     });
     expect(canvas.current.undoLabel).toBeUndefined();
   });
@@ -99,7 +180,7 @@ describe('paste', () => {
   it('takes back the bus it brought with its nodes in one step', () => {
     const canvas = canvasOf(SAMPLE_MODEL);
     act(() => {
-      canvas.current.copy({ nodes: ['plc-1', 'ecu-1'], drawings: [] });
+      canvas.current.copy({ nodes: ['plc-1', 'ecu-1'], buses: [], drawings: [] });
     });
     act(() => {
       canvas.current.paste();

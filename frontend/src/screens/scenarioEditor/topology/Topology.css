@@ -549,6 +549,11 @@
   background: var(--canvas-can);
 }
 
+.sc-topo-bus.is-selected {
+  outline: var(--size-border-thin) solid var(--canvas-can);
+  outline-offset: var(--space-1);
+}
+
 .sc-topo-bus__label {
   position: absolute;
   margin: 0;

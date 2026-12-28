@@ -3,9 +3,9 @@ import { isContextMenuKey, useContextMenu } from '../../../components';
 import { SettingsIcon, TrashIcon } from '../../../icons';
 import { AnnotatedScene } from '../drawings/AnnotatedScene';
 import { settle as settleBox, type Guide } from '../drawings/drawGeometry';
-import type { Box } from '../drawings/types';
+import { toolFor, type Box } from '../drawings/types';
 import type { PinTarget } from '../topology/NodePin';
-import { NODE_SIZE, busBox, formOffset } from '../topology/geometry';
+import { GRID, busBox } from '../topology/geometry';
 import { pinEnd } from '../topology/TopologyScene';
 import type { Medium } from '../topology/types';
 import { signalWires } from './editorData';
@@ -14,14 +14,20 @@ import { linkTarget, type LinkStart } from './linking';
 import { findLink, linkAt, linkKey, linkLabel, linkMedium } from './links';
 import {
   boxSelect,
+  combine,
   count,
+  EMPTY,
   isSelected,
+  itemsWord,
   nearestInDirection,
+  only,
   readingOrder,
   rectBetween,
+  type Item,
   type Selection,
 } from './selection';
-import { contentBounds, nodeBox, nodesWord } from './useCanvas';
+import { movedWith } from './moving';
+import { contentBounds, nodeBox } from './useCanvas';
 import { CanvasWorld } from './CanvasWorld';
 import { SelectionBar } from './SelectionBar';
 import { DRAG_START, panBy, zoomAt } from './viewport';
@@ -43,8 +49,10 @@ type Gesture =
   | {
       kind: 'move';
       start: [number, number];
-      base: Map<string, [number, number]>;
-      primary: string;
+      /** What moves, how far it has gone, and the item under the pointer where the move began. */
+      what: Selection;
+      by: [number, number];
+      item: Item;
       moved: boolean;
     }
   | {
@@ -145,18 +153,23 @@ export function TopologyCanvas({
     };
   }, [viewport]);
 
+  // Space pans while it is held, wherever it is released.
+  useEffect(() => {
+    if (!space) return undefined;
+    const release = (e: Event) => {
+      if (e.type === 'blur' || (e as globalThis.KeyboardEvent).key === ' ') setSpace(false);
+    };
+    window.addEventListener('keyup', release);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('keyup', release);
+      window.removeEventListener('blur', release);
+    };
+  }, [space]);
+
   const boxes = model.nodes.map((n) => ({ name: n.node.name, ...nodeBox(n, form) }));
   // What focus can sit on inside the canvas: the nodes and drawings, and the buses with a dialog.
-  const stops: readonly { kind: 'node' | 'drawing' | 'bus'; id: string; box: Box }[] = [
-    ...canvas.items,
-    ...(onOpenBus
-      ? model.buses.map((b) => ({
-          kind: 'bus' as const,
-          id: b.name,
-          box: { x: b.x, y: b.y, width: b.width, height: 0 },
-        }))
-      : []),
-  ];
+  const stops = canvas.items.filter((i) => i.kind !== 'bus' || onOpenBus);
   const bounds = contentBounds(model, form);
   const worldW = Math.max(2400, (bounds ? bounds.x + bounds.width : 0) + WORLD_MARGIN);
   const worldH = Math.max(1600, (bounds ? bounds.y + bounds.height : 0) + WORLD_MARGIN);
@@ -167,7 +180,7 @@ export function TopologyCanvas({
     return r ? [e.clientX - r.left, e.clientY - r.top] : [e.clientX, e.clientY];
   };
 
-  const focusItem = (kind: 'node' | 'drawing' | 'bus', id: string) => {
+  const focusItem = (kind: Item['kind'], id: string) => {
     const sel =
       kind === 'node'
         ? `[data-node="${id}"] .sc-topo-node__body`
@@ -175,6 +188,24 @@ export function TopologyCanvas({
           ? `[data-bus="${id}"]`
           : `[data-draw-id="${id}"]`;
     rootRef.current?.querySelector<HTMLElement>(sel)?.focus();
+  };
+
+  /** What moves with a selection, as its areas carry what is inside them. */
+  const moving = (sel: Selection) =>
+    movedWith(model, sel, [...boxes, ...model.buses.map((b) => ({ name: b.name, ...busBox(b) }))]);
+
+  /** A press on an item: it is selected, as the keys held say, and a drag moves the selection. */
+  const grab = (item: Item, e: PointerEvent, p: readonly [number, number]) => {
+    pointerSelecting.current = true;
+    const mode = e.shiftKey ? 'add' : e.ctrlKey || e.metaKey ? 'toggle' : 'replace';
+    const already = isSelected(selection, item);
+    if (mode !== 'replace' || !already) canvas.select(only(item), mode);
+    if (readOnly) {
+      window.addEventListener('pointerup', () => (pointerSelecting.current = false), { once: true });
+      return;
+    }
+    const what = already || mode !== 'replace' ? combine(selection, only(item), 'add') : only(item);
+    begin({ kind: 'move', start: canvas.toWorld(...p), what: moving(what), by: [0, 0], item, moved: false });
   };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -214,31 +245,13 @@ export function TopologyCanvas({
         return;
       }
     }
-    if (name) {
-      pointerSelecting.current = true;
-      const mode = e.shiftKey ? 'add' : e.ctrlKey || e.metaKey ? 'toggle' : 'replace';
-      const already = isSelected(selection, { id: name, kind: 'node' });
-      if (mode !== 'replace' || !already) canvas.select({ nodes: [name], drawings: [] }, mode);
-      if (readOnly) return;
-      const moving =
-        already && mode === 'replace'
-          ? selection.nodes
-          : mode === 'replace'
-            ? [name]
-            : [...new Set([...selection.nodes, name])];
-      const base = new Map<string, [number, number]>();
-      for (const n of model.nodes) if (moving.includes(n.node.name)) base.set(n.node.name, [n.x, n.y]);
-      begin({ kind: 'move', start: canvas.toWorld(...p), base, primary: name, moved: false });
-      return;
-    }
-    const bus = model.buses.find(
-      (b) => b.name === t.closest('.sc-topo-bus')?.querySelector<HTMLElement>('[data-bus]')?.dataset.bus,
+    const bus = t.closest('.sc-topo-bus')?.querySelector<HTMLElement>('[data-bus]')?.dataset.bus;
+    const item = canvas.items.find((i) =>
+      name ? i.kind === 'node' && i.id === name : i.kind === 'bus' && i.id === bus,
     );
-    if (bus) {
+    if (item) {
       draggedBus.current = false;
-      if (readOnly) return;
-      const base = new Map<string, [number, number]>([[bus.name, [bus.x, bus.y]]]);
-      begin({ kind: 'move', start: canvas.toWorld(...p), base, primary: bus.name, moved: false });
+      grab(item, e, p);
       return;
     }
     // The empty canvas: a selection box.
@@ -248,9 +261,9 @@ export function TopologyCanvas({
   };
 
   // The newest render's data, for the page-wide pointer listeners a gesture adds when it begins.
-  const latest = useRef({ canvas, boxes, form, onNotice });
+  const latest = useRef({ canvas, boxes, onNotice });
   useEffect(() => {
-    latest.current = { canvas, boxes, form, onNotice };
+    latest.current = { canvas, boxes, onNotice };
   });
   const gestureRef = useRef<Gesture | undefined>(undefined);
 
@@ -262,7 +275,7 @@ export function TopologyCanvas({
   /** One pointer move of the gesture in progress. */
   const step = (ev: globalThis.PointerEvent) => {
     const g = gestureRef.current;
-    const { canvas: c, boxes: all, form: f } = latest.current;
+    const { canvas: c, boxes: all } = latest.current;
     if (!g) return;
     const p = viewPoint(ev);
     if (g.kind === 'pan') {
@@ -278,29 +291,20 @@ export function TopologyCanvas({
       track({ ...g, current: c.toWorld(...p), over });
     } else {
       const w = c.toWorld(...p);
-      const start = g.base.get(g.primary);
-      if (!start) return;
-      const far = Math.hypot(w[0] - g.start[0], w[1] - g.start[1]) * c.viewport.get().zoom;
-      if (!g.moved && far <= DRAG_START) return;
-      // Snap the box as drawn (forms are centered on the card), then store the card's corner.
-      const bus = c.model.buses.find((b) => b.name === g.primary);
-      const { dx: ox, dy: oy } = bus ? { dx: 0, dy: 0 } : formOffset(f);
-      const raw: Box = {
-        ...(bus ? busBox(bus) : NODE_SIZE[f]),
-        x: start[0] + ox + w[0] - g.start[0],
-        y: start[1] + oy + w[1] - g.start[1],
-      };
-      const others = all.filter((b) => !g.base.has(b.name));
-      // Alt moves freely; otherwise the node snaps to the grid, other nodes' edges and equal gaps.
+      const [tx, ty] = [w[0] - g.start[0], w[1] - g.start[1]];
+      if (!g.moved && Math.hypot(tx, ty) * c.viewport.get().zoom <= DRAG_START) return;
+      const { box } = g.item;
+      const raw: Box = { ...box, x: box.x + tx, y: box.y + ty };
+      const others = all.filter((b) => !g.what.nodes.includes(b.name));
+      // Alt moves freely; otherwise the item snaps to the grid, other nodes' edges and equal gaps.
       const settled = ev.altKey ? { x: raw.x, y: raw.y, guides: [] } : settleBox(raw, others);
-      const dx = settled.x - ox - start[0];
-      const dy = settled.y - oy - start[1];
       setGuides(settled.guides);
-      const at = new Map<string, [number, number]>();
-      for (const [n, b] of g.base) at.set(n, [b[0] + dx, b[1] + dy]);
-      c.setPositions(at);
-      if (!g.moved) track({ ...g, moved: true });
-      draggedBus.current = bus !== undefined;
+      const by: [number, number] = [settled.x - box.x, settled.y - box.y];
+      // The step alone, on what is there now: another client's change may have come in since the press.
+      c.move(g.what, by[0] - g.by[0], by[1] - g.by[1]);
+      if (g.moved) gestureRef.current = { ...g, by };
+      else track({ ...g, by, moved: true });
+      draggedBus.current = g.item.kind === 'bus';
     }
   };
 
@@ -311,10 +315,9 @@ export function TopologyCanvas({
     if (g?.kind === 'box') {
       const moved = Math.hypot(g.current[0] - g.start[0], g.current[1] - g.start[1]) > DRAG_START;
       const rect = rectBetween(c.toWorld(...g.start), c.toWorld(...g.current));
-      c.select(moved ? boxSelect(c.items, rect) : { nodes: [], drawings: [] }, moved ? g.mode : 'replace');
+      c.select(moved ? boxSelect(c.items, rect) : EMPTY, moved ? g.mode : 'replace');
     } else if (g?.kind === 'move' && g.moved) {
-      const names = [...g.base.keys()];
-      c.settle(`move of ${nodesWord(names)}`);
+      c.settle(`move of ${itemsWord(g.what)}`);
     } else if (g?.kind === 'link' && g.over && g.over !== g.from.node) {
       const result = c.link(g.from, g.over);
       if (!result.ok) notice?.(`Cannot link to ${g.over}: ${result.text}.`);
@@ -338,13 +341,11 @@ export function TopologyCanvas({
     window.addEventListener('pointercancel', up);
   };
 
-  /** Moves these nodes, or this bus, by whole grid steps from the keyboard. */
-  const nudge = (names: readonly string[], dx: number, dy: number) => {
-    const at = new Map<string, [number, number]>();
-    for (const i of [...model.nodes.map((n) => ({ name: n.node.name, x: n.x, y: n.y })), ...model.buses])
-      if (names.includes(i.name)) at.set(i.name, [i.x + dx, i.y + dy]);
-    canvas.setPositions(at);
-    canvas.settle(`move of ${nodesWord(names)}`);
+  /** Moves the selection by whole grid steps from the keyboard. */
+  const nudge = (dx: number, dy: number) => {
+    const what = moving(selection);
+    canvas.move(what, dx, dy);
+    canvas.settle(`move of ${itemsWord(what)}`);
   };
 
   const { nodeMenu, canvasMenu, linkMenu } = canvasMenus({
@@ -419,7 +420,7 @@ export function TopologyCanvas({
       // The menu acts on the selection: a node outside it becomes the selection first.
       const target: Selection = isSelected(selection, { id: name, kind: 'node' })
         ? selection
-        : { nodes: [name], drawings: [] };
+        : only({ kind: 'node', id: name });
       if (target !== selection) canvas.select(target);
       ctx.openAt(
         { label: `Actions for ${name}`, title: name, entries: nodeMenu(name, target) },
@@ -431,6 +432,21 @@ export function TopologyCanvas({
       const at = canvas.toWorld(page.x - (r?.left ?? 0), page.y - (r?.top ?? 0));
       ctx.openAt({ label: 'Canvas actions', entries: canvasMenu(at) }, page, origin);
     }
+  };
+
+  /** The keys that edit the selection: the arrows move it, Delete removes it. Whether `e` was one. */
+  const editSelection = (e: KeyboardEvent): boolean => {
+    const dir = e.altKey ? undefined : ARROWS[e.key];
+    if (!(dir || e.key === 'Delete' || e.key === 'Backspace') || count(selection) === 0) return false;
+    e.preventDefault();
+    if (readOnly) return true;
+    const step = GRID * (e.shiftKey ? 5 : 1);
+    if (dir) nudge(dir[0] * step, dir[1] * step);
+    else {
+      canvas.deleteSelection();
+      rootRef.current?.focus();
+    }
+    return true;
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -505,24 +521,18 @@ export function TopologyCanvas({
       if (text) onNotice?.(text);
       return;
     }
-    const dir = ARROWS[e.key];
-    if (dir && (focusedNode || focusedBus)) {
+    if (e.altKey && focusedNode && ARROWS[e.key]) {
       e.preventDefault();
-      if (e.altKey) {
-        const from = canvas.items.find((i) => i.id === focusedNode);
-        const names = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as const;
-        const target =
-          from &&
-          nearestInDirection(
-            from.box,
-            canvas.items.filter((i) => i.kind === 'node' && i.id !== focusedNode),
-            names[e.key as keyof typeof names],
-          );
-        if (target) focusItem('node', target.id);
-        return;
-      }
-      const by = 20 * (e.shiftKey ? 5 : 1);
-      if (!readOnly) nudge(focusedBus ? [focusedBus] : selection.nodes, dir[0] * by, dir[1] * by);
+      const from = canvas.items.find((i) => i.kind === 'node' && i.id === focusedNode);
+      const names = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as const;
+      const target =
+        from &&
+        nearestInDirection(
+          from.box,
+          canvas.items.filter((i) => i.kind === 'node' && i.id !== focusedNode),
+          names[e.key as keyof typeof names],
+        );
+      if (target) focusItem('node', target.id);
       return;
     }
     if (canvas.selectedLink && !focusedNode && !focusedDrawing) {
@@ -539,13 +549,8 @@ export function TopologyCanvas({
         return;
       }
     }
-    // A drawing in focus deletes itself; a selection box leaves the focus on the canvas.
-    if (!readOnly && (e.key === 'Delete' || e.key === 'Backspace') && !focusedDrawing && !focusedBus) {
-      e.preventDefault();
-      canvas.deleteSelection();
-      rootRef.current?.focus();
-      return;
-    }
+    // A drawing alone moves and deletes itself.
+    if (!focusedDrawing && editSelection(e)) return;
     const startNode = focusedNode ?? (selection.nodes.length === 1 ? selection.nodes[0] : undefined);
     if (
       !readOnly &&
@@ -559,6 +564,15 @@ export function TopologyCanvas({
       setPicker(startNode);
       return;
     }
+    // The keys pressed on an item reach the drawings themselves.
+    if (!readOnly && e.target === e.currentTarget && !mod && !e.altKey && savedSingleKeyShortcuts()) {
+      const tool = toolFor(e.key, images);
+      if (tool) {
+        e.preventDefault();
+        canvas.setTool(canvas.tool === tool ? undefined : tool);
+        return;
+      }
+    }
     if (e.key === ' ' && !space && !focusedNode && !focusedDrawing) {
       e.preventDefault();
       setSpace(true);
@@ -567,7 +581,7 @@ export function TopologyCanvas({
     if (e.key === 'Escape') {
       if (gesture?.kind === 'link') track(undefined);
       else if (canvas.selectedLink) canvas.selectLink(undefined);
-      else canvas.select({ nodes: [], drawings: [] });
+      else canvas.select(EMPTY);
     }
   };
 
@@ -604,7 +618,7 @@ export function TopologyCanvas({
     };
   });
   const singleDrawing =
-    selection.drawings.length === 1 && selection.nodes.length === 0 ? selection.drawings[0] : undefined;
+    selection.drawings.length === 1 && count(selection) === 1 ? selection.drawings[0] : undefined;
 
   const pickerNode = model.nodes.find((n) => n.node.name === picker);
   const linkFrom =
@@ -620,10 +634,18 @@ export function TopologyCanvas({
         aria-label={label}
         aria-describedby={descriptionId}
         onPointerDown={onPointerDown}
+        onKeyDownCapture={(e) => {
+          // The drawing in focus handles its keys only when it is the whole selection.
+          const id = (e.target as Element).closest<HTMLElement>('[data-draw-id]')?.dataset.drawId;
+          if (id !== undefined && id !== singleDrawing && !typing(e) && editSelection(e)) e.stopPropagation();
+        }}
         onKeyDown={onKeyDown}
         onClickCapture={(e) => {
-          // A key press clicks too, with no detail.
-          if (draggedBus.current && e.detail > 0) e.stopPropagation();
+          // The click that ends a drag, or that selects with Shift or Ctrl, opens no dialog; a key press
+          // clicks too, with no detail.
+          const selects =
+            (e.shiftKey || e.ctrlKey || e.metaKey) && (e.target as Element).closest('[data-bus]');
+          if ((draggedBus.current && e.detail > 0) || selects) e.stopPropagation();
           draggedBus.current = false;
         }}
         onDoubleClick={(e) => {
@@ -652,8 +674,16 @@ export function TopologyCanvas({
             nodeEl?.querySelector<HTMLElement>('.sc-topo-node__body') ?? rootRef.current,
           );
         }}
-        onKeyUp={(e) => {
-          if (e.key === ' ') setSpace(false);
+        onPointerDownCapture={(e) => {
+          // A drawing among other selected items moves with them, and Shift or Ctrl adds or takes one
+          // away; else it handles its own press.
+          const id = (e.target as Element).closest<HTMLElement>('[data-draw-id]')?.dataset.drawId;
+          const item = canvas.items.find((i) => i.kind === 'drawing' && i.id === id);
+          if (!item || e.button !== 0 || space || typing(e)) return;
+          const grouped = count(selection) > 1 && isSelected(selection, item);
+          if (!grouped && !e.shiftKey && !e.ctrlKey && !e.metaKey) return;
+          e.stopPropagation();
+          grab(item, e, viewPoint(e));
         }}
         onFocus={(e) => {
           // Focus selects: Tab onto a node selects it, unless a pointer press is already selecting.
@@ -663,8 +693,12 @@ export function TopologyCanvas({
           if (name) setLastFocused(`node:${name}`);
           else if (drawing) setLastFocused(`drawing:${drawing}`);
           else if (bus) setLastFocused(`bus:${bus}`);
-          if (name && !pointerSelecting.current && !isSelected(selection, { id: name, kind: 'node' }))
-            canvas.select({ nodes: [name], drawings: [] });
+          const item: Pick<Item, 'id' | 'kind'> | undefined = name
+            ? { kind: 'node', id: name }
+            : bus
+              ? { kind: 'bus', id: bus }
+              : undefined;
+          if (item && !pointerSelecting.current && !isSelected(selection, item)) canvas.select(only(item));
         }}
       >
         <p id={descriptionId} className="hs-visually-hidden">
@@ -680,7 +714,11 @@ export function TopologyCanvas({
                 : model.links
             }
             {...(linkMarks && { linkMarks })}
-            buses={model.buses.map((b) => ({ ...b, tabStop: tabStop === `bus:${b.name}` }))}
+            buses={model.buses.map((b) => ({
+              ...b,
+              selected: selection.buses.includes(b.name),
+              tabStop: tabStop === `bus:${b.name}`,
+            }))}
             wires={signalWires(model)}
             zoom={form}
             width={worldW}
@@ -698,12 +736,13 @@ export function TopologyCanvas({
             selected={singleDrawing}
             tabStop={tabStop}
             onSelectedChange={(id) => {
-              // A drawing chosen replaces the selection; a press beside every drawing only drops them.
-              if (id) canvas.select({ nodes: [], drawings: [id] });
-              else canvas.clearDrawings();
+              // The focus a press on the whole selection brings to a drawing leaves the rest selected.
+              if (pointerSelecting.current) return;
+              canvas.select(id ? only({ kind: 'drawing', id }) : EMPTY);
             }}
             tool={canvas.tool}
             onToolChange={canvas.setTool}
+            middle={() => canvas.toWorld(canvas.viewSize[0] / 2, canvas.viewSize[1] / 2)}
             linkTargets={linkTargets}
             {...(onOpenNode ? { onNodeOpen: onOpenNode } : {})}
             {...(onOpenBus ? { onBusOpen: onOpenBus } : {})}

@@ -1,5 +1,6 @@
 import { count } from '../../../format/plural';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { newId } from '../../../api/newId';
 import { boxOf, fitAround } from '../drawings/drawGeometry';
 import { snap } from '../topology/geometry';
 import type { Box, Drawing, DrawTool } from '../drawings/types';
@@ -34,7 +35,17 @@ import {
   type History,
 } from './history';
 import { linkTarget, type LinkStart } from './linking';
-import { EMPTY, combine, type Item, type Selection } from './selection';
+import { cornersOf, moveBy } from './moving';
+import {
+  EMPTY,
+  combine,
+  count as countOf,
+  itemsWord,
+  only,
+  present,
+  type Item,
+  type Selection,
+} from './selection';
 import { SYMBOL_BELOW, clampZoom, fit, stepZoom, toWorld, zoomAt } from './viewport';
 import { createViewport, useViewport } from './viewportStore';
 
@@ -53,24 +64,20 @@ export function hasClip(): boolean {
   return clipboard !== undefined && clipboard.nodes.length + clipboard.drawings.length > 0;
 }
 
-/** The top-left corner of what a clip holds, to paste it at a point. */
-function clipOrigin(clip: Clip): [number, number] {
-  const xs = [
-    ...clip.nodes.map((n) => n.x),
-    ...clip.drawings.flatMap((d) => ('x' in d ? [d.x] : 'x1' in d ? [Math.min(d.x1, d.x2)] : [])),
-  ];
-  const ys = [
-    ...clip.nodes.map((n) => n.y),
-    ...clip.drawings.flatMap((d) => ('y' in d ? [d.y] : 'y1' in d ? [Math.min(d.y1, d.y2)] : [])),
-  ];
-  return [xs.length > 0 ? Math.min(...xs) : 0, ys.length > 0 ? Math.min(...ys) : 0];
-}
-
 /** What the undo history calls a clearing of the canvas. */
 export const CLEARING = 'clear of the canvas';
 
 /** How far a paste lands from the original, so the copy does not cover it. */
 const PASTE_OFFSET = 40;
+
+/** The first offset, both ways, at which nothing of the clip covers a like corner: a second paste is past the first. */
+function freeOffset(m: CanvasModel, clip: Clip): number {
+  const taken = new Set(cornersOf(m).map(String));
+  const at = (d: number) => cornersOf(clip).some(([x, y]) => taken.has(String([x + d, y + d])));
+  let offset = PASTE_OFFSET;
+  while (at(offset)) offset += PASTE_OFFSET;
+  return offset;
+}
 
 /** "plc-1", "3 nodes": what an edit of these nodes is called in the undo history. */
 export function nodesWord(names: readonly string[]): string {
@@ -153,12 +160,16 @@ function withPositions(m: CanvasModel, at: ReadonlyMap<string, readonly [number,
  */
 export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: number) {
   const [history, setHistory] = useState<History<CanvasModel>>(() => start(initial));
-  const [selection, setSelectionState] = useState<Selection>(EMPTY);
-  // A selected link, apart from nodes and drawings: selecting one clears the other.
-  const [selectedLink, setSelectedLink] = useState<string>();
-  const setSelection: typeof setSelectionState = (next) => {
-    setSelectedLink(undefined);
-    setSelectionState(next);
+  const model = history.present;
+  // What was chosen last; an undo or another client may have taken some of it away since.
+  const [chosen, setChosen] = useState<Selection>(EMPTY);
+  const selection = useMemo(() => present(chosen, model), [chosen, model]);
+  // A selected link, apart from the rest: selecting one clears the other.
+  const [chosenLink, setChosenLink] = useState<string>();
+  const selectedLink = chosenLink && findLink(model, chosenLink) ? chosenLink : undefined;
+  const setSelection: typeof setChosen = (next) => {
+    setChosenLink(undefined);
+    setChosen(next);
   };
   const [viewport] = useState(() => createViewport({ zoom: clampZoom(startZoom ?? 1), x: 0, y: 0 }));
   // The view's size in px, reported by the canvas; zoom and Fit work on it.
@@ -176,7 +187,6 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
   );
   // The drawing tool the Draw menu or a key turned on.
   const [tool, setTool] = useState<DrawTool | undefined>();
-  const model = history.present;
   const form = useViewport(viewport, (v) => nodeZoomAt(v.zoom));
 
   /** Every selectable thing with its world box. */
@@ -189,6 +199,7 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
       );
       return b ? [{ id: d.id, kind: 'drawing', box: b }] : [];
     }),
+    ...model.buses.map((b): Item => ({ id: b.name, kind: 'bus', box: busBox(b) })),
   ];
 
   /** The selected nodes with their boxes as cards, whose corner is the stored position at any zoom. */
@@ -224,6 +235,10 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
     setPositions: (at: ReadonlyMap<string, readonly [number, number]>) => {
       change((m) => withPositions(m, at));
     },
+    /** Moves these by (dx, dy) from where they are now; `settle` ends the move. */
+    move: (what: Selection, dx: number, dy: number) => {
+      change((m) => moveBy(m, what, dx, dy));
+    },
     /**
      * Takes a state saved elsewhere and merged with this tab's. When they changed the canvas
      * (`changed`) the undo steps go, so undoing a step of this tab never undoes their work.
@@ -240,18 +255,14 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
       setHistory(redo);
     },
 
-    select: (next: Selection, mode: 'replace' | 'add' | 'toggle' = 'replace') => {
-      setSelection((cur) => combine(cur, next, mode));
-    },
-    /** Drops the drawings from the selection, keeping the nodes (a press beside every drawing). */
-    clearDrawings: () => {
-      setSelection((cur) => (cur.drawings.length === 0 ? cur : { ...cur, drawings: [] }));
+    select: (next: Partial<Selection>, mode: 'replace' | 'add' | 'toggle' = 'replace') => {
+      setSelection((cur) => combine(cur, { ...EMPTY, ...next }, mode));
     },
     selectedLink,
-    /** Selects one link (by `linkKey`), clearing nodes and drawings; undefined clears it. */
+    /** Selects one link (by `linkKey`), clearing the rest; undefined clears it. */
     selectLink: (key: string | undefined) => {
-      setSelectionState(EMPTY);
-      setSelectedLink(key);
+      setChosen(EMPTY);
+      setChosenLink(key);
     },
     /** Deletes a link; its two interfaces are free again. */
     deleteLink: (key: string) => {
@@ -261,7 +272,7 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
         (m) => removeLink(m, key),
         `delete of link ${l.a.node} ${l.a.iface} to ${l.b.node} ${l.b.iface}`,
       );
-      setSelectedLink(undefined);
+      setChosenLink(undefined);
     },
     /** Saves a link's conditioning, both directions, as one undo step. */
     setLinkConditioning: (key: string, aToB: Conditioning, bToA: Conditioning) => {
@@ -272,9 +283,15 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
     /** Saves a CAN bus's name, bitrate and members, with the interfaces they lack, as one undo step. */
     saveBus: (name: string, { name: to, ...next }: Pick<SceneBus, 'name' | 'bitrate' | 'members'>) => {
       change((m) => renameBus(setBus(m, name, next), name, to), `changes to ${name}`);
+      if (selection.buses.includes(name))
+        setSelection({ ...selection, buses: selection.buses.map((b) => (b === name ? to : b)) });
     },
     selectAll: () => {
-      setSelection({ nodes: model.nodes.map((n) => n.node.name), drawings: model.drawings.map((d) => d.id) });
+      setSelection({
+        nodes: model.nodes.map((n) => n.node.name),
+        buses: model.buses.map((b) => b.name),
+        drawings: model.drawings.map((d) => d.id),
+      });
     },
 
     viewSize,
@@ -284,7 +301,7 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
     /** Adds a node (from the library) as one undo step and selects it. */
     addNode: (node: PlacedNode) => {
       change((m) => ({ ...m, nodes: [...m.nodes, node] }), `add of ${node.node.name}`);
-      setSelection({ nodes: [node.node.name], drawings: [] });
+      setSelection(only({ kind: 'node', id: node.node.name }));
     },
     /** Takes back the addition of a node or a bus, and nothing else (the toast's Undo). */
     undoAdd: (added: PlacedNode | SceneBus) => {
@@ -294,7 +311,7 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
     /** Adds a CAN bus (from a library type whose runtime is a bus) as one undo step. */
     addBus: (bus: SceneBus) => {
       change((m) => addBus(m, bus), `add of ${bus.name}`);
-      setSelection(EMPTY);
+      setSelection(only({ kind: 'bus', id: bus.name }));
     },
     /** Deletes a bus as one undo step; its members' CAN interfaces stay, free. */
     removeBus: (name: string) => {
@@ -338,23 +355,26 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
       change(() => ({ nodes: [], links: [], buses: [], drawings: [] }), CLEARING);
       setSelection(EMPTY);
     },
-    /** Deletes the selected nodes with their links and the selected drawings not locked, or those of `target`. */
+    /** Deletes what is selected, or `target`: nodes with their links, buses, and drawings not locked. */
     deleteSelection: (target: Selection = selection) => {
-      const nodes = model.nodes.map((n) => n.node.name).filter((n) => target.nodes.includes(n));
-      const drawings = new Set(
-        model.drawings.filter((d) => !d.locked && target.drawings.includes(d.id)).map((d) => d.id),
+      const here = present(target, model);
+      const locked = new Set(model.drawings.filter((d) => d.locked).map((d) => d.id));
+      const gone = { ...here, drawings: here.drawings.filter((id) => !locked.has(id)) };
+      if (countOf(gone) === 0) return;
+      change(
+        (m) => {
+          const rest = gone.buses.reduce(removeBus, removeNodes(m, new Set(gone.nodes)));
+          return { ...rest, drawings: rest.drawings.filter((d) => !gone.drawings.includes(d.id)) };
+        },
+        `delete of ${itemsWord(gone)}`,
       );
-      if (nodes.length + drawings.size === 0) return;
-      const what = nodes.length > 0 ? nodesWord(nodes) : count(drawings.size, 'drawing');
-      change((m) => {
-        const rest = removeNodes(m, new Set(nodes));
-        return { ...rest, drawings: rest.drawings.filter((d) => !drawings.has(d.id)) };
-      }, `delete of ${what}`);
       setSelection(EMPTY);
     },
 
     copy: (target: Selection = selection) => {
-      clipboard = copy(model, scenario, target.nodes, target.drawings);
+      const clip = copy(model, scenario, target.nodes, target.drawings);
+      // A bus alone is no copy: what was copied before stays.
+      if (clip.nodes.length + clip.drawings.length > 0) clipboard = clip;
       return clipboard;
     },
     /**
@@ -364,14 +384,14 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
     paste: (at?: readonly [number, number]): string | undefined => {
       const clip = clipboard;
       if (!clip || clip.nodes.length + clip.drawings.length === 0) return undefined;
-      const [ox, oy] = clipOrigin(clip);
-      const dx = at ? snap(at[0]) - ox : PASTE_OFFSET;
-      const dy = at ? snap(at[1]) - oy : PASTE_OFFSET;
+      const corners = cornersOf(clip);
+      const offset = freeOffset(model, clip);
+      const dx = at ? snap(at[0]) - Math.min(...corners.map(([x]) => x)) : offset;
+      const dy = at ? snap(at[1]) - Math.min(...corners.map(([, y]) => y)) : offset;
       const result = paste(model, clip, dx, dy);
-      const n = clip.nodes.length;
       change(
-        (m) => ({ ...m, ...result.content }),
-        `paste of ${n > 0 ? nodesWord(result.pasted.nodes) : 'drawings'}`,
+        (m) => ({ ...m, ...result.content }), // A bus comes with its members: it is not counted, as in the toast.
+        `paste of ${itemsWord({ ...result.pasted, buses: [] })}`,
       );
       setSelection(result.pasted);
       return pasteMessage(clip, result.report, scenario);
@@ -379,8 +399,9 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
     duplicate: (target: Selection = selection): string | undefined => {
       const clip = copy(model, scenario, target.nodes, target.drawings);
       if (clip.nodes.length + clip.drawings.length === 0) return undefined;
-      const result = paste(model, clip, PASTE_OFFSET, PASTE_OFFSET);
-      change((m) => ({ ...m, ...result.content }), `duplicate of ${nodesWord(target.nodes)}`);
+      const offset = freeOffset(model, clip);
+      const result = paste(model, clip, offset, offset);
+      change((m) => ({ ...m, ...result.content }), `duplicate of ${itemsWord({ ...target, buses: [] })}`);
       setSelection(result.pasted);
       return pasteMessage(clip, result.report, scenario);
     },
@@ -400,12 +421,12 @@ export function useCanvas(initial: CanvasModel, scenario: string, startZoom?: nu
     wrapInArea: () => {
       const box = fitAround(selectedCards().map((p) => p.box));
       if (!box) return;
-      const id = `area-wrap-${String(Date.now())}`;
+      const id = newId();
       change(
         (m) => ({ ...m, drawings: [...m.drawings, { id, kind: 'area', color: 'blue', label: '', ...box }] }),
         'wrap in area',
       );
-      setSelection({ nodes: [], drawings: [id] });
+      setSelection(only({ kind: 'drawing', id }));
     },
 
     /**
