@@ -23,6 +23,9 @@ updates:
     # 5.8 refuses the class 1 connections that protocols/enip_io.py serves
     ignore:
       - dependency-name: cpppo
+      # pysparkplug needs paho-mqtt 1.6
+      - dependency-name: paho-mqtt
+        update-types: [version-update:semver-major]
     groups:
       all:
         patterns: ["*"]
