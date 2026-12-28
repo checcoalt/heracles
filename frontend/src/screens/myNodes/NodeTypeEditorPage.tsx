@@ -45,7 +45,7 @@ function focusField(key: string) {
     // A list entry is a row (EntryList item or EntryTable row): its invalid cell, else its first.
     const row = entry === undefined ? at : at?.querySelectorAll('tbody tr, li')[Number(entry)];
     const target =
-      row?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+      row?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid] button') ??
       row?.querySelector<HTMLElement>('input, textarea, select, button[role="combobox"]');
     target?.focus();
   });

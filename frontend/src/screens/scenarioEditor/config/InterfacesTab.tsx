@@ -230,14 +230,8 @@ export function InterfacesTab(p: SectionProps) {
       {p.interfaces.length > 0 && (
         <Accordion
           variant="card"
-          defaultOpen={[
-            String(
-              Math.max(
-                0,
-                p.interfaces.findIndex((i) => i.name === p.focusInterface),
-              ),
-            ),
-          ]}
+          // Closed, but for the interface the dialog was opened on.
+          defaultOpen={[String(p.interfaces.findIndex((i) => i.name === p.focusInterface))]}
           sections={p.interfaces.map((i, n) => ({
             // By place: the name changes as it is typed.
             id: String(n),

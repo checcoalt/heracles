@@ -276,38 +276,43 @@ export interface NodeUsage {
   memoryLimitBytes: number;
 }
 
-/** The node while deployed, at the top of its Overview: state, uptime, names and usage. */
+/** The node while deployed, at the top of its Overview: state and uptime, then its names
+ * beside what it uses. */
 export function RunningSummary({ info }: { info: NodeRuntimeInfo | undefined }) {
   if (!info) return <p className="sc-cfg-hint">Waiting for the node to report.</p>;
   return (
     <div className="sc-cfg-running">
-      <p className="sc-cfg-running__state">
-        <b>{info.state}</b>
-        {info.since && <span className="sc-cfg-hint">{info.since}</span>}
-      </p>
-      {info.facts.length > 0 && (
-        <Facts rows={info.facts.map(([k, v]) => [k, <span className="sc-cfg-mono">{v}</span>])} />
-      )}
-      {info.usage && (
-        <FieldGroup columns={2}>
-          <Meter
-            label="CPU"
-            variant="compact"
-            value={info.usage.cpuPercent}
-            max={info.usage.cores * 100}
-            valueText={`${String(Math.round(info.usage.cpuPercent * 10) / 10)}%`}
-            detail={`of ${String(info.usage.cores * 100)}%, 100% per core`}
-          />
-          <Meter
-            label="Memory"
-            variant="compact"
-            value={info.usage.memoryBytes}
-            max={info.usage.memoryLimitBytes}
-            valueText={formatBytes(info.usage.memoryBytes)}
-            detail={`of ${formatBytes(info.usage.memoryLimitBytes)}`}
-          />
-        </FieldGroup>
-      )}
+      <FieldGroup columns={2}>
+        <div className="sc-cfg-running__part">
+          <p className="sc-cfg-running__state">
+            <b>{info.state}</b>
+            {info.since && <span className="sc-cfg-hint">{info.since}</span>}
+          </p>
+          {info.facts.length > 0 && (
+            <Facts rows={info.facts.map(([k, v]) => [k, <span className="sc-cfg-mono">{v}</span>])} />
+          )}
+        </div>
+        {info.usage && (
+          <div className="sc-cfg-running__part">
+            <Meter
+              label="CPU"
+              variant="compact"
+              value={info.usage.cpuPercent}
+              max={info.usage.cores * 100}
+              valueText={`${String(Math.round(info.usage.cpuPercent * 10) / 10)}%`}
+              detail={`of ${String(info.usage.cores * 100)}%, 100% per core`}
+            />
+            <Meter
+              label="Memory"
+              variant="compact"
+              value={info.usage.memoryBytes}
+              max={info.usage.memoryLimitBytes}
+              valueText={formatBytes(info.usage.memoryBytes)}
+              detail={`of ${formatBytes(info.usage.memoryLimitBytes)}`}
+            />
+          </div>
+        )}
+      </FieldGroup>
     </div>
   );
 }

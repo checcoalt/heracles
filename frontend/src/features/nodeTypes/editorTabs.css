@@ -1,3 +1,27 @@
+/* Fields locked together, laid out as if the fieldset were not there. */
+.sc-mn-locked {
+  display: contents;
+}
+
+.sc-mn-dockerfile {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sc-mn-dockerfile__summary {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font: var(--type-code);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sc-mn-dockerfile__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 /* An action that belongs to the field above it, such as Upload under a disk picker. */
 .sc-mn-field-action {
   display: flex;

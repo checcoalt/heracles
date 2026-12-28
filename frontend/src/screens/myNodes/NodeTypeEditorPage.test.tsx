@@ -209,11 +209,7 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     const cleared = vi.fn();
     Object.defineProperty(input, 'value', { set: cleared, configurable: true });
     fireEvent.change(input, { target: { files: [new File(['FROM alpine'], 'Dockerfile')] } });
-    await waitFor(() => {
-      expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Dockerfile' }).value).toBe(
-        'FROM alpine',
-      );
-    });
+    await screen.findByText('FROM alpine, 1 line');
     expect(cleared).toHaveBeenCalledWith('');
   });
 

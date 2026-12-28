@@ -230,6 +230,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     onNameChange: () => undefined,
     onIdChange: () => undefined,
     files: ctx.files,
+    readOnly,
   };
 
   // The VM panels branch on the draft's runtime: give them a VM draft whatever the node.
@@ -238,10 +239,10 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     switch (id) {
       case 'overview':
         return (
-          <>
+          <div className="sc-cfg-tab">
             {deployed && <RunningSummary info={props.runtime} />}
             <OverviewTab {...section} />
-          </>
+          </div>
         );
       case 'interfaces':
         return <InterfacesTab {...section} />;
@@ -277,10 +278,12 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
         return (
           <div className="sc-cfg-tab">
             {panelOf('image', panel)}
-            {panelOf('execution', panel)}
-            {panelOf('storage', panel)}
-            <PublishedPorts {...panel} />
-            {panelOf('resources', panel)}
+            <fieldset disabled={readOnly} className="sc-cfg-tab">
+              {panelOf('execution', panel)}
+              {panelOf('storage', panel)}
+              <PublishedPorts {...panel} />
+              {panelOf('resources', panel)}
+            </fieldset>
           </div>
         );
       case 'security':
@@ -316,8 +319,8 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   };
 
   const body = (id: TabId) =>
-    // Overview, Interfaces and Network keep read-only navigation/inspection buttons operable while locked.
-    readOnly && id !== 'overview' && id !== 'interfaces' && id !== 'network' ? (
+    // These lock their own fields, and keep the buttons that only show something.
+    readOnly && !['overview', 'interfaces', 'network', 'container'].includes(id) ? (
       // Read only while locked: every control inside is disabled, the banner says why.
       <fieldset disabled className="sc-cfg-tab">
         {content(id)}

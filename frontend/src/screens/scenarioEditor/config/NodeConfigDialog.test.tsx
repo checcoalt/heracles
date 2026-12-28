@@ -1,5 +1,5 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -377,6 +377,63 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(configFromWire(next.wire).resolver).toBe('10.10.0.54');
   });
 
+  it('opens on closed interfaces, but for the one it was asked for', async () => {
+    const wire = create(NodeSchema, { runtime: 'image', interfaces: [{ name: 'eth1' }, { name: 'eth2' }] });
+    const interfaces = [
+      { name: 'eth1', medium: 'ethernet' as const, edge: 'top' as const },
+      { name: 'eth2', medium: 'ethernet' as const, edge: 'top' as const },
+    ];
+    const props = { node: { ...plc, wire, interfaces }, taken: new Set<string>(), ctx: CTX, onSave: vi.fn() };
+    const open = () =>
+      screen
+        .getAllByRole('group', { hidden: true })
+        .filter((g) => g instanceof HTMLDetailsElement)
+        .map((d) => d.open);
+    const { unmount } = render(<NodeConfigDialog {...props} onClose={() => undefined} />);
+    await userEvent.click(tab('Interfaces'));
+    expect(open()).toEqual([false, false]);
+    unmount();
+    render(<NodeConfigDialog {...props} initialInterface="eth2" onClose={() => undefined} />);
+    await userEvent.click(tab('Interfaces'));
+    expect(open()).toEqual([false, true]);
+  });
+
+  it('edits a Dockerfile in the code editor, and shows it when nothing can change', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const dockerfile = 'FROM alpine:3.20\nRUN true';
+    const wire = create(NodeSchema, {
+      runtime: 'image',
+      image: { source: { case: 'build', value: { dockerfile } } },
+    });
+    const props = { node: { ...plc, wire }, taken: new Set<string>(), ctx: CTX, onSave };
+    const { unmount } = render(<NodeConfigDialog {...props} onClose={() => undefined} />);
+    await user.click(tab('Container'));
+    screen.getByText('FROM alpine:3.20, 2 lines');
+    await user.click(screen.getByRole('button', { name: 'Edit Dockerfile', hidden: true }));
+    await user.type(screen.getByRole('textbox', { name: 'Dockerfile', hidden: true }), '{Enter}CMD sh');
+    const [close] = within(screen.getByRole('dialog', { name: 'Dockerfile', hidden: true })).getAllByRole(
+      'button',
+      { name: 'Close', hidden: true },
+    );
+    if (!close) throw new Error('the editor does not close');
+    await user.click(close);
+    screen.getByText('FROM alpine:3.20, 3 lines');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.wire.image?.source.value).toMatchObject({ dockerfile: `${dockerfile}\nCMD sh` });
+    unmount();
+
+    render(<NodeConfigDialog {...props} locked="Stop it first." onClose={() => undefined} />);
+    await user.click(tab('Container'));
+    expect(screen.queryByRole('button', { name: 'Load from file', hidden: true })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'View Dockerfile', hidden: true }));
+    expect(screen.queryByRole('textbox', { name: 'Dockerfile', hidden: true })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Dockerfile', hidden: true }).textContent).toContain(
+      'RUN true',
+    );
+  });
+
   it('edits a variable of several lines without joining them', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
@@ -478,11 +535,16 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.click(tab('Container'));
     screen.getByDisplayValue('debian:12');
     screen.getByDisplayValue('nmap');
-    expect(screen.queryByRole('textbox', { name: 'Dockerfile', hidden: true })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Dockerfile', hidden: true })).toBeNull();
     await user.click(screen.getByRole('radio', { name: /^Dockerfile/, hidden: true }));
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     expect(onSave).not.toHaveBeenCalled();
     screen.getByText('Write the Dockerfile, or load one from a file.');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Write Dockerfile', hidden: true }),
+      );
+    });
   });
 
   it.each(['network', 'proxy', 'dns'])('offers no image to a %s node', async (runtime) => {

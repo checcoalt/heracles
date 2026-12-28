@@ -1,6 +1,5 @@
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import {
-  Button,
   Checkbox,
   Combobox,
   EntryList,
@@ -17,7 +16,6 @@ import {
   type EntryTableColumn,
   type EntryTableRow,
 } from '../../components';
-import { UploadIcon } from '../../icons';
 import { ALL_CAPABILITIES, shortHint } from './capabilities';
 import {
   errorColumn,
@@ -33,6 +31,7 @@ import { formatBytes } from '../../format/bytes';
 import { useVmImageChoices } from './vmImageChoices';
 import type { Draft, Egress, ImageSource, ImageSpec, VmSpec, VmTraits } from './types';
 import { defaultCpuModel } from './vmTraits';
+import { DockerfileField } from './DockerfileField';
 import './editorTabs.css';
 
 /** What every tab panel gets from the editor. */
@@ -51,6 +50,8 @@ export interface PanelProps {
   onIdChange: (id: string) => void;
   /** The scenario's files, to pick from; none for a type, whose scenarios each have their own. */
   files?: readonly string[];
+  /** Nothing can change now. */
+  readOnly?: boolean;
 }
 
 /** A field wrapper the error summary can find and focus by key. */
@@ -249,78 +250,57 @@ function Packages(p: PanelProps & { ownBase: boolean }) {
 /** The image source: a registry reference, a Dockerfile, which can be loaded from a file, or a package list. */
 function ImageTab(p: PanelProps) {
   const i = p.draft.image;
-  const file = useRef<HTMLInputElement>(null);
   const sources = imageSources(i.wireRuntime);
   if (sources.length === 0)
     return <p className="hs-field__hint">It runs the image of Heracles, which cannot be changed.</p>;
   return (
     <>
-      {sources.length > 1 && (
-        <RadioGroup
-          legend="Source"
-          inline
-          value={i.source}
-          options={sources.map((value) => ({ value, ...SOURCE_CHOICES[value] }))}
-          onChange={(v) => {
-            setImage(p, { source: v as ImageSource });
-          }}
-        />
-      )}
-      {i.source === 'packages' && <Packages {...p} ownBase={sources.length > 1} />}
-      {i.source === 'ref' && (
-        <At k="image.ref">
-          <TextField
-            label="Image"
-            mono
-            value={i.ref}
-            placeholder="e.g. registry/name:tag"
-            hint="A tag or a digest; without one, latest is pulled."
-            error={p.errorOf('image.ref')}
-            onChange={(e) => {
-              setImage(p, { ref: e.target.value });
-            }}
-            onBlur={() => {
-              p.blur('image.ref');
+      <fieldset disabled={p.readOnly} className="sc-mn-locked">
+        {sources.length > 1 && (
+          <RadioGroup
+            legend="Source"
+            inline
+            value={i.source}
+            options={sources.map((value) => ({ value, ...SOURCE_CHOICES[value] }))}
+            onChange={(v) => {
+              setImage(p, { source: v as ImageSource });
             }}
           />
-        </At>
-      )}
+        )}
+        {i.source === 'packages' && <Packages {...p} ownBase={sources.length > 1} />}
+        {i.source === 'ref' && (
+          <At k="image.ref">
+            <TextField
+              label="Image"
+              mono
+              value={i.ref}
+              placeholder="e.g. registry/name:tag"
+              hint="A tag or a digest; without one, latest is pulled."
+              error={p.errorOf('image.ref')}
+              onChange={(e) => {
+                setImage(p, { ref: e.target.value });
+              }}
+              onBlur={() => {
+                p.blur('image.ref');
+              }}
+            />
+          </At>
+        )}
+      </fieldset>
+      {/* A locked Dockerfile can still be read. */}
       {i.source === 'dockerfile' && (
         <At k="image.dockerfile">
-          <Textarea
-            label="Dockerfile"
-            mono
-            rows={14}
+          <DockerfileField
             value={i.dockerfile}
             error={p.errorOf('image.dockerfile')}
-            onChange={(e) => {
-              setImage(p, { dockerfile: e.target.value });
+            readOnly={p.readOnly ?? false}
+            onChange={(dockerfile) => {
+              setImage(p, { dockerfile });
             }}
             onBlur={() => {
               p.blur('image.dockerfile');
             }}
           />
-          <div className="sc-mn-field-action">
-            <Button
-              label="Load from file"
-              icon={UploadIcon}
-              variant="ghost"
-              size="sm"
-              onClick={() => file.current?.click()}
-            />
-            <input
-              ref={file}
-              type="file"
-              hidden
-              onChange={(e) => {
-                void e.target.files?.[0]?.text().then((dockerfile) => {
-                  setImage(p, { dockerfile });
-                });
-                // So that the same file, edited, can be chosen again.
-                e.target.value = '';
-              }}
-            />
-          </div>
         </At>
       )}
     </>

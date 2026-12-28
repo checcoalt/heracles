@@ -168,6 +168,7 @@ test('Configure link opens the link fields in the card, saved with the node', as
   await page.locator('[data-node="plc-1"] .sc-topo-node__body').dblclick();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('tab', { name: 'Interfaces' }).click();
+  await dialog.locator('summary', { hasText: 'eth1' }).click();
   const toggle = dialog.getByRole('button', { name: 'Configure link' }).first();
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
