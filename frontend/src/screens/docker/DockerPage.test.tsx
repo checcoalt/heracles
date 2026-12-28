@@ -33,10 +33,25 @@ async function openMenu(row: string) {
   return within(menu);
 }
 
-/** The table of the open tab. */
-const table = () => screen.getByRole('table');
+/** The list of the open tab, its last table: Images has the ones of Heracles above. */
+const table = () => {
+  const list = screen.getAllByRole('table').at(-1);
+  if (!list) throw new Error('no table');
+  return list;
+};
 
 describe('DockerPage', { timeout: 20_000 }, () => {
+  it('tells which of the images of Heracles are built, above every image', async () => {
+    const images = SAMPLE_INVENTORY.images.filter((i) => !i.tags.includes('heracles/network:latest'));
+    renderPage({ load: () => Promise.resolve({ ...SAMPLE_INVENTORY, images }) }, '/docker?tab=images');
+    const own = await screen.findByRole('table', { name: /Images of Heracles/ });
+    const row = (name: RegExp) => within(own).getByRole('row', { name });
+    expect(within(row(/node-runner/)).getByText('Built')).toBeTruthy();
+    expect(within(row(/network/)).getByText('Not built')).toBeTruthy();
+    expect(within(row(/network/)).getByText('Built by the first deploy that needs it')).toBeTruthy();
+    expect(within(own).getAllByRole('row')).toHaveLength(5);
+  });
+
   it('shows the space used and the containers, largest first', async () => {
     renderPage();
     expect(await screen.findByText(/used, of which .* reclaimable/)).toBeTruthy();
@@ -54,7 +69,7 @@ describe('DockerPage', { timeout: 20_000 }, () => {
 
   it('keeps the tab and its filters in the address, for Back and for a link', async () => {
     renderPage({}, '/docker?tab=images&state=unused');
-    await screen.findByRole('table');
+    await screen.findByRole('table', { name: 'Images' });
     expect(screen.getByRole('tab', { name: /Images/ }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('combobox', { name: 'Use' })).toHaveProperty('value', 'unused');
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'he');

@@ -335,6 +335,10 @@ const ANSWERS: Record<string, Stub> = {
       running: {
         values: {
           'deployment.stop_timeout': '5s',
+          'deployment.images.runner.image': 'heracles/node-runner:latest',
+          'deployment.images.openplc.image': 'heracles/openplc-runner:latest',
+          'deployment.images.network.image': 'heracles/network:latest',
+          'deployment.images.qemu.image': 'heracles/qemu-runner:latest',
           'deployment.pull_always': 'true',
           'logging.level': 'info',
         },

@@ -4,6 +4,7 @@ import {
   type DiskSpace,
   type DockerInventory,
   type DockerKind,
+  type OwnImageId,
   type PruneResult,
 } from '../screens/docker/types';
 import { ConnectError } from '@connectrpc/connect';
@@ -35,6 +36,9 @@ const KIND: Record<DockerKind, DockerResourceKind> = {
   networks: DockerResourceKind.NETWORKS,
 };
 
+/** The images Heracles builds, in the order the page lists them. */
+const OWN_IMAGES: readonly OwnImageId[] = ['runner', 'openplc', 'network', 'qemu'];
+
 /** A Docker timestamp, in seconds since the epoch, as ISO 8601. */
 function isoSeconds(seconds: bigint): string {
   return new Date(Number(seconds) * 1000).toISOString();
@@ -47,9 +51,13 @@ function spaceFromWire(s: DockerSpace | undefined): DiskSpace {
 
 /**
  * The host's Docker resources as the page reads them. A resource names its scenario, and a
- * container its node, only when it belongs to one of this Heracles: an empty name stays absent.
+ * container its node, only when it belongs to one of this Heracles: an empty name stays absent. `config`
+ * is the running configuration, which names the images Heracles builds.
  */
-export function inventoryFromWire(r: ListDockerResourcesResponse): DockerInventory {
+export function inventoryFromWire(
+  r: ListDockerResourcesResponse,
+  config: Readonly<Record<string, string>>,
+): DockerInventory {
   return {
     containers: r.containers.map((c) => ({
       id: c.id,
@@ -72,6 +80,10 @@ export function inventoryFromWire(r: ListDockerResourcesResponse): DockerInvento
       isHeracles: i.isHeracles,
       inUse: i.inUse,
     })),
+    ownImages: OWN_IMAGES.flatMap((id) => {
+      const ref = config[`deployment.images.${id}.image`];
+      return ref ? [{ id, ref }] : [];
+    }),
     volumes: r.volumes.map((v) => ({
       name: v.name,
       driver: v.driver,
@@ -112,7 +124,11 @@ export const dockerApi = {
    */
   load: async (): Promise<DockerInventory> => {
     try {
-      return inventoryFromWire(await controlClient.listDockerResources({}));
+      const [resources, settings] = await Promise.all([
+        controlClient.listDockerResources({}),
+        controlClient.getConfig({}),
+      ]);
+      return inventoryFromWire(resources, settings.config?.running?.values ?? {});
     } catch (e) {
       if (dockerIsDown(e)) throw new DockerUnreachableError(e.rawMessage);
       throw toApiError(e);

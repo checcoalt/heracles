@@ -46,7 +46,12 @@ describe('inventoryFromWire', () => {
         imageSpace: { sizeBytes: 900n, reclaimableBytes: 100n },
         buildCacheSpace: { sizeBytes: 500n, reclaimableBytes: 200n },
       }),
+      { 'deployment.images.network.image': 'mine/net:2', 'deployment.images.runner.image': 'heracles/node' },
     );
+    expect(inv.ownImages).toEqual([
+      { id: 'runner', ref: 'heracles/node' },
+      { id: 'network', ref: 'mine/net:2' },
+    ]);
     expect(inv.containers[0]).toMatchObject({
       id: 'c1',
       state: 'running',
@@ -71,6 +76,7 @@ describe('inventoryFromWire', () => {
   it('shows a container state it does not know as stopped, and an absent total as zero', () => {
     const inv = inventoryFromWire(
       create(ListDockerResourcesResponseSchema, { containers: [{ id: 'c', state: 'hibernating' }] }),
+      {},
     );
     expect(inv.containers[0]?.state).toBe('exited');
     expect(inv.volumeSpace).toEqual({ sizeBytes: 0, reclaimableBytes: 0 });

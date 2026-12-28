@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   containerStatus,
   imageLabel,
+  imageOf,
   isDangling,
   matches,
   ownedBy,
@@ -10,7 +11,7 @@ import {
   summarize,
 } from './inventory';
 import { SAMPLE_INVENTORY } from './sampleInventory';
-import type { HostContainer } from './types';
+import type { HostContainer, HostImage } from './types';
 
 const GIB = 1024 ** 3;
 
@@ -22,6 +23,18 @@ describe('inventory', () => {
     expect(s.images).toMatchObject({ count: 8, prunable: 3 });
     expect(s.networks).toMatchObject({ count: 11, sizeBytes: null, reclaimableBytes: null, prunable: 2 });
     expect(s.buildCache).toMatchObject({ prunable: null, reclaimableBytes: 11.1 * GIB });
+  });
+
+  it('finds the image a reference names, latest when it names no tag', () => {
+    const { images } = SAMPLE_INVENTORY;
+    const [qemu] = images;
+    const mine = { ...images[1], id: 'mine', tags: ['localhost:5000/net:latest'] } as HostImage;
+    expect(imageOf('heracles/qemu-runner:latest', images)).toBe(qemu);
+    expect(imageOf('heracles/qemu-runner', images)).toBe(qemu);
+    expect(imageOf('localhost:5000/net', [mine])).toBe(mine);
+    // Docker lists an image of its own registry without the registry.
+    expect(imageOf('docker.io/heracles/qemu-runner:latest', images)).toBe(qemu);
+    expect(imageOf('heracles/qemu-runner:2', images)).toBeUndefined();
   });
 
   it("takes the sizes from the daemon's totals, not from the sum of the rows", () => {

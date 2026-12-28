@@ -18,11 +18,19 @@ import {
   type UsageSegment,
 } from '../../components';
 import { formatBytes } from '../../format/bytes';
+import { count as plural } from '../../format/plural';
 import { BoxesIcon, DockerLogo, RefreshIcon, ScenariosIcon, SearchIcon, TrashIcon } from '../../icons';
-import { containerColumns, IMAGE_COLUMNS, networkColumns, VOLUME_COLUMNS } from './columns';
+import {
+  containerColumns,
+  IMAGE_COLUMNS,
+  networkColumns,
+  OWN_IMAGE_COLUMNS,
+  VOLUME_COLUMNS,
+} from './columns';
 import { BulkRemoveDialog, CleanUpDialog, RemoveResourceDialog, type RemoveTarget } from './dialogs';
 import {
   imageLabel,
+  imageOf,
   isDangling,
   isStopped,
   KIND_TEXT,
@@ -351,7 +359,7 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
           defaultSort={{ column: opts.sort, direction: opts.sort === 'size' ? 'descending' : 'ascending' }}
           countLabel={(n) =>
             n === rows.length
-              ? `${String(n)} ${noun}`
+              ? plural(n, one, noun)
               : `Showing ${String(n)} of ${String(rows.length)} ${noun}`
           }
           selected={selected}
@@ -418,6 +426,7 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
   const data = inv ?? {
     containers: [],
     images: [],
+    ownImages: [],
     volumes: [],
     networks: [],
   };
@@ -450,6 +459,18 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
     },
   });
 
+  // Those Heracles runs its nodes from, built or not, then every image of the host.
+  const ownImages = (
+    <Table
+      caption="Images of Heracles"
+      columns={OWN_IMAGE_COLUMNS}
+      rows={data.ownImages.map((o) => ({ ...o, image: imageOf(o.ref, data.images) }))}
+      rowId={(o) => o.id}
+      rowName={(o) => o.ref}
+      state={loading ? 'loading' : 'ready'}
+    />
+  );
+
   const images = panel<HostImage>('images', data.images, IMAGE_COLUMNS, {
     rowId: (i) => i.id,
     rowName: imageLabel,
@@ -480,6 +501,13 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
           ]
         : [],
   });
+
+  const imagesTab = (
+    <div className="sc-docker-images">
+      {ownImages}
+      {images}
+    </div>
+  );
 
   const volumes = panel<HostVolume>('volumes', data.volumes, VOLUME_COLUMNS, {
     rowId: (v) => v.name,
@@ -620,7 +648,7 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
         onSelect={openTab}
         tabs={[
           { id: 'containers', label: 'Containers', ...count('containers'), panel: containers },
-          { id: 'images', label: 'Images', ...count('images'), panel: images },
+          { id: 'images', label: 'Images', ...count('images'), panel: imagesTab },
           { id: 'buildCache', label: 'Build cache', panel: buildCache },
           { id: 'volumes', label: 'Volumes', ...count('volumes'), panel: volumes },
           { id: 'networks', label: 'Networks', ...count('networks'), panel: networks },
