@@ -742,6 +742,7 @@ func TestDeleteObservedRuns(t *testing.T) {
 	root := t.TempDir()
 	imageScenario(t, root)
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
+	shutdownAtCleanup(t, o)
 	ctx := context.Background()
 	open := func(age time.Duration) ObservedRunRef {
 		run, err := observer.Open(ctx, filepath.Join(root, "demo"), "demo", nil, time.Now().Add(-age), 1<<20)
