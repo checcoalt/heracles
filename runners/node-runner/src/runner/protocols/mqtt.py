@@ -44,7 +44,6 @@ import pysparkplug as spb
 from runner.process_memory import PointSample, SignalValue
 from runner.protocols.backend import IoBackend, PointRef, SignalDType, coerce
 from runner.protocols.base import (
-    DEFAULT_INTERVAL,
     Faults,
     IpMedium,
     ProtocolStack,
@@ -53,11 +52,6 @@ from runner.protocols.base import (
 )
 
 _logger = logging.getLogger(__name__)
-
-#: The payload formats a client speaks.
-FORMATS = ("plain", "json", "sparkplug")
-#: A Sparkplug client's part: an edge node or a host application.
-SPARKPLUG_ROLES = ("edge", "host")
 
 #: The types an address may declare, each with its backend type and Sparkplug datatype.
 _TYPES: dict[str, tuple[SignalDType, spb.DataType]] = {
@@ -77,9 +71,6 @@ _REBIRTH = "Node Control/Rebirth"
 _BD_SEQ = "bdSeq"
 #: How long a client's connect may block before the cycle gives up.
 _CONNECT_TIMEOUT = 5.0
-
-#: The MQTT versions a client speaks, by name; the first is the default.
-PROTOCOL_VERSIONS = ("3.1.1", "5")
 
 #: The numbers taken for milliseconds since the epoch, the years 1973 to 5138:
 #: a present time in seconds is far below, one in microseconds far above.
@@ -383,25 +374,16 @@ def _terminate(process: subprocess.Popen[bytes]) -> None:
 class MqttSession:
     """A client's session settings: identity, credentials, quality of service, retention.
 
-    ``version`` is the MQTT version the client speaks, one of :data:`PROTOCOL_VERSIONS`.
+    ``version`` is the MQTT version the client speaks, ``3.1.1`` or ``5``.
     """
 
     client_id: str
+    qos: int
+    retain: bool
+    keepalive: int
+    version: str
     username: str = ""
     password: str = ""
-    qos: int = 0
-    retain: bool = True
-    keepalive: int = 60
-    version: str = PROTOCOL_VERSIONS[0]
-
-    def __post_init__(self) -> None:
-        """Refuse an MQTT version no client speaks.
-
-        Raises:
-            ValueError: if ``version`` is not one of :data:`PROTOCOL_VERSIONS`.
-        """
-        if self.version not in PROTOCOL_VERSIONS:
-            raise ValueError(f"MQTT version {self.version!r} is not 3.1.1 or 5")
 
 
 def _reason_code(rc: object) -> int:
@@ -431,18 +413,15 @@ class MqttClientStack(ProtocolStack):
         signals: Mapping[str, str],
         *,
         session: MqttSession,
-        fmt: str = FORMATS[0],
-        interval: float = DEFAULT_INTERVAL,
+        fmt: str,
+        interval: float,
         refresh_interval: float = 0.0,
     ) -> None:
         """Wire the client to its broker, backend, points, session and payload format.
 
         Raises:
-            ValueError: if an address is malformed, a topic is mapped twice, or
-                the format is not plain or json.
+            ValueError: if an address is malformed or a topic is mapped twice.
         """
-        if fmt not in FORMATS[:2]:
-            raise ValueError(f"format {fmt!r} is not plain or json")
         self._endpoint = endpoint
         self._backend = backend
         self._points = {name: _parse_point(addr) for name, addr in signals.items()}
@@ -456,8 +435,6 @@ class MqttClientStack(ProtocolStack):
         self._fmt = fmt
         self._interval = interval
         self._published: dict[str, SignalValue] = {}
-        if not math.isfinite(refresh_interval) or refresh_interval < 0:
-            raise ValueError("refresh_interval must be finite and non-negative")
         self._refresh_interval = refresh_interval
         self._published_at: dict[str, float] = {}
         self._faults = Faults("mqtt")
@@ -773,7 +750,7 @@ class SparkplugStack(ProtocolStack):
         *,
         identity: SparkplugIdentity,
         session: MqttSession,
-        interval: float = DEFAULT_INTERVAL,
+        interval: float,
     ) -> None:
         """Wire the stack to its broker, backend, metrics, namespace and session.
 

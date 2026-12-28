@@ -18,7 +18,9 @@ import paho.mqtt.client as paho
 import pysparkplug as spb
 import pytest
 
-from runner.node import NodeError, _build_stack
+import stacks
+from descriptors import bind
+from runner.node import _build_stack
 from runner.process_memory import PointSample, ProcessMemory
 from runner.protocols import mqtt
 from runner.protocols.backend import ProcessMemoryBackend
@@ -26,7 +28,6 @@ from runner.protocols.base import Faults, IpMedium
 from runner.protocols.mqtt import (
     MqttBrokerStack,
     MqttClientStack,
-    MqttSession,
     SparkplugIdentity,
     SparkplugStack,
     _metric,
@@ -38,7 +39,6 @@ from runner.protocols.mqtt import (
     mosquitto_config,
     mosquitto_password_line,
 )
-from runner.spec import ProtocolBinding
 
 #: Marks a test running the real broker program, which the runner image ships.
 needs_mosquitto = pytest.mark.skipif(
@@ -144,11 +144,11 @@ def test_json_carries_a_non_finite_value_as_null(value: float) -> None:
 def test_a_point_never_written_is_not_published() -> None:
     """A topic appears with the node's first value, not with a zero nobody measured."""
     memory = ProcessMemory()
-    stack = MqttClientStack(
+    stack = stacks.mqtt(
         IpMedium("client", "127.0.0.1", 1),
         ProcessMemoryBackend(memory),
         {"level": "level", "flow": "flow"},
-        session=MqttSession("node"),
+        session=stacks.mqtt_session("node"),
     )
     client = Mock()
     client.publish.return_value.rc = 0
@@ -182,7 +182,7 @@ def test_a_host_logs_an_edge_nodes_death_and_return(caplog: pytest.LogCaptureFix
     """Only the death of the session it follows counts; an old session's will comes too late."""
     host = _sparkplug(1, ProcessMemory(), {"level": "Level:float:output"}, "host", "scada")
     edge = _sparkplug(1, ProcessMemory(), {"level": "Level:float"}, "edge", "edge1")
-    client = _SparkplugClient(MqttSession("host"), host._faults)
+    client = _SparkplugClient(stacks.mqtt_session("host"), host._faults)
 
     def birth(bd_seq: int) -> None:
         metrics = (_metric("bdSeq", spb.DataType.INT64, bd_seq),)
@@ -218,12 +218,12 @@ def test_a_host_that_missed_the_births_believes_any_death(caplog: pytest.LogCapt
 def test_client_survives_a_bad_message(fmt: str, payload: bytes) -> None:
     """A payload an int point cannot hold is dropped, and the next one is still received."""
     memory = ProcessMemory()
-    stack = MqttClientStack(
+    stack = stacks.mqtt(
         IpMedium("client", "127.0.0.1", 1),
         ProcessMemoryBackend(memory),
         {"count": "plant/count:int32:output"},
         fmt=fmt,
-        session=MqttSession("c"),
+        session=stacks.mqtt_session("c"),
     )
     message = paho.MQTTMessage(topic=b"plant/count")
     message.payload = payload
@@ -234,17 +234,13 @@ def test_client_survives_a_bad_message(fmt: str, payload: bytes) -> None:
     assert memory.get("count") == 7
 
 
-def test_client_rejects_a_bad_format_or_a_topic_mapped_twice() -> None:
-    """Only plain and json are topic formats, and two outputs cannot share a topic."""
+def test_client_rejects_a_topic_mapped_twice() -> None:
+    """Two outputs cannot share a topic."""
     backend = ProcessMemoryBackend(ProcessMemory())
     endpoint = IpMedium("client", "127.0.0.1", 1883)
-    session = MqttSession("c")
-    with pytest.raises(ValueError, match="format"):
-        MqttClientStack(endpoint, backend, {}, session=session, fmt="sparkplug")
+    session = stacks.mqtt_session("c")
     with pytest.raises(ValueError, match="mapped twice"):
-        MqttClientStack(
-            endpoint, backend, {"a": "t:output", "b": "t:int32:output"}, session=session
-        )
+        stacks.mqtt(endpoint, backend, {"a": "t:output", "b": "t:int32:output"}, session=session)
 
 
 @pytest.mark.parametrize("acknowledged", [False, True], ids=["pending-connack", "lost-session"])
@@ -256,11 +252,11 @@ def test_client_leaves_pending_or_lost_session_to_network_loop(
     monkeypatch.setattr(mqtt, "_paho_client", lambda _session: client)
     monkeypatch.setattr("runner.protocols.base.PeriodicThread", MagicMock())
     monkeypatch.setattr(mqtt, "_CONNECT_TIMEOUT", 0)
-    stack = MqttClientStack(
+    stack = stacks.mqtt(
         IpMedium("client", "127.0.0.1", 1883),
         ProcessMemoryBackend(ProcessMemory()),
         {},
-        session=MqttSession("reconnect-regression"),
+        session=stacks.mqtt_session("reconnect-regression"),
     )
     stack.start()
     try:
@@ -295,11 +291,11 @@ def test_client_retries_initial_failure_before_network_loop_starts(
     monkeypatch.setattr(mqtt, "_paho_client", lambda _session: client)
     monkeypatch.setattr("runner.protocols.base.PeriodicThread", MagicMock())
     monkeypatch.setattr(mqtt, "_CONNECT_TIMEOUT", 0)
-    stack = MqttClientStack(
+    stack = stacks.mqtt(
         IpMedium("client", "127.0.0.1", 1883),
         ProcessMemoryBackend(ProcessMemory()),
         {},
-        session=MqttSession("initial-retry-regression"),
+        session=stacks.mqtt_session("initial-retry-regression"),
     )
     stack.start()
     try:
@@ -334,11 +330,11 @@ def _client(
 ) -> MqttClientStack:
     """Return a 0.05 s plain client on the loopback broker."""
     fmt = str(session.pop("fmt", "plain"))
-    return MqttClientStack(
+    return stacks.mqtt(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(memory),
         signals,
-        session=MqttSession(**session),  # type: ignore[arg-type]
+        session=stacks.mqtt_session(**session),  # type: ignore[arg-type]
         fmt=fmt,
         interval=0.05,
     )
@@ -604,13 +600,6 @@ def test_broker_config_and_password_file() -> None:
     )
 
 
-def test_session_refuses_an_unknown_mqtt_version() -> None:
-    """Only 3.1.1 and 5 are spoken."""
-    assert MqttSession("c").version == "3.1.1"
-    with pytest.raises(ValueError, match=r"is not 3\.1\.1 or 5"):
-        MqttSession("c", version="4")
-
-
 def _sparkplug(
     port: int,
     memory: ProcessMemory,
@@ -621,12 +610,12 @@ def _sparkplug(
     version: str = "3.1.1",
 ) -> SparkplugStack:
     """Return a 0.05 s Sparkplug stack for the plant/edge1 namespace on the loopback broker."""
-    return SparkplugStack(
+    return stacks.sparkplug(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(memory),
         signals,
         identity=SparkplugIdentity(role, "plant", "edge1", device_id=device, host_id="scada"),
-        session=MqttSession(client_id, version=version),
+        session=stacks.mqtt_session(client_id, version=version),
         interval=0.05,
     )
 
@@ -737,18 +726,14 @@ def test_sparkplug_stack_rejects_a_metric_mapped_twice_or_reserved() -> None:
 
 
 def test_build_stack_passes_the_mqtt_version_to_the_client() -> None:
-    """A client binding speaks the configured version, 3.1.1 when none is set."""
+    """A client binding speaks the version its config names."""
     backend = ProcessMemoryBackend(ProcessMemory())
     config = {"host": "broker", "port": "1883", "client_id": "c"}
-    default = _build_stack(ProtocolBinding("mqtt", "client", config, {}), backend)
-    chosen = _build_stack(
-        ProtocolBinding("mqtt", "client", {**config, "version": "5"}, {}), backend
-    )
+    default = _build_stack(bind("mqtt", "client", config, {}), backend)
+    chosen = _build_stack(bind("mqtt", "client", {**config, "version": "5"}, {}), backend)
     assert isinstance(default, MqttClientStack) and isinstance(chosen, MqttClientStack)
     assert default._session.version == "3.1.1"
     assert chosen._session.version == "5"
-    with pytest.raises(NodeError, match=r"3\.1\.1 or 5"):
-        _build_stack(ProtocolBinding("mqtt", "client", {**config, "version": "4"}, {}), backend)
 
 
 def _stderr_writer(script: str) -> subprocess.Popen[bytes]:
@@ -867,7 +852,7 @@ def test_sparkplug_publishes_an_integer_past_its_type_at_the_limit() -> None:
 
 def test_sparkplug_client_survives_a_malformed_message() -> None:
     """A payload that is not Sparkplug is dropped, and the next one is still handed over."""
-    client = mqtt._SparkplugClient(MqttSession("host"), Faults("mqtt"))
+    client = mqtt._SparkplugClient(stacks.mqtt_session("host"), Faults("mqtt"))
     received: list[spb.Message] = []
     topic = spb.Topic.from_str("spBv1.0/plant/NDATA/edge1")
     client.subscribe(topic, spb.QoS.AT_MOST_ONCE, lambda _client, m: received.append(m))

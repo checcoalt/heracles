@@ -12,12 +12,12 @@ from collections.abc import Callable
 
 import pytest
 
+import stacks
 from runner import medium as medium_module
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import PointRef, ProcessMemoryBackend
 from runner.protocols.canopen_stack import (
     CanMedium,
-    CanopenStack,
     _connect,
     _parse_address,
 )
@@ -148,7 +148,7 @@ def test_connect_skips_interface_wait_for_virtual_bustype(
 def test_start_is_idempotent_and_stop_safe() -> None:
     """A slave stack starts once and stops cleanly, even called twice."""
     medium = CanMedium("slave", f"vt-{uuid.uuid4()}", node_id=1, bustype="virtual")
-    stack = CanopenStack(medium, ProcessMemoryBackend(ProcessMemory()), {})
+    stack = stacks.canopen(medium, ProcessMemoryBackend(ProcessMemory()), {})
     stack.start()
     assert stack.is_running
     stack.start()  # idempotent
@@ -179,7 +179,7 @@ def test_slave_publishes_to_master() -> None:
     slave_memory = ProcessMemory()
     slave_memory.write("level", 4.2)
     slave_memory.write("setpoint", 7.5)
-    slave = CanopenStack(
+    slave = stacks.canopen(
         CanMedium("slave", channel, node_id=2, bustype="virtual"),
         ProcessMemoryBackend(slave_memory),
         signals,
@@ -187,7 +187,7 @@ def test_slave_publishes_to_master() -> None:
     )
 
     master_memory = ProcessMemory()
-    master = CanopenStack(
+    master = stacks.canopen(
         CanMedium("master", channel, node_id=2, bustype="virtual"),
         ProcessMemoryBackend(master_memory),
         signals,
@@ -214,14 +214,14 @@ def test_slave_rejects_an_address_naming_a_node_id() -> None:
     """A slave address must not name a node id -- it only describes its own OD."""
     medium = CanMedium("slave", f"vt-{uuid.uuid4()}", node_id=1, bustype="virtual")
     with pytest.raises(ValueError, match="must not name a node id"):
-        CanopenStack(medium, ProcessMemoryBackend(ProcessMemory()), {"level": "sdo:2:0x2000"})
+        stacks.canopen(medium, ProcessMemoryBackend(ProcessMemory()), {"level": "sdo:2:0x2000"})
 
 
 def test_slave_output_point_follows_the_backend_until_a_master_writes() -> None:
     """A setpoint the node holds is served from the start; a master's write reaches the node."""
     memory = ProcessMemory()
     memory.write("setpoint", 5.1)
-    stack = CanopenStack(
+    stack = stacks.canopen(
         CanMedium("slave", f"vt-{uuid.uuid4()}", node_id=3, bustype="virtual"),
         ProcessMemoryBackend(memory),
         {"setpoint": "sdo:0x2000:output"},
@@ -255,7 +255,7 @@ def test_master_writes_output_point_to_slave() -> None:
     signals = {"setpoint": "sdo:0x2000:output"}
 
     slave_memory = ProcessMemory()
-    slave = CanopenStack(
+    slave = stacks.canopen(
         CanMedium("slave", channel, node_id=3, bustype="virtual"),
         ProcessMemoryBackend(slave_memory),
         signals,
@@ -264,7 +264,7 @@ def test_master_writes_output_point_to_slave() -> None:
 
     master_memory = ProcessMemory()
     master_memory.write("setpoint", 12.5)
-    master = CanopenStack(
+    master = stacks.canopen(
         CanMedium("master", channel, node_id=3, bustype="virtual"),
         ProcessMemoryBackend(master_memory),
         signals,
@@ -290,7 +290,7 @@ def test_master_polls_multiple_targets_from_one_binding() -> None:
 
     slave_a_memory = ProcessMemory()
     slave_a_memory.write("level_a", 1.5)
-    slave_a = CanopenStack(
+    slave_a = stacks.canopen(
         CanMedium("slave", channel, node_id=4, bustype="virtual"),
         ProcessMemoryBackend(slave_a_memory),
         {"level_a": "sdo:0x2000"},
@@ -299,7 +299,7 @@ def test_master_polls_multiple_targets_from_one_binding() -> None:
 
     slave_b_memory = ProcessMemory()
     slave_b_memory.write("level_b", 2.5)
-    slave_b = CanopenStack(
+    slave_b = stacks.canopen(
         CanMedium("slave", channel, node_id=5, bustype="virtual"),
         ProcessMemoryBackend(slave_b_memory),
         {"level_b": "sdo:0x2000"},
@@ -307,7 +307,7 @@ def test_master_polls_multiple_targets_from_one_binding() -> None:
     )
 
     master_memory = ProcessMemory()
-    master = CanopenStack(
+    master = stacks.canopen(
         CanMedium("master", channel, node_id=99, bustype="virtual"),
         ProcessMemoryBackend(master_memory),
         {"level_a": "sdo:4:0x2000", "level_b": "sdo:5:0x2000"},
@@ -334,7 +334,7 @@ def test_a_restarted_slave_serves_the_nodes_value_again() -> None:
     """The fresh Object Dictionary of a second start is no master's write."""
     memory = ProcessMemory()
     memory.write("setpoint", 5.0)
-    stack = CanopenStack(
+    stack = stacks.canopen(
         CanMedium("slave", f"vt-{uuid.uuid4()}", node_id=3, bustype="virtual"),
         ProcessMemoryBackend(memory),
         {"setpoint": "sdo:0x2000:output"},
@@ -352,7 +352,7 @@ def test_slave_starts_with_a_value_past_real32() -> None:
     """A value REAL32 cannot hold is served as infinity, not a failed start."""
     memory = ProcessMemory()
     memory.write("level", 1e39)
-    stack = CanopenStack(
+    stack = stacks.canopen(
         CanMedium("slave", f"vt-{uuid.uuid4()}", node_id=3, bustype="virtual"),
         ProcessMemoryBackend(memory),
         {"level": "sdo:0x2000"},

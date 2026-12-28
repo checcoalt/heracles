@@ -49,7 +49,6 @@ from runner.process_memory import SignalValue
 from runner.protocols.backend import IoBackend, PointRef, SignalDType
 from runner.protocols.base import (
     DEFAULT_DIRECTION,
-    DEFAULT_INTERVAL,
     DIRECTIONS,
     LOOP_TIMEOUT,
     EventLoopThread,
@@ -79,8 +78,6 @@ _EVENT_CLASS = {
 }
 #: A DNP3 point index is 16 bits.
 _MAX_INDEX = 65535
-#: The ways a master issues a command.
-COMMAND_MODES = ("direct", "sbo")
 #: The control codes that turn a binary output on; the others turn it off.
 _ON_CODES = frozenset({OperationType.LATCH_ON, OperationType.PULSE_ON})
 #: The 32-bit signed range an analog command carries (g41v1).
@@ -218,8 +215,8 @@ class Dnp3Link:
     role: str
     host: str
     port: int
-    outstation_address: int = 10
-    master_address: int = 1
+    outstation_address: int
+    master_address: int
 
 
 class _CommandHandler:
@@ -381,18 +378,16 @@ class _SoeHandler:
 class Dnp3Stack(ProtocolStack):
     """A DNP3 stack: serve the node's points as an outstation, or poll one as a master."""
 
-    DEFAULT_INTEGRITY_INTERVAL = 60.0
-
     def __init__(
         self,
         link: Dnp3Link,
         backend: IoBackend,
         signals: Mapping[str, str],
         *,
-        interval: float = DEFAULT_INTERVAL,
-        integrity_interval: float = DEFAULT_INTEGRITY_INTERVAL,
-        command_mode: str = COMMAND_MODES[0],
-        timeout: float = 5.0,
+        interval: float,
+        integrity_interval: float,
+        command_mode: str,
+        timeout: float,
     ) -> None:
         """Wire the stack to its association, backend and points.
 

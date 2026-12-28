@@ -42,7 +42,6 @@ from cpppo.server.enip import parser as enip_parser
 from runner.process_memory import SignalValue
 from runner.protocols.backend import IoBackend, PointRef, coerce
 from runner.protocols.base import (
-    DEFAULT_INTERVAL,
     Faults,
     IpMedium,
     ProtocolStack,
@@ -52,9 +51,6 @@ from runner.protocols.base import (
 from runner.protocols.enip_io import (
     ASSEMBLY_CLASS,
     CIP_TYPES,
-    DEFAULT_CONFIG_ASSEMBLY,
-    DEFAULT_INPUT_ASSEMBLY,
-    DEFAULT_OUTPUT_ASSEMBLY,
     IO_PORT,
     AdapterAssemblies,
     AssemblyLayout,
@@ -833,11 +829,11 @@ class ImplicitIo:
     (every interface by default), and ``io_port`` is the UDP port they use.
     """
 
-    input_assembly: int = DEFAULT_INPUT_ASSEMBLY
-    output_assembly: int = DEFAULT_OUTPUT_ASSEMBLY
-    config_assembly: int = DEFAULT_CONFIG_ASSEMBLY
-    rpi_ms: float = 50.0
-    timeout_multiplier: int = 0
+    input_assembly: int
+    output_assembly: int
+    config_assembly: int
+    rpi_ms: float
+    timeout_multiplier: int
     io_port: int = IO_PORT
     io_host: str = _ANY_HOST
 
@@ -1144,17 +1140,14 @@ def _route_options(route_path: str | None) -> dict[str, Any]:
 class EthernetIpStack(ProtocolStack):
     """An EtherNet/IP stack: serve the node's tags, or poll a remote's, by role."""
 
-    #: Seconds a client waits to connect, or for a reply, before dropping the session.
-    DEFAULT_TIMEOUT = 5.0
-
     def __init__(
         self,
         medium: IpMedium,
         backend: IoBackend,
         signals: Mapping[str, str],
         *,
-        interval: float = DEFAULT_INTERVAL,
-        timeout: float = DEFAULT_TIMEOUT,
+        interval: float,
+        timeout: float,
         route_path: str | None = None,
         implicit: ImplicitIo | None = None,
         identity: EnipIdentity | None = None,

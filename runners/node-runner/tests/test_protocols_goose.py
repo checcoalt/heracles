@@ -25,6 +25,8 @@ from types import SimpleNamespace
 
 import pytest
 
+import stacks
+from descriptors import bind
 from runner.node import _build_stack
 from runner.openplc import IecAddress, OpenPLCBackend, OpenPLCError
 from runner.process_memory import ProcessMemory, SignalValue
@@ -32,10 +34,8 @@ from runner.protocols.backend import PointRef, ProcessMemoryBackend, SignalDType
 from runner.protocols.base import IpMedium
 from runner.protocols.goose import (
     EthernetMedium,
-    GooseIcdStack,
     GooseStack,
     GooseType,
-    IcdMedium,
     MmsIdentity,
     _changed,
     _mac_octets,
@@ -48,7 +48,6 @@ from runner.protocols.goose import (
 )
 from runner.protocols.mms import MmsClientStack, MmsPoint
 from runner.protocols.mms import parse_address as parse_mms_address
-from runner.spec import ProtocolBinding
 
 _GOCBREF = "IED1LD0/LLN0$GO$gcb01"
 _DATASET_REF = "IED1LD0/LLN0$goose1"
@@ -157,8 +156,8 @@ def veth_pair() -> Iterator[tuple[str, str]]:
 def test_start_is_idempotent_and_stop_safe(veth_pair: tuple[str, str]) -> None:
     """A subscriber stack starts once and stops cleanly, even called twice."""
     iface_a, _ = veth_pair
-    medium = EthernetMedium("subscriber", iface_a, _DST_MAC, _APPID, _GOCBREF, _DATASET_REF)
-    stack = GooseStack(medium, ProcessMemoryBackend(ProcessMemory()), {})
+    medium = stacks.ethernet_medium("subscriber", iface_a, _DST_MAC, _APPID, _GOCBREF, _DATASET_REF)
+    stack = stacks.goose(medium, ProcessMemoryBackend(ProcessMemory()), {})
     stack.start()
     assert stack.is_running
     stack.start()  # idempotent
@@ -193,15 +192,15 @@ def test_publisher_publishes_to_subscriber(
     pub_memory = ProcessMemory()
     pub_memory.write("trip", False)
     pub_memory.write("current", 12.5)
-    publisher = GooseStack(
-        EthernetMedium("publisher", iface_pub, _DST_MAC, _APPID, _GOCBREF, _DATASET_REF),
+    publisher = stacks.goose(
+        stacks.ethernet_medium("publisher", iface_pub, _DST_MAC, _APPID, _GOCBREF, _DATASET_REF),
         ProcessMemoryBackend(pub_memory),
         signals,
     )
 
     sub_memory = ProcessMemory()
-    subscriber = GooseStack(
-        EthernetMedium("subscriber", iface_sub, _DST_MAC, _APPID, _GOCBREF, _DATASET_REF),
+    subscriber = stacks.goose(
+        stacks.ethernet_medium("subscriber", iface_sub, _DST_MAC, _APPID, _GOCBREF, _DATASET_REF),
         ProcessMemoryBackend(sub_memory),
         signals,
     )
@@ -238,15 +237,15 @@ def test_value_change_triggers_retransmission_burst(
 
     pub_memory = ProcessMemory()
     pub_memory.write("trip", False)
-    publisher = GooseStack(
-        EthernetMedium("publisher", iface_pub, _DST_MAC, _APPID, _GOCBREF, _DATASET_REF),
+    publisher = stacks.goose(
+        stacks.ethernet_medium("publisher", iface_pub, _DST_MAC, _APPID, _GOCBREF, _DATASET_REF),
         ProcessMemoryBackend(pub_memory),
         signals,
     )
 
     sub_memory = ProcessMemory()
-    subscriber = GooseStack(
-        EthernetMedium("subscriber", iface_sub, _DST_MAC, _APPID, _GOCBREF, _DATASET_REF),
+    subscriber = stacks.goose(
+        stacks.ethernet_medium("subscriber", iface_sub, _DST_MAC, _APPID, _GOCBREF, _DATASET_REF),
         ProcessMemoryBackend(sub_memory),
         signals,
     )
@@ -304,10 +303,10 @@ def _free_port() -> int:
 def test_icd_start_is_idempotent_and_stop_safe(veth_pair: tuple[str, str]) -> None:
     """An ICD publisher stack starts once and stops cleanly, even called twice."""
     iface_pub, _ = veth_pair
-    medium = IcdMedium(
+    medium = stacks.icd_medium(
         "publisher", iface=iface_pub, model_config=str(_ICD_MODEL_CFG), port=_free_port()
     )
-    stack = GooseIcdStack(medium, ProcessMemoryBackend(ProcessMemory()), {})
+    stack = stacks.goose_icd(medium, ProcessMemoryBackend(ProcessMemory()), {})
     stack.start()
     assert stack.is_running
     stack.start()  # idempotent
@@ -319,10 +318,10 @@ def test_icd_start_is_idempotent_and_stop_safe(veth_pair: tuple[str, str]) -> No
 def test_icd_start_rejects_unknown_reference(veth_pair: tuple[str, str]) -> None:
     """A signal referencing an object absent from the model fails fast, not silently."""
     iface_pub, _ = veth_pair
-    medium = IcdMedium(
+    medium = stacks.icd_medium(
         "publisher", iface=iface_pub, model_config=str(_ICD_MODEL_CFG), port=_free_port()
     )
-    stack = GooseIcdStack(
+    stack = stacks.goose_icd(
         medium, ProcessMemoryBackend(ProcessMemory()), {"nope": "goose_icd:Nonexistent/Ref.stVal"}
     )
     with pytest.raises(ValueError, match="not found in model"):
@@ -343,13 +342,15 @@ def test_icd_publisher_value_reaches_an_mms_client(
     port = _free_port()
     pub_memory = ProcessMemory()
     pub_memory.write("trip", False)
-    publisher = GooseIcdStack(
-        IcdMedium("publisher", iface=iface_pub, model_config=str(_ICD_MODEL_CFG), port=port),
+    publisher = stacks.goose_icd(
+        stacks.icd_medium(
+            "publisher", iface=iface_pub, model_config=str(_ICD_MODEL_CFG), port=port
+        ),
         ProcessMemoryBackend(pub_memory),
         {"trip": f"goose_icd:{_ICD_REF}"},
     )
     client_memory = ProcessMemory()
-    client = MmsClientStack(
+    client = stacks.mms(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         {"trip": f"mms:{_ICD_REF}"},
@@ -381,16 +382,16 @@ def test_icd_subscriber_receives_the_publishers_goose_from_its_model(
     iface_pub, iface_sub = veth_pair
     pub_memory = ProcessMemory()
     pub_memory.write("trip", False)
-    publisher = GooseIcdStack(
-        IcdMedium(
+    publisher = stacks.goose_icd(
+        stacks.icd_medium(
             "publisher", iface=iface_pub, model_config=str(_ICD_MODEL_CFG), port=_free_port()
         ),
         ProcessMemoryBackend(pub_memory),
         {"trip": f"goose_icd:{_ICD_REF}"},
     )
     sub_memory = ProcessMemory()
-    subscriber = GooseIcdStack(
-        IcdMedium(
+    subscriber = stacks.goose_icd(
+        stacks.icd_medium(
             "subscriber", iface=iface_sub, model_config=str(_ICD_MODEL_CFG), gocb="gcbEvents"
         ),
         ProcessMemoryBackend(sub_memory),
@@ -470,7 +471,7 @@ class _FakeIec:
 
 
 def _goose_medium(role: str, dst_mac: str = _DST_MAC) -> EthernetMedium:
-    return EthernetMedium(
+    return stacks.ethernet_medium(
         role,  # type: ignore[arg-type]
         "lo",
         dst_mac,
@@ -491,7 +492,7 @@ def test_mac_octets_parses_and_rejects() -> None:
 def test_goose_stack_rejects_a_bad_dst_mac_at_construction() -> None:
     """A malformed dst_mac fails construction, before any socket is opened."""
     with pytest.raises(ValueError, match="invalid MAC"):
-        GooseStack(_goose_medium("subscriber", "nope"), ProcessMemoryBackend(ProcessMemory()), {})
+        stacks.goose(_goose_medium("subscriber", "nope"), ProcessMemoryBackend(ProcessMemory()), {})
 
 
 def test_subscriber_start_failure_destroys_receiver_and_subscriber(
@@ -506,7 +507,7 @@ def test_subscriber_start_failure_destroys_receiver_and_subscriber(
         }
     )
     monkeypatch.setattr("runner.protocols.goose.iec", fake)
-    stack = GooseStack(_goose_medium("subscriber"), ProcessMemoryBackend(ProcessMemory()), {})
+    stack = stacks.goose(_goose_medium("subscriber"), ProcessMemoryBackend(ProcessMemory()), {})
     with pytest.raises(OSError, match="failed to subscribe"):
         stack.start()
     assert ("GooseSubscriber_destroy", ("subscriber",)) in fake.calls
@@ -537,7 +538,7 @@ def test_publish_loop_retries_a_failing_cycle_at_the_heartbeat_and_logs_the_stre
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A failing cycle is retried a heartbeat later, logged when the streak starts and ends."""
-    stack = GooseStack(_goose_medium("publisher"), ProcessMemoryBackend(ProcessMemory()), {})
+    stack = stacks.goose(_goose_medium("publisher"), ProcessMemoryBackend(ProcessMemory()), {})
     outcomes = iter([OverflowError("int out of int32 range"), OSError("down"), None, None])
 
     def cycle(
@@ -570,7 +571,7 @@ def _publisher_with(
     fake = _FakeIec({"GoosePublisher_publish": lambda *_: 0})
     monkeypatch.setattr("runner.protocols.goose.iec", fake)
     monkeypatch.setattr(GooseStack, "MAX_RETRANSMIT_MS", 64)
-    stack = GooseStack(
+    stack = stacks.goose(
         _goose_medium("publisher"),
         ProcessMemoryBackend(memory),
         {"trip": "goose:0:bool"},
@@ -656,10 +657,10 @@ def test_publisher_tags_frames_with_the_configured_vlan(monkeypatch: pytest.Monk
         }
     )
     monkeypatch.setattr("runner.protocols.goose.iec", fake)
-    medium = EthernetMedium(
+    medium = stacks.ethernet_medium(
         "publisher", "lo", _DST_MAC, _APPID, _GOCBREF, _DATASET_REF, vlan_id=5, vlan_priority=6
     )
-    stack = GooseStack(medium, ProcessMemoryBackend(ProcessMemory()), {})
+    stack = stacks.goose(medium, ProcessMemoryBackend(ProcessMemory()), {})
     stack.start()
     stack.stop()
     assert (params.appId, params.vlanId, params.vlanPriority) == (_APPID, 5, 6)
@@ -676,11 +677,9 @@ def test_build_stack_reads_the_goose_vlan_options() -> None:
         "dataset_ref": _DATASET_REF,
     }
     backend = ProcessMemoryBackend(ProcessMemory())
-    default = _build_stack(ProtocolBinding("goose", "publisher", config, {}), backend)
+    default = _build_stack(bind("goose", "publisher", config, {}), backend)
     tagged = _build_stack(
-        ProtocolBinding(
-            "goose", "publisher", {**config, "vlan_id": "10", "vlan_priority": "6"}, {}
-        ),
+        bind("goose", "publisher", {**config, "vlan_id": "10", "vlan_priority": "6"}, {}),
         backend,
     )
     assert isinstance(default, GooseStack)
@@ -695,7 +694,7 @@ def _subscriber_over(
     """A subscriber of one bool at position 0 over a fake library decoding frame."""
     monkeypatch.setattr("runner.protocols.goose.iec", _FakeIec(frame))
     memory = ProcessMemory()
-    stack = GooseStack(
+    stack = stacks.goose(
         _goose_medium("subscriber"), ProcessMemoryBackend(memory), {"trip": "goose:0:bool"}
     )
     return stack, memory
@@ -766,8 +765,8 @@ def test_icd_publisher_fails_when_the_server_does_not_start(
         }
     )
     monkeypatch.setattr("runner.protocols.goose.iec", fake)
-    stack = GooseIcdStack(
-        IcdMedium("publisher", iface="lo", model_config="model.cfg", port=102),
+    stack = stacks.goose_icd(
+        stacks.icd_medium("publisher", iface="lo", model_config="model.cfg", port=102),
         ProcessMemoryBackend(ProcessMemory()),
         {},
     )
@@ -778,7 +777,7 @@ def test_icd_publisher_fails_when_the_server_does_not_start(
 
 
 def _mms_client() -> MmsClientStack:
-    return MmsClientStack(
+    return stacks.mms(
         IpMedium("client", "127.0.0.1", 102),
         ProcessMemoryBackend(ProcessMemory()),
         {"trip": f"mms:{_ICD_REF}"},
@@ -833,7 +832,7 @@ def test_mms_client_leaves_out_only_the_point_the_ied_refuses(
     )
     _patch_iec(monkeypatch, fake)
     memory = ProcessMemory()
-    stack = MmsClientStack(
+    stack = stacks.mms(
         IpMedium("client", "10.0.0.9", 102),
         ProcessMemoryBackend(memory),
         {"bad": bad_address, "good": "mms:LD/B.stVal"},
@@ -925,7 +924,7 @@ def test_mms_client_writes_an_output_once_per_value(monkeypatch: pytest.MonkeyPa
     _patch_iec(monkeypatch, fake)
     memory = ProcessMemory()
     memory.write("limit", 2.5)
-    stack = MmsClientStack(
+    stack = stacks.mms(
         IpMedium("client", "127.0.0.1", 102),
         ProcessMemoryBackend(memory),
         {"limit": "mms:relayPROT/PTOC1.StrVal.setMag.f:output"},
@@ -969,9 +968,14 @@ def test_icd_subscriber_resolves_its_points_from_the_publishers_model(
 
     class _RecordingGooseStack:
         def __init__(
-            self, medium: EthernetMedium, backend: object, signals: dict[str, str]
+            self,
+            medium: EthernetMedium,
+            backend: object,
+            signals: dict[str, str],
+            *,
+            analog_deadband: float,
         ) -> None:
-            del backend
+            del backend, analog_deadband
             built.append((medium, dict(signals)))
 
         def start(self) -> None:
@@ -981,8 +985,10 @@ def test_icd_subscriber_resolves_its_points_from_the_publishers_model(
             return None
 
     monkeypatch.setattr("runner.protocols.goose.GooseStack", _RecordingGooseStack)
-    stack = GooseIcdStack(
-        IcdMedium("subscriber", iface="eth1", model_config=str(_ICD_MODEL_CFG), gocb="gcbEvents"),
+    stack = stacks.goose_icd(
+        stacks.icd_medium(
+            "subscriber", iface="eth1", model_config=str(_ICD_MODEL_CFG), gocb="gcbEvents"
+        ),
         ProcessMemoryBackend(ProcessMemory()),
         {"trip": f"goose_icd:{_ICD_REF}", "q2": "goose_icd:simpleIOGenericIO/GGIO1.SPCSO2.q"},
     )
@@ -997,8 +1003,10 @@ def test_icd_subscriber_resolves_its_points_from_the_publishers_model(
     assert signals == {"trip": "goose:0:bool", "q2": "goose:3:quality"}
     stack.stop()
     assert not stack.is_running
-    missing = GooseIcdStack(
-        IcdMedium("subscriber", iface="eth1", model_config=str(_ICD_MODEL_CFG), gocb="gcbEvents"),
+    missing = stacks.goose_icd(
+        stacks.icd_medium(
+            "subscriber", iface="eth1", model_config=str(_ICD_MODEL_CFG), gocb="gcbEvents"
+        ),
         ProcessMemoryBackend(ProcessMemory()),
         {"x": "goose_icd:simpleIOGenericIO/GGIO1.AnIn1.mag.f"},
     )
@@ -1021,8 +1029,8 @@ def test_icd_publisher_releases_the_server_when_a_reference_has_an_unsupported_t
         }
     )
     monkeypatch.setattr("runner.protocols.goose.iec", fake)
-    stack = GooseIcdStack(
-        IcdMedium("publisher", iface="lo", model_config="model.cfg"),
+    stack = stacks.goose_icd(
+        stacks.icd_medium("publisher", iface="lo", model_config="model.cfg"),
         ProcessMemoryBackend(ProcessMemory()),
         {"trip": f"goose_icd:{_ICD_REF}"},
     )
@@ -1031,17 +1039,6 @@ def test_icd_publisher_releases_the_server_when_a_reference_has_an_unsupported_t
     names = fake.names()
     assert {"IedServer_stop", "IedServer_destroy", "IedModel_destroy"} <= set(names)
     assert not stack.is_running
-
-
-def test_goose_stack_rejects_a_negative_deadband() -> None:
-    """A negative analog deadband fails construction."""
-    with pytest.raises(ValueError, match="analog_deadband"):
-        GooseStack(
-            _goose_medium("publisher"),
-            ProcessMemoryBackend(ProcessMemory()),
-            {},
-            analog_deadband=-1,
-        )
 
 
 class _StoppingTable:
@@ -1080,7 +1077,7 @@ def test_subscriber_frame_callback_contains_a_refused_write(
     monkeypatch.setattr("runner.protocols.goose.iec", fake)
     table = _StoppingTable()
     backend = OpenPLCBackend(table, {"level": "%ID0"})
-    stack = GooseStack(_goose_medium("subscriber"), backend, {"level": "goose:0:real"})
+    stack = stacks.goose(_goose_medium("subscriber"), backend, {"level": "goose:0:real"})
     level = PointRef("level", "real")
 
     with caplog.at_level("INFO", logger="runner"):
@@ -1109,7 +1106,7 @@ def test_subscriber_stop_releases_the_receiver_after_stopping_it(
         }
     )
     monkeypatch.setattr("runner.protocols.goose.iec", fake)
-    stack = GooseStack(_goose_medium("subscriber"), ProcessMemoryBackend(ProcessMemory()), {})
+    stack = stacks.goose(_goose_medium("subscriber"), ProcessMemoryBackend(ProcessMemory()), {})
     stack.start()
     assert stack.is_running
     stack.stop()
@@ -1169,7 +1166,7 @@ def test_publisher_sends_the_configured_goid_and_conf_rev(monkeypatch: pytest.Mo
     for medium, go_id, conf_rev in (
         (_goose_medium("publisher"), _GOCBREF, 1),
         (
-            EthernetMedium(
+            stacks.ethernet_medium(
                 "publisher",
                 "lo",
                 _DST_MAC,
@@ -1191,7 +1188,7 @@ def test_publisher_sends_the_configured_goid_and_conf_rev(monkeypatch: pytest.Mo
             }
         )
         monkeypatch.setattr("runner.protocols.goose.iec", fake)
-        stack = GooseStack(medium, ProcessMemoryBackend(ProcessMemory()), {})
+        stack = stacks.goose(medium, ProcessMemoryBackend(ProcessMemory()), {})
         stack.start()
         stack.stop()
         assert ("GoosePublisher_setGoID", ("publisher", go_id)) in fake.calls
@@ -1213,8 +1210,8 @@ def test_icd_publisher_answers_identify_with_its_identity(monkeypatch: pytest.Mo
         )
         monkeypatch.setattr("runner.protocols.goose.iec", fake)
         monkeypatch.setattr("runner.protocols.goose.wait_for_iface", lambda _: None)
-        stack = GooseIcdStack(
-            IcdMedium("publisher", iface="lo", model_config="model.cfg"),
+        stack = stacks.goose_icd(
+            stacks.icd_medium("publisher", iface="lo", model_config="model.cfg"),
             ProcessMemoryBackend(ProcessMemory()),
             {},
             identity=identity,
@@ -1263,7 +1260,7 @@ def test_a_value_past_its_type_leaves_the_dataset_published(
     memory = ProcessMemory()
     memory.write("trip", True)
     memory.write("count", 2**31)
-    stack = GooseStack(
+    stack = stacks.goose(
         _goose_medium("publisher"),
         ProcessMemoryBackend(memory),
         {"trip": "goose:0:bool", "count": "goose:1:int"},
@@ -1297,7 +1294,7 @@ def test_mms_client_writes_an_unsigned_attribute_as_unsigned_and_nan_once(
     memory = ProcessMemory()
     memory.write("n", 7)
     memory.write("f", math.nan)
-    stack = MmsClientStack(
+    stack = stacks.mms(
         IpMedium("client", "127.0.0.1", 102),
         ProcessMemoryBackend(memory),
         {"n": "mms:LD/A.n:output", "f": "mms:LD/A.f:output"},
@@ -1324,8 +1321,8 @@ def test_icd_publisher_updates_an_unsigned_attribute_as_unsigned(
     monkeypatch.setattr("runner.protocols.goose.iec", fake)
     memory = ProcessMemory()
     memory.write("n", 7)
-    stack = GooseIcdStack(
-        IcdMedium("publisher", iface="lo", model_config="model.cfg"),
+    stack = stacks.goose_icd(
+        stacks.icd_medium("publisher", iface="lo", model_config="model.cfg"),
         ProcessMemoryBackend(memory),
         {"n": "goose_icd:LD/A.n"},
     )
@@ -1351,7 +1348,7 @@ def test_mms_client_writes_the_limit_of_the_type_once(
     _patch_iec(monkeypatch, fake)
     memory = ProcessMemory()
     memory.write("limit", 2**40)
-    stack = MmsClientStack(
+    stack = stacks.mms(
         IpMedium("client", "127.0.0.1", 102),
         ProcessMemoryBackend(memory),
         {"limit": "mms:LD/A.setVal:output"},

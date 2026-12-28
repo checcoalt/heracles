@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+import stacks
 from runner.process_memory import ProcessMemory
 from runner.protocols import opcua
 from runner.protocols.backend import PointRef, ProcessMemoryBackend
@@ -62,7 +63,7 @@ def test_parse_node_keeps_colons_inside_the_node_id() -> None:
 def test_stack_rejects_a_malformed_node_id() -> None:
     """A head asyncua cannot decode as a NodeId is a ValueError at construction."""
     with pytest.raises(ValueError, match="invalid OPC-UA NodeId"):
-        OpcuaStack(
+        stacks.opcua(
             IpMedium("client", "127.0.0.1", 1),
             ProcessMemoryBackend(ProcessMemory()),
             {"level": "Level"},
@@ -98,7 +99,7 @@ def _wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> bool:
 
 def test_start_is_idempotent_and_stop_safe() -> None:
     """A client stack starts once and stops cleanly, even called twice."""
-    stack = OpcuaStack(
+    stack = stacks.opcua(
         IpMedium("client", "127.0.0.1", 1), ProcessMemoryBackend(ProcessMemory()), {}
     )
     stack.start()
@@ -122,7 +123,7 @@ def test_start_server_stops_the_loop_when_init_fails(monkeypatch: pytest.MonkeyP
     async def _boom() -> None:
         raise RuntimeError("boom")
 
-    stack = OpcuaStack(
+    stack = stacks.opcua(
         IpMedium("server", "127.0.0.1", _free_port()), ProcessMemoryBackend(ProcessMemory()), {}
     )
     monkeypatch.setattr(stack, "_init_server", _boom)
@@ -144,7 +145,7 @@ def test_client_poll_failure_is_swallowed() -> None:
     stack's own catch is what turns a connection refusal into a routine retry
     instead of a five-second `asyncio.TimeoutError` propagating per cycle).
     """
-    stack = OpcuaStack(
+    stack = stacks.opcua(
         IpMedium("client", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "ns=2;s=Level"},
@@ -171,7 +172,7 @@ def test_server_publishes_to_client() -> None:
     server_memory = ProcessMemory()
     server_memory.write("level", 1.5)
     server_memory.write("inflow", 0.25)
-    server = OpcuaStack(
+    server = stacks.opcua(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(server_memory),
         signals,
@@ -179,7 +180,7 @@ def test_server_publishes_to_client() -> None:
     )
 
     client_memory = ProcessMemory()
-    client = OpcuaStack(
+    client = stacks.opcua(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         signals,
@@ -217,7 +218,7 @@ def test_server_publishes_typed_nodes() -> None:
     server_memory = ProcessMemory()
     server_memory.write("trip", True)
     server_memory.write("mode", 7)
-    server = OpcuaStack(
+    server = stacks.opcua(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(server_memory),
         signals,
@@ -225,7 +226,7 @@ def test_server_publishes_typed_nodes() -> None:
     )
 
     client_memory = ProcessMemory()
-    client = OpcuaStack(
+    client = stacks.opcua(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         signals,
@@ -260,7 +261,7 @@ def test_client_writes_output_node_to_server() -> None:
     signals = {"setpoint": "ns=2;s=Setpoint:int32:output"}
 
     server_memory = ProcessMemory()
-    server = OpcuaStack(
+    server = stacks.opcua(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(server_memory),
         signals,
@@ -269,7 +270,7 @@ def test_client_writes_output_node_to_server() -> None:
 
     client_memory = ProcessMemory()
     client_memory.write("setpoint", 42)
-    client = OpcuaStack(
+    client = stacks.opcua(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         signals,
@@ -298,14 +299,14 @@ def test_client_keeps_one_session_across_polls(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(Client, "connect", counting_connect)
     server_memory = ProcessMemory()
     server_memory.write("level", 1.5)
-    server = OpcuaStack(
+    server = stacks.opcua(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(server_memory),
         {"level": "ns=2;s=Level"},
         interval=0.05,
     )
     client_memory = ProcessMemory()
-    client = OpcuaStack(
+    client = stacks.opcua(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         {"level": "ns=2;s=Level"},
@@ -336,7 +337,7 @@ def _listening(port: int) -> bool:
 def test_prepare_builds_the_server_without_listening() -> None:
     """A prepared server has its address space but opens its endpoint only on start."""
     port = _free_port()
-    stack = OpcuaStack(
+    stack = stacks.opcua(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "ns=2;s=Level"},
@@ -357,7 +358,7 @@ def test_prepare_builds_the_server_without_listening() -> None:
 
 def test_stop_releases_a_prepared_server_never_started() -> None:
     """A node stopped before its start instant releases its prepared server and loop."""
-    stack = OpcuaStack(
+    stack = stacks.opcua(
         IpMedium("server", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "ns=2;s=Level"},
@@ -374,7 +375,7 @@ def test_start_stops_the_loop_when_the_server_cannot_listen() -> None:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
         port = int(taken.getsockname()[1])
-        stack = OpcuaStack(
+        stack = stacks.opcua(
             IpMedium("server", "127.0.0.1", port),
             ProcessMemoryBackend(ProcessMemory()),
             {"level": "ns=2;s=Level"},
@@ -388,7 +389,7 @@ def test_start_stops_the_loop_when_the_server_cannot_listen() -> None:
 
 def test_client_poll_asks_for_a_prompt_retry_only_when_unreached() -> None:
     """A refused connect asks the worker to retry soon; a failed exchange on a session does not."""
-    stack = OpcuaStack(
+    stack = stacks.opcua(
         IpMedium("client", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "ns=2;s=Level"},
@@ -422,7 +423,7 @@ def _server_stack(
     **kwargs: str,
 ) -> OpcuaStack:
     """Return a 0.05 s server stack on the loopback port."""
-    return OpcuaStack(
+    return stacks.opcua(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(memory),
         signals,
@@ -442,7 +443,7 @@ def _client_stack(
     **kwargs: str,
 ) -> OpcuaStack:
     """Return a 0.05 s client stack dialling the loopback port."""
-    return OpcuaStack(
+    return stacks.opcua(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(memory),
         signals,
@@ -661,7 +662,7 @@ def test_client_watchdog_runs_at_the_poll_interval() -> None:
     """The client's session watchdog probes at the binding's interval, not asyncua's 1 s."""
     port = _free_port()
     server = _server_stack(port, ProcessMemory(), {"level": "ns=2;s=Level"})
-    client = OpcuaStack(
+    client = stacks.opcua(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "ns=2;s=Level"},
@@ -736,12 +737,6 @@ def test_stack_rejects_an_identifier_that_is_another_signals_folder() -> None:
     """``Tank`` cannot be both a variable and the folder of ``Tank.Level``."""
     with pytest.raises(ValueError, match="also the folder"):
         _server_stack(1, ProcessMemory(), {"tank": "ns=2;s=Tank", "level": "ns=2;s=Tank.Level"})
-
-
-def test_stack_rejects_an_unknown_mode() -> None:
-    """A client mode other than subscription or poll is refused."""
-    with pytest.raises(ValueError, match="mode"):
-        _client_stack(1, ProcessMemory(), {}, mode="push")
 
 
 @pytest.mark.parametrize(
@@ -908,6 +903,7 @@ def _security(pki: Path, node: str, **overrides: object) -> OpcuaSecurity:
     """Return node's Basic256Sha256 SignAndEncrypt security over the test PKI."""
     fields: dict[str, Any] = {
         "policy": "Basic256Sha256",
+        "mode": "SignAndEncrypt",
         "application_uri": f"urn:{node}:opcua",
         "certificate": str(pki / f"{node}.der"),
         "private_key": str(pki / f"{node}.key.pem"),

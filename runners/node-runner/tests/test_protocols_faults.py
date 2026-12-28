@@ -11,15 +11,11 @@ from types import SimpleNamespace
 import canopen
 import pytest
 
+import stacks
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import ProcessMemoryBackend
 from runner.protocols.base import Faults, IpMedium, PeriodicThread, ProtocolStack
-from runner.protocols.canopen_stack import CanMedium, CanopenStack
-from runner.protocols.dnp3_stack import Dnp3Link, Dnp3Stack
-from runner.protocols.ethernet_ip import EthernetIpStack
-from runner.protocols.modbus import ModbusStack
-from runner.protocols.mqtt import MqttClientStack, MqttSession
-from runner.protocols.opcua import OpcuaStack
+from runner.protocols.canopen_stack import CanMedium
 
 _INTERVAL = 0.1
 
@@ -45,22 +41,22 @@ def _table() -> ProcessMemoryBackend:
 
 def _modbus(role: str, port: int) -> ProtocolStack:
     medium = IpMedium("server" if role == "server" else "client", "127.0.0.1", port)
-    return ModbusStack(medium, _table(), {"level": "hr:0"}, interval=_INTERVAL)
+    return stacks.modbus(medium, _table(), {"level": "hr:0"}, interval=_INTERVAL)
 
 
 def _ethernet_ip(role: str, port: int) -> ProtocolStack:
     medium = IpMedium("server" if role == "server" else "client", "127.0.0.1", port)
-    return EthernetIpStack(medium, _table(), {"level": "Level"}, interval=_INTERVAL)
+    return stacks.ethernet_ip(medium, _table(), {"level": "Level"}, interval=_INTERVAL)
 
 
 def _opcua(role: str, port: int) -> ProtocolStack:
     medium = IpMedium("server" if role == "server" else "client", "127.0.0.1", port)
-    return OpcuaStack(medium, _table(), {"level": "ns=2;s=Level"}, interval=_INTERVAL)
+    return stacks.opcua(medium, _table(), {"level": "ns=2;s=Level"}, interval=_INTERVAL)
 
 
 def _dnp3(role: str, port: int) -> ProtocolStack:
-    link = Dnp3Link("outstation" if role == "server" else "master", "127.0.0.1", port)
-    return Dnp3Stack(link, _table(), {"level": "ai:0"}, interval=_INTERVAL)
+    link = stacks.dnp3_link("outstation" if role == "server" else "master", "127.0.0.1", port)
+    return stacks.dnp3(link, _table(), {"level": "ai:0"}, interval=_INTERVAL)
 
 
 def _records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
@@ -102,10 +98,8 @@ def test_a_client_logs_an_unreachable_peer_once_and_its_return(
 def test_an_mqtt_client_logs_an_unreachable_broker_once(caplog: pytest.LogCaptureFixture) -> None:
     """A broker that is not there is one warning, however many connections fail."""
     medium = IpMedium("client", "127.0.0.1", _free_port())
-    session = MqttSession("node")
-    client = MqttClientStack(
-        medium, _table(), {"level": "level"}, session=session, interval=_INTERVAL
-    )
+    session = stacks.mqtt_session("node")
+    client = stacks.mqtt(medium, _table(), {"level": "level"}, session=session, interval=_INTERVAL)
     with caplog.at_level("INFO", logger="runner"):
         client.start()
         try:
@@ -120,7 +114,7 @@ def test_a_canopen_master_logs_a_silent_slave_once(caplog: pytest.LogCaptureFixt
     """A slave that does not answer is one warning, for all its points and polls."""
     medium = CanMedium("master", f"vt-{uuid.uuid4()}", node_id=3, bustype="virtual")
     signals = {"level": "sdo:0x2000", "flow": "sdo:0x2001"}
-    master = CanopenStack(medium, _table(), signals, interval=_INTERVAL)
+    master = stacks.canopen(medium, _table(), signals, interval=_INTERVAL)
     with caplog.at_level("INFO", logger="runner"):
         master.start()
         try:
@@ -139,7 +133,7 @@ def test_a_modbus_request_the_server_refuses_is_named_once(
     port = _free_port()
     server = _modbus("server", port)
     memory = ProcessMemory()
-    client = ModbusStack(
+    client = stacks.modbus(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(memory),
         {"level": "hr:0", "missing": "hr:500"},
@@ -187,7 +181,7 @@ def test_a_canopen_index_that_never_answers_is_not_a_lost_node(
 
     medium = CanMedium("master", f"vt-{uuid.uuid4()}", node_id=3, bustype="virtual")
     signals = {"level": "sdo:0x2000", "silent": "sdo:0x2001", "refused": "sdo:0x2002"}
-    master = CanopenStack(medium, _table(), signals)
+    master = stacks.canopen(medium, _table(), signals)
     monkeypatch.setattr(master, "_nodes", {3: SimpleNamespace(sdo=_Sdo())})
     with caplog.at_level("INFO", logger="runner"):
         for _ in range(3):
@@ -203,7 +197,7 @@ def test_an_ethernet_ip_tag_the_server_lacks_is_named_once(
     port = _free_port()
     server = _ethernet_ip("server", port)
     memory = ProcessMemory()
-    client = EthernetIpStack(
+    client = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(memory),
         {"level": "Level", "missing": "Missing", "lost": "Lost:REAL:output"},

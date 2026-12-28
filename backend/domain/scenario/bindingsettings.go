@@ -13,9 +13,31 @@ import (
 	"heracles/backend/schema"
 )
 
+// WithProtocolDefaults returns nodes with every setting their bindings leave unset or
+// empty at the default its protocol's descriptor in protocols gives the role. The given
+// nodes stay as they are.
+func WithProtocolDefaults(nodes []schema.Node, protocols []schema.ProtocolType) []schema.Node {
+	out := slices.Clone(nodes)
+	for i := range out {
+		out[i].Protocols = slices.Clone(out[i].Protocols)
+		for j, b := range out[i].Protocols {
+			config := map[string]string{}
+			maps.Copy(config, b.Config)
+			for _, f := range roleFields(findProtocol(b.Protocol, protocols), b.Role) {
+				if config[f.Key] == "" && f.Default != "" {
+					config[f.Key] = f.Default
+				}
+			}
+			out[i].Protocols[j].Config = config
+		}
+	}
+	return out
+}
+
 // bindingProblems reports what a node's protocol binding holds that its
 // protocol's descriptor does not allow (bindingFaults), and each setting its role
-// requires and leaves unset. A scenario is saved and imported with either.
+// requires and leaves unset. The nodes carry their defaults (WithProtocolDefaults). A
+// scenario is saved and imported with either.
 func bindingProblems(nodes []schema.Node, protocols []schema.ProtocolType) []Problem {
 	var out []Problem
 	for _, n := range nodes {
@@ -69,7 +91,7 @@ func roleFields(pt schema.ProtocolType, role string) []schema.FieldSpec {
 }
 
 // bindingFaults returns what is wrong in the binding's role and settings, in
-// key order; a protocol without a descriptor has no role.
+// key order, then between them; a protocol without a descriptor has no role.
 func bindingFaults(b schema.ProtocolBinding, protocols []schema.ProtocolType) []error {
 	pt := findProtocol(b.Protocol, protocols)
 	if !slices.ContainsFunc(pt.Roles, func(r schema.ProtocolRole) bool { return r.ID == b.Role }) {
@@ -85,6 +107,11 @@ func bindingFaults(b schema.ProtocolBinding, protocols []schema.ProtocolType) []
 		}
 		if err := checkFieldValue(fields[i], b.Config[key]); err != nil {
 			errs = append(errs, fmt.Errorf("%s %s %w", b.Protocol, key, err))
+		}
+	}
+	if b.Protocol == EthernetIPProtocol {
+		if err := checkEnipAssemblies(b.Config); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errs

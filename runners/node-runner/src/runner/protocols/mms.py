@@ -30,7 +30,6 @@ from runner.protocols import goose
 from runner.protocols.backend import IoBackend, PointRef
 from runner.protocols.base import (
     DEFAULT_DIRECTION,
-    DEFAULT_INTERVAL,
     DIRECTIONS,
     Faults,
     IpMedium,
@@ -86,15 +85,13 @@ def parse_address(address: str) -> MmsPoint:
 class MmsClientStack(ProtocolStack):
     """An MMS client reading and writing an IED's data attributes."""
 
-    DEFAULT_PORT = 102
-
     def __init__(
         self,
         endpoint: IpMedium,
         backend: IoBackend,
         signals: Mapping[str, str],
         *,
-        interval: float = DEFAULT_INTERVAL,
+        interval: float,
     ) -> None:
         """Wire the client to its IED, backend, and signal-to-reference map.
 

@@ -6,10 +6,12 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 from cpppo.dotdict import dotdict
 
+import stacks
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import ProcessMemoryBackend
 from runner.protocols.base import IpMedium
@@ -29,7 +31,6 @@ from runner.protocols.enip_io import (
     fit_value,
     timeout_multiplier,
 )
-from runner.protocols.ethernet_ip import EthernetIpStack, ImplicitIo
 
 
 def _free_port(host: str = "127.0.0.1", kind: int = socket.SOCK_STREAM) -> int:
@@ -139,22 +140,22 @@ def test_scanner_and_adapter_exchange_assemblies() -> None:
     plant = ProcessMemory()
     plant.write("level", 2.5)
     plant.write("running", True)
-    adapter = EthernetIpStack(
+    adapter = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.2", tcp_port),
         ProcessMemoryBackend(plant),
         {"level": "Level:REAL", "running": "Running:BOOL", "speed": "Speed:INT:output"},
         interval=0.05,
-        implicit=ImplicitIo(io_port=io_port, io_host="127.0.0.2"),
+        implicit=stacks.implicit_io(io_port=io_port, io_host="127.0.0.2"),
     )
     scada = ProcessMemory()
     scada.write("speed", 1200)
-    scanner = EthernetIpStack(
+    scanner = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.2", tcp_port),
         ProcessMemoryBackend(scada),
         {"level": "Level:REAL", "running": "Running:BOOL", "speed": "Speed:INT:output"},
         interval=0.2,
         route_path="",
-        implicit=ImplicitIo(rpi_ms=20, io_port=io_port, io_host="127.0.0.1"),
+        implicit=stacks.implicit_io(rpi_ms=20, io_port=io_port, io_host="127.0.0.1"),
     )
     adapter.start()
     scanner.start()
@@ -177,20 +178,20 @@ def test_adapter_refuses_a_scanner_whose_assemblies_do_not_match() -> None:
     """A scanner mapping other tags asks for other sizes: refused, no connection opens."""
     tcp_port = _free_port("127.0.0.2")
     io_port = _free_port("127.0.0.2", socket.SOCK_DGRAM)
-    adapter = EthernetIpStack(
+    adapter = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.2", tcp_port),
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "Level:REAL"},
         interval=0.05,
-        implicit=ImplicitIo(io_port=io_port, io_host="127.0.0.2"),
+        implicit=stacks.implicit_io(io_port=io_port, io_host="127.0.0.2"),
     )
-    scanner = EthernetIpStack(
+    scanner = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.2", tcp_port),
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "Level:DINT", "extra": "Extra:INT"},
         interval=0.2,
         route_path="",
-        implicit=ImplicitIo(rpi_ms=20, io_port=io_port, io_host="127.0.0.1"),
+        implicit=stacks.implicit_io(rpi_ms=20, io_port=io_port, io_host="127.0.0.1"),
     )
     adapter.start()
     scanner.start()
@@ -208,11 +209,11 @@ def test_adapter_advertises_class1_udp_while_it_runs() -> None:
     from cpppo.server.enip import ucmm
 
     plain = ucmm.UCMM.LISTSVCS_CIP_ENCAP
-    adapter = EthernetIpStack(
+    adapter = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.2", _free_port("127.0.0.2")),
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "Level:REAL"},
-        implicit=ImplicitIo(io_port=_free_port("127.0.0.2", socket.SOCK_DGRAM)),
+        implicit=stacks.implicit_io(io_port=_free_port("127.0.0.2", socket.SOCK_DGRAM)),
     )
     adapter.start()
     try:
@@ -263,13 +264,13 @@ def test_a_node_scans_two_adapters() -> None:
     servers = [_AdapterProcess(f"127.0.0.{i + 2}", io_port, float(i + 2)) for i in range(2)]
     memory = ProcessMemory()
     scanners = [
-        EthernetIpStack(
+        stacks.ethernet_ip(
             IpMedium("client", server.host, server.port),
             ProcessMemoryBackend(memory),
             {f"level{i}": "Level:REAL"},
             interval=0.1,
             route_path="",
-            implicit=ImplicitIo(rpi_ms=20, io_port=io_port, io_host="127.0.0.1"),
+            implicit=stacks.implicit_io(rpi_ms=20, io_port=io_port, io_host="127.0.0.1"),
         )
         for i, server in enumerate(servers)
     ]
@@ -301,12 +302,13 @@ class _AdapterProcess:
             "from runner.process_memory import ProcessMemory\n"
             "from runner.protocols.backend import ProcessMemoryBackend\n"
             "from runner.protocols.base import IpMedium\n"
-            "from runner.protocols.ethernet_ip import EthernetIpStack, ImplicitIo\n"
+            f"sys.path.insert(0, {str(Path(__file__).parent)!r})\n"
+            "import stacks\n"
             "memory = ProcessMemory()\n"
             f"memory.write('level', {level})\n"
-            f"stack = EthernetIpStack(IpMedium('server', '{host}', {self.port}),\n"
+            f"stack = stacks.ethernet_ip(IpMedium('server', '{host}', {self.port}),\n"
             "    ProcessMemoryBackend(memory), {'level': 'Level:REAL'}, interval=0.05,\n"
-            f"    implicit=ImplicitIo(io_port={io_port}, io_host='{host}'))\n"
+            f"    implicit=stacks.implicit_io(io_port={io_port}, io_host='{host}'))\n"
             "stack.start()\n"
             "time.sleep(60)\n"
         )

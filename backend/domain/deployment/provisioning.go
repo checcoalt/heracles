@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"heracles/backend/adapters/docker"
 	"heracles/backend/schema"
 
 	"golang.org/x/sync/errgroup"
@@ -58,7 +59,7 @@ func (m *Manager) WaitVMsReady(ctx context.Context, nodes []schema.Node, timeout
 		report(fmt.Sprintf("waiting for guest %q", node.Name))
 		g.Go(func() error {
 			id, _ := m.ContainerID(node.Name)
-			up, err := m.ifRunning(waiting, id, func() error { return m.waitReady(waiting, node.Name, timeout, interval) })
+			up, err := m.ifRunning(waiting, id, func(docker.ContainerState) error { return m.waitReady(waiting, node.Name, timeout, interval) })
 			if up && err == nil {
 				report(fmt.Sprintf("guest %q ready", node.Name))
 			}
@@ -66,28 +67,6 @@ func (m *Manager) WaitVMsReady(ctx context.Context, nodes []schema.Node, timeout
 		})
 	}
 	return g.Wait()
-}
-
-// uploadOpenPLC hands node's program to its runtime, which starts building it,
-// through its REST API at the container's address.
-func (m *Manager) uploadOpenPLC(ctx context.Context, node schema.Node, programZip []byte, waitTimeout, pollInterval time.Duration) (uploadedOpenPLC, error) {
-	id, ok := m.ContainerID(node.Name)
-	if !ok {
-		return uploadedOpenPLC{}, fmt.Errorf("provision openplc node %q: container id not found", node.Name)
-	}
-	st, err := m.dep.Inspect(ctx, id)
-	if err != nil {
-		return uploadedOpenPLC{}, fmt.Errorf("provision openplc node %q: %w", node.Name, err)
-	}
-	if st.IP == "" {
-		return uploadedOpenPLC{}, fmt.Errorf("provision openplc node %q: container has no IP address", node.Name)
-	}
-	baseURL := "https://" + net.JoinHostPort(st.IP, openplcAPIPort)
-	loaded, err := uploadOpenPLCAt(ctx, baseURL, programZip, waitTimeout, pollInterval)
-	if err != nil {
-		return uploadedOpenPLC{}, fmt.Errorf("provision openplc node %q: %w", node.Name, err)
-	}
-	return loaded, nil
 }
 
 // ProvisionOpenPLCNodes hands every openplc node its program, compiling an
@@ -110,24 +89,24 @@ func (m *Manager) ProvisionOpenPLCNodes(ctx context.Context, nodes []schema.Node
 		}
 		n := loadedNode{name: node.Name}
 		n.id, _ = m.ContainerID(node.Name)
-		up, err := m.ifRunning(ctx, n.id, func() (err error) {
-			n.loaded, err = m.uploadOpenPLC(ctx, node, programZip, timeout, interval)
+		up, err := m.ifRunning(ctx, n.id, func(state docker.ContainerState) (err error) {
+			n.loaded, err = uploadOpenPLCAt(ctx, "https://"+net.JoinHostPort(state.IP, openplcAPIPort), programZip, timeout, interval)
 			return err
 		})
 		if err != nil {
-			return err
+			return fmt.Errorf("provision openplc node %q: %w", node.Name, err)
 		}
 		if up {
 			ready = append(ready, n)
 		}
 	}
 	for _, n := range ready {
-		if _, err := m.ifRunning(ctx, n.id, func() error { return n.loaded.wait(ctx, timeout, interval) }); err != nil {
+		if _, err := m.ifRunning(ctx, n.id, func(docker.ContainerState) error { return n.loaded.wait(ctx, timeout, interval) }); err != nil {
 			return fmt.Errorf("provision openplc node %q: %w", n.name, err)
 		}
 	}
 	for _, n := range ready {
-		up, err := m.ifRunning(ctx, n.id, func() error { return n.loaded.start(ctx) })
+		up, err := m.ifRunning(ctx, n.id, func(docker.ContainerState) error { return n.loaded.start(ctx) })
 		if err != nil {
 			return fmt.Errorf("provision openplc node %q: %w", n.name, err)
 		}

@@ -26,12 +26,12 @@ from dataclasses import dataclass
 
 import pytest
 
+import stacks
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import ProcessMemoryBackend
 from runner.protocols.base import IpMedium
 from runner.protocols.ethernet_ip import (
     _INSTANCE_ID_ADDRESSING_REVISION,
-    EthernetIpStack,
 )
 
 _SEED = {"LIT101": 10.5, "FIT102": 20.25}
@@ -74,7 +74,7 @@ def cip_server() -> Iterator[_CipServer]:
     memory.write("LIT101", _SEED["LIT101"])
     memory.write("FIT102", _SEED["FIT102"])
     memory.write("Mode", 7)
-    stack = EthernetIpStack(
+    stack = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(memory),
         _TYPED_SIGNALS,
@@ -166,7 +166,7 @@ def test_list_identity_reports_the_configured_identity() -> None:
         product_name="1769-L33ER/A LOGIX5333ER",
     )
     port = _free_port()
-    stack = EthernetIpStack(
+    stack = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(ProcessMemory()),
         {"Mode": "Mode:DINT"},

@@ -145,7 +145,8 @@ type Config struct {
 
 // Prepared is what a session runs with, once its scenario may run.
 type Prepared struct {
-	// Scenario is the scenario with the signals its nodes' code declares.
+	// Scenario is the scenario with the signals its nodes' code declares and the
+	// defaults of its bindings.
 	Scenario    *schema.Scenario
 	WifiMgr     *wifi.Manager
 	HardwareMgr *hardware.Manager

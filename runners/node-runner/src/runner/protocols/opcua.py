@@ -42,7 +42,6 @@ from asyncua.ua import uaerrors
 from runner.process_memory import SignalValue
 from runner.protocols.backend import IoBackend, PointRef, SignalDType, coerce, zero
 from runner.protocols.base import (
-    DEFAULT_INTERVAL,
     EventLoopThread,
     Faults,
     IpMedium,
@@ -82,9 +81,6 @@ _INTEGER_RANGES: dict[ua.VariantType, tuple[int, int]] = {
     ua.VariantType.Int64: (-(2**63), 2**63 - 1),
     ua.VariantType.UInt64: (0, 2**64 - 1),
 }
-#: The client's ways to follow its inputs: a subscription or a periodic Read.
-MODES = ("subscription", "poll")
-
 #: A security policy's asyncua client class and server endpoint prefix, by
 #: the policy's OPC UA name.
 _POLICIES: dict[str, tuple[type[security_policies.SecurityPolicy], str]] = {
@@ -100,24 +96,23 @@ _POLICIES: dict[str, tuple[type[security_policies.SecurityPolicy], str]] = {
 }
 #: The policy that neither signs nor encrypts.
 POLICY_NONE = "None"
-#: The message security modes a secured policy may use.
-SECURITY_MODES = ("SignAndEncrypt", "Sign")
 
 
 @dataclass(frozen=True)
 class OpcuaSecurity:
     """A binding's security: policy, mode, PKI files, peers it trusts, and users.
 
-    ``policy`` is ``None`` or one of `_POLICIES`; a secured policy needs the
-    node's ``certificate`` and ``private_key`` and a ``trust_dir`` holding the
-    certificates (or their CA) of the peers it accepts. ``auto_accept`` skips
-    that check, as a misconfigured device does; ``allow_none`` makes a server
-    offer the None endpoint too. A server's ``users`` map names to
-    passwords; a client logs in as ``username`` when set.
+    ``policy`` is ``None`` or one of `_POLICIES`; a secured policy needs a
+    ``mode`` (``SignAndEncrypt`` or ``Sign``), the node's ``certificate`` and
+    ``private_key`` and a ``trust_dir`` holding the certificates (or their CA)
+    of the peers it accepts. ``auto_accept`` skips that check, as a misconfigured
+    device does; ``allow_none`` makes a server offer the None endpoint too. A
+    server's ``users`` map names to passwords; a client logs in as ``username``
+    when set.
     """
 
     policy: str = POLICY_NONE
-    mode: str = SECURITY_MODES[0]
+    mode: str = ""
     application_uri: str = ""
     certificate: str = ""
     private_key: str = ""
@@ -361,19 +356,16 @@ class _DataChangeHandler:
 class OpcuaStack(ProtocolStack):
     """An OPC-UA stack: serve the node's signals, or poll a remote's, by role."""
 
-    #: The URI a server registers for namespace 2 when its binding names none.
-    DEFAULT_NAMESPACE_URI = "urn:opcua:objects"
-
     def __init__(
         self,
         medium: IpMedium,
         backend: IoBackend,
         signals: Mapping[str, str],
         *,
-        interval: float = DEFAULT_INTERVAL,
+        interval: float,
         path: str = "",
-        namespace_uri: str = DEFAULT_NAMESPACE_URI,
-        mode: str = MODES[0],
+        namespace_uri: str,
+        mode: str,
         security: OpcuaSecurity | None = None,
         identity: OpcuaIdentity | None = None,
     ) -> None:
@@ -395,11 +387,9 @@ class OpcuaStack(ProtocolStack):
             identity: What the application announces; None for the generic default.
 
         Raises:
-            ValueError: if an address is malformed, a signal's identifier is
-                another's folder, or the mode is unknown.
+            ValueError: if an address is malformed or a signal's identifier is
+                another's folder.
         """
-        if mode not in MODES:
-            raise ValueError(f"mode {mode!r} is not one of {MODES}")
         self._medium = medium
         self._backend = backend
         self._points = {name: _parse_point(address) for name, address in signals.items()}

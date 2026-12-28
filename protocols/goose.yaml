@@ -24,7 +24,6 @@ config:
   - key: dst_mac
     label: "Destination MAC"
     kind: string
-    required: true
     default: "01:0c:cd:01:00:01"
     # The GOOSE multicast range, 01:0c:cd:01:00:00..01:0c:cd:01:01:ff.
     pattern: "^01:0[cC]:[cC][dD]:01:0[01]:[0-9a-fA-F]{2}$"
@@ -33,7 +32,6 @@ config:
     # without a leading zero; the backend bounds it to the GOOSE range 0..0x3FFF.
     label: "APPID"
     kind: string
-    required: true
     default: "0x1000"
     pattern: "^(0[xX][0-9a-fA-F]{1,4}|0|[1-9][0-9]{0,4})$"
   - key: gocbref

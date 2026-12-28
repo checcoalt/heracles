@@ -90,6 +90,7 @@ func TestDecodeProtocolTypeRefuses(t *testing.T) {
 		{"a default out of its kind", "config: [{key: x, kind: integer, default: \"1.5\"}]\n", "wrong default"},
 		{"a default out of its range", "config: [{key: x, kind: float, min: 1, default: \"0\"}]\n", "wrong default"},
 		{"a default that is no option", "config: [{key: x, kind: enum, default: b, options: [{value: a}]}]\n", "wrong default"},
+		{"a required field with a default", "config: [{key: x, kind: string, required: true, default: b}]\n", "is required and has a default"},
 		{"a default off its pattern", "config: [{key: x, kind: string, default: b, pattern: \"^a$\"}]\n", "wrong default"},
 	}
 	for _, c := range cases {

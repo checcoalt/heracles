@@ -63,19 +63,7 @@ const (
 	// OpcuaConfigApplicationURI is set by domain/deployment, never authored.
 	OpcuaConfigApplicationURI = "application_uri"
 	OpcuaPolicyNone           = "None"
-	// OpcuaDefaultPolicy is the policy of a binding that names none: secure,
-	// as Kepware, Ignition and hardened S7 servers ship.
-	OpcuaDefaultPolicy = "Basic256Sha256"
 )
-
-// OpcuaPolicy returns the security policy an OPC UA binding's config names,
-// OpcuaDefaultPolicy when it names none.
-func OpcuaPolicy(config map[string]string) string {
-	if policy := config[OpcuaConfigSecurityPolicy]; policy != "" {
-		return policy
-	}
-	return OpcuaDefaultPolicy
-}
 
 // OpcuaApplicationURI is a node's OPC UA application URI, the URI its
 // certificate names and its client or server announces.
@@ -146,14 +134,15 @@ var knownProtocols = map[string]protocolMeta{
 		feeds:        modbusFeeds,
 		checkBinding: checkModbusBinding,
 	},
-	"ethernet_ip": {
+	EthernetIPProtocol: {
 		parseAddress: parseTagAddress,
 		feeds:        directionFeeds("server"),
-		checkBinding: checkEnipBinding,
+		checkBinding: checkEnipIdentity,
 	},
 	CanopenProtocol: {
 		parseAddress: parseCanopenAddress,
 		feeds:        directionFeeds(CanopenRoleSlave),
+		checkBinding: checkCanopenBinding,
 	},
 	OpcuaProtocol: {
 		parseAddress: parseOpcuaAddress,
@@ -526,6 +515,20 @@ func parseCanopenAddress(addr string) error {
 	return nil
 }
 
+// checkCanopenBinding refuses a slave's address that names a node id: a slave has only
+// its own objects.
+func checkCanopenBinding(role string, _, signals map[string]string) error {
+	if role != CanopenRoleSlave {
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(signals)) {
+		if head, _, _ := peelQualifiers(signals[name], nil); strings.Count(head, ":") > 1 {
+			return fmt.Errorf("signal %q: a canopen slave's address %q must not name a node id", name, signals[name])
+		}
+	}
+	return nil
+}
+
 // canopenNodeID reads a CANopen node id, decimal or hex, and whether it is one.
 func canopenNodeID(s string) (uint64, bool) {
 	id, err := strconv.ParseUint(s, 0, 64)
@@ -558,9 +561,9 @@ var opcuaTypes = map[string]bool{
 }
 
 // opcuaNodeID matches an OPC-UA NodeId string: an optional "ns=<index>;" or
-// "nsu=<uri>;" prefix, then a numeric, string, GUID or opaque identifier,
-// which may hold spaces and colons.
-var opcuaNodeID = regexp.MustCompile(`^(ns=\d+;|nsu=[^;]+;)?[isgb]=.+$`)
+// "nsu=<uri>;" prefix, then a numeric identifier, or a string, GUID or opaque
+// one, which may hold spaces and colons.
+var opcuaNodeID = regexp.MustCompile(`^(ns=\d+;|nsu=[^;]+;)?(i=\d+|[sgb]=.+)$`)
 
 // parseOpcuaAddress checks an OPC-UA address of the form
 // "NodeId[:type][:direction]", for example "ns=2;s=Temperature:float:output":
@@ -727,9 +730,33 @@ func mqttFeeds(role, addr string) bool {
 	return role == MqttRoleClient && addressDirection(addr) == "output"
 }
 
+// sparkplugRebirth is the metric every Sparkplug edge node announces of its own.
+const sparkplugRebirth = "Node Control/Rebirth"
+
+// checkMqttPoints checks no two signals of an MQTT client receive one topic or, for
+// sparkplug, are one metric, and that none is the reserved one.
+func checkMqttPoints(signals map[string]string, sparkplug bool) error {
+	seen := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(signals)) {
+		// The addresses parsed already, so the error is always nil.
+		point, direction, _ := peelQualifiers(signals[name], mqttTypes)
+		if sparkplug && point == sparkplugRebirth {
+			return fmt.Errorf("mqtt signal %q: the metric %q is reserved", name, point)
+		}
+		if !sparkplug && direction != "output" {
+			continue
+		}
+		if other, dup := seen[point]; dup {
+			return fmt.Errorf("mqtt signals %q and %q share %q", other, name, point)
+		}
+		seen[point] = name
+	}
+	return nil
+}
+
 // checkMqttBinding checks an MQTT binding as a whole: a broker's user list
-// and its mapping no points, a client's credentials and, for Sparkplug, its
-// namespace ids.
+// and its mapping no points, a client's credentials and points and, for Sparkplug,
+// its namespace ids.
 func checkMqttBinding(role string, config, signals map[string]string) error {
 	if err := checkUserList(config["users"]); err != nil {
 		return fmt.Errorf("mqtt %w", err)
@@ -743,8 +770,9 @@ func checkMqttBinding(role string, config, signals map[string]string) error {
 	if (config["username"] == "") != (config["password"] == "") {
 		return errors.New("mqtt username and password go together")
 	}
-	if config["format"] != "sparkplug" {
-		return nil
+	sparkplug := config["format"] == "sparkplug"
+	if err := checkMqttPoints(signals, sparkplug); err != nil || !sparkplug {
+		return err
 	}
 	for _, key := range []string{"group_id", "edge_node_id"} {
 		if config[key] == "" {
@@ -861,6 +889,9 @@ func checkDnp3Binding(_ string, _, signals map[string]string) error {
 	return nil
 }
 
+// EthernetIPProtocol is the EtherNet/IP protocol id.
+const EthernetIPProtocol = "ethernet_ip"
+
 // EtherNet/IP Identity object bounds, mirroring the runner's EnipIdentity:
 // UINT attributes, a UDINT serial, an SSTRING product name and a major
 // revision below 21, where Logix clients switch to Symbol Instance
@@ -873,28 +904,24 @@ const (
 	enipMaxMinorRevision = 0xFF
 )
 
-// enipDefaultAssemblies are the assembly instances of a binding that names
-// none, mirroring the runner's enip_io.py.
-var enipDefaultAssemblies = map[string]string{"input_assembly": "100", "output_assembly": "150", "config_assembly": "151"}
-
-// checkEnipBinding checks an EtherNet/IP binding's assembly instances are
-// distinct, defaults included, and its Identity object.
-func checkEnipBinding(_ string, config, _ map[string]string) error {
+// checkEnipAssemblies checks an EtherNet/IP binding's assembly instances, its
+// defaults written in config, are distinct.
+func checkEnipAssemblies(config map[string]string) error {
 	seen := map[string]string{}
-	for _, key := range slices.Sorted(maps.Keys(enipDefaultAssemblies)) {
-		v := cmp.Or(config[key], enipDefaultAssemblies[key])
+	for _, key := range []string{"config_assembly", "input_assembly", "output_assembly"} {
+		v := config[key]
 		if other, dup := seen[v]; dup {
 			return fmt.Errorf("ethernet_ip %s and %s are both assembly %s", other, key, v)
 		}
 		seen[v] = key
 	}
-	return checkEnipIdentity(config)
+	return nil
 }
 
 // checkEnipIdentity checks an EtherNet/IP binding's Identity object keys:
 // numbers (decimal or 0x hex) in their CIP range, a major.minor revision
 // below Symbol Instance Addressing, and a product name an SSTRING holds.
-func checkEnipIdentity(config map[string]string) error {
+func checkEnipIdentity(_ string, config, _ map[string]string) error {
 	for key, high := range map[string]uint64{
 		"vendor_id": enipMaxUint, "device_type": enipMaxUint, "product_code": enipMaxUint, "serial_number": enipMaxUdint,
 	} {

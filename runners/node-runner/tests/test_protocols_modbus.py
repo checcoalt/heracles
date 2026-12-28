@@ -12,12 +12,12 @@ import pytest
 from pymodbus.constants import ExcCodes
 from pymodbus.exceptions import ModbusException, ModbusIOException
 
+import stacks
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import PointRef, ProcessMemoryBackend
 from runner.protocols.base import IpMedium
 from runner.protocols.modbus import (
     DeviceIdentity,
-    ModbusStack,
     _Datastore,
     _decode,
     _encode,
@@ -150,7 +150,7 @@ def test_parse_address_rejects_output_on_read_only_spaces(space: str) -> None:
 
 def test_start_is_idempotent_and_stop_safe() -> None:
     """A client stack starts once and stops cleanly, even called twice."""
-    stack = ModbusStack(
+    stack = stacks.modbus(
         IpMedium("client", "127.0.0.1", 1), ProcessMemoryBackend(ProcessMemory()), {}
     )
     stack.start()
@@ -182,7 +182,7 @@ def test_a_server_that_cannot_listen_fails_and_leaves_no_thread() -> None:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
         port = taken.getsockname()[1]
-        stack = ModbusStack(
+        stack = stacks.modbus(
             IpMedium("server", "127.0.0.1", port), ProcessMemoryBackend(ProcessMemory()), {}
         )
         with pytest.raises(OSError, match="modbus server failed to listen"):
@@ -217,7 +217,7 @@ def test_server_publishes_to_client() -> None:
     server_memory.write("run", True)
     server_memory.write("setpoint", 7.5)
     server_memory.write("alarm", True)
-    server = ModbusStack(
+    server = stacks.modbus(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(server_memory),
         signals,
@@ -225,7 +225,7 @@ def test_server_publishes_to_client() -> None:
     )
 
     client_memory = ProcessMemory()
-    client = ModbusStack(
+    client = stacks.modbus(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         signals,
@@ -262,14 +262,14 @@ def test_client_retries_soon_after_a_refused_connection() -> None:
     port = _free_port()
     server_memory = ProcessMemory()
     server_memory.write("level", 4.2)
-    server = ModbusStack(
+    server = stacks.modbus(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(server_memory),
         {"level": "hr:0"},
         interval=0.05,
     )
     client_memory = ProcessMemory()
-    client = ModbusStack(
+    client = stacks.modbus(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         {"level": "hr:0"},
@@ -297,7 +297,7 @@ def test_client_writes_output_points_to_server() -> None:
     signals = {"setpoint": "hr:0:output:float32", "run_cmd": "coil:0:output"}
 
     server_memory = ProcessMemory()
-    server = ModbusStack(
+    server = stacks.modbus(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(server_memory),
         signals,
@@ -307,7 +307,7 @@ def test_client_writes_output_points_to_server() -> None:
     client_memory = ProcessMemory()
     client_memory.write("setpoint", 12.5)
     client_memory.write("run_cmd", True)
-    client = ModbusStack(
+    client = stacks.modbus(
         IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         signals,
@@ -332,7 +332,7 @@ def test_server_syncs_a_float_at_the_top_of_each_register_space() -> None:
     """A float at the highest hr and ir offset syncs whole from the very first cycle."""
     memory = ProcessMemory()
     memory.write("level", 4.5)
-    stack = ModbusStack(
+    stack = stacks.modbus(
         IpMedium("server", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(memory),
         {"level": "ir:0:float32", "setpoint": "hr:0:output:float32"},
@@ -355,7 +355,7 @@ def test_start_raises_when_the_server_cannot_listen() -> None:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
         port = int(taken.getsockname()[1])
-        stack = ModbusStack(
+        stack = stacks.modbus(
             IpMedium("server", "127.0.0.1", port),
             ProcessMemoryBackend(ProcessMemory()),
             {"level": "hr:0"},
@@ -399,7 +399,7 @@ class _HalfDeadClient:
 def test_poll_abandons_the_cycle_when_the_remote_stops_answering() -> None:
     """A timed-out point ends the cycle and reports False, so the worker retries soon."""
     memory = ProcessMemory()
-    stack = ModbusStack(
+    stack = stacks.modbus(
         IpMedium("client", "127.0.0.1", 502),
         ProcessMemoryBackend(memory),
         {"dead": "hr:0:float32", "alive": "hr:3:float32"},
@@ -414,7 +414,7 @@ def test_poll_abandons_the_cycle_when_the_remote_stops_answering() -> None:
 def test_poll_skips_a_rejected_point_and_reads_the_rest() -> None:
     """A point failing with a non-I/O error is skipped; the points after it are still read."""
     memory = ProcessMemory()
-    stack = ModbusStack(
+    stack = stacks.modbus(
         IpMedium("client", "127.0.0.1", 502),
         ProcessMemoryBackend(memory),
         {"bad": "hr:4:float32", "alive": "hr:7:float32"},
@@ -448,7 +448,7 @@ def test_poll_against_a_silent_peer_costs_one_timeout(monkeypatch: pytest.Monkey
         silent.bind(("127.0.0.1", 0))
         silent.listen()
         port = int(silent.getsockname()[1])
-        stack = ModbusStack(
+        stack = stacks.modbus(
             IpMedium("client", "127.0.0.1", port),
             ProcessMemoryBackend(ProcessMemory()),
             {"a": "hr:0", "b": "hr:5"},
@@ -478,11 +478,11 @@ def test_stack_rejects_overlapping_points() -> None:
     backend = ProcessMemoryBackend(ProcessMemory())
     medium = IpMedium("server", "127.0.0.1", 1)
     with pytest.raises(ValueError, match="'a' \\(hr:0\\) and 'b' \\(hr:1\\) overlap"):
-        ModbusStack(medium, backend, {"a": "hr:0:float32", "b": "hr:1:output"})
+        stacks.modbus(medium, backend, {"a": "hr:0:float32", "b": "hr:1:output"})
     with pytest.raises(ValueError, match="overlap"):
-        ModbusStack(medium, backend, {"a": "coil:3", "b": "coil:3:output"})
+        stacks.modbus(medium, backend, {"a": "coil:3", "b": "coil:3:output"})
     # Distinct spaces and adjacent ranges do not overlap.
-    ModbusStack(
+    stacks.modbus(
         medium,
         backend,
         {"a": "hr:0:int32", "b": "hr:2", "f": "hr:3", "c": "ir:1", "d": "coil:0", "e": "di:0"},
@@ -527,7 +527,7 @@ def test_server_output_point_is_shadowed_both_ways() -> None:
     memory = ProcessMemory()
     memory.write("setpoint", 3.5)
     memory.write("run", True)
-    stack = ModbusStack(
+    stack = stacks.modbus(
         IpMedium("server", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(memory),
         {"setpoint": "hr:4:output:float32", "run": "coil:2:output"},
@@ -577,7 +577,7 @@ def _exchange(port: int, frame: bytes) -> bytes | None:
 def raw_server() -> Iterator[int]:
     """Serve hr 0..5 (two floats with a gap), coils 0..2, nothing else; yield the port."""
     port = _free_port()
-    stack = ModbusStack(
+    stack = stacks.modbus(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "hr:0:float32", "setpoint": "hr:4:output:float32", "run": "coil:2:output"},
@@ -687,7 +687,7 @@ def test_client_reads_in_blocks_and_writes_only_changes() -> None:
     memory.write("speed", 1200)
     memory.write("limit", 2.5)
     memory.write("run", True)
-    stack = ModbusStack(
+    stack = stacks.modbus(
         IpMedium("client", "127.0.0.1", 502),
         ProcessMemoryBackend(memory),
         {
@@ -719,7 +719,7 @@ def test_client_writes_every_output_again_after_losing_the_remote() -> None:
     """A cycle the remote does not answer forgets what was written, so the next one rewrites all."""
     memory = ProcessMemory()
     memory.write("speed", 5)
-    stack = ModbusStack(
+    stack = stacks.modbus(
         IpMedium("client", "127.0.0.1", 502),
         ProcessMemoryBackend(memory),
         {"level": "hr:0", "speed": "hr:10:output"},
@@ -747,7 +747,7 @@ def test_server_saturates_an_out_of_range_value_and_logs_once(
     caplog.set_level(logging.INFO, logger="runner.protocols.base")
     memory = ProcessMemory()
     memory.write("level", 50000)
-    stack = ModbusStack(
+    stack = stacks.modbus(
         IpMedium("server", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(memory),
         {"level": "hr:0"},
@@ -773,7 +773,7 @@ def test_server_saturates_an_out_of_range_value_and_logs_once(
 def test_server_answers_read_device_identification_with_its_identity() -> None:
     """FC43/14 returns the configured Basic and Regular objects, never the library's name."""
     port = _free_port()
-    stack = ModbusStack(
+    stack = stacks.modbus(
         IpMedium("server", "127.0.0.1", port),
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "hr:0"},
@@ -804,7 +804,7 @@ def test_a_restarted_server_serves_the_nodes_value_again() -> None:
     """The fresh registers of a second start are no client's write."""
     memory = ProcessMemory()
     memory.write("setpoint", 5)
-    stack = ModbusStack(
+    stack = stacks.modbus(
         IpMedium("server", "127.0.0.1", _free_port()),
         ProcessMemoryBackend(memory),
         {"setpoint": "hr:0:uint16:output"},

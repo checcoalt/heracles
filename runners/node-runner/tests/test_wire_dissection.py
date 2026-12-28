@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+import stacks
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import ProcessMemoryBackend
 from runner.protocols.base import IpMedium
@@ -133,13 +134,13 @@ def test_modbus_tcp_is_dissected_with_its_identity(lo_capture: Callable[[], Path
     """Block reads, a write and Read Device Identification are valid Modbus/TCP."""
     from pymodbus.client import ModbusTcpClient
 
-    from runner.protocols.modbus import DeviceIdentity, ModbusStack
+    from runner.protocols.modbus import DeviceIdentity
 
     plant = ProcessMemory()
     plant.write("level", 1.5)
     plant.write("pump", True)
     signals = {"level": "hr:0:float32", "count": "hr:2", "pump": "coil:0", "sp": "hr:10:output"}
-    server = ModbusStack(
+    server = stacks.modbus(
         IpMedium("server", "127.0.0.1", 502),
         ProcessMemoryBackend(plant),
         signals,
@@ -148,7 +149,7 @@ def test_modbus_tcp_is_dissected_with_its_identity(lo_capture: Callable[[], Path
     )
     scada = ProcessMemory()
     scada.write("sp", 7)
-    client = ModbusStack(
+    client = stacks.modbus(
         IpMedium("client", "127.0.0.1", 502), ProcessMemoryBackend(scada), signals, interval=0.1
     )
     server.start()
@@ -174,12 +175,12 @@ def test_ethernet_ip_is_dissected_with_its_identity(lo_capture: Callable[[], Pat
     """A Logix client session, a UDP ListIdentity and our client are valid EtherNet/IP and CIP."""
     from pycomm3 import LogixDriver
 
-    from runner.protocols.ethernet_ip import EnipIdentity, EthernetIpStack
+    from runner.protocols.ethernet_ip import EnipIdentity
 
     plant = ProcessMemory()
     plant.write("level", 2.5)
     signals = {"level": "Level:REAL", "speed": "Speed:DINT:output"}
-    server = EthernetIpStack(
+    server = stacks.ethernet_ip(
         IpMedium("server", "0.0.0.0", 44818),
         ProcessMemoryBackend(plant),
         signals,
@@ -188,7 +189,7 @@ def test_ethernet_ip_is_dissected_with_its_identity(lo_capture: Callable[[], Pat
     )
     scada = ProcessMemory()
     scada.write("speed", 900)
-    client = EthernetIpStack(
+    client = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.1", 44818), ProcessMemoryBackend(scada), signals, interval=0.1
     )
     server.start()
@@ -213,27 +214,25 @@ def test_ethernet_ip_is_dissected_with_its_identity(lo_capture: Callable[[], Pat
 
 def test_ethernet_ip_class_1_io_is_dissected(lo_capture: Callable[[], Path]) -> None:
     """A class 1 Forward Open and the cyclic UDP 2222 datagrams are valid CIP I/O."""
-    from runner.protocols.ethernet_ip import EthernetIpStack, ImplicitIo
-
     signals = {"level": "Level:REAL", "speed": "Speed:INT:output"}
     plant = ProcessMemory()
     plant.write("level", 2.5)
-    adapter = EthernetIpStack(
+    adapter = stacks.ethernet_ip(
         IpMedium("server", "127.0.0.2", 44818),
         ProcessMemoryBackend(plant),
         signals,
         interval=0.05,
-        implicit=ImplicitIo(),
+        implicit=stacks.implicit_io(),
     )
     scada = ProcessMemory()
     scada.write("speed", 1200)
-    scanner = EthernetIpStack(
+    scanner = stacks.ethernet_ip(
         IpMedium("client", "127.0.0.2", 44818),
         ProcessMemoryBackend(scada),
         signals,
         interval=0.2,
         route_path="",
-        implicit=ImplicitIo(rpi_ms=20, io_host="127.0.0.1"),
+        implicit=stacks.implicit_io(rpi_ms=20, io_host="127.0.0.1"),
     )
     adapter.start()
     scanner.start()
@@ -251,13 +250,13 @@ def test_ethernet_ip_class_1_io_is_dissected(lo_capture: Callable[[], Path]) -> 
 
 def test_opcua_is_dissected(lo_capture: Callable[[], Path]) -> None:
     """Hello, secure channel, session and subscription traffic are valid OPC UA Binary."""
-    from runner.protocols.opcua import OpcuaSecurity, OpcuaStack
+    from runner.protocols.opcua import OpcuaSecurity
 
     signals = {"level": "ns=2;s=Level:double", "sp": "ns=2;s=Setpoint:int32:output"}
     plant = ProcessMemory()
     plant.write("level", 3.25)
     none = OpcuaSecurity(policy="None")
-    server = OpcuaStack(
+    server = stacks.opcua(
         IpMedium("server", "127.0.0.1", 4840),
         ProcessMemoryBackend(plant),
         signals,
@@ -266,7 +265,7 @@ def test_opcua_is_dissected(lo_capture: Callable[[], Path]) -> None:
     )
     scada = ProcessMemory()
     scada.write("sp", 5)
-    client = OpcuaStack(
+    client = stacks.opcua(
         IpMedium("client", "127.0.0.1", 4840),
         ProcessMemoryBackend(scada),
         signals,
@@ -287,21 +286,19 @@ def test_opcua_is_dissected(lo_capture: Callable[[], Path]) -> None:
 
 def test_dnp3_is_dissected(lo_capture: Callable[[], Path]) -> None:
     """Integrity and event polls, responses and a direct operate are valid DNP3 (CRCs included)."""
-    from runner.protocols.dnp3_stack import Dnp3Link, Dnp3Stack
-
     plant = ProcessMemory()
     plant.write("breaker", True)
     plant.write("level", 12.5)
-    outstation = Dnp3Stack(
-        Dnp3Link("outstation", "127.0.0.1", 20000),
+    outstation = stacks.dnp3(
+        stacks.dnp3_link("outstation", "127.0.0.1", 20000),
         ProcessMemoryBackend(plant),
         {"breaker": "bi:0", "level": "ai:0:0.01", "valve": "bo:0:output"},
         interval=0.1,
     )
     scada = ProcessMemory()
     scada.write("valve", True)
-    master = Dnp3Stack(
-        Dnp3Link("master", "127.0.0.1", 20000),
+    master = stacks.dnp3(
+        stacks.dnp3_link("master", "127.0.0.1", 20000),
         ProcessMemoryBackend(scada),
         {"breaker": "bi:0", "level": "ai:0:0.01", "valve": "bo:0:output"},
         interval=0.1,
@@ -325,36 +322,33 @@ def test_mqtt_and_sparkplug_are_dissected(lo_capture: Callable[[], Path]) -> Non
     """Plain publishes through the broker and Sparkplug B births are valid MQTT and Sparkplug."""
     from runner.protocols.mqtt import (
         MqttBrokerStack,
-        MqttClientStack,
-        MqttSession,
         SparkplugIdentity,
-        SparkplugStack,
     )
 
     broker = MqttBrokerStack(IpMedium("server", "127.0.0.1", 1883))
     plant = ProcessMemory()
     plant.write("level", 4.0)
-    publisher = MqttClientStack(
+    publisher = stacks.mqtt(
         IpMedium("client", "127.0.0.1", 1883),
         ProcessMemoryBackend(plant),
         {"level": "plant/tank/level"},
-        session=MqttSession("plc1"),
+        session=stacks.mqtt_session("plc1"),
         interval=0.05,
     )
     scada = ProcessMemory()
-    subscriber = MqttClientStack(
+    subscriber = stacks.mqtt(
         IpMedium("client", "127.0.0.1", 1883),
         ProcessMemoryBackend(scada),
         {"level": "plant/tank/level:output"},
-        session=MqttSession("scada"),
+        session=stacks.mqtt_session("scada"),
         interval=0.05,
     )
-    edge = SparkplugStack(
+    edge = stacks.sparkplug(
         IpMedium("client", "127.0.0.1", 1883),
         ProcessMemoryBackend(plant),
         {"level": "Tank/Level:float"},
         identity=SparkplugIdentity("edge", "plant", "edge1", host_id="scada"),
-        session=MqttSession("edge1"),
+        session=stacks.mqtt_session("edge1"),
         interval=0.05,
     )
     broker.start()
@@ -391,15 +385,13 @@ def veth_pair() -> Iterator[tuple[str, str]]:
 
 def test_goose_is_dissected_with_its_goid(tmp_path: Path, veth_pair: tuple[str, str]) -> None:
     """A publisher's frames are valid GOOSE carrying the configured GoID and confRev."""
-    from runner.protocols.goose import EthernetMedium, GooseStack
-
     iface_pub, iface_cap = veth_pair
     capture = _Capture(iface_cap, tmp_path / "goose.pcap")
     memory = ProcessMemory()
     memory.write("trip", False)
     memory.write("level", 1.25)
-    publisher = GooseStack(
-        EthernetMedium(
+    publisher = stacks.goose(
+        stacks.ethernet_medium(
             "publisher",
             iface_pub,
             "01:0c:cd:01:00:01",
@@ -428,15 +420,12 @@ def test_goose_is_dissected_with_its_goid(tmp_path: Path, veth_pair: tuple[str, 
 
 def test_mms_is_dissected(lo_capture: Callable[[], Path], veth_pair: tuple[str, str]) -> None:
     """An MMS client's association, reads and the IED's answers are valid MMS over TPKT/COTP."""
-    from runner.protocols.goose import GooseIcdStack, IcdMedium
-    from runner.protocols.mms import MmsClientStack
-
     iface_pub, _ = veth_pair
     reference = "simpleIOGenericIO/GGIO1.SPCSO1.stVal"
     memory = ProcessMemory()
     memory.write("trip", True)
-    publisher = GooseIcdStack(
-        IcdMedium(
+    publisher = stacks.goose_icd(
+        stacks.icd_medium(
             "publisher",
             iface=iface_pub,
             model_config=str(_FIXTURES / "simpleIO_direct_control_goose.cfg"),
@@ -445,7 +434,7 @@ def test_mms_is_dissected(lo_capture: Callable[[], Path], veth_pair: tuple[str, 
         {"trip": f"goose_icd:{reference}"},
     )
     scada = ProcessMemory()
-    client = MmsClientStack(
+    client = stacks.mms(
         IpMedium("client", "127.0.0.1", 102),
         ProcessMemoryBackend(scada),
         {"trip": f"mms:{reference}"},

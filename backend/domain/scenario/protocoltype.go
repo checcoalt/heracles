@@ -60,7 +60,7 @@ func validateProtocolType(pt schema.ProtocolType) error {
 }
 
 // validateFieldSpec checks a field's kind, options, range, roles, against the
-// protocol's own, and default, against the rest.
+// protocol's own, and default, against the rest: a required field has none.
 func validateFieldSpec(f schema.FieldSpec, roles map[string]bool) error {
 	if !f.Kind.Valid() {
 		return fmt.Errorf("has unknown kind %q", f.Kind)
@@ -75,6 +75,9 @@ func validateFieldSpec(f schema.FieldSpec, roles map[string]bool) error {
 		if !roles[role] {
 			return fmt.Errorf("scopes to unknown role %q", role)
 		}
+	}
+	if f.Required && f.Default != "" {
+		return errors.New("is required and has a default")
 	}
 	if err := checkFieldValue(f, f.Default); err != nil {
 		return fmt.Errorf("has a wrong default: %w", err)

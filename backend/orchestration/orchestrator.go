@@ -26,6 +26,7 @@ import (
 	"heracles/backend/domain/medium/ethernet"
 	"heracles/backend/domain/medium/hardware"
 	"heracles/backend/domain/medium/wifi"
+	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/logging"
@@ -567,15 +568,16 @@ func (o *Orchestrator) prepare(ctx context.Context, d *deploy) (session.Prepared
 // nodes' signals from their code, compiling the OpenPLC projects not compiled yet,
 // and refuses with ErrNotDeployable a scenario with any of the errors
 // CheckScenario lists, logging the warnings. It returns the scenario with those
-// signals and what it takes on the host, claimed until its teardown.
+// signals and the defaults of its bindings, and what it takes on the host, claimed
+// until its teardown.
 func (o *Orchestrator) admit(ctx context.Context, d *deploy) (*schema.Scenario, hostPlan, error) {
 	if err := o.clearLeftovers(ctx, d.id, d.dir); err != nil {
 		return nil, hostPlan{}, err
 	}
 	d.cleared = true
-	// The status goes on reading the declared nodes: their signals go into a copy
+	// The status goes on reading the declared nodes: their signals and defaults go into a copy
 	sc := *d.scenario
-	sc.Nodes = slices.Clone(sc.Nodes)
+	sc.Nodes = scenario.WithProtocolDefaults(sc.Nodes, o.sources.Repo().Protocols())
 	if slices.ContainsFunc(sc.Nodes, func(n schema.Node) bool { return n.OpenPLC != nil }) {
 		logging.FromContext(ctx, o.logger).Info("reading the OpenPLC programs; a project not compiled yet is compiled, after its image is built")
 	}

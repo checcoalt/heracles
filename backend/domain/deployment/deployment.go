@@ -246,13 +246,16 @@ func (m *Manager) applyEgressRules(ctx context.Context, nodes []schema.Node, req
 			continue
 		}
 		var rule nftables.NodeEgress
-		grant := func() (err error) {
-			rule, err = m.nodeRule(ctx, node, id, network.Gateway.String())
+		grant := func(state docker.ContainerState) (err error) {
+			rule, err = m.nodeRule(ctx, node, state, network.Gateway.String())
 			return err
 		}
 		running := true
 		if node.Name == required {
-			err = grant()
+			var state docker.ContainerState
+			if state, err = m.running(ctx, id); err == nil {
+				err = grant(state)
+			}
 		} else {
 			running, err = m.ifRunning(ctx, id, grant)
 		}
@@ -272,14 +275,15 @@ func (m *Manager) applyEgressRules(ctx context.Context, nodes []schema.Node, req
 	return lost, m.cfg.Egress.ApplyScenarioRules(ctx, m.scenarioID, nftables.ScenarioNetwork{Subnet: network.Subnet, Bridge: network.Bridge}, rules)
 }
 
-// ifRunning calls do, which needs container id to run, and reports whether it
-// does. A do that fails is an error only if the container still runs, since one
-// can stop at any moment.
-func (m *Manager) ifRunning(ctx context.Context, id string, do func() error) (running bool, err error) {
-	if netns, err := m.netns(ctx, id); err != nil || netns == "" {
+// ifRunning calls do with the state of container id, which do needs to run, and
+// reports whether it does. A do that fails is an error only if the container still
+// runs, since one can stop at any moment.
+func (m *Manager) ifRunning(ctx context.Context, id string, do func(docker.ContainerState) error) (running bool, err error) {
+	state, err := m.state(ctx, id)
+	if err != nil || state.Netns == "" {
 		return false, err
 	}
-	if err = do(); err == nil {
+	if err = do(state); err == nil {
 		return true, nil
 	}
 	// The namespace of a process that ended goes before the daemon says so: with it
@@ -290,30 +294,36 @@ func (m *Manager) ifRunning(ctx context.Context, id string, do func() error) (ru
 			return err
 		})
 	}
-	netns, stateErr := m.netns(ctx, id)
-	if stateErr == nil && netns == "" {
+	state, stateErr := m.state(ctx, id)
+	if stateErr == nil && state.Netns == "" {
 		return false, nil
 	}
 	return true, err
 }
 
-// netns returns the path of container id's network namespace, empty when it has
-// no process, frozen or not, or is one the daemon no longer knows.
-func (m *Manager) netns(ctx context.Context, id string) (string, error) {
+// inspect returns the state of container id. One that runs has its address on the
+// scenario's network: the daemon gives it before it starts the process.
+func (m *Manager) inspect(ctx context.Context, id string) (docker.ContainerState, error) {
 	state, err := m.dep.Inspect(ctx, id)
-	if docker.NotFound(err) {
-		return "", nil
+	if err == nil && state.Netns != "" && state.IP == "" {
+		err = fmt.Errorf("no address on network %q", m.networkName())
 	}
-	return state.Netns, err
+	return state, err
 }
 
-// nodeRule is node's egress grant at its container's current address. A
-// granted node's rule is anchored to its host-side veth.
-func (m *Manager) nodeRule(ctx context.Context, node schema.Node, id, gateway string) (nftables.NodeEgress, error) {
-	state, err := m.attached(ctx, id)
-	if err != nil {
-		return nftables.NodeEgress{}, err
+// state returns the state of container id, the zero one, with no network namespace,
+// when the daemon no longer knows it.
+func (m *Manager) state(ctx context.Context, id string) (docker.ContainerState, error) {
+	state, err := m.inspect(ctx, id)
+	if docker.NotFound(err) {
+		return docker.ContainerState{}, nil
 	}
+	return state, err
+}
+
+// nodeRule is node's egress grant at the address of its container, which runs in
+// state. A granted node's rule is anchored to its host-side veth.
+func (m *Manager) nodeRule(ctx context.Context, node schema.Node, state docker.ContainerState, gateway string) (nftables.NodeEgress, error) {
 	rule, err := m.nodeEgress(node, state.IP, gateway)
 	if err != nil || rule.Mode == schema.EgressNone {
 		return rule, err
@@ -362,29 +372,23 @@ func destinations(entries []string) ([]nftables.Destination, error) {
 	return out, nil
 }
 
-// attached returns the state of container id, which has its address on the
-// scenario's network: the daemon gives it before it starts the process. A
-// container that has exited is an error quoting its log tail.
-func (m *Manager) attached(ctx context.Context, id string) (docker.ContainerState, error) {
-	state, err := m.dep.Inspect(ctx, id)
-	switch {
-	case err != nil:
-		return state, err
-	case state.Netns == "":
-		return state, m.exitedError(ctx, id, state)
-	case state.IP == "":
-		return state, fmt.Errorf("no address on network %q", m.networkName())
+// running returns the state of container id, which must run: one that has exited is
+// an error quoting its log tail.
+func (m *Manager) running(ctx context.Context, id string) (docker.ContainerState, error) {
+	state, err := m.inspect(ctx, id)
+	if err == nil && state.Netns == "" {
+		err = m.exitedError(ctx, id, state)
 	}
-	return state, nil
+	return state, err
 }
 
 // failureLogLines is how many trailing log lines of a failed container an error quotes.
 const failureLogLines = 20
 
-// exitedError reports a container that stopped before it got an address,
+// exitedError reports a container that stopped when its node had to run,
 // with its exit code and the tail of its log.
 func (m *Manager) exitedError(ctx context.Context, id string, state docker.ContainerState) error {
-	err := fmt.Errorf("container %s %s with code %d before getting an address on network %q", id, state.State, state.ExitCode, m.networkName())
+	err := fmt.Errorf("container %s %s with code %d", id, state.State, state.ExitCode)
 	if logs, logsErr := readLogs(ctx, m.dep, id, failureLogLines); logsErr == nil && logs != "" {
 		return fmt.Errorf("%w\ncontainer logs:\n%s", err, logs)
 	}
@@ -402,12 +406,12 @@ func (m *Manager) RunningNamespaces(ctx context.Context, nodes []string) (map[st
 		if !ok {
 			continue
 		}
-		netns, err := m.netns(ctx, id)
+		state, err := m.state(ctx, id)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("node %q (%s): %w", node, id, err))
 		}
-		if netns != "" {
-			out[node] = netns
+		if state.Netns != "" {
+			out[node] = state.Netns
 		}
 	}
 	return out, errors.Join(errs...)
@@ -570,11 +574,7 @@ func (m *Manager) refreshEgressRules(ctx context.Context, nodes []schema.Node, r
 // id hangs off, so its node reaches the others only through the scenario's links;
 // a container that does not run has none.
 func (m *Manager) isolate(ctx context.Context, id string) error {
-	_, err := m.ifRunning(ctx, id, func() error {
-		state, err := m.attached(ctx, id)
-		if err != nil {
-			return err
-		}
+	_, err := m.ifRunning(ctx, id, func(state docker.ContainerState) error {
 		ip, err := netip.ParseAddr(state.IP)
 		if err != nil {
 			return err

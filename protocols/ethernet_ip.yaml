@@ -26,7 +26,6 @@ config:
   - key: port
     label: "Port"
     kind: integer
-    required: true
     default: "44818"
     min: 1
     max: 65535
@@ -51,12 +50,13 @@ config:
     min: 0.001
     roles: [client]
   - key: route_path
-    # Unconnected Send route as port/link pairs ("1/0": backplane, slot 0, the
-    # stack's default when the key is absent). An explicit empty value sends
-    # unrouted requests, for a device with no backplane (Micro800, drives).
+    # Unconnected Send route as port/link pairs ("1/0": backplane, slot 0).
+    # Without the key, tag requests go to 1/0 and the Forward Open of implicit
+    # I/O goes unrouted, so no one value is its default. An explicit empty value
+    # sends every request unrouted, for a device with no backplane (Micro800,
+    # drives).
     label: "Route path"
     kind: string
-    default: "1/0"
     roles: [client]
 
   - key: implicit_io
