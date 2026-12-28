@@ -196,6 +196,9 @@ describe('nodeConfig', () => {
     const cfg = { ...configFromWire(plc.wire), openplc: { program: 'files/plc/plc1.st', stepMs: 100 } };
     const rows = summaryRows(plc.interfaces, cfg, () => undefined, [], { inputs: 6, outputs: 3 });
     expect(rows.find((r) => r.tab === 'signals')?.text).toBe('6 inputs, 3 outputs');
+    const dns = { ...cfg, runner: 'dns' as const, dns: [{ name: 'a.lan', target: 'plc-1.eth1' }] };
+    const [record] = summaryRows([], dns, () => undefined, [], { inputs: 0, outputs: 0 });
+    expect(record).toEqual({ tab: 'dns', text: '1 record' });
     expect(rows.find((r) => r.tab === 'openplc')?.text).toBe('files/plc/plc1.st, step 100 ms');
     expect(rows.some((r) => r.tab === 'container')).toBe(false);
   });

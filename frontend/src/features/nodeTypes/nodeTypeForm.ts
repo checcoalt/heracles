@@ -1,3 +1,4 @@
+import { filled } from '../../format/filled';
 import { CATEGORIES, categoryLabel } from '../../components';
 import { EMPTY_IMAGE, EMPTY_VM } from './defaults';
 import type { CustomNodeType, ImageSource, ImageSpec, Runtime, VmSpec } from './types';
@@ -95,8 +96,6 @@ export function imageSources(wireRuntime: string): readonly ImageSource[] {
   return SOURCES[wireRuntime] ?? ['ref', 'dockerfile', 'packages'];
 }
 
-const clean = (list: readonly string[]) => list.map((s) => s.trim()).filter((s) => s !== '');
-
 /** The container part as it is saved: entries trimmed, empty rows left out. */
 export function trimImage(i: ImageSpec): ImageSpec {
   return {
@@ -104,18 +103,18 @@ export function trimImage(i: ImageSpec): ImageSpec {
     ref: i.source === 'ref' ? i.ref.trim() : '',
     dockerfile: i.source === 'dockerfile' ? i.dockerfile : '',
     base: i.source === 'packages' ? i.base.trim() : '',
-    apt: i.source === 'packages' ? clean(i.apt) : [],
-    pip: i.source === 'packages' ? clean(i.pip) : [],
-    ports: clean(i.ports),
-    binds: clean(i.binds),
-    allow: i.egress === 'allowlist' && !i.actor ? clean(i.allow) : [],
+    apt: i.source === 'packages' ? filled(i.apt) : [],
+    pip: i.source === 'packages' ? filled(i.pip) : [],
+    ports: filled(i.ports),
+    binds: filled(i.binds),
+    allow: i.egress === 'allowlist' && !i.actor ? filled(i.allow) : [],
     egress: i.actor ? 'none' : i.egress,
-    capAdd: clean(i.capAdd).map((c) => c.toUpperCase()),
+    capAdd: filled(i.capAdd).map((c) => c.toUpperCase()),
     cpu: i.cpu.trim(),
     cpuset: i.cpuset.trim(),
     user: i.user.trim(),
-    cmd: clean(i.cmd),
-    env: clean(i.env),
+    cmd: filled(i.cmd),
+    env: filled(i.env),
   };
 }
 

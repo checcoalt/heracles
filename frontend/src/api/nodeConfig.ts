@@ -1,3 +1,4 @@
+import { filled } from '../format/filled';
 import { clone, create } from '@bufbuild/protobuf';
 import type { Duration } from '@bufbuild/protobuf/wkt';
 import { durationOf, msOf } from './duration';
@@ -118,7 +119,7 @@ function applyConfig(node: Node, cfg: NodeConfig): void {
   }
   if (edited('securityOpt', 'allowNewPrivileges')) {
     node.security ??= create(ContainerSecuritySchema);
-    node.security.securityOpt = [...cfg.securityOpt];
+    node.security.securityOpt = filled(cfg.securityOpt);
     node.security.allowNewPrivileges = cfg.allowNewPrivileges;
   }
 

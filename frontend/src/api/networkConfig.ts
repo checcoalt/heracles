@@ -1,3 +1,4 @@
+import { filled } from '../format/filled';
 import { create, type DescMessage, type MessageShape } from '@bufbuild/protobuf';
 import type { EntryTableRow } from '../components';
 import {
@@ -196,7 +197,7 @@ export function networkToWire(n: NetworkConfig): NetworkDeviceConfig {
     stp: n.stp,
     logDrops: n.logDrops,
     nat: n.nat,
-    customLines: [...n.customLines],
+    customLines: filled(n.customLines),
   });
 
   out.vlans = toRules(VlanRuleSchema, n.vlans, (c) => ({
@@ -247,7 +248,7 @@ export function networkToWire(n: NetworkConfig): NetworkDeviceConfig {
     });
 
   const routing = create(RoutingConfigSchema, { routerId: n.routerId });
-  const redistribute = (p: RoutingProtocol) => [...(n.redistribute[p] ?? [])];
+  const redistribute = (p: RoutingProtocol) => filled(n.redistribute[p] ?? []);
   if (on('ospf'))
     routing.ospf = create(OspfConfigSchema, {
       interfaces: toRules(OspfInterfaceSchema, n.interfaces.ospf, (c) => ({
@@ -286,14 +287,14 @@ export function networkToWire(n: NetworkConfig): NetworkDeviceConfig {
   if (on('bgp'))
     routing.bgp = create(BgpConfigSchema, {
       asn: int(n.bgpAsn),
-      networks: [...n.bgpNetworks],
+      networks: filled(n.bgpNetworks),
       neighbors: n.bgpNeighbors.map((x) =>
         create(BgpNeighborSchema, {
           address: x.address,
           remoteAsn: int(x.asn),
           password: x.password,
-          prefixesIn: [...x.prefixesIn],
-          prefixesOut: [...x.prefixesOut],
+          prefixesIn: filled(x.prefixesIn),
+          prefixesOut: filled(x.prefixesOut),
           maxPrefix: int(x.maxPrefix),
         }),
       ),

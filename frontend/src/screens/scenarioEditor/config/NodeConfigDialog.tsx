@@ -19,6 +19,7 @@ import { checkDraft, type Draft } from '../../../features/nodeTypes/nodeTypeForm
 import type { NodeInterface, TopologyNodeData } from '../topology/types';
 import type { Problem } from '../types';
 import { InterfacesTab } from './InterfacesTab';
+import { mergeInterfaces } from './mergeInterfaces';
 import { ActorTab, RunningSummary, SignalsTab, type NodeRuntimeInfo } from './MoreTabs';
 import { NetworkTab } from './NetworkTab';
 import { checkNode, tabLabel, tabOfKey, tabsFor, type NodeConfig, type TabId } from './nodeConfig';
@@ -167,7 +168,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
       {
         ...now,
         name: name === opened.name ? now.name : name,
-        interfaces: same(interfaces, opened.interfaces) ? now.interfaces : interfaces,
+        interfaces: mergeInterfaces(opened.interfaces, interfaces, now.interfaces),
         wire: mergeNode(opened.wire, configured(node.wire, cfg), now.wire),
       },
       changedLinks,

@@ -67,6 +67,23 @@ export function withReferences(node: Node, nodes: Names, buses: Names = NONE): N
 }
 
 /**
+ * The name each interface of `before` has in `after`: a new name in the place of one that is gone is a
+ * rename. Lists of another length tell none.
+ */
+export function renamedInterfaces(
+  before: readonly { name: string }[],
+  after: readonly { name: string }[],
+): Map<string, string> {
+  const has = (list: readonly { name: string }[], name: string) => list.some((i) => i.name === name);
+  return new Map(
+    before.map(({ name }, k) => {
+      const next = before.length === after.length ? (after[k]?.name ?? name) : name;
+      return [name, has(after, name) || has(before, next) ? name : next];
+    }),
+  );
+}
+
+/**
  * `node` with its rules and GOOSE bindings following the interfaces renamed from `before` to `after`:
  * an old name that is gone for a new one in its place. Lists of another length tell no rename.
  */
@@ -76,13 +93,7 @@ export function withInterfaces(
   after: readonly { name: string }[],
 ): Node {
   if (before.length !== after.length) return node;
-  const has = (list: readonly { name: string }[], name = '') => list.some((i) => i.name === name);
-  const names: Names = new Map(
-    before.map(({ name }, k) => {
-      const next = after[k]?.name;
-      return [name, has(after, name) || has(before, next) ? name : next] as const;
-    }),
-  );
+  const names: Names = renamedInterfaces(before, after);
   // A VLAN's sub-interface ("eth1.10") follows the interface it is on.
   const to = (iface: string) => follow(iface, names) ?? iface;
   const out = clone(NodeSchema, node);

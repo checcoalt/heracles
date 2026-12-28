@@ -52,6 +52,43 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(configFromWire(next.wire).openplc).toEqual({ program: 'files/plc/plc1.st', stepMs: null });
   });
 
+  it('leaves out the entries of a list left empty', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <NodeConfigDialog node={plc} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
+    );
+    await user.click(tab('Security'));
+    const add = screen.getByRole('button', { name: 'Add option', hidden: true });
+    await user.click(add);
+    await user.click(add);
+    await user.type(screen.getByRole('textbox', { name: 'option 2', hidden: true }), 'seccomp=unconfined');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(configFromWire(next.wire).securityOpt).toEqual(['seccomp=unconfined']);
+  });
+
+  it('keeps an interface another client added while the dialog was open', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const dialog = (node: typeof plc) => (
+      <NodeConfigDialog node={node} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />
+    );
+    const { rerender } = render(dialog(plc));
+    await user.click(tab('Interfaces'));
+    const [address] = screen.getAllByRole('textbox', { name: /^Address/, hidden: true });
+    if (!address) throw new Error('no address');
+    await user.clear(address);
+    await user.type(address, '10.9.0.9/24');
+    rerender(
+      dialog({ ...plc, interfaces: [...plc.interfaces, { name: 'eth9', medium: 'ethernet', edge: 'top' }] }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.interfaces.map((i) => i.name)).toEqual([...plc.interfaces.map((i) => i.name), 'eth9']);
+    expect(next.interfaces[0]?.address).toBe('10.9.0.9/24');
+  });
+
   it('gives the node files and folders, each source with the modes it allows', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();

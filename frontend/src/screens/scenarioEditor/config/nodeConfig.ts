@@ -230,7 +230,7 @@ export function summaryRows(
   if (cfg.runner === 'proxy' && cfg.proxy.upstream)
     rows.push({ tab: 'proxy', text: `${cfg.proxy.upstream} on ${cfg.proxy.ports.join(', ') || 'no port'}` });
   if (cfg.runner === 'dns' && cfg.dns.length > 0)
-    rows.push({ tab: 'dns', text: `${String(cfg.dns.length)} records` });
+    rows.push({ tab: 'dns', text: count(cfg.dns.length, 'record') });
   if (cfg.runner === 'network') {
     const n = cfg.network;
     const on = [n.mode, ...n.protocols, n.nat ? `NAT out of ${n.nat}` : '', n.wireguard ? 'WireGuard' : ''];

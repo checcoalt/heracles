@@ -5,6 +5,7 @@ import {
   BusSchema,
   EndpointSchema,
   InterfaceLayoutSchema,
+  InterfaceSchema,
   LinkSchema,
   NodeLayoutSchema,
   NodeSchema,
@@ -13,13 +14,14 @@ import {
   type Bus,
   type BusLayout,
   type Endpoint,
+  type Interface,
   type Link,
   type Node,
   type NodeLayout,
   type Topology,
 } from './generated/heracles/v1/topology_pb';
 import { mergeConfigured, overType } from './configured';
-import { mapReferences } from './references';
+import { mapReferences, renamedInterfaces } from './references';
 import { same } from './same';
 
 /*
@@ -47,9 +49,40 @@ function mergeFields(schema: DescMessage, base: Message, mine: Message, theirs: 
     const t = (theirs as unknown as Record<string, unknown>)[k];
     out[k] = same(m, b) ? t : m;
   }
-  if (schema === NodeSchema)
-    return mergeConfigured(out as unknown as Node, base as Node, mine as Node, theirs as Node);
+  if (schema === NodeSchema) {
+    const [b, m, t] = [base as Node, mine as Node, theirs as Node];
+    const node = mergeConfigured(out as unknown as Node, b, m, t);
+    node.interfaces = mergeInterfaceLists(
+      b.interfaces,
+      m.interfaces,
+      t.interfaces,
+      (x, y, z) => mergeOne(InterfaceSchema, x, y, z) as Interface | undefined,
+    );
+    return node;
+  }
   return out as unknown as Message;
+}
+
+/**
+ * The interfaces of a node both sides may have changed, merged one by one with `merge`, a renamed one
+ * still the same: a link drawn on either side can add one. Theirs come first, in their order, which is
+ * that of a vm's network cards.
+ */
+export function mergeInterfaceLists<T extends { name: string }>(
+  base: readonly T[],
+  mine: readonly T[],
+  theirs: readonly T[],
+  merge: (base?: T, mine?: T, theirs?: T) => T | undefined,
+): T[] {
+  if (same(mine, base)) return [...theirs];
+  if (same(theirs, base)) return [...mine];
+  /** A side's interfaces by the name they had in the base. */
+  const byBase = (side: readonly T[]) => {
+    const was = new Map([...renamedInterfaces(base, side)].map(([from, to]) => [to, from]));
+    return new Map(side.map((i) => [was.get(i.name) ?? i.name, i]));
+  };
+  const [b, m, t] = [byBase(base), byBase(mine), byBase(theirs)];
+  return [...new Set([...t.keys(), ...m.keys()])].flatMap((k) => merge(b.get(k), m.get(k), t.get(k)) ?? []);
 }
 
 /** One element on three sides: undefined where the side does not have it. */
@@ -174,11 +207,11 @@ export function mergeTopology(base: Topology, mine: Topology, theirs: Topology):
   const nodes = mergeKeyed(NodeSchema, b.nodes, m.nodes, t.nodes);
   const name = (id: string) => nodes.get(id)?.name;
   const names = new Map([b, m, t].flatMap((v) => [...v.nodes.keys()].map((id) => [id, name(id)] as const)));
-  const present = (id: string) => nodes.has(id);
+  const isPort = (e: Endpoint) => nodes.get(e.node)?.interfaces.some((i) => i.name === e.iface) === true;
 
-  // References to a node that is gone go with it; the rest take the node's merged name.
+  // References to a node or an interface that is gone go with it; the rest take the node's merged name.
   const links = [...mergeKeyed(LinkSchema, b.links, m.links, t.links).values()].flatMap((l) =>
-    l.a && l.b && present(l.a.node) && present(l.b.node)
+    l.a && l.b && isPort(l.a) && isPort(l.b)
       ? [
           create(LinkSchema, {
             ...l,
@@ -201,8 +234,8 @@ export function mergeTopology(base: Topology, mine: Topology, theirs: Topology):
       ...bus,
       // A member whose interface is gone goes with it, as with its node.
       members: mergeMembers(bus, b.buses.get(key), m.buses.get(key), t.buses.get(key)).flatMap((e) => {
-        const on = nodes.get(e.node);
-        return on?.interfaces.some((i) => i.name === e.iface) ? [{ ...e, node: on.name }] : [];
+        const on = name(e.node);
+        return on !== undefined && isPort(e) ? [{ ...e, node: on }] : [];
       }),
     }),
   );
