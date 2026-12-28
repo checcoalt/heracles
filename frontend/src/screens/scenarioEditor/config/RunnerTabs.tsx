@@ -58,7 +58,7 @@ function HardwareName({
   );
 }
 
-/** What a node runs, then its step in milliseconds; `optional`, an empty one takes the host default. */
+/** What a node runs, then its step in milliseconds; `optional`, an empty one is 100 ms. */
 function RunFields({
   p,
   runner,
@@ -120,12 +120,7 @@ function RunFile({
 export function OpenPlcTab(p: SectionProps) {
   return (
     <div className="sc-cfg-tab">
-      <RunFields
-        p={p}
-        runner="openplc"
-        optional
-        hint="The I/O map syncs every step. Empty takes the host default."
-      >
+      <RunFields p={p} runner="openplc" optional hint="The I/O map syncs every step. Empty: 100 ms.">
         <RunFile
           p={p}
           label="Program"

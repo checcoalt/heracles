@@ -41,7 +41,7 @@ export const Done: Story = {
   },
 };
 
-/** A wireless chapter: the card lists what the host needs beyond the core profile. */
+/** A wireless chapter: the card lists what the host needs beyond Docker. */
 export const WithRequirements: Story = { args: { slug: 'wifi-basics' } };
 
 /** The first chapter: no Previous link, and no scenario to try. */

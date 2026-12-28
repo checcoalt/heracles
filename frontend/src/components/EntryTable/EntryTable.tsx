@@ -3,6 +3,7 @@ import { ChevronDownIcon, CloseIcon, PlusIcon } from '../../icons';
 import { Button } from '../Button';
 import { ControlBox, FieldError } from '../Field';
 import '../Select/Select.css';
+import '../Textarea/Textarea.css';
 import './EntryTable.css';
 
 export interface EntryTableColumn {
@@ -13,6 +14,8 @@ export interface EntryTableColumn {
   placeholder?: string | ((row: EntryTableRow) => string);
   /** Code font, for addresses, names and ports. */
   mono?: boolean;
+  /** A value may have several lines: the cell grows with them, and Enter adds one. */
+  lines?: boolean;
   /** A CSS width for the column, such as "40%"; the others share the rest. */
   width?: string;
   /**
@@ -83,7 +86,7 @@ export function EntryTable({
   // Focus lands after React has drawn the change.
   const focusRow = (index: number) => {
     requestAnimationFrame(() => {
-      const target = bodyRef.current?.rows[index]?.querySelector<HTMLElement>('input, select');
+      const target = bodyRef.current?.rows[index]?.querySelector<HTMLElement>('input, textarea, select');
       if (target) target.focus();
       else addRef.current?.querySelector('button')?.focus();
     });
@@ -151,10 +154,13 @@ export function EntryTable({
                   {columns.map((c) => {
                     const message = errors[i]?.[c.key];
                     const options = optionsOf(c, r);
+                    // An input would join the lines of its value.
+                    const Text = c.lines ? 'textarea' : 'input';
                     return (
                       <td key={c.key}>
                         <ControlBox
                           className={options && 'hs-select'}
+                          multiline={c.lines ?? false}
                           mono={c.mono}
                           invalid={Boolean(message)}
                           readOnly={readOnly}
@@ -185,7 +191,8 @@ export function EntryTable({
                               <ChevronDownIcon className="hs-icon hs-select__chevron" aria-hidden />
                             </>
                           ) : (
-                            <input
+                            <Text
+                              {...(c.lines && { rows: Math.min(12, (r[c.key] ?? '').split('\n').length) })}
                               value={r[c.key] ?? ''}
                               aria-label={`${c.label}, row ${String(i + 1)}`}
                               placeholder={

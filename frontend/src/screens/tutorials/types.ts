@@ -37,7 +37,7 @@ export interface ChapterContent {
   images: Readonly<Record<string, string>>;
 }
 
-/** What a host may need beyond the core profile to run a template. */
+/** What a host may need beyond Docker to run a template. */
 export type TemplateRequirement = 'wireless' | 'can' | 'vms' | 'hardware' | 'openplc' | 'model-proxy';
 
 /** A scenario template a chapter's "Try it yourself" creates from. */

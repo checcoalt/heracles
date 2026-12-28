@@ -680,7 +680,7 @@ function Execution(p: PanelProps) {
         hint="Passwords and keys belong on a node, not on a type nodes share."
         columns={[
           { key: 'name', label: 'Name', placeholder: 'TZ', mono: true, width: '40%' },
-          { key: 'value', label: 'Value', placeholder: 'UTC', mono: true },
+          { key: 'value', label: 'Value', placeholder: 'UTC', mono: true, lines: true },
         ]}
         split={splitEnv}
         join={joinEnv}

@@ -74,6 +74,22 @@
   font: var(--type-code);
 }
 
+/* A cell of several lines is as high as any other until it has a second one. */
+.hs-entrytable__table .hs-control--multiline {
+  padding: 0;
+}
+
+.hs-entrytable__table .hs-control--multiline textarea {
+  min-height: calc(var(--size-control-sm) - 2 * var(--size-border-thin));
+  padding: var(--space-1) var(--space-2);
+  font: var(--type-data);
+  resize: none;
+}
+
+.hs-entrytable__table .hs-control--multiline.hs-control--mono textarea {
+  font: var(--type-code);
+}
+
 /* A select's text starts where an input's does, and leaves room for its longest choice. */
 .hs-entrytable__table .hs-select {
   padding: 0;

@@ -36,6 +36,25 @@ describe('EntryTable', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add record' }));
   });
 
+  it('keeps the lines of a value, and adds one with Enter, where a column takes several', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const columns = [{ key: 'value', label: 'Value', lines: true }];
+    render(
+      <EntryTable
+        label="Environment"
+        noun="variable"
+        columns={columns}
+        rows={[{ value: 'ann:1\nbob:2' }]}
+        onChange={onChange}
+      />,
+    );
+    const cell = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Value, row 1' });
+    expect(cell.value).toBe('ann:1\nbob:2');
+    await user.type(cell, '{Enter}');
+    expect(onChange).toHaveBeenCalledWith([{ value: 'ann:1\nbob:2\n' }]);
+  });
+
   it('scrolls its table with the keyboard, by the name of the list', () => {
     render(<Harness initial={[{ name: 'a', target: '1' }]} />);
     const areas = screen.getAllByRole('group', { name: 'DNS records' }).filter((g) => g.tabIndex === 0);

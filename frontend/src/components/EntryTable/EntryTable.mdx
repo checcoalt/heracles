@@ -6,7 +6,7 @@ import * as Stories from './EntryTable.stories';
 # EntryTable
 
 In code: `EntryTable` with `label`, `noun`, `columns` (`key`, `label`, `placeholder`, `mono`,
-`width`, `options`, `sets`), `rows`, `onChange`, `onBlurCell`, `hint`, `optional`, `errors` (per row, per column key),
+`lines`, `width`, `options`, `sets`), `rows`, `onChange`, `onBlurCell`, `hint`, `optional`, `errors` (per row, per column key),
 `error` (of the whole table) and `readOnlyReason`.
 
 Rows of a few short fields the user adds, edits and removes: DNS records, static routes, VLANs,
@@ -33,8 +33,10 @@ listed under the table, then Add.
 - **Choices:** a column with `options` is a select. As a function of the row it gives each row its own
   set, or none for a cell that is typed. `sets` gives the other cells of the row a new value changes,
   because they depend on it.
+- **Lines:** a column with `lines` takes values of several lines, such as a variable that lists users: its
+  cell grows with them up to twelve lines, and Enter adds one.
 - **Growth:** the columns keep their share of the width (`width` sets one); long values stay on one
-  line and scroll inside their cell. Where the columns no longer fit, narrow or at 200% text, the
+  line and scroll inside their cell, or wrap in a cell of several lines. Where the columns no longer fit, narrow or at 200% text, the
   table scrolls sideways, with the keyboard too, and the form around it does not.
 
 ## Rules

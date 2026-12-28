@@ -17,8 +17,8 @@ export interface TryItCardProps {
 }
 
 /**
- * A chapter's scenario: what trying it creates (name, size, what the host needs beyond the core
- * profile) and the button that opens the Try it dialog.
+ * A chapter's scenario: what trying it creates (name, size, what the host needs beyond
+ * Docker) and the button that opens the Try it dialog.
  */
 export function TryItCard({ templateId, loadTemplate, onTry, compact = false }: TryItCardProps) {
   const load = useCallback(() => loadTemplate(templateId), [loadTemplate, templateId]);
@@ -53,11 +53,11 @@ export function TryItCard({ templateId, loadTemplate, onTry, compact = false }: 
           </div>
           {!compact &&
             (template.requirements.length === 0 ? (
-              <p className="sc-tut-tryit__meta">Runs on any host with the core profile.</p>
+              <p className="sc-tut-tryit__meta">Runs on any host with Docker.</p>
             ) : (
               <div className="sc-tut-tryit__needs">
                 <span className="sc-tut-tryit__needs-title">
-                  <WarningIcon className="hs-icon" aria-hidden /> Needs more than the core profile:
+                  <WarningIcon className="hs-icon" aria-hidden /> Also needs on this host:
                 </span>
                 <ul>
                   {template.requirements.map((r) => (

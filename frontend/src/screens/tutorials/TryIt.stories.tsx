@@ -26,10 +26,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The card in a chapter: name, description, size, and the core profile is enough. */
+/** The card in a chapter: name, description, size, and Docker is enough. */
 export const Card: Story = {};
 
-/** A template that needs more than the core profile. */
+/** A template that needs more than Docker. */
 export const CardWithRequirements: Story = {
   args: {
     loadTemplate: () =>

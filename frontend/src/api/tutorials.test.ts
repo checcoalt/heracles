@@ -58,11 +58,13 @@ describe('tutorialsApi.loadChapter', () => {
 });
 
 describe('requirementsOf', () => {
-  it('finds none in a plain container topology, and none without a topology', () => {
+  it('finds none in a plain container topology, a relay included, and none without a topology', () => {
     expect(requirementsOf(undefined)).toEqual([]);
-    expect(requirementsOf(create(TopologySchema, { nodes: [{ name: 'plc', runtime: 'image' }] }))).toEqual(
-      [],
-    );
+    const nodes = [
+      { name: 'plc', runtime: 'image' },
+      { name: 'relay', runtime: 'proxy' },
+    ];
+    expect(requirementsOf(create(TopologySchema, { nodes }))).toEqual([]);
   });
 
   it('names what the nodes and buses need, in a fixed order', () => {

@@ -38,7 +38,7 @@ export function requirementsOf(t: Topology | undefined): TemplateRequirement[] {
     ['vms', has('vm')],
     ['hardware', has('hardware') || t.nodes.some((n) => n.hardware !== undefined)],
     ['openplc', has('openplc')],
-    ['model-proxy', has('proxy') || t.nodes.some((n) => n.actor)],
+    ['model-proxy', t.nodes.some((n) => n.actor)],
   ];
   return found.filter(([, needed]) => needed).map(([name]) => name);
 }

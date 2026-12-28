@@ -377,6 +377,26 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(configFromWire(next.wire).resolver).toBe('10.10.0.54');
   });
 
+  it('edits a variable of several lines without joining them', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const wire = create(NodeSchema, { runtime: 'image', env: ['USERS=ann:1\nbob:2'] });
+    render(
+      <NodeConfigDialog
+        node={{ ...plc, wire }}
+        taken={new Set()}
+        ctx={CTX}
+        onSave={onSave}
+        onClose={() => undefined}
+      />,
+    );
+    await user.click(tab('Container'));
+    await user.type(screen.getByRole('textbox', { name: 'Value, row 1', hidden: true }), '{Enter}eve:3');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.wire.env).toEqual(['USERS=ann:1\nbob:2\neve:3']);
+  });
+
   it('links the web address its first published port gives a node', () => {
     const dialog = (publishedPorts: string[]) => (
       <NodeConfigDialog

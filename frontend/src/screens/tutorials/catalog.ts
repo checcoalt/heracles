@@ -59,11 +59,11 @@ export function countDone(
 
 /** What each requirement asks of the host, in words. */
 export const REQUIREMENT_LABELS: Readonly<Record<TemplateRequirement, string>> = {
-  wireless: 'Wireless profile (mac80211_hwsim)',
-  can: 'CAN profile (vcan)',
-  vms: 'VM profile (KVM) and a disk image',
+  wireless: 'Simulated Wi-Fi radios (the mac80211_hwsim kernel module)',
+  can: 'CAN interfaces (the vcan kernel module)',
+  vms: 'KVM and a disk image',
   hardware: 'Real hardware declared in config.toml',
-  openplc: 'OpenPLC runtime image, pulled from GHCR',
+  openplc: 'The OpenPLC image, built at the first deploy',
   'model-proxy': 'Model proxy enabled, with a provider API key',
 };
 
