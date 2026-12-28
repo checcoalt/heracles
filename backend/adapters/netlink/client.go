@@ -305,13 +305,21 @@ func addTap(h *nl.Handle, iface string) error {
 	if err != nil {
 		return err
 	}
-	if err := h.QdiscAdd(clsactQdisc(link.Attrs().Index)); err != nil {
+	// A network node adds the same qdisc for its own rules, and may be first
+	if err := h.QdiscAdd(clsactQdisc(link.Attrs().Index)); err != nil && !hasClsact(h, link) {
 		return fmt.Errorf("add clsact qdisc: %w", err)
 	}
 	if err := h.FilterAdd(tapFilter(link.Attrs().Index, tap.Attrs().Index)); err != nil {
 		return fmt.Errorf("add tap filter: %w", err)
 	}
 	return nil
+}
+
+// hasClsact reports whether link has a clsact qdisc. An ingress one takes its place in
+// the kernel, but holds no egress filter.
+func hasClsact(h *nl.Handle, link nl.Link) bool {
+	qdiscs, err := h.QdiscList(link)
+	return err == nil && slices.ContainsFunc(qdiscs, func(q nl.Qdisc) bool { return q.Type() == "clsact" })
 }
 
 // newTap creates the tap interface named name through h, up and with IPv6

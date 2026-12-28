@@ -815,6 +815,53 @@ func TestConditioningIntegration(t *testing.T) {
 	}
 }
 
+// TestTapBesideANodesRulesIntegration taps an interface whose clsact qdisc is there
+// already: a network node with a rate limit or a mirror adds it as soon as it sees the
+// interface, before or after the tap. An ingress qdisc, where the tap would hold what
+// the interface receives, is refused. Needs root.
+func TestTapBesideANodesRulesIntegration(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("netlink integration test needs root")
+	}
+	runtime.LockOSThread() // never unlocked: the thread ends with its namespace
+	ns, err := netns.New()
+	if err != nil {
+		t.Fatalf("new netns: %v", err)
+	}
+	defer func() { _ = ns.Close() }()
+	h, err := nl.NewHandleAt(ns)
+	if err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	defer h.Close()
+	iface := func(name string) nl.Link {
+		if err := h.LinkAdd(tapDummy(name)); err != nil {
+			t.Fatalf("add %s: %v", name, err)
+		}
+		link, err := h.LinkByName(name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return link
+	}
+	link := iface("eth1")
+	if err := h.QdiscAdd(clsactQdisc(link.Attrs().Index)); err != nil {
+		t.Fatalf("add the node's clsact: %v", err)
+	}
+	if err := addTap(h, "eth1"); err != nil {
+		t.Fatalf("addTap() = %v", err)
+	}
+	assertTapped(t, h, link)
+
+	ingress := nl.QdiscAttrs{LinkIndex: iface("eth2").Attrs().Index, Handle: nl.MakeHandle(0xffff, 0), Parent: nl.HANDLE_INGRESS}
+	if err := h.QdiscAdd(&nl.Ingress{QdiscAttrs: ingress}); err != nil {
+		t.Fatalf("add an ingress qdisc: %v", err)
+	}
+	if err := addTap(h, "eth2"); !errors.Is(err, unix.EEXIST) {
+		t.Errorf("addTap() over an ingress qdisc = %v, want EEXIST", err)
+	}
+}
+
 // assertTapped checks link has its tap, up and silent, and one egress filter, the
 // last, that copies to it; it returns the tap's index.
 func assertTapped(t *testing.T, h *nl.Handle, link nl.Link) int {
