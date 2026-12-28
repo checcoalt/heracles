@@ -520,6 +520,14 @@ describe('ScenarioEditor run', () => {
     expect(screen.getByRole('tab', { name: 'Deploy', selected: true })).toBeTruthy();
   });
 
+  it('opens the terminal on the build log when a build starts', () => {
+    const build = { id: 'build', kind: 'build' as const, label: 'Build', lines: [], busy: true };
+    const { rerenderWith } = renderEditor({ terminalTabs: [] });
+    expect(screen.queryByRole('tablist')).toBeNull();
+    rerenderWith({ terminalTabs: [build] });
+    expect(screen.getByRole('tab', { name: /^Build/, selected: true })).toBeTruthy();
+  });
+
   it('shows the failure with its remedy, and Show log brings the log back', async () => {
     const onBuild = vi.fn();
     renderEditor({

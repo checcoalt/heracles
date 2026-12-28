@@ -308,6 +308,15 @@ export function ScenarioEditor({
       setTab(terminalTabs.find((t) => t.kind === 'deploy')?.id);
     }
   }
+  const building = terminalTabs.find((t) => t.kind === 'build' && t.busy)?.id;
+  const [seenBuilding, setSeenBuilding] = useState(building);
+  if (seenBuilding !== building) {
+    setSeenBuilding(building);
+    if (building !== undefined) {
+      setTerminalOpen(true);
+      setTab(building);
+    }
+  }
 
   const images = files.filter(isImagePath);
   const deployed = isDeployed(run.phase);

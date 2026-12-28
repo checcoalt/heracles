@@ -182,6 +182,35 @@ describe('useEditorRun', () => {
     });
   });
 
+  it('says that a build is done', async () => {
+    const { result, notify } = setup({}, sampleRunCalls(0, NODES));
+    act(() => {
+      result.current.actions.onBuild();
+    });
+    await waitFor(() => {
+      expect(notify).toHaveBeenCalledWith({ tone: 'success', text: 'Built the images of swat.' });
+    });
+    expect(result.current.tabs[0]).toMatchObject({ id: 'build', busy: false });
+  });
+
+  it('runs one build at a time', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    const build = vi.spyOn(calls, 'build');
+    const { result, notify } = setup({}, calls);
+    act(() => {
+      result.current.actions.onBuild();
+      result.current.actions.onBuild();
+    });
+    expect(notify).toHaveBeenCalledWith({
+      tone: 'info',
+      text: 'The images of swat are being built already.',
+    });
+    await waitFor(() => {
+      expect(result.current.tabs[0]).toMatchObject({ id: 'build', busy: false });
+    });
+    expect(build).toHaveBeenCalledOnce();
+  });
+
   it('says why a build failed', async () => {
     const calls = sampleRunCalls(0, NODES);
     calls.build = () =>

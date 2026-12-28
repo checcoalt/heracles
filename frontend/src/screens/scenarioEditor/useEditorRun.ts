@@ -162,6 +162,7 @@ export function useEditorRun({
   const reading = useRef(Promise.resolve());
   const newestCheck = useRef(0);
   const live = useRef(true);
+  const building = useRef(false);
   const streams = useRef(new Set<AbortController>());
   const latest = useRef({ calls, revision, notify });
   useEffect(() => {
@@ -353,7 +354,12 @@ export function useEditorRun({
   };
 
   const build = () => {
-    const { calls: c, revision: rev } = latest.current;
+    const { calls: c, revision: rev, notify: tell } = latest.current;
+    if (building.current) {
+      tell({ tone: 'info', text: `The images of ${scenario} are being built already.` });
+      return;
+    }
+    building.current = true;
     setBuildTab(logTab('build', true));
     void (async () => {
       const { cut } = await stream(
@@ -366,8 +372,11 @@ export function useEditorRun({
           setBuildTab(logTab('build', true, got));
         },
       );
+      building.current = false;
       setBuildTab((t) => t && { ...t, busy: false, ...(cut !== undefined && { failed: true }) });
       if (cut !== undefined) failed(`build the images of ${scenario}`, cut);
+      else if (live.current)
+        latest.current.notify({ tone: 'success', text: `Built the images of ${scenario}.` });
     })();
   };
 
