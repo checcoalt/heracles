@@ -44,10 +44,9 @@ with the link's two ends; the legend explains those on the canvas.
 - Interfaces are 10 px circles in their medium color (`--canvas-ethernet`, `--canvas-wifi`,
   `--canvas-can`), filled when linked, a ring when free; a Wi-Fi monitor radio is a dashed ring. The
   Wi-Fi role is not drawn: it is in the card.
-- They sit on any of the four edges (`top`, `right`, `bottom`, `left`), per interface. On the card they
-  take grid slots 20 px apart, centered (an even count leans half a step to the start): 7 on the top
-  and bottom edges, 3 on the left and right ones. On the symbol they spread evenly over the edge, up
-  to 6. A side whose middle holds a signal diamond takes 2. Past an edge's capacity the last slot reads "+N".
+- They sit on any of the four edges (`top`, `right`, `bottom`, `left`), per interface, spread evenly over
+  the edge. A card takes 7 on the top and bottom edges and 3 on the left and right ones, a symbol up to 6. A side whose middle holds a signal diamond takes 2, around it. Past an edge's capacity the last slot
+  reads "+N".
 - Signals are neutral diamonds on the sides, one per group with its count, and one dotted wire joins
   each pair of nodes whose signals connect; hovering, focusing or
   selecting the node fans out the linked signals (at most four, then "+N more"). The labels and the pin card follow their node.

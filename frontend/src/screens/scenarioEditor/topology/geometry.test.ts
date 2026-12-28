@@ -1,30 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GRID,
   assignLanes,
   canTapPoints,
   edgeCapacity,
   edgeSlots,
-  GRID,
   linkPath,
   orthogonalPoints,
   roundedPath,
-  slotXs,
   signalPoints,
   visiblePins,
   type LinkEnd,
   middleOf,
 } from './geometry';
-
-describe('slotXs', () => {
-  it('centers the slots on the edge, one grid step apart, on grid multiples', () => {
-    expect(slotXs(1, 240)).toEqual([120]);
-    expect(slotXs(2, 240)).toEqual([100, 120]);
-    expect(slotXs(4, 240)).toEqual([80, 100, 120, 140]);
-    expect(slotXs(3, 80)).toEqual([20, 40, 60]);
-    expect(slotXs(0, 240)).toEqual([]);
-    for (const x of slotXs(7, 240)) expect(x % GRID).toBe(0);
-  });
-});
 
 describe('visiblePins', () => {
   it('folds the pins past the edge capacity into the last slot', () => {
@@ -63,17 +51,20 @@ describe('edgeSlots', () => {
     expect(edgeSlots(2, 'left', 'symbol').map((s) => s.y)).toEqual([27, 53]);
   });
 
-  it('places side pins vertically on grid multiples, avoiding the center when a signal sits there', () => {
+  it('spreads the pins of a card evenly over its edge, however many', () => {
+    expect(edgeSlots(1, 'top', 'card').map((s) => s.x)).toEqual([120]);
+    expect(edgeSlots(2, 'bottom', 'card').map((s) => s.x)).toEqual([80, 160]);
+    expect(edgeSlots(3, 'top', 'card').map((s) => s.x)).toEqual([60, 120, 180]);
+    expect(edgeSlots(7, 'top', 'card').map((s) => s.x)).toEqual([30, 60, 90, 120, 150, 180, 210]);
     expect(edgeSlots(1, 'left', 'card')).toEqual([{ x: 0, y: 40 }]);
     expect(edgeSlots(2, 'right', 'card')).toEqual([
-      { x: 240, y: 20 },
-      { x: 240, y: 60 },
+      { x: 240, y: 27 },
+      { x: 240, y: 53 },
     ]);
-    expect(edgeSlots(3, 'left', 'card')).toEqual([
-      { x: 0, y: 20 },
-      { x: 0, y: 40 },
-      { x: 0, y: 60 },
-    ]);
+    expect(edgeSlots(3, 'left', 'card').map((s) => s.y)).toEqual([20, 40, 60]);
+  });
+
+  it('leaves the middle of a side to its signal group', () => {
     expect(edgeSlots(1, 'left', 'card', true)).toEqual([{ x: 0, y: 20 }]);
     expect(edgeSlots(2, 'right', 'card', true)).toEqual([
       { x: 240, y: 20 },
@@ -90,6 +81,14 @@ describe('orthogonalPoints', () => {
       [430, 140],
       [430, 260],
     ]);
+  });
+
+  it('goes around its own node when a pin sits a few pixels off the lane of the other end', () => {
+    // Out of the right side of a card, to the top of a card behind it: the lane at 20 is 7 px away.
+    const route = orthogonalPoints({ x: 240, y: 27, edge: 'right' }, { x: 100, y: 40, edge: 'top' });
+    const back = route.filter(([, y], i) => i > 0 && route[i - 1]?.[1] === y).map(([, y]) => y);
+    expect(back.slice(1).every((y) => y <= 0 || y >= 80)).toBe(true);
+    for (const y of back.slice(1)) expect(Math.abs(y % GRID)).toBe(0);
   });
 
   it('runs on a grid lane halfway between facing pins', () => {

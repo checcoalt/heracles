@@ -1,6 +1,6 @@
 import type { Edge, NodeZoom } from './types';
 
-/** The canvas grid step, in px: nodes, pins and link lanes sit on its multiples. */
+/** The canvas grid step, in px: nodes and link lanes sit on its multiples. */
 export const GRID = 20;
 
 /** The box of a CAN bus: its bar, with its label under it. */
@@ -53,28 +53,14 @@ export function visiblePins<T>(
   return { shown: pins.slice(0, limit - 1), more: pins.length - (limit - 1) };
 }
 
-/**
- * The x of each of `count` slots on an edge `width` px wide: one grid step apart, centered on
- * the edge, and on grid multiples so pins of aligned nodes line up.
- */
-export function slotXs(count: number, width: number): number[] {
-  if (count <= 0) return [];
-  const span = (count - 1) * GRID;
-  // An even count cannot center on the grid: it leans one half step to the start.
-  const start = Math.floor((width - span) / 2 / GRID) * GRID;
-  return Array.from({ length: count }, (_, i) => start + i * GRID);
-}
-
 /** Where each of `count` slots sits on an edge `length` px long, with equal space between and around them. */
 function evenly(count: number, length: number): number[] {
   return Array.from({ length: count }, (_, i) => Math.round((length * (i + 1)) / (count + 1)));
 }
 
 /**
- * The position of each of `count` pin slots on `edge` inside a node of `zoom`. A symbol spreads
- * its pins over the whole edge; a card keeps them on the grid. Side edges of a card place two pins
- * symmetrically around the middle (20 and 60 px), and any side skips the middle when a signal
- * diamond already sits there.
+ * The position of each of `count` pin slots on `edge` inside a node of `zoom`: spread evenly over the
+ * edge, but that a side with a signal diamond in its middle leaves it that place.
  */
 export function edgeSlots(
   count: number,
@@ -87,19 +73,10 @@ export function edgeSlots(
   const { width, height } = NODE_SIZE[zoom];
   if (edge === 'top' || edge === 'bottom') {
     const y = edge === 'top' ? 0 : height;
-    return (zoom === 'symbol' ? evenly : slotXs)(n, width).map((x) => ({ x, y }));
+    return evenly(n, width).map((x) => ({ x, y }));
   }
   const x = edge === 'left' ? 0 : width;
-  const ys =
-    hasSignal && n <= 2
-      ? [GRID, height - GRID].slice(0, n)
-      : zoom === 'symbol'
-        ? evenly(n, height)
-        : n === 1
-          ? [height / 2]
-          : n === 2
-            ? [GRID, height - GRID]
-            : slotXs(n, height);
+  const ys = hasSignal && n <= 2 ? [GRID, height - GRID].slice(0, n) : evenly(n, height);
   return ys.map((y) => ({ x, y }));
 }
 
@@ -139,9 +116,9 @@ function mixedPoints(h: LinkEnd, v: LinkEnd): Point[] {
     ];
   const hx = h.x + dx * GRID;
   const vy = v.y + dy * GRID;
-  // When `h.y` coincides with `vy`, running straight back to `v.x` would reverse through `h`'s node.
-  if (h.y === vy) {
-    const midY = h.y + dy * NODE_SIZE.card.height;
+  // With `h.y` on the lane at `vy`, or a few pixels off it, running back to `v.x` would cross `h`'s node.
+  if (Math.abs(h.y - vy) < GRID) {
+    const midY = snap(h.y) + dy * NODE_SIZE.card.height;
     return [
       [h.x, h.y],
       [hx, h.y],
