@@ -131,7 +131,7 @@ export function ScenarioEditorScreen({
     () => scenarioVcsApi(scenario.id, opened.revisions),
     [scenario.id, opened.revisions],
   );
-  const vcs = useVcs(vcsCalls, {
+  const vcs = useVcs(vcsCalls, saveCanvas, {
     // A branch switch, pull or link that replaced the sources makes everything shown stale.
     onSourcesChange: (c) => {
       if (c.replaced) onReload();

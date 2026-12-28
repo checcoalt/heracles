@@ -387,6 +387,23 @@ describe('scenarioVcsApi', () => {
     await expect(api.update(view, 'main')).resolves.toEqual({ revision: 'r2', replaced: false });
   });
 
+  it('lets no write of the replaced sources land on the ones a switch brought', async () => {
+    for (const [sourcesReplaced, expected] of [
+      [true, 'r1'],
+      [false, 'r2'],
+    ] as const) {
+      const revisions = new SourceRevisions();
+      const updateBranch = vi.fn().mockResolvedValue({ revision: 'r2', sourcesReplaced });
+      const api = scenarioVcsApi('lab', revisions, standIn({ updateBranch }));
+      const update = api.update({ ...view, revision: 'r1' }, 'main');
+      // The canvas, edited meanwhile: its save waits in line, and conflicts when the sources are others.
+      const save = vi.fn((at: string) => Promise.resolve(`${at}+`));
+      const saved = revisions.write('r1', save);
+      await Promise.all([update, saved]);
+      expect(save).toHaveBeenCalledExactlyOnceWith(expected);
+    }
+  });
+
   it('reports a branch switch that replaced the sources', async () => {
     const switchBranch = vi.fn(() => Promise.resolve(create(SwitchBranchResponseSchema, { revision: 'r2' })));
     const api = scenarioVcsApi('lab', new SourceRevisions(), standIn({ switchBranch }));

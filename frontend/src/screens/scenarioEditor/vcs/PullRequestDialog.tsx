@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Banner, Dialog, Skeleton, TextField, Textarea, focusFirstError } from '../../../components';
-import { errorMessage } from '../../../format/errorMessage';
+import { LoadFailedNotice } from '../../../features/loading/LoadFailed';
 import { count } from '../../../format/plural';
+import { useResource } from '../../../hooks/useResource';
 import { useSubmit } from '../../../hooks/useSubmit';
 import type { PullRequestPreview, PullRequestResult } from './types';
 import './VersionControlPanel.css';
@@ -30,31 +31,14 @@ const TITLE_REQUIRED = 'Write a title that says what the pull request proposes.'
  * description, then Open. A pull request already open for the pair is shown instead.
  */
 export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDialogProps) {
-  const [preview, setPreview] = useState<PullRequestPreview>();
-  const [unread, setUnread] = useState<string>();
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
+  const read = useResource(calls.preview);
+  const preview = read.data;
+  // What was typed over the title and the description GitHub proposes.
+  const [typed, setTyped] = useState<{ title?: string; body?: string }>({});
+  const title = typed.title ?? preview?.title ?? '';
+  const body = typed.body ?? preview?.body ?? '';
   const [titleError, setTitleError] = useState<string>();
-  const { busy, failure: refused, run } = useSubmit();
-  const failure = refused ?? unread;
-
-  useEffect(() => {
-    let live = true;
-    calls
-      .preview()
-      .then((p) => {
-        if (!live) return;
-        setPreview(p);
-        setTitle(p.title);
-        setBody(p.body);
-      })
-      .catch((e: unknown) => {
-        if (live) setUnread(errorMessage(e));
-      });
-    return () => {
-      live = false;
-    };
-  }, [calls]);
+  const { busy, failure, run } = useSubmit();
 
   const open = async () => {
     if (!preview) return;
@@ -81,18 +65,25 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
       busy={busy}
       busyNote="Opening the pull request on GitHub."
       onClose={onCancel}
-      action={{
-        label: 'Open pull request',
-        disabledReason: !preview || blocked ? (blocked ?? 'Reading GitHub.') : undefined,
-        onClick: () => void open(),
-      }}
+      action={
+        read.status === 'failed'
+          ? undefined
+          : {
+              label: 'Open pull request',
+              disabledReason: preview ? blocked : 'Reading GitHub.',
+              onClick: () => void open(),
+            }
+      }
     >
       {failure && (
         <Banner tone="danger" live title="The pull request did not complete.">
           {failure}
         </Banner>
       )}
-      {!preview && !failure && (
+      {read.status === 'failed' && (
+        <LoadFailedNotice what="the pull request" reason={read.failure} onRetry={read.reload} />
+      )}
+      {read.status === 'loading' && (
         <div aria-busy>
           <p className="hs-visually-hidden" role="status">
             Reading GitHub
@@ -126,18 +117,22 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
             <>
               <TextField
                 label="Title"
+                // The form takes the place of Retry, or of the wait.
+                autoFocus
                 value={title}
                 error={titleError}
                 onChange={(e) => {
-                  setTitle(e.target.value);
-                  if (titleError && e.target.value.trim()) setTitleError(undefined);
+                  const next = e.target.value;
+                  setTyped((t) => ({ ...t, title: next }));
+                  if (titleError && next.trim()) setTitleError(undefined);
                 }}
               />
               <Textarea
                 label="Description"
                 value={body}
                 onChange={(e) => {
-                  setBody(e.target.value);
+                  const next = e.target.value;
+                  setTyped((t) => ({ ...t, body: next }));
                 }}
               />
             </>

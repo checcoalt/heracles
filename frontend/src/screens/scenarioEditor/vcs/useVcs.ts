@@ -29,9 +29,14 @@ export function gitMarksOf(status: VcsStatus | undefined): ReadonlyMap<string, G
 /**
  * Reads a scenario's version control and turns the panel's actions into calls. Every action
  * presents the view the user acted on, reports what it did to the sources, then reads the status
- * again; a failure rejects with the backend's reason, which the panel shows.
+ * again; a failure rejects with the backend's reason, which the panel shows. What reads or replaces the
+ * sources waits for `saveCanvas`, which saves the canvas or rejects with why it cannot.
  */
-export function useVcs(calls: VcsCalls, { onSourcesChange }: UseVcsOptions = {}): Vcs {
+export function useVcs(
+  calls: VcsCalls,
+  saveCanvas: () => Promise<void>,
+  { onSourcesChange }: UseVcsOptions = {},
+): Vcs {
   const resource = useResource<VcsView>(calls.load);
   const { data: view, reload } = resource;
 
@@ -49,6 +54,13 @@ export function useVcs(calls: VcsCalls, { onSourcesChange }: UseVcsOptions = {})
     [view, reload, onSourcesChange],
   );
 
+  /** Runs a write that replaces the sources, or compares them, once they hold what the canvas shows. */
+  const writeSaved = (run: (v: VcsView) => Promise<SourcesChange>) =>
+    write(async (v) => {
+      await saveCanvas();
+      return run(v);
+    });
+
   const status = view?.status;
   // One object while the calls stay: the pull request dialog reads its preview again on a new one.
   const pullRequests = useMemo(
@@ -61,7 +73,7 @@ export function useVcs(calls: VcsCalls, { onSourcesChange }: UseVcsOptions = {})
       loading: resource.status === 'loading',
       ...(resource.status === 'failed' && { error: resource.failure }),
       onRetry: reload,
-      onSwitchBranch: (name) => write((v) => calls.switchBranch(v, name)),
+      onSwitchBranch: (name) => writeSaved((v) => calls.switchBranch(v, name)),
       onCreateBranch: (name) =>
         write(async (v) => {
           await calls.createBranch(v, name);
@@ -72,7 +84,7 @@ export function useVcs(calls: VcsCalls, { onSourcesChange }: UseVcsOptions = {})
           await calls.fetch();
           return undefined;
         }),
-      onUpdate: (source) => write((v) => calls.update(v, source)),
+      onUpdate: (source) => writeSaved((v) => calls.update(v, source)),
       onPush: () =>
         write(async (v) => {
           await calls.push(v);
@@ -80,6 +92,7 @@ export function useVcs(calls: VcsCalls, { onSourcesChange }: UseVcsOptions = {})
         }),
       onPrepareCommit: async (includeSecrets) => {
         if (!view) throw new Error('The version control state is not read yet.');
+        await saveCanvas();
         return calls.prepare(view, includeSecrets);
       },
       onCommit: async (id, message, author) => {
@@ -95,8 +108,8 @@ export function useVcs(calls: VcsCalls, { onSourcesChange }: UseVcsOptions = {})
           await calls.unlink(revision);
           return undefined;
         }),
-      onLinkLocal: (to) => write((v) => calls.linkLocal(v, to)),
-      onLinkGitHub: (to) => write((v) => calls.linkGitHub(v, to)),
+      onLinkLocal: (to) => writeSaved((v) => calls.linkLocal(v, to)),
+      onLinkGitHub: (to) => writeSaved((v) => calls.linkGitHub(v, to)),
       browse: calls.browse,
       pullRequests,
     },
