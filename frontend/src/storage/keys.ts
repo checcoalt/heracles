@@ -11,6 +11,7 @@ export const STORAGE_KEYS = {
   panelSize: 'heracles.panel.',
   libraryClosedGroups: 'heracles.editor.libraryClosedGroups',
   editorView: 'heracles.editor.view',
+  logText: 'heracles.log.text',
   recordRun: 'heracles.editor.recordRun',
   tutorialProgress: 'heracles.tutorials.progress.v1',
 } as const;

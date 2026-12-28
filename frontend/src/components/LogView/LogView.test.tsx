@@ -40,6 +40,28 @@ describe('LogView', () => {
     expect(screen.getByRole('log').className).toContain('hs-log__lines--nowrap');
   });
 
+  it('changes the size of the text between two ends, and remembers it', async () => {
+    const { unmount } = render(<LogView label="a" lines={LINES} />);
+    const button = (name: string) => screen.getByRole('button', { name });
+    const size = () => screen.getByRole('log').style.fontSize;
+    expect(size()).toBe('0.875rem');
+    await userEvent.click(button('Smaller text'));
+    await userEvent.click(button('Smaller text'));
+    expect(size()).toBe('0.625rem');
+    expect(button('Smaller text').getAttribute('aria-disabled')).toBe('true');
+    unmount();
+    render(<LogView label="b" lines={LINES} />);
+    expect(size()).toBe('0.625rem');
+    // Past the end the size stays, and so does the focus.
+    await userEvent.click(button('Smaller text'));
+    expect(size()).toBe('0.625rem');
+    expect(document.activeElement).toBe(button('Smaller text'));
+    for (let i = 0; i < 6; i++) await userEvent.click(button('Larger text'));
+    expect(size()).toBe('1.5rem');
+    expect(button('Larger text').getAttribute('aria-disabled')).toBe('true');
+    localStorage.clear();
+  });
+
   it('announces new lines only when live', () => {
     const { rerender } = render(<LogView label="a" lines={LINES} />);
     expect(screen.getByRole('log').getAttribute('aria-live')).toBe('off');

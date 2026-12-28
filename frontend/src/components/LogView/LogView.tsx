@@ -1,9 +1,11 @@
 import { atEnd } from '../../hooks/atEnd';
+import { useLogTextSize } from '../../hooks/useLogTextSize';
 import { useEffect, useId, useRef, useState } from 'react';
 import { FollowIcon, WrapIcon } from '../../icons';
 import { Button } from '../Button';
 import './LogView.css';
 import { count as plural } from '../../format/plural';
+import { LogTextSize } from './LogTextSize';
 import { recordParts, type LogLine } from './logRecord';
 
 export type { LogLevel, LogLine } from './logRecord';
@@ -24,18 +26,19 @@ function count(n: number): string {
  * A log in the CLI's style: time, the level on five columns in its color, the component, the
  * message and the key=value attributes, quoted as the backend console quotes them. Lines wrap by
  * default; the wrap toggle keeps each on one line with horizontal scrolling. A live log follows its end until the user scrolls up, and "Follow"
- * brings it back.
+ * brings it back. The text is as large as the user chose for every log.
  */
 export function LogView({ label, lines, live = false }: LogViewProps) {
   const labelId = useId();
   const box = useRef<HTMLDivElement>(null);
   const [wrap, setWrap] = useState(true);
   const [follow, setFollow] = useState(true);
+  const { step, style } = useLogTextSize();
 
   useEffect(() => {
     const el = box.current;
     if (el && follow) el.scrollTop = el.scrollHeight;
-  }, [lines, follow]);
+  }, [lines, follow, step]);
 
   return (
     <div className="hs-log">
@@ -44,6 +47,7 @@ export function LogView({ label, lines, live = false }: LogViewProps) {
           {label}
           <span className="hs-log__count">{count(lines.length)}</span>
         </span>
+        <LogTextSize />
         <Button
           label="Wrap lines"
           variant="ghost"
@@ -68,6 +72,7 @@ export function LogView({ label, lines, live = false }: LogViewProps) {
       </div>
       <div
         ref={box}
+        style={style}
         className={wrap ? 'hs-log__lines' : 'hs-log__lines hs-log__lines--nowrap'}
         role="log"
         aria-labelledby={labelId}

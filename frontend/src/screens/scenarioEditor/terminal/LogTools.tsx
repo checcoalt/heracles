@@ -1,6 +1,6 @@
 import { count } from '../../../format/plural';
 import type { KeyboardEvent } from 'react';
-import { Button, Chip, Select, TextField } from '../../../components';
+import { Button, Chip, LogTextSize, Select, TextField } from '../../../components';
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -34,7 +34,7 @@ export interface LogToolsProps {
 
 /**
  * The row above a log: search with its count and steps, the level and component filters, the
- * chosen deploy step as a chip, then Follow, Wrap and Download.
+ * chosen deploy step as a chip, then the text's size, Follow, Wrap and Download.
  */
 export function LogTools({
   searchId,
@@ -169,6 +169,7 @@ export function LogTools({
 
       {/* View and file */}
       <div className="sc-term-tools__end">
+        <LogTextSize />
         <Button
           label="Follow"
           icon={FollowIcon}

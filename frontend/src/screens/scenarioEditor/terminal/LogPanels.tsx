@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
 import { LogView, logText, ResizeHandle, usePanelSize } from '../../../components';
+import { useLogTextSize } from '../../../hooks/useLogTextSize';
 import type { TerminalTab } from '../types';
 import { deriveSteps } from './deploySteps';
 import { useLogHighlights } from './highlights';
@@ -58,6 +59,7 @@ export function StructuredLogPanel({
     () => findMatches(shown.lines.map(searchParts), view.query, view.matchCase).length,
     [shown.lines, view.query, view.matchCase],
   );
+  const text = useLogTextSize();
   const steps = useMemo(
     () =>
       tab.kind === 'deploy'
@@ -77,6 +79,7 @@ export function StructuredLogPanel({
       onView({ follow });
     },
     lines: shown.lines,
+    text: text.step,
     visible,
   });
   const filtering = shown.lines.length !== tab.lines.length;
@@ -172,12 +175,14 @@ export function PlainLogPanel({ tab, view, onView, searchId, visible, onSave, no
   );
   const total = perLine.reduce((a, b) => a + b, 0);
   const current = Math.min(view.current, Math.max(total - 1, 0));
+  const text = useLogTextSize();
   useFollow(box, {
     follow: view.follow,
     onFollow: (follow) => {
       onView({ follow });
     },
     lines,
+    text: text.step,
     visible,
   });
   useEffect(() => {
@@ -222,6 +227,7 @@ export function PlainLogPanel({ tab, view, onView, searchId, visible, onSave, no
       />
       <div
         ref={box}
+        style={text.style}
         className={view.wrap ? 'sc-term-plain' : 'sc-term-plain sc-term-plain--nowrap'}
         role="log"
         aria-label={`${tab.label}, ${String(lines.length)} lines`}

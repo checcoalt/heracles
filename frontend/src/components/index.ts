@@ -85,7 +85,7 @@ export { FileDrop, checkFile } from './FileDrop';
 export type { FileDropProps } from './FileDrop';
 export { ICON_LIMIT, IconPicker, iconLabel, searchIcons } from './IconPicker';
 export type { IconPickerProps } from './IconPicker';
-export { LogView, consoleLine, goQuote, logText, quoteIfNeeded, recordParts } from './LogView';
+export { LogTextSize, LogView, consoleLine, goQuote, logText, quoteIfNeeded, recordParts } from './LogView';
 export type { LogLevel, LogLine, LogViewProps } from './LogView';
 export { Tag } from './Tag';
 export type { TagProps, TagTone } from './Tag';

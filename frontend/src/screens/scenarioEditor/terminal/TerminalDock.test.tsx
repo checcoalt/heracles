@@ -358,6 +358,18 @@ describe('TerminalDock log tools', () => {
     expect(panel.querySelector('.sc-term-mark--current')?.textContent).toBe('Modbus');
   });
 
+  it('makes the text of every log larger, a structured and a plain one', async () => {
+    render(<Dock />);
+    const larger = () =>
+      within(screen.getByRole('group', { name: 'Log tools' })).getByRole('button', { name: 'Larger text' });
+    await userEvent.click(larger());
+    await userEvent.click(larger());
+    expect(screen.getByRole('log').style.fontSize).toBe('1.125rem');
+    await userEvent.click(screen.getByRole('tab', { name: 'plc-1 logs' }));
+    expect(screen.getByRole('log').style.fontSize).toBe('1.125rem');
+    localStorage.clear();
+  });
+
   it('downloads a log as the backend console writes it', async () => {
     const onDownload = vi.fn();
     render(<Dock onDownload={onDownload} />);

@@ -18,6 +18,7 @@ export function useFollow(
     follow,
     onFollow,
     lines,
+    text,
     visible,
   }: {
     selector?: string;
@@ -25,6 +26,8 @@ export function useFollow(
     onFollow: (follow: boolean) => void;
     /** The lines shown: when they change, a following log moves to its end. */
     lines: unknown;
+    /** The size of their text: when it changes, a following log stays at its end. */
+    text: number;
     /** Whether the panel shows: coming back into view, a following log moves to its end. */
     visible: boolean;
   },
@@ -52,5 +55,5 @@ export function useFollow(
     const host = root.current;
     const el = selector ? host?.querySelector<HTMLElement>(selector) : host;
     if (el && follow) scrollToEnd(el);
-  }, [root, selector, follow, lines, visible]);
+  }, [root, selector, follow, lines, text, visible]);
 }

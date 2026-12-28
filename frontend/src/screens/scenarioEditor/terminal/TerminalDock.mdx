@@ -58,8 +58,9 @@ attributes). The dock hides LogView's own bar: its tool row replaces it.
 - **Level filter:** All levels, INFO and up, WARN and up, ERROR only. **Component filter:** All
   components plus those present. When they hide lines the row says "14 lines hidden".
 - **Follow** is on while the log is at its end; scrolling up turns it off, pressing it goes back to
-  the end. **Wrap** toggles line wrapping. **Download** saves the lines shown, as console text.
-- **Container logs** are plain text: search, Follow, Wrap and Download, no level or component filter.
+  the end. **Smaller text** and **Larger text** change the size of every log, and the browser
+  remembers it. **Wrap** toggles line wrapping. **Download** saves the lines shown, as console text.
+- **Container logs** are plain text: search, the text's size, Follow, Wrap and Download, no level or component filter.
   A node's log is read while its tab is on screen and the page visible; shown again, its last lines
   are read anew. The log arrives in slices of bytes that `logLines` joins into lines, without the carriage
   return a VM's serial console ends them with; a line longer
