@@ -174,7 +174,7 @@ func TestDeviceGroupRefusesRootGroup(t *testing.T) {
 func TestSpecForHILPlantProbeFailureFailsTheSpec(t *testing.T) {
 	zero := 0
 	m := testManager(&fakeDeployer{waitCode: &zero, logsOut: "0"})
-	_, err := m.specFor(t.Context(), hilPlant("tank"), nil, nil, nil, Layout{SpecDir: t.TempDir()})
+	_, err := m.specFor(t.Context(), hilPlant("tank"), nil, nil, Layout{SpecDir: t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), `node "tank"`) || !errors.Is(err, errDeviceRootGroup) {
 		t.Fatalf("specFor = %v, want the node named and the root-group refusal", err)
 	}
@@ -187,7 +187,7 @@ func TestSpecForVMNodeJoinsNoDeviceGroup(t *testing.T) {
 	dep := &fakeDeployer{}
 	m := testManager(dep)
 	node, nodes, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
-	spec, err := m.specFor(t.Context(), node, nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: t.TempDir()})
+	spec, err := m.specFor(t.Context(), node, nodes, links, Layout{SpecDir: t.TempDir(), VMDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestSpecForVMNodeJoinsNoDeviceGroup(t *testing.T) {
 func TestDeployHILPlantJoinsDeviceGroup(t *testing.T) {
 	dep := hilProbeDeployer()
 	m := testManager(dep)
-	if err := m.Deploy(t.Context(), []schema.Node{hilPlant("tank")}, nil, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
+	if err := m.Deploy(t.Context(), []schema.Node{hilPlant("tank")}, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if len(dep.deployed) != 2 {

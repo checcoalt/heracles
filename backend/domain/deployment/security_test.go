@@ -148,7 +148,7 @@ func TestSpecForAppliesSecureDefaults(t *testing.T) {
 		Runtime: schema.RuntimeImage,
 		Image:   &schema.ImageSource{Ref: "img1"},
 	}
-	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{})
+	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestSpecForNetworkNodeKeepsCapAddWithCapDrop(t *testing.T) {
 		Runtime:       schema.RuntimeNetwork,
 		NetworkDevice: &schema.NetworkDeviceConfig{Mode: schema.NetworkModeRouter},
 	}
-	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: t.TempDir()})
+	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, Layout{SpecDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}

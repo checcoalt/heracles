@@ -26,7 +26,7 @@ type staged struct {
 
 // stageFunc materializes one node's runtime-specific host artifacts before
 // its container starts.
-type stageFunc func(ctx context.Context, m *Manager, node schema.Node, nodes []schema.Node, links []schema.Link, buses []schema.Bus, layout Layout) (staged, error)
+type stageFunc func(ctx context.Context, m *Manager, node schema.Node, nodes []schema.Node, links []schema.Link, layout Layout) (staged, error)
 
 // runtimeProfile is how a runtime deploys: the framework image it runs
 // (empty for the node's own image, see imagePlan), its fixed capabilities,
@@ -80,7 +80,7 @@ const openPLCStep = 100 * time.Millisecond
 // protocol files. A node with no io map gets nothing, and its bridge stays
 // idle; a node with no step syncs at openPLCStep. The image's own command
 // starts the runtime.
-func stageOpenPLC(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, buses []schema.Bus, layout Layout) (staged, error) {
+func stageOpenPLC(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, layout Layout) (staged, error) {
 	if !node.RunsNodeRunner() {
 		return staged{}, nil
 	}
@@ -89,7 +89,7 @@ func stageOpenPLC(ctx context.Context, m *Manager, node schema.Node, _ []schema.
 		o.Step = openPLCStep
 		node.OpenPLC = &o
 	}
-	specBind, err := m.stageRunnerSpec(ctx, node, buses, layout)
+	specBind, err := m.stageRunnerSpec(ctx, node, layout)
 	if err != nil {
 		return staged{}, err
 	}
@@ -101,13 +101,13 @@ func stageOpenPLC(ctx context.Context, m *Manager, node schema.Node, _ []schema.
 }
 
 // stageNetworkScript stages the script of a network node's NetworkDevice.
-func stageNetworkScript(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, _ []schema.Bus, layout Layout) (staged, error) {
+func stageNetworkScript(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, layout Layout) (staged, error) {
 	return m.stageScript(ctx, node, render.NetworkScript(node.NetworkDevice), layout)
 }
 
 // stageProxyScript stages a proxy node's socat script, aimed at the address
 // this deploy pinned for its upstream.
-func stageProxyScript(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, _ []schema.Bus, layout Layout) (staged, error) {
+func stageProxyScript(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, layout Layout) (staged, error) {
 	upstreamIP, err := m.addressFor(node.Proxy.Upstream)
 	if err != nil {
 		return staged{}, err
@@ -117,7 +117,7 @@ func stageProxyScript(ctx context.Context, m *Manager, node schema.Node, _ []sch
 
 // stageDNSScript stages a dns node's dnsmasq script, each record resolved to
 // the address its target designates.
-func stageDNSScript(ctx context.Context, m *Manager, node schema.Node, nodes []schema.Node, _ []schema.Link, _ []schema.Bus, layout Layout) (staged, error) {
+func stageDNSScript(ctx context.Context, m *Manager, node schema.Node, nodes []schema.Node, _ []schema.Link, layout Layout) (staged, error) {
 	addresses := make(map[string]string, len(node.DNS.Records))
 	for name, target := range node.DNS.Records {
 		addr, _, err := scenario.TargetAddress(target, nodes)
@@ -142,7 +142,7 @@ func (m *Manager) stageScript(ctx context.Context, node schema.Node, script stri
 // stageVM writes a vm node's launcher spec and mounts it, its disk, its
 // optional USB image and its optional initrd read-only; QEMU keeps the
 // guest's writes to both images in an ephemeral overlay.
-func stageVM(ctx context.Context, m *Manager, node schema.Node, nodes []schema.Node, links []schema.Link, _ []schema.Bus, layout Layout) (staged, error) {
+func stageVM(ctx context.Context, m *Manager, node schema.Node, nodes []schema.Node, links []schema.Link, layout Layout) (staged, error) {
 	data, err := compileVMSpec(node, nodes, links)
 	if err != nil {
 		return staged{}, fmt.Errorf("compile vm spec: %w", err)
@@ -183,8 +183,8 @@ func stageVM(ctx context.Context, m *Manager, node schema.Node, nodes []schema.N
 
 // stageRunner writes a plant or controller node's runner spec and mounts it
 // with its protocol files, its FMU, and its hardware-in-the-loop device.
-func stageRunner(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, buses []schema.Bus, layout Layout) (staged, error) {
-	specBind, err := m.stageRunnerSpec(ctx, node, buses, layout)
+func stageRunner(ctx context.Context, m *Manager, node schema.Node, _ []schema.Node, _ []schema.Link, layout Layout) (staged, error) {
+	specBind, err := m.stageRunnerSpec(ctx, node, layout)
 	if err != nil {
 		return staged{}, err
 	}
@@ -219,8 +219,8 @@ func stageRunner(ctx context.Context, m *Manager, node schema.Node, _ []schema.N
 
 // stageRunnerSpec writes node's runner spec under the spec directory and
 // returns the bind that mounts it read-only at specMount.
-func (m *Manager) stageRunnerSpec(ctx context.Context, node schema.Node, buses []schema.Bus, layout Layout) (string, error) {
-	data, err := compileSpec(node, buses, layout.SrcDir, m.cfg)
+func (m *Manager) stageRunnerSpec(ctx context.Context, node schema.Node, layout Layout) (string, error) {
+	data, err := compileSpec(node, layout.SrcDir, m.cfg)
 	if err != nil {
 		return "", fmt.Errorf("compile spec: %w", err)
 	}

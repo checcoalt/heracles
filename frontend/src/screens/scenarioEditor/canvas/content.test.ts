@@ -85,13 +85,9 @@ describe('copy and paste', () => {
       SAMPLE_MODEL.nodes.find((n) => n.node.name === 'hmi-1'),
     ];
     if (!plcNode || !ecuNode || !rest) throw new Error('the sample lacks a node');
-    const wire = create(NodeSchema, {
-      runtime: 'image',
-      protocols: [{ protocol: 'canopen', role: 'slave', config: { bus: 'can-a', node_id: '5' } }],
-    });
     const from = {
       ...SAMPLE_MODEL,
-      nodes: [plcNode, { ...ecuNode, node: { ...ecuNode.node, wire } }, rest],
+      nodes: [plcNode, ecuNode, rest],
       buses: SAMPLE_MODEL.buses.map((b) => ({
         ...b,
         members: [...b.members, { node: 'hmi-1', iface: 'can0' }],
@@ -111,8 +107,6 @@ describe('copy and paste', () => {
       { node: 'plc-2', iface: 'can0' },
       { node: 'ecu-2', iface: 'can0' },
     ]);
-    // Its settings name the bus pasted with it.
-    expect(here.nodes.at(-1)?.node.wire.protocols[0]?.config.bus).toBe('can-a-2');
   });
 
   it('names copies with the lowest free number', () => {

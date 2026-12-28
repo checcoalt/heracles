@@ -2,10 +2,8 @@ package deployment
 
 import (
 	"encoding/json"
-	"maps"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +15,7 @@ import (
 // structural assertions.
 func compileToMap(t *testing.T, node schema.Node, srcDir string) map[string]any {
 	t.Helper()
-	data, err := compileSpec(node, nil, srcDir, testManagerConfig())
+	data, err := compileSpec(node, srcDir, testManagerConfig())
 	if err != nil {
 		t.Fatalf("compileSpec: %v", err)
 	}
@@ -35,7 +33,7 @@ func TestCompileIncludesLoggingBlock(t *testing.T) {
 	node := schema.Node{Name: "hmi", Runtime: schema.RuntimePlant}
 	cfg := testManagerConfig()
 	cfg.Logging = LoggingConfig{Level: "debug", Format: "json", IOSnapshotIntervalMs: 500}
-	data, err := compileSpec(node, nil, "", cfg)
+	data, err := compileSpec(node, "", cfg)
 	if err != nil {
 		t.Fatalf("compileSpec: %v", err)
 	}
@@ -58,7 +56,7 @@ func TestCompileIncludesBusBlock(t *testing.T) {
 	node := schema.Node{Name: "hmi", Runtime: schema.RuntimePlant}
 	cfg := testManagerConfig()
 	cfg.BusExchangeTimeout = 1500 * time.Millisecond
-	data, err := compileSpec(node, nil, "", cfg)
+	data, err := compileSpec(node, "", cfg)
 	if err != nil {
 		t.Fatalf("compileSpec: %v", err)
 	}
@@ -188,7 +186,7 @@ func TestCompilePlantFMUOmitsScript(t *testing.T) {
 
 func TestCompileEmptyProtocolsIsArrayNotNull(t *testing.T) {
 	node := schema.Node{Name: "tank", Runtime: schema.RuntimePlant, Plant: &schema.Plant{Device: "mcu-a"}}
-	data, err := compileSpec(node, nil, "", testManagerConfig())
+	data, err := compileSpec(node, "", testManagerConfig())
 	if err != nil {
 		t.Fatalf("compileSpec: %v", err)
 	}
@@ -220,12 +218,12 @@ func TestCompileControllerScriptErrors(t *testing.T) {
 		Runtime:    schema.RuntimeController,
 		Controller: &schema.Controller{Script: "missing.py", Step: time.Millisecond},
 	}
-	if _, err := compileSpec(node, nil, srcDir, testManagerConfig()); err == nil {
+	if _, err := compileSpec(node, srcDir, testManagerConfig()); err == nil {
 		t.Fatal("expected an error for a missing script file")
 	}
 
 	node.Controller.Script = "../escape.py"
-	if _, err := compileSpec(node, nil, srcDir, testManagerConfig()); err == nil {
+	if _, err := compileSpec(node, srcDir, testManagerConfig()); err == nil {
 		t.Fatal("expected an error for a script path escaping the source directory")
 	}
 }
@@ -258,40 +256,6 @@ func TestResolveSrcPathRejectsSymlinkEscape(t *testing.T) {
 	}
 }
 
-// TestCompileCanopenNamesTheMembersInterface checks a canopen binding of either
-// role gives the runner the interface its node has on the bus, whatever the order of
-// the buses and members, the node id it wrote and its other settings, without the bus.
-func TestCompileCanopenNamesTheMembersInterface(t *testing.T) {
-	buses := []schema.Bus{
-		{Name: "canbus-00", Members: []schema.Endpoint{{Node: "hmi", Iface: "can0"}, {Node: "plc", Iface: "can0"}}},
-		{Name: "canbus-01", Members: []schema.Endpoint{{Node: "rtu", Iface: "can4"}, {Node: "plc", Iface: "can7"}}},
-	}
-	for _, b := range []schema.ProtocolBinding{
-		{Protocol: scenario.CanopenProtocol, Role: scenario.CanopenRoleSlave, Config: map[string]string{"bus": "canbus-01", "node_id": "42"}},
-		{Protocol: scenario.CanopenProtocol, Role: "master", Config: map[string]string{"bus": "canbus-01", "node_id": "42", "interval": "0.5"}},
-	} {
-		want := maps.Clone(b.Config)
-		delete(want, "bus")
-		want["iface"] = "can7"
-		got, err := compileBindings("plc", []schema.ProtocolBinding{b}, buses)
-		if err != nil || !maps.Equal(got[0].Config, want) || b.Config["bus"] != "canbus-01" {
-			t.Errorf("%s: compileBindings = %+v, %v; want config %v and the scenario's own kept", b.Role, got, err, want)
-		}
-	}
-}
-
-// TestCompileCanopenOffTheBusErrors checks a binding on a bus that is not there, or
-// that its node is not on, is an error and not a spec without an interface.
-func TestCompileCanopenOffTheBusErrors(t *testing.T) {
-	buses := []schema.Bus{{Name: "canbus-01", Members: []schema.Endpoint{{Node: "rtu", Iface: "can0"}}}}
-	for _, bus := range []string{"ghost", "canbus-01"} {
-		b := schema.ProtocolBinding{Protocol: scenario.CanopenProtocol, Role: scenario.CanopenRoleSlave, Config: map[string]string{"bus": bus, "node_id": "1"}}
-		if _, err := compileBindings("plc", []schema.ProtocolBinding{b}, buses); err == nil || !strings.Contains(err.Error(), `on no CAN bus "`+bus+`"`) {
-			t.Errorf("%s: compileBindings = %v, want the missing bus named", bus, err)
-		}
-	}
-}
-
 // TestCompileGooseIcdPublisherRewritesModelConfig checks a goose_icd
 // publisher's authored, scenario-relative "model_config" becomes the fixed
 // container path stageRunner bind-mounts the actual file at, while every
@@ -307,7 +271,7 @@ func TestCompileGooseIcdPublisherRewritesModelConfig(t *testing.T) {
 			Signals:  map[string]string{"trip": "goose_icd:IED1LD0/XCBR1.Pos.stVal"},
 		}},
 	}
-	data, err := compileSpec(node, nil, "", testManagerConfig())
+	data, err := compileSpec(node, "", testManagerConfig())
 	if err != nil {
 		t.Fatalf("compileSpec: %v", err)
 	}
@@ -339,7 +303,7 @@ func TestCompileGooseIcdSubscriberLeavesConfigUnchanged(t *testing.T) {
 			Signals:  map[string]string{"trip": "goose_icd:IED1LD0/XCBR1.Pos.stVal"},
 		}},
 	}
-	data, err := compileSpec(node, nil, "", testManagerConfig())
+	data, err := compileSpec(node, "", testManagerConfig())
 	if err != nil {
 		t.Fatalf("compileSpec: %v", err)
 	}

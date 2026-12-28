@@ -75,9 +75,9 @@ def scan(io, dt):
 // wired by the real chain a scenario author never touches directly:
 //
 //  1. the scenario authors the bus, with the interface of each member, and
-//     the node id the sensor has and the gateway polls;
-//  2. deployment.compileSpec (runnerspec.go's resolveCanopenConfig) resolves
-//     the bus into the interface the runner opens;
+//     each binding's interface and node id: the one the sensor has and the
+//     gateway polls;
+//  2. deployment.compileSpec hands both to the runner;
 //  3. domain/medium/canbus.Manager, driven here exactly as
 //     orchestration/session.go drives it in production, creates a real vcan
 //     interface inside each container's network namespace and relays raw
@@ -130,7 +130,7 @@ def scan(io, dt):
 		Protocols: []schema.ProtocolBinding{{
 			Protocol: scenario.CanopenProtocol,
 			Role:     scenario.CanopenRoleSlave,
-			Config:   map[string]string{"bus": canBusName, "node_id": "7"},
+			Config:   map[string]string{"iface": "can0", "node_id": "7"},
 			Signals:  map[string]string{"level": "sdo:0x2000"},
 		}},
 	}
@@ -141,7 +141,7 @@ def scan(io, dt):
 		Protocols: []schema.ProtocolBinding{{
 			Protocol: scenario.CanopenProtocol,
 			Role:     "master",
-			Config:   map[string]string{"bus": canBusName, "node_id": "7", "interval": "0.2"},
+			Config:   map[string]string{"iface": "can3", "node_id": "7", "interval": "0.2"},
 			Signals:  map[string]string{"level": "sdo:0x2000"},
 		}},
 	}
@@ -151,7 +151,7 @@ def scan(io, dt):
 	config.Logging.IOSnapshotIntervalMs = 200
 	mgr := NewManager(cli, testScenarioID, config)
 	layout := Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, []schema.Node{sensorNode, gatewayNode}, nil, buses, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{sensorNode, gatewayNode}, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {

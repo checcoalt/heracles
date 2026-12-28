@@ -32,7 +32,7 @@ func deployNetworkNode(t *testing.T, device *schema.NetworkDeviceConfig) func(cm
 		Runtime:       schema.RuntimeNetwork,
 		NetworkDevice: device,
 	}
-	if err := m.Deploy(ctx, []schema.Node{node}, nil, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
+	if err := m.Deploy(ctx, []schema.Node{node}, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	t.Cleanup(func() {

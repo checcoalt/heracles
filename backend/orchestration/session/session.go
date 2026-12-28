@@ -382,7 +382,7 @@ func (s *Session) prepareMedia(ctx context.Context) error {
 func (s *Session) deployNodes(ctx context.Context, mgr *deployment.Manager) error {
 	s.Emit(slog.LevelInfo, "deploying nodes")
 	sc := s.cfg.Scenario
-	if err := mgr.Deploy(ctx, sc.Nodes, sc.Links, sc.Buses, s.layout(), s.progress); err != nil {
+	if err := mgr.Deploy(ctx, sc.Nodes, sc.Links, s.layout(), s.progress); err != nil {
 		return err
 	}
 	s.mu.Lock()

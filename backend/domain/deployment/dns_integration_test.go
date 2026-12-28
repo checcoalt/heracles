@@ -56,7 +56,7 @@ func TestDNSNodeServesItsZone(t *testing.T) {
 	}
 	layout := Layout{SpecDir: t.TempDir()}
 	openNetwork(t, m)
-	if err := m.Deploy(ctx, nodes, nil, nil, layout, quiet); err != nil {
+	if err := m.Deploy(ctx, nodes, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -67,7 +67,7 @@ func TestDNSNodeServesItsZone(t *testing.T) {
 
 	consumer.Resolver = containerIP(ctx, t, cli, m, "dns-1")
 	nodes[1] = consumer
-	if _, _, err := m.Reset(ctx, consumer, nodes, nil, nil, layout); err != nil {
+	if _, _, err := m.Reset(ctx, consumer, nodes, nil, layout); err != nil {
 		t.Fatalf("Reset consumer: %v", err)
 	}
 	consumerID, _ := m.ContainerID("hmi")

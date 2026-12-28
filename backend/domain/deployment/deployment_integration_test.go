@@ -178,7 +178,7 @@ func TestDeployControllerOverRunnerImage(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
 	layout := Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -372,7 +372,7 @@ func TestDeployDemoClosedLoopConverges(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
 	layout := Layout{BusDir: filepath.Dir(socketPath), SrcDir: srcDir, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, nodes, nil, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, nodes, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -426,7 +426,7 @@ func TestDeployBuildsRunnerImageWhenMissing(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(image, runnerDir(t), "", "", ""))
 	layout := Layout{BusDir: startedSignalBus(t), SrcDir: t.TempDir(), SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy (should build the missing image): %v", err)
 	}
 	defer func() {
@@ -481,7 +481,7 @@ func TestDeployPackageVariantBuildsAndRuns(t *testing.T) {
 	}()
 
 	layout := Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy (should build the package variant): %v", err)
 	}
 	defer func() {
@@ -575,7 +575,7 @@ func TestBootVMReachable(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), qemuItestImage, qemuRunnerDir(t), ""))
 	layout := Layout{SpecDir: t.TempDir(), VMDir: filepath.Dir(disk)}
-	if err := mgr.Deploy(ctx, nodes, links, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -677,7 +677,7 @@ func TestBridgeConnectsTwoPeersThroughSwitch(t *testing.T) {
 
 	layout := Layout{SpecDir: t.TempDir()}
 	nodes := w.addressed([]schema.Node{swNode, peerA, peerB})
-	if err := mgr.Deploy(ctx, nodes, links, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -748,7 +748,7 @@ func TestRedeployAfterCrashSweepsLeftovers(t *testing.T) {
 	sweepAfter(t, cli, scenarioID)
 
 	crashed := NewManager(cli, scenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
-	if err := crashed.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
+	if err := crashed.Deploy(ctx, []schema.Node{node}, nil, layout, quiet); err != nil {
 		t.Fatalf("first Deploy: %v", err)
 	}
 	// The process "crashes" here: the manager and its in-memory ids are lost,
@@ -758,7 +758,7 @@ func TestRedeployAfterCrashSweepsLeftovers(t *testing.T) {
 	if err := fresh.Sweep(ctx); err != nil {
 		t.Fatalf("Sweep: %v", err)
 	}
-	if err := fresh.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
+	if err := fresh.Deploy(ctx, []schema.Node{node}, nil, layout, quiet); err != nil {
 		t.Fatalf("redeploy after crash: %v", err)
 	}
 	if err := fresh.Teardown(ctx); err != nil {
@@ -791,7 +791,7 @@ func TestTwoHomesShareADaemonIntegration(t *testing.T) {
 		cfg := itestConfig(itestImage, runnerDir(t), "", "", "")
 		cfg.Home = home
 		managers[i] = NewManager(cli, scenarioID, cfg)
-		if err := managers[i].Deploy(ctx, []schema.Node{node}, nil, nil, Layout{}, quiet); err != nil {
+		if err := managers[i].Deploy(ctx, []schema.Node{node}, nil, Layout{}, quiet); err != nil {
 			t.Fatalf("Deploy from home %s: %v", home, err)
 		}
 	}
@@ -832,7 +832,7 @@ func TestDeployOpenPLCNodeRealImage(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", openplcItestImage))
 	layout := Layout{}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -911,7 +911,7 @@ func TestProvisionOpenPLCRealImageSurfacesCompileFailure(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", openplcItestImage))
 	layout := Layout{}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -964,7 +964,7 @@ func TestBootOpenPLCReachableThroughLink(t *testing.T) {
 
 	mgr := NewManager(cli, testScenarioID, itestConfig(itestImage, runnerDir(t), "", "", openplcItestImage))
 	layout := Layout{}
-	if err := mgr.Deploy(ctx, nodes, links, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -1066,7 +1066,7 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 
 	layout := Layout{SpecDir: t.TempDir()}
 	nodes := w.addressed([]schema.Node{routerNode, peerA, peerB})
-	if err := mgr.Deploy(ctx, nodes, links, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -1221,7 +1221,7 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 
 	layout := Layout{SpecDir: t.TempDir()}
 	nodes := w.addressed([]schema.Node{routerA, routerB, peerA, peerC})
-	if err := mgr.Deploy(ctx, nodes, links, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {

@@ -52,7 +52,7 @@ func deployRoutedLab(t *testing.T, nodes []schema.Node, w wiring) *routedLab {
 	scenarioID := fmt.Sprintf("routing%d", time.Now().UnixNano())
 	mgr := NewManager(cli, scenarioID, itestConfig(itestImage, runnerDir(t), "", "", ""))
 	sweepAfter(t, cli, scenarioID)
-	if err := mgr.Deploy(ctx, nodes, links, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	t.Cleanup(func() {

@@ -16,8 +16,8 @@ export interface Clip {
   links: readonly SceneLink[];
   buses: readonly SceneBus[];
   drawings: readonly Drawing[];
-  /** Every node and bus where it was copied, which its settings may name. */
-  names: { nodes: readonly string[]; buses: readonly string[] };
+  /** Every node where it was copied, which its settings may name. */
+  names: readonly string[];
 }
 
 /** What a paste changed so the toast can say it. */
@@ -42,7 +42,7 @@ export function copy(
   const keepEnd = (e: FlowEnd) => 'x' in e || names.has(e.node);
   return {
     source,
-    names: { nodes: content.nodes.map((n) => n.node.name), buses: content.buses.map((b) => b.name) },
+    names: content.nodes.map((n) => n.node.name),
     nodes: content.nodes.filter((n) => names.has(n.node.name)),
     links: content.links.filter((l) => names.has(l.a.node) && names.has(l.b.node)),
     buses: content.buses
@@ -136,8 +136,8 @@ export function paste(
   });
 
   // A copy names the copies pasted with it, not the originals; what is not here is not named.
-  const gone = (list: readonly string[]) => new Map(list.map((n) => [n, undefined]));
-  const nodeNames = new Map([...gone(clip.names.nodes), ...namesOf(content.nodes, renamed)]);
+  const gone = clip.names.map((n) => [n, undefined] as const);
+  const names = new Map([...gone, ...namesOf(content.nodes, renamed)]);
   const rename = (n: string) => renamed.get(n) ?? n;
   const buses = clip.buses.map((b) => {
     const name = freeName(b.name, taken);
@@ -145,14 +145,9 @@ export function paste(
     const members = b.members.map((m) => ({ ...m, node: rename(m.node) }));
     return { ...b, id: newId(), name, members, x: b.x + dx, y: b.y + dy };
   });
-  const busNames = new Map([
-    ...gone(clip.names.buses),
-    ...content.buses.map((b) => [b.name, b.name] as const),
-    ...clip.buses.map((b, i) => [b.name, buses[i]?.name] as const),
-  ]);
   const pastedNodes = nodes.map((p) => ({
     ...p,
-    node: { ...p.node, wire: withReferences(p.node.wire, nodeNames, busNames) },
+    node: { ...p.node, wire: withReferences(p.node.wire, names) },
   }));
   const links = clip.links.map((l) => ({
     ...l,

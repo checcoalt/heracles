@@ -420,7 +420,7 @@ func TestSpecForRunsACommandUnderInit(t *testing.T) {
 	node := sampleNodes[0]
 	for _, cmd := range [][]string{nil, {"sleep", "infinity"}} {
 		node.Cmd = cmd
-		spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{})
+		spec, err := m.specFor(t.Context(), node, nil, nil, Layout{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -449,7 +449,7 @@ func TestSpecForRunnerIsPID1(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "files", "rtu.py"), []byte("def scan(io, dt):\n    pass\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: t.TempDir(), SrcDir: dir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{SpecDir: t.TempDir(), SrcDir: dir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -465,7 +465,7 @@ func TestSpecForRunnerIsPID1(t *testing.T) {
 // image with no mount.
 func TestSpecForImageNode(t *testing.T) {
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), sampleNodes[0], nil, nil, nil, Layout{BusDir: testBusDir})
+	spec, err := m.specFor(t.Context(), sampleNodes[0], nil, nil, Layout{BusDir: testBusDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -529,7 +529,7 @@ func TestSpecForHostAccess(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.BindMountAllowlist = []string{"/opt/plugin"}
 	m := NewManager(&fakeDeployer{}, testScenarioID, cfg)
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -564,7 +564,7 @@ func TestSpecForImageNodeConfig(t *testing.T) {
 		Binds:   binds("files/telegraf.conf:/etc/telegraf/telegraf.conf"),
 	}
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: specDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{SrcDir: srcDir, SpecDir: specDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -593,7 +593,7 @@ func TestSpecForNetworkNode(t *testing.T) {
 	}
 	m := testManager(&fakeDeployer{})
 	layout := Layout{SpecDir: t.TempDir(), BusDir: testBusDir}
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, layout)
+	spec, err := m.specFor(t.Context(), node, nil, nil, layout)
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -640,7 +640,7 @@ func TestSpecForNetworkNode(t *testing.T) {
 // compromised node must not route between the links it holds.
 func TestSpecForNonNetworkNodeForwardsNothing(t *testing.T) {
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), sampleNodes[0], nil, nil, nil, Layout{})
+	spec, err := m.specFor(t.Context(), sampleNodes[0], nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -671,7 +671,7 @@ func TestSpecForGeneratedScript(t *testing.T) {
 		t.Run(string(tc.node.Runtime), func(t *testing.T) {
 			tc.node.Name, tc.node.Image = "n1", &schema.ImageSource{Ref: "img"}
 			specDir := t.TempDir()
-			spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), tc.node, nil, nil, nil, Layout{SpecDir: specDir})
+			spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), tc.node, nil, nil, Layout{SpecDir: specDir})
 			if err != nil {
 				t.Fatalf("specFor: %v", err)
 			}
@@ -705,7 +705,7 @@ func TestSpecForRunnerNode(t *testing.T) {
 	}
 
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{BusDir: testBusDir, SrcDir: srcDir, SpecDir: specDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{BusDir: testBusDir, SrcDir: srcDir, SpecDir: specDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -738,7 +738,7 @@ func TestDeployBuildsRunnerImageOnce(t *testing.T) {
 	}
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if len(f.built) != 1 || f.built[0] != testRunnerImage {
@@ -761,7 +761,7 @@ func TestDeployReportsEachStep(t *testing.T) {
 		reported = append(reported, msg)
 	}
 	m := testManager(&fakeDeployer{})
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{SpecDir: t.TempDir()}, report); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, Layout{SpecDir: t.TempDir()}, report); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	want := []string{
@@ -785,7 +785,7 @@ func TestDeployReportsEachStep(t *testing.T) {
 func TestDeployImageOnlyBuildsNothing(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if len(f.built) != 0 {
@@ -799,7 +799,7 @@ func TestDeployBuildFailureStops(t *testing.T) {
 	f := &fakeDeployer{buildErr: true}
 	m := testManager(f)
 	node := schema.Node{Name: "plant", Runtime: schema.RuntimePlant}
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, quiet); err == nil {
+	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, Layout{}, quiet); err == nil {
 		t.Fatal("Deploy() = nil, want a build error")
 	}
 	if len(f.deployed) != 0 {
@@ -816,7 +816,7 @@ func TestSpecForRunnerNodeMissingScript(t *testing.T) {
 		Controller: &schema.Controller{Script: "absent.py", Step: time.Millisecond},
 	}
 	m := testManager(&fakeDeployer{})
-	if _, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: t.TempDir(), SpecDir: t.TempDir()}); err == nil {
+	if _, err := m.specFor(t.Context(), node, nil, nil, Layout{SrcDir: t.TempDir(), SpecDir: t.TempDir()}); err == nil {
 		t.Fatal("expected an error for a missing controller script")
 	}
 }
@@ -828,7 +828,7 @@ func TestSpecForVMNode(t *testing.T) {
 	node, nodes, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nodes, links, nil, Layout{SpecDir: specDir, VMDir: "/srv/vm"})
+	spec, err := m.specFor(t.Context(), node, nodes, links, Layout{SpecDir: specDir, VMDir: "/srv/vm"})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -866,7 +866,7 @@ func TestSpecForVMNodeHostAccess(t *testing.T) {
 	nodes[0] = node
 
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"})
+	spec, err := m.specFor(t.Context(), node, nodes, links, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -884,7 +884,7 @@ func TestSpecForVMNodeFilesDisk(t *testing.T) {
 	nodes[0] = node
 
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nodes, links, nil, Layout{SpecDir: t.TempDir(), SrcDir: "/srv/scn/src", VMDir: "/srv/vm"})
+	spec, err := m.specFor(t.Context(), node, nodes, links, Layout{SpecDir: t.TempDir(), SrcDir: "/srv/scn/src", VMDir: "/srv/vm"})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -916,7 +916,7 @@ func TestCheckReady(t *testing.T) {
 			m := testManager(f)
 			vm, _, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 			nodes := []schema.Node{vm}
-			if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
+			if err := m.Deploy(context.Background(), nodes, links, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 				t.Fatalf("Deploy: %v", err)
 			}
 			ready, err := m.checkReady(context.Background(), "workstation")
@@ -949,7 +949,7 @@ func TestWaitReadySuccess(t *testing.T) {
 	m := testManager(f)
 	vm, _, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 	nodes := []schema.Node{vm}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if err := m.waitReady(context.Background(), "workstation", time.Second, 10*time.Millisecond); err != nil {
@@ -964,7 +964,7 @@ func TestWaitReadyTimesOut(t *testing.T) {
 	m := testManager(f)
 	vm, _, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 	nodes := []schema.Node{vm}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	err := m.waitReady(context.Background(), "workstation", 30*time.Millisecond, 5*time.Millisecond)
@@ -983,7 +983,7 @@ func TestWaitReadyPermanentFailure(t *testing.T) {
 	m := testManager(f)
 	vm, _, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 	nodes := []schema.Node{vm}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	start := time.Now()
@@ -1005,7 +1005,7 @@ func TestWaitReadyDistinguishesCancellationFromTimeout(t *testing.T) {
 	m := testManager(f)
 	vm, _, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 	nodes := []schema.Node{vm}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1033,7 +1033,7 @@ func TestWaitVMsReadySkipsNonVMNodes(t *testing.T) {
 		{Name: "plc1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img1"}, Interfaces: []schema.Interface{{Name: "eth1", Address: "10.10.0.1/24"}}},
 		vm,
 	}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	var reports []string
@@ -1060,7 +1060,7 @@ func TestWaitVMsReadyStopsAtFirstFailure(t *testing.T) {
 	b := vmNode("b")
 	b.Interfaces = []schema.Interface{{Name: "eth1", Address: "10.10.0.1/24"}}
 	nodes := []schema.Node{a, b}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if err := m.WaitVMsReady(context.Background(), nodes, time.Hour, 10*time.Millisecond, quiet); err == nil {
@@ -1072,7 +1072,7 @@ func TestWaitVMsReadyStopsAtFirstFailure(t *testing.T) {
 func deployedPair(t *testing.T, f *fakeDeployer) *Manager {
 	t.Helper()
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	return m
@@ -1188,7 +1188,7 @@ func TestPauseAllFreezesEveryNodeAtOnce(t *testing.T) {
 	dep := &gatedDeployer{fakeDeployer: &fakeDeployer{}}
 	dep.begun.Add(len(sampleNodes))
 	m := testManager(dep)
-	if err := m.Deploy(t.Context(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(t.Context(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if _, err := m.PauseAll(t.Context()); err != nil {
@@ -1356,7 +1356,7 @@ func TestStagedBindsNeverShareAFile(t *testing.T) {
 func TestSpecForEmulatedVMNeedsNoKVM(t *testing.T) {
 	node, nodes, links := vmTopology("workstation", wire{"eth1", "10.0.0.5/24", "sw1", ""})
 	node.VM.Accel = schema.VMAccelEmulated
-	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"})
+	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nodes, links, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"})
 	if err != nil || !slices.Equal(spec.Devices, []string{"/dev/net/tun:/dev/net/tun"}) {
 		t.Fatalf("devices = %v, %v; want /dev/net/tun alone", spec.Devices, err)
 	}
@@ -1366,7 +1366,7 @@ func TestSpecForEmulatedVMNeedsNoKVM(t *testing.T) {
 // specFor rather than deploying a launcher with nothing to serve.
 func TestSpecForVMNodeNoAddress(t *testing.T) {
 	m := testManager(&fakeDeployer{})
-	if _, err := m.specFor(t.Context(), vmNode("workstation"), nil, nil, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}); err == nil {
+	if _, err := m.specFor(t.Context(), vmNode("workstation"), nil, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}); err == nil {
 		t.Fatal("expected an error for a vm with no addressed interface")
 	}
 }
@@ -1378,7 +1378,7 @@ func TestDeployBuildsQemuImage(t *testing.T) {
 	m := testManager(f)
 	vm, _, links := vmTopology("workstation", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 	nodes := []schema.Node{vm}
-	if err := m.Deploy(context.Background(), nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, links, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if len(f.built) != 1 || f.built[0] != testQemuImage {
@@ -1393,7 +1393,7 @@ func TestDeployBuildsQemuImage(t *testing.T) {
 func TestSpecForOpenPLCNode(t *testing.T) {
 	node := schema.Node{Name: "plc1", Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}}
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: t.TempDir()})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{SpecDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -1432,7 +1432,7 @@ func TestSpecForOpenPLCBridgeNode(t *testing.T) {
 		Protocols: []schema.ProtocolBinding{{Protocol: "modbus_tcp", Role: "server", Config: map[string]string{"port": "502"}, Signals: map[string]string{"level": "ir:0"}}},
 	}
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{BusDir: testBusDir, SpecDir: specDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{BusDir: testBusDir, SpecDir: specDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -1490,7 +1490,7 @@ func TestSpecForOpenPLCGooseNode(t *testing.T) {
 		},
 	}
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{BusDir: testBusDir, SpecDir: specDir, SrcDir: srcDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{BusDir: testBusDir, SpecDir: specDir, SrcDir: srcDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -1527,7 +1527,7 @@ func TestSpecForOpenPLCBridgeNodeDefaultStep(t *testing.T) {
 		Runtime: schema.RuntimeOpenPLC,
 		OpenPLC: &schema.OpenPLCSource{IO: map[string]string{"level": "%ID0"}, Inputs: []string{"level"}},
 	}
-	if _, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: specDir}); err != nil {
+	if _, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, Layout{SpecDir: specDir}); err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(specDir, "plc1.json"))
@@ -1552,7 +1552,7 @@ func TestSpecForOpenPLCBridgeNodeDefaultStep(t *testing.T) {
 func TestSpecForOpenPLCNodeHostAccess(t *testing.T) {
 	node := schema.Node{Name: "plc1", Runtime: schema.RuntimeOpenPLC, PublishedPorts: []schema.PublishedPort{{HostPort: 8443, ContainerPort: 8443, Proto: schema.PortTCP}}}
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -1565,7 +1565,7 @@ func TestSpecForOpenPLCNodeHostAccess(t *testing.T) {
 func TestDeploySuccess(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if len(f.deployed) != 2 {
@@ -1581,7 +1581,7 @@ func TestDeploySuccess(t *testing.T) {
 func TestContainerID(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	id, ok := m.ContainerID("sim1")
@@ -1598,7 +1598,7 @@ func TestContainerID(t *testing.T) {
 func TestContainerIDs(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	got := m.containerIDs()
@@ -1618,7 +1618,7 @@ func TestContainerIDs(t *testing.T) {
 func TestTeardownAfterAFailedDeploy(t *testing.T) {
 	f := &fakeDeployer{failAt: 2}
 	m := testManager(f)
-	err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet)
+	err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet)
 	if err == nil {
 		t.Fatal("Deploy() = nil, want an error")
 	}
@@ -1655,7 +1655,7 @@ func TestSweep(t *testing.T) {
 func TestNamesAndLabelsCarryTheHome(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	spec := f.specOf(t, sampleNodes[0].Name)
@@ -1706,7 +1706,7 @@ func TestHomeID(t *testing.T) {
 func TestTeardownStopsEveryNodeAtOnce(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	var asked sync.WaitGroup
@@ -1748,7 +1748,7 @@ func TestTeardownForgivesASlowStop(t *testing.T) {
 	ctx := logging.IntoContext(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
 	f := &fakeDeployer{stopErr: true}
 	m := testManager(f)
-	if err := m.Deploy(ctx, sampleNodes[:1], nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(ctx, sampleNodes[:1], nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if err := m.Teardown(ctx); err != nil {
@@ -1764,7 +1764,7 @@ func TestTeardownForgivesASlowStop(t *testing.T) {
 func TestTeardownReturnsRemoveError(t *testing.T) {
 	f := &fakeDeployer{removeErr: true}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if err := m.Teardown(context.Background()); err == nil {
@@ -1781,11 +1781,11 @@ func TestTeardownReturnsRemoveError(t *testing.T) {
 func TestReset(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 
-	newID, _, err := m.Reset(context.Background(), sampleNodes[1], nil, nil, nil, Layout{})
+	newID, _, err := m.Reset(context.Background(), sampleNodes[1], nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("Reset() = %v", err)
 	}
@@ -1818,13 +1818,13 @@ func TestResetSpecFailureLeavesOldContainer(t *testing.T) {
 	node := schema.Node{Name: "plc", Runtime: schema.RuntimeController, Controller: &schema.Controller{Script: "ctrl.py", Step: time.Millisecond}}
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 
 	broken := node
 	broken.Controller = &schema.Controller{Script: "absent.py", Step: time.Millisecond}
-	if _, _, err := m.Reset(context.Background(), broken, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}); err == nil {
+	if _, _, err := m.Reset(context.Background(), broken, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()}); err == nil {
 		t.Fatal("Reset() = nil, want an error for the unreadable script")
 	}
 	if len(f.removed) != 0 {
@@ -1841,11 +1841,11 @@ func TestResetSpecFailureLeavesOldContainer(t *testing.T) {
 func TestResetRemoveFailure(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	f.removeErr = true
-	if _, _, err := m.Reset(context.Background(), sampleNodes[1], nil, nil, nil, Layout{}); err == nil {
+	if _, _, err := m.Reset(context.Background(), sampleNodes[1], nil, nil, Layout{}); err == nil {
 		t.Fatal("Reset() = nil, want the remove error")
 	}
 	id, ok := m.ContainerID("sim1")
@@ -1861,11 +1861,11 @@ func TestResetRemoveFailure(t *testing.T) {
 func TestResetDeployFailure(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	f.failAt = f.calls + 1
-	if _, _, err := m.Reset(context.Background(), sampleNodes[1], nil, nil, nil, Layout{}); err == nil {
+	if _, _, err := m.Reset(context.Background(), sampleNodes[1], nil, nil, Layout{}); err == nil {
 		t.Fatal("Reset() = nil, want the deploy error")
 	}
 	if _, ok := m.ContainerID("sim1"); ok {
@@ -1889,7 +1889,7 @@ func TestHardwareSpecForIsAnUnprivilegedEnvelope(t *testing.T) {
 		Hardware: &schema.HardwareSpec{Port: "uplink-a", Mode: schema.HardwareModeMacvlan},
 	}
 
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{BusDir: testBusDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{BusDir: testBusDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -1926,7 +1926,7 @@ func TestSpecForHILPlantGrantsTheDevice(t *testing.T) {
 
 	dep := hilProbeDeployer()
 	m := testManager(dep)
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{BusDir: testBusDir, SpecDir: specDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{BusDir: testBusDir, SpecDir: specDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -1978,7 +1978,7 @@ func TestSpecForHILPlantRejectsUnmappedDevice(t *testing.T) {
 	}
 
 	m := testManager(&fakeDeployer{})
-	_, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: t.TempDir()})
+	_, err := m.specFor(t.Context(), node, nil, nil, Layout{SpecDir: t.TempDir()})
 	if err == nil {
 		t.Fatal("specFor accepted a device absent from the host inventory")
 	}
@@ -2006,7 +2006,7 @@ func TestSpecForScriptPlantGrantsNoDevice(t *testing.T) {
 	}
 
 	m := testManager(&fakeDeployer{})
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: t.TempDir(), SrcDir: srcDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{SpecDir: t.TempDir(), SrcDir: srcDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -2038,7 +2038,7 @@ func TestSpecForFMUPlantMountsTheModel(t *testing.T) {
 
 	m := testManager(&fakeDeployer{})
 	specDir := t.TempDir()
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: specDir, SrcDir: srcDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{SpecDir: specDir, SrcDir: srcDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -2079,7 +2079,7 @@ func TestSpecForFMUPlantRejectsEscapingPath(t *testing.T) {
 	}
 
 	m := testManager(&fakeDeployer{})
-	_, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: t.TempDir(), SrcDir: t.TempDir()})
+	_, err := m.specFor(t.Context(), node, nil, nil, Layout{SpecDir: t.TempDir(), SrcDir: t.TempDir()})
 	if err == nil {
 		t.Fatal("specFor accepted an fmu path escaping the scenario source directory")
 	}
@@ -2114,7 +2114,7 @@ func TestSpecForGooseIcdPublisherMountsTheModel(t *testing.T) {
 
 	m := testManager(&fakeDeployer{})
 	specDir := t.TempDir()
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: specDir, SrcDir: srcDir})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{SpecDir: specDir, SrcDir: srcDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -2161,7 +2161,7 @@ func TestSpecForGooseIcdPublisherRejectsEscapingPath(t *testing.T) {
 	}
 
 	m := testManager(&fakeDeployer{})
-	_, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: t.TempDir(), SrcDir: srcDir})
+	_, err := m.specFor(t.Context(), node, nil, nil, Layout{SpecDir: t.TempDir(), SrcDir: srcDir})
 	if err == nil {
 		t.Fatal("specFor accepted a model_config path escaping the scenario source directory")
 	}

@@ -79,16 +79,12 @@ type runnerBinding struct {
 }
 
 // compileSpec compiles a validated node into the runner's JSON spec, with
-// its scripts read from srcDir and inlined, its bindings resolved against
-// buses, and the logging, handshake and bus settings of cfg.
-func compileSpec(node schema.Node, buses []schema.Bus, srcDir string, cfg ManagerConfig) ([]byte, error) {
-	protocols, err := compileBindings(node.Name, node.Protocols, buses)
-	if err != nil {
-		return nil, err
-	}
+// its scripts read from srcDir and inlined, its bindings resolved,
+// and the logging, handshake and bus settings of cfg.
+func compileSpec(node schema.Node, srcDir string, cfg ManagerConfig) ([]byte, error) {
 	spec := runnerSpec{
 		Name:      node.Name,
-		Protocols: protocols,
+		Protocols: compileBindings(node.Name, node.Protocols),
 		Logging: runnerLogging{
 			Level:                cfg.Logging.Level,
 			Format:               cfg.Logging.Format,
@@ -141,20 +137,14 @@ func compileSpec(node schema.Node, buses []schema.Bus, srcDir string, cfg Manage
 	return json.Marshal(spec)
 }
 
-// compileBindings maps a node's bindings to the spec, never nil. canopen,
+// compileBindings maps a node's bindings to the spec, never nil.
 // goose_icd, OPC UA and MQTT client configs are resolved for the runner;
 // any other passes through.
-func compileBindings(nodeName string, bindings []schema.ProtocolBinding, buses []schema.Bus) ([]runnerBinding, error) {
+func compileBindings(nodeName string, bindings []schema.ProtocolBinding) []runnerBinding {
 	out := make([]runnerBinding, 0, len(bindings))
 	for i, b := range bindings {
 		cfg := b.Config
 		switch {
-		case b.Protocol == scenario.CanopenProtocol:
-			resolved, err := resolveCanopenConfig(nodeName, b, buses)
-			if err != nil {
-				return nil, err
-			}
-			cfg = resolved
 		case b.Protocol == scenario.GooseIcdProtocol:
 			cfg = resolveGooseIcdConfig(b, i)
 		case b.Protocol == scenario.OpcuaProtocol:
@@ -169,7 +159,7 @@ func compileBindings(nodeName string, bindings []schema.ProtocolBinding, buses [
 			Signals:  b.Signals,
 		})
 	}
-	return out, nil
+	return out
 }
 
 // resolveGooseIcdConfig points a goose_icd binding's model config at its
@@ -193,21 +183,6 @@ func resolveMqttConfig(nodeName string, b schema.ProtocolBinding) map[string]str
 		cfg[scenario.MqttConfigClientID] = nodeName
 	}
 	return cfg
-}
-
-// resolveCanopenConfig replaces a canopen binding's "bus" with "iface", the
-// interface nodeName has on it. On a validated scenario the lookup cannot fail.
-func resolveCanopenConfig(nodeName string, b schema.ProtocolBinding, buses []schema.Bus) (map[string]string, error) {
-	name := b.Config[scenario.CanopenConfigBus]
-	for _, bus := range buses {
-		if member, on := bus.Member(nodeName); on && bus.Name == name {
-			cfg := maps.Clone(b.Config)
-			delete(cfg, scenario.CanopenConfigBus)
-			cfg["iface"] = member.Iface
-			return cfg, nil
-		}
-	}
-	return nil, fmt.Errorf("node %q is on no CAN bus %q", nodeName, name)
 }
 
 // millis converts d to whole milliseconds.

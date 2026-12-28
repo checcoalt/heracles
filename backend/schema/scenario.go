@@ -96,14 +96,16 @@ const (
 	FieldKindFloat   FieldKind = "float"
 	FieldKindBoolean FieldKind = "boolean"
 	FieldKindEnum    FieldKind = "enum"
-	// FieldKindCANBus names a scenario CAN bus the node is a member of.
-	FieldKindCANBus FieldKind = "can_bus"
+	// FieldKindWiredInterface names a wired interface of the node.
+	FieldKindWiredInterface FieldKind = "wired_interface"
+	// FieldKindCANInterface names a CAN interface of the node.
+	FieldKindCANInterface FieldKind = "can_interface"
 )
 
 // allFieldKinds lists every FieldKind value.
 var allFieldKinds = []FieldKind{
 	FieldKindString, FieldKindInteger, FieldKindFloat, FieldKindBoolean, FieldKindEnum,
-	FieldKindCANBus,
+	FieldKindWiredInterface, FieldKindCANInterface,
 }
 
 // Valid reports whether k is one of the known field kinds.

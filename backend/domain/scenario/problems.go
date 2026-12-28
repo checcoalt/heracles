@@ -2,7 +2,6 @@ package scenario
 
 import (
 	"fmt"
-	"slices"
 
 	"heracles/backend/schema"
 )
@@ -41,8 +40,7 @@ const (
 	CodeInputAlsoProtocolFed   = "input_also_protocol_fed"
 	CodeSignalTwoWriters       = "signal_two_writers"
 	CodeBusTooFewMembers       = "bus_too_few_members"
-	CodeCanopenBusUnknown      = "canopen_bus_unknown"
-	CodeCanopenNodeNotOnBus    = "canopen_node_not_on_bus"
+	CodeCanopenInterfaceOffBus = "canopen_interface_off_bus"
 	CodeCanopenNodeIDDuplicate = "canopen_node_id_duplicate"
 	CodeCanopenNodeIDUnknown   = "canopen_node_id_unknown"
 	CodeHostPortDuplicate      = "host_port_duplicate"
@@ -183,7 +181,6 @@ func DeployProblems(sc *schema.Scenario, protocols []schema.ProtocolType) []Prob
 	out = append(out, busProblems(sc.Nodes, sc.Buses)...)
 	out = append(out, bindingProblems(sc.Nodes, protocols)...)
 	out = append(out, canopenProblems(sc.Nodes, sc.Buses)...)
-	out = append(out, canopenPollProblems(sc.Nodes, sc.Buses)...)
 	out = append(out, hostPortProblems(sc.Nodes)...)
 	out = append(out, interfaceNameProblems(sc.Nodes)...)
 	out = append(out, unknownInterfaceProblems(sc.Nodes)...)
@@ -322,83 +319,80 @@ func fieldBusProblems(sc *schema.Scenario) []Problem {
 	return out
 }
 
-// canopenProblems checks every canopen binding names a bus its node is on, so
-// domain/deployment finds the interface the runner opens, and that no two
-// slaves of a bus have one node id. A setting left out is bindingProblems's.
+// canopenProblems checks the canopen bindings on the bus their interface joins: each is
+// on one, no two slaves there have one node id, and a slave has each id a master polls.
+// That last may be the id of a program Heracles does not know, so it only warns. An
+// interface the node lacks is unknownInterfaceProblems's.
 func canopenProblems(nodes []schema.Node, buses []schema.Bus) []Problem {
-	byName := make(map[string]schema.Bus, len(buses))
+	busOf := map[schema.Endpoint]string{}
 	for _, b := range buses {
-		byName[b.Name] = b
+		for _, m := range b.Members {
+			busOf[m] = b.Name
+		}
 	}
-	type station struct{ bus, id string }
-	owner := map[station]string{}
+	type station struct {
+		bus string
+		id  uint64
+	}
+	type poll struct {
+		node string
+		station
+	}
+	slaves := map[station]string{}
+	var polls []poll
 	var out []Problem
 	for _, n := range nodes {
 		for _, p := range n.Protocols {
-			at := station{p.Config[CanopenConfigBus], p.Config[CanopenConfigNodeID]}
-			if p.Protocol != CanopenProtocol || at.bus == "" {
+			if p.Protocol != CanopenProtocol {
 				continue
 			}
-			bus, known := byName[at.bus]
-			if !known {
-				out = append(out, bindingProblem(CodeCanopenBusUnknown, n.Name, "",
-					fmt.Sprintf("Node %q: the canopen binding names bus %q, which is not a declared CAN bus.", n.Name, at.bus),
-					"Choose a declared CAN bus for the binding."))
-			} else if _, on := bus.Member(n.Name); !on {
-				out = append(out, bindingProblem(CodeCanopenNodeNotOnBus, n.Name, "",
-					fmt.Sprintf("Node %q: the canopen binding names bus %q, but the node is not a member of it.", n.Name, at.bus),
-					"Connect the node to the bus, or choose a bus it is on."))
-			}
-			if p.Role != CanopenRoleSlave || at.id == "" {
+			bus, on := busOf[schema.Endpoint{Node: n.Name, Iface: p.Config[configIface]}]
+			if !on {
+				out = append(out, canopenOffBusProblems(n, p.Config[configIface])...)
 				continue
 			}
-			if first, taken := owner[at]; taken {
+			if p.Role != CanopenRoleSlave {
+				for _, id := range canopenPolled(p) {
+					polls = append(polls, poll{n.Name, station{bus, id}})
+				}
+				continue
+			}
+			id, ok := canopenNodeID(p.Config[CanopenConfigNodeID])
+			if !ok {
+				continue
+			}
+			if first, taken := slaves[station{bus, id}]; taken {
 				out = append(out, bindingProblem(CodeCanopenNodeIDDuplicate, n.Name, CanopenConfigNodeID,
-					fmt.Sprintf("Node %q: the canopen node id %s on bus %q is already that of node %q.", n.Name, at.id, at.bus, first),
+					fmt.Sprintf("Node %q: the canopen node id %d on bus %q is already that of node %q.", n.Name, id, bus, first),
 					"Give each slave of the bus a node id of its own."))
 				continue
 			}
-			owner[at] = n.Name
+			slaves[station{bus, id}] = n.Name
+		}
+	}
+	for _, p := range polls {
+		if _, known := slaves[p.station]; !known {
+			out = append(out, bindingProblem(CodeCanopenNodeIDUnknown, p.node, "",
+				fmt.Sprintf("Node %q: the canopen master polls node id %d, which no canopen slave on bus %q has.", p.node, p.id, p.bus),
+				"Poll the node id of a slave on the bus, unless a program of a node there answers for this one."))
 		}
 	}
 	return out
 }
 
-// canopenPollProblems reports each node id a canopen master polls that no canopen slave
-// of its bus has. It may be that of a program Heracles does not know, so it only warns.
-func canopenPollProblems(nodes []schema.Node, buses []schema.Bus) []Problem {
-	type station struct {
-		bus string
-		id  uint64
+// canopenOffBusProblems reports the interface a canopen binding of n names, which no bus
+// joins, when n's container has it: one that is not CAN, or that is on no bus.
+func canopenOffBusProblems(n schema.Node, iface string) []Problem {
+	declared, known := n.Interface(iface)
+	if _, made := containerIfaces(n)[iface]; !known && !made {
+		return nil
 	}
-	slaves := map[station]bool{}
-	for _, n := range nodes {
-		for _, p := range n.Protocols {
-			if p.Protocol == CanopenProtocol && p.Role == CanopenRoleSlave {
-				if id, ok := canopenNodeID(p.Config[CanopenConfigNodeID]); ok {
-					slaves[station{p.Config[CanopenConfigBus], id}] = true
-				}
-			}
-		}
+	wrong, remedy := "is on no bus", "Add the node to a bus by that interface."
+	if !declared.CAN {
+		wrong, remedy = "is not a CAN interface", "Name one of the node's CAN interfaces."
 	}
-	var out []Problem
-	for _, n := range nodes {
-		for _, p := range n.Protocols {
-			bus := p.Config[CanopenConfigBus]
-			known := slices.ContainsFunc(buses, func(b schema.Bus) bool { return b.Name == bus })
-			if p.Protocol != CanopenProtocol || p.Role == CanopenRoleSlave || !known {
-				continue
-			}
-			for _, id := range canopenPolled(p) {
-				if !slaves[station{bus, id}] {
-					out = append(out, bindingProblem(CodeCanopenNodeIDUnknown, n.Name, "",
-						fmt.Sprintf("Node %q: the canopen master polls node id %d, which no canopen slave on bus %q has.", n.Name, id, bus),
-						"Poll the node id of a slave on the bus, unless a program of a node there answers for this one."))
-				}
-			}
-		}
-	}
-	return out
+	return []Problem{bindingProblem(CodeCanopenInterfaceOffBus, n.Name, iface,
+		fmt.Sprintf("Node %q: %s, which its canopen binding names, %s.", n.Name, iface, wrong), remedy)}
 }
 
 // hostPortProblems reports each published port that opens a host port and

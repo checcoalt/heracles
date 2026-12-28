@@ -63,7 +63,7 @@ func TestProxyForwardsToUpstream(t *testing.T) {
 	}
 	layout := Layout{SpecDir: t.TempDir()}
 	openNetwork(t, m)
-	if err := m.Deploy(ctx, nodes, nil, nil, layout, quiet); err != nil {
+	if err := m.Deploy(ctx, nodes, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -74,7 +74,7 @@ func TestProxyForwardsToUpstream(t *testing.T) {
 
 	gateway.Proxy = &schema.ProxyConfig{Upstream: containerIP(ctx, t, cli, m, "service"), Ports: []int{80}}
 	nodes[1] = gateway
-	if _, _, err := m.Reset(ctx, gateway, nodes, nil, nil, layout); err != nil {
+	if _, _, err := m.Reset(ctx, gateway, nodes, nil, layout); err != nil {
 		t.Fatalf("Reset gateway: %v", err)
 	}
 	gatewayIP := containerIP(ctx, t, cli, m, "gateway")

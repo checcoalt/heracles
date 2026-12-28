@@ -118,12 +118,12 @@ nodes:
     runtime: controller
     controller: {script: c.py, step: 10ms}
     interfaces: [{name: can0, can: true}]
-    protocols: [{protocol: canopen, role: slave, config: {bus: can0, node_id: "7"}, signals: {level: "sdo:0x2000"}}]
+    protocols: [{protocol: canopen, role: slave, config: {iface: can0, node_id: "7"}, signals: {level: "sdo:0x2000"}}]
   - name: gw
     runtime: controller
     controller: {script: c.py, step: 10ms}
     interfaces: [{name: can0, can: true}]
-    protocols: [{protocol: canopen, role: master, config: {bus: can0, node_id: "7"}, signals: {level: "sdo:0x2000"}}]
+    protocols: [{protocol: canopen, role: master, config: {iface: can0, node_id: "7"}, signals: {level: "sdo:0x2000"}}]
 buses:
   - {name: can0, members: [{node: plc, iface: can0}, {node: gw, iface: can0}]}
 `))

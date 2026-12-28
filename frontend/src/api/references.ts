@@ -5,10 +5,10 @@ import { NodeSchema, type Node } from './generated/heracles/v1/topology_pb';
 import { same } from './same';
 
 /*
- * The settings of a node that name another node or a bus: its resolver, its DNS records and the bus
- * of its CANopen bindings. They follow a rename, and go with what they name. The rules of a network device
- * and the GOOSE bindings name the node's own interfaces: they follow a rename, and stay when an
- * interface goes, for the check to report.
+ * The settings of a node that name another node: its resolver and its DNS records. They follow a
+ * rename, and go with what they name. The rules of a network device and the CANopen and GOOSE bindings
+ * name the node's own interfaces: they follow a rename, and stay when an interface goes, for the check
+ * to report.
  */
 
 /**
@@ -21,8 +21,6 @@ export type Names = ReadonlyMap<string, string | undefined>;
 export function namesOf(nodes: readonly { node: { name: string } }[], changes: Names): Names {
   return new Map([...nodes.map(({ node }) => [node.name, node.name] as const), ...changes]);
 }
-
-const NONE: Names = new Map();
 
 /** A reference to a node ("dns-1") or to its interface ("dns-1.eth1") after `names`; undefined when it is gone. */
 function follow(target: string, names: Names): string | undefined {
@@ -37,37 +35,27 @@ function follow(target: string, names: Names): string | undefined {
   return target;
 }
 
-/** The entries whose value is still there, each at its new value. */
-function followed(
-  entries: Readonly<Record<string, string>>,
-  to: (key: string, value: string) => string | undefined,
-) {
-  return Object.fromEntries(
-    Object.entries(entries).flatMap(([k, v]) => {
-      const next = to(k, v);
-      return next === undefined ? [] : [[k, next] as const];
-    }),
-  );
-}
-
-/** A copy of `node` with its references following `nodes` and `buses`. */
-export function mapReferences(node: Node, nodes: Names, buses: Names = NONE): Node {
+/** A copy of `node` with its references following `nodes`. */
+export function mapReferences(node: Node, nodes: Names): Node {
   const out = clone(NodeSchema, node);
   out.resolver = follow(out.resolver, nodes) ?? '';
-  if (out.dns) out.dns.records = followed(out.dns.records, (_, target) => follow(target, nodes));
-  for (const b of out.protocols)
-    if (b.protocol === 'canopen')
-      b.config = followed(b.config, (key, value) => (key === 'bus' ? follow(value, buses) : value));
+  if (out.dns)
+    out.dns.records = Object.fromEntries(
+      Object.entries(out.dns.records).flatMap(([name, target]) => {
+        const next = follow(target, nodes);
+        return next === undefined ? [] : [[name, next] as const];
+      }),
+    );
   return out;
 }
 
 /** `node` after a rename or a removal: a reference that changed is a setting of the node's own. */
-export function withReferences(node: Node, nodes: Names, buses: Names = NONE): Node {
-  return ownChanges(node, mapReferences(node, nodes, buses));
+export function withReferences(node: Node, nodes: Names): Node {
+  return ownChanges(node, mapReferences(node, nodes));
 }
 
 /**
- * `node` with its rules and GOOSE bindings following the interfaces renamed from `before` to `after`:
+ * `node` with its rules and its CANopen and GOOSE bindings following the interfaces renamed from `before` to `after`:
  * an old name that is gone for a new one in its place. Lists of another length tell no rename.
  */
 export function withInterfaces(
@@ -87,7 +75,7 @@ export function withInterfaces(
   const to = (iface: string) => follow(iface, names) ?? iface;
   const out = clone(NodeSchema, node);
   for (const { protocol, config } of out.protocols)
-    if (['goose', 'goose_icd'].includes(protocol) && config.iface) config.iface = to(config.iface);
+    if (['canopen', 'goose', 'goose_icd'].includes(protocol) && config.iface) config.iface = to(config.iface);
   const d = out.networkDevice;
   if (!d) return ownChanges(node, out);
   d.nat = to(d.nat);

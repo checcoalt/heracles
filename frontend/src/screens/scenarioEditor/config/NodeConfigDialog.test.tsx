@@ -9,6 +9,7 @@ import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { RunningSummary } from './MoreTabs';
 import { NodeConfigDialog } from './NodeConfigDialog';
 import { SAMPLE_PROTOCOLS } from './sampleConfig';
+import { ProtocolTypeSchema } from '../../../api/generated/heracles/v1/management_pb';
 import { SecretField } from './SecretField';
 
 const plc = SAMPLE_MODEL.nodes.find((n) => n.node.type === 'OpenPLC')?.node;
@@ -230,7 +231,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     });
   });
 
-  it('refuses a setting out of its range, and offers a CANopen binding the buses of its node', async () => {
+  it('refuses a setting out of its range, and offers a CANopen binding the CAN interfaces of its node', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     const node = {
@@ -248,13 +249,13 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
       <NodeConfigDialog node={node} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
     );
     await user.click(tab('Protocols'));
-    const bus = screen.getByRole('combobox', { name: 'CAN bus', hidden: true });
+    const iface = screen.getByRole('combobox', { name: 'CAN interface', hidden: true });
     expect(
-      within(bus)
+      within(iface)
         .getAllByRole('option', { hidden: true })
         .map((o) => o.textContent),
-    ).toEqual(['None', 'can-a']);
-    await user.selectOptions(bus, 'can-a');
+    ).toEqual(['None', 'can0']);
+    await user.selectOptions(iface, 'can0');
     const port = screen.getByRole('textbox', { name: /^Port/, hidden: true });
     await user.clear(port);
     await user.type(port, '70000');
@@ -266,9 +267,38 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
     expect(configFromWire(next.wire).protocols.map((p) => [p.role, p.settings])).toEqual([
-      ['master', { bus: 'can-a', node_id: '5' }],
+      ['master', { iface: 'can0', node_id: '5' }],
       ['server', { port: '1502' }],
     ]);
+  });
+
+  it('offers a field of a wired interface the wired ones of the node, and keeps one that is gone', async () => {
+    const user = userEvent.setup();
+    const goose = create(ProtocolTypeSchema, {
+      id: 'goose',
+      roles: [{ id: 'publisher' }],
+      config: [{ key: 'iface', label: 'Network interface', kind: 'wired_interface', required: true }],
+    });
+    const wire = create(NodeSchema, {
+      runtime: plc.wire.runtime,
+      protocols: [{ protocol: 'goose', role: 'publisher', config: { iface: 'eth9' } }],
+    });
+    render(
+      <NodeConfigDialog
+        node={{ ...plc, wire }}
+        taken={new Set()}
+        ctx={{ ...CTX, protocols: [goose] }}
+        onSave={vi.fn()}
+        onClose={() => undefined}
+      />,
+    );
+    await user.click(tab('Protocols'));
+    const iface = screen.getByRole('combobox', { name: 'Network interface', hidden: true });
+    expect(
+      within(iface)
+        .getAllByRole('option', { hidden: true })
+        .map((o) => o.textContent),
+    ).toEqual(['None', 'eth1', 'eth2', 'eth9']);
   });
 
   it('resets a configured field to the default of its type, keeping the other edits', async () => {

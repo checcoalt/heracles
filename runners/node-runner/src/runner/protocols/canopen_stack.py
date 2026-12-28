@@ -5,8 +5,7 @@ master's writes to its ``output`` points; a master polls each target's
 ``input`` points and writes its ``output`` points. An address is
 ``sdo:<index>`` (``sdo:0x2000``), optionally with ``:input``/``:output``; a
 master may name another target as ``sdo:<node_id>:<index>``. Every point is a
-REAL32. ``CanMedium.iface`` is the vcan interface the backend resolved from
-the binding's ``bus``.
+REAL32. ``CanMedium.iface`` is the CAN interface of the node that the binding names.
 """
 
 from __future__ import annotations

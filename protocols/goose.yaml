@@ -19,7 +19,7 @@ roles:
 config:
   - key: iface
     label: "Network interface"
-    kind: string
+    kind: wired_interface
     required: true
   - key: dst_mac
     label: "Destination MAC"

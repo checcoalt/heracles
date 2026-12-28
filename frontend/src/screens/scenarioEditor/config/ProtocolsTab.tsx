@@ -11,6 +11,7 @@ import {
 import type { FieldSpec } from '../../../api/generated/heracles/v1/management_pb';
 import { count } from '../../../format/plural';
 import { PlusIcon, TrashIcon } from '../../../icons';
+import type { Medium } from '../topology/types';
 import type { ProtocolConfig } from './configTypes';
 import { fieldsOf, inRole, newBinding, protocolLabel, withSetting } from './protocolSettings';
 import { SecretField } from './SecretField';
@@ -21,35 +22,42 @@ const ON_OFF = [
   { value: 'false', label: 'Off' },
 ];
 
+/** The kinds of field that name an interface of the node, with its medium. */
+const INTERFACE_KINDS: Partial<Record<string, Medium>> = {
+  wired_interface: 'ethernet',
+  can_interface: 'can',
+};
+
 interface SettingProps {
   field: FieldSpec;
   value: string;
   onChange: (value: string) => void;
   error: string | undefined;
   onBlur: () => void;
-  /** The CAN buses the node is on, the choices of a field that names one. */
-  buses: readonly string[];
+  /** The interfaces of the node, the choices of a field that names one. */
+  interfaces: SectionProps['interfaces'];
 }
 
 /** One setting of a binding, in the control its kind asks for. */
-function Setting({ field: f, value, onChange, error, onBlur, buses }: SettingProps) {
+function Setting({ field: f, value, onChange, error, onBlur, interfaces }: SettingProps) {
   const common = { label: f.label, optional: !f.required, error, onBlur };
   if (f.secret)
     return (
       <SecretField label={f.label} value={value} onChange={onChange} error={error} clearable={!f.required} />
     );
+  const medium = INTERFACE_KINDS[f.kind];
   const choices =
     f.kind === 'enum'
       ? f.options
       : f.kind === 'boolean'
         ? ON_OFF
-        : f.kind === 'can_bus'
-          ? buses.map((n) => ({ value: n, label: n }))
+        : medium
+          ? interfaces.filter((i) => i.medium === medium).map((i) => ({ value: i.name, label: i.name }))
           : undefined;
   if (choices) {
     const standard = choices.find((o) => o.value === f.default)?.label;
     const unset = { value: '', label: standard === undefined ? 'None' : `Default: ${standard}` };
-    // A value that is no longer a choice, such as a renamed bus, stays visible.
+    // A value that is no longer a choice, such as a removed interface, stays visible.
     const gone = value !== '' && !choices.some((o) => o.value === value) ? [{ value, label: value }] : [];
     return (
       <Select
@@ -82,7 +90,6 @@ export function ProtocolsTab(p: SectionProps) {
   const replace = (next: ProtocolConfig) => {
     p.set({ protocols: list.map((x) => (x.id === next.id ? next : x)) });
   };
-  const buses = p.ctx.buses.filter((b) => b.members.some((m) => m.node === p.node.name)).map((b) => b.name);
 
   const card = (x: ProtocolConfig, index: number) => {
     const type = p.ctx.protocols.find((t) => t.id === x.protocol);
@@ -102,7 +109,7 @@ export function ProtocolsTab(p: SectionProps) {
           onBlur={() => {
             p.blur(key);
           }}
-          buses={buses}
+          interfaces={p.interfaces}
         />
       );
     };

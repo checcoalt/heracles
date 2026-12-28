@@ -43,7 +43,7 @@ const (
 
 // specFor compiles node into its container spec, staging the files it
 // mounts. ctx bounds the probe of a staged device's group.
-func (m *Manager) specFor(ctx context.Context, node schema.Node, nodes []schema.Node, links []schema.Link, buses []schema.Bus, layout Layout) (docker.ContainerSpec, error) {
+func (m *Manager) specFor(ctx context.Context, node schema.Node, nodes []schema.Node, links []schema.Link, layout Layout) (docker.ContainerSpec, error) {
 	p, ok := runtimeProfiles[node.Runtime]
 	if !ok {
 		return docker.ContainerSpec{}, fmt.Errorf("node %q: unknown runtime %q", node.Name, node.Runtime)
@@ -52,7 +52,7 @@ func (m *Manager) specFor(ctx context.Context, node schema.Node, nodes []schema.
 	if err != nil {
 		return docker.ContainerSpec{}, err
 	}
-	if err := m.applyStage(ctx, &spec, p, node, nodes, links, buses, layout); err != nil {
+	if err := m.applyStage(ctx, &spec, p, node, nodes, links, layout); err != nil {
 		return docker.ContainerSpec{}, err
 	}
 	if err := m.applyNodeSettings(ctx, &spec, node, nodes, layout); err != nil {
@@ -96,11 +96,11 @@ func (m *Manager) baseSpec(node schema.Node, p runtimeProfile, layout Layout) (d
 
 // applyStage runs the profile's stage function and adds what it staged to
 // spec, joining the owning group of each device the node opens itself.
-func (m *Manager) applyStage(ctx context.Context, spec *docker.ContainerSpec, p runtimeProfile, node schema.Node, nodes []schema.Node, links []schema.Link, buses []schema.Bus, layout Layout) error {
+func (m *Manager) applyStage(ctx context.Context, spec *docker.ContainerSpec, p runtimeProfile, node schema.Node, nodes []schema.Node, links []schema.Link, layout Layout) error {
 	if p.stage == nil {
 		return nil
 	}
-	st, err := p.stage(ctx, m, node, nodes, links, buses, layout)
+	st, err := p.stage(ctx, m, node, nodes, links, layout)
 	if err != nil {
 		return err
 	}
