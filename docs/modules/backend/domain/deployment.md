@@ -38,10 +38,10 @@ classDiagram
         -string networkID
         -string networkSubnet
         -map pinned
-        +Deploy(ctx, nodes, links, buses, layout, report) error
+        +Deploy(ctx, nodes, links, layout, report) error
         +Stop(ctx, node) error
         +Restart(ctx, node, id, nodes) error
-        +Reset(ctx, node, allNodes, links, buses, layout) string
+        +Reset(ctx, node, allNodes, links, layout) string
         +PauseAll(ctx) error
         +ResumeAll(ctx) error
         +Teardown(ctx) error

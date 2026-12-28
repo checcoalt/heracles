@@ -764,7 +764,7 @@ func newDeploymentManagerForTest(t *testing.T, cfg deployment.ManagerConfig, dep
 	t.Helper()
 	cfg.Logging = deployment.LoggingConfig{Level: "info", Format: "text", IOSnapshotIntervalMs: 1000}
 	mgr := deployment.NewManager(dep, "demo", cfg)
-	if err := mgr.Deploy(context.Background(), nodes, links, nil, deployment.Layout{SpecDir: specDir, VMDir: "vm"}, func(string) {}); err != nil {
+	if err := mgr.Deploy(context.Background(), nodes, links, deployment.Layout{SpecDir: specDir, VMDir: "vm"}, func(string) {}); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	return mgr

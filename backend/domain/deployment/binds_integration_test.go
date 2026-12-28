@@ -45,7 +45,7 @@ func TestCopiedFileLifecycle(t *testing.T) {
 		Binds:    binds("files/notebook.md:/home/agent/notebook.md:copy"),
 	}}
 	layout := Layout{SrcDir: src, SpecDir: t.TempDir()}
-	if err := m.Deploy(ctx, nodes, nil, nil, layout, quiet); err != nil {
+	if err := m.Deploy(ctx, nodes, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -88,7 +88,7 @@ func TestCopiedFileLifecycle(t *testing.T) {
 	}
 
 	// A reset restores the author's file: a new container
-	if _, _, err := m.Reset(ctx, nodes[0], nodes, nil, nil, layout); err != nil {
+	if _, _, err := m.Reset(ctx, nodes[0], nodes, nil, layout); err != nil {
 		t.Fatalf("Reset: %v", err)
 	}
 	if got := read(t); got != authored {

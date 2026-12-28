@@ -16,11 +16,10 @@ roles:
     label: "Master"
 
 config:
-  - key: bus
-    # The name of a CAN bus this node is on; the backend resolves it into the
-    # runner's `iface`, the interface the node has on that bus.
-    label: "CAN bus"
-    kind: can_bus
+  - key: iface
+    # The interface of this node on the bus.
+    label: "CAN interface"
+    kind: can_interface
     required: true
   - key: node_id
     # A slave's own node id, or that of the slave a master polls.

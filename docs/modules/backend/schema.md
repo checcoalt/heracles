@@ -54,7 +54,6 @@ classDiagram
         Name
         Members Endpoint[]
         Bitrate
-        +Member(node) Endpoint, bool
     }
     class NetworkDeviceConfig {
         Mode NetworkMode

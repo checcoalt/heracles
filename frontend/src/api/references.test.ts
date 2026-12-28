@@ -2,7 +2,7 @@ import { create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ICON } from '../icons/namedIcon';
 import { copy, paste } from '../screens/scenarioEditor/canvas/clipboard';
-import { removeBus, removeNodes, renameBus } from '../screens/scenarioEditor/canvas/links';
+import { removeNodes } from '../screens/scenarioEditor/canvas/links';
 import { renameNode, saveNodeData } from '../screens/scenarioEditor/canvas/rename';
 import { NodeSchema, TopologySchema, type Topology } from './generated/heracles/v1/topology_pb';
 import { withInterfaces } from './references';
@@ -19,7 +19,7 @@ const base = (): Topology =>
         id: '3',
         name: 'plc',
         resolver: 'ns.eth1',
-        protocols: [{ protocol: 'canopen', role: 'master', config: { bus: 'can-a', node_id: '5' } }],
+        protocols: [{ protocol: 'canopen', role: 'master', config: { iface: 'can0', node_id: '5' } }],
       },
     ],
     buses: [{ name: 'can-a', members: ['ecu', 'plc'].map((node) => ({ node, iface: 'can0' })) }],
@@ -68,7 +68,7 @@ describe('the settings that name a node', () => {
     const empty = modelFromWire(create(TopologySchema), () => DEFAULT_ICON);
     const { content } = paste(empty, copy(model(), 's', ['plc'], []), 0, 0);
     expect(wires(content)[0]?.resolver).toBe('');
-    expect(wires(content)[0]?.protocols[0]?.config).toEqual({ node_id: '5' });
+    expect(wires(content)[0]?.protocols[0]?.config).toEqual({ iface: 'can0', node_id: '5' });
   });
 
   it('name the copies pasted with it', () => {
@@ -95,14 +95,6 @@ describe('the settings that name a node', () => {
       ['plc', 'dns.eth1'],
       ['hmi', 'dns'],
     ]);
-  });
-});
-
-describe('the settings that name a bus', () => {
-  it('follow its rename and go with it', () => {
-    const bus = (m: ReturnType<typeof model>) => wires(m)[2]?.protocols[0]?.config.bus;
-    expect(bus(renameBus(model(), 'can-a', 'can-b'))).toBe('can-b');
-    expect(bus(removeBus(model(), 'can-a'))).toBeUndefined();
   });
 });
 
@@ -147,12 +139,15 @@ describe('the rules that name an interface of their node', () => {
     expect(firewall.networkDevice?.nat).toBe('eth1');
   });
 
-  it('follow it into the GOOSE bindings, and into no other protocol', () => {
+  it('follow it into the CANopen and GOOSE bindings, and into no other protocol', () => {
     const relay = create(NodeSchema, {
-      protocols: ['goose', 'goose_icd', 'mqtt'].map((protocol) => ({ protocol, config: { iface: 'eth1' } })),
+      protocols: ['canopen', 'goose', 'goose_icd', 'mqtt'].map((protocol) => ({
+        protocol,
+        config: { iface: 'eth1' },
+      })),
     });
     const out = withInterfaces(relay, list('eth1'), list('lan'));
-    expect(out.protocols.map((p) => p.config.iface)).toEqual(['lan', 'lan', 'eth1']);
+    expect(out.protocols.map((p) => p.config.iface)).toEqual(['lan', 'lan', 'lan', 'eth1']);
     expect(out.configured).toEqual(['protocols']);
   });
 

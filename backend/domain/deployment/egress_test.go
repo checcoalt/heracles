@@ -121,7 +121,7 @@ func (f *fakeEgressRules) Teardown(_ context.Context, scenarioID string) error {
 func TestDeploySetsNetworkNameOnEverySpec(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	want := "heracles-" + testHomeID + "-" + testScenarioID + "-net"
@@ -137,7 +137,7 @@ func TestDeploySetsNetworkNameOnEverySpec(t *testing.T) {
 func TestDeployEnsureNetworkFailure(t *testing.T) {
 	f := &fakeDeployer{ensureNetworkErr: true}
 	m := testManager(f)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err == nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err == nil {
 		t.Fatal("expected an error when EnsureNetwork fails")
 	}
 	if len(f.deployed) != 0 {
@@ -163,7 +163,7 @@ func TestDeployAppliesEgressRulesWithNodeIPs(t *testing.T) {
 	cfg.Egress = egress
 	cfg.Resolver = &fakeResolver{answers: []string{"203.0.113.7"}}
 	m := NewManager(dep, testScenarioID, cfg)
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if egress.appliedScenarioID != testScenarioID {
@@ -185,7 +185,7 @@ func TestDeployAppliesEgressRulesWithNodeIPs(t *testing.T) {
 // TestDeployFailsWithoutAnAddress checks a node that runs and has no address on
 // the scenario's network fails the deploy.
 func TestDeployFailsWithoutAnAddress(t *testing.T) {
-	err := testManager(&fakeDeployer{inspectNoIP: true}).Deploy(t.Context(), sampleNodes, nil, nil, Layout{}, quiet)
+	err := testManager(&fakeDeployer{inspectNoIP: true}).Deploy(t.Context(), sampleNodes, nil, Layout{}, quiet)
 	if err == nil || !strings.Contains(err.Error(), "no address on network") {
 		t.Fatalf("Deploy = %v, want it to name the missing address", err)
 	}
@@ -199,7 +199,7 @@ func TestDeployGoesOnWithoutANodeThatExited(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.Egress = egress
 	m := NewManager(dep, testScenarioID, cfg)
-	if err := m.Deploy(t.Context(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(t.Context(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy = %v, want the other node running", err)
 	}
 	if len(egress.appliedNodes) != 1 || len(dep.removed) != 0 {
@@ -244,7 +244,7 @@ func TestDeployEgressFailureLeavesTheContainersToTeardown(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.Egress = egress
 	m := NewManager(dep, testScenarioID, cfg)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err == nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err == nil {
 		t.Fatal("expected an error when ApplyScenarioRules fails")
 	}
 	if len(dep.removed) != 0 {
@@ -262,7 +262,7 @@ func TestDeployBoundaryFailureStartsNothing(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.Egress = &fakeEgressRules{applyErrOn: 1}
 	m := NewManager(dep, testScenarioID, cfg)
-	err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet)
+	err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet)
 	if err == nil || !strings.Contains(err.Error(), "apply egress boundary") {
 		t.Fatalf("Deploy() = %v, want a boundary error", err)
 	}
@@ -280,7 +280,7 @@ func TestTeardownCallsEgressTeardownAndRemovesNetwork(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.Egress = egress
 	m := NewManager(dep, testScenarioID, cfg)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	// The network is created as this scenario's, so the inventory can name it
@@ -306,7 +306,7 @@ func TestTeardownKeepsSurvivorsConfined(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.Egress = egress
 	m := NewManager(dep, testScenarioID, cfg)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 
@@ -338,7 +338,7 @@ func TestTeardownBoundsEachCall(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.CleanupTimeout = 10 * time.Millisecond
 	m := NewManager(hangingStopDeployer{dep}, testScenarioID, cfg)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if err := m.Teardown(context.Background()); err != nil {
@@ -361,7 +361,7 @@ func TestDeployInstallsBoundaryBeforeAnyNode(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.Egress = egress
 	m := NewManager(dep, testScenarioID, cfg)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if !reflect.DeepEqual(deployedAtApply, []int{0, len(sampleNodes)}) {
@@ -381,12 +381,12 @@ func TestResetRefreshesEgressRules(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.Egress = egress
 	m := NewManager(dep, testScenarioID, cfg)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	appliesAfterDeploy := egress.applyCalls
 
-	if _, _, err := m.Reset(context.Background(), sampleNodes[1], sampleNodes, nil, nil, Layout{}); err != nil {
+	if _, _, err := m.Reset(context.Background(), sampleNodes[1], sampleNodes, nil, Layout{}); err != nil {
 		t.Fatalf("Reset() = %v", err)
 	}
 	if egress.applyCalls != appliesAfterDeploy+1 || len(egress.teardownScenarios) != 0 {
@@ -403,7 +403,7 @@ func isolatingManager(t *testing.T, dep *fakeDeployer, egress *fakeEgressRules) 
 	cfg := testManagerConfig()
 	cfg.Egress = egress
 	m := NewManager(dep, testScenarioID, cfg)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	return m
@@ -428,7 +428,7 @@ func TestDeployIsolationFailureStopsTheDeploy(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.Egress = &fakeEgressRules{isolateErr: true}
 	m := NewManager(dep, testScenarioID, cfg)
-	err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet)
+	err := m.Deploy(context.Background(), sampleNodes, nil, Layout{}, quiet)
 	if err == nil || !strings.Contains(err.Error(), "isolate management network") {
 		t.Fatalf("Deploy() = %v, want an isolation error", err)
 	}
@@ -440,7 +440,7 @@ func TestResetReisolatesManagement(t *testing.T) {
 	egress := &fakeEgressRules{}
 	m := isolatingManager(t, &fakeDeployer{}, egress)
 	before := len(egress.isolated)
-	if _, _, err := m.Reset(context.Background(), sampleNodes[1], sampleNodes, nil, nil, Layout{}); err != nil {
+	if _, _, err := m.Reset(context.Background(), sampleNodes[1], sampleNodes, nil, Layout{}); err != nil {
 		t.Fatalf("Reset() = %v", err)
 	}
 	if len(egress.isolated) != before+1 {
@@ -454,7 +454,7 @@ func TestResetIsolationFailure(t *testing.T) {
 	dep, egress := &fakeDeployer{}, &fakeEgressRules{}
 	m := isolatingManager(t, dep, egress)
 	egress.isolateErr = true
-	id, _, err := m.Reset(context.Background(), sampleNodes[1], sampleNodes, nil, nil, Layout{})
+	id, _, err := m.Reset(context.Background(), sampleNodes[1], sampleNodes, nil, Layout{})
 	if err == nil || id == "" {
 		t.Fatalf("Reset() = (%q, %v), want the new id and an isolation error", id, err)
 	}
@@ -533,7 +533,7 @@ func TestRestartRefreshesEgressRules(t *testing.T) {
 	}
 	egress := &fakeEgressRules{}
 	m := NewManager(&fakeDeployer{}, testScenarioID, func() ManagerConfig { c := testManagerConfig(); c.Egress = egress; return c }())
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	calls, resolved := egress.applyCalls, len(egress.vethNetns)
@@ -571,7 +571,7 @@ func TestNodeEgressRejects(t *testing.T) {
 func TestDeployFailsWithoutTheHostVeth(t *testing.T) {
 	cfg := testManagerConfig()
 	cfg.Egress = &fakeEgressRules{vethErr: true}
-	err := NewManager(&fakeDeployer{}, testScenarioID, cfg).Deploy(t.Context(), sampleNodes[:1], nil, nil, Layout{}, quiet)
+	err := NewManager(&fakeDeployer{}, testScenarioID, cfg).Deploy(t.Context(), sampleNodes[:1], nil, Layout{}, quiet)
 	if err == nil || !strings.Contains(err.Error(), `node "`+sampleNodes[0].Name+`"`) || !strings.Contains(err.Error(), "host veth failed") {
 		t.Fatalf("Deploy = %v, want the node's anchor error", err)
 	}
@@ -594,7 +594,7 @@ func TestDeployWithoutTheNodesNamespace(t *testing.T) {
 				})
 				return &fs.PathError{Op: "open", Path: netns, Err: syscall.ENOENT}
 			}}
-			err := NewManager(dep, testScenarioID, cfg).Deploy(t.Context(), sampleNodes[:1], nil, nil, Layout{}, quiet)
+			err := NewManager(dep, testScenarioID, cfg).Deploy(t.Context(), sampleNodes[:1], nil, Layout{}, quiet)
 			if (err == nil) != ends {
 				t.Fatalf("Deploy = %v, want an error only for a node that runs", err)
 			}
@@ -617,7 +617,7 @@ func TestNodeOperationsSkipStoppedNodes(t *testing.T) {
 	ops := map[string]func(*Manager) error{
 		"restart": func(m *Manager) error { _, err := m.Restart(t.Context(), "a", idOf("a"), nodes); return err },
 		"reset": func(m *Manager) error {
-			_, _, err := m.Reset(t.Context(), nodes[0], nodes, nil, nil, Layout{})
+			_, _, err := m.Reset(t.Context(), nodes[0], nodes, nil, Layout{})
 			return err
 		},
 	}
@@ -649,7 +649,7 @@ func TestNodeOperationsSkipStoppedNodes(t *testing.T) {
 				cfg := testManagerConfig()
 				cfg.Egress = egress
 				m := NewManager(dep, testScenarioID, cfg)
-				if err := m.Deploy(t.Context(), nodes, nil, nil, Layout{}, quiet); err != nil {
+				if err := m.Deploy(t.Context(), nodes, nil, Layout{}, quiet); err != nil {
 					t.Fatalf("Deploy: %v", err)
 				}
 				tc.stop(dep, egress)
@@ -670,7 +670,7 @@ func TestNodeOperationsSkipStoppedNodes(t *testing.T) {
 func TestRunningNamespaces(t *testing.T) {
 	dep := &fakeDeployer{}
 	m := NewManager(dep, testScenarioID, testManagerConfig())
-	if err := m.Deploy(t.Context(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(t.Context(), sampleNodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	up, down := sampleNodes[0].Name, sampleNodes[1].Name

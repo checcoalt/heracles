@@ -85,7 +85,7 @@ func TestOpenPLCBridgeRealImage(t *testing.T) {
 	cfg.OpenPLCCompiler = NewOpenPLCCompiler(cli, itestHome, cfg.Framework[FrameworkOpenPLC], 120*time.Second, 64<<20, 0)
 	mgr := NewManager(cli, testScenarioID, cfg)
 	layout := Layout{BusDir: busDir, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {

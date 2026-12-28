@@ -146,7 +146,7 @@ func deployGooseOpenPLC(t *testing.T) gooseOpenPLCEnv {
 			t.Errorf("Teardown: %v", err)
 		}
 	})
-	if err := mgr.Deploy(ctx, []schema.Node{plc, ctl}, links, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{plc, ctl}, links, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	netnsByNode, err := mgr.RunningNamespaces(ctx, []string{plc.Name, ctl.Name})
@@ -312,7 +312,7 @@ func TestGooseSubscriberStopsUnderTraffic(t *testing.T) {
 	config := itestConfig(itestImage, runnerDir(t), "", "", "")
 	config.Logging.IOSnapshotIntervalMs = 100
 	mgr := NewManager(cli, testScenarioID, config)
-	if err := mgr.Deploy(ctx, nodes, links, nil, Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}, quiet); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, Layout{BusDir: startedSignalBus(t), SrcDir: srcDir, SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {

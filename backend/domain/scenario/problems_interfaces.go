@@ -78,7 +78,7 @@ func interfaceNameProblems(nodes []schema.Node) []Problem {
 }
 
 // unknownInterfaceProblems reports each interface the settings of a network
-// device or a GOOSE binding name and their node does not have, once per name. One
+// device or a protocol binding name and their node does not have, once per name. One
 // that the custom lines name may be made by them, so it is not judged.
 func unknownInterfaceProblems(nodes []schema.Node) []Problem {
 	var out []Problem
@@ -120,12 +120,12 @@ func unknownInterfaceProblems(nodes []schema.Node) []Problem {
 // ifaceUse is an interface a setting names.
 type ifaceUse struct{ setting, iface string }
 
-// ifaceUses returns every interface that the GOOSE bindings of n and the settings of
+// ifaceUses returns every interface that the bindings of n and the settings of
 // its network device name, in the order of its fields.
 func ifaceUses(n schema.Node) []ifaceUse {
 	var out []ifaceUse
 	for _, b := range n.Protocols {
-		if iface := b.Config["iface"]; iface != "" && (b.Protocol == GooseProtocol || b.Protocol == GooseIcdProtocol) {
+		if iface := b.Config[configIface]; iface != "" {
 			out = append(out, ifaceUse{b.Protocol, iface})
 		}
 	}

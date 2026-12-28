@@ -43,7 +43,7 @@ func TestStageVMBinds(t *testing.T) {
 		VMDir:   t.TempDir(),
 	}
 
-	st, err := stageVM(t.Context(), m, node, nodes, links, nil, layout)
+	st, err := stageVM(t.Context(), m, node, nodes, links, layout)
 	if err != nil {
 		t.Fatalf("stageVM: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestStageVMUSBImageBind(t *testing.T) {
 		VMDir:   t.TempDir(),
 	}
 
-	st, err := stageVM(t.Context(), m, node, nodes, links, nil, layout)
+	st, err := stageVM(t.Context(), m, node, nodes, links, layout)
 	if err != nil {
 		t.Fatalf("stageVM: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestStageVMInitrdBind(t *testing.T) {
 			node, nodes, links := vmTopology("rtos", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 			node.VM.Boot, node.VM.Initrd = schema.VMBootKernel, tc.initrd
 			nodes[0] = node
-			st, err := stageVM(t.Context(), m, node, nodes, links, nil, layout)
+			st, err := stageVM(t.Context(), m, node, nodes, links, layout)
 			if err != nil {
 				t.Fatalf("stageVM: %v", err)
 			}
@@ -125,7 +125,7 @@ func TestStageVMInitrdBind(t *testing.T) {
 	node, nodes, links := vmTopology("rtos", wire{"eth1", "10.10.0.5/24", "plc", "10.10.0.1/24"})
 	node.VM.Boot, node.VM.Initrd = schema.VMBootKernel, "escape.img"
 	nodes[0] = node
-	if _, err := stageVM(t.Context(), m, node, nodes, links, nil, layout); err == nil {
+	if _, err := stageVM(t.Context(), m, node, nodes, links, layout); err == nil {
 		t.Fatal("stageVM with an initrd symlinked out of the vm library = nil, want a refusal")
 	}
 }
@@ -136,7 +136,7 @@ func TestStageVMInitrdBind(t *testing.T) {
 func TestImageForUnconfiguredFramework(t *testing.T) {
 	m := NewManager(&fakeDeployer{}, testScenarioID, ManagerConfig{})
 	node := schema.Node{Name: "field1", Runtime: schema.RuntimeHardware, Hardware: &schema.HardwareSpec{}}
-	_, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{})
+	_, err := m.specFor(t.Context(), node, nil, nil, Layout{})
 	if err == nil {
 		t.Fatal("expected an error when no framework image is configured for the runtime")
 	}

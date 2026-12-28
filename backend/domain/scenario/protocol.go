@@ -29,13 +29,15 @@ type protocolMeta struct {
 	checkBinding func(role string, config, signals map[string]string) error
 }
 
+// configIface is the config key, of canopen, goose and goose_icd, that names an
+// interface of the binding's node.
+const configIface = "iface"
+
 // CanopenProtocol is the canopen protocol id, with its slave role and the
-// config keys of the bus it is on and of the node id: a slave's own, or the one
-// a master polls.
+// config key of the node id: a slave's own, or the one a master polls.
 const (
 	CanopenProtocol     = "canopen"
 	CanopenRoleSlave    = "slave"
-	CanopenConfigBus    = "bus"
 	CanopenConfigNodeID = "node_id"
 )
 

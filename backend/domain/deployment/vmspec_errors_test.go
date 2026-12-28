@@ -66,7 +66,7 @@ func TestCompileSpecPlantScriptMissing(t *testing.T) {
 		Runtime: schema.RuntimePlant,
 		Plant:   &schema.Plant{Script: "absent.py", Sensors: []string{"level"}},
 	}
-	if _, err := compileSpec(node, nil, t.TempDir(), testManagerConfig()); err == nil {
+	if _, err := compileSpec(node, t.TempDir(), testManagerConfig()); err == nil {
 		t.Fatal("expected an error for a plant script that cannot be read")
 	}
 }

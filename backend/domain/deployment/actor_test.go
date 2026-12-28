@@ -77,7 +77,7 @@ func TestDeployWiresActorToModelProxy(t *testing.T) {
 		{Name: "plc1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img1"}},
 	}
 	m := actorManager(dep, creds, egress)
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 
@@ -112,7 +112,7 @@ func TestDeployWiresActorToModelProxy(t *testing.T) {
 func TestTeardownRevokesActorIdentities(t *testing.T) {
 	creds := &fakeCredentials{}
 	m := actorManager(&fakeDeployer{}, creds, &fakeEgressRules{})
-	if err := m.Deploy(t.Context(), []schema.Node{actorNode()}, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(t.Context(), []schema.Node{actorNode()}, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if len(creds.revoked) != 0 {
@@ -132,10 +132,10 @@ func TestResetActorReissuesIdentity(t *testing.T) {
 	creds := &fakeCredentials{}
 	nodes := []schema.Node{actorNode()}
 	m := actorManager(&fakeDeployer{}, creds, &fakeEgressRules{})
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
-	if _, _, err := m.Reset(context.Background(), nodes[0], nodes, nil, nil, Layout{}); err != nil {
+	if _, _, err := m.Reset(context.Background(), nodes[0], nodes, nil, Layout{}); err != nil {
 		t.Fatalf("Reset() = %v", err)
 	}
 	if !reflect.DeepEqual(creds.issued, []string{"attacker", "attacker"}) {
@@ -149,7 +149,7 @@ func TestDeployActorFailures(t *testing.T) {
 	t.Run("proxy disabled", func(t *testing.T) {
 		dep := &fakeDeployer{}
 		m := testManager(dep)
-		err := m.Deploy(context.Background(), []schema.Node{actorNode()}, nil, nil, Layout{}, quiet)
+		err := m.Deploy(context.Background(), []schema.Node{actorNode()}, nil, Layout{}, quiet)
 		if err == nil || !strings.Contains(err.Error(), "model proxy") {
 			t.Fatalf("Deploy() = %v, want a refusal naming the model proxy", err)
 		}
@@ -159,7 +159,7 @@ func TestDeployActorFailures(t *testing.T) {
 	})
 	t.Run("mint fails", func(t *testing.T) {
 		m := actorManager(&fakeDeployer{}, &fakeCredentials{issueErr: true}, &fakeEgressRules{})
-		err := m.Deploy(context.Background(), []schema.Node{actorNode()}, nil, nil, Layout{}, quiet)
+		err := m.Deploy(context.Background(), []schema.Node{actorNode()}, nil, Layout{}, quiet)
 		if err == nil || !strings.Contains(err.Error(), "actor identity") {
 			t.Fatalf("Deploy() = %v, want an identity failure", err)
 		}

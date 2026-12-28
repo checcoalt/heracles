@@ -13,7 +13,7 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
       { id: 'master', label: 'Master' },
     ],
     config: [
-      { key: 'bus', label: 'CAN bus', kind: 'can_bus', required: true },
+      { key: 'iface', label: 'CAN interface', kind: 'can_interface', required: true },
       { key: 'node_id', label: 'Node id', kind: 'integer', required: true, min: 1, max: 127 },
     ],
     addressFormat: 'sdo:{index}:{direction}',

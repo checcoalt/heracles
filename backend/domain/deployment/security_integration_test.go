@@ -89,7 +89,7 @@ func TestTcpdumpRequiresItsDocumentedCapabilities(t *testing.T) {
 
 	layout := Layout{SpecDir: t.TempDir()}
 	nodes := []schema.Node{underNode, overNode}
-	if err := mgr.Deploy(ctx, nodes, nil, nil, layout, quiet); err != nil {
+	if err := mgr.Deploy(ctx, nodes, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {

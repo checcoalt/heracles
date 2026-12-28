@@ -19,7 +19,7 @@ roles:
 config:
   - key: iface
     label: "Network interface"
-    kind: string
+    kind: wired_interface
     required: true
   - key: model_config
     # A scenario-relative path to the ".cfg" asset: a publisher's own model,

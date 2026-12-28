@@ -83,7 +83,7 @@ func TestManagementNetworkIsolatesNodes(t *testing.T) {
 			Cmd: []string{"sleep", "300"},
 		},
 	}
-	if err := m.Deploy(ctx, nodes, nil, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
+	if err := m.Deploy(ctx, nodes, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {

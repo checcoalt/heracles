@@ -127,15 +127,6 @@ type Bus struct {
 	Bitrate int
 }
 
-// Member returns the end of b on node, which has at most one.
-func (b Bus) Member(node string) (Endpoint, bool) {
-	i := slices.IndexFunc(b.Members, func(m Endpoint) bool { return m.Node == node })
-	if i < 0 {
-		return Endpoint{}, false
-	}
-	return b.Members[i], true
-}
-
 // VlanMode is how a bridge port carries its VLANs.
 type VlanMode string
 

@@ -64,7 +64,7 @@ func TestApplyHostAccessResources(t *testing.T) {
 		Image:     &schema.ImageSource{Ref: "img1"},
 		Resources: &schema.Resources{CPU: 1.5, MemoryMiB: 256},
 	}
-	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{})
+	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestApplyHostAccessCPUSet(t *testing.T) {
 		Image:     &schema.ImageSource{Ref: "img1"},
 		Resources: &schema.Resources{CPUSet: "0-2"},
 	}
-	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{})
+	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestApplyHostAccessZeroResources(t *testing.T) {
 		Image:     &schema.ImageSource{Ref: "img1"},
 		Resources: &schema.Resources{},
 	}
-	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{})
+	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestApplyBindsModes(t *testing.T) {
 		Image:   &schema.ImageSource{Ref: "img1"},
 		Binds:   binds("data:/data", "data:/own/data:copy", "/srv/shared/plugin:/plugin", "/srv/shared/out:/out:rw"),
 	}
-	spec, err := NewManager(&fakeDeployer{}, testScenarioID, cfg).specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: specDir})
+	spec, err := NewManager(&fakeDeployer{}, testScenarioID, cfg).specFor(t.Context(), node, nil, nil, Layout{SrcDir: srcDir, SpecDir: specDir})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -168,7 +168,7 @@ func TestApplyHostAccessRelativeBindWithoutSrcDir(t *testing.T) {
 		Image:   &schema.ImageSource{Ref: "img1"},
 		Binds:   binds("data:/data"),
 	}
-	_, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{})
+	_, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, Layout{})
 	if err == nil {
 		t.Fatal("expected an error for a relative bind with no source directory to resolve it against")
 	}
@@ -188,7 +188,7 @@ func TestApplyHostAccessRelativeBindRejectsEscape(t *testing.T) {
 		Image:   &schema.ImageSource{Ref: "img1"},
 		Binds:   []schema.Bind{{Source: "../other-scenario/secret", Path: "/x", Mode: schema.BindReadOnly}},
 	}
-	_, err := NewManager(&fakeDeployer{}, testScenarioID, cfg).specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: "/srv/scenarios/demo/src"})
+	_, err := NewManager(&fakeDeployer{}, testScenarioID, cfg).specFor(t.Context(), node, nil, nil, Layout{SrcDir: "/srv/scenarios/demo/src"})
 	if err == nil {
 		t.Fatal("expected an error for a relative bind escaping its own scenario source directory")
 	}
@@ -205,7 +205,7 @@ func TestSpecForBindDeniedByDefault(t *testing.T) {
 		Image:   &schema.ImageSource{Ref: "img1"},
 		Binds:   binds("/srv/data:/data"),
 	}
-	_, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{})
+	_, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, Layout{})
 	if err == nil {
 		t.Fatal("expected an error for an authored bind with no host allowlist configured")
 	}
@@ -223,7 +223,7 @@ func TestSpecForBindDenylistOverridesAllowlist(t *testing.T) {
 		Image:   &schema.ImageSource{Ref: "img1"},
 		Binds:   binds("/var/run/docker.sock:/var/run/docker.sock"),
 	}
-	_, err := NewManager(&fakeDeployer{}, testScenarioID, cfg).specFor(t.Context(), node, nil, nil, nil, Layout{})
+	_, err := NewManager(&fakeDeployer{}, testScenarioID, cfg).specFor(t.Context(), node, nil, nil, Layout{})
 	if err == nil {
 		t.Fatal("expected an error for a bind targeting a denylisted root")
 	}
@@ -241,7 +241,7 @@ func TestHardwareSpecAppliesHostAccess(t *testing.T) {
 		PublishedPorts: []schema.PublishedPort{{HostPort: 1502, ContainerPort: 502, Proto: schema.PortTCP}},
 		Resources:      &schema.Resources{MemoryMiB: 64},
 	}
-	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{})
+	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestSpecForCarriesPublishAddress(t *testing.T) {
 	m := testManager(&fakeDeployer{})
 	m.cfg.PublishAddress = netip.MustParseAddr("127.0.0.1")
 	node := schema.Node{Name: "field1", Runtime: schema.RuntimeHardware, Hardware: &schema.HardwareSpec{}, PublishedPorts: []schema.PublishedPort{{HostPort: 1502, ContainerPort: 502, Proto: schema.PortTCP}}}
-	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{})
+	spec, err := m.specFor(t.Context(), node, nil, nil, Layout{})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}
@@ -303,7 +303,7 @@ func TestSpecForRelativeBindReadError(t *testing.T) {
 		Image:   &schema.ImageSource{Ref: "img1"},
 		Binds:   binds("absent.cfg:/etc/app.cfg"),
 	}
-	_, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: t.TempDir(), SpecDir: t.TempDir()})
+	_, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, Layout{SrcDir: t.TempDir(), SpecDir: t.TempDir()})
 	if err == nil {
 		t.Fatal("expected an error for a relative bind whose scenario file cannot be read")
 	}
@@ -331,7 +331,7 @@ func TestSpecForRelativeBindWriteError(t *testing.T) {
 		Image:   &schema.ImageSource{Ref: "img1"},
 		Binds:   binds("app.cfg:/etc/app.cfg"),
 	}
-	if _, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: specDir}); err == nil {
+	if _, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, Layout{SrcDir: srcDir, SpecDir: specDir}); err == nil {
 		t.Fatal("expected an error when the materialized bind cannot be written")
 	}
 }
@@ -351,7 +351,7 @@ func TestSpecForRelativeBindEmptyFile(t *testing.T) {
 		Image:   &schema.ImageSource{Ref: "img1"},
 		Binds:   binds("app.cfg:/etc/app.cfg"),
 	}
-	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()})
+	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nil, nil, Layout{SrcDir: srcDir, SpecDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("specFor: %v", err)
 	}

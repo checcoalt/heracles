@@ -261,6 +261,7 @@ func TestListReportsAFailedDeployUntilANewAttempt(t *testing.T) {
 	if phase, failure := listed(t, restarted); (phase != session.PhaseStarting && phase != session.PhaseRunning) || failure != "" {
 		t.Fatalf("once a new deploy started: phase %q, failure %q; want its own phase", phase, failure)
 	}
+	waitOrchPhase(t, restarted, session.PhaseRunning)
 	if _, err := os.Stat(filepath.Join(root, "demo", failureRel)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the record survived a new deploy: %v", err)
 	}

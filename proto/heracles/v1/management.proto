@@ -578,8 +578,8 @@ message FieldSpec {
   // key is the key in the binding's config map this field fills.
   string key = 1;
   string label = 2;
-  // kind picks the editor widget: string, integer, float, boolean, enum or
-  // can_bus (a CAN bus the node is a member of).
+  // kind picks the editor widget: string, integer, float, boolean, enum,
+  // wired_interface or can_interface (an interface of the node).
   string kind = 3;
   // unit, if set, renders as a fixed label beside the input (e.g. "ms"), not
   // part of the editable value.

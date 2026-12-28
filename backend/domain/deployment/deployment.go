@@ -162,7 +162,7 @@ func (m *Manager) Sweep(ctx context.Context) error {
 // boundary, mounting what layout declares for each, and reports each step to
 // report, from several goroutines at once. A container that exits does not stop
 // it. After a failure the caller calls Teardown, which removes what was started.
-func (m *Manager) Deploy(ctx context.Context, nodes []schema.Node, links []schema.Link, buses []schema.Bus, layout Layout, report func(string)) error {
+func (m *Manager) Deploy(ctx context.Context, nodes []schema.Node, links []schema.Link, layout Layout, report func(string)) error {
 	if err := m.prepare(ctx, nodes, report); err != nil {
 		return err
 	}
@@ -173,7 +173,7 @@ func (m *Manager) Deploy(ctx context.Context, nodes []schema.Node, links []schem
 	if err := m.BuildImages(ctx, nodes, report); err != nil {
 		return fmt.Errorf("build images: %w", err)
 	}
-	if err := m.startNodes(ctx, nodes, links, buses, layout, report); err != nil {
+	if err := m.startNodes(ctx, nodes, links, layout, report); err != nil {
 		return err
 	}
 	_, err := m.refreshEgressRules(ctx, nodes, "")
@@ -201,11 +201,11 @@ func (m *Manager) prepare(ctx context.Context, nodes []schema.Node, report func(
 // isolates each one's management port and reports it started. On a failure no
 // other start begins, and it returns once the ones under way have ended, so a
 // teardown finds every container.
-func (m *Manager) startNodes(ctx context.Context, nodes []schema.Node, links []schema.Link, buses []schema.Bus, layout Layout, report func(string)) error {
+func (m *Manager) startNodes(ctx context.Context, nodes []schema.Node, links []schema.Link, layout Layout, report func(string)) error {
 	specs := make([]docker.ContainerSpec, len(nodes))
 	containers := make([]container, len(nodes))
 	for i, node := range nodes {
-		spec, err := m.specFor(ctx, node, nodes, links, buses, layout)
+		spec, err := m.specFor(ctx, node, nodes, links, layout)
 		if err != nil {
 			return fmt.Errorf("node %q spec: %w", node.Name, err)
 		}
@@ -663,8 +663,8 @@ func (m *Manager) bounded(ctx context.Context, id string, call func(context.Cont
 // node, behind the scenario's boundary, and returns its id and the other nodes that lost
 // their egress grant: allNodes is the scenario's node list. A node whose spec cannot be
 // made keeps its container; after a later failure it has none, or one that does not run.
-func (m *Manager) Reset(ctx context.Context, node schema.Node, allNodes []schema.Node, links []schema.Link, buses []schema.Bus, layout Layout) (id string, lost []medium.Fault, err error) {
-	spec, err := m.specFor(ctx, node, allNodes, links, buses, layout)
+func (m *Manager) Reset(ctx context.Context, node schema.Node, allNodes []schema.Node, links []schema.Link, layout Layout) (id string, lost []medium.Fault, err error) {
+	spec, err := m.specFor(ctx, node, allNodes, links, layout)
 	if err != nil {
 		return "", nil, err
 	}

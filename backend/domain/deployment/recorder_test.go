@@ -42,11 +42,11 @@ func TestResetCopiesTheFileAgain(t *testing.T) {
 	m := testManager(dep)
 	nodes := []schema.Node{copyingNode("notebook.md:/notebook.md")}
 	layout := Layout{SrcDir: src, SpecDir: t.TempDir()}
-	if err := m.Deploy(context.Background(), nodes, nil, nil, layout, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	writeSrcFile(t, src, "notebook.md", "v2")
-	if _, _, err := m.Reset(context.Background(), nodes[0], nodes, nil, nil, layout); err != nil {
+	if _, _, err := m.Reset(context.Background(), nodes[0], nodes, nil, layout); err != nil {
 		t.Fatalf("Reset() = %v", err)
 	}
 	if got := string(dep.deployed[1].Files[0].Content); got != "v2" {
@@ -152,7 +152,7 @@ func TestDeployRecordsCopies(t *testing.T) {
 	m := NewManager(&fakeDeployer{}, testScenarioID, cfg)
 	nodes := []schema.Node{copyingNode("files/policy.json:/home/agent/policy.json", "files/prompt.md:/home/agent/prompt.md")}
 	layout := Layout{SrcDir: src, SpecDir: t.TempDir()}
-	if err := m.Deploy(context.Background(), nodes, nil, nil, layout, quiet); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	want := []copyCall{{"agent", "/home/agent/policy.json", "v1"}, {"agent", "/home/agent/prompt.md", "# go\n"}}
@@ -161,7 +161,7 @@ func TestDeployRecordsCopies(t *testing.T) {
 	}
 
 	writeSrcFile(t, src, "files/policy.json", "v2")
-	if _, _, err := m.Reset(context.Background(), nodes[0], nodes, nil, nil, layout); err != nil {
+	if _, _, err := m.Reset(context.Background(), nodes[0], nodes, nil, layout); err != nil {
 		t.Fatalf("Reset() = %v", err)
 	}
 	want = append(want, copyCall{"agent", "/home/agent/policy.json", "v2"}, copyCall{"agent", "/home/agent/prompt.md", "# go\n"})
@@ -180,7 +180,7 @@ func TestFailedDeployRecordsNoCopies(t *testing.T) {
 	cfg.Recorder = rec
 	m := NewManager(&fakeDeployer{failAt: 1}, testScenarioID, cfg)
 	nodes := []schema.Node{copyingNode("policy.json:/policy.json")}
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{SrcDir: src, SpecDir: t.TempDir()}, quiet); err == nil {
+	if err := m.Deploy(context.Background(), nodes, nil, Layout{SrcDir: src, SpecDir: t.TempDir()}, quiet); err == nil {
 		t.Fatal("Deploy() succeeded, want the deploy failure")
 	}
 	if len(rec.calls) != 0 {

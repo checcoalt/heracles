@@ -1,11 +1,5 @@
 import { MEDIUM } from '../topology/interfaceFacts';
-import {
-  linkKey,
-  type LinkMark,
-  type PlacedNode,
-  type SceneBus,
-  type SceneLink,
-} from '../topology/TopologyScene';
+import { linkKey, type LinkMark, type SceneBus, type SceneLink } from '../topology/TopologyScene';
 
 export { linkKey };
 import { namesOf, withReferences } from '../../../api/references';
@@ -146,22 +140,13 @@ export function busNameError(model: CanvasModel, current: string, name: string):
   return undefined;
 }
 
-/** The model with that bus renamed, the settings that name it following. */
+/** The model with that bus renamed. */
 export function renameBus(model: CanvasModel, from: string, to: string): CanvasModel {
   if (from === to) return model;
   return {
     ...model,
     buses: model.buses.map((b) => (b.name === from ? { ...b, name: to } : b)),
-    nodes: followBus(model.nodes, from, to),
   };
-}
-
-/** The nodes with that bus renamed in their settings, or gone when `to` is undefined. */
-function followBus(nodes: readonly PlacedNode[], from: string, to: string | undefined): PlacedNode[] {
-  return nodes.map((n) => ({
-    ...n,
-    node: { ...n.node, wire: withReferences(n.node.wire, new Map(), new Map([[from, to]])) },
-  }));
 }
 
 /** The model with a new bus, which must not share a name with a node or another bus. */
@@ -174,6 +159,5 @@ export function removeBus(model: CanvasModel, name: string): CanvasModel {
   return {
     ...model,
     buses: model.buses.filter((b) => b.name !== name),
-    nodes: followBus(model.nodes, name, undefined),
   };
 }

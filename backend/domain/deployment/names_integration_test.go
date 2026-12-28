@@ -90,7 +90,7 @@ func TestNameResolutionFollowsEgressMode(t *testing.T) {
 	cfg.Resolver = &fakeResolver{answers: []string{pinned}}
 	cfg.DNSBlackhole = netip.MustParseAddr("192.0.2.1")
 	m := NewManager(cli, scenarioID, cfg)
-	if err := m.Deploy(ctx, nodes, links, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
+	if err := m.Deploy(ctx, nodes, links, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {

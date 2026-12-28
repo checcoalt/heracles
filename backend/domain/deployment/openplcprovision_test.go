@@ -287,7 +287,7 @@ func TestProvisionOpenPLCInspectError(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
 	node := schema.Node{Name: "plc1", Runtime: schema.RuntimeOpenPLC}
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	f.inspectErr = true
@@ -307,7 +307,7 @@ func TestProvisionOpenPLCNoAddress(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
 	node := schema.Node{Name: "plc1", Runtime: schema.RuntimeOpenPLC}
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, quiet); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	f.inspectNoIP = true
