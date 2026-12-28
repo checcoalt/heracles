@@ -26,7 +26,13 @@ function Stage({ typeId, locked }: StageProps) {
   return (
     <div style={{ display: 'flex', height: '34rem' }}>
       <Pane title="Node library" side="start" size="narrow">
-        <button ref={row} type="button" className="hs-item sc-ed-type" aria-expanded aria-controls="type-card">
+        <button
+          ref={row}
+          type="button"
+          className="hs-item sc-ed-type"
+          aria-expanded
+          aria-controls="type-card"
+        >
           <span className={`sc-ed-type__tile sc-ed-type__tile--${colorCategory(type.category)}`}>
             <type.icon className="hs-icon" aria-hidden />
           </span>
