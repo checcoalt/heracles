@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  GetConfigResponseSchema,
   ListDockerResourcesResponseSchema,
   ListObservedRunsResponseSchema,
   ListResponseSchema,
@@ -23,7 +24,7 @@ import {
 // The backend clients, answering with the messages of the contract: the pages run over the app's
 // own calls and wiring.
 const backend = vi.hoisted(() => ({
-  control: { list: vi.fn(), listDockerResources: vi.fn(), listObservedRuns: vi.fn() },
+  control: { list: vi.fn(), listDockerResources: vi.fn(), getConfig: vi.fn(), listObservedRuns: vi.fn() },
   management: { listNodeTypes: vi.fn() },
   tutorials: { listTutorials: vi.fn(), getChapter: vi.fn(), getTemplate: vi.fn() },
   github: { getSession: vi.fn() },
@@ -63,6 +64,7 @@ const section = () =>
   within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { current: 'page' }).textContent;
 
 beforeEach(() => {
+  backend.control.getConfig.mockResolvedValue(create(GetConfigResponseSchema));
   backend.github.getSession.mockResolvedValue(
     create(GetSessionResponseSchema, {
       session: create(GitHubSessionSchema, { integration: { state: GitHubIntegrationState.DISABLED } }),
@@ -127,6 +129,20 @@ describe('the pages on the backend', () => {
       state: 'exited',
     },
   ];
+
+  it('names the images of Heracles as the running configuration does', async () => {
+    backend.control.listDockerResources.mockResolvedValue(create(ListDockerResourcesResponseSchema));
+    backend.control.getConfig.mockResolvedValue(
+      create(GetConfigResponseSchema, {
+        config: {
+          saved: { values: { 'deployment.images.network.image': 'mine/net:3' } },
+          running: { values: { 'deployment.images.network.image': 'mine/net:2' } },
+        },
+      }),
+    );
+    await openAt('/docker?tab=images');
+    expect(await screen.findByText('mine/net:2')).toBeTruthy();
+  });
 
   it('shows the owner of a container by the name of its scenario', async () => {
     backend.control.listDockerResources.mockResolvedValue(
