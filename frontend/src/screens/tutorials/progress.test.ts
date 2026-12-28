@@ -68,9 +68,9 @@ describe('progress', () => {
       });
       expect(first.result.current.saved).toBe(false);
       first.unmount();
-      const next = renderHook(() => useTutorialProgress());
-      expect(next.result.current.chapters.tour?.done).toBeTypeOf('number');
-      expect(next.result.current.saved).toBe(false);
+      const { result: next } = renderHook(() => useTutorialProgress());
+      expect(next.current.chapters.tour?.done).toBeTypeOf('number');
+      expect(next.current.saved).toBe(false);
     } finally {
       unblock();
     }

@@ -7,7 +7,7 @@ import { EMPTY_LIBRARY, KVM_FOUND, SAMPLE_LIBRARY, SAMPLE_USERS, sampleImageCall
 import type { ImageUser } from './types';
 import { VMImagesPage, type VMImagesPageProps } from './VMImagesPage';
 
-function renderPage(props: Partial<VMImagesPageProps> = {}) {
+function openPage(props: Partial<VMImagesPageProps> = {}) {
   const calls = { ...sampleImageCalls(), ...props };
   return render(
     <MemoryRouter initialEntries={['/vm-images']}>
@@ -51,7 +51,7 @@ async function uploadFile(name: string) {
 
 describe('VMImagesPage', { timeout: 20_000 }, () => {
   it('lists the images by name with the free space on their disk', async () => {
-    renderPage();
+    openPage();
     await screen.findByRole('list', { name: 'VM images' });
     expect(titles()[0]).toBe('debian-12-netinst.iso');
     expect(titles()).toHaveLength(10);
@@ -59,7 +59,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
   });
 
   it('shows the files that need work from the banner, then clears back', async () => {
-    renderPage();
+    openPage();
     await userEvent.click(await screen.findByRole('button', { name: 'Show them' }));
     expect(titles()).toEqual(['kali-overlay.qcow2', 'mikrotik-chr-7.15.img.xz', 'opnsense-24.7.vmdk']);
     expect(screen.queryByRole('button', { name: 'Show them' })).toBeNull();
@@ -71,7 +71,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
   });
 
   it('shows the command that fixes a file', async () => {
-    renderPage();
+    openPage();
     await screen.findByRole('list', { name: 'VM images' });
     const row = screen.getByText('opnsense-24.7.vmdk').closest('li');
     if (!row) throw new Error('no row');
@@ -85,7 +85,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
   it('keeps the row of a running upload through a refresh, then lists it again', async () => {
     let finish: () => void = () => undefined;
     const load = vi.fn(() => Promise.resolve(SAMPLE_LIBRARY));
-    renderPage({
+    openPage({
       load,
       upload: () =>
         Promise.resolve(
@@ -129,7 +129,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
             });
           }),
       );
-    renderPage({ upload });
+    openPage({ upload });
     await uploadFile('new.qcow2');
     await screen.findByText('Uploading new.qcow2');
 
@@ -154,7 +154,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
     const upload = vi.fn<VMImagesPageProps['upload']>(() =>
       Promise.resolve(() => new Promise(() => undefined)),
     );
-    renderPage({ upload });
+    openPage({ upload });
     await uploadFile('new.qcow2');
     await screen.findByText('Uploading new.qcow2');
     const dialog = await uploadFile('new.qcow2');
@@ -167,14 +167,14 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
       .fn<VMImagesPageProps['load']>()
       .mockResolvedValueOnce(SAMPLE_LIBRARY)
       .mockRejectedValue(new Error('Timed out.'));
-    renderPage({ load, upload: () => Promise.resolve(() => Promise.resolve()) });
+    openPage({ load, upload: () => Promise.resolve(() => Promise.resolve()) });
     await uploadFile('new.qcow2');
     expect(await screen.findByText('Could not refresh.')).toBeTruthy();
     expect(titles()).toContain('new.qcow2');
   });
 
   it('gives a command that works in a folder with a space in its path', async () => {
-    renderPage({ load: () => Promise.resolve({ ...SAMPLE_LIBRARY, folder: '/home/you/my labs/vm' }) });
+    openPage({ load: () => Promise.resolve({ ...SAMPLE_LIBRARY, folder: '/home/you/my labs/vm' }) });
     await screen.findByRole('list', { name: 'VM images' });
     const row = screen.getByText('opnsense-24.7.vmdk').closest('li');
     if (!row) throw new Error('no row');
@@ -184,7 +184,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
 
   it('asks for the name before deleting an image in use', async () => {
     const remove = vi.fn(() => Promise.resolve());
-    renderPage({ remove });
+    openPage({ remove });
     await screen.findByRole('list', { name: 'VM images' });
     await userEvent.click(
       (await openMenu('vyos-1.4.qcow2')).getByRole('menuitem', { name: /Delete image/, hidden: true }),
@@ -203,7 +203,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
   });
 
   it('says the space of an image is freed once the scenarios that run it stop', async () => {
-    renderPage();
+    openPage();
     await screen.findAllByRole('button', { name: '1 node type and 1 scenario' });
     await userEvent.click(
       (await openMenu('vyos-1.4.qcow2')).getByRole('menuitem', { name: /Delete image/, hidden: true }),
@@ -214,7 +214,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
   });
 
   it('lists the images while their users are read, calling none unused', async () => {
-    renderPage({ loadUsers: () => new Promise(() => undefined) });
+    openPage({ loadUsers: () => new Promise(() => undefined) });
     await screen.findByRole('list', { name: 'VM images' });
     expect(titles()).toHaveLength(10);
     expect(screen.queryByText('Unused', { ignore: 'option' })).toBeNull();
@@ -229,7 +229,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
       images: [],
       loadError: 'bad yaml',
     };
-    renderPage({ remove, loadUsers: () => Promise.resolve([...SAMPLE_USERS, old]) });
+    openPage({ remove, loadUsers: () => Promise.resolve([...SAMPLE_USERS, old]) });
     expect(await screen.findByText('1 scenario could not be read.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Old lab' }).getAttribute('href')).toBe('/scenarios/old');
     expect(screen.getByText('bad yaml')).toBeTruthy();
@@ -248,7 +248,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
 
   it('says when the users could not be read at all, and reads them again', async () => {
     const loadUsers = vi.fn().mockRejectedValueOnce(new Error('refused.')).mockResolvedValue(SAMPLE_USERS);
-    renderPage({ loadUsers });
+    openPage({ loadUsers });
     expect(await screen.findByText('Could not read who uses the images.')).toBeTruthy();
     expect(screen.queryByText('Unused', { ignore: 'option' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -258,7 +258,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
 
   it('calls no image unused after a refresh that could not read the users', async () => {
     const loadUsers = vi.fn().mockResolvedValueOnce(SAMPLE_USERS).mockRejectedValue(new Error('refused.'));
-    renderPage({ loadUsers });
+    openPage({ loadUsers });
     expect((await screen.findAllByText('Unused', { ignore: 'option' })).length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByText('Could not read who uses the images.')).toBeTruthy();
@@ -266,28 +266,28 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
   });
 
   it('leads from a disk to a new node type that boots it', async () => {
-    renderPage();
+    openPage();
     const [link] = await screen.findAllByRole('link', { name: 'New VM node type' });
     expect(link?.getAttribute('href')).toMatch(/^\/my-nodes\/new\?vm=/);
   });
 
   it('shows what the KVM check found, and that it is not verified when it could not tell', async () => {
     const detail = '/dev/kvm: no such file, so a vm node starts only with accel: emulated';
-    const { unmount } = renderPage({
+    const { unmount } = openPage({
       checkKvm: () => Promise.resolve({ ...KVM_FOUND, status: 'warning', detail }),
     });
     expect(await screen.findByText('vm nodes may not start with KVM.')).toBeTruthy();
     expect(screen.getByText(detail, { exact: false })).toBeTruthy();
     unmount();
     const unverified = '/dev/kvm not verified: the image is not built';
-    const second = renderPage({
+    const view = openPage({
       checkKvm: () => Promise.resolve({ ...KVM_FOUND, status: 'info', detail: unverified }),
     });
     expect(await screen.findByText('KVM is not verified.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open Diagnostics' }).getAttribute('href')).toBe('/diagnostics');
     expect(screen.getByText(unverified)).toBeTruthy();
-    second.unmount();
-    renderPage({ checkKvm: () => Promise.reject(new Error('The backend took too long.')) });
+    view.unmount();
+    openPage({ checkKvm: () => Promise.reject(new Error('The backend took too long.')) });
     expect(await screen.findByText('KVM is not verified.')).toBeTruthy();
     expect(screen.queryByText('vm nodes may not start with KVM.')).toBeNull();
   });
@@ -307,7 +307,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
       ...SAMPLE_LIBRARY,
       images: [...SAMPLE_LIBRARY.images, { ...any, name: 'opnsense-new.vmdk' }],
     };
-    renderPage({
+    openPage({
       upload,
       load: () => Promise.resolve(upload.mock.calls.length > 1 ? listed : SAMPLE_LIBRARY),
     });
@@ -329,13 +329,13 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
   });
 
   it('invites a first upload when the library is empty', async () => {
-    renderPage({ load: () => Promise.resolve(EMPTY_LIBRARY) });
+    openPage({ load: () => Promise.resolve(EMPTY_LIBRARY) });
     expect(await screen.findByText('No VM images yet')).toBeTruthy();
   });
 
   it('says when the backend is not reachable and retries', async () => {
     const load = vi.fn().mockRejectedValueOnce(new Error('refused.')).mockResolvedValue(SAMPLE_LIBRARY);
-    renderPage({ load });
+    openPage({ load });
     await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('list', { name: 'VM images' })).toBeTruthy();
   });

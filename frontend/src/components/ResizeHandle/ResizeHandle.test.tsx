@@ -123,7 +123,7 @@ describe('usePanelSize', () => {
     });
     expect(result.current[0]).toBe(480);
     expect(localStorage.getItem('heracles.panel.library')).toBe('480');
-    const again = renderHook(() => usePanelSize('library', 256, 200, 400));
-    expect(again.result.current[0]).toBe(400);
+    const { result: again } = renderHook(() => usePanelSize('library', 256, 200, 400));
+    expect(again.current[0]).toBe(400);
   });
 });

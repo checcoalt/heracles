@@ -9,7 +9,7 @@ import { SettingsPage, type SettingsPageProps } from './SettingsPage';
 import { ConfigRejectedError } from './types';
 
 /** Renders the page in a data router, at a group, with an Other page to leave to. */
-function renderPage(given: Partial<SettingsPageProps> = {}, path = '/settings/deployment') {
+function openPage(given: Partial<SettingsPageProps> = {}, path = '/settings/deployment') {
   // A fresh in-memory backend per test, with the test's calls over it.
   const props = { ...sampleBackend(), ...given };
   const router = createMemoryRouter(
@@ -36,7 +36,7 @@ const field = (name: string) => screen.getByRole('textbox', { name });
 
 describe('SettingsPage', { timeout: 60_000 }, () => {
   it('opens a group from the navigation and keeps tuning keys under Advanced', async () => {
-    const router = renderPage({}, '/settings');
+    const router = openPage({}, '/settings');
     expect(await screen.findByRole('heading', { name: 'Interface', level: 2 })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Deployment' }));
     expect(router.state.location.pathname).toBe('/settings/deployment');
@@ -47,7 +47,7 @@ describe('SettingsPage', { timeout: 60_000 }, () => {
   it('saves a change in one PutConfig and keeps it marked for a restart', async () => {
     const backend = sampleBackend(SAMPLE_CONFIG_IN_SYNC);
     const save = vi.fn(backend.save);
-    renderPage({ load: backend.load, save });
+    openPage({ load: backend.load, save });
     const stop = await screen.findByRole('textbox', { name: 'Stop timeout' });
     await userEvent.clear(stop);
     await userEvent.type(stop, '10s');
@@ -70,7 +70,7 @@ describe('SettingsPage', { timeout: 60_000 }, () => {
 
   it('refuses to save an invalid value and focuses it', async () => {
     const save = vi.fn();
-    renderPage({ save });
+    openPage({ save });
     const stop = await screen.findByRole('textbox', { name: 'Stop timeout' });
     await userEvent.clear(stop);
     await userEvent.type(stop, '5 seconds');
@@ -86,7 +86,7 @@ describe('SettingsPage', { timeout: 60_000 }, () => {
         new ConfigRejectedError('api.address must be an IP literal or an empty host.', 'api.address'),
       ),
     );
-    renderPage({ save }, '/settings/server');
+    openPage({ save }, '/settings/server');
     const address = await screen.findByRole('textbox', { name: 'Listen address' });
     await userEvent.clear(address);
     await userEvent.type(address, 'heracles.local:8080');
@@ -97,7 +97,7 @@ describe('SettingsPage', { timeout: 60_000 }, () => {
   });
 
   it('finds a setting by key across groups, advanced ones included', async () => {
-    renderPage();
+    openPage();
     await screen.findByRole('textbox', { name: 'Stop timeout' });
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'netem_limit');
     expect(await screen.findByText('1 setting matches')).toBeTruthy();
@@ -108,7 +108,7 @@ describe('SettingsPage', { timeout: 60_000 }, () => {
   });
 
   it('discards with an Undo toast', async () => {
-    renderPage();
+    openPage();
     const stop = await screen.findByRole('textbox', { name: 'Stop timeout' });
     await userEvent.type(stop, '0');
     await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
@@ -118,7 +118,7 @@ describe('SettingsPage', { timeout: 60_000 }, () => {
   });
 
   it('overrides a framework image pin and clears it back to the default', async () => {
-    renderPage();
+    openPage();
     const field = await screen.findByRole('textbox', { name: 'Override FRR_VERSION' });
     await userEvent.type(field, 'frr-10.7.2');
     expect(screen.getByRole('button', { name: 'Reset FRR_VERSION to default' })).toBeTruthy();
@@ -133,7 +133,7 @@ describe('SettingsPage', { timeout: 60_000 }, () => {
       saved: { ...SAMPLE_CONFIG_PIN_ERROR.saved, 'deployment.images.network.build_args.TYPO': 'x' },
     });
     const save = vi.fn(backend.save);
-    renderPage({ load: backend.load, save });
+    openPage({ load: backend.load, save });
     expect(await screen.findByText('Not in the Dockerfile: builds refuse it')).toBeTruthy();
     expect(screen.getByText('The OpenPLC Dockerfile could not be read.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Reset UV_IMAGE to default' }));
@@ -145,7 +145,7 @@ describe('SettingsPage', { timeout: 60_000 }, () => {
   });
 
   it('asks before leaving with drafts', async () => {
-    const router = renderPage();
+    const router = openPage();
     const stop = await screen.findByRole('textbox', { name: 'Stop timeout' });
     await userEvent.type(stop, '0');
     await act(async () => {
@@ -157,14 +157,14 @@ describe('SettingsPage', { timeout: 60_000 }, () => {
   });
 
   it('keeps browser preferences working when the backend does not answer', async () => {
-    renderPage({ load: () => Promise.reject(new Error('connection refused.')) }, '/settings/interface');
+    openPage({ load: () => Promise.reject(new Error('connection refused.')) }, '/settings/interface');
     expect(await screen.findByText('Could not load the settings')).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'High contrast' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 
   it('filters to the keys waiting for a restart', async () => {
-    renderPage();
+    openPage();
     await userEvent.click(await screen.findByRole('button', { name: 'Show them' }));
     expect(screen.getByRole('heading', { name: 'Waiting for a restart' })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Readiness timeout' })).toBeTruthy();

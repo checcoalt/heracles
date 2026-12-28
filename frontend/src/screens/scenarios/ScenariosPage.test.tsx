@@ -13,7 +13,7 @@ import { sampleRunCalls } from '../scenarioEditor/sampleRun';
 import { fakeShell } from '../scenarioEditor/terminal/sampleTerminal';
 
 /** The page inside a router that also knows the editor route. */
-async function renderPage(props: Partial<ScenariosPageProps> = {}) {
+async function openPage(props: Partial<ScenariosPageProps> = {}) {
   const router = createMemoryRouter(
     [
       {
@@ -48,7 +48,7 @@ async function renderPage(props: Partial<ScenariosPageProps> = {}) {
 
 describe('ScenariosPage', { timeout: 20_000 }, () => {
   it('is the page h1 and lists every scenario', async () => {
-    await renderPage();
+    await openPage();
     expect(screen.getByRole('heading', { level: 1, name: 'Scenarios' })).toBeTruthy();
     const list = screen.getByRole('list', { name: 'Scenarios' });
     expect(within(list).getAllByRole('link').length).toBe(SAMPLE_SCENARIOS.length);
@@ -64,7 +64,7 @@ describe('ScenariosPage', { timeout: 20_000 }, () => {
       phase: 'stopped',
       loadError: 'unknown type "plc_old"',
     };
-    await renderPage({ load: () => Promise.resolve([broken, ...others]) });
+    await openPage({ load: () => Promise.resolve([broken, ...others]) });
     expect(screen.getByText('Cannot be read: unknown type "plc_old"')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Deploy gone-type' })).toBeNull();
     const trigger = screen.getByRole('button', { name: 'Actions for gone-type' });
@@ -76,14 +76,14 @@ describe('ScenariosPage', { timeout: 20_000 }, () => {
   });
 
   it('opens a scenario inside the app', async () => {
-    const router = await renderPage();
+    const router = await openPage();
     await userEvent.click(screen.getByRole('link', { name: 'Modbus lab' }));
     expect(router.state.location.pathname).toBe('/scenarios/modbus-lab');
     expect(await screen.findByRole('heading', { level: 1, name: 'Modbus lab' })).toBeTruthy();
   });
 
   it('says when no scenario matches, and clears the filters', async () => {
-    await renderPage();
+    await openPage();
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'nothing like this');
     expect(screen.getByText('No scenarios match these filters')).toBeTruthy();
     await userEvent.click(screen.getAllByRole('button', { name: 'Clear filters' }).at(-1) ?? document.body);
@@ -91,13 +91,13 @@ describe('ScenariosPage', { timeout: 20_000 }, () => {
   });
 
   it('explains the first use when there are no scenarios', async () => {
-    await renderPage({ load: () => Promise.resolve([]) });
+    await openPage({ load: () => Promise.resolve([]) });
     expect(screen.getByText('No scenarios yet')).toBeTruthy();
     expect(screen.queryByRole('search')).toBeNull();
   });
 
   it('creates a scenario from the New scenario dialog', async () => {
-    await renderPage();
+    await openPage();
     await userEvent.click(screen.getByRole('button', { name: 'New scenario' }));
     const dialog = screen.getByRole('dialog', { name: 'New scenario' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create scenario' }));
@@ -109,7 +109,7 @@ describe('ScenariosPage', { timeout: 20_000 }, () => {
   });
 
   it('deletes only after the id is typed', async () => {
-    await renderPage();
+    await openPage();
     const first = SAMPLE_SCENARIOS[0];
     if (!first) throw new Error('no samples');
     const trigger = screen.getByRole('button', { name: `Actions for ${first.name}` });
@@ -150,7 +150,7 @@ describe('ScenariosPage and the backend', () => {
       .fn<() => Promise<readonly ScenarioSummary[]>>()
       .mockRejectedValueOnce(new Error('Down.'))
       .mockResolvedValue(SAMPLE_SCENARIOS);
-    await renderPage({ load });
+    await openPage({ load });
     expect(screen.queryByText(/^0 scenarios/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(
@@ -163,7 +163,7 @@ describe('ScenariosPage and the backend', () => {
   it('saves the details at the revision they were opened at, not one read since', async () => {
     const edit = vi.fn(() => Promise.resolve());
     const load = vi.fn(() => Promise.resolve([{ ...plant, revision: `r${String(load.mock.calls.length)}` }]));
-    await renderPage({ load, edit, pollMs: 20 });
+    await openPage({ load, edit, pollMs: 20 });
     await choose('Plant', 'Edit details');
     const reads = load.mock.calls.length;
     await waitFor(() => {
@@ -178,14 +178,14 @@ describe('ScenariosPage and the backend', () => {
 
   it('stops a paused scenario from its menu', async () => {
     const stop = vi.fn(() => Promise.resolve());
-    await renderPage({ load: () => Promise.resolve([{ ...plant, phase: 'paused' as const }]), stop });
+    await openPage({ load: () => Promise.resolve([{ ...plant, phase: 'paused' as const }]), stop });
     await choose('Plant', 'Stop');
     await userEvent.click(screen.getByRole('button', { name: 'Stop scenario' }));
     expect(stop).toHaveBeenCalledWith('plant');
   });
 
   it('says a scenario taken from the trash was restored', async () => {
-    await renderPage();
+    await openPage();
     await userEvent.click(screen.getByRole('button', { name: 'Import' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: /Restore a deleted/, hidden: true }));
     const dialog = await screen.findByRole('dialog');
@@ -199,7 +199,7 @@ describe('ScenariosPage and the backend', () => {
       .fn<() => Promise<readonly ScenarioSummary[]>>()
       .mockRejectedValueOnce(new Error('The Heracles backend is not reachable.'))
       .mockResolvedValue(SAMPLE_SCENARIOS);
-    await renderPage({ load });
+    await openPage({ load });
     expect(screen.getByText('Could not load the scenarios')).toBeTruthy();
     expect(screen.getByText('The Heracles backend is not reachable.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -211,7 +211,7 @@ describe('ScenariosPage and the backend', () => {
       .fn<() => Promise<readonly ScenarioSummary[]>>()
       .mockResolvedValueOnce(SAMPLE_SCENARIOS)
       .mockRejectedValue(new Error('Timed out.'));
-    await renderPage({ load, pollMs: 20 });
+    await openPage({ load, pollMs: 20 });
     expect(await screen.findByText('Could not refresh.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'SWaT Stage 1' })).toBeTruthy();
   });
@@ -219,7 +219,7 @@ describe('ScenariosPage and the backend', () => {
   it('imports a scenario from a local repository through the Import menu', async () => {
     const calls = sampleScenarioCalls();
     const importLocal = vi.fn(calls.imports.importLocal);
-    await renderPage({ ...calls, imports: { ...calls.imports, importLocal } });
+    await openPage({ ...calls, imports: { ...calls.imports, importLocal } });
     await userEvent.click(screen.getByRole('button', { name: 'Import' }));
     await userEvent.click(
       await screen.findByRole('menuitem', { name: /Git repository on this machine/, hidden: true }),
@@ -243,7 +243,7 @@ describe('ScenariosPage and the backend', () => {
     const log = [{ time: '14:00:00.000', level: 'error' as const, message: 'deploy failed' }];
     const deployLog = vi.fn(() => Promise.resolve(log));
     const saveDeployLog = vi.fn();
-    await renderPage({ ...calls, deployLog, saveDeployLog });
+    await openPage({ ...calls, deployLog, saveDeployLog });
     await userEvent.click(screen.getByRole('button', { name: 'Show log' }));
     const logView = await screen.findByRole('log', { name: /deploy\.log/ });
     expect(logView.textContent).toBe('14:00:00.000 ERROR "deploy failed"');
@@ -253,7 +253,7 @@ describe('ScenariosPage and the backend', () => {
   });
 
   it('says when a scenario has no deploy log yet', async () => {
-    await renderPage({ deployLog: () => Promise.resolve(undefined) });
+    await openPage({ deployLog: () => Promise.resolve(undefined) });
     await userEvent.click(screen.getByRole('button', { name: 'Show log' }));
     expect(await screen.findByText(/has no deploy log yet/)).toBeTruthy();
   });
@@ -267,7 +267,7 @@ describe('ScenariosPage and the backend', () => {
         ),
       ),
     );
-    const router = await renderPage({ deploy });
+    const router = await openPage({ deploy });
     await userEvent.click(screen.getByRole('button', { name: 'Deploy DNP3 substation' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Show problems' }));
     expect(router.state.location.pathname).toBe('/scenarios/dnp3-substation');
@@ -276,7 +276,7 @@ describe('ScenariosPage and the backend', () => {
 
   it('has the browser download an exported scenario, without its secrets unless asked', async () => {
     const exportArchive = vi.fn();
-    await renderPage({ exportArchive });
+    await openPage({ exportArchive });
     const trigger = screen.getByRole('button', { name: 'Actions for DNP3 substation' });
     await userEvent.click(trigger);
     const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '');

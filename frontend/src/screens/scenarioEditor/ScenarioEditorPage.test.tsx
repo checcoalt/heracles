@@ -10,7 +10,7 @@ import { sampleRunCalls } from './sampleRun';
 import { fakeShell } from './terminal/sampleTerminal';
 
 /** The page at a scenario's address, opening it with `load`, in an app with a list to go back to. */
-function renderPage(load: ScenarioEditorPageProps['load']) {
+function openPage(load: ScenarioEditorPageProps['load']) {
   const page = (
     <ScenarioEditorPage
       load={load}
@@ -39,7 +39,7 @@ it('never shows a scenario under the address of another that does not open', asy
     id === 'lab'
       ? Promise.resolve(sampleOpened({ id, name: 'Lab', phase: 'stopped' }))
       : Promise.reject(new Error('The disk is full.'));
-  const router = renderPage(load);
+  const router = openPage(load);
   expect(await screen.findByRole('region', { name: /canvas/i })).toBeTruthy();
   await act(() => router.navigate('/scenarios/copy'));
   expect(await screen.findByText('The disk is full.')).toBeTruthy();
@@ -50,7 +50,7 @@ it.each([
   ['cannot be opened', () => Promise.reject(new Error('The disk is full.')), 'The disk is full.'],
   ['does not exist', () => Promise.resolve(undefined), 'No scenario has the id lab'],
 ])('offers the way back to the list when the scenario %s', async (_, load, said) => {
-  renderPage(vi.fn(load));
+  openPage(vi.fn(load));
   expect(await screen.findByText(said)).toBeTruthy();
   await userEvent.click(screen.getByRole('link', { name: 'Back to scenarios' }));
   expect(screen.getByText('The list')).toBeTruthy();
