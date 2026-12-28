@@ -3,7 +3,7 @@ import type { ProtocolType } from '../../../api/generated/heracles/v1/management
 import { radioErrors, roleOf } from '../topology/radio';
 import { networkErrors } from './networkRows';
 import { rowErrors } from './rowErrors';
-import { protocolErrors, protocolLabel } from './protocolSettings';
+import { portOf, protocolErrors, protocolLabel } from './protocolSettings';
 import type { NodeConfig, RunnerKind } from './configTypes';
 
 export { ROUTING } from './configTypes';
@@ -245,10 +245,10 @@ export function summaryRows(
     rows.push({
       tab: 'protocols',
       text: cfg.protocols
-        .map(
-          (p) =>
-            `${protocolLabel(p.protocol, protocols)} ${p.role}${p.settings.port ? ` on ${p.settings.port}` : ''}`,
-        )
+        .map((p) => {
+          const port = portOf(p, protocols);
+          return `${protocolLabel(p.protocol, protocols)} ${p.role}${port ? ` on ${port}` : ''}`;
+        })
         .join('; '),
     });
   const img = cfg.draft.image;

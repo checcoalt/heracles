@@ -295,7 +295,7 @@ const ANSWERS: Record<string, Stub> = {
         ],
         config: [
           { key: 'host', label: 'Host', kind: 'string', required: true, roles: ['client'] },
-          { key: 'port', label: 'Port', kind: 'integer', required: true, default: '502', min: 1, max: 65535 },
+          { key: 'port', label: 'Port', kind: 'integer', default: '502', min: 1, max: 65535 },
         ],
         addressFormat: '{space}:{offset}:{direction}:{dtype}:{scale}',
       },

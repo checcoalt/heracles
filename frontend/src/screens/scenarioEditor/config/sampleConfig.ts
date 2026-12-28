@@ -27,7 +27,7 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
     ],
     config: [
       { key: 'host', label: 'Host', kind: 'string', required: true, roles: ['client'] },
-      { key: 'port', label: 'Port', kind: 'integer', required: true, default: '502', min: 1, max: 65535 },
+      { key: 'port', label: 'Port', kind: 'integer', default: '502', min: 1, max: 65535 },
       {
         key: 'interval',
         label: 'Poll interval',
@@ -59,7 +59,7 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
     ],
     config: [
       { key: 'host', label: 'Broker host', kind: 'string', required: true, roles: ['client'] },
-      { key: 'port', label: 'Port', kind: 'integer', required: true, default: '1883', min: 1, max: 65535 },
+      { key: 'port', label: 'Port', kind: 'integer', default: '1883', min: 1, max: 65535 },
       { key: 'password', label: 'Password', kind: 'string', secret: true, roles: ['client'] },
       { key: 'retain', label: 'Retain', kind: 'boolean', default: 'true', roles: ['client'] },
     ],
@@ -74,7 +74,7 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
     ],
     config: [
       { key: 'host', label: 'Host', kind: 'string', required: true, roles: ['client'] },
-      { key: 'port', label: 'Port', kind: 'integer', required: true, default: '4840', min: 1, max: 65535 },
+      { key: 'port', label: 'Port', kind: 'integer', default: '4840', min: 1, max: 65535 },
       { key: 'path', label: 'Endpoint path', kind: 'string', pattern: '^(/\\S*)?$' },
       {
         key: 'interval',

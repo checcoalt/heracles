@@ -255,17 +255,17 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Add protocol', hidden: true }));
     await user.click(screen.getByRole('menuitem', { name: 'MQTT', hidden: true }));
     expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Broker', hidden: true }).checked).toBe(true);
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /^Port/, hidden: true }).value).toBe('1883');
+    const port = screen.getByRole<HTMLInputElement>('textbox', { name: /^Port/, hidden: true });
+    expect([port.value, port.placeholder]).toEqual(['', '1883']);
+    expect(screen.getByText('port 1883')).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: /^Broker host/, hidden: true })).toBeNull();
     await user.click(screen.getByRole('radio', { name: 'Client', hidden: true }));
     await user.type(screen.getByRole('textbox', { name: /^Broker host/, hidden: true }), 'broker-1');
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
-    expect(configFromWire(next.wire).protocols[0]).toMatchObject({
-      protocol: 'mqtt',
-      role: 'client',
-      settings: { host: 'broker-1', port: '1883' },
-    });
+    const [saved] = configFromWire(next.wire).protocols;
+    expect(saved).toMatchObject({ protocol: 'mqtt', role: 'client' });
+    expect(saved?.settings).toEqual({ host: 'broker-1' });
   });
 
   it('refuses a setting out of its range, and offers a CANopen binding the CAN interfaces of its node', async () => {
