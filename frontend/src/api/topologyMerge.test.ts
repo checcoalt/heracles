@@ -296,6 +296,54 @@ describe('mergeTopology', () => {
     ]);
   });
 
+  describe('an interface renamed on one side', () => {
+    const at = (change: (t: Topology) => void) =>
+      edited((t) => {
+        for (const n of t.nodes) {
+          n.id = n.name;
+          n.interfaces.push(create(InterfaceSchema, { name: 'p1', can: true }));
+        }
+        change(t);
+      });
+    const rename = (to: string) => (t: Topology) => {
+      Object.assign(node(t, 'plc-1')?.interfaces[1] ?? {}, { name: to });
+    };
+    const ends = ['plc-1', 'hmi-1'].map((n) => ({ node: n, iface: 'p1' }));
+    const link = (t: Topology) => {
+      const [a, b] = ends;
+      t.links.push(create(LinkSchema, { ...(a && { a }), ...(b && { b }) }));
+    };
+    const join = (t: Topology) => {
+      t.buses.push(create(BusSchema, { name: 'can-a', members: ends }));
+    };
+    const base = at(() => undefined);
+
+    it('keeps the link and the bus membership the other side gives it', () => {
+      for (const [mine, theirs] of [
+        [rename('lan'), link],
+        [link, rename('lan')],
+      ] as const) {
+        const merged = mergeTopology(base, at(mine), at(theirs));
+        expect(merged.links.map((l) => `${l.a?.node ?? ''} ${l.a?.iface ?? ''}`)).toEqual([
+          'plc-1 eth0',
+          'plc-1 lan',
+        ]);
+      }
+      const merged = mergeTopology(base, at(rename('lan')), at(join));
+      expect(merged.buses[0]?.members.map((m) => `${m.node} ${m.iface}`)).toEqual(['plc-1 lan', 'hmi-1 p1']);
+    });
+
+    it('keeps its name when the other side gave the new one to another', () => {
+      const add = (t: Topology) => {
+        node(t, 'plc-1')?.interfaces.push(create(InterfaceSchema, { name: 'lan', mac: '02:00:00:00:00:09' }));
+      };
+      const names = (mine: (t: Topology) => void, theirs: (t: Topology) => void) =>
+        node(mergeTopology(base, at(mine), at(theirs)), 'plc-1')?.interfaces.map((i) => i.name);
+      expect(names(rename('lan'), add)).toEqual(['eth0', 'p1', 'lan']);
+      expect(names(add, rename('lan'))).toEqual(['eth0', 'p1', 'lan']);
+    });
+  });
+
   it('drops a link to an interface the other side took away', () => {
     const at = (change: (t: Topology) => void) =>
       edited((t) => {

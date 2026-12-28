@@ -19,9 +19,9 @@ export function mergeInterfaces(
   mine: readonly NodeInterface[],
   now: readonly NodeInterface[],
 ): NodeInterface[] {
-  return mergeInterfaceLists(base, mine, now, (was, own, current) => {
-    if (own && current) return withMine(was, own, current);
+  return mergeInterfaceLists(base, mine, now, (name, was, own, current) => {
+    if (own && current) return { ...withMine(was, own, current), name };
     const left = own ?? current;
-    return left && !same(left, was) ? left : undefined;
+    return left && !same(left, was) ? { ...left, name } : undefined;
   });
 }

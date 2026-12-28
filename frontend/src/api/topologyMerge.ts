@@ -52,37 +52,62 @@ function mergeFields(schema: DescMessage, base: Message, mine: Message, theirs: 
   if (schema === NodeSchema) {
     const [b, m, t] = [base as Node, mine as Node, theirs as Node];
     const node = mergeConfigured(out as unknown as Node, b, m, t);
-    node.interfaces = mergeInterfaceLists(
-      b.interfaces,
-      m.interfaces,
-      t.interfaces,
-      (x, y, z) => mergeOne(InterfaceSchema, x, y, z) as Interface | undefined,
-    );
+    node.interfaces = mergeInterfaceLists(b.interfaces, m.interfaces, t.interfaces, (name, ...sides) => {
+      const one = mergeOne(InterfaceSchema, ...sides) as Interface | undefined;
+      return one && create(InterfaceSchema, { ...one, name });
+    });
     return node;
   }
   return out as unknown as Message;
 }
 
+type Named = readonly { name: string }[];
+
+/** The name each interface of `side` had in `base`, which identifies it: its own for a new one. */
+function identities(base: Named, side: Named): Map<string, string> {
+  const was = new Map([...renamedInterfaces(base, side)].map(([from, to]) => [to, from]));
+  return new Map(side.map(({ name }) => [name, was.get(name) ?? name]));
+}
+
 /**
- * The interfaces of a node both sides may have changed, merged one by one with `merge`, a renamed one
- * still the same: a link drawn on either side can add one. Theirs come first, in their order, which is
- * that of a vm's network cards.
+ * The name of each interface after a merge, by identity: the new one of the side that renamed it, mine
+ * when both did, unless another interface has that name.
+ */
+function mergedNames(base: Named, mine: Named, theirs: Named): Map<string, string> {
+  const [m, t] = [mine, theirs].map(
+    (side) => new Map([...identities(base, side)].map(([name, id]) => [id, name])),
+  );
+  const ids = new Set([...(t?.keys() ?? []), ...(m?.keys() ?? [])]);
+  const names = new Map<string, string>();
+  for (const id of ids) {
+    const renamed = [m?.get(id), t?.get(id)].find((n) => n !== undefined && n !== id);
+    const taken = renamed !== undefined && (ids.has(renamed) || [...names.values()].includes(renamed));
+    names.set(id, taken ? id : (renamed ?? id));
+  }
+  return names;
+}
+
+/**
+ * The interfaces of a node both sides may have changed, merged one by one with `merge`, which gets the
+ * name of the result; a renamed one is still the same. A link drawn on either side can add one. Theirs
+ * come first, in their order, which is that of a vm's network cards.
  */
 export function mergeInterfaceLists<T extends { name: string }>(
   base: readonly T[],
   mine: readonly T[],
   theirs: readonly T[],
-  merge: (base?: T, mine?: T, theirs?: T) => T | undefined,
+  merge: (name: string, base?: T, mine?: T, theirs?: T) => T | undefined,
 ): T[] {
   if (same(mine, base)) return [...theirs];
   if (same(theirs, base)) return [...mine];
-  /** A side's interfaces by the name they had in the base. */
-  const byBase = (side: readonly T[]) => {
-    const was = new Map([...renamedInterfaces(base, side)].map(([from, to]) => [to, from]));
-    return new Map(side.map((i) => [was.get(i.name) ?? i.name, i]));
+  const byId = (side: readonly T[]) => {
+    const ids = identities(base, side);
+    return new Map(side.map((i) => [ids.get(i.name), i]));
   };
-  const [b, m, t] = [byBase(base), byBase(mine), byBase(theirs)];
-  return [...new Set([...t.keys(), ...m.keys()])].flatMap((k) => merge(b.get(k), m.get(k), t.get(k)) ?? []);
+  const [b, m, t] = [byId(base), byId(mine), byId(theirs)];
+  return [...mergedNames(base, mine, theirs)].flatMap(
+    ([id, name]) => merge(name, b.get(id), m.get(id), t.get(id)) ?? [],
+  );
 }
 
 /** One element on three sides: undefined where the side does not have it. */
@@ -199,28 +224,49 @@ function normalize(t: Topology): Normal {
   };
 }
 
+/** A version with each end of a link and each member of a bus on its interface's identity in `base`. */
+function withIdentities(v: Normal, base: Normal): Normal {
+  const at = <T extends Endpoint>(e: T): T => {
+    const node = v.nodes.get(e.node);
+    const ids = node && identities(base.nodes.get(e.node)?.interfaces ?? [], node.interfaces);
+    return { ...e, iface: ids?.get(e.iface) ?? e.iface };
+  };
+  const links = [...v.links.values()].map((l) =>
+    create(LinkSchema, { ...l, a: l.a && at(l.a), b: l.b && at(l.b) }),
+  );
+  return {
+    ...v,
+    links: new Map(links.map((l) => [linkKey(l), l])),
+    buses: new Map(
+      [...v.buses].map(([key, b]) => [key, create(BusSchema, { ...b, members: b.members.map(at) })]),
+    ),
+  };
+}
+
 /** The merge of `mine` and `theirs` from their common `base`. */
 export function mergeTopology(base: Topology, mine: Topology, theirs: Topology): Topology {
   const b = normalize(base);
-  const m = normalize(mine);
-  const t = normalize(theirs);
+  const m = withIdentities(normalize(mine), b);
+  const t = withIdentities(normalize(theirs), b);
   const nodes = mergeKeyed(NodeSchema, b.nodes, m.nodes, t.nodes);
   const name = (id: string) => nodes.get(id)?.name;
   const names = new Map([b, m, t].flatMap((v) => [...v.nodes.keys()].map((id) => [id, name(id)] as const)));
-  const isPort = (e: Endpoint) => nodes.get(e.node)?.interfaces.some((i) => i.name === e.iface) === true;
+  /** An end with its node and its interface as they are named now; undefined when either is gone. */
+  const endNow = (e: Endpoint | undefined): Endpoint | undefined => {
+    const node = e && nodes.get(e.node);
+    if (!node) return undefined;
+    const lists = [b, m, t].map((v) => v.nodes.get(e.node)?.interfaces ?? []);
+    const iface = mergedNames(lists[0] ?? [], lists[1] ?? [], lists[2] ?? []).get(e.iface);
+    return iface !== undefined && node.interfaces.some((i) => i.name === iface)
+      ? create(EndpointSchema, { ...e, node: node.name, iface })
+      : undefined;
+  };
 
   // References to a node or an interface that is gone go with it; the rest take the node's merged name.
-  const links = [...mergeKeyed(LinkSchema, b.links, m.links, t.links).values()].flatMap((l) =>
-    l.a && l.b && isPort(l.a) && isPort(l.b)
-      ? [
-          create(LinkSchema, {
-            ...l,
-            a: { ...l.a, node: name(l.a.node) ?? '' },
-            b: { ...l.b, node: name(l.b.node) ?? '' },
-          }),
-        ]
-      : [],
-  );
+  const links = [...mergeKeyed(LinkSchema, b.links, m.links, t.links).values()].flatMap((l) => {
+    const [a, z] = [endNow(l.a), endNow(l.b)];
+    return a && z ? [create(LinkSchema, { ...l, a, b: z })] : [];
+  });
   const layoutKeys = [...m.layout.keys(), ...[...t.layout.keys()].filter((k) => !m.layout.has(k))];
   const layout = Object.fromEntries(
     layoutKeys.flatMap((id) => {
@@ -233,10 +279,9 @@ export function mergeTopology(base: Topology, mine: Topology, theirs: Topology):
     create(BusSchema, {
       ...bus,
       // A member whose interface is gone goes with it, as with its node.
-      members: mergeMembers(bus, b.buses.get(key), m.buses.get(key), t.buses.get(key)).flatMap((e) => {
-        const on = name(e.node);
-        return on !== undefined && isPort(e) ? [{ ...e, node: on }] : [];
-      }),
+      members: mergeMembers(bus, b.buses.get(key), m.buses.get(key), t.buses.get(key)).flatMap(
+        (e) => endNow(e) ?? [],
+      ),
     }),
   );
   const busNames = new Set(buses.map((bus) => bus.name));

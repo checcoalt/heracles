@@ -64,4 +64,23 @@ describe('mergeInterfaces', () => {
       eth('eth3'),
     ]);
   });
+
+  it('keeps the name of one renamed to a name that is taken meanwhile', () => {
+    const [eth1, eth2] = BASE;
+    if (!eth1 || !eth2) throw new Error('no base');
+    const mine = [{ ...eth1, name: 'lan', address: '10.0.0.1/24' }, eth2];
+    expect(mergeInterfaces(BASE, mine, [...BASE, eth('lan')])).toEqual([
+      eth('eth1', { address: '10.0.0.1/24' }),
+      eth2,
+      eth('lan'),
+    ]);
+  });
+
+  it('keeps the name of one renamed here and removed there, when its new name is taken', () => {
+    const [eth1, eth2] = BASE;
+    if (!eth1 || !eth2) throw new Error('no base');
+    const mine = [{ ...eth1, name: 'lan' }, eth2];
+    const names = mergeInterfaces(BASE, mine, [eth2, eth('lan'), eth('eth3')]).map((i) => i.name);
+    expect(names).toEqual([eth2.name, 'lan', 'eth3', eth1.name]);
+  });
 });
