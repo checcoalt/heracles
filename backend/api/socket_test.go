@@ -260,6 +260,52 @@ func TestNodeSocketsEndTheSessionWithTheClient(t *testing.T) {
 	}
 }
 
+// TestNodeSocketsEndWithACanceledRequest checks a client that leaves as its socket
+// opens, which cancels the request, is no failure in the log either, whether the
+// session had opened or not.
+func TestNodeSocketsEndWithACanceledRequest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		openErr error
+		want    string
+	}{
+		"opened":     {nil, "node session closed"},
+		"not opened": {fmt.Errorf("start shell: %w", context.Canceled), "node session not opened"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs syncBuffer
+			sess := newFakeShellSession()
+			ctrl := &fakeControl{shellFn: func(context.Context, string, string) (session.ShellSession, error) { return sess, tc.openErr }}
+			_, shell := NewShellHandler(ctrl, time.Minute, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+			served := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(served)
+				ctx, cancel := context.WithCancel(r.Context())
+				cancel()
+				shell.ServeHTTP(w, r.WithContext(ctx))
+			}))
+			t.Cleanup(srv.Close)
+			conn, resp, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			if err != nil {
+				t.Fatalf("Dial: %v", err)
+			}
+			// The end of the session waits for the client's answer
+			go func() {
+				for err := error(nil); err == nil; {
+					_, _, err = conn.Read(context.Background())
+				}
+			}()
+			t.Cleanup(func() { _ = conn.CloseNow() })
+			<-served
+			if got := logs.String(); !strings.Contains(got, tc.want) || strings.Contains(got, "level=WARN") {
+				t.Fatalf("log = %q, want %q and no failure", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestNodeSocketsReportFailures checks a session that cannot open sends its whole
 // error as a text message, however long, and closes with a code that tells a
 // refusal, a wait and a fault of the backend apart, the last alone logged as an

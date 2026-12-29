@@ -99,12 +99,12 @@ func (h *nodeSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // logSocketFailure logs a node WebSocket whose session could not open: at ERROR
 // when the backend is at fault, at DEBUG for a vm still booting, whose display page
-// asks again every moment, at WARN when the request was refused (a stopped scenario,
-// an unknown node).
+// asks again every moment, and for a client that left meanwhile, at WARN when the
+// request was refused (a stopped scenario, an unknown node).
 func logSocketFailure(log *slog.Logger, err error) {
 	level := slog.LevelWarn
 	switch {
-	case errors.Is(err, session.ErrVMNotReady):
+	case errors.Is(err, session.ErrVMNotReady), errors.Is(err, context.Canceled):
 		level = slog.LevelDebug
 	case closeCode(err) == websocket.StatusInternalError:
 		level = slog.LevelError
@@ -164,7 +164,8 @@ func (h *nodeSocket) relaySession(ctx context.Context, conn *websocket.Conn, ses
 	switch {
 	case err == nil:
 		_ = conn.Close(websocket.StatusNormalClosure, "")
-	case errors.Is(err, errClientLeft):
+	// A client that leaves as its socket opens cancels the request
+	case errors.Is(err, errClientLeft), errors.Is(err, context.Canceled):
 	case errors.Is(err, errMessageRefused):
 		log.Warn("node session refused a message", "error", err)
 		closeWithError(ctx, conn, websocket.StatusPolicyViolation, err)
