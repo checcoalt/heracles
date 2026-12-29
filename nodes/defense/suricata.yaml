@@ -42,6 +42,6 @@ security:
     - NET_ADMIN
     - SYS_NICE
 ui:
-  icon: ShieldAlert
+  icon: ShieldExclamationPoint
   label: "Suricata"
   description: "Suricata 8.0 IDS with the ET Open rules fetched at build, listening on CAPTURE_IFACE (default eth1). Extra rules bound at /opt/suricata/etc/rules/local.rules; alerts in /opt/suricata/log/eve.json."

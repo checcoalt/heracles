@@ -4,6 +4,6 @@ runtime: network
 network_device:
   mode: firewall
 ui:
-  icon: brick-wall-fire
+  icon: BrickWallFire
   label: "Linux Firewall"
   description: "Layer-3 firewall: routes between the subnets its links attach to with FORWARD default-deny. Configure allow rules, NAT, rate limits and an optional WireGuard (wg0) tunnel from the node config modal's Network tab."

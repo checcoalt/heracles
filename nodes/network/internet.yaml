@@ -10,6 +10,6 @@ network_device:
 egress:
   mode: internet
 ui:
-  icon: globe
+  icon: Globe
   label: "Internet Gateway"
   description: "NAT router to the real internet: any node routed here (via its own gateway) reaches the real internet through this node's Docker management interface. Egress defaults to unrestricted (mode: internet) -- narrow it to an allowlist from the node config modal's Security tab if you want a scoped uplink instead. The outside DNS server the gateway itself asks is the DNS resolver of its Interfaces tab: empty takes the host's."

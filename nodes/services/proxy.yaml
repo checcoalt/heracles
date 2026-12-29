@@ -14,6 +14,6 @@ proxy:
   upstream: github.com
   ports: [443]
 ui:
-  icon: waypoints
+  icon: Waypoints
   label: "Service Proxy"
   description: "Exposes one real external service (github.com, huggingface.co, ...) on this node's own address, at the same ports it serves on. Set the upstream and ports in the Proxy tab; the node's egress is derived from them."

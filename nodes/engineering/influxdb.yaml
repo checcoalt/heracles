@@ -11,5 +11,5 @@ security:
   user: influxdb
 ui:
   label: InfluxDB
-  icon: database
+  icon: Database
   description: "InfluxDB time-series database container for storing process signals, telemetry, and metrics."

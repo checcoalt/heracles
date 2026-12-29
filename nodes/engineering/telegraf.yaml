@@ -23,5 +23,5 @@ security:
   user: telegraf
 ui:
   label: Telegraf
-  icon: activity
+  icon: Activity
   description: "Telegraf metrics collector agent for gathering OT/IT process signals and forwarding to InfluxDB. Bind its config on /etc/telegraf/telegraf.conf; without one it prints host metrics as JSON lines."

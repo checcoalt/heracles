@@ -4,6 +4,6 @@ runtime: network
 network_device:
   mode: router
 ui:
-  icon: router
+  icon: Router
   label: "Linux Router"
   description: "Layer-3 router: forwards traffic between the subnets its links attach to. Configure VLAN addresses, static routes, OSPF, BGP, RIP, IS-IS, VRRP, NAT, port forwarding and WireGuard from the node config modal's Network tab."

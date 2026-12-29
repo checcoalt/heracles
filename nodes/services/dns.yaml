@@ -9,6 +9,6 @@ runtime: dns
 dns:
   records: {}
 ui:
-  icon: signpost
+  icon: Signpost
   label: "DNS Server"
   description: "The scenario's own DNS (dnsmasq): answers only for the records you list in the DNS tab (each name pointing at a node, a node.iface or an IPv4 address) and NXDOMAIN for anything else, logging every query. Point a node at it with its DNS resolver field."

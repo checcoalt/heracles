@@ -26,7 +26,7 @@ image:
 published_ports:
   - 3000:3000/tcp
 ui:
-  icon: layout-dashboard
+  icon: LayoutDashboard
   label: Grafana
 ```
 

@@ -78,6 +78,6 @@ cmd:
 
     exec freeradius -f -l stdout
 ui:
-  icon: shield-check
+  icon: ShieldCheck
   label: "FreeRADIUS Server"
   description: "802.1X/RADIUS AAA backend for WPA2/3-Enterprise radios: authenticates stations by certificate (EAP-TLS) or credentials (PEAP/TTLS-MSCHAPv2). Set env RADIUS_SHARED_SECRET/RADIUS_CLIENTS_CIDR/RADIUS_USERS on the instance; link it to the node hosting the AP's radio."

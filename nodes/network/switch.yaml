@@ -4,6 +4,6 @@ runtime: network
 network_device:
   mode: switch
 ui:
-  icon: ethernet-port
+  icon: EthernetPort
   label: "Linux Switch"
   description: "Layer-2 switch: bridges every data interface it terminates into one broadcast domain. Attach it to 2+ links to give it that many ports -- no per-port configuration needed, and no address required on its side of a link."

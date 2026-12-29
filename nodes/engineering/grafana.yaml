@@ -6,5 +6,5 @@ published_ports:
   - 3000:3000/tcp
 ui:
   label: Grafana
-  icon: layout-dashboard
+  icon: LayoutDashboard
   description: "Grafana dashboard container for real-time visualization and monitoring of process signals, telemetry, and metrics."
