@@ -1268,16 +1268,16 @@ func TestLentPortsComeBackByTheirOwnNameIntegration(t *testing.T) {
 	defer func() { _ = netns.Set(orig); _ = orig.Close() }()
 
 	const portA, portB = "hercporta", "hercportb"
-	index := map[string]string{} // MAC by port
-	for _, port := range []string{portA, portB} {
-		if err := nl.LinkAdd(&nl.Dummy{LinkAttrs: nl.LinkAttrs{Name: port}}); err != nil {
-			t.Fatal(err)
-		}
-		link, err := nl.LinkByName(port)
+	// MAC by port, set here because udev replaces one the kernel invented
+	index := map[string]string{portA: "02:00:00:00:00:0a", portB: "02:00:00:00:00:0b"}
+	for port, mac := range index {
+		addr, err := net.ParseMAC(mac)
 		if err != nil {
 			t.Fatal(err)
 		}
-		index[port] = link.Attrs().HardwareAddr.String()
+		if err := nl.LinkAdd(&nl.Dummy{LinkAttrs: nl.LinkAttrs{Name: port, HardwareAddr: addr}}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	defer func() {
 		for _, port := range []string{portA, portB} {
