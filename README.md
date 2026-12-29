@@ -1,9 +1,4 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
-    <img src="docs/images/logo-light.svg" alt="Heracles" width="420">
-  </picture>
-</h1>
+<h1 align="center"><img src="docs/images/logo.svg" alt="Heracles" width="420"></h1>
 
 <p align="center"><strong>A cyber-physical experimentation framework for operational technology.</strong></p>
 

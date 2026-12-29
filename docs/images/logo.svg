@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="36 40 485 120">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 10 557 180">
   <title>Heracles</title>
+  <rect fill="#0B0B12" y="10" width="557" height="180" rx="16" />
   <g transform="translate(8,20) scale(0.8)">
     <path fill="#ECECF4" d="M37 28h46v12H37zM48 40h24v120H48zM37 160h46v12H37zM117 28h46v12h-46zM128 40h24v120h-24zM117 160h46v12h-46z" />
     <path stroke="#B39DFF" stroke-width="5" stroke-dasharray="9,7" d="M72 100h56" />
