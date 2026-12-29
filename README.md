@@ -1,12 +1,19 @@
-# Heracles
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" alt="Heracles" width="420">
+  </picture>
+</h1>
 
-**A cyber-physical experimentation framework for operational technology.**
+<p align="center"><strong>A cyber-physical experimentation framework for operational technology.</strong></p>
 
-[![quality](https://github.com/checcoalt/heracles/actions/workflows/quality.yml/badge.svg)](https://github.com/checcoalt/heracles/actions/workflows/quality.yml)
-[![License: AGPL v3+](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
-[![arXiv](https://img.shields.io/badge/arXiv-2612.01987-b31b1b.svg)](https://arxiv.org/abs/2612.01987)
+<p align="center">
+  <a href="https://github.com/checcoalt/heracles/actions/workflows/quality.yml"><img src="https://github.com/checcoalt/heracles/actions/workflows/quality.yml/badge.svg" alt="quality"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg" alt="License: AGPL v3+"></a>
+  <a href="https://arxiv.org/abs/2612.01987"><img src="https://img.shields.io/badge/arXiv-2612.01987-b31b1b.svg" alt="arXiv"></a>
+</p>
 
-<p align="center"><img src="docs/images/readme-editor.png" alt="The Heracles scenario editor" width="900"></p>
+<p align="center"><img src="docs/images/readme-editor.gif" alt="The scenario editor: a Linux endpoint is dragged from the library, linked to the switch and deployed with the rest of a water treatment scenario, whose signals then change live" width="900"></p>
 
 Heracles builds an OT system on one Linux host, runs it, and records what happens in it. You
 draw the system as a scenario: physical processes, PLCs and controllers, industrial protocols, the
