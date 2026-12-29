@@ -1,5 +1,5 @@
-// Package nsthread runs code on an OS thread switched into a network
-// namespace, so the switch never leaks to other goroutines.
+// Package nsthread opens network namespaces and runs code on an OS thread
+// switched into one, so the switch never leaks to other goroutines.
 package nsthread
 
 import (
@@ -7,11 +7,42 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"time"
 
 	"github.com/vishvananda/netns"
+	"golang.org/x/sys/unix"
 
 	"heracles/backend/logging"
 )
+
+// How long Open waits for a refused namespace, and how often it tries.
+const (
+	openPatience = time.Second
+	openRetry    = 10 * time.Millisecond
+)
+
+// Open opens the network namespace at path; the caller closes it. AppArmor
+// refuses the namespace of a container until its first process runs under the
+// container's profile, so a refused open is retried for openPatience or until
+// ctx ends, and then its error is returned.
+func Open(ctx context.Context, path string) (netns.NsHandle, error) {
+	ctx, cancel := context.WithTimeout(ctx, openPatience)
+	defer cancel()
+	for {
+		ns, err := netns.GetFromPath(path)
+		if err == nil {
+			return ns, nil
+		}
+		if !errors.Is(err, unix.EACCES) || ctx.Err() != nil {
+			return netns.None(), fmt.Errorf("open netns %q: %w", path, err)
+		}
+		logging.Trace(ctx, nil, "netns refused, trying again", "netns", path)
+		select {
+		case <-ctx.Done():
+		case <-time.After(openRetry):
+		}
+	}
+}
 
 // In runs fn on a dedicated OS thread switched into the network namespace at
 // path, then switches the thread back. A restore failure is joined to fn's
@@ -19,9 +50,9 @@ import (
 // It traces through the logger ctx carries.
 func In(ctx context.Context, path string, fn func() error) error {
 	logging.Trace(ctx, nil, "running in netns", "netns", path)
-	target, err := netns.GetFromPath(path)
+	target, err := Open(ctx, path)
 	if err != nil {
-		return fmt.Errorf("open netns %q: %w", path, err)
+		return err
 	}
 	defer func() { _ = target.Close() }()
 	err = onLockedThread(func() error {

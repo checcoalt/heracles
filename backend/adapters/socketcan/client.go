@@ -10,7 +10,6 @@ import (
 	"heracles/backend/logging"
 
 	nl "github.com/vishvananda/netlink"
-	"github.com/vishvananda/netns"
 	"golang.org/x/sys/unix"
 )
 
@@ -22,15 +21,15 @@ type Client struct{}
 // the network namespace at netnsPath. It errors if the namespace cannot be
 // opened or the link cannot be added.
 func (c *Client) CreateInterface(ctx context.Context, netnsPath, iface string) error {
-	err := createInterface(netnsPath, iface)
+	err := createInterface(ctx, netnsPath, iface)
 	logging.Trace(ctx, nil, "create vcan interface", "iface", iface, "netns", netnsPath, "failed", err != nil)
 	return err
 }
 
 // createInterface adds the vcan link with its up flag in one netlink call,
 // so a failure never leaves a half-configured interface behind.
-func createInterface(netnsPath, iface string) error {
-	h, err := netlinkHandleAt(netnsPath)
+func createInterface(ctx context.Context, netnsPath, iface string) error {
+	h, err := netlinkHandleAt(ctx, netnsPath)
 	if err != nil {
 		return err
 	}
@@ -53,10 +52,10 @@ func (c *Client) RemoveInterface(ctx context.Context, netnsPath, iface string) e
 
 // netlinkHandleAt opens a netlink handle inside the namespace at netnsPath;
 // the caller closes it.
-func netlinkHandleAt(netnsPath string) (*nl.Handle, error) {
-	ns, err := netns.GetFromPath(netnsPath)
+func netlinkHandleAt(ctx context.Context, netnsPath string) (*nl.Handle, error) {
+	ns, err := nsthread.Open(ctx, netnsPath)
 	if err != nil {
-		return nil, fmt.Errorf("open netns %q: %w", netnsPath, err)
+		return nil, err
 	}
 	defer func() { _ = ns.Close() }()
 	h, err := nl.NewHandleAt(ns)

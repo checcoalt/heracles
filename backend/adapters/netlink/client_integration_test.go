@@ -1316,7 +1316,7 @@ func TestLentPortsComeBackByTheirOwnNameIntegration(t *testing.T) {
 
 	// The namespaces die: the kernel gives the ports back
 	for i, name := range names {
-		h, err := handleAt(moves[i].Netns)
+		h, err := handleAt(t.Context(), moves[i].Netns)
 		if err != nil {
 			t.Fatal(err)
 		}

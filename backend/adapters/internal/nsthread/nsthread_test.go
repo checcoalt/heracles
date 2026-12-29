@@ -1,18 +1,72 @@
 package nsthread
 
 import (
+	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
 
-// skipAsRoot skips a test that relies on lacking CAP_SYS_ADMIN.
+// skipAsRoot skips a test that relies on lacking root's capabilities.
 func skipAsRoot(t *testing.T) {
 	t.Helper()
 	if os.Geteuid() == 0 {
-		t.Skip("root holds CAP_SYS_ADMIN")
+		t.Skip("root holds every capability")
+	}
+}
+
+// deniedFile returns a file whose open is refused with EACCES, as a namespace
+// is while its container starts under AppArmor.
+func deniedFile(t *testing.T) string {
+	t.Helper()
+	skipAsRoot(t)
+	path := filepath.Join(t.TempDir(), "net")
+	if err := os.WriteFile(path, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestOpenWaitsForRefusedNamespace opens a namespace whose access is refused
+// at first and granted shortly after.
+func TestOpenWaitsForRefusedNamespace(t *testing.T) {
+	path := deniedFile(t)
+	granted := time.AfterFunc(5*openRetry, func() { _ = os.Chmod(path, 0o600) })
+	defer granted.Stop()
+	ns, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open(refused, then granted) = %v; want a handle", err)
+	}
+	_ = ns.Close()
+}
+
+// TestOpenReportsLastingRefusal returns the refusal once the wait is over.
+func TestOpenReportsLastingRefusal(t *testing.T) {
+	path := deniedFile(t)
+	start := time.Now()
+	if _, err := Open(t.Context(), path); !errors.Is(err, unix.EACCES) {
+		t.Fatalf("Open(refused) = %v; want EACCES", err)
+	}
+	if waited := time.Since(start); waited < openPatience {
+		t.Errorf("Open(refused) gave up after %v; want %v", waited, openPatience)
+	}
+}
+
+// TestOpenStopsWithItsContext does not wait once ctx has ended.
+func TestOpenStopsWithItsContext(t *testing.T) {
+	path := deniedFile(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	start := time.Now()
+	if _, err := Open(ctx, path); !errors.Is(err, unix.EACCES) {
+		t.Fatalf("Open(refused, canceled) = %v; want EACCES", err)
+	}
+	if waited := time.Since(start); waited >= openPatience {
+		t.Errorf("Open(refused, canceled) waited %v; want no wait", waited)
 	}
 }
 

@@ -219,7 +219,7 @@ const warmup = 200
 // interface down and up again reaches the bus, and is reached, as before.
 func TestRelayAfterInterfaceDownAndUpOnRealVcan(t *testing.T) {
 	members := setUpBus(t, 2)
-	h, err := netlinkHandleAt(members[0].path)
+	h, err := netlinkHandleAt(t.Context(), members[0].path)
 	if err != nil {
 		t.Fatal(err)
 	}

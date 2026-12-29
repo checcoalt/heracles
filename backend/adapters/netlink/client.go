@@ -55,12 +55,12 @@ func (c *Client) create(ctx context.Context, spec LinkSpec, tapped func()) (err 
 	if err := spec.Validate(); err != nil {
 		return err
 	}
-	hA, err := handleAt(spec.A.Netns)
+	hA, err := handleAt(ctx, spec.A.Netns)
 	if err != nil {
 		return err
 	}
 	defer hA.Close()
-	nsB, err := openNetns(spec.B.Netns)
+	nsB, err := nsthread.Open(ctx, spec.B.Netns)
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func (c *Client) create(ctx context.Context, spec LinkSpec, tapped func()) (err 
 	}
 	defer func() {
 		if err != nil {
-			_ = errors.Join(removeEndpoint(spec.A), removeEndpoint(spec.B))
+			_ = errors.Join(removeEndpoint(ctx, spec.A), removeEndpoint(ctx, spec.B))
 		}
 	}()
 	if tapped != nil {
@@ -170,7 +170,7 @@ func createUnplugged(ctx context.Context, e Endpoint) (err error) {
 	if err := e.validateUnplugged(); err != nil {
 		return err
 	}
-	h, err := handleAt(e.Netns)
+	h, err := handleAt(ctx, e.Netns)
 	if err != nil {
 		return err
 	}
@@ -233,7 +233,7 @@ func setNoCarrier(ctx context.Context, path string, index int) error {
 // namespace path does not prove the peer vanished, since a capture socket can
 // keep its namespace alive.
 func (c *Client) Remove(ctx context.Context, spec LinkSpec) error {
-	err := errors.Join(removeEndpoint(spec.A), removeEndpoint(spec.B))
+	err := errors.Join(removeEndpoint(ctx, spec.A), removeEndpoint(ctx, spec.B))
 	logging.Trace(ctx, nil, "remove link", "iface_a", spec.A.Iface, "netns_a", spec.A.Netns,
 		"iface_b", spec.B.Iface, "netns_b", spec.B.Netns, "failed", err != nil)
 	if err != nil {
@@ -243,8 +243,8 @@ func (c *Client) Remove(ctx context.Context, spec LinkSpec) error {
 }
 
 // removeEndpoint deletes e's interface and its tap, attempting both.
-func removeEndpoint(e Endpoint) error {
-	return errors.Join(deleteInNetns(e.IfaceRef), deleteInNetns(IfaceRef{Netns: e.Netns, Iface: TapName(e.Iface)}))
+func removeEndpoint(ctx context.Context, e Endpoint) error {
+	return errors.Join(deleteInNetns(ctx, e.IfaceRef), deleteInNetns(ctx, IfaceRef{Netns: e.Netns, Iface: TapName(e.Iface)}))
 }
 
 // SetConditioning imposes cond, which must be valid, on the frames ref transmits, in
@@ -267,7 +267,7 @@ func (c *Client) setConditioning(ctx context.Context, ref IfaceRef, cond schema.
 	if err := ref.Validate(); err != nil {
 		return err
 	}
-	h, link, err := linkIn(ref)
+	h, link, err := linkIn(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -344,7 +344,7 @@ func newTap(h *nl.Handle, name string) (nl.Link, error) {
 // AssignAddress applies spec's MAC, address and gateway routes to an interface
 // already present in its namespace.
 func (c *Client) AssignAddress(ctx context.Context, spec AddressSpec) error {
-	err := assignIn(spec)
+	err := assignIn(ctx, spec)
 	logging.Trace(ctx, nil, "assign address", "iface", spec.Iface, "netns", spec.Netns, "mac", spec.MAC,
 		"address", spec.Address, "gateway", spec.Gateway, "routes", spec.Routes, "failed", err != nil)
 	if err != nil {
@@ -354,11 +354,11 @@ func (c *Client) AssignAddress(ctx context.Context, spec AddressSpec) error {
 }
 
 // assignIn validates spec, then sets the MAC and the addressing.
-func assignIn(spec AddressSpec) error {
+func assignIn(ctx context.Context, spec AddressSpec) error {
 	if err := spec.Validate(); err != nil {
 		return err
 	}
-	h, link, err := linkIn(spec.IfaceRef)
+	h, link, err := linkIn(ctx, spec.IfaceRef)
 	if err != nil {
 		return err
 	}
@@ -416,7 +416,7 @@ func assignAddress(h *nl.Handle, link nl.Link, addr, gw string, dsts []string) e
 // Macvlan creates a macvlan sub-interface over spec.Parent on the host and
 // moves it into spec.Netns as spec.Iface, up. RemoveInNetns undoes it.
 func (c *Client) Macvlan(ctx context.Context, spec MacvlanSpec) error {
-	err := macvlan(spec)
+	err := macvlan(ctx, spec)
 	logging.Trace(ctx, nil, "create macvlan", "parent", spec.Parent, "iface", spec.Iface, "netns", spec.Netns, "failed", err != nil)
 	if err != nil {
 		return fmt.Errorf("create macvlan %s over %s: %w", spec.Iface, spec.Parent, err)
@@ -426,11 +426,11 @@ func (c *Client) Macvlan(ctx context.Context, spec MacvlanSpec) error {
 
 // macvlan validates spec, then creates the sub-interface under a temporary
 // name, so the final one never collides with a host interface, and places it.
-func macvlan(spec MacvlanSpec) error {
+func macvlan(ctx context.Context, spec MacvlanSpec) error {
 	if err := spec.Validate(); err != nil {
 		return err
 	}
-	hostNs, host, err := hostHandle()
+	hostNs, host, err := hostHandle(ctx)
 	if err != nil {
 		return err
 	}
@@ -439,7 +439,7 @@ func macvlan(spec MacvlanSpec) error {
 	if err != nil {
 		return fmt.Errorf("find host port %q: %w", spec.Parent, err)
 	}
-	ns, err := openNetns(spec.Netns)
+	ns, err := nsthread.Open(ctx, spec.Netns)
 	if err != nil {
 		return err
 	}
@@ -472,7 +472,7 @@ func macvlan(spec MacvlanSpec) error {
 // carries its host name in its alias meanwhile, so it is recognised wherever
 // it ends up. On failure it is back on the host.
 func (c *Client) MoveToNetns(ctx context.Context, spec MoveSpec) error {
-	err := moveToNetns(spec)
+	err := moveToNetns(ctx, spec)
 	logging.Trace(ctx, nil, "move interface into netns", "host", spec.HostName, "iface", spec.Iface, "netns", spec.Netns, "failed", err != nil)
 	if err != nil {
 		return fmt.Errorf("move %s into netns as %s: %w", spec.HostName, spec.Iface, err)
@@ -485,21 +485,21 @@ func (c *Client) MoveToNetns(ctx context.Context, spec MoveSpec) error {
 const lentPrefix = "heracles:"
 
 // moveToNetns validates spec, then lends the host port to the namespace.
-func moveToNetns(spec MoveSpec) (err error) {
+func moveToNetns(ctx context.Context, spec MoveSpec) (err error) {
 	if err := spec.Validate(); err != nil {
 		return err
 	}
-	h, err := handleAt(spec.Netns)
+	h, err := handleAt(ctx, spec.Netns)
 	if err != nil {
 		return err
 	}
 	defer h.Close()
-	ns, err := openNetns(spec.Netns)
+	ns, err := nsthread.Open(ctx, spec.Netns)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = ns.Close() }()
-	hostNs, host, err := hostHandle()
+	hostNs, host, err := hostHandle(ctx)
 	if err != nil {
 		return err
 	}
@@ -546,20 +546,20 @@ func moveToHost(ctx context.Context, spec MoveSpec) error {
 	if err := spec.Validate(); err != nil {
 		return err
 	}
-	hostNs, host, err := hostHandle()
+	hostNs, host, err := hostHandle(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { host.Close(); _ = hostNs.Close() }()
 
 	// A dead namespace has already returned the port
-	ns, err := netns.GetFromPath(spec.Netns)
+	ns, err := nsthread.Open(ctx, spec.Netns)
 	if errors.Is(err, fs.ErrNotExist) {
 		logging.FromContext(ctx, nil).Debug("netns gone, reclaiming returned port", "host", spec.HostName, "iface", spec.Iface)
 		return reclaimReturned(host, spec)
 	}
 	if err != nil {
-		return fmt.Errorf("open netns %q: %w", spec.Netns, err)
+		return err
 	}
 	defer func() { _ = ns.Close() }()
 	h, err := nl.NewHandleAt(ns)
@@ -646,7 +646,7 @@ func renameDown(h *nl.Handle, link nl.Link, name string) error {
 // up and promiscuous. A failure deletes the bridge, releasing any member
 // already enslaved. RemoveInNetns undoes it.
 func (c *Client) Bridge(ctx context.Context, spec BridgeSpec) error {
-	err := bridge(spec)
+	err := bridge(ctx, spec)
 	logging.Trace(ctx, nil, "create bridge", "bridge", spec.Name, "members", spec.Members, "netns", spec.Netns, "failed", err != nil)
 	if err != nil {
 		return fmt.Errorf("create bridge %s: %w", spec.Name, err)
@@ -655,11 +655,11 @@ func (c *Client) Bridge(ctx context.Context, spec BridgeSpec) error {
 }
 
 // bridge validates spec, then creates the bridge and enslaves its members.
-func bridge(spec BridgeSpec) (err error) {
+func bridge(ctx context.Context, spec BridgeSpec) (err error) {
 	if err := spec.Validate(); err != nil {
 		return err
 	}
-	h, err := handleAt(spec.Netns)
+	h, err := handleAt(ctx, spec.Netns)
 	if err != nil {
 		return err
 	}
@@ -712,7 +712,7 @@ func enslave(h *nl.Handle, br *nl.Bridge, name string) error {
 // hangs off it cannot reach the bridge's other isolated ports while it still
 // reaches the host. The flag dies with the port.
 func (c *Client) IsolatePort(ctx context.Context, port string) error {
-	err := isolatePort(port)
+	err := isolatePort(ctx, port)
 	logging.Trace(ctx, nil, "isolate bridge port", "port", port, "failed", err != nil)
 	if err != nil {
 		return fmt.Errorf("isolate bridge port %q: %w", port, err)
@@ -721,8 +721,8 @@ func (c *Client) IsolatePort(ctx context.Context, port string) error {
 }
 
 // isolatePort sets port's isolated flag in the host namespace.
-func isolatePort(port string) error {
-	hostNs, host, err := hostHandle()
+func isolatePort(ctx context.Context, port string) error {
+	hostNs, host, err := hostHandle(ctx)
 	if err != nil {
 		return err
 	}
@@ -749,7 +749,7 @@ func (c *Client) HostVeth(ctx context.Context, netnsPath string, ip netip.Addr) 
 // hostVeth finds the interface holding ip in the namespace, follows its peer
 // index (IFLA_LINK) and names that index in the host namespace.
 func hostVeth(ctx context.Context, netnsPath string, ip netip.Addr) (string, error) {
-	guest, err := handleAt(netnsPath)
+	guest, err := handleAt(ctx, netnsPath)
 	if err != nil {
 		return "", err
 	}
@@ -774,7 +774,7 @@ func hostVeth(ctx context.Context, netnsPath string, ip netip.Addr) (string, err
 	}
 
 	// The peer's name on the host
-	hostNs, host, err := hostHandle()
+	hostNs, host, err := hostHandle(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -791,7 +791,7 @@ func hostVeth(ctx context.Context, netnsPath string, ip netip.Addr) (string, err
 func (c *Client) RemoveInNetns(ctx context.Context, ref IfaceRef) error {
 	err := ref.Validate()
 	if err == nil {
-		err = deleteInNetns(ref)
+		err = deleteInNetns(ctx, ref)
 	}
 	logging.Trace(ctx, nil, "remove interface in netns", "iface", ref.Iface, "netns", ref.Netns, "failed", err != nil)
 	if err != nil {
@@ -800,19 +800,10 @@ func (c *Client) RemoveInNetns(ctx context.Context, ref IfaceRef) error {
 	return nil
 }
 
-// openNetns opens the namespace at path; the caller closes it.
-func openNetns(path string) (netns.NsHandle, error) {
-	ns, err := netns.GetFromPath(path)
-	if err != nil {
-		return netns.None(), fmt.Errorf("open netns %q: %w", path, err)
-	}
-	return ns, nil
-}
-
 // handleAt opens a netlink handle inside the namespace at nsPath; the caller
 // closes it.
-func handleAt(nsPath string) (*nl.Handle, error) {
-	ns, err := openNetns(nsPath)
+func handleAt(ctx context.Context, nsPath string) (*nl.Handle, error) {
+	ns, err := nsthread.Open(ctx, nsPath)
 	if err != nil {
 		return nil, err
 	}
@@ -822,8 +813,8 @@ func handleAt(nsPath string) (*nl.Handle, error) {
 
 // linkIn opens a handle in ref's namespace and finds ref's interface; the
 // caller closes the handle.
-func linkIn(ref IfaceRef) (*nl.Handle, nl.Link, error) {
-	h, err := handleAt(ref.Netns)
+func linkIn(ctx context.Context, ref IfaceRef) (*nl.Handle, nl.Link, error) {
+	h, err := handleAt(ctx, ref.Netns)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -837,8 +828,8 @@ func linkIn(ref IfaceRef) (*nl.Handle, nl.Link, error) {
 
 // hostHandle opens the host namespace and a netlink handle on it; the caller
 // closes both.
-func hostHandle() (netns.NsHandle, *nl.Handle, error) {
-	ns, err := openNetns(hostNetnsPath)
+func hostHandle(ctx context.Context) (netns.NsHandle, *nl.Handle, error) {
+	ns, err := nsthread.Open(ctx, hostNetnsPath)
 	if err != nil {
 		return netns.None(), nil, err
 	}
@@ -852,8 +843,8 @@ func hostHandle() (netns.NsHandle, *nl.Handle, error) {
 
 // deleteInNetns deletes ref's interface. A namespace or interface already
 // gone counts as deleted.
-func deleteInNetns(ref IfaceRef) error {
-	h, err := handleAt(ref.Netns)
+func deleteInNetns(ctx context.Context, ref IfaceRef) error {
+	h, err := handleAt(ctx, ref.Netns)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
