@@ -76,7 +76,8 @@ steps; the history in its own tab.
   `stale`: "The scenario changed since you reviewed it." with Review again, which prepares anew;
   Commit says "Review the changes again first." until then.
 - **Loading and errors:** a status at once, the skeleton after one second; an error Banner with
-  the cause and Retry.
+  the cause and Retry. When a later read fails, the state read before stays, under a warning Banner with
+  when it was read, the cause and Retry.
 
 ## Data
 

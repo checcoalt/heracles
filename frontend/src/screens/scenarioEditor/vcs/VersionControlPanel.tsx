@@ -49,7 +49,7 @@ import { CHANGE_KIND, branchNameProblem, branchWhere } from './vcsText';
 import './VersionControlPanel.css';
 import { count } from '../../../format/plural';
 import { useSlow } from '../../../hooks/useSlow';
-import { LoadFailedNotice } from '../../../features/loading/LoadFailed';
+import { LoadFailedNotice, StaleNotice, type StaleNoticeProps } from '../../../features/loading/LoadFailed';
 
 export interface VersionControlPanelProps {
   /** The scenario's version control state (GetStatus); absent while loading. */
@@ -58,6 +58,8 @@ export interface VersionControlPanelProps {
   /** Why the state could not be read; Retry calls `onRetry`. */
   error?: string;
   onRetry?: () => void;
+  /** Why a later read failed, and when the state shown was read. */
+  stale?: Omit<StaleNoticeProps, 'what'>;
   /** Every action below rejects with the reason it failed, which the panel shows. */
   onSwitchBranch: (name: string) => Promise<void> | void;
   /** Creates a branch from the current one and switches to it (CreateBranch). */
@@ -105,6 +107,7 @@ export function VersionControlPanel({
   loading = false,
   error,
   onRetry,
+  stale,
   onSwitchBranch,
   onCreateBranch,
   onFetch,
@@ -181,6 +184,8 @@ export function VersionControlPanel({
       </div>
     );
 
+  const old = stale && <StaleNotice what="the state" {...stale} />;
+
   const signIn = (then?: () => void) => {
     github?.signIn(then);
   };
@@ -230,6 +235,7 @@ export function VersionControlPanel({
   if (status.damaged)
     return (
       <div className="sc-vcs">
+        {old}
         <LoadFailedNotice what="version control" reason={status.damaged} onRetry={onRetry} />
         <p>If Retry does not help, unlink the scenario, then link it again.</p>
         {unlink}
@@ -239,6 +245,7 @@ export function VersionControlPanel({
   if (!status.linked)
     return (
       <div className="sc-vcs">
+        {old}
         {linkDialog}
         <EmptyState
           icon={RepositoryIcon}
@@ -600,6 +607,7 @@ export function VersionControlPanel({
 
   return (
     <div className="sc-vcs">
+      {old}
       {/* Where the scenario stands: branch, repository, sync */}
       <div className="sc-vcs__where">
         <div className="sc-vcs__branch">

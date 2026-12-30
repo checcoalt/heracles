@@ -143,6 +143,9 @@ export function useScenarioFiles(api: ScenarioFilesApi, saveCanvas: () => Promis
     loading: resource.status === 'loading',
     ...(resource.status === 'failed' && { error: resource.failure }),
     onRetry: reload,
+    ...(resource.stale && {
+      stale: { ...resource.stale, refreshing: resource.refreshing, onRetry: reload },
+    }),
     ...(listing && { maxUploadBytes: listing.maxFileBytes }),
     readFile,
     onSave,

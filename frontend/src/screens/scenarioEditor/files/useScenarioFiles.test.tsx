@@ -83,6 +83,25 @@ describe('useScenarioFiles listing', () => {
     });
     expect(result.current.panel.error).toBeUndefined();
   });
+
+  it('keeps the list when a later read fails, and says from when it is', async () => {
+    const api = standIn();
+    const { result } = await ready(api);
+    api.list.mockRejectedValueOnce(new ApiError('The backend is down.', 'unreachable'));
+    act(() => {
+      result.current.panel.onRetry?.();
+    });
+    await waitFor(() => {
+      expect(result.current.panel.stale?.reason).toBe('The backend is down.');
+    });
+    expect(result.current.panel.files).toHaveLength(2);
+    act(() => {
+      result.current.panel.stale?.onRetry();
+    });
+    await waitFor(() => {
+      expect(result.current.panel.stale).toBeUndefined();
+    });
+  });
 });
 
 describe('useScenarioFiles editor', () => {

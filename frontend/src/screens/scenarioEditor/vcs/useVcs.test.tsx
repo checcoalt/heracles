@@ -102,6 +102,29 @@ describe('useVcs', () => {
     });
   });
 
+  it('says that a later read failed, and from when what it shows is, until one works', async () => {
+    const c = calls();
+    const { result } = renderHook(() => useVcs(c, saved));
+    await waitFor(() => {
+      expect(result.current.panel.status).toBeDefined();
+    });
+    expect(result.current.panel.stale).toBeUndefined();
+    vi.mocked(c.load).mockRejectedValueOnce(new Error('The disk is gone.'));
+    act(() => {
+      result.current.refresh();
+    });
+    await waitFor(() => {
+      expect(result.current.panel.stale?.reason).toBe('The disk is gone.');
+    });
+    expect(result.current.panel.status).toBe(AHEAD_WITH_CHANGES);
+    act(() => {
+      result.current.panel.stale?.onRetry();
+    });
+    await waitFor(() => {
+      expect(result.current.panel.stale).toBeUndefined();
+    });
+  });
+
   it('reads the status again after a commit whose answer was lost', async () => {
     const c = calls();
     c.commit = vi.fn(() => Promise.reject(new Error('The connection was lost.')));

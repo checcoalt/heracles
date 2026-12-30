@@ -598,6 +598,23 @@ describe('VersionControlPanel push', () => {
   });
 });
 
+describe('VersionControlPanel refresh', () => {
+  it.each([
+    ['linked', AHEAD_WITH_CHANGES],
+    ['not linked', NOT_LINKED],
+    ['damaged', STORAGE_DAMAGED],
+  ])('says that the state shown is old when a read failed, %s', async (_, status) => {
+    const onRetry = vi.fn();
+    renderPanel(status, { stale: { reason: 'The disk is gone.', asOf: new Date(), onRetry } });
+    expect(screen.getByText(/Showing the state as of .* The disk is gone\./)).toBeTruthy();
+    // The notice comes first: a damaged storage has a Retry of its own under it
+    const [retry] = screen.getAllByRole('button', { name: 'Retry' });
+    if (!retry) throw new Error('no Retry');
+    await userEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+});
+
 describe('VersionControlPanel secrets', () => {
   it('leaves the secrets out again once no change is left, also when no commit was told', async () => {
     const at = (status: VcsStatus) => (
