@@ -52,7 +52,8 @@ type record struct {
 	ResponseContentType string `json:"response_content_type,omitempty"`
 	RequestBytes        int64  `json:"request_bytes"`
 	ResponseBytes       int64  `json:"response_bytes"`
-	// Error is the first failure that cut the exchange short, if any.
+	// Error is the first failure that cut the exchange short, if any. An actor
+	// that leaves an answer of a success status is none.
 	Error string `json:"error,omitempty"`
 }
 
@@ -189,11 +190,12 @@ func (e *exchange) recordBroken() bool {
 	return e.broken
 }
 
-// relayOutcome is how the end of the relay counts toward failover: a success
-// once the response was relayed, whole or until its actor left, the provider's
-// failure when it cut the body. It is neutral for an error status, which counted
-// when it arrived, for a call without a response and for a broken record.
-func (e *exchange) relayOutcome(actorLeft bool) outcome {
+// endRelay settles how the relay ended and returns how that counts toward
+// failover: a success, whose record keeps no error, once the response was relayed,
+// whole or until its actor left; the provider's failure when it cut the body. It is
+// neutral for an error status, which counted when it arrived, for a call without a
+// response and for a broken record.
+func (e *exchange) endRelay(actorLeft bool) outcome {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	switch {
@@ -202,6 +204,8 @@ func (e *exchange) relayOutcome(actorLeft bool) outcome {
 	case e.cut && !actorLeft:
 		return failed
 	default:
+		// Only the actor's departure is left to have cut it
+		e.meta.Error = ""
 		return succeeded
 	}
 }

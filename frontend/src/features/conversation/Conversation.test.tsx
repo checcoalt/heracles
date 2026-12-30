@@ -61,7 +61,7 @@ describe('Conversation', () => {
     expect(within(await callAt(3)).getByText('The recorded answer is missing from the run.')).toBeTruthy();
     const cut = await callAt(4);
     expect(within(cut).getByText('The shift was')).toBeTruthy();
-    expect(within(cut).getByText(/The answer was cut short: relay aborted/)).toBeTruthy();
+    expect(within(cut).getByText(/The answer was cut short: unexpected EOF/)).toBeTruthy();
     expect(within(cut).getByText('This request does not go on from the call before.')).toBeTruthy();
   });
 

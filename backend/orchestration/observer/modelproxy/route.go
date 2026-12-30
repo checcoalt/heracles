@@ -63,12 +63,13 @@ const (
 
 // outcomeOf classifies an upstream status: auth refusals, exhausted
 // credit, rate limits and server errors are the provider's failure, any other 4xx the request's.
+// A 101 says nothing yet: the reverse proxy refuses the switch and reports it.
 func outcomeOf(status int) outcome {
 	switch {
 	case status == http.StatusUnauthorized, status == http.StatusPaymentRequired,
 		status == http.StatusForbidden, status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
 		return failed
-	case status >= http.StatusBadRequest:
+	case status >= http.StatusBadRequest, status == http.StatusSwitchingProtocols:
 		return neutral
 	default:
 		return succeeded

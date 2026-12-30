@@ -625,7 +625,11 @@ func TestProxyTakesAnswersTheActorLeavesAsSuccesses(t *testing.T) {
 		// Closing a body that has not ended drops the connection
 		_ = resp.Body.Close()
 	}
-	waitForRecords(t, f.root, testConfig.FailoverErrors-1+left)
+	for _, r := range waitForRecords(t, f.root, testConfig.FailoverErrors-1+left) {
+		if r.Status == http.StatusOK && r.Error != "" {
+			t.Fatalf("record = %+v, want no error: the actor had what it wanted", r)
+		}
+	}
 	if active := f.activeProvider(t); active != 0 {
 		t.Fatalf("active provider = %d after answers their actor left, want the first", active)
 	}

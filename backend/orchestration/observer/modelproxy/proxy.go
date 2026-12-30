@@ -199,13 +199,14 @@ func (p *Proxy) readBody(ctx context.Context, w http.ResponseWriter, r *http.Req
 
 // finish counts how c's relay ended toward failover and closes its record. An
 // aborted relay panics with http.ErrAbortHandler: finish records the abort,
-// then re-panics so the server handles it as usual.
+// unless its actor left a success, then re-panics so the server handles it as
+// usual.
 func (p *Proxy) finish(ctx context.Context, c *call) {
 	aborted := recover()
 	if aborted != nil {
 		c.ex.fail(fmt.Errorf("relay aborted: %v", aborted))
 	}
-	p.report(ctx, c, c.ex.relayOutcome(ctx.Err() != nil))
+	p.report(ctx, c, c.ex.endRelay(ctx.Err() != nil))
 	if err := c.ex.close(ctx); err != nil {
 		logging.FromContext(ctx, p.logger).Error("cannot finalize model call record", "id", c.ex.meta.ID, "error", err)
 	}

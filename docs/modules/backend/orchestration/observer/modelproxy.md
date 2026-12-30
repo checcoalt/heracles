@@ -36,7 +36,7 @@ classDiagram
         broken bool
         cut bool
         teeResponse(status, type, body)
-        relayOutcome(actorLeft) outcome
+        endRelay(actorLeft) outcome
         close()
     }
     Registry "1" o-- "*" route : token
@@ -100,7 +100,7 @@ flowchart TD
     T -->|no| X[stay]
 ```
 
-Only the active provider's outcomes count: a reply from a provider already left behind is ignored. The last provider of a chain is never left. An error status counts as soon as it arrives, any other once its body has been relayed. An answer its actor leaves before the end is a success, since clients close a stream at its last event. A call its actor gives up before the reply says nothing of the provider, even when the actor gave up because the provider was slow: it is recorded as failed and does not count. A call whose record broke while it was relayed is the proxy's failure, not the provider's: it is answered 500, or cut when the answer has begun, and does not count. A deploy, which issues a new token, and a node's reset, which keeps the one it has, start again from the first provider.
+Only the active provider's outcomes count: a reply from a provider already left behind is ignored. The last provider of a chain is never left. An error status counts as soon as it arrives, any other once its body has been relayed. An answer its actor leaves before the end is a success, recorded without an error, since clients close a stream at its last event. A call its actor gives up before the reply says nothing of the provider, even when the actor gave up because the provider was slow: it is recorded as failed and does not count. A call whose record broke while it was relayed is the proxy's failure, not the provider's: it is answered 500, or cut when the answer has begun, and does not count. A deploy, which issues a new token, and a node's reset, which keeps the one it has, start again from the first provider.
 
 ## Boundaries
 
