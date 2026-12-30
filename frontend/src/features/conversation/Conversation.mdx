@@ -49,5 +49,6 @@ they show and carry `aria-expanded`.
 ## Files
 
 - `messages.ts` reads the bodies: chat completions and completions, whole or streamed.
-- `reader.ts` reads the files of the run and keeps what was read; `useConversation.ts` drives it.
-- `exchanges.ts` reads the index, which the run's Model calls table shows too.
+- `reader.ts` reads the files of the run and keeps what was read; `useConversation.ts` drives it. The
+  run's Model calls table reads the index through it too, so both show the same calls.
+- `exchanges.ts` parses the lines of the index.

@@ -16,10 +16,9 @@ import {
   callDuration,
   callStatus,
   indexPath,
-  parseExchanges,
   type ModelExchange,
 } from '../../features/conversation/exchanges';
-import type { ReadRunFile } from '../../features/conversation/reader';
+import { readIndex, type ReadRunFile } from '../../features/conversation/reader';
 import { ActorChoice } from './ActorChoice';
 import { eventTime } from './runs';
 import type { ObservedRun } from './types';
@@ -146,7 +145,7 @@ function ActorCalls({
   onCopy,
 }: ActorCallsProps) {
   const load = useCallback(
-    async () => parseExchanges(new TextDecoder().decode(await read(indexPath(actor), 0))),
+    () => readIndex(read, actor, 0),
     // A larger file is a new one to read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [read, actor, size],
@@ -229,7 +228,7 @@ function ActorCalls({
           tone="warning"
           title={`${count(data.unreadable, 'line')} of exchanges.jsonl could not be read.`}
         >
-          The other calls are listed. A line cut short usually means the run ended while a call was written.
+          The other calls are listed.
         </Banner>
       )}
       {data && calls.length > 0 && (

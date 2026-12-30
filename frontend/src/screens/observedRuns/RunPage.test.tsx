@@ -97,9 +97,9 @@ describe('RunPage', { timeout: 60_000 }, () => {
 
   it('lists an actor model calls, failures included, and the unreadable lines', async () => {
     const { readFrom: sample } = sampleRunCalls();
-    // A line cut short after the whole ones
+    // A line that is no record, then one still being written
     const readFrom: RunPageProps['readFrom'] = async (...file) =>
-      new Uint8Array([...(await sample(...file)), ...new TextEncoder().encode('{"id": "2026')]);
+      new Uint8Array([...(await sample(...file)), ...new TextEncoder().encode('not JSON\n{"id": "2026')]);
     renderRun(swat, { readFrom }, 'model');
     const table = await screen.findByRole('table', { name: 'Model calls of attacker' }, { timeout: 10_000 });
     await waitFor(() => {
@@ -126,7 +126,9 @@ describe('RunPage', { timeout: 60_000 }, () => {
       }),
     );
     const readFrom = vi.fn(() =>
-      Promise.resolve(new TextEncoder().encode(Array.from({ length: calls }, (_, i) => line(i)).join('\n'))),
+      Promise.resolve(
+        new TextEncoder().encode(Array.from({ length: calls }, (_, i) => `${line(i)}\n`).join('')),
+      ),
     );
     renderRun(recording, { loadRun, readFrom, pollMs: 50 }, 'model');
     expect(await screen.findByText('1 call')).toBeTruthy();
@@ -143,7 +145,7 @@ describe('RunPage', { timeout: 60_000 }, () => {
 
   it('orders the calls by the moment they started, however its fractions are written', async () => {
     const line = (status: number, started: string) => JSON.stringify({ id: String(status), started, status });
-    const text = [line(202, '2026-12-15T10:15:00.5Z'), line(201, '2026-12-15T10:15:00.45Z')].join('\n');
+    const text = [line(202, '2026-12-15T10:15:00.5Z'), line(201, '2026-12-15T10:15:00.45Z'), ''].join('\n');
     const run: ObservedRun = { ...swat, actors: ['attacker'] };
     renderRun(run, { readFrom: () => Promise.resolve(new TextEncoder().encode(text)) }, 'model');
     const table = await screen.findByRole('table', { name: 'Model calls of attacker' });
