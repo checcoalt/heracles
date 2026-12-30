@@ -644,6 +644,34 @@ describe('RestoreDialog', () => {
     expect(purge).toHaveBeenCalledTimes(2);
   });
 
+  it('says that the list is old when it could not be read again', async () => {
+    const calls = { ...spied(), purge: () => Promise.reject(new Error('Permission denied.')) };
+    const trash = vi.spyOn(calls, 'trash');
+    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByRole('radio', { name: /ospf-routing/ }, { timeout: 3000 });
+    trash.mockRejectedValueOnce(new Error('Disk error.'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    expect(await dialog.findByText(/Showing the deleted scenarios as of .* Disk error\./)).toBeTruthy();
+  });
+
+  it('keeps the focus in the dialog when the last one is deleted', async () => {
+    const calls = { ...spied(), purge: () => Promise.resolve() };
+    const [last] = await calls.trash();
+    if (!last) throw new Error('The sample trash is empty.');
+    calls.trash = () => Promise.resolve([last]);
+    const onClose = vi.fn();
+    wrap(<RestoreDialog open onClose={onClose} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.click(await dialog.findByRole('button', { name: 'Delete permanently' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    expect(await dialog.findByText('The trash is empty.')).toBeTruthy();
+    // The focus is on Close, not lost with the button that went away
+    await userEvent.keyboard('{Enter}');
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it('says when the trash is empty', async () => {
     const calls = { ...spied(), trash: () => Promise.resolve([]) };
     wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);

@@ -14,7 +14,7 @@ import {
 import { errorMessage } from '../../../format/errorMessage';
 import { useResource } from '../../../hooks/useResource';
 import { useSubmit } from '../../../hooks/useSubmit';
-import { LoadFailedNotice } from '../../loading/LoadFailed';
+import { LoadFailedNotice, StaleNotice } from '../../loading/LoadFailed';
 import { RiskList, TypeToConfirm, type Removal } from './Confirm';
 import { GitHubRepositoryFields, LocalRepositoryFields } from './RepositoryFields';
 import {
@@ -472,6 +472,7 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
   const importing = useSubmit();
   const chosen = list.data?.find((t) => t.name === picked) ?? list.data?.[0];
   const purging = list.data?.find((t) => t.name === asked);
+  const empty = list.data?.length === 0;
   const suggest = imp.suggest;
   const scenario = chosen?.scenario;
 
@@ -521,7 +522,10 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
       busy={importing.busy}
       busyNote={action === 'deletion' ? 'Deleting it for good.' : 'Restoring the scenario.'}
       footer={
-        !chosen ? undefined : purging ? (
+        empty ? (
+          // The buttons of the last one went away with the focus: this one takes it
+          (close) => <Button label="Close" autoFocus onClick={close} />
+        ) : !chosen ? undefined : purging ? (
           <>
             <Button
               label="Keep it"
@@ -563,8 +567,16 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
       {list.status === 'failed' && (
         <LoadFailedNotice what="the deleted scenarios" reason={list.failure} onRetry={list.reload} />
       )}
+      {list.stale && (
+        <StaleNotice
+          what="the deleted scenarios"
+          {...list.stale}
+          refreshing={list.refreshing}
+          onRetry={list.reload}
+        />
+      )}
       {list.status === 'loading' && <Skeleton width={0.8} />}
-      {list.data?.length === 0 && <p>The trash is empty.</p>}
+      {empty && <p>The trash is empty.</p>}
       {purging && (
         <Banner tone="warning" title={`Delete ${purging.scenario} permanently?`}>
           {`Deleted ${formatFull(purging.deletedAt)}. Its files, passwords, local history and recorded runs cannot be brought back.`}
