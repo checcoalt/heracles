@@ -15,6 +15,7 @@ func TestOutcomeOf(t *testing.T) {
 		http.StatusBadRequest:          neutral,
 		http.StatusNotFound:            neutral,
 		http.StatusUnauthorized:        failed,
+		http.StatusPaymentRequired:     failed,
 		http.StatusForbidden:           failed,
 		http.StatusTooManyRequests:     failed,
 		http.StatusInternalServerError: failed,

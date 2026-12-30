@@ -60,12 +60,12 @@ const (
 	failed
 )
 
-// outcomeOf classifies an upstream status: auth refusals, rate limits and
-// server errors are the provider's failure, any other 4xx the request's.
+// outcomeOf classifies an upstream status: auth refusals, exhausted
+// credit, rate limits and server errors are the provider's failure, any other 4xx the request's.
 func outcomeOf(status int) outcome {
 	switch {
-	case status == http.StatusUnauthorized, status == http.StatusForbidden,
-		status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
+	case status == http.StatusUnauthorized, status == http.StatusPaymentRequired,
+		status == http.StatusForbidden, status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
 		return failed
 	case status >= http.StatusBadRequest:
 		return neutral

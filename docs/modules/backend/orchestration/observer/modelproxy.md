@@ -89,7 +89,7 @@ After authentication the call must fit the bounds on calls in flight: at most 8 
 ```mermaid
 flowchart TD
     S[upstream outcome] --> K{kind}
-    K -->|"401, 403, 429, 5xx, transport error"| F[failures + 1]
+    K -->|"401, 402, 403, 429, 5xx, transport error"| F[failures + 1]
     K -->|"other 4xx, call cancelled by the actor"| N[no change]
     K -->|"2xx, 3xx"| Z[failures = 0]
     F --> T{"failures >= failover_errors and a next provider exists"}
