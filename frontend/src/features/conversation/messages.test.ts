@@ -104,6 +104,20 @@ describe('readReply', () => {
     });
   });
 
+  it.each(['data: {"type":"message_start"}\n\ndata: [DONE]\n\n', ': ping\n\n', 'tick'])(
+    'leaves the stream %j, which is no conversation, to its raw text',
+    (body) => {
+      expect(readReply(body, 'text/event-stream')).toBeUndefined();
+    },
+  );
+
+  it('reads a stream that brings only an error, and one that brought nothing', () => {
+    expect(readReply(sse({ error: { message: 'Overloaded' } }), 'text/event-stream')?.error).toBe(
+      'Overloaded',
+    );
+    expect(readReply('', 'text/event-stream')).toEqual({ turns: [], cut: true });
+  });
+
   it('reads a refusal as what the model says, whole, in parts and streamed', () => {
     const whole = (message: object) =>
       readReply(JSON.stringify({ choices: [{ message }] }), 'application/json')?.turns[0]?.text;

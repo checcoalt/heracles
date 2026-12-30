@@ -155,18 +155,23 @@ export function readReply(text: string, contentType: string): Reply | undefined 
   return { ...factsOf(body), turns, ...stoppedOf(choices) };
 }
 
-/** Puts a streamed answer together from its events; one that does not end with [DONE] was cut. */
-function readStream(text: string): Reply {
+/**
+ * Puts a streamed answer together from its events; one that does not end with [DONE] was cut.
+ * Undefined when what came is neither a conversation's nor an error.
+ */
+function readStream(text: string): Reply | undefined {
   const turns = new Map<number, Turn>();
   let facts: Pick<Reply, 'model' | 'tokens' | 'stopped'> = {};
   let error = '';
   let done = false;
+  let chat = false;
   for (const line of text.split('\n')) {
     if (!line.startsWith('data:')) continue;
     const data = line.slice('data:'.length).trim();
     if (data === '[DONE]') done = true;
     const event = parse(data);
     if (!event) continue;
+    chat ||= Array.isArray(event.choices);
     const choices = list(event.choices).map(obj);
     facts = { ...facts, ...factsOf(event), ...stoppedOf(choices) };
     error ||= errorOf(event);
@@ -177,6 +182,7 @@ function readStream(text: string): Reply {
       addDelta(turn, 'text' in c ? { content: c.text } : obj(c.delta));
     }
   }
+  if (text && !chat && !error) return undefined;
   return { ...facts, turns: [...turns.values()], ...(error && { error }), ...(!done && { cut: true }) };
 }
 
