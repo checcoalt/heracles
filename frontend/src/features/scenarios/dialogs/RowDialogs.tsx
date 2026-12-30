@@ -19,7 +19,7 @@ import { CopyIcon, DownloadIcon } from '../../../icons';
 import { isDeployed } from '../phase';
 import type { ScenarioDetails, ScenarioSummary } from '../types';
 import { useResource } from '../../../hooks/useResource';
-import { LoadFailed } from '../../loading/LoadFailed';
+import { LoadFailed, StaleNotice } from '../../loading/LoadFailed';
 import { RiskList, TypeToConfirm, type Removal } from './Confirm';
 import { useNameAndId } from './identity';
 import './dialogs.css';
@@ -202,7 +202,7 @@ export function DeleteDialog({
   scenario: ScenarioSummary;
   /** Reads what of the scenario exists nowhere else. */
   inspect: (id: string) => Promise<Removal>;
-  /** Deletes the scenario at the revision inspected; a rejection is shown in the dialog. */
+  /** Deletes the scenario at the revision inspected; a rejection is shown in the dialog, which checks again. */
   onDeleted: (revision: string) => Promise<void>;
 }) {
   // The page mounts this dialog only while it is open, so each opening checks afresh.
@@ -221,7 +221,15 @@ export function DeleteDialog({
       return;
     }
     // A scenario too damaged to be inspected is deleted as the list shows it.
-    await run(() => onDeleted(removal?.revision ?? scenario.revision));
+    await run(async () => {
+      try {
+        await onDeleted(removal?.revision ?? scenario.revision);
+      } catch (e) {
+        // The scenario may have changed since the check
+        check.reload();
+        throw e;
+      }
+    });
   };
   return (
     <Dialog
@@ -238,7 +246,8 @@ export function DeleteDialog({
           : {
               label: 'Delete scenario',
               danger: true,
-              disabledReason: check.status === 'loading' ? 'Reading what would be lost.' : undefined,
+              disabledReason:
+                check.status === 'loading' || check.refreshing ? 'Reading what would be lost.' : undefined,
               onClick: () => void submit(),
             }
       }
@@ -262,6 +271,14 @@ export function DeleteDialog({
         <Banner tone="warning" title="Heracles could not read what this scenario holds" live>
           {check.failure} It can still be deleted: the trash keeps everything.
         </Banner>
+      )}
+      {check.stale && (
+        <StaleNotice
+          what="what would be lost"
+          {...check.stale}
+          refreshing={check.refreshing}
+          onRetry={check.reload}
+        />
       )}
       {risks === null ? (
         check.status === 'loading' && <Progress label="Checking what would be lost" />

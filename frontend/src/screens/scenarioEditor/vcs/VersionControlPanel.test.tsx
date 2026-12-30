@@ -210,6 +210,47 @@ describe('VersionControlPanel steps', () => {
     expect(within(dialog).getByText('The pull request may have reached GitHub.')).toBeTruthy();
   });
 
+  it('reads the pull request again after a failure, and keeps what was typed', async () => {
+    const first = await SAMPLE_PULL_REQUESTS.preview();
+    const confirm = { ...first.confirm, headSha: 'bbbb' };
+    const preview = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValue({ ...first, confirm });
+    const create = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('The branch moved.'))
+      .mockResolvedValue({ number: 7, url: 'https://github.com/o/r/pull/7', reused: false });
+    renderPanel(UP_TO_DATE, { pullRequests: { preview, create } });
+    await userEvent.click(screen.getByRole('button', { name: 'Open a pull request' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Open a pull request' }));
+    await userEvent.type(await dialog.findByRole('textbox', { name: 'Title' }), ', again');
+    await userEvent.click(dialog.getByRole('button', { name: 'Open pull request' }));
+    expect(await dialog.findByText('The branch moved.')).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Open pull request' }));
+    expect(create).toHaveBeenLastCalledWith(
+      confirm,
+      expect.objectContaining({ title: 'Tune the inlet valve model, again' }),
+    );
+  });
+
+  it('says that the pull request shown is old when it could not be read again', async () => {
+    const preview = vi
+      .fn(SAMPLE_PULL_REQUESTS.preview)
+      .mockImplementationOnce(SAMPLE_PULL_REQUESTS.preview)
+      .mockRejectedValue(new Error('GitHub is not reachable.'));
+    renderPanel(UP_TO_DATE, {
+      pullRequests: { preview, create: () => Promise.reject(new Error('Refused.')) },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Open a pull request' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Open a pull request' }));
+    await dialog.findByRole('textbox', { name: 'Title' });
+    await userEvent.click(dialog.getByRole('button', { name: 'Open pull request' }));
+    expect(
+      await dialog.findByText(/Showing the pull request as of .* GitHub is not reachable\./),
+    ).toBeTruthy();
+  });
+
   it('offers a pull request once the work branch is published, and opens it as previewed', async () => {
     const create = vi.fn(() =>
       Promise.resolve({ number: 7, url: 'https://github.com/o/r/pull/7', reused: false }),
@@ -609,6 +650,38 @@ describe('VersionControlPanel unlink', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
     expect(await screen.findByText('The sources changed.')).toBeTruthy();
+  });
+
+  it('checks again after a refusal, so the next try unlinks at the revision of now', async () => {
+    const onInspectUnlink = vi
+      .fn()
+      .mockResolvedValueOnce({ revision: 'r1', onlyHere: [] })
+      .mockResolvedValue({ revision: 'r2', onlyHere: ['main: 1 commit'] });
+    const onUnlink = vi.fn((revision: string) =>
+      revision === 'r2' ? Promise.resolve() : Promise.reject(new Error('The sources changed.')),
+    );
+    renderPanel(AHEAD_WITH_CHANGES, { onInspectUnlink, onUnlink });
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    expect(await screen.findByText('The sources changed.')).toBeTruthy();
+    expect(await screen.findByText('main: 1 commit')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink' }));
+    expect(onUnlink.mock.calls).toEqual([['r1'], ['r2']]);
+    expect(await screen.findByText('Unlinked. The linked scenario is in the trash.')).toBeTruthy();
+  });
+
+  it('says that the check is old when it could not be made again', async () => {
+    const onInspectUnlink = vi
+      .fn()
+      .mockResolvedValueOnce({ revision: 'r1', onlyHere: [] })
+      .mockRejectedValue(new Error('The disk is gone.'));
+    renderPanel(AHEAD_WITH_CHANGES, {
+      onInspectUnlink,
+      onUnlink: () => Promise.reject(new Error('Refused.')),
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    expect(await screen.findByText(/Showing the check as of .* The disk is gone\./)).toBeTruthy();
   });
 
   it('offers to unlink beside Retry when the Git storage is damaged', async () => {

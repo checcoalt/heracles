@@ -1,4 +1,5 @@
 import { Banner, Dialog, Progress } from '../../../components';
+import { StaleNotice } from '../../../features/loading/LoadFailed';
 import { useResource } from '../../../hooks/useResource';
 import { useSubmit } from '../../../hooks/useSubmit';
 import type { UnlinkCheck } from './types';
@@ -7,7 +8,7 @@ export interface UnlinkDialogProps {
   /** Reads what the repository holds that nothing else does (InspectRemoval). */
   inspect: () => Promise<UnlinkCheck>;
   onCancel: () => void;
-  /** Unlinks the scenario at the revision checked; a rejection is shown in the dialog. */
+  /** Unlinks the scenario at the revision checked; a rejection is shown in the dialog, which checks again. */
   onUnlink: (revision: string) => Promise<void> | void;
 }
 
@@ -20,6 +21,15 @@ export function UnlinkDialog({ inspect, onCancel, onUnlink }: UnlinkDialogProps)
   const found = check.data;
   const { busy, failure: refused, run } = useSubmit();
   const failure = refused ?? check.failure;
+  const unlink = async (revision: string) => {
+    try {
+      await onUnlink(revision);
+    } catch (e) {
+      // The sources may have changed since the check
+      check.reload();
+      throw e;
+    }
+  };
   return (
     <Dialog
       open
@@ -31,7 +41,12 @@ export function UnlinkDialog({ inspect, onCancel, onUnlink }: UnlinkDialogProps)
       cancel="Cancel"
       action={
         found && !found.refusal
-          ? { label: 'Unlink', danger: true, onClick: () => void run(() => onUnlink(found.revision)) }
+          ? {
+              label: 'Unlink',
+              danger: true,
+              disabledReason: check.refreshing ? 'Checking the commits again.' : undefined,
+              onClick: () => void run(() => unlink(found.revision)),
+            }
           : undefined
       }
     >
@@ -39,6 +54,9 @@ export function UnlinkDialog({ inspect, onCancel, onUnlink }: UnlinkDialogProps)
         <Banner tone="danger" title="Could not unlink the scenario." live>
           {failure}
         </Banner>
+      )}
+      {check.stale && (
+        <StaleNotice what="the check" {...check.stale} refreshing={check.refreshing} onRetry={check.reload} />
       )}
       <p>
         The scenario keeps its files, passwords and recorded runs, also while it is deployed. Its branches and

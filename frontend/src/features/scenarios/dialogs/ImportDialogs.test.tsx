@@ -160,6 +160,73 @@ describe('ImportRepositoryDialog', () => {
     expect(calls.importLocal).toHaveBeenCalledWith(expect.anything(), 'swat-stage1', { revision: 'r9' });
   });
 
+  /** Opens the dialog on a repository, with Replace chosen for the taken id swat-stage1. */
+  const replacing = async (calls: ImportCalls, inspect: (id: string) => Promise<Removal>) => {
+    wrap(
+      <ImportRepositoryDialog
+        open
+        onClose={vi.fn()}
+        taken={taken}
+        onImported={vi.fn()}
+        calls={calls}
+        inspect={inspect}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+    await find(dialog, 'Repository path', '/r');
+    const id = within(dialog).getByRole('textbox', { name: 'Id' });
+    await userEvent.clear(id);
+    await userEvent.type(id, 'swat-stage1');
+    await userEvent.click(within(dialog).getByRole('radio', { name: /Replace swat-stage1/ }));
+    return within(dialog);
+  };
+
+  it('reads again what a refused replacement loses, so the next try replaces the scenario of now', async () => {
+    const calls = spied();
+    calls.importLocal = vi
+      .fn(() => Promise.resolve())
+      .mockRejectedValueOnce(new Error('The scenario changed.'));
+    const inspect = vi
+      .fn()
+      .mockResolvedValueOnce({ risks: [], revision: 'r9' })
+      .mockResolvedValue({ risks: [{ title: 'Unsaved work', detail: '1 file.' }], revision: 'r10' });
+    const dialog = await replacing(calls, inspect);
+    await userEvent.type(await dialog.findByLabelText('Type swat-stage1 to confirm'), 'swat-stage1');
+    await userEvent.click(dialog.getByRole('button', { name: 'Replace swat-stage1' }));
+    expect(await dialog.findByText('The scenario changed.')).toBeTruthy();
+    expect(await dialog.findByText('Unsaved work')).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Replace swat-stage1' }));
+    expect(calls.importLocal).toHaveBeenLastCalledWith(expect.anything(), 'swat-stage1', { revision: 'r10' });
+  });
+
+  it('leaves the choice made while a replacement was refused', async () => {
+    const calls = spied();
+    let refuse: (e: Error) => void = () => undefined;
+    calls.importLocal = vi.fn(() => new Promise<void>((_, reject) => (refuse = reject)));
+    const inspect = vi.fn(() => Promise.resolve({ risks: [], revision: 'r9' }));
+    const dialog = await replacing(calls, inspect);
+    await userEvent.type(await dialog.findByLabelText('Type swat-stage1 to confirm'), 'swat-stage1');
+    await userEvent.click(dialog.getByRole('button', { name: 'Replace swat-stage1' }));
+    const rename = dialog.getByRole<HTMLInputElement>('radio', { name: /Import under another id/ });
+    await userEvent.click(rename);
+    refuse(new Error('The scenario changed.'));
+    expect(await dialog.findByText('The scenario changed.')).toBeTruthy();
+    expect(rename.checked).toBe(true);
+    expect(inspect).toHaveBeenCalledOnce();
+  });
+
+  it('reads what replacing would lose again on Retry', async () => {
+    const inspect = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('The disk is gone.'))
+      .mockResolvedValue({ risks: [], revision: 'r9' });
+    const dialog = await replacing(spied(), inspect);
+    expect(await dialog.findByText('The disk is gone.')).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Retry' }));
+    expect(await dialog.findByLabelText('Type swat-stage1 to confirm')).toBeTruthy();
+    expect(dialog.queryByText('The disk is gone.')).toBeNull();
+  });
+
   it('lists only what the scenario being replaced loses, however late another one answers', async () => {
     const answers = new Map<string, (r: Removal) => void>();
     const inspect = (id: string) => new Promise<Removal>((resolve) => answers.set(id, resolve));

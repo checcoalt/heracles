@@ -49,7 +49,8 @@ steps; the history in its own tab.
 - **Unlink** (`UnlinkDialog`) asks once: what the scenario keeps, that the linked scenario goes to
   the trash, and which commits exist only here ("tune-valve: 2 commits", in a warning Banner) or
   that none does. It is refused, with the reason in place of the button, while a push or a pull
-  request is being sent. It works while the scenario is deployed.
+  request is being sent. It works while the scenario is deployed. When it fails, the reason stays in
+  the dialog, which checks again, so the next try is about the scenario as it is.
 - **Git storage damaged** (its repository or its binding is missing or cannot be read): the
   failed-load banner with the reason and Retry, and Unlink under it.
 - **Push** opens the push preview: the destination and the commits it will send, newest first, then
@@ -60,7 +61,8 @@ steps; the history in its own tab.
   sources; with commits on both sides they are not offered.
 - **Pull request** (`PullRequestDialog`): the pull request already open for the branch, or the title
   and the description of a new one, with what it would hold; or why it cannot be opened from here. When opening it fails, the
-  dialog stays with "The pull request did not complete." and the reason.
+  dialog stays with "The pull request did not complete.", the reason and what was typed, and reads
+  GitHub again.
 - **Commit review** (`CommitReviewDialog`, large): "Commit 4 changes to tune-valve", "Recorded
   locally; Push sends them to GitHub later.", the prepared changes on the left, the unified diff of
   the selected one on the right (`DiffView`: colored added and removed lines, old and new line

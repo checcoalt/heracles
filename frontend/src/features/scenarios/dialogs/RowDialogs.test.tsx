@@ -37,6 +37,42 @@ describe('DeleteDialog', () => {
     expect(onDeleted).toHaveBeenCalledWith('r3');
   });
 
+  it('checks again after a refusal, so the next try deletes at the revision of now', async () => {
+    const inspect = vi
+      .fn()
+      .mockResolvedValueOnce({ risks: [], revision: 'r3' })
+      .mockResolvedValue({ risks: [], revision: 'r4' });
+    const onDeleted = vi.fn((revision: string) =>
+      revision === 'r4' ? Promise.resolve() : Promise.reject(new Error('The sources changed.')),
+    );
+    render(
+      <DeleteDialog open onClose={vi.fn()} scenario={scenario} inspect={inspect} onDeleted={onDeleted} />,
+    );
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByText(/Nothing beyond the scenario itself/);
+    await userEvent.type(dialog.getByRole('textbox'), 'plant');
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete scenario' }));
+    expect(await dialog.findByText('The sources changed.')).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete scenario' }));
+    expect(onDeleted.mock.calls).toEqual([['r3'], ['r4']]);
+  });
+
+  it('says that what would be lost is old when it could not be read again', async () => {
+    const inspect = vi
+      .fn()
+      .mockResolvedValueOnce({ risks: [], revision: 'r3' })
+      .mockRejectedValue(new Error('The disk is gone.'));
+    const onDeleted = () => Promise.reject(new Error('Refused.'));
+    render(
+      <DeleteDialog open onClose={vi.fn()} scenario={scenario} inspect={inspect} onDeleted={onDeleted} />,
+    );
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByText(/Nothing beyond the scenario itself/);
+    await userEvent.type(dialog.getByRole('textbox'), 'plant');
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete scenario' }));
+    expect(await dialog.findByText(/Showing what would be lost as of .* The disk is gone\./)).toBeTruthy();
+  });
+
   it('asks for no confirmation of a delete the backend would refuse', async () => {
     render(
       <DeleteDialog

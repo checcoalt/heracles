@@ -98,7 +98,7 @@ function useImportId(taken: ReadonlySet<string>, inspect?: (id: string) => Promi
     setReplace: (v: boolean) => {
       decide(v);
       if (!v || !inspect) return;
-      // Read when the user considers replacing it.
+      // Read when the user considers replacing it, and again when that was refused.
       const mine = asked.current;
       const answered = (given: { removal: Removal } | { failure: string }) => {
         if (asked.current === mine) setAnswer(given);
@@ -134,6 +134,8 @@ function useImportId(taken: ReadonlySet<string>, inspect?: (id: string) => Promi
       if (!exists) return true;
       return inspect !== undefined && replace && typed === id && removal !== undefined && !removal.refusal;
     },
+    /** The choice made last, which tells whether another came after it. */
+    choice: () => asked.current,
     /** The confirmation the import carries when it replaces the scenario. */
     replacement: (): Replacement | undefined =>
       exists && replace && removal ? { revision: removal.revision } : undefined,
@@ -175,7 +177,19 @@ function ImportIdField({ imp }: { imp: ImportId }) {
             }}
           />
           {imp.replace && imp.removalError && (
-            <Banner tone="danger" title={`Could not read what replacing ${imp.id} would lose.`}>
+            <Banner
+              tone="danger"
+              title={`Could not read what replacing ${imp.id} would lose.`}
+              actions={
+                <Button
+                  label="Retry"
+                  size="sm"
+                  onClick={() => {
+                    imp.setReplace(true);
+                  }}
+                />
+              }
+            >
               {imp.removalError}
             </Banner>
           )}
@@ -346,8 +360,17 @@ function FromRepositoryDialog<S extends { scenarioPath: string }>({
       return;
     }
     const replacement = imp.replacement();
+    const choice = imp.choice();
     await importing.run(
-      () => importFrom(source, imp.id, replacement),
+      async () => {
+        try {
+          await importFrom(source, imp.id, replacement);
+        } catch (e) {
+          // The scenario to replace may have changed since it was read
+          if (replacement && imp.choice() === choice) imp.setReplace(true);
+          throw e;
+        }
+      },
       () => {
         onImported({
           id: imp.id,
