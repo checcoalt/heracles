@@ -722,6 +722,24 @@ describe('VersionControlPanel unlink', () => {
     expect(await screen.findByText('Unlinked. The linked scenario is in the trash.')).toBeTruthy();
   });
 
+  it('does not open again by itself once an unlink whose answer was lost took effect', async () => {
+    const panel = (status: VcsStatus) => (
+      <ToastProvider>
+        <VersionControlPanel
+          {...panelProps(status)}
+          onUnlink={() => Promise.reject(new Error('The connection was lost.'))}
+        />
+      </ToastProvider>
+    );
+    const { rerender } = render(panel(AHEAD_WITH_CHANGES));
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    expect(await screen.findByText('The connection was lost.')).toBeTruthy();
+    rerender(panel(NOT_LINKED));
+    rerender(panel(AHEAD_WITH_CHANGES));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('says that the check is old when it could not be made again', async () => {
     const onInspectUnlink = vi
       .fn()

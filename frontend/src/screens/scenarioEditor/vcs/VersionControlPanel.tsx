@@ -150,6 +150,8 @@ export function VersionControlPanel({
   if (nothingToCommit && withSecrets) setWithSecrets(false);
   if (refusedSwitch && (nothingToCommit || refusedSwitch.branch === status?.branch))
     setRefusedSwitch(undefined);
+  // An unlink that worked, also when its answer was lost, leaves nothing to confirm
+  if (unlinking && status && !status.linked && !status.damaged) setUnlinking(false);
 
   /** Runs an action; a failure is told in a toast that starts with `failed`. */
   const attempt = async (action: () => Promise<void> | void, failed: string): Promise<boolean> => {
