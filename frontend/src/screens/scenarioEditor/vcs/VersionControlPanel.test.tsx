@@ -546,7 +546,29 @@ describe('VersionControlPanel push', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: /Include secrets/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Review and commit' }));
     expect(onPrepareCommit).toHaveBeenCalledWith(true);
-    expect(within(screen.getByRole('dialog')).getByText('This commit holds secrets in clear')).toBeTruthy();
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('This commit holds secrets in clear')).toBeTruthy();
+    // The choice holds for the commit it was made for, not for the next
+    await userEvent.click(dialog.getByRole('button', { name: 'Commit 4 changes' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /Include secrets/ }).checked).toBe(false);
+  });
+});
+
+describe('VersionControlPanel secrets', () => {
+  it('leaves the secrets out again once no change is left, also when no commit was told', async () => {
+    const at = (status: VcsStatus) => (
+      <ToastProvider>
+        <VersionControlPanel {...panelProps(status)} />
+      </ToastProvider>
+    );
+    const { rerender } = render(at(AHEAD_WITH_CHANGES));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Include secrets/ }));
+    rerender(at({ ...AHEAD_WITH_CHANGES, changes: [] }));
+    rerender(at(AHEAD_WITH_CHANGES));
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /Include secrets/ }).checked).toBe(false);
   });
 });
 

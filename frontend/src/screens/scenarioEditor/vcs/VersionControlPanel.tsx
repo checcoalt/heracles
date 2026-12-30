@@ -129,7 +129,6 @@ export function VersionControlPanel({
   const [checkFailure, setCheckFailure] = useState<string>();
   // The branch a switch was refused to, until the changes that stopped it are committed.
   const [refusedSwitch, setRefusedSwitch] = useState<string>();
-  if (refusedSwitch !== undefined && status?.changes.length === 0) setRefusedSwitch(undefined);
   const [newBranch, setNewBranch] = useState(false);
   const [branchName, setBranchName] = useState('');
   const [branchError, setBranchError] = useState<string>();
@@ -140,8 +139,13 @@ export function VersionControlPanel({
   const [unlinking, setUnlinking] = useState(false);
   const [proposing, setProposing] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  // Off by default: a commit records each secret as the placeholder unless asked.
+  // Off for each commit: it records each secret as the placeholder unless asked.
   const [withSecrets, setWithSecrets] = useState(false);
+  // With no change left, what was chosen for those there were is over
+  if (status?.changes.length === 0) {
+    if (refusedSwitch !== undefined) setRefusedSwitch(undefined);
+    if (withSecrets) setWithSecrets(false);
+  }
 
   /** Runs an action; a failure is told in a toast that starts with `failed`. */
   const attempt = async (action: () => Promise<void> | void, failed: string): Promise<boolean> => {
@@ -726,6 +730,7 @@ export function VersionControlPanel({
               text: `Committed ${count(review.changes.length, 'change')} to ${review.branch}`,
             });
             setMessage('');
+            setWithSecrets(false);
             setReview(undefined);
           }}
         />
