@@ -41,7 +41,9 @@ steps; the history in its own tab.
 - **One primary button:** only the step to do now has it; the steps after it say what unlocks them.
 - **Switching** with changes not committed is refused, not disabled: the menu item stays
   available and choosing it shows, as an alert under the branch, "main is not shown: switching
-  needs the 4 changes committed first."
+  needs the changes committed first. Commit them below, then switch." Each refusal is announced
+  once, and the alert does not give the number of changes, which can move while it shows. It goes
+  once everything is committed or main is the branch shown.
 - **New branch** asks the name in a small Dialog, checked on blur and on Create (empty, characters
   Git refuses, two dots, a leading or trailing dot, dash or slash, an existing branch).
 - **Not linked:** the EmptyState "Not under version control" with Link to GitHub (primary; signs in

@@ -392,26 +392,61 @@ describe('VersionControlPanel branches', () => {
     expect(within(menu).getByText('2 commits only here')).toBeTruthy();
     await userEvent.click(within(menu).getByRole('menuitem', { name: /^main/, hidden: true }));
     expect(onSwitchBranch).not.toHaveBeenCalled();
-    expect(screen.getByText(/switching needs the 4 changes committed first/).getAttribute('role')).toBe(
-      'alert',
+    const refusal = screen.getByText(/main is not shown/);
+    expect(refusal.getAttribute('role')).toBe('alert');
+    expect(refusal.textContent).toBe(
+      'main is not shown: switching needs the changes committed first. Commit them below, then switch.',
     );
   });
 
-  it('takes the refusal to switch away once everything is committed', async () => {
-    const other = (props: Partial<VersionControlPanelProps>) => (
+  /** The panel with a switch to main refused, and how to show it a later status. */
+  const refuseMain = async () => {
+    const panel = (status: VcsStatus) => (
       <ToastProvider>
-        <VersionControlPanel {...panelProps(AHEAD_WITH_CHANGES)} {...props} />
+        <VersionControlPanel {...panelProps(status)} />
       </ToastProvider>
     );
-    const { rerender } = render(other({}));
-    const menu = await openBranchMenu('tune-valve');
-    await userEvent.click(within(menu).getByRole('menuitem', { name: /^main/, hidden: true }));
+    const { rerender } = render(panel(AHEAD_WITH_CHANGES));
+    const choose = async () => {
+      const menu = await openBranchMenu('tune-valve');
+      await userEvent.click(within(menu).getByRole('menuitem', { name: /^main/, hidden: true }));
+    };
+    await choose();
+    return {
+      choose,
+      show: (status: VcsStatus) => {
+        rerender(panel(status));
+      },
+    };
+  };
+
+  it.each([
+    ['everything is committed', { ...AHEAD_WITH_CHANGES, changes: [] }],
+    ['the branch is shown, with changes', { ...AHEAD_WITH_CHANGES, branch: 'main' }],
+  ])('takes the refusal to switch away once %s', async (_, status) => {
+    const { show } = await refuseMain();
     expect(screen.getByText(/main is not shown/)).toBeTruthy();
-    rerender(other({ status: { ...AHEAD_WITH_CHANGES, changes: [] } }));
+    show(status);
     expect(screen.queryByText(/main is not shown/)).toBeNull();
-    // New changes do not bring it back.
-    rerender(other({}));
+    // The state from before does not bring it back.
+    show(AHEAD_WITH_CHANGES);
     expect(screen.queryByText(/main is not shown/)).toBeNull();
+  });
+
+  it('keeps the refusal, with nothing new to announce, when only the number of changes moves', async () => {
+    const { show } = await refuseMain();
+    const alert = screen.getByText(/main is not shown/);
+    const told = alert.textContent;
+    show({ ...AHEAD_WITH_CHANGES, changes: AHEAD_WITH_CHANGES.changes.slice(0, 2) });
+    expect(screen.getByText(/main is not shown/)).toBe(alert);
+    expect(alert.textContent).toBe(told);
+  });
+
+  it('announces the refusal again, as a new alert, when the same switch is refused again', async () => {
+    const { choose } = await refuseMain();
+    const first = screen.getByText(/main is not shown/);
+    await choose();
+    expect(screen.getByText(/main is not shown/)).not.toBe(first);
   });
 
   it('switches when everything is committed', async () => {
