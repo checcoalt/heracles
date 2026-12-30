@@ -160,7 +160,6 @@ export function ObservedRunsPage({
       const freed = await deleteRuns(targets.map(({ scenarioId, runId }) => ({ scenarioId, runId })));
       const gone = new Set(keys);
       setRuns((cur) => cur?.filter((r) => !gone.has(runKey(r))) ?? cur);
-      setSelected(new Set());
       setDeleting(null);
       setCleanUp(false);
       toast({

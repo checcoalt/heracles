@@ -91,6 +91,25 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     });
   });
 
+  it('keeps the selection when a run outside it is deleted', async () => {
+    renderPage({ deleteRuns: () => Promise.resolve(0) });
+    await screen.findByRole('table');
+    const last = SAMPLE_RUNS.at(-1);
+    await userEvent.click(screen.getByRole('checkbox', { name: `Select run ${last?.runId ?? ''}` }));
+    const entry = (await openMenu(`run ${dam.runId}`)).getByRole('menuitem', {
+      name: /Delete run/,
+      hidden: true,
+    });
+    await userEvent.click(entry);
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete 1 run' }),
+    );
+    await waitFor(() => {
+      expect(rows()).toHaveLength(SAMPLE_RUNS.length - 1);
+    });
+    expect(screen.getByRole('button', { name: 'Delete 1' })).toBeTruthy();
+  });
+
   it('keeps the dialog open with the reason when a delete fails, and reads again what is left', async () => {
     let left = SAMPLE_RUNS;
     renderPage({
