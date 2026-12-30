@@ -75,7 +75,7 @@ function stateOf(r: Pick<ScenarioRun, 'phase' | 'failure' | 'pauseReason'>): Pha
   };
 }
 
-/** A Deploy or Build tab with these records, failed once one is an error. */
+/** A Deploy or Build tab with these records. */
 function logTab(kind: 'deploy' | 'build', busy: boolean, lines: readonly LogLine[] = []): TerminalTab {
   return {
     id: kind,
@@ -83,7 +83,6 @@ function logTab(kind: 'deploy' | 'build', busy: boolean, lines: readonly LogLine
     kind,
     busy,
     lines: [...lines],
-    ...(lines.some((l) => l.level === 'error') && { failed: true }),
   };
 }
 
@@ -402,7 +401,11 @@ export function useEditorRun({
         ? { ...run, record: isDeployed(run.phase) ? recorded : record }
         : { ...run, record: true, actorNode },
     tabs: [
-      deployTab && run.phase === 'stopping' ? { ...deployTab, busy: true } : deployTab,
+      deployTab && {
+        ...deployTab,
+        ...(run.phase === 'stopping' && { busy: true }),
+        ...(run.phase === 'failed' && { failed: true }),
+      },
       buildTab,
       isRunning(run.phase) ? SIGNALS_TAB : undefined,
     ].filter((t) => t !== undefined),

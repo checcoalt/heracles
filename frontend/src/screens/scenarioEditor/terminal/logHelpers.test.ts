@@ -139,6 +139,27 @@ describe('deriveSteps', () => {
     expect(steps.find((s) => s.id === 'historian')).toMatchObject({ state: 'waiting', notStarted: true });
   });
 
+  it('leaves the other nodes done when an action on one fails while the scenario runs', () => {
+    const lines = [
+      ...['plc-1', 'hmi-1'].map((n) => line('info', 'deployment', `node ${n} started`)),
+      line('error', 'orchestration', 'stop node "plc-1": the daemon did not answer'),
+    ];
+    const at = (busy: boolean, failed: boolean) => states(deriveSteps(lines, { busy, failed })).slice(1);
+    expect(at(false, false)).toEqual([
+      ['plc-1', 'failed'],
+      ['hmi-1', 'done'],
+    ]);
+    // Nor while the scenario is then stopped
+    expect(at(true, false)[1]).toEqual(['hmi-1', 'done']);
+    // A run that failed stops them
+    expect(at(false, true)[1]).toEqual(['hmi-1', 'stopped']);
+  });
+
+  it('leaves the started nodes done when only the log of the deploy was cut', () => {
+    const lines = [line('info', 'deployment', 'node plc-1 started')];
+    expect(states(deriveSteps(lines, { busy: false, failed: true }))[1]).toEqual(['plc-1', 'done']);
+  });
+
   it('fails the networks on their own error, and creates them while the deploy runs', () => {
     const failed = [line('error', 'orchestration', 'deploy nodes: ensure network: address in use')];
     expect(deriveSteps(failed, { busy: false, failed: true })[0]?.state).toBe('failed');
