@@ -130,8 +130,8 @@ export function VersionControlPanel({
   const [message, setMessage] = useState(initial.message ?? '');
   // Why the check of GitHub made from here failed.
   const [checkFailure, setCheckFailure] = useState<string>();
-  // The branch a switch was refused to, until it is shown or the changes that stopped it are
-  // committed; `times` tells a new refusal from the one already announced.
+  // The branch a switch was refused to, until it is shown or gone, or the changes that stopped it
+  // are committed; `times` tells a new refusal from the one already announced.
   const [refusedSwitch, setRefusedSwitch] = useState<{ branch: string; times: number }>();
   const [newBranch, setNewBranch] = useState(false);
   const [branchName, setBranchName] = useState('');
@@ -148,7 +148,13 @@ export function VersionControlPanel({
   // With no change left, what was chosen for those there were is over
   const nothingToCommit = status?.changes.length === 0;
   if (nothingToCommit && withSecrets) setWithSecrets(false);
-  if (refusedSwitch && (nothingToCommit || refusedSwitch.branch === status?.branch))
+  if (
+    refusedSwitch &&
+    status &&
+    (nothingToCommit ||
+      refusedSwitch.branch === status.branch ||
+      !status.branches.some((b) => b.name === refusedSwitch.branch))
+  )
     setRefusedSwitch(undefined);
   // An unlink that worked, also when its answer was lost, leaves nothing to confirm
   if (unlinking && status && !status.linked && !status.damaged) setUnlinking(false);
@@ -622,7 +628,7 @@ export function VersionControlPanel({
         {refusedSwitch && (
           <p key={refusedSwitch.times} className="sc-vcs__refusal" role="alert">
             <WarningIcon className="hs-icon" aria-hidden />
-            {`${refusedSwitch.branch} is not shown: switching needs the changes committed first. Commit them below, then switch.`}
+            {`${refusedSwitch.branch} is not shown: switching needs the changes committed first. Commit them in Next steps, then switch.`}
           </p>
         )}
         {remote && (

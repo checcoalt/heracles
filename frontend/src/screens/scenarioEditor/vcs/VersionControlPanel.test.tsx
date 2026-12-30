@@ -395,7 +395,7 @@ describe('VersionControlPanel branches', () => {
     const refusal = screen.getByText(/main is not shown/);
     expect(refusal.getAttribute('role')).toBe('alert');
     expect(refusal.textContent).toBe(
-      'main is not shown: switching needs the changes committed first. Commit them below, then switch.',
+      'main is not shown: switching needs the changes committed first. Commit them in Next steps, then switch.',
     );
   });
 
@@ -423,6 +423,10 @@ describe('VersionControlPanel branches', () => {
   it.each([
     ['everything is committed', { ...AHEAD_WITH_CHANGES, changes: [] }],
     ['the branch is shown, with changes', { ...AHEAD_WITH_CHANGES, branch: 'main' }],
+    [
+      'the branch is gone',
+      { ...AHEAD_WITH_CHANGES, branches: AHEAD_WITH_CHANGES.branches.filter((b) => b.name !== 'main') },
+    ],
   ])('takes the refusal to switch away once %s', async (_, status) => {
     const { show } = await refuseMain();
     expect(screen.getByText(/main is not shown/)).toBeTruthy();
