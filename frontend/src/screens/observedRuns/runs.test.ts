@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  actorsOf,
   ageCutoff,
   conditioningText,
   durationMs,
@@ -32,7 +33,6 @@ const base: ObservedRun = {
   nodeActions: [],
   pauses: [],
   conditioningChanges: [],
-  actors: [],
 };
 const ended: ObservedRun = { ...base, closed: '2026-12-13T13:54:57Z', closeReason: 'destroy' };
 const now = new Date('2026-12-13T12:00:00Z');
@@ -49,14 +49,13 @@ describe('outcomeOf', () => {
 });
 
 describe('flags and problems', () => {
-  it('lists node exits, notes and actors in that order', () => {
+  it('lists node exits and notes in that order', () => {
     const run = {
       ...ended,
       nodeExits: [{ node: 'a', exitCode: 1, at: ended.started }],
       notes: ['x', 'y'],
-      actors: ['attacker'],
     };
-    expect(flagsOf(run).map((f) => f.label)).toEqual(['1 node exit', '2 notes', '1 actor']);
+    expect(flagsOf(run).map((f) => f.label)).toEqual(['1 node exit', '2 notes']);
     expect(hasProblems(run)).toBe(true);
   });
 
@@ -73,8 +72,8 @@ describe('flags and problems', () => {
     expect(hasProblems({ ...ended, pauses: [{ start: ended.started, reason: 'disk full' }] })).toBe(true);
   });
 
-  it('sees no problem in a clean ended run, nor in its actors', () => {
-    expect(hasProblems({ ...ended, actors: ['a'] })).toBe(false);
+  it('sees no problem in a clean ended run', () => {
+    expect(hasProblems(ended)).toBe(false);
     expect(matchesOutcome(ended, 'clean')).toBe(true);
     expect(matchesOutcome({ ...base, inProgress: true }, 'clean')).toBe(false);
     expect(matchesOutcome(base, 'problems')).toBe(true);
@@ -250,5 +249,21 @@ describe('durationMs', () => {
     expect(durationMs({ ...base, closed: '2026-12-13T10:15:55Z' }, now)).toBe(60_000);
     expect(durationMs({ ...base, inProgress: true }, now)).toBe(120_000);
     expect(durationMs(base, now)).toBeUndefined();
+  });
+});
+
+describe('actorsOf', () => {
+  it('names the nodes that have recorded model calls, in order', () => {
+    expect(
+      actorsOf([
+        { path: 'run.json', sizeBytes: 1 },
+        { path: 'model/red-team/exchanges.jsonl', sizeBytes: 9 },
+        { path: 'model/blue-team/exchanges.jsonl', sizeBytes: 9 },
+        { path: 'model/red-10/exchanges.jsonl', sizeBytes: 9 },
+        { path: 'model/red-2/exchanges.jsonl', sizeBytes: 9 },
+        { path: 'model/blue-team/bodies/1.json', sizeBytes: 9 },
+        { path: 'nodes/plc-1/exchanges.jsonl', sizeBytes: 9 },
+      ]),
+    ).toEqual(['blue-team', 'red-2', 'red-10', 'red-team']);
   });
 });

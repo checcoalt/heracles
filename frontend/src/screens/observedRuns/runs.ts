@@ -3,6 +3,7 @@ import { count } from '../../format/plural';
 import { formatFull, type SelectOption, type TagTone, type TimelineEvent } from '../../components';
 import { formatBytes } from '../../format/bytes';
 import { clock } from '../../format/clock';
+import { compareNames } from '../../format/names';
 import {
   CheckIcon,
   CircleIcon,
@@ -83,7 +84,7 @@ export interface RunFlag {
   icon: IconComponent;
 }
 
-/** Node exits, pauses, notes and actors, in that order. */
+/** Node exits, pauses and notes, in that order. */
 export function flagsOf(run: ObservedRun): RunFlag[] {
   const flags: RunFlag[] = [];
   if (run.nodeExits.length > 0)
@@ -92,8 +93,6 @@ export function flagsOf(run: ObservedRun): RunFlag[] {
   if (pauses > 0) flags.push({ label: count(pauses, 'pause'), tone: 'muted', icon: PauseIcon });
   if (run.notes.length > 0)
     flags.push({ label: count(run.notes.length, 'note'), tone: 'muted', icon: InfoIcon });
-  if (run.actors.length > 0)
-    flags.push({ label: count(run.actors.length, 'actor'), tone: 'muted', icon: CpuIcon });
   return flags;
 }
 
@@ -399,6 +398,14 @@ export function fileGroups(files: readonly ObservedFile[]): FileGroup[] {
   }
   const order = [...GROUPS.map((g) => g.id), 'other'];
   return [...groups.values()].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+}
+
+/** Where an actor's model calls are recorded inside a run. */
+const EXCHANGES = /^model\/([^/]+)\/exchanges\.jsonl$/;
+
+/** The actors of a run: the nodes whose model calls its files record, by name. */
+export function actorsOf(files: readonly ObservedFile[]): string[] {
+  return files.flatMap((f) => EXCHANGES.exec(f.path)?.[1] ?? []).sort(compareNames);
 }
 
 /** The Python that opens the run with the SDK. */

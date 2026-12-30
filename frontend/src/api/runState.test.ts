@@ -112,12 +112,12 @@ describe('a file of a run', () => {
 });
 
 describe('one run', () => {
-  it('is read with its files and the actors they name, and is null when it is not there', async () => {
+  it('is read with its files, and is null when it is not there', async () => {
     const ref = { scenarioId: 'lab', runId: 'r1' };
     const files = [{ path: 'model/red/exchanges.jsonl', sizeBytes: 9n }];
     control.getObservedRun.mockResolvedValueOnce(create(GetObservedRunResponseSchema, { run: ref, files }));
     expect(await observedRunsApi.loadRun(ref)).toMatchObject({
-      run: { runId: 'r1', actors: ['red'] },
+      run: { runId: 'r1' },
       files: [{ path: 'model/red/exchanges.jsonl', sizeBytes: 9 }],
     });
     control.getObservedRun.mockRejectedValueOnce(new ConnectError('no run', Code.NotFound));

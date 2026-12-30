@@ -1,7 +1,6 @@
-import { compareNames } from '../format/names';
 import { timestampDate, type Timestamp } from '@bufbuild/protobuf/wkt';
 import { conditioningFromWire } from './conditioning';
-import type { ObservedFile, ObservedRun, RunRef, RunWithFiles } from '../screens/observedRuns/types';
+import type { ObservedRun, RunRef, RunWithFiles } from '../screens/observedRuns/types';
 import { controlClient } from './client';
 import { collect, startDownload } from './download';
 import { ApiError, call } from './errors';
@@ -9,18 +8,12 @@ import type { ObservedRun as WireRun } from './generated/heracles/v1/control_pb'
 
 const CLOSE_REASONS = ['destroy', 'shutdown', 'failed'] as const;
 
-/** Where an actor's model calls are recorded inside a run. */
-const EXCHANGES = /^model\/([^/]+)\/exchanges\.jsonl$/;
-
 /** A wire time as ISO 8601. */
 function iso(t: Timestamp): string {
   return timestampDate(t).toISOString();
 }
 
-/**
- * One wire run as the pages read it. The wire does not name a run's actors: `actors` is empty
- * here, and the run page fills it from the run's files.
- */
+/** One wire run as the pages read it. */
 export function runFromWire(r: WireRun): ObservedRun {
   const closeReason = CLOSE_REASONS.find((c) => c === r.closeReason);
   return {
@@ -61,13 +54,7 @@ export function runFromWire(r: WireRun): ObservedRun {
     }),
     ...(r.source && { source: { tree: r.source.tree, commit: r.source.commit, clean: r.source.clean } }),
     ...(r.start?.at && { simulationStart: iso(r.start.at) }),
-    actors: [],
   };
-}
-
-/** The actors of a run: the nodes whose model calls its files record, by name. */
-export function actorsOf(files: readonly ObservedFile[]): string[] {
-  return files.flatMap((f) => EXCHANGES.exec(f.path)?.[1] ?? []).sort(compareNames);
 }
 
 /** The calls of the Observed runs list and of the page of one run, as their props name them. */
@@ -75,12 +62,12 @@ export const observedRunsApi = {
   /** Lists every scenario's runs. */
   load: (): Promise<ObservedRun[]> =>
     call(async () => (await controlClient.listObservedRuns({})).runs.map(runFromWire)),
-  /** One run with its files and the actors they name, or null when its scenario has no such run. */
+  /** One run with its files, or null when its scenario has no such run. */
   loadRun: async (ref: RunRef): Promise<RunWithFiles | null> => {
     try {
       const r = await call(() => controlClient.getObservedRun(ref));
       const files = r.files.map((f) => ({ path: f.path, sizeBytes: Number(f.sizeBytes) }));
-      return r.run ? { run: { ...runFromWire(r.run), actors: actorsOf(files) }, files } : null;
+      return r.run ? { run: runFromWire(r.run), files } : null;
     } catch (e) {
       if (e instanceof ApiError && e.failure === 'not-found') return null;
       throw e;

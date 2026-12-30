@@ -28,6 +28,8 @@ import { useResource } from '../../hooks/useResource';
 
 export interface RunModelCallsProps {
   run: ObservedRun;
+  /** The run's actors, at least one. */
+  actors: readonly string[];
   /** Reads one file of the run from a byte on. */
   read: ReadRunFile;
   /** The size of one file of the run; undefined when it has no such file. */
@@ -52,8 +54,8 @@ const STATUSES: readonly SelectOption[] = [
  * Every model call an actor made during the run, read from its exchanges.jsonl: when, which
  * provider, the status, how long and how big. The bodies stay as recorded; each one downloads.
  */
-export function RunModelCalls({ run, read, sizeOf, onDownload, onCopy }: RunModelCallsProps) {
-  const [actor, setActor] = useState(run.actors[0] ?? '');
+export function RunModelCalls({ run, actors, read, sizeOf, onDownload, onCopy }: RunModelCallsProps) {
+  const [actor, setActor] = useState(actors[0] ?? '');
   const [status, setStatus] = useState('');
   const size = sizeOf(indexPath(actor)) ?? 0;
 
@@ -61,7 +63,7 @@ export function RunModelCalls({ run, read, sizeOf, onDownload, onCopy }: RunMode
     <div className="sc-runs-panel">
       <div className="sc-runs-toolbar">
         <ActorChoice
-          actors={run.actors}
+          actors={actors}
           value={actor}
           onChange={(v) => {
             setActor(v);

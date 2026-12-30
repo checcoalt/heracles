@@ -72,8 +72,6 @@ export interface ObservedRun {
   source?: ObservedSource;
   /** When every simulated node took its first step; unset if the run ended before. */
   simulationStart?: string;
-  /** Actor nodes with recorded model calls (the model/ folders). */
-  actors: readonly string[];
 }
 
 /** One file of a run, its path relative to the run directory. */

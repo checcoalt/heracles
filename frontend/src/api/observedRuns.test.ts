@@ -2,7 +2,7 @@ import { create } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { describe, expect, it } from 'vitest';
 import { ObservedRunSchema } from './generated/heracles/v1/control_pb';
-import { actorsOf, runFromWire } from './observedRuns';
+import { runFromWire } from './observedRuns';
 
 const at = (iso: string) => timestampFromDate(new Date(iso));
 
@@ -64,7 +64,6 @@ describe('runFromWire', () => {
       inProgress: false,
       sizeBytes: 2048,
       simulationStart: '2026-12-15T10:15:02.000Z',
-      actors: [],
     });
     expect(run.nodeExits).toEqual([{ node: 'plc-1', exitCode: 137, at: '2026-12-15T10:40:00.000Z' }]);
     expect(run.nodeActions).toEqual([
@@ -112,21 +111,5 @@ describe('runFromWire', () => {
     expect(run).not.toHaveProperty('closed');
     expect(run).not.toHaveProperty('closeReason');
     expect(run).not.toHaveProperty('source');
-  });
-});
-
-describe('actorsOf', () => {
-  it('names the nodes that have recorded model calls, in order', () => {
-    expect(
-      actorsOf([
-        { path: 'run.json', sizeBytes: 1 },
-        { path: 'model/red-team/exchanges.jsonl', sizeBytes: 9 },
-        { path: 'model/blue-team/exchanges.jsonl', sizeBytes: 9 },
-        { path: 'model/red-10/exchanges.jsonl', sizeBytes: 9 },
-        { path: 'model/red-2/exchanges.jsonl', sizeBytes: 9 },
-        { path: 'model/blue-team/bodies/1.json', sizeBytes: 9 },
-        { path: 'nodes/plc-1/exchanges.jsonl', sizeBytes: 9 },
-      ]),
-    ).toEqual(['blue-team', 'red-2', 'red-10', 'red-team']);
   });
 });

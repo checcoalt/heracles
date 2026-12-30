@@ -16,14 +16,15 @@ machine, and freeing space.
 - UsageBar: space by scenario; a legend entry filters the table to that scenario.
 - FilterBar: search (scenario, run id, commit) with Scenario, Outcome and Started filters.
 - Table, newest first: Started (a link to the run page, the run id under it), Scenario (a link to
-  the editor), Outcome (a Tag plus flags: node exits, pauses, notes, actors), Duration, Source,
+  the editor), Outcome (a Tag plus flags: node exits, pauses, notes), Duration, Source,
   Size. Selecting rows offers Delete.
 - The row menu: Open run, Download run (tar.gz), Copy run id, Open the scenario, Delete run.
 
 ## The run page
 
 - Route `/observed-runs/:scenario/:run`, with a Breadcrumb back to the list; the tab is in `?tab=`.
-- PageHeader with Delete, Copy run id and Download run; the outcome Tags under it.
+- PageHeader, which names the actors, with Delete, Copy run id and Download run; the outcome Tags
+  under it.
 - Overview: banners for recording and cut short; Facts; the Timeline; the notes (what was not
   collected, and faults that took a node off a medium); the SDK snippet and the run's folder on the
   backend machine.

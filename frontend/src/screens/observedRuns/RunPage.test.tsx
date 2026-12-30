@@ -114,7 +114,7 @@ describe('RunPage', { timeout: 60_000 }, () => {
   it('follows a recording run: its files, and the calls of an actor whose index grew', async () => {
     const index = (calls: number) => ({ path: 'model/attacker/exchanges.jsonl', sizeBytes: calls * 300 });
     const line = (i: number) => JSON.stringify({ id: `c${String(i)}`, started: swat.started, status: 200 });
-    const recording: ObservedRun = { ...swat, inProgress: true, actors: ['attacker'] };
+    const recording: ObservedRun = { ...swat, inProgress: true };
     let calls = 1;
     const loadRun = vi.fn(() =>
       Promise.resolve({
@@ -146,8 +146,7 @@ describe('RunPage', { timeout: 60_000 }, () => {
   it('orders the calls by the moment they started, however its fractions are written', async () => {
     const line = (status: number, started: string) => JSON.stringify({ id: String(status), started, status });
     const text = [line(202, '2026-12-15T10:15:00.5Z'), line(201, '2026-12-15T10:15:00.45Z'), ''].join('\n');
-    const run: ObservedRun = { ...swat, actors: ['attacker'] };
-    renderRun(run, { readFrom: () => Promise.resolve(new TextEncoder().encode(text)) }, 'model');
+    renderRun(swat, { readFrom: () => Promise.resolve(new TextEncoder().encode(text)) }, 'model');
     const table = await screen.findByRole('table', { name: 'Model calls of attacker' });
     await userEvent.click(within(table).getByRole('button', { name: 'Time' }));
     const time = within(table).getByRole('columnheader', { name: 'Time' });
