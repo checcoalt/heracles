@@ -131,11 +131,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "observer cannot record this call", http.StatusInternalServerError)
 		return
 	}
-	defer p.finish(ctx, ex)
+	c := &call{ex: ex, route: rt, index: index, upstream: up}
+	defer p.finish(ctx, c)
 
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))
-	c := &call{ex: ex, route: rt, index: index, upstream: up}
 	p.forward.ServeHTTP(w, r.WithContext(context.WithValue(ctx, callKey{}, c)))
 }
 
@@ -197,16 +197,17 @@ func (p *Proxy) readBody(ctx context.Context, w http.ResponseWriter, r *http.Req
 	return body, true
 }
 
-// finish closes ex's record once the relay ends. An aborted relay panics
-// with http.ErrAbortHandler: finish records the abort, then re-panics so the
-// server handles it as usual.
-func (p *Proxy) finish(ctx context.Context, ex *exchange) {
+// finish counts how c's relay ended toward failover and closes its record. An
+// aborted relay panics with http.ErrAbortHandler: finish records the abort,
+// then re-panics so the server handles it as usual.
+func (p *Proxy) finish(ctx context.Context, c *call) {
 	aborted := recover()
 	if aborted != nil {
-		ex.fail(fmt.Errorf("relay aborted: %v", aborted))
+		c.ex.fail(fmt.Errorf("relay aborted: %v", aborted))
 	}
-	if err := ex.close(ctx); err != nil {
-		logging.FromContext(ctx, p.logger).Error("cannot finalize model call record", "id", ex.meta.ID, "error", err)
+	p.report(ctx, c, c.ex.relayOutcome(ctx.Err() != nil))
+	if err := c.ex.close(ctx); err != nil {
+		logging.FromContext(ctx, p.logger).Error("cannot finalize model call record", "id", c.ex.meta.ID, "error", err)
 	}
 	if aborted != nil {
 		panic(aborted)
@@ -240,13 +241,16 @@ func retarget(pr *httputil.ProxyRequest) {
 	}
 }
 
-// recordResponse is the reverse proxy's ModifyResponse hook: it counts the
-// upstream status toward failover and tees the response body into the
-// exchange's record.
+// recordResponse is the reverse proxy's ModifyResponse hook: it counts an
+// upstream error status toward failover, before the actor can call again, and
+// tees the response body into the exchange's record. Any other status counts
+// once its body ended.
 func (p *Proxy) recordResponse(resp *http.Response) error {
 	ctx := resp.Request.Context()
 	c := callOf(ctx)
-	p.report(ctx, c, outcomeOf(resp.StatusCode))
+	if o := outcomeOf(resp.StatusCode); o != succeeded {
+		p.report(ctx, c, o)
+	}
 	body, err := c.ex.teeResponse(ctx, resp.StatusCode, resp.Header.Get("Content-Type"), resp.Body)
 	if err != nil {
 		return err

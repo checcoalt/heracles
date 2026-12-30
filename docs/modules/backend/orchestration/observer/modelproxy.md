@@ -34,7 +34,9 @@ classDiagram
     class exchange {
         meta record
         broken bool
+        cut bool
         teeResponse(status, type, body)
+        relayOutcome(actorLeft) outcome
         close()
     }
     Registry "1" o-- "*" route : token
@@ -50,7 +52,7 @@ classDiagram
 | `Registry` | Maps each 256-bit random token to its route; one live token per caller. |
 | `route` | A caller's provider chain and its failover state: the active provider and its consecutive failures. It only moves forward. |
 | `Proxy` | The `http.Handler` that authenticates, records and forwards. |
-| `exchange` | One call being recorded: its index `record`, its two body files, and whether a record write failed. |
+| `exchange` | One call being recorded: its index `record`, its two body files, whether a record write failed, and whether its response was cut. |
 
 A run stores, under `model/<node>/`, an append-only `exchanges.jsonl` index (one line per finished exchange: id, provider, method, URI, times, status, content type, byte counts, first error) and the bodies `<id>.request` and `<id>.response`. Ids start with the UTC start time, so they sort in arrival order. Files are created with mode `0600`, directories `0750`. The request is stored as it goes upstream, with the provider's model set and so encoded again, before it is sent; the response byte for byte as it comes back.
 
@@ -77,8 +79,9 @@ sequenceDiagram
     P->>P: write the request, model set, to the request file
     P->>U: request with the provider's key and model
     U-->>P: status and body
-    P->>R: count the status toward failover
+    P->>R: count an error status toward failover
     P-->>A: body, teed to the response file chunk by chunk
+    P->>R: count a success, or a body the provider cut
     P->>E: close: index line
 ```
 
@@ -89,15 +92,15 @@ After authentication the call must fit the bounds on calls in flight: at most 8 
 ```mermaid
 flowchart TD
     S[upstream outcome] --> K{kind}
-    K -->|"401, 402, 403, 429, 5xx, transport error"| F[failures + 1]
+    K -->|"401, 402, 403, 429, 5xx, transport error, body cut by the provider"| F[failures + 1]
     K -->|"other 4xx, call cancelled by the actor"| N[no change]
-    K -->|"2xx, 3xx"| Z[failures = 0]
+    K -->|"2xx, 3xx, relayed whole or until the actor left"| Z[failures = 0]
     F --> T{"failures >= failover_errors and a next provider exists"}
     T -->|yes| M[move to the next provider, failures = 0]
     T -->|no| X[stay]
 ```
 
-Only the active provider's outcomes count: a reply from a provider already left behind is ignored. The last provider of a chain is never left. A call its actor gives up before the reply says nothing of the provider, even when the actor gave up because the provider was slow: it is recorded as failed and does not count. A call whose record broke while it was relayed is the proxy's failure, not the provider's: it is answered 500 and does not count. A new token, issued at every deploy, starts again from the first provider.
+Only the active provider's outcomes count: a reply from a provider already left behind is ignored. The last provider of a chain is never left. An error status counts as soon as it arrives, any other once its body has been relayed. An answer its actor leaves before the end is a success, since clients close a stream at its last event. A call its actor gives up before the reply says nothing of the provider, even when the actor gave up because the provider was slow: it is recorded as failed and does not count. A call whose record broke while it was relayed is the proxy's failure, not the provider's: it is answered 500, or cut when the answer has begun, and does not count. A new token, issued at every deploy, starts again from the first provider.
 
 ## Boundaries
 

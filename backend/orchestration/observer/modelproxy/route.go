@@ -52,7 +52,8 @@ func newRoute(c Caller, providers []schema.ModelProvider) (*route, error) {
 type outcome int
 
 const (
-	// neutral leaves the failure count alone: the request itself was at fault.
+	// neutral leaves the failure count alone: the attempt says nothing of the
+	// provider, or has counted already.
 	neutral outcome = iota
 	// succeeded resets the failure count.
 	succeeded

@@ -247,6 +247,28 @@ func TestTeeKeepsTransportError(t *testing.T) {
 	}
 }
 
+// TestRelayOutcome checks how the end of a relay counts: an answer whole or left by its
+// actor is a success, one the provider cut its failure, and an error status or a broken record nothing.
+func TestRelayOutcome(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ex        *exchange
+		actorLeft bool
+		want      outcome
+	}{
+		"whole":                      {ex: &exchange{meta: record{Status: 200}}, want: succeeded},
+		"whole, then the actor left": {ex: &exchange{meta: record{Status: 200}}, actorLeft: true, want: succeeded},
+		"cut by the provider":        {ex: &exchange{meta: record{Status: 200, Error: "reset"}, cut: true}, want: failed},
+		"left by the actor":          {ex: &exchange{meta: record{Status: 200, Error: "canceled"}, cut: true}, actorLeft: true, want: succeeded},
+		"record broken":              {ex: &exchange{meta: record{Status: 200, Error: "disk full"}, broken: true}, want: neutral},
+		"error status, cut":          {ex: &exchange{meta: record{Status: 503, Error: "reset"}, cut: true}, want: neutral},
+		"no response":                {ex: &exchange{meta: record{Error: "refused"}}, want: neutral},
+	} {
+		if got := tc.ex.relayOutcome(tc.actorLeft); got != tc.want {
+			t.Errorf("%s: outcome = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 // TestTeeNeverReturnsUnrecordedBytes checks a body read whose bytes cannot
 // be recorded returns none of them, fails, and breaks the exchange's record.
 func TestTeeNeverReturnsUnrecordedBytes(t *testing.T) {
